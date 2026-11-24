@@ -393,4 +393,34 @@ mod ticket_04_cli_recovery {
             None
         );
     }
+
+    #[test]
+    fn unknown_github_auth_snapshot_is_rechecked_by_the_live_forge() {
+        let harness = ready_github_project("all_open", None);
+        set_auth(&harness.connection, harness.project_id, "github", "unknown");
+        harness
+            .connection
+            .execute(
+                "UPDATE projects SET last_issue_sync_error = 'cache_failed' WHERE id = ?1",
+                rusqlite::params![harness.project_id],
+            )
+            .expect("seed cache_failed");
+        let forge = FixedForge::new(vec![remote_issue(
+            8,
+            RemoteIssueState::Open,
+            "Still reachable",
+        )]);
+
+        let result = sync_forge(&harness, &forge);
+
+        assert_eq!(result.outcome, IssueSyncOutcome::Synced);
+        assert_eq!(forge.calls().len(), 1);
+        let listed = list_board_issues(&harness.connection, harness.project_id).expect("list");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].title, "Still reachable");
+        assert_eq!(
+            last_sync_error(&harness.connection, harness.project_id),
+            None
+        );
+    }
 }

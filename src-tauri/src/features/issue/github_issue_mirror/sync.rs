@@ -57,12 +57,13 @@ pub fn sync_project_issues(
     let refs = IssueExternalRefRepository::new(connection);
     match settings.connection.auth_status {
         // Cached auth and CLI observations are not a permanent verdict. A later
-        // `glab auth login` or PATH fix is observed by the live list call.
+        // login, PATH fix, or a probe that timed out is observed by the live list call.
         ForgeAuthStatus::Expired
         | ForgeAuthStatus::Unauthenticated
         | ForgeAuthStatus::CliMissing
-        | ForgeAuthStatus::Ready => {}
-        _ => {
+        | ForgeAuthStatus::Ready
+        | ForgeAuthStatus::Unknown => {}
+        ForgeAuthStatus::NotForge => {
             refs.mark_sync_error(project_id, "cache_failed")
                 .map_err(persistence)?;
             return Ok(IssueSyncResult {
