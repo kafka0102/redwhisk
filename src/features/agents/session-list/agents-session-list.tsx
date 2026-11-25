@@ -51,12 +51,6 @@ export function AgentsSessionList({
             {errorMessage}
           </p>
         ) : null}
-        {isLoading ? (
-          <p className="issues-loading" role="status">
-            {messages.agentsFeature.loadingSessions}
-          </p>
-        ) : null}
-
         {!isLoading && !errorMessage ? (
           <SessionRows
             messages={messages}
