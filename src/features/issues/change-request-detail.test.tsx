@@ -208,7 +208,7 @@ function renderDetail(
 }
 
 function sideElement(): HTMLElement {
-  const side = document.querySelector(".change-request-detail__side");
+  const side = document.querySelector(".issue-page__side--readonly");
   if (!(side instanceof HTMLElement)) {
     throw new Error("missing side");
   }
@@ -385,7 +385,7 @@ describe("change request detail", () => {
     );
     renderDetail();
     await flush();
-    const side = document.querySelector(".change-request-detail__side");
+    const side = document.querySelector(".issue-page__side--readonly");
     if (!(side instanceof HTMLElement)) {
       throw new Error("missing side");
     }
@@ -1132,9 +1132,15 @@ describe("change request detail", () => {
     );
     expect(loadingBody).toHaveClass(
       "issue-page__body",
-      "issue-page__body--fullscreen",
+      "issue-page__body--readonly-fullscreen",
     );
     expect(loadingBody?.previousElementSibling).toBe(loadingHeader);
+    expect(
+      loadingBody?.querySelector(":scope > .issue-page__content-shell"),
+    ).toHaveClass(
+      "issue-page__content-shell",
+      "issue-page__content-shell--readonly",
+    );
 
     resolveLoad(detail({ number: 10, title: "排行榜小程序" }));
     await flush();
@@ -1155,9 +1161,19 @@ describe("change request detail", () => {
     const loadedBody = loadedPage?.querySelector(":scope > .issue-page__body");
     expect(loadedBody).toHaveClass(
       "issue-page__body",
-      "issue-page__body--fullscreen",
+      "issue-page__body--readonly-fullscreen",
     );
     expect(loadedBody?.previousElementSibling).toBe(loadedHeader);
+    expect(
+      loadedBody?.querySelector(":scope > .issue-page__content-shell"),
+    ).toHaveClass(
+      "issue-page__content-shell",
+      "issue-page__content-shell--readonly",
+    );
+    expect(loadedBody?.querySelector(":scope > .issue-page__side")).toHaveClass(
+      "issue-page__side",
+      "issue-page__side--readonly",
+    );
   });
 
   it("puts merge facts in the side summary instead of under the title", async () => {

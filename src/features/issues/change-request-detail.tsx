@@ -86,8 +86,8 @@ function ChangeRequestDetailLoading({
         showActions={false}
         onBack={onBack}
       />
-      <div className="issue-page__body issue-page__body--fullscreen">
-        <div className="issue-page__content-shell change-request-detail__content">
+      <div className="issue-page__body issue-page__body--readonly-fullscreen">
+        <div className="issue-page__content-shell issue-page__content-shell--readonly change-request-detail__content">
           <div className="change-request-detail__loading">
             <div className="change-request-detail__loading-box" role="status">
               {t("issues.changeRequests.loadingDetail")}
@@ -154,8 +154,8 @@ function ChangeRequestDetailLoaded({
         onSubmitReview={actions.submitReview}
         onConfirmClose={actions.confirmClose}
       />
-      <div className="issue-page__body issue-page__body--fullscreen">
-        <div className="issue-page__content-shell change-request-detail__content">
+      <div className="issue-page__body issue-page__body--readonly-fullscreen">
+        <div className="issue-page__content-shell issue-page__content-shell--readonly change-request-detail__content">
           {actions.error == null ? null : <p role="alert">{actions.error}</p>}
           {detail.detailStatus === "unavailable" ? (
             <p role="status">{t("issues.changeRequests.detailUnavailable")}</p>
@@ -168,36 +168,32 @@ function ChangeRequestDetailLoaded({
             tab={tab}
             onTabChange={setTab}
           />
-          <div className="change-request-detail__grid">
-            <div>
-              {tab === "overview" ? (
-                <ChangeRequestDetailOverview
-                  detail={detail}
-                  onOpenIssue={onOpenIssue}
-                />
-              ) : null}
-              {tab === "files" ? (
-                <ChangeRequestDetailFiles detail={detail} />
-              ) : null}
-              {tab === "checks" ? (
-                <ChangeRequestDetailChecks detail={detail} />
-              ) : null}
-              {tab === "discussion" ? (
-                <ChangeRequestDetailDiscussion detail={detail} />
-              ) : null}
-            </div>
-            <aside className="change-request-detail__side">
-              <ChangeRequestDetailSummary detail={detail} />
-              {isMerged(detail.state) ? null : (
-                <ChangeRequestDetailMerge
-                  projectId={projectId}
-                  detail={detail}
-                  onDetail={setDetail}
-                />
-              )}
-            </aside>
-          </div>
+          {tab === "overview" ? (
+            <ChangeRequestDetailOverview
+              detail={detail}
+              onOpenIssue={onOpenIssue}
+            />
+          ) : null}
+          {tab === "files" ? (
+            <ChangeRequestDetailFiles detail={detail} />
+          ) : null}
+          {tab === "checks" ? (
+            <ChangeRequestDetailChecks detail={detail} />
+          ) : null}
+          {tab === "discussion" ? (
+            <ChangeRequestDetailDiscussion detail={detail} />
+          ) : null}
         </div>
+        <aside className="issue-page__side issue-page__side--readonly">
+          <ChangeRequestDetailSummary detail={detail} />
+          {isMerged(detail.state) ? null : (
+            <ChangeRequestDetailMerge
+              projectId={projectId}
+              detail={detail}
+              onDetail={setDetail}
+            />
+          )}
+        </aside>
       </div>
     </section>
   );

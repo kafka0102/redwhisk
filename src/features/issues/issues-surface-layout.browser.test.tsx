@@ -66,6 +66,21 @@ interface StatusRowMeasurement {
   };
 }
 
+interface ChangeRequestDetailFontSample {
+  tab: number;
+  description: number;
+  summary: number;
+  file: number;
+  fileHeading: number;
+  check: number;
+  discussion: number;
+  title: number;
+  titleWeight: string;
+  titleLineHeight: number;
+  diff: number;
+  branch: number;
+}
+
 interface ChangeRequestDetailSurfaceMeasurement {
   parentRowCount: number;
   issueHeaderHeight: number;
@@ -80,6 +95,20 @@ interface ChangeRequestDetailSurfaceMeasurement {
   prHeaderBorderBottomWidth: number;
   appColor: string;
   surfaceColor: string;
+  headerPaddingLeft: number;
+  headerPaddingRight: number;
+  actionRightGap: number;
+  issueContentLeft: number;
+  prContentLeft: number;
+  sideWidth: number;
+  columnCount: number;
+  loadingPaddingLeft: number;
+  loadingPaddingRight: number;
+  loadingShellLeft: number;
+  viewportWidth: number;
+  fontsAt18: ChangeRequestDetailFontSample;
+  fontsAt14: ChangeRequestDetailFontSample;
+  fontsAt20: ChangeRequestDetailFontSample;
 }
 
 interface ChangeRequestListRowMeasurement {
@@ -457,14 +486,21 @@ document.getElementById("out").textContent = JSON.stringify({
   return runChromeMeasurement<StatusRowMeasurement>(html, "status rows");
 }
 
-function measureChangeRequestDetailSurface(): ChangeRequestDetailSurfaceMeasurement {
+function measureChangeRequestDetailSurface(
+  width = 1200,
+): ChangeRequestDetailSurfaceMeasurement {
+  const responsiveCss = readFileSync(
+    resolve(process.cwd(), "src/shared/styles/global-responsive.css"),
+    "utf8",
+  );
   const html = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
 <style>
 ${stylesheet()}
-html, body { width: 1200px; height: 800px; margin: 0; }
+${responsiveCss}
+html, body { width: ${String(width)}px; height: 800px; margin: 0; }
 body { padding: 0; }
 #surface { height: 390px; }
 </style>
@@ -480,7 +516,7 @@ body { padding: 0; }
     </header>
     <div id="issue-body" class="issue-page__body issue-page__body--readonly-fullscreen">
       <div class="issue-page__content-shell issue-page__content-shell--readonly">
-        <div>Issue content</div>
+        <div id="issue-content">Issue content</div>
       </div>
     </div>
   </section>
@@ -488,12 +524,57 @@ body { padding: 0; }
     <header id="pr-header" class="issue-surface-header issue-surface-header--fullscreen">
       <div class="issue-detail-heading change-request-detail__heading">
         <button class="issues-button" type="button">Back</button>
-        <h2 class="issue-surface-header__title">PR title</h2>
+        <h2 id="pr-title" class="issue-surface-header__title">PR title</h2>
+      </div>
+      <div id="pr-actions" class="issue-surface-header__actions">
+        <button type="button">在 GitHub 打开</button>
       </div>
     </header>
-    <div id="pr-body" class="issue-page__body issue-page__body--fullscreen">
-      <div class="issue-page__content-shell change-request-detail__content">
-        <div id="pr-first">PR content</div>
+    <div id="pr-body" class="issue-page__body issue-page__body--readonly-fullscreen">
+      <div class="issue-page__content-shell issue-page__content-shell--readonly change-request-detail__content">
+        <div id="pr-first" class="change-request-detail__tabs">
+          <button id="pr-tab" class="change-request-detail__tab" type="button">概览</button>
+        </div>
+        <div class="change-request-markdown"><p id="pr-description">Description body</p></div>
+        <ul class="change-request-file-list">
+          <li class="change-request-file-row"><span id="pr-file" class="mono">src/app.ts</span></li>
+        </ul>
+        <section class="change-request-panel">
+          <h3 id="pr-file-heading" class="mono">src/app.ts</h3>
+          <pre id="pr-diff" class="change-request-diff">diff --git a/src/app.ts</pre>
+        </section>
+        <ul class="change-request-check-list">
+          <li class="change-request-check-row"><p id="pr-check">lint</p></li>
+        </ul>
+        <ul class="change-request-discussion">
+          <li><p id="pr-discussion">Discussion body</p></li>
+        </ul>
+      </div>
+      <aside id="pr-side" class="issue-page__side issue-page__side--readonly">
+        <dl class="change-request-summary">
+          <div>
+            <dt id="pr-summary">合并状态</dt>
+            <dd>打开</dd>
+          </div>
+          <div>
+            <dt>分支</dt>
+            <dd id="pr-branch" class="mono">feature → main</dd>
+          </div>
+        </dl>
+      </aside>
+    </div>
+  </section>
+  <section id="pr-loading" class="issue-page issue-page--fullscreen change-request-detail">
+    <header class="issue-surface-header issue-surface-header--fullscreen">
+      <div class="issue-detail-heading change-request-detail__heading">
+        <h2 class="issue-surface-header__title">Loading</h2>
+      </div>
+    </header>
+    <div id="pr-loading-body" class="issue-page__body issue-page__body--readonly-fullscreen">
+      <div id="pr-loading-shell" class="issue-page__content-shell issue-page__content-shell--readonly">
+        <div class="change-request-detail__loading">
+          <div class="change-request-detail__loading-box">Loading</div>
+        </div>
       </div>
     </div>
   </section>
@@ -518,6 +599,36 @@ const issueHeaderRect = issueHeader.getBoundingClientRect();
 const prHeaderRect = prHeader.getBoundingClientRect();
 const issueBodyRect = issueBody.getBoundingClientRect();
 const prBodyRect = prBody.getBoundingClientRect();
+const prHeaderStyle = getComputedStyle(prHeader);
+const loadingBody = document.getElementById("pr-loading-body");
+const loadingStyle = getComputedStyle(loadingBody);
+const columns = getComputedStyle(prBody).gridTemplateColumns.trim().split(/\\s+/).filter(Boolean);
+const px = (id) => parseFloat(getComputedStyle(document.getElementById(id)).fontSize);
+const readFonts = () => {
+  const title = document.getElementById("pr-title");
+  const titleStyle = getComputedStyle(title);
+  return {
+    tab: px("pr-tab"),
+    description: px("pr-description"),
+    summary: px("pr-summary"),
+    file: px("pr-file"),
+    fileHeading: px("pr-file-heading"),
+    check: px("pr-check"),
+    discussion: px("pr-discussion"),
+    title: parseFloat(titleStyle.fontSize),
+    titleWeight: titleStyle.fontWeight,
+    titleLineHeight: parseFloat(titleStyle.lineHeight),
+    diff: px("pr-diff"),
+    branch: px("pr-branch"),
+  };
+};
+const rootStyle = document.documentElement.style;
+rootStyle.setProperty("--content-font-size", "18px");
+const fontsAt18 = readFonts();
+rootStyle.setProperty("--content-font-size", "14px");
+const fontsAt14 = readFonts();
+rootStyle.setProperty("--content-font-size", "20px");
+const fontsAt20 = readFonts();
 document.getElementById("out").textContent = JSON.stringify({
   parentRowCount: getComputedStyle(surface).gridTemplateRows.trim().split(/\\s+/).length,
   issueHeaderHeight: round(issueHeaderRect.height),
@@ -532,6 +643,20 @@ document.getElementById("out").textContent = JSON.stringify({
   prHeaderBorderBottomWidth: parseFloat(getComputedStyle(prHeader).borderBottomWidth),
   appColor: tokenColor("--color-app"),
   surfaceColor: tokenColor("--color-surface"),
+  headerPaddingLeft: round(parseFloat(prHeaderStyle.paddingLeft)),
+  headerPaddingRight: round(parseFloat(prHeaderStyle.paddingRight)),
+  actionRightGap: round(prHeaderRect.right - document.getElementById("pr-actions").getBoundingClientRect().right),
+  issueContentLeft: round(document.getElementById("issue-content").getBoundingClientRect().left - surfaceRect.left),
+  prContentLeft: round(prFirst.getBoundingClientRect().left - surfaceRect.left),
+  sideWidth: round(document.getElementById("pr-side").getBoundingClientRect().width),
+  columnCount: columns.length,
+  loadingPaddingLeft: round(parseFloat(loadingStyle.paddingLeft)),
+  loadingPaddingRight: round(parseFloat(loadingStyle.paddingRight)),
+  loadingShellLeft: round(document.getElementById("pr-loading-shell").getBoundingClientRect().left - surfaceRect.left),
+  viewportWidth: window.innerWidth,
+  fontsAt18,
+  fontsAt14,
+  fontsAt20,
 });
 </script>
 </body>
@@ -540,6 +665,7 @@ document.getElementById("out").textContent = JSON.stringify({
   return runChromeMeasurement<ChangeRequestDetailSurfaceMeasurement>(
     html,
     "change request detail surface",
+    width,
   );
 }
 
@@ -610,7 +736,11 @@ document.getElementById("out").textContent = JSON.stringify({
   );
 }
 
-function runChromeMeasurement<T>(html: string, label: string): T {
+function runChromeMeasurement<T>(
+  html: string,
+  label: string,
+  windowWidth = 1200,
+): T {
   const directory = mkdtempSync(join(tmpdir(), "redwhisk-issues-layout-"));
   const filePath = join(directory, "layout.html");
   try {
@@ -620,7 +750,7 @@ function runChromeMeasurement<T>(html: string, label: string): T {
       [
         "--headless",
         "--disable-gpu",
-        "--window-size=1200,800",
+        `--window-size=${String(windowWidth)},800`,
         "--virtual-time-budget=3000",
         "--dump-dom",
         filePath,
@@ -777,6 +907,44 @@ describe("Issues surface layout", { retry: 1 }, () => {
       expect(surface.prHeaderBackground).toBe(surface.surfaceColor);
       expect(surface.prPageBackground).toBe(surface.appColor);
       expect(surface.prHeaderBorderBottomWidth).toBe(1);
+      expect(surface.headerPaddingLeft).toBe(10);
+      expect(surface.headerPaddingRight).toBe(10);
+      expect(surface.actionRightGap).toBe(10);
+      expect(surface.prContentLeft).toBe(surface.issueContentLeft);
+      expect(surface.prContentLeft).toBe(10);
+      expect(surface.sideWidth).toBe(400);
+      expect(surface.columnCount).toBe(2);
+      expect(surface.loadingPaddingLeft).toBe(0);
+      expect(surface.loadingPaddingRight).toBe(0);
+      expect(surface.loadingShellLeft).not.toBe(120);
+      expect(surface.fontsAt18.tab).toBe(18);
+      expect(surface.fontsAt14.tab).toBe(14);
+      expect(surface.fontsAt18.description).toBe(18);
+      expect(surface.fontsAt14.description).toBe(14);
+      expect(surface.fontsAt18.summary).toBe(18);
+      expect(surface.fontsAt18.file).toBe(18);
+      expect(surface.fontsAt18.fileHeading).toBe(18);
+      expect(surface.fontsAt18.check).toBe(18);
+      expect(surface.fontsAt18.discussion).toBe(18);
+      expect(surface.fontsAt20.title).toBe(18);
+      expect(surface.fontsAt20.titleWeight).toBe("650");
+      expect(
+        surface.fontsAt20.titleLineHeight / surface.fontsAt20.title,
+      ).toBeCloseTo(1.25, 2);
+      expect(surface.fontsAt18.diff).toBe(12);
+      expect(surface.fontsAt18.branch).toBe(12);
+    },
+    CHROME_MEASUREMENT_TIMEOUT_MS,
+  );
+
+  it(
+    "stacks the change request detail into one column at 640px",
+    () => {
+      const surface = measureChangeRequestDetailSurface(640);
+
+      expect(surface.viewportWidth).toBeLessThanOrEqual(640);
+      expect(surface.columnCount).toBe(1);
+      expect(surface.sideWidth).toBeGreaterThan(400);
     },
     CHROME_MEASUREMENT_TIMEOUT_MS,
   );
