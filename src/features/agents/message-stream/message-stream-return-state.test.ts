@@ -84,6 +84,10 @@ describe("message-stream-return-state", () => {
       scrollOffset: 80,
       wasTurnRunning: false,
     });
+    writeMessageStreamReturnState(deletedSessionWriter, {
+      scrollOffset: 320,
+      wasTurnRunning: true,
+    });
     expect(readMessageStreamReturnState(1)).toEqual({
       scrollOffset: 80,
       wasTurnRunning: false,
