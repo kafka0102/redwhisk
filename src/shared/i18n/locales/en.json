@@ -557,6 +557,7 @@
       "closeConfirmBody": "Closing it does not merge it.",
       "closeConfirmTitle": "Close this change request?",
       "merge": "Merge",
+      "merging": "Merging",
       "mergeCommit": "Merge commit",
       "mergeMergeRequest": "Merge merge request",
       "mergeMethod": "Merge method",
@@ -588,6 +589,7 @@
       "mergeOptionHelp": "About {{method}}",
       "computingMerge": "Calculating",
       "sourceBranchDeleted": "Source branch deleted",
+      "remoteSourceBranchRemains": "The remote source branch is still there.",
       "mergedSquashMethod": "Squash and merge",
       "tooLargeDiff": "This diff is too large to show here.",
       "viewOnHost": "View on {{host}}"

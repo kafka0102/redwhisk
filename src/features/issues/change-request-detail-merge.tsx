@@ -1,4 +1,4 @@
-import { useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -8,6 +8,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
 import {
@@ -17,6 +23,11 @@ import {
 import { isMerged } from "./change-request-detail-model";
 
 type MergeMethod = "squash" | "merge" | "rebase";
+const MERGE_METHOD_ORDER: readonly MergeMethod[] = [
+  "merge",
+  "rebase",
+  "squash",
+];
 
 export function ChangeRequestDetailMerge({
   projectId,
@@ -141,17 +152,14 @@ function MergeDialog({
   onDetail: (detail: ChangeRequestDetail) => void;
 }): JSX.Element {
   const { t } = useI18n();
-  const [method, setMethod] = useState<MergeMethod>("squash");
+  const [method, setMethod] = useState<MergeMethod>(() =>
+    firstSupportedMergeMethod(detail.supportedMergeMethods),
+  );
   const [deleteSourceBranch, setDeleteSourceBranch] = useState(true);
-  const [help, setHelp] = useState<MergeMethod | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
   const options: Array<{ id: MergeMethod; label: string; text: string }> = [
-    {
-      id: "squash",
-      label: t("issues.changeRequests.squashMerge"),
-      text: squashHelp(detail.commitCount, t),
-    },
     {
       id: "merge",
       label: t("issues.changeRequests.createMergeCommit"),
@@ -162,12 +170,22 @@ function MergeDialog({
       label: t("issues.changeRequests.rebaseMerge"),
       text: t("issues.changeRequests.rebaseHelp"),
     },
+    {
+      id: "squash",
+      label: t("issues.changeRequests.squashMerge"),
+      text: squashHelp(detail.commitCount, t),
+    },
   ];
+  const selected = options.find((option) => option.id === method) ?? options[0];
   const methodSupported = detail.supportedMergeMethods.includes(method);
   return (
     <Dialog
       open
-      onOpenChange={(next) => {
+      onOpenChange={(next, eventDetails) => {
+        if (!next && pending) {
+          eventDetails.cancel();
+          return;
+        }
         if (!next && !pending) {
           onClose();
         }
@@ -177,42 +195,40 @@ function MergeDialog({
         <DialogHeader>
           <DialogTitle>{t("issues.changeRequests.merge")}</DialogTitle>
         </DialogHeader>
-        <fieldset className="change-request-merge-methods">
-          {options.map((option) => {
-            const supported = detail.supportedMergeMethods.includes(option.id);
-            return (
-              <div key={option.id}>
-                <label>
-                  <input
-                    type="radio"
-                    name="change-request-merge-method"
-                    value={option.id}
-                    checked={method === option.id}
-                    disabled={!supported || pending}
-                    onChange={() => {
-                      setMethod(option.id);
-                    }}
-                  />
-                  {option.label}
-                </label>
-                <button
-                  type="button"
-                  aria-label={t("issues.changeRequests.mergeOptionHelp", {
-                    method: option.label,
-                  })}
-                  onClick={() => {
-                    setHelp((current) =>
-                      current === option.id ? null : option.id,
-                    );
-                  }}
-                >
-                  <HelpIcon />
-                </button>
-                {help === option.id ? <p>{option.text}</p> : null}
-              </div>
-            );
-          })}
-        </fieldset>
+        <Select
+          value={method}
+          onValueChange={(value) => {
+            if (pending || typeof value !== "string" || !isMergeMethod(value)) {
+              return;
+            }
+            if (!detail.supportedMergeMethods.includes(value)) {
+              return;
+            }
+            setMethod(value);
+          }}
+        >
+          <SelectTrigger
+            aria-label={t("issues.changeRequests.mergeMethod")}
+            className="w-full"
+            disabled={pending}
+          >
+            <span data-slot="select-value">{selected.label}</span>
+          </SelectTrigger>
+          <SelectContent>
+            {options.map((option) => (
+              <SelectItem
+                key={option.id}
+                value={option.id}
+                disabled={
+                  pending || !detail.supportedMergeMethods.includes(option.id)
+                }
+              >
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p>{selected.text}</p>
         <label>
           <input
             type="checkbox"
@@ -236,11 +252,17 @@ function MergeDialog({
           </Button>
           <Button
             type="button"
+            aria-busy={pending}
             disabled={pending || !methodSupported}
             onClick={() => {
-              if (pending || !methodSupported || !hostAllowsMerge(detail)) {
+              if (
+                pendingRef.current ||
+                !methodSupported ||
+                !hostAllowsMerge(detail)
+              ) {
                 return;
               }
+              pendingRef.current = true;
               setPending(true);
               setError(null);
               void mergeChangeRequest({
@@ -258,28 +280,18 @@ function MergeDialog({
                   setError(getCommandErrorMessage(caught, t));
                 })
                 .finally(() => {
+                  pendingRef.current = false;
                   setPending(false);
                 });
             }}
           >
-            {t("issues.changeRequests.merge")}
+            {pending
+              ? t("issues.changeRequests.merging")
+              : t("issues.changeRequests.merge")}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function HelpIcon(): JSX.Element {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5">
-      <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" />
-      <path
-        d="M8 11.2v.2M6.6 6.3a1.4 1.4 0 1 1 2.3 1.1c-.4.3-.7.6-.7 1.1V9"
-        fill="none"
-        stroke="currentColor"
-      />
-    </svg>
   );
 }
 
@@ -322,4 +334,14 @@ function isComputingMerge(detail: ChangeRequestDetail): boolean {
   }
   const value = detail.mergeable?.trim() ?? "";
   return value.length === 0 || detail.mergeable === "UNKNOWN";
+}
+
+function firstSupportedMergeMethod(supported: readonly string[]): MergeMethod {
+  return (
+    MERGE_METHOD_ORDER.find((method) => supported.includes(method)) ?? "merge"
+  );
+}
+
+function isMergeMethod(value: string): value is MergeMethod {
+  return value === "merge" || value === "rebase" || value === "squash";
 }

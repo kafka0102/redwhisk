@@ -2,6 +2,7 @@ import type { JSX } from "react";
 
 import { useI18n } from "../../shared/i18n/i18n";
 import type { ChangeRequestDetail } from "./change-request-commands";
+import { isMerged } from "./change-request-detail-model";
 
 export function ChangeRequestDetailSummary({
   detail,
@@ -61,6 +62,9 @@ export function ChangeRequestDetailSummary({
           </div>
         ) : null}
       </dl>
+      {isMerged(detail.state) && detail.sourceBranchDeleted === false ? (
+        <p>{t("issues.changeRequests.remoteSourceBranchRemains")}</p>
+      ) : null}
     </section>
   );
 }

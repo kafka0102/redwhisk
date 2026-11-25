@@ -215,6 +215,28 @@ function sideElement(): HTMLElement {
   return side;
 }
 
+async function openMergeMethods(dialog: HTMLElement): Promise<void> {
+  const trigger = within(dialog).getByRole("combobox", { name: "合并方式" });
+  fireEvent.mouseDown(trigger);
+  fireEvent.click(trigger);
+  act(() => {
+    vi.advanceTimersByTime(0);
+  });
+}
+
+async function chooseMergeMethod(
+  dialog: HTMLElement,
+  label: string,
+): Promise<void> {
+  await openMergeMethods(dialog);
+  const option = screen.getByRole("option", { name: label });
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.click(option);
+  act(() => {
+    vi.advanceTimersByTime(0);
+  });
+}
+
 describe("change request detail", () => {
   beforeEach(() => {
     focusState.initial = true;
@@ -758,6 +780,63 @@ describe("change request detail", () => {
     ).toBeDisabled();
   });
 
+  it("shows merge methods in a dropdown defaulting to create merge commit", async () => {
+    getDetailMock.mockResolvedValue(
+      detail({
+        mergeable: "MERGEABLE",
+        blockingReasons: [],
+        supportedMergeMethods: ["squash", "merge", "rebase"],
+      }),
+    );
+    renderDetail();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "合并 Pull Request" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.querySelectorAll("input[type=radio]")).toHaveLength(0);
+    expect(dialog.querySelector("select")).toBeNull();
+    expect(within(dialog).getByRole("combobox")).toHaveTextContent(
+      "创建合并提交",
+    );
+    expect(within(dialog).getByRole("combobox")).not.toHaveTextContent(
+      "压缩合并",
+    );
+  });
+
+  it("lists merge methods as create, rebase, then squash", async () => {
+    getDetailMock.mockResolvedValue(
+      detail({ mergeable: "MERGEABLE", blockingReasons: [] }),
+    );
+    renderDetail();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "合并 Pull Request" }));
+    const dialog = screen.getByRole("dialog");
+    await openMergeMethods(dialog);
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(["创建合并提交", "变基合并", "压缩合并"]);
+  });
+
+  it("shows Create a merge commit on the English trigger", async () => {
+    getDetailMock.mockResolvedValue(
+      detail({ mergeable: "MERGEABLE", blockingReasons: [] }),
+    );
+    render(
+      <I18nProvider fixedLocale="en">
+        <ChangeRequestDetailPage
+          number={132}
+          projectId={4}
+          provider="github"
+          onBack={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Merge pull request" }));
+    expect(
+      within(screen.getByRole("dialog")).getByRole("combobox"),
+    ).toHaveTextContent("Create a merge commit");
+  });
+
   it("lets a MERGEABLE request open the merge dialog even when checks failed", async () => {
     getDetailMock.mockResolvedValue(
       detail({ mergeable: "MERGEABLE", blockingReasons: [] }),
@@ -766,23 +845,26 @@ describe("change request detail", () => {
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "合并 Pull Request" }));
     const dialog = screen.getByRole("dialog");
-    expect(
-      within(dialog).getByRole("radio", { name: "压缩合并" }),
-    ).toBeChecked();
+    expect(dialog.querySelector("input[type=radio]")).toBeNull();
+    expect(dialog.querySelector("select")).toBeNull();
+    expect(within(dialog).getByRole("combobox")).toHaveTextContent(
+      "创建合并提交",
+    );
     expect(
       within(dialog).getByRole("checkbox", { name: "合并后删除源分支" }),
     ).toBeChecked();
+    expect(within(dialog).getByText("保留分支拓扑。")).toBeInTheDocument();
     expect(
       within(dialog).queryByText("把 2 个提交压成 1 个，历史更干净。"),
     ).toBeNull();
-    expect(within(dialog).queryByText("保留分支拓扑。")).toBeNull();
     expect(
       within(dialog).queryByText("线性历史，不产生 merge commit。"),
     ).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /的说明/ })).toBeNull();
     expect(dialog.textContent ?? "").not.toMatch(/admin|auto|force/i);
   });
 
-  it("shows only the clicked merge option help", async () => {
+  it("shows the selected merge method help without a help button", async () => {
     getDetailMock.mockResolvedValue(
       detail({ mergeable: "MERGEABLE", blockingReasons: [], commitCount: 2 }),
     );
@@ -790,26 +872,20 @@ describe("change request detail", () => {
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "合并 Pull Request" }));
     const dialog = screen.getByRole("dialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "压缩合并 的说明" }),
-    );
+    expect(within(dialog).queryByRole("button", { name: /的说明/ })).toBeNull();
+    expect(within(dialog).getByText("保留分支拓扑。")).toBeInTheDocument();
+    await chooseMergeMethod(dialog, "压缩合并");
     expect(
       within(dialog).getByText("把 2 个提交压成 1 个，历史更干净。"),
     ).toBeInTheDocument();
     expect(within(dialog).queryByText("保留分支拓扑。")).toBeNull();
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "创建合并提交 的说明" }),
-    );
-    expect(within(dialog).getByText("保留分支拓扑。")).toBeInTheDocument();
-    expect(
-      within(dialog).queryByText("把 2 个提交压成 1 个，历史更干净。"),
-    ).toBeNull();
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "变基合并 的说明" }),
-    );
+    await chooseMergeMethod(dialog, "变基合并");
     expect(
       within(dialog).getByText("线性历史，不产生 merge commit。"),
     ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByText("把 2 个提交压成 1 个，历史更干净。"),
+    ).toBeNull();
   });
 
   it("uses a generic squash help sentence when the commit count is missing", async () => {
@@ -823,14 +899,17 @@ describe("change request detail", () => {
     renderDetail();
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "合并 Pull Request" }));
-    fireEvent.click(screen.getByRole("button", { name: "压缩合并 的说明" }));
+    await chooseMergeMethod(screen.getByRole("dialog"), "压缩合并");
     expect(
       screen.getByText("把多个提交压成 1 个，历史更干净。"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/2 个/)).toBeNull();
   });
 
-  it("disables a merge method the host does not support", async () => {
+  it("keeps create merge commit when rebase is unsupported", async () => {
+    mergeRequestMock.mockResolvedValue(
+      detail({ state: "merged", mergeable: "MERGEABLE", blockingReasons: [] }),
+    );
     getDetailMock.mockResolvedValue(
       detail({
         mergeable: "MERGEABLE",
@@ -841,8 +920,65 @@ describe("change request detail", () => {
     renderDetail();
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "合并 Pull Request" }));
-    expect(screen.getByRole("radio", { name: "变基合并" })).toBeDisabled();
-    expect(screen.getByRole("radio", { name: "压缩合并" })).toBeEnabled();
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("combobox")).toHaveTextContent(
+      "创建合并提交",
+    );
+    await openMergeMethods(dialog);
+    const rebase = screen.getByRole("option", { name: "变基合并" });
+    fireEvent.pointerDown(rebase, { pointerType: "mouse" });
+    fireEvent.click(rebase);
+    expect(within(dialog).getByRole("combobox")).toHaveTextContent(
+      "创建合并提交",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "合并" }));
+    await flush();
+    expect(mergeRequestMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "merge" }),
+    );
+  });
+
+  it("submits squash when that is the only supported method", async () => {
+    mergeRequestMock.mockResolvedValue(
+      detail({ state: "merged", mergeable: "MERGEABLE", blockingReasons: [] }),
+    );
+    getDetailMock.mockResolvedValue(
+      detail({
+        mergeable: "MERGEABLE",
+        blockingReasons: [],
+        supportedMergeMethods: ["squash"],
+      }),
+    );
+    renderDetail();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "合并 Pull Request" }));
+    expect(
+      within(screen.getByRole("dialog")).getByRole("combobox"),
+    ).toHaveTextContent("压缩合并");
+    fireEvent.click(screen.getByRole("button", { name: "合并" }));
+    await flush();
+    expect(mergeRequestMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "squash" }),
+    );
+  });
+
+  it("does not submit when the host supports no merge method", async () => {
+    getDetailMock.mockResolvedValue(
+      detail({
+        mergeable: "MERGEABLE",
+        blockingReasons: [],
+        supportedMergeMethods: [],
+      }),
+    );
+    renderDetail();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "合并 Pull Request" }));
+    const merge = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "合并",
+    });
+    expect(merge).toBeDisabled();
+    fireEvent.click(merge);
+    expect(mergeRequestMock).not.toHaveBeenCalled();
   });
 
   it("enables GitLab merge only when the host says mergeable", async () => {
@@ -884,13 +1020,13 @@ describe("change request detail", () => {
     expect(mergeRequestMock).not.toHaveBeenCalled();
   });
 
-  it("merges with squash and deletes the source branch by default", async () => {
+  it("merges with a merge commit and deletes the source branch by default", async () => {
     mergeRequestMock.mockResolvedValue(
       detail({
         state: "merged",
         mergeable: "MERGEABLE",
         blockingReasons: [],
-        mergeMethod: "squash",
+        mergeMethod: "merge",
         mergeCommitSha: "9f3c2a1",
         targetBranch: "main",
         sourceBranchDeleted: false,
@@ -909,7 +1045,7 @@ describe("change request detail", () => {
       projectId: 4,
       provider: "github",
       number: 132,
-      method: "squash",
+      method: "merge",
       deleteSourceBranch: true,
     });
     expect(screen.getByText("已合并")).toBeInTheDocument();
@@ -960,9 +1096,101 @@ describe("change request detail", () => {
     fireEvent.click(screen.getByRole("button", { name: "合并" }));
     await flush();
     expect(screen.getByRole("alert")).toHaveTextContent("变更请求操作失败。");
+    expect(screen.getByRole("alert").textContent).toBe("变更请求操作失败。");
     expect(screen.getByText("打开")).toBeInTheDocument();
     expect(screen.queryByText("merged")).toBeNull();
     expect(mergeRequestMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "知道了" })).toBeNull();
+  });
+
+  it("keeps the host cause inside the merge dialog", async () => {
+    mergeRequestMock.mockRejectedValue({
+      code: "FORGE_UNAVAILABLE",
+      message: "The change request action failed.",
+      reason: "changeRequestActionFailed",
+      details: [
+        {
+          "@type": "Cause",
+          message: "X Pull request acme/repo#12 is not mergeable",
+        },
+      ],
+    });
+    getDetailMock.mockResolvedValue(
+      detail({ mergeable: "MERGEABLE", blockingReasons: [] }),
+    );
+    renderDetail();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "合并 Pull Request" }));
+    fireEvent.click(screen.getByRole("button", { name: "合并" }));
+    await flush();
+    const dialog = screen.getByRole("dialog");
+    const alert = within(dialog).getByRole("alert");
+    expect(alert).toHaveTextContent("变更请求操作失败。");
+    expect(alert).toHaveTextContent(
+      "X Pull request acme/repo#12 is not mergeable",
+    );
+    expect(screen.getByText("打开")).toBeInTheDocument();
+    expect(screen.queryByText("merged")).toBeNull();
+    expect(screen.queryByRole("button", { name: "知道了" })).toBeNull();
+  });
+
+  it("shows merging and keeps the dialog locked until the host returns", async () => {
+    mergeRequestMock.mockImplementation(
+      () => new Promise<ChangeRequestDetail>(() => undefined),
+    );
+    getDetailMock.mockResolvedValue(
+      detail({ mergeable: "MERGEABLE", blockingReasons: [] }),
+    );
+    renderDetail();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "合并 Pull Request" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "合并" }));
+    await flush();
+    const merging = within(dialog).getByRole("button", { name: "合并中" });
+    expect(merging).toHaveAttribute("aria-busy", "true");
+    expect(within(dialog).queryByRole("button", { name: "合并" })).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "取消" })).toBeDisabled();
+    expect(
+      within(dialog).getByRole("combobox", { name: "合并方式" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("checkbox", { name: "合并后删除源分支" }),
+    ).toBeDisabled();
+    fireEvent.click(merging);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(mergeRequestMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Merging on the English merge button while waiting", async () => {
+    mergeRequestMock.mockImplementation(
+      () => new Promise<ChangeRequestDetail>(() => undefined),
+    );
+    getDetailMock.mockResolvedValue(
+      detail({ mergeable: "MERGEABLE", blockingReasons: [] }),
+    );
+    render(
+      <I18nProvider fixedLocale="en">
+        <ChangeRequestDetailPage
+          number={132}
+          projectId={4}
+          provider="github"
+          onBack={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Merge pull request" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Merge" }),
+    );
+    await flush();
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Merging",
+      }),
+    ).toHaveAttribute("aria-busy", "true");
   });
 
   it("does not keep source branch deletion after the merge card is gone", async () => {
@@ -982,6 +1210,66 @@ describe("change request detail", () => {
     expect(
       screen.queryByRole("button", { name: "合并 Pull Request" }),
     ).toBeNull();
+  });
+
+  it("says the remote source branch is still there in the summary", async () => {
+    getDetailMock.mockResolvedValue(
+      detail({
+        state: "merged",
+        sourceBranchDeleted: false,
+        blockingReasons: [],
+      }),
+    );
+    renderDetail();
+    await flush();
+    const summary = screen
+      .getByRole("heading", { name: "概要" })
+      .closest("section");
+    if (!(summary instanceof HTMLElement)) {
+      throw new Error("missing summary");
+    }
+    expect(within(summary).getByText("远端源分支还在。")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "合并" })).toBeNull();
+  });
+
+  it("hides the remote source branch note unless the merged branch remains", async () => {
+    const cases = [
+      { state: "merged", sourceBranchDeleted: true },
+      { state: "merged", sourceBranchDeleted: null },
+      { state: "open", sourceBranchDeleted: false },
+    ] as const;
+    for (const patch of cases) {
+      getDetailMock.mockResolvedValue(detail(patch));
+      const view = renderDetail();
+      await flush();
+      expect(screen.queryByText("远端源分支还在。")).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("says the remote source branch is still there in English", async () => {
+    getDetailMock.mockResolvedValue(
+      detail({
+        state: "merged",
+        sourceBranchDeleted: false,
+        blockingReasons: [],
+      }),
+    );
+    render(
+      <I18nProvider fixedLocale="en">
+        <ChangeRequestDetailPage
+          number={132}
+          projectId={4}
+          provider="github"
+          onBack={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    expect(
+      screen.getByText("The remote source branch is still there."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Merge" })).toBeNull();
   });
 
   it("does not render the merge dialog before the detail arrives", async () => {

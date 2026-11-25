@@ -557,6 +557,7 @@
       "closeConfirmBody": "关闭后不会合并。",
       "closeConfirmTitle": "关闭这个变更请求？",
       "merge": "合并",
+      "merging": "合并中",
       "mergeCommit": "合并提交",
       "mergeMergeRequest": "合并 Merge Request",
       "mergeMethod": "合并方式",
@@ -588,6 +589,7 @@
       "mergeOptionHelp": "{{method}} 的说明",
       "computingMerge": "正在计算",
       "sourceBranchDeleted": "源分支已删除",
+      "remoteSourceBranchRemains": "远端源分支还在。",
       "mergedSquashMethod": "Squash and merge",
       "tooLargeDiff": "diff 太大，无法在这里显示。",
       "viewOnHost": "在 {{host}} 中查看"
