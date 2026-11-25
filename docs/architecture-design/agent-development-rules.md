@@ -102,7 +102,7 @@ service 通过统一入口开 `Transaction`，把 `&Transaction` 传给 reposito
 
 - 常规 `.rs` 文件原则上不得超过 500 行；编排主文件（`features/*/service.rs`、`features/*/commands.rs`）不得超过 800 行；任何文件硬上限 1000 行。
 - 新增或修改 Rust 功能时，如果目标文件接近或超过上述阈值，必须优先按职责聚簇拆分为同 feature 下的子模块，而不是继续追加代码。
-- 每次改动 Rust 后先运行 `bash scripts/check-rustfmt.sh`，再运行 `bash scripts/check-rust-file-size.sh`（见 `AGENTS.md` §5 质量门禁），然后运行 `bash scripts/check-rust-compile.sh`。`check-rustfmt.sh` 检查本次改动的源文件是否已格式化。文件大小门禁只在临时副本上按 `rustfmt --edition 2021` 数行，不能代替格式检查，也不要绑在 `cargo check` 后面。越界且未在 `scripts/rust-file-size-allowlist.txt` 登记的文件会让脚本非零退出，任务不算完成。编译检查只覆盖正式构建会编译的库和二进制，不打包；口径见下文「测试与验证规则」。
+- 每次改动 Rust 后运行 `bash scripts/check-rust-gates.sh`（见 `AGENTS.md` §5）。包含的检查和顺序以该脚本 `--help` 为准。其中格式检查只看本次改动的源文件是否已 `rustfmt --edition 2021`。文件大小门禁只在临时副本上按 `rustfmt --edition 2021` 数行，不能代替格式检查，也不要绑在 `cargo check` 后面。越界且未在 `scripts/rust-file-size-allowlist.txt` 登记的文件会让脚本非零退出，任务不算完成。编译检查只覆盖正式构建会编译的库和二进制，不打包；口径见下文「测试与验证规则」。
 
 例外要求：
 
@@ -437,16 +437,14 @@ pnpm build
 改动 Rust / Tauri / SQLite migrations 后，必须运行：
 
 ```bash
-bash scripts/check-rust-compile.sh
+bash scripts/check-rust-gates.sh
 ```
 
-该脚本在 `src-tauri` 执行 `cargo check --offline --lib --bins`（dev profile）。它类型检查并借用检查桌面应用实际会编译的库和二进制，不生成机器码、不链接、不跑测试、不打 Tauri 或 macOS 安装包。依赖已缓存时是增量检查，用来代替做完再编一整包。
-随后脚本再执行 `cargo test --offline --lib --no-run`，编译库内 `#[cfg(test)]` 模块且不运行用例。这一步补正式构建检查看不到的测试代码；它仍然不能代替前面的 `--lib --bins`。
-最后执行 `cargo check --offline --all-targets`，编译 `src-tauri/tests/**` 等全部测试目标且不运行用例。该调用与 PR CI 的 Cargo check 同口径；前面的 `--lib --bins` 仍负责发现正式构建中的 unused import。
+这一入口里的 `check-rust-compile.sh` 在 `src-tauri` 执行 `cargo check --offline --lib --bins`（dev profile）。它类型检查并借用检查桌面应用实际会编译的库和二进制，不生成机器码、不链接、不跑测试、不打 Tauri 或 macOS 安装包。依赖已缓存时是增量检查，用来代替做完再编一整包。
+随后它再执行 `cargo test --offline --lib --no-run`，编译库内 `#[cfg(test)]` 模块且不运行用例。这一步补正式构建检查看不到的测试代码；它仍然不能代替前面的 `--lib --bins`。
+最后执行 `cargo check --offline --all-targets`，编译 `src-tauri/tests/**` 等全部测试目标且不运行用例。该调用与 PR CI 先跑的在线 Cargo check 同口径；前面的 `--lib --bins` 仍负责发现正式构建中的 unused import。
 
-改动 `src-tauri/src` 时再跑 `bash scripts/check-rust-user-strings.sh`。它只看本次 diff 的新增字符串，含中文即失败（注释除外）。错误用英文 code，展示文案放前端 locales。新增 `#[tauri::command]` 时再跑 `bash scripts/check-rust-command-failure-tests.sh`。它要求 diff 里每个新命令都有带 `expect_err` 的失败测试。
-新增 `app.emit` / `app_handle.emit` 时再跑 `bash scripts/check-rust-event-emit.sh`。它要求这次 diff 里的调用位于 `emit_*` 函数中，存量直接 `emit` 不追溯。
-新增 command reason 时再跑 `bash scripts/check-rust-command-reasons.sh`。它要求这次 diff 里的 `with_reason("...")`、`("reason", "...")`、`=> "reason"`，以及把参数转发给 `with_reason` 的本地 helper 调用字面量出现在 `docs/architecture-design/tauri-contract.md`，存量 reason 不追溯。同时跑 `bash scripts/check-rust-reason-locales.sh`：直接 `with_reason("...")`、`coded_error("...")` 和本地 reason helper 调用必须在 `errors.<CommandErrorCode>.<reason>` 的 zh/en 都有键；`features/issue/completion` 里作为失败原因返回的裸 reason 必须在 `errors.ISSUE_VALIDATION_FAILED`。存量不追溯。
+同一入口还会检查本次 diff：新增字符串含中文即失败（注释除外），错误用英文 code，展示文案放前端 locales。新增 `#[tauri::command]` 必须有带 `expect_err` 的失败测试。新增 `app.emit` / `app_handle.emit` 必须位于 `emit_*` 函数中，存量直接 `emit` 不追溯。新增 command reason 的 `with_reason("...")`、`("reason", "...")`、`=> "reason"`，以及把参数转发给 `with_reason` 的本地 helper 调用字面量，必须出现在 `docs/architecture-design/tauri-contract.md`，存量 reason 不追溯。直接 `with_reason("...")`、`coded_error("...")` 和本地 reason helper 调用必须在 `errors.<CommandErrorCode>.<reason>` 的 zh/en 都有键；`features/issue/completion` 里作为失败原因返回的裸 reason 必须在 `errors.ISSUE_VALIDATION_FAILED`。命令返回字段必须和 Tauri 契约同一段落一致。
 
 检查实际代码，不能只看测试能否编过：
 

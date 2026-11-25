@@ -70,34 +70,15 @@ jobs:
         run: cargo check --all-targets
         working-directory: src-tauri
 
-      # AGENTS.md §5 第 7 条：上面的 --all-targets 以 cfg(test) 编译，不能替代正式构建口径。
-      # 依赖已被上一步拉齐，脚本内的 --offline 可命中缓存。
-      - name: Rust 正式构建检查
-        run: bash scripts/check-rust-compile.sh
-
-      - name: Rust 新增字符串
-        run: bash scripts/check-rust-user-strings.sh --from "${{ github.event.pull_request.base.sha }}"
-
-      - name: 新增 command 失败路径
-        run: bash scripts/check-rust-command-failure-tests.sh --from "${{ github.event.pull_request.base.sha }}"
-
-      - name: 新增事件封装
-        run: bash scripts/check-rust-event-emit.sh --from "${{ github.event.pull_request.base.sha }}"
-
-      - name: 新增 command reason 契约
-        run: bash scripts/check-rust-command-reasons.sh --from "${{ github.event.pull_request.base.sha }}"
+      # 上面的 --all-targets 以 cfg(test) 编译，不能替代正式构建口径。
+      # 依赖已被上一步拉齐，门禁脚本内的 --offline 可命中缓存。
+      # 入口含格式、文件大小、正式构建、字符串、失败测试、事件、reason 契约、reason 文案和 DTO。
+      - name: Rust 门禁
+        run: bash scripts/check-rust-gates.sh --from "${{ github.event.pull_request.base.sha }}"
 
       - name: Rust 测试
         run: cargo test --offline
         working-directory: src-tauri
-
-      # 这些门禁默认只查未提交改动，提交后再跑等于空转；CI 里改用 PR 全量 diff 口径。
-      # 文件大小门禁只在临时副本上格式化来数行，不检查源文件是否已 rustfmt。
-      - name: Rust 格式门禁
-        run: bash scripts/check-rustfmt.sh --from "${{ github.event.pull_request.base.sha }}"
-
-      - name: Rust 文件大小门禁
-        run: bash scripts/check-rust-file-size.sh --from "${{ github.event.pull_request.base.sha }}"
 
       - name: 前端文件大小门禁
         run: bash scripts/check-frontend-file-size.sh --from "${{ github.event.pull_request.base.sha }}"
@@ -109,6 +90,7 @@ jobs:
           bash scripts/tests/rust-reason-gates.test.sh
           bash scripts/tests/cargo-filter.test.sh
           bash scripts/tests/migration-schema-gate.test.sh
+          bash scripts/tests/rust-gates-wrapper.test.sh
 
   # tag 触发：构建 Universal Mac 包并创建 draft Release
   release-macos:

@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Rust 门禁单一入口。顺序以 --help 为准。
+# 任一步失败即停止。编译检查不接受 --from，其余检查在传入 --from 时把范围转给子脚本。
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${REPO_ROOT}"
+
+from_ref=""
+
+usage() {
+  cat <<'USAGE'
+用法:
+  check-rust-gates.sh              检查未提交改动
+  check-rust-gates.sh --from <ref> 已提交后按 <ref>..HEAD 复查 diff 类门禁
+
+顺序:
+  1. check-rustfmt.sh
+  2. check-rust-file-size.sh
+  3. check-rust-compile.sh
+  4. check-rust-user-strings.sh
+  5. check-rust-command-failure-tests.sh
+  6. check-rust-event-emit.sh
+  7. check-rust-command-reasons.sh
+  8. check-rust-reason-locales.sh
+  9. check-rust-command-dto.sh
+
+check-rust-compile.sh 不看 diff，也不接受 --from。cargo test 不在本入口里。
+USAGE
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --from)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "缺少 --from 的 ref" >&2
+        usage >&2
+        exit 2
+      fi
+      from_ref="$2"
+      shift 2
+      ;;
+    --from=*)
+      from_ref="${1#--from=}"
+      if [[ -z "${from_ref}" ]]; then
+        echo "缺少 --from 的 ref" >&2
+        usage >&2
+        exit 2
+      fi
+      shift
+      ;;
+    -h|--help) usage; exit 0;;
+    *) echo "未知参数：$1" >&2; usage >&2; exit 2;;
+  esac
+done
+
+run_diff() {
+  local script="$1"
+  printf '\n==> %s\n' "${script}"
+  if [[ -n "${from_ref}" ]]; then
+    bash "${SCRIPT_DIR}/${script}" --from "${from_ref}"
+  else
+    bash "${SCRIPT_DIR}/${script}"
+  fi
+}
+
+run_diff check-rustfmt.sh
+run_diff check-rust-file-size.sh
+
+printf '\n==> %s\n' "check-rust-compile.sh"
+bash "${SCRIPT_DIR}/check-rust-compile.sh"
+
+run_diff check-rust-user-strings.sh
+run_diff check-rust-command-failure-tests.sh
+run_diff check-rust-event-emit.sh
+run_diff check-rust-command-reasons.sh
+run_diff check-rust-reason-locales.sh
+run_diff check-rust-command-dto.sh
+
+printf '\nRust 门禁通过\n'

@@ -38,7 +38,7 @@
 | 前端测试 | `pnpm test`（行为改动跑全量单测；vitest 过滤只用于定位失败，不能当作通过） |
 | 真实浏览器测量 | `pnpm test:browser`（需要本机 Chrome；默认 `pnpm test` 不包含） |
 | 构建 | `pnpm build` |
-| Rust 编译检查 | `bash scripts/check-rust-compile.sh` |
+| Rust 门禁 | `bash scripts/check-rust-gates.sh` |
 | Rust 测试 | `cd src-tauri && cargo test` |
 | 复查工作区 | `git status --short` |
 
@@ -61,7 +61,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 > 不得把领域逻辑塞进泛化 `utils`。
 >
-> `scripts/`：仓库级脚本（构建、发版、`check-rust-compile.sh` 正式构建口径编译检查、`check-rustfmt.sh` 本次改动的 Rust 格式检查、`check-rust-file-size.sh` / `check-frontend-file-size.sh` 单文件大小门禁等）。
+> `scripts/`：仓库级脚本（构建、发版、`check-rust-gates.sh` Rust 门禁入口、`check-frontend-gates.sh` 前端门禁入口、`check-frontend-file-size.sh` 前端单文件大小门禁等）。
 
 ## 4. 按任务类型读 docs
 
@@ -88,17 +88,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 `pnpm lint` 同时检查跨 feature import：新增的 `src/features/<A>` → `src/features/<B>` 依赖会失败，存量依赖由 `scripts/frontend-feature-boundary-allowlist.txt` 作为棘轮管理。
 
-改了 `src-tauri` 后按顺序跑下面的脚本。已提交的 diff 加 `--from <ref>`。细项以各脚本 `--help` 为准。`cargo test` 不能代替 `check-rust-compile.sh`。
-
-- `bash scripts/check-rustfmt.sh`（只检查本次改动的 `src-tauri/**/*.rs` 是否已 `rustfmt --edition 2021`。文件大小门禁只在临时副本上格式化来数行，不代替这条。提交后复查用 `--from <ref>`）
-- `bash scripts/check-rust-file-size.sh`（按 `rustfmt --edition 2021` 之后的行数，不按挤行前的原文）
-- `bash scripts/check-rust-compile.sh`（正式构建、lib 测试与 `src-tauri/tests/**` 全目标编译口径）
-- `bash scripts/check-rust-user-strings.sh`
-- `bash scripts/check-rust-command-failure-tests.sh`
-- `bash scripts/check-rust-event-emit.sh`
-- `bash scripts/check-rust-command-reasons.sh`
-- `bash scripts/check-rust-reason-locales.sh`
-- `bash scripts/check-rust-command-dto.sh`
+改了 `src-tauri` 后跑 `bash scripts/check-rust-gates.sh`。已提交的 diff 加 `--from <ref>`。包含哪些检查、顺序和豁免以脚本 `--help` 为准。`cargo test` 不能代替这一入口。
 
 改了交互式 `PATH` 或子进程环境注入（`src-tauri/src/agent/command_detector.rs`、`src-tauri/src/agent/pty_session_manager.rs`、`src-tauri/src/git/command.rs`、`src-tauri/src/agent/*/transport.rs`）后，再跑 `cd src-tauri && cargo test --lib agent::command_detector`。规则见 `docs/architecture-design/agent-development-rules.md`「交互式 PATH 三条不变量」。
 
@@ -120,9 +110,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 - `git status --short` 无残留本次任务相关的未提交文件。
 - 无新增 `@ts-ignore` / `@ts-nocheck` / `eslint-disable` / 跳过测试。
 - 每一处 diff 可追溯到用户请求、项目文档或验证失败。
-- 改动 Rust 时，`scripts/check-rust-compile.sh` 通过（正式构建口径的增量检查，不是整包构建）。
-- 改动 Rust 时，`scripts/check-rustfmt.sh` 通过（本次改动的 `.rs` 已格式化，不是全仓）。
-- 改动 Rust 时，`scripts/check-rust-file-size.sh` 通过（越界文件已拆分或属白名单存量）。
+- 改动 Rust 时，`bash scripts/check-rust-gates.sh` 通过。
 - 改动前端源码时，`scripts/check-frontend-file-size.sh` 通过（越界文件已拆分或属白名单存量）。
 - 改动依赖或构建配置时，`bash scripts/check-frontend-gates.sh --with-build` 通过。
 - 改动 Tauri command / event / 错误码时，复查 `docs/architecture-design/tauri-contract.md` 注册表与错误码分类是否同步。
