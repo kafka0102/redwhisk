@@ -12,10 +12,12 @@ import type { AgentStreamEventEnvelope } from "../agent-stream-types";
 import { turnStatusForComposer } from "../message-stream/output-source";
 import { AgentSessionView } from "./agent-session-view";
 import {
+  clearMessageStreamReturnState,
+  createMessageStreamReturnStateWriter,
   readMessageStreamReturnState,
-  resetMessageStreamScrollOffsetCacheForTests,
-  writeMessageStreamScrollOffset,
-} from "../message-stream/message-stream-scroll-offset";
+  resetMessageStreamReturnStateCacheForTests,
+  writeMessageStreamReturnState,
+} from "../message-stream/message-stream-return-state";
 import { clearAgentMessageStreamCacheForTest } from "../message-stream/use-agent-message-stream";
 import { clearComposerDraftCacheForTest } from "../composer/use-agent-composer";
 
@@ -127,6 +129,17 @@ function setupTimeline(items: AgentStreamEventEnvelope["event"][]) {
   mocks.listeners.length = 0;
 }
 
+function writeReturnStateForTest(
+  sessionId: number,
+  scrollOffset: number,
+  wasTurnRunning = false,
+): void {
+  writeMessageStreamReturnState(
+    createMessageStreamReturnStateWriter(sessionId),
+    { scrollOffset, wasTurnRunning },
+  );
+}
+
 function emitEvent(payload: AgentStreamEventEnvelope) {
   act(() => {
     mocks.listeners[0]?.callback({ payload });
@@ -226,7 +239,7 @@ function withScrollLayout(
 
 beforeEach(() => {
   clearAgentMessageStreamCacheForTest();
-  resetMessageStreamScrollOffsetCacheForTests();
+  resetMessageStreamReturnStateCacheForTests();
   windowMocks.focusListener = null;
   windowMocks.isFocused.mockReset();
   windowMocks.isFocused.mockResolvedValue(true);
@@ -236,7 +249,7 @@ beforeEach(() => {
 afterEach(() => {
   clearAgentMessageStreamCacheForTest();
   clearComposerDraftCacheForTest();
-  resetMessageStreamScrollOffsetCacheForTests();
+  resetMessageStreamReturnStateCacheForTests();
 });
 
 describe("AgentSessionView", () => {
@@ -569,7 +582,7 @@ describe("AgentSessionView", () => {
     setupTimeline([
       { type: "assistant_message", text: "最终结论", messageId: "a1" } as never,
     ]);
-    writeMessageStreamScrollOffset(10, 200);
+    writeReturnStateForTest(10, 200);
 
     const { container } = render(
       <AgentSessionView
@@ -601,7 +614,7 @@ describe("AgentSessionView", () => {
         messageId: "a1",
       } as never,
     ]);
-    writeMessageStreamScrollOffset(10, 200);
+    writeReturnStateForTest(10, 200);
 
     const { container, rerender } = render(
       <AgentSessionView
@@ -636,6 +649,53 @@ describe("AgentSessionView", () => {
     expect(scroll.scrollTop).toBe(200);
   });
 
+  it("非运行态 closed 切走再回到 closed 时恢复原阅读位置", async () => {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "closed 状态的正文",
+        messageId: "a1",
+      } as never,
+    ]);
+
+    const viewProps = {
+      projectId: 1 as const,
+      sessionId: 10,
+      agentType: "codex" as const,
+      sessionStatus: "closed" as const,
+      issueStatus: "review" as const,
+      isTurnRunning: false,
+    };
+    const { container, rerender } = render(
+      <AgentSessionView {...viewProps} isActive />,
+    );
+    const scroll = container.querySelector(
+      ".agents-message-stream__scroll",
+    ) as HTMLElement;
+    const metrics = { clientHeight: 100, scrollHeight: 500 };
+    mockScrollBox(scroll, metrics);
+
+    await waitFor(() => {
+      expect(screen.getByText("closed 状态的正文")).toBeInTheDocument();
+    });
+    scroll.scrollTop = 180;
+    fireEvent.scroll(scroll);
+    expect(readMessageStreamReturnState(10)).toEqual({
+      scrollOffset: 180,
+      wasTurnRunning: false,
+    });
+
+    metrics.clientHeight = 0;
+    scroll.scrollTop = 0;
+    rerender(<AgentSessionView {...viewProps} isActive={false} />);
+    metrics.clientHeight = 100;
+    rerender(<AgentSessionView {...viewProps} isActive />);
+
+    expect(scroll.scrollTop).toBe(180);
+    expect(scroll.scrollTop).not.toBe(0);
+    expect(scroll.scrollTop).not.toBe(400);
+  });
+
   it("运行态 session 切回时仍定位到底部", async () => {
     setupTimeline([
       {
@@ -644,7 +704,7 @@ describe("AgentSessionView", () => {
         messageId: "a1",
       } as never,
     ]);
-    writeMessageStreamScrollOffset(10, 200);
+    writeReturnStateForTest(10, 200);
 
     const { container, rerender } = render(
       <AgentSessionView
@@ -877,6 +937,87 @@ describe("AgentSessionView", () => {
 
     expect(secondScroll.scrollTop).toBe(400);
     expect(secondScroll.scrollTop).not.toBe(160);
+  });
+
+  it("删除清理后旧消息流卸载不回写，同一 id 新挂载仍可重新记录", async () => {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "待删除 Session 的输出",
+        messageId: "a1",
+      } as never,
+    ]);
+
+    const first = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="running"
+        issueStatus="review"
+        isTurnRunning
+        isActive
+      />,
+    );
+    const firstScroll = first.container.querySelector(
+      ".agents-message-stream__scroll",
+    ) as HTMLElement;
+    mockScrollBox(firstScroll, { clientHeight: 100, scrollHeight: 500 });
+
+    await waitFor(() => {
+      expect(screen.getByText("待删除 Session 的输出")).toBeInTheDocument();
+    });
+    firstScroll.scrollTop = 180;
+    fireEvent.scroll(firstScroll);
+    expect(readMessageStreamReturnState(10)).toEqual({
+      scrollOffset: 180,
+      wasTurnRunning: true,
+    });
+
+    // AgentsActivity 删除成功后先清缓存；随后消息流卸载 cleanup 不能复活它。
+    clearMessageStreamReturnState(10);
+    first.unmount();
+    expect(readMessageStreamReturnState(10)).toBeNull();
+
+    clearAgentMessageStreamCacheForTest();
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "复用 id 的新 Session 输出",
+        messageId: "a2",
+      } as never,
+    ]);
+    let second: ReturnType<typeof render> | undefined;
+    withScrollLayout({ clientHeight: 100, scrollHeight: 500 }, () => {
+      second = render(
+        <AgentSessionView
+          projectId={1}
+          sessionId={10}
+          agentType="codex"
+          sessionStatus="closed"
+          issueStatus="review"
+          isTurnRunning={false}
+          isActive
+        />,
+      );
+    });
+    if (!second) {
+      throw new Error("reused session did not render");
+    }
+    const secondScroll = second.container.querySelector(
+      ".agents-message-stream__scroll",
+    ) as HTMLElement;
+    mockScrollBox(secondScroll, { clientHeight: 100, scrollHeight: 500 });
+    await waitFor(() => {
+      expect(screen.getByText("复用 id 的新 Session 输出")).toBeInTheDocument();
+    });
+    secondScroll.scrollTop = 260;
+    fireEvent.scroll(secondScroll);
+
+    expect(readMessageStreamReturnState(10)).toEqual({
+      scrollOffset: 260,
+      wasTurnRunning: false,
+    });
   });
 
   it("不在运行的 Session 切回时停在离开前的位置", async () => {
@@ -1637,7 +1778,7 @@ describe("AgentSessionView", () => {
   });
 
   it("不在运行时，内容增高后回到尚未到达的记录位置", async () => {
-    writeMessageStreamScrollOffset(10, 900);
+    writeReturnStateForTest(10, 900);
     setupTimeline([
       {
         type: "assistant_message",

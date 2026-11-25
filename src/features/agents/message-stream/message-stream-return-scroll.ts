@@ -2,16 +2,19 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type RefObject,
 } from "react";
 
 import {
+  createMessageStreamReturnStateWriter,
   readMessageStreamReturnState,
   writeMessageStreamReturnState,
   type MessageStreamReturnState,
-} from "./message-stream-scroll-offset";
+  type MessageStreamReturnStateWriter,
+} from "./message-stream-return-state";
 import { PIN_TO_BOTTOM_THRESHOLD_PX } from "./scroll-nav";
 
 type PendingReturnScroll =
@@ -55,6 +58,13 @@ export function useMessageStreamReturnScroll({
   windowFocused,
   contentVersion,
 }: UseMessageStreamReturnScrollArgs): MessageStreamReturnScroll {
+  const returnStateWriter = useMemo<MessageStreamReturnStateWriter | null>(
+    () =>
+      sessionId === undefined
+        ? null
+        : createMessageStreamReturnStateWriter(sessionId),
+    [sessionId],
+  );
   const [initialPendingReturnScroll] = useState<PendingReturnScroll | null>(
     () =>
       sessionId === undefined
@@ -70,24 +80,27 @@ export function useMessageStreamReturnScroll({
     isTurnRunning,
   });
   const latestVisibilityRef = useRef({
-    sessionId,
+    returnStateWriter,
     isActive,
     isTurnRunning,
   });
   const wasWindowFocusedRef = useRef(windowFocused);
 
   const rememberReturnState = useCallback(
-    (returningSessionId: number | undefined, wasTurnRunning: boolean) => {
-      if (returningSessionId === undefined) {
+    (
+      writer: MessageStreamReturnStateWriter | null,
+      wasTurnRunning: boolean,
+    ) => {
+      if (writer === null) {
         return;
       }
       const node = scrollRef.current;
-      const savedState = readMessageStreamReturnState(returningSessionId);
+      const savedState = readMessageStreamReturnState(writer.sessionId);
       const scrollOffset =
         node && node.clientHeight > 0
           ? node.scrollTop
           : (savedState?.scrollOffset ?? node?.scrollTop ?? 0);
-      writeMessageStreamReturnState(returningSessionId, {
+      writeMessageStreamReturnState(writer, {
         scrollOffset,
         wasTurnRunning,
       });
@@ -116,16 +129,34 @@ export function useMessageStreamReturnScroll({
     },
     [isPinnedRef],
   );
+  const restoreReturnScroll = useCallback(
+    (restoringSessionId: number | undefined) => {
+      pendingReturnScrollRef.current =
+        restoringSessionId === undefined
+          ? isTurnRunning
+            ? { kind: "bottom" }
+            : null
+          : resolvePendingReturnScroll(
+              readMessageStreamReturnState(restoringSessionId),
+              isTurnRunning,
+            );
+      const node = scrollRef.current;
+      if (node) {
+        applyPendingReturnScroll(node);
+      }
+    },
+    [applyPendingReturnScroll, isTurnRunning, scrollRef],
+  );
 
   useLayoutEffect(() => {
     const previousVisibility = previousVisibilityRef.current;
     latestVisibilityRef.current = {
-      sessionId,
+      returnStateWriter,
       isActive,
       isTurnRunning,
     };
-    if (sessionId !== undefined && previousVisibility.isActive && !isActive) {
-      rememberReturnState(sessionId, previousVisibility.isTurnRunning);
+    if (previousVisibility.isActive && !isActive) {
+      rememberReturnState(returnStateWriter, previousVisibility.isTurnRunning);
     }
     previousVisibilityRef.current = {
       isActive,
@@ -135,15 +166,8 @@ export function useMessageStreamReturnScroll({
       return;
     }
     if (!previousVisibility.isActive) {
-      pendingReturnScrollRef.current =
-        sessionId === undefined
-          ? isTurnRunning
-            ? { kind: "bottom" }
-            : null
-          : resolvePendingReturnScroll(
-              readMessageStreamReturnState(sessionId),
-              isTurnRunning,
-            );
+      restoreReturnScroll(sessionId);
+      return;
     }
     const node = scrollRef.current;
     if (node) {
@@ -154,6 +178,8 @@ export function useMessageStreamReturnScroll({
     isActive,
     isTurnRunning,
     rememberReturnState,
+    restoreReturnScroll,
+    returnStateWriter,
     scrollRef,
     sessionId,
   ]);
@@ -163,27 +189,20 @@ export function useMessageStreamReturnScroll({
     wasWindowFocusedRef.current = windowFocused;
     if (!windowFocused && wasFocused) {
       if (isActive) {
-        rememberReturnState(sessionId, isTurnRunning);
+        rememberReturnState(returnStateWriter, isTurnRunning);
       }
       return;
     }
     if (!windowFocused || wasFocused || !isActive || sessionId === undefined) {
       return;
     }
-    pendingReturnScrollRef.current = resolvePendingReturnScroll(
-      readMessageStreamReturnState(sessionId),
-      isTurnRunning,
-    );
-    const node = scrollRef.current;
-    if (node) {
-      applyPendingReturnScroll(node);
-    }
+    restoreReturnScroll(sessionId);
   }, [
-    applyPendingReturnScroll,
     isActive,
     isTurnRunning,
     rememberReturnState,
-    scrollRef,
+    restoreReturnScroll,
+    returnStateWriter,
     sessionId,
     windowFocused,
   ]);
@@ -200,25 +219,22 @@ export function useMessageStreamReturnScroll({
       const becameHidden = previousHeight > 0 && nextHeight === 0;
       previousHeight = nextHeight;
       if (becameHidden && isActive) {
-        rememberReturnState(sessionId, isTurnRunning);
+        rememberReturnState(returnStateWriter, isTurnRunning);
         return;
       }
       if (!becameVisible || !isActive || sessionId === undefined) {
         return;
       }
-      pendingReturnScrollRef.current = resolvePendingReturnScroll(
-        readMessageStreamReturnState(sessionId),
-        isTurnRunning,
-      );
-      applyPendingReturnScroll(node);
+      restoreReturnScroll(sessionId);
     });
     observer.observe(node);
     return () => observer.disconnect();
   }, [
-    applyPendingReturnScroll,
     isActive,
     isTurnRunning,
     rememberReturnState,
+    restoreReturnScroll,
+    returnStateWriter,
     scrollRef,
     sessionId,
   ]);
@@ -234,7 +250,7 @@ export function useMessageStreamReturnScroll({
     () => () => {
       const latest = latestVisibilityRef.current;
       if (latest.isActive) {
-        rememberReturnState(latest.sessionId, latest.isTurnRunning);
+        rememberReturnState(latest.returnStateWriter, latest.isTurnRunning);
       }
     },
     [rememberReturnState],
@@ -243,14 +259,14 @@ export function useMessageStreamReturnScroll({
   const rememberScrollPosition = useCallback(
     (node: HTMLDivElement) => {
       if (
-        sessionId !== undefined &&
+        returnStateWriter !== null &&
         !pendingReturnScrollRef.current &&
         node.clientHeight > 0
       ) {
-        rememberReturnState(sessionId, isTurnRunning);
+        rememberReturnState(returnStateWriter, isTurnRunning);
       }
     },
-    [isTurnRunning, rememberReturnState, sessionId],
+    [isTurnRunning, rememberReturnState, returnStateWriter],
   );
 
   return { pendingReturnScrollRef, rememberScrollPosition };

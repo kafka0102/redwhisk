@@ -15,6 +15,7 @@ import type { AgentSessionListChangedEvent } from "./agent-session-events";
 import claudeLogoSrc from "../../assets/images/claude.svg";
 import codexLogoSrc from "../../assets/images/codex.svg";
 import { AgentsActivity } from "./agents-activity";
+import * as messageStreamReturnStateModule from "./message-stream/message-stream-return-state";
 import { clearSessionToolTabsCacheForTest } from "./use-session-tool-tabs";
 import { clearSessionWorkspaceCacheForTest } from "./session-workspace/use-session-workspace-cache";
 import {
@@ -2619,6 +2620,10 @@ describe("AgentsActivity", () => {
       composerDraftModule,
       "clearComposerDraft",
     );
+    const clearMessageStreamReturnStateSpy = vi.spyOn(
+      messageStreamReturnStateModule,
+      "clearMessageStreamReturnState",
+    );
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
@@ -2700,6 +2705,7 @@ describe("AgentsActivity", () => {
     );
     // 删除成功后应清除该 session 的输入草稿缓存（ADR 0006：id 复用必须清理）。
     expect(clearComposerDraftSpy).toHaveBeenCalledWith(701);
+    expect(clearMessageStreamReturnStateSpy).toHaveBeenCalledWith(701);
     expect(await screen.findByText("No sessions.")).toBeInTheDocument();
     expect(
       screen.queryByRole("tab", { name: "Session" }),

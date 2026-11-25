@@ -13,10 +13,11 @@ import {
   AgentMessageStreamView,
 } from "./agent-message-stream";
 import {
-  readMessageStreamScrollOffset,
-  resetMessageStreamScrollOffsetCacheForTests,
-  writeMessageStreamScrollOffset,
-} from "./message-stream-scroll-offset";
+  createMessageStreamReturnStateWriter,
+  readMessageStreamReturnState,
+  resetMessageStreamReturnStateCacheForTests,
+  writeMessageStreamReturnState,
+} from "./message-stream-return-state";
 import type {
   AgentStreamEvent,
   AgentTimelineItem,
@@ -126,11 +127,11 @@ function createMessageStreamState(
 
 afterEach(() => {
   clearAgentMessageStreamCacheForTest();
-  resetMessageStreamScrollOffsetCacheForTests();
+  resetMessageStreamReturnStateCacheForTests();
 });
 
 beforeEach(() => {
-  resetMessageStreamScrollOffsetCacheForTests();
+  resetMessageStreamReturnStateCacheForTests();
   statProjectWorktreeFileMock.mockReset();
   statProjectWorktreeFileMock.mockImplementation(() =>
     Promise.reject(new Error("not found")),
@@ -1127,7 +1128,10 @@ describe("AgentMessageStreamView 完成态 session 重挂载后的滚动位置",
   }
 
   it("重挂载后内容填充到可恢复高度时回到记录位置，而不是跳到底部", () => {
-    writeMessageStreamScrollOffset(9, 200);
+    writeMessageStreamReturnState(createMessageStreamReturnStateWriter(9), {
+      scrollOffset: 200,
+      wasTurnRunning: false,
+    });
     const { container, rerender } = render(
       <AgentMessageStreamView
         sessionFileLinks={STREAM_FILE_LINKS}
@@ -1155,7 +1159,10 @@ describe("AgentMessageStreamView 完成态 session 重挂载后的滚动位置",
   });
 
   it("内容先到一屏、完整 timeline 后到时，最终仍落在记录位置", () => {
-    writeMessageStreamScrollOffset(9, 900);
+    writeMessageStreamReturnState(createMessageStreamReturnStateWriter(9), {
+      scrollOffset: 900,
+      wasTurnRunning: false,
+    });
     const { container, rerender } = render(
       <AgentMessageStreamView
         sessionFileLinks={STREAM_FILE_LINKS}
@@ -1194,7 +1201,10 @@ describe("AgentMessageStreamView 完成态 session 重挂载后的滚动位置",
   });
 
   it("运行中 session 忽略记录位置，仍跟随到底部", () => {
-    writeMessageStreamScrollOffset(9, 200);
+    writeMessageStreamReturnState(createMessageStreamReturnStateWriter(9), {
+      scrollOffset: 200,
+      wasTurnRunning: false,
+    });
     const { container, rerender } = render(
       <AgentMessageStreamView
         sessionFileLinks={STREAM_FILE_LINKS}
@@ -1237,11 +1247,17 @@ describe("AgentMessageStreamView 完成态 session 重挂载后的滚动位置",
     scroll.scrollTop = 250;
     fireEvent.scroll(scroll);
 
-    expect(readMessageStreamScrollOffset(9)).toBe(250);
+    expect(readMessageStreamReturnState(9)).toEqual({
+      scrollOffset: 250,
+      wasTurnRunning: false,
+    });
   });
 
   it("零高度（被其它子 tab 遮蔽）时的滚动不覆盖已记录位置", () => {
-    writeMessageStreamScrollOffset(9, 250);
+    writeMessageStreamReturnState(createMessageStreamReturnStateWriter(9), {
+      scrollOffset: 250,
+      wasTurnRunning: false,
+    });
     const { container } = render(
       <AgentMessageStreamView
         sessionFileLinks={STREAM_FILE_LINKS}
@@ -1260,7 +1276,10 @@ describe("AgentMessageStreamView 完成态 session 重挂载后的滚动位置",
     });
     fireEvent.scroll(scroll);
 
-    expect(readMessageStreamScrollOffset(9)).toBe(250);
+    expect(readMessageStreamReturnState(9)).toEqual({
+      scrollOffset: 250,
+      wasTurnRunning: false,
+    });
   });
 });
 
