@@ -12,6 +12,7 @@ import type { AgentStreamEventEnvelope } from "../agent-stream-types";
 import { turnStatusForComposer } from "../message-stream/output-source";
 import { AgentSessionView } from "./agent-session-view";
 import {
+  readMessageStreamReturnState,
   resetMessageStreamScrollOffsetCacheForTests,
   writeMessageStreamScrollOffset,
 } from "../message-stream/message-stream-scroll-offset";
@@ -225,6 +226,7 @@ function withScrollLayout(
 
 beforeEach(() => {
   clearAgentMessageStreamCacheForTest();
+  resetMessageStreamScrollOffsetCacheForTests();
   windowMocks.focusListener = null;
   windowMocks.isFocused.mockReset();
   windowMocks.isFocused.mockResolvedValue(true);
@@ -678,6 +680,205 @@ describe("AgentSessionView", () => {
     expect(scroll.scrollTop).toBe(400);
   });
 
+  it.each(["closed", "crashed", "stopped"] as const)(
+    "运行态 session 切走期间变为 %s 后切回定位到底部",
+    async (nextStatus) => {
+      setupTimeline([
+        {
+          type: "assistant_message",
+          text: "结束前已产生的输出",
+          messageId: "a1",
+        } as never,
+      ]);
+
+      const runningProps = {
+        projectId: 1 as const,
+        sessionId: 10,
+        agentType: "codex" as const,
+        sessionStatus: "running" as const,
+        issueStatus: "review" as const,
+        isTurnRunning: true,
+      };
+      const { container, rerender } = render(
+        <AgentSessionView {...runningProps} isActive />,
+      );
+      const scroll = container.querySelector(
+        ".agents-message-stream__scroll",
+      ) as HTMLElement;
+      const metrics = { clientHeight: 100, scrollHeight: 500 };
+      mockScrollBox(scroll, metrics);
+
+      await waitFor(() => {
+        expect(screen.getByText("结束前已产生的输出")).toBeInTheDocument();
+      });
+      scroll.scrollTop = 200;
+      fireEvent.scroll(scroll);
+
+      metrics.clientHeight = 0;
+      scroll.scrollTop = 0;
+      fireEvent.scroll(scroll);
+      rerender(<AgentSessionView {...runningProps} isActive={false} />);
+      rerender(
+        <AgentSessionView
+          {...runningProps}
+          sessionStatus={nextStatus}
+          isTurnRunning={false}
+          isActive={false}
+        />,
+      );
+      metrics.clientHeight = 100;
+      rerender(
+        <AgentSessionView
+          {...runningProps}
+          sessionStatus={nextStatus}
+          isTurnRunning={false}
+          isActive
+        />,
+      );
+
+      expect(scroll.scrollTop).toBe(400);
+      expect(scroll.scrollTop).not.toBe(200);
+    },
+  );
+
+  it("非运行态切走期间变成另一个非运行态后仍恢复原阅读位置", async () => {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "非运行态的正文",
+        messageId: "a1",
+      } as never,
+    ]);
+
+    const { container, rerender } = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="closed"
+        issueStatus="review"
+        isTurnRunning={false}
+        isActive
+      />,
+    );
+    const scroll = container.querySelector(
+      ".agents-message-stream__scroll",
+    ) as HTMLElement;
+    const metrics = { clientHeight: 100, scrollHeight: 500 };
+    mockScrollBox(scroll, metrics);
+
+    await waitFor(() => {
+      expect(screen.getByText("非运行态的正文")).toBeInTheDocument();
+    });
+    scroll.scrollTop = 180;
+    fireEvent.scroll(scroll);
+
+    metrics.clientHeight = 0;
+    scroll.scrollTop = 0;
+    rerender(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="closed"
+        issueStatus="review"
+        isTurnRunning={false}
+        isActive={false}
+      />,
+    );
+    rerender(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus="review"
+        isTurnRunning={false}
+        isActive={false}
+      />,
+    );
+    metrics.clientHeight = 100;
+    rerender(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus="review"
+        isTurnRunning={false}
+        isActive
+      />,
+    );
+
+    expect(scroll.scrollTop).toBe(180);
+    expect(scroll.scrollTop).not.toBe(400);
+  });
+
+  it("运行态 Session 卸载再以非运行态挂载时定位到底部", async () => {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "卸载前的运行输出",
+        messageId: "a1",
+      } as never,
+    ]);
+
+    const first = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="running"
+        issueStatus="review"
+        isTurnRunning
+        isActive
+      />,
+    );
+    const firstScroll = first.container.querySelector(
+      ".agents-message-stream__scroll",
+    ) as HTMLElement;
+    mockScrollBox(firstScroll, { clientHeight: 100, scrollHeight: 500 });
+
+    await waitFor(() => {
+      expect(screen.getByText("卸载前的运行输出")).toBeInTheDocument();
+    });
+    firstScroll.scrollTop = 160;
+    fireEvent.scroll(firstScroll);
+    expect(readMessageStreamReturnState(10)).toEqual({
+      scrollOffset: 160,
+      wasTurnRunning: true,
+    });
+    first.unmount();
+
+    let second: ReturnType<typeof render> | undefined;
+    withScrollLayout({ clientHeight: 100, scrollHeight: 500 }, () => {
+      second = render(
+        <AgentSessionView
+          projectId={1}
+          sessionId={10}
+          agentType="codex"
+          sessionStatus="closed"
+          issueStatus="review"
+          isTurnRunning={false}
+          isActive
+        />,
+      );
+    });
+    if (!second) {
+      throw new Error("remount did not render");
+    }
+    const secondScroll = second.container.querySelector(
+      ".agents-message-stream__scroll",
+    ) as HTMLElement;
+
+    await waitFor(() => {
+      expect(screen.getByText("卸载前的运行输出")).toBeInTheDocument();
+    });
+
+    expect(secondScroll.scrollTop).toBe(400);
+    expect(secondScroll.scrollTop).not.toBe(160);
+  });
+
   it("不在运行的 Session 切回时停在离开前的位置", async () => {
     setupTimeline([
       {
@@ -831,6 +1032,67 @@ describe("AgentSessionView", () => {
     expect(scroll.scrollTop).not.toBe(0);
   });
 
+  it("运行态 Session 在窗口失焦期间结束后，聚焦时定位到底部", async () => {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "失焦前仍在运行的输出",
+        messageId: "a1",
+      } as never,
+    ]);
+
+    const { container, rerender } = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="running"
+        issueStatus="review"
+        isTurnRunning
+        isActive
+      />,
+    );
+    const scroll = container.querySelector(
+      ".agents-message-stream__scroll",
+    ) as HTMLElement;
+    const metrics = { clientHeight: 100, scrollHeight: 500 };
+    mockScrollBox(scroll, metrics);
+
+    await waitFor(() => {
+      expect(screen.getByText("失焦前仍在运行的输出")).toBeInTheDocument();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    scroll.scrollTop = 140;
+    fireEvent.scroll(scroll);
+
+    metrics.clientHeight = 0;
+    scroll.scrollTop = 0;
+    act(() => {
+      windowMocks.focusListener?.({ payload: false });
+    });
+    fireEvent.scroll(scroll);
+    rerender(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="closed"
+        issueStatus="review"
+        isTurnRunning={false}
+        isActive
+      />,
+    );
+    metrics.clientHeight = 100;
+    act(() => {
+      windowMocks.focusListener?.({ payload: true });
+    });
+
+    expect(scroll.scrollTop).toBe(400);
+    expect(scroll.scrollTop).not.toBe(140);
+  });
+
   it("不在运行的 Session 切到其它标签再回到日志时停在离开前的位置", async () => {
     const resizeCallbacks: ResizeObserverCallback[] = [];
     const originalResizeObserver = globalThis.ResizeObserver;
@@ -898,6 +1160,88 @@ describe("AgentSessionView", () => {
 
       expect(scroll.scrollTop).toBe(200);
       expect(scroll.scrollTop).not.toBe(0);
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
+  });
+
+  it("运行态 Session 在其它标签隐藏期间结束后，回到日志时定位到底部", async () => {
+    const resizeCallbacks: ResizeObserverCallback[] = [];
+    const originalResizeObserver = globalThis.ResizeObserver;
+    class MockResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallbacks.push(callback);
+      }
+
+      observe(): void {}
+
+      unobserve(): void {}
+
+      disconnect(): void {}
+    }
+    globalThis.ResizeObserver =
+      MockResizeObserver as unknown as typeof ResizeObserver;
+
+    try {
+      setupTimeline([
+        {
+          type: "assistant_message",
+          text: "隐藏前仍在运行的输出",
+          messageId: "a1",
+        } as never,
+      ]);
+
+      const { container, rerender } = render(
+        <AgentSessionView
+          projectId={1}
+          sessionId={10}
+          agentType="codex"
+          sessionStatus="running"
+          issueStatus="review"
+          isTurnRunning
+          isActive
+        />,
+      );
+      const scroll = container.querySelector(
+        ".agents-message-stream__scroll",
+      ) as HTMLElement;
+      const metrics = { clientHeight: 100, scrollHeight: 500 };
+      mockScrollBox(scroll, metrics);
+
+      await waitFor(() => {
+        expect(screen.getByText("隐藏前仍在运行的输出")).toBeInTheDocument();
+      });
+      scroll.scrollTop = 160;
+      fireEvent.scroll(scroll);
+
+      metrics.clientHeight = 0;
+      scroll.scrollTop = 0;
+      act(() => {
+        for (const callback of resizeCallbacks) {
+          callback([], {} as ResizeObserver);
+        }
+      });
+      fireEvent.scroll(scroll);
+      rerender(
+        <AgentSessionView
+          projectId={1}
+          sessionId={10}
+          agentType="codex"
+          sessionStatus="crashed"
+          issueStatus="review"
+          isTurnRunning={false}
+          isActive
+        />,
+      );
+      metrics.clientHeight = 100;
+      act(() => {
+        for (const callback of resizeCallbacks) {
+          callback([], {} as ResizeObserver);
+        }
+      });
+
+      expect(scroll.scrollTop).toBe(400);
+      expect(scroll.scrollTop).not.toBe(160);
     } finally {
       globalThis.ResizeObserver = originalResizeObserver;
     }
@@ -1348,6 +1692,85 @@ describe("AgentSessionView", () => {
     expect(scroll.scrollTop).toBe(900);
     expect(scroll.scrollTop).not.toBe(400);
     expect(scroll.scrollTop).not.toBe(0);
+  });
+
+  it("运行态结束返回后，异步内容继续增高时保持最终底部", async () => {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "先到的一段完成输出",
+        messageId: "a1",
+      } as never,
+    ]);
+
+    const runningProps = {
+      projectId: 1 as const,
+      sessionId: 10,
+      agentType: "codex" as const,
+      sessionStatus: "running" as const,
+      issueStatus: "review" as const,
+      isTurnRunning: true,
+    };
+    const { container, rerender } = render(
+      <AgentSessionView {...runningProps} isActive />,
+    );
+    const scroll = container.querySelector(
+      ".agents-message-stream__scroll",
+    ) as HTMLElement;
+    const metrics = { clientHeight: 100, scrollHeight: 500 };
+    mockScrollBox(scroll, metrics);
+
+    await waitFor(() => {
+      expect(screen.getByText("先到的一段完成输出")).toBeInTheDocument();
+    });
+    scroll.scrollTop = 180;
+    fireEvent.scroll(scroll);
+
+    metrics.clientHeight = 0;
+    scroll.scrollTop = 0;
+    rerender(<AgentSessionView {...runningProps} isActive={false} />);
+    rerender(
+      <AgentSessionView
+        {...runningProps}
+        sessionStatus="closed"
+        isTurnRunning={false}
+        isActive={false}
+      />,
+    );
+    metrics.clientHeight = 100;
+    rerender(
+      <AgentSessionView
+        {...runningProps}
+        sessionStatus="closed"
+        isTurnRunning={false}
+        isActive
+      />,
+    );
+    expect(scroll.scrollTop).toBe(400);
+
+    metrics.scrollHeight = 2000;
+    emitEvent({
+      projectId: 1,
+      sessionId: 10,
+      seq: 2,
+      epoch: "epoch-1",
+      event: {
+        type: "timeline",
+        seq: 2,
+        timestamp: 2,
+        item: {
+          type: "assistant_message",
+          text: "随后补上的最终输出",
+          messageId: "a2",
+        },
+      } as never,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("随后补上的最终输出")).toBeInTheDocument();
+    });
+    expect(scroll.scrollTop).toBe(1900);
+    expect(scroll.scrollTop).not.toBe(400);
   });
 
   it("不在运行时，离开期间补上的正文不改变回来后的位置", async () => {

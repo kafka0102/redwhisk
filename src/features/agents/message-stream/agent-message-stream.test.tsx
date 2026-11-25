@@ -130,6 +130,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  resetMessageStreamScrollOffsetCacheForTests();
   statProjectWorktreeFileMock.mockReset();
   statProjectWorktreeFileMock.mockImplementation(() =>
     Promise.reject(new Error("not found")),

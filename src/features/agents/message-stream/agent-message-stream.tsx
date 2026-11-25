@@ -11,14 +11,7 @@
 //   统一订阅后下传，避免双订阅。
 
 import { LoaderCircle } from "lucide-react";
-import {
-  memo,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type UIEvent,
-} from "react";
+import { memo, useEffect, useRef, type UIEvent } from "react";
 
 import type { AgentTimelineItem } from "../agent-stream-types";
 import type { AgentType } from "../agent-session-commands";
@@ -30,10 +23,7 @@ import { useExpandTimelineEntry } from "./use-expand-timeline-entry";
 import { AgentMessageCards } from "./agent-message-cards";
 import { installSelectionDragClamp } from "./selection-drag-clamp";
 import { useParentOutputStalled } from "./parent-output-stall";
-import {
-  readMessageStreamScrollOffset,
-  writeMessageStreamScrollOffset,
-} from "./message-stream-scroll-offset";
+import { useMessageStreamReturnScroll } from "./message-stream-return-scroll";
 import { PIN_TO_BOTTOM_THRESHOLD_PX, useScrollNav } from "./scroll-nav";
 import { ScrollNavButton } from "./scroll-nav-button";
 import type {
@@ -121,17 +111,6 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     measureNav,
     handleScroll: trackScrollDirection,
   } = useScrollNav(scrollRef);
-  // 非运行中 Turn 的 session 重挂载时的滚动位置恢复目标。
-  // Agents Activity 切菜单会整体卸载，切回时消息流 DOM 重建、位置归零；不做恢复会
-  // 触发贴底跟随跳到底部，破坏用户来回切窗口复制文本的位置。
-  // 运行中的 Turn（autoScrollOnActivate=true）不读取缓存，保持原本的贴底行为。
-  const [restoreTarget] = useState<number | null>(() =>
-    sessionId !== undefined && !autoScrollOnActivate
-      ? readMessageStreamScrollOffset(sessionId)
-      : null,
-  );
-  // 恢复尚未落地前抑制贴底跟随：内容分帧填充时先别抢滚动位置。
-  const isRestorePendingRef = useRef(restoreTarget !== null);
   const {
     entries,
     turnStatus,
@@ -156,8 +135,31 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   // 新内容到达时，若用户贴底则滚动到底。
   const lastSignature =
     entries.length > 0 ? signatureOf(entries[entries.length - 1]) : "";
+  const windowFocused = useWindowFocus();
+  const contentVersion = [
+    entries.length,
+    lastSignature,
+    isInitialized,
+    turnStatus,
+    shouldShowThinking,
+    hasClaudeOutput,
+    turnInterrupted,
+    subagentInterrupted,
+  ].join(":");
+  // 返回目标尚未落地前抑制贴底跟随；运行中结束的 Session 回到底部，
+  // 一直非运行的 Session 恢复原阅读位置。
+  const { pendingReturnScrollRef, rememberScrollPosition } =
+    useMessageStreamReturnScroll({
+      scrollRef,
+      isPinnedRef,
+      sessionId,
+      isActive,
+      isTurnRunning: autoScrollOnActivate,
+      windowFocused,
+      contentVersion,
+    });
   useEffect(() => {
-    if (isRestorePendingRef.current) {
+    if (pendingReturnScrollRef.current) {
       return;
     }
     if (!isPinnedRef.current) {
@@ -176,143 +178,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     hasClaudeOutput,
     turnInterrupted,
     subagentInterrupted,
-  ]);
-  // 切换到本 session（isActive 由 false 变 true）时，消息流可见才改滚动位置。
-  // - Turn 正在运行：定位到底部，便于查看正在执行的输出。
-  // - Turn 不在运行：宿主 hidden 会把 scrollTop 清成 0，恢复离开前记录的位置。
-  // - 被其他子 tab 遮蔽（clientHeight 为 0，等价 display:none）时跳过，
-  //   避免在隐藏状态下把 scrollTop 写成 0。
-  // 用 useLayoutEffect 在 paint 前定位，避免切回时先闪一下再跳。
-  const prevIsActiveRef = useRef(isActive);
-  const windowFocused = useWindowFocus();
-  const wasWindowFocusedRef = useRef(windowFocused);
-  useLayoutEffect(() => {
-    const wasActive = prevIsActiveRef.current;
-    prevIsActiveRef.current = isActive;
-    if (!isActive || wasActive) {
-      return;
-    }
-    const node = scrollRef.current;
-    if (!node || node.clientHeight === 0) {
-      return;
-    }
-    if (autoScrollOnActivate) {
-      node.scrollTop = node.scrollHeight;
-      isPinnedRef.current = true;
-      return;
-    }
-    if (sessionId === undefined) {
-      return;
-    }
-    const savedOffset = readMessageStreamScrollOffset(sessionId);
-    if (savedOffset === null) {
-      return;
-    }
-    node.scrollTop = savedOffset;
-    isPinnedRef.current =
-      node.scrollHeight - node.scrollTop - node.clientHeight <=
-      PIN_TO_BOTTOM_THRESHOLD_PX;
-  }, [autoScrollOnActivate, isActive, sessionId]);
-  // 窗口失焦再聚焦时视图不卸载。失焦期间 scrollTop 可能被清成 0。
-  // Turn 正在运行就到最底；不在运行则回到离开前的位置。高度为 0 时不写。
-  useLayoutEffect(() => {
-    const wasFocused = wasWindowFocusedRef.current;
-    wasWindowFocusedRef.current = windowFocused;
-    if (!windowFocused || wasFocused) {
-      return;
-    }
-    const node = scrollRef.current;
-    if (!node || node.clientHeight === 0) {
-      return;
-    }
-    if (autoScrollOnActivate) {
-      node.scrollTop = node.scrollHeight;
-      isPinnedRef.current = true;
-      return;
-    }
-    if (sessionId === undefined) {
-      return;
-    }
-    const savedOffset = readMessageStreamScrollOffset(sessionId);
-    if (savedOffset === null) {
-      return;
-    }
-    node.scrollTop = savedOffset;
-    isPinnedRef.current =
-      node.scrollHeight - node.scrollTop - node.clientHeight <=
-      PIN_TO_BOTTOM_THRESHOLD_PX;
-  }, [autoScrollOnActivate, sessionId, windowFocused]);
-  // 同一 Session 切到其它标签时日志容器高度变为 0，再回来时高度恢复。
-  // Turn 正在运行就到最底；不在运行则回到离开前的位置。高度仍为 0 时不改写。
-  useEffect(() => {
-    const node = scrollRef.current;
-    if (!node || typeof ResizeObserver === "undefined") {
-      return;
-    }
-    let previousHeight = node.clientHeight;
-    const observer = new ResizeObserver(() => {
-      const nextHeight = node.clientHeight;
-      const becameVisible = previousHeight === 0 && nextHeight > 0;
-      previousHeight = nextHeight;
-      if (!becameVisible) {
-        return;
-      }
-      if (autoScrollOnActivate) {
-        node.scrollTop = node.scrollHeight;
-        isPinnedRef.current = true;
-        return;
-      }
-      if (sessionId === undefined) {
-        return;
-      }
-      const savedOffset = readMessageStreamScrollOffset(sessionId);
-      if (savedOffset === null) {
-        return;
-      }
-      node.scrollTop = savedOffset;
-      isPinnedRef.current =
-        node.scrollHeight - node.scrollTop - node.clientHeight <=
-        PIN_TO_BOTTOM_THRESHOLD_PX;
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [autoScrollOnActivate, sessionId]);
-  // 非运行态 session 重挂载后恢复记录的滚动位置。
-  // 内容（缓存预览 / 历史 timeline）异步分帧填充，因此每次内容提交后的 layout 阶段
-  // 尝试定位：layout 阶段在 paint 前执行，避免先闪到顶部再跳；位置尚不可达
-  // （内容未撑开）时保持待定，等下一次提交再试。
-  useLayoutEffect(() => {
-    if (!isRestorePendingRef.current) {
-      return;
-    }
-    // Turn 开始运行后放弃恢复，交回原本的贴底跟随逻辑。
-    if (autoScrollOnActivate) {
-      isRestorePendingRef.current = false;
-      return;
-    }
-    const node = scrollRef.current;
-    if (restoreTarget === null || !node || node.clientHeight === 0) {
-      return;
-    }
-    node.scrollTop = restoreTarget;
-    isPinnedRef.current =
-      node.scrollHeight - node.scrollTop - node.clientHeight <=
-      PIN_TO_BOTTOM_THRESHOLD_PX;
-    if (node.scrollTop >= restoreTarget) {
-      isRestorePendingRef.current = false;
-    }
-  }, [
-    autoScrollOnActivate,
-    restoreTarget,
-    entries.length,
-    lastSignature,
-    isInitialized,
-    isActive,
-    turnStatus,
-    shouldShowThinking,
-    hasClaudeOutput,
-    turnInterrupted,
-    subagentInterrupted,
+    pendingReturnScrollRef,
   ]);
   // 拖拽选择修正：指针落到命中不到文本的位置（滚动容器 padding、容器外相邻区域）时，
   // 内核会把选区端点夹到容器内容起点（长会话表现为整段被选中），这里把端点贴回内容盒
@@ -343,13 +209,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     // 缓存始终跟随滚动更新，切走再回来即可恢复。
     // 恢复过程中的程序化滚动不改写待恢复目标；零高度（被其它子 tab 遮蔽）时也不写，
     // 否则会把真实位置覆盖成瞬时顶部。
-    if (
-      sessionId !== undefined &&
-      !isRestorePendingRef.current &&
-      node.clientHeight > 0
-    ) {
-      writeMessageStreamScrollOffset(sessionId, node.scrollTop);
-    }
+    rememberScrollPosition(node);
     const distanceFromBottom =
       node.scrollHeight - node.scrollTop - node.clientHeight;
     isPinnedRef.current = distanceFromBottom <= PIN_TO_BOTTOM_THRESHOLD_PX;
