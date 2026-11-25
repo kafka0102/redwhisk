@@ -1887,9 +1887,14 @@ describe("AgentsActivity", () => {
     // 运行中的 session 会持续改消息流和列表高度；壳层必须退出锚定，并且 session
     // 列表必须在自己的有界滚动盒里，不能把高度变化溢出到活动栏所在的外壳。
     expect(appCss).toMatch(
-      /html,\s*body,\s*#root\s*\{[^}]*overflow:\s*hidden;[^}]*overflow:\s*clip;[^}]*overflow-anchor:\s*none;/s,
+      /html,\s*body,\s*#root\s*\{[^}]*height:\s*100%;[^}]*overflow:\s*hidden;[^}]*overflow-anchor:\s*none;/s,
     );
-    expect(appCss).toMatch(/\.app-shell\s*\{[^}]*overflow-anchor:\s*none;/s);
+    expect(appCss).not.toMatch(
+      /html,\s*body,\s*#root\s*\{[^}]*min-height:\s*100vh;/s,
+    );
+    expect(appCss).toMatch(
+      /\.app-shell\s*\{[^}]*height:\s*100vh;[^}]*min-height:\s*0;[^}]*overflow-anchor:\s*none;/s,
+    );
     expect(appCss).toMatch(
       /\.activity-bar__activities\s*\{[^}]*overflow-anchor:\s*none;/s,
     );

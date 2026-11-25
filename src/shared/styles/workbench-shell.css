@@ -11,7 +11,7 @@
   display: grid;
   grid-template-rows: 40px minmax(0, 1fr);
   height: 100vh;
-  min-height: 100vh;
+  min-height: 0;
   overflow: hidden;
   background: var(--color-app);
 }
@@ -25,7 +25,8 @@
 .project-opening {
   display: grid;
   grid-template-rows: 40px 1fr;
-  min-height: 100vh;
+  height: 100%;
+  min-height: 0;
   background: var(--color-app);
 }
 
@@ -242,10 +243,8 @@
   grid-template-columns: 48px minmax(0, 1fr);
   grid-template-rows: 40px minmax(0, 1fr);
   height: 100vh;
-  min-height: 100vh;
-  /* 窗口级外壳永不滚动：`overflow: hidden` 的盒子仍可被内核程序化滚动，
-     一旦某个子元素溢出外壳，滚动就会把顶栏（项目切换器）推出视野且用户无法滚回，
-     只能重启窗口。`clip` 彻底不可滚动，`hidden` 作为老内核的兜底。 */
+  min-height: 0;
+  /* 不用 min-height:100vh。确定高度的外壳不会跟着内容长高；文档滚动口已单独锁死。 */
   overflow: hidden;
   overflow: clip;
   overflow-anchor: none;

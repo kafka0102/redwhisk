@@ -9,7 +9,8 @@
 
 @media (max-width: 640px) {
   body {
-    overflow: auto;
+    /* 窄窗口也不要把文档重新变成滚动口，否则框选长文本仍会把顶栏滚走。 */
+    overflow: hidden;
   }
 
   .local-data-status-stack {
@@ -29,7 +30,8 @@
 
   .app-shell {
     grid-template-columns: 48px minmax(0, 1fr);
-    min-height: 100vh;
+    height: 100vh;
+    min-height: 0;
   }
 
   .workbench__header {
