@@ -10,17 +10,26 @@ pub(crate) fn capture_forge_stdout(
     args: &[String],
     repo_dir: &Path,
 ) -> Result<String, ForgeIssueError> {
+    capture_forge_output(program, args, repo_dir).map_err(|(error, _text)| error)
+}
+
+pub(crate) fn capture_forge_output(
+    program: &str,
+    args: &[String],
+    repo_dir: &Path,
+) -> Result<String, (ForgeIssueError, String)> {
     #[cfg(test)]
     if let Some(result) = simulated_forge_result(program, args, repo_dir) {
-        return result;
+        return result.map_err(|error| (error, String::new()));
     }
     let mut command = forge_command(program, args, repo_dir);
     let output = match command.output() {
         Ok(output) => output,
-        Err(error) => return Err(classify_spawn_error(&error)),
+        Err(error) => return Err((classify_spawn_error(&error), String::new())),
     };
     if !output.status.success() {
-        return Err(classify_stderr(&String::from_utf8_lossy(&output.stderr)));
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        return Err((classify_stderr(&stderr), stderr));
     }
     // Exit 0 is success. Empty, non-JSON, or non-UTF8 stdout is ignored.
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
@@ -47,6 +56,10 @@ pub(super) fn classify_spawn_error(error: &std::io::Error) -> ForgeIssueError {
 }
 
 pub(super) fn classify_stderr(stderr: &str) -> ForgeIssueError {
+    classify_host_stderr(stderr)
+}
+
+pub(crate) fn classify_host_stderr(stderr: &str) -> ForgeIssueError {
     let text = stderr.to_ascii_lowercase();
     if text.contains("rate limit") || text.contains("too many requests") || text.contains("429") {
         return ForgeIssueError::RateLimited;
@@ -54,7 +67,12 @@ pub(super) fn classify_stderr(stderr: &str) -> ForgeIssueError {
     if text.contains("command not found") || text.contains("executable file not found") {
         return ForgeIssueError::CliMissing;
     }
-    if text.contains("could not resolve")
+    if text.contains("could not resolve to a pull request")
+        || text.contains("could not resolve to a merge request")
+    {
+        return ForgeIssueError::NotFound;
+    }
+    if text.contains("could not resolve host")
         || text.contains("name resolution")
         || text.contains("network is unreachable")
         || text.contains("connection refused")

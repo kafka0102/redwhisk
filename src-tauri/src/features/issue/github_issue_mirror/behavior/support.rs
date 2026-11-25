@@ -4,7 +4,8 @@ use crate::db::issue_external_ref_repository::IssueExternalRefRepository;
 use crate::db::migrations::MigrationRunner;
 use crate::types::issue_mirror::IssueSyncResult;
 
-use super::super::port::{FixedForge, RemoteIssue, RemoteIssueState};
+use super::super::fixed_forge::FixedForge;
+use super::super::port::{RemoteIssue, RemoteIssueState};
 use super::super::sync::sync_project_issues;
 
 pub struct Harness {

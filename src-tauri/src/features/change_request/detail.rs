@@ -2,7 +2,7 @@ use rusqlite::{params, Connection};
 
 use crate::features::issue::{ChangeRequestWriteError, ForgeIssueError, ForgeIssuePort};
 use crate::types::change_request::{ChangeRequestDetail, ChangeRequestLinkedIssue};
-use crate::types::errors::{CommandError, CommandErrorCode};
+use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 use super::detail_snapshot::{
     detail_from_fresh, detail_from_snapshot, has_snapshot, load_row, load_snapshot,
@@ -221,11 +221,19 @@ pub(crate) fn merge_change_request(
         return Err(merge_method_unsupported());
     }
     let linked_issues = load_linked_issues(connection, row.id)?;
-    let mut merged = forge
-        .merge_change_request(number, method, delete_source_branch)
-        .map_err(|error| map_write_error(error, "changeRequestMergeMethodUnsupported"))?;
+    let mut merged = match forge.merge_change_request(number, method, delete_source_branch) {
+        Ok(details) => details,
+        Err(error) => recover_merged_details(forge, number, error)?,
+    };
     if merged.state == "merged" && merged.merge_method.is_none() {
         merged.merge_method = Some(method.to_string());
+    }
+    if merged.state == "merged" {
+        merged.source_branch_deleted = if delete_source_branch {
+            Some(remote_source_deleted(forge, &merged.source_branch))
+        } else {
+            None
+        };
     }
     write_fresh_snapshot(connection, row.id, &merged, now_ms)?;
     let row =
@@ -248,6 +256,70 @@ fn not_mergeable() -> CommandError {
         "The change request is not mergeable.",
     )
     .with_reason("changeRequestNotMergeable")
+}
+
+fn recover_merged_details(
+    forge: &impl ForgeIssuePort,
+    number: i64,
+    error: ChangeRequestWriteError,
+) -> Result<crate::features::issue::RemoteChangeRequestDetails, CommandError> {
+    match forge.get_change_request_details(number) {
+        Ok(details) if details.state == "merged" => Ok(details),
+        Err(ForgeIssueError::NotFound | ForgeIssueError::Gone) => {
+            Err(host_merge_failure(error, true))
+        }
+        Ok(_) | Err(_) => Err(host_merge_failure(error, false)),
+    }
+}
+
+fn remote_source_deleted(forge: &impl ForgeIssuePort, branch: &str) -> bool {
+    match forge.delete_remote_source_branch(branch) {
+        Ok(()) => true,
+        Err(ChangeRequestWriteError::Failed(ForgeIssueError::NotFound | ForgeIssueError::Gone))
+        | Err(ChangeRequestWriteError::Command {
+            kind: ForgeIssueError::NotFound | ForgeIssueError::Gone,
+            ..
+        }) => true,
+        Err(_) => false,
+    }
+}
+
+fn host_merge_failure(error: ChangeRequestWriteError, reread_missing: bool) -> CommandError {
+    if matches!(error, ChangeRequestWriteError::Unsupported) && !reread_missing {
+        return map_write_error(error, "changeRequestMergeMethodUnsupported");
+    }
+    let (kind, text) = host_failure_parts(&error);
+    let kind = if reread_missing {
+        ForgeIssueError::NotFound
+    } else if text.is_empty() {
+        kind
+    } else {
+        crate::features::issue::classify_host_stderr(text)
+    };
+    let mut command = map_write_error(
+        ChangeRequestWriteError::Failed(kind),
+        "changeRequestActionFailed",
+    );
+    if let Some(message) = bounded_host_text(text) {
+        command = command.with_detail(ErrorDetail::new("Cause").with_value("message", message));
+    }
+    command
+}
+
+fn host_failure_parts(error: &ChangeRequestWriteError) -> (ForgeIssueError, &str) {
+    match error {
+        ChangeRequestWriteError::Command { kind, text } => (kind.clone(), text.as_str()),
+        ChangeRequestWriteError::Failed(kind) => (kind.clone(), ""),
+        ChangeRequestWriteError::Unsupported => (ForgeIssueError::CommandFailed, ""),
+    }
+}
+
+fn bounded_host_text(text: &str) -> Option<String> {
+    if text.is_empty() {
+        None
+    } else {
+        Some(text.chars().take(2_000).collect())
+    }
 }
 
 fn explicitly_mergeable(provider: &str, mergeable: Option<&str>) -> bool {
@@ -398,5 +470,8 @@ fn map_write_error(error: ChangeRequestWriteError, unsupported_reason: &str) -> 
             "The change request action failed.",
         )
         .with_reason("changeRequestActionFailed"),
+        ChangeRequestWriteError::Command { kind, .. } => {
+            map_write_error(ChangeRequestWriteError::Failed(kind), unsupported_reason)
+        }
     }
 }

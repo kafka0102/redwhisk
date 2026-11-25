@@ -101,7 +101,10 @@ impl ForgeIssuePort for GitlabCliForge {
             method,
             delete_source_branch,
         )
-        .map_err(ChangeRequestWriteError::Failed)
+    }
+
+    fn delete_remote_source_branch(&self, branch: &str) -> Result<(), ChangeRequestWriteError> {
+        crate::features::change_request::delete_remote_source_branch("glab", &self.repo_dir, branch)
     }
 
     fn supports_change_request_merge_method(&self, method: &str) -> bool {

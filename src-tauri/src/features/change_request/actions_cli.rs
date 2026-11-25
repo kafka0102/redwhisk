@@ -1,6 +1,9 @@
 use std::path::Path;
 
-use crate::features::issue::{capture_forge_stdout, ForgeIssueError, RemoteChangeRequestDetails};
+use crate::features::issue::{
+    capture_forge_output, capture_forge_stdout, ChangeRequestWriteError, ForgeIssueError,
+    RemoteChangeRequestDetails,
+};
 
 use super::detail_cli::{fetch_github_change_request_details, fetch_gitlab_change_request_details};
 
@@ -80,10 +83,25 @@ pub(crate) fn merge_request(
     number: i64,
     method: &str,
     delete_source_branch: bool,
-) -> Result<RemoteChangeRequestDetails, ForgeIssueError> {
-    let args = merge_args(program, number, method, delete_source_branch)?;
-    capture_forge_stdout(program, &args, repo_dir)?;
-    refresh(program, repo_dir, number)
+) -> Result<RemoteChangeRequestDetails, ChangeRequestWriteError> {
+    let args = merge_args(program, number, method, delete_source_branch)
+        .map_err(ChangeRequestWriteError::Failed)?;
+    match capture_forge_output(program, &args, repo_dir) {
+        Ok(_) => refresh(program, repo_dir, number).map_err(ChangeRequestWriteError::Failed),
+        Err((kind, text)) => Err(ChangeRequestWriteError::Command { kind, text }),
+    }
+}
+
+pub(crate) fn delete_remote_source_branch(
+    program: &str,
+    repo_dir: &Path,
+    branch: &str,
+) -> Result<(), ChangeRequestWriteError> {
+    let args = remote_delete_args(program, branch);
+    match capture_forge_output(program, &args, repo_dir) {
+        Ok(_) => Ok(()),
+        Err((kind, text)) => Err(ChangeRequestWriteError::Command { kind, text }),
+    }
 }
 
 fn merge_args(
@@ -112,14 +130,40 @@ fn merge_args(
         (_, "rebase") => args.push("--rebase".to_string()),
         _ => return Err(ForgeIssueError::CommandFailed),
     }
-    if delete_source_branch {
-        args.push(if program == "glab" {
-            "--remove-source-branch".to_string()
-        } else {
-            "--delete-branch".to_string()
-        });
-    }
+    let _ = delete_source_branch;
     Ok(args)
+}
+
+fn remote_delete_args(program: &str, branch: &str) -> Vec<String> {
+    let encoded = encode_branch(branch);
+    if program == "glab" {
+        vec![
+            "api".to_string(),
+            "--method".to_string(),
+            "DELETE".to_string(),
+            format!("projects/:id/repository/branches/{encoded}"),
+        ]
+    } else {
+        vec![
+            "api".to_string(),
+            "--method".to_string(),
+            "DELETE".to_string(),
+            format!("repos/{{owner}}/{{repo}}/git/refs/heads/{encoded}"),
+        ]
+    }
+}
+
+fn encode_branch(branch: &str) -> String {
+    let mut encoded = String::new();
+    for byte in branch.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                encoded.push(byte as char);
+            }
+            _ => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    encoded
 }
 
 fn refresh(

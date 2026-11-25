@@ -177,6 +177,24 @@ fn merge_host_failure_keeps_local_state_open() {
 }
 
 #[test]
+fn merge_command_failure_rereads_merged_host() {
+    let connection = open_memory();
+    let project_id = insert_remote_project(&connection);
+    let mut refreshed = merged_details();
+    refreshed.merge_method = None;
+    let forge = synced_details(&connection, project_id, Some("MERGEABLE"), Vec::new())
+        .with_action_failure_text("failed to delete local branch")
+        .with_action_error(crate::features::issue::ForgeIssueError::CommandFailed)
+        .with_action_details(refreshed);
+
+    let detail = merge(&connection, project_id, &forge, "squash", true).expect("merged");
+
+    assert_eq!(detail.state, "merged");
+    assert_eq!(detail.merge_method.as_deref(), Some("squash"));
+    assert_eq!(forge.merge_calls(), vec![(7, "squash".to_string(), true)]);
+}
+
+#[test]
 fn merge_gitlab_mergeable_calls_host_once() {
     let connection = open_memory();
     let project_id = insert_remote_project(&connection);
@@ -226,7 +244,7 @@ fn gitlab_detailed_merge_status_mergeable_enables_merge() {
     assert_ne!(details.mergeable.as_deref(), Some("cannot_be_merged"));
 }
 
-fn change_request(number: i64, state: &str) -> RemoteChangeRequest {
+pub(crate) fn change_request(number: i64, state: &str) -> RemoteChangeRequest {
     RemoteChangeRequest {
         external_id: format!("pr-{number}"),
         number,
@@ -241,7 +259,7 @@ fn change_request(number: i64, state: &str) -> RemoteChangeRequest {
     }
 }
 
-fn synced_details(
+pub(crate) fn synced_details(
     connection: &Connection,
     project_id: i64,
     mergeable: Option<&str>,
@@ -254,7 +272,7 @@ fn synced_details(
     forge
 }
 
-fn merge(
+pub(crate) fn merge(
     connection: &Connection,
     project_id: i64,
     forge: &FixedForge,
@@ -273,13 +291,13 @@ fn merge(
     )
 }
 
-fn stored_state(connection: &Connection, project_id: i64, forge: &FixedForge) -> String {
+pub(crate) fn stored_state(connection: &Connection, project_id: i64, forge: &FixedForge) -> String {
     super::get_project_change_request(connection, project_id, "github", 7, forge, CLOCK_MS)
         .expect("detail")
         .state
 }
 
-fn merged_details() -> RemoteChangeRequestDetails {
+pub(crate) fn merged_details() -> RemoteChangeRequestDetails {
     RemoteChangeRequestDetails {
         title: "Window".to_string(),
         state: "merged".to_string(),
@@ -293,7 +311,7 @@ fn merged_details() -> RemoteChangeRequestDetails {
     }
 }
 
-fn persisted_state(connection: &Connection) -> String {
+pub(crate) fn persisted_state(connection: &Connection) -> String {
     connection
         .query_row(
             "SELECT state FROM change_requests WHERE number = 7",
@@ -303,7 +321,7 @@ fn persisted_state(connection: &Connection) -> String {
         .expect("state")
 }
 
-fn open_details(
+pub(crate) fn open_details(
     mergeable: Option<&str>,
     blocking_reasons: Vec<String>,
 ) -> RemoteChangeRequestDetails {
@@ -319,7 +337,7 @@ fn open_details(
     }
 }
 
-fn open_memory() -> Connection {
+pub(crate) fn open_memory() -> Connection {
     let connection = Connection::open_in_memory().expect("memory db");
     connection
         .execute_batch("PRAGMA foreign_keys = ON;")
@@ -330,7 +348,7 @@ fn open_memory() -> Connection {
     connection
 }
 
-fn insert_remote_project(connection: &Connection) -> i64 {
+pub(crate) fn insert_remote_project(connection: &Connection) -> i64 {
     connection
         .execute(
             "INSERT INTO projects (

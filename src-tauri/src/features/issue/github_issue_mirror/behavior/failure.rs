@@ -12,7 +12,8 @@ use crate::types::issue::IssueStatus;
 use crate::types::issue_mirror::IssueSyncOutcome;
 
 use super::super::board::list_board_issues;
-use super::super::port::{FixedForge, ForgeIssueError, RemoteIssueState};
+use super::super::fixed_forge::FixedForge;
+use super::super::port::{ForgeIssueError, RemoteIssueState};
 use super::support::{
     ready_github_project, remote_issue, seed_remote_issue, set_auth, set_mode, sync_forge,
 };

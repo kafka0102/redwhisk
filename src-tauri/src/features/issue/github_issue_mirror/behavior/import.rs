@@ -10,9 +10,10 @@ use crate::types::issue_mirror::IssueSyncOutcome;
 
 use super::super::board::{list_board_issues, list_board_page, IssueBoardRecord};
 use super::super::cli::github_issue_list_args;
+use super::super::fixed_forge::FixedForge;
 use super::super::parse::parse_github_issue_list;
 use super::super::port::{
-    FixedForge, ForgeIssueError, ForgeIssueListQuery, ForgeIssuePort, RemoteIssue, RemoteIssueState,
+    ForgeIssueError, ForgeIssueListQuery, ForgeIssuePort, RemoteIssue, RemoteIssueState,
 };
 use super::super::sync::sync_project_issues;
 use super::support::{

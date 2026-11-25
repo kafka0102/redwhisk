@@ -19,6 +19,12 @@ mod ready_review_close_tests;
 #[cfg(test)]
 mod merge_action_tests;
 
+#[cfg(test)]
+mod merge_outcome_tests;
+
+#[cfg(test)]
+mod merge_command_tests;
+
 mod actions_cli;
 pub mod commands;
 mod detail;
@@ -33,6 +39,7 @@ mod sync;
 
 #[cfg(test)]
 pub(crate) use crate::types::change_request::ChangeRequestSyncOutcome;
+pub(crate) use actions_cli::delete_remote_source_branch;
 pub(crate) use actions_cli::merge_request;
 pub(crate) use actions_cli::{close_request, mark_ready, request_review};
 #[cfg(test)]

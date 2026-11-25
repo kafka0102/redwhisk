@@ -6,10 +6,11 @@ use crate::types::issue::IssueStatus;
 use crate::types::issue_mirror::IssueSyncOutcome;
 
 use super::super::board::list_board_issues;
+use super::super::fixed_forge::FixedForge;
 use super::super::gitlab::retain_issues_since;
 use super::super::gitlab::{gitlab_issue_list_args, parse_gitlab_issue_list};
 use super::super::port::{
-    FixedForge, ForgeIssueError, ForgeIssueListQuery, ForgeIssuePort, RemoteIssue, RemoteIssueState,
+    ForgeIssueError, ForgeIssueListQuery, ForgeIssuePort, RemoteIssue, RemoteIssueState,
 };
 use super::super::sync::sync_project_issues;
 use super::support::{

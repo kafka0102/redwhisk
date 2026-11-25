@@ -8,10 +8,15 @@ mod parse;
 mod port;
 mod sync;
 
+#[cfg(test)]
+mod fixed_forge;
+
 pub(crate) use cli::view_remote_issue;
 pub(crate) use cli::ProjectIssueForge;
 pub(crate) use cli::{close_remote_issue, comment_remote_issue};
+pub(crate) use forge_process::capture_forge_output;
 pub(crate) use forge_process::capture_forge_stdout;
+pub(crate) use forge_process::classify_host_stderr;
 pub(crate) use port::RemoteIssueState;
 pub(crate) use port::{
     ChangeRequestWriteError, ForgeIssueDraft, ForgeIssueError, ForgeIssuePort, RemoteChangeRequest,
@@ -21,12 +26,12 @@ pub(crate) use port::{
 #[cfg(test)]
 pub(crate) use behavior::support::{ready_github_project, seed_remote_issue, set_auth, set_mode};
 #[cfg(test)]
+pub(crate) use fixed_forge::{open_issue, FixedForge};
+#[cfg(test)]
 pub(crate) use forge_process::{
     with_captured_forge_dirs, with_captured_forge_invocations, with_scripted_forge_output,
     with_simulated_forge_failure, ForgeInvocation,
 };
-#[cfg(test)]
-pub(crate) use port::{open_issue, FixedForge};
 #[cfg(test)]
 pub(crate) use sync::sync_project_issues;
 
@@ -46,7 +51,7 @@ mod tests {
     use super::board::list_board_issues;
     use super::board::list_board_page;
     use super::board::list_board_with_source_filter;
-    use super::port::{open_issue, FixedForge};
+    use super::fixed_forge::{open_issue, FixedForge};
     use super::sync::sync_project_issues;
     use crate::types::issue::IssueStatus;
     use rusqlite::params;

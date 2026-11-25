@@ -211,6 +211,13 @@ impl ForgeIssuePort for ProjectIssueForge {
             Self::Gitlab(forge) => forge.supports_change_request_merge_method(method),
         }
     }
+
+    fn delete_remote_source_branch(&self, branch: &str) -> Result<(), ChangeRequestWriteError> {
+        match self {
+            Self::Github(forge) => forge.delete_remote_source_branch(branch),
+            Self::Gitlab(forge) => forge.delete_remote_source_branch(branch),
+        }
+    }
 }
 
 impl ForgeIssuePort for GithubCliForge {
@@ -301,7 +308,10 @@ impl ForgeIssuePort for GithubCliForge {
             method,
             delete_source_branch,
         )
-        .map_err(ChangeRequestWriteError::Failed)
+    }
+
+    fn delete_remote_source_branch(&self, branch: &str) -> Result<(), ChangeRequestWriteError> {
+        crate::features::change_request::delete_remote_source_branch("gh", &self.repo_dir, branch)
     }
 
     fn supports_change_request_merge_method(&self, method: &str) -> bool {
