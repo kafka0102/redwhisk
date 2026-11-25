@@ -4115,7 +4115,7 @@ describe("IssuesActivity", () => {
       await screen.findByRole("button", { name: "Existing issue" }),
     );
 
-    const dialog = screen.getByRole("form", { name: "Edit Issue" });
+    const dialog = await screen.findByRole("form", { name: "Edit Issue" });
     await user.click(within(dialog).getByRole("button", { name: "Run" }));
     await user.click(
       within(

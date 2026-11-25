@@ -84,6 +84,8 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 前端改动跑 `bash scripts/check-frontend-gates.sh`。依赖、Vite/Tauri 构建配置、静态资源路径或打包代码变更加 `--with-build`。涉及 `*.browser.test.tsx` 的真实浏览器测量加 `--with-browser`；CI 的 PR 检查会单独跑 `pnpm test:browser`。已提交后复查文件大小加 `--from <ref>`。顺序、豁免和「vitest 过滤不算通过」以脚本 `--help` 为准。过滤名没命中任何用例时，vitest 和 `cargo test` 都退出 0，那不是红。
 
+`src/features/issues/issues-activity.test.tsx` 里导航之后的同步 `getByRole`，在过滤运行下会因同文件时序失败。这种失败先用无 `-t` 的 `pnpm test` 复核，复核不过才算红。细则见 `docs/testing/strategy.md`。
+
 `pnpm lint` 同时检查跨 feature import：新增的 `src/features/<A>` → `src/features/<B>` 依赖会失败，存量依赖由 `scripts/frontend-feature-boundary-allowlist.txt` 作为棘轮管理。
 
 改了 `src-tauri` 后按顺序跑下面的脚本。已提交的 diff 加 `--from <ref>`。细项以各脚本 `--help` 为准。`cargo test` 不能代替 `check-rust-compile.sh`。
