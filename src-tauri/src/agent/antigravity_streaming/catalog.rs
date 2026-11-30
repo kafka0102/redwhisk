@@ -54,6 +54,38 @@ impl AntigravityCatalog {
         *self != before
     }
 
+    /// 显式更新当前选中模型并同步模型列表默认标记。
+    pub fn set_current_model(&mut self, model_id: String) {
+        self.current_model_id = Some(model_id);
+        self.sync_model_metadata();
+    }
+
+    /// 显式更新当前推理强度并同步模型默认推理强度。
+    pub fn set_current_effort(&mut self, effort: Option<String>) {
+        self.current_effort = effort;
+        self.sync_model_metadata();
+    }
+
+    /// 显式更新当前协作模式标识。
+    pub fn set_current_mode(&mut self, mode_id: String) {
+        self.current_mode_id = Some(mode_id);
+    }
+
+    /// 返回前端可选的完整协作模式列表（空目录回退默认 5 项，非空目录补齐 `full-access`）。
+    pub fn effective_modes(&self) -> Vec<AgentMode> {
+        if self.modes.is_empty() {
+            return default_antigravity_modes();
+        }
+        let mut modes = self.modes.clone();
+        if !modes.iter().any(|mode| mode.mode_id == "full-access") {
+            modes.push(AgentMode {
+                mode_id: "full-access".to_string(),
+                name: Some("Full Access".to_string()),
+            });
+        }
+        modes
+    }
+
     fn sync_model_metadata(&mut self) {
         if self.models.is_empty() {
             return;
@@ -81,6 +113,17 @@ impl AntigravityCatalog {
 /// 判断给定 `mode_id` 是否属于 Antigravity 支持的协作模式。
 pub fn is_supported_antigravity_mode(mode_id: &str) -> bool {
     SUPPORTED_MODES.contains(&mode_id.trim())
+}
+
+/// 返回 Antigravity 默认支持的协作模式列表。
+pub fn default_antigravity_modes() -> Vec<AgentMode> {
+    SUPPORTED_MODES
+        .iter()
+        .map(|mode_id| AgentMode {
+            mode_id: (*mode_id).to_string(),
+            name: default_mode_label(mode_id).map(str::to_string),
+        })
+        .collect()
 }
 
 /// 从 `session/new` / `session/load` / `config_option_update` 载荷提取完整目录快照。

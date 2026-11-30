@@ -6,7 +6,9 @@ use serde::Serialize;
 use tauri::{Emitter, Manager, State};
 
 use super::service::AgentSessionService;
-use super::startup_model::{agent_config_read_error, build_models_result};
+use super::startup_model::{
+    agent_config_read_error, build_models_result, build_session_models_result,
+};
 use crate::agent::descriptor_for;
 use crate::agent::provider_descriptor::AgentProviderDescriptor;
 use crate::agent::pty_session_manager::PtySessionManager;
@@ -798,8 +800,10 @@ pub async fn set_agent_mode(
 #[tauri::command]
 pub async fn list_agent_models(
     app: tauri::AppHandle,
+    state: State<'_, AppState>,
     input: ListAgentModelsInput,
 ) -> Result<ListAgentModelsResult, CommandError> {
+    let agent_sessions = state.agent_sessions.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
@@ -807,7 +811,12 @@ pub async fn list_agent_models(
             service.find_session_agent_identity(input.project_id, input.session_id)?;
         let descriptor = descriptor_for(&agent_type);
         let home_dir = agent_home_dir(&app, descriptor)?;
-        Ok(build_models_result(descriptor, &home_dir, &command))
+        Ok(build_session_models_result(
+            descriptor,
+            &home_dir,
+            &command,
+            agent_sessions.get(input.session_id).as_deref(),
+        ))
     })
     .await
     .map_err(|error| {

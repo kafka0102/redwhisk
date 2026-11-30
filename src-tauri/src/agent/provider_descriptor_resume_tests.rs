@@ -76,6 +76,10 @@ fn antigravity_tui_resume_injects_r_flag_and_keeps_snapshot_args() {
         "agy -r uuid-2 --mode plan"
     );
     assert_eq!(
+        AntigravityDescriptor.build_tui_resume_command("agy acp", "uuid-acp"),
+        "agy -r uuid-acp"
+    );
+    assert_eq!(
         AntigravityDescriptor.build_tui_resume_command("", "uuid-empty"),
         "agy -r uuid-empty"
     );

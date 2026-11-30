@@ -2,6 +2,7 @@ use std::path::Path;
 
 use crate::agent::descriptor_for;
 use crate::agent::provider_descriptor::AgentProviderDescriptor;
+use crate::agent::session_handle::AgentSessionHandle;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::ListAgentModelsResult;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
@@ -41,6 +42,30 @@ pub(super) fn build_models_result(
 ) -> ListAgentModelsResult {
     let models = descriptor.list_models(home_dir, command);
     // 第三方接口（Claude 配置了 base_url / auth_token）不允许切换，前端展示只读标签。
+    let is_read_only = descriptor.is_model_list_read_only(home_dir);
+    ListAgentModelsResult {
+        models,
+        is_read_only: Some(is_read_only),
+        capabilities: descriptor.ui_capabilities(),
+    }
+}
+
+/// 组装活跃会话模型列表：Antigravity 存在活跃结构化句柄且实时模型目录非空时优先返回，
+/// 否则回退到 descriptor 的本机配置与内置目录。
+pub(super) fn build_session_models_result(
+    descriptor: &dyn AgentProviderDescriptor,
+    home_dir: &Path,
+    command: &str,
+    live_handle: Option<&dyn AgentSessionHandle>,
+) -> ListAgentModelsResult {
+    let live_models = if descriptor.agent_type() == AgentType::Antigravity {
+        live_handle
+            .and_then(|handle| handle.list_models().ok())
+            .filter(|models| !models.is_empty())
+    } else {
+        None
+    };
+    let models = live_models.unwrap_or_else(|| descriptor.list_models(home_dir, command));
     let is_read_only = descriptor.is_model_list_read_only(home_dir);
     ListAgentModelsResult {
         models,
@@ -173,5 +198,139 @@ mod tests {
         assert_eq!(error.code, CommandErrorCode::AgentSessionPersistenceFailed);
         assert_eq!(error.reason.as_deref(), Some("antigravityConfigReadFailed"));
         assert_eq!(error.message, "Failed to read Antigravity config.");
+    }
+
+    struct StubModelsHandle {
+        models: Result<Vec<crate::types::agent_session_stream::AgentModel>, String>,
+    }
+
+    impl crate::agent::session_handle::AgentSessionHandle for StubModelsHandle {
+        fn send_message(
+            &self,
+            _: String,
+            _: Vec<crate::types::agent_session::AgentMessageAttachment>,
+        ) -> Result<(), crate::agent::session_handle::AgentSessionError> {
+            Ok(())
+        }
+        fn cancel_turn(&self) -> Result<(), crate::agent::session_handle::AgentSessionError> {
+            Ok(())
+        }
+        fn respond_permission(
+            &self,
+            _: &str,
+            _: crate::types::agent_session::AgentPermissionDecision,
+        ) -> Result<(), crate::agent::session_handle::AgentSessionError> {
+            Ok(())
+        }
+        fn set_model(
+            &self,
+            _: String,
+        ) -> Result<(), crate::agent::session_handle::AgentSessionError> {
+            Ok(())
+        }
+        fn set_effort(
+            &self,
+            _: Option<String>,
+        ) -> Result<(), crate::agent::session_handle::AgentSessionError> {
+            Ok(())
+        }
+        fn set_mode(&self, _: &str) -> Result<(), crate::agent::session_handle::AgentSessionError> {
+            Ok(())
+        }
+        fn list_models(
+            &self,
+        ) -> Result<
+            Vec<crate::types::agent_session_stream::AgentModel>,
+            crate::agent::session_handle::AgentSessionError,
+        > {
+            self.models
+                .clone()
+                .map_err(crate::agent::session_handle::AgentSessionError::NotRunning)
+        }
+        fn list_modes(&self) -> Vec<crate::types::agent_session_stream::AgentMode> {
+            Vec::new()
+        }
+        fn read_timeline(
+            &self,
+        ) -> Result<
+            Vec<crate::types::agent_session_stream::AgentTimelineItem>,
+            crate::agent::session_handle::AgentSessionError,
+        > {
+            Ok(Vec::new())
+        }
+        fn shutdown(&self) {}
+        fn thread_id(&self) -> Option<String> {
+            None
+        }
+    }
+
+    #[test]
+    fn build_session_models_result_prefers_live_antigravity_handle_when_non_empty() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let live_model = crate::types::agent_session_stream::AgentModel {
+            model_id: "live-acp-model".to_string(),
+            wire_model: None,
+            display_name: Some("Live ACP Model".to_string()),
+            is_default: Some(true),
+            default_reasoning_effort: Some("high".to_string()),
+            supported_reasoning_efforts: vec!["low".to_string(), "high".to_string()],
+        };
+        let handle = StubModelsHandle {
+            models: Ok(vec![live_model.clone()]),
+        };
+
+        let result = build_session_models_result(
+            descriptor_for(&AgentType::Antigravity),
+            temp.path(),
+            "agy",
+            Some(&handle),
+        );
+
+        assert_eq!(result.models, vec![live_model]);
+        assert_eq!(result.is_read_only, Some(false));
+        assert_eq!(result.capabilities.model_type_label, "Antigravity");
+    }
+
+    #[test]
+    fn build_session_models_result_falls_back_to_descriptor_when_handle_missing_empty_or_err() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let descriptor = descriptor_for(&AgentType::Antigravity);
+        let expected = descriptor.list_models(temp.path(), "agy");
+        assert!(!expected.is_empty());
+
+        let without_handle = build_session_models_result(descriptor, temp.path(), "agy", None);
+        assert_eq!(without_handle.models, expected);
+
+        let empty_handle = StubModelsHandle { models: Ok(vec![]) };
+        let with_empty =
+            build_session_models_result(descriptor, temp.path(), "agy", Some(&empty_handle));
+        assert_eq!(with_empty.models, expected);
+
+        let err_handle = StubModelsHandle {
+            models: Err("session closed".to_string()),
+        };
+        let with_err =
+            build_session_models_result(descriptor, temp.path(), "agy", Some(&err_handle));
+        assert_eq!(with_err.models, expected);
+    }
+
+    #[test]
+    fn build_session_models_result_ignores_live_handle_for_non_antigravity_agent() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let descriptor = descriptor_for(&AgentType::Claude);
+        let expected = descriptor.list_models(temp.path(), "claude");
+        let handle = StubModelsHandle {
+            models: Ok(vec![crate::types::agent_session_stream::AgentModel {
+                model_id: "should-not-be-used".to_string(),
+                wire_model: None,
+                display_name: None,
+                is_default: Some(true),
+                default_reasoning_effort: None,
+                supported_reasoning_efforts: vec![],
+            }]),
+        };
+
+        let result = build_session_models_result(descriptor, temp.path(), "claude", Some(&handle));
+        assert_eq!(result.models, expected);
     }
 }

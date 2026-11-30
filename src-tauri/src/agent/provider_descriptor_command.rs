@@ -216,14 +216,15 @@ pub(super) fn build_grok_tui_resume_command(
     out.join(" ")
 }
 
-/// Antigravity 交互式 TUI resume：`agy -r <id> [原 snapshot 其余参数]`；不注入 prompt。
+/// Antigravity 交互式 TUI resume：`agy -r <id> [原 snapshot 其余参数]`；
+/// 不注入 prompt，且在 `json → tui` 切换时剥离结构化 `acp` 子命令。
 pub(super) fn build_antigravity_tui_resume_command(
     command_snapshot: &str,
     provider_session_id: &str,
 ) -> String {
     let (program, rest) = split_program_and_args(command_snapshot, ANTIGRAVITY_FALLBACK_BINARY);
     let mut out = vec![program, "-r".to_string(), provider_session_id.to_string()];
-    out.extend(rest);
+    out.extend(rest.into_iter().filter(|arg| arg != "acp"));
     out.join(" ")
 }
 

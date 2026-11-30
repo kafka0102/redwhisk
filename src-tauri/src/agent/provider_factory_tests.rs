@@ -349,25 +349,28 @@ fn plan_routes_grok_resume_with_when_present_backfill() {
 }
 
 #[test]
-fn plan_and_factory_report_antigravity_structured_session_not_wired_yet() {
+fn plan_routes_antigravity_new_with_defer_backfill() {
     let request = base_request(AgentType::Antigravity);
-    let plan_err = plan_provider_start(&request).expect_err("not wired yet");
-    assert!(matches!(
-        plan_err,
-        AgentSessionError::Other(ref msg)
-            if msg == "Antigravity structured session is not wired yet"
-    ));
+    let plan = plan_provider_start(&request).expect("plan");
+    assert_eq!(
+        plan,
+        ProviderStartPlan::Antigravity {
+            backfill: ThreadIdBackfill::DeferToStream,
+        }
+    );
+}
 
-    let factory = DefaultAgentSessionProviderFactory;
-    let start_err = match factory.start(request) {
-        Ok(_) => panic!("expected not wired error"),
-        Err(err) => err,
-    };
-    assert!(matches!(
-        start_err,
-        AgentSessionError::Other(ref msg)
-            if msg == "Antigravity structured session is not wired yet"
-    ));
+#[test]
+fn plan_routes_antigravity_resume_with_when_present_backfill() {
+    let mut request = base_request(AgentType::Antigravity);
+    request.resume_thread_id = Some("ag-session-1".into());
+    let plan = plan_provider_start(&request).expect("plan");
+    assert_eq!(
+        plan,
+        ProviderStartPlan::Antigravity {
+            backfill: ThreadIdBackfill::WhenPresent,
+        }
+    );
 }
 
 #[test]

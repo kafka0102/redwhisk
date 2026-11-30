@@ -8,11 +8,15 @@
 //! - `catalog`：`configOptions` / `models` / `modes` 解析与增量更新
 //! - `tool_detail`：`tool_call` / `tool_call_update` 输入输出合并与工具详情映射
 //! - `event_mapper`：`session/update` 通知流与 `session/prompt` 结果归一
+//! - `session`：长驻 `agy acp` 会话句柄与 `AgentSessionHandle` 实现
 
 pub mod argv;
 pub mod catalog;
 pub mod event_mapper;
 pub mod prompt;
+pub mod session;
+mod session_control;
+mod session_runtime;
 pub mod tool_detail;
 pub mod transport;
 pub mod usage;
@@ -22,11 +26,12 @@ pub use argv::{
     ANTIGRAVITY_ACP_SUBCOMMAND, ANTIGRAVITY_DANGEROUS_FLAG, ANTIGRAVITY_FALLBACK_BINARY,
 };
 pub use catalog::{
-    is_supported_antigravity_mode, parse_models_from_payload, parse_modes_from_payload,
-    parse_session_catalog, AntigravityCatalog,
+    default_antigravity_modes, is_supported_antigravity_mode, parse_models_from_payload,
+    parse_modes_from_payload, parse_session_catalog, AntigravityCatalog,
 };
 pub use event_mapper::{AntigravityStreamMapper, METHOD_SESSION_UPDATE};
 pub use prompt::{build_prompt_blocks, declares_image_input};
+pub use session::{AntigravitySessionConfig, AntigravitySessionHandle};
 pub use tool_detail::{
     location_paths, map_antigravity_tool_detail, merge_tool_input, merge_tool_output,
     tool_output_text,
@@ -40,3 +45,24 @@ pub use usage::{
     session_usage_from_value, usage_from_prompt_result, usage_from_window_update,
     AntigravityUsageTracker,
 };
+
+#[cfg(test)]
+mod session_test_support;
+
+#[cfg(test)]
+mod session_tests;
+
+#[cfg(test)]
+mod session_resume_tests;
+
+#[cfg(test)]
+mod session_permission_tests;
+
+#[cfg(test)]
+mod session_cancel_tests;
+
+#[cfg(test)]
+mod session_control_tests;
+
+#[cfg(test)]
+mod session_image_tests;
