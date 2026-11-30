@@ -112,8 +112,19 @@ fi
 echo "检测到 migration 变更，运行 schema integration tests:"
 printf '  %s\n' "${changed[@]}"
 cd "$REPO_ROOT/src-tauri"
-"$CARGO_BIN" test --offline --lib db::
-"$CARGO_BIN" test --offline \
+run_cargo_test() {
+  env \
+    -u GIT_DIR \
+    -u GIT_WORK_TREE \
+    -u GIT_INDEX_FILE \
+    -u GIT_OBJECT_DIRECTORY \
+    -u GIT_ALTERNATE_OBJECT_DIRECTORIES \
+    -u GIT_COMMON_DIR \
+    -u GIT_PREFIX \
+    "$CARGO_BIN" test "$@"
+}
+run_cargo_test --offline --lib db::
+run_cargo_test --offline \
   --test local_data \
   --test project \
   --test issue \
