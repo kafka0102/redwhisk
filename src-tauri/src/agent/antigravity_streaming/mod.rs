@@ -1,0 +1,42 @@
+//! Antigravity ACP 结构化协议层（`agy acp`，JSON-RPC 2.0 over stdio）。
+//!
+//! 分层职责：
+//! - `argv`：启动参数（`acp` + 可选 `--dangerously-skip-permissions`）与命令快照
+//! - `transport`：长驻子进程生命周期、JSON-RPC 请求/通知/反向请求写回与异常退出唤醒
+//! - `prompt`：`initialize` 图片能力判定与多模态 `session/prompt` 内容块构造
+//! - `usage`：本轮 Token 三分量与 `usage_update` 上下文窗口占用归一
+//! - `catalog`：`configOptions` / `models` / `modes` 解析与增量更新
+//! - `tool_detail`：`tool_call` / `tool_call_update` 输入输出合并与工具详情映射
+//! - `event_mapper`：`session/update` 通知流与 `session/prompt` 结果归一
+
+pub mod argv;
+pub mod catalog;
+pub mod event_mapper;
+pub mod prompt;
+pub mod tool_detail;
+pub mod transport;
+pub mod usage;
+
+pub use argv::{
+    build_antigravity_acp_args, build_antigravity_structured_command_snapshot,
+    ANTIGRAVITY_ACP_SUBCOMMAND, ANTIGRAVITY_DANGEROUS_FLAG, ANTIGRAVITY_FALLBACK_BINARY,
+};
+pub use catalog::{
+    is_supported_antigravity_mode, parse_models_from_payload, parse_modes_from_payload,
+    parse_session_catalog, AntigravityCatalog,
+};
+pub use event_mapper::{AntigravityStreamMapper, METHOD_SESSION_UPDATE};
+pub use prompt::{build_prompt_blocks, declares_image_input};
+pub use tool_detail::{
+    location_paths, map_antigravity_tool_detail, merge_tool_input, merge_tool_output,
+    tool_output_text,
+};
+pub use transport::{
+    AntigravityStreamingError, AntigravityStreamingTransport, ExitHandler, NotificationHandler,
+    ServerRequestHandler, CLIENT_INITIATED_CLOSE_REASON, JSONRPC_INTERNAL_ERROR,
+    JSONRPC_METHOD_NOT_FOUND,
+};
+pub use usage::{
+    session_usage_from_value, usage_from_prompt_result, usage_from_window_update,
+    AntigravityUsageTracker,
+};
