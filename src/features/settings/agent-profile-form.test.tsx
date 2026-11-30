@@ -126,7 +126,7 @@ describe("AgentProfileForm", () => {
   });
 
   describe("agentType select", () => {
-    it("renders exactly the four visible agentType options", async () => {
+    it("renders exactly the five visible agentType options", async () => {
       const user = userEvent.setup();
       renderForm({
         mode: "create",
@@ -142,7 +142,7 @@ describe("AgentProfileForm", () => {
         (await screen.findAllByRole("option")).map(
           (option) => option.textContent,
         ),
-      ).toEqual(["Codex", "Claude Code", "OpenCode", "Grok"]);
+      ).toEqual(["Codex", "Claude Code", "OpenCode", "Grok", "Antigravity"]);
     });
   });
 
@@ -196,6 +196,25 @@ describe("AgentProfileForm", () => {
       });
 
       await selectShadcnOption(user, screen, "智能体类型", "Grok");
+
+      const trigger = screen.getByRole("combobox", { name: "展示形式" });
+      expect(trigger).toHaveTextContent("JSON");
+
+      await selectShadcnOption(user, screen, "展示形式", "TUI");
+      expect(trigger).toHaveTextContent("TUI");
+    });
+
+    it("defaults to json and shows switch UI for antigravity", async () => {
+      const user = userEvent.setup();
+      renderForm({
+        mode: "create",
+        scope: "global",
+        projectId: null,
+        onCancel: () => {},
+        onSaved: () => {},
+      });
+
+      await selectShadcnOption(user, screen, "智能体类型", "Antigravity");
 
       const trigger = screen.getByRole("combobox", { name: "展示形式" });
       expect(trigger).toHaveTextContent("JSON");
@@ -486,6 +505,44 @@ describe("AgentProfileForm", () => {
           expect.objectContaining({
             agentType: "grok",
             displayMode: "tui",
+            enabled: true,
+          }),
+        );
+      });
+    });
+
+    it("can save default json displayMode for antigravity", async () => {
+      const user = userEvent.setup();
+      saveAgentProfileMock.mockResolvedValue(
+        buildProfile({
+          agentType: "antigravity",
+          command: "agy",
+          displayMode: "json",
+        }),
+      );
+
+      renderForm({
+        mode: "create",
+        scope: "global",
+        projectId: null,
+        onCancel: () => {},
+        onSaved: () => {},
+      });
+
+      await user.type(screen.getByLabelText("智能体配置名称"), "Antigravity");
+      const commandInput = await screen.findByLabelText("智能体命令");
+      await user.clear(commandInput);
+      await user.type(commandInput, "agy");
+
+      await selectShadcnOption(user, screen, "智能体类型", "Antigravity");
+      await user.click(screen.getByRole("button", { name: "保存" }));
+
+      await waitFor(() => {
+        expect(saveAgentProfileMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            agentType: "antigravity",
+            command: "agy",
+            displayMode: "json",
             enabled: true,
           }),
         );

@@ -10,6 +10,9 @@ vi.mock("../../assets/images/opencode.svg", () => ({
   default: "mock-opencode.svg",
 }));
 vi.mock("../../assets/images/grok.svg", () => ({ default: "mock-grok.svg" }));
+vi.mock("../../assets/images/antigravity.png", () => ({
+  default: "mock-antigravity.png",
+}));
 
 import { formatAgentTypeLabel, getAgentLogoSrc } from "./agent-visuals";
 
@@ -35,6 +38,10 @@ describe("formatAgentTypeLabel", () => {
     expect(formatAgentTypeLabel("deepseek")).toBe("DeepSeek");
   });
 
+  it("returns Antigravity for antigravity", () => {
+    expect(formatAgentTypeLabel("antigravity")).toBe("Antigravity");
+  });
+
   it("falls back to raw agentType for unknown values", () => {
     expect(formatAgentTypeLabel("foo")).toBe("foo");
   });
@@ -56,6 +63,10 @@ describe("getAgentLogoSrc", () => {
 
   it("returns grok logo for grok", () => {
     expect(getAgentLogoSrc("grok")).toBe("mock-grok.svg");
+  });
+
+  it("returns antigravity logo for antigravity", () => {
+    expect(getAgentLogoSrc("antigravity")).toBe("mock-antigravity.png");
   });
 
   it("falls back to codex logo for unknown values", () => {

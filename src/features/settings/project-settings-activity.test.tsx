@@ -1937,6 +1937,75 @@ describe("ProjectSettingsActivity", () => {
     );
   });
 
+  it("renders Antigravity profiles and lets users create one with JSON/TUI display modes", async () => {
+    const user = userEvent.setup();
+    const existingAntigravity: AgentProfileRecord = {
+      ...globalProfile,
+      id: 41,
+      name: "Built-in Antigravity",
+      agentType: "antigravity",
+      command: "agy",
+      displayMode: "json",
+      displayOrder: 1,
+    };
+    const createdAntigravity: AgentProfileRecord = {
+      ...existingAntigravity,
+      id: 42,
+      name: "My Antigravity",
+      displayMode: "tui",
+      displayOrder: 2,
+    };
+    listAgentProfilesMock.mockImplementation(async ({ scope }) => {
+      if (scope === "global") return { profiles: [existingAntigravity] };
+      return { profiles: [] };
+    });
+    saveAgentProfileMock.mockResolvedValue(createdAntigravity);
+
+    render(
+      <ProjectSettingsActivity
+        onProjectUpdated={onProjectUpdated}
+        projectId={1}
+        projectName="RedWhisk"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Agents" }));
+    await screen.findByRole("table", { name: "Configured agents" });
+    expect(agentRowNames(agentTableRows())).toEqual(["Built-in Antigravity"]);
+    expect(screen.getByAltText("Agent type: Antigravity")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "New agent" }));
+    await selectShadcnOption(user, screen, "Agent type", "Antigravity");
+
+    expect(screen.getByLabelText("Agent type")).toHaveTextContent(
+      "Antigravity",
+    );
+    expect(screen.getByLabelText("Display mode")).toHaveTextContent("JSON");
+
+    await selectShadcnOption(user, screen, "Display mode", "TUI");
+    expect(screen.getByLabelText("Display mode")).toHaveTextContent("TUI");
+
+    const commandInput = await screen.findByLabelText("Agent command");
+    fireEvent.change(commandInput, { target: { value: "agy" } });
+    fireEvent.change(screen.getByLabelText("Agent profile name"), {
+      target: { value: "My Antigravity" },
+    });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(saveAgentProfileMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "My Antigravity",
+          agentType: "antigravity",
+          command: "agy",
+          displayMode: "tui",
+          scope: "global",
+          projectId: null,
+        }),
+      ),
+    );
+  });
+
   it("saves project worktree location in general settings", async () => {
     const user = userEvent.setup();
     updateProjectSettingsMock.mockResolvedValue({

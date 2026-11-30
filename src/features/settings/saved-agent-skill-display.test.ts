@@ -17,12 +17,14 @@ describe("normalizeSkillAgentType", () => {
     expect(normalizeSkillAgentType("codex")).toBe("codex");
     expect(normalizeSkillAgentType("opencode")).toBe("opencode");
     expect(normalizeSkillAgentType("grok")).toBe("grok");
+    expect(normalizeSkillAgentType("antigravity")).toBe("antigravity");
   });
 });
 
 describe("groupSupportedAgents", () => {
-  it("orders agents Codex → Claude → OpenCode → Grok and de-dupes agents", () => {
+  it("orders agents Codex → Claude → OpenCode → Grok → Antigravity and de-dupes agents", () => {
     const groups = groupSupportedAgents([
+      { agentType: "antigravity", path: "/ag1" },
       { agentType: "grok", path: "/g1" },
       { agentType: "opencode", path: "/o1" },
       { agentType: "claude", path: "/c1" },
@@ -35,6 +37,7 @@ describe("groupSupportedAgents", () => {
       "claude",
       "opencode",
       "grok",
+      "antigravity",
     ]);
     expect(groups[0]?.paths).toEqual(["/x1", "/x2"]);
   });
@@ -109,6 +112,23 @@ describe("selectPreferredSkillPath", () => {
     ]);
 
     expect(preferred).toBe("/home/me/.grok/skills/demo/SKILL.md");
+  });
+
+  it("prefers Antigravity dedicated roots over shared roots", () => {
+    expect(
+      selectPreferredSkillPath("antigravity", [
+        "/home/me/.agents/skills/demo/SKILL.md",
+        "/home/me/.claude/skills/demo/SKILL.md",
+        "/home/me/.gemini/antigravity/skills/demo/SKILL.md",
+      ]),
+    ).toBe("/home/me/.gemini/antigravity/skills/demo/SKILL.md");
+
+    expect(
+      selectPreferredSkillPath("antigravity", [
+        "/home/me/.agents/skills/demo/SKILL.md",
+        "/home/me/.gemini/config/skills/demo/SKILL.md",
+      ]),
+    ).toBe("/home/me/.gemini/config/skills/demo/SKILL.md");
   });
 
   it("prefers Codex dedicated roots including superpowers and /etc", () => {

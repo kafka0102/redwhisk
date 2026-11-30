@@ -1,11 +1,12 @@
 import type { AgentType, SavedAgentSkillPath } from "./settings-commands";
 
-/** 列表与表单中 Agent 的固定展示顺序（ADR-0025）。 */
+/** 列表与表单中 Agent 的固定展示顺序（ADR-0025 / ADR-0063）。 */
 export const SUPPORTED_AGENT_DISPLAY_ORDER = [
   "codex",
   "claude",
   "opencode",
   "grok",
+  "antigravity",
 ] as const;
 
 export type SupportedAgentDisplayType =
@@ -115,6 +116,7 @@ const DEDICATED_SKILL_ROOTS: Readonly<Record<string, readonly string[]>> = {
   claude: [".claude/skills"],
   opencode: [".opencode/skills", ".config/opencode/skills"],
   grok: [".grok/skills"],
+  antigravity: [".gemini/antigravity/skills", ".gemini/config/skills"],
 };
 
 /** 其他共享根（对非专属 Agent 而言，如 OpenCode/Grok 下的 `.claude/skills`）。 */

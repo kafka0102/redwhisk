@@ -36,14 +36,18 @@ describe("resolveAgentProfileLaunchEligibility", () => {
     ).toEqual({ visible: false, selectable: false });
   });
 
-  it.each(["codex", "claude", "claude_code", "opencode", "grok"] as const)(
-    "agentType=%s 且 enabled=true → 正常可选",
-    (agentType) => {
-      expect(
-        resolveAgentProfileLaunchEligibility(makeProfile({ agentType })),
-      ).toEqual({ visible: true, selectable: true });
-    },
-  );
+  it.each([
+    "codex",
+    "claude",
+    "claude_code",
+    "opencode",
+    "grok",
+    "antigravity",
+  ] as const)("agentType=%s 且 enabled=true → 正常可选", (agentType) => {
+    expect(
+      resolveAgentProfileLaunchEligibility(makeProfile({ agentType })),
+    ).toEqual({ visible: true, selectable: true });
+  });
 
   it("grok 且 enabled=false → enabled 判定优先，完全隐藏", () => {
     expect(
@@ -79,10 +83,11 @@ describe("filterLaunchVisibleAgentProfiles", () => {
       makeProfile({ id: 1 }),
       makeProfile({ id: 2, agentType: "deepseek" }),
       makeProfile({ id: 3, agentType: "grok" }),
+      makeProfile({ id: 4, agentType: "antigravity" }),
     ];
     expect(
       filterLaunchVisibleAgentProfiles(profiles).map((profile) => profile.id),
-    ).toEqual([1, 3]);
+    ).toEqual([1, 3, 4]);
   });
 
   it("返回新数组，不修改入参", () => {

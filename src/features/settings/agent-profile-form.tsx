@@ -30,7 +30,7 @@ import { useI18n } from "../../shared/i18n/i18n";
 import { toast } from "../../shared/toast";
 import { isAgentProfileTypeVisible } from "../../shared/agents/agent-profile-visibility";
 
-// ADR-0020 / ADR-0048 / ADR-0060：表单可选 agentType。
+// ADR-0020 / ADR-0048 / ADR-0060 / ADR-0063：表单可选 agentType。
 // claude_code 是前端 UI 别名（agent-visuals 视作 Claude），不在新建表单暴露。
 const ALL_AGENT_TYPE_OPTIONS = [
   { value: "codex", label: "Codex" },
@@ -38,6 +38,7 @@ const ALL_AGENT_TYPE_OPTIONS = [
   { value: "opencode", label: "OpenCode" },
   { value: "grok", label: "Grok" },
   { value: "deepseek", label: "DeepSeek" },
+  { value: "antigravity", label: "Antigravity" },
 ] as const satisfies ReadonlyArray<{ value: AgentType; label: string }>;
 const AGENT_TYPE_OPTIONS = ALL_AGENT_TYPE_OPTIONS.filter((option) =>
   isAgentProfileTypeVisible(option.value),

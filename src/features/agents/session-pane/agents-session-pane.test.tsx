@@ -336,6 +336,13 @@ describe("AgentsSessionPane display mode switch button", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows the switch for an unfinished Antigravity session", () => {
+    renderSwitch({ agentType: "antigravity", issueStatus: "running" });
+    expect(
+      screen.getByRole("button", { name: "Switch to terminal" }),
+    ).toBeInTheDocument();
+  });
+
   it("hides the display-mode switch for DeepSeek while an issue is unfinished", () => {
     renderSwitch({
       agentType: "deepseek",

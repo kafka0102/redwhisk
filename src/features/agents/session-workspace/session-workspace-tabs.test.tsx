@@ -99,7 +99,8 @@ function renderSwitchTabs(options: {
     | "claude_code"
     | "opencode"
     | "grok"
-    | "deepseek";
+    | "deepseek"
+    | "antigravity";
   issueStatus: "running" | "review" | "completed" | "backlog" | null;
   sessionStatus: "running" | "stopped" | "closed" | "crashed";
   completedReview?: "archive" | "session" | null;
@@ -375,6 +376,7 @@ describe("SessionWorkspaceTabs display mode switch", () => {
       "claude_code",
       "opencode",
       "grok",
+      "antigravity",
     ] as const) {
       const view = renderSwitchTabs({
         agentType,
