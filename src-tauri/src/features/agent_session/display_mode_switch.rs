@@ -64,7 +64,7 @@ impl<'connection> AgentSessionService<'connection> {
         descriptor
             .accepted_display_mode(target.as_db_str())
             .map_err(|_| display_mode_switch_rejected(session.id, "displayModeNotSwitchable"))?;
-        let provider_session_id = super::service::backfill_missing_grok_provider_session_id(
+        let provider_session_id = super::service::backfill_missing_tui_provider_session_id(
             self,
             data_dir,
             &session,

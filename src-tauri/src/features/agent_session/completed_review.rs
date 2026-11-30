@@ -11,7 +11,7 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::IssueStatus;
 
 use super::service::{
-    agent_session_database_error, backfill_missing_grok_provider_session_id, preferred_session_cwd,
+    agent_session_database_error, backfill_missing_tui_provider_session_id, preferred_session_cwd,
     AgentSessionService,
 };
 use super::tui_hook_env::tui_hook_spawn_env;
@@ -68,7 +68,7 @@ pub(super) fn open_completed_review(
             )
         })?;
     let thread_id =
-        backfill_missing_grok_provider_session_id(service, data_dir, &session, &profile.agent_type)
+        backfill_missing_tui_provider_session_id(service, data_dir, &session, &profile.agent_type)
             .ok_or_else(|| {
                 CommandError::new(
                     CommandErrorCode::AgentSessionValidationFailed,

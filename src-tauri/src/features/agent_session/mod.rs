@@ -4,6 +4,7 @@
 
 mod active_time;
 pub mod active_time_heartbeat;
+mod antigravity_session_id_capture;
 mod claude_tui_archive;
 mod codex_session_id_capture;
 mod codex_session_log;
@@ -52,6 +53,7 @@ pub(crate) use tui_hook_settings::{
 };
 pub(crate) use tui_hook_socket::tui_hook_socket_path;
 mod tui_hook_turn;
+mod tui_provider_session_capture;
 mod tui_session_metrics_sync;
 mod tui_terminal;
 pub mod tui_terminal_commands;

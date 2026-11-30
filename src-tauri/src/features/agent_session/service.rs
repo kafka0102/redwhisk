@@ -50,7 +50,6 @@ use crate::types::session_event::SessionEventType;
 
 use super::codex_session_id_capture::should_attempt_codex_session_capture;
 use super::command_snapshot::build_tui_command_snapshot_for_profile;
-use super::grok_session_id_capture;
 use super::launch::{start_provider_session, OwnedWorktreeCleanupGuard};
 use super::log_path::{
     build_issue_runtime_structured_log_path, build_pending_structured_log_path,
@@ -58,6 +57,12 @@ use super::log_path::{
 };
 use super::timeline::latest_output_from_session_log;
 use super::tui_hook_env::tui_hook_spawn_env;
+#[cfg(test)]
+pub(super) use super::tui_provider_session_capture::backfill_missing_grok_provider_session_id;
+pub(super) use super::tui_provider_session_capture::{
+    backfill_missing_tui_provider_session_id, refresh_provider_session_id_in_data_dir,
+    spawn_launch_provider_session_id_capture,
+};
 use super::validation::{
     validate_injected_prompt, validate_profile_not_deleted, validate_profile_scope,
     validate_prompt_snapshot, validate_session_title,
@@ -620,7 +625,11 @@ impl<'connection> AgentSessionService<'connection> {
                 spawn_launch_provider_session_id_capture(
                     data_dir.as_ref(),
                     result.session_id,
-                    &launch,
+                    &launch.profile.agent_type,
+                    &launch.profile.display_mode,
+                    &launch.command_snapshot,
+                    &launch.working_dir,
+                    launch.started_at,
                 );
 
                 if let Some(pty_sessions) = pty_sessions {
@@ -1932,19 +1941,6 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
         pty_sessions: &PtySessionManager,
     ) -> Result<ResumeAgentSessionResult, CommandError> {
-        let thread_id = session
-            .provider_session_id
-            .clone()
-            .filter(|value| !value.trim().is_empty())
-            .ok_or_else(|| {
-                CommandError::new(
-                    CommandErrorCode::AgentSessionValidationFailed,
-                    "当前 Session 缺少可续接的会话标识。",
-                )
-                .with_reason("missingResumeSessionId")
-                .with_detail(ErrorDetail::new("AgentSession").with_value("sessionId", session.id))
-            })?;
-
         let profile = self
             .agent_profile_repository
             .find_profile_by_id(session.agent_profile_id)
@@ -1952,7 +1948,7 @@ impl AgentSessionService<'_> {
             .ok_or_else(|| {
                 CommandError::new(
                     CommandErrorCode::AgentProfileValidationFailed,
-                    "Agent Profile 不存在。",
+                    "Agent profile does not exist.",
                 )
                 .with_reason("profileNotFound")
                 .with_detail(
@@ -1960,6 +1956,18 @@ impl AgentSessionService<'_> {
                         .with_value("agentProfileId", session.agent_profile_id),
                 )
             })?;
+        let thread_id =
+            backfill_missing_tui_provider_session_id(self, data_dir, session, &profile.agent_type)
+                .ok_or_else(|| {
+                    CommandError::new(
+                        CommandErrorCode::AgentSessionValidationFailed,
+                        "Current session is missing a resumable session id.",
+                    )
+                    .with_reason("missingResumeSessionId")
+                    .with_detail(
+                        ErrorDetail::new("AgentSession").with_value("sessionId", session.id),
+                    )
+                })?;
         let descriptor = descriptor_for(&profile.agent_type);
         if !descriptor.ui_capabilities().supports_tui_resume {
             return Err(CommandError::new(
@@ -3089,138 +3097,6 @@ fn normalize_submitted_prompt(prompt: &str) -> String {
     }
 
     format!("{prompt}\r")
-}
-
-/// Provider 会话标识的捕获来源。
-#[derive(Clone, Copy)]
-enum ProviderSessionIdSource {
-    /// Codex：扫 `CODEX_HOME` 下 session log。
-    Codex,
-    /// Grok TUI：扫本机会话存储（见 `grok_session_id_capture`）。
-    GrokTui,
-}
-
-/// TUI 启动后尽力捕获 Provider 会话标识；失败不阻断启动。
-///
-/// 缺失时后续续接会以 `missingResumeSessionId` 失败，只能看 saved log。
-fn spawn_launch_provider_session_id_capture(
-    data_dir: &Path,
-    session_id: i64,
-    launch: &SessionLaunchContext,
-) {
-    let Some(source) = provider_session_id_source(
-        &launch.profile.agent_type,
-        &launch.profile.display_mode,
-        &launch.command_snapshot,
-    ) else {
-        return;
-    };
-
-    let data_dir = data_dir.to_path_buf();
-    let working_dir = launch.working_dir.clone();
-    let started_at = launch.started_at;
-    thread::spawn(move || {
-        let Some(detected) =
-            detect_provider_session_id(source, &data_dir, &working_dir, started_at)
-        else {
-            return;
-        };
-        persist_provider_session_id(&data_dir, session_id, &detected);
-    });
-}
-
-fn provider_session_id_source(
-    agent_type: &AgentType,
-    display_mode: &str,
-    command_snapshot: &str,
-) -> Option<ProviderSessionIdSource> {
-    if should_attempt_codex_session_capture(command_snapshot) {
-        return Some(ProviderSessionIdSource::Codex);
-    }
-    if grok_session_id_capture::should_attempt(agent_type, display_mode) {
-        return Some(ProviderSessionIdSource::GrokTui);
-    }
-    None
-}
-
-fn detect_provider_session_id(
-    source: ProviderSessionIdSource,
-    data_dir: &Path,
-    working_dir: &str,
-    started_at: i64,
-) -> Option<String> {
-    match source {
-        ProviderSessionIdSource::Codex => {
-            let codex_home = super::codex_session_id_capture::resolve_codex_home()?;
-            super::codex_session_id_capture::resolve(&codex_home, working_dir, started_at)
-        }
-        ProviderSessionIdSource::GrokTui => {
-            let sessions_root = grok_session_id_capture::resolve_sessions_root(data_dir)?;
-            grok_session_id_capture::resolve(&sessions_root, working_dir, started_at)
-        }
-    }
-}
-
-/// 库内 `provider_session_id` 为空时，按本次启动的 cwd 单次补查 Grok 本机会话目录并回写。
-///
-/// 修复前的 Grok TUI 不会在启动时捕获标识。会话目录仍在 `~/.grok/sessions` 时，
-/// 续接、展示形式切换和完成回看都要能用到它。已有非空标识原样返回，不覆盖。
-pub(super) fn backfill_missing_grok_provider_session_id(
-    service: &AgentSessionService<'_>,
-    data_dir: &Path,
-    session: &crate::types::agent_session::AgentSessionRecord,
-    agent_type: &AgentType,
-) -> Option<String> {
-    let stored = session
-        .provider_session_id
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-        .map(str::to_string);
-    if stored.is_some()
-        || !grok_session_id_capture::should_attempt(agent_type, &session.display_mode)
-    {
-        return stored;
-    }
-    let sessions_root = grok_session_id_capture::resolve_sessions_root(data_dir)?;
-    let detected = grok_session_id_capture::resolve_once(
-        &sessions_root,
-        &preferred_session_cwd(session),
-        session.started_at,
-    )?;
-    service
-        .agent_session_repository
-        .update_provider_session_id(session.id, &detected)
-        .ok()
-        .flatten()
-        .and_then(|updated| updated.provider_session_id)
-        .filter(|value| !value.trim().is_empty())
-        .or(Some(detected))
-}
-
-fn persist_provider_session_id(data_dir: &Path, session_id: i64, detected: &str) -> Option<String> {
-    let database = DatabaseConfig::new(data_dir).open().ok()?;
-    MigrationRunner::default().run(&database.connection).ok()?;
-    let repository = AgentSessionRepository::new(&database.connection);
-    let session = repository
-        .update_provider_session_id(session_id, detected)
-        .ok()??;
-    session.provider_session_id
-}
-
-/// 既有 resume 路径：Codex 续接后刷新会话标识（失败不阻断 resume）。
-fn refresh_provider_session_id_in_data_dir(
-    data_dir: &Path,
-    session_id: i64,
-    working_dir: &str,
-    started_at: i64,
-) -> Option<String> {
-    let detected = detect_provider_session_id(
-        ProviderSessionIdSource::Codex,
-        data_dir,
-        working_dir,
-        started_at,
-    )?;
-    persist_provider_session_id(data_dir, session_id, &detected)
 }
 
 pub(super) fn preferred_session_cwd(

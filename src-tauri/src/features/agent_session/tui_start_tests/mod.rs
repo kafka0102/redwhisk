@@ -111,6 +111,7 @@ pub(super) fn service<'a>(connection: &'a Connection) -> AgentSessionService<'a>
     )
 }
 
+mod antigravity;
 mod grok;
 mod issue;
 mod reopen;
