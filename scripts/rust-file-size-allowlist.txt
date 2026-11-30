@@ -11,7 +11,6 @@ src-tauri/src/agent/codex_app_server/session.rs # 2615 lines, baseline 2026-10-2
 src-tauri/src/agent/codex_app_server/thread_item.rs # 837 lines, baseline 2026-10-28
 src-tauri/src/agent/codex_app_server/transport.rs # 590 lines, baseline 2026-10-28
 src-tauri/src/agent/command_detector.rs # 991 lines, baseline 2026-10-28
-src-tauri/src/agent/provider_factory.rs # 726 lines, baseline 2026-10-28
 src-tauri/src/agent/pty_session_manager.rs # 2257 lines, baseline 2026-10-28
 src-tauri/src/db/agent_session_repository.rs # 2030 lines, baseline 2026-10-28
 src-tauri/src/db/issue_repository.rs # 1294 lines, baseline 2026-10-28

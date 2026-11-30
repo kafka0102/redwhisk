@@ -310,12 +310,16 @@ _Avoid_: DeepSeek SDK、DeepSeek 模型接口、Codex App Server
 Agent Profile 的设置列表、新建类型与任务运行选择是否向用户开放。DeepSeek Harness 的底层 provider、AgentType、存量 Profile/Session 与续接能力保留，但当前暂时隐藏其 Profile 管理入口并停止 `dsh` 自动播种；恢复时只调整集中式页面可见性判定。
 _Avoid_: 删除 DeepSeek 类型、关闭 DeepSeek provider、迁移存量数据
 
+**Antigravity**：
+Google Antigravity 提供的本机智能体 CLI（命令 `agy`），在 RedWhisk 中作为 `antigravity` Agent 类型接入。支持 `json`（`agy acp`，ACP JSON-RPC 2.0 长驻进程，对标 Codex 完整档交互能力）与 `tui`（交互式 `agy` CLI，`-i` 投递首条 prompt、`-r` 续接）两种展示形式，默认 `json` 并支持双向切换与共享会话续接。
+_Avoid_: Python SDK、google-antigravity SDK、仅 stream-json 接入
+
 **内置智能体自动播种**：
-应用启动时异步检测本机是否安装 codex/claude/opencode/grok 命令，对已安装且库中该 agentType 无任何记录（含软删）的，自动插入一条默认开启的全局 Agent profile；软删后因记录留存不再重复播种。DeepSeek 的配置入口当前暂隐，因此不探测 `dsh`、不自动播种，已有 Profile 不删除也不改写。检测仅启动时执行，不提供手动刷新。
+应用启动时异步检测本机是否安装 codex/claude/opencode/grok/agy（Antigravity）命令，对已安装且库中该 agentType 无任何记录（含软删）的，自动插入一条默认开启的全局 Agent profile；软删后因记录留存不再重复播种。DeepSeek 的配置入口当前暂隐，因此不探测 `dsh`、不自动播种，已有 Profile 不删除也不改写。检测仅启动时执行，不提供手动刷新。
 _Avoid_: 强制每次出现的播种、盲插未安装项、手动检测按钮
 
 **Agent 展示形式**（displayMode）：
-某 Agent profile 声明的输出呈现方式，取值 json 或 tui。判定以 RedWhisk 是否已接入该 agentType 的 JSON 解析器为准——codex/claude/opencode/grok 均已接入结构化（json）解析，默认 json 且可在 json/tui 间切换。DeepSeek Harness 也已接入结构化解析，但只有 json，不能切到 tui。启动会话时按该值分流：json 走结构化 provider（消息流 + composer），tui 走交互式 PTY（xterm 主区）。OpenCode 的 json 使用 `opencode run --format json`（每轮子进程 + `-s`/`--continue` 续会话）；TUI 使用交互式 `opencode` CLI。Grok 的 json 走 `grok agent stdio`（ACP，长驻），与 Grok Build TUI 共用 `~/.grok/sessions` 会话存储；TUI 使用交互式 `grok` CLI（`dangerous` 或 `full-access` 时追加 `--always-approve`）。DeepSeek Harness 的 json 走本机 `dsh --profile acp`（ACP，长驻），只呈现已提交的助手正文、思考与工具结果。
+某 Agent profile 声明的输出呈现方式，取值 json 或 tui。判定以 RedWhisk 是否已接入该 agentType 的 JSON 解析器为准——codex/claude/opencode/grok/antigravity 均支持结构化（json）与交互式（tui）双展示形式，默认 json 且可在 json/tui 间切换。DeepSeek Harness 也已接入结构化解析，但只有 json，不能切到 tui。启动会话时按该值分流：json 走结构化 provider（消息流 + composer），tui 走交互式 PTY（xterm 主区）。OpenCode 的 json 使用 `opencode run --format json`（每轮子进程 + `-s`/`--continue` 续会话）；TUI 使用交互式 `opencode` CLI。Grok 的 json 走 `grok agent stdio`（ACP，长驻），与 Grok Build TUI 共用 `~/.grok/sessions` 会话存储；TUI 使用交互式 `grok` CLI（`dangerous` 或 `full-access` 时追加 `--always-approve`）。DeepSeek Harness 的 json 走本机 `dsh --profile acp`（ACP，长驻），只呈现已提交的助手正文、思考与工具结果。Antigravity 的 json 走本机 `agy acp`（ACP，长驻），TUI 使用交互式 `agy` CLI（`dangerous` 或 `full-access` 追加 `--dangerously-skip-permissions`，`accept-edits`/`auto`/`plan` 追加 `--mode <mode>`）。
 _Avoid_: 纯 UI 别名、按 CLI 能力判定、不终止进程的热切换、DeepSeek SDK 会话
 
 **Agent Session**：

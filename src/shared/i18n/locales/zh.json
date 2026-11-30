@@ -1109,6 +1109,7 @@
       "sessionNotRunning": "Agent 会话调用失败。"
     },
     "AGENT_SESSION_PERSISTENCE_FAILED": {
+      "antigravityConfigReadFailed": "读取 Antigravity 配置失败。",
       "attachmentCopyFailed": "附件复制失败。",
       "attachmentDataDirUnavailable": "附件保存失败：数据目录不可用。",
       "attachmentDirCreateFailed": "附件目录创建失败。",

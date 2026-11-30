@@ -19,6 +19,10 @@ pub use grok_descriptor::GrokDescriptor;
 mod deepseek_descriptor;
 pub use deepseek_descriptor::DeepSeekDescriptor;
 
+#[path = "provider_descriptor_antigravity.rs"]
+mod antigravity_descriptor;
+pub use antigravity_descriptor::AntigravityDescriptor;
+
 #[path = "provider_descriptor_command.rs"]
 mod command;
 use command::{
@@ -47,6 +51,8 @@ pub enum TuiInitialPromptDelivery {
     TrailingArgument,
     /// `cmd --prompt <prompt>`（opencode）。
     PromptFlag,
+    /// `cmd -i <prompt>`（antigravity）。
+    InteractivePromptFlag,
     /// PTY 就绪后写 stdin + CR（未知/自定义 binary 回退）。
     StdinSubmit,
 }
@@ -54,7 +60,7 @@ pub enum TuiInitialPromptDelivery {
 /// 把首条 prompt 落到具体 spawn 命令 / trailing argv / stdin 注入计划。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiInitialPromptPlan {
-    /// 实际 spawn 使用的命令（OpenCode 会内联 `--prompt`；其余保持 snapshot）。
+    /// 实际 spawn 使用的命令（OpenCode 会内联 `--prompt`，Antigravity 会内联 `-i`；其余保持 snapshot）。
     pub spawn_command: String,
     /// 作为位置参数附加的 prompt（仅 TrailingArgument）。
     pub trailing_prompt: Option<String>,
@@ -76,6 +82,11 @@ pub fn plan_tui_initial_prompt(
         },
         TuiInitialPromptDelivery::PromptFlag => TuiInitialPromptPlan {
             spawn_command: command::append_prompt_flag_arg(command_snapshot, prompt),
+            trailing_prompt: None,
+            inject_stdin_after_register: false,
+        },
+        TuiInitialPromptDelivery::InteractivePromptFlag => TuiInitialPromptPlan {
+            spawn_command: command::append_interactive_prompt_flag_arg(command_snapshot, prompt),
             trailing_prompt: None,
             inject_stdin_after_register: false,
         },
@@ -165,12 +176,14 @@ pub fn descriptor_for(agent_type: &AgentType) -> &'static dyn AgentProviderDescr
     static OPENCODE: OpenCodeDescriptor = OpenCodeDescriptor;
     static GROK: GrokDescriptor = GrokDescriptor;
     static DEEPSEEK: DeepSeekDescriptor = DeepSeekDescriptor;
+    static ANTIGRAVITY: AntigravityDescriptor = AntigravityDescriptor;
     match agent_type {
         AgentType::Codex => &CODEX,
         AgentType::Claude => &CLAUDE,
         AgentType::OpenCode => &OPENCODE,
         AgentType::Grok => &GROK,
         AgentType::DeepSeek => &DEEPSEEK,
+        AgentType::Antigravity => &ANTIGRAVITY,
     }
 }
 

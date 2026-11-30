@@ -7,7 +7,7 @@ import {
 import type { AgentType } from "../agents/agent-session-commands";
 
 describe("getDisplayModeDefaults", () => {
-  it.each(["codex", "claude", "opencode", "grok"] as const)(
+  it.each(["codex", "claude", "opencode", "grok", "antigravity"] as const)(
     "returns json default + switchable for %s",
     (agentType: AgentType) => {
       expect(getDisplayModeDefaults(agentType)).toEqual({
@@ -45,6 +45,15 @@ describe("resolveDisplayModeOnAgentTypeChange", () => {
   it("falls back to json when switching to codex/claude with json current", () => {
     expect(resolveDisplayModeOnAgentTypeChange("codex", "json")).toBe("json");
     expect(resolveDisplayModeOnAgentTypeChange("claude", "json")).toBe("json");
+  });
+
+  it("preserves tui and keeps json when switching to antigravity", () => {
+    expect(resolveDisplayModeOnAgentTypeChange("antigravity", "tui")).toBe(
+      "tui",
+    );
+    expect(resolveDisplayModeOnAgentTypeChange("antigravity", "json")).toBe(
+      "json",
+    );
   });
 
   it("locks deepseek to json and drops a previous tui choice", () => {

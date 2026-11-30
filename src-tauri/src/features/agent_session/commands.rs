@@ -1,5 +1,4 @@
 use std::fs;
-use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -7,6 +6,7 @@ use serde::Serialize;
 use tauri::{Emitter, Manager, State};
 
 use super::service::AgentSessionService;
+use super::startup_model::{agent_config_read_error, build_models_result};
 use crate::agent::descriptor_for;
 use crate::agent::provider_descriptor::AgentProviderDescriptor;
 use crate::agent::pty_session_manager::PtySessionManager;
@@ -16,7 +16,6 @@ use crate::app_state::AppState;
 use crate::features::agent_session::NativeSessionHomes;
 use crate::features::issue::{analyze_attachment, sanitize_attachment_file_name};
 use crate::logging::CommandResultExt;
-use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{
     AgentPermissionDecision, AgentSessionListResponse, AgentSessionStatus, CancelAgentTurnInput,
     DeleteAgentSessionInput, DeleteAgentSessionResult, InjectAgentSessionPromptInput,
@@ -827,34 +826,9 @@ fn agent_home_dir(
     app: &tauri::AppHandle,
     descriptor: &dyn AgentProviderDescriptor,
 ) -> Result<PathBuf, CommandError> {
-    app.path().home_dir().map_err(|error| {
-        let (reason, message) = match descriptor.agent_type() {
-            AgentType::Codex => ("codexConfigReadFailed", "读取 Codex 配置失败。"),
-            AgentType::Claude => ("claudeConfigReadFailed", "读取 Claude 配置失败。"),
-            AgentType::OpenCode => ("opencodeConfigReadFailed", "读取 OpenCode 配置失败。"),
-            AgentType::Grok => ("grokConfigReadFailed", "读取 Grok 配置失败。"),
-            AgentType::DeepSeek => ("deepseekConfigReadFailed", "读取 DeepSeek 配置失败。"),
-        };
-        CommandError::new(CommandErrorCode::AgentSessionPersistenceFailed, message)
-            .with_reason(reason)
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })
-}
-
-/// 组装模型列表结果（候选 + 只读标记 + 能力投影），会话内与 Profile 两个入口共用。
-fn build_models_result(
-    descriptor: &dyn AgentProviderDescriptor,
-    home_dir: &Path,
-    command: &str,
-) -> ListAgentModelsResult {
-    let models = descriptor.list_models(home_dir, command);
-    // 第三方接口（Claude 配置了 base_url / auth_token）不允许切换，前端展示只读标签。
-    let is_read_only = descriptor.is_model_list_read_only(home_dir);
-    ListAgentModelsResult {
-        models,
-        is_read_only: Some(is_read_only),
-        capabilities: descriptor.ui_capabilities(),
-    }
+    app.path()
+        .home_dir()
+        .map_err(|error| agent_config_read_error(&descriptor.agent_type(), error))
 }
 
 /// 按「项目 + Agent Profile」查模型目录（Run Dialog 启动前使用，不依赖 session）。

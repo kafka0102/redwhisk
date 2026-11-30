@@ -1,7 +1,53 @@
 use std::path::Path;
 
 use crate::agent::descriptor_for;
+use crate::agent::provider_descriptor::AgentProviderDescriptor;
 use crate::types::agent_profile::AgentType;
+use crate::types::agent_session::ListAgentModelsResult;
+use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
+
+/// 构造读取 Agent 本机配置目录失败的稳定错误（按 provider 区分 reason 与文案）。
+pub(super) fn agent_config_read_error(
+    agent_type: &AgentType,
+    cause: impl std::fmt::Display,
+) -> CommandError {
+    let (reason, message) = match agent_type {
+        AgentType::Codex => ("codexConfigReadFailed", "Failed to read Codex config."),
+        AgentType::Claude => ("claudeConfigReadFailed", "Failed to read Claude config."),
+        AgentType::OpenCode => (
+            "opencodeConfigReadFailed",
+            "Failed to read OpenCode config.",
+        ),
+        AgentType::Grok => ("grokConfigReadFailed", "Failed to read Grok config."),
+        AgentType::DeepSeek => (
+            "deepseekConfigReadFailed",
+            "Failed to read DeepSeek config.",
+        ),
+        AgentType::Antigravity => (
+            "antigravityConfigReadFailed",
+            "Failed to read Antigravity config.",
+        ),
+    };
+    CommandError::new(CommandErrorCode::AgentSessionPersistenceFailed, message)
+        .with_reason(reason)
+        .with_detail(ErrorDetail::new("Cause").with_value("message", cause.to_string()))
+}
+
+/// 组装模型列表结果（候选 + 只读标记 + 能力投影），会话内与 Profile 两个入口共用。
+pub(super) fn build_models_result(
+    descriptor: &dyn AgentProviderDescriptor,
+    home_dir: &Path,
+    command: &str,
+) -> ListAgentModelsResult {
+    let models = descriptor.list_models(home_dir, command);
+    // 第三方接口（Claude 配置了 base_url / auth_token）不允许切换，前端展示只读标签。
+    let is_read_only = descriptor.is_model_list_read_only(home_dir);
+    ListAgentModelsResult {
+        models,
+        is_read_only: Some(is_read_only),
+        capabilities: descriptor.ui_capabilities(),
+    }
+}
 
 /// 认定运行参数模型：启动期模型选择 → 该 Agent 启动时刻的当前模型（模型目录默认项）→ 空。
 ///
@@ -118,5 +164,14 @@ mod tests {
             resume_model_arg(&AgentType::Grok, &data_dir, "grok", Some("  ")),
             None
         );
+    }
+
+    #[test]
+    fn agent_config_read_error_maps_antigravity_reason_and_message() {
+        let error = agent_config_read_error(&AgentType::Antigravity, "home dir unavailable");
+
+        assert_eq!(error.code, CommandErrorCode::AgentSessionPersistenceFailed);
+        assert_eq!(error.reason.as_deref(), Some("antigravityConfigReadFailed"));
+        assert_eq!(error.message, "Failed to read Antigravity config.");
     }
 }

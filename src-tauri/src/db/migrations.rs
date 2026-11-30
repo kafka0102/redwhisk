@@ -561,6 +561,8 @@ fn execute_migration(connection: &Connection, migration: &Migration) -> rusqlite
     if migration.version != ALLOW_CLAUDE_AGENT_PROFILES_MIGRATION_VERSION
         && migration.version != AGENT_DISPLAY_MODE_ENABLED_AND_OPENCODE_GROK_MIGRATION_VERSION
         && migration.version != AGENT_PROFILES_DEEPSEEK_MIGRATION_VERSION
+        && migration.version
+            != super::migration_list_tail::AGENT_PROFILES_ANTIGRAVITY_MIGRATION_VERSION
     {
         return connection.execute_batch(migration.sql);
     }

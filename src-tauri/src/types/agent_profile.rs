@@ -10,6 +10,7 @@ pub enum AgentType {
     Grok,
     #[serde(rename = "deepseek")]
     DeepSeek,
+    Antigravity,
 }
 
 impl AgentType {
@@ -25,6 +26,7 @@ impl AgentType {
             Self::OpenCode => "opencode",
             Self::Grok => "grok",
             Self::DeepSeek => "deepseek",
+            Self::Antigravity => "antigravity",
         }
     }
 
@@ -36,6 +38,7 @@ impl AgentType {
             "opencode" => Some(Self::OpenCode),
             "grok" => Some(Self::Grok),
             "deepseek" => Some(Self::DeepSeek),
+            "antigravity" => Some(Self::Antigravity),
             _ => None,
         }
     }
@@ -146,7 +149,12 @@ mod tests {
             AgentType::OpenCode,
             AgentType::Grok,
             AgentType::DeepSeek,
+            AgentType::Antigravity,
         ];
+        assert_eq!(
+            AgentType::from_db_str("antigravity"),
+            Some(AgentType::Antigravity)
+        );
         for agent_type in variants {
             let literal = agent_type.as_db_str();
             assert_eq!(
@@ -161,5 +169,13 @@ mod tests {
     fn agent_type_from_db_str_rejects_unknown() {
         assert_eq!(AgentType::from_db_str("unknown"), None);
         assert_eq!(AgentType::from_db_str(""), None);
+    }
+
+    #[test]
+    fn agent_type_antigravity_serde_roundtrips_as_snake_case() {
+        let json = serde_json::to_string(&AgentType::Antigravity).expect("serialize");
+        assert_eq!(json, "\"antigravity\"");
+        let parsed: AgentType = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(parsed, AgentType::Antigravity);
     }
 }

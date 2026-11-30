@@ -1109,6 +1109,7 @@
       "sessionNotRunning": "Agent session call failed."
     },
     "AGENT_SESSION_PERSISTENCE_FAILED": {
+      "antigravityConfigReadFailed": "Failed to read Antigravity config.",
       "attachmentCopyFailed": "Failed to copy attachment.",
       "attachmentDataDirUnavailable": "Failed to save attachment: data directory is unavailable.",
       "attachmentDirCreateFailed": "Failed to create attachment directory.",

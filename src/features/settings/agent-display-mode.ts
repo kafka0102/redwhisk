@@ -18,6 +18,7 @@ export function getDisplayModeDefaults(
     case "claude_code":
     case "opencode":
     case "grok":
+    case "antigravity":
       return { defaultMode: "json", canSwitch: true };
     case "deepseek":
       return { defaultMode: "json", canSwitch: false };

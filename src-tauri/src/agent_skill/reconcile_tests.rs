@@ -5,11 +5,13 @@ use crate::types::agent_skill::{AgentSkillRecord, AgentSkillScope};
 #[test]
 fn normalize_skill_paths_orders_by_agent_then_path() {
     let paths = vec![
+        path(AgentType::Antigravity, "/agy"),
         path(AgentType::Grok, "/z"),
         path(AgentType::Codex, "/b"),
         path(AgentType::Codex, "/a"),
         path(AgentType::Claude, "/c"),
         path(AgentType::OpenCode, "/d"),
+        path(AgentType::DeepSeek, "/ds"),
     ];
 
     assert_eq!(
@@ -20,6 +22,8 @@ fn normalize_skill_paths_orders_by_agent_then_path() {
             path(AgentType::Claude, "/c"),
             path(AgentType::OpenCode, "/d"),
             path(AgentType::Grok, "/z"),
+            path(AgentType::DeepSeek, "/ds"),
+            path(AgentType::Antigravity, "/agy"),
         ]
     );
 }

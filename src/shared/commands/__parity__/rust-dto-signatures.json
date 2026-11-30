@@ -2251,7 +2251,8 @@
         "claude",
         "opencode",
         "grok",
-        "deepseek"
+        "deepseek",
+        "antigravity"
       ]
     },
     "ChangeRequestSyncOutcome": {

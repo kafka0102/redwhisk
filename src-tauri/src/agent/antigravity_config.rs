@@ -1,0 +1,275 @@
+//! `~/.gemini/antigravity-cli/settings.json` 读取与内置模型目录回退。
+//!
+//! 仿 [`crate::agent::codex_model_catalog`] 与 [`crate::agent::grok_config`]：
+//! 全程 best-effort，文件缺失或 JSON 损坏时优雅降级到内置模型目录，不阻断列表加载。
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use crate::types::agent_session_stream::AgentModel;
+
+const ANTIGRAVITY_GEMINI_DIR: &str = ".gemini";
+const ANTIGRAVITY_CLI_DIR: &str = "antigravity-cli";
+const ANTIGRAVITY_SETTINGS_FILE: &str = "settings.json";
+
+const STANDARD_REASONING_EFFORTS: [&str; 3] = ["low", "medium", "high"];
+const INSERTED_MODEL_DEFAULT_EFFORT: &str = "medium";
+
+/// 内置模型回退目录：`(model_id, display_name, default_reasoning_effort, supported_efforts)`。
+const BUILTIN_ANTIGRAVITY_MODELS: [(&str, &str, &str, &[&str]); 7] = [
+    (
+        "gemini-4-neon",
+        "Gemini 4 Neon",
+        "high",
+        &STANDARD_REASONING_EFFORTS,
+    ),
+    (
+        "gemini-4-carbon",
+        "Gemini 4 Carbon",
+        "high",
+        &STANDARD_REASONING_EFFORTS,
+    ),
+    (
+        "gemini-4-argon",
+        "Gemini 4 Argon",
+        "medium",
+        &STANDARD_REASONING_EFFORTS,
+    ),
+    (
+        "gemini-4-hydrogen",
+        "Gemini 4 Hydrogen",
+        "medium",
+        &STANDARD_REASONING_EFFORTS,
+    ),
+    (
+        "gemini-3.8-flash",
+        "Gemini 3.8 Flash",
+        "medium",
+        &STANDARD_REASONING_EFFORTS,
+    ),
+    (
+        "claude-opus-5-5",
+        "Claude Opus 5.5",
+        "high",
+        &STANDARD_REASONING_EFFORTS,
+    ),
+    (
+        "claude-sonnet-5-5",
+        "Claude Sonnet 5.5",
+        "medium",
+        &STANDARD_REASONING_EFFORTS,
+    ),
+];
+
+/// `~/.gemini/antigravity-cli/settings.json` 解析结果（仅 RedWhisk 关心的字段）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AntigravitySettingsSnapshot {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+/// 从用户 home 读取 `~/.gemini/antigravity-cli/settings.json`。
+///
+/// 文件不存在、不可读或 JSON 损坏时返回 `None`（best-effort）。
+pub fn read_settings_from_home(home_dir: &Path) -> Option<AntigravitySettingsSnapshot> {
+    let content = fs::read_to_string(antigravity_settings_path(home_dir)).ok()?;
+    parse_settings(&content)
+}
+
+/// 解析 settings.json 文本中的 `model` 与 `effort`（纯函数，便于单测）。
+pub fn parse_settings(content: &str) -> Option<AntigravitySettingsSnapshot> {
+    let value: Value = serde_json::from_str(content).ok()?;
+    let object = value.as_object()?;
+    let model = non_empty_string(object.get("model"));
+    let effort = non_empty_string(object.get("effort"))
+        .or_else(|| non_empty_string(object.get("thought_level")))
+        .or_else(|| non_empty_string(object.get("thoughtLevel")));
+    Some(AntigravitySettingsSnapshot { model, effort })
+}
+
+/// 解析 Antigravity 模型候选并按配置/选中模型标注 `is_default`。
+///
+/// - `selected_model_id` 为空时从 `home_dir` 下的 `settings.json` 读取默认 `model`；
+/// - 文件缺失或损坏时回退内置模型目录，默认项落到首条（`gemini-4-neon`）；
+/// - 配置了不在内置目录里的模型时插入首位并标注默认，避免自定义模型被吞掉。
+pub fn resolve_models(home_dir: Option<&Path>, selected_model_id: Option<&str>) -> Vec<AgentModel> {
+    let selected = selected_model_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            home_dir
+                .and_then(read_settings_from_home)
+                .and_then(|snapshot| snapshot.model)
+        });
+    let mut models = builtin_models();
+    mark_selected(&mut models, selected.as_deref());
+    models
+}
+
+fn antigravity_settings_path(home_dir: &Path) -> PathBuf {
+    home_dir
+        .join(ANTIGRAVITY_GEMINI_DIR)
+        .join(ANTIGRAVITY_CLI_DIR)
+        .join(ANTIGRAVITY_SETTINGS_FILE)
+}
+
+fn non_empty_string(value: Option<&Value>) -> Option<String> {
+    let text = value?.as_str()?.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+fn builtin_models() -> Vec<AgentModel> {
+    BUILTIN_ANTIGRAVITY_MODELS
+        .iter()
+        .map(
+            |(model_id, display_name, default_effort, supported_efforts)| AgentModel {
+                model_id: (*model_id).into(),
+                wire_model: None,
+                display_name: Some((*display_name).into()),
+                is_default: None,
+                default_reasoning_effort: Some((*default_effort).into()),
+                supported_reasoning_efforts: supported_efforts
+                    .iter()
+                    .map(|effort| (*effort).to_string())
+                    .collect(),
+            },
+        )
+        .collect()
+}
+
+fn mark_selected(models: &mut Vec<AgentModel>, selected_model_id: Option<&str>) {
+    let selected_model_id = selected_model_id
+        .map(str::trim)
+        .filter(|model_id| !model_id.is_empty());
+
+    let Some(selected_model_id) = selected_model_id else {
+        for (index, model) in models.iter_mut().enumerate() {
+            model.is_default = Some(index == 0);
+        }
+        return;
+    };
+
+    let mut did_match = false;
+    for model in models.iter_mut() {
+        let is_selected = model.model_id == selected_model_id;
+        model.is_default = Some(is_selected);
+        did_match |= is_selected;
+    }
+    if !did_match {
+        models.insert(
+            0,
+            AgentModel {
+                model_id: selected_model_id.to_string(),
+                wire_model: None,
+                display_name: Some(selected_model_id.to_string()),
+                is_default: Some(true),
+                default_reasoning_effort: Some(INSERTED_MODEL_DEFAULT_EFFORT.into()),
+                supported_reasoning_efforts: STANDARD_REASONING_EFFORTS
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_settings_reads_model_and_effort() {
+        let parsed = parse_settings(r#"{"model": "claude-sonnet-5-5", "effort": "high"}"#)
+            .expect("valid settings");
+        assert_eq!(parsed.model.as_deref(), Some("claude-sonnet-5-5"));
+        assert_eq!(parsed.effort.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn parse_settings_trims_and_ignores_blank_values() {
+        let parsed =
+            parse_settings(r#"{"model": "  gemini-4-argon  ", "effort": "   "}"#).expect("valid");
+        assert_eq!(parsed.model.as_deref(), Some("gemini-4-argon"));
+        assert!(parsed.effort.is_none());
+    }
+
+    #[test]
+    fn parse_settings_returns_none_on_malformed_json_or_non_object() {
+        assert!(parse_settings("{broken json").is_none());
+        assert!(parse_settings("[]").is_none());
+    }
+
+    #[test]
+    fn read_settings_from_home_returns_none_when_missing_or_corrupt() {
+        let temp = tempfile::tempdir().expect("temp");
+        assert!(read_settings_from_home(temp.path()).is_none());
+
+        let dir = temp.path().join(".gemini/antigravity-cli");
+        fs::create_dir_all(&dir).expect("dir");
+        fs::write(dir.join("settings.json"), "{not-valid-json").expect("write");
+        assert!(read_settings_from_home(temp.path()).is_none());
+    }
+
+    #[test]
+    fn resolve_models_falls_back_to_builtin_catalog_when_settings_missing_or_corrupt() {
+        let temp = tempfile::tempdir().expect("temp");
+        let models = resolve_models(Some(temp.path()), None);
+        let ids: Vec<&str> = models.iter().map(|m| m.model_id.as_str()).collect();
+        assert!(ids.contains(&"gemini-4-neon"));
+        assert!(ids.contains(&"gemini-4-carbon"));
+        assert!(ids.contains(&"gemini-4-argon"));
+        assert!(ids.contains(&"gemini-4-hydrogen"));
+        assert!(ids.contains(&"gemini-3.8-flash"));
+        assert!(ids.contains(&"claude-opus-5-5"));
+        assert!(ids.contains(&"claude-sonnet-5-5"));
+        assert!(models
+            .iter()
+            .all(|m| !m.supported_reasoning_efforts.is_empty()));
+        assert_eq!(models[0].model_id, "gemini-4-neon");
+        assert_eq!(models[0].is_default, Some(true));
+        assert_eq!(
+            models.iter().filter(|m| m.is_default == Some(true)).count(),
+            1
+        );
+
+        let dir = temp.path().join(".gemini/antigravity-cli");
+        fs::create_dir_all(&dir).expect("dir");
+        fs::write(dir.join("settings.json"), "{corrupt").expect("write");
+        let after_corrupt = resolve_models(Some(temp.path()), None);
+        assert_eq!(after_corrupt, models);
+    }
+
+    #[test]
+    fn resolve_models_marks_configured_default_and_preserves_custom_model() {
+        let temp = tempfile::tempdir().expect("temp");
+        let dir = temp.path().join(".gemini/antigravity-cli");
+        fs::create_dir_all(&dir).expect("dir");
+        fs::write(
+            dir.join("settings.json"),
+            r#"{"model": "claude-opus-5-5", "effort": "medium"}"#,
+        )
+        .expect("write");
+
+        let models = resolve_models(Some(temp.path()), None);
+        let default_model = models
+            .iter()
+            .find(|m| m.is_default == Some(true))
+            .expect("default");
+        assert_eq!(default_model.model_id, "claude-opus-5-5");
+        assert_eq!(
+            models.iter().filter(|m| m.is_default == Some(true)).count(),
+            1
+        );
+
+        let custom = resolve_models(Some(temp.path()), Some("custom-antigravity-preview"));
+        assert_eq!(custom[0].model_id, "custom-antigravity-preview");
+        assert_eq!(custom[0].is_default, Some(true));
+        assert_eq!(
+            custom.iter().filter(|m| m.is_default == Some(true)).count(),
+            1
+        );
+    }
+}

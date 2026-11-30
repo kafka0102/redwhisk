@@ -1,6 +1,6 @@
 # Agent Provider 协议
 
-RedWhisk 当前正式支持 `codex`、`claude`、OpenCode、Grok 与 DeepSeek Harness 五种 Agent provider。前四者都走结构化（json）与交互式（tui）两路；DeepSeek Harness 只有 json。json 路径分别是 Codex `codex app-server`、Claude `claude -p --output-format stream-json`、OpenCode `opencode run --format json`、Grok `grok agent stdio`（ACP）、DeepSeek Harness `dsh --profile acp`（ACP）。前端只消费统一的 session command 与（json 路径下的）`AgentStreamEvent`；provider 私有协议必须在 Rust `agent/` 层归一化或在 tui 路径下以交互式 PTY 呈现。
+RedWhisk 当前正式支持 `codex`、`claude`、OpenCode、Grok、DeepSeek Harness 与 Antigravity 六种 Agent provider。除 DeepSeek Harness 只有 json 外，其余均支持结构化（json）与交互式（tui）两路。json 路径分别是 Codex `codex app-server`、Claude `claude -p --output-format stream-json`、OpenCode `opencode run --format json`、Grok `grok agent stdio`（ACP）、DeepSeek Harness `dsh --profile acp`（ACP）与 Antigravity `agy acp`（ACP）。前端只消费统一的 session command 与（json 路径下的）`AgentStreamEvent`；provider 私有协议必须在 Rust `agent/` 层归一化或在 tui 路径下以交互式 PTY 呈现。
 
 ## 统一边界
 
@@ -13,7 +13,7 @@ RedWhisk 当前正式支持 `codex`、`claude`、OpenCode、Grok 与 DeepSeek Ha
 Composer / session UI
   → send_agent_message / cancel_agent_turn / respond_agent_permission
   → AgentSessionHandle
-  → Codex app-server / Claude stream-json / OpenCode run --format json / Grok agent stdio / DeepSeek dsh --profile acp
+  → Codex app-server / Claude stream-json / OpenCode run --format json / Grok agent stdio / DeepSeek dsh --profile acp / Antigravity agy acp
   → AgentStreamEventEnvelope
   → message-stream reducer / timeline
 
@@ -32,7 +32,7 @@ Agent TUI 会话视图 (xterm)
 
 | 快照 | 传输 | 命令构造 | 前端主区 | 状态语义 |
 | --- | --- | --- | --- | --- |
-| `json` | 结构化 provider（Codex app-server / Claude stream-json / OpenCode run --format json / Grok agent stdio / DeepSeek `dsh --profile acp`） | `build_launch_command_snapshot` 等 structured 路径 API | 消息流 + composer | turn / 权限 / timeline |
+| `json` | 结构化 provider（Codex app-server / Claude stream-json / OpenCode run --format json / Grok agent stdio / DeepSeek `dsh --profile acp` / Antigravity `agy acp`） | `build_launch_command_snapshot` 等 structured 路径 API | 消息流 + composer | turn / 权限 / timeline |
 | `tui` | 交互式 PTY（`PtySessionManager`） | `build_tui_command_snapshot(raw, mode, dangerous)` | Agent TUI 会话视图（xterm） | 进程级（exit / 重启 reconcile） |
 
 规则：
@@ -40,7 +40,7 @@ Agent TUI 会话视图 (xterm)
 1. 会话存续期只认 **Session 展示形式快照**，不回读 profile 当前 `displayMode`。
 2. TUI 命令**不得**注入 structured 专属参数（Codex 无 `app-server`；Claude 无 `stream-json` / `-p` / `--print` / `--output-format`）。
 3. mode / dangerous 映射由 descriptor 按 provider 交互式 CLI 语义处理；service / command 不按 `agentType` 散落 match。
-4. codex/claude/opencode/grok 都可以 json 与 tui 启动。OpenCode json 使用 `opencode run --format json`；Grok json 使用 `grok agent stdio`（ACP，见 [ADR-0047](../adr/0047-grok-structured-json-mode.md)）。displayMode 默认 `json` 且可切换（ADR-0047 后 Grok 不再锁定 `tui`）。DeepSeek Harness 只有 json，不能切到 tui；结构化进程是 `dsh --profile acp`（见 [ADR-0048](../adr/0048-deepseek-harness-acp-not-sdk.md)）。它的 `agent_message_chunk` / `agent_thought_chunk` 是已提交块，不提供逐字增量。`usage_update` 的 `used` / `size` 是上下文窗口占用，没有输入/输出/缓存数据时不写入 Session Token 消耗。
+4. codex/claude/opencode/grok/antigravity 都可以 json 与 tui 启动。OpenCode json 使用 `opencode run --format json`；Grok json 使用 `grok agent stdio`（ACP，见 [ADR-0047](../adr/0047-grok-structured-json-mode.md)）；Antigravity json 使用 `agy acp`（ACP，见 [ADR-0063](../adr/0063-antigravity-cli-and-acp-json-mode.md)）。displayMode 默认 `json` 且可切换（ADR-0047 后 Grok 不再锁定 `tui`）。DeepSeek Harness 只有 json，不能切到 tui；结构化进程是 `dsh --profile acp`（见 [ADR-0048](../adr/0048-deepseek-harness-acp-not-sdk.md)）。它的 `agent_message_chunk` / `agent_thought_chunk` 是已提交块，不提供逐字增量。`usage_update` 的 `used` / `size` 是上下文窗口占用，没有输入/输出/缓存数据时不写入 Session Token 消耗。
 5. 运行中不得热切换 displayMode。
 
 ### TUI 命令映射要点（descriptor）
@@ -49,7 +49,8 @@ Agent TUI 会话视图 (xterm)
 - **Claude TUI**：已有 `--permission-mode` 则保留；`full-access` 或 `dangerous` → `--permission-mode bypassPermissions`；`plan` / `acceptEdits` / `auto` 映射对应 permission-mode；trim 路径。
 - **OpenCode TUI**：trim；`full-access` 或 `dangerous` → 追加 `--auto`；不注入 `run` / `--format`。
 - **Grok TUI**：trim；`full-access` 或 `dangerous` → 追加 `--always-approve`；不注入 `-p` / `--output-format` / `agent stdio` 等结构化参数。
-- **TUI 首条 prompt**：codex/claude/grok 以位置参数注入；opencode 用 `--prompt`；其它/未知回退为 PTY register 后 stdin + `\r`（ADR-0022）。
+- **Antigravity TUI**：已有 `--dangerously-skip-permissions` 或 `--mode` 时保留原参数；`dangerous` 或 `full-access` → 追加 `--dangerously-skip-permissions`；`accept-edits` / `auto` / `plan` → 追加 `--mode <mode>`；其余原样 trim；不注入 `acp` / `-p` / `--output-format`；模型参数 `--model`；续接命令 `agy -r <id> [原 snapshot 其余参数]`。
+- **TUI 首条 prompt**：codex/claude/grok 以位置参数注入；opencode 用 `--prompt`；antigravity 用 `-i`（`InteractivePromptFlag`）；其它/未知回退为 PTY register 后 stdin + `\r`（ADR-0022 / ADR-0063）。
 
 ## Session 生命周期 seam（displayMode）
 
@@ -77,13 +78,13 @@ Agent TUI 会话视图 (xterm)
 
 因此，不能把 Codex 的 JSON-RPC、权限卡片、thread 字段或 effort 假定为所有 provider 都具备。**json 快照**不得为 Claude/Codex 回退重建 xterm 渲染链路；**tui 快照**则必须使用交互式终端主区，不得混用 structured composer / 权限卡。
 
-### ACP 反向请求（Grok / DeepSeek）
+### ACP 反向请求（Grok / DeepSeek / Antigravity）
 
 ACP 的审批是**阻塞式反向请求**：agent 发 `session/request_permission` 后一直等客户端写回结果，客户端不回，整轮就永久挂住（真机现场：`permission_requested` 之后不再有任何输出，会话停在 `tool_call` + `status: running`）。
 
 - 参数归一与一次性选项在 `src-tauri/src/agent/acp_permission.rs`：按 option `kind`（`allow_once` / `reject_once`）选取，不依赖各 provider 的 optionId 字面量。
 - provider 的 `transport` 负责把 server→client 请求转给 handler，并用同一个 `id` 写回 `result` / `error`。**禁止静默丢弃**：未支持的方法要回 JSON-RPC error，让 agent 立即失败并告知模型。
-- 策略：profile 为 dangerous 或 mode 为 `full-access` 时自动回一次性允许，不弹卡（Grok 对应启动参数 `--always-approve`）；其余模式弹既有权限卡，用户决策后写回，卡片随 `permission_resolved` 消失。
+- 策略：profile 为 dangerous 或 mode 为 `full-access` 时自动回一次性允许，不弹卡（Grok 对应启动参数 `--always-approve`，Antigravity 对应 `--dangerously-skip-permissions`）；其余模式弹既有权限卡，用户决策后写回，卡片随 `permission_resolved` 消失。
 
 ### DeepSeek Harness
 
@@ -92,8 +93,16 @@ DeepSeek Harness 走 ACP，不走 SDK，也不启动 `dsh web`。
 - 进程是长驻 `dsh --profile acp`。stdout 只承载 ACP JSON-RPC。握手后 `session/new`，每条用户消息是一次 `session/prompt`。
 - `session/update` 的 `agent_message_chunk` 按 `messageId` 合并成一条助手消息；`agent_thought_chunk` 单独成为推理块。这些 chunk 是已提交内容，不是生成过程中的逐字增量。
 - `usage_update` 的 `used` / `size` 表示上下文窗口占用。协议没有输入、输出、缓存三分量时，不发送 Session Token 用量事件。
-- 权限走 ACP 反向请求，见上文「ACP 反向请求（Grok / DeepSeek）」。
+- 权限走 ACP 反向请求，见上文「ACP 反向请求（Grok / DeepSeek / Antigravity）」。
 - 不展示模型切换、推理强度和 mode，也没有技能根。未知 ACP 字段保持忽略，不因此中断会话。
+
+### Antigravity
+
+Antigravity 支持 `json`（`agy acp`，ACP 长驻进程）与 `tui`（交互式 `agy` CLI），默认 `json`，见 [ADR-0063](../adr/0063-antigravity-cli-and-acp-json-mode.md)。
+
+- 进程为长驻 `agy acp`（`dangerous` 或 `full-access` 追加 `--dangerously-skip-permissions`），`cwd` 经 `fs::canonicalize` 规范化以与 TUI 共享会话存储。
+- 权限走 ACP 反向请求，复用 `src-tauri/src/agent/acp_permission.rs`，未知反向请求回 JSON-RPC error（`-32601`）。
+- 启动前模型目录由 `antigravity_config` 读取 `~/.gemini/antigravity-cli/settings.json` 并回退内置目录；活跃结构化会话优先取 ACP 实时目录，并支持会话内切换模型、推理强度（`thought_level`）与协作模式。
 
 ## 生命周期规则
 
@@ -113,6 +122,7 @@ DeepSeek Harness 走 ACP，不走 SDK，也不启动 `dsh web`。
   - **OpenCode**：当前仅支持文本路径说明（无原生多模态输入块）。
   - **Grok**：本期仅文本路径说明（ACP `initialize` 声明不支持图片/音频输入块）。
   - **DeepSeek Harness**：PNG、JPEG、WebP、GIF 读盘后作为同一次 `session/prompt` 的 ACP image 块，`mimeType` 分别为 `image/png`、`image/jpeg`、`image/webp`、`image/gif`，`data` 为 canonical base64。PDF、文本和其它类型只保留路径说明。`initialize` 未把 `promptCapabilities.image` 声明为 true 时，带图片的发送失败，不静默丢图。
+  - **Antigravity**：当 `initialize` 声明 `promptCapabilities.image == true` 时，PNG、JPEG、WebP、GIF 编码为 ACP `image` base64 块，非图片保留文本路径；未声明支持时带图片发送必须失败，不静默丢图。
 - provider 新能力必须明确：持久化字段、事件映射、取消语义、权限语义、恢复语义及 unsupported 情形。
 - TUI 路径下 mode/dangerous 须落到交互式 CLI 参数，避免与 profile 权限策略脱节。
 

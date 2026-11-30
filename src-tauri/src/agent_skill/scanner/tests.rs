@@ -68,7 +68,12 @@ fn agent_skill_scanner_finds_nested_project_roots_and_skips_ignored_directories(
     assert_agent_types_for_name(
         &skills,
         "root-codex",
-        &[AgentType::Codex, AgentType::OpenCode, AgentType::Grok],
+        &[
+            AgentType::Codex,
+            AgentType::OpenCode,
+            AgentType::Grok,
+            AgentType::Antigravity,
+        ],
     );
 }
 
@@ -166,7 +171,12 @@ fn agent_skill_scanner_scans_codex_and_claude_global_roots() {
     assert_agent_types_for_name(
         &skills,
         "codex-global",
-        &[AgentType::Codex, AgentType::OpenCode, AgentType::Grok],
+        &[
+            AgentType::Codex,
+            AgentType::OpenCode,
+            AgentType::Grok,
+            AgentType::Antigravity,
+        ],
     );
     assert_agent_types_for_name(
         &skills,
@@ -222,7 +232,12 @@ fn agent_skill_scanner_expands_shared_global_roots_to_multiple_agents() {
     let agents_path = canonical(&home.join(".agents/skills/shared-agents/SKILL.md"));
     let claude_path = canonical(&home.join(".claude/skills/shared-claude/SKILL.md"));
 
-    for agent_type in [AgentType::Codex, AgentType::OpenCode, AgentType::Grok] {
+    for agent_type in [
+        AgentType::Codex,
+        AgentType::OpenCode,
+        AgentType::Grok,
+        AgentType::Antigravity,
+    ] {
         assert!(
             skills.iter().any(|skill| {
                 skill.name == "shared-agents"
@@ -271,6 +286,39 @@ fn agent_skill_scanner_keeps_exclusive_global_roots_single_agent() {
 }
 
 #[test]
+fn agent_skill_scanner_scans_antigravity_exclusive_and_shared_global_roots() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let home = temp_dir.path();
+    write_skill(
+        &home.join(".gemini/antigravity/skills/agy-main"),
+        "Antigravity Main",
+    );
+    write_skill(
+        &home.join(".gemini/config/skills/agy-config"),
+        "Antigravity Config",
+    );
+    write_skill(
+        &home.join(".agents/skills/agy-shared"),
+        "Antigravity Shared",
+    );
+
+    let skills = scan_global_skills(Some(home));
+
+    assert_agent_types_for_name(&skills, "agy-main", &[AgentType::Antigravity]);
+    assert_agent_types_for_name(&skills, "agy-config", &[AgentType::Antigravity]);
+    assert_agent_types_for_name(
+        &skills,
+        "agy-shared",
+        &[
+            AgentType::Codex,
+            AgentType::OpenCode,
+            AgentType::Grok,
+            AgentType::Antigravity,
+        ],
+    );
+}
+
+#[test]
 fn agent_skill_scanner_expands_shared_and_exclusive_project_roots() {
     let temp_dir = tempfile::tempdir().expect("temp dir");
     let project = temp_dir.path();
@@ -288,7 +336,12 @@ fn agent_skill_scanner_expands_shared_and_exclusive_project_roots() {
     assert_agent_types_for_name(
         &skills,
         "proj-agents",
-        &[AgentType::Codex, AgentType::OpenCode, AgentType::Grok],
+        &[
+            AgentType::Codex,
+            AgentType::OpenCode,
+            AgentType::Grok,
+            AgentType::Antigravity,
+        ],
     );
     assert_agent_types_for_name(
         &skills,

@@ -80,6 +80,7 @@ fn seed_builtin_agents_skips_command_detection_for_already_seeded_agents() {
         (AgentType::OpenCode, "OpenCode"),
         (AgentType::Grok, "Grok"),
         (AgentType::DeepSeek, "DeepSeek"),
+        (AgentType::Antigravity, "Antigravity"),
     ] {
         service
             .save_agent_profile(SaveAgentProfileInput {

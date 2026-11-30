@@ -278,13 +278,18 @@ fn collect_project_skill_roots(
     }
 }
 
-const AGENTS_SHARED_OWNERS: &[AgentType] =
-    &[AgentType::Codex, AgentType::OpenCode, AgentType::Grok];
+const AGENTS_SHARED_OWNERS: &[AgentType] = &[
+    AgentType::Codex,
+    AgentType::OpenCode,
+    AgentType::Grok,
+    AgentType::Antigravity,
+];
 const CLAUDE_SHARED_OWNERS: &[AgentType] =
     &[AgentType::Claude, AgentType::OpenCode, AgentType::Grok];
 const CODEX_ONLY_OWNERS: &[AgentType] = &[AgentType::Codex];
 const OPENCODE_ONLY_OWNERS: &[AgentType] = &[AgentType::OpenCode];
 const GROK_ONLY_OWNERS: &[AgentType] = &[AgentType::Grok];
+const ANTIGRAVITY_ONLY_OWNERS: &[AgentType] = &[AgentType::Antigravity];
 
 fn global_skill_roots(home_dir: &Path) -> Vec<(PathBuf, &'static [AgentType])> {
     vec![
@@ -300,6 +305,14 @@ fn global_skill_roots(home_dir: &Path) -> Vec<(PathBuf, &'static [AgentType])> {
             OPENCODE_ONLY_OWNERS,
         ),
         (home_dir.join(".grok/skills"), GROK_ONLY_OWNERS),
+        (
+            home_dir.join(".gemini/antigravity/skills"),
+            ANTIGRAVITY_ONLY_OWNERS,
+        ),
+        (
+            home_dir.join(".gemini/config/skills"),
+            ANTIGRAVITY_ONLY_OWNERS,
+        ),
     ]
 }
 

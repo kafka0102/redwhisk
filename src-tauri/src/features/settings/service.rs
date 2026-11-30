@@ -8,8 +8,10 @@ use crate::db::migrations::MigrationRunner;
 use crate::db::project_label_repository::ProjectLabelRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::db::saved_agent_skill_repository::SavedAgentSkillRepository;
+#[cfg(test)]
+use crate::types::agent_profile::AgentType;
 use crate::types::agent_profile::{
-    AgentCommandCheckResult, AgentProfileListResponse, AgentProfileRecord, AgentScope, AgentType,
+    AgentCommandCheckResult, AgentProfileListResponse, AgentProfileRecord, AgentScope,
     DeleteAgentProfileInput, ListAgentProfilesInput, PreviewAgentCommandArgsInput,
     SaveAgentDisplayOrderInput, SaveAgentProfileInput, TestAgentCommandInput,
 };
@@ -25,6 +27,9 @@ use crate::types::saved_agent_skill::{
 };
 
 use super::agent_profile_capacity::{ensure_agent_profile_capacity, AGENT_PROFILE_LIMIT_PER_SCOPE};
+use super::builtin_agents::{
+    builtin_seed_command_name, default_builtin_profile_input, BUILTIN_AGENT_SEED_ORDER,
+};
 
 pub struct SettingsService<'connection, TDetector> {
     repository: AgentProfileRepository<'connection>,
@@ -63,7 +68,7 @@ where
 
     /// 启动时异步检测 + 幂等播种当前可见内置 agent（ADR-0020 / ADR-0060）。
     ///
-    /// 按 `[codex, claude, opencode, grok]` 顺序逐个探测命令；探测成功且库中**无任何
+    /// 按 `[codex, claude, opencode, grok, antigravity(agy)]` 顺序逐个探测命令；探测成功且库中**无任何
     /// 记录（含软删 `del=1`）**则按内置默认值表插入一条 global profile。探测失败（未装）
     /// 或已存在记录则静默跳过。单条 profile 写入失败会记 stderr 但不阻断其余 agent 播种。
     /// DeepSeek 的配置入口当前暂隐，因此不探测 `dsh`、不自动播种；已有记录与 provider 不变。
@@ -77,7 +82,7 @@ where
                 break;
             }
             // 先查是否已播种：命令探测要拉起 login/interactive shell（.zshrc 带 nvm 等
-            // 配置时每个命令数秒），每次启动为 4 个已播种 agent 白跑探测会明显加重开机负载。
+            // 配置时每个命令数秒），每次启动为 5 个已播种 agent 白跑探测会明显加重开机负载。
             let already_seeded = self
                 .repository
                 .exists_profile_by_agent_type(agent_type.clone())
@@ -86,7 +91,10 @@ where
                 continue;
             }
 
-            let detected_command = match self.detector.detect_command(agent_type.as_db_str()) {
+            let detected_command = match self
+                .detector
+                .detect_command(builtin_seed_command_name(&agent_type))
+            {
                 Ok(command) => command,
                 Err(_) => continue,
             };
@@ -934,42 +942,6 @@ fn settings_database_error(error: rusqlite::Error) -> CommandError {
     .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
 }
 
-/// 当前可见内置 agent 的播种顺序（ADR-0060 暂隐 DeepSeek 入口）。
-const BUILTIN_AGENT_SEED_ORDER: [AgentType; 4] = [
-    AgentType::Codex,
-    AgentType::Claude,
-    AgentType::OpenCode,
-    AgentType::Grok,
-];
-
-/// 按 spec 默认值表构造内置 agent 的 global profile；command 用探测解析后的命令字符串。
-fn default_builtin_profile_input(
-    agent_type: AgentType,
-    detected_command: &str,
-) -> SaveAgentProfileInput {
-    let (name, display_mode) = match agent_type {
-        AgentType::Codex => ("Codex", "json"),
-        AgentType::Claude => ("Claude Code", "json"),
-        AgentType::OpenCode => ("OpenCode", "json"),
-        AgentType::Grok => ("Grok", "tui"),
-        AgentType::DeepSeek => ("DeepSeek", "json"),
-    };
-    SaveAgentProfileInput {
-        id: None,
-        name: name.to_string(),
-        agent_type,
-        command: detected_command.to_string(),
-        scope: AgentScope::Global,
-        project_id: None,
-        mode: "full-access".to_string(),
-        dangerous: true,
-        default_skill: String::new(),
-        prompt_template: String::new(),
-        display_mode: display_mode.to_string(),
-        enabled: true,
-    }
-}
-
 #[cfg(test)]
 #[path = "service_label_tests.rs"]
 mod label_tests;
@@ -981,6 +953,10 @@ mod seed_preview_tests;
 #[cfg(test)]
 #[path = "service_seed_deepseek_tests.rs"]
 mod seed_deepseek_tests;
+
+#[cfg(test)]
+#[path = "service_seed_antigravity_tests.rs"]
+mod seed_antigravity_tests;
 
 #[cfg(test)]
 #[path = "service_display_order_tests.rs"]

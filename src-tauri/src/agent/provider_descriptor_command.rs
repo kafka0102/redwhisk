@@ -24,6 +24,9 @@ pub(super) const OPENCODE_AUTO_ARG: &str = "--auto";
 pub(super) const OPENCODE_FALLBACK_BINARY: &str = "opencode";
 pub(super) const GROK_ALWAYS_APPROVE_ARG: &str = "--always-approve";
 pub(super) const GROK_FALLBACK_BINARY: &str = "grok";
+pub(super) const ANTIGRAVITY_DANGEROUS_ARG: &str = "--dangerously-skip-permissions";
+const ANTIGRAVITY_MODE_ARG: &str = "--mode";
+pub(super) const ANTIGRAVITY_FALLBACK_BINARY: &str = "agy";
 
 /// Codex 交互式 TUI：按 mode/dangerous 映射审批与沙箱，不注入 app-server。
 pub(super) fn build_codex_tui_command_snapshot(
@@ -115,6 +118,34 @@ pub(super) fn build_grok_tui_command_snapshot(
     }
 }
 
+/// Antigravity 交互式 TUI：已有 `--dangerously-skip-permissions` 或 `--mode` 保留原参数；
+/// `dangerous` 或 `full-access` 追加 `--dangerously-skip-permissions`；
+/// `accept-edits` / `auto` / `plan` 追加 `--mode <mode>`；其余原样 trim。
+/// 不注入 `acp` / `-p` / `--output-format`。
+pub(super) fn build_antigravity_tui_command_snapshot(
+    raw_command: &str,
+    mode: &str,
+    dangerous: bool,
+) -> String {
+    let trimmed = raw_command.trim();
+    if command_has_arg(trimmed, ANTIGRAVITY_DANGEROUS_ARG)
+        || command_has_arg_or_equals(trimmed, ANTIGRAVITY_MODE_ARG)
+    {
+        return trimmed.to_string();
+    }
+
+    if dangerous || mode == "full-access" {
+        return append_missing_args(trimmed, &[ANTIGRAVITY_DANGEROUS_ARG]);
+    }
+
+    match mode {
+        "accept-edits" | "auto" | "plan" => {
+            append_missing_args(trimmed, &[ANTIGRAVITY_MODE_ARG, mode])
+        }
+        _ => trimmed.to_string(),
+    }
+}
+
 /// 从 command_snapshot 拆出 program 与其余参数（空白分词；空 snapshot 用 fallback）。
 fn split_program_and_args(command_snapshot: &str, fallback_binary: &str) -> (String, Vec<String>) {
     let trimmed = command_snapshot.trim();
@@ -185,6 +216,28 @@ pub(super) fn build_grok_tui_resume_command(
     out.join(" ")
 }
 
+/// Antigravity 交互式 TUI resume：`agy -r <id> [原 snapshot 其余参数]`；不注入 prompt。
+pub(super) fn build_antigravity_tui_resume_command(
+    command_snapshot: &str,
+    provider_session_id: &str,
+) -> String {
+    let (program, rest) = split_program_and_args(command_snapshot, ANTIGRAVITY_FALLBACK_BINARY);
+    let mut out = vec![program, "-r".to_string(), provider_session_id.to_string()];
+    out.extend(rest);
+    out.join(" ")
+}
+
+/// Antigravity structured/json launch snapshot：只保留可执行文件并固定为 `acp` 子命令，
+/// 去除重复或无关 TUI/结构化参数。
+pub(super) fn build_antigravity_structured_command_snapshot(raw_command: &str) -> String {
+    let program = raw_command
+        .split_whitespace()
+        .next()
+        .filter(|part| !part.is_empty() && !part.starts_with('-'))
+        .unwrap_or(ANTIGRAVITY_FALLBACK_BINARY);
+    format!("{program} acp")
+}
+
 /// OpenCode structured/json launch snapshot：确保含 `run --format json`；不注入 message / -s / -m。
 ///
 /// 运行时完整 argv 由 `opencode_streaming::session` 拼装。
@@ -253,12 +306,21 @@ pub(super) fn ensure_claude_bypass_permission_args(command: &str) -> String {
 
 /// 为 OpenCode 等 CLI 追加 `--prompt <quoted>`；写入 shell `-lc` 命令串，值用单引号转义。
 pub(super) fn append_prompt_flag_arg(command: &str, prompt: &str) -> String {
+    append_quoted_flag_arg(command, "--prompt", prompt)
+}
+
+/// 为 Antigravity CLI 追加 `-i <quoted>`；写入 shell `-lc` 命令串，值用单引号转义。
+pub(super) fn append_interactive_prompt_flag_arg(command: &str, prompt: &str) -> String {
+    append_quoted_flag_arg(command, "-i", prompt)
+}
+
+fn append_quoted_flag_arg(command: &str, flag: &str, prompt: &str) -> String {
     let trimmed = command.trim();
     let quoted = format!("'{}'", prompt.replace('\'', "'\"'\"'"));
     if trimmed.is_empty() {
-        format!("--prompt {quoted}")
+        format!("{flag} {quoted}")
     } else {
-        format!("{trimmed} --prompt {quoted}")
+        format!("{trimmed} {flag} {quoted}")
     }
 }
 
@@ -282,6 +344,15 @@ pub(super) fn append_missing_args(command: &str, args: &[&str]) -> String {
 
 fn command_has_arg(command: &str, arg: &str) -> bool {
     command.split_whitespace().any(|part| part == arg)
+}
+
+fn command_has_arg_or_equals(command: &str, arg: &str) -> bool {
+    command.split_whitespace().any(|part| {
+        part == arg
+            || part
+                .strip_prefix(arg)
+                .is_some_and(|suffix| suffix.starts_with('='))
+    })
 }
 
 /// 从 `~/.claude/settings.json` 解析 Claude 可用模型列表（原 commands.rs）。

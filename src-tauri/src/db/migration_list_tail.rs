@@ -18,6 +18,10 @@ const CHANGE_REQUEST_SYNC_STATUS_MIGRATION_SQL: &str =
 const PROJECT_ISSUE_DISPLAY_MODE_MIGRATION_VERSION: &str = "0067_project_issue_display_mode";
 const PROJECT_ISSUE_DISPLAY_MODE_MIGRATION_SQL: &str =
     include_str!("../../migrations/0067_project_issue_display_mode.sql");
+pub(super) const AGENT_PROFILES_ANTIGRAVITY_MIGRATION_VERSION: &str =
+    "0068_agent_profiles_antigravity";
+const AGENT_PROFILES_ANTIGRAVITY_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0068_agent_profiles_antigravity.sql");
 
 pub(super) fn migrations() -> Vec<Migration> {
     vec![
@@ -56,6 +60,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: PROJECT_ISSUE_DISPLAY_MODE_MIGRATION_VERSION,
             sql: PROJECT_ISSUE_DISPLAY_MODE_MIGRATION_SQL,
+        },
+        Migration {
+            version: AGENT_PROFILES_ANTIGRAVITY_MIGRATION_VERSION,
+            sql: AGENT_PROFILES_ANTIGRAVITY_MIGRATION_SQL,
         },
     ]
 }

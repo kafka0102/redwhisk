@@ -267,3 +267,73 @@ fn existing_rows_default_to_json_display_mode_and_enabled_after_migration() {
     assert_eq!(row.display_mode, "json");
     assert!(row.enabled);
 }
+
+#[test]
+fn agent_type_round_trips_for_antigravity() {
+    let connection = migrated_connection();
+    let repository = AgentProfileRepository::new(&connection);
+
+    let saved = save_global_profile(
+        &repository,
+        "Antigravity",
+        AgentType::Antigravity,
+        "agy",
+        "json",
+        true,
+    );
+
+    assert_eq!(saved.agent_type, AgentType::Antigravity);
+    assert_eq!(saved.command, "agy");
+    assert_eq!(saved.display_mode, "json");
+
+    let found = repository
+        .find_profile_by_id(saved.id)
+        .expect("find")
+        .expect("antigravity profile");
+    assert_eq!(found.agent_type, AgentType::Antigravity);
+}
+
+#[test]
+fn agent_session_list_by_project_id_accepts_antigravity_agent_type() {
+    use crate::db::agent_session_repository::AgentSessionRepository;
+
+    let connection = migrated_connection();
+    connection
+        .execute(
+            "INSERT INTO projects (id, name, repo_path, created_at, last_opened_at)
+             VALUES (1, 'p1', '/tmp/p1', 0, 0)",
+            [],
+        )
+        .expect("insert project");
+    connection
+        .execute(
+            "INSERT INTO agent_profiles (
+               id, name, agent_type, command, scope, project_id, mode, dangerous,
+               default_skill, prompt_template, del, display_mode, enabled
+             ) VALUES
+               (104, 'Antigravity', 'antigravity', 'agy', 'global', NULL, 'full-access', 1, '', '', 0, 'json', 1)",
+            [],
+        )
+        .expect("insert antigravity profile");
+    connection
+        .execute(
+            "INSERT INTO agent_sessions (
+               id, project_id, number, agent_profile_id, status, attention,
+               working_dir, command_snapshot, prompt_snapshot, log_path,
+               last_active_at, started_at, del, display_mode
+             ) VALUES (
+               804, 1, 1, 104, 'running', 'none',
+               '/tmp/repo', 'agy acp', '', '/tmp/s.log',
+               10, 10, 0, 'json'
+             )",
+            [],
+        )
+        .expect("insert antigravity session");
+
+    let rows = AgentSessionRepository::new(&connection)
+        .list_by_project_id(1)
+        .expect("list sessions with antigravity");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].agent_type, AgentType::Antigravity);
+    assert_eq!(rows[0].display_mode, "json");
+}

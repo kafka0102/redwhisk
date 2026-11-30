@@ -63,3 +63,20 @@ fn grok_tui_resume_injects_resume_flag_and_keeps_always_approve() {
         "grok --resume g-2"
     );
 }
+
+#[test]
+fn antigravity_tui_resume_injects_r_flag_and_keeps_snapshot_args() {
+    assert_eq!(
+        AntigravityDescriptor
+            .build_tui_resume_command("agy --dangerously-skip-permissions", "uuid-1"),
+        "agy -r uuid-1 --dangerously-skip-permissions"
+    );
+    assert_eq!(
+        AntigravityDescriptor.build_tui_resume_command("agy --mode plan", "uuid-2"),
+        "agy -r uuid-2 --mode plan"
+    );
+    assert_eq!(
+        AntigravityDescriptor.build_tui_resume_command("", "uuid-empty"),
+        "agy -r uuid-empty"
+    );
+}

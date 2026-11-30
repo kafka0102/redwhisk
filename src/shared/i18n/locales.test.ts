@@ -106,6 +106,15 @@ describe("locale resources", () => {
     );
   });
 
+  it("defines non-empty antigravityConfigReadFailed copy in en and zh", () => {
+    const key =
+      "errors.AGENT_SESSION_PERSISTENCE_FAILED.antigravityConfigReadFailed";
+    expect(typeof enFlat[key]).toBe("string");
+    expect(enFlat[key].trim().length).toBeGreaterThan(0);
+    expect(typeof zhFlat[key]).toBe("string");
+    expect(zhFlat[key].trim().length).toBeGreaterThan(0);
+  });
+
   it("zh uses unified terminology 智能体 / 会话 / 任务", () => {
     expect(zhText).toContain("智能体");
     expect(zhText).toContain("会话");

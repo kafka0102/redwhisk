@@ -80,7 +80,7 @@ pub(super) fn completed_turns(
                 assistant_text: turn.conclusion,
             })
             .collect(),
-        AgentType::DeepSeek => Vec::new(),
+        AgentType::DeepSeek | AgentType::Antigravity => Vec::new(),
     }
 }
 

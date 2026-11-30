@@ -543,7 +543,8 @@ fn export_dto_signatures_matches_snapshot() {
             "claude".to_string(),
             "opencode".to_string(),
             "grok".to_string(),
-            "deepseek".to_string()
+            "deepseek".to_string(),
+            "antigravity".to_string(),
         ]
     );
 

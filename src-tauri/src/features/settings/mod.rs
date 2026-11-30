@@ -3,6 +3,7 @@ pub mod commands;
 pub mod tui_hook_commands;
 
 mod agent_profile_capacity;
+mod builtin_agents;
 
 mod service;
 #[cfg(test)]

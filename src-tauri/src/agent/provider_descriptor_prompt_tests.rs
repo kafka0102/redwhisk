@@ -18,6 +18,10 @@ fn tui_initial_prompt_delivery_prefers_cli_args() {
         GrokDescriptor.tui_initial_prompt_delivery(),
         TuiInitialPromptDelivery::TrailingArgument
     );
+    assert_eq!(
+        AntigravityDescriptor.tui_initial_prompt_delivery(),
+        TuiInitialPromptDelivery::InteractivePromptFlag
+    );
 }
 
 #[test]
@@ -53,4 +57,19 @@ fn plan_tui_initial_prompt_routes_by_provider() {
 
     let quoted = plan_tui_initial_prompt(&AgentType::OpenCode, "opencode", "it's fine");
     assert_eq!(quoted.spawn_command, "opencode --prompt 'it'\"'\"'s fine'");
+
+    let antigravity = plan_tui_initial_prompt(&AgentType::Antigravity, "agy", "fix bug");
+    assert_eq!(antigravity.spawn_command, "agy -i 'fix bug'");
+    assert!(antigravity.trailing_prompt.is_none());
+    assert!(!antigravity.inject_stdin_after_register);
+
+    let antigravity_quoted = plan_tui_initial_prompt(
+        &AgentType::Antigravity,
+        "agy --dangerously-skip-permissions",
+        "it's broken",
+    );
+    assert_eq!(
+        antigravity_quoted.spawn_command,
+        "agy --dangerously-skip-permissions -i 'it'\"'\"'s broken'"
+    );
 }

@@ -41,6 +41,10 @@ fn descriptor_for_returns_matching_descriptor() {
         descriptor_for(&AgentType::DeepSeek).agent_type(),
         AgentType::DeepSeek
     );
+    assert_eq!(
+        descriptor_for(&AgentType::Antigravity).agent_type(),
+        AgentType::Antigravity
+    );
 }
 
 #[test]
