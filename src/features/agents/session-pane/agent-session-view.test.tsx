@@ -2402,3 +2402,77 @@ describe("AgentSessionView 本地文件链接", () => {
     expect(onOpenFilePath).toHaveBeenCalledWith(10, "src/app/a.ts");
   });
 });
+
+describe("AgentSessionView 独立空 JSON 会话与 Grok/OpenCode 模型切换", () => {
+  it("renders empty standalone JSON session ready, sends first message, and switches Grok model", async () => {
+    setupTimeline([]);
+    listAgentModelsMock.mockResolvedValue({
+      isReadOnly: false,
+      capabilities: {
+        modelTypeLabel: "Grok",
+        canShowModel: true,
+        supportsModelSwitching: true,
+        supportsReasoningEffort: false,
+        supportsModes: false,
+        supportsTuiResume: true,
+      },
+      models: [
+        {
+          modelId: "grok-code",
+          wireModel: "grok-code-fast-1",
+          isDefault: true,
+          supportedReasoningEfforts: [],
+        },
+        {
+          modelId: "grok-4",
+          wireModel: "grok-4",
+          isDefault: false,
+          supportedReasoningEfforts: [],
+        },
+      ],
+    });
+    const user = userEvent.setup();
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="grok"
+        sessionStatus="running"
+        issueStatus={null}
+      />,
+    );
+
+    expect(
+      await screen.findByText("Send a message to start the conversation."),
+    ).toBeInTheDocument();
+    const modelTrigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    expect(modelTrigger).toHaveTextContent("grok-code-fast-1");
+
+    await user.click(modelTrigger);
+    await user.click(await screen.findByRole("option", { name: "grok-4" }));
+    await waitFor(() => {
+      expect(setAgentModelMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 10,
+        modelId: "grok-4",
+      });
+    });
+
+    const input = screen.getByRole("textbox", { name: "Message input" });
+    expect(input).toBeEnabled();
+    await user.type(input, "Hello standalone session");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => {
+      expect(sendAgentMessageMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 10,
+        message: "Hello standalone session",
+        attachments: [],
+      });
+    });
+    expect(resumeAgentSessionMock).not.toHaveBeenCalled();
+  });
+});

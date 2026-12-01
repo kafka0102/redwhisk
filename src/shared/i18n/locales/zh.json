@@ -1105,7 +1105,10 @@
     "createSessionModeJson": "JSON",
     "createSessionModeTui": "TUI",
     "createSessionLoadingAgents": "正在加载智能体配置...",
-    "createSessionStatusLabel": "新建会话状态"
+    "createSessionStatusLabel": "新建会话状态",
+    "editSessionTitle": "编辑会话标题",
+    "sidePanelSessionTab": "Session",
+    "deleteSessionWorktreeCheckbox": "同时删除关联 Worktree 及工作分支"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {

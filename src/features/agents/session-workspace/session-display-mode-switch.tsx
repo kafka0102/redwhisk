@@ -31,7 +31,10 @@ export function SessionDisplayModeSwitch({
 }: SessionDisplayModeSwitchProps) {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
-  const issueUnfinished = issueStatus === "running" || issueStatus === "review";
+  const issueUnfinished =
+    issueStatus == null ||
+    issueStatus === "running" ||
+    issueStatus === "review";
   const visible =
     issueUnfinished && getDisplayModeDefaults(agentType).canSwitch;
 

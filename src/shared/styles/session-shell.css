@@ -116,6 +116,50 @@
   white-space: nowrap;
 }
 
+.agents-session-toolbar__title-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px 6px;
+  margin-left: -6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+
+.agents-session-toolbar__title-button:hover,
+.agents-session-toolbar__title-button:focus-visible {
+  background: var(--color-surface-muted);
+}
+
+.agents-session-toolbar__title-button:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.agents-session-toolbar__title-button:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.agents-session-toolbar__title-edit-icon {
+  flex: 0 0 auto;
+  color: var(--color-text-subtle);
+  opacity: 0.65;
+}
+
+.agents-session-toolbar__title-button:hover
+  .agents-session-toolbar__title-edit-icon,
+.agents-session-toolbar__title-button:focus-visible
+  .agents-session-toolbar__title-edit-icon {
+  color: var(--color-text);
+  opacity: 1;
+}
+
 .agents-session-toolbar__title-edit {
   display: grid;
   grid-template-columns: minmax(160px, 320px) 28px 28px;

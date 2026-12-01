@@ -54,6 +54,7 @@ import {
   setSessionReturnState,
 } from "./session-pane/session-return-cache";
 import { SessionCreateDialog } from "./session-create/session-create-dialog";
+import { StandaloneSessionDeleteDialog } from "./session-pane/standalone-session-delete-dialog";
 import {
   listVisibleEnabledAgentProfiles,
   type LaunchAgentProfile,
@@ -92,6 +93,8 @@ export function AgentsActivity({
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDeletingSession, setIsDeletingSession] = useState(false);
+  const [deleteTargetSession, setDeleteTargetSession] =
+    useState<AgentSessionListItem | null>(null);
   const [isRenamingSessionTitle, setIsRenamingSessionTitle] = useState(false);
   const [isSessionSidePanelOpen, setIsSessionSidePanelOpen] = useState(false);
   const [isTransitionMenuOpen, setIsTransitionMenuOpen] = useState(false);
@@ -372,15 +375,7 @@ export function AgentsActivity({
   function handleSelectSession(sessionId: number) {
     setIsTransitionMenuOpen(false);
     if (isSessionSidePanelOpen) {
-      const nextSession =
-        visibleSessions.find((session) => session.sessionId === sessionId) ??
-        null;
-      setSidePanelTabForSession(
-        sessionId,
-        nextSession?.issueId != null && nextSession.issueTitle
-          ? "issue"
-          : "changes",
-      );
+      setSidePanelTabForSession(sessionId, "issue");
     }
     // 立即更新 selectedSessionId，确保 UI 立即响应
     setSelectedSessionId(sessionId);
@@ -391,7 +386,7 @@ export function AgentsActivity({
 
   function handleToggleSessionSidePanel() {
     if (!isSessionSidePanelOpen) {
-      setSidePanelTab(linkedIssue ? "issue" : "changes");
+      setSidePanelTab("issue");
     }
 
     setIsSessionSidePanelOpen(
@@ -399,25 +394,27 @@ export function AgentsActivity({
     );
   }
 
-  async function handleDeleteSession() {
+  function handleDeleteSession() {
     if (!selectedSession || selectedSession.issueId !== null) {
       return;
     }
+    setDeleteTargetSession(selectedSession);
+  }
 
-    const confirmed = await confirm({
-      message: messages.agentsFeature.confirmDeleteSession,
-      confirmVariant: "destructive",
-    });
-    if (!confirmed) {
-      return;
-    }
-
-    const deletedSessionId = selectedSession.sessionId;
+  async function executeDeleteSession(
+    targetSession: AgentSessionListItem,
+    deleteWorktree: boolean,
+  ) {
+    const deletedSessionId = targetSession.sessionId;
     setIsTransitionMenuOpen(false);
     setIsDeletingSession(true);
 
     try {
-      await deleteAgentSession({ projectId, sessionId: deletedSessionId });
+      await deleteAgentSession({
+        projectId,
+        sessionId: deletedSessionId,
+        deleteWorktree,
+      });
       // 清除该 session 的输入草稿缓存：agent_sessions.id 无 AUTOINCREMENT 会复用，
       // 不清则旧草稿串入复用该 id 的新 session（ADR 0006）。
       clearComposerDraft(deletedSessionId);
@@ -546,9 +543,7 @@ export function AgentsActivity({
           onCloseWorkspaceTab={handleCloseWorkspaceTab}
           onCreateBrowserTab={handleCreateBrowserTabForSession}
           onCreateTerminalTab={handleOpenTerminalPanelForSession}
-          onDeleteSession={() => {
-            void handleDeleteSession();
-          }}
+          onDeleteSession={handleDeleteSession}
           onRenameSessionTitle={handleRenameSessionTitle}
           onSelectWorkspaceTab={workspaceCache.selectWorkspaceTabForSession}
           onOpenFilePath={workspaceCache.openFilePathForSession}
@@ -694,6 +689,20 @@ export function AgentsActivity({
           onCreated={handleStandaloneSessionCreated}
         />
       ) : null}
+      <StandaloneSessionDeleteDialog
+        session={deleteTargetSession}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setDeleteTargetSession(null);
+          }
+        }}
+        onConfirm={(deleteWorktree) => {
+          if (deleteTargetSession) {
+            void executeDeleteSession(deleteTargetSession, deleteWorktree);
+          }
+          setDeleteTargetSession(null);
+        }}
+      />
       {alertDialog}
       {confirmationDialog}
     </main>

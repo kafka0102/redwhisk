@@ -14,8 +14,8 @@ import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
 
 interface SessionIssuePanelProps {
-  issueId: number;
-  issueTitle: string;
+  issueId: number | null;
+  issueTitle: string | null;
   projectId: number;
   session: AgentSessionListItem | null;
   onOpenIssue: (issueId: number) => void;
@@ -29,17 +29,23 @@ export function SessionIssuePanel({
   onOpenIssue,
 }: SessionIssuePanelProps) {
   const { locale, messages, t } = useI18n();
-  const [issue, setIssue] = useState<IssueRecord | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const issueRequestKey = issueId != null ? `${projectId}:${issueId}` : null;
+  const [issueState, setIssueState] = useState<{
+    requestKey: string;
+    issue: IssueRecord | null;
+    errorMessage: string | null;
+  } | null>(null);
 
   useEffect(() => {
+    if (issueId == null || issueRequestKey == null) {
+      return;
+    }
+
     let isMounted = true;
+    const targetIssueId = issueId;
+    const targetRequestKey = issueRequestKey;
 
     async function loadIssue() {
-      setIsLoading(true);
-      setErrorMessage(null);
-
       try {
         const response = await listIssues({ projectId });
         if (!isMounted) {
@@ -47,22 +53,23 @@ export function SessionIssuePanel({
         }
 
         const nextIssue =
-          response.issues.find((candidate) => candidate.id === issueId) ?? null;
-        setIssue(nextIssue);
-        if (!nextIssue) {
-          setErrorMessage(messages.agentsFeature.issueNotFound);
-        }
+          response.issues.find((candidate) => candidate.id === targetIssueId) ??
+          null;
+        setIssueState({
+          requestKey: targetRequestKey,
+          issue: nextIssue,
+          errorMessage: nextIssue ? null : messages.agentsFeature.issueNotFound,
+        });
       } catch (error) {
         if (!isMounted) {
           return;
         }
 
-        setIssue(null);
-        setErrorMessage(getCommandErrorMessage(error, t));
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
+        setIssueState({
+          requestKey: targetRequestKey,
+          issue: null,
+          errorMessage: getCommandErrorMessage(error, t),
+        });
       }
     }
 
@@ -71,7 +78,24 @@ export function SessionIssuePanel({
     return () => {
       isMounted = false;
     };
-  }, [issueId, messages.agentsFeature.issueNotFound, projectId, t]);
+  }, [
+    issueId,
+    issueRequestKey,
+    messages.agentsFeature.issueNotFound,
+    projectId,
+    t,
+  ]);
+
+  const isLoading =
+    issueRequestKey != null && issueState?.requestKey !== issueRequestKey;
+  const issue =
+    issueRequestKey != null && issueState?.requestKey === issueRequestKey
+      ? issueState.issue
+      : null;
+  const errorMessage =
+    issueRequestKey != null && issueState?.requestKey === issueRequestKey
+      ? issueState.errorMessage
+      : null;
 
   const description = issue?.description?.trim().length
     ? issue.description
@@ -109,7 +133,7 @@ export function SessionIssuePanel({
       : messages.agentsFeature.archivedLogPath;
   const logPathValue = session?.logPath?.trim() || messages.agentsFeature.none;
 
-  if (isLoading) {
+  if (issueId != null && isLoading) {
     return (
       <div className="session-issue-panel">
         <p className="session-side-panel__empty" role="status">
@@ -119,7 +143,7 @@ export function SessionIssuePanel({
     );
   }
 
-  if (errorMessage) {
+  if (issueId != null && errorMessage) {
     return (
       <div className="session-issue-panel">
         <p className="session-side-panel__empty" role="status">
@@ -131,50 +155,52 @@ export function SessionIssuePanel({
 
   return (
     <div className="session-issue-panel">
-      <section className="session-issue-panel__card">
-        <div className="session-issue-panel__header">
-          <h3 className="issue-detail__title">
-            {messages.agentsFeature.issueInfo}
-          </h3>
-          <Button
-            className="session-issue-panel__action"
-            size="sm"
-            type="button"
-            variant="secondary"
-            onClick={() => onOpenIssue(issueId)}
-          >
-            {messages.agentsFeature.viewIssue}
-          </Button>
-        </div>
-        <div className="issue-detail__divider" aria-hidden="true" />
-        <h4 className="session-issue-panel__issue-title">
-          {issue?.title ?? issueTitle}
-        </h4>
-        <ExpandableText
-          key={issueId}
-          className="issue-detail__description"
-          text={description}
-          maxLines={8}
-          expandLabel={messages.agentsFeature.viewAllContent}
-          collapseLabel={messages.agentsFeature.collapseContent}
-        />
-        {labels.length > 0 ? (
-          <>
-            <div className="issue-detail__divider" aria-hidden="true" />
-            <div className="issue-label-picker__selected issue-detail__labels">
-              {labels.map((label) => (
-                <span
-                  key={label.id}
-                  className="issue-label-chip"
-                  style={{ backgroundColor: label.color }}
-                >
-                  <span>{label.name}</span>
-                </span>
-              ))}
-            </div>
-          </>
-        ) : null}
-      </section>
+      {issueId != null ? (
+        <section className="session-issue-panel__card">
+          <div className="session-issue-panel__header">
+            <h3 className="issue-detail__title">
+              {messages.agentsFeature.issueInfo}
+            </h3>
+            <Button
+              className="session-issue-panel__action"
+              size="sm"
+              type="button"
+              variant="secondary"
+              onClick={() => onOpenIssue(issueId)}
+            >
+              {messages.agentsFeature.viewIssue}
+            </Button>
+          </div>
+          <div className="issue-detail__divider" aria-hidden="true" />
+          <h4 className="session-issue-panel__issue-title">
+            {issue?.title ?? issueTitle ?? ""}
+          </h4>
+          <ExpandableText
+            key={issueId}
+            className="issue-detail__description"
+            text={description}
+            maxLines={8}
+            expandLabel={messages.agentsFeature.viewAllContent}
+            collapseLabel={messages.agentsFeature.collapseContent}
+          />
+          {labels.length > 0 ? (
+            <>
+              <div className="issue-detail__divider" aria-hidden="true" />
+              <div className="issue-label-picker__selected issue-detail__labels">
+                {labels.map((label) => (
+                  <span
+                    key={label.id}
+                    className="issue-label-chip"
+                    style={{ backgroundColor: label.color }}
+                  >
+                    <span>{label.name}</span>
+                  </span>
+                ))}
+              </div>
+            </>
+          ) : null}
+        </section>
+      ) : null}
 
       <section className="session-issue-panel__card">
         <h3 className="issue-detail__title">

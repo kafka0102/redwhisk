@@ -55,7 +55,7 @@ describe("shouldAutoResumeTuiSession", () => {
     ).toBe(false);
   });
 
-  it("returns false when issue is backlog or completed or missing", () => {
+  it("returns false when issue is backlog or completed, and true when issue is null (standalone)", () => {
     expect(
       shouldAutoResumeTuiSession({ ...base, issueStatus: "backlog" }),
     ).toBe(false);
@@ -63,8 +63,22 @@ describe("shouldAutoResumeTuiSession", () => {
       shouldAutoResumeTuiSession({ ...base, issueStatus: "completed" }),
     ).toBe(false);
     expect(shouldAutoResumeTuiSession({ ...base, issueStatus: null })).toBe(
-      false,
+      true,
     );
+    expect(
+      shouldAutoResumeTuiSession({
+        ...base,
+        issueStatus: null,
+        sessionStatus: "closed",
+      }),
+    ).toBe(true);
+    expect(
+      shouldAutoResumeTuiSession({
+        ...base,
+        issueStatus: null,
+        isPtyActive: true,
+      }),
+    ).toBe(false);
   });
 
   it("returns false when provider does not support TUI resume", () => {

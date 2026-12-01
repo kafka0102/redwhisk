@@ -1105,7 +1105,10 @@
     "createSessionModeJson": "JSON",
     "createSessionModeTui": "TUI",
     "createSessionLoadingAgents": "Loading agent profiles...",
-    "createSessionStatusLabel": "New session status"
+    "createSessionStatusLabel": "New session status",
+    "editSessionTitle": "Edit session title",
+    "sidePanelSessionTab": "Session",
+    "deleteSessionWorktreeCheckbox": "Also delete associated worktree and working branch"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {

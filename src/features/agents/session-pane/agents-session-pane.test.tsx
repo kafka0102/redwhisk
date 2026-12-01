@@ -1,5 +1,6 @@
 import { createElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { AgentSessionListItem } from "../agent-session-commands";
@@ -279,7 +280,7 @@ describe("AgentsSessionPane display mode switch button", () => {
   function renderSwitch(options: {
     agentType: AgentSessionListItem["agentType"];
     displayMode?: "json" | "tui";
-    issueStatus: "running" | "completed";
+    issueStatus: "running" | "completed" | null;
   }) {
     const sessionId = 31;
     const selectedSession = buildSession({
@@ -422,6 +423,159 @@ describe("AgentsSessionPane display mode switch button", () => {
     ).toBeInTheDocument();
     expect(
       screen.queryByTestId("agent-tui-session-view:31"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the switch for standalone sessions (issueStatus === null) across switchable agents and hides for deepseek", () => {
+    const { unmount } = renderSwitch({
+      agentType: "opencode",
+      issueStatus: null,
+    });
+    expect(
+      screen.getByRole("button", { name: "Switch to terminal" }),
+    ).toBeInTheDocument();
+    unmount();
+
+    const grok = renderSwitch({
+      agentType: "grok",
+      displayMode: "tui",
+      issueStatus: null,
+    });
+    expect(
+      screen.getByRole("button", { name: "Switch to messages" }),
+    ).toBeInTheDocument();
+    grok.unmount();
+
+    renderSwitch({ agentType: "deepseek", issueStatus: null });
+    expect(
+      screen.queryByRole("button", { name: "Switch to terminal" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
+  it("hides issue status transition controls and enters inline edit on clicking standalone title with Enter/Esc support", async () => {
+    const user = userEvent.setup();
+    const onRenameSessionTitle = vi.fn().mockResolvedValue(undefined);
+    const session = buildSession({ sessionId: 41, title: "Initial Title" });
+
+    render(
+      <AgentsSessionPane
+        canRenderTransitionButton={false}
+        canRenderTransitionMenu={false}
+        isTransitionMenuOpen={false}
+        isTransitionPending={false}
+        linkedIssue={null}
+        isDeletingSession={false}
+        isRenamingSessionTitle={false}
+        isSidePanelOpen={false}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onDeleteSession={vi.fn()}
+        onRenameSessionTitle={onRenameSessionTitle}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+        onToggleSidePanel={vi.fn()}
+        onToggleTransitionMenu={vi.fn()}
+        onTransitionAction={vi.fn()}
+        onTransitionMainAction={vi.fn()}
+        projectId={1}
+        selectedSession={session}
+        cachedSessionIds={[41]}
+        sessionWorkspaces={[buildWorkspace({ sessionId: 41 })]}
+        transitionButtonLabel={null}
+        transitionMenuOptions={[]}
+        transitionPhase={null}
+      />,
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Open status options" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Open session side panel" }),
+    ).toBeInTheDocument();
+
+    const titleButton = screen.getByRole("button", {
+      name: "Edit session title",
+    });
+    expect(titleButton).toHaveTextContent("Initial Title");
+
+    await user.click(titleButton);
+    const input = screen.getByRole("textbox", { name: "Session title" });
+    await user.clear(input);
+    await user.type(input, "Draft Title{Escape}");
+    expect(onRenameSessionTitle).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Edit session title" }),
+    ).toHaveTextContent("Initial Title");
+
+    await user.click(
+      screen.getByRole("button", { name: "Edit session title" }),
+    );
+    const inputAgain = screen.getByRole("textbox", { name: "Session title" });
+    await user.clear(inputAgain);
+    await user.type(inputAgain, "Saved Title{Enter}");
+    await waitFor(() => {
+      expect(onRenameSessionTitle).toHaveBeenCalledWith(41, "Saved Title");
+    });
+  });
+
+  it("renders linked issue heading as non-editable text", () => {
+    const session = buildSession({
+      sessionId: 42,
+      issueId: 9,
+      issueNumber: 9,
+      issueTitle: "Linked Issue",
+      issueStatus: "running",
+    });
+
+    render(
+      <AgentsSessionPane
+        canRenderTransitionButton
+        canRenderTransitionMenu
+        isTransitionMenuOpen={false}
+        isTransitionPending={false}
+        linkedIssue={{
+          issueId: 9,
+          issueNumber: 9,
+          issueStatus: "running",
+          issueTitle: "Linked Issue",
+        }}
+        isDeletingSession={false}
+        isRenamingSessionTitle={false}
+        isSidePanelOpen={false}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onDeleteSession={vi.fn()}
+        onRenameSessionTitle={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+        onToggleSidePanel={vi.fn()}
+        onToggleTransitionMenu={vi.fn()}
+        onTransitionAction={vi.fn()}
+        onTransitionMainAction={vi.fn()}
+        projectId={1}
+        selectedSession={session}
+        cachedSessionIds={[42]}
+        sessionWorkspaces={[
+          buildWorkspace({ sessionId: 42, issueStatus: "running" }),
+        ]}
+        transitionButtonLabel="Mark review"
+        transitionMenuOptions={[]}
+        transitionPhase="running"
+      />,
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 3, name: "#9 Linked Issue" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Edit session title" }),
     ).not.toBeInTheDocument();
   });
 });

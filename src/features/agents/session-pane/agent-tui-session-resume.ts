@@ -36,7 +36,11 @@ export function shouldAutoResumeTuiSession(input: {
   if (!input.isActive) {
     return false;
   }
-  if (input.issueStatus !== "running" && input.issueStatus !== "review") {
+  if (
+    input.issueStatus != null &&
+    input.issueStatus !== "running" &&
+    input.issueStatus !== "review"
+  ) {
     return false;
   }
   if (!input.supportsTuiResume) {

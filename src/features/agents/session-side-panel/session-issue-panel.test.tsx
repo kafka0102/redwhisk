@@ -1,11 +1,12 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { listIssues } from "../../issues/issue-commands";
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
 import { SessionIssuePanel } from "./session-issue-panel";
+import { SessionSidePanel } from "./session-side-panel";
 
 vi.mock("../../issues/issue-commands", () => ({
   listIssues: vi.fn(),
@@ -237,5 +238,205 @@ describe("SessionIssuePanel Session Token 消耗", () => {
     expect(sessionInfoValue("输出")).toBe("0K");
     expect(sessionInfoValue("缓存")).toBe("1K");
     expect(sessionInfoValue("缓存命中率")).toBe("25%");
+  });
+});
+
+describe("SessionIssuePanel & SessionSidePanel 独立 Session (issueId === null)", () => {
+  beforeEach(() => {
+    listIssuesMock.mockReset();
+  });
+
+  it("skips listIssues, hides Issue card, and keeps run parameters and session info when issueId is null", async () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={null as unknown as number}
+          issueTitle={null as unknown as string}
+          projectId={1}
+          session={makeAgentSession({
+            issueId: null,
+            issueTitle: null,
+            issueStatus: null,
+          })}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    expect(listIssuesMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("heading", { name: "Issue 基本信息" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "运行参数" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "会话信息" }),
+    ).toBeInTheDocument();
+    expect(runParameterValue("模型")).toBe("gpt-5.5");
+  });
+
+  it("renders Session as first tab in SessionSidePanel for standalone session (linkedIssue === null)", () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SessionSidePanel
+          activeTab="issue"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          isCommitFromWorktree={false}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitHistoryLoading={false}
+          isFileTreeLoading={false}
+          isCommittedChangesExpanded={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={null}
+          session={makeAgentSession({
+            issueId: null,
+            issueTitle: null,
+            issueStatus: null,
+          })}
+          onActiveTabChange={() => undefined}
+          onOpenChangedFile={() => undefined}
+          onOpenCommittedChangedFile={() => undefined}
+          onOpenIssue={() => undefined}
+          onOpenFile={() => undefined}
+          onToggleCommittedChangesExpanded={() => undefined}
+          onToggleUncommittedChangesExpanded={() => undefined}
+          projectId={1}
+        />
+      </I18nProvider>,
+    );
+
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Session",
+      "变更",
+      "文件",
+    ]);
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.getByRole("heading", { name: "运行参数" }),
+    ).toBeInTheDocument();
+  });
+
+  it("allows switching to 变更 and 文件 tabs in standalone session and keeps Issue tab for linked issue", async () => {
+    listIssuesMock.mockResolvedValue({
+      issues: [
+        {
+          id: 8,
+          number: 8,
+          projectId: 1,
+          title: "Linked Issue",
+          description: "desc",
+          attachments: [],
+          labels: [],
+          status: "running",
+          linkedSessionId: 12,
+          linkedSessionStatus: "running",
+          linkedSessionAttention: "none",
+          linkedSessionLogPath: "/tmp/session.log",
+          linkedSessionLatestOutput: null,
+          linkedSessionAgentProfileId: null,
+          linkedSessionDisplayMode: null,
+          linkedSessionProviderSessionId: null,
+          linkedSessionAgentType: null,
+          createdAt: 1,
+          updatedAt: 1,
+          statusChangedAt: 1,
+        },
+      ],
+    });
+
+    const onActiveTabChange = vi.fn();
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <SessionSidePanel
+          activeTab="issue"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          isCommitFromWorktree={false}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitHistoryLoading={false}
+          isFileTreeLoading={false}
+          isCommittedChangesExpanded={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={null}
+          session={makeAgentSession({
+            issueId: null,
+            issueTitle: null,
+            issueStatus: null,
+          })}
+          onActiveTabChange={onActiveTabChange}
+          onOpenChangedFile={() => undefined}
+          onOpenCommittedChangedFile={() => undefined}
+          onOpenIssue={() => undefined}
+          onOpenFile={() => undefined}
+          onToggleCommittedChangesExpanded={() => undefined}
+          onToggleUncommittedChangesExpanded={() => undefined}
+          projectId={1}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "变更" }));
+    expect(onActiveTabChange).toHaveBeenCalledWith("changes");
+    fireEvent.click(screen.getByRole("tab", { name: "文件" }));
+    expect(onActiveTabChange).toHaveBeenCalledWith("files");
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionSidePanel
+          activeTab="issue"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          isCommitFromWorktree={false}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitHistoryLoading={false}
+          isFileTreeLoading={false}
+          isCommittedChangesExpanded={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={{
+            issueId: 8,
+            issueNumber: 8,
+            issueStatus: "running",
+            issueTitle: "Linked Issue",
+          }}
+          session={makeAgentSession()}
+          onActiveTabChange={onActiveTabChange}
+          onOpenChangedFile={() => undefined}
+          onOpenCommittedChangedFile={() => undefined}
+          onOpenIssue={() => undefined}
+          onOpenFile={() => undefined}
+          onToggleCommittedChangesExpanded={() => undefined}
+          onToggleUncommittedChangesExpanded={() => undefined}
+          projectId={1}
+        />
+      </I18nProvider>,
+    );
+
+    const linkedTabs = screen.getAllByRole("tab");
+    expect(linkedTabs.map((tab) => tab.textContent)).toEqual([
+      "Issue",
+      "变更",
+      "文件",
+    ]);
+    await waitFor(() => {
+      expect(listIssuesMock).toHaveBeenCalledWith({ projectId: 1 });
+    });
+    expect(
+      screen.getByRole("heading", { name: "Issue 信息" }),
+    ).toBeInTheDocument();
   });
 });

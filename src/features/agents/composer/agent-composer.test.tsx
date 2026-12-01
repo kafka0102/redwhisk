@@ -753,6 +753,62 @@ describe("AgentComposer", () => {
     expect(screen.queryByText("Queued")).not.toBeInTheDocument();
     expect(cancelAgentTurnMock).not.toHaveBeenCalled();
   });
+
+  it("支持 OpenCode/Grok 模型列表展示（含 Free/Paid 标识）并触发 setAgentModel 切换", async () => {
+    const user = userEvent.setup();
+    listAgentModelsMock.mockResolvedValueOnce({
+      isReadOnly: false,
+      capabilities: {
+        modelTypeLabel: "OpenCode",
+        canShowModel: true,
+        supportsModelSwitching: true,
+        supportsReasoningEffort: false,
+        supportsModes: false,
+        supportsTuiResume: true,
+      },
+      models: [
+        {
+          modelId: "opencode/big-pickle",
+          displayName: "Big Pickle",
+          isDefault: true,
+          supportedReasoningEfforts: [],
+          costTier: "free",
+        },
+        {
+          modelId: "openai/gpt-5",
+          displayName: "GPT-5",
+          isDefault: false,
+          supportedReasoningEfforts: [],
+          costTier: "paid",
+        },
+      ],
+    });
+
+    await renderComposer({ currentModelId: null });
+
+    const modelTrigger = screen.getByRole("combobox", {
+      name: "Select model",
+    });
+    expect(modelTrigger).toHaveTextContent("opencode/big-pickle");
+    await user.click(modelTrigger);
+
+    const paidOption = await screen.findByRole("option", {
+      name: /openai\/gpt-5/,
+    });
+    expect(paidOption).toHaveTextContent("Paid");
+    expect(
+      screen.getByRole("option", { name: /opencode\/big-pickle/ }),
+    ).toHaveTextContent("Free");
+
+    await user.click(paidOption);
+    await waitFor(() => {
+      expect(setAgentModelMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 10,
+        modelId: "openai/gpt-5",
+      });
+    });
+  });
 });
 
 // 回归：超长排队追问会把 composer 撑得比窗口还宽，右侧终止按钮被

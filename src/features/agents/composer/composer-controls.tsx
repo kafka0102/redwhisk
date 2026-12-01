@@ -3,6 +3,7 @@
 import { ArrowUp, LoaderCircle, Paperclip, Square } from "lucide-react";
 
 import {
+  Badge,
   Select,
   SelectContent,
   SelectItem,
@@ -156,11 +157,32 @@ export function ComposerControls({
               <SelectContent align="start" className="agents-composer__menu">
                 {models.map((model) => (
                   <SelectItem key={model.modelId} value={model.modelId}>
-                    {model.isDefault
-                      ? messages.agentsFeature.defaultModelOption(
-                          modelWireLabel(model, model.modelId) ?? model.modelId,
-                        )
-                      : (modelWireLabel(model, model.modelId) ?? model.modelId)}
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>
+                        {model.isDefault
+                          ? messages.agentsFeature.defaultModelOption(
+                              modelWireLabel(model, model.modelId) ??
+                                model.modelId,
+                            )
+                          : (modelWireLabel(model, model.modelId) ??
+                            model.modelId)}
+                      </span>
+                      {model.costTier === "free" ? (
+                        <Badge
+                          variant="secondary"
+                          className="shrink-0 text-[10px]"
+                        >
+                          {t("agentModels.costFree")}
+                        </Badge>
+                      ) : model.costTier === "paid" ? (
+                        <Badge
+                          variant="outline"
+                          className="shrink-0 text-[10px]"
+                        >
+                          {t("agentModels.costPaid")}
+                        </Badge>
+                      ) : null}
+                    </span>
                   </SelectItem>
                 ))}
               </SelectContent>

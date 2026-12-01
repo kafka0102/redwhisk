@@ -97,24 +97,24 @@ export function SessionSidePanel({
   projectId,
   workspacePath,
 }: SessionSidePanelProps) {
-  const { messages } = useI18n();
+  const { messages, t } = useI18n();
   return (
     <aside
       className="session-side-panel"
       aria-label={messages.agentsFeature.sessionSidePanel}
     >
       <div className="session-side-panel__tabs" role="tablist">
-        {linkedIssue ? (
-          <button
-            aria-selected={activeTab === "issue"}
-            className="session-side-panel__tab"
-            role="tab"
-            type="button"
-            onClick={() => onActiveTabChange("issue")}
-          >
-            {messages.agentsFeature.issueTab}
-          </button>
-        ) : null}
+        <button
+          aria-selected={activeTab === "issue"}
+          className="session-side-panel__tab"
+          role="tab"
+          type="button"
+          onClick={() => onActiveTabChange("issue")}
+        >
+          {linkedIssue
+            ? messages.agentsFeature.issueTab
+            : t("agentsFeature.sidePanelSessionTab")}
+        </button>
         <button
           aria-selected={activeTab === "changes"}
           className="session-side-panel__tab"
@@ -135,15 +135,15 @@ export function SessionSidePanel({
         </button>
       </div>
       <div className="session-side-panel__content" role="tabpanel">
-        {activeTab === "issue" && linkedIssue ? (
+        {activeTab === "issue" ? (
           <SessionIssuePanel
-            issueId={linkedIssue.issueId}
-            issueTitle={linkedIssue.issueTitle}
+            issueId={linkedIssue?.issueId ?? null}
+            issueTitle={linkedIssue?.issueTitle ?? null}
             projectId={projectId}
             session={session}
             onOpenIssue={onOpenIssue}
           />
-        ) : activeTab === "changes" || activeTab === "issue" ? (
+        ) : activeTab === "changes" ? (
           <SessionChangesPanel
             changes={changes}
             commitHistory={commitHistory}

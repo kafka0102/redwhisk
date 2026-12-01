@@ -2864,6 +2864,7 @@ describe("AgentsActivity", () => {
     expect(
       screen.getByRole("dialog", { name: "Delete this Session?" }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(deleteAgentSessionMock).not.toHaveBeenCalled();
@@ -2878,6 +2879,7 @@ describe("AgentsActivity", () => {
       expect(deleteAgentSessionMock).toHaveBeenCalledWith({
         projectId: 1,
         sessionId: 701,
+        deleteWorktree: false,
       }),
     );
     // 删除成功后应清除该 session 的输入草稿缓存（ADR 0006：id 复用必须清理）。
@@ -8084,5 +8086,372 @@ describe("AgentsActivity", () => {
     await flushMicrotasks();
 
     expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+  });
+
+  describe("standalone session AC-21~AC-23", () => {
+    it("opens standalone session side panel on Session tab without calling listIssues and resets to Session tab on switch", async () => {
+      const user = userEvent.setup();
+      listAgentSessionsMock.mockResolvedValue({
+        sessions: [
+          {
+            sessionId: 801,
+            number: 1,
+            issueId: null,
+            issueNumber: null,
+            issueTitle: null,
+            title: "Standalone One",
+            agentType: "codex",
+            displayMode: "json",
+            status: "running",
+            attention: "none",
+            lastActiveAt: 1_780_638_600_000,
+            startedAt: 1_780_638_500_000,
+            closedAt: null,
+            projectId: 1,
+            issueStatus: null,
+            agentProfileId: 1,
+            agentProfileName: "Codex Profile",
+            workflowSkillName: null,
+            canCompleteClean: false,
+            canCompleteAgentCommit: false,
+            isTurnRunning: false,
+            workspaceMode: "current_branch",
+            workingDir: "/tmp/repo",
+            workspacePath: null,
+            originBranch: "main",
+            workspaceBranch: "main",
+            worktreeOwner: "redwhisk",
+            logPath: "/tmp/session-801.log",
+            runtimeLogPath: null,
+            latestOutput: null,
+            processingMs: 0,
+            lastOutputAt: null,
+            startupModel: "gpt-5",
+            tokenInput: null,
+            tokenOutput: null,
+            tokenCache: null,
+          },
+          {
+            sessionId: 802,
+            number: 2,
+            issueId: null,
+            issueNumber: null,
+            issueTitle: null,
+            title: "Standalone Two",
+            agentType: "opencode",
+            displayMode: "json",
+            status: "running",
+            attention: "none",
+            lastActiveAt: 1_780_638_550_000,
+            startedAt: 1_780_638_450_000,
+            closedAt: null,
+            projectId: 1,
+            issueStatus: null,
+            agentProfileId: 2,
+            agentProfileName: "OpenCode Profile",
+            workflowSkillName: null,
+            canCompleteClean: false,
+            canCompleteAgentCommit: false,
+            isTurnRunning: false,
+            workspaceMode: "worktree",
+            workingDir: "/tmp/repo",
+            workspacePath: "/tmp/repo/.worktrees/session-2",
+            originBranch: "main",
+            workspaceBranch: "session-2-repo",
+            worktreeOwner: "redwhisk",
+            logPath: "/tmp/session-802.log",
+            runtimeLogPath: null,
+            latestOutput: null,
+            processingMs: 0,
+            lastOutputAt: null,
+            startupModel: "opencode/big-pickle",
+            tokenInput: null,
+            tokenOutput: null,
+            tokenCache: null,
+          },
+        ],
+      });
+
+      render(<AgentsActivity activeSessionId={801} projectId={1} />);
+
+      await screen.findByRole("heading", { level: 3, name: "Standalone One" });
+      await user.click(
+        screen.getByRole("button", { name: "Open session side panel" }),
+      );
+
+      const panel = await screen.findByRole("complementary", {
+        name: "Session side panel",
+      });
+      const tabs = within(panel).getAllByRole("tab");
+      expect(tabs.map((tab) => tab.textContent)).toEqual([
+        "Session",
+        "Changes",
+        "Files",
+      ]);
+      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+      expect(listIssuesMock).not.toHaveBeenCalled();
+      expect(
+        within(panel).queryByRole("heading", { name: "Issue info" }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(panel).getByRole("heading", { name: "Run parameters" }),
+      ).toBeInTheDocument();
+      expect(
+        within(panel).getByRole("heading", { name: "Session info" }),
+      ).toBeInTheDocument();
+
+      await user.click(within(panel).getByRole("tab", { name: "Changes" }));
+      expect(
+        within(panel).getByRole("tab", { name: "Changes" }),
+      ).toHaveAttribute("aria-selected", "true");
+
+      await user.click(screen.getByRole("button", { name: /Standalone Two/ }));
+      expect(
+        within(panel).getByRole("tab", { name: "Session" }),
+      ).toHaveAttribute("aria-selected", "true");
+    });
+
+    it("edits standalone session title inline by clicking header title directly", async () => {
+      const user = userEvent.setup();
+      listAgentSessionsMock
+        .mockResolvedValueOnce({
+          sessions: [
+            {
+              sessionId: 803,
+              number: 3,
+              issueId: null,
+              issueNumber: null,
+              issueTitle: null,
+              title: "Click To Rename",
+              agentType: "codex",
+              displayMode: "json",
+              status: "running",
+              attention: "none",
+              lastActiveAt: 1_780_638_600_000,
+              startedAt: 1_780_638_500_000,
+              closedAt: null,
+              projectId: 1,
+              issueStatus: null,
+              agentProfileId: 1,
+              agentProfileName: "Codex Profile",
+              workflowSkillName: null,
+              canCompleteClean: false,
+              canCompleteAgentCommit: false,
+              isTurnRunning: false,
+              workspaceMode: "current_branch",
+              workingDir: "/tmp/repo",
+              workspacePath: null,
+              originBranch: null,
+              workspaceBranch: null,
+              worktreeOwner: "redwhisk",
+              logPath: "/tmp/session-803.log",
+              runtimeLogPath: null,
+              latestOutput: null,
+              processingMs: 0,
+              lastOutputAt: null,
+              startupModel: null,
+              tokenInput: null,
+              tokenOutput: null,
+              tokenCache: null,
+            },
+          ],
+        })
+        .mockResolvedValue({
+          sessions: [
+            {
+              sessionId: 803,
+              number: 3,
+              issueId: null,
+              issueNumber: null,
+              issueTitle: null,
+              title: "Renamed Directly",
+              agentType: "codex",
+              displayMode: "json",
+              status: "running",
+              attention: "none",
+              lastActiveAt: 1_780_638_700_000,
+              startedAt: 1_780_638_500_000,
+              closedAt: null,
+              projectId: 1,
+              issueStatus: null,
+              agentProfileId: 1,
+              agentProfileName: "Codex Profile",
+              workflowSkillName: null,
+              canCompleteClean: false,
+              canCompleteAgentCommit: false,
+              isTurnRunning: false,
+              workspaceMode: "current_branch",
+              workingDir: "/tmp/repo",
+              workspacePath: null,
+              originBranch: null,
+              workspaceBranch: null,
+              worktreeOwner: "redwhisk",
+              logPath: "/tmp/session-803.log",
+              runtimeLogPath: null,
+              latestOutput: null,
+              processingMs: 0,
+              lastOutputAt: null,
+              startupModel: null,
+              tokenInput: null,
+              tokenOutput: null,
+              tokenCache: null,
+            },
+          ],
+        });
+
+      render(<AgentsActivity activeSessionId={803} projectId={1} />);
+
+      const editButton = await screen.findByRole("button", {
+        name: "Edit session title",
+      });
+      await user.click(editButton);
+
+      const input = screen.getByRole("textbox", { name: "Session title" });
+      await user.clear(input);
+      await user.type(input, "Renamed Directly{Enter}");
+
+      await waitFor(() => {
+        expect(updateAgentSessionTitleMock).toHaveBeenCalledWith({
+          projectId: 1,
+          sessionId: 803,
+          title: "Renamed Directly",
+        });
+      });
+      expect(
+        await screen.findByRole("heading", {
+          level: 3,
+          name: "Renamed Directly",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("shows default-checked worktree cleanup checkbox for managed worktree delete and respects unchecked / external", async () => {
+      const user = userEvent.setup();
+      const worktreeSession = {
+        sessionId: 804,
+        number: 4,
+        issueId: null,
+        issueNumber: null,
+        issueTitle: null,
+        title: "Managed Worktree",
+        agentType: "codex" as const,
+        displayMode: "json" as const,
+        status: "running" as const,
+        attention: "none" as const,
+        lastActiveAt: 1_780_638_600_000,
+        startedAt: 1_780_638_500_000,
+        closedAt: null,
+        projectId: 1,
+        issueStatus: null,
+        agentProfileId: 1,
+        agentProfileName: "Codex Profile",
+        workflowSkillName: null,
+        canCompleteClean: false,
+        canCompleteAgentCommit: false,
+        isTurnRunning: false,
+        workspaceMode: "worktree" as const,
+        workingDir: "/tmp/repo",
+        workspacePath: "/tmp/repo/.worktrees/session-4-repo",
+        originBranch: "main",
+        workspaceBranch: "session-4-repo",
+        worktreeOwner: "redwhisk" as const,
+        logPath: "/tmp/session-804.log",
+        runtimeLogPath: null,
+        latestOutput: null,
+        processingMs: 0,
+        lastOutputAt: null,
+        startupModel: null,
+        tokenInput: null,
+        tokenOutput: null,
+        tokenCache: null,
+      };
+      const externalWorktreeSession = {
+        ...worktreeSession,
+        sessionId: 805,
+        number: 5,
+        title: "External Worktree",
+        worktreeOwner: "external" as const,
+      };
+
+      listAgentSessionsMock
+        .mockResolvedValueOnce({
+          sessions: [worktreeSession, externalWorktreeSession],
+        })
+        .mockResolvedValueOnce({
+          sessions: [worktreeSession, externalWorktreeSession],
+        })
+        .mockResolvedValue({
+          sessions: [externalWorktreeSession],
+        });
+
+      render(<AgentsActivity activeSessionId={804} projectId={1} />);
+
+      // 1. 取消勾选后确认 → deleteWorktree: false
+      await user.click(
+        await screen.findByRole("button", { name: "More session actions" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Delete session" }),
+      );
+      const checkbox = screen.getByRole("checkbox", {
+        name: "Also delete associated worktree and working branch",
+      });
+      expect(checkbox).toBeChecked();
+      await user.click(checkbox);
+      expect(checkbox).not.toBeChecked();
+      await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+      await waitFor(() => {
+        expect(deleteAgentSessionMock).toHaveBeenCalledWith({
+          projectId: 1,
+          sessionId: 804,
+          deleteWorktree: false,
+        });
+      });
+
+      // 2. 再次打开删除确认框 → 默认重新勾选 → 直接确认传 deleteWorktree: true
+      deleteAgentSessionMock.mockClear();
+      await user.click(
+        await screen.findByRole("button", { name: "More session actions" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Delete session" }),
+      );
+      const checkboxAgain = screen.getByRole("checkbox", {
+        name: "Also delete associated worktree and working branch",
+      });
+      expect(checkboxAgain).toBeChecked();
+      await user.click(screen.getByRole("button", { name: "Confirm" }));
+
+      await waitFor(() => {
+        expect(deleteAgentSessionMock).toHaveBeenCalledWith({
+          projectId: 1,
+          sessionId: 804,
+          deleteWorktree: true,
+        });
+      });
+
+      // 3. external worktree 不显示复选框，确认传 deleteWorktree: false
+      deleteAgentSessionMock.mockClear();
+      await screen.findByRole("heading", {
+        level: 3,
+        name: "External Worktree",
+      });
+      await user.click(
+        screen.getByRole("button", { name: "More session actions" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: "Delete session" }),
+      );
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Confirm" }));
+      await waitFor(() => {
+        expect(deleteAgentSessionMock).toHaveBeenCalledWith({
+          projectId: 1,
+          sessionId: 805,
+          deleteWorktree: false,
+        });
+      });
+    });
   });
 });

@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Ellipsis, PanelRightOpen, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Ellipsis,
+  PanelRightOpen,
+  Pencil,
+  X,
+} from "lucide-react";
 
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { formatSessionTitle } from "../agent-session-formatters";
@@ -100,7 +107,7 @@ export function AgentsSessionPane({
   transitionMenuOptions,
   transitionPhase,
 }: AgentsSessionPaneProps) {
-  const { messages } = useI18n();
+  const { messages, t } = useI18n();
   const canRenderSessionActions = selectedSession !== null;
   const canRenderStandaloneActions =
     selectedSession !== null && selectedSession.issueId === null;
@@ -176,6 +183,7 @@ export function AgentsSessionPane({
               <div className="agents-session-toolbar__title-edit">
                 <Input
                   aria-label={messages.agentsFeature.sessionTitleField}
+                  autoFocus
                   className="agents-session-toolbar__title-input"
                   disabled={isRenamingSessionTitle}
                   value={draftTitle}
@@ -215,7 +223,22 @@ export function AgentsSessionPane({
             ) : linkedIssue ? (
               <h3 className="agents-session-toolbar__issue-heading">{`#${linkedIssue.issueNumber} ${linkedIssue.issueTitle}`}</h3>
             ) : (
-              <h3>{formatSessionTitle(selectedSession)}</h3>
+              <button
+                aria-label={t("agentsFeature.editSessionTitle")}
+                className="agents-session-toolbar__title-button"
+                disabled={isRenamingSessionTitle}
+                title={t("agentsFeature.editSessionTitle")}
+                type="button"
+                onClick={beginTitleEdit}
+              >
+                <h3>{formatSessionTitle(selectedSession)}</h3>
+                <Pencil
+                  aria-hidden="true"
+                  className="agents-session-toolbar__title-edit-icon"
+                  size={13}
+                  strokeWidth={1.8}
+                />
+              </button>
             )}
           </div>
           <div className="agents-session-toolbar__actions">
