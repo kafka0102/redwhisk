@@ -4,6 +4,8 @@ use super::commands::{
     build_agent_session_service, emit_agent_session_list_changed, prepare_agent_session_data_dir,
 };
 use crate::agent::provider_factory::DefaultAgentSessionProviderFactory;
+use crate::agent::pty_session_manager::PtySessionManager;
+use crate::agent::session_registry::AgentSessionRegistry;
 use crate::app_state::AppState;
 use crate::logging::CommandResultExt;
 use crate::types::agent_session::{
@@ -70,4 +72,19 @@ pub async fn start_standalone_agent_session(
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?
     .log_if_error("start_standalone_agent_session")
+}
+
+pub(super) fn shutdown_runtime_sessions(
+    pty_sessions: &PtySessionManager,
+    agent_sessions: &AgentSessionRegistry,
+    session_ids: &[i64],
+) {
+    for session_id in session_ids {
+        if pty_sessions.contains(*session_id) {
+            let _ = pty_sessions.kill(*session_id);
+        }
+        if let Some(handle) = agent_sessions.unregister(*session_id) {
+            handle.shutdown();
+        }
+    }
 }

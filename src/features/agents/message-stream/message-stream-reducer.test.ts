@@ -1554,6 +1554,17 @@ describe("messageStreamReducer", () => {
     });
   });
 
+  describe("session_title_updated", () => {
+    it("不改变消息流状态", () => {
+      const before = createInitialState();
+      const after = messageStreamReducer(before, {
+        type: "EVENT",
+        event: { type: "session_title_updated", title: "Fix auth" },
+      });
+      expect(after).toBe(before);
+    });
+  });
+
   describe("timeline 有产出事件清除异常中断态", () => {
     // 异常中断 = stop_reason 异常（如 max_tokens）：模型被掐断，产出说明还在跑。
     // provider 未上报 stop_reason 时中断来自「末条已完成工具」启发式，迟到产出

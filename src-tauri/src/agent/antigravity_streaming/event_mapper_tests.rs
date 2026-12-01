@@ -287,7 +287,7 @@ fn ignores_unknown_updates_and_handles_cancel_error_exit_and_stale_turns() {
         ),
         (
             METHOD_SESSION_UPDATE,
-            json!({ "update": { "sessionUpdate": "session_info_update", "title": "hello" } }),
+            json!({ "update": { "sessionUpdate": "session_info_update", "title": "   " } }),
         ),
         (
             METHOD_SESSION_UPDATE,
@@ -300,6 +300,17 @@ fn ignores_unknown_updates_and_handles_cancel_error_exit_and_stale_turns() {
             "unknown notification must be ignored without errors: {method}"
         );
     }
+
+    let title_events = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &json!({ "update": { "sessionUpdate": "session_info_update", "title": "  hello  " } }),
+    );
+    assert_eq!(
+        title_events,
+        vec![AgentStreamEvent::SessionTitleUpdated {
+            title: "hello".into(),
+        }]
+    );
 
     let _ = mapper.begin_turn("turn-b".into());
     assert!(mapper

@@ -166,6 +166,8 @@ pub enum AgentStreamEvent {
     ModelChanged { model_id: String },
     /// reasoning effort 切换或初始化。
     EffortChanged { effort: Option<String> },
+    /// 会话标题自动更新（协议事件归一化）。
+    SessionTitleUpdated { title: String },
 }
 
 /// timeline 项。

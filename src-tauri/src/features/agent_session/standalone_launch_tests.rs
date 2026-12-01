@@ -284,3 +284,109 @@ fn standalone_session_json_and_worktree_lifecycle() {
     assert_eq!(deleted.session_id, started.session_id);
     assert!(!Path::new(wt_path).exists());
 }
+
+#[test]
+fn first_prompt_updates_placeholder_standalone_title_and_ignores_non_placeholder() {
+    let temp = tempdir().expect("temp");
+    let repo = temp.path().join("redwhisk");
+    create_git_repo(&repo);
+    let data_dir = temp.path().join("data");
+    fs::create_dir_all(&data_dir).expect("data dir");
+    let database = seed_db(&data_dir, &repo.to_string_lossy());
+    let service = build_service(&database.connection);
+    let pty = PtySessionManager::new();
+    let registry = AgentSessionRegistry::new();
+    let broadcaster = AgentEventBroadcaster::new();
+    let sends = Arc::new(AtomicUsize::new(0));
+    let factory = FakeFactory {
+        sends: Arc::clone(&sends),
+        fail_start: false,
+    };
+
+    let placeholder_session = service
+        .start_standalone_agent_session(
+            &data_dir,
+            StartStandaloneAgentSessionInput {
+                project_id: 1,
+                agent_profile_id: 101,
+                workspace_mode: Some(WorkspaceMode::CurrentBranch),
+                target_branch: Some("main".to_string()),
+                worktree_setup_command: None,
+                model: None,
+                title: None,
+            },
+            &pty,
+            &registry,
+            &broadcaster,
+            &factory,
+        )
+        .expect("start placeholder standalone");
+
+    // First prompt on placeholder -> becomes 'prompt' and truncates at 40 chars with ellipsis.
+    let updated = service
+        .maybe_update_standalone_title_from_first_prompt(
+            placeholder_session.session_id,
+            "\n   \nImplement standalone session title capture across providers\nDetails",
+        )
+        .expect("first prompt update");
+    assert!(updated);
+    let repo = AgentSessionRepository::new(&database.connection);
+    let standalone_repo = AgentSessionStandaloneRepository::new(&database.connection);
+    assert_eq!(
+        repo.find_by_id(placeholder_session.session_id)
+            .unwrap()
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("Implement standalone session title capt…")
+    );
+    assert_eq!(
+        standalone_repo
+            .title_source_for_session(placeholder_session.session_id)
+            .unwrap()
+            .as_deref(),
+        Some("prompt")
+    );
+
+    // Subsequent prompt must NOT overwrite 'prompt'.
+    assert!(!service
+        .maybe_update_standalone_title_from_first_prompt(
+            placeholder_session.session_id,
+            "Follow up message",
+        )
+        .expect("second prompt"));
+
+    // User-titled session (title_source == 'user') must NOT be overwritten either.
+    let user_session = service
+        .start_standalone_agent_session(
+            &data_dir,
+            StartStandaloneAgentSessionInput {
+                project_id: 1,
+                agent_profile_id: 101,
+                workspace_mode: Some(WorkspaceMode::CurrentBranch),
+                target_branch: Some("main".to_string()),
+                worktree_setup_command: None,
+                model: None,
+                title: Some("Explicit Title".to_string()),
+            },
+            &pty,
+            &registry,
+            &broadcaster,
+            &factory,
+        )
+        .expect("start user-titled standalone");
+    assert!(!service
+        .maybe_update_standalone_title_from_first_prompt(
+            user_session.session_id,
+            "First prompt should not overwrite user title",
+        )
+        .expect("user locked prompt"));
+    assert_eq!(
+        repo.find_by_id(user_session.session_id)
+            .unwrap()
+            .unwrap()
+            .title
+            .as_deref(),
+        Some("Explicit Title")
+    );
+}

@@ -141,6 +141,21 @@ pub(super) fn new_child_ids() -> HashSet<String> {
     HashSet::new()
 }
 
+pub(super) fn session_title_event_from_fields(
+    update: &Value,
+    keys: &[&str],
+) -> Option<AgentStreamEvent> {
+    let title = keys.iter().find_map(|key| {
+        update
+            .get(*key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+    })?;
+    Some(AgentStreamEvent::SessionTitleUpdated { title })
+}
+
 /// 把 delta 接到当前快照后面。缓冲与返回值指向同一份 `Arc`；
 /// 事件仍持有上一份时，这里复制出的是下一帧，映射器不再留旧正文。
 fn append_shared_text(current: &mut Arc<str>, delta: &str) -> Arc<str> {

@@ -127,8 +127,8 @@ pub struct CodexSessionConfig {
 }
 
 /// 会话级共享状态（Arc + Mutex，供 notification handler 线程访问）。
-struct SessionState {
-    thread_id: Option<String>,
+pub(super) struct SessionState {
+    pub(super) thread_id: Option<String>,
     current_turn_id: Option<String>,
     current_mode: CodexMode,
     model: Option<String>,
@@ -784,7 +784,7 @@ fn resolve_turn_interrupt(
     Ok((thread_id.to_string(), turn_id.to_string()))
 }
 
-fn is_session_user_thread(
+pub(super) fn is_session_user_thread(
     session_thread_id: Option<&str>,
     notification_thread_id: Option<&str>,
 ) -> bool {
@@ -1152,12 +1152,13 @@ fn build_events(
             item_id: _,
             delta: _,
         } => Vec::new(),
-        CodexNotification::PlanUpdated { plan: _ } => Vec::new(),
-        CodexNotification::DiffUpdated { diff: _ } => Vec::new(),
-        CodexNotification::Unknown {
-            method: _,
-            params: _,
-        } => Vec::new(),
+        CodexNotification::ThreadNameUpdated {
+            thread_id,
+            thread_name,
+        } => super::title_event::build_thread_name_updated_events(state, thread_id, thread_name),
+        CodexNotification::PlanUpdated { .. }
+        | CodexNotification::DiffUpdated { .. }
+        | CodexNotification::Unknown { .. } => Vec::new(),
     }
 }
 
@@ -1692,7 +1693,7 @@ fn str_field(value: &Value, field: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
@@ -2394,7 +2395,7 @@ mod tests {
         ));
     }
 
-    pub(super) fn empty_state() -> SessionState {
+    pub(in crate::agent::codex_app_server) fn empty_state() -> SessionState {
         SessionState {
             thread_id: None,
             current_turn_id: None,

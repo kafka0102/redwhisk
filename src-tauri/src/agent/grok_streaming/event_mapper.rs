@@ -300,7 +300,13 @@ impl GrokStreamMapper {
                     events.push(event);
                 }
             }
-            // available_commands_update / session_info_update / 其它：无对应位，幂等忽略。
+            Some("session_info_update") if subagent_id.is_none() => {
+                events.extend(subagent::session_title_event_from_fields(
+                    update,
+                    &["title"],
+                ));
+            }
+            // available_commands_update / 其它：无对应位，幂等忽略。
             _ => {}
         }
     }
@@ -328,6 +334,12 @@ impl GrokStreamMapper {
                     });
                     self.close_turn();
                 }
+            }
+            Some("session_summary_generated") => {
+                events.extend(subagent::session_title_event_from_fields(
+                    update,
+                    &["title", "summary"],
+                ));
             }
             // `tool_call_delta_chunk`（工具参数增量）**有意忽略、不累积**：实测
             // `arguments_delta` 为空串，首个 `tool_call` 已带完整 rawInput，没有信息增量

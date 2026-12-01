@@ -447,16 +447,32 @@ fn prompt_complete_and_unmapped_notifications_never_finalize_or_start_turn() {
             "_x.ai/session_notification",
             json!({"update":{"sessionUpdate":"hook_execution","event_name":"session_start","runs":[]}}),
         ),
-        (
-            "session/update",
-            json!({"update":{"sessionUpdate":"session_info_update","title":"x"}}),
-        ),
     ] {
         assert!(
             mapper.on_notification(method, &params).is_empty(),
             "notification {method} must not emit turn events"
         );
     }
+    let title_events = mapper.on_notification(
+        "session/update",
+        &json!({"update":{"sessionUpdate":"session_info_update","title":"  Grok Session Title  "}}),
+    );
+    assert_eq!(
+        title_events,
+        vec![AgentStreamEvent::SessionTitleUpdated {
+            title: "Grok Session Title".into(),
+        }]
+    );
+    let summary_events = mapper.on_notification(
+        "_x.ai/session_notification",
+        &json!({"update":{"sessionUpdate":"session_summary_generated","summary":"Fix auth retry"}}),
+    );
+    assert_eq!(
+        summary_events,
+        vec![AgentStreamEvent::SessionTitleUpdated {
+            title: "Fix auth retry".into(),
+        }]
+    );
     assert!(mapper.is_turn_active(), "无承接位事件不得收尾 turn");
 
     // 重复推送可用命令表仍然幂等。

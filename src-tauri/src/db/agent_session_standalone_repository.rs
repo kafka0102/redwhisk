@@ -159,6 +159,26 @@ impl<'connection> AgentSessionStandaloneRepository<'connection> {
         Ok(changed > 0)
     }
 
+    pub fn update_prompt_title_if_placeholder(
+        &self,
+        session_id: i64,
+        title: &str,
+        updated_at: i64,
+    ) -> rusqlite::Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE agent_sessions
+             SET title = ?1,
+                 title_source = 'prompt',
+                 last_active_at = MAX(last_active_at + 1, ?2)
+             WHERE id = ?3
+               AND del = 0
+               AND issue_id IS NULL
+               AND title_source = 'placeholder'",
+            params![title, updated_at, session_id],
+        )?;
+        Ok(changed > 0)
+    }
+
     pub fn find_running_turn_by_workspace_path(
         &self,
         project_id: i64,

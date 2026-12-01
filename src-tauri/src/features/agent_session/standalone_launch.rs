@@ -378,6 +378,20 @@ impl AgentSessionService<'_> {
         transaction.commit().map_err(agent_session_database_error)?;
         Ok(())
     }
+
+    pub fn maybe_update_standalone_title_from_first_prompt(
+        &self,
+        session_id: i64,
+        prompt: &str,
+    ) -> Result<bool, CommandError> {
+        let Some(title) = crate::agent::session_title::summarize_first_prompt_title(prompt) else {
+            return Ok(false);
+        };
+        let updated_at = current_epoch_millis()?;
+        AgentSessionStandaloneRepository::new(self.issue_repository.connection())
+            .update_prompt_title_if_placeholder(session_id, &title, updated_at)
+            .map_err(agent_session_database_error)
+    }
 }
 
 #[cfg(test)]

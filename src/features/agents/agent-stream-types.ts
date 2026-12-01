@@ -49,7 +49,8 @@ export type AgentStreamEvent =
       availableModes: AgentMode[];
     }
   | { type: "model_changed"; modelId: string }
-  | { type: "effort_changed"; effort: string | null };
+  | { type: "effort_changed"; effort: string | null }
+  | { type: "session_title_updated"; title: string };
 
 // ---------------------------------------------------------------------------
 // 广播载荷 envelope

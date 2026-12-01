@@ -168,3 +168,17 @@ fn effort_changed_serializes_with_nullable_effort() {
 
     assert_eq!(value, json!({ "type": "effort_changed", "effort": "high" }));
 }
+
+#[test]
+fn session_title_updated_serializes_with_camel_case_and_snake_tag() {
+    let event = AgentStreamEvent::SessionTitleUpdated {
+        title: "Refactor auth".into(),
+    };
+
+    let value = serde_json::to_value(&event).unwrap();
+
+    assert_eq!(
+        value,
+        json!({ "type": "session_title_updated", "title": "Refactor auth" })
+    );
+}

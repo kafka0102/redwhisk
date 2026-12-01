@@ -127,7 +127,7 @@
 | `agent-session-terminal-output` | PTY 输出事件                                                                    | `lib.rs` 的 PTY output sink   | 项目终端与 **tui** Agent Session 的实时字节输出；json 结构化会话不使用 |
 | `agent-skills-updated`          | `AgentSkillsUpdatedEvent`                                                       | `agent_skill_commands.rs`     | 全局或项目 skill 索引刷新完成                                |
 | `open-agent-session`            | `OpenAgentSessionEventPayload`                                                  | `session_monitor_commands.rs` | 通知目标窗口定位指定项目与会话                               |
-| `agent-session-list-changed`    | 会话列表变更（`projectId`、`sessionId`、`reason`）                              | `agent_event_broadcaster.rs`、`features/agent_session/commands.rs`（`emit_agent_session_list_changed`） | 会话增删/标题/attention 变更与用量落库后刷新；前端 `agents/agent-session-events.ts`（常量 + 命中判定）、`agents/agent-session-list-change-subscription.ts`（去抖订阅）、`agents/use-agent-session-list.ts`（`agents-activity.tsx` 间接消费）、`issues/issue-detail/issue-readonly-session-panel.tsx`、`changes/use-changes-auto-refresh.ts`（变更 Activity：running 重算 + 未提交变更 / 已提交历史失效刷新）、`agents/session-workspace/use-session-workspace-changes-invalidation.ts`（会话右侧栏变更 Tab：未提交变更 / 已提交历史失效刷新）据此刷新 |
+| `agent-session-list-changed`    | 会话列表变更（`projectId`、`sessionId`、`reason`）                              | `agent_event_broadcaster.rs`、`lib.rs`（`emit_agent_session_list_changed_from_title`）、`features/agent_session/commands.rs`（`emit_agent_session_list_changed`） | 会话增删/标题/attention 变更与用量落库后刷新；前端 `agents/agent-session-events.ts`（常量 + 命中判定）、`agents/agent-session-list-change-subscription.ts`（去抖订阅）、`agents/use-agent-session-list.ts`（`agents-activity.tsx` 间接消费）、`issues/issue-detail/issue-readonly-session-panel.tsx`、`changes/use-changes-auto-refresh.ts`（变更 Activity：running 重算 + 未提交变更 / 已提交历史失效刷新）、`agents/session-workspace/use-session-workspace-changes-invalidation.ts`（会话右侧栏变更 Tab：未提交变更 / 已提交历史失效刷新）据此刷新 |
 | `code-workspace-roots-updated`  | Code workspace 根目录变更                                                       | `features/agent_session/workspace_commands.rs`（`emit_code_workspace_roots_updated`） | worktree/code 根目录刷新；前端 `code/use-code-workspace-roots.ts` 重新拉取 |
 | `update-prompt-changed`         | `UpdateStatus`                                                                  | `features/app_update/commands.rs` | 应用更新提示状态变更；前端 `app-update/use-update-status.ts` 刷新徽章 |
 | `app-theme-preference-changed`  | `AppThemePreferenceChangedEvent`（`themePreference`）                           | `features/project_terminal/commands.rs`（`emit_app_theme_preference_changed`） | 全局主题偏好跨窗同步；前端 `shared/i18n/i18n-provider.tsx` 更新偏好/localStorage 并本地解析 light/dark |
@@ -148,7 +148,7 @@
 
 ## 结构化消息流的稳定部分
 
-`AgentStreamEvent` 的顶层事件包含 thread/turn 生命周期、timeline、usage、permission、mode/model/effort 更新。`timeline` 是可判别 union，含用户/助手消息、reasoning、tool call、todo、error、compaction，以及只用于重建花名册的 `subagent_roster`。完整枚举在 `src-tauri/src/types/agent_session_stream.rs`；前端 reducer 与卡片渲染必须为未知 provider 细节保留安全降级，而非假设只会出现 Codex 私有字段。
+`AgentStreamEvent` 的顶层事件包含 thread/turn 生命周期、timeline、usage、permission、mode/model/effort 更新以及 `session_title_updated`（协议捕获的会话标题更新）。`timeline` 是可判别 union，含用户/助手消息、reasoning、tool call、todo、error、compaction，以及只用于重建花名册的 `subagent_roster`。完整枚举在 `src-tauri/src/types/agent_session_stream.rs`；前端 reducer 与卡片渲染必须为未知 provider 细节保留安全降级，而非假设只会出现 Codex 私有字段。
 
 ## 错误码边界
 

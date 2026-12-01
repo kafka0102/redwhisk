@@ -13,6 +13,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
 use crate::agent::session_log_coalesce::SnapshotLogState;
+use crate::agent::session_title_persist::{
+    persist_sanitized_title, sanitized_title_from_event,
+    should_refresh_session_list_for_stream_event,
+};
 use crate::agent::session_token_usage::{
     persist_session_token_usage_with, session_token_usage_from_event, SessionTokenAccumulator,
 };
@@ -236,6 +240,7 @@ impl AgentEventBroadcaster {
         // `WHERE provider_session_id IS NULL`，幂等且不覆盖已写入值）。
         let resume_session_id = session_id_from_thread_started(&envelope.event);
         let has_session_token_usage = session_token_usage_from_event(&envelope.event).is_some();
+        let title_candidate = sanitized_title_from_event(&envelope.event);
         let Some(log_path) = self.resolve_log_path(envelope.session_id, app_handle) else {
             return false;
         };
@@ -275,7 +280,8 @@ impl AgentEventBroadcaster {
                     | TurnRunningDecision::EndedImmediately
             )
             || resume_session_id.is_some()
-            || has_session_token_usage;
+            || has_session_token_usage
+            || title_candidate.is_some();
         if !needs_db_write {
             return false;
         }
@@ -372,6 +378,15 @@ impl AgentEventBroadcaster {
                 );
             }
         }
+        let title_updated = persist_sanitized_title(
+            &database.connection,
+            envelope.session_id,
+            title_candidate.as_deref(),
+            updated_at,
+        );
+        if matches!(envelope.event, AgentStreamEvent::SessionTitleUpdated { .. }) {
+            return title_updated;
+        }
         true
     }
 
@@ -452,10 +467,6 @@ fn latest_output_from_stream_event(event: &AgentStreamEvent) -> Option<String> {
         _ => None,
     }?;
     truncate_latest_output(text)
-}
-
-fn should_refresh_session_list_for_stream_event(event: &AgentStreamEvent) -> bool {
-    !matches!(event, AgentStreamEvent::Timeline { .. })
 }
 
 /// turn 运行态决策，供 `persist_stream_event` 决定如何写 DB。
@@ -590,65 +601,13 @@ fn current_epoch_millis() -> i64 {
 }
 
 #[cfg(test)]
+#[path = "agent_event_broadcaster_tests.rs"]
+mod extra_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::types::agent_session_stream::ToolCallDetail;
-
-    #[test]
-    fn advance_cursor_increments_seq_per_session() {
-        let broadcaster = AgentEventBroadcaster::new();
-        // register_session 后游标从 0 起步，advance 后变 1。
-        broadcaster.register_session(7);
-        let (seq1, epoch1) = broadcaster.advance_cursor(7);
-        let (seq2, epoch2) = broadcaster.advance_cursor(7);
-        assert_eq!(seq1, 1);
-        assert_eq!(seq2, 2);
-        assert_eq!(epoch1, epoch2);
-
-        // 另一个 session 独立计数。
-        let (seq_other, _) = broadcaster.advance_cursor(8);
-        assert_eq!(seq_other, 1);
-    }
-
-    #[test]
-    fn unregister_removes_cursor() {
-        let broadcaster = AgentEventBroadcaster::new();
-        broadcaster.register_session(7);
-        broadcaster.advance_cursor(7);
-        broadcaster.unregister_session(7);
-        // 注销后再 advance：回到 epoch-unknown 起步，证明游标已被清除。
-        let (seq, epoch) = broadcaster.advance_cursor(7);
-        assert_eq!(seq, 1);
-        assert_eq!(epoch, "epoch-unknown");
-    }
-
-    #[test]
-    fn event_name_is_kebab_case() {
-        assert_eq!(AGENT_SESSION_STREAM_EVENT, "agent-session-stream-event");
-    }
-
-    #[test]
-    fn latest_output_updates_are_throttled_for_timeline_events() {
-        let broadcaster = AgentEventBroadcaster::new();
-        let event = AgentStreamEvent::Timeline {
-            item: crate::types::agent_session_stream::AgentTimelineItem::AssistantMessage {
-                text: "hello".into(),
-                message_id: Some("a1".into()),
-                subagent_id: None,
-            },
-            turn_id: None,
-            seq: 0,
-            timestamp: 0,
-        };
-
-        assert!(broadcaster.should_update_latest_output(7, &event));
-        assert!(!broadcaster.should_update_latest_output(7, &event));
-
-        let important = AgentStreamEvent::ModelChanged {
-            model_id: "gpt-5".into(),
-        };
-        assert!(broadcaster.should_update_latest_output(7, &important));
-    }
 
     #[test]
     fn turn_running_state_is_derived_from_turn_events() {
@@ -854,38 +813,5 @@ mod tests {
             seq: 0,
             timestamp: 0,
         }
-    }
-
-    #[test]
-    fn session_id_from_thread_started_extracts_non_empty_thread_id() {
-        // 正常 ThreadStarted：返回 thread_id 切片，供回填 DB。
-        let event = AgentStreamEvent::ThreadStarted {
-            thread_id: "thr_abc".into(),
-        };
-        assert_eq!(session_id_from_thread_started(&event), Some("thr_abc"));
-    }
-
-    #[test]
-    fn session_id_from_thread_started_rejects_empty_thread_id() {
-        // 空 thread_id 视为缺失，避免把无效值写入 provider_session_id 列。
-        let event = AgentStreamEvent::ThreadStarted {
-            thread_id: String::new(),
-        };
-        assert_eq!(session_id_from_thread_started(&event), None);
-    }
-
-    #[test]
-    fn session_id_from_thread_started_returns_none_for_other_events() {
-        // 非 ThreadStarted 事件一律返回 None。
-        assert_eq!(
-            session_id_from_thread_started(&AgentStreamEvent::TurnStarted { turn_id: None }),
-            None
-        );
-        assert_eq!(
-            session_id_from_thread_started(&AgentStreamEvent::ModelChanged {
-                model_id: "gpt-5".into(),
-            }),
-            None
-        );
     }
 }

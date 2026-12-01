@@ -90,6 +90,11 @@ impl AntigravityStreamMapper {
                 .on_usage_update(update)
                 .map(|usage| vec![AgentStreamEvent::UsageUpdated { usage }])
                 .unwrap_or_default(),
+            Some("session_info_update") => string_field(update, "title")
+                .map(|title| title.trim().to_string())
+                .filter(|title| !title.is_empty())
+                .map(|title| vec![AgentStreamEvent::SessionTitleUpdated { title }])
+                .unwrap_or_default(),
             _ => Vec::new(),
         }
     }

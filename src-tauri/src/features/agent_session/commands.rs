@@ -11,7 +11,6 @@ use super::startup_model::{
 };
 use crate::agent::descriptor_for;
 use crate::agent::provider_descriptor::AgentProviderDescriptor;
-use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::app_state::AppState;
@@ -66,7 +65,7 @@ pub async fn list_agent_sessions(
             &pty_sessions,
             &agent_sessions,
         )?;
-        shutdown_runtime_sessions(
+        super::standalone_commands::shutdown_runtime_sessions(
             &pty_sessions,
             &agent_sessions,
             &result.pruned_runtime_session_ids,
@@ -122,20 +121,15 @@ pub async fn start_agent_session(
         let progress = move |event: IssueSessionStartProgressEvent| {
             emit_issue_session_start_progress(&app_for_progress, &event);
         };
-        let result = AgentSessionService::new(
-            crate::db::issue_repository::IssueRepository::new(&database.connection),
-            crate::db::project_repository::ProjectRepository::new(&database.connection),
-            crate::db::agent_profile_repository::AgentProfileRepository::new(&database.connection),
-            crate::db::agent_session_repository::AgentSessionRepository::new(&database.connection),
-        )
-        .start_agent_session_with_runtime_progress(
-            data_dir,
-            input,
-            &pty_sessions,
-            &agent_sessions,
-            &agent_event_broadcaster,
-            Some(&progress),
-        )?;
+        let result = build_agent_session_service(&database.connection)
+            .start_agent_session_with_runtime_progress(
+                data_dir,
+                input,
+                &pty_sessions,
+                &agent_sessions,
+                &agent_event_broadcaster,
+                Some(&progress),
+            )?;
         crate::features::agent_session::workspace_commands::emit_code_workspace_roots_updated(
             &app,
             &event_data_dir,
@@ -345,21 +339,6 @@ pub(crate) fn build_agent_session_service(
         crate::db::agent_profile_repository::AgentProfileRepository::new(connection),
         crate::db::agent_session_repository::AgentSessionRepository::new(connection),
     )
-}
-
-fn shutdown_runtime_sessions(
-    pty_sessions: &PtySessionManager,
-    agent_sessions: &AgentSessionRegistry,
-    session_ids: &[i64],
-) {
-    for session_id in session_ids {
-        if pty_sessions.contains(*session_id) {
-            let _ = pty_sessions.kill(*session_id);
-        }
-        if let Some(handle) = agent_sessions.unregister(*session_id) {
-            handle.shutdown();
-        }
-    }
 }
 
 fn emit_issue_session_start_progress(
@@ -610,9 +589,22 @@ pub async fn send_agent_message(
         // 时，follow_up turn 完成误触发评论提取（提取仅在 source=='completion' 且 turn_id
         // 配对时触发）。写入失败不阻断消息发送（评论提取是旁路）。
         let _ = service.record_follow_up_turn_source(input.session_id);
+        let prompt_text = input.message.clone();
         handle
             .send_message(input.message, input.attachments)
-            .map_err(super::service::agent_session_error_to_command_error)
+            .map_err(super::service::agent_session_error_to_command_error)?;
+        if service
+            .maybe_update_standalone_title_from_first_prompt(input.session_id, &prompt_text)
+            .unwrap_or(false)
+        {
+            emit_agent_session_list_changed(
+                &app,
+                input.project_id,
+                Some(input.session_id),
+                "session_title_updated",
+            );
+        }
+        Ok(())
     })
     .await
     .map_err(|error| {

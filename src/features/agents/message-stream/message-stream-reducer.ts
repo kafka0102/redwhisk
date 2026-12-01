@@ -312,6 +312,7 @@ function applyEvent(
 ): MessageStreamState {
   switch (event.type) {
     case "thread_started":
+    case "session_title_updated":
       return state;
 
     case "turn_started":

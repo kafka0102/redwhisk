@@ -22,9 +22,12 @@ pub mod provider_factory;
 pub(crate) mod provider_spawn;
 pub mod pty_osc_color_reply;
 pub mod pty_session_manager;
+pub mod pty_title_writer;
 pub mod session_handle;
 pub(crate) mod session_log_coalesce;
 pub mod session_registry;
+pub mod session_title;
+pub(crate) mod session_title_persist;
 pub(crate) mod session_token_usage;
 pub mod terminal_log_tail;
 #[cfg(test)]

@@ -76,6 +76,11 @@ pub enum CodexNotification {
     PlanUpdated { plan: Vec<PlanStep> },
     /// `turn/diffUpdated`：轮次 diff 更新。
     DiffUpdated { diff: String },
+    /// `thread/name/updated`：线程标题更新。
+    ThreadNameUpdated {
+        thread_id: Option<String>,
+        thread_name: Option<String>,
+    },
     /// 未识别 method，保留原始载荷供诊断。
     Unknown { method: String, params: Value },
 }
@@ -134,6 +139,7 @@ pub fn parse_notification(method: &str, params: &Value) -> CodexNotification {
         "turn/diffUpdated" => CodexNotification::DiffUpdated {
             diff: str_field(params, "diff").unwrap_or_default(),
         },
+        "thread/name/updated" => parse_thread_name_updated(params),
         _ => CodexNotification::Unknown {
             method: method.to_string(),
             params: params.clone(),
@@ -149,6 +155,25 @@ fn parse_thread_started(params: &Value) -> CodexNotification {
         .unwrap_or_default()
         .to_string();
     CodexNotification::ThreadStarted { thread_id }
+}
+
+fn parse_thread_name_updated(params: &Value) -> CodexNotification {
+    let thread_id = str_field(params, "threadId").or_else(|| {
+        params
+            .get("thread")
+            .and_then(|thread| str_field(thread, "id"))
+    });
+    let thread_name = str_field(params, "threadName")
+        .or_else(|| str_field(params, "name"))
+        .or_else(|| {
+            params
+                .get("thread")
+                .and_then(|thread| str_field(thread, "name"))
+        });
+    CodexNotification::ThreadNameUpdated {
+        thread_id,
+        thread_name,
+    }
 }
 
 fn parse_turn_started(params: &Value) -> CodexNotification {
@@ -245,6 +270,33 @@ mod tests {
             notification,
             CodexNotification::ThreadStarted {
                 thread_id: "thr_1".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn parses_thread_name_updated() {
+        let notification = parse_notification(
+            "thread/name/updated",
+            &json!({ "threadId": "thr_1", "threadName": "Fix auth flow" }),
+        );
+        assert_eq!(
+            notification,
+            CodexNotification::ThreadNameUpdated {
+                thread_id: Some("thr_1".into()),
+                thread_name: Some("Fix auth flow".into()),
+            }
+        );
+
+        let fallback = parse_notification(
+            "thread/name/updated",
+            &json!({ "thread": { "id": "thr_2", "name": "Fallback name" } }),
+        );
+        assert_eq!(
+            fallback,
+            CodexNotification::ThreadNameUpdated {
+                thread_id: Some("thr_2".into()),
+                thread_name: Some("Fallback name".into()),
             }
         );
     }

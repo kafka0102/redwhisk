@@ -18,6 +18,7 @@ pub mod notification;
 pub mod session;
 mod subagent_activity;
 pub mod thread_item;
+mod title_event;
 pub mod transport;
 
 pub use client::CodexAppServerClient;

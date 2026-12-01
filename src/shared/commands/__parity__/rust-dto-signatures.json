@@ -2218,7 +2218,8 @@
         "permission_resolved",
         "mode_changed",
         "model_changed",
-        "effort_changed"
+        "effort_changed",
+        "session_title_updated"
       ]
     },
     "AgentTimelineItem": {

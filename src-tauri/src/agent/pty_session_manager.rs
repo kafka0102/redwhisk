@@ -64,6 +64,7 @@ pub struct PtySessionManager {
 struct PtySessionStore {
     sessions: Mutex<HashMap<i64, Arc<PtySessionHandle>>>,
     output_sink: Mutex<Option<Arc<dyn Fn(PtyOutputEvent) + Send + Sync>>>,
+    title_sink: Mutex<Option<crate::agent::pty_title_writer::PtyTitleSink>>,
     subscribers: Mutex<HashMap<i64, usize>>,
     pending_emits: Mutex<HashMap<i64, PendingEmit>>,
     app_theme: Mutex<TerminalBackgroundTheme>,
@@ -101,6 +102,7 @@ struct PtySessionHandle {
     /// Agent TUI（ExecReplace）需要；项目终端交互 shell（InteractiveRun）
     /// 会把报告当输入回显成 `10;rgb:...` 乱码，必须关闭。
     accepts_proactive_theme_osc: bool,
+    scan_osc_title: bool,
 }
 
 struct PtyLogWriter {
@@ -235,6 +237,7 @@ impl PtySessionManager {
         let store = Arc::new(PtySessionStore {
             sessions: Mutex::new(HashMap::new()),
             output_sink: Mutex::new(None),
+            title_sink: Mutex::new(None),
             subscribers: Mutex::new(HashMap::new()),
             pending_emits: Mutex::new(HashMap::new()),
             // 前端未同步前的保守默认：与无 COLORFGBG 时多数 CLI 的 dark fallback 等价，
@@ -405,6 +408,7 @@ impl PtySessionManager {
                 registered: AtomicBool::new(true),
             }),
             accepts_proactive_theme_osc,
+            scan_osc_title: false,
         });
         self.store
             .sessions
@@ -428,6 +432,15 @@ impl PtySessionManager {
     {
         if let Ok(mut output_sink) = self.store.output_sink.lock() {
             *output_sink = Some(Arc::new(sink));
+        }
+    }
+
+    pub fn set_title_sink<F>(&self, sink: F)
+    where
+        F: Fn(i64, i64, String) + Send + Sync + 'static,
+    {
+        if let Ok(mut title_sink) = self.store.title_sink.lock() {
+            *title_sink = Some(Arc::new(sink));
         }
     }
 
@@ -597,6 +610,7 @@ impl PtySessionManager {
                 request.mode,
                 &request.command,
             ),
+            scan_osc_title: matches!(request.mode, PtyCommandMode::ExecReplace),
         });
 
         {
@@ -939,6 +953,9 @@ fn run_reader_loop(
     // 避免 restore 抑制 onData 导致 composer 背景与输出区无法区分。
     // spawn 即启动本循环，覆盖 Agent Session 在 DB register 前的探测窗口。
     let mut osc_color_scanner = crate::agent::pty_osc_color_reply::OscColorQueryScanner::new();
+    let mut osc_title_scanner = handle
+        .scan_osc_title
+        .then(crate::agent::session_title::OscTitleScanner::new);
 
     loop {
         match reader.read(&mut buffer) {
@@ -972,6 +989,14 @@ fn run_reader_loop(
                 }
 
                 let (project_id, session_id, registered) = handle.routing.snapshot();
+                crate::agent::pty_title_writer::dispatch_osc_titles(
+                    &store.title_sink,
+                    osc_title_scanner.as_mut(),
+                    data,
+                    project_id,
+                    session_id,
+                    registered,
+                );
                 // register 前不向外 emit（尚无真实 session 订阅）；restore_buffer 已保留。
                 if registered && has_output_subscribers(&store, session_id) {
                     queue_output_chunk(&store, project_id, session_id, sequence, data);
@@ -2176,79 +2201,8 @@ mod tests {
         let _ = manager.kill(1);
         let _ = manager.kill(2);
     }
-
-    #[test]
-    fn kill_project_terminates_only_target_project_sessions() {
-        let manager = PtySessionManager::new();
-        manager.insert_capturing_session_for_project_for_test(11, 7, true);
-        manager.insert_capturing_session_for_project_for_test(22, 9, true);
-
-        let killed = manager.kill_project(7);
-
-        assert_eq!(killed, vec![11], "只应终止目标项目的全部会话");
-        // 重复终止（模拟已退出会话尚未从注册表摘除）不报错、不 panic。
-        assert_eq!(
-            manager.kill_project(7),
-            vec![11],
-            "重复终止应安全返回相同会话，不误伤其它项目"
-        );
-        // 其它项目不受影响：终止项目 9 仍能命中其唯一会话。
-        assert_eq!(
-            manager.kill_project(9),
-            vec![22],
-            "其它项目的会话应保持可终止"
-        );
-    }
-
-    #[test]
-    fn kill_project_without_registered_sessions_is_noop() {
-        let manager = PtySessionManager::new();
-        manager.insert_capturing_session_for_project_for_test(11, 7, true);
-
-        // 未归属该项目的会话不应被终止；已退出 / 不存在会话时重复调用也不报错、不 panic。
-        assert!(manager.kill_project(404).is_empty());
-        assert!(manager.kill_project(404).is_empty());
-    }
-
-    #[test]
-    fn kill_project_tolerates_failing_kill_without_blocking_others() {
-        let manager = PtySessionManager::new();
-        manager.insert_capturing_session_for_project_for_test(11, 7, true);
-        manager.insert_capturing_session_for_project_for_test(22, 7, true);
-        manager.insert_capturing_session_for_project_for_test(33, 9, true);
-        manager.fail_kill_for_session_for_test(11);
-
-        assert_eq!(
-            manager.kill_project(7),
-            vec![22],
-            "单个会话 kill 失败不应中断该项目其余会话的终止"
-        );
-        assert_eq!(
-            manager.kill_project(9),
-            vec![33],
-            "其它项目的会话不应受本次终止影响"
-        );
-    }
-
-    #[test]
-    fn registered_project_ids_lists_each_project_once() {
-        let manager = PtySessionManager::new();
-        assert!(
-            manager.registered_project_ids().is_empty(),
-            "无任何会话时不应有持有运行态的项目"
-        );
-
-        manager.insert_capturing_session_for_project_for_test(11, 7, true);
-        manager.insert_capturing_session_for_project_for_test(22, 7, true);
-        manager.insert_capturing_session_for_project_for_test(33, 9, true);
-
-        assert_eq!(
-            manager.registered_project_ids(),
-            vec![7, 9],
-            "应返回仍持有运行态的项目 id（去重、升序）"
-        );
-
-        let _ = manager.kill_project(7);
-        let _ = manager.kill_project(9);
-    }
 }
+
+#[cfg(test)]
+#[path = "pty_session_manager_tests.rs"]
+mod extra_tests;

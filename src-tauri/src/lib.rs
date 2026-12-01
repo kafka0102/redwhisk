@@ -11,6 +11,7 @@ pub mod logging;
 pub mod types;
 
 use agent::latest_output_writer::LatestOutputWriter;
+use agent::pty_title_writer::PtyTitleWriter;
 use app_state::AppState;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use features::settings::agent_skill_commands::trigger_global_skill_refresh;
@@ -23,6 +24,30 @@ use serde::Serialize;
 use tauri::{Emitter, Manager};
 
 const AGENT_SESSION_TERMINAL_OUTPUT_EVENT: &str = "agent-session-terminal-output";
+const AGENT_SESSION_LIST_CHANGED_EVENT: &str = "agent-session-list-changed";
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentSessionListChangedFromTitlePayload {
+    project_id: i64,
+    session_id: Option<i64>,
+    reason: &'static str,
+}
+
+fn emit_agent_session_list_changed_from_title(
+    app_handle: &tauri::AppHandle,
+    project_id: i64,
+    session_id: i64,
+) {
+    let _ = app_handle.emit(
+        AGENT_SESSION_LIST_CHANGED_EVENT,
+        AgentSessionListChangedFromTitlePayload {
+            project_id,
+            session_id: Some(session_id),
+            reason: "session_title_updated",
+        },
+    );
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +85,20 @@ pub fn run() {
                 };
                 let _ = app_handle.emit(AGENT_SESSION_TERMINAL_OUTPUT_EVENT, payload);
             });
+            let title_app_handle = app.handle().clone();
+            let pty_title_writer =
+                PtyTitleWriter::new(data_dir.clone(), move |project_id, session_id| {
+                    emit_agent_session_list_changed_from_title(
+                        &title_app_handle,
+                        project_id,
+                        session_id,
+                    );
+                });
+            state
+                .pty_sessions
+                .set_title_sink(move |project_id, session_id, title| {
+                    pty_title_writer.record_title(project_id, session_id, title);
+                });
             state
                 .agent_event_broadcaster
                 .set_app_handle(app.handle().clone());
