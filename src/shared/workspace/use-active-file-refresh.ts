@@ -27,8 +27,8 @@ export interface UseActiveFileRefreshOptions {
   /** 当前激活文件；null 表示没有可检测文件。 */
   filePath: string | null;
   /**
-   * 文件 Tab 是否暴露（代码 Activity 还要求有选中根与激活 Tab；Session 侧还要求
-   * 侧栏与文件 Tab 打开）。窗口聚焦与文档可见性由本 hook 自行门控。
+   * 文件 Tab 是否暴露（代码 Activity 要求有选中根与激活 Tab；Session 侧要求工作区
+   * 可见且停留在文件 Tab）。窗口聚焦与文档可见性由本 hook 自行门控。
    */
   enabled: boolean;
   /** 当前已加载正文的签名（size:mtime），用于首轮 stat 建立基线，避免重复 read。 */
@@ -93,7 +93,7 @@ function isDocumentVisible(): boolean {
  * 随后的文件元数据读取会失败，但文件本身还在。这类失败不进入错误态，保留已加载
  * 正文，下一轮再试。文件真的消失仍走原来的错误态。
  */
-function isTransientWorkspaceCapacityError(error: unknown): boolean {
+export function isTransientWorkspaceCapacityError(error: unknown): boolean {
   if (!isCommandError(error)) {
     return false;
   }

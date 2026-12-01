@@ -10,6 +10,7 @@ import {
 } from "./use-session-workspace-cache";
 import type { AgentSessionListChangedEvent } from "../agent-session-events";
 import { resetActiveFileRefreshStateForTests } from "../../../shared/workspace/use-active-file-refresh";
+import { resetSessionChangeRefreshStateForTests } from "./session-workspace-change-tab";
 import {
   readProjectWorktreeFile as readSharedProjectWorktreeFile,
   statProjectWorktreeFile,
@@ -32,6 +33,23 @@ const eventMocks = vi.hoisted(() => ({
     callback: (event: { payload: AgentSessionListChangedEvent }) => void;
   }>,
   unlisten: vi.fn(),
+}));
+
+const windowMocks = vi.hoisted(() => ({
+  focusListeners: new Set<(event: { payload: boolean }) => void>(),
+  isFocused: vi.fn<() => Promise<boolean>>(() => Promise.resolve(true)),
+}));
+
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    isFocused: windowMocks.isFocused,
+    onFocusChanged: (handler: (event: { payload: boolean }) => void) => {
+      windowMocks.focusListeners.add(handler);
+      return Promise.resolve(() => {
+        windowMocks.focusListeners.delete(handler);
+      });
+    },
+  }),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -2507,5 +2525,1105 @@ describe("useSessionWorkspaceCache active file refresh", () => {
       sessionId: 1,
       filePath: FILE_PATH,
     });
+  });
+});
+
+describe("useSessionWorkspaceCache active change refresh", () => {
+  const FILE_PATH = "src/app.ts";
+  const OTHER_FILE_PATH = "src/other.ts";
+
+  let diskStats: Map<string, { sizeBytes: number; modifiedAt: number }>;
+  let diskDiffs: Map<string, WorkspaceDiffContent>;
+  let originalVisibilityDescriptor: PropertyDescriptor | undefined;
+
+  function makeChangedFile(
+    filePath: string,
+    overrides: Partial<WorkspaceChangedFile> = {},
+  ): WorkspaceChangedFile {
+    const fileName = filePath.split("/").pop() ?? filePath;
+    return {
+      filePath,
+      oldPath: null,
+      fileName,
+      kind: "modified",
+      status: "M",
+      additions: 1,
+      deletions: 0,
+      isBinary: false,
+      contentHash: "h1",
+      metadataSignature: "s1",
+      ...overrides,
+    };
+  }
+
+  function makeDiff(
+    filePath: string,
+    overrides: Partial<WorkspaceDiffContent> = {},
+  ): WorkspaceDiffContent {
+    return {
+      filePath,
+      oldPath: null,
+      kind: "modified",
+      language: "typescript",
+      originalContent: "export const value = 0;\n",
+      modifiedContent: "export const value = 1;\n",
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      originalPreviewBytesBase64: "",
+      modifiedPreviewBytesBase64: "",
+      ...overrides,
+    };
+  }
+
+  function setWindowFocused(focused: boolean): void {
+    act(() => {
+      for (const listener of [...windowMocks.focusListeners]) {
+        listener({ payload: focused });
+      }
+    });
+  }
+
+  function setDocumentVisibility(state: DocumentVisibilityState): void {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+
+  function renderSessionCache(
+    initialProps: {
+      projectId: number;
+      sessionId: number | null;
+      isSidePanelOpen: boolean;
+      isWorkspaceVisible?: boolean;
+    } = { projectId: 1, sessionId: 1, isSidePanelOpen: false },
+  ) {
+    return renderHook(
+      (props: {
+        projectId: number;
+        sessionId: number | null;
+        isSidePanelOpen: boolean;
+        isWorkspaceVisible?: boolean;
+      }) => useSessionWorkspaceCache(props),
+      { initialProps, wrapper },
+    );
+  }
+
+  async function advance(ms: number): Promise<void> {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    await settle();
+  }
+
+  async function openUncommittedChange(
+    result: ReturnType<typeof renderSessionCache>["result"],
+    filePath: string = FILE_PATH,
+    overrides: Partial<WorkspaceChangedFile> = {},
+  ): Promise<void> {
+    await act(async () => {
+      await result.current.openChange(makeChangedFile(filePath, overrides));
+    });
+    // 首轮 stat 建立基线。
+    await advance(0);
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetSessionChangeRefreshStateForTests();
+    originalVisibilityDescriptor = Object.getOwnPropertyDescriptor(
+      document,
+      "visibilityState",
+    );
+    windowMocks.focusListeners.clear();
+    windowMocks.isFocused.mockReset();
+    windowMocks.isFocused.mockResolvedValue(true);
+
+    diskStats = new Map();
+    diskDiffs = new Map();
+
+    getProjectWorktreeChangesMock.mockReset();
+    getProjectWorktreeChangesMock.mockResolvedValue({
+      signature: "changes-initial",
+      files: [makeChangedFile(FILE_PATH)],
+    });
+    getProjectWorktreeCommitHistoryMock.mockReset();
+    getProjectWorktreeCommitHistoryMock.mockResolvedValue({
+      signature: "commits-empty",
+      commits: [],
+      isWorktree: false,
+      hasMore: false,
+    });
+    readProjectWorktreeDiffMock.mockReset();
+    readProjectWorktreeDiffMock.mockImplementation(async ({ filePath }) => {
+      const diff = diskDiffs.get(filePath);
+      if (!diff) {
+        throw {
+          code: "AGENT_SESSION_VALIDATION_FAILED",
+          reason: "fileNoUncommittedChanges",
+          message: `no uncommitted diff for ${filePath}`,
+        };
+      }
+      return diff;
+    });
+    statProjectWorktreeFileMock.mockReset();
+    statProjectWorktreeFileMock.mockImplementation(async ({ filePath }) => {
+      const stat = diskStats.get(filePath);
+      if (!stat) {
+        throw {
+          code: "AGENT_SESSION_VALIDATION_FAILED",
+          reason: "workspaceFileReadFailed",
+          message: `cannot stat ${filePath}`,
+        };
+      }
+      return {
+        filePath,
+        sizeBytes: stat.sizeBytes,
+        modifiedAt: stat.modifiedAt,
+      };
+    });
+  });
+
+  afterEach(() => {
+    if (originalVisibilityDescriptor) {
+      Object.defineProperty(
+        document,
+        "visibilityState",
+        originalVisibilityDescriptor,
+      );
+    } else {
+      delete (document as { visibilityState?: DocumentVisibilityState })
+        .visibilityState;
+    }
+    vi.useRealTimers();
+  });
+
+  it("AC-5 未提交单文件变更在侧栏关闭与打开时均按 3000ms 检测磁盘签名并静默更新 changeTab.diff", async () => {
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, makeDiff(FILE_PATH));
+
+    const { result, rerender } = renderSessionCache({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+
+    await openUncommittedChange(result, FILE_PATH);
+
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 1,
+      filePath: FILE_PATH,
+    });
+    expect(statProjectWorktreeFileMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      "workspacePath",
+    );
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+
+    const updatedDiffV2 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const value = 2;\n",
+    });
+    const pendingDiffV2 = deferred<WorkspaceDiffContent>();
+    diskStats.set(FILE_PATH, { sizeBytes: 25, modifiedAt: 2 });
+    readProjectWorktreeDiffMock.mockReturnValueOnce(pendingDiffV2.promise);
+    statProjectWorktreeFileMock.mockClear();
+    readProjectWorktreeDiffMock.mockClear();
+
+    await advance(2999);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    await advance(1);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 1,
+      filePath: FILE_PATH,
+    });
+    // 后台刷新在途时保持静默，不闪加载态。
+    expect(result.current.changeTab?.mode).toBe("file");
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.isLoading).toBe(false);
+    }
+
+    await act(async () => {
+      pendingDiffV2.resolve(updatedDiffV2);
+      await pendingDiffV2.promise;
+    });
+    await settle();
+
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(updatedDiffV2);
+      expect(result.current.changeTab.isLoading).toBe(false);
+    }
+
+    // 侧栏打开时同样按 3000ms 静默刷新。
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: true,
+      isWorkspaceVisible: true,
+    });
+    const updatedDiffV3 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const value = 3;\n",
+    });
+    diskStats.set(FILE_PATH, { sizeBytes: 26, modifiedAt: 3 });
+    diskDiffs.set(FILE_PATH, updatedDiffV3);
+    statProjectWorktreeFileMock.mockClear();
+    readProjectWorktreeDiffMock.mockClear();
+
+    await advance(3000);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(updatedDiffV3);
+      expect(result.current.changeTab.isLoading).toBe(false);
+    }
+  });
+
+  it("AC-5 签名未变时不调用 readProjectWorktreeDiff 且不替换 changeTab.diff 引用", async () => {
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, makeDiff(FILE_PATH));
+
+    const { result } = renderSessionCache();
+    await openUncommittedChange(result, FILE_PATH);
+
+    const diffBefore =
+      result.current.changeTab?.mode === "file"
+        ? result.current.changeTab.diff
+        : null;
+    expect(diffBefore).not.toBeNull();
+
+    readProjectWorktreeDiffMock.mockClear();
+    await advance(3000);
+
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(2);
+    expect(readProjectWorktreeDiffMock).not.toHaveBeenCalled();
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toBe(diffBefore);
+    }
+  });
+
+  it("AC-5 反例：已提交单文件变更与多文件提交变更推进 30000ms 均不调用 stat 与 readDiff", async () => {
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, makeDiff(FILE_PATH));
+
+    const { result } = renderSessionCache({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: true,
+      isWorkspaceVisible: true,
+    });
+
+    await act(async () => {
+      await result.current.openCommittedChange("abc1234", {
+        filePath: FILE_PATH,
+        oldPath: null,
+        fileName: "app.ts",
+        kind: "modified",
+        status: "M",
+      });
+    });
+    await settle();
+
+    statProjectWorktreeFileMock.mockClear();
+    readProjectWorktreeDiffMock.mockClear();
+    await advance(30_000);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+    expect(readProjectWorktreeDiffMock).not.toHaveBeenCalled();
+
+    const commit: WorkspaceCommitRecord = {
+      hash: "abc123456789",
+      shortHash: "abc1234",
+      message: "feat: multi diff",
+      authorName: "dev",
+      committedAt: 1,
+      files: [
+        {
+          filePath: FILE_PATH,
+          oldPath: null,
+          fileName: "app.ts",
+          kind: "modified",
+          status: "M",
+        },
+      ],
+      isPushed: false,
+      isCreatedInWorktree: false,
+    };
+
+    for (const mode of ["details", "summary"] as const) {
+      await act(async () => {
+        result.current.openCommitChanges(commit, mode);
+      });
+      await settle();
+
+      statProjectWorktreeFileMock.mockClear();
+      readProjectWorktreeDiffMock.mockClear();
+      await advance(30_000);
+      expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+      expect(readProjectWorktreeDiffMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("AC-6 切到其它 workspace Tab 时暂停检测，切回按 3000ms 去抖补检", async () => {
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, makeDiff(FILE_PATH));
+
+    const { result } = renderSessionCache();
+    await openUncommittedChange(result, FILE_PATH);
+
+    for (const tab of ["session", "file", "terminal:1", "browser:1"] as const) {
+      act(() => {
+        result.current.selectWorkspaceTab(tab);
+      });
+      statProjectWorktreeFileMock.mockClear();
+      await advance(30_000);
+      expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+      act(() => {
+        result.current.selectWorkspaceTab("changes");
+      });
+      await advance(0);
+      expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    }
+
+    // 切走不足 3000ms 后切回：等待剩余时间才检测。
+    act(() => {
+      result.current.selectWorkspaceTab("session");
+    });
+    statProjectWorktreeFileMock.mockClear();
+    await advance(1500);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.selectWorkspaceTab("changes");
+    });
+    await advance(0);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    await advance(1499);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    await advance(1);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-6 isWorkspaceVisible 为 false、窗口失焦或文档隐藏时暂停检测，恢复可见按去抖补检", async () => {
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, makeDiff(FILE_PATH));
+
+    const { result, rerender } = renderSessionCache({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    await openUncommittedChange(result, FILE_PATH);
+
+    // 工作区不可见 1500ms -> 恢复后等剩余 1500ms。
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: false,
+    });
+    statProjectWorktreeFileMock.mockClear();
+    await advance(1500);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    await advance(0);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+    await advance(1499);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+    await advance(1);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+
+    // 窗口失焦 30000ms -> 暂停，重新聚焦立即检测。
+    setWindowFocused(false);
+    statProjectWorktreeFileMock.mockClear();
+    await advance(30_000);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    setWindowFocused(true);
+    await advance(0);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+
+    // 文档隐藏 30000ms -> 暂停，恢复可见立即检测。
+    setDocumentVisibility("hidden");
+    statProjectWorktreeFileMock.mockClear();
+    await advance(30_000);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    setDocumentVisibility("visible");
+    await advance(0);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("AC-6 不同 sessionId 的同路径检测状态互不串用", async () => {
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, makeDiff(FILE_PATH));
+
+    const { result, rerender } = renderSessionCache({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    await openUncommittedChange(result, FILE_PATH);
+    expect(statProjectWorktreeFileMock).toHaveBeenLastCalledWith({
+      projectId: 1,
+      sessionId: 1,
+      filePath: FILE_PATH,
+    });
+
+    await advance(1000);
+    rerender({
+      projectId: 1,
+      sessionId: 2,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    await openUncommittedChange(result, FILE_PATH);
+    expect(statProjectWorktreeFileMock).toHaveBeenLastCalledWith({
+      projectId: 1,
+      sessionId: 2,
+      filePath: FILE_PATH,
+    });
+
+    // 切回 session 1：距上次检测已过去 1000ms，等待剩余 2000ms。
+    statProjectWorktreeFileMock.mockClear();
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    await advance(0);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    await advance(1999);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    await advance(1);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 1,
+      filePath: FILE_PATH,
+    });
+  });
+
+  it("AC-6 同一路径检测在途时不叠加并发 stat 或 readDiff 请求", async () => {
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, makeDiff(FILE_PATH));
+
+    const { result, rerender } = renderSessionCache();
+    await openUncommittedChange(result, FILE_PATH);
+
+    const pendingStat = deferred<{
+      filePath: string;
+      sizeBytes: number;
+      modifiedAt: number;
+    }>();
+    statProjectWorktreeFileMock.mockClear();
+    statProjectWorktreeFileMock.mockReturnValueOnce(pendingStat.promise);
+
+    await advance(3000);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+
+    // 在途期间推进超过 3000ms 并反复切回：不叠加第二个并发 stat。
+    await advance(9000);
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: false,
+    });
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    await advance(0);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      pendingStat.resolve({
+        filePath: FILE_PATH,
+        sizeBytes: 24,
+        modifiedAt: 1,
+      });
+      await pendingStat.promise;
+    });
+    await settle();
+  });
+
+  it("AC-7 readProjectWorktreeDiff 在途时切走 Tab / 隐藏 / 失焦 / 卸载，不提交新签名也不落地旧响应，恢复后重新检测并交付最新 diff", async () => {
+    const initialDiff = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 1;\n",
+    });
+    diskStats.set(FILE_PATH, { sizeBytes: 20, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, initialDiff);
+
+    const { result, rerender, unmount } = renderSessionCache({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    await openUncommittedChange(result, FILE_PATH);
+
+    // 场景 1：readDiff 在途时切走 Tab
+    const staleDiff1 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 'stale-tab';\n",
+    });
+    const latestDiff1 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 'latest-tab';\n",
+    });
+    const pending1 = deferred<WorkspaceDiffContent>();
+    diskStats.set(FILE_PATH, { sizeBytes: 21, modifiedAt: 2 });
+    diskDiffs.set(FILE_PATH, latestDiff1);
+    readProjectWorktreeDiffMock.mockClear();
+    readProjectWorktreeDiffMock.mockReturnValueOnce(pending1.promise);
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      result.current.selectWorkspaceTab("session");
+    });
+    await act(async () => {
+      pending1.resolve(staleDiff1);
+      await pending1.promise;
+    });
+    await settle();
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(initialDiff);
+    }
+
+    act(() => {
+      result.current.selectWorkspaceTab("changes");
+    });
+    await advance(0);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(2);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(latestDiff1);
+    }
+
+    // 场景 2：readDiff 在途时文档隐藏
+    const staleDiff2 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 'stale-hidden';\n",
+    });
+    const latestDiff2 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 'latest-hidden';\n",
+    });
+    const pending2 = deferred<WorkspaceDiffContent>();
+    diskStats.set(FILE_PATH, { sizeBytes: 22, modifiedAt: 3 });
+    diskDiffs.set(FILE_PATH, latestDiff2);
+    readProjectWorktreeDiffMock.mockClear();
+    readProjectWorktreeDiffMock.mockReturnValueOnce(pending2.promise);
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+
+    setDocumentVisibility("hidden");
+    await act(async () => {
+      pending2.resolve(staleDiff2);
+      await pending2.promise;
+    });
+    await settle();
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(latestDiff1);
+    }
+
+    setDocumentVisibility("visible");
+    await advance(0);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(2);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(latestDiff2);
+    }
+
+    // 场景 3：readDiff 在途时窗口失焦
+    const staleDiff3 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 'stale-blur';\n",
+    });
+    const latestDiff3 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 'latest-blur';\n",
+    });
+    const pending3 = deferred<WorkspaceDiffContent>();
+    diskStats.set(FILE_PATH, { sizeBytes: 23, modifiedAt: 4 });
+    diskDiffs.set(FILE_PATH, latestDiff3);
+    readProjectWorktreeDiffMock.mockClear();
+    readProjectWorktreeDiffMock.mockReturnValueOnce(pending3.promise);
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+
+    setWindowFocused(false);
+    await act(async () => {
+      pending3.resolve(staleDiff3);
+      await pending3.promise;
+    });
+    await settle();
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(latestDiff2);
+    }
+
+    setWindowFocused(true);
+    await advance(0);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(2);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(latestDiff3);
+    }
+
+    // 场景 4：readDiff 在途时工作区变为不可见，恢复可见后重新检测并交付最新 diff
+    const staleDiff4 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 'stale-invisible';\n",
+    });
+    const latestDiff4 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 'latest-invisible';\n",
+    });
+    const pending4 = deferred<WorkspaceDiffContent>();
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 5 });
+    diskDiffs.set(FILE_PATH, latestDiff4);
+    readProjectWorktreeDiffMock.mockClear();
+    readProjectWorktreeDiffMock.mockReturnValueOnce(pending4.promise);
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: false,
+    });
+    await act(async () => {
+      pending4.resolve(staleDiff4);
+      await pending4.promise;
+    });
+    await settle();
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(latestDiff3);
+    }
+
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    await advance(0);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(2);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(latestDiff4);
+    }
+
+    // 场景 5：readDiff 在途时卸载，重新挂载后重新检测并交付最新 diff
+    const staleDiff5 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 'stale-unmount';\n",
+    });
+    const latestDiff5 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 'latest-unmount';\n",
+    });
+    const pending5 = deferred<WorkspaceDiffContent>();
+    diskStats.set(FILE_PATH, { sizeBytes: 25, modifiedAt: 6 });
+    diskDiffs.set(FILE_PATH, latestDiff5);
+    readProjectWorktreeDiffMock.mockClear();
+    readProjectWorktreeDiffMock.mockReturnValueOnce(pending5.promise);
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await act(async () => {
+      pending5.resolve(staleDiff5);
+      await pending5.promise;
+    });
+    await settle();
+
+    const remounted = renderSessionCache({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    await advance(0);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(2);
+    if (remounted.result.current.changeTab?.mode === "file") {
+      expect(remounted.result.current.changeTab.diff).toEqual(latestDiff5);
+    }
+
+    // 场景 6：readDiff 在途失活后抛出非临时错误，也不得写入 errorMessage 或污染状态
+    const latestDiff6 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const v = 'latest-after-rejected-stale';\n",
+    });
+    const pending6 = deferred<WorkspaceDiffContent>();
+    diskStats.set(FILE_PATH, { sizeBytes: 26, modifiedAt: 7 });
+    diskDiffs.set(FILE_PATH, latestDiff6);
+    readProjectWorktreeDiffMock.mockClear();
+    readProjectWorktreeDiffMock.mockReturnValueOnce(pending6.promise);
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      remounted.result.current.selectWorkspaceTab("session");
+    });
+    await act(async () => {
+      pending6.reject({
+        code: "AGENT_SESSION_VALIDATION_FAILED",
+        reason: "fileNoUncommittedChanges",
+        message: "stale failure",
+      });
+      await pending6.promise.catch(() => undefined);
+    });
+    await settle();
+    if (remounted.result.current.changeTab?.mode === "file") {
+      expect(remounted.result.current.changeTab.diff).toEqual(latestDiff5);
+      expect(remounted.result.current.changeTab.errorMessage).toBeNull();
+    }
+
+    act(() => {
+      remounted.result.current.selectWorkspaceTab("changes");
+    });
+    await advance(0);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(2);
+    if (remounted.result.current.changeTab?.mode === "file") {
+      expect(remounted.result.current.changeTab.diff).toEqual(latestDiff6);
+      expect(remounted.result.current.changeTab.errorMessage).toBeNull();
+    }
+  });
+
+  it("AC-8 已跟踪文件在磁盘被删时静默刷新为 deleted diff，不进入错误态", async () => {
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, makeDiff(FILE_PATH));
+
+    const { result } = renderSessionCache();
+    await openUncommittedChange(result, FILE_PATH);
+
+    const deletedDiff = makeDiff(FILE_PATH, {
+      kind: "deleted",
+      modifiedContent: "",
+    });
+    diskStats.delete(FILE_PATH);
+    diskDiffs.set(FILE_PATH, deletedDiff);
+    readProjectWorktreeDiffMock.mockClear();
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+    expect(result.current.changeTab?.mode).toBe("file");
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(deletedDiff);
+      expect(result.current.changeTab.errorMessage).toBeNull();
+      expect(result.current.changeTab.isLoading).toBe(false);
+    }
+
+    // 后续仍为删除状态（基线已是 "missing"）：不重复读 diff。
+    readProjectWorktreeDiffMock.mockClear();
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).not.toHaveBeenCalled();
+  });
+
+  it("AC-8 初始打开 deleted 文件时首轮 stat 失败仅立 missing 基线不重复读 diff，重新创建后自动刷新", async () => {
+    const initialDeletedDiff = makeDiff(FILE_PATH, {
+      kind: "deleted",
+      modifiedContent: "",
+    });
+    // 文件在磁盘上不存在
+    diskDiffs.set(FILE_PATH, initialDeletedDiff);
+
+    const { result } = renderSessionCache();
+    await openUncommittedChange(result, FILE_PATH, {
+      kind: "deleted",
+      status: "D",
+    });
+
+    // openChange 读一次，首轮 stat 失败仅立 "missing" 基线，不重复读 diff。
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+
+    readProjectWorktreeDiffMock.mockClear();
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).not.toHaveBeenCalled();
+
+    // 文件在磁盘重新创建后自动刷新。
+    const recreatedDiff = makeDiff(FILE_PATH, {
+      kind: "modified",
+      modifiedContent: "export const recreated = true;\n",
+    });
+    diskStats.set(FILE_PATH, { sizeBytes: 31, modifiedAt: 9 });
+    diskDiffs.set(FILE_PATH, recreatedDiff);
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(recreatedDiff);
+      expect(result.current.changeTab.errorMessage).toBeNull();
+      expect(result.current.changeTab.isLoading).toBe(false);
+    }
+  });
+
+  it("AC-8 磁盘还原或未跟踪删除导致 fileNoUncommittedChanges 时清空 diff 并写错误态，再次修改后自动静默恢复", async () => {
+    diskStats.set(OTHER_FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(OTHER_FILE_PATH, makeDiff(OTHER_FILE_PATH));
+
+    const { result } = renderSessionCache();
+    await openUncommittedChange(result, OTHER_FILE_PATH);
+
+    // 模拟磁盘还原导致签名变化，readProjectWorktreeDiff 抛出 fileNoUncommittedChanges。
+    diskStats.set(OTHER_FILE_PATH, { sizeBytes: 20, modifiedAt: 2 });
+    diskDiffs.delete(OTHER_FILE_PATH);
+    readProjectWorktreeDiffMock.mockClear();
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toBeNull();
+      expect(result.current.changeTab.isLoading).toBe(false);
+      expect(result.current.changeTab.errorMessage).toBe(
+        "File has no uncommitted changes.",
+      );
+    }
+
+    // 未再变化时不重复读 diff。
+    readProjectWorktreeDiffMock.mockClear();
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).not.toHaveBeenCalled();
+
+    // 之后磁盘再次修改并重新产生未提交变更 -> 自动静默读回新 diff 并清空 errorMessage。
+    const recoveredDiff = makeDiff(OTHER_FILE_PATH, {
+      modifiedContent: "export const recovered = true;\n",
+    });
+    diskStats.set(OTHER_FILE_PATH, { sizeBytes: 31, modifiedAt: 3 });
+    diskDiffs.set(OTHER_FILE_PATH, recoveredDiff);
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(recoveredDiff);
+      expect(result.current.changeTab.errorMessage).toBeNull();
+      expect(result.current.changeTab.isLoading).toBe(false);
+    }
+  });
+
+  it("AC-8 git commit 使 cache.changes 不再含该路径（磁盘签名未变）时识别变更消失，重新出现在 cache.changes 时自动恢复", async () => {
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, makeDiff(FILE_PATH));
+
+    const { result } = renderSessionCache({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: true,
+      isWorkspaceVisible: true,
+    });
+    // 确保侧栏未提交变更列表已加载（hasChangesDisplay = true, changesPresence = "present"）。
+    await act(async () => {
+      await result.current.refreshChanges();
+    });
+    await openUncommittedChange(result, FILE_PATH);
+
+    // 模拟 git commit：磁盘 sizeBytes/modifiedAt 完全未变，但 cache.changes 不再含该路径。
+    getProjectWorktreeChangesMock.mockResolvedValue({
+      signature: "changes-after-commit",
+      files: [],
+    });
+    diskDiffs.delete(FILE_PATH);
+    await act(async () => {
+      await result.current.refreshChanges();
+    });
+    readProjectWorktreeDiffMock.mockClear();
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toBeNull();
+      expect(result.current.changeTab.isLoading).toBe(false);
+      expect(result.current.changeTab.errorMessage).toBe(
+        "File has no uncommitted changes.",
+      );
+    }
+
+    // 仍不在变更列表时，下一轮不重复刷 readProjectWorktreeDiff。
+    readProjectWorktreeDiffMock.mockClear();
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).not.toHaveBeenCalled();
+
+    // 模拟文件重新出现在 cache.changes（磁盘签名仍未变，如 git reset HEAD~1）-> 自动恢复。
+    const restoredDiff = makeDiff(FILE_PATH, {
+      modifiedContent: "export const afterReset = 1;\n",
+    });
+    getProjectWorktreeChangesMock.mockResolvedValue({
+      signature: "changes-after-reset",
+      files: [makeChangedFile(FILE_PATH)],
+    });
+    diskDiffs.set(FILE_PATH, restoredDiff);
+    await act(async () => {
+      await result.current.refreshChanges();
+    });
+    readProjectWorktreeDiffMock.mockClear();
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+    expect(result.current.changeTab?.mode).toBe("file");
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(restoredDiff);
+      expect(result.current.changeTab.errorMessage).toBeNull();
+      expect(result.current.changeTab.isLoading).toBe(false);
+    }
+
+    // 恢复成功后 state.hasError 已重置：磁盘签名未变且仍在变更列表时，下一轮仅 stat，不重复读 diff 也不替换引用。
+    const diffAfterRestore =
+      result.current.changeTab?.mode === "file"
+        ? result.current.changeTab.diff
+        : null;
+    expect(diffAfterRestore).not.toBeNull();
+    statProjectWorktreeFileMock.mockClear();
+    readProjectWorktreeDiffMock.mockClear();
+
+    await advance(3000);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(readProjectWorktreeDiffMock).not.toHaveBeenCalled();
+    expect(result.current.changeTab?.mode).toBe("file");
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toBe(diffAfterRestore);
+    }
+  });
+
+  it("AC-8 侧栏变更列表尚未加载时建立 unknown 基线，首次加载返回空列表（unknown -> absent）即触发读 diff 并进入错误态", async () => {
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, makeDiff(FILE_PATH));
+
+    const { result } = renderSessionCache({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    // 不预先调用 refreshChanges()：hasChangesDisplay === false，首轮 stat 建立 changesPresence = "unknown" 基线。
+    expect(getProjectWorktreeChangesMock).not.toHaveBeenCalled();
+    await openUncommittedChange(result, FILE_PATH);
+
+    // 磁盘 stat 保持不变，清空 diskDiffs，随后加载侧栏变更列表返回 files: []（unknown -> absent）。
+    diskDiffs.delete(FILE_PATH);
+    getProjectWorktreeChangesMock.mockResolvedValue({
+      signature: "changes-empty-after-unknown",
+      files: [],
+    });
+    await act(async () => {
+      await result.current.refreshChanges();
+    });
+    readProjectWorktreeDiffMock.mockClear();
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+    expect(result.current.changeTab?.mode).toBe("file");
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toBeNull();
+      expect(result.current.changeTab.isLoading).toBe(false);
+      expect(result.current.changeTab.errorMessage).toBe(
+        "File has no uncommitted changes.",
+      );
+    }
+  });
+
+  it("AC-8 临时句柄耗尽错误在 stat 与 readProjectWorktreeDiff 两条路径上均保留旧 diff 并于下一轮重试恢复", async () => {
+    const initialDiff = makeDiff(FILE_PATH, {
+      modifiedContent: "export const value = 1;\n",
+    });
+    diskStats.set(FILE_PATH, { sizeBytes: 24, modifiedAt: 1 });
+    diskDiffs.set(FILE_PATH, initialDiff);
+
+    const { result } = renderSessionCache();
+    await openUncommittedChange(result, FILE_PATH);
+
+    // 路径 1：stat 遇到 codeWorkspaceReadFailed（临时句柄耗尽）
+    statProjectWorktreeFileMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      reason: "codeWorkspaceReadFailed",
+      message: "代码工作区读取失败。",
+    });
+    readProjectWorktreeDiffMock.mockClear();
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).not.toHaveBeenCalled();
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toBe(initialDiff);
+      expect(result.current.changeTab.errorMessage).toBeNull();
+      expect(result.current.changeTab.isLoading).toBe(false);
+    }
+
+    // 下一轮 stat 恢复且签名已变化 -> 正常读回新 diff
+    const updatedDiffV2 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const value = 2;\n",
+    });
+    diskStats.set(FILE_PATH, { sizeBytes: 25, modifiedAt: 2 });
+    diskDiffs.set(FILE_PATH, updatedDiffV2);
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(updatedDiffV2);
+      expect(result.current.changeTab.errorMessage).toBeNull();
+    }
+
+    // 路径 2：readProjectWorktreeDiff 遇到 Cause 含 "Too many open files"
+    const updatedDiffV3 = makeDiff(FILE_PATH, {
+      modifiedContent: "export const value = 3;\n",
+    });
+    diskStats.set(FILE_PATH, { sizeBytes: 26, modifiedAt: 3 });
+    diskDiffs.set(FILE_PATH, updatedDiffV3);
+    readProjectWorktreeDiffMock.mockClear();
+    readProjectWorktreeDiffMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "diff failed",
+      details: [
+        {
+          "@type": "Cause",
+          message:
+            "git command failed for git diff: Too many open files (os error 24)",
+        },
+      ],
+    });
+
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(1);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(updatedDiffV2);
+      expect(result.current.changeTab.errorMessage).toBeNull();
+      expect(result.current.changeTab.isLoading).toBe(false);
+    }
+
+    // 下一轮即使磁盘签名不再变化，因上轮未推进签名仍会重试并恢复到 updatedDiffV3。
+    await advance(3000);
+    expect(readProjectWorktreeDiffMock).toHaveBeenCalledTimes(2);
+    if (result.current.changeTab?.mode === "file") {
+      expect(result.current.changeTab.diff).toEqual(updatedDiffV3);
+      expect(result.current.changeTab.errorMessage).toBeNull();
+      expect(result.current.changeTab.isLoading).toBe(false);
+    }
   });
 });

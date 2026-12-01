@@ -68,6 +68,7 @@ import { DiffViewer } from "../../../shared/workspace/diff-viewer";
 import type {
   WorkspaceChangeKind,
   WorkspaceDiffContent,
+  WorkspacePreviewKind,
 } from "../../../shared/workspace/workspace-commands";
 import { switchAgentSessionDisplayMode } from "../agent-session-commands";
 
@@ -1021,6 +1022,143 @@ describe("Session single-file diff preview and browser actions", () => {
       screen.queryByRole("button", { name: "Open in browser" }),
     ).not.toBeInTheDocument();
   });
+
+  it("keeps markdown preview active and renders updated markdown content when diff refreshes silently", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      fileDiffTabs({
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        language: "markdown",
+        modifiedContent: "# Initial Heading\n\nInitial body.\n",
+      }),
+    );
+
+    const toggle = screen.getByRole("button", { name: "Markdown preview" });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("heading", { name: "Initial Heading" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-diff-editor")).not.toBeInTheDocument();
+
+    rerender(
+      fileDiffTabs({
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        language: "markdown",
+        modifiedContent: "# Updated Heading\n\nSilently refreshed body.\n",
+      }),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Markdown preview" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("heading", { name: "Updated Heading" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Silently refreshed body.")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Initial Heading" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-diff-editor")).not.toBeInTheDocument();
+  });
+
+  it("exits markdown preview, hides the toggle, and shows the diff when refreshed to deleted", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      fileDiffTabs({
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        language: "markdown",
+        originalContent: "before-deleted-marker",
+        modifiedContent: "# Preview Before Delete\n",
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    expect(
+      screen.getByRole("heading", { name: "Preview Before Delete" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-diff-editor")).not.toBeInTheDocument();
+
+    rerender(
+      fileDiffTabs({
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        kind: "deleted",
+        language: "markdown",
+        originalContent: "before-deleted-marker",
+        modifiedContent: "",
+      }),
+    );
+
+    expect(
+      screen.queryByRole("button", { name: "Markdown preview" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Preview Before Delete" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("monaco-diff-editor")).toBeInTheDocument();
+    expect(screen.getByText("before-deleted-marker")).toBeInTheDocument();
+  });
+
+  it("swaps the modified image Blob URL and revokes the previous URL when an image diff refreshes silently", () => {
+    const revokeSpy = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+    const pngBefore =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const pngAfterV1 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const pngAfterV2 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";
+
+    try {
+      const { rerender } = render(
+        fileDiffTabs({
+          fileName: "pixel.png",
+          filePath: "assets/pixel.png",
+          language: null,
+          isBinary: true,
+          originalContent: "",
+          modifiedContent: "",
+          previewKind: "image",
+          originalPreviewBytesBase64: pngBefore,
+          modifiedPreviewBytesBase64: pngAfterV1,
+        }),
+      );
+
+      const firstAfterSrc = screen
+        .getByRole("img", { name: "After" })
+        .getAttribute("src");
+      expect(firstAfterSrc).toMatch(/^blob:/);
+      expect(revokeSpy).not.toHaveBeenCalled();
+
+      rerender(
+        fileDiffTabs({
+          fileName: "pixel.png",
+          filePath: "assets/pixel.png",
+          language: null,
+          isBinary: true,
+          originalContent: "",
+          modifiedContent: "",
+          previewKind: "image",
+          originalPreviewBytesBase64: pngBefore,
+          modifiedPreviewBytesBase64: pngAfterV2,
+        }),
+      );
+
+      const secondAfterSrc = screen
+        .getByRole("img", { name: "After" })
+        .getAttribute("src");
+      expect(secondAfterSrc).toMatch(/^blob:/);
+      expect(secondAfterSrc).not.toBe(firstAfterSrc);
+      expect(revokeSpy).toHaveBeenCalledWith(firstAfterSrc);
+    } finally {
+      revokeSpy.mockRestore();
+    }
+  });
 });
 
 function rightmostPathControl(pathText: string): Element | undefined {
@@ -1058,6 +1196,9 @@ function fileDiffTabs(options: {
   modifiedContent?: string;
   isBinary?: boolean;
   isTooLarge?: boolean;
+  previewKind?: WorkspacePreviewKind | null;
+  originalPreviewBytesBase64?: string;
+  modifiedPreviewBytesBase64?: string;
   isLoading?: boolean;
   errorMessage?: string | null;
   commitHash?: string | null;
@@ -1100,6 +1241,19 @@ function fileDiffTabs(options: {
           ...(options.isTooLarge === undefined
             ? {}
             : { isTooLarge: options.isTooLarge }),
+          ...(options.previewKind === undefined
+            ? {}
+            : { previewKind: options.previewKind }),
+          ...(options.originalPreviewBytesBase64 === undefined
+            ? {}
+            : {
+                originalPreviewBytesBase64: options.originalPreviewBytesBase64,
+              }),
+          ...(options.modifiedPreviewBytesBase64 === undefined
+            ? {}
+            : {
+                modifiedPreviewBytesBase64: options.modifiedPreviewBytesBase64,
+              }),
         }),
     isLoading: options.isLoading ?? false,
     errorMessage: options.errorMessage ?? null,

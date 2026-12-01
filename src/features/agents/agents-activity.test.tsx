@@ -597,8 +597,8 @@ describe("AgentsActivity", () => {
       const content = await readProjectWorktreeFileMock(input);
       return {
         filePath: input.filePath,
-        sizeBytes: content.sizeBytes,
-        modifiedAt: content.modifiedAt,
+        sizeBytes: content?.sizeBytes ?? 0,
+        modifiedAt: content?.modifiedAt ?? 0,
       };
     });
     closeProjectTerminalMock.mockReset();

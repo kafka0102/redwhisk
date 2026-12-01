@@ -43,6 +43,11 @@ import {
   openWorkspaceFileTab,
   useSessionActiveFileRefresh,
 } from "./session-workspace-file-tab";
+import {
+  resetSessionChangeRefreshStateForTests,
+  useSessionActiveChangeRefresh,
+  type SessionChangePresence,
+} from "./session-workspace-change-tab";
 import type {
   SessionSidePanelTab,
   SessionWorkspaceChangeTab,
@@ -202,6 +207,7 @@ export function clearSessionWorkspaceCacheForTest(): void {
   sessionWorkspaceCacheBySessionId.clear();
   inFlightRequestsBySessionId.clear();
   fileTreeListingSequenceByKey.clear();
+  resetSessionChangeRefreshStateForTests();
 }
 
 const defaultWorkspaceCache = (): SessionWorkspaceCache => ({
@@ -1130,6 +1136,34 @@ export function useSessionWorkspaceCache({
       sessionId != null &&
       currentCache.activeWorkspaceTab === "file" &&
       activeFileTab != null,
+    updateSessionCache,
+    resolveErrorMessage: translateError,
+  });
+
+  const activeUncommittedChangeTab =
+    currentCache.activeWorkspaceTab === "changes" &&
+    isSingleFileChangeTab(currentCache.changeTab) &&
+    currentCache.changeTab.commitHash == null
+      ? currentCache.changeTab
+      : null;
+  const activeChangePresence: SessionChangePresence =
+    activeUncommittedChangeTab == null || !currentCache.hasChangesDisplay
+      ? "unknown"
+      : currentCache.changes.some(
+            (item) => item.filePath === activeUncommittedChangeTab.filePath,
+          )
+        ? "present"
+        : "absent";
+  useSessionActiveChangeRefresh({
+    projectId,
+    sessionId,
+    changeTab: activeUncommittedChangeTab,
+    enabled:
+      isWorkspaceVisible &&
+      sessionId != null &&
+      currentCache.activeWorkspaceTab === "changes" &&
+      activeUncommittedChangeTab != null,
+    changesPresence: activeChangePresence,
     updateSessionCache,
     resolveErrorMessage: translateError,
   });
