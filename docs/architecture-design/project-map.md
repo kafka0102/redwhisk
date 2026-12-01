@@ -18,6 +18,8 @@
 | 项目/全局设置、配置、标签、保存的 skill | `src/features/settings/`            | `features/settings/commands.rs`、`features/settings/agent_skill_commands.rs`、`features/settings/service.rs` | `agent_profiles`、`project_labels`、`saved_agent_skills`                 |
 | 基础 UI、i18n、命令错误和全局样式       | `src/components/ui/`、`src/shared/` | 前端边界；`types/errors.rs` 定义错误契约                                                        | locale JSON、浏览器偏好                                                  |
 
+**Session 页面三栏归属**（`src/features/agents/agents-activity.tsx`）：左栏会话列表（`session-list/`）；主区 `AgentsSessionPane` → `SessionWorkspaceTabs` 承载会话流、终端/浏览器、文件查看器（`SessionFileViewer`）与变更查看器（`SessionChangeDiff` / `MultiDiffViewer`）；右侧栏 `SessionSidePanel`（`isSidePanelOpen` 仅控此栏显隐）承载 Issue、变更列表与文件树导航，不承载文件或变更正文查看器。
+
 ## 分层与依赖方向
 
 ```text

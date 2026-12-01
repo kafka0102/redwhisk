@@ -300,7 +300,7 @@ RedWhisk 是本地桌面开发工具，不是 SaaS 管理后台或营销页面�
 
 - **跨层能力用单一稳定对象透传**：`SessionFileLinks` 由 `AgentSessionView` 用 `useMemo` / `useCallback` 一次组装后下传。这条链上的 `AgentSessionView` / `AgentMessageStreamView` / `AgentMessageCards` 都是 `memo` 且常驻实例池，每次渲染新建对象会让流式消息整体重渲染。
 - **每 session 绑定只做一次**：`workspaceCache.openFilePathForSession` 与会话无关、身份稳定；绑定 `sessionId` 的位置固定在 `AgentSessionView`。
-- **文本里的路径分类是纯函数**：`message-stream/session-file-links.ts`（链接三态与相对化）、`inline-code-kind.ts`（行内代码语法判定）、`use-workspace-file-existence.ts`（存在性探测，只在 effect 发 IPC）。文件可点一律走侧栏 `SessionFileViewer`，不走浏览器新标签或编辑器 URI。
+- **文本里的路径分类是纯函数**：`message-stream/session-file-links.ts`（链接三态与相对化）、`inline-code-kind.ts`（行内代码语法判定）、`use-workspace-file-existence.ts`（存在性探测，只在 effect 发 IPC）。文件可点一律走工作区 Tab `SessionFileViewer`，不走浏览器新标签或编辑器 URI。
 - 消息文本是不可信 Markdown：无法解析的链接渲染原文、不透出原始指令；不在前端解析符号链接。
 
 ## 完成回看
