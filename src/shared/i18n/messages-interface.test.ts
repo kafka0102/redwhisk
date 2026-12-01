@@ -45,9 +45,42 @@ function extractInterfaceKeys(source: string): string[] {
   return keys;
 }
 
-const interfaceKeys = extractInterfaceKeys(
-  readFileSync(resolve(process.cwd(), "src/shared/i18n/messages.ts"), "utf8"),
-);
+function extractNamedInterfaceKeys(
+  source: string,
+  interfaceName: string,
+  namespace: string,
+): string[] {
+  const start = source.indexOf(`export interface ${interfaceName} {`);
+  if (start < 0) {
+    throw new Error(`未找到 ${interfaceName} 接口`);
+  }
+
+  const keys: string[] = [];
+  for (const line of source.slice(start).split("\n").slice(1)) {
+    if (line === "}") {
+      break;
+    }
+    const member = /^ {2}([A-Za-z0-9_]+):/.exec(line);
+    if (member) {
+      keys.push(`${namespace}.${member[1]}`);
+    }
+  }
+  return keys;
+}
+
+const interfaceKeys = [
+  ...extractInterfaceKeys(
+    readFileSync(resolve(process.cwd(), "src/shared/i18n/messages.ts"), "utf8"),
+  ),
+  ...extractNamedInterfaceKeys(
+    readFileSync(
+      resolve(process.cwd(), "src/shared/i18n/messages-agents.ts"),
+      "utf8",
+    ),
+    "AgentsFeatureMessages",
+    "agentsFeature",
+  ),
+];
 
 describe("I18nMessages 存量接口", () => {
   it("解析结果覆盖接口全部分命名空间", () => {

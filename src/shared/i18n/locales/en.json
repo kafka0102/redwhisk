@@ -1082,7 +1082,30 @@
     "externalFileConflictTitle": "File Changed on Disk",
     "externalFileConflictMessage": "{{fileName}} has changed on disk. What do you want to do?",
     "externalFileConflictUseDisk": "Use Disk Version",
-    "externalFileConflictKeepLocal": "Keep Local Version"
+    "externalFileConflictKeepLocal": "Keep Local Version",
+    "newSessionButton": "New session",
+    "noEnabledAgentTitle": "No enabled agent available",
+    "noEnabledAgentMessage": "No enabled agent profile is available. Please add or enable an agent in Settings.",
+    "goToSettings": "Open Settings",
+    "createSessionTitle": "New Standalone Session",
+    "createSessionClose": "Close new session dialog",
+    "createSessionAgentLabel": "Agent",
+    "createSessionAgentPlaceholder": "Select agent",
+    "createSessionModelLabel": "Model",
+    "createSessionWorkspaceLabel": "Working directory",
+    "createSessionWorkspaceCurrentBranch": "Current branch",
+    "createSessionWorkspaceWorktree": "Worktree",
+    "createSessionBaseBranchLabel": "Base branch",
+    "createSessionWorktreeHint": "Creates a dedicated session worktree and branch from the selected base branch.",
+    "createSessionCancel": "Cancel",
+    "createSessionSubmit": "Start session",
+    "createSessionSubmitting": "Starting...",
+    "createSessionScopeProject": "Project",
+    "createSessionScopeGlobal": "Global",
+    "createSessionModeJson": "JSON",
+    "createSessionModeTui": "TUI",
+    "createSessionLoadingAgents": "Loading agent profiles...",
+    "createSessionStatusLabel": "New session status"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {
@@ -1589,5 +1612,26 @@
       "bundledRuntimeUnavailable": "RedWhisk's built-in TS/JS language runtime is missing or incomplete. Reinstalling RedWhisk should fix it.",
       "spawnFailed": "TS/JS language intelligence failed to start."
     }
+  },
+  "agentModels": {
+    "selectModel": "Select model",
+    "searchPlaceholder": "Search model ID...",
+    "searchAriaLabel": "Search models",
+    "refresh": "Refresh models",
+    "filterAll": "All",
+    "filterFree": "Free only",
+    "filterPaid": "Paid",
+    "costFree": "Free",
+    "costPaid": "Paid",
+    "defaultBadge": "Default",
+    "empty": "No models available",
+    "noMatches": "No matching models",
+    "loading": "Loading models...",
+    "loadFailed": "Failed to load models: {{message}}",
+    "customInputPlaceholder": "Enter custom model ID",
+    "customInputAriaLabel": "Custom model ID",
+    "applyCustomModel": "Apply",
+    "defaultOption": "{{modelId}} (default)",
+    "modelPlaceholder": "Default (follow agent config)"
   }
 }

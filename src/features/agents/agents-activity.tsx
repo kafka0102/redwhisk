@@ -53,6 +53,11 @@ import {
   getSessionReturnState,
   setSessionReturnState,
 } from "./session-pane/session-return-cache";
+import { SessionCreateDialog } from "./session-create/session-create-dialog";
+import {
+  listVisibleEnabledAgentProfiles,
+  type LaunchAgentProfile,
+} from "./session-create/standalone-session-commands";
 
 // 实例池上限：与 use-agent-message-stream.ts 的 MAX_CACHED_SESSIONS 对齐，
 // 保证常驻 AgentSessionView 实例数量与消息流 state 缓存淘汰粒度一致。
@@ -61,15 +66,19 @@ const MAX_CACHED_SESSION_VIEWS = 5;
 interface AgentsActivityProps {
   activeSessionId: number | null;
   onOpenIssue?: (request: IssueOpenRequest) => void;
+  onOpenProjectSettings?: () => void;
   onSelectSession?: (sessionId: number) => void;
   projectId: number;
+  worktreeSetupCommand?: string;
 }
 
 export function AgentsActivity({
   activeSessionId,
   onOpenIssue,
+  onOpenProjectSettings,
   onSelectSession,
   projectId,
+  worktreeSetupCommand = "",
 }: AgentsActivityProps) {
   const { locale, messages, t } = useI18n();
   const { confirm, confirmationDialog } = useConfirmDialog();
@@ -86,6 +95,12 @@ export function AgentsActivity({
   const [isRenamingSessionTitle, setIsRenamingSessionTitle] = useState(false);
   const [isSessionSidePanelOpen, setIsSessionSidePanelOpen] = useState(false);
   const [isTransitionMenuOpen, setIsTransitionMenuOpen] = useState(false);
+  const [createDialogProfiles, setCreateDialogProfiles] = useState<
+    LaunchAgentProfile[] | null
+  >(null);
+  const [isCheckingCreateProfiles, setIsCheckingCreateProfiles] =
+    useState(false);
+  const isCheckingCreateProfilesRef = useRef(false);
   // 分离allSessions和visibleSessions，优化性能
   const [allSessions, setAllSessions] = useState<AgentSessionListItem[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(
@@ -436,6 +451,41 @@ export function AgentsActivity({
     }
   }
 
+  async function handleOpenCreateSession() {
+    if (isCheckingCreateProfilesRef.current) {
+      return;
+    }
+
+    isCheckingCreateProfilesRef.current = true;
+    setIsCheckingCreateProfiles(true);
+    try {
+      const profiles = await listVisibleEnabledAgentProfiles(projectId);
+      if (profiles.length === 0) {
+        const shouldOpenSettings = await confirm({
+          title: t("agentsFeature.noEnabledAgentTitle"),
+          message: t("agentsFeature.noEnabledAgentMessage"),
+          confirmLabel: t("agentsFeature.goToSettings"),
+        });
+        if (shouldOpenSettings) {
+          onOpenProjectSettings?.();
+        }
+        return;
+      }
+      setCreateDialogProfiles(profiles);
+    } catch (error) {
+      showCommandErrorAlert(error);
+    } finally {
+      isCheckingCreateProfilesRef.current = false;
+      setIsCheckingCreateProfiles(false);
+    }
+  }
+
+  async function handleStandaloneSessionCreated(sessionId: number) {
+    await refreshSessions();
+    setSelectedSessionId(sessionId);
+    onSelectSession?.(sessionId);
+  }
+
   return (
     <main
       className="activity-surface activity-surface--agents"
@@ -448,7 +498,11 @@ export function AgentsActivity({
     >
       <AgentsSessionList
         errorMessage={errorMessage}
+        isCreateDisabled={isCheckingCreateProfiles}
         isLoading={isLoading}
+        onCreateSession={() => {
+          void handleOpenCreateSession();
+        }}
         onSelectSession={handleSelectSession}
         selectedSessionId={selectedSession?.sessionId ?? null}
         sessions={visibleSessions}
@@ -630,6 +684,16 @@ export function AgentsActivity({
         onConfirm={handleConfirmMergePrompt}
         messages={messages}
       />
+      {createDialogProfiles ? (
+        <SessionCreateDialog
+          open
+          projectId={projectId}
+          initialProfiles={createDialogProfiles}
+          worktreeSetupCommand={worktreeSetupCommand}
+          onClose={() => setCreateDialogProfiles(null)}
+          onCreated={handleStandaloneSessionCreated}
+        />
+      ) : null}
       {alertDialog}
       {confirmationDialog}
     </main>

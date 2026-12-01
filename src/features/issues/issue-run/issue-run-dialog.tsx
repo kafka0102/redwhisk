@@ -522,6 +522,7 @@ export function IssueRunDialog({
               error={runAgentModel.error}
               disabled={isStarting}
               onSelectModel={runAgentModel.selectModel}
+              onRefresh={runAgentModel.refreshModels}
             />
 
             <div className="grid gap-1.5">

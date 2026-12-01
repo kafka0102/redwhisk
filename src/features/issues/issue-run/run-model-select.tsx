@@ -6,12 +6,11 @@ import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
-  SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { AgentModelCombobox } from "../../../shared/agent-models/agent-model-combobox";
 import { useI18n } from "../../../shared/i18n/i18n";
-import { modelWireLabel } from "../../agents/agent-model-utils";
 import type { AgentModel } from "../../agents/agent-stream-types";
 
 interface RunModelSelectProps {
@@ -22,6 +21,7 @@ interface RunModelSelectProps {
   error: string | null;
   disabled: boolean;
   onSelectModel: (modelId: string) => void;
+  onRefresh?: () => void;
 }
 
 export function RunModelSelect({
@@ -32,6 +32,7 @@ export function RunModelSelect({
   error,
   disabled,
   onSelectModel,
+  onRefresh,
 }: RunModelSelectProps) {
   const { messages } = useI18n();
 
@@ -70,11 +71,6 @@ export function RunModelSelect({
     return null;
   }
 
-  const selectedModel = models.find(
-    (model) => model.modelId === selectedModelId,
-  );
-  const selectedLabel = modelWireLabel(selectedModel, selectedModelId) ?? "";
-
   return (
     <div className="grid gap-1.5">
       <Label
@@ -83,30 +79,19 @@ export function RunModelSelect({
       >
         {messages.agentsFeature.selectModel}
       </Label>
-      <Select
-        value={selectedModelId ?? ""}
-        onValueChange={(value) => {
-          if (typeof value === "string" && value !== "") {
-            onSelectModel(value);
-          }
-        }}
+      <AgentModelCombobox
+        id="run-agent-model"
+        ariaLabel={messages.agentsFeature.selectModel}
+        models={models}
+        value={selectedModelId}
+        onChange={onSelectModel}
+        onRefresh={onRefresh}
+        loading={isLoading}
+        error={error}
+        isReadOnly={isReadOnly}
         disabled={disabled}
-      >
-        <SelectTrigger
-          id="run-agent-model"
-          aria-label={messages.agentsFeature.selectModel}
-          className="w-full"
-        >
-          <span data-slot="select-value">{selectedLabel}</span>
-        </SelectTrigger>
-        <SelectContent>
-          {models.map((model) => (
-            <SelectItem key={model.modelId} value={model.modelId}>
-              {modelWireLabel(model, model.modelId)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        allowCustomInput={false}
+      />
     </div>
   );
 }

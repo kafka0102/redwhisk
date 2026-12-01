@@ -1082,7 +1082,30 @@
     "externalFileConflictTitle": "磁盘文件已更改",
     "externalFileConflictMessage": "磁盘上的 {{fileName}} 已更改。你想怎么做？",
     "externalFileConflictUseDisk": "用磁盘版",
-    "externalFileConflictKeepLocal": "保留本地版"
+    "externalFileConflictKeepLocal": "保留本地版",
+    "newSessionButton": "新建会话",
+    "noEnabledAgentTitle": "没有可用的智能体",
+    "noEnabledAgentMessage": "当前没有已启用的智能体配置，请先在设置中添加或启用智能体。",
+    "goToSettings": "前往设置",
+    "createSessionTitle": "新建独立会话",
+    "createSessionClose": "关闭新建会话对话框",
+    "createSessionAgentLabel": "智能体",
+    "createSessionAgentPlaceholder": "选择智能体",
+    "createSessionModelLabel": "模型",
+    "createSessionWorkspaceLabel": "工作目录",
+    "createSessionWorkspaceCurrentBranch": "当前分支",
+    "createSessionWorkspaceWorktree": "Worktree",
+    "createSessionBaseBranchLabel": "基分支",
+    "createSessionWorktreeHint": "将基于所选基分支创建独立会话 Worktree 与工作分支。",
+    "createSessionCancel": "取消",
+    "createSessionSubmit": "启动会话",
+    "createSessionSubmitting": "正在启动...",
+    "createSessionScopeProject": "项目",
+    "createSessionScopeGlobal": "全局",
+    "createSessionModeJson": "JSON",
+    "createSessionModeTui": "TUI",
+    "createSessionLoadingAgents": "正在加载智能体配置...",
+    "createSessionStatusLabel": "新建会话状态"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {
@@ -1589,5 +1612,26 @@
       "bundledRuntimeUnavailable": "应用内置的 TS/JS 语言运行时缺失或不完整，重新安装 RedWhisk 可修复。",
       "spawnFailed": "TS/JS 语言智能启动失败。"
     }
+  },
+  "agentModels": {
+    "selectModel": "选择模型",
+    "searchPlaceholder": "搜索模型 ID...",
+    "searchAriaLabel": "搜索模型",
+    "refresh": "刷新模型",
+    "filterAll": "全部",
+    "filterFree": "仅免费",
+    "filterPaid": "收费",
+    "costFree": "Free",
+    "costPaid": "收费",
+    "defaultBadge": "默认",
+    "empty": "暂无可选模型",
+    "noMatches": "没有匹配的模型",
+    "loading": "正在加载模型...",
+    "loadFailed": "模型加载失败：{{message}}",
+    "customInputPlaceholder": "手动输入模型 ID",
+    "customInputAriaLabel": "手动输入模型 ID",
+    "applyCustomModel": "应用",
+    "defaultOption": "{{modelId}}（默认）",
+    "modelPlaceholder": "默认（随智能体配置）"
   }
 }

@@ -5,7 +5,7 @@
 // 条目（无默认标记取首条）。「用户是否主动改过」由 `isTouched` 表达，未改动时启动
 // 请求不携带模型字段，后端继续按 Agent 配置解析。
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { listAgentProfileModels } from "../../agents/agent-session-commands";
 import type { AgentModel } from "../../agents/agent-stream-types";
@@ -29,6 +29,7 @@ export interface UseRunAgentModelResult {
   isLoading: boolean;
   error: string | null;
   selectModel: (modelId: string) => void;
+  refreshModels: () => void;
 }
 
 export function useRunAgentModel({
@@ -42,12 +43,14 @@ export function useRunAgentModel({
   const [isTouched, setIsTouched] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
-    let isDisposed = false;
     const profileId = agentProfileId;
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
 
-    async function loadModels() {
+    async function loadInitialModels() {
       // Profile 切换：先清空旧候选与选择，避免残留上一个 Agent 的模型。
       setModels([]);
       setIsReadOnly(false);
@@ -64,7 +67,7 @@ export function useRunAgentModel({
           projectId,
           agentProfileId: profileId,
         });
-        if (isDisposed) {
+        if (requestSeqRef.current !== requestSeq) {
           return;
         }
         setModels(result.models);
@@ -72,20 +75,20 @@ export function useRunAgentModel({
         setSelectedModelId(deriveDefaultModelId(result.models));
         setError(null);
       } catch (loadError) {
-        if (isDisposed) {
+        if (requestSeqRef.current !== requestSeq) {
           return;
         }
         setError(getCommandErrorMessage(loadError, t));
       } finally {
-        if (!isDisposed) {
+        if (requestSeqRef.current === requestSeq) {
           setIsLoading(false);
         }
       }
     }
 
-    void loadModels();
+    void loadInitialModels();
     return () => {
-      isDisposed = true;
+      requestSeqRef.current += 1;
     };
   }, [agentProfileId, projectId, t]);
 
@@ -93,6 +96,47 @@ export function useRunAgentModel({
     setSelectedModelId(modelId);
     setIsTouched(true);
   }, []);
+
+  const refreshModels = useCallback(async () => {
+    if (agentProfileId === null) {
+      return;
+    }
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    setError(null);
+    setIsLoading(true);
+    try {
+      const result = await listAgentProfileModels({
+        projectId,
+        agentProfileId,
+        forceRefresh: true,
+      });
+      if (requestSeqRef.current !== requestSeq) {
+        return;
+      }
+      setModels(result.models);
+      setIsReadOnly(result.isReadOnly === true);
+      setSelectedModelId((currentSelected) => {
+        if (
+          currentSelected &&
+          result.models.some((model) => model.modelId === currentSelected)
+        ) {
+          return currentSelected;
+        }
+        return deriveDefaultModelId(result.models);
+      });
+      setError(null);
+    } catch (loadError) {
+      if (requestSeqRef.current !== requestSeq) {
+        return;
+      }
+      setError(getCommandErrorMessage(loadError, t));
+    } finally {
+      if (requestSeqRef.current === requestSeq) {
+        setIsLoading(false);
+      }
+    }
+  }, [agentProfileId, projectId, t]);
 
   return {
     models,
@@ -102,5 +146,8 @@ export function useRunAgentModel({
     isLoading,
     error,
     selectModel,
+    refreshModels: () => {
+      void refreshModels();
+    },
   };
 }

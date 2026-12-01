@@ -141,8 +141,10 @@ export function ActivityRouter({
         <AgentsActivity
           activeSessionId={activeAgentSessionId}
           onOpenIssue={onOpenIssue}
+          onOpenProjectSettings={onOpenProjectSettings}
           onSelectSession={onSelectAgentSession}
           projectId={projectId}
+          worktreeSetupCommand={projectWorktreeSetupCommand}
         />
       </Suspense>
     );

@@ -69,7 +69,6 @@ src/features/issues/issue-run/issue-run-dialog.tsx -> ../../agents/agent-launch-
 src/features/issues/issue-run/issue-run-dialog.tsx -> ../../agents/agent-session-commands
 src/features/issues/issue-run/issue-run-dialog.tsx -> ../../settings/merge-agent-profiles-by-display-order
 src/features/issues/issue-run/issue-run-dialog.tsx -> ../../settings/settings-commands
-src/features/issues/issue-run/run-model-select.tsx -> ../../agents/agent-model-utils
 src/features/issues/issue-run/run-model-select.tsx -> ../../agents/agent-stream-types
 src/features/issues/issue-run/run-prompt-builder.ts -> ../../settings/settings-commands
 src/features/issues/issue-run/use-run-agent-model.ts -> ../../agents/agent-model-utils

@@ -2662,7 +2662,7 @@ describe("AgentsActivity", () => {
     expect(claudeRow).not.toHaveTextContent("Claude");
   });
 
-  it("does not render a new-session entry on the agents session list", async () => {
+  it("renders the new-session entry on the agents session list header", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
         {
@@ -2711,10 +2711,9 @@ describe("AgentsActivity", () => {
     await waitFor(() =>
       expect(screen.getByText("Existing issue")).toBeInTheDocument(),
     );
-    expect(
-      screen.queryByRole("button", { name: "New session" }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("New session")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New session" })).toHaveClass(
+      "agents-toolbar-button",
+    );
   });
 
   it("shows standalone session header actions without issue status controls", async () => {

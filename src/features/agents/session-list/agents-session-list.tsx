@@ -1,4 +1,4 @@
-import { GitBranch, LoaderCircle } from "lucide-react";
+import { GitBranch, LoaderCircle, Plus } from "lucide-react";
 import { memo, useMemo } from "react";
 
 import type { AgentSessionListItem } from "../agent-session-commands";
@@ -13,7 +13,9 @@ import { useI18n } from "../../../shared/i18n/i18n";
 
 interface AgentsSessionListProps {
   errorMessage: string | null;
+  isCreateDisabled?: boolean;
   isLoading: boolean;
+  onCreateSession?: () => void;
   onSelectSession: (sessionId: number) => void;
   selectedSessionId: number | null;
   sessions: AgentSessionListItem[];
@@ -22,13 +24,15 @@ interface AgentsSessionListProps {
 
 export function AgentsSessionList({
   errorMessage,
+  isCreateDisabled = false,
   isLoading,
+  onCreateSession,
   onSelectSession,
   selectedSessionId,
   sessions,
   title,
 }: AgentsSessionListProps) {
-  const { messages } = useI18n();
+  const { messages, t } = useI18n();
 
   return (
     <aside
@@ -39,6 +43,20 @@ export function AgentsSessionList({
         <div className="agents-sidebar__header-main">
           <h2>{title}</h2>
         </div>
+        {onCreateSession ? (
+          <div className="agents-sidebar__toolbar">
+            <button
+              aria-label={t("agentsFeature.newSessionButton")}
+              className="agents-toolbar-button"
+              disabled={isCreateDisabled}
+              title={t("agentsFeature.newSessionButton")}
+              type="button"
+              onClick={onCreateSession}
+            >
+              <Plus size={14} strokeWidth={2} />
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <div className="agents-sidebar__body">
