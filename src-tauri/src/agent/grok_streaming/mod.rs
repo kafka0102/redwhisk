@@ -19,6 +19,7 @@
 
 pub mod argv;
 pub mod event_mapper;
+pub mod models;
 mod permission;
 pub mod session;
 pub mod tool_detail;

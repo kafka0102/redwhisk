@@ -345,8 +345,14 @@ fn standalone_tui_launch_starts_pty_without_initial_prompt_and_preserves_global_
         .expect("start standalone tui");
 
     assert!(pty.contains(started.session_id));
-    thread::sleep(Duration::from_millis(80));
-    let recorded_args = fs::read_to_string(&args_out).unwrap_or_default();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let recorded_args = loop {
+        let content = fs::read_to_string(&args_out).unwrap_or_default();
+        if !content.is_empty() || std::time::Instant::now() >= deadline {
+            break content;
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
     assert!(recorded_args.contains("-m"));
     assert!(recorded_args.contains("gpt-6-astra"));
     assert!(!recorded_args.contains("prompt"));
@@ -363,6 +369,106 @@ fn standalone_tui_launch_starts_pty_without_initial_prompt_and_preserves_global_
     assert_eq!(
         fs::read_to_string(&codex_cfg).expect("read config"),
         "model = \"gpt-5.2\"\n"
+    );
+
+    let _ = pty.kill_and_wait(started.session_id);
+}
+
+#[test]
+fn start_standalone_opencode_tui_with_model_injects_standalone_and_config_env_without_m_flag() {
+    let _pty_guard = pty_test_lock();
+    let pty = PtySessionManager::new();
+    let temp = tempdir().expect("temp");
+    let repo = temp.path().join("redwhisk");
+    create_git_repo(&repo);
+    let data_dir = temp.path().join("data");
+    fs::create_dir_all(&data_dir).expect("data dir");
+
+    let script = temp.path().join("fake-opencode-tui.sh");
+    let probe_out = temp.path().join("opencode-tui-probe.txt");
+    let tmp_out = probe_out.with_extension("tmp");
+    let probe_script = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"models\" ]; then\n  printf 'opencode/glm-5-free\\n'\n  exit 0\nfi\nprintf 'ENV=%s\\n' \"${{OPENCODE_CONFIG_CONTENT:-}}\" > \"{tmp}\"\nfor a in \"$@\"; do\n  printf 'ARG=%s\\n' \"$a\" >> \"{tmp}\"\ndone\nmv \"{tmp}\" \"{out}\"\nsleep 30\n",
+        tmp = tmp_out.display(),
+        out = probe_out.display(),
+    );
+    fs::write(&script, probe_script).expect("write opencode probe");
+    let mut perms = fs::metadata(&script).expect("meta").permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&script, perms).expect("chmod");
+
+    let database = seed_db(&data_dir, &repo.to_string_lossy());
+    database
+        .connection
+        .execute(
+            "INSERT INTO agent_profiles (
+               id, name, agent_type, command, scope, project_id, mode, dangerous,
+               default_skill, prompt_template, del, display_mode, enabled
+             ) VALUES (
+               105, 'OpenCode TUI', 'opencode', ?1, 'project', 1, 'auto', 0,
+               '', '', 0, 'tui', 1
+             )",
+            params![script.to_string_lossy().to_string()],
+        )
+        .expect("insert opencode tui profile");
+
+    let service = build_service(&database.connection);
+    let registry = AgentSessionRegistry::new();
+    let broadcaster = AgentEventBroadcaster::new();
+    let factory = FakeFactory {
+        sends: Arc::new(AtomicUsize::new(0)),
+        fail_start: false,
+    };
+
+    let started = service
+        .start_standalone_agent_session(
+            &data_dir,
+            StartStandaloneAgentSessionInput {
+                project_id: 1,
+                agent_profile_id: 105,
+                workspace_mode: Some(WorkspaceMode::CurrentBranch),
+                target_branch: None,
+                worktree_setup_command: None,
+                model: Some("opencode/glm-5-free".to_string()),
+                title: None,
+            },
+            &pty,
+            &registry,
+            &broadcaster,
+            &factory,
+        )
+        .expect("start standalone opencode tui");
+
+    assert!(pty.contains(started.session_id));
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let content = loop {
+        if let Ok(raw) = fs::read_to_string(&probe_out) {
+            break raw;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for opencode standalone TUI probe output"
+        );
+        thread::sleep(Duration::from_millis(20));
+    };
+
+    let mut env_value = String::new();
+    let mut args = Vec::new();
+    for line in content.lines() {
+        if let Some(val) = line.strip_prefix("ENV=") {
+            env_value = val.to_string();
+        } else if let Some(arg) = line.strip_prefix("ARG=") {
+            args.push(arg.to_string());
+        }
+    }
+    assert_eq!(env_value, r#"{"model":"opencode/glm-5-free"}"#);
+    assert!(
+        args.iter().any(|arg| arg == "--standalone"),
+        "expected --standalone in argv: {args:?}"
+    );
+    assert!(
+        !args.iter().any(|arg| arg == "-m" || arg.starts_with("-m=")),
+        "must not pass -m flag to opencode standalone TUI: {args:?}"
     );
 
     let _ = pty.kill_and_wait(started.session_id);

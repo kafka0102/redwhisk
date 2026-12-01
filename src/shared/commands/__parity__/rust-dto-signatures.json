@@ -47,6 +47,7 @@
     },
     "AgentModel": {
       "fields": {
+        "costTier": "optional",
         "defaultReasoningEffort": "optional",
         "displayName": "optional",
         "isDefault": "optional",
@@ -1098,6 +1099,7 @@
     "ListAgentProfileModelsInput": {
       "fields": {
         "agentProfileId": "required",
+        "forceRefresh": "optional",
         "projectId": "required"
       }
     },
@@ -2172,67 +2174,35 @@
   "enums": {
     "AgentAttachmentKind": {
       "rename": "snake_case",
-      "variants": [
-        "image",
-        "pdf",
-        "word",
-        "text",
-        "generic"
-      ]
+      "variants": ["image", "pdf", "word", "text", "generic"]
     },
     "AgentPermissionDecision": {
       "rename": "snake_case",
-      "variants": [
-        "accept",
-        "decline",
-        "cancel"
-      ]
+      "variants": ["accept", "decline", "cancel"]
     },
     "AgentScope": {
       "rename": "snake_case",
-      "variants": [
-        "project",
-        "global"
-      ]
+      "variants": ["project", "global"]
     },
     "AgentSessionAttention": {
       "rename": "snake_case",
-      "variants": [
-        "none",
-        "requested"
-      ]
+      "variants": ["none", "requested"]
     },
     "AgentSessionPromptKind": {
       "rename": "snake_case",
-      "variants": [
-        "follow_up",
-        "completion"
-      ]
+      "variants": ["follow_up", "completion"]
     },
     "AgentSessionStatus": {
       "rename": "snake_case",
-      "variants": [
-        "running",
-        "closed",
-        "crashed",
-        "stopped"
-      ]
+      "variants": ["running", "closed", "crashed", "stopped"]
     },
     "AgentSkillRefreshStatus": {
       "rename": "snake_case",
-      "variants": [
-        "idle",
-        "loading",
-        "ready",
-        "failed"
-      ]
+      "variants": ["idle", "loading", "ready", "failed"]
     },
     "AgentSkillScope": {
       "rename": "snake_case",
-      "variants": [
-        "project",
-        "global"
-      ]
+      "variants": ["project", "global"]
     },
     "AgentStreamEvent": {
       "rename": "snake_case",
@@ -2287,40 +2257,23 @@
     },
     "CheckoutBranchKind": {
       "rename": "camelCase",
-      "variants": [
-        "local",
-        "remote"
-      ]
+      "variants": ["local", "remote"]
     },
     "CloseoutAction": {
       "rename": "snake_case",
-      "variants": [
-        "merge_to_base",
-        "open_pull_request"
-      ]
+      "variants": ["merge_to_base", "open_pull_request"]
     },
     "CodeLanguageDocumentKind": {
       "rename": "camelCase",
-      "variants": [
-        "didOpen",
-        "didChange",
-        "didClose"
-      ]
+      "variants": ["didOpen", "didChange", "didClose"]
     },
     "CodeLanguageHostStatusKind": {
       "rename": "camelCase",
-      "variants": [
-        "ready",
-        "unavailable"
-      ]
+      "variants": ["ready", "unavailable"]
     },
     "CodeLanguageUnavailableReason": {
       "rename": "camelCase",
-      "variants": [
-        "nodeNotFound",
-        "bundledRuntimeUnavailable",
-        "spawnFailed"
-      ]
+      "variants": ["nodeNotFound", "bundledRuntimeUnavailable", "spawnFailed"]
     },
     "CommandErrorCode": {
       "rename": "SCREAMING_SNAKE_CASE",
@@ -2363,10 +2316,7 @@
     },
     "CompactionStatus": {
       "rename": "snake_case",
-      "variants": [
-        "loading",
-        "completed"
-      ]
+      "variants": ["loading", "completed"]
     },
     "CompleteIssueFlowAction": {
       "rename": "snake_case",
@@ -2383,10 +2333,7 @@
     },
     "CompletionAttemptOption": {
       "rename": "snake_case",
-      "variants": [
-        "complete_manual",
-        "complete_clean"
-      ]
+      "variants": ["complete_manual", "complete_clean"]
     },
     "CompletionAttemptResult": {
       "rename": "snake_case",
@@ -2409,18 +2356,11 @@
     },
     "DirtyWorkspaceOption": {
       "rename": "snake_case",
-      "variants": [
-        "auto_commit",
-        "skip",
-        "cancel"
-      ]
+      "variants": ["auto_commit", "skip", "cancel"]
     },
     "DismissUpdatePromptAction": {
       "rename": "camelCase",
-      "variants": [
-        "snooze7Days",
-        "ignoreVersion"
-      ]
+      "variants": ["snooze7Days", "ignoreVersion"]
     },
     "ForgeAuthStatus": {
       "rename": "snake_case",
@@ -2435,18 +2375,11 @@
     },
     "ForgeProvider": {
       "rename": "snake_case",
-      "variants": [
-        "github",
-        "gitlab"
-      ]
+      "variants": ["github", "gitlab"]
     },
     "GithubCommitProbeStatus": {
       "rename": "snake_case",
-      "variants": [
-        "exists",
-        "not_found",
-        "network_error"
-      ]
+      "variants": ["exists", "not_found", "network_error"]
     },
     "IssueActionType": {
       "rename": "snake_case",
@@ -2462,13 +2395,7 @@
     },
     "IssueAttachmentKind": {
       "rename": "snake_case",
-      "variants": [
-        "image",
-        "pdf",
-        "word",
-        "text",
-        "generic"
-      ]
+      "variants": ["image", "pdf", "word", "text", "generic"]
     },
     "IssueCompletionPhase": {
       "rename": "snake_case",
@@ -2487,17 +2414,11 @@
     },
     "IssueCreateSource": {
       "rename": "snake_case",
-      "variants": [
-        "local",
-        "remote"
-      ]
+      "variants": ["local", "remote"]
     },
     "IssueDisplayMode": {
       "rename": "snake_case",
-      "variants": [
-        "board",
-        "list"
-      ]
+      "variants": ["board", "list"]
     },
     "IssueSessionStartProgressPhase": {
       "rename": "snake_case",
@@ -2509,20 +2430,11 @@
     },
     "IssueSourceMode": {
       "rename": "snake_case",
-      "variants": [
-        "local",
-        "remote",
-        "mixed"
-      ]
+      "variants": ["local", "remote", "mixed"]
     },
     "IssueStatus": {
       "rename": "camelCase",
-      "variants": [
-        "backlog",
-        "running",
-        "review",
-        "completed"
-      ]
+      "variants": ["backlog", "running", "review", "completed"]
     },
     "IssueSyncOutcome": {
       "rename": "snake_case",
@@ -2536,12 +2448,7 @@
     },
     "IssueSyncScope": {
       "rename": "snake_case",
-      "variants": [
-        "assigned_to_me",
-        "all_open",
-        "label",
-        "all"
-      ]
+      "variants": ["assigned_to_me", "all_open", "label", "all"]
     },
     "IssueTimelineActionType": {
       "rename": "snake_case",
@@ -2559,79 +2466,47 @@
     },
     "IssueTimelineSource": {
       "rename": "snake_case",
-      "variants": [
-        "local",
-        "remote"
-      ]
+      "variants": ["local", "remote"]
+    },
+    "ModelCostTier": {
+      "rename": "snake_case",
+      "variants": ["free", "paid"]
     },
     "PermissionBehavior": {
       "rename": "snake_case",
-      "variants": [
-        "allow",
-        "deny"
-      ]
+      "variants": ["allow", "deny"]
     },
     "PermissionKind": {
       "rename": "snake_case",
-      "variants": [
-        "tool",
-        "plan",
-        "question",
-        "mode",
-        "other"
-      ]
+      "variants": ["tool", "plan", "question", "mode", "other"]
     },
     "ProjectCompletionAction": {
       "rename": "snake_case",
-      "variants": [
-        "merge_to_base",
-        "open_pull_request"
-      ]
+      "variants": ["merge_to_base", "open_pull_request"]
     },
     "ProjectLabelScope": {
       "rename": "snake_case",
-      "variants": [
-        "project",
-        "global"
-      ]
+      "variants": ["project", "global"]
     },
     "ProjectPathStatus": {
       "rename": "camelCase",
-      "variants": [
-        "available",
-        "missing"
-      ]
+      "variants": ["available", "missing"]
     },
     "ProjectPrTarget": {
       "rename": "snake_case",
-      "variants": [
-        "issue_base",
-        "repo_default"
-      ]
+      "variants": ["issue_base", "repo_default"]
     },
     "ProjectWorktreeLocation": {
       "rename": "snake_case",
-      "variants": [
-        "repo_sibling",
-        "repo_internal",
-        "user_home"
-      ]
+      "variants": ["repo_sibling", "repo_internal", "user_home"]
     },
     "RecoveryAction": {
       "rename": "snake_case",
-      "variants": [
-        "keep_local",
-        "unlink",
-        "retry"
-      ]
+      "variants": ["keep_local", "unlink", "retry"]
     },
     "SearchMode": {
       "rename": "snake_case",
-      "variants": [
-        "content",
-        "files_with_matches",
-        "count"
-      ]
+      "variants": ["content", "files_with_matches", "count"]
     },
     "SessionEventType": {
       "rename": "snake_case",
@@ -2646,25 +2521,15 @@
     },
     "SubagentRosterStatus": {
       "rename": "snake_case",
-      "variants": [
-        "running",
-        "ended"
-      ]
+      "variants": ["running", "ended"]
     },
     "TerminalBackgroundTheme": {
       "rename": "camelCase",
-      "variants": [
-        "light",
-        "dark"
-      ]
+      "variants": ["light", "dark"]
     },
     "ThemePreference": {
       "rename": "camelCase",
-      "variants": [
-        "light",
-        "dark",
-        "system"
-      ]
+      "variants": ["light", "dark", "system"]
     },
     "ToolCallDetail": {
       "rename": "snake_case",
@@ -2682,20 +2547,11 @@
     },
     "ToolCallStatus": {
       "rename": "snake_case",
-      "variants": [
-        "running",
-        "completed",
-        "failed",
-        "canceled"
-      ]
+      "variants": ["running", "completed", "failed", "canceled"]
     },
     "UpdateCheckErrorCode": {
       "rename": "camelCase",
-      "variants": [
-        "network",
-        "invalidResponse",
-        "unknown"
-      ]
+      "variants": ["network", "invalidResponse", "unknown"]
     },
     "WorkspaceChangeKind": {
       "rename": "snake_case",
@@ -2711,31 +2567,19 @@
     },
     "WorkspaceFileTreeNodeKind": {
       "rename": "snake_case",
-      "variants": [
-        "directory",
-        "file"
-      ]
+      "variants": ["directory", "file"]
     },
     "WorkspaceMode": {
       "rename": "snake_case",
-      "variants": [
-        "current_branch",
-        "worktree"
-      ]
+      "variants": ["current_branch", "worktree"]
     },
     "WorkspacePreviewKind": {
       "rename": "camelCase",
-      "variants": [
-        "image",
-        "pdf"
-      ]
+      "variants": ["image", "pdf"]
     },
     "WorktreeOwner": {
       "rename": "snake_case",
-      "variants": [
-        "redwhisk",
-        "external"
-      ]
+      "variants": ["redwhisk", "external"]
     }
   }
 }

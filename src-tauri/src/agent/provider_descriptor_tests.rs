@@ -201,6 +201,38 @@ fn claude_list_models_official_marks_current_default() {
 }
 
 #[test]
+fn claude_list_models_official_defaults_to_sonnet_when_model_unset() {
+    let temp = tempfile::tempdir().expect("temp");
+    let claude_dir = temp.path().join(".claude");
+    fs::create_dir_all(&claude_dir).expect("claude dir");
+    fs::write(claude_dir.join("settings.json"), r#"{"env": {}}"#).expect("write settings");
+
+    let models = ClaudeDescriptor.list_models(temp.path(), "claude");
+    assert_eq!(models.len(), 3);
+    assert_eq!(
+        models
+            .iter()
+            .find(|m| m.model_id == "sonnet")
+            .and_then(|m| m.is_default),
+        Some(true)
+    );
+    assert_eq!(
+        models
+            .iter()
+            .find(|m| m.model_id == "opus")
+            .and_then(|m| m.is_default),
+        Some(false)
+    );
+    assert_eq!(
+        models
+            .iter()
+            .find(|m| m.model_id == "haiku")
+            .and_then(|m| m.is_default),
+        Some(false)
+    );
+}
+
+#[test]
 fn claude_is_model_list_read_only_detects_third_party() {
     let temp = tempfile::tempdir().expect("temp");
     let claude_dir = temp.path().join(".claude");
@@ -365,61 +397,6 @@ fn claude_tui_keeps_existing_permission_mode() {
 }
 
 #[test]
-fn opencode_tui_full_access_or_dangerous_appends_auto() {
-    assert_eq!(
-        OpenCodeDescriptor.build_tui_command_snapshot("opencode", "full-access", false),
-        "opencode --auto"
-    );
-    assert_eq!(
-        OpenCodeDescriptor.build_tui_command_snapshot("opencode", "auto", true),
-        "opencode --auto"
-    );
-    assert_eq!(
-        OpenCodeDescriptor.build_tui_command_snapshot("  opencode  ", "full-access", true),
-        "opencode --auto"
-    );
-}
-
-#[test]
-fn opencode_tui_safe_mode_trims_only_without_auto() {
-    assert_eq!(
-        OpenCodeDescriptor.build_tui_command_snapshot("  opencode  ", "auto", false),
-        "opencode"
-    );
-}
-
-#[test]
-fn opencode_tui_does_not_inject_run_or_format() {
-    let command = OpenCodeDescriptor.build_tui_command_snapshot("opencode", "full-access", true);
-    assert!(!command.split_whitespace().any(|part| part == "run"));
-    assert!(!command.contains("--format"));
-}
-
-#[test]
-fn opencode_tui_preserves_user_args_and_does_not_duplicate_auto() {
-    assert_eq!(
-        OpenCodeDescriptor.build_tui_command_snapshot("opencode --auto", "full-access", true),
-        "opencode --auto"
-    );
-    assert_eq!(
-        OpenCodeDescriptor.build_tui_command_snapshot("opencode --model foo", "full-access", false),
-        "opencode --model foo --auto"
-    );
-}
-
-#[test]
-fn opencode_bypass_snapshot_appends_auto() {
-    assert_eq!(
-        OpenCodeDescriptor.build_command_snapshot_with_bypass("opencode"),
-        "opencode --auto"
-    );
-    assert_eq!(
-        OpenCodeDescriptor.build_command_snapshot_with_bypass("opencode --auto"),
-        "opencode --auto"
-    );
-}
-
-#[test]
 fn codex_ui_capabilities_match_product_table() {
     let caps = CodexDescriptor.ui_capabilities();
     assert_eq!(caps.model_type_label, "Codex");
@@ -439,48 +416,4 @@ fn claude_ui_capabilities_disable_modes_and_effort() {
     assert!(!caps.supports_reasoning_effort);
     assert!(!caps.supports_modes);
     assert!(caps.supports_tui_resume);
-}
-
-#[test]
-fn opencode_ui_capabilities_show_model_without_switching() {
-    let opencode = OpenCodeDescriptor.ui_capabilities();
-    assert_eq!(opencode.model_type_label, "OpenCode");
-    assert!(opencode.can_show_model);
-    assert!(!opencode.supports_model_switching);
-    assert!(!opencode.supports_reasoning_effort);
-    assert!(!opencode.supports_modes);
-    assert!(opencode.supports_tui_resume);
-}
-
-#[test]
-fn opencode_launch_snapshot_includes_run_format_json() {
-    assert_eq!(
-        OpenCodeDescriptor.build_launch_command_snapshot("opencode"),
-        "opencode run --format json"
-    );
-    assert_eq!(
-        OpenCodeDescriptor.build_launch_command_snapshot("  opencode  "),
-        "opencode run --format json"
-    );
-}
-
-#[test]
-fn opencode_launch_snapshot_does_not_duplicate_run_or_format() {
-    assert_eq!(
-        OpenCodeDescriptor.build_launch_command_snapshot("opencode run --format json"),
-        "opencode run --format json"
-    );
-    assert_eq!(
-        OpenCodeDescriptor.build_launch_command_snapshot("opencode run"),
-        "opencode run --format json"
-    );
-}
-
-#[test]
-fn opencode_launch_snapshot_does_not_inject_command_flag() {
-    let command = OpenCodeDescriptor.build_launch_command_snapshot("opencode");
-    assert!(!command.split_whitespace().any(|part| part == "--command"));
-    assert!(command.contains("run"));
-    assert!(command.contains("--format"));
-    assert!(command.contains("json"));
 }

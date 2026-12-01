@@ -281,6 +281,7 @@ export interface ListAgentModelsInput {
 export interface ListAgentProfileModelsInput {
   projectId: number;
   agentProfileId: number;
+  forceRefresh?: boolean;
 }
 
 export interface ListAgentModesInput {

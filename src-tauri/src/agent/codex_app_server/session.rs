@@ -613,13 +613,12 @@ fn map_model_entries(entries: Vec<super::client::CodexModelEntry>) -> Vec<AgentM
             is_default: entry.is_default,
             default_reasoning_effort: entry.default_reasoning_effort,
             supported_reasoning_efforts: entry.supported_reasoning_efforts,
+            cost_tier: None,
         })
         .collect()
 }
 
 /// 将协议无关的 `AgentPermissionDecision` 转为 codex 内部的 `PermissionDecision`。
-///
-/// 两者都是 accept/decline/cancel 三态，仅类型归属不同；转换零成本。
 fn to_codex_decision(decision: AgentPermissionDecision) -> PermissionDecision {
     match decision {
         AgentPermissionDecision::Accept => PermissionDecision::Accept,
@@ -2504,13 +2503,8 @@ done
         permissions.set_mode(0o755);
         fs::set_permissions(&script_path, permissions).expect("chmod");
 
-        let models = list_models_with_command(
-            script_path
-                .to_str()
-                .expect("script path should be valid utf-8"),
-            None,
-        )
-        .expect("models");
+        let models =
+            list_models_with_command(script_path.to_str().expect("utf-8"), None).expect("models");
 
         assert_eq!(
             models,
@@ -2526,6 +2520,7 @@ done
                     "high".into(),
                     "xhigh".into(),
                 ],
+                cost_tier: None,
             }]
         );
     }

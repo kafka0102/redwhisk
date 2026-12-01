@@ -195,6 +195,8 @@ export interface AgentMode {
   name?: string;
 }
 
+export type ModelCostTier = "free" | "paid";
+
 export interface AgentModel {
   modelId: string;
   /** 发给 LLM 的模型参数；缺省时与 modelId 相同。 */
@@ -203,6 +205,7 @@ export interface AgentModel {
   isDefault?: boolean;
   defaultReasoningEffort?: string;
   supportedReasoningEfforts: string[];
+  costTier?: ModelCostTier;
 }
 
 // ---------------------------------------------------------------------------

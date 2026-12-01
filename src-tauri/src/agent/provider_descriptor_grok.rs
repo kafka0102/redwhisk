@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::agent::grok_config;
+use crate::agent::grok_model_catalog;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::AgentUiCapabilities;
 use crate::types::agent_session_stream::AgentModel;
@@ -18,7 +18,7 @@ use super::{AgentProviderDescriptor, RuntimeConfig, TuiInitialPromptDelivery};
 /// json / tui 双格式：`tui` 经交互式 PTY 启动（ADR-0022），`json` 走
 /// `grok agent stdio`（ACP，ADR-0047）。模型候选读 `~/.grok/config.toml`：
 /// 存在 `[model.<别名>]` 表时逐表枚举（`[models].default` 对应项标默认），否则回退
-/// 单条默认模型；列表不再整体只读，会话内仍因 `supports_model_switching=false` 不可切换。
+/// 单条默认模型；列表不再整体只读，会话内支持模型切换（`supports_model_switching=true`）。
 #[derive(Debug, Clone, Copy)]
 pub struct GrokDescriptor;
 
@@ -75,38 +75,17 @@ impl AgentProviderDescriptor for GrokDescriptor {
         GROK_FALLBACK_BINARY.to_string()
     }
 
-    fn list_models(&self, home_dir: &Path, _command: &str) -> Vec<AgentModel> {
-        let aliases = grok_config::read_model_aliases_from_home(home_dir);
-        if aliases.is_empty() {
-            // 无别名表时保持既有语义：单条默认模型；读不到则空（前端不展示）。
-            return grok_config::read_default_model_from_home(home_dir)
-                .map(|model| AgentModel {
-                    model_id: model.clone(),
-                    wire_model: None,
-                    display_name: Some(model),
-                    is_default: Some(true),
-                    default_reasoning_effort: None,
-                    supported_reasoning_efforts: Vec::new(),
-                })
-                .into_iter()
-                .collect();
-        }
-        let default_model = grok_config::read_default_model_from_home(home_dir);
-        aliases
-            .into_iter()
-            .map(|alias| {
-                let is_default = default_model.as_deref() == Some(alias.alias.as_str());
-                let wire_model = alias.wire_model.filter(|wire| wire != &alias.alias);
-                AgentModel {
-                    model_id: alias.alias,
-                    wire_model,
-                    display_name: None,
-                    is_default: Some(is_default),
-                    default_reasoning_effort: None,
-                    supported_reasoning_efforts: Vec::new(),
-                }
-            })
-            .collect()
+    fn list_models(&self, home_dir: &Path, command: &str) -> Vec<AgentModel> {
+        grok_model_catalog::list_grok_models(home_dir, command, false)
+    }
+
+    fn list_models_with_refresh(
+        &self,
+        home_dir: &Path,
+        command: &str,
+        force_refresh: bool,
+    ) -> Vec<AgentModel> {
+        grok_model_catalog::list_grok_models(home_dir, command, force_refresh)
     }
 
     fn is_model_list_read_only(&self, _home_dir: &Path) -> bool {
@@ -117,7 +96,7 @@ impl AgentProviderDescriptor for GrokDescriptor {
         AgentUiCapabilities {
             model_type_label: "Grok".to_string(),
             can_show_model: true,
-            supports_model_switching: false,
+            supports_model_switching: true,
             supports_reasoning_effort: false,
             supports_modes: false,
             supports_tui_resume: true,

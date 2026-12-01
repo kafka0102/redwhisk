@@ -388,12 +388,14 @@ pub struct ListAgentModelsInput {
     pub session_id: i64,
 }
 
-/// 按「项目 + Agent Profile」查模型目录的入参（Run Dialog 启动前查询，不依赖 session）。
+/// 按「项目 + Agent Profile」查模型目录的入参（启动前查询，不依赖 session）。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListAgentProfileModelsInput {
     pub project_id: i64,
     pub agent_profile_id: i64,
+    #[serde(default)]
+    pub force_refresh: bool,
 }
 
 /// Agent UI 能力投影：由 provider descriptor 提供，经 list_agent_models 下发。
@@ -449,9 +451,6 @@ pub struct SaveAgentAttachmentInput {
 }
 
 /// 附件种类字面量，镜像 `IssueAttachmentKind` 的字符串值。
-///
-/// 同时实现 `Serialize`（落盘结果返回）与 `Deserialize`（随消息发送入参），
-/// 使 `AgentMessageAttachment` 可跨命令边界往返。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentAttachmentKind {

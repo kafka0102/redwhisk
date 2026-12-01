@@ -1,4 +1,7 @@
-use super::tui_hook_env::{tui_hook_spawn_env, REDWHISK_AGENT_KIND, REDWHISK_SESSION_ID};
+use super::tui_hook_env::{
+    build_tui_spawn_env, tui_hook_spawn_env, REDWHISK_AGENT_KIND, REDWHISK_SESSION_ID,
+};
+use crate::types::agent_profile::AgentType;
 
 #[test]
 fn codex_and_grok_tui_env_carry_session_id_and_kind() {
@@ -39,4 +42,38 @@ fn other_agents_and_project_terminal_do_not_get_the_pair() {
     assert!(project_terminal_env.is_empty());
     assert!(!project_terminal_env.contains_key(REDWHISK_SESSION_ID));
     assert!(!project_terminal_env.contains_key(REDWHISK_AGENT_KIND));
+}
+
+#[test]
+fn build_tui_spawn_env_injects_opencode_config_content_only_when_model_present() {
+    let with_model = build_tui_spawn_env(
+        &AgentType::OpenCode,
+        12,
+        "opencode --standalone",
+        Some("opencode/glm-5-free"),
+    );
+    assert_eq!(
+        with_model,
+        vec![(
+            "OPENCODE_CONFIG_CONTENT".to_string(),
+            r#"{"model":"opencode/glm-5-free"}"#.to_string()
+        )]
+    );
+
+    let without_model = build_tui_spawn_env(&AgentType::OpenCode, 12, "opencode", None);
+    assert!(without_model.is_empty());
+
+    let blank_model = build_tui_spawn_env(&AgentType::OpenCode, 12, "opencode", Some("   "));
+    assert!(blank_model.is_empty());
+
+    let resume_overrides = crate::agent::descriptor_for(&AgentType::OpenCode)
+        .tui_launch_overrides("opencode -s ses_1", Some("opencode/glm-5-free"));
+    assert_eq!(resume_overrides.command, "opencode -s ses_1 --standalone");
+    assert!(!resume_overrides.command.contains(" -m "));
+
+    let codex = build_tui_spawn_env(&AgentType::Codex, 41, "codex", Some("gpt-5"));
+    assert!(!codex.iter().any(|(k, _)| k == "OPENCODE_CONFIG_CONTENT"));
+    assert!(codex
+        .iter()
+        .any(|(k, v)| k == REDWHISK_SESSION_ID && v == "41"));
 }

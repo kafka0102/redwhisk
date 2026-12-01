@@ -11,6 +11,10 @@ use crate::agent::claude_config;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session_stream::AgentModel;
 
+#[path = "provider_descriptor_opencode.rs"]
+mod opencode_descriptor;
+pub use opencode_descriptor::OpenCodeDescriptor;
+
 #[path = "provider_descriptor_grok.rs"]
 mod grok_descriptor;
 pub use grok_descriptor::GrokDescriptor;
@@ -27,12 +31,9 @@ pub use antigravity_descriptor::AntigravityDescriptor;
 mod command;
 use command::{
     append_missing_args, build_claude_tui_command_snapshot, build_claude_tui_resume_command,
-    build_codex_tui_command_snapshot, build_codex_tui_resume_command,
-    build_opencode_structured_command_snapshot, build_opencode_tui_command_snapshot,
-    build_opencode_tui_resume_command, claude_models_from_home, codex_models_from_command,
-    ensure_claude_bypass_permission_args, resolve_codex_runtime_config, CLAUDE_FALLBACK_BINARY,
-    CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG, CODEX_FALLBACK_BINARY, OPENCODE_AUTO_ARG,
-    OPENCODE_FALLBACK_BINARY,
+    build_codex_tui_command_snapshot, build_codex_tui_resume_command, claude_models_from_home,
+    codex_models_from_command, ensure_claude_bypass_permission_args, resolve_codex_runtime_config,
+    CLAUDE_FALLBACK_BINARY, CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG, CODEX_FALLBACK_BINARY,
 };
 
 /// 启动期 runtime 配置（model / effort），由 descriptor 按 provider 规则解析后填入
@@ -42,6 +43,13 @@ pub struct RuntimeConfig {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub config_home: Option<PathBuf>,
+}
+
+/// TUI 启动期模型透传覆盖（改写 command + 附加环境变量）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TuiLaunchOverrides {
+    pub command: String,
+    pub extra_env: Vec<(String, String)>,
 }
 
 /// TUI 首条 prompt 投递方式（ADR-0022：能作 CLI 参数则注入参数，否则 stdin）。
@@ -153,6 +161,28 @@ pub trait AgentProviderDescriptor: Send + Sync {
 
     /// 列出 provider 可切换的模型。`command` 供 Codex 解析 `CODEX_HOME`。
     fn list_models(&self, home_dir: &Path, command: &str) -> Vec<AgentModel>;
+
+    /// 带 `force_refresh` 穿透的模型查询；默认委托 `list_models`。
+    fn list_models_with_refresh(
+        &self,
+        home_dir: &Path,
+        command: &str,
+        _force_refresh: bool,
+    ) -> Vec<AgentModel> {
+        self.list_models(home_dir, command)
+    }
+
+    /// TUI 启动期模型透传覆盖（默认追加 `tui_model_flag()` + model，不注入 env）。
+    fn tui_launch_overrides(&self, command: &str, model: Option<&str>) -> TuiLaunchOverrides {
+        let command = match model.map(str::trim).filter(|m| !m.is_empty()) {
+            Some(m) => append_model_arg_if_missing(command, self.tui_model_flag(), m),
+            None => command.trim().to_string(),
+        };
+        TuiLaunchOverrides {
+            command,
+            extra_env: Vec::new(),
+        }
+    }
 
     /// 模型列表是否只读（第三方接口不允许切换）。
     fn is_model_list_read_only(&self, home_dir: &Path) -> bool;
@@ -363,88 +393,13 @@ impl AgentProviderDescriptor for ClaudeDescriptor {
     }
 }
 
-// ===== OpenCode =====
-
-/// OpenCode provider 描述符。
-///
-/// TUI 走进程级 PTY（ADR-0022）；structured/json 走 `run --format json` 会话。
-#[derive(Debug, Clone, Copy)]
-pub struct OpenCodeDescriptor;
-
-impl AgentProviderDescriptor for OpenCodeDescriptor {
-    fn agent_type(&self) -> AgentType {
-        AgentType::OpenCode
-    }
-
-    fn resolve_runtime_config(
-        &self,
-        data_dir: &Path,
-        _command: &str,
-        requested_model: Option<&str>,
-        _requested_effort: Option<&str>,
-    ) -> RuntimeConfig {
-        RuntimeConfig {
-            model: requested_model.map(str::to_string),
-            effort: None,
-            config_home: data_dir.parent().map(Path::to_path_buf),
-        }
-    }
-
-    fn build_command_snapshot_with_bypass(&self, raw_command: &str) -> String {
-        append_missing_args(raw_command.trim(), &[OPENCODE_AUTO_ARG])
-    }
-
-    fn build_launch_command_snapshot(&self, raw_command: &str) -> String {
-        build_opencode_structured_command_snapshot(raw_command)
-    }
-
-    fn build_tui_command_snapshot(&self, raw_command: &str, mode: &str, dangerous: bool) -> String {
-        build_opencode_tui_command_snapshot(raw_command, mode, dangerous)
-    }
-
-    fn tui_model_flag(&self) -> &str {
-        "-m"
-    }
-
-    fn build_tui_resume_command(
-        &self,
-        command_snapshot: &str,
-        provider_session_id: &str,
-    ) -> String {
-        build_opencode_tui_resume_command(command_snapshot, provider_session_id)
-    }
-
-    fn tui_initial_prompt_delivery(&self) -> TuiInitialPromptDelivery {
-        TuiInitialPromptDelivery::PromptFlag
-    }
-
-    fn fallback_command_when_snapshot_empty(&self) -> String {
-        OPENCODE_FALLBACK_BINARY.to_string()
-    }
-
-    fn list_models(&self, _home_dir: &Path, _command: &str) -> Vec<AgentModel> {
-        Vec::new()
-    }
-
-    fn is_model_list_read_only(&self, _home_dir: &Path) -> bool {
-        true
-    }
-
-    fn ui_capabilities(&self) -> crate::types::agent_session::AgentUiCapabilities {
-        crate::types::agent_session::AgentUiCapabilities {
-            model_type_label: "OpenCode".to_string(),
-            can_show_model: true,
-            supports_model_switching: false,
-            supports_reasoning_effort: false,
-            supports_modes: false,
-            supports_tui_resume: true,
-        }
-    }
-}
-
 #[cfg(test)]
 #[path = "provider_descriptor_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "provider_descriptor_opencode_tests.rs"]
+mod opencode_tests;
 
 #[cfg(test)]
 #[path = "provider_descriptor_grok_tests.rs"]

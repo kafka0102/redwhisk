@@ -1,11 +1,7 @@
 use crate::agent::descriptor_for;
-use crate::agent::provider_descriptor::append_model_arg_if_missing;
 use crate::db::agent_profile_repository::AgentProfileRow;
 
-/// 从 profile 构造交互式 TUI command snapshot（mode/dangerous 映射由 descriptor 负责）。
-///
-/// `requested_model` 为启动期模型选择（ADR-0036 第 8 条）：按该 provider 的 CLI
-/// 模型参数名注入；未选模型或命令已含同类参数时快照与今天逐字符一致。
+/// 从 profile 构造交互式 TUI command snapshot（mode/dangerous 映射与模型透传由 descriptor 负责）。
 pub(super) fn build_tui_command_snapshot_for_profile(
     profile: &AgentProfileRow,
     requested_model: Option<&str>,
@@ -13,13 +9,9 @@ pub(super) fn build_tui_command_snapshot_for_profile(
     let descriptor = descriptor_for(&profile.agent_type);
     let snapshot =
         descriptor.build_tui_command_snapshot(&profile.command, &profile.mode, profile.dangerous);
-    match requested_model
-        .map(str::trim)
-        .filter(|model| !model.is_empty())
-    {
-        Some(model) => append_model_arg_if_missing(&snapshot, descriptor.tui_model_flag(), model),
-        None => snapshot,
-    }
+    descriptor
+        .tui_launch_overrides(&snapshot, requested_model)
+        .command
 }
 
 #[cfg(test)]
@@ -79,11 +71,15 @@ mod tests {
     }
 
     #[test]
-    fn tui_snapshot_injects_opencode_model_arg() {
+    fn tui_snapshot_injects_opencode_standalone_without_m_flag() {
         let profile = tui_profile(AgentType::OpenCode, "opencode", "auto", false);
         assert_eq!(
             build_tui_command_snapshot_for_profile(&profile, Some("gpt-5.5")),
-            "opencode -m gpt-5.5"
+            "opencode --standalone"
+        );
+        assert_eq!(
+            build_tui_command_snapshot_for_profile(&profile, None),
+            "opencode"
         );
     }
 

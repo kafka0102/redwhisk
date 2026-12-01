@@ -130,6 +130,7 @@ fn agent_model_serializes_efforts() {
             "high".into(),
             "xhigh".into(),
         ],
+        cost_tier: None,
     };
 
     let value = serde_json::to_value(&model).unwrap();
@@ -138,6 +139,23 @@ fn agent_model_serializes_efforts() {
         value["supportedReasoningEfforts"],
         json!(["low", "medium", "high", "xhigh"])
     );
+    assert!(value.get("costTier").is_none());
+}
+
+#[test]
+fn agent_model_serializes_cost_tier_when_present() {
+    let model = AgentModel {
+        model_id: "opencode/glm-5-free".into(),
+        wire_model: None,
+        display_name: None,
+        is_default: Some(false),
+        default_reasoning_effort: None,
+        supported_reasoning_efforts: vec![],
+        cost_tier: Some(ModelCostTier::Free),
+    };
+
+    let value = serde_json::to_value(&model).unwrap();
+    assert_eq!(value["costTier"], "free");
 }
 
 #[test]

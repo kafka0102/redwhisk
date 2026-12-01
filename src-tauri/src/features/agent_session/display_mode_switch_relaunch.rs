@@ -25,7 +25,7 @@ use super::service::{
     agent_session_database_error, current_epoch_millis, merge_spawn_params, preferred_session_cwd,
     AgentSessionService, SessionSpawnParams,
 };
-use super::tui_hook_env::tui_hook_spawn_env;
+use super::tui_hook_env::build_tui_spawn_env;
 
 const STARTUP_CHECK_TOTAL_MS: u64 = 500;
 const STARTUP_CHECK_INTERVAL_MS: u64 = 25;
@@ -115,8 +115,30 @@ pub(super) fn relaunch_tui(
             "tuiResumeNotSupported",
         ));
     }
-    let resume_command =
+    let startup_model = service
+        .agent_session_repository
+        .startup_model_for_session(session.id)
+        .ok()
+        .flatten();
+    let resume_model = super::startup_model::resume_model_arg(
+        agent_type,
+        data_dir,
+        &session.command_snapshot,
+        startup_model.as_deref(),
+    );
+    let mut resume_command =
         descriptor.build_tui_resume_command(&session.command_snapshot, provider_session_id);
+    if *agent_type == AgentType::OpenCode {
+        resume_command = descriptor
+            .tui_launch_overrides(&resume_command, resume_model.as_deref())
+            .command;
+    }
+    let extra_env = build_tui_spawn_env(
+        agent_type,
+        session.id,
+        &resume_command,
+        resume_model.as_deref(),
+    );
     // 外层 `exec` 只作用于第一条命令，登录 shell 又会改写 cwd。
     // 用 `sh -c` 先进入仓库再 exec resume，argv 才会落在仓库里。
     let cwd = preferred_session_cwd(session);
@@ -139,9 +161,7 @@ pub(super) fn relaunch_tui(
         cols: 120,
         startup_check_total_ms: STARTUP_CHECK_TOTAL_MS,
         startup_check_interval_ms: STARTUP_CHECK_INTERVAL_MS,
-        extra_env: tui_hook_spawn_env(agent_type.as_db_str(), session.id)
-            .into_iter()
-            .collect(),
+        extra_env,
     }) {
         Ok(pending) => pending,
         Err(error) => {

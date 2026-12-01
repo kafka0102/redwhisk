@@ -7,7 +7,7 @@ use crate::agent::codex_config;
 use crate::agent::codex_model_catalog;
 use crate::types::agent_session_stream::AgentModel;
 
-use super::RuntimeConfig;
+use super::{RuntimeConfig, TuiLaunchOverrides};
 
 pub(super) const CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG: &str =
     "--dangerously-bypass-approvals-and-sandbox";
@@ -378,22 +378,54 @@ pub(super) fn claude_models_from_home(home_dir: &Path) -> Vec<AgentModel> {
             is_default: Some(true),
             default_reasoning_effort: None,
             supported_reasoning_efforts: Vec::new(),
+            cost_tier: None,
         }];
     }
-    // 官方接口：返回 opus / sonnet / haiku，当前 settings.json 的 model 标默认。
-    let current = snapshot.model.as_deref();
+    // 官方接口：返回 opus / sonnet / haiku，当前 settings.json 的 model 标默认；未配置时默认 sonnet。
+    let current = snapshot
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     claude_config::OFFICIAL_CLAUDE_MODELS
         .iter()
-        .map(|(model_id, display_name)| AgentModel {
-            model_id: (*model_id).to_string(),
-            wire_model: None,
-            display_name: Some((*display_name).to_string()),
-            // 当前 settings.json 的 model 字段匹配则标默认（兼容 "sonnet[1m]" 等带后缀别名）。
-            is_default: Some(current.is_some_and(|c| c == *model_id || c.starts_with(model_id))),
-            default_reasoning_effort: None,
-            supported_reasoning_efforts: Vec::new(),
+        .map(|(model_id, display_name)| {
+            let is_default = match current {
+                Some(selected) => selected == *model_id || selected.starts_with(model_id),
+                None => *model_id == "sonnet",
+            };
+            AgentModel {
+                model_id: (*model_id).to_string(),
+                wire_model: None,
+                display_name: Some((*display_name).to_string()),
+                is_default: Some(is_default),
+                default_reasoning_effort: None,
+                supported_reasoning_efforts: Vec::new(),
+                cost_tier: None,
+            }
         })
         .collect()
+}
+
+/// OpenCode TUI 指定模型时追加 `--standalone` 并经 `OPENCODE_CONFIG_CONTENT` 传入模型（不加 `-m`）。
+pub(super) fn build_opencode_tui_launch_overrides(
+    command: &str,
+    model: Option<&str>,
+) -> TuiLaunchOverrides {
+    let trimmed_model = model.map(str::trim).filter(|value| !value.is_empty());
+    match trimmed_model {
+        Some(selected) => TuiLaunchOverrides {
+            command: append_missing_args(command.trim(), &["--standalone"]),
+            extra_env: vec![(
+                "OPENCODE_CONFIG_CONTENT".to_string(),
+                serde_json::json!({ "model": selected }).to_string(),
+            )],
+        },
+        None => TuiLaunchOverrides {
+            command: command.trim().to_string(),
+            extra_env: Vec::new(),
+        },
+    }
 }
 
 pub(super) fn resolve_codex_runtime_config(

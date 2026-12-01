@@ -135,6 +135,7 @@ fn builtin_models() -> Vec<AgentModel> {
                     .iter()
                     .map(|effort| (*effort).to_string())
                     .collect(),
+                cost_tier: None,
             },
         )
         .collect()
@@ -171,6 +172,7 @@ fn mark_selected(models: &mut Vec<AgentModel>, selected_model_id: Option<&str>) 
                     .into_iter()
                     .map(str::to_string)
                     .collect(),
+                cost_tier: None,
             },
         );
     }

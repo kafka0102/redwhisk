@@ -34,13 +34,14 @@ pub(super) fn agent_config_read_error(
         .with_detail(ErrorDetail::new("Cause").with_value("message", cause.to_string()))
 }
 
-/// 组装模型列表结果（候选 + 只读标记 + 能力投影），会话内与 Profile 两个入口共用。
-pub(super) fn build_models_result(
+/// 组装模型列表结果（候选 + 只读标记 + 能力投影），支持穿透本地目录缓存刷新（AC-13）。
+pub(super) fn build_models_result_with_refresh(
     descriptor: &dyn AgentProviderDescriptor,
     home_dir: &Path,
     command: &str,
+    force_refresh: bool,
 ) -> ListAgentModelsResult {
-    let models = descriptor.list_models(home_dir, command);
+    let models = descriptor.list_models_with_refresh(home_dir, command, force_refresh);
     // 第三方接口（Claude 配置了 base_url / auth_token）不允许切换，前端展示只读标签。
     let is_read_only = descriptor.is_model_list_read_only(home_dir);
     ListAgentModelsResult {
@@ -50,7 +51,7 @@ pub(super) fn build_models_result(
     }
 }
 
-/// 组装活跃会话模型列表：Antigravity 存在活跃结构化句柄且实时模型目录非空时优先返回，
+/// 组装活跃会话模型列表：Antigravity / Grok / OpenCode 存在活跃结构化句柄且实时模型目录非空时优先返回，
 /// 否则回退到 descriptor 的本机配置与内置目录。
 pub(super) fn build_session_models_result(
     descriptor: &dyn AgentProviderDescriptor,
@@ -58,7 +59,10 @@ pub(super) fn build_session_models_result(
     command: &str,
     live_handle: Option<&dyn AgentSessionHandle>,
 ) -> ListAgentModelsResult {
-    let live_models = if descriptor.agent_type() == AgentType::Antigravity {
+    let live_models = if matches!(
+        descriptor.agent_type(),
+        AgentType::Antigravity | AgentType::Grok | AgentType::OpenCode
+    ) {
         live_handle
             .and_then(|handle| handle.list_models().ok())
             .filter(|models| !models.is_empty())
@@ -274,6 +278,7 @@ mod tests {
             is_default: Some(true),
             default_reasoning_effort: Some("high".to_string()),
             supported_reasoning_efforts: vec!["low".to_string(), "high".to_string()],
+            cost_tier: None,
         };
         let handle = StubModelsHandle {
             models: Ok(vec![live_model.clone()]),
@@ -327,10 +332,71 @@ mod tests {
                 is_default: Some(true),
                 default_reasoning_effort: None,
                 supported_reasoning_efforts: vec![],
+                cost_tier: None,
             }]),
         };
 
         let result = build_session_models_result(descriptor, temp.path(), "claude", Some(&handle));
         assert_eq!(result.models, expected);
+    }
+
+    #[test]
+    fn build_session_models_result_prefers_live_handle_for_grok_and_opencode() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let live_model = crate::types::agent_session_stream::AgentModel {
+            model_id: "live-model".to_string(),
+            wire_model: None,
+            display_name: None,
+            is_default: Some(true),
+            default_reasoning_effort: None,
+            supported_reasoning_efforts: vec![],
+            cost_tier: None,
+        };
+        let handle = StubModelsHandle {
+            models: Ok(vec![live_model.clone()]),
+        };
+
+        let grok_res = build_session_models_result(
+            descriptor_for(&AgentType::Grok),
+            temp.path(),
+            "grok",
+            Some(&handle),
+        );
+        assert_eq!(grok_res.models, vec![live_model.clone()]);
+
+        let opencode_res = build_session_models_result(
+            descriptor_for(&AgentType::OpenCode),
+            temp.path(),
+            "opencode",
+            Some(&handle),
+        );
+        assert_eq!(opencode_res.models, vec![live_model]);
+    }
+
+    #[test]
+    fn build_models_result_with_refresh_bypasses_opencode_cache() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let script = temp.path().join("fake-opencode.sh");
+        fs::write(&script, "#!/usr/bin/env bash\necho 'provider/model-v1'\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = fs::metadata(&script).unwrap().permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&script, perms).unwrap();
+        }
+        let descriptor = descriptor_for(&AgentType::OpenCode);
+        let cmd = script.to_string_lossy().into_owned();
+
+        let first = build_models_result_with_refresh(descriptor, temp.path(), &cmd, false);
+        assert_eq!(first.models.len(), 1);
+        assert_eq!(first.models[0].model_id, "provider/model-v1");
+
+        fs::write(&script, "#!/usr/bin/env bash\necho 'provider/model-v2'\n").unwrap();
+        let cached = build_models_result_with_refresh(descriptor, temp.path(), &cmd, false);
+        assert_eq!(cached.models[0].model_id, "provider/model-v1");
+
+        let refreshed = build_models_result_with_refresh(descriptor, temp.path(), &cmd, true);
+        assert_eq!(refreshed.models[0].model_id, "provider/model-v2");
     }
 }

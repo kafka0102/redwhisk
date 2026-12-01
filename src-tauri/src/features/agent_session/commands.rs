@@ -7,7 +7,7 @@ use tauri::{Emitter, Manager, State};
 
 use super::service::AgentSessionService;
 use super::startup_model::{
-    agent_config_read_error, build_models_result, build_session_models_result,
+    agent_config_read_error, build_models_result_with_refresh, build_session_models_result,
 };
 use crate::agent::descriptor_for;
 use crate::agent::provider_descriptor::AgentProviderDescriptor;
@@ -861,7 +861,12 @@ pub async fn list_agent_profile_models(
             service.find_profile_for_models_query(input.project_id, input.agent_profile_id)?;
         let descriptor = descriptor_for(&profile.agent_type);
         let home_dir = agent_home_dir(&app, descriptor)?;
-        Ok(build_models_result(descriptor, &home_dir, &profile.command))
+        Ok(build_models_result_with_refresh(
+            descriptor,
+            &home_dir,
+            &profile.command,
+            input.force_refresh,
+        ))
     })
     .await
     .map_err(|error| {

@@ -1,8 +1,10 @@
-//! Codex / Grok / Antigravity TUI spawn 与 resume 注入的两个环境变量。
-//!
-//! 项目终端不走这里。其它 agent 返回空表，`spawn_pending` 的既有环境保持不变。
+//! Codex / Grok / Antigravity TUI spawn 与 resume 注入的 hook 环境变量，
+//! 以及 OpenCode TUI 模型覆盖环境变量合并。
 
 use std::collections::BTreeMap;
+
+use crate::agent::descriptor_for;
+use crate::types::agent_profile::AgentType;
 
 pub const REDWHISK_SESSION_ID: &str = "REDWHISK_SESSION_ID";
 pub const REDWHISK_AGENT_KIND: &str = "REDWHISK_AGENT_KIND";
@@ -18,4 +20,21 @@ pub fn tui_hook_spawn_env(agent_type: &str, session_id: i64) -> BTreeMap<String,
         }
         _ => BTreeMap::new(),
     }
+}
+
+/// 合并 TUI hook 环境变量与 descriptor `tui_launch_overrides` 声明的环境变量。
+pub(super) fn build_tui_spawn_env(
+    agent_type: &AgentType,
+    session_id: i64,
+    command: &str,
+    model: Option<&str>,
+) -> Vec<(String, String)> {
+    let mut env = tui_hook_spawn_env(agent_type.as_db_str(), session_id);
+    for (key, value) in descriptor_for(agent_type)
+        .tui_launch_overrides(command, model)
+        .extra_env
+    {
+        env.insert(key, value);
+    }
+    env.into_iter().collect()
 }

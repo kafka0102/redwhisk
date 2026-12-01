@@ -83,11 +83,11 @@ fn grok_tui_snapshot_never_contains_structured_subcommands() {
 }
 
 #[test]
-fn grok_ui_capabilities_show_model_without_switching() {
+fn grok_ui_capabilities_enable_model_switching() {
     let grok = descriptor_for(&AgentType::Grok).ui_capabilities();
     assert_eq!(grok.model_type_label, "Grok");
     assert!(grok.can_show_model);
-    assert!(!grok.supports_model_switching);
+    assert!(grok.supports_model_switching);
     assert!(!grok.supports_reasoning_effort);
     assert!(!grok.supports_modes);
     assert!(grok.supports_tui_resume);

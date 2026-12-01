@@ -211,7 +211,11 @@ impl OpenCodeSessionHandle {
     }
 
     pub fn list_models(&self) -> Result<Vec<AgentModel>, OpenCodeStreamingError> {
-        Ok(Vec::new())
+        let current = self.state.lock().ok().and_then(|s| s.current_model.clone());
+        Ok(super::models::list_models_for_session(
+            &self.config.binary,
+            current.as_deref(),
+        ))
     }
 
     pub fn list_modes(&self) -> Vec<AgentMode> {
@@ -333,18 +337,15 @@ fn handle_message(
     turn_id: &str,
     value: &Value,
 ) {
-    let (ctx, already_thread_started) = {
+    let ctx = {
         let guard = match state.lock() {
             Ok(g) => g,
             Err(_) => return,
         };
-        (
-            MapContext {
-                turn_id: Some(turn_id.to_string()),
-                message_index: guard.message_index,
-            },
-            guard.thread_started_emitted,
-        )
+        MapContext {
+            turn_id: Some(turn_id.to_string()),
+            message_index: guard.message_index,
+        }
     };
 
     let outcome = map_ndjson_value(value, &ctx);
@@ -359,7 +360,6 @@ fn handle_message(
                 guard.thread_started_emitted = true;
                 emit_thread_started = true;
             }
-            let _ = already_thread_started;
             guard.message_index = outcome.next_message_index;
             if outcome.turn_finalized {
                 guard.turn_finalized = true;

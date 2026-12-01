@@ -352,6 +352,7 @@ fn build_models(
             is_default: Some(is_default),
             default_reasoning_effort: default_effort,
             supported_reasoning_efforts: supported,
+            cost_tier: None,
         });
     }
     models

@@ -36,7 +36,7 @@ use super::service::{
     STARTUP_CHECK_TOTAL_MS,
 };
 use super::startup_model::{resolve_startup_model, user_home_for_startup_model};
-use super::tui_hook_env::tui_hook_spawn_env;
+use super::tui_hook_env::build_tui_spawn_env;
 
 impl AgentSessionService<'_> {
     pub fn start_standalone_agent_session(
@@ -141,9 +141,12 @@ impl AgentSessionService<'_> {
             cols: 120,
             startup_check_total_ms: STARTUP_CHECK_TOTAL_MS,
             startup_check_interval_ms: STARTUP_CHECK_INTERVAL_MS,
-            extra_env: tui_hook_spawn_env(launch.profile.agent_type.as_db_str(), session.id)
-                .into_iter()
-                .collect(),
+            extra_env: build_tui_spawn_env(
+                &launch.profile.agent_type,
+                session.id,
+                &launch.command_snapshot,
+                input.model.as_deref(),
+            ),
         }) {
             Ok(pending) => pending,
             Err(error) => {

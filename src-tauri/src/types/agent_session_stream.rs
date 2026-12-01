@@ -428,6 +428,14 @@ pub struct AgentMode {
     pub name: Option<String>,
 }
 
+/// 模型计费档位（供模型选择器筛选与角标展示）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelCostTier {
+    Free,
+    Paid,
+}
+
 /// 可选模型。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -443,6 +451,8 @@ pub struct AgentModel {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_reasoning_effort: Option<String>,
     pub supported_reasoning_efforts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_tier: Option<ModelCostTier>,
 }
 
 /// `agent-session-stream-event` 的完整广播载荷。

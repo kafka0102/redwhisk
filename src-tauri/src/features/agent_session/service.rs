@@ -58,7 +58,7 @@ use super::log_path::{
     is_archived_issue_log_path,
 };
 use super::timeline::latest_output_from_session_log;
-use super::tui_hook_env::tui_hook_spawn_env;
+use super::tui_hook_env::build_tui_spawn_env;
 #[cfg(test)]
 pub(super) use super::tui_provider_session_capture::backfill_missing_grok_provider_session_id;
 pub(super) use super::tui_provider_session_capture::{
@@ -650,12 +650,12 @@ impl<'connection> AgentSessionService<'connection> {
                 );
 
                 if let Some(pty_sessions) = pty_sessions {
-                    let extra_env = tui_hook_spawn_env(
-                        launch.profile.agent_type.as_db_str(),
+                    let extra_env = build_tui_spawn_env(
+                        &launch.profile.agent_type,
                         result.session_id,
-                    )
-                    .into_iter()
-                    .collect();
+                        &launch.command_snapshot,
+                        input.model.as_deref(),
+                    );
                     let pending_pty = match pty_sessions.spawn_pending(&PtySpawnRequest {
                         mode: PtyCommandMode::ExecReplace,
                         command: prompt_plan.spawn_command.clone(),
@@ -1999,8 +1999,23 @@ impl AgentSessionService<'_> {
         let log_path = self.prepare_reopened_runtime_log(data_dir, &session, reopen_completed)?;
         let cwd = self.resolve_session_cwd_for_resume(&session)?;
         // resume 命令现算，不改写 DB 中的 command_snapshot；不注入 prompt。
-        let resume_command =
+        let resume_model = self
+            .resume_model_arg(&profile, data_dir, &session.command_snapshot, session.id)
+            .ok()
+            .flatten();
+        let mut resume_command =
             descriptor.build_tui_resume_command(&session.command_snapshot, &thread_id);
+        if profile.agent_type == crate::types::agent_profile::AgentType::OpenCode {
+            resume_command = descriptor
+                .tui_launch_overrides(&resume_command, resume_model.as_deref())
+                .command;
+        }
+        let extra_env = build_tui_spawn_env(
+            &profile.agent_type,
+            session.id,
+            &resume_command,
+            resume_model.as_deref(),
+        );
 
         agent_registry.mark_starting(session.id);
         let pending_pty = match pty_sessions.spawn_pending(&PtySpawnRequest {
@@ -2014,9 +2029,7 @@ impl AgentSessionService<'_> {
             cols: 120,
             startup_check_total_ms: STARTUP_CHECK_TOTAL_MS,
             startup_check_interval_ms: STARTUP_CHECK_INTERVAL_MS,
-            extra_env: tui_hook_spawn_env(profile.agent_type.as_db_str(), session.id)
-                .into_iter()
-                .collect(),
+            extra_env,
         }) {
             Ok(pending) => pending,
             Err(error) => {

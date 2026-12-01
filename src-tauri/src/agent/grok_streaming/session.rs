@@ -19,6 +19,9 @@ use serde_json::{json, Value};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::grok_streaming::argv::{append_attachment_paths, build_grok_agent_args};
 use crate::agent::grok_streaming::event_mapper::GrokStreamMapper;
+use crate::agent::grok_streaming::models::{
+    emit_model_changed, mark_active_model, open_grok_session, send_set_model_request,
+};
 use crate::agent::grok_streaming::permission::{self, PermissionLedger};
 use crate::agent::grok_streaming::transport::{
     GrokStreamingError, GrokStreamingTransport, CLIENT_INITIATED_CLOSE_REASON,
@@ -59,6 +62,7 @@ pub struct GrokSessionConfig {
 
 struct SessionState {
     session_id: Option<String>,
+    available_models: Vec<AgentModel>,
     mapper: GrokStreamMapper,
 }
 
@@ -87,10 +91,12 @@ impl GrokSessionHandle {
         let transport = GrokStreamingTransport::spawn(&program, &args, Some(&cwd))?;
 
         transport.request(INITIALIZE_METHOD, initialize_params())?;
-        let session_id = start_session(&transport, &cwd, config.resume_session_id.as_deref())?;
+        let opened = open_grok_session(&transport, &cwd, config.resume_session_id.as_deref())?;
+        let session_id = opened.session_id;
 
         let state = Arc::new(Mutex::new(SessionState {
             session_id: Some(session_id.clone()),
+            available_models: opened.available_models,
             mapper: GrokStreamMapper::new(),
         }));
 
@@ -278,12 +284,18 @@ impl AgentSessionHandle for GrokSessionHandle {
             .map_err(AgentSessionError::from)
     }
 
-    fn set_model(&self, _model_id: String) -> Result<(), AgentSessionError> {
-        // 模型只在启动期经 `agent -m` 透传（ADR-0047）；会话内切换未启用，
-        // 不做无效果的 ModelChanged 广播。
-        Err(AgentSessionError::UnsupportedMode(
-            "grok 会话内暂不支持切换模型".into(),
-        ))
+    fn set_model(&self, model_id: String) -> Result<(), AgentSessionError> {
+        let transport = self.current_transport().map_err(AgentSessionError::from)?;
+        let session_id = self.session_id().ok_or_else(|| {
+            AgentSessionError::Protocol("Grok session is missing sessionId".into())
+        })?;
+        send_set_model_request(&transport, &session_id, &model_id)
+            .map_err(AgentSessionError::from)?;
+        if let Ok(mut state) = self.state.lock() {
+            mark_active_model(&mut state.available_models, &model_id);
+        }
+        emit_model_changed(&self.config, model_id.trim().to_string());
+        Ok(())
     }
 
     fn set_effort(&self, _effort: Option<String>) -> Result<(), AgentSessionError> {
@@ -299,7 +311,13 @@ impl AgentSessionHandle for GrokSessionHandle {
     }
 
     fn list_models(&self) -> Result<Vec<AgentModel>, AgentSessionError> {
-        Ok(Vec::new())
+        let models = self
+            .state
+            .lock()
+            .map_err(|_| AgentSessionError::Protocol("Session lock poisoned".into()))?
+            .available_models
+            .clone();
+        Ok(models)
     }
 
     fn list_modes(&self) -> Vec<AgentMode> {
@@ -336,30 +354,6 @@ impl From<GrokStreamingError> for AgentSessionError {
             | E::Io(_) => AgentSessionError::Protocol(error.to_string()),
         }
     }
-}
-
-fn start_session(
-    transport: &GrokStreamingTransport,
-    cwd: &str,
-    resume_session_id: Option<&str>,
-) -> Result<String, GrokStreamingError> {
-    if let Some(session_id) = resume_session_id {
-        // 续接优先 `session/load`；失败回退新建并把新 sessionId 回写。
-        let load = transport.request(
-            SESSION_LOAD_METHOD,
-            json!({ "sessionId": session_id, "cwd": cwd, "mcpServers": [] }),
-        );
-        if load.is_ok() {
-            return Ok(session_id.to_string());
-        }
-    }
-    let result = transport.request(SESSION_NEW_METHOD, json!({ "cwd": cwd, "mcpServers": [] }))?;
-    result
-        .get("sessionId")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .ok_or_else(|| GrokStreamingError::Protocol("session/new 响应缺少 sessionId".into()))
 }
 
 fn initialize_params() -> Value {
@@ -470,7 +464,7 @@ fn now_ms() -> i64 {
 
 #[cfg(test)]
 #[path = "session_test_support.rs"]
-mod session_test_support;
+pub(crate) mod session_test_support;
 
 #[cfg(test)]
 #[path = "session_tests.rs"]

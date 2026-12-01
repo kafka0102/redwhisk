@@ -84,7 +84,7 @@ pub(super) fn summarize(events: &[AgentStreamEvent]) -> Vec<String> {
 }
 
 /// 指向假服务端脚本的会话配置（危险模式 + full-access，与真机 TUI 默认对齐）。
-pub(super) fn grok_session_config(
+pub(crate) fn grok_session_config(
     binary: &Path,
     cwd: &Path,
     resume_session_id: Option<&str>,
@@ -217,7 +217,7 @@ pub(super) fn write_script(script_path: &Path, script: &str) {
 }
 
 /// 回放假服务端模板并替换 `__LOG__`，返回 (脚本路径, 日志路径)。
-pub(super) fn write_fake_template(
+pub(crate) fn write_fake_template(
     dir: &Path,
     log_name: &str,
     template: &str,
