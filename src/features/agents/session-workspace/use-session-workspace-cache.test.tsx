@@ -2139,6 +2139,7 @@ describe("useSessionWorkspaceCache active file refresh", () => {
       projectId: number;
       sessionId: number | null;
       isSidePanelOpen: boolean;
+      isWorkspaceVisible?: boolean;
     } = { projectId: 1, sessionId: 1, isSidePanelOpen: true },
   ) {
     return renderHook(
@@ -2146,6 +2147,7 @@ describe("useSessionWorkspaceCache active file refresh", () => {
         projectId: number;
         sessionId: number | null;
         isSidePanelOpen: boolean;
+        isWorkspaceVisible?: boolean;
       }) => useSessionWorkspaceCache(props),
       { initialProps, wrapper },
     );
@@ -2274,9 +2276,9 @@ describe("useSessionWorkspaceCache active file refresh", () => {
     expect(readProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
   });
 
-  it("E3 切到其它 workspace Tab 或关闭侧栏后停止检测，切回文件 Tab 按去抖补检", async () => {
+  it("E3 切到其它 workspace Tab 后停止检测，切回文件 Tab 按去抖补检", async () => {
     writeDiskFile(FILE_PATH);
-    const { result, rerender } = renderSessionCache();
+    const { result } = renderSessionCache();
     await openFile(result, FILE_PATH);
 
     for (const tab of [
@@ -2298,15 +2300,110 @@ describe("useSessionWorkspaceCache active file refresh", () => {
       await advance(0);
       expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
     }
+  });
 
-    rerender({ projectId: 1, sessionId: 1, isSidePanelOpen: false });
+  it("E3b 侧栏关闭且工作区可见时（含默认省略 isWorkspaceVisible）仍按 3000ms 检测并在签名变化时更新 fileTab.content", async () => {
+    writeDiskFile(FILE_PATH);
+    const { result, rerender } = renderSessionCache({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+    });
+    await openFile(result, FILE_PATH);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+
+    const updated = writeDiskFile(FILE_PATH, {
+      content: "export const refreshedWhileSidePanelClosed = true;\n",
+      sizeBytes: 50,
+      modifiedAt: 2,
+    });
+    statProjectWorktreeFileMock.mockClear();
+    readSharedProjectWorktreeFileMock.mockClear();
+
+    await advance(2999);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    await advance(1);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(readSharedProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(result.current.fileTab?.content).toEqual(updated);
+    expect(result.current.fileTab?.isLoading).toBe(false);
+
+    // 显式传入 isWorkspaceVisible: true 时行为一致。
+    const updatedAgain = writeDiskFile(FILE_PATH, {
+      content: "export const refreshedExplicitVisible = true;\n",
+      sizeBytes: 46,
+      modifiedAt: 3,
+    });
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    statProjectWorktreeFileMock.mockClear();
+    readSharedProjectWorktreeFileMock.mockClear();
+
+    await advance(3000);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(readSharedProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(result.current.fileTab?.content).toEqual(updatedAgain);
+  });
+
+  it("E3c 工作区不可见时暂停检测，恢复可见按 3000ms 去抖补检（不足 3 秒等剩余，满 3 秒立即检）", async () => {
+    writeDiskFile(FILE_PATH);
+    const { result, rerender } = renderSessionCache({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    await openFile(result, FILE_PATH);
+
+    // 不可见 1500ms：期间不触发 stat；恢复可见时未满 3000ms，等待剩余 1500ms 才触发。
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: false,
+    });
+    statProjectWorktreeFileMock.mockClear();
+    await advance(1500);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
+    await advance(0);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    await advance(1499);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    await advance(1);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+
+    // 不可见超过 3000ms：期间不触发 stat；恢复可见时立即补检。
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: false,
+    });
     statProjectWorktreeFileMock.mockClear();
     await advance(30_000);
     expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
 
-    rerender({ projectId: 1, sessionId: 1, isSidePanelOpen: true });
+    rerender({
+      projectId: 1,
+      sessionId: 1,
+      isSidePanelOpen: false,
+      isWorkspaceVisible: true,
+    });
     await advance(0);
-    // 关闭侧栏已超过 3 秒：重新打开时立即补检一次。
     expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
   });
 

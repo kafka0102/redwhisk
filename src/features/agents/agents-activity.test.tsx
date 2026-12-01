@@ -18,6 +18,8 @@ import { AgentsActivity } from "./agents-activity";
 import * as messageStreamReturnStateModule from "./message-stream/message-stream-return-state";
 import { clearSessionToolTabsCacheForTest } from "./use-session-tool-tabs";
 import { clearSessionWorkspaceCacheForTest } from "./session-workspace/use-session-workspace-cache";
+import { clearSessionReturnState } from "./session-pane/session-return-cache";
+import { resetActiveFileRefreshStateForTests } from "../../shared/workspace/use-active-file-refresh";
 import {
   injectAgentSessionPrompt,
   deleteAgentSession,
@@ -63,7 +65,10 @@ import {
   type WorkspaceChangeKind,
   type WorkspaceFileTreeNode,
 } from "./session-workspace/session-workspace-commands";
-import { statProjectWorktreeFile } from "../../shared/workspace/workspace-commands";
+import {
+  readProjectWorktreeFile as readSharedProjectWorktreeFile,
+  statProjectWorktreeFile,
+} from "../../shared/workspace/workspace-commands";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({
   openPath: vi.fn(),
@@ -195,6 +200,7 @@ vi.mock("../../shared/workspace/workspace-commands", async (importOriginal) => {
     >();
   return {
     ...actual,
+    readProjectWorktreeFile: vi.fn(),
     statProjectWorktreeFile: vi.fn(),
   };
 });
@@ -248,6 +254,9 @@ const getProjectWorktreeCommitHistoryMock = vi.mocked(
 const getProjectWorktreeFileTreeMock = vi.mocked(getProjectWorktreeFileTree);
 const readProjectWorktreeDiffMock = vi.mocked(readProjectWorktreeDiff);
 const readProjectWorktreeFileMock = vi.mocked(readProjectWorktreeFile);
+const readSharedProjectWorktreeFileMock = vi.mocked(
+  readSharedProjectWorktreeFile,
+);
 const statProjectWorktreeFileMock = vi.mocked(statProjectWorktreeFile);
 const closeProjectTerminalMock = vi.mocked(closeProjectTerminal);
 const createTemporaryProjectTerminalMock = vi.mocked(
@@ -579,6 +588,10 @@ describe("AgentsActivity", () => {
     getProjectWorktreeFileTreeMock.mockReset();
     readProjectWorktreeDiffMock.mockReset();
     readProjectWorktreeFileMock.mockReset();
+    readSharedProjectWorktreeFileMock.mockReset();
+    readSharedProjectWorktreeFileMock.mockImplementation((input) =>
+      readProjectWorktreeFileMock(input),
+    );
     statProjectWorktreeFileMock.mockReset();
     statProjectWorktreeFileMock.mockImplementation(async (input) => {
       const content = await readProjectWorktreeFileMock(input);
@@ -859,6 +872,7 @@ describe("AgentsActivity", () => {
     vi.useRealTimers();
     clearSessionToolTabsCacheForTest();
     clearSessionWorkspaceCacheForTest();
+    resetActiveFileRefreshStateForTests();
   });
 
   it("renders a flat session list, workspace and info pane for the selected session", async () => {
@@ -7802,5 +7816,110 @@ describe("AgentsActivity", () => {
     expect(
       screen.queryByRole("tab", { name: "Session" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("refreshes the active file tab while the side panel is closed and pauses when no session is selected", async () => {
+    clearSessionReturnState(1);
+    vi.useFakeTimers();
+    getProjectWorktreeChangesMock.mockResolvedValue({
+      signature: "changes",
+      files: [],
+    });
+    getProjectWorktreeFileTreeMock.mockResolvedValue({
+      signature: "tree",
+      nodes: [
+        {
+          id: "src",
+          name: "src",
+          path: "src",
+          kind: "directory",
+          isIgnored: false,
+          children: [fileNode("src/file.ts")],
+        },
+      ],
+    });
+    let currentFile = {
+      filePath: "src/file.ts",
+      language: "typescript",
+      content: "export const value = 1;",
+      modifiedAt: 1,
+      sizeBytes: 23,
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      previewBytesBase64: "",
+    };
+    readProjectWorktreeFileMock.mockImplementation(async () => currentFile);
+    statProjectWorktreeFileMock.mockImplementation(async ({ filePath }) => ({
+      filePath,
+      sizeBytes: currentFile.sizeBytes,
+      modifiedAt: currentFile.modifiedAt,
+    }));
+    listAgentSessionsMock.mockResolvedValue({
+      sessions: [runningSession(301)],
+    });
+
+    const view = render(<AgentsActivity activeSessionId={301} projectId={1} />);
+    await flushMicrotasks();
+
+    fireEvent.click(screen.getByLabelText("Open session side panel"));
+    fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+    await flushMicrotasks();
+    fireEvent.click(screen.getByRole("button", { name: /src/ }));
+    await flushMicrotasks();
+    fireEvent.click(screen.getByRole("button", { name: /file.ts/ }));
+    await flushMicrotasks();
+
+    expect(screen.getByTestId("monaco-editor")).toHaveAttribute(
+      "data-value",
+      "export const value = 1;",
+    );
+
+    // 关闭右侧栏后，文件 Tab 仍在主工作区可见，按 3 秒间隔静默刷新。
+    const sidePanelToggle = screen.getByLabelText("Open session side panel");
+    expect(sidePanelToggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(sidePanelToggle);
+    await flushMicrotasks();
+    expect(sidePanelToggle).toHaveAttribute("aria-pressed", "false");
+    statProjectWorktreeFileMock.mockClear();
+
+    currentFile = {
+      ...currentFile,
+      content: "export const value = 2;",
+      modifiedAt: 2,
+      sizeBytes: 24,
+    };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    await flushMicrotasks();
+
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 301,
+      filePath: "src/file.ts",
+    });
+    expect(screen.getByTestId("monaco-editor")).toHaveAttribute(
+      "data-value",
+      "export const value = 2;",
+    );
+
+    // 卸载后在 selectedSession === null（列表尚未返回）的情况下重新挂载：
+    // 即使缓存里 session 301 仍停留在 file Tab，isWorkspaceVisible 为 false 不得触发刷新。
+    view.unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    statProjectWorktreeFileMock.mockClear();
+    listAgentSessionsMock.mockReturnValue(new Promise(() => undefined));
+
+    render(<AgentsActivity activeSessionId={301} projectId={1} />);
+    await flushMicrotasks();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6_000);
+    });
+    await flushMicrotasks();
+
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
   });
 });

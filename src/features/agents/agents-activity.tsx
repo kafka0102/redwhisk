@@ -160,6 +160,7 @@ export function AgentsActivity({
     projectId,
     sessionId: currentSessionId,
     isSidePanelOpen: isSessionSidePanelOpen && selectedSession !== null,
+    isWorkspaceVisible: selectedSession !== null,
   });
   const { setSidePanelTab, setSidePanelTabForSession, sidePanelTab } =
     workspaceCache;

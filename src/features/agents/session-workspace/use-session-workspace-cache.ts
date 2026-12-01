@@ -73,6 +73,7 @@ interface UseSessionWorkspaceCacheInput {
   projectId: number;
   sessionId: number | null;
   isSidePanelOpen: boolean;
+  isWorkspaceVisible?: boolean;
 }
 
 /**
@@ -243,6 +244,7 @@ export function useSessionWorkspaceCache({
   projectId,
   sessionId,
   isSidePanelOpen,
+  isWorkspaceVisible = true,
 }: UseSessionWorkspaceCacheInput) {
   const { t } = useI18n();
   // 失焦窗口（多窗口后台窗口）不轮询侧栏数据：2s 变更 + 5s 文件树 / 提交历史会按
@@ -1115,7 +1117,8 @@ export function useSessionWorkspaceCache({
   });
 
   // 当前文件 Tab 的磁盘变化检测：与代码 Activity 共用同一套 3 秒可见刷新策略。
-  // 只在侧栏打开、文件 Tab 暴露且存在 fileTab 时启用；窗口聚焦由共享 hook 门控。
+  // 文件查看器位于主区 SessionWorkspaceTabs（不在右侧栏内），按工作区可见性与
+  // 当前是否停留在文件 Tab 门控，不依赖 isSidePanelOpen；窗口聚焦由共享 hook 门控。
   const activeFileTab =
     currentCache.activeWorkspaceTab === "file" ? currentCache.fileTab : null;
   useSessionActiveFileRefresh({
@@ -1123,7 +1126,8 @@ export function useSessionWorkspaceCache({
     sessionId,
     fileTab: activeFileTab,
     enabled:
-      isSidePanelOpen &&
+      isWorkspaceVisible &&
+      sessionId != null &&
       currentCache.activeWorkspaceTab === "file" &&
       activeFileTab != null,
     updateSessionCache,

@@ -929,6 +929,132 @@ describe("SessionFileViewer", () => {
       await screen.findByTestId("code-mermaid-diagram"),
     ).toBeInTheDocument();
   });
+
+  it("keeps markdown preview mode and scrollTop=180 when content silently reloads", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      markdownViewerElement({
+        content: {
+          ...fileTab.content!,
+          content: "# Initial Heading\n\nInitial body paragraph.\n",
+          filePath: "docs/readme.md",
+          language: "markdown",
+          modifiedAt: 1,
+          sizeBytes: 42,
+        },
+      }),
+    );
+
+    const toggle = screen.getByRole("button", { name: "Markdown preview" });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("heading", { name: "Initial Heading" }),
+    ).toBeInTheDocument();
+
+    const preview = document.querySelector<HTMLElement>(
+      ".code-workspace__markdown-preview",
+    );
+    expect(preview).not.toBeNull();
+    preview!.scrollTop = 180;
+    fireEvent.scroll(preview!);
+
+    rerender(
+      markdownViewerElement({
+        content: {
+          ...fileTab.content!,
+          content: "# Updated Heading\n\nSilently reloaded markdown content.\n",
+          filePath: "docs/readme.md",
+          language: "markdown",
+          modifiedAt: 2,
+          sizeBytes: 56,
+        },
+      }),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Markdown preview" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("heading", { name: "Updated Heading" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Silently reloaded markdown content."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Initial Heading" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-editor")).not.toBeInTheDocument();
+
+    const updatedPreview = document.querySelector<HTMLElement>(
+      ".code-workspace__markdown-preview",
+    );
+    expect(updatedPreview).not.toBeNull();
+    expect(updatedPreview!.scrollTop).toBe(180);
+  });
+
+  it("swaps the image Blob URL and revokes the previous URL on silent reload", () => {
+    const revokeSpy = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+    const pngV1 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const pngV2 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+    try {
+      const { rerender } = render(
+        renderViewer({
+          fileName: "pixel.png",
+          filePath: "assets/pixel.png",
+          content: {
+            ...fileTab.content!,
+            filePath: "assets/pixel.png",
+            language: null,
+            content: "",
+            isBinary: true,
+            modifiedAt: 1,
+            sizeBytes: 68,
+            previewKind: "image",
+            previewBytesBase64: pngV1,
+          },
+        }),
+      );
+
+      const firstSrc = screen
+        .getByRole("img", { name: "pixel.png" })
+        .getAttribute("src");
+      expect(firstSrc).toMatch(/^blob:/);
+      expect(revokeSpy).not.toHaveBeenCalled();
+
+      rerender(
+        renderViewer({
+          fileName: "pixel.png",
+          filePath: "assets/pixel.png",
+          content: {
+            ...fileTab.content!,
+            filePath: "assets/pixel.png",
+            language: null,
+            content: "",
+            isBinary: true,
+            modifiedAt: 2,
+            sizeBytes: 70,
+            previewKind: "image",
+            previewBytesBase64: pngV2,
+          },
+        }),
+      );
+
+      const secondSrc = screen
+        .getByRole("img", { name: "pixel.png" })
+        .getAttribute("src");
+      expect(secondSrc).toMatch(/^blob:/);
+      expect(secondSrc).not.toBe(firstSrc);
+      expect(revokeSpy).toHaveBeenCalledWith(firstSrc);
+    } finally {
+      revokeSpy.mockRestore();
+    }
+  });
 });
 
 function htmlViewerElement(
