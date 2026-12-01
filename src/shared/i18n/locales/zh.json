@@ -896,6 +896,7 @@
     "collapseDiffPanel": "折叠 {{fileName}}",
     "copyCommitId": "复制提交 ID",
     "copyCommitMessage": "复制提交消息",
+    "openChangedSourceFile": "打开文件",
     "copyFileName": "复制文件名",
     "copyRelativePath": "复制相对路径",
     "copyAbsolutePath": "复制绝对路径",

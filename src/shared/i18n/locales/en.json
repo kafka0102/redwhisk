@@ -896,6 +896,7 @@
     "collapseDiffPanel": "Collapse {{fileName}}",
     "copyCommitId": "Copy Commit ID",
     "copyCommitMessage": "Copy Commit Message",
+    "openChangedSourceFile": "Open File",
     "copyFileName": "Copy file name",
     "copyRelativePath": "Copy relative path",
     "copyAbsolutePath": "Copy absolute path",

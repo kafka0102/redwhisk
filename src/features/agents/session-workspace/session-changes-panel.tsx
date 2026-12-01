@@ -23,6 +23,7 @@ interface SessionChangesPanelProps {
   onToggleUncommittedExpanded: () => void;
   onToggleCommittedExpanded: () => void;
   onOpenChangedFile: (file: WorkspaceChangedFile) => void;
+  onOpenSourceFile?: (relativePath: string) => void;
   onOpenCommittedChangedFile: (
     commitHash: string,
     file: WorkspaceCommitChangedFile,
@@ -53,6 +54,7 @@ export function SessionChangesPanel({
   onToggleUncommittedExpanded,
   onToggleCommittedExpanded,
   onOpenChangedFile,
+  onOpenSourceFile,
   onOpenCommittedChangedFile,
   onOpenCommitChanges,
   workspaceInput = null,
@@ -69,6 +71,7 @@ export function SessionChangesPanel({
       isUncommittedExpanded={isUncommittedExpanded}
       onToggleUncommittedExpanded={onToggleUncommittedExpanded}
       onOpenChangedFile={onOpenChangedFile}
+      onOpenSourceFile={onOpenSourceFile}
       commitHistory={commitHistory}
       isCommitHistoryLoading={isCommitHistoryLoading}
       commitHistoryErrorMessage={commitHistoryErrorMessage}

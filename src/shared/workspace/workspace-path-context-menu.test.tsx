@@ -416,6 +416,24 @@ describe("WorkspacePathContextMenu", () => {
       "在 Finder 中打开",
     ]);
   });
+
+  it("places Open File above the copy actions and keeps Finder below them", async () => {
+    const onOpenSourceFile = vi.fn();
+    renderFinderMenu({ onOpenSourceFile });
+    openFileRowMenu(40, 80);
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Open File",
+      "Copy file name",
+      "Copy relative path",
+      "Copy absolute path",
+      "Open in Finder",
+    ]);
+
+    fireEvent.click(items[0]);
+    expect(onOpenSourceFile).toHaveBeenCalledWith("src/a.ts");
+  });
 });
 
 function renderFinderMenu(
@@ -426,6 +444,7 @@ function renderFinderMenu(
     relativePath?: string;
     withCreateAndDelete?: boolean;
     workspacePath?: string | null;
+    onOpenSourceFile?: (relativePath: string) => void;
   } = {},
 ): void {
   const displayName = options.displayName ?? "a.ts";
@@ -470,6 +489,7 @@ function renderFinderMenu(
           }
           target={target}
           workspacePath={workspacePath}
+          onOpenSourceFile={options.onOpenSourceFile}
           onClose={() => setTarget(null)}
         />
       </I18nProvider>

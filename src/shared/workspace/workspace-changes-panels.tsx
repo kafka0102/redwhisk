@@ -31,6 +31,7 @@ interface WorkspaceChangesPanelsProps {
   isUncommittedExpanded: boolean;
   onToggleUncommittedExpanded: () => void;
   onOpenChangedFile: (file: WorkspaceChangedFile) => void;
+  onOpenSourceFile?: (relativePath: string) => void;
   onOpenCommittedChangedFile: (
     commitHash: string,
     file: WorkspaceCommitChangedFile,
@@ -71,8 +72,8 @@ interface WorkspaceChangesPanelsProps {
  * 外层 `.code-workspace__changes-view` 滚动到距底约 80px 且已提交展开时触发
  * load-more；首屏不足一屏时在内容变化后自动连拉。
  *
- * 点击未提交 / 已提交变更文件均由父层回调触发右侧 diff 面板：未提交取工作区 diff，
- * 已提交带 commitHash 取该提交版本 diff。
+ * 左键未提交 / 已提交变更文件仍由父层回调打开 diff：未提交取工作区 diff，
+ * 已提交带 commitHash 取该提交版本 diff。右键「打开文件」只在调用方传入时出现。
  */
 export function WorkspaceChangesPanels({
   changes,
@@ -81,6 +82,7 @@ export function WorkspaceChangesPanels({
   isUncommittedExpanded,
   onToggleUncommittedExpanded,
   onOpenChangedFile,
+  onOpenSourceFile,
   onOpenCommittedChangedFile,
   onOpenCommitChanges,
   workspaceInput = null,
@@ -237,6 +239,7 @@ export function WorkspaceChangesPanels({
                     key={file.filePath}
                     file={file}
                     onOpenChangedFile={onOpenChangedFile}
+                    onOpenSourceFile={onOpenSourceFile}
                     workspacePath={workspaceInput?.workspacePath}
                   />
                 ))}
@@ -269,6 +272,7 @@ export function WorkspaceChangesPanels({
               isWorktree={isWorktree}
               baseBranch={baseBranch}
               onOpenCommittedChangedFile={onOpenCommittedChangedFile}
+              onOpenSourceFile={onOpenSourceFile}
               onOpenCommitChanges={onOpenCommitChanges}
               githubRemote={githubRemote}
               onToggleCommit={handleToggleCommit}

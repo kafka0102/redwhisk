@@ -38,6 +38,11 @@ export interface WorkspacePathContextMenuProps {
    * 只有「代码」Activity 文件树注入。注入后菜单改成四组，并提供剪切、复制、粘贴、重命名。
    */
   editActions?: WorkspacePathContextMenuEditActions | null;
+  /**
+   * 可选的打开源文件能力：注入后在复制三项之上多出「打开文件」。
+   * 未注入时菜单与现在完全一致。
+   */
+  onOpenSourceFile?: ((relativePath: string) => void) | null;
   onClose: () => void;
 }
 
@@ -64,6 +69,7 @@ export function WorkspacePathContextMenu({
   createActions,
   deleteAction,
   editActions,
+  onOpenSourceFile,
   onClose,
 }: WorkspacePathContextMenuProps): ReactElement {
   const { messages, t } = useI18n();
@@ -138,7 +144,22 @@ export function WorkspacePathContextMenu({
     sections.push(createSection);
   }
 
-  const copySection: ReactElement[] = [
+  const copySection: ReactElement[] = [];
+  if (onOpenSourceFile) {
+    copySection.push(
+      <ContextMenuItem
+        key="open-source-file"
+        onClick={() => {
+          if (target) {
+            onOpenSourceFile(target.relativePath);
+          }
+        }}
+      >
+        {t("agentsFeature.openChangedSourceFile")}
+      </ContextMenuItem>,
+    );
+  }
+  copySection.push(
     <ContextMenuItem
       key="copy-name"
       onClick={() => {
@@ -159,7 +180,7 @@ export function WorkspacePathContextMenu({
     >
       {messages.agentsFeature.copyRelativePath}
     </ContextMenuItem>,
-  ];
+  );
   if (workspacePath && target) {
     const absolutePath = joinWorkspacePath(workspacePath, target.relativePath);
     copySection.push(

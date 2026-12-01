@@ -39,6 +39,7 @@ interface SessionSidePanelProps {
   session: AgentSessionListItem | null;
   onActiveTabChange: (tab: SessionSidePanelTab) => void;
   onOpenChangedFile: (file: WorkspaceChangedFile) => void;
+  onOpenSourceFile?: (relativePath: string) => void;
   onOpenCommittedChangedFile: (
     commitHash: string,
     file: WorkspaceCommitChangedFile,
@@ -81,6 +82,7 @@ export function SessionSidePanel({
   session,
   onActiveTabChange,
   onOpenChangedFile,
+  onOpenSourceFile,
   onOpenCommittedChangedFile,
   onOpenCommitChanges,
   onOpenIssue,
@@ -156,6 +158,7 @@ export function SessionSidePanel({
             onToggleUncommittedExpanded={onToggleUncommittedChangesExpanded}
             onToggleCommittedExpanded={onToggleCommittedChangesExpanded}
             onOpenChangedFile={onOpenChangedFile}
+            onOpenSourceFile={onOpenSourceFile}
             onOpenCommittedChangedFile={onOpenCommittedChangedFile}
             onOpenCommitChanges={onOpenCommitChanges}
             workspaceInput={{

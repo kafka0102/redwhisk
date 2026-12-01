@@ -552,6 +552,12 @@ export function AgentsActivity({
               session={selectedSession}
               onActiveTabChange={workspaceCache.setSidePanelTab}
               onOpenChangedFile={workspaceCache.openChange}
+              onOpenSourceFile={(relativePath) => {
+                workspaceCache.openFilePathForSession(
+                  selectedSession.sessionId,
+                  relativePath,
+                );
+              }}
               onOpenCommittedChangedFile={workspaceCache.openCommittedChange}
               onOpenCommitChanges={workspaceCache.openCommitChanges}
               onOpenIssue={(issueId) => {

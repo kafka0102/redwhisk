@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../i18n/i18n";
+import enMessages from "../i18n/locales/en.json";
+import zhMessages from "../i18n/locales/zh.json";
 import "../styles/session-side-panel.css";
 import { toast } from "../toast";
 import { openCommitOnGithub } from "./open-commit-on-github";
@@ -651,6 +653,226 @@ describe("ChangedFileRow workspace path context menu", () => {
       screen.queryByRole("menuitem", { name: "Copy absolute path" }),
     ).toBeNull();
   });
+
+  it("shows Open File first for a non-deleted changed file", async () => {
+    const onOpenSourceFile = vi.fn();
+    const onOpenChangedFile = vi.fn();
+    const view = render(
+      <ChangedFileRow
+        file={makeChangedFile()}
+        onOpenChangedFile={onOpenChangedFile}
+        onOpenSourceFile={onOpenSourceFile}
+        workspacePath="/repo"
+      />,
+      { wrapper },
+    );
+    fireEvent.contextMenu(view.getByRole("button"), {
+      clientX: 40,
+      clientY: 80,
+    });
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Open File",
+      "Copy file name",
+      "Copy relative path",
+      "Copy absolute path",
+    ]);
+
+    fireEvent.click(items[0]);
+    expect(onOpenSourceFile.mock.calls).toEqual([["src/app.ts"]]);
+    expect(onOpenChangedFile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "added",
+    "modified",
+    "renamed",
+    "copied",
+    "untracked",
+    "binary",
+  ] as const)(
+    "shows Open File first for an uncommitted %s file",
+    async (kind) => {
+      const view = render(
+        <ChangedFileRow
+          file={makeChangedFile({
+            fileName: `${kind}.ts`,
+            filePath: `src/${kind}.ts`,
+            kind,
+          })}
+          onOpenChangedFile={noop}
+          onOpenSourceFile={vi.fn()}
+          workspacePath="/repo"
+        />,
+        { wrapper },
+      );
+      fireEvent.contextMenu(view.getByRole("button"), {
+        clientX: 40,
+        clientY: 80,
+      });
+
+      const items = await screen.findAllByRole("menuitem");
+      expect(items.map((item) => item.textContent)).toEqual([
+        "Open File",
+        "Copy file name",
+        "Copy relative path",
+        "Copy absolute path",
+      ]);
+    },
+  );
+
+  it("opens the new path for a renamed uncommitted file", async () => {
+    const onOpenSourceFile = vi.fn();
+    const view = render(
+      <ChangedFileRow
+        file={makeChangedFile({
+          fileName: "next.ts",
+          filePath: "src/next.ts",
+          oldPath: "src/old.ts",
+          kind: "renamed",
+        })}
+        onOpenChangedFile={noop}
+        onOpenSourceFile={onOpenSourceFile}
+        workspacePath="/repo"
+      />,
+      { wrapper },
+    );
+    fireEvent.contextMenu(view.getByRole("button"), {
+      clientX: 40,
+      clientY: 80,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open File" }));
+    expect(onOpenSourceFile.mock.calls).toEqual([["src/next.ts"]]);
+  });
+
+  it("keeps left click on the diff callback when Open File is available", () => {
+    const onOpenChangedFile = vi.fn();
+    const onOpenSourceFile = vi.fn();
+    const file = makeChangedFile();
+    const view = render(
+      <ChangedFileRow
+        file={file}
+        onOpenChangedFile={onOpenChangedFile}
+        onOpenSourceFile={onOpenSourceFile}
+        workspacePath="/repo"
+      />,
+      { wrapper },
+    );
+
+    fireEvent.click(view.getByRole("button"));
+
+    expect(onOpenChangedFile).toHaveBeenCalledTimes(1);
+    expect(onOpenChangedFile).toHaveBeenCalledWith(file);
+    expect(onOpenSourceFile).not.toHaveBeenCalled();
+  });
+
+  it("labels the open action from the locale catalogs", async () => {
+    expect(enMessages.agentsFeature.openChangedSourceFile).toBe("Open File");
+    expect(zhMessages.agentsFeature.openChangedSourceFile).toBe("打开文件");
+
+    const view = render(
+      <ChangedFileRow
+        file={makeChangedFile()}
+        onOpenChangedFile={noop}
+        onOpenSourceFile={vi.fn()}
+        workspacePath="/repo"
+      />,
+      {
+        wrapper: ({ children }) => (
+          <I18nProvider initialLocale="zh">{children}</I18nProvider>
+        ),
+      },
+    );
+    fireEvent.contextMenu(view.getByRole("button"), {
+      clientX: 40,
+      clientY: 80,
+    });
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "打开文件",
+      "复制文件名",
+      "复制相对路径",
+      "复制绝对路径",
+    ]);
+  });
+
+  it("hides Open File for a deleted uncommitted file even when status is M", async () => {
+    const view = render(
+      <ChangedFileRow
+        file={makeChangedFile({
+          fileName: "gone.ts",
+          filePath: "src/gone.ts",
+          kind: "deleted",
+          status: "M",
+        })}
+        onOpenChangedFile={noop}
+        onOpenSourceFile={vi.fn()}
+        workspacePath="/repo"
+      />,
+      { wrapper },
+    );
+    fireEvent.contextMenu(view.getByRole("button"), {
+      clientX: 40,
+      clientY: 80,
+    });
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Copy file name",
+      "Copy relative path",
+      "Copy absolute path",
+    ]);
+    expect(screen.queryByRole("menuitem", { name: "Open File" })).toBeNull();
+  });
+
+  it("hides Open File for an uncommitted file when status is D", async () => {
+    const view = render(
+      <ChangedFileRow
+        file={makeChangedFile({ kind: "modified", status: "D" })}
+        onOpenChangedFile={noop}
+        onOpenSourceFile={vi.fn()}
+        workspacePath="/repo"
+      />,
+      { wrapper },
+    );
+    fireEvent.contextMenu(view.getByRole("button"), {
+      clientX: 40,
+      clientY: 80,
+    });
+
+    expect(
+      await screen.findByRole("menuitem", { name: "Copy relative path" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Open File" })).toBeNull();
+  });
+
+  it("hides Open File and absolute path when the workspace root is missing", async () => {
+    const view = render(
+      <ChangedFileRow
+        file={makeChangedFile()}
+        onOpenChangedFile={noop}
+        onOpenSourceFile={vi.fn()}
+        workspacePath={null}
+      />,
+      { wrapper },
+    );
+    fireEvent.contextMenu(view.getByRole("button"), {
+      clientX: 40,
+      clientY: 80,
+    });
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Copy file name",
+      "Copy relative path",
+    ]);
+    expect(screen.queryByRole("menuitem", { name: "Open File" })).toBeNull();
+    expect(
+      screen.queryByRole("menuitem", { name: "Copy absolute path" }),
+    ).toBeNull();
+  });
 });
 
 function makeCommittedFile(
@@ -740,6 +962,288 @@ describe("CommittedFileRow workspace path context menu", () => {
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalledWith("/repo/src/app.ts");
     });
+  });
+
+  it("shows Open File first for a non-deleted committed file", async () => {
+    const onOpenSourceFile = vi.fn();
+    render(
+      <CommittedChangesTimeline
+        {...baseProps}
+        commits={[
+          makeCommit({
+            hash: "abcdef1234567890",
+            shortHash: "abcdef1",
+            message: "fix: timeline menu",
+            files: [makeCommittedFile()],
+          }),
+        ]}
+        expandedCommitHashes={new Set(["abcdef1234567890"])}
+        isWorktree={false}
+        onOpenSourceFile={onOpenSourceFile}
+        workspacePath="/repo"
+      />,
+      { wrapper },
+    );
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: "app.ts src M" }),
+      { clientX: 40, clientY: 80 },
+    );
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Open File",
+      "Copy file name",
+      "Copy relative path",
+      "Copy absolute path",
+    ]);
+
+    fireEvent.click(items[0]);
+    expect(onOpenSourceFile.mock.calls).toEqual([["src/app.ts"]]);
+  });
+
+  it.each(["A", "M", "R", "C", "T", "U", "X"] as const)(
+    "shows Open File first for a committed %s file",
+    async (status) => {
+      render(
+        <CommittedChangesTimeline
+          {...baseProps}
+          commits={[
+            makeCommit({
+              hash: "abcdef1234567890",
+              shortHash: "abcdef1",
+              message: "fix: timeline menu",
+              files: [
+                makeCommittedFile({
+                  kind: "modified",
+                  status,
+                }),
+              ],
+            }),
+          ]}
+          expandedCommitHashes={new Set(["abcdef1234567890"])}
+          isWorktree={false}
+          onOpenSourceFile={vi.fn()}
+          workspacePath="/repo"
+        />,
+        { wrapper },
+      );
+      fireEvent.contextMenu(
+        screen.getByRole("button", { name: `app.ts src ${status}` }),
+        { clientX: 40, clientY: 80 },
+      );
+
+      const items = await screen.findAllByRole("menuitem");
+      expect(items.map((item) => item.textContent)).toEqual([
+        "Open File",
+        "Copy file name",
+        "Copy relative path",
+        "Copy absolute path",
+      ]);
+    },
+  );
+
+  it("opens the new path for a renamed committed file", async () => {
+    const onOpenSourceFile = vi.fn();
+    render(
+      <CommittedChangesTimeline
+        {...baseProps}
+        commits={[
+          makeCommit({
+            hash: "abcdef1234567890",
+            shortHash: "abcdef1",
+            message: "fix: timeline menu",
+            files: [
+              makeCommittedFile({
+                fileName: "next.ts",
+                filePath: "src/next.ts",
+                oldPath: "src/old.ts",
+                kind: "renamed",
+                status: "R",
+              }),
+            ],
+          }),
+        ]}
+        expandedCommitHashes={new Set(["abcdef1234567890"])}
+        isWorktree={false}
+        onOpenSourceFile={onOpenSourceFile}
+        workspacePath="/repo"
+      />,
+      { wrapper },
+    );
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: "next.ts src R" }),
+      { clientX: 40, clientY: 80 },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open File" }));
+    expect(onOpenSourceFile.mock.calls).toEqual([["src/next.ts"]]);
+  });
+
+  it("keeps left click on the committed diff callback when Open File is available", () => {
+    const onOpenCommittedChangedFile = vi.fn();
+    const onOpenSourceFile = vi.fn();
+    const file = makeCommittedFile();
+    render(
+      <CommittedChangesTimeline
+        {...baseProps}
+        commits={[
+          makeCommit({
+            hash: "abcdef1234567890",
+            shortHash: "abcdef1",
+            message: "fix: timeline menu",
+            files: [file],
+          }),
+        ]}
+        expandedCommitHashes={new Set(["abcdef1234567890"])}
+        isWorktree={false}
+        onOpenCommittedChangedFile={onOpenCommittedChangedFile}
+        onOpenSourceFile={onOpenSourceFile}
+        workspacePath="/repo"
+      />,
+      { wrapper },
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "app.ts src M" }));
+
+    expect(onOpenCommittedChangedFile).toHaveBeenCalledTimes(1);
+    expect(onOpenCommittedChangedFile).toHaveBeenCalledWith(
+      "abcdef1234567890",
+      file,
+    );
+    expect(onOpenSourceFile).not.toHaveBeenCalled();
+  });
+
+  it("does not show Open File on the commit message row", async () => {
+    render(
+      <CommittedChangesTimeline
+        {...baseProps}
+        commits={[
+          makeCommit({
+            hash: "abcdef1234567890",
+            shortHash: "abcdef1",
+            message: "fix: timeline menu",
+            files: [makeCommittedFile()],
+          }),
+        ]}
+        expandedCommitHashes={new Set(["abcdef1234567890"])}
+        isWorktree={false}
+        onOpenSourceFile={vi.fn()}
+        workspacePath="/repo"
+      />,
+      { wrapper },
+    );
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: /fix: timeline menu/i }),
+      { clientX: 40, clientY: 80 },
+    );
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Open Change Details",
+      "Open Change Summary",
+      "Copy Commit ID",
+      "Copy Commit Message",
+    ]);
+    expect(screen.queryByRole("menuitem", { name: "Open File" })).toBeNull();
+  });
+
+  it("hides Open File for a committed deletion by status D or kind deleted", async () => {
+    const onOpenSourceFile = vi.fn();
+    const { unmount } = render(
+      <CommittedChangesTimeline
+        {...baseProps}
+        commits={[
+          makeCommit({
+            hash: "abcdef1234567890",
+            shortHash: "abcdef1",
+            message: "fix: timeline menu",
+            files: [makeCommittedFile({ kind: "modified", status: "D" })],
+          }),
+        ]}
+        expandedCommitHashes={new Set(["abcdef1234567890"])}
+        isWorktree={false}
+        onOpenSourceFile={onOpenSourceFile}
+        workspacePath="/repo"
+      />,
+      { wrapper },
+    );
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: "app.ts src D" }),
+      { clientX: 40, clientY: 80 },
+    );
+    expect(
+      await screen.findByRole("menuitem", { name: "Copy relative path" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Open File" })).toBeNull();
+    unmount();
+
+    render(
+      <CommittedChangesTimeline
+        {...baseProps}
+        commits={[
+          makeCommit({
+            hash: "abcdef1234567890",
+            shortHash: "abcdef1",
+            message: "fix: timeline menu",
+            files: [
+              makeCommittedFile({
+                fileName: "gone.ts",
+                filePath: "src/gone.ts",
+                kind: "deleted",
+                status: "M",
+              }),
+            ],
+          }),
+        ]}
+        expandedCommitHashes={new Set(["abcdef1234567890"])}
+        isWorktree={false}
+        onOpenSourceFile={onOpenSourceFile}
+        workspacePath="/repo"
+      />,
+      { wrapper },
+    );
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: "gone.ts src M" }),
+      { clientX: 40, clientY: 80 },
+    );
+    expect(
+      await screen.findByRole("menuitem", { name: "Copy relative path" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Open File" })).toBeNull();
+  });
+
+  it("hides Open File and absolute path for a committed file without a workspace root", async () => {
+    render(
+      <CommittedChangesTimeline
+        {...baseProps}
+        commits={[
+          makeCommit({
+            hash: "abcdef1234567890",
+            shortHash: "abcdef1",
+            message: "fix: timeline menu",
+            files: [makeCommittedFile()],
+          }),
+        ]}
+        expandedCommitHashes={new Set(["abcdef1234567890"])}
+        isWorktree={false}
+        onOpenSourceFile={vi.fn()}
+        workspacePath={null}
+      />,
+      { wrapper },
+    );
+    fireEvent.contextMenu(
+      screen.getByRole("button", { name: "app.ts src M" }),
+      { clientX: 40, clientY: 80 },
+    );
+
+    const items = await screen.findAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Copy file name",
+      "Copy relative path",
+    ]);
+    expect(screen.queryByRole("menuitem", { name: "Open File" })).toBeNull();
+    expect(
+      screen.queryByRole("menuitem", { name: "Copy absolute path" }),
+    ).toBeNull();
   });
 
   it("copies the new filePath for a renamed committed file", async () => {

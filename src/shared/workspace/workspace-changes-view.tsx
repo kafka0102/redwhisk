@@ -51,6 +51,7 @@ interface CommittedChangesTimelineProps {
     commitHash: string,
     file: WorkspaceCommitChangedFile,
   ) => void;
+  onOpenSourceFile?: (relativePath: string) => void;
   /** 提交上下文菜单「打开变更详情」/「打开变更摘要」；按模式进入提交级多文件视图。 */
   onOpenCommitChanges?: (
     commit: WorkspaceCommitRecord,
@@ -71,6 +72,7 @@ export function CommittedChangesTimeline({
   isLoading,
   baseBranch,
   onOpenCommittedChangedFile,
+  onOpenSourceFile,
   onOpenCommitChanges,
   githubRemote = null,
   onToggleCommit,
@@ -230,6 +232,7 @@ export function CommittedChangesTimeline({
                       file={file}
                       key={`${commit.hash}:${file.status}:${file.filePath}:${file.oldPath ?? ""}`}
                       onOpenCommittedChangedFile={onOpenCommittedChangedFile}
+                      onOpenSourceFile={onOpenSourceFile}
                       workspacePath={workspacePath}
                     />
                   ))}
@@ -323,6 +326,7 @@ interface CommittedFileRowProps {
     commitHash: string,
     file: WorkspaceCommitChangedFile,
   ) => void;
+  onOpenSourceFile?: (relativePath: string) => void;
   workspacePath?: string | null;
 }
 
@@ -330,6 +334,7 @@ function CommittedFileRow({
   commitHash,
   file,
   onOpenCommittedChangedFile,
+  onOpenSourceFile,
   workspacePath,
 }: CommittedFileRowProps) {
   const [isTooltipVisible, setIsTooltipVisible] = useState(false);
@@ -378,6 +383,11 @@ function CommittedFileRow({
       <WorkspacePathContextMenu
         target={pathMenu}
         workspacePath={workspacePath}
+        onOpenSourceFile={
+          canOpenChangedSourceFile(file, workspacePath)
+            ? onOpenSourceFile
+            : undefined
+        }
         onClose={() => setPathMenu(null)}
       />
     </li>
@@ -387,12 +397,14 @@ function CommittedFileRow({
 interface ChangedFileRowProps {
   file: WorkspaceChangedFile;
   onOpenChangedFile: (file: WorkspaceChangedFile) => void;
+  onOpenSourceFile?: (relativePath: string) => void;
   workspacePath?: string | null;
 }
 
 export function ChangedFileRow({
   file,
   onOpenChangedFile,
+  onOpenSourceFile,
   workspacePath,
 }: ChangedFileRowProps) {
   const [isTooltipVisible, setIsTooltipVisible] = useState(false);
@@ -447,6 +459,11 @@ export function ChangedFileRow({
       <WorkspacePathContextMenu
         target={pathMenu}
         workspacePath={workspacePath}
+        onOpenSourceFile={
+          canOpenChangedSourceFile(file, workspacePath)
+            ? onOpenSourceFile
+            : undefined
+        }
         onClose={() => setPathMenu(null)}
       />
     </>
@@ -456,4 +473,16 @@ export function ChangedFileRow({
 function getParentPath(filePath: string): string {
   const lastSlashIndex = filePath.lastIndexOf("/");
   return lastSlashIndex >= 0 ? filePath.slice(0, lastSlashIndex) : "";
+}
+
+function canOpenChangedSourceFile(
+  file: {
+    kind: string;
+    status: string;
+  },
+  workspacePath: string | null | undefined,
+): boolean {
+  return (
+    Boolean(workspacePath) && file.kind !== "deleted" && file.status !== "D"
+  );
 }

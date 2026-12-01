@@ -1714,6 +1714,170 @@ describe("AgentsActivity", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("opens the workspace file viewer for an uncommitted changed file", async () => {
+    const user = userEvent.setup();
+    getProjectWorktreeChangesMock.mockResolvedValue({
+      signature: "changes",
+      files: [changedFile("src/a.ts", "modified")],
+    });
+    readProjectWorktreeFileMock.mockResolvedValue({
+      filePath: "src/a.ts",
+      language: "typescript",
+      content: "export const value = 1;",
+      modifiedAt: 1,
+      sizeBytes: 24,
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      previewBytesBase64: "",
+    });
+    listAgentSessionsMock.mockResolvedValue({
+      sessions: [{ ...runningSession(301), workspacePath: "/tmp/repo" }],
+    });
+
+    render(<AgentsActivity activeSessionId={301} projectId={1} />);
+    await user.click(await screen.findByLabelText("Open session side panel"));
+    const panel = await screen.findByRole("complementary", {
+      name: "Session side panel",
+    });
+    await user.click(within(panel).getByRole("tab", { name: "Changes" }));
+    fireEvent.contextMenu(
+      await within(panel).findByRole("button", { name: /a\.ts/ }),
+      { clientX: 40, clientY: 80 },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open File" }));
+
+    expect(await screen.findByTestId("monaco-editor")).toHaveAttribute(
+      "data-value",
+      "export const value = 1;",
+    );
+    expect(screen.queryByTestId("monaco-diff")).not.toBeInTheDocument();
+    expect(within(panel).getByRole("tab", { name: "Changes" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(readProjectWorktreeFileMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 301,
+      filePath: "src/a.ts",
+    });
+    expect(readProjectWorktreeDiffMock).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("region", { name: "Session workspace" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Code" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens the current workspace file for a committed changed file without a commit hash", async () => {
+    const user = userEvent.setup();
+    getProjectWorktreeChangesMock.mockResolvedValue({
+      signature: "empty",
+      files: [],
+    });
+    getProjectWorktreeCommitHistoryMock.mockResolvedValue({
+      signature: "commit-history",
+      commits: [
+        commitRecord("abcdef1234567890", "commit b", [
+          committedFile("src/b.ts", "M"),
+        ]),
+      ],
+      isWorktree: false,
+      hasMore: false,
+    });
+    readProjectWorktreeFileMock.mockResolvedValue({
+      filePath: "src/b.ts",
+      language: "typescript",
+      content: "export const committed = 1;",
+      modifiedAt: 1,
+      sizeBytes: 28,
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      previewBytesBase64: "",
+    });
+    listAgentSessionsMock.mockResolvedValue({
+      sessions: [{ ...runningSession(301), workspacePath: "/tmp/repo" }],
+    });
+
+    render(<AgentsActivity activeSessionId={301} projectId={1} />);
+    await user.click(await screen.findByLabelText("Open session side panel"));
+    const panel = await screen.findByRole("complementary", {
+      name: "Session side panel",
+    });
+    await user.click(within(panel).getByRole("tab", { name: "Changes" }));
+    await user.click(
+      await within(panel).findByRole("button", { name: /commit b/ }),
+    );
+    fireEvent.contextMenu(
+      within(panel).getByRole("button", { name: /b\.ts/ }),
+      { clientX: 40, clientY: 80 },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open File" }));
+
+    expect(await screen.findByTestId("monaco-editor")).toHaveAttribute(
+      "data-value",
+      "export const committed = 1;",
+    );
+    expect(screen.queryByTestId("monaco-diff")).not.toBeInTheDocument();
+    expect(readProjectWorktreeFileMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 301,
+      filePath: "src/b.ts",
+    });
+    expect(readProjectWorktreeDiffMock).not.toHaveBeenCalled();
+    expect(within(panel).getByRole("tab", { name: "Changes" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen.queryByRole("region", { name: "Code" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the existing file error when opening a changed file fails", async () => {
+    const user = userEvent.setup();
+    getProjectWorktreeChangesMock.mockResolvedValue({
+      signature: "changes",
+      files: [changedFile("src/a.ts", "modified")],
+    });
+    readProjectWorktreeFileMock.mockRejectedValue({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "file outside workspace",
+    });
+    listAgentSessionsMock.mockResolvedValue({
+      sessions: [{ ...runningSession(301), workspacePath: "/tmp/repo" }],
+    });
+
+    render(<AgentsActivity activeSessionId={301} projectId={1} />);
+    await user.click(await screen.findByLabelText("Open session side panel"));
+    const panel = await screen.findByRole("complementary", {
+      name: "Session side panel",
+    });
+    await user.click(within(panel).getByRole("tab", { name: "Changes" }));
+    fireEvent.contextMenu(
+      await within(panel).findByRole("button", { name: /a\.ts/ }),
+      { clientX: 40, clientY: 80 },
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Open File" }));
+
+    expect(
+      await screen.findByText("file outside workspace"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-diff")).not.toBeInTheDocument();
+    expect(within(panel).getByRole("tab", { name: "Changes" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen.getByRole("region", { name: "Session workspace" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Code" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows a status letter for every changed file kind", async () => {
     const expectations: Array<{
       kind: WorkspaceChangeKind;
