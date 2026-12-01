@@ -267,7 +267,7 @@ fn restart_reopens_antigravity_tui_session_with_backfilled_provider_session_id()
         .expect("backfill antigravity provider session id");
     assert_eq!(captured, provider_session_id);
 
-    let _ = pty.kill(session_id);
+    let _ = pty.kill_and_wait(session_id);
     env.database
         .connection
         .execute(
