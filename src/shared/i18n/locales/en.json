@@ -113,6 +113,11 @@
     "command": "Command",
     "commandArgsTooltip": "Launch arguments",
     "commandAvailable": "Command available: {{commandName}}",
+    "commandTestResult": "Command test result",
+    "commandVerifiedWithVersion": "Verified as {{agentName}}: {{versionOutput}}",
+    "commandVerified": "Verified as {{agentName}} ({{commandName}})",
+    "agentGeneric": "Agent",
+    "unknownAgent": "another command",
     "commandTesting": "Testing...",
     "commandTest": "Test",
     "configuredAgents": "Configured agents",
@@ -1079,7 +1084,11 @@
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {
-      "default": "Agent command is unavailable."
+      "default": "Agent command is unavailable.",
+      "agentCommandTypeMismatch": "Command does not match the selected agent type: expected {{expectedAgent}}, detected {{detectedAgent}}.",
+      "agentCommandUnrecognized": "Could not verify that this command belongs to {{expectedAgent}}. Please check the command.",
+      "agentCommandProbeFailed": "Failed to verify the {{expectedAgent}} command. Please check the executable and environment.",
+      "commandOutput": "Command output: {{output}}"
     },
     "AGENT_PROFILE_VALIDATION_FAILED": {
       "agentProfileLimitExceeded": "Up to 30 agent profiles can be saved in each scope.",

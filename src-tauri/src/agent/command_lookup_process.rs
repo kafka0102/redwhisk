@@ -104,6 +104,34 @@ pub fn extract_marked_path(output: &[u8], marker: &str) -> Option<OsString> {
     }
 }
 
+pub(super) fn find_byte_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+pub(super) fn parse_environment_entries(environment_bytes: &[u8]) -> Vec<(OsString, OsString)> {
+    environment_bytes
+        .split(|byte| *byte == b'\0')
+        .filter_map(|entry| {
+            if entry.is_empty() {
+                return None;
+            }
+
+            let entry = String::from_utf8_lossy(entry);
+            let (key, value) = entry.split_once('=')?;
+            Some((OsString::from(key), OsString::from(value)))
+        })
+        .collect()
+}
+
+pub(super) fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\"'\"'"))
+}
+
 /// 在伪终端里跑短命令并在超时后杀掉。
 ///
 /// 交互式 `.zshrc`（nvm 等）依赖 TTY；管道 + stdin=/dev/null 会让 nvm 报 timeout，

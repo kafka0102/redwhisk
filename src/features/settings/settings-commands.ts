@@ -194,6 +194,8 @@ export interface DeleteProjectLabelInput {
 
 export interface AgentCommandCheckResult {
   command: string;
+  detectedAgentType?: AgentType;
+  versionOutput?: string;
 }
 
 export interface UserProfileRecord {
@@ -208,6 +210,7 @@ export interface UpdateUserProfileInput {
 }
 
 export interface TestAgentCommandInput {
+  agentType: AgentType;
   command: string;
 }
 

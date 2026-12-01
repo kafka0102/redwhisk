@@ -7,9 +7,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::command_lookup_process::{
-    extract_marked_path, output_on_pty_with_timeout, output_with_timeout, DEFAULT_LOOKUP_TIMEOUT,
-    INTERACTIVE_PATH_TIMEOUT,
+    extract_marked_path, find_byte_subsequence, output_on_pty_with_timeout, output_with_timeout,
+    parse_environment_entries, shell_quote, DEFAULT_LOOKUP_TIMEOUT, INTERACTIVE_PATH_TIMEOUT,
 };
+use super::command_verifier::{
+    verify_agent_command as verify_command_with_shell, AgentCommandVerifyError,
+    VerifiedAgentCommand,
+};
+use crate::types::agent_profile::AgentType;
 
 const DEFAULT_LOOKUP_SHELLS: [&str; 3] = ["/bin/zsh", "/bin/bash", "/bin/sh"];
 const LOOKUP_PATH_MARKER: &str = "__REDWHISK_LOOKUP_PATH__=";
@@ -63,6 +68,20 @@ pub trait AgentCommandDetector {
     }
 
     fn test_command(&self, command: &str) -> Result<String, String>;
+
+    fn verify_agent_command(
+        &self,
+        agent_type: &AgentType,
+        command: &str,
+    ) -> Result<VerifiedAgentCommand, AgentCommandVerifyError> {
+        self.test_command(command)
+            .map(|resolved| VerifiedAgentCommand {
+                command: resolved,
+                detected_agent_type: agent_type.clone(),
+                version_output: None,
+            })
+            .map_err(AgentCommandVerifyError::Unavailable)
+    }
 }
 
 pub struct ShellAgentCommandDetector;
@@ -86,6 +105,14 @@ impl AgentCommandDetector for ShellAgentCommandDetector {
 
     fn test_command(&self, command: &str) -> Result<String, String> {
         run_command_lookup(command)
+    }
+
+    fn verify_agent_command(
+        &self,
+        agent_type: &AgentType,
+        command: &str,
+    ) -> Result<VerifiedAgentCommand, AgentCommandVerifyError> {
+        verify_command_with_shell(agent_type, command)
     }
 }
 
@@ -486,34 +513,6 @@ fn parse_command_lookup_output(
         path,
         environment: parse_environment_entries(environment_bytes),
     })
-}
-
-fn find_byte_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() {
-        return Some(0);
-    }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
-fn parse_environment_entries(environment_bytes: &[u8]) -> Vec<(OsString, OsString)> {
-    environment_bytes
-        .split(|byte| *byte == b'\0')
-        .filter_map(|entry| {
-            if entry.is_empty() {
-                return None;
-            }
-
-            let entry = String::from_utf8_lossy(entry);
-            let (key, value) = entry.split_once('=')?;
-            Some((OsString::from(key), OsString::from(value)))
-        })
-        .collect()
-}
-
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\"'\"'"))
 }
 
 #[cfg(test)]

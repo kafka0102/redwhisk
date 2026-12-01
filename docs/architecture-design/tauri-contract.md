@@ -106,6 +106,8 @@
 
 > `code_language_definition` / `code_language_references`：语义项目加载中（语言服务项目加载进度 begin 之后、end 之前，含 didOpen 后的短宽限窗）到达的请求会等到加载完成再取结果；等待超限时按未就绪返回空结果（不返回加载期的本文件 import 子句），不挂死。未处于加载中的请求不被额外等待拖慢。等待期间不持有宿主注册表锁，不阻塞其他代码根。等待上限与宽限窗取值见 `src-tauri/src/features/code_language/readiness.rs`（最坏同步阻塞约等于等待上限 + 请求自身超时）。
 
+> `test_agent_command` 入参为 `{ agentType, command }`，校验命令可执行并识别实际 CLI 身份（`--version` / `--help`）；成功返回 `AgentCommandCheckResult`（`command`、`detectedAgentType`、`versionOutput`）。若命令不可用返回 `AgentCommandUnavailable`；命令对应其他智能体返回 `AgentCommandUnavailable`（`reason=agentCommandTypeMismatch`，detail `@type=AgentCommandCheck` 含 `expectedAgentType`、`detectedAgentType`、可选 `versionOutput`）；无法识别所属智能体返回 `AgentCommandUnavailable`（`reason=agentCommandUnrecognized`）；探测进程异常或超时返回 `AgentCommandUnavailable`（`reason=agentCommandProbeFailed`）。`save_agent_profile` 写库前执行同一命令身份校验。`detect_codex_command` 仍返回 `AgentCommandCheckResult`（`detectedAgentType` 与 `versionOutput` 省略）。
+
 
 > 注册表路径以 `src-tauri/src/lib.rs` 的 `generate_handler!` 与各 feature 的 `commands.rs` 为准；ADR-0013 feature-first 重构后命令已下沉到 `features/<feature>/`，本表随之回写。
 

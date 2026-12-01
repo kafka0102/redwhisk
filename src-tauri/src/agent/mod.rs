@@ -9,6 +9,7 @@ pub mod codex_config;
 pub mod codex_model_catalog;
 pub mod command_detector;
 pub(crate) mod command_lookup_process;
+pub mod command_verifier;
 pub mod deepseek_streaming;
 pub mod grok_config;
 pub mod grok_streaming;

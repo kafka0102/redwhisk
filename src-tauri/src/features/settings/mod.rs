@@ -2,6 +2,7 @@ pub mod agent_skill_commands;
 pub mod commands;
 pub mod tui_hook_commands;
 
+mod agent_command_check;
 mod agent_profile_capacity;
 mod builtin_agents;
 

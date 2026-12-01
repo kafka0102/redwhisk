@@ -1,6 +1,9 @@
 use std::collections::HashMap;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
 
-use redwhisk_lib::agent::command_detector::AgentCommandDetector;
+use redwhisk_lib::agent::command_detector::{AgentCommandDetector, ShellAgentCommandDetector};
+use redwhisk_lib::agent::command_verifier::{AgentCommandVerifyError, VerifiedAgentCommand};
 use redwhisk_lib::db::agent_profile_repository::AgentProfileRepository;
 use redwhisk_lib::db::connection::DatabaseConfig;
 use redwhisk_lib::db::migrations::MigrationRunner;
@@ -468,11 +471,161 @@ fn test_agent_command_supports_manual_path_validation() {
 
     let result = service
         .test_agent_command(TestAgentCommandInput {
+            agent_type: AgentType::Codex,
             command: "/opt/codex/bin/codex".to_string(),
         })
         .expect("manual command should validate");
 
     assert_eq!(result.command, "/opt/codex/bin/codex");
+    assert_eq!(result.detected_agent_type, Some(AgentType::Codex));
+}
+
+#[test]
+fn test_agent_command_rejects_mismatched_and_unrecognized_commands() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let database = migrated_database(temp_dir.path());
+    let detector = StubCommandDetector::with_verify_results([
+        (
+            (AgentType::OpenCode, "codex".to_string()),
+            Err(AgentCommandVerifyError::TypeMismatch {
+                expected: AgentType::OpenCode,
+                detected: AgentType::Codex,
+                version_output: Some("codex-cli 0.172.0".to_string()),
+            }),
+        ),
+        (
+            (AgentType::OpenCode, "node".to_string()),
+            Err(AgentCommandVerifyError::Unrecognized {
+                expected: AgentType::OpenCode,
+                version_output: Some("v22.14.0".to_string()),
+            }),
+        ),
+    ]);
+    let service = settings_service(&database.connection, detector);
+
+    let mismatch = service
+        .test_agent_command(TestAgentCommandInput {
+            agent_type: AgentType::OpenCode,
+            command: "codex".to_string(),
+        })
+        .expect_err("mismatched command must fail");
+    assert_eq!(mismatch.code, CommandErrorCode::AgentCommandUnavailable);
+    assert_eq!(mismatch.reason.as_deref(), Some("agentCommandTypeMismatch"));
+    let mismatch_json = serde_json::to_value(&mismatch).expect("serialize mismatch error");
+    assert_eq!(
+        mismatch_json["details"][0]["@type"],
+        serde_json::json!("AgentCommandCheck")
+    );
+    assert_eq!(
+        mismatch_json["details"][0]["expectedAgentType"],
+        serde_json::json!("opencode")
+    );
+    assert_eq!(
+        mismatch_json["details"][0]["detectedAgentType"],
+        serde_json::json!("codex")
+    );
+    assert_eq!(
+        mismatch_json["details"][0]["versionOutput"],
+        serde_json::json!("codex-cli 0.172.0")
+    );
+
+    let unrecognized = service
+        .test_agent_command(TestAgentCommandInput {
+            agent_type: AgentType::OpenCode,
+            command: "node".to_string(),
+        })
+        .expect_err("unrecognized command must fail");
+    assert_eq!(unrecognized.code, CommandErrorCode::AgentCommandUnavailable);
+    assert_eq!(
+        unrecognized.reason.as_deref(),
+        Some("agentCommandUnrecognized")
+    );
+}
+
+#[test]
+fn save_agent_profile_rejects_mismatched_command_without_persisting() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let database = migrated_database(temp_dir.path());
+    let detector = StubCommandDetector::with_verify_results([(
+        (AgentType::OpenCode, "codex".to_string()),
+        Err(AgentCommandVerifyError::TypeMismatch {
+            expected: AgentType::OpenCode,
+            detected: AgentType::Codex,
+            version_output: Some("codex-cli 0.172.0".to_string()),
+        }),
+    )]);
+    let service = settings_service(&database.connection, detector);
+
+    let error = service
+        .save_agent_profile(SaveAgentProfileInput {
+            id: None,
+            name: "Fake OpenCode".to_string(),
+            agent_type: AgentType::OpenCode,
+            command: "codex".to_string(),
+            scope: AgentScope::Global,
+            project_id: None,
+            mode: "full-access".to_string(),
+            dangerous: true,
+            default_skill: "".to_string(),
+            prompt_template: "".to_string(),
+            display_mode: "json".to_string(),
+            enabled: true,
+        })
+        .expect_err("saving mismatched command must fail");
+
+    assert_eq!(error.code, CommandErrorCode::AgentCommandUnavailable);
+    assert_eq!(error.reason.as_deref(), Some("agentCommandTypeMismatch"));
+    let count: i64 = database
+        .connection
+        .query_row("SELECT COUNT(*) FROM agent_profiles", [], |row| row.get(0))
+        .expect("profile count");
+    assert_eq!(count, 0);
+}
+
+#[test]
+fn test_agent_command_with_shell_detector_verifies_real_cli_identity_and_version() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let database = migrated_database(temp_dir.path());
+    let opencode_bin = temp_dir.path().join("opencode-cli");
+    let codex_bin = temp_dir.path().join("codex-cli");
+    fs::write(
+        &opencode_bin,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'opencode v2.4.1'; exit 0; fi\nexit 1\n",
+    )
+    .expect("write opencode script");
+    fs::write(
+        &codex_bin,
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'codex-cli 0.172.0'; exit 0; fi\nexit 1\n",
+    )
+    .expect("write codex script");
+    fs::set_permissions(&opencode_bin, fs::Permissions::from_mode(0o755)).expect("chmod");
+    fs::set_permissions(&codex_bin, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let service = SettingsService::new(
+        AgentProfileRepository::new(&database.connection),
+        ProjectLabelRepository::new(&database.connection),
+        SavedAgentSkillRepository::new(&database.connection),
+        ProjectRepository::new(&database.connection),
+        ShellAgentCommandDetector::new(),
+    );
+
+    let ok_result = service
+        .test_agent_command(TestAgentCommandInput {
+            agent_type: AgentType::OpenCode,
+            command: opencode_bin.to_string_lossy().into_owned(),
+        })
+        .expect("opencode script under opencode should pass");
+    assert_eq!(ok_result.detected_agent_type, Some(AgentType::OpenCode));
+    assert_eq!(ok_result.version_output.as_deref(), Some("opencode v2.4.1"));
+
+    let mismatch = service
+        .test_agent_command(TestAgentCommandInput {
+            agent_type: AgentType::OpenCode,
+            command: codex_bin.to_string_lossy().into_owned(),
+        })
+        .expect_err("codex script under opencode must fail");
+    assert_eq!(mismatch.code, CommandErrorCode::AgentCommandUnavailable);
+    assert_eq!(mismatch.reason.as_deref(), Some("agentCommandTypeMismatch"));
 }
 
 #[test]
@@ -625,6 +778,8 @@ fn save_project_label_allows_workflow_skill_without_agent() {
 struct StubCommandDetector {
     detect_result: Result<String, String>,
     test_results: HashMap<String, Result<String, String>>,
+    verify_results:
+        HashMap<(AgentType, String), Result<VerifiedAgentCommand, AgentCommandVerifyError>>,
 }
 
 impl StubCommandDetector {
@@ -640,6 +795,23 @@ impl StubCommandDetector {
         Self {
             detect_result: Err("unused detect result".to_string()),
             test_results,
+            verify_results: HashMap::new(),
+        }
+    }
+
+    fn with_verify_results<I>(entries: I) -> Self
+    where
+        I: IntoIterator<
+            Item = (
+                (AgentType, String),
+                Result<VerifiedAgentCommand, AgentCommandVerifyError>,
+            ),
+        >,
+    {
+        Self {
+            detect_result: Err("unused detect result".to_string()),
+            test_results: HashMap::new(),
+            verify_results: entries.into_iter().collect(),
         }
     }
 }
@@ -661,6 +833,26 @@ impl AgentCommandDetector for StubCommandDetector {
             .get(command)
             .cloned()
             .unwrap_or_else(|| Err(format!("unexpected command: {}", command)))
+    }
+
+    fn verify_agent_command(
+        &self,
+        agent_type: &AgentType,
+        command: &str,
+    ) -> Result<VerifiedAgentCommand, AgentCommandVerifyError> {
+        if let Some(result) = self
+            .verify_results
+            .get(&(agent_type.clone(), command.to_string()))
+        {
+            return result.clone();
+        }
+        self.test_command(command)
+            .map(|resolved| VerifiedAgentCommand {
+                command: resolved,
+                detected_agent_type: agent_type.clone(),
+                version_output: None,
+            })
+            .map_err(AgentCommandVerifyError::Unavailable)
     }
 }
 

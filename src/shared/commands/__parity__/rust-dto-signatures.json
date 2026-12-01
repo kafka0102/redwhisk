@@ -9,7 +9,9 @@
     },
     "AgentCommandCheckResult": {
       "fields": {
-        "command": "required"
+        "command": "required",
+        "detectedAgentType": "optional",
+        "versionOutput": "optional"
       }
     },
     "AgentCommitChangedFileSummary": {
@@ -1843,6 +1845,7 @@
     },
     "TestAgentCommandInput": {
       "fields": {
+        "agentType": "required",
         "command": "required"
       }
     },

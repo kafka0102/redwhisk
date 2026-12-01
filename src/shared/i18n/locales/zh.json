@@ -113,6 +113,11 @@
     "command": "命令",
     "commandArgsTooltip": "启动参数",
     "commandAvailable": "命令可用：{{commandName}}",
+    "commandTestResult": "命令测试结果",
+    "commandVerifiedWithVersion": "已验证为 {{agentName}}：{{versionOutput}}",
+    "commandVerified": "已验证为 {{agentName}}（{{commandName}}）",
+    "agentGeneric": "智能体",
+    "unknownAgent": "其他命令",
     "commandTesting": "测试中...",
     "commandTest": "测试",
     "configuredAgents": "已配置智能体",
@@ -1079,7 +1084,11 @@
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {
-      "default": "Agent command 不可用。"
+      "default": "Agent command 不可用。",
+      "agentCommandTypeMismatch": "命令与所选智能体类型不匹配：预期 {{expectedAgent}}，实际检测到 {{detectedAgent}}。",
+      "agentCommandUnrecognized": "无法确认该命令属于 {{expectedAgent}}，请检查命令是否正确。",
+      "agentCommandProbeFailed": "验证 {{expectedAgent}} 命令失败，请检查可执行文件与运行环境。",
+      "commandOutput": "命令输出：{{output}}"
     },
     "AGENT_PROFILE_VALIDATION_FAILED": {
       "agentProfileLimitExceeded": "全局和项目范围分别最多可保存 30 个智能体配置。",

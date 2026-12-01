@@ -26,6 +26,7 @@ use crate::types::saved_agent_skill::{
     SavedAgentSkillListResponse, SavedAgentSkillRecord,
 };
 
+use super::agent_command_check::map_agent_command_verify_error;
 use super::agent_profile_capacity::{ensure_agent_profile_capacity, AGENT_PROFILE_LIMIT_PER_SCOPE};
 use super::builtin_agents::{
     builtin_seed_command_name, default_builtin_profile_input, BUILTIN_AGENT_SEED_ORDER,
@@ -62,7 +63,11 @@ where
     pub fn detect_codex_command(&self) -> Result<AgentCommandCheckResult, CommandError> {
         self.detector
             .detect_codex_command()
-            .map(|command| AgentCommandCheckResult { command })
+            .map(|command| AgentCommandCheckResult {
+                command,
+                detected_agent_type: None,
+                version_output: None,
+            })
             .map_err(agent_command_error)
     }
 
@@ -154,11 +159,13 @@ where
         let command = validate_command(&input.command)?;
 
         self.detector
-            .test_command(&command)
-            .map(|resolved_command| AgentCommandCheckResult {
-                command: resolved_command,
+            .verify_agent_command(&input.agent_type, &command)
+            .map(|verified| AgentCommandCheckResult {
+                command: verified.command,
+                detected_agent_type: Some(verified.detected_agent_type),
+                version_output: verified.version_output,
             })
-            .map_err(agent_command_error)
+            .map_err(map_agent_command_verify_error)
     }
 
     pub fn list_agent_profiles(
@@ -233,8 +240,8 @@ where
         ensure_agent_profile_capacity(&input.scope, active_count)?;
 
         self.detector
-            .test_command(&command)
-            .map_err(agent_command_error)?;
+            .verify_agent_command(&input.agent_type, &command)
+            .map_err(map_agent_command_verify_error)?;
 
         let display_mode = descriptor_for(&input.agent_type)
             .accepted_display_mode(&input.display_mode)

@@ -28,13 +28,24 @@ pub fn detect_codex_command(
 }
 
 #[tauri::command]
-pub fn test_agent_command(
+pub async fn test_agent_command(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: TestAgentCommandInput,
 ) -> Result<AgentCommandCheckResult, CommandError> {
     let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::test_agent_command_in_data_dir(data_dir, input)
+    tauri::async_runtime::spawn_blocking(move || {
+        SettingsService::test_agent_command_in_data_dir(data_dir, input)
+    })
+    .await
+    .map_err(|error| {
+        CommandError::new(
+            CommandErrorCode::AgentCommandUnavailable,
+            "Agent command probe failed.",
+        )
+        .with_reason("agentCommandProbeFailed")
+        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
+    })?
 }
 
 #[tauri::command]
@@ -48,13 +59,23 @@ pub fn list_agent_profiles(
 }
 
 #[tauri::command]
-pub fn save_agent_profile(
+pub async fn save_agent_profile(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: SaveAgentProfileInput,
 ) -> Result<AgentProfileRecord, CommandError> {
     let data_dir = prepare_settings_data_dir(&app, &state)?;
-    SettingsService::save_agent_profile_in_data_dir(data_dir, input)
+    tauri::async_runtime::spawn_blocking(move || {
+        SettingsService::save_agent_profile_in_data_dir(data_dir, input)
+    })
+    .await
+    .map_err(|error| {
+        CommandError::new(
+            CommandErrorCode::SettingsPersistenceFailed,
+            "Settings persistence failed.",
+        )
+        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
+    })?
 }
 
 #[tauri::command]

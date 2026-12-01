@@ -38,6 +38,29 @@ pub(crate) fn program_from_command_snapshot(command_snapshot: &str) -> &str {
 /// 当 `program` 是 shell alias / function 时回退到交互式 shell 执行整条命令行。
 pub(crate) fn build_provider_command(program: &str, args: &[String]) -> Command {
     let resolved = resolve_spawn_program(program);
+    build_command_from_resolved(program, &resolved, args)
+}
+
+/// 复用已解析的 [`CommandLookupResult`] 构造已注入交互式 `PATH` 的子进程命令，
+/// 避免重复触发 shell 查找，同时保留绝对路径命令自身的父目录前置语义。
+pub(crate) fn build_provider_command_from_lookup(
+    program: &str,
+    lookup: &CommandLookupResult,
+    args: &[String],
+) -> Command {
+    let mut resolved = resolve_spawn_program_from_lookup(program, Some(lookup.clone()));
+    if Path::new(program).components().count() > 1 {
+        resolved.lookup_path = lookup.path.clone();
+        resolved.lookup_environment = lookup.environment.clone();
+    }
+    build_command_from_resolved(program, &resolved, args)
+}
+
+fn build_command_from_resolved(
+    program: &str,
+    resolved: &ResolvedSpawnProgram,
+    args: &[String],
+) -> Command {
     if resolved.requires_shell {
         return shell_command(program, args);
     }

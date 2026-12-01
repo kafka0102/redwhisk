@@ -98,11 +98,16 @@ pub struct AgentProfileListResponse {
 #[serde(rename_all = "camelCase")]
 pub struct AgentCommandCheckResult {
     pub command: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detected_agent_type: Option<AgentType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version_output: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TestAgentCommandInput {
+    pub agent_type: AgentType,
     pub command: String,
 }
 

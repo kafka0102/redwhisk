@@ -53,8 +53,15 @@ import {
 } from "./command-error";
 
 function makeTranslationFunction(dict: Record<string, string>): TFunction {
-  return ((key: string) =>
-    key in dict ? dict[key] : key) as unknown as TFunction;
+  return ((key: string, params?: Record<string, string>) => {
+    const template = key in dict ? dict[key] : key;
+    if (!params) {
+      return template;
+    }
+    return template.replace(/\{\{(\w+)\}\}/g, (_match, name: string) =>
+      name in params ? params[name] : `{{${name}}}`,
+    );
+  }) as unknown as TFunction;
 }
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -654,6 +661,82 @@ describe("command client", () => {
     ).toBe("Git 命令执行失败。 CONFLICT (content): Merge conflict");
   });
 
+  it("localizes AgentCommandCheck mismatch, unrecognized, and probe failure errors", () => {
+    const t = makeTranslationFunction({
+      "errors.AGENT_COMMAND_UNAVAILABLE.agentCommandTypeMismatch":
+        "命令与所选智能体类型不匹配：预期 {{expectedAgent}}，实际检测到 {{detectedAgent}}。",
+      "errors.AGENT_COMMAND_UNAVAILABLE.agentCommandUnrecognized":
+        "无法确认该命令属于 {{expectedAgent}}，请检查命令是否正确。",
+      "errors.AGENT_COMMAND_UNAVAILABLE.agentCommandProbeFailed":
+        "验证 {{expectedAgent}} 命令失败，请检查可执行文件与运行环境。",
+      "errors.AGENT_COMMAND_UNAVAILABLE.commandOutput": "命令输出：{{output}}",
+    });
+
+    expect(
+      getCommandErrorMessage(
+        {
+          code: "AGENT_COMMAND_UNAVAILABLE",
+          message: "Agent command does not match the selected agent type.",
+          reason: "agentCommandTypeMismatch",
+          details: [
+            {
+              "@type": "AgentCommandCheck",
+              expectedAgentType: "opencode",
+              detectedAgentType: "codex",
+              versionOutput: "codex-cli 0.172.0",
+            },
+          ],
+        },
+        t,
+      ),
+    ).toBe(
+      "命令与所选智能体类型不匹配：预期 OpenCode，实际检测到 Codex。 命令输出：codex-cli 0.172.0",
+    );
+
+    expect(
+      getCommandErrorMessage(
+        {
+          code: "AGENT_COMMAND_UNAVAILABLE",
+          message: "Unrecognized command",
+          reason: "agentCommandUnrecognized",
+          details: [
+            {
+              "@type": "AgentCommandCheck",
+              expectedAgentType: "antigravity",
+              versionOutput: "v22.14.0",
+            },
+          ],
+        },
+        t,
+      ),
+    ).toBe(
+      "无法确认该命令属于 Antigravity，请检查命令是否正确。 命令输出：v22.14.0",
+    );
+
+    expect(
+      getCommandErrorMessage(
+        {
+          code: "AGENT_COMMAND_UNAVAILABLE",
+          message: "Probe failed",
+          reason: "agentCommandProbeFailed",
+          details: [
+            {
+              "@type": "AgentCommandCheck",
+              expectedAgentType: "opencode",
+            },
+            {
+              "@type": "Cause",
+              message: "Command probe timed out.",
+            },
+          ],
+        },
+        t,
+      ),
+    ).toBe(
+      "验证 OpenCode 命令失败，请检查可执行文件与运行环境。 Command probe timed out.",
+    );
+  });
+
   it("wraps unknown invoke failures as command errors", async () => {
     invokeMock.mockRejectedValue("bridge unavailable");
 
@@ -677,15 +760,22 @@ describe("command client", () => {
   it("invokes Rust Core through the test agent command", async () => {
     invokeMock.mockResolvedValue({
       command: "/opt/codex/bin/codex",
+      detectedAgentType: "codex",
+      versionOutput: "codex-cli 0.172.0",
     });
 
     await expect(
-      testAgentCommand({ command: "/opt/codex/bin/codex" }),
+      testAgentCommand({
+        agentType: "codex",
+        command: "/opt/codex/bin/codex",
+      }),
     ).resolves.toEqual({
       command: "/opt/codex/bin/codex",
+      detectedAgentType: "codex",
+      versionOutput: "codex-cli 0.172.0",
     });
     expect(invokeMock).toHaveBeenCalledWith("test_agent_command", {
-      input: { command: "/opt/codex/bin/codex" },
+      input: { agentType: "codex", command: "/opt/codex/bin/codex" },
     });
   });
 

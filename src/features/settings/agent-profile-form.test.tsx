@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentProfileForm } from "./agent-profile-form";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { toast } from "../../shared/toast";
 import {
   detectCodexCommand,
   saveAgentProfile,
@@ -37,6 +38,8 @@ vi.mock("../../shared/toast", () => ({
 const detectCodexCommandMock = vi.mocked(detectCodexCommand);
 const saveAgentProfileMock = vi.mocked(saveAgentProfile);
 const testAgentCommandMock = vi.mocked(testAgentCommand);
+const toastSuccessMock = vi.mocked(toast.success);
+const toastErrorMock = vi.mocked(toast.error);
 
 function buildProfile(
   overrides: Partial<AgentProfileRecord> = {},
@@ -73,6 +76,8 @@ describe("AgentProfileForm", () => {
     detectCodexCommandMock.mockReset();
     saveAgentProfileMock.mockReset();
     testAgentCommandMock.mockReset();
+    toastSuccessMock.mockReset();
+    toastErrorMock.mockReset();
     detectCodexCommandMock.mockResolvedValue({ command: "codex" });
     testAgentCommandMock.mockResolvedValue({ command: "codex" });
   });
@@ -582,5 +587,215 @@ describe("AgentProfileForm", () => {
     expect(rule).toBeDefined();
     expect(rule).toMatch(/min-height:\s*0/);
     expect(rule).toMatch(/overflow-y:\s*auto/);
+  });
+
+  describe("command sync and identity verification", () => {
+    it("updates command when switching agentType in create mode without calling detectCodexCommand", async () => {
+      const user = userEvent.setup();
+      renderForm({
+        mode: "create",
+        scope: "global",
+        projectId: null,
+        onCancel: () => {},
+        onSaved: () => {},
+      });
+
+      const commandInput = screen.getByLabelText("智能体命令");
+      expect(commandInput).toHaveValue("codex");
+      expect(detectCodexCommandMock).not.toHaveBeenCalled();
+
+      await selectShadcnOption(user, screen, "智能体类型", "Claude Code");
+      expect(commandInput).toHaveValue("claude");
+
+      await selectShadcnOption(user, screen, "智能体类型", "OpenCode");
+      expect(commandInput).toHaveValue("opencode");
+
+      await selectShadcnOption(user, screen, "智能体类型", "Grok");
+      expect(commandInput).toHaveValue("grok");
+
+      await selectShadcnOption(user, screen, "智能体类型", "Antigravity");
+      expect(commandInput).toHaveValue("agy");
+    });
+
+    it("sends selected agentType to testAgentCommand and shows mismatch alert when command belongs to another agent", async () => {
+      const user = userEvent.setup();
+      testAgentCommandMock.mockRejectedValue({
+        code: "AGENT_COMMAND_UNAVAILABLE",
+        message: "Agent command is unavailable.",
+        reason: "agentCommandTypeMismatch",
+        details: [
+          {
+            "@type": "AgentCommandCheck",
+            expectedAgentType: "opencode",
+            detectedAgentType: "codex",
+            versionOutput: "codex-cli 0.172.0",
+          },
+        ],
+      });
+
+      renderForm({
+        mode: "create",
+        scope: "global",
+        projectId: null,
+        onCancel: () => {},
+        onSaved: () => {},
+      });
+
+      await selectShadcnOption(user, screen, "智能体类型", "OpenCode");
+      const commandInput = screen.getByLabelText("智能体命令");
+      await user.clear(commandInput);
+      await user.type(commandInput, "codex");
+
+      await user.click(screen.getByRole("button", { name: "测试" }));
+
+      expect(testAgentCommandMock).toHaveBeenCalledWith({
+        agentType: "opencode",
+        command: "codex",
+      });
+      const alert = await screen.findByRole("alert", {
+        name: "命令测试结果",
+      });
+      expect(alert).toHaveTextContent("OpenCode");
+      expect(alert).toHaveTextContent("Codex");
+      expect(alert).toHaveTextContent("codex-cli 0.172.0");
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        expect.stringContaining("OpenCode"),
+      );
+      expect(toastErrorMock).toHaveBeenCalledWith(
+        expect.stringContaining("Codex"),
+      );
+    });
+
+    it("displays verified agent type and version output after test passes and clears feedback when editing", async () => {
+      const user = userEvent.setup();
+      testAgentCommandMock.mockResolvedValue({
+        command: "/opt/bin/opencode",
+        detectedAgentType: "opencode",
+        versionOutput: "opencode v2.4.1",
+      });
+
+      renderForm({
+        mode: "create",
+        scope: "global",
+        projectId: null,
+        onCancel: () => {},
+        onSaved: () => {},
+      });
+
+      await selectShadcnOption(user, screen, "智能体类型", "OpenCode");
+      await user.click(screen.getByRole("button", { name: "测试" }));
+
+      expect(testAgentCommandMock).toHaveBeenCalledWith({
+        agentType: "opencode",
+        command: "opencode",
+      });
+
+      const status = await screen.findByRole("status", {
+        name: "命令测试结果",
+      });
+      expect(status).toHaveTextContent("OpenCode");
+      expect(status).toHaveTextContent("opencode v2.4.1");
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        expect.stringContaining("OpenCode"),
+      );
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        expect.stringContaining("opencode v2.4.1"),
+      );
+
+      await user.type(screen.getByLabelText("智能体命令"), " --auto");
+      expect(
+        screen.queryByRole("status", { name: "命令测试结果" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("falls back to command name when versionOutput is omitted", async () => {
+      const user = userEvent.setup();
+      testAgentCommandMock.mockResolvedValue({
+        command: "/opt/bin/opencode",
+        detectedAgentType: "opencode",
+      });
+
+      renderForm({
+        mode: "create",
+        scope: "global",
+        projectId: null,
+        onCancel: () => {},
+        onSaved: () => {},
+      });
+
+      await selectShadcnOption(user, screen, "智能体类型", "OpenCode");
+      await user.click(screen.getByRole("button", { name: "测试" }));
+
+      const status = await screen.findByRole("status", {
+        name: "命令测试结果",
+      });
+      expect(status).toHaveTextContent("已验证为 OpenCode（opencode）");
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "已验证为 OpenCode（opencode）",
+      );
+    });
+
+    it("ignores stale in-flight test result after switching agentType", async () => {
+      const user = userEvent.setup();
+      let resolvePendingTest:
+        | ((value: {
+            command: string;
+            detectedAgentType: "codex";
+            versionOutput: string;
+          }) => void)
+        | undefined;
+      testAgentCommandMock.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolvePendingTest = resolve;
+          }),
+      );
+
+      renderForm({
+        mode: "create",
+        scope: "global",
+        projectId: null,
+        onCancel: () => {},
+        onSaved: () => {},
+      });
+
+      await user.click(screen.getByRole("button", { name: "测试" }));
+      await selectShadcnOption(user, screen, "智能体类型", "OpenCode");
+
+      resolvePendingTest?.({
+        command: "codex",
+        detectedAgentType: "codex",
+        versionOutput: "codex-cli 0.172.0",
+      });
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("智能体命令")).toHaveValue("opencode");
+      });
+      expect(
+        screen.queryByRole("status", { name: "命令测试结果" }),
+      ).not.toBeInTheDocument();
+      expect(toastSuccessMock).not.toHaveBeenCalled();
+    });
+
+    it("updates command when switching agentType in edit mode", async () => {
+      const user = userEvent.setup();
+      renderForm({
+        mode: "edit",
+        scope: "global",
+        projectId: null,
+        profile: buildProfile({
+          agentType: "codex",
+          command: "codex",
+        }),
+        onCancel: () => {},
+        onSaved: () => {},
+      });
+
+      const commandInput = screen.getByLabelText("智能体命令");
+      expect(commandInput).toHaveValue("codex");
+
+      await selectShadcnOption(user, screen, "智能体类型", "Antigravity");
+      expect(commandInput).toHaveValue("agy");
+    });
   });
 });

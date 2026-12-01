@@ -1,11 +1,12 @@
 import type { FormEvent } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 
 import {
   AGENT_PROFILE_LIMIT_PER_SCOPE,
-  detectCodexCommand,
   saveAgentProfile,
   testAgentCommand,
+  type AgentCommandCheckResult,
   type AgentDisplayMode,
   type AgentProfileRecord,
   type AgentScope,
@@ -16,6 +17,15 @@ import {
   resolveDisplayModeOnAgentTypeChange,
 } from "./agent-display-mode";
 import { SearchableSelect } from "./searchable-select";
+import {
+  AgentCommandField,
+  type CommandTestFeedback,
+} from "./agent-command-field";
+import {
+  formatAgentDisplayName,
+  getDefaultAgentCommand,
+  normalizeIpcAgentType,
+} from "../../shared/agents/agent-metadata";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
@@ -67,11 +77,12 @@ export function AgentProfileForm({
   onSaved,
 }: AgentProfileFormProps) {
   const { messages, t } = useI18n();
+  const initialAgentType = normalizeIpcAgentType(profile?.agentType ?? "codex");
   const [name, setName] = useState(() => profile?.name ?? "");
-  const [agentType, setAgentType] = useState<AgentType>(
-    () => profile?.agentType ?? "codex",
+  const [agentType, setAgentType] = useState<AgentType>(() => initialAgentType);
+  const [command, setCommand] = useState(
+    () => profile?.command ?? getDefaultAgentCommand(initialAgentType),
   );
-  const [command, setCommand] = useState(() => profile?.command ?? "");
   const [scopeValue, setScopeValue] = useState<AgentScope>(
     () =>
       profile?.scope ??
@@ -86,39 +97,18 @@ export function AgentProfileForm({
   // ADR-0020：displayMode/enabled。回填优先 profile，其次按 agentType 默认。
   const [displayMode, setDisplayMode] = useState<AgentDisplayMode>(() => {
     if (profile?.displayMode) return profile.displayMode;
-    return getDisplayModeDefaults(profile?.agentType ?? "codex").defaultMode;
+    return getDisplayModeDefaults(initialAgentType).defaultMode;
   });
   const [enabled, setEnabled] = useState<boolean>(
     () => profile?.enabled ?? true,
   );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [commandTestFeedback, setCommandTestFeedback] =
+    useState<CommandTestFeedback | null>(null);
   const [isTesting, setIsTesting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [isDetecting, setIsDetecting] = useState(mode === "create" && !profile);
-
-  useEffect(() => {
-    if (mode !== "create" || profile) return;
-
-    let isMounted = true;
-
-    void detectCodexCommand()
-      .then((result) => {
-        if (!isMounted) return;
-        const commandName = toCommandName(result.command);
-        setCommand(commandName);
-      })
-      .catch((error: unknown) => {
-        if (!isMounted) return;
-        toast.error(getCommandErrorMessage(error, t));
-      })
-      .finally(() => {
-        if (isMounted) setIsDetecting(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [mode, profile, t]);
+  const userModifiedCommandOrTypeRef = useRef(false);
+  const testRequestIdRef = useRef(0);
 
   useEffect(() => {
     if (!profile) return;
@@ -134,9 +124,12 @@ export function AgentProfileForm({
     }
 
     let isMounted = true;
-    void testAgentCommand({ command: commandName })
+    void testAgentCommand({
+      agentType: normalizeIpcAgentType(profile.agentType),
+      command: commandName,
+    })
       .then(() => {
-        if (!isMounted) return;
+        if (!isMounted || userModifiedCommandOrTypeRef.current) return;
         setCommand(commandName);
       })
       .catch(() => {
@@ -149,7 +142,16 @@ export function AgentProfileForm({
   }, [profile]);
 
   function handleAgentTypeChange(nextAgentType: AgentType) {
+    if (nextAgentType === agentType) {
+      return;
+    }
+    userModifiedCommandOrTypeRef.current = true;
+    testRequestIdRef.current += 1;
+    setIsTesting(false);
+    setCommandTestFeedback(null);
+    setStatusMessage(null);
     setAgentType(nextAgentType);
+    setCommand(getDefaultAgentCommand(nextAgentType));
     // 切 agentType 时同步调整 displayMode（全部 provider 均可切换，保留已有 tui）。
     setDisplayMode((current) =>
       resolveDisplayModeOnAgentTypeChange(nextAgentType, current),
@@ -157,18 +159,41 @@ export function AgentProfileForm({
   }
 
   async function handleTestCommand() {
+    const requestId = ++testRequestIdRef.current;
     setIsTesting(true);
     setStatusMessage(null);
+    setCommandTestFeedback(null);
 
     try {
       const testedCommand = command.trim();
-      const testedCommandName = toCommandName(testedCommand);
-      await testAgentCommand({ command: testedCommand });
-      toast.success(messages.settings.commandAvailable(testedCommandName));
+      const normalizedType = normalizeIpcAgentType(agentType);
+      const result = await testAgentCommand({
+        agentType: normalizedType,
+        command: testedCommand,
+      });
+      if (requestId !== testRequestIdRef.current) {
+        return;
+      }
+
+      const message = formatCommandTestSuccessMessage({
+        result,
+        fallbackAgentType: normalizedType,
+        testedCommand,
+        t,
+      });
+      setCommandTestFeedback({ kind: "success", message });
+      toast.success(message);
     } catch (error: unknown) {
-      toast.error(getCommandErrorMessage(error, t));
+      if (requestId !== testRequestIdRef.current) {
+        return;
+      }
+      const message = getCommandErrorMessage(error, t);
+      setCommandTestFeedback({ kind: "error", message });
+      toast.error(message);
     } finally {
-      setIsTesting(false);
+      if (requestId === testRequestIdRef.current) {
+        setIsTesting(false);
+      }
     }
   }
 
@@ -287,137 +312,59 @@ export function AgentProfileForm({
             ) : null}
           </div>
 
-          <div className="grid gap-1.5">
-            <Label
-              htmlFor="agent-profile-type"
-              className="text-xs text-muted-foreground"
-            >
-              {messages.settings.type}
-            </Label>
-            <Select
-              items={AGENT_TYPE_OPTIONS.map((option) => ({
-                value: option.value,
-                label: option.label,
-              }))}
-              value={agentType}
-              onValueChange={(value) => {
-                handleAgentTypeChange(value as AgentType);
-              }}
-            >
-              <SelectTrigger
-                id="agent-profile-type"
-                aria-label={messages.settings.agentTypeLabel}
-                className="w-full"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {AGENT_TYPE_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <FormSelectField
+            id="agent-profile-type"
+            label={messages.settings.type}
+            ariaLabel={messages.settings.agentTypeLabel}
+            value={agentType}
+            options={AGENT_TYPE_OPTIONS.map((option) => ({
+              value: option.value,
+              label: option.label,
+            }))}
+            onValueChange={handleAgentTypeChange}
+          />
 
-          <div className="grid gap-1.5">
-            <Label
-              htmlFor="agent-profile-command"
-              className="text-xs text-muted-foreground"
-            >
-              {messages.settings.command}
-            </Label>
-            <div className="agent-dialog__command-row">
-              <Input
-                id="agent-profile-command"
-                aria-label={messages.settings.agentCommand}
-                value={command}
-                onChange={(event) => setCommand(event.target.value)}
-              />
-              <button
-                className="issues-button agent-dialog__test-button"
-                type="button"
-                disabled={isDetecting || isTesting || isSaving}
-                onClick={handleTestCommand}
-              >
-                {isTesting
-                  ? messages.settings.commandTesting
-                  : messages.settings.commandTest}
-              </button>
-            </div>
-          </div>
+          <AgentCommandField
+            command={command}
+            feedback={commandTestFeedback}
+            isTesting={isTesting}
+            isTestDisabled={
+              isTesting || isSaving || trimmedCommand.length === 0
+            }
+            onCommandChange={(nextCommand) => {
+              userModifiedCommandOrTypeRef.current = true;
+              testRequestIdRef.current += 1;
+              setIsTesting(false);
+              setCommandTestFeedback(null);
+              setCommand(nextCommand);
+            }}
+            onTestCommand={handleTestCommand}
+          />
 
           {displayModeDefaults.canSwitch ? (
-            <div className="grid gap-1.5">
-              <Label
-                htmlFor="agent-profile-display-mode"
-                className="text-xs text-muted-foreground"
-              >
-                {messages.settings.displayMode}
-              </Label>
-              <Select
-                items={displayModeOptions.map((option) => ({
-                  value: option.value,
-                  label: option.label,
-                }))}
-                value={displayMode}
-                onValueChange={(value) => {
-                  setDisplayMode(value as AgentDisplayMode);
-                }}
-              >
-                <SelectTrigger
-                  id="agent-profile-display-mode"
-                  aria-label={messages.settings.displayMode}
-                  className="w-full"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {displayModeOptions.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <FormSelectField
+              id="agent-profile-display-mode"
+              label={messages.settings.displayMode}
+              ariaLabel={messages.settings.displayMode}
+              value={displayMode}
+              options={displayModeOptions}
+              onValueChange={setDisplayMode}
+            />
           ) : null}
 
-          <div className="grid gap-1.5">
-            <Label
-              htmlFor="agent-profile-enabled"
-              className="text-xs text-muted-foreground"
-            >
-              {messages.settings.enabled}
-            </Label>
-            <Select
-              items={[
-                { value: "true", label: messages.settings.enabledYes },
-                { value: "false", label: messages.settings.enabledNo },
-              ]}
-              value={enabled ? "true" : "false"}
-              onValueChange={(value) => {
-                setEnabled(value === "true");
-              }}
-            >
-              <SelectTrigger
-                id="agent-profile-enabled"
-                aria-label={messages.settings.enabled}
-                className="w-full"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="true">
-                  {messages.settings.enabledYes}
-                </SelectItem>
-                <SelectItem value="false">
-                  {messages.settings.enabledNo}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <FormSelectField
+            id="agent-profile-enabled"
+            label={messages.settings.enabled}
+            ariaLabel={messages.settings.enabled}
+            value={enabled ? "true" : "false"}
+            options={[
+              { value: "true", label: messages.settings.enabledYes },
+              { value: "false", label: messages.settings.enabledNo },
+            ]}
+            onValueChange={(value) => {
+              setEnabled(value === "true");
+            }}
+          />
 
           <SearchableSelect
             label={messages.settings.scope}
@@ -465,6 +412,78 @@ export function AgentProfileForm({
       </form>
     </div>
   );
+}
+
+function FormSelectField<T extends string>({
+  id,
+  label,
+  ariaLabel,
+  value,
+  options,
+  onValueChange,
+}: {
+  id: string;
+  label: string;
+  ariaLabel: string;
+  value: T;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  onValueChange: (value: T) => void;
+}) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id} className="text-xs text-muted-foreground">
+        {label}
+      </Label>
+      <Select
+        items={options.map((option) => ({
+          value: option.value,
+          label: option.label,
+        }))}
+        value={value}
+        onValueChange={(nextValue) => {
+          onValueChange(nextValue as T);
+        }}
+      >
+        <SelectTrigger id={id} aria-label={ariaLabel} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function formatCommandTestSuccessMessage({
+  result,
+  fallbackAgentType,
+  testedCommand,
+  t,
+}: {
+  result: AgentCommandCheckResult;
+  fallbackAgentType: AgentType;
+  testedCommand: string;
+  t: TFunction;
+}): string {
+  const verifiedAgentName = formatAgentDisplayName(
+    result.detectedAgentType ?? fallbackAgentType,
+  );
+  const versionOutput = result.versionOutput?.trim();
+  if (versionOutput) {
+    return t("settings.commandVerifiedWithVersion", {
+      agentName: verifiedAgentName,
+      versionOutput,
+    });
+  }
+  return t("settings.commandVerified", {
+    agentName: verifiedAgentName,
+    commandName: toCommandName(testedCommand),
+  });
 }
 
 function toCommandName(commandPath: string): string {

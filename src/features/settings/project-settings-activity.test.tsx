@@ -2122,6 +2122,8 @@ describe("ProjectSettingsActivity", () => {
     listAgentProfilesMock.mockResolvedValue({ profiles: [] });
     testAgentCommandMock.mockResolvedValue({
       command: "/opt/codex/bin/codex",
+      detectedAgentType: "codex",
+      versionOutput: "codex-cli 0.172.0",
     });
     saveAgentProfileMock.mockResolvedValue({
       ...globalProfile,
@@ -2151,9 +2153,15 @@ describe("ProjectSettingsActivity", () => {
     await user.click(screen.getByRole("button", { name: "Test" }));
 
     expect(testAgentCommandMock).toHaveBeenCalledWith({
+      agentType: "codex",
       command: "/opt/codex/bin/codex",
     });
-    expect(toastSuccessMock).toHaveBeenCalledWith("Command available: codex");
+    expect(toastSuccessMock).toHaveBeenCalledWith(
+      "Verified as Codex: codex-cli 0.172.0",
+    );
+    expect(
+      screen.getByRole("status", { name: "Command test result" }),
+    ).toHaveTextContent("Verified as Codex: codex-cli 0.172.0");
     expect(screen.getByLabelText("Agent command")).toHaveValue(
       "/opt/codex/bin/codex",
     );
