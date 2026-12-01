@@ -8,13 +8,22 @@ import {
   UserRoundCog,
   type LucideIcon,
 } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { ActivityRouter, type ActivityKey } from "./activity-router";
 import type { ProjectSummary } from "./app";
 import { UpdatePromptBadge } from "../features/app-update/update-prompt-badge";
 import { useUpdateStatus } from "../features/app-update/use-update-status";
 import { ProjectSwitcher } from "../features/project/project-switcher";
 import type { IssueOpenRequest } from "../features/issues/issue-open-request";
+import type { SourceFileOpenRequest } from "../features/code/use-consume-source-file-open-request";
+import type { ChangedSourceFileOpenRequest } from "../features/changes/changes-activity";
 import { useAgentSessionNotifications } from "../features/agents/session-notifications/use-agent-session-notifications";
 import type { SettingsMenu } from "../features/settings/project-settings-activity";
 import {
@@ -84,6 +93,9 @@ export function AppShell({
   const [requestedIssue, setRequestedIssue] = useState<IssueOpenRequest | null>(
     null,
   );
+  const sourceFileRequestIdRef = useRef(0);
+  const [sourceFileOpenRequest, setSourceFileOpenRequest] =
+    useState<SourceFileOpenRequest | null>(null);
   const [issuesReturnSignal, setIssuesReturnSignal] = useState(0);
   const projectTerminalsState =
     projectTerminalsStateByProjectId[project.id] ??
@@ -99,6 +111,19 @@ export function AppShell({
     setActiveActivity("issues");
     setIsGlobalSettingsOpen(false);
   }, []);
+  const openChangedSourceFile = useCallback(
+    (open: ChangedSourceFileOpenRequest) => {
+      sourceFileRequestIdRef.current += 1;
+      setSourceFileOpenRequest({
+        filePath: open.filePath,
+        requestId: sourceFileRequestIdRef.current,
+        workspacePath: open.workspacePath,
+      });
+      setActiveActivity("code");
+      setIsGlobalSettingsOpen(false);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (openAgentSessionRequest?.projectId !== project.id) {
@@ -250,6 +275,8 @@ export function AppShell({
               projectWorktreeLocation={project.worktreeLocation}
               projectTerminalsState={projectTerminalsState}
               requestedIssue={requestedIssue}
+              onOpenChangedSourceFile={openChangedSourceFile}
+              sourceFileOpenRequest={sourceFileOpenRequest}
             />
           )}
         </div>

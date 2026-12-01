@@ -9,6 +9,8 @@ import {
 
 import { IssuesActivity } from "../features/issues/issues-activity";
 import type { IssueOpenRequest } from "../features/issues/issue-open-request";
+import type { ChangedSourceFileOpenRequest } from "../features/changes/changes-activity";
+import type { SourceFileOpenRequest } from "../features/code/use-consume-source-file-open-request";
 import type { ProjectWorktreeLocation } from "../features/project/project-commands";
 import type { SettingsMenu } from "../features/settings/project-settings-activity";
 import type { ProjectTerminalsActivityState } from "../features/terminals/project-terminals-activity-state";
@@ -61,6 +63,7 @@ interface ActivityRouterProps {
   onOpenProjectSettings: () => void;
   onProjectSettingsMenuChange: (menu: SettingsMenu) => void;
   onProjectUpdated: (project: ProjectSummary) => void;
+  onOpenChangedSourceFile: (request: ChangedSourceFileOpenRequest) => void;
   onProjectTerminalsStateChange: Dispatch<
     SetStateAction<ProjectTerminalsActivityState>
   >;
@@ -73,6 +76,7 @@ interface ActivityRouterProps {
   projectWorktreeSetupCommand: string;
   projectTerminalsState: ProjectTerminalsActivityState;
   requestedIssue: IssueOpenRequest | null;
+  sourceFileOpenRequest: SourceFileOpenRequest | null;
 }
 
 export function ActivityRouter({
@@ -86,6 +90,7 @@ export function ActivityRouter({
   onOpenProjectSettings,
   onProjectSettingsMenuChange,
   onProjectUpdated,
+  onOpenChangedSourceFile,
   onProjectTerminalsStateChange,
   onSelectAgentSession,
   projectId,
@@ -96,6 +101,7 @@ export function ActivityRouter({
   projectWorktreeSetupCommand,
   projectTerminalsState,
   requestedIssue,
+  sourceFileOpenRequest,
 }: ActivityRouterProps) {
   const { messages } = useI18n();
   // 终端 Activity 一旦打开就常驻挂载（hidden 切换），保留 xterm 与 live sequence，
@@ -147,6 +153,7 @@ export function ActivityRouter({
           key={projectId}
           projectId={projectId}
           roots={projectCodeWorkspaces}
+          sourceFileOpenRequest={sourceFileOpenRequest}
         />
       </Suspense>
     );
@@ -155,6 +162,7 @@ export function ActivityRouter({
       <Suspense fallback={loadingFallback}>
         <ChangesActivity
           key={projectId}
+          onOpenChangedSourceFile={onOpenChangedSourceFile}
           projectId={projectId}
           roots={projectCodeWorkspaces}
         />

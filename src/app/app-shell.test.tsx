@@ -66,14 +66,53 @@ vi.mock("../features/agents/agents-activity", () => ({
 }));
 
 vi.mock("../features/code/code-activity", () => ({
-  CodeActivity: ({ projectId }: { projectId: number }) => (
-    <div>code activity {projectId}</div>
+  CodeActivity: ({
+    projectId,
+    sourceFileOpenRequest,
+  }: {
+    projectId: number;
+    sourceFileOpenRequest?: {
+      filePath: string;
+      requestId: number;
+      workspacePath: string;
+    } | null;
+  }) => (
+    <div>
+      <div>code activity {projectId}</div>
+      {sourceFileOpenRequest ? (
+        <div>
+          {`source ${sourceFileOpenRequest.requestId} ${sourceFileOpenRequest.workspacePath} ${sourceFileOpenRequest.filePath}`}
+        </div>
+      ) : null}
+    </div>
   ),
 }));
 
 vi.mock("../features/changes/changes-activity", () => ({
-  ChangesActivity: ({ projectId }: { projectId: number }) => (
-    <div>changes activity {projectId}</div>
+  ChangesActivity: ({
+    onOpenChangedSourceFile,
+    projectId,
+  }: {
+    onOpenChangedSourceFile?: (request: {
+      filePath: string;
+      workspacePath: string;
+    }) => void;
+    projectId: number;
+  }) => (
+    <div>
+      <div>changes activity {projectId}</div>
+      <button
+        type="button"
+        onClick={() =>
+          onOpenChangedSourceFile?.({
+            filePath: "src/app.ts",
+            workspacePath: "/tmp/repo.wt/issue-1",
+          })
+        }
+      >
+        Open changed source
+      </button>
+    </div>
   ),
 }));
 
@@ -419,5 +458,51 @@ describe("AppShell terminals activity persistence", () => {
 
     expect(await screen.findByText("changes activity 1")).toBeInTheDocument();
     expect(changesButton).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("switches to code and delivers the changed source file request", async () => {
+    const user = userEvent.setup();
+    render(
+      <AppShell
+        onCreateProject={() => {}}
+        onOpenInCurrentWindow={async () => {}}
+        onProjectUpdated={() => {}}
+        onProjectsRefresh={vi.fn().mockResolvedValue(undefined)}
+        project={{
+          id: 1,
+          name: "RedWhisk",
+          path: "/tmp/redwhisk",
+          worktreeLocation: "repo_sibling",
+          worktreeSetupCommand: "",
+          recentOpenedAt: "2026-06-15T00:00:00.000Z",
+          status: "available",
+          hasOpenWindow: false,
+        }}
+        projects={[]}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Changes" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Open changed source" }),
+    );
+
+    expect(
+      await screen.findByText("source 1 /tmp/repo.wt/issue-1 src/app.ts"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Code" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByText("changes activity 1")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Changes" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Open changed source" }),
+    );
+
+    expect(
+      await screen.findByText("source 2 /tmp/repo.wt/issue-1 src/app.ts"),
+    ).toBeInTheDocument();
   });
 });

@@ -57,11 +57,16 @@ import { useCodeLanguageIntelligence } from "./use-code-language-intelligence";
 import { useCodeFileTreePathActions } from "./use-code-file-tree-path-actions";
 import { useCodeWorkspaceFileTree } from "./use-code-workspace-file-tree";
 import { useCodeReadingPositionCleanup } from "./use-code-reading-position-cleanup";
+import {
+  useConsumeSourceFileOpenRequest,
+  type SourceFileOpenRequest,
+} from "./use-consume-source-file-open-request";
 import { useMarkdownPreviewMode } from "../../shared/workspace/use-markdown-preview-state";
 
 interface CodeActivityProps {
   projectId: number;
   roots: CodeWorkspaceRoot[];
+  sourceFileOpenRequest?: SourceFileOpenRequest | null;
 }
 
 /**
@@ -70,7 +75,11 @@ interface CodeActivityProps {
  * code 切换分支不影响 changes 的选择，反之亦然。工作区框架逻辑（roots 轮询、
  * splitter、root 失效切换）复用 useWorkspaceShell + WorkspaceShell。
  */
-export function CodeActivity({ projectId, roots }: CodeActivityProps) {
+export function CodeActivity({
+  projectId,
+  roots,
+  sourceFileOpenRequest = null,
+}: CodeActivityProps) {
   const { contentFontSize, messages, theme, t } = useI18n();
   const { alertDialog, showAlert } = useAlertDialog();
   const { confirm, confirmationDialog } = useConfirmDialog();
@@ -527,22 +536,31 @@ export function CodeActivity({ projectId, roots }: CodeActivityProps) {
 
   const handleSelectRoot = async (root: CodeWorkspaceRoot) => {
     if (root.path === selectedRoot?.path) {
-      return;
+      return true;
     }
     if (tabsRef.current.some((tab) => tab.isDirty)) {
       const choice = await confirmBulkUnsaved();
       if (choice === "cancel") {
-        return;
+        return false;
       }
       if (choice === "saveAll") {
         const saved = await saveAllDirtyTabs();
         if (!saved) {
-          return;
+          return false;
         }
       }
     }
     selectRoot(root);
+    return true;
   };
+
+  useConsumeSourceFileOpenRequest({
+    activeRootPath: selectedRoot?.path ?? null,
+    openFile,
+    request: sourceFileOpenRequest,
+    roots: shell.roots,
+    selectRootWithConfirm: handleSelectRoot,
+  });
 
   return (
     <>

@@ -30,6 +30,7 @@ interface CodeWorkspaceChangesViewProps {
     commitHash: string,
     file: WorkspaceCommitChangedFile,
   ) => void;
+  onOpenSourceFile?: (relativePath: string) => void;
   onOpenCommitChanges?: (
     commit: WorkspaceCommitRecord,
     mode: MultiDiffViewMode,
@@ -53,6 +54,7 @@ export function CodeWorkspaceChangesView({
   onToggleCommitted,
   onOpenChangedFile,
   onOpenCommittedChangedFile,
+  onOpenSourceFile,
   onOpenCommitChanges,
 }: CodeWorkspaceChangesViewProps) {
   const {
@@ -129,6 +131,7 @@ export function CodeWorkspaceChangesView({
         isUncommittedExpanded={uncommittedExpanded}
         onOpenChangedFile={onOpenChangedFile}
         onOpenCommittedChangedFile={onOpenCommittedChangedFile}
+        onOpenSourceFile={onOpenSourceFile}
         onOpenCommitChanges={onOpenCommitChanges}
         onToggleUncommittedExpanded={onToggleUncommitted}
         workspaceInput={

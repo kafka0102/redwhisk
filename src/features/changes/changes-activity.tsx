@@ -14,9 +14,15 @@ import { CodeWorkspaceChangesView } from "./code-workspace-changes-view";
 import { changesWorkspaceCache } from "./changes-workspace-cache";
 import { useCodeWorkspaceDiff } from "./use-code-workspace-diff";
 
+export interface ChangedSourceFileOpenRequest {
+  filePath: string;
+  workspacePath: string;
+}
+
 interface ChangesActivityProps {
   projectId: number;
   roots: CodeWorkspaceRoot[];
+  onOpenChangedSourceFile?: (request: ChangedSourceFileOpenRequest) => void;
 }
 
 /**
@@ -27,7 +33,11 @@ interface ChangesActivityProps {
  * diff 面板随之重置（每个 Activity 独立状态，不再跨 code↔changes 保留 diff；
  * 详见 ADR-0018）。root 切换时经 onRootChange → diff.clear() 清空单/多 diff。
  */
-export function ChangesActivity({ projectId, roots }: ChangesActivityProps) {
+export function ChangesActivity({
+  onOpenChangedSourceFile,
+  projectId,
+  roots,
+}: ChangesActivityProps) {
   const { messages } = useI18n();
   const cached = changesWorkspaceCache.get(projectId);
   const [uncommittedExpanded, setUncommittedExpanded] = useState(
@@ -57,6 +67,20 @@ export function ChangesActivity({ projectId, roots }: ChangesActivityProps) {
   useEffect(() => {
     diffClearRef.current = diff.clear;
   }, [diff.clear]);
+
+  const selectedRootPath = shell.selectedRoot?.path ?? null;
+  const handleOpenSourceFile = useCallback(
+    (filePath: string) => {
+      if (selectedRootPath == null || onOpenChangedSourceFile == null) {
+        return;
+      }
+      onOpenChangedSourceFile({
+        filePath,
+        workspacePath: selectedRootPath,
+      });
+    },
+    [onOpenChangedSourceFile, selectedRootPath],
+  );
 
   useEffect(() => {
     changesWorkspaceCache.set(projectId, {
@@ -111,6 +135,11 @@ export function ChangesActivity({ projectId, roots }: ChangesActivityProps) {
           onOpenChangedFile={diff.openChange}
           onOpenCommittedChangedFile={diff.openCommittedChange}
           onOpenCommitChanges={diff.openCommitChanges}
+          onOpenSourceFile={
+            selectedRootPath != null && onOpenChangedSourceFile != null
+              ? handleOpenSourceFile
+              : undefined
+          }
         />
       }
       main={main}
