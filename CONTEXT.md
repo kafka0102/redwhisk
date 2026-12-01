@@ -52,6 +52,10 @@ _Avoid_: workspace mode、session 工作目录归属
 为 Issue 创建 RedWhisk 托管 worktree 时使用的工作分支名与目录主名；形态为 `issue-{项目内编号}-{仓库名 slug}`，仓库名取自仓库路径最后一级目录，经小写、中文按字转拼音（无声调）、非 `[a-z0-9]` 剔除后按 `-` 连接，且不超过 20 字符（截断优先保留完整词）；仓库名 slug 为空时退回 `issue-{项目内编号}`。历史 session 已记录的路径与分支不改写。
 _Avoid_: Issue 标题 slug、全局 issue id 命名、在线翻译名
 
+**Session Worktree 名**：
+为独立 Agent Session 创建 RedWhisk 托管 worktree 时使用的工作分支名与目录主名；形态为 `session-{Session 项目内编号}-{仓库名 slug}`（空 slug 退回 `session-{Session 项目内编号}`），复用与 Issue Worktree 相同的仓库 slug 规则（`session_worktree_base_name`）；`list_local_branches` 与分支签出弹窗会过滤或隐藏 `session-<数字>...` 托管分支。删除该独立 Session 时，若工作区为 `Redwhisk` 托管 worktree，确认框默认勾选同步清理 worktree 目录与工作分支（`deleteWorktree: true`）；同 `workspace_path` 存在 running turn 时拒绝删除（`standaloneWorktreeTurnRunning`），不勾选（`deleteWorktree: false`）则仅软删记录与日志、保留磁盘工作区与分支。
+_Avoid_: 复用 `issue-*` 前缀、忽略 running turn 直接强删 worktree、把独立 Session 分支暴露到常规基分支下拉
+
 **Worktree 初始化命令**：
 创建托管 Worktree 后、启动 Agent 前在该 Worktree 内执行的项目准备命令；空命令表示无需此步。
 _Avoid_: 初始化脚本、setup 脚本、启动命令、目录树初始化
@@ -327,20 +331,28 @@ _Avoid_: 强制每次出现的播种、盲插未安装项、手动检测按钮
 _Avoid_: 纯 UI 别名、按 CLI 能力判定、不终止进程的热切换、DeepSeek SDK 会话
 
 **Agent Session**：
-在项目中运行 Agent 的执行会话；**新建**时必须关联某一 Issue，从 Issue 启动，一个 Issue 最多关联一个有效 Session。
-_Avoid_: 自定义 Session、临时 Session、无 Issue 会话、standalone session（新建语义）
+在项目中运行 Agent 的执行会话；新建分两类入口：从某一 Issue 启动并绑定该 Issue（一个 Issue 最多关联一个有效 Session），或从 Sessions 栏 `+` 创建无关联 Issue 的独立 Agent Session。
+_Avoid_: 一个 Issue 绑定多个有效 Session、仅限单一入口创建
+
+**独立 Agent Session**：
+不关联任何 Issue（`issue_id IS NULL`）的一等 Agent Session，从 Sessions 列表右上角 `+` 创建。支持选择启用 Agent Profile、启动期模型、工作目录（`current_branch` 或 RedWhisk 托管 `session-{number}-{repo_slug}` Worktree）与基分支；按 `displayMode` 分流启动：`tui` 以 `initial_prompt: None` 直启交互式 PTY，`json` 注册空对话结构化句柄（`status = 'running'`、`is_turn_running = 0`）待首条消息开启对话。支持列表点击标题内联改名并锁定、右侧 `Session | 变更 | 文件` 抽屉（无 Issue 信息卡）、展示形式切换、续接与删除时默认清理托管 Worktree。
+_Avoid_: 必须绑假 Issue、启动即发空白占位 prompt、沿用 Issue 基本信息卡片、删除时无条件强删外部目录
 
 **历史独立 Session**：
-既有数据中 `issue` 关联为空的 Agent Session 存量；可列表查看、恢复、收发、删除与改标题，但不可再新建。
-_Avoid_: 自定义 Session 产品能力、临时会话功能
+迁移 `0069_standalone_session_title_source` 落地前已存在的 `issue_id IS NULL` 存量 Agent Session；迁移将其 `title_source` 默认置为 `'user'` 以锁定既有标题不被自动覆写，其余列表、续接、展示形式切换、消息收发、改标题与删除路径与新建独立 Agent Session 一致。
+_Avoid_: 单独的只读兼容开关、自动覆盖历史标题
+
+**Session 标题来源**（`title_source`）：
+`agent_sessions.title_source` 记录会话标题的当前来源与自动更新优先级，取值为 `'placeholder'`（新建未命名独立 Session 的初始占位「新会话」）、`'prompt'`（JSON 空对话发送首条非空消息由 `summarize_first_prompt_title` 摘取首行 ≤ 40 字符加 `…` 落库）、`'auto'`（PTY 读线程经 `OscTitleScanner` + `PtyTitleWriter` 800ms 防抖或 JSON 协议事件 `AgentStreamEvent::SessionTitleUpdated` 经 `sanitize_auto_session_title` 清洗后写入）或 `'user'`（新建指定标题或用户通过 `update_agent_session_title` 改名后锁定，后续 `'prompt'` / `'auto'` 不再覆盖）。关联 Issue 的 Session 由 Issue 标题承载，不参与独立标题自动写回。
+_Avoid_: 用前端缓存覆盖 DB 标题、用户手动改名后仍被 OSC/协议标题冲掉
 
 **Session 展示形式快照**：
 Agent Session 上持久化的 displayMode。启动时从所属 Agent profile 拷贝；之后只在用户显式做展示形式切换时被替换。UI 路由、恢复与重启认这份快照，不回读 profile 当前值。
 _Avoid_: 实时跟随 profile、内存-only 运行时标记
 
 **展示形式切换**：
-用户在同一 Agent Session 上把 json 与 tui 对调。Issue 未完成时即可切换，进程已停也行；进程仍在跑时先确认，再终止进程，并用同一 Provider 会话标识按新展示形式拉起。切换后用户需自行输入「继续」一类指令恢复执行。切到 json 时，从该 Agent 本机会话记录回填切换前已完成的轮次到消息流。仅当该 Agent 类型同时支持两种展示形式时可用。
-_Avoid_: 双进程并行、不终止进程的热切换、改 profile 默认值来代替本次切换、切到 json 后消息流从空白开始、进程已停就隐藏切换
+用户在同一 Agent Session 上把 json 与 tui 对调。关联 Issue 未完成，或该会话为独立 Agent Session（`issue_id IS NULL`）时即可切换，进程已停也行；进程仍在跑时先确认，再终止进程，并用同一 Provider 会话标识按新展示形式拉起。切换后用户需自行输入「继续」一类指令恢复执行。切到 json 时，从该 Agent 本机会话记录回填切换前已完成的轮次到消息流（独立 Session 写入 `build_standalone_runtime_structured_log_path` 对应结构化日志）。仅当该 Agent 类型同时支持两种展示形式时可用。
+_Avoid_: 双进程并行、不终止进程的热切换、改 profile 默认值来代替本次切换、切到 json 后消息流从空白开始、进程已停就隐藏切换、拒绝所有独立 Session 切换
 
 **Issue Session 归档**：
 Issue 完成时将关联 Agent Session 的 runtime 会话日志固化到 archive 路径后的只读产物；形态由 Session 展示形式快照决定——json 为整份会话日志逐行过滤后的 timeline JSONL，保留全部 Turn 的用户消息、助手消息和错误，不把工具输出留在内存，也不截成最近 50 个 Turn；同一 messageId 的助手消息只留最后一次完整正文；tui 为纯文本，只保留各用户输入及其对应结论性正文（过程性工具输出、中间思考、输入框里未写完的残句与 TUI chrome 不入档）。回看时 json 以用户卡与助手卡交替展示，同一条消息只留最新一份；用户卡超过五行可展开，助手卡不折叠。新写入的 tui 归档在用户块每一行（含原文空行）前加 `›`，回看据此切成同样的交替卡片，用户卡同样超过五行可展开，结论块保留来源中的标题与段落空行且不折叠。没有逐行 `›` 的既有 tui 归档仍整篇按 Markdown 展示。Codex、Claude Code、OpenCode、Grok 的 TUI 都以该 Agent 自己的本机会话记录为事实源逐轮提取；定位或解析不到时回退终端提取。历史错误形态的 TUI 归档不自动迁移。
@@ -367,8 +379,8 @@ _Avoid_: 只记录像素位置不记录运行状态、把完成态统一视为�
 _Avoid_: 仅 Codex 语义的 id、前端伪造 id、与 RedWhisk session 主键混用
 
 **Agent Session 续接**（resume）：
-在既有 Agent Session 记录上重新拉起运行时，以继续同一外部对话上下文：json 走结构化 provider resume；tui 走交互式 PTY + 各 CLI 的续接命令。关联 Issue 为 running 或 review 时可续接。已完成 Issue 只有用户显式把它切回运行中并确认时才可续接，且当前 Agent 必须支持该展示形式的续接并持有 Provider 会话标识；无 Issue、backlog 不续接。完成回看另有一条只用于查看的交互式 resume：不改 Issue、不改 Session 状态，离开视图即停进程。Session 是否 closed 不再作为门禁（ADR-0044 supersede ADR-0033 第 2 条；ADR-0050 放宽已完成 Issue 的显式重开）。应用重启后无活跃 PTY 时，Agents 工作台打开 tui 会话可自动尝试续接。
-_Avoid_: 冷启动全新对话冒充续接、Issue 只读归档面板续接、无 providerSessionId 时静默新开会话
+在既有 Agent Session 记录上重新拉起运行时，以继续同一外部对话上下文：json 走结构化 provider resume；tui 走交互式 PTY + 各 CLI 的续接命令。独立 Agent Session（`issue_id IS NULL`）以及关联 Issue 为 running 或 review 时可续接。已完成 Issue 只有用户显式把它切回运行中并确认时才可续接，且当前 Agent 必须支持该展示形式的续接并持有 Provider 会话标识；backlog Issue 不续接。完成回看另有一条只用于查看的交互式 resume：不改 Issue、不改 Session 状态，离开视图即停进程。Session 是否 closed 不再作为门禁（ADR-0044 supersede ADR-0033 第 2 条；ADR-0050 放宽已完成 Issue 的显式重开；ADR-0064 放宽独立 Agent Session 续接）。应用重启后无活跃 PTY 时，Agents 工作台打开 tui 会话可自动尝试续接。
+_Avoid_: 冷启动全新对话冒充续接、Issue 只读归档面板续接、无 providerSessionId 时静默新开会话、一刀切拒绝独立 Session 续接
 
 **Agent 启用状态**（enabled）：
 某 Agent profile 是否处于可用状态的布尔标记，默认启用；禁用的 profile 在 Agent 表中以浅灰行底区分，且在「启动 Agent 会话」的选择列表中隐藏。启用状态不决定列表顺序。本期启用状态仅前端过滤、后端不做启动校验。
@@ -415,20 +427,25 @@ _Avoid_: 当前技能路径列、Tooltip 罗列该 Agent 全部路径、单一 A
 _Avoid_: 仅刷新内存索引不对账 DB、项目对账只看项目目录、刷新即删除配置、把扫描 loading 当成列表行内骨架
 
 **模型目录**（Model Catalog）：
-某一 Agent 在本机配置中声明的可选模型集合，是 RedWhisk 展示模型选项的唯一来源；Codex 取自模型目录文件或 CLI 模型缓存，Grok 取自配置中的模型别名表，Claude 取自官方别名或第三方网关下的单条真实模型。不经 Agent 的模型接口获取。
-下拉与运行参数展示发给 LLM 的模型参数：配置别名表里另有 `model` 字段时展示该值，否则展示模型 id 原文（目录条目 `slug` / 配置里的别名 / 第三方网关下的真实模型名，含内置模型回退条目的 id）。不使用目录条目的 `display_name`，也不做大小写或格式改写（见 [ADR-0042 模型选项标签展示模型 id 原文](docs/adr/0042-model-option-label-shows-raw-model-id.md)）。
-_Avoid_: 在线模型接口、Agent 内置默认模型、会话内已选模型、用 `display_name` 当展示名
+某一 Agent 在本机配置与受控 CLI 探测中声明的可选模型集合，是 RedWhisk 展示模型选项的来源（见 [ADR-0036](docs/adr/0036-agent-model-list-from-local-config.md) 与 [ADR-0065](docs/adr/0065-opencode-grok-cli-model-discovery-and-switching.md)）：
+- **Codex**：取自 `$CODEX_HOME/config.toml` 的 `model_catalog_json` → CLI 模型缓存 → 内置模型回退列表；
+- **Claude**：官方别名（`opus` / `sonnet` / `haiku`，未配置 `model` 时默认 `sonnet`）或第三方网关下的单条只读真实模型；
+- **OpenCode**：读取 `~/.config/opencode/opencode.json` 当前 `model` 结合本机 `opencode models`（带进程内 120s TTL 缓存，支持 `forceRefresh` 穿透刷新）与 `~/.cache/opencode/models.json` 费用元数据（标注 `costTier`: `free` / `paid`，`-free` 后缀亦标 `free`）；CLI 不可用或超时时静默降级至已配置默认项或空列表；
+- **Grok**：优先读取 `~/.grok/config.toml` 的 `[model.<别名>]` 表与 `[models].default`；无别名表时调用本机 `grok models`（进程内 120s TTL 缓存 + `forceRefresh`），默认项按 `[models].default` → CLI `(default)` → 首项确定；活跃结构化会话优先返回 `session/new` 协商得到的实时模型目录；
+- **Antigravity**：读取 `~/.gemini/antigravity-cli/settings.json` 与内置目录回退，活跃结构化会话优先返回 ACP 实时模型目录。
+下拉与运行参数展示发给 LLM 的模型参数：配置别名表里另有 `wireModel` 时展示该值，否则展示模型 id 原文（目录条目 `slug` / 配置别名 / 真实模型名，含内置模型回退条目 id）。不使用目录条目的 `display_name`，也不做大小写或格式改写（见 [ADR-0042 模型选项标签展示模型 id 原文](docs/adr/0042-model-option-label-shows-raw-model-id.md)）。共享模型选择器（`AgentModelCombobox`）支持关键词搜索、按 `costTier` 筛选（全部 / 仅免费 / 收费）、手动刷新（`forceRefresh: true`）与手动输入任意模型 ID。
+_Avoid_: 在线远端拉模型时阻塞启动、忽略本机配置覆盖、用 `display_name` 当展示名
 
 **内置模型回退列表**：
-仅当某 Agent 本机不存在任何模型目录时，RedWhisk 自带的候选模型集合；当前只有 Codex 有，其余 Agent 无模型目录时不提供任何默认模型。
-_Avoid_: 默认模型、硬编码模型列表、所有 Agent 通用的兜底列表
+仅当某 Agent 本机不存在模型目录文件时，RedWhisk 自带的候选模型集合；当前只有 Codex 与 Antigravity 有内置模型回退目录，其余 Agent（Claude 缺 `settings.json`、OpenCode/Grok 本机配置与 CLI 探测均空时）不虚构通用默认模型列表。
+_Avoid_: 为所有 Agent 硬编码通用默认模型列表、在探测失败时假造可用模型
 
 **启动期模型选择**：
-在 Issue Run Dialog 选定 Agent Profile 后为本次启动挑选的模型；只对该次启动生效，不写回 Agent 全局配置，也不持久化为 Profile 字段。
-_Avoid_: 会话内切换模型、Profile 默认模型、全局配置改写
+在 Issue Run Dialog 或独立 Agent Session 新建弹窗选定 Agent Profile 后为本次启动挑选的模型（含从目录选取或手动输入自定义模型 ID）；只对该次启动生效，不写回 Agent 全局配置，也不持久化为 Profile 字段。OpenCode TUI 指定启动模型时，仅对本次进程追加 `--standalone` 与 `OPENCODE_CONFIG_CONTENT={"model":"<model>"}` 环境变量而不改写用户全局 `opencode.json`。
+_Avoid_: 会话内切换模型、Profile 默认模型、把启动期选择写回全局配置
 
 **运行参数模型**：
-展示在运行参数「智能体」下方、发给 LLM 的模型参数；在 Agent Session 启动时一次性认定：有启动期模型选择则用它对应的模型参数，否则用该 Agent 启动时刻的当前模型参数，都没有则显示横线。配置名与模型参数不同时只展示模型参数。认定后不随会话内切换模型或本机配置变化而改写。
+展示在运行参数「智能体」下方、发给 LLM 的模型参数；在 Issue Session 或独立 Agent Session 启动时一次性认定：有启动期模型选择则用它对应的模型参数（若命中目录则取 `wireModel` / 模型 id，手动输入则直接取输入值），否则用该 Agent 启动时刻的当前模型参数，都没有则显示横线。配置名与模型参数不同时只展示模型参数。认定后不随会话内切换模型或本机配置变化而改写。
 _Avoid_: 会话内当前模型、每次打开再解析、Profile 默认模型
 
 **Session Token 消耗**：

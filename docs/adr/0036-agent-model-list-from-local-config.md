@@ -1,6 +1,8 @@
 # 0036. Agent 模型列表以本机配置为唯一来源，启动期模型选择不写回全局配置
 
-> **状态补充**：本 ADR 第 2 条中「`display_name` 映射为展示名」的展示口径，已被 [ADR 0042](./0042-model-option-label-shows-raw-model-id.md) 取代；同条内 `slug` 为模型 id、effort 能力映射，以及其它决定仍适用。
+> **状态补充**：
+> - 本 ADR 第 2 条中「`display_name` 映射为展示名」的展示口径，已被 [ADR 0042](./0042-model-option-label-shows-raw-model-id.md) 取代；同条内 `slug` 为模型 id、effort 能力映射，以及其它决定仍适用。
+> - 本 ADR 第 1 条对 OpenCode / Grok 不调用 CLI 模型命令的限制、第 5 条「Grok 无别名表时按单条只读处理」及第 8 条中 OpenCode TUI 传 `-m` 的细节，已被 [ADR 0065](./0065-opencode-grok-cli-model-discovery-and-switching.md) 局部取代；第 9 条补充支持通过 [ADR 0064](./0064-standalone-session-creation-and-auto-title.md) 独立 Session 新建弹窗选模型与手动输入自定义模型 ID。
 
 **状态**：采纳（待执行）
 
