@@ -22,6 +22,10 @@ pub(super) const AGENT_PROFILES_ANTIGRAVITY_MIGRATION_VERSION: &str =
     "0068_agent_profiles_antigravity";
 const AGENT_PROFILES_ANTIGRAVITY_MIGRATION_SQL: &str =
     include_str!("../../migrations/0068_agent_profiles_antigravity.sql");
+const STANDALONE_SESSION_TITLE_SOURCE_MIGRATION_VERSION: &str =
+    "0069_standalone_session_title_source";
+const STANDALONE_SESSION_TITLE_SOURCE_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0069_standalone_session_title_source.sql");
 
 pub(super) fn migrations() -> Vec<Migration> {
     vec![
@@ -64,6 +68,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: AGENT_PROFILES_ANTIGRAVITY_MIGRATION_VERSION,
             sql: AGENT_PROFILES_ANTIGRAVITY_MIGRATION_SQL,
+        },
+        Migration {
+            version: STANDALONE_SESSION_TITLE_SOURCE_MIGRATION_VERSION,
+            sql: STANDALONE_SESSION_TITLE_SOURCE_MIGRATION_SQL,
         },
     ]
 }

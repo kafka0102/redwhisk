@@ -19,6 +19,7 @@ use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_profile_repository::{AgentProfileRepository, AgentProfileRow};
 use crate::db::agent_session_repository::AgentSessionRepository;
+use crate::db::agent_session_standalone_repository::AgentSessionStandaloneRepository;
 use crate::db::connection::DatabaseConfig;
 use crate::db::event_repository::EventRepository;
 use crate::db::issue_repository::IssueRepository;
@@ -32,11 +33,12 @@ use crate::git::worktree::{
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{
     AgentSessionAttention, AgentSessionListItem, AgentSessionListResponse, AgentSessionPromptKind,
-    AgentSessionStatus, InjectAgentSessionPromptInput, InjectAgentSessionPromptResult,
-    IssueSessionStartProgressEvent, ProjectGitBranchListInput, ProjectGitBranchListResult,
-    ReadAgentTimelineResult, ResumeAgentSessionInput, ResumeAgentSessionResult,
-    SetAgentSessionAttentionInput, SetAgentSessionAttentionResult, StartAgentSessionInput,
-    StartAgentSessionResult, UpdateAgentSessionTitleInput, WorkspaceMode, WorktreeOwner,
+    AgentSessionStatus, DeleteAgentSessionInput, InjectAgentSessionPromptInput,
+    InjectAgentSessionPromptResult, IssueSessionStartProgressEvent, ProjectGitBranchListInput,
+    ProjectGitBranchListResult, ReadAgentTimelineResult, ResumeAgentSessionInput,
+    ResumeAgentSessionResult, SessionTitleSource, SetAgentSessionAttentionInput,
+    SetAgentSessionAttentionResult, StartAgentSessionInput, StartAgentSessionResult,
+    UpdateAgentSessionTitleInput, WorkspaceMode, WorktreeOwner,
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{
@@ -53,7 +55,7 @@ use super::command_snapshot::build_tui_command_snapshot_for_profile;
 use super::launch::{start_provider_session, OwnedWorktreeCleanupGuard};
 use super::log_path::{
     build_issue_runtime_structured_log_path, build_pending_structured_log_path,
-    is_archived_issue_log_path, remove_session_log_file,
+    is_archived_issue_log_path,
 };
 use super::timeline::latest_output_from_session_log;
 use super::tui_hook_env::tui_hook_spawn_env;
@@ -71,8 +73,8 @@ use super::worktree_setup::run_worktree_setup_command;
 use crate::agent::descriptor_for;
 use crate::agent::provider_descriptor::plan_tui_initial_prompt;
 
-const STARTUP_CHECK_TOTAL_MS: u64 = 500;
-const STARTUP_CHECK_INTERVAL_MS: u64 = 25;
+pub(super) const STARTUP_CHECK_TOTAL_MS: u64 = 500;
+pub(super) const STARTUP_CHECK_INTERVAL_MS: u64 = 25;
 const ATTENTION_SNAPSHOT_MAX_BYTES: usize = 32_768;
 const AGENT_SESSION_COMPLETED_LIST_LIMIT: usize = 50;
 
@@ -1465,59 +1467,15 @@ impl<'connection> AgentSessionService<'connection> {
         project_id: i64,
         session_id: i64,
     ) -> Result<crate::types::agent_session::DeleteAgentSessionResult, CommandError> {
-        let session = self.find_project_session(project_id, session_id)?;
-        if session.issue_id.is_some() {
-            return Err(CommandError::new(
-                CommandErrorCode::AgentSessionValidationFailed,
-                "关联 Issue 的 Agent Session 不能从 Sessions 视图删除。",
-            )
-            .with_reason("linkedSessionCannotDelete")
-            .with_detail(ErrorDetail::new("AgentSession").with_value("sessionId", session_id)));
-        }
-
-        let deleted_at = current_epoch_millis()?;
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(agent_session_database_error)?;
-        let deleted = AgentSessionRepository::soft_delete_in_transaction(
-            &transaction,
-            session_id,
-            deleted_at,
-        )
-        .map_err(agent_session_database_error)?;
-        if deleted {
-            let payload = json!({
-                "sessionId": session_id,
-                "issueId": session.issue_id,
-                "reason": "session_deleted",
-            })
-            .to_string();
-            EventRepository::insert_session_event_in_transaction(
-                &transaction,
+        self.delete_standalone_session_with_runtime(
+            DeleteAgentSessionInput {
+                project_id,
                 session_id,
-                SessionEventType::SessionClosed,
-                &payload,
-                deleted_at,
-            )
-            .map_err(agent_session_database_error)?;
-        }
-        transaction.commit().map_err(agent_session_database_error)?;
-
-        if !deleted {
-            return Err(CommandError::new(
-                CommandErrorCode::AgentSessionPersistenceFailed,
-                "Agent Session 删除失败。",
-            )
-            .with_reason("deleteFailed")
-            .with_detail(ErrorDetail::new("AgentSession").with_value("sessionId", session_id)));
-        }
-
-        // 自定义 session 被删除后，同步删除磁盘上的 session log 文件。
-        remove_session_log_file(Some(session.log_path.as_str()));
-
-        Ok(crate::types::agent_session::DeleteAgentSessionResult { session_id })
+                delete_worktree: false,
+            },
+            None,
+            None,
+        )
     }
 
     pub fn update_standalone_session_title(
@@ -1538,9 +1496,13 @@ impl<'connection> AgentSessionService<'connection> {
 
         let title = validate_session_title(&input.title)?;
         let updated_at = current_epoch_millis()?;
-        let updated = self
-            .agent_session_repository
-            .update_title(input.session_id, &title, updated_at)
+        let updated = AgentSessionStandaloneRepository::new(self.issue_repository.connection())
+            .update_title_with_source(
+                input.session_id,
+                &title,
+                SessionTitleSource::User,
+                updated_at,
+            )
             .map_err(agent_session_database_error)?
             .ok_or_else(|| {
                 CommandError::new(
@@ -1671,14 +1633,18 @@ impl AgentSessionService<'_> {
     ) -> Result<ResumeAgentSessionResult, CommandError> {
         let session = self.find_project_session(input.project_id, input.session_id)?;
 
-        // 统一门禁：running / review 可续接。已完成仅显式重开放行。无 Issue、backlog 拒绝。
+        // 统一门禁：running / review 与独立 Session 可续接；已完成仅显式重开放行；backlog 拒绝。
         let Some(issue_id) = session.issue_id else {
-            return Err(CommandError::new(
-                CommandErrorCode::AgentSessionValidationFailed,
-                "未关联 Issue 的 Session 不能续接。",
-            )
-            .with_reason("missingLinkedIssue")
-            .with_detail(ErrorDetail::new("AgentSession").with_value("sessionId", session.id)));
+            return self.resume_agent_session_body(
+                data_dir,
+                &session,
+                input.project_id,
+                input.workspace_branch.as_deref(),
+                false,
+                agent_registry,
+                broadcaster,
+                pty_sessions,
+            );
         };
         let issue = self
             .issue_repository
@@ -1718,9 +1684,36 @@ impl AgentSessionService<'_> {
         }
 
         let reopen_completed = input.reopen_completed && issue_status == IssueStatus::Completed;
+        let result = self.resume_agent_session_body(
+            data_dir,
+            &session,
+            input.project_id,
+            input.workspace_branch.as_deref(),
+            reopen_completed,
+            agent_registry,
+            broadcaster,
+            pty_sessions,
+        )?;
+        if reopen_completed {
+            self.mark_reopened_issue_running(input.project_id, issue_id, session.id)?;
+        }
+        Ok(result)
+    }
 
+    #[allow(clippy::too_many_arguments)]
+    fn resume_agent_session_body(
+        &self,
+        data_dir: &Path,
+        session: &crate::types::agent_session::AgentSessionRecord,
+        project_id: i64,
+        workspace_branch: Option<&str>,
+        reopen_completed: bool,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        pty_sessions: &PtySessionManager,
+    ) -> Result<ResumeAgentSessionResult, CommandError> {
         // 幂等：structured live handle / TUI 活跃 PTY / mark_starting 均 short-circuit。
-        let result = if let Some(handle) = agent_registry.get(session.id) {
+        if let Some(handle) = agent_registry.get(session.id) {
             let active_thread_id = handle
                 .thread_id()
                 .or_else(|| {
@@ -1730,7 +1723,7 @@ impl AgentSessionService<'_> {
                         .filter(|value| !value.trim().is_empty())
                 })
                 .unwrap_or_default();
-            self.mark_structured_session_resumed(&session, &active_thread_id, None, None)?;
+            self.mark_structured_session_resumed(session, &active_thread_id, None, None)?;
             Ok(ResumeAgentSessionResult {
                 session_id: session.id,
                 thread_id: active_thread_id,
@@ -1741,7 +1734,7 @@ impl AgentSessionService<'_> {
                 .clone()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_default();
-            self.mark_structured_session_resumed(&session, &active_thread_id, None, None)?;
+            self.mark_structured_session_resumed(session, &active_thread_id, None, None)?;
             Ok(ResumeAgentSessionResult {
                 session_id: session.id,
                 thread_id: active_thread_id,
@@ -1751,9 +1744,9 @@ impl AgentSessionService<'_> {
                 super::lifecycle::RuntimeTransport::InteractiveTui => self
                     .resume_tui_agent_session(
                         data_dir,
-                        &session,
-                        input.project_id,
-                        input.workspace_branch.as_deref(),
+                        session,
+                        project_id,
+                        workspace_branch,
                         reopen_completed,
                         agent_registry,
                         pty_sessions,
@@ -1761,21 +1754,16 @@ impl AgentSessionService<'_> {
                 super::lifecycle::RuntimeTransport::StructuredJson => self
                     .resume_structured_agent_session(
                         data_dir,
-                        &session,
-                        input.project_id,
-                        input.workspace_branch.as_deref(),
+                        session,
+                        project_id,
+                        workspace_branch,
                         reopen_completed,
                         agent_registry,
                         broadcaster,
                         &DefaultAgentSessionProviderFactory,
                     ),
             }
-        }?;
-
-        if reopen_completed {
-            self.mark_reopened_issue_running(input.project_id, issue_id, session.id)?;
         }
-        Ok(result)
     }
 
     /// 续接 / 切形态重建 provider 进程时，按 Session 的启动期模型还原 CLI 模型入参。
@@ -2938,7 +2926,7 @@ pub(super) fn resolve_worktree_root_path(project: &ProjectSummary) -> Result<Str
     Ok(path.to_string_lossy().to_string())
 }
 
-fn command_error_to_sqlite(error: CommandError) -> rusqlite::Error {
+pub(super) fn command_error_to_sqlite(error: CommandError) -> rusqlite::Error {
     rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(error.message)))
 }
 
@@ -6696,7 +6684,7 @@ mod tests {
     }
 
     #[test]
-    fn resume_agent_session_rejects_missing_linked_issue() {
+    fn resume_agent_session_allows_standalone_session() {
         let connection = setup_session_list_database();
         insert_session_list_row(
             &connection,
@@ -6708,32 +6696,54 @@ mod tests {
             100,
             Some(200),
         );
-        connection
-            .execute(
-                "UPDATE agent_sessions SET provider_session_id = 'thread-no-issue' WHERE id = 701",
-                [],
-            )
-            .expect("set provider session id");
         let service = test_agent_session_service(&connection);
         let registry = crate::agent::session_registry::AgentSessionRegistry::new();
         let broadcaster = crate::agent::agent_event_broadcaster::AgentEventBroadcaster::new();
         let pty = crate::agent::pty_session_manager::PtySessionManager::new();
-        let error = service
+        let missing_id_err = service
             .resume_agent_session(
                 std::env::temp_dir().as_path(),
                 crate::types::agent_session::ResumeAgentSessionInput {
                     project_id: 1,
                     session_id: 701,
-                    reopen_completed: false,
+                    reopen_completed: true,
                     workspace_branch: None,
                 },
                 &registry,
                 &broadcaster,
                 &pty,
             )
-            .expect_err("missing issue must reject resume");
-        assert_eq!(error.code, CommandErrorCode::AgentSessionValidationFailed);
-        assert_eq!(error.reason.as_deref(), Some("missingLinkedIssue"));
+            .expect_err("missing provider session id should fail cleanly");
+        assert_eq!(
+            missing_id_err.reason.as_deref(),
+            Some("missingResumeSessionId")
+        );
+
+        registry.register(
+            1,
+            701,
+            Arc::new(ControllableHandle {
+                thread_id: Some("thread-standalone-live".into()),
+                send_error: None,
+                shutdown_count: Arc::new(std::sync::Mutex::new(0)),
+            }),
+        );
+        let result = service
+            .resume_agent_session(
+                std::env::temp_dir().as_path(),
+                crate::types::agent_session::ResumeAgentSessionInput {
+                    project_id: 1,
+                    session_id: 701,
+                    reopen_completed: true,
+                    workspace_branch: None,
+                },
+                &registry,
+                &broadcaster,
+                &pty,
+            )
+            .expect("standalone session should resume");
+        assert_eq!(result.session_id, 701);
+        assert_eq!(result.thread_id, "thread-standalone-live");
     }
 
     #[test]

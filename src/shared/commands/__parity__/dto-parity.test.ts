@@ -28,6 +28,7 @@ const tsFiles = [
   path.join(srcDir, "features/issues/change-request-commands.ts"),
   path.join(srcDir, "features/issues/issue-completion/closeout-action.ts"),
   path.join(srcDir, "features/agents/agent-session-commands.ts"),
+  path.join(srcDir, "features/agents/agent-terminal-commands.ts"),
   // agent-session DTOs 一部分定义在 agent-stream-types.ts（事件流 / timeline / 权限 /
   // 模型 / 模式等），agent-session-commands.ts 通过 `import type` 复用。该文件是
   // agent session surface 的事实镜像，必须纳入 parity 范围。

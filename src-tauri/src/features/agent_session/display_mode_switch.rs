@@ -19,7 +19,9 @@ use crate::types::issue::{IssueRecord, IssueStatus};
 use super::display_mode_switch_backfill::{completed_turns, write_backfill_jsonl};
 use super::display_mode_switch_relaunch::{relaunch_structured, relaunch_tui};
 use super::lifecycle::{parse_session_display_mode, SessionDisplayMode};
-use super::log_path::build_issue_runtime_structured_log_path;
+use super::log_path::{
+    build_issue_runtime_structured_log_path, build_standalone_runtime_structured_log_path,
+};
 use super::service::{agent_session_database_error, AgentSessionService};
 
 /// 本机会话记录根。测试传入临时目录；缺省时 Codex 用 `CODEX_HOME`，其余用用户 home。
@@ -41,7 +43,7 @@ impl<'connection> AgentSessionService<'connection> {
         homes: NativeSessionHomes<'_>,
     ) -> Result<SwitchAgentSessionDisplayModeResult, CommandError> {
         let session = self.find_project_session(input.project_id, input.session_id)?;
-        let issue = self.unfinished_issue(&session)?;
+        let issue = self.validate_switchable_issue(&session)?;
         let profile = self
             .agent_profile_repository
             .find_profile_by_id(session.agent_profile_id)
@@ -73,12 +75,19 @@ impl<'connection> AgentSessionService<'connection> {
         .ok_or_else(|| display_mode_switch_rejected(session.id, "missingResumeSessionId"))?;
 
         let log_path = if target == SessionDisplayMode::Json {
-            let path = build_issue_runtime_structured_log_path(
-                data_dir,
-                session.project_id,
-                issue.number,
-                session.number,
-            )?;
+            let path = match issue.as_ref() {
+                Some(issue) => build_issue_runtime_structured_log_path(
+                    data_dir,
+                    session.project_id,
+                    issue.number,
+                    session.number,
+                )?,
+                None => build_standalone_runtime_structured_log_path(
+                    data_dir,
+                    session.project_id,
+                    session.number,
+                )?,
+            };
             write_backfill_jsonl(
                 &path,
                 &completed_turns(&session, &agent_type, homes, &provider_session_id),
@@ -134,12 +143,12 @@ impl<'connection> AgentSessionService<'connection> {
         })
     }
 
-    fn unfinished_issue(&self, session: &AgentSessionRecord) -> Result<IssueRecord, CommandError> {
+    fn validate_switchable_issue(
+        &self,
+        session: &AgentSessionRecord,
+    ) -> Result<Option<IssueRecord>, CommandError> {
         let Some(issue_id) = session.issue_id else {
-            return Err(display_mode_switch_rejected(
-                session.id,
-                "missingLinkedIssue",
-            ));
+            return Ok(None);
         };
         let issue = self
             .issue_repository
@@ -151,7 +160,7 @@ impl<'connection> AgentSessionService<'connection> {
                     .with_detail(ErrorDetail::new("Issue").with_value("issueId", issue_id))
             })?;
         match issue.status {
-            IssueStatus::Running | IssueStatus::Review => Ok(issue),
+            IssueStatus::Running | IssueStatus::Review => Ok(Some(issue)),
             IssueStatus::Completed | IssueStatus::Backlog => Err(display_mode_switch_rejected(
                 session.id,
                 "issueNotSwitchable",

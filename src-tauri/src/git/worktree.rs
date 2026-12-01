@@ -82,6 +82,7 @@ pub fn list_local_branches(repo_path: impl AsRef<Path>) -> Result<GitBranchInfo,
         .filter(|line| !line.is_empty())
         .filter(|line| !worktree_branches.contains(*line))
         .filter(|line| !crate::git::worktree_name::is_issue_worktree_branch(line))
+        .filter(|line| !crate::git::worktree_name::is_session_worktree_branch(line))
         .map(str::to_string)
         .collect::<Vec<_>>();
     local_branches.sort();
@@ -98,17 +99,15 @@ pub fn list_code_workspaces(
     super::worktree_list::list_code_workspaces(repo_path)
 }
 
-pub fn create_worktree_for_issue(
+pub fn create_worktree_for_branch(
     repo_path: impl AsRef<Path>,
     worktree_root_path: impl AsRef<Path>,
-    issue_number: i64,
+    workspace_branch: &str,
     target_branch: &str,
 ) -> Result<CreatedWorktree, GitWorktreeError> {
     let repo_path = ensure_repo_dir(repo_path.as_ref())?;
     let worktree_root_path = prepare_worktree_root(worktree_root_path.as_ref())?;
-    let workspace_branch =
-        crate::git::worktree_name::issue_worktree_base_name(issue_number, &repo_path);
-    let workspace_path = unique_worktree_path(&worktree_root_path, &workspace_branch);
+    let workspace_path = unique_worktree_path(&worktree_root_path, workspace_branch);
 
     run_git(
         &repo_path,
@@ -116,7 +115,7 @@ pub fn create_worktree_for_issue(
             "worktree",
             "add",
             "-B",
-            &workspace_branch,
+            workspace_branch,
             workspace_path.to_string_lossy().as_ref(),
             target_branch,
         ],
@@ -124,10 +123,27 @@ pub fn create_worktree_for_issue(
 
     Ok(CreatedWorktree {
         target_branch: target_branch.to_string(),
-        workspace_branch,
+        workspace_branch: workspace_branch.to_string(),
         workspace_path: workspace_path.to_string_lossy().to_string(),
         worktree_root_path: worktree_root_path.to_string_lossy().to_string(),
     })
+}
+
+pub fn create_worktree_for_issue(
+    repo_path: impl AsRef<Path>,
+    worktree_root_path: impl AsRef<Path>,
+    issue_number: i64,
+    target_branch: &str,
+) -> Result<CreatedWorktree, GitWorktreeError> {
+    let repo_dir = ensure_repo_dir(repo_path.as_ref())?;
+    let workspace_branch =
+        crate::git::worktree_name::issue_worktree_base_name(issue_number, &repo_dir);
+    create_worktree_for_branch(
+        &repo_dir,
+        worktree_root_path,
+        &workspace_branch,
+        target_branch,
+    )
 }
 
 pub fn current_branch(repo_path: impl AsRef<Path>) -> Result<String, GitWorktreeError> {
@@ -248,6 +264,19 @@ pub fn cleanup_worktree(
     )?;
     run_git(&repo_path, &["branch", "-D", workspace_branch])?;
     run_git(&repo_path, &["worktree", "prune"])?;
+    Ok(())
+}
+
+/// 当 worktree 目录已不在磁盘上时，prune 元数据并删除残留分支（若分支仍存在）。
+pub fn prune_and_delete_branch_if_exists(
+    repo_path: impl AsRef<Path>,
+    workspace_branch: &str,
+) -> Result<(), GitWorktreeError> {
+    let repo_path = ensure_repo_dir(repo_path.as_ref())?;
+    run_git(&repo_path, &["worktree", "prune"])?;
+    if branch_exists(&repo_path, workspace_branch)? {
+        run_git(&repo_path, &["branch", "-D", workspace_branch])?;
+    }
     Ok(())
 }
 
@@ -1076,7 +1105,6 @@ mod tests {
             .current_dir(repo_dir)
             .output()
             .expect("run git");
-
         assert!(
             output.status.success(),
             "git {} failed: {}",
@@ -1091,7 +1119,6 @@ mod tests {
             .current_dir(repo_dir)
             .output()
             .expect("run git");
-
         assert!(
             output.status.success(),
             "git {} failed: {}",
@@ -1109,3 +1136,7 @@ mod tests {
         PathBuf::from(output)
     }
 }
+
+#[cfg(test)]
+#[path = "worktree_session_tests.rs"]
+mod session_tests;

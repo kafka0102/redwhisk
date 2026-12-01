@@ -626,6 +626,7 @@
     },
     "DeleteAgentSessionInput": {
       "fields": {
+        "deleteWorktree": "optional",
         "projectId": "required",
         "sessionId": "required"
       }
@@ -1815,6 +1816,22 @@
     "StartAgentSessionResult": {
       "fields": {
         "issueId": "required",
+        "sessionId": "required"
+      }
+    },
+    "StartStandaloneAgentSessionInput": {
+      "fields": {
+        "agentProfileId": "required",
+        "model": "optional",
+        "projectId": "required",
+        "targetBranch": "optional",
+        "title": "optional",
+        "workspaceMode": "optional",
+        "worktreeSetupCommand": "optional"
+      }
+    },
+    "StartStandaloneAgentSessionResult": {
+      "fields": {
         "sessionId": "required"
       }
     },

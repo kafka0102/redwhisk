@@ -69,6 +69,16 @@ mod tests {
             ),
             Some("issue-1-redwhisk")
         );
+        assert_eq!(
+            reserved(
+                WorkspaceMode::Worktree,
+                WorktreeOwner::Redwhisk,
+                AgentSessionStatus::Running,
+                None,
+                Some("session-5-redwhisk"),
+            ),
+            Some("session-5-redwhisk")
+        );
     }
 
     #[test]

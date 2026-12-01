@@ -13,14 +13,21 @@ const REPO_SLUG_MAX_LEN: usize = 20;
 ///
 /// 匹配 `issue-{number}...` 与历史 `issue/{number}...`，不匹配 `issue-foo` 等非编号名。
 pub fn is_issue_worktree_branch(branch: &str) -> bool {
+    is_numbered_worktree_branch("issue-", branch) || is_numbered_worktree_branch("issue/", branch)
+}
+
+/// 判断本地分支名是否为独立 Session Worktree 工作分支。
+///
+/// 匹配 `session-{number}...`，不匹配 `session-foo`、`feature-session-1` 等非编号前缀名。
+pub fn is_session_worktree_branch(branch: &str) -> bool {
+    is_numbered_worktree_branch("session-", branch)
+}
+
+fn is_numbered_worktree_branch(prefix: &str, branch: &str) -> bool {
     branch
-        .strip_prefix("issue-")
+        .strip_prefix(prefix)
         .and_then(|suffix| suffix.chars().next())
         .is_some_and(|first| first.is_ascii_digit())
-        || branch
-            .strip_prefix("issue/")
-            .and_then(|suffix| suffix.chars().next())
-            .is_some_and(|first| first.is_ascii_digit())
 }
 
 /// 由 issue 项目内编号与仓库路径生成 Issue Worktree 主名（分支名与目录主名）。
@@ -28,6 +35,18 @@ pub fn is_issue_worktree_branch(branch: &str) -> bool {
 /// - reponame 取 `repo_path` 最后一级目录名，经本地 slug 规范化；
 /// - 空 slug 时退回 `issue-{issue_number}`。
 pub fn issue_worktree_base_name(issue_number: i64, repo_path: &Path) -> String {
+    worktree_base_name("issue", issue_number, repo_path)
+}
+
+/// 由独立 session 项目内编号与仓库路径生成 Session Worktree 主名（分支名与目录主名）。
+///
+/// - reponame 取 `repo_path` 最后一级目录名，经本地 slug 规范化；
+/// - 空 slug 时退回 `session-{session_number}`。
+pub fn session_worktree_base_name(session_number: i64, repo_path: impl AsRef<Path>) -> String {
+    worktree_base_name("session", session_number, repo_path.as_ref())
+}
+
+fn worktree_base_name(prefix: &str, number: i64, repo_path: &Path) -> String {
     let slug = repo_path
         .file_name()
         .and_then(|name| name.to_str())
@@ -35,8 +54,8 @@ pub fn issue_worktree_base_name(issue_number: i64, repo_path: &Path) -> String {
         .filter(|slug| !slug.is_empty());
 
     match slug {
-        Some(slug) => format!("issue-{issue_number}-{slug}"),
-        None => format!("issue-{issue_number}"),
+        Some(slug) => format!("{prefix}-{number}-{slug}"),
+        None => format!("{prefix}-{number}"),
     }
 }
 
@@ -191,5 +210,26 @@ mod tests {
     fn pathbuf_basename_is_used_not_parent() {
         let path = PathBuf::from("/data/projects/demo-app");
         assert_eq!(issue_worktree_base_name(1, &path), "issue-1-demo-app");
+    }
+}
+
+#[cfg(test)]
+mod standalone_session_name_tests {
+    use super::*;
+
+    #[test]
+    fn session_worktree_base_name_formats_expected_branch() {
+        assert_eq!(
+            session_worktree_base_name(12, "/tmp/RedWhisk"),
+            "session-12-redwhisk"
+        );
+        assert_eq!(session_worktree_base_name(9, "/tmp/..."), "session-9");
+        assert_eq!(session_worktree_base_name(9, "/"), "session-9");
+        assert!(is_session_worktree_branch("session-1"));
+        assert!(is_session_worktree_branch("session-12-redwhisk"));
+        assert!(!is_session_worktree_branch("session"));
+        assert!(!is_session_worktree_branch("session-foo"));
+        assert!(!is_session_worktree_branch("session-feature"));
+        assert!(!is_session_worktree_branch("feature-session-1"));
     }
 }

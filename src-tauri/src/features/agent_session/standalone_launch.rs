@@ -1,0 +1,386 @@
+use std::path::Path;
+
+use serde_json::json;
+
+use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::descriptor_for;
+use crate::agent::provider_factory::{AgentSessionProviderFactory, AgentSessionStartRequest};
+use crate::agent::pty_session_manager::{
+    PtyCommandMode, PtyExitStatus, PtySessionManager, PtySpawnRequest,
+};
+use crate::agent::session_registry::AgentSessionRegistry;
+use crate::db::agent_session_repository::AgentSessionRepository;
+use crate::db::agent_session_standalone_repository::{
+    AgentSessionStandaloneRepository, StandaloneSessionInsert,
+};
+use crate::db::event_repository::EventRepository;
+use crate::types::agent_session::{
+    AgentSessionRecord, SessionTitleSource, StartStandaloneAgentSessionInput,
+    StartStandaloneAgentSessionResult,
+};
+use crate::types::errors::CommandError;
+use crate::types::session_event::SessionEventType;
+
+use super::command_snapshot::build_tui_command_snapshot_for_profile;
+use super::launch::{
+    persist_started_session_thread_id, start_provider_session, OwnedWorktreeCleanupGuard,
+};
+use super::lifecycle::{runtime_transport_from_raw, RuntimeTransport};
+use super::log_path::{
+    build_pending_structured_log_path, build_standalone_runtime_structured_log_path,
+};
+use super::service::{
+    agent_session_database_error, agent_session_start_error, command_error_to_sqlite,
+    current_epoch_millis, merge_spawn_params, spawn_launch_provider_session_id_capture,
+    AgentSessionService, SessionLaunchContext, SessionSpawnParams, STARTUP_CHECK_INTERVAL_MS,
+    STARTUP_CHECK_TOTAL_MS,
+};
+use super::startup_model::{resolve_startup_model, user_home_for_startup_model};
+use super::tui_hook_env::tui_hook_spawn_env;
+
+impl AgentSessionService<'_> {
+    pub fn start_standalone_agent_session(
+        &self,
+        data_dir: impl AsRef<Path>,
+        input: StartStandaloneAgentSessionInput,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        factory: &dyn AgentSessionProviderFactory,
+    ) -> Result<StartStandaloneAgentSessionResult, CommandError> {
+        let data_dir = data_dir.as_ref();
+        let mut launch = self.prepare_standalone_session_launch(data_dir, &input)?;
+        let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, input.project_id, &launch);
+
+        let transport = runtime_transport_from_raw(&launch.profile.display_mode)?;
+        let startup_model = resolve_startup_model(
+            &launch.profile.agent_type,
+            user_home_for_startup_model(data_dir),
+            &launch.profile.command,
+            input.model.as_deref(),
+        );
+        let title = input
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        let title_source = if title.is_some() {
+            SessionTitleSource::User
+        } else {
+            SessionTitleSource::Placeholder
+        };
+
+        let result = match transport {
+            RuntimeTransport::InteractiveTui => {
+                launch.command_snapshot =
+                    build_tui_command_snapshot_for_profile(&launch.profile, input.model.as_deref());
+                self.start_standalone_tui_session(
+                    data_dir,
+                    &input,
+                    &launch,
+                    title.as_deref(),
+                    title_source,
+                    startup_model.as_deref(),
+                    pty_sessions,
+                    agent_registry,
+                )
+            }
+            RuntimeTransport::StructuredJson => self.start_standalone_structured_session(
+                data_dir,
+                &input,
+                &launch,
+                title.as_deref(),
+                title_source,
+                startup_model.as_deref(),
+                agent_registry,
+                broadcaster,
+                factory,
+            ),
+        };
+
+        if result.is_ok() {
+            worktree_cleanup.disarm();
+        }
+        result
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_standalone_tui_session(
+        &self,
+        data_dir: &Path,
+        input: &StartStandaloneAgentSessionInput,
+        launch: &SessionLaunchContext,
+        title: Option<&str>,
+        title_source: SessionTitleSource,
+        startup_model: Option<&str>,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+    ) -> Result<StartStandaloneAgentSessionResult, CommandError> {
+        let session = self.insert_standalone_session_record(
+            data_dir,
+            input.project_id,
+            launch,
+            title,
+            title_source,
+            startup_model,
+            "tui",
+            false,
+            None,
+        )?;
+        agent_registry.mark_starting(session.id);
+
+        let pending_pty = match pty_sessions.spawn_pending(&PtySpawnRequest {
+            mode: PtyCommandMode::ExecReplace,
+            command: launch.command_snapshot.clone(),
+            working_dir: launch.working_dir.clone(),
+            log_path: launch.log_path.clone(),
+            discard_log: false,
+            initial_prompt: None,
+            rows: 32,
+            cols: 120,
+            startup_check_total_ms: STARTUP_CHECK_TOTAL_MS,
+            startup_check_interval_ms: STARTUP_CHECK_INTERVAL_MS,
+            extra_env: tui_hook_spawn_env(launch.profile.agent_type.as_db_str(), session.id)
+                .into_iter()
+                .collect(),
+        }) {
+            Ok(pending) => pending,
+            Err(error) => {
+                agent_registry.unmark_starting(session.id);
+                let _ = self.rollback_standalone_session(session.id);
+                return Err(agent_session_start_error(error));
+            }
+        };
+
+        let data_dir_for_exit = data_dir.to_path_buf();
+        let session_id = session.id;
+        if let Err(error) = pty_sessions.register_for_project(
+            input.project_id,
+            session_id,
+            pending_pty,
+            move |exit_status| {
+                let _ = AgentSessionService::record_session_termination_in_data_dir(
+                    &data_dir_for_exit,
+                    session_id,
+                    exit_status,
+                );
+            },
+        ) {
+            agent_registry.unmark_starting(session_id);
+            error.pending.terminate();
+            let _ = AgentSessionService::record_session_termination_in_data_dir(
+                data_dir,
+                session_id,
+                PtyExitStatus { exit_code: None },
+            );
+            let _ = self.rollback_standalone_session(session_id);
+            return Err(agent_session_start_error(error.message));
+        }
+
+        agent_registry.unmark_starting(session_id);
+        spawn_launch_provider_session_id_capture(
+            data_dir,
+            session_id,
+            &launch.profile.agent_type,
+            &launch.profile.display_mode,
+            &launch.command_snapshot,
+            &launch.working_dir,
+            launch.started_at,
+        );
+
+        Ok(StartStandaloneAgentSessionResult { session_id })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_standalone_structured_session(
+        &self,
+        data_dir: &Path,
+        input: &StartStandaloneAgentSessionInput,
+        launch: &SessionLaunchContext,
+        title: Option<&str>,
+        title_source: SessionTitleSource,
+        startup_model: Option<&str>,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        factory: &dyn AgentSessionProviderFactory,
+    ) -> Result<StartStandaloneAgentSessionResult, CommandError> {
+        let spawn_params = SessionSpawnParams {
+            agent_type: &launch.profile.agent_type,
+            mode_id: &launch.profile.mode,
+            dangerous: launch.profile.dangerous,
+            model: input.model.as_deref(),
+        };
+        let session = self.insert_standalone_session_record(
+            data_dir,
+            input.project_id,
+            launch,
+            title,
+            title_source,
+            startup_model,
+            "json",
+            true,
+            Some(spawn_params),
+        )?;
+
+        let runtime = descriptor_for(&launch.profile.agent_type).resolve_runtime_config(
+            data_dir,
+            &launch.command_snapshot,
+            input.model.as_deref(),
+            None,
+        );
+        agent_registry.mark_starting(session.id);
+        let started = match start_provider_session(
+            factory,
+            AgentSessionStartRequest {
+                agent_type: launch.profile.agent_type.clone(),
+                project_id: input.project_id,
+                session_id: session.id,
+                binary: launch.command_snapshot.clone(),
+                cwd: launch.working_dir.clone(),
+                mode_id: Some(launch.profile.mode.clone()),
+                dangerous: launch.profile.dangerous,
+                model: runtime.model,
+                effort: runtime.effort,
+                resume_thread_id: None,
+                broadcaster: broadcaster.clone(),
+                config_home: runtime.config_home,
+            },
+        ) {
+            Ok(started) => started,
+            Err(error) => {
+                agent_registry.unmark_starting(session.id);
+                let _ = self.rollback_standalone_session(session.id);
+                return Err(error);
+            }
+        };
+
+        if let Err(error) =
+            persist_started_session_thread_id(&self.agent_session_repository, session.id, &started)
+        {
+            agent_registry.unmark_starting(session.id);
+            started.handle.shutdown();
+            let _ = self.rollback_standalone_session(session.id);
+            return Err(error);
+        }
+
+        broadcaster.register_session(session.id);
+        agent_registry.register(input.project_id, session.id, started.handle);
+        Ok(StartStandaloneAgentSessionResult {
+            session_id: session.id,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_standalone_session_record(
+        &self,
+        data_dir: &Path,
+        project_id: i64,
+        launch: &SessionLaunchContext,
+        title: Option<&str>,
+        title_source: SessionTitleSource,
+        startup_model: Option<&str>,
+        display_mode: &str,
+        structured_stream: bool,
+        spawn_params: Option<SessionSpawnParams<'_>>,
+    ) -> Result<AgentSessionRecord, CommandError> {
+        let initial_log_path = if structured_stream {
+            build_pending_structured_log_path(data_dir, project_id, launch.started_at)?
+        } else {
+            launch.log_path.clone()
+        };
+        let transaction = self
+            .issue_repository
+            .connection()
+            .unchecked_transaction()
+            .map_err(agent_session_database_error)?;
+        let session = (|| -> Result<AgentSessionRecord, rusqlite::Error> {
+            let mut session =
+                AgentSessionStandaloneRepository::insert_standalone_v2_in_transaction(
+                    &transaction,
+                    StandaloneSessionInsert {
+                        project_id,
+                        title,
+                        title_source,
+                        agent_profile_id: launch.profile.id,
+                        working_dir: &launch.working_dir,
+                        command_snapshot: &launch.command_snapshot,
+                        workspace_mode: &launch.workspace_mode,
+                        target_branch: launch.target_branch.as_deref(),
+                        workspace_branch: launch.workspace_branch.as_deref(),
+                        workspace_path: launch.workspace_path.as_deref(),
+                        origin_branch: launch.origin_branch.as_deref(),
+                        worktree_owner: launch.worktree_owner,
+                        worktree_root_path: launch.worktree_root_path.as_deref(),
+                        worktree_setup_command: launch.worktree_setup_command.as_deref(),
+                        log_path: &initial_log_path,
+                        display_mode,
+                        startup_model,
+                        started_at: launch.started_at,
+                    },
+                )?;
+            if structured_stream {
+                let final_log_path = build_standalone_runtime_structured_log_path(
+                    data_dir,
+                    project_id,
+                    session.number,
+                )
+                .map_err(command_error_to_sqlite)?;
+                session = AgentSessionRepository::update_log_path_in_transaction(
+                    &transaction,
+                    session.id,
+                    &final_log_path,
+                )?
+                .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+            }
+            let payload = merge_spawn_params(
+                json!({
+                    "sessionId": session.id,
+                    "issueId": serde_json::Value::Null,
+                    "agentProfileId": launch.profile.id,
+                    "status": "running",
+                    "structuredStream": structured_stream,
+                    "standalone": true,
+                    "logPath": session.log_path,
+                }),
+                spawn_params,
+            )
+            .to_string();
+            EventRepository::insert_session_event_in_transaction(
+                &transaction,
+                session.id,
+                SessionEventType::SessionStarted,
+                &payload,
+                launch.started_at,
+            )?;
+            transaction.commit()?;
+            Ok(session)
+        })()
+        .map_err(agent_session_database_error)?;
+        Ok(session)
+    }
+
+    fn rollback_standalone_session(&self, session_id: i64) -> Result<(), CommandError> {
+        let transaction = self
+            .issue_repository
+            .connection()
+            .unchecked_transaction()
+            .map_err(agent_session_database_error)?;
+        AgentSessionRepository::soft_delete_in_transaction(
+            &transaction,
+            session_id,
+            current_epoch_millis()?,
+        )
+        .map_err(agent_session_database_error)?;
+        transaction.commit().map_err(agent_session_database_error)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "standalone_launch_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "standalone_lifecycle_tests.rs"]
+mod lifecycle_tests;

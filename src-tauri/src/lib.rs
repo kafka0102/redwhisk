@@ -203,6 +203,7 @@ pub fn run() {
             features::issue::commands::delete_issue_worktree,
             features::agent_session::commands::list_agent_sessions,
             features::agent_session::commands::start_agent_session,
+            features::agent_session::standalone_commands::start_standalone_agent_session,
             features::agent_session::commands::get_project_git_branches,
             features::agent_session::commands::set_agent_session_attention,
             features::agent_session::commands::inject_agent_session_prompt,

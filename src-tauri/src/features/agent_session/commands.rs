@@ -276,7 +276,7 @@ pub(crate) fn require_structured_handle(
 ///
 /// 这一步只做轻量的目录解析与迁移幂等检查，不涉及重计算，留在 async command
 /// 体内同步执行即可；真正阻塞的 DB / git / spawn 操作应放入 `spawn_blocking`。
-fn prepare_agent_session_data_dir(
+pub(super) fn prepare_agent_session_data_dir(
     app: &tauri::AppHandle,
     state: &State<'_, AppState>,
 ) -> Result<std::path::PathBuf, CommandError> {
@@ -369,7 +369,7 @@ fn emit_issue_session_start_progress(
     let _ = app.emit(ISSUE_SESSION_START_PROGRESS_EVENT, event);
 }
 
-fn emit_agent_session_list_changed(
+pub(super) fn emit_agent_session_list_changed(
     app: &tauri::AppHandle,
     project_id: i64,
     session_id: Option<i64>,
@@ -533,18 +533,26 @@ pub async fn delete_agent_session(
     state: State<'_, AppState>,
     input: DeleteAgentSessionInput,
 ) -> Result<DeleteAgentSessionResult, CommandError> {
+    let data_dir = prepare_agent_session_data_dir(&app, &state)?;
     let agent_sessions = state.agent_sessions.clone();
+    let pty_sessions = state.pty_sessions.clone();
     let project_id = input.project_id;
     let session_id = input.session_id;
+    let delete_worktree = input.delete_worktree;
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
-        let result = service.delete_standalone_session(input.project_id, input.session_id)?;
-
-        if let Some(handle) = agent_sessions.unregister(input.session_id) {
-            handle.shutdown();
-        }
+        let result = service.delete_standalone_session_with_runtime(
+            input,
+            Some(&pty_sessions),
+            Some(&agent_sessions),
+        )?;
         emit_agent_session_list_changed(&app, project_id, Some(session_id), "session_deleted");
+        if delete_worktree {
+            super::workspace_commands::emit_code_workspace_roots_updated(
+                &app, &data_dir, project_id,
+            );
+        }
 
         Ok(result)
     })

@@ -78,6 +78,8 @@ pub struct IssueSessionStartProgressEvent {
 pub struct DeleteAgentSessionInput {
     pub project_id: i64,
     pub session_id: i64,
+    #[serde(default)]
+    pub delete_worktree: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -485,6 +487,10 @@ pub struct SaveAgentAttachmentResult {
 
 pub use crate::types::agent_session_display_mode::{
     SwitchAgentSessionDisplayModeInput, SwitchAgentSessionDisplayModeResult,
+};
+
+pub use crate::types::agent_session_standalone::{
+    SessionTitleSource, StartStandaloneAgentSessionInput, StartStandaloneAgentSessionResult,
 };
 
 pub use crate::types::agent_session_timeline::{
