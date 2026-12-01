@@ -269,7 +269,7 @@
     "deleteAgentProfile": "Delete",
     "deleteAgentProfileConfirm": "Are you sure you want to delete Agent Profile \"{{profileName}}\"?",
     "tuiHookTitle": "TUI status hooks",
-    "tuiHookScopeNotice": "Only affects the left-side running indicator of Codex / Grok TUI sessions launched by RedWhisk on this machine.",
+    "tuiHookScopeNotice": "Only affects the left-side running indicator of Codex / Grok / Antigravity TUI sessions launched by RedWhisk on this machine.",
     "tuiHookTrustNotice": "After install, if Codex asks you to review hooks, run /hooks in Codex and trust the RedWhisk entries. Otherwise events will not arrive.",
     "tuiHookKeepOthersNotice": "Uninstall does not delete hooks written by other products.",
     "tuiHookStatusUnregistered": "Not registered",
@@ -289,7 +289,8 @@
     "tuiHookUninstall": "Uninstall",
     "tuiHookRecheck": "Recheck",
     "tuiHookCodex": "Codex",
-    "tuiHookGrok": "Grok"
+    "tuiHookGrok": "Grok",
+    "tuiHookAntigravity": "Antigravity"
   },
   "projectHome": {
     "chooseFolder": "Choose folder",

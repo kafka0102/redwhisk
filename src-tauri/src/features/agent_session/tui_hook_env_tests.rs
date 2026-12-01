@@ -18,6 +18,16 @@ fn codex_and_grok_tui_env_carry_session_id_and_kind() {
         grok.get(REDWHISK_AGENT_KIND).map(String::as_str),
         Some("grok")
     );
+
+    let antigravity = tui_hook_spawn_env("antigravity", 99);
+    assert_eq!(
+        antigravity.get(REDWHISK_SESSION_ID).map(String::as_str),
+        Some("99")
+    );
+    assert_eq!(
+        antigravity.get(REDWHISK_AGENT_KIND).map(String::as_str),
+        Some("antigravity")
+    );
 }
 
 #[test]

@@ -237,6 +237,7 @@ impl<'connection> AgentSessionService<'connection> {
                     input,
                     launch,
                     Some(pty_sessions),
+                    Some(agent_registry),
                 )
             }
             super::lifecycle::RuntimeTransport::StructuredJson => {
@@ -429,8 +430,13 @@ impl<'connection> AgentSessionService<'connection> {
         // 与 `start_agent_session_with_runtime_progress` 同理：创建 worktree 后
         // 启动失败自动清理，成功启动后 disarm。
         let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, input.project_id, &launch);
-        let result =
-            self.start_agent_session_internal_with_launch(data_dir, input, launch, pty_sessions);
+        let result = self.start_agent_session_internal_with_launch(
+            data_dir,
+            input,
+            launch,
+            pty_sessions,
+            None,
+        );
         match result {
             Ok(success) => {
                 worktree_cleanup.disarm();
@@ -446,6 +452,7 @@ impl<'connection> AgentSessionService<'connection> {
         input: StartAgentSessionInput,
         launch: SessionLaunchContext,
         pty_sessions: Option<&PtySessionManager>,
+        agent_registry: Option<&AgentSessionRegistry>,
     ) -> Result<StartAgentSessionResult, CommandError> {
         let prompt_snapshot = validate_prompt_snapshot(&input.prompt_snapshot)?;
         let issue = self
@@ -544,6 +551,8 @@ impl<'connection> AgentSessionService<'connection> {
             .unchecked_transaction()
             .map_err(agent_session_database_error)?;
 
+        let mut marked_starting_session_id: Option<i64> = None;
+
         let transaction_result: Result<StartAgentSessionResult, rusqlite::Error> = (|| {
             let session = AgentSessionRepository::insert_in_transaction(
                 &transaction,
@@ -566,6 +575,12 @@ impl<'connection> AgentSessionService<'connection> {
                 launch.profile.display_mode.as_str(),
                 launch.started_at,
             )?;
+            if pty_sessions.is_some() {
+                if let Some(registry) = agent_registry {
+                    registry.mark_starting(session.id);
+                    marked_starting_session_id = Some(session.id);
+                }
+            }
             AgentSessionRepository::set_startup_model_in_transaction(
                 &transaction,
                 session.id,
@@ -654,6 +669,9 @@ impl<'connection> AgentSessionService<'connection> {
                     }) {
                         Ok(pending) => pending,
                         Err(error) => {
+                            if let Some(registry) = agent_registry {
+                                registry.unmark_starting(result.session_id);
+                            }
                             let _ = self.rollback_failed_structured_issue_session(
                                 input.project_id,
                                 input.issue_id,
@@ -676,6 +694,9 @@ impl<'connection> AgentSessionService<'connection> {
                             );
                         },
                     ) {
+                        if let Some(registry) = agent_registry {
+                            registry.unmark_starting(result.session_id);
+                        }
                         error.pending.terminate();
                         let _ = AgentSessionService::record_session_termination_in_data_dir(
                             &data_dir,
@@ -688,6 +709,9 @@ impl<'connection> AgentSessionService<'connection> {
                             result.session_id,
                         );
                         return Err(agent_session_start_error(error.message));
+                    }
+                    if let Some(registry) = agent_registry {
+                        registry.unmark_starting(result.session_id);
                     }
 
                     // reader 已启动后再注入首条 prompt（仅 CLI 无法携带时），避免 PTY 回压死锁。
@@ -731,6 +755,11 @@ impl<'connection> AgentSessionService<'connection> {
                 Ok(result)
             }
             Err(error) => {
+                if let (Some(registry), Some(session_id)) =
+                    (agent_registry, marked_starting_session_id)
+                {
+                    registry.unmark_starting(session_id);
+                }
                 if let Some(mut child) = child.take() {
                     let _ = child.kill();
                     let _ = child.wait();

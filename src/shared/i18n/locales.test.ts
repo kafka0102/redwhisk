@@ -74,6 +74,7 @@ describe("locale resources", () => {
       "settings.tuiHookRecheck",
       "settings.tuiHookCodex",
       "settings.tuiHookGrok",
+      "settings.tuiHookAntigravity",
     ];
     for (const key of keys) {
       expect(zhFlat[key], key).toBeTruthy();

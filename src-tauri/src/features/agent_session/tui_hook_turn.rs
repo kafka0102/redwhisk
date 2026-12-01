@@ -1,4 +1,4 @@
-//! Codex / Grok TUI hook → `agent_sessions.is_turn_running`。
+//! Codex / Grok / Antigravity TUI hook → `agent_sessions.is_turn_running`。
 //!
 //! 规则只在这里。hook 命令与 socket 传输不做业务判断。
 //! json 行的写入者仍只有 broadcaster；本模块 SQL 带 `display_mode='tui'`。
@@ -29,6 +29,7 @@ pub struct ResolvedTuiHookEvent {
 pub enum TuiHookSource {
     Codex,
     Grok,
+    Antigravity,
 }
 
 impl TuiHookSource {
@@ -36,6 +37,7 @@ impl TuiHookSource {
         match self {
             Self::Codex => "codex",
             Self::Grok => "grok",
+            Self::Antigravity => "antigravity",
         }
     }
 }
@@ -231,9 +233,9 @@ pub fn expire_silent_tui_hook_turns(
 }
 
 /// 从 payload 取 provider session id。Codex 字段 `session_id`，Grok 字段 `sessionId`，
-/// 兼容另一侧别名。空串视为缺失。
+/// Antigravity 字段 `conversationId`。空串视为缺失。
 pub fn provider_session_id_from_payload(payload: &Value) -> Option<String> {
-    for key in ["session_id", "sessionId"] {
+    for key in ["session_id", "sessionId", "conversationId"] {
         if let Some(value) = payload.get(key).and_then(Value::as_str) {
             if !value.is_empty() {
                 return Some(value.to_string());
@@ -277,6 +279,21 @@ fn decide_turn_flag(
         (TuiHookSource::Grok, "Notification") if is_idle_prompt(payload) && is_turn_running => {
             TurnFlagDecision::Stop
         }
+        (TuiHookSource::Antigravity, "PreInvocation") => {
+            if is_turn_running {
+                TurnFlagDecision::KeepAlive
+            } else {
+                TurnFlagDecision::Start
+            }
+        }
+        (TuiHookSource::Antigravity, "PostToolUse" | "PostInvocation") => {
+            if is_turn_running {
+                TurnFlagDecision::KeepAlive
+            } else {
+                TurnFlagDecision::Ignore
+            }
+        }
+        (TuiHookSource::Antigravity, "Stop") => TurnFlagDecision::Stop,
         _ => TurnFlagDecision::Ignore,
     }
 }

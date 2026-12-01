@@ -155,3 +155,49 @@ fn enable_feature_is_separate_from_install() {
     assert!(!detected.codex_registered);
     assert!(!home.path().join(".codex/hooks.json").exists());
 }
+
+#[test]
+fn antigravity_command_install_detect_uninstall_and_channel_guard() {
+    let (data, home) = roots();
+
+    let unavailable = install_in_data_dir(
+        data.path(),
+        home.path(),
+        COMMAND,
+        TuiHookAgentKind::Antigravity,
+        false,
+        feature_off(),
+    )
+    .expect_err("channel unavailable");
+    assert_eq!(unavailable.reason.as_deref(), Some("channelUnavailable"));
+    assert!(!home.path().join(".gemini/config/hooks.json").exists());
+
+    let installed = install_in_data_dir(
+        data.path(),
+        home.path(),
+        COMMAND,
+        TuiHookAgentKind::Antigravity,
+        true,
+        feature_off(),
+    )
+    .expect("install antigravity");
+    assert!(installed.antigravity_registered);
+    assert!(!installed.antigravity_hooks_outdated);
+    assert!(!installed.codex_registered);
+    assert!(!installed.grok_registered);
+
+    let hooks =
+        fs::read_to_string(home.path().join(".gemini/config/hooks.json")).expect("hooks file");
+    assert!(hooks.contains("hook --source antigravity"));
+
+    let uninstalled = uninstall_in_data_dir(
+        data.path(),
+        home.path(),
+        COMMAND,
+        TuiHookAgentKind::Antigravity,
+        true,
+        feature_off(),
+    )
+    .expect("uninstall antigravity");
+    assert!(!uninstalled.antigravity_registered);
+}

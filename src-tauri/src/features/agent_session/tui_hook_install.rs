@@ -421,7 +421,12 @@ fn save_json(path: &Path, doc: &Value) -> io::Result<()> {
     fs::write(path, doc.to_string())
 }
 
+#[path = "tui_hook_antigravity.rs"]
+mod antigravity;
 #[path = "tui_hook_file_state.rs"]
 mod file_state;
 
+pub use antigravity::{
+    antigravity_hook_file_state, install_antigravity_hooks, uninstall_antigravity_hooks,
+};
 pub use file_state::{codex_hook_file_state, grok_hook_file_state, TuiHookFileState};

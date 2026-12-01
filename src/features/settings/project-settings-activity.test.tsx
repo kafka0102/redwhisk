@@ -63,8 +63,10 @@ vi.mock("./settings-commands", async (importOriginal) => {
     detectTuiHookRegistration: vi.fn(async () => ({
       codexRegistered: false,
       grokRegistered: false,
+      antigravityRegistered: false,
       codexHooksOutdated: false,
       grokHooksOutdated: false,
+      antigravityHooksOutdated: false,
       codexHooksFeatureEnabled: true,
       channelAvailable: true,
       registrationAllowed: false,

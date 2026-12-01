@@ -2,7 +2,7 @@ use rusqlite::{params, OptionalExtension};
 
 use super::AgentSessionRepository;
 
-/// hook 映射可读的最小行。只含 running + tui + codex/grok。
+/// hook 映射可读的最小行。只含 running + tui + codex/grok/antigravity。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiHookTurnTarget {
     pub agent_type: String,
@@ -10,7 +10,7 @@ pub struct TuiHookTurnTarget {
 }
 
 impl AgentSessionRepository<'_> {
-    /// 仅 `display_mode=tui`、`status=running`、`agent_type` 为 codex 或 grok。
+    /// 仅 `display_mode=tui`、`status=running`、`agent_type` 为 codex / grok / antigravity。
     /// json、已退出、其它 agent、已删除、不存在都是 `None`。
     pub fn find_tui_hook_turn_target(
         &self,
@@ -25,7 +25,7 @@ impl AgentSessionRepository<'_> {
                    AND agent_sessions.status = 'running'
                    AND agent_sessions.display_mode = 'tui'
                    AND agent_sessions.del = 0
-                   AND agent_profiles.agent_type IN ('codex', 'grok')",
+                   AND agent_profiles.agent_type IN ('codex', 'grok', 'antigravity')",
                 params![session_id],
                 |row| {
                     Ok(TuiHookTurnTarget {
@@ -75,7 +75,7 @@ impl AgentSessionRepository<'_> {
                    AND agent_sessions.status = 'running'
                    AND agent_sessions.display_mode = 'tui'
                    AND agent_sessions.del = 0
-                   AND agent_profiles.agent_type IN ('codex', 'grok')
+                   AND agent_profiles.agent_type IN ('codex', 'grok', 'antigravity')
                  ORDER BY agent_sessions.started_at DESC, agent_sessions.id DESC
                  LIMIT 1",
                 params![provider_session_id],

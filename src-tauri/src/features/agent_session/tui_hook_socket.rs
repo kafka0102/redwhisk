@@ -138,28 +138,43 @@ impl Drop for TuiHookListener {
     }
 }
 
-/// `--source codex|grok`。读完 stdin，向 socket 送一行 JSON。连不上则 exit 0。
+/// `--source codex|grok|antigravity`。读完 stdin，向 socket 送一行 JSON。连不上则 exit 0。
+/// `antigravity` hook 协议要求 stdout 返回合法 JSON 对象 `{}`；其它保持空输出。
 pub fn run_hook_command(
     source: &str,
     stdin: &str,
     socket_path: &Path,
     env: &HookCommandEnv,
 ) -> HookCommandOutput {
+    let stdout = if source == "antigravity" {
+        "{}\n".to_string()
+    } else {
+        String::new()
+    };
     let Ok(line) = encode_hook_line(
         source,
         stdin,
         env.session_id.as_deref(),
         env.agent_kind.as_deref(),
     ) else {
-        return empty_success();
+        return HookCommandOutput {
+            exit_code: 0,
+            stdout,
+        };
     };
     let Ok(mut stream) = UnixStream::connect(socket_path) else {
-        return empty_success();
+        return HookCommandOutput {
+            exit_code: 0,
+            stdout,
+        };
     };
     let _ = stream.write_all(line.as_bytes());
     let _ = stream.write_all(b"\n");
     let _ = stream.shutdown(Shutdown::Write);
-    empty_success()
+    HookCommandOutput {
+        exit_code: 0,
+        stdout,
+    }
 }
 
 pub fn encode_hook_line(
@@ -209,13 +224,6 @@ pub fn parse_hook_line(line: &str) -> Option<TuiHookEnvelope> {
             .and_then(Value::as_str)
             .map(str::to_string),
     })
-}
-
-fn empty_success() -> HookCommandOutput {
-    HookCommandOutput {
-        exit_code: 0,
-        stdout: String::new(),
-    }
 }
 
 /// 残留 socket 连不上；活着的 listener 能连上。判断不清时不当成残留。

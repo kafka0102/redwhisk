@@ -13,8 +13,9 @@ const enableMock = vi.fn();
 
 vi.mock("./settings-commands", () => ({
   detectTuiHookRegistration: () => detectMock(),
-  installTuiHook: (input: { agent: "codex" | "grok" }) => installMock(input),
-  uninstallTuiHook: (input: { agent: "codex" | "grok" }) =>
+  installTuiHook: (input: { agent: "codex" | "grok" | "antigravity" }) =>
+    installMock(input),
+  uninstallTuiHook: (input: { agent: "codex" | "grok" | "antigravity" }) =>
     uninstallMock(input),
   enableCodexHooksFeature: () => enableMock(),
 }));
@@ -25,8 +26,10 @@ function status(
   return {
     codexRegistered: true,
     grokRegistered: false,
+    antigravityRegistered: false,
     codexHooksOutdated: false,
     grokHooksOutdated: false,
+    antigravityHooksOutdated: false,
     codexHooksFeatureEnabled: true,
     channelAvailable: true,
     registrationAllowed: true,
@@ -59,11 +62,15 @@ describe("TuiHookRegistrationCard", () => {
 
     expect(await screen.findByText("Codex")).toBeInTheDocument();
     expect(screen.getByText("Grok")).toBeInTheDocument();
+    expect(screen.getByText("Antigravity")).toBeInTheDocument();
     expect(screen.queryByText(/TUI hook/i)).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Codex" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "Grok" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "Antigravity" }),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "卸载" })).toHaveLength(1);
-    expect(screen.getAllByRole("button", { name: "安装" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "安装" })).toHaveLength(2);
   });
 
   it("keeps long notices in the help tooltip instead of the card body", async () => {
@@ -71,12 +78,14 @@ describe("TuiHookRegistrationCard", () => {
     renderCard();
 
     const registered = await screen.findByText("已注册");
-    expect(screen.getByText("未注册")).toBeInTheDocument();
+    expect(screen.getAllByText("未注册")).toHaveLength(2);
     expect(screen.queryByText("已信任")).not.toBeInTheDocument();
     expect(screen.queryByText("已生效")).not.toBeInTheDocument();
     expect(screen.queryByText(/仍可能要求信任/)).not.toBeInTheDocument();
     expect(
-      screen.queryByText(/只影响本机 RedWhisk 拉起的 Codex \/ Grok TUI/),
+      screen.queryByText(
+        /只影响本机 RedWhisk 拉起的 Codex \/ Grok \/ Antigravity TUI/,
+      ),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/不会删除其它产品/)).not.toBeInTheDocument();
     expect(screen.queryByText(/\/hooks/)).not.toBeInTheDocument();
@@ -87,7 +96,7 @@ describe("TuiHookRegistrationCard", () => {
     const help = screen.getByRole("button", { name: "说明" });
     help.focus();
     const helpTip = await screen.findByText(
-      /只影响本机 RedWhisk 拉起的 Codex \/ Grok TUI/,
+      /只影响本机 RedWhisk 拉起的 Codex \/ Grok \/ Antigravity TUI/,
     );
     expect(helpTip).toHaveTextContent(/\/hooks/);
     expect(helpTip).toHaveTextContent(/不会删除其它产品/);
@@ -100,12 +109,13 @@ describe("TuiHookRegistrationCard", () => {
     expect(await screen.findByText("通道不可用")).toBeInTheDocument();
     expect(screen.getAllByText("通道不可用")).toHaveLength(1);
     expect(screen.getByText("已注册")).toBeInTheDocument();
-    expect(screen.getByText("未注册")).toBeInTheDocument();
+    expect(screen.getAllByText("未注册")).toHaveLength(2);
     expect(screen.queryByText("已生效")).not.toBeInTheDocument();
     expect(screen.queryByText(/安装暂时无法完成/)).not.toBeInTheDocument();
     const installButtons = screen.getAllByRole("button", { name: "安装" });
-    expect(installButtons).toHaveLength(1);
+    expect(installButtons).toHaveLength(2);
     expect(installButtons[0]).toBeDisabled();
+    expect(installButtons[1]).toBeDisabled();
     expect(screen.getAllByRole("button", { name: "卸载" })).toHaveLength(1);
 
     screen.getByRole("button", { name: "说明" }).focus();
@@ -184,9 +194,32 @@ describe("TuiHookRegistrationCard", () => {
     screen.getByRole("button", { name: "About" }).focus();
     expect(
       await screen.findByText(
-        /Codex \/ Grok TUI sessions launched by RedWhisk/,
+        /Codex \/ Grok \/ Antigravity TUI sessions launched by RedWhisk/,
       ),
     ).toBeInTheDocument();
+  });
+
+  it("supports install, update, and uninstall for Antigravity", async () => {
+    const user = userEvent.setup();
+    installMock.mockResolvedValue(status({ antigravityRegistered: true }));
+    uninstallMock.mockResolvedValue(status({ antigravityRegistered: false }));
+    renderCard();
+    await screen.findByText("Antigravity");
+
+    const installButtons = screen.getAllByRole("button", { name: "安装" });
+    await user.click(installButtons[1]);
+    expect(installMock).toHaveBeenCalledWith({ agent: "antigravity" });
+    expect(screen.getAllByRole("button", { name: "卸载" })).toHaveLength(2);
+
+    detectMock.mockResolvedValue(
+      status({
+        antigravityRegistered: false,
+        antigravityHooksOutdated: true,
+      }),
+    );
+    await user.click(screen.getAllByRole("button", { name: "重新检测" })[2]);
+    await user.click(await screen.findByRole("button", { name: "更新" }));
+    expect(installMock).toHaveBeenLastCalledWith({ agent: "antigravity" });
   });
 
   it("offers update when the installed hook list is outdated", async () => {

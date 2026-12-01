@@ -137,6 +137,7 @@ fn source_from_name(name: &str) -> Option<TuiHookSource> {
     match name {
         "codex" => Some(TuiHookSource::Codex),
         "grok" => Some(TuiHookSource::Grok),
+        "antigravity" => Some(TuiHookSource::Antigravity),
         _ => None,
     }
 }
@@ -152,7 +153,8 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// `redwhisk hook --source codex|grok`。socket 拒绝时 exit 0，stdout 为空。
+/// `redwhisk hook --source codex|grok|antigravity`。socket 拒绝时 exit 0，
+/// `antigravity` 输出 `{}`，其它 stdout 为空。
 pub fn run_tui_hook_command_from_process() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let source = source_flag(&args).unwrap_or("");

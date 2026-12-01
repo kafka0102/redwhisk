@@ -92,6 +92,17 @@ export function TuiHookRegistrationCard() {
               onFailed={reportFailure}
               onRecheck={refresh}
             />
+            <TuiHookAgentRow
+              agent="antigravity"
+              label={t("settings.tuiHookAntigravity")}
+              registered={status.antigravityRegistered}
+              outdated={status.antigravityHooksOutdated}
+              installDisabled={installDisabled}
+              showFeatureAction={false}
+              onChanged={setStatus}
+              onFailed={reportFailure}
+              onRecheck={refresh}
+            />
           </ul>
         ) : null}
       </section>

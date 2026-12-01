@@ -117,4 +117,5 @@ mod issue;
 mod reopen;
 mod reopen_worktree;
 mod resume;
+mod starting_race;
 mod switch;

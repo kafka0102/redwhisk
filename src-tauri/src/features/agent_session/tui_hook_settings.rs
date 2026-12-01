@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 use super::tui_hook_install::{
-    codex_hook_file_state, enable_codex_hooks_feature, grok_hook_file_state, install_codex_hooks,
-    install_grok_hooks, uninstall_codex_hooks, uninstall_grok_hooks, TuiHookFileState,
+    antigravity_hook_file_state, codex_hook_file_state, enable_codex_hooks_feature,
+    grok_hook_file_state, install_antigravity_hooks, install_codex_hooks, install_grok_hooks,
+    uninstall_antigravity_hooks, uninstall_codex_hooks, uninstall_grok_hooks, TuiHookFileState,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +20,7 @@ use super::tui_hook_install::{
 pub enum TuiHookAgentKind {
     Codex,
     Grok,
+    Antigravity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,9 +28,11 @@ pub enum TuiHookAgentKind {
 pub struct TuiHookRegistrationStatus {
     pub codex_registered: bool,
     pub grok_registered: bool,
+    pub antigravity_registered: bool,
     /// 文件里已有 RedWhisk command，但缺当前事件表里的条目。
     pub codex_hooks_outdated: bool,
     pub grok_hooks_outdated: bool,
+    pub antigravity_hooks_outdated: bool,
     pub codex_hooks_feature_enabled: bool,
     pub channel_available: bool,
     pub registration_allowed: bool,
@@ -52,11 +56,14 @@ pub fn detect_tui_hook_registration_with_feature(
 ) -> io::Result<TuiHookRegistrationStatus> {
     let codex = codex_hook_file_state(&codex_hooks_path(home), command_path)?;
     let grok = grok_hook_file_state(&grok_hook_path(home), command_path)?;
+    let antigravity = antigravity_hook_file_state(&antigravity_hooks_path(home), command_path)?;
     Ok(TuiHookRegistrationStatus {
         codex_registered: codex == TuiHookFileState::Current,
         grok_registered: grok == TuiHookFileState::Current,
+        antigravity_registered: antigravity == TuiHookFileState::Current,
         codex_hooks_outdated: codex == TuiHookFileState::Outdated,
         grok_hooks_outdated: grok == TuiHookFileState::Outdated,
+        antigravity_hooks_outdated: antigravity == TuiHookFileState::Outdated,
         codex_hooks_feature_enabled: codex_hooks_feature
             .is_none_or(|feature| !feature.effective_value_is_false()),
         channel_available,
@@ -81,6 +88,11 @@ pub fn upgrade_stale_tui_hook_files(home: &Path, command_path: &str) -> io::Resu
     if grok_hook_file_state(&grok_hook_path(home), command_path)? == TuiHookFileState::Outdated {
         install_grok_hooks(&grok_hooks_dir(home), command_path)?;
     }
+    if antigravity_hook_file_state(&antigravity_hooks_path(home), command_path)?
+        == TuiHookFileState::Outdated
+    {
+        install_antigravity_hooks(&antigravity_hooks_path(home), command_path)?;
+    }
     Ok(())
 }
 
@@ -98,6 +110,9 @@ pub fn install_tui_hook_registration(
             false,
         ),
         TuiHookAgentKind::Grok => install_grok_hooks(&grok_hooks_dir(home), command_path),
+        TuiHookAgentKind::Antigravity => {
+            install_antigravity_hooks(&antigravity_hooks_path(home), command_path)
+        }
     }
 }
 
@@ -109,6 +124,9 @@ pub fn uninstall_tui_hook_registration(
     match kind {
         TuiHookAgentKind::Codex => uninstall_codex_hooks(&codex_hooks_path(home), command_path),
         TuiHookAgentKind::Grok => uninstall_grok_hooks(&grok_hooks_dir(home), command_path),
+        TuiHookAgentKind::Antigravity => {
+            uninstall_antigravity_hooks(&antigravity_hooks_path(home), command_path)
+        }
     }
 }
 
@@ -151,6 +169,10 @@ pub fn grok_hooks_dir(home: &Path) -> PathBuf {
 
 pub fn grok_hook_path(home: &Path) -> PathBuf {
     grok_hooks_dir(home).join("redwhisk.json")
+}
+
+pub fn antigravity_hooks_path(home: &Path) -> PathBuf {
+    home.join(".gemini").join("config").join("hooks.json")
 }
 
 fn hook_io_error(error: io::Error) -> CommandError {

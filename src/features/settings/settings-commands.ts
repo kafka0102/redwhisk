@@ -353,13 +353,15 @@ export function deleteSavedAgentSkill(
   });
 }
 
-export type TuiHookAgentKind = "codex" | "grok";
+export type TuiHookAgentKind = "codex" | "grok" | "antigravity";
 
 export interface TuiHookRegistrationStatus {
   codexRegistered: boolean;
   grokRegistered: boolean;
+  antigravityRegistered: boolean;
   codexHooksOutdated: boolean;
   grokHooksOutdated: boolean;
+  antigravityHooksOutdated: boolean;
   codexHooksFeatureEnabled: boolean;
   channelAvailable: boolean;
   registrationAllowed: boolean;

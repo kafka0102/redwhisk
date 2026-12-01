@@ -177,3 +177,38 @@ fn stale_socket_file_is_reclaimed_and_becomes_available() {
     let listener = channel.into_listener().expect("reclaimed listener");
     UnixStream::connect(listener.path()).expect("connect after reclaim");
 }
+
+#[test]
+fn antigravity_hook_command_always_outputs_empty_json_object() {
+    let missing = std::path::PathBuf::from("/tmp/redwhisk-antigravity-missing.sock");
+    let _ = std::fs::remove_file(&missing);
+    let missing_out = run_hook_command(
+        "antigravity",
+        r#"{"hookEventName":"Stop"}"#,
+        &missing,
+        &HookCommandEnv::default(),
+    );
+    assert_eq!(missing_out.exit_code, 0);
+    assert_eq!(missing_out.stdout, "{}\n");
+
+    let dir = tempfile::tempdir().expect("temp");
+    let socket_path = dir.path().join("tui-hook.sock");
+    let listener = TuiHookListener::bind(&socket_path).expect("bind");
+    let server = thread::spawn(move || listener.accept_one_line().expect("accept"));
+    let live_out = run_hook_command(
+        "antigravity",
+        r#"{"hookEventName":"PreInvocation","conversationId":"conv-1"}"#,
+        &socket_path,
+        &HookCommandEnv {
+            session_id: Some("12".to_string()),
+            agent_kind: Some("antigravity".to_string()),
+        },
+    );
+    let line = server.join().expect("server");
+    assert_eq!(live_out.exit_code, 0);
+    assert_eq!(live_out.stdout, "{}\n");
+    let envelope = parse_hook_line(line.trim()).expect("envelope");
+    assert_eq!(envelope.source, "antigravity");
+    assert_eq!(envelope.session_id.as_deref(), Some("12"));
+    assert_eq!(envelope.agent_kind.as_deref(), Some("antigravity"));
+}

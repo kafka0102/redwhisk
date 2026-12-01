@@ -17,7 +17,12 @@ pub(crate) fn database() -> Connection {
             [],
         )
         .expect("insert project");
-    for (id, agent_type) in [(101_i64, "codex"), (102, "grok"), (103, "claude")] {
+    for (id, agent_type) in [
+        (101_i64, "codex"),
+        (102, "grok"),
+        (103, "claude"),
+        (104, "antigravity"),
+    ] {
         connection
             .execute(
                 "INSERT INTO agent_profiles (
@@ -49,6 +54,7 @@ pub(crate) fn insert_session(connection: &Connection, seed: SessionSeed) {
         "codex" => 101,
         "grok" => 102,
         "claude" => 103,
+        "antigravity" => 104,
         _ => panic!("unknown agent type"),
     };
     connection

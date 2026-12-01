@@ -211,3 +211,57 @@ fn install_command_refuses_when_status_channel_unavailable() {
     assert_eq!(error.reason.as_deref(), Some("channelUnavailable"));
     assert!(!home.path().join(".codex/hooks.json").exists());
 }
+
+#[test]
+fn antigravity_install_upgrade_and_uninstall_preserve_other_hooks() {
+    let home = tempfile::tempdir().expect("temp");
+    let hooks_path = home.path().join(".gemini/config/hooks.json");
+    fs::create_dir_all(hooks_path.parent().expect("parent")).expect("dir");
+    fs::write(
+        &hooks_path,
+        serde_json::json!({
+            "orca-status": {
+                "Stop": [{ "type": "command", "command": "/tmp/orca.sh", "timeout": 10 }]
+            }
+        })
+        .to_string(),
+    )
+    .expect("seed");
+
+    let initial = detect(home.path(), None);
+    assert!(!initial.antigravity_registered);
+    assert!(!initial.antigravity_hooks_outdated);
+
+    install_tui_hook_registration(home.path(), TuiHookAgentKind::Antigravity, COMMAND)
+        .expect("install");
+    let installed = detect(home.path(), None);
+    assert!(installed.antigravity_registered);
+    assert!(!installed.antigravity_hooks_outdated);
+    assert!(fs::read_to_string(&hooks_path)
+        .expect("read")
+        .contains("orca-status"));
+
+    let mut doc: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&hooks_path).expect("read")).expect("json");
+    doc["redwhisk-tui-status"]
+        .as_object_mut()
+        .expect("obj")
+        .remove("PostToolUse");
+    fs::write(&hooks_path, doc.to_string()).expect("stale");
+    let outdated = detect(home.path(), None);
+    assert!(!outdated.antigravity_registered);
+    assert!(outdated.antigravity_hooks_outdated);
+
+    upgrade_stale_tui_hook_files(home.path(), COMMAND).expect("upgrade");
+    let upgraded = detect(home.path(), None);
+    assert!(upgraded.antigravity_registered);
+    assert!(!upgraded.antigravity_hooks_outdated);
+
+    uninstall_tui_hook_registration(home.path(), TuiHookAgentKind::Antigravity, COMMAND)
+        .expect("uninstall");
+    let uninstalled = detect(home.path(), None);
+    assert!(!uninstalled.antigravity_registered);
+    assert!(fs::read_to_string(&hooks_path)
+        .expect("read")
+        .contains("orca-status"));
+}

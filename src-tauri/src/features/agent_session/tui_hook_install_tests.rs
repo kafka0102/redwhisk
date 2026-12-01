@@ -2,8 +2,9 @@ use std::fs;
 use std::path::Path;
 
 use super::tui_hook_install::{
-    install_codex_hooks, install_grok_hooks, parse_codex_hooks_feature, uninstall_codex_hooks,
-    uninstall_grok_hooks,
+    antigravity_hook_file_state, install_antigravity_hooks, install_codex_hooks,
+    install_grok_hooks, parse_codex_hooks_feature, uninstall_antigravity_hooks,
+    uninstall_codex_hooks, uninstall_grok_hooks, TuiHookFileState,
 };
 
 const COMMAND: &str = "/Applications/RedWhisk.app/Contents/MacOS/redwhisk";
@@ -316,4 +317,98 @@ plugin_hooks                             removed            false
     assert!(!disabled.is_stable_and_enabled());
     assert!(disabled.effective_value_is_false());
     assert!(parse_codex_hooks_feature("apps stable true\n").is_none());
+}
+
+#[test]
+fn antigravity_install_preserves_other_named_hooks_and_writes_flat_and_grouped_events() {
+    let dir = tempfile::tempdir().expect("temp");
+    let hooks = dir.path().join("hooks.json");
+    let orca = serde_json::json!({
+        "orca-status": {
+            "PreInvocation": [{ "type": "command", "command": "/tmp/orca.sh", "timeout": 10 }],
+            "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "/tmp/orca.sh", "timeout": 10 }] }]
+        }
+    });
+    fs::write(&hooks, orca.to_string()).expect("seed orca");
+
+    install_antigravity_hooks(&hooks, COMMAND).expect("install");
+
+    let doc = read_json(&hooks);
+    assert_eq!(doc["orca-status"], orca["orca-status"]);
+    let entry = &doc["redwhisk-tui-status"];
+    for event in ["PreInvocation", "PostInvocation", "Stop"] {
+        let handlers = entry[event].as_array().expect(event);
+        assert_eq!(handlers.len(), 1);
+        assert_eq!(
+            handlers[0]["command"].as_str(),
+            Some(format!("{COMMAND} hook --source antigravity").as_str())
+        );
+        assert_eq!(handlers[0]["timeout"].as_u64(), Some(5));
+    }
+    let post_tool = entry["PostToolUse"].as_array().expect("PostToolUse");
+    assert_eq!(post_tool.len(), 1);
+    assert_eq!(post_tool[0]["matcher"].as_str(), Some("*"));
+    assert_eq!(
+        post_tool[0]["hooks"][0]["command"].as_str(),
+        Some(format!("{COMMAND} hook --source antigravity").as_str())
+    );
+    assert_eq!(post_tool[0]["hooks"][0]["timeout"].as_u64(), Some(5));
+    assert!(entry.get("PreToolUse").is_none());
+    assert_eq!(
+        antigravity_hook_file_state(&hooks, COMMAND).expect("state"),
+        TuiHookFileState::Current
+    );
+
+    install_antigravity_hooks(&hooks, COMMAND).expect("reinstall idempotent");
+    let doc2 = read_json(&hooks);
+    assert_eq!(
+        doc2["redwhisk-tui-status"]["Stop"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn antigravity_state_detects_missing_outdated_and_uninstall_keeps_others() {
+    let dir = tempfile::tempdir().expect("temp");
+    let hooks = dir.path().join("hooks.json");
+    assert_eq!(
+        antigravity_hook_file_state(&hooks, COMMAND).expect("missing"),
+        TuiHookFileState::Missing
+    );
+
+    fs::write(
+        &hooks,
+        serde_json::json!({
+            "orca-status": {
+                "Stop": [{ "type": "command", "command": "/tmp/orca.sh", "timeout": 10 }]
+            },
+            "redwhisk-tui-status": {
+                "Stop": [{ "type": "command", "command": format!("{COMMAND} hook --source antigravity"), "timeout": 5 }]
+            }
+        })
+        .to_string(),
+    )
+    .expect("partial");
+    assert_eq!(
+        antigravity_hook_file_state(&hooks, COMMAND).expect("outdated"),
+        TuiHookFileState::Outdated
+    );
+
+    install_antigravity_hooks(&hooks, COMMAND).expect("upgrade");
+    assert_eq!(
+        antigravity_hook_file_state(&hooks, COMMAND).expect("current"),
+        TuiHookFileState::Current
+    );
+
+    uninstall_antigravity_hooks(&hooks, COMMAND).expect("uninstall");
+    let doc = read_json(&hooks);
+    assert!(doc.get("redwhisk-tui-status").is_none());
+    assert!(doc.get("orca-status").is_some());
+    assert_eq!(
+        antigravity_hook_file_state(&hooks, COMMAND).expect("missing after uninstall"),
+        TuiHookFileState::Missing
+    );
 }
