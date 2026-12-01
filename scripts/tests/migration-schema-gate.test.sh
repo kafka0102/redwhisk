@@ -84,4 +84,34 @@ CARGO_BIN="${bin_dir}/cargo" \
 [[ -s "${calls_file}" ]] ||
   fail "cached 模式的暂存 migration 未触发 schema tests"
 
+echo "==> working-tree 模式捕获未跟踪 migration SQL"
+git -C "${sample}" commit -q -m "seed"
+: >"${calls_file}"
+CARGO_BIN="${bin_dir}/cargo" \
+  CARGO_CALLS="${calls_file}" \
+  MIGRATION_SCHEMA_ROOT="${sample}" \
+  bash "${gate}" --working-tree >/dev/null
+[[ ! -s "${calls_file}" ]] ||
+  fail "工作区干净时 working-tree 模式不应调用 cargo"
+
+printf '%s\n' "ALTER TABLE projects ADD COLUMN demo2 INTEGER;" \
+  >"${sample}/src-tauri/migrations/9998_untracked.sql"
+CARGO_BIN="${bin_dir}/cargo" \
+  CARGO_CALLS="${calls_file}" \
+  MIGRATION_SCHEMA_ROOT="${sample}" \
+  bash "${gate}" --working-tree >/dev/null
+[[ -s "${calls_file}" ]] ||
+  fail "working-tree 模式的未跟踪 migration 未触发 schema tests"
+
+rm -f "${sample}/src-tauri/migrations/9998_untracked.sql"
+: >"${calls_file}"
+printf '%s\n' "// updated" >"${sample}/src-tauri/src/db/migration_list_tail.rs"
+git -C "${sample}" add src-tauri/src/db/migration_list_tail.rs
+CARGO_BIN="${bin_dir}/cargo" \
+  CARGO_CALLS="${calls_file}" \
+  MIGRATION_SCHEMA_ROOT="${sample}" \
+  bash "${gate}" --working-tree >/dev/null
+[[ -s "${calls_file}" ]] ||
+  fail "working-tree 模式的 migration 注册文件变更未触发 schema tests"
+
 echo "PASS: migration schema gate"

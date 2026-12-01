@@ -377,7 +377,7 @@ Git 命令 adapter（`src-tauri/src/git/command.rs`）必须把同一套 login+i
 - `src/shared/i18n/i18n-provider.tsx`：`I18nProvider`（每实例 locale state + `useTranslation({ lng })` 同步绑定，避免全局泄漏；`fixedLocale` 锁定、`initialLocale` 初值、无 prop 默认 `en` 兼容测试；无 provider 返回英文回退）、`useI18n()`（返回 `t`、`messages`、`locale`、`setLocale`、theme/字号偏好）。
 - `src/shared/i18n/messages-bridge.ts`：`messages` 代理，由 `t()` 派生，让既有 `useI18n().messages.x.y` / `messages.x.fn(arg)` 调用零改写接入 i18next。
 - `src/shared/i18n/i18n.tsx`：迁移桥接入口，re-export 新 provider，保持既有 `from ".../i18n/i18n"` 导入不变。
-- `src/shared/i18n/messages.ts`：仅保留 `I18nMessages` 等类型与共享常量（历史字典数据已迁入 JSON，待后续清理）。
+- `src/shared/i18n/messages.ts` 与 `src/shared/i18n/messages-agents.ts`：仅保留 `I18nMessages` 等存量冻结接口与共享常量（受 `src/shared/i18n/messages-interface.test.ts` 保护，只允许删减不允许扩展；历史字典已迁入 JSON）。
 
 必须遵守：
 

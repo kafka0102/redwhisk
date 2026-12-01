@@ -83,6 +83,9 @@ jobs:
       - name: 前端文件大小门禁
         run: bash scripts/check-frontend-file-size.sh --from "${{ github.event.pull_request.base.sha }}"
 
+      - name: 文档相对链接检查
+        run: node scripts/check-doc-links.mjs
+
       - name: 门禁脚本契约测试
         run: |
           bash scripts/tests/rust-compile-gate.test.sh
@@ -91,6 +94,8 @@ jobs:
           bash scripts/tests/cargo-filter.test.sh
           bash scripts/tests/migration-schema-gate.test.sh
           bash scripts/tests/rust-gates-wrapper.test.sh
+          bash scripts/tests/doc-links-gate.test.sh
+          bash scripts/tests/export-review-diff.test.sh
 
   # tag 触发：构建 Universal Mac 包并创建 draft Release
   release-macos:

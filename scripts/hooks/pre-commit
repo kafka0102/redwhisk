@@ -19,6 +19,9 @@ bash scripts/check-rust-file-size.sh
 bash scripts/check-frontend-file-size.sh
 
 staged="$(git diff --cached --name-only --diff-filter=ACMR)"
+if printf "%s\n" "$staged" | grep -Eq "^(AGENTS\.md|CONTEXT\.md|docs/.*\.md)$"; then
+  node scripts/check-doc-links.mjs --cached
+fi
 if printf "%s\n" "$staged" | grep -Eq "^(src/.*\.(ts|tsx)|eslint\.config\.js|eslint-rules/|vite\.config\.ts|vitest\.config\.ts)$"; then
   pnpm lint
   pnpm typecheck

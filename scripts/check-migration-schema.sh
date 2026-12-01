@@ -14,6 +14,7 @@ usage() {
 用法:
   check-migration-schema.sh                 检查已暂存的 migration 变更
   check-migration-schema.sh --cached        检查已暂存的 migration 变更
+  check-migration-schema.sh --working-tree  检查工作区（相对 HEAD 含未跟踪）的 migration 变更
   check-migration-schema.sh --from <ref>    检查 <ref>..HEAD 的 migration 变更
   check-migration-schema.sh --files f1 f2   检查指定文件（脚本测试用）
 
@@ -29,6 +30,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --cached)
       mode=cached
+      shift
+      ;;
+    --working-tree)
+      mode=working_tree
       shift
       ;;
     --from)
@@ -69,6 +74,12 @@ collect_paths() {
   case "$mode" in
     cached)
       git -C "$REPO_ROOT" diff --cached --name-only --diff-filter=ACMRD
+      ;;
+    working_tree)
+      {
+        git -C "$REPO_ROOT" diff --name-only --diff-filter=ACMRD HEAD
+        git -C "$REPO_ROOT" ls-files --others --exclude-standard
+      } | sort -u
       ;;
     from)
       if ! git -C "$REPO_ROOT" rev-parse --verify -q "${from_ref}^{commit}" >/dev/null; then

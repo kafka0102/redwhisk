@@ -22,6 +22,7 @@ expected=(
   check-rust-command-reasons.sh
   check-rust-reason-locales.sh
   check-rust-command-dto.sh
+  check-migration-schema.sh
 )
 
 cursor=0
@@ -50,4 +51,4 @@ if ! grep -Fq 'bash scripts/check-rust-gates.sh --from' "${workflow}"; then
   fail "release.yml 未调用 check-rust-gates.sh --from"
 fi
 
-echo "PASS: Rust 门禁入口覆盖 9 项且 PR 工作流调用它"
+echo "PASS: Rust 门禁入口覆盖 10 项且 PR 工作流调用它"

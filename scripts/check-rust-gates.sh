@@ -25,6 +25,7 @@ usage() {
   7. check-rust-command-reasons.sh
   8. check-rust-reason-locales.sh
   9. check-rust-command-dto.sh
+  10. check-migration-schema.sh
 
 check-rust-compile.sh 不看 diff，也不接受 --from。cargo test 不在本入口里。
 USAGE
@@ -77,5 +78,12 @@ run_diff check-rust-event-emit.sh
 run_diff check-rust-command-reasons.sh
 run_diff check-rust-reason-locales.sh
 run_diff check-rust-command-dto.sh
+
+printf '\n==> %s\n' "check-migration-schema.sh"
+if [[ -n "${from_ref}" ]]; then
+  bash "${SCRIPT_DIR}/check-migration-schema.sh" --from "${from_ref}"
+else
+  bash "${SCRIPT_DIR}/check-migration-schema.sh" --working-tree
+fi
 
 printf '\nRust 门禁通过\n'

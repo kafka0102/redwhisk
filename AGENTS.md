@@ -147,7 +147,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 ## 9. 前端文案国际化
 
-- 所有用户可见文本（页面、弹窗、Drawer、Popover、空/载/错态、按钮、表单、`placeholder`、`title`、`aria-label`）默认必须接入 `src/shared/i18n/**`，不新增散落硬编码文案。
+- 所有用户可见文本（页面、弹窗、Drawer、Popover、空/载/错态、按钮、表单、`placeholder`、`title`、`aria-label`）均须国际化：新增文案只写入 `src/shared/i18n/locales/{zh,en}.json` 并通过 `t("namespace.key")` 读取（`I18nMessages` 为存量冻结接口，受 `src/shared/i18n/messages-interface.test.ts` 保护）。
 - 新增 / 改动页面时，相邻区域未国际化文本在本次任务范围内一并处理。
 - 所有支持的 locale 必须提供完整文案，缺失在实现阶段补齐，不留空或不回退硬编码。
 - 详见 `docs/architecture-design/agent-development-rules.md`「文案与国际化」。
