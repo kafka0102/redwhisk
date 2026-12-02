@@ -11,13 +11,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { AgentTuiArchiveMarkdownView } from "./agent-tui-archive-markdown-view";
+import {
+  clearArchiveReviewScrollState,
+  createArchiveReviewScrollWriter,
+  readArchiveReviewScrollOffset,
+  resetArchiveReviewScrollStateForTests,
+  writeArchiveReviewScrollOffset,
+} from "./archive-review-scroll-state";
 
 const commandMocks = vi.hoisted(() => ({
   readAgentSessionTerminal: vi.fn(),
 }));
 
+const mockState = vi.hoisted(() => ({
+  windowFocused: true,
+}));
+
 vi.mock("../agent-session-commands", () => ({
   readAgentSessionTerminal: commandMocks.readAgentSessionTerminal,
+}));
+
+vi.mock("../../../shared/window/use-window-focus", () => ({
+  useWindowFocus: () => mockState.windowFocused,
 }));
 
 vi.mock("../message-stream/agent-markdown", () => ({
@@ -25,6 +40,15 @@ vi.mock("../message-stream/agent-markdown", () => ({
     <div data-testid="agent-markdown">{children}</div>
   ),
 }));
+
+beforeEach(() => {
+  mockState.windowFocused = true;
+});
+
+afterEach(() => {
+  resetArchiveReviewScrollStateForTests();
+  vi.restoreAllMocks();
+});
 
 describe("AgentTuiArchiveMarkdownView", () => {
   beforeEach(() => {
@@ -1009,3 +1033,396 @@ async function userText(): Promise<HTMLElement> {
   }
   return content;
 }
+
+describe("AgentTuiArchiveMarkdownView scroll return", () => {
+  let resizeCallbacks: ResizeObserverCallback[] = [];
+  let hadResizeObserver = false;
+  let originalResizeObserverDescriptor: PropertyDescriptor | undefined;
+
+  function mockScrollMetrics(
+    node: HTMLElement,
+    {
+      clientHeight,
+      scrollHeight,
+      clampScrollTop = false,
+    }: { clientHeight: number; scrollHeight: number; clampScrollTop?: boolean },
+  ) {
+    Object.defineProperty(node, "clientHeight", {
+      configurable: true,
+      get: () => clientHeight,
+    });
+    Object.defineProperty(node, "scrollHeight", {
+      configurable: true,
+      get: () => scrollHeight,
+    });
+    if (clampScrollTop) {
+      let top = 0;
+      Object.defineProperty(node, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (value: number) => {
+          const maxTop = Math.max(0, scrollHeight - clientHeight);
+          top = Math.max(0, Math.min(value, maxTop));
+        },
+      });
+    }
+  }
+
+  function triggerResizeObservers() {
+    act(() => {
+      for (const callback of resizeCallbacks) {
+        callback([], {} as ResizeObserver);
+      }
+    });
+  }
+
+  beforeEach(() => {
+    resetArchiveReviewScrollStateForTests();
+    mockState.windowFocused = true;
+    resizeCallbacks = [];
+    commandMocks.readAgentSessionTerminal.mockReset();
+    commandMocks.readAgentSessionTerminal.mockResolvedValue({
+      snapshot: "## Summary\n\nDone.",
+      isActive: false,
+    });
+    hadResizeObserver = Object.prototype.hasOwnProperty.call(
+      globalThis,
+      "ResizeObserver",
+    );
+    originalResizeObserverDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "ResizeObserver",
+    );
+    class MockResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallbacks.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    Object.defineProperty(globalThis, "ResizeObserver", {
+      configurable: true,
+      writable: true,
+      value: MockResizeObserver,
+    });
+  });
+
+  afterEach(() => {
+    if (hadResizeObserver && originalResizeObserverDescriptor) {
+      Object.defineProperty(
+        globalThis,
+        "ResizeObserver",
+        originalResizeObserverDescriptor,
+      );
+    } else {
+      Reflect.deleteProperty(globalThis, "ResizeObserver");
+    }
+  });
+
+  it("omitting isActive defaults to true and restores scrollTop = 220 across isActive toggle, window blur/focus, and unmount/remount", async () => {
+    const { container, rerender, unmount } = render(
+      <AgentTuiArchiveMarkdownView projectId={1} sessionId={10} />,
+    );
+    await screen.findByTestId("agent-markdown");
+
+    const scroller = container.querySelector(
+      ".agent-tui-archive-markdown__scroll",
+    ) as HTMLElement | null;
+    expect(scroller).not.toBeNull();
+    if (!scroller) return;
+
+    mockScrollMetrics(scroller, { clientHeight: 400, scrollHeight: 1200 });
+    scroller.scrollTop = 220;
+    fireEvent.scroll(scroller);
+    expect(readArchiveReviewScrollOffset(10)).toBe(220);
+
+    rerender(
+      <AgentTuiArchiveMarkdownView
+        isActive={false}
+        projectId={1}
+        sessionId={10}
+      />,
+    );
+    scroller.scrollTop = 0;
+    rerender(<AgentTuiArchiveMarkdownView projectId={1} sessionId={10} />);
+    expect(scroller.scrollTop).toBe(220);
+
+    mockState.windowFocused = false;
+    rerender(<AgentTuiArchiveMarkdownView projectId={1} sessionId={10} />);
+    scroller.scrollTop = 0;
+    mockState.windowFocused = true;
+    rerender(<AgentTuiArchiveMarkdownView projectId={1} sessionId={10} />);
+    expect(scroller.scrollTop).toBe(220);
+
+    unmount();
+
+    const remounted = render(
+      <AgentTuiArchiveMarkdownView projectId={1} sessionId={10} />,
+    );
+    const remountScroller = remounted.container.querySelector(
+      ".agent-tui-archive-markdown__scroll",
+    ) as HTMLElement;
+    mockScrollMetrics(remountScroller, {
+      clientHeight: 400,
+      scrollHeight: 1200,
+    });
+    await screen.findByTestId("agent-markdown");
+    await waitFor(() => {
+      expect(remountScroller.scrollTop).toBe(220);
+    });
+  });
+
+  it("restores scrollTop = 220 when JSON archive resolves to cards", async () => {
+    writeArchiveReviewScrollOffset(createArchiveReviewScrollWriter(12), 220);
+    commandMocks.readAgentSessionTerminal.mockResolvedValue({
+      snapshot: [
+        JSON.stringify({
+          event: {
+            item: { type: "user_message", text: "Fix bug", messageId: "u1" },
+          },
+        }),
+        JSON.stringify({
+          event: {
+            item: {
+              type: "assistant_message",
+              text: "Fixed it.",
+              messageId: "a1",
+            },
+          },
+        }),
+      ].join("\n"),
+      isActive: false,
+    });
+
+    const { container } = render(
+      <AgentTuiArchiveMarkdownView projectId={1} sessionId={12} />,
+    );
+    const scroller = container.querySelector(
+      ".agent-tui-archive-markdown__scroll",
+    ) as HTMLElement;
+    mockScrollMetrics(scroller, { clientHeight: 400, scrollHeight: 1200 });
+
+    await screen.findByTestId("agent-markdown");
+    expect(scroller.scrollTop).toBe(220);
+  });
+
+  it("restores scrollTop = 220 when ResizeObserver transitions >0 -> 0 -> >0 without overwriting cache", async () => {
+    const { container } = render(
+      <AgentTuiArchiveMarkdownView projectId={1} sessionId={11} />,
+    );
+    await screen.findByTestId("agent-markdown");
+
+    const scroller = container.querySelector(
+      ".agent-tui-archive-markdown__scroll",
+    ) as HTMLElement;
+    mockScrollMetrics(scroller, { clientHeight: 400, scrollHeight: 1200 });
+    triggerResizeObservers();
+
+    scroller.scrollTop = 220;
+    fireEvent.scroll(scroller);
+    expect(readArchiveReviewScrollOffset(11)).toBe(220);
+
+    // 切到同 Session 其他 Tab：display:none 导致 clientHeight -> 0，不得把 220 覆写成 0
+    mockScrollMetrics(scroller, { clientHeight: 0, scrollHeight: 1200 });
+    triggerResizeObservers();
+    scroller.scrollTop = 0;
+    expect(readArchiveReviewScrollOffset(11)).toBe(220);
+
+    mockScrollMetrics(scroller, { clientHeight: 400, scrollHeight: 1200 });
+    triggerResizeObservers();
+
+    expect(scroller.scrollTop).toBe(220);
+  });
+
+  it("does not overwrite cached offset on scroll when clientHeight === 0, loading/pending restore, inactive, or unfocused", async () => {
+    writeArchiveReviewScrollOffset(createArchiveReviewScrollWriter(21), 220);
+    let resolveRead:
+      | ((value: { snapshot: string; isActive: boolean }) => void)
+      | null = null;
+    commandMocks.readAgentSessionTerminal.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRead = resolve;
+        }),
+    );
+
+    const { container, rerender } = render(
+      <AgentTuiArchiveMarkdownView projectId={1} sessionId={21} />,
+    );
+    const scroller = container.querySelector(
+      ".agent-tui-archive-markdown__scroll",
+    ) as HTMLElement;
+
+    // 正在等待恢复（loading 阶段）发生 scroll(0)：不得覆写 220
+    mockScrollMetrics(scroller, { clientHeight: 400, scrollHeight: 1200 });
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    expect(readArchiveReviewScrollOffset(21)).toBe(220);
+
+    // 模拟未展开足高度时的 clamp：待恢复偏移仍未达成前，scroll 不覆写 220
+    mockScrollMetrics(scroller, {
+      clientHeight: 400,
+      scrollHeight: 500,
+      clampScrollTop: true,
+    });
+    await act(async () => {
+      resolveRead?.({ snapshot: "## Ready", isActive: false });
+      await Promise.resolve();
+    });
+    expect(scroller.scrollTop).toBe(100);
+    fireEvent.scroll(scroller);
+    expect(readArchiveReviewScrollOffset(21)).toBe(220);
+
+    // 高度撑开后 ResizeObserver 完成恢复，随后解锁正常滚动记录
+    mockScrollMetrics(scroller, {
+      clientHeight: 400,
+      scrollHeight: 1200,
+      clampScrollTop: true,
+    });
+    triggerResizeObservers();
+    expect(scroller.scrollTop).toBe(220);
+
+    // clientHeight === 0 时滚动与 isActive true -> false 不得覆写 220
+    mockScrollMetrics(scroller, { clientHeight: 0, scrollHeight: 1200 });
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    expect(readArchiveReviewScrollOffset(21)).toBe(220);
+
+    rerender(
+      <AgentTuiArchiveMarkdownView
+        isActive={false}
+        projectId={1}
+        sessionId={21}
+      />,
+    );
+    expect(readArchiveReviewScrollOffset(21)).toBe(220);
+
+    // 恢复可见并校验失焦锁存：blur 后 scrollTop 归零且再切 inactive 不覆写 220
+    mockScrollMetrics(scroller, { clientHeight: 400, scrollHeight: 1200 });
+    rerender(
+      <AgentTuiArchiveMarkdownView isActive projectId={1} sessionId={21} />,
+    );
+    expect(scroller.scrollTop).toBe(220);
+
+    mockState.windowFocused = false;
+    rerender(
+      <AgentTuiArchiveMarkdownView isActive projectId={1} sessionId={21} />,
+    );
+    scroller.scrollTop = 0;
+    fireEvent.scroll(scroller);
+    rerender(
+      <AgentTuiArchiveMarkdownView
+        isActive={false}
+        projectId={1}
+        sessionId={21}
+      />,
+    );
+    expect(readArchiveReviewScrollOffset(21)).toBe(220);
+  });
+
+  it("defers restore when mounted with isActive=false until isActive becomes true", async () => {
+    writeArchiveReviewScrollOffset(createArchiveReviewScrollWriter(22), 220);
+    const { container, rerender } = render(
+      <AgentTuiArchiveMarkdownView
+        isActive={false}
+        projectId={1}
+        sessionId={22}
+      />,
+    );
+    const scroller = container.querySelector(
+      ".agent-tui-archive-markdown__scroll",
+    ) as HTMLElement;
+    mockScrollMetrics(scroller, { clientHeight: 400, scrollHeight: 1200 });
+
+    await screen.findByTestId("agent-markdown");
+    expect(scroller.scrollTop).toBe(0);
+    expect(readArchiveReviewScrollOffset(22)).toBe(220);
+
+    rerender(
+      <AgentTuiArchiveMarkdownView isActive projectId={1} sessionId={22} />,
+    );
+    expect(scroller.scrollTop).toBe(220);
+  });
+
+  it("handles rerender switching sessionId on the same instance without cross-writing offsets", async () => {
+    writeArchiveReviewScrollOffset(createArchiveReviewScrollWriter(31), 220);
+    writeArchiveReviewScrollOffset(createArchiveReviewScrollWriter(32), 360);
+
+    const { container, rerender } = render(
+      <AgentTuiArchiveMarkdownView projectId={1} sessionId={31} />,
+    );
+    const scroller = container.querySelector(
+      ".agent-tui-archive-markdown__scroll",
+    ) as HTMLElement;
+    mockScrollMetrics(scroller, { clientHeight: 400, scrollHeight: 1200 });
+
+    await screen.findByTestId("agent-markdown");
+    expect(scroller.scrollTop).toBe(220);
+
+    let resolveSession32:
+      | ((value: { snapshot: string; isActive: boolean }) => void)
+      | null = null;
+    commandMocks.readAgentSessionTerminal.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSession32 = resolve;
+        }),
+    );
+
+    rerender(<AgentTuiArchiveMarkdownView projectId={1} sessionId={32} />);
+    fireEvent.scroll(scroller);
+    expect(readArchiveReviewScrollOffset(31)).toBe(220);
+    expect(readArchiveReviewScrollOffset(32)).toBe(360);
+
+    await act(async () => {
+      resolveSession32?.({ snapshot: "## Session 32", isActive: false });
+      await Promise.resolve();
+    });
+    expect(scroller.scrollTop).toBe(360);
+
+    rerender(<AgentTuiArchiveMarkdownView projectId={1} sessionId={33} />);
+    await screen.findByTestId("agent-markdown");
+    expect(scroller.scrollTop).toBe(0);
+    expect(readArchiveReviewScrollOffset(32)).toBe(360);
+    expect(readArchiveReviewScrollOffset(33)).toBeNull();
+  });
+
+  it("prevents unmount resurrection after clearArchiveReviewScrollState and allows reused sessionId writes", async () => {
+    const { container, unmount } = render(
+      <AgentTuiArchiveMarkdownView projectId={1} sessionId={40} />,
+    );
+    await screen.findByTestId("agent-markdown");
+
+    const scroller = container.querySelector(
+      ".agent-tui-archive-markdown__scroll",
+    ) as HTMLElement;
+    mockScrollMetrics(scroller, { clientHeight: 400, scrollHeight: 1200 });
+    scroller.scrollTop = 220;
+    fireEvent.scroll(scroller);
+    expect(readArchiveReviewScrollOffset(40)).toBe(220);
+
+    clearArchiveReviewScrollState(40);
+    expect(readArchiveReviewScrollOffset(40)).toBeNull();
+
+    unmount();
+    expect(readArchiveReviewScrollOffset(40)).toBeNull();
+
+    const reused = render(
+      <AgentTuiArchiveMarkdownView projectId={1} sessionId={40} />,
+    );
+    await screen.findByTestId("agent-markdown");
+    const reusedScroller = reused.container.querySelector(
+      ".agent-tui-archive-markdown__scroll",
+    ) as HTMLElement;
+    mockScrollMetrics(reusedScroller, {
+      clientHeight: 400,
+      scrollHeight: 1200,
+    });
+    expect(reusedScroller.scrollTop).toBe(0);
+
+    reusedScroller.scrollTop = 150;
+    fireEvent.scroll(reusedScroller);
+    expect(readArchiveReviewScrollOffset(40)).toBe(150);
+  });
+});

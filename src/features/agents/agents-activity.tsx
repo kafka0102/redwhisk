@@ -51,6 +51,7 @@ import {
   useSessionWorkspaceCache,
 } from "./session-workspace/use-session-workspace-cache";
 import { clearMessageStreamReturnState } from "./message-stream/message-stream-return-state";
+import { clearArchiveReviewScrollState } from "./session-pane/archive-review-scroll-state";
 import { useSessionPaneCache } from "./session-pane/use-session-pane-cache";
 import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import {
@@ -439,6 +440,7 @@ export function AgentsActivity({
       clearToolTabsForSession(deletedSessionId);
       clearSessionWorkspaceCache(deletedSessionId);
       clearMessageStreamReturnState(deletedSessionId);
+      clearArchiveReviewScrollState(deletedSessionId);
       clearTerminalViewState(
         agentTuiTerminalViewKey(projectId, deletedSessionId),
       );

@@ -43,8 +43,15 @@ vi.mock("./agent-tui-session-view", () => ({
 }));
 
 vi.mock("./agent-tui-archive-markdown-view", () => ({
-  AgentTuiArchiveMarkdownView: ({ sessionId }: { sessionId: number }) =>
+  AgentTuiArchiveMarkdownView: ({
+    isActive,
+    sessionId,
+  }: {
+    isActive?: boolean;
+    sessionId: number;
+  }) =>
     createElement("div", {
+      "data-active": String(isActive),
       "data-testid": `agent-archive-view:${sessionId}`,
     }),
 }));
@@ -390,7 +397,10 @@ describe("AgentsSessionPane display mode switch button", () => {
     expect(
       screen.getByLabelText("Completed issue archive"),
     ).not.toHaveAttribute("hidden");
-    expect(screen.getByTestId("agent-archive-view:31")).toBeInTheDocument();
+    expect(screen.getByTestId("agent-archive-view:31")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
     expect(screen.getByLabelText("Read-only session")).toHaveAttribute(
       "hidden",
     );
@@ -410,6 +420,10 @@ describe("AgentsSessionPane display mode switch button", () => {
     expect(screen.getByLabelText("Read-only session")).not.toHaveAttribute(
       "hidden",
     );
+    expect(screen.getByTestId("agent-archive-view:31")).toHaveAttribute(
+      "data-active",
+      "false",
+    );
     expect(
       screen.getByTestId("completed-review-terminal:31"),
     ).toBeInTheDocument();
@@ -423,6 +437,10 @@ describe("AgentsSessionPane display mode switch button", () => {
     expect(
       screen.getByLabelText("Completed issue archive"),
     ).not.toHaveAttribute("hidden");
+    expect(screen.getByTestId("agent-archive-view:31")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
   });
 
   it("opens the same interactive review for a completed tui session", () => {
@@ -764,11 +782,15 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
       screen.getByTestId("completed-review-terminal:61"),
     ).toBeInTheDocument();
 
-    // 切到其他 Session（isCurrent -> false）：重置回 archive 并卸载 CompletedReviewTerminal
+    // 切到其他 Session（isCurrent -> false）：重置回 archive、归档视图失活并卸载 CompletedReviewTerminal
     rerender(<AgentsSessionPane {...baseProps} selectedSession={sOther} />);
     expect(
       screen.queryByTestId("completed-review-terminal:61"),
     ).not.toBeInTheDocument();
+    expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
+      "data-active",
+      "false",
+    );
 
     // 切回 Session 61：已复位到归档，再进入只读会话后再由 isActivityVisible=false 离开页面
     rerender(<AgentsSessionPane {...baseProps} selectedSession={sCompleted} />);
@@ -789,10 +811,18 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     expect(
       screen.queryByTestId("completed-review-terminal:61"),
     ).not.toBeInTheDocument();
+    expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
+      "data-active",
+      "false",
+    );
 
     rerender(<AgentsSessionPane {...baseProps} isActivityVisible />);
     expect(
       screen.getByLabelText("Completed issue archive"),
     ).not.toHaveAttribute("hidden");
+    expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
   });
 });

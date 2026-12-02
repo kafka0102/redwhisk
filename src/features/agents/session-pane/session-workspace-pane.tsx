@@ -80,6 +80,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
 
   const sessionContent = completed ? (
     <CompletedSessionReview
+      isActive={isCurrent}
       projectId={projectId}
       readOnlySession={
         completedReview === "session" ? (

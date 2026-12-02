@@ -1,21 +1,37 @@
-import { useEffect, useRef, useState, type UIEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type UIEvent,
+} from "react";
 
 import { AgentMarkdown } from "../message-stream/agent-markdown";
 import { readAgentSessionTerminal } from "../agent-session-commands";
 import { ExpandableText } from "../expandable-text";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { useWindowFocus } from "../../../shared/window/use-window-focus";
 import {
   jsonArchiveReviewCards,
   prepareTuiArchiveMarkdownForRender,
   TUI_ARCHIVE_READ_MAX_BYTES,
   type JsonArchiveReviewCard,
 } from "./agent-tui-archive-path";
+import {
+  createArchiveReviewScrollWriter,
+  readArchiveReviewScrollOffset,
+  writeArchiveReviewScrollOffset,
+  type ArchiveReviewScrollWriter,
+} from "./archive-review-scroll-state";
 import { useScrollNav } from "../message-stream/scroll-nav";
 import { ScrollNavButton } from "../message-stream/scroll-nav-button";
 
 interface AgentTuiArchiveMarkdownViewProps {
   projectId: number;
   sessionId: number;
+  isActive?: boolean;
 }
 
 type LoadState =
@@ -123,8 +139,10 @@ function ReviewCardView({ card }: { card: ReviewCard }) {
 export function AgentTuiArchiveMarkdownView({
   projectId,
   sessionId,
+  isActive = true,
 }: AgentTuiArchiveMarkdownViewProps) {
   const { messages } = useI18n();
+  const isWindowFocused = useWindowFocus();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [trackedKey, setTrackedKey] = useState(
     () => `${projectId}:${sessionId}`,
@@ -137,6 +155,188 @@ export function AgentTuiArchiveMarkdownView({
     setTrackedKey(sessionKey);
     setState({ kind: "loading" });
   }
+  const isContentReady = state.kind === "ready" || state.kind === "cards";
+  const writer = useMemo(
+    () => createArchiveReviewScrollWriter(sessionId),
+    [sessionId],
+  );
+  const [initialPendingOffset] = useState(() =>
+    readArchiveReviewScrollOffset(sessionId),
+  );
+  const pendingOffsetRef = useRef<number | null>(initialPendingOffset);
+  const previousSessionKeyRef = useRef(sessionKey);
+  const previousActiveRef = useRef(isActive);
+  const previousFocusedRef = useRef(isWindowFocused);
+  const hasLatchedWhileUnfocusedRef = useRef(false);
+  const latestStateRef = useRef({
+    sessionId,
+    writer,
+    isActive,
+    isContentReady,
+    isWindowFocused,
+  });
+
+  const rememberScrollOffset = useCallback(
+    (targetWriter: ArchiveReviewScrollWriter) => {
+      const node = scrollRef.current;
+      // 零高度（hidden / display:none）时浏览器会将 scrollTop 报成 0，不得覆写已记录位置。
+      if (!node || node.clientHeight <= 0) {
+        return;
+      }
+      writeArchiveReviewScrollOffset(targetWriter, node.scrollTop);
+    },
+    [],
+  );
+
+  const applyPendingRestore = useCallback(() => {
+    const node = scrollRef.current;
+    const pendingOffset = pendingOffsetRef.current;
+    if (!node || pendingOffset === null || node.clientHeight <= 0) {
+      return;
+    }
+    node.scrollTop = pendingOffset;
+    if (node.scrollTop >= pendingOffset) {
+      pendingOffsetRef.current = null;
+    }
+    measureNav();
+  }, [measureNav]);
+
+  useLayoutEffect(() => {
+    const sessionChanged = previousSessionKeyRef.current !== sessionKey;
+    const wasActive = previousActiveRef.current;
+    latestStateRef.current = {
+      sessionId,
+      writer,
+      isActive,
+      isContentReady,
+      isWindowFocused,
+    };
+
+    if (sessionChanged) {
+      previousSessionKeyRef.current = sessionKey;
+      previousActiveRef.current = isActive;
+      hasLatchedWhileUnfocusedRef.current = false;
+      pendingOffsetRef.current = readArchiveReviewScrollOffset(sessionId);
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = 0;
+      }
+      if (isActive && isContentReady) {
+        applyPendingRestore();
+      }
+      return;
+    }
+
+    previousActiveRef.current = isActive;
+    if (wasActive && !isActive) {
+      if (
+        isContentReady &&
+        pendingOffsetRef.current === null &&
+        !hasLatchedWhileUnfocusedRef.current
+      ) {
+        rememberScrollOffset(writer);
+      }
+      return;
+    }
+
+    if (!isActive) {
+      return;
+    }
+
+    if (!wasActive) {
+      hasLatchedWhileUnfocusedRef.current = false;
+      pendingOffsetRef.current = readArchiveReviewScrollOffset(sessionId);
+    }
+
+    if (isContentReady) {
+      applyPendingRestore();
+    }
+  }, [
+    applyPendingRestore,
+    isActive,
+    isContentReady,
+    isWindowFocused,
+    rememberScrollOffset,
+    sessionId,
+    sessionKey,
+    state,
+    writer,
+  ]);
+
+  useLayoutEffect(() => {
+    latestStateRef.current.isWindowFocused = isWindowFocused;
+    const wasFocused = previousFocusedRef.current;
+    previousFocusedRef.current = isWindowFocused;
+    if (wasFocused && !isWindowFocused) {
+      if (isActive && isContentReady && pendingOffsetRef.current === null) {
+        rememberScrollOffset(writer);
+        hasLatchedWhileUnfocusedRef.current = true;
+      }
+      return;
+    }
+    if (!wasFocused && isWindowFocused) {
+      hasLatchedWhileUnfocusedRef.current = false;
+      if (isActive) {
+        pendingOffsetRef.current = readArchiveReviewScrollOffset(sessionId);
+        if (isContentReady) {
+          applyPendingRestore();
+        }
+      }
+    }
+  }, [
+    applyPendingRestore,
+    isActive,
+    isContentReady,
+    isWindowFocused,
+    rememberScrollOffset,
+    sessionId,
+    writer,
+  ]);
+
+  useEffect(() => {
+    const node = scrollRef.current;
+    if (!node || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    let previousHeight = node.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const nextHeight = node.clientHeight;
+      const becameVisible = previousHeight === 0 && nextHeight > 0;
+      const becameHidden = previousHeight > 0 && nextHeight === 0;
+      previousHeight = nextHeight;
+      if (becameHidden) {
+        return;
+      }
+      const latest = latestStateRef.current;
+      if (!latest.isActive || !latest.isContentReady || nextHeight <= 0) {
+        return;
+      }
+      if (becameVisible) {
+        pendingOffsetRef.current = readArchiveReviewScrollOffset(
+          latest.sessionId,
+        );
+      }
+      if (pendingOffsetRef.current !== null) {
+        applyPendingRestore();
+      }
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [applyPendingRestore]);
+
+  useEffect(
+    () => () => {
+      const latest = latestStateRef.current;
+      if (
+        latest.isActive &&
+        latest.isContentReady &&
+        latest.isWindowFocused &&
+        pendingOffsetRef.current === null
+      ) {
+        rememberScrollOffset(latest.writer);
+      }
+    },
+    [rememberScrollOffset],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -190,7 +390,18 @@ export function AgentTuiArchiveMarkdownView({
   }, [measureNav, state]);
 
   function handleScrollEvent(event: UIEvent<HTMLDivElement>) {
-    handleScroll(event.currentTarget);
+    const node = event.currentTarget;
+    handleScroll(node);
+    if (
+      !isActive ||
+      !isWindowFocused ||
+      !isContentReady ||
+      pendingOffsetRef.current !== null ||
+      node.clientHeight <= 0
+    ) {
+      return;
+    }
+    writeArchiveReviewScrollOffset(writer, node.scrollTop);
   }
 
   return (

@@ -7,6 +7,7 @@ import { useI18n } from "../../../shared/i18n/i18n";
 import { AgentTuiArchiveMarkdownView } from "./agent-tui-archive-markdown-view";
 
 interface CompletedSessionReviewProps {
+  isActive?: boolean;
   projectId: number;
   sessionId: number;
   readOnlySession: ReactNode;
@@ -19,6 +20,7 @@ interface CompletedSessionReviewProps {
  * 状态只留在当前界面，不写库，不恢复进程。
  */
 export function CompletedSessionReview({
+  isActive = true,
   projectId,
   sessionId,
   readOnlySession,
@@ -34,6 +36,7 @@ export function CompletedSessionReview({
         hidden={showingSession}
       >
         <AgentTuiArchiveMarkdownView
+          isActive={isActive && !showingSession}
           projectId={projectId}
           sessionId={sessionId}
         />

@@ -16,6 +16,7 @@ import claudeLogoSrc from "../../assets/images/claude.svg";
 import codexLogoSrc from "../../assets/images/codex.svg";
 import { AgentsActivity } from "./agents-activity";
 import * as messageStreamReturnStateModule from "./message-stream/message-stream-return-state";
+import * as archiveReviewScrollStateModule from "./session-pane/archive-review-scroll-state";
 import * as terminalViewStateModule from "../../shared/terminal/terminal-view-state";
 import { clearSessionToolTabsCacheForTest } from "./use-session-tool-tabs";
 import { clearSessionWorkspaceCacheForTest } from "./session-workspace/use-session-workspace-cache";
@@ -2821,9 +2822,19 @@ describe("AgentsActivity", () => {
       messageStreamReturnStateModule,
       "clearMessageStreamReturnState",
     );
+    const clearArchiveReviewScrollStateSpy = vi.spyOn(
+      archiveReviewScrollStateModule,
+      "clearArchiveReviewScrollState",
+    );
     const clearTerminalViewStateSpy = vi.spyOn(
       terminalViewStateModule,
       "clearTerminalViewState",
+    );
+    const preDeleteArchiveWriter =
+      archiveReviewScrollStateModule.createArchiveReviewScrollWriter(701);
+    archiveReviewScrollStateModule.writeArchiveReviewScrollOffset(
+      preDeleteArchiveWriter,
+      220,
     );
     listAgentSessionsMock
       .mockResolvedValueOnce({
@@ -2906,10 +2917,21 @@ describe("AgentsActivity", () => {
         deleteWorktree: false,
       }),
     );
-    // 删除成功后应清除该 session 的输入草稿、消息流与终端视口缓存（ADR 0006：id 复用必须清理）。
+    // 删除成功后应清除该 session 的输入草稿、消息流、归档回看与终端视口缓存（ADR 0006：id 复用必须清理）。
     expect(clearComposerDraftSpy).toHaveBeenCalledWith(701);
     expect(clearMessageStreamReturnStateSpy).toHaveBeenCalledWith(701);
+    expect(clearArchiveReviewScrollStateSpy).toHaveBeenCalledWith(701);
     expect(clearTerminalViewStateSpy).toHaveBeenCalledWith("agent-tui:1:701");
+    expect(
+      archiveReviewScrollStateModule.readArchiveReviewScrollOffset(701),
+    ).toBeNull();
+    archiveReviewScrollStateModule.writeArchiveReviewScrollOffset(
+      preDeleteArchiveWriter,
+      220,
+    );
+    expect(
+      archiveReviewScrollStateModule.readArchiveReviewScrollOffset(701),
+    ).toBeNull();
     expect(await screen.findByText("No sessions.")).toBeInTheDocument();
     expect(
       screen.queryByRole("tab", { name: "Session" }),

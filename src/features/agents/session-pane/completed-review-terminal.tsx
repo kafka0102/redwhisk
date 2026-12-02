@@ -121,8 +121,10 @@ function CompletedReviewTerminalSession({
       ) : null}
       <TerminalSurface
         ariaLabel={t("agentsFeature.completedReviewTerminal")}
+        scrollToBottomOnReturn={false}
         transport={transport}
         transportKey={`completed-review:${projectId}:${sessionId}`}
+        viewStateKey={`completed-review:${projectId}:${sessionId}`}
       />
     </div>
   );
