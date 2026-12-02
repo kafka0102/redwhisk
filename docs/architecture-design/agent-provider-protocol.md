@@ -98,11 +98,15 @@ DeepSeek Harness 走 ACP，不走 SDK，也不启动 `dsh web`。
 
 ### Antigravity
 
-Antigravity 支持 `json`（`agy acp`，ACP 长驻进程）与 `tui`（交互式 `agy` CLI），默认 `json`，见 [ADR-0063](../adr/0063-antigravity-cli-and-acp-json-mode.md)。
+Antigravity 支持 `json`（`agy acp`，ACP 长驻进程）与 `tui`（交互式 `agy` CLI），默认 `json`，见 [ADR-0063](../adr/0063-antigravity-cli-and-acp-json-mode.md) 与 [ADR-0066](../adr/0066-antigravity-acp-subagent-output-source.md)。
 
 - 进程为长驻 `agy acp`（`dangerous` 或 `full-access` 追加 `--dangerously-skip-permissions`），`cwd` 经 `fs::canonicalize` 规范化以与 TUI 共享会话存储。
 - 权限走 ACP 反向请求，复用 `src-tauri/src/agent/acp_permission.rs`，未知反向请求回 JSON-RPC error（`-32601`）。
 - 启动前模型目录由 `antigravity_config` 读取 `~/.gemini/antigravity-cli/settings.json` 并回退内置目录；活跃结构化会话优先取 ACP 实时目录，并支持会话内切换模型、推理强度（`thought_level`）与协作模式。
+- **本机只读发现**：仅在活跃 Turn 或仍有运行中子智能体期间以只读方式（`SQLITE_OPEN_READ_ONLY` + `busy_timeout(200ms)`）轮询 `<config_home>/.gemini/antigravity-cli/conversation_summaries.db`（`config_home` 缺失时回退 `HOME` / `USERPROFILE`），用 `WITH RECURSIVE` 沿 `parent_conversation_id` 发现全部子孙与 `swarm` worker，并解析父 `<cli_dir>/brain/<parent_id>/.system_generated/logs/transcript.jsonl` 关联角色；空闲且无活跃子智能体时阻塞休眠（零轮询）。
+- **同进程订阅**：对新发现子会话在释放 `SessionState` 锁后，于同一 `agy acp` 传输上调用一次 `session/load`（15 秒超时，失败回退 `session/resume`）回放并实时订阅子流，单会话句柄生命周期内不重复 `session/load`。
+- **状态隔离与命名**：`AntigravityStreamMapper` / `apply_catalog_notification` 按 `params.sessionId` 隔离主/子会话，子流带 `subagent_id` 进入时间轴并屏蔽子会话 `usage_update`、`session_info_update`、`user_message_chunk`、`available_commands_update` 与 `config_option_update` / `current_mode_update`；`invoke_subagent` 映射为 `ToolCallDetail::CollabAgent`，展示名优先 `Role` → DB `title` → `TypeName` → `agent_name` → 前端「子智能体 N」。
+- **取消与续接基线**：`cancel_turn` 在父或子活跃时向对应活跃会话发 `session/cancel` 并收口花名册（含已取消活跃子智能体 2 秒防抖与 `TurnCanceled` 收尾）；续接旧会话（`resume_session_id` 非空）时以启动时刻已处于 `IDLE` / `killed` 的历史子会话作为 `preexisting_idle` 基线跳过回填，仅在其后续重新唤醒时走 `session/resume` 接入实时流。
 
 ## 生命周期规则
 
