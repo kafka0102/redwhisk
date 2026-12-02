@@ -19,11 +19,13 @@ fn state_with(server_request_handler: Option<ServerRequestHandler>) -> Transport
 fn dispatch_classifies_response_request_and_notification() {
     let state = state_with(None);
     let (tx, rx) = mpsc::channel();
-    state
-        .pending
-        .lock()
-        .unwrap()
-        .insert(7, PendingRequest { sender: Some(tx) });
+    state.pending.lock().unwrap().insert(
+        7,
+        PendingRequest {
+            sender: Some(tx),
+            on_success: None,
+        },
+    );
 
     dispatch_message(
         &state,
@@ -105,4 +107,62 @@ fn dispatch_notification_forwards_method_and_params() {
     assert_eq!(guard.len(), 1);
     assert_eq!(guard[0].0, "session/update");
     assert_eq!(guard[0].1["sessionId"], "s-1");
+}
+
+#[test]
+fn dispatch_response_runs_on_success_before_send_with_pending_unlocked_and_skips_on_error() {
+    let state = Arc::new(state_with(None));
+    let (ok_tx, ok_rx) = mpsc::channel();
+    let ok_rx = Arc::new(Mutex::new(ok_rx));
+    let ok_rx_cb = Arc::clone(&ok_rx);
+    let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+    let order_cb = Arc::clone(&order);
+    let state_cb = Arc::clone(&state);
+    state.pending.lock().unwrap().insert(
+        11,
+        PendingRequest {
+            sender: Some(ok_tx),
+            on_success: Some(Box::new(move |val| {
+                assert_eq!(val["status"], "queued");
+                // 验证调用回调前已释放 pending 锁，且尚未发送到 rx。
+                assert!(state_cb.pending.try_lock().is_ok());
+                assert!(matches!(
+                    ok_rx_cb.lock().unwrap().try_recv(),
+                    Err(mpsc::TryRecvError::Empty)
+                ));
+                order_cb.lock().unwrap().push("on_success");
+            })),
+        },
+    );
+    dispatch_message(
+        &state,
+        json!({"jsonrpc": "2.0", "id": 11, "result": {"status": "queued"}}),
+    );
+    assert_eq!(order.lock().unwrap().as_slice(), ["on_success"]);
+    assert_eq!(
+        ok_rx.lock().unwrap().recv().unwrap().unwrap()["status"],
+        "queued"
+    );
+
+    let (err_tx, err_rx) = mpsc::channel();
+    let err_called = Arc::new(Mutex::new(false));
+    let err_called_cb = Arc::clone(&err_called);
+    state.pending.lock().unwrap().insert(
+        12,
+        PendingRequest {
+            sender: Some(err_tx),
+            on_success: Some(Box::new(move |_| {
+                *err_called_cb.lock().unwrap() = true;
+            })),
+        },
+    );
+    dispatch_message(
+        &state,
+        json!({"jsonrpc": "2.0", "id": 12, "error": {"code": -32000, "message": "boom"}}),
+    );
+    assert!(!*err_called.lock().unwrap());
+    assert!(matches!(
+        err_rx.recv().unwrap(),
+        Err(GrokStreamingError::ServerError { ref message }) if message == "boom"
+    ));
 }

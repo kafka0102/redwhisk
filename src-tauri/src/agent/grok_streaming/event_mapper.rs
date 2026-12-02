@@ -26,11 +26,17 @@ use crate::agent::grok_streaming::tool_detail::{
 use crate::agent::grok_streaming::usage::GrokUsageLedger;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem, ToolCallStatus};
 
+#[path = "event_mapper_parse.rs"]
+mod parse;
 #[path = "event_mapper_subagent.rs"]
 mod subagent;
 
+pub(crate) use parse::{content_text, turn_id_from_params};
+use parse::{non_empty, string_field, tool_status};
+
 pub const METHOD_SESSION_UPDATE: &str = "session/update";
 pub const METHOD_SESSION_NOTIFICATION: &str = "_x.ai/session_notification";
+const METHOD_SESSION_INTERJECTION: &str = "_x.ai/session/interjection";
 
 /// 一轮 turn 的事件归一状态机。
 pub(crate) struct GrokStreamMapper {
@@ -52,6 +58,7 @@ pub(crate) struct GrokStreamMapper {
     /// 子会话正文 / 推理按 `child_session_id` 分开累积，避免并进父缓冲。
     child_assistant_text: HashMap<String, Arc<str>>,
     child_reasoning_text: HashMap<String, Arc<str>>,
+    steer_segment: u64,
     message_index: usize,
     /// 每个 toolCallId 跨更新累积的状态（工具名 + 最近一次完整入参 / locations）。
     tool_calls: HashMap<String, ToolCallState>,
@@ -95,6 +102,7 @@ impl GrokStreamMapper {
             reasoning_text: Arc::from(""),
             child_assistant_text: HashMap::new(),
             child_reasoning_text: HashMap::new(),
+            steer_segment: 0,
             message_index: 0,
             tool_calls: HashMap::new(),
             child_session_ids: subagent::new_child_ids(),
@@ -115,8 +123,17 @@ impl GrokStreamMapper {
         self.reasoning_text = Arc::from("");
         self.child_assistant_text.clear();
         self.child_reasoning_text.clear();
+        self.steer_segment = 0;
         self.message_index = 0;
         self.tool_calls.clear();
+    }
+
+    /// 运行中插入成功：推进分段序号并清空前段流式缓冲，保留当前 Turn 状态。
+    pub fn on_steer(&mut self) -> Option<String> {
+        self.steer_segment = self.steer_segment.saturating_add(1);
+        self.assistant_text = Arc::from("");
+        self.reasoning_text = Arc::from("");
+        self.turn_id.clone()
     }
 
     /// 是否有一轮正在运行（用于判断取消是否可中断）。
@@ -124,8 +141,23 @@ impl GrokStreamMapper {
         !self.turn_finalized && self.turn_id.is_some()
     }
 
+    /// 用户是否已主动取消当前或刚结束的 Turn。
+    pub fn is_user_canceled(&self) -> bool {
+        self.user_canceled
+    }
+
+    #[cfg(test)]
+    pub(crate) fn steer_segment(&self) -> u64 {
+        self.steer_segment
+    }
+
     /// 归一一条服务端通知。
     pub fn on_notification(&mut self, method: &str, params: &Value) -> Vec<AgentStreamEvent> {
+        // 客户端已在 `_x.ai/interject` 成功后立即发出原始 `UserMessage`，
+        // 忽略服务端回传的 `_x.ai/session/interjection` 避免重复或带附件后缀覆盖展示文本。
+        if method == METHOD_SESSION_INTERJECTION {
+            return Vec::new();
+        }
         self.note_subagent_spawned(params);
         // 子会话和父会话共用这一条 stdio。正文 / 工具必须进时间线并挂上
         // `subagent_id`，但不能写进父助手缓冲，也不能重开父 turn。
@@ -273,6 +305,11 @@ impl GrokStreamMapper {
                     let text = self.append_assistant_text(subagent_id.as_deref(), &delta);
                     let message_id = match subagent_id.as_deref() {
                         Some(child_session_id) => format!("grok-msg-{child_session_id}"),
+                        None if self.steer_segment > 0 => format!(
+                            "grok-msg-{}-s{}",
+                            self.turn_id.as_deref().unwrap_or("turn"),
+                            self.steer_segment
+                        ),
                         None => format!("grok-msg-{}", self.turn_id.as_deref().unwrap_or("turn")),
                     };
                     events.push(self.timeline(AgentTimelineItem::AssistantMessage {
@@ -404,73 +441,6 @@ impl GrokStreamMapper {
             seq: 0,
             timestamp: 0,
         }
-    }
-}
-
-/// 从通知 params 解析服务端 prompt id（`_meta.promptId` 优先，其次队列 `runningPromptId`）。
-pub(crate) fn turn_id_from_params(params: &Value) -> Option<String> {
-    params
-        .get("_meta")
-        .and_then(|meta| meta.get("promptId"))
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .or_else(|| {
-            params
-                .get("runningPromptId")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-        })
-        .map(str::to_string)
-}
-
-/// ACP chunk 的文本载荷（`content.text` 为主，兼容字符串 / 数组 / 直接 `text`）。
-pub(crate) fn content_text(update: &Value) -> Option<String> {
-    let content = update.get("content").unwrap_or(&Value::Null);
-    if let Some(text) = content.as_str() {
-        return non_empty(text);
-    }
-    if let Some(text) = content.get("text").and_then(Value::as_str) {
-        return non_empty(text);
-    }
-    if let Some(blocks) = content.as_array() {
-        let joined: String = blocks
-            .iter()
-            .filter_map(|block| {
-                block.get("text").and_then(Value::as_str).or_else(|| {
-                    block
-                        .get("content")
-                        .and_then(|c| c.get("text"))
-                        .and_then(Value::as_str)
-                })
-            })
-            .collect();
-        return non_empty(&joined);
-    }
-    update
-        .get("text")
-        .and_then(Value::as_str)
-        .and_then(non_empty)
-}
-
-fn tool_status(status: Option<&str>) -> ToolCallStatus {
-    match status {
-        Some("completed") => ToolCallStatus::Completed,
-        Some("failed") | Some("error") => ToolCallStatus::Failed,
-        Some("cancelled") | Some("canceled") => ToolCallStatus::Canceled,
-        // tool_call（Pending）与 tool_call_update（in_progress）都视为运行中。
-        _ => ToolCallStatus::Running,
-    }
-}
-
-fn string_field(value: &Value, key: &str) -> Option<String> {
-    value.get(key).and_then(Value::as_str).map(str::to_string)
-}
-
-fn non_empty(text: &str) -> Option<String> {
-    if text.is_empty() {
-        None
-    } else {
-        Some(text.to_string())
     }
 }
 

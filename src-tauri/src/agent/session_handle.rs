@@ -79,8 +79,8 @@ pub trait AgentSessionHandle: Send + Sync {
     /// 把用户消息插入正在运行的 Turn。
     ///
     /// 默认不支持：返回 `NoSteerableTurn`，调用方改为新开一轮。
-    /// Codex 在有活跃用户 Turn 时真正插入；没有可插入的 Turn 时同样返回
-    /// `NoSteerableTurn`。方法不存在或其它协议错误返回 `SteerRejected`。
+    /// Codex、Antigravity 与 Grok 在有活跃用户 Turn 时真正插入；没有可插入的 Turn
+    /// 时同样返回 `NoSteerableTurn`。方法不存在或其它协议错误返回 `SteerRejected`。
     fn steer_turn(
         &self,
         text: String,

@@ -52,8 +52,12 @@ fn assert_auto_allow(dangerous: bool, mode_id: Option<&str>) {
         "--always-approve 会话必须直接回一次性允许"
     );
     assert!(
-        events.lock().expect("event log").is_empty(),
-        "自动放行不得发权限卡：{:?}",
+        events
+            .lock()
+            .expect("event log")
+            .iter()
+            .all(|event| !matches!(event, AgentStreamEvent::PermissionRequested { .. })),
+        "auto-allow must not emit permission card: {:?}",
         events.lock().expect("event log")
     );
     handle.shutdown();

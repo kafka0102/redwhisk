@@ -12,7 +12,6 @@
 //! - 进程一轮结束后不退出，由 `shutdown` 显式关闭。
 
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
@@ -23,6 +22,9 @@ use crate::agent::grok_streaming::models::{
     emit_model_changed, mark_active_model, open_grok_session, send_set_model_request,
 };
 use crate::agent::grok_streaming::permission::{self, PermissionLedger};
+use crate::agent::grok_streaming::steer::{
+    emit, emit_all, now_ms, steer_active_turn, timeline_event,
+};
 use crate::agent::grok_streaming::transport::{
     GrokStreamingError, GrokStreamingTransport, CLIENT_INITIATED_CLOSE_REASON,
 };
@@ -60,19 +62,19 @@ pub struct GrokSessionConfig {
     pub resume_session_id: Option<String>,
 }
 
-struct SessionState {
-    session_id: Option<String>,
+pub(super) struct SessionState {
+    pub(super) session_id: Option<String>,
     available_models: Vec<AgentModel>,
-    mapper: GrokStreamMapper,
+    pub(super) mapper: GrokStreamMapper,
 }
 
 /// 单个 Grok 结构化会话句柄：持有一个长驻 `grok agent stdio` 子进程。
 pub struct GrokSessionHandle {
     transport: Mutex<Option<GrokStreamingTransport>>,
-    state: Arc<Mutex<SessionState>>,
+    pub(super) state: Arc<Mutex<SessionState>>,
     /// 反向请求挂起表。等用户决策时会阻塞传输层读线程，故独立于 `state` 锁。
     permissions: Arc<PermissionLedger>,
-    config: GrokSessionConfig,
+    pub(super) config: GrokSessionConfig,
 }
 
 impl GrokSessionHandle {
@@ -120,9 +122,8 @@ impl GrokSessionHandle {
 
         watch_process_exit(&transport, Arc::clone(&state), config.clone());
 
-        config.broadcaster.emit_stream_event(
-            config.project_id,
-            config.session_id,
+        emit(
+            &config,
             AgentStreamEvent::ThreadStarted {
                 thread_id: session_id,
             },
@@ -163,9 +164,8 @@ impl GrokSessionHandle {
                 .map_err(|_| GrokStreamingError::Protocol("session 锁中毒".into()))?;
             state.mapper.begin_turn(local_turn_id.clone());
         }
-        self.config.broadcaster.emit_stream_event(
-            self.config.project_id,
-            self.config.session_id,
+        emit(
+            &self.config,
             timeline_event(
                 Some(local_turn_id.clone()),
                 AgentTimelineItem::UserMessage {
@@ -219,11 +219,7 @@ impl GrokSessionHandle {
         if let Some(session_id) = session_id {
             transport.notify(SESSION_CANCEL_METHOD, json!({ "sessionId": session_id }))?;
         }
-        self.config.broadcaster.emit_stream_event(
-            self.config.project_id,
-            self.config.session_id,
-            event,
-        );
+        emit(&self.config, event);
         Ok(())
     }
 
@@ -247,7 +243,7 @@ impl GrokSessionHandle {
             .unregister_session(self.config.session_id);
     }
 
-    fn current_transport(&self) -> Result<GrokStreamingTransport, GrokStreamingError> {
+    pub(super) fn current_transport(&self) -> Result<GrokStreamingTransport, GrokStreamingError> {
         let transport = self
             .transport
             .lock()
@@ -268,6 +264,14 @@ impl AgentSessionHandle for GrokSessionHandle {
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), AgentSessionError> {
         GrokSessionHandle::send_message(self, text, attachments).map_err(AgentSessionError::from)
+    }
+
+    fn steer_turn(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+    ) -> Result<(), AgentSessionError> {
+        steer_active_turn(self, text, attachments)
     }
 
     fn cancel_turn(&self) -> Result<(), AgentSessionError> {
@@ -382,9 +386,7 @@ fn watch_process_exit(
             .ok()
             .and_then(|mut guard| guard.mapper.on_process_exit(error));
         if let Some(event) = event {
-            config
-                .broadcaster
-                .emit_stream_event(config.project_id, config.session_id, event);
+            emit(&config, event);
         }
     });
 }
@@ -400,14 +402,6 @@ fn handle_notification(
         Err(_) => return,
     };
     emit_all(config, events);
-}
-
-fn emit_all(config: &GrokSessionConfig, events: Vec<AgentStreamEvent>) {
-    for event in events {
-        config
-            .broadcaster
-            .emit_stream_event(config.project_id, config.session_id, event);
-    }
 }
 
 /// 规范化工作目录（Grok 会话落盘 key 取物理路径；符号链接字面路径会导致
@@ -446,22 +440,6 @@ fn append_stderr_tail(message: String, stderr_tail: &str) -> String {
     }
 }
 
-fn timeline_event(turn_id: Option<String>, item: AgentTimelineItem) -> AgentStreamEvent {
-    AgentStreamEvent::Timeline {
-        item,
-        turn_id,
-        seq: 0,
-        timestamp: now_ms(),
-    }
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 #[cfg(test)]
 #[path = "session_test_support.rs"]
 pub(crate) mod session_test_support;
@@ -481,3 +459,11 @@ mod failure_tests;
 #[cfg(test)]
 #[path = "session_permission_tests.rs"]
 mod permission_tests;
+
+#[cfg(test)]
+#[path = "session_steer_tests.rs"]
+mod steer_tests;
+
+#[cfg(test)]
+#[path = "session_steer_cancel_race_tests.rs"]
+mod steer_cancel_race_tests;

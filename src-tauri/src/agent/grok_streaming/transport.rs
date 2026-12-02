@@ -11,7 +11,7 @@
 //! PATH / spawn 复用 [`crate::agent::provider_spawn`]（唯一来源 `command_detector`）。
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::mpsc;
@@ -65,8 +65,11 @@ pub type NotificationHandler = Arc<dyn Fn(&str, &Value) + Send + Sync>;
 pub type ServerRequestHandler =
     Arc<dyn Fn(&Value, &str, &Value) -> Result<Value, GrokStreamingError> + Send + Sync>;
 
+type OnSuccessCallback = Box<dyn FnOnce(&Value) + Send>;
+
 struct PendingRequest {
     sender: Option<mpsc::Sender<Result<Value, GrokStreamingError>>>,
+    on_success: Option<OnSuccessCallback>,
 }
 
 struct TransportState {
@@ -201,11 +204,39 @@ impl GrokStreamingTransport {
         self.request_with_timeout(method, params, DEFAULT_REQUEST_TIMEOUT_MS)
     }
 
+    /// 发送 JSON-RPC 请求并在读线程分发成功响应前同步执行 `on_success`。
+    ///
+    /// `on_success` 在 `spawn_stdout_reader` 线程、读取下一行 stdout 之前执行，
+    /// 保证先于同一批到来的后续通知更新调用方状态。
+    pub fn request_with_on_success(
+        &self,
+        method: &str,
+        params: Value,
+        on_success: impl FnOnce(&Value) + Send + 'static,
+    ) -> Result<Value, GrokStreamingError> {
+        self.request_inner(
+            method,
+            params,
+            DEFAULT_REQUEST_TIMEOUT_MS,
+            Some(Box::new(on_success)),
+        )
+    }
+
     pub fn request_with_timeout(
         &self,
         method: &str,
         params: Value,
         timeout_ms: u64,
+    ) -> Result<Value, GrokStreamingError> {
+        self.request_inner(method, params, timeout_ms, None)
+    }
+
+    fn request_inner(
+        &self,
+        method: &str,
+        params: Value,
+        timeout_ms: u64,
+        on_success: Option<OnSuccessCallback>,
     ) -> Result<Value, GrokStreamingError> {
         if let Ok(closed) = self.state.closed.lock() {
             if let Some(message) = closed.as_ref() {
@@ -224,10 +255,19 @@ impl GrokStreamingTransport {
                 .pending
                 .lock()
                 .map_err(|_| GrokStreamingError::Protocol("pending 锁中毒".into()))?;
-            pending.insert(id, PendingRequest { sender: Some(tx) });
+            pending.insert(
+                id,
+                PendingRequest {
+                    sender: Some(tx),
+                    on_success,
+                },
+            );
         }
 
-        self.write_line(&payload)?;
+        if let Err(error) = self.write_line(&payload) {
+            self.remove_pending(id);
+            return Err(error);
+        }
 
         match rx.recv_timeout(std::time::Duration::from_millis(timeout_ms)) {
             Ok(result) => result,
@@ -382,103 +422,10 @@ fn spawn_stderr_reader(stderr: ChildStderr, state: Arc<TransportState>) {
     });
 }
 
-fn dispatch_message(state: &TransportState, value: Value) {
-    // 带 `id` + `method` 的是 server→client 反向请求（如 session/request_permission），
-    // 必须回复，否则 agent 会一直等它。
-    if let (Some(rpc_id), Some(method)) = (
-        jsonrpc_id(&value),
-        value.get("method").and_then(Value::as_str),
-    ) {
-        dispatch_server_request(state, rpc_id, method, &value);
-        return;
-    }
-    match value.get("id").and_then(Value::as_i64) {
-        Some(id) => dispatch_response(state, id, value),
-        None => {
-            if let Some(method) = value.get("method").and_then(Value::as_str) {
-                dispatch_notification(state, method, &value);
-            }
-        }
-    }
-}
+#[path = "transport_dispatch.rs"]
+mod dispatch;
 
-fn jsonrpc_id(value: &Value) -> Option<Value> {
-    let id = value.get("id")?;
-    (id.is_number() || id.is_string()).then(|| id.clone())
-}
-
-fn dispatch_server_request(state: &TransportState, id: Value, method: &str, value: &Value) {
-    let params = value.get("params").cloned().unwrap_or(Value::Null);
-    let handler = state
-        .server_request_handler
-        .lock()
-        .ok()
-        .and_then(|guard| guard.clone());
-    let payload = match handler {
-        Some(handler) => match handler(&id, method, &params) {
-            Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-            Err(error) => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": { "code": -32603, "message": error.to_string() }
-            }),
-        },
-        None => json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "error": { "code": -32601, "message": format!("unhandled ACP request: {method}") }
-        }),
-    };
-    // 写失败（stdin 已关闭）不致命：等待方由 EOF 收尾。
-    let _ = write_state_line(state, &payload);
-}
-
-fn write_state_line(state: &TransportState, value: &Value) -> Result<(), GrokStreamingError> {
-    let mut line = serde_json::to_string(value)?;
-    line.push('\n');
-    let mut stdin_guard = state
-        .stdin
-        .lock()
-        .map_err(|_| GrokStreamingError::Protocol("stdin 锁中毒".into()))?;
-    let stdin = stdin_guard
-        .as_mut()
-        .ok_or_else(|| GrokStreamingError::Closed("grok agent stdio stdin 已关闭".into()))?;
-    stdin.write_all(line.as_bytes())?;
-    stdin.flush()?;
-    Ok(())
-}
-
-fn dispatch_response(state: &TransportState, id: i64, value: Value) {
-    let mut pending = match state.pending.lock() {
-        Ok(guard) => guard,
-        Err(_) => return,
-    };
-    let Some(mut entry) = pending.remove(&id) else {
-        return;
-    };
-    let result = if let Some(error) = value.get("error") {
-        let message = error
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or("Unknown error")
-            .to_string();
-        Err(GrokStreamingError::ServerError { message })
-    } else {
-        Ok(value.get("result").cloned().unwrap_or(Value::Null))
-    };
-    if let Some(sender) = entry.sender.take() {
-        let _ = sender.send(result);
-    }
-}
-
-fn dispatch_notification(state: &TransportState, method: &str, value: &Value) {
-    let params = value.get("params").cloned().unwrap_or(Value::Null);
-    if let Ok(guard) = state.notification_handler.lock() {
-        if let Some(handler) = guard.as_ref() {
-            handler(method, &params);
-        }
-    }
-}
+use dispatch::{dispatch_message, write_state_line};
 
 #[cfg(test)]
 #[path = "transport_tests.rs"]

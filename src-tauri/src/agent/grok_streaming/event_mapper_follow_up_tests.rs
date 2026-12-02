@@ -103,3 +103,117 @@ fn prompt_result_then_follow_up_stream_closes_on_later_turn_notification() {
     );
     assert!(again.is_empty(), "同一续写 prompt 不得再记一次用量");
 }
+
+#[test]
+fn on_steer_increments_segment_clears_buffers_and_isolates_message_ids() {
+    let mut mapper = GrokStreamMapper::new();
+    mapper.begin_turn("local-1".into());
+    mapper.on_notification(
+        "session/update",
+        &json!({"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"t1"}},"_meta":prompt_meta("p-1")}),
+    );
+    mapper.on_notification(
+        "session/update",
+        &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"seg0"}},"_meta":prompt_meta("p-1")}),
+    );
+
+    assert_eq!(mapper.on_steer().as_deref(), Some("p-1"));
+    assert!(mapper.assistant_text.is_empty());
+    assert!(mapper.reasoning_text.is_empty());
+
+    let after_steer_thought = mapper.on_notification(
+        "session/update",
+        &json!({"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"t2"}},"_meta":prompt_meta("p-1")}),
+    );
+    assert!(matches!(
+        after_steer_thought.as_slice(),
+        [AgentStreamEvent::Timeline {
+            item: AgentTimelineItem::Reasoning { text, .. },
+            ..
+        }] if text == "t2"
+    ));
+
+    let after_steer_msg = mapper.on_notification(
+        "session/update",
+        &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"seg1"}},"_meta":prompt_meta("p-1")}),
+    );
+    let after_steer_msg = {
+        let _ = after_steer_msg;
+        mapper.on_notification(
+            "session/update",
+            &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"-cont"}},"_meta":prompt_meta("p-1")}),
+        )
+    };
+    match after_steer_msg.as_slice() {
+        [AgentStreamEvent::Timeline {
+            item:
+                AgentTimelineItem::AssistantMessage {
+                    text,
+                    message_id,
+                    subagent_id: None,
+                },
+            ..
+        }] => {
+            assert_eq!(text, "seg1-cont");
+            assert_eq!(message_id.as_deref(), Some("grok-msg-p-1-s1"));
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+
+    assert_eq!(mapper.on_steer().as_deref(), Some("p-1"));
+    let second_steer_msg = mapper.on_notification(
+        "session/update",
+        &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"seg2"}},"_meta":prompt_meta("p-1")}),
+    );
+    match second_steer_msg.as_slice() {
+        [AgentStreamEvent::Timeline {
+            item:
+                AgentTimelineItem::AssistantMessage {
+                    text,
+                    message_id,
+                    subagent_id: None,
+                },
+            ..
+        }] => {
+            assert_eq!(text, "seg2");
+            assert_eq!(message_id.as_deref(), Some("grok-msg-p-1-s2"));
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+
+    // 新轮次必须重置分段序号。
+    mapper.begin_turn("local-2".into());
+    let next_turn = mapper.on_notification(
+        "session/update",
+        &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"fresh"}}}),
+    );
+    assert!(matches!(
+        next_turn.as_slice(),
+        [
+            AgentStreamEvent::TurnStarted { .. },
+            AgentStreamEvent::Timeline {
+                item: AgentTimelineItem::AssistantMessage {
+                    text,
+                    message_id: Some(id),
+                    ..
+                },
+                ..
+            }
+        ] if text == "fresh" && id == "grok-msg-local-2"
+    ));
+}
+
+#[test]
+fn interjection_notification_is_ignored_without_emitting_turn_started_or_user_message() {
+    let mut mapper = GrokStreamMapper::new();
+    mapper.begin_turn("local-1".into());
+    let events = mapper.on_notification(
+        "_x.ai/session/interjection",
+        &json!({
+            "sessionId": "s-1",
+            "interjectionId": "grok-interject-1",
+            "text": "steer text"
+        }),
+    );
+    assert!(events.is_empty(), "expected empty events, got {events:?}");
+}

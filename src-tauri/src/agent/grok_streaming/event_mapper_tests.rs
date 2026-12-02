@@ -447,6 +447,10 @@ fn prompt_complete_and_unmapped_notifications_never_finalize_or_start_turn() {
             "_x.ai/session_notification",
             json!({"update":{"sessionUpdate":"hook_execution","event_name":"session_start","runs":[]}}),
         ),
+        (
+            "_x.ai/session/interjection",
+            json!({"sessionId":"s-1","interjectionId":"i-1","text":"steer echo"}),
+        ),
     ] {
         assert!(
             mapper.on_notification(method, &params).is_empty(),
