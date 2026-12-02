@@ -18,6 +18,7 @@ bash scripts/check-rust-event-emit.sh
 bash scripts/check-migration-schema.sh --cached
 bash scripts/check-rust-file-size.sh
 bash scripts/check-frontend-file-size.sh
+node scripts/check-test-case-deletions.mjs --cached
 
 staged="$(git diff --cached --name-only --diff-filter=ACMR)"
 if printf "%s\n" "$staged" | grep -Eq "^(AGENTS\.md|CONTEXT\.md|docs/.*\.md)$"; then

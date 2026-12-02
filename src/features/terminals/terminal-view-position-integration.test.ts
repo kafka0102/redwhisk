@@ -442,4 +442,148 @@ describe("Session 内嵌终端跨切换位置保持", () => {
     surface.pipeline.handleOutput({ sequence: 99, data: "eA==" });
     expect(terminal.write).toHaveBeenCalledTimes(writesWhileHidden);
   });
+
+  it("视口未漂移时不冗余调用 scrollToLine，漂移时恢复且不超 baseY", async () => {
+    const terminal = createFakeTerminal();
+    const surface = createTerminalSurface(
+      createTransport(LIVE_SEQUENCE),
+      terminal,
+      { isTurnRunning: false },
+    );
+
+    await surface.show();
+    terminal.viewportY = USER_VIEWPORT_Y;
+    await surface.hide();
+
+    // 未漂移：不冗余调 scrollToLine
+    await surface.show();
+    expect(terminal.scrollToLine).not.toHaveBeenCalled();
+    expect(terminal.viewportY).toBe(USER_VIEWPORT_Y);
+
+    // 模拟隐藏期间 viewport 漂移到 0
+    await surface.hide();
+    terminal.viewportY = 0;
+    await surface.show();
+    expect(terminal.scrollToLine).toHaveBeenCalledTimes(1);
+    expect(terminal.scrollToLine).toHaveBeenCalledWith(USER_VIEWPORT_Y);
+    expect(terminal.viewportY).toBe(USER_VIEWPORT_Y);
+  });
+
+  it("离开时在运行、返回时已结束仍滚到底部", async () => {
+    let isTurnRunning = true;
+    let sequence = LIVE_SEQUENCE;
+    const terminal = createFakeTerminal();
+    const transport = createTransport(sequence);
+    transport.restore = vi.fn(async () => ({
+      sequence,
+      chunks: [],
+      isComplete: true,
+      isActive: true,
+    }));
+    const handlers = createTerminalSurfaceLiveHandlers({
+      clearStatusMessage: vi.fn(),
+      setInputSuppressed: vi.fn(),
+      showStatusMessage: vi.fn(),
+      t: ((key: string) => key) as unknown as TFunction,
+      terminal: terminal as unknown as Terminal,
+      transportKey: VIEW_KEY,
+    });
+    const pipeline = new TerminalLivePipeline(transport, handlers, {
+      readTurnRunning: () => isTurnRunning,
+    });
+
+    await pipeline.becomeVisible();
+    terminal.viewportY = USER_VIEWPORT_Y;
+    persistMeasuredTerminalViewport({
+      viewKey: VIEW_KEY,
+      sequence: pipeline.getLatestSequence(),
+      reportedViewportY: terminal.viewportY,
+      hostWidth: 800,
+      hostHeight: 400,
+      wasTurnRunning: isTurnRunning,
+    });
+    await pipeline.becomeHidden();
+
+    // 隐藏期间 Turn 结束
+    isTurnRunning = false;
+    sequence = NEW_SEQUENCE;
+    await pipeline.becomeVisible();
+
+    expect(terminal.viewportY).toBe(BASE_Y);
+    expect(peekTerminalViewState(VIEW_KEY)?.wasTurnRunning).toBe(false);
+  });
+
+  it("非活跃终端重复返回时不重放历史且保持视口", async () => {
+    const terminal = createFakeTerminal();
+    const transport: TerminalTransport = {
+      readSnapshot: vi.fn(async () => ({
+        snapshot: HISTORY,
+        isActive: false,
+      })),
+      resize: vi.fn(async () => undefined),
+      restore: vi.fn(async () => ({
+        sequence: 0,
+        chunks: [],
+        isComplete: true,
+        isActive: false,
+      })),
+      setLiveSubscription: vi.fn(async () => undefined),
+      subscribeOutput: vi.fn(async () => () => undefined),
+      write: vi.fn(async () => undefined),
+    };
+    const surface = createTerminalSurface(transport, terminal, {
+      isTurnRunning: false,
+    });
+
+    await surface.show();
+    expect(transport.readSnapshot).toHaveBeenCalledTimes(1);
+    expect(terminal.reset).toHaveBeenCalledTimes(1);
+
+    terminal.viewportY = USER_VIEWPORT_Y;
+    await surface.hide();
+    await surface.show();
+
+    expect(transport.readSnapshot).toHaveBeenCalledTimes(1);
+    expect(terminal.reset).toHaveBeenCalledTimes(1);
+    expect(terminal.viewportY).toBe(USER_VIEWPORT_Y);
+  });
+
+  it("syncTerminalSurfaceSize 对相同行列跳过 resize，尺寸变化时才发送", () => {
+    const resize = vi.fn(async () => undefined);
+    const lastSentSizeRef = {
+      current: null as { rows: number; cols: number } | null,
+    };
+    let dimensions = { rows: 24, cols: 80 };
+    const fitAddon = {
+      fit: vi.fn(),
+      proposeDimensions: vi.fn(() => dimensions),
+    } as unknown as FitAddon;
+
+    const runSync = () =>
+      syncTerminalSurfaceSize({
+        host: { offsetWidth: 800, offsetHeight: 400 } as HTMLElement,
+        terminal: {} as Terminal,
+        fitAddon,
+        isStillMounted: () => true,
+        lastSentSizeRef,
+        showResizeError: vi.fn(),
+        resize,
+        t: ((key: string) => key) as unknown as TFunction,
+      });
+
+    runSync();
+    expect(resize).toHaveBeenCalledTimes(1);
+    expect(resize).toHaveBeenCalledWith(24, 80);
+
+    // 再次可见同尺寸：跳过 resize
+    runSync();
+    expect(resize).toHaveBeenCalledTimes(1);
+
+    // 尺寸真正变化：触发 resize 并更新记录
+    dimensions = { rows: 30, cols: 100 };
+    runSync();
+    expect(resize).toHaveBeenCalledTimes(2);
+    expect(resize).toHaveBeenLastCalledWith(30, 100);
+    expect(lastSentSizeRef.current).toEqual({ rows: 30, cols: 100 });
+  });
 });

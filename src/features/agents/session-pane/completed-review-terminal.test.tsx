@@ -7,6 +7,8 @@ import type { TerminalTransport } from "../../terminals/terminal-types";
 
 const terminalSurfaceMock = vi.hoisted(() => ({
   lastTransport: null as TerminalTransport | null,
+  lastScrollToBottomOnReturn: null as boolean | null | undefined,
+  lastViewStateKey: null as string | null | undefined,
 }));
 
 const commandMocks = vi.hoisted(() => ({
@@ -23,12 +25,18 @@ const commandMocks = vi.hoisted(() => ({
 vi.mock("../../terminals/terminal-surface", () => ({
   TerminalSurface: ({
     ariaLabel,
+    scrollToBottomOnReturn,
     transport,
+    viewStateKey,
   }: {
     ariaLabel: string;
+    scrollToBottomOnReturn?: boolean;
     transport: TerminalTransport;
+    viewStateKey?: string;
   }) => {
     terminalSurfaceMock.lastTransport = transport;
+    terminalSurfaceMock.lastScrollToBottomOnReturn = scrollToBottomOnReturn;
+    terminalSurfaceMock.lastViewStateKey = viewStateKey;
     return createElement("div", {
       "aria-label": ariaLabel,
       "data-testid": "completed-review-terminal-surface",
@@ -56,6 +64,8 @@ vi.mock("../agent-terminal-events", () => ({
 describe("CompletedReviewTerminal", () => {
   beforeEach(() => {
     terminalSurfaceMock.lastTransport = null;
+    terminalSurfaceMock.lastScrollToBottomOnReturn = null;
+    terminalSurfaceMock.lastViewStateKey = null;
     commandMocks.openCompletedReview.mockReset();
     commandMocks.readAgentSessionTerminal.mockReset();
     commandMocks.writeAgentSessionTerminal.mockReset();
@@ -88,6 +98,30 @@ describe("CompletedReviewTerminal", () => {
     expect(
       screen.queryByLabelText(/structured|消息流|message stream/i),
     ).not.toBeInTheDocument();
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+    expect(terminalSurfaceMock.lastViewStateKey).toBe("completed-review:3:9");
+  });
+
+  it("updates viewStateKey per projectId/sessionId and keeps scrollToBottomOnReturn=false", async () => {
+    const { rerender } = render(
+      <CompletedReviewTerminal projectId={3} sessionId={9} />,
+    );
+    await screen.findByTestId("completed-review-terminal-surface");
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+    expect(terminalSurfaceMock.lastViewStateKey).toBe("completed-review:3:9");
+
+    rerender(<CompletedReviewTerminal projectId={5} sessionId={17} />);
+    await waitFor(() => {
+      expect(commandMocks.openCompletedReview).toHaveBeenCalledWith({
+        projectId: 5,
+        sessionId: 17,
+      });
+    });
+    expect(
+      await screen.findByTestId("completed-review-terminal-surface"),
+    ).toBeInTheDocument();
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+    expect(terminalSurfaceMock.lastViewStateKey).toBe("completed-review:5:17");
   });
 
   it("forwards wheel and page keys, and drops letters, enter, and paste", async () => {

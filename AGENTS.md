@@ -16,7 +16,7 @@
 
 ### Issue tracker
 
-开发技能（`to-tickets` / `triage` / `to-spec` / `qa` / `wayfinder`）使用的 ticket 以本地 markdown 形式记录在仓库 `.scratch/` 下，不使用 GitHub。详见 `docs/agents/issue-tracker.md`。linked worktree 按该文档「Worktree」节去主仓读同一相对路径，不要全盘搜索。
+开发技能（`to-tickets` / `triage` / `to-spec` / `qa` / `wayfinder`）使用的 ticket 以本地 markdown 形式记录在仓库 `.scratch/` 下，不使用 GitHub。详见 `docs/agents/issue-tracker.md`。linked worktree 先读本工作区 `.scratch/`，不存在时再按该文档「Worktree」节去主仓读同一相对路径，不要全盘搜索。
 
 > 此处的「ticket」与产品业务 Issue（`src/features/issues`，存 SQLite、由应用 UI 管理）是两个无关概念，禁止混用；详见 `docs/agents/issue-tracker.md` 顶部的「范围声明」。
 
@@ -102,7 +102,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 - 若 typecheck 报 `Cannot find module 'X'` 且 `X` 已在 `package.json` 声明：先 `pnpm install` 再重跑，不要把它当成源码逻辑 bug 去改 import 或加 `@ts-ignore`。
 - Rust 定向测试使用 `bash scripts/run-cargo-filter.sh --lib <filter>` 或 `bash scripts/run-cargo-filter.sh --test <target> [filter]`；过滤零命中必须失败。全量 Rust 测试仍直接使用 `cargo test`。
 
-纯文档改动（`docs/**`、`*.md`、`AGENTS.md`）豁免 lint / typecheck / test / build，但须复查内部相对链接、索引与引用是否一致（如 `rg -n "目标路径" docs`）。
+纯文档改动（`docs/**`、`*.md`、`AGENTS.md`）豁免 lint / typecheck / test / build，但须运行 `node scripts/check-doc-links.mjs` 确认相对链接零断链，并复查索引与路径引用一致。
 
 完成判定（缺一不可）：
 

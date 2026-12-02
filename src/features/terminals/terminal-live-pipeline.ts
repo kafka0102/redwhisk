@@ -33,7 +33,12 @@ export interface TerminalLivePipelineCallbacks {
   onInactive: () => void;
   onLiveReady: () => void;
   onPendingDropped: () => void;
-  /** 跳过整段回放时，仍要把视口滚到底。 */
+  /** 跳过整段回放时，对齐返回视口。 */
+  reconcileReturnViewport?: (meta: {
+    restoreSequence: number;
+    scrollToBottom?: boolean;
+  }) => void;
+  /** 跳过整段回放且未提供 reconcileReturnViewport 时的兼容回落。 */
   scrollToBottom?: () => void;
 }
 
@@ -53,6 +58,7 @@ export interface TerminalLivePipelineOptions {
 export class TerminalLivePipeline {
   private phase: TerminalLivePhase = "idle";
   private latestSequence = 0;
+  private hasLoadedHistory = false;
   private disposed = false;
   private generation = 0;
   private readonly pendingEvents: TerminalOutputChunk[] = [];
@@ -77,6 +83,10 @@ export class TerminalLivePipeline {
 
   getLatestSequence(): number {
     return this.latestSequence;
+  }
+
+  hasLoaded(): boolean {
+    return this.hasLoadedHistory;
   }
 
   handleOutput(event: TerminalOutputChunk): void {
@@ -121,11 +131,11 @@ export class TerminalLivePipeline {
         return;
       }
 
-      const hasExistingBuffer = previousSequence > 0;
+      const hasExistingBuffer = this.hasLoadedHistory || previousSequence > 0;
       const turnRunning = this.readTurnRunning();
       const sequenceUnchanged =
         hasExistingBuffer && restoreResult.sequence === previousSequence;
-      // 序号未变才跳过回放。序号前进且已有 buffer 时仍 writeHistory：
+      // 序号未变才跳过回放（含已加载历史的 inactive 会话）。序号前进且已有 buffer 时仍 writeHistory：
       // preserveBuffer 禁止 reset，只追加 tail。不在运行时 scrollToBottom 为 false，视口停在离开前。
       const skipRewrite = sequenceUnchanged;
 
@@ -147,12 +157,19 @@ export class TerminalLivePipeline {
             return;
           }
         }
+        this.hasLoadedHistory = true;
       }
 
       // 无论 active 与否都记录 sequence，供隐藏/卸载时持久化滚动状态对照。
       this.latestSequence = restoreResult.sequence;
 
       if (!restoreResult.isActive) {
+        if (skipRewrite) {
+          this.reconcileSkippedRewriteViewport(
+            restoreResult.sequence,
+            turnRunning,
+          );
+        }
         this.clearPendingEvents();
         this.phase = "idle";
         this.callbacks.onInactive();
@@ -163,8 +180,11 @@ export class TerminalLivePipeline {
       // 历史一律从磁盘 log 回放；restore.isComplete 只表示内存缓冲是否自 session
       // 起点完整，不影响可见内容与 live sequence 对齐，故不向用户展示噪音提示。
       // view 未变时也走 onLiveReady：用于 WebGL 在 display:none 后强制重绘。
-      if (skipRewrite && turnRunning === true) {
-        this.callbacks.scrollToBottom?.();
+      if (skipRewrite) {
+        this.reconcileSkippedRewriteViewport(
+          restoreResult.sequence,
+          turnRunning,
+        );
       }
       this.callbacks.onLiveReady();
       this.phase = "live";
@@ -303,6 +323,22 @@ export class TerminalLivePipeline {
 
   private isCurrentGeneration(generation: number): boolean {
     return !this.disposed && this.generation === generation;
+  }
+
+  private reconcileSkippedRewriteViewport(
+    restoreSequence: number,
+    scrollToBottom: boolean | undefined,
+  ): void {
+    if (this.callbacks.reconcileReturnViewport) {
+      this.callbacks.reconcileReturnViewport({
+        restoreSequence,
+        scrollToBottom,
+      });
+      return;
+    }
+    if (scrollToBottom === true) {
+      this.callbacks.scrollToBottom?.();
+    }
   }
 
   private async safeSetLiveSubscription(active: boolean): Promise<void> {

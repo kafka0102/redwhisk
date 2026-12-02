@@ -10,24 +10,48 @@ import {
 } from "./agents-session-pane";
 
 vi.mock("./agent-session-view", () => ({
-  AgentSessionView: ({ sessionId }: { sessionId: number }) =>
+  AgentSessionView: ({
+    isActive,
+    sessionId,
+  }: {
+    isActive?: boolean;
+    sessionId: number;
+  }) =>
     createElement("div", {
       "data-testid": `agent-session-view:${sessionId}`,
+      "data-active": String(isActive),
       "aria-label": "structured",
     }),
 }));
 
 vi.mock("./agent-tui-session-view", () => ({
-  AgentTuiSessionView: ({ sessionId }: { sessionId: number }) =>
+  AgentTuiSessionView: ({
+    agentType,
+    isActive,
+    sessionId,
+  }: {
+    agentType?: string;
+    isActive?: boolean;
+    sessionId: number;
+  }) =>
     createElement("div", {
       "data-testid": `agent-tui-session-view:${sessionId}`,
+      "data-agent-type": agentType ?? "",
+      "data-active": String(isActive),
       "aria-label": "tui",
     }),
 }));
 
 vi.mock("./agent-tui-archive-markdown-view", () => ({
-  AgentTuiArchiveMarkdownView: ({ sessionId }: { sessionId: number }) =>
+  AgentTuiArchiveMarkdownView: ({
+    isActive,
+    sessionId,
+  }: {
+    isActive?: boolean;
+    sessionId: number;
+  }) =>
     createElement("div", {
+      "data-active": String(isActive),
       "data-testid": `agent-archive-view:${sessionId}`,
     }),
 }));
@@ -373,7 +397,10 @@ describe("AgentsSessionPane display mode switch button", () => {
     expect(
       screen.getByLabelText("Completed issue archive"),
     ).not.toHaveAttribute("hidden");
-    expect(screen.getByTestId("agent-archive-view:31")).toBeInTheDocument();
+    expect(screen.getByTestId("agent-archive-view:31")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
     expect(screen.getByLabelText("Read-only session")).toHaveAttribute(
       "hidden",
     );
@@ -393,6 +420,10 @@ describe("AgentsSessionPane display mode switch button", () => {
     expect(screen.getByLabelText("Read-only session")).not.toHaveAttribute(
       "hidden",
     );
+    expect(screen.getByTestId("agent-archive-view:31")).toHaveAttribute(
+      "data-active",
+      "false",
+    );
     expect(
       screen.getByTestId("completed-review-terminal:31"),
     ).toBeInTheDocument();
@@ -406,6 +437,10 @@ describe("AgentsSessionPane display mode switch button", () => {
     expect(
       screen.getByLabelText("Completed issue archive"),
     ).not.toHaveAttribute("hidden");
+    expect(screen.getByTestId("agent-archive-view:31")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
   });
 
   it("opens the same interactive review for a completed tui session", () => {
@@ -577,5 +612,217 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     expect(
       screen.queryByRole("button", { name: "Edit session title" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("向 AgentTuiSessionView 透传 agentType，并按 isActivityVisible（默认 true）控制 isCurrent 与 isActive", () => {
+    const s1 = buildSession({
+      sessionId: 51,
+      agentType: "claude",
+      displayMode: "tui",
+    });
+    const s2 = buildSession({
+      sessionId: 52,
+      agentType: "codex",
+      displayMode: "tui",
+    });
+    const workspaces = [
+      buildWorkspace({
+        sessionId: 51,
+        agentType: "claude",
+        displayMode: "tui",
+      }),
+      buildWorkspace({
+        sessionId: 52,
+        agentType: "codex",
+        displayMode: "tui",
+      }),
+    ];
+
+    const baseProps = {
+      canRenderTransitionButton: false,
+      canRenderTransitionMenu: false,
+      isTransitionMenuOpen: false,
+      isTransitionPending: false,
+      linkedIssue: null,
+      isDeletingSession: false,
+      isRenamingSessionTitle: false,
+      isSidePanelOpen: false,
+      onAcknowledgeSessionAttention: vi.fn(),
+      onCloseWorkspaceTab: vi.fn(),
+      onCreateBrowserTab: vi.fn(),
+      onCreateTerminalTab: vi.fn(),
+      onDeleteSession: vi.fn(),
+      onRenameSessionTitle: vi.fn(),
+      onOpenFilePath: vi.fn(),
+      onSelectWorkspaceTab: vi.fn(),
+      onToggleSidePanel: vi.fn(),
+      onToggleTransitionMenu: vi.fn(),
+      onTransitionAction: vi.fn(),
+      onTransitionMainAction: vi.fn(),
+      projectId: 1,
+      selectedSession: s1,
+      cachedSessionIds: [51, 52],
+      sessionWorkspaces: workspaces,
+      transitionButtonLabel: null,
+      transitionMenuOptions: [],
+      transitionPhase: null,
+    };
+
+    const { rerender } = render(<AgentsSessionPane {...baseProps} />);
+
+    const view51 = screen.getByTestId("agent-tui-session-view:51");
+    const view52 = screen.getByTestId("agent-tui-session-view:52");
+    expect(view51).toHaveAttribute("data-agent-type", "claude");
+    expect(view51).toHaveAttribute("data-active", "true");
+    expect(view52).toHaveAttribute("data-agent-type", "codex");
+    expect(view52).toHaveAttribute("data-active", "false");
+    expect(view51.closest(".session-workspace-host")).not.toHaveAttribute(
+      "hidden",
+    );
+    expect(view52.closest(".session-workspace-host")).toHaveAttribute("hidden");
+
+    rerender(<AgentsSessionPane {...baseProps} isActivityVisible={false} />);
+
+    expect(view51).toHaveAttribute("data-active", "false");
+    expect(view52).toHaveAttribute("data-active", "false");
+    expect(view51.closest(".session-workspace-host")).toHaveAttribute("hidden");
+    expect(view52.closest(".session-workspace-host")).toHaveAttribute("hidden");
+
+    rerender(<AgentsSessionPane {...baseProps} selectedSession={s2} />);
+
+    expect(view51).toHaveAttribute("data-active", "false");
+    expect(view52).toHaveAttribute("data-active", "true");
+  });
+
+  it("已完成会话同 Session 切工作区 Tab 保持 CompletedReviewTerminal，切离 Session 或离开页面时重置回归档并卸载", () => {
+    const sCompleted = buildSession({
+      sessionId: 61,
+      issueStatus: "completed",
+      status: "closed",
+    });
+    const sOther = buildSession({
+      sessionId: 62,
+      issueStatus: "running",
+      status: "running",
+    });
+    const completedWorkspace = buildWorkspace({
+      sessionId: 61,
+      issueStatus: "completed",
+      sessionStatus: "closed",
+      toolTabs: [
+        {
+          id: "terminal:-1",
+          kind: "terminal",
+          label: "Terminal 1",
+          content: createElement("div", { "data-testid": "tool-terminal-1" }),
+        },
+      ],
+    });
+    const otherWorkspace = buildWorkspace({
+      sessionId: 62,
+      issueStatus: "running",
+      sessionStatus: "running",
+    });
+
+    const baseProps = {
+      canRenderTransitionButton: false,
+      canRenderTransitionMenu: false,
+      isTransitionMenuOpen: false,
+      isTransitionPending: false,
+      linkedIssue: null,
+      isDeletingSession: false,
+      isRenamingSessionTitle: false,
+      isSidePanelOpen: false,
+      onAcknowledgeSessionAttention: vi.fn(),
+      onCloseWorkspaceTab: vi.fn(),
+      onCreateBrowserTab: vi.fn(),
+      onCreateTerminalTab: vi.fn(),
+      onDeleteSession: vi.fn(),
+      onRenameSessionTitle: vi.fn(),
+      onOpenFilePath: vi.fn(),
+      onSelectWorkspaceTab: vi.fn(),
+      onToggleSidePanel: vi.fn(),
+      onToggleTransitionMenu: vi.fn(),
+      onTransitionAction: vi.fn(),
+      onTransitionMainAction: vi.fn(),
+      projectId: 1,
+      selectedSession: sCompleted,
+      cachedSessionIds: [61, 62],
+      sessionWorkspaces: [completedWorkspace, otherWorkspace],
+      transitionButtonLabel: null,
+      transitionMenuOptions: [],
+      transitionPhase: null,
+    };
+
+    const { rerender } = render(<AgentsSessionPane {...baseProps} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to messages" }));
+    fireEvent.click(screen.getByRole("button", { name: "View session" }));
+    expect(
+      screen.getByTestId("completed-review-terminal:61"),
+    ).toBeInTheDocument();
+
+    // 同一 Session 内切到工具终端 Tab，仍保持只读回看终端不卸载
+    rerender(
+      <AgentsSessionPane
+        {...baseProps}
+        sessionWorkspaces={[
+          { ...completedWorkspace, activeWorkspaceTab: "terminal:-1" },
+          otherWorkspace,
+        ]}
+      />,
+    );
+    expect(
+      screen.getByTestId("completed-review-terminal:61"),
+    ).toBeInTheDocument();
+
+    // 切回同 Session 的 Session Tab 仍保持
+    rerender(<AgentsSessionPane {...baseProps} />);
+    expect(
+      screen.getByTestId("completed-review-terminal:61"),
+    ).toBeInTheDocument();
+
+    // 切到其他 Session（isCurrent -> false）：重置回 archive、归档视图失活并卸载 CompletedReviewTerminal
+    rerender(<AgentsSessionPane {...baseProps} selectedSession={sOther} />);
+    expect(
+      screen.queryByTestId("completed-review-terminal:61"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
+      "data-active",
+      "false",
+    );
+
+    // 切回 Session 61：已复位到归档，再进入只读会话后再由 isActivityVisible=false 离开页面
+    rerender(<AgentsSessionPane {...baseProps} selectedSession={sCompleted} />);
+    expect(
+      screen.getByLabelText("Completed issue archive"),
+    ).not.toHaveAttribute("hidden");
+    expect(
+      screen.queryByTestId("completed-review-terminal:61"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to messages" }));
+    fireEvent.click(screen.getByRole("button", { name: "View session" }));
+    expect(
+      screen.getByTestId("completed-review-terminal:61"),
+    ).toBeInTheDocument();
+
+    rerender(<AgentsSessionPane {...baseProps} isActivityVisible={false} />);
+    expect(
+      screen.queryByTestId("completed-review-terminal:61"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
+      "data-active",
+      "false",
+    );
+
+    rerender(<AgentsSessionPane {...baseProps} isActivityVisible />);
+    expect(
+      screen.getByLabelText("Completed issue archive"),
+    ).not.toHaveAttribute("hidden");
+    expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
   });
 });

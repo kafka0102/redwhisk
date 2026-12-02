@@ -1,8 +1,12 @@
 import type { TFunction } from "i18next";
 import type { Terminal } from "@xterm/xterm";
 
-import { writeTerminalHistoryPreservingView } from "./terminal-history-writer";
+import {
+  reconcileTerminalReturnViewport,
+  writeTerminalHistoryPreservingView,
+} from "./terminal-history-writer";
 import type { TerminalLivePipelineCallbacks } from "./terminal-live-pipeline";
+import type { TerminalViewStateWriter } from "./terminal-view-state";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 
 type StatusSource =
@@ -21,6 +25,8 @@ export interface TerminalSurfaceLiveHandlerDeps {
   t: TFunction;
   terminal: Terminal;
   transportKey: string | number;
+  viewStateKey?: string;
+  writer?: TerminalViewStateWriter;
 }
 
 /** 长会话 TUI 高频重绘后，周期性重建 WebGL 字形图集，避免纹理损坏导致「看起来乱码、复制却正常」。 */
@@ -41,6 +47,7 @@ export function createTerminalSurfaceLiveHandlers(
   deps: TerminalSurfaceLiveHandlerDeps,
 ): TerminalLivePipelineCallbacks {
   let liveBytesSinceHeal = 0;
+  const viewKey = deps.viewStateKey ?? String(deps.transportKey);
 
   return {
     writeBytes: (bytes) => {
@@ -60,15 +67,25 @@ export function createTerminalSurfaceLiveHandlers(
         deps.terminal,
         text,
         deps.setInputSuppressed,
-        String(deps.transportKey),
+        viewKey,
         meta.restoreSequence,
         {
           preserveBuffer: meta.preserveBuffer,
           scrollToBottom: meta.scrollToBottom,
+          writer: deps.writer,
         },
       );
       liveBytesSinceHeal = 0;
       healTerminalViewport(deps.terminal);
+    },
+    reconcileReturnViewport: (meta) => {
+      reconcileTerminalReturnViewport({
+        terminal: deps.terminal,
+        viewKey,
+        restoreSequence: meta.restoreSequence,
+        scrollToBottom: meta.scrollToBottom,
+        writer: deps.writer,
+      });
     },
     scrollToBottom: () => {
       deps.terminal.scrollToBottom();

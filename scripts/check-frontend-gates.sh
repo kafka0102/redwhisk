@@ -6,6 +6,8 @@
 #   2. pnpm lint
 #   3. pnpm typecheck
 #   4. bash scripts/check-frontend-file-size.sh（format 之后、pnpm test 之前；format 会改行数）
+#   4b. node scripts/check-test-case-deletions.mjs（拦截既有测试文件批量净删/覆写）
+#   4c. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5. pnpm test（全量单测；过滤运行只用于定位）
 #   5b. pnpm test:browser（仅 --with-browser；真实浏览器测量）
 #   6. pnpm build（仅 --with-build；依赖 / 构建配置 / 静态资源 / 打包代码变更时）
@@ -14,7 +16,7 @@
 #   bash scripts/check-frontend-gates.sh                 常规前端改动
 #   bash scripts/check-frontend-gates.sh --with-browser  涉及 *.browser.test.tsx 时
 #   bash scripts/check-frontend-gates.sh --with-build    改依赖或构建配置时
-#   bash scripts/check-frontend-gates.sh --from <ref>    已提交后用 <ref>..HEAD 口径复查文件大小
+#   bash scripts/check-frontend-gates.sh --from <ref>    已提交后用 <ref>..HEAD 口径复查文件大小、测试删减与文档链接
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,10 +30,10 @@ from_ref=""
 usage() {
   cat <<'USAGE'
 用法:
-  check-frontend-gates.sh                 跑 format / status / lint / typecheck / 文件大小门禁 / test
+  check-frontend-gates.sh                 跑 format / status / lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test
   check-frontend-gates.sh --with-browser  追加 pnpm test:browser（真实浏览器测量）
   check-frontend-gates.sh --with-build    追加 pnpm build（依赖或构建配置变更时必跑）
-  check-frontend-gates.sh --from <ref>    文件大小门禁改用 <ref>..HEAD 口径（提交后复查用）
+  check-frontend-gates.sh --from <ref>    文件大小、测试删减与文档改动检测改用 <ref>..HEAD 口径（提交后复查用）
 USAGE
 }
 
@@ -71,6 +73,29 @@ if [[ -n "${from_ref}" ]]; then
   bash "${SCRIPT_DIR}/check-frontend-file-size.sh" --from "${from_ref}"
 else
   bash "${SCRIPT_DIR}/check-frontend-file-size.sh"
+fi
+
+step "第 4b 项：测试用例删减门禁"
+if [[ -n "${from_ref}" ]]; then
+  node "${SCRIPT_DIR}/check-test-case-deletions.mjs" --from "${from_ref}"
+else
+  node "${SCRIPT_DIR}/check-test-case-deletions.mjs"
+fi
+
+has_doc_changes=0
+if [[ -n "${from_ref}" ]]; then
+  if git diff --name-only "${from_ref}..HEAD" | grep -Eq "^(AGENTS\.md|CONTEXT\.md|docs/.*\.md)$"; then
+    has_doc_changes=1
+  fi
+elif git status --porcelain | cut -c4- | grep -Eq "^(AGENTS\.md|CONTEXT\.md|docs/.*\.md)$"; then
+  has_doc_changes=1
+fi
+
+if (( has_doc_changes )); then
+  step "第 4c 项：文档相对链接检查"
+  node "${SCRIPT_DIR}/check-doc-links.mjs"
+else
+  step "第 4c 项：文档相对链接检查（未改 Markdown 文档，跳过）"
 fi
 
 step "第 5 项：pnpm test（全量单测）"
