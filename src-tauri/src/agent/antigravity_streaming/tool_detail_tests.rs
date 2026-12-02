@@ -147,3 +147,95 @@ fn extracts_output_from_content_blocks_or_raw_output() {
         json!({ "locations": [{ "path": "a.rs" }, { "path": "" }, { "path": "b.rs" }] });
     assert_eq!(location_paths(&from_locations), vec!["a.rs", "b.rs"]);
 }
+
+#[test]
+fn invoke_subagent_title_and_name_map_to_collab_agent_with_prompt_fallback() {
+    let raw = json!({
+        "Role": "  Inspect mapper isolation  ",
+        "TypeName": "explorer"
+    });
+    let (detail, name) =
+        map_antigravity_tool_detail(Some("Run invoke_subagent"), Some("other"), &raw, None, &[]);
+    assert_eq!(name, "invoke_subagent");
+    assert_eq!(
+        detail,
+        ToolCallDetail::CollabAgent {
+            prompt: Some("Inspect mapper isolation".to_string()),
+            receiver_thread_ids: Vec::new(),
+            sender_thread_id: None,
+        }
+    );
+
+    let (by_name_detail, by_name) = map_antigravity_tool_detail_with_name(
+        Some("INVOKE_SUBAGENT"),
+        Some("Custom subagent call"),
+        None,
+        &json!({ "Role": "   ", "TypeName": "  research  " }),
+        None,
+        &[],
+    );
+    assert_eq!(by_name, "invoke_subagent");
+    assert_eq!(
+        by_name_detail,
+        ToolCallDetail::CollabAgent {
+            prompt: Some("research".to_string()),
+            receiver_thread_ids: Vec::new(),
+            sender_thread_id: None,
+        }
+    );
+
+    let (empty_detail, empty_name) = map_antigravity_tool_detail_with_name(
+        Some("invoke_subagent"),
+        None,
+        None,
+        &json!({ "Role": "   ", "TypeName": "\t\n" }),
+        None,
+        &[],
+    );
+    assert_eq!(empty_name, "invoke_subagent");
+    assert_eq!(
+        empty_detail,
+        ToolCallDetail::CollabAgent {
+            prompt: None,
+            receiver_thread_ids: Vec::new(),
+            sender_thread_id: None,
+        }
+    );
+}
+
+#[test]
+fn read_file_name_with_non_read_title_maps_to_read_not_collab_agent() {
+    let (detail, name) = map_antigravity_tool_detail_with_name(
+        Some("read_file"),
+        Some("File a.rs"),
+        None,
+        &json!({ "path": "src/a.rs" }),
+        None,
+        &[],
+    );
+    assert_eq!(name, "read");
+    assert_eq!(
+        detail,
+        ToolCallDetail::Read {
+            path: "src/a.rs".to_string(),
+            content: None,
+        }
+    );
+}
+
+#[test]
+fn merges_args_then_raw_input_so_raw_input_wins_on_conflicts() {
+    let update = json!({
+        "args": { "Role": "From Args", "TypeName": "research" },
+        "rawInput": { "Role": "From RawInput" }
+    });
+    assert_eq!(
+        merge_raw_input_and_args(&Value::Null, &update),
+        json!({ "Role": "From RawInput", "TypeName": "research" })
+    );
+    let args_only = json!({ "args": { "Role": "Only Args" } });
+    assert_eq!(
+        merge_raw_input_and_args(&Value::Null, &args_only),
+        json!({ "Role": "Only Args" })
+    );
+}

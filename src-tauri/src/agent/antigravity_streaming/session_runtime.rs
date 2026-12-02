@@ -193,6 +193,7 @@ fn handle_notification(
             let full_access = guard.full_access_override;
             let state_ref = &mut *guard;
             events.extend(apply_catalog_notification(
+                state_ref.session_id.as_deref(),
                 &mut state_ref.catalog,
                 &mut state_ref.current_mode_id,
                 full_access,

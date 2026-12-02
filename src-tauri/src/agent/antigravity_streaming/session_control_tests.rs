@@ -4,10 +4,14 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use super::catalog::parse_session_catalog;
+use super::event_mapper::METHOD_SESSION_UPDATE;
 use super::session::AntigravitySessionHandle;
+use super::session_control::apply_catalog_notification;
 use super::session_test_support::{base_config, turn_completed_count, wait_until, write_script};
 use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
 use crate::types::agent_session_stream::AgentStreamEvent;
+use serde_json::json;
 
 const CONTROL_ACP: &str = r#"#!/usr/bin/env bash
 log="__LOG__"
@@ -233,4 +237,114 @@ fn dynamic_set_model_effort_mode_validation_and_live_catalog_update() {
     assert!(traffic.contains("\"modeId\":\"accept-edits\""));
     assert!(traffic.contains("\"modeId\":\"auto\""));
     handle.shutdown();
+}
+
+#[test]
+fn apply_catalog_notification_ignores_child_session_updates_and_allows_parent_or_unset() {
+    let mut catalog = parse_session_catalog(&json!({
+        "sessionId": "parent-cat",
+        "configOptions": [
+            {
+                "id": "model",
+                "currentValue": "gemini-4-neon",
+                "options": [
+                    { "value": "gemini-4-neon", "name": "Gemini 4 Neon" },
+                    { "value": "child-model", "name": "Child Model" }
+                ]
+            }
+        ],
+        "modes": {
+            "currentModeId": "default",
+            "availableModes": [
+                { "id": "default", "name": "Default" },
+                { "id": "plan", "name": "Plan" }
+            ]
+        }
+    }));
+    let mut current_mode_id = Some("default".to_string());
+
+    let child_config_events = apply_catalog_notification(
+        Some("parent-cat"),
+        &mut catalog,
+        &mut current_mode_id,
+        false,
+        METHOD_SESSION_UPDATE,
+        &json!({
+            "sessionId": "child-cat",
+            "update": {
+                "sessionUpdate": "config_option_update",
+                "configOptions": [
+                    {
+                        "id": "model",
+                        "currentValue": "child-model",
+                        "options": [{ "value": "child-model", "name": "Child Model" }]
+                    },
+                    {
+                        "id": "mode",
+                        "currentValue": "plan",
+                        "options": [{ "value": "plan", "name": "Plan" }]
+                    }
+                ]
+            }
+        }),
+    );
+    assert!(child_config_events.is_empty());
+    assert_eq!(catalog.current_model_id.as_deref(), Some("gemini-4-neon"));
+    assert_eq!(current_mode_id.as_deref(), Some("default"));
+
+    let child_mode_events = apply_catalog_notification(
+        Some("parent-cat"),
+        &mut catalog,
+        &mut current_mode_id,
+        false,
+        METHOD_SESSION_UPDATE,
+        &json!({
+            "sessionId": "child-cat",
+            "update": {
+                "sessionUpdate": "current_mode_update",
+                "currentModeId": "plan"
+            }
+        }),
+    );
+    assert!(child_mode_events.is_empty());
+    assert_eq!(current_mode_id.as_deref(), Some("default"));
+
+    let parent_events = apply_catalog_notification(
+        Some("parent-cat"),
+        &mut catalog,
+        &mut current_mode_id,
+        false,
+        METHOD_SESSION_UPDATE,
+        &json!({
+            "sessionId": "parent-cat",
+            "update": {
+                "sessionUpdate": "current_mode_update",
+                "currentModeId": "plan"
+            }
+        }),
+    );
+    assert!(matches!(
+        parent_events.as_slice(),
+        [AgentStreamEvent::ModeChanged { current_mode_id, .. }] if current_mode_id == "plan"
+    ));
+    assert_eq!(current_mode_id.as_deref(), Some("plan"));
+
+    let unset_parent_events = apply_catalog_notification(
+        Some("   "),
+        &mut catalog,
+        &mut current_mode_id,
+        false,
+        METHOD_SESSION_UPDATE,
+        &json!({
+            "sessionId": "any-id",
+            "update": {
+                "sessionUpdate": "current_mode_update",
+                "currentModeId": "default"
+            }
+        }),
+    );
+    assert!(matches!(
+        unset_parent_events.as_slice(),
+        [AgentStreamEvent::ModeChanged { current_mode_id, .. }] if current_mode_id == "default"
+    ));
 }

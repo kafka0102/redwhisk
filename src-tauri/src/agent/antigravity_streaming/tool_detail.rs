@@ -11,6 +11,7 @@ enum ToolCategory {
     Write,
     Edit,
     Search,
+    InvokeSubagent,
 }
 
 /// 将合并后的工具元信息、输入、输出与位置列表映射为统一 `ToolCallDetail` 与展示名。
@@ -21,13 +22,30 @@ pub fn map_antigravity_tool_detail(
     output: Option<&str>,
     locations: &[String],
 ) -> (ToolCallDetail, String) {
+    map_antigravity_tool_detail_with_name(None, title, kind, input, output, locations)
+}
+
+/// 在 `map_antigravity_tool_detail` 基础上额外接收工具原始 `name` 字段。
+pub fn map_antigravity_tool_detail_with_name(
+    name: Option<&str>,
+    title: Option<&str>,
+    kind: Option<&str>,
+    input: &Value,
+    output: Option<&str>,
+    locations: &[String],
+) -> (ToolCallDetail, String) {
+    let trimmed_name = name.map(str::trim).filter(|value| !value.is_empty());
     let trimmed_title = title.map(str::trim).filter(|value| !value.is_empty());
     let trimmed_kind = kind.map(str::trim).filter(|value| !value.is_empty());
-    let category = classify(trimmed_kind, trimmed_title);
+    let category = classify(trimmed_kind, trimmed_title, trimmed_name);
 
     let Some(category) = category else {
         let raw_input = raw_input_string(input);
-        let fallback_name = trimmed_title.or(trimmed_kind).unwrap_or("tool").to_string();
+        let fallback_name = trimmed_title
+            .or(trimmed_name)
+            .or(trimmed_kind)
+            .unwrap_or("tool")
+            .to_string();
         return (
             ToolCallDetail::Unknown {
                 raw_input,
@@ -107,6 +125,32 @@ pub fn map_antigravity_tool_detail(
                 "search".to_string(),
             )
         }
+        ToolCategory::InvokeSubagent => {
+            let prompt = trimmed_string_field(
+                input,
+                &["Role", "role", "TypeName", "type_name", "typeName"],
+            );
+            (
+                ToolCallDetail::CollabAgent {
+                    prompt,
+                    receiver_thread_ids: Vec::new(),
+                    sender_thread_id: None,
+                },
+                "invoke_subagent".to_string(),
+            )
+        }
+    }
+}
+
+/// 合并单帧 `update` 中的 `args` 与 `rawInput`：先合并 `args`，再用 `rawInput` 覆盖同名字段。
+pub fn merge_raw_input_and_args(existing: &Value, update: &Value) -> Value {
+    let after_args = match update.get("args") {
+        Some(args) => merge_tool_input(existing, args),
+        None => existing.clone(),
+    };
+    match update.get("rawInput") {
+        Some(raw_input) => merge_tool_input(&after_args, raw_input),
+        None => after_args,
     }
 }
 
@@ -166,18 +210,25 @@ pub fn tool_output_text(update: &Value) -> Option<String> {
     raw_output_to_text(raw)
 }
 
-fn classify(kind: Option<&str>, title: Option<&str>) -> Option<ToolCategory> {
+fn classify(kind: Option<&str>, title: Option<&str>, name: Option<&str>) -> Option<ToolCategory> {
+    if is_invoke_subagent(title, name) {
+        return Some(ToolCategory::InvokeSubagent);
+    }
     let title_lower = title.map(str::to_ascii_lowercase).unwrap_or_default();
+    let name_lower = name.map(str::to_ascii_lowercase).unwrap_or_default();
     if let Some(kind_value) = kind {
         match kind_value.to_ascii_lowercase().as_str() {
             "execute" | "shell" | "terminal" => return Some(ToolCategory::Shell),
             "read" => return Some(ToolCategory::Read),
             "write" => return Some(ToolCategory::Write),
             "edit" => {
-                if title_lower.contains("write")
+                if (title_lower.contains("write") || name_lower.contains("write"))
                     && !title_lower.contains("edit")
                     && !title_lower.contains("replace")
                     && !title_lower.contains("patch")
+                    && !name_lower.contains("edit")
+                    && !name_lower.contains("replace")
+                    && !name_lower.contains("patch")
                 {
                     return Some(ToolCategory::Write);
                 }
@@ -187,7 +238,15 @@ fn classify(kind: Option<&str>, title: Option<&str>) -> Option<ToolCategory> {
             _ => {}
         }
     }
-    classify_title(&title_lower)
+    classify_title(&name_lower).or_else(|| classify_title(&title_lower))
+}
+
+fn is_invoke_subagent(title: Option<&str>, name: Option<&str>) -> bool {
+    name.is_some_and(|value| value.eq_ignore_ascii_case("invoke_subagent"))
+        || title.is_some_and(|value| {
+            value.eq_ignore_ascii_case("run invoke_subagent")
+                || value.eq_ignore_ascii_case("invoke_subagent")
+        })
 }
 
 fn classify_title(signal: &str) -> Option<ToolCategory> {
@@ -315,6 +374,17 @@ fn string_field(input: &Value, keys: &[&str]) -> Option<String> {
     keys.iter()
         .find_map(|key| input.get(*key).and_then(Value::as_str))
         .map(str::to_string)
+}
+
+fn trimmed_string_field(input: &Value, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        input
+            .get(*key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    })
 }
 
 #[cfg(test)]

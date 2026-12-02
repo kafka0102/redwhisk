@@ -123,12 +123,14 @@ impl AntigravitySessionHandle {
             };
 
         let session_id = opened.session_id;
+        let mut mapper = AntigravityStreamMapper::new();
+        mapper.set_parent_session_id(session_id.clone());
         let state = Arc::new(Mutex::new(SessionState {
             session_id: Some(session_id.clone()),
             current_mode_id: startup.current_mode_id,
             full_access_override: startup.full_access_override,
             catalog: opened.catalog,
-            mapper: AntigravityStreamMapper::new(),
+            mapper,
             pending_permissions: HashMap::new(),
         }));
 
