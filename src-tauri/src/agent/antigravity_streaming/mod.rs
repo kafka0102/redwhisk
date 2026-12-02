@@ -40,8 +40,8 @@ pub use tool_detail::{
 };
 pub use transport::{
     AntigravityStreamingError, AntigravityStreamingTransport, ExitHandler, NotificationHandler,
-    ServerRequestHandler, CLIENT_INITIATED_CLOSE_REASON, JSONRPC_INTERNAL_ERROR,
-    JSONRPC_METHOD_NOT_FOUND,
+    PendingRpcResponse, ServerRequestHandler, CLIENT_INITIATED_CLOSE_REASON,
+    JSONRPC_INTERNAL_ERROR, JSONRPC_METHOD_NOT_FOUND,
 };
 pub use usage::{
     session_usage_from_value, usage_from_prompt_result, usage_from_window_update,
@@ -77,3 +77,6 @@ mod session_subagent_tests;
 
 #[cfg(test)]
 mod session_subagent_lifecycle_tests;
+
+#[cfg(test)]
+mod session_steer_tests;

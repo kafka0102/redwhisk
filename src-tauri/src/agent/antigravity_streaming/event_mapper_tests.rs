@@ -336,3 +336,162 @@ fn ignores_unknown_updates_and_handles_cancel_error_exit_and_stale_turns() {
             if id == "turn-c" && error == "process crashed"
     ));
 }
+
+#[test]
+fn steer_generations_isolate_chunks_accumulate_usage_and_preserve_tools() {
+    let mut mapper = AntigravityStreamMapper::new();
+    let _ = mapper.begin_turn("turn-s".into());
+    let gen1 = mapper.active_prompt_gen();
+    assert!(gen1 >= 1);
+
+    let chunk = |kind: &str, id: Option<&str>, text: &str| {
+        let mut update =
+            json!({ "sessionUpdate": kind, "content": { "type": "text", "text": text } });
+        if let Some(id) = id {
+            update["messageId"] = json!(id);
+        }
+        json!({ "update": update })
+    };
+
+    let _ = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &json!({
+            "update": {
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call-keep",
+                "title": "Run check",
+                "kind": "execute",
+                "status": "in_progress",
+                "rawInput": { "command": "cargo check" }
+            }
+        }),
+    );
+    let _ = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &chunk("agent_thought_chunk", Some("th-same"), "pre-steer thought"),
+    );
+    let pre_msg = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &chunk("agent_message_chunk", Some("msg-same"), "pre-steer reply"),
+    );
+    assert!(matches!(
+        pre_msg.as_slice(),
+        [AgentStreamEvent::Timeline {
+            item: AgentTimelineItem::AssistantMessage { text, message_id: Some(id), .. }, ..
+        }] if text == "pre-steer reply" && id == "msg-same"
+    ));
+
+    let gen2 = mapper.begin_steer();
+    assert!(gen2 > gen1 && mapper.is_turn_active());
+    assert_eq!(mapper.current_turn_id().as_deref(), Some("turn-s"));
+
+    // 插入后复用同一 messageId 或无 messageId，均使用 -s1 分段并清空前段缓冲。
+    let post_thought = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &chunk("agent_thought_chunk", Some("th-same"), "post-steer thought"),
+    );
+    assert!(matches!(
+        post_thought.as_slice(),
+        [AgentStreamEvent::Timeline {
+            item: AgentTimelineItem::Reasoning { text, .. }, ..
+        }] if text == "post-steer thought"
+    ));
+    assert!(mapper.thoughts.contains_key("th-same-s1"));
+    let _ = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &chunk("agent_thought_chunk", None, "fallback thought"),
+    );
+    assert!(mapper
+        .thoughts
+        .contains_key("antigravity-thought-turn-s-s1"));
+
+    let post_msg = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &chunk("agent_message_chunk", Some("msg-same"), "post-steer reply"),
+    );
+    assert!(matches!(
+        post_msg.as_slice(),
+        [AgentStreamEvent::Timeline {
+            item: AgentTimelineItem::AssistantMessage { text, message_id: Some(id), .. }, ..
+        }] if text == "post-steer reply" && id == "msg-same-s1"
+    ));
+    let post_fallback = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &chunk("agent_message_chunk", None, "fallback chunk"),
+    );
+    assert!(matches!(
+        post_fallback.as_slice(),
+        [AgentStreamEvent::Timeline {
+            item: AgentTimelineItem::AssistantMessage { text, message_id: Some(id), .. }, ..
+        }] if text == "fallback chunk" && id == "antigravity-msg-turn-s-s1"
+    ));
+
+    // 原工具调用状态仍在，更新能命中已有工具。
+    let tool_done = mapper.on_notification(
+        METHOD_SESSION_UPDATE,
+        &json!({ "update": { "sessionUpdate": "tool_call_update", "toolCallId": "call-keep", "status": "completed", "rawOutput": "ok" } }),
+    );
+    assert!(matches!(
+        tool_done.as_slice(),
+        [AgentStreamEvent::Timeline {
+            item: AgentTimelineItem::ToolCall { call_id, status: ToolCallStatus::Completed, detail: ToolCallDetail::Shell { command, .. }, .. }, ..
+        }] if call_id == "call-keep" && command == "cargo check"
+    ));
+
+    // 被交接旧代际返回结果和错误均不关闭 Turn，只记录旧步级 usage。
+    let u = |i: u64, o: u64, c: u64| json!({ "stopReason": "end_turn", "usage": { "inputTokens": i, "outputTokens": o, "cachedReadTokens": c } });
+    assert!(mapper
+        .on_prompt_result_for_gen("turn-s", gen1, &u(500, 20, 100))
+        .is_empty());
+    assert!(mapper
+        .on_prompt_error_for_gen("turn-s", gen1, "stale err".into())
+        .is_empty());
+    assert!(mapper.is_turn_active());
+
+    let settled = mapper.on_prompt_result_for_gen("turn-s", gen2, &u(300, 10, 50));
+    match settled.as_slice() {
+        [AgentStreamEvent::TurnCompleted {
+            usage: Some(usage), ..
+        }] => {
+            assert_eq!(usage.session_token_input, Some(650));
+            assert_eq!(usage.session_token_output, Some(30));
+            assert_eq!(usage.session_token_cache, Some(150));
+        }
+        other => panic!("expected TurnCompleted with accumulated usage, got {other:?}"),
+    }
+    assert!(!mapper.is_turn_active());
+
+    // 错误与取消收口后（含未重开 begin_turn 前）均不得残留 carried usage。
+    let no_u = json!({ "stopReason": "end_turn" });
+    let seed = |m: &mut AntigravityStreamMapper, id: &str| {
+        let _ = m.begin_turn(id.into());
+        let (g1, g2) = (m.active_prompt_gen(), m.begin_steer());
+        assert!(m.on_prompt_result_for_gen(id, g1, &u(777, 7, 0)).is_empty());
+        g2
+    };
+    let ge2 = seed(&mut mapper, "turn-err");
+    assert!(matches!(
+        mapper.on_prompt_error_for_gen("turn-err", ge2, "boom".into()).as_slice(),
+        [AgentStreamEvent::TurnFailed { error, .. }] if error == "boom"
+    ));
+    assert!(mapper.usage.on_prompt_result(&no_u).is_none());
+
+    let _ = seed(&mut mapper, "turn-cancel");
+    assert!(mapper.on_cancel().is_some());
+    assert!(mapper.usage.on_prompt_result(&no_u).is_none());
+
+    let ga2 = seed(&mut mapper, "turn-cancel-acp");
+    let cancel_res = json!({ "stopReason": "cancelled" });
+    let c = mapper.on_prompt_result_for_gen("turn-cancel-acp", ga2, &cancel_res);
+    assert!(matches!(
+        c.as_slice(),
+        [AgentStreamEvent::TurnCanceled { .. }]
+    ));
+    assert!(mapper.usage.on_prompt_result(&no_u).is_none());
+    let _ = mapper.begin_turn("turn-after-cancel".into());
+    let d = mapper.on_prompt_result("turn-after-cancel", &no_u);
+    assert!(matches!(
+        d.as_slice(),
+        [AgentStreamEvent::TurnCompleted { usage: None, .. }]
+    ));
+}

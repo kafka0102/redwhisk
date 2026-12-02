@@ -24,8 +24,8 @@ use crate::agent::antigravity_streaming::session_control::{
 };
 use crate::agent::antigravity_streaming::session_runtime::{
     attach_transport_handlers, cancel_active_turn_runtime, canonical_cwd,
-    drain_ended_subagent_events, emit, now_ms, prompt_failure_message, resolve_permission_request,
-    timeline_event, SessionState,
+    drain_ended_subagent_events, emit, now_ms, resolve_permission_request, spawn_prompt_waiter,
+    steer_active_turn_runtime, timeline_event, SessionState, SESSION_PROMPT_METHOD,
 };
 use crate::agent::antigravity_streaming::subagent_watcher::{SubagentTracker, SubagentWatcher};
 use crate::agent::antigravity_streaming::transport::{
@@ -39,8 +39,6 @@ use crate::types::agent_session_stream::{
 };
 
 pub(crate) use crate::agent::antigravity_streaming::session_control::resume_session_id_from;
-
-const SESSION_PROMPT_METHOD: &str = "session/prompt";
 
 static TURN_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -184,7 +182,7 @@ impl AntigravitySessionHandle {
         let prompt = build_prompt_blocks(&text, &attachments, self.images_supported)?;
         let seq = TURN_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let local_turn_id = format!("antigravity-turn-{}-{seq}", now_ms());
-        let (session_id, started) = {
+        let (pending, started, prompt_gen) = {
             let mut state = self
                 .state
                 .lock()
@@ -197,8 +195,13 @@ impl AntigravitySessionHandle {
             let session_id = state.session_id.clone().ok_or_else(|| {
                 AntigravityStreamingError::Protocol("antigravity session missing sessionId".into())
             })?;
+            let pending = transport.start_request(
+                SESSION_PROMPT_METHOD,
+                json!({ "sessionId": session_id, "prompt": prompt }),
+            )?;
             let started = state.mapper.begin_turn(local_turn_id.clone());
-            (session_id, started)
+            let prompt_gen = state.mapper.active_prompt_gen();
+            (pending, started, prompt_gen)
         };
 
         emit(
@@ -213,31 +216,15 @@ impl AntigravitySessionHandle {
         );
         emit(&self.config, started);
         self.watcher.notify_turn_started();
-
-        let state = Arc::clone(&self.state);
-        let config = self.config.clone();
-        let watcher = Arc::clone(&self.watcher);
-        let params = json!({
-            "sessionId": session_id,
-            "prompt": prompt,
-        });
-        std::thread::spawn(move || {
-            let result = transport.request(SESSION_PROMPT_METHOD, params);
-            let events = state
-                .lock()
-                .map(|mut guard| match result {
-                    Ok(value) => guard.mapper.on_prompt_result(&local_turn_id, &value),
-                    Err(error) => {
-                        let message = prompt_failure_message(&error, &transport);
-                        guard.mapper.on_prompt_error(&local_turn_id, message)
-                    }
-                })
-                .unwrap_or_default();
-            for event in events {
-                emit(&config, event);
-            }
-            watcher.notify_turn_finished();
-        });
+        spawn_prompt_waiter(
+            pending,
+            Arc::clone(&self.state),
+            self.config.clone(),
+            transport,
+            Arc::clone(&self.watcher),
+            local_turn_id,
+            prompt_gen,
+        );
         Ok(())
     }
 
@@ -246,6 +233,14 @@ impl AntigravitySessionHandle {
             .lock()
             .ok()
             .and_then(|state| state.session_id.clone())
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_turn_active(&self) -> bool {
+        self.state
+            .lock()
+            .map(|state| state.mapper.is_turn_active())
+            .unwrap_or(false)
     }
 
     pub fn shutdown(&self) {
@@ -315,6 +310,34 @@ impl AgentSessionHandle for AntigravitySessionHandle {
     ) -> Result<(), AgentSessionError> {
         self.send_prompt(text, attachments)
             .map_err(AgentSessionError::from)
+    }
+
+    fn steer_turn(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+    ) -> Result<(), AgentSessionError> {
+        let active = self
+            .state
+            .lock()
+            .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?
+            .mapper
+            .is_turn_active();
+        if !active {
+            return Err(AgentSessionError::NoSteerableTurn);
+        }
+        let transport = self
+            .current_transport()
+            .map_err(|error| AgentSessionError::SteerRejected(error.to_string()))?;
+        steer_active_turn_runtime(
+            &self.state,
+            &self.config,
+            &transport,
+            &self.watcher,
+            text,
+            attachments,
+            self.images_supported,
+        )
     }
 
     fn cancel_turn(&self) -> Result<(), AgentSessionError> {
@@ -465,3 +488,7 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         AntigravitySessionHandle::thread_id(self)
     }
 }
+
+#[cfg(test)]
+#[path = "session_steer_edge_tests.rs"]
+mod steer_edge_tests;

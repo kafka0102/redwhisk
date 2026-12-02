@@ -33,6 +33,8 @@ pub(super) struct ToolCallState {
 pub struct AntigravityStreamMapper {
     turn_id: Option<String>,
     turn_open: bool,
+    active_prompt_gen: u64,
+    steer_segment: u64,
     messages: HashMap<String, String>,
     thoughts: HashMap<String, String>,
     tools: HashMap<String, ToolCallState>,
@@ -56,6 +58,8 @@ impl AntigravityStreamMapper {
         Self {
             turn_id: None,
             turn_open: false,
+            active_prompt_gen: 0,
+            steer_segment: 0,
             messages: HashMap::new(),
             thoughts: HashMap::new(),
             tools: HashMap::new(),
@@ -69,17 +73,33 @@ impl AntigravityStreamMapper {
         }
     }
 
-    /// 开始新一轮 turn，重置本轮正文、思考与工具缓冲并返回 `TurnStarted`。
+    /// 开始新一轮 turn，重置本轮正文、思考、工具缓冲与分段累积并返回 `TurnStarted`。
     pub fn begin_turn(&mut self, local_turn_id: String) -> AgentStreamEvent {
         self.turn_id = Some(local_turn_id.clone());
         self.turn_open = true;
+        self.active_prompt_gen = self.active_prompt_gen.saturating_add(1);
+        self.steer_segment = 0;
         self.messages.clear();
         self.thoughts.clear();
         self.tools.clear();
+        self.usage.reset_turn_carried();
         self.seq = 0;
         AgentStreamEvent::TurnStarted {
             turn_id: Some(local_turn_id),
         }
+    }
+
+    pub fn active_prompt_gen(&self) -> u64 {
+        self.active_prompt_gen
+    }
+
+    /// 运行中插入一条用户消息：推进请求代际与正文/思考分段，清空旧分段缓冲但保留当前 Turn 与工具/子会话。
+    pub fn begin_steer(&mut self) -> u64 {
+        self.active_prompt_gen = self.active_prompt_gen.saturating_add(1);
+        self.steer_segment = self.steer_segment.saturating_add(1);
+        self.messages.clear();
+        self.thoughts.clear();
+        self.active_prompt_gen
     }
 
     pub fn is_turn_active(&self) -> bool {
@@ -120,12 +140,27 @@ impl AntigravityStreamMapper {
 
     /// `session/prompt` 正常返回：仅收尾对应 `turn_id` 的活跃轮次。
     pub fn on_prompt_result(&mut self, turn_id: &str, result: &Value) -> Vec<AgentStreamEvent> {
+        self.on_prompt_result_for_gen(turn_id, self.active_prompt_gen, result)
+    }
+
+    /// `session/prompt` 按请求代际收尾：被交接旧请求只记录用量且保持 `turn_open`；仅最新代际收口。
+    pub fn on_prompt_result_for_gen(
+        &mut self,
+        turn_id: &str,
+        prompt_gen: u64,
+        result: &Value,
+    ) -> Vec<AgentStreamEvent> {
         if !self.owns_turn(turn_id) {
+            return Vec::new();
+        }
+        if prompt_gen != self.active_prompt_gen {
+            self.usage.record_superseded_prompt_result(result);
             return Vec::new();
         }
         self.turn_open = false;
         let stop_reason = string_field(result, "stopReason");
         if matches!(stop_reason.as_deref(), Some("cancelled" | "canceled")) {
+            self.usage.reset_turn_carried();
             return vec![AgentStreamEvent::TurnCanceled {
                 turn_id: self.turn_id.clone(),
                 reason: "cancelled".to_string(),
@@ -142,10 +177,21 @@ impl AntigravityStreamMapper {
 
     /// `session/prompt` 返回错误：仅失败收尾对应 `turn_id` 的活跃轮次。
     pub fn on_prompt_error(&mut self, turn_id: &str, error: String) -> Vec<AgentStreamEvent> {
-        if !self.owns_turn(turn_id) {
+        self.on_prompt_error_for_gen(turn_id, self.active_prompt_gen, error)
+    }
+
+    /// `session/prompt` 按请求代际处理错误：被交接旧请求忽略；最新代际失败收尾并清理累积。
+    pub fn on_prompt_error_for_gen(
+        &mut self,
+        turn_id: &str,
+        prompt_gen: u64,
+        error: String,
+    ) -> Vec<AgentStreamEvent> {
+        if !self.owns_turn(turn_id) || prompt_gen != self.active_prompt_gen {
             return Vec::new();
         }
         self.turn_open = false;
+        self.usage.reset_turn_carried();
         vec![AgentStreamEvent::TurnFailed {
             turn_id: self.turn_id.clone(),
             error,
@@ -159,6 +205,7 @@ impl AntigravityStreamMapper {
             return None;
         }
         self.turn_open = false;
+        self.usage.reset_turn_carried();
         Some(AgentStreamEvent::TurnCanceled {
             turn_id: self.turn_id.clone(),
             reason: "user_canceled".to_string(),
@@ -171,6 +218,7 @@ impl AntigravityStreamMapper {
             return None;
         }
         self.turn_open = false;
+        self.usage.reset_turn_carried();
         Some(AgentStreamEvent::TurnFailed {
             turn_id: self.turn_id.clone(),
             error,
@@ -186,6 +234,7 @@ impl AntigravityStreamMapper {
             update,
             "antigravity-msg",
             self.turn_id.as_deref().unwrap_or("turn"),
+            self.steer_segment,
         );
         let merged = {
             let entry = self.messages.entry(message_id.clone()).or_default();
@@ -207,6 +256,7 @@ impl AntigravityStreamMapper {
             update,
             "antigravity-thought",
             self.turn_id.as_deref().unwrap_or("turn"),
+            self.steer_segment,
         );
         let merged = {
             let entry = self.thoughts.entry(thought_id).or_default();
@@ -318,8 +368,14 @@ pub(super) fn explicit_message_id(update: &Value) -> Option<String> {
         .filter(|id| !id.trim().is_empty())
 }
 
-fn chunk_id(update: &Value, prefix: &str, fallback_turn_id: &str) -> String {
-    explicit_message_id(update).unwrap_or_else(|| format!("{prefix}-{fallback_turn_id}"))
+fn chunk_id(update: &Value, prefix: &str, fallback_turn_id: &str, steer_segment: u64) -> String {
+    let base =
+        explicit_message_id(update).unwrap_or_else(|| format!("{prefix}-{fallback_turn_id}"));
+    if steer_segment > 0 {
+        format!("{base}-s{steer_segment}")
+    } else {
+        base
+    }
 }
 
 pub(super) fn content_text(update: &Value) -> Option<String> {

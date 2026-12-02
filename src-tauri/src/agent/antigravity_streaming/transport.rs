@@ -97,6 +97,43 @@ pub struct AntigravityStreamingTransport {
     child: Arc<Mutex<Option<Child>>>,
 }
 
+/// 已写入 stdin 的在途 JSON-RPC 请求凭证，将写入校验与等待解耦以支持并发 `session/prompt`。
+pub struct PendingRpcResponse {
+    state: Arc<TransportState>,
+    id: i64,
+    method: String,
+    receiver: mpsc::Receiver<Result<Value, AntigravityStreamingError>>,
+}
+
+impl PendingRpcResponse {
+    /// 等待响应（默认超时 14 天）。
+    pub fn wait(self) -> Result<Value, AntigravityStreamingError> {
+        self.wait_timeout(DEFAULT_REQUEST_TIMEOUT_MS)
+    }
+
+    /// 在指定毫秒内等待响应；超时或读通道断开时清理挂起表。
+    pub fn wait_timeout(self, timeout_ms: u64) -> Result<Value, AntigravityStreamingError> {
+        match self
+            .receiver
+            .recv_timeout(std::time::Duration::from_millis(timeout_ms))
+        {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                remove_pending_entry(&self.state, self.id);
+                Err(AntigravityStreamingError::RequestTimeout {
+                    method: self.method,
+                })
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                remove_pending_entry(&self.state, self.id);
+                Err(AntigravityStreamingError::Closed(
+                    "agy acp reader thread exited".into(),
+                ))
+            }
+        }
+    }
+}
+
 impl AntigravityStreamingTransport {
     /// 通过 `provider_spawn::build_provider_command` 启动长驻 `agy acp` 子进程。
     pub fn spawn(
@@ -212,23 +249,16 @@ impl AntigravityStreamingTransport {
             .unwrap_or(true)
     }
 
-    /// 发送 JSON-RPC 请求并等待响应（默认超时 14 天）。
-    pub fn request(&self, method: &str, params: Value) -> Result<Value, AntigravityStreamingError> {
-        self.request_with_timeout(method, params, DEFAULT_REQUEST_TIMEOUT_MS)
-    }
-
-    pub fn request_with_timeout(
+    /// 同步校验通道并发送 JSON-RPC 请求，返回在途响应凭证而不阻塞等待响应。
+    pub fn start_request(
         &self,
         method: &str,
         params: Value,
-        timeout_ms: u64,
-    ) -> Result<Value, AntigravityStreamingError> {
-        if let Ok(closed) = self.state.closed.lock() {
-            if let Some(message) = closed.as_ref() {
-                return Err(AntigravityStreamingError::Closed(format!(
-                    "agy acp exited: {message}"
-                )));
-            }
+    ) -> Result<PendingRpcResponse, AntigravityStreamingError> {
+        if let Some(message) = closed_reason(&self.state) {
+            return Err(AntigravityStreamingError::Closed(format!(
+                "agy acp exited: {message}"
+            )));
         }
 
         let id = self.state.next_id.fetch_add(1, Ordering::SeqCst);
@@ -244,29 +274,39 @@ impl AntigravityStreamingTransport {
                 self.state.pending.lock().map_err(|_| {
                     AntigravityStreamingError::Protocol("pending lock poisoned".into())
                 })?;
+            if let Some(message) = closed_reason(&self.state) {
+                return Err(AntigravityStreamingError::Closed(format!(
+                    "agy acp exited: {message}"
+                )));
+            }
             pending.insert(id, PendingRequest { sender: Some(tx) });
         }
 
         if let Err(error) = self.write_line(&payload) {
-            self.remove_pending(id);
+            remove_pending_entry(&self.state, id);
             return Err(error);
         }
 
-        match rx.recv_timeout(std::time::Duration::from_millis(timeout_ms)) {
-            Ok(result) => result,
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                self.remove_pending(id);
-                Err(AntigravityStreamingError::RequestTimeout {
-                    method: method.to_string(),
-                })
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                self.remove_pending(id);
-                Err(AntigravityStreamingError::Closed(
-                    "agy acp reader thread exited".into(),
-                ))
-            }
-        }
+        Ok(PendingRpcResponse {
+            state: Arc::clone(&self.state),
+            id,
+            method: method.to_string(),
+            receiver: rx,
+        })
+    }
+
+    /// 发送 JSON-RPC 请求并等待响应（默认超时 14 天）。
+    pub fn request(&self, method: &str, params: Value) -> Result<Value, AntigravityStreamingError> {
+        self.request_with_timeout(method, params, DEFAULT_REQUEST_TIMEOUT_MS)
+    }
+
+    pub fn request_with_timeout(
+        &self,
+        method: &str,
+        params: Value,
+        timeout_ms: u64,
+    ) -> Result<Value, AntigravityStreamingError> {
+        self.start_request(method, params)?.wait_timeout(timeout_ms)
     }
 
     /// 发送 JSON-RPC 通知（无 `id`，不等待响应）。
@@ -305,11 +345,15 @@ impl AntigravityStreamingTransport {
     fn write_line(&self, value: &Value) -> Result<(), AntigravityStreamingError> {
         write_state_line(&self.state, value)
     }
+}
 
-    fn remove_pending(&self, id: i64) {
-        if let Ok(mut pending) = self.state.pending.lock() {
-            pending.remove(&id);
-        }
+fn closed_reason(state: &TransportState) -> Option<String> {
+    state.closed.lock().ok().and_then(|guard| guard.clone())
+}
+
+fn remove_pending_entry(state: &TransportState, id: i64) {
+    if let Ok(mut pending) = state.pending.lock() {
+        pending.remove(&id);
     }
 }
 

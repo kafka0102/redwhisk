@@ -14,18 +14,21 @@ use crate::agent::acp_permission::{
 };
 use crate::agent::antigravity_streaming::catalog::AntigravityCatalog;
 use crate::agent::antigravity_streaming::event_mapper::AntigravityStreamMapper;
+use crate::agent::antigravity_streaming::prompt::build_prompt_blocks;
 use crate::agent::antigravity_streaming::session::AntigravitySessionConfig;
 use crate::agent::antigravity_streaming::session_control::apply_catalog_notification;
 use crate::agent::antigravity_streaming::subagent_watcher::{SubagentTracker, SubagentWatcher};
 use crate::agent::antigravity_streaming::transport::{
-    AntigravityStreamingError, AntigravityStreamingTransport, CLIENT_INITIATED_CLOSE_REASON,
+    AntigravityStreamingError, AntigravityStreamingTransport, PendingRpcResponse,
+    CLIENT_INITIATED_CLOSE_REASON,
 };
 use crate::agent::session_handle::AgentSessionError;
-use crate::types::agent_session::AgentPermissionDecision;
+use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentTimelineItem, SubagentRosterStatus,
 };
 
+pub(super) const SESSION_PROMPT_METHOD: &str = "session/prompt";
 const SESSION_CANCEL_METHOD: &str = "session/cancel";
 
 pub(super) struct PendingPermission {
@@ -103,6 +106,110 @@ pub(super) fn drain_ended_subagent_events(state: &mut SessionState) -> Vec<Agent
                 .subagent_roster_event(subagent_id, SubagentRosterStatus::Ended)
         })
         .collect()
+}
+
+pub(super) fn spawn_prompt_waiter(
+    pending: PendingRpcResponse,
+    state: Arc<Mutex<SessionState>>,
+    config: AntigravitySessionConfig,
+    transport: AntigravityStreamingTransport,
+    watcher: Arc<SubagentWatcher>,
+    local_turn_id: String,
+    prompt_gen: u64,
+) {
+    std::thread::spawn(move || {
+        let result = pending.wait();
+        let events = state
+            .lock()
+            .map(|mut guard| match result {
+                Ok(value) => {
+                    guard
+                        .mapper
+                        .on_prompt_result_for_gen(&local_turn_id, prompt_gen, &value)
+                }
+                Err(error) => {
+                    let message = prompt_failure_message(&error, &transport);
+                    guard
+                        .mapper
+                        .on_prompt_error_for_gen(&local_turn_id, prompt_gen, message)
+                }
+            })
+            .unwrap_or_default();
+        let finished = !events.is_empty();
+        for event in events {
+            emit(&config, event);
+        }
+        if finished {
+            watcher.notify_turn_finished();
+        }
+    });
+}
+
+pub(super) fn steer_active_turn_runtime(
+    state: &Arc<Mutex<SessionState>>,
+    config: &AntigravitySessionConfig,
+    transport: &AntigravityStreamingTransport,
+    watcher: &Arc<SubagentWatcher>,
+    text: String,
+    attachments: Vec<AgentMessageAttachment>,
+    images_supported: bool,
+) -> Result<(), AgentSessionError> {
+    {
+        let guard = state
+            .lock()
+            .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
+        if !guard.mapper.is_turn_active() {
+            return Err(AgentSessionError::NoSteerableTurn);
+        }
+    }
+
+    let prompt = build_prompt_blocks(&text, &attachments, images_supported)
+        .map_err(|error| AgentSessionError::SteerRejected(error.to_string()))?;
+
+    let (local_turn_id, next_gen, pending) = {
+        let mut guard = state
+            .lock()
+            .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
+        if !guard.mapper.is_turn_active() {
+            return Err(AgentSessionError::NoSteerableTurn);
+        }
+        let local_turn_id = guard
+            .mapper
+            .current_turn_id()
+            .ok_or(AgentSessionError::NoSteerableTurn)?;
+        let session_id = guard.session_id.clone().ok_or_else(|| {
+            AgentSessionError::SteerRejected("antigravity session missing sessionId".into())
+        })?;
+        let pending = transport
+            .start_request(
+                SESSION_PROMPT_METHOD,
+                json!({ "sessionId": session_id, "prompt": prompt }),
+            )
+            .map_err(|error| AgentSessionError::SteerRejected(error.to_string()))?;
+        let next_gen = guard.mapper.begin_steer();
+        (local_turn_id, next_gen, pending)
+    };
+
+    emit(
+        config,
+        timeline_event(
+            Some(local_turn_id.clone()),
+            AgentTimelineItem::UserMessage {
+                text,
+                message_id: Some(format!("user-{local_turn_id}-steer-{next_gen}")),
+            },
+        ),
+    );
+    spawn_prompt_waiter(
+        pending,
+        Arc::clone(state),
+        config.clone(),
+        transport.clone(),
+        Arc::clone(watcher),
+        local_turn_id,
+        next_gen,
+    );
+    Ok(())
 }
 
 pub(super) fn cancel_active_turn_runtime(

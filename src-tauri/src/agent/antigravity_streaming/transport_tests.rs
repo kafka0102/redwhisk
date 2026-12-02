@@ -325,3 +325,65 @@ fn spawn_rejects_empty_or_missing_binary() {
         AntigravityStreamingError::BinaryNotFound(_)
     ));
 }
+
+#[test]
+fn start_request_allows_concurrent_prompts_and_cleans_up_pending_on_write_failure() {
+    let temp = tempfile::tempdir().expect("tempdir");
+    let script_body = r#"#!/usr/bin/env python3
+import json, sys, threading, time
+
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+
+for raw in sys.stdin:
+    raw = raw.strip()
+    if not raw:
+        continue
+    msg = json.loads(raw)
+    req_id = msg.get("id")
+    method = msg.get("method")
+    if method == "slow":
+        def delayed(rid):
+            time.sleep(0.15)
+            send({"jsonrpc": "2.0", "id": rid, "result": {"which": "slow"}})
+        threading.Thread(target=delayed, args=(req_id,), daemon=True).start()
+    elif method == "fast":
+        send({"jsonrpc": "2.0", "id": req_id, "result": {"which": "fast"}})
+"#;
+    let script = write_fake_acp_script(temp.path(), "concurrent-agy.py", script_body);
+    let transport =
+        AntigravityStreamingTransport::spawn(&script.to_string_lossy(), &["acp".into()], None)
+            .expect("spawn");
+
+    let pending_slow = transport
+        .start_request("slow", json!({}))
+        .expect("start slow");
+    let pending_fast = transport
+        .start_request("fast", json!({}))
+        .expect("start fast concurrently");
+
+    let fast_res = pending_fast.wait_timeout(5_000).expect("fast result");
+    assert_eq!(fast_res["which"], json!("fast"));
+    let slow_res = pending_slow.wait().expect("slow result");
+    assert_eq!(slow_res["which"], json!("slow"));
+
+    // 写入失败（stdin 置空）时 start_request 必须同步报错且不残留 pending 条目。
+    {
+        let mut stdin_guard = transport.state.stdin.lock().expect("stdin");
+        stdin_guard.take();
+    }
+    let write_err = transport
+        .start_request("fast", json!({}))
+        .err()
+        .expect("write failure must error synchronously");
+    assert!(matches!(write_err, AntigravityStreamingError::Closed(_)));
+    assert!(transport.state.pending.lock().expect("pending").is_empty());
+
+    transport.shutdown();
+    let closed_err = transport
+        .start_request("fast", json!({}))
+        .err()
+        .expect("closed transport must error");
+    assert!(matches!(closed_err, AntigravityStreamingError::Closed(_)));
+}
