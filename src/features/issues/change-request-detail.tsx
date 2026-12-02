@@ -87,7 +87,7 @@ function ChangeRequestDetailLoading({
         onBack={onBack}
       />
       <div className="issue-page__body issue-page__body--readonly-fullscreen">
-        <div className="issue-page__content-shell issue-page__content-shell--readonly change-request-detail__content">
+        <div className="issue-page__content-shell issue-page__content-shell--readonly change-request-detail__content change-request-detail__content--loading">
           <div className="change-request-detail__loading">
             <div className="change-request-detail__loading-box" role="status">
               {t("issues.changeRequests.loadingDetail")}

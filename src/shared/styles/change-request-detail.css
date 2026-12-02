@@ -6,11 +6,14 @@
   padding: 0 10px;
 }
 
+.change-request-detail .issue-page__side--readonly {
+  gap: 10px;
+}
+
 .change-request-detail__heading,
 .change-request-detail__sub,
 .change-request-panel__header,
 .change-request-chip-row,
-.change-request-file-row,
 .change-request-check-row,
 .change-request-discussion__meta,
 .change-request-file-fallback {
@@ -24,8 +27,10 @@
 }
 
 .change-request-detail__heading h2,
-.change-request-panel h3,
+.change-request-panel > h3,
+.change-request-panel__header > h3,
 .change-request-panel p,
+.change-request-linked-issues,
 .change-request-file-list,
 .change-request-check-list,
 .change-request-discussion {
@@ -42,9 +47,9 @@
 .change-request-detail__sub,
 .change-request-detail__actions,
 .change-request-chip-row,
-.change-request-file-row,
 .change-request-check-row,
-.change-request-discussion__meta {
+.change-request-discussion__meta,
+.change-request-file-fallback {
   flex-wrap: wrap;
   align-items: center;
 }
@@ -56,6 +61,8 @@
 
 .change-request-detail__tabs {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
 }
 
@@ -65,7 +72,10 @@
   color: var(--color-text-muted);
   padding: 6px 10px;
   border-radius: var(--radius-control);
-  font-size: var(--content-font-size);
+  font-size: 13px;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
 .change-request-detail__tab[aria-selected="true"] {
@@ -74,6 +84,12 @@
 }
 
 .change-request-detail__content {
+  align-content: start;
+  min-height: 0;
+}
+
+.change-request-detail__content.change-request-detail__content--loading {
+  align-content: stretch;
   min-height: 100%;
 }
 
@@ -96,7 +112,8 @@
   display: grid;
   gap: 8px;
   margin: 0;
-  font-size: var(--content-font-size);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .change-request-summary div {
@@ -113,30 +130,60 @@
 
 .change-request-summary dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .change-request-detail__stack,
 .change-request-panel {
   display: grid;
+  align-content: start;
   gap: 10px;
+  min-width: 0;
 }
 
 .change-request-panel {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
   padding: 12px;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
-.change-request-panel__header {
+.change-request-panel > h3,
+.change-request-panel__header > h3 {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.change-request-detail .change-request-panel > h3.mono {
+  font-size: 12px;
+  line-height: 1.45;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.change-request-panel__header,
+.change-request-file-fallback {
   justify-content: space-between;
   align-items: center;
 }
 
 .change-request-chip,
 .change-request-state-chip {
+  display: inline-flex;
+  align-items: center;
   border-radius: 999px;
   padding: 1px 8px;
   background: var(--color-surface-muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.change-request-check-status {
+  font-size: 12px;
+  color: var(--color-text-muted);
 }
 
 .change-request-chip--danger,
@@ -165,17 +212,82 @@
   color: var(--color-merged);
 }
 
-.change-request-file-row,
-.change-request-check-row {
+.change-request-linked-issues {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.change-request-linked-issue-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+}
+
+.change-request-linked-issue-link:hover {
+  text-decoration: underline;
+}
+
+.change-request-file-list,
+.change-request-check-list {
+  list-style: none;
+  padding: 0;
+}
+
+.change-request-file-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: nowrap;
   justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
   border-bottom: 1px solid var(--color-border);
   padding: 8px 0;
 }
 
+.change-request-file-row > .mono:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.change-request-file-row > .mono:last-child:not(:first-child) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.change-request-check-row {
+  justify-content: space-between;
+  min-width: 0;
+  border-bottom: 1px solid var(--color-border);
+  padding: 8px 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.change-request-check-row > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.change-request-file-row:last-child,
+.change-request-check-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
 .change-request-diff {
-  overflow: auto;
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
   font-size: 12px;
+  line-height: 1.45;
   white-space: pre-wrap;
 }
 
@@ -190,17 +302,74 @@
   align-items: center;
 }
 
+.change-request-discussion {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.change-request-discussion__item {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.change-request-discussion__item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.change-request-discussion__meta {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.change-request-discussion__meta strong {
+  color: var(--color-text);
+}
+
+.change-request-markdown,
+.change-request-discussion__body {
+  min-width: 0;
+  font-size: var(--content-font-size);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
 .change-request-markdown p {
   margin: 0 0 8px;
 }
 
-.change-request-markdown,
-.change-request-detail__stack,
-.change-request-check-row,
-.change-request-discussion,
-.change-request-file-row .mono,
-.change-request-detail .change-request-panel > h3.mono {
-  font-size: var(--content-font-size);
+.change-request-markdown > :first-child {
+  margin-top: 0;
+}
+
+.change-request-markdown > :last-child,
+.change-request-markdown p:last-child {
+  margin-bottom: 0;
+}
+
+.change-request-markdown ul,
+.change-request-markdown ol {
+  margin: 0 0 8px;
+  padding-left: 1.5em;
+}
+
+.change-request-markdown ul {
+  list-style-type: disc;
+}
+
+.change-request-markdown ol {
+  list-style-type: decimal;
+}
+
+.change-request-markdown pre {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .mono {

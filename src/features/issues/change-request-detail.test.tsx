@@ -324,9 +324,14 @@ describe("change request detail", () => {
     );
     renderDetail(onOpenIssue);
     await flush();
-    expect(
-      screen.getByRole("button", { name: "#128 · 残句处理" }),
-    ).toHaveTextContent("#128 · 残句处理");
+    const firstIssueButton = screen.getByRole("button", {
+      name: "#128 · 残句处理",
+    });
+    expect(firstIssueButton).toHaveTextContent("#128 · 残句处理");
+    expect(firstIssueButton).toHaveClass("change-request-linked-issue-link");
+    expect(firstIssueButton.closest("ul")).toHaveClass(
+      "change-request-linked-issues",
+    );
     expect(
       screen.getByRole("button", { name: "#7 · 完成流程" }),
     ).toHaveTextContent("#7 · 完成流程");
@@ -541,6 +546,14 @@ describe("change request detail", () => {
     expect(screen.getByText("APPROVED")).toBeInTheDocument();
     expect(screen.getByText("comment")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).toBeNull();
+    const items = document.querySelectorAll(".change-request-discussion__item");
+    expect(items).toHaveLength(2);
+    expect(screen.getByText("Looks good")).toHaveClass(
+      "change-request-discussion__body",
+    );
+    expect(screen.getByText("Will follow up")).toHaveClass(
+      "change-request-discussion__body",
+    );
   });
 
   it("shows an error and host link when no snapshot exists", async () => {
@@ -1585,6 +1598,8 @@ describe("change request detail", () => {
     ).toHaveClass(
       "issue-page__content-shell",
       "issue-page__content-shell--readonly",
+      "change-request-detail__content",
+      "change-request-detail__content--loading",
     );
 
     resolveLoad(detail({ number: 10, title: "排行榜小程序" }));
@@ -1609,11 +1624,16 @@ describe("change request detail", () => {
       "issue-page__body--readonly-fullscreen",
     );
     expect(loadedBody?.previousElementSibling).toBe(loadedHeader);
-    expect(
-      loadedBody?.querySelector(":scope > .issue-page__content-shell"),
-    ).toHaveClass(
+    const loadedShell = loadedBody?.querySelector(
+      ":scope > .issue-page__content-shell",
+    );
+    expect(loadedShell).toHaveClass(
       "issue-page__content-shell",
       "issue-page__content-shell--readonly",
+      "change-request-detail__content",
+    );
+    expect(loadedShell).not.toHaveClass(
+      "change-request-detail__content--loading",
     );
     expect(loadedBody?.querySelector(":scope > .issue-page__side")).toHaveClass(
       "issue-page__side",

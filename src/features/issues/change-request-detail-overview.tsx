@@ -26,11 +26,12 @@ export function ChangeRequestDetailOverview({
       {detail.linkedIssues.length === 0 ? null : (
         <section className="change-request-panel">
           <h3>{t("issues.changeRequests.linkedIssues")}</h3>
-          <ul>
+          <ul className="change-request-linked-issues">
             {detail.linkedIssues.map((issue) => (
               <li key={issue.issueId}>
                 <button
                   type="button"
+                  className="change-request-linked-issue-link"
                   onClick={() => onOpenIssue?.(issue.issueId)}
                 >
                   {issue.label}

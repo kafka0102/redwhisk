@@ -15,7 +15,10 @@ export function ChangeRequestDetailDiscussion({
       <h3>{t("issues.changeRequests.discussionTab")}</h3>
       <ul className="change-request-discussion">
         {discussionsOf(detail).map((item, index) => (
-          <li key={`${item.author}-${item.createdAt}-${index}`}>
+          <li
+            key={`${item.author}-${item.createdAt}-${index}`}
+            className="change-request-discussion__item"
+          >
             <p className="change-request-discussion__meta">
               <strong>{item.author}</strong>
               <span>
@@ -28,7 +31,9 @@ export function ChangeRequestDetailDiscussion({
                 {new Date(item.createdAt).toLocaleString()}
               </time>
             </p>
-            {item.body ? <p>{item.body}</p> : null}
+            {item.body ? (
+              <p className="change-request-discussion__body">{item.body}</p>
+            ) : null}
           </li>
         ))}
       </ul>

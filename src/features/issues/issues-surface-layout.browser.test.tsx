@@ -69,16 +69,30 @@ interface StatusRowMeasurement {
 interface ChangeRequestDetailFontSample {
   tab: number;
   description: number;
+  markdownHeading: number;
   summary: number;
+  linkedIssue: number;
+  chip: number;
+  stateChip: number;
+  mergePanel: number;
   file: number;
   fileHeading: number;
   check: number;
+  checkStatus: number;
   discussion: number;
+  discussionMeta: number;
   title: number;
   titleWeight: string;
   titleLineHeight: number;
   diff: number;
   branch: number;
+}
+
+interface ChangeRequestShortContentMeasurement {
+  tabsHeight: number;
+  tabHeight: number;
+  headingBodyGap: number;
+  loadingVerticalCenterDelta: number;
 }
 
 interface ChangeRequestDetailSurfaceMeasurement {
@@ -105,7 +119,29 @@ interface ChangeRequestDetailSurfaceMeasurement {
   loadingPaddingLeft: number;
   loadingPaddingRight: number;
   loadingShellLeft: number;
+  loadingShellMinHeight: number;
+  loadingShellAlignContent: string;
   viewportWidth: number;
+  linkedIssueAlign: string;
+  listStyles: Array<{
+    listStyleType: string;
+    paddingLeft: number;
+  }>;
+  longFileStatsHeight: number;
+  longFileStatsWhiteSpace: string;
+  longFilePathDoesNotOverlapStats: boolean;
+  longFileRowContainedInPanel: boolean;
+  diffContainedInContent: boolean;
+  diffScrollsLocally: boolean;
+  markdownPanelNoOverflow: boolean;
+  markdownNoOverflow: boolean;
+  markdownPreScrollsLocally: boolean;
+  lastCheckRowBorderBottom: number;
+  lastCheckRowPaddingBottom: number;
+  checkRowAlignItems: string;
+  firstDiscussionBorderBottom: number;
+  lastDiscussionBorderBottom: number;
+  lastDiscussionPaddingBottom: number;
   fontsAt18: ChangeRequestDetailFontSample;
   fontsAt14: ChangeRequestDetailFontSample;
   fontsAt20: ChangeRequestDetailFontSample;
@@ -152,8 +188,8 @@ function stylesheet(): string {
     "src/shared/styles/tokens.css",
     "src/shared/styles/workbench-shell.css",
     "src/shared/styles/issues-board.css",
-    "src/shared/styles/issue-detail.css",
     "src/shared/styles/change-request-detail.css",
+    "src/shared/styles/issue-detail.css",
   ]
     .map((file) => readFileSync(resolve(process.cwd(), file), "utf8"))
     .join("\n");
@@ -531,36 +567,94 @@ body { padding: 0; }
       </div>
     </header>
     <div id="pr-body" class="issue-page__body issue-page__body--readonly-fullscreen">
-      <div class="issue-page__content-shell issue-page__content-shell--readonly change-request-detail__content">
+      <div id="pr-content" class="issue-page__content-shell issue-page__content-shell--readonly change-request-detail__content">
         <div id="pr-first" class="change-request-detail__tabs">
           <button id="pr-tab" class="change-request-detail__tab" type="button">概览</button>
         </div>
-        <div class="change-request-markdown"><p id="pr-description">Description body</p></div>
-        <ul class="change-request-file-list">
-          <li class="change-request-file-row"><span id="pr-file" class="mono">src/app.ts</span></li>
-        </ul>
-        <section class="change-request-panel">
-          <h3 id="pr-file-heading" class="mono">src/app.ts</h3>
-          <pre id="pr-diff" class="change-request-diff">diff --git a/src/app.ts</pre>
+        <section id="pr-description-panel" class="change-request-panel">
+          <h3>描述</h3>
+          <div id="pr-description-markdown" class="change-request-markdown">
+            <h3 id="pr-markdown-h3">Markdown heading</h3>
+            <p id="pr-description">Description body</p>
+            <pre id="pr-markdown-pre">const longLine = "${"x".repeat(220)}";</pre>
+          </div>
         </section>
-        <ul class="change-request-check-list">
-          <li class="change-request-check-row"><p id="pr-check">lint</p></li>
-        </ul>
-        <ul class="change-request-discussion">
-          <li><p id="pr-discussion">Discussion body</p></li>
-        </ul>
+        <section class="change-request-panel">
+          <h3>关联 Issue</h3>
+          <ul id="pr-linked-list" class="change-request-linked-issues">
+            <li><button id="pr-linked-issue" class="change-request-linked-issue-link" type="button">#415 Issue</button></li>
+          </ul>
+          <div class="change-request-chip-row">
+            <span id="pr-chip" class="change-request-chip">enhancement</span>
+          </div>
+        </section>
+        <section id="pr-files-panel" class="change-request-panel">
+          <ul id="pr-file-list" class="change-request-file-list">
+            <li id="pr-long-file-row" class="change-request-file-row">
+              <span id="pr-file" class="mono">src/features/issues/very/deeply/nested/directory/without/spaces/change-request-detail-extremely-long-filename.tsx</span>
+              <span id="pr-file-stats" class="mono">+120 −45</span>
+            </li>
+            <li class="change-request-file-row">
+              <span class="mono">src/app.ts</span>
+              <span class="mono">+4 −1</span>
+            </li>
+          </ul>
+        </section>
+        <section id="pr-diff-panel" class="change-request-panel">
+          <h3 id="pr-file-heading" class="mono">src/app.ts</h3>
+          <pre id="pr-diff" class="change-request-diff">+${"x".repeat(220)}</pre>
+        </section>
+        <section class="change-request-panel">
+          <ul id="pr-check-list" class="change-request-check-list">
+            <li class="change-request-check-row">
+              <div>
+                <p id="pr-check">lint</p>
+                <p id="pr-check-status" class="change-request-check-status change-request-check-status--passed">通过 · 12 秒</p>
+              </div>
+            </li>
+            <li id="pr-last-check-row" class="change-request-check-row">
+              <div>
+                <p>test</p>
+                <p class="change-request-check-status change-request-check-status--failed">失败 · 10 秒</p>
+              </div>
+            </li>
+          </ul>
+        </section>
+        <section class="change-request-panel">
+          <ul id="pr-discussion-list" class="change-request-discussion">
+            <li id="pr-first-discussion-item" class="change-request-discussion__item">
+              <p class="change-request-discussion__meta">
+                <strong id="pr-discussion-meta">alice</strong>
+                <span>review</span>
+              </p>
+              <p id="pr-discussion" class="change-request-discussion__body">Discussion body</p>
+            </li>
+            <li id="pr-last-discussion-item" class="change-request-discussion__item">
+              <p class="change-request-discussion__meta">
+                <strong>bob</strong>
+                <span>comment</span>
+              </p>
+              <p class="change-request-discussion__body">Follow up</p>
+            </li>
+          </ul>
+        </section>
       </div>
       <aside id="pr-side" class="issue-page__side issue-page__side--readonly">
-        <dl class="change-request-summary">
-          <div>
-            <dt id="pr-summary">合并状态</dt>
-            <dd>打开</dd>
-          </div>
-          <div>
-            <dt>分支</dt>
-            <dd id="pr-branch" class="mono">feature → main</dd>
-          </div>
-        </dl>
+        <section class="change-request-panel">
+          <dl class="change-request-summary">
+            <div>
+              <dt id="pr-summary">合并状态</dt>
+              <dd><span id="pr-state-chip" class="change-request-state-chip">打开</span></dd>
+            </div>
+            <div>
+              <dt>分支</dt>
+              <dd id="pr-branch" class="mono">feature → main</dd>
+            </div>
+          </dl>
+        </section>
+        <section class="change-request-panel">
+          <p id="pr-merge-text">合并 Pull Request</p>
+        </section>
       </aside>
     </div>
   </section>
@@ -571,7 +665,7 @@ body { padding: 0; }
       </div>
     </header>
     <div id="pr-loading-body" class="issue-page__body issue-page__body--readonly-fullscreen">
-      <div id="pr-loading-shell" class="issue-page__content-shell issue-page__content-shell--readonly">
+      <div id="pr-loading-shell" class="issue-page__content-shell issue-page__content-shell--readonly change-request-detail__content change-request-detail__content--loading">
         <div class="change-request-detail__loading">
           <div class="change-request-detail__loading-box">Loading</div>
         </div>
@@ -602,6 +696,8 @@ const prBodyRect = prBody.getBoundingClientRect();
 const prHeaderStyle = getComputedStyle(prHeader);
 const loadingBody = document.getElementById("pr-loading-body");
 const loadingStyle = getComputedStyle(loadingBody);
+const loadingShell = document.getElementById("pr-loading-shell");
+const loadingShellStyle = getComputedStyle(loadingShell);
 const columns = getComputedStyle(prBody).gridTemplateColumns.trim().split(/\\s+/).filter(Boolean);
 const px = (id) => parseFloat(getComputedStyle(document.getElementById(id)).fontSize);
 const readFonts = () => {
@@ -610,11 +706,18 @@ const readFonts = () => {
   return {
     tab: px("pr-tab"),
     description: px("pr-description"),
+    markdownHeading: px("pr-markdown-h3"),
     summary: px("pr-summary"),
+    linkedIssue: px("pr-linked-issue"),
+    chip: px("pr-chip"),
+    stateChip: px("pr-state-chip"),
+    mergePanel: px("pr-merge-text"),
     file: px("pr-file"),
     fileHeading: px("pr-file-heading"),
     check: px("pr-check"),
+    checkStatus: px("pr-check-status"),
     discussion: px("pr-discussion"),
+    discussionMeta: px("pr-discussion-meta"),
     title: parseFloat(titleStyle.fontSize),
     titleWeight: titleStyle.fontWeight,
     titleLineHeight: parseFloat(titleStyle.lineHeight),
@@ -629,6 +732,22 @@ rootStyle.setProperty("--content-font-size", "14px");
 const fontsAt14 = readFonts();
 rootStyle.setProperty("--content-font-size", "20px");
 const fontsAt20 = readFonts();
+const prContentRect = document.getElementById("pr-content").getBoundingClientRect();
+const filesPanelRect = document.getElementById("pr-files-panel").getBoundingClientRect();
+const longFileRowRect = document.getElementById("pr-long-file-row").getBoundingClientRect();
+const longFilePathRect = document.getElementById("pr-file").getBoundingClientRect();
+const longFileStatsEl = document.getElementById("pr-file-stats");
+const longFileStatsRect = longFileStatsEl.getBoundingClientRect();
+const diffPanelRect = document.getElementById("pr-diff-panel").getBoundingClientRect();
+const diffEl = document.getElementById("pr-diff");
+const diffRect = diffEl.getBoundingClientRect();
+const descriptionPanelEl = document.getElementById("pr-description-panel");
+const markdownEl = document.getElementById("pr-description-markdown");
+const markdownPreEl = document.getElementById("pr-markdown-pre");
+const lastCheckRow = document.getElementById("pr-last-check-row");
+const lastCheckStyle = getComputedStyle(lastCheckRow);
+const firstDiscussionStyle = getComputedStyle(document.getElementById("pr-first-discussion-item"));
+const lastDiscussionStyle = getComputedStyle(document.getElementById("pr-last-discussion-item"));
 document.getElementById("out").textContent = JSON.stringify({
   parentRowCount: getComputedStyle(surface).gridTemplateRows.trim().split(/\\s+/).length,
   issueHeaderHeight: round(issueHeaderRect.height),
@@ -652,8 +771,42 @@ document.getElementById("out").textContent = JSON.stringify({
   columnCount: columns.length,
   loadingPaddingLeft: round(parseFloat(loadingStyle.paddingLeft)),
   loadingPaddingRight: round(parseFloat(loadingStyle.paddingRight)),
-  loadingShellLeft: round(document.getElementById("pr-loading-shell").getBoundingClientRect().left - surfaceRect.left),
+  loadingShellLeft: round(loadingShell.getBoundingClientRect().left - surfaceRect.left),
+  loadingShellMinHeight: round(parseFloat(loadingShellStyle.minHeight)),
+  loadingShellAlignContent: loadingShellStyle.alignContent,
   viewportWidth: window.innerWidth,
+  linkedIssueAlign: getComputedStyle(document.getElementById("pr-linked-issue")).textAlign,
+  listStyles: [
+    "pr-linked-list",
+    "pr-file-list",
+    "pr-check-list",
+    "pr-discussion-list",
+  ].map((id) => {
+    const style = getComputedStyle(document.getElementById(id));
+    return {
+      listStyleType: style.listStyleType,
+      paddingLeft: round(parseFloat(style.paddingLeft)),
+    };
+  }),
+  longFileStatsHeight: round(longFileStatsRect.height),
+  longFileStatsWhiteSpace: getComputedStyle(longFileStatsEl).whiteSpace,
+  longFilePathDoesNotOverlapStats: longFilePathRect.right <= longFileStatsRect.left + 0.5,
+  longFileRowContainedInPanel: longFileRowRect.right <= filesPanelRect.right + 0.5,
+  diffContainedInContent:
+    diffPanelRect.right <= prContentRect.right + 0.5 &&
+    diffRect.right <= diffPanelRect.right + 0.5,
+  diffScrollsLocally: diffEl.scrollWidth > diffEl.clientWidth,
+  markdownPanelNoOverflow:
+    descriptionPanelEl.scrollWidth <= descriptionPanelEl.clientWidth + 1,
+  markdownNoOverflow: markdownEl.scrollWidth <= markdownEl.clientWidth + 1,
+  markdownPreScrollsLocally:
+    markdownPreEl.scrollWidth > markdownPreEl.clientWidth,
+  lastCheckRowBorderBottom: round(parseFloat(lastCheckStyle.borderBottomWidth)),
+  lastCheckRowPaddingBottom: round(parseFloat(lastCheckStyle.paddingBottom)),
+  checkRowAlignItems: lastCheckStyle.alignItems,
+  firstDiscussionBorderBottom: round(parseFloat(firstDiscussionStyle.borderBottomWidth)),
+  lastDiscussionBorderBottom: round(parseFloat(lastDiscussionStyle.borderBottomWidth)),
+  lastDiscussionPaddingBottom: round(parseFloat(lastDiscussionStyle.paddingBottom)),
   fontsAt18,
   fontsAt14,
   fontsAt20,
@@ -666,6 +819,98 @@ document.getElementById("out").textContent = JSON.stringify({
     html,
     "change request detail surface",
     width,
+  );
+}
+
+function measureChangeRequestShortContentLayout(): ChangeRequestShortContentMeasurement {
+  const responsiveCss = readFileSync(
+    resolve(process.cwd(), "src/shared/styles/global-responsive.css"),
+    "utf8",
+  );
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+${stylesheet()}
+${responsiveCss}
+html, body { width: 1200px; height: 800px; margin: 0; }
+body { padding: 0; }
+#surface, #surface-loading { height: 800px; }
+</style>
+</head>
+<body>
+<main id="surface" class="activity-surface activity-surface--issues">
+  <section class="issue-page issue-page--fullscreen change-request-detail">
+    <header class="issue-surface-header issue-surface-header--fullscreen">
+      <div class="issue-detail-heading change-request-detail__heading">
+        <button class="issues-button" type="button">Back</button>
+        <h2 class="issue-surface-header__title">PR title</h2>
+      </div>
+    </header>
+    <div class="issue-page__body issue-page__body--readonly-fullscreen">
+      <div class="issue-page__content-shell issue-page__content-shell--readonly change-request-detail__content">
+        <div id="short-tabs" class="change-request-detail__tabs">
+          <button id="short-tab" class="change-request-detail__tab" type="button">概览</button>
+          <button class="change-request-detail__tab" type="button">变更</button>
+        </div>
+        <section class="change-request-panel">
+          <h3 id="short-desc-heading">描述</h3>
+          <div class="change-request-markdown"><p id="short-desc-body">Short description</p></div>
+        </section>
+      </div>
+      <aside class="issue-page__side issue-page__side--readonly">
+        <dl class="change-request-summary">
+          <div>
+            <dt>合并状态</dt>
+            <dd>打开</dd>
+          </div>
+        </dl>
+      </aside>
+    </div>
+  </section>
+</main>
+<main id="surface-loading" class="activity-surface activity-surface--issues">
+  <section class="issue-page issue-page--fullscreen change-request-detail">
+    <header class="issue-surface-header issue-surface-header--fullscreen">
+      <div class="issue-detail-heading change-request-detail__heading">
+        <h2 class="issue-surface-header__title">Loading</h2>
+      </div>
+    </header>
+    <div id="short-loading-body" class="issue-page__body issue-page__body--readonly-fullscreen">
+      <div class="issue-page__content-shell issue-page__content-shell--readonly change-request-detail__content change-request-detail__content--loading">
+        <div class="change-request-detail__loading">
+          <div id="short-loading-box" class="change-request-detail__loading-box">Loading</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<pre id="out"></pre>
+<script>
+const round = (value) => Math.round(value * 10) / 10;
+const tabsRect = document.getElementById("short-tabs").getBoundingClientRect();
+const tabRect = document.getElementById("short-tab").getBoundingClientRect();
+const headingRect = document.getElementById("short-desc-heading").getBoundingClientRect();
+const bodyRect = document.getElementById("short-desc-body").getBoundingClientRect();
+const loadingBodyRect = document.getElementById("short-loading-body").getBoundingClientRect();
+const loadingBoxRect = document.getElementById("short-loading-box").getBoundingClientRect();
+const loadingBodyCenterY = loadingBodyRect.top + loadingBodyRect.height / 2;
+const loadingBoxCenterY = loadingBoxRect.top + loadingBoxRect.height / 2;
+document.getElementById("out").textContent = JSON.stringify({
+  tabsHeight: round(tabsRect.height),
+  tabHeight: round(tabRect.height),
+  headingBodyGap: round(bodyRect.top - headingRect.bottom),
+  loadingVerticalCenterDelta: round(Math.abs(loadingBoxCenterY - loadingBodyCenterY)),
+});
+</script>
+</body>
+</html>`;
+
+  return runChromeMeasurement<ChangeRequestShortContentMeasurement>(
+    html,
+    "change request short content layout",
+    1200,
   );
 }
 
@@ -917,22 +1162,80 @@ describe("Issues surface layout", { retry: 1 }, () => {
       expect(surface.loadingPaddingLeft).toBe(0);
       expect(surface.loadingPaddingRight).toBe(0);
       expect(surface.loadingShellLeft).not.toBe(120);
-      expect(surface.fontsAt18.tab).toBe(18);
-      expect(surface.fontsAt14.tab).toBe(14);
-      expect(surface.fontsAt18.description).toBe(18);
+      expect(surface.loadingShellMinHeight).toBeGreaterThan(0);
+      expect(surface.loadingShellAlignContent).toBe("stretch");
       expect(surface.fontsAt14.description).toBe(14);
-      expect(surface.fontsAt18.summary).toBe(18);
-      expect(surface.fontsAt18.file).toBe(18);
-      expect(surface.fontsAt18.fileHeading).toBe(18);
-      expect(surface.fontsAt18.check).toBe(18);
+      expect(surface.fontsAt18.description).toBe(18);
+      expect(surface.fontsAt20.description).toBe(20);
+      expect(surface.fontsAt14.discussion).toBe(14);
       expect(surface.fontsAt18.discussion).toBe(18);
+      expect(surface.fontsAt20.discussion).toBe(20);
+      expect(surface.fontsAt18.markdownHeading).toBeGreaterThan(14);
+      expect(surface.fontsAt18.markdownHeading).toBeGreaterThan(
+        surface.fontsAt14.markdownHeading,
+      );
+      expect(surface.fontsAt20.markdownHeading).toBeGreaterThan(
+        surface.fontsAt18.markdownHeading,
+      );
+
+      for (const sample of [
+        surface.fontsAt14,
+        surface.fontsAt18,
+        surface.fontsAt20,
+      ]) {
+        expect(sample.tab).toBe(13);
+        expect(sample.summary).toBe(12);
+        expect(sample.linkedIssue).toBe(13);
+        expect(sample.chip).toBe(12);
+        expect(sample.stateChip).toBe(12);
+        expect(sample.mergePanel).toBe(13);
+        expect(sample.file).toBe(12);
+        expect(sample.fileHeading).toBe(12);
+        expect(sample.check).toBe(13);
+        expect(sample.checkStatus).toBe(12);
+        expect(sample.discussionMeta).toBe(12);
+        expect(sample.diff).toBe(12);
+        expect(sample.branch).toBe(12);
+      }
       expect(surface.fontsAt20.title).toBe(18);
       expect(surface.fontsAt20.titleWeight).toBe("650");
       expect(
         surface.fontsAt20.titleLineHeight / surface.fontsAt20.title,
       ).toBeCloseTo(1.25, 2);
-      expect(surface.fontsAt18.diff).toBe(12);
-      expect(surface.fontsAt18.branch).toBe(12);
+
+      expect(surface.linkedIssueAlign).toBe("left");
+      for (const list of surface.listStyles) {
+        expect(list.listStyleType).toBe("none");
+        expect(list.paddingLeft).toBe(0);
+      }
+      expect(surface.longFileStatsHeight).toBeLessThanOrEqual(24);
+      expect(surface.longFileStatsWhiteSpace).toBe("nowrap");
+      expect(surface.longFilePathDoesNotOverlapStats).toBe(true);
+      expect(surface.longFileRowContainedInPanel).toBe(true);
+      expect(surface.diffContainedInContent).toBe(true);
+      expect(surface.diffScrollsLocally).toBe(true);
+      expect(surface.markdownPanelNoOverflow).toBe(true);
+      expect(surface.markdownNoOverflow).toBe(true);
+      expect(surface.markdownPreScrollsLocally).toBe(true);
+      expect(surface.lastCheckRowBorderBottom).toBe(0);
+      expect(surface.lastCheckRowPaddingBottom).toBe(0);
+      expect(surface.checkRowAlignItems).toBe("center");
+      expect(surface.firstDiscussionBorderBottom).toBe(1);
+      expect(surface.lastDiscussionBorderBottom).toBe(0);
+      expect(surface.lastDiscussionPaddingBottom).toBe(0);
+    },
+    CHROME_MEASUREMENT_TIMEOUT_MS,
+  );
+
+  it(
+    "keeps tabs compact and description spacing tight in an 800px viewport with short content",
+    () => {
+      const shortLayout = measureChangeRequestShortContentLayout();
+
+      expect(shortLayout.tabsHeight).toBeLessThanOrEqual(44);
+      expect(shortLayout.tabHeight).toBeLessThanOrEqual(44);
+      expect(shortLayout.headingBodyGap).toBeLessThanOrEqual(24);
+      expect(shortLayout.loadingVerticalCenterDelta).toBeLessThanOrEqual(2);
     },
     CHROME_MEASUREMENT_TIMEOUT_MS,
   );

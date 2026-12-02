@@ -67,23 +67,113 @@ describe("change request detail layout contract", () => {
     expect(side).not.toContain("280px");
   });
 
-  it("sizes readable change request text from the content font variable", () => {
+  it("keeps the change request content area top-aligned and shrinkable", () => {
+    expect(
+      hasDeclaration(
+        detailCss,
+        ".change-request-detail__content",
+        "align-content: start",
+      ),
+    ).toBe(true);
+    expect(
+      hasDeclaration(
+        detailCss,
+        ".change-request-detail__content",
+        "min-height: 0",
+      ),
+    ).toBe(true);
+    expect(
+      hasDeclaration(
+        detailCss,
+        ".change-request-detail__content.change-request-detail__content--loading",
+        "min-height: 100%",
+      ),
+    ).toBe(true);
+    expect(
+      hasDeclaration(
+        detailCss,
+        ".change-request-panel",
+        "align-content: start",
+      ),
+    ).toBe(true);
+    expect(
+      hasDeclaration(detailCss, ".change-request-panel", "min-width: 0"),
+    ).toBe(true);
+    expect(detailView).toContain("change-request-detail__content--loading");
+  });
+
+  it("resets list bullets and padding across all four detail tabs", () => {
     for (const selector of [
-      ".change-request-detail__tab",
-      ".change-request-markdown",
-      ".change-request-summary",
-      ".change-request-check-row",
+      ".change-request-linked-issues",
+      ".change-request-file-list",
+      ".change-request-check-list",
       ".change-request-discussion",
-      ".change-request-file-row .mono",
-      ".change-request-detail .change-request-panel > h3.mono",
     ]) {
+      expect(
+        hasDeclaration(detailCss, selector, "list-style: none"),
+        `${selector} should remove default bullets`,
+      ).toBe(true);
+      expect(
+        hasDeclaration(detailCss, selector, "padding: 0"),
+        `${selector} should remove default padding`,
+      ).toBe(true);
+    }
+  });
+
+  it("sizes only markdown and discussion body text from the content font variable", () => {
+    const allowedSelectors = new Set([
+      ".change-request-markdown",
+      ".change-request-discussion__body",
+    ]);
+
+    for (const selector of allowedSelectors) {
       expect(
         hasDeclaration(
           detailCss,
           selector,
           "font-size: var(--content-font-size)",
         ),
+        `${selector} should use var(--content-font-size)`,
       ).toBe(true);
+    }
+
+    for (const match of detailCss.matchAll(/([^{}]+)\{([^{}]+)\}/g)) {
+      const body = match[2] ?? "";
+      if (!body.includes("var(--content-font-size)")) {
+        continue;
+      }
+      const selectors = (match[1] ?? "")
+        .split(",")
+        .map((item) => item.trim().replace(/\s+/g, " "));
+      for (const selector of selectors) {
+        expect(
+          allowedSelectors.has(selector),
+          `${selector} must not use var(--content-font-size)`,
+        ).toBe(true);
+      }
+    }
+
+    for (const selector of [
+      ".change-request-detail__tab",
+      ".change-request-detail__stack",
+      ".change-request-summary",
+      ".change-request-chip",
+      ".change-request-state-chip",
+      ".change-request-check-row",
+      ".change-request-check-status",
+      ".change-request-discussion",
+      ".change-request-discussion__meta",
+      ".change-request-file-row .mono",
+      ".change-request-detail .change-request-panel > h3.mono",
+      "h3.mono",
+      ".change-request-linked-issue-link",
+    ]) {
+      expect(
+        blocksFor(detailCss, selector).some((body) =>
+          body.includes("var(--content-font-size)"),
+        ),
+        `${selector} must not use var(--content-font-size)`,
+      ).toBe(false);
     }
   });
 
@@ -101,6 +191,42 @@ describe("change request detail layout contract", () => {
     const mono = blockFor(detailCss, ".mono");
     expect(mono).toContain("font-size: 12px");
     expect(mono).not.toContain("var(--content-font-size)");
+  });
+
+  it("scopes panel h3 styles to direct children and keeps markdown/discussion shrinkable", () => {
+    expect(blocksFor(detailCss, ".change-request-panel h3")).toHaveLength(0);
+
+    for (const selector of [
+      ".change-request-panel > h3",
+      ".change-request-panel__header > h3",
+    ]) {
+      expect(
+        hasDeclaration(detailCss, selector, "margin: 0"),
+        `${selector} should reset margin`,
+      ).toBe(true);
+      expect(
+        hasDeclaration(detailCss, selector, "font-size: 14px"),
+        `${selector} should set panel heading font-size to 14px`,
+      ).toBe(true);
+    }
+
+    expect(
+      hasDeclaration(
+        detailCss,
+        ".change-request-detail .change-request-panel > h3.mono",
+        "font-size: 12px",
+      ),
+    ).toBe(true);
+
+    for (const selector of [
+      ".change-request-markdown",
+      ".change-request-discussion__body",
+    ]) {
+      expect(
+        hasDeclaration(detailCss, selector, "min-width: 0"),
+        `${selector} should include min-width: 0`,
+      ).toBe(true);
+    }
   });
 
   it("keeps the shared fullscreen body padding at 10%", () => {
