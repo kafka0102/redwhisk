@@ -10,6 +10,7 @@ use crate::types::agent_session::AgentSessionRecord;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem, SnapshotText};
 use crate::types::errors::CommandError;
 
+use super::antigravity_tui_archive::antigravity_session_turns;
 use super::claude_tui_archive::claude_session_turns;
 use super::codex_session_log::read_codex_session_summary;
 use super::display_mode_switch::NativeSessionHomes;
@@ -38,7 +39,8 @@ pub(super) fn completed_turns(
         codex_home,
         homes.user_home,
         None,
-    );
+    )
+    .with_provider_session_id(Some(provider_session_id.to_string()));
     let source = archive.as_log_source();
     match agent_type {
         AgentType::Codex => read_codex_session_summary(
@@ -80,7 +82,15 @@ pub(super) fn completed_turns(
                 assistant_text: turn.conclusion,
             })
             .collect(),
-        AgentType::DeepSeek | AgentType::Antigravity => Vec::new(),
+        AgentType::Antigravity => antigravity_session_turns(source)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|turn| CompletedTurn {
+                user_text: turn.user_text,
+                assistant_text: turn.conclusion,
+            })
+            .collect(),
+        AgentType::DeepSeek => Vec::new(),
     }
 }
 

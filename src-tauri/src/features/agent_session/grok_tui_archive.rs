@@ -66,7 +66,6 @@ impl TuiArchiveSource {
     }
 
     /// 供展示形式切换等在库内标识现场补查后覆写 provider_session_id。
-    #[cfg(test)]
     pub(crate) fn with_provider_session_id(mut self, provider_session_id: Option<String>) -> Self {
         self.provider_session_id = provider_session_id;
         self

@@ -17,6 +17,8 @@ pub mod unavailable_recovery;
 mod validation;
 
 #[cfg(test)]
+mod antigravity_tui_archive_tests;
+#[cfg(test)]
 mod attachment_same_name_tests;
 #[cfg(test)]
 mod host_attachment_fixture;
