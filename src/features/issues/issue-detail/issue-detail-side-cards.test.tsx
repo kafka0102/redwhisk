@@ -177,8 +177,9 @@ describe("Issue 详情标签与远程侧栏", () => {
     expect(panelStyle.paddingLeft).toMatch(/^0(px)?$/);
   });
 
-  it("关联 PR 使用卡片布局并保留应用内查看、宿主打开与重新打开动作", async () => {
+  it("关联 PR 使用新行结构卡片与右上角 Split Button 菜单（应用内查看 / 打开宿主 / 重新打开 Issue）", async () => {
     const user = userEvent.setup();
+    openUrlMock.mockClear();
     const onOpenChangeRequest = vi.fn();
     const onReopenIssue = vi.fn();
     render(
@@ -212,26 +213,385 @@ describe("Issue 详情标签与远程侧栏", () => {
     expect(cardStyle.borderRadius).toBe(hostCardStyle.borderRadius);
     expect(cardStyle.borderColor).toBe(hostCardStyle.borderColor);
     expect(cardStyle.backgroundColor).toBe(hostCardStyle.backgroundColor);
-    expect(card).toHaveTextContent("Fix login");
-    expect(card).toHaveTextContent("2/3 通过");
 
-    const actions = card.querySelector(".session-issue-panel__actions");
-    expect(actions).not.toBeNull();
-    expect(window.getComputedStyle(actions as Element).flexWrap).toBe("wrap");
-    await user.click(
-      within(card).getByRole("button", { name: "在应用内查看" }),
+    const prNameRow = withinHostRow(card, "PR 名称");
+    const checksRow = withinHostRow(card, "检查状态");
+    const mergeRow = withinHostRow(card, "合并状态");
+    const noteRow = withinHostRow(card, "说明");
+    expect(prNameRow?.querySelector("dd")).toHaveTextContent("Fix login");
+    const checksValue = checksRow?.querySelector("dd");
+    expect(checksValue).toHaveTextContent("2/3 通过");
+    expect(checksValue).toHaveClass("issue-linked-pr-card__checks--danger");
+    const statePill = mergeRow?.querySelector(
+      ".issue-linked-pr-card__state-pill",
     );
+    expect(statePill).toHaveTextContent("已关闭");
+    expect(statePill).toHaveClass("issue-linked-pr-card__state-pill--closed");
+    expect(noteRow?.querySelector("dd")).toHaveTextContent(
+      "PR/MR 已关闭未合并",
+    );
+    expect(
+      within(card).queryByRole("button", { name: "重新打开 Issue" }),
+    ).toBeNull();
+
+    await user.click(within(card).getByRole("button", { name: "应用内查看" }));
     expect(onOpenChangeRequest).toHaveBeenCalledWith({
       provider: "github",
       number: 12,
     });
-    await user.click(within(card).getByRole("button", { name: "打开 GitHub" }));
+
+    const toggle = within(card).getByRole("button", {
+      name: "打开关联 PR 选项",
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    const menu = within(card).getByRole("menu");
+    expect(
+      within(menu).getByRole("menuitem", { name: "应用内查看" }),
+    ).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "打开 GitHub" }),
+    ).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "重新打开 Issue" }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(menu).getByRole("menuitem", { name: "应用内查看" }),
+    );
+    expect(onOpenChangeRequest).toHaveBeenCalledTimes(2);
+    expect(within(card).queryByRole("menu")).toBeNull();
+
+    await user.click(toggle);
+    await user.click(
+      within(within(card).getByRole("menu")).getByRole("menuitem", {
+        name: "打开 GitHub",
+      }),
+    );
     expect(openUrlMock).toHaveBeenCalledWith(
       "https://github.com/acme/redwhisk/pull/12",
     );
+    expect(within(card).queryByRole("menu")).toBeNull();
+
+    await user.click(toggle);
     await user.click(
-      within(card).getByRole("button", { name: "重新打开 Issue" }),
+      within(within(card).getByRole("menu")).getByRole("menuitem", {
+        name: "重新打开 Issue",
+      }),
     );
     expect(onReopenIssue).toHaveBeenCalledTimes(1);
+    expect(within(card).queryByRole("menu")).toBeNull();
+  });
+
+  it("关联 PR 字段处理 title 空态回退、state 空态省略与检查状态分支", async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="running"
+          linkedChangeRequests={[
+            {
+              provider: "gitlab",
+              url: "https://gitlab.com/acme/redwhisk/-/merge_requests/19",
+              number: 19,
+              state: null,
+              checksOk: 2,
+              checksFailed: 0,
+              checksPending: 1,
+              title: "   ",
+              sourceBranch: null,
+              targetBranch: null,
+            },
+            {
+              provider: "github",
+              url: "https://github.com/acme/redwhisk/pull/check",
+              number: null,
+              state: "",
+              checksOk: null,
+              checksFailed: null,
+              checksPending: null,
+              title: null,
+              sourceBranch: null,
+              targetBranch: null,
+            },
+          ]}
+          linkedSessionId={null}
+          projectId={1}
+          projection={projection()}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const gitlabCard = screen.getByRole("region", { name: "关联 PR #19" });
+    expect(
+      withinHostRow(gitlabCard, "PR 名称")?.querySelector("dd"),
+    ).toHaveTextContent("#19");
+    const gitlabChecks = withinHostRow(gitlabCard, "检查状态")?.querySelector(
+      "dd",
+    );
+    expect(gitlabChecks).toHaveTextContent("2 通过 · 1 运行中");
+    expect(gitlabChecks).toHaveClass("issue-linked-pr-card__checks--warning");
+    expect(withinHostRow(gitlabCard, "合并状态")).toBeNull();
+    expect(withinHostRow(gitlabCard, "说明")).toBeNull();
+
+    await user.click(
+      within(gitlabCard).getByRole("button", { name: "打开关联 PR 选项" }),
+    );
+    const gitlabMenu = within(gitlabCard).getByRole("menu");
+    expect(
+      within(gitlabMenu).getByRole("menuitem", { name: "打开 GitLab" }),
+    ).toBeInTheDocument();
+    expect(
+      within(gitlabMenu).queryByRole("menuitem", { name: "重新打开 Issue" }),
+    ).toBeNull();
+
+    const fallbackCard = screen.getByRole("region", { name: "关联 PR" });
+    expect(
+      withinHostRow(fallbackCard, "PR 名称")?.querySelector("dd"),
+    ).toHaveTextContent("-");
+    const fallbackChecks = withinHostRow(
+      fallbackCard,
+      "检查状态",
+    )?.querySelector("dd");
+    expect(fallbackChecks).toHaveTextContent("未知");
+    expect(fallbackChecks).toHaveClass("issue-linked-pr-card__checks--muted");
+    expect(withinHostRow(fallbackCard, "合并状态")).toBeNull();
+  });
+
+  it("number == null 时按 closedUnmerged 门控单按钮或 Split Button，并支持外部点击与 Escape 关闭菜单", async () => {
+    const user = userEvent.setup();
+    openUrlMock.mockClear();
+    const onReopenIssue = vi.fn();
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="completed"
+          linkedChangeRequests={[
+            {
+              provider: "gitlab",
+              url: "https://gitlab.com/acme/redwhisk/-/merge_requests/open",
+              number: null,
+              state: "open",
+              checksOk: 3,
+              checksFailed: 0,
+              checksPending: 0,
+              title: "Open MR",
+              sourceBranch: null,
+              targetBranch: null,
+            },
+            {
+              provider: "github",
+              url: "https://github.com/acme/redwhisk/pull/closed",
+              number: null,
+              state: "closed",
+              checksOk: 1,
+              checksFailed: 2,
+              checksPending: 0,
+              title: "Closed PR",
+              sourceBranch: null,
+              targetBranch: null,
+            },
+          ]}
+          linkedSessionId={null}
+          projectId={1}
+          projection={projection()}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onReopenIssue={onReopenIssue}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const [openCard, closedCard] = screen.getAllByRole("region", {
+      name: "关联 PR",
+    });
+    const openChecks = withinHostRow(openCard, "检查状态")?.querySelector("dd");
+    expect(openChecks).toHaveTextContent("3/3 通过");
+    expect(openChecks).toHaveClass("issue-linked-pr-card__checks--success");
+    expect(
+      withinHostRow(openCard, "合并状态")?.querySelector(
+        ".issue-linked-pr-card__state-pill",
+      ),
+    ).toHaveClass("issue-linked-pr-card__state-pill--open");
+    await user.click(
+      within(openCard).getByRole("button", { name: "打开 GitLab" }),
+    );
+    expect(openUrlMock).toHaveBeenCalledWith(
+      "https://gitlab.com/acme/redwhisk/-/merge_requests/open",
+    );
+    expect(
+      within(openCard).queryByRole("button", { name: "应用内查看" }),
+    ).toBeNull();
+    expect(
+      within(openCard).queryByRole("button", { name: "打开关联 PR 选项" }),
+    ).toBeNull();
+
+    const closedChecks = withinHostRow(closedCard, "检查状态")?.querySelector(
+      "dd",
+    );
+    expect(closedChecks).toHaveTextContent("1/3 通过");
+    expect(closedChecks).toHaveClass("issue-linked-pr-card__checks--danger");
+    const closedMainBtn = within(closedCard).getByRole("button", {
+      name: "打开 GitHub",
+    });
+    const closedToggle = within(closedCard).getByRole("button", {
+      name: "打开关联 PR 选项",
+    });
+    await user.click(closedMainBtn);
+    expect(openUrlMock).toHaveBeenCalledWith(
+      "https://github.com/acme/redwhisk/pull/closed",
+    );
+
+    await user.click(closedToggle);
+    const closedMenu = within(closedCard).getByRole("menu");
+    expect(
+      within(closedMenu).queryByRole("menuitem", { name: "应用内查看" }),
+    ).toBeNull();
+    expect(
+      within(closedMenu).getByRole("menuitem", { name: "打开 GitHub" }),
+    ).toBeInTheDocument();
+    expect(
+      within(closedMenu).getByRole("menuitem", { name: "重新打开 Issue" }),
+    ).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(within(closedCard).queryByRole("menu")).toBeNull();
+
+    await user.click(closedToggle);
+    expect(within(closedCard).getByRole("menu")).toBeInTheDocument();
+    await user.click(document.body);
+    expect(within(closedCard).queryByRole("menu")).toBeNull();
+  });
+
+  it("英文环境下展示完整英文标签、胶囊与 Split Button 菜单文案", async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider fixedLocale="en">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="completed"
+          linkedChangeRequests={[
+            {
+              provider: "github",
+              url: "https://github.com/acme/redwhisk/pull/22",
+              number: 22,
+              state: "merged",
+              checksOk: 3,
+              checksFailed: 0,
+              checksPending: 0,
+              title: "ebook-writing-candidate",
+              sourceBranch: null,
+              targetBranch: null,
+            },
+          ]}
+          linkedSessionId={null}
+          projectId={1}
+          projection={null}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const card = screen.getByRole("region", { name: "Linked PR #22" });
+    expect(within(card).getByText("PR title")).toBeInTheDocument();
+    expect(within(card).getByText("Checks")).toBeInTheDocument();
+    expect(within(card).getByText("Merge status")).toBeInTheDocument();
+    const pill = within(card).getByText("Merged");
+    expect(pill).toHaveClass("issue-linked-pr-card__state-pill--merged");
+    expect(
+      within(card).getByRole("button", { name: "View in app" }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(card).getByRole("button", { name: "Open linked PR options" }),
+    );
+    const menu = within(card).getByRole("menu");
+    expect(
+      within(menu).getByRole("menuitem", { name: "View in app" }),
+    ).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("menuitem", { name: "Open GitHub" }),
+    ).toBeInTheDocument();
+  });
+
+  it("PR 为 closed 但本地 Issue 未处于 completed 时不显示说明行和重新打开选项，且支持 draft 状态胶囊", async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="review"
+          linkedChangeRequests={[
+            {
+              provider: "github",
+              url: "https://github.com/acme/redwhisk/pull/31",
+              number: 31,
+              state: "closed",
+              checksOk: 1,
+              checksFailed: 0,
+              checksPending: 0,
+              title: "Closed while in review",
+              sourceBranch: null,
+              targetBranch: null,
+            },
+            {
+              provider: "gitlab",
+              url: "https://gitlab.com/acme/redwhisk/-/merge_requests/32",
+              number: 32,
+              state: "draft",
+              checksOk: 1,
+              checksFailed: 0,
+              checksPending: 0,
+              title: "Draft MR",
+              sourceBranch: null,
+              targetBranch: null,
+            },
+          ]}
+          linkedSessionId={null}
+          projectId={1}
+          projection={null}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const closedInReviewCard = screen.getByRole("region", {
+      name: "关联 PR #31",
+    });
+    expect(withinHostRow(closedInReviewCard, "说明")).toBeNull();
+    await user.click(
+      within(closedInReviewCard).getByRole("button", {
+        name: "打开关联 PR 选项",
+      }),
+    );
+    expect(
+      within(within(closedInReviewCard).getByRole("menu")).queryByRole(
+        "menuitem",
+        { name: "重新打开 Issue" },
+      ),
+    ).toBeNull();
+
+    const draftCard = screen.getByRole("region", { name: "关联 PR #32" });
+    const draftPill = withinHostRow(draftCard, "合并状态")?.querySelector(
+      ".issue-linked-pr-card__state-pill",
+    );
+    expect(draftPill).toHaveTextContent("草稿");
+    expect(draftPill).toHaveClass("issue-linked-pr-card__state-pill--draft");
   });
 });

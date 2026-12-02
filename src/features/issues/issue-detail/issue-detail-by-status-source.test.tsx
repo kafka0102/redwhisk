@@ -732,7 +732,7 @@ describe("Issue 详情按状态与来源", () => {
           within(pullRequest).getByText(prState ?? ""),
         ).toBeInTheDocument();
         expect(
-          within(pullRequest).getByRole("button", { name: "在应用内查看" }),
+          within(pullRequest).getByRole("button", { name: "应用内查看" }),
         ).toBeInTheDocument();
       } else {
         expect(
@@ -1309,7 +1309,10 @@ describe("Issue 详情按状态与来源", () => {
     expect(within(pullRequest).queryByText("merged")).toBeNull();
     expect(within(pullRequest).queryByText("closed")).toBeNull();
     await userEvent.click(
-      within(pullRequest).getByRole("button", { name: "打开 GitHub" }),
+      within(pullRequest).getByRole("button", { name: "打开关联 PR 选项" }),
+    );
+    await userEvent.click(
+      within(pullRequest).getByRole("menuitem", { name: "打开 GitHub" }),
     );
     expect(openUrlMock).toHaveBeenCalledWith(
       "https://github.com/acme/redwhisk/pull/9",
@@ -1350,10 +1353,13 @@ describe("Issue 详情按状态与来源", () => {
     expect(within(second).getByText("已合并")).toBeInTheDocument();
     expect(within(second).getByText("4/4 通过")).toBeInTheDocument();
     expect(
-      within(first).getByRole("button", { name: "在应用内查看" }),
+      within(first).getByRole("button", { name: "应用内查看" }),
     ).toBeInTheDocument();
+    await userEvent.click(
+      within(first).getByRole("button", { name: "打开关联 PR 选项" }),
+    );
     expect(
-      within(first).getByRole("button", { name: "打开 GitHub" }),
+      within(first).getByRole("menuitem", { name: "打开 GitHub" }),
     ).toBeInTheDocument();
   });
 
@@ -1425,7 +1431,7 @@ describe("Issue 详情按状态与来源", () => {
       ],
     });
     await userEvent.click(
-      within(root).getByRole("button", { name: "在应用内查看" }),
+      within(root).getByRole("button", { name: "应用内查看" }),
     );
     expect(
       await screen.findByRole("heading", { name: /#9/ }),

@@ -259,24 +259,35 @@ describe("closed unmerged reopen", () => {
     listProjectLabelsMock.mockResolvedValue({ labels: [] });
   });
 
-  it("关联变更请求为 closed 且不是 merged、本地 Issue 为 completed 时，卡片显示「PR/MR 已关闭未合并」和「重新打开 Issue」", () => {
+  it("关联变更请求为 closed 且不是 merged、本地 Issue 为 completed 时，卡片显示「PR/MR 已关闭未合并」并在 Split Button 菜单中提供「重新打开 Issue」", async () => {
+    const user = userEvent.setup();
     renderCards("closed", "completed");
 
     expect(screen.getByText("PR/MR 已关闭未合并")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "重新打开 Issue" }),
+      screen.queryByRole("button", { name: "重新打开 Issue" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "打开关联 PR 选项" }));
+    expect(
+      screen.getByRole("menuitem", { name: "重新打开 Issue" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "GitHub" })).toHaveTextContent(
       "open",
     );
   });
 
-  it("关联状态为 merged 时不显示「已关闭未合并」", () => {
+  it("关联状态为 merged 时不显示「已关闭未合并」", async () => {
+    const user = userEvent.setup();
     renderCards("merged", "completed");
 
     expect(screen.queryByText("PR/MR 已关闭未合并")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "重新打开 Issue" }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "打开关联 PR 选项" }));
+    expect(
+      screen.queryByRole("menuitem", { name: "重新打开 Issue" }),
     ).not.toBeInTheDocument();
   });
 
@@ -307,7 +318,8 @@ describe("closed unmerged reopen", () => {
     expect(host).toHaveTextContent("open");
     expect(screen.getByText("PR/MR 已关闭未合并")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "重新打开 Issue" }));
+    await user.click(screen.getByRole("button", { name: "打开关联 PR 选项" }));
+    await user.click(screen.getByRole("menuitem", { name: "重新打开 Issue" }));
 
     expect(advanceIssueStatusMock).toHaveBeenCalledWith({
       projectId: 1,

@@ -8,7 +8,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { renderToStaticMarkup } from "react-dom/server";
+import { cleanup, render, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
@@ -32,7 +33,8 @@ interface CardCase {
   name: string;
   issueStatus: string;
   state: string;
-  expectedActions: string[];
+  expectedMainAction: string;
+  expectedMenuItems: string[];
 }
 
 const CARD_CASES: CardCase[] = [
@@ -40,13 +42,15 @@ const CARD_CASES: CardCase[] = [
     name: "open",
     issueStatus: "review",
     state: "open",
-    expectedActions: ["在应用内查看", "打开 GitHub"],
+    expectedMainAction: "应用内查看",
+    expectedMenuItems: ["应用内查看", "打开 GitHub"],
   },
   {
     name: "closed-unmerged",
     issueStatus: "completed",
     state: "closed",
-    expectedActions: ["在应用内查看", "重新打开 Issue", "打开 GitHub"],
+    expectedMainAction: "应用内查看",
+    expectedMenuItems: ["应用内查看", "打开 GitHub", "重新打开 Issue"],
   },
 ];
 
@@ -87,8 +91,12 @@ function linkedRequest(state: string): LinkedChangeRequestSummary {
   };
 }
 
-function cardMarkup(testCase: CardCase): string {
-  return renderToStaticMarkup(
+async function cardMarkup(
+  testCase: CardCase,
+  expandMenu: boolean,
+): Promise<string> {
+  const user = userEvent.setup();
+  const { container } = render(
     <I18nProvider fixedLocale="zh">
       <IssueDetailSideCards
         canOpenSession={false}
@@ -106,6 +114,16 @@ function cardMarkup(testCase: CardCase): string {
       />
     </I18nProvider>,
   );
+  try {
+    if (expandMenu) {
+      await user.click(
+        within(container).getByRole("button", { name: "打开关联 PR 选项" }),
+      );
+    }
+    return container.innerHTML;
+  } finally {
+    cleanup();
+  }
 }
 
 function stylesheet(): string {
@@ -118,7 +136,11 @@ function stylesheet(): string {
     .join("\n");
 }
 
-function measureCard(testCase: CardCase): CardLayoutMeasurement {
+async function measureCard(
+  testCase: CardCase,
+  expandMenu: boolean,
+): Promise<CardLayoutMeasurement> {
+  const markup = await cardMarkup(testCase, expandMenu);
   const html = `<!doctype html>
 <html>
 <head>
@@ -131,41 +153,31 @@ body { padding: 20px; }
 .measure-sidebar {
   width: ${SIDEBAR_WIDTH}px;
 }
-[data-slot="button"] {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  background: var(--secondary);
-  color: var(--secondary-foreground);
-  font: 500 12.8px/1 var(--font-sans);
-  white-space: nowrap;
-}
 </style>
 </head>
 <body>
 <div id="sidebar" class="measure-sidebar issue-page__side issue-page__side--readonly">
-${cardMarkup(testCase)}
+${markup}
 </div>
 <pre id="out"></pre>
 <script>
+const expectExpandedMenu = ${JSON.stringify(expandMenu)};
 const sidebar = document.getElementById("sidebar");
 const card = sidebar.querySelector(".issue-detail-side-card");
-const header = card.querySelector(".session-issue-panel__header");
-const identity = card.querySelector(".issue-detail-side-card__identity");
-const title = card.querySelector(".session-issue-panel__issue-title");
-const state = card.querySelector(".issue-detail-side-card__state");
-const checks = card.querySelector(".issue-detail-side-card__checks");
-const actions = card.querySelector(".session-issue-panel__actions");
-const buttons = [...actions.querySelectorAll("[data-slot='button']")];
+const header = card?.querySelector(".session-issue-panel__header");
+const heading = header?.querySelector(".issue-detail__title");
+const splitAction = card?.querySelector(".issue-linked-pr-card__split-action");
+const splitMain = splitAction?.querySelector(".issue-linked-pr-card__split-main");
+const splitToggle = splitAction?.querySelector(".issue-linked-pr-card__split-toggle");
+const divider = card?.querySelector(".issue-detail__divider");
+const metaList = card?.querySelector(".session-issue-panel__meta-list");
+const metaRows = metaList ? [...metaList.querySelectorAll(".session-issue-panel__meta-row")] : [];
+const statePill = card?.querySelector(".issue-linked-pr-card__state-pill");
+const menu = card?.querySelector("[role='menu']");
 const failures = [];
 const epsilon = 0.5;
 
-if (!card || !header || !identity || !title || !state || !checks || !actions) {
+if (!card || !header || !heading || !splitAction || !splitMain || !splitToggle || !divider || !metaList || metaRows.length === 0 || !statePill) {
   document.getElementById("out").textContent = JSON.stringify({
     failures: ["linked change request card structure missing"],
   });
@@ -210,22 +222,27 @@ if (!card || !header || !identity || !title || !state || !checks || !actions) {
   noHorizontalOverflow(sidebar, "sidebar");
   noHorizontalOverflow(card, "card");
   noHorizontalOverflow(header, "header");
-  noHorizontalOverflow(identity, "identity");
-  noHorizontalOverflow(title, "title");
-  noHorizontalOverflow(checks, "checks");
-  noHorizontalOverflow(actions, "actions");
+  noHorizontalOverflow(heading, "heading");
+  noHorizontalOverflow(splitAction, "splitAction");
+  noHorizontalOverflow(splitMain, "splitMain");
+  noHorizontalOverflow(splitToggle, "splitToggle");
+  noHorizontalOverflow(metaList, "metaList");
 
-  if (overlaps(rect(identity), rect(state))) {
-    failures.push("title and state overlap");
+  if (overlaps(rect(heading), rect(splitAction))) {
+    failures.push("heading and splitAction overlap");
+  }
+  if (overlaps(rect(splitMain), rect(splitToggle))) {
+    failures.push("splitMain and splitToggle overlap");
   }
 
   const cardContent = contentRect(card);
   for (const [label, element] of [
     ["header", header],
-    ["identity", identity],
-    ["state", state],
-    ["checks", checks],
-    ["actions", actions],
+    ["heading", heading],
+    ["splitAction", splitAction],
+    ["divider", divider],
+    ["metaList", metaList],
+    ["statePill", statePill],
   ]) {
     if (outside(rect(element), cardContent)) {
       failures.push(label + " exceeds card content box");
@@ -241,23 +258,62 @@ if (!card || !header || !identity || !title || !state || !checks || !actions) {
     }
   }
 
-  const actionRects = buttons.map(rect);
-  for (let firstIndex = 0; firstIndex < buttons.length; firstIndex += 1) {
-    noHorizontalOverflow(buttons[firstIndex], "action " + (firstIndex + 1));
-    if (outside(actionRects[firstIndex], contentRect(actions))) {
-      failures.push("action " + (firstIndex + 1) + " exceeds actions box");
+  const rowRects = metaRows.map(rect);
+  for (let index = 0; index < metaRows.length; index += 1) {
+    const row = metaRows[index];
+    noHorizontalOverflow(row, "metaRow " + (index + 1));
+    const dt = row.querySelector("dt");
+    const dd = row.querySelector("dd");
+    if (!dt || !dd) {
+      failures.push("metaRow " + (index + 1) + " missing dt or dd");
+      continue;
     }
-    for (let secondIndex = firstIndex + 1; secondIndex < buttons.length; secondIndex += 1) {
-      if (overlaps(actionRects[firstIndex], actionRects[secondIndex])) {
-        failures.push("actions " + (firstIndex + 1) + " and " + (secondIndex + 1) + " overlap");
+    noHorizontalOverflow(dt, "metaRow " + (index + 1) + " dt");
+    noHorizontalOverflow(dd, "metaRow " + (index + 1) + " dd");
+    if (overlaps(rect(dt), rect(dd))) {
+      failures.push("metaRow " + (index + 1) + " dt and dd overlap");
+    }
+    if (outside(rect(row), cardContent)) {
+      failures.push("metaRow " + (index + 1) + " exceeds card content box");
+    }
+    if (index > 0 && rowRects[index - 1].bottom > rowRects[index].top + epsilon) {
+      failures.push("metaRows " + index + " and " + (index + 1) + " overlap vertically");
+    }
+  }
+
+  let menuLabels = [];
+  if (expectExpandedMenu) {
+    if (!menu) {
+      failures.push("expanded menu missing");
+    } else {
+      noHorizontalOverflow(menu, "menu");
+      const menuRect = rect(menu);
+      if (menuRect.left < cardContent.left - epsilon || menuRect.right > cardContent.right + epsilon) {
+        failures.push("menu exceeds card horizontal content box");
+      }
+      const items = [...menu.querySelectorAll("[role='menuitem']")];
+      menuLabels = items.map((item) => item.textContent.trim());
+      const itemRects = items.map(rect);
+      const menuContent = contentRect(menu);
+      for (let index = 0; index < items.length; index += 1) {
+        noHorizontalOverflow(items[index], "menuItem " + (index + 1));
+        if (outside(itemRects[index], menuContent)) {
+          failures.push("menuItem " + (index + 1) + " exceeds menu box");
+        }
+        if (index > 0 && itemRects[index - 1].bottom > itemRects[index].top + epsilon) {
+          failures.push("menuItems " + index + " and " + (index + 1) + " overlap vertically");
+        }
       }
     }
+  } else if (menu) {
+    failures.push("menu should be closed when not expanded");
   }
 
   document.getElementById("out").textContent = JSON.stringify({
     failures,
     sidebarWidth: sidebar.getBoundingClientRect().width,
-    actionLabels: buttons.map((button) => button.textContent.trim()),
+    mainActionLabel: splitMain.textContent.trim(),
+    menuLabels,
   });
 }
 </script>
@@ -309,7 +365,8 @@ if (!card || !header || !identity || !title || !state || !checks || !actions) {
     }
     const parsed = JSON.parse(match[1]) as CardLayoutMeasurement & {
       sidebarWidth: number;
-      actionLabels: string[];
+      mainActionLabel: string;
+      menuLabels: string[];
     };
     const metaFailures: string[] = [];
     if (parsed.sidebarWidth !== SIDEBAR_WIDTH) {
@@ -317,12 +374,18 @@ if (!card || !header || !identity || !title || !state || !checks || !actions) {
         `sidebar width ${parsed.sidebarWidth}px is not ${SIDEBAR_WIDTH}px`,
       );
     }
+    if (parsed.mainActionLabel !== testCase.expectedMainAction) {
+      metaFailures.push(
+        `main action ${JSON.stringify(parsed.mainActionLabel)} is not ${JSON.stringify(testCase.expectedMainAction)}`,
+      );
+    }
     if (
-      JSON.stringify(parsed.actionLabels) !==
-      JSON.stringify(testCase.expectedActions)
+      expandMenu &&
+      JSON.stringify(parsed.menuLabels) !==
+        JSON.stringify(testCase.expectedMenuItems)
     ) {
       metaFailures.push(
-        `actions ${JSON.stringify(parsed.actionLabels)} are not ${JSON.stringify(testCase.expectedActions)}`,
+        `menu items ${JSON.stringify(parsed.menuLabels)} are not ${JSON.stringify(testCase.expectedMenuItems)}`,
       );
     }
     return {
@@ -342,8 +405,16 @@ describe("关联 PR 卡片真实布局", { retry: 1 }, () => {
   for (const testCase of CARD_CASES) {
     it(
       `${testCase.name} 状态在 400px 侧栏内无重叠和无横向溢出`,
-      () => {
-        expect(measureCard(testCase).failures).toEqual([]);
+      async () => {
+        expect((await measureCard(testCase, false)).failures).toEqual([]);
+      },
+      CHROME_MEASUREMENT_TIMEOUT_MS,
+    );
+
+    it(
+      `${testCase.name} 菜单展开态在 400px 侧栏内无重叠和无横向溢出`,
+      async () => {
+        expect((await measureCard(testCase, true)).failures).toEqual([]);
       },
       CHROME_MEASUREMENT_TIMEOUT_MS,
     );
