@@ -8,8 +8,12 @@
 import {
   peekTerminalViewState,
   resolveHistoryScrollViewportY,
+  resolveReturnScrollDecision,
   saveTerminalViewState,
   viewportYToPersist,
+  writeTerminalViewState,
+  type TerminalViewState,
+  type TerminalViewStateWriter,
 } from "./terminal-view-state";
 
 export interface WriteTerminalHistoryOptions {
@@ -25,12 +29,33 @@ export interface WriteTerminalHistoryOptions {
   preserveBuffer?: boolean;
 }
 
-export interface TerminalHistoryTarget {
-  reset: () => void;
-  write: (data: string, callback?: () => void) => void;
+export interface TerminalViewportTarget {
   scrollToBottom: () => void;
   scrollToLine: (line: number) => void;
   buffer: { active: { baseY: number; viewportY: number } };
+}
+
+export interface TerminalHistoryTarget extends TerminalViewportTarget {
+  reset: () => void;
+  write: (data: string, callback?: () => void) => void;
+}
+
+export interface WriteTerminalHistoryPreservingViewOptions {
+  preserveBuffer?: boolean;
+  scrollToBottom?: boolean;
+  writer?: TerminalViewStateWriter;
+}
+
+function persistViewState(
+  viewKey: string,
+  state: TerminalViewState,
+  writer?: TerminalViewStateWriter,
+): void {
+  if (writer) {
+    writeTerminalViewState(writer, state);
+    return;
+  }
+  saveTerminalViewState(viewKey, state);
 }
 
 /**
@@ -83,7 +108,7 @@ export async function writeTerminalHistory(
 /**
  * 回放历史并按缓存的 view state 决定滚动：
  * - 未指定 scrollToBottom：sequence 未变恢复原 viewport，否则滚到底部
- * - scrollToBottom 为 true / false 时覆盖序号规则
+ * - scrollToBottom 为 true / false 时覆盖序号规则，并尊重离开前 wasTurnRunning
  * 写完后更新缓存。
  */
 export async function writeTerminalHistoryPreservingView(
@@ -92,7 +117,7 @@ export async function writeTerminalHistoryPreservingView(
   setInputSuppressed: (suppressed: boolean) => void,
   viewKey: string,
   restoreSequence: number,
-  options?: { preserveBuffer?: boolean; scrollToBottom?: boolean },
+  options?: WriteTerminalHistoryPreservingViewOptions,
 ): Promise<void> {
   const restoreViewportY = resolveHistoryScrollViewportY(
     peekTerminalViewState(viewKey),
@@ -105,13 +130,64 @@ export async function writeTerminalHistoryPreservingView(
     restoreViewportY,
     preserveBuffer: options?.preserveBuffer,
   });
-  saveTerminalViewState(viewKey, {
+  const baseY = Math.max(0, terminal.buffer.active.baseY);
+  const resolvedViewportY =
+    restoreViewportY !== null
+      ? Math.max(0, Math.min(restoreViewportY, baseY))
+      : baseY;
+  const nextState: TerminalViewState = {
     sequence: restoreSequence,
-    viewportY:
-      restoreViewportY !== null
-        ? restoreViewportY
-        : terminal.buffer.active.viewportY,
-  });
+    viewportY: resolvedViewportY,
+    ...(options?.scrollToBottom === undefined
+      ? {}
+      : { wasTurnRunning: options.scrollToBottom }),
+  };
+  persistViewState(viewKey, nextState, options?.writer);
+}
+
+/**
+ * 跳过全量历史重写时（切回或窗口重聚焦），按最新决策对齐返回视口：
+ * - `bottom`：滚到底部
+ * - `viewport`：clamp 到 `[0, baseY]`，仅当视口发生漂移时调 `scrollToLine`
+ * 随后刷新缓存中的 sequence、viewportY 与 wasTurnRunning。
+ */
+export function reconcileTerminalReturnViewport(input: {
+  terminal: TerminalViewportTarget;
+  viewKey: string;
+  restoreSequence: number;
+  scrollToBottom?: boolean;
+  writer?: TerminalViewStateWriter;
+}): void {
+  const decision = resolveReturnScrollDecision(
+    peekTerminalViewState(input.viewKey),
+    input.restoreSequence,
+    input.scrollToBottom === undefined
+      ? undefined
+      : { scrollToBottom: input.scrollToBottom },
+  );
+
+  const baseY = Math.max(0, input.terminal.buffer.active.baseY);
+  let nextViewportY: number;
+
+  if (decision.kind === "bottom") {
+    input.terminal.scrollToBottom();
+    nextViewportY = Math.max(0, input.terminal.buffer.active.baseY);
+  } else {
+    const target = Math.max(0, Math.min(decision.viewportY, baseY));
+    if (input.terminal.buffer.active.viewportY !== target) {
+      input.terminal.scrollToLine(target);
+    }
+    nextViewportY = target;
+  }
+
+  const nextState: TerminalViewState = {
+    sequence: input.restoreSequence,
+    viewportY: nextViewportY,
+    ...(input.scrollToBottom === undefined
+      ? {}
+      : { wasTurnRunning: input.scrollToBottom }),
+  };
+  persistViewState(input.viewKey, nextState, input.writer);
 }
 
 export function persistTerminalViewPosition(
@@ -129,6 +205,8 @@ export function persistMeasuredTerminalViewport(input: {
   reportedViewportY: number;
   hostWidth: number;
   hostHeight: number;
+  wasTurnRunning?: boolean;
+  writer?: TerminalViewStateWriter;
 }): void {
   const viewportY = viewportYToPersist(
     input.reportedViewportY,
@@ -139,5 +217,12 @@ export function persistMeasuredTerminalViewport(input: {
   if (viewportY === null) {
     return;
   }
-  persistTerminalViewPosition(input.viewKey, input.sequence, viewportY);
+  const nextState: TerminalViewState = {
+    sequence: input.sequence,
+    viewportY,
+    ...(input.wasTurnRunning === undefined
+      ? {}
+      : { wasTurnRunning: input.wasTurnRunning }),
+  };
+  persistViewState(input.viewKey, nextState, input.writer);
 }

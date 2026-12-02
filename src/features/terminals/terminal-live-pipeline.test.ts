@@ -377,3 +377,170 @@ it("appends history without reset when sequence advanced while hidden", async ()
   });
   expect(pipeline.getLatestSequence()).toBe(12);
 });
+
+it("skips readSnapshot and writeHistory for already-loaded inactive session with unchanged sequence, and reconciles viewport", async () => {
+  const writeHistory = vi.fn();
+  const reconcileReturnViewport = vi.fn();
+  const onInactive = vi.fn();
+  const transport = createTransport({
+    restore: vi.fn(async () => ({
+      sequence: 0,
+      chunks: [],
+      isComplete: true,
+      isActive: false,
+    })),
+    readSnapshot: vi.fn(async () => ({
+      snapshot: "archived-log",
+      isActive: false,
+    })),
+  });
+  let turnRunning: boolean | undefined = false;
+  const pipeline = new TerminalLivePipeline(
+    transport,
+    {
+      writeBytes: vi.fn(),
+      writeHistory,
+      onRestoreError: vi.fn(),
+      onInactive,
+      onLiveReady: vi.fn(),
+      onPendingDropped: vi.fn(),
+      reconcileReturnViewport,
+    },
+    {
+      readTurnRunning: () => turnRunning,
+    },
+  );
+
+  await pipeline.becomeVisible();
+  expect(transport.readSnapshot).toHaveBeenCalledTimes(1);
+  expect(writeHistory).toHaveBeenCalledTimes(1);
+  expect(reconcileReturnViewport).not.toHaveBeenCalled();
+
+  turnRunning = false;
+  await pipeline.becomeHidden();
+  await pipeline.becomeVisible();
+
+  expect(transport.readSnapshot).toHaveBeenCalledTimes(1);
+  expect(writeHistory).toHaveBeenCalledTimes(1);
+  expect(onInactive).toHaveBeenCalledTimes(2);
+  expect(reconcileReturnViewport).toHaveBeenCalledWith({
+    restoreSequence: 0,
+    scrollToBottom: false,
+  });
+});
+
+it("marks hasLoadedHistory even when initial snapshot is empty for inactive session", async () => {
+  const writeHistory = vi.fn();
+  const reconcileReturnViewport = vi.fn();
+  const transport = createTransport({
+    restore: vi.fn(async () => ({
+      sequence: 0,
+      chunks: [],
+      isComplete: true,
+      isActive: false,
+    })),
+    readSnapshot: vi.fn(async () => ({
+      snapshot: "",
+      isActive: false,
+    })),
+  });
+  const pipeline = new TerminalLivePipeline(transport, {
+    writeBytes: vi.fn(),
+    writeHistory,
+    onRestoreError: vi.fn(),
+    onInactive: vi.fn(),
+    onLiveReady: vi.fn(),
+    onPendingDropped: vi.fn(),
+    reconcileReturnViewport,
+  });
+
+  await pipeline.becomeVisible();
+  await pipeline.becomeHidden();
+  await pipeline.becomeVisible();
+
+  expect(transport.readSnapshot).toHaveBeenCalledTimes(1);
+  expect(writeHistory).not.toHaveBeenCalled();
+  expect(reconcileReturnViewport).toHaveBeenCalledTimes(1);
+});
+
+it("calls reconcileReturnViewport on active skipRewrite and falls back to scrollToBottom when omitted", async () => {
+  const reconcileReturnViewport = vi.fn();
+  const scrollToBottom = vi.fn();
+  const turnRunning = false;
+  const transport = createTransport({
+    restore: vi.fn(async () => ({
+      sequence: 10,
+      chunks: [],
+      isComplete: true,
+      isActive: true,
+    })),
+  });
+  const pipelineWithReconcile = new TerminalLivePipeline(
+    transport,
+    {
+      writeBytes: vi.fn(),
+      writeHistory: vi.fn(),
+      onRestoreError: vi.fn(),
+      onInactive: vi.fn(),
+      onLiveReady: vi.fn(),
+      onPendingDropped: vi.fn(),
+      reconcileReturnViewport,
+      scrollToBottom,
+    },
+    {
+      readTurnRunning: () => turnRunning,
+    },
+  );
+
+  await pipelineWithReconcile.becomeVisible();
+  await pipelineWithReconcile.becomeHidden();
+  await pipelineWithReconcile.becomeVisible();
+
+  expect(reconcileReturnViewport).toHaveBeenCalledWith({
+    restoreSequence: 10,
+    scrollToBottom: false,
+  });
+  expect(scrollToBottom).not.toHaveBeenCalled();
+
+  // 停在页内期间收到 live 输出不应触发 reconcileReturnViewport 或 scrollToBottom
+  pipelineWithReconcile.handleOutput({
+    sequence: 11,
+    data: textToBase64("live-stay"),
+  });
+  expect(reconcileReturnViewport).toHaveBeenCalledTimes(1);
+  expect(scrollToBottom).not.toHaveBeenCalled();
+
+  // 未提供 reconcileReturnViewport 时兼容回落 scrollToBottom，且仅在 scrollToBottom === true 时触发
+  const fallbackScrollToBottom = vi.fn();
+  let fallbackTurnRunning: boolean | undefined = false;
+  const fallbackPipeline = new TerminalLivePipeline(
+    transport,
+    {
+      writeBytes: vi.fn(),
+      writeHistory: vi.fn(),
+      onRestoreError: vi.fn(),
+      onInactive: vi.fn(),
+      onLiveReady: vi.fn(),
+      onPendingDropped: vi.fn(),
+      scrollToBottom: fallbackScrollToBottom,
+    },
+    {
+      readTurnRunning: () => fallbackTurnRunning,
+    },
+  );
+
+  await fallbackPipeline.becomeVisible();
+  await fallbackPipeline.becomeHidden();
+  await fallbackPipeline.becomeVisible();
+  expect(fallbackScrollToBottom).not.toHaveBeenCalled();
+
+  fallbackTurnRunning = undefined;
+  await fallbackPipeline.becomeHidden();
+  await fallbackPipeline.becomeVisible();
+  expect(fallbackScrollToBottom).not.toHaveBeenCalled();
+
+  fallbackTurnRunning = true;
+  await fallbackPipeline.becomeHidden();
+  await fallbackPipeline.becomeVisible();
+  expect(fallbackScrollToBottom).toHaveBeenCalledTimes(1);
+});

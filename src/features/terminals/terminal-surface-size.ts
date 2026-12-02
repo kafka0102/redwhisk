@@ -8,6 +8,11 @@ import {
   clearTerminalBottomInset,
 } from "./terminal-fit-inset";
 
+export interface TerminalSurfaceDimensions {
+  rows: number;
+  cols: number;
+}
+
 /** 隐藏或零高度时不 fit，避免 0×0 把 PTY 缩成退化尺寸。 */
 export function shouldFitTerminalHost(width: number, height: number): boolean {
   return width > 0 && height > 0;
@@ -18,6 +23,7 @@ export function syncTerminalSurfaceSize(input: {
   terminal: Terminal;
   fitAddon: FitAddon;
   isStillMounted: () => boolean;
+  lastSentSizeRef?: { current: TerminalSurfaceDimensions | null };
   showResizeError: (message: string) => void;
   resize: (rows: number, cols: number) => Promise<void>;
   t: TFunction;
@@ -48,6 +54,22 @@ export function syncTerminalSurfaceSize(input: {
   const dimensions = input.fitAddon.proposeDimensions();
   if (!dimensions) {
     return;
+  }
+
+  const lastSent = input.lastSentSizeRef?.current;
+  if (
+    lastSent &&
+    lastSent.rows === dimensions.rows &&
+    lastSent.cols === dimensions.cols
+  ) {
+    return;
+  }
+
+  if (input.lastSentSizeRef) {
+    input.lastSentSizeRef.current = {
+      rows: dimensions.rows,
+      cols: dimensions.cols,
+    };
   }
 
   void input.resize(dimensions.rows, dimensions.cols).catch(() => {

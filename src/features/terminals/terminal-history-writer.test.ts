@@ -3,12 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   normalizeTerminalHistoryNewlines,
+  persistMeasuredTerminalViewport,
   persistTerminalViewPosition,
+  reconcileTerminalReturnViewport,
   writeTerminalHistory,
   writeTerminalHistoryPreservingView,
 } from "./terminal-history-writer";
 import {
+  clearTerminalViewState,
   clearTerminalViewStatesForTests,
+  createTerminalViewStateWriter,
   peekTerminalViewState,
   saveTerminalViewState,
 } from "./terminal-view-state";
@@ -482,5 +486,187 @@ describe("session terminal view position round trip", () => {
     );
 
     expect(terminal.scrollToLine).toHaveBeenCalledWith(9);
+  });
+
+  it("persists wasTurnRunning and respects writer generation across clearTerminalViewState", async () => {
+    const writer = createTerminalViewStateWriter("session:8:terminal:1");
+    const terminal = createReplayTarget(40);
+    terminal.buffer.active.viewportY = 14;
+
+    await writeTerminalHistoryPreservingView(
+      terminal,
+      "history",
+      () => undefined,
+      "session:8:terminal:1",
+      5,
+      { scrollToBottom: true, writer },
+    );
+    expect(peekTerminalViewState("session:8:terminal:1")).toEqual({
+      sequence: 5,
+      viewportY: 40,
+      wasTurnRunning: true,
+    });
+
+    // 离开时运行，返回时已结束（scrollToBottom: false）应滚到底并清除 wasTurnRunning
+    const returningTerminal = createReplayTarget(40);
+    returningTerminal.buffer.active.viewportY = 40;
+    await writeTerminalHistoryPreservingView(
+      returningTerminal,
+      "history",
+      () => undefined,
+      "session:8:terminal:1",
+      7,
+      { scrollToBottom: false, writer },
+    );
+    expect(returningTerminal.scrollToBottom).toHaveBeenCalledTimes(1);
+    expect(peekTerminalViewState("session:8:terminal:1")).toEqual({
+      sequence: 7,
+      viewportY: 40,
+      wasTurnRunning: false,
+    });
+
+    // clear 后旧 writer 不得再写入
+    clearTerminalViewState("session:8:terminal:1");
+    await writeTerminalHistoryPreservingView(
+      createReplayTarget(40),
+      "history",
+      () => undefined,
+      "session:8:terminal:1",
+      9,
+      { scrollToBottom: false, writer },
+    );
+    expect(peekTerminalViewState("session:8:terminal:1")).toBeNull();
+  });
+
+  it("reconcileTerminalReturnViewport aligns bottom, drifted clamped viewport, skips undrifted scrollToLine, and honors writer", () => {
+    const viewKey = "reconcile:1";
+    const writer = createTerminalViewStateWriter(viewKey);
+
+    // 1. 离开时在运行 -> 返回已结束仍滚底
+    saveTerminalViewState(viewKey, {
+      sequence: 10,
+      viewportY: 5,
+      wasTurnRunning: true,
+    });
+    const bottomTerminal = {
+      scrollToBottom: vi.fn(() => {
+        bottomTerminal.buffer.active.viewportY = 30;
+      }),
+      scrollToLine: vi.fn(),
+      buffer: { active: { baseY: 30, viewportY: 5 } },
+    };
+    reconcileTerminalReturnViewport({
+      terminal: bottomTerminal,
+      viewKey,
+      restoreSequence: 12,
+      scrollToBottom: false,
+      writer,
+    });
+    expect(bottomTerminal.scrollToBottom).toHaveBeenCalledTimes(1);
+    expect(bottomTerminal.scrollToLine).not.toHaveBeenCalled();
+    expect(peekTerminalViewState(viewKey)).toEqual({
+      sequence: 12,
+      viewportY: 30,
+      wasTurnRunning: false,
+    });
+
+    // 2. 非运行态视口未漂移 -> 不冗余调用 scrollToLine
+    saveTerminalViewState(viewKey, {
+      sequence: 12,
+      viewportY: 7,
+      wasTurnRunning: false,
+    });
+    const alignedTerminal = {
+      scrollToBottom: vi.fn(),
+      scrollToLine: vi.fn(),
+      buffer: { active: { baseY: 30, viewportY: 7 } },
+    };
+    reconcileTerminalReturnViewport({
+      terminal: alignedTerminal,
+      viewKey,
+      restoreSequence: 15,
+      scrollToBottom: false,
+      writer,
+    });
+    expect(alignedTerminal.scrollToLine).not.toHaveBeenCalled();
+    expect(alignedTerminal.scrollToBottom).not.toHaveBeenCalled();
+    expect(peekTerminalViewState(viewKey)).toEqual({
+      sequence: 15,
+      viewportY: 7,
+      wasTurnRunning: false,
+    });
+
+    // 3. 非运行态视口漂移且目标超出 baseY -> clamp 到 [0, baseY] 并调用 scrollToLine
+    saveTerminalViewState(viewKey, {
+      sequence: 15,
+      viewportY: 99,
+      wasTurnRunning: false,
+    });
+    const driftedTerminal = {
+      scrollToBottom: vi.fn(),
+      scrollToLine: vi.fn((line: number) => {
+        driftedTerminal.buffer.active.viewportY = line;
+      }),
+      buffer: { active: { baseY: 18, viewportY: 0 } },
+    };
+    reconcileTerminalReturnViewport({
+      terminal: driftedTerminal,
+      viewKey,
+      restoreSequence: 16,
+      scrollToBottom: false,
+      writer,
+    });
+    expect(driftedTerminal.scrollToLine).toHaveBeenCalledWith(18);
+    expect(peekTerminalViewState(viewKey)).toEqual({
+      sequence: 16,
+      viewportY: 18,
+      wasTurnRunning: false,
+    });
+
+    // 4. clear 后旧 writer 不复活
+    clearTerminalViewState(viewKey);
+    reconcileTerminalReturnViewport({
+      terminal: driftedTerminal,
+      viewKey,
+      restoreSequence: 17,
+      scrollToBottom: false,
+      writer,
+    });
+    expect(peekTerminalViewState(viewKey)).toBeNull();
+  });
+
+  it("persistMeasuredTerminalViewport keeps explicit 0 on collapse and writes wasTurnRunning via writer", () => {
+    const viewKey = "measured:0";
+    const writer = createTerminalViewStateWriter(viewKey);
+    persistMeasuredTerminalViewport({
+      viewKey,
+      sequence: 2,
+      reportedViewportY: 0,
+      hostWidth: 800,
+      hostHeight: 400,
+      wasTurnRunning: false,
+      writer,
+    });
+    expect(peekTerminalViewState(viewKey)).toEqual({
+      sequence: 2,
+      viewportY: 0,
+      wasTurnRunning: false,
+    });
+
+    // 折叠态不得丢弃真实顶部 0，同时更新 sequence 与 wasTurnRunning
+    persistMeasuredTerminalViewport({
+      viewKey,
+      sequence: 3,
+      reportedViewportY: 0,
+      hostWidth: 0,
+      hostHeight: 0,
+      wasTurnRunning: true,
+      writer,
+    });
+    expect(peekTerminalViewState(viewKey)).toEqual({
+      sequence: 3,
+      viewportY: 0,
+      wasTurnRunning: true,
+    });
   });
 });
