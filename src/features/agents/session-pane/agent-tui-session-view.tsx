@@ -10,17 +10,21 @@ import {
   unsubscribeAgentSessionTerminalOutput,
   writeAgentSessionTerminal,
   type AgentSessionStatus,
+  type AgentType,
   type IssueStatus,
 } from "../agent-session-commands";
 import { subscribeAgentSessionTerminalOutput } from "../agent-terminal-events";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { agentTuiTerminalViewKey } from "../../../shared/terminal/terminal-view-state";
 import { AgentTuiArchiveMarkdownView } from "./agent-tui-archive-markdown-view";
 import { isTuiArchiveLogPath } from "./agent-tui-archive-path";
+import { resolveTuiScrollToBottomOnReturn } from "./agent-tui-return-scroll";
 import { useAgentTuiSessionResume } from "./use-agent-tui-session-resume";
 
 interface AgentTuiSessionViewProps {
   projectId: number;
   sessionId: number;
+  agentType?: AgentType;
   sessionStatus?: AgentSessionStatus;
   issueStatus?: IssueStatus | null;
   /** 本 session 是否为当前选中（实例池 hidden 时为 false，不自动 resume）。 */
@@ -47,6 +51,7 @@ interface AgentTuiSessionViewProps {
 export function AgentTuiSessionView({
   projectId,
   sessionId,
+  agentType,
   sessionStatus,
   issueStatus = null,
   isActive = true,
@@ -56,6 +61,14 @@ export function AgentTuiSessionView({
 }: AgentTuiSessionViewProps) {
   const { messages } = useI18n();
   const isArchiveReplay = isTuiArchiveLogPath(logPath);
+  const scrollToBottomOnReturn = agentType
+    ? resolveTuiScrollToBottomOnReturn({
+        agentType,
+        sessionStatus,
+        isTurnRunning,
+      })
+    : isTurnRunning;
+  const viewStateKey = agentTuiTerminalViewKey(projectId, sessionId);
   const { phase, errorMessage, canRetry, surfaceEpoch, retry } =
     useAgentTuiSessionResume({
       projectId,
@@ -143,9 +156,11 @@ export function AgentTuiSessionView({
       <TerminalSurface
         ariaLabel={messages.agentsFeature.tuiSessionView}
         disableInput={readOnly}
-        scrollToBottomOnReturn={isTurnRunning}
+        isActive={isActive}
+        scrollToBottomOnReturn={scrollToBottomOnReturn}
         transport={transport}
         transportKey={`agent-tui:${projectId}:${sessionId}:${surfaceEpoch}`}
+        viewStateKey={viewStateKey}
       />
     </div>
   );

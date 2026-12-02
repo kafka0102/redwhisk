@@ -16,6 +16,7 @@ import claudeLogoSrc from "../../assets/images/claude.svg";
 import codexLogoSrc from "../../assets/images/codex.svg";
 import { AgentsActivity } from "./agents-activity";
 import * as messageStreamReturnStateModule from "./message-stream/message-stream-return-state";
+import * as terminalViewStateModule from "../../shared/terminal/terminal-view-state";
 import { clearSessionToolTabsCacheForTest } from "./use-session-tool-tabs";
 import { clearSessionWorkspaceCacheForTest } from "./session-workspace/use-session-workspace-cache";
 import { clearSessionReturnState } from "./session-pane/session-return-cache";
@@ -97,17 +98,36 @@ vi.mock("@tauri-apps/api/event", () => ({
 // mock AgentSessionView 为占位组件，避免在 agents-activity 测试中深渲染
 // message-stream / composer（它们有独立的测试覆盖）。
 vi.mock("./session-pane/agent-session-view", () => ({
-  AgentSessionView: () =>
+  AgentSessionView: ({
+    isActive,
+    sessionId,
+  }: {
+    isActive?: boolean;
+    sessionId: number;
+  }) =>
     createElement("div", {
       "aria-label": "Agent session message stream",
+      "data-active": String(isActive),
+      "data-session-id": String(sessionId),
       "data-testid": "agent-session-view",
     }),
 }));
 
 vi.mock("./session-pane/agent-tui-session-view", () => ({
-  AgentTuiSessionView: () =>
+  AgentTuiSessionView: ({
+    agentType,
+    isActive,
+    sessionId,
+  }: {
+    agentType?: string;
+    isActive?: boolean;
+    sessionId: number;
+  }) =>
     createElement("div", {
       "aria-label": "Agent TUI session view",
+      "data-active": String(isActive),
+      "data-agent-type": agentType ?? "",
+      "data-session-id": String(sessionId),
       "data-testid": "agent-tui-session-view",
     }),
 }));
@@ -2801,6 +2821,10 @@ describe("AgentsActivity", () => {
       messageStreamReturnStateModule,
       "clearMessageStreamReturnState",
     );
+    const clearTerminalViewStateSpy = vi.spyOn(
+      terminalViewStateModule,
+      "clearTerminalViewState",
+    );
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
@@ -2882,9 +2906,10 @@ describe("AgentsActivity", () => {
         deleteWorktree: false,
       }),
     );
-    // 删除成功后应清除该 session 的输入草稿缓存（ADR 0006：id 复用必须清理）。
+    // 删除成功后应清除该 session 的输入草稿、消息流与终端视口缓存（ADR 0006：id 复用必须清理）。
     expect(clearComposerDraftSpy).toHaveBeenCalledWith(701);
     expect(clearMessageStreamReturnStateSpy).toHaveBeenCalledWith(701);
+    expect(clearTerminalViewStateSpy).toHaveBeenCalledWith("agent-tui:1:701");
     expect(await screen.findByText("No sessions.")).toBeInTheDocument();
     expect(
       screen.queryByRole("tab", { name: "Session" }),
@@ -8452,6 +8477,272 @@ describe("AgentsActivity", () => {
           deleteWorktree: false,
         });
       });
+    });
+  });
+
+  describe("keep-alive 可见性与外部 activeSessionId 同步", () => {
+    it("省略 isActivityVisible 时默认可见；为 false 时暂停工作区轮询并将会话置为非活跃，恢复后同步新 activeSessionId", async () => {
+      clearSessionReturnState(1);
+      vi.useFakeTimers();
+      getProjectWorktreeChangesMock.mockResolvedValue({
+        signature: "changes",
+        files: [],
+      });
+      getProjectWorktreeFileTreeMock.mockResolvedValue({
+        signature: "tree",
+        nodes: [],
+      });
+      listAgentSessionsMock.mockResolvedValue({
+        sessions: [
+          {
+            ...runningSession(301, "Session One"),
+            displayMode: "tui",
+            agentType: "claude",
+            issueStatus: "running",
+          },
+          {
+            ...runningSession(302, "Session Two"),
+            displayMode: "tui",
+            agentType: "codex",
+            issueStatus: "running",
+          },
+        ],
+      });
+
+      const { rerender } = render(
+        <AgentsActivity activeSessionId={301} projectId={1} />,
+      );
+      await flushMicrotasks();
+
+      const tuiView301 = screen
+        .getAllByTestId("agent-tui-session-view")
+        .find((el) => el.getAttribute("data-session-id") === "301");
+      expect(tuiView301).toBeDefined();
+      expect(tuiView301).toHaveAttribute("data-active", "true");
+      expect(tuiView301).toHaveAttribute("data-agent-type", "claude");
+
+      // 打开右侧栏并切到 Changes 标签，触发变更轮询（默认 isActivityVisible=true）
+      fireEvent.click(screen.getByLabelText("Open session side panel"));
+      fireEvent.click(screen.getByRole("tab", { name: "Changes" }));
+      await flushMicrotasks();
+      expect(getProjectWorktreeChangesMock).toHaveBeenCalled();
+
+      // 切离 Agents 页面：isActivityVisible=false 暂停侧栏轮询并使终端视图进入非活跃
+      getProjectWorktreeChangesMock.mockClear();
+      rerender(
+        <AgentsActivity
+          activeSessionId={301}
+          isActivityVisible={false}
+          projectId={1}
+        />,
+      );
+      await flushMicrotasks();
+
+      expect(tuiView301).toHaveAttribute("data-active", "false");
+      expect(tuiView301?.closest(".session-workspace-host")).toHaveAttribute(
+        "hidden",
+      );
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      await flushMicrotasks();
+      expect(getProjectWorktreeChangesMock).not.toHaveBeenCalled();
+
+      // 切回页面并传入外部新 activeSessionId=302：常驻实例同步切换到 302 且恢复轮询
+      rerender(
+        <AgentsActivity
+          activeSessionId={302}
+          isActivityVisible
+          projectId={1}
+        />,
+      );
+      await flushMicrotasks();
+
+      const tuiView302 = screen
+        .getAllByTestId("agent-tui-session-view")
+        .find((el) => el.getAttribute("data-session-id") === "302");
+      expect(tuiView302).toBeDefined();
+      expect(tuiView302).toHaveAttribute("data-active", "true");
+      expect(tuiView301).toHaveAttribute("data-active", "false");
+      expect(getProjectWorktreeChangesMock).toHaveBeenCalled();
+    });
+
+    it("未传 onSelectSession 时本地切换 session 不会在相同 activeSessionId 重渲染后被覆盖", async () => {
+      clearSessionReturnState(1);
+      listAgentSessionsMock.mockResolvedValue({
+        sessions: [
+          runningSession(301, "Session One"),
+          runningSession(302, "Session Two"),
+        ],
+      });
+
+      const { rerender } = render(
+        <AgentsActivity activeSessionId={301} projectId={1} />,
+      );
+
+      const sessionList = await findSessionList();
+      const row302 = getSessionRowByIssue(sessionList, 21, "Session Two");
+      fireEvent.click(row302);
+
+      expect(
+        await screen.findByRole("heading", {
+          level: 3,
+          name: "#21 Session Two",
+        }),
+      ).toBeInTheDocument();
+
+      // 相同 activeSessionId 重渲染（例如切换 isActivityVisible）不能回退本地选择
+      rerender(
+        <AgentsActivity
+          activeSessionId={301}
+          isActivityVisible={false}
+          projectId={1}
+        />,
+      );
+      rerender(
+        <AgentsActivity
+          activeSessionId={301}
+          isActivityVisible
+          projectId={1}
+        />,
+      );
+
+      expect(
+        screen.getByRole("heading", { level: 3, name: "#21 Session Two" }),
+      ).toBeInTheDocument();
+    });
+
+    it("右侧栏关闭且打开工作区文件 Tab 时，isActivityVisible=false 暂停 statProjectWorktreeFile 轮询并在恢复后重新探测", async () => {
+      clearSessionReturnState(1);
+      vi.useFakeTimers();
+      getProjectWorktreeChangesMock.mockResolvedValue({
+        signature: "changes",
+        files: [],
+      });
+      getProjectWorktreeFileTreeMock.mockResolvedValue({
+        signature: "tree",
+        nodes: [
+          {
+            id: "src",
+            name: "src",
+            path: "src",
+            kind: "directory",
+            isIgnored: false,
+            children: [fileNode("src/file.ts")],
+          },
+        ],
+      });
+      let currentFile = {
+        filePath: "src/file.ts",
+        language: "typescript",
+        content: "export const value = 1;",
+        modifiedAt: 1,
+        sizeBytes: 23,
+        isBinary: false,
+        isTooLarge: false,
+        previewKind: null,
+        previewBytesBase64: "",
+      };
+      readProjectWorktreeFileMock.mockImplementation(async () => currentFile);
+      statProjectWorktreeFileMock.mockImplementation(async ({ filePath }) => ({
+        filePath,
+        sizeBytes: currentFile.sizeBytes,
+        modifiedAt: currentFile.modifiedAt,
+      }));
+      listAgentSessionsMock.mockResolvedValue({
+        sessions: [runningSession(301)],
+      });
+
+      const { rerender } = render(
+        <AgentsActivity activeSessionId={301} projectId={1} />,
+      );
+      await flushMicrotasks();
+
+      fireEvent.click(screen.getByLabelText("Open session side panel"));
+      fireEvent.click(screen.getByRole("tab", { name: "Files" }));
+      await flushMicrotasks();
+      fireEvent.click(screen.getByRole("button", { name: /src/ }));
+      await flushMicrotasks();
+      fireEvent.click(screen.getByRole("button", { name: /file.ts/ }));
+      await flushMicrotasks();
+
+      expect(screen.getByTestId("monaco-editor")).toHaveAttribute(
+        "data-value",
+        "export const value = 1;",
+      );
+
+      // 关闭右侧栏后仅保留主区文件 Tab，默认 isActivityVisible 下按 3 秒轮询。
+      const sidePanelToggle = screen.getByLabelText("Open session side panel");
+      expect(sidePanelToggle).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(sidePanelToggle);
+      await flushMicrotasks();
+      expect(sidePanelToggle).toHaveAttribute("aria-pressed", "false");
+      statProjectWorktreeFileMock.mockClear();
+
+      currentFile = {
+        ...currentFile,
+        content: "export const value = 2;",
+        modifiedAt: 2,
+        sizeBytes: 23,
+      };
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3_000);
+      });
+      await flushMicrotasks();
+
+      expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 301,
+        filePath: "src/file.ts",
+      });
+      expect(screen.getByTestId("monaco-editor")).toHaveAttribute(
+        "data-value",
+        "export const value = 2;",
+      );
+
+      // 切离 Agents 页面：isActivityVisible=false 通过 isWorkspaceVisible 暂停文件探测。
+      statProjectWorktreeFileMock.mockClear();
+      rerender(
+        <AgentsActivity
+          activeSessionId={301}
+          isActivityVisible={false}
+          projectId={1}
+        />,
+      );
+      await flushMicrotasks();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4_000);
+      });
+      await flushMicrotasks();
+      expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+      // 切回 Agents 页面：恢复 isActivityVisible={true} 后重新触发文件探测。
+      currentFile = {
+        ...currentFile,
+        content: "export const value = 3;",
+        modifiedAt: 3,
+        sizeBytes: 23,
+      };
+      rerender(
+        <AgentsActivity
+          activeSessionId={301}
+          isActivityVisible={true}
+          projectId={1}
+        />,
+      );
+      await flushMicrotasks();
+
+      expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 301,
+        filePath: "src/file.ts",
+      });
+      expect(screen.getByTestId("monaco-editor")).toHaveAttribute(
+        "data-value",
+        "export const value = 3;",
+      );
     });
   });
 });

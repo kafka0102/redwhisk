@@ -1,8 +1,11 @@
+import { useEffect } from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ActivityRouter } from "./activity-router";
 import { AppShell } from "./app-shell";
+import { getDefaultProjectTerminalsActivityState } from "../features/terminals/project-terminals-activity-state";
 import {
   closeProjectTerminal,
   createProjectTerminal,
@@ -53,16 +56,35 @@ vi.mock("../features/issues/issues-activity", () => ({
   ),
 }));
 
+const agentsActivityMocks = vi.hoisted(() => ({
+  mountCount: 0,
+  unmountCount: 0,
+}));
+
 vi.mock("../features/agents/agents-activity", () => ({
   AgentsActivity: ({
     activeSessionId,
+    isActivityVisible,
   }: {
     activeSessionId?: number | null;
-  }) => (
-    <div>
-      <div>agents activity {activeSessionId}</div>
-    </div>
-  ),
+    isActivityVisible?: boolean;
+  }) => {
+    useEffect(() => {
+      agentsActivityMocks.mountCount += 1;
+      return () => {
+        agentsActivityMocks.unmountCount += 1;
+      };
+    }, []);
+
+    return (
+      <div
+        data-testid="mock-agents-activity"
+        data-visible={String(isActivityVisible)}
+      >
+        <div>agents activity {activeSessionId}</div>
+      </div>
+    );
+  },
 }));
 
 vi.mock("../features/code/code-activity", () => ({
@@ -159,6 +181,8 @@ const listProjectTerminalsMock = vi.mocked(listProjectTerminals);
 
 describe("AppShell terminals activity persistence", () => {
   beforeEach(() => {
+    agentsActivityMocks.mountCount = 0;
+    agentsActivityMocks.unmountCount = 0;
     createProjectTerminalMock.mockReset();
     closeProjectTerminalMock.mockReset();
     listProjectTerminalsMock.mockReset();
@@ -504,5 +528,209 @@ describe("AppShell terminals activity persistence", () => {
     expect(
       await screen.findByText("source 2 /tmp/repo.wt/issue-1 src/app.ts"),
     ).toBeInTheDocument();
+  });
+
+  it("keeps AgentsActivity mounted with hidden host across activity switches and global settings", async () => {
+    const user = userEvent.setup();
+    render(
+      <AppShell
+        onCreateProject={() => {}}
+        onOpenInCurrentWindow={async () => {}}
+        onProjectUpdated={() => {}}
+        onProjectsRefresh={vi.fn().mockResolvedValue(undefined)}
+        project={{
+          id: 1,
+          name: "RedWhisk",
+          path: "/tmp/redwhisk",
+          worktreeLocation: "repo_sibling",
+          worktreeSetupCommand: "",
+          recentOpenedAt: "2026-06-15T00:00:00.000Z",
+          status: "available",
+          hasOpenWindow: false,
+        }}
+        projects={[]}
+      />,
+    );
+
+    expect(
+      screen.queryByTestId("mock-agents-activity"),
+    ).not.toBeInTheDocument();
+    expect(agentsActivityMocks.mountCount).toBe(0);
+
+    await user.click(screen.getByRole("button", { name: "Agents" }));
+    const agentsNode = await screen.findByTestId("mock-agents-activity");
+    const keepAliveHost = agentsNode.closest(".activity-keep-alive-host");
+    expect(keepAliveHost).not.toBeNull();
+    expect(keepAliveHost).not.toHaveAttribute("hidden");
+    expect(agentsNode).toHaveAttribute("data-visible", "true");
+    expect(agentsActivityMocks.mountCount).toBe(1);
+    expect(agentsActivityMocks.unmountCount).toBe(0);
+
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+    expect(screen.getByText("issues activity")).toBeInTheDocument();
+    expect(keepAliveHost).toHaveAttribute("hidden");
+    expect(agentsNode).toHaveAttribute("data-visible", "false");
+    expect(agentsActivityMocks.mountCount).toBe(1);
+    expect(agentsActivityMocks.unmountCount).toBe(0);
+
+    await user.click(screen.getByRole("button", { name: "Agents" }));
+    expect(keepAliveHost).not.toHaveAttribute("hidden");
+    expect(agentsNode).toHaveAttribute("data-visible", "true");
+    expect(agentsActivityMocks.mountCount).toBe(1);
+    expect(agentsActivityMocks.unmountCount).toBe(0);
+
+    await user.click(screen.getByRole("button", { name: "Global Settings" }));
+    expect(
+      await screen.findByText("global settings activity"),
+    ).toBeInTheDocument();
+    expect(keepAliveHost).toHaveAttribute("hidden");
+    expect(agentsNode).toHaveAttribute("data-visible", "false");
+    expect(agentsActivityMocks.mountCount).toBe(1);
+    expect(agentsActivityMocks.unmountCount).toBe(0);
+
+    await user.click(screen.getByRole("button", { name: "Agents" }));
+    expect(
+      screen.queryByText("global settings activity"),
+    ).not.toBeInTheDocument();
+    expect(keepAliveHost).not.toHaveAttribute("hidden");
+    expect(agentsNode).toHaveAttribute("data-visible", "true");
+    expect(agentsActivityMocks.mountCount).toBe(1);
+    expect(agentsActivityMocks.unmountCount).toBe(0);
+  });
+
+  it("ActivityRouter defaults isHidden to false when omitted", async () => {
+    const baseProps = {
+      activeActivity: "agents" as const,
+      activeAgentSessionId: null,
+      activeProjectSettingsMenu: "general" as const,
+      onOpenAgentsActivity: vi.fn(),
+      onOpenIssue: vi.fn(),
+      onOpenProjectSettingsLabels: vi.fn(),
+      onOpenProjectSettings: vi.fn(),
+      onProjectSettingsMenuChange: vi.fn(),
+      onProjectUpdated: vi.fn(),
+      onOpenChangedSourceFile: vi.fn(),
+      onProjectTerminalsStateChange: vi.fn(),
+      onSelectAgentSession: vi.fn(),
+      projectId: 1,
+      projectCodeWorkspaces: [],
+      projectName: "RedWhisk",
+      projectPath: "/tmp/redwhisk",
+      projectWorktreeLocation: "repo_sibling" as const,
+      projectWorktreeSetupCommand: "",
+      projectTerminalsState: getDefaultProjectTerminalsActivityState(),
+      requestedIssue: null,
+      sourceFileOpenRequest: null,
+    };
+
+    const { rerender } = render(<ActivityRouter {...baseProps} />);
+
+    const agentsNode = await screen.findByTestId("mock-agents-activity");
+    expect(agentsNode).toHaveAttribute("data-visible", "true");
+    expect(agentsNode.closest(".activity-keep-alive-host")).not.toHaveAttribute(
+      "hidden",
+    );
+
+    rerender(<ActivityRouter {...baseProps} isHidden />);
+    expect(agentsNode).toHaveAttribute("data-visible", "false");
+    expect(agentsNode.closest(".activity-keep-alive-host")).toHaveAttribute(
+      "hidden",
+    );
+  });
+
+  it("unmounts IssuesActivity when Global Settings opens and restores it on switch back", async () => {
+    const user = userEvent.setup();
+    render(
+      <AppShell
+        onCreateProject={() => {}}
+        onOpenInCurrentWindow={async () => {}}
+        onProjectUpdated={() => {}}
+        onProjectsRefresh={vi.fn().mockResolvedValue(undefined)}
+        project={{
+          id: 1,
+          name: "RedWhisk",
+          path: "/tmp/redwhisk",
+          worktreeLocation: "repo_sibling",
+          worktreeSetupCommand: "",
+          recentOpenedAt: "2026-06-15T00:00:00.000Z",
+          status: "available",
+          hasOpenWindow: false,
+        }}
+        projects={[]}
+      />,
+    );
+
+    expect(screen.getByText("issues activity")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Global Settings" }));
+    expect(
+      await screen.findByText("global settings activity"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("issues activity")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+    expect(
+      screen.queryByText("global settings activity"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("issues activity")).toBeInTheDocument();
+  });
+
+  it("keeps ProjectTerminalsActivity mounted with hidden host when Global Settings opens and restores visibility on switch back", async () => {
+    const user = userEvent.setup();
+    listProjectTerminalsMock.mockResolvedValue({
+      terminals: [
+        {
+          configId: 101,
+          sessionId: -1,
+          name: "local-dev-web",
+          workingDir: "/tmp/redwhisk",
+          launchCommand: "/bin/zsh",
+        },
+      ],
+    });
+
+    render(
+      <AppShell
+        onCreateProject={() => {}}
+        onOpenInCurrentWindow={async () => {}}
+        onProjectUpdated={() => {}}
+        onProjectsRefresh={vi.fn().mockResolvedValue(undefined)}
+        project={{
+          id: 1,
+          name: "RedWhisk",
+          path: "/tmp/redwhisk",
+          worktreeLocation: "repo_sibling",
+          worktreeSetupCommand: "",
+          recentOpenedAt: "2026-06-15T00:00:00.000Z",
+          status: "available",
+          hasOpenWindow: false,
+        }}
+        projects={[]}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Terminals" }));
+    const terminalNode = await screen.findByTestId(
+      "project-terminal:1:-1",
+      {},
+      { timeout: 3000 },
+    );
+    const keepAliveHost = terminalNode.closest(".activity-keep-alive-host");
+    expect(keepAliveHost).not.toBeNull();
+    expect(keepAliveHost).not.toHaveAttribute("hidden");
+
+    await user.click(screen.getByRole("button", { name: "Global Settings" }));
+    expect(
+      await screen.findByText("global settings activity"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("project-terminal:1:-1")).toBeInTheDocument();
+    expect(keepAliveHost).toHaveAttribute("hidden");
+
+    await user.click(screen.getByRole("button", { name: "Terminals" }));
+    expect(
+      screen.queryByText("global settings activity"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("project-terminal:1:-1")).toBeInTheDocument();
+    expect(keepAliveHost).not.toHaveAttribute("hidden");
   });
 });

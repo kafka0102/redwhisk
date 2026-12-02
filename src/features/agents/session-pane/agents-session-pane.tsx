@@ -40,6 +40,7 @@ interface AgentsSessionPaneProps {
   canRenderTransitionMenu: boolean;
   isTransitionMenuOpen: boolean;
   isTransitionPending: boolean;
+  isActivityVisible?: boolean;
   linkedIssue: LinkedSessionIssue | null;
   isDeletingSession: boolean;
   isRenamingSessionTitle: boolean;
@@ -83,6 +84,7 @@ export function AgentsSessionPane({
   canRenderTransitionMenu,
   isTransitionMenuOpen,
   isTransitionPending,
+  isActivityVisible = true,
   linkedIssue,
   isDeletingSession,
   isRenamingSessionTitle,
@@ -379,7 +381,8 @@ export function AgentsSessionPane({
             if (!workspace) {
               return null;
             }
-            const isCurrent = workspace.sessionId === currentSessionId;
+            const isCurrent =
+              isActivityVisible && workspace.sessionId === currentSessionId;
             return (
               <SessionWorkspacePane
                 key={`${workspace.sessionId}:${workspace.displayMode}`}

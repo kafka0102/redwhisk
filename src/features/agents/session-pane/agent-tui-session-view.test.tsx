@@ -9,8 +9,10 @@ import type { TerminalTransport } from "../../terminals/terminal-types";
 const terminalSurfaceMock = vi.hoisted(() => ({
   lastTransport: null as TerminalTransport | null,
   lastTransportKey: null as string | number | null,
+  lastViewStateKey: null as string | null | undefined,
+  lastIsActive: null as boolean | null | undefined,
   lastAriaLabel: null as string | null,
-  lastScrollToBottomOnReturn: undefined as boolean | undefined,
+  lastScrollToBottomOnReturn: null as boolean | null | undefined,
   remountCount: 0,
 }));
 
@@ -42,16 +44,22 @@ vi.mock("../../terminals/terminal-surface", () => ({
     ariaLabel,
     transport,
     transportKey,
+    viewStateKey,
+    isActive,
     scrollToBottomOnReturn,
   }: {
     ariaLabel: string;
     transport: TerminalTransport;
     transportKey: string | number;
+    viewStateKey?: string;
+    isActive?: boolean;
     scrollToBottomOnReturn?: boolean;
   }) => {
     terminalSurfaceMock.lastAriaLabel = ariaLabel;
     terminalSurfaceMock.lastTransport = transport;
     terminalSurfaceMock.lastTransportKey = transportKey;
+    terminalSurfaceMock.lastViewStateKey = viewStateKey;
+    terminalSurfaceMock.lastIsActive = isActive;
     terminalSurfaceMock.lastScrollToBottomOnReturn = scrollToBottomOnReturn;
     terminalSurfaceMock.remountCount += 1;
     return createElement("div", {
@@ -121,8 +129,10 @@ describe("AgentTuiSessionView", () => {
   beforeEach(() => {
     terminalSurfaceMock.lastTransport = null;
     terminalSurfaceMock.lastTransportKey = null;
+    terminalSurfaceMock.lastViewStateKey = null;
+    terminalSurfaceMock.lastIsActive = null;
     terminalSurfaceMock.lastAriaLabel = null;
-    terminalSurfaceMock.lastScrollToBottomOnReturn = undefined;
+    terminalSurfaceMock.lastScrollToBottomOnReturn = null;
     terminalSurfaceMock.remountCount = 0;
     eventMocks.handler = null;
     commandMocks.listAgentModels.mockReset();
@@ -555,5 +565,98 @@ describe("AgentTuiSessionView", () => {
     );
 
     expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+  });
+
+  it("透传 isActive 与不含 surfaceEpoch 的 viewStateKey（默认 isActive 为 true）", () => {
+    const { rerender } = render(
+      <AgentTuiSessionView projectId={7} sessionId={42} />,
+    );
+
+    expect(terminalSurfaceMock.lastIsActive).toBe(true);
+    expect(terminalSurfaceMock.lastViewStateKey).toBe("agent-tui:7:42");
+    expect(terminalSurfaceMock.lastTransportKey).toBe("agent-tui:7:42:0");
+
+    rerender(
+      <AgentTuiSessionView projectId={7} sessionId={42} isActive={false} />,
+    );
+
+    expect(terminalSurfaceMock.lastIsActive).toBe(false);
+    expect(terminalSurfaceMock.lastViewStateKey).toBe("agent-tui:7:42");
+  });
+
+  it("传入无 Hook agentType 时按存活态解析 scrollToBottomOnReturn（running 透传 undefined，非存活透传 false）", () => {
+    const { rerender } = render(
+      <AgentTuiSessionView
+        projectId={7}
+        sessionId={42}
+        agentType="claude"
+        sessionStatus="running"
+        isTurnRunning={false}
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBeUndefined();
+
+    rerender(
+      <AgentTuiSessionView
+        projectId={7}
+        sessionId={42}
+        agentType="claude"
+        sessionStatus="stopped"
+        isTurnRunning
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+
+    rerender(
+      <AgentTuiSessionView
+        projectId={7}
+        sessionId={42}
+        agentType="codex"
+        sessionStatus="running"
+        isTurnRunning
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(true);
+
+    rerender(
+      <AgentTuiSessionView
+        projectId={7}
+        sessionId={42}
+        agentType="codex"
+        sessionStatus="running"
+        isTurnRunning={false}
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+  });
+
+  it("自动 resume 递增 surfaceEpoch 重挂载时复用同一个 viewStateKey", async () => {
+    mockInactivePty();
+    commandMocks.resumeAgentSession.mockResolvedValue({
+      sessionId: 5,
+      threadId: "thread-5",
+    });
+
+    render(
+      <AgentTuiSessionView
+        projectId={1}
+        sessionId={5}
+        sessionStatus="stopped"
+        issueStatus="running"
+        isActive
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastTransportKey).toBe("agent-tui:1:5:0");
+    expect(terminalSurfaceMock.lastViewStateKey).toBe("agent-tui:1:5");
+
+    await waitFor(() => {
+      expect(terminalSurfaceMock.lastTransportKey).toBe("agent-tui:1:5:1");
+    });
+    expect(terminalSurfaceMock.lastViewStateKey).toBe("agent-tui:1:5");
   });
 });

@@ -56,6 +56,7 @@ interface ActivityRouterProps {
   activeActivity: ActivityKey;
   activeAgentSessionId: number | null;
   activeProjectSettingsMenu: SettingsMenu;
+  isHidden?: boolean;
   issuesReturnSignal?: number;
   onOpenAgentsActivity: (sessionId: number) => void;
   onOpenIssue: (request: IssueOpenRequest) => void;
@@ -83,6 +84,7 @@ export function ActivityRouter({
   activeActivity,
   activeAgentSessionId,
   activeProjectSettingsMenu,
+  isHidden = false,
   issuesReturnSignal,
   onOpenAgentsActivity,
   onOpenIssue,
@@ -104,14 +106,22 @@ export function ActivityRouter({
   sourceFileOpenRequest,
 }: ActivityRouterProps) {
   const { messages } = useI18n();
-  // 终端 Activity 一旦打开就常驻挂载（hidden 切换），保留 xterm 与 live sequence，
-  // 避免切到 Issues 再回来时整页卸载 → catch-up 重放 Codex log 花屏/空白。
+  // 智能体与终端 Activity 一旦打开就常驻挂载（hidden 切换），保留 xterm 与 live sequence，
+  // 避免切到其他页面再回来时整页卸载 → 重放日志或丢失返回滚动位置。
+  const [agentsMounted, setAgentsMounted] = useState(
+    () => activeActivity === "agents",
+  );
+  if (activeActivity === "agents" && !agentsMounted) {
+    setAgentsMounted(true);
+  }
   const [terminalsMounted, setTerminalsMounted] = useState(
     () => activeActivity === "terminals",
   );
   if (activeActivity === "terminals" && !terminalsMounted) {
     setTerminalsMounted(true);
   }
+  const isAgentsVisible = !isHidden && activeActivity === "agents";
+  const isTerminalsVisible = !isHidden && activeActivity === "terminals";
 
   const loadingFallback = (
     <p className="activity-surface__loading" role="status">
@@ -122,82 +132,84 @@ export function ActivityRouter({
   // 默认 issues 保持同步加载；其余 Activity 按需 chunk，避免新项目窗口冷启动
   // 同步解析 Monaco / xterm / Agents 等大依赖。
   let primaryActivity: ReactNode = null;
-  if (activeActivity === "issues") {
-    primaryActivity = (
-      <IssuesActivity
-        key={projectId}
-        issuesReturnSignal={issuesReturnSignal}
-        onOpenAgentsActivity={onOpenAgentsActivity}
-        onOpenProjectSettingsLabels={onOpenProjectSettingsLabels}
-        onOpenProjectSettings={onOpenProjectSettings}
-        projectId={projectId}
-        requestedIssue={requestedIssue}
-        worktreeSetupCommand={projectWorktreeSetupCommand}
-      />
-    );
-  } else if (activeActivity === "agents") {
-    primaryActivity = (
-      <Suspense fallback={loadingFallback}>
-        <AgentsActivity
-          activeSessionId={activeAgentSessionId}
-          onOpenIssue={onOpenIssue}
+  if (!isHidden) {
+    if (activeActivity === "issues") {
+      primaryActivity = (
+        <IssuesActivity
+          key={projectId}
+          issuesReturnSignal={issuesReturnSignal}
+          onOpenAgentsActivity={onOpenAgentsActivity}
+          onOpenProjectSettingsLabels={onOpenProjectSettingsLabels}
           onOpenProjectSettings={onOpenProjectSettings}
-          onSelectSession={onSelectAgentSession}
           projectId={projectId}
+          requestedIssue={requestedIssue}
           worktreeSetupCommand={projectWorktreeSetupCommand}
         />
-      </Suspense>
-    );
-  } else if (activeActivity === "code") {
-    primaryActivity = (
-      <Suspense fallback={loadingFallback}>
-        <CodeActivity
-          key={projectId}
-          projectId={projectId}
-          roots={projectCodeWorkspaces}
-          sourceFileOpenRequest={sourceFileOpenRequest}
-        />
-      </Suspense>
-    );
-  } else if (activeActivity === "changes") {
-    primaryActivity = (
-      <Suspense fallback={loadingFallback}>
-        <ChangesActivity
-          key={projectId}
-          onOpenChangedSourceFile={onOpenChangedSourceFile}
-          projectId={projectId}
-          roots={projectCodeWorkspaces}
-        />
-      </Suspense>
-    );
-  } else if (activeActivity === "settings") {
-    primaryActivity = (
-      <Suspense fallback={loadingFallback}>
-        <ProjectSettingsActivity
-          activeMenu={activeProjectSettingsMenu}
-          key={projectId}
-          onMenuChange={onProjectSettingsMenuChange}
-          onProjectUpdated={onProjectUpdated}
-          projectId={projectId}
-          projectName={projectName}
-          projectPath={projectPath}
-          worktreeLocation={projectWorktreeLocation}
-          worktreeSetupCommand={projectWorktreeSetupCommand}
-        />
-      </Suspense>
-    );
+      );
+    } else if (activeActivity === "code") {
+      primaryActivity = (
+        <Suspense fallback={loadingFallback}>
+          <CodeActivity
+            key={projectId}
+            projectId={projectId}
+            roots={projectCodeWorkspaces}
+            sourceFileOpenRequest={sourceFileOpenRequest}
+          />
+        </Suspense>
+      );
+    } else if (activeActivity === "changes") {
+      primaryActivity = (
+        <Suspense fallback={loadingFallback}>
+          <ChangesActivity
+            key={projectId}
+            onOpenChangedSourceFile={onOpenChangedSourceFile}
+            projectId={projectId}
+            roots={projectCodeWorkspaces}
+          />
+        </Suspense>
+      );
+    } else if (activeActivity === "settings") {
+      primaryActivity = (
+        <Suspense fallback={loadingFallback}>
+          <ProjectSettingsActivity
+            activeMenu={activeProjectSettingsMenu}
+            key={projectId}
+            onMenuChange={onProjectSettingsMenuChange}
+            onProjectUpdated={onProjectUpdated}
+            projectId={projectId}
+            projectName={projectName}
+            projectPath={projectPath}
+            worktreeLocation={projectWorktreeLocation}
+            worktreeSetupCommand={projectWorktreeSetupCommand}
+          />
+        </Suspense>
+      );
+    }
   }
 
   return (
     <>
       {primaryActivity}
+      {agentsMounted ? (
+        <Suspense fallback={isAgentsVisible ? loadingFallback : null}>
+          <div className="activity-keep-alive-host" hidden={!isAgentsVisible}>
+            <AgentsActivity
+              activeSessionId={activeAgentSessionId}
+              isActivityVisible={isAgentsVisible}
+              onOpenIssue={onOpenIssue}
+              onOpenProjectSettings={onOpenProjectSettings}
+              onSelectSession={onSelectAgentSession}
+              projectId={projectId}
+              worktreeSetupCommand={projectWorktreeSetupCommand}
+            />
+          </div>
+        </Suspense>
+      ) : null}
       {terminalsMounted ? (
-        <Suspense
-          fallback={activeActivity === "terminals" ? loadingFallback : null}
-        >
+        <Suspense fallback={isTerminalsVisible ? loadingFallback : null}>
           <div
             className="activity-keep-alive-host"
-            hidden={activeActivity !== "terminals"}
+            hidden={!isTerminalsVisible}
           >
             <ProjectTerminalsActivity
               key={projectId}

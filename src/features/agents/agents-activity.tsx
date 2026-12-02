@@ -15,6 +15,10 @@ import { clearComposerDraft } from "./composer/use-agent-composer";
 import type { IssueOpenRequest } from "../issues/issue-open-request";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
+import {
+  agentTuiTerminalViewKey,
+  clearTerminalViewState,
+} from "../../shared/terminal/terminal-view-state";
 import { toast } from "../../shared/toast";
 import { LoadingDialog } from "@/components/ui/loading-dialog";
 import { useAlertDialog } from "@/components/ui/use-alert-dialog";
@@ -66,6 +70,7 @@ const MAX_CACHED_SESSION_VIEWS = 5;
 
 interface AgentsActivityProps {
   activeSessionId: number | null;
+  isActivityVisible?: boolean;
   onOpenIssue?: (request: IssueOpenRequest) => void;
   onOpenProjectSettings?: () => void;
   onSelectSession?: (sessionId: number) => void;
@@ -75,6 +80,7 @@ interface AgentsActivityProps {
 
 export function AgentsActivity({
   activeSessionId,
+  isActivityVisible = true,
   onOpenIssue,
   onOpenProjectSettings,
   onSelectSession,
@@ -177,8 +183,9 @@ export function AgentsActivity({
   const workspaceCache = useSessionWorkspaceCache({
     projectId,
     sessionId: currentSessionId,
-    isSidePanelOpen: isSessionSidePanelOpen && selectedSession !== null,
-    isWorkspaceVisible: selectedSession !== null,
+    isSidePanelOpen:
+      isActivityVisible && isSessionSidePanelOpen && selectedSession !== null,
+    isWorkspaceVisible: isActivityVisible && selectedSession !== null,
   });
   const { setSidePanelTab, setSidePanelTabForSession, sidePanelTab } =
     workspaceCache;
@@ -195,6 +202,17 @@ export function AgentsActivity({
     t,
     workspaceCache,
   });
+
+  // 常驻保活实例在外部传入新 activeSessionId（如从 Issues/桌面监控打开）时同步选中项，
+  // 同时避免未传 onSelectSession 时覆盖用户在列表里的本地切换。
+  const [prevActiveSessionId, setPrevActiveSessionId] =
+    useState(activeSessionId);
+  if (activeSessionId !== prevActiveSessionId) {
+    setPrevActiveSessionId(activeSessionId);
+    if (activeSessionId != null) {
+      setSelectedSessionId(activeSessionId);
+    }
+  }
 
   // 从缓存恢复离开时的侧栏状态（projectId / activeSessionId 变化，含首次挂载）。
   // 用渲染期 state 调整替代 effect 内 setState，避开 react-hooks/set-state-in-effect。
@@ -421,6 +439,9 @@ export function AgentsActivity({
       clearToolTabsForSession(deletedSessionId);
       clearSessionWorkspaceCache(deletedSessionId);
       clearMessageStreamReturnState(deletedSessionId);
+      clearTerminalViewState(
+        agentTuiTerminalViewKey(projectId, deletedSessionId),
+      );
       setAllSessions((currentSessions) =>
         currentSessions.filter(
           (session) => session.sessionId !== deletedSessionId,
@@ -530,6 +551,7 @@ export function AgentsActivity({
         <AgentsSessionPane
           canRenderTransitionButton={canRenderTransitionButton}
           canRenderTransitionMenu={canRenderTransitionMenu}
+          isActivityVisible={isActivityVisible}
           isTransitionMenuOpen={isTransitionMenuOpen}
           isTransitionPending={isTransitionPending}
           isDeletingSession={isDeletingSession}

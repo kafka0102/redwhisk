@@ -74,6 +74,9 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
     setTrackedSessionId(workspace.sessionId);
     setCompletedReview("archive");
   }
+  if (completed && !isCurrent && completedReview === "session") {
+    setCompletedReview("archive");
+  }
 
   const sessionContent = completed ? (
     <CompletedSessionReview
@@ -133,6 +136,7 @@ function sessionView(
   if (workspace.displayMode === "tui") {
     return (
       <AgentTuiSessionView
+        agentType={workspace.agentType}
         isActive={isCurrent}
         issueStatus={workspace.issueStatus}
         isTurnRunning={workspace.isTurnRunning}

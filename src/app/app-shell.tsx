@@ -243,42 +243,42 @@ export function AppShell({
             >
               <GlobalSettingsActivity />
             </Suspense>
-          ) : (
-            <ActivityRouter
-              activeActivity={activeActivity}
-              activeAgentSessionId={activeAgentSessionId}
-              issuesReturnSignal={issuesReturnSignal}
-              onOpenAgentsActivity={(sessionId) => {
-                openAgentSession(sessionId);
-              }}
-              onOpenIssue={openIssue}
-              onOpenProjectSettingsLabels={() => {
-                setActiveProjectSettingsMenu("labels");
-                setActiveActivity("settings");
-                setIsGlobalSettingsOpen(false);
-              }}
-              onOpenProjectSettings={() => {
-                setActiveProjectSettingsMenu("issues");
-                setActiveActivity("settings");
-                setIsGlobalSettingsOpen(false);
-              }}
-              onProjectSettingsMenuChange={setActiveProjectSettingsMenu}
-              onProjectUpdated={onProjectUpdated}
-              onProjectTerminalsStateChange={handleProjectTerminalsStateChange}
-              onSelectAgentSession={setActiveAgentSessionId}
-              activeProjectSettingsMenu={activeProjectSettingsMenu}
-              projectWorktreeSetupCommand={project.worktreeSetupCommand}
-              projectCodeWorkspaces={project.codeWorkspaces ?? []}
-              projectId={project.id}
-              projectName={project.name}
-              projectPath={project.path}
-              projectWorktreeLocation={project.worktreeLocation}
-              projectTerminalsState={projectTerminalsState}
-              requestedIssue={requestedIssue}
-              onOpenChangedSourceFile={openChangedSourceFile}
-              sourceFileOpenRequest={sourceFileOpenRequest}
-            />
-          )}
+          ) : null}
+          <ActivityRouter
+            activeActivity={activeActivity}
+            activeAgentSessionId={activeAgentSessionId}
+            isHidden={isGlobalSettingsOpen}
+            issuesReturnSignal={issuesReturnSignal}
+            onOpenAgentsActivity={(sessionId) => {
+              openAgentSession(sessionId);
+            }}
+            onOpenIssue={openIssue}
+            onOpenProjectSettingsLabels={() => {
+              setActiveProjectSettingsMenu("labels");
+              setActiveActivity("settings");
+              setIsGlobalSettingsOpen(false);
+            }}
+            onOpenProjectSettings={() => {
+              setActiveProjectSettingsMenu("issues");
+              setActiveActivity("settings");
+              setIsGlobalSettingsOpen(false);
+            }}
+            onProjectSettingsMenuChange={setActiveProjectSettingsMenu}
+            onProjectUpdated={onProjectUpdated}
+            onProjectTerminalsStateChange={handleProjectTerminalsStateChange}
+            onSelectAgentSession={setActiveAgentSessionId}
+            activeProjectSettingsMenu={activeProjectSettingsMenu}
+            projectWorktreeSetupCommand={project.worktreeSetupCommand}
+            projectCodeWorkspaces={project.codeWorkspaces ?? []}
+            projectId={project.id}
+            projectName={project.name}
+            projectPath={project.path}
+            projectWorktreeLocation={project.worktreeLocation}
+            projectTerminalsState={projectTerminalsState}
+            requestedIssue={requestedIssue}
+            onOpenChangedSourceFile={openChangedSourceFile}
+            sourceFileOpenRequest={sourceFileOpenRequest}
+          />
         </div>
       </section>
     </div>
