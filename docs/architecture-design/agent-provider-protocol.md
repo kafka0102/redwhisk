@@ -66,6 +66,12 @@ Agent TUI 会话视图 (xterm)
 
 禁止：用 `pty_sessions.contains` / registry membership **选择**传输层；membership 只表示进程是否仍在。
 
+新增支持 `tui` 展示形式的 Provider 时，除接入命令构造与生命周期外，还须同步核查以下挂载点：
+
+- `src-tauri/src/features/agent_session/tui_provider_session_capture.rs`（启动异步捕获与缺失 `provider_session_id` 单次补查）
+- `src-tauri/src/features/agent_session/log_path.rs`（Issue 完成归档读取本机会话记录及终端回退清理）
+- `src-tauri/src/features/agent_session/display_mode_switch_backfill.rs`（`tui → json` 展示形式切换轮次回填，并透传补查后的 `provider_session_id`）
+
 ## Provider 差异（structured / json）
 
 | 项目      | Codex                                                         | Claude                                                  | Grok                                                             |

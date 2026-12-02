@@ -20,12 +20,13 @@ usage() {
   2. check-rust-file-size.sh
   3. check-rust-compile.sh
   4. check-rust-user-strings.sh
-  5. check-rust-command-failure-tests.sh
-  6. check-rust-event-emit.sh
-  7. check-rust-command-reasons.sh
-  8. check-rust-reason-locales.sh
-  9. check-rust-command-dto.sh
-  10. check-migration-schema.sh
+  5. check-rust-warning-allows.sh
+  6. check-rust-command-failure-tests.sh
+  7. check-rust-event-emit.sh
+  8. check-rust-command-reasons.sh
+  9. check-rust-reason-locales.sh
+  10. check-rust-command-dto.sh
+  11. check-migration-schema.sh
 
 check-rust-compile.sh 不看 diff，也不接受 --from。cargo test 不在本入口里。
 USAGE
@@ -73,6 +74,7 @@ printf '\n==> %s\n' "check-rust-compile.sh"
 bash "${SCRIPT_DIR}/check-rust-compile.sh"
 
 run_diff check-rust-user-strings.sh
+run_diff check-rust-warning-allows.sh
 run_diff check-rust-command-failure-tests.sh
 run_diff check-rust-event-emit.sh
 run_diff check-rust-command-reasons.sh

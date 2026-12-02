@@ -89,6 +89,8 @@ jobs:
       - name: 门禁脚本契约测试
         run: |
           bash scripts/tests/rust-compile-gate.test.sh
+          bash scripts/tests/rust-warning-allows-gate.test.sh
+          bash scripts/tests/rust-file-size-gate.test.sh
           bash scripts/tests/frontend-feature-boundary-gate.test.sh
           bash scripts/tests/rust-reason-gates.test.sh
           bash scripts/tests/cargo-filter.test.sh

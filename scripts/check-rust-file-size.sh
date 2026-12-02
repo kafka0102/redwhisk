@@ -85,26 +85,19 @@ is_allowlisted() {
 # git / --files 门禁按 rustfmt 后的行数计。--all 只扫原文，避免全仓格式化。
 FORMAT_COUNTS=0
 
-# 把副本格式化后再数行。失败时返回非零，调用方不得退回原文行数。
+# 经 stdin 管道格式化后再数行（零写盘，兼容只读沙盒）。失败时返回非零，调用方不得退回原文行数。
 measured_lines() {
-  local src="$1" tmp base formatted
+  local src="$1" formatted rc
   if ! command -v rustfmt >/dev/null 2>&1; then
     echo "未找到 rustfmt，无法按格式化后的行数计算。" >&2
     return 1
   fi
-  tmp="$(mktemp -d)"
-  base="$(basename "$src")"
-  cp "$src" "$tmp/$base"
-  if ! rustfmt --edition 2021 --config skip_children=true "$tmp/$base" >/dev/null 2>"$tmp/rustfmt.err"; then
-    cat "$tmp/rustfmt.err" >&2
-    rm -f "$tmp/$base" "$tmp/rustfmt.err"
-    rmdir "$tmp"
-    return 1
+  formatted="$(rustfmt --edition 2021 --config skip_children=true --emit stdout < "$src" | wc -l)"
+  rc=$?
+  if (( rc != 0 )); then
+    return "${rc}"
   fi
-  formatted="$(wc -l < "$tmp/$base" | tr -d '[:space:]')"
-  rm -f "$tmp/$base" "$tmp/rustfmt.err"
-  rmdir "$tmp"
-  printf '%s\n' "$formatted"
+  printf '%s\n' "$(printf '%s' "$formatted" | tr -d '[:space:]')"
 }
 
 file_lines() {

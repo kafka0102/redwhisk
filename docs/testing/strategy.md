@@ -71,6 +71,8 @@ bash scripts/run-cargo-filter.sh --test <test-target> [filter]
 
 包装器先用 `--list` 确认至少命中一个测试，再执行真实测试；过滤零命中必须失败。直接使用 `cargo test <filter>` 只适合全量或你已独立确认命中时。
 
+多 worktree 并行或高负载下，全量 `cd src-tauri && cargo test --lib` 若偶发与改动无关的 `agent::*` PTY / 子进程超时，可使用全量无过滤 `cd src-tauri && cargo test --lib -- --test-threads=4` 复核；复核仍失败时再按「基线复现」定责。
+
 有效红测必须进入目标行为并因预期缺陷失败。测试过滤零命中、无关 import/编译错误、模块路径写错或 fixture 路径错误都不是红；这些状态不能作为 TDD 的红测证据。
 
 ## 文件树右键菜单

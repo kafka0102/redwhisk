@@ -78,4 +78,15 @@ fi
 [[ "${output}" == *"rustfmt 后"* ]] || fail "应报告 rustfmt 后的行数：${output}"
 [[ "${output}" == *"阈值"* ]] || fail "应指出超过阈值：${output}"
 
+echo "==> 零写盘计行在不可写 TMPDIR 下仍通过"
+write_allowlist ""
+output="$(TMPDIR="${tmp_dir}/nonexistent-readonly-tmp" run_gate "${small_file}")" || fail "不可写 TMPDIR 下应通过：${output}"
+
+echo "==> 语法错误导致 rustfmt 失败时不静默退回原文行数"
+broken="${tmp_dir}/broken.rs"
+printf 'fn broken(\n' >"${broken}"
+if output="$(run_gate "${broken}")"; then
+  fail "rustfmt 失败时不应退回原文行数并放行：${output}"
+fi
+
 echo "PASS: Rust 文件大小白名单棘轮行为符合预期"
