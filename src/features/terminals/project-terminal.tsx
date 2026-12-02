@@ -39,7 +39,12 @@ export function ProjectTerminal({
             readProjectTerminal({ projectId, sessionId, maxBytes }),
           resize: (rows, cols) =>
             resizeProjectTerminal({ projectId, sessionId, rows, cols }),
-          restore: () => restoreProjectTerminal({ projectId, sessionId }),
+          restore: (sinceSequence?: number) =>
+            restoreProjectTerminal({
+              projectId,
+              sessionId,
+              ...(sinceSequence !== undefined ? { sinceSequence } : {}),
+            }),
           setLiveSubscription: (active) =>
             active
               ? subscribeProjectTerminalOutput({ projectId, sessionId })

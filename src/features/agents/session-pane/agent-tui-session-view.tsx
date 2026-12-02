@@ -91,7 +91,12 @@ export function AgentTuiSessionView({
         }),
       resize: (rows: number, cols: number) =>
         resizeAgentSessionTerminal({ projectId, sessionId, rows, cols }),
-      restore: () => restoreAgentSessionTerminal({ projectId, sessionId }),
+      restore: (sinceSequence?: number) =>
+        restoreAgentSessionTerminal({
+          projectId,
+          sessionId,
+          ...(sinceSequence !== undefined ? { sinceSequence } : {}),
+        }),
       setLiveSubscription: (active: boolean) =>
         active
           ? subscribeAgentSessionTerminalOutputCommand({

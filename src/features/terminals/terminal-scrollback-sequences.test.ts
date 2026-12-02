@@ -364,4 +364,68 @@ describe("terminal scrollback without alternate screen", () => {
     expect(bufferContains(terminal, "PURE-14-00")).toBe(true);
     expect(bufferContains(terminal, "PURE-00-00")).toBe(false);
   });
+
+  it("antigravity relative-CUU TUI renders single banner without garbled overlaps across delta catch-up and untruncated reset", async () => {
+    const mounted = mountTerminal({ cols: 120, rows: 32 });
+    terminal = mounted.terminal;
+    host = mounted.host;
+
+    const startupAndBanner =
+      "\x1b[?1049h\x1b[H\x1b[2JTrust workspace?\x1b[?1049l\r\n" +
+      "  Antigravity CLI 1.5.21\r\n" +
+      "  workspace-path\r\n\r\n" +
+      "> prompt line\r\n";
+    // Antigravity 用相对 CSI n A 上移重绘并用裸 LF + CSI n D 换行，不发 CSI 2J
+    const deltaUpdate =
+      "\x1b[1A\x1b[K" +
+      "5s (Initial layout)\x1b[40G\x1b[m\n\n\x1b[39D" +
+      "3 more actions (15 reads)\r\n";
+    const secondDelta =
+      "\x1b[2A\x1b[K" +
+      "58s (Model rejection)\x1b[40G\x1b[m\n\n\x1b[39D" +
+      "41 more actions (17 reads)\r\n";
+
+    // 1. 冷启动写入
+    await writeTerminalHistory(terminal, startupAndBanner, () => undefined);
+    // 2. 保活切回走精确 Uint8Array 增量追加（preserveBuffer: true）
+    await writeTerminalHistory(
+      terminal,
+      new TextEncoder().encode(deltaUpdate),
+      () => undefined,
+      { preserveBuffer: true },
+    );
+    await writeTerminalHistory(
+      terminal,
+      new TextEncoder().encode(secondDelta),
+      () => undefined,
+      { preserveBuffer: true },
+    );
+
+    const countBanners = (term: Terminal): number => {
+      let count = 0;
+      for (let y = 0; y < term.buffer.active.length; y += 1) {
+        const line =
+          term.buffer.active.getLine(y)?.translateToString(true) ?? "";
+        if (line.includes("Antigravity CLI 1.5.21")) {
+          count += 1;
+        }
+      }
+      return count;
+    };
+
+    expect(countBanners(terminal)).toBe(1);
+    expect(bufferContains(terminal, "58s (Model rejection)")).toBe(true);
+    expect(bufferContains(terminal, "Initial layou58s")).toBe(false);
+
+    // 3. 增量断档回退完整未截断日志（preserveBuffer: false）也只存在 1 个 banner 且无串字
+    await writeTerminalHistory(
+      terminal,
+      startupAndBanner + deltaUpdate + secondDelta,
+      () => undefined,
+      { preserveBuffer: false },
+    );
+    expect(countBanners(terminal)).toBe(1);
+    expect(bufferContains(terminal, "58s (Model rejection)")).toBe(true);
+    expect(bufferContains(terminal, "Initial layou58s")).toBe(false);
+  });
 });

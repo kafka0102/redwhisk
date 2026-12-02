@@ -136,3 +136,77 @@ fn title_sink_captures_osc_title_on_exec_replace_without_output_subscribers() {
         vec![(12, 34, "Captured PTY Title".to_string())]
     );
 }
+
+#[test]
+fn queue_output_chunk_does_not_coalesce_across_restore_boundary() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    let manager = PtySessionManager::new();
+    let emitted = Arc::new(Mutex::new(Vec::new()));
+    let emitted_clone = Arc::clone(&emitted);
+    manager.set_output_sink(move |event| {
+        emitted_clone.lock().expect("lock emitted").push(event);
+    });
+
+    let boundary = AtomicU64::new(5);
+    super::queue_output_chunk(&manager.store, 1, 78, 5, b"in-restore-", &boundary);
+    super::queue_output_chunk(&manager.store, 1, 78, 6, b"after-restore", &boundary);
+    super::flush_pending_session(&manager.store, 78);
+
+    let events = emitted.lock().expect("lock emitted");
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].sequence, 5);
+    assert_eq!(events[0].data, b"in-restore-");
+    assert_eq!(events[1].sequence, 6);
+    assert_eq!(events[1].data, b"after-restore");
+
+    // restore_delta updates restore_boundary_sequence and flushes stale pending <= sequence.
+    drop(events);
+    emitted.lock().expect("lock emitted").clear();
+    manager.insert_capturing_session_for_project_for_test(79, 1, true);
+    {
+        let sessions = manager.store.sessions.lock().expect("lock sessions");
+        let handle = sessions.get(&79).expect("session 79");
+        handle
+            .restore_buffer
+            .lock()
+            .expect("lock restore")
+            .push(10, b"delta-part");
+        super::queue_output_chunk(
+            &manager.store,
+            1,
+            79,
+            10,
+            b"delta-part",
+            &handle.restore_boundary_sequence,
+        );
+    }
+
+    let delta = manager.restore_delta(79, Some(9)).expect("restore delta");
+    assert_eq!(delta.sequence, 10);
+    assert_eq!(delta.delta.as_deref(), Some(b"delta-part".as_slice()));
+
+    {
+        let sessions = manager.store.sessions.lock().expect("lock sessions");
+        let handle = sessions.get(&79).expect("session 79");
+        assert_eq!(handle.restore_boundary_sequence.load(Ordering::Acquire), 10);
+        super::queue_output_chunk(
+            &manager.store,
+            1,
+            79,
+            11,
+            b"live-part",
+            &handle.restore_boundary_sequence,
+        );
+    }
+    super::flush_pending_session(&manager.store, 79);
+
+    let events = emitted.lock().expect("lock emitted");
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].sequence, 10);
+    assert_eq!(events[0].data, b"delta-part");
+    assert_eq!(events[1].sequence, 11);
+    assert_eq!(events[1].data, b"live-part");
+
+    let _ = manager.kill(79);
+}

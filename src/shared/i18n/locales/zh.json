@@ -1248,6 +1248,7 @@
       "sessionNotInProject": "Agent Session 不属于当前 Project。",
       "standaloneWorktreeTurnRunning": "当前工作区仍有运行中的会话轮次，暂不能删除 Worktree。",
       "targetBranchNotFound": "目标分支不存在。",
+      "terminalSnapshotReadFailed": "读取 Agent Session 终端快照失败。",
       "titleRequired": "Session title 不能为空。",
       "unsupportedCodexMode": "不支持的 Codex 协作模式。",
       "unsupportedCollaborationMode": "不支持的协作模式。",

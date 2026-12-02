@@ -9,16 +9,17 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::agent::terminal_log_tail::{read_log_suffix, take_terminal_log_tail};
+use crate::agent::pty_restore_buffer::PtyRestoreBuffer;
+pub use crate::agent::pty_restore_buffer::{PtyRestoreDelta, PtyRestoreSnapshot};
+use crate::agent::terminal_log_tail::{read_log_suffix, read_log_tail_with_truncation};
 use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
 
-const RESTORE_BUFFER_MAX_BYTES: usize = 1_048_576;
 const LOG_MAX_BYTES: usize = 32 * 1024 * 1024;
 
 #[cfg(test)]
@@ -96,6 +97,8 @@ struct PtySessionHandle {
     writer: Mutex<Box<dyn Write + Send>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     restore_buffer: Mutex<PtyRestoreBuffer>,
+    /// 最近一次 restore 对齐到的最大 sequence；live 合并窗口不得跨越此边界把旧包粘到新包上。
+    restore_boundary_sequence: AtomicU64,
     log: Mutex<PtyLogWriter>,
     routing: Arc<PtySessionRouting>,
     /// 主题切换时是否主动向 stdin 推 OSC 10/11/12。
@@ -176,22 +179,6 @@ pub struct PtyOutputEvent {
     pub session_id: i64,
     pub sequence: u64,
     pub data: Vec<u8>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PtyRestoreSnapshot {
-    pub session_id: i64,
-    pub sequence: u64,
-    pub chunks: Vec<Vec<u8>>,
-    pub is_complete: bool,
-}
-
-struct PtyRestoreBuffer {
-    chunks: Vec<Vec<u8>>,
-    total_bytes: usize,
-    latest_sequence: u64,
-    is_complete: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -394,6 +381,7 @@ impl PtySessionManager {
             writer: Mutex::new(writer),
             killer: Mutex::new(killer),
             restore_buffer: Mutex::new(PtyRestoreBuffer::new()),
+            restore_boundary_sequence: AtomicU64::new(0),
             log: Mutex::new(PtyLogWriter {
                 path: std::path::PathBuf::from(format!(
                     "/tmp/redwhisk-theme-test-{session_id}.log"
@@ -511,11 +499,7 @@ impl PtySessionManager {
                 .restore_buffer
                 .lock()
                 .map_err(|_| "failed to lock PTY restore buffer".to_string())?;
-            let mut bytes = Vec::with_capacity(restore_buffer.total_bytes);
-            for chunk in &restore_buffer.chunks {
-                bytes.extend_from_slice(chunk);
-            }
-            bytes
+            restore_buffer.all_bytes()
         };
         if restore_bytes.is_empty() {
             return Ok(());
@@ -603,6 +587,7 @@ impl PtySessionManager {
             writer: Mutex::new(writer),
             killer: Mutex::new(child.clone_killer()),
             restore_buffer: Mutex::new(PtyRestoreBuffer::new()),
+            restore_boundary_sequence: AtomicU64::new(0),
             log: Mutex::new(log_writer),
             routing: Arc::clone(&routing),
             // 见 `accepts_proactive_theme_osc`：shell 与 Grok 不推，避免 stdin 乱码。
@@ -890,6 +875,39 @@ impl PtySessionManager {
         Ok(restore_buffer.snapshot(session_id))
     }
 
+    pub fn restore_delta(
+        &self,
+        session_id: i64,
+        since_sequence: Option<u64>,
+    ) -> Result<PtyRestoreDelta, String> {
+        let session = self.lookup(session_id)?;
+        let delta = {
+            let restore_buffer = session
+                .restore_buffer
+                .lock()
+                .map_err(|_| "failed to lock PTY restore buffer".to_string())?;
+            restore_buffer.delta_since(session_id, since_sequence)
+        };
+        session
+            .restore_boundary_sequence
+            .fetch_max(delta.sequence, Ordering::Release);
+        let should_flush = self
+            .store
+            .pending_emits
+            .lock()
+            .ok()
+            .and_then(|pending_emits| {
+                pending_emits
+                    .get(&session_id)
+                    .map(|pending| pending.sequence <= delta.sequence)
+            })
+            .unwrap_or(false);
+        if should_flush {
+            flush_pending_session(&self.store, session_id);
+        }
+        Ok(delta)
+    }
+
     /// 查询 PTY 前台进程组 leader 的当前工作目录。
     ///
     /// 通过 `MasterPty::process_group_leader()` 获取前台进程 PID，再读取其 cwd。
@@ -999,7 +1017,14 @@ fn run_reader_loop(
                 );
                 // register 前不向外 emit（尚无真实 session 订阅）；restore_buffer 已保留。
                 if registered && has_output_subscribers(&store, session_id) {
-                    queue_output_chunk(&store, project_id, session_id, sequence, data);
+                    queue_output_chunk(
+                        &store,
+                        project_id,
+                        session_id,
+                        sequence,
+                        data,
+                        &handle.restore_boundary_sequence,
+                    );
                 }
             }
             Err(_) => break,
@@ -1041,11 +1066,19 @@ fn queue_output_chunk(
     session_id: i64,
     sequence: u64,
     data: &[u8],
+    restore_boundary_sequence: &AtomicU64,
 ) {
+    let mut split_evicted: Option<PendingEmit> = None;
     let should_flush = {
         let Ok(mut pending_emits) = store.pending_emits.lock() else {
             return;
         };
+        let restore_boundary = restore_boundary_sequence.load(Ordering::Acquire);
+        if let Some(existing) = pending_emits.get(&session_id) {
+            if existing.sequence <= restore_boundary && sequence > restore_boundary {
+                split_evicted = pending_emits.remove(&session_id);
+            }
+        }
         let entry = pending_emits
             .entry(session_id)
             .or_insert_with(|| PendingEmit {
@@ -1063,6 +1096,9 @@ fn queue_output_chunk(
             || entry.first_at.elapsed() >= Duration::from_millis(EMIT_COALESCE_MAX_MS)
     };
 
+    if let Some(evicted) = split_evicted {
+        emit_pending_event(store, evicted);
+    }
     if should_flush {
         flush_pending_session(store, session_id);
     }
@@ -1088,16 +1124,7 @@ fn flush_due_pending(store: &PtySessionStore) {
     }
 }
 
-fn flush_pending_session(store: &PtySessionStore, session_id: i64) {
-    let pending = {
-        let Ok(mut pending_emits) = store.pending_emits.lock() else {
-            return;
-        };
-        pending_emits.remove(&session_id)
-    };
-    let Some(pending) = pending else {
-        return;
-    };
+fn emit_pending_event(store: &PtySessionStore, pending: PendingEmit) {
     if pending.data.is_empty() {
         return;
     }
@@ -1109,6 +1136,19 @@ fn flush_pending_session(store: &PtySessionStore, session_id: i64) {
             data: pending.data,
         });
     }
+}
+
+fn flush_pending_session(store: &PtySessionStore, session_id: i64) {
+    let pending = {
+        let Ok(mut pending_emits) = store.pending_emits.lock() else {
+            return;
+        };
+        pending_emits.remove(&session_id)
+    };
+    let Some(pending) = pending else {
+        return;
+    };
+    emit_pending_event(store, pending);
 }
 
 fn discard_pending_session(store: &PtySessionStore, session_id: i64) {
@@ -1231,53 +1271,6 @@ fn trim_suffix(content: &[u8], max_bytes: usize) -> &[u8] {
     &content[cut..]
 }
 
-impl PtyRestoreBuffer {
-    fn new() -> Self {
-        Self {
-            chunks: Vec::new(),
-            total_bytes: 0,
-            latest_sequence: 0,
-            is_complete: true,
-        }
-    }
-
-    fn push(&mut self, sequence: u64, data: &[u8]) {
-        self.latest_sequence = sequence;
-        if data.is_empty() {
-            return;
-        }
-
-        // 单 chunk 超过上限时只保留安全尾部，并标记起点历史已丢失。
-        if data.len() > RESTORE_BUFFER_MAX_BYTES {
-            let tail = take_terminal_log_tail(data, RESTORE_BUFFER_MAX_BYTES);
-            self.chunks.clear();
-            self.chunks.push(tail.to_vec());
-            self.total_bytes = tail.len();
-            self.is_complete = false;
-            return;
-        }
-
-        self.chunks.push(data.to_vec());
-        self.total_bytes = self.total_bytes.saturating_add(data.len());
-
-        // 环形裁剪：丢掉最旧 chunk，始终保留最近 RESTORE_BUFFER_MAX_BYTES。
-        while self.total_bytes > RESTORE_BUFFER_MAX_BYTES && !self.chunks.is_empty() {
-            let removed = self.chunks.remove(0);
-            self.total_bytes = self.total_bytes.saturating_sub(removed.len());
-            self.is_complete = false;
-        }
-    }
-
-    fn snapshot(&self, session_id: i64) -> PtyRestoreSnapshot {
-        PtyRestoreSnapshot {
-            session_id,
-            sequence: self.latest_sequence,
-            chunks: self.chunks.clone(),
-            is_complete: self.is_complete,
-        }
-    }
-}
-
 impl PendingPtySession {
     pub fn write_input(&mut self, data: &str) -> Result<(), String> {
         let handle = {
@@ -1326,15 +1319,24 @@ impl Drop for PendingPtySession {
 }
 
 pub fn read_terminal_snapshot(path: &Path, max_bytes: usize) -> Result<String, String> {
+    read_terminal_snapshot_with_meta(path, max_bytes).map(|(text, _)| text)
+}
+
+pub fn read_terminal_snapshot_with_meta(
+    path: &Path,
+    max_bytes: usize,
+) -> Result<(String, bool), String> {
     if !path.exists() {
-        return Ok(String::new());
+        return Ok((String::new(), false));
     }
 
-    let content = read_log_suffix(path, max_bytes).map_err(|error| error.to_string())?;
+    let (tail, is_truncated, loaded_bytes) =
+        read_log_tail_with_truncation(path, max_bytes).map_err(|error| error.to_string())?;
     #[cfg(test)]
-    note_terminal_snapshot_bytes(content.len());
-    let tail = take_terminal_log_tail(&content, max_bytes);
-    Ok(String::from_utf8_lossy(tail).to_string())
+    note_terminal_snapshot_bytes(loaded_bytes);
+    #[cfg(not(test))]
+    let _ = loaded_bytes;
+    Ok((String::from_utf8_lossy(&tail).to_string(), is_truncated))
 }
 
 /// 读取指定 PID 的当前工作目录。best-effort：失败返回 `None`。
@@ -1588,15 +1590,6 @@ mod tests {
         assert_eq!(TerminalBackgroundTheme::Light.color_fgbg(), "0;15");
     }
 
-    #[test]
-    fn restore_buffer_starts_complete_and_empty() {
-        let buffer = super::PtyRestoreBuffer::new();
-        let snapshot = buffer.snapshot(1);
-        assert!(snapshot.is_complete);
-        assert_eq!(snapshot.sequence, 0);
-        assert!(snapshot.chunks.is_empty());
-    }
-
     /// 项目终端的 registry session id 与 PTY pending id 必须是两套不相交的命名空间。
     ///
     /// `open_project` 会把终端 restore 丢到后台任务，前端终端 Activity 的 hydrate 又
@@ -1674,26 +1667,6 @@ mod tests {
 
         let _ = manager.kill(-1);
         let _ = manager.kill(-2);
-    }
-
-    #[test]
-    fn restore_buffer_marks_incomplete_but_keeps_recent_tail() {
-        let mut buffer = super::PtyRestoreBuffer::new();
-        // 超过 1MiB 后应裁掉前缀，并继续接受新数据。
-        let chunk = vec![b'a'; 600_000];
-        buffer.push(1, &chunk);
-        buffer.push(2, &chunk);
-        buffer.push(3, b"tail");
-        assert!(!buffer.is_complete);
-        assert_eq!(buffer.latest_sequence, 3);
-        assert!(buffer.total_bytes <= super::RESTORE_BUFFER_MAX_BYTES);
-        assert!(buffer.total_bytes > 0);
-        let snapshot = buffer.snapshot(9);
-        assert!(!snapshot.is_complete);
-        assert_eq!(snapshot.sequence, 3);
-        assert!(!snapshot.chunks.is_empty());
-        let joined: Vec<u8> = snapshot.chunks.iter().flatten().copied().collect();
-        assert!(joined.ends_with(b"tail"));
     }
 
     #[test]

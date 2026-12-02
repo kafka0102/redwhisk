@@ -226,6 +226,13 @@ describe("AgentTuiSessionView", () => {
       sessionId: 9,
     });
 
+    await transport!.restore(12);
+    expect(commandMocks.restoreAgentSessionTerminal).toHaveBeenCalledWith({
+      projectId: 3,
+      sessionId: 9,
+      sinceSequence: 12,
+    });
+
     await transport!.setLiveSubscription(true);
     expect(
       commandMocks.subscribeAgentSessionTerminalOutputCommand,

@@ -22,6 +22,8 @@ pub struct ResizeAgentSessionTerminalInput {
 pub struct RestoreAgentSessionTerminalInput {
     pub project_id: i64,
     pub session_id: i64,
+    #[serde(default)]
+    pub since_sequence: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -32,6 +34,8 @@ pub struct RestoreAgentSessionTerminalResult {
     pub chunks: Vec<Vec<u8>>,
     pub is_complete: bool,
     pub is_active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delta_base64: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -58,4 +62,6 @@ pub struct ReadAgentSessionTerminalResult {
     pub session_id: i64,
     pub snapshot: String,
     pub is_active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_truncated: Option<bool>,
 }

@@ -29,6 +29,11 @@ export interface TerminalLivePipelineCallbacks {
     text: string,
     meta: WriteTerminalHistoryMeta,
   ) => void | Promise<void>;
+  /** 保活切回拿到精确字节增量时调用，保留现有 buffer 原样写入 Uint8Array。 */
+  writeDelta?: (
+    bytes: Uint8Array,
+    meta: WriteTerminalHistoryMeta,
+  ) => void | Promise<void>;
   onRestoreError: (error: unknown) => void;
   onInactive: () => void;
   onLiveReady: () => void;
@@ -66,6 +71,8 @@ export class TerminalLivePipeline {
   private rafId: number | null = null;
   private readonly rafChunks: Uint8Array[] = [];
   private rafBytes = 0;
+  /** 已进入 rAF 缓冲但尚未写进 xterm 的最大 sequence；flush 后再提交给 latestSequence。 */
+  private rafMaxSequence = 0;
   private readonly readTurnRunning: () => boolean | undefined;
 
   constructor(
@@ -116,9 +123,14 @@ export class TerminalLivePipeline {
     this.phase = "catchingUp";
     const generation = ++this.generation;
     // 隐藏期间若 sequence 未前进，xterm 缓冲区仍有效；跳过整段 log 回放。
-    // sequence 前进时若实例还在（keep-alive），也不得 reset 再灌 tail：
-    // 长 Codex TUI 的 2MB 日志尾往往只是 CUP 补丁，reset 后只剩底下一行。
+    // sequence 前进时若实例还在（keep-alive）：
+    // 1. 优先按 sinceSequence 从后端恢复环取精确字节增量（deltaBase64）原样追加；
+    // 2. 增量断档或会话已退出时回退磁盘 readSnapshot：完整未截断文件（isTruncated===false）
+    //    走 reset+全量重放避免主屏 TUI 重复叠加，已截断长尾保留 buffer 追加。
     const previousSequence = this.latestSequence;
+    const hasExistingBuffer = this.hasLoadedHistory || previousSequence > 0;
+    const requestedSinceSequence =
+      hasExistingBuffer && previousSequence > 0 ? previousSequence : undefined;
 
     try {
       await this.transport.setLiveSubscription(true);
@@ -126,20 +138,57 @@ export class TerminalLivePipeline {
         return;
       }
 
-      const restoreResult = await this.transport.restore();
+      const restoreResult = await this.transport.restore(
+        requestedSinceSequence,
+      );
       if (!this.isCurrentGeneration(generation)) {
         return;
       }
 
-      const hasExistingBuffer = this.hasLoadedHistory || previousSequence > 0;
       const turnRunning = this.readTurnRunning();
       const sequenceUnchanged =
         hasExistingBuffer && restoreResult.sequence === previousSequence;
-      // 序号未变才跳过回放（含已加载历史的 inactive 会话）。序号前进且已有 buffer 时仍 writeHistory：
-      // preserveBuffer 禁止 reset，只追加 tail。不在运行时 scrollToBottom 为 false，视口停在离开前。
-      const skipRewrite = sequenceUnchanged;
+      const decodedDelta =
+        !sequenceUnchanged &&
+        hasExistingBuffer &&
+        restoreResult.isActive &&
+        restoreResult.deltaBase64 !== undefined
+          ? decodeBase64ToUint8Array(restoreResult.deltaBase64)
+          : null;
 
-      if (!skipRewrite) {
+      if (sequenceUnchanged) {
+        this.latestSequence = restoreResult.sequence;
+        this.reconcileSkippedRewriteViewport(
+          restoreResult.sequence,
+          turnRunning,
+        );
+      } else if (decodedDelta !== null) {
+        if (decodedDelta.length > 0) {
+          const deltaMeta: WriteTerminalHistoryMeta = {
+            restoreSequence: restoreResult.sequence,
+            preserveBuffer: true,
+            scrollToBottom: turnRunning,
+          };
+          if (this.callbacks.writeDelta) {
+            await this.callbacks.writeDelta(decodedDelta, deltaMeta);
+          } else {
+            await this.callbacks.writeHistory(
+              new TextDecoder().decode(decodedDelta),
+              deltaMeta,
+            );
+          }
+          if (!this.isCurrentGeneration(generation)) {
+            return;
+          }
+        } else {
+          this.reconcileSkippedRewriteViewport(
+            restoreResult.sequence,
+            turnRunning,
+          );
+        }
+        this.hasLoadedHistory = true;
+        this.latestSequence = restoreResult.sequence;
+      } else {
         const snapshotResult = await this.transport.readSnapshot(
           TERMINAL_HISTORY_MAX_BYTES,
         );
@@ -147,10 +196,12 @@ export class TerminalLivePipeline {
           return;
         }
 
+        const preserveBuffer =
+          hasExistingBuffer && snapshotResult.isTruncated !== false;
         if (snapshotResult.snapshot) {
           await this.callbacks.writeHistory(snapshotResult.snapshot, {
             restoreSequence: restoreResult.sequence,
-            preserveBuffer: hasExistingBuffer,
+            preserveBuffer,
             scrollToBottom: turnRunning,
           });
           if (!this.isCurrentGeneration(generation)) {
@@ -158,18 +209,10 @@ export class TerminalLivePipeline {
           }
         }
         this.hasLoadedHistory = true;
+        this.latestSequence = restoreResult.sequence;
       }
 
-      // 无论 active 与否都记录 sequence，供隐藏/卸载时持久化滚动状态对照。
-      this.latestSequence = restoreResult.sequence;
-
       if (!restoreResult.isActive) {
-        if (skipRewrite) {
-          this.reconcileSkippedRewriteViewport(
-            restoreResult.sequence,
-            turnRunning,
-          );
-        }
         this.clearPendingEvents();
         this.phase = "idle";
         this.callbacks.onInactive();
@@ -177,15 +220,9 @@ export class TerminalLivePipeline {
         return;
       }
 
-      // 历史一律从磁盘 log 回放；restore.isComplete 只表示内存缓冲是否自 session
+      // 历史一律从增量或磁盘 log 回放；restore.isComplete 只表示内存缓冲是否自 session
       // 起点完整，不影响可见内容与 live sequence 对齐，故不向用户展示噪音提示。
       // view 未变时也走 onLiveReady：用于 WebGL 在 display:none 后强制重绘。
-      if (skipRewrite) {
-        this.reconcileSkippedRewriteViewport(
-          restoreResult.sequence,
-          turnRunning,
-        );
-      }
       this.callbacks.onLiveReady();
       this.phase = "live";
       this.flushPendingEvents();
@@ -231,7 +268,11 @@ export class TerminalLivePipeline {
   }
 
   private writeLiveEvent(event: TerminalOutputChunk): void {
-    if (event.sequence <= this.latestSequence) {
+    const committedOrQueued = Math.max(
+      this.latestSequence,
+      this.rafMaxSequence,
+    );
+    if (event.sequence <= committedOrQueued) {
       return;
     }
 
@@ -240,7 +281,16 @@ export class TerminalLivePipeline {
       return;
     }
 
-    this.latestSequence = event.sequence;
+    if (bytes.length === 0) {
+      if (this.rafId === null) {
+        this.latestSequence = Math.max(this.latestSequence, event.sequence);
+      } else {
+        this.rafMaxSequence = event.sequence;
+      }
+      return;
+    }
+
+    this.rafMaxSequence = event.sequence;
     this.scheduleRafWrite(bytes);
   }
 
@@ -287,9 +337,14 @@ export class TerminalLivePipeline {
     this.rafChunks.push(bytes);
     this.rafBytes += bytes.length;
     if (this.rafId === null && typeof window !== "undefined") {
-      this.rafId = window.requestAnimationFrame(() => {
+      let flushedSynchronously = false;
+      const id = window.requestAnimationFrame(() => {
+        flushedSynchronously = true;
         this.flushRafWrites();
       });
+      if (!flushedSynchronously) {
+        this.rafId = id;
+      }
     }
   }
 
@@ -298,6 +353,7 @@ export class TerminalLivePipeline {
     if (this.disposed || this.phase !== "live" || this.rafChunks.length === 0) {
       this.rafChunks.length = 0;
       this.rafBytes = 0;
+      this.rafMaxSequence = 0;
       return;
     }
 
@@ -309,6 +365,8 @@ export class TerminalLivePipeline {
     }
     this.rafChunks.length = 0;
     this.rafBytes = 0;
+    this.latestSequence = Math.max(this.latestSequence, this.rafMaxSequence);
+    this.rafMaxSequence = 0;
     this.callbacks.writeBytes(merged);
   }
 
@@ -319,6 +377,7 @@ export class TerminalLivePipeline {
     }
     this.rafChunks.length = 0;
     this.rafBytes = 0;
+    this.rafMaxSequence = 0;
   }
 
   private isCurrentGeneration(generation: number): boolean {

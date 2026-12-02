@@ -100,7 +100,9 @@
 >
 > `update_agent_session_title`：入参 `UpdateAgentSessionTitleInput`（`projectId`、`sessionId`、`title`），返回 `UpdateAgentSessionTitleResult`（`sessionId`、`title`）。仅作用于独立 Session（关联 Issue 返回 `linkedSessionCannotRename`），将 `title_source` 锁定为 `'user'` 以阻止后续 `'prompt'` / `'auto'` 自动覆写，并发 `agent-session-list-changed`（`reason=session_updated`）。`send_agent_message` 对 `issue_id IS NULL AND title_source == 'placeholder'` 的独立 Session 在发送首条非空消息后自动提炼首行标题写为 `'prompt'`，并发 `agent-session-list-changed`（`reason=session_title_updated`）。
 >
-> `read_agent_session_terminal`：入参可选 `source`。缺省 `log` 读当前 `logPath`（完成后是归档）。`runtimeReplay` 读完成后复制的运行日志 `runtimeLogPath`；副本缺失时快照为空。
+> `read_agent_session_terminal` / `read_project_terminal`：agent 侧入参可选 `source`，缺省 `log` 读当前 `logPath`（完成后是归档），`runtimeReplay` 读完成后复制的运行日志 `runtimeLogPath`（副本缺失时快照为空）。返回含可选字段 `isTruncated`：磁盘快照起点 `> 0`（或内存恢复环已驱逐前缀）时为 `true`，完整返回文件全部内容时为 `false`。
+>
+> `restore_agent_session_terminal` / `restore_project_terminal`：入参可选 `sinceSequence`；传出已提交给前端终端的最后序号时，若仍在内存恢复环窗口内，返回可选字段 `deltaBase64`（自该序号起的精确原始字节增量，无新输出时为空串；冷启动、传 `0` 或已被环驱逐断档时省略，前端回退 `readSnapshot`）。
 >
 > `list_agent_sessions`：出参 `AgentSessionListItem` 含 `runtimeLogPath`（完成后保留的运行日志副本，未完成为 `null`）以及 `tokenInput` / `tokenOutput` / `tokenCache`（Session Token 消耗三项累计；尚未收到用量为 `null`，已收到 0 为 `0`）。总计与命中率由展示层派生。Codex 结构化用量事件按线程累计 `total` 覆盖写入，不把 `last` 再加一遍；Claude 按 turn 增量累加（同一 turn 的 assistant 分片与 result 总额不双计，cache 写入计入输入、读取计入缓存），能解析同口径字段的其它 Agent 同样累计，否则三项保持 `null`（ADR-0039）。Issue 详情须订阅既有 `agent-session-list-changed` 才能在运行中刷新这五行。
 

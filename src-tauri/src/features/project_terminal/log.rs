@@ -5,7 +5,7 @@ use std::process::Command;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project_terminal::{ReadProjectTerminalInput, ReadProjectTerminalResult};
 
-use crate::agent::pty_session_manager::PtySessionManager;
+use crate::agent::pty_session_manager::{PtyRestoreSnapshot, PtySessionManager};
 
 use super::registry::ProjectTerminalRegistry;
 
@@ -91,37 +91,49 @@ pub(super) fn read_project_terminal_snapshot(
         let _ = pty_sessions.flush_log(input.session_id);
     }
     let max_bytes = input.max_bytes.unwrap_or(32_768);
-    let restore_chunks = if is_active {
-        pty_sessions
-            .restore_snapshot(input.session_id)
-            .map(|snapshot| snapshot.chunks)
-            .unwrap_or_default()
+    let restore_snapshot = if is_active {
+        pty_sessions.restore_snapshot(input.session_id).ok()
     } else {
-        Vec::new()
+        None
     };
-    let snapshot =
-        catch_up_terminal_snapshot(Path::new(&session.log_path), max_bytes, &restore_chunks)
-            .map_err(SnapshotLoadError::Io)?;
+    let (snapshot, is_truncated) = catch_up_terminal_snapshot(
+        Path::new(&session.log_path),
+        max_bytes,
+        restore_snapshot.as_ref(),
+    )
+    .map_err(SnapshotLoadError::Io)?;
 
     Ok(ReadProjectTerminalResult {
         session_id: input.session_id,
         snapshot,
         is_active,
+        is_truncated: Some(is_truncated),
     })
 }
 
 pub(super) fn catch_up_terminal_snapshot(
     log_path: &Path,
     max_bytes: usize,
-    restore_chunks: &[Vec<u8>],
-) -> Result<String, String> {
-    let from_disk = crate::agent::pty_session_manager::read_terminal_snapshot(log_path, max_bytes)?;
-    if !from_disk.is_empty() || restore_chunks.is_empty() {
-        return Ok(from_disk);
+    restore_snapshot: Option<&PtyRestoreSnapshot>,
+) -> Result<(String, bool), String> {
+    let (from_disk, is_truncated) =
+        crate::agent::pty_session_manager::read_terminal_snapshot_with_meta(log_path, max_bytes)?;
+    if !from_disk.is_empty() {
+        return Ok((from_disk, is_truncated));
     }
-    let bytes = restore_chunks.concat();
-    let tail = crate::agent::terminal_log_tail::take_terminal_log_tail(&bytes, max_bytes);
-    Ok(String::from_utf8_lossy(tail).into_owned())
+    let Some(snapshot) = restore_snapshot else {
+        return Ok((from_disk, is_truncated));
+    };
+    if snapshot.chunks.is_empty() {
+        return Ok((from_disk, is_truncated));
+    }
+    let bytes = snapshot.chunks.concat();
+    let start = crate::agent::terminal_log_tail::safe_terminal_log_tail_start(&bytes, max_bytes);
+    let tail = &bytes[start..];
+    Ok((
+        String::from_utf8_lossy(tail).into_owned(),
+        !snapshot.is_complete || start > 0,
+    ))
 }
 
 fn open_log_paths(log_dir: &Path) -> Option<std::collections::HashSet<PathBuf>> {
@@ -191,15 +203,31 @@ mod tests {
     fn catch_up_uses_restore_buffer_when_log_file_is_missing() {
         let temp_dir = tempfile::tempdir().expect("temp dir");
         let missing = temp_dir.path().join("project-8-terminal-28.log");
-        let chunks = vec![
-            b"llm.request.start\n".to_vec(),
-            "llm.request.finish\ncommand done\n".as_bytes().to_vec(),
-        ];
+        let restore = super::PtyRestoreSnapshot {
+            session_id: 28,
+            sequence: 2,
+            chunks: vec![
+                b"llm.request.start\n".to_vec(),
+                "llm.request.finish\ncommand done\n".as_bytes().to_vec(),
+            ],
+            is_complete: true,
+        };
 
-        let snapshot = catch_up_terminal_snapshot(&missing, 1024, &chunks).expect("snapshot");
+        let (snapshot, is_truncated) =
+            catch_up_terminal_snapshot(&missing, 1024, Some(&restore)).expect("snapshot");
 
         assert!(snapshot.contains("llm.request.finish"));
         assert!(snapshot.contains("command done"));
+        assert!(!is_truncated);
+
+        let incomplete_restore = super::PtyRestoreSnapshot {
+            is_complete: false,
+            ..restore
+        };
+        let (_, incomplete_truncated) =
+            catch_up_terminal_snapshot(&missing, 1024, Some(&incomplete_restore))
+                .expect("incomplete snapshot");
+        assert!(incomplete_truncated);
     }
 
     #[test]
@@ -207,11 +235,23 @@ mod tests {
         let temp_dir = tempfile::tempdir().expect("temp dir");
         let log_path = temp_dir.path().join("terminal.log");
         std::fs::write(&log_path, b"from-disk\n").expect("write log");
+        let restore = super::PtyRestoreSnapshot {
+            session_id: 1,
+            sequence: 1,
+            chunks: vec![b"from-memory\n".to_vec()],
+            is_complete: true,
+        };
 
-        let snapshot = catch_up_terminal_snapshot(&log_path, 1024, &[b"from-memory\n".to_vec()])
-            .expect("snapshot");
+        let (snapshot, is_truncated) =
+            catch_up_terminal_snapshot(&log_path, 1024, Some(&restore)).expect("snapshot");
 
         assert!(snapshot.contains("from-disk"));
         assert!(!snapshot.contains("from-memory"));
+        assert!(!is_truncated);
+
+        let (small_snapshot, small_truncated) =
+            catch_up_terminal_snapshot(&log_path, 4, Some(&restore)).expect("small snapshot");
+        assert_eq!(small_snapshot, "isk\n");
+        assert!(small_truncated);
     }
 }

@@ -16,6 +16,7 @@ export interface ResizeAgentSessionTerminalInput {
 export interface RestoreAgentSessionTerminalInput {
   projectId: number;
   sessionId: number;
+  sinceSequence?: number;
 }
 
 export interface RestoreAgentSessionTerminalResult {
@@ -24,6 +25,7 @@ export interface RestoreAgentSessionTerminalResult {
   chunks: number[][];
   isComplete: boolean;
   isActive: boolean;
+  deltaBase64?: string;
 }
 
 export interface SubscribeAgentSessionTerminalOutputInput {
@@ -43,6 +45,7 @@ export interface ReadAgentSessionTerminalResult {
   sessionId: number;
   snapshot: string;
   isActive: boolean;
+  isTruncated?: boolean;
 }
 
 export function writeAgentSessionTerminal(

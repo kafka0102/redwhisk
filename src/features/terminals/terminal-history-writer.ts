@@ -37,7 +37,7 @@ export interface TerminalViewportTarget {
 
 export interface TerminalHistoryTarget extends TerminalViewportTarget {
   reset: () => void;
-  write: (data: string, callback?: () => void) => void;
+  write: (data: string | Uint8Array, callback?: () => void) => void;
 }
 
 export interface WriteTerminalHistoryPreservingViewOptions {
@@ -59,25 +59,29 @@ function persistViewState(
 }
 
 /**
- * 把历史回放文本里的「裸 LF」规范为 CRLF。
+ * 把归档纯文本历史回放里的「裸 LF」规范为 CRLF。
  *
  * xterm 在 `convertEol: false`（live PTY 必须保持，避免 `\r\n` 被双重换行）时，
- * 裸 `\n` 只做 index（下移、不回车），归档后的纯文本日志会呈阶梯错位。
- * 已有 CRLF 与单独的 CR（TUI 行内覆盖）保持原样。
+ * 裸 `\n` 只做 index（下移、不回车），归档后去除了转义序列的纯文本日志会呈阶梯错位。
+ * 含 ESC（`\x1b`）的原始 ANSI PTY/TUI 流依赖 `CSI n D` 配合裸 LF 的「仅下移不归零列」
+ * 语义，严禁改写裸 LF。
  */
 export function normalizeTerminalHistoryNewlines(text: string): string {
+  if (text.includes("\x1b")) {
+    return text;
+  }
   return text.replace(/(?<!\r)\n/g, "\r\n");
 }
 
 export async function writeTerminalHistory(
   terminal: {
     reset: () => void;
-    write: (data: string, callback?: () => void) => void;
+    write: (data: string | Uint8Array, callback?: () => void) => void;
     scrollToBottom: () => void;
     scrollToLine: (line: number) => void;
     buffer: { active: { baseY: number } };
   },
-  text: string,
+  data: string | Uint8Array,
   setInputSuppressed: (suppressed: boolean) => void,
   options?: WriteTerminalHistoryOptions,
 ): Promise<void> {
@@ -86,7 +90,8 @@ export async function writeTerminalHistory(
     if (options?.preserveBuffer !== true) {
       terminal.reset();
     }
-    const payload = normalizeTerminalHistoryNewlines(text);
+    const payload =
+      typeof data === "string" ? normalizeTerminalHistoryNewlines(data) : data;
     await new Promise<void>((resolve) => {
       terminal.write(payload, () => {
         resolve();
@@ -113,7 +118,7 @@ export async function writeTerminalHistory(
  */
 export async function writeTerminalHistoryPreservingView(
   terminal: TerminalHistoryTarget,
-  text: string,
+  data: string | Uint8Array,
   setInputSuppressed: (suppressed: boolean) => void,
   viewKey: string,
   restoreSequence: number,
@@ -126,7 +131,7 @@ export async function writeTerminalHistoryPreservingView(
       ? undefined
       : { scrollToBottom: options.scrollToBottom },
   );
-  await writeTerminalHistory(terminal, text, setInputSuppressed, {
+  await writeTerminalHistory(terminal, data, setInputSuppressed, {
     restoreViewportY,
     preserveBuffer: options?.preserveBuffer,
   });

@@ -51,6 +51,11 @@ describe("normalizeTerminalHistoryNewlines", () => {
   it("handles mixed CRLF and bare LF", () => {
     expect(normalizeTerminalHistoryNewlines("a\r\nb\nc")).toBe("a\r\nb\r\nc");
   });
+
+  it("leaves bare LF intact when text contains ANSI escape sequences", () => {
+    const ansi = "\x1b[49G\x1b[m\n\n\x1b[45Dnext";
+    expect(normalizeTerminalHistoryNewlines(ansi)).toBe(ansi);
+  });
 });
 
 /**
@@ -223,7 +228,7 @@ describe("writeTerminalHistory", () => {
   });
 
   it("normalizes bare LF before writing to the terminal", async () => {
-    const write = vi.fn((_data: string, callback?: () => void) => {
+    const write = vi.fn((_data: string | Uint8Array, callback?: () => void) => {
       callback?.();
     });
     const fakeTerminal = {
@@ -244,7 +249,7 @@ describe("writeTerminalHistory", () => {
     const scrollToLine = vi.fn();
     const fakeTerminal = {
       reset: vi.fn(),
-      write: vi.fn((_data: string, callback?: () => void) => {
+      write: vi.fn((_data: string | Uint8Array, callback?: () => void) => {
         callback?.();
       }),
       scrollToBottom,
@@ -264,7 +269,7 @@ describe("writeTerminalHistory", () => {
     const scrollToLine = vi.fn();
     const fakeTerminal = {
       reset: vi.fn(),
-      write: vi.fn((_data: string, callback?: () => void) => {
+      write: vi.fn((_data: string | Uint8Array, callback?: () => void) => {
         callback?.();
       }),
       scrollToBottom: vi.fn(),
@@ -282,7 +287,7 @@ describe("writeTerminalHistory", () => {
   it("skips reset when preserveBuffer is true", async () => {
     const fakeTerminal = {
       reset: vi.fn(),
-      write: vi.fn((_data: string, callback?: () => void) => {
+      write: vi.fn((_data: string | Uint8Array, callback?: () => void) => {
         callback?.();
       }),
       scrollToBottom: vi.fn(),
@@ -341,6 +346,52 @@ describe("writeTerminalHistory", () => {
       lines.some((line) => line.includes("Waiting for background terminal")),
     ).toBe(true);
   });
+
+  it("preserves bare LF + CSI relative column moves when replaying Antigravity ANSI history", async () => {
+    const term = mountTerminal();
+    // 裸 LF 只下移不归零列：行 0 停在 col 46（1-based 47），两行 LF 后 CSI 45 D 回到 col 1。
+    const ansiStream =
+      "\x1b[1;1H" +
+      "  prompt text that ends at column 46----------" +
+      "\x1b[47G\x1b[m\n\n\x1b[45D" +
+      "Initial layout ok";
+
+    await writeTerminalHistory(term, ansiStream, () => undefined);
+
+    const lines = bufferLines(term);
+    expect(lines[0]).toBe("  prompt text that ends at column 46----------");
+    expect(lines[2]).toBe(" Initial layout ok");
+    expect(lines.join("\n")).not.toContain("promptInitial");
+  });
+
+  it("writes Uint8Array delta directly without newline conversion while suppressing query replies", async () => {
+    const term = mountTerminal();
+    const ptyWrites: string[] = [];
+    let inputSuppressed = false;
+    term.onData((data) => {
+      if (!inputSuppressed) {
+        ptyWrites.push(data);
+      }
+    });
+
+    const rawDelta = new TextEncoder().encode("col0\x1b[5G\n\x1b[6n");
+    await writeTerminalHistory(
+      term,
+      rawDelta,
+      (suppressed) => {
+        inputSuppressed = suppressed;
+      },
+      { preserveBuffer: true },
+    );
+
+    expect(inputSuppressed).toBe(false);
+    expect(ptyWrites).toEqual([]);
+    const lines = bufferLines(term);
+    expect(lines[0]).toBe("col0");
+    // raw Uint8Array 保持裸 LF 仅下移，未写字符保持为空，验证未改写为 \r\n
+    expect(term.buffer.active.cursorY).toBe(1);
+    expect(term.buffer.active.cursorX).toBe(4);
+  });
 });
 
 describe("writeTerminalHistoryPreservingView", () => {
@@ -354,7 +405,7 @@ describe("writeTerminalHistoryPreservingView", () => {
     const scrollToLine = vi.fn();
     const fakeTerminal = {
       reset: vi.fn(),
-      write: vi.fn((_data: string, callback?: () => void) => {
+      write: vi.fn((_data: string | Uint8Array, callback?: () => void) => {
         callback?.();
       }),
       scrollToBottom,
@@ -380,7 +431,7 @@ describe("writeTerminalHistoryPreservingView", () => {
     const scrollToLine = vi.fn();
     const fakeTerminal = {
       reset: vi.fn(),
-      write: vi.fn((_data: string, callback?: () => void) => {
+      write: vi.fn((_data: string | Uint8Array, callback?: () => void) => {
         callback?.();
       }),
       scrollToBottom,
@@ -414,7 +465,7 @@ describe("session terminal view position round trip", () => {
   function createReplayTarget(baseY: number) {
     return {
       reset: vi.fn(),
-      write: vi.fn((_data: string, callback?: () => void) => {
+      write: vi.fn((_data: string | Uint8Array, callback?: () => void) => {
         callback?.();
       }),
       scrollToBottom: vi.fn(),

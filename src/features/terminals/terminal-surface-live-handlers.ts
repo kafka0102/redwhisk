@@ -5,7 +5,10 @@ import {
   reconcileTerminalReturnViewport,
   writeTerminalHistoryPreservingView,
 } from "./terminal-history-writer";
-import type { TerminalLivePipelineCallbacks } from "./terminal-live-pipeline";
+import type {
+  TerminalLivePipelineCallbacks,
+  WriteTerminalHistoryMeta,
+} from "./terminal-live-pipeline";
 import type { TerminalViewStateWriter } from "./terminal-view-state";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 
@@ -49,6 +52,27 @@ export function createTerminalSurfaceLiveHandlers(
   let liveBytesSinceHeal = 0;
   const viewKey = deps.viewStateKey ?? String(deps.transportKey);
 
+  const writeSnapshotOrDelta = async (
+    data: string | Uint8Array,
+    meta: WriteTerminalHistoryMeta,
+    preserveBuffer: boolean | undefined,
+  ): Promise<void> => {
+    await writeTerminalHistoryPreservingView(
+      deps.terminal,
+      data,
+      deps.setInputSuppressed,
+      viewKey,
+      meta.restoreSequence,
+      {
+        preserveBuffer,
+        scrollToBottom: meta.scrollToBottom,
+        writer: deps.writer,
+      },
+    );
+    liveBytesSinceHeal = 0;
+    healTerminalViewport(deps.terminal);
+  };
+
   return {
     writeBytes: (bytes) => {
       try {
@@ -62,22 +86,9 @@ export function createTerminalSurfaceLiveHandlers(
         deps.showStatusMessage("output", getCommandErrorMessage(error, deps.t));
       }
     },
-    writeHistory: async (text, meta) => {
-      await writeTerminalHistoryPreservingView(
-        deps.terminal,
-        text,
-        deps.setInputSuppressed,
-        viewKey,
-        meta.restoreSequence,
-        {
-          preserveBuffer: meta.preserveBuffer,
-          scrollToBottom: meta.scrollToBottom,
-          writer: deps.writer,
-        },
-      );
-      liveBytesSinceHeal = 0;
-      healTerminalViewport(deps.terminal);
-    },
+    writeHistory: (text, meta) =>
+      writeSnapshotOrDelta(text, meta, meta.preserveBuffer),
+    writeDelta: (bytes, meta) => writeSnapshotOrDelta(bytes, meta, true),
     reconcileReturnViewport: (meta) => {
       reconcileTerminalReturnViewport({
         terminal: deps.terminal,

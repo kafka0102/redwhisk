@@ -60,11 +60,13 @@ export interface ReadProjectTerminalResult {
   sessionId: number;
   snapshot: string;
   isActive: boolean;
+  isTruncated?: boolean;
 }
 
 export interface RestoreProjectTerminalInput {
   projectId: number;
   sessionId: number;
+  sinceSequence?: number;
 }
 
 export interface RestoreProjectTerminalResult {
@@ -73,6 +75,7 @@ export interface RestoreProjectTerminalResult {
   chunks: number[][];
   isComplete: boolean;
   isActive: boolean;
+  deltaBase64?: string;
 }
 
 export interface WriteProjectTerminalInput {

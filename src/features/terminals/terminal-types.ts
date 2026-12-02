@@ -7,6 +7,7 @@ export interface TerminalOutputChunk {
 export interface TerminalSnapshotResult {
   snapshot: string;
   isActive: boolean;
+  isTruncated?: boolean;
 }
 
 export interface TerminalRestoreResult {
@@ -14,12 +15,13 @@ export interface TerminalRestoreResult {
   chunks: number[][];
   isComplete: boolean;
   isActive: boolean;
+  deltaBase64?: string;
 }
 
 export interface TerminalTransport {
   readSnapshot: (maxBytes: number) => Promise<TerminalSnapshotResult>;
   resize: (rows: number, cols: number) => Promise<void>;
-  restore: () => Promise<TerminalRestoreResult>;
+  restore: (sinceSequence?: number) => Promise<TerminalRestoreResult>;
   /**
    * 后端可见订阅 refcount。可见时 true，隐藏时 false。
    * 无订阅时后端不推 live IPC。

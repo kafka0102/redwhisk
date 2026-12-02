@@ -311,7 +311,7 @@ export function TerminalSurface({
     const pipelineTransport: TerminalTransport = {
       readSnapshot: (maxBytes) => transportRef.current.readSnapshot(maxBytes),
       resize: (rows, cols) => transportRef.current.resize(rows, cols),
-      restore: () => transportRef.current.restore(),
+      restore: (sinceSequence) => transportRef.current.restore(sinceSequence),
       setLiveSubscription: (active) =>
         transportRef.current.setLiveSubscription(active),
       subscribeOutput: (handler) =>

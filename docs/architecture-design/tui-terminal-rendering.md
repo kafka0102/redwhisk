@@ -33,7 +33,7 @@ Agent/Shell 子进程
 | 位置 | 常量 | 含义 |
 | --- | --- | --- |
 | `pty_session_manager.rs` | `LOG_MAX_BYTES` = 32 MiB | 磁盘 log 上限 |
-| `pty_session_manager.rs` | `RESTORE_BUFFER_MAX_BYTES` = 1 MiB | 内存 ring，只服务 sequence / 极短热恢复 |
+| `pty_restore_buffer.rs` | `RESTORE_BUFFER_MAX_BYTES` = 2 MiB | 内存 ring，服务 `sinceSequence` 精确增量 `deltaBase64` 与缺失磁盘兜底 |
 | `terminal-live-pipeline.ts` | `TERMINAL_HISTORY_MAX_BYTES` = 2 MiB | 可见时从磁盘 tail 回放的上限 |
 | `Terminal` options | `scrollback: 10_000` | xterm 行缓冲 |
 | `Terminal` options | `scrollOnEraseInDisplay: true` | `CSI 2J` 时尽量保留 scrollback |
@@ -127,9 +127,13 @@ keep-alive 终端切走再回来时，若 sequence 已前进，旧逻辑会 `ter
 这不是 WebGL 花屏，也不是「刷新窗口」。强制 `refresh` / 重建 surface 会打乱
 flex 底对齐与 fit，属于破坏性修复。
 
-正确做法：实例已有 buffer 时 **preserveBuffer 追加**，不要 reset。首次挂载仍
-走 reset+tail（冷启动无法从纯补丁还原整屏，需后续 snapshot / 从上次 `CSI 2J`
-起回放）。
+正确做法：
+
+1. 保活实例已有 buffer 且隐藏期间 `sequence` 前进时，优先传入 `sinceSequence` 从内存恢复环取精确字节增量 `deltaBase64`（跳过 `readSnapshot`），保留已有 buffer 并直接写入原始 `Uint8Array`（跳过 `normalizeTerminalHistoryNewlines`，避免把含 `\x1b` 的原始 ANSI 流里的裸 `\n` 误改为 `\r\n` 破坏 `CSI n D` 列定位）；
+2. 只有当增量断档或会话已退出并回退 `readSnapshot` 时，才按 `isTruncated` 区分策略：日志已从中间截断（`isTruncated === true`）保留 buffer 避免长 Codex CUP 补丁把整屏抹成一行；若磁盘返回的是从第 0 字节开始的完整日志（`isTruncated === false`），允许 `reset()` 后全量重放，避免 Antigravity CLI 这类用相对 `CSI n A` 重绘的主屏 TUI 重复叠出多份。
+3. 首次挂载仍走 `reset()` + tail。
+
+（注：归档后去除了转义序列的纯文本历史仍由 `normalizeTerminalHistoryNewlines` 将裸 `\n` 规范为 `\r\n`，仅当文本含 `\x1b` 时跳过规范化。）
 
 ### 4.4 产品层：in-place 刷新本身不产生 scrollback
 
@@ -223,7 +227,7 @@ Orca **没有魔法让 in-place TUI 自动变成可滚动聊天记录**。它同
 
 1. **resize 稳定化**：spawn 前尽量用上次窗口尺寸；首帧 fit 完成前延迟注入 prompt（降低 DECSTBM 错位窗口）。  
 2. **catch-up 与 live 的“半帧”对齐**：若 tail 起点不是 synchronized update 边界，可向前扩到最近的 `CSI ?2026 h`（进一步减少首帧花屏）。keep-alive 重可见且已有 buffer 时 **禁止 reset**，只追加 tail。  
-3. **可见性/订阅（已实现）**：保持“隐藏不 fit、隐藏不写 xterm”，并在 `syncTerminalSurfaceSize` 对 `lastSentSizeRef` 同尺寸（`rows`/`cols` 未变）去重跳过 `resize`，避免 `display: none → visible` 触发多余 `SIGWINCH` 与重绘。`ActivityRouter` 对 `AgentsActivity` 与 `ProjectTerminalsActivity` 均改为首次访问后 `keep-alive + hidden` 常驻挂载（`AppShell` 打开全局设置时保持 `ActivityRouter` 挂载并以 `isHidden` 隐藏；隐藏时暂停轮询、卸下 WebGL 并停掉已完成只读回看终端），配合会话/工作区卡片的 `hidden` 切换避免卸载 xterm。`TerminalLivePipeline.becomeVisible` 对已加载历史且 `sequence` 未变的会话（含 `isActive === false` 非活跃会话）跳过 `readSnapshot` 与 `reset`，直接通过 `reconcileReturnViewport`（`resolveReturnScrollDecision`）对齐视口；隐藏期间 `sequence` 前进且已有 buffer 时走 `preserveBuffer` 追加 tail。`TerminalSurface` 结合 `terminal-surface-return-scroll.ts` 接入 `terminal.onScroll` 实时采样与 `useWindowFocus()` 失焦/聚焦同步，在 `TerminalViewState` 中记录 `wasTurnRunning`（零高度不覆写有效位置，并经写者代际在删除 Session 时防复活）；Agent TUI 经 `resolveTuiScrollToBottomOnReturn` 区分有 Turn Hook（`codex` / `grok` / `antigravity` 按 `isTurnRunning` 对齐 JSON 规则，含「离开运行、返回已结束滚到底」）与无 Hook 回退（`claude` / `claude_code` / `opencode` 在 `sessionStatus === "running"` 时传 `undefined` 回退按输出序号判定，非存活态传 `false` 保持原视口）；项目终端按输出序号是否前进判定，`CompletedReviewTerminal` 固定传 `scrollToBottomOnReturn={false}` 与 `completed-review:${projectId}:${sessionId}` 保持位置。  
+3. **可见性/订阅（已实现）**：保持“隐藏不 fit、隐藏不写 xterm”，并在 `syncTerminalSurfaceSize` 对 `lastSentSizeRef` 同尺寸（`rows`/`cols` 未变）去重跳过 `resize`，避免 `display: none → visible` 触发多余 `SIGWINCH` 与重绘。`ActivityRouter` 对 `AgentsActivity` 与 `ProjectTerminalsActivity` 均改为首次访问后 `keep-alive + hidden` 常驻挂载（`AppShell` 打开全局设置时保持 `ActivityRouter` 挂载并以 `isHidden` 隐藏；隐藏时暂停轮询、卸下 WebGL 并停掉已完成只读回看终端），配合会话/工作区卡片的 `hidden` 切换避免卸载 xterm。`TerminalLivePipeline.becomeVisible` 对已加载历史且 `sequence` 未变的会话（含 `isActive === false` 非活跃会话）跳过 `readSnapshot` 与 `reset`，直接通过 `reconcileReturnViewport`（`resolveReturnScrollDecision`）对齐视口；隐藏期间 `sequence` 前进且已有 buffer 时优先按 `sinceSequence` 拉取 `deltaBase64` 走 `writeDelta` 原样字节追加（rAF 缓冲未 flush 前不提前提交 `latestSequence`，后端同步按 `restore_boundary_sequence` 禁止跨 restore 边界合并），仅当增量断档或进程退出时回退 `readSnapshot` 并依据 `isTruncated` 决定保留或 `reset()` 重放。`TerminalSurface` 结合 `terminal-surface-return-scroll.ts` 接入 `terminal.onScroll` 实时采样与 `useWindowFocus()` 失焦/聚焦同步，在 `TerminalViewState` 中记录 `wasTurnRunning`（零高度不覆写有效位置，并经写者代际在删除 Session 时防复活）；Agent TUI 经 `resolveTuiScrollToBottomOnReturn` 区分有 Turn Hook（`codex` / `grok` / `antigravity` 按 `isTurnRunning` 对齐 JSON 规则，含「离开运行、返回已结束滚到底」）与无 Hook 回退（`claude` / `claude_code` / `opencode` 在 `sessionStatus === "running"` 时传 `undefined` 回退按输出序号判定，非存活态传 `false` 保持原视口）；项目终端按输出序号是否前进判定，`CompletedReviewTerminal` 固定传 `scrollToBottomOnReturn={false}` 与 `completed-review:${projectId}:${sessionId}` 保持位置。  
 4. **WebGL 仅可见挂载 + 纹理自愈**：hidden 终端卸 WebGL 避免共享 atlas 串扰；history / re-visible / pointerenter / 长会话累计输出 heal；休眠恢复 `recreate`；context loss 有限次重建（已实现）。
 
 ### P2（产品增强，非 bugfix）
@@ -259,6 +263,7 @@ Orca **没有魔法让 in-place TUI 自动变成可滚动聊天记录**。它同
 | Shift+滚轮 scrollback | `src/features/terminals/terminal-shift-wheel-scroll.ts` |
 | 序列行为锁定 | `src/features/terminals/terminal-scrollback-sequences.test.ts` |
 | PTY / log | `src-tauri/src/agent/pty_session_manager.rs` |
+| 恢复环缓冲 | `src-tauri/src/agent/pty_restore_buffer.rs` |
 | 安全 tail | `src-tauri/src/agent/terminal_log_tail.rs` |
 | Agent TUI command | `src-tauri/src/features/agent_session/tui_terminal.rs` |
 | Project terminal | `src-tauri/src/features/project_terminal/service.rs` |

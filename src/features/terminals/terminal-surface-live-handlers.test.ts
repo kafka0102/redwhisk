@@ -226,4 +226,52 @@ describe("createTerminalSurfaceLiveHandlers viewStateKey and reconcileReturnView
     });
     expect(peekTerminalViewState(viewKey)).toBeNull();
   });
+
+  it("writeDelta writes raw Uint8Array without reset, suppresses input, heals viewport, and persists view state", async () => {
+    const viewKey = "agent-tui:1:delta";
+    const writer = createTerminalViewStateWriter(viewKey);
+    const setInputSuppressed = vi.fn();
+    const terminal = {
+      write: vi.fn((_data: string | Uint8Array, callback?: () => void) => {
+        callback?.();
+      }),
+      reset: vi.fn(),
+      scrollToBottom: vi.fn(),
+      scrollToLine: vi.fn(),
+      clearTextureAtlas: vi.fn(),
+      refresh: vi.fn(),
+      rows: 24,
+      buffer: { active: { baseY: 12, viewportY: 12 } },
+    };
+
+    const handlers = createTerminalSurfaceLiveHandlers({
+      clearStatusMessage: vi.fn(),
+      setInputSuppressed,
+      showStatusMessage: vi.fn(),
+      t: ((key: string) => key) as never,
+      terminal: terminal as never,
+      transportKey: "agent-tui:1:delta:1",
+      viewStateKey: viewKey,
+      writer,
+    });
+
+    const rawDelta = new TextEncoder().encode("step\x1b[10G\n\x1b[5Ddone");
+    await handlers.writeDelta?.(rawDelta, {
+      restoreSequence: 18,
+      preserveBuffer: true,
+      scrollToBottom: true,
+    });
+
+    expect(terminal.reset).not.toHaveBeenCalled();
+    expect(terminal.write).toHaveBeenCalledWith(rawDelta, expect.any(Function));
+    expect(setInputSuppressed).toHaveBeenNthCalledWith(1, true);
+    expect(setInputSuppressed).toHaveBeenNthCalledWith(2, false);
+    expect(terminal.clearTextureAtlas).toHaveBeenCalledTimes(1);
+    expect(terminal.refresh).toHaveBeenCalledWith(0, 23);
+    expect(peekTerminalViewState(viewKey)).toEqual({
+      sequence: 18,
+      viewportY: 12,
+      wasTurnRunning: true,
+    });
+  });
 });

@@ -21,6 +21,7 @@ pub mod provider_descriptor;
 pub mod provider_factory;
 pub(crate) mod provider_spawn;
 pub mod pty_osc_color_reply;
+pub(crate) mod pty_restore_buffer;
 pub mod pty_session_manager;
 pub mod pty_title_writer;
 pub mod session_handle;

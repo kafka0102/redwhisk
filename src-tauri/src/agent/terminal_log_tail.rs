@@ -16,15 +16,41 @@ pub(crate) fn read_log_suffix(
     path: &std::path::Path,
     max_bytes: usize,
 ) -> std::io::Result<Vec<u8>> {
-    use std::io::{Read, Seek, SeekFrom};
-
     if max_bytes == 0 {
         return Ok(Vec::new());
     }
+    let (buf, _) = read_log_suffix_with_start(path, max_bytes)?;
+    Ok(buf)
+}
+
+/// 读取安全尾截断后的字节及「是否从文件中间截断（起点 > 0）」。
+/// 同时返回本次实际读入的内存窗口大小，供上层测试验证未整文件读入。
+pub(crate) fn read_log_tail_with_truncation(
+    path: &std::path::Path,
+    max_bytes: usize,
+) -> std::io::Result<(Vec<u8>, bool, usize)> {
+    if max_bytes == 0 {
+        let file = std::fs::File::open(path)?;
+        let len = file.metadata()?.len();
+        return Ok((Vec::new(), len > 0, 0));
+    }
+    let (buf, start) = read_log_suffix_with_start(path, max_bytes)?;
+    let loaded_bytes = buf.len();
+    let rel_cut = safe_terminal_log_tail_start(&buf, max_bytes);
+    let is_truncated = start.saturating_add(rel_cut as u64) > 0;
+    Ok((buf[rel_cut..].to_vec(), is_truncated, loaded_bytes))
+}
+
+fn read_log_suffix_with_start(
+    path: &std::path::Path,
+    max_bytes: usize,
+) -> std::io::Result<(Vec<u8>, u64)> {
+    use std::io::{Read, Seek, SeekFrom};
+
     let mut file = std::fs::File::open(path)?;
     let len = file.metadata()?.len();
     if len == 0 {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     }
     let budget = (max_bytes as u64)
         .saturating_add(ESC_LOOKBACK_MAX as u64)
@@ -34,7 +60,7 @@ pub(crate) fn read_log_suffix(
     file.seek(SeekFrom::Start(start))?;
     let mut buf = vec![0u8; read_len];
     file.read_exact(&mut buf)?;
-    Ok(buf)
+    Ok((buf, start))
 }
 
 /// 计算「保留末尾不超过 max_bytes」时的安全起点（含）。
@@ -203,7 +229,32 @@ fn find_st_terminated_end(bytes: &[u8], mut index: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{safe_terminal_log_tail_start, take_terminal_log_tail};
+    use super::{
+        read_log_tail_with_truncation, safe_terminal_log_tail_start, take_terminal_log_tail,
+    };
+
+    #[test]
+    fn read_log_tail_with_truncation_reports_short_and_long_files() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let short_path = dir.path().join("short.log");
+        std::fs::write(&short_path, b"hello\nworld\n").expect("write short");
+        let (short_tail, short_truncated, _) =
+            read_log_tail_with_truncation(&short_path, 1024).expect("read short");
+        assert_eq!(short_tail, b"hello\nworld\n");
+        assert!(!short_truncated);
+
+        let long_path = dir.path().join("long.log");
+        let mut long_bytes = vec![b'x'; 20_000];
+        // Place a multi-byte UTF-8 character and CSI across the cut window boundary.
+        long_bytes.extend_from_slice(b"\x1b[38;2;1;2;3m\xE4\xBD\xA0\xE5\xA5\xBDend");
+        std::fs::write(&long_path, &long_bytes).expect("write long");
+        let (long_tail, long_truncated, _) =
+            read_log_tail_with_truncation(&long_path, 24).expect("read long");
+        assert!(long_truncated);
+        assert!(std::str::from_utf8(&long_tail).is_ok());
+        assert!(find_open_escape_start_pub(&long_tail, 0).is_none());
+        assert!(long_tail.ends_with(b"\xE4\xBD\xA0\xE5\xA5\xBDend"));
+    }
 
     #[test]
     fn short_content_starts_at_zero() {

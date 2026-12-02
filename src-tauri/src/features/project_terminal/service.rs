@@ -492,7 +492,7 @@ impl<'connection> ProjectTerminalService<'connection> {
             .map_err(project_terminal_inactive_error)
     }
 
-    /// 热路径：restore 只读内存 ring buffer，不打开 SQLite。
+    /// 热路径：restore 只读内存 ring buffer，并在传递 `sinceSequence` 时返回精确字节增量。
     pub fn restore_terminal(
         input: RestoreProjectTerminalInput,
         registry: &ProjectTerminalRegistry,
@@ -507,11 +507,12 @@ impl<'connection> ProjectTerminalService<'connection> {
                 chunks: Vec::new(),
                 is_complete: false,
                 is_active: false,
+                delta_base64: None,
             });
         }
 
-        let snapshot = match pty_sessions.restore_snapshot(input.session_id) {
-            Ok(snapshot) => snapshot,
+        let delta = match pty_sessions.restore_delta(input.session_id, input.since_sequence) {
+            Ok(delta) => delta,
             Err(error) if error == "session not found" => {
                 return Ok(RestoreProjectTerminalResult {
                     session_id: input.session_id,
@@ -519,19 +520,23 @@ impl<'connection> ProjectTerminalService<'connection> {
                     chunks: Vec::new(),
                     is_complete: false,
                     is_active: false,
+                    delta_base64: None,
                 });
             }
             Err(error) => return Err(project_terminal_inactive_error(error)),
         };
 
         Ok(RestoreProjectTerminalResult {
-            session_id: snapshot.session_id,
-            sequence: snapshot.sequence,
-            // 前端 catch-up 走磁盘 log，不消费 chunks；避免 Vec<u8> 以 JSON number[][]
+            session_id: delta.session_id,
+            sequence: delta.sequence,
+            // 前端 catch-up 走 deltaBase64 或磁盘 log，不消费 chunks；避免 Vec<u8> 以 JSON number[][]
             // 做超大 IPC。sequence / is_complete / is_active 仍用于对齐与状态。
             chunks: Vec::new(),
-            is_complete: snapshot.is_complete,
+            is_complete: delta.is_complete,
             is_active: true,
+            delta_base64: delta.delta.map(|bytes| {
+                base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)
+            }),
         })
     }
 
@@ -1365,12 +1370,14 @@ mod tests {
             RestoreProjectTerminalInput {
                 project_id: project.id,
                 session_id: created.session_id,
+                since_sequence: None,
             },
             &registry,
             &manager,
         )
         .expect("restore terminal");
         assert!(restored.is_active);
+        assert_eq!(restored.delta_base64, None);
 
         ProjectTerminalService::resize_terminal(
             ResizeProjectTerminalInput {

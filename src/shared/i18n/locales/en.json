@@ -1248,6 +1248,7 @@
       "sessionNotInProject": "Agent Session does not belong to the current Project.",
       "standaloneWorktreeTurnRunning": "Cannot delete the worktree while a turn is running in this workspace.",
       "targetBranchNotFound": "Target branch not found.",
+      "terminalSnapshotReadFailed": "Failed to read the agent session terminal snapshot.",
       "titleRequired": "Session title is required.",
       "unsupportedCodexMode": "Unsupported Codex collaboration mode.",
       "unsupportedCollaborationMode": "Unsupported collaboration mode.",

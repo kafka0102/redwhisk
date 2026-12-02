@@ -2,7 +2,9 @@
 
 use std::path::Path;
 
-use crate::agent::pty_session_manager::{read_terminal_snapshot, PtySessionManager};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+use crate::agent::pty_session_manager::{read_terminal_snapshot_with_meta, PtySessionManager};
 use crate::types::agent_session_terminal::{
     ReadAgentSessionTerminalInput, ReadAgentSessionTerminalResult, ResizeAgentSessionTerminalInput,
     RestoreAgentSessionTerminalInput, RestoreAgentSessionTerminalResult,
@@ -56,7 +58,7 @@ impl AgentSessionService<'_> {
             .map_err(inactive_terminal_error)
     }
 
-    /// 热路径：restore 只读内存 ring buffer。
+    /// 热路径：restore 只读内存 ring buffer，并在传递 `sinceSequence` 时返回精确字节增量。
     pub fn restore_agent_session_terminal(
         input: RestoreAgentSessionTerminalInput,
         pty_sessions: &PtySessionManager,
@@ -68,17 +70,19 @@ impl AgentSessionService<'_> {
                 chunks: Vec::new(),
                 is_complete: false,
                 is_active: false,
+                delta_base64: None,
             });
         }
 
-        match pty_sessions.restore_snapshot(input.session_id) {
-            Ok(snapshot) => Ok(RestoreAgentSessionTerminalResult {
-                session_id: snapshot.session_id,
-                sequence: snapshot.sequence,
-                // 前端 catch-up 走磁盘 log，不消费 chunks；避免超大 IPC。
+        match pty_sessions.restore_delta(input.session_id, input.since_sequence) {
+            Ok(delta) => Ok(RestoreAgentSessionTerminalResult {
+                session_id: delta.session_id,
+                sequence: delta.sequence,
+                // 前端 catch-up 走 deltaBase64 或磁盘 log，不消费 chunks；避免超大 IPC。
                 chunks: Vec::new(),
-                is_complete: snapshot.is_complete,
+                is_complete: delta.is_complete,
                 is_active: true,
+                delta_base64: delta.delta.map(|bytes| STANDARD.encode(bytes)),
             }),
             Err(error) if error == "session not found" => Ok(RestoreAgentSessionTerminalResult {
                 session_id: input.session_id,
@@ -86,6 +90,7 @@ impl AgentSessionService<'_> {
                 chunks: Vec::new(),
                 is_complete: false,
                 is_active: false,
+                delta_base64: None,
             }),
             Err(error) => Err(inactive_terminal_error(error)),
         }
@@ -125,25 +130,84 @@ impl AgentSessionService<'_> {
         if is_active {
             let _ = pty_sessions.flush_log(input.session_id);
         }
-        let snapshot = match terminal_snapshot_path(&session, input.source.as_deref()) {
-            None => String::new(),
-            Some(path) => {
-                read_terminal_snapshot(Path::new(&path), input.max_bytes.unwrap_or(32_768))
-                    .map_err(|error| {
-                        CommandError::new(
-                            CommandErrorCode::AgentSessionValidationFailed,
-                            "Failed to read the agent session terminal snapshot.",
-                        )
-                        .with_reason("terminalSnapshotReadFailed")
-                        .with_detail(ErrorDetail::new("Cause").with_value("message", error))
-                    })?
-            }
-        };
+        let (snapshot, is_truncated) =
+            match terminal_snapshot_path(&session, input.source.as_deref()) {
+                None => (String::new(), false),
+                Some(path) => read_terminal_snapshot_with_meta(
+                    Path::new(&path),
+                    input.max_bytes.unwrap_or(32_768),
+                )
+                .map_err(|error| {
+                    CommandError::new(
+                        CommandErrorCode::AgentSessionValidationFailed,
+                        "Failed to read the agent session terminal snapshot.",
+                    )
+                    .with_reason("terminalSnapshotReadFailed")
+                    .with_detail(ErrorDetail::new("Cause").with_value("message", error))
+                })?,
+            };
 
         Ok(ReadAgentSessionTerminalResult {
             session_id: input.session_id,
             snapshot,
             is_active,
+            is_truncated: Some(is_truncated),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AgentSessionService;
+    use crate::agent::pty_session_manager::PtySessionManager;
+    use crate::types::agent_session_terminal::RestoreAgentSessionTerminalInput;
+
+    #[test]
+    fn restore_agent_session_terminal_returns_inactive_with_no_delta_when_absent() {
+        let pty_sessions = PtySessionManager::new();
+        let result = AgentSessionService::restore_agent_session_terminal(
+            RestoreAgentSessionTerminalInput {
+                project_id: 1,
+                session_id: 99,
+                since_sequence: Some(3),
+            },
+            &pty_sessions,
+        )
+        .expect("restore absent");
+        assert!(!result.is_active);
+        assert_eq!(result.sequence, 0);
+        assert_eq!(result.delta_base64, None);
+    }
+
+    #[test]
+    fn restore_agent_session_terminal_returns_empty_delta_when_sequence_is_zero() {
+        let pty_sessions = PtySessionManager::new();
+        pty_sessions.insert_capturing_session_for_project_for_test(41, 1, true);
+
+        let without_cursor = AgentSessionService::restore_agent_session_terminal(
+            RestoreAgentSessionTerminalInput {
+                project_id: 1,
+                session_id: 41,
+                since_sequence: None,
+            },
+            &pty_sessions,
+        )
+        .expect("restore without cursor");
+        assert!(without_cursor.is_active);
+        assert_eq!(without_cursor.delta_base64, None);
+
+        // With no chunks emitted yet, even Some(5) is out-of-range (> latest 0) -> None.
+        let future_cursor = AgentSessionService::restore_agent_session_terminal(
+            RestoreAgentSessionTerminalInput {
+                project_id: 1,
+                session_id: 41,
+                since_sequence: Some(5),
+            },
+            &pty_sessions,
+        )
+        .expect("restore future cursor");
+        assert_eq!(future_cursor.delta_base64, None);
+
+        let _ = pty_sessions.kill(41);
     }
 }
