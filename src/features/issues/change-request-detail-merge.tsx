@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { LoadingDialog } from "@/components/ui/loading-dialog";
 import {
   Select,
   SelectContent,
@@ -159,150 +160,147 @@ function MergeDialog({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const pendingRef = useRef(false);
-  const options: Array<{ id: MergeMethod; label: string; text: string }> = [
+  const options: Array<{ id: MergeMethod; label: string }> = [
     {
       id: "merge",
       label: t("issues.changeRequests.createMergeCommit"),
-      text: t("issues.changeRequests.mergeHelp"),
     },
     {
       id: "rebase",
       label: t("issues.changeRequests.rebaseMerge"),
-      text: t("issues.changeRequests.rebaseHelp"),
     },
     {
       id: "squash",
       label: t("issues.changeRequests.squashMerge"),
-      text: squashHelp(detail.commitCount, t),
     },
   ];
   const selected = options.find((option) => option.id === method) ?? options[0];
   const methodSupported = detail.supportedMergeMethods.includes(method);
   return (
-    <Dialog
-      open
-      onOpenChange={(next, eventDetails) => {
-        if (!next && pending) {
-          eventDetails.cancel();
-          return;
-        }
-        if (!next && !pending) {
-          onClose();
-        }
-      }}
-    >
-      <DialogContent showCloseButton={false}>
-        <DialogHeader>
-          <DialogTitle>{t("issues.changeRequests.merge")}</DialogTitle>
-        </DialogHeader>
-        <Select
-          value={method}
-          onValueChange={(value) => {
-            if (pending || typeof value !== "string" || !isMergeMethod(value)) {
-              return;
-            }
-            if (!detail.supportedMergeMethods.includes(value)) {
-              return;
-            }
-            setMethod(value);
-          }}
-        >
-          <SelectTrigger
-            aria-label={t("issues.changeRequests.mergeMethod")}
-            className="w-full"
-            disabled={pending}
-          >
-            <span data-slot="select-value">{selected.label}</span>
-          </SelectTrigger>
-          <SelectContent>
-            {options.map((option) => (
-              <SelectItem
-                key={option.id}
-                value={option.id}
-                disabled={
-                  pending || !detail.supportedMergeMethods.includes(option.id)
-                }
-              >
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p>{selected.text}</p>
-        <label>
-          <input
-            type="checkbox"
-            checked={deleteSourceBranch}
-            disabled={pending}
-            onChange={(event) => {
-              setDeleteSourceBranch(event.target.checked);
-            }}
-          />
-          {t("issues.changeRequests.deleteSourceBranch")}
-        </label>
-        {error == null ? null : <p role="alert">{error}</p>}
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={pending}
-            onClick={onClose}
-          >
-            {t("issues.changeRequests.cancel")}
-          </Button>
-          <Button
-            type="button"
-            aria-busy={pending}
-            disabled={pending || !methodSupported}
-            onClick={() => {
+    <>
+      <Dialog
+        open
+        onOpenChange={(next, eventDetails) => {
+          if (!next && pending) {
+            eventDetails.cancel();
+            return;
+          }
+          if (!next && !pending) {
+            onClose();
+          }
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>{t("issues.changeRequests.merge")}</DialogTitle>
+          </DialogHeader>
+          <Select
+            value={method}
+            onValueChange={(value) => {
               if (
-                pendingRef.current ||
-                !methodSupported ||
-                !hostAllowsMerge(detail)
+                pending ||
+                typeof value !== "string" ||
+                !isMergeMethod(value)
               ) {
                 return;
               }
-              pendingRef.current = true;
-              setPending(true);
-              setError(null);
-              void mergeChangeRequest({
-                projectId,
-                provider: detail.provider,
-                number: detail.number,
-                method,
-                deleteSourceBranch,
-              })
-                .then((next) => {
-                  onDetail(next);
-                  onClose();
-                })
-                .catch((caught: unknown) => {
-                  setError(getCommandErrorMessage(caught, t));
-                })
-                .finally(() => {
-                  pendingRef.current = false;
-                  setPending(false);
-                });
+              if (!detail.supportedMergeMethods.includes(value)) {
+                return;
+              }
+              setMethod(value);
             }}
           >
-            {pending
-              ? t("issues.changeRequests.merging")
-              : t("issues.changeRequests.merge")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            <SelectTrigger
+              aria-label={t("issues.changeRequests.mergeMethod")}
+              className="w-full"
+              disabled={pending}
+            >
+              <span data-slot="select-value">{selected.label}</span>
+            </SelectTrigger>
+            <SelectContent>
+              {options.map((option) => (
+                <SelectItem
+                  key={option.id}
+                  value={option.id}
+                  disabled={
+                    pending || !detail.supportedMergeMethods.includes(option.id)
+                  }
+                >
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <label>
+            <input
+              type="checkbox"
+              checked={deleteSourceBranch}
+              disabled={pending}
+              onChange={(event) => {
+                setDeleteSourceBranch(event.target.checked);
+              }}
+            />
+            {t("issues.changeRequests.deleteSourceBranch")}
+          </label>
+          {error == null ? null : <p role="alert">{error}</p>}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={pending}
+              onClick={onClose}
+            >
+              {t("issues.changeRequests.cancel")}
+            </Button>
+            <Button
+              type="button"
+              aria-busy={pending}
+              disabled={pending || !methodSupported}
+              onClick={() => {
+                if (
+                  pendingRef.current ||
+                  !methodSupported ||
+                  !hostAllowsMerge(detail)
+                ) {
+                  return;
+                }
+                pendingRef.current = true;
+                setPending(true);
+                setError(null);
+                void mergeChangeRequest({
+                  projectId,
+                  provider: detail.provider,
+                  number: detail.number,
+                  method,
+                  deleteSourceBranch,
+                })
+                  .then((next) => {
+                    onDetail(next);
+                    onClose();
+                  })
+                  .catch((caught: unknown) => {
+                    setError(getCommandErrorMessage(caught, t));
+                  })
+                  .finally(() => {
+                    pendingRef.current = false;
+                    setPending(false);
+                  });
+              }}
+            >
+              {pending
+                ? t("issues.changeRequests.merging")
+                : t("issues.changeRequests.merge")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <LoadingDialog
+        dismissible={false}
+        message={t("issues.changeRequests.mergingLoading")}
+        open={pending}
+      />
+    </>
   );
-}
-
-function squashHelp(
-  count: number | null,
-  t: (key: string, values?: Record<string, unknown>) => string,
-): string {
-  if (count == null) {
-    return t("issues.changeRequests.squashHelpMany");
-  }
-  return t("issues.changeRequests.squashHelpCount", { count });
 }
 
 function mergedMethodLabel(method: string, t: (key: string) => string): string {

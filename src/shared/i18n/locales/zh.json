@@ -564,6 +564,7 @@
       "closeConfirmTitle": "关闭这个变更请求？",
       "merge": "合并",
       "merging": "合并中",
+      "mergingLoading": "正在合并…",
       "mergeCommit": "合并提交",
       "mergeMergeRequest": "合并 Merge Request",
       "mergeMethod": "合并方式",

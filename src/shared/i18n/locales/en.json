@@ -564,6 +564,7 @@
       "closeConfirmTitle": "Close this change request?",
       "merge": "Merge",
       "merging": "Merging",
+      "mergingLoading": "Merging…",
       "mergeCommit": "Merge commit",
       "mergeMergeRequest": "Merge merge request",
       "mergeMethod": "Merge method",
