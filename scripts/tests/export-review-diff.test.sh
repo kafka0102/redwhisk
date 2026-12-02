@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 契约测试：export-review-diff.sh 导出已跟踪修改 + 未跟踪新文件，跳过 .scratch/，且不改 git index。
+# 契约测试：export-review-diff.sh 导出已跟踪修改 + 未跟踪新文件，跳过 .scratch/，支持 --with-callers 且不改 git index。
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -12,17 +12,22 @@ mkdir -p "${sample}/src" "${sample}/.scratch/notes"
 git -C "${sample}" init -q
 git -C "${sample}" config user.email "redwhisk@example.test"
 git -C "${sample}" config user.name "RedWhisk Test"
+printf '%s\n' "export const helper = () => 1;" >"${sample}/src/helper.ts"
+printf '%s\n' 'import { helper } from "./helper"; export const useHelper = () => helper();' >"${sample}/src/consumer.ts"
 printf '%s\n' "v1" >"${sample}/src/tracked.txt"
-git -C "${sample}" add src/tracked.txt
+git -C "${sample}" add src/helper.ts src/consumer.ts src/tracked.txt
 git -C "${sample}" commit -q -m "init"
 
+printf '%s\n' "export const helper = () => 2;" >"${sample}/src/helper.ts"
 printf '%s\n' "v2" >"${sample}/src/tracked.txt"
 printf '%s\n' "new-line" >"${sample}/src/untracked.txt"
 printf '%s\n' "secret-scratch" >"${sample}/.scratch/notes/draft.md"
 
 status_before="$(git -C "${sample}" status --short)"
 out_file="${tmp_dir}/out/review.diff"
+out_callers="${tmp_dir}/out/review-callers.diff"
 REVIEW_DIFF_ROOT="${sample}" bash "${script}" "${out_file}"
+REVIEW_DIFF_ROOT="${sample}" bash "${script}" --with-callers "${out_callers}"
 status_after="$(git -C "${sample}" status --short)"
 
 fail() {
@@ -41,5 +46,17 @@ grep -Fq '+new-line' "${out_file}" ||
 if grep -Fq '.scratch/notes/draft.md' "${out_file}"; then
   fail "不应包含 .scratch/ 下未跟踪文件"
 fi
+if grep -Fq '# Review Index' "${out_file}"; then
+  fail "默认模式不应输出 Review Index"
+fi
+
+grep -Fq '# Review Index' "${out_callers}" ||
+  fail "--with-callers 缺少 Review Index"
+grep -Fq '#   - src/helper.ts' "${out_callers}" ||
+  fail "--with-callers 缺少改动文件列表"
+grep -Fq '# Direct callers:' "${out_callers}" ||
+  fail "--with-callers 缺少 Direct callers 小节"
+grep -Fq '#   - src/consumer.ts' "${out_callers}" ||
+  fail "--with-callers 未列出直接调用方 src/consumer.ts"
 
 echo "PASS: export review diff"

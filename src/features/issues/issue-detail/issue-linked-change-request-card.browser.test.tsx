@@ -1,18 +1,13 @@
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { cleanup, render, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
+import { loadAppStylesheets } from "../../../test/browser-stylesheets";
 import { IssueDetailSideCards } from "./issue-detail-side-cards";
 import type { LinkedChangeRequestSummary } from "./issue-detail-commands";
 
@@ -127,13 +122,11 @@ async function cardMarkup(
 }
 
 function stylesheet(): string {
-  return [
+  return loadAppStylesheets([
     "src/shared/styles/tokens.css",
     "src/shared/styles/issue-detail.css",
     "src/shared/styles/session-side-panel.css",
-  ]
-    .map((file) => readFileSync(resolve(process.cwd(), file), "utf8"))
-    .join("\n");
+  ]);
 }
 
 async function measureCard(

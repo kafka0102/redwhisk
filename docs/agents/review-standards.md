@@ -2,11 +2,11 @@
 
 审查 diff 时，Spec 轴除了票面验收，还要按下条判断。能用脚本拦住的事不写在这里。
 
-获取工作区完整评审 diff（含未跟踪文件且自动排除 `.scratch/`）使用 `bash scripts/export-review-diff.sh`；超长测试文件按 diff 命中的行号区间定向 `read_file`。
+获取工作区完整评审 diff（含未跟踪文件且自动排除 `.scratch/`）使用 `bash scripts/export-review-diff.sh --with-callers`（附带改动文件与直接调用方索引）；超长测试文件按 diff 命中的行号区间定向 `read_file`。
 
 ## 先核对已有门禁
 
-Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据：命令、结果、HEAD 与 `git status --short`。证据覆盖本票 diff 时直接复用，不重复跑全量 `pnpm test`；不要另选测试命令。
+Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据：命令、结果、HEAD 与 `git status --short`。证据覆盖本票 diff 时直接复用，不重复跑全量 `pnpm test`，也无需通读 `scripts/check-*.sh` 源码；不要另选测试命令。
 
 只有证据缺失、tree state 变了，或你需要独立核验时，才按项目门禁补跑：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`。这条和 pre-commit 的 `bash scripts/check-rustfmt.sh --cached` 是同一个脚本。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁，其中包含 `check-rustfmt.sh --from`。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。任一失败，Standards 不通过。格式化 `mod.rs` 时带上 `skip_children=true`，避免改写子模块。
 
@@ -29,6 +29,11 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 ## 缺省值与门控隔离
 
 新增可选 prop 的默认值与每个独立布尔门控，按 [测试策略](../testing/strategy.md#验收重点) 必须具备单独的省略或隔离反例测试；缺失「删掉就红」测试时 Spec 不通过。
+
+## CSS 布局与作用域
+
+- 含 Markdown 正文的容器使用直系子选择器（如 `.panel > h3`、`__header > h3`）限定面板自有元素，避免后代选择器覆盖正文内标题或段落字号。
+- `display: grid` / `flex` 内嵌 Markdown、`<pre>` 或长文本区域须确认收缩链具有 `min-width: 0`，并在对应 `*.browser.test.tsx` 中放入超长 `<pre>` 验证局部横向滚动且不撑破卡片。
 
 ## 阅读边界
 

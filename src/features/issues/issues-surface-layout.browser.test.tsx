@@ -1,14 +1,10 @@
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+
+import { loadAppStylesheets } from "../../test/browser-stylesheets";
 
 const CHROME_MEASUREMENT_TIMEOUT_MS = 20_000;
 
@@ -182,17 +178,21 @@ function chromeBinary(): string {
   return found;
 }
 
-function stylesheet(): string {
-  return [
-    "src/app/app.css",
-    "src/shared/styles/tokens.css",
-    "src/shared/styles/workbench-shell.css",
-    "src/shared/styles/issues-board.css",
-    "src/shared/styles/change-request-detail.css",
-    "src/shared/styles/issue-detail.css",
-  ]
-    .map((file) => readFileSync(resolve(process.cwd(), file), "utf8"))
-    .join("\n");
+const BASE_STYLESHEETS = [
+  "src/shared/styles/tokens.css",
+  "src/shared/styles/workbench-shell.css",
+  "src/shared/styles/issues-board.css",
+  "src/shared/styles/change-request-detail.css",
+  "src/shared/styles/issue-detail.css",
+] as const;
+
+function stylesheet(withResponsive = false): string {
+  return loadAppStylesheets(
+    withResponsive
+      ? [...BASE_STYLESHEETS, "src/shared/styles/global-responsive.css"]
+      : BASE_STYLESHEETS,
+    { includeAppCss: true },
+  );
 }
 
 function measurementHoverStylesheet(): string {
@@ -441,19 +441,23 @@ const hoverButton = document.getElementById("hover");
 const focusButton = document.getElementById("focus");
 const base = measureState(baseButton);
 const hover = measureState(hoverButton);
-focusButton.focus();
-const focus = measureState(focusButton);
-document.getElementById("out").textContent = JSON.stringify({
-  accentColor,
-  accentMutedColor,
-  appColor,
-  surfaceColor,
-  textColor,
-  base,
-  hover,
-  focusVisible: focusButton.matches(":focus-visible"),
-  focus,
-});
+const measureOut = () => {
+  focusButton.focus();
+  const focus = measureState(focusButton);
+  document.getElementById("out").textContent = JSON.stringify({
+    accentColor,
+    accentMutedColor,
+    appColor,
+    surfaceColor,
+    textColor,
+    base,
+    hover,
+    focusVisible: focusButton.matches(":focus-visible"),
+    focus,
+  });
+};
+// 等待一帧让无头 Chrome 完成窗口焦点激活后再测 :focus-visible。
+requestAnimationFrame(measureOut);
 </script>
 </body>
 </html>`;
@@ -525,17 +529,12 @@ document.getElementById("out").textContent = JSON.stringify({
 function measureChangeRequestDetailSurface(
   width = 1200,
 ): ChangeRequestDetailSurfaceMeasurement {
-  const responsiveCss = readFileSync(
-    resolve(process.cwd(), "src/shared/styles/global-responsive.css"),
-    "utf8",
-  );
   const html = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
 <style>
-${stylesheet()}
-${responsiveCss}
+${stylesheet(true)}
 html, body { width: ${String(width)}px; height: 800px; margin: 0; }
 body { padding: 0; }
 #surface { height: 390px; }
@@ -823,17 +822,12 @@ document.getElementById("out").textContent = JSON.stringify({
 }
 
 function measureChangeRequestShortContentLayout(): ChangeRequestShortContentMeasurement {
-  const responsiveCss = readFileSync(
-    resolve(process.cwd(), "src/shared/styles/global-responsive.css"),
-    "utf8",
-  );
   const html = `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
 <style>
-${stylesheet()}
-${responsiveCss}
+${stylesheet(true)}
 html, body { width: 1200px; height: 800px; margin: 0; }
 body { padding: 0; }
 #surface, #surface-loading { height: 800px; }

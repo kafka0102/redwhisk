@@ -28,3 +28,12 @@ if printf "%s\n" "$staged" | grep -Eq "^(src/.*\.(ts|tsx)|eslint\.config\.js|esl
   pnpm lint
   pnpm typecheck
 fi
+if printf "%s\n" "$staged" | grep -Eq "^src/shared/styles/.*\.css$"; then
+  css_contract_tests=()
+  while IFS= read -r test_file; do
+    [[ -n "$test_file" ]] && css_contract_tests+=("$test_file")
+  done < <(find src -type f \( -name '*-layout.test.ts' -o -name '*-font-size.test.ts' \) | LC_ALL=C sort)
+  if (( ${#css_contract_tests[@]} > 0 )); then
+    CI=true pnpm vitest run --reporter=dot "${css_contract_tests[@]}"
+  fi
+fi

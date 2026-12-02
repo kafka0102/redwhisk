@@ -1,16 +1,11 @@
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { loadAppStylesheets } from "../../../test/browser-stylesheets";
 import { AgentMarkdown } from "./agent-markdown";
 
 const SHORT_TABLE = `| 环节 | 结果 |
@@ -46,10 +41,7 @@ function measureTables(): {
   short: { lines: number; contentCh: number }[];
   long: { lines: number; contentCh: number };
 } {
-  const css = readFileSync(
-    resolve(process.cwd(), "src/shared/styles/message-stream.css"),
-    "utf8",
-  );
+  const css = loadAppStylesheets(["src/shared/styles/message-stream.css"]);
   const shortHtml = renderToStaticMarkup(
     <AgentMarkdown>{SHORT_TABLE}</AgentMarkdown>,
   );

@@ -1909,8 +1909,8 @@ describe("AgentSessionView", () => {
 
     await waitFor(() => {
       expect(screen.getByText("随后补上的最终输出")).toBeInTheDocument();
+      expect(scroll.scrollTop).toBe(1900);
     });
-    expect(scroll.scrollTop).toBe(1900);
     expect(scroll.scrollTop).not.toBe(400);
   });
 

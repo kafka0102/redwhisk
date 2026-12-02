@@ -99,11 +99,11 @@ else
 fi
 
 step "第 5 项：pnpm test（全量单测）"
-pnpm test
+CI=true pnpm test --reporter=dot
 
 if (( with_browser )); then
   step "第 5b 项：pnpm test:browser（真实浏览器测量）"
-  pnpm test:browser
+  CI=true pnpm test:browser --reporter=dot
 else
   step "第 5b 项：pnpm test:browser（未加 --with-browser，跳过；涉及 *.browser.test.tsx 时必须加）"
 fi

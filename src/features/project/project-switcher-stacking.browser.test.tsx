@@ -1,14 +1,10 @@
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+
+import { loadAppStylesheets } from "../../test/browser-stylesheets";
 
 const CHROME_MEASUREMENT_TIMEOUT_MS = 20_000;
 
@@ -44,15 +40,13 @@ function chromeBinary(): string {
 }
 
 function stylesheet(): string {
-  return [
+  return loadAppStylesheets([
     "src/shared/styles/tokens.css",
     "src/shared/styles/workbench-shell.css",
     "src/shared/styles/project-switcher.css",
     "src/shared/styles/issues-board.css",
     "src/shared/styles/issue-detail.css",
-  ]
-    .map((file) => readFileSync(resolve(process.cwd(), file), "utf8"))
-    .join("\n");
+  ]);
 }
 
 function probeSwitcherStacking(): StackingProbe[] {
