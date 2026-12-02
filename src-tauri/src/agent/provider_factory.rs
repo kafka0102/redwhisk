@@ -381,7 +381,6 @@ fn start_antigravity_session(
     request: AgentSessionStartRequest,
     backfill: ThreadIdBackfill,
 ) -> Result<StartedSession, AgentSessionError> {
-    let _ = request.config_home;
     let config = AntigravitySessionConfig {
         project_id: request.project_id,
         session_id: request.session_id,
@@ -392,9 +391,12 @@ fn start_antigravity_session(
         model: request.model,
         effort: request.effort,
         resume_session_id: request.resume_thread_id,
+        config_home: request.config_home,
         broadcaster: request.broadcaster,
         #[cfg(test)]
         event_log: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        #[cfg(test)]
+        subagent_poll_interval_ms: None,
     };
     let handle = AntigravitySessionHandle::start(config).map_err(AgentSessionError::from)?;
     let thread_id = handle.thread_id();

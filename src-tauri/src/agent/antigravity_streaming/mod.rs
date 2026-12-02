@@ -17,6 +17,8 @@ pub mod prompt;
 pub mod session;
 mod session_control;
 mod session_runtime;
+pub mod subagent_discovery;
+mod subagent_watcher;
 pub mod tool_detail;
 pub mod transport;
 pub mod usage;
@@ -33,8 +35,8 @@ pub use event_mapper::{AntigravityStreamMapper, METHOD_SESSION_UPDATE};
 pub use prompt::{build_prompt_blocks, declares_image_input};
 pub use session::{AntigravitySessionConfig, AntigravitySessionHandle};
 pub use tool_detail::{
-    location_paths, map_antigravity_tool_detail, merge_tool_input, merge_tool_output,
-    tool_output_text,
+    location_paths, map_antigravity_tool_detail, map_antigravity_tool_detail_with_name,
+    merge_raw_input_and_args, merge_tool_input, merge_tool_output, tool_output_text,
 };
 pub use transport::{
     AntigravityStreamingError, AntigravityStreamingTransport, ExitHandler, NotificationHandler,
@@ -66,3 +68,12 @@ mod session_control_tests;
 
 #[cfg(test)]
 mod session_image_tests;
+
+#[cfg(test)]
+mod session_subagent_test_support;
+
+#[cfg(test)]
+mod session_subagent_tests;
+
+#[cfg(test)]
+mod session_subagent_lifecycle_tests;

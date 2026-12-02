@@ -71,7 +71,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 - 改动 Rust（`src-tauri/src/**/*.rs`）：读取 `docs/architecture-design/backend-large-file-splitting-rules.md`、`docs/architecture-design/agent-development-rules.md`「后端 Rust 文件复杂度」章节。
 - 改动子进程环境注入（交互式 `PATH` 解析、终端 / Agent spawn、git 子进程）：读取 `docs/architecture-design/agent-development-rules.md`「Agent Profile 与 Settings 规则」中的「交互式 PATH 三条不变量」。
 - 改动 UI、页面或组件：在前端代码规范外，额外读取 `docs/architecture-design/design-guide.md`、`docs/architecture-design/frontend-large-component-splitting-rules.md`。涉及 Settings 时，额外读取 `docs/architecture-design/settings-page-layout.md`。
-- 涉及 Tauri 边界、状态机或 Codex session：读取 `docs/architecture-design/agent-development-rules.md`。
+- 涉及 Tauri 边界、状态机或 Agent provider（Codex、Claude、OpenCode、Grok、DeepSeek Harness、Antigravity、ACP）协议与会话模型：读取 `docs/architecture-design/agent-development-rules.md` 与 `docs/architecture-design/agent-provider-protocol.md`。
 - 诊断 Agent 会话行为（权限卡、模型或权限与预期不符、重建后续不上）：读取 `docs/architecture-design/agent-session-diagnostics.md`。
 - 诊断 Session 输入框在 Agent 运行中发送后长时间不进入执行：先读 `CONTEXT.md` 的「Turn 插入」与「排队追问」，再看 composer 的排队与 Codex `turn/steer`。
 - 诊断完成写回（合并到 base 没关远端、详情有待写回）：先读 `CONTEXT.md` 的「Issue 完成写回」，再看 `src-tauri/src/features/issue/completion/writeback_store.rs` 的 `after_local_completion`。
@@ -88,7 +88,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 `pnpm lint` 同时检查跨 feature import：新增的 `src/features/<A>` → `src/features/<B>` 依赖会失败，存量依赖由 `scripts/frontend-feature-boundary-allowlist.txt` 作为棘轮管理。
 
-改了 `src-tauri` 后跑 `bash scripts/check-rust-gates.sh`。已提交的 diff 加 `--from <ref>`。包含哪些检查、顺序和豁免以脚本 `--help` 为准。`cargo test` 不能代替这一入口。
+改了 `src-tauri` 后跑 `bash scripts/check-rust-gates.sh`。已提交的 diff 加 `--from <ref>`。包含哪些检查、顺序和豁免以脚本 `--help` 为准。`cargo test` 不能代替这一入口；单票定向行为测试与系列收尾全量 `cargo test --lib` 的分级规则见 `docs/testing/strategy.md`。
 
 改了交互式 `PATH` 或子进程环境注入（`src-tauri/src/agent/command_detector.rs`、`src-tauri/src/agent/pty_session_manager.rs`、`src-tauri/src/git/command.rs`、`src-tauri/src/agent/*/transport.rs`）后，再跑 `cd src-tauri && cargo test --lib agent::command_detector`。规则见 `docs/architecture-design/agent-development-rules.md`「交互式 PATH 三条不变量」。
 
@@ -102,7 +102,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 - 若 typecheck 报 `Cannot find module 'X'` 且 `X` 已在 `package.json` 声明：先 `pnpm install` 再重跑，不要把它当成源码逻辑 bug 去改 import 或加 `@ts-ignore`。
 - Rust 定向测试使用 `bash scripts/run-cargo-filter.sh --lib <filter>` 或 `bash scripts/run-cargo-filter.sh --test <target> [filter]`；过滤零命中必须失败。全量 Rust 测试仍直接使用 `cargo test`。
 
-纯文档改动（`docs/**`、`*.md`、`AGENTS.md`）豁免 lint / typecheck / test / build，但须运行 `node scripts/check-doc-links.mjs` 确认相对链接零断链，并复查索引与路径引用一致。
+纯文档改动（`docs/**`、`*.md`、`AGENTS.md`）豁免 lint / typecheck / test / build，但须运行 `node scripts/check-doc-links.mjs` 确认相对链接零断链，并复查索引与路径引用一致（如 `rg -n "目标路径" docs`）。
 
 完成判定（缺一不可）：
 

@@ -448,8 +448,8 @@ bash scripts/check-rust-gates.sh
 
 检查实际代码，不能只看测试能否编过：
 
-- 新增或移动的 `use` / `pub use` / `pub(crate) use` 必须有同一 `cfg` 下的非测试调用方。只有 `#[cfg(test)]` 模块或测试函数引用时，重导出本身必须标 `#[cfg(test)]`。
-- 禁止用 `#[allow(unused_imports)]` 或 `#[allow(dead_code)]` 压掉 `src-tauri/Cargo.toml` 中 `warnings = "deny"` 造成的正式构建失败。
+- 新增或移动的 `use` / `pub use` / `pub(crate) use` 必须有同一 `cfg` 下的非测试调用方。只有 `#[cfg(test)]` 模块或测试函数引用时，重导出本身必须标 `#[cfg(test)]`。若只想向父模块或测试暴露内部子模块符号、而当前 crate 内尚无非测试重导出调用方，在父模块声明 `pub mod <child>;` 并直接导出必要的 `pub` 符号（或将仅测试使用的重导出/辅助项标 `#[cfg(test)]`），不要追加无非测试调用方的 `pub use`。
+- 禁止用 `#[allow(unused_imports)]` 或 `#[allow(dead_code)]`（含 `cfg_attr`）压掉 `src-tauri/Cargo.toml` 中 `warnings = "deny"` 造成的正式构建失败；`scripts/check-rust-warning-allows.sh`（已接入 [check-rust-gates.sh](../../scripts/check-rust-gates.sh) 与 `pre-commit`）会拦截 `src-tauri/src` 新增的这类属性。
 - `cargo test`、`cargo test --lib`、`cargo check --tests`、`cargo check --all-targets` 不能代替上面的脚本。这些命令以 `cfg(test)` 编译库，测试里的引用会藏住正式构建中的未使用导入。
 - 行为变更仍要跑相关定向测试。使用 `bash scripts/run-cargo-filter.sh --lib <filter>` 或 `--test <target> [filter]`，由包装器拒绝零命中；这是测行为，不是测能否按正式口径编译。不要为了编译检查跑全量 `cargo test`，也不要跑 `pnpm build:macos`、`tauri build` 或 `cargo build --release`。
 - `--offline` 因依赖缓存缺失失败时，先在 `src-tauri` 执行 `cargo check --lib --bins` 拉齐依赖，再重跑脚本。不要改跑整包构建。

@@ -24,8 +24,10 @@ pub(super) fn base_config(
         model: None,
         effort: None,
         resume_session_id: None,
+        config_home: Some(cwd.to_path_buf()),
         broadcaster: AgentEventBroadcaster::new(),
         event_log,
+        subagent_poll_interval_ms: Some(25),
     }
 }
 

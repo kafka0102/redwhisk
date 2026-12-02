@@ -5,11 +5,11 @@
 //! 会话内 `set_model`、`set_effort`、`set_mode`。
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::antigravity_streaming::argv::{
@@ -23,9 +23,11 @@ use crate::agent::antigravity_streaming::session_control::{
     INITIALIZE_METHOD, SESSION_SET_CONFIG_OPTION_METHOD,
 };
 use crate::agent::antigravity_streaming::session_runtime::{
-    attach_transport_handlers, cancel_pending_permissions, canonical_cwd, emit, now_ms,
-    prompt_failure_message, resolve_permission_request, timeline_event, SessionState,
+    attach_transport_handlers, cancel_active_turn_runtime, canonical_cwd,
+    drain_ended_subagent_events, emit, now_ms, prompt_failure_message, resolve_permission_request,
+    timeline_event, SessionState,
 };
+use crate::agent::antigravity_streaming::subagent_watcher::{SubagentTracker, SubagentWatcher};
 use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
@@ -39,7 +41,6 @@ use crate::types::agent_session_stream::{
 pub(crate) use crate::agent::antigravity_streaming::session_control::resume_session_id_from;
 
 const SESSION_PROMPT_METHOD: &str = "session/prompt";
-const SESSION_CANCEL_METHOD: &str = "session/cancel";
 
 static TURN_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
@@ -59,15 +60,20 @@ pub struct AntigravitySessionConfig {
     pub effort: Option<String>,
     /// 已保存的 provider 会话标识；有值时走续接而非 `session/new`。
     pub resume_session_id: Option<String>,
+    /// 用户主目录覆盖（测试/注入点，定位 `.gemini/antigravity-cli`）。
+    pub config_home: Option<PathBuf>,
     pub broadcaster: AgentEventBroadcaster,
     #[cfg(test)]
     pub event_log: Arc<Mutex<Vec<AgentStreamEvent>>>,
+    #[cfg(test)]
+    pub subagent_poll_interval_ms: Option<u64>,
 }
 
 /// 长驻 `agy acp` 结构化会话句柄。
 pub struct AntigravitySessionHandle {
     transport: Mutex<Option<AntigravityStreamingTransport>>,
     state: Arc<Mutex<SessionState>>,
+    watcher: Arc<SubagentWatcher>,
     config: AntigravitySessionConfig,
     images_supported: bool,
 }
@@ -123,16 +129,27 @@ impl AntigravitySessionHandle {
             };
 
         let session_id = opened.session_id;
+        let mut mapper = AntigravityStreamMapper::new();
+        mapper.set_parent_session_id(session_id.clone());
+        let (subagents, initial_has_running) = SubagentTracker::seed_baseline(&config, &session_id);
         let state = Arc::new(Mutex::new(SessionState {
             session_id: Some(session_id.clone()),
             current_mode_id: startup.current_mode_id,
             full_access_override: startup.full_access_override,
             catalog: opened.catalog,
-            mapper: AntigravityStreamMapper::new(),
+            mapper,
             pending_permissions: HashMap::new(),
+            subagents,
         }));
 
-        attach_transport_handlers(&transport, &state, &config);
+        let watcher = Arc::new(SubagentWatcher::start(
+            session_id.clone(),
+            transport.clone(),
+            Arc::clone(&state),
+            config.clone(),
+            initial_has_running,
+        ));
+        attach_transport_handlers(&transport, &state, &config, &watcher);
 
         emit(
             &config,
@@ -147,6 +164,7 @@ impl AntigravitySessionHandle {
         Ok(Self {
             transport: Mutex::new(Some(transport)),
             state,
+            watcher,
             config,
             images_supported,
         })
@@ -194,9 +212,11 @@ impl AntigravitySessionHandle {
             ),
         );
         emit(&self.config, started);
+        self.watcher.notify_turn_started();
 
         let state = Arc::clone(&self.state);
         let config = self.config.clone();
+        let watcher = Arc::clone(&self.watcher);
         let params = json!({
             "sessionId": session_id,
             "prompt": prompt,
@@ -216,6 +236,7 @@ impl AntigravitySessionHandle {
             for event in events {
                 emit(&config, event);
             }
+            watcher.notify_turn_finished();
         });
         Ok(())
     }
@@ -228,13 +249,21 @@ impl AntigravitySessionHandle {
     }
 
     pub fn shutdown(&self) {
-        if let Ok(mut state) = self.state.lock() {
-            state.pending_permissions.clear();
-        }
+        self.watcher.stop();
         if let Ok(mut guard) = self.transport.lock() {
             if let Some(transport) = guard.take() {
                 transport.shutdown();
             }
+        }
+        self.watcher.stop_and_join();
+        let ended_events = if let Ok(mut state) = self.state.lock() {
+            state.pending_permissions.clear();
+            drain_ended_subagent_events(&mut state)
+        } else {
+            Vec::new()
+        };
+        for event in ended_events {
+            emit(&self.config, event);
         }
         self.config
             .broadcaster
@@ -272,6 +301,12 @@ impl AntigravitySessionHandle {
     }
 }
 
+impl Drop for AntigravitySessionHandle {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
 impl AgentSessionHandle for AntigravitySessionHandle {
     fn send_message(
         &self,
@@ -284,28 +319,7 @@ impl AgentSessionHandle for AntigravitySessionHandle {
 
     fn cancel_turn(&self) -> Result<(), AgentSessionError> {
         let transport = self.current_transport().map_err(AgentSessionError::from)?;
-        let (session_id, pending_senders) = {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
-            if !state.mapper.is_turn_active() {
-                return Err(AgentSessionError::NoInterruptibleTurn);
-            }
-            let session_id = state.session_id.clone().ok_or_else(|| {
-                AgentSessionError::Protocol("antigravity session missing sessionId".into())
-            })?;
-            let pending_senders: Vec<(String, mpsc::Sender<Value>)> = state
-                .pending_permissions
-                .drain()
-                .map(|(id, pending)| (id, pending.sender))
-                .collect();
-            (session_id, pending_senders)
-        };
-        cancel_pending_permissions(&self.config, pending_senders);
-        transport
-            .notify(SESSION_CANCEL_METHOD, json!({ "sessionId": session_id }))
-            .map_err(AgentSessionError::from)
+        cancel_active_turn_runtime(&self.state, &self.config, &transport, &self.watcher)
     }
 
     fn respond_permission(
@@ -449,23 +463,5 @@ impl AgentSessionHandle for AntigravitySessionHandle {
 
     fn thread_id(&self) -> Option<String> {
         AntigravitySessionHandle::thread_id(self)
-    }
-}
-
-impl From<AntigravityStreamingError> for AgentSessionError {
-    fn from(error: AntigravityStreamingError) -> Self {
-        match error {
-            AntigravityStreamingError::BinaryNotFound(_)
-            | AntigravityStreamingError::SpawnFailed(_)
-            | AntigravityStreamingError::Closed(_) => {
-                AgentSessionError::NotRunning(error.to_string())
-            }
-            AntigravityStreamingError::RequestTimeout { .. }
-            | AntigravityStreamingError::ServerError { .. }
-            | AntigravityStreamingError::MethodNotFound(_)
-            | AntigravityStreamingError::Protocol(_)
-            | AntigravityStreamingError::Serialize(_)
-            | AntigravityStreamingError::Io(_) => AgentSessionError::Protocol(error.to_string()),
-        }
     }
 }

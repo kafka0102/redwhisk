@@ -73,7 +73,7 @@
 | Tauri command、DTO、event     | [Tauri 契约](./architecture-design/tauri-contract.md)                       | Agent 开发规则、测试策略           |
 | Issue、Session 或完成流程     | [领域状态机](./domain/state-machine.md)                                     | 数据模型、Worktree 与 Git 生命周期 |
 | SQLite、repository、migration | [数据模型与 Migration](./domain/data-model.md)                              | Agent 开发规则、测试策略           |
-| Codex 或 Claude provider      | [Agent Provider 协议](./architecture-design/agent-provider-protocol.md)     | Tauri 契约、状态机                 |
+| Agent provider（Codex / Claude / OpenCode / Grok / DeepSeek Harness / Antigravity / ACP） | [Agent Provider 协议](./architecture-design/agent-provider-protocol.md) | Tauri 契约、状态机 |
 | Worktree、Git 完成或清理      | [Worktree 与 Git 生命周期](./architecture-design/worktree-git-lifecycle.md) | 状态机、数据模型                   |
 | Git 提交                      | Git 工作流规范                                                              | 测试策略                           |
 | 发布或打包                    | 发布与打包规范                                                              | Git 工作流规范                     |

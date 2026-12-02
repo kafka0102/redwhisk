@@ -21,7 +21,7 @@
 | Tauri DTO / command          | Rust command/service 测试 + 前端 command client/feature 测试 | `bash scripts/check-rust-gates.sh`，再跑两端相应测试    |
 | migration                    | migration runner 或 repository 升级测试                      | `bash scripts/check-rust-gates.sh`，再跑对应 `cargo test` 并检查旧数据回填 |
 | provider stream / reducer    | Rust event mapper + 前端 reducer/卡片测试                    | `bash scripts/check-rust-gates.sh`，再跑相应 Rust 与 Vitest 测试 |
-| 纯文档                       | 相对链接、索引、引用与路径                                   | `rg` / 链接检查；无需 lint/typecheck/test                 |
+| 纯文档                       | 相对链接、索引、引用与路径                                   | `node scripts/check-doc-links.mjs` / `rg`；无需 lint/typecheck/test |
 | 依赖变更（`package.json` / lockfile） | 引用该依赖的模块与测试可解析；必要时补 mock                 | 先 `pnpm install`，再 `pnpm format`、`lint`、`typecheck`、相关 `test`，并必跑 `pnpm build` |
 
 ## 验收重点
@@ -39,7 +39,12 @@
 
 `src-tauri/Cargo.toml` 把 `warnings` 设为 `deny`。桌面应用编译库和二进制时没有 `cfg(test)`，只被测试引用的 `use` / `pub use` 会变成编译错误。`cargo test` 与 `cargo check --tests` 打开 `cfg(test)`，发现不了这类错误。
 
-改动 Rust 后用 [scripts/check-rust-gates.sh](../../scripts/check-rust-gates.sh)。其中的编译检查依次做增量 `cargo check --offline --lib --bins`、`cargo test --offline --lib --no-run` 与 `cargo check --offline --all-targets`。不要用全量测试或 `tauri build` / `pnpm build:macos` 代替。行为是否正确仍靠过滤后的 `cargo test`。
+改动 Rust 后用 [scripts/check-rust-gates.sh](../../scripts/check-rust-gates.sh)。其中的编译检查依次做增量 `cargo check --offline --lib --bins`、`cargo test --offline --lib --no-run` 与 `cargo check --offline --all-targets`。不要用全量测试或 `tauri build` / `pnpm build:macos` 代替正式编译检查。
+
+Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/run-cargo-filter.sh`，禁止用裸过滤零命中当作通过）：
+
+- **单票 / 局部改动**：跑 `bash scripts/check-rust-gates.sh` + `bash scripts/run-cargo-filter.sh --lib <模块或用例过滤>`（如仅改特定 provider 或单模块命令）。
+- **系列收尾或改动跨模块公共层**（如 `db`、共享运行时、通用事件分发或状态机）：在门禁与定向测试之外，补跑全量 `cd src-tauri && cargo test --lib`（涉及集成测试目标时按目标补跑 `--test <target>` 或 `cargo test`）。
 
 ## 完成前
 

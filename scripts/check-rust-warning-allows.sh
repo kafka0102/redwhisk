@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 禁止在 src-tauri/src 新增 #[allow(dead_code)] / #[allow(unused_imports)] / #[allow(unused)]
-# 压制 Cargo.toml warnings = "deny"；仅测试使用的项请标 #[cfg(test)]。
-# 支持默认（工作区相对 HEAD）、--cached（暂存区）与 --from <ref>（<ref>..HEAD）。
+# （含 #![allow(...)]、cfg_attr 与跨行写法）压制 Cargo.toml warnings = "deny"；
+# 仅测试使用的项请标 #[cfg(test)]。
+# 支持默认（工作区相对 HEAD）、--cached（暂存区）与 --from <ref>（<ref>...HEAD）。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,6 +16,9 @@ usage() {
   check-rust-warning-allows.sh              检查工作区相对 HEAD 的新增行与未跟踪 .rs
   check-rust-warning-allows.sh --cached     检查暂存区相对 HEAD 的新增行
   check-rust-warning-allows.sh --from <ref> 检查 <ref>...HEAD 的新增行
+
+环境变量:
+  RWA_ROOT                                  覆盖仓库根目录（供契约测试使用）
 USAGE
 }
 
@@ -56,6 +60,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "${MODE}" == "from" && -z "${FROM_REF}" ]]; then
+  echo "缺少 --from 的 ref" >&2
+  exit 2
+fi
+
 cd "${REPO_ROOT}"
 export RWA_MODE="${MODE}"
 export RWA_FROM_REF="${FROM_REF}"
@@ -71,9 +80,9 @@ mode = os.environ.get("RWA_MODE", "working-tree")
 from_ref = os.environ.get("RWA_FROM_REF", "")
 
 BANNED_LINTS = {"dead_code", "unused_imports", "unused"}
-STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"')
-BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/")
-ALLOW_ATTR_RE = re.compile(r"#!?\s*\[\s*allow\s*\(([^)]*)\)\s*\]")
+ALLOW_CALL_RE = re.compile(r"\ballow\s*\(([^)]*)\)")
+ALLOW_OPEN_RE = re.compile(r"\ballow\s*\(([^)]*)$")
+HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
 
 def has_head():
@@ -85,34 +94,58 @@ def has_head():
     return res.returncode == 0
 
 
-def parse_diff(diff_text):
-    path = None
+def parse_diff_blocks(diff_text):
+    current_file = None
     line_no = 0
+    block = []
+
+    def flush():
+        nonlocal block
+        if current_file and current_file.endswith(".rs") and block:
+            yield current_file, block
+        block = []
+
     for raw in diff_text.splitlines():
-        if raw.startswith("+++ b/"):
-            path = raw[6:]
+        if raw.startswith("diff --git "):
+            yield from flush()
+            current_file = None
             continue
-        if raw.startswith("@@"):
-            match = re.search(r"\+(\d+)", raw)
-            line_no = int(match.group(1)) if match else 0
+        if raw.startswith("+++ "):
+            yield from flush()
+            target = raw[4:].strip()
+            if target == "/dev/null":
+                current_file = None
+            elif target.startswith("b/"):
+                current_file = target[2:]
+            else:
+                current_file = target
             continue
-        if path is None or not path.endswith(".rs"):
+        hunk_match = HUNK_RE.match(raw)
+        if hunk_match:
+            yield from flush()
+            line_no = int(hunk_match.group(1))
+            continue
+        if current_file is None:
             continue
         if raw.startswith("+") and not raw.startswith("+++"):
-            yield path, line_no, raw[1:]
+            block.append((line_no, raw[1:]))
             line_no += 1
         elif not raw.startswith("-"):
-            line_no += 1
+            if not raw.startswith("\\"):
+                yield from flush()
+                line_no += 1
+
+    yield from flush()
 
 
-def added_lines():
+def added_blocks():
     if mode == "from":
         diff = subprocess.check_output(
             ["git", "diff", "-U0", f"{from_ref}...HEAD", "--", "src-tauri/src"],
             text=True,
             errors="replace",
         )
-        yield from parse_diff(diff)
+        yield from parse_diff_blocks(diff)
         return
 
     if mode == "cached":
@@ -121,7 +154,7 @@ def added_lines():
             text=True,
             errors="replace",
         )
-        yield from parse_diff(diff)
+        yield from parse_diff_blocks(diff)
         return
 
     if has_head():
@@ -130,14 +163,14 @@ def added_lines():
             text=True,
             errors="replace",
         )
-        yield from parse_diff(diff)
+        yield from parse_diff_blocks(diff)
     else:
         diff = subprocess.check_output(
             ["git", "diff", "-U0", "--cached", "--", "src-tauri/src"],
             text=True,
             errors="replace",
         )
-        yield from parse_diff(diff)
+        yield from parse_diff_blocks(diff)
 
     untracked = subprocess.check_output(
         ["git", "ls-files", "--others", "--exclude-standard", "--", "src-tauri/src"],
@@ -145,57 +178,166 @@ def added_lines():
         errors="replace",
     )
     for rel in untracked.splitlines():
-        if not rel.endswith(".rs"):
+        rel = rel.strip()
+        if not rel or not rel.endswith(".rs"):
             continue
         full_path = os.path.join(root, rel)
         if not os.path.isfile(full_path):
             continue
         with open(full_path, encoding="utf-8", errors="replace") as handle:
-            for number, line in enumerate(handle, start=1):
-                yield rel, number, line.rstrip("\n")
+            block = [
+                (number, line.rstrip("\n"))
+                for number, line in enumerate(handle, start=1)
+            ]
+        if block:
+            yield rel, block
 
 
-def strip_strings_and_comments(line):
-    stripped = line.strip()
-    if (
-        stripped.startswith("//")
-        or stripped.startswith("/*")
-        or stripped.startswith("*")
-    ):
-        return ""
-    without_strings = STRING_RE.sub('""', line)
-    without_block = BLOCK_COMMENT_RE.sub("", without_strings)
-    comment_idx = without_block.find("//")
-    if comment_idx != -1:
-        return without_block[:comment_idx]
-    return without_block
+def strip_strings_and_comments(lines):
+    cleaned = []
+    in_block_comment = False
+    raw_hashes = None
+
+    for line_no, raw in lines:
+        stripped = raw.lstrip()
+        if raw_hashes is None and not in_block_comment:
+            if stripped.startswith(("//", "*")):
+                cleaned.append((line_no, ""))
+                continue
+
+        out = []
+        i = 0
+        n = len(raw)
+        while i < n:
+            if raw_hashes is not None:
+                if raw[i] == '"':
+                    end = i + 1 + raw_hashes
+                    if end <= n and raw[i + 1 : end] == "#" * raw_hashes:
+                        raw_hashes = None
+                        out.append(" ")
+                        i = end
+                        continue
+                i += 1
+                continue
+
+            if in_block_comment:
+                close_idx = raw.find("*/", i)
+                if close_idx == -1:
+                    i = n
+                    break
+                in_block_comment = False
+                i = close_idx + 2
+                continue
+
+            if raw.startswith("//", i):
+                break
+
+            if raw.startswith("/*", i):
+                in_block_comment = True
+                i += 2
+                continue
+
+            raw_prefix_len = 0
+            if raw[i] == "r":
+                raw_prefix_len = 1
+            elif raw[i : i + 2] in ("br", "cr"):
+                raw_prefix_len = 2
+
+            if raw_prefix_len > 0 and (
+                i == 0 or not (raw[i - 1].isalnum() or raw[i - 1] == "_")
+            ):
+                j = i + raw_prefix_len
+                while j < n and raw[j] == "#":
+                    j += 1
+                if j < n and raw[j] == '"':
+                    raw_hashes = j - (i + raw_prefix_len)
+                    out.append(" ")
+                    i = j + 1
+                    continue
+
+            if raw[i] == '"':
+                out.append(" ")
+                i += 1
+                while i < n:
+                    if raw[i] == "\\":
+                        i += 2
+                        continue
+                    if raw[i] == '"':
+                        i += 1
+                        break
+                    i += 1
+                continue
+
+            out.append(raw[i])
+            i += 1
+
+        cleaned.append((line_no, "".join(out)))
+    return cleaned
 
 
-def line_has_banned_allow(line):
-    code = strip_strings_and_comments(line)
-    if not code:
-        return False
-    for match in ALLOW_ATTR_RE.finditer(code):
-        for raw_item in match.group(1).split(","):
-            item = raw_item.strip()
-            if item.startswith("rust::"):
-                item = item[len("rust::") :].strip()
-            if item in BANNED_LINTS:
-                return True
+def contains_banned_lint(args_text):
+    for raw_item in args_text.split(","):
+        item = raw_item.strip()
+        if item.startswith("rust::"):
+            item = item[len("rust::") :].strip()
+        if item in BANNED_LINTS:
+            return True
     return False
 
 
+def scan_block(path, lines, violations):
+    cleaned = strip_strings_and_comments(lines)
+    raw_map = dict(lines)
+    in_open_allow = False
+
+    for line_no, code in cleaned:
+        trimmed = code.strip()
+        if not trimmed:
+            if in_open_allow:
+                in_open_allow = False
+            continue
+
+        flagged = False
+        if in_open_allow:
+            close_idx = code.find(")")
+            segment = code[:close_idx] if close_idx != -1 else code
+            if contains_banned_lint(segment):
+                violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
+                flagged = True
+            if close_idx != -1 or ";" in code or "{" in code or "}" in code:
+                in_open_allow = False
+            if close_idx == -1:
+                continue
+            code = code[close_idx + 1 :]
+
+        for match in ALLOW_CALL_RE.finditer(code):
+            if contains_banned_lint(match.group(1)):
+                if not flagged:
+                    violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
+                    flagged = True
+
+        tail_match = ALLOW_OPEN_RE.search(code)
+        if tail_match:
+            if contains_banned_lint(tail_match.group(1)):
+                if not flagged:
+                    violations.append(f"{path}:{line_no}: {raw_map[line_no].strip()}")
+            else:
+                in_open_allow = True
+
+
 violations = []
-for path, number, line in added_lines():
-    if line_has_banned_allow(line):
-        violations.append(f"{path}:{number}: {line.strip()}")
+for path, block in added_blocks():
+    scan_block(path, block, violations)
 
 if violations:
     print(
-        '禁止在 src-tauri/src 新增 #[allow(dead_code)] / #[allow(unused_imports)] / #[allow(unused)] 压制 warnings = "deny"；仅测试使用的项请标 #[cfg(test)]。'
+        '禁止在 src-tauri/src 新增 #[allow(dead_code)] / #[allow(unused_imports)] / #[allow(unused)]（含 cfg_attr 与跨行写法）压制 warnings = "deny"。'
     )
     for item in violations:
         print(f"  {item}")
+    print(
+        "正向替代：仅测试使用的重导出与辅助项请标 #[cfg(test)]；向父模块暴露子模块符号时优先在父模块声明 `pub mod <child>;` + 必要 `pub` 符号，而非追加无非测试调用方的 `pub use`。"
+    )
     sys.exit(1)
 
 print("Rust 新增 warning allow 检查通过。")

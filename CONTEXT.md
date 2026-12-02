@@ -271,7 +271,7 @@ _Avoid_: 整张卡片从消息流消失、热区外仍留着工具输出全文
 _Avoid_: 从文件末尾逐行查找、另建索引文件、位置只留在后端按 callId 查、记下中间某一帧的位置
 
 **子智能体**：
-同一条 json Agent Session 里，由主智能体拉起、在这条消息流里单独产出输出的协作方。Codex json 与 Grok json 都算。不是另一条 Agent Session，也不是用户发起的 Turn。
+同一条 json Agent Session 里，由主智能体拉起、在这条消息流里单独产出输出的协作方。Codex json、Grok json 与 Antigravity json（`agy acp`）都算。不是另一条 Agent Session，也不是用户发起的 Turn。
 _Avoid_: 协作子代理、子 Session、子 Turn、只适用于 Codex
 
 **主智能体**：

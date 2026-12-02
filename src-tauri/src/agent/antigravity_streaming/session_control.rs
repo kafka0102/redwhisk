@@ -236,7 +236,10 @@ pub(super) fn send_mode_switch(
 }
 
 /// 处理 `config_option_update` / `current_mode_update` 通知，增量刷新目录并返回配置变更事件。
+///
+/// 当 `parent_session_id` 非空且通知携带非空且不同的 `sessionId` 时视为子会话事件，直接忽略。
 pub(super) fn apply_catalog_notification(
+    parent_session_id: Option<&str>,
     catalog: &mut AntigravityCatalog,
     current_mode_id: &mut Option<String>,
     full_access_override: bool,
@@ -244,6 +247,9 @@ pub(super) fn apply_catalog_notification(
     params: &Value,
 ) -> Vec<AgentStreamEvent> {
     if method != METHOD_SESSION_UPDATE {
+        return Vec::new();
+    }
+    if is_non_parent_session(parent_session_id, params) {
         return Vec::new();
     }
     let update = params.get("update").unwrap_or(&Value::Null);
@@ -293,4 +299,14 @@ pub(super) fn resume_failure_fact(error: &AntigravityStreamingError) -> String {
 pub(super) fn trimmed_non_empty(value: Option<&str>) -> Option<String> {
     let text = value?.trim();
     (!text.is_empty()).then(|| text.to_string())
+}
+
+fn is_non_parent_session(parent_session_id: Option<&str>, params: &Value) -> bool {
+    let Some(parent) = trimmed_non_empty(parent_session_id) else {
+        return false;
+    };
+    let Some(incoming) = trimmed_non_empty(params.get("sessionId").and_then(Value::as_str)) else {
+        return false;
+    };
+    incoming != parent
 }

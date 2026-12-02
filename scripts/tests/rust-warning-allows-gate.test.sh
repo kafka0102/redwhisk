@@ -47,19 +47,26 @@ fn only_for_tests() {}
 fn ok_clippy() {}
 
 // #[allow(dead_code)]
+/*
+ * #[allow(dead_code)]
+ */
 fn comment_ignored() -> &'static str {
+    let _raw = r#"#[allow(dead_code)] #[allow(unused)]"#;
     "#[allow(dead_code)] #[allow(unused_imports)]"
 }
 EOF
 output="$(run_gate "${sample}")" || fail "合法改动应通过：${output}"
 
-echo "==> 工作区新增多种禁止 allow 均失败"
+echo "==> 工作区新增多种禁止 allow（含 cfg_attr 与跨行）均失败"
 for bad_attr in \
   '#[allow(dead_code)]' \
   '#[allow(unused_imports)]' \
   '#[allow(unused)]' \
   '#[allow(clippy::too_many_arguments, rust::dead_code)]' \
-  '#![allow(dead_code)]'; do
+  '#![allow(dead_code)]' \
+  '#[cfg_attr(not(test), allow(dead_code))]' \
+  $'#[cfg_attr(\n    not(test),\n    allow(dead_code)\n)]' \
+  $'#[allow(\n    rust::unused_imports,\n)]'; do
   git -C "${sample}" checkout -q -- src-tauri/src/lib.rs
   printf '%s\nfn suppressed() {}\n' "${bad_attr}" >>"${sample}/src-tauri/src/lib.rs"
   if output="$(run_gate "${sample}")"; then
