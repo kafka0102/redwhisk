@@ -27,6 +27,10 @@ pub(crate) struct TuiSessionLogSource<'a> {
     pub(crate) claude_projects_root: Option<&'a Path>,
     /// OpenCode sqlite。生产为 `~/.local/share/opencode/opencode.db`；测试传入临时库。
     pub(crate) opencode_db_path: Option<&'a Path>,
+    /// 会话启动时间戳（毫秒）。Antigravity 缺失 provider_session_id 时按它单次补查 DB。
+    pub(crate) session_started_at: Option<i64>,
+    /// Antigravity CLI 根路径。生产为 `~/.gemini/antigravity-cli`；测试传入临时目录。
+    pub(crate) antigravity_cli_root: Option<&'a Path>,
 }
 
 impl<'a> TuiSessionLogSource<'a> {
@@ -44,6 +48,8 @@ impl<'a> TuiSessionLogSource<'a> {
             grok_sessions_root: None,
             claude_projects_root: None,
             opencode_db_path: None,
+            session_started_at: None,
+            antigravity_cli_root: None,
         }
     }
 
@@ -77,6 +83,19 @@ impl<'a> TuiSessionLogSource<'a> {
     ) -> Self {
         self.session_cwd = session_cwd;
         self.opencode_db_path = opencode_db_path;
+        self
+    }
+
+    /// Antigravity 本机会话根与启动时间。缺根目录或非 Antigravity 则回退终端提取。
+    pub(crate) fn with_antigravity_cli(
+        mut self,
+        session_cwd: Option<&'a Path>,
+        session_started_at: Option<i64>,
+        antigravity_cli_root: Option<&'a Path>,
+    ) -> Self {
+        self.session_cwd = session_cwd;
+        self.session_started_at = session_started_at;
+        self.antigravity_cli_root = antigravity_cli_root;
         self
     }
 }

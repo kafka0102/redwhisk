@@ -5,6 +5,7 @@
 mod active_time;
 pub mod active_time_heartbeat;
 mod antigravity_session_id_capture;
+mod antigravity_tui_archive;
 mod claude_tui_archive;
 mod codex_session_id_capture;
 mod codex_session_log;

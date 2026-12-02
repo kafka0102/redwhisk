@@ -322,7 +322,9 @@ pub(super) fn is_decorative_line(line: &str) -> bool {
 }
 
 pub(super) fn is_tui_footer_chrome_line(line: &str) -> bool {
-    line.contains("Shift+Tab") || line.contains("Ctrl+x:shortcuts")
+    line.contains("Shift+Tab")
+        || line.contains("Ctrl+x:shortcuts")
+        || line.trim_start().starts_with("? for shortcuts")
 }
 
 /// Grok 全屏帧底部输入框：左右 `┆` 包住未提交残句。

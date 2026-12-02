@@ -13,6 +13,7 @@ use serde_json::Value;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::AgentSessionRecord;
 
+use super::antigravity_tui_archive::ANTIGRAVITY_CLI_DIR;
 use super::codex_tui_archive::{
     normalize_archive_block, push_user_archive_block, TuiSessionLogSource,
 };
@@ -27,15 +28,17 @@ pub(crate) struct TuiArchiveSource {
     provider_session_id: Option<String>,
     codex_home: Option<PathBuf>,
     session_cwd: PathBuf,
+    session_started_at: Option<i64>,
     grok_sessions_root: Option<PathBuf>,
     claude_projects_root: Option<PathBuf>,
     opencode_db_path: Option<PathBuf>,
+    antigravity_cli_root: Option<PathBuf>,
 }
 
 impl TuiArchiveSource {
     /// cwd 与启动 TUI 相同：`workspace_path` 非空则用它，否则 `working_dir`。
     /// `grok_sessions_root` 缺省为 `~/.grok/sessions`；home 缺失则为 `None`，回退终端提取。
-    /// Claude 与 OpenCode 同样只在 home 存在时指向各自本机会话；测试传入临时根。
+    /// Claude、OpenCode 与 Antigravity 同样只在 home 存在时指向各自本机会话；测试传入临时根。
     pub(crate) fn new(
         agent_type: Option<AgentType>,
         session: &AgentSessionRecord,
@@ -48,15 +51,25 @@ impl TuiArchiveSource {
             grok_sessions_root.or_else(|| home.map(|home| home.join(GROK_SESSIONS_DIR)));
         let claude_projects_root = home.map(|home| home.join(CLAUDE_PROJECTS_DIR));
         let opencode_db_path = home.map(default_opencode_db_path);
+        let antigravity_cli_root = home.map(|home| home.join(ANTIGRAVITY_CLI_DIR));
         Self {
             agent_type,
             provider_session_id: session.provider_session_id.clone(),
             codex_home,
             session_cwd: PathBuf::from(preferred_session_cwd(session)),
+            session_started_at: Some(session.started_at),
             grok_sessions_root,
             claude_projects_root,
             opencode_db_path,
+            antigravity_cli_root,
         }
+    }
+
+    /// 供展示形式切换等在库内标识现场补查后覆写 provider_session_id。
+    #[cfg(test)]
+    pub(crate) fn with_provider_session_id(mut self, provider_session_id: Option<String>) -> Self {
+        self.provider_session_id = provider_session_id;
+        self
     }
 
     pub(crate) fn as_log_source(&self) -> TuiSessionLogSource<'_> {
@@ -76,6 +89,11 @@ impl TuiArchiveSource {
         .with_opencode_db(
             Some(self.session_cwd.as_path()),
             self.opencode_db_path.as_deref(),
+        )
+        .with_antigravity_cli(
+            Some(self.session_cwd.as_path()),
+            self.session_started_at,
+            self.antigravity_cli_root.as_deref(),
         )
     }
 }

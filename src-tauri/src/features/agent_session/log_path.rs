@@ -6,6 +6,7 @@ use crate::agent::pty_session_manager::read_terminal_snapshot;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentStreamEventEnvelope};
 use crate::types::errors::CommandError;
 
+use super::antigravity_tui_archive::antigravity_session_archive_text;
 use super::claude_tui_archive::claude_session_archive_text;
 use super::codex_tui_archive::{codex_session_archive_text, TuiSessionLogSource};
 use super::grok_tui_archive::grok_session_archive_text;
@@ -167,11 +168,12 @@ fn build_tui_issue_session_archive(
 ) -> Result<IssueSessionArchive, CommandError> {
     let archive_path =
         build_issue_archive_log_path(data_dir, project_id, issue_number, session_number)?;
-    // Codex / Grok / Claude / OpenCode 优先各自本机会话记录。都解析不到再回退终端提取。
+    // Codex / Grok / Claude / OpenCode / Antigravity 优先各自本机会话记录。都解析不到再回退终端提取。
     let body = match codex_session_archive_text(source)
         .or_else(|| grok_session_archive_text(source))
         .or_else(|| claude_session_archive_text(source))
         .or_else(|| opencode_session_archive_text(source))
+        .or_else(|| antigravity_session_archive_text(source))
     {
         Some(text) => text,
         None => {
@@ -367,3 +369,7 @@ mod opencode_archive_tests;
 #[cfg(test)]
 #[path = "log_path_user_mark_archive_tests.rs"]
 mod user_mark_archive_tests;
+
+#[cfg(test)]
+#[path = "log_path_antigravity_archive_tests.rs"]
+mod antigravity_archive_tests;
