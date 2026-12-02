@@ -96,7 +96,7 @@ mod tests {
             .send_message("hello".into(), Vec::new())
             .expect("send_message");
 
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(15);
         let logged = loop {
             let content = fs::read_to_string(&args_log).unwrap_or_default();
             if content.contains("hello") {

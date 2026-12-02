@@ -96,6 +96,7 @@ jobs:
           bash scripts/tests/rust-gates-wrapper.test.sh
           bash scripts/tests/doc-links-gate.test.sh
           bash scripts/tests/export-review-diff.test.sh
+          bash scripts/tests/rust-lint-allows-gate.test.sh
 
   # tag 触发：构建 Universal Mac 包并创建 draft Release
   release-macos:

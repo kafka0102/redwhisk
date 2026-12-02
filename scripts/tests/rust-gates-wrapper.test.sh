@@ -17,6 +17,7 @@ expected=(
   check-rust-file-size.sh
   check-rust-compile.sh
   check-rust-user-strings.sh
+  check-rust-lint-allows.sh
   check-rust-command-failure-tests.sh
   check-rust-event-emit.sh
   check-rust-command-reasons.sh
@@ -51,4 +52,4 @@ if ! grep -Fq 'bash scripts/check-rust-gates.sh --from' "${workflow}"; then
   fail "release.yml 未调用 check-rust-gates.sh --from"
 fi
 
-echo "PASS: Rust 门禁入口覆盖 10 项且 PR 工作流调用它"
+echo "PASS: Rust 门禁入口覆盖 11 项且 PR 工作流调用它"

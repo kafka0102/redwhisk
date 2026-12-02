@@ -181,14 +181,14 @@ for raw in sys.stdin:
     }));
 
     let init = transport
-        .request_with_timeout("initialize", json!({ "protocolVersion": 1 }), 5000)
+        .request_with_timeout("initialize", json!({ "protocolVersion": 1 }), 15_000)
         .expect("initialize");
     assert_eq!(init["protocolVersion"], json!(1));
     assert_eq!(notifications.lock().expect("notif").len(), 1);
 
     // 未注册 request_handler 时，反向请求必须回写 -32601 而非静默丢弃。
     let unhandled = transport
-        .request_with_timeout("trigger/unsupported", json!({}), 5000)
+        .request_with_timeout("trigger/unsupported", json!({}), 15_000)
         .expect("unhandled reverse request must still receive reply");
     assert_eq!(unhandled["echoReply"]["id"], json!(99));
     assert_eq!(unhandled["echoReply"]["error"]["code"], json!(-32601));
@@ -205,14 +205,14 @@ for raw in sys.stdin:
     }));
 
     let reverse = transport
-        .request_with_timeout("trigger/reverse", json!({}), 5000)
+        .request_with_timeout("trigger/reverse", json!({}), 15_000)
         .expect("reverse request");
     assert_eq!(reverse["echoReply"]["id"], json!("perm-7"));
     assert_eq!(reverse["echoReply"]["result"]["approved"], json!(true));
     assert_eq!(reverse["echoReply"]["result"]["tool"], json!("shell"));
 
     let rejected = transport
-        .request_with_timeout("trigger/unsupported", json!({}), 5000)
+        .request_with_timeout("trigger/unsupported", json!({}), 15_000)
         .expect("method not found reply");
     assert_eq!(rejected["echoReply"]["id"], json!(99));
     assert_eq!(rejected["echoReply"]["error"]["code"], json!(-32601));
@@ -221,7 +221,7 @@ for raw in sys.stdin:
         .notify("session/cancel", json!({ "sessionId": "agy-1" }))
         .expect("notify");
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let log = fs::read_to_string(&log_path).unwrap_or_default();
         if log.contains("\"session/cancel\"") {

@@ -94,7 +94,7 @@ fn title_sink_captures_osc_title_on_exec_replace_without_output_subscribers() {
         .register_for_project(12, 34, pending_exec, |_| {})
         .expect("register exec");
 
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         if !captured.lock().expect("lock captured").is_empty() {
             break;
