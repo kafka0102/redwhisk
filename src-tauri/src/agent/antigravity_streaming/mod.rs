@@ -17,6 +17,7 @@ pub mod prompt;
 pub mod session;
 mod session_control;
 mod session_runtime;
+pub mod subagent_discovery;
 pub mod tool_detail;
 pub mod transport;
 pub mod usage;
