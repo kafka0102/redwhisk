@@ -2323,6 +2323,152 @@ describe("AgentSessionView 输出来源", () => {
       screen.queryByRole("combobox", { name: "Output source" }),
     ).not.toBeInTheDocument();
   });
+
+  it("Antigravity json 展示主路、同名序号与运行中子智能体输出来源，可切换并在重挂载后回到 All", async () => {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "Antigravity 主路正文",
+        messageId: "ag-parent",
+      } as never,
+      {
+        type: "tool_call",
+        callId: "call-ag-1",
+        name: "invoke_subagent",
+        status: "completed",
+        detail: {
+          type: "collab_agent",
+          prompt: "Researcher",
+          receiverThreadIds: ["ag-child-1"],
+        },
+      } as never,
+      {
+        type: "tool_call",
+        callId: "call-ag-2",
+        name: "invoke_subagent",
+        status: "completed",
+        detail: {
+          type: "collab_agent",
+          prompt: "Researcher",
+          receiverThreadIds: ["ag-child-2"],
+        },
+      } as never,
+      {
+        type: "subagent_roster",
+        subagentId: "ag-child-1",
+        status: "running",
+      } as never,
+      {
+        type: "subagent_roster",
+        subagentId: "ag-child-2",
+        status: "ended",
+      } as never,
+      {
+        type: "assistant_message",
+        text: "一号子智能体输出",
+        messageId: "ag-c1",
+        subagentId: "ag-child-1",
+      } as never,
+      {
+        type: "assistant_message",
+        text: "二号子智能体输出",
+        messageId: "ag-c2",
+        subagentId: "ag-child-2",
+      } as never,
+    ]);
+    const user = userEvent.setup();
+    const first = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="antigravity"
+        sessionStatus="running"
+        isTurnRunning
+      />,
+    );
+
+    const source = await screen.findByRole("combobox", {
+      name: "Output source",
+    });
+    expect(source).toHaveTextContent("All");
+
+    await user.click(source);
+    expect(
+      await screen.findByRole("option", { name: "Main agent" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("option", { name: "Researcher · Running" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("option", { name: "Researcher 2 · Ended" }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      await screen.findByRole("option", { name: "Researcher · Running" }),
+    );
+    expect(screen.getByText("一号子智能体输出")).toBeInTheDocument();
+    expect(screen.queryByText("Antigravity 主路正文")).not.toBeInTheDocument();
+    expect(screen.queryByText("二号子智能体输出")).not.toBeInTheDocument();
+
+    emitEvent({
+      projectId: 1,
+      sessionId: 10,
+      seq: 1,
+      epoch: "epoch-ag",
+      event: {
+        type: "timeline",
+        seq: 1,
+        timestamp: 1,
+        item: {
+          type: "subagent_roster",
+          subagentId: "ag-child-1",
+          status: "ended",
+        },
+      },
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("combobox", { name: "Output source" }),
+      ).toHaveTextContent("Researcher · Ended");
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Output source" }));
+    await user.click(await screen.findByRole("option", { name: "Main agent" }));
+    expect(screen.getByText("Antigravity 主路正文")).toBeInTheDocument();
+    expect(screen.queryByText("一号子智能体输出")).not.toBeInTheDocument();
+
+    first.unmount();
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="antigravity"
+        sessionStatus="running"
+      />,
+    );
+    expect(
+      await screen.findByRole("combobox", { name: "Output source" }),
+    ).toHaveTextContent("All");
+  });
+
+  it("Antigravity json 无子智能体时不展示输出来源 select", async () => {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "仅 Antigravity 主路",
+        messageId: "ag-only-main",
+      } as never,
+    ]);
+
+    render(
+      <AgentSessionView projectId={1} sessionId={10} agentType="antigravity" />,
+    );
+
+    await screen.findByText("仅 Antigravity 主路");
+    expect(
+      screen.queryByRole("combobox", { name: "Output source" }),
+    ).not.toBeInTheDocument();
+  });
 });
 
 describe("turnStatusForComposer", () => {

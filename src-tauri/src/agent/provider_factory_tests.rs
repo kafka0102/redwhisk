@@ -386,3 +386,95 @@ fn default_factory_starts_opencode_without_spawning_process() {
     assert_eq!(started.backfill, ThreadIdBackfill::WhenPresent);
     assert_eq!(started.handle.thread_id().as_deref(), Some("ses_resume"));
 }
+
+#[test]
+fn default_factory_forwards_config_home_for_antigravity_subagent_discovery() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log_path = dir.path().join("factory-config-home.jsonl");
+    let script_path = dir.path().join("fake-agy-factory.py");
+    let script = format!(
+        r#"#!/usr/bin/env python3
+import json, sys
+log_path = {log_path:?}
+def send(obj):
+    sys.stdout.write(json.dumps(obj) + "\n")
+    sys.stdout.flush()
+for raw in sys.stdin:
+    raw = raw.strip()
+    if not raw:
+        continue
+    msg = json.loads(raw)
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write(raw + "\n")
+    m = msg.get("method")
+    mid = msg.get("id")
+    if m == "initialize":
+        send({{"jsonrpc":"2.0","id":mid,"result":{{"protocolVersion":1}}}})
+    elif m == "session/new":
+        send({{"jsonrpc":"2.0","id":mid,"result":{{"sessionId":"factory-parent-1"}}}})
+    elif m == "session/prompt":
+        import time
+        time.sleep(0.4)
+        send({{"jsonrpc":"2.0","id":mid,"result":{{"stopReason":"end_turn"}}}})
+    elif mid is not None:
+        send({{"jsonrpc":"2.0","id":mid,"result":{{}}}})
+"#,
+        log_path = log_path.to_string_lossy().into_owned()
+    );
+    std::fs::write(&script_path, script).expect("write script");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = std::fs::metadata(&script_path).expect("meta").permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&script_path, perms).expect("chmod");
+    }
+
+    let cli_dir = dir.path().join(".gemini").join("antigravity-cli");
+    std::fs::create_dir_all(&cli_dir).expect("mkdir cli_dir");
+    let conn = rusqlite::Connection::open(cli_dir.join("conversation_summaries.db")).expect("db");
+    conn.execute_batch(
+        "CREATE TABLE conversation_summaries (
+            conversation_id TEXT PRIMARY KEY,
+            parent_conversation_id TEXT,
+            title TEXT,
+            agent_name TEXT,
+            status TEXT,
+            not_fully_idle INTEGER,
+            killed INTEGER,
+            last_modified_time TEXT
+        );
+        INSERT INTO conversation_summaries VALUES
+            ('factory-child-1', 'factory-parent-1', 'Factory Child', NULL, 'CASCADE_RUN_STATUS_RUNNING', 1, 0, '01');",
+    )
+    .expect("seed db");
+
+    let mut request = base_request(AgentType::Antigravity);
+    request.binary = script_path.to_string_lossy().into_owned();
+    request.cwd = dir.path().to_string_lossy().into_owned();
+    request.config_home = Some(dir.path().to_path_buf());
+    let started = DefaultAgentSessionProviderFactory
+        .start(request)
+        .expect("factory start antigravity");
+    started
+        .handle
+        .send_message("trigger discovery".into(), Vec::new())
+        .expect("send message");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let mut loaded = false;
+    while std::time::Instant::now() < deadline {
+        if let Ok(log) = std::fs::read_to_string(&log_path) {
+            if log.contains("\"session/load\"") && log.contains("factory-child-1") {
+                loaded = true;
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    started.handle.shutdown();
+    assert!(
+        loaded,
+        "provider_factory must forward config_home so antigravity discovers subagents"
+    );
+}

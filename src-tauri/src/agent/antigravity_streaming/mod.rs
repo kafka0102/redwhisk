@@ -18,6 +18,7 @@ pub mod session;
 mod session_control;
 mod session_runtime;
 pub mod subagent_discovery;
+mod subagent_watcher;
 pub mod tool_detail;
 pub mod transport;
 pub mod usage;
@@ -67,3 +68,12 @@ mod session_control_tests;
 
 #[cfg(test)]
 mod session_image_tests;
+
+#[cfg(test)]
+mod session_subagent_test_support;
+
+#[cfg(test)]
+mod session_subagent_tests;
+
+#[cfg(test)]
+mod session_subagent_lifecycle_tests;
