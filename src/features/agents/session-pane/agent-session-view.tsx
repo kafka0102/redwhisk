@@ -17,6 +17,7 @@
 import { useCallback, memo, useMemo, useState } from "react";
 
 import { AgentComposer } from "../composer/agent-composer";
+import { canSteerRunningTurnForAgent } from "../composer/steer-running-turn";
 import { AgentMessageStreamView } from "../message-stream/agent-message-stream";
 import { useExpandTimelineEntry } from "../message-stream/use-expand-timeline-entry";
 import { useAgentMessageStream } from "../message-stream/use-agent-message-stream";
@@ -195,7 +196,7 @@ export const AgentSessionView = memo(function AgentSessionView({
           key={sessionId}
           projectId={projectId}
           sessionId={sessionId}
-          canSteerRunningTurn={agentType === "codex"}
+          canSteerRunningTurn={canSteerRunningTurnForAgent(agentType)}
           turnStatus={turnStatusForComposer(
             effectiveTurnStatus,
             state.subagents ?? [],

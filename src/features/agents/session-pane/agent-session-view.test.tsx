@@ -8,6 +8,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { AgentType } from "../agent-session-commands";
 import type { AgentStreamEventEnvelope } from "../agent-stream-types";
 import { turnStatusForComposer } from "../message-stream/output-source";
 import { AgentSessionView } from "./agent-session-view";
@@ -62,6 +63,7 @@ vi.mock("../agent-session-commands", () => ({
   readAgentTimeline: vi.fn(),
   resumeAgentSession: vi.fn(),
   sendAgentMessage: vi.fn(),
+  steerAgentTurn: vi.fn(),
   cancelAgentTurn: vi.fn(),
   respondAgentPermission: vi.fn(),
   setAgentModel: vi.fn(),
@@ -84,6 +86,7 @@ const {
   readAgentTimeline,
   resumeAgentSession,
   sendAgentMessage,
+  steerAgentTurn,
   setAgentModel,
   setAgentThinking,
   listAgentModels,
@@ -91,6 +94,7 @@ const {
 const readAgentTimelineMock = vi.mocked(readAgentTimeline);
 const resumeAgentSessionMock = vi.mocked(resumeAgentSession);
 const sendAgentMessageMock = vi.mocked(sendAgentMessage);
+const steerAgentTurnMock = vi.mocked(steerAgentTurn);
 const setAgentModelMock = vi.mocked(setAgentModel);
 const setAgentThinkingMock = vi.mocked(setAgentThinking);
 const listAgentModelsMock = vi.mocked(listAgentModels);
@@ -110,6 +114,8 @@ function setupTimeline(items: AgentStreamEventEnvelope["event"][]) {
   });
   sendAgentMessageMock.mockReset();
   sendAgentMessageMock.mockResolvedValue(undefined);
+  steerAgentTurnMock.mockReset();
+  steerAgentTurnMock.mockResolvedValue(undefined);
   setAgentModelMock.mockReset();
   setAgentModelMock.mockResolvedValue(undefined);
   setAgentThinkingMock.mockReset();
@@ -2621,4 +2627,152 @@ describe("AgentSessionView 独立空 JSON 会话与 Grok/OpenCode 模型切换",
     });
     expect(resumeAgentSessionMock).not.toHaveBeenCalled();
   });
+});
+
+describe("AgentSessionView 运行中 Turn 插入门控与回落", () => {
+  it.each<AgentType>(["codex", "antigravity", "grok"])(
+    "%s 在 isTurnRunning 下提交消息时调用 steerAgentTurn、立即展示用户消息且不排队",
+    async (agentType) => {
+      setupTimeline([]);
+      const user = userEvent.setup();
+      const prompt = `steer-${agentType}-running`;
+
+      const { container } = render(
+        <AgentSessionView
+          projectId={1}
+          sessionId={10}
+          agentType={agentType}
+          sessionStatus="running"
+          isTurnRunning
+        />,
+      );
+
+      const input = await screen.findByRole("textbox", {
+        name: "Message input",
+      });
+      await user.type(input, prompt);
+      await user.click(screen.getByRole("button", { name: "Send message" }));
+
+      await waitFor(() => {
+        expect(steerAgentTurnMock).toHaveBeenCalledWith({
+          projectId: 1,
+          sessionId: 10,
+          message: prompt,
+          attachments: [],
+        });
+      });
+      expect(sendAgentMessageMock).not.toHaveBeenCalled();
+      expect(
+        container.querySelector(".agents-message__entry--user"),
+      ).toHaveTextContent(prompt);
+      expect(screen.queryByText("Queued")).not.toBeInTheDocument();
+    },
+  );
+
+  it("antigravity 遇 noSteerableTurn 时自动回落调用 sendAgentMessage 并立即渲染用户消息", async () => {
+    setupTimeline([]);
+    steerAgentTurnMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "没有可插入的 Turn。",
+      reason: "noSteerableTurn",
+    });
+    const user = userEvent.setup();
+    const prompt = "antigravity-fallback-start";
+
+    const { container } = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="antigravity"
+        sessionStatus="running"
+        isTurnRunning
+      />,
+    );
+
+    const input = await screen.findByRole("textbox", { name: "Message input" });
+    await user.type(input, prompt);
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+
+    await waitFor(() => {
+      expect(steerAgentTurnMock).toHaveBeenCalledTimes(1);
+      expect(sendAgentMessageMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 10,
+        message: prompt,
+        attachments: [],
+      });
+    });
+    expect(
+      container.querySelector(".agents-message__entry--user"),
+    ).toHaveTextContent(prompt);
+    expect(screen.queryByText("Queued")).not.toBeInTheDocument();
+  });
+
+  it("antigravity 遇 turnSteerRejected 时自动回落展示排队 chip", async () => {
+    setupTimeline([]);
+    steerAgentTurnMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_STREAM_FAILED",
+      message: "Turn 插入失败：Method not found",
+      reason: "turnSteerRejected",
+    });
+    const user = userEvent.setup();
+    const prompt = "antigravity-fallback-queue";
+
+    const { container } = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="antigravity"
+        sessionStatus="running"
+        isTurnRunning
+      />,
+    );
+
+    const input = await screen.findByRole("textbox", { name: "Message input" });
+    await user.type(input, prompt);
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+
+    await waitFor(() => {
+      expect(steerAgentTurnMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Queued")).toBeInTheDocument();
+    });
+    expect(sendAgentMessageMock).not.toHaveBeenCalled();
+    expect(screen.getByText(prompt)).toBeInTheDocument();
+    expect(
+      container.querySelector(".agents-message__entry--user"),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each<AgentType>(["claude", "opencode", "deepseek"])(
+    "%s 在 isTurnRunning 下提交消息时不调用 steerAgentTurn 而展示排队 chip",
+    async (agentType) => {
+      setupTimeline([]);
+      const user = userEvent.setup();
+      const prompt = `queued-${agentType}`;
+
+      const { container } = render(
+        <AgentSessionView
+          projectId={1}
+          sessionId={10}
+          agentType={agentType}
+          sessionStatus="running"
+          isTurnRunning
+        />,
+      );
+
+      const input = await screen.findByRole("textbox", {
+        name: "Message input",
+      });
+      await user.type(input, prompt);
+      await user.click(screen.getByRole("button", { name: "Send message" }));
+
+      expect(await screen.findByText("Queued")).toBeInTheDocument();
+      expect(screen.getByText(prompt)).toBeInTheDocument();
+      expect(steerAgentTurnMock).not.toHaveBeenCalled();
+      expect(sendAgentMessageMock).not.toHaveBeenCalled();
+      expect(
+        container.querySelector(".agents-message__entry--user"),
+      ).not.toBeInTheDocument();
+    },
+  );
 });

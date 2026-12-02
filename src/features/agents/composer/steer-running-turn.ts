@@ -1,11 +1,29 @@
-// Codex json 在当前 Turn 仍运行时，把输入框消息插入这一轮。
+// Codex / Antigravity / Grok json 在当前 Turn 仍运行时，把输入框消息插入这一轮。
 // 没有可插入的 Turn 时立刻新开一轮；其它拒绝退回排队追问。
 
 import type { TFunction } from "i18next";
 
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { sendAgentMessage, steerAgentTurn } from "../agent-session-commands";
-import type { AgentMessageAttachment } from "../agent-session-commands";
+import type {
+  AgentMessageAttachment,
+  AgentType,
+} from "../agent-session-commands";
+
+/** 返回该 Agent 类型是否在结构化会话运行中开放 Turn 插入。 */
+export function canSteerRunningTurnForAgent(agentType: AgentType): boolean {
+  switch (agentType) {
+    case "codex":
+    case "antigravity":
+    case "grok":
+      return true;
+    case "claude":
+    case "claude_code":
+    case "opencode":
+    case "deepseek":
+      return false;
+  }
+}
 
 export interface SteerRunningTurnInput {
   projectId: number;

@@ -114,6 +114,25 @@ Antigravity 支持 `json`（`agy acp`，ACP 长驻进程）与 `tui`（交互式
 - **状态隔离与命名**：`AntigravityStreamMapper` / `apply_catalog_notification` 按 `params.sessionId` 隔离主/子会话，子流带 `subagent_id` 进入时间轴并屏蔽子会话 `usage_update`、`session_info_update`、`user_message_chunk`、`available_commands_update` 与 `config_option_update` / `current_mode_update`；`invoke_subagent` 映射为 `ToolCallDetail::CollabAgent`，展示名优先 `Role` → DB `title` → `TypeName` → `agent_name` → 前端「子智能体 N」。
 - **取消与续接基线**：`cancel_turn` 在父或子活跃时向对应活跃会话发 `session/cancel` 并收口花名册（含已取消活跃子智能体 2 秒防抖与 `TurnCanceled` 收尾）；续接旧会话（`resume_session_id` 非空）时以启动时刻已处于 `IDLE` / `killed` 的历史子会话作为 `preexisting_idle` 基线跳过回填，仅在其后续重新唤醒时走 `session/resume` 接入实时流。
 
+- **运行中 Turn 插入**：主 Turn 活跃时，`AntigravitySessionHandle::steer_turn` 通过 `AntigravityStreamingTransport::start_request` 向同一 `sessionId` 发送并发 `session/prompt`（不中断运行中的工具调用），调用 `AntigravityStreamMapper::begin_steer` 递增请求代际 `active_prompt_gen` 与 `steer_segment`，并立即发出 `AgentTimelineItem::UserMessage { text, message_id: Some("user-{local_turn_id}-steer-{next_gen}") }`（不发送 `TurnStarted`）。被交接的旧 `session/prompt` 返回时，仅在 `AntigravityUsageTracker::record_superseded_prompt_result` 中累加步级用量并保持 `turn_open = true`，不触发结束事件；仅最新代际返回时合并所有步级累积提交单次 `TurnCompleted`（保留最新 `usage_update` 上下文窗口占用；若最终结果缺 `usage` 仍保留先前累积）。`begin_steer` 清空前一段 `messages` / `thoughts` 缓冲，后续 `agent_message_chunk` / `agent_thought_chunk` 在 `steer_segment > 0` 时追加 `-s{steer_segment}` 后缀以隔离分段。无活跃主 Turn（含仅子智能体在跑且主 Turn 已结束）时优先返回 `AgentSessionError::NoSteerableTurn`；`images_supported == false` 时带图片附件或传输失败则返回 `AgentSessionError::SteerRejected`。详见 [ADR-0069](../adr/0069-antigravity-and-grok-json-turn-steering.md)。
+
+### Grok
+
+Grok 支持 `json`（`grok agent stdio`，ACP 长驻进程）与 `tui`（交互式 `grok` CLI），默认 `json`，见 [ADR-0047](../adr/0047-grok-structured-json-mode.md) 与 [ADR-0069](../adr/0069-antigravity-and-grok-json-turn-steering.md)。
+
+- **运行中 Turn 插入**：主 Turn 活跃时，`GrokSessionHandle::steer_turn` 同步调用 ACP 扩展方法 `_x.ai/interject`（入参 `sessionId`、`text` 经 `append_attachment_paths` 拼接附件路径、`interjectionId`）。
+- **立即发射与回显忽略**：通过 `transport.request_with_on_success` 在 stdout 读线程分发响应时、读取下一条通知前调用 `GrokStreamMapper::on_steer` 并立即发射保留原始 `text` 的 `AgentTimelineItem::UserMessage { text, message_id: Some(interjection_id) }`（不发送 `TurnStarted`）；`GrokStreamMapper::on_notification` 忽略服务端回传的 `_x.ai/session/interjection` 通知，避免重复渲染或附件路径后缀污染展示文本。若在途请求期间 Turn 已被用户取消，则返回 `AgentSessionError::SteerRejected`。
+- **分段隔离与回落**：`on_steer` 递增 `steer_segment` 并清空 `assistant_text` / `reasoning_text` 缓冲，后续主路 `agent_message_chunk` 使用 `grok-msg-{turn_id}-s{steer_segment}`，不与插入前正文合并；整轮仍由原 `session/prompt`（或迟到续写通知）收口。无活跃主 Turn 时返回 `AgentSessionError::NoSteerableTurn` 且不发送 `_x.ai/interject`；服务端返回 `-32601 Method not found`（如旧版 Grok CLI）或其它协议/通道错误时返回 `AgentSessionError::SteerRejected`，前端统一退回「排队追问」。
+
+### 运行中 Turn 插入支持矩阵（json）
+
+| Agent | 实现方式 | 不支持 / 拒绝时前端行为 |
+| --- | --- | --- |
+| Codex | `codex app-server` `turn/steer`（[ADR-0056](../adr/0056-codex-json-composer-steers-running-turn.md)） | `NoSteerableTurn` 新开一轮；`SteerRejected` 退回排队追问 |
+| Antigravity | `agy acp` 并发 `session/prompt` + 代际交接（[ADR-0069](../adr/0069-antigravity-and-grok-json-turn-steering.md)） | `NoSteerableTurn` 新开一轮；`SteerRejected` 退回排队追问 |
+| Grok | `grok agent stdio` `_x.ai/interject`（[ADR-0069](../adr/0069-antigravity-and-grok-json-turn-steering.md)） | `NoSteerableTurn` 新开一轮；`SteerRejected` 退回排队追问 |
+| Claude / OpenCode / DeepSeek | 协议不支持运行中无中断注入 | 前端门控关闭，直接进入「排队追问」 |
+
 ## 生命周期规则
 
 1. 启动 provider（或 TUI PTY）成功后再创建可用 Agent Session，并更新关联 Issue 状态。
