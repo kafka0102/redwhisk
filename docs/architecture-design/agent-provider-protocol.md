@@ -151,7 +151,7 @@ Grok 支持 `json`（`grok agent stdio`，ACP 长驻进程）与 `tui`（交互�
   - **OpenCode**：当前仅支持文本路径说明（无原生多模态输入块）。
   - **Grok**：本期仅文本路径说明（ACP `initialize` 声明不支持图片/音频输入块）。
   - **DeepSeek Harness**：PNG、JPEG、WebP、GIF 读盘后作为同一次 `session/prompt` 的 ACP image 块，`mimeType` 分别为 `image/png`、`image/jpeg`、`image/webp`、`image/gif`，`data` 为 canonical base64。PDF、文本和其它类型只保留路径说明。`initialize` 未把 `promptCapabilities.image` 声明为 true 时，带图片的发送失败，不静默丢图。
-  - **Antigravity**：当 `initialize` 声明 `promptCapabilities.image == true` 时，PNG、JPEG、WebP、GIF 编码为 ACP `image` base64 块，非图片保留文本路径；未声明支持时带图片发送必须失败，不静默丢图。
+  - **Antigravity**：当 `initialize` 声明 `promptCapabilities.image == true` 时，PNG、JPEG、WebP、GIF 编码为 ACP `image` base64 块，非图片保留文本路径；未声明支持时带图片发送必须失败，不静默丢图。agy 调用 `ask_question` 后把该工具置为 `pending` 并以 `end_turn` 结束本轮，下一条 `session/prompt` 被当作答案，带图片会被拒（`-32602`，`Images can't answer the agent's pending question`）。`AntigravityStreamMapper` 按主会话 `ask_question` 的 `pending` 状态跟踪待答问题（后续 `in_progress` / `completed` / `failed` 清除）；问题待答且新消息带图片时，`send_message` 先发 `session/cancel` 撤掉该问题，再把文字与图片作为新消息发出；纯文字消息仍作为答案。
 - provider 新能力必须明确：持久化字段、事件映射、取消语义、权限语义、恢复语义及 unsupported 情形。
 - TUI 路径下 mode/dangerous 须落到交互式 CLI 参数，避免与 profile 权限策略脱节。
 

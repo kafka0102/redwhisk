@@ -8,11 +8,13 @@
 //! - `catalog`：`configOptions` / `models` / `modes` 解析与增量更新
 //! - `tool_detail`：`tool_call` / `tool_call_update` 输入输出合并与工具详情映射
 //! - `event_mapper`：`session/update` 通知流与 `session/prompt` 结果归一
+//! - `pending_question`：主会话 `ask_question` 待答跟踪；带图片发送前先撤销该问题
 //! - `session`：长驻 `agy acp` 会话句柄与 `AgentSessionHandle` 实现
 
 pub mod argv;
 pub mod catalog;
 pub mod event_mapper;
+mod pending_question;
 pub mod prompt;
 pub mod session;
 mod session_control;
@@ -68,6 +70,9 @@ mod session_control_tests;
 
 #[cfg(test)]
 mod session_image_tests;
+
+#[cfg(test)]
+mod session_question_tests;
 
 #[cfg(test)]
 mod session_subagent_test_support;

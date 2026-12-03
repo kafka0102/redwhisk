@@ -16,6 +16,7 @@ use crate::agent::antigravity_streaming::argv::{
     build_antigravity_acp_args, ANTIGRAVITY_FALLBACK_BINARY,
 };
 use crate::agent::antigravity_streaming::event_mapper::AntigravityStreamMapper;
+use crate::agent::antigravity_streaming::pending_question::cancel_question_before_image_prompt;
 use crate::agent::antigravity_streaming::prompt::{build_prompt_blocks, declares_image_input};
 use crate::agent::antigravity_streaming::session_control::{
     initialize_params, open_session, resume_failure_fact, send_mode_switch, sync_startup_config,
@@ -195,6 +196,7 @@ impl AntigravitySessionHandle {
             let session_id = state.session_id.clone().ok_or_else(|| {
                 AntigravityStreamingError::Protocol("antigravity session missing sessionId".into())
             })?;
+            cancel_question_before_image_prompt(&state.mapper, &transport, &session_id, &prompt)?;
             let pending = transport.start_request(
                 SESSION_PROMPT_METHOD,
                 json!({ "sessionId": session_id, "prompt": prompt }),

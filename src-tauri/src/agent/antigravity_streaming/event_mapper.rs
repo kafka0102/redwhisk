@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
+use crate::agent::antigravity_streaming::pending_question::PendingQuestion;
 use crate::agent::antigravity_streaming::tool_detail::{
     location_paths, map_antigravity_tool_detail_with_name, merge_raw_input_and_args,
     merge_tool_output, tool_output_text,
@@ -45,6 +46,7 @@ pub struct AntigravityStreamMapper {
     child_states: HashMap<String, subagent::ChildStreamState>,
     pending_collab_launches: Vec<subagent::PendingCollabLaunch>,
     collab_launches: HashMap<String, subagent::CollabLaunchState>,
+    pending_question: PendingQuestion,
 }
 
 impl Default for AntigravityStreamMapper {
@@ -70,6 +72,7 @@ impl AntigravityStreamMapper {
             child_states: HashMap::new(),
             pending_collab_launches: Vec::new(),
             collab_launches: HashMap::new(),
+            pending_question: PendingQuestion::default(),
         }
     }
 
@@ -108,6 +111,11 @@ impl AntigravityStreamMapper {
 
     pub fn current_turn_id(&self) -> Option<String> {
         self.turn_id.clone().filter(|_| self.turn_open)
+    }
+
+    /// 主会话 `ask_question` 是否仍在等用户回答。
+    pub fn has_pending_question(&self) -> bool {
+        self.pending_question.is_pending()
     }
 
     /// 归一单条 ACP 通知。未知方法与未知 `sessionUpdate` 宽容忽略，不发错误事件。
@@ -273,6 +281,12 @@ impl AntigravityStreamMapper {
     fn push_tool(&mut self, update: &Value, opening: bool) -> Vec<AgentStreamEvent> {
         let (call_id, name, detail, status, error) =
             apply_tool_update_to_state(&mut self.tools, update, opening);
+        let tool_name = self
+            .tools
+            .get(&call_id)
+            .and_then(|tool| tool.name.as_deref());
+        self.pending_question
+            .observe_tool_update(&call_id, tool_name, update);
         let (name, detail) = self.apply_parent_collab_tracking(&call_id, name, detail);
 
         vec![self.timeline(AgentTimelineItem::ToolCall {
