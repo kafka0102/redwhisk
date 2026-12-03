@@ -41,6 +41,7 @@ function placeholderState(): MessageStreamState {
         isInitialized: true,
         expandedEntryIds: [],
         entryLoadErrors: {},
+        unclaimedUserEchoId: null,
       },
       {
         type: "HYDRATE",

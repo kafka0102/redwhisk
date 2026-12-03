@@ -637,6 +637,115 @@ describe("messageStreamReducer", () => {
       expect(state.entries[0].id).toBe("u1");
     });
 
+    it("新 Turn 的回显与 turn_started 先于乐观插入到达时不产生重复", () => {
+      // Antigravity 在命令返回前先发 user_message 回显，再发 turn_started。
+      // rAF 先 flush 时末条已是 turn_boundary，乐观插入仍须认出这条回显。
+      let state = messageStreamReducer(createInitialState(), {
+        type: "EVENT_BATCH",
+        events: [
+          {
+            event: timelineEvent({
+              type: "user_message",
+              text: "继续修复",
+              messageId: "user-t1",
+            }),
+          },
+          { event: { type: "turn_started", turnId: "t1" } },
+        ],
+      });
+      state = messageStreamReducer(state, {
+        type: "OPTIMISTIC_USER_MESSAGE",
+        text: "继续修复",
+      });
+
+      const userIds = state.entries
+        .filter((entry) => entry.kind === "user_message")
+        .map((entry) => entry.id);
+      expect(userIds).toEqual(["user-t1"]);
+    });
+
+    it("运行中插入的回显后已有流式输出时乐观插入不产生重复", () => {
+      let state = messageStreamReducer(createInitialState(), {
+        type: "EVENT",
+        event: { type: "turn_started", turnId: "t1" },
+      });
+      state = messageStreamReducer(state, {
+        type: "OPTIMISTIC_USER_MESSAGE",
+        text: "先做 A",
+      });
+      state = messageStreamReducer(state, {
+        type: "EVENT_BATCH",
+        events: [
+          {
+            event: timelineEvent({
+              type: "user_message",
+              text: "先做 A",
+              messageId: "user-t1",
+            }),
+          },
+          {
+            event: timelineEvent({
+              type: "user_message",
+              text: "再补充 B",
+              messageId: "user-t1-steer-1",
+            }),
+          },
+          { event: timelineEvent({ type: "reasoning", text: "思考中" }) },
+          {
+            event: timelineEvent({
+              type: "assistant_message",
+              text: "好的",
+              messageId: "m1",
+            }),
+          },
+        ],
+      });
+      state = messageStreamReducer(state, {
+        type: "OPTIMISTIC_USER_MESSAGE",
+        text: "再补充 B",
+      });
+
+      const userIds = state.entries
+        .filter((entry) => entry.kind === "user_message")
+        .map((entry) => entry.id);
+      expect(userIds).toEqual(["user-t1", "user-t1-steer-1"]);
+    });
+
+    it("上一条同文消息已与乐观条目合并时再次发送仍立即展示", () => {
+      let state = createInitialState();
+      state = messageStreamReducer(state, {
+        type: "OPTIMISTIC_USER_MESSAGE",
+        text: "A",
+      });
+      state = messageStreamReducer(state, {
+        type: "EVENT",
+        event: timelineEvent({
+          type: "user_message",
+          text: "A",
+          messageId: "u-a1",
+        }),
+      });
+      state = messageStreamReducer(state, {
+        type: "EVENT",
+        event: timelineEvent({
+          type: "assistant_message",
+          text: "下一题？",
+          messageId: "m1",
+        }),
+      });
+      state = messageStreamReducer(state, {
+        type: "OPTIMISTIC_USER_MESSAGE",
+        text: "A",
+      });
+
+      const userIds = state.entries
+        .filter((entry) => entry.kind === "user_message")
+        .map((entry) => entry.id);
+      expect(userIds).toHaveLength(2);
+      expect(userIds[0]).toBe("u-a1");
+      expect(userIds[1]).toMatch(/^optimistic-/);
+    });
+
     it("多轮回复同一选项文本时各自展示", () => {
       // 交互式问答里用户常对多道题都选 "A"。同文不同 messageId 必须保留多条，
       // 不能被全文历史文本去重吞掉。

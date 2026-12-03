@@ -65,6 +65,8 @@ export interface MessageStreamState {
   expandedEntryIds: string[];
   /** 展开占位回读失败时的说明。卡片仍留在原处。 */
   entryLoadErrors: Record<string, string>;
+  /** 先于乐观插入到达、尚未被认领的实时 user_message 回显 id。 */
+  unclaimedUserEchoId: string | null;
 }
 
 /** hook 内部 dispatch 的动作。 */

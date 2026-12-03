@@ -121,6 +121,7 @@ function createMessageStreamState(
     isInitialized: true,
     expandedEntryIds: [],
     entryLoadErrors: {},
+    unclaimedUserEchoId: null,
     ...overrides,
   };
 }

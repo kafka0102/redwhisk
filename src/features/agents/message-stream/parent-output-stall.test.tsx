@@ -68,6 +68,7 @@ function runningState(entries: MessageStreamEntry[]): MessageStreamState {
     isInitialized: true,
     expandedEntryIds: [],
     entryLoadErrors: {},
+    unclaimedUserEchoId: null,
   };
 }
 

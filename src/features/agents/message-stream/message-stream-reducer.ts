@@ -30,6 +30,11 @@ import {
 import { mergeToolCallDetail } from "./message-stream-tool-detail";
 import { isEmptyToolCall } from "./message-stream-tool-call-empty";
 import { closeEndedCollabLaunches, foldSubagentRoster } from "./output-source";
+import {
+  claimsUnclaimedUserEcho,
+  nextUnclaimedUserEchoId,
+  normalizeMessageText,
+} from "./user-echo-claim";
 import type {
   MessageStreamAction,
   MessageStreamEntry,
@@ -57,6 +62,7 @@ export function createInitialState(): MessageStreamState {
     isInitialized: false,
     expandedEntryIds: [],
     entryLoadErrors: {},
+    unclaimedUserEchoId: null,
   };
 }
 
@@ -264,21 +270,10 @@ export function messageStreamReducer(
       // 乐观插入用户消息：发送成功后立即展示，不等后端 timeline 回显。
       // 后端回显到达后通过文本匹配替换该乐观条目，避免重复展示。
       //
-      // 竞态保护：后端 timeline 事件经 requestAnimationFrame 异步 flush，而
-      // sendAgentMessage 的 invoke 响应可能更慢——后端 user_message 回显可能先于
-      // 乐观插入到达并被追加。此时乐观条目若再无条件追加会导致同一消息显示两次。
-      // 仅当「末条」已是同文后端回显时跳过；不可扫全量历史，否则多轮选择题
-      // 用户反复回复同一选项（如 "A"）时，后续乐观消息会被误吞。
-      const lastEntry = state.entries[state.entries.length - 1];
-      if (
-        lastEntry &&
-        lastEntry.kind === "user_message" &&
-        !lastEntry.id.startsWith("optimistic-") &&
-        lastEntry.item.type === "user_message" &&
-        normalizeMessageText(lastEntry.item.text) ===
-          normalizeMessageText(action.text)
-      ) {
-        return state;
+      // 竞态保护：回显可能先于 invoke 响应到达，其后还可能已有 turn_boundary
+      // 或运行中 Turn 的流式输出。由未认领的同文回显认领本次插入，见 user-echo-claim。
+      if (claimsUnclaimedUserEcho(state, action.text)) {
+        return { ...state, unclaimedUserEchoId: null };
       }
       const localId = nextLocalId(state.entries);
       const item: AgentTimelineItem = {
@@ -296,6 +291,7 @@ export function messageStreamReducer(
         turnInterrupted: false,
         interruptedStopReason: null,
         subagentInterrupted: false,
+        unclaimedUserEchoId: null,
       };
     }
 
@@ -459,6 +455,12 @@ function applyEvent(
         entries,
         subagents,
         lastSeq,
+        unclaimedUserEchoId: nextUnclaimedUserEchoId(
+          state,
+          event.item,
+          entries,
+          replayed,
+        ),
         ...(subagentInterrupted ? { subagentInterrupted: true } : {}),
       });
     }
@@ -835,10 +837,6 @@ function deriveEntryId(item: AgentTimelineItem, localId: number): string {
 
 function scopedTimelineId(id: string, subagentId: string | undefined): string {
   return subagentId ? `${subagentId}:${id}` : id;
-}
-
-function normalizeMessageText(text: string): string {
-  return text.trim().replace(/\r\n/g, "\n");
 }
 
 function preserveTerminalToolStatus(
