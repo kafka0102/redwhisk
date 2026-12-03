@@ -611,6 +611,7 @@
 }
 
 .terminal-surface-shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -626,6 +627,45 @@
   color: var(--color-text-muted);
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* TUI 离底悬浮跳转按钮：挂在 hostRef 之外，避让 xterm 右侧 14px 滚动条。 */
+.terminal-surface-shell__nav {
+  position: absolute;
+  right: 22px;
+  bottom: 16px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-surface) 70%, transparent);
+  color: var(--color-text-muted);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.terminal-surface-shell__nav:hover {
+  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
+  color: var(--color-text);
+}
+
+.terminal-surface-shell__nav:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .terminal-surface-shell__nav {
+    transition: none;
+  }
 }
 
 .terminal-surface {

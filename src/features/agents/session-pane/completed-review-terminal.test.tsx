@@ -8,6 +8,7 @@ import type { TerminalTransport } from "../../terminals/terminal-types";
 const terminalSurfaceMock = vi.hoisted(() => ({
   lastTransport: null as TerminalTransport | null,
   lastScrollToBottomOnReturn: null as boolean | null | undefined,
+  lastShowScrollNav: null as boolean | null | undefined,
   lastViewStateKey: null as string | null | undefined,
 }));
 
@@ -26,16 +27,19 @@ vi.mock("../../terminals/terminal-surface", () => ({
   TerminalSurface: ({
     ariaLabel,
     scrollToBottomOnReturn,
+    showScrollNav,
     transport,
     viewStateKey,
   }: {
     ariaLabel: string;
     scrollToBottomOnReturn?: boolean;
+    showScrollNav?: boolean;
     transport: TerminalTransport;
     viewStateKey?: string;
   }) => {
     terminalSurfaceMock.lastTransport = transport;
     terminalSurfaceMock.lastScrollToBottomOnReturn = scrollToBottomOnReturn;
+    terminalSurfaceMock.lastShowScrollNav = showScrollNav;
     terminalSurfaceMock.lastViewStateKey = viewStateKey;
     return createElement("div", {
       "aria-label": ariaLabel,
@@ -65,6 +69,7 @@ describe("CompletedReviewTerminal", () => {
   beforeEach(() => {
     terminalSurfaceMock.lastTransport = null;
     terminalSurfaceMock.lastScrollToBottomOnReturn = null;
+    terminalSurfaceMock.lastShowScrollNav = null;
     terminalSurfaceMock.lastViewStateKey = null;
     commandMocks.openCompletedReview.mockReset();
     commandMocks.readAgentSessionTerminal.mockReset();
@@ -99,6 +104,7 @@ describe("CompletedReviewTerminal", () => {
       screen.queryByLabelText(/structured|消息流|message stream/i),
     ).not.toBeInTheDocument();
     expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+    expect(terminalSurfaceMock.lastShowScrollNav).toBe(true);
     expect(terminalSurfaceMock.lastViewStateKey).toBe("completed-review:3:9");
   });
 
@@ -108,6 +114,7 @@ describe("CompletedReviewTerminal", () => {
     );
     await screen.findByTestId("completed-review-terminal-surface");
     expect(terminalSurfaceMock.lastScrollToBottomOnReturn).toBe(false);
+    expect(terminalSurfaceMock.lastShowScrollNav).toBe(true);
     expect(terminalSurfaceMock.lastViewStateKey).toBe("completed-review:3:9");
 
     rerender(<CompletedReviewTerminal projectId={5} sessionId={17} />);

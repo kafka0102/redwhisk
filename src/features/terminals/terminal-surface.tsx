@@ -22,6 +22,11 @@ import {
 } from "./terminal-fit-inset";
 import { installTerminalImeInputGuard } from "./terminal-ime-input-guard";
 import { createTerminalInputWriter } from "./terminal-input-writer";
+import {
+  attachTerminalScrollNav,
+  type TerminalScrollNavTarget,
+} from "./terminal-scroll-nav";
+import { TerminalScrollNavButton } from "./terminal-scroll-nav-button";
 import { createTerminalShiftWheelScrollHandler } from "./terminal-shift-wheel-scroll";
 import { createTerminalSurfaceLiveHandlers } from "./terminal-surface-live-handlers";
 import {
@@ -77,6 +82,8 @@ interface TerminalSurfaceProps {
   viewStateKey?: string;
   /** 未传时按输出序号决定。true 切回滚到底，false 停在离开前的视口。 */
   scrollToBottomOnReturn?: boolean;
+  /** 是否在离底且有足够历史时显示右下角滚动跳转按钮。 */
+  showScrollNav?: boolean;
 }
 
 export function TerminalSurface({
@@ -87,6 +94,7 @@ export function TerminalSurface({
   shellClassName = "terminal-surface-shell",
   terminalClassName = "terminal-surface",
   scrollToBottomOnReturn,
+  showScrollNav = false,
   transport,
   transportKey,
   viewStateKey,
@@ -96,17 +104,25 @@ export function TerminalSurface({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
+  const scrollNavJumpRef = useRef<
+    ((target: Exclude<TerminalScrollNavTarget, "hidden">) => void) | null
+  >(null);
   const transportRef = useRef(transport);
   const statusSourceRef = useRef<TerminalStatusSource | null>(null);
   const themeRef = useRef(theme);
   const contentFontSizeRef = useRef(contentFontSize);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [scrollNavTarget, setScrollNavTarget] =
+    useState<TerminalScrollNavTarget>("hidden");
   const [statusTransportKey, setStatusTransportKey] = useState(transportKey);
-  // transportKey 切换时组件实例会复用；在 render 阶段同步清掉上一 session 文案。
+  // transportKey 切换时组件实例会复用；在 render 阶段同步清掉上一 session 文案与导航状态。
   if (statusTransportKey !== transportKey) {
     setStatusTransportKey(transportKey);
     if (statusMessage !== null) {
       setStatusMessage(null);
+    }
+    if (scrollNavTarget !== "hidden") {
+      setScrollNavTarget("hidden");
     }
   }
   const resolvedViewStateKey = viewStateKey ?? String(transportKey);
@@ -232,6 +248,12 @@ export function TerminalSurface({
 
     terminalRef.current = terminal;
     fitAddonRef.current = fitAddon;
+    const scrollNav = showScrollNav
+      ? attachTerminalScrollNav(terminal, setScrollNavTarget)
+      : null;
+    scrollNavJumpRef.current = scrollNav
+      ? (target) => scrollNav.jump(target, { disableInput })
+      : null;
 
     const syncSize = () => {
       if (!isActiveRef.current) {
@@ -416,6 +438,8 @@ export function TerminalSurface({
 
     return () => {
       isDisposed = true;
+      scrollNav?.dispose();
+      scrollNavJumpRef.current = null;
       visibility.dispose();
       if (returnScrollControllerRef.current === visibility.controller) {
         returnScrollControllerRef.current = null;
@@ -441,6 +465,7 @@ export function TerminalSurface({
     resolvedViewStateKey,
     returnScrollControllerRef,
     scrollToBottomOnReturnRef,
+    showScrollNav,
     t,
     transportKey,
   ]);
@@ -453,6 +478,10 @@ export function TerminalSurface({
         </p>
       ) : null}
       <div ref={hostRef} aria-label={ariaLabel} className={terminalClassName} />
+      <TerminalScrollNavButton
+        navTarget={showScrollNav ? scrollNavTarget : "hidden"}
+        onJump={(target) => scrollNavJumpRef.current?.(target)}
+      />
       {!canBootXterm ? (
         <p className="terminal-surface-shell__status" role="status">
           Terminal preview is unavailable in this environment. Runtime PTY/xterm

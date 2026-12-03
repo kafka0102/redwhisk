@@ -13,6 +13,7 @@ const terminalSurfaceMock = vi.hoisted(() => ({
   lastIsActive: null as boolean | null | undefined,
   lastAriaLabel: null as string | null,
   lastScrollToBottomOnReturn: null as boolean | null | undefined,
+  lastShowScrollNav: null as boolean | null | undefined,
   remountCount: 0,
 }));
 
@@ -47,6 +48,7 @@ vi.mock("../../terminals/terminal-surface", () => ({
     viewStateKey,
     isActive,
     scrollToBottomOnReturn,
+    showScrollNav,
   }: {
     ariaLabel: string;
     transport: TerminalTransport;
@@ -54,6 +56,7 @@ vi.mock("../../terminals/terminal-surface", () => ({
     viewStateKey?: string;
     isActive?: boolean;
     scrollToBottomOnReturn?: boolean;
+    showScrollNav?: boolean;
   }) => {
     terminalSurfaceMock.lastAriaLabel = ariaLabel;
     terminalSurfaceMock.lastTransport = transport;
@@ -61,6 +64,7 @@ vi.mock("../../terminals/terminal-surface", () => ({
     terminalSurfaceMock.lastViewStateKey = viewStateKey;
     terminalSurfaceMock.lastIsActive = isActive;
     terminalSurfaceMock.lastScrollToBottomOnReturn = scrollToBottomOnReturn;
+    terminalSurfaceMock.lastShowScrollNav = showScrollNav;
     terminalSurfaceMock.remountCount += 1;
     return createElement("div", {
       "aria-label": ariaLabel,
@@ -133,6 +137,7 @@ describe("AgentTuiSessionView", () => {
     terminalSurfaceMock.lastIsActive = null;
     terminalSurfaceMock.lastAriaLabel = null;
     terminalSurfaceMock.lastScrollToBottomOnReturn = null;
+    terminalSurfaceMock.lastShowScrollNav = null;
     terminalSurfaceMock.remountCount = 0;
     eventMocks.handler = null;
     commandMocks.listAgentModels.mockReset();
@@ -163,6 +168,7 @@ describe("AgentTuiSessionView", () => {
     ).toBeInTheDocument();
     expect(terminalSurfaceMock.lastAriaLabel).toMatch(/TUI|终端|会话/i);
     expect(terminalSurfaceMock.lastTransportKey).toBe("agent-tui:7:42:0");
+    expect(terminalSurfaceMock.lastShowScrollNav).toBe(true);
   });
 
   it("logPath 为 Issue 归档时渲染 Markdown 回看，不挂 TerminalSurface / 不 resume", async () => {

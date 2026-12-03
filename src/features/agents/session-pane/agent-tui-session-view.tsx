@@ -163,6 +163,7 @@ export function AgentTuiSessionView({
         disableInput={readOnly}
         isActive={isActive}
         scrollToBottomOnReturn={scrollToBottomOnReturn}
+        showScrollNav
         transport={transport}
         transportKey={`agent-tui:${projectId}:${sessionId}:${surfaceEpoch}`}
         viewStateKey={viewStateKey}
