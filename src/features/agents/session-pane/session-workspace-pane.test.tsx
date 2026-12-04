@@ -1,0 +1,191 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { resetArchiveReviewScrollStateForTests } from "./archive-review-scroll-state";
+import {
+  SessionWorkspacePane,
+  type SessionWorkspaceEntry,
+} from "./session-workspace-pane";
+
+const commandMocks = vi.hoisted(() => ({
+  readAgentSessionTerminal: vi.fn(),
+  switchAgentSessionDisplayMode: vi.fn(),
+}));
+
+vi.mock("../agent-session-commands", () => ({
+  readAgentSessionTerminal: commandMocks.readAgentSessionTerminal,
+  switchAgentSessionDisplayMode: commandMocks.switchAgentSessionDisplayMode,
+}));
+
+vi.mock("../agent-visuals", () => ({
+  getAgentLogoSrc: vi.fn((agentType: string) => `/logos/${agentType}.svg`),
+}));
+
+vi.mock("./agent-session-view", () => ({
+  AgentSessionView: ({ sessionId }: { sessionId: number }) =>
+    createElement("div", {
+      "data-testid": `agent-session-view:${sessionId}`,
+    }),
+}));
+
+vi.mock("./agent-tui-session-view", () => ({
+  AgentTuiSessionView: ({ sessionId }: { sessionId: number }) =>
+    createElement("div", {
+      "data-testid": `agent-tui-session-view:${sessionId}`,
+    }),
+}));
+
+vi.mock("../message-stream/agent-markdown", () => ({
+  AgentMarkdown: ({ children }: { children: string }) => (
+    <div data-testid="agent-markdown">{children}</div>
+  ),
+}));
+
+const SURFACE_CLASS = "completed-session-review__surface";
+
+function buildWorkspace(
+  overrides: Partial<SessionWorkspaceEntry> = {},
+): SessionWorkspaceEntry {
+  return {
+    sessionId: 9,
+    agentType: "codex",
+    sessionStatus: "closed",
+    issueStatus: "completed",
+    isTurnRunning: false,
+    displayMode: "json",
+    logPath: "/tmp/archive.log",
+    runtimeLogPath: "/tmp/runtime.log",
+    activeWorkspaceTab: "session",
+    changeTab: null,
+    fileTab: null,
+    toolTabs: [],
+    workspacePath: "/tmp/workspace",
+    ...overrides,
+  };
+}
+
+function renderPane(
+  overrides: {
+    isCurrent?: boolean;
+    workspace?: Partial<SessionWorkspaceEntry>;
+  } = {},
+) {
+  commandMocks.readAgentSessionTerminal.mockResolvedValue({
+    snapshot: "归档正文",
+    isActive: false,
+  });
+  return render(
+    <SessionWorkspacePane
+      isCurrent={overrides.isCurrent ?? true}
+      projectId={1}
+      workspace={buildWorkspace(overrides.workspace)}
+      onAcknowledgeSessionAttention={vi.fn()}
+      onCloseWorkspaceTab={vi.fn()}
+      onCreateBrowserTab={vi.fn()}
+      onCreateTerminalTab={vi.fn()}
+      onOpenFilePath={vi.fn()}
+      onSelectWorkspaceTab={vi.fn()}
+    />,
+  );
+}
+
+beforeEach(() => {
+  resetArchiveReviewScrollStateForTests();
+  commandMocks.readAgentSessionTerminal.mockReset();
+});
+
+// 归档 Markdown 靠父级 `.completed-session-review__surface` 把自身的 `height: 100%`
+// 解析成确定值；若退回成裸 div 包裹，滚动容器会退化为内容高度，其 `overflow: auto`
+// 永不触发，超出一屏的部分被 pane 的 `overflow: hidden` 直接裁掉。
+describe("SessionWorkspacePane", () => {
+  it("完成态默认在 .completed-session-review__surface 中渲染归档视图且无只读切换按钮", async () => {
+    const { container } = renderPane();
+    const archiveSurface = container.querySelector(`.${SURFACE_CLASS}`);
+
+    expect(archiveSurface).not.toBeNull();
+    expect(archiveSurface).toHaveAttribute(
+      "aria-label",
+      "Completed issue archive",
+    );
+    expect(archiveSurface?.hasAttribute("hidden")).toBe(false);
+    expect(
+      archiveSurface?.querySelector(".agent-tui-archive-markdown"),
+    ).not.toBeNull();
+    expect(await screen.findByTestId("agent-markdown")).toBeInTheDocument();
+
+    expect(
+      screen.queryByRole("button", { name: "Switch to messages" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Switch to terminal" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Back to archive" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("高度约束定义在 session-shell.css：撑满 pane 而不是内容高度", () => {
+    const css = readFileSync(
+      resolve(process.cwd(), "src/shared/styles/session-shell.css"),
+      "utf8",
+    );
+    const rule = css.match(
+      /\.completed-session-review__surface\s*\{[^}]+\}/,
+    )?.[0];
+
+    expect(rule).toBeDefined();
+    expect(rule).toMatch(/height:\s*100%/);
+    expect(rule).toMatch(/min-height:\s*0/);
+    expect(rule).toMatch(/overflow:\s*hidden/);
+  });
+
+  it("完成态 isCurrent 切离再切回后恢复归档滚动容器位置", async () => {
+    const { container, rerender } = renderPane({ isCurrent: true });
+    await screen.findByTestId("agent-markdown");
+
+    const scroller = container.querySelector(
+      ".agent-tui-archive-markdown__scroll",
+    ) as HTMLElement;
+    Object.defineProperty(scroller, "clientHeight", {
+      configurable: true,
+      get: () => 400,
+    });
+    scroller.scrollTop = 220;
+    fireEvent.scroll(scroller);
+
+    rerender(
+      <SessionWorkspacePane
+        isCurrent={false}
+        projectId={1}
+        workspace={buildWorkspace()}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+    scroller.scrollTop = 0;
+
+    expect(scroller.scrollTop).toBe(0);
+
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        workspace={buildWorkspace()}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+    expect(scroller.scrollTop).toBe(220);
+  });
+});

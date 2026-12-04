@@ -222,17 +222,6 @@ export interface ResumeAgentSessionResult {
   threadId: string;
 }
 
-export interface OpenCompletedReviewInput {
-  projectId: number;
-  sessionId: number;
-}
-
-export interface OpenCompletedReviewResult {
-  sessionId: number;
-  command: string;
-  workingDir: string;
-}
-
 export interface OpenOriginalAgentSessionInput {
   projectId: number;
   sessionId: number;
@@ -350,14 +339,6 @@ export function resumeAgentSession(
   input: ResumeAgentSessionInput,
 ): Promise<ResumeAgentSessionResult> {
   return invokeCommand<ResumeAgentSessionResult>("resume_agent_session", {
-    input,
-  });
-}
-
-export function openCompletedReview(
-  input: OpenCompletedReviewInput,
-): Promise<OpenCompletedReviewResult> {
-  return invokeCommand<OpenCompletedReviewResult>("open_completed_review", {
     input,
   });
 }

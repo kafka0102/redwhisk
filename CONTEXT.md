@@ -355,7 +355,7 @@ _Avoid_: 实时跟随 profile、内存-only 运行时标记
 _Avoid_: 双进程并行、不终止进程的热切换、改 profile 默认值来代替本次切换、切到 json 后消息流从空白开始、进程已停就隐藏切换、拒绝所有独立 Session 切换
 
 **Issue Session 归档**：
-Issue 完成时将关联 Agent Session 的 runtime 会话日志固化到 archive 路径后的只读产物；形态由 Session 展示形式快照决定——json 为整份会话日志逐行过滤后的 timeline JSONL，保留全部 Turn 的用户消息、助手消息和错误，不把工具输出留在内存，也不截成最近 50 个 Turn；同一 messageId 的助手消息只留最后一次完整正文；tui 为纯文本，只保留各用户输入及其对应结论性正文（过程性工具输出、中间思考、输入框里未写完的残句与 TUI chrome 不入档）。回看时 json 以用户卡与助手卡交替展示，同一条消息只留最新一份；用户卡超过五行可展开，助手卡不折叠。新写入的 tui 归档在用户块每一行（含原文空行）前加 `›`，回看据此切成同样的交替卡片，用户卡同样超过五行可展开，结论块保留来源中的标题与段落空行且不折叠。没有逐行 `›` 的既有 tui 归档仍整篇按 Markdown 展示。Codex、Claude Code、OpenCode、Grok、Antigravity 的 TUI 都以该 Agent 自己的本机会话记录为事实源逐轮提取（其中 Antigravity 优先读取 `~/.gemini/antigravity-cli/brain/<provider_session_id>/.system_generated/logs/transcript_full.jsonl`，不存在时回退同目录 `transcript.jsonl`，缺失 `provider_session_id` 时经 `~/.gemini/antigravity-cli/conversation_summaries.db` 单次补查）；定位或解析不到时回退终端提取。历史错误形态的 TUI 归档不自动迁移。归档回看视图按 `sessionId` 在运行期内存中记录滚动偏移，切离 Activity、切 Session、切工作区 Tab、切换只读 Session 后切回归档、窗口失焦聚焦与卸载重挂载后恢复；零高度折叠态或加载恢复期间不覆写有效偏移，删除 Session 时同步清理并递增写者代际防复活。
+Issue 完成时将关联 Agent Session 的 runtime 会话日志固化到 archive 路径后的只读产物；形态由 Session 展示形式快照决定——json 为整份会话日志逐行过滤后的 timeline JSONL，保留全部 Turn 的用户消息、助手消息和错误，不把工具输出留在内存，也不截成最近 50 个 Turn；同一 messageId 的助手消息只留最后一次完整正文；tui 为纯文本，只保留各用户输入及其对应结论性正文（过程性工具输出、中间思考、输入框里未写完的残句与 TUI chrome 不入档）。回看时 json 以用户卡与助手卡交替展示，同一条消息只留最新一份；用户卡超过五行可展开，助手卡不折叠。新写入的 tui 归档在用户块每一行（含原文空行）前加 `›`，回看据此切成同样的交替卡片，用户卡同样超过五行可展开，结论块保留来源中的标题与段落空行且不折叠。没有逐行 `›` 的既有 tui 归档仍整篇按 Markdown 展示。Codex、Claude Code、OpenCode、Grok、Antigravity 的 TUI 都以该 Agent 自己的本机会话记录为事实源逐轮提取（其中 Antigravity 优先读取 `~/.gemini/antigravity-cli/brain/<provider_session_id>/.system_generated/logs/transcript_full.jsonl`，不存在时回退同目录 `transcript.jsonl`，缺失 `provider_session_id` 时经 `~/.gemini/antigravity-cli/conversation_summaries.db` 单次补查）；定位或解析不到时回退终端提取。历史错误形态的 TUI 归档不自动迁移。归档回看视图按 `sessionId` 在运行期内存中记录滚动偏移，切离 Activity、切 Session、切工作区 Tab、窗口失焦聚焦与卸载重挂载后恢复；零高度折叠态或加载恢复期间不覆写有效偏移，删除 Session 时同步清理并递增写者代际防复活。
 _Avoid_: 运行中旁路监听终端并重写成 JSONL、运行中 live log、完整审计仓、完整过程 transcript、SQLite 中的会话正文、切回归档或切 Tab 后丢失滚动位置、零高度或删除后卸载把有效偏移覆写为顶部
 
 **Agent TUI 会话视图**：
@@ -363,8 +363,12 @@ Agents 工作台右侧在 Session 展示形式快照为 tui 时使用的主区�
 _Avoid_: Project Terminal 配置实体、旁路只读 TUI 面板、双轨同显
 
 **完成回看**：
-Issue 已完成时，Session 主区默认展示 Issue Session 归档。用户确认后，json 与 tui 都在当前主区拉起该 Agent 的交互式 resume，展示 CLI 画出的完整会话：Codex 用 `codex resume <id>`，Grok 用 `grok --resume <id>`，其余 Agent 用各自已有的交互式 resume。这次拉起把滚轮和翻页键交给 CLI，由它翻自己的会话；字母、回车和其它输入丢弃。不把 Issue 改回运行中，也不把 Session 标成运行中，也不改写已落盘的归档，这次查看的终端输出不写入任何日志文件。工作区目录还在就在那里启动；已经不在就在项目主目录启动。缺少 Provider 会话标识，或该 Agent 不支持交互式 resume 时，留在归档并说明原因。启动失败或进程中途退出时留在这次切换后的画面，说明原因并提供重试，不自动退回归档。切回归档、切到其他 Session 或离开 Session 页面时停掉这个进程；再次切到这次查看时重新拉起 resume。同一 Session 内切到终端、文件、变更或浏览器标签时保持进程，回到 Session 标签仍看到同一次 resume，且只读回看终端固定按非运行态保持离开前视口位置（`scrollToBottomOnReturn={false}`、稳定键 `completed-review:<projectId>:<sessionId>`）。继续开发仍要在 Issue 详情页把状态改为运行中。Agent 一轮结束但 Issue 仍在进行中时不生成临时归档，主区继续展示 Session。
-_Avoid_: 用终端尾部或结构化消息流冒充完整会话、把查看进程记成运行中的 Session、在 Session 主区把已完成任务重新推入运行中、一轮结束就写临时归档、切回只读回看终端时被强制拉到底部或丢失同 Session 切 Tab 滚动位置
+Issue 已完成时，Session 主区直接且始终展示 Issue Session 归档（`AgentTuiArchiveMarkdownView`），保留 Issue 详情页「查看回看」（`viewReplay`）跳转入口与滚动位置记忆，不再在主区标签栏提供原地切入只读终端的切换按钮。用户如需查看原生 CLI 会话记录或继续交互，通过右侧「会话信息」卡片的「打开原始会话」入口在中间工作区新开可关闭临时终端 Tab。Agent 一轮结束但 Issue 仍在进行中时不生成临时归档，主区继续展示 Session。
+_Avoid_: 在主区标签栏原地切出只读终端、把查看进程记成运行中的 Session、在 Session 主区把已完成任务重新推入运行中、一轮结束就写临时归档
+
+**打开原始会话**：
+针对已完成 Issue 关联的 Agent Session，从右侧「会话信息」标题栏按钮触发的交互式原生 CLI 恢复入口（仅完成态展示按钮；可打开时不显示目录回落提示，不可用时禁用并说明原因）。后端经 `open_original_agent_session` 复用可关闭临时项目终端（`PtyCommandMode::InteractiveRun`）拉起对应 CLI resume（原目录存在时直接使用；原 worktree 已删除时仅允许 Codex 追加 `-C '<repo_path>'`、Claude、Antigravity 回落至项目主目录，OpenCode 与 Grok 禁用，DeepSeek 始终禁用），不注入 `REDWHISK_SESSION_ID` 等 TUI hook 环境变量，不改变 Issue/Session 状态与归档/原运行日志。前端在中间 `SessionWorkspaceTabs` 新开 `<Agent名称> · 原始会话` 临时终端 Tab 而不覆盖原「会话」归档 Tab，同 Session 已存在未关闭的原始会话 Tab 时直接聚焦不重开。
+_Avoid_: 用只读终端覆盖主区归档、注入 TUI hook 环境变量、对 OpenCode / Grok 在原 worktree 缺失时静默回落主目录、可打开时展示“目录已回落”提示、同一 Session 重复点击打开多个原始会话 Tab、把打开操作记成正式续接或修改 Issue 状态
 
 **消息流选择端点**：
 结构化消息流（json Session）拖拽选择时，指针落到命中不到文本的位置——滚动容器自己的 padding、或容器之外的相邻区域——浏览器内核对选区端点的命中测试会退化成「滚动容器内容起点」，长会话表现为整段被选中、复制到远超高亮范围的内容。前端在指针离开内容盒或命中不到文本时接管端点：把指针夹回内容盒边缘、按其可见文本位置重建选区，mouseup 后再连拍修正若干帧防止内核写回被夹端点；指针始终落在文本内容上时不介入，保持原生选择行为。
@@ -375,15 +379,15 @@ _Avoid_: 复制前裁剪文本、全选兜底降级、以 content-visibility 估
 _Avoid_: 只记录像素位置不记录运行状态、把完成态统一视为需要恢复旧位置、把非运行态之间的变化也强制回到底部
 
 **TUI 终端返回位置**：
-`TerminalSurface` 结合 `AgentsActivity` / `ProjectTerminalsActivity` 首次访问后的 `keep-alive + hidden` 常驻挂载，在切 Activity、切 Session、切工作区 Tab 与窗口失焦→聚焦时保持 TUI 终端的阅读视口位置。有 Turn Hook 能力的智能体（Codex、Grok、Antigravity）完全对齐「消息流返回位置」：返回时 Turn 正在运行滚到底；离开时在运行（`wasTurnRunning`）、返回时已结束也滚到底；离开与返回均非运行态恢复离开前视口位置；停留在当前页期间的新输出不把视口拽到底。无 Turn Hook 能力的智能体（如 Claude Code、OpenCode）当会话处于存活运行态时，回退为离开期间 PTY 有新输出（输出序号前进）则滚到底、无新输出保持离开前位置；非存活态一律保持离开前位置。项目终端仍按输出序号是否前进决定滚到底或保持原位置。视口状态按稳定键（Agent TUI 为 `agent-tui:<projectId>:<sessionId>`，不含续接重启 `surfaceEpoch`；完成回看只读终端为 `completed-review:<projectId>:<sessionId>`）缓存在运行期内存中，零高度折叠态不覆写有效位置，删除 Session 时同步清理并递增写者代际防卸载复活。
+`TerminalSurface` 结合 `AgentsActivity` / `ProjectTerminalsActivity` 首次访问后的 `keep-alive + hidden` 常驻挂载，在切 Activity、切 Session、切工作区 Tab 与窗口失焦→聚焦时保持 TUI 终端的阅读视口位置。有 Turn Hook 能力的智能体（Codex、Grok、Antigravity）完全对齐「消息流返回位置」：返回时 Turn 正在运行滚到底；离开时在运行（`wasTurnRunning`）、返回时已结束也滚到底；离开与返回均非运行态恢复离开前视口位置；停留在当前页期间的新输出不把视口拽到底。无 Turn Hook 能力的智能体（如 Claude Code、OpenCode）当会话处于存活运行态时，回退为离开期间 PTY 有新输出（输出序号前进）则滚到底、无新输出保持离开前位置；非存活态一律保持离开前位置。项目终端仍按输出序号是否前进决定滚到底或保持原位置。视口状态按稳定键（Agent TUI 为 `agent-tui:<projectId>:<sessionId>`，不含续接重启 `surfaceEpoch`）缓存在运行期内存中，零高度折叠态不覆写有效位置，删除 Session 时同步清理并递增写者代际防卸载复活。
 _Avoid_: 切离 Agents Activity 即卸载 xterm 实例、把 surfaceEpoch 拼进视口缓存键、把无 Turn Hook 运行中会话一律视为非运行态或永远滚到底、同尺寸切回触发多余 resize 重绘、零高度折叠态把真实位置覆写为顶部
 
-**Provider 会话标识**（providerSessionId）：
-各 Agent provider 用于跨进程续接同一对话上下文的外部会话 id（Codex thread、Claude session、OpenCode session 等），持久化在 Agent Session 上；json 与 tui 路径共用。字段名中立，不绑定某一厂商。
+**Provider 会话标识**（providerSessionId / Agent 会话 ID）：
+各 Agent provider 用于跨进程续接同一对话上下文的外部会话 id（Codex thread、Claude session、OpenCode session 等），持久化在 Agent Session 上；json 与 tui 路径共用。在 Agents 工作台右侧「会话信息」卡片全状态展示并支持复制（缺失显示 `-`）。字段名中立，不绑定某一厂商。
 _Avoid_: 仅 Codex 语义的 id、前端伪造 id、与 RedWhisk session 主键混用
 
 **Agent Session 续接**（resume）：
-在既有 Agent Session 记录上重新拉起运行时，以继续同一外部对话上下文：json 走结构化 provider resume；tui 走交互式 PTY + 各 CLI 的续接命令。独立 Agent Session（`issue_id IS NULL`）以及关联 Issue 为 running 或 review 时可续接。已完成 Issue 只有用户显式把它切回运行中并确认时才可续接，且当前 Agent 必须支持该展示形式的续接并持有 Provider 会话标识；backlog Issue 不续接。完成回看另有一条只用于查看的交互式 resume：不改 Issue、不改 Session 状态，离开视图即停进程。Session 是否 closed 不再作为门禁（ADR-0044 supersede ADR-0033 第 2 条；ADR-0050 放宽已完成 Issue 的显式重开；ADR-0064 放宽独立 Agent Session 续接）。应用重启后无活跃 PTY 时，Agents 工作台打开 tui 会话可自动尝试续接。
+在既有 Agent Session 记录上重新拉起运行时，以继续同一外部对话上下文：json 走结构化 provider resume；tui 走交互式 PTY + 各 CLI 的续接命令。独立 Agent Session（`issue_id IS NULL`）以及关联 Issue 为 running 或 review 时可续接。已完成 Issue 只有用户显式把它切回运行中并确认时才可续接，且当前 Agent 必须支持该展示形式的续接并持有 Provider 会话标识；backlog Issue 不续接。若仅需用原生 CLI 打开已完成会话（不改状态），改走「打开原始会话」在临时终端 Tab 打开。Session 是否 closed 不再作为门禁（ADR-0044 supersede ADR-0033 第 2 条；ADR-0050 放宽已完成 Issue 的显式重开；ADR-0064 放宽独立 Agent Session 续接）。应用重启后无活跃 PTY 时，Agents 工作台打开 tui 会话可自动尝试续接。
 _Avoid_: 冷启动全新对话冒充续接、Issue 只读归档面板续接、无 providerSessionId 时静默新开会话、一刀切拒绝独立 Session 续接
 
 **Agent 启用状态**（enabled）：

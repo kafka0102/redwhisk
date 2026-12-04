@@ -1,9 +1,9 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 
+import { useI18n } from "../../../shared/i18n/i18n";
 import { AgentSessionView } from "./agent-session-view";
+import { AgentTuiArchiveMarkdownView } from "./agent-tui-archive-markdown-view";
 import { AgentTuiSessionView } from "./agent-tui-session-view";
-import { CompletedReviewTerminal } from "./completed-review-terminal";
-import { CompletedSessionReview } from "./completed-session-review";
 import { SessionWorkspaceTabs } from "../session-workspace/session-workspace-tabs";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type { SessionWorkspaceToolTab } from "../session-workspace/session-workspace-tabs";
@@ -52,7 +52,7 @@ interface SessionWorkspacePaneProps {
 }
 
 /**
- * 单个 session 的 workspace 面板。Issue 完成后默认归档，确认后才挂只读 Session。
+ * 单个 session 的 workspace 面板。Issue 完成后主区直接渲染归档视图。
  */
 export const SessionWorkspacePane = memo(function SessionWorkspacePane({
   isCurrent,
@@ -65,34 +65,20 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
   projectId,
   workspace,
 }: SessionWorkspacePaneProps) {
+  const { t } = useI18n();
   const completed = workspace.issueStatus === "completed";
-  const [completedReview, setCompletedReview] = useState<"archive" | "session">(
-    "archive",
-  );
-  const [trackedSessionId, setTrackedSessionId] = useState(workspace.sessionId);
-  if (trackedSessionId !== workspace.sessionId) {
-    setTrackedSessionId(workspace.sessionId);
-    setCompletedReview("archive");
-  }
-  if (completed && !isCurrent && completedReview === "session") {
-    setCompletedReview("archive");
-  }
 
   const sessionContent = completed ? (
-    <CompletedSessionReview
-      isActive={isCurrent}
-      projectId={projectId}
-      readOnlySession={
-        completedReview === "session" ? (
-          <CompletedReviewTerminal
-            projectId={projectId}
-            sessionId={workspace.sessionId}
-          />
-        ) : null
-      }
-      sessionId={workspace.sessionId}
-      showingSession={completedReview === "session"}
-    />
+    <div
+      aria-label={t("agentsFeature.completedArchiveView")}
+      className="completed-session-review__surface"
+    >
+      <AgentTuiArchiveMarkdownView
+        isActive={isCurrent}
+        projectId={projectId}
+        sessionId={workspace.sessionId}
+      />
+    </div>
   ) : (
     sessionView(projectId, isCurrent, workspace, onOpenFilePath)
   );
@@ -106,7 +92,6 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
       <SessionWorkspaceTabs
         activeTab={workspace.activeWorkspaceTab}
         changeTab={workspace.changeTab}
-        completedReview={completed ? completedReview : null}
         fileTab={workspace.fileTab}
         sessionAgentType={workspace.agentType}
         sessionDisplayMode={workspace.displayMode}
@@ -114,8 +99,6 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
         sessionStatus={workspace.sessionStatus}
         sessionContent={sessionContent}
         onCloseTab={(tab) => onCloseWorkspaceTab(workspace.sessionId, tab)}
-        onCompletedReviewArchive={() => setCompletedReview("archive")}
-        onCompletedReviewSession={() => setCompletedReview("session")}
         onCreateBrowserTab={() => onCreateBrowserTab(workspace.sessionId)}
         onCreateTerminalTab={() => onCreateTerminalTab(workspace.sessionId)}
         onSelectTab={(tab) => onSelectWorkspaceTab(workspace.sessionId, tab)}

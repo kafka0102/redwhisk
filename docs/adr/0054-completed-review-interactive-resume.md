@@ -2,7 +2,7 @@
 
 ## 状态
 
-采纳（待执行）。
+已被 [0070](./0070-open-original-agent-session-tab.md) 取代。归档默认主区视图与 Issue 详情页「查看回看」（`viewReplay`）入口保留；主区只读切换按钮与 `open_completed_review` 命令已移除，改为侧栏展示 `Agent 会话 ID` 与「打开原始会话」新开可关闭临时终端 Tab。
 
 ## 背景
 

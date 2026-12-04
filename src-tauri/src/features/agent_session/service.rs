@@ -1624,16 +1624,6 @@ impl AgentSessionService<'_> {
         )
     }
 
-    pub fn open_completed_review(
-        &self,
-        data_dir: &Path,
-        input: crate::types::agent_session_completed_review::OpenCompletedReviewInput,
-        pty_sessions: &PtySessionManager,
-    ) -> Result<crate::types::agent_session_completed_review::OpenCompletedReviewResult, CommandError>
-    {
-        super::completed_review::open_completed_review(self, data_dir, input, pty_sessions)
-    }
-
     pub fn open_original_agent_session(
         &self,
         data_dir: &Path,

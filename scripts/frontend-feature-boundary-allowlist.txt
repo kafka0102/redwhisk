@@ -8,8 +8,6 @@ src/features/agents/agents-activity.tsx -> ../issues/issue-completion/issue-comp
 src/features/agents/agents-activity.tsx -> ../issues/issue-open-request
 src/features/agents/session-pane/agent-tui-session-view.test.tsx -> ../../terminals/terminal-types
 src/features/agents/session-pane/agent-tui-session-view.tsx -> ../../terminals/terminal-surface
-src/features/agents/session-pane/completed-review-terminal.test.tsx -> ../../terminals/terminal-types
-src/features/agents/session-pane/completed-review-terminal.tsx -> ../../terminals/terminal-surface
 src/features/agents/session-side-panel/session-issue-drawer.tsx -> ../../issues/issue-commands
 src/features/agents/session-side-panel/session-issue-panel.test.tsx -> ../../issues/issue-commands
 src/features/agents/session-side-panel/session-issue-panel.tsx -> ../../issues/issue-commands

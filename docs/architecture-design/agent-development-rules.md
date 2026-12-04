@@ -305,7 +305,7 @@ RedWhisk 是本地桌面开发工具，不是 SaaS 管理后台或营销页面�
 
 ## 完成回看
 
-Issue 已完成时的主区是归档视图 `src/features/agents/session-pane/agent-tui-archive-markdown-view.tsx`。JSON 归档和带逐行 `›` 的 TUI 归档都在这个视图里画成用户卡与助手卡，规则见 [ADR-0055](../adr/0055-tui-archive-user-prompt-marker-for-review-cards.md)。运行中的 `AgentSessionView` 只服务未完成的 Session，以及用户确认后的只读 Session。
+Issue 已完成时的主区直接且始终展示归档视图 `src/features/agents/session-pane/agent-tui-archive-markdown-view.tsx`（由 `.completed-session-review__surface` 撑满高度并保持滚动位置）。JSON 归档和带逐行 `›` 的 TUI 归档都在这个视图里画成用户卡与助手卡，规则见 [ADR-0055](../adr/0055-tui-archive-user-prompt-marker-for-review-cards.md)。主区标签栏不再提供切入只读终端的切换按钮；用户可在右侧「会话信息」卡片查看/复制 `Agent 会话 ID`，并通过标题栏「打开原始会话」按钮（`open_original_agent_session`）在中间工作区新开可关闭的临时交互终端 Tab（见 [ADR-0070](../adr/0070-open-original-agent-session-tab.md)），同时保留 Issue 详情页「查看回看」（`viewReplay`）跳转入口。运行中的 `AgentSessionView` / `AgentTuiSessionView` 只服务未完成的 Session。
 
 ## Agent provider 接入边界
 

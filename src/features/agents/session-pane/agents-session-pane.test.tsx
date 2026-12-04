@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -59,15 +59,6 @@ vi.mock("./agent-tui-archive-markdown-view", () => ({
 vi.mock("../agent-session-commands", () => ({
   switchAgentSessionDisplayMode: vi.fn(),
   resumeAgentSession: vi.fn(),
-  openCompletedReview: vi.fn(),
-}));
-
-vi.mock("./completed-review-terminal", () => ({
-  CompletedReviewTerminal: ({ sessionId }: { sessionId: number }) =>
-    createElement("div", {
-      "data-testid": `completed-review-terminal:${sessionId}`,
-      "aria-label": "completed review",
-    }),
 }));
 
 function buildSession(
@@ -391,7 +382,7 @@ describe("AgentsSessionPane display mode switch button", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("defaults a completed issue to the archive, then an interactive review", async () => {
+  it("completed json issue renders the archive view directly without read-only switch controls", async () => {
     const { switchAgentSessionDisplayMode, resumeAgentSession } =
       await import("../agent-session-commands");
     renderSwitch({ agentType: "codex", issueStatus: "completed" });
@@ -403,39 +394,29 @@ describe("AgentsSessionPane display mode switch button", () => {
       "data-active",
       "true",
     );
-    expect(screen.getByLabelText("Read-only session")).toHaveAttribute(
-      "hidden",
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Switch to messages" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent(
-      "set the status to running on the Issue detail page",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(
-      screen.getByLabelText("Completed issue archive"),
-    ).not.toHaveAttribute("hidden");
-    expect(switchAgentSessionDisplayMode).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Switch to messages" }));
-    fireEvent.click(screen.getByRole("button", { name: "View session" }));
-    expect(screen.getByLabelText("Read-only session")).not.toHaveAttribute(
-      "hidden",
-    );
-    expect(screen.getByTestId("agent-archive-view:31")).toHaveAttribute(
-      "data-active",
-      "false",
-    );
-    expect(
-      screen.getByTestId("completed-review-terminal:31"),
-    ).toBeInTheDocument();
     expect(
       screen.queryByTestId("agent-session-view:31"),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Switch to messages" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Switch to terminal" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Back to archive" }),
+    ).not.toBeInTheDocument();
     expect(resumeAgentSession).not.toHaveBeenCalled();
     expect(switchAgentSessionDisplayMode).not.toHaveBeenCalled();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to archive" }));
+  it("completed tui issue also renders the archive view directly without read-only switch controls", () => {
+    renderSwitch({
+      agentType: "codex",
+      displayMode: "tui",
+      issueStatus: "completed",
+    });
+
     expect(
       screen.getByLabelText("Completed issue archive"),
     ).not.toHaveAttribute("hidden");
@@ -443,23 +424,17 @@ describe("AgentsSessionPane display mode switch button", () => {
       "data-active",
       "true",
     );
-  });
-
-  it("opens the same interactive review for a completed tui session", () => {
-    renderSwitch({
-      agentType: "codex",
-      displayMode: "tui",
-      issueStatus: "completed",
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Switch to terminal" }));
-    fireEvent.click(screen.getByRole("button", { name: "View session" }));
-
-    expect(
-      screen.getByTestId("completed-review-terminal:31"),
-    ).toBeInTheDocument();
     expect(
       screen.queryByTestId("agent-tui-session-view:31"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Switch to terminal" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Switch to messages" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Back to archive" }),
     ).not.toBeInTheDocument();
   });
 
@@ -696,7 +671,7 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     expect(view52).toHaveAttribute("data-active", "true");
   });
 
-  it("已完成会话同 Session 切工作区 Tab 保持 CompletedReviewTerminal，切离 Session 或离开页面时重置回归档并卸载", () => {
+  it("已完成会话同 Session 切工作区 Tab 保持归档视图，切离 Session 或离开页面时同步更新 data-active", () => {
     const sCompleted = buildSession({
       sessionId: 61,
       issueStatus: "completed",
@@ -758,13 +733,18 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
 
     const { rerender } = render(<AgentsSessionPane {...baseProps} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Switch to messages" }));
-    fireEvent.click(screen.getByRole("button", { name: "View session" }));
     expect(
-      screen.getByTestId("completed-review-terminal:61"),
-    ).toBeInTheDocument();
+      screen.getByLabelText("Completed issue archive"),
+    ).not.toHaveAttribute("hidden");
+    expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Switch to messages" }),
+    ).not.toBeInTheDocument();
 
-    // 同一 Session 内切到工具终端 Tab，仍保持只读回看终端不卸载
+    // 同一 Session 内切到工具终端 Tab，归档视图继续常驻挂载
     rerender(
       <AgentsSessionPane
         {...baseProps}
@@ -774,50 +754,41 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
         ]}
       />,
     );
-    expect(
-      screen.getByTestId("completed-review-terminal:61"),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("agent-archive-view:61")).toBeInTheDocument();
+    expect(screen.getByTestId("tool-terminal-1")).toBeInTheDocument();
 
-    // 切回同 Session 的 Session Tab 仍保持
+    // 切回同 Session 的 Session Tab 仍保持归档视图激活
     rerender(<AgentsSessionPane {...baseProps} />);
-    expect(
-      screen.getByTestId("completed-review-terminal:61"),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
 
-    // 切到其他 Session（isCurrent -> false）：重置回 archive、归档视图失活并卸载 CompletedReviewTerminal
+    // 切到其他 Session（isCurrent -> false）：归档视图失活
     rerender(<AgentsSessionPane {...baseProps} selectedSession={sOther} />);
-    expect(
-      screen.queryByTestId("completed-review-terminal:61"),
-    ).not.toBeInTheDocument();
     expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
       "data-active",
       "false",
     );
 
-    // 切回 Session 61：已复位到归档，再进入只读会话后再由 isActivityVisible=false 离开页面
+    // 切回 Session 61：归档视图恢复激活
     rerender(<AgentsSessionPane {...baseProps} selectedSession={sCompleted} />);
     expect(
       screen.getByLabelText("Completed issue archive"),
     ).not.toHaveAttribute("hidden");
-    expect(
-      screen.queryByTestId("completed-review-terminal:61"),
-    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: "Switch to messages" }));
-    fireEvent.click(screen.getByRole("button", { name: "View session" }));
-    expect(
-      screen.getByTestId("completed-review-terminal:61"),
-    ).toBeInTheDocument();
-
+    // 离开页面（isActivityVisible -> false）：归档视图失活
     rerender(<AgentsSessionPane {...baseProps} isActivityVisible={false} />);
-    expect(
-      screen.queryByTestId("completed-review-terminal:61"),
-    ).not.toBeInTheDocument();
     expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
       "data-active",
       "false",
     );
 
+    // 回到页面（isActivityVisible -> true）：归档视图恢复激活
     rerender(<AgentsSessionPane {...baseProps} isActivityVisible />);
     expect(
       screen.getByLabelText("Completed issue archive"),

@@ -197,11 +197,6 @@ vi.mock("./agent-session-commands", () => ({
   listAgentSessions: vi.fn(),
   openOriginalAgentSession: vi.fn(),
   resumeAgentSession: vi.fn(),
-  openCompletedReview: vi.fn().mockResolvedValue({
-    sessionId: 1,
-    command: "codex resume thread",
-    workingDir: "/tmp/workspace",
-  }),
   setAgentSessionAttention: vi.fn(),
   updateAgentSessionTitle: vi.fn(),
   sendAgentMessage: vi.fn(),

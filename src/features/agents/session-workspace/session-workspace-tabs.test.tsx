@@ -91,8 +91,6 @@ vi.mock("../agent-session-commands", () => ({
   ),
 }));
 
-const completedOnSession = vi.fn();
-
 function renderSwitchTabs(options: {
   agentType:
     | "codex"
@@ -102,27 +100,24 @@ function renderSwitchTabs(options: {
     | "grok"
     | "deepseek"
     | "antigravity";
+  displayMode?: "json" | "tui";
   issueStatus: "running" | "review" | "completed" | "backlog" | null;
   sessionStatus: "running" | "stopped" | "closed" | "crashed";
-  completedReview?: "archive" | "session" | null;
 }) {
   return render(
     <SessionWorkspaceTabs
       activeTab="session"
       changeTab={null}
-      completedReview={options.completedReview ?? null}
       fileTab={null}
       projectId={1}
       sessionId={7}
       sessionAgentType={options.agentType}
-      sessionDisplayMode="json"
+      sessionDisplayMode={options.displayMode ?? "json"}
       sessionIssueStatus={options.issueStatus}
       sessionStatus={options.sessionStatus}
       sessionContent={<div>Session content</div>}
       toolTabs={[]}
       onCloseTab={vi.fn()}
-      onCompletedReviewArchive={vi.fn()}
-      onCompletedReviewSession={completedOnSession}
       onCreateBrowserTab={vi.fn()}
       onCreateTerminalTab={vi.fn()}
       onSelectTab={vi.fn()}
@@ -412,28 +407,32 @@ describe("SessionWorkspaceTabs display mode switch", () => {
     ).not.toBeInTheDocument();
     deepseek.unmount();
 
-    const completed = renderSwitchTabs({
-      agentType: "codex",
-      issueStatus: "completed",
-      sessionStatus: "stopped",
-      completedReview: "archive",
-    });
-    expect(
-      within(screen.getByRole("tablist")).getByRole("button", {
-        name: "Switch to messages",
-      }),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Switch to messages" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent(
-      "set the status to running on the Issue detail page",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(switchAgentSessionDisplayMode).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Switch to messages" }));
-    fireEvent.click(screen.getByRole("button", { name: "View session" }));
-    expect(completedOnSession).toHaveBeenCalledTimes(1);
-    expect(switchAgentSessionDisplayMode).not.toHaveBeenCalled();
-    completed.unmount();
+    for (const displayMode of ["json", "tui"] as const) {
+      const completed = renderSwitchTabs({
+        agentType: "codex",
+        displayMode,
+        issueStatus: "completed",
+        sessionStatus: "stopped",
+      });
+      const completedTablist = screen.getByRole("tablist");
+      expect(
+        within(completedTablist).queryByRole("button", {
+          name: "Switch to messages",
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(completedTablist).queryByRole("button", {
+          name: "Switch to terminal",
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        within(completedTablist).queryByRole("button", {
+          name: "Back to archive",
+        }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      completed.unmount();
+    }
   });
 
   it("asks before stopping a live process and leaves the session unchanged on cancel", () => {
