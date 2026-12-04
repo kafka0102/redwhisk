@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
+import { makeAgentSession } from "../../../test/agent-session-fixture";
 import { listAgentSessions } from "../agent-session-commands";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { AgentSessionMonitorButton } from "./agent-session-monitor-button";
@@ -286,45 +287,21 @@ function renderButton({
 function session(
   overrides: Partial<AgentSessionListItem> = {},
 ): AgentSessionListItem {
-  return {
-    agentType: "codex",
-    displayMode: "json",
-    attention: "none",
-    closedAt: null,
+  return makeAgentSession({
+    sessionId: 1,
     issueId: null,
     issueNumber: null,
     issueTitle: null,
     issueStatus: null,
-    projectId: 1,
     agentProfileId: 1,
     agentProfileName: "Test Profile",
-    workflowSkillName: null,
-    canCompleteClean: false,
-    canCompleteAgentCommit: false,
     isTurnRunning: true,
-    workspaceMode: "current_branch",
-    workingDir: "/tmp/repo",
-    workspacePath: null,
     originBranch: null,
     workspaceBranch: null,
-    worktreeOwner: "redwhisk",
-    logPath: "/tmp/session.log",
-    runtimeLogPath: null,
     lastActiveAt: 1_780_637_000_000,
-    latestOutput: null,
-    number: 1,
-    sessionId: 1,
     startedAt: 1,
-    status: "running",
     title: "Session",
-    processingMs: 0,
-    lastOutputAt: null,
     startupModel: null,
-    tokenInput: null,
-    tokenOutput: null,
-    tokenCache: null,
-    providerSessionId: null,
-    originalSessionUnavailableReason: null,
     ...overrides,
-  };
+  });
 }

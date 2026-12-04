@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { makeAgentSession } from "../../test/agent-session-fixture";
 import { toast } from "../../shared/toast";
 import {
   deleteCodeWorkspaceWorktree,
@@ -337,46 +338,25 @@ describe("ChangesBranchMoreMenu", () => {
     const user = userEvent.setup();
     listSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 11,
-          number: 1,
           projectId: 7,
           issueId: 3,
           issueNumber: 3,
           issueTitle: "t",
-          issueStatus: "running",
           agentProfileId: 1,
           agentProfileName: "p",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           isTurnRunning: true,
           workspaceMode: "worktree",
           workingDir: worktreeRoot.path,
           workspacePath: worktreeRoot.path,
           originBranch: null,
           workspaceBranch: worktreeRoot.branch,
-          worktreeOwner: "redwhisk",
           logPath: "/tmp/s.log",
-          runtimeLogPath: null,
-          latestOutput: null,
           lastActiveAt: 1,
           startedAt: 1,
-          closedAt: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
     renderMenu({ selectedRoot: worktreeRoot });

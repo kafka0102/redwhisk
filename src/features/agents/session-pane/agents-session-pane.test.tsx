@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { AgentSessionListItem } from "../agent-session-commands";
+import { makeAgentSession } from "../../../test/agent-session-fixture";
 import {
   AgentsSessionPane,
   type SessionWorkspaceEntry,
@@ -64,47 +65,22 @@ vi.mock("../agent-session-commands", () => ({
 function buildSession(
   overrides: Partial<AgentSessionListItem> = {},
 ): AgentSessionListItem {
-  return {
+  return makeAgentSession({
     sessionId: 10,
-    number: 1,
-    projectId: 1,
     issueId: null,
     issueNumber: null,
     issueTitle: null,
     issueStatus: null,
     agentProfileId: 1,
-    agentProfileName: "Codex",
-    workflowSkillName: null,
-    canCompleteClean: false,
-    canCompleteAgentCommit: false,
     title: "demo",
-    agentType: "codex",
-    displayMode: "json",
-    status: "running",
-    attention: "none",
-    isTurnRunning: false,
-    workspaceMode: "current_branch",
     workingDir: "/tmp",
-    workspacePath: null,
     originBranch: null,
     workspaceBranch: null,
-    worktreeOwner: "redwhisk",
     logPath: "/tmp/log",
-    runtimeLogPath: null,
-    latestOutput: null,
-    lastActiveAt: 0,
     startedAt: 0,
-    closedAt: null,
-    processingMs: 0,
-    lastOutputAt: null,
     startupModel: null,
-    tokenInput: null,
-    tokenOutput: null,
-    tokenCache: null,
-    providerSessionId: null,
-    originalSessionUnavailableReason: null,
     ...overrides,
-  };
+  });
 }
 
 function buildWorkspace(

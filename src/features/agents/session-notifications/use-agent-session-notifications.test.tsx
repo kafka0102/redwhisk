@@ -7,6 +7,7 @@ import type {
   TimelineHistoryItem,
 } from "../agent-stream-types";
 import { I18nProvider } from "../../../shared/i18n/i18n";
+import { makeAgentSession } from "../../../test/agent-session-fixture";
 import {
   listAgentSessions,
   readAgentTimeline,
@@ -462,44 +463,23 @@ function session({
   sessionId: number;
   status: "running" | "closed" | "crashed" | "stopped";
 }) {
-  return {
-    agentType: "codex" as const,
-    displayMode: "json" as const,
-    attention: "none" as const,
+  return makeAgentSession({
     closedAt: status === "running" ? null : 1_780_638_000_000,
     issueId: null,
     issueNumber,
     issueTitle: null,
     issueStatus: null,
-    projectId: 1,
     agentProfileId: 1,
     agentProfileName: "Test Profile",
-    workflowSkillName: null,
-    canCompleteClean: false,
-    canCompleteAgentCommit: false,
     isTurnRunning: status === "running",
-    workspaceMode: "current_branch" as const,
-    workingDir: "/tmp/repo",
-    workspacePath: null,
     originBranch: null,
     workspaceBranch: null,
-    worktreeOwner: "redwhisk" as const,
-    logPath: "/tmp/session.log",
-    runtimeLogPath: null,
     lastActiveAt: 1_780_638_000_000,
-    latestOutput: null,
     number: sessionId,
     sessionId,
     startedAt: 1_780_637_000_000,
     status,
     title: `Session ${sessionId}`,
-    processingMs: 0,
-    lastOutputAt: null,
     startupModel: null,
-    tokenInput: null,
-    tokenOutput: null,
-    tokenCache: null,
-    providerSessionId: null,
-    originalSessionUnavailableReason: null,
-  };
+  });
 }

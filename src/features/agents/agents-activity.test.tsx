@@ -26,13 +26,20 @@ import {
   injectAgentSessionPrompt,
   deleteAgentSession,
   listAgentSessions,
-  openOriginalAgentSession,
   resumeAgentSession,
   setAgentSessionAttention,
   updateAgentSessionTitle,
-  type AgentSessionListItem,
 } from "./agent-session-commands";
-import { writeClipboardText } from "../../shared/commands/clipboard-commands";
+import { makeAgentSession } from "../../test/agent-session-fixture";
+import {
+  agentsActivityReviewSession as reviewSessionFixture,
+  agentsActivityRunningSession as runningSession,
+  deferred,
+  fileNode,
+  findSessionList,
+  flushMicrotasks,
+  getSessionRowByIssue,
+} from "./agents-activity-test-support";
 import * as composerDraftModule from "./composer/use-agent-composer";
 import {
   completeIssueFlow,
@@ -67,7 +74,6 @@ import {
   type WorkspaceCommitRecord,
   type WorkspaceChangedFile,
   type WorkspaceChangeKind,
-  type WorkspaceFileTreeNode,
 } from "./session-workspace/session-workspace-commands";
 import {
   readProjectWorktreeFile as readSharedProjectWorktreeFile,
@@ -257,9 +263,7 @@ vi.mock("../../shared/toast", () => ({
 }));
 
 const listAgentSessionsMock = vi.mocked(listAgentSessions);
-const openOriginalAgentSessionMock = vi.mocked(openOriginalAgentSession);
 const deleteAgentSessionMock = vi.mocked(deleteAgentSession);
-const writeClipboardTextMock = vi.mocked(writeClipboardText);
 const injectAgentSessionPromptMock = vi.mocked(injectAgentSessionPrompt);
 const resumeAgentSessionMock = vi.mocked(resumeAgentSession);
 const setAgentSessionAttentionMock = vi.mocked(setAgentSessionAttention);
@@ -289,52 +293,6 @@ const createTemporaryProjectTerminalMock = vi.mocked(
 );
 const toastSuccessMock = vi.mocked(toast.success);
 const toastErrorMock = vi.mocked(toast.error);
-
-function reviewSessionFixture(
-  overrides: Partial<AgentSessionListItem> = {},
-): AgentSessionListItem {
-  return {
-    sessionId: 502,
-    number: 502,
-    issueId: 22,
-    issueNumber: 22,
-    issueTitle: "Review issue",
-    issueStatus: "review",
-    title: null,
-    agentType: "codex",
-    displayMode: "json",
-    status: "running",
-    attention: "none",
-    lastActiveAt: 1_780_637_000_000,
-    startedAt: 1_780_637_000_000,
-    closedAt: null,
-    projectId: 1,
-    agentProfileId: 1,
-    agentProfileName: "Test Profile",
-    workflowSkillName: null,
-    canCompleteClean: false,
-    canCompleteAgentCommit: false,
-    isTurnRunning: false,
-    workspaceMode: "current_branch",
-    workingDir: "/tmp/repo",
-    workspacePath: null,
-    originBranch: null,
-    workspaceBranch: null,
-    worktreeOwner: "redwhisk",
-    logPath: "/tmp/session.log",
-    runtimeLogPath: null,
-    latestOutput: null,
-    processingMs: 0,
-    lastOutputAt: null,
-    startupModel: null,
-    tokenInput: null,
-    tokenOutput: null,
-    tokenCache: null,
-    providerSessionId: null,
-    originalSessionUnavailableReason: null,
-    ...overrides,
-  };
-}
 
 function dirtyPromptFlowResult(overrides: Record<string, unknown> = {}) {
   return {
@@ -411,73 +369,6 @@ function completedFlowResult(issueId: number, projectId = 1) {
   };
 }
 
-async function findSessionList() {
-  return screen.findByRole("list", { name: "Agent sessions" });
-}
-
-function getSessionRowByIssue(
-  sessionList: HTMLElement,
-  issueId: number,
-  issueTitle: string,
-) {
-  const row = within(sessionList)
-    .getAllByRole("button")
-    .find(
-      (button) =>
-        within(button).queryByText(issueTitle) !== null &&
-        within(button).queryByText(`#${issueId}`) !== null,
-    );
-
-  if (!row) {
-    throw new Error(`Unable to find session row for #${issueId} ${issueTitle}`);
-  }
-
-  return row;
-}
-
-function runningSession(sessionId: number, issueTitle = "Existing issue") {
-  return {
-    sessionId,
-    number: sessionId - 280,
-    projectId: 1,
-    issueId: sessionId - 281,
-    issueNumber: sessionId - 281,
-    issueTitle,
-    issueStatus: null,
-    agentProfileId: 1,
-    agentProfileName: "Test Profile",
-    workflowSkillName: null,
-    canCompleteClean: false,
-    canCompleteAgentCommit: false,
-    title: null,
-    agentType: "codex" as const,
-    displayMode: "json" as const,
-    status: "running" as const,
-    attention: "none" as const,
-    isTurnRunning: true,
-    workspaceMode: "current_branch" as const,
-    workingDir: "/tmp/repo",
-    workspacePath: null,
-    originBranch: null,
-    workspaceBranch: null,
-    worktreeOwner: "redwhisk" as const,
-    logPath: "/tmp/session.log",
-    runtimeLogPath: null,
-    latestOutput: null,
-    lastActiveAt: 1_780_637_000_000 + sessionId,
-    startedAt: 1_780_637_000_000,
-    closedAt: null,
-    processingMs: 0,
-    lastOutputAt: null,
-    startupModel: null,
-    tokenInput: null,
-    tokenOutput: null,
-    tokenCache: null,
-    providerSessionId: null,
-    originalSessionUnavailableReason: null,
-  };
-}
-
 function changedFile(
   filePath: string,
   kind: WorkspaceChangeKind,
@@ -528,36 +419,9 @@ function commitRecord(
   };
 }
 
-function fileNode(path: string): WorkspaceFileTreeNode {
-  return {
-    id: path,
-    name: getLastPathSegment(path),
-    path,
-    kind: "file",
-    isIgnored: false,
-  };
-}
-
 function getLastPathSegment(path: string): string {
   const segments = path.split("/");
   return segments[segments.length - 1] ?? path;
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason?: unknown) => void;
-  const promise = new Promise<T>((promiseResolve, promiseReject) => {
-    resolve = promiseResolve;
-    reject = promiseReject;
-  });
-
-  return { promise, reject, resolve };
-}
-
-async function flushMicrotasks() {
-  await act(async () => {
-    await Promise.resolve();
-  });
 }
 
 async function emitSessionListChanged(
@@ -600,10 +464,7 @@ describe("AgentsActivity", () => {
     eventMocks.listeners = [];
     eventMocks.unlisten.mockReset();
     listAgentSessionsMock.mockReset();
-    openOriginalAgentSessionMock.mockReset();
     deleteAgentSessionMock.mockReset();
-    writeClipboardTextMock.mockReset();
-    writeClipboardTextMock.mockResolvedValue(undefined);
     injectAgentSessionPromptMock.mockReset();
     resumeAgentSessionMock.mockReset();
     setAgentSessionAttentionMock.mockReset();
@@ -910,126 +771,56 @@ describe("AgentsActivity", () => {
   it("renders a flat session list, workspace and info pane for the selected session", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Running issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           latestOutput: "Running pnpm test -- --run agents-activity.test.tsx",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 401,
           number: 401,
           issueId: 22,
           issueNumber: 22,
           issueTitle: "Closed issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "closed",
-          attention: "none",
           lastActiveAt: 1_780_630_000_000,
           startedAt: 1_780_629_000_000,
           closedAt: 1_780_631_000_000,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -2024,46 +1815,22 @@ describe("AgentsActivity", () => {
   it("uses a full-height split layout for the session list and workspace", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -2143,170 +1910,71 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 301,
             number: 301,
             issueId: 20,
             issueNumber: 20,
             issueTitle: "First visible session",
-            issueStatus: "running",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_637_000_000,
             startedAt: 1_780_637_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
-          {
+          }),
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Second visible session",
-            issueStatus: "running",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 301,
             number: 301,
             issueId: 20,
             issueNumber: 20,
             issueTitle: "First visible session",
             issueStatus: "review",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_640_000_000,
             startedAt: 1_780_637_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
-          {
+          }),
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Second visible session",
-            issueStatus: "running",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
 
@@ -2333,86 +2001,36 @@ describe("AgentsActivity", () => {
   it("shows the issue id and active branch in the session card meta row", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 502,
           number: 502,
           issueId: 22,
           issueNumber: 22,
           issueTitle: "Current branch issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
-          originBranch: "main",
-          workspaceMode: "current_branch",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 503,
           number: 503,
           issueId: 23,
           issueNumber: 23,
           issueTitle: "Worktree issue",
           issueStatus: "review",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
-          originBranch: "main",
           workspaceBranch: "issue-23",
           workspaceMode: "worktree",
           lastActiveAt: 1_780_639_000_000,
           startedAt: 1_780_639_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workingDir: "/tmp/repo",
-          workspacePath: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -2435,46 +2053,21 @@ describe("AgentsActivity", () => {
   it("shows review running sessions as blue without a running spinner", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 501,
           number: 501,
           issueId: 24,
           issueNumber: 24,
           issueTitle: "Review waiting issue",
           issueStatus: "review",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -2498,46 +2091,20 @@ describe("AgentsActivity", () => {
   it("hides the running spinner when the structured turn has completed", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 502,
           number: 502,
           issueId: 25,
           issueNumber: 25,
           issueTitle: "In progress waiting issue",
-          issueStatus: "running",
-          isTurnRunning: false,
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -2561,46 +2128,21 @@ describe("AgentsActivity", () => {
   it("keeps the running spinner while the structured turn is active", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 503,
           number: 503,
           issueId: 26,
           issueNumber: 26,
           issueTitle: "Active turn issue",
-          issueStatus: "running",
           isTurnRunning: true,
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -2621,86 +2163,39 @@ describe("AgentsActivity", () => {
   it("renders agent type icons without visible text labels", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Blue agent issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 303,
           number: 303,
           issueId: 22,
           issueNumber: 22,
           issueTitle: "Orange agent issue",
-          title: null,
           agentType: "claude_code",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -2727,46 +2222,22 @@ describe("AgentsActivity", () => {
   it("renders the new-session entry on the agents session list header", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -2783,46 +2254,23 @@ describe("AgentsActivity", () => {
   it("shows standalone session header actions without issue status controls", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 701,
           number: 701,
           issueId: null,
           issueNumber: null,
           issueTitle: null,
           title: "Untitled Session",
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_500_000,
           startedAt: 1_780_638_500_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -2884,46 +2332,23 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 701,
             number: 701,
             issueId: null,
             issueNumber: null,
             issueTitle: null,
             title: "Untitled Session",
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_500_000,
             startedAt: 1_780_638_500_000,
-            closedAt: null,
-            projectId: 1,
             issueStatus: null,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValueOnce({
@@ -2991,90 +2416,44 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 701,
             number: 701,
             issueId: null,
             issueNumber: null,
             issueTitle: null,
             title: "Untitled Session",
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_500_000,
             startedAt: 1_780_638_500_000,
-            closedAt: null,
-            projectId: 1,
             issueStatus: null,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValue({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 701,
             number: 701,
             issueId: null,
             issueNumber: null,
             issueTitle: null,
             title: "Renamed Session",
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_600_000,
             startedAt: 1_780_638_500_000,
-            closedAt: null,
-            projectId: 1,
             issueStatus: null,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
 
@@ -3117,46 +2496,23 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 701,
           number: 701,
           issueId: null,
           issueNumber: null,
           issueTitle: null,
           title: "Untitled Session",
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_500_000,
           startedAt: 1_780_638_500_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -3186,247 +2542,104 @@ describe("AgentsActivity", () => {
   it("groups sessions by linked issue status without rendering backlog", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Running issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 303,
           number: 303,
           issueId: 25,
           issueNumber: 25,
           issueTitle: "Review issue",
           issueStatus: "review",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_636_000_000,
           startedAt: 1_780_636_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 401,
           number: 401,
           issueId: 22,
           issueNumber: 22,
           issueTitle: "Closed issue",
           issueStatus: "completed",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "closed",
-          attention: "none",
           lastActiveAt: 1_780_630_000_000,
           startedAt: 1_780_629_000_000,
           closedAt: 1_780_631_000_000,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 402,
           number: 402,
           issueId: 23,
           issueNumber: 23,
           issueTitle: "Crashed issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "crashed",
-          attention: "none",
           lastActiveAt: 1_780_632_000_000,
           startedAt: 1_780_631_000_000,
           closedAt: 1_780_633_000_000,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 403,
           number: 403,
           issueId: 24,
           issueNumber: 24,
           issueTitle: "Stopped issue",
           issueStatus: "review",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "stopped",
-          attention: "none",
           lastActiveAt: 1_780_634_000_000,
           startedAt: 1_780_633_000_000,
           closedAt: 1_780_635_000_000,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 404,
           number: 404,
           issueId: 26,
           issueNumber: 26,
           issueTitle: "Backlog issue",
           issueStatus: "backlog",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_635_000_000,
           startedAt: 1_780_635_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 405,
           number: 405,
           issueId: null,
@@ -3434,38 +2647,16 @@ describe("AgentsActivity", () => {
           issueTitle: null,
           issueStatus: null,
           title: "Finished scratch session",
-          agentType: "codex",
-          displayMode: "json",
           status: "closed",
-          attention: "none",
           lastActiveAt: 1_780_636_000_000,
           startedAt: 1_780_635_000_000,
           closedAt: 1_780_636_500_000,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -3501,86 +2692,38 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Running issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -3611,126 +2754,54 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Needs attention issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
           attention: "requested",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 303,
           number: 303,
           issueId: 22,
           issueNumber: 22,
           issueTitle: "Quiet issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 304,
           number: 304,
           issueId: 23,
           issueNumber: 23,
           issueTitle: "Selected issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_636_000_000,
           startedAt: 1_780_636_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -3772,46 +2843,24 @@ describe("AgentsActivity", () => {
   it("shows a gray output status dot for completed sessions", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 401,
           number: 401,
           issueId: 22,
           issueNumber: 22,
           issueTitle: "Closed issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "closed",
-          attention: "none",
           logPath: "/tmp/closed.log",
-          runtimeLogPath: null,
           lastActiveAt: 1_780_630_000_000,
           startedAt: 1_780_629_000_000,
           closedAt: 1_780_631_000_000,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -3831,46 +2880,23 @@ describe("AgentsActivity", () => {
   it("shows crashed status without exposing a header log opener", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 402,
           number: 402,
           issueId: 23,
           issueNumber: 23,
           issueTitle: "Crashed issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "crashed",
-          attention: "none",
           logPath: "/tmp/crashed.log",
-          runtimeLogPath: null,
           lastActiveAt: 1_780_632_000_000,
           startedAt: 1_780_631_000_000,
           closedAt: 1_780_633_000_000,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -3898,46 +2924,23 @@ describe("AgentsActivity", () => {
   it("shows stopped status without exposing a header log opener", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 403,
           number: 403,
           issueId: 24,
           issueNumber: 24,
           issueTitle: "Stopped issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "stopped",
-          attention: "none",
           logPath: "/tmp/stopped.log",
-          runtimeLogPath: null,
           lastActiveAt: 1_780_633_000_000,
           startedAt: 1_780_632_000_000,
           closedAt: 1_780_634_000_000,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -3967,170 +2970,74 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Polling issue",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             issueStatus: null,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
-          {
+          }),
+          makeAgentSession({
             sessionId: 303,
             number: 303,
             issueId: 22,
             issueNumber: 22,
             issueTitle: "Selected polling issue",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_637_000_000,
             startedAt: 1_780_637_000_000,
-            closedAt: null,
-            projectId: 1,
             issueStatus: null,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Polling issue",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
             attention: "requested",
             lastActiveAt: 1_780_638_000_500,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             issueStatus: null,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            isTurnRunning: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
-          {
+          }),
+          makeAgentSession({
             sessionId: 303,
             number: 303,
             issueId: 22,
             issueNumber: 22,
             issueTitle: "Selected polling issue",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_637_000_000,
             startedAt: 1_780_637_000_000,
-            closedAt: null,
-            projectId: 1,
             issueStatus: null,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
 
@@ -4160,86 +3067,38 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 303,
           number: 303,
           issueId: 22,
           issueNumber: 22,
           issueTitle: "Initially selected issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Viewed session issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -4273,90 +3132,42 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Viewed polling issue",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             issueStatus: null,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Viewed polling issue",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_002_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             issueStatus: null,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
 
@@ -4394,90 +3205,41 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
-            issueStatus: "running",
             isTurnRunning: true,
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
             issueStatus: "review",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_001_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
     markIssueReviewMock.mockResolvedValue({
@@ -4536,90 +3298,43 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
-            issueStatus: "running",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
             status: "closed",
-            attention: "none",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
             closedAt: 1_780_638_000_500,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            isTurnRunning: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
             issueStatus: "review",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
             status: "closed",
-            attention: "none",
             lastActiveAt: 1_780_638_001_000,
             startedAt: 1_780_638_000_000,
             closedAt: 1_780_638_000_500,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            isTurnRunning: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
     markIssueReviewMock.mockResolvedValue({
@@ -4674,90 +3389,40 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
-            issueStatus: "running",
-            isTurnRunning: false,
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
             issueStatus: "review",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_001_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
     markIssueReviewMock.mockResolvedValue({
@@ -4812,46 +3477,21 @@ describe("AgentsActivity", () => {
     const errorMessage = "只有运行中的 Issue 可以标记待验收。";
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Review candidate",
-          issueStatus: "running",
           isTurnRunning: true,
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
     markIssueReviewMock.mockRejectedValueOnce({
@@ -4879,46 +3519,21 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
-            issueStatus: "running",
             isTurnRunning: true,
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockRejectedValueOnce(new Error("refresh failed"));
@@ -4977,46 +3592,21 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
-            issueStatus: "running",
             isTurnRunning: true,
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockReturnValueOnce(eventRefreshResponse)
@@ -5070,46 +3660,21 @@ describe("AgentsActivity", () => {
     await act(async () => {
       resolveEventRefreshResponse?.({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
-            issueStatus: "running",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_637_999_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
     });
@@ -5128,90 +3693,41 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
-            issueStatus: "running",
             isTurnRunning: true,
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
             issueStatus: "review",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_001_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
     markIssueReviewMock.mockRejectedValue(new Error("already review"));
@@ -5239,7 +3755,7 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 501,
           number: 501,
           issueId: null,
@@ -5247,118 +3763,48 @@ describe("AgentsActivity", () => {
           issueTitle: null,
           issueStatus: null,
           title: "Temporary session",
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 502,
           number: 502,
           issueId: 22,
           issueNumber: 22,
           issueTitle: "Review issue",
           issueStatus: "review",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 503,
           number: 503,
           issueId: 23,
           issueNumber: 23,
           issueTitle: "Completed issue",
           issueStatus: "completed",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "closed",
-          attention: "none",
           lastActiveAt: 1_780_636_000_000,
           startedAt: 1_780_635_000_000,
           closedAt: 1_780_636_500_000,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -5403,86 +3849,37 @@ describe("AgentsActivity", () => {
   it("keeps the same review session selected with terminal mounted", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 502,
           number: 502,
           issueId: 22,
           issueNumber: 22,
           issueTitle: "Review issue",
           issueStatus: "review",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 503,
           number: 503,
           issueId: 23,
           issueNumber: 23,
           issueTitle: "Another running issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_636_000_000,
           startedAt: 1_780_636_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -5524,46 +3921,22 @@ describe("AgentsActivity", () => {
   it("shows the manual completion action on review header without placeholder follow-up actions", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 502,
           number: 502,
           issueId: 22,
           issueNumber: 22,
           issueTitle: "Review issue",
           issueStatus: "review",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -5929,90 +4302,43 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 502,
             number: 502,
             issueId: 22,
             issueNumber: 22,
             issueTitle: "Review issue",
             issueStatus: "review",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_637_000_000,
             startedAt: 1_780_637_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 502,
             number: 502,
             issueId: 22,
             issueNumber: 22,
             issueTitle: "Review issue",
             issueStatus: "completed",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
             status: "closed",
-            attention: "none",
             lastActiveAt: 1_780_639_000_000,
             startedAt: 1_780_637_000_000,
             closedAt: 1_780_639_000_000,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            isTurnRunning: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
 
@@ -6047,46 +4373,22 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 502,
             number: 502,
             issueId: 22,
             issueNumber: 22,
             issueTitle: "Review issue",
             issueStatus: "review",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_637_000_000,
             startedAt: 1_780_637_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockRejectedValueOnce(new Error("refresh failed"));
@@ -6113,90 +4415,42 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
-            issueStatus: "running",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Review candidate",
             issueStatus: "completed",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
             status: "closed",
-            attention: "none",
             lastActiveAt: 1_780_638_002_000,
             startedAt: 1_780_638_000_000,
             closedAt: 1_780_638_002_000,
-            projectId: 1,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            isTurnRunning: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
     completeIssueFlowMock.mockResolvedValueOnce({
@@ -6266,46 +4520,22 @@ describe("AgentsActivity", () => {
     });
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Review candidate",
-          issueStatus: "running",
           workspaceMode: "worktree",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -6379,46 +4609,22 @@ describe("AgentsActivity", () => {
     });
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Review candidate",
-          issueStatus: "running",
           workspaceMode: "worktree",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -6488,90 +4694,42 @@ describe("AgentsActivity", () => {
     listAgentSessionsMock
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Manual attention issue",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
             attention: "requested",
             lastActiveAt: 1_780_638_000_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             issueStatus: null,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            isTurnRunning: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       })
       .mockResolvedValueOnce({
         sessions: [
-          {
+          makeAgentSession({
             sessionId: 302,
             number: 302,
             issueId: 21,
             issueNumber: 21,
             issueTitle: "Manual attention issue",
-            title: null,
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
             lastActiveAt: 1_780_638_001_000,
             startedAt: 1_780_638_000_000,
-            closedAt: null,
-            projectId: 1,
             issueStatus: null,
             agentProfileId: 1,
             agentProfileName: "Test Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
             isTurnRunning: true,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
             originBranch: null,
             workspaceBranch: null,
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
             startupModel: null,
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
+          }),
         ],
       });
     setAgentSessionAttentionMock.mockResolvedValue({
@@ -6612,46 +4770,22 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Running issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -6672,46 +4806,22 @@ describe("AgentsActivity", () => {
   it("resizes the session list when dragging the separator", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Running issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -6732,86 +4842,38 @@ describe("AgentsActivity", () => {
   it("falls back to the first running session when no session is explicitly selected", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 302,
           number: 302,
           issueId: 21,
           issueNumber: 21,
           issueTitle: "Newest running issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Older running issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -6831,86 +4893,40 @@ describe("AgentsActivity", () => {
   it("falls back to the first completed session when no running session exists", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 402,
           number: 402,
           issueId: 23,
           issueNumber: 23,
           issueTitle: "Newest completed issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "closed",
-          attention: "none",
           lastActiveAt: 1_780_632_000_000,
           startedAt: 1_780_631_000_000,
           closedAt: 1_780_633_000_000,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
-        {
+        }),
+        makeAgentSession({
           sessionId: 401,
           number: 401,
           issueId: 22,
           issueNumber: 22,
           issueTitle: "Older completed issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "stopped",
-          attention: "none",
           lastActiveAt: 1_780_630_000_000,
           startedAt: 1_780_629_000_000,
           closedAt: 1_780_631_000_000,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -6930,46 +4946,23 @@ describe("AgentsActivity", () => {
   it("hides the info pane when the selected session has no linked issue", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 501,
           number: 501,
           issueId: null,
           issueNumber: null,
           issueTitle: null,
           title: "Temporary session",
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_638_000_000,
           startedAt: 1_780_638_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -6994,46 +4987,24 @@ describe("AgentsActivity", () => {
   it("keeps completed standalone sessions isolated from linked issue UI", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 601,
           number: 601,
           issueId: null,
           issueNumber: null,
           issueTitle: null,
           title: "Finished scratch session",
-          agentType: "codex",
-          displayMode: "json",
           status: "closed",
-          attention: "none",
           lastActiveAt: 1_780_639_000_000,
           startedAt: 1_780_638_000_000,
           closedAt: 1_780_640_000_000,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -7058,46 +5029,22 @@ describe("AgentsActivity", () => {
   it("shows linked issue details in the session header without an inspector pane", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -7120,46 +5067,24 @@ describe("AgentsActivity", () => {
   it("keeps abnormal linked sessions on the terminal without a header log opener", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "stopped",
-          attention: "none",
           logPath: "/tmp/stopped.log",
-          runtimeLogPath: null,
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
           closedAt: 1_780_638_000_000,
-          projectId: 1,
           issueStatus: null,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -7178,46 +5103,21 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -7269,46 +5169,21 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -7341,46 +5216,21 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -7411,46 +5261,21 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -7522,46 +5347,21 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -7679,46 +5479,21 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -7741,46 +5516,24 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           workspaceMode: "worktree",
           workingDir: "/tmp/worktrees/issue-20-redwhisk",
           workspacePath: "/tmp/worktrees/issue-20-redwhisk",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -7829,46 +5582,22 @@ describe("AgentsActivity", () => {
       });
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           workingDir: "/tmp/redwhisk",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -7966,46 +5695,22 @@ describe("AgentsActivity", () => {
     });
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           workingDir: "/tmp/redwhisk",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -8032,46 +5737,22 @@ describe("AgentsActivity", () => {
     const user = userEvent.setup();
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 301,
           number: 301,
           issueId: 20,
           issueNumber: 20,
           issueTitle: "Existing issue",
-          issueStatus: "running",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
-          status: "running",
-          attention: "none",
           workingDir: "/tmp/redwhisk",
           lastActiveAt: 1_780_637_000_000,
           startedAt: 1_780_637_000_000,
-          closedAt: null,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
           isTurnRunning: true,
-          workspaceMode: "current_branch",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -8095,46 +5776,24 @@ describe("AgentsActivity", () => {
   it("omits completed issue summary actions from the session header", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 601,
           number: 601,
           issueId: 23,
           issueNumber: 23,
           issueTitle: "Newest completed issue",
           issueStatus: "completed",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "closed",
-          attention: "none",
           logPath: "/tmp/completed.log",
-          runtimeLogPath: null,
           lastActiveAt: 1_780_639_000_000,
           startedAt: 1_780_638_000_000,
           closedAt: 1_780_639_000_000,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -8157,46 +5816,23 @@ describe("AgentsActivity", () => {
   it("omits the completed header log opener when the log path is missing", async () => {
     listAgentSessionsMock.mockResolvedValue({
       sessions: [
-        {
+        makeAgentSession({
           sessionId: 601,
           number: 601,
           issueId: 23,
           issueNumber: 23,
           issueTitle: "Newest completed issue",
           issueStatus: "completed",
-          title: null,
-          agentType: "codex",
-          displayMode: "json",
           status: "closed",
-          attention: "none",
-          logPath: "/tmp/session.log",
-          runtimeLogPath: null,
           lastActiveAt: 1_780_639_000_000,
           startedAt: 1_780_638_000_000,
           closedAt: 1_780_639_000_000,
-          projectId: 1,
           agentProfileId: 1,
           agentProfileName: "Test Profile",
-          workflowSkillName: null,
-          canCompleteClean: false,
-          canCompleteAgentCommit: false,
-          isTurnRunning: false,
-          workspaceMode: "current_branch",
-          workingDir: "/tmp/repo",
-          workspacePath: null,
           originBranch: null,
           workspaceBranch: null,
-          worktreeOwner: "redwhisk",
-          latestOutput: null,
-          processingMs: 0,
-          lastOutputAt: null,
           startupModel: null,
-          tokenInput: null,
-          tokenOutput: null,
-          tokenCache: null,
-          providerSessionId: null,
-          originalSessionUnavailableReason: null,
-        },
+        }),
       ],
     });
 
@@ -8330,925 +5966,5 @@ describe("AgentsActivity", () => {
     await flushMicrotasks();
 
     expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
-  });
-
-  describe("standalone session AC-21~AC-23", () => {
-    it("opens standalone session side panel on Session tab without calling listIssues and resets to Session tab on switch", async () => {
-      const user = userEvent.setup();
-      listAgentSessionsMock.mockResolvedValue({
-        sessions: [
-          {
-            sessionId: 801,
-            number: 1,
-            issueId: null,
-            issueNumber: null,
-            issueTitle: null,
-            title: "Standalone One",
-            agentType: "codex",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
-            lastActiveAt: 1_780_638_600_000,
-            startedAt: 1_780_638_500_000,
-            closedAt: null,
-            projectId: 1,
-            issueStatus: null,
-            agentProfileId: 1,
-            agentProfileName: "Codex Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            isTurnRunning: false,
-            workspaceMode: "current_branch",
-            workingDir: "/tmp/repo",
-            workspacePath: null,
-            originBranch: "main",
-            workspaceBranch: "main",
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session-801.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
-            startupModel: "gpt-5",
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
-          {
-            sessionId: 802,
-            number: 2,
-            issueId: null,
-            issueNumber: null,
-            issueTitle: null,
-            title: "Standalone Two",
-            agentType: "opencode",
-            displayMode: "json",
-            status: "running",
-            attention: "none",
-            lastActiveAt: 1_780_638_550_000,
-            startedAt: 1_780_638_450_000,
-            closedAt: null,
-            projectId: 1,
-            issueStatus: null,
-            agentProfileId: 2,
-            agentProfileName: "OpenCode Profile",
-            workflowSkillName: null,
-            canCompleteClean: false,
-            canCompleteAgentCommit: false,
-            isTurnRunning: false,
-            workspaceMode: "worktree",
-            workingDir: "/tmp/repo",
-            workspacePath: "/tmp/repo/.worktrees/session-2",
-            originBranch: "main",
-            workspaceBranch: "session-2-repo",
-            worktreeOwner: "redwhisk",
-            logPath: "/tmp/session-802.log",
-            runtimeLogPath: null,
-            latestOutput: null,
-            processingMs: 0,
-            lastOutputAt: null,
-            startupModel: "opencode/big-pickle",
-            tokenInput: null,
-            tokenOutput: null,
-            tokenCache: null,
-            providerSessionId: null,
-            originalSessionUnavailableReason: null,
-          },
-        ],
-      });
-
-      render(<AgentsActivity activeSessionId={801} projectId={1} />);
-
-      await screen.findByRole("heading", { level: 3, name: "Standalone One" });
-      await user.click(
-        screen.getByRole("button", { name: "Open session side panel" }),
-      );
-
-      const panel = await screen.findByRole("complementary", {
-        name: "Session side panel",
-      });
-      const tabs = within(panel).getAllByRole("tab");
-      expect(tabs.map((tab) => tab.textContent)).toEqual([
-        "Session",
-        "Changes",
-        "Files",
-      ]);
-      expect(tabs[0]).toHaveAttribute("aria-selected", "true");
-      expect(listIssuesMock).not.toHaveBeenCalled();
-      expect(
-        within(panel).queryByRole("heading", { name: "Issue info" }),
-      ).not.toBeInTheDocument();
-      expect(
-        within(panel).getByRole("heading", { name: "Run parameters" }),
-      ).toBeInTheDocument();
-      expect(
-        within(panel).getByRole("heading", { name: "Session info" }),
-      ).toBeInTheDocument();
-
-      await user.click(within(panel).getByRole("tab", { name: "Changes" }));
-      expect(
-        within(panel).getByRole("tab", { name: "Changes" }),
-      ).toHaveAttribute("aria-selected", "true");
-
-      await user.click(screen.getByRole("button", { name: /Standalone Two/ }));
-      expect(
-        within(panel).getByRole("tab", { name: "Session" }),
-      ).toHaveAttribute("aria-selected", "true");
-    });
-
-    it("edits standalone session title inline by clicking header title directly", async () => {
-      const user = userEvent.setup();
-      listAgentSessionsMock
-        .mockResolvedValueOnce({
-          sessions: [
-            {
-              sessionId: 803,
-              number: 3,
-              issueId: null,
-              issueNumber: null,
-              issueTitle: null,
-              title: "Click To Rename",
-              agentType: "codex",
-              displayMode: "json",
-              status: "running",
-              attention: "none",
-              lastActiveAt: 1_780_638_600_000,
-              startedAt: 1_780_638_500_000,
-              closedAt: null,
-              projectId: 1,
-              issueStatus: null,
-              agentProfileId: 1,
-              agentProfileName: "Codex Profile",
-              workflowSkillName: null,
-              canCompleteClean: false,
-              canCompleteAgentCommit: false,
-              isTurnRunning: false,
-              workspaceMode: "current_branch",
-              workingDir: "/tmp/repo",
-              workspacePath: null,
-              originBranch: null,
-              workspaceBranch: null,
-              worktreeOwner: "redwhisk",
-              logPath: "/tmp/session-803.log",
-              runtimeLogPath: null,
-              latestOutput: null,
-              processingMs: 0,
-              lastOutputAt: null,
-              startupModel: null,
-              tokenInput: null,
-              tokenOutput: null,
-              tokenCache: null,
-              providerSessionId: null,
-              originalSessionUnavailableReason: null,
-            },
-          ],
-        })
-        .mockResolvedValue({
-          sessions: [
-            {
-              sessionId: 803,
-              number: 3,
-              issueId: null,
-              issueNumber: null,
-              issueTitle: null,
-              title: "Renamed Directly",
-              agentType: "codex",
-              displayMode: "json",
-              status: "running",
-              attention: "none",
-              lastActiveAt: 1_780_638_700_000,
-              startedAt: 1_780_638_500_000,
-              closedAt: null,
-              projectId: 1,
-              issueStatus: null,
-              agentProfileId: 1,
-              agentProfileName: "Codex Profile",
-              workflowSkillName: null,
-              canCompleteClean: false,
-              canCompleteAgentCommit: false,
-              isTurnRunning: false,
-              workspaceMode: "current_branch",
-              workingDir: "/tmp/repo",
-              workspacePath: null,
-              originBranch: null,
-              workspaceBranch: null,
-              worktreeOwner: "redwhisk",
-              logPath: "/tmp/session-803.log",
-              runtimeLogPath: null,
-              latestOutput: null,
-              processingMs: 0,
-              lastOutputAt: null,
-              startupModel: null,
-              tokenInput: null,
-              tokenOutput: null,
-              tokenCache: null,
-              providerSessionId: null,
-              originalSessionUnavailableReason: null,
-            },
-          ],
-        });
-
-      render(<AgentsActivity activeSessionId={803} projectId={1} />);
-
-      const editButton = await screen.findByRole("button", {
-        name: "Edit session title",
-      });
-      await user.click(editButton);
-
-      const input = screen.getByRole("textbox", { name: "Session title" });
-      await user.clear(input);
-      await user.type(input, "Renamed Directly{Enter}");
-
-      await waitFor(() => {
-        expect(updateAgentSessionTitleMock).toHaveBeenCalledWith({
-          projectId: 1,
-          sessionId: 803,
-          title: "Renamed Directly",
-        });
-      });
-      expect(
-        await screen.findByRole("heading", {
-          level: 3,
-          name: "Renamed Directly",
-        }),
-      ).toBeInTheDocument();
-    });
-
-    it("shows default-checked worktree cleanup checkbox for managed worktree delete and respects unchecked / external", async () => {
-      const user = userEvent.setup();
-      const worktreeSession = {
-        sessionId: 804,
-        number: 4,
-        issueId: null,
-        issueNumber: null,
-        issueTitle: null,
-        title: "Managed Worktree",
-        agentType: "codex" as const,
-        displayMode: "json" as const,
-        status: "running" as const,
-        attention: "none" as const,
-        lastActiveAt: 1_780_638_600_000,
-        startedAt: 1_780_638_500_000,
-        closedAt: null,
-        projectId: 1,
-        issueStatus: null,
-        agentProfileId: 1,
-        agentProfileName: "Codex Profile",
-        workflowSkillName: null,
-        canCompleteClean: false,
-        canCompleteAgentCommit: false,
-        isTurnRunning: false,
-        workspaceMode: "worktree" as const,
-        workingDir: "/tmp/repo",
-        workspacePath: "/tmp/repo/.worktrees/session-4-repo",
-        originBranch: "main",
-        workspaceBranch: "session-4-repo",
-        worktreeOwner: "redwhisk" as const,
-        logPath: "/tmp/session-804.log",
-        runtimeLogPath: null,
-        latestOutput: null,
-        processingMs: 0,
-        lastOutputAt: null,
-        startupModel: null,
-        tokenInput: null,
-        tokenOutput: null,
-        tokenCache: null,
-        providerSessionId: null,
-        originalSessionUnavailableReason: null,
-      };
-      const externalWorktreeSession = {
-        ...worktreeSession,
-        sessionId: 805,
-        number: 5,
-        title: "External Worktree",
-        worktreeOwner: "external" as const,
-      };
-
-      listAgentSessionsMock
-        .mockResolvedValueOnce({
-          sessions: [worktreeSession, externalWorktreeSession],
-        })
-        .mockResolvedValueOnce({
-          sessions: [worktreeSession, externalWorktreeSession],
-        })
-        .mockResolvedValue({
-          sessions: [externalWorktreeSession],
-        });
-
-      render(<AgentsActivity activeSessionId={804} projectId={1} />);
-
-      // 1. 取消勾选后确认 → deleteWorktree: false
-      await user.click(
-        await screen.findByRole("button", { name: "More session actions" }),
-      );
-      await user.click(
-        await screen.findByRole("menuitem", { name: "Delete session" }),
-      );
-      const checkbox = screen.getByRole("checkbox", {
-        name: "Also delete associated worktree and working branch",
-      });
-      expect(checkbox).toBeChecked();
-      await user.click(checkbox);
-      expect(checkbox).not.toBeChecked();
-      await user.click(screen.getByRole("button", { name: "Confirm" }));
-
-      await waitFor(() => {
-        expect(deleteAgentSessionMock).toHaveBeenCalledWith({
-          projectId: 1,
-          sessionId: 804,
-          deleteWorktree: false,
-        });
-      });
-
-      // 2. 再次打开删除确认框 → 默认重新勾选 → 直接确认传 deleteWorktree: true
-      deleteAgentSessionMock.mockClear();
-      await user.click(
-        await screen.findByRole("button", { name: "More session actions" }),
-      );
-      await user.click(
-        await screen.findByRole("menuitem", { name: "Delete session" }),
-      );
-      const checkboxAgain = screen.getByRole("checkbox", {
-        name: "Also delete associated worktree and working branch",
-      });
-      expect(checkboxAgain).toBeChecked();
-      await user.click(screen.getByRole("button", { name: "Confirm" }));
-
-      await waitFor(() => {
-        expect(deleteAgentSessionMock).toHaveBeenCalledWith({
-          projectId: 1,
-          sessionId: 804,
-          deleteWorktree: true,
-        });
-      });
-
-      // 3. external worktree 不显示复选框，确认传 deleteWorktree: false
-      deleteAgentSessionMock.mockClear();
-      await screen.findByRole("heading", {
-        level: 3,
-        name: "External Worktree",
-      });
-      await user.click(
-        screen.getByRole("button", { name: "More session actions" }),
-      );
-      await user.click(
-        await screen.findByRole("menuitem", { name: "Delete session" }),
-      );
-      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-      await user.click(screen.getByRole("button", { name: "Confirm" }));
-      await waitFor(() => {
-        expect(deleteAgentSessionMock).toHaveBeenCalledWith({
-          projectId: 1,
-          sessionId: 805,
-          deleteWorktree: false,
-        });
-      });
-    });
-  });
-
-  describe("keep-alive 可见性与外部 activeSessionId 同步", () => {
-    it("省略 isActivityVisible 时默认可见；为 false 时暂停工作区轮询并将会话置为非活跃，恢复后同步新 activeSessionId", async () => {
-      clearSessionReturnState(1);
-      vi.useFakeTimers();
-      getProjectWorktreeChangesMock.mockResolvedValue({
-        signature: "changes",
-        files: [],
-      });
-      getProjectWorktreeFileTreeMock.mockResolvedValue({
-        signature: "tree",
-        nodes: [],
-      });
-      listAgentSessionsMock.mockResolvedValue({
-        sessions: [
-          {
-            ...runningSession(301, "Session One"),
-            displayMode: "tui",
-            agentType: "claude",
-            issueStatus: "running",
-          },
-          {
-            ...runningSession(302, "Session Two"),
-            displayMode: "tui",
-            agentType: "codex",
-            issueStatus: "running",
-          },
-        ],
-      });
-
-      const { rerender } = render(
-        <AgentsActivity activeSessionId={301} projectId={1} />,
-      );
-      await flushMicrotasks();
-
-      const tuiView301 = screen
-        .getAllByTestId("agent-tui-session-view")
-        .find((el) => el.getAttribute("data-session-id") === "301");
-      expect(tuiView301).toBeDefined();
-      expect(tuiView301).toHaveAttribute("data-active", "true");
-      expect(tuiView301).toHaveAttribute("data-agent-type", "claude");
-
-      // 打开右侧栏并切到 Changes 标签，触发变更轮询（默认 isActivityVisible=true）
-      fireEvent.click(screen.getByLabelText("Open session side panel"));
-      fireEvent.click(screen.getByRole("tab", { name: "Changes" }));
-      await flushMicrotasks();
-      expect(getProjectWorktreeChangesMock).toHaveBeenCalled();
-
-      // 切离 Agents 页面：isActivityVisible=false 暂停侧栏轮询并使终端视图进入非活跃
-      getProjectWorktreeChangesMock.mockClear();
-      rerender(
-        <AgentsActivity
-          activeSessionId={301}
-          isActivityVisible={false}
-          projectId={1}
-        />,
-      );
-      await flushMicrotasks();
-
-      expect(tuiView301).toHaveAttribute("data-active", "false");
-      expect(tuiView301?.closest(".session-workspace-host")).toHaveAttribute(
-        "hidden",
-      );
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(6_000);
-      });
-      await flushMicrotasks();
-      expect(getProjectWorktreeChangesMock).not.toHaveBeenCalled();
-
-      // 切回页面并传入外部新 activeSessionId=302：常驻实例同步切换到 302 且恢复轮询
-      rerender(
-        <AgentsActivity
-          activeSessionId={302}
-          isActivityVisible
-          projectId={1}
-        />,
-      );
-      await flushMicrotasks();
-
-      const tuiView302 = screen
-        .getAllByTestId("agent-tui-session-view")
-        .find((el) => el.getAttribute("data-session-id") === "302");
-      expect(tuiView302).toBeDefined();
-      expect(tuiView302).toHaveAttribute("data-active", "true");
-      expect(tuiView301).toHaveAttribute("data-active", "false");
-      expect(getProjectWorktreeChangesMock).toHaveBeenCalled();
-    });
-
-    it("未传 onSelectSession 时本地切换 session 不会在相同 activeSessionId 重渲染后被覆盖", async () => {
-      clearSessionReturnState(1);
-      listAgentSessionsMock.mockResolvedValue({
-        sessions: [
-          runningSession(301, "Session One"),
-          runningSession(302, "Session Two"),
-        ],
-      });
-
-      const { rerender } = render(
-        <AgentsActivity activeSessionId={301} projectId={1} />,
-      );
-
-      const sessionList = await findSessionList();
-      const row302 = getSessionRowByIssue(sessionList, 21, "Session Two");
-      fireEvent.click(row302);
-
-      expect(
-        await screen.findByRole("heading", {
-          level: 3,
-          name: "#21 Session Two",
-        }),
-      ).toBeInTheDocument();
-
-      // 相同 activeSessionId 重渲染（例如切换 isActivityVisible）不能回退本地选择
-      rerender(
-        <AgentsActivity
-          activeSessionId={301}
-          isActivityVisible={false}
-          projectId={1}
-        />,
-      );
-      rerender(
-        <AgentsActivity
-          activeSessionId={301}
-          isActivityVisible
-          projectId={1}
-        />,
-      );
-
-      expect(
-        screen.getByRole("heading", { level: 3, name: "#21 Session Two" }),
-      ).toBeInTheDocument();
-    });
-
-    it("右侧栏关闭且打开工作区文件 Tab 时，isActivityVisible=false 暂停 statProjectWorktreeFile 轮询并在恢复后重新探测", async () => {
-      clearSessionReturnState(1);
-      vi.useFakeTimers();
-      getProjectWorktreeChangesMock.mockResolvedValue({
-        signature: "changes",
-        files: [],
-      });
-      getProjectWorktreeFileTreeMock.mockResolvedValue({
-        signature: "tree",
-        nodes: [
-          {
-            id: "src",
-            name: "src",
-            path: "src",
-            kind: "directory",
-            isIgnored: false,
-            children: [fileNode("src/file.ts")],
-          },
-        ],
-      });
-      let currentFile = {
-        filePath: "src/file.ts",
-        language: "typescript",
-        content: "export const value = 1;",
-        modifiedAt: 1,
-        sizeBytes: 23,
-        isBinary: false,
-        isTooLarge: false,
-        previewKind: null,
-        previewBytesBase64: "",
-      };
-      readProjectWorktreeFileMock.mockImplementation(async () => currentFile);
-      statProjectWorktreeFileMock.mockImplementation(async ({ filePath }) => ({
-        filePath,
-        sizeBytes: currentFile.sizeBytes,
-        modifiedAt: currentFile.modifiedAt,
-      }));
-      listAgentSessionsMock.mockResolvedValue({
-        sessions: [runningSession(301)],
-      });
-
-      const { rerender } = render(
-        <AgentsActivity activeSessionId={301} projectId={1} />,
-      );
-      await flushMicrotasks();
-
-      fireEvent.click(screen.getByLabelText("Open session side panel"));
-      fireEvent.click(screen.getByRole("tab", { name: "Files" }));
-      await flushMicrotasks();
-      fireEvent.click(screen.getByRole("button", { name: /src/ }));
-      await flushMicrotasks();
-      fireEvent.click(screen.getByRole("button", { name: /file.ts/ }));
-      await flushMicrotasks();
-
-      expect(screen.getByTestId("monaco-editor")).toHaveAttribute(
-        "data-value",
-        "export const value = 1;",
-      );
-
-      // 关闭右侧栏后仅保留主区文件 Tab，默认 isActivityVisible 下按 3 秒轮询。
-      const sidePanelToggle = screen.getByLabelText("Open session side panel");
-      expect(sidePanelToggle).toHaveAttribute("aria-pressed", "true");
-      fireEvent.click(sidePanelToggle);
-      await flushMicrotasks();
-      expect(sidePanelToggle).toHaveAttribute("aria-pressed", "false");
-      statProjectWorktreeFileMock.mockClear();
-
-      currentFile = {
-        ...currentFile,
-        content: "export const value = 2;",
-        modifiedAt: 2,
-        sizeBytes: 23,
-      };
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(3_000);
-      });
-      await flushMicrotasks();
-
-      expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
-        projectId: 1,
-        sessionId: 301,
-        filePath: "src/file.ts",
-      });
-      expect(screen.getByTestId("monaco-editor")).toHaveAttribute(
-        "data-value",
-        "export const value = 2;",
-      );
-
-      // 切离 Agents 页面：isActivityVisible=false 通过 isWorkspaceVisible 暂停文件探测。
-      statProjectWorktreeFileMock.mockClear();
-      rerender(
-        <AgentsActivity
-          activeSessionId={301}
-          isActivityVisible={false}
-          projectId={1}
-        />,
-      );
-      await flushMicrotasks();
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(4_000);
-      });
-      await flushMicrotasks();
-      expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
-
-      // 切回 Agents 页面：恢复 isActivityVisible={true} 后重新触发文件探测。
-      currentFile = {
-        ...currentFile,
-        content: "export const value = 3;",
-        modifiedAt: 3,
-        sizeBytes: 23,
-      };
-      rerender(
-        <AgentsActivity
-          activeSessionId={301}
-          isActivityVisible={true}
-          projectId={1}
-        />,
-      );
-      await flushMicrotasks();
-
-      expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
-        projectId: 1,
-        sessionId: 301,
-        filePath: "src/file.ts",
-      });
-      expect(screen.getByTestId("monaco-editor")).toHaveAttribute(
-        "data-value",
-        "export const value = 3;",
-      );
-    });
-  });
-
-  describe("Session info ID copy and open original session tab", () => {
-    function completedSessionFixture(
-      overrides: Partial<AgentSessionListItem> = {},
-    ): AgentSessionListItem {
-      return {
-        ...runningSession(301, "Existing issue"),
-        issueStatus: "completed",
-        status: "closed",
-        isTurnRunning: false,
-        closedAt: 1_780_639_000_000,
-        providerSessionId: "codex-thread-99",
-        originalSessionUnavailableReason: null,
-        ...overrides,
-      };
-    }
-
-    it("copies Agent session ID via writeClipboardText and opens, refocuses, closes, and reopens original session terminal tab while preserving archive view", async () => {
-      clearSessionReturnState(1);
-      const user = userEvent.setup();
-      listAgentSessionsMock.mockResolvedValue({
-        sessions: [completedSessionFixture()],
-      });
-      openOriginalAgentSessionMock
-        .mockResolvedValueOnce({
-          terminalSessionId: -91,
-          name: "Codex",
-          workingDir: "/tmp/repo",
-          launchCommand: "codex resume codex-thread-99",
-          usedFallbackDir: false,
-        })
-        .mockResolvedValueOnce({
-          terminalSessionId: -92,
-          name: "Codex",
-          workingDir: "/tmp/repo",
-          launchCommand: "codex resume codex-thread-99",
-          usedFallbackDir: false,
-        });
-
-      render(<AgentsActivity activeSessionId={301} projectId={1} />);
-
-      await screen.findByRole("heading", { name: "#20 Existing issue" });
-      const archivePane = screen
-        .getByLabelText("Completed issue archive")
-        .closest(".session-workspace-tabs__pane");
-      expect(archivePane).not.toHaveAttribute("hidden");
-
-      await user.click(
-        screen.getByRole("button", { name: "Open session side panel" }),
-      );
-      const panel = await screen.findByRole("complementary", {
-        name: "Session side panel",
-      });
-      await within(panel).findByText("Existing description");
-
-      expect(within(panel).getByText("Agent session ID")).toBeInTheDocument();
-      expect(within(panel).getByText("codex-thread-99")).toBeInTheDocument();
-      await user.click(
-        within(panel).getByRole("button", { name: "Copy Agent session ID" }),
-      );
-      expect(writeClipboardTextMock).toHaveBeenCalledWith("codex-thread-99");
-      expect(within(panel).getByText("Copied")).toBeInTheDocument();
-
-      await user.click(
-        within(panel).getByRole("button", { name: "Open original session" }),
-      );
-
-      await waitFor(() => {
-        expect(openOriginalAgentSessionMock).toHaveBeenCalledTimes(1);
-        expect(openOriginalAgentSessionMock).toHaveBeenCalledWith({
-          projectId: 1,
-          sessionId: 301,
-        });
-      });
-
-      const originalTab = await screen.findByRole("tab", {
-        name: "Codex · Original session",
-      });
-      expect(originalTab).toHaveAttribute("aria-selected", "true");
-      expect(
-        screen.getByTestId("inline-project-terminal:1:-91"),
-      ).toBeInTheDocument();
-
-      // 原「会话」归档 Tab 仍保留在 DOM（仅 hidden 隐藏，未卸载或覆盖）
-      const sessionTab = screen.getByRole("tab", { name: "Session" });
-      expect(sessionTab).toBeInTheDocument();
-      expect(archivePane).toBeInTheDocument();
-      expect(archivePane).toHaveAttribute("hidden");
-
-      // 切回「会话」归档 Tab 后再次点击「打开原始会话」，直接聚焦既有 Tab，不重发请求
-      await user.click(sessionTab);
-      expect(sessionTab).toHaveAttribute("aria-selected", "true");
-      expect(archivePane).not.toHaveAttribute("hidden");
-
-      await user.click(
-        within(panel).getByRole("button", { name: "Open original session" }),
-      );
-      expect(openOriginalAgentSessionMock).toHaveBeenCalledTimes(1);
-      expect(originalTab).toHaveAttribute("aria-selected", "true");
-      expect(archivePane).toHaveAttribute("hidden");
-
-      // 关闭该终端 Tab 调用 closeProjectTerminal，关闭后再次点击可重新拉起
-      await user.click(
-        screen.getByRole("button", { name: "Close Codex · Original session" }),
-      );
-      await waitFor(() => {
-        expect(closeProjectTerminalMock).toHaveBeenCalledWith({
-          projectId: 1,
-          sessionId: -91,
-        });
-      });
-      await waitFor(() => {
-        expect(
-          screen.queryByRole("tab", { name: "Codex · Original session" }),
-        ).not.toBeInTheDocument();
-      });
-      expect(sessionTab).toHaveAttribute("aria-selected", "true");
-      expect(archivePane).not.toHaveAttribute("hidden");
-
-      await user.click(
-        within(panel).getByRole("button", { name: "Open original session" }),
-      );
-      await waitFor(() => {
-        expect(openOriginalAgentSessionMock).toHaveBeenCalledTimes(2);
-      });
-      expect(
-        await screen.findByTestId("inline-project-terminal:1:-92"),
-      ).toBeInTheDocument();
-    });
-
-    it("disables Open original session button while request is pending and avoids duplicate calls", async () => {
-      clearSessionReturnState(1);
-      const user = userEvent.setup();
-      const pending =
-        deferred<Awaited<ReturnType<typeof openOriginalAgentSession>>>();
-      openOriginalAgentSessionMock.mockReturnValueOnce(pending.promise);
-      listAgentSessionsMock.mockResolvedValue({
-        sessions: [completedSessionFixture()],
-      });
-
-      render(<AgentsActivity activeSessionId={301} projectId={1} />);
-      await screen.findByRole("heading", { name: "#20 Existing issue" });
-
-      await user.click(
-        screen.getByRole("button", { name: "Open session side panel" }),
-      );
-      const panel = await screen.findByRole("complementary", {
-        name: "Session side panel",
-      });
-      await within(panel).findByText("Existing description");
-
-      const openButton = within(panel).getByRole("button", {
-        name: "Open original session",
-      });
-      await user.click(openButton);
-
-      expect(openOriginalAgentSessionMock).toHaveBeenCalledTimes(1);
-      expect(openButton).toBeDisabled();
-
-      pending.resolve({
-        terminalSessionId: -93,
-        name: "Codex",
-        workingDir: "/tmp/repo",
-        launchCommand: "codex resume codex-thread-99",
-        usedFallbackDir: false,
-      });
-
-      expect(
-        await screen.findByRole("tab", { name: "Codex · Original session" }),
-      ).toBeInTheDocument();
-      expect(openButton).toBeEnabled();
-    });
-
-    it("shows AlertDialog without inserting an empty tab when openOriginalAgentSession rejects", async () => {
-      clearSessionReturnState(1);
-      const user = userEvent.setup();
-      openOriginalAgentSessionMock.mockRejectedValueOnce(
-        new Error("Original workspace directory is missing."),
-      );
-      listAgentSessionsMock.mockResolvedValue({
-        sessions: [completedSessionFixture()],
-      });
-
-      render(<AgentsActivity activeSessionId={301} projectId={1} />);
-      await screen.findByRole("heading", { name: "#20 Existing issue" });
-
-      await user.click(
-        screen.getByRole("button", { name: "Open session side panel" }),
-      );
-      const panel = await screen.findByRole("complementary", {
-        name: "Session side panel",
-      });
-      await within(panel).findByText("Existing description");
-
-      await user.click(
-        within(panel).getByRole("button", { name: "Open original session" }),
-      );
-
-      const alertDialog = await screen.findByRole("dialog", {
-        name: "Original workspace directory is missing.",
-      });
-      expect(
-        alertDialog.querySelector('[data-slot="alert-dialog-icon"]'),
-      ).toHaveAttribute("data-type", "error");
-      expect(
-        within(alertDialog).getByText(
-          "Original workspace directory is missing.",
-        ),
-      ).toBeInTheDocument();
-
-      await user.click(within(alertDialog).getByRole("button", { name: "OK" }));
-      await waitFor(() => {
-        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      });
-
-      expect(
-        screen.queryByRole("tab", { name: /Original session/ }),
-      ).not.toBeInTheDocument();
-      expect(screen.getByRole("tab", { name: "Session" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
-      expect(
-        screen.getByLabelText("Completed issue archive"),
-      ).toBeInTheDocument();
-    });
-
-    it("hides Open original session for running session and shows disabled hint when completed session is unavailable", async () => {
-      clearSessionReturnState(1);
-      const user = userEvent.setup();
-      listAgentSessionsMock.mockResolvedValue({
-        sessions: [
-          runningSession(301, "Existing issue"),
-          completedSessionFixture({
-            sessionId: 302,
-            number: 21,
-            issueId: 21,
-            issueNumber: 21,
-            issueTitle: "Running issue",
-            agentType: "grok",
-            providerSessionId: "grok-1",
-            originalSessionUnavailableReason:
-              "workspace_missing_unsupported_agent",
-          }),
-        ],
-      });
-
-      render(<AgentsActivity activeSessionId={301} projectId={1} />);
-      await screen.findByRole("heading", { name: "#20 Existing issue" });
-
-      await user.click(
-        screen.getByRole("button", { name: "Open session side panel" }),
-      );
-      const panel = await screen.findByRole("complementary", {
-        name: "Session side panel",
-      });
-      await within(panel).findByText("Existing description");
-      expect(within(panel).getByText("Agent session ID")).toBeInTheDocument();
-      expect(
-        within(panel).queryByRole("button", { name: "Open original session" }),
-      ).not.toBeInTheDocument();
-
-      const sessionList = await findSessionList();
-      await user.click(getSessionRowByIssue(sessionList, 21, "Running issue"));
-      await within(panel).findByText("Running description");
-
-      const openButton = within(panel).getByRole("button", {
-        name: "Open original session",
-      });
-      expect(openButton).toBeDisabled();
-      expect(
-        within(panel).getByText(
-          "The original workspace directory no longer exists, and this agent cannot resume in the project directory.",
-        ),
-      ).toBeInTheDocument();
-    });
   });
 });

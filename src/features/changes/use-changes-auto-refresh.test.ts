@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentSessionListItem } from "../agents/agent-session-commands";
 import type { AgentSessionListChangedEvent } from "../agents/agent-session-events";
+import { makeAgentSession } from "../../test/agent-session-fixture";
 import {
   useChangesAutoRefresh,
   useWorktreeRunningSession,
@@ -116,47 +117,22 @@ async function settle() {
 function makeSession(
   overrides: Partial<AgentSessionListItem>,
 ): AgentSessionListItem {
-  return {
+  return makeAgentSession({
     sessionId: 1,
-    number: 1,
-    projectId: 1,
     issueId: null,
     issueNumber: null,
     issueTitle: null,
     issueStatus: null,
     agentProfileId: 1,
     agentProfileName: "Test Profile",
-    workflowSkillName: null,
-    canCompleteClean: false,
-    canCompleteAgentCommit: false,
-    agentType: "codex",
-    displayMode: "json",
-    status: "running",
-    attention: "none",
     isTurnRunning: true,
-    workspaceMode: "current_branch",
-    workingDir: "/tmp/repo",
     workspacePath: "/tmp/redwhisk",
     originBranch: null,
     workspaceBranch: null,
-    worktreeOwner: "redwhisk",
-    logPath: "/tmp/session.log",
-    runtimeLogPath: null,
-    latestOutput: null,
-    title: null,
-    lastActiveAt: 0,
     startedAt: 0,
-    closedAt: null,
-    processingMs: 0,
-    lastOutputAt: null,
     startupModel: null,
-    tokenInput: null,
-    tokenOutput: null,
-    tokenCache: null,
-    providerSessionId: null,
-    originalSessionUnavailableReason: null,
     ...overrides,
-  };
+  });
 }
 
 describe("useWorktreeRunningSession", () => {

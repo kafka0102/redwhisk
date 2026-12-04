@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { makeAgentSession } from "../../test/agent-session-fixture";
 import type { AgentSessionListItem } from "./agent-session-commands";
 import {
   formatDuration,
@@ -354,47 +355,22 @@ describe("session card reflects actual agent running over static issue status", 
 function makeSession(
   overrides: Partial<AgentSessionListItem> = {},
 ): AgentSessionListItem {
-  return {
+  return makeAgentSession({
     sessionId: 1,
-    number: 1,
-    projectId: 1,
     issueId: null,
     issueNumber: null,
     issueTitle: null,
     issueStatus: null,
     agentProfileId: 1,
     agentProfileName: "Test Profile",
-    workflowSkillName: null,
-    canCompleteClean: false,
-    canCompleteAgentCommit: false,
-    title: null,
-    agentType: "codex",
-    displayMode: "json",
     status: "closed",
-    attention: "none",
-    isTurnRunning: false,
-    workspaceMode: "current_branch",
-    workingDir: "/tmp/repo",
-    workspacePath: null,
     originBranch: null,
     workspaceBranch: null,
-    worktreeOwner: "redwhisk",
-    logPath: "/tmp/session.log",
-    runtimeLogPath: null,
-    latestOutput: null,
-    lastActiveAt: 0,
     startedAt: 0,
     closedAt: 0,
-    processingMs: 0,
-    lastOutputAt: null,
     startupModel: null,
-    tokenInput: null,
-    tokenOutput: null,
-    tokenCache: null,
-    providerSessionId: null,
-    originalSessionUnavailableReason: null,
     ...overrides,
-  };
+  });
 }
 
 describe("formatSessionTokenCount", () => {
