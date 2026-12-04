@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Copy } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -8,17 +9,40 @@ import {
   getSessionEndedAt,
 } from "../agent-session-formatters";
 import { ExpandableText } from "../expandable-text";
-import type { AgentSessionListItem } from "../agent-session-commands";
+import type {
+  AgentSessionListItem,
+  OriginalSessionUnavailableReason,
+} from "../agent-session-commands";
 import { listIssues, type IssueRecord } from "../../issues/issue-commands";
+import { writeClipboardText } from "../../../shared/commands/clipboard-commands";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { toast } from "../../../shared/toast";
+
+const COPY_FEEDBACK_DURATION_MS = 2_000;
+
+const ORIGINAL_SESSION_UNAVAILABLE_REASON_KEYS: Record<
+  OriginalSessionUnavailableReason,
+  string
+> = {
+  tui_resume_not_supported:
+    "agentsFeature.originalSessionUnavailableTuiResumeNotSupported",
+  missing_session_id:
+    "agentsFeature.originalSessionUnavailableMissingSessionId",
+  workspace_missing_unsupported_agent:
+    "agentsFeature.originalSessionUnavailableWorkspaceMissingUnsupported",
+  project_dir_missing:
+    "agentsFeature.originalSessionUnavailableProjectDirMissing",
+};
 
 interface SessionIssuePanelProps {
   issueId: number | null;
   issueTitle: string | null;
   projectId: number;
   session: AgentSessionListItem | null;
+  isOpeningOriginalSession?: boolean;
   onOpenIssue: (issueId: number) => void;
+  onOpenOriginalSession?: (session: AgentSessionListItem) => void;
 }
 
 export function SessionIssuePanel({
@@ -26,7 +50,9 @@ export function SessionIssuePanel({
   issueTitle,
   projectId,
   session,
+  isOpeningOriginalSession = false,
   onOpenIssue,
+  onOpenOriginalSession,
 }: SessionIssuePanelProps) {
   const { locale, messages, t } = useI18n();
   const issueRequestKey = issueId != null ? `${projectId}:${issueId}` : null;
@@ -132,6 +158,80 @@ export function SessionIssuePanel({
       ? messages.agentsFeature.runtimeLogPath
       : messages.agentsFeature.archivedLogPath;
   const logPathValue = session?.logPath?.trim() || messages.agentsFeature.none;
+  const trimmedProviderSessionId = session?.providerSessionId?.trim() || null;
+  const copyScopeKey =
+    session != null && trimmedProviderSessionId != null
+      ? `${session.sessionId}:${trimmedProviderSessionId}`
+      : null;
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [prevCopyScopeKey, setPrevCopyScopeKey] = useState<string | null>(
+    copyScopeKey,
+  );
+  if (copyScopeKey !== prevCopyScopeKey) {
+    setPrevCopyScopeKey(copyScopeKey);
+    setCopiedKey(null);
+  }
+  const copyTimerRef = useRef<number | null>(null);
+  const copyScopeKeyRef = useRef(copyScopeKey);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    copyScopeKeyRef.current = copyScopeKey;
+  }, [copyScopeKey]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, [copyScopeKey]);
+
+  const isCopied = copyScopeKey !== null && copiedKey === copyScopeKey;
+  const handleCopyProviderSessionId = useCallback(async () => {
+    if (!trimmedProviderSessionId || !copyScopeKey) {
+      return;
+    }
+
+    const targetKey = copyScopeKey;
+    try {
+      await writeClipboardText(trimmedProviderSessionId);
+      if (!isMountedRef.current || copyScopeKeyRef.current !== targetKey) {
+        return;
+      }
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      setCopiedKey(targetKey);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        if (!isMountedRef.current) {
+          return;
+        }
+        setCopiedKey((current) => (current === targetKey ? null : current));
+      }, COPY_FEEDBACK_DURATION_MS);
+    } catch (error) {
+      if (isMountedRef.current) {
+        toast.error(getCommandErrorMessage(error, t));
+      }
+    }
+  }, [copyScopeKey, t, trimmedProviderSessionId]);
+
+  const isCompletedSession = session?.issueStatus === "completed";
+  const unavailableReason = isCompletedSession
+    ? (session.originalSessionUnavailableReason ?? null)
+    : null;
+  const unavailableHint = unavailableReason
+    ? t(ORIGINAL_SESSION_UNAVAILABLE_REASON_KEYS[unavailableReason])
+    : null;
 
   if (issueId != null && isLoading) {
     return (
@@ -218,11 +318,65 @@ export function SessionIssuePanel({
       </section>
 
       <section className="session-issue-panel__card">
-        <h3 className="issue-detail__title">
-          {messages.agentsFeature.sessionInfo}
-        </h3>
+        <div className="session-issue-panel__header">
+          <h3 className="issue-detail__title">
+            {messages.agentsFeature.sessionInfo}
+          </h3>
+          {isCompletedSession && session ? (
+            <Button
+              className="session-issue-panel__action"
+              disabled={
+                session.originalSessionUnavailableReason != null ||
+                isOpeningOriginalSession
+              }
+              size="sm"
+              type="button"
+              variant="secondary"
+              onClick={() => onOpenOriginalSession?.(session)}
+            >
+              {t("agentsFeature.openOriginalSession")}
+            </Button>
+          ) : null}
+        </div>
         <div className="issue-detail__divider" aria-hidden="true" />
         <dl className="session-issue-panel__meta-list">
+          <div className="session-issue-panel__meta-row">
+            <dt>{t("agentsFeature.providerSessionId")}</dt>
+            <dd>
+              {trimmedProviderSessionId ? (
+                <div className="session-issue-panel__id-value">
+                  <code className="session-issue-panel__id-code">
+                    {trimmedProviderSessionId}
+                  </code>
+                  <Button
+                    aria-label={
+                      isCopied
+                        ? t("agentsFeature.copied")
+                        : t("agentsFeature.copyProviderSessionId")
+                    }
+                    className="session-issue-panel__copy-button"
+                    size="xs"
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      void handleCopyProviderSessionId();
+                    }}
+                  >
+                    {isCopied ? (
+                      <>
+                        <Check aria-hidden="true" size={12} strokeWidth={1.8} />
+                        {t("agentsFeature.copied")}
+                      </>
+                    ) : (
+                      <Copy aria-hidden="true" size={12} strokeWidth={1.8} />
+                    )}
+                  </Button>
+                </div>
+              ) : (
+                messages.agentsFeature.dash
+              )}
+            </dd>
+          </div>
           {sessionInfo.map((item) => (
             <div className="session-issue-panel__meta-row" key={item.label}>
               <dt>{item.label}</dt>
@@ -234,6 +388,9 @@ export function SessionIssuePanel({
           <span>{logPathLabel}</span>
           <code className="session-issue-panel__log-path">{logPathValue}</code>
         </div>
+        {unavailableHint ? (
+          <p className="session-issue-panel__resume-hint">{unavailableHint}</p>
+        ) : null}
       </section>
     </div>
   );

@@ -1,5 +1,10 @@
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
+import {
+  openOriginalAgentSession,
+  type AgentSessionListItem,
+} from "./agent-session-commands";
+import { formatAgentTypeLabel } from "./agent-visuals";
 import {
   closeProjectTerminal,
   createTemporaryProjectTerminal,
@@ -62,6 +67,7 @@ interface UseSessionToolTabsOptions {
   messages: Messages;
   t: Translate;
   workspaceCache: WorkspaceCache;
+  onCommandError?: (error: unknown) => void;
 }
 
 /**
@@ -76,7 +82,9 @@ export function useSessionToolTabs({
   messages,
   t,
   workspaceCache,
+  onCommandError,
 }: UseSessionToolTabsOptions) {
+  const { getWorkspaceTabState, selectWorkspaceTabForSession } = workspaceCache;
   const [terminalPanelStateBySessionId, setTerminalPanelStateBySessionId] =
     useState<Record<number, SessionInlineTerminalPanelState>>(
       () => terminalPanelStateBySessionIdStore,
@@ -84,33 +92,41 @@ export function useSessionToolTabs({
   const [browserTabsBySessionId, setBrowserTabsBySessionId] = useState<
     Record<number, SessionBrowserToolTab[]>
   >(() => browserTabsBySessionIdStore);
+  const [
+    openingOriginalSessionSessionIds,
+    setOpeningOriginalSessionSessionIds,
+  ] = useState<number[]>([]);
+  const openingOriginalSessionIdsRef = useRef<Set<number>>(new Set());
 
-  function setTerminalPanelState(
-    sessionId: number,
-    updater: (
-      currentState: SessionInlineTerminalPanelState,
-    ) => SessionInlineTerminalPanelState | null,
-  ) {
-    setTerminalPanelStateBySessionId((currentStateBySessionId) => {
-      const currentState =
-        currentStateBySessionId[sessionId] ??
-        createDefaultSessionInlineTerminalPanelState();
-      const nextState = updater(currentState);
-      if (nextState === null) {
-        const { [sessionId]: _removedState, ...remainingStateBySessionId } =
-          currentStateBySessionId;
-        terminalPanelStateBySessionIdStore = remainingStateBySessionId;
-        return remainingStateBySessionId;
-      }
+  const setTerminalPanelState = useCallback(
+    (
+      sessionId: number,
+      updater: (
+        currentState: SessionInlineTerminalPanelState,
+      ) => SessionInlineTerminalPanelState | null,
+    ) => {
+      setTerminalPanelStateBySessionId((currentStateBySessionId) => {
+        const currentState =
+          currentStateBySessionId[sessionId] ??
+          createDefaultSessionInlineTerminalPanelState();
+        const nextState = updater(currentState);
+        if (nextState === null) {
+          const { [sessionId]: _removedState, ...remainingStateBySessionId } =
+            currentStateBySessionId;
+          terminalPanelStateBySessionIdStore = remainingStateBySessionId;
+          return remainingStateBySessionId;
+        }
 
-      const nextStateBySessionId = {
-        ...currentStateBySessionId,
-        [sessionId]: nextState,
-      };
-      terminalPanelStateBySessionIdStore = nextStateBySessionId;
-      return nextStateBySessionId;
-    });
-  }
+        const nextStateBySessionId = {
+          ...currentStateBySessionId,
+          [sessionId]: nextState,
+        };
+        terminalPanelStateBySessionIdStore = nextStateBySessionId;
+        return nextStateBySessionId;
+      });
+    },
+    [],
+  );
 
   async function createInlineTerminal(agentSessionId: number) {
     const currentState = terminalPanelStateBySessionId[agentSessionId];
@@ -167,6 +183,91 @@ export function useSessionToolTabs({
   function handleOpenTerminalPanelForSession(sessionId: number) {
     void createInlineTerminal(sessionId);
   }
+
+  const openOriginalSessionTab = useCallback(
+    async (session: AgentSessionListItem) => {
+      const existingOriginalTerminal = terminalPanelStateBySessionIdStore[
+        session.sessionId
+      ]?.terminals.find((terminal) => terminal.kind === "original_session");
+      if (existingOriginalTerminal) {
+        selectWorkspaceTabForSession(
+          session.sessionId,
+          `terminal:${existingOriginalTerminal.terminalSessionId}`,
+        );
+        return;
+      }
+
+      if (openingOriginalSessionIdsRef.current.has(session.sessionId)) {
+        return;
+      }
+
+      openingOriginalSessionIdsRef.current.add(session.sessionId);
+      setOpeningOriginalSessionSessionIds((currentIds) =>
+        currentIds.includes(session.sessionId)
+          ? currentIds
+          : [...currentIds, session.sessionId],
+      );
+
+      try {
+        const result = await openOriginalAgentSession({
+          projectId,
+          sessionId: session.sessionId,
+        });
+        const tabLabel = t("agentsFeature.originalSessionTabLabel", {
+          agent: formatAgentTypeLabel(session.agentType),
+        });
+
+        setTerminalPanelState(session.sessionId, (panelState) => {
+          const alreadyExists = panelState.terminals.some(
+            (terminal) =>
+              terminal.terminalSessionId === result.terminalSessionId,
+          );
+          const nextTerminals = alreadyExists
+            ? panelState.terminals
+            : [
+                ...panelState.terminals,
+                {
+                  terminalSessionId: result.terminalSessionId,
+                  name: tabLabel,
+                  workingDir: result.workingDir,
+                  launchCommand: result.launchCommand,
+                  kind: "original_session" as const,
+                },
+              ];
+
+          return {
+            ...panelState,
+            activeTerminalSessionId: result.terminalSessionId,
+            errorMessage: null,
+            isMaximized: false,
+            terminals: nextTerminals,
+          };
+        });
+        selectWorkspaceTabForSession(
+          session.sessionId,
+          `terminal:${result.terminalSessionId}`,
+        );
+      } catch (error) {
+        if (onCommandError) {
+          onCommandError(error);
+        } else {
+          toast.error(getCommandErrorMessage(error, t));
+        }
+      } finally {
+        openingOriginalSessionIdsRef.current.delete(session.sessionId);
+        setOpeningOriginalSessionSessionIds((currentIds) =>
+          currentIds.filter((id) => id !== session.sessionId),
+        );
+      }
+    },
+    [
+      onCommandError,
+      projectId,
+      selectWorkspaceTabForSession,
+      setTerminalPanelState,
+      t,
+    ],
+  );
 
   function handleCreateBrowserTabForSession(sessionId: number) {
     const browserTab: SessionBrowserToolTab = {
@@ -226,6 +327,12 @@ export function useSessionToolTabs({
           terminals: remainingTerminals,
         };
       });
+      const closedTabId = `terminal:${terminalSessionId}` as const;
+      if (
+        getWorkspaceTabState(agentSessionId).activeWorkspaceTab === closedTabId
+      ) {
+        selectWorkspaceTabForSession(agentSessionId, "session");
+      }
     } catch (error) {
       setTerminalPanelState(agentSessionId, (panelState) => ({
         ...panelState,
@@ -283,6 +390,10 @@ export function useSessionToolTabs({
 
   /** 删除 session 时清掉它名下的 terminal / browser 标签页状态。 */
   function clearToolTabsForSession(sessionId: number) {
+    openingOriginalSessionIdsRef.current.delete(sessionId);
+    setOpeningOriginalSessionSessionIds((currentIds) =>
+      currentIds.filter((id) => id !== sessionId),
+    );
     setTerminalPanelStateBySessionId(
       ({ [sessionId]: _removedState, ...remainingState }) => {
         terminalPanelStateBySessionIdStore = remainingState;
@@ -300,7 +411,9 @@ export function useSessionToolTabs({
   return {
     terminalPanelStateBySessionId,
     browserTabsBySessionId,
+    openingOriginalSessionSessionIds,
     handleOpenTerminalPanelForSession,
+    openOriginalSessionTab,
     handleCreateBrowserTabForSession,
     handleCloseWorkspaceTab,
     clearToolTabsForSession,

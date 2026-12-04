@@ -1,8 +1,11 @@
+export type SessionInlineTerminalKind = "shell" | "original_session";
+
 export interface SessionInlineTerminal {
   terminalSessionId: number;
   name: string;
   workingDir: string;
   launchCommand: string;
+  kind?: SessionInlineTerminalKind;
 }
 
 export interface SessionInlineTerminalPanelState {

@@ -35,6 +35,7 @@ interface SessionSidePanelProps {
   isFileTreeLoading: boolean;
   isCommittedChangesExpanded: boolean;
   isUncommittedChangesExpanded: boolean;
+  isOpeningOriginalSession?: boolean;
   linkedIssue: LinkedSessionIssue | null;
   session: AgentSessionListItem | null;
   onActiveTabChange: (tab: SessionSidePanelTab) => void;
@@ -49,6 +50,7 @@ interface SessionSidePanelProps {
     mode: MultiDiffViewMode,
   ) => void;
   onOpenIssue: (issueId: number) => void;
+  onOpenOriginalSession?: (session: AgentSessionListItem) => void;
   onOpenFile: (file: WorkspaceFileTreeNode) => void;
   onDirectoryOpen?: (directoryPath: string) => void;
   onToggleCommittedChangesExpanded: () => void;
@@ -78,6 +80,7 @@ export function SessionSidePanel({
   isFileTreeLoading,
   isCommittedChangesExpanded,
   isUncommittedChangesExpanded,
+  isOpeningOriginalSession = false,
   linkedIssue,
   session,
   onActiveTabChange,
@@ -86,6 +89,7 @@ export function SessionSidePanel({
   onOpenCommittedChangedFile,
   onOpenCommitChanges,
   onOpenIssue,
+  onOpenOriginalSession,
   onOpenFile,
   onDirectoryOpen,
   onToggleCommittedChangesExpanded,
@@ -141,7 +145,9 @@ export function SessionSidePanel({
             issueTitle={linkedIssue?.issueTitle ?? null}
             projectId={projectId}
             session={session}
+            isOpeningOriginalSession={isOpeningOriginalSession}
             onOpenIssue={onOpenIssue}
+            onOpenOriginalSession={onOpenOriginalSession}
           />
         ) : activeTab === "changes" ? (
           <SessionChangesPanel

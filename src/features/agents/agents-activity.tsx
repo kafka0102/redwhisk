@@ -193,7 +193,9 @@ export function AgentsActivity({
   const {
     terminalPanelStateBySessionId,
     browserTabsBySessionId,
+    openingOriginalSessionSessionIds,
     handleOpenTerminalPanelForSession,
+    openOriginalSessionTab,
     handleCreateBrowserTabForSession,
     handleCloseWorkspaceTab,
     clearToolTabsForSession,
@@ -202,7 +204,15 @@ export function AgentsActivity({
     messages,
     t,
     workspaceCache,
+    onCommandError: showCommandErrorAlert,
   });
+
+  const handleOpenOriginalSession = useCallback(
+    (session: AgentSessionListItem) => {
+      void openOriginalSessionTab(session);
+    },
+    [openOriginalSessionTab],
+  );
 
   // 常驻保活实例在外部传入新 activeSessionId（如从 Issues/桌面监控打开）时同步选中项，
   // 同时避免未传 onSelectSession 时覆盖用户在列表里的本地切换。
@@ -665,6 +675,10 @@ export function AgentsActivity({
               isUncommittedChangesExpanded={
                 workspaceCache.uncommittedChangesExpanded
               }
+              isOpeningOriginalSession={openingOriginalSessionSessionIds.includes(
+                selectedSession.sessionId,
+              )}
+              onOpenOriginalSession={handleOpenOriginalSession}
               hasMoreCommitHistory={workspaceCache.hasMoreCommitHistory}
               isLoadingMoreCommitHistory={
                 workspaceCache.isLoadingMoreCommitHistory

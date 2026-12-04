@@ -1,9 +1,17 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { listIssues } from "../../issues/issue-commands";
+import { writeClipboardText } from "../../../shared/commands/clipboard-commands";
 import { I18nProvider } from "../../../shared/i18n/i18n";
+import { toast } from "../../../shared/toast";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
 import { SessionIssuePanel } from "./session-issue-panel";
 import { SessionSidePanel } from "./session-side-panel";
@@ -12,7 +20,26 @@ vi.mock("../../issues/issue-commands", () => ({
   listIssues: vi.fn(),
 }));
 
+vi.mock("../../../shared/commands/clipboard-commands", () => ({
+  writeClipboardText: vi.fn(),
+}));
+
+vi.mock("../../../shared/toast", () => ({
+  toast: {
+    error: vi.fn(),
+    success: vi.fn(),
+    info: vi.fn(),
+    warning: vi.fn(),
+    loading: vi.fn(),
+    message: vi.fn(),
+    dismiss: vi.fn(),
+    update: vi.fn(),
+  },
+}));
+
 const listIssuesMock = vi.mocked(listIssues);
+const writeClipboardTextMock = vi.mocked(writeClipboardText);
+const toastErrorMock = vi.mocked(toast.error);
 
 function renderPanel(session: AgentSessionListItem): void {
   listIssuesMock.mockResolvedValue({
@@ -438,5 +465,657 @@ describe("SessionIssuePanel & SessionSidePanel 独立 Session (issueId === null)
     expect(
       screen.getByRole("heading", { name: "Issue 信息" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("SessionIssuePanel Agent 会话 ID 与打开原始会话", () => {
+  beforeEach(() => {
+    listIssuesMock.mockReset();
+    writeClipboardTextMock.mockReset();
+    writeClipboardTextMock.mockResolvedValue(undefined);
+    toastErrorMock.mockReset();
+    listIssuesMock.mockResolvedValue({
+      issues: [
+        {
+          id: 8,
+          number: 8,
+          projectId: 1,
+          title: "Demo",
+          description: "desc",
+          attachments: [],
+          labels: [],
+          status: "completed",
+          linkedSessionId: 12,
+          linkedSessionStatus: "closed",
+          linkedSessionAttention: "none",
+          linkedSessionLogPath: "/tmp/session.log",
+          linkedSessionLatestOutput: null,
+          linkedSessionAgentProfileId: null,
+          linkedSessionDisplayMode: null,
+          linkedSessionProviderSessionId: null,
+          linkedSessionAgentType: null,
+          createdAt: 1,
+          updatedAt: 1,
+          statusChangedAt: 1,
+        },
+      ],
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    {
+      name: "running",
+      overrides: {
+        issueStatus: "running" as const,
+        providerSessionId: "provider-sess-running",
+      },
+      expectedId: "provider-sess-running",
+    },
+    {
+      name: "review",
+      overrides: {
+        issueStatus: "review" as const,
+        providerSessionId: "provider-sess-review",
+      },
+      expectedId: "provider-sess-review",
+    },
+    {
+      name: "completed",
+      overrides: {
+        issueStatus: "completed" as const,
+        providerSessionId: "provider-sess-completed",
+      },
+      expectedId: "provider-sess-completed",
+    },
+    {
+      name: "standalone",
+      overrides: {
+        issueId: null,
+        issueTitle: null,
+        issueStatus: null,
+        providerSessionId: "provider-sess-standalone",
+      },
+      expectedId: "provider-sess-standalone",
+    },
+  ])(
+    "shows Agent 会话 ID as first row with code and copy button in $name state",
+    async ({ overrides, expectedId }) => {
+      if (overrides.issueId === null) {
+        render(
+          <I18nProvider fixedLocale="zh">
+            <SessionIssuePanel
+              issueId={null}
+              issueTitle={null}
+              projectId={1}
+              session={makeAgentSession(overrides)}
+              onOpenIssue={() => undefined}
+            />
+          </I18nProvider>,
+        );
+      } else {
+        renderPanel(makeAgentSession(overrides));
+        await waitFor(() => {
+          expect(screen.getByText("Demo")).toBeInTheDocument();
+        });
+      }
+
+      const labels = sessionInfoLabels();
+      expect(labels[0]).toBe("Agent 会话 ID");
+
+      const heading = screen.getByRole("heading", { name: "会话信息" });
+      const card = heading.closest("section");
+      const firstRow = card?.querySelector("dl > div");
+      const code = firstRow?.querySelector("code");
+      expect(code?.textContent).toBe(expectedId);
+      expect(firstRow?.querySelector("button")).not.toBeNull();
+    },
+  );
+
+  it.each([
+    { label: "null", providerSessionId: null },
+    { label: "whitespace", providerSessionId: "   \t " },
+  ])(
+    "shows dash and omits copy button when providerSessionId is $label",
+    async ({ providerSessionId }) => {
+      renderPanel(makeAgentSession({ providerSessionId }));
+      await waitFor(() => {
+        expect(screen.getByText("Demo")).toBeInTheDocument();
+      });
+
+      expect(sessionInfoValue("Agent 会话 ID")).toBe("-");
+      const heading = screen.getByRole("heading", { name: "会话信息" });
+      const card = heading.closest("section");
+      const firstRow = card?.querySelector("dl > div");
+      expect(firstRow?.querySelector("code")).toBeNull();
+      expect(firstRow?.querySelector("button")).toBeNull();
+    },
+  );
+
+  it("copies trimmed providerSessionId via writeClipboardText without navigator.clipboard and resets copied state on timeout or session switch", async () => {
+    const navigatorClipboardSpy = vi.fn();
+    Object.defineProperty(window.navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: navigatorClipboardSpy },
+    });
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={null}
+          issueTitle={null}
+          projectId={1}
+          session={makeAgentSession({
+            sessionId: 12,
+            issueId: null,
+            issueTitle: null,
+            issueStatus: null,
+            providerSessionId: "  019d8b4d-test  ",
+          })}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    vi.useFakeTimers();
+
+    const copyButton = screen.getByRole("button", {
+      name: "复制 Agent 会话 ID",
+    });
+    await act(async () => {
+      fireEvent.click(copyButton);
+      await Promise.resolve();
+    });
+
+    expect(writeClipboardTextMock).toHaveBeenCalledWith("019d8b4d-test");
+    expect(navigatorClipboardSpy).not.toHaveBeenCalled();
+    expect(screen.getByText("已复制")).toBeInTheDocument();
+
+    // 2 秒后恢复未复制状态
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(screen.queryByText("已复制")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "复制 Agent 会话 ID" }),
+    ).toBeInTheDocument();
+
+    // 再次复制后切换 session，立即重置状态并清理定时器
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "复制 Agent 会话 ID" }),
+      );
+      await Promise.resolve();
+    });
+    expect(screen.getByText("已复制")).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={null}
+          issueTitle={null}
+          projectId={1}
+          session={makeAgentSession({
+            sessionId: 13,
+            issueId: null,
+            issueTitle: null,
+            issueStatus: null,
+            providerSessionId: "019d8b4d-other",
+          })}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.queryByText("已复制")).not.toBeInTheDocument();
+
+    // 切回原 session 仍保持已重置状态
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={null}
+          issueTitle={null}
+          projectId={1}
+          session={makeAgentSession({
+            sessionId: 12,
+            issueId: null,
+            issueTitle: null,
+            issueStatus: null,
+            providerSessionId: "  019d8b4d-test  ",
+          })}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.queryByText("已复制")).not.toBeInTheDocument();
+  });
+
+  it("clears pending copy timer on unmount without errors", async () => {
+    const { unmount } = render(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={null}
+          issueTitle={null}
+          projectId={1}
+          session={makeAgentSession({
+            issueId: null,
+            issueTitle: null,
+            issueStatus: null,
+            providerSessionId: "019d8b4d-test",
+          })}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    vi.useFakeTimers();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "复制 Agent 会话 ID" }),
+      );
+      await Promise.resolve();
+    });
+    expect(screen.getByText("已复制")).toBeInTheDocument();
+
+    unmount();
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+  });
+
+  it("shows toast.error and does not mark copied when writeClipboardText fails", async () => {
+    writeClipboardTextMock.mockRejectedValueOnce(new Error("clipboard denied"));
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={null}
+          issueTitle={null}
+          projectId={1}
+          session={makeAgentSession({
+            issueId: null,
+            issueTitle: null,
+            issueStatus: null,
+            providerSessionId: "019d8b4d-test",
+          })}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "复制 Agent 会话 ID" }));
+
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith("clipboard denied");
+    });
+    expect(screen.queryByText("已复制")).not.toBeInTheDocument();
+  });
+
+  it("shows 打开原始会话 button in 会话信息 header only when completed", async () => {
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={8}
+          issueTitle="Demo"
+          projectId={1}
+          session={makeAgentSession({
+            issueStatus: "running",
+            providerSessionId: "provider-sess-1",
+          })}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Demo")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole("button", { name: "打开原始会话" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={8}
+          issueTitle="Demo"
+          projectId={1}
+          session={makeAgentSession({
+            issueStatus: "review",
+            providerSessionId: "provider-sess-1",
+          })}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      screen.queryByRole("button", { name: "打开原始会话" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={null}
+          issueTitle={null}
+          projectId={1}
+          session={makeAgentSession({
+            issueId: null,
+            issueTitle: null,
+            issueStatus: null,
+            providerSessionId: "provider-sess-1",
+          })}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      screen.queryByRole("button", { name: "打开原始会话" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={8}
+          issueTitle="Demo"
+          projectId={1}
+          session={makeAgentSession({
+            issueStatus: "completed",
+            providerSessionId: "provider-sess-1",
+            originalSessionUnavailableReason: null,
+          })}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Demo")).toBeInTheDocument();
+    });
+    const heading = screen.getByRole("heading", { name: "会话信息" });
+    const header = heading.closest(".session-issue-panel__header");
+    expect(header).not.toBeNull();
+    const openButton = screen.getByRole("button", { name: "打开原始会话" });
+    expect(openButton).toBeInTheDocument();
+    expect(openButton).toBeEnabled();
+    expect(
+      header
+        ?.closest("section")
+        ?.querySelector(".session-issue-panel__resume-hint"),
+    ).toBeNull();
+    expect(screen.queryByText(/回落|fallback/i)).not.toBeInTheDocument();
+  });
+
+  it("hides unavailable hint on non-completed session even if reason is synthetically present", async () => {
+    renderPanel(
+      makeAgentSession({
+        issueStatus: "running",
+        originalSessionUnavailableReason: "missing_session_id",
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.getByText("Demo")).toBeInTheDocument();
+    });
+
+    expect(
+      screen.queryByRole("button", { name: "打开原始会话" }),
+    ).not.toBeInTheDocument();
+    expect(
+      document.querySelector(".session-issue-panel__resume-hint"),
+    ).toBeNull();
+  });
+
+  it("supports omitting optional isOpeningOriginalSession and onOpenOriginalSession props, and calls onOpenOriginalSession when provided", async () => {
+    const session = makeAgentSession({
+      issueStatus: "completed",
+      providerSessionId: "provider-sess-1",
+      originalSessionUnavailableReason: null,
+    });
+    const onOpenOriginalSession = vi.fn();
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={8}
+          issueTitle="Demo"
+          projectId={1}
+          session={session}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Demo")).toBeInTheDocument();
+    });
+    const buttonWithoutHandler = screen.getByRole("button", {
+      name: "打开原始会话",
+    });
+    expect(buttonWithoutHandler).toBeEnabled();
+    expect(() => fireEvent.click(buttonWithoutHandler)).not.toThrow();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={8}
+          issueTitle="Demo"
+          projectId={1}
+          session={session}
+          onOpenIssue={() => undefined}
+          onOpenOriginalSession={onOpenOriginalSession}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "打开原始会话" }));
+    expect(onOpenOriginalSession).toHaveBeenCalledWith(session);
+  });
+
+  it("disables 打开原始会话 via isOpeningOriginalSession gate independently of unavailableReason", async () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          isOpeningOriginalSession
+          issueId={8}
+          issueTitle="Demo"
+          projectId={1}
+          session={makeAgentSession({
+            issueStatus: "completed",
+            providerSessionId: "provider-sess-1",
+            originalSessionUnavailableReason: null,
+          })}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Demo")).toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: "打开原始会话" })).toBeDisabled();
+    expect(
+      document.querySelector(".session-issue-panel__resume-hint"),
+    ).toBeNull();
+  });
+
+  it.each([
+    {
+      reason: "tui_resume_not_supported" as const,
+      expectedHint: "当前智能体不支持 TUI 会话恢复，无法打开原始会话。",
+    },
+    {
+      reason: "missing_session_id" as const,
+      expectedHint: "当前会话缺少可恢复的 Agent 会话 ID，无法打开原始会话。",
+    },
+    {
+      reason: "workspace_missing_unsupported_agent" as const,
+      expectedHint:
+        "原工作区目录已不存在，当前智能体不支持在项目主目录打开原始会话。",
+    },
+    {
+      reason: "project_dir_missing" as const,
+      expectedHint: "原工作区目录与项目主目录均已不存在，无法打开原始会话。",
+    },
+  ])(
+    "disables 打开原始会话 and renders localized hint for $reason independently of isOpeningOriginalSession",
+    async ({ reason, expectedHint }) => {
+      render(
+        <I18nProvider fixedLocale="zh">
+          <SessionIssuePanel
+            isOpeningOriginalSession={false}
+            issueId={8}
+            issueTitle="Demo"
+            projectId={1}
+            session={makeAgentSession({
+              issueStatus: "completed",
+              providerSessionId: "provider-sess-1",
+              originalSessionUnavailableReason: reason,
+            })}
+            onOpenIssue={() => undefined}
+          />
+        </I18nProvider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText("Demo")).toBeInTheDocument();
+      });
+
+      expect(
+        screen.getByRole("button", { name: "打开原始会话" }),
+      ).toBeDisabled();
+      const hint = document.querySelector(".session-issue-panel__resume-hint");
+      expect(hint?.textContent).toBe(expectedHint);
+    },
+  );
+
+  it("forwards optional isOpeningOriginalSession and onOpenOriginalSession through SessionSidePanel and supports omitting them", async () => {
+    const completedSession = makeAgentSession({
+      issueStatus: "completed",
+      providerSessionId: "provider-sess-1",
+      originalSessionUnavailableReason: null,
+    });
+    const onOpenOriginalSession = vi.fn();
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <SessionSidePanel
+          activeTab="issue"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          isCommitFromWorktree={false}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitHistoryLoading={false}
+          isFileTreeLoading={false}
+          isCommittedChangesExpanded={false}
+          isUncommittedChangesExpanded={false}
+          linkedIssue={{
+            issueId: 8,
+            issueNumber: 8,
+            issueStatus: "completed",
+            issueTitle: "Demo",
+          }}
+          session={completedSession}
+          onActiveTabChange={() => undefined}
+          onOpenChangedFile={() => undefined}
+          onOpenCommittedChangedFile={() => undefined}
+          onOpenIssue={() => undefined}
+          onOpenFile={() => undefined}
+          onToggleCommittedChangesExpanded={() => undefined}
+          onToggleUncommittedChangesExpanded={() => undefined}
+          projectId={1}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Demo")).toBeInTheDocument();
+    });
+    const defaultButton = screen.getByRole("button", { name: "打开原始会话" });
+    expect(defaultButton).toBeEnabled();
+    expect(() => fireEvent.click(defaultButton)).not.toThrow();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionSidePanel
+          activeTab="issue"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          isCommitFromWorktree={false}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitHistoryLoading={false}
+          isFileTreeLoading={false}
+          isCommittedChangesExpanded={false}
+          isUncommittedChangesExpanded={false}
+          isOpeningOriginalSession
+          linkedIssue={{
+            issueId: 8,
+            issueNumber: 8,
+            issueStatus: "completed",
+            issueTitle: "Demo",
+          }}
+          session={completedSession}
+          onActiveTabChange={() => undefined}
+          onOpenChangedFile={() => undefined}
+          onOpenCommittedChangedFile={() => undefined}
+          onOpenIssue={() => undefined}
+          onOpenOriginalSession={onOpenOriginalSession}
+          onOpenFile={() => undefined}
+          onToggleCommittedChangesExpanded={() => undefined}
+          onToggleUncommittedChangesExpanded={() => undefined}
+          projectId={1}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole("button", { name: "打开原始会话" })).toBeDisabled();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionSidePanel
+          activeTab="issue"
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          isCommitFromWorktree={false}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitHistoryLoading={false}
+          isFileTreeLoading={false}
+          isCommittedChangesExpanded={false}
+          isUncommittedChangesExpanded={false}
+          isOpeningOriginalSession={false}
+          linkedIssue={{
+            issueId: 8,
+            issueNumber: 8,
+            issueStatus: "completed",
+            issueTitle: "Demo",
+          }}
+          session={completedSession}
+          onActiveTabChange={() => undefined}
+          onOpenChangedFile={() => undefined}
+          onOpenCommittedChangedFile={() => undefined}
+          onOpenIssue={() => undefined}
+          onOpenOriginalSession={onOpenOriginalSession}
+          onOpenFile={() => undefined}
+          onToggleCommittedChangesExpanded={() => undefined}
+          onToggleUncommittedChangesExpanded={() => undefined}
+          projectId={1}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "打开原始会话" }));
+    expect(onOpenOriginalSession).toHaveBeenCalledWith(completedSession);
   });
 });
