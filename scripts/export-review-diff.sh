@@ -14,7 +14,7 @@ usage() {
 说明:
   汇总 `git diff HEAD` 与未跟踪新文件（排除 `.scratch/`），
   传入 out-path 时写入目标文件，不传时输出到 stdout；
-  加 `--with-callers` 时在 diff 头部输出改动文件与直接调用方索引。
+  加 `--with-callers` 时在 diff 头部输出改动文件（含行号范围与增删行数）与 TS/Rust 直接调用方索引。
 USAGE
 }
 
@@ -55,64 +55,7 @@ list_changed_files() {
   } | sed '/^$/d' | LC_ALL=C sort -u
 }
 
-emit_review_index() {
-  local changed_file base caller
-  local -a changed_files=()
-  local -a callers=()
-
-  while IFS= read -r changed_file; do
-    [[ -n "${changed_file}" ]] || continue
-    changed_files+=("${changed_file}")
-  done < <(list_changed_files)
-
-  printf '# Review Index\n'
-  printf '# Changed files:\n'
-  if (( ${#changed_files[@]} == 0 )); then
-    printf '#   (none)\n'
-  else
-    for changed_file in "${changed_files[@]}"; do
-      printf '#   - %s\n' "${changed_file}"
-    done
-  fi
-
-  printf '# Direct callers:\n'
-  for changed_file in "${changed_files[@]}"; do
-    case "${changed_file}" in
-      src/*.test.ts|src/*.test.tsx|src/*.spec.ts|src/*.spec.tsx)
-        continue
-        ;;
-      src/*.ts|src/*.tsx|src/*.js|src/*.jsx)
-        base="$(basename "${changed_file}")"
-        base="${base%.*}"
-        [[ "${#base}" -ge 3 ]] || continue
-        while IFS= read -r caller; do
-          [[ -n "${caller}" ]] || continue
-          if printf '%s\n' "${changed_files[@]}" | grep -Fxq "${caller}"; then
-            continue
-          fi
-          callers+=("${caller}")
-        done < <(
-          git -C "${REPO_ROOT}" grep -l -E "(from|import).*['\"][^'\"]*/${base}(['\"]|\.[a-z]+['\"])" -- src 2>/dev/null || true
-        )
-        ;;
-    esac
-  done
-
-  if (( ${#callers[@]} == 0 )); then
-    printf '#   (none)\n'
-  else
-    printf '%s\n' "${callers[@]}" | LC_ALL=C sort -u | while IFS= read -r caller; do
-      printf '#   - %s\n' "${caller}"
-    done
-  fi
-  printf '\n'
-}
-
-emit_diff() {
-  if (( with_callers )); then
-    emit_review_index
-  fi
-
+emit_body() {
   git -C "${REPO_ROOT}" diff HEAD
 
   local file rc
@@ -133,9 +76,188 @@ emit_diff() {
   done < <(git -C "${REPO_ROOT}" ls-files --others --exclude-standard | LC_ALL=C sort)
 }
 
+emit_with_callers() {
+  local body_file
+  body_file="$(mktemp)"
+  trap "rm -f '${body_file}'" RETURN
+  emit_body >"${body_file}"
+
+  REVIEW_REPO_ROOT="${REPO_ROOT}" REVIEW_BODY_FILE="${body_file}" python3 - <<'PY'
+import os
+import re
+import subprocess
+import sys
+
+repo_root = os.environ["REVIEW_REPO_ROOT"]
+body_file = os.environ["REVIEW_BODY_FILE"]
+
+def git(*args):
+    return subprocess.check_output(
+        ["git", "-C", repo_root, *args],
+        text=True,
+        errors="replace",
+    )
+
+# 1. 收集所有改动文件（与 list_changed_files 口径一致）
+tracked = git("diff", "--name-only", "HEAD").splitlines()
+untracked = [
+    p for p in git("ls-files", "--others", "--exclude-standard").splitlines()
+    if p and not p.startswith(".scratch/")
+]
+changed_files = sorted({p for p in tracked + untracked if p})
+changed_set = set(changed_files)
+
+# 2. 解析 diff 正文中每个文件块的相对行号范围与 +add/-del 统计
+with open(body_file, "r", encoding="utf-8", errors="replace") as f:
+    body_lines = f.readlines()
+
+blocks = []
+current = None
+diff_header_re = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+
+def finalize_block(block, end_line):
+    if block is not None:
+        block["rel_end"] = end_line
+        blocks.append(block)
+
+for idx, line in enumerate(body_lines, start=1):
+    if line.startswith("diff --git "):
+        finalize_block(current, idx - 1)
+        m = diff_header_re.match(line.rstrip("\r\n"))
+        guess_path = m.group(2) if m else ""
+        current = {
+            "path": guess_path,
+            "a_path": m.group(1) if m else "",
+            "b_path": m.group(2) if m else "",
+            "rel_start": idx,
+            "rel_end": idx,
+            "adds": 0,
+            "dels": 0,
+        }
+        continue
+    if current is None:
+        continue
+    if line.startswith("--- a/"):
+        current["a_path"] = line[6:].rstrip("\r\n")
+    elif line.startswith("+++ b/"):
+        current["b_path"] = line[6:].rstrip("\r\n")
+        current["path"] = current["b_path"]
+    elif line.startswith("+++ /dev/null"):
+        if current["a_path"]:
+            current["path"] = current["a_path"]
+    elif line.startswith("+") and not line.startswith("+++"):
+        current["adds"] += 1
+    elif line.startswith("-") and not line.startswith("---"):
+        current["dels"] += 1
+
+finalize_block(current, len(body_lines))
+
+block_by_path = {}
+for b in blocks:
+    p = b["path"]
+    if p and p not in block_by_path:
+        block_by_path[p] = b
+
+# 3. 收集 TS/JS 与 Rust 直接调用方
+callers = set()
+ts_test_re = re.compile(r"^src/.*\.(test|spec)\.(ts|tsx|js|jsx)$")
+ts_src_re = re.compile(r"^src/.*\.(ts|tsx|js|jsx)$")
+rust_src_re = re.compile(r"^src-tauri/src/.*\.rs$")
+rust_skip_re = re.compile(r"(^|/)(mod|lib|main)\.rs$|_(test|tests)\.rs$|/tests/")
+
+for cf in changed_files:
+    if not ts_test_re.match(cf) and ts_src_re.match(cf):
+        base = os.path.splitext(os.path.basename(cf))[0]
+        if len(base) >= 3:
+            pat = rf"""(from|import).*['"][^'"]*/{re.escape(base)}(['"]|\.[a-z]+['"])"""
+            proc = subprocess.run(
+                ["git", "-C", repo_root, "grep", "-l", "-E", pat, "--", "src"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+            )
+            for caller in proc.stdout.splitlines():
+                caller = caller.strip()
+                if caller and caller not in changed_set:
+                    callers.add(caller)
+    elif rust_src_re.match(cf) and not rust_skip_re.search(cf):
+        base = os.path.splitext(os.path.basename(cf))[0]
+        if len(base) >= 3:
+            proc = subprocess.run(
+                ["git", "-C", repo_root, "grep", "-l", "-F", base, "--", "src-tauri/src"],
+                capture_output=True,
+                text=True,
+                errors="replace",
+            )
+            ref_re = re.compile(
+                rf"(?:^|[^\w])(?:mod\s+{re.escape(base)}\b|(?:use|pub\s+use)\s+[^;]*\b{re.escape(base)}\b|(?:super|crate)::[A-Za-z0-9_:]*\b{re.escape(base)}\b)"
+            )
+            for caller in proc.stdout.splitlines():
+                caller = caller.strip()
+                if not caller or caller in changed_set:
+                    continue
+                full_caller = os.path.join(repo_root, caller)
+                if not os.path.isfile(full_caller):
+                    continue
+                with open(full_caller, "r", encoding="utf-8", errors="replace") as rf:
+                    code_lines = [ln.split("//", 1)[0] for ln in rf]
+                stripped = "\n".join(code_lines)
+                if ref_re.search(stripped):
+                    callers.add(caller)
+
+sorted_callers = sorted(callers)
+
+# 4. 计算精确 header 行数并输出头部 + 正文
+num_changed_lines = len(changed_files) if changed_files else 1
+num_caller_lines = len(sorted_callers) if sorted_callers else 1
+# header 行结构:
+#   1: # Review Index
+#   1: # Changed files:
+#   N:   changed lines (or (none))
+#   1: # Direct callers:
+#   M:   caller lines (or (none))
+#   1: blank line
+header_lines = 1 + 1 + num_changed_lines + 1 + num_caller_lines + 1
+
+sys.stdout.write("# Review Index\n")
+sys.stdout.write("# Changed files:\n")
+if not changed_files:
+    sys.stdout.write("#   (none)\n")
+else:
+    for cf in changed_files:
+        b = block_by_path.get(cf)
+        if b is None:
+            sys.stdout.write(f"#   - {cf}\n")
+        else:
+            abs_start = header_lines + b["rel_start"]
+            abs_end = header_lines + b["rel_end"]
+            sys.stdout.write(
+                f"#   - {cf} (L{abs_start}-L{abs_end}, +{b['adds']}/-{b['dels']})\n"
+            )
+
+sys.stdout.write("# Direct callers:\n")
+if not sorted_callers:
+    sys.stdout.write("#   (none)\n")
+else:
+    for c in sorted_callers:
+        sys.stdout.write(f"#   - {c}\n")
+sys.stdout.write("\n")
+
+sys.stdout.writelines(body_lines)
+PY
+}
+
+emit_output() {
+  if (( with_callers )); then
+    emit_with_callers
+  else
+    emit_body
+  fi
+}
+
 if [[ -n "${out_path}" ]]; then
   mkdir -p "$(dirname "${out_path}")"
-  emit_diff >"${out_path}"
+  emit_output >"${out_path}"
 else
-  emit_diff
+  emit_output
 fi

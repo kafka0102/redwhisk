@@ -121,7 +121,10 @@
 
 ## Parity gate
 
-`src-tauri/tests/dto_parity_export.rs`（`cargo test`）解析 `src/types/*.rs` 生成 `src/shared/commands/__parity__/rust-dto-signatures.json`（提交进仓）；`src/shared/commands/__parity__/dto-parity.test.ts`（`pnpm test:parity`）解析全部 `*-commands.ts` 并对比。改 Rust DTO 后须重生成快照并 commit；改前端 `*-commands.ts` 后 `pnpm test` 自动校验。drift 表现为测试失败。类型名差异登记在 `name-mapping.ts`，前端不需 mirror 的 Rust 类型登记在 `rustOnlyAllowlist`（每条带注释说明）。
+`src-tauri/tests/dto_parity_export.rs` 解析 `src/types/*.rs` 生成 [rust-dto-signatures.json](../../src/shared/commands/__parity__/rust-dto-signatures.json)（提交进仓），`src/shared/commands/__parity__/dto-parity.test.ts`（`pnpm test:parity`）解析全部 `*-commands.ts` 并对比。
+
+- **更新快照**：改动 `src-tauri/src/types/*.rs` 后须运行 `cd src-tauri && UPDATE_DTO_SNAPSHOT=1 cargo test --test dto_parity_export`（或根目录 `pnpm parity:update`）重新生成快照并提交；不带 `UPDATE_DTO_SNAPSHOT=1` 时只做对比校验、不写盘，出现 drift 会直接失败。
+- **校验不改盘**：Rust 侧由 `cd src-tauri && cargo test --test dto_parity_export`（已接入 `scripts/check-rust-dto-parity.sh`、`scripts/check-rust-gates.sh` 与 `pre-commit`）校验，前端侧由 `pnpm test:parity` 与 `pnpm test` 校验。类型名差异登记在 `name-mapping.ts`，前端不需 mirror 的 Rust 类型登记在 `rustOnlyAllowlist`（每条带注释说明）。
 
 ## Event 注册表
 

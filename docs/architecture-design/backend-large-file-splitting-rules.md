@@ -8,7 +8,7 @@
 
 ## 行数阈值
 
-- 常规 `.rs` 文件 ≤ **500 行**。
+- 常规 `.rs` 文件（含 `*_tests.rs` 测试文件）≤ **500 行**。
 - 编排主文件 ≤ **800 行**：相对仓库根路径匹配 `src-tauri/src/features/*/service.rs` 或 `src-tauri/src/features/*/commands.rs`。
 - 硬上限 ≤ **1000 行**：任何文件不得超过，含编排主文件。
 

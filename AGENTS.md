@@ -76,6 +76,8 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 - 诊断 Session 输入框在 Agent 运行中发送后长时间不进入执行：先读 `CONTEXT.md` 的「Turn 插入」与「排队追问」，再看 composer 的排队与 Codex `turn/steer`。
 - 诊断完成写回（合并到 base 没关远端、详情有待写回）：先读 `CONTEXT.md` 的「Issue 完成写回」，再看 `src-tauri/src/features/issue/completion/writeback_store.rs` 的 `after_local_completion`。
 - 创建 Git 提交：读取 `docs/standards/git-workflow.md`。
+- 代码审查（Standards / Spec）：读取 `docs/agents/review-standards.md`。
+- 编写或排查测试、DTO parity 与过滤运行：读取 `docs/testing/strategy.md`。
 - 发布或打包：读取 `docs/standards/release-workflow.md`。
 - 涉及后端命令、git 操作或轮询性能：额外读取 `docs/standards/performance.md`。
 - 任务类型不明确：先读 `docs/README.md`，再按相关性选择。

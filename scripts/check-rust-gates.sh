@@ -27,8 +27,9 @@ usage() {
   9. check-rust-reason-locales.sh
   10. check-rust-command-dto.sh
   11. check-migration-schema.sh
+  12. check-rust-dto-parity.sh
 
-check-rust-compile.sh 不看 diff，也不接受 --from。cargo test 不在本入口里。
+check-rust-compile.sh 不看 diff，也不接受 --from。其余 cargo test（--lib / 其他集成测试）不在此入口里。
 USAGE
 }
 
@@ -86,6 +87,13 @@ if [[ -n "${from_ref}" ]]; then
   bash "${SCRIPT_DIR}/check-migration-schema.sh" --from "${from_ref}"
 else
   bash "${SCRIPT_DIR}/check-migration-schema.sh" --working-tree
+fi
+
+printf '\n==> %s\n' "check-rust-dto-parity.sh"
+if [[ -n "${from_ref}" ]]; then
+  bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --from "${from_ref}"
+else
+  bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --working-tree
 fi
 
 printf '\nRust 门禁通过\n'

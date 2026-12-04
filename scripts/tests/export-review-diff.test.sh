@@ -8,17 +8,20 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "${tmp_dir}"' EXIT
 
 sample="${tmp_dir}/repo"
-mkdir -p "${sample}/src" "${sample}/.scratch/notes"
+mkdir -p "${sample}/src" "${sample}/src-tauri/src" "${sample}/.scratch/notes"
 git -C "${sample}" init -q
 git -C "${sample}" config user.email "redwhisk@example.test"
 git -C "${sample}" config user.name "RedWhisk Test"
 printf '%s\n' "export const helper = () => 1;" >"${sample}/src/helper.ts"
 printf '%s\n' 'import { helper } from "./helper"; export const useHelper = () => helper();' >"${sample}/src/consumer.ts"
+printf '%s\n' "pub fn rust_fn() -> i32 { 1 }" >"${sample}/src-tauri/src/foo_helper.rs"
+printf '%s\n' "use super::foo_helper; pub fn call() -> i32 { foo_helper::rust_fn() }" >"${sample}/src-tauri/src/foo_caller.rs"
 printf '%s\n' "v1" >"${sample}/src/tracked.txt"
-git -C "${sample}" add src/helper.ts src/consumer.ts src/tracked.txt
+git -C "${sample}" add src/helper.ts src/consumer.ts src-tauri/src/foo_helper.rs src-tauri/src/foo_caller.rs src/tracked.txt
 git -C "${sample}" commit -q -m "init"
 
 printf '%s\n' "export const helper = () => 2;" >"${sample}/src/helper.ts"
+printf '%s\n' "pub fn rust_fn() -> i32 { 2 }" >"${sample}/src-tauri/src/foo_helper.rs"
 printf '%s\n' "v2" >"${sample}/src/tracked.txt"
 printf '%s\n' "new-line" >"${sample}/src/untracked.txt"
 printf '%s\n' "secret-scratch" >"${sample}/.scratch/notes/draft.md"
@@ -58,5 +61,15 @@ grep -Fq '# Direct callers:' "${out_callers}" ||
   fail "--with-callers 缺少 Direct callers 小节"
 grep -Fq '#   - src/consumer.ts' "${out_callers}" ||
   fail "--with-callers 未列出直接调用方 src/consumer.ts"
+grep -Fq '#   - src-tauri/src/foo_caller.rs' "${out_callers}" ||
+  fail "--with-callers 未列出 Rust 直接调用方 src-tauri/src/foo_caller.rs"
+
+helper_line_info="$(grep -E '^#   - src/helper\.ts \(L[0-9]+-L[0-9]+, \+[0-9]+/-[0-9]+\)$' "${out_callers}" || true)"
+[[ -n "${helper_line_info}" ]] ||
+  fail "--with-callers 未输出带精确行号范围的 Changed files 索引: $(head -n 20 "${out_callers}")"
+helper_start_line="$(printf '%s\n' "${helper_line_info}" | sed -E 's/.*\(L([0-9]+)-L[0-9]+,.*/\1/')"
+actual_header_at_start="$(sed -n "${helper_start_line}p" "${out_callers}")"
+[[ "${actual_header_at_start}" == "diff --git a/src/helper.ts b/src/helper.ts" ]] ||
+  fail "第 ${helper_start_line} 行应为 diff --git a/src/helper.ts b/src/helper.ts，实际为: ${actual_header_at_start}"
 
 echo "PASS: export review diff"

@@ -92,7 +92,8 @@ git -C "${sample}" commit -q -m "add split-a"
 split_base="$(git -C "${sample}" rev-parse HEAD)"
 write_cases "${split_a}" 1 5
 write_cases "${split_b}" 6 10
-TEST_DELETION_ROOT="${sample}" node "${gate}" --from "${split_base}" >/dev/null 2>&1 || true
+TEST_DELETION_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "工作区跨文件拆分搬家（未 git add）不应误报"
 git -C "${sample}" add "${split_a}" "${split_b}"
 git -C "${sample}" commit -q -m "split tests across files"
 TEST_DELETION_ROOT="${sample}" node "${gate}" --from "${split_base}" >/dev/null ||

@@ -98,6 +98,7 @@ jobs:
           bash scripts/tests/rust-reason-gates.test.sh
           bash scripts/tests/cargo-filter.test.sh
           bash scripts/tests/migration-schema-gate.test.sh
+          bash scripts/tests/rust-dto-parity-gate.test.sh
           bash scripts/tests/rust-gates-wrapper.test.sh
           bash scripts/tests/doc-links-gate.test.sh
           bash scripts/tests/export-review-diff.test.sh

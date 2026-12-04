@@ -212,8 +212,20 @@ function collectRemovedTitles(beforeTitles, afterTitles) {
   return removed;
 }
 
+function listUntrackedTestFiles() {
+  return runGit(["ls-files", "--others", "--exclude-standard", "--", "src"])
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && TEST_FILE_PATTERN.test(line));
+}
+
 function collectAddedTitlesPool(mode, fromRef, modifiedFiles) {
-  const addedFiles = listChangedTestFiles(mode, fromRef, "A");
+  const addedFiles = new Set(listChangedTestFiles(mode, fromRef, "A"));
+  if (mode === "working") {
+    for (const untrackedFile of listUntrackedTestFiles()) {
+      addedFiles.add(untrackedFile);
+    }
+  }
   const addedPool = new Map();
 
   for (const file of addedFiles) {

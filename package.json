@@ -12,6 +12,7 @@
     "test": "vitest run --exclude '**/*.browser.test.tsx'",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:parity": "vitest run src/shared/commands/__parity__",
+    "parity:update": "cd src-tauri && UPDATE_DTO_SNAPSHOT=1 cargo test --test dto_parity_export && cd .. && pnpm test:parity",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
     "ui:add": "shadcn add",

@@ -10,6 +10,8 @@ Standards 写成通过之前，先核对实现回报里同一 tree state 的项�
 
 只有证据缺失、tree state 变了，或你需要独立核验时，才按项目门禁补跑：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`。这条和 pre-commit 的 `bash scripts/check-rustfmt.sh --cached` 是同一个脚本。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁，其中包含 `check-rustfmt.sh --from`。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。任一失败，Standards 不通过。格式化 `mod.rs` 时带上 `skip_children=true`，避免改写子模块。
 
+若审查运行在不可写 `node_modules/` 的只读沙盒中，禁止直接执行 `vitest`（启动会尝试写入 `node_modules/.vite-temp/` 并报 `EPERM`）；独立复核仅跑只读静态、格式与契约检查，行为测试结果复用同 tree state 的实现回报证据。
+
 行数看 `scripts/check-rust-file-size.sh` 的结果。它数的是 `rustfmt --edition 2021` 之后的行。
 
 diff 在 `src/` 下只多了 `src/shared/commands/__parity__/rust-dto-signatures.json` 时，复用 `pnpm test:parity` 的证据。不要为此再跑 `bash scripts/check-frontend-gates.sh`。字段名与契约是否一致仍看 `bash scripts/check-rust-command-dto.sh`，它不核对这份快照。
