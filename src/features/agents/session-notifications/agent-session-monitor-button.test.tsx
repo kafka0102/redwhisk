@@ -323,6 +323,8 @@ function session(
     tokenInput: null,
     tokenOutput: null,
     tokenCache: null,
+    providerSessionId: null,
+    originalSessionUnavailableReason: null,
     ...overrides,
   };
 }

@@ -1187,6 +1187,7 @@
       "projectWorkdirInaccessible": "Project 工作目录不可访问。",
       "tuiResumeSpawnFailed": "TUI Session 续接启动失败。",
       "completedReviewSpawnFailed": "已完成会话回看启动失败。",
+      "originalSessionSpawnFailed": "原始 Agent 会话启动失败。",
       "worktreeDeleteFailed": "删除 worktree 失败。",
       "worktreeInitCommandFailed": "Worktree 初始化命令执行失败。",
       "worktreeInitDirInaccessible": "Worktree 初始化目录不可访问。",
@@ -1264,6 +1265,9 @@
       "workspaceMissingForResume": "Agent Session 工作区不存在，无法恢复。",
       "workspaceMissingForCompletedReview": "工作区目录不存在，无法打开这次已完成会话回看。",
       "completedReviewRequiresCompletedIssue": "只有已完成的 Issue 可以打开这次会话回看。",
+      "originalSessionRequiresCompletedIssue": "只有已完成的 Issue 可以打开原始 Agent 会话。",
+      "originalSessionWorkspaceMissingUnsupported": "原工作区目录已不存在，当前 Agent 不支持回落到项目主目录打开原始会话。",
+      "originalSessionProjectDirMissing": "原工作区目录和项目主目录均不存在，无法打开原始会话。",
       "worktreeDeleteFailed": "删除 worktree 失败。",
       "worktreeHasRunningTurn": "该工作区仍有进行中的智能体任务，无法删除。",
       "worktreePathRequired": "删除 worktree 需要提供工作区路径。"

@@ -18,6 +18,11 @@ export type WorkspaceMode = "current_branch" | "worktree";
 // Rust WorktreeOwner 枚举（redwhisk / external）序列化为 snake_case 字面量。
 // AgentSessionListItem.worktreeOwner 与之同 shape，前端 UI 据此区分 RedWhisk 管理 vs 外部 worktree。
 export type WorktreeOwner = "redwhisk" | "external";
+export type OriginalSessionUnavailableReason =
+  | "tui_resume_not_supported"
+  | "missing_session_id"
+  | "workspace_missing_unsupported_agent"
+  | "project_dir_missing";
 
 export interface AgentSessionListItem {
   sessionId: number;
@@ -64,6 +69,10 @@ export interface AgentSessionListItem {
   tokenOutput: number | null;
   /** Session Token 消耗累计缓存读取；尚未收到用量为 null，已收到 0 为 0。 */
   tokenCache: number | null;
+  /** Provider 原生会话标识；空白归一为 null。 */
+  providerSessionId: string | null;
+  /** 完成态不可打开原始会话的原因；可打开或非完成态为 null。 */
+  originalSessionUnavailableReason: OriginalSessionUnavailableReason | null;
 }
 
 export interface AgentSessionListResponse {
@@ -224,6 +233,19 @@ export interface OpenCompletedReviewResult {
   workingDir: string;
 }
 
+export interface OpenOriginalAgentSessionInput {
+  projectId: number;
+  sessionId: number;
+}
+
+export interface OpenOriginalAgentSessionResult {
+  terminalSessionId: number;
+  name: string;
+  workingDir: string;
+  launchCommand: string;
+  usedFallbackDir: boolean;
+}
+
 export interface AgentMessageAttachment {
   /** `saveAgentAttachment` 返回的落盘绝对路径。 */
   path: string;
@@ -338,6 +360,15 @@ export function openCompletedReview(
   return invokeCommand<OpenCompletedReviewResult>("open_completed_review", {
     input,
   });
+}
+
+export function openOriginalAgentSession(
+  input: OpenOriginalAgentSessionInput,
+): Promise<OpenOriginalAgentSessionResult> {
+  return invokeCommand<OpenOriginalAgentSessionResult>(
+    "open_original_agent_session",
+    { input },
+  );
 }
 
 export function sendAgentMessage(input: SendAgentMessageInput): Promise<void> {

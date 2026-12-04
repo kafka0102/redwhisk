@@ -77,6 +77,10 @@ impl AgentProviderDescriptor for AntigravityDescriptor {
         build_antigravity_tui_resume_command(command_snapshot, provider_session_id)
     }
 
+    fn supports_original_session_fallback_cwd(&self) -> bool {
+        true
+    }
+
     fn tui_initial_prompt_delivery(&self) -> TuiInitialPromptDelivery {
         TuiInitialPromptDelivery::InteractivePromptFlag
     }

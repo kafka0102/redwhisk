@@ -312,8 +312,13 @@ pub(crate) fn open_agent_session_database(
         .with_reason("dataDirUnavailable")
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?;
+    open_agent_session_database_at(&data_dir)
+}
 
-    let database = crate::db::connection::DatabaseConfig::new(&data_dir)
+pub(crate) fn open_agent_session_database_at(
+    data_dir: &std::path::Path,
+) -> Result<crate::db::connection::Database, CommandError> {
+    let database = crate::db::connection::DatabaseConfig::new(data_dir)
         .open()
         .map_err(CommandError::from)?;
     crate::db::migrations::MigrationRunner::default()

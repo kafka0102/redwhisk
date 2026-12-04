@@ -117,8 +117,10 @@
         "logPath": "required",
         "number": "required",
         "originBranch": "required",
+        "originalSessionUnavailableReason": "required",
         "processingMs": "required",
         "projectId": "required",
+        "providerSessionId": "required",
         "runtimeLogPath": "required",
         "sessionId": "required",
         "startedAt": "required",
@@ -1170,6 +1172,21 @@
       "fields": {
         "command": "required",
         "sessionId": "required",
+        "workingDir": "required"
+      }
+    },
+    "OpenOriginalAgentSessionInput": {
+      "fields": {
+        "projectId": "required",
+        "sessionId": "required"
+      }
+    },
+    "OpenOriginalAgentSessionResult": {
+      "fields": {
+        "launchCommand": "required",
+        "name": "required",
+        "terminalSessionId": "required",
+        "usedFallbackDir": "required",
         "workingDir": "required"
       }
     },
@@ -2578,6 +2595,15 @@
       "variants": [
         "free",
         "paid"
+      ]
+    },
+    "OriginalSessionUnavailableReason": {
+      "rename": "snake_case",
+      "variants": [
+        "tui_resume_not_supported",
+        "missing_session_id",
+        "workspace_missing_unsupported_agent",
+        "project_dir_missing"
       ]
     },
     "PermissionBehavior": {

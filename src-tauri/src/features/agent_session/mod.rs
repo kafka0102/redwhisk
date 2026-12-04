@@ -24,6 +24,8 @@ mod launch;
 mod lifecycle;
 mod log_path;
 mod opencode_tui_archive;
+mod original_session;
+pub mod original_session_commands;
 mod service;
 mod session_log_archive;
 mod session_log_assistant;
@@ -97,6 +99,8 @@ pub(crate) use session_log_lookup::{
 
 #[cfg(test)]
 mod completed_review_tests;
+#[cfg(test)]
+mod original_session_tests;
 #[cfg(test)]
 mod timeline_cursor_tests;
 #[cfg(test)]

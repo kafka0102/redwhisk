@@ -67,6 +67,10 @@ impl AgentProviderDescriptor for DeepSeekDescriptor {
         build_deepseek_structured_command_snapshot(command_snapshot)
     }
 
+    fn supports_original_session_fallback_cwd(&self) -> bool {
+        false
+    }
+
     fn tui_initial_prompt_delivery(&self) -> TuiInitialPromptDelivery {
         TuiInitialPromptDelivery::StdinSubmit
     }

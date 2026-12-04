@@ -172,6 +172,26 @@ pub(super) fn build_codex_tui_resume_command(
     out.join(" ")
 }
 
+/// Codex 打开原始会话 resume：在 `build_codex_tui_resume_command` 基础上，若提供非空回落目录
+/// 且命令中尚未包含 `-C` / `--cd`（含 `--cd=`），追加 `-C '<dir>'`。
+pub(super) fn build_codex_original_session_resume_command(
+    command_snapshot: &str,
+    provider_session_id: &str,
+    fallback_working_dir: Option<&str>,
+) -> String {
+    let base = build_codex_tui_resume_command(command_snapshot, provider_session_id);
+    let Some(dir) = fallback_working_dir
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty())
+    else {
+        return base;
+    };
+    if command_has_arg_or_equals(&base, "-C") || command_has_arg_or_equals(&base, "--cd") {
+        return base;
+    }
+    format!("{base} -C {}", shell_single_quote(dir))
+}
+
 /// Claude 交互式 TUI resume：`claude --resume <id> [原 snapshot 其余参数]`；不注入 prompt。
 pub(super) fn build_claude_tui_resume_command(
     command_snapshot: &str,
@@ -187,21 +207,32 @@ pub(super) fn build_claude_tui_resume_command(
     out.join(" ")
 }
 
-/// OpenCode 交互式 TUI resume：在 snapshot 末尾追加 `-s <id>`；不注入 prompt / run / --format。
+/// OpenCode 交互式 TUI resume：剥离结构化子命令/参数（`run`、`--format json`、`--format=json`）
+/// 后保留有效 flag 再追加 `-s <id>`；不注入 prompt。
 pub(super) fn build_opencode_tui_resume_command(
     command_snapshot: &str,
     provider_session_id: &str,
 ) -> String {
-    let trimmed = command_snapshot.trim();
-    let base = if trimmed.is_empty() {
-        OPENCODE_FALLBACK_BINARY
-    } else {
-        trimmed
-    };
-    format!("{base} -s {provider_session_id}")
+    let (program, rest) = split_program_and_args(command_snapshot, OPENCODE_FALLBACK_BINARY);
+    let mut out = vec![program];
+    let mut iter = rest.into_iter().peekable();
+    while let Some(arg) = iter.next() {
+        if arg == "run" || arg == "--format=json" {
+            continue;
+        }
+        if arg == "--format" && iter.peek().is_some_and(|next| next == "json") {
+            iter.next();
+            continue;
+        }
+        out.push(arg);
+    }
+    out.push("-s".to_string());
+    out.push(provider_session_id.to_string());
+    out.join(" ")
 }
 
-/// Grok 交互式 TUI resume：`grok --resume <id> [原 snapshot 其余参数]`；不注入 prompt。
+/// Grok 交互式 TUI resume：`grok --resume <id> [原 snapshot 其余参数]`；
+/// 剥离结构化子命令 `agent` 与 `stdio`，不注入 prompt。
 pub(super) fn build_grok_tui_resume_command(
     command_snapshot: &str,
     provider_session_id: &str,
@@ -212,7 +243,10 @@ pub(super) fn build_grok_tui_resume_command(
         "--resume".to_string(),
         provider_session_id.to_string(),
     ];
-    out.extend(rest);
+    out.extend(
+        rest.into_iter()
+            .filter(|arg| arg != "agent" && arg != "stdio"),
+    );
     out.join(" ")
 }
 
@@ -315,9 +349,13 @@ pub(super) fn append_interactive_prompt_flag_arg(command: &str, prompt: &str) ->
     append_quoted_flag_arg(command, "-i", prompt)
 }
 
+pub(crate) fn shell_single_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\"'\"'"))
+}
+
 fn append_quoted_flag_arg(command: &str, flag: &str, prompt: &str) -> String {
     let trimmed = command.trim();
-    let quoted = format!("'{}'", prompt.replace('\'', "'\"'\"'"));
+    let quoted = shell_single_quote(prompt);
     if trimmed.is_empty() {
         format!("{flag} {quoted}")
     } else {

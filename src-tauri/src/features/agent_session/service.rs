@@ -1051,6 +1051,15 @@ impl<'connection> AgentSessionService<'connection> {
                 let can_complete_agent_commit = can_complete_agent_commit_for_project
                     && is_session_running
                     && row.issue_status == Some(IssueStatus::Review);
+                let original_session_unavailable_reason =
+                    super::original_session::compute_original_session_unavailable_reason(
+                        row.issue_status.as_ref(),
+                        &row.agent_type,
+                        row.provider_session_id.as_deref(),
+                        row.workspace_path.as_deref(),
+                        &row.working_dir,
+                        &project.repo_path,
+                    );
 
                 AgentSessionListItem {
                     session_id: row.session_id,
@@ -1091,6 +1100,8 @@ impl<'connection> AgentSessionService<'connection> {
                     token_input: row.token_input,
                     token_output: row.token_output,
                     token_cache: row.token_cache,
+                    provider_session_id: row.provider_session_id,
+                    original_session_unavailable_reason,
                 }
             })
             .collect();
@@ -1621,6 +1632,23 @@ impl AgentSessionService<'_> {
     ) -> Result<crate::types::agent_session_completed_review::OpenCompletedReviewResult, CommandError>
     {
         super::completed_review::open_completed_review(self, data_dir, input, pty_sessions)
+    }
+
+    pub fn open_original_agent_session(
+        &self,
+        data_dir: &Path,
+        input: crate::types::agent_session_original::OpenOriginalAgentSessionInput,
+        registry: &crate::features::project_terminal::ProjectTerminalRegistry,
+        pty_sessions: &PtySessionManager,
+    ) -> Result<crate::types::agent_session_original::OpenOriginalAgentSessionResult, CommandError>
+    {
+        super::original_session::open_original_agent_session(
+            self,
+            data_dir,
+            input,
+            registry,
+            pty_sessions,
+        )
     }
 
     pub fn resume_agent_session(

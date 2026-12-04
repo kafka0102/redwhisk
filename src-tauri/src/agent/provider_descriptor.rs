@@ -29,11 +29,13 @@ pub use antigravity_descriptor::AntigravityDescriptor;
 
 #[path = "provider_descriptor_command.rs"]
 mod command;
+pub(crate) use command::shell_single_quote;
 use command::{
     append_missing_args, build_claude_tui_command_snapshot, build_claude_tui_resume_command,
-    build_codex_tui_command_snapshot, build_codex_tui_resume_command, claude_models_from_home,
-    codex_models_from_command, ensure_claude_bypass_permission_args, resolve_codex_runtime_config,
-    CLAUDE_FALLBACK_BINARY, CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG, CODEX_FALLBACK_BINARY,
+    build_codex_original_session_resume_command, build_codex_tui_command_snapshot,
+    build_codex_tui_resume_command, claude_models_from_home, codex_models_from_command,
+    ensure_claude_bypass_permission_args, resolve_codex_runtime_config, CLAUDE_FALLBACK_BINARY,
+    CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG, CODEX_FALLBACK_BINARY,
 };
 
 /// 启动期 runtime 配置（model / effort），由 descriptor 按 provider 规则解析后填入
@@ -152,6 +154,21 @@ pub trait AgentProviderDescriptor: Send + Sync {
     /// resume 命令只用于本次 spawn。
     fn build_tui_resume_command(&self, command_snapshot: &str, provider_session_id: &str)
         -> String;
+
+    /// 原 worktree 已删除时，是否允许回落到项目主目录打开原始会话。
+    fn supports_original_session_fallback_cwd(&self) -> bool {
+        false
+    }
+
+    /// 构造打开原始会话的交互式 resume 命令。默认委托 `build_tui_resume_command`。
+    fn build_original_session_resume_command(
+        &self,
+        command_snapshot: &str,
+        provider_session_id: &str,
+        _fallback_working_dir: Option<&str>,
+    ) -> String {
+        self.build_tui_resume_command(command_snapshot, provider_session_id)
+    }
 
     /// TUI 首条 prompt 如何投递（CLI 参数优先，stdin 仅作回退）。
     fn tui_initial_prompt_delivery(&self) -> TuiInitialPromptDelivery;
@@ -282,6 +299,23 @@ impl AgentProviderDescriptor for CodexDescriptor {
         build_codex_tui_resume_command(command_snapshot, provider_session_id)
     }
 
+    fn supports_original_session_fallback_cwd(&self) -> bool {
+        true
+    }
+
+    fn build_original_session_resume_command(
+        &self,
+        command_snapshot: &str,
+        provider_session_id: &str,
+        fallback_working_dir: Option<&str>,
+    ) -> String {
+        build_codex_original_session_resume_command(
+            command_snapshot,
+            provider_session_id,
+            fallback_working_dir,
+        )
+    }
+
     fn tui_initial_prompt_delivery(&self) -> TuiInitialPromptDelivery {
         TuiInitialPromptDelivery::TrailingArgument
     }
@@ -361,6 +395,10 @@ impl AgentProviderDescriptor for ClaudeDescriptor {
         provider_session_id: &str,
     ) -> String {
         build_claude_tui_resume_command(command_snapshot, provider_session_id)
+    }
+
+    fn supports_original_session_fallback_cwd(&self) -> bool {
+        true
     }
 
     fn tui_initial_prompt_delivery(&self) -> TuiInitialPromptDelivery {

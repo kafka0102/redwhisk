@@ -3014,6 +3014,8 @@ describe("IssuesActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -3761,6 +3763,8 @@ describe("IssuesActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -4306,6 +4310,8 @@ describe("IssuesActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -6875,6 +6881,8 @@ describe("IssuesActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });

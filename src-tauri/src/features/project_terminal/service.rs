@@ -64,9 +64,9 @@ fn next_project_terminal_name(existing_names: impl IntoIterator<Item = impl AsRe
     format!("{PROJECT_TERMINAL_NAME_PREFIX}{}", max_number + 1)
 }
 
-const TEMPORARY_PROJECT_TERMINAL_CONFIG_ID: i64 = -1;
-const STARTUP_CHECK_TOTAL_MS: u64 = 500;
-const STARTUP_CHECK_INTERVAL_MS: u64 = 25;
+pub(super) const TEMPORARY_PROJECT_TERMINAL_CONFIG_ID: i64 = -1;
+pub(super) const STARTUP_CHECK_TOTAL_MS: u64 = 500;
+pub(super) const STARTUP_CHECK_INTERVAL_MS: u64 = 25;
 const PROJECT_TERMINAL_SHORTCUT_COMMAND_MAX_COUNT: i64 = 30;
 
 pub struct ProjectTerminalService<'connection> {
@@ -227,58 +227,19 @@ impl<'connection> ProjectTerminalService<'connection> {
             ));
         }
 
-        let session_id = registry.allocate_session_id();
-        let log_path = terminal_log_path(data_dir.as_ref(), project.id, session_id)?;
         let shell_command = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
         let terminal_name = final_path_segment(&agent_session.working_dir);
-
-        let pending = pty_sessions
-            .spawn_pending(&PtySpawnRequest {
-                mode: PtyCommandMode::InteractiveRun,
-                command: shell_command.clone(),
-                working_dir: agent_session.working_dir.clone(),
-                log_path: log_path.to_string_lossy().to_string(),
-                discard_log: false,
-                initial_prompt: None,
-                rows: 32,
-                cols: 120,
-                startup_check_total_ms: STARTUP_CHECK_TOTAL_MS,
-                startup_check_interval_ms: STARTUP_CHECK_INTERVAL_MS,
-                extra_env: Vec::new(),
-            })
-            .map_err(project_terminal_start_error)?;
-
-        if let Err(error) = registry.insert(
-            session_id,
-            ProjectTerminalSession {
-                project_id: project.id,
-                config_id: TEMPORARY_PROJECT_TERMINAL_CONFIG_ID,
-                name: terminal_name.clone(),
-                log_path: log_path.to_string_lossy().to_string(),
-                is_active: true,
-            },
-        ) {
-            pending.terminate();
-            return Err(error);
-        }
-
-        let registry_on_exit = registry.clone();
-        if let Err(PtyRegisterError { message, pending }) =
-            pty_sessions.register_for_project(project.id, session_id, pending, move |_| {
-                registry_on_exit.mark_inactive(session_id);
-            })
-        {
-            let _ = registry.remove(project.id, session_id);
-            pending.terminate();
-            return Err(project_terminal_start_error(message));
-        }
-
-        Ok(CreateTemporaryProjectTerminalResult {
-            session_id,
-            name: terminal_name,
-            working_dir: agent_session.working_dir,
-            launch_command: shell_command,
-        })
+        Self::spawn_temporary_terminal_command(
+            data_dir.as_ref(),
+            project.id,
+            terminal_name,
+            agent_session.working_dir,
+            shell_command.clone(),
+            shell_command,
+            Vec::new(),
+            registry,
+            pty_sessions,
+        )
     }
 
     pub fn update_project_terminal_config(
@@ -1061,7 +1022,7 @@ fn project_terminal_database_error(error: rusqlite::Error) -> CommandError {
     .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
 }
 
-fn project_terminal_start_error(error: impl Into<String>) -> CommandError {
+pub(super) fn project_terminal_start_error(error: impl Into<String>) -> CommandError {
     CommandError::new(
         CommandErrorCode::ProjectTerminalStartFailed,
         "Project Terminal 启动失败。",

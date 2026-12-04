@@ -184,6 +184,10 @@ pub struct AgentSessionListItem {
     pub token_output: Option<i64>,
     /// Session Token 消耗累计缓存读取；尚未收到用量为 None，已收到 0 为 Some(0)。
     pub token_cache: Option<i64>,
+    /// Provider 原生会话标识；空白归一为 None。
+    pub provider_session_id: Option<String>,
+    /// 完成态不可打开原始会话的原因；可打开或非完成态为 None。
+    pub original_session_unavailable_reason: Option<OriginalSessionUnavailableReason>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -439,53 +443,16 @@ pub struct ListAgentModesInput {
     pub session_id: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SaveAgentAttachmentInput {
-    pub project_id: i64,
-    pub session_id: i64,
-    /// 前端经 `@tauri-apps/plugin-dialog` 拿到的本地源路径。
-    pub source_path: String,
-    /// 展示名（通常为源文件名）。
-    pub display_name: String,
-}
-
-/// 附件种类字面量，镜像 `IssueAttachmentKind` 的字符串值。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentAttachmentKind {
-    Image,
-    Pdf,
-    Word,
-    Text,
-    Generic,
-}
-
-impl From<crate::types::issue::IssueAttachmentKind> for AgentAttachmentKind {
-    fn from(value: crate::types::issue::IssueAttachmentKind) -> Self {
-        use crate::types::issue::IssueAttachmentKind;
-        match value {
-            IssueAttachmentKind::Image => Self::Image,
-            IssueAttachmentKind::Pdf => Self::Pdf,
-            IssueAttachmentKind::Word => Self::Word,
-            IssueAttachmentKind::Text => Self::Text,
-            IssueAttachmentKind::Generic => Self::Generic,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SaveAgentAttachmentResult {
-    /// 附件落盘后的绝对路径。
-    pub path: String,
-    /// 经过 sanitize 的展示名。
-    pub display_name: String,
-    pub kind: AgentAttachmentKind,
-}
+pub use crate::types::agent_session_attachment::{
+    AgentAttachmentKind, SaveAgentAttachmentInput, SaveAgentAttachmentResult,
+};
 
 pub use crate::types::agent_session_display_mode::{
     SwitchAgentSessionDisplayModeInput, SwitchAgentSessionDisplayModeResult,
+};
+
+pub use crate::types::agent_session_original::{
+    OpenOriginalAgentSessionInput, OpenOriginalAgentSessionResult, OriginalSessionUnavailableReason,
 };
 
 pub use crate::types::agent_session_standalone::{

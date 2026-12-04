@@ -326,6 +326,8 @@ function reviewSessionFixture(
     tokenInput: null,
     tokenOutput: null,
     tokenCache: null,
+    providerSessionId: null,
+    originalSessionUnavailableReason: null,
     ...overrides,
   };
 }
@@ -467,6 +469,8 @@ function runningSession(sessionId: number, issueTitle = "Existing issue") {
     tokenInput: null,
     tokenOutput: null,
     tokenCache: null,
+    providerSessionId: null,
+    originalSessionUnavailableReason: null,
   };
 }
 
@@ -936,6 +940,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 301,
@@ -974,6 +980,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 401,
@@ -1012,6 +1020,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -2044,6 +2054,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -2161,6 +2173,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
           {
             sessionId: 302,
@@ -2199,6 +2213,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -2241,6 +2257,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
           {
             sessionId: 302,
@@ -2279,6 +2297,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -2343,6 +2363,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 503,
@@ -2381,6 +2403,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -2441,6 +2465,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -2502,6 +2528,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -2563,6 +2591,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -2621,6 +2651,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 303,
@@ -2659,6 +2691,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -2723,6 +2757,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -2777,6 +2813,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -2876,6 +2914,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -2981,6 +3021,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -3023,6 +3065,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -3103,6 +3147,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -3170,6 +3216,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 303,
@@ -3208,6 +3256,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 401,
@@ -3246,6 +3296,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 402,
@@ -3284,6 +3336,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 403,
@@ -3322,6 +3376,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 404,
@@ -3360,6 +3416,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 405,
@@ -3398,6 +3456,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -3471,6 +3531,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 301,
@@ -3509,6 +3571,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -3577,6 +3641,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 303,
@@ -3615,6 +3681,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 304,
@@ -3653,6 +3721,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -3732,6 +3802,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -3789,6 +3861,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -3854,6 +3928,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -3921,6 +3997,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
           {
             sessionId: 303,
@@ -3959,6 +4037,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -4001,6 +4081,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
           {
             sessionId: 303,
@@ -4039,6 +4121,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -4106,6 +4190,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 302,
@@ -4144,6 +4230,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -4215,6 +4303,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -4257,6 +4347,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -4332,6 +4424,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -4374,6 +4468,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -4470,6 +4566,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -4512,6 +4610,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -4604,6 +4704,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -4646,6 +4748,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -4738,6 +4842,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -4803,6 +4909,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -4899,6 +5007,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -4990,6 +5100,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -5046,6 +5158,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -5088,6 +5202,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -5153,6 +5269,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 502,
@@ -5191,6 +5309,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 503,
@@ -5229,6 +5349,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -5311,6 +5433,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 503,
@@ -5349,6 +5473,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -5428,6 +5554,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -5831,6 +5959,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -5873,6 +6003,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -5945,6 +6077,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -6009,6 +6143,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -6051,6 +6187,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -6158,6 +6296,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -6269,6 +6409,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -6376,6 +6518,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       })
@@ -6418,6 +6562,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -6496,6 +6642,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -6554,6 +6702,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -6612,6 +6762,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 301,
@@ -6650,6 +6802,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -6707,6 +6861,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
         {
           sessionId: 401,
@@ -6745,6 +6901,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -6802,6 +6960,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -6864,6 +7024,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -6926,6 +7088,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -6986,6 +7150,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7042,6 +7208,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7131,6 +7299,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7201,6 +7371,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7269,6 +7441,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7378,6 +7552,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7533,6 +7709,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7593,6 +7771,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7679,6 +7859,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7814,6 +7996,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7878,6 +8062,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7939,6 +8125,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -7999,6 +8187,8 @@ describe("AgentsActivity", () => {
           tokenInput: null,
           tokenOutput: null,
           tokenCache: null,
+          providerSessionId: null,
+          originalSessionUnavailableReason: null,
         },
       ],
     });
@@ -8177,6 +8367,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
           {
             sessionId: 802,
@@ -8215,6 +8407,8 @@ describe("AgentsActivity", () => {
             tokenInput: null,
             tokenOutput: null,
             tokenCache: null,
+            providerSessionId: null,
+            originalSessionUnavailableReason: null,
           },
         ],
       });
@@ -8300,6 +8494,8 @@ describe("AgentsActivity", () => {
               tokenInput: null,
               tokenOutput: null,
               tokenCache: null,
+              providerSessionId: null,
+              originalSessionUnavailableReason: null,
             },
           ],
         })
@@ -8342,6 +8538,8 @@ describe("AgentsActivity", () => {
               tokenInput: null,
               tokenOutput: null,
               tokenCache: null,
+              providerSessionId: null,
+              originalSessionUnavailableReason: null,
             },
           ],
         });
@@ -8411,6 +8609,8 @@ describe("AgentsActivity", () => {
         tokenInput: null,
         tokenOutput: null,
         tokenCache: null,
+        providerSessionId: null,
+        originalSessionUnavailableReason: null,
       };
       const externalWorktreeSession = {
         ...worktreeSession,

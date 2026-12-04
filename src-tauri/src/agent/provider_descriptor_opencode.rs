@@ -61,6 +61,10 @@ impl AgentProviderDescriptor for OpenCodeDescriptor {
         build_opencode_tui_resume_command(command_snapshot, provider_session_id)
     }
 
+    fn supports_original_session_fallback_cwd(&self) -> bool {
+        false
+    }
+
     fn tui_initial_prompt_delivery(&self) -> TuiInitialPromptDelivery {
         TuiInitialPromptDelivery::PromptFlag
     }
