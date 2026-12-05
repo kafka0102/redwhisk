@@ -70,8 +70,17 @@ vi.mock("../agent-session-commands", () => ({
   setAgentThinking: vi.fn(),
   setAgentMode: vi.fn(),
   listAgentModels: vi.fn(),
+  listAgentProfileModels: vi.fn(),
   listAgentModes: vi.fn(),
   saveAgentAttachment: vi.fn(),
+}));
+
+const profileMocks = vi.hoisted(() => ({
+  listVisibleEnabledAgentProfiles: vi.fn(),
+}));
+
+vi.mock("../session-create/standalone-session-commands", () => ({
+  listVisibleEnabledAgentProfiles: profileMocks.listVisibleEnabledAgentProfiles,
 }));
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
@@ -90,6 +99,7 @@ const {
   setAgentModel,
   setAgentThinking,
   listAgentModels,
+  listAgentProfileModels,
 } = await import("../agent-session-commands");
 const readAgentTimelineMock = vi.mocked(readAgentTimeline);
 const resumeAgentSessionMock = vi.mocked(resumeAgentSession);
@@ -98,6 +108,7 @@ const steerAgentTurnMock = vi.mocked(steerAgentTurn);
 const setAgentModelMock = vi.mocked(setAgentModel);
 const setAgentThinkingMock = vi.mocked(setAgentThinking);
 const listAgentModelsMock = vi.mocked(listAgentModels);
+const listAgentProfileModelsMock = vi.mocked(listAgentProfileModels);
 
 function setupTimeline(items: AgentStreamEventEnvelope["event"][]) {
   // readAgentTimeline 返回 AgentTimelineItem[]；测试用 user_message / assistant_message。
@@ -132,6 +143,9 @@ function setupTimeline(items: AgentStreamEventEnvelope["event"][]) {
     },
     models: [],
   });
+  listAgentProfileModelsMock.mockReset();
+  profileMocks.listVisibleEnabledAgentProfiles.mockReset();
+  profileMocks.listVisibleEnabledAgentProfiles.mockResolvedValue([]);
   mocks.listeners.length = 0;
 }
 
@@ -2775,4 +2789,75 @@ describe("AgentSessionView 运行中 Turn 插入门控与回落", () => {
       ).not.toBeInTheDocument();
     },
   );
+
+  it("透传 agentProfileId 与 agentProfileName 给 composer，触发器展示 Profile 名称且刷新调用 listAgentProfileModels", async () => {
+    setupTimeline([]);
+    listAgentModelsMock.mockResolvedValueOnce({
+      capabilities: {
+        modelTypeLabel: "Codex",
+        canShowModel: true,
+        supportsModelSwitching: true,
+        supportsReasoningEffort: true,
+        supportsModes: true,
+        supportsTuiResume: false,
+      },
+      models: [
+        {
+          modelId: "gpt-5.5",
+          displayName: "GPT-5.5",
+          isDefault: true,
+          supportedReasoningEfforts: ["low", "medium", "high"],
+        },
+      ],
+    });
+    listAgentProfileModelsMock.mockResolvedValueOnce({
+      capabilities: {
+        modelTypeLabel: "Codex",
+        canShowModel: true,
+        supportsModelSwitching: true,
+        supportsReasoningEffort: true,
+        supportsModes: true,
+        supportsTuiResume: false,
+      },
+      models: [
+        {
+          modelId: "gpt-5.6",
+          displayName: "GPT-5.6",
+          isDefault: true,
+          supportedReasoningEfforts: ["low", "medium", "high"],
+        },
+      ],
+    });
+    const user = userEvent.setup();
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        agentProfileId={42}
+        agentProfileName="Codex Enterprise"
+      />,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    expect(trigger).toHaveTextContent("Codex Enterprise");
+    expect(trigger).toHaveTextContent("gpt-5.5");
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "Refresh models" }));
+
+    await waitFor(() => {
+      expect(listAgentProfileModelsMock).toHaveBeenCalledWith({
+        projectId: 1,
+        agentProfileId: 42,
+        forceRefresh: true,
+      });
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("gpt-5.6");
+    });
+  });
 });

@@ -16,6 +16,8 @@ import type {
 export interface SessionWorkspaceEntry {
   sessionId: number;
   agentType: AgentSessionListItem["agentType"];
+  agentProfileId?: AgentSessionListItem["agentProfileId"];
+  agentProfileName?: AgentSessionListItem["agentProfileName"];
   sessionStatus: AgentSessionListItem["status"];
   issueStatus: NonNullable<AgentSessionListItem["issueStatus"]> | null;
   isTurnRunning: boolean;
@@ -133,6 +135,8 @@ function sessionView(
   }
   return (
     <AgentSessionView
+      agentProfileId={workspace.agentProfileId}
+      agentProfileName={workspace.agentProfileName}
       agentType={workspace.agentType}
       isActive={isCurrent}
       issueStatus={workspace.issueStatus}

@@ -4,10 +4,12 @@
 // （任务 6 的 AgentSessionView，从 useAgentMessageStream 提升）下传，避免与
 // message-stream 形成双订阅。本文件只定义类型，无运行时逻辑。
 
+import type { AgentType } from "../../../shared/agents/agent-type";
 import type { AgentAttachmentKindLiteral } from "../agent-stream-types";
 import type { AgentUsage } from "../agent-stream-types";
 import type { OutputSourceOption } from "../message-stream/output-source";
 import type { TurnStatus } from "../message-stream/message-stream-types";
+import type { AgentModelPickerAgentOption } from "./agent-model-picker-types";
 
 /**
  * 附件草稿视图模型。
@@ -70,4 +72,16 @@ export interface AgentComposerProps {
   outputSourceOptions?: OutputSourceOption[];
   selectedOutputSource?: string;
   onSelectOutputSource?: (value: string) => void;
+  /** 当前会话关联的 Agent Profile ID；省略时按默认单智能体回退。 */
+  agentProfileId?: number | null;
+  /** 当前会话关联的 Agent Profile 名称；省略时按 agentType / capabilities 回退。 */
+  agentProfileName?: string | null;
+  /** 当前会话的 Agent 类型；省略时从 capabilities 推断图标与标签。 */
+  agentType?: AgentType | null;
+  /** 可选：调用方已加载的可见已启用 Agent Profile 列表；省略时打开选择器按需加载。 */
+  agentProfiles?: readonly AgentModelPickerAgentOption[];
+  /** 可选：手动刷新模型目录回调；省略时走 useAgentModels 内置刷新。 */
+  onRefreshModels?: () => void | Promise<void>;
+  /** 可选：是否允许在模型选择器中输入自定义模型 ID（默认 true）。 */
+  allowCustomModelInput?: boolean;
 }

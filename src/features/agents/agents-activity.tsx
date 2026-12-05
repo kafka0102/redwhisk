@@ -325,6 +325,8 @@ export function AgentsActivity({
         {
           sessionId,
           agentType: session.agentType,
+          agentProfileId: session.agentProfileId,
+          agentProfileName: session.agentProfileName,
           sessionStatus: session.status,
           issueStatus: session.issueStatus ?? null,
           isTurnRunning:

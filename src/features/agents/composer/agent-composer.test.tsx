@@ -19,6 +19,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,6 +39,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 vi.mock("../agent-session-commands", () => ({
   listAgentModels: vi.fn(),
+  listAgentProfileModels: vi.fn(),
   listAgentModes: vi.fn(),
   setAgentModel: vi.fn(),
   sendAgentMessage: vi.fn(),
@@ -45,14 +47,24 @@ vi.mock("../agent-session-commands", () => ({
   saveAgentAttachment: vi.fn(),
 }));
 
+const profileMocks = vi.hoisted(() => ({
+  listVisibleEnabledAgentProfiles: vi.fn(),
+}));
+
+vi.mock("../session-create/standalone-session-commands", () => ({
+  listVisibleEnabledAgentProfiles: profileMocks.listVisibleEnabledAgentProfiles,
+}));
+
 const {
   listAgentModels,
+  listAgentProfileModels,
   setAgentModel,
   sendAgentMessage,
   cancelAgentTurn,
   saveAgentAttachment,
 } = await import("../agent-session-commands");
 const listAgentModelsMock = vi.mocked(listAgentModels);
+const listAgentProfileModelsMock = vi.mocked(listAgentProfileModels);
 const setAgentModelMock = vi.mocked(setAgentModel);
 const sendAgentMessageMock = vi.mocked(sendAgentMessage);
 const cancelAgentTurnMock = vi.mocked(cancelAgentTurn);
@@ -71,6 +83,31 @@ beforeEach(() => {
   sendAgentMessageMock.mockResolvedValue(undefined);
   cancelAgentTurnMock.mockResolvedValue(undefined);
   setAgentModelMock.mockResolvedValue(undefined);
+  profileMocks.listVisibleEnabledAgentProfiles.mockResolvedValue([]);
+  listAgentProfileModelsMock.mockResolvedValue({
+    capabilities: {
+      modelTypeLabel: "Codex",
+      canShowModel: true,
+      supportsModelSwitching: true,
+      supportsReasoningEffort: true,
+      supportsModes: true,
+      supportsTuiResume: false,
+    },
+    models: [
+      {
+        modelId: "gpt-5",
+        displayName: "GPT-5",
+        isDefault: true,
+        defaultReasoningEffort: "medium",
+        supportedReasoningEfforts: ["low", "medium", "high", "xhigh"],
+      },
+      {
+        modelId: "gpt-4o",
+        displayName: "GPT-4o",
+        supportedReasoningEfforts: [],
+      },
+    ],
+  });
   saveAgentAttachmentMock.mockImplementation(
     async (input: { sourcePath: string; displayName: string }) => ({
       path: `/data/agent-attachments/1/${input.displayName}`,
@@ -808,6 +845,460 @@ describe("AgentComposer", () => {
         modelId: "openai/gpt-5",
       });
     });
+  });
+
+  it("Session 态双栏选择器复用显式传入的 agentProfiles，同 Agent 可搜切模型，不同 Agent 锁定不可跨切", async () => {
+    const user = userEvent.setup();
+    render(
+      <AgentComposer
+        projectId={1}
+        sessionId={10}
+        turnStatus="idle"
+        usage={null}
+        currentModelId="gpt-5"
+        agentProfileId={101}
+        agentProfileName="Codex Main"
+        agentType="codex"
+        agentProfiles={[
+          {
+            id: 102,
+            name: "Claude Code",
+            agentType: "claude",
+            displayOrder: 1,
+          },
+          { id: 101, name: "Codex Main", agentType: "codex", displayOrder: 0 },
+        ]}
+      />,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    expect(trigger).toHaveTextContent("Codex Main");
+    expect(trigger).toHaveTextContent("gpt-5");
+
+    await user.click(trigger);
+    expect(profileMocks.listVisibleEnabledAgentProfiles).not.toHaveBeenCalled();
+
+    const lockedClaude = screen.getByRole("button", { name: "Claude Code" });
+    expect(lockedClaude).toHaveAttribute("aria-disabled", "true");
+    expect(lockedClaude).toHaveAttribute(
+      "title",
+      "Cross-agent handoff is planned; switch models within the current agent",
+    );
+    await user.click(lockedClaude);
+    expect(setAgentModelMock).not.toHaveBeenCalled();
+
+    const search = screen.getByRole("searchbox", { name: "Search models" });
+    await user.type(search, "gpt-4o");
+    await user.click(screen.getByRole("option", { name: "gpt-4o" }));
+    await waitFor(() => {
+      expect(setAgentModelMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 10,
+        modelId: "gpt-4o",
+      });
+    });
+  });
+
+  it("未传 agentProfiles 时首次打开按需加载多 Profile，其他 Agent 标 aria-disabled 且关闭重开不重复请求", async () => {
+    const user = userEvent.setup();
+    profileMocks.listVisibleEnabledAgentProfiles.mockResolvedValue([
+      {
+        id: 103,
+        name: "OpenCode",
+        agentType: "opencode",
+        scope: "global",
+        projectId: null,
+        displayMode: "json",
+        enabled: true,
+        displayOrder: 2,
+      },
+      {
+        id: 101,
+        name: "Codex Main",
+        agentType: "codex",
+        scope: "project",
+        projectId: 1,
+        displayMode: "json",
+        enabled: true,
+        displayOrder: 0,
+      },
+      {
+        id: 102,
+        name: "Claude Code",
+        agentType: "claude",
+        scope: "global",
+        projectId: null,
+        displayMode: "json",
+        enabled: true,
+        displayOrder: 1,
+      },
+    ]);
+
+    render(
+      <AgentComposer
+        projectId={1}
+        sessionId={10}
+        turnStatus="idle"
+        usage={null}
+        currentModelId="gpt-5"
+        agentProfileId={101}
+        agentProfileName="Codex Main"
+        agentType="codex"
+      />,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    expect(profileMocks.listVisibleEnabledAgentProfiles).not.toHaveBeenCalled();
+
+    await user.click(trigger);
+    await waitFor(() => {
+      expect(
+        profileMocks.listVisibleEnabledAgentProfiles,
+      ).toHaveBeenCalledTimes(1);
+    });
+    expect(profileMocks.listVisibleEnabledAgentProfiles).toHaveBeenCalledWith(
+      1,
+    );
+
+    const agentGroup = screen.getByRole("group", { name: "Agents" });
+    await waitFor(() => {
+      expect(
+        within(agentGroup)
+          .getAllByRole("button")
+          .map((btn) => btn.textContent?.trim()),
+      ).toEqual(["Codex Main", "Claude Code", "OpenCode"]);
+    });
+
+    const codexBtn = within(agentGroup).getByRole("button", {
+      name: "Codex Main",
+    });
+    const claudeBtn = within(agentGroup).getByRole("button", {
+      name: "Claude Code",
+    });
+    const opencodeBtn = within(agentGroup).getByRole("button", {
+      name: "OpenCode",
+    });
+    expect(codexBtn).toHaveAttribute("aria-current", "true");
+    expect(codexBtn).not.toHaveAttribute("aria-disabled", "true");
+    expect(claudeBtn).toHaveAttribute("aria-disabled", "true");
+    expect(opencodeBtn).toHaveAttribute("aria-disabled", "true");
+
+    // 关闭并再次打开选择器，不重复触发 listVisibleEnabledAgentProfiles。
+    await user.click(trigger);
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("searchbox", { name: "Search models" }),
+      ).not.toBeInTheDocument();
+    });
+
+    await user.click(trigger);
+    await screen.findByRole("searchbox", { name: "Search models" });
+    expect(
+      within(screen.getByRole("group", { name: "Agents" }))
+        .getAllByRole("button")
+        .map((btn) => btn.textContent?.trim()),
+    ).toEqual(["Codex Main", "Claude Code", "OpenCode"]);
+    expect(profileMocks.listVisibleEnabledAgentProfiles).toHaveBeenCalledTimes(
+      1,
+    );
+  });
+
+  it("未传 agentProfiles 时打开选择器按需加载列表，加载失败静默回退单 Agent 且不阻塞切换", async () => {
+    const user = userEvent.setup();
+    profileMocks.listVisibleEnabledAgentProfiles.mockRejectedValueOnce(
+      new Error("profiles unavailable"),
+    );
+
+    await renderComposer({ currentModelId: "gpt-5" });
+    expect(profileMocks.listVisibleEnabledAgentProfiles).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("combobox", { name: "Select model" }));
+    await waitFor(() => {
+      expect(profileMocks.listVisibleEnabledAgentProfiles).toHaveBeenCalledWith(
+        1,
+      );
+    });
+    expect(screen.queryByText(/profiles unavailable/)).not.toBeInTheDocument();
+
+    // 省略可选 props（agentProfiles/agentProfileId/agentProfileName/agentType/allowCustomModelInput）
+    // 默认仍允许输入自定义模型 ID 并调用 setAgentModel。
+    const search = screen.getByRole("searchbox", { name: "Search models" });
+    await user.type(search, "custom-session-model{Enter}");
+    await waitFor(() => {
+      expect(setAgentModelMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 10,
+        modelId: "custom-session-model",
+      });
+    });
+  });
+
+  it("点击刷新按钮时有 agentProfileId 走 listAgentProfileModels(forceRefresh)，省略则重拉 listAgentModels", async () => {
+    const user = userEvent.setup();
+    const withProfile = render(
+      <AgentComposer
+        projectId={1}
+        sessionId={10}
+        turnStatus="idle"
+        usage={null}
+        agentProfileId={101}
+        agentProfileName="Codex Main"
+        agentType="codex"
+        agentProfiles={[
+          { id: 101, name: "Codex Main", agentType: "codex", displayOrder: 0 },
+        ]}
+      />,
+    );
+    await waitFor(() => {
+      expect(listAgentModelsMock).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Select model" }));
+    await user.click(screen.getByRole("button", { name: "Refresh models" }));
+    await waitFor(() => {
+      expect(listAgentProfileModelsMock).toHaveBeenCalledWith({
+        projectId: 1,
+        agentProfileId: 101,
+        forceRefresh: true,
+      });
+    });
+    withProfile.unmount();
+
+    listAgentModelsMock.mockClear();
+    listAgentProfileModelsMock.mockClear();
+    await renderComposer({ currentModelId: "gpt-5" });
+    expect(listAgentModelsMock).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("combobox", { name: "Select model" }));
+    await user.click(screen.getByRole("button", { name: "Refresh models" }));
+    await waitFor(() => {
+      expect(listAgentModelsMock).toHaveBeenCalledTimes(2);
+    });
+    expect(listAgentProfileModelsMock).not.toHaveBeenCalled();
+  });
+
+  it("传入 allowCustomModelInput={false} 时搜索未命中 ID 不展示自定义行且回车不触发 setAgentModel", async () => {
+    const user = userEvent.setup();
+    render(
+      <AgentComposer
+        projectId={1}
+        sessionId={10}
+        turnStatus="idle"
+        usage={null}
+        currentModelId="gpt-5"
+        allowCustomModelInput={false}
+      />,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await user.click(trigger);
+
+    const search = screen.getByRole("searchbox", { name: "Search models" });
+    await user.type(search, "nonexistent-custom-model");
+    expect(
+      screen.queryByRole("option", { name: /nonexistent-custom-model/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Custom")).not.toBeInTheDocument();
+    expect(screen.getByText("No matching models")).toBeInTheDocument();
+
+    await user.keyboard("{Enter}");
+    expect(setAgentModelMock).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("searchbox", { name: "Search models" }),
+    ).toBeInTheDocument();
+  });
+
+  it("传入自定义 onRefreshModels 时点击刷新优先调用该回调，不走默认 listAgentProfileModels / listAgentModels", async () => {
+    const user = userEvent.setup();
+    const onRefreshModels = vi.fn();
+
+    render(
+      <AgentComposer
+        projectId={1}
+        sessionId={10}
+        turnStatus="idle"
+        usage={null}
+        currentModelId="gpt-5"
+        agentProfileId={101}
+        agentProfileName="Codex Main"
+        agentType="codex"
+        agentProfiles={[
+          { id: 101, name: "Codex Main", agentType: "codex", displayOrder: 0 },
+        ]}
+        onRefreshModels={onRefreshModels}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(listAgentModelsMock).toHaveBeenCalledTimes(1);
+    });
+    listAgentModelsMock.mockClear();
+    listAgentProfileModelsMock.mockClear();
+
+    await user.click(screen.getByRole("combobox", { name: "Select model" }));
+    await user.click(screen.getByRole("button", { name: "Refresh models" }));
+
+    expect(onRefreshModels).toHaveBeenCalledTimes(1);
+    expect(listAgentProfileModelsMock).not.toHaveBeenCalled();
+    expect(listAgentModelsMock).not.toHaveBeenCalled();
+  });
+
+  it("门控隔离：capabilities.canShowModel === false 时不渲染模型触发器也不渲染只读标签", async () => {
+    listAgentModelsMock.mockResolvedValueOnce({
+      isReadOnly: false,
+      capabilities: {
+        modelTypeLabel: "Codex",
+        canShowModel: false,
+        supportsModelSwitching: true,
+        supportsReasoningEffort: false,
+        supportsModes: false,
+        supportsTuiResume: false,
+      },
+      models: [
+        {
+          modelId: "gpt-5",
+          displayName: "GPT-5",
+          isDefault: true,
+          supportedReasoningEfforts: [],
+        },
+      ],
+    });
+
+    await renderComposer({ currentModelId: "gpt-5" });
+    expect(
+      screen.queryByRole("combobox", { name: "Select model" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Current model type"),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      label: "isReadOnly=true",
+      isReadOnly: true,
+      supportsModelSwitching: true,
+    },
+    {
+      label: "supportsModelSwitching=false",
+      isReadOnly: false,
+      supportsModelSwitching: false,
+    },
+  ])(
+    "门控隔离：capabilities.canShowModel === false 且 $label 时同样不渲染模型触发器与只读标签",
+    async ({ isReadOnly, supportsModelSwitching }) => {
+      listAgentModelsMock.mockResolvedValueOnce({
+        isReadOnly,
+        capabilities: {
+          modelTypeLabel: "Claude",
+          canShowModel: false,
+          supportsModelSwitching,
+          supportsReasoningEffort: false,
+          supportsModes: false,
+          supportsTuiResume: false,
+        },
+        models: [
+          {
+            modelId: "claude-opus-4-1",
+            displayName: "Opus 4.1",
+            isDefault: true,
+            supportedReasoningEfforts: [],
+          },
+        ],
+      });
+
+      await renderComposer({ currentModelId: "claude-opus-4-1" });
+      expect(
+        screen.queryByRole("combobox", { name: "Select model" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText("Current model type"),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("门控隔离：capabilities.supportsModelSwitching === false 时走只读展示而非可切触发器", async () => {
+    listAgentModelsMock.mockResolvedValueOnce({
+      isReadOnly: false,
+      capabilities: {
+        modelTypeLabel: "Claude",
+        canShowModel: true,
+        supportsModelSwitching: false,
+        supportsReasoningEffort: false,
+        supportsModes: false,
+        supportsTuiResume: false,
+      },
+      models: [
+        {
+          modelId: "claude-sonnet-4-5",
+          displayName: "Claude Sonnet 4.5",
+          isDefault: true,
+          supportedReasoningEfforts: [],
+        },
+      ],
+    });
+
+    await renderComposer({ currentModelId: "claude-sonnet-4-5" });
+    expect(
+      screen.queryByRole("combobox", { name: "Select model" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Current model type")).toHaveTextContent(
+      "claude-sonnet-4-5",
+    );
+  });
+
+  it("门控隔离：isModelReadOnly === true 时即使支持切换也仅展示只读标签", async () => {
+    listAgentModelsMock.mockResolvedValueOnce({
+      isReadOnly: true,
+      capabilities: {
+        modelTypeLabel: "Claude",
+        canShowModel: true,
+        supportsModelSwitching: true,
+        supportsReasoningEffort: false,
+        supportsModes: false,
+        supportsTuiResume: false,
+      },
+      models: [
+        {
+          modelId: "claude-opus-4-1",
+          displayName: "Opus 4.1",
+          isDefault: true,
+          supportedReasoningEfforts: [],
+        },
+      ],
+    });
+
+    await renderComposer({ currentModelId: "claude-opus-4-1" });
+    expect(
+      screen.queryByRole("combobox", { name: "Select model" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Current model type")).toHaveTextContent(
+      "claude-opus-4-1",
+    );
+  });
+
+  it("门控隔离：isReadOnly === true 时模型触发器处于禁用状态", async () => {
+    render(
+      <AgentComposer
+        projectId={1}
+        sessionId={10}
+        turnStatus="idle"
+        usage={null}
+        currentModelId="gpt-5"
+        isReadOnly
+      />,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    expect(trigger).toBeDisabled();
   });
 });
 

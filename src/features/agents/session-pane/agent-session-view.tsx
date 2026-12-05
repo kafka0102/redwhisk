@@ -57,6 +57,8 @@ interface AgentSessionViewProps {
   projectId: number;
   sessionId: number;
   agentType: AgentType;
+  agentProfileId?: number | null;
+  agentProfileName?: string | null;
   sessionStatus?: AgentSessionStatus;
   issueStatus?: IssueStatus | null;
   isTurnRunning?: boolean;
@@ -82,6 +84,8 @@ export const AgentSessionView = memo(function AgentSessionView({
   projectId,
   sessionId,
   agentType,
+  agentProfileId,
+  agentProfileName,
   sessionStatus = "running",
   issueStatus = null,
   isTurnRunning = false,
@@ -196,6 +200,9 @@ export const AgentSessionView = memo(function AgentSessionView({
           key={sessionId}
           projectId={projectId}
           sessionId={sessionId}
+          agentProfileId={agentProfileId}
+          agentProfileName={agentProfileName}
+          agentType={agentType}
           canSteerRunningTurn={canSteerRunningTurnForAgent(agentType)}
           turnStatus={turnStatusForComposer(
             effectiveTurnStatus,

@@ -13,12 +13,15 @@
 // UI 能力（canShowModel / Think / modes 等）由 list_agent_models 一并返回，
 // 前端不再维护 agent-capabilities 静态双表。
 //
-// 沿用项目既有范式：`isDisposed` 双标志，await 期间若已卸载则丢弃结果
-// （await 期间若组件卸载则丢弃结果）。
+// 沿用项目既有范式：卸载与竞态序号保护，await 期间若已卸载或被新请求取代则丢弃结果。
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { listAgentModels, setAgentModel } from "../agent-session-commands";
+import {
+  listAgentModels,
+  listAgentProfileModels,
+  setAgentModel,
+} from "../agent-session-commands";
 import { deriveDefaultModelId } from "../agent-model-utils";
 import type { AgentModel, AgentUiCapabilities } from "../agent-stream-types";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
@@ -37,6 +40,7 @@ export const SAFE_DEFAULT_CAPABILITIES: AgentUiCapabilities = {
 interface UseAgentModelsArgs {
   projectId: number;
   sessionId: number;
+  agentProfileId?: number | null;
   currentModelId?: string | null;
   enabled: boolean;
   onBeforeSelectModel?: () => Promise<void>;
@@ -50,13 +54,16 @@ export interface UseAgentModelsResult {
   isReadOnly: boolean;
   /** Provider UI 能力（来自 list_agent_models）。 */
   capabilities: AgentUiCapabilities;
-  /** 切换模型：调 setAgentModel；后端经事件回传后 Select 自动跟随。 */
+  /** 切换模型：调 setAgentModel；后端经事件回传后选择器自动跟随。 */
   selectModel: (modelId: string) => Promise<void>;
+  /** 手动刷新模型目录（有 agentProfileId 时走 forceRefresh，否则重拉会话模型目录）。 */
+  refreshModels: () => Promise<void>;
 }
 
 export function useAgentModels({
   projectId,
   sessionId,
+  agentProfileId,
   currentModelId,
   enabled,
   onBeforeSelectModel,
@@ -69,10 +76,20 @@ export function useAgentModels({
   const [capabilities, setCapabilities] = useState<AgentUiCapabilities>(
     SAFE_DEFAULT_CAPABILITIES,
   );
+  const mountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // 拉取模型列表与 UI 能力。sessionId 切换时重新加载。
   useEffect(() => {
     let isDisposed = false;
+    const seq = ++requestSeqRef.current;
 
     async function loadModels() {
       if (!enabled) {
@@ -95,7 +112,11 @@ export function useAgentModels({
           projectId,
           sessionId,
         });
-        if (isDisposed) {
+        if (
+          isDisposed ||
+          !mountedRef.current ||
+          requestSeqRef.current !== seq
+        ) {
           return;
         }
         setModels(nextModels);
@@ -103,13 +124,21 @@ export function useAgentModels({
         setIsReadOnly(serverReadOnly === true);
         setCapabilities(nextCapabilities ?? SAFE_DEFAULT_CAPABILITIES);
       } catch (loadError) {
-        if (isDisposed) {
+        if (
+          isDisposed ||
+          !mountedRef.current ||
+          requestSeqRef.current !== seq
+        ) {
           return;
         }
         setError(getCommandErrorMessage(loadError, t));
         setCapabilities(SAFE_DEFAULT_CAPABILITIES);
       } finally {
-        if (!isDisposed) {
+        if (
+          !isDisposed &&
+          mountedRef.current &&
+          requestSeqRef.current === seq
+        ) {
           setIsLoading(false);
         }
       }
@@ -131,13 +160,50 @@ export function useAgentModels({
       try {
         await onBeforeSelectModel?.();
         await setAgentModel({ projectId, sessionId, modelId });
-        // 后端经 model_changed 事件回传 currentModelId，Select 自动跟随。
+        // 后端经 model_changed 事件回传 currentModelId，选择器自动跟随。
       } catch (selectError) {
         setError(getCommandErrorMessage(selectError, t));
       }
     },
     [onBeforeSelectModel, projectId, sessionId, t],
   );
+
+  const refreshModels = useCallback(async () => {
+    if (!enabled) {
+      return;
+    }
+    const seq = ++requestSeqRef.current;
+    setIsLoading(true);
+    setError(null);
+    try {
+      let result =
+        agentProfileId != null && typeof listAgentProfileModels === "function"
+          ? await listAgentProfileModels({
+              projectId,
+              agentProfileId,
+              forceRefresh: true,
+            })
+          : undefined;
+      if (!result || !Array.isArray(result.models)) {
+        result = await listAgentModels({ projectId, sessionId });
+      }
+      if (!mountedRef.current || requestSeqRef.current !== seq) {
+        return;
+      }
+      setModels(result.models);
+      setIsReadOnly(result.isReadOnly === true);
+      setCapabilities(result.capabilities ?? SAFE_DEFAULT_CAPABILITIES);
+    } catch (refreshError) {
+      if (!mountedRef.current || requestSeqRef.current !== seq) {
+        return;
+      }
+      setError(getCommandErrorMessage(refreshError, t));
+    } finally {
+      if (mountedRef.current && requestSeqRef.current === seq) {
+        setIsLoading(false);
+      }
+    }
+  }, [agentProfileId, enabled, projectId, sessionId, t]);
 
   return {
     models,
@@ -147,5 +213,6 @@ export function useAgentModels({
     isReadOnly,
     capabilities,
     selectModel,
+    refreshModels,
   };
 }

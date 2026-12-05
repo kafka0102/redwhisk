@@ -8,13 +8,18 @@
 // - L213：模型前端只发 command；不可用时只展示只读模型信息
 // - L214：上下文窗口用量来自 usage_updated 事件 → props.usage
 
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 
 import { Textarea } from "@/components/ui";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { listVisibleEnabledAgentProfiles } from "../session-create/standalone-session-commands";
 import { useAgentComposer } from "./use-agent-composer";
 import { useAgentModels } from "./use-agent-models";
+import {
+  buildSessionPickerAgents,
+  type AgentModelPickerAgentOption,
+} from "./agent-model-picker-types";
 import { ComposerAttachments } from "./composer-attachments";
 import { ComposerControls } from "./composer-controls";
 import type { AgentComposerProps } from "./composer-types";
@@ -56,6 +61,12 @@ export function AgentComposer({
   outputSourceOptions,
   selectedOutputSource,
   onSelectOutputSource,
+  agentProfileId,
+  agentProfileName,
+  agentType,
+  agentProfiles,
+  onRefreshModels,
+  allowCustomModelInput = true,
 }: AgentComposerProps) {
   const { messages, t } = useI18n();
   const {
@@ -66,15 +77,93 @@ export function AgentComposer({
     isReadOnly: isModelReadOnly,
     capabilities,
     selectModel,
+    refreshModels,
   } = useAgentModels({
     projectId,
     sessionId,
+    agentProfileId,
     currentModelId,
     // 始终拉取：capabilities 与 models 同由 list_agent_models 返回；
     // 实际控件显隐由 capabilities 决定，切换权由 isReadOnly 决定。
     enabled: true,
     onBeforeSelectModel,
   });
+
+  const [loadedProfilesState, setLoadedProfilesState] = useState<{
+    projectId: number;
+    profiles: readonly AgentModelPickerAgentOption[];
+  } | null>(null);
+  const mountedRef = useRef(true);
+  const loadingProjectIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadedProfiles =
+    loadedProfilesState?.projectId === projectId
+      ? loadedProfilesState.profiles
+      : null;
+
+  const handleModelPickerOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open || agentProfiles !== undefined) {
+        return;
+      }
+      if (
+        loadedProfiles !== null ||
+        loadingProjectIdRef.current === projectId
+      ) {
+        return;
+      }
+      loadingProjectIdRef.current = projectId;
+      void listVisibleEnabledAgentProfiles(projectId)
+        .then((profiles) => {
+          if (
+            !mountedRef.current ||
+            loadingProjectIdRef.current !== projectId
+          ) {
+            return;
+          }
+          loadingProjectIdRef.current = null;
+          setLoadedProfilesState({ projectId, profiles });
+        })
+        .catch(() => {
+          // 静默回退为仅展示当前 Agent 单项，不阻塞模型切换。
+          if (
+            !mountedRef.current ||
+            loadingProjectIdRef.current !== projectId
+          ) {
+            return;
+          }
+          loadingProjectIdRef.current = null;
+        });
+    },
+    [agentProfiles, loadedProfiles, projectId],
+  );
+
+  const effectiveProfiles = agentProfiles ?? loadedProfiles ?? undefined;
+
+  const { agents: pickerAgents, currentAgentId } = useMemo(
+    () =>
+      buildSessionPickerAgents({
+        agentProfiles: effectiveProfiles,
+        agentProfileId,
+        agentProfileName,
+        agentType,
+        fallbackLabel: capabilities.modelTypeLabel,
+      }),
+    [
+      agentProfileId,
+      agentProfileName,
+      agentType,
+      capabilities.modelTypeLabel,
+      effectiveProfiles,
+    ],
+  );
 
   const {
     text,
@@ -202,14 +291,25 @@ export function AgentComposer({
       ) : null}
       <ComposerControls
         capabilities={capabilities}
+        pickerAgents={pickerAgents}
+        currentAgentId={currentAgentId}
         models={models}
         selectedModelId={selectedModelId}
         isLoadingModels={isLoadingModels}
         modelsError={modelsError}
         isModelReadOnly={isModelReadOnly}
+        allowCustomModelInput={allowCustomModelInput}
         onSelectModel={(modelId) => {
           void selectModel(modelId);
         }}
+        onRefreshModels={() => {
+          if (onRefreshModels) {
+            void onRefreshModels();
+            return;
+          }
+          void refreshModels();
+        }}
+        onModelPickerOpenChange={handleModelPickerOpenChange}
         effort={effort}
         thinkOptions={thinkOptions}
         onSelectEffort={(nextEffort) => {

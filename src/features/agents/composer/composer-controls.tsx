@@ -1,9 +1,8 @@
-// composer 控制行（纯展示）：附件图标 + 模型菜单/只读模型信息 + Think 菜单 + 发送/终止按钮 + 用量。
+// composer 控制行（纯展示）：附件图标 + 双栏 Agent/模型选择器或只读模型信息 + Think 菜单 + 发送/终止按钮 + 用量。
 
 import { ArrowUp, LoaderCircle, Paperclip, Square } from "lucide-react";
 
 import {
-  Badge,
   Select,
   SelectContent,
   SelectItem,
@@ -18,16 +17,23 @@ import {
   formatOutputSourceOption,
   type OutputSourceOption,
 } from "../message-stream/output-source";
+import { AgentModelPicker } from "./agent-model-picker";
+import type { AgentModelPickerAgentOption } from "./agent-model-picker-types";
 import type { ComposerEffort } from "./composer-types";
 
 interface ComposerControlsProps {
   capabilities: AgentUiCapabilities;
+  pickerAgents: readonly AgentModelPickerAgentOption[];
+  currentAgentId: number;
   models: AgentModel[];
   selectedModelId: string | null;
   isLoadingModels: boolean;
   modelsError: string | null;
   isModelReadOnly: boolean;
+  allowCustomModelInput?: boolean;
   onSelectModel: (modelId: string) => void;
+  onRefreshModels?: () => void;
+  onModelPickerOpenChange?: (open: boolean) => void;
   effort: ComposerEffort;
   thinkOptions: string[];
   onSelectEffort: (effort: ComposerEffort) => void;
@@ -57,12 +63,17 @@ const EFFORT_KEY: Record<string, string> = {
 
 export function ComposerControls({
   capabilities,
+  pickerAgents,
+  currentAgentId,
   models,
   selectedModelId,
   isLoadingModels,
   modelsError,
   isModelReadOnly,
+  allowCustomModelInput = true,
   onSelectModel,
+  onRefreshModels,
+  onModelPickerOpenChange,
   effort,
   thinkOptions,
   onSelectEffort,
@@ -101,9 +112,8 @@ export function ComposerControls({
   );
   const effortValue =
     effort ?? currentModel?.defaultReasoningEffort ?? thinkOptions[0] ?? "";
-  const hasModels = models.length > 0;
   // canShowModel 控制是否展示模型区域；isModelReadOnly（后端按第三方接口判定）
-  // 决定是只读标签还是可切换下拉。
+  // 与 supportsModelSwitching 决定是只读标签还是可切换双栏下拉。
   const showModelSelect =
     capabilities.canShowModel &&
     capabilities.supportsModelSwitching &&
@@ -134,60 +144,29 @@ export function ComposerControls({
         </button>
 
         <div className="agents-composer__selects">
-          {showModelSelect && (
-            <Select
-              value={selectedModelId ?? ""}
-              onValueChange={(value) => {
-                if (typeof value === "string" && value !== "") {
-                  onSelectModel(value);
+          {showModelSelect ? (
+            <AgentModelPicker
+              id="agent-composer-model"
+              ariaLabel={messages.agentsFeature.selectModel}
+              mode="session"
+              agents={pickerAgents}
+              selectedAgentId={currentAgentId}
+              selectedModelId={selectedModelId}
+              models={models}
+              onSelect={(_agentId, modelId) => {
+                if (modelId !== "") {
+                  onSelectModel(modelId);
                 }
               }}
-              disabled={isReadOnly || !hasModels || isLoadingModels}
-            >
-              <SelectTrigger
-                id="agent-composer-model"
-                aria-label={messages.agentsFeature.selectModel}
-                className="agents-composer__select"
-                size="sm"
-              >
-                <span data-slot="select-value">
-                  {modelLabel ?? modelPlaceholder}
-                </span>
-              </SelectTrigger>
-              <SelectContent align="start" className="agents-composer__menu">
-                {models.map((model) => (
-                  <SelectItem key={model.modelId} value={model.modelId}>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span>
-                        {model.isDefault
-                          ? messages.agentsFeature.defaultModelOption(
-                              modelWireLabel(model, model.modelId) ??
-                                model.modelId,
-                            )
-                          : (modelWireLabel(model, model.modelId) ??
-                            model.modelId)}
-                      </span>
-                      {model.costTier === "free" ? (
-                        <Badge
-                          variant="secondary"
-                          className="shrink-0 text-[10px]"
-                        >
-                          {t("agentModels.costFree")}
-                        </Badge>
-                      ) : model.costTier === "paid" ? (
-                        <Badge
-                          variant="outline"
-                          className="shrink-0 text-[10px]"
-                        >
-                          {t("agentModels.costPaid")}
-                        </Badge>
-                      ) : null}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
+              onRefresh={onRefreshModels ? () => onRefreshModels() : undefined}
+              onOpenChange={onModelPickerOpenChange}
+              allowCustomInput={allowCustomModelInput}
+              disabled={isReadOnly}
+              isLoading={isLoadingModels}
+              errorMessage={modelsError}
+              placeholder={modelLabel ?? modelPlaceholder}
+            />
+          ) : null}
 
           {showReadOnlyModel && modelLabel ? (
             <span

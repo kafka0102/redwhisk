@@ -1672,6 +1672,13 @@
     "customInputAriaLabel": "Custom model ID",
     "applyCustomModel": "Apply",
     "defaultOption": "{{modelId}} (default)",
-    "modelPlaceholder": "Default (follow agent config)"
+    "modelPlaceholder": "Default (follow agent config)",
+    "agentListAriaLabel": "Agents",
+    "searchOrCustomPlaceholder": "Search models or enter custom ID...",
+    "filterFreeShort": "Free",
+    "customBadge": "Custom",
+    "crossAgentHandoffPlanned": "Cross-agent handoff is planned; switch models within the current agent",
+    "pickerFooterDraft": "Switch agent and model freely for a new draft",
+    "pickerFooterSession": "Switch models within this agent (cross-agent handoff planned)"
   }
 }

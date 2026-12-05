@@ -1672,6 +1672,13 @@
     "customInputAriaLabel": "手动输入模型 ID",
     "applyCustomModel": "应用",
     "defaultOption": "{{modelId}}（默认）",
-    "modelPlaceholder": "默认（随智能体配置）"
+    "modelPlaceholder": "默认（随智能体配置）",
+    "agentListAriaLabel": "智能体列表",
+    "searchOrCustomPlaceholder": "搜索模型或输入自定义 ID...",
+    "filterFreeShort": "免费",
+    "customBadge": "自定义",
+    "crossAgentHandoffPlanned": "跨智能体 Handoff 规划中，当前会话仅支持切换同智能体模型",
+    "pickerFooterDraft": "新草稿可直接切换智能体与模型",
+    "pickerFooterSession": "当前会话仅支持切换同智能体模型（跨智能体 Handoff 规划中）"
   }
 }

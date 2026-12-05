@@ -25,9 +25,20 @@ vi.mock("../agent-visuals", () => ({
 }));
 
 vi.mock("./agent-session-view", () => ({
-  AgentSessionView: ({ sessionId }: { sessionId: number }) =>
+  AgentSessionView: ({
+    sessionId,
+    agentProfileId,
+    agentProfileName,
+  }: {
+    sessionId: number;
+    agentProfileId?: number;
+    agentProfileName?: string;
+  }) =>
     createElement("div", {
       "data-testid": `agent-session-view:${sessionId}`,
+      "data-agent-profile-id":
+        agentProfileId !== undefined ? String(agentProfileId) : "",
+      "data-agent-profile-name": agentProfileName ?? "",
     }),
 }));
 
@@ -187,5 +198,22 @@ describe("SessionWorkspacePane", () => {
       />,
     );
     expect(scroller.scrollTop).toBe(220);
+  });
+
+  it("结构化会话将 agentProfileId 与 agentProfileName 透传给 AgentSessionView", () => {
+    renderPane({
+      workspace: {
+        sessionId: 12,
+        issueStatus: "running",
+        sessionStatus: "running",
+        displayMode: "json",
+        agentProfileId: 42,
+        agentProfileName: "Codex Pro",
+      },
+    });
+
+    const view = screen.getByTestId("agent-session-view:12");
+    expect(view).toHaveAttribute("data-agent-profile-id", "42");
+    expect(view).toHaveAttribute("data-agent-profile-name", "Codex Pro");
   });
 });
