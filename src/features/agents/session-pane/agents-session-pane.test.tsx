@@ -870,4 +870,41 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
       "99",
     );
   });
+
+  it("省略 onOpenSubagentTab 与 onSessionSubagentsChange 时正常渲染不崩溃", () => {
+    const session = buildSession({ sessionId: 81 });
+    render(
+      <AgentsSessionPane
+        canRenderTransitionButton={false}
+        canRenderTransitionMenu={false}
+        isTransitionMenuOpen={false}
+        isTransitionPending={false}
+        linkedIssue={null}
+        isDeletingSession={false}
+        isRenamingSessionTitle={false}
+        isSidePanelOpen={false}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onDeleteSession={vi.fn()}
+        onRenameSessionTitle={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+        onToggleSidePanel={vi.fn()}
+        onToggleTransitionMenu={vi.fn()}
+        onTransitionAction={vi.fn()}
+        onTransitionMainAction={vi.fn()}
+        projectId={1}
+        selectedSession={session}
+        cachedSessionIds={[81]}
+        sessionWorkspaces={[buildWorkspace({ sessionId: 81 })]}
+        transitionButtonLabel={null}
+        transitionMenuOptions={[]}
+        transitionPhase={null}
+      />,
+    );
+
+    expect(screen.getByTestId("agent-session-view:81")).toBeInTheDocument();
+  });
 });

@@ -39,12 +39,41 @@ export interface SessionWorkspaceMultiDiffChangeTab {
 export type SessionWorkspaceToolTabKind =
   | `terminal:${number}`
   | `browser:${number}`;
+export type SessionWorkspaceSubagentTabKind = `subagent:${string}`;
 export type SessionWorkspaceTabKind =
   | "session"
   | "file"
   | "changes"
-  | SessionWorkspaceToolTabKind;
-export type SessionSidePanelTab = "issue" | "changes" | "files";
+  | SessionWorkspaceToolTabKind
+  | SessionWorkspaceSubagentTabKind;
+export type SessionSidePanelTab = "issue" | "changes" | "files" | "subagent";
+
+const SUBAGENT_TAB_PREFIX = "subagent:";
+
+export function toSubagentWorkspaceTab(
+  subagentId: string,
+): SessionWorkspaceSubagentTabKind {
+  return `${SUBAGENT_TAB_PREFIX}${subagentId}`;
+}
+
+export function isSubagentWorkspaceTab(
+  tab: SessionWorkspaceTabKind | null | undefined,
+): tab is SessionWorkspaceSubagentTabKind {
+  return (
+    typeof tab === "string" &&
+    tab.startsWith(SUBAGENT_TAB_PREFIX) &&
+    tab.length > SUBAGENT_TAB_PREFIX.length
+  );
+}
+
+export function getSubagentIdFromWorkspaceTab(
+  tab: SessionWorkspaceTabKind | null | undefined,
+): string | null {
+  if (!isSubagentWorkspaceTab(tab)) {
+    return null;
+  }
+  return tab.slice(SUBAGENT_TAB_PREFIX.length);
+}
 
 /**
  * 组装提交级变更 tab 标签：`短 hash +（摘要态）摘要标识 + 空格 + 主题行`；

@@ -22,6 +22,7 @@ import {
   type LinkedSessionIssue,
 } from "../session-pane/agents-session-pane";
 import { StandaloneSessionDeleteDialog } from "../session-pane/standalone-session-delete-dialog";
+import { useSessionSubagentsState } from "../session-pane/use-session-subagents-state";
 import { SessionSidePanel } from "../session-side-panel/session-side-panel";
 import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
 import { useSessionWorkspaceCache } from "../session-workspace/use-session-workspace-cache";
@@ -167,6 +168,20 @@ export function SingleWindowSessionsPane({
     resolveProjectIdForSession,
   });
 
+  const {
+    activeSubagents,
+    activeSubagentId,
+    effectiveSidePanelTab,
+    handleSessionSubagentsChange,
+    handleOpenSubagentTab,
+    clearSubagentsForSession,
+  } = useSessionSubagentsState({
+    currentSessionId,
+    activeWorkspaceTab: workspaceCache.activeWorkspaceTab,
+    sidePanelTab,
+    openSubagentTabForSession: workspaceCache.openSubagentTabForSession,
+  });
+
   const handleOpenOriginalSession = useCallback(
     (session: AgentSessionListItem) => {
       void openOriginalSessionTab(session);
@@ -297,6 +312,8 @@ export function SingleWindowSessionsPane({
         onRenameSessionTitle={handleRenameSessionTitle}
         onSelectWorkspaceTab={workspaceCache.selectWorkspaceTabForSession}
         onOpenFilePath={workspaceCache.openFilePathForSession}
+        onOpenSubagentTab={handleOpenSubagentTab}
+        onSessionSubagentsChange={handleSessionSubagentsChange}
         onToggleSidePanel={handleToggleSessionSidePanel}
         onToggleTransitionMenu={() =>
           setIsTransitionMenuOpen((current) => !current)
@@ -330,7 +347,8 @@ export function SingleWindowSessionsPane({
             onKeyDown={handleSidePanelSplitterKeyDown}
           />
           <SessionSidePanel
-            activeTab={sidePanelTab}
+            activeTab={effectiveSidePanelTab}
+            activeSubagentId={activeSubagentId}
             changes={workspaceCache.changes}
             changedFileKinds={workspaceCache.changedFileKinds}
             directoryKinds={workspaceCache.directoryKinds}
@@ -362,9 +380,12 @@ export function SingleWindowSessionsPane({
                 projectId: selectedSession.projectId,
                 sessionId: selectedSession.sessionId,
                 restoreSidePanel: isSessionSidePanelOpen,
-                sidePanelTab,
+                sidePanelTab: effectiveSidePanelTab,
               });
             }}
+            onOpenSubagentTab={(subagentId) =>
+              handleOpenSubagentTab(selectedSession.sessionId, subagentId)
+            }
             onOpenFile={workspaceCache.openFile}
             onDirectoryOpen={workspaceCache.loadDirectory}
             onToggleCommittedChangesExpanded={
@@ -390,6 +411,7 @@ export function SingleWindowSessionsPane({
             }
             onLoadMoreCommitHistory={workspaceCache.loadMoreCommitHistory}
             projectId={selectedSession.projectId}
+            subagents={activeSubagents}
             workspacePath={selectedSession.workspacePath}
           />
         </>
@@ -427,6 +449,7 @@ export function SingleWindowSessionsPane({
         }}
         onConfirm={(deleteWorktree) => {
           if (deleteTargetSession) {
+            clearSubagentsForSession(deleteTargetSession.sessionId);
             void executeDeleteSession(deleteTargetSession, deleteWorktree);
           }
           setDeleteTargetSession(null);

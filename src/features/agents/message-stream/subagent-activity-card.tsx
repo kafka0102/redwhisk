@@ -7,13 +7,12 @@ import { ArrowUpRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
-import type {
-  MessageStreamEntry,
-  SubagentStatus,
-} from "./message-stream-types";
+import type { MessageStreamEntry } from "./message-stream-types";
 import { buildSubagentActivityRows } from "./subagent-activity-rows";
 import {
+  SUBAGENT_STATUS_I18N_KEY,
   formatSubagentElapsed,
+  getSubagentStatusDotClass,
   type SubagentDisplayItem,
 } from "./subagent-roster";
 
@@ -23,26 +22,6 @@ export interface SubagentActivityGroupCardProps {
   agentLabel?: string | null;
   activeSubagentId?: string | null;
   onOpenSubagentTab?: (subagentId: string) => void;
-}
-
-const STATUS_KEY: Record<SubagentStatus, string> = {
-  running: "agentsFeature.subagentStatusRunning",
-  waiting: "agentsFeature.subagentStatusWaiting",
-  queued: "agentsFeature.subagentStatusQueued",
-  completed: "agentsFeature.subagentStatusCompleted",
-  failed: "agentsFeature.subagentStatusFailed",
-  stopped: "agentsFeature.subagentStatusStopped",
-  ended: "agentsFeature.subagentStatusEnded",
-};
-
-function statusDotClass(status: SubagentStatus): string {
-  if (status === "running")
-    return "agents-subagent-dot agents-subagent-dot--running";
-  if (status === "waiting" || status === "queued")
-    return "agents-subagent-dot agents-subagent-dot--waiting";
-  if (status === "failed" || status === "stopped")
-    return "agents-subagent-dot agents-subagent-dot--failed";
-  return "agents-subagent-dot agents-subagent-dot--completed";
 }
 
 /** 渲染主消息流中的 Subagent 分组卡片。 */
@@ -102,7 +81,7 @@ export function SubagentActivityGroupCard({
               <>
                 <div className="agents-subagent-row__left">
                   <span
-                    className={statusDotClass(row.status)}
+                    className={getSubagentStatusDotClass(row.status)}
                     aria-hidden="true"
                   />
                   <div className="agents-subagent-row__body">
@@ -116,7 +95,7 @@ export function SubagentActivityGroupCard({
                         </span>
                       ) : null}
                       <span className="agents-subagent-row__status">
-                        {t(STATUS_KEY[row.status])}
+                        {t(SUBAGENT_STATUS_I18N_KEY[row.status])}
                       </span>
                     </div>
                     {row.latestSummary ? (

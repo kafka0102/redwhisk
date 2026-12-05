@@ -450,3 +450,15 @@ function entryVisible(
   }
   return source === selection;
 }
+
+/** 计算 effective turnStatus：reducer 已 running 直接 running；否则在 grace 期维持 running。 */
+export function computeEffectiveTurnStatus(
+  turnStatus: TurnStatus,
+  isTurnRunning: boolean,
+  canUseExternalTurnRunning: boolean,
+): TurnStatus {
+  return turnStatus === "running" ||
+    (canUseExternalTurnRunning && isTurnRunning)
+    ? "running"
+    : turnStatus;
+}

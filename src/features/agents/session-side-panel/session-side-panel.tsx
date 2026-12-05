@@ -1,8 +1,13 @@
 import { SessionChangesPanel } from "../session-workspace/session-changes-panel";
 import { SessionFileTreePanel } from "../session-workspace/session-file-tree-panel";
 import { SessionIssuePanel } from "./session-issue-panel";
+import { SessionSubagentPanel } from "./session-subagent-panel";
 import type { LinkedSessionIssue } from "../session-pane/agents-session-pane";
 import type { AgentSessionListItem } from "../agent-session-commands";
+import {
+  shouldShowSubagentSidePanelTab,
+  type SubagentDisplayItem,
+} from "../message-stream/subagent-roster";
 import { useI18n } from "../../../shared/i18n/i18n";
 import type {
   WorkspaceChangeKind,
@@ -61,6 +66,9 @@ interface SessionSidePanelProps {
   onLoadMoreCommitHistory?: () => void;
   projectId: number;
   workspacePath?: string | null;
+  subagents?: readonly SubagentDisplayItem[];
+  activeSubagentId?: string | null;
+  onOpenSubagentTab?: (subagentId: string) => void;
 }
 
 export function SessionSidePanel({
@@ -100,8 +108,18 @@ export function SessionSidePanel({
   onLoadMoreCommitHistory,
   projectId,
   workspacePath,
+  subagents = [],
+  activeSubagentId = null,
+  onOpenSubagentTab,
 }: SessionSidePanelProps) {
   const { messages, t } = useI18n();
+  const showSubagentTab = shouldShowSubagentSidePanelTab(subagents);
+  const effectiveActiveTab: SessionSidePanelTab =
+    activeTab === "subagent" && !showSubagentTab ? "issue" : activeTab;
+  const runningSubagentCount = subagents.filter(
+    (item) => item.status === "running",
+  ).length;
+
   return (
     <aside
       className="session-side-panel"
@@ -109,7 +127,7 @@ export function SessionSidePanel({
     >
       <div className="session-side-panel__tabs" role="tablist">
         <button
-          aria-selected={activeTab === "issue"}
+          aria-selected={effectiveActiveTab === "issue"}
           className="session-side-panel__tab"
           role="tab"
           type="button"
@@ -120,7 +138,7 @@ export function SessionSidePanel({
             : t("agentsFeature.sidePanelSessionTab")}
         </button>
         <button
-          aria-selected={activeTab === "changes"}
+          aria-selected={effectiveActiveTab === "changes"}
           className="session-side-panel__tab"
           role="tab"
           type="button"
@@ -129,7 +147,7 @@ export function SessionSidePanel({
           {messages.agentsFeature.changes}
         </button>
         <button
-          aria-selected={activeTab === "files"}
+          aria-selected={effectiveActiveTab === "files"}
           className="session-side-panel__tab"
           role="tab"
           type="button"
@@ -137,9 +155,25 @@ export function SessionSidePanel({
         >
           {messages.agentsFeature.files}
         </button>
+        {showSubagentTab ? (
+          <button
+            aria-selected={effectiveActiveTab === "subagent"}
+            className="session-side-panel__tab"
+            role="tab"
+            type="button"
+            onClick={() => onActiveTabChange("subagent")}
+          >
+            <span>{t("agentsFeature.subagentTab")}</span>
+            {runningSubagentCount > 0 ? (
+              <span className="session-side-panel__tab-badge">
+                {runningSubagentCount}
+              </span>
+            ) : null}
+          </button>
+        ) : null}
       </div>
       <div className="session-side-panel__content" role="tabpanel">
-        {activeTab === "issue" ? (
+        {effectiveActiveTab === "issue" ? (
           <SessionIssuePanel
             issueId={linkedIssue?.issueId ?? null}
             issueTitle={linkedIssue?.issueTitle ?? null}
@@ -149,7 +183,7 @@ export function SessionSidePanel({
             onOpenIssue={onOpenIssue}
             onOpenOriginalSession={onOpenOriginalSession}
           />
-        ) : activeTab === "changes" ? (
+        ) : effectiveActiveTab === "changes" ? (
           <SessionChangesPanel
             changes={changes}
             commitHistory={commitHistory}
@@ -178,6 +212,12 @@ export function SessionSidePanel({
               loadMoreCommitHistoryErrorMessage
             }
             onLoadMoreCommitHistory={onLoadMoreCommitHistory}
+          />
+        ) : effectiveActiveTab === "subagent" ? (
+          <SessionSubagentPanel
+            activeSubagentId={activeSubagentId}
+            subagents={subagents}
+            onOpenSubagentTab={onOpenSubagentTab}
           />
         ) : (
           <SessionFileTreePanel

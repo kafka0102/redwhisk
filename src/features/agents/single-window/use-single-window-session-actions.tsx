@@ -150,6 +150,7 @@ export function useSingleWindowSessionActions({
           activeWorkspaceTab: tabState.activeWorkspaceTab,
           changeTab: tabState.changeTab,
           fileTab: tabState.fileTab,
+          openSubagentIds: tabState.openSubagentIds,
           toolTabs,
           workspacePath: session.workspacePath,
         },

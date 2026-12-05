@@ -19,19 +19,34 @@ import type {
 import { SessionDisplayModeSwitch } from "./session-display-mode-switch";
 import { getAgentLogoSrc } from "../agent-visuals";
 import { MultiDiffViewer } from "../../../shared/workspace/multi-diff-viewer";
+import type { SubagentStatus } from "../message-stream/message-stream-types";
+import { getSubagentStatusDotClass } from "../message-stream/subagent-roster";
 import type {
   SessionWorkspaceChangeTab,
   SessionWorkspaceFileTab,
+  SessionWorkspaceSubagentTabKind,
   SessionWorkspaceTabKind,
   SessionWorkspaceToolTabKind,
 } from "./session-workspace-types";
-import { getChangeTabLabel } from "./session-workspace-types";
+import {
+  getChangeTabLabel,
+  isSubagentWorkspaceTab,
+} from "./session-workspace-types";
 
 export interface SessionWorkspaceToolTab {
   id: SessionWorkspaceToolTabKind;
   content: ReactNode;
   kind: "terminal" | "browser";
   label: string;
+}
+
+export interface SessionWorkspaceSubagentTab {
+  id: SessionWorkspaceSubagentTabKind;
+  subagentId: string;
+  label: string;
+  isRunning: boolean;
+  status?: SubagentStatus;
+  content: ReactNode;
 }
 
 interface SessionWorkspaceTabsProps {
@@ -46,6 +61,7 @@ interface SessionWorkspaceTabsProps {
   sessionIssueStatus?: IssueStatus | null;
   sessionStatus?: AgentSessionStatus;
   sessionContent: ReactNode;
+  subagentTabs?: SessionWorkspaceSubagentTab[];
   toolTabs: SessionWorkspaceToolTab[];
   onCloseTab: (tab: Exclude<SessionWorkspaceTabKind, "session">) => void;
   onCreateBrowserTab: () => void;
@@ -65,6 +81,7 @@ export function SessionWorkspaceTabs({
   sessionIssueStatus,
   sessionStatus,
   sessionContent,
+  subagentTabs = [],
   toolTabs,
   onCloseTab,
   onCreateBrowserTab,
@@ -72,7 +89,13 @@ export function SessionWorkspaceTabs({
   onSelectTab,
 }: SessionWorkspaceTabsProps) {
   const { messages } = useI18n();
-  const selectedTab = getSelectedTab(activeTab, fileTab, changeTab, toolTabs);
+  const selectedTab = getSelectedTab(
+    activeTab,
+    fileTab,
+    changeTab,
+    toolTabs,
+    subagentTabs,
+  );
   useSessionFileReadingPositionCleanup(
     projectId,
     sessionId,
@@ -97,6 +120,25 @@ export function SessionWorkspaceTabs({
           />
           {messages.agentsFeature.sessionTab}
         </button>
+        {subagentTabs.map((tab) => (
+          <ClosableWorkspaceTab
+            key={tab.id}
+            closeLabel={messages.agentsFeature.closeTab(tab.label)}
+            icon={
+              <span
+                aria-hidden="true"
+                className={getSubagentStatusDotClass(
+                  tab.status ?? (tab.isRunning ? "running" : "ended"),
+                )}
+              />
+            }
+            label={tab.label}
+            selected={selectedTab === tab.id}
+            tab={tab.id}
+            onCloseTab={onCloseTab}
+            onSelectTab={onSelectTab}
+          />
+        ))}
         {toolTabs.map((tab) => (
           <ClosableWorkspaceTab
             key={tab.id}
@@ -183,6 +225,15 @@ export function SessionWorkspaceTabs({
             {sessionContent}
           </div>
         ) : null}
+        {subagentTabs.map((tab) => (
+          <div
+            key={tab.id}
+            className="session-workspace-tabs__pane"
+            hidden={selectedTab !== tab.id}
+          >
+            {tab.content}
+          </div>
+        ))}
         {toolTabs.map((tab) => (
           <div
             key={tab.id}
@@ -283,6 +334,7 @@ function getSelectedTab(
   fileTab: SessionWorkspaceFileTab | null,
   changeTab: SessionWorkspaceChangeTab | null,
   toolTabs: SessionWorkspaceToolTab[],
+  subagentTabs: SessionWorkspaceSubagentTab[],
 ): SessionWorkspaceTabKind {
   if (activeTab === "file" && fileTab) {
     return "file";
@@ -290,6 +342,13 @@ function getSelectedTab(
 
   if (activeTab === "changes" && changeTab) {
     return "changes";
+  }
+
+  if (
+    isSubagentWorkspaceTab(activeTab) &&
+    subagentTabs.some((tab) => tab.id === activeTab)
+  ) {
+    return activeTab;
   }
 
   if (toolTabs.some((tab) => tab.id === activeTab)) {

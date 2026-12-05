@@ -53,6 +53,7 @@ import {
 import { clearMessageStreamReturnState } from "./message-stream/message-stream-return-state";
 import { clearArchiveReviewScrollState } from "./session-pane/archive-review-scroll-state";
 import { useSessionPaneCache } from "./session-pane/use-session-pane-cache";
+import { useSessionSubagentsState } from "./session-pane/use-session-subagents-state";
 import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import {
   getSessionReturnState,
@@ -190,6 +191,19 @@ export function AgentsActivity({
   });
   const { setSidePanelTab, setSidePanelTabForSession, sidePanelTab } =
     workspaceCache;
+  const {
+    activeSubagents,
+    activeSubagentId,
+    effectiveSidePanelTab,
+    handleSessionSubagentsChange,
+    handleOpenSubagentTab,
+    clearSubagentsForSession,
+  } = useSessionSubagentsState({
+    currentSessionId,
+    activeWorkspaceTab: workspaceCache.activeWorkspaceTab,
+    sidePanelTab,
+    openSubagentTabForSession: workspaceCache.openSubagentTabForSession,
+  });
   const {
     terminalPanelStateBySessionId,
     browserTabsBySessionId,
@@ -337,6 +351,7 @@ export function AgentsActivity({
           activeWorkspaceTab: tabState.activeWorkspaceTab,
           changeTab: tabState.changeTab,
           fileTab: tabState.fileTab,
+          openSubagentIds: tabState.openSubagentIds,
           toolTabs,
           workspacePath: session.workspacePath,
         },
@@ -450,6 +465,7 @@ export function AgentsActivity({
       // 不清则旧草稿串入复用该 id 的新 session（ADR 0006）。
       clearComposerDraft(deletedSessionId);
       clearToolTabsForSession(deletedSessionId);
+      clearSubagentsForSession(deletedSessionId);
       clearSessionWorkspaceCache(deletedSessionId);
       clearMessageStreamReturnState(deletedSessionId);
       clearArchiveReviewScrollState(deletedSessionId);
@@ -583,6 +599,8 @@ export function AgentsActivity({
           onRenameSessionTitle={handleRenameSessionTitle}
           onSelectWorkspaceTab={workspaceCache.selectWorkspaceTabForSession}
           onOpenFilePath={workspaceCache.openFilePathForSession}
+          onOpenSubagentTab={handleOpenSubagentTab}
+          onSessionSubagentsChange={handleSessionSubagentsChange}
           onToggleSidePanel={handleToggleSessionSidePanel}
           onToggleTransitionMenu={() =>
             setIsTransitionMenuOpen(
@@ -617,7 +635,8 @@ export function AgentsActivity({
               onKeyDown={handleSidePanelSplitterKeyDown}
             />
             <SessionSidePanel
-              activeTab={sidePanelTab}
+              activeTab={effectiveSidePanelTab}
+              activeSubagentId={activeSubagentId}
               changes={workspaceCache.changes}
               changedFileKinds={workspaceCache.changedFileKinds}
               directoryKinds={workspaceCache.directoryKinds}
@@ -650,7 +669,7 @@ export function AgentsActivity({
                   setSessionReturnState(projectId, {
                     selectedSessionId: selectedSession.sessionId,
                     isSidePanelOpen: isSessionSidePanelOpen,
-                    sidePanelTab,
+                    sidePanelTab: effectiveSidePanelTab,
                   });
                 }
                 onOpenIssue?.({
@@ -658,9 +677,12 @@ export function AgentsActivity({
                   source: "session",
                   sessionId: selectedSession?.sessionId,
                   restoreSidePanel: isSessionSidePanelOpen,
-                  sidePanelTab,
+                  sidePanelTab: effectiveSidePanelTab,
                 });
               }}
+              onOpenSubagentTab={(subagentId) =>
+                handleOpenSubagentTab(selectedSession.sessionId, subagentId)
+              }
               // 必须传稳定引用：内联包装会在 agent 流式重渲染时换掉
               // FileTreePanel 的行渲染器 identity，导致点击明显迟钝。
               onOpenFile={workspaceCache.openFile}
@@ -690,6 +712,7 @@ export function AgentsActivity({
               }
               onLoadMoreCommitHistory={workspaceCache.loadMoreCommitHistory}
               projectId={projectId}
+              subagents={activeSubagents}
               workspacePath={selectedSession.workspacePath}
             />
           </>

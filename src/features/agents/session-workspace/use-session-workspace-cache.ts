@@ -56,7 +56,9 @@ import type {
 } from "./session-workspace-types";
 import {
   formatCommitChangeTabLabel,
+  getSubagentIdFromWorkspaceTab,
   isSingleFileChangeTab,
+  toSubagentWorkspaceTab,
 } from "./session-workspace-types";
 import { mapPool } from "../../../shared/workspace/map-pool";
 import type {
@@ -93,6 +95,7 @@ export interface SessionWorkspaceTabState {
   activeWorkspaceTab: SessionWorkspaceTabKind;
   fileTab: SessionWorkspaceFileTab | null;
   changeTab: SessionWorkspaceChangeTab | null;
+  openSubagentIds: string[];
 }
 
 const sessionWorkspaceCacheBySessionId = new Map<
@@ -245,6 +248,7 @@ const defaultWorkspaceCache = (): SessionWorkspaceCache => ({
   lastCommitHistorySignature: null,
   lastChangesSignature: null,
   lastFileTreeSignature: null,
+  openSubagentIds: [],
   sidePanelTab: "changes",
 });
 
@@ -322,12 +326,14 @@ export function useSessionWorkspaceCache({
           activeWorkspaceTab: fallback.activeWorkspaceTab,
           fileTab: fallback.fileTab,
           changeTab: fallback.changeTab,
+          openSubagentIds: fallback.openSubagentIds,
         };
       }
       return {
         activeWorkspaceTab: cache.activeWorkspaceTab,
         fileTab: cache.fileTab,
         changeTab: cache.changeTab,
+        openSubagentIds: cache.openSubagentIds,
       };
     },
     [],
@@ -759,7 +765,23 @@ export function useSessionWorkspaceCache({
     [sessionId, selectWorkspaceTabForSession],
   );
 
-  // 关闭任意 sessionId 的指定 workspace tab（file / changes）。terminal / browser
+  const openSubagentTabForSession = useCallback(
+    (targetSessionId: number, subagentId: string) => {
+      const trimmed = subagentId.trim();
+      if (!trimmed) return;
+      const nextTab = toSubagentWorkspaceTab(trimmed);
+      updateSessionCache(targetSessionId, (cache) => ({
+        ...cache,
+        openSubagentIds: cache.openSubagentIds.includes(trimmed)
+          ? cache.openSubagentIds
+          : [...cache.openSubagentIds, trimmed],
+        activeWorkspaceTab: nextTab,
+      }));
+    },
+    [updateSessionCache],
+  );
+
+  // 关闭任意 sessionId 的指定 workspace tab（file / changes / subagent）。terminal / browser
   // tab 的关闭由 `AgentsActivity` 通过 `terminalPanelStateBySessionId` /
   // `browserTabsBySessionId` 自行管理，不走此路径。
   const closeWorkspaceTabForSession = useCallback(
@@ -768,10 +790,14 @@ export function useSessionWorkspaceCache({
       tab: Exclude<SessionWorkspaceTabKind, "session">,
     ) => {
       updateSessionCache(targetSessionId, (cache) => {
+        const subagentId = getSubagentIdFromWorkspaceTab(tab);
         const nextCache = {
           ...cache,
           changeTab: tab === "changes" ? null : cache.changeTab,
           fileTab: tab === "file" ? null : cache.fileTab,
+          openSubagentIds: subagentId
+            ? cache.openSubagentIds.filter((id) => id !== subagentId)
+            : cache.openSubagentIds,
         };
 
         return {
@@ -1255,6 +1281,8 @@ export function useSessionWorkspaceCache({
     openCommitChanges,
     openFile,
     openFilePathForSession,
+    openSubagentIds: currentCache.openSubagentIds,
+    openSubagentTabForSession,
     refreshCommitHistory,
     loadMoreCommitHistory,
     refreshChanges,

@@ -3748,4 +3748,43 @@ describe("useSessionWorkspaceCache resolveProjectIdForSession", () => {
       filePath: "src/fallback.ts",
     });
   });
+
+  it("openSubagentTabForSession 与 closeWorkspaceTabForSession 正确管理 openSubagentIds 与 activeWorkspaceTab 回退", () => {
+    const { result } = renderHook(
+      () =>
+        useSessionWorkspaceCache({
+          projectId: 1,
+          sessionId: 101,
+          isSidePanelOpen: false,
+        }),
+      { wrapper },
+    );
+
+    expect(result.current.getWorkspaceTabState(101).openSubagentIds).toEqual(
+      [],
+    );
+
+    act(() => {
+      result.current.openSubagentTabForSession(101, "sub-1");
+      result.current.openSubagentTabForSession(101, "sub-2");
+      result.current.openSubagentTabForSession(101, "sub-1");
+    });
+
+    expect(result.current.openSubagentIds).toEqual(["sub-1", "sub-2"]);
+    expect(result.current.activeWorkspaceTab).toBe("subagent:sub-1");
+
+    // 关闭后台 Tab 不切走当前激活的 subagent:sub-1
+    act(() => {
+      result.current.closeWorkspaceTabForSession(101, "subagent:sub-2");
+    });
+    expect(result.current.openSubagentIds).toEqual(["sub-1"]);
+    expect(result.current.activeWorkspaceTab).toBe("subagent:sub-1");
+
+    // 关闭当前激活 Tab 回退到 session
+    act(() => {
+      result.current.closeWorkspaceTabForSession(101, "subagent:sub-1");
+    });
+    expect(result.current.openSubagentIds).toEqual([]);
+    expect(result.current.activeWorkspaceTab).toBe("session");
+  });
 });

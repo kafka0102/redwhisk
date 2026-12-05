@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   formatCommitChangeTabLabel,
   getChangeTabLabel,
+  getSubagentIdFromWorkspaceTab,
+  isSubagentWorkspaceTab,
+  toSubagentWorkspaceTab,
   type SessionWorkspaceChangeTab,
 } from "./session-workspace-types";
 
@@ -50,5 +53,20 @@ describe("session workspace change tab labels", () => {
     };
     expect(getChangeTabLabel(multi)).toBe("abc subject");
     expect(getChangeTabLabel(single)).toBe("a.ts");
+  });
+});
+
+describe("subagent workspace tab helpers", () => {
+  it("converts and parses subagent workspace tabs", () => {
+    const tab = toSubagentWorkspaceTab("sub-42");
+    expect(tab).toBe("subagent:sub-42");
+    expect(isSubagentWorkspaceTab(tab)).toBe(true);
+    expect(getSubagentIdFromWorkspaceTab(tab)).toBe("sub-42");
+
+    expect(isSubagentWorkspaceTab("session")).toBe(false);
+    expect(isSubagentWorkspaceTab("terminal:1")).toBe(false);
+    expect(isSubagentWorkspaceTab("subagent:")).toBe(false);
+    expect(getSubagentIdFromWorkspaceTab("session")).toBeNull();
+    expect(getSubagentIdFromWorkspaceTab(null)).toBeNull();
   });
 });

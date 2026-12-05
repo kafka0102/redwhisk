@@ -166,6 +166,31 @@ export function formatSubagentElapsed(
   return `${hours}h ${String(minutes).padStart(2, "0")}m`;
 }
 
+/** 状态对应的 i18n 文案键。 */
+export const SUBAGENT_STATUS_I18N_KEY: Record<SubagentStatus, string> = {
+  running: "agentsFeature.subagentStatusRunning",
+  waiting: "agentsFeature.subagentStatusWaiting",
+  queued: "agentsFeature.subagentStatusQueued",
+  completed: "agentsFeature.subagentStatusCompleted",
+  failed: "agentsFeature.subagentStatusFailed",
+  stopped: "agentsFeature.subagentStatusStopped",
+  ended: "agentsFeature.subagentStatusEnded",
+};
+
+/** 状态对应的微点 CSS 类名。 */
+export function getSubagentStatusDotClass(status: SubagentStatus): string {
+  if (status === "running") {
+    return "agents-subagent-dot agents-subagent-dot--running";
+  }
+  if (status === "waiting" || status === "queued") {
+    return "agents-subagent-dot agents-subagent-dot--waiting";
+  }
+  if (status === "failed" || status === "stopped") {
+    return "agents-subagent-dot agents-subagent-dot--failed";
+  }
+  return "agents-subagent-dot agents-subagent-dot--completed";
+}
+
 function firstNonEmptyLine(value: string | null | undefined): string {
   if (!value) {
     return "";

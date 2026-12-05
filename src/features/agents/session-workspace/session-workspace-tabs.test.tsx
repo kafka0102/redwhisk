@@ -1301,3 +1301,214 @@ function closedChangeTabs() {
     />
   );
 }
+
+describe("SessionWorkspaceTabs subagentTabs", () => {
+  it("omits subagent tabs when subagentTabs is omitted", () => {
+    render(
+      <I18nProvider initialLocale="zh">{closedChangeTabs()}</I18nProvider>,
+    );
+
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(screen.getByRole("tab", { name: "会话" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(document.querySelectorAll(".agents-subagent-dot")).toHaveLength(0);
+  });
+
+  it("falls back safely to the main session tab when subagentTabs is omitted even if activeTab targets a subagent", () => {
+    render(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspaceTabs
+          activeTab="subagent:sub-1"
+          changeTab={null}
+          fileTab={null}
+          projectId={1}
+          sessionAgentType="codex"
+          sessionContent={<div data-testid="main-session-dom">Main DOM</div>}
+          sessionId={7}
+          toolTabs={[]}
+          workspacePath="/repo"
+          onCloseTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onSelectTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(screen.getByRole("tab", { name: "会话" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(document.querySelectorAll(".agents-subagent-dot")).toHaveLength(0);
+    expect(
+      screen
+        .getByTestId("main-session-dom")
+        .closest(".session-workspace-tabs__pane"),
+    ).not.toHaveAttribute("hidden");
+  });
+
+  it("renders status dot classes from omitted status fallback and explicit status", () => {
+    render(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspaceTabs
+          activeTab="session"
+          changeTab={null}
+          fileTab={null}
+          projectId={1}
+          sessionAgentType="codex"
+          sessionContent={<div>Main DOM</div>}
+          sessionId={7}
+          subagentTabs={[
+            {
+              id: "subagent:sub-running",
+              subagentId: "sub-running",
+              label: "Running Fallback",
+              isRunning: true,
+              content: <div>Running</div>,
+            },
+            {
+              id: "subagent:sub-ended",
+              subagentId: "sub-ended",
+              label: "Ended Fallback",
+              isRunning: false,
+              content: <div>Ended</div>,
+            },
+            {
+              id: "subagent:sub-failed",
+              subagentId: "sub-failed",
+              label: "Explicit Failed",
+              isRunning: true,
+              status: "failed",
+              content: <div>Failed</div>,
+            },
+          ]}
+          toolTabs={[]}
+          onCloseTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onSelectTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const runningDot = screen
+      .getByRole("tab", { name: "Running Fallback" })
+      .querySelector(".agents-subagent-dot");
+    expect(runningDot).toHaveClass("agents-subagent-dot--running");
+
+    const endedDot = screen
+      .getByRole("tab", { name: "Ended Fallback" })
+      .querySelector(".agents-subagent-dot");
+    expect(endedDot).toHaveClass("agents-subagent-dot--completed");
+
+    const failedDot = screen
+      .getByRole("tab", { name: "Explicit Failed" })
+      .querySelector(".agents-subagent-dot");
+    expect(failedDot).toHaveClass("agents-subagent-dot--failed");
+    expect(failedDot).not.toHaveClass("agents-subagent-dot--running");
+  });
+
+  it("renders multiple closable subagent tabs, keeps main session mounted with hidden when switching, and closes target tab", () => {
+    const onSelectTab = vi.fn();
+    const onCloseTab = vi.fn();
+
+    const subagentTabs = [
+      {
+        id: "subagent:sub-1" as const,
+        subagentId: "sub-1",
+        label: "Explorer",
+        isRunning: true,
+        content: <div data-testid="sub-pane-1">Sub 1 Content</div>,
+      },
+      {
+        id: "subagent:sub-2" as const,
+        subagentId: "sub-2",
+        label: "Verifier",
+        isRunning: false,
+        content: <div data-testid="sub-pane-2">Sub 2 Content</div>,
+      },
+    ];
+
+    const { rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspaceTabs
+          activeTab="subagent:sub-1"
+          changeTab={null}
+          fileTab={null}
+          projectId={1}
+          sessionAgentType="codex"
+          sessionContent={<div data-testid="main-session-dom">Main DOM</div>}
+          sessionId={7}
+          subagentTabs={subagentTabs}
+          toolTabs={[
+            {
+              id: "terminal:1",
+              kind: "terminal",
+              label: "终端",
+              content: <div data-testid="term-pane">Terminal</div>,
+            },
+          ]}
+          onCloseTab={onCloseTab}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onSelectTab={onSelectTab}
+        />
+      </I18nProvider>,
+    );
+
+    const sessionTab = screen.getByRole("tab", { name: "会话" });
+    const explorerTab = screen.getByRole("tab", { name: "Explorer" });
+    const verifierTab = screen.getByRole("tab", { name: "Verifier" });
+    expect(sessionTab).toHaveAttribute("aria-selected", "false");
+    expect(explorerTab).toHaveAttribute("aria-selected", "true");
+    expect(verifierTab).toHaveAttribute("aria-selected", "false");
+
+    // 主会话 DOM 仍常驻挂载，仅通过 hidden 隐藏
+    const mainDom = screen.getByTestId("main-session-dom");
+    expect(mainDom.closest(".session-workspace-tabs__pane")).toHaveAttribute(
+      "hidden",
+    );
+    expect(
+      screen.getByTestId("sub-pane-1").closest(".session-workspace-tabs__pane"),
+    ).not.toHaveAttribute("hidden");
+
+    fireEvent.click(verifierTab);
+    expect(onSelectTab).toHaveBeenCalledWith("subagent:sub-2");
+
+    fireEvent.click(screen.getByRole("button", { name: "关闭 Explorer" }));
+    expect(onCloseTab).toHaveBeenCalledWith("subagent:sub-1");
+
+    // 若 activeTab 指向不存在的 subagent:<id>，自动回退选中主会话
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspaceTabs
+          activeTab="subagent:missing"
+          changeTab={null}
+          fileTab={null}
+          projectId={1}
+          sessionAgentType="codex"
+          sessionContent={<div data-testid="main-session-dom">Main DOM</div>}
+          sessionId={7}
+          subagentTabs={subagentTabs}
+          toolTabs={[]}
+          onCloseTab={onCloseTab}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onSelectTab={onSelectTab}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("tab", { name: "会话" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen
+        .getByTestId("main-session-dom")
+        .closest(".session-workspace-tabs__pane"),
+    ).not.toHaveAttribute("hidden");
+  });
+});

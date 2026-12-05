@@ -16,6 +16,7 @@ import {
   SessionWorkspacePane,
   type SessionWorkspaceEntry,
 } from "./session-workspace-pane";
+import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import type { SessionWorkspaceTabKind } from "../session-workspace/session-workspace-types";
 
 export interface LinkedSessionIssue {
@@ -56,9 +57,14 @@ interface AgentsSessionPaneProps {
   onRenameSessionTitle: (sessionId: number, title: string) => Promise<void>;
   /** 打开指定 session 工作区内的文件（`workspaceCache.openFilePathForSession`）。 */
   onOpenFilePath: (sessionId: number, filePath: string) => void;
+  onOpenSubagentTab?: (sessionId: number, subagentId: string) => void;
   onSelectWorkspaceTab: (
     sessionId: number,
     tab: SessionWorkspaceTabKind,
+  ) => void;
+  onSessionSubagentsChange?: (
+    sessionId: number,
+    subagents: SubagentDisplayItem[],
   ) => void;
   onToggleSidePanel: () => void;
   onToggleTransitionMenu: () => void;
@@ -96,7 +102,9 @@ export function AgentsSessionPane({
   onDeleteSession,
   onRenameSessionTitle,
   onOpenFilePath,
+  onOpenSubagentTab,
   onSelectWorkspaceTab,
+  onSessionSubagentsChange,
   onToggleSidePanel,
   onToggleTransitionMenu,
   onTransitionAction,
@@ -391,7 +399,9 @@ export function AgentsSessionPane({
                 onCreateBrowserTab={onCreateBrowserTab}
                 onCreateTerminalTab={onCreateTerminalTab}
                 onOpenFilePath={onOpenFilePath}
+                onOpenSubagentTab={onOpenSubagentTab}
                 onSelectWorkspaceTab={onSelectWorkspaceTab}
+                onSessionSubagentsChange={onSessionSubagentsChange}
                 onAcknowledgeSessionAttention={onAcknowledgeSessionAttention}
                 projectId={workspace.projectId ?? projectId}
                 workspace={workspace}

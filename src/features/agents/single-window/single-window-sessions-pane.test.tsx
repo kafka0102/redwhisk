@@ -54,13 +54,35 @@ vi.mock("../session-pane/session-workspace-pane", () => ({
     workspace,
     onCreateTerminalTab,
     onOpenFilePath,
+    onOpenSubagentTab,
+    onSessionSubagentsChange,
     onAcknowledgeSessionAttention,
   }: {
     isCurrent: boolean;
     projectId: number;
-    workspace: { sessionId: number };
+    workspace: {
+      sessionId: number;
+      activeWorkspaceTab?: string;
+      openSubagentIds?: string[];
+    };
     onCreateTerminalTab: (sessionId: number) => void;
     onOpenFilePath: (sessionId: number, filePath: string) => void;
+    onOpenSubagentTab?: (sessionId: number, subagentId: string) => void;
+    onSessionSubagentsChange?: (
+      sessionId: number,
+      subagents: Array<{
+        subagentId: string;
+        title: string;
+        status: "running";
+        isRunning: boolean;
+        latestSummary: string | null;
+        lastActivityOrder: number;
+        endedOrder: number | null;
+        startedAtMs: number | null;
+        endedAtMs: number | null;
+        ordinal: number;
+      }>,
+    ) => void;
     onAcknowledgeSessionAttention: (sessionId: number) => void;
   }) => {
     workspacePaneSpies.mountedSessionIds.add(workspace.sessionId);
@@ -69,6 +91,8 @@ vi.mock("../session-pane/session-workspace-pane", () => ({
         data-testid={`mock-workspace-pane-${workspace.sessionId}`}
         data-project-id={String(projectId)}
         data-current={String(isCurrent)}
+        data-active-workspace-tab={workspace.activeWorkspaceTab ?? "session"}
+        data-open-subagent-ids={(workspace.openSubagentIds ?? []).join(",")}
         hidden={!isCurrent}
         onMouseDown={() => onAcknowledgeSessionAttention(workspace.sessionId)}
       >
@@ -85,6 +109,33 @@ vi.mock("../session-pane/session-workspace-pane", () => ({
         >
           {`open-file-${workspace.sessionId}`}
         </button>
+        <button
+          type="button"
+          onClick={() =>
+            onSessionSubagentsChange?.(workspace.sessionId, [
+              {
+                subagentId: "sub-1",
+                title: "Explorer",
+                status: "running",
+                isRunning: true,
+                latestSummary: null,
+                lastActivityOrder: 1,
+                endedOrder: null,
+                startedAtMs: 1_000,
+                endedAtMs: null,
+                ordinal: 1,
+              },
+            ])
+          }
+        >
+          {`emit-subagents-${workspace.sessionId}`}
+        </button>
+        <button
+          type="button"
+          onClick={() => onOpenSubagentTab?.(workspace.sessionId, "sub-1")}
+        >
+          {`open-subagent-${workspace.sessionId}`}
+        </button>
       </div>
     );
   },
@@ -92,24 +143,43 @@ vi.mock("../session-pane/session-workspace-pane", () => ({
 
 vi.mock("../session-side-panel/session-side-panel", () => ({
   SessionSidePanel: ({
+    activeTab,
+    activeSubagentId,
     projectId,
     session,
+    subagents = [],
     onActiveTabChange,
     onOpenIssue,
+    onOpenSubagentTab,
   }: {
+    activeTab: "issue" | "changes" | "files" | "subagent";
+    activeSubagentId?: string | null;
     projectId: number;
     session: AgentSessionListItem | null;
-    onActiveTabChange: (tab: "issue" | "changes" | "files") => void;
+    subagents?: Array<{ subagentId: string }>;
+    onActiveTabChange: (
+      tab: "issue" | "changes" | "files" | "subagent",
+    ) => void;
     onOpenIssue: (issueId: number) => void;
+    onOpenSubagentTab?: (subagentId: string) => void;
   }) => (
     <aside
       data-testid="mock-session-side-panel"
+      data-active-tab={activeTab}
+      data-active-subagent-id={activeSubagentId ?? ""}
       data-project-id={String(projectId)}
       data-session-id={String(session?.sessionId ?? "")}
+      data-subagents-count={String(subagents.length)}
     >
       <span>{`side-panel:${projectId}:${session?.sessionId ?? "none"}`}</span>
       <button type="button" onClick={() => onActiveTabChange("changes")}>
         side-panel-tab-changes
+      </button>
+      <button type="button" onClick={() => onActiveTabChange("subagent")}>
+        side-panel-tab-subagent
+      </button>
+      <button type="button" onClick={() => onOpenSubagentTab?.("sub-1")}>
+        side-panel-open-subagent
       </button>
       {session?.issueId != null ? (
         <button type="button" onClick={() => onOpenIssue(session.issueId!)}>
@@ -752,5 +822,67 @@ describe("SingleWindowSessionsPane", () => {
     expect(
       screen.queryByText("选择左侧会话，或新建一条会话开始工作。"),
     ).not.toBeInTheDocument();
+  });
+
+  it("同步 Subagent 列表、打开中区 Subagent Tab，并在切到无 Subagent 会话时将 sidePanelTab 从 subagent 回退到 issue", async () => {
+    const user = userEvent.setup();
+    const sessionA = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      status: "running",
+      title: "Alpha",
+    });
+    const sessionB = makeAgentSession({
+      sessionId: 202,
+      projectId: 10,
+      status: "running",
+      title: "Beta",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([sessionA, sessionB]);
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[sessionA, sessionB]}
+        initialSelectedSessionId={101}
+        refreshSessions={refreshSessions}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "打开会话侧边栏" }));
+    await user.click(
+      screen.getByRole("button", { name: "emit-subagents-101" }),
+    );
+
+    const sidePanel = screen.getByTestId("mock-session-side-panel");
+    expect(sidePanel).toHaveAttribute("data-subagents-count", "1");
+
+    await user.click(
+      screen.getByRole("button", { name: "side-panel-tab-subagent" }),
+    );
+    expect(sidePanel).toHaveAttribute("data-active-tab", "subagent");
+
+    await user.click(
+      screen.getByRole("button", { name: "side-panel-open-subagent" }),
+    );
+
+    const paneA = screen.getByTestId("mock-workspace-pane-101");
+    expect(paneA).toHaveAttribute(
+      "data-active-workspace-tab",
+      "subagent:sub-1",
+    );
+    expect(paneA).toHaveAttribute("data-open-subagent-ids", "sub-1");
+    expect(sidePanel).toHaveAttribute("data-active-subagent-id", "sub-1");
+
+    // 切换到无 Subagent 的会话 B 时，activeSubagentId 清空，若侧栏置为 subagent 应自动回退到 issue
+    await user.click(screen.getByRole("button", { name: "switch-to-202" }));
+    const updatedSidePanel = screen.getByTestId("mock-session-side-panel");
+    expect(updatedSidePanel).toHaveAttribute("data-session-id", "202");
+    expect(updatedSidePanel).toHaveAttribute("data-subagents-count", "0");
+    expect(updatedSidePanel).toHaveAttribute("data-active-subagent-id", "");
+
+    await user.click(
+      screen.getByRole("button", { name: "side-panel-tab-subagent" }),
+    );
+    expect(updatedSidePanel).toHaveAttribute("data-active-tab", "issue");
   });
 });

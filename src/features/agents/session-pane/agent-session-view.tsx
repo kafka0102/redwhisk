@@ -25,6 +25,7 @@ import { useExpandTimelineEntry } from "../message-stream/use-expand-timeline-en
 import { useAgentMessageStream } from "../message-stream/use-agent-message-stream";
 import { PermissionCard } from "../message-stream/permission-card";
 import {
+  computeEffectiveTurnStatus,
   projectMessageStream,
   turnStatusForComposer,
 } from "../message-stream/output-source";
@@ -39,25 +40,12 @@ import {
 import type {
   MessageStreamAction,
   MessageStreamState,
-  TurnStatus,
 } from "../message-stream/message-stream-types";
 import type { SessionFileLinks } from "../message-stream/session-file-links";
 import { useHomePath } from "../../../shared/paths/use-home-path";
 
-// 计算 effective turnStatus：reducer 已 running 直接 running；否则在
-// canUseExternalTurnRunning 生效时用外部 isTurnRunning 维持 running（grace 期），
-// 其余情况回落 reducer turnStatus。抽成纯函数以便单测覆盖 grace 边界。
-// eslint-disable-next-line react-refresh/only-export-components -- 纯函数与组件同文件以便单测，参照 i18n.tsx 先例
-export function computeEffectiveTurnStatus(
-  turnStatus: TurnStatus,
-  isTurnRunning: boolean,
-  canUseExternalTurnRunning: boolean,
-): TurnStatus {
-  return turnStatus === "running" ||
-    (canUseExternalTurnRunning && isTurnRunning)
-    ? "running"
-    : turnStatus;
-}
+// eslint-disable-next-line react-refresh/only-export-components -- 保持既有导出以兼容单测，实际定义在 output-source.ts
+export { computeEffectiveTurnStatus };
 
 export interface AgentSessionStreamHandle {
   state: MessageStreamState;

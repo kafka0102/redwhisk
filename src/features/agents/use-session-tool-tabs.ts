@@ -13,7 +13,7 @@ import {
   createDefaultSessionInlineTerminalPanelState,
   type SessionInlineTerminalPanelState,
 } from "./session-workspace/session-inline-terminal-panel-state";
-import type { SessionWorkspaceToolTabKind } from "./session-workspace/session-workspace-types";
+import type { SessionWorkspaceTabKind } from "./session-workspace/session-workspace-types";
 import type { useSessionWorkspaceCache } from "./session-workspace/use-session-workspace-cache";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import type { useI18n } from "../../shared/i18n/i18n";
@@ -45,10 +45,7 @@ export function clearSessionToolTabsCacheForTest(): void {
   nextBrowserTabId = 1;
 }
 
-type CloseableWorkspaceTab = Exclude<
-  SessionWorkspaceToolTabKind | "file" | "changes",
-  "session"
->;
+type CloseableWorkspaceTab = Exclude<SessionWorkspaceTabKind, "session">;
 
 function isTerminalToolTab(
   tab: CloseableWorkspaceTab,

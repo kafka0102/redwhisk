@@ -46,6 +46,7 @@ export interface SessionWorkspaceCache {
   lastCommitHistorySignature: string | null;
   lastChangesSignature: string | null;
   lastFileTreeSignature: string | null;
+  openSubagentIds: string[];
   sidePanelTab: SessionSidePanelTab;
 }
 
