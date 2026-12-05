@@ -11,12 +11,9 @@ import { IssuesActivity } from "../features/issues/issues-activity";
 import type { IssueOpenRequest } from "../features/issues/issue-open-request";
 import type { ChangedSourceFileOpenRequest } from "../features/changes/changes-activity";
 import type { SourceFileOpenRequest } from "../features/code/use-consume-source-file-open-request";
-import type { ProjectWorktreeLocation } from "../features/project/project-commands";
-import type { SettingsMenu } from "../features/settings/project-settings-activity";
 import type { ProjectTerminalsActivityState } from "../features/terminals/project-terminals-activity-state";
 import { useI18n } from "../shared/i18n/i18n";
 import type { CodeWorkspaceRoot } from "../shared/workspace/workspace-commands";
-import type { ProjectSummary } from "./app";
 
 const AgentsActivity = lazy(async () => {
   const module = await import("../features/agents/agents-activity");
@@ -33,11 +30,6 @@ const CodeActivity = lazy(async () => {
   return { default: module.CodeActivity };
 });
 
-const ProjectSettingsActivity = lazy(async () => {
-  const module = await import("../features/settings/project-settings-activity");
-  return { default: module.ProjectSettingsActivity };
-});
-
 const ProjectTerminalsActivity = lazy(async () => {
   const module =
     await import("../features/terminals/project-terminals-activity");
@@ -49,21 +41,17 @@ export type ActivityKey =
   | "agents"
   | "code"
   | "changes"
-  | "terminals"
-  | "settings";
+  | "terminals";
 
 interface ActivityRouterProps {
   activeActivity: ActivityKey;
   activeAgentSessionId: number | null;
-  activeProjectSettingsMenu: SettingsMenu;
   isHidden?: boolean;
   issuesReturnSignal?: number;
   onOpenAgentsActivity: (sessionId: number) => void;
   onOpenIssue: (request: IssueOpenRequest) => void;
   onOpenProjectSettingsLabels: () => void;
   onOpenProjectSettings: () => void;
-  onProjectSettingsMenuChange: (menu: SettingsMenu) => void;
-  onProjectUpdated: (project: ProjectSummary) => void;
   onOpenChangedSourceFile: (request: ChangedSourceFileOpenRequest) => void;
   onProjectTerminalsStateChange: Dispatch<
     SetStateAction<ProjectTerminalsActivityState>
@@ -73,7 +61,6 @@ interface ActivityRouterProps {
   projectCodeWorkspaces: CodeWorkspaceRoot[];
   projectName: string;
   projectPath: string;
-  projectWorktreeLocation: ProjectWorktreeLocation;
   projectWorktreeSetupCommand: string;
   projectTerminalsState: ProjectTerminalsActivityState;
   requestedIssue: IssueOpenRequest | null;
@@ -83,15 +70,12 @@ interface ActivityRouterProps {
 export function ActivityRouter({
   activeActivity,
   activeAgentSessionId,
-  activeProjectSettingsMenu,
   isHidden = false,
   issuesReturnSignal,
   onOpenAgentsActivity,
   onOpenIssue,
   onOpenProjectSettingsLabels,
   onOpenProjectSettings,
-  onProjectSettingsMenuChange,
-  onProjectUpdated,
   onOpenChangedSourceFile,
   onProjectTerminalsStateChange,
   onSelectAgentSession,
@@ -99,7 +83,6 @@ export function ActivityRouter({
   projectCodeWorkspaces,
   projectName,
   projectPath,
-  projectWorktreeLocation,
   projectWorktreeSetupCommand,
   projectTerminalsState,
   requestedIssue,
@@ -165,22 +148,6 @@ export function ActivityRouter({
             onOpenChangedSourceFile={onOpenChangedSourceFile}
             projectId={projectId}
             roots={projectCodeWorkspaces}
-          />
-        </Suspense>
-      );
-    } else if (activeActivity === "settings") {
-      primaryActivity = (
-        <Suspense fallback={loadingFallback}>
-          <ProjectSettingsActivity
-            activeMenu={activeProjectSettingsMenu}
-            key={projectId}
-            onMenuChange={onProjectSettingsMenuChange}
-            onProjectUpdated={onProjectUpdated}
-            projectId={projectId}
-            projectName={projectName}
-            projectPath={projectPath}
-            worktreeLocation={projectWorktreeLocation}
-            worktreeSetupCommand={projectWorktreeSetupCommand}
           />
         </Suspense>
       );

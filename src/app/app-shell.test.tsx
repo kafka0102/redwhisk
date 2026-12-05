@@ -11,6 +11,7 @@ import {
   createProjectTerminal,
   listProjectTerminals,
 } from "../features/terminals/project-terminal-commands";
+import { WindowModeProvider } from "../shared/window-mode/window-mode-context";
 
 const mockAppWindow = {
   label: "main",
@@ -41,9 +42,11 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("../features/issues/issues-activity", () => ({
   IssuesActivity: ({
     issuesReturnSignal,
+    onOpenProjectSettings,
     onOpenProjectSettingsLabels,
   }: {
     issuesReturnSignal?: number;
+    onOpenProjectSettings?: () => void;
     onOpenProjectSettingsLabels?: () => void;
   }) => (
     <div>
@@ -51,6 +54,9 @@ vi.mock("../features/issues/issues-activity", () => ({
       <div>issues signal:{issuesReturnSignal ?? 0}</div>
       <button type="button" onClick={onOpenProjectSettingsLabels}>
         open labels settings
+      </button>
+      <button type="button" onClick={onOpenProjectSettings}>
+        open project issues settings
       </button>
     </div>
   ),
@@ -65,9 +71,11 @@ vi.mock("../features/agents/agents-activity", () => ({
   AgentsActivity: ({
     activeSessionId,
     isActivityVisible,
+    onOpenProjectSettings,
   }: {
     activeSessionId?: number | null;
     isActivityVisible?: boolean;
+    onOpenProjectSettings?: () => void;
   }) => {
     useEffect(() => {
       agentsActivityMocks.mountCount += 1;
@@ -82,6 +90,9 @@ vi.mock("../features/agents/agents-activity", () => ({
         data-visible={String(isActivityVisible)}
       >
         <div>agents activity {activeSessionId}</div>
+        <button type="button" onClick={onOpenProjectSettings}>
+          open agent project settings
+        </button>
       </div>
     );
   },
@@ -145,14 +156,24 @@ vi.mock(
   }),
 );
 
-vi.mock("../features/settings/project-settings-activity", () => ({
-  ProjectSettingsActivity: ({ activeMenu }: { activeMenu?: string }) => (
-    <div>project settings activity {activeMenu}</div>
+vi.mock("../features/settings/unified-settings-activity", () => ({
+  UnifiedSettingsActivity: ({
+    activeSection,
+    activeProject,
+    projects,
+  }: {
+    activeSection?: string;
+    activeProject?: { id: number } | null;
+    projects?: Array<{ id: number }>;
+  }) => (
+    <div>
+      <div>unified settings activity {activeSection}</div>
+      <div>
+        unified settings context project:{activeProject?.id ?? "none"} count:
+        {projects?.length ?? 0}
+      </div>
+    </div>
   ),
-}));
-
-vi.mock("../features/settings/global-settings-activity", () => ({
-  GlobalSettingsActivity: () => <div>global settings activity</div>,
 }));
 
 vi.mock("../features/terminals/project-terminal", () => ({
@@ -299,7 +320,7 @@ describe("AppShell terminals activity persistence", () => {
     ).toBeInTheDocument();
   });
 
-  it("opens project settings on the labels tab when requested from issues", async () => {
+  it("opens unified settings on the labels section when requested from issues", async () => {
     const user = userEvent.setup();
 
     render(
@@ -327,11 +348,61 @@ describe("AppShell terminals activity persistence", () => {
     );
 
     expect(
-      await screen.findByText("project settings activity labels"),
+      await screen.findByText("unified settings activity labels"),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("opens unified settings on the project-issues section when requested from issues or agents", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <AppShell
+        onCreateProject={() => {}}
+        onOpenInCurrentWindow={async () => {}}
+        onProjectUpdated={() => {}}
+        onProjectsRefresh={vi.fn().mockResolvedValue(undefined)}
+        project={{
+          id: 1,
+          name: "RedWhisk",
+          path: "/tmp/redwhisk",
+          worktreeLocation: "repo_sibling",
+          worktreeSetupCommand: "",
+          recentOpenedAt: "2026-06-15T00:00:00.000Z",
+          status: "available",
+          hasOpenWindow: false,
+        }}
+        projects={[]}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "open project issues settings" }),
+    );
     expect(
-      screen.getByRole("button", { name: "Project Settings" }),
-    ).toHaveAttribute("aria-pressed", "true");
+      await screen.findByText("unified settings activity project-issues"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.click(screen.getByRole("button", { name: "Agents" }));
+    await user.click(
+      await screen.findByRole("button", {
+        name: "open agent project settings",
+      }),
+    );
+    expect(
+      await screen.findByText("unified settings activity project-issues"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   it("opens the selected agent session from a desktop monitor request", async () => {
@@ -432,15 +503,7 @@ describe("AppShell terminals activity persistence", () => {
       within(screen.getByRole("navigation", { name: "Activity Bar" }))
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual([
-      "Issues",
-      "Agents",
-      "Code",
-      "Changes",
-      "Terminals",
-      "Project Settings",
-      "Global Settings",
-    ]);
+    ).toEqual(["Issues", "Agents", "Code", "Changes", "Terminals", "Settings"]);
   });
 
   it("opens the independent Changes activity between Code and Terminals", async () => {
@@ -579,9 +642,9 @@ describe("AppShell terminals activity persistence", () => {
     expect(agentsActivityMocks.mountCount).toBe(1);
     expect(agentsActivityMocks.unmountCount).toBe(0);
 
-    await user.click(screen.getByRole("button", { name: "Global Settings" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(
-      await screen.findByText("global settings activity"),
+      await screen.findByText("unified settings activity general"),
     ).toBeInTheDocument();
     expect(keepAliveHost).toHaveAttribute("hidden");
     expect(agentsNode).toHaveAttribute("data-visible", "false");
@@ -590,7 +653,7 @@ describe("AppShell terminals activity persistence", () => {
 
     await user.click(screen.getByRole("button", { name: "Agents" }));
     expect(
-      screen.queryByText("global settings activity"),
+      screen.queryByText("unified settings activity general"),
     ).not.toBeInTheDocument();
     expect(keepAliveHost).not.toHaveAttribute("hidden");
     expect(agentsNode).toHaveAttribute("data-visible", "true");
@@ -602,13 +665,10 @@ describe("AppShell terminals activity persistence", () => {
     const baseProps = {
       activeActivity: "agents" as const,
       activeAgentSessionId: null,
-      activeProjectSettingsMenu: "general" as const,
       onOpenAgentsActivity: vi.fn(),
       onOpenIssue: vi.fn(),
       onOpenProjectSettingsLabels: vi.fn(),
       onOpenProjectSettings: vi.fn(),
-      onProjectSettingsMenuChange: vi.fn(),
-      onProjectUpdated: vi.fn(),
       onOpenChangedSourceFile: vi.fn(),
       onProjectTerminalsStateChange: vi.fn(),
       onSelectAgentSession: vi.fn(),
@@ -616,7 +676,6 @@ describe("AppShell terminals activity persistence", () => {
       projectCodeWorkspaces: [],
       projectName: "RedWhisk",
       projectPath: "/tmp/redwhisk",
-      projectWorktreeLocation: "repo_sibling" as const,
       projectWorktreeSetupCommand: "",
       projectTerminalsState: getDefaultProjectTerminalsActivityState(),
       requestedIssue: null,
@@ -638,7 +697,7 @@ describe("AppShell terminals activity persistence", () => {
     );
   });
 
-  it("unmounts IssuesActivity when Global Settings opens and restores it on switch back", async () => {
+  it("unmounts IssuesActivity when Settings opens and restores it on switch back", async () => {
     const user = userEvent.setup();
     render(
       <AppShell
@@ -662,20 +721,20 @@ describe("AppShell terminals activity persistence", () => {
 
     expect(screen.getByText("issues activity")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Global Settings" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(
-      await screen.findByText("global settings activity"),
+      await screen.findByText("unified settings activity general"),
     ).toBeInTheDocument();
     expect(screen.queryByText("issues activity")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Issues" }));
     expect(
-      screen.queryByText("global settings activity"),
+      screen.queryByText("unified settings activity general"),
     ).not.toBeInTheDocument();
     expect(screen.getByText("issues activity")).toBeInTheDocument();
   });
 
-  it("keeps ProjectTerminalsActivity mounted with hidden host when Global Settings opens and restores visibility on switch back", async () => {
+  it("keeps ProjectTerminalsActivity mounted with hidden host when Settings opens and restores visibility on switch back", async () => {
     const user = userEvent.setup();
     listProjectTerminalsMock.mockResolvedValue({
       terminals: [
@@ -719,18 +778,136 @@ describe("AppShell terminals activity persistence", () => {
     expect(keepAliveHost).not.toBeNull();
     expect(keepAliveHost).not.toHaveAttribute("hidden");
 
-    await user.click(screen.getByRole("button", { name: "Global Settings" }));
+    await user.click(screen.getByRole("button", { name: "Settings" }));
     expect(
-      await screen.findByText("global settings activity"),
+      await screen.findByText("unified settings activity general"),
     ).toBeInTheDocument();
     expect(screen.getByTestId("project-terminal:1:-1")).toBeInTheDocument();
     expect(keepAliveHost).toHaveAttribute("hidden");
 
     await user.click(screen.getByRole("button", { name: "Terminals" }));
     expect(
-      screen.queryByText("global settings activity"),
+      screen.queryByText("unified settings activity general"),
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("project-terminal:1:-1")).toBeInTheDocument();
     expect(keepAliveHost).not.toHaveAttribute("hidden");
+  });
+
+  it("renders a single bottom Settings entry instead of Project/Global Settings and shows pending restart dot when restart is pending", async () => {
+    const user = userEvent.setup();
+    render(
+      <WindowModeProvider
+        initialState={{
+          runningWindowMode: "multi",
+          savedWindowMode: "single",
+        }}
+      >
+        <AppShell
+          onCreateProject={() => {}}
+          onOpenInCurrentWindow={async () => {}}
+          onProjectUpdated={() => {}}
+          onProjectsRefresh={vi.fn().mockResolvedValue(undefined)}
+          project={{
+            id: 1,
+            name: "RedWhisk",
+            path: "/tmp/redwhisk",
+            worktreeLocation: "repo_sibling",
+            worktreeSetupCommand: "",
+            recentOpenedAt: "2026-06-15T00:00:00.000Z",
+            status: "available",
+            hasOpenWindow: false,
+          }}
+          projects={[
+            {
+              id: 1,
+              name: "RedWhisk",
+              path: "/tmp/redwhisk",
+              worktreeLocation: "repo_sibling",
+              worktreeSetupCommand: "",
+              recentOpenedAt: "2026-06-15T00:00:00.000Z",
+              status: "available",
+              hasOpenWindow: true,
+            },
+          ]}
+        />
+      </WindowModeProvider>,
+    );
+
+    const navLabels = within(
+      screen.getByRole("navigation", { name: "Activity Bar" }),
+    )
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+
+    expect(navLabels).not.toContain("Project Settings");
+    expect(navLabels).not.toContain("Global Settings");
+    expect(navLabels).toEqual([
+      "Issues",
+      "Agents",
+      "Code",
+      "Changes",
+      "Terminals",
+      "Settings",
+    ]);
+
+    const settingsButton = screen.getByRole("button", { name: "Settings" });
+    expect(settingsButton).toHaveAttribute(
+      "title",
+      "Window mode change pending restart",
+    );
+    expect(
+      within(settingsButton).getByTestId("settings-pending-restart-dot"),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "open labels settings" }),
+    );
+    expect(
+      await screen.findByText("unified settings activity labels"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+    await user.click(settingsButton);
+    expect(
+      await screen.findByText("unified settings activity general"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("unified settings context project:1 count:1"),
+    ).toBeInTheDocument();
+  });
+
+  it("hides the pending restart dot and uses regular Settings title when no restart is pending", () => {
+    render(
+      <WindowModeProvider
+        initialState={{
+          runningWindowMode: "multi",
+          savedWindowMode: "multi",
+        }}
+      >
+        <AppShell
+          onCreateProject={() => {}}
+          onOpenInCurrentWindow={async () => {}}
+          onProjectUpdated={() => {}}
+          onProjectsRefresh={vi.fn().mockResolvedValue(undefined)}
+          project={{
+            id: 1,
+            name: "RedWhisk",
+            path: "/tmp/redwhisk",
+            worktreeLocation: "repo_sibling",
+            worktreeSetupCommand: "",
+            recentOpenedAt: "2026-06-15T00:00:00.000Z",
+            status: "available",
+            hasOpenWindow: false,
+          }}
+          projects={[]}
+        />
+      </WindowModeProvider>,
+    );
+
+    const settingsButton = screen.getByRole("button", { name: "Settings" });
+    expect(settingsButton).toHaveAttribute("title", "Settings");
+    expect(
+      screen.queryByTestId("settings-pending-restart-dot"),
+    ).not.toBeInTheDocument();
   });
 });

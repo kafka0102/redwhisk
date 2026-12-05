@@ -9,4 +9,3 @@ src/features/issues/issue-run/issue-run-dialog.tsx # 819 lines, registered 2026-
 src/features/agents/message-stream/message-stream-reducer.ts # 988 lines, registered 2026-10-24
 src/components/ui/rich-text-editor.tsx # 739 lines, registered 2026-10-24
 src/features/issues/issue-commands.ts # 588 lines, registered 2026-10-24
-src/features/settings/project-settings-activity.tsx # 925 lines, registered 2026-11-21

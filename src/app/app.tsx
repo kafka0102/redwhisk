@@ -15,6 +15,7 @@ import { ProjectHome } from "../features/project/project-home";
 import { initialWorktreeSetupCommand } from "../features/project/worktree-setup-command";
 import { I18nProvider } from "../shared/i18n/i18n";
 import i18next, { getDefaultLocale } from "../shared/i18n/i18n-instance";
+import { WindowModeProvider } from "../shared/window-mode/window-mode-context";
 import {
   createProject,
   initializeLocalData,
@@ -64,7 +65,13 @@ export function App() {
     );
   }
 
-  return <ProjectApp />;
+  return (
+    <I18nProvider initialLocale={getDefaultLocale()}>
+      <WindowModeProvider>
+        <ProjectApp />
+      </WindowModeProvider>
+    </I18nProvider>
+  );
 }
 
 function ProjectApp() {
@@ -358,17 +365,15 @@ function ProjectApp() {
 
   if (isUrlProjectLoading) {
     return (
-      <I18nProvider initialLocale={getDefaultLocale()}>
-        <main className="project-opening">
-          <header
-            className="project-opening__window-header"
-            data-tauri-drag-region
-          />
-          <p className="project-opening__status" role="status">
-            {translate("app.openingProject")}
-          </p>
-        </main>
-      </I18nProvider>
+      <main className="project-opening">
+        <header
+          className="project-opening__window-header"
+          data-tauri-drag-region
+        />
+        <p className="project-opening__status" role="status">
+          {translate("app.openingProject")}
+        </p>
+      </main>
     );
   }
 
@@ -392,7 +397,7 @@ function ProjectApp() {
     );
 
     return (
-      <I18nProvider initialLocale={getDefaultLocale()}>
+      <>
         {statusMessages.length > 0 ? (
           <div className="local-data-status-stack">
             {statusMessages.map((status) => (
@@ -429,38 +434,36 @@ function ProjectApp() {
           open={isOpeningProject && !isOpeningProjectNoticeDismissed}
           onOpenChange={() => setIsOpeningProjectNoticeDismissed(true)}
         />
-      </I18nProvider>
+      </>
     );
   }
 
   return (
-    <I18nProvider initialLocale={getDefaultLocale()}>
-      <>
-        <AppShell
-          onOpenInCurrentWindow={handleOpenInCurrentWindow}
-          onCreateProject={handleCreateProjectFromSwitcher}
-          onProjectUpdated={handleProjectUpdated}
-          project={selectedProject}
-          projects={projects}
-          onProjectsRefresh={refreshProjects}
-          openAgentSessionRequest={openAgentSessionRequest}
+    <>
+      <AppShell
+        onOpenInCurrentWindow={handleOpenInCurrentWindow}
+        onCreateProject={handleCreateProjectFromSwitcher}
+        onProjectUpdated={handleProjectUpdated}
+        project={selectedProject}
+        projects={projects}
+        onProjectsRefresh={refreshProjects}
+        openAgentSessionRequest={openAgentSessionRequest}
+      />
+      <Toaster />
+      <Toaster
+        id={PAGE_CENTER_TOASTER_ID}
+        className="toaster toaster--center"
+        position="top-center"
+      />
+      {createProjectDraft ? (
+        <CreateProjectDialog
+          key={createProjectDraft.repoPath}
+          initialDraft={createProjectDraft}
+          onClose={() => setCreateProjectDraft(null)}
+          onCreate={handleCreateProjectConfirmed}
         />
-        <Toaster />
-        <Toaster
-          id={PAGE_CENTER_TOASTER_ID}
-          className="toaster toaster--center"
-          position="top-center"
-        />
-        {createProjectDraft ? (
-          <CreateProjectDialog
-            key={createProjectDraft.repoPath}
-            initialDraft={createProjectDraft}
-            onClose={() => setCreateProjectDraft(null)}
-            onCreate={handleCreateProjectConfirmed}
-          />
-        ) : null}
-      </>
-    </I18nProvider>
+      ) : null}
+    </>
   );
 }
 

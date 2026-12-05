@@ -92,8 +92,6 @@ src/features/settings/about-panel.tsx -> ../app-update/open-release-page
 src/features/settings/about-panel.tsx -> ../app-update/use-update-status
 src/features/settings/agent-display-mode.test.ts -> ../agents/agent-session-commands
 src/features/settings/agent-display-mode.ts -> ../agents/agent-session-commands
-src/features/settings/project-settings-activity.test.tsx -> ../project/project-commands
-src/features/settings/project-settings-activity.tsx -> ../project/project-commands
 src/features/settings/saved-agent-skill-form.tsx -> ../agents/agent-visuals
 src/features/settings/settings-agents-panel.tsx -> ../agents/agent-visuals
 src/features/settings/settings-general-panel.test.tsx -> ../project/project-commands

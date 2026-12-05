@@ -5,7 +5,6 @@ import {
   GitBranch,
   Kanban,
   Terminal,
-  UserRoundCog,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -25,16 +24,17 @@ import type { IssueOpenRequest } from "../features/issues/issue-open-request";
 import type { SourceFileOpenRequest } from "../features/code/use-consume-source-file-open-request";
 import type { ChangedSourceFileOpenRequest } from "../features/changes/changes-activity";
 import { useAgentSessionNotifications } from "../features/agents/session-notifications/use-agent-session-notifications";
-import type { SettingsMenu } from "../features/settings/project-settings-activity";
+import type { UnifiedSettingsSection } from "../features/settings/unified-settings-types";
 import {
   getDefaultProjectTerminalsActivityState,
   type ProjectTerminalsActivityState,
 } from "../features/terminals/project-terminals-activity-state";
 import { useI18n } from "../shared/i18n/i18n";
+import { useWindowMode } from "../shared/window-mode/use-window-mode";
 
-const GlobalSettingsActivity = lazy(async () => {
-  const module = await import("../features/settings/global-settings-activity");
-  return { default: module.GlobalSettingsActivity };
+const UnifiedSettingsActivity = lazy(async () => {
+  const module = await import("../features/settings/unified-settings-activity");
+  return { default: module.UnifiedSettingsActivity };
 });
 
 interface AppShellProps {
@@ -60,7 +60,6 @@ const ACTIVITIES: Array<{
   { key: "code", Icon: Code2 },
   { key: "changes", Icon: GitBranch },
   { key: "terminals", Icon: Terminal },
-  { key: "settings", Icon: Bolt },
 ];
 
 export function AppShell({
@@ -72,7 +71,8 @@ export function AppShell({
   project,
   projects,
 }: AppShellProps) {
-  const { messages } = useI18n();
+  const { messages, t } = useI18n();
+  const { hasPendingRestart } = useWindowMode();
   useAgentSessionNotifications({
     projectId: project.id,
     projectName: project.name,
@@ -80,9 +80,9 @@ export function AppShell({
   const { status: updateStatus, dismiss: dismissUpdatePrompt } =
     useUpdateStatus();
   const [activeActivity, setActiveActivity] = useState<ActivityKey>("issues");
-  const [activeProjectSettingsMenu, setActiveProjectSettingsMenu] =
-    useState<SettingsMenu>("general");
-  const [isGlobalSettingsOpen, setIsGlobalSettingsOpen] = useState(false);
+  const [activeSettingsSection, setActiveSettingsSection] =
+    useState<UnifiedSettingsSection>("general");
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeAgentSessionId, setActiveAgentSessionId] = useState<
     number | null
   >(null);
@@ -104,12 +104,12 @@ export function AppShell({
     setActiveAgentSessionId(sessionId);
     setRequestedIssue(null);
     setActiveActivity("agents");
-    setIsGlobalSettingsOpen(false);
+    setIsSettingsOpen(false);
   }, []);
   const openIssue = useCallback((request: IssueOpenRequest) => {
     setRequestedIssue(request);
     setActiveActivity("issues");
-    setIsGlobalSettingsOpen(false);
+    setIsSettingsOpen(false);
   }, []);
   const openChangedSourceFile = useCallback(
     (open: ChangedSourceFileOpenRequest) => {
@@ -120,7 +120,7 @@ export function AppShell({
         workspacePath: open.workspacePath,
       });
       setActiveActivity("code");
-      setIsGlobalSettingsOpen(false);
+      setIsSettingsOpen(false);
     },
     [],
   );
@@ -170,30 +170,26 @@ export function AppShell({
                     ? messages.agentsFeature.codeTab
                     : key === "changes"
                       ? messages.app.changes
-                      : key === "terminals"
-                        ? messages.app.terminals
-                        : messages.app.settings;
-            const ariaLabel =
-              key === "settings" ? messages.app.projectSettings : label;
+                      : messages.app.terminals;
 
             return (
               <button
                 className="activity-bar__button"
                 type="button"
                 key={key}
-                aria-label={ariaLabel}
-                aria-pressed={!isGlobalSettingsOpen && activeActivity === key}
+                aria-label={label}
+                aria-pressed={!isSettingsOpen && activeActivity === key}
                 onClick={() => {
                   if (
                     key === "issues" &&
                     activeActivity === "issues" &&
-                    !isGlobalSettingsOpen
+                    !isSettingsOpen
                   ) {
                     setIssuesReturnSignal((value) => value + 1);
                     return;
                   }
                   setActiveActivity(key);
-                  setIsGlobalSettingsOpen(false);
+                  setIsSettingsOpen(false);
                 }}
               >
                 <Icon aria-hidden="true" size={18} strokeWidth={1.8} />
@@ -202,15 +198,28 @@ export function AppShell({
           })}
         </div>
         <button
-          className="activity-bar__button activity-bar__button--icon-only"
+          className="activity-bar__button activity-bar__button--settings"
           type="button"
-          aria-label={messages.app.globalSettings}
-          aria-pressed={isGlobalSettingsOpen}
+          aria-label={messages.app.settings}
+          title={
+            hasPendingRestart
+              ? t("settings.unified.pendingRestartTooltip")
+              : messages.app.settings
+          }
+          aria-pressed={isSettingsOpen}
           onClick={() => {
-            setIsGlobalSettingsOpen(true);
+            setActiveSettingsSection("general");
+            setIsSettingsOpen(true);
           }}
         >
-          <UserRoundCog aria-hidden="true" size={18} strokeWidth={1.8} />
+          <Bolt aria-hidden="true" size={18} strokeWidth={1.8} />
+          {hasPendingRestart ? (
+            <span
+              aria-hidden="true"
+              className="activity-bar__pending-dot"
+              data-testid="settings-pending-restart-dot"
+            />
+          ) : null}
         </button>
       </nav>
       <section
@@ -233,7 +242,7 @@ export function AppShell({
           ) : null}
         </header>
         <div className="workbench__content">
-          {isGlobalSettingsOpen ? (
+          {isSettingsOpen ? (
             <Suspense
               fallback={
                 <p className="activity-surface__loading" role="status">
@@ -241,39 +250,39 @@ export function AppShell({
                 </p>
               }
             >
-              <GlobalSettingsActivity />
+              <UnifiedSettingsActivity
+                activeSection={activeSettingsSection}
+                onSectionChange={setActiveSettingsSection}
+                activeProject={project}
+                projects={projects}
+                onProjectUpdated={onProjectUpdated}
+              />
             </Suspense>
           ) : null}
           <ActivityRouter
             activeActivity={activeActivity}
             activeAgentSessionId={activeAgentSessionId}
-            isHidden={isGlobalSettingsOpen}
+            isHidden={isSettingsOpen}
             issuesReturnSignal={issuesReturnSignal}
             onOpenAgentsActivity={(sessionId) => {
               openAgentSession(sessionId);
             }}
             onOpenIssue={openIssue}
             onOpenProjectSettingsLabels={() => {
-              setActiveProjectSettingsMenu("labels");
-              setActiveActivity("settings");
-              setIsGlobalSettingsOpen(false);
+              setActiveSettingsSection("labels");
+              setIsSettingsOpen(true);
             }}
             onOpenProjectSettings={() => {
-              setActiveProjectSettingsMenu("issues");
-              setActiveActivity("settings");
-              setIsGlobalSettingsOpen(false);
+              setActiveSettingsSection("project-issues");
+              setIsSettingsOpen(true);
             }}
-            onProjectSettingsMenuChange={setActiveProjectSettingsMenu}
-            onProjectUpdated={onProjectUpdated}
             onProjectTerminalsStateChange={handleProjectTerminalsStateChange}
             onSelectAgentSession={setActiveAgentSessionId}
-            activeProjectSettingsMenu={activeProjectSettingsMenu}
             projectWorktreeSetupCommand={project.worktreeSetupCommand}
             projectCodeWorkspaces={project.codeWorkspaces ?? []}
             projectId={project.id}
             projectName={project.name}
             projectPath={project.path}
-            projectWorktreeLocation={project.worktreeLocation}
             projectTerminalsState={projectTerminalsState}
             requestedIssue={requestedIssue}
             onOpenChangedSourceFile={openChangedSourceFile}

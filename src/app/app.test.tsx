@@ -12,8 +12,11 @@ import {
 } from "../features/issues/issue-commands";
 import {
   getUserProfile,
+  listAgentProfiles,
   listProjectLabels,
+  listSavedAgentSkills,
 } from "../features/settings/settings-commands";
+import { getWindowMode } from "../shared/commands/app-commands";
 import { getProjectIssueSourceSettings } from "../features/settings/issue-source-commands";
 import {
   createProject,
@@ -96,10 +99,30 @@ vi.mock("../features/issues/issue-commands", () => ({
   detectAgentCommitCompletion: vi.fn(),
 }));
 
-vi.mock("../features/settings/settings-commands", () => ({
-  getUserProfile: vi.fn(),
-  listProjectLabels: vi.fn(),
-}));
+vi.mock("../features/settings/settings-commands", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../features/settings/settings-commands")
+    >();
+  return {
+    ...actual,
+    getUserProfile: vi.fn(),
+    listAgentProfiles: vi.fn(),
+    listProjectLabels: vi.fn(),
+    listSavedAgentSkills: vi.fn(),
+  };
+});
+
+vi.mock("../shared/commands/app-commands", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../shared/commands/app-commands")>();
+  return {
+    ...actual,
+    getWindowMode: vi.fn(),
+    setWindowMode: vi.fn(),
+    restartApp: vi.fn(),
+  };
+});
 
 vi.mock("../features/settings/issue-source-commands", () => ({
   getProjectIssueSourceSettings: vi.fn(),
@@ -146,7 +169,10 @@ const getCurrentWindowMock = vi.mocked(getCurrentWindow);
 const openSessionMonitorWindowMock = vi.mocked(openSessionMonitorWindow);
 const createIssueMock = vi.mocked(createIssue);
 const listIssuesMock = vi.mocked(listIssues);
+const listAgentProfilesMock = vi.mocked(listAgentProfiles);
 const listProjectLabelsMock = vi.mocked(listProjectLabels);
+const listSavedAgentSkillsMock = vi.mocked(listSavedAgentSkills);
+const getWindowModeMock = vi.mocked(getWindowMode);
 const getProjectIssueSourceSettingsMock = vi.mocked(
   getProjectIssueSourceSettings,
 );
@@ -180,7 +206,10 @@ describe("App project entry", () => {
     validateProjectRepoPathMock.mockReset();
     createIssueMock.mockReset();
     listIssuesMock.mockReset();
+    listAgentProfilesMock.mockReset();
     listProjectLabelsMock.mockReset();
+    listSavedAgentSkillsMock.mockReset();
+    getWindowModeMock.mockReset();
     getUserProfileMock.mockReset();
     getProjectIssueSourceSettingsMock.mockReset();
     getProjectIssueSourceSettingsMock.mockResolvedValue({
@@ -261,7 +290,13 @@ describe("App project entry", () => {
     };
     listProjectsMock.mockImplementation(async () => currentProjectList);
     currentIssues = [];
+    listAgentProfilesMock.mockResolvedValue({ profiles: [] });
     listProjectLabelsMock.mockResolvedValue({ labels: [] });
+    listSavedAgentSkillsMock.mockResolvedValue({ skills: [] });
+    getWindowModeMock.mockResolvedValue({
+      runningWindowMode: "multi",
+      savedWindowMode: "multi",
+    });
     getUserProfileMock.mockResolvedValue({ id: 1, name: "", avatarPath: null });
     listIssuesMock.mockImplementation(async ({ projectId }) => {
       expect(projectId).toBe(1);
@@ -723,12 +758,13 @@ describe("App project entry", () => {
     expect(screen.getByRole("button", { name: "Issues" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "智能体" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "终端" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "设置" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "项目设置" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "项目设置" }),
+    ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "全局设置" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "全局设置" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows URL project open failures as project open errors", async () => {
@@ -763,23 +799,12 @@ describe("App project entry", () => {
 
     expect(
       activityButtons.map((button) => button.getAttribute("aria-label")),
-    ).toEqual([
-      "Issues",
-      "智能体",
-      "代码",
-      "变更",
-      "终端",
-      "项目设置",
-      "全局设置",
-    ]);
+    ).toEqual(["Issues", "智能体", "代码", "变更", "终端", "设置"]);
     expect(
       within(activityBar).getByRole("button", { name: "Issues" }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(
-      within(activityBar).getByRole("button", { name: "项目设置" }),
-    ).toHaveAttribute("aria-pressed", "false");
-    expect(
-      within(activityBar).getByRole("button", { name: "全局设置" }),
+      within(activityBar).getByRole("button", { name: "设置" }),
     ).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("tab", { name: "Issues" })).toBeInTheDocument();
     expect(
@@ -891,7 +916,7 @@ describe("App project entry", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("opens global settings from the bottom activity bar icon without resetting project activities", async () => {
+  it("opens unified settings from the bottom activity bar icon without resetting project activities", async () => {
     const user = userEvent.setup();
     window.history.replaceState(null, "", "/?projectId=1");
 
@@ -901,30 +926,44 @@ describe("App project entry", () => {
       await screen.findByRole("button", { name: "Issues" }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "智能体" }));
-    await user.click(screen.getByRole("button", { name: "全局设置" }));
+    await user.click(screen.getByRole("button", { name: "设置" }));
 
     expect(
-      await screen.findByRole("heading", { name: "个人资料" }),
+      await screen.findByRole("heading", { name: "通用设置" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "全局设置" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByRole("button", { name: "项目设置" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    // 全局设置打开时，之前选中的活动按钮（智能体）应变为未选中态
-    expect(screen.getByRole("button", { name: "智能体" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    const activityBar = screen.getByRole("navigation", { name: "活动栏" });
+    expect(
+      within(activityBar).getByRole("button", { name: "设置" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    // 统一设置打开时，之前选中的活动按钮（智能体）应变为未选中态
+    expect(
+      within(activityBar).getByRole("button", { name: "智能体" }),
+    ).toHaveAttribute("aria-pressed", "false");
 
-    await user.click(screen.getByRole("button", { name: "Issues" }));
-    expect(screen.getByRole("button", { name: "Issues" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    await user.click(
+      within(activityBar).getByRole("button", { name: "Issues" }),
     );
+    expect(
+      within(activityBar).getByRole("button", { name: "Issues" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("mounts WindowModeProvider at the App root so pending restart state reaches the Settings button", async () => {
+    window.history.replaceState(null, "", "/?projectId=1");
+    getWindowModeMock.mockResolvedValue({
+      runningWindowMode: "multi",
+      savedWindowMode: "single",
+    });
+
+    render(<App />);
+
+    const settingsButton = await screen.findByRole("button", { name: "设置" });
+    await waitFor(() => {
+      expect(
+        within(settingsButton).getByTestId("settings-pending-restart-dot"),
+      ).toBeInTheDocument();
+    });
+    expect(settingsButton).toHaveAttribute("title", "窗口模式变更待重启生效");
   });
 
   it("creates a minimal issue with title and description only", async () => {
