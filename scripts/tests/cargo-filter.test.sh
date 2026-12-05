@@ -13,6 +13,9 @@ cat >"${fake_cargo}" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"${CARGO_CALLS}"
+printf 'SESSION=%s KIND=%s\n' \
+  "${REDWHISK_SESSION_ID:-UNSET}" \
+  "${REDWHISK_AGENT_KIND:-UNSET}" >>"${CARGO_ENVS:-/dev/null}"
 case "${CARGO_RESULT:-match}" in
   zero)
     printf 'running 0 tests\n'
@@ -79,5 +82,19 @@ echo "==> 非法用法失败"
 if output="$(bash "${runner}" --lib 2>&1)"; then
   fail "缺少过滤参数时应失败：${output}"
 fi
+
+echo "==> 剥离宿主 REDWHISK_* 环境变量"
+envs_file="${tmp_dir}/envs.txt"
+: >"${calls_file}"
+: >"${envs_file}"
+REDWHISK_SESSION_ID="1520" \
+  REDWHISK_AGENT_KIND="antigravity" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_ENVS="${envs_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib module::target >/dev/null
+grep -Fq -- 'SESSION=UNSET KIND=UNSET' "${envs_file}" ||
+  fail "run-cargo-filter.sh 未剥离宿主 REDWHISK_* 环境变量: $(cat "${envs_file}")"
 
 echo "PASS: Rust 聚焦测试包装器拒绝零命中"

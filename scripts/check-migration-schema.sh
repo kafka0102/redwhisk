@@ -132,6 +132,11 @@ run_cargo_test() {
     -u GIT_ALTERNATE_OBJECT_DIRECTORIES \
     -u GIT_COMMON_DIR \
     -u GIT_PREFIX \
+    -u REDWHISK_SESSION_ID \
+    -u REDWHISK_AGENT_KIND \
+    -u REDWHISK_HOOK_SOCKET \
+    -u REDWHISK_HOOK_TOKEN \
+    RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}" \
     "$CARGO_BIN" test "$@"
 }
 run_cargo_test --offline --lib db::

@@ -8,22 +8,28 @@ REPO_ROOT="${REVIEW_DIFF_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 usage() {
   cat <<'USAGE'
 用法:
-  export-review-diff.sh [--with-callers] [out-path]
+  export-review-diff.sh [--with-callers] [--include-deleted-body] [out-path]
   export-review-diff.sh -h | --help
 
 说明:
-  汇总 `git diff HEAD` 与未跟踪新文件（排除 `.scratch/`），
+  汇总 `git diff HEAD` 与未跟踪新文件（排除 `.scratch/` 与纯生成快照 `rust-dto-signatures.json`），
+  默认省略已删除文件的逐行 `-` 正文（加 `--include-deleted-body` 可输出完整删除正文）；
   传入 out-path 时写入目标文件，不传时输出到 stdout；
   加 `--with-callers` 时在 diff 头部输出改动文件（含行号范围与增删行数）与 TS/Rust 直接调用方索引。
 USAGE
 }
 
 with_callers=0
+include_deleted_body=0
 out_path=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --with-callers)
       with_callers=1
+      shift
+      ;;
+    --include-deleted-body)
+      include_deleted_body=1
       shift
       ;;
     -h|--help)
@@ -55,8 +61,26 @@ list_changed_files() {
   } | sed '/^$/d' | LC_ALL=C sort -u
 }
 
+GENERATED_EXCLUDES=(
+  "src/shared/commands/__parity__/rust-dto-signatures.json"
+)
+
 emit_body() {
-  git -C "${REPO_ROOT}" diff HEAD
+  local -a diff_excludes=()
+  local gen
+  for gen in "${GENERATED_EXCLUDES[@]}"; do
+    diff_excludes+=(":!${gen}")
+  done
+
+  if (( !include_deleted_body )); then
+    local del_file
+    while IFS= read -r del_file; do
+      [[ -n "${del_file}" ]] || continue
+      diff_excludes+=(":!${del_file}")
+    done < <(git -C "${REPO_ROOT}" diff --name-only --diff-filter=D HEAD)
+  fi
+
+  git -C "${REPO_ROOT}" diff HEAD -- . "${diff_excludes[@]}"
 
   local file rc
   while IFS= read -r file; do
@@ -82,7 +106,10 @@ emit_with_callers() {
   trap "rm -f '${body_file}'" RETURN
   emit_body >"${body_file}"
 
-  REVIEW_REPO_ROOT="${REPO_ROOT}" REVIEW_BODY_FILE="${body_file}" python3 - <<'PY'
+  REVIEW_REPO_ROOT="${REPO_ROOT}" \
+    REVIEW_BODY_FILE="${body_file}" \
+    REVIEW_INCLUDE_DELETED_BODY="${include_deleted_body}" \
+    python3 - <<'PY'
 import os
 import re
 import subprocess
@@ -90,6 +117,10 @@ import sys
 
 repo_root = os.environ["REVIEW_REPO_ROOT"]
 body_file = os.environ["REVIEW_BODY_FILE"]
+include_deleted_body = os.environ.get("REVIEW_INCLUDE_DELETED_BODY") == "1"
+generated_excludes = {
+    "src/shared/commands/__parity__/rust-dto-signatures.json",
+}
 
 def git(*args):
     return subprocess.check_output(
@@ -100,6 +131,15 @@ def git(*args):
 
 # 1. 收集所有改动文件（与 list_changed_files 口径一致）
 tracked = git("diff", "--name-only", "HEAD").splitlines()
+deleted_files = {
+    p for p in git("diff", "--name-only", "--diff-filter=D", "HEAD").splitlines() if p
+}
+deleted_line_counts = {}
+if deleted_files and not include_deleted_body:
+    for line in git("diff", "--numstat", "--diff-filter=D", "HEAD").splitlines():
+        parts = line.split("\t", 2)
+        if len(parts) == 3 and parts[2] in deleted_files:
+            deleted_line_counts[parts[2]] = parts[1]
 untracked = [
     p for p in git("ls-files", "--others", "--exclude-standard").splitlines()
     if p and not p.startswith(".scratch/")
@@ -227,7 +267,13 @@ else:
     for cf in changed_files:
         b = block_by_path.get(cf)
         if b is None:
-            sys.stdout.write(f"#   - {cf}\n")
+            if cf in generated_excludes:
+                sys.stdout.write(f"#   - {cf} (generated snapshot, body omitted)\n")
+            elif cf in deleted_files and not include_deleted_body:
+                dels = deleted_line_counts.get(cf, "?")
+                sys.stdout.write(f"#   - {cf} (deleted, -{dels} lines, body omitted)\n")
+            else:
+                sys.stdout.write(f"#   - {cf}\n")
         else:
             abs_start = header_lines + b["rel_start"]
             abs_end = header_lines + b["rel_end"]

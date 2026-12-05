@@ -29,21 +29,34 @@ use super::tui_start_tests::{open_db, service, test_pty};
 const ARCHIVE_BODY: &str = "archived-session-body\n";
 const RUNTIME_BODY: &str = "original-runtime-log\n";
 
-pub(super) struct ShellGuard(Option<OsString>);
+const HOST_HOOK_ENV_KEYS: [&str; 4] = [
+    "REDWHISK_SESSION_ID",
+    "REDWHISK_AGENT_KIND",
+    "REDWHISK_HOOK_SOCKET",
+    "REDWHISK_HOOK_TOKEN",
+];
+
+pub(super) struct ShellGuard(Vec<(&'static str, Option<OsString>)>);
 
 impl ShellGuard {
     pub(super) fn set(shell: &str) -> Self {
-        let prev = std::env::var_os("SHELL");
+        let mut saved = vec![("SHELL", std::env::var_os("SHELL"))];
         std::env::set_var("SHELL", shell);
-        Self(prev)
+        for key in HOST_HOOK_ENV_KEYS {
+            saved.push((key, std::env::var_os(key)));
+            std::env::remove_var(key);
+        }
+        Self(saved)
     }
 }
 
 impl Drop for ShellGuard {
     fn drop(&mut self) {
-        match self.0.take() {
-            Some(prev) => std::env::set_var("SHELL", prev),
-            None => std::env::remove_var("SHELL"),
+        for (key, prev) in self.0.drain(..) {
+            match prev {
+                Some(value) => std::env::set_var(key, value),
+                None => std::env::remove_var(key),
+            }
         }
     }
 }
@@ -157,7 +170,7 @@ pub(super) fn seed_session(connection: &rusqlite::Connection, spec: SeedSpec<'_>
 fn write_probe_sleep_script(script_path: &Path, probe_path: &Path) {
     let tmp_probe = format!("{}.tmp", probe_path.display());
     let body = format!(
-        "#!/bin/sh\nprintf 'CWD=%s\\nARGS=%s\\nREDWHISK_SESSION_ID=%s\\nREDWHISK_AGENT_KIND=%s\\nOPENCODE_CONFIG_CONTENT=%s\\n' \"$(pwd -P)\" \"$*\" \"${{REDWHISK_SESSION_ID:-MISSING}}\" \"${{REDWHISK_AGENT_KIND:-MISSING}}\" \"${{OPENCODE_CONFIG_CONTENT:-MISSING}}\" > '{tmp_probe}'\nmv '{tmp_probe}' '{}'\nsleep 30\n",
+        "#!/bin/sh\nif [ \"$1\" = \"models\" ]; then exit 0; fi\nprintf 'CWD=%s\\nARGS=%s\\nREDWHISK_SESSION_ID=%s\\nREDWHISK_AGENT_KIND=%s\\nOPENCODE_CONFIG_CONTENT=%s\\n' \"$(pwd -P)\" \"$*\" \"${{REDWHISK_SESSION_ID:-MISSING}}\" \"${{REDWHISK_AGENT_KIND:-MISSING}}\" \"${{OPENCODE_CONFIG_CONTENT:-MISSING}}\" > '{tmp_probe}'\nmv '{tmp_probe}' '{}'\nsleep 30\n",
         probe_path.display()
     );
     fs::write(script_path, body).expect("write probe script");

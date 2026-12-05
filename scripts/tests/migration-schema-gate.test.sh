@@ -16,6 +16,10 @@ cat >"${bin_dir}/cargo" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >>"${CARGO_CALLS}"
+printf 'THREADS=%s SESSION=%s KIND=%s\n' \
+  "${RUST_TEST_THREADS:-}" \
+  "${REDWHISK_SESSION_ID:-UNSET}" \
+  "${REDWHISK_AGENT_KIND:-UNSET}" >>"${CARGO_ENVS:-/dev/null}"
 SH
 chmod +x "${bin_dir}/cargo"
 
@@ -113,5 +117,19 @@ CARGO_BIN="${bin_dir}/cargo" \
   bash "${gate}" --working-tree >/dev/null
 [[ -s "${calls_file}" ]] ||
   fail "working-tree 模式的 migration 注册文件变更未触发 schema tests"
+
+echo "==> 剥离宿主 REDWHISK_* 环境变量并默认限制 RUST_TEST_THREADS=4"
+envs_file="${tmp_dir}/cargo-envs.txt"
+: >"${calls_file}"
+: >"${envs_file}"
+REDWHISK_SESSION_ID="999" \
+  REDWHISK_AGENT_KIND="antigravity" \
+  CARGO_BIN="${bin_dir}/cargo" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_ENVS="${envs_file}" \
+  MIGRATION_SCHEMA_ROOT="${sample}" \
+  bash "${gate}" --files src-tauri/migrations/0067_project_issue_display_mode.sql >/dev/null
+grep -Fq -- 'THREADS=4 SESSION=UNSET KIND=UNSET' "${envs_file}" ||
+  fail "未剥离宿主 REDWHISK_* 或未默认设置 RUST_TEST_THREADS=4: $(cat "${envs_file}")"
 
 echo "PASS: migration schema gate"

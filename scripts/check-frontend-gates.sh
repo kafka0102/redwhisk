@@ -83,19 +83,28 @@ else
 fi
 
 has_doc_changes=0
+has_deleted_or_renamed=0
 if [[ -n "${from_ref}" ]]; then
   if git diff --name-only "${from_ref}..HEAD" | grep -Eq "^(AGENTS\.md|CONTEXT\.md|docs/.*\.md)$"; then
     has_doc_changes=1
   fi
-elif git status --porcelain | cut -c4- | grep -Eq "^(AGENTS\.md|CONTEXT\.md|docs/.*\.md)$"; then
-  has_doc_changes=1
+  if [[ -n "$(git diff --name-only --diff-filter=DR "${from_ref}..HEAD")" ]]; then
+    has_deleted_or_renamed=1
+  fi
+else
+  if git status --porcelain | cut -c4- | grep -Eq "^(AGENTS\.md|CONTEXT\.md|docs/.*\.md)$"; then
+    has_doc_changes=1
+  fi
+  if [[ -n "$(git diff --name-only --diff-filter=DR HEAD)" ]]; then
+    has_deleted_or_renamed=1
+  fi
 fi
 
-if (( has_doc_changes )); then
+if (( has_doc_changes || has_deleted_or_renamed )); then
   step "第 4c 项：文档相对链接检查"
   node "${SCRIPT_DIR}/check-doc-links.mjs"
 else
-  step "第 4c 项：文档相对链接检查（未改 Markdown 文档，跳过）"
+  step "第 4c 项：文档相对链接检查（未改 Markdown 文档且无删除/重命名文件，跳过）"
 fi
 
 step "第 5 项：pnpm test（全量单测）"

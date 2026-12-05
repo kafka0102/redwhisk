@@ -55,7 +55,16 @@ esac
 
 cd "${CARGO_ROOT}"
 
-list_output="$("${CARGO_BIN}" "${cargo_args[@]}" -- --list)"
+run_clean_cargo() {
+  env \
+    -u REDWHISK_SESSION_ID \
+    -u REDWHISK_AGENT_KIND \
+    -u REDWHISK_HOOK_SOCKET \
+    -u REDWHISK_HOOK_TOKEN \
+    "${CARGO_BIN}" "$@"
+}
+
+list_output="$(run_clean_cargo "${cargo_args[@]}" -- --list)"
 matched="$(
   printf '%s\n' "${list_output}" |
     awk '/: test$/ { count += 1 } END { print count + 0 }'
@@ -67,4 +76,9 @@ if [[ "${matched}" -eq 0 ]]; then
 fi
 
 printf '==> Rust 聚焦测试命中 %s 项：cargo %s\n' "${matched}" "${cargo_args[*]}"
-exec "${CARGO_BIN}" "${cargo_args[@]}"
+exec env \
+  -u REDWHISK_SESSION_ID \
+  -u REDWHISK_AGENT_KIND \
+  -u REDWHISK_HOOK_SOCKET \
+  -u REDWHISK_HOOK_TOKEN \
+  "${CARGO_BIN}" "${cargo_args[@]}"
