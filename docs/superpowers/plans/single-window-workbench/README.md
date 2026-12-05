@@ -21,11 +21,13 @@
 
 | 编号 | 任务 | 状态 | 依赖 | 核心交付 |
 | --- | --- | --- | --- | --- |
-| 1 | [窗口模式双轨底座与统一设置页](./task-01-window-mode-and-unified-settings.md) | 可开始 | 无 | SQLite `window_mode` 配置与重启生效提示；后端单窗口运行态解耦；合并全局与项目设置为单/多窗口共用统一设置页 |
-| 2 | [单窗口主壳、左侧边栏、Draft 与 Agent/Model 联合下拉](./task-02-single-window-shell-and-session-list.md) | 待开始 | 1 | 启用单窗口默认模式；左侧 `All ▾` + `+` 下拉选项目（底部搜索）+ 三态 Tab + 底部 4 项；跨项目 Session 查询；未运行 Draft 不入左栏；双栏 Agent+Model 联合下拉 |
+| 1 | [窗口模式双轨底座与统一设置页](./task-01-window-mode-and-unified-settings.md) | 可开始 | 无 | SQLite `window_mode` 配置与重启生效提示；后端单窗口运行态解耦；合并全局与项目设置为单/多窗口共用统一设置页（多窗口下项目设置锁定本窗口项目、不可切换） |
+| 2 | [单窗口主壳、左侧边栏、Draft 与 Agent/Model 联合下拉](./task-02-single-window-shell-and-session-list.md) | 待开始 | 1 | 启用单窗口默认模式；左侧 `All ▾` + `+` 下拉选项目（底部搜索）+ 三态 Tab + 底部 4 个纯图标（同一行，无文字/数量）；跨项目 Session 查询；未运行 Draft 不入左栏；双栏 Agent+Model 联合下拉 |
 | 3 | [Session 单行顶栏、主 Agent 纯净流与 Subagent 独立 Tab](./task-03-session-topbar-and-subagent-tabs.md) | 待开始 | 2 | 去除 Session 顶部冗余名称/ID 栏，融合单行工作区控制栏（保留既有图标切换与确认弹窗）；主会话只展示主 Agent；右侧 `Subagent` 按需显隐+运行中置顶，点击在中区新开可关闭 Tab |
 | 4 | [全局 Issues、独立 PRs 与工作区三合一（代码/分支/终端）](./task-04-global-issues-prs-and-workspace.md) | 待开始 | 2、3 | 跨项目全局 Issues 与独立 PRs 一等视图；工作区三合一（未选项目时先选项目再懒加载终端；终端双折叠+保留编辑与快捷命令；完整复挂载分支与代码既有能力；零冗余文本） |
 | 5 | [Session 存储瘦身止血与消息流体验增强](./task-05-storage-cleanup-and-stream-enhancements.md) | 待开始 | 3 | 移除归档 `replay/` 全量冗余拷贝并补齐删除清理 + JSONL 64KB 截尾；同轮工具聚合折叠（WorkLog，折叠不藏图）；消息流内联图片/Lightbox 与安全沙箱 HTML 原型预览卡 |
+
+> **阶段核对（2026-12-05）**：`git log` 中尚无任何任务的实现提交，目前仅有设计与原型提交（`57356a51`、`72b52b3a`、`51cf0abc`、`a3fad884`），代码基线仍为旧多窗口版。因此：任务 1 = 可开始；任务 2~5 = 待开始（依赖链 1→2→3→4/5）；无已完成/进行中任务。
 
 状态仅允许使用以下值：
 
