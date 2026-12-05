@@ -437,6 +437,7 @@ mod tests {
     #[test]
     fn open_project_terminates_displaced_runtime_in_multi_window_mode() {
         let state = AppState::new(LocalDataService::new());
+        state.set_running_window_mode_on_startup(WindowMode::Multi);
         state.record_project_window(7, "main".to_string());
         let handle = Arc::new(RecordingStubHandle::new());
         state
@@ -454,6 +455,7 @@ mod tests {
     #[test]
     fn open_project_skips_displaced_termination_when_project_has_another_live_window() {
         let state = AppState::new(LocalDataService::new());
+        state.set_running_window_mode_on_startup(WindowMode::Multi);
         state.record_project_window(7, "main".to_string());
         let handle = Arc::new(RecordingStubHandle::new());
         state

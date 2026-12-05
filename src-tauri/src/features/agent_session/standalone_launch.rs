@@ -4,11 +4,13 @@ use serde_json::json;
 
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::descriptor_for;
+use crate::agent::provider_descriptor::plan_tui_initial_prompt;
 use crate::agent::provider_factory::{AgentSessionProviderFactory, AgentSessionStartRequest};
 use crate::agent::pty_session_manager::{
     PtyCommandMode, PtyExitStatus, PtySessionManager, PtySpawnRequest,
 };
 use crate::agent::session_registry::AgentSessionRegistry;
+use crate::agent::session_title::summarize_first_prompt_title;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::agent_session_standalone_repository::{
     AgentSessionStandaloneRepository, StandaloneSessionInsert,
@@ -31,9 +33,9 @@ use super::log_path::{
 };
 use super::service::{
     agent_session_database_error, agent_session_start_error, command_error_to_sqlite,
-    current_epoch_millis, merge_spawn_params, spawn_launch_provider_session_id_capture,
-    AgentSessionService, SessionLaunchContext, SessionSpawnParams, STARTUP_CHECK_INTERVAL_MS,
-    STARTUP_CHECK_TOTAL_MS,
+    current_epoch_millis, merge_spawn_params, normalize_submitted_prompt,
+    spawn_launch_provider_session_id_capture, AgentSessionService, SessionLaunchContext,
+    SessionSpawnParams, STARTUP_CHECK_INTERVAL_MS, STARTUP_CHECK_TOTAL_MS,
 };
 use super::startup_model::{resolve_startup_model, user_home_for_startup_model};
 use super::tui_hook_env::build_tui_spawn_env;
@@ -59,16 +61,26 @@ impl AgentSessionService<'_> {
             &launch.profile.command,
             input.model.as_deref(),
         );
-        let title = input
+        let explicit_title = input
             .title
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let title_source = if title.is_some() {
-            SessionTitleSource::User
+        let tui_initial_prompt = match transport {
+            RuntimeTransport::InteractiveTui => input
+                .initial_prompt
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty()),
+            RuntimeTransport::StructuredJson => None,
+        };
+        let (title, title_source) = if let Some(explicit) = explicit_title {
+            (Some(explicit), SessionTitleSource::User)
+        } else if let Some(summary) = tui_initial_prompt.and_then(summarize_first_prompt_title) {
+            (Some(summary), SessionTitleSource::Prompt)
         } else {
-            SessionTitleSource::Placeholder
+            (None, SessionTitleSource::Placeholder)
         };
 
         let result = match transport {
@@ -81,6 +93,7 @@ impl AgentSessionService<'_> {
                     &launch,
                     title.as_deref(),
                     title_source,
+                    tui_initial_prompt,
                     startup_model.as_deref(),
                     pty_sessions,
                     agent_registry,
@@ -113,16 +126,33 @@ impl AgentSessionService<'_> {
         launch: &SessionLaunchContext,
         title: Option<&str>,
         title_source: SessionTitleSource,
+        initial_prompt: Option<&str>,
         startup_model: Option<&str>,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<StartStandaloneAgentSessionResult, CommandError> {
+        let prompt_snapshot = initial_prompt.unwrap_or("");
+        let (spawn_command, trailing_prompt, stdin_prompt) = match initial_prompt {
+            Some(prompt) => {
+                let plan = plan_tui_initial_prompt(
+                    &launch.profile.agent_type,
+                    &launch.command_snapshot,
+                    prompt,
+                );
+                let stdin_prompt = plan
+                    .inject_stdin_after_register
+                    .then(|| normalize_submitted_prompt(prompt));
+                (plan.spawn_command, plan.trailing_prompt, stdin_prompt)
+            }
+            None => (launch.command_snapshot.clone(), None, None),
+        };
         let session = self.insert_standalone_session_record(
             data_dir,
             input.project_id,
             launch,
             title,
             title_source,
+            prompt_snapshot,
             startup_model,
             "tui",
             false,
@@ -132,11 +162,11 @@ impl AgentSessionService<'_> {
 
         let pending_pty = match pty_sessions.spawn_pending(&PtySpawnRequest {
             mode: PtyCommandMode::ExecReplace,
-            command: launch.command_snapshot.clone(),
+            command: spawn_command,
             working_dir: launch.working_dir.clone(),
             log_path: launch.log_path.clone(),
             discard_log: false,
-            initial_prompt: None,
+            initial_prompt: trailing_prompt,
             rows: 32,
             cols: 120,
             startup_check_total_ms: STARTUP_CHECK_TOTAL_MS,
@@ -182,6 +212,18 @@ impl AgentSessionService<'_> {
         }
 
         agent_registry.unmark_starting(session_id);
+        if let Some(normalized_prompt) = stdin_prompt {
+            if let Err(error) = pty_sessions.write_input(session_id, &normalized_prompt) {
+                let _ = pty_sessions.kill(session_id);
+                let _ = AgentSessionService::record_session_termination_in_data_dir(
+                    data_dir,
+                    session_id,
+                    PtyExitStatus { exit_code: None },
+                );
+                let _ = self.rollback_standalone_session(session_id);
+                return Err(agent_session_start_error(error));
+            }
+        }
         spawn_launch_provider_session_id_capture(
             data_dir,
             session_id,
@@ -220,6 +262,7 @@ impl AgentSessionService<'_> {
             launch,
             title,
             title_source,
+            "",
             startup_model,
             "json",
             true,
@@ -282,6 +325,7 @@ impl AgentSessionService<'_> {
         launch: &SessionLaunchContext,
         title: Option<&str>,
         title_source: SessionTitleSource,
+        prompt_snapshot: &str,
         startup_model: Option<&str>,
         display_mode: &str,
         structured_stream: bool,
@@ -308,6 +352,7 @@ impl AgentSessionService<'_> {
                         agent_profile_id: launch.profile.id,
                         working_dir: &launch.working_dir,
                         command_snapshot: &launch.command_snapshot,
+                        prompt_snapshot,
                         workspace_mode: &launch.workspace_mode,
                         target_branch: launch.target_branch.as_deref(),
                         workspace_branch: launch.workspace_branch.as_deref(),
@@ -401,3 +446,7 @@ mod tests;
 #[cfg(test)]
 #[path = "standalone_lifecycle_tests.rs"]
 mod lifecycle_tests;
+
+#[cfg(test)]
+#[path = "standalone_tui_prompt_tests.rs"]
+mod tui_prompt_tests;

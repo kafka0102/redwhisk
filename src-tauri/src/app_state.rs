@@ -47,7 +47,7 @@ impl AppState {
             agent_sessions: AgentSessionRegistry::new(),
             project_windows: Mutex::new(HashMap::new()),
             tui_hook_channel_available: AtomicBool::new(false),
-            running_window_mode: AtomicU8::new(WINDOW_MODE_MULTI),
+            running_window_mode: AtomicU8::new(WINDOW_MODE_SINGLE),
         }
     }
 

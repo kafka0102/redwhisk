@@ -120,6 +120,7 @@
         "originalSessionUnavailableReason": "required",
         "processingMs": "required",
         "projectId": "required",
+        "projectName": "required",
         "providerSessionId": "required",
         "runtimeLogPath": "required",
         "sessionId": "required",
@@ -1839,6 +1840,7 @@
     "StartStandaloneAgentSessionInput": {
       "fields": {
         "agentProfileId": "required",
+        "initialPrompt": "optional",
         "model": "optional",
         "projectId": "required",
         "targetBranch": "optional",

@@ -37,9 +37,9 @@ pub fn restart_app(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<
 }
 
 pub fn read_saved_window_mode_for_startup(data_dir: impl AsRef<Path>) -> WindowMode {
-    get_window_mode_in_data_dir(data_dir, WindowMode::Multi)
+    get_window_mode_in_data_dir(data_dir, WindowMode::Single)
         .map(|state| state.saved_window_mode)
-        .unwrap_or(WindowMode::Multi)
+        .unwrap_or(WindowMode::Single)
 }
 
 pub fn get_window_mode_in_data_dir(
@@ -54,7 +54,7 @@ pub fn get_window_mode_in_data_dir(
     let saved_window_mode = raw
         .as_deref()
         .and_then(WindowMode::parse_strict)
-        .unwrap_or(WindowMode::Multi);
+        .unwrap_or(WindowMode::Single);
 
     Ok(WindowModeState {
         running_window_mode,
@@ -149,12 +149,12 @@ mod tests {
     }
 
     #[test]
-    fn get_window_mode_defaults_to_multi_when_preference_is_absent() {
+    fn get_window_mode_defaults_to_single_when_preference_is_absent() {
         let dir = initialized_data_dir();
         let state =
-            get_window_mode_in_data_dir(dir.path(), WindowMode::Multi).expect("get window mode");
-        assert_eq!(state.running_window_mode, WindowMode::Multi);
-        assert_eq!(state.saved_window_mode, WindowMode::Multi);
+            get_window_mode_in_data_dir(dir.path(), WindowMode::Single).expect("get window mode");
+        assert_eq!(state.running_window_mode, WindowMode::Single);
+        assert_eq!(state.saved_window_mode, WindowMode::Single);
     }
 
     #[test]
@@ -176,6 +176,13 @@ mod tests {
         let multi = get_window_mode_in_data_dir(dir.path(), WindowMode::Single).expect("get multi");
         assert_eq!(multi.running_window_mode, WindowMode::Single);
         assert_eq!(multi.saved_window_mode, WindowMode::Multi);
+
+        repo.set_window_mode_raw("invalid")
+            .expect("save invalid raw");
+        let fallback = get_window_mode_in_data_dir(dir.path(), WindowMode::Multi)
+            .expect("get fallback for invalid raw");
+        assert_eq!(fallback.running_window_mode, WindowMode::Multi);
+        assert_eq!(fallback.saved_window_mode, WindowMode::Single);
     }
 
     #[test]
@@ -311,14 +318,14 @@ mod tests {
     }
 
     #[test]
-    fn read_saved_window_mode_for_startup_falls_back_to_multi_on_error() {
+    fn read_saved_window_mode_for_startup_falls_back_to_single_on_error() {
         let dir = tempfile::tempdir().expect("temp dir");
         let file_path = dir.path().join("blocked");
         fs::write(&file_path, "not-a-dir").expect("write file");
 
         assert_eq!(
             read_saved_window_mode_for_startup(&file_path),
-            WindowMode::Multi
+            WindowMode::Single
         );
     }
 }

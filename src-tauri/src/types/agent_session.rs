@@ -146,6 +146,7 @@ pub struct AgentSessionListItem {
     pub session_id: i64,
     pub number: i64,
     pub project_id: i64,
+    pub project_name: String,
     pub issue_id: Option<i64>,
     pub issue_number: Option<i64>,
     pub issue_title: Option<String>,

@@ -29,6 +29,7 @@ export interface AgentSessionListItem {
   /** 项目内 session 自增编号（用于日志命名等，不在 UI 展示）。 */
   number: number;
   projectId: number;
+  projectName: string;
   issueId: number | null;
   /** 关联 Issue 的项目内编号（展示用）；与全局 issueId 区分。无关联 Issue 时为 null。 */
   issueNumber: number | null;
@@ -119,6 +120,7 @@ export interface StartStandaloneAgentSessionInput {
   worktreeSetupCommand?: string | null;
   model?: string | null;
   title?: string | null;
+  initialPrompt?: string | null;
 }
 
 export interface StartStandaloneAgentSessionResult {
@@ -141,7 +143,7 @@ export interface UpdateAgentSessionTitleResult {
 }
 
 export function listAgentSessions(
-  projectId: number,
+  projectId: number | null,
   options?: { status?: AgentSessionStatus },
 ): Promise<AgentSessionListResponse> {
   return invokeCommand<AgentSessionListResponse>("list_agent_sessions", {

@@ -12,6 +12,7 @@ pub struct StandaloneSessionInsert<'a> {
     pub agent_profile_id: i64,
     pub working_dir: &'a str,
     pub command_snapshot: &'a str,
+    pub prompt_snapshot: &'a str,
     pub workspace_mode: &'a WorkspaceMode,
     pub target_branch: Option<&'a str>,
     pub workspace_branch: Option<&'a str>,
@@ -81,8 +82,8 @@ impl<'connection> AgentSessionStandaloneRepository<'connection> {
                last_active_at,
                started_at
              ) VALUES (
-               ?1, ?2, NULL, ?3, ?4, ?5, 'running', 'none', ?6, ?7, '', ?8,
-               ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 0, ?19, ?19, ?19
+               ?1, ?2, NULL, ?3, ?4, ?5, 'running', 'none', ?6, ?7, ?8, ?9,
+               ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, 0, ?20, ?20, ?20
              )",
             params![
                 input.project_id,
@@ -92,6 +93,7 @@ impl<'connection> AgentSessionStandaloneRepository<'connection> {
                 input.agent_profile_id,
                 input.working_dir,
                 input.command_snapshot,
+                input.prompt_snapshot,
                 workspace_mode_to_str(input.workspace_mode),
                 input.target_branch,
                 input.workspace_branch,
@@ -297,6 +299,7 @@ mod tests {
                 agent_profile_id: 101,
                 working_dir: "/tmp/redwhisk",
                 command_snapshot: "codex",
+                prompt_snapshot: "",
                 workspace_mode: &WorkspaceMode::CurrentBranch,
                 target_branch: Some("main"),
                 workspace_branch: Some("main"),
@@ -321,6 +324,7 @@ mod tests {
                 agent_profile_id: 101,
                 working_dir: "/tmp/wt",
                 command_snapshot: "codex",
+                prompt_snapshot: "",
                 workspace_mode: &WorkspaceMode::Worktree,
                 target_branch: Some("main"),
                 workspace_branch: Some("session-2-redwhisk"),
@@ -370,6 +374,7 @@ mod tests {
                 agent_profile_id: 101,
                 working_dir: "/tmp/redwhisk",
                 command_snapshot: "codex",
+                prompt_snapshot: "",
                 workspace_mode: &WorkspaceMode::CurrentBranch,
                 target_branch: Some("main"),
                 workspace_branch: Some("main"),
@@ -433,6 +438,7 @@ mod tests {
                 agent_profile_id: 101,
                 working_dir: "/tmp/wt-1",
                 command_snapshot: "codex",
+                prompt_snapshot: "",
                 workspace_mode: &WorkspaceMode::Worktree,
                 target_branch: Some("main"),
                 workspace_branch: Some("session-1-redwhisk"),

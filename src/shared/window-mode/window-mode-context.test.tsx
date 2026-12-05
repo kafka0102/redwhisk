@@ -118,8 +118,8 @@ describe("WindowModeProvider", () => {
     ).toBe("multi");
   });
 
-  it("首帧同步读取 localStorage 镜像并在非法值时回退 multi", async () => {
-    window.localStorage.setItem(appCommands.WINDOW_MODE_STORAGE_KEY, "single");
+  it("首帧同步读取 localStorage 镜像并在非法值时回退 single", async () => {
+    window.localStorage.setItem(appCommands.WINDOW_MODE_STORAGE_KEY, "multi");
     vi.mocked(appCommands.getWindowMode).mockReturnValue(new Promise(() => {}));
 
     const { unmount } = render(
@@ -128,8 +128,8 @@ describe("WindowModeProvider", () => {
       </WindowModeProvider>,
     );
 
-    expect(screen.getByTestId("running-mode").textContent).toBe("single");
-    expect(screen.getByTestId("saved-mode").textContent).toBe("single");
+    expect(screen.getByTestId("running-mode").textContent).toBe("multi");
+    expect(screen.getByTestId("saved-mode").textContent).toBe("multi");
     expect(screen.getByTestId("pending-restart").textContent).toBe("false");
     unmount();
 
@@ -140,8 +140,8 @@ describe("WindowModeProvider", () => {
       </WindowModeProvider>,
     );
 
-    expect(screen.getByTestId("running-mode").textContent).toBe("multi");
-    expect(screen.getByTestId("saved-mode").textContent).toBe("multi");
+    expect(screen.getByTestId("running-mode").textContent).toBe("single");
+    expect(screen.getByTestId("saved-mode").textContent).toBe("single");
   });
 
   it("切回运行中模式时自动收起待重启提示", async () => {
@@ -245,11 +245,11 @@ describe("WindowModeProvider", () => {
     expect(screen.getByTestId("pending-restart").textContent).toBe("true");
   });
 
-  it("未包裹 WindowModeProvider 时返回安全默认值 multi", () => {
+  it("未包裹 WindowModeProvider 时返回安全默认值 single", () => {
     render(<WindowModeProbe />);
 
-    expect(screen.getByTestId("running-mode").textContent).toBe("multi");
-    expect(screen.getByTestId("saved-mode").textContent).toBe("multi");
+    expect(screen.getByTestId("running-mode").textContent).toBe("single");
+    expect(screen.getByTestId("saved-mode").textContent).toBe("single");
     expect(screen.getByTestId("pending-restart").textContent).toBe("false");
   });
 });

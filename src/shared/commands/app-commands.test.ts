@@ -80,9 +80,9 @@ describe("app-commands window mode commands and localStorage mirror", () => {
     expect(invokeCommandMock).toHaveBeenNthCalledWith(3, "restart_app");
   });
 
-  it("reads single/multi from localStorage mirror and falls back to multi on missing or invalid values", () => {
+  it("reads single/multi from localStorage mirror and falls back to single on missing or invalid values", () => {
     expect(WINDOW_MODE_STORAGE_KEY).toBe("redwhisk.window-mode");
-    expect(getInitialWindowMode()).toBe("multi");
+    expect(getInitialWindowMode()).toBe("single");
 
     writeWindowModeMirror("single");
     expect(window.localStorage.getItem(WINDOW_MODE_STORAGE_KEY)).toBe("single");
@@ -94,7 +94,7 @@ describe("app-commands window mode commands and localStorage mirror", () => {
 
     for (const invalid of ["", "tabs", "SINGLE", " single "]) {
       window.localStorage.setItem(WINDOW_MODE_STORAGE_KEY, invalid);
-      expect(getInitialWindowMode()).toBe("multi");
+      expect(getInitialWindowMode()).toBe("single");
     }
   });
 
@@ -110,7 +110,7 @@ describe("app-commands window mode commands and localStorage mirror", () => {
         throw new Error("storage blocked");
       });
 
-    expect(getInitialWindowMode()).toBe("multi");
+    expect(getInitialWindowMode()).toBe("single");
     expect(() => writeWindowModeMirror("single")).not.toThrow();
 
     getItemSpy.mockRestore();

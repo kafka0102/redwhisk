@@ -127,6 +127,7 @@ pub(super) fn merge_spawn_params(
     payload
 }
 
+#[derive(Debug)]
 pub struct AgentSessionRuntimeListResult {
     pub response: AgentSessionListResponse,
     pub pruned_runtime_session_ids: Vec<i64>,
@@ -1001,6 +1002,18 @@ impl<'connection> AgentSessionService<'connection> {
         &self,
         project_id: i64,
     ) -> Result<AgentSessionListResponse, CommandError> {
+        let sessions = self
+            .list_agent_sessions_with_order(project_id)?
+            .into_iter()
+            .map(|(_, item)| item)
+            .collect();
+        Ok(AgentSessionListResponse { sessions })
+    }
+
+    pub(super) fn list_agent_sessions_with_order(
+        &self,
+        project_id: i64,
+    ) -> Result<Vec<(i64, AgentSessionListItem)>, CommandError> {
         let project = self.project_by_id(project_id)?;
         let (can_complete_clean_for_project, can_complete_agent_commit_for_project) =
             project_completion_capabilities(&project.repo_path);
@@ -1061,10 +1074,12 @@ impl<'connection> AgentSessionService<'connection> {
                         &project.repo_path,
                     );
 
-                AgentSessionListItem {
+                let list_inserted_at = row.list_inserted_at;
+                let item = AgentSessionListItem {
                     session_id: row.session_id,
                     number: row.number,
                     project_id: row.project_id,
+                    project_name: project.name.clone(),
                     issue_id: row.issue_id,
                     issue_number: row.issue_number,
                     issue_title: row.issue_title,
@@ -1102,11 +1117,12 @@ impl<'connection> AgentSessionService<'connection> {
                     token_cache: row.token_cache,
                     provider_session_id: row.provider_session_id,
                     original_session_unavailable_reason,
-                }
+                };
+                (list_inserted_at, item)
             })
             .collect();
 
-        Ok(AgentSessionListResponse { sessions })
+        Ok(sessions)
     }
 
     pub fn runtime_session_ids_to_cleanup(
@@ -3139,7 +3155,7 @@ fn attention_literal(attention: &AgentSessionAttention) -> &'static str {
     }
 }
 
-fn normalize_submitted_prompt(prompt: &str) -> String {
+pub(super) fn normalize_submitted_prompt(prompt: &str) -> String {
     if prompt.ends_with('\n') || prompt.ends_with('\r') {
         return prompt.to_string();
     }

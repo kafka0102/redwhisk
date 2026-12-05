@@ -49,14 +49,14 @@ struct AgentSessionListChangedPayload {
 pub async fn list_agent_sessions(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-    project_id: i64,
+    project_id: Option<i64>,
     status: Option<AgentSessionStatus>,
 ) -> Result<AgentSessionListResponse, CommandError> {
     let data_dir = prepare_agent_session_data_dir(&app, &state)?;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = AgentSessionService::list_agent_sessions_in_data_dir(
+        let result = AgentSessionService::list_agent_sessions_for_scope_in_data_dir(
             data_dir,
             project_id,
             &pty_sessions,
@@ -67,13 +67,10 @@ pub async fn list_agent_sessions(
             &agent_sessions,
             &result.pruned_runtime_session_ids,
         );
-        let mut response = result.response;
-        // 变更页 running 检测只关心 running session：按 status 过滤，避免每 5s 把全部
-        //（含已结束）会话序列化回前端。其余调用方不传 status，仍取全量。
-        if let Some(status) = status {
-            response.sessions.retain(|session| session.status == status);
-        }
-        Ok(response)
+        Ok(super::cross_project_list::filter_sessions_by_status(
+            result.response,
+            status,
+        ))
     })
     .await
     .map_err(|error| {

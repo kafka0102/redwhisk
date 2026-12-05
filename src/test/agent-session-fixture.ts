@@ -13,6 +13,7 @@ export function makeAgentSession(
     sessionId: 12,
     number: 1,
     projectId: 1,
+    projectName: "Demo Project",
     issueId: 8,
     issueNumber: 8,
     issueTitle: "Demo",

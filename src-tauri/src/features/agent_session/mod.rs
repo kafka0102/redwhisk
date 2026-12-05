@@ -17,6 +17,7 @@ mod display_mode_switch_relaunch;
 pub(crate) use display_mode_switch::NativeSessionHomes;
 pub mod commands;
 mod content_search;
+mod cross_project_list;
 mod grok_session_id_capture;
 mod grok_tui_archive;
 mod launch;
@@ -96,6 +97,8 @@ pub(crate) use session_log_lookup::{
     read_assistant_texts_for_turn, read_timeline_item_at_log_offset,
 };
 
+#[cfg(test)]
+mod cross_project_list_tests;
 #[cfg(test)]
 mod original_session_tests;
 #[cfg(test)]

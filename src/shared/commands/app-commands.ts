@@ -62,15 +62,15 @@ export function restartApp(): Promise<void> {
 export function getInitialWindowMode(): WindowMode {
   try {
     if (typeof window === "undefined") {
-      return "multi";
+      return "single";
     }
     const stored = window.localStorage.getItem(WINDOW_MODE_STORAGE_KEY);
     if (stored === "single" || stored === "multi") {
       return stored;
     }
-    return "multi";
+    return "single";
   } catch {
-    return "multi";
+    return "single";
   }
 }
 

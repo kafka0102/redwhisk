@@ -261,6 +261,8 @@ describe("command client", () => {
       sessions: [
         {
           sessionId: 301,
+          projectId: 1,
+          projectName: "redwhisk",
           issueId: 20,
           issueTitle: "Existing issue",
           title: null,
@@ -281,6 +283,8 @@ describe("command client", () => {
       sessions: [
         {
           sessionId: 301,
+          projectId: 1,
+          projectName: "redwhisk",
           issueId: 20,
           issueTitle: "Existing issue",
           title: null,
@@ -298,6 +302,25 @@ describe("command client", () => {
     });
     expect(invokeMock).toHaveBeenCalledWith("list_agent_sessions", {
       projectId: 1,
+      status: undefined,
+    });
+  });
+
+  it("invokes list_agent_sessions with projectId null for cross-project aggregation", async () => {
+    invokeMock.mockResolvedValue({ sessions: [] });
+
+    await expect(listAgentSessions(null)).resolves.toEqual({ sessions: [] });
+    expect(invokeMock).toHaveBeenCalledWith("list_agent_sessions", {
+      projectId: null,
+      status: undefined,
+    });
+
+    await expect(
+      listAgentSessions(null, { status: "running" }),
+    ).resolves.toEqual({ sessions: [] });
+    expect(invokeMock).toHaveBeenLastCalledWith("list_agent_sessions", {
+      projectId: null,
+      status: "running",
     });
   });
 

@@ -349,6 +349,7 @@ mod tests {
     #[test]
     fn settings_save_scope_allows_global_in_multi_mode_even_without_window_binding() {
         let state = AppState::new(LocalDataService::new());
+        state.set_running_window_mode_on_startup(WindowMode::Multi);
         state.record_project_window(7, "main".to_string());
 
         verify_agent_profile_save_scope(
@@ -374,6 +375,7 @@ mod tests {
     #[test]
     fn settings_save_scope_allows_global_in_multi_mode_even_with_mismatched_project_id() {
         let state = AppState::new(LocalDataService::new());
+        state.set_running_window_mode_on_startup(WindowMode::Multi);
         state.record_project_window(7, "main".to_string());
 
         for window_label in ["main", "unbound"] {
@@ -401,6 +403,7 @@ mod tests {
     #[test]
     fn settings_save_scope_enforces_project_window_binding_in_multi_mode() {
         let state = AppState::new(LocalDataService::new());
+        state.set_running_window_mode_on_startup(WindowMode::Multi);
         state.record_project_window(7, "main".to_string());
 
         verify_agent_profile_save_scope(

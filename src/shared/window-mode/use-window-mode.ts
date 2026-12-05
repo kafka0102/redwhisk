@@ -14,8 +14,8 @@ export interface WindowModeContextValue {
 }
 
 const DEFAULT_WINDOW_MODE_CONTEXT: WindowModeContextValue = {
-  runningWindowMode: "multi",
-  savedWindowMode: "multi",
+  runningWindowMode: "single",
+  savedWindowMode: "single",
   hasPendingRestart: false,
   isSaving: false,
   errorMessage: null,

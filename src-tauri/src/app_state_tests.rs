@@ -227,8 +227,15 @@ fn terminate_all_project_runtimes_covers_structured_only_projects() {
 }
 
 #[test]
+fn app_state_defaults_running_window_mode_to_single() {
+    let state = empty_state();
+    assert_eq!(state.running_window_mode(), WindowMode::Single);
+}
+
+#[test]
 fn verify_window_project_scope_allows_matching_window_in_multi_mode() {
     let state = empty_state();
+    state.set_running_window_mode_on_startup(WindowMode::Multi);
     state.record_project_window(7, "main".to_string());
 
     assert_eq!(state.running_window_mode(), WindowMode::Multi);
@@ -240,6 +247,7 @@ fn verify_window_project_scope_allows_matching_window_in_multi_mode() {
 #[test]
 fn verify_window_project_scope_rejects_mismatch_in_multi_and_allows_in_single() {
     let state = empty_state();
+    state.set_running_window_mode_on_startup(WindowMode::Multi);
     state.record_project_window(7, "main".to_string());
 
     let err = state
@@ -257,6 +265,7 @@ fn verify_window_project_scope_rejects_mismatch_in_multi_and_allows_in_single() 
 #[test]
 fn verify_window_project_scope_rejects_unbound_window_in_multi_mode() {
     let state = empty_state();
+    state.set_running_window_mode_on_startup(WindowMode::Multi);
     state.record_project_window(7, "main".to_string());
 
     let err = state
@@ -319,6 +328,7 @@ fn cleanup_on_window_destroyed_in_single_mode_terminates_all_projects_for_main_w
 #[test]
 fn cleanup_on_window_destroyed_in_multi_mode_terminates_only_owned_projects() {
     let state = empty_state();
+    state.set_running_window_mode_on_startup(WindowMode::Multi);
     state.record_project_window(7, "main".to_string());
     state.record_project_window(9, "project-9".to_string());
     let handle_a = Arc::new(RecordingStubHandle::new());

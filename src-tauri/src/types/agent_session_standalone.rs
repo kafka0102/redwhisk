@@ -31,6 +31,8 @@ pub struct StartStandaloneAgentSessionInput {
     pub worktree_setup_command: Option<String>,
     pub model: Option<String>,
     pub title: Option<String>,
+    #[serde(default)]
+    pub initial_prompt: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

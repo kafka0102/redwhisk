@@ -202,6 +202,7 @@ fn start_standalone_agent_session_validates_profile_and_branch_and_rolls_back_wo
         worktree_setup_command: None,
         model: None,
         title: None,
+        initial_prompt: None,
     };
     let err = service
         .start_standalone_agent_session(
@@ -336,6 +337,7 @@ fn standalone_tui_launch_starts_pty_without_initial_prompt_and_preserves_global_
                 worktree_setup_command: None,
                 model: Some("gpt-6-astra".to_string()),
                 title: None,
+                initial_prompt: None,
             },
             &pty,
             &registry,
@@ -431,6 +433,7 @@ fn start_standalone_opencode_tui_with_model_injects_standalone_and_config_env_wi
                 worktree_setup_command: None,
                 model: Some("opencode/glm-5-free".to_string()),
                 title: None,
+                initial_prompt: None,
             },
             &pty,
             &registry,
