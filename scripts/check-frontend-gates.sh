@@ -8,6 +8,8 @@
 #   4. bash scripts/check-frontend-file-size.sh（format 之后、pnpm test 之前；format 会改行数）
 #   4b. node scripts/check-test-case-deletions.mjs（拦截既有测试文件批量净删/覆写）
 #   4c. node scripts/check-css-reduced-motion.mjs（含 @keyframes 的 CSS 须声明 prefers-reduced-motion）
+#   4c2. node scripts/check-css-tokens.mjs（新增 CSS 引用的设计 token 须已声明）
+#   4c3. node scripts/check-frontend-suppressions.mjs（禁止新增 eslint-disable / @ts-ignore / @ts-nocheck / 跳过测试）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5. pnpm test（全量单测；过滤运行只用于定位）
 #   5b. pnpm test:browser（仅 --with-browser；真实浏览器测量）
@@ -88,6 +90,20 @@ if [[ -n "${from_ref}" ]]; then
   node "${SCRIPT_DIR}/check-css-reduced-motion.mjs" --from "${from_ref}"
 else
   node "${SCRIPT_DIR}/check-css-reduced-motion.mjs"
+fi
+
+step "第 4c2 项：CSS Token 存在性门禁"
+if [[ -n "${from_ref}" ]]; then
+  node "${SCRIPT_DIR}/check-css-tokens.mjs" --from "${from_ref}"
+else
+  node "${SCRIPT_DIR}/check-css-tokens.mjs"
+fi
+
+step "第 4c3 项：前端抑制注解与跳过测试门禁"
+if [[ -n "${from_ref}" ]]; then
+  node "${SCRIPT_DIR}/check-frontend-suppressions.mjs" --from "${from_ref}"
+else
+  node "${SCRIPT_DIR}/check-frontend-suppressions.mjs"
 fi
 
 has_doc_changes=0

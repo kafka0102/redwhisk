@@ -21,6 +21,8 @@ bash scripts/check-rust-file-size.sh
 bash scripts/check-frontend-file-size.sh
 node scripts/check-test-case-deletions.mjs --cached
 node scripts/check-css-reduced-motion.mjs --cached
+node scripts/check-css-tokens.mjs --cached
+node scripts/check-frontend-suppressions.mjs --cached
 
 staged="$(git diff --cached --name-only --diff-filter=ACMR)"
 staged_deleted_or_renamed="$(git diff --cached --name-only --diff-filter=DR)"
