@@ -1,0 +1,149 @@
+# 任务 5：Session 存储瘦身止血与消息流体验增强
+
+## 元数据
+
+| 项目 | 内容 |
+| --- | --- |
+| 状态 | 待开始 |
+| 依赖 | [任务 3](./task-03-session-topbar-and-subagent-tabs.md)（建议在[任务 4](./task-04-global-issues-prs-and-workspace.md) 完成后串行执行） |
+| 直接后续 | 无（本系列收官任务） |
+| 最近更新 | 2026-12-05 |
+| 总计划 | [README](./README.md) |
+
+---
+
+## 目标
+
+结合 T3 Code 调研结论，彻底修复 RedWhisk 当前 Session 归档磁盘膨胀漏洞，并将结构化消息流升级到接近 T3 Code 的阅读体验：
+
+1. **存储瘦身止血（P0）**：停止归档时向 `session-logs/replay/` 全量拷贝原始日志、补齐所有删除路径对 `replay/` 与 `agent-attachments/` 的清理、为 JSONL 工具输出增加 `64 KiB` 落盘截尾护栏。
+2. **消息流体验增强（P1）**：
+   - 同轮连续工具调用自动聚合为紧凑 **WorkLog 折叠组**，且折叠时把 Agent 查看过的图片抽离外露成缩略图条；
+   - `AgentMarkdown` 与工具输出支持**内联图片预览与统一 Lightbox 放大**；
+   - 支持在消息流内渲染**安全沙箱 HTML 原型预览卡**（严禁 `allow-same-origin`）与全屏预览弹窗。
+
+---
+
+## 当前基线
+
+> 开工前务必先读任务 3、任务 4 的「完成记录」与「计划校准」以及调研报告 [2026-12-05-t3code-capabilities-and-single-window-redesign-research.md](../../../survey/2026-12-05-t3code-capabilities-and-single-window-redesign-research.md) 第三、四、六章。
+
+核心源码参考：
+
+- Session 存储与删除清理：
+  - [`src-tauri/src/features/agent_session/log_path.rs`](../../../../src-tauri/src/features/agent_session/log_path.rs)（`build_issue_session_archive`、`copy_runtime_log_for_replay`）
+  - [`src-tauri/src/features/issue/service.rs`](../../../../src-tauri/src/features/issue/service.rs)（`archive_issue_session_in_transaction`）、[`archive.rs`](../../../../src-tauri/src/features/issue/archive.rs)、[`commands.rs`](../../../../src-tauri/src/features/issue/commands.rs)（`delete_issue`）
+  - [`src-tauri/src/features/agent_session/standalone_delete.rs`](../../../../src-tauri/src/features/agent_session/standalone_delete.rs)
+  - [`src-tauri/src/features/project/service.rs`](../../../../src-tauri/src/features/project/service.rs)（`delete_project`）
+  - [`src-tauri/src/agent/session_log_coalesce.rs`](../../../../src-tauri/src/agent/session_log_coalesce.rs)
+- 消息流渲染与资产预览：
+  - [`src/features/agents/message-stream/agent-message-stream.tsx`](../../../../src/features/agents/message-stream/agent-message-stream.tsx)
+  - [`src/features/agents/message-stream/agent-message-cards.tsx`](../../../../src/features/agents/message-stream/agent-message-cards.tsx)
+  - [`src/features/agents/message-stream/agent-markdown.tsx`](../../../../src/features/agents/message-stream/agent-markdown.tsx)
+  - [`src/features/agents/message-stream/use-expand-timeline-entry.ts`](../../../../src/features/agents/message-stream/use-expand-timeline-entry.ts)
+  - [`src/shared/workspace/visual-file-preview.tsx`](../../../../src/shared/workspace/visual-file-preview.tsx)
+  - [`src-tauri/tauri.conf.json`](../../../../src-tauri/tauri.conf.json)（`assetProtocol.scope`）
+
+---
+
+## 本任务范围
+
+### 1. Session 存储与归档瘦身止血（Rust）
+
+- **停止归档全量拷贝 `replay/`**：
+  - 修改 `build_issue_session_archive`（[`log_path.rs`](../../../../src-tauri/src/features/agent_session/log_path.rs)）：归档只产出精简 `session-logs/archive/*.log`，不再向 `session-logs/replay/` 全量复制原始运行日志；将 `agent_sessions.runtime_log_path` 留空或标记废弃，确保归档完成后删除 `runtime/` 立即产生真实的磁盘空间释放。
+  - 增加安全的一次性孤儿清理或删除清理，逐步清理历史遗留在 `~/.redwhisk/session-logs/replay/` 中的旧副本（不触碰仍在运行中的 `runtime/` 与已归档的 `archive/`）。
+- **补齐全部删除路径的磁盘文件清理**：
+  - `delete_issue`：除 `archive/` 外，同步删除关联会话的 `agent-attachments/{session_id}` 与可能残留的旧 `replay/` 文件；
+  - `rollback_issue_archive`：确保回滚不遗留临时归档产物；
+  - `delete_standalone_session_with_runtime`：同步删除 `agent-attachments/{session_id}`；
+  - `delete_project`：同步删除磁盘上的 `session-logs/{runtime,archive,replay}/project-{id}` 及该项目下属会话的 `agent-attachments/` 目录（**严禁删除用户的本地 Git 仓库与外部目录**）。
+- **JSONL 写入端截尾护栏**：
+  - 在结构化日志落盘链中，对单条 `shell` 输出与 `unknown` 原始载荷施加 `64 KiB` 尾部截断保护（保留头部/尾部可读提示），防止单次构建日志把单个 `.jsonl` 撑到几十 MB。
+
+### 2. 消息流同轮工具调用聚合折叠（WorkLog 分组）
+
+- 在消息流渲染派生层（不改动既有 JSONL 事件格式），将同一轮次内连续出现的工具调用（`read` / `search` / `shell` / `edit` / `write` 等）自动聚合成一个紧凑 **WorkLog 折叠组**：
+  - 折叠态显示单行摘要（如 `14 项工具调用` + 展开/收起按钮）；展开后呈现各条工具调用并继续兼容原有按 `logOffset` 懒加载回读全文的能力；
+  - 处于当前正在执行中的最新一条工具调用保持可见，历史连续工具自动折叠；
+  - **折叠不藏图**：如果工具组内包含 Agent 读取/生成的图片路径，折叠态下方自动抽离为一行可见缩略图条（借鉴 T3 Code `ViewedImagesTimelineRow`）。
+
+### 3. 消息流内联图片与 Lightbox
+
+- **后端受控图片读取**：新增受控 Tauri 命令（或复用带路径边界校验的文件读取命令），仅允许读取**当前 Session 工作区目录内**或 **`~/.redwhisk/agent-attachments/{session_id}/`** 下的位图/SVG（单文件上限沿用 20MB 规则），返回图片数据/URL 以及探测到的 `width` / `height`（避免图片加载前高度跳动）；绝不盲目放开全盘 `assetProtocol.scope`。
+- **前端渲染**：
+  - 在 [`agent-markdown.tsx`](../../../../src/features/agents/message-stream/agent-markdown.tsx) 中新增自定义 `img` 渲染器：支持相对工作区路径、绝对工作区路径与附件图片内联渲染，提前锁定宽高比占位；
+  - 点击消息流内任意内联图片、工具抽离截图或用户附件缩略图，统一弹出简洁 **Lightbox 大图预览**（支持左右切图与缩放）。
+
+### 4. 消息流安全沙箱 HTML 原型预览卡
+
+- 当 Agent 在消息中产出独立 `.html` / `.htm` 原型文件引用（或符合约定的 HTML 原型块）时，在消息流渲染一张紧凑的**原型内联预览卡**：
+  - 头部显示文件名 + 「全屏」按钮 + 「在浏览器中打开」按钮；
+  - 卡片主体使用严格沙箱 `<iframe sandbox="allow-scripts allow-forms">`（**严禁 `allow-same-origin`**），通过受控注入轻量引导脚本将当前浅/深色主题变量与 `ResizeObserver` 内容高度回传给宿主动态撑高（设合理最大高度上限防止超长页面撑爆流）；
+  - 点击「全屏」打开弹窗大视图预览。
+
+---
+
+## 原型外既有功能保真清单（必须 100% 保留）
+
+1. **归档回看与「打开原始会话」**：已完成 Issue 仍正常渲染 `AgentTuiArchiveMarkdownView`（含滚动位置记忆），右侧「会话信息 → 打开原始会话」仍正常调用原生 CLI resume 打开临时终端 Tab，绝不受移除 `replay/` 影响。
+2. **折叠项按 `logOffset` 字节偏移回读与 50 次工具热区**：WorkLog 聚合仅作展示层分组，不得破坏 [`use-expand-timeline-entry.ts`](../../../../src/features/agents/message-stream/use-expand-timeline-entry.ts) 的按字节位置回读与热区占位释放。
+3. **消息流选区端点夹持与返回滚动位置**：`CONTEXT.md` 中的「消息流选择端点」与「消息流返回位置」行为保持完整不退化。
+4. **安全边界**：`delete_project` 绝不删除本地 Git 仓库；内联 HTML iframe 严禁 `allow-same-origin`；图片读取严禁越出工作区与附件白名单目录（防路径穿越）。
+
+---
+
+## 非目标
+
+- 不在本任务引入 Headless Chrome 截图服务或 MCP Server 服务端（待后续独立规划）。
+- 不在本任务引入 `@legendapp/list` 虚拟列表重构或 `@pierre/words` WASM Markdown 替换（先以低风险高收益的 WorkLog 聚合 + 图片/原型内联交付，后续按性能实测再立专项）。
+
+---
+
+## 原型对照
+
+主原型：[2026-12-05-single-window-workbench.prototype.html](../../specs/2026-12-05-single-window-workbench.prototype.html)
+
+| 原型位置 | 核对要点 |
+| --- | --- |
+| `#430` 主消息流 WorkLog 卡片 | 连续工具默认折叠为单行计数摘要，可展开明细，折叠态下方仍外露截图缩略图 |
+| 点击截图缩略图 | 弹出简洁 Lightbox 大图预览 |
+| `#430` 内联 HTML 原型卡 | 头部文件名 + 全屏按钮，主体紧凑预览，严禁 `allow-same-origin` |
+
+---
+
+## 验收标准
+
+1. Rust 单元/集成测试覆盖：归档不再创建 `replay/` 副本且 `runtime/` 被清除、`delete_issue` / `delete_standalone_session` / `delete_project` 同步清理附件与日志目录（且保留仓库目录）、JSONL 64 KiB 截尾、受控图片读取拒绝路径穿越。
+2. 前端测试覆盖：WorkLog 同轮工具聚合与折叠外露图片、Markdown 内联图片与 Lightbox、HTML 原型卡沙箱属性断言（不含 `allow-same-origin`）与全屏弹窗。
+3. 跑通 `bash scripts/check-rust-gates.sh`、`bash scripts/check-frontend-gates.sh`（涉及 `tauri.conf.json` 或依赖变动加 `--with-build`）与 `node scripts/check-doc-links.mjs`。
+
+---
+
+## 完成前必做的核对与校准清单
+
+1. 逐条对照本任务文档核验实现差异，填写 `## 完成记录` 与 `## 计划校准`。
+2. 核对 [设计规格](../../specs/2026-12-05-single-window-workbench-redesign-proposals.md) 与 `CONTEXT.md` 中相关领域术语（如「Issue Session 归档」「窗口模式」「子智能体」等），确保文档与最终代码完全一致。
+3. 更新 [README.md](./README.md) 状态表与顶部状态为 `已完成`。
+4. 运行 `node scripts/check-doc-links.mjs` 与 `git status --short`。
+
+---
+
+## 计划校准
+
+（待执行 Agent 填写）
+
+## 完成记录
+
+```text
+日期：
+状态：
+提交：
+实际改动：
+验证命令与结果：
+原型场景对照：
+与原计划的差异：
+对后续任务的影响：
+已同步更新的后续文档：
+未完成项及承接任务：
+```

@@ -57,7 +57,8 @@
 
 当前进行中的分步实施计划：
 
-- [远程 Issue 与 PR/MR 工作台 8 任务实施计划](./superpowers/plans/remote-issue-pr-workbench/README.md)
+- [单窗口工作台（方案 A）5 任务实施计划](./superpowers/plans/single-window-workbench/README.md)
+- [远程 Issue 与 PR/MR 工作台 8 任务实施计划（已完成）](./superpowers/plans/remote-issue-pr-workbench/README.md)
 
 ## 读取顺序建议
 
