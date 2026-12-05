@@ -16,7 +16,11 @@ import {
   listProjectLabels,
   listSavedAgentSkills,
 } from "../features/settings/settings-commands";
-import { getWindowMode } from "../shared/commands/app-commands";
+import {
+  getWindowMode,
+  WINDOW_MODE_STORAGE_KEY,
+} from "../shared/commands/app-commands";
+import { listAgentSessions } from "../features/agents/agent-session-commands";
 import { getProjectIssueSourceSettings } from "../features/settings/issue-source-commands";
 import {
   createProject,
@@ -160,6 +164,17 @@ vi.mock("../features/agents/agents-activity", () => ({
   }) => <div>agents activity {activeSessionId}</div>,
 }));
 
+vi.mock("../features/agents/agent-session-commands", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../features/agents/agent-session-commands")
+    >();
+  return {
+    ...actual,
+    listAgentSessions: vi.fn(),
+  };
+});
+
 const { open } = await import("@tauri-apps/plugin-dialog");
 const { getCurrentWindow } = await import("@tauri-apps/api/window");
 const { openSessionMonitorWindow } =
@@ -173,6 +188,7 @@ const listAgentProfilesMock = vi.mocked(listAgentProfiles);
 const listProjectLabelsMock = vi.mocked(listProjectLabels);
 const listSavedAgentSkillsMock = vi.mocked(listSavedAgentSkills);
 const getWindowModeMock = vi.mocked(getWindowMode);
+const listAgentSessionsMock = vi.mocked(listAgentSessions);
 const getProjectIssueSourceSettingsMock = vi.mocked(
   getProjectIssueSourceSettings,
 );
@@ -194,6 +210,9 @@ describe("App project entry", () => {
     window.localStorage.clear();
     // 用例断言中文文案；统一以 zh 作为测试 locale，默认/未存储行为由专门用例覆盖。
     window.localStorage.setItem("redwhisk.locale", "zh");
+    // 既有测试覆盖多窗口旧版 ProjectApp / ProjectHome / AppShell；显式设为 multi 保护全量回归，
+    // 默认 single 模式顶层分流由末尾专门用例覆盖。
+    window.localStorage.setItem(WINDOW_MODE_STORAGE_KEY, "multi");
     tauriEventMocks.listeners.length = 0;
     tauriEventMocks.unlisten.mockReset();
     resetIssuePageStateCacheForTests();
@@ -210,6 +229,8 @@ describe("App project entry", () => {
     listProjectLabelsMock.mockReset();
     listSavedAgentSkillsMock.mockReset();
     getWindowModeMock.mockReset();
+    listAgentSessionsMock.mockReset();
+    listAgentSessionsMock.mockResolvedValue({ sessions: [] });
     getUserProfileMock.mockReset();
     getProjectIssueSourceSettingsMock.mockReset();
     getProjectIssueSourceSettingsMock.mockResolvedValue({
@@ -1683,6 +1704,44 @@ describe("App project entry", () => {
 
     expect(
       screen.queryByRole("menu", { name: "项目切换器" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("defaults to single-window mode and renders SingleWindowWorkbenchApp instead of ProjectHome", async () => {
+    window.localStorage.removeItem(WINDOW_MODE_STORAGE_KEY);
+    getWindowModeMock.mockResolvedValue({
+      runningWindowMode: "single",
+      savedWindowMode: "single",
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(listAgentSessionsMock).toHaveBeenCalledWith(null);
+      expect(
+        screen.getByRole("button", { name: /^All$/i }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByRole("tab", { name: /运行中/ })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "打开项目 RedWhisk" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("routes multi-window mode to legacy ProjectApp and ProjectHome", async () => {
+    window.localStorage.setItem(WINDOW_MODE_STORAGE_KEY, "multi");
+    getWindowModeMock.mockResolvedValue({
+      runningWindowMode: "multi",
+      savedWindowMode: "multi",
+    });
+
+    render(<App />);
+
+    expect(
+      await screen.findByRole("button", { name: "打开项目 RedWhisk" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^All$/i }),
     ).not.toBeInTheDocument();
   });
 });

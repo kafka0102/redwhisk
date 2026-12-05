@@ -16,6 +16,8 @@ import { initialWorktreeSetupCommand } from "../features/project/worktree-setup-
 import { I18nProvider } from "../shared/i18n/i18n";
 import i18next, { getDefaultLocale } from "../shared/i18n/i18n-instance";
 import { WindowModeProvider } from "../shared/window-mode/window-mode-context";
+import { useWindowMode } from "../shared/window-mode/use-window-mode";
+import { SingleWindowWorkbenchApp } from "./single-window/single-window-workbench-app";
 import {
   createProject,
   initializeLocalData,
@@ -68,10 +70,20 @@ export function App() {
   return (
     <I18nProvider initialLocale={getDefaultLocale()}>
       <WindowModeProvider>
-        <ProjectApp />
+        <WindowModeRouter />
       </WindowModeProvider>
     </I18nProvider>
   );
+}
+
+function WindowModeRouter() {
+  const { runningWindowMode } = useWindowMode();
+
+  if (runningWindowMode === "single") {
+    return <SingleWindowWorkbenchApp />;
+  }
+
+  return <ProjectApp />;
 }
 
 function ProjectApp() {

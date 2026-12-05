@@ -1,0 +1,708 @@
+import { open } from "@tauri-apps/plugin-dialog";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  listAgentSessions,
+  type AgentSessionListItem,
+} from "../../features/agents/agent-session-commands";
+import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
+import { OPEN_AGENT_SESSION_EVENT } from "../../features/agents/session-notifications/session-monitor-commands";
+import {
+  createProject,
+  initializeLocalData,
+  listProjects,
+  validateProjectRepoPath,
+} from "../../features/project/project-commands";
+import { getProjectIssueSourceSettings } from "../../features/settings/issue-source-commands";
+import { ensureProjectTerminals } from "../../features/terminals/project-terminal-commands";
+import { I18nProvider } from "../../shared/i18n/i18n";
+import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
+import { makeAgentSession } from "../../test/agent-session-fixture";
+import {
+  DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
+  makeSingleWindowProjectItem,
+  makeStandaloneSession,
+} from "./single-window-test-fixtures";
+import { SingleWindowWorkbenchApp } from "./single-window-workbench-app";
+
+const tauriEventMocks = vi.hoisted(() => ({
+  listeners: [] as Array<{
+    eventName: string;
+    callback: (event: { payload: unknown }) => void;
+  }>,
+  unlisten: vi.fn(),
+}));
+
+const childPropsCapture = vi.hoisted(() => ({
+  unifiedSettingsProps: null as Record<string, unknown> | null,
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(
+    (eventName: string, callback: (event: { payload: unknown }) => void) => {
+      tauriEventMocks.listeners.push({ eventName, callback });
+      return Promise.resolve(tauriEventMocks.unlisten);
+    },
+  ),
+}));
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+vi.mock("../../features/agents/agent-session-commands", () => ({
+  listAgentSessions: vi.fn(),
+}));
+vi.mock("../../features/settings/issue-source-commands", () => ({
+  getProjectIssueSourceSettings: vi.fn(),
+}));
+vi.mock("../../features/terminals/project-terminal-commands", () => ({
+  ensureProjectTerminals: vi.fn(),
+}));
+vi.mock("../../features/project/project-commands", () => ({
+  createProject: vi.fn(),
+  initializeLocalData: vi.fn(),
+  listProjects: vi.fn(),
+  validateProjectRepoPath: vi.fn(),
+}));
+
+vi.mock("../../features/agents/single-window/single-window-draft-view", () => ({
+  SingleWindowDraftView: ({
+    project,
+    onSessionCreated,
+    onOpenSettings,
+  }: {
+    project: { id: number; name: string };
+    onSessionCreated: (sessionId: number, projectId: number) => void;
+    onOpenSettings?: () => void;
+  }) => (
+    <div data-testid="mock-draft-view">
+      <span>Draft:{project.name}</span>
+      <button type="button" onClick={() => onSessionCreated(999, project.id)}>
+        模拟首条发送
+      </button>
+      <button type="button" onClick={() => onOpenSettings?.()}>
+        打开 Agents 设置
+      </button>
+    </div>
+  ),
+}));
+
+vi.mock(
+  "../../features/agents/single-window/single-window-sessions-pane",
+  () => ({
+    SingleWindowSessionsPane: ({
+      selectedSession,
+    }: {
+      selectedSession: AgentSessionListItem | null;
+    }) => (
+      <div data-testid="mock-sessions-pane">
+        {selectedSession
+          ? `SessionPane:${selectedSession.sessionId}:${selectedSession.title ?? selectedSession.issueTitle ?? ""}`
+          : "SessionPane:empty"}
+      </div>
+    ),
+  }),
+);
+
+vi.mock("../../features/settings/unified-settings-activity", () => ({
+  UnifiedSettingsActivity: (props: Record<string, unknown>) => {
+    childPropsCapture.unifiedSettingsProps = props;
+    return (
+      <div data-testid="mock-unified-settings">
+        UnifiedSettings:{String(props.runningWindowMode)}
+      </div>
+    );
+  },
+}));
+
+vi.mock("../../features/issues/issues-activity", () => ({
+  IssuesActivity: ({
+    projectId,
+    onOpenProjectSettingsLabels,
+    onOpenProjectSettings,
+  }: {
+    projectId: number;
+    onOpenProjectSettingsLabels?: () => void;
+    onOpenProjectSettings?: () => void;
+  }) => (
+    <div data-testid="mock-issues-activity">
+      <span>Issues:{projectId}</span>
+      <button type="button" onClick={() => onOpenProjectSettingsLabels?.()}>
+        打开标签设置
+      </button>
+      <button type="button" onClick={() => onOpenProjectSettings?.()}>
+        打开项目 Issues 设置
+      </button>
+    </div>
+  ),
+}));
+vi.mock("../../features/issues/change-request-panel", () => ({
+  ChangeRequestPanel: ({
+    projectId,
+    sourceMode,
+    onOpenProjectSettings,
+  }: {
+    projectId: number;
+    sourceMode: string | null;
+    onOpenProjectSettings?: () => void;
+  }) => (
+    <div data-testid="mock-pr-panel">
+      <span>
+        PRs:{projectId}:{String(sourceMode)}
+      </span>
+      <button type="button" onClick={() => onOpenProjectSettings?.()}>
+        打开 PR 项目设置
+      </button>
+    </div>
+  ),
+}));
+vi.mock("../../features/code/code-activity", () => ({
+  CodeActivity: ({ projectId }: { projectId: number }) => (
+    <div data-testid="mock-code-activity">Code:{projectId}</div>
+  ),
+}));
+vi.mock("../../features/changes/changes-activity", () => ({
+  ChangesActivity: ({ projectId }: { projectId: number }) => (
+    <div data-testid="mock-changes-activity">Changes:{projectId}</div>
+  ),
+}));
+vi.mock("../../features/terminals/project-terminals-activity", () => ({
+  ProjectTerminalsActivity: ({ projectId }: { projectId: number }) => {
+    void ensureProjectTerminals({ projectId });
+    return (
+      <div data-testid="mock-terminals-activity">Terminals:{projectId}</div>
+    );
+  },
+}));
+
+const openDialogMock = vi.mocked(open);
+const createProjectMock = vi.mocked(createProject);
+const initializeLocalDataMock = vi.mocked(initializeLocalData);
+const listProjectsMock = vi.mocked(listProjects);
+const validateProjectRepoPathMock = vi.mocked(validateProjectRepoPath);
+const listAgentSessionsMock = vi.mocked(listAgentSessions);
+const getProjectIssueSourceSettingsMock = vi.mocked(
+  getProjectIssueSourceSettings,
+);
+const ensureProjectTerminalsMock = vi.mocked(ensureProjectTerminals);
+
+const PROJECTS = [
+  makeSingleWindowProjectItem(1, "redwhisk"),
+  makeSingleWindowProjectItem(2, "acme-api"),
+];
+
+function renderWorkbench() {
+  return render(
+    <I18nProvider initialLocale="zh">
+      <WindowModeProvider
+        initialState={{
+          runningWindowMode: "single",
+          savedWindowMode: "single",
+        }}
+      >
+        <SingleWindowWorkbenchApp />
+      </WindowModeProvider>
+    </I18nProvider>,
+  );
+}
+
+function emitTauriEvent(eventName: string, payload: unknown) {
+  for (const listener of tauriEventMocks.listeners) {
+    if (listener.eventName === eventName) {
+      listener.callback({ payload });
+    }
+  }
+}
+
+describe("SingleWindowWorkbenchApp", () => {
+  beforeEach(() => {
+    tauriEventMocks.listeners.length = 0;
+    tauriEventMocks.unlisten.mockReset();
+    childPropsCapture.unifiedSettingsProps = null;
+    openDialogMock.mockReset();
+    createProjectMock.mockReset();
+    validateProjectRepoPathMock.mockReset();
+    initializeLocalDataMock.mockReset().mockResolvedValue({
+      databaseExists: true,
+      currentVersion: "1",
+      appliedVersions: ["1"],
+    });
+    listProjectsMock.mockReset().mockResolvedValue({ projects: PROJECTS });
+    listAgentSessionsMock.mockReset().mockResolvedValue({
+      sessions: [
+        makeStandaloneSession({
+          sessionId: 101,
+          projectId: 1,
+          projectName: "redwhisk",
+          title: "单窗口运行会话",
+        }),
+        makeAgentSession({
+          sessionId: 202,
+          projectId: 2,
+          projectName: "acme-api",
+          issueId: 18,
+          issueTitle: "评审 API 变更",
+          issueStatus: "review",
+          status: "running",
+        }),
+      ],
+    });
+    getProjectIssueSourceSettingsMock
+      .mockReset()
+      .mockResolvedValue(DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS);
+    ensureProjectTerminalsMock.mockReset();
+  });
+
+  it("启动时加载跨项目 listAgentSessions(null) 且不渲染 ProjectHome，支持单项目过滤与 Draft 生命周期", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(listAgentSessionsMock).toHaveBeenCalledWith(null);
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("选择项目")).not.toBeInTheDocument();
+
+    // All 态点 + 选 acme-api 进入 Draft：左栏不新增占位项
+    await user.click(screen.getByRole("button", { name: "新建 Session" }));
+    await user.click(screen.getByRole("option", { name: "acme-api" }));
+    expect(screen.getByTestId("mock-draft-view")).toHaveTextContent(
+      "Draft:acme-api",
+    );
+    expect(
+      within(screen.getByRole("list", { name: "会话列表" })).getAllByRole(
+        "listitem",
+      ),
+    ).toHaveLength(1);
+
+    // 未发消息点击左侧已有 Session，清除 Draft 不污染列表
+    await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
+    expect(screen.queryByTestId("mock-draft-view")).not.toBeInTheDocument();
+    expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+      "SessionPane:101:单窗口运行会话",
+    );
+
+    // 切单项目过滤到 redwhisk，并验证 Review 计数归 0
+    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
+    expect(screen.getByRole("tab", { name: /Review/ })).toHaveTextContent("0");
+
+    // 单项目态直接点 + 进 Draft，模拟发送首条消息成功后入列「运行中」顶部并选中
+    const newSession = makeStandaloneSession({
+      sessionId: 999,
+      projectId: 1,
+      projectName: "redwhisk",
+      title: "新建的首条消息会话",
+    });
+    listAgentSessionsMock.mockResolvedValueOnce({
+      sessions: [
+        newSession,
+        makeStandaloneSession({
+          sessionId: 101,
+          projectId: 1,
+          projectName: "redwhisk",
+          title: "单窗口运行会话",
+        }),
+      ],
+    });
+
+    await user.click(screen.getByRole("button", { name: "新建 Session" }));
+    expect(screen.getByTestId("mock-draft-view")).toHaveTextContent(
+      "Draft:redwhisk",
+    );
+    await user.click(screen.getByRole("button", { name: "模拟首条发送" }));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("mock-draft-view")).not.toBeInTheDocument();
+      expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+        "SessionPane:999:新建的首条消息会话",
+      );
+    });
+    const rows = within(
+      screen.getByRole("list", { name: "会话列表" }),
+    ).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("新建的首条消息会话");
+  });
+
+  it("open-agent-session 覆盖跨 Tab/单项目放开、内存外先刷新打开、仍缺失时显式报错", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    // 先过滤到 redwhisk (id=1)，此时 acme-api 的 Review 会话 202 被隐藏
+    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
+
+    // 场景 1：目标在内存列表内但跨项目且跨 Tab（Review）
+    await act(async () => {
+      emitTauriEvent(OPEN_AGENT_SESSION_EVENT, {
+        projectId: 2,
+        sessionId: 202,
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /^All$/i }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /Review/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(
+        within(screen.getByRole("list", { name: "会话列表" })).getByRole(
+          "button",
+          { name: /评审 API 变更/ },
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+        "SessionPane:202:评审 API 变更",
+      );
+    });
+
+    // 场景 2：目标不在当前内存列表，先刷新 listAgentSessions(null) 后打开
+    const refreshedSession = makeStandaloneSession({
+      sessionId: 303,
+      projectId: 2,
+      projectName: "acme-api",
+      title: "远程刷新出来的会话",
+      status: "closed",
+    });
+    listAgentSessionsMock.mockResolvedValueOnce({
+      sessions: [refreshedSession],
+    });
+
+    await act(async () => {
+      emitTauriEvent(OPEN_AGENT_SESSION_EVENT, {
+        projectId: 2,
+        sessionId: 303,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /已完成/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+        "SessionPane:303:远程刷新出来的会话",
+      );
+    });
+
+    // 场景 3：刷新后仍不存在时显式展示错误提示
+    listAgentSessionsMock.mockResolvedValueOnce({ sessions: [] });
+    await act(async () => {
+      emitTauriEvent(OPEN_AGENT_SESSION_EVENT, {
+        projectId: 2,
+        sessionId: 404,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("未找到会话 #404");
+    });
+  });
+
+  it("停留在 settings 或 Draft 态时收到 open-agent-session 自动切回 sessions、清除 Draft 并选中目标会话", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    // 停留在 settings 视图
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-unified-settings")).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      emitTauriEvent(OPEN_AGENT_SESSION_EVENT, {
+        projectId: 2,
+        sessionId: 202,
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("mock-unified-settings"),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+        "SessionPane:202:评审 API 变更",
+      );
+    });
+
+    // 进入 Draft 态后收到 open-agent-session
+    await user.click(screen.getByRole("button", { name: "新建 Session" }));
+    await user.click(screen.getByRole("option", { name: "redwhisk" }));
+    expect(screen.getByTestId("mock-draft-view")).toHaveTextContent(
+      "Draft:redwhisk",
+    );
+
+    await act(async () => {
+      emitTauriEvent(OPEN_AGENT_SESSION_EVENT, {
+        projectId: 1,
+        sessionId: 101,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("mock-draft-view")).not.toBeInTheDocument();
+      expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+        "SessionPane:101:单窗口运行会话",
+      );
+    });
+  });
+
+  it("从 Draft、Issues 与 PRs 触发设置深链直达对应分区，底部设置按钮打开 general", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    // Draft -> agents
+    await user.click(screen.getByRole("button", { name: "新建 Session" }));
+    await user.click(screen.getByRole("option", { name: "redwhisk" }));
+    await user.click(screen.getByRole("button", { name: "打开 Agents 设置" }));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("mock-draft-view")).not.toBeInTheDocument();
+      expect(screen.getByTestId("mock-unified-settings")).toBeInTheDocument();
+      expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
+        activeSection: "agents",
+      });
+    });
+
+    // 底部设置按钮回到 general
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    await waitFor(() => {
+      expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
+        activeSection: "general",
+      });
+    });
+
+    // Issues -> labels
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+    await user.click(screen.getByRole("button", { name: "打开标签设置" }));
+    await waitFor(() => {
+      expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
+        activeSection: "labels",
+      });
+    });
+
+    // Issues -> project-issues
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+    await user.click(
+      screen.getByRole("button", { name: "打开项目 Issues 设置" }),
+    );
+    await waitFor(() => {
+      expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
+        activeSection: "project-issues",
+      });
+    });
+
+    // PRs -> project-issues
+    await user.click(screen.getByRole("button", { name: "PRs" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-pr-panel")).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button", { name: "打开 PR 项目设置" }));
+    await waitFor(() => {
+      expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
+        activeSection: "project-issues",
+      });
+    });
+  });
+
+  it("冷启动经 All 选中单项目同步 anchoredProjectId，并支持添加项目复用 CreateProjectDialog", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    // 冷启动 anchoredProjectId 为 null，经 All 下拉选单项目 acme-api
+    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: "acme-api" }));
+
+    // 直接点底部工作区应直接挂载 Code:2，而不出现未选项目引导
+    await user.click(screen.getByRole("button", { name: "工作区" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+        "Code:2",
+      );
+    });
+    expect(screen.queryByText("选择一个项目以继续")).not.toBeInTheDocument();
+
+    // 经项目选择器点击「添加项目…」复用 CreateProjectDialog 完成创建并加入列表
+    openDialogMock.mockResolvedValueOnce("/tmp/gamma-repo");
+    validateProjectRepoPathMock.mockResolvedValueOnce({
+      repoPath: "/tmp/gamma-repo",
+      suggestedName: "gamma-repo",
+      host: "none",
+      completionAction: "merge_to_base",
+      confirmCompletionAction: false,
+    });
+    createProjectMock.mockResolvedValueOnce({
+      id: 3,
+      name: "gamma-repo",
+      repoPath: "/tmp/gamma-repo",
+      worktreeLocation: "repo_sibling",
+      worktreeSetupCommand: "",
+      completionAction: "merge_to_base",
+      prTarget: "issue_base",
+      prDraft: false,
+      confirmCompletionAction: false,
+      createdAt: 1_700_000_000_000,
+      lastOpenedAt: 1_700_000_000_000,
+      codeWorkspaces: [],
+    });
+
+    await user.click(screen.getByRole("button", { name: /acme-api/ }));
+    await user.click(screen.getByRole("button", { name: "添加项目…" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "新建项目" });
+    await user.click(within(dialog).getByRole("button", { name: "下一步" }));
+    await user.click(within(dialog).getByRole("button", { name: "创建项目" }));
+
+    await waitFor(() => {
+      expect(createProjectMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "gamma-repo",
+          repoPath: "/tmp/gamma-repo",
+        }),
+      );
+      expect(
+        screen.queryByRole("dialog", { name: "新建项目" }),
+      ).not.toBeInTheDocument();
+    });
+
+    // 新项目已加入项目列表（下拉菜单中可见）
+    await user.click(screen.getByRole("button", { name: /acme-api/ }));
+    expect(
+      screen.getByRole("button", { name: "gamma-repo" }),
+    ).toBeInTheDocument();
+  });
+
+  it("点击底部设置渲染 UnifiedSettingsActivity 并透传 runningWindowMode=single、projects 与 activeProject", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    // 选中 redwhisk 会话以锚定项目 1
+    await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
+    await user.click(screen.getByRole("button", { name: "设置" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-unified-settings")).toHaveTextContent(
+        "UnifiedSettings:single",
+      );
+    });
+    expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
+      runningWindowMode: "single",
+      activeProject: expect.objectContaining({ id: 1, name: "redwhisk" }),
+      projects: expect.arrayContaining([
+        expect.objectContaining({ id: 1 }),
+        expect.objectContaining({ id: 2 }),
+      ]),
+    });
+  });
+
+  it("冷启动未锚定项目时点击工作区/Issues/PRs 仅展示项目引导且绝不调用 ensureProjectTerminals，选定后按需挂载", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "工作区" }));
+    expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
+    expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+    expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "PRs" }));
+    expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
+    expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
+
+    // 在引导页选中 redwhisk 后立即挂载 PRs
+    const guideRegion = screen.getByRole("region", {
+      name: "选择一个项目以继续",
+    });
+    await user.click(
+      within(guideRegion).getByRole("button", { name: /redwhisk/ }),
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-pr-panel")).toHaveTextContent(
+        "PRs:1:remote",
+      );
+    });
+
+    // 切到 Issues 挂载 IssuesActivity
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+    expect(screen.getByTestId("mock-issues-activity")).toHaveTextContent(
+      "Issues:1",
+    );
+
+    // 切到工作区默认停在代码视图，不触发终端加载；点击终端才加载
+    await user.click(screen.getByRole("button", { name: "工作区" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+        "Code:1",
+      );
+    });
+    expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "终端" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-terminals-activity")).toHaveTextContent(
+        "Terminals:1",
+      );
+    });
+    expect(ensureProjectTerminalsMock).toHaveBeenCalledWith({ projectId: 1 });
+  });
+
+  it("收到任意项目的 agent-session-list-changed 事件时全局刷新跨项目列表", async () => {
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
+    });
+
+    listAgentSessionsMock.mockResolvedValueOnce({
+      sessions: [
+        makeStandaloneSession({
+          sessionId: 888,
+          projectId: 2,
+          projectName: "acme-api",
+          title: "事件驱动刷新会话",
+        }),
+      ],
+    });
+
+    await act(async () => {
+      emitTauriEvent(AGENT_SESSION_LIST_CHANGED_EVENT, {
+        projectId: 2,
+        sessionId: 888,
+        reason: "turn_started",
+      });
+    });
+
+    await waitFor(() => {
+      expect(listAgentSessionsMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("事件驱动刷新会话")).toBeInTheDocument();
+    });
+  });
+});

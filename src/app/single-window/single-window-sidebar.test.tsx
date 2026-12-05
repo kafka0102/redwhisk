@@ -1,0 +1,368 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "../../shared/i18n/i18n";
+import { getProjectIconColor } from "../../shared/project/project-icon-color";
+import { makeAgentSession } from "../../test/agent-session-fixture";
+import type { ProjectSummary } from "../app";
+import {
+  SingleWindowSidebar,
+  type SingleWindowSidebarProps,
+} from "./single-window-sidebar";
+
+function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
+  return {
+    id: 1,
+    name: "redwhisk",
+    path: "/tmp/redwhisk",
+    worktreeLocation: "repo_sibling",
+    worktreeSetupCommand: "",
+    recentOpenedAt: "Opened just now",
+    status: "available",
+    hasOpenWindow: false,
+    codeWorkspaces: [],
+    ...overrides,
+  };
+}
+
+function renderSidebar(overrides: Partial<SingleWindowSidebarProps> = {}) {
+  const props: SingleWindowSidebarProps = {
+    projects: [
+      makeProject({ id: 1, name: "redwhisk", path: "/tmp/redwhisk" }),
+      makeProject({ id: 2, name: "acme-api", path: "/tmp/acme" }),
+    ],
+    allSessions: [
+      makeAgentSession({
+        sessionId: 101,
+        projectId: 1,
+        projectName: "redwhisk",
+        issueId: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "修复单窗口布局",
+        status: "running",
+        agentProfileName: "Codex",
+      }),
+      makeAgentSession({
+        sessionId: 102,
+        projectId: 2,
+        projectName: "acme-api",
+        issueId: 20,
+        issueTitle: "评审登录流程",
+        issueStatus: "review",
+        status: "running",
+        agentProfileName: "Claude",
+      }),
+      makeAgentSession({
+        sessionId: 103,
+        projectId: 1,
+        projectName: "redwhisk",
+        issueId: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "已完成的构建",
+        status: "closed",
+        agentProfileName: "OpenCode",
+      }),
+    ],
+    projectScope: "all",
+    anchoredProject: null,
+    statusTab: "running",
+    activeView: "sessions",
+    selectedSessionId: null,
+    isDraftActive: false,
+    hasPendingRestart: false,
+    onSelectProjectScope: vi.fn(),
+    onStartDraft: vi.fn(),
+    onSelectStatusTab: vi.fn(),
+    onSelectSession: vi.fn(),
+    onSelectPrimaryView: vi.fn(),
+    onRequestAddProject: vi.fn(),
+    ...overrides,
+  };
+
+  return {
+    ...render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar {...props} />
+      </I18nProvider>,
+    ),
+    props,
+  };
+}
+
+describe("SingleWindowSidebar", () => {
+  it("默认展示 All 触发器、三态 Tab 计数以及底部 4 个纯图标入口（含 Bolt 设置与待重启圆点）", () => {
+    renderSidebar({ hasPendingRestart: true });
+
+    expect(screen.getByRole("button", { name: /^All$/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /运行中/ })).toHaveTextContent("1");
+    expect(screen.getByRole("tab", { name: /Review/ })).toHaveTextContent("1");
+    expect(screen.getByRole("tab", { name: /已完成/ })).toHaveTextContent("1");
+
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    const navButtons = within(nav).getAllByRole("button");
+    expect(navButtons).toHaveLength(4);
+    for (const button of navButtons) {
+      expect(button.textContent?.trim()).toBe("");
+    }
+
+    const settingsBtn = within(nav).getByRole("button", { name: "设置" });
+    expect(settingsBtn).toHaveAttribute("title", "窗口模式变更待重启生效");
+    expect(settingsBtn.querySelector("svg.lucide-bolt")).toBeInTheDocument();
+    expect(
+      settingsBtn.querySelector('[data-testid="settings-pending-restart-dot"]'),
+    ).toBeInTheDocument();
+  });
+
+  it("hasPendingRestart 为 false 时隐藏待重启圆点并恢复默认设置提示", () => {
+    renderSidebar({ hasPendingRestart: false });
+
+    const settingsBtn = screen.getByRole("button", { name: "设置" });
+    expect(settingsBtn).toHaveAttribute("title", "设置");
+    expect(
+      settingsBtn.querySelector('[data-testid="settings-pending-restart-dot"]'),
+    ).toBeNull();
+  });
+
+  it("All 下拉包含全局运行计数、项目色点、添加项目与底部实时搜索过滤及无匹配空态", async () => {
+    const user = userEvent.setup();
+    const { props } = renderSidebar();
+
+    await user.click(screen.getByRole("button", { name: /^All$/i }));
+
+    expect(screen.getByText("1 运行")).toBeInTheDocument();
+    const redwhiskOption = screen.getByRole("button", { name: "redwhisk" });
+    const dot = redwhiskOption.querySelector(".sw-project-dot");
+    expect(dot).toHaveStyle({
+      backgroundColor: getProjectIconColor(props.projects[0]),
+    });
+
+    const searchInput = screen.getByPlaceholderText("搜索项目…");
+    expect(searchInput).toHaveAttribute("data-slot", "input");
+    expect(searchInput).toHaveAttribute("autocapitalize", "none");
+    await user.type(searchInput, "acme");
+    expect(
+      screen.queryByRole("button", { name: "redwhisk" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "acme-api" }),
+    ).toBeInTheDocument();
+
+    await user.clear(searchInput);
+    await user.type(searchInput, "no-such-project");
+    expect(screen.getByText("无匹配项目")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "添加项目…" }));
+    expect(props.onRequestAddProject).toHaveBeenCalledTimes(1);
+  });
+
+  it("选中单项目后触发器展示项目色点与名称，且点击 + 直接进入该项目 Draft", async () => {
+    const user = userEvent.setup();
+    const { props } = renderSidebar({ projectScope: 2 });
+
+    const trigger = screen.getByRole("button", { name: /acme-api/ });
+    expect(trigger.querySelector(".sw-project-dot")).toHaveStyle({
+      backgroundColor: getProjectIconColor(props.projects[1]),
+    });
+
+    await user.click(screen.getByRole("button", { name: "新建 Session" }));
+    expect(props.onStartDraft).toHaveBeenCalledWith(2);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("All 态点击 + 弹出列表在上搜索在下的 Popover，支持搜索、ArrowDown/ArrowUp、Enter 与 Escape", async () => {
+    const user = userEvent.setup();
+    const { props } = renderSidebar({ projectScope: "all" });
+
+    const addButton = screen.getByRole("button", { name: "新建 Session" });
+    await user.click(addButton);
+
+    const listbox = screen.getByRole("listbox", {
+      name: "选择新建会话的项目",
+    });
+    const searchInput = screen.getByPlaceholderText("搜索项目…");
+    expect(searchInput).toHaveAttribute("data-slot", "input");
+    expect(searchInput).toHaveAttribute("autocapitalize", "none");
+    expect(
+      Boolean(
+        listbox.compareDocumentPosition(searchInput) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+
+    const options = within(listbox).getAllByRole("option");
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+
+    await user.keyboard("{ArrowDown}");
+    expect(options[1]).toHaveAttribute("aria-selected", "true");
+
+    await user.keyboard("{ArrowUp}");
+    expect(options[0]).toHaveAttribute("aria-selected", "true");
+
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(props.onStartDraft).toHaveBeenCalledWith(2);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    await user.click(addButton);
+    const reopenedSearch = screen.getByPlaceholderText("搜索项目…");
+    await user.type(reopenedSearch, "red");
+    expect(
+      within(screen.getByRole("listbox")).getAllByRole("option"),
+    ).toHaveLength(1);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("All 态 + Popover 搜索框处于 IME 组合态时按 Enter 不触发新建会话", async () => {
+    const user = userEvent.setup();
+    const { props } = renderSidebar({ projectScope: "all" });
+
+    await user.click(screen.getByRole("button", { name: "新建 Session" }));
+    const searchInput = screen.getByPlaceholderText("搜索项目…");
+
+    fireEvent.keyDown(searchInput, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(searchInput, {
+      key: "Enter",
+      keyCode: 229,
+      isComposing: false,
+    });
+    fireEvent.keyDown(searchInput, { key: "Process", isComposing: false });
+    fireEvent.keyDown(searchInput, { key: "Unidentified", isComposing: false });
+
+    expect(props.onStartDraft).not.toHaveBeenCalled();
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+  });
+
+  it("All 态项目列表为空时 + Popover 展示空提示与添加项目入口", async () => {
+    const user = userEvent.setup();
+    const { props } = renderSidebar({ projects: [], allSessions: [] });
+
+    await user.click(screen.getByRole("button", { name: "新建 Session" }));
+    expect(screen.getByText("暂无可用项目")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "添加项目…" }));
+    expect(props.onRequestAddProject).toHaveBeenCalledTimes(1);
+  });
+
+  it("All 态行内显示项目色点与短名，单项目态隐藏行内项目名，Draft 态不激活任何行", async () => {
+    const user = userEvent.setup();
+    const { props, rerender } = renderSidebar({
+      projectScope: "all",
+      selectedSessionId: 101,
+      isDraftActive: false,
+    });
+
+    const sessionRowBtn = screen.getByRole("button", {
+      name: /修复单窗口布局/,
+    });
+    expect(sessionRowBtn).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(sessionRowBtn).getByTestId("session-project-chip"),
+    ).toHaveTextContent("redwhisk");
+
+    await user.click(screen.getByRole("tab", { name: /Review/ }));
+    expect(props.onSelectStatusTab).toHaveBeenCalledWith("review");
+
+    await user.click(sessionRowBtn);
+    expect(props.onSelectSession).toHaveBeenCalledWith(props.allSessions[0]);
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          projectScope={1}
+          selectedSessionId={101}
+          isDraftActive={true}
+        />
+      </I18nProvider>,
+    );
+
+    const singleProjectRow = screen.getByRole("button", {
+      name: /修复单窗口布局/,
+    });
+    expect(singleProjectRow).toHaveAttribute("aria-pressed", "false");
+    expect(
+      within(singleProjectRow).queryByTestId("session-project-chip"),
+    ).toBeNull();
+
+    // 复合布尔门控隔离反例：activeView="settings" 且 isDraftActive=false、selectedSessionId 命中某行时仍为 false
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          activeView="settings"
+          isDraftActive={false}
+          selectedSessionId={101}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByRole("button", { name: /修复单窗口布局/ }),
+    ).toHaveAttribute("aria-pressed", "false");
+
+    // 复合布尔门控隔离反例：activeView="sessions" 且 isDraftActive=false、selectedSessionId 与行不一致时为 false
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          activeView="sessions"
+          isDraftActive={false}
+          selectedSessionId={999}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByRole("button", { name: /修复单窗口布局/ }),
+    ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("工作区 tooltip 随 All 态锚定项目动态变化，且侧边栏分隔条支持键盘调宽夹紧", () => {
+    const anchored = makeProject({ id: 1, name: "redwhisk" });
+    const { props, rerender } = renderSidebar({
+      projectScope: "all",
+      anchoredProject: anchored,
+    });
+
+    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
+      "title",
+      "工作区 · redwhisk",
+    );
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          projectScope="all"
+          anchoredProject={null}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
+      "title",
+      "工作区",
+    );
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          projectScope={1}
+          anchoredProject={anchored}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
+      "title",
+      "工作区",
+    );
+
+    const separator = screen.getByRole("separator", { name: "调整侧边栏宽度" });
+    expect(separator).toHaveAttribute("aria-valuenow", "260");
+    fireEvent.keyDown(separator, { key: "ArrowRight" });
+    expect(separator).toHaveAttribute("aria-valuenow", "276");
+    fireEvent.keyDown(separator, { key: "ArrowLeft" });
+    expect(separator).toHaveAttribute("aria-valuenow", "260");
+  });
+});

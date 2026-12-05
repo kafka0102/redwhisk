@@ -1,0 +1,183 @@
+import { lazy, Suspense, type ReactElement } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Toaster } from "../../components/ui/sonner";
+import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
+import { SingleWindowSessionsPane } from "../../features/agents/single-window/single-window-sessions-pane";
+import { IssueCompletionPrompts } from "../../features/issues/issue-completion/issue-completion-prompts";
+import { CreateProjectDialog } from "../../features/project/create-project-dialog";
+import { useI18n } from "../../shared/i18n/i18n";
+import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
+import { useWindowMode } from "../../shared/window-mode/use-window-mode";
+import { SingleWindowSidebar } from "./single-window-sidebar";
+import { SingleWindowTransitionalViews } from "./single-window-transitional-views";
+import { useSingleWindowWorkbench } from "./use-single-window-workbench";
+import "./single-window-workbench.css";
+
+const UnifiedSettingsActivity = lazy(async () => {
+  const module =
+    await import("../../features/settings/unified-settings-activity");
+  return { default: module.UnifiedSettingsActivity };
+});
+
+export function SingleWindowWorkbenchApp(): ReactElement {
+  const { messages, t } = useI18n();
+  const { hasPendingRestart } = useWindowMode();
+  const workbench = useSingleWindowWorkbench();
+
+  const isDraftActive =
+    workbench.activeView === "sessions" && workbench.draftProject !== null;
+  const isSessionsPaneVisible =
+    workbench.activeView === "sessions" && !isDraftActive;
+  const shouldKeepSessionsPaneMounted =
+    isSessionsPaneVisible || workbench.selectedSession !== null;
+
+  const loadingFallback = (
+    <p className="activity-surface__loading" role="status">
+      {messages.settings.loading}
+    </p>
+  );
+
+  return (
+    <div
+      className="sw-workbench"
+      aria-label={t("singleWindow.workbenchAriaLabel")}
+    >
+      <SingleWindowSidebar
+        projects={workbench.projects}
+        allSessions={workbench.allSessions}
+        projectScope={workbench.projectScope}
+        anchoredProject={workbench.anchoredProject}
+        statusTab={workbench.statusTab}
+        activeView={workbench.activeView}
+        selectedSessionId={workbench.selectedSessionId}
+        isDraftActive={isDraftActive}
+        hasPendingRestart={hasPendingRestart}
+        onSelectProjectScope={workbench.handleSelectProjectScope}
+        onStartDraft={workbench.handleStartDraft}
+        onSelectStatusTab={workbench.setStatusTab}
+        onSelectSession={workbench.handleSelectSession}
+        onSelectPrimaryView={workbench.handleSelectPrimaryView}
+        onRequestAddProject={() => {
+          void workbench.handleRequestAddProject();
+        }}
+      />
+
+      <main className="sw-main">
+        {workbench.noticeError ? (
+          <div className="sw-notice-bar" role="alert">
+            <span>{workbench.noticeError}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={workbench.dismissNoticeError}
+            >
+              {t("singleWindow.dismissNotice")}
+            </Button>
+          </div>
+        ) : null}
+
+        <div className="sw-main-content">
+          {isDraftActive && workbench.draftProject ? (
+            <SingleWindowDraftView
+              key={workbench.draftProject.id}
+              project={workbench.draftProject}
+              onSessionCreated={workbench.handleDraftSessionCreated}
+              onOpenSettings={() => {
+                workbench.openSettingsSection("agents");
+              }}
+            />
+          ) : null}
+
+          {shouldKeepSessionsPaneMounted ? (
+            <div
+              className="activity-keep-alive-host"
+              hidden={!isSessionsPaneVisible}
+            >
+              <SingleWindowSessionsPane
+                allSessions={workbench.allSessions}
+                setAllSessions={workbench.setAllSessions}
+                selectedSession={workbench.selectedSession}
+                isActivityVisible={isSessionsPaneVisible}
+                refreshSessions={workbench.refreshSessions}
+                onSelectSession={workbench.setSelectedSessionId}
+                onOpenIssue={workbench.handleOpenIssueFromSession}
+                renderCompletionPrompts={(promptProps) => (
+                  <IssueCompletionPrompts
+                    dirty={promptProps.dirty}
+                    closeout={promptProps.closeout}
+                    onDirtyDecision={promptProps.onDirtyDecision}
+                    onCloseoutDecision={promptProps.onCloseoutDecision}
+                  />
+                )}
+              />
+            </div>
+          ) : null}
+
+          {workbench.activeView === "issues" ||
+          workbench.activeView === "prs" ||
+          workbench.activeView === "workspace" ? (
+            <SingleWindowTransitionalViews
+              activeView={workbench.activeView}
+              projects={workbench.projects}
+              anchoredProject={workbench.anchoredProject}
+              requestedIssue={workbench.requestedIssue}
+              workspaceTab={workbench.workspaceTab}
+              projectTerminalsStateByProjectId={
+                workbench.projectTerminalsStateByProjectId
+              }
+              onAnchorProject={workbench.handleAnchorProject}
+              onRequestAddProject={() => {
+                void workbench.handleRequestAddProject();
+              }}
+              onOpenAgentSession={(sessionId) => {
+                void workbench.openSessionById(sessionId);
+              }}
+              onOpenIssue={workbench.handleOpenIssueDirect}
+              onOpenProjectSettingsLabels={() => {
+                workbench.openSettingsSection("labels");
+              }}
+              onOpenProjectSettings={() => {
+                workbench.openSettingsSection("project-issues");
+              }}
+              onWorkspaceTabChange={workbench.setWorkspaceTab}
+              onProjectTerminalsStateChange={
+                workbench.handleProjectTerminalsStateChange
+              }
+            />
+          ) : null}
+
+          {workbench.activeView === "settings" ? (
+            <Suspense fallback={loadingFallback}>
+              <UnifiedSettingsActivity
+                activeSection={workbench.activeSettingsSection}
+                onSectionChange={workbench.setActiveSettingsSection}
+                projects={workbench.projects}
+                activeProject={workbench.anchoredProject}
+                runningWindowMode="single"
+                onProjectUpdated={workbench.handleProjectUpdated}
+              />
+            </Suspense>
+          ) : null}
+        </div>
+      </main>
+
+      <Toaster />
+      <Toaster
+        id={PAGE_CENTER_TOASTER_ID}
+        className="toaster toaster--center"
+        position="top-center"
+      />
+
+      {workbench.createProjectDraft ? (
+        <CreateProjectDialog
+          key={workbench.createProjectDraft.repoPath}
+          initialDraft={workbench.createProjectDraft}
+          onClose={() => workbench.setCreateProjectDraft(null)}
+          onCreate={workbench.handleCreateProjectConfirmed}
+        />
+      ) : null}
+    </div>
+  );
+}
