@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 待开始 |
+| 状态 | 可开始 |
 | 依赖 | [任务 2](./task-02-single-window-shell-and-session-list.md)、[任务 3](./task-03-session-topbar-and-subagent-tabs.md) |
 | 直接后续 | [任务 5](./task-05-storage-cleanup-and-stream-enhancements.md) |
 | 最近更新 | 2026-12-05 |
@@ -29,10 +29,17 @@
 - **任务 2 已落地基线（已验证并提交：`0e91b2e1`、`60b0df45`、`bd88e39c`、`39637f3c`）**：
   - **单窗口过渡视图与壳状态传递**：
     - 过渡视图组件 [`src/app/single-window/single-window-transitional-views.tsx`](../../../../src/app/single-window/single-window-transitional-views.tsx) 当前承接 `activeView` 为 `"issues" | "prs" | "workspace"` 时的可运行过渡（含单项目 `IssuesActivity`、独立 `ChangeRequestPanel` 与 `CodeActivity` / `ChangesActivity` / `ProjectTerminalsActivity` 懒加载切换）。
-    - 状态编排 [`src/app/single-window/use-single-window-workbench.ts`](../../../../src/app/single-window/use-single-window-workbench.ts) 内部维护 `anchoredProjectId` / `draftSession`，对外返回并由主壳 [`src/app/single-window/single-window-workbench-app.tsx`](../../../../src/app/single-window/single-window-workbench-app.tsx) 向 `SingleWindowSidebar` / `SingleWindowTransitionalViews` / `UnifiedSettingsActivity` 透传派生后的 `anchoredProject: ProjectSummary | null`（`SingleWindowTransitionalViews` 内部再经 `anchoredProject?.id ?? null` 取得当前锚定项目 id），并同步提供 `projectScope`、`activeView`、`workspaceTab`、`requestedIssue`、`projectTerminalsStateByProjectId` 与 `openSettingsSection` 状态传递；切到某单项目、打开某 Session 或从过渡页选项目时均会更新 `anchoredProjectId`。
+    - 状态编排 [`src/app/single-window/use-single-window-workbench.ts`](../../../../src/app/single-window/use-single-window-workbench.ts)（当前 **491 行**，接近 500 行上限，任务 4 新增编排逻辑须拆出独立 hook）内部维护 `anchoredProjectId` / `draftSession`，对外返回并由主壳 [`src/app/single-window/single-window-workbench-app.tsx`](../../../../src/app/single-window/single-window-workbench-app.tsx) 向 `SingleWindowSidebar` / `SingleWindowTransitionalViews` / `UnifiedSettingsActivity` 透传派生后的 `anchoredProject: ProjectSummary | null`（`SingleWindowTransitionalViews` 内部再经 `anchoredProject?.id ?? null` 取得当前锚定项目 id），并同步提供 `projectScope`、`activeView`、`workspaceTab`、`requestedIssue`、`projectTerminalsStateByProjectId` 与 `openSettingsSection` 状态传递；切到某单项目、打开某 Session 或从过渡页选项目时均会更新 `anchoredProjectId`。
     - **冷启动未选项目保护已占位**：当 `anchoredProjectId === null` 时，进入 `issues` / `prs` / `workspace` 过渡视图仅展示项目选择引导列表，**不会挂载 `ProjectTerminalsActivity` 也不会触发 `ensureProjectTerminals`**；任务 4 在深化工作区三合一与 `All` 全局 Issues/PRs 时须延续该冷启动按需加载约束。
   - **跨项目后端查询对照参考**：
     - [`src-tauri/src/features/agent_session/cross_project_list.rs`](../../../../src-tauri/src/features/agent_session/cross_project_list.rs) 已落地 `list_agent_sessions(project_id: Option<i64>)` 跨项目聚合查询（`Some(id)` 保持单项目原行为与错误语义，`None` 聚合全部未移除项目并补充 `projectName`；前端项目色点统一复用 [`src/shared/project/project-icon-color.ts`](../../../../src/shared/project/project-icon-color.ts) 的 `getProjectIconColor`，不冗余存色），任务 4 扩展 `list_issues` 与 `list_change_requests` 时可直接对照该契约与拆分模式。
+- **任务 3 已落地基线（已验证并提交：`3002733f`、`63cb7a68`、`2e71fd4c`、`bf50f661`）**：
+  - **单窗口 Session 单行顶栏与双入口改名**：
+    - [`SingleWindowSessionsPane`](../../../../src/features/agents/single-window/single-window-sessions-pane.tsx) 已启用 `AgentsSessionPane` 的 `layoutMode="single-row"`，移除 `.agents-session-toolbar` 标题行，将 `SessionDisplayModeSwitch`（`ArrowLeftRight` + 运行中确认弹窗）与 [`SessionTopbarActions`](../../../../src/features/agents/session-pane/session-topbar-actions.tsx)（生命周期拆分按钮 / 独立 Session `⋯` + [`StandaloneSessionRenameDialog`](../../../../src/features/agents/session-pane/standalone-session-rename-dialog.tsx) / `PanelRight` 抽屉开关）融合进 [`SessionWorkspaceTabs`](../../../../src/features/agents/session-workspace/session-workspace-tabs.tsx) 的 40px 单行顶栏（`singleRowTopbar` + `rightActions`）。
+    - [`SingleWindowSidebar`](../../../../src/app/single-window/single-window-sidebar.tsx) 接受可选 `onRenameSession?: (sessionId: number, title: string) => Promise<void>`，通过 [`SingleWindowSidebarSessionRow`](../../../../src/app/single-window/single-window-sidebar-session-row.tsx) 与 [`SidebarSessionTitleEditor`](../../../../src/app/single-window/single-window-sidebar-session-edit.tsx)（配合 [`useSingleWindowSessionRename`](../../../../src/app/single-window/use-single-window-session-rename.ts)）为独立 Session（`issueId === null`）提供双击/右键内联改名。
+  - **Session 工具与 Subagent 标签状态来源（供工作区「Session 终端」读取参考）**：
+    - 各 Session 打开的临时/原始会话终端仍由 [`useSessionToolTabs`](../../../../src/features/agents/use-session-tool-tabs.ts) 的 `terminalPanelStateBySessionId` 维护（模块级 store `terminalPanelStateBySessionIdStore` 保活）；`SessionWorkspaceTabKind` 已扩展 `SessionWorkspaceSubagentTabKind`（`` `subagent:${string}` ``），由 [`useSessionWorkspaceCache`](../../../../src/features/agents/session-workspace/use-session-workspace-cache.ts) 的 `openSubagentIds`、`openSubagentTabForSession`、`closeWorkspaceTabForSession` 与 [`useSessionSubagentsState`](../../../../src/features/agents/session-pane/use-session-subagents-state.ts) 协同管理。
+    - 多窗口与单窗口统一走 `JsonSessionWorkspaceHost`（[`session-workspace-pane.tsx`](../../../../src/features/agents/session-pane/session-workspace-pane.tsx)）单订阅与 [`SessionSidePanel`](../../../../src/features/agents/session-side-panel/session-side-panel.tsx) 按需显隐 `Subagent` Tab（[`session-subagent-panel.tsx`](../../../../src/features/agents/session-side-panel/session-subagent-panel.tsx)），均无新增跨 feature 依赖。
 
 核心源码参考：
 

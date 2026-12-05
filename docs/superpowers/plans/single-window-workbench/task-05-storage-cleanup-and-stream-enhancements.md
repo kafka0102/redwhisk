@@ -28,6 +28,15 @@
 
 > 开工前务必先读任务 3、任务 4 的「完成记录」与「计划校准」以及调研报告 [2026-12-05-t3code-capabilities-and-single-window-redesign-research.md](../../../survey/2026-12-05-t3code-capabilities-and-single-window-redesign-research.md) 第三、四、六章。
 
+- **任务 3 已落地基线（已验证并提交：`3002733f`、`63cb7a68`、`2e71fd4c`、`bf50f661`）**：
+  - **主会话纯净流与单订阅模型**：
+    - [`AgentSessionView`](../../../../src/features/agents/session-pane/agent-session-view.tsx) 已拆为 `ConnectedAgentSessionView` 与 `AgentSessionViewInner`，支持可选 `stream?: { state: MessageStreamState; dispatch: Dispatch<MessageStreamAction> }`（省略时自调 `useAgentMessageStream`，传入时复用外部流避免双订阅）；主会话固定调用 `projectMessageStream(state, "main", effectiveTurnStatus === "running")` 过滤条目，旧 Composer `outputSource` 下拉已彻底移除。
+    - 非完成态 JSON 会话在 [`SessionWorkspacePane`](../../../../src/features/agents/session-pane/session-workspace-pane.tsx) 经 `JsonSessionWorkspaceHost` 单次订阅 `useAgentMessageStream`，同时向主会话 `AgentSessionView` 与中区独立 Subagent Tab（[`SessionSubagentTabView`](../../../../src/features/agents/session-workspace/session-subagent-tab-view.tsx)）供给同一个 `MessageStreamState`、`useExpandTimelineEntry` 与 `SessionFileLinks`。任务 5 增强 [`AgentMessageStreamView`](../../../../src/features/agents/message-stream/agent-message-stream.tsx)、[`AgentMessageCards`](../../../../src/features/agents/message-stream/agent-message-cards.tsx) 与 [`AgentMarkdown`](../../../../src/features/agents/message-stream/agent-markdown.tsx) 时，主会话与 Subagent 独立 Tab 会共同继承全部渲染增强。
+  - **消息流卡片分块与 WorkLog 边界（重要）**：
+    - 普通工具卡片已从 [`agent-message-cards.tsx`](../../../../src/features/agents/message-stream/agent-message-cards.tsx) 拆出至 [`tool-call-card.tsx`](../../../../src/features/agents/message-stream/tool-call-card.tsx)；连续的 `collab_agent` / `sub_agent` 条目由 [`groupMainStreamSubagentBlocks`](../../../../src/features/agents/message-stream/subagent-activity-rows.ts) 聚合成 [`SubagentActivityGroupCard`](../../../../src/features/agents/message-stream/subagent-activity-card.tsx)（按 [`sortSubagents`](../../../../src/features/agents/message-stream/subagent-roster.ts) 排序、点击打开中区 `subagent:<id>` Tab）。
+    - 任务 5 实现同轮连续工具调用 WorkLog 折叠聚合时，**必须保留 `collab_agent` / `sub_agent` 经 `groupMainStreamSubagentBlocks` 聚合成可点击 Subagent 卡片的边界，不得将 `collab_agent` / `sub_agent` 吞并进普通 WorkLog 折叠组**，同时保持 `logOffset` 字节偏移回读与 `useExpandTimelineEntry` 兼容。
+    - [`message-stream-reducer.ts`](../../../../src/features/agents/message-stream/message-stream-reducer.ts) 当前为 **982 行**（白名单上限 988 行，距硬上限仅差 6 行），任务 5 若需改 reducer 必须先拆分。
+
 核心源码参考：
 
 - Session 存储与删除清理：
