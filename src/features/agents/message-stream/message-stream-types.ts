@@ -14,6 +14,16 @@ import type {
 /** 轮次运行状态。 */
 export type TurnStatus = "idle" | "running" | "failed" | "canceled";
 
+/** 子智能体展示状态。 */
+export type SubagentStatus =
+  | "running"
+  | "waiting"
+  | "queued"
+  | "completed"
+  | "failed"
+  | "stopped"
+  | "ended";
+
 /** 从日志重建的一条子智能体。prompt 为空时界面用「子智能体 N」。 */
 export interface SubagentRosterEntry {
   id: string;
@@ -24,6 +34,13 @@ export interface SubagentRosterEntry {
    * 只从输出里推断出来的子智能体没有这个标记，仍跟着用户 Turn 走。
    */
   live?: boolean;
+  title?: string | null;
+  status?: SubagentStatus;
+  latestSummary?: string | null;
+  lastActivityOrder?: number;
+  endedOrder?: number;
+  startedAtMs?: number | null;
+  endedAtMs?: number | null;
 }
 
 /**

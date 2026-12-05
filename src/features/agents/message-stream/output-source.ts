@@ -6,6 +6,7 @@ import type {
   MessageStreamEntry,
   MessageStreamState,
   SubagentRosterEntry,
+  SubagentStatus,
   TurnStatus,
 } from "./message-stream-types";
 
@@ -48,14 +49,91 @@ export function outputSourceId(item: AgentTimelineItem): string | null {
   return id ? id : null;
 }
 
+export interface FoldSubagentRosterContext {
+  order?: number;
+  timestampMs?: number | null;
+}
+
+export function nextSubagentOrder(
+  roster: readonly SubagentRosterEntry[],
+  seq = 0,
+): number {
+  let maxOrder = 0;
+  for (const entry of roster) {
+    if (entry.lastActivityOrder != null && entry.lastActivityOrder > maxOrder) {
+      maxOrder = entry.lastActivityOrder;
+    }
+    if (entry.endedOrder != null && entry.endedOrder > maxOrder) {
+      maxOrder = entry.endedOrder;
+    }
+  }
+  const candidate = Number.isFinite(seq) ? seq : 0;
+  return Math.max(candidate, maxOrder + 1);
+}
+
 export function foldSubagentRoster(
   roster: SubagentRosterEntry[],
   item: AgentTimelineItem,
+  context?: FoldSubagentRosterContext,
 ): SubagentRosterEntry[] {
+  const order =
+    context?.order != null && Number.isFinite(context.order)
+      ? context.order
+      : undefined;
+  const timestampMs =
+    context?.timestampMs != null &&
+    Number.isFinite(context.timestampMs) &&
+    context.timestampMs > 0
+      ? context.timestampMs
+      : undefined;
   let next = roster;
   if (item.type === "tool_call" && item.detail.type === "collab_agent") {
+    const terminalStatus: SubagentStatus | undefined =
+      item.status === "failed"
+        ? "failed"
+        : item.status === "canceled"
+          ? "stopped"
+          : undefined;
     for (const id of item.detail.receiverThreadIds) {
-      next = upsertSubagent(next, id, { prompt: item.detail.prompt });
+      const existing = next.find((entry) => entry.id === id.trim());
+      next = upsertSubagent(next, id, {
+        prompt: item.detail.prompt,
+        lastActivityOrder: order,
+        startedAtMs: timestampMs,
+        ...(terminalStatus && existing?.ended !== true
+          ? {
+              ended: true,
+              status: terminalStatus,
+              endedOrder: order,
+              endedAtMs: timestampMs,
+            }
+          : {}),
+      });
+    }
+  }
+  if (item.type === "tool_call" && item.detail.type === "sub_agent") {
+    const childSessionId = item.detail.childSessionId?.trim();
+    if (childSessionId) {
+      const terminalStatus: SubagentStatus | undefined =
+        item.status === "failed"
+          ? "failed"
+          : item.status === "canceled"
+            ? "stopped"
+            : undefined;
+      const existing = next.find((entry) => entry.id === childSessionId);
+      next = upsertSubagent(next, childSessionId, {
+        title: item.name,
+        lastActivityOrder: order,
+        startedAtMs: timestampMs,
+        ...(terminalStatus && existing?.ended !== true
+          ? {
+              ended: true,
+              status: terminalStatus,
+              endedOrder: order,
+              endedAtMs: timestampMs,
+            }
+          : {}),
+      });
     }
   }
   if (item.type === "subagent_roster") {
@@ -63,11 +141,20 @@ export function foldSubagentRoster(
     return upsertSubagent(next, item.subagentId, {
       ended,
       live: !ended,
+      status: ended ? "ended" : "running",
+      lastActivityOrder: order,
+      ...(ended
+        ? { endedOrder: order, endedAtMs: timestampMs }
+        : { startedAtMs: timestampMs }),
     });
   }
   const source = outputSourceId(item);
   if (source) {
-    next = upsertSubagent(next, source, {});
+    next = upsertSubagent(next, source, {
+      latestSummary: summarizeSubagentItem(item),
+      lastActivityOrder: order,
+      startedAtMs: timestampMs,
+    });
   }
   return next;
 }
@@ -199,28 +286,91 @@ function subagentOptionName(
   return prior === 0 ? prompt : `${prompt} ${prior + 1}`;
 }
 
+interface SubagentPatch {
+  prompt?: string;
+  title?: string;
+  ended?: boolean;
+  live?: boolean;
+  status?: SubagentStatus;
+  latestSummary?: string | null;
+  lastActivityOrder?: number;
+  endedOrder?: number;
+  startedAtMs?: number;
+  endedAtMs?: number;
+}
+
+function summarizeSubagentItem(item: AgentTimelineItem): string | null {
+  if (item.type === "assistant_message" || item.type === "reasoning") {
+    for (const line of item.text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed.length > 0) {
+        return trimmed;
+      }
+    }
+    return null;
+  }
+  if (item.type === "tool_call") {
+    const name = item.name.trim();
+    const detail = item.detail;
+    let hint = "";
+    if (detail.type === "shell") {
+      hint = detail.command.trim().split(/\r?\n/)[0]?.trim() ?? "";
+    } else if (
+      detail.type === "read" ||
+      detail.type === "edit" ||
+      detail.type === "write"
+    ) {
+      hint = detail.path.trim();
+    } else if (detail.type === "search") {
+      hint = detail.query.trim();
+    }
+    if (name && hint) {
+      return `${name}: ${hint}`;
+    }
+    return name || hint || null;
+  }
+  return null;
+}
+
 function upsertSubagent(
   roster: readonly SubagentRosterEntry[],
   id: string,
-  patch: { prompt?: string; ended?: boolean; live?: boolean },
+  patch: SubagentPatch,
 ): SubagentRosterEntry[] {
   const trimmed = id.trim();
   if (!trimmed) {
     return [...roster];
   }
   const prompt = patch.prompt?.trim() ? patch.prompt.trim() : null;
+  const patchTitle = patch.title?.trim() ? patch.title.trim() : undefined;
+  const patchSummary = patch.latestSummary?.trim()
+    ? patch.latestSummary.trim()
+    : undefined;
   const index = roster.findIndex((entry) => entry.id === trimmed);
   if (index < 0) {
     const ended = patch.ended ?? false;
-    return [
-      ...roster,
-      {
-        id: trimmed,
-        prompt,
-        ended,
-        live: ended ? false : patch.live === true,
-      },
-    ];
+    const entry: SubagentRosterEntry = {
+      id: trimmed,
+      prompt,
+      ended,
+      live: ended ? false : patch.live === true,
+      ...(patchTitle !== undefined ? { title: patchTitle } : {}),
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patchSummary !== undefined ? { latestSummary: patchSummary } : {}),
+      ...(patch.lastActivityOrder !== undefined
+        ? { lastActivityOrder: patch.lastActivityOrder }
+        : {}),
+      ...(ended && patch.endedOrder !== undefined
+        ? { endedOrder: patch.endedOrder }
+        : {}),
+      ...(patch.startedAtMs !== undefined
+        ? { startedAtMs: patch.startedAtMs }
+        : {}),
+      ...(ended && patch.endedAtMs !== undefined
+        ? { endedAtMs: patch.endedAtMs }
+        : {}),
+    };
+    return [...roster, entry];
   }
   const current = roster[index];
   const nextPrompt = current.prompt ?? prompt;
@@ -230,10 +380,44 @@ function upsertSubagent(
     : patch.live !== undefined
       ? patch.live
       : current.live === true;
+  const nextTitle = patchTitle ?? current.title;
+  const nextStatus =
+    patch.status !== undefined
+      ? patch.status
+      : !nextEnded && current.ended
+        ? "running"
+        : current.status;
+  const nextSummary = patchSummary ?? current.latestSummary;
+  const nextLastActivityOrder =
+    patch.lastActivityOrder !== undefined
+      ? Math.max(
+          current.lastActivityOrder ?? Number.NEGATIVE_INFINITY,
+          patch.lastActivityOrder,
+        )
+      : current.lastActivityOrder;
+  const nextEndedOrder = !nextEnded
+    ? undefined
+    : patch.endedOrder !== undefined
+      ? patch.endedOrder
+      : current.endedOrder;
+  const nextStartedAtMs = current.startedAtMs ?? patch.startedAtMs;
+  const nextEndedAtMs = !nextEnded
+    ? undefined
+    : patch.endedAtMs !== undefined
+      ? patch.endedAtMs
+      : current.endedAtMs;
+
   if (
     nextPrompt === current.prompt &&
     nextEnded === current.ended &&
-    nextLive === (current.live === true)
+    nextLive === (current.live === true) &&
+    nextTitle === current.title &&
+    nextStatus === current.status &&
+    nextSummary === current.latestSummary &&
+    nextLastActivityOrder === current.lastActivityOrder &&
+    nextEndedOrder === current.endedOrder &&
+    nextStartedAtMs === current.startedAtMs &&
+    nextEndedAtMs === current.endedAtMs
   ) {
     return [...roster];
   }
@@ -243,6 +427,15 @@ function upsertSubagent(
     prompt: nextPrompt,
     ended: nextEnded,
     live: nextLive,
+    ...(nextTitle !== undefined ? { title: nextTitle } : {}),
+    ...(nextStatus !== undefined ? { status: nextStatus } : {}),
+    ...(nextSummary !== undefined ? { latestSummary: nextSummary } : {}),
+    ...(nextLastActivityOrder !== undefined
+      ? { lastActivityOrder: nextLastActivityOrder }
+      : {}),
+    ...(nextEndedOrder !== undefined ? { endedOrder: nextEndedOrder } : {}),
+    ...(nextStartedAtMs !== undefined ? { startedAtMs: nextStartedAtMs } : {}),
+    ...(nextEndedAtMs !== undefined ? { endedAtMs: nextEndedAtMs } : {}),
   };
   return copy;
 }

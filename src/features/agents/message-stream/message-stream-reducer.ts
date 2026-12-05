@@ -29,7 +29,11 @@ import {
 } from "./message-stream-fold";
 import { mergeToolCallDetail } from "./message-stream-tool-detail";
 import { isEmptyToolCall } from "./message-stream-tool-call-empty";
-import { closeEndedCollabLaunches, foldSubagentRoster } from "./output-source";
+import {
+  closeEndedCollabLaunches,
+  foldSubagentRoster,
+  nextSubagentOrder,
+} from "./output-source";
 import {
   claimsUnclaimedUserEcho,
   nextUnclaimedUserEchoId,
@@ -153,7 +157,7 @@ export function messageStreamReducer(
         subagents: SubagentRosterEntry[];
         turnId: string | null;
       }>(
-        (current, rawItem) => {
+        (current, rawItem, index) => {
           const historyItem = asHistoryItem(rawItem);
           const item = historyItem.item;
           const markedTurn = historyItem.turnId ?? null;
@@ -170,7 +174,9 @@ export function messageStreamReducer(
               : applyTimelineItem(withBoundary, item, historyItem.logOffset);
           return {
             entries: closeEndedCollabLaunches(entries, item),
-            subagents: foldSubagentRoster(current.subagents, item),
+            subagents: foldSubagentRoster(current.subagents, item, {
+              order: index + 1,
+            }),
             turnId,
           };
         },
@@ -372,7 +378,9 @@ function applyEvent(
           status: "ended",
         };
         entries = closeEndedCollabLaunches(entries, item);
-        subagents = foldSubagentRoster(subagents, item);
+        subagents = foldSubagentRoster(subagents, item, {
+          order: nextSubagentOrder(subagents),
+        });
       }
       return {
         ...state,
@@ -384,7 +392,10 @@ function applyEvent(
     }
 
     case "timeline": {
-      const subagents = foldSubagentRoster(state.subagents, event.item);
+      const subagents = foldSubagentRoster(state.subagents, event.item, {
+        order: nextSubagentOrder(state.subagents, event.seq),
+        timestampMs: event.timestamp > 0 ? event.timestamp : null,
+      });
       // 收到「有产出」事件说明 turn 实际仍在跑。若此前被 spurious turn_completed
       // 误置异常中断态（含子代理被取消留下的 subagentInterrupted 横幅），恢复
       // running 并清红条，避免活动进行中却挂着「异常中断 / 工作流可能已暂停」。
