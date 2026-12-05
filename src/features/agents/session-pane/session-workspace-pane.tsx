@@ -55,6 +55,8 @@ export interface SessionWorkspaceEntry {
 
 interface SessionWorkspacePaneProps {
   isCurrent: boolean;
+  singleRowTopbar?: boolean;
+  topbarRightActions?: ReactNode;
   onCloseWorkspaceTab: (
     sessionId: number,
     tab: Exclude<SessionWorkspaceTabKind, "session">,
@@ -82,6 +84,8 @@ interface SessionWorkspacePaneProps {
  */
 export const SessionWorkspacePane = memo(function SessionWorkspacePane({
   isCurrent,
+  singleRowTopbar = false,
+  topbarRightActions,
   onCloseWorkspaceTab,
   onCreateBrowserTab,
   onCreateTerminalTab,
@@ -107,6 +111,8 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
     return (
       <JsonSessionWorkspaceHost
         isCurrent={isCurrent}
+        singleRowTopbar={singleRowTopbar}
+        topbarRightActions={topbarRightActions}
         onAcknowledgeSessionAttention={onAcknowledgeSessionAttention}
         onCloseWorkspaceTab={onCloseWorkspaceTab}
         onCreateBrowserTab={onCreateBrowserTab}
@@ -156,12 +162,14 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
         changeTab={workspace.changeTab}
         fileTab={workspace.fileTab}
         projectId={projectId}
+        rightActions={topbarRightActions}
         sessionAgentType={workspace.agentType}
         sessionContent={sessionContent}
         sessionDisplayMode={workspace.displayMode}
         sessionId={workspace.sessionId}
         sessionIssueStatus={workspace.issueStatus}
         sessionStatus={workspace.sessionStatus}
+        singleRowTopbar={singleRowTopbar}
         subagentTabs={[]}
         toolTabs={workspace.toolTabs}
         workspacePath={workspace.workspacePath}
@@ -176,6 +184,8 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
 
 function JsonSessionWorkspaceHost({
   isCurrent,
+  singleRowTopbar = false,
+  topbarRightActions,
   onAcknowledgeSessionAttention,
   onCloseWorkspaceTab,
   onCreateBrowserTab,
@@ -343,12 +353,14 @@ function JsonSessionWorkspaceHost({
         changeTab={workspace.changeTab}
         fileTab={workspace.fileTab}
         projectId={projectId}
+        rightActions={topbarRightActions}
         sessionAgentType={workspace.agentType}
         sessionContent={sessionContent}
         sessionDisplayMode={workspace.displayMode}
         sessionId={workspace.sessionId}
         sessionIssueStatus={workspace.issueStatus}
         sessionStatus={workspace.sessionStatus}
+        singleRowTopbar={singleRowTopbar}
         subagentTabs={subagentTabs}
         toolTabs={workspace.toolTabs}
         workspacePath={workspace.workspacePath}

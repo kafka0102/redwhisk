@@ -1,10 +1,4 @@
-import {
-  Bolt,
-  FolderCode,
-  GitPullRequest,
-  Kanban,
-  LoaderCircle,
-} from "lucide-react";
+import { Bolt, FolderCode, GitPullRequest, Kanban } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -18,26 +12,20 @@ import {
 
 import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
 import {
-  formatSessionTitle,
-  shouldShowRunningSpinner,
-} from "../../features/agents/agent-session-formatters";
-import { formatAgentTypeLabel } from "../../features/agents/agent-visuals";
-import {
   countSessionsByStatusTab,
   filterSessionsForTab,
   type SingleWindowSessionStatusTab,
 } from "../../features/agents/single-window/single-window-session-grouping";
 import { useI18n } from "../../shared/i18n/i18n";
 import { SIDEBAR_RESIZE_STEP } from "../../shared/layout/sidebar-width";
-import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import type { ProjectSummary } from "../app";
 import {
   NewSessionTrigger,
   ProjectScopePopover,
 } from "./single-window-sidebar-popovers";
+import { SingleWindowSidebarSessionRow } from "./single-window-sidebar-session-row";
 import {
   clampSingleWindowSidebarWidth,
-  formatRelativeSessionTime,
   SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH,
   SINGLE_WINDOW_SIDEBAR_MAX_WIDTH,
   SINGLE_WINDOW_SIDEBAR_MIN_WIDTH,
@@ -61,6 +49,7 @@ export interface SingleWindowSidebarProps {
   onStartDraft: (projectId: number) => void;
   onSelectStatusTab: (tab: SingleWindowSessionStatusTab) => void;
   onSelectSession: (session: AgentSessionListItem) => void;
+  onRenameSession?: (sessionId: number, title: string) => Promise<void>;
   onSelectPrimaryView: (view: SingleWindowPrimaryView) => void;
   onRequestAddProject: () => void;
 }
@@ -88,6 +77,7 @@ export function SingleWindowSidebar({
   onStartDraft,
   onSelectStatusTab,
   onSelectSession,
+  onRenameSession,
   onSelectPrimaryView,
   onRequestAddProject,
 }: SingleWindowSidebarProps): ReactElement {
@@ -240,77 +230,21 @@ export function SingleWindowSidebar({
         >
           {visibleSessions.length > 0 ? (
             visibleSessions.map((session) => {
-              const project = projectsById.get(session.projectId);
-              const projectName = project?.name ?? session.projectName;
-              const projectColor = getProjectIconColor({
-                id: session.projectId,
-                name: projectName,
-                path: project?.path ?? session.workingDir,
-              });
               const isActive =
                 activeView === "sessions" &&
                 !isDraftActive &&
                 selectedSessionId === session.sessionId;
-              const agentName =
-                session.agentProfileName.trim() ||
-                formatAgentTypeLabel(session.agentType);
-              const timeLabel = formatRelativeSessionTime(
-                session.lastActiveAt || session.startedAt,
-                t,
-              );
 
               return (
-                <div key={session.sessionId} role="listitem">
-                  <button
-                    type="button"
-                    aria-pressed={isActive}
-                    className={`sw-session-item${isActive ? " is-active" : ""}`}
-                    onClick={() => onSelectSession(session)}
-                  >
-                    <span className="sw-session-row-top">
-                      <span className="sw-session-title">
-                        {formatSessionTitle(session)}
-                      </span>
-                      {shouldShowRunningSpinner(session) ? (
-                        <LoaderCircle
-                          aria-hidden="true"
-                          size={12}
-                          strokeWidth={2}
-                          className="sw-session-running-spinner"
-                        />
-                      ) : session.status === "running" ? (
-                        <span
-                          aria-hidden="true"
-                          className="sw-status-dot sw-status-dot--running"
-                        />
-                      ) : null}
-                    </span>
-                    <span className="sw-session-meta">
-                      {isAllScope ? (
-                        <>
-                          <span
-                            className="sw-proj-chip"
-                            data-testid="session-project-chip"
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="sw-project-dot"
-                              style={{ backgroundColor: projectColor }}
-                            />
-                            <span className="sw-proj-chip__name">
-                              {projectName}
-                            </span>
-                          </span>
-                          <span aria-hidden="true">·</span>
-                        </>
-                      ) : null}
-                      <span className="sw-session-agent">{agentName}</span>
-                      {timeLabel ? (
-                        <span className="sw-session-time">{timeLabel}</span>
-                      ) : null}
-                    </span>
-                  </button>
-                </div>
+                <SingleWindowSidebarSessionRow
+                  key={session.sessionId}
+                  session={session}
+                  project={projectsById.get(session.projectId)}
+                  isActive={isActive}
+                  isAllScope={isAllScope}
+                  onSelectSession={onSelectSession}
+                  onRenameSession={onRenameSession}
+                />
               );
             })
           ) : (

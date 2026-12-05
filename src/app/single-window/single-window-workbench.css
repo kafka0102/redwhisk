@@ -305,6 +305,56 @@
   border-color: var(--color-border-strong);
 }
 
+.sw-session-item--editing {
+  cursor: default;
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+}
+
+.sw-session-item--editing:hover {
+  background: var(--color-surface);
+}
+
+.sw-session-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px 24px;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sw-session-edit-input {
+  height: 26px;
+  min-width: 0;
+  padding: 0 6px;
+  border-radius: var(--radius-control);
+  font-size: 12.5px;
+}
+
+.sw-session-edit-action {
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.sw-session-edit-action:hover,
+.sw-session-edit-action:focus-visible {
+  background: var(--color-surface-muted);
+  outline: none;
+}
+
+.sw-session-edit-action:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .sw-session-row-top {
   display: flex;
   align-items: center;

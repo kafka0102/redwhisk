@@ -1,23 +1,22 @@
-import { useEffect, useRef, useState } from "react";
-import {
-  Check,
-  ChevronDown,
-  Ellipsis,
-  PanelRightOpen,
-  Pencil,
-  X,
-} from "lucide-react";
+import { useState } from "react";
+import { Check, Pencil, X } from "lucide-react";
 
-import type { AgentSessionListItem } from "../agent-session-commands";
-import { formatSessionTitle } from "../agent-session-formatters";
 import { Input } from "../../../components/ui/input";
 import { useI18n } from "../../../shared/i18n/i18n";
+import type { AgentSessionListItem } from "../agent-session-commands";
+import { formatSessionTitle } from "../agent-session-formatters";
+import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
+import type { SessionWorkspaceTabKind } from "../session-workspace/session-workspace-types";
+import {
+  SessionTopbarActions,
+  StandaloneSessionRenameDialog,
+  type SessionIssueTransitionAction,
+  type SessionTransitionMenuOption,
+} from "./session-topbar-actions";
 import {
   SessionWorkspacePane,
   type SessionWorkspaceEntry,
 } from "./session-workspace-pane";
-import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
-import type { SessionWorkspaceTabKind } from "../session-workspace/session-workspace-types";
 
 export interface LinkedSessionIssue {
   issueId: number;
@@ -27,16 +26,12 @@ export interface LinkedSessionIssue {
   issueTitle: string;
 }
 
-export type SessionIssueTransition = "review" | "done";
-
-interface TransitionMenuOption {
-  action: SessionIssueTransition;
-  label: string;
-}
+export type SessionIssueTransition = SessionIssueTransitionAction;
 
 export type { SessionWorkspaceEntry };
 
 interface AgentsSessionPaneProps {
+  layoutMode?: "legacy" | "single-row";
   canRenderTransitionButton: boolean;
   canRenderTransitionMenu: boolean;
   isTransitionMenuOpen: boolean;
@@ -81,11 +76,12 @@ interface AgentsSessionPaneProps {
   // 顺序与 cachedSessionIds 对齐；非当前 session 用 hidden 切换显隐。
   sessionWorkspaces: SessionWorkspaceEntry[];
   transitionButtonLabel: string | null;
-  transitionMenuOptions: TransitionMenuOption[];
+  transitionMenuOptions: SessionTransitionMenuOption[];
   transitionPhase: "running" | "review" | "completed" | null;
 }
 
 export function AgentsSessionPane({
+  layoutMode = "legacy",
   canRenderTransitionButton,
   canRenderTransitionMenu,
   isTransitionMenuOpen,
@@ -118,57 +114,40 @@ export function AgentsSessionPane({
   transitionPhase,
 }: AgentsSessionPaneProps) {
   const { messages, t } = useI18n();
-  const canRenderSessionActions = selectedSession !== null;
-  const canRenderStandaloneActions =
+  const isSingleRow = layoutMode === "single-row";
+  const isStandaloneSession =
     selectedSession !== null && selectedSession.issueId === null;
-  const [sessionActionsMenuSessionId, setSessionActionsMenuSessionId] =
-    useState<number | null>(null);
   const [editingTitleSessionId, setEditingTitleSessionId] = useState<
     number | null
   >(null);
+  const [renameDialogSessionId, setRenameDialogSessionId] = useState<
+    number | null
+  >(null);
   const [draftTitle, setDraftTitle] = useState("");
-  const sessionActionsRef = useRef<HTMLDivElement | null>(null);
-  const isSessionActionsMenuOpen =
-    selectedSession !== null &&
-    sessionActionsMenuSessionId === selectedSession.sessionId;
   const isEditingTitle =
     selectedSession !== null &&
     editingTitleSessionId === selectedSession.sessionId;
+  const isRenameDialogOpen =
+    isSingleRow &&
+    isStandaloneSession &&
+    selectedSession !== null &&
+    renameDialogSessionId === selectedSession.sessionId;
 
   // 当前选中 session 的 id。实例池（cachedSessionIds / sessionWorkspaces）由
   // AgentsActivity 的 useSessionPaneCache 产出并下发，此处仅用于判断哪个 cached
   // session 是当前可见的（hidden 切换）。
   const currentSessionId = selectedSession?.sessionId ?? null;
 
-  useEffect(() => {
-    if (!isSessionActionsMenuOpen) {
-      return;
-    }
-
-    function handlePointerDown(event: MouseEvent) {
-      const target = event.target;
-      if (!(target instanceof Node)) {
-        return;
-      }
-      if (sessionActionsRef.current?.contains(target)) {
-        return;
-      }
-      setSessionActionsMenuSessionId(null);
-    }
-
-    window.addEventListener("mousedown", handlePointerDown);
-    return () => {
-      window.removeEventListener("mousedown", handlePointerDown);
-    };
-  }, [isSessionActionsMenuOpen]);
-
   function beginTitleEdit() {
     if (!selectedSession) {
       return;
     }
+    if (isSingleRow) {
+      setRenameDialogSessionId(selectedSession.sessionId);
+      return;
+    }
     setDraftTitle(formatSessionTitle(selectedSession));
     setEditingTitleSessionId(selectedSession.sessionId);
-    setSessionActionsMenuSessionId(null);
   }
 
   async function saveTitleEdit() {
@@ -184,9 +163,40 @@ export function AgentsSessionPane({
     }
   }
 
+  const topbarActionsNode = selectedSession ? (
+    <SessionTopbarActions
+      canRenderSidePanelToggle
+      canRenderTransitionButton={canRenderTransitionButton}
+      canRenderTransitionMenu={canRenderTransitionMenu}
+      isDeletingSession={isDeletingSession}
+      isRenamingSessionTitle={isRenamingSessionTitle}
+      isSidePanelOpen={isSidePanelOpen}
+      isStandaloneSession={isStandaloneSession}
+      isTransitionMenuOpen={isTransitionMenuOpen}
+      isTransitionPending={isTransitionPending}
+      sessionId={selectedSession.sessionId}
+      transitionButtonLabel={transitionButtonLabel}
+      transitionMenuOptions={transitionMenuOptions}
+      transitionPhase={transitionPhase}
+      variant={isSingleRow ? "single-row" : "toolbar"}
+      onDeleteSession={onDeleteSession}
+      onRequestRenameSession={beginTitleEdit}
+      onToggleSidePanel={onToggleSidePanel}
+      onToggleTransitionMenu={onToggleTransitionMenu}
+      onTransitionAction={onTransitionAction}
+      onTransitionMainAction={onTransitionMainAction}
+    />
+  ) : null;
+
   return (
-    <div className="agents-terminal-pane">
-      {selectedSession ? (
+    <div
+      className={
+        isSingleRow
+          ? "agents-terminal-pane agents-terminal-pane--single-row"
+          : "agents-terminal-pane"
+      }
+    >
+      {selectedSession && !isSingleRow ? (
         <div className="agents-session-toolbar">
           <div className="agents-session-toolbar__copy">
             {isEditingTitle && selectedSession ? (
@@ -251,123 +261,10 @@ export function AgentsSessionPane({
               </button>
             )}
           </div>
-          <div className="agents-session-toolbar__actions">
-            {canRenderTransitionButton ? (
-              <div className="agents-session-toolbar__split-action">
-                <button
-                  className="agents-session-toolbar__action agents-session-toolbar__action--split-main"
-                  disabled={isTransitionPending}
-                  type="button"
-                  onClick={() =>
-                    onTransitionMainAction(
-                      transitionPhase === "running" ? "review" : "done",
-                    )
-                  }
-                >
-                  {transitionButtonLabel}
-                </button>
-                {canRenderTransitionMenu ? (
-                  <div className="agents-session-toolbar__split-menu">
-                    <button
-                      aria-expanded={isTransitionMenuOpen}
-                      aria-haspopup="menu"
-                      aria-label={messages.agentsFeature.openStatusOptions}
-                      className="agents-session-toolbar__action agents-session-toolbar__action--split-toggle"
-                      disabled={isTransitionPending}
-                      type="button"
-                      onClick={onToggleTransitionMenu}
-                    >
-                      <ChevronDown
-                        aria-hidden="true"
-                        size={14}
-                        strokeWidth={1.9}
-                      />
-                    </button>
-                    {isTransitionMenuOpen ? (
-                      <div className="agents-session-toolbar__menu" role="menu">
-                        {transitionMenuOptions.map((option) => (
-                          <button
-                            key={option.action}
-                            className="agents-session-toolbar__menu-item"
-                            role="menuitem"
-                            type="button"
-                            onClick={() => onTransitionAction(option.action)}
-                          >
-                            {option.label}
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-            {canRenderStandaloneActions ? (
-              <div
-                ref={sessionActionsRef}
-                className="agents-session-toolbar__split-menu"
-              >
-                <button
-                  aria-expanded={isSessionActionsMenuOpen}
-                  aria-haspopup="menu"
-                  aria-label={messages.agentsFeature.openSessionActions}
-                  className="agents-session-toolbar__icon-action"
-                  disabled={isDeletingSession || isRenamingSessionTitle}
-                  type="button"
-                  onClick={() => {
-                    setSessionActionsMenuSessionId((currentSessionId) =>
-                      currentSessionId === selectedSession.sessionId
-                        ? null
-                        : selectedSession.sessionId,
-                    );
-                  }}
-                >
-                  <Ellipsis aria-hidden="true" size={16} strokeWidth={1.9} />
-                </button>
-                {isSessionActionsMenuOpen ? (
-                  <div className="agents-session-toolbar__menu" role="menu">
-                    <button
-                      className="agents-session-toolbar__menu-item"
-                      role="menuitem"
-                      type="button"
-                      onClick={beginTitleEdit}
-                    >
-                      {messages.agentsFeature.renameSessionTitle}
-                    </button>
-                    <button
-                      className="agents-session-toolbar__menu-item agents-session-toolbar__menu-item--danger"
-                      disabled={isDeletingSession}
-                      role="menuitem"
-                      type="button"
-                      onClick={() => {
-                        setSessionActionsMenuSessionId(null);
-                        onDeleteSession();
-                      }}
-                    >
-                      {messages.agentsFeature.deleteSessionAction}
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-            {canRenderSessionActions ? (
-              <button
-                aria-label={messages.agentsFeature.openSessionSidePanel}
-                aria-pressed={isSidePanelOpen}
-                className="agents-session-toolbar__icon-action"
-                type="button"
-                onClick={onToggleSidePanel}
-              >
-                <PanelRightOpen
-                  aria-hidden="true"
-                  size={16}
-                  strokeWidth={1.8}
-                />
-              </button>
-            ) : null}
-          </div>
+          {topbarActionsNode}
         </div>
       ) : null}
+
       {selectedSession ? (
         <div className="agents-session-main-stack">
           {/*
@@ -395,6 +292,12 @@ export function AgentsSessionPane({
               <SessionWorkspacePane
                 key={`${workspace.sessionId}:${workspace.displayMode}`}
                 isCurrent={isCurrent}
+                singleRowTopbar={isSingleRow}
+                topbarRightActions={
+                  workspace.sessionId === currentSessionId
+                    ? topbarActionsNode
+                    : undefined
+                }
                 onCloseWorkspaceTab={onCloseWorkspaceTab}
                 onCreateBrowserTab={onCreateBrowserTab}
                 onCreateTerminalTab={onCreateTerminalTab}
@@ -409,6 +312,22 @@ export function AgentsSessionPane({
             );
           })}
         </div>
+      ) : null}
+
+      {isSingleRow && isStandaloneSession && selectedSession ? (
+        <StandaloneSessionRenameDialog
+          initialTitle={formatSessionTitle(selectedSession)}
+          isSubmitting={isRenamingSessionTitle}
+          open={isRenameDialogOpen}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) {
+              setRenameDialogSessionId(null);
+            }
+          }}
+          onSubmit={async (nextTitle) => {
+            await onRenameSessionTitle(selectedSession.sessionId, nextTitle);
+          }}
+        />
       ) : null}
     </div>
   );

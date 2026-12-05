@@ -1511,4 +1511,88 @@ describe("SessionWorkspaceTabs subagentTabs", () => {
         .closest(".session-workspace-tabs__pane"),
     ).not.toHaveAttribute("hidden");
   });
+
+  it("省略 singleRowTopbar 默认保持两栏模式且不渲染 rightActions；传入 singleRowTopbar=true 时渲染 40px 单行融合顶栏与右侧动作区", () => {
+    const rightActions = (
+      <button type="button" data-testid="custom-right-action">
+        Custom Right Action
+      </button>
+    );
+    const { container, rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspaceTabs
+          activeTab="session"
+          changeTab={null}
+          fileTab={null}
+          projectId={1}
+          rightActions={rightActions}
+          sessionAgentType="codex"
+          sessionContent={<div>Main Content</div>}
+          sessionDisplayMode="json"
+          sessionId={7}
+          sessionIssueStatus="running"
+          sessionStatus="running"
+          toolTabs={[]}
+          onCloseTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onSelectTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      container.querySelector(".session-workspace-tabs--single-row"),
+    ).toBeNull();
+    expect(
+      container.querySelector(".session-workspace-tabs__right-actions"),
+    ).toBeNull();
+    expect(screen.queryByTestId("custom-right-action")).toBeNull();
+    expect(
+      within(screen.getByRole("tablist")).getByRole("button", {
+        name: "切换到终端",
+      }),
+    ).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspaceTabs
+          activeTab="session"
+          changeTab={null}
+          fileTab={null}
+          projectId={1}
+          rightActions={rightActions}
+          sessionAgentType="codex"
+          sessionContent={<div>Main Content</div>}
+          sessionDisplayMode="json"
+          sessionId={7}
+          sessionIssueStatus="running"
+          sessionStatus="running"
+          singleRowTopbar
+          toolTabs={[]}
+          onCloseTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onSelectTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      container.querySelector(".session-workspace-tabs--single-row"),
+    ).not.toBeNull();
+    const rightActionSlot = container.querySelector(
+      ".session-workspace-tabs__right-actions",
+    ) as HTMLElement;
+    expect(rightActionSlot).not.toBeNull();
+    const switchBtn = within(rightActionSlot).getByRole("button", {
+      name: "切换到终端",
+    });
+    const customBtn = within(rightActionSlot).getByTestId(
+      "custom-right-action",
+    );
+    expect(switchBtn.compareDocumentPosition(customBtn)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
 });

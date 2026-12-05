@@ -224,7 +224,6 @@ export function SingleWindowSessionsPane({
     canRenderTransitionButton,
     canRenderTransitionMenu,
     isTransitionPending,
-    transitionButtonLabel,
     transitionMenuOptions,
     sessionTransitionPhase,
     acknowledgeSessionAttention,
@@ -255,6 +254,13 @@ export function SingleWindowSessionsPane({
     resolveProjectIdForSession,
     useRefreshSessionsOnAttention: true,
   });
+
+  const singleWindowTransitionButtonLabel =
+    sessionTransitionPhase === "running"
+      ? t("agentsFeature.moveToReview")
+      : sessionTransitionPhase === "review"
+        ? messages.agentsFeature.completionMarkDone
+        : null;
 
   function handleToggleSessionSidePanel() {
     if (!isSessionSidePanelOpen) {
@@ -292,6 +298,7 @@ export function SingleWindowSessionsPane({
       }
     >
       <AgentsSessionPane
+        layoutMode="single-row"
         canRenderTransitionButton={canRenderTransitionButton}
         canRenderTransitionMenu={canRenderTransitionMenu}
         isActivityVisible={isActivityVisible}
@@ -327,7 +334,7 @@ export function SingleWindowSessionsPane({
         projectId={selectedSession.projectId}
         selectedSession={selectedSession}
         sessionWorkspaces={sessionWorkspaces}
-        transitionButtonLabel={transitionButtonLabel}
+        transitionButtonLabel={singleWindowTransitionButtonLabel}
         transitionMenuOptions={transitionMenuOptions}
         transitionPhase={sessionTransitionPhase}
       />

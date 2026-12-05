@@ -15,12 +15,43 @@ const commandMocks = vi.hoisted(() => ({
   switchAgentSessionDisplayMode: vi.fn(),
 }));
 
+const tabsSpyMocks = vi.hoisted(() => ({
+  onRender: vi.fn(),
+}));
+
+vi.mock(
+  "../session-workspace/session-workspace-tabs",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../session-workspace/session-workspace-tabs")
+      >();
+    const RealSessionWorkspaceTabs = actual.SessionWorkspaceTabs;
+    return {
+      ...actual,
+      SessionWorkspaceTabs: (
+        props: Parameters<typeof RealSessionWorkspaceTabs>[0],
+      ) => {
+        tabsSpyMocks.onRender({
+          sessionId: props.sessionId,
+          sessionDisplayMode: props.sessionDisplayMode,
+          sessionIssueStatus: props.sessionIssueStatus,
+          singleRowTopbar: props.singleRowTopbar,
+          rightActions: props.rightActions,
+        });
+        return createElement(RealSessionWorkspaceTabs, props);
+      },
+    };
+  },
+);
+
 vi.mock("../agent-session-commands", () => ({
   readAgentSessionTerminal: commandMocks.readAgentSessionTerminal,
   switchAgentSessionDisplayMode: commandMocks.switchAgentSessionDisplayMode,
 }));
 
 vi.mock("../agent-visuals", () => ({
+  formatAgentTypeLabel: vi.fn((agentType: string) => agentType),
   getAgentLogoSrc: vi.fn((agentType: string) => `/logos/${agentType}.svg`),
 }));
 
@@ -81,6 +112,8 @@ function buildWorkspace(
 function renderPane(
   overrides: {
     isCurrent?: boolean;
+    singleRowTopbar?: boolean;
+    topbarRightActions?: React.ReactNode;
     workspace?: Partial<SessionWorkspaceEntry>;
   } = {},
 ) {
@@ -88,6 +121,16 @@ function renderPane(
     snapshot: "归档正文",
     isActive: false,
   });
+  const optionalProps: {
+    singleRowTopbar?: boolean;
+    topbarRightActions?: React.ReactNode;
+  } = {};
+  if ("singleRowTopbar" in overrides) {
+    optionalProps.singleRowTopbar = overrides.singleRowTopbar;
+  }
+  if ("topbarRightActions" in overrides) {
+    optionalProps.topbarRightActions = overrides.topbarRightActions;
+  }
   return render(
     <SessionWorkspacePane
       isCurrent={overrides.isCurrent ?? true}
@@ -99,6 +142,7 @@ function renderPane(
       onCreateTerminalTab={vi.fn()}
       onOpenFilePath={vi.fn()}
       onSelectWorkspaceTab={vi.fn()}
+      {...optionalProps}
     />,
   );
 }
@@ -106,6 +150,7 @@ function renderPane(
 beforeEach(() => {
   resetArchiveReviewScrollStateForTests();
   commandMocks.readAgentSessionTerminal.mockReset();
+  tabsSpyMocks.onRender.mockReset();
 });
 
 // 归档 Markdown 靠父级 `.completed-session-review__surface` 把自身的 `height: 100%`
@@ -215,5 +260,171 @@ describe("SessionWorkspacePane", () => {
     const view = screen.getByTestId("agent-session-view:12");
     expect(view).toHaveAttribute("data-agent-profile-id", "42");
     expect(view).toHaveAttribute("data-agent-profile-name", "Codex Pro");
+  });
+
+  it("省略 singleRowTopbar 与 topbarRightActions 时默认按 false 与 undefined 透传给 SessionWorkspaceTabs", () => {
+    const { container, rerender } = renderPane({
+      workspace: {
+        sessionId: 21,
+        issueStatus: "running",
+        sessionStatus: "running",
+        displayMode: "json",
+      },
+    });
+
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 21,
+        singleRowTopbar: false,
+        rightActions: undefined,
+      }),
+    );
+    expect(
+      container.querySelector(".session-workspace-tabs--single-row"),
+    ).toBeNull();
+
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        workspace={buildWorkspace({
+          sessionId: 22,
+          issueStatus: "running",
+          sessionStatus: "running",
+          displayMode: "tui",
+        })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 22,
+        singleRowTopbar: false,
+        rightActions: undefined,
+      }),
+    );
+    expect(
+      container.querySelector(".session-workspace-tabs--single-row"),
+    ).toBeNull();
+  });
+
+  it("传入 singleRowTopbar={true} 与 topbarRightActions 时在 JSON 激活态、TUI 模式与完成态归档均透传给 SessionWorkspaceTabs", async () => {
+    const jsonRightActions = (
+      <button data-testid="topbar-right-action" type="button">
+        操作区
+      </button>
+    );
+    const { container, rerender } = renderPane({
+      singleRowTopbar: true,
+      topbarRightActions: jsonRightActions,
+      workspace: {
+        sessionId: 31,
+        issueStatus: "running",
+        sessionStatus: "running",
+        displayMode: "json",
+      },
+    });
+
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 31,
+        sessionDisplayMode: "json",
+        sessionIssueStatus: "running",
+        singleRowTopbar: true,
+        rightActions: jsonRightActions,
+      }),
+    );
+    expect(
+      container.querySelector(".session-workspace-tabs--single-row"),
+    ).not.toBeNull();
+    expect(screen.getByTestId("topbar-right-action")).toBeInTheDocument();
+
+    const tuiRightActions = (
+      <button data-testid="topbar-right-action-tui" type="button">
+        TUI 操作
+      </button>
+    );
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        singleRowTopbar
+        topbarRightActions={tuiRightActions}
+        workspace={buildWorkspace({
+          sessionId: 32,
+          issueStatus: "running",
+          sessionStatus: "running",
+          displayMode: "tui",
+        })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 32,
+        sessionDisplayMode: "tui",
+        sessionIssueStatus: "running",
+        singleRowTopbar: true,
+        rightActions: tuiRightActions,
+      }),
+    );
+    expect(
+      container.querySelector(".session-workspace-tabs--single-row"),
+    ).not.toBeNull();
+    expect(screen.getByTestId("topbar-right-action-tui")).toBeInTheDocument();
+
+    const completedRightActions = (
+      <button data-testid="topbar-right-action-completed" type="button">
+        归档操作
+      </button>
+    );
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        singleRowTopbar
+        topbarRightActions={completedRightActions}
+        workspace={buildWorkspace({
+          sessionId: 33,
+          issueStatus: "completed",
+          sessionStatus: "closed",
+          displayMode: "json",
+        })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByTestId("agent-markdown")).toBeInTheDocument();
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 33,
+        sessionIssueStatus: "completed",
+        singleRowTopbar: true,
+        rightActions: completedRightActions,
+      }),
+    );
+    expect(
+      container.querySelector(".session-workspace-tabs--single-row"),
+    ).not.toBeNull();
+    expect(
+      screen.getByTestId("topbar-right-action-completed"),
+    ).toBeInTheDocument();
   });
 });

@@ -1166,7 +1166,11 @@
     "singleWindowTabRunning": "Running",
     "singleWindowTabReview": "Review",
     "singleWindowTabCompleted": "Completed",
-    "singleWindowNoSelectedSession": "Select a session from the sidebar, or start a new one."
+    "singleWindowNoSelectedSession": "Select a session from the sidebar, or start a new one.",
+    "moveToReview": "Move to Review",
+    "renameSessionDialogTitle": "Rename session",
+    "renameSessionCancel": "Cancel",
+    "renameSessionSave": "Save"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {
@@ -1736,6 +1740,7 @@
     "timeJustNow": "now",
     "timeMinutes": "{{count}}m",
     "timeHours": "{{count}}h",
-    "timeDays": "{{count}}d"
+    "timeDays": "{{count}}d",
+    "sessionRenameAction": "Rename session"
   }
 }

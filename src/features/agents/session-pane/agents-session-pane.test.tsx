@@ -907,4 +907,87 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
 
     expect(screen.getByTestId("agent-session-view:81")).toBeInTheDocument();
   });
+
+  it("省略 layoutMode 默认使用 legacy 保留 .agents-session-toolbar；传入 layoutMode=single-row 时移除标题行并通过 ⋯ 弹窗重命名与触发运行中视图切换确认", async () => {
+    const user = userEvent.setup();
+    const onRenameSessionTitle = vi.fn().mockResolvedValue(undefined);
+    const session = buildSession({
+      sessionId: 91,
+      title: "Standalone Original",
+      status: "running",
+      issueId: null,
+      issueStatus: null,
+    });
+    const baseProps = {
+      canRenderTransitionButton: false,
+      canRenderTransitionMenu: false,
+      isTransitionMenuOpen: false,
+      isTransitionPending: false,
+      linkedIssue: null,
+      isDeletingSession: false,
+      isRenamingSessionTitle: false,
+      isSidePanelOpen: false,
+      onAcknowledgeSessionAttention: vi.fn(),
+      onCloseWorkspaceTab: vi.fn(),
+      onCreateBrowserTab: vi.fn(),
+      onCreateTerminalTab: vi.fn(),
+      onDeleteSession: vi.fn(),
+      onRenameSessionTitle,
+      onOpenFilePath: vi.fn(),
+      onSelectWorkspaceTab: vi.fn(),
+      onToggleSidePanel: vi.fn(),
+      onToggleTransitionMenu: vi.fn(),
+      onTransitionAction: vi.fn(),
+      onTransitionMainAction: vi.fn(),
+      projectId: 1,
+      selectedSession: session,
+      cachedSessionIds: [91],
+      sessionWorkspaces: [
+        buildWorkspace({ sessionId: 91, sessionStatus: "running" }),
+      ],
+      transitionButtonLabel: null,
+      transitionMenuOptions: [],
+      transitionPhase: null,
+    };
+
+    const { container, rerender } = render(
+      <AgentsSessionPane {...baseProps} />,
+    );
+    expect(container.querySelector(".agents-session-toolbar")).not.toBeNull();
+    expect(
+      container.querySelector(".session-workspace-tabs--single-row"),
+    ).toBeNull();
+
+    rerender(<AgentsSessionPane {...baseProps} layoutMode="single-row" />);
+    expect(container.querySelector(".agents-session-toolbar")).toBeNull();
+    expect(
+      container.querySelector(".session-workspace-tabs--single-row"),
+    ).not.toBeNull();
+
+    // ⋯ -> Rename session title 弹出对话框并提交
+    await user.click(
+      screen.getByRole("button", { name: "More session actions" }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: "Rename session title" }),
+    );
+    const input = await screen.findByRole("textbox", { name: "Session title" });
+    await user.clear(input);
+    await user.type(input, "Renamed via dialog");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(onRenameSessionTitle).toHaveBeenCalledWith(
+        91,
+        "Renamed via dialog",
+      );
+    });
+
+    // ArrowLeftRight 运行中切换视图弹出确认框
+    await user.click(
+      screen.getByRole("button", { name: "Switch to terminal" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "A session cannot run two tasks at once",
+    );
+  });
 });

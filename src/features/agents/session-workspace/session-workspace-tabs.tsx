@@ -63,6 +63,8 @@ interface SessionWorkspaceTabsProps {
   sessionContent: ReactNode;
   subagentTabs?: SessionWorkspaceSubagentTab[];
   toolTabs: SessionWorkspaceToolTab[];
+  singleRowTopbar?: boolean;
+  rightActions?: ReactNode;
   onCloseTab: (tab: Exclude<SessionWorkspaceTabKind, "session">) => void;
   onCreateBrowserTab: () => void;
   onCreateTerminalTab: () => void;
@@ -83,6 +85,8 @@ export function SessionWorkspaceTabs({
   sessionContent,
   subagentTabs = [],
   toolTabs,
+  singleRowTopbar = false,
+  rightActions,
   onCloseTab,
   onCreateBrowserTab,
   onCreateTerminalTab,
@@ -102,116 +106,139 @@ export function SessionWorkspaceTabs({
     fileTab?.filePath ?? null,
   );
 
-  return (
-    <div className="session-workspace-tabs">
-      <div className="session-workspace-tabs__list" role="tablist">
-        <button
-          aria-selected={selectedTab === "session"}
-          className="session-workspace-tabs__tab"
-          role="tab"
-          type="button"
-          onClick={() => onSelectTab("session")}
-        >
-          <img
-            alt=""
-            aria-hidden="true"
-            className="session-workspace-tabs__agent-icon"
-            src={getAgentLogoSrc(sessionAgentType)}
-          />
-          {messages.agentsFeature.sessionTab}
-        </button>
-        {subagentTabs.map((tab) => (
-          <ClosableWorkspaceTab
-            key={tab.id}
-            closeLabel={messages.agentsFeature.closeTab(tab.label)}
-            icon={
-              <span
-                aria-hidden="true"
-                className={getSubagentStatusDotClass(
-                  tab.status ?? (tab.isRunning ? "running" : "ended"),
-                )}
-              />
-            }
-            label={tab.label}
-            selected={selectedTab === tab.id}
-            tab={tab.id}
-            onCloseTab={onCloseTab}
-            onSelectTab={onSelectTab}
-          />
-        ))}
-        {toolTabs.map((tab) => (
-          <ClosableWorkspaceTab
-            key={tab.id}
-            closeLabel={messages.agentsFeature.closeTab(tab.label)}
-            icon={
-              tab.kind === "terminal" ? (
-                <Terminal aria-hidden="true" size={14} strokeWidth={1.8} />
-              ) : (
-                <Globe aria-hidden="true" size={14} strokeWidth={1.8} />
-              )
-            }
-            label={tab.label}
-            selected={selectedTab === tab.id}
-            tab={tab.id}
-            onCloseTab={onCloseTab}
-            onSelectTab={onSelectTab}
-          />
-        ))}
-        {fileTab ? (
-          <ClosableWorkspaceTab
-            closeLabel={messages.agentsFeature.closeTab(fileTab.fileName)}
-            label={fileTab.fileName}
-            selected={selectedTab === "file"}
-            tab="file"
-            onCloseTab={onCloseTab}
-            onSelectTab={onSelectTab}
-          />
-        ) : null}
-        {changeTab ? (
-          <ClosableWorkspaceTab
-            closeLabel={messages.agentsFeature.closeTab(
-              getChangeTabLabel(changeTab),
-            )}
-            icon={<GitBranch aria-hidden="true" size={14} strokeWidth={1.8} />}
-            label={getChangeTabLabel(changeTab)}
-            selected={selectedTab === "changes"}
-            tab="changes"
-            onCloseTab={onCloseTab}
-            onSelectTab={onSelectTab}
-          />
-        ) : null}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label={messages.agentsFeature.addSessionTool}
-            className="session-workspace-tabs__add"
-          >
-            <Plus aria-hidden="true" size={14} strokeWidth={2} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            className="session-workspace-tabs__menu"
-          >
-            <DropdownMenuItem onClick={onCreateTerminalTab}>
+  const displayModeSwitchNode =
+    sessionDisplayMode && sessionStatus ? (
+      <SessionDisplayModeSwitch
+        agentType={sessionAgentType}
+        displayMode={sessionDisplayMode}
+        issueStatus={sessionIssueStatus ?? null}
+        projectId={projectId}
+        sessionId={sessionId}
+        sessionStatus={sessionStatus}
+      />
+    ) : null;
+
+  const tabListNode = (
+    <div className="session-workspace-tabs__list" role="tablist">
+      <button
+        aria-selected={selectedTab === "session"}
+        className="session-workspace-tabs__tab"
+        role="tab"
+        type="button"
+        onClick={() => onSelectTab("session")}
+      >
+        <img
+          alt=""
+          aria-hidden="true"
+          className="session-workspace-tabs__agent-icon"
+          src={getAgentLogoSrc(sessionAgentType)}
+        />
+        {messages.agentsFeature.sessionTab}
+      </button>
+      {subagentTabs.map((tab) => (
+        <ClosableWorkspaceTab
+          key={tab.id}
+          closeLabel={messages.agentsFeature.closeTab(tab.label)}
+          icon={
+            <span
+              aria-hidden="true"
+              className={getSubagentStatusDotClass(
+                tab.status ?? (tab.isRunning ? "running" : "ended"),
+              )}
+            />
+          }
+          label={tab.label}
+          selected={selectedTab === tab.id}
+          tab={tab.id}
+          onCloseTab={onCloseTab}
+          onSelectTab={onSelectTab}
+        />
+      ))}
+      {toolTabs.map((tab) => (
+        <ClosableWorkspaceTab
+          key={tab.id}
+          closeLabel={messages.agentsFeature.closeTab(tab.label)}
+          icon={
+            tab.kind === "terminal" ? (
               <Terminal aria-hidden="true" size={14} strokeWidth={1.8} />
-              {messages.agentsFeature.terminalTool}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={onCreateBrowserTab}>
+            ) : (
               <Globe aria-hidden="true" size={14} strokeWidth={1.8} />
-              {messages.agentsFeature.browserTool}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {sessionDisplayMode && sessionStatus ? (
-          <SessionDisplayModeSwitch
-            agentType={sessionAgentType}
-            displayMode={sessionDisplayMode}
-            issueStatus={sessionIssueStatus ?? null}
-            projectId={projectId}
-            sessionId={sessionId}
-            sessionStatus={sessionStatus}
-          />
-        ) : null}
-      </div>
+            )
+          }
+          label={tab.label}
+          selected={selectedTab === tab.id}
+          tab={tab.id}
+          onCloseTab={onCloseTab}
+          onSelectTab={onSelectTab}
+        />
+      ))}
+      {fileTab ? (
+        <ClosableWorkspaceTab
+          closeLabel={messages.agentsFeature.closeTab(fileTab.fileName)}
+          label={fileTab.fileName}
+          selected={selectedTab === "file"}
+          tab="file"
+          onCloseTab={onCloseTab}
+          onSelectTab={onSelectTab}
+        />
+      ) : null}
+      {changeTab ? (
+        <ClosableWorkspaceTab
+          closeLabel={messages.agentsFeature.closeTab(
+            getChangeTabLabel(changeTab),
+          )}
+          icon={<GitBranch aria-hidden="true" size={14} strokeWidth={1.8} />}
+          label={getChangeTabLabel(changeTab)}
+          selected={selectedTab === "changes"}
+          tab="changes"
+          onCloseTab={onCloseTab}
+          onSelectTab={onSelectTab}
+        />
+      ) : null}
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label={messages.agentsFeature.addSessionTool}
+          className="session-workspace-tabs__add"
+        >
+          <Plus aria-hidden="true" size={14} strokeWidth={2} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="session-workspace-tabs__menu"
+        >
+          <DropdownMenuItem onClick={onCreateTerminalTab}>
+            <Terminal aria-hidden="true" size={14} strokeWidth={1.8} />
+            {messages.agentsFeature.terminalTool}
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onCreateBrowserTab}>
+            <Globe aria-hidden="true" size={14} strokeWidth={1.8} />
+            {messages.agentsFeature.browserTool}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {singleRowTopbar ? null : displayModeSwitchNode}
+    </div>
+  );
+
+  return (
+    <div
+      className={
+        singleRowTopbar
+          ? "session-workspace-tabs session-workspace-tabs--single-row"
+          : "session-workspace-tabs"
+      }
+    >
+      {singleRowTopbar ? (
+        <div className="session-workspace-tabs__topbar">
+          {tabListNode}
+          <div className="session-workspace-tabs__right-actions">
+            {displayModeSwitchNode}
+            {rightActions}
+          </div>
+        </div>
+      ) : (
+        tabListNode
+      )}
       <div className="session-workspace-tabs__content" role="tabpanel">
         {/* 常驻渲染所有 tab 内容，用 hidden 属性切换显隐。
             避免条件渲染导致切 tab 时 AgentSessionView / xterm / iframe 卸载重挂载，

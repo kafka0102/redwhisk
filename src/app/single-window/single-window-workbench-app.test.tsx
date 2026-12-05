@@ -1,10 +1,12 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   listAgentSessions,
+  updateAgentSessionTitle,
   type AgentSessionListItem,
 } from "../../features/agents/agent-session-commands";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
@@ -51,6 +53,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("../../features/agents/agent-session-commands", () => ({
   listAgentSessions: vi.fn(),
+  updateAgentSessionTitle: vi.fn(),
 }));
 vi.mock("../../features/settings/issue-source-commands", () => ({
   getProjectIssueSourceSettings: vi.fn(),
@@ -181,6 +184,7 @@ const initializeLocalDataMock = vi.mocked(initializeLocalData);
 const listProjectsMock = vi.mocked(listProjects);
 const validateProjectRepoPathMock = vi.mocked(validateProjectRepoPath);
 const listAgentSessionsMock = vi.mocked(listAgentSessions);
+const updateAgentSessionTitleMock = vi.mocked(updateAgentSessionTitle);
 const getProjectIssueSourceSettingsMock = vi.mocked(
   getProjectIssueSourceSettings,
 );
@@ -247,6 +251,7 @@ describe("SingleWindowWorkbenchApp", () => {
         }),
       ],
     });
+    updateAgentSessionTitleMock.mockReset();
     getProjectIssueSourceSettingsMock
       .mockReset()
       .mockResolvedValue(DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS);
@@ -704,5 +709,79 @@ describe("SingleWindowWorkbenchApp", () => {
       expect(listAgentSessionsMock).toHaveBeenCalledTimes(2);
       expect(screen.getByText("事件驱动刷新会话")).toBeInTheDocument();
     });
+  });
+
+  it("在工作台宿主内双击左侧独立 Session 改名并按 Enter 调用 updateAgentSessionTitle 并刷新列表，失败时弹出错误提示", async () => {
+    const user = userEvent.setup();
+    const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+
+    try {
+      renderWorkbench();
+
+      await waitFor(() => {
+        expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+      });
+
+      updateAgentSessionTitleMock.mockResolvedValueOnce({
+        sessionId: 101,
+        title: "重命名后的独立会话",
+      });
+      listAgentSessionsMock.mockResolvedValueOnce({
+        sessions: [
+          makeStandaloneSession({
+            sessionId: 101,
+            projectId: 1,
+            projectName: "redwhisk",
+            title: "重命名后的独立会话",
+          }),
+          makeAgentSession({
+            sessionId: 202,
+            projectId: 2,
+            projectName: "acme-api",
+            issueId: 18,
+            issueTitle: "评审 API 变更",
+            issueStatus: "review",
+            status: "running",
+          }),
+        ],
+      });
+
+      await user.dblClick(
+        screen.getByRole("button", { name: /单窗口运行会话/ }),
+      );
+      const input = await screen.findByRole("textbox", { name: "会话标题" });
+      await user.clear(input);
+      await user.type(input, "重命名后的独立会话{Enter}");
+
+      await waitFor(() => {
+        expect(updateAgentSessionTitleMock).toHaveBeenCalledWith({
+          projectId: 1,
+          sessionId: 101,
+          title: "重命名后的独立会话",
+        });
+        expect(
+          screen.getByRole("button", { name: /重命名后的独立会话/ }),
+        ).toBeInTheDocument();
+      });
+
+      // 失败路径：updateAgentSessionTitle 抛错时调用 toast.error 提示
+      updateAgentSessionTitleMock.mockRejectedValueOnce(
+        new Error("重命名接口失败"),
+      );
+      await user.dblClick(
+        screen.getByRole("button", { name: /重命名后的独立会话/ }),
+      );
+      const retryInput = await screen.findByRole("textbox", {
+        name: "会话标题",
+      });
+      await user.clear(retryInput);
+      await user.type(retryInput, "失败后的标题{Enter}");
+
+      await waitFor(() => {
+        expect(toastErrorSpy).toHaveBeenCalledWith("重命名接口失败");
+      });
+    } finally {
+      toastErrorSpy.mockRestore();
+    }
   });
 });

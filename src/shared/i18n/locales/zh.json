@@ -1166,7 +1166,11 @@
     "singleWindowTabRunning": "运行中",
     "singleWindowTabReview": "Review",
     "singleWindowTabCompleted": "已完成",
-    "singleWindowNoSelectedSession": "选择左侧会话，或新建一条会话开始工作。"
+    "singleWindowNoSelectedSession": "选择左侧会话，或新建一条会话开始工作。",
+    "moveToReview": "移至 Review",
+    "renameSessionDialogTitle": "修改会话标题",
+    "renameSessionCancel": "取消",
+    "renameSessionSave": "保存"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {
@@ -1736,6 +1740,7 @@
     "timeJustNow": "刚刚",
     "timeMinutes": "{{count}}m",
     "timeHours": "{{count}}h",
-    "timeDays": "{{count}}d"
+    "timeDays": "{{count}}d",
+    "sessionRenameAction": "修改会话标题"
   }
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,9 +9,11 @@ import {
   deleteAgentSession,
   listAgentSessions,
   setAgentSessionAttention,
+  switchAgentSessionDisplayMode,
   updateAgentSessionTitle,
   type AgentSessionListItem,
 } from "../agent-session-commands";
+import { SessionDisplayModeSwitch } from "../session-workspace/session-display-mode-switch";
 import { clearSessionWorkspaceCacheForTest } from "../session-workspace/use-session-workspace-cache";
 import { clearSessionToolTabsCacheForTest } from "../use-session-tool-tabs";
 import { SingleWindowSessionsPane } from "./single-window-sessions-pane";
@@ -43,6 +45,7 @@ vi.mock("../agent-session-commands", async (importOriginal) => {
     deleteAgentSession: vi.fn(),
     listAgentSessions: vi.fn(),
     setAgentSessionAttention: vi.fn(),
+    switchAgentSessionDisplayMode: vi.fn(),
     updateAgentSessionTitle: vi.fn(),
   };
 });
@@ -50,6 +53,8 @@ vi.mock("../agent-session-commands", async (importOriginal) => {
 vi.mock("../session-pane/session-workspace-pane", () => ({
   SessionWorkspacePane: ({
     isCurrent,
+    singleRowTopbar,
+    topbarRightActions,
     projectId,
     workspace,
     onCreateTerminalTab,
@@ -59,9 +64,15 @@ vi.mock("../session-pane/session-workspace-pane", () => ({
     onAcknowledgeSessionAttention,
   }: {
     isCurrent: boolean;
+    singleRowTopbar?: boolean;
+    topbarRightActions?: ReactNode;
     projectId: number;
     workspace: {
       sessionId: number;
+      agentType?: AgentSessionListItem["agentType"];
+      displayMode?: "json" | "tui";
+      issueStatus?: NonNullable<AgentSessionListItem["issueStatus"]> | null;
+      sessionStatus?: AgentSessionListItem["status"];
       activeWorkspaceTab?: string;
       openSubagentIds?: string[];
     };
@@ -91,11 +102,30 @@ vi.mock("../session-pane/session-workspace-pane", () => ({
         data-testid={`mock-workspace-pane-${workspace.sessionId}`}
         data-project-id={String(projectId)}
         data-current={String(isCurrent)}
+        data-single-row-topbar={String(Boolean(singleRowTopbar))}
         data-active-workspace-tab={workspace.activeWorkspaceTab ?? "session"}
         data-open-subagent-ids={(workspace.openSubagentIds ?? []).join(",")}
         hidden={!isCurrent}
         onMouseDown={() => onAcknowledgeSessionAttention(workspace.sessionId)}
       >
+        {singleRowTopbar ? (
+          <div className="session-workspace-tabs session-workspace-tabs--single-row">
+            <div className="session-workspace-tabs__topbar">
+              <div className="session-workspace-tabs__list" role="tablist" />
+              <div className="session-workspace-tabs__right-actions">
+                <SessionDisplayModeSwitch
+                  agentType={workspace.agentType ?? "codex"}
+                  displayMode={workspace.displayMode ?? "json"}
+                  issueStatus={workspace.issueStatus ?? null}
+                  projectId={projectId}
+                  sessionId={workspace.sessionId}
+                  sessionStatus={workspace.sessionStatus ?? "running"}
+                />
+                {topbarRightActions}
+              </div>
+            </div>
+          </div>
+        ) : null}
         <span>{`workspace:${projectId}:${workspace.sessionId}`}</span>
         <button
           type="button"
@@ -212,6 +242,7 @@ vi.mock(
 const deleteSessionMock = vi.mocked(deleteAgentSession);
 const listSessionsMock = vi.mocked(listAgentSessions);
 const setAttentionMock = vi.mocked(setAgentSessionAttention);
+const switchDisplayModeMock = vi.mocked(switchAgentSessionDisplayMode);
 const updateTitleMock = vi.mocked(updateAgentSessionTitle);
 
 function ControlledPaneHarness({
@@ -276,6 +307,7 @@ describe("SingleWindowSessionsPane", () => {
     deleteSessionMock.mockReset();
     listSessionsMock.mockReset();
     setAttentionMock.mockReset();
+    switchDisplayModeMock.mockReset();
     updateTitleMock.mockReset();
     terminalCommandMocks.createTemporaryProjectTerminal.mockReset();
     terminalCommandMocks.closeProjectTerminal.mockReset();
@@ -287,6 +319,11 @@ describe("SingleWindowSessionsPane", () => {
 
     deleteSessionMock.mockResolvedValue({ sessionId: 101 });
     setAttentionMock.mockResolvedValue({ sessionId: 101, attention: "none" });
+    switchDisplayModeMock.mockResolvedValue({
+      sessionId: 101,
+      displayMode: "tui",
+      providerSessionId: "provider-101",
+    });
     updateTitleMock.mockResolvedValue({
       sessionId: 101,
       title: "新的独立会话标题",
@@ -400,7 +437,7 @@ describe("SingleWindowSessionsPane", () => {
     });
   });
 
-  it("独立会话内联改名携带 session.projectId 并通知刷新", async () => {
+  it("独立会话顶栏 ⋯ 弹窗改名携带 session.projectId 并通知刷新", async () => {
     const user = userEvent.setup();
     const standalone = makeAgentSession({
       sessionId: 101,
@@ -426,11 +463,12 @@ describe("SingleWindowSessionsPane", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "编辑会话标题" }));
-    const titleInput = screen.getByRole("textbox", { name: "会话标题" });
+    await user.click(screen.getByRole("button", { name: "更多会话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "修改会话标题" }));
+    const titleInput = await screen.findByRole("textbox", { name: "会话标题" });
     await user.clear(titleInput);
     await user.type(titleInput, "新的独立会话标题");
-    await user.click(screen.getByRole("button", { name: "保存会话标题" }));
+    await user.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => {
       expect(updateTitleMock).toHaveBeenCalledWith({
@@ -576,7 +614,7 @@ describe("SingleWindowSessionsPane", () => {
     );
 
     // 再次点击收起
-    await user.click(toggleButton);
+    await user.click(screen.getByRole("button", { name: "打开会话侧边栏" }));
     expect(
       screen.queryByTestId("mock-session-side-panel"),
     ).not.toBeInTheDocument();
@@ -776,7 +814,9 @@ describe("SingleWindowSessionsPane", () => {
     expect(pane).toHaveAttribute("hidden");
 
     // 即使打开侧栏并切到 changes tab，isActivityVisible=false 下也不应触发变更拉取
-    await user.click(screen.getByRole("button", { name: "打开会话侧边栏" }));
+    await user.click(
+      screen.getByRole("button", { name: "打开会话侧边栏", hidden: true }),
+    );
     await user.click(
       screen.getByRole("button", { name: "side-panel-tab-changes" }),
     );
@@ -884,5 +924,117 @@ describe("SingleWindowSessionsPane", () => {
       screen.getByRole("button", { name: "side-panel-tab-subagent" }),
     );
     expect(updatedSidePanel).toHaveAttribute("data-active-tab", "issue");
+  });
+
+  it("单行融合顶栏移除 .agents-session-toolbar 标题行，并在运行中点击 ArrowLeftRight 弹出确认框", async () => {
+    const user = userEvent.setup();
+    const runningSession = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      agentType: "codex",
+      displayMode: "json",
+      issueId: null,
+      issueStatus: null,
+      status: "running",
+      title: "Alpha",
+    });
+
+    const { container } = render(
+      <ControlledPaneHarness
+        initialSessions={[runningSession]}
+        initialSelectedSessionId={101}
+        refreshSessions={vi.fn().mockResolvedValue([runningSession])}
+      />,
+    );
+
+    expect(container.querySelector(".agents-session-toolbar")).toBeNull();
+    expect(
+      container.querySelector(".session-workspace-tabs--single-row"),
+    ).not.toBeNull();
+    expect(screen.getByTestId("mock-workspace-pane-101")).toHaveAttribute(
+      "data-single-row-topbar",
+      "true",
+    );
+
+    await user.click(screen.getByRole("button", { name: "切换到终端" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "同一会话不能同时跑两个任务",
+    );
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(switchDisplayModeMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "切换到终端" }));
+    await user.click(screen.getByRole("button", { name: "终止并切换" }));
+    expect(switchDisplayModeMock).toHaveBeenCalledWith({
+      projectId: 10,
+      sessionId: 101,
+    });
+  });
+
+  it("关联 Issue 在单行顶栏按运行中 移至 Review / Review 标记完成 / 完成态隐藏流转按钮并保留抽屉开关", async () => {
+    const user = userEvent.setup();
+    const runningIssueSession = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      issueId: 88,
+      issueNumber: 88,
+      issueTitle: "Running Issue",
+      issueStatus: "running",
+      status: "running",
+    });
+    const reviewIssueSession = makeAgentSession({
+      sessionId: 102,
+      projectId: 10,
+      issueId: 89,
+      issueNumber: 89,
+      issueTitle: "Review Issue",
+      issueStatus: "review",
+      status: "closed",
+    });
+    const completedIssueSession = makeAgentSession({
+      sessionId: 103,
+      projectId: 10,
+      issueId: 90,
+      issueNumber: 90,
+      issueTitle: "Completed Issue",
+      issueStatus: "completed",
+      status: "closed",
+    });
+    const sessions = [
+      runningIssueSession,
+      reviewIssueSession,
+      completedIssueSession,
+    ];
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={sessions}
+        initialSelectedSessionId={101}
+        refreshSessions={vi.fn().mockResolvedValue(sessions)}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "移至 Review" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "打开状态选项" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "switch-to-102" }));
+    expect(
+      screen.getByRole("button", { name: "标记完成" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "switch-to-103" }));
+    expect(
+      screen.queryByRole("button", { name: "移至 Review" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "标记完成" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "打开会话侧边栏" }),
+    ).toBeInTheDocument();
   });
 });

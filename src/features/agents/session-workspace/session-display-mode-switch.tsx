@@ -3,6 +3,12 @@ import { useState } from "react";
 
 import { ConfirmContent } from "../../../components/ui/confirm-dialog";
 import { Dialog } from "../../../components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "../../../components/ui/tooltip";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { getDisplayModeDefaults } from "../../settings/agent-display-mode";
 import {
@@ -61,14 +67,20 @@ export function SessionDisplayModeSwitch({
 
   return (
     <>
-      <button
-        aria-label={label}
-        className="session-workspace-tabs__add session-workspace-tabs__switch"
-        type="button"
-        onClick={onClick}
-      >
-        <ArrowLeftRight aria-hidden="true" size={14} strokeWidth={1.8} />
-      </button>
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger
+            aria-label={label}
+            className="session-workspace-tabs__add session-workspace-tabs__switch"
+            title={label}
+            type="button"
+            onClick={onClick}
+          >
+            <ArrowLeftRight aria-hidden="true" size={14} strokeWidth={1.8} />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{label}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
       {confirming ? (
         <Dialog
           open

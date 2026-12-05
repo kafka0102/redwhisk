@@ -365,4 +365,74 @@ describe("SingleWindowSidebar", () => {
     fireEvent.keyDown(separator, { key: "ArrowLeft" });
     expect(separator).toHaveAttribute("aria-valuenow", "260");
   });
+
+  it("省略 onRenameSession 时双击与右键不进入行内编辑；传入后仅独立 Session 支持双击与右键内联改名，关联 Issue Session 不触发", async () => {
+    const user = userEvent.setup();
+    const onRenameSession = vi.fn().mockResolvedValue(undefined);
+    const { props, rerender } = renderSidebar({ statusTab: "running" });
+
+    // 默认省略 onRenameSession：双击和右键独立 Session 不进入编辑
+    const defaultStandaloneBtn = screen.getByRole("button", {
+      name: /修复单窗口布局/,
+    });
+    await user.dblClick(defaultStandaloneBtn);
+    expect(
+      screen.queryByRole("textbox", { name: "会话标题" }),
+    ).not.toBeInTheDocument();
+    fireEvent.contextMenu(defaultStandaloneBtn, { clientX: 20, clientY: 20 });
+    expect(
+      screen.queryByRole("menuitem", { name: "修改会话标题" }),
+    ).not.toBeInTheDocument();
+
+    // 传入 onRenameSession 后：独立 Session 双击进入行内 Input，Escape 取消，Enter 保存
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar {...props} onRenameSession={onRenameSession} />
+      </I18nProvider>,
+    );
+
+    await user.dblClick(screen.getByRole("button", { name: /修复单窗口布局/ }));
+    const inlineInput = screen.getByRole("textbox", { name: "会话标题" });
+    expect(inlineInput).toHaveAttribute("data-slot", "input");
+    await user.clear(inlineInput);
+    await user.type(inlineInput, "取消标题{Escape}");
+    expect(onRenameSession).not.toHaveBeenCalled();
+
+    // 右键打开上下文菜单「修改会话标题」进入行内 Input 并 Enter 提交
+    const standaloneBtnAgain = screen.getByRole("button", {
+      name: /修复单窗口布局/,
+    });
+    fireEvent.contextMenu(standaloneBtnAgain, { clientX: 30, clientY: 40 });
+    const renameMenuItem = await screen.findByRole("menuitem", {
+      name: "修改会话标题",
+    });
+    await user.click(renameMenuItem);
+
+    const inputFromMenu = await screen.findByRole("textbox", {
+      name: "会话标题",
+    });
+    await user.clear(inputFromMenu);
+    await user.type(inputFromMenu, "右键重命名成功{Enter}");
+    expect(onRenameSession).toHaveBeenCalledWith(101, "右键重命名成功");
+
+    // 关联 Issue Session（statusTab="review" 中 id=102, issueId=20）不触发双击编辑也不显示右键改名菜单
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          statusTab="review"
+          onRenameSession={onRenameSession}
+        />
+      </I18nProvider>,
+    );
+    const linkedIssueBtn = screen.getByRole("button", { name: /评审登录流程/ });
+    await user.dblClick(linkedIssueBtn);
+    expect(
+      screen.queryByRole("textbox", { name: "会话标题" }),
+    ).not.toBeInTheDocument();
+    fireEvent.contextMenu(linkedIssueBtn, { clientX: 40, clientY: 50 });
+    expect(
+      screen.queryByRole("menuitem", { name: "修改会话标题" }),
+    ).not.toBeInTheDocument();
+  });
 });

@@ -11,6 +11,7 @@ import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
 import { useWindowMode } from "../../shared/window-mode/use-window-mode";
 import { SingleWindowSidebar } from "./single-window-sidebar";
 import { SingleWindowTransitionalViews } from "./single-window-transitional-views";
+import { useSingleWindowSessionRename } from "./use-single-window-session-rename";
 import { useSingleWindowWorkbench } from "./use-single-window-workbench";
 import "./single-window-workbench.css";
 
@@ -24,6 +25,11 @@ export function SingleWindowWorkbenchApp(): ReactElement {
   const { messages, t } = useI18n();
   const { hasPendingRestart } = useWindowMode();
   const workbench = useSingleWindowWorkbench();
+  const handleRenameSession = useSingleWindowSessionRename({
+    allSessions: workbench.allSessions,
+    setAllSessions: workbench.setAllSessions,
+    refreshSessions: workbench.refreshSessions,
+  });
 
   const isDraftActive =
     workbench.activeView === "sessions" && workbench.draftProject !== null;
@@ -57,6 +63,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
         onStartDraft={workbench.handleStartDraft}
         onSelectStatusTab={workbench.setStatusTab}
         onSelectSession={workbench.handleSelectSession}
+        onRenameSession={handleRenameSession}
         onSelectPrimaryView={workbench.handleSelectPrimaryView}
         onRequestAddProject={() => {
           void workbench.handleRequestAddProject();
