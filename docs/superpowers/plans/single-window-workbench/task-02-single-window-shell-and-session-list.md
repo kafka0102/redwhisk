@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 可开始 |
+| 状态 | 已完成 |
 | 依赖 | [任务 1](./task-01-window-mode-and-unified-settings.md) |
 | 直接后续 | [任务 3](./task-03-session-topbar-and-subagent-tabs.md)、[任务 4](./task-04-global-issues-prs-and-workspace.md) |
 | 最近更新 | 2026-12-05 |
@@ -166,19 +166,68 @@
 
 ## 计划校准
 
-（待执行 Agent 填写）
+> 按 `README.md` §5 记录与原计划存在调整的 4 项事实与决策。
+
+1. **跨项目 `list_agent_sessions` 与 `projectColor` 归属**
+   - **原计划**：扩展或新增跨项目 Session 列表命令，返回字段包含 `projectId`、`projectName`、`projectColor` 等。
+   - **实际情况**：直接扩展既有 `list_agent_sessions` 接受 `project_id: Option<i64>`（`Some(id)` 行为不变，`None` 聚合全部未移除项目并按 `list_inserted_at DESC, session_id DESC` 全局排序），仅补充 `AgentSessionListItem.project_name` / `projectName`（不新起独立命令）；项目色点在前端统一复用 [`src/shared/project/project-icon-color.ts`](../../../../src/shared/project/project-icon-color.ts) 的 `getProjectIconColor` 计算，不在 SQLite 与 Rust DTO 中冗余存色或传色。
+   - **原因**：既有多项目与单项目投影逻辑同源，前端已有确定性项目色点函数且任务 1 已将其下沉至共享层；复用同一命令与纯函数可避免 DTO 与持久化冗余。
+   - **决策**：采用扩展 `list_agent_sessions(project_id: Option<i64>)` + `projectName` 字段 + 前端 `getProjectIconColor` 计算方案，并同步更新 [`tauri-contract.md`](../../../architecture-design/tauri-contract.md) 与 DTO parity 快照。
+2. **Draft 态选中 TUI Profile 发送首条消息**
+   - **原计划**：Draft 态发送首条消息时调用后端创建并启动独立 Session、发送首条消息。
+   - **实际情况**：经与用户确认，扩展 `StartStandaloneAgentSessionInput.initial_prompt`（[`src-tauri/src/types/agent_session_standalone.rs`](../../../../src-tauri/src/types/agent_session_standalone.rs)），在 [`src-tauri/src/features/agent_session/standalone_launch.rs`](../../../../src-tauri/src/features/agent_session/standalone_launch.rs) 复用 `plan_tui_initial_prompt` 与 `SessionTitleSource::Prompt`，使 JSON/TUI 双模式在 Draft 态发首条消息均可直接启动并生成标题；`initial_prompt` 为 `None` 或空白时完全保持既有零 prompt 启动行为。
+   - **原因**：默认单窗口 Draft 流程下用户可能选择 TUI 模式 Profile 并直接键入首条任务，若只支持 JSON 模式会导致 TUI 体验割裂。
+   - **决策**：统一扩展 `initial_prompt` 并补齐 `standalone_tui_prompt_tests.rs` 全量回归覆盖。
+3. **双栏 `Agent + Model` 联合下拉作用域**
+   - **原计划**：将 Session 底部 Composer 的 Agent/模型选择升级为双栏联合下拉选择器（一期 Draft 态全放开、已有会话态仅放开同 Agent 切模型）。
+   - **实际情况**：经与用户确认，直接在 [`AgentComposer`](../../../../src/features/agents/composer/agent-composer.tsx) / [`ComposerControls`](../../../../src/features/agents/composer/composer-controls.tsx) 统一升级为 [`AgentModelPicker`](../../../../src/features/agents/composer/agent-model-picker.tsx)，单窗口与多窗口共用一套交互：Draft 态放开左栏任意已启用 Agent Profile 与右栏模型选择；已有会话态放开当前 Agent 下搜索、OpenCode `costTier` 筛选、目录刷新与自定义模型 ID 输入切换，其余 Agent 置灰并附 Tooltip 说明跨 Agent Handoff 规划中。
+   - **原因**：避免单/多窗口维护两套 Composer 模型选择器，保证双轨模式体验与模型目录规则一致。
+   - **决策**：在 `AgentComposer` 统一落地双栏联合选择器，单/多窗口共用；已有会话跨 Agent Handoff 维持非目标，留待后续独立计划。
+4. **模块边界、单文件行数与跨 feature 棘轮**
+   - **原计划**：未细化单窗口新增源码的跨模块分层与测试文件拆分方式。
+   - **实际情况**：
+     - Rust 侧将跨项目列表逻辑与单测拆为 [`src-tauri/src/features/agent_session/cross_project_list.rs`](../../../../src-tauri/src/features/agent_session/cross_project_list.rs)、[`cross_project_list_tests.rs`](../../../../src-tauri/src/features/agent_session/cross_project_list_tests.rs) 与 [`standalone_tui_prompt_tests.rs`](../../../../src-tauri/src/features/agent_session/standalone_tui_prompt_tests.rs)，守住 `service.rs` 7095 行白名单上限（当前 7057 行）；
+     - 前端会话层落于 `src/features/agents/single-window/`（`single-window-session-grouping.ts`、`use-single-window-draft.ts`、`single-window-draft-view.tsx`、`use-single-window-session-actions.tsx`、`single-window-sessions-pane.tsx`），并通过回调 `onOpenIssue` 与 render prop `renderCompletionPrompts` 由上层壳注入 `IssueCompletionPrompts`，保持 0 新增跨 feature 依赖；
+     - 单窗口主壳、左侧边栏与过渡视图落于 `src/app/single-window/`（`single-window-workbench-app.tsx`、`use-single-window-workbench.ts`、`single-window-sidebar.tsx`、`single-window-sidebar-popovers.tsx`、`single-window-transitional-views.tsx`、`single-window-types.ts`、`single-window-workbench.css`）。
+   - **原因**：严格满足 `AGENTS.md` §5 后端单文件大小棘轮、前端 500 行上限与跨 feature 边界门禁。
+   - **决策**：采用 `src/app/single-window/`（壳编排）+ `src/features/agents/single-window/`（会话宿主与 Draft）+ Rust 独立子模块分层，作为任务 3、4 的直接基线。
 
 ## 完成记录
 
 ```text
-日期：
-状态：
+日期：2026-12-05
+状态：已完成
 提交：
+  - 0e91b2e1ba0585e3cc1059e6c35b8cd2eeaa6723（feat: 切换默认单窗口模式并扩展跨项目会话查询与独立 TUI 首条指令）
+  - 60b0df45461ea70f480f4cebe3fce40e1a9698ea（feat: 新增 Composer 双栏 Agent 与模型联合下拉选择器）
+  - bd88e39ca69fb75fdea12a39b1be9e00f1442667（feat: 新增单窗口三态分组、本地 Draft 流程与跨项目会话宿主）
+  - 39637f3c68946f3963341a464829c9dd063694f6（feat: 新增单窗口工作台主壳、左侧边栏与顶层模式分流）
+  - 后续紧跟本轮双向文档校准 docs 提交
 实际改动：
+  - 后端：window_mode 未配置默认值在 window_mode_commands.rs 与 app_state.rs 切为 WindowMode::Single；list_agent_sessions 扩展支持 project_id: Option<i64> 并在 cross_project_list.rs 实现跨项目聚合排序与运行态清理；AgentSessionListItem 补充 project_name；StartStandaloneAgentSessionInput 扩展 initial_prompt 并在 standalone_launch.rs 复用 plan_tui_initial_prompt 与 SessionTitleSource::Prompt；同步更新 tauri-contract.md 与 rust-dto-signatures.json；补齐 cross_project_list_tests.rs 与 standalone_tui_prompt_tests.rs。
+  - 前端（默认模式与 Composer）：app-commands.ts 与 use-window-mode.ts 缺省回退切为 "single"；新增 src/features/agents/composer/{agent-model-picker.tsx,agent-model-picker-types.ts,agent-model-picker.test.tsx}，升级 use-agent-models.ts、composer-controls.tsx、agent-composer.tsx 与 src/shared/styles/composer.css 实现双栏 Agent+Model 联合下拉（单/多窗口共用）。
+  - 前端（跨项目会话宿主与 Draft）：新增 src/features/agents/single-window/{single-window-session-grouping.ts,use-single-window-draft.ts,single-window-draft-view.tsx,single-window-draft.css,use-single-window-session-actions.tsx,single-window-sessions-pane.tsx} 及全套单测；扩展 SessionWorkspaceEntry.projectId?、useSessionWorkspaceCache.resolveProjectIdForSession?、useSessionToolTabs 与 useAgentSessionCompletionFlow/Resolution 按 Session 自身 projectId 路由。
+  - 前端（单窗口主壳与边栏）：新增 src/app/single-window/{single-window-workbench-app.tsx,use-single-window-workbench.ts,single-window-sidebar.tsx,single-window-sidebar-popovers.tsx,single-window-transitional-views.tsx,single-window-types.ts,single-window-workbench.css} 及单测；src/app/app.tsx 顶层经 WindowModeRouter 按 runningWindowMode 分流 SingleWindowWorkbenchApp / ProjectApp（原计划称作 LegacyProjectApp）；补齐双语 i18n 文案。
 验证命令与结果：
+  - bash scripts/check-rust-gates.sh --from b016e7d6：通过（12/12 项，含 rustfmt、file-size、compile、command-failure-tests、command-dto、dto-parity）
+  - cd src-tauri && env -u REDWHISK_SESSION_ID -u REDWHISK_AGENT_KIND -u REDWHISK_HOOK_SOCKET -u REDWHISK_HOOK_TOKEN cargo test --offline --lib -- --test-threads=4：通过（1928 passed, 0 failed, 1 ignored）
+  - bash scripts/check-frontend-gates.sh --with-build：通过（format、lint 含跨 feature 边界 107 存量 0 新增、typecheck、file-size 无违规、test-case-deletions、全量 pnpm test 247 test files / 2901 tests passed、Vite pnpm build 通过）
+  - node scripts/check-doc-links.mjs：通过（161 个文件，0 断链）
 原型场景对照：
+  - 左上角 All ▾ 按钮与下拉：低调无厚重边框、Hover 显底色，下拉含 All + 项目列表（带项目色点）+ 「添加项目…」+ 底部搜索框，对齐原型。
+  - 右上角 + 下拉与 Draft 流程：All 态在 + 正下方展开 Popover（项目列表在上、搜索框在下，支持方向键/回车）；选中项目进入 Draft 时左侧列表不出现占位项，发首条消息创建启动后即刻入列「运行中」顶部，未发消息切走不污染左栏，对齐原型。
+  - 三态 Tab + 底部 4 图标：运行中 / Review / 已完成三态 Tab 带状态色点与数量；底部 Issues / PRs / 工作区 / 设置同排 4 个纯图标按钮（无文字与数量，设置沿用 Bolt 图标并支持待重启小圆点），对齐原型。
+  - Composer 左下角联合下拉：向上弹出双栏 Popover（左栏已启用 Agent Profile，右栏模型搜索、costTier 筛选、刷新目录、原文 ID 列表与自定义模型输入），Draft 全放开、已有会话同 Agent 切模型且其他 Agent 置灰并附 Tooltip，对齐原型。
 与原计划的差异：
+  - 详见上方「计划校准」4 条（复用 list_agent_sessions + 前端算色点；扩展独立 TUI initial_prompt；双栏选择器在 AgentComposer 单/多窗口统一升级；Rust 与前端按边界/行数棘轮拆分）。
 对后续任务的影响：
+  - 任务 3：需基于 src/app/single-window/ 主壳与 src/features/agents/single-window/SingleWindowSessionsPane 推进单行顶栏与 Subagent 中区 Tab；注意 agent-model-picker.tsx 现为 500 行（触及单文件上限），若任务 3 改动需先拆分；旧 outputSource 下拉位于 composer-controls.tsx / agent-composer.tsx。
+  - 任务 4：过渡视图已独立落于 src/app/single-window/single-window-transitional-views.tsx，useSingleWindowWorkbench 内部维护 anchoredProjectId / draftSession，对外返回并向子视图透传派生后的 anchoredProject: ProjectSummary | null / draftProject 以及 projectScope / activeView / openSettingsSection，并落实冷启动未选项目不调用 ensureProjectTerminals 的前置约束；后端 cross_project_list.rs 可作为 list_issues / list_change_requests 跨项目查询参考。
 已同步更新的后续文档：
+  - docs/superpowers/plans/single-window-workbench/README.md（任务 2 → 已完成，任务 3 → 可开始，更新顶部状态与阶段核对）
+  - docs/superpowers/plans/single-window-workbench/task-03-session-topbar-and-subagent-tabs.md（状态 → 可开始，更新当前基线）
+  - docs/superpowers/plans/single-window-workbench/task-04-global-issues-prs-and-workspace.md（更新当前基线）
+  - docs/architecture-design/tauri-contract.md（已随 0e91b2e1 同步更新）
 未完成项及承接任务：
+  - 无任务 2 遗留项；Session 单行顶栏与 Subagent 独立 Tab 由任务 3 承接，全局 Issues / 独立 PRs / 工作区三合一深化由任务 4 承接，已有会话跨 Agent Handoff 留待后续独立计划。
 ```

@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 待开始 |
+| 状态 | 可开始 |
 | 依赖 | [任务 2](./task-02-single-window-shell-and-session-list.md) |
 | 直接后续 | [任务 4](./task-04-global-issues-prs-and-workspace.md)、[任务 5](./task-05-storage-cleanup-and-stream-enhancements.md) |
 | 最近更新 | 2026-12-05 |
@@ -22,7 +22,19 @@
 
 ## 当前基线
 
-> 开工前务必先读任务 2 的「完成记录」与「计划校准」，确认单窗口 Shell 中 `AgentsSessionPane` 的挂载方式。
+> 开工前务必先读任务 2 的「完成记录」与「计划校准」，确认单窗口 Shell 中 `SingleWindowSessionsPane` 与 `AgentsSessionPane` 的挂载方式。
+
+- **任务 2 已落地基线（已验证并提交：`0e91b2e1`、`60b0df45`、`bd88e39c`、`39637f3c`）**：
+  - **单窗口主壳与左侧边栏**：
+    - 主壳 [`src/app/single-window/single-window-workbench-app.tsx`](../../../../src/app/single-window/single-window-workbench-app.tsx)、状态编排 [`src/app/single-window/use-single-window-workbench.ts`](../../../../src/app/single-window/use-single-window-workbench.ts)、左侧边栏 [`src/app/single-window/single-window-sidebar.tsx`](../../../../src/app/single-window/single-window-sidebar.tsx) 与 Popover [`src/app/single-window/single-window-sidebar-popovers.tsx`](../../../../src/app/single-window/single-window-sidebar-popovers.tsx)。
+    - `useSingleWindowWorkbench` 内部维护 `anchoredProjectId` / `draftSession`，统一管理 `projectScope`、`activeView`、`statusTab`、`selectedSessionId`，对外返回并向子视图透传派生后的 `anchoredProject` / `draftProject`；同时监听 `open-agent-session` 事件自动切回 `sessions` 视图、对应三态 Tab、选中目标 Session 并同步更新 `anchoredProjectId`。
+  - **跨项目 Session 宿主与路由**：
+    - 宿主组件 [`src/features/agents/single-window/single-window-sessions-pane.tsx`](../../../../src/features/agents/single-window/single-window-sessions-pane.tsx)（在 `SingleWindowWorkbenchApp` 中通过 `.activity-keep-alive-host` + `hidden` 保活挂载）、会话动作 Hook [`src/features/agents/single-window/use-single-window-session-actions.tsx`](../../../../src/features/agents/single-window/use-single-window-session-actions.tsx) 与 Draft 视图 [`src/features/agents/single-window/single-window-draft-view.tsx`](../../../../src/features/agents/single-window/single-window-draft-view.tsx)。
+    - [`SessionWorkspaceEntry`](../../../../src/features/agents/session-pane/session-workspace-pane.tsx) 已支持可选 `projectId?: number`（省略时回退顶层 `projectId`），[`useSessionWorkspaceCache`](../../../../src/features/agents/session-workspace/use-session-workspace-cache.ts) 已支持 `resolveProjectIdForSession?: (sessionId: number) => number | undefined`，所有工作区/工具 Tab/完成流命令均按每条 Session 自身 `projectId` 路由。
+    - `SingleWindowSessionsPane` 通过 `onOpenIssue` 回调与 `renderCompletionPrompts` render prop 与 `features/issues` 解耦，任务 3 改动时须继续保持 0 新增跨 feature 依赖。
+  - **Composer 联合下拉与旧 `outputSource` 清理接入点**：
+    - 双栏 `Agent + Model` 选择器 [`src/features/agents/composer/agent-model-picker.tsx`](../../../../src/features/agents/composer/agent-model-picker.tsx) 已在 `AgentComposer` 中单/多窗口共用；该文件当前正好为 **500 行**（触及前端单文件行数上限），若任务 3 需要修改请先拆分再增代码。
+    - 移除旧 `outputSource` 下拉控件的精确接入点在 [`src/features/agents/composer/composer-controls.tsx`](../../../../src/features/agents/composer/composer-controls.tsx)、[`src/features/agents/composer/agent-composer.tsx`](../../../../src/features/agents/composer/agent-composer.tsx) 与 [`src/features/agents/session-pane/agent-session-view.tsx`](../../../../src/features/agents/session-pane/agent-session-view.tsx)。
 
 核心源码参考：
 

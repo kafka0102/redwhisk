@@ -8,7 +8,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 进行中（任务 1 已完成，任务 2 可开始） |
+| 状态 | 进行中（任务 1、2 已完成，任务 3 可开始） |
 | 初始基线 | `issue-430-redwhisk`，`51cf0abc` |
 | 调研报告 | [T3 Code 深度能力调研与 RedWhisk 对比](../../../survey/2026-12-05-t3code-capabilities-and-single-window-redesign-research.md) |
 | 设计规格 | [单窗口工作台改版方案设计（方案 A 定案）](../../specs/2026-12-05-single-window-workbench-redesign-proposals.md) |
@@ -22,12 +22,12 @@
 | 编号 | 任务 | 状态 | 依赖 | 核心交付 |
 | --- | --- | --- | --- | --- |
 | 1 | [窗口模式双轨底座与统一设置页](./task-01-window-mode-and-unified-settings.md) | 已完成 | 无 | 已落地 SQLite `0070_app_preferences` 与 `get_window_mode`/`set_window_mode`/`restart_app`、后端单窗口保护与多窗口保存作用域校验、`WindowModeProvider`、`UnifiedSettingsActivity` 统一设置页，以及多窗口 `AppShell` 单一底部 `Bolt` 入口（旧双设置页已清理） |
-| 2 | [单窗口主壳、左侧边栏、Draft 与 Agent/Model 联合下拉](./task-02-single-window-shell-and-session-list.md) | 可开始 | 1 | 启用单窗口默认模式；左侧 `All ▾` + `+` 下拉选项目（底部搜索）+ 三态 Tab + 底部 4 个纯图标（同一行，无文字/数量）；跨项目 Session 查询；未运行 Draft 不入左栏；双栏 Agent+Model 联合下拉 |
-| 3 | [Session 单行顶栏、主 Agent 纯净流与 Subagent 独立 Tab](./task-03-session-topbar-and-subagent-tabs.md) | 待开始 | 2 | 去除 Session 顶部冗余名称/ID 栏，融合单行工作区控制栏（保留既有图标切换与确认弹窗）；主会话只展示主 Agent；右侧 `Subagent` 按需显隐+运行中置顶，点击在中区新开可关闭 Tab |
+| 2 | [单窗口主壳、左侧边栏、Draft 与 Agent/Model 联合下拉](./task-02-single-window-shell-and-session-list.md) | 已完成 | 1 | 已默认启用单窗口模式（`WindowMode::Single`）；落地 `SingleWindowWorkbenchApp` 主壳、左侧 `All ▾` + `+` 轻量下拉（列表在上/搜索在下）+ 三态 Tab + 底部 4 个纯图标（含 `Bolt` 设置入口）；扩展跨项目 `list_agent_sessions(project_id: Option<i64>)` 与独立 TUI `initial_prompt`；完成未运行 Draft 不入左栏流程与 `AgentComposer` 双栏 `Agent + Model` 联合下拉 |
+| 3 | [Session 单行顶栏、主 Agent 纯净流与 Subagent 独立 Tab](./task-03-session-topbar-and-subagent-tabs.md) | 可开始 | 2 | 去除 Session 顶部冗余名称/ID 栏，融合单行工作区控制栏（保留既有图标切换与确认弹窗）；主会话只展示主 Agent；右侧 `Subagent` 按需显隐+运行中置顶，点击在中区新开可关闭 Tab |
 | 4 | [全局 Issues、独立 PRs 与工作区三合一（代码/分支/终端）](./task-04-global-issues-prs-and-workspace.md) | 待开始 | 2、3 | 跨项目全局 Issues 与独立 PRs 一等视图；工作区三合一（未选项目时先选项目再懒加载终端；终端双折叠+保留编辑与快捷命令；完整复挂载分支与代码既有能力；零冗余文本） |
 | 5 | [Session 存储瘦身止血与消息流体验增强](./task-05-storage-cleanup-and-stream-enhancements.md) | 待开始 | 3 | 移除归档 `replay/` 全量冗余拷贝并补齐删除清理 + JSONL 64KB 截尾；同轮工具聚合折叠（WorkLog，折叠不藏图）；消息流内联图片/Lightbox 与安全沙箱 HTML 原型预览卡 |
 
-> **阶段核对（2026-12-05）**：任务 1 已在 `issue-431-redwhisk` 分支完成全部实现、门禁与双向文档校准（代码提交：`91c1cc17`、`53d90560`、`a171c3b8`）；依赖已解除，当前：任务 1 = 已完成；任务 2 = 可开始；任务 3~5 = 待开始（依赖链 1→2→3→4/5）。
+> **阶段核对（2026-12-05）**：任务 1 已在 `issue-431-redwhisk` 分支完成（代码提交：`91c1cc17`、`53d90560`、`a171c3b8`）；任务 2 已在 `issue-432-redwhisk` 分支完成全部实现、门禁与双向文档校准（代码提交：`0e91b2e1`、`60b0df45`、`bd88e39c`、`39637f3c`）；依赖已解除，当前：任务 1、2 = 已完成；任务 3 = 可开始；任务 4~5 = 待开始（依赖链 1→2→3→4/5）。
 
 状态仅允许使用以下值：
 

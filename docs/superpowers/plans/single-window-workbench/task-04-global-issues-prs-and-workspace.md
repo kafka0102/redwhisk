@@ -26,6 +26,14 @@
 
 > 开工前务必先读任务 2、任务 3 的「完成记录」与「计划校准」。
 
+- **任务 2 已落地基线（已验证并提交：`0e91b2e1`、`60b0df45`、`bd88e39c`、`39637f3c`）**：
+  - **单窗口过渡视图与壳状态传递**：
+    - 过渡视图组件 [`src/app/single-window/single-window-transitional-views.tsx`](../../../../src/app/single-window/single-window-transitional-views.tsx) 当前承接 `activeView` 为 `"issues" | "prs" | "workspace"` 时的可运行过渡（含单项目 `IssuesActivity`、独立 `ChangeRequestPanel` 与 `CodeActivity` / `ChangesActivity` / `ProjectTerminalsActivity` 懒加载切换）。
+    - 状态编排 [`src/app/single-window/use-single-window-workbench.ts`](../../../../src/app/single-window/use-single-window-workbench.ts) 内部维护 `anchoredProjectId` / `draftSession`，对外返回并由主壳 [`src/app/single-window/single-window-workbench-app.tsx`](../../../../src/app/single-window/single-window-workbench-app.tsx) 向 `SingleWindowSidebar` / `SingleWindowTransitionalViews` / `UnifiedSettingsActivity` 透传派生后的 `anchoredProject: ProjectSummary | null`（`SingleWindowTransitionalViews` 内部再经 `anchoredProject?.id ?? null` 取得当前锚定项目 id），并同步提供 `projectScope`、`activeView`、`workspaceTab`、`requestedIssue`、`projectTerminalsStateByProjectId` 与 `openSettingsSection` 状态传递；切到某单项目、打开某 Session 或从过渡页选项目时均会更新 `anchoredProjectId`。
+    - **冷启动未选项目保护已占位**：当 `anchoredProjectId === null` 时，进入 `issues` / `prs` / `workspace` 过渡视图仅展示项目选择引导列表，**不会挂载 `ProjectTerminalsActivity` 也不会触发 `ensureProjectTerminals`**；任务 4 在深化工作区三合一与 `All` 全局 Issues/PRs 时须延续该冷启动按需加载约束。
+  - **跨项目后端查询对照参考**：
+    - [`src-tauri/src/features/agent_session/cross_project_list.rs`](../../../../src-tauri/src/features/agent_session/cross_project_list.rs) 已落地 `list_agent_sessions(project_id: Option<i64>)` 跨项目聚合查询（`Some(id)` 保持单项目原行为与错误语义，`None` 聚合全部未移除项目并补充 `projectName`；前端项目色点统一复用 [`src/shared/project/project-icon-color.ts`](../../../../src/shared/project/project-icon-color.ts) 的 `getProjectIconColor`，不冗余存色），任务 4 扩展 `list_issues` 与 `list_change_requests` 时可直接对照该契约与拆分模式。
+
 核心源码参考：
 
 - Issues & PRs：
