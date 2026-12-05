@@ -116,6 +116,28 @@ describe("AgentProfileForm", () => {
     expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
   });
 
+  it("locks global scope and blocks creation when projectId is null and global scope is full", async () => {
+    const user = userEvent.setup();
+    renderForm({
+      mode: "create",
+      scope: "global",
+      projectId: null,
+      scopeProfileCounts: { global: 30, project: 0 },
+      onCancel: () => {},
+      onSaved: () => {},
+    });
+
+    expect(screen.getByRole("combobox", { name: "范围" })).toHaveValue("全局");
+    expect(
+      screen.getByRole("alert", {
+        name: "设置状态",
+      }),
+    ).toHaveTextContent("每个范围最多可保存 30 个智能体配置。");
+
+    await user.type(screen.getByLabelText("智能体配置名称"), "Overflow Agent");
+    expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
+  });
+
   it("keeps editing a profile in its full scope available", () => {
     renderForm({
       mode: "edit",

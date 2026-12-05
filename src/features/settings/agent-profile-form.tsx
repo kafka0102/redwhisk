@@ -83,14 +83,14 @@ export function AgentProfileForm({
   const [command, setCommand] = useState(
     () => profile?.command ?? getDefaultAgentCommand(initialAgentType),
   );
-  const [scopeValue, setScopeValue] = useState<AgentScope>(
-    () =>
-      profile?.scope ??
-      (scopeProfileCounts.global >= AGENT_PROFILE_LIMIT_PER_SCOPE &&
-      scopeProfileCounts.project < AGENT_PROFILE_LIMIT_PER_SCOPE
-        ? "project"
-        : scope),
-  );
+  const [scopeValue, setScopeValue] = useState<AgentScope>(() => {
+    if (profile?.scope) return profile.scope;
+    if (projectId === null) return "global";
+    const globalFull =
+      scopeProfileCounts.global >= AGENT_PROFILE_LIMIT_PER_SCOPE &&
+      scopeProfileCounts.project < AGENT_PROFILE_LIMIT_PER_SCOPE;
+    return globalFull ? "project" : scope;
+  });
   const [modeValue] = useState(() => profile?.mode ?? "full-access");
   const [dangerous] = useState(() => profile?.dangerous ?? true);
   const [promptTemplate] = useState(() => profile?.promptTemplate ?? "");
@@ -370,13 +370,15 @@ export function AgentProfileForm({
             label={messages.settings.scope}
             ariaLabel={messages.settings.scope}
             value={scopeValue}
-            options={[
-              { value: "global", label: messages.settings.globalScope },
-              { value: "project", label: messages.settings.projectScope },
-            ]}
-            onChange={(nextScope) => {
-              setScopeValue(nextScope as AgentScope);
-            }}
+            options={
+              projectId === null
+                ? [{ value: "global", label: messages.settings.globalScope }]
+                : [
+                    { value: "global", label: messages.settings.globalScope },
+                    { value: "project", label: messages.settings.projectScope },
+                  ]
+            }
+            onChange={(nextScope) => setScopeValue(nextScope as AgentScope)}
           />
         </div>
 

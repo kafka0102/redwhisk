@@ -290,7 +290,31 @@
     "tuiHookRecheck": "重新检测",
     "tuiHookCodex": "Codex",
     "tuiHookGrok": "Grok",
-    "tuiHookAntigravity": "Antigravity"
+    "tuiHookAntigravity": "Antigravity",
+    "unified": {
+      "groupGlobal": "全局",
+      "groupProject": "项目",
+      "groupOther": "其他",
+      "generalSettings": "通用设置",
+      "projectGeneral": "项目常规",
+      "projectIssues": "Issue 与完成",
+      "projectSelectorLabel": "选择项目",
+      "windowMode": "窗口模式",
+      "windowModeDescription": "切换单窗口或多窗口模式，需重启应用后生效。",
+      "windowModeSingle": "单窗口工作台（默认）",
+      "windowModeMulti": "多窗口独立项目",
+      "restartRequiredTitle": "需要重启才能生效：",
+      "restartRequiredBody": "已保存为「{{mode}}」，请重启 RedWhisk。",
+      "undoWindowMode": "撤销",
+      "restartNow": "立即重启",
+      "scopeFilterLabel": "范围筛选",
+      "scopeAll": "全部",
+      "scopeGlobal": "全局",
+      "scopeCurrentProject": "当前项目",
+      "noProjectTitle": "暂无项目",
+      "noProjectDescription": "创建或打开项目后，可在此配置项目常规设置与 Issue 来源、完成及写回规则。",
+      "pendingRestartTooltip": "窗口模式变更待重启生效"
+    }
   },
   "projectHome": {
     "chooseFolder": "选择目录",

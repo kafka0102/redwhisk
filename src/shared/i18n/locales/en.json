@@ -290,7 +290,31 @@
     "tuiHookRecheck": "Recheck",
     "tuiHookCodex": "Codex",
     "tuiHookGrok": "Grok",
-    "tuiHookAntigravity": "Antigravity"
+    "tuiHookAntigravity": "Antigravity",
+    "unified": {
+      "groupGlobal": "Global",
+      "groupProject": "Project",
+      "groupOther": "Other",
+      "generalSettings": "General",
+      "projectGeneral": "Project general",
+      "projectIssues": "Issues & completion",
+      "projectSelectorLabel": "Select project",
+      "windowMode": "Window mode",
+      "windowModeDescription": "Switch between single-window and multi-window mode. Restart required to take effect.",
+      "windowModeSingle": "Single-window workbench (default)",
+      "windowModeMulti": "Multi-window per project",
+      "restartRequiredTitle": "Restart required:",
+      "restartRequiredBody": " Saved as \"{{mode}}\". Please restart RedWhisk.",
+      "undoWindowMode": "Undo",
+      "restartNow": "Restart now",
+      "scopeFilterLabel": "Scope filter",
+      "scopeAll": "All",
+      "scopeGlobal": "Global",
+      "scopeCurrentProject": "Current project",
+      "noProjectTitle": "No project selected",
+      "noProjectDescription": "Create or open a project to configure project general settings, issue sources, completion actions, and write-back rules.",
+      "pendingRestartTooltip": "Window mode change pending restart"
+    }
   },
   "projectHome": {
     "chooseFolder": "Choose folder",

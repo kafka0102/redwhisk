@@ -24,30 +24,34 @@ import {
 } from "./saved-agent-skill-display";
 import { useI18n } from "../../shared/i18n/i18n";
 
-interface AddSkillFormState {
-  projectId: number;
+interface AddSkillFormState<TProjectId extends number | null = number | null> {
+  projectId: TProjectId;
 }
 
-interface EditingSkillState {
-  contextProjectId: number;
+interface EditingSkillState<TProjectId extends number | null = number | null> {
+  contextProjectId: TProjectId;
   skill: SavedAgentSkillRecord;
 }
 
-interface SkillsSettingsPanelProps {
-  addForm: AddSkillFormState | null;
+interface SkillsSettingsPanelProps<
+  TProjectId extends number | null = number | null,
+> {
+  addForm: AddSkillFormState<TProjectId> | null;
   deletingSkillId: number | null;
-  editingSkill: EditingSkillState | null;
+  editingSkill: EditingSkillState<TProjectId> | null;
   errorMessage: string | null;
   skills: SavedAgentSkillRecord[];
   loadState: "loading" | "ready" | "error";
-  projectId: number;
-  onAddFormChange: (form: AddSkillFormState | null) => void;
+  projectId: TProjectId;
+  onAddFormChange: (form: AddSkillFormState<TProjectId> | null) => void;
   onDeleteSkill: (skill: SavedAgentSkillRecord) => void;
-  onEditingSkillChange: (state: EditingSkillState | null) => void;
+  onEditingSkillChange: (state: EditingSkillState<TProjectId> | null) => void;
   onSkillSaved: (skill: SavedAgentSkillRecord) => void;
 }
 
-export function SkillsSettingsPanel({
+export function SkillsSettingsPanel<
+  TProjectId extends number | null = number | null,
+>({
   addForm,
   deletingSkillId,
   editingSkill,
@@ -59,7 +63,7 @@ export function SkillsSettingsPanel({
   onDeleteSkill,
   onEditingSkillChange,
   onSkillSaved,
-}: SkillsSettingsPanelProps) {
+}: SkillsSettingsPanelProps<TProjectId>) {
   const { messages } = useI18n();
 
   return (

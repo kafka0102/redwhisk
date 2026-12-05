@@ -34,32 +34,40 @@ import {
 import { filterVisibleAgentProfiles } from "./agent-profile-visibility";
 import { mergeVisibleAgentOrderIntoAllProfiles } from "./agent-profile-order";
 
-interface AddFormState {
-  projectId: number;
+interface AddFormState<TProjectId extends number | null = number | null> {
+  projectId: TProjectId;
 }
 
-interface EditingProfileState {
-  contextProjectId: number;
+interface EditingProfileState<
+  TProjectId extends number | null = number | null,
+> {
+  contextProjectId: TProjectId;
   profile: AgentProfileRecord;
 }
 
-interface AgentsSettingsPanelProps {
-  addForm: AddFormState | null;
+interface AgentsSettingsPanelProps<
+  TProjectId extends number | null = number | null,
+> {
+  addForm: AddFormState<TProjectId> | null;
   deletingProfileId: number | null;
-  editingProfile: EditingProfileState | null;
+  editingProfile: EditingProfileState<TProjectId> | null;
   errorMessage: string | null;
   loadState: "loading" | "ready" | "error";
   profiles: AgentProfileRecord[];
-  projectId: number;
+  projectId: TProjectId;
   scopeProfileCounts: Record<AgentScope, number>;
-  onAddFormChange: (form: AddFormState | null) => void;
+  onAddFormChange: (form: AddFormState<TProjectId> | null) => void;
   onDeleteProfile: (profile: AgentProfileRecord) => void;
-  onEditingProfileChange: (state: EditingProfileState | null) => void;
+  onEditingProfileChange: (
+    state: EditingProfileState<TProjectId> | null,
+  ) => void;
   onProfileSaved: (profile: AgentProfileRecord) => void;
   onReorderProfiles: (orderedIds: number[]) => void;
 }
 
-export function AgentsSettingsPanel({
+export function AgentsSettingsPanel<
+  TProjectId extends number | null = number | null,
+>({
   addForm,
   deletingProfileId,
   editingProfile,
@@ -73,7 +81,7 @@ export function AgentsSettingsPanel({
   onEditingProfileChange,
   onProfileSaved,
   onReorderProfiles,
-}: AgentsSettingsPanelProps) {
+}: AgentsSettingsPanelProps<TProjectId>) {
   const { messages, t } = useI18n();
   // Tauri 默认开启文件拖放，macOS WKWebView 不再把 dragover 交给页面。
   // 排序改走指针事件：移动时整行换位，松手再保存。

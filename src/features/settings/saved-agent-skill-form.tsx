@@ -53,7 +53,7 @@ interface SavedAgentSkillFormProps {
   mode: "create" | "edit";
   onCancel: () => void;
   onSaved: (skill: SavedAgentSkillRecord) => void;
-  projectId: number;
+  projectId: number | null;
 }
 
 export function SavedAgentSkillForm({
@@ -66,7 +66,9 @@ export function SavedAgentSkillForm({
   const { messages, t } = useI18n();
   const [open, setOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
-  const [scope, setScope] = useState<AgentSkillScope>(skill?.scope ?? "global");
+  const [scope, setScope] = useState<AgentSkillScope>(
+    projectId === null ? "global" : (skill?.scope ?? "global"),
+  );
   const [skillName, setSkillName] = useState(skill?.name ?? "");
   const [availableSkills, setAvailableSkills] = useState<AgentSkillRecord[]>(
     [],
@@ -208,10 +210,17 @@ export function SavedAgentSkillForm({
               {messages.settings.scope}
             </Label>
             <Select
-              items={[
-                { value: "project", label: messages.settings.projectScope },
-                { value: "global", label: messages.settings.globalScope },
-              ]}
+              items={
+                projectId === null
+                  ? [{ value: "global", label: messages.settings.globalScope }]
+                  : [
+                      {
+                        value: "project",
+                        label: messages.settings.projectScope,
+                      },
+                      { value: "global", label: messages.settings.globalScope },
+                    ]
+              }
               value={scope}
               onValueChange={(value) => {
                 handleScopeChange(value as AgentSkillScope);
@@ -225,9 +234,11 @@ export function SavedAgentSkillForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="project">
-                  {messages.settings.projectScope}
-                </SelectItem>
+                {projectId !== null ? (
+                  <SelectItem value="project">
+                    {messages.settings.projectScope}
+                  </SelectItem>
+                ) : null}
                 <SelectItem value="global">
                   {messages.settings.globalScope}
                 </SelectItem>

@@ -89,3 +89,21 @@ export function mergeVisibleAgentOrderIntoAllProfiles(
     return nextId ?? profile.id;
   });
 }
+
+// 过滤态下子集重排：仅在子集占用的槽位内替换顺序，其他 scope 与隐藏行保持原槽位不变。
+export function mergeSubsetAgentOrderIntoAllProfiles(
+  allProfiles: readonly AgentProfileRecord[],
+  orderedSubsetIds: readonly number[],
+): number[] {
+  const subsetIdSet = new Set(orderedSubsetIds);
+  let subsetIndex = 0;
+
+  return allProfiles.map((profile) => {
+    if (!subsetIdSet.has(profile.id)) {
+      return profile.id;
+    }
+    const nextId = orderedSubsetIds[subsetIndex];
+    subsetIndex += 1;
+    return nextId ?? profile.id;
+  });
+}

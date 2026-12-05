@@ -41,7 +41,7 @@ interface ProjectLabelFormProps {
   onCancel: () => void;
   onOpenSkillsMenu: () => void;
   onSaved: (label: ProjectLabelRecord) => void;
-  projectId: number;
+  projectId: number | null;
 }
 
 export function ProjectLabelForm({
@@ -55,7 +55,7 @@ export function ProjectLabelForm({
   const { messages, t } = useI18n();
   const [name, setName] = useState(label?.name ?? "");
   const [scope, setScope] = useState<ProjectLabelScope>(
-    label?.scope ?? "global",
+    projectId === null ? "global" : (label?.scope ?? "global"),
   );
   const [color, setColor] = useState(label?.color ?? PRESET_COLORS[0]);
   const [workflowSkill, setWorkflowSkill] = useState(
@@ -68,8 +68,12 @@ export function ProjectLabelForm({
 
   useEffect(() => {
     let mounted = true;
+    const projectSkillsPromise =
+      projectId === null
+        ? Promise.resolve({ skills: [] as SavedAgentSkillRecord[] })
+        : listSavedAgentSkills({ scope: "project", projectId });
     void Promise.all([
-      listSavedAgentSkills({ scope: "project", projectId }),
+      projectSkillsPromise,
       listSavedAgentSkills({ scope: "global", projectId: null }),
     ])
       .then(([projectRes, globalRes]) => {
@@ -230,10 +234,17 @@ export function ProjectLabelForm({
               {messages.settings.scope}
             </Label>
             <Select
-              items={[
-                { value: "project", label: messages.settings.projectScope },
-                { value: "global", label: messages.settings.globalScope },
-              ]}
+              items={
+                projectId === null
+                  ? [{ value: "global", label: messages.settings.globalScope }]
+                  : [
+                      {
+                        value: "project",
+                        label: messages.settings.projectScope,
+                      },
+                      { value: "global", label: messages.settings.globalScope },
+                    ]
+              }
               value={scope}
               onValueChange={(value) => {
                 setScope(value as ProjectLabelScope);
@@ -247,9 +258,11 @@ export function ProjectLabelForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="project">
-                  {messages.settings.projectScope}
-                </SelectItem>
+                {projectId !== null ? (
+                  <SelectItem value="project">
+                    {messages.settings.projectScope}
+                  </SelectItem>
+                ) : null}
                 <SelectItem value="global">
                   {messages.settings.globalScope}
                 </SelectItem>

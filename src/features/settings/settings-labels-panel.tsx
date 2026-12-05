@@ -22,32 +22,38 @@ import {
 import { ProjectLabelForm } from "./project-label-form";
 import { useI18n } from "../../shared/i18n/i18n";
 
-interface AddLabelFormState {
-  projectId: number;
+interface AddLabelFormState<TProjectId extends number | null = number | null> {
+  projectId: TProjectId;
 }
 
-interface EditingLabelState {
-  contextProjectId: number;
+interface EditingLabelState<TProjectId extends number | null = number | null> {
+  contextProjectId: TProjectId;
   label: ProjectLabelRecord;
 }
 
-interface LabelsSettingsPanelProps {
-  addForm: AddLabelFormState | null;
+interface LabelsSettingsPanelProps<
+  TProjectId extends number | null = number | null,
+> {
+  addForm: AddLabelFormState<TProjectId> | null;
+  allProjectLabels?: ProjectLabelRecord[];
   deletingLabelId: number | null;
-  editingLabel: EditingLabelState | null;
+  editingLabel: EditingLabelState<TProjectId> | null;
   errorMessage: string | null;
   labels: ProjectLabelRecord[];
   loadState: "loading" | "ready" | "error";
-  projectId: number;
-  onAddFormChange: (form: AddLabelFormState | null) => void;
+  projectId: TProjectId;
+  onAddFormChange: (form: AddLabelFormState<TProjectId> | null) => void;
   onDeleteLabel: (label: ProjectLabelRecord) => void;
-  onEditingLabelChange: (state: EditingLabelState | null) => void;
+  onEditingLabelChange: (state: EditingLabelState<TProjectId> | null) => void;
   onLabelSaved: (label: ProjectLabelRecord) => void;
   onOpenSkillsMenu: () => void;
 }
 
-export function LabelsSettingsPanel({
+export function LabelsSettingsPanel<
+  TProjectId extends number | null = number | null,
+>({
   addForm,
+  allProjectLabels,
   deletingLabelId,
   editingLabel,
   errorMessage,
@@ -59,9 +65,10 @@ export function LabelsSettingsPanel({
   onEditingLabelChange,
   onLabelSaved,
   onOpenSkillsMenu,
-}: LabelsSettingsPanelProps) {
+}: LabelsSettingsPanelProps<TProjectId>) {
   const { messages } = useI18n();
-  const projectLabels = labels.filter((label) => label.scope === "project");
+  const projectLabels =
+    allProjectLabels ?? labels.filter((label) => label.scope === "project");
 
   return (
     <>
