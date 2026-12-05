@@ -1,6 +1,6 @@
 # RedWhisk 单窗口工作台改版方案设计（方案 A 定案与细化）
 
-> 设计日期：2026-12-05（已按确认反馈收敛为**方案 A**并细化统一设置页、重启生效切换、`+` 下拉选项目、Agent+Model 联合下拉与 Sub-agent 排序规则）。
+> 设计日期：2026-12-05（已按确认反馈收敛为**方案 A**并细化统一设置页、重启生效切换、`+` 下拉选项目、Agent+Model 联合下拉与 Subagent 中区独立 Tab 展示）。
 > 配套调研报告：[T3 Code 深度能力调研与 RedWhisk 对比分析](../../survey/2026-12-05-t3code-capabilities-and-single-window-redesign-research.md)。
 > 配套可交互高保真原型：[单窗口工作台交互原型（方案 A 定案版）](./2026-12-05-single-window-workbench.prototype.html)。
 
@@ -113,46 +113,61 @@
 
 ---
 
-## 5. Session 主区顶栏重构与右侧面板设计（基于 RedWhisk 已有能力）
-
 ### 5.1 去掉冗余的顶部 Session 名称/ID 栏，融合为单行工作区控制栏
 
 在单窗口模式下，左侧 Session 列表已经清晰高亮了当前 Session 名称与所属项目，因此**彻底移除原顶部单独占一行的「Session 名称 / ID」标题栏**（避免信息重复与高度浪费；独立 Session 改名通过左侧列表内联双击或工具栏 `⋯` 菜单完成）。
 
-右侧主区最上方收敛为**唯一一行紧凑（40px）的工作区控制栏**，全部承载 RedWhisk 已有高频能力（来源：[`session-workspace-tabs.tsx`](../../../src/features/agents/session-workspace/session-workspace-tabs.tsx)、[`agents-session-pane.tsx`](../../../src/features/agents/session-pane/agents-session-pane.tsx)）：
+右侧主区最上方收敛为**唯一一行紧凑（40px）的工作区控制栏**，全部承载 RedWhisk 已有高频能力（来源：[`session-workspace-tabs.tsx`](../../../src/features/agents/session-workspace/session-workspace-tabs.tsx)、[`session-display-mode-switch.tsx`](../../../src/features/agents/session-workspace/session-display-mode-switch.tsx)、[`agents-session-pane.tsx`](../../../src/features/agents/session-pane/agents-session-pane.tsx)）：
 
 - **已运行 Session 顶栏**：
-  - **左侧（工作区多 Tab）**：固定 `会话` Tab（带 Agent 图标）+ 可通过 `+` 随时新增的可关闭 `终端`（当前 Worktree 终端）/ `浏览器`（本地预览）Tab + 点击右侧变更/文件打开的单槽 `文件查看器` / `变更 Diff` Tab；
+  - **左侧（工作区多 Tab）**：固定 `会话` Tab（带 Agent 图标，**只展示主 Agent 消息流**）+ 可通过 `+` 新增的可关闭 `终端` / `浏览器` Tab + 点击右侧打开的单槽 `文件` / `变更` Tab + **点击子智能体打开的可关闭 `Subagent` 独立 Tab**；
   - **右侧（高频操作区）**：
-    1. **`JSON | TUI`** 展示形式切换（仅支持双模式的 Agent 展示）；
-    2. **状态流转主按钮**：关联 Issue 时展示主推进拆分按钮（运行中显示 `移至 Review ▾`，Review 态显示 `标记完成 ▾` 触发完成流程；已完成态隐藏流转按钮，保留右侧「打开原始会话」入口）；独立 Session 展示 `⋯` 菜单（重命名、删除并清理托管 Worktree）；
-    3. **右侧抽屉折叠开关**（`PanelRight` 图标）：随时展开/收起右侧面板，为长消息流或代码 Diff 让出最大横向空间。
+    1. **展示形式切换图标（`ArrowLeftRight`）**：沿用现有 [`SessionDisplayModeSwitch`](../../../src/features/agents/session-workspace/session-display-mode-switch.tsx) 图标形态，不再裸露 `JSON / TUI` 术语；Tooltip 显示「切换为终端视图 / 切换为消息视图」，运行中点击弹出确认对话框提示；
+    2. **状态流转主按钮**：关联 Issue 时展示主推进拆分按钮（运行中显示 `移至 Review ▾`，Review 态显示 `标记完成 ▾` 触发完成流程；已完成态隐藏流转按钮）；独立 Session 展示 `⋯` 菜单（重命名、删除并清理托管 Worktree）；
+    3. **右侧抽屉折叠开关**（`PanelRight` 图标）：随时展开/收起右侧面板。
 - **新建 Draft 未运行态顶栏**：
-  - 左侧直接提供本次启动的**项目徽标 + 工作目录选择**（`自动创建托管 Worktree（基于 main）` / `在当前分支运行`），取消右侧信息抽屉（尚未启动无会话元数据），整个主区保持极简聚焦；发送首条消息真正运行起来后，自动入列左侧「运行中」并切换为标准工作区控制栏。
+  - 左侧仅提供本次启动的**项目徽标 + 工作目录选择**（`新建托管 Worktree` / `当前分支`），不展示右侧空抽屉；发送首条消息真正运行后自动入列左侧「运行中」并切入标准控制栏。
 
-### 5.2 右侧面板结构与 Sub-agent Tab 排序规则
+### 5.2 Subagent 展示方案评估与定案（右栏列表导航 → 中区独立 Tab）
 
-右侧面板保留 RedWhisk 现有三元核心能力并新增 `Sub-agents` Tab：**`Issue/信息 | 变更 | 文件 | Sub-agents`**（点击右侧变更/文件行时，直接在中区工作区 Tab 打开对应 Diff / 文件查看器；存在运行中子代理时角标显示实时运行数，如 `Sub-agents · 2`）。
+针对「点击 Subagent 后是在右侧窄栏展示，还是在中区新开页面展示」的评估结论如下：
 
-- **`Issue / 信息` Tab**（复用 [`session-issue-panel.tsx`](../../../src/features/agents/session-side-panel/session-issue-panel.tsx)）：关联 Issue 时展示 Issue 卡片（标题、折叠描述、标签、一键跳 Issue 详情）+ 运行参数（Agent、模型、分支）+ 会话信息（起止时间、累计处理时长、Token 用量与缓存命中率、Provider Session ID 复制、已完成态提供「打开原始会话」按钮）；独立 Session 隐藏 Issue 卡。
-- **`变更` Tab**（复用 `SessionChangesPanel`）：未提交变更文件列表 + 提交历史时间轴（点击打开中区单文件 Diff / 提交全部更改 / 变更摘要，右键「打开文件」）。
-- **`文件` Tab**（复用 `SessionFileTreePanel`）：当前 Session Worktree 文件树（含变更着色徽标，点击在中区文件查看器打开）。
-- **`Sub-agents` Tab 排序规则（强制约束）**：
+| 方案 | 体验与架构评估 | 结论 |
+| :--- | :--- | :--- |
+| **在右侧窄栏（~340px）内嵌展示消息流** | 宽度过窄导致代码块、长 Markdown、工具输出拥挤难读；且打破 RedWhisk「右栏只做导航列表、中区 Tab 承接正文」的既有规则（[`project-map.md`](../../architecture-design/project-map.md)） | 不采用 |
+| **另开操作系统独立窗口** | 破坏单窗口工作台心智，多窗口管理负担重 | 不采用 |
+| **右栏 `Subagent` Tab 作导航列表 + 点击在中区新开可关闭 Tab（推荐）** | ① 主 `会话` Tab 永远纯净，只展示主 Agent；② 右侧 `Subagent` 列表聚焦状态监控（运行中置顶）；③ 点击列表项或主消息流中的 Subagent 卡片，即在中区 `SessionWorkspaceTabs` 新开独立宽屏 Tab，复用现有 `AgentMessageStreamView`（传入 `outputSource = subagentId`）展示该子智能体完整推理、工具调用与消息流，看完一键关闭 | **正式采用** |
 
-在右侧 `Sub-agents` Tab（以及消息流并行分组展示中），**禁止按创建时间升序固定排列**，必须严格执行状态优先排序：
+### 5.3 右侧面板结构与 Subagent Tab 显隐/排序规则
 
-1. **第一排序键（状态优先级，高者居顶）**：
-   - 第 1 梯队：**运行中（`running`）** — 永远置顶，配琥珀色状态微点与实时计时；
-   - 第 2 梯队：**等待审批 / 排队中（`waiting` / `queued`）**；
-   - 第 3 梯队：**已结束（`completed` / `failed` / `stopped` / `ended`）** — 统一沉底归位。
-2. **第二排序键（同状态内排序）**：
-   - 运行中组内：按**最新活跃时间 / 启动时间倒序**（刚启动或最新有输出的排在最前面）；
-   - 已结束组内：按**结束时间倒序**（刚完成的排在最上面，方便立刻复核结果）。
-3. **详情防跳动保护**：当用户正在阅读某个 Sub-agent 的实时输出、而它恰好从 `running` 变为 `completed` 时，列表顺序动态将其移至下方「已结束」区，但**右侧详情焦点仍保持锁定在当前选中的 `subagentId`**，不强行跳走打断阅读。
+- **Tab 组成**：`Issue / 信息` | `变更` | `文件` | `Subagent`（统一拼写为 **`Subagent`**，不带连字符）。
+- **按需显隐**：当当前 Session **没有**任何 Subagent 时，**不显示 `Subagent` Tab**；仅当存在至少 1 个 Subagent 时才显示该 Tab（有运行中子智能体时附状态数量微标）。
+- **右侧 `Subagent` 列表排序规则（强制约束）**：
+  1. **状态优先**：`running`（运行中）永远排在最上方，`waiting / queued` 次之，`completed / failed / ended`（已结束）排在下方，禁止按创建顺序固定排列；
+  2. **同状态内排序**：运行中按最近活跃/启动时间倒序；已结束按完成时间倒序；
+  3. **阅读焦点不跳动**：正在中区 Tab 查看某 Subagent 时，其状态由运行中变为已结束仅在右侧列表自动下沉，不关闭或切换当前中区 Tab。
 
 ---
 
-## 6. 配套实施里程碑建议
+## 6. 工作区（代码 / 分支 / 终端）与现有能力对齐规范
+
+工作区作为单窗口模式下的项目级工具容器，**必须 100% 保持与 RedWhisk 现有 [`CodeActivity`](../../../src/features/code/code-activity.tsx)、[`ChangesActivity`](../../../src/features/changes/changes-activity.tsx)、[`ProjectTerminalsActivity`](../../../src/features/terminals/project-terminals-activity.tsx) 功能与交互一致**，且严禁在子页面重复出现顶部已展示的项目名等冗余文案：
+
+1. **未选项目时的初始化与懒加载逻辑**：
+   - 若刚打开应用、既未在左上角选定单个项目，也尚无运行中/打开过的 Session（无锚定项目），进入「工作区」时**不自动盲载任何项目的终端进程**，而是展示极简项目选择列表；
+   - 仅当用户显式选定某个项目进入其工作区（或点击某项目的终端）时，才按需触发 `ensure_project_terminals` 加载该项目保存的全部持久化终端。
+2. **终端子视图（双折叠面板 + 保留完整编辑/快捷命令能力）**：
+   - 左侧栏改为两个**可折叠面板**：
+     - **`项目终端`**（右侧带 `+` 新建按钮）：完全沿用现有 [`ProjectTerminalsActivity`](../../../src/features/terminals/project-terminals-activity.tsx)——每条终端展示名称与工作目录，支持**编辑（名称、工作目录、启动命令持久化保存，项目加载时按配置恢复）**、删除，并保留底部快捷命令入口；标题仅写 `项目终端`，不重复拼接项目名。
+     - **`Session 终端`**（不限 Worktree，故统一称 `Session 终端`）：折叠列出当前项目下活跃 Session 打开的终端，按对应 Session 标题与序号清晰命名（如 `#430 · 终端 1`），点击可直接在右栏查看。
+3. **分支子视图（完全复刻 [`ChangesActivity`](../../../src/features/changes/changes-activity.tsx)）**：
+   - 复用 `WorkspaceShell` 两栏结构：左栏顶部为**分支 / Worktree 下拉** + **`更多（⋯）` 菜单**（主 checkout 提供签出、拉取、推送、创建分支、合并分支；linked worktree 提供删除），下方为 `未提交变更 (N)`（无改动且主 checkout 需同步时展示「同步更改」按钮）与 `已提交变更` 两个可折叠面板；右栏为完整 `DiffViewer` / `MultiDiffViewer`。
+4. **代码子视图（完全复刻 [`CodeActivity`](../../../src/features/code/code-activity.tsx)）**：
+   - 复用 `WorkspaceShell` 两栏结构：左栏顶部为**分支 / Worktree 下拉** + **`搜索` 切换图标**（在文件树与工作区内容搜索间互斥切换）；右栏为多文件 Tab 栏（未保存圆点）+ 路径面包屑行（只读/编辑开关、Markdown 预览、HTML 外开）+ 代码编辑器主体。
+
+---
+
+## 7. 配套实施里程碑建议
 
 1. **阶段 0（磁盘止血）**：移除归档时的 `session-logs/replay/` 冗余全量拷贝、补齐删除路径对 `replay/` 与 `agent-attachments/` 的清理、JSONL 工具输出增加 `64 KiB` 截尾。
 2. **阶段 1（方案 A 单窗口 + 统一设置页 + 窗口模式重启开关）**：
@@ -160,6 +175,6 @@
    - 落地 `window_mode` 下拉配置与重启生效提示，启动期按模式初始化单/多窗口运行时；
    - 落地方案 A 左栏（`All ▾` + `+` 下拉选项目含底部搜索 + 三态 Tab + 底部 4 项 `Issues / PRs / 工作区 / 设置`）、跨项目查询与双栏 `Agent + Model` 联合下拉（草稿态全放开）。
 3. **阶段 2（Session 体验跃升）**：
-   - 右侧 `Sub-agents` Tab 实时流与「运行中置顶」排序；
+   - 右侧 `Subagent` 列表（运行中置顶、无子智能体时隐藏）+ 点击在中区工作区新开可关闭独立 Tab 展示子智能体完整执行流；
    - `AgentMarkdown` 内联图片/Lightbox + 工具组聚合折叠（折叠不藏图）+ 安全 `sandbox="allow-scripts"` HTML 原型内联卡。
 4. **阶段 3（会话内跨 Agent 切换）**：拆表 `session_provider_threads` + 确定性预算裁剪 Context Handoff，彻底放开双栏下拉在已有会话中的跨 Provider 切换。
