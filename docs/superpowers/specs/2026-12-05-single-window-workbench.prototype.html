@@ -1,0 +1,2468 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PROTOTYPE · RedWhisk 单窗口工作台多方案对比原型</title>
+<style>
+  :root {
+    --color-app: #ffffff;
+    --color-surface: #ffffff;
+    --color-surface-subtle: #f7f7f8;
+    --color-surface-muted: #f1f2f4;
+    --color-border: #e3e5e8;
+    --color-border-strong: #d1d5db;
+    --color-text: #17181a;
+    --color-text-muted: #5f6368;
+    --color-text-subtle: #8a8f98;
+    --color-accent: #111111;
+    --color-accent-fg: #ffffff;
+    --color-accent-muted: #e9eaee;
+    --color-danger: #b42318;
+    --color-danger-soft: #fef3f2;
+    --color-running: #c89000;
+    --color-running-soft: rgba(200, 144, 0, 0.11);
+    --color-review: #249447;
+    --color-review-soft: rgba(36, 148, 71, 0.11);
+    --color-completed: #1681d9;
+    --color-completed-soft: rgba(22, 129, 217, 0.11);
+    --radius-control: 3px;
+    --radius-card: 5px;
+    --radius-dialog: 7px;
+    --shadow-popover: 0 8px 24px rgba(17, 24, 39, 0.12);
+    --shadow-dialog: 0 16px 40px rgba(17, 24, 39, 0.18);
+  }
+  [data-theme="dark"] {
+    --color-app: #1f2022;
+    --color-surface: #262729;
+    --color-surface-subtle: #222325;
+    --color-surface-muted: #333437;
+    --color-border: #3d4046;
+    --color-border-strong: #535760;
+    --color-text: #f5f5f5;
+    --color-text-muted: #b8bdc7;
+    --color-text-subtle: #7e8592;
+    --color-accent: #f5f5f5;
+    --color-accent-fg: #17181a;
+    --color-accent-muted: #393b40;
+    --color-danger: #f07167;
+    --color-danger-soft: rgba(240, 113, 103, 0.14);
+    --shadow-popover: 0 10px 28px rgba(0, 0, 0, 0.45);
+    --shadow-dialog: 0 18px 44px rgba(0, 0, 0, 0.55);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    letter-spacing: 0;
+    color: var(--color-text);
+    background: var(--color-app);
+    display: flex;
+    flex-direction: column;
+  }
+  button, input, textarea { font: inherit; color: inherit; letter-spacing: 0; }
+  button { cursor: pointer; border: 0; background: transparent; padding: 0; }
+  code, .mono {
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12px;
+  }
+
+  /* 顶部原型切换条（仅原型评估控制，不属于产品界面） */
+  .proto-bar {
+    height: 40px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 14px;
+    background: #141517;
+    color: #e6e8ec;
+    border-bottom: 1px solid #2b2d33;
+    font-size: 12px;
+  }
+  .proto-bar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .proto-tag {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 3px;
+    background: #2b2d33;
+    color: #c7ccd6;
+    white-space: nowrap;
+  }
+  .proto-tabs { display: flex; align-items: center; gap: 4px; overflow-x: auto; }
+  .proto-tab {
+    padding: 4px 9px;
+    border-radius: 3px;
+    color: #a6acb8;
+    white-space: nowrap;
+    border: 1px solid transparent;
+  }
+  .proto-tab:hover { color: #ffffff; background: #23252a; }
+  .proto-tab.active {
+    background: #ffffff;
+    color: #141517;
+    font-weight: 600;
+  }
+  .proto-bar-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .proto-btn {
+    padding: 4px 8px;
+    border-radius: 3px;
+    border: 1px solid #353841;
+    color: #d6dae2;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .proto-btn:hover { background: #262930; color: #fff; }
+
+  /* 方案简介条 */
+  .proto-note {
+    padding: 6px 14px;
+    font-size: 12px;
+    color: var(--color-text-muted);
+    background: var(--color-surface-subtle);
+    border-bottom: 1px solid var(--color-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+  .proto-note strong { color: var(--color-text); font-weight: 600; }
+
+  /* 应用主舞台 */
+  .app-window {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--color-app);
+    position: relative;
+  }
+
+  /* 通用图标尺寸 */
+  .ico { width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .ico svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .ico-sm svg { width: 13px; height: 13px; }
+
+  /* 方案 B 专属顶部标题导航栏 */
+  .top-nav {
+    height: 40px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface-subtle);
+    gap: 12px;
+  }
+  .traffic-lights { display: flex; gap: 6px; padding-left: 2px; width: 64px; flex-shrink: 0; }
+  .tl { width: 11px; height: 11px; border-radius: 50%; background: var(--color-border-strong); }
+  .top-nav-center { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius-card);
+    background: var(--color-surface-muted);
+    border: 1px solid var(--color-border);
+  }
+  .seg-btn {
+    padding: 3px 10px;
+    border-radius: var(--radius-control);
+    font-size: 12px;
+    color: var(--color-text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .seg-btn:hover { color: var(--color-text); }
+  .seg-btn.active {
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-weight: 600;
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.04);
+  }
+  .top-sep { width: 1px; height: 16px; background: var(--color-border-strong); }
+  .anchor-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    font-size: 12px;
+    color: var(--color-text);
+  }
+  .anchor-pill:hover { background: var(--color-surface-muted); }
+  .top-tool-group { display: inline-flex; align-items: center; gap: 2px; }
+  .top-tool-btn {
+    padding: 4px 8px;
+    border-radius: var(--radius-control);
+    font-size: 12px;
+    color: var(--color-text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .top-tool-btn:hover { background: var(--color-surface-muted); color: var(--color-text); }
+  .top-tool-btn.active { background: var(--color-accent-muted); color: var(--color-text); font-weight: 600; }
+
+  /* 主体水平布局 */
+  .app-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+
+  /* 左侧单窗口边栏 */
+  .sidebar {
+    width: 262px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--color-surface-subtle);
+    border-right: 1px solid var(--color-border);
+    min-height: 0;
+  }
+  .sidebar-head {
+    height: 44px;
+    padding: 0 10px 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-shrink: 0;
+    position: relative;
+  }
+  /* 左上角低调按钮样式的项目选择器 */
+  .project-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    margin-left: -4px;
+    border-radius: var(--radius-control);
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--color-text);
+    max-width: 196px;
+    transition: background 0.12s;
+  }
+  .project-trigger:hover, .project-trigger[aria-expanded="true"] {
+    background: var(--color-surface-muted);
+  }
+  .project-trigger .chevron { color: var(--color-text-subtle); opacity: 0.7; transition: opacity 0.12s; }
+  .project-trigger:hover .chevron { opacity: 1; }
+  .project-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .icon-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: var(--radius-control);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-text-muted);
+    flex-shrink: 0;
+  }
+  .icon-btn:hover { background: var(--color-surface-muted); color: var(--color-text); }
+  .icon-btn.active { background: var(--color-accent-muted); color: var(--color-text); }
+
+  /* 三态状态 Tab：运行中 / Review / 已完成 */
+  .status-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+    margin: 0 10px 8px;
+    padding: 2px;
+    border-radius: var(--radius-control);
+    background: var(--color-surface-muted);
+    border: 1px solid var(--color-border);
+    flex-shrink: 0;
+  }
+  .status-tab {
+    padding: 4px 4px;
+    border-radius: 2px;
+    font-size: 11px;
+    color: var(--color-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .status-tab:hover { color: var(--color-text); }
+  .status-tab.active {
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-weight: 600;
+  }
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .dot-running { background: var(--color-running); }
+  .dot-review { background: var(--color-review); }
+  .dot-completed { background: var(--color-completed); }
+
+  /* Session 列表 */
+  .session-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 2px 8px 8px;
+  }
+  .session-item {
+    width: 100%;
+    text-align: left;
+    padding: 8px 9px;
+    border-radius: var(--radius-card);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border: 1px solid transparent;
+    margin-bottom: 2px;
+  }
+  .session-item:hover { background: var(--color-surface-muted); }
+  .session-item.active {
+    background: var(--color-surface);
+    border-color: var(--color-border-strong);
+  }
+  .session-row-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .session-title {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--color-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .session-item.active .session-title { font-weight: 600; }
+  .session-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--color-text-subtle);
+  }
+  .proj-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--color-text-muted);
+    max-width: 96px;
+  }
+  .badge-mini {
+    font-size: 10px;
+    padding: 0 5px;
+    border-radius: 3px;
+    background: var(--color-surface-muted);
+    color: var(--color-text-muted);
+    border: 1px solid var(--color-border);
+  }
+  .pulse {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-running);
+    flex-shrink: 0;
+  }
+
+  /* 侧边栏底部导航 */
+  .sidebar-footer {
+    border-top: 1px solid var(--color-border);
+    padding: 6px 8px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    background: var(--color-surface-subtle);
+  }
+  .nav-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: var(--radius-control);
+    color: var(--color-text-muted);
+    font-size: 12.5px;
+  }
+  .nav-item:hover { background: var(--color-surface-muted); color: var(--color-text); }
+  .nav-item.active { background: var(--color-accent-muted); color: var(--color-text); font-weight: 600; }
+  .nav-item-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .nav-sub { font-size: 11px; color: var(--color-text-subtle); }
+  .nav-count {
+    font-size: 11px;
+    color: var(--color-text-subtle);
+    padding: 0 5px;
+    border-radius: 3px;
+    background: var(--color-surface-muted);
+  }
+  .sidebar-bottom-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px 4px;
+    margin-top: 2px;
+    border-top: 1px solid var(--color-border);
+  }
+  .compact-tools-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 4px 0 2px;
+  }
+  .compact-tool-btn {
+    padding: 5px 6px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    font-size: 11.5px;
+    color: var(--color-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .compact-tool-btn:hover { background: var(--color-surface-muted); color: var(--color-text); }
+  .compact-tool-btn.active { border-color: var(--color-accent); color: var(--color-text); font-weight: 600; }
+
+  /* 右侧主区 */
+  .main-area {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--color-app);
+  }
+  .main-topbar {
+    height: 44px;
+    flex-shrink: 0;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--color-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--color-surface);
+  }
+  .main-topbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .main-topbar-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .main-title { font-size: 13.5px; font-weight: 650; color: var(--color-text); }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    font-size: 11px;
+    color: var(--color-text-muted);
+    background: var(--color-surface-subtle);
+  }
+  .btn-sm {
+    padding: 4px 9px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    font-size: 12px;
+    color: var(--color-text);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .btn-sm:hover { background: var(--color-surface-muted); }
+  .btn-primary {
+    padding: 5px 11px;
+    border-radius: var(--radius-control);
+    background: var(--color-accent);
+    color: var(--color-accent-fg);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .btn-primary:hover { opacity: 0.88; }
+
+  /* Session 主画布 + 右侧抽屉 */
+  .session-split {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+  .session-center {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .stream {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 22px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .stream-inner {
+    width: 100%;
+    max-width: 820px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .msg-user {
+    align-self: flex-end;
+    max-width: 82%;
+    padding: 9px 12px;
+    border-radius: var(--radius-card);
+    background: var(--color-surface-muted);
+    border: 1px solid var(--color-border);
+    color: var(--color-text);
+  }
+  .msg-assistant {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    color: var(--color-text);
+  }
+  .msg-assistant p { margin: 0; }
+
+  /* WorkLog 折叠工具组 */
+  .worklog {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface-subtle);
+    overflow: hidden;
+  }
+  .worklog-head {
+    width: 100%;
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--color-text-muted);
+  }
+  .worklog-head:hover { background: var(--color-surface-muted); color: var(--color-text); }
+  .worklog-body {
+    border-top: 1px solid var(--color-border);
+    padding: 6px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--color-text-muted);
+  }
+  .worklog-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+  /* 折叠工具组外露的查看过截图条（仿 ViewedImagesTimelineRow） */
+  .viewed-images-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-top: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+  .shot-thumb {
+    width: 96px;
+    height: 58px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border-strong);
+    background: var(--color-surface-subtle);
+    padding: 5px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    text-align: left;
+    transition: border-color 0.12s;
+  }
+  .shot-thumb:hover { border-color: var(--color-accent); }
+  .shot-mini-ui {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 18px 1fr;
+    gap: 3px;
+  }
+  .shot-mini-bar { background: var(--color-border); border-radius: 1px; }
+  .shot-mini-main { display: flex; flex-direction: column; gap: 2px; }
+  .shot-mini-line { height: 5px; background: var(--color-border-strong); border-radius: 1px; }
+  .shot-caption { font-size: 9.5px; color: var(--color-text-subtle); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Sub-agent 卡片 */
+  .subagent-group {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    overflow: hidden;
+  }
+  .subagent-group-head {
+    padding: 6px 10px;
+    font-size: 11.5px;
+    color: var(--color-text-muted);
+    background: var(--color-surface-subtle);
+    border-bottom: 1px solid var(--color-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .subagent-row {
+    width: 100%;
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid var(--color-border);
+    text-align: left;
+  }
+  .subagent-row:last-child { border-bottom: 0; }
+  .subagent-row:hover { background: var(--color-surface-muted); }
+  .subagent-row.selected { background: var(--color-accent-muted); }
+  .subagent-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .subagent-name { font-size: 12.5px; font-weight: 600; color: var(--color-text); }
+  .subagent-desc { font-size: 11.5px; color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* 内联 HTML 原型渲染卡片（仿 html_render 沙箱卡） */
+  .html-card {
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    overflow: hidden;
+  }
+  .html-card-head {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface-subtle);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--color-text-muted);
+  }
+  .html-card-canvas {
+    padding: 12px;
+    background: var(--color-app);
+  }
+  .mock-wireframe {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    min-height: 112px;
+    font-size: 11px;
+  }
+  .mock-wireframe-side {
+    border-right: 1px solid var(--color-border);
+    background: var(--color-surface-subtle);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .mock-wireframe-main {
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  /* Agent 切换上下文交接分隔线 */
+  .handoff-divider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--color-text-subtle);
+    margin: 2px 0;
+  }
+  .handoff-divider::before, .handoff-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--color-border);
+  }
+
+  /* 底部 Composer */
+  .composer-wrap {
+    padding: 10px 22px 14px;
+    border-top: 1px solid var(--color-border);
+    background: var(--color-app);
+    flex-shrink: 0;
+  }
+  .composer {
+    max-width: 820px;
+    margin: 0 auto;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .composer textarea {
+    border: 0;
+    outline: none;
+    resize: none;
+    background: transparent;
+    min-height: 36px;
+    font-size: 13px;
+  }
+  .composer-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .agent-switch-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .agent-chip {
+    padding: 3px 8px;
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    font-size: 11.5px;
+    color: var(--color-text-muted);
+    background: var(--color-surface-subtle);
+  }
+  .agent-chip:hover { color: var(--color-text); border-color: var(--color-border-strong); }
+  .agent-chip.active {
+    background: var(--color-accent);
+    color: var(--color-accent-fg);
+    border-color: var(--color-accent);
+  }
+
+  /* 右侧抽屉（信息 / 变更与分支 / 文件 + 动态 Sub-agent 详情） */
+  .right-drawer {
+    width: 344px;
+    flex-shrink: 0;
+    border-left: 1px solid var(--color-border);
+    background: var(--color-surface-subtle);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .drawer-tabs {
+    height: 38px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--color-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    flex-shrink: 0;
+    background: var(--color-surface);
+  }
+  .drawer-tab-list { display: flex; align-items: center; gap: 2px; min-width: 0; }
+  .drawer-tab {
+    padding: 4px 8px;
+    border-radius: var(--radius-control);
+    font-size: 12px;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+  }
+  .drawer-tab:hover { background: var(--color-surface-muted); color: var(--color-text); }
+  .drawer-tab.active { background: var(--color-accent-muted); color: var(--color-text); font-weight: 600; }
+  .drawer-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .card-title { font-size: 12px; font-weight: 650; color: var(--color-text); display: flex; align-items: center; justify-content: space-between; }
+  .kv-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+  .kv-key { color: var(--color-text-subtle); }
+  .kv-val { color: var(--color-text); text-align: right; }
+
+  /* 列表 / 看板 / 工作区页 */
+  .page-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 14px 18px;
+  }
+  .board-cols {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(210px, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .board-col {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface-subtle);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .board-col-head { font-size: 12px; font-weight: 650; display: flex; align-items: center; justify-content: space-between; }
+  .issue-card {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .issue-card:hover { border-color: var(--color-border-strong); }
+  .table-list {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    overflow: hidden;
+  }
+  .table-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .table-row:last-child { border-bottom: 0; }
+  .table-row:hover { background: var(--color-surface-subtle); }
+
+  /* 工作区（代码/分支/终端）两栏 */
+  .ws-grid {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 240px 1fr;
+    overflow: hidden;
+  }
+  .ws-left {
+    border-right: 1px solid var(--color-border);
+    background: var(--color-surface-subtle);
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ws-right {
+    overflow-y: auto;
+    padding: 14px 16px;
+    background: var(--color-app);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .term-box {
+    flex: 1;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: #17181b;
+    color: #e4e7ee;
+    padding: 12px 14px;
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+  }
+
+  /* 经典旧版多窗口示意 */
+  .legacy-shell {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .legacy-rail {
+    width: 48px;
+    flex-shrink: 0;
+    background: var(--color-surface-subtle);
+    border-right: 1px solid var(--color-border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 0;
+  }
+  .legacy-rail-top { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+
+  /* Popover / Modal */
+  .popover {
+    position: absolute;
+    top: 42px;
+    left: 10px;
+    width: 248px;
+    z-index: 40;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-dialog);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-popover);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .popover input {
+    width: 100%;
+    padding: 5px 8px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-surface-subtle);
+    font-size: 12px;
+    outline: none;
+  }
+  .menu-item {
+    width: 100%;
+    padding: 6px 8px;
+    border-radius: var(--radius-control);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    text-align: left;
+  }
+  .menu-item:hover { background: var(--color-surface-muted); }
+  .menu-item.active { background: var(--color-accent-muted); font-weight: 600; }
+
+  .modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(17, 24, 39, 0.36);
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .modal {
+    width: 520px;
+    max-width: 100%;
+    max-height: 85vh;
+    overflow: auto;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-dialog);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-dialog);
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .modal-wide { width: 760px; }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; }
+  .modal-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
+  .radio-card {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    padding: 10px 12px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    text-align: left;
+    background: var(--color-surface);
+  }
+  .radio-card:hover { background: var(--color-surface-subtle); }
+  .radio-card.selected { border-color: var(--color-accent); background: var(--color-surface-subtle); }
+  .radio-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1.5px solid var(--color-border-strong);
+    margin-top: 2px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .radio-card.selected .radio-dot { border-color: var(--color-accent); }
+  .radio-card.selected .radio-dot::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--color-accent);
+  }
+
+  .empty-box {
+    padding: 28px 16px;
+    text-align: center;
+    color: var(--color-text-subtle);
+    font-size: 12px;
+  }
+  .diff-add { color: var(--color-review); background: var(--color-review-soft); padding: 1px 6px; border-radius: 2px; font-family: monospace; font-size: 11.5px; }
+  .diff-del { color: var(--color-danger); background: var(--color-danger-soft); padding: 1px 6px; border-radius: 2px; font-family: monospace; font-size: 11.5px; }
+</style>
+</head>
+<body>
+  <div class="proto-bar">
+    <div class="proto-bar-left">
+      <span class="proto-tag">REDWHISK 原型对比</span>
+      <div class="proto-tabs" id="protoTabs"></div>
+    </div>
+    <div class="proto-bar-right">
+      <button class="proto-btn" id="btnQuickJump">⌘K 跨项目工具速达</button>
+      <button class="proto-btn" id="btnOpenSettings">全局设置（新旧模式开关）</button>
+      <button class="proto-btn" id="btnToggleTheme">切换深/浅色</button>
+    </div>
+  </div>
+  <div class="proto-note" id="protoNote"></div>
+  <div class="app-window" id="appWindow"></div>
+
+<script>
+const PROJECTS = [
+  { id: "redwhisk", name: "redwhisk", color: "#2563eb", repo: "kafka/redwhisk", branch: "issue-430-redwhisk", worktrees: 3, activeTerminals: 2, dirtyFiles: 5 },
+  { id: "billing-api", name: "billing-api", color: "#16a34a", repo: "acme/billing-api", branch: "main", worktrees: 2, activeTerminals: 1, dirtyFiles: 2 },
+  { id: "t3code-fork", name: "t3code-fork", color: "#7c3aed", repo: "kafka/t3code-fork", branch: "feat/single-win", worktrees: 1, activeTerminals: 0, dirtyFiles: 0 }
+];
+
+const INITIAL_SESSIONS = [
+  {
+    id: "s-430",
+    projectId: "redwhisk",
+    title: "#430 单窗口工作台改版调研与原型",
+    status: "running",
+    agent: "Codex",
+    model: "gpt-5.3-codex",
+    branch: "issue-430-redwhisk",
+    updated: "刚刚",
+    issueRef: "#430",
+    switchedFrom: null,
+    subagents: [
+      {
+        id: "sub-1",
+        name: "架构与编排研究员",
+        agent: "Codex",
+        status: "running",
+        elapsed: "42s",
+        summary: "正在分析 orchestration-v2 与 delegate_task 工具定义…",
+        steps: [
+          { kind: "tool", title: "搜索 t3code/apps/server/src/orchestration-v2/", detail: "命中 24 个核心文件" },
+          { kind: "reasoning", title: "确认单窗口路由保活机制", detail: "ThreadRouteView 通过不带 key 的 ChatView 在 Draft 晋升后保持挂载不闪烁。" },
+          { kind: "tool", title: "读取 mcp/toolkits/orchestrator/tools.ts", detail: "确认 delegate_task 支持跨 Provider 与 isolation: worktree 并行委派。" }
+        ]
+      },
+      {
+        id: "sub-2",
+        name: "存储与归档瘦身排查",
+        agent: "Claude",
+        status: "completed",
+        elapsed: "1m 18s",
+        summary: "已定位 session-logs/replay/ 归档全量拷贝根因",
+        steps: [
+          { kind: "tool", title: "检查 src-tauri/src/features/agent_session/log_path.rs", detail: "发现 build_issue_session_archive 调用 copy_runtime_log_for_replay 复制整份原始日志。" },
+          { kind: "assistant", title: "排查结论", detail: "建议停止复制 replay/ 并在 delete_issue / delete_project 同步清理 agent-attachments/。" }
+        ]
+      }
+    ]
+  },
+  {
+    id: "s-428",
+    projectId: "billing-api",
+    title: "#118 修复 webhook 幂等重试锁竞争",
+    status: "running",
+    agent: "Claude",
+    model: "claude-opus-4-6",
+    branch: "issue-118-billing-api",
+    updated: "4m 前",
+    issueRef: "#118",
+    switchedFrom: "Codex → Claude（Context Handoff · 8.4k tokens）",
+    subagents: []
+  },
+  {
+    id: "s-425",
+    projectId: "redwhisk",
+    title: "#425 独立 Session 删除同步清理 worktree",
+    status: "review",
+    agent: "Codex",
+    model: "gpt-5.3-codex",
+    branch: "issue-425-redwhisk",
+    updated: "28m 前",
+    issueRef: "#425",
+    switchedFrom: null,
+    subagents: []
+  },
+  {
+    id: "s-421",
+    projectId: "t3code-fork",
+    title: "对比 LegendList 选区固定与虚拟滚动策略",
+    status: "review",
+    agent: "Antigravity",
+    model: "gemini-3-pro",
+    branch: "session-12-t3code-fork",
+    updated: "1h 前",
+    issueRef: null,
+    switchedFrom: null,
+    subagents: []
+  },
+  {
+    id: "s-419",
+    projectId: "redwhisk",
+    title: "#419 移除归档态完成回看按钮与废弃命令",
+    status: "completed",
+    agent: "Claude",
+    model: "claude-sonnet-4-6",
+    branch: "main",
+    updated: "昨天",
+    issueRef: "#419",
+    switchedFrom: null,
+    subagents: []
+  },
+  {
+    id: "s-109",
+    projectId: "billing-api",
+    title: "#109 升级 Stripe SDK 并补齐集成测试",
+    status: "completed",
+    agent: "OpenCode",
+    model: "gpt-5.2",
+    branch: "main",
+    updated: "2天前",
+    issueRef: "#109",
+    switchedFrom: null,
+    subagents: []
+  }
+];
+
+const INITIAL_ISSUES = [
+  { id: "i-431", num: "#431", projectId: "redwhisk", status: "backlog", title: "归档时停止复制 session-logs/replay/ 并补齐附件删除", source: "GitHub" },
+  { id: "i-120", num: "#120", projectId: "billing-api", status: "backlog", title: "为账单导出任务增加超时熔断与审计日志", source: "本地" },
+  { id: "i-430", num: "#430", projectId: "redwhisk", status: "running", title: "单窗口工作台改版调研与交互原型", source: "GitHub", sessionId: "s-430" },
+  { id: "i-118", num: "#118", projectId: "billing-api", status: "running", title: "修复 webhook 幂等重试锁竞争", source: "GitLab", sessionId: "s-428" },
+  { id: "i-425", num: "#425", projectId: "redwhisk", status: "review", title: "独立 Session 删除同步清理 worktree", source: "GitHub", sessionId: "s-425" },
+  { id: "i-419", num: "#419", projectId: "redwhisk", status: "completed", title: "移除归档态完成回看按钮与废弃命令", source: "GitHub", sessionId: "s-419" }
+];
+
+const PRS = [
+  { id: "pr-429", num: "PR #429", projectId: "redwhisk", title: "feat: 在会话信息展示 Agent 会话 ID 并支持打开原始会话", branch: "issue-425-redwhisk → main", checks: "3/3 通过", state: "待评审", issue: "#425" },
+  { id: "pr-88", num: "MR !88", projectId: "billing-api", title: "fix: webhook 并发幂等锁与重试退避策略", branch: "issue-118-billing-api → main", checks: "运行中", state: "草稿", issue: "#118" },
+  { id: "pr-14", num: "PR #14", projectId: "t3code-fork", title: "perf: 消息流 WorkLog 聚合折叠实验", branch: "feat/single-win → main", checks: "2/2 通过", state: "可合并", issue: null }
+];
+
+const SCHEMES = [
+  {
+    id: "A",
+    label: "方案 A · 左侧精简底栏（推荐）",
+    desc: "底部只留 3 个极简主入口（Issues / PRs / 工作区三合一）+ 设置；All 态进工作区自动锚定当前 Session 项目，顶部可 1 秒切项目。"
+  },
+  {
+    id: "B",
+    label: "方案 B · 顶部极简导航 + 纯净左栏",
+    desc: "验证「放到上面」：顶部标题栏承载 Sessions | Issues | PRs 与锚定项目工具组（代码/分支/终端），左栏 100% 留给项目下拉与 Session 列表。"
+  },
+  {
+    id: "C",
+    label: "方案 C · 两层渐进披露 + 跨项目速达",
+    desc: "All 态底栏点「项目工具」弹出跨项目速达面板一步直达任意项目终端/分支/代码；选中单个项目后底部自动展开紧凑单行「代码 · 分支 · 终端」。"
+  },
+  {
+    id: "LEGACY",
+    label: "经典旧版 · 多窗口对照",
+    desc: "当前线上的每项目一窗口模型（通过全局设置「窗口模式」开关随时切回对比）。"
+  }
+];
+
+const state = {
+  scheme: "A",
+  windowMode: "single", // single | multi
+  theme: "light",
+  projectScope: "all", // 'all' | projectId
+  anchoredProjectId: "redwhisk", // All 态进入项目工具时自动锚定的项目
+  statusTab: "running", // running | review | completed
+  view: "sessions", // sessions | issues | prs | workspace
+  workspaceSub: "terminals", // code | branches | terminals
+  selectedSessionId: "s-430",
+  drawerTab: "info", // info | changes | files | subagent
+  activeSubagentId: null,
+  worklogExpanded: false,
+  projectMenuOpen: false,
+  projectSearch: "",
+  anchorMenuOpen: false,
+  newSessionModalOpen: false,
+  quickJumpOpen: false,
+  settingsOpen: false,
+  lightboxTitle: null,
+  fullscreenHtmlOpen: false,
+  sessions: JSON.parse(JSON.stringify(INITIAL_SESSIONS)),
+  issues: JSON.parse(JSON.stringify(INITIAL_ISSUES)),
+  toast: null
+};
+
+function getProject(id) {
+  return PROJECTS.find(p => p.id === id) || PROJECTS[0];
+}
+function getSession(id) {
+  return state.sessions.find(s => s.id === id) || state.sessions[0];
+}
+function showToast(msg) {
+  state.toast = msg;
+  render();
+  clearTimeout(window.__rwToastTimer);
+  window.__rwToastTimer = setTimeout(() => { state.toast = null; render(); }, 2600);
+}
+
+const ICONS = {
+  chevron: `<svg viewBox="0 0 16 16"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>`,
+  plus: `<svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>`,
+  issue: `<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none"/></svg>`,
+  pr: `<svg viewBox="0 0 16 16"><circle cx="4.5" cy="4" r="1.5"/><circle cx="4.5" cy="12" r="1.5"/><circle cx="11.5" cy="12" r="1.5"/><path d="M4.5 5.5v5M11.5 10.5V7a2 2 0 0 0-2-2H8"/></svg>`,
+  workspace: `<svg viewBox="0 0 16 16"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="1.5"/><path d="M6.2 2.8v10.4"/></svg>`,
+  code: `<svg viewBox="0 0 16 16"><path d="M5.5 5 2.5 8l3 3M10.5 5l3 3-3 3M9 3.5 7 12.5"/></svg>`,
+  branch: `<svg viewBox="0 0 16 16"><circle cx="5" cy="4" r="1.5"/><circle cx="5" cy="12" r="1.5"/><circle cx="11" cy="6" r="1.5"/><path d="M5 5.5v5M11 7.5c0 2-6 1.5-6 3"/></svg>`,
+  terminal: `<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M4.8 6.5 7 8.5 4.8 10.5M8.2 10.5h3"/></svg>`,
+  settings: `<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.6M8 12.2v1.6M2.2 8h1.6M12.2 8h1.6M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9 11 5M5 11l-1.1 1.1"/></svg>`,
+  close: `<svg viewBox="0 0 16 16"><path d="M4.5 4.5 11.5 11.5M11.5 4.5l-7 7"/></svg>`,
+  expand: `<svg viewBox="0 0 16 16"><path d="M10 2.5h3.5V6M6 13.5H2.5V10M13.5 2.5 9.2 6.8M2.5 13.5l4.3-4.3"/></svg>`,
+  spark: `<svg viewBox="0 0 16 16"><path d="M8 2.2 9.5 6.5 13.8 8 9.5 9.5 8 13.8 6.5 9.5 2.2 8 6.5 6.5Z"/></svg>`,
+  chat: `<svg viewBox="0 0 16 16"><path d="M3 3.5h10v7H6.5L3.5 13V10.5H3Z"/></svg>`,
+  arrowRight: `<svg viewBox="0 0 16 16"><path d="M6 4.5 10 8l-4 3.5"/></svg>`,
+  window: `<svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 6h12"/></svg>`
+};
+const ico = (name, cls = "") => `<span class="ico ${cls}">${ICONS[name] || ""}</span>`;
+
+function setProjectScope(scope) {
+  state.projectScope = scope;
+  state.projectMenuOpen = false;
+  state.projectSearch = "";
+  if (scope !== "all") state.anchoredProjectId = scope;
+  const visible = filteredSessions();
+  if (visible.length && !visible.some(s => s.id === state.selectedSessionId)) {
+    state.selectedSessionId = visible[0].id;
+    state.activeSubagentId = null;
+    if (state.drawerTab === "subagent") state.drawerTab = "info";
+  }
+  render();
+}
+
+function createSessionInProject(projectId, issueRef = null, customTitle = null) {
+  const proj = getProject(projectId);
+  const newId = "s-" + Math.floor(500 + Math.random() * 400);
+  const s = {
+    id: newId,
+    projectId,
+    title: customTitle || "新会话（待选择 Agent）",
+    status: "running",
+    agent: "待选择",
+    model: "未启动",
+    branch: `session-${newId.slice(2)}-${proj.name}`,
+    updated: "刚刚",
+    issueRef,
+    switchedFrom: null,
+    isDraft: !customTitle,
+    subagents: []
+  };
+  state.sessions.unshift(s);
+  state.statusTab = "running";
+  state.selectedSessionId = newId;
+  state.anchoredProjectId = projectId;
+  state.view = "sessions";
+  state.newSessionModalOpen = false;
+  state.drawerTab = "info";
+  state.activeSubagentId = null;
+  showToast(`已在项目「${proj.name}」下新建 Session`);
+}
+
+function handleNewSessionClick() {
+  if (state.projectScope === "all") {
+    state.newSessionModalOpen = true;
+    render();
+  } else {
+    createSessionInProject(state.projectScope);
+  }
+}
+
+function filteredSessions() {
+  return state.sessions.filter(s => {
+    if (state.projectScope !== "all" && s.projectId !== state.projectScope) return false;
+    return s.status === state.statusTab;
+  });
+}
+
+function countByStatus(st) {
+  return state.sessions.filter(s => (state.projectScope === "all" || s.projectId === state.projectScope) && s.status === st).length;
+}
+
+function renderSidebar() {
+  const currentProj = state.projectScope === "all" ? null : getProject(state.projectScope);
+  const list = filteredSessions();
+  const isAll = state.projectScope === "all";
+  const anchored = getProject(state.anchoredProjectId);
+
+  const openIssueCount = state.issues.filter(i => (isAll || i.projectId === state.projectScope) && i.status !== "completed").length;
+  const openPrCount = PRS.filter(p => isAll || p.projectId === state.projectScope).length;
+
+  let footerHtml = "";
+  if (state.scheme === "A") {
+    footerHtml = `
+      <div class="sidebar-footer">
+        <button class="nav-item ${state.view === "issues" ? "active" : ""}" data-nav="issues">
+          <span class="nav-item-left">${ico("issue")}<span>Issues</span></span>
+          <span class="nav-count">${openIssueCount}</span>
+        </button>
+        <button class="nav-item ${state.view === "prs" ? "active" : ""}" data-nav="prs">
+          <span class="nav-item-left">${ico("pr")}<span>PRs</span></span>
+          <span class="nav-count">${openPrCount}</span>
+        </button>
+        <button class="nav-item ${state.view === "workspace" ? "active" : ""}" data-nav="workspace">
+          <span class="nav-item-left">${ico("workspace")}<span>工作区</span></span>
+          <span class="nav-sub">${isAll ? anchored.name : "代码·分支·终端"}</span>
+        </button>
+        <div class="sidebar-bottom-strip">
+          <button class="nav-item" style="width:auto;padding:4px 6px;" data-open-settings="1">
+            <span class="nav-item-left">${ico("settings")}<span style="font-size:12px;">设置</span></span>
+          </button>
+          <span style="font-size:11px;color:var(--color-text-subtle);">${isAll ? "全局视角" : currentProj.name}</span>
+        </div>
+      </div>
+    `;
+  } else if (state.scheme === "B") {
+    footerHtml = `
+      <div class="sidebar-footer" style="padding:5px 8px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--color-text-subtle);padding:2px 4px;">
+          <span>左栏专注 Session 流</span>
+          <button class="icon-btn" title="全局设置" data-open-settings="1">${ico("settings", "ico-sm")}</button>
+        </div>
+      </div>
+    `;
+  } else if (state.scheme === "C") {
+    const projectToolsBlock = isAll
+      ? `
+        <button class="nav-item ${state.view === "workspace" ? "active" : ""}" data-open-quickjump="1">
+          <span class="nav-item-left">${ico("workspace")}<span>项目工具</span></span>
+          <span class="nav-sub">速达 ⌘K</span>
+        </button>
+      `
+      : `
+        <div class="compact-tools-row">
+          <button class="compact-tool-btn ${state.view === "workspace" && state.workspaceSub === "code" ? "active" : ""}" data-ws-direct="code">${ico("code", "ico-sm")}代码</button>
+          <button class="compact-tool-btn ${state.view === "workspace" && state.workspaceSub === "branches" ? "active" : ""}" data-ws-direct="branches">${ico("branch", "ico-sm")}分支</button>
+          <button class="compact-tool-btn ${state.view === "workspace" && state.workspaceSub === "terminals" ? "active" : ""}" data-ws-direct="terminals">${ico("terminal", "ico-sm")}终端</button>
+        </div>
+      `;
+    footerHtml = `
+      <div class="sidebar-footer">
+        <button class="nav-item ${state.view === "issues" ? "active" : ""}" data-nav="issues">
+          <span class="nav-item-left">${ico("issue")}<span>Issues</span></span>
+          <span class="nav-count">${openIssueCount}</span>
+        </button>
+        <button class="nav-item ${state.view === "prs" ? "active" : ""}" data-nav="prs">
+          <span class="nav-item-left">${ico("pr")}<span>PRs</span></span>
+          <span class="nav-count">${openPrCount}</span>
+        </button>
+        ${projectToolsBlock}
+        <div class="sidebar-bottom-strip">
+          <button class="nav-item" style="width:auto;padding:4px 6px;" data-open-settings="1">
+            <span class="nav-item-left">${ico("settings")}<span style="font-size:12px;">设置</span></span>
+          </button>
+          <span style="font-size:11px;color:var(--color-text-subtle);">${isAll ? "点击「项目工具」速达" : "单项目直达条"}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  let popoverHtml = "";
+  if (state.projectMenuOpen) {
+    const q = state.projectSearch.trim().toLowerCase();
+    const filteredP = PROJECTS.filter(p => !q || p.name.toLowerCase().includes(q));
+    popoverHtml = `
+      <div class="popover" id="projectPopover">
+        <input type="text" id="projectSearchInput" placeholder="搜索项目…" value="${state.projectSearch}" />
+        <button class="menu-item ${isAll ? "active" : ""}" data-scope="all">
+          <span>All（全部项目）</span>
+          <span style="font-size:11px;color:var(--color-text-subtle);">${state.sessions.filter(s => s.status === "running").length} 运行</span>
+        </button>
+        <div style="height:1px;background:var(--color-border);margin:2px 0;"></div>
+        ${filteredP.map(p => `
+          <button class="menu-item ${state.projectScope === p.id ? "active" : ""}" data-scope="${p.id}">
+            <span style="display:inline-flex;align-items:center;gap:7px;min-width:0;">
+              <span class="project-dot" style="background:${p.color};"></span>
+              <span class="truncate">${p.name}</span>
+            </span>
+            <span style="font-size:11px;color:var(--color-text-subtle);">${p.activeTerminals ? p.activeTerminals + " 终端" : p.branch}</span>
+          </button>
+        `).join("")}
+        <div style="height:1px;background:var(--color-border);margin:2px 0;"></div>
+        <button class="menu-item" data-toast="此处触发打开/导入新项目弹窗">
+          <span style="display:inline-flex;align-items:center;gap:6px;color:var(--color-text-muted);">${ico("plus", "ico-sm")}添加本地项目…</span>
+        </button>
+      </div>
+    `;
+  }
+
+  return `
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <button class="project-trigger" id="btnProjectTrigger" aria-expanded="${state.projectMenuOpen}">
+          ${currentProj ? `<span class="project-dot" style="background:${currentProj.color};"></span>` : ""}
+          <span class="truncate">${currentProj ? currentProj.name : "All"}</span>
+          <span class="chevron">${ico("chevron", "ico-sm")}</span>
+        </button>
+        <button class="icon-btn" id="btnNewSession" title="${isAll ? "新建 Session（先选项目）" : "在 " + currentProj.name + " 下新建 Session"}">
+          ${ico("plus")}
+        </button>
+        ${popoverHtml}
+      </div>
+
+      <div class="status-tabs">
+        <button class="status-tab ${state.statusTab === "running" ? "active" : ""}" data-status="running">
+          <span class="status-dot dot-running"></span>运行中 ${countByStatus("running")}
+        </button>
+        <button class="status-tab ${state.statusTab === "review" ? "active" : ""}" data-status="review">
+          <span class="status-dot dot-review"></span>Review ${countByStatus("review")}
+        </button>
+        <button class="status-tab ${state.statusTab === "completed" ? "active" : ""}" data-status="completed">
+          <span class="status-dot dot-completed"></span>已完成 ${countByStatus("completed")}
+        </button>
+      </div>
+
+      <div class="session-list">
+        ${list.length ? list.map(s => {
+          const p = getProject(s.projectId);
+          const isActive = state.view === "sessions" && state.selectedSessionId === s.id;
+          return `
+            <button class="session-item ${isActive ? "active" : ""}" data-session="${s.id}">
+              <div class="session-row-top">
+                <span class="session-title">${s.title}</span>
+                ${s.status === "running" ? `<span class="pulse" title="运行中"></span>` : ""}
+              </div>
+              <div class="session-meta">
+                ${isAll ? `<span class="proj-chip"><span class="project-dot" style="background:${p.color};"></span><span class="truncate">${p.name}</span></span><span>·</span>` : ""}
+                <span>${s.agent}</span>
+                ${s.subagents.length ? `<span class="badge-mini">${s.subagents.length} sub</span>` : ""}
+                <span style="margin-left:auto;">${s.updated}</span>
+              </div>
+            </button>
+          `;
+        }).join("") : `<div class="empty-box">当前状态下暂无 Session</div>`}
+      </div>
+
+      ${footerHtml}
+    </aside>
+  `;
+}
+
+function renderTopNavForSchemeB() {
+  const anchored = getProject(state.projectScope === "all" ? state.anchoredProjectId : state.projectScope);
+  return `
+    <header class="top-nav">
+      <div class="traffic-lights"><span class="tl"></span><span class="tl"></span><span class="tl"></span></div>
+      <div class="top-nav-center">
+        <div class="seg">
+          <button class="seg-btn ${state.view === "sessions" ? "active" : ""}" data-nav="sessions">${ico("chat", "ico-sm")}Sessions</button>
+          <button class="seg-btn ${state.view === "issues" ? "active" : ""}" data-nav="issues">${ico("issue", "ico-sm")}Issues</button>
+          <button class="seg-btn ${state.view === "prs" ? "active" : ""}" data-nav="prs">${ico("pr", "ico-sm")}PRs</button>
+        </div>
+        <span class="top-sep"></span>
+        <div style="position:relative;display:inline-flex;align-items:center;gap:4px;">
+          <button class="anchor-pill" id="btnAnchorPill" title="项目工具当前锚定的项目（All 态默认跟随当前 Session）">
+            <span class="project-dot" style="background:${anchored.color};"></span>
+            <span>${anchored.name}</span>
+            ${ico("chevron", "ico-sm")}
+          </button>
+          ${state.anchorMenuOpen ? `
+            <div class="popover" style="top:32px;left:0;width:220px;">
+              <div style="font-size:11px;color:var(--color-text-subtle);padding:3px 8px;">切换项目工具目标</div>
+              ${PROJECTS.map(p => `
+                <button class="menu-item ${anchored.id === p.id ? "active" : ""}" data-anchor-proj="${p.id}">
+                  <span style="display:inline-flex;align-items:center;gap:6px;"><span class="project-dot" style="background:${p.color};"></span>${p.name}</span>
+                  <span style="font-size:11px;color:var(--color-text-subtle);">${p.activeTerminals} 终端 · ${p.dirtyFiles} 改</span>
+                </button>
+              `).join("")}
+            </div>
+          ` : ""}
+          <div class="top-tool-group">
+            <button class="top-tool-btn ${state.view === "workspace" && state.workspaceSub === "code" ? "active" : ""}" data-ws-direct="code">${ico("code", "ico-sm")}代码</button>
+            <button class="top-tool-btn ${state.view === "workspace" && state.workspaceSub === "branches" ? "active" : ""}" data-ws-direct="branches">${ico("branch", "ico-sm")}分支</button>
+            <button class="top-tool-btn ${state.view === "workspace" && state.workspaceSub === "terminals" ? "active" : ""}" data-ws-direct="terminals">${ico("terminal", "ico-sm")}终端</button>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button class="icon-btn" data-open-settings="1" title="全局设置">${ico("settings")}</button>
+      </div>
+    </header>
+  `;
+}
+
+function renderSessionView() {
+  const s = getSession(state.selectedSessionId);
+  const p = getProject(s.projectId);
+  const activeSub = s.subagents.find(x => x.id === state.activeSubagentId) || s.subagents[0];
+
+  const streamContent = s.isDraft ? `
+    <div class="card" style="max-width:560px;margin:28px auto;">
+      <div class="card-title">新建 Session · 已挂载至项目「${p.name}」</div>
+      <div style="font-size:12px;color:var(--color-text-muted);">选择 Agent 与工作区模式，发送首条消息即可开始执行：</div>
+      <div class="agent-switch-group">
+        ${["Codex", "Claude", "OpenCode", "Antigravity"].map(a => `
+          <button class="btn-sm" data-pick-draft-agent="${a}">${a}</button>
+        `).join("")}
+      </div>
+      <div style="font-size:11.5px;color:var(--color-text-subtle);">工作区：自动创建托管 Worktree <code class="mono">${s.branch}</code></div>
+    </div>
+  ` : `
+    <div class="msg-user">
+      调研 T3 Code 的单窗口架构、运行中切换 Agent、Sub-agent 右侧执行详情和原型渲染能力，并给 RedWhisk 出改版方案和原型。
+    </div>
+
+    <div class="worklog">
+      <button class="worklog-head" id="btnToggleWorklog">
+        <span style="display:inline-flex;align-items:center;gap:6px;">
+          ${ico("chevron", "ico-sm")}
+          <strong>已执行 14 项工具调用</strong>（搜索源码 6 · 读取文件 7 · 查看截图 1）
+        </span>
+        <span style="font-size:11px;">${state.worklogExpanded ? "收起" : "展开明细"}</span>
+      </button>
+      ${state.worklogExpanded ? `
+        <div class="worklog-body">
+          <div class="worklog-line"><span class="mono">read ProviderSwitchService.ts:60-180</span><span>已完成</span></div>
+          <div class="worklog-line"><span class="mono">read HtmlRender.ts:150-702</span><span>已完成</span></div>
+          <div class="worklog-line"><span class="mono">read src-tauri/src/features/agent_session/log_path.rs</span><span>已完成</span></div>
+        </div>
+      ` : ""}
+      <div class="viewed-images-strip">
+        <span style="font-size:11px;color:var(--color-text-subtle);">折叠仍保留可见截图：</span>
+        <button class="shot-thumb" data-lightbox="T3 Code 单窗口与右侧面板参考截图（1440×900）">
+          <div class="shot-mini-ui">
+            <div class="shot-mini-bar"></div>
+            <div class="shot-mini-main">
+              <div class="shot-mini-line" style="width:70%;"></div>
+              <div class="shot-mini-line" style="width:95%;height:14px;background:var(--color-surface-muted);"></div>
+              <div class="shot-mini-line" style="width:55%;"></div>
+            </div>
+          </div>
+          <div class="shot-caption">sidebar-layout.png</div>
+        </button>
+        <button class="shot-thumb" data-lightbox="内联原型自检截图（html_preview Headless Chrome）">
+          <div class="shot-mini-ui">
+            <div class="shot-mini-bar"></div>
+            <div class="shot-mini-main">
+              <div class="shot-mini-line" style="width:85%;"></div>
+              <div class="shot-mini-line" style="width:80%;height:14px;background:var(--color-surface-muted);"></div>
+              <div class="shot-mini-line" style="width:40%;"></div>
+            </div>
+          </div>
+          <div class="shot-caption">html-preview-check.png</div>
+        </button>
+      </div>
+    </div>
+
+    ${s.subagents.length ? `
+      <div class="subagent-group">
+        <div class="subagent-group-head">
+          <span>并行 Sub-agents（${s.subagents.length}）· 点击任意条目在右侧实时查看执行详情</span>
+          <span class="mono" style="font-size:11px;">live stream</span>
+        </div>
+        ${s.subagents.map(sub => `
+          <button class="subagent-row ${state.drawerTab === "subagent" && activeSub && activeSub.id === sub.id ? "selected" : ""}" data-subagent="${sub.id}">
+            <div class="subagent-left">
+              <span class="status-dot ${sub.status === "running" ? "dot-running" : "dot-completed"}"></span>
+              <div style="min-width:0;">
+                <div class="subagent-name">${sub.name} <span class="badge-mini" style="font-weight:400;margin-left:4px;">${sub.agent}</span></div>
+                <div class="subagent-desc">${sub.summary}</div>
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;font-size:11px;color:var(--color-text-subtle);">
+              <span>${sub.elapsed}</span>
+              ${ico("arrowRight", "ico-sm")}
+            </div>
+          </button>
+        `).join("")}
+      </div>
+    ` : ""}
+
+    ${s.switchedFrom ? `<div class="handoff-divider">${s.switchedFrom}</div>` : ""}
+
+    <div class="html-card">
+      <div class="html-card-head">
+        <span style="display:inline-flex;align-items:center;gap:6px;">
+          ${ico("spark", "ico-sm")}
+          <strong>内联原型预览</strong> · 单窗口布局交互草图（sandbox="allow-scripts"）
+        </span>
+        <button class="btn-sm" style="padding:2px 7px;font-size:11px;" id="btnFullscreenHtml">${ico("expand", "ico-sm")}全屏预览</button>
+      </div>
+      <div class="html-card-canvas">
+        <div class="mock-wireframe">
+          <div class="mock-wireframe-side">
+            <div style="font-weight:650;display:flex;justify-content:space-between;"><span>All ▾</span><span>+</span></div>
+            <div style="font-size:10px;color:var(--color-text-subtle);">运行中 · Review · 完成</div>
+            <div style="padding:3px 5px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:2px;">#430 单窗口调研</div>
+            <div style="margin-top:auto;padding-top:5px;border-top:1px solid var(--color-border);font-size:10px;color:var(--color-text-muted);">Issues · PRs · 工作区</div>
+          </div>
+          <div class="mock-wireframe-main">
+            <div>
+              <div style="font-weight:600;margin-bottom:3px;">主区：结构化消息流 + 内联原型 / 截图</div>
+              <div style="color:var(--color-text-muted);">右侧保留「信息 / 变更与分支 / 文件」；点击 Sub-agent 卡片即切入子代理实时执行流。</div>
+            </div>
+            <div style="display:flex;gap:6px;font-size:10.5px;color:var(--color-text-subtle);">
+              <span class="pill">无 allow-same-origin</span>
+              <span class="pill">ResizeObserver 自撑高</span>
+              <span class="pill">跟随浅/深主题</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="msg-assistant">
+      <p>已完成 T3 Code 一手源码分析与 RedWhisk 对比：T3 Code 运行中切换 Agent 靠三层解耦模型（<code class="mono">AppThread 1:N ProviderThread</code>）+ 16K token 预算裁剪 Context Handoff 实现；RedWhisk 归档膨胀的直接根因是 <code class="mono">session-logs/replay/</code> 的全量冗余拷贝与多处删除漏清。</p>
+    </div>
+  `;
+
+  let drawerContent = "";
+  if (state.drawerTab === "subagent" && activeSub) {
+    drawerContent = `
+      <div class="card">
+        <div class="card-title">
+          <span style="display:inline-flex;align-items:center;gap:6px;">
+            <span class="status-dot ${activeSub.status === "running" ? "dot-running" : "dot-completed"}"></span>
+            ${activeSub.name}
+          </span>
+          <span class="badge-mini">${activeSub.agent} · ${activeSub.elapsed}</span>
+        </div>
+        <div style="font-size:11.5px;color:var(--color-text-muted);">${activeSub.summary}</div>
+      </div>
+      ${activeSub.steps.map(st => `
+        <div class="card" style="padding:8px 10px;">
+          <div style="font-size:11px;color:var(--color-text-subtle);text-transform:uppercase;">${st.kind}</div>
+          <div style="font-size:12px;font-weight:600;">${st.title}</div>
+          <div style="font-size:12px;color:var(--color-text-muted);">${st.detail}</div>
+        </div>
+      `).join("")}
+      <div style="font-size:11px;color:var(--color-text-subtle);padding:2px 4px;">
+        提示：对应 RedWhisk 现有 <code class="mono">subagentId</code> 流过滤，无需重写后端即可实时渲染。
+      </div>
+    `;
+  } else if (state.drawerTab === "changes") {
+    drawerContent = `
+      <div class="card">
+        <div class="card-title"><span>当前分支与 Worktree</span><span class="mono">${s.branch}</span></div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn-sm" data-ws-jump-proj="${p.id}:branches">${ico("branch", "ico-sm")}打开项目分支视图</button>
+          <button class="btn-sm" data-ws-jump-proj="${p.id}:terminals">${ico("terminal", "ico-sm")}项目终端</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>未提交变更</span><span>3 个文件</span></div>
+        <div class="kv-row"><span class="mono">docs/survey/2026-12-05-t3code…md</span><span class="diff-add">+218</span></div>
+        <div class="kv-row"><span class="mono">docs/superpowers/specs/…proposals.md</span><span class="diff-add">+146</span></div>
+        <div class="kv-row"><span class="mono">src-tauri/…/log_path.rs</span><span class="diff-del">-24</span></div>
+      </div>
+    `;
+  } else if (state.drawerTab === "files") {
+    drawerContent = `
+      <div class="card">
+        <div class="card-title"><span>工作区文件树</span><span class="mono">${p.name}</span></div>
+        <div class="kv-row"><span class="mono">▾ src/app/</span><span class="kv-key">4 文件</span></div>
+        <div class="kv-row" style="padding-left:12px;"><span class="mono">app.tsx</span><span class="kv-key">只读</span></div>
+        <div class="kv-row" style="padding-left:12px;"><span class="mono">single-window-shell.tsx</span><span class="diff-add">新增</span></div>
+        <div class="kv-row"><span class="mono">▾ src-tauri/src/features/</span><span class="kv-key">7 模块</span></div>
+        <button class="btn-sm" style="margin-top:4px;align-self:flex-start;" data-ws-jump-proj="${p.id}:code">${ico("code", "ico-sm")}在项目代码区打开</button>
+      </div>
+    `;
+  } else {
+    drawerContent = `
+      <div class="card">
+        <div class="card-title"><span>会话信息</span><span class="badge-mini">${s.status}</span></div>
+        <div class="kv-row"><span class="kv-key">所属项目</span><span class="kv-val" style="display:inline-flex;align-items:center;gap:5px;"><span class="project-dot" style="background:${p.color};"></span>${p.name}</span></div>
+        ${s.issueRef ? `<div class="kv-row"><span class="kv-key">关联 Issue</span><span class="kv-val mono">${s.issueRef}</span></div>` : ""}
+        <div class="kv-row"><span class="kv-key">当前智能体</span><span class="kv-val">${s.agent}</span></div>
+        <div class="kv-row"><span class="kv-key">运行模型</span><span class="kv-val mono">${s.model}</span></div>
+        <div class="kv-row"><span class="kv-key">工作分支</span><span class="kv-val mono">${s.branch}</span></div>
+        <div class="kv-row"><span class="kv-key">Token 累计</span><span class="kv-val mono">48.2k（命中 74%）</span></div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>Session 关联终端</span></div>
+        <div style="font-size:12px;color:var(--color-text-muted);">终端可跟随当前 Worktree 在主区打开，也可一键跳往该项目的独立终端中心。</div>
+        <button class="btn-sm" style="align-self:flex-start;" data-ws-jump-proj="${p.id}:terminals">${ico("terminal", "ico-sm")}在「${p.name}」终端查看</button>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="main-topbar">
+      <div class="main-topbar-left">
+        <span class="project-dot" style="background:${p.color};"></span>
+        <span style="font-size:12px;color:var(--color-text-muted);">${p.name}</span>
+        <span style="color:var(--color-text-subtle);">/</span>
+        <span class="main-title truncate">${s.title}</span>
+        ${s.issueRef ? `<span class="pill mono">${s.issueRef}</span>` : ""}
+      </div>
+      <div class="main-topbar-right">
+        <span class="pill mono">${s.branch}</span>
+        <button class="btn-sm" data-ws-jump-proj="${p.id}:terminals">${ico("terminal", "ico-sm")}终端</button>
+      </div>
+    </div>
+
+    <div class="session-split">
+      <div class="session-center">
+        <div class="stream"><div class="stream-inner">${streamContent}</div></div>
+        <div class="composer-wrap">
+          <div class="composer">
+            <textarea id="composerInput" placeholder="继续向 ${s.agent} 追问，或点击下方一键测试跨 Agent 切换（Context Handoff）…"></textarea>
+            <div class="composer-foot">
+              <div class="agent-switch-group">
+                <span style="font-size:11px;color:var(--color-text-subtle);">切换 Agent：</span>
+                ${["Codex", "Claude", "Antigravity"].map(a => `
+                  <button class="agent-chip ${s.agent === a ? "active" : ""}" data-switch-agent="${a}">${a}</button>
+                `).join("")}
+              </div>
+              <button class="btn-primary" id="btnSendMsg">发送</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="right-drawer">
+        <div class="drawer-tabs">
+          <div class="drawer-tab-list">
+            <button class="drawer-tab ${state.drawerTab === "info" ? "active" : ""}" data-drawer="info">信息</button>
+            <button class="drawer-tab ${state.drawerTab === "changes" ? "active" : ""}" data-drawer="changes">变更·分支</button>
+            <button class="drawer-tab ${state.drawerTab === "files" ? "active" : ""}" data-drawer="files">文件</button>
+            ${activeSub ? `<button class="drawer-tab ${state.drawerTab === "subagent" ? "active" : ""}" data-drawer="subagent">Sub-agent</button>` : ""}
+          </div>
+          ${state.drawerTab === "subagent" ? `<button class="icon-btn" data-drawer="info" title="返回会话信息">${ico("close", "ico-sm")}</button>` : ""}
+        </div>
+        <div class="drawer-body">${drawerContent}</div>
+      </aside>
+    </div>
+  `;
+}
+
+function renderIssuesView() {
+  const isAll = state.projectScope === "all";
+  const items = state.issues.filter(i => isAll || i.projectId === state.projectScope);
+  const cols = [
+    { key: "backlog", label: "待办", dot: "var(--color-text-subtle)" },
+    { key: "running", label: "运行中", dot: "var(--color-running)" },
+    { key: "review", label: "Review", dot: "var(--color-review)" },
+    { key: "completed", label: "已完成", dot: "var(--color-completed)" }
+  ];
+  return `
+    <div class="main-topbar">
+      <div class="main-topbar-left">
+        <span class="main-title">Issues</span>
+        <span class="pill">${isAll ? "全部项目（全局看板）" : getProject(state.projectScope).name}</span>
+      </div>
+      <div class="main-topbar-right">
+        <button class="btn-primary" data-toast="打开新建 Issue 表单（All 态顶部可选归属项目）">${ico("plus", "ico-sm")}新建 Issue</button>
+      </div>
+    </div>
+    <div class="page-body">
+      <div class="board-cols">
+        ${cols.map(col => {
+          const list = items.filter(i => i.status === col.key);
+          return `
+            <div class="board-col">
+              <div class="board-col-head">
+                <span style="display:inline-flex;align-items:center;gap:6px;"><span class="status-dot" style="background:${col.dot};"></span>${col.label}</span>
+                <span style="font-size:11px;color:var(--color-text-subtle);">${list.length}</span>
+              </div>
+              ${list.map(i => {
+                const p = getProject(i.projectId);
+                return `
+                  <div class="issue-card">
+                    <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--color-text-subtle);">
+                      <span style="display:inline-flex;align-items:center;gap:5px;">
+                        ${isAll ? `<span class="project-dot" style="background:${p.color};"></span><span>${p.name}</span>` : ""}
+                        <span class="mono">${i.num}</span>
+                      </span>
+                      <span class="badge-mini">${i.source}</span>
+                    </div>
+                    <div style="font-size:12.5px;font-weight:500;">${i.title}</div>
+                    <div style="display:flex;justify-content:flex-end;">
+                      ${i.sessionId
+                        ? `<button class="btn-sm" style="font-size:11px;padding:2px 7px;" data-open-session="${i.sessionId}">进入 Session →</button>`
+                        : `<button class="btn-sm" style="font-size:11px;padding:2px 7px;" data-run-issue="${i.id}">启动 Agent</button>`}
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </div>
+  `;
+}
+
+function renderPrsView() {
+  const isAll = state.projectScope === "all";
+  const items = PRS.filter(pr => isAll || pr.projectId === state.projectScope);
+  return `
+    <div class="main-topbar">
+      <div class="main-topbar-left">
+        <span class="main-title">Pull Requests / Merge Requests</span>
+        <span class="pill">与 Issue 独立的全局一等视图</span>
+      </div>
+      <div class="main-topbar-right">
+        <span class="pill">${isAll ? "聚合全部项目" : getProject(state.projectScope).name}</span>
+      </div>
+    </div>
+    <div class="page-body">
+      <div class="table-list">
+        ${items.map(pr => {
+          const p = getProject(pr.projectId);
+          return `
+            <div class="table-row">
+              <div style="display:flex;flex-direction:column;gap:4px;min-width:0;">
+                <div style="display:flex;align-items:center;gap:7px;">
+                  ${isAll ? `<span class="proj-chip"><span class="project-dot" style="background:${p.color};"></span>${p.name}</span>` : ""}
+                  <span class="mono" style="color:var(--color-text-subtle);">${pr.num}</span>
+                  <strong style="font-size:13px;">${pr.title}</strong>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--color-text-subtle);">
+                  <span class="mono">${pr.branch}</span>
+                  ${pr.issue ? `<span class="badge-mini">关联 ${pr.issue}</span>` : ""}
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                <span class="pill">${pr.checks}</span>
+                <span class="badge-mini">${pr.state}</span>
+                <button class="btn-sm" data-toast="打开 ${pr.num} 详情与合并门禁面板">查看</button>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </div>
+  `;
+}
+
+function renderWorkspaceView() {
+  const isAll = state.projectScope === "all";
+  const p = getProject(isAll ? state.anchoredProjectId : state.projectScope);
+
+  let bodyHtml = "";
+  if (state.workspaceSub === "terminals") {
+    bodyHtml = `
+      <div class="ws-grid">
+        <div class="ws-left">
+          <div style="font-size:11px;font-weight:600;color:var(--color-text-subtle);padding:2px 4px;">项目独立终端（${p.name}）</div>
+          <button class="nav-item active"><span class="nav-item-left">${ico("terminal", "ico-sm")}<span>zsh · 主仓库</span></span><span class="status-dot dot-running"></span></button>
+          <button class="nav-item"><span class="nav-item-left">${ico("terminal", "ico-sm")}<span>pnpm dev</span></span><span class="status-dot dot-running"></span></button>
+          <div style="font-size:11px;font-weight:600;color:var(--color-text-subtle);padding:10px 4px 2px;">关联 Session 的 Worktree 终端</div>
+          <button class="nav-item"><span class="nav-item-left">${ico("branch", "ico-sm")}<span>${p.branch}</span></span><span class="nav-sub">跟随 Session</span></button>
+        </div>
+        <div class="ws-right">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span class="mono" style="color:var(--color-text-muted);">~/workspace/${p.repo} (${p.branch})</span>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-sm" data-toast="运行快捷命令：pnpm test">快捷命令: test</button>
+              <button class="btn-sm" data-toast="在 ${p.name} 下新建项目终端">${ico("plus", "ico-sm")}新建终端</button>
+            </div>
+          </div>
+          <div class="term-box">➜  ${p.name} git:(${p.branch}) ✗ pnpm typecheck
+> redwhisk@0.24.0 typecheck
+> tsc --noEmit
+✓ 0 errors in 1.84s
+
+➜  ${p.name} git:(${p.branch}) ✗ █</div>
+        </div>
+      </div>
+    `;
+  } else if (state.workspaceSub === "branches") {
+    bodyHtml = `
+      <div class="ws-grid">
+        <div class="ws-left">
+          <div style="font-size:11px;font-weight:600;color:var(--color-text-subtle);padding:2px 4px;">主仓库与 Worktree 分支</div>
+          <button class="nav-item active"><span class="nav-item-left">${ico("branch", "ico-sm")}<span>${p.branch}</span></span><span class="nav-count">${p.dirtyFiles}</span></button>
+          <button class="nav-item"><span class="nav-item-left">${ico("branch", "ico-sm")}<span>main</span></span><span class="nav-sub">主仓</span></button>
+          <div style="font-size:11px;font-weight:600;color:var(--color-text-subtle);padding:10px 4px 2px;">未提交变更（${p.dirtyFiles}）</div>
+          <div class="kv-row" style="padding:4px 6px;"><span class="mono">app.tsx</span><span class="diff-add">+42</span></div>
+          <div class="kv-row" style="padding:4px 6px;"><span class="mono">log_path.rs</span><span class="diff-del">-18</span></div>
+        </div>
+        <div class="ws-right">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <strong class="mono">${p.name} · ${p.branch}</strong>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-sm" data-toast="打开分支签出弹窗">签出分支</button>
+              <button class="btn-sm" data-toast="执行安全推送">安全推送</button>
+              <button class="btn-sm" data-toast="创建新分支">新建分支</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-title"><span class="mono">src-tauri/src/features/agent_session/log_path.rs</span><span class="kv-key">Unified Diff</span></div>
+            <div class="diff-del">- copy_runtime_log_for_replay(&runtime_path, &replay_path)?;</div>
+            <div class="diff-add">+ // 归档仅保留精简 archive，不再全量冗余复制至 replay/</div>
+          </div>
+        </div>
+      </div>
+    `;
+  } else {
+    bodyHtml = `
+      <div class="ws-grid">
+        <div class="ws-left">
+          <div style="font-size:11px;font-weight:600;color:var(--color-text-subtle);padding:2px 4px;">文件树 · ${p.name}</div>
+          <div class="mono" style="padding:4px 6px;">▾ src/</div>
+          <div class="mono" style="padding:4px 6px 4px 18px;background:var(--color-accent-muted);border-radius:3px;">app.tsx</div>
+          <div class="mono" style="padding:4px 6px 4px 18px;color:var(--color-text-muted);">features/agents/</div>
+          <div class="mono" style="padding:4px 6px 4px 18px;color:var(--color-text-muted);">features/issues/</div>
+          <div class="mono" style="padding:4px 6px;">▾ src-tauri/src/</div>
+          <div class="mono" style="padding:4px 6px 4px 18px;color:var(--color-text-muted);">app_state.rs</div>
+        </div>
+        <div class="ws-right">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span class="mono">src / app / app.tsx</span>
+            <span class="pill">只读 · 点击切换轻量编辑</span>
+          </div>
+          <div class="card mono" style="line-height:1.65;white-space:pre;">export function App() {
+  const { windowMode } = useWindowModePreference();
+  if (windowMode === "multi") {
+    return &lt;LegacyProjectApp /&gt;; // 经典每项目一窗口
+  }
+  return &lt;SingleWindowWorkbenchApp /&gt;; // 新版单窗口工作台
+}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="main-topbar">
+      <div class="main-topbar-left">
+        <span style="font-size:12px;color:var(--color-text-subtle);">项目工作区</span>
+        <span style="color:var(--color-text-subtle);">/</span>
+        <div style="position:relative;">
+          <button class="anchor-pill" id="btnWsProjectPick">
+            <span class="project-dot" style="background:${p.color};"></span>
+            <strong>${p.name}</strong>
+            ${ico("chevron", "ico-sm")}
+          </button>
+          ${state.anchorMenuOpen && state.scheme !== "B" ? `
+            <div class="popover" style="top:32px;left:0;width:236px;">
+              <div style="font-size:11px;color:var(--color-text-subtle);padding:3px 8px;">${isAll ? "All 态快速定位项目工作区" : "切换工作区目标项目"}</div>
+              ${PROJECTS.map(item => `
+                <button class="menu-item ${item.id === p.id ? "active" : ""}" data-anchor-proj="${item.id}">
+                  <span style="display:inline-flex;align-items:center;gap:6px;"><span class="project-dot" style="background:${item.color};"></span>${item.name}</span>
+                  <span style="font-size:11px;color:var(--color-text-subtle);">${item.activeTerminals} 终端 · ${item.dirtyFiles} 改</span>
+                </button>
+              `).join("")}
+            </div>
+          ` : ""}
+        </div>
+        ${isAll ? `
+          <div style="display:inline-flex;align-items:center;gap:4px;margin-left:4px;">
+            ${PROJECTS.filter(x => x.id !== p.id).map(x => `
+              <button class="pill" style="cursor:pointer;" data-anchor-proj="${x.id}" title="一键切到 ${x.name}">
+                <span class="project-dot" style="background:${x.color};"></span>${x.name}
+              </button>
+            `).join("")}
+          </div>
+        ` : ""}
+      </div>
+      <div class="main-topbar-right">
+        <div class="seg">
+          <button class="seg-btn ${state.workspaceSub === "code" ? "active" : ""}" data-ws-sub="code">${ico("code", "ico-sm")}代码</button>
+          <button class="seg-btn ${state.workspaceSub === "branches" ? "active" : ""}" data-ws-sub="branches">${ico("branch", "ico-sm")}分支</button>
+          <button class="seg-btn ${state.workspaceSub === "terminals" ? "active" : ""}" data-ws-sub="terminals">${ico("terminal", "ico-sm")}终端</button>
+        </div>
+      </div>
+    </div>
+    ${bodyHtml}
+  `;
+}
+
+function renderLegacyView() {
+  const p = getProject(state.anchoredProjectId);
+  return `
+    <div class="legacy-shell">
+      <nav class="legacy-rail">
+        <div class="legacy-rail-top">
+          <button class="icon-btn active" title="Issues（内含 PR Tab）">${ico("issue")}</button>
+          <button class="icon-btn" title="Agents">${ico("chat")}</button>
+          <button class="icon-btn" title="Code">${ico("code")}</button>
+          <button class="icon-btn" title="Changes">${ico("branch")}</button>
+          <button class="icon-btn" title="Terminals">${ico("terminal")}</button>
+          <button class="icon-btn" title="项目设置">${ico("settings")}</button>
+        </div>
+        <button class="icon-btn" data-open-settings="1" title="全局设置（切回单窗口新版）">${ico("window")}</button>
+      </nav>
+      <div class="main-area">
+        <div class="main-topbar">
+          <div class="main-topbar-left">
+            <span class="pill">经典旧版 · 独立项目窗口</span>
+            <span class="project-dot" style="background:${p.color};"></span>
+            <span class="main-title">${p.name}</span>
+          </div>
+          <div class="main-topbar-right">
+            <button class="btn-primary" data-open-settings="1">在全局设置中切回单窗口新版</button>
+          </div>
+        </div>
+        <div class="page-body" style="display:flex;align-items:center;justify-content:center;">
+          <div class="card" style="max-width:520px;width:100%;">
+            <div class="card-title">多窗口经典旧版对照（每项目一窗口）</div>
+            <div style="color:var(--color-text-muted);font-size:12.5px;">
+              当前展示经典 48px 左侧 Activity 图标栏模式：切换其他项目时会打开新的 OS 独立窗口；Issue 与 PR 共用顶部 Tab。通过全局设置「窗口模式」开关，可随时在「单窗口新版」与「多窗口旧版」间双向切换对比。
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-primary" data-switch-mode="single">切回单窗口新版（方案 A）</button>
+              <button class="btn-sm" data-open-settings="1">查看模式开关</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderModals() {
+  let html = "";
+  if (state.newSessionModalOpen) {
+    html += `
+      <div class="modal-backdrop" data-close-modal="1">
+        <div class="modal" onclick="event.stopPropagation()">
+          <div class="modal-head">
+            <h3>选择项目并新建 Session</h3>
+            <button class="icon-btn" data-close-modal="1">${ico("close")}</button>
+          </div>
+          <div style="font-size:12px;color:var(--color-text-muted);">
+            当前处于全局「All」视角，请选择新 Session 归属的项目（若已选中单个项目，点 + 将直接创建，不再弹此窗）：
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            ${PROJECTS.map(p => `
+              <button class="radio-card" data-create-in-proj="${p.id}">
+                <span class="project-dot" style="background:${p.color};margin-top:5px;"></span>
+                <div style="flex:1;">
+                  <div style="font-weight:600;">${p.name}</div>
+                  <div style="font-size:11.5px;color:var(--color-text-subtle);">${p.repo} · 默认分支 ${p.branch}</div>
+                </div>
+                <span style="font-size:11.5px;color:var(--color-text-muted);">选择 →</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.quickJumpOpen) {
+    html += `
+      <div class="modal-backdrop" data-close-modal="1">
+        <div class="modal modal-wide" onclick="event.stopPropagation()">
+          <div class="modal-head">
+            <h3>跨项目工具速达（⌘K）· 解决 All 态快速找终端 / 分支 / 代码</h3>
+            <button class="icon-btn" data-close-modal="1">${ico("close")}</button>
+          </div>
+          <div style="font-size:12px;color:var(--color-text-muted);">
+            无论当前处于 All 还是任意 Session，按项目一行直达对应工具，无需先切换全局项目过滤：
+          </div>
+          <div class="table-list">
+            ${PROJECTS.map(p => `
+              <div class="table-row">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <span class="project-dot" style="background:${p.color};"></span>
+                  <div>
+                    <div style="font-weight:600;">${p.name}</div>
+                    <div class="mono" style="font-size:11px;color:var(--color-text-subtle);">${p.branch} · ${p.worktrees} worktrees</div>
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;">
+                  <button class="btn-sm" data-ws-jump-proj="${p.id}:terminals">${ico("terminal", "ico-sm")}终端 (${p.activeTerminals})</button>
+                  <button class="btn-sm" data-ws-jump-proj="${p.id}:branches">${ico("branch", "ico-sm")}分支 (${p.dirtyFiles} 改动)</button>
+                  <button class="btn-sm" data-ws-jump-proj="${p.id}:code">${ico("code", "ico-sm")}代码</button>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.settingsOpen) {
+    html += `
+      <div class="modal-backdrop" data-close-modal="1">
+        <div class="modal" onclick="event.stopPropagation()">
+          <div class="modal-head">
+            <h3>全局设置 · 偏好设置</h3>
+            <button class="icon-btn" data-close-modal="1">${ico("close")}</button>
+          </div>
+          <div style="font-size:12px;font-weight:600;">窗口模式（Window Mode · 新旧双轨共存开关）</div>
+          <button class="radio-card ${state.windowMode === "single" ? "selected" : ""}" data-switch-mode="single">
+            <span class="radio-dot"></span>
+            <div>
+              <div style="font-weight:600;">单窗口工作台 <span class="badge-mini" style="margin-left:4px;">默认 · 新版</span></div>
+              <div style="font-size:12px;color:var(--color-text-muted);margin-top:2px;">
+                在单个窗口内聚合全部项目的 Session、Issue、PR 与项目工作区；切换项目不终止后台运行的 Agent 与终端进程。
+              </div>
+            </div>
+          </button>
+          <button class="radio-card ${state.windowMode === "multi" ? "selected" : ""}" data-switch-mode="multi">
+            <span class="radio-dot"></span>
+            <div>
+              <div style="font-weight:600;">多窗口独立项目 <span class="badge-mini" style="margin-left:4px;">经典旧版</span></div>
+              <div style="font-size:12px;color:var(--color-text-muted);margin-top:2px;">
+                沿用每个项目一个独立窗口与 48px 左侧 Activity 图标栏，便于与新版对比。
+              </div>
+            </div>
+          </button>
+          <div style="font-size:11.5px;color:var(--color-text-subtle);border-top:1px solid var(--color-border);padding-top:8px;">
+            持久化契约：SQLite <code class="mono">app_preferences.window_mode</code> + <code class="mono">localStorage</code> 首帧镜像防闪烁；切换时不杀后台 Agent 进程。
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.lightboxTitle) {
+    html += `
+      <div class="modal-backdrop" data-close-modal="1">
+        <div class="modal modal-wide" onclick="event.stopPropagation()">
+          <div class="modal-head">
+            <h3>${state.lightboxTitle}</h3>
+            <button class="icon-btn" data-close-modal="1">${ico("close")}</button>
+          </div>
+          <div style="height:300px;border:1px solid var(--color-border);border-radius:5px;background:var(--color-surface-subtle);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:var(--color-text-muted);">
+            <div style="font-weight:600;color:var(--color-text);">统一 Lightbox 图片预览（支持画廊切换 / 缩放 / 标注）</div>
+            <div style="font-size:12px;">通过受控协议读取工作区或附件目录图片，并提前带入宽高比避免消息流抖动</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.fullscreenHtmlOpen) {
+    html += `
+      <div class="modal-backdrop" data-close-modal="1">
+        <div class="modal modal-wide" onclick="event.stopPropagation()">
+          <div class="modal-head">
+            <h3>全屏沙箱原型预览 · 单窗口布局草图（100% 缩放）</h3>
+            <button class="icon-btn" data-close-modal="1">${ico("close")}</button>
+          </div>
+          <div style="border:1px solid var(--color-border);border-radius:5px;padding:18px;background:var(--color-app);display:flex;flex-direction:column;gap:10px;">
+            <div style="font-weight:650;">沙箱安全边界说明</div>
+            <div style="font-size:12.5px;color:var(--color-text-muted);">
+              借鉴 T3 Code 的 <code class="mono">html_render</code>：iframe 仅授权 <code class="mono">sandbox="allow-scripts allow-forms"</code>，严禁 <code class="mono">allow-same-origin</code>；宿主通过 <code class="mono">postMessage</code> 同步浅/深主题并接收 <code class="mono">ResizeObserver</code> 高度。
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (state.toast) {
+    html += `
+      <div style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);z-index:80;padding:7px 14px;border-radius:5px;background:var(--color-accent);color:var(--color-accent-fg);font-size:12px;box-shadow:var(--shadow-popover);">
+        ${state.toast}
+      </div>
+    `;
+  }
+  return html;
+}
+
+function render() {
+  document.documentElement.setAttribute("data-theme", state.theme);
+
+  // 顶部原型切换栏
+  document.getElementById("protoTabs").innerHTML = SCHEMES.map(sc => `
+    <button class="proto-tab ${state.scheme === sc.id ? "active" : ""}" data-scheme="${sc.id}">${sc.label}</button>
+  `).join("");
+  const activeScheme = SCHEMES.find(x => x.id === state.scheme);
+  document.getElementById("protoNote").innerHTML = `
+    <div><strong>${activeScheme.label}：</strong>${activeScheme.desc}</div>
+    <span style="white-space:nowrap;font-size:11px;">试试点击：左上 All ▾ / + 新建 / Sub-agent 卡片 / 底部 Agent 切换</span>
+  `;
+
+  const win = document.getElementById("appWindow");
+  if (state.scheme === "LEGACY" || state.windowMode === "multi") {
+    win.innerHTML = renderLegacyView() + renderModals();
+  } else {
+    let mainHtml = "";
+    if (state.view === "sessions") mainHtml = renderSessionView();
+    else if (state.view === "issues") mainHtml = renderIssuesView();
+    else if (state.view === "prs") mainHtml = renderPrsView();
+    else mainHtml = renderWorkspaceView();
+
+    win.innerHTML = `
+      ${state.scheme === "B" ? renderTopNavForSchemeB() : ""}
+      <div class="app-body">
+        ${renderSidebar()}
+        <main class="main-area">${mainHtml}</main>
+      </div>
+      ${renderModals()}
+    `;
+  }
+  bindEvents();
+}
+
+function bindEvents() {
+  document.querySelectorAll("[data-scheme]").forEach(el => {
+    el.onclick = () => {
+      state.scheme = el.dataset.scheme;
+      state.windowMode = state.scheme === "LEGACY" ? "multi" : "single";
+      state.projectMenuOpen = false;
+      state.anchorMenuOpen = false;
+      render();
+    };
+  });
+
+  document.getElementById("btnToggleTheme").onclick = () => {
+    state.theme = state.theme === "light" ? "dark" : "light";
+    render();
+  };
+  document.getElementById("btnOpenSettings").onclick = () => {
+    state.settingsOpen = true;
+    render();
+  };
+  document.getElementById("btnQuickJump").onclick = () => {
+    state.quickJumpOpen = true;
+    render();
+  };
+
+  const projBtn = document.getElementById("btnProjectTrigger");
+  if (projBtn) projBtn.onclick = (e) => { e.stopPropagation(); state.projectMenuOpen = !state.projectMenuOpen; render(); };
+  const searchInput = document.getElementById("projectSearchInput");
+  if (searchInput) {
+    searchInput.focus();
+    searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
+    searchInput.oninput = (e) => { state.projectSearch = e.target.value; render(); };
+  }
+  document.querySelectorAll("[data-scope]").forEach(el => {
+    el.onclick = () => setProjectScope(el.dataset.scope);
+  });
+
+  const newBtn = document.getElementById("btnNewSession");
+  if (newBtn) newBtn.onclick = () => handleNewSessionClick();
+
+  document.querySelectorAll("[data-status]").forEach(el => {
+    el.onclick = () => {
+      state.statusTab = el.dataset.status;
+      state.view = "sessions";
+      const list = filteredSessions();
+      if (list.length) state.selectedSessionId = list[0].id;
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-session]").forEach(el => {
+    el.onclick = () => {
+      state.selectedSessionId = el.dataset.session;
+      const s = getSession(state.selectedSessionId);
+      state.anchoredProjectId = s.projectId;
+      state.view = "sessions";
+      state.activeSubagentId = null;
+      if (state.drawerTab === "subagent") state.drawerTab = "info";
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-nav]").forEach(el => {
+    el.onclick = () => {
+      state.view = el.dataset.nav;
+      state.anchorMenuOpen = false;
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-ws-direct]").forEach(el => {
+    el.onclick = () => {
+      state.view = "workspace";
+      state.workspaceSub = el.dataset.wsDirect;
+      state.anchorMenuOpen = false;
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-ws-sub]").forEach(el => {
+    el.onclick = () => { state.workspaceSub = el.dataset.wsSub; render(); };
+  });
+
+  const anchorPill = document.getElementById("btnAnchorPill") || document.getElementById("btnWsProjectPick");
+  if (anchorPill) anchorPill.onclick = (e) => { e.stopPropagation(); state.anchorMenuOpen = !state.anchorMenuOpen; render(); };
+
+  document.querySelectorAll("[data-anchor-proj]").forEach(el => {
+    el.onclick = () => {
+      state.anchoredProjectId = el.dataset.anchorProj;
+      if (state.projectScope !== "all") state.projectScope = el.dataset.anchorProj;
+      state.anchorMenuOpen = false;
+      showToast(`项目工作区已定位到「${getProject(state.anchoredProjectId).name}」`);
+    };
+  });
+
+  document.querySelectorAll("[data-ws-jump-proj]").forEach(el => {
+    el.onclick = () => {
+      const [pid, sub] = el.dataset.wsJumpProj.split(":");
+      state.anchoredProjectId = pid;
+      state.view = "workspace";
+      state.workspaceSub = sub;
+      state.quickJumpOpen = false;
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-drawer]").forEach(el => {
+    el.onclick = () => { state.drawerTab = el.dataset.drawer; render(); };
+  });
+
+  document.querySelectorAll("[data-subagent]").forEach(el => {
+    el.onclick = () => {
+      state.activeSubagentId = el.dataset.subagent;
+      state.drawerTab = "subagent";
+      render();
+    };
+  });
+
+  const wl = document.getElementById("btnToggleWorklog");
+  if (wl) wl.onclick = () => { state.worklogExpanded = !state.worklogExpanded; render(); };
+
+  document.querySelectorAll("[data-switch-agent]").forEach(el => {
+    el.onclick = () => {
+      const s = getSession(state.selectedSessionId);
+      const next = el.dataset.switchAgent;
+      if (s.agent === next) return;
+      const prev = s.agent;
+      s.agent = next;
+      s.model = next === "Codex" ? "gpt-5.3-codex" : next === "Claude" ? "claude-opus-4-6" : "gemini-3-pro";
+      s.switchedFrom = `已切换 Agent：${prev} → ${next}（预算裁剪 Context Handoff · 新建原生会话并保留原 ${prev} 可回切）`;
+      showToast(`已切换至 ${next}（将通过 Context Handoff 延续上下文）`);
+    };
+  });
+
+  document.querySelectorAll("[data-pick-draft-agent]").forEach(el => {
+    el.onclick = () => {
+      const s = getSession(state.selectedSessionId);
+      s.agent = el.dataset.pickDraftAgent;
+      s.model = s.agent === "Codex" ? "gpt-5.3-codex" : s.agent === "Claude" ? "claude-opus-4-6" : "default";
+      s.isDraft = false;
+      s.title = `新任务（${s.agent}）`;
+      showToast(`已选用 ${s.agent}，开始执行`);
+    };
+  });
+
+  const sendBtn = document.getElementById("btnSendMsg");
+  if (sendBtn) sendBtn.onclick = () => {
+    const inp = document.getElementById("composerInput");
+    if (inp && inp.value.trim()) {
+      showToast(`已发送至 ${getSession(state.selectedSessionId).agent}：「${inp.value.trim().slice(0, 24)}」`);
+      inp.value = "";
+    } else {
+      showToast("请输入消息后再发送");
+    }
+  };
+
+  document.querySelectorAll("[data-open-session]").forEach(el => {
+    el.onclick = () => {
+      const s = getSession(el.dataset.openSession);
+      state.selectedSessionId = s.id;
+      state.statusTab = s.status;
+      state.anchoredProjectId = s.projectId;
+      state.view = "sessions";
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-run-issue]").forEach(el => {
+    el.onclick = () => {
+      const issue = state.issues.find(x => x.id === el.dataset.runIssue);
+      if (!issue) return;
+      issue.status = "running";
+      createSessionInProject(issue.projectId, issue.num, `${issue.num} ${issue.title}`);
+      issue.sessionId = state.selectedSessionId;
+    };
+  });
+
+  document.querySelectorAll("[data-create-in-proj]").forEach(el => {
+    el.onclick = () => createSessionInProject(el.dataset.createInProj);
+  });
+
+  document.querySelectorAll("[data-open-settings]").forEach(el => {
+    el.onclick = () => { state.settingsOpen = true; render(); };
+  });
+  document.querySelectorAll("[data-open-quickjump]").forEach(el => {
+    el.onclick = () => { state.quickJumpOpen = true; render(); };
+  });
+  document.querySelectorAll("[data-switch-mode]").forEach(el => {
+    el.onclick = () => {
+      state.windowMode = el.dataset.switchMode;
+      state.scheme = state.windowMode === "multi" ? "LEGACY" : (state.scheme === "LEGACY" ? "A" : state.scheme);
+      state.settingsOpen = false;
+      showToast(state.windowMode === "single" ? "已切换至：单窗口工作台（新版）" : "已切换至：多窗口独立项目（经典旧版）");
+    };
+  });
+  document.querySelectorAll("[data-lightbox]").forEach(el => {
+    el.onclick = () => { state.lightboxTitle = el.dataset.lightbox; render(); };
+  });
+  const fsHtml = document.getElementById("btnFullscreenHtml");
+  if (fsHtml) fsHtml.onclick = () => { state.fullscreenHtmlOpen = true; render(); };
+
+  document.querySelectorAll("[data-close-modal]").forEach(el => {
+    el.onclick = () => {
+      state.newSessionModalOpen = false;
+      state.quickJumpOpen = false;
+      state.settingsOpen = false;
+      state.lightboxTitle = null;
+      state.fullscreenHtmlOpen = false;
+      render();
+    };
+  });
+
+  document.querySelectorAll("[data-toast]").forEach(el => {
+    el.onclick = () => showToast(el.dataset.toast);
+  });
+}
+
+window.addEventListener("keydown", (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    state.quickJumpOpen = !state.quickJumpOpen;
+    render();
+  } else if (e.key === "Escape") {
+    state.projectMenuOpen = false;
+    state.anchorMenuOpen = false;
+    state.newSessionModalOpen = false;
+    state.quickJumpOpen = false;
+    state.settingsOpen = false;
+    state.lightboxTitle = null;
+    state.fullscreenHtmlOpen = false;
+    render();
+  }
+});
+
+document.addEventListener("click", (e) => {
+  if (state.projectMenuOpen && !e.target.closest("#projectPopover") && !e.target.closest("#btnProjectTrigger")) {
+    state.projectMenuOpen = false;
+    render();
+  }
+  if (state.anchorMenuOpen && !e.target.closest(".popover") && !e.target.closest("#btnAnchorPill") && !e.target.closest("#btnWsProjectPick")) {
+    state.anchorMenuOpen = false;
+    render();
+  }
+});
+
+render();
+</script>
+</body>
+</html>
