@@ -1809,6 +1809,11 @@
         "themePreference": "required"
       }
     },
+    "SetWindowModeInput": {
+      "fields": {
+        "windowMode": "required"
+      }
+    },
     "SnapshotText": {
       "fields": {}
     },
@@ -2038,6 +2043,12 @@
         "removed": "required",
         "worktreeLocation": "required",
         "worktreeSetupCommand": "required"
+      }
+    },
+    "WindowModeState": {
+      "fields": {
+        "runningWindowMode": "required",
+        "savedWindowMode": "required"
       }
     },
     "WorkspaceChangedFile": {
@@ -2724,6 +2735,13 @@
         "network",
         "invalidResponse",
         "unknown"
+      ]
+    },
+    "WindowMode": {
+      "rename": "snake_case",
+      "variants": [
+        "single",
+        "multi"
       ]
     },
     "WorkspaceChangeKind": {

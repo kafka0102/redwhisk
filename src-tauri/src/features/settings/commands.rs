@@ -3,14 +3,15 @@ use tauri::State;
 use super::service::SettingsService;
 use crate::app_state::AppState;
 use crate::types::agent_profile::{
-    AgentCommandCheckResult, AgentProfileListResponse, AgentProfileRecord, DeleteAgentProfileInput,
-    ListAgentProfilesInput, PreviewAgentCommandArgsInput, SaveAgentDisplayOrderInput,
-    SaveAgentProfileInput, TestAgentCommandInput,
+    AgentCommandCheckResult, AgentProfileListResponse, AgentProfileRecord, AgentScope,
+    DeleteAgentProfileInput, ListAgentProfilesInput, PreviewAgentCommandArgsInput,
+    SaveAgentDisplayOrderInput, SaveAgentProfileInput, TestAgentCommandInput,
 };
+use crate::types::agent_skill::AgentSkillScope;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project_label::{
     DeleteProjectLabelInput, ListProjectLabelsInput, ProjectLabelListResponse, ProjectLabelRecord,
-    SaveProjectLabelInput,
+    ProjectLabelScope, SaveProjectLabelInput,
 };
 use crate::types::saved_agent_skill::{
     DeleteSavedAgentSkillInput, ListSavedAgentSkillsInput, SaveSavedAgentSkillInput,
@@ -61,9 +62,11 @@ pub fn list_agent_profiles(
 #[tauri::command]
 pub async fn save_agent_profile(
     app: tauri::AppHandle,
+    caller_window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     input: SaveAgentProfileInput,
 ) -> Result<AgentProfileRecord, CommandError> {
+    verify_agent_profile_save_scope(&state, caller_window.label(), &input)?;
     let data_dir = prepare_settings_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
         SettingsService::save_agent_profile_in_data_dir(data_dir, input)
@@ -141,9 +144,11 @@ pub async fn list_project_labels(
 #[tauri::command]
 pub fn save_project_label(
     app: tauri::AppHandle,
+    caller_window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     input: SaveProjectLabelInput,
 ) -> Result<ProjectLabelRecord, CommandError> {
+    verify_project_label_save_scope(&state, caller_window.label(), &input)?;
     let data_dir = prepare_settings_data_dir(&app, &state)?;
     SettingsService::save_project_label_in_data_dir(data_dir, input)
 }
@@ -171,9 +176,11 @@ pub fn list_saved_agent_skills(
 #[tauri::command]
 pub fn save_saved_agent_skill(
     app: tauri::AppHandle,
+    caller_window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     input: SaveSavedAgentSkillInput,
 ) -> Result<SavedAgentSkillRecord, CommandError> {
+    verify_saved_agent_skill_save_scope(&state, caller_window.label(), &input)?;
     let data_dir = prepare_settings_data_dir(&app, &state)?;
     SettingsService::save_saved_agent_skill_in_data_dir(data_dir, input)
 }
@@ -239,4 +246,221 @@ fn prepare_settings_data_dir(
     }
 
     Ok(data_dir)
+}
+
+fn verify_agent_profile_save_scope(
+    state: &AppState,
+    window_label: &str,
+    input: &SaveAgentProfileInput,
+) -> Result<(), CommandError> {
+    if input.scope == AgentScope::Project {
+        if let Some(project_id) = input.project_id {
+            state.verify_window_project_scope(window_label, project_id)?;
+        }
+    }
+    Ok(())
+}
+
+fn verify_saved_agent_skill_save_scope(
+    state: &AppState,
+    window_label: &str,
+    input: &SaveSavedAgentSkillInput,
+) -> Result<(), CommandError> {
+    if input.scope == AgentSkillScope::Project {
+        if let Some(project_id) = input.project_id {
+            state.verify_window_project_scope(window_label, project_id)?;
+        }
+    }
+    Ok(())
+}
+
+fn verify_project_label_save_scope(
+    state: &AppState,
+    window_label: &str,
+    input: &SaveProjectLabelInput,
+) -> Result<(), CommandError> {
+    if input.scope == ProjectLabelScope::Project {
+        if let Some(project_id) = input.project_id {
+            state.verify_window_project_scope(window_label, project_id)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        verify_agent_profile_save_scope, verify_project_label_save_scope,
+        verify_saved_agent_skill_save_scope,
+    };
+    use crate::app_state::AppState;
+    use crate::local_data_service::LocalDataService;
+    use crate::types::agent_profile::{AgentScope, AgentType, SaveAgentProfileInput};
+    use crate::types::agent_skill::AgentSkillScope;
+    use crate::types::errors::CommandErrorCode;
+    use crate::types::project_label::{ProjectLabelScope, SaveProjectLabelInput};
+    use crate::types::saved_agent_skill::SaveSavedAgentSkillInput;
+    use crate::types::window_mode::WindowMode;
+
+    fn sample_profile_input(scope: AgentScope, project_id: Option<i64>) -> SaveAgentProfileInput {
+        SaveAgentProfileInput {
+            id: None,
+            name: "Codex".to_string(),
+            agent_type: AgentType::Codex,
+            command: "codex".to_string(),
+            scope,
+            project_id,
+            mode: "auto".to_string(),
+            dangerous: false,
+            default_skill: String::new(),
+            prompt_template: String::new(),
+            display_mode: "json".to_string(),
+            enabled: true,
+        }
+    }
+
+    fn sample_skill_input(
+        scope: AgentSkillScope,
+        project_id: Option<i64>,
+    ) -> SaveSavedAgentSkillInput {
+        SaveSavedAgentSkillInput {
+            id: None,
+            name: "review".to_string(),
+            scope,
+            project_id,
+            skill_paths: Vec::new(),
+        }
+    }
+
+    fn sample_label_input(
+        scope: ProjectLabelScope,
+        project_id: Option<i64>,
+    ) -> SaveProjectLabelInput {
+        SaveProjectLabelInput {
+            id: None,
+            name: "bug".to_string(),
+            scope,
+            project_id,
+            color: "#ff0000".to_string(),
+            workflow_skill: None,
+        }
+    }
+
+    #[test]
+    fn settings_save_scope_allows_global_in_multi_mode_even_without_window_binding() {
+        let state = AppState::new(LocalDataService::new());
+        state.record_project_window(7, "main".to_string());
+
+        verify_agent_profile_save_scope(
+            &state,
+            "unbound",
+            &sample_profile_input(AgentScope::Global, None),
+        )
+        .expect("global agent profile must not be blocked");
+        verify_saved_agent_skill_save_scope(
+            &state,
+            "unbound",
+            &sample_skill_input(AgentSkillScope::Global, None),
+        )
+        .expect("global saved skill must not be blocked");
+        verify_project_label_save_scope(
+            &state,
+            "unbound",
+            &sample_label_input(ProjectLabelScope::Global, None),
+        )
+        .expect("global label must not be blocked");
+    }
+
+    #[test]
+    fn settings_save_scope_allows_global_in_multi_mode_even_with_mismatched_project_id() {
+        let state = AppState::new(LocalDataService::new());
+        state.record_project_window(7, "main".to_string());
+
+        for window_label in ["main", "unbound"] {
+            verify_agent_profile_save_scope(
+                &state,
+                window_label,
+                &sample_profile_input(AgentScope::Global, Some(9)),
+            )
+            .expect("global agent profile must bypass project_id scope check");
+            verify_saved_agent_skill_save_scope(
+                &state,
+                window_label,
+                &sample_skill_input(AgentSkillScope::Global, Some(9)),
+            )
+            .expect("global saved skill must bypass project_id scope check");
+            verify_project_label_save_scope(
+                &state,
+                window_label,
+                &sample_label_input(ProjectLabelScope::Global, Some(9)),
+            )
+            .expect("global label must bypass project_id scope check");
+        }
+    }
+
+    #[test]
+    fn settings_save_scope_enforces_project_window_binding_in_multi_mode() {
+        let state = AppState::new(LocalDataService::new());
+        state.record_project_window(7, "main".to_string());
+
+        verify_agent_profile_save_scope(
+            &state,
+            "main",
+            &sample_profile_input(AgentScope::Project, Some(7)),
+        )
+        .expect("matching project profile allowed");
+        let profile_err = verify_agent_profile_save_scope(
+            &state,
+            "main",
+            &sample_profile_input(AgentScope::Project, Some(9)),
+        )
+        .expect_err("mismatched project profile rejected");
+        assert_eq!(profile_err.code, CommandErrorCode::ProjectValidationFailed);
+        assert_eq!(
+            profile_err.reason.as_deref(),
+            Some("projectWindowScopeMismatch")
+        );
+
+        let skill_err = verify_saved_agent_skill_save_scope(
+            &state,
+            "main",
+            &sample_skill_input(AgentSkillScope::Project, Some(9)),
+        )
+        .expect_err("mismatched project skill rejected");
+        assert_eq!(
+            skill_err.reason.as_deref(),
+            Some("projectWindowScopeMismatch")
+        );
+
+        let label_err = verify_project_label_save_scope(
+            &state,
+            "main",
+            &sample_label_input(ProjectLabelScope::Project, Some(9)),
+        )
+        .expect_err("mismatched project label rejected");
+        assert_eq!(
+            label_err.reason.as_deref(),
+            Some("projectWindowScopeMismatch")
+        );
+
+        state.set_running_window_mode_on_startup(WindowMode::Single);
+        verify_agent_profile_save_scope(
+            &state,
+            "main",
+            &sample_profile_input(AgentScope::Project, Some(9)),
+        )
+        .expect("single mode allows cross-project profile save");
+        verify_saved_agent_skill_save_scope(
+            &state,
+            "main",
+            &sample_skill_input(AgentSkillScope::Project, Some(9)),
+        )
+        .expect("single mode allows cross-project skill save");
+        verify_project_label_save_scope(
+            &state,
+            "main",
+            &sample_label_input(ProjectLabelScope::Project, Some(9)),
+        )
+        .expect("single mode allows cross-project label save");
+    }
 }

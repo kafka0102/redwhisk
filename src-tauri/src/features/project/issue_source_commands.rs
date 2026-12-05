@@ -24,9 +24,11 @@ pub fn get_project_issue_source_settings(
 #[tauri::command]
 pub fn update_project_issue_source_settings(
     app: tauri::AppHandle,
+    caller_window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     input: UpdateProjectIssueSourceSettingsInput,
 ) -> Result<ProjectIssueSourceSettings, CommandError> {
+    state.verify_window_project_scope(caller_window.label(), input.project_id)?;
     let data_dir = prepare_project_data_dir(&app, &state)?;
     update_project_issue_source_settings_in_data_dir(data_dir, input)
 }

@@ -10,6 +10,7 @@ use crate::types::project::{
     ProjectListResponse, ProjectSummary, RemoveProjectFromListInput, UpdateProjectSettingsInput,
     ValidateProjectRepoPathInput, ValidateProjectRepoPathResponse,
 };
+use crate::types::window_mode::WindowMode;
 
 #[tauri::command]
 pub fn create_project(
@@ -102,22 +103,22 @@ pub async fn open_project(
     .map_err(project_join_error)??;
 
     // 登记该项目当前显示在调用方窗口，切换菜单据此去重聚焦（含 main 原地占用的情况）。
-    // 同一窗口换项目时，被顶掉的旧项目若已不显示在任何存活窗口，则终止其运行态。
-    for displaced_project_id in state.record_project_window(project.id, window_label) {
-        if project_has_live_window(&app, &state, displaced_project_id) {
-            continue;
-        }
-        let terminated = state.terminate_project_runtime(displaced_project_id);
-        if !terminated.is_empty() {
-            crate::logging::info_kv(
-                "terminate_displaced_project_runtime",
-                "project runtime terminated after window switched away",
-                &[
-                    ("projectId", &displaced_project_id.to_string()),
-                    ("terminatedSessions", &terminated.len().to_string()),
-                ],
-            );
-        }
+    // 同一窗口换项目时，多窗口下若被顶掉的旧项目已不显示在任何存活窗口，则终止其运行态；
+    // 单窗口下保留其它项目后台运行态。
+    for (displaced_project_id, terminated_count) in record_opened_project_and_cleanup_displaced(
+        &state,
+        project.id,
+        window_label,
+        |displaced_id| project_has_live_window(&app, &state, displaced_id),
+    ) {
+        crate::logging::info_kv(
+            "terminate_displaced_project_runtime",
+            "project runtime terminated after window switched away",
+            &[
+                ("projectId", &displaced_project_id.to_string()),
+                ("terminatedSessions", &terminated_count.to_string()),
+            ],
+        );
     }
 
     // 终端恢复可能包含交互 shell PATH 解析与 PTY 启动（冷启动可达数秒），
@@ -147,9 +148,11 @@ pub async fn open_project(
 #[tauri::command]
 pub fn update_project_settings(
     app: tauri::AppHandle,
+    caller_window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     input: UpdateProjectSettingsInput,
 ) -> Result<ProjectSummary, CommandError> {
+    state.verify_window_project_scope(caller_window.label(), input.project_id)?;
     let data_dir = prepare_project_data_dir(&app, &state)?;
     ProjectService::update_project_settings_in_data_dir(data_dir, input)
 }
@@ -374,4 +377,94 @@ pub(crate) fn prepare_project_data_dir(
     }
 
     Ok(data_dir)
+}
+
+fn record_opened_project_and_cleanup_displaced<F>(
+    state: &AppState,
+    project_id: i64,
+    window_label: String,
+    mut has_live_window: F,
+) -> Vec<(i64, usize)>
+where
+    F: FnMut(i64) -> bool,
+{
+    let displaced = state.record_project_window(project_id, window_label);
+    if state.running_window_mode() == WindowMode::Single {
+        return Vec::new();
+    }
+    let mut terminated_projects = Vec::new();
+    for displaced_project_id in displaced {
+        if has_live_window(displaced_project_id) {
+            continue;
+        }
+        let terminated = state.terminate_project_runtime(displaced_project_id);
+        if !terminated.is_empty() {
+            terminated_projects.push((displaced_project_id, terminated.len()));
+        }
+    }
+    terminated_projects
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::record_opened_project_and_cleanup_displaced;
+    use crate::agent::session_handle::AgentSessionHandle;
+    use crate::agent::session_registry::test_support::RecordingStubHandle;
+    use crate::app_state::AppState;
+    use crate::local_data_service::LocalDataService;
+    use crate::types::window_mode::WindowMode;
+
+    #[test]
+    fn open_project_preserves_displaced_runtime_in_single_window_mode() {
+        let state = AppState::new(LocalDataService::new());
+        state.set_running_window_mode_on_startup(WindowMode::Single);
+        state.record_project_window(7, "main".to_string());
+        let handle = Arc::new(RecordingStubHandle::new());
+        state
+            .agent_sessions
+            .register(7, 11, Arc::clone(&handle) as Arc<dyn AgentSessionHandle>);
+
+        let terminated =
+            record_opened_project_and_cleanup_displaced(&state, 9, "main".to_string(), |_| false);
+
+        assert!(terminated.is_empty());
+        assert_eq!(handle.shutdown_count(), 0);
+        assert!(state.agent_sessions.contains(11));
+    }
+
+    #[test]
+    fn open_project_terminates_displaced_runtime_in_multi_window_mode() {
+        let state = AppState::new(LocalDataService::new());
+        state.record_project_window(7, "main".to_string());
+        let handle = Arc::new(RecordingStubHandle::new());
+        state
+            .agent_sessions
+            .register(7, 11, Arc::clone(&handle) as Arc<dyn AgentSessionHandle>);
+
+        let terminated =
+            record_opened_project_and_cleanup_displaced(&state, 9, "main".to_string(), |_| false);
+
+        assert_eq!(terminated, vec![(7, 1)]);
+        assert_eq!(handle.shutdown_count(), 1);
+        assert!(!state.agent_sessions.contains(11));
+    }
+
+    #[test]
+    fn open_project_skips_displaced_termination_when_project_has_another_live_window() {
+        let state = AppState::new(LocalDataService::new());
+        state.record_project_window(7, "main".to_string());
+        let handle = Arc::new(RecordingStubHandle::new());
+        state
+            .agent_sessions
+            .register(7, 11, Arc::clone(&handle) as Arc<dyn AgentSessionHandle>);
+
+        let terminated =
+            record_opened_project_and_cleanup_displaced(&state, 9, "main".to_string(), |_| true);
+
+        assert!(terminated.is_empty());
+        assert_eq!(handle.shutdown_count(), 0);
+        assert!(state.agent_sessions.contains(11));
+    }
 }

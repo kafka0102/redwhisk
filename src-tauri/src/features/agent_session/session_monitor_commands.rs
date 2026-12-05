@@ -5,6 +5,7 @@ use super::service::AgentSessionService;
 use crate::app_state::AppState;
 use crate::types::agent_session::AgentSessionListResponse;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
+use crate::types::window_mode::WindowMode;
 
 pub const OPEN_AGENT_SESSION_EVENT: &str = "open-agent-session";
 const SESSION_MONITOR_HEIGHT: f64 = 44.0;
@@ -152,17 +153,26 @@ pub fn list_monitored_agent_sessions(
 #[tauri::command]
 pub async fn open_monitored_agent_session(
     app: tauri::AppHandle,
+    state: State<'_, AppState>,
     input: OpenMonitoredAgentSessionInput,
 ) -> Result<OpenMonitoredAgentSessionResponse, CommandError> {
-    let target_window_label = input.owner_window_label;
-    let target_window = app
-        .get_webview_window(&target_window_label)
-        .or_else(|| app.get_webview_window(&format!("project-{}", input.project_id)))
-        .or_else(|| app.get_webview_window("main"))
+    let resolved_label = resolve_monitored_session_target_window(
+        state.running_window_mode(),
+        &input.owner_window_label,
+        input.project_id,
+        |label| app.get_webview_window(label).is_some(),
+    );
+    let target_window = resolved_label
+        .as_deref()
+        .and_then(|label| app.get_webview_window(label))
         .ok_or_else(|| {
+            let fallback_label = match state.running_window_mode() {
+                WindowMode::Single => "main",
+                WindowMode::Multi => input.owner_window_label.as_str(),
+            };
             session_monitor_error(
-                &target_window_label,
-                "目标项目窗口不存在。",
+                fallback_label,
+                "Target project window not found.",
                 "No target window found".to_string(),
             )
             .with_reason("targetWindowNotFound")
@@ -213,6 +223,31 @@ pub async fn open_monitored_agent_session(
     })
 }
 
+fn resolve_monitored_session_target_window<F>(
+    running_window_mode: WindowMode,
+    owner_window_label: &str,
+    project_id: i64,
+    mut has_window: F,
+) -> Option<String>
+where
+    F: FnMut(&str) -> bool,
+{
+    if running_window_mode == WindowMode::Single {
+        return has_window("main").then(|| "main".to_string());
+    }
+    if has_window(owner_window_label) {
+        return Some(owner_window_label.to_string());
+    }
+    let project_label = format!("project-{project_id}");
+    if has_window(&project_label) {
+        return Some(project_label);
+    }
+    if has_window("main") {
+        return Some("main".to_string());
+    }
+    None
+}
+
 fn build_session_monitor_url(owner_window_label: &str) -> String {
     format!("index.html?surface=session-monitor&ownerWindowLabel={owner_window_label}")
 }
@@ -242,8 +277,10 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        build_session_monitor_url, monitored_agent_session_payload, session_monitor_window_label,
+        build_session_monitor_url, monitored_agent_session_payload,
+        resolve_monitored_session_target_window, session_monitor_window_label,
     };
+    use crate::types::window_mode::WindowMode;
 
     #[test]
     fn monitor_window_label_is_global() {
@@ -266,6 +303,59 @@ mod tests {
                 "projectId": 1,
                 "sessionId": 9
             })
+        );
+    }
+
+    #[test]
+    fn resolve_monitored_session_target_window_forces_main_in_single_mode() {
+        let target =
+            resolve_monitored_session_target_window(WindowMode::Single, "project-7", 9, |label| {
+                matches!(label, "project-7" | "project-9" | "main")
+            });
+        assert_eq!(target.as_deref(), Some("main"));
+
+        let missing_main =
+            resolve_monitored_session_target_window(WindowMode::Single, "project-7", 9, |label| {
+                matches!(label, "project-7" | "project-9")
+            });
+        assert_eq!(missing_main, None);
+    }
+
+    #[test]
+    fn resolve_monitored_session_target_window_follows_fallback_chain_in_multi_mode() {
+        assert_eq!(
+            resolve_monitored_session_target_window(
+                WindowMode::Multi,
+                "project-7",
+                9,
+                |label| matches!(label, "project-7" | "project-9" | "main"),
+            )
+            .as_deref(),
+            Some("project-7")
+        );
+        assert_eq!(
+            resolve_monitored_session_target_window(
+                WindowMode::Multi,
+                "project-7",
+                9,
+                |label| matches!(label, "project-9" | "main"),
+            )
+            .as_deref(),
+            Some("project-9")
+        );
+        assert_eq!(
+            resolve_monitored_session_target_window(
+                WindowMode::Multi,
+                "project-7",
+                9,
+                |label| label == "main",
+            )
+            .as_deref(),
+            Some("main")
+        );
+        assert_eq!(
+            resolve_monitored_session_target_window(WindowMode::Multi, "project-7", 9, |_| false,),
+            None
         );
     }
 }

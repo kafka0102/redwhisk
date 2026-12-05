@@ -1395,6 +1395,7 @@
     },
     "PROJECT_VALIDATION_FAILED": {
       "projectWindowOpen": "该项目已在其他窗口打开，无法从列表移除或删除。",
+      "projectWindowScopeMismatch": "当前窗口无权修改其他项目的设置，请在对应项目窗口中保存。",
       "forgeUnknown": "未识别 GitHub 或 GitLab 远程。",
       "forgeCliMissing": "未找到 gh / glab 命令，请先安装并登录后再创建 Pull Request / Merge Request。",
       "branchMissing": "当前分支不存在。",
@@ -1458,9 +1459,11 @@
       "terminalUnavailable": "Project Terminal 不可用。"
     },
     "SETTINGS_PERSISTENCE_FAILED": {
+      "appRestartFailed": "重启应用失败，请手动重新打开 RedWhisk。",
       "channelUnavailable": "本机状态通道不可用",
       "default": "设置保存失败。",
-      "homeUnavailable": "找不到本机用户目录，无法更新 TUI hook 注册。"
+      "homeUnavailable": "找不到本机用户目录，无法更新 TUI hook 注册。",
+      "windowModeInvalid": "窗口模式无效，仅支持单窗口或多窗口模式。"
     },
     "USER_PROFILE_PERSISTENCE_FAILED": {
       "default": "个人资料保存失败。"

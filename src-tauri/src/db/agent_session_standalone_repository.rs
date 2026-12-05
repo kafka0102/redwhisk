@@ -241,9 +241,12 @@ mod tests {
         let fresh_status = MigrationRunner::default()
             .run(&fresh)
             .expect("fresh migrate");
-        assert_eq!(
-            fresh_status.current_version.as_deref(),
-            Some("0069_standalone_session_title_source")
+        assert!(
+            fresh_status
+                .applied_versions
+                .iter()
+                .any(|version| version == "0069_standalone_session_title_source"),
+            "fresh db must apply 0069_standalone_session_title_source"
         );
 
         let connection = Connection::open_in_memory().expect("open db");

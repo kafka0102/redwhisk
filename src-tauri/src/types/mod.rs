@@ -31,3 +31,4 @@ pub mod saved_agent_skill;
 pub mod session_event;
 pub mod session_workspace;
 pub mod user_profile;
+pub mod window_mode;

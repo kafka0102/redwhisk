@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
 
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
@@ -9,6 +9,11 @@ use crate::agent_skill::index::AgentSkillIndex;
 use crate::features::code_language::CodeLanguageHostRegistry;
 use crate::features::project_terminal::ProjectTerminalRegistry;
 use crate::local_data_service::LocalDataService;
+use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
+use crate::types::window_mode::WindowMode;
+
+const WINDOW_MODE_MULTI: u8 = 0;
+const WINDOW_MODE_SINGLE: u8 = 1;
 
 pub struct AppState {
     pub agent_skills: AgentSkillIndex,
@@ -26,6 +31,8 @@ pub struct AppState {
     project_windows: Mutex<HashMap<i64, String>>,
     /// listener 绑定失败时为 false：本机状态通道不可用。
     tui_hook_channel_available: AtomicBool,
+    /// 本次进程启动时锁定的窗口运行模式（运行期不随 set_window_mode 变更）。
+    running_window_mode: AtomicU8,
 }
 
 impl AppState {
@@ -40,6 +47,7 @@ impl AppState {
             agent_sessions: AgentSessionRegistry::new(),
             project_windows: Mutex::new(HashMap::new()),
             tui_hook_channel_available: AtomicBool::new(false),
+            running_window_mode: AtomicU8::new(WINDOW_MODE_MULTI),
         }
     }
 
@@ -51,6 +59,21 @@ impl AppState {
     /// listener 绑定失败时为 false：本机状态通道不可用。
     pub fn tui_hook_channel_available(&self) -> bool {
         self.tui_hook_channel_available.load(Ordering::Relaxed)
+    }
+
+    pub fn set_running_window_mode_on_startup(&self, mode: WindowMode) {
+        let encoded = match mode {
+            WindowMode::Multi => WINDOW_MODE_MULTI,
+            WindowMode::Single => WINDOW_MODE_SINGLE,
+        };
+        self.running_window_mode.store(encoded, Ordering::Relaxed);
+    }
+
+    pub fn running_window_mode(&self) -> WindowMode {
+        match self.running_window_mode.load(Ordering::Relaxed) {
+            WINDOW_MODE_SINGLE => WindowMode::Single,
+            _ => WindowMode::Multi,
+        }
     }
 
     /// 登记「项目当前显示在哪个窗口」，并返回被本次登记顶掉（displaced）的项目 id（升序）。
@@ -82,6 +105,62 @@ impl AppState {
     /// 查询项目当前所在窗口 label；调用方需再用 `AppHandle::get_webview_window` 核验窗口仍在。
     pub fn find_project_window(&self, project_id: i64) -> Option<String> {
         self.project_windows.lock().ok()?.get(&project_id).cloned()
+    }
+
+    /// 反向查询指定窗口当前绑定的项目 id。
+    pub fn find_window_project(&self, window_label: &str) -> Option<i64> {
+        let windows = self.project_windows.lock().ok()?;
+        windows
+            .iter()
+            .find_map(|(project_id, label)| (label.as_str() == window_label).then_some(*project_id))
+    }
+
+    /// 校验调用方窗口是否有权保存目标项目配置。
+    /// - 单窗口模式跳过窗口项目绑定拦截，允许跨项目配置；
+    /// - 多窗口模式要求调用方窗口当前绑定的项目与 `target_project_id` 一致。
+    pub fn verify_window_project_scope(
+        &self,
+        window_label: &str,
+        target_project_id: i64,
+    ) -> Result<(), CommandError> {
+        if self.running_window_mode() == WindowMode::Single {
+            return Ok(());
+        }
+        if self.find_window_project(window_label) == Some(target_project_id) {
+            return Ok(());
+        }
+        Err(CommandError::new(
+            CommandErrorCode::ProjectValidationFailed,
+            "Caller window is not scoped to the target project.",
+        )
+        .with_reason("projectWindowScopeMismatch")
+        .with_detail(
+            ErrorDetail::new("ProjectWindow")
+                .with_value("windowLabel", window_label.to_string())
+                .with_value("targetProjectId", target_project_id),
+        ))
+    }
+
+    /// 窗口销毁时按运行模式决定运行态清理范围，返回 `(project_id, terminated_sessions)`。
+    pub fn cleanup_runtimes_on_window_destroyed(&self, window_label: &str) -> Vec<(i64, usize)> {
+        if self.running_window_mode() == WindowMode::Single {
+            if window_label != "main" {
+                return Vec::new();
+            }
+            if let Ok(mut windows) = self.project_windows.lock() {
+                windows.clear();
+            }
+            return self.terminate_all_project_runtimes_with_counts();
+        }
+
+        let mut results = Vec::new();
+        for project_id in self.take_projects_for_window(window_label) {
+            let terminated = self.terminate_project_runtime(project_id);
+            if !terminated.is_empty() {
+                results.push((project_id, terminated.len()));
+            }
+        }
+        results
     }
 
     /// 移除某项目已登记的窗口条目（窗口被销毁或项目重开时清理过期归属）。
@@ -129,14 +208,22 @@ impl AppState {
     /// （退出时窗口可能已被销毁）；覆盖「只有结构化会话、没有 PTY」的项目。无运行态的项目
     /// 不会被枚举，因此不存在「已无运行态」导致的错误。
     pub fn terminate_all_project_runtimes(&self) -> Vec<i64> {
+        self.terminate_all_project_runtimes_with_counts()
+            .into_iter()
+            .map(|(project_id, _)| project_id)
+            .collect()
+    }
+
+    fn terminate_all_project_runtimes_with_counts(&self) -> Vec<(i64, usize)> {
         let mut project_ids = self.pty_sessions.registered_project_ids();
         project_ids.extend(self.agent_sessions.registered_project_ids());
         project_ids.sort_unstable();
         project_ids.dedup();
         let mut terminated = Vec::new();
         for project_id in project_ids {
-            if !self.terminate_project_runtime(project_id).is_empty() {
-                terminated.push(project_id);
+            let sessions = self.terminate_project_runtime(project_id);
+            if !sessions.is_empty() {
+                terminated.push((project_id, sessions.len()));
             }
         }
         terminated
@@ -144,276 +231,5 @@ impl AppState {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::AppState;
-    use crate::agent::session_handle::AgentSessionHandle;
-    use crate::agent::session_registry::test_support::RecordingStubHandle;
-    use crate::local_data_service::LocalDataService;
-    use std::sync::Arc;
-
-    fn empty_state() -> AppState {
-        AppState::new(LocalDataService::new())
-    }
-
-    #[test]
-    fn records_and_finds_project_window() {
-        let state = empty_state();
-        state.record_project_window(7, "main".to_string());
-
-        assert_eq!(
-            state.find_project_window(7).as_deref(),
-            Some("main"),
-            "登记后应能按项目查到窗口"
-        );
-    }
-
-    #[test]
-    fn recording_again_overwrites_previous_window() {
-        let state = empty_state();
-        state.record_project_window(7, "main".to_string());
-        state.record_project_window(7, "project-7".to_string());
-
-        assert_eq!(
-            state.find_project_window(7).as_deref(),
-            Some("project-7"),
-            "项目换窗口后应反映最新归属"
-        );
-    }
-
-    #[test]
-    fn recording_project_clears_other_projects_on_same_window() {
-        let state = empty_state();
-        state.record_project_window(7, "main".to_string());
-        state.record_project_window(9, "main".to_string());
-
-        assert!(
-            state.find_project_window(7).is_none(),
-            "本窗切换到项目 9 后项目 7 不应仍占 main"
-        );
-        assert_eq!(
-            state.find_project_window(9).as_deref(),
-            Some("main"),
-            "新项目应登记到 main"
-        );
-    }
-
-    #[test]
-    fn record_project_window_reports_displaced_project() {
-        let state = empty_state();
-
-        assert!(
-            state
-                .record_project_window(7, "main".to_string())
-                .is_empty(),
-            "首次登记没有项目被顶掉"
-        );
-        assert_eq!(
-            state.record_project_window(9, "main".to_string()),
-            vec![7],
-            "同一窗口换项目应返回被顶掉的旧项目，供调用方核验其是否仍显示在别处"
-        );
-        assert!(
-            state
-                .record_project_window(9, "main".to_string())
-                .is_empty(),
-            "重复登记同一项目不应产生被顶掉项目"
-        );
-    }
-
-    #[test]
-    fn recording_project_on_one_window_does_not_displace_project_on_another_window() {
-        let state = empty_state();
-        state.record_project_window(7, "main".to_string());
-
-        // 项目 7 显示在 main，项目 9 显示在 project-9：在 project-9 登记不涉及 main 上的 7。
-        assert!(
-            state
-                .record_project_window(9, "project-9".to_string())
-                .is_empty(),
-            "另一窗口的项目不属于本窗，不构成被顶掉"
-        );
-        assert_eq!(
-            state.find_project_window(7).as_deref(),
-            Some("main"),
-            "仍显示在其它窗口的项目不应进入被顶掉集合，也就不会被终止"
-        );
-    }
-
-    #[test]
-    fn take_projects_for_window_returns_owned_and_leaves_other_windows() {
-        let state = empty_state();
-        state.record_project_window(7, "main".to_string());
-        state.record_project_window(9, "project-9".to_string());
-
-        let orphaned = state.take_projects_for_window("main");
-
-        assert_eq!(
-            orphaned,
-            vec![7],
-            "窗口销毁后应返回其曾归属的项目；其它窗口的项目不应进入集合"
-        );
-        assert!(
-            state.find_project_window(7).is_none(),
-            "main 销毁后项目 7 的归属应清除"
-        );
-        assert_eq!(
-            state.find_project_window(9).as_deref(),
-            Some("project-9"),
-            "其它窗口的归属不应受影响"
-        );
-    }
-
-    #[test]
-    fn take_projects_for_window_without_projects_is_empty() {
-        let state = empty_state();
-        state.record_project_window(7, "main".to_string());
-
-        assert!(
-            state.take_projects_for_window("empty-window").is_empty(),
-            "未归属任何项目的窗口不应产生待终止项目"
-        );
-        assert_eq!(
-            state.find_project_window(7).as_deref(),
-            Some("main"),
-            "无关窗口的清理不应影响既有归属"
-        );
-    }
-
-    #[test]
-    fn forget_project_window_is_scoped() {
-        let state = empty_state();
-        state.record_project_window(7, "main".to_string());
-        state.record_project_window(9, "project-9".to_string());
-
-        state.forget_project_window(7);
-
-        assert!(
-            state.find_project_window(7).is_none(),
-            "按项目清除只移除指定项目"
-        );
-        assert_eq!(
-            state.find_project_window(9).as_deref(),
-            Some("project-9"),
-            "其它项目归属应保留"
-        );
-    }
-
-    #[test]
-    fn terminate_project_runtime_terminates_only_target_project_sessions() {
-        let state = empty_state();
-        state
-            .pty_sessions
-            .insert_capturing_session_for_project_for_test(11, 7, true);
-        state
-            .pty_sessions
-            .insert_capturing_session_for_project_for_test(22, 9, true);
-
-        assert_eq!(
-            state.terminate_project_runtime(7),
-            vec![11],
-            "共享终止入口应终止目标项目的全部会话"
-        );
-        assert_eq!(
-            state.terminate_project_runtime(9),
-            vec![22],
-            "终止一个项目不应影响其它项目"
-        );
-    }
-
-    #[test]
-    fn terminate_all_project_runtimes_covers_every_project_with_sessions() {
-        let state = empty_state();
-        state
-            .pty_sessions
-            .insert_capturing_session_for_project_for_test(11, 7, true);
-        state
-            .pty_sessions
-            .insert_capturing_session_for_project_for_test(22, 7, true);
-        state
-            .pty_sessions
-            .insert_capturing_session_for_project_for_test(33, 9, true);
-
-        assert_eq!(
-            state.terminate_all_project_runtimes(),
-            vec![7, 9],
-            "应用退出应对所有仍持有运行态的项目执行终止"
-        );
-    }
-
-    #[test]
-    fn terminate_all_project_runtimes_without_sessions_is_noop() {
-        let state = empty_state();
-
-        assert!(
-            state.terminate_all_project_runtimes().is_empty(),
-            "无任何运行态时退出终止应安全返回、不报错"
-        );
-    }
-
-    #[test]
-    fn terminate_project_runtime_closes_structured_sessions_of_target_project() {
-        let state = empty_state();
-        let target = Arc::new(RecordingStubHandle::new());
-        let other = Arc::new(RecordingStubHandle::new());
-        state
-            .agent_sessions
-            .register(7, 11, Arc::clone(&target) as Arc<dyn AgentSessionHandle>);
-        state
-            .agent_sessions
-            .register(9, 22, Arc::clone(&other) as Arc<dyn AgentSessionHandle>);
-
-        let terminated = state.terminate_project_runtime(7);
-
-        assert_eq!(
-            terminated,
-            vec![11],
-            "共享终止入口应关闭目标项目的结构化会话"
-        );
-        assert_eq!(target.shutdown_count(), 1, "目标结构化句柄应被关闭一次");
-        assert!(!state.agent_sessions.contains(11), "关闭后目标句柄应已摘除");
-        assert_eq!(other.shutdown_count(), 0, "不应关闭其它项目的结构化句柄");
-        assert!(state.agent_sessions.contains(22), "其它项目句柄应保留");
-    }
-
-    #[test]
-    fn terminate_project_runtime_closes_both_pty_and_structured_sessions() {
-        let state = empty_state();
-        state
-            .pty_sessions
-            .insert_capturing_session_for_project_for_test(11, 7, true);
-        let handle = Arc::new(RecordingStubHandle::new());
-        state
-            .agent_sessions
-            .register(7, 44, Arc::clone(&handle) as Arc<dyn AgentSessionHandle>);
-
-        let terminated = state.terminate_project_runtime(7);
-
-        assert_eq!(
-            terminated,
-            vec![11, 44],
-            "终止入口应同时覆盖 PTY 与结构化会话（升序）"
-        );
-        assert_eq!(handle.shutdown_count(), 1, "结构化句柄应被关闭一次");
-    }
-
-    #[test]
-    fn terminate_all_project_runtimes_covers_structured_only_projects() {
-        let state = empty_state();
-        let a = Arc::new(RecordingStubHandle::new());
-        let b = Arc::new(RecordingStubHandle::new());
-        state
-            .agent_sessions
-            .register(7, 11, Arc::clone(&a) as Arc<dyn AgentSessionHandle>);
-        state
-            .agent_sessions
-            .register(9, 22, Arc::clone(&b) as Arc<dyn AgentSessionHandle>);
-
-        assert_eq!(
-            state.terminate_all_project_runtimes(),
-            vec![7, 9],
-            "仅有结构化会话、没有 PTY 的项目也应被退出终止枚举覆盖"
-        );
-        assert_eq!(a.shutdown_count(), 1, "项目 7 的结构化句柄应被关闭");
-        assert_eq!(b.shutdown_count(), 1, "项目 9 的结构化句柄应被关闭");
-    }
-}
+#[path = "app_state_tests.rs"]
+mod tests;
