@@ -128,9 +128,12 @@ fn run_git(repo_dir: &Path, args: &[&str]) {
 }
 
 fn write_probe_script(path: &Path, args_out: &Path) {
+    let tmp_out = args_out.with_extension("txt.tmp");
     let script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\"\nsleep 30\n",
-        args_out.display()
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"{}\" && mv \"{}\" \"{}\"\nsleep 30\n",
+        tmp_out.display(),
+        tmp_out.display(),
+        args_out.display(),
     );
     fs::write(path, script).expect("write script");
     let mut perms = fs::metadata(path).expect("meta").permissions();

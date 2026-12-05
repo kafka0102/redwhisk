@@ -39,7 +39,7 @@
 | 真实浏览器测量 | `pnpm test:browser`（需要本机 Chrome；默认 `pnpm test` 不包含） |
 | 构建 | `pnpm build` |
 | Rust 门禁 | `bash scripts/check-rust-gates.sh` |
-| Rust 测试 | `cd src-tauri && cargo test` |
+| Rust 测试 | `bash scripts/run-cargo-filter.sh --lib-all`（全量库测试，自动剥离宿主 `REDWHISK_*` 环境变量） |
 | 复查工作区 | `git status --short` |
 
 > 每次执行 `pnpm format` / lint / typecheck / test 后，必须复查 `git status --short`，确认是否带出额外文件。
@@ -67,7 +67,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 执行任务前先读 `docs/README.md` 和本文件；再按任务叠加阅读：
 
-- 改动 TypeScript / TSX / JavaScript：读取 `docs/standards/engineering-spec.md`、`docs/standards/coding-style.md`、`docs/architecture-design/frontend-large-component-splitting-rules.md`。
+- 改动 TypeScript / TSX / JavaScript：读取 `docs/standards/engineering-spec.md`、`docs/standards/coding-style.md`、`docs/architecture-design/frontend-large-component-splitting-rules.md`；新增可选 prop、复合布尔门控或条件路由参数时，在交卷前按 `docs/testing/strategy.md`「验收重点」为每个默认值与独立子条件补齐删掉即红的隔离测试。
 - 改动 Rust（`src-tauri/src/**/*.rs`）：读取 `docs/architecture-design/backend-large-file-splitting-rules.md`、`docs/architecture-design/agent-development-rules.md`「后端 Rust 文件复杂度」章节。
 - 改动子进程环境注入（交互式 `PATH` 解析、终端 / Agent spawn、git 子进程）：读取 `docs/architecture-design/agent-development-rules.md`「Agent Profile 与 Settings 规则」中的「交互式 PATH 三条不变量」。
 - 改动 UI、页面或组件：在前端代码规范外，额外读取 `docs/architecture-design/design-guide.md`、`docs/architecture-design/frontend-large-component-splitting-rules.md`。涉及 Settings 时，额外读取 `docs/architecture-design/settings-page-layout.md`。
@@ -102,7 +102,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 - 优先用 `pnpm add <pkg>` / `pnpm remove <pkg>` 改依赖（会同步 lockfile 并安装）；禁止只改 `package.json` 却不安装、不更新 lockfile。
 - `vi.mock("某包")` 只替测试运行时，**不能**替代真实依赖安装；缺包时 `pnpm typecheck` / `pnpm build` 仍会报 `Cannot find module`。
 - 若 typecheck 报 `Cannot find module 'X'` 且 `X` 已在 `package.json` 声明：先 `pnpm install` 再重跑，不要把它当成源码逻辑 bug 去改 import 或加 `@ts-ignore`。
-- Rust 定向测试使用 `bash scripts/run-cargo-filter.sh --lib <filter>` 或 `bash scripts/run-cargo-filter.sh --test <target> [filter]`；过滤零命中必须失败。全量 Rust 测试仍直接使用 `cargo test`。
+- Rust 测试统一经 `scripts/run-cargo-filter.sh` 执行（自动剥离宿主 `REDWHISK_*` 环境变量）：定向测试用 `--lib <mod-path>`（按 Rust `mod` 路径而非裸文件名过滤，零命中必失败）或 `--test <target> [filter]`；全量库测试用 `bash scripts/run-cargo-filter.sh --lib-all [--offline -- --test-threads=4]`。
 
 纯文档改动（`docs/**`、`*.md`、`AGENTS.md`）豁免 lint / typecheck / test / build，但须运行 `node scripts/check-doc-links.mjs` 确认相对链接零断链，并复查索引与路径引用一致（如 `rg -n "目标路径" docs`）。
 

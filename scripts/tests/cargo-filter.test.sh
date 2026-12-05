@@ -97,4 +97,21 @@ REDWHISK_SESSION_ID="1520" \
 grep -Fq -- 'SESSION=UNSET KIND=UNSET' "${envs_file}" ||
   fail "run-cargo-filter.sh 未剥离宿主 REDWHISK_* 环境变量: $(cat "${envs_file}")"
 
-echo "PASS: Rust 聚焦测试包装器拒绝零命中"
+echo "==> --lib-all 剥离宿主 REDWHISK_* 并透传额外参数执行全量库测试"
+: >"${calls_file}"
+: >"${envs_file}"
+REDWHISK_SESSION_ID="1520" \
+  REDWHISK_AGENT_KIND="antigravity" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_ENVS="${envs_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all --offline -- --test-threads=4 >/dev/null
+[[ "$(wc -l <"${calls_file}" | tr -d '[:space:]')" == "1" ]] ||
+  fail "--lib-all 应直接执行一次全量测试"
+grep -Fq -- 'test --lib --offline -- --test-threads=4' "${calls_file}" ||
+  fail "--lib-all 未透传参数: $(cat "${calls_file}")"
+grep -Fq -- 'SESSION=UNSET KIND=UNSET' "${envs_file}" ||
+  fail "--lib-all 未剥离宿主 REDWHISK_* 环境变量: $(cat "${envs_file}")"
+
+echo "PASS: Rust 测试包装器（聚焦与全量）全部通过"

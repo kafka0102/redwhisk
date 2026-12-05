@@ -11,9 +11,11 @@ usage() {
   cat <<'USAGE'
 用法:
   run-cargo-filter.sh --lib <filter>
+  run-cargo-filter.sh --lib-all [cargo-args...]
   run-cargo-filter.sh --test <test-target> [filter]
 
-先执行 `cargo test ... -- --list` 确认过滤至少命中一个测试，再执行真实测试。
+聚焦模式先执行 `cargo test ... -- --list` 确认过滤至少命中一个测试，再执行真实测试。
+全量模式（`--lib-all`）剥离宿主 `REDWHISK_*` 环境变量后执行全量 `cargo test --lib`。
 USAGE
 }
 
@@ -22,13 +24,14 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   exit 0
 fi
 
-if [[ $# -lt 2 ]]; then
+if [[ $# -lt 1 ]]; then
   usage >&2
   exit 2
 fi
 
 selector="$1"
 shift
+run_all_lib=0
 case "${selector}" in
   --lib)
     if [[ $# -ne 1 ]]; then
@@ -36,6 +39,10 @@ case "${selector}" in
       exit 2
     fi
     cargo_args=(test --lib "$1")
+    ;;
+  --lib-all)
+    run_all_lib=1
+    cargo_args=(test --lib "$@")
     ;;
   --test)
     if [[ $# -lt 1 || $# -gt 2 ]]; then
@@ -63,6 +70,16 @@ run_clean_cargo() {
     -u REDWHISK_HOOK_TOKEN \
     "${CARGO_BIN}" "$@"
 }
+
+if (( run_all_lib )); then
+  printf '==> Rust 全量库测试（已剥离宿主 REDWHISK_* 环境变量）：cargo %s\n' "${cargo_args[*]}"
+  exec env \
+    -u REDWHISK_SESSION_ID \
+    -u REDWHISK_AGENT_KIND \
+    -u REDWHISK_HOOK_SOCKET \
+    -u REDWHISK_HOOK_TOKEN \
+    "${CARGO_BIN}" "${cargo_args[@]}"
+fi
 
 list_output="$(run_clean_cargo "${cargo_args[@]}" -- --list)"
 matched="$(

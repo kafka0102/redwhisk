@@ -7,7 +7,8 @@
 #   3. pnpm typecheck
 #   4. bash scripts/check-frontend-file-size.sh（format 之后、pnpm test 之前；format 会改行数）
 #   4b. node scripts/check-test-case-deletions.mjs（拦截既有测试文件批量净删/覆写）
-#   4c. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
+#   4c. node scripts/check-css-reduced-motion.mjs（含 @keyframes 的 CSS 须声明 prefers-reduced-motion）
+#   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5. pnpm test（全量单测；过滤运行只用于定位）
 #   5b. pnpm test:browser（仅 --with-browser；真实浏览器测量）
 #   6. pnpm build（仅 --with-build；依赖 / 构建配置 / 静态资源 / 打包代码变更时）
@@ -82,6 +83,13 @@ else
   node "${SCRIPT_DIR}/check-test-case-deletions.mjs"
 fi
 
+step "第 4c 项：CSS 动效降级门禁"
+if [[ -n "${from_ref}" ]]; then
+  node "${SCRIPT_DIR}/check-css-reduced-motion.mjs" --from "${from_ref}"
+else
+  node "${SCRIPT_DIR}/check-css-reduced-motion.mjs"
+fi
+
 has_doc_changes=0
 has_deleted_or_renamed=0
 if [[ -n "${from_ref}" ]]; then
@@ -101,10 +109,10 @@ else
 fi
 
 if (( has_doc_changes || has_deleted_or_renamed )); then
-  step "第 4c 项：文档相对链接检查"
+  step "第 4d 项：文档相对链接检查"
   node "${SCRIPT_DIR}/check-doc-links.mjs"
 else
-  step "第 4c 项：文档相对链接检查（未改 Markdown 文档且无删除/重命名文件，跳过）"
+  step "第 4d 项：文档相对链接检查（未改 Markdown 文档且无删除/重命名文件，跳过）"
 fi
 
 step "第 5 项：pnpm test（全量单测）"
