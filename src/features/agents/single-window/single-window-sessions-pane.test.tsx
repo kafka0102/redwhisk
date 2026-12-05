@@ -1,0 +1,756 @@
+import { useState } from "react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { I18nProvider } from "../../../shared/i18n/i18n";
+import { makeAgentSession } from "../../../test/agent-session-fixture";
+import {
+  deleteAgentSession,
+  listAgentSessions,
+  setAgentSessionAttention,
+  updateAgentSessionTitle,
+  type AgentSessionListItem,
+} from "../agent-session-commands";
+import { clearSessionWorkspaceCacheForTest } from "../session-workspace/use-session-workspace-cache";
+import { clearSessionToolTabsCacheForTest } from "../use-session-tool-tabs";
+import { SingleWindowSessionsPane } from "./single-window-sessions-pane";
+
+const workspacePaneSpies = vi.hoisted(() => ({
+  mountedSessionIds: new Set<number>(),
+  unmountedSessionIds: [] as number[],
+  openFileCalls: [] as Array<{ sessionId: number; filePath: string }>,
+}));
+
+const terminalCommandMocks = vi.hoisted(() => ({
+  createTemporaryProjectTerminal: vi.fn(),
+  closeProjectTerminal: vi.fn(),
+}));
+
+const workspaceCommandMocks = vi.hoisted(() => ({
+  getProjectWorktreeChanges: vi.fn(),
+  getProjectWorktreeCommitHistory: vi.fn(),
+  getProjectWorktreeFileTree: vi.fn(),
+  readProjectWorktreeDiff: vi.fn(),
+  readProjectWorktreeFile: vi.fn(),
+}));
+
+vi.mock("../agent-session-commands", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../agent-session-commands")>();
+  return {
+    ...actual,
+    deleteAgentSession: vi.fn(),
+    listAgentSessions: vi.fn(),
+    setAgentSessionAttention: vi.fn(),
+    updateAgentSessionTitle: vi.fn(),
+  };
+});
+
+vi.mock("../session-pane/session-workspace-pane", () => ({
+  SessionWorkspacePane: ({
+    isCurrent,
+    projectId,
+    workspace,
+    onCreateTerminalTab,
+    onOpenFilePath,
+    onAcknowledgeSessionAttention,
+  }: {
+    isCurrent: boolean;
+    projectId: number;
+    workspace: { sessionId: number };
+    onCreateTerminalTab: (sessionId: number) => void;
+    onOpenFilePath: (sessionId: number, filePath: string) => void;
+    onAcknowledgeSessionAttention: (sessionId: number) => void;
+  }) => {
+    workspacePaneSpies.mountedSessionIds.add(workspace.sessionId);
+    return (
+      <div
+        data-testid={`mock-workspace-pane-${workspace.sessionId}`}
+        data-project-id={String(projectId)}
+        data-current={String(isCurrent)}
+        hidden={!isCurrent}
+        onMouseDown={() => onAcknowledgeSessionAttention(workspace.sessionId)}
+      >
+        <span>{`workspace:${projectId}:${workspace.sessionId}`}</span>
+        <button
+          type="button"
+          onClick={() => onCreateTerminalTab(workspace.sessionId)}
+        >
+          {`new-terminal-${workspace.sessionId}`}
+        </button>
+        <button
+          type="button"
+          onClick={() => onOpenFilePath(workspace.sessionId, "README.md")}
+        >
+          {`open-file-${workspace.sessionId}`}
+        </button>
+      </div>
+    );
+  },
+}));
+
+vi.mock("../session-side-panel/session-side-panel", () => ({
+  SessionSidePanel: ({
+    projectId,
+    session,
+    onActiveTabChange,
+    onOpenIssue,
+  }: {
+    projectId: number;
+    session: AgentSessionListItem | null;
+    onActiveTabChange: (tab: "issue" | "changes" | "files") => void;
+    onOpenIssue: (issueId: number) => void;
+  }) => (
+    <aside
+      data-testid="mock-session-side-panel"
+      data-project-id={String(projectId)}
+      data-session-id={String(session?.sessionId ?? "")}
+    >
+      <span>{`side-panel:${projectId}:${session?.sessionId ?? "none"}`}</span>
+      <button type="button" onClick={() => onActiveTabChange("changes")}>
+        side-panel-tab-changes
+      </button>
+      {session?.issueId != null ? (
+        <button type="button" onClick={() => onOpenIssue(session.issueId!)}>
+          open-linked-issue
+        </button>
+      ) : null}
+    </aside>
+  ),
+}));
+
+vi.mock(
+  "../session-workspace/session-workspace-commands",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../session-workspace/session-workspace-commands")
+      >();
+    return {
+      ...actual,
+      ...workspaceCommandMocks,
+    };
+  },
+);
+
+vi.mock(
+  "../../terminals/project-terminal-commands",
+  () => terminalCommandMocks,
+);
+
+const deleteSessionMock = vi.mocked(deleteAgentSession);
+const listSessionsMock = vi.mocked(listAgentSessions);
+const setAttentionMock = vi.mocked(setAgentSessionAttention);
+const updateTitleMock = vi.mocked(updateAgentSessionTitle);
+
+function ControlledPaneHarness({
+  initialSessions,
+  initialSelectedSessionId,
+  refreshSessions,
+  isActivityVisible,
+  onSelectSession,
+  onOpenIssue,
+}: {
+  initialSessions: AgentSessionListItem[];
+  initialSelectedSessionId: number | null;
+  refreshSessions: () => Promise<AgentSessionListItem[]>;
+  isActivityVisible?: boolean;
+  onSelectSession?: (sessionId: number | null) => void;
+  onOpenIssue?: (req: { issueId: number; projectId: number }) => void;
+}) {
+  const [sessions, setSessions] =
+    useState<AgentSessionListItem[]>(initialSessions);
+  const [selectedId, setSelectedId] = useState<number | null>(
+    initialSelectedSessionId,
+  );
+  const selectedSession =
+    sessions.find((session) => session.sessionId === selectedId) ?? null;
+
+  return (
+    <I18nProvider fixedLocale="zh">
+      <div>
+        {sessions.map((session) => (
+          <button
+            key={session.sessionId}
+            type="button"
+            onClick={() => setSelectedId(session.sessionId)}
+          >
+            {`switch-to-${session.sessionId}`}
+          </button>
+        ))}
+        <SingleWindowSessionsPane
+          allSessions={sessions}
+          setAllSessions={setSessions}
+          selectedSession={selectedSession}
+          {...(isActivityVisible !== undefined ? { isActivityVisible } : {})}
+          refreshSessions={refreshSessions}
+          onSelectSession={(nextId) => {
+            setSelectedId(nextId);
+            onSelectSession?.(nextId);
+          }}
+          onOpenIssue={onOpenIssue}
+        />
+      </div>
+    </I18nProvider>
+  );
+}
+
+describe("SingleWindowSessionsPane", () => {
+  beforeEach(() => {
+    clearSessionWorkspaceCacheForTest();
+    clearSessionToolTabsCacheForTest();
+    workspacePaneSpies.mountedSessionIds.clear();
+    workspacePaneSpies.unmountedSessionIds.length = 0;
+
+    deleteSessionMock.mockReset();
+    listSessionsMock.mockReset();
+    setAttentionMock.mockReset();
+    updateTitleMock.mockReset();
+    terminalCommandMocks.createTemporaryProjectTerminal.mockReset();
+    terminalCommandMocks.closeProjectTerminal.mockReset();
+    workspaceCommandMocks.getProjectWorktreeChanges.mockReset();
+    workspaceCommandMocks.getProjectWorktreeCommitHistory.mockReset();
+    workspaceCommandMocks.getProjectWorktreeFileTree.mockReset();
+    workspaceCommandMocks.readProjectWorktreeDiff.mockReset();
+    workspaceCommandMocks.readProjectWorktreeFile.mockReset();
+
+    deleteSessionMock.mockResolvedValue({ sessionId: 101 });
+    setAttentionMock.mockResolvedValue({ sessionId: 101, attention: "none" });
+    updateTitleMock.mockResolvedValue({
+      sessionId: 101,
+      title: "新的独立会话标题",
+    });
+    terminalCommandMocks.createTemporaryProjectTerminal.mockResolvedValue({
+      sessionId: 9001,
+      name: "Terminal 1",
+      workingDir: "/tmp/repo",
+      launchCommand: "/bin/zsh",
+    });
+    workspaceCommandMocks.getProjectWorktreeChanges.mockResolvedValue({
+      signature: "changes-empty",
+      files: [],
+    });
+    workspaceCommandMocks.getProjectWorktreeCommitHistory.mockResolvedValue({
+      signature: "commits-empty",
+      commits: [],
+      isWorktree: false,
+      hasMore: false,
+    });
+    workspaceCommandMocks.readProjectWorktreeFile.mockResolvedValue({
+      content: "# Hello",
+      isBinary: false,
+      isTooLarge: false,
+      exists: true,
+    });
+  });
+
+  it("跨项目切换保留项目 1 的 running session 在 LRU 池中，且各自按 session.projectId 渲染并路由命令", async () => {
+    const user = userEvent.setup();
+    const sessionA = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      projectName: "Alpha",
+      issueId: null,
+      issueStatus: null,
+      status: "running",
+      title: "Alpha Task",
+    });
+    const sessionB = makeAgentSession({
+      sessionId: 202,
+      projectId: 20,
+      projectName: "Beta",
+      issueId: null,
+      issueStatus: null,
+      status: "closed",
+      title: "Beta Task",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([sessionA, sessionB]);
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[sessionA, sessionB]}
+        initialSelectedSessionId={101}
+        refreshSessions={refreshSessions}
+      />,
+    );
+
+    const paneA = screen.getByTestId("mock-workspace-pane-101");
+    expect(paneA).toHaveAttribute("data-project-id", "10");
+    expect(paneA).toHaveAttribute("data-current", "true");
+    expect(paneA).toBeVisible();
+
+    // 在项目 10 的会话里创建终端和打开文件
+    await user.click(screen.getByRole("button", { name: "new-terminal-101" }));
+    await user.click(screen.getByRole("button", { name: "open-file-101" }));
+    await waitFor(() => {
+      expect(
+        terminalCommandMocks.createTemporaryProjectTerminal,
+      ).toHaveBeenCalledWith({
+        projectId: 10,
+        agentSessionId: 101,
+      });
+    });
+    expect(workspaceCommandMocks.readProjectWorktreeFile).toHaveBeenCalledWith({
+      projectId: 10,
+      sessionId: 101,
+      filePath: "README.md",
+    });
+
+    // 切到项目 20 的会话
+    await user.click(screen.getByRole("button", { name: "switch-to-202" }));
+
+    const paneB = screen.getByTestId("mock-workspace-pane-202");
+    expect(paneB).toHaveAttribute("data-project-id", "20");
+    expect(paneB).toHaveAttribute("data-current", "true");
+    expect(paneB).toBeVisible();
+
+    // 项目 10 的 running session 保留在 DOM 缓存池中且保持 projectId=10
+    const retainedPaneA = screen.getByTestId("mock-workspace-pane-101");
+    expect(retainedPaneA).toBeInTheDocument();
+    expect(retainedPaneA).toHaveAttribute("data-project-id", "10");
+    expect(retainedPaneA).toHaveAttribute("data-current", "false");
+    expect(retainedPaneA).not.toBeVisible();
+
+    // 在项目 20 的会话里触发终端和文件命令应带 projectId=20
+    await user.click(screen.getByRole("button", { name: "new-terminal-202" }));
+    await user.click(screen.getByRole("button", { name: "open-file-202" }));
+    await waitFor(() => {
+      expect(
+        terminalCommandMocks.createTemporaryProjectTerminal,
+      ).toHaveBeenCalledWith({
+        projectId: 20,
+        agentSessionId: 202,
+      });
+    });
+    expect(workspaceCommandMocks.readProjectWorktreeFile).toHaveBeenCalledWith({
+      projectId: 20,
+      sessionId: 202,
+      filePath: "README.md",
+    });
+  });
+
+  it("独立会话内联改名携带 session.projectId 并通知刷新", async () => {
+    const user = userEvent.setup();
+    const standalone = makeAgentSession({
+      sessionId: 101,
+      projectId: 33,
+      projectName: "Gamma",
+      issueId: null,
+      issueStatus: null,
+      status: "running",
+      title: "旧标题",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([
+      {
+        ...standalone,
+        title: "新的独立会话标题",
+      },
+    ]);
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[standalone]}
+        initialSelectedSessionId={101}
+        refreshSessions={refreshSessions}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "编辑会话标题" }));
+    const titleInput = screen.getByRole("textbox", { name: "会话标题" });
+    await user.clear(titleInput);
+    await user.type(titleInput, "新的独立会话标题");
+    await user.click(screen.getByRole("button", { name: "保存会话标题" }));
+
+    await waitFor(() => {
+      expect(updateTitleMock).toHaveBeenCalledWith({
+        projectId: 33,
+        sessionId: 101,
+        title: "新的独立会话标题",
+      });
+    });
+    expect(refreshSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("独立会话删除弹出确认框默认勾选清理托管 Worktree，确认后按 session.projectId 调用 deleteAgentSession", async () => {
+    const user = userEvent.setup();
+    const onSelectSession = vi.fn();
+    const standalone = makeAgentSession({
+      sessionId: 101,
+      projectId: 44,
+      projectName: "Delta",
+      issueId: null,
+      issueStatus: null,
+      status: "closed",
+      workspaceMode: "worktree",
+      worktreeOwner: "redwhisk",
+      title: "待删除会话",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([]);
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[standalone]}
+        initialSelectedSessionId={101}
+        refreshSessions={refreshSessions}
+        onSelectSession={onSelectSession}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "更多会话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除会话" }));
+
+    const checkbox = await screen.findByRole("checkbox");
+    expect(checkbox).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "确认" }));
+
+    await waitFor(() => {
+      expect(deleteSessionMock).toHaveBeenCalledWith({
+        projectId: 44,
+        sessionId: 101,
+        deleteWorktree: true,
+      });
+    });
+    expect(refreshSessions).toHaveBeenCalledTimes(1);
+    expect(onSelectSession).toHaveBeenCalledWith(null);
+  });
+
+  it("独立会话删除被拒绝（如 running 保护）时展示错误弹窗并刷新列表", async () => {
+    const user = userEvent.setup();
+    const standalone = makeAgentSession({
+      sessionId: 101,
+      projectId: 44,
+      projectName: "Delta",
+      issueId: null,
+      issueStatus: null,
+      status: "running",
+      title: "运行中会话",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([standalone]);
+    deleteSessionMock.mockRejectedValueOnce(new Error("运行中会话禁止删除"));
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[standalone]}
+        initialSelectedSessionId={101}
+        refreshSessions={refreshSessions}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "更多会话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除会话" }));
+    await user.click(await screen.findByRole("button", { name: "确认" }));
+
+    expect(await screen.findByText("运行中会话禁止删除")).toBeInTheDocument();
+    expect(refreshSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("右侧抽屉展开/收起正常并透传当前 session.projectId 与 onOpenIssue", async () => {
+    const user = userEvent.setup();
+    const onOpenIssue = vi.fn();
+    const sessionA = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      issueId: 88,
+      issueNumber: 88,
+      issueTitle: "Alpha Issue",
+      issueStatus: "running",
+      status: "running",
+    });
+    const sessionB = makeAgentSession({
+      sessionId: 202,
+      projectId: 20,
+      issueId: 99,
+      issueNumber: 99,
+      issueTitle: "Beta Issue",
+      issueStatus: "review",
+      status: "running",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([sessionA, sessionB]);
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[sessionA, sessionB]}
+        initialSelectedSessionId={101}
+        refreshSessions={refreshSessions}
+        onOpenIssue={onOpenIssue}
+      />,
+    );
+
+    expect(
+      screen.queryByTestId("mock-session-side-panel"),
+    ).not.toBeInTheDocument();
+
+    const toggleButton = screen.getByRole("button", { name: "打开会话侧边栏" });
+    await user.click(toggleButton);
+
+    const sidePanel = screen.getByTestId("mock-session-side-panel");
+    expect(sidePanel).toHaveAttribute("data-project-id", "10");
+    expect(sidePanel).toHaveAttribute("data-session-id", "101");
+
+    await user.click(screen.getByRole("button", { name: "open-linked-issue" }));
+    expect(onOpenIssue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        issueId: 88,
+        projectId: 10,
+        sessionId: 101,
+      }),
+    );
+
+    // 切到项目 20 后侧栏同步切换 projectId
+    await user.click(screen.getByRole("button", { name: "switch-to-202" }));
+    expect(screen.getByTestId("mock-session-side-panel")).toHaveAttribute(
+      "data-project-id",
+      "20",
+    );
+
+    // 再次点击收起
+    await user.click(toggleButton);
+    expect(
+      screen.queryByTestId("mock-session-side-panel"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("确认 attention 时按 session.projectId 提交并经 refreshSessions 刷新全量列表", async () => {
+    const user = userEvent.setup();
+    const sessionA = makeAgentSession({
+      sessionId: 101,
+      projectId: 77,
+      issueId: null,
+      issueStatus: null,
+      status: "running",
+      attention: "requested",
+      title: "需要确认",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([
+      {
+        ...sessionA,
+        attention: "none" as const,
+      },
+    ]);
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[sessionA]}
+        initialSelectedSessionId={101}
+        refreshSessions={refreshSessions}
+      />,
+    );
+
+    await user.pointer({
+      keys: "[MouseLeft>]",
+      target: screen.getByTestId("mock-workspace-pane-101"),
+    });
+
+    await waitFor(() => {
+      expect(setAttentionMock).toHaveBeenCalledWith({
+        projectId: 77,
+        sessionId: 101,
+        attention: "none",
+      });
+    });
+    expect(refreshSessions).toHaveBeenCalledTimes(1);
+    expect(listSessionsMock).not.toHaveBeenCalled();
+  });
+
+  it("无选中会话时渲染清晰空态且不崩溃", () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowSessionsPane
+          allSessions={[]}
+          setAllSessions={vi.fn()}
+          selectedSession={null}
+          refreshSessions={vi.fn().mockResolvedValue([])}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByText("选择左侧会话，或新建一条会话开始工作。"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "打开会话侧边栏" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("跨项目切换超过 5 条缓存上限时，最早的 running 会话免疫淘汰且非 running 旧会话被卸载", async () => {
+    const user = userEvent.setup();
+    const sessions: AgentSessionListItem[] = [
+      makeAgentSession({
+        sessionId: 101,
+        projectId: 10,
+        projectName: "P10",
+        status: "running",
+        issueId: null,
+        issueStatus: null,
+        title: "Running #1",
+      }),
+      makeAgentSession({
+        sessionId: 102,
+        projectId: 20,
+        projectName: "P20",
+        status: "closed",
+        issueId: null,
+        issueStatus: null,
+        title: "Closed #2",
+      }),
+      makeAgentSession({
+        sessionId: 103,
+        projectId: 30,
+        projectName: "P30",
+        status: "closed",
+        issueId: null,
+        issueStatus: null,
+        title: "Closed #3",
+      }),
+      makeAgentSession({
+        sessionId: 104,
+        projectId: 40,
+        projectName: "P40",
+        status: "closed",
+        issueId: null,
+        issueStatus: null,
+        title: "Closed #4",
+      }),
+      makeAgentSession({
+        sessionId: 105,
+        projectId: 50,
+        projectName: "P50",
+        status: "closed",
+        issueId: null,
+        issueStatus: null,
+        title: "Closed #5",
+      }),
+      makeAgentSession({
+        sessionId: 106,
+        projectId: 60,
+        projectName: "P60",
+        status: "closed",
+        issueId: null,
+        issueStatus: null,
+        title: "Closed #6",
+      }),
+      makeAgentSession({
+        sessionId: 107,
+        projectId: 70,
+        projectName: "P70",
+        status: "closed",
+        issueId: null,
+        issueStatus: null,
+        title: "Closed #7",
+      }),
+    ];
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={sessions}
+        initialSelectedSessionId={101}
+        refreshSessions={vi.fn().mockResolvedValue(sessions)}
+      />,
+    );
+
+    for (const nextId of [102, 103, 104, 105, 106, 107]) {
+      await user.click(
+        screen.getByRole("button", { name: `switch-to-${nextId}` }),
+      );
+    }
+
+    // 第 1 条 running 会话免疫 LRU 淘汰，仍保留在 DOM 缓存池中
+    const retainedRunning = screen.getByTestId("mock-workspace-pane-101");
+    expect(retainedRunning).toBeInTheDocument();
+    expect(retainedRunning).toHaveAttribute("data-project-id", "10");
+    expect(retainedRunning).toHaveAttribute("data-current", "false");
+
+    // 最旧的两条非 running 会话（102、103）超出 5 上限已被淘汰
+    expect(
+      screen.queryByTestId("mock-workspace-pane-102"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("mock-workspace-pane-103"),
+    ).not.toBeInTheDocument();
+
+    // 最近访问的 104~107 保留在池中，且 107 为当前激活会话
+    expect(screen.getByTestId("mock-workspace-pane-104")).toBeInTheDocument();
+    expect(screen.getByTestId("mock-workspace-pane-105")).toBeInTheDocument();
+    expect(screen.getByTestId("mock-workspace-pane-106")).toBeInTheDocument();
+    expect(screen.getByTestId("mock-workspace-pane-107")).toHaveAttribute(
+      "data-current",
+      "true",
+    );
+  });
+
+  it("isActivityVisible 默认 true 激活工作区与侧栏轮询，传入 false 时失活且停止拉取侧栏变更", async () => {
+    const user = userEvent.setup();
+    const sessionA = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      issueId: null,
+      issueStatus: null,
+      status: "running",
+      title: "Alpha",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([sessionA]);
+
+    const { rerender } = render(
+      <ControlledPaneHarness
+        initialSessions={[sessionA]}
+        initialSelectedSessionId={101}
+        isActivityVisible={false}
+        refreshSessions={refreshSessions}
+      />,
+    );
+
+    const pane = screen.getByTestId("mock-workspace-pane-101");
+    expect(pane).toHaveAttribute("data-current", "false");
+    expect(pane).toHaveAttribute("hidden");
+
+    // 即使打开侧栏并切到 changes tab，isActivityVisible=false 下也不应触发变更拉取
+    await user.click(screen.getByRole("button", { name: "打开会话侧边栏" }));
+    await user.click(
+      screen.getByRole("button", { name: "side-panel-tab-changes" }),
+    );
+    expect(
+      workspaceCommandMocks.getProjectWorktreeChanges,
+    ).not.toHaveBeenCalled();
+
+    // 省略 isActivityVisible（默认 true）后，工作区恢复激活并立即拉取侧栏变更
+    rerender(
+      <ControlledPaneHarness
+        initialSessions={[sessionA]}
+        initialSelectedSessionId={101}
+        refreshSessions={refreshSessions}
+      />,
+    );
+
+    expect(pane).toHaveAttribute("data-current", "true");
+    expect(pane).not.toHaveAttribute("hidden");
+    await waitFor(() => {
+      expect(
+        workspaceCommandMocks.getProjectWorktreeChanges,
+      ).toHaveBeenCalledWith({
+        projectId: 10,
+        sessionId: 101,
+      });
+    });
+  });
+
+  it("无选中会话且传入自定义 emptyStateMessage 时渲染自定义空态文案", () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowSessionsPane
+          allSessions={[]}
+          setAllSessions={vi.fn()}
+          selectedSession={null}
+          refreshSessions={vi.fn().mockResolvedValue([])}
+          emptyStateMessage="自定义空态提示文案"
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText("自定义空态提示文案")).toBeInTheDocument();
+    expect(
+      screen.queryByText("选择左侧会话，或新建一条会话开始工作。"),
+    ).not.toBeInTheDocument();
+  });
+});

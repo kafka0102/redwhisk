@@ -13,14 +13,17 @@ import {
 vi.mock("./agent-session-view", () => ({
   AgentSessionView: ({
     isActive,
+    projectId,
     sessionId,
   }: {
     isActive?: boolean;
+    projectId?: number;
     sessionId: number;
   }) =>
     createElement("div", {
       "data-testid": `agent-session-view:${sessionId}`,
       "data-active": String(isActive),
+      "data-project-id": String(projectId),
       "aria-label": "structured",
     }),
 }));
@@ -29,16 +32,19 @@ vi.mock("./agent-tui-session-view", () => ({
   AgentTuiSessionView: ({
     agentType,
     isActive,
+    projectId,
     sessionId,
   }: {
     agentType?: string;
     isActive?: boolean;
+    projectId?: number;
     sessionId: number;
   }) =>
     createElement("div", {
       "data-testid": `agent-tui-session-view:${sessionId}`,
       "data-agent-type": agentType ?? "",
       "data-active": String(isActive),
+      "data-project-id": String(projectId),
       "aria-label": "tui",
     }),
 }));
@@ -46,13 +52,16 @@ vi.mock("./agent-tui-session-view", () => ({
 vi.mock("./agent-tui-archive-markdown-view", () => ({
   AgentTuiArchiveMarkdownView: ({
     isActive,
+    projectId,
     sessionId,
   }: {
     isActive?: boolean;
+    projectId?: number;
     sessionId: number;
   }) =>
     createElement("div", {
       "data-active": String(isActive),
+      "data-project-id": String(projectId),
       "data-testid": `agent-archive-view:${sessionId}`,
     }),
 }));
@@ -772,6 +781,93 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     expect(screen.getByTestId("agent-archive-view:61")).toHaveAttribute(
       "data-active",
       "true",
+    );
+  });
+
+  it("SessionWorkspaceEntry.projectId 省略时回退顶层 AgentsSessionPane.projectId，有值时覆盖顶层 projectId", () => {
+    const selectedSession = buildSession({
+      sessionId: 71,
+      displayMode: "json",
+    });
+    const workspaceWithoutProjectId = buildWorkspace({
+      sessionId: 71,
+      displayMode: "json",
+    });
+    const workspaceWithOverrideProjectId = buildWorkspace({
+      sessionId: 72,
+      projectId: 88,
+      displayMode: "tui",
+    });
+    const archiveWorkspaceWithoutProjectId = buildWorkspace({
+      sessionId: 73,
+      issueStatus: "completed",
+      sessionStatus: "closed",
+    });
+
+    const baseProps = {
+      canRenderTransitionButton: false,
+      canRenderTransitionMenu: false,
+      isTransitionMenuOpen: false,
+      isTransitionPending: false,
+      linkedIssue: null,
+      isDeletingSession: false,
+      isRenamingSessionTitle: false,
+      isSidePanelOpen: false,
+      onAcknowledgeSessionAttention: vi.fn(),
+      onCloseWorkspaceTab: vi.fn(),
+      onCreateBrowserTab: vi.fn(),
+      onCreateTerminalTab: vi.fn(),
+      onDeleteSession: vi.fn(),
+      onRenameSessionTitle: vi.fn(),
+      onOpenFilePath: vi.fn(),
+      onSelectWorkspaceTab: vi.fn(),
+      onToggleSidePanel: vi.fn(),
+      onToggleTransitionMenu: vi.fn(),
+      onTransitionAction: vi.fn(),
+      onTransitionMainAction: vi.fn(),
+      projectId: 15,
+      selectedSession,
+      cachedSessionIds: [71, 72, 73],
+      sessionWorkspaces: [
+        workspaceWithoutProjectId,
+        workspaceWithOverrideProjectId,
+        archiveWorkspaceWithoutProjectId,
+      ],
+      transitionButtonLabel: null,
+      transitionMenuOptions: [],
+      transitionPhase: null,
+    };
+
+    const { rerender } = render(<AgentsSessionPane {...baseProps} />);
+
+    // 省略 workspace.projectId 时回退到顶层 projectId=15
+    expect(screen.getByTestId("agent-session-view:71")).toHaveAttribute(
+      "data-project-id",
+      "15",
+    );
+    expect(screen.getByTestId("agent-archive-view:73")).toHaveAttribute(
+      "data-project-id",
+      "15",
+    );
+    // workspace.projectId=88 覆盖顶层 projectId=15
+    expect(screen.getByTestId("agent-tui-session-view:72")).toHaveAttribute(
+      "data-project-id",
+      "88",
+    );
+
+    rerender(
+      <AgentsSessionPane
+        {...baseProps}
+        sessionWorkspaces={[
+          workspaceWithoutProjectId,
+          workspaceWithOverrideProjectId,
+          { ...archiveWorkspaceWithoutProjectId, projectId: 99 },
+        ]}
+      />,
+    );
+    expect(screen.getByTestId("agent-archive-view:73")).toHaveAttribute(
+      "data-project-id",
+      "99",
     );
   });
 });

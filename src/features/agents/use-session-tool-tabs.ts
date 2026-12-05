@@ -68,6 +68,8 @@ interface UseSessionToolTabsOptions {
   t: Translate;
   workspaceCache: WorkspaceCache;
   onCommandError?: (error: unknown) => void;
+  /** 可选：跨项目场景按 sessionId 解析所属 projectId；未传时回退 projectId。 */
+  resolveProjectIdForSession?: (sessionId: number) => number | undefined;
 }
 
 /**
@@ -83,7 +85,13 @@ export function useSessionToolTabs({
   t,
   workspaceCache,
   onCommandError,
+  resolveProjectIdForSession,
 }: UseSessionToolTabsOptions) {
+  const resolveSessionProjectId = useCallback(
+    (targetSessionId: number): number =>
+      resolveProjectIdForSession?.(targetSessionId) ?? projectId,
+    [projectId, resolveProjectIdForSession],
+  );
   const { getWorkspaceTabState, selectWorkspaceTabForSession } = workspaceCache;
   const [terminalPanelStateBySessionId, setTerminalPanelStateBySessionId] =
     useState<Record<number, SessionInlineTerminalPanelState>>(
@@ -147,7 +155,7 @@ export function useSessionToolTabs({
 
     try {
       const terminal = await createTemporaryProjectTerminal({
-        projectId,
+        projectId: resolveSessionProjectId(agentSessionId),
         agentSessionId,
       });
       setTerminalPanelState(agentSessionId, (panelState) => ({
@@ -210,7 +218,7 @@ export function useSessionToolTabs({
 
       try {
         const result = await openOriginalAgentSession({
-          projectId,
+          projectId: resolveSessionProjectId(session.sessionId),
           sessionId: session.sessionId,
         });
         const tabLabel = t("agentsFeature.originalSessionTabLabel", {
@@ -262,7 +270,7 @@ export function useSessionToolTabs({
     },
     [
       onCommandError,
-      projectId,
+      resolveSessionProjectId,
       selectWorkspaceTabForSession,
       setTerminalPanelState,
       t,
@@ -302,7 +310,10 @@ export function useSessionToolTabs({
     }));
 
     try {
-      await closeProjectTerminal({ projectId, sessionId: terminalSessionId });
+      await closeProjectTerminal({
+        projectId: resolveSessionProjectId(agentSessionId),
+        sessionId: terminalSessionId,
+      });
       setTerminalPanelState(agentSessionId, (panelState) => {
         const remainingTerminals = panelState.terminals.filter(
           (terminal) => terminal.terminalSessionId !== terminalSessionId,

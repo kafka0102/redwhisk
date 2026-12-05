@@ -15,6 +15,8 @@ import type {
 
 export interface SessionWorkspaceEntry {
   sessionId: number;
+  /** 可选：跨项目实例池中覆盖顶层 projectId，未传时回退 AgentsSessionPane.projectId。 */
+  projectId?: number;
   agentType: AgentSessionListItem["agentType"];
   agentProfileId?: AgentSessionListItem["agentProfileId"];
   agentProfileName?: AgentSessionListItem["agentProfileName"];

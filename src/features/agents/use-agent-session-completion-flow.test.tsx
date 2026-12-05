@@ -1,0 +1,322 @@
+import { act, renderHook } from "@testing-library/react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { I18nProvider, useI18n } from "../../shared/i18n/i18n";
+import { makeAgentSession } from "../../test/agent-session-fixture";
+import {
+  listAgentSessions,
+  setAgentSessionAttention,
+  type AgentSessionListItem,
+} from "./agent-session-commands";
+import type { LinkedSessionIssue } from "./session-pane/agents-session-pane";
+import { useAgentSessionCompletionFlow } from "./use-agent-session-completion-flow";
+
+const issueCommandMocks = vi.hoisted(() => ({
+  completeIssueFlow: vi.fn(),
+  detectAgentCommitCompletion: vi.fn(),
+  markIssueReview: vi.fn(),
+}));
+
+vi.mock("./agent-session-commands", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("./agent-session-commands")>();
+  return {
+    ...actual,
+    listAgentSessions: vi.fn(),
+    setAgentSessionAttention: vi.fn(),
+  };
+});
+
+vi.mock("../issues/issue-commands", () => issueCommandMocks);
+
+const listAgentSessionsMock = vi.mocked(listAgentSessions);
+const setAgentSessionAttentionMock = vi.mocked(setAgentSessionAttention);
+const markIssueReviewMock = issueCommandMocks.markIssueReview;
+
+function wrapper({ children }: { children: ReactNode }) {
+  return <I18nProvider fixedLocale="zh">{children}</I18nProvider>;
+}
+
+interface FlowHookProps {
+  projectId: number;
+  allSessions: AgentSessionListItem[];
+  selectedSession: AgentSessionListItem | null;
+  linkedIssue: LinkedSessionIssue | null;
+  setAllSessions: Dispatch<SetStateAction<AgentSessionListItem[]>>;
+  refreshSessions: () => Promise<AgentSessionListItem[]>;
+  resolveProjectIdForSession?: (sessionId: number) => number | undefined;
+  useRefreshSessionsOnAttention?: boolean;
+}
+
+function renderCompletionFlow(initialProps: FlowHookProps) {
+  const reviewedIssueIdsRef = { current: new Set<number>() };
+  const completedIssueIdsRef = { current: new Set<number>() };
+  const closedSessionIdsRef = { current: new Set<number>() };
+
+  return renderHook(
+    (props: FlowHookProps) => {
+      const { locale, messages, t } = useI18n();
+      return useAgentSessionCompletionFlow({
+        projectId: props.projectId,
+        locale,
+        messages,
+        t,
+        allSessions: props.allSessions,
+        setAllSessions: props.setAllSessions,
+        refreshSessions: props.refreshSessions,
+        selectedSession: props.selectedSession,
+        linkedIssue: props.linkedIssue,
+        confirm: vi.fn().mockResolvedValue(true),
+        showAlert: vi.fn(),
+        showCommandErrorAlert: vi.fn(),
+        setIsTransitionMenuOpen: vi.fn(),
+        isDeletingSession: false,
+        reviewedIssueIdsRef,
+        completedIssueIdsRef,
+        closedSessionIdsRef,
+        resolveProjectIdForSession: props.resolveProjectIdForSession,
+        ...(props.useRefreshSessionsOnAttention !== undefined
+          ? {
+              useRefreshSessionsOnAttention:
+                props.useRefreshSessionsOnAttention,
+            }
+          : {}),
+      });
+    },
+    { wrapper, initialProps },
+  );
+}
+
+describe("useAgentSessionCompletionFlow 跨项目路由与 attention 刷新默认行为", () => {
+  beforeEach(() => {
+    listAgentSessionsMock.mockReset();
+    setAgentSessionAttentionMock.mockReset();
+    markIssueReviewMock.mockReset();
+    issueCommandMocks.completeIssueFlow.mockReset();
+    issueCommandMocks.detectAgentCommitCompletion.mockReset();
+
+    setAgentSessionAttentionMock.mockResolvedValue({
+      sessionId: 202,
+      attention: "none",
+    });
+    listAgentSessionsMock.mockResolvedValue({ sessions: [] });
+    markIssueReviewMock.mockResolvedValue({
+      id: 55,
+      status: "review",
+      updatedAt: 2_000,
+    });
+  });
+
+  it("省略 useRefreshSessionsOnAttention（默认 false）时，acknowledgeSessionAttention 按解析 projectId 提交 attention，走 listAgentSessions 且不调用 refreshSessions", async () => {
+    const targetSession = makeAgentSession({
+      sessionId: 202,
+      projectId: 88,
+      status: "running",
+      attention: "requested",
+    });
+    const refreshedFromList = makeAgentSession({
+      sessionId: 202,
+      projectId: 88,
+      status: "running",
+      attention: "none",
+    });
+    listAgentSessionsMock.mockResolvedValueOnce({
+      sessions: [refreshedFromList],
+    });
+    const setAllSessions = vi.fn();
+    const refreshSessions = vi.fn().mockResolvedValue([refreshedFromList]);
+
+    const { result } = renderCompletionFlow({
+      projectId: 1,
+      allSessions: [targetSession],
+      selectedSession: targetSession,
+      linkedIssue: null,
+      setAllSessions,
+      refreshSessions,
+      resolveProjectIdForSession: (sessionId) =>
+        sessionId === 202 ? 88 : undefined,
+    });
+
+    await act(async () => {
+      await result.current.acknowledgeSessionAttention(202);
+    });
+
+    expect(setAgentSessionAttentionMock).toHaveBeenCalledWith({
+      projectId: 88,
+      sessionId: 202,
+      attention: "none",
+    });
+    expect(listAgentSessionsMock).toHaveBeenCalledWith(1);
+    expect(refreshSessions).not.toHaveBeenCalled();
+    expect(setAllSessions).toHaveBeenCalledWith([refreshedFromList]);
+  });
+
+  it("传入 useRefreshSessionsOnAttention=true 时，acknowledgeSessionAttention 调用 refreshSessions 且不直接调用 listAgentSessions", async () => {
+    const targetSession = makeAgentSession({
+      sessionId: 202,
+      projectId: 88,
+      status: "running",
+      attention: "requested",
+    });
+    const setAllSessions = vi.fn();
+    const refreshSessions = vi.fn().mockResolvedValue([]);
+
+    const { result } = renderCompletionFlow({
+      projectId: 1,
+      allSessions: [targetSession],
+      selectedSession: targetSession,
+      linkedIssue: null,
+      setAllSessions,
+      refreshSessions,
+      resolveProjectIdForSession: (sessionId) =>
+        sessionId === 202 ? 88 : undefined,
+      useRefreshSessionsOnAttention: true,
+    });
+
+    await act(async () => {
+      await result.current.acknowledgeSessionAttention(202);
+    });
+
+    expect(setAgentSessionAttentionMock).toHaveBeenCalledWith({
+      projectId: 88,
+      sessionId: 202,
+      attention: "none",
+    });
+    expect(refreshSessions).toHaveBeenCalledTimes(1);
+    expect(listAgentSessionsMock).not.toHaveBeenCalled();
+  });
+
+  it("省略 resolveProjectIdForSession 时，acknowledgeSessionAttention 与 markLinkedIssueReview 回退顶层 projectId", async () => {
+    const targetSession = makeAgentSession({
+      sessionId: 202,
+      projectId: 1,
+      issueId: 55,
+      issueNumber: 55,
+      issueTitle: "Fallback Issue",
+      issueStatus: "running",
+      status: "running",
+      attention: "requested",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([targetSession]);
+
+    const { result } = renderCompletionFlow({
+      projectId: 1,
+      allSessions: [targetSession],
+      selectedSession: targetSession,
+      linkedIssue: {
+        issueId: 55,
+        issueNumber: 55,
+        issueTitle: "Fallback Issue",
+        issueStatus: "running",
+      },
+      setAllSessions: vi.fn(),
+      refreshSessions,
+    });
+
+    await act(async () => {
+      await result.current.acknowledgeSessionAttention(202);
+    });
+    expect(setAgentSessionAttentionMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 202,
+      attention: "none",
+    });
+
+    await act(async () => {
+      await result.current.handleMarkReview();
+    });
+    expect(markIssueReviewMock).toHaveBeenCalledWith({
+      projectId: 1,
+      issueId: 55,
+    });
+  });
+
+  it("markLinkedIssueReview 在 resolveProjectIdForSession 返回跨项目 ID 时使用解析出的 projectId", async () => {
+    const targetSession = makeAgentSession({
+      sessionId: 202,
+      projectId: 88,
+      issueId: 55,
+      issueNumber: 55,
+      issueTitle: "Cross-project Issue",
+      issueStatus: "running",
+      status: "running",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([targetSession]);
+
+    const { result } = renderCompletionFlow({
+      projectId: 1,
+      allSessions: [targetSession],
+      selectedSession: targetSession,
+      linkedIssue: {
+        issueId: 55,
+        issueNumber: 55,
+        issueTitle: "Cross-project Issue",
+        issueStatus: "running",
+      },
+      setAllSessions: vi.fn(),
+      refreshSessions,
+      resolveProjectIdForSession: (sessionId) =>
+        sessionId === 202 ? 88 : undefined,
+    });
+
+    await act(async () => {
+      await result.current.handleMarkReview();
+    });
+
+    expect(markIssueReviewMock).toHaveBeenCalledWith({
+      projectId: 88,
+      issueId: 55,
+    });
+    expect(refreshSessions).toHaveBeenCalledTimes(1);
+  });
+
+  it("handleMarkDone 将 resolveProjectIdForSession 透传给完成流并使用解析出的跨项目 projectId", async () => {
+    const targetSession = makeAgentSession({
+      sessionId: 202,
+      projectId: 88,
+      issueId: 55,
+      issueNumber: 55,
+      issueTitle: "Cross-project Done",
+      issueStatus: "review",
+      status: "running",
+    });
+    issueCommandMocks.completeIssueFlow.mockResolvedValueOnce({
+      action: "completed",
+      message: "done",
+      issue: {
+        id: 55,
+        status: "completed",
+        updatedAt: 3_000,
+      },
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([]);
+
+    const { result } = renderCompletionFlow({
+      projectId: 1,
+      allSessions: [targetSession],
+      selectedSession: targetSession,
+      linkedIssue: {
+        issueId: 55,
+        issueNumber: 55,
+        issueTitle: "Cross-project Done",
+        issueStatus: "review",
+      },
+      setAllSessions: vi.fn(),
+      refreshSessions,
+      resolveProjectIdForSession: (sessionId) =>
+        sessionId === 202 ? 88 : undefined,
+    });
+
+    await act(async () => {
+      await result.current.handleMarkDone();
+    });
+
+    expect(issueCommandMocks.completeIssueFlow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: 88,
+        issueId: 55,
+      }),
+    );
+  });
+});

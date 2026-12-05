@@ -3627,3 +3627,125 @@ describe("useSessionWorkspaceCache active change refresh", () => {
     }
   });
 });
+
+describe("useSessionWorkspaceCache resolveProjectIdForSession", () => {
+  const sampleFileContent: WorkspaceFileContent = {
+    filePath: "src/index.ts",
+    language: "typescript",
+    content: "export const ok = true;\n",
+    isBinary: false,
+    isTooLarge: false,
+    sizeBytes: 24,
+    modifiedAt: 100,
+    previewKind: null,
+    previewBytesBase64: "",
+  };
+
+  beforeEach(() => {
+    getProjectWorktreeChangesMock.mockReset();
+    getProjectWorktreeChangesMock.mockResolvedValue({
+      signature: "changes-empty",
+      files: [],
+    });
+    getProjectWorktreeCommitHistoryMock.mockReset();
+    getProjectWorktreeCommitHistoryMock.mockResolvedValue({
+      signature: "commits-empty",
+      commits: [],
+      isWorktree: false,
+      hasMore: false,
+    });
+    readProjectWorktreeFileMock.mockReset();
+    readProjectWorktreeFileMock.mockImplementation(async ({ filePath }) => ({
+      ...sampleFileContent,
+      filePath,
+    }));
+  });
+
+  it("openFilePathForSession 优先使用 resolveProjectIdForSession 解析出的跨项目 projectId，未命中与省略时回退顶层 projectId", async () => {
+    const { result, rerender } = renderHook(
+      ({
+        resolveProjectIdForSession,
+      }: {
+        resolveProjectIdForSession?: (sessionId: number) => number | undefined;
+      }) =>
+        useSessionWorkspaceCache({
+          projectId: 1,
+          sessionId: 101,
+          isSidePanelOpen: false,
+          resolveProjectIdForSession,
+        }),
+      {
+        wrapper,
+        initialProps: {
+          resolveProjectIdForSession: ((targetSessionId: number) =>
+            targetSessionId === 202 ? 88 : undefined) as (
+            sessionId: number,
+          ) => number | undefined,
+        },
+      },
+    );
+
+    await act(async () => {
+      result.current.openFilePathForSession(202, "src/index.ts");
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(readProjectWorktreeFileMock).toHaveBeenLastCalledWith({
+      projectId: 88,
+      sessionId: 202,
+      filePath: "src/index.ts",
+    });
+
+    // resolveProjectIdForSession 返回 undefined 时回退顶层 projectId=1
+    await act(async () => {
+      result.current.openFilePathForSession(303, "README.md");
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(readProjectWorktreeFileMock).toHaveBeenLastCalledWith({
+      projectId: 1,
+      sessionId: 303,
+      filePath: "README.md",
+    });
+
+    // 更新 resolver 后应读取最新映射（覆盖 ref 同步 effect）
+    rerender({
+      resolveProjectIdForSession: (targetSessionId: number) =>
+        targetSessionId === 202 ? 99 : undefined,
+    });
+    await act(async () => {
+      result.current.openFilePathForSession(202, "src/next.ts");
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(readProjectWorktreeFileMock).toHaveBeenLastCalledWith({
+      projectId: 99,
+      sessionId: 202,
+      filePath: "src/next.ts",
+    });
+  });
+
+  it("省略 resolveProjectIdForSession 时 openFilePathForSession 回退到顶层 projectId", async () => {
+    const { result } = renderHook(
+      () =>
+        useSessionWorkspaceCache({
+          projectId: 1,
+          sessionId: 101,
+          isSidePanelOpen: false,
+        }),
+      { wrapper },
+    );
+
+    await act(async () => {
+      result.current.openFilePathForSession(202, "src/fallback.ts");
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(readProjectWorktreeFileMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 202,
+      filePath: "src/fallback.ts",
+    });
+  });
+});

@@ -48,6 +48,10 @@ interface UseAgentSessionCompletionFlowOptions {
   reviewedIssueIdsRef: MutableRefObject<Set<number>>;
   completedIssueIdsRef: MutableRefObject<Set<number>>;
   closedSessionIdsRef: MutableRefObject<Set<number>>;
+  /** 可选：跨项目场景按 sessionId 解析所属 projectId；未传时回退 projectId。 */
+  resolveProjectIdForSession?: (sessionId: number) => number | undefined;
+  /** 可选：跨项目场景确认 attention 后通过 refreshSessions 刷新全量列表，避免单项目覆盖。 */
+  useRefreshSessionsOnAttention?: boolean;
 }
 
 /**
@@ -74,6 +78,8 @@ export function useAgentSessionCompletionFlow({
   reviewedIssueIdsRef,
   completedIssueIdsRef,
   closedSessionIdsRef,
+  resolveProjectIdForSession,
+  useRefreshSessionsOnAttention = false,
 }: UseAgentSessionCompletionFlowOptions) {
   const [isUpdatingAttention, setIsUpdatingAttention] = useState(false);
   const [isMarkingReview, setIsMarkingReview] = useState(false);
@@ -111,6 +117,7 @@ export function useAgentSessionCompletionFlow({
     reviewedIssueIdsRef,
     completedIssueIdsRef,
     closedSessionIdsRef,
+    resolveProjectIdForSession,
   });
 
   const sessionTransitionPhase = getSessionTransitionPhase(selectedSession);
@@ -171,19 +178,25 @@ export function useAgentSessionCompletionFlow({
       setIsUpdatingAttention(true);
 
       try {
+        const targetProjectId =
+          resolveProjectIdForSession?.(sessionId) ?? projectId;
         await setAgentSessionAttention({
-          projectId,
+          projectId: targetProjectId,
           sessionId,
           attention: "none",
         });
-        const response = await listAgentSessions(projectId);
-        const nextSessions = applySessionOverlays(
-          response.sessions,
-          reviewedIssueIdsRef.current,
-          completedIssueIdsRef.current,
-          closedSessionIdsRef.current,
-        );
-        setAllSessions(nextSessions);
+        if (useRefreshSessionsOnAttention) {
+          await refreshSessions();
+        } else {
+          const response = await listAgentSessions(projectId);
+          const nextSessions = applySessionOverlays(
+            response.sessions,
+            reviewedIssueIdsRef.current,
+            completedIssueIdsRef.current,
+            closedSessionIdsRef.current,
+          );
+          setAllSessions(nextSessions);
+        }
       } catch (error) {
         showCommandErrorAlert(error);
       } finally {
@@ -203,8 +216,12 @@ export function useAgentSessionCompletionFlow({
     let reviewedIssueId: number | null = null;
 
     try {
+      const targetProjectId =
+        (selectedSession
+          ? resolveProjectIdForSession?.(selectedSession.sessionId)
+          : undefined) ?? projectId;
       const reviewedIssue = await markIssueReview({
-        projectId,
+        projectId: targetProjectId,
         issueId: issue.issueId,
       });
       reviewedIssueId = reviewedIssue.id;

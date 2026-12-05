@@ -1140,7 +1140,17 @@
     "createSessionStatusLabel": "New session status",
     "editSessionTitle": "Edit session title",
     "sidePanelSessionTab": "Session",
-    "deleteSessionWorktreeCheckbox": "Also delete associated worktree and working branch"
+    "deleteSessionWorktreeCheckbox": "Also delete associated worktree and working branch",
+    "draftViewAriaLabel": "New session draft",
+    "draftEmptyHint": "Enter an instruction below to start a new session",
+    "draftMessagePlaceholder": "Enter an instruction…",
+    "draftCurrentBranchWithName": "Current branch ({{branch}})",
+    "draftSend": "Send",
+    "draftSending": "Sending…",
+    "singleWindowTabRunning": "Running",
+    "singleWindowTabReview": "Review",
+    "singleWindowTabCompleted": "Completed",
+    "singleWindowNoSelectedSession": "Select a session from the sidebar, or start a new one."
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {

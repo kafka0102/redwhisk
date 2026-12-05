@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   getCommandErrorMessage,
@@ -79,6 +79,8 @@ interface UseSessionWorkspaceCacheInput {
   sessionId: number | null;
   isSidePanelOpen: boolean;
   isWorkspaceVisible?: boolean;
+  /** 可选：跨项目实例池下按 sessionId 解析所属 projectId；未传时回退 projectId。 */
+  resolveProjectIdForSession?: (sessionId: number) => number | undefined;
 }
 
 /**
@@ -251,8 +253,13 @@ export function useSessionWorkspaceCache({
   sessionId,
   isSidePanelOpen,
   isWorkspaceVisible = true,
+  resolveProjectIdForSession,
 }: UseSessionWorkspaceCacheInput) {
   const { t } = useI18n();
+  const resolveProjectIdForSessionRef = useRef(resolveProjectIdForSession);
+  useEffect(() => {
+    resolveProjectIdForSessionRef.current = resolveProjectIdForSession;
+  }, [resolveProjectIdForSession]);
   // 失焦窗口（多窗口后台窗口）不轮询侧栏数据：2s 变更 + 5s 文件树 / 提交历史会按
   // 窗口数线性叠加；重新聚焦由 useConditionalPolling 的 refreshOnActivate 补拉。
   const isWindowFocused = useWindowFocus();
@@ -1066,8 +1073,10 @@ export function useSessionWorkspaceCache({
   // 避免透传到 memo 化组件后因回调换引用而重渲染（同 `selectWorkspaceTabForSession`）。
   const openFilePathForSession = useCallback(
     (targetSessionId: number, filePath: string): void => {
+      const targetProjectId =
+        resolveProjectIdForSessionRef.current?.(targetSessionId) ?? projectId;
       void openWorkspaceFileTab({
-        projectId,
+        projectId: targetProjectId,
         sessionId: targetSessionId,
         filePath,
         updateSessionCache,

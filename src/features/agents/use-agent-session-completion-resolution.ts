@@ -53,6 +53,7 @@ interface UseAgentSessionCompletionResolutionOptions {
   reviewedIssueIdsRef: MutableRefObject<Set<number>>;
   completedIssueIdsRef: MutableRefObject<Set<number>>;
   closedSessionIdsRef: MutableRefObject<Set<number>>;
+  resolveProjectIdForSession?: (sessionId: number) => number | undefined;
 }
 
 /**
@@ -72,6 +73,7 @@ export function useAgentSessionCompletionResolution({
   reviewedIssueIdsRef: _reviewedIssueIdsRef,
   completedIssueIdsRef,
   closedSessionIdsRef,
+  resolveProjectIdForSession,
 }: UseAgentSessionCompletionResolutionOptions) {
   const [isCompletingClean, setIsCompletingClean] = useState(false);
   const [
@@ -84,6 +86,9 @@ export function useAgentSessionCompletionResolution({
   const dirtyWorkspaceDecisionRef =
     useRef<DirtyWorkspaceDecisionResolver | null>(null);
   const [mergePromptSessionId, setMergePromptSessionId] = useState<
+    number | null
+  >(null);
+  const [mergePromptProjectId, setMergePromptProjectId] = useState<
     number | null
   >(null);
   const [mergePromptContent, setMergePromptContent] = useState<string | null>(
@@ -146,6 +151,9 @@ export function useAgentSessionCompletionResolution({
     }
 
     setMergePromptSessionId(sessionId);
+    setMergePromptProjectId(
+      resolveProjectIdForSession?.(sessionId) ?? projectId,
+    );
     setMergePromptContent(
       buildWorktreeMergeConflictPrompt(
         {
@@ -173,6 +181,9 @@ export function useAgentSessionCompletionResolution({
       return true;
     }
     setMergePromptSessionId(sessionId);
+    setMergePromptProjectId(
+      resolveProjectIdForSession?.(sessionId) ?? projectId,
+    );
     setMergePromptContent(
       buildWorktreeMergeConflictPrompt(
         {
@@ -221,9 +232,11 @@ export function useAgentSessionCompletionResolution({
     } = {},
   ): Promise<IssueRecord | null> {
     try {
+      const targetProjectId =
+        resolveProjectIdForSession?.(sessionId) ?? projectId;
       return await runCompletionFlow(
         {
-          projectId,
+          projectId: targetProjectId,
           issueId,
           ignoreDirty: options.ignoreDirty,
           initialDirtyDecision: options.initialDirtyDecision,
@@ -339,13 +352,18 @@ export function useAgentSessionCompletionResolution({
     try {
       // live session（含 Codex TUI PTY）直接注入；仅 notRunning 时 resume 再注入。
       // 避免 live TUI 因缺少 provider_session_id 被 resume 误拦。
+      const targetProjectId =
+        mergePromptProjectId ??
+        resolveProjectIdForSession?.(mergePromptSessionId) ??
+        projectId;
       await injectSessionPromptWithResume({
-        projectId,
+        projectId: targetProjectId,
         sessionId: mergePromptSessionId,
         prompt: mergePromptContent,
         kind: "follow_up",
       });
       setMergePromptSessionId(null);
+      setMergePromptProjectId(null);
       setMergePromptContent(null);
     } catch (error) {
       showCommandErrorAlert(error);
@@ -359,6 +377,7 @@ export function useAgentSessionCompletionResolution({
       return;
     }
     setMergePromptSessionId(null);
+    setMergePromptProjectId(null);
     setMergePromptContent(null);
   }
 

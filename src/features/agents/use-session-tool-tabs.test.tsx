@@ -383,4 +383,75 @@ describe("useSessionToolTabs openOriginalSessionTab", () => {
         ?.terminalSessionId,
     ).toBe(-32);
   });
+
+  it("routes terminal creation, original session open, and terminal close through resolveProjectIdForSession when provided", async () => {
+    const workspaceCache = createFakeWorkspaceCache();
+    createTemporaryProjectTerminalMock.mockResolvedValueOnce({
+      sessionId: -41,
+      name: "shell-41",
+      workingDir: "/tmp/repo-b",
+      launchCommand: "/bin/zsh",
+    });
+    openOriginalAgentSessionMock.mockResolvedValueOnce({
+      terminalSessionId: -42,
+      name: "Codex",
+      workingDir: "/tmp/repo-b",
+      launchCommand: "codex resume t-2",
+      usedFallbackDir: false,
+    });
+
+    const projectBySession: Record<number, number> = { 99: 202 };
+    const { result } = renderHook(
+      () => {
+        const { messages, t } = useI18n();
+        return useSessionToolTabs({
+          projectId: 1,
+          messages,
+          t,
+          workspaceCache,
+          resolveProjectIdForSession: (sessionId) =>
+            projectBySession[sessionId],
+        });
+      },
+      {
+        wrapper: ({ children }) => (
+          <I18nProvider fixedLocale="zh">{children}</I18nProvider>
+        ),
+      },
+    );
+
+    const session = makeAgentSession({
+      sessionId: 99,
+      projectId: 202,
+      issueStatus: "completed",
+      agentType: "codex",
+      providerSessionId: "t-2",
+    });
+
+    await act(async () => {
+      result.current.handleOpenTerminalPanelForSession(99);
+      await Promise.resolve();
+    });
+    expect(createTemporaryProjectTerminalMock).toHaveBeenCalledWith({
+      projectId: 202,
+      agentSessionId: 99,
+    });
+
+    await act(async () => {
+      await result.current.openOriginalSessionTab(session);
+    });
+    expect(openOriginalAgentSessionMock).toHaveBeenCalledWith({
+      projectId: 202,
+      sessionId: 99,
+    });
+
+    await act(async () => {
+      result.current.handleCloseWorkspaceTab(99, "terminal:-41");
+      await Promise.resolve();
+    });
+    expect(closeProjectTerminalMock).toHaveBeenCalledWith({
+      projectId: 202,
+      sessionId: -41,
+    });
+  });
 });

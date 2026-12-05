@@ -1140,7 +1140,17 @@
     "createSessionStatusLabel": "新建会话状态",
     "editSessionTitle": "编辑会话标题",
     "sidePanelSessionTab": "Session",
-    "deleteSessionWorktreeCheckbox": "同时删除关联 Worktree 及工作分支"
+    "deleteSessionWorktreeCheckbox": "同时删除关联 Worktree 及工作分支",
+    "draftViewAriaLabel": "新建会话草稿",
+    "draftEmptyHint": "在下方输入指令开始新会话",
+    "draftMessagePlaceholder": "输入指令…",
+    "draftCurrentBranchWithName": "当前分支 ({{branch}})",
+    "draftSend": "发送",
+    "draftSending": "发送中…",
+    "singleWindowTabRunning": "运行中",
+    "singleWindowTabReview": "Review",
+    "singleWindowTabCompleted": "已完成",
+    "singleWindowNoSelectedSession": "选择左侧会话，或新建一条会话开始工作。"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {

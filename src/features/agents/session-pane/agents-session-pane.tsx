@@ -393,7 +393,7 @@ export function AgentsSessionPane({
                 onOpenFilePath={onOpenFilePath}
                 onSelectWorkspaceTab={onSelectWorkspaceTab}
                 onAcknowledgeSessionAttention={onAcknowledgeSessionAttention}
-                projectId={projectId}
+                projectId={workspace.projectId ?? projectId}
                 workspace={workspace}
               />
             );
