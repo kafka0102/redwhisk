@@ -27,7 +27,7 @@
 
 ### 2.1 合并动机与范围核对
 
-当前多窗口模式下存在两个割裂的设置入口：[`GlobalSettingsActivity`](../../../src/features/settings/global-settings-activity.tsx)（`Profile / Preferences / About`）和 [`ProjectSettingsActivity`](../../../src/features/settings/project-settings-activity.tsx)（`General / Issues / Agents / Skills / Labels`，其中后三项原本就已经是「全局 + 项目同屏混排」）。
+当前多窗口模式下原本存在两个割裂的设置入口：`GlobalSettingsActivity`（原 `src/features/settings/global-settings-activity.tsx`，`Profile / Preferences / About`）和 `ProjectSettingsActivity`（原 `src/features/settings/project-settings-activity.tsx`，`General / Issues / Agents / Skills / Labels`，其中后三项原本就已经是「全局 + 项目同屏混排」），已在任务 1 合并为 [`UnifiedSettingsActivity`](../../../src/features/settings/unified-settings-activity.tsx)。
 
 改版后，**无论用户处于单窗口模式还是多窗口模式，全应用只保留一个统一设置页**：
 - 单窗口模式：通过左侧最底部 `设置` 进入；
@@ -49,7 +49,7 @@
 | | **Issue 与完成** | 原项目 `Issues`（Issue 来源模式本地/远程/混合、GitHub/GitLab Forge 连接探测、同步范围与周期、完成后动作与远端写回策略） |
 | **其他** | **关于** | 原 `About`（应用标识、当前版本与检查更新） |
 
-> **关键设计取舍**：`智能体`、`技能`、`标签` 在 RedWhisk 现有数据模型中本就是全局与项目混排共享同一列表（见 `CONTEXT.md`「智能体显示顺序」与 [`project-settings-activity.tsx`](../../../src/features/settings/project-settings-activity.tsx)），因此将它们提升至「全局」组并辅以 Scope 筛选器最为自然；真正强绑定单一仓库的配置只剩「项目常规」和「Issue 与完成」，统一收拢到「项目」分组并配一个项目下拉切换器，既保持菜单极简（共 8 项），又能在单窗口下无痛配置所有项目；多窗口下项目分组锁定为本窗口项目（后端保存命令亦须以窗口项目为准，不接受前端传入其他项目 id）。
+> **关键设计取舍**：`智能体`、`技能`、`标签` 在 RedWhisk 现有数据模型中本就是全局与项目混排共享同一列表（见 `CONTEXT.md`「智能体显示顺序」与 [`unified-settings-activity.tsx`](../../../src/features/settings/unified-settings-activity.tsx)），因此将它们提升至「全局」组并辅以 Scope 筛选器最为自然；真正强绑定单一仓库的配置只剩「项目常规」和「Issue 与完成」，统一收拢到「项目」分组并配一个项目下拉切换器，既保持菜单极简（共 8 项），又能在单窗口下无痛配置所有项目；多窗口下项目分组锁定为本窗口项目（后端保存命令亦须以窗口项目为准，不接受前端传入其他项目 id）。
 
 ---
 

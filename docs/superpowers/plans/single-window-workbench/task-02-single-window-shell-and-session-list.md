@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 待开始 |
+| 状态 | 可开始 |
 | 依赖 | [任务 1](./task-01-window-mode-and-unified-settings.md) |
 | 直接后续 | [任务 3](./task-03-session-topbar-and-subagent-tabs.md)、[任务 4](./task-04-global-issues-prs-and-workspace.md) |
 | 最近更新 | 2026-12-05 |
@@ -25,7 +25,33 @@
 
 > 开工前务必核对任务 1 的「完成记录」「计划校准」以及本节最新更新内容。
 
-- 依赖任务 1 提供的 `get_window_mode` / `set_window_mode`、后端单窗口运行态保活、以及 `UnifiedSettingsActivity`。
+- **任务 1 已落地基线（已验证并提交：`91c1cc17`、`53d90560`、`a171c3b8`）**：
+  - **SQLite 与后端命令**：
+    - 迁移 [`src-tauri/migrations/0070_app_preferences.sql`](../../../../src-tauri/migrations/0070_app_preferences.sql) 与仓储 [`src-tauri/src/db/app_preferences_repository.rs`](../../../../src-tauri/src/db/app_preferences_repository.rs)（`app_preferences` 表，`window_mode` 键）。
+    - DTO [`src-tauri/src/types/window_mode.rs`](../../../../src-tauri/src/types/window_mode.rs)（`WindowMode`、`WindowModeState`、`SetWindowModeInput`）与命令 [`src-tauri/src/features/settings/window_mode_commands.rs`](../../../../src-tauri/src/features/settings/window_mode_commands.rs)（`get_window_mode`、`set_window_mode`、`restart_app`、`read_saved_window_mode_for_startup`）。
+    - **任务 2 默认值切为 `'single'` 的精确改动点**：
+      1. `src-tauri/src/features/settings/window_mode_commands.rs`：`get_window_mode_in_data_dir` 与 `read_saved_window_mode_for_startup` 中未配置记录的 `.unwrap_or(WindowMode::Multi)` 切为 `WindowMode::Single`；
+      2. `src-tauri/src/app_state.rs`：`AppState::new` 默认 `running_window_mode` 与 `setup` 回退保持对齐；
+      3. `src/shared/commands/app-commands.ts`：`getInitialWindowMode()` 缺省回退由 `"multi"` 切为 `"single"`；
+      4. `src/shared/window-mode/use-window-mode.ts`：`DEFAULT_WINDOW_MODE_CONTEXT` 按需对齐。
+    - 后端单窗口运行态保护（`open_project` 切项目不杀其他项目运行态、`WindowEvent::Destroyed` 仅 `"main"` 销毁清理全部运行态、`open_monitored_agent_session` 直指 `"main"` 窗口）及多窗口项目保存越权校验（`projectWindowScopeMismatch`）均已到位。
+  - **前端窗口模式状态与命令**：
+    - 命令与镜像 [`src/shared/commands/app-commands.ts`](../../../../src/shared/commands/app-commands.ts)：导出 `WindowMode`、`WindowModeState`、`SetWindowModeInput`、`WINDOW_MODE_STORAGE_KEY`（`"redwhisk.window-mode"`）、`getWindowMode`、`setWindowMode`、`restartApp`、`getInitialWindowMode`、`writeWindowModeMirror`。
+    - 共享 Context [`src/shared/window-mode/window-mode-context.tsx`](../../../../src/shared/window-mode/window-mode-context.tsx) 与 [`src/shared/window-mode/use-window-mode.ts`](../../../../src/shared/window-mode/use-window-mode.ts)：`WindowModeProvider` 已挂载在 [`src/app/app.tsx`](../../../../src/app/app.tsx) 顶层（位于 `<I18nProvider>` 内、`ProjectApp` 外）；`useWindowMode()` 返回 `{ runningWindowMode, savedWindowMode, hasPendingRestart, isSaving, errorMessage, selectWindowMode, undoWindowMode, restartApplication }`。任务 2 可直接在 `App` 顶层读取 `runningWindowMode` 分流 `SingleWindowWorkbenchApp` / `LegacyProjectApp`。
+  - **统一设置页与共享组件**：
+    - 入口组件 [`src/features/settings/unified-settings-activity.tsx`](../../../../src/features/settings/unified-settings-activity.tsx)，类型见 [`src/features/settings/unified-settings-types.ts`](../../../../src/features/settings/unified-settings-types.ts)：
+      ```ts
+      interface UnifiedSettingsActivityProps {
+        activeSection?: UnifiedSettingsSection; // 默认 "general"
+        onSectionChange?: (section: UnifiedSettingsSection) => void;
+        activeProject?: ProjectSummary | null;  // 默认 null，完整支持无项目空态
+        projects?: ProjectSummary[];            // 单窗口模式用于项目组顶部下拉切换
+        onProjectUpdated?: (project: ProjectSummary) => void;
+        runningWindowMode?: WindowMode;         // 缺省自动读取 useWindowMode().runningWindowMode
+      }
+      ```
+    - 旧 `global-settings-activity.tsx` 与 `project-settings-activity.tsx` 已删除；多窗口 `AppShell` 已收敛为底部单一 `Bolt` 设置入口并支持 `hasPendingRestart` 圆点提示；项目色点纯函数已下沉至 [`src/shared/project/project-icon-color.ts`](../../../../src/shared/project/project-icon-color.ts) 供跨 feature 复用。
+    - 任务 1 确认 `ProjectHome` 保持多窗口原有流程不加设置入口，单窗口无项目启动直接进入工作台并点击左下角 `Bolt` 打开 `UnifiedSettingsActivity`（无项目空态已就绪，任务 2 无顺延遗留项）。
 - 现有入口与会话源码：
   - [`src/app/app.tsx`](../../../../src/app/app.tsx)（`ProjectApp`、项目列表加载、URL `?projectId=`）
   - [`src/features/agents/agents-activity.tsx`](../../../../src/features/agents/agents-activity.tsx)（单项目会话列表、LRU 缓存池 `MAX_CACHED_SESSION_VIEWS = 5`）
