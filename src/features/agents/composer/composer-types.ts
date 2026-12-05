@@ -7,7 +7,6 @@
 import type { AgentType } from "../../../shared/agents/agent-type";
 import type { AgentAttachmentKindLiteral } from "../agent-stream-types";
 import type { AgentUsage } from "../agent-stream-types";
-import type { OutputSourceOption } from "../message-stream/output-source";
 import type { TurnStatus } from "../message-stream/message-stream-types";
 import type { AgentModelPickerAgentOption } from "./agent-model-picker-types";
 
@@ -68,10 +67,6 @@ export interface AgentComposerProps {
    * 可选：发送成功回调，供父组件做乐观用户消息合并（任务 6 用）。
    */
   onMessageSent?: (message: string) => void;
-  /** 有子智能体时才传。选中档由父视图持有，不进消息流缓存。 */
-  outputSourceOptions?: OutputSourceOption[];
-  selectedOutputSource?: string;
-  onSelectOutputSource?: (value: string) => void;
   /** 当前会话关联的 Agent Profile ID；省略时按默认单智能体回退。 */
   agentProfileId?: number | null;
   /** 当前会话关联的 Agent Profile 名称；省略时按 agentType / capabilities 回退。 */

@@ -58,9 +58,6 @@ export function AgentComposer({
   onBeforeSelectModel,
   onBeforeSetEffort,
   onMessageSent,
-  outputSourceOptions,
-  selectedOutputSource,
-  onSelectOutputSource,
   agentProfileId,
   agentProfileName,
   agentType,
@@ -330,9 +327,6 @@ export function AgentComposer({
           void handleAddAttachment();
         }}
         usage={usage}
-        outputSourceOptions={outputSourceOptions}
-        selectedOutputSource={selectedOutputSource}
-        onSelectOutputSource={onSelectOutputSource}
       />
     </form>
   );

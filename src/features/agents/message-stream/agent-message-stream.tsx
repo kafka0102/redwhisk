@@ -31,6 +31,7 @@ import type {
   MessageStreamState,
 } from "./message-stream-types";
 import type { SessionFileLinks } from "./session-file-links";
+import type { SubagentDisplayItem } from "./subagent-roster";
 
 interface AgentMessageStreamProps {
   projectId: number;
@@ -82,6 +83,10 @@ interface AgentMessageStreamViewProps {
    * 未接的流（自包含变体）本地路径只显示文本。
    */
   sessionFileLinks: SessionFileLinks | undefined;
+  subagents?: readonly SubagentDisplayItem[];
+  agentLabel?: string | null;
+  activeSubagentId?: string | null;
+  onOpenSubagentTab?: (subagentId: string) => void;
 }
 
 /**
@@ -102,6 +107,10 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   sessionId,
   onEntryExpandedChange,
   sessionFileLinks,
+  subagents,
+  agentLabel,
+  activeSubagentId,
+  onOpenSubagentTab,
 }: AgentMessageStreamViewProps) {
   const { messages, t } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -255,6 +264,10 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
           entryLoadErrors={state.entryLoadErrors}
           onEntryExpandedChange={onEntryExpandedChange}
           sessionFileLinks={sessionFileLinks}
+          subagents={subagents}
+          agentLabel={agentLabel}
+          activeSubagentId={activeSubagentId}
+          onOpenSubagentTab={onOpenSubagentTab}
         />
         {turnInterrupted ? (
           <div className="agents-message__entry agents-message__entry--interrupted">

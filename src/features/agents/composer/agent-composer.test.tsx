@@ -27,7 +27,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentComposer } from "./agent-composer";
 import { clearComposerDraftCacheForTest } from "./use-agent-composer";
 import type { AgentUsage } from "../agent-stream-types";
-import type { OutputSourceOption } from "../message-stream/output-source";
 
 const dialogMocks = vi.hoisted(() => ({
   open: vi.fn(),
@@ -141,19 +140,11 @@ beforeEach(() => {
   });
 });
 
-const SUBAGENT_OUTPUT_SOURCES: OutputSourceOption[] = [
-  { value: "all", kind: "all" },
-  { value: "main", kind: "main" },
-  { value: "thr_a", kind: "subagent", ordinal: 1, status: "running" },
-];
-
 async function renderComposer(
   overrides: {
     turnStatus?: "idle" | "running" | "failed" | "canceled";
     usage?: AgentUsage | null;
     currentModelId?: string | null;
-    outputSourceOptions?: OutputSourceOption[];
-    selectedOutputSource?: string;
   } = {},
 ) {
   const result = render(
@@ -163,8 +154,6 @@ async function renderComposer(
       turnStatus={overrides.turnStatus ?? "idle"}
       usage={overrides.usage ?? null}
       currentModelId={overrides.currentModelId}
-      outputSourceOptions={overrides.outputSourceOptions}
-      selectedOutputSource={overrides.selectedOutputSource}
     />,
   );
   // list_agent_models 始终拉取（capabilities 一并返回）。
@@ -179,45 +168,26 @@ async function renderComposer(
 }
 
 describe("AgentComposer", () => {
-  it("有子智能体时来源 select 在 effort 右边，没有时不出现", async () => {
-    const withoutSubagents = await renderComposer();
+  it("不再渲染 agent-composer-output-source 与 Output source 下拉控件", async () => {
+    await renderComposer();
     expect(document.getElementById("agent-composer-output-source")).toBeNull();
-    withoutSubagents.unmount();
+    expect(
+      screen.queryByRole("combobox", { name: "Output source" }),
+    ).not.toBeInTheDocument();
+    expect(document.getElementById("agent-composer-effort")).not.toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Send message" }),
+    ).toBeInTheDocument();
+  });
 
-    await renderComposer({ outputSourceOptions: SUBAGENT_OUTPUT_SOURCES });
+  it("移除来源下拉后 Think 选择器、发送按钮与 composer.css 样式契约保持完整", async () => {
+    await renderComposer();
     const selects = document.querySelector(".agents-composer__selects");
     const ids = [...(selects?.querySelectorAll("[id]") ?? [])].map(
       (element) => element.id,
     );
-    const effortIndex = ids.indexOf("agent-composer-effort");
-    const sourceIndex = ids.indexOf("agent-composer-output-source");
-    expect(effortIndex).toBeGreaterThanOrEqual(0);
-    expect(sourceIndex).toBeGreaterThan(effortIndex);
-    expect(
-      document.getElementById("agent-composer-output-source"),
-    ).toHaveTextContent("All");
-  });
-
-  it("过长来源描述在合上的 select 里截断，发送按钮仍在", async () => {
-    const longName = "检查日志".repeat(12);
-    await renderComposer({
-      outputSourceOptions: [
-        { value: "all", kind: "all" },
-        { value: "main", kind: "main" },
-        {
-          value: "thr_a",
-          kind: "subagent",
-          ordinal: 1,
-          status: "running",
-          name: longName,
-        },
-      ],
-      selectedOutputSource: "thr_a",
-    });
-    const source = document.getElementById("agent-composer-output-source");
-    expect(source).not.toBeNull();
-    expect(source).toHaveClass("agents-composer__output-source");
-    expect(source).toHaveTextContent(longName);
+    expect(ids).toContain("agent-composer-effort");
+    expect(ids).not.toContain("agent-composer-output-source");
     expect(
       screen.getByRole("button", { name: "Send message" }),
     ).toBeInTheDocument();
@@ -225,23 +195,9 @@ describe("AgentComposer", () => {
       resolve(process.cwd(), "src/shared/styles/composer.css"),
       "utf8",
     );
-    const rule = css.match(/\.agents-composer__output-source\s*\{[^}]+\}/)?.[0];
-    expect(rule).toMatch(/max-width:\s*160px/);
-    expect(rule).toMatch(/overflow:\s*hidden/);
-    const valueRule = css.match(
-      /\.agents-composer__output-source \[data-slot="select-value"\]\s*\{[^}]+\}/,
-    )?.[0];
-    expect(valueRule).toMatch(/text-overflow:\s*ellipsis/);
+    expect(css).not.toMatch(/\.agents-composer__output-source/);
     const actions = css.match(/\.agents-composer__actions\s*\{[^}]+\}/)?.[0];
     expect(actions).toMatch(/flex-shrink:\s*0/);
-    const menuRule = css.match(
-      /\.agents-composer__output-source-menu\s*\{[^}]+\}/,
-    )?.[0];
-    expect(menuRule).toMatch(/width:\s*max-content/);
-    expect(menuRule).toMatch(/min-width:\s*160px/);
-    expect(menuRule).toMatch(
-      /max-width:\s*min\(480px,\s*var\(--available-width\)\)/,
-    );
   });
 
   it("渲染输入框、附件按钮与发送按钮（默认禁用）", async () => {

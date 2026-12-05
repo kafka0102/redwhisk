@@ -3,6 +3,7 @@
 // 解决双订阅问题：本组件调一次 `useAgentMessageStream` 拿到 `{ state, dispatch }`，
 // 把 `state` 下传给 `AgentMessageStreamView`（纯渲染），把 `turnStatus` / `usage` /
 // `currentModelId` 下传给 `AgentComposer`，避免消息流与 composer 各自订阅形成双数据源。
+// 若外层工作区已通过 `stream` prop 注入订阅，直接复用，不再重复读取 timeline。
 //
 // 权限卡片消费 `state.pendingPermissions`；用户点击审批后由 reducer 的
 // `permission_resolved` 事件自动移除。乐观用户消息合并：composer 发送成功后经
@@ -14,10 +15,11 @@
 // - L188：composer 是 Codex Session View 底部固定输入框
 // - L214：上下文窗口用量来自 usage_updated 事件 → state.usage
 
-import { useCallback, memo, useMemo, useState } from "react";
+import { useCallback, memo, useMemo, type Dispatch } from "react";
 
 import { AgentComposer } from "../composer/agent-composer";
 import { canSteerRunningTurnForAgent } from "../composer/steer-running-turn";
+import { formatAgentTypeLabel } from "../agent-visuals";
 import { AgentMessageStreamView } from "../message-stream/agent-message-stream";
 import { useExpandTimelineEntry } from "../message-stream/use-expand-timeline-entry";
 import { useAgentMessageStream } from "../message-stream/use-agent-message-stream";
@@ -25,8 +27,8 @@ import { PermissionCard } from "../message-stream/permission-card";
 import {
   projectMessageStream,
   turnStatusForComposer,
-  type OutputSourceSelection,
 } from "../message-stream/output-source";
+import { buildSortedSubagentItems } from "../message-stream/subagent-roster";
 import { useI18n } from "../../../shared/i18n/i18n";
 import {
   resumeAgentSession,
@@ -34,7 +36,11 @@ import {
   type AgentType,
   type IssueStatus,
 } from "../agent-session-commands";
-import type { TurnStatus } from "../message-stream/message-stream-types";
+import type {
+  MessageStreamAction,
+  MessageStreamState,
+  TurnStatus,
+} from "../message-stream/message-stream-types";
 import type { SessionFileLinks } from "../message-stream/session-file-links";
 import { useHomePath } from "../../../shared/paths/use-home-path";
 
@@ -51,6 +57,11 @@ export function computeEffectiveTurnStatus(
     (canUseExternalTurnRunning && isTurnRunning)
     ? "running"
     : turnStatus;
+}
+
+export interface AgentSessionStreamHandle {
+  state: MessageStreamState;
+  dispatch: Dispatch<MessageStreamAction>;
 }
 
 interface AgentSessionViewProps {
@@ -73,6 +84,12 @@ interface AgentSessionViewProps {
    * `workspaceCache.openFilePathForSession`）。缺省时消息里的本地路径只显示文本。
    * 必须传稳定引用：内联包装会在流式重渲染时换掉能力对象身份，破坏 memo 浅比较。 */
   onOpenFilePath?: (sessionId: number, filePath: string) => void;
+  /** 外层已订阅好的消息流；传入时复用，不再重复调用 `useAgentMessageStream`。 */
+  stream?: AgentSessionStreamHandle;
+  /** 当前中区激活的 Subagent ID，用于在主消息流卡片中高亮对应行。 */
+  activeSubagentId?: string | null;
+  /** 点击主消息流中的 Subagent 行时回调，由工作区宿主打开独立 Tab。 */
+  onOpenSubagentTab?: (subagentId: string) => void;
 }
 
 // memo 化：props 均为 primitive（projectId/sessionId/agentType/sessionStatus/
@@ -80,7 +97,33 @@ interface AgentSessionViewProps {
 // workspaceCache，身份稳定）。实例池模式下 sessions 列表刷新会传入新 session
 // 对象引用，但字段值不变时 memo 浅比较可跳过重渲染，避免常驻实例全量重跑
 // 消息流 reconciliation（这是切回大 session 极慢的根因）。
-export const AgentSessionView = memo(function AgentSessionView({
+export const AgentSessionView = memo(function AgentSessionView(
+  props: AgentSessionViewProps,
+) {
+  if (props.stream) {
+    return <AgentSessionViewInner {...props} stream={props.stream} />;
+  }
+  return <ConnectedAgentSessionView {...props} />;
+});
+
+function ConnectedAgentSessionView(
+  props: Omit<AgentSessionViewProps, "stream">,
+) {
+  const stream = useAgentMessageStream({
+    projectId: props.projectId,
+    sessionId: props.sessionId,
+  });
+  return <AgentSessionViewInner {...props} stream={stream} />;
+}
+
+interface AgentSessionViewInnerProps extends Omit<
+  AgentSessionViewProps,
+  "stream"
+> {
+  stream: AgentSessionStreamHandle;
+}
+
+function AgentSessionViewInner({
   projectId,
   sessionId,
   agentType,
@@ -93,18 +136,19 @@ export const AgentSessionView = memo(function AgentSessionView({
   readOnly = false,
   workspacePath = null,
   onOpenFilePath,
-}: AgentSessionViewProps) {
-  const { messages } = useI18n();
+  stream,
+  activeSubagentId = null,
+  onOpenSubagentTab,
+}: AgentSessionViewInnerProps) {
+  const { messages, t } = useI18n();
   const homePath = useHomePath();
-  const { state, dispatch } = useAgentMessageStream({ projectId, sessionId });
+  const { state, dispatch } = stream;
   const onEntryExpandedChange = useExpandTimelineEntry(
     projectId,
     sessionId,
     state,
     dispatch,
   );
-  const [outputSource, setOutputSource] =
-    useState<OutputSourceSelection>("all");
   const canUseExternalTurnRunning =
     sessionStatus === "running" && issueStatus !== "completed";
 
@@ -120,13 +164,20 @@ export const AgentSessionView = memo(function AgentSessionView({
   );
   const outputView = useMemo(
     () =>
-      projectMessageStream(
-        state,
-        outputSource,
-        effectiveTurnStatus === "running",
-      ),
-    [effectiveTurnStatus, outputSource, state],
+      projectMessageStream(state, "main", effectiveTurnStatus === "running"),
+    [effectiveTurnStatus, state],
   );
+  const subagents = useMemo(
+    () =>
+      buildSortedSubagentItems(
+        state.subagents ?? [],
+        effectiveTurnStatus === "running",
+        (ordinal) => t("agentsFeature.subagentDefaultName", { ordinal }),
+      ),
+    [effectiveTurnStatus, state.subagents, t],
+  );
+  const agentLabel =
+    agentProfileName?.trim() || formatAgentTypeLabel(agentType);
 
   const isReadOnly = readOnly || issueStatus === "completed";
   const readOnlyReason = isReadOnly
@@ -183,6 +234,10 @@ export const AgentSessionView = memo(function AgentSessionView({
         sessionId={sessionId}
         onEntryExpandedChange={onEntryExpandedChange}
         sessionFileLinks={sessionFileLinks}
+        subagents={subagents}
+        agentLabel={agentLabel}
+        activeSubagentId={activeSubagentId}
+        onOpenSubagentTab={onOpenSubagentTab}
       />
 
       <div className="agents-session-view__permissions">
@@ -219,13 +274,8 @@ export const AgentSessionView = memo(function AgentSessionView({
           onMessageSent={(message) => {
             dispatch({ type: "OPTIMISTIC_USER_MESSAGE", text: message });
           }}
-          outputSourceOptions={
-            outputView.showSourceSelect ? outputView.options : undefined
-          }
-          selectedOutputSource={outputSource}
-          onSelectOutputSource={setOutputSource}
         />
       )}
     </div>
   );
-});
+}

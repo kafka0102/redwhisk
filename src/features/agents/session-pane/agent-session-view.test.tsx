@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentType } from "../agent-session-commands";
 import type { AgentStreamEventEnvelope } from "../agent-stream-types";
 import { turnStatusForComposer } from "../message-stream/output-source";
+import { createInitialState } from "../message-stream/message-stream-reducer";
 import { AgentSessionView } from "./agent-session-view";
 import {
   clearMessageStreamReturnState,
@@ -2181,8 +2182,13 @@ describe("AgentSessionView", () => {
   });
 });
 
-describe("AgentSessionView 输出来源", () => {
+describe("AgentSessionView 主会话纯净流与 Subagent 卡片", () => {
   const rosterItems = [
+    {
+      type: "assistant_message",
+      text: "主 Agent 汇报正文",
+      messageId: "m-main",
+    },
     {
       type: "tool_call",
       callId: "spawn",
@@ -2203,154 +2209,111 @@ describe("AgentSessionView 输出来源", () => {
     },
   ] as never[];
 
-  it("重新挂载后选中档回到全部，会话不在运行时显示已结束", async () => {
+  it("不再渲染 Output source 下拉，即使存在子智能体也保持移除状态", async () => {
     setupTimeline(rosterItems);
-    const user = userEvent.setup();
-    const first = render(
-      <AgentSessionView projectId={1} sessionId={10} agentType="codex" />,
-    );
-    const source = await screen.findByRole("combobox", {
-      name: "Output source",
-    });
-    expect(source).toHaveTextContent("All");
-    await user.click(source);
-    await user.click(
-      await screen.findByRole("option", { name: /检查日志 · Ended/ }),
-    );
-    expect(
-      screen.getByRole("combobox", { name: "Output source" }),
-    ).toHaveTextContent("检查日志 · Ended");
-
-    first.unmount();
     render(<AgentSessionView projectId={1} sessionId={10} agentType="codex" />);
+
+    await screen.findByText("主 Agent 汇报正文");
     expect(
-      await screen.findByRole("combobox", { name: "Output source" }),
-    ).toHaveTextContent("All");
+      screen.queryByRole("combobox", { name: "Output source" }),
+    ).not.toBeInTheDocument();
+    expect(document.getElementById("agent-composer-output-source")).toBeNull();
   });
 
-  it("运行中的 Turn 显示运行中，子智能体结束后仍停在这一档", async () => {
-    setupTimeline(rosterItems);
+  it("主消息流只渲染主 Agent 条目，带 subagentId 的消息、推理、工具与压缩条目绝不混入主视图", async () => {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "主路消息",
+        messageId: "main-msg",
+      } as never,
+      {
+        type: "reasoning",
+        text: "子路推理内容",
+        durationMs: 1000,
+        subagentId: "thr_a",
+      } as never,
+      {
+        type: "tool_call",
+        callId: "sub-shell",
+        name: "shell",
+        status: "completed",
+        detail: { type: "shell", command: "echo sub-only-cmd" },
+        subagentId: "thr_a",
+      } as never,
+      {
+        type: "assistant_message",
+        text: "子路输出正文",
+        messageId: "sub-msg",
+        subagentId: "thr_a",
+      } as never,
+      {
+        type: "compaction",
+        status: "completed",
+        subagentId: "thr_a",
+      } as never,
+    ]);
+
+    render(<AgentSessionView projectId={1} sessionId={10} agentType="codex" />);
+
+    await screen.findByText("主路消息");
+    expect(screen.queryByText("子路输出正文")).not.toBeInTheDocument();
+    expect(screen.queryByText("子路推理内容")).not.toBeInTheDocument();
+    expect(screen.queryByText("echo sub-only-cmd")).not.toBeInTheDocument();
+  });
+
+  it("主消息流中的 collab_agent 与 sub_agent 连续块聚合成 Subagent 组卡片并支持点击触发 onOpenSubagentTab", async () => {
+    setupTimeline([
+      {
+        type: "tool_call",
+        callId: "call-collab",
+        name: "spawn_agent",
+        status: "running",
+        detail: {
+          type: "collab_agent",
+          prompt: "检查类型",
+          receiverThreadIds: ["thr_a"],
+        },
+      } as never,
+      {
+        type: "tool_call",
+        callId: "call-sub",
+        name: "Agent",
+        status: "completed",
+        detail: {
+          type: "sub_agent",
+          childSessionId: "child-2",
+        },
+      } as never,
+    ]);
+    const onOpenSubagentTab = vi.fn();
     const user = userEvent.setup();
+
     render(
       <AgentSessionView
         projectId={1}
         sessionId={10}
         agentType="codex"
+        agentProfileName="Codex Pro"
         sessionStatus="running"
         isTurnRunning
+        onOpenSubagentTab={onOpenSubagentTab}
       />,
     );
-    const source = await screen.findByRole("combobox", {
-      name: "Output source",
-    });
-    expect(source).toHaveTextContent("All");
-    await user.click(source);
-    await user.click(
-      await screen.findByRole("option", { name: /检查日志 · Running/ }),
-    );
-    expect(
-      screen.getByRole("combobox", { name: "Output source" }),
-    ).toHaveTextContent("检查日志 · Running");
 
-    emitEvent({
-      projectId: 1,
-      sessionId: 10,
-      seq: 1,
-      epoch: "epoch-1",
-      event: {
-        type: "timeline",
-        seq: 1,
-        timestamp: 1,
-        item: { type: "subagent_roster", subagentId: "thr_a", status: "ended" },
-      },
+    const collabBtn = await screen.findByRole("button", { name: /检查类型/i });
+    const subBtn = screen.getByRole("button", {
+      name: "Open Subagent Agent in tab",
     });
+    expect(collabBtn).toHaveTextContent("Codex Pro");
+    expect(subBtn).toHaveTextContent("Codex Pro");
 
-    await waitFor(() => {
-      expect(
-        screen.getByRole("combobox", { name: "Output source" }),
-      ).toHaveTextContent("检查日志 · Ended");
-    });
-    expect(
-      screen.getByRole("combobox", { name: "Output source" }),
-    ).not.toHaveTextContent("All");
-    expect(screen.getByText("子路正文")).toBeInTheDocument();
+    await user.click(collabBtn);
+    expect(onOpenSubagentTab).toHaveBeenCalledWith("thr_a");
   });
 
-  it("Grok json 花名册没有任务描述时用子智能体序号切换消息流", async () => {
+  it("Antigravity 同名子智能体与实时 subagent_roster 事件驱动卡片运行中置顶并高亮 activeSubagentId", async () => {
     setupTimeline([
-      {
-        type: "assistant_message",
-        text: "主路正文",
-        messageId: "parent",
-      } as never,
-      {
-        type: "subagent_roster",
-        subagentId: "child-session",
-        status: "ended",
-      } as never,
-      {
-        type: "assistant_message",
-        text: "子路正文",
-        messageId: "child",
-        subagentId: "child-session",
-      } as never,
-    ]);
-    const user = userEvent.setup();
-    const first = render(
-      <AgentSessionView projectId={1} sessionId={10} agentType="grok" />,
-    );
-
-    const source = await screen.findByRole("combobox", {
-      name: "Output source",
-    });
-    expect(source).toHaveTextContent("All");
-    await user.click(source);
-    expect(
-      await screen.findByRole("option", { name: "Main agent" }),
-    ).toBeInTheDocument();
-    await user.click(
-      await screen.findByRole("option", { name: "Subagent 1 · Ended" }),
-    );
-
-    expect(screen.getByText("子路正文")).toBeInTheDocument();
-    expect(screen.queryByText("主路正文")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("combobox", { name: "Output source" }));
-    await user.click(await screen.findByRole("option", { name: "Main agent" }));
-    expect(screen.getByText("主路正文")).toBeInTheDocument();
-    expect(screen.queryByText("子路正文")).not.toBeInTheDocument();
-
-    first.unmount();
-    render(<AgentSessionView projectId={1} sessionId={10} agentType="grok" />);
-    expect(
-      await screen.findByRole("combobox", { name: "Output source" }),
-    ).toHaveTextContent("All");
-  });
-
-  it("Grok json 没有子智能体时不出现输出来源 select", async () => {
-    setupTimeline([
-      {
-        type: "assistant_message",
-        text: "只有主路",
-        messageId: "parent",
-      } as never,
-    ]);
-
-    render(<AgentSessionView projectId={1} sessionId={10} agentType="grok" />);
-
-    await screen.findByText("只有主路");
-    expect(
-      screen.queryByRole("combobox", { name: "Output source" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("Antigravity json 展示主路、同名序号与运行中子智能体输出来源，可切换并在重挂载后回到 All", async () => {
-    setupTimeline([
-      {
-        type: "assistant_message",
-        text: "Antigravity 主路正文",
-        messageId: "ag-parent",
-      } as never,
       {
         type: "tool_call",
         callId: "call-ag-1",
@@ -2383,52 +2346,26 @@ describe("AgentSessionView 输出来源", () => {
         subagentId: "ag-child-2",
         status: "ended",
       } as never,
-      {
-        type: "assistant_message",
-        text: "一号子智能体输出",
-        messageId: "ag-c1",
-        subagentId: "ag-child-1",
-      } as never,
-      {
-        type: "assistant_message",
-        text: "二号子智能体输出",
-        messageId: "ag-c2",
-        subagentId: "ag-child-2",
-      } as never,
     ]);
-    const user = userEvent.setup();
-    const first = render(
+
+    render(
       <AgentSessionView
         projectId={1}
         sessionId={10}
         agentType="antigravity"
         sessionStatus="running"
         isTurnRunning
+        activeSubagentId="ag-child-2"
+        onOpenSubagentTab={vi.fn()}
       />,
     );
 
-    const source = await screen.findByRole("combobox", {
-      name: "Output source",
+    const buttonsBefore = await screen.findAllByRole("button", {
+      name: /Researcher/i,
     });
-    expect(source).toHaveTextContent("All");
-
-    await user.click(source);
-    expect(
-      await screen.findByRole("option", { name: "Main agent" }),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("option", { name: "Researcher · Running" }),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("option", { name: "Researcher 2 · Ended" }),
-    ).toBeInTheDocument();
-
-    await user.click(
-      await screen.findByRole("option", { name: "Researcher · Running" }),
-    );
-    expect(screen.getByText("一号子智能体输出")).toBeInTheDocument();
-    expect(screen.queryByText("Antigravity 主路正文")).not.toBeInTheDocument();
-    expect(screen.queryByText("二号子智能体输出")).not.toBeInTheDocument();
+    expect(buttonsBefore).toHaveLength(2);
+    expect(buttonsBefore[0]).toHaveTextContent("Running");
+    expect(buttonsBefore[1]).toHaveClass("agents-subagent-row--selected");
 
     emitEvent({
       projectId: 1,
@@ -2446,48 +2383,123 @@ describe("AgentSessionView 输出来源", () => {
         },
       },
     });
+
     await waitFor(() => {
-      expect(
-        screen.getByRole("combobox", { name: "Output source" }),
-      ).toHaveTextContent("Researcher · Ended");
+      const buttonsAfter = screen.getAllByRole("button", {
+        name: /Researcher/i,
+      });
+      expect(buttonsAfter[0]).toHaveTextContent("Ended");
     });
+  });
 
-    await user.click(screen.getByRole("combobox", { name: "Output source" }));
-    await user.click(await screen.findByRole("option", { name: "Main agent" }));
-    expect(screen.getByText("Antigravity 主路正文")).toBeInTheDocument();
-    expect(screen.queryByText("一号子智能体输出")).not.toBeInTheDocument();
+  it("省略 onOpenSubagentTab 或 sub_agent 无 childSessionId 时安全降级为只读行", async () => {
+    setupTimeline([
+      {
+        type: "tool_call",
+        callId: "call-collab",
+        name: "spawn_agent",
+        status: "completed",
+        detail: {
+          type: "collab_agent",
+          prompt: "只读卡片任务",
+          receiverThreadIds: ["thr_ro"],
+        },
+      } as never,
+      {
+        type: "tool_call",
+        callId: "call-no-id",
+        name: "Agent",
+        status: "running",
+        detail: {
+          type: "sub_agent",
+        },
+      } as never,
+    ]);
 
-    first.unmount();
+    const { rerender } = render(
+      <AgentSessionView projectId={1} sessionId={10} agentType="claude" />,
+    );
+
+    await screen.findByText("只读卡片任务");
+    expect(screen.queryByRole("button", { name: /只读卡片任务/i })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Open Subagent Agent in tab" }),
+    ).toBeNull();
+
+    const onOpenSubagentTab = vi.fn();
+    rerender(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="claude"
+        onOpenSubagentTab={onOpenSubagentTab}
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: /只读卡片任务/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Open Subagent Agent in tab" }),
+    ).toBeNull();
+  });
+
+  it("省略 stream prop 时默认调用 readAgentTimeline 订阅消息流", async () => {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "自订阅主路消息",
+        messageId: "m-self",
+      } as never,
+    ]);
+
+    render(<AgentSessionView projectId={1} sessionId={10} agentType="codex" />);
+
+    await screen.findByText("自订阅主路消息");
+    expect(readAgentTimelineMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("传入 stream prop 时直接复用注入流且不再重复调用 readAgentTimeline", async () => {
+    setupTimeline([]);
+    const dispatch = vi.fn();
+    const state = {
+      ...createInitialState(),
+      isInitialized: true,
+      entries: [
+        {
+          id: "injected-1",
+          kind: "assistant_message" as const,
+          item: {
+            type: "assistant_message" as const,
+            messageId: "injected-1",
+            text: "外部注入的主路消息",
+          },
+        },
+        {
+          id: "injected-sub",
+          kind: "assistant_message" as const,
+          item: {
+            type: "assistant_message" as const,
+            messageId: "injected-sub",
+            text: "外部注入的子路消息",
+            subagentId: "sub-1",
+          },
+        },
+      ],
+    };
+
     render(
       <AgentSessionView
         projectId={1}
         sessionId={10}
-        agentType="antigravity"
-        sessionStatus="running"
+        agentType="codex"
+        stream={{ state, dispatch }}
       />,
     );
-    expect(
-      await screen.findByRole("combobox", { name: "Output source" }),
-    ).toHaveTextContent("All");
-  });
 
-  it("Antigravity json 无子智能体时不展示输出来源 select", async () => {
-    setupTimeline([
-      {
-        type: "assistant_message",
-        text: "仅 Antigravity 主路",
-        messageId: "ag-only-main",
-      } as never,
-    ]);
-
-    render(
-      <AgentSessionView projectId={1} sessionId={10} agentType="antigravity" />,
-    );
-
-    await screen.findByText("仅 Antigravity 主路");
-    expect(
-      screen.queryByRole("combobox", { name: "Output source" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText("外部注入的主路消息")).toBeInTheDocument();
+    expect(screen.queryByText("外部注入的子路消息")).not.toBeInTheDocument();
+    expect(readAgentTimelineMock).not.toHaveBeenCalled();
   });
 });
 
