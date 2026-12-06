@@ -205,6 +205,47 @@ describe("AgentMarkdown 链接分类", () => {
     expect(openFilePath).toHaveBeenNthCalledWith(2, "src/b.ts");
   });
 
+  it("file:// 行范围与文档标题锚点链接剥离 # 后缀再打开文件", async () => {
+    const openFilePath = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <AgentMarkdown sessionFileLinks={{ ...SESSION_FILE_LINKS, openFilePath }}>
+        {
+          "见 [review-standards.md](file:///Users/tester/repo/docs/agents/review-standards.md#L9-L11)、[export-review-diff.sh](file:///Users/tester/repo/scripts/export-review-diff.sh#L129-L140)、[README.md](file:///Users/tester/repo/docs/README.md#完成回看) 与 [guide](docs/guide.md#section)。"
+        }
+      </AgentMarkdown>,
+    );
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Open file docs/agents/review-standards.md",
+      }),
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: "Open file scripts/export-review-diff.sh",
+      }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Open file docs/README.md" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Open file docs/guide.md" }),
+    );
+
+    expect(openFilePath).toHaveBeenNthCalledWith(
+      1,
+      "docs/agents/review-standards.md",
+    );
+    expect(openFilePath).toHaveBeenNthCalledWith(
+      2,
+      "scripts/export-review-diff.sh",
+    );
+    expect(openFilePath).toHaveBeenNthCalledWith(3, "docs/README.md");
+    expect(openFilePath).toHaveBeenNthCalledWith(4, "docs/guide.md");
+  });
+
   it("mailto 与编辑器协议不给可点行为", () => {
     render(
       <AgentMarkdown sessionFileLinks={SESSION_FILE_LINKS}>

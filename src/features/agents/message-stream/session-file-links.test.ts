@@ -57,6 +57,71 @@ describe("parseFileReference", () => {
       line: 12,
       column: 3,
     });
+    expect(parseFileReference("src/app/a.ts#L12:3")).toMatchObject({
+      path: "src/app/a.ts",
+      line: 12,
+      column: 3,
+    });
+    expect(parseFileReference("src/app/a.ts#L9-L11")).toMatchObject({
+      path: "src/app/a.ts",
+      line: 9,
+      column: null,
+    });
+    expect(parseFileReference("src/app/a.ts#L9-11")).toMatchObject({
+      path: "src/app/a.ts",
+      line: 9,
+      column: null,
+    });
+    expect(parseFileReference("src/app/a.ts#L9C2-L11C8")).toMatchObject({
+      path: "src/app/a.ts",
+      line: 9,
+      column: 2,
+    });
+    expect(parseFileReference("src/app/a.ts#L9:2-L11:8")).toMatchObject({
+      path: "src/app/a.ts",
+      line: 9,
+      column: 2,
+    });
+    expect(parseFileReference("src/app/a.ts#l9-l11")).toMatchObject({
+      path: "src/app/a.ts",
+      line: 9,
+      column: null,
+    });
+    expect(parseFileReference("src/app/a.ts:12-20")).toMatchObject({
+      path: "src/app/a.ts",
+      line: 12,
+      column: null,
+    });
+    expect(parseFileReference("src/app/a.ts:12:3-20:5")).toMatchObject({
+      path: "src/app/a.ts",
+      line: 12,
+      column: 3,
+    });
+    expect(parseFileReference("docs/README.md#完成回看")).toEqual({
+      kind: "local",
+      href: "docs/README.md#完成回看",
+      path: "docs/README.md",
+      line: null,
+      column: null,
+    });
+    expect(parseFileReference("docs/README.md#section:12")).toEqual({
+      kind: "local",
+      href: "docs/README.md#section:12",
+      path: "docs/README.md",
+      line: null,
+      column: null,
+    });
+    expect(parseFileReference("docs/README.md#")).toEqual({
+      kind: "local",
+      href: "docs/README.md#",
+      path: "docs/README.md",
+      line: null,
+      column: null,
+    });
+    expect(parseFileReference("https://example.com/a.ts#L9-L11")).toEqual({
+      kind: "external",
+      href: "https://example.com/a.ts#L9-L11",
+    });
   });
 
   it("不把 UNC、网络共享、其他协议或纯锚点识别为本地文件", () => {
@@ -67,6 +132,7 @@ describe("parseFileReference", () => {
       "vscode://file/Users/tester/repo/src/app/a.ts",
       "#details",
       "#L12",
+      "#L12-L20",
       "src/app a.ts",
       "",
     ];
@@ -120,6 +186,75 @@ describe("resolveWorkspaceRelativePath", () => {
         HOME_PATH,
       ),
     ).toBe("src/app/a.ts");
+    expect(
+      resolveWorkspaceRelativePath(
+        "file:///Users/tester/repo/docs/agents/review-standards.md#L9-L11",
+        WORKSPACE_PATH,
+        HOME_PATH,
+      ),
+    ).toBe("docs/agents/review-standards.md");
+    expect(
+      resolveWorkspaceRelativePath(
+        "file:///Users/tester/repo/scripts/export-review-diff.sh#L129-L140",
+        WORKSPACE_PATH,
+        HOME_PATH,
+      ),
+    ).toBe("scripts/export-review-diff.sh");
+    expect(
+      resolveWorkspaceRelativePath(
+        "file:///Users/tester/repo/docs/README.md#section-title",
+        WORKSPACE_PATH,
+        HOME_PATH,
+      ),
+    ).toBe("docs/README.md");
+    expect(
+      resolveWorkspaceRelativePath(
+        "file:///Users/tester/repo/docs/issue%231.md#L9-L11",
+        WORKSPACE_PATH,
+        HOME_PATH,
+      ),
+    ).toBe("docs/issue#1.md");
+    expect(
+      resolveWorkspaceRelativePath(
+        "file:///Users/tester/repo/docs/issue%231.md#section",
+        WORKSPACE_PATH,
+        HOME_PATH,
+      ),
+    ).toBe("docs/issue#1.md");
+    expect(
+      resolveWorkspaceRelativePath(
+        "docs/agents/review-standards.md#L9-L11",
+        WORKSPACE_PATH,
+        HOME_PATH,
+      ),
+    ).toBe("docs/agents/review-standards.md");
+    expect(
+      resolveWorkspaceRelativePath("a.ts:12-20", WORKSPACE_PATH, HOME_PATH),
+    ).toBe("a.ts");
+  });
+
+  it("保留普通文件系统路径中的字面 # 字符，仅剥离明确的行范围后缀", () => {
+    expect(
+      resolveWorkspaceRelativePath(
+        "/Users/tester/repo/src/C#/Program.cs",
+        WORKSPACE_PATH,
+        HOME_PATH,
+      ),
+    ).toBe("src/C#/Program.cs");
+    expect(
+      resolveWorkspaceRelativePath(
+        "/Users/tester/repo/src/C#/Program.cs#L10-L20",
+        WORKSPACE_PATH,
+        HOME_PATH,
+      ),
+    ).toBe("src/C#/Program.cs");
+    expect(
+      resolveWorkspaceRelativePath(
+        "/Users/tester/repo/assets/shot#1.png",
+        WORKSPACE_PATH,
+        HOME_PATH,
+      ),
+    ).toBe("assets/shot#1.png");
   });
 
   it("解码 %20 还原带空格的文件名", () => {

@@ -46,22 +46,47 @@ function isNetworkSharePath(path: string): boolean {
 }
 
 /**
- * 剥掉行号后缀：`:line[:col]` 与 `#L12` / `#L12C3`。
+ * 匹配 `#L12`、`#L12C3`、`#L12:3`、`#L9-L11`、`#L9-11`、`#L9C2-L11C8`、`#L9:2-L11:8` 等行/行范围锚点。
+ */
+const HASH_LINE_FRAGMENT_PATTERN =
+  /^L(\d+)(?:(?:C|:)(\d+))?(?:-L?\d+(?:(?:C|:)\d+)?)?$/i;
+
+function parseHashLineFragment(
+  fragment: string,
+): { line: number; column: number | null } | null {
+  const match = HASH_LINE_FRAGMENT_PATTERN.exec(fragment);
+  if (!match) {
+    return null;
+  }
+  return {
+    line: Number(match[1]),
+    column: match[2] === undefined ? null : Number(match[2]),
+  };
+}
+
+/**
+ * 剥掉路径上的行号 / 行范围后缀：`:line[:col][-line[:col]]` 与 `#L12` / `#L9-L11` / `#L12C3`。
  *
+ * 仅剥离明确的行号定位片段，保留普通路径中的字面 `#`（如 `src/C#/Program.cs`、`shot#1.png`）。
  * 只解析不跳转（本任务不提供滚动到行能力），行号信息随三态对象返回给调用方。
  */
 function splitResourceLocation(rawPath: string): ResourceLocation {
-  const hashMatch = /^(.*)#L(\d+)(?:C(\d+))?$/.exec(rawPath);
-  if (hashMatch) {
-    return {
-      resource: hashMatch[1],
-      line: Number(hashMatch[2]),
-      column: hashMatch[3] === undefined ? null : Number(hashMatch[3]),
-    };
+  const hashIndex = rawPath.lastIndexOf("#");
+  if (hashIndex !== -1) {
+    const parsedHash = parseHashLineFragment(rawPath.slice(hashIndex + 1));
+    if (parsedHash !== null) {
+      return {
+        resource: rawPath.slice(0, hashIndex),
+        line: parsedHash.line,
+        column: parsedHash.column,
+      };
+    }
   }
 
-  // `:line:col` 必须先于 `:line` 匹配，否则贪婪的 `:line` 会把列号当成行号。
-  const lineAndColumnMatch = /^(.*):(\d+):(\d+)$/.exec(rawPath);
+  // `:line:col`（含范围）必须先于 `:line` 匹配，否则贪婪的 `:line` 会把列号当成行号。
+  const lineAndColumnMatch = /^(.*):(\d+):(\d+)(?:-\d+(?::\d+)?)?$/.exec(
+    rawPath,
+  );
   if (lineAndColumnMatch) {
     return {
       resource: lineAndColumnMatch[1],
@@ -70,7 +95,7 @@ function splitResourceLocation(rawPath: string): ResourceLocation {
     };
   }
 
-  const lineMatch = /^(.*):(\d+)$/.exec(rawPath);
+  const lineMatch = /^(.*):(\d+)(?:-\d+)?$/.exec(rawPath);
   if (lineMatch) {
     return {
       resource: lineMatch[1],
@@ -80,6 +105,30 @@ function splitResourceLocation(rawPath: string): ResourceLocation {
   }
 
   return { resource: rawPath, line: null, column: null };
+}
+
+/**
+ * 剥掉 Markdown 链接目标中的 URI fragment（`#L...` 行范围与 `#section` 文档锚点）及行号后缀。
+ *
+ * 与 `splitResourceLocation` 分离：URI 中字面 `#` 须写成 `%23`，首个 `#` 即 fragment 边界；
+ * 非行号锚点内的 `:12` 不应被当作行号解析。
+ */
+function splitHrefLocation(rawHref: string): ResourceLocation {
+  const hashIndex = rawHref.indexOf("#");
+  if (hashIndex !== -1) {
+    const base = rawHref.slice(0, hashIndex);
+    const fragment = rawHref.slice(hashIndex + 1);
+    const parsedHash = parseHashLineFragment(fragment);
+    if (parsedHash !== null) {
+      return {
+        resource: base,
+        line: parsedHash.line,
+        column: parsedHash.column,
+      };
+    }
+    return splitResourceLocation(base);
+  }
+  return splitResourceLocation(rawHref);
 }
 
 function decodePath(path: string): string | null {
@@ -140,7 +189,7 @@ export function parseFileReference(rawHref: string): FileReference {
     return { kind: "external", href: rawHref };
   }
 
-  const location = splitResourceLocation(rawHref);
+  const location = splitHrefLocation(rawHref);
   if (!looksLikeLocalFilePath(location.resource)) {
     return { kind: "unresolved", href: rawHref };
   }
@@ -195,17 +244,22 @@ function expandHomePath(path: string, homePath: string | null): string | null {
 /**
  * 把候选路径收成工作区相对路径；无法确定时返回 null（渲染层回落原文）。
  *
- * 处理顺序：剥 `file://` → 剥行号后缀 → 展开 `~/` → 工作区内绝对路径收成相对路径 →
- * 相对路径去掉 `./` 前缀。不解析符号链接、不折叠 `.` / `..`，越界即 null。
+ * 处理顺序：剥 `file://` → `file://` 先剥 URI fragment → 剥行号/行范围后缀 →
+ * 展开 `~/` → 工作区内绝对路径收成相对路径 → 相对路径去掉 `./` 前缀。
+ * 不解析符号链接、不折叠 `.` / `..`，越界即 null。
  */
 export function resolveWorkspaceRelativePath(
   rawPath: string,
   workspacePath: string | null,
   homePath: string | null,
 ): string | null {
-  let candidate = rawPath;
-  if (/^file:\/\//i.test(candidate)) {
-    candidate = candidate.replace(/^file:\/\//i, "");
+  const isFileUrl = /^file:\/\//i.test(rawPath);
+  let candidate = isFileUrl ? rawPath.replace(/^file:\/\//i, "") : rawPath;
+  if (isFileUrl) {
+    const hashIndex = candidate.indexOf("#");
+    if (hashIndex !== -1) {
+      candidate = candidate.slice(0, hashIndex);
+    }
   }
   candidate = splitResourceLocation(candidate).resource;
 
