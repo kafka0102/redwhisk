@@ -12,6 +12,7 @@ import { clearWorkspaceFileExistenceCacheForTest } from "./use-workspace-file-ex
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
   statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
   readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
+  readProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
 }));
 
 vi.mock("../../../shared/commands/copy-text-to-clipboard", () => ({
@@ -27,10 +28,14 @@ vi.mock("../../../shared/toast", () => ({
   },
 }));
 
-const { readSessionImagePreview, statProjectWorktreeFile } =
-  await import("../../../shared/workspace/workspace-commands");
+const {
+  readProjectWorktreeFile,
+  readSessionImagePreview,
+  statProjectWorktreeFile,
+} = await import("../../../shared/workspace/workspace-commands");
 const statMock = vi.mocked(statProjectWorktreeFile);
 const readSessionImagePreviewMock = vi.mocked(readSessionImagePreview);
+const readProjectWorktreeFileMock = vi.mocked(readProjectWorktreeFile);
 
 const { copyTextToClipboard } =
   await import("../../../shared/commands/copy-text-to-clipboard");
@@ -45,6 +50,10 @@ beforeEach(() => {
   statMock.mockImplementation(() => Promise.reject(new Error("not found")));
   readSessionImagePreviewMock.mockClear();
   readSessionImagePreviewMock.mockImplementation(() =>
+    Promise.reject(new Error("not found")),
+  );
+  readProjectWorktreeFileMock.mockClear();
+  readProjectWorktreeFileMock.mockImplementation(() =>
     Promise.reject(new Error("not found")),
   );
   clearWorkspaceFileExistenceCacheForTest();
@@ -837,5 +846,93 @@ describe("AgentMarkdown 内联图片", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(screen.getByText("Unavailable image: xss")).toBeInTheDocument();
     expect(screen.getByText("Unavailable image: escape")).toBeInTheDocument();
+  });
+});
+
+describe("AgentMarkdown HTML 原型预览卡", () => {
+  it("html-preview 围栏块渲染安全沙箱 iframe，普通 html 围栏块保持代码块", () => {
+    const { container } = render(
+      <AgentMarkdown>{`\`\`\`html-preview
+<div>Preview Block</div>
+\`\`\`
+
+\`\`\`html
+<div>Code Block</div>
+\`\`\``}</AgentMarkdown>,
+    );
+
+    const iframes = container.querySelectorAll("iframe");
+    expect(iframes).toHaveLength(1);
+    expect(iframes[0]).toHaveAttribute("sandbox", "allow-scripts allow-forms");
+    expect(iframes[0]?.getAttribute("sandbox")).not.toContain(
+      "allow-same-origin",
+    );
+    expect(iframes[0]?.getAttribute("srcdoc")).toContain(
+      "<div>Preview Block</div>",
+    );
+
+    const codeBlocks = container.querySelectorAll("pre code");
+    expect(codeBlocks).toHaveLength(1);
+    expect(codeBlocks[0]?.className).toContain("language-html");
+    expect(screen.getByText("html")).toBeInTheDocument();
+  });
+
+  it("仅对存在的工作区 html/htm 引用在正文后渲染去重预览卡", async () => {
+    statMock.mockImplementation(async (input) => {
+      if (
+        input.filePath === "docs/demo.html" ||
+        input.filePath === "docs/alt.htm"
+      ) {
+        return { filePath: input.filePath, sizeBytes: 42, modifiedAt: null };
+      }
+      throw new Error("not found");
+    });
+    readProjectWorktreeFileMock.mockImplementation(async (input) => ({
+      filePath: input.filePath,
+      language: "html",
+      content: `<p>${input.filePath}</p>`,
+      modifiedAt: null,
+      sizeBytes: 24,
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      previewBytesBase64: "",
+    }));
+
+    const { container } = render(
+      <AgentMarkdown sessionFileLinks={SESSION_FILE_LINKS}>
+        {
+          "查看 [Demo](docs/demo.html)、`./docs/demo.html`、`docs/alt.htm` 和 [缺失](docs/missing.html)。"
+        }
+      </AgentMarkdown>,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll("iframe")).toHaveLength(2);
+    });
+    expect(statMock).toHaveBeenCalledTimes(3);
+    expect(readProjectWorktreeFileMock).toHaveBeenCalledTimes(2);
+
+    const iframes = container.querySelectorAll("iframe");
+    expect(iframes[0]?.getAttribute("srcdoc")).toContain(
+      "<p>docs/demo.html</p>",
+    );
+    expect(iframes[1]?.getAttribute("srcdoc")).toContain("<p>docs/alt.htm</p>");
+    for (const iframe of iframes) {
+      expect(iframe).toHaveAttribute("sandbox", "allow-scripts allow-forms");
+    }
+    expect(screen.queryByText("missing.html")).not.toBeInTheDocument();
+  });
+
+  it("未传 sessionFileLinks 时不探测也不渲染工作区 HTML 预览卡", () => {
+    const { container } = render(
+      <AgentMarkdown>
+        {"查看 [Demo](docs/demo.html) 与 `docs/alt.htm`。"}
+      </AgentMarkdown>,
+    );
+
+    expect(statMock).not.toHaveBeenCalled();
+    expect(readProjectWorktreeFileMock).not.toHaveBeenCalled();
+    expect(container.querySelectorAll("iframe")).toHaveLength(0);
   });
 });

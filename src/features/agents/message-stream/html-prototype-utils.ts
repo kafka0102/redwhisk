@@ -1,0 +1,265 @@
+import { isHtmlFile } from "../../../shared/workspace/open-html-in-browser";
+import { resolveInlineCodeFilePath } from "./inline-code-kind";
+import {
+  parseFileReference,
+  resolveWorkspaceRelativePath,
+  type SessionFileLinks,
+} from "./session-file-links";
+
+/**
+ * 沙箱 iframe 的权限集合。
+ *
+ * 严禁加入 `allow-same-origin`：沙箱预览禁止访问主应用 DOM、存储与 IPC。
+ */
+export const HTML_PREVIEW_IFRAME_SANDBOX = "allow-scripts allow-forms";
+
+export const HTML_PREVIEW_DEFAULT_HEIGHT = 280;
+export const HTML_PREVIEW_MIN_HEIGHT = 120;
+export const HTML_PREVIEW_MAX_HEIGHT = 560;
+export const HTML_PREVIEW_HEIGHT_MESSAGE_TYPE = "redwhisk-html-preview-height";
+
+export interface BuildSandboxedHtmlSrcDocOptions {
+  html: string;
+  theme: "light" | "dark";
+  frameId: string;
+}
+
+const FENCE_PATTERN = /^\s*(`{3,}|~{3,})/;
+const HTML_PREVIEW_FENCE_CLASS = "language-html-preview";
+const MARKDOWN_LINK_OR_INLINE_CODE_PATTERN =
+  /(!?\[(?:`[^`\n]+`|[^\]\n])*\]\(\s*(?:<([^>\n]+)>|([^)\s\n]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\))|`([^`\n]+)`/g;
+
+function stripFencedCodeBlocks(markdown: string): string {
+  const keptLines: string[] = [];
+  let isInFence = false;
+  for (const line of markdown.split("\n")) {
+    if (FENCE_PATTERN.test(line)) {
+      isInFence = !isInFence;
+      continue;
+    }
+    if (!isInFence) {
+      keptLines.push(line);
+    }
+  }
+  return keptLines.join("\n");
+}
+
+function resolveLinkHtmlFilePath(
+  rawTarget: string,
+  sessionFileLinks: SessionFileLinks,
+): string | null {
+  const reference = parseFileReference(rawTarget);
+  if (reference.kind !== "local") {
+    return null;
+  }
+  const withoutFragmentOrQuery = reference.path.replace(/[?#].*$/, "");
+  const relativePath = resolveWorkspaceRelativePath(
+    withoutFragmentOrQuery,
+    sessionFileLinks.workspacePath,
+    sessionFileLinks.homePath,
+  );
+  if (relativePath === null || !isHtmlFile(relativePath)) {
+    return null;
+  }
+  return relativePath;
+}
+
+/**
+ * 从 Markdown 文本（不含围栏代码块）提取工作区相对 `.html`/`.htm` 路径，按首次出现去重。
+ *
+ * `sessionFileLinks` 缺失时不提取任何路径。
+ */
+export function extractMarkdownHtmlFilePaths(
+  markdown: string,
+  sessionFileLinks?: SessionFileLinks,
+): string[] {
+  if (sessionFileLinks === undefined || markdown.length === 0) {
+    return [];
+  }
+
+  const body = stripFencedCodeBlocks(markdown);
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const match of body.matchAll(MARKDOWN_LINK_OR_INLINE_CODE_PATTERN)) {
+    const fullLink = match[1];
+    const angleTarget = match[2];
+    const plainTarget = match[3];
+    const inlineCode = match[4];
+
+    let resolved: string | null = null;
+    if (fullLink !== undefined) {
+      if (fullLink.startsWith("!")) {
+        continue;
+      }
+      const rawTarget = angleTarget ?? plainTarget ?? "";
+      resolved = resolveLinkHtmlFilePath(rawTarget, sessionFileLinks);
+    } else if (inlineCode !== undefined) {
+      const candidate = resolveInlineCodeFilePath(
+        inlineCode,
+        sessionFileLinks.workspacePath,
+        sessionFileLinks.homePath,
+      );
+      if (candidate !== null && isHtmlFile(candidate)) {
+        resolved = candidate;
+      }
+    }
+
+    if (resolved !== null && !seen.has(resolved)) {
+      seen.add(resolved);
+      result.push(resolved);
+    }
+  }
+
+  return result;
+}
+
+/** 仅匹配 `language-html-preview` 围栏语言，严格排除普通 `language-html`。 */
+export function isHtmlPreviewFenceLanguage(className?: string): boolean {
+  if (typeof className !== "string" || className.length === 0) {
+    return false;
+  }
+  return className.trim().split(/\s+/).includes(HTML_PREVIEW_FENCE_CLASS);
+}
+
+/** 非有限或 `<= 0` 回落默认 `280` px，否则夹持在 `[120, 560]` px。 */
+export function clampHtmlPreviewHeight(height: number): number {
+  if (!Number.isFinite(height) || height <= 0) {
+    return HTML_PREVIEW_DEFAULT_HEIGHT;
+  }
+  return Math.min(
+    HTML_PREVIEW_MAX_HEIGHT,
+    Math.max(HTML_PREVIEW_MIN_HEIGHT, Math.round(height)),
+  );
+}
+
+function escapeScriptJsonLiteral(value: string): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function buildInjectedHeadMarkup(
+  theme: "light" | "dark",
+  frameId: string,
+): string {
+  const safeFrameIdLiteral = escapeScriptJsonLiteral(frameId);
+  const safeThemeLiteral = escapeScriptJsonLiteral(theme);
+
+  const baseStyle = `<style data-redwhisk-preview-base="1">
+:where(:root) { color-scheme: light; }
+:where(:root[data-theme="dark"]) { color-scheme: dark; }
+:where(html, body) {
+  margin: 0;
+  padding: 12px;
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  background: #ffffff;
+  color: #17181a;
+}
+:where(:root[data-theme="dark"]),
+:where(:root[data-theme="dark"] body) {
+  background: #1f2022;
+  color: #f5f5f5;
+}
+</style>`;
+
+  const heightScript = `<script data-redwhisk-preview-script="1">
+(function () {
+  var frameId = ${safeFrameIdLiteral};
+  var theme = ${safeThemeLiteral};
+  if (document.documentElement && !document.documentElement.getAttribute("data-theme")) {
+    document.documentElement.setAttribute("data-theme", theme);
+  }
+  var observer = null;
+  var observedBody = false;
+  function postHeight() {
+    var doc = document.documentElement;
+    var body = document.body;
+    var height = Math.max(
+      doc ? doc.scrollHeight : 0,
+      body ? body.scrollHeight : 0,
+      body ? Math.ceil(body.getBoundingClientRect().height) : 0
+    );
+    if (height > 0 && window.parent) {
+      window.parent.postMessage(
+        { type: "${HTML_PREVIEW_HEIGHT_MESSAGE_TYPE}", frameId: frameId, height: height },
+        "*"
+      );
+    }
+  }
+  function ensureObserve() {
+    if (!observer) return;
+    if (document.documentElement) {
+      observer.observe(document.documentElement);
+    }
+    if (!observedBody && document.body) {
+      observedBody = true;
+      observer.observe(document.body);
+    }
+  }
+  if (typeof ResizeObserver === "function") {
+    observer = new ResizeObserver(postHeight);
+    ensureObserve();
+  }
+  window.addEventListener("DOMContentLoaded", function () {
+    ensureObserve();
+    postHeight();
+  });
+  window.addEventListener("load", postHeight);
+  postHeight();
+})();
+</script>`;
+
+  return `${baseStyle}\n${heightScript}`;
+}
+
+/** 构造注入基础主题样式与高度上报脚本的沙箱 `srcdoc`。 */
+export function buildSandboxedHtmlSrcDoc({
+  html,
+  theme,
+  frameId,
+}: BuildSandboxedHtmlSrcDocOptions): string {
+  const safeTheme = theme === "dark" ? "dark" : "light";
+  const injectedHead = buildInjectedHeadMarkup(safeTheme, frameId);
+  const hasHtmlOrDoctype = /<!doctype\b|<html\b/i.test(html);
+
+  if (!hasHtmlOrDoctype) {
+    return `<!doctype html><html data-theme="${safeTheme}"><head><meta charset="utf-8" />\n${injectedHead}</head><body>${html}</body></html>`;
+  }
+
+  let output = html;
+  const htmlTagMatch = /<html\b([^>]*)>/i.exec(output);
+  if (htmlTagMatch !== null) {
+    const attrs = htmlTagMatch[1];
+    if (!/\bdata-theme\s*=/i.test(attrs)) {
+      output = output.replace(
+        /<html\b([^>]*)>/i,
+        (_match, matchedAttrs: string) =>
+          `<html data-theme="${safeTheme}"${matchedAttrs}>`,
+      );
+    }
+  }
+
+  if (/<head\b[^>]*>/i.test(output)) {
+    return output.replace(
+      /(<head\b[^>]*>)/i,
+      (_match, headOpen: string) => `${headOpen}\n${injectedHead}`,
+    );
+  }
+  if (/<html\b[^>]*>/i.test(output)) {
+    return output.replace(
+      /(<html\b[^>]*>)/i,
+      (_match, htmlOpen: string) => `${htmlOpen}\n<head>${injectedHead}</head>`,
+    );
+  }
+  return output.replace(
+    /(<!doctype\b[^>]*>)/i,
+    (_match, doctype: string) =>
+      `${doctype}\n<html data-theme="${safeTheme}"><head>${injectedHead}</head>`,
+  );
+}

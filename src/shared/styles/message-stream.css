@@ -1598,3 +1598,166 @@ details[open] > summary .agents-message__summary-chevron {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 安全沙箱 HTML 原型预览卡与全屏弹窗 */
+.agents-message__html-card {
+  width: 100%;
+  min-width: 0;
+  margin-top: 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.agents-message__html-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-panel);
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+}
+
+.agents-message__html-card-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.agents-message__html-card-title {
+  min-width: 0;
+  color: var(--color-text);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents-message__html-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.agents-message__html-card-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.agents-message__html-card-btn:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border-strong);
+}
+
+.agents-message__html-card-btn:disabled {
+  color: var(--color-text-subtle);
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.agents-message__html-card-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.agents-message__html-card-body {
+  min-width: 0;
+  background: var(--color-app);
+}
+
+.agents-message__html-card-iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.agents-message__html-card-status {
+  padding: 12px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.agents-message__html-card-status--error {
+  border-top: 1px solid var(--color-danger-border);
+  background: var(--color-danger-muted);
+  color: var(--color-danger);
+}
+
+.agents-message__html-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--color-overlay);
+}
+
+.agents-message__html-dialog-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(1040px, 100%);
+  height: min(86vh, 760px);
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-dialog);
+  background: var(--color-surface);
+  box-shadow: 0 18px 40px var(--color-dialog-shadow);
+  overflow: hidden;
+}
+
+.agents-message__html-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-panel);
+}
+
+.agents-message__html-dialog-title {
+  margin: 0;
+  min-width: 0;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agents-message__html-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  background: var(--color-app);
+}
+
+.agents-message__html-dialog-iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}

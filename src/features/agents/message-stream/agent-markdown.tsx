@@ -21,6 +21,11 @@ import {
   markdownTableComponents,
   rehypeMarkdownTableWidths,
 } from "../../../shared/markdown/markdown-table-layout";
+import { HtmlPrototypeCard } from "./html-prototype-card";
+import {
+  extractMarkdownHtmlFilePaths,
+  isHtmlPreviewFenceLanguage,
+} from "./html-prototype-utils";
 import {
   extractInlineCodeTexts,
   resolveInlineCodeFilePath,
@@ -174,14 +179,14 @@ function createMarkdownComponents(
       }
       const rawText = codeElement.children[0];
       const rawClassName = codeElement.properties.className;
-      return (
-        <MessageCodeBlock
-          className={
-            Array.isArray(rawClassName) ? rawClassName.join(" ") : undefined
-          }
-          code={rawText?.type === "text" ? rawText.value : ""}
-        />
-      );
+      const className = Array.isArray(rawClassName)
+        ? rawClassName.join(" ")
+        : undefined;
+      const code = rawText?.type === "text" ? rawText.value : "";
+      if (isHtmlPreviewFenceLanguage(className)) {
+        return <HtmlPrototypeCard source={{ kind: "inline", html: code }} />;
+      }
+      return <MessageCodeBlock className={className} code={code} />;
     },
     code({ className, children }) {
       // react-markdown v10 把 inline/block 都走 code；围栏代码已由上面的 `pre`
@@ -257,17 +262,18 @@ function inlineCodeFilePath(
 /**
  * 从消息文本里扫出需要做存在性检查的工作区相对路径（去重）。
  *
- * 只有单反引号 span 参与，围栏代码块内的路径不探测。
+ * 包括单反引号 span 与本地 `.html`/`.htm` 引用，围栏代码块内的路径不探测。
  */
 function collectCandidatePaths(
   markdown: string,
   sessionFileLinks: SessionFileLinks | undefined,
+  htmlCandidatePaths: readonly string[],
 ): readonly string[] {
   if (sessionFileLinks === undefined) {
     return NO_CANDIDATE_PATHS;
   }
 
-  const paths = new Set<string>();
+  const paths = new Set<string>(htmlCandidatePaths);
   for (const text of extractInlineCodeTexts(markdown)) {
     const filePath = inlineCodeFilePath(text, sessionFileLinks);
     if (filePath !== null) {
@@ -283,9 +289,13 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   onOpenImageLightbox,
 }: AgentMarkdownProps) {
   const { t } = useI18n();
-  const candidatePaths = useMemo(
-    () => collectCandidatePaths(children, sessionFileLinks),
+  const htmlCandidatePaths = useMemo(
+    () => extractMarkdownHtmlFilePaths(children, sessionFileLinks),
     [children, sessionFileLinks],
+  );
+  const candidatePaths = useMemo(
+    () => collectCandidatePaths(children, sessionFileLinks, htmlCandidatePaths),
+    [children, htmlCandidatePaths, sessionFileLinks],
   );
   const isWorkspaceFilePath = useWorkspaceFileExistence(
     sessionFileLinks,
@@ -303,6 +313,16 @@ export const AgentMarkdown = memo(function AgentMarkdown({
     [children, isWorkspaceFilePath, onOpenImageLightbox, sessionFileLinks, t],
   );
 
+  const existingHtmlPaths = useMemo(
+    () =>
+      sessionFileLinks === undefined
+        ? NO_CANDIDATE_PATHS
+        : htmlCandidatePaths.filter((filePath) =>
+            isWorkspaceFilePath(filePath),
+          ),
+    [htmlCandidatePaths, isWorkspaceFilePath, sessionFileLinks],
+  );
+
   return (
     <div className="agents-message__markdown">
       <ReactMarkdown
@@ -313,6 +333,18 @@ export const AgentMarkdown = memo(function AgentMarkdown({
       >
         {children}
       </ReactMarkdown>
+      {sessionFileLinks === undefined
+        ? null
+        : existingHtmlPaths.map((filePath) => (
+            <HtmlPrototypeCard
+              key={filePath}
+              source={{
+                kind: "workspace",
+                filePath,
+                sessionFileLinks,
+              }}
+            />
+          ))}
     </div>
   );
 });
