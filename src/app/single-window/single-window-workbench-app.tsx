@@ -1,4 +1,10 @@
-import { lazy, Suspense, type ReactElement } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useState,
+  type ReactElement,
+} from "react";
 
 import { Button } from "@/components/ui/button";
 import { Toaster } from "../../components/ui/sonner";
@@ -9,9 +15,12 @@ import { CreateProjectDialog } from "../../features/project/create-project-dialo
 import { useI18n } from "../../shared/i18n/i18n";
 import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
 import { useWindowMode } from "../../shared/window-mode/use-window-mode";
+import { SingleWindowQuickJumpDialog } from "./single-window-quick-jump-dialog";
 import { SingleWindowSidebar } from "./single-window-sidebar";
 import { SingleWindowTerminalsHost } from "./single-window-terminals-host";
 import { SingleWindowTransitionalViews } from "./single-window-transitional-views";
+import type { SingleWindowWorkspaceTab } from "./single-window-types";
+import { useSingleWindowQuickJumpShortcut } from "./use-single-window-quick-jump-shortcut";
 import { useSingleWindowSessionRename } from "./use-single-window-session-rename";
 import { useSingleWindowWorkbench } from "./use-single-window-workbench";
 import "./single-window-workbench.css";
@@ -31,6 +40,27 @@ export function SingleWindowWorkbenchApp(): ReactElement {
     setAllSessions: workbench.setAllSessions,
     refreshSessions: workbench.refreshSessions,
   });
+  const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+
+  const handleToggleQuickJump = useCallback(() => {
+    setQuickJumpOpen((current) => !current);
+  }, []);
+
+  useSingleWindowQuickJumpShortcut({
+    onToggle: handleToggleQuickJump,
+  });
+
+  const { handleAnchorProject, setWorkspaceTab, handleSelectPrimaryView } =
+    workbench;
+  const handleQuickJumpSelect = useCallback(
+    (projectId: number, tab: SingleWindowWorkspaceTab) => {
+      handleAnchorProject(projectId);
+      setWorkspaceTab(tab);
+      handleSelectPrimaryView("workspace");
+      setQuickJumpOpen(false);
+    },
+    [handleAnchorProject, setWorkspaceTab, handleSelectPrimaryView],
+  );
 
   const isDraftActive =
     workbench.activeView === "sessions" && workbench.draftProject !== null;
@@ -202,6 +232,13 @@ export function SingleWindowWorkbenchApp(): ReactElement {
           onCreate={workbench.handleCreateProjectConfirmed}
         />
       ) : null}
+
+      <SingleWindowQuickJumpDialog
+        open={quickJumpOpen}
+        onOpenChange={setQuickJumpOpen}
+        projects={workbench.projects}
+        onSelectProjectTab={handleQuickJumpSelect}
+      />
     </div>
   );
 }

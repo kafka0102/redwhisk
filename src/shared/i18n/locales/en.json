@@ -1750,7 +1750,11 @@
     "prsTitle": "Pull Requests",
     "workspaceTabCode": "Code",
     "workspaceTabBranches": "Branches",
-    "workspaceTabTerminals": "Terminals"
+    "workspaceTabTerminals": "Terminals",
+    "quickJumpTitle": "Quick jump",
+    "quickJumpEmpty": "No projects",
+    "quickJumpProjectListAriaLabel": "Quick jump project list",
+    "quickJumpActionAriaLabel": "{{projectName}} · {{tab}}"
   },
   "terminalsWorkspace": {
     "projectTerminalsSection": "Project terminals",

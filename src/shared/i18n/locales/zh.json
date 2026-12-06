@@ -1750,7 +1750,11 @@
     "prsTitle": "Pull Requests",
     "workspaceTabCode": "代码",
     "workspaceTabBranches": "分支",
-    "workspaceTabTerminals": "终端"
+    "workspaceTabTerminals": "终端",
+    "quickJumpTitle": "快速跳转",
+    "quickJumpEmpty": "暂无项目",
+    "quickJumpProjectListAriaLabel": "快速跳转项目列表",
+    "quickJumpActionAriaLabel": "{{projectName}} · {{tab}}"
   },
   "terminalsWorkspace": {
     "projectTerminalsSection": "项目终端",
