@@ -14,6 +14,7 @@ ALLOWLIST="${FFS_ALLOWLIST:-$SCRIPT_DIR/frontend-file-size-allowlist.txt}"
 LIMIT_REGULAR=500
 LIMIT_ORCHESTRATION=800
 LIMIT_HARD=1000
+NEAR_LIMIT_MARGIN=20
 
 # 相对仓库根的路径（用于显示与通配判定）
 relpath() {
@@ -136,7 +137,13 @@ report_file() {
       VIOL=$((VIOL+1))
       return 0
     fi
-    printf '  [allowlisted] %s (%s lines ≤ 登记 %s，存量待拆分)\n' "$rel" "$lines" "$registered"
+    local remaining=$((registered - lines))
+    if (( remaining <= NEAR_LIMIT_MARGIN )); then
+      printf '  [allowlisted][near-limit] %s (%s lines ≤ 登记 %s，距棘轮仅剩 %s 行，下次改动前建议拆分)\n' \
+        "$rel" "$lines" "$registered" "$remaining"
+    else
+      printf '  [allowlisted] %s (%s lines ≤ 登记 %s，存量待拆分)\n' "$rel" "$lines" "$registered"
+    fi
     return 0
   fi
   cls="$(classify "$f")"
@@ -148,6 +155,13 @@ report_file() {
       printf '  [VIOLATION] %s: %s lines > 阈值 %s\n' "$rel" "$lines" "$thr"
     fi
     VIOL=$((VIOL+1))
+  else
+    thr="$(threshold_for "$rel")"
+    local remaining=$((thr - lines))
+    if (( remaining <= NEAR_LIMIT_MARGIN )); then
+      printf '  [near-limit] %s (%s/%s lines，距阈值仅剩 %s 行，建议提前拆分)\n' \
+        "$rel" "$lines" "$thr" "$remaining"
+    fi
   fi
 }
 

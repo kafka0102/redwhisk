@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# 契约测试：check-changed-branch-coverage.sh 参数校验、无测试映射提示及 Vitest 4 text 分支覆盖率输出。
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "${repo_root}"
+
+script="${repo_root}/scripts/check-changed-branch-coverage.sh"
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "${tmp_dir}"' EXIT
+
+fail() {
+  echo "FAIL: $1" >&2
+  exit 1
+}
+
+echo "==> --help 输出用法并退出 0"
+help_out="$(bash "${script}" --help)"
+grep -Fq 'check-changed-branch-coverage.sh' <<<"${help_out}" ||
+  fail "--help 输出缺少脚本名"
+
+echo "==> 有改动生产文件但未匹配到单测时退出 1 并提示 --tests"
+mkdir -p "${tmp_dir}/src/orphan"
+printf 'export const orphan = () => 1;\n' >"${tmp_dir}/src/orphan/no-test-here.ts"
+set +e
+no_test_out="$(CBC_ROOT="${tmp_dir}" bash "${script}" --files src/orphan/no-test-here.ts 2>&1)"
+no_test_rc=$?
+set -e
+[[ "${no_test_rc}" == "1" ]] || fail "无关联单测应退出 1，实际为 ${no_test_rc}：${no_test_out}"
+grep -Fq -- '--tests' <<<"${no_test_out}" ||
+  fail "无关联单测输出应提示 --tests：${no_test_out}"
+
+echo "==> 显式指定 --files 与 --tests 输出 text 分支覆盖率表且不写 coverage/"
+rm -rf "${repo_root}/coverage"
+cov_out="$(
+  bash "${script}" --files src/components/ui/select.tsx --tests src/components/ui/select.test.tsx 2>&1
+)" || fail "--files + --tests 应退出 0，实际失败：${cov_out}"
+grep -Fq 'select.tsx' <<<"${cov_out}" ||
+  fail "覆盖率输出缺少 select.tsx：${cov_out}"
+grep -Fq '% Branch' <<<"${cov_out}" ||
+  fail "覆盖率输出缺少 % Branch 列：${cov_out}"
+grep -Fq 'Uncovered Line #s' <<<"${cov_out}" ||
+  fail "覆盖率输出缺少 Uncovered Line #s 列：${cov_out}"
+if [[ -e "${repo_root}/coverage" ]]; then
+  fail "text reporter 不应产生 coverage/ 目录"
+fi
+
+echo "PASS: 改动文件分支覆盖率自检脚本符合预期"

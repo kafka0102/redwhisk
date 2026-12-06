@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
 
 const MEASUREMENT_TIMEOUT_MS = 20_000;
@@ -23,6 +24,24 @@ interface SingleWindowLayoutMeasurement {
     cardClientWidth: number;
     cardScrollWidth: number;
     innerSidebarWidth: number;
+    workspacePillWidth: number;
+    workspacePillRight: number;
+    workspacePillClientWidth: number;
+    workspacePillScrollWidth: number;
+    workspacePillValueClientWidth: number;
+    workspacePillValueScrollWidth: number;
+    workspaceSelectContentWidth: number;
+    workspaceSelectItemClientWidth: number;
+    workspaceSelectItemScrollWidth: number;
+    workspaceSelectItemTextClientWidth: number;
+    workspaceSelectItemTextScrollWidth: number;
+    workspaceSelectItemTextRight: number;
+    workspaceSelectItemLabelClientWidth: number;
+    workspaceSelectItemLabelScrollWidth: number;
+    workspaceSelectItemLabelRight: number;
+    workspaceSelectItemLabelTextOverflow: string;
+    workspaceSelectItemIndicatorLeft: number;
+    segmentedLeft: number;
   };
   darkStyles: {
     sidebarBackground: string;
@@ -205,7 +224,45 @@ function measureSingleWindowLayout(): SingleWindowLayoutMeasurement {
 <html>
 <head>
 <meta charset="utf-8" />
-<style>${stylesheet()}</style>
+<style>
+@layer utilities {
+  .relative { position: relative; }
+  .absolute { position: absolute; }
+  .right-2 { right: 8px; }
+  .flex { display: flex; }
+  .inline-flex { display: inline-flex; }
+  .block { display: block; }
+  .w-fit { width: fit-content; }
+  .w-full { width: 100%; }
+  .min-w-36 { min-width: 144px; }
+  .min-h-9 { min-height: 36px; }
+  .size-4 { width: 16px; height: 16px; }
+  .flex-1 { flex: 1; }
+  .shrink-0 { flex-shrink: 0; }
+  .min-w-0 { min-width: 0; }
+  .items-center { align-items: center; }
+  .justify-between { justify-content: space-between; }
+  .justify-center { justify-content: center; }
+  .gap-1\\.5 { gap: 6px; }
+  .gap-2 { gap: 8px; }
+  .overflow-x-hidden { overflow-x: hidden; }
+  .overflow-y-auto { overflow-y: auto; }
+  .whitespace-nowrap { white-space: nowrap; }
+  .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .py-2 { padding-block: 8px; }
+  .pr-2 { padding-right: 8px; }
+  .pr-8 { padding-right: 32px; }
+  .pl-1\\.5 { padding-left: 6px; }
+  .pl-2\\.5 { padding-left: 10px; }
+  .text-sm { font-size: 14px; line-height: 20px; }
+  .border { border-width: 1px; border-style: solid; border-color: var(--color-border); }
+  .rounded-md { border-radius: 6px; }
+  .rounded-lg { border-radius: 8px; }
+  .pointer-events-none { pointer-events: none; }
+  .select-none { user-select: none; }
+}
+${stylesheet()}
+</style>
 </head>
 <body>
 <div id="root">
@@ -260,8 +317,30 @@ function measureSingleWindowLayout(): SingleWindowLayoutMeasurement {
       </div>
       <div class="sw-main-content">
         <section class="sw-workspace-shell">
-          <header class="sw-workspace-bar">
-            <button id="ws-pill" type="button" class="sw-workspace-project-select">redwhisk</button>
+          <header
+            class="sw-workspace-bar"
+            style="--sw-workspace-project-select-width: ${DEFAULT_ACTIVITY_SIDEBAR_WIDTH}px;"
+          >
+            <button
+              id="ws-pill"
+              type="button"
+              class="flex w-fit items-center justify-between gap-1.5 rounded-lg border py-2 pr-2 pl-2.5 whitespace-nowrap sw-workspace-project-select"
+            >
+              <span class="inline-flex min-w-0 flex-1 items-center gap-1.5">
+                <span aria-hidden="true" class="sw-project-dot"></span>
+                <span
+                  id="ws-pill-value"
+                  data-slot="select-value"
+                  class="block min-w-0 flex-1 truncate"
+                >very-long-enterprise-workspace-project-repository-name-overflow-check</span>
+              </span>
+              <span aria-hidden="true" style="width:16px;height:16px;flex-shrink:0"></span>
+            </button>
+            <div id="ws-segmented" role="group" class="sw-workspace-segmented">
+              <button type="button" class="sw-workspace-seg-btn is-active">代码</button>
+              <button type="button" class="sw-workspace-seg-btn">分支</button>
+              <button type="button" class="sw-workspace-seg-btn">终端</button>
+            </div>
           </header>
           <div class="sw-workspace-body">
             <section class="code-workspace">
@@ -273,6 +352,45 @@ function measureSingleWindowLayout(): SingleWindowLayoutMeasurement {
         </section>
       </div>
     </main>
+  </div>
+</div>
+<div style="position: fixed; top: 48px; left: 240px;">
+  <div
+    id="ws-select-content"
+    data-slot="select-content"
+    class="relative min-w-36 overflow-x-hidden overflow-y-auto rounded-lg sw-workspace-project-select-content"
+    style="--sw-workspace-project-select-width: ${DEFAULT_ACTIVITY_SIDEBAR_WIDTH}px;"
+  >
+    <div role="listbox">
+      <div
+        id="ws-select-item"
+        data-slot="select-item"
+        role="option"
+        aria-selected="true"
+        class="relative flex min-h-9 w-full items-center gap-1.5 rounded-md py-2 pr-8 pl-1.5 text-sm select-none"
+      >
+        <div
+          id="ws-select-item-text"
+          data-slot="select-item-text"
+          class="flex min-w-0 flex-1 gap-2 whitespace-nowrap"
+        >
+          <span class="inline-flex min-w-0 flex-1 items-center gap-1.5">
+            <span aria-hidden="true" class="sw-project-dot"></span>
+            <span
+              id="ws-select-item-label"
+              class="truncate"
+            >very-long-enterprise-workspace-project-repository-name-overflow-check</span>
+          </span>
+        </div>
+        <span
+          id="ws-select-item-indicator"
+          aria-hidden="true"
+          class="pointer-events-none absolute right-2 flex size-4 items-center justify-center"
+        >
+          <svg class="pointer-events-none size-4" viewBox="0 0 24 24" aria-hidden="true"></svg>
+        </span>
+      </div>
+    </div>
   </div>
 </div>
 <pre id="out" style="display:none"></pre>
@@ -290,6 +408,18 @@ const innerSb = document.getElementById("inner-sb");
 const expandAnchor = document.getElementById("expand-anchor");
 const expandBtn = document.getElementById("expand-btn");
 const wsPill = document.getElementById("ws-pill");
+const wsPillValue = document.getElementById("ws-pill-value");
+const wsSelectContent = document.getElementById("ws-select-content");
+const wsSelectItem = document.getElementById("ws-select-item");
+const wsSelectItemText = document.getElementById("ws-select-item-text");
+const wsSelectItemLabel = document.getElementById("ws-select-item-label");
+const wsSelectItemIndicator = document.getElementById("ws-select-item-indicator");
+const wsSegmented = document.getElementById("ws-segmented");
+const wsPillRect = wsPill.getBoundingClientRect();
+const wsSelectContentRect = wsSelectContent.getBoundingClientRect();
+const wsSelectItemTextRect = wsSelectItemText.getBoundingClientRect();
+const wsSelectItemLabelRect = wsSelectItemLabel.getBoundingClientRect();
+const wsSelectItemIndicatorRect = wsSelectItemIndicator.getBoundingClientRect();
 
 const expanded = {
   sidebarWidth: Math.round(sb.getBoundingClientRect().width),
@@ -299,6 +429,24 @@ const expanded = {
   cardClientWidth: card.clientWidth,
   cardScrollWidth: card.scrollWidth,
   innerSidebarWidth: Math.round(innerSb.getBoundingClientRect().width),
+  workspacePillWidth: Math.round(wsPillRect.width),
+  workspacePillRight: Math.round(wsPillRect.right),
+  workspacePillClientWidth: wsPill.clientWidth,
+  workspacePillScrollWidth: wsPill.scrollWidth,
+  workspacePillValueClientWidth: wsPillValue.clientWidth,
+  workspacePillValueScrollWidth: wsPillValue.scrollWidth,
+  workspaceSelectContentWidth: Math.round(wsSelectContentRect.width),
+  workspaceSelectItemClientWidth: wsSelectItem.clientWidth,
+  workspaceSelectItemScrollWidth: wsSelectItem.scrollWidth,
+  workspaceSelectItemTextClientWidth: wsSelectItemText.clientWidth,
+  workspaceSelectItemTextScrollWidth: wsSelectItemText.scrollWidth,
+  workspaceSelectItemTextRight: wsSelectItemTextRect.right,
+  workspaceSelectItemLabelClientWidth: wsSelectItemLabel.clientWidth,
+  workspaceSelectItemLabelScrollWidth: wsSelectItemLabel.scrollWidth,
+  workspaceSelectItemLabelRight: wsSelectItemLabelRect.right,
+  workspaceSelectItemLabelTextOverflow: getComputedStyle(wsSelectItemLabel).textOverflow,
+  workspaceSelectItemIndicatorLeft: wsSelectItemIndicatorRect.left,
+  segmentedLeft: Math.round(wsSegmented.getBoundingClientRect().left),
 };
 
 document.documentElement.setAttribute("data-theme", "dark");
@@ -763,6 +911,40 @@ describe("single-window browser layout geometry", () => {
 
       expect(measured.expanded.sidebarWidth).toBe(230);
       expect(measured.expanded.innerSidebarWidth).toBe(230);
+      expect(measured.expanded.workspacePillWidth).toBe(230);
+      expect(measured.expanded.workspacePillWidth).toBe(
+        measured.expanded.innerSidebarWidth,
+      );
+      expect(measured.expanded.workspacePillScrollWidth).toBeLessThanOrEqual(
+        measured.expanded.workspacePillClientWidth,
+      );
+      expect(measured.expanded.workspacePillValueScrollWidth).toBeGreaterThan(
+        measured.expanded.workspacePillValueClientWidth,
+      );
+      expect(measured.expanded.workspaceSelectContentWidth).toBe(230);
+      expect(
+        measured.expanded.workspaceSelectItemScrollWidth,
+      ).toBeLessThanOrEqual(measured.expanded.workspaceSelectItemClientWidth);
+      expect(
+        measured.expanded.workspaceSelectItemTextScrollWidth,
+      ).toBeLessThanOrEqual(
+        measured.expanded.workspaceSelectItemTextClientWidth,
+      );
+      expect(
+        measured.expanded.workspaceSelectItemLabelScrollWidth,
+      ).toBeGreaterThan(measured.expanded.workspaceSelectItemLabelClientWidth);
+      expect(measured.expanded.workspaceSelectItemLabelTextOverflow).toBe(
+        "ellipsis",
+      );
+      expect(
+        measured.expanded.workspaceSelectItemTextRight,
+      ).toBeLessThanOrEqual(measured.expanded.workspaceSelectItemIndicatorLeft);
+      expect(
+        measured.expanded.workspaceSelectItemLabelRight,
+      ).toBeLessThanOrEqual(measured.expanded.workspaceSelectItemIndicatorLeft);
+      expect(measured.expanded.segmentedLeft).toBe(
+        measured.expanded.workspacePillRight + 12,
+      );
       expect(measured.expanded.collapseBtnLeft).toBeGreaterThanOrEqual(78);
       expect(measured.expanded.projectTriggerTop).toBeGreaterThanOrEqual(36);
       expect(measured.expanded.cardScrollWidth).toBeLessThanOrEqual(

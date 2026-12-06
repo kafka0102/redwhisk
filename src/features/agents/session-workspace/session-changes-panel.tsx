@@ -20,6 +20,8 @@ interface SessionChangesPanelProps {
   isLoading: boolean;
   isUncommittedExpanded: boolean;
   isCommittedExpanded: boolean;
+  expandedCommitHashes?: ReadonlySet<string>;
+  onToggleCommit?: (hash: string) => void;
   onToggleUncommittedExpanded: () => void;
   onToggleCommittedExpanded: () => void;
   onOpenChangedFile: (file: WorkspaceChangedFile) => void;
@@ -51,6 +53,8 @@ export function SessionChangesPanel({
   isLoading,
   isUncommittedExpanded,
   isCommittedExpanded,
+  expandedCommitHashes,
+  onToggleCommit,
   onToggleUncommittedExpanded,
   onToggleCommittedExpanded,
   onOpenChangedFile,
@@ -78,6 +82,8 @@ export function SessionChangesPanel({
       isWorktree={isWorktree}
       baseBranch={baseBranch}
       isCommittedExpanded={isCommittedExpanded}
+      expandedCommitHashes={expandedCommitHashes}
+      onToggleCommit={onToggleCommit}
       onToggleCommittedExpanded={onToggleCommittedExpanded}
       onOpenCommittedChangedFile={onOpenCommittedChangedFile}
       onOpenCommitChanges={onOpenCommitChanges}

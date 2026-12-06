@@ -74,6 +74,11 @@ vi.mock("../session-pane/session-workspace-pane", () => ({
       issueStatus?: NonNullable<AgentSessionListItem["issueStatus"]> | null;
       sessionStatus?: AgentSessionListItem["status"];
       activeWorkspaceTab?: string;
+      changeTab?: {
+        mode: "file" | "multi";
+        filePath?: string;
+        commitHash?: string | null;
+      } | null;
       openSubagentIds?: string[];
     };
     onCreateTerminalTab: (sessionId: number) => void;
@@ -104,6 +109,11 @@ vi.mock("../session-pane/session-workspace-pane", () => ({
         data-current={String(isCurrent)}
         data-single-row-topbar={String(Boolean(singleRowTopbar))}
         data-active-workspace-tab={workspace.activeWorkspaceTab ?? "session"}
+        data-change-file-path={
+          workspace.changeTab?.mode === "file"
+            ? workspace.changeTab.filePath
+            : ""
+        }
         data-open-subagent-ids={(workspace.openSubagentIds ?? []).join(",")}
         hidden={!isCurrent}
         onMouseDown={() => onAcknowledgeSessionAttention(workspace.sessionId)}
@@ -175,28 +185,57 @@ vi.mock("../session-side-panel/session-side-panel", () => ({
   SessionSidePanel: ({
     activeTab,
     activeSubagentId,
+    expandedCommitHashes,
+    fileTreeOpenFolders,
     projectId,
     session,
     subagents = [],
     onActiveTabChange,
+    onFileTreeOpenFoldersChange,
+    onOpenChangedFile,
     onOpenIssue,
     onOpenSubagentTab,
+    onToggleCommit,
   }: {
     activeTab: "issue" | "changes" | "files" | "subagent";
     activeSubagentId?: string | null;
+    expandedCommitHashes?: ReadonlySet<string>;
+    fileTreeOpenFolders?: Record<string, boolean>;
     projectId: number;
     session: AgentSessionListItem | null;
     subagents?: Array<{ subagentId: string }>;
     onActiveTabChange: (
       tab: "issue" | "changes" | "files" | "subagent",
     ) => void;
+    onFileTreeOpenFoldersChange?: (
+      openFolders: Record<string, boolean>,
+    ) => void;
+    onOpenChangedFile?: (file: {
+      fileName: string;
+      filePath: string;
+      oldPath: string | null;
+      kind: "modified";
+      status: string;
+      additions: number;
+      deletions: number;
+      isBinary: boolean;
+      contentHash: string;
+      metadataSignature: string;
+    }) => void;
     onOpenIssue: (issueId: number) => void;
     onOpenSubagentTab?: (subagentId: string) => void;
+    onToggleCommit?: (hash: string) => void;
   }) => (
     <aside
       data-testid="mock-session-side-panel"
       data-active-tab={activeTab}
       data-active-subagent-id={activeSubagentId ?? ""}
+      data-expanded-commit-hashes={[...(expandedCommitHashes ?? [])].join(",")}
+      data-file-tree-open-folders={JSON.stringify(fileTreeOpenFolders ?? {})}
+      data-has-on-toggle-commit={String(typeof onToggleCommit === "function")}
+      data-has-on-file-tree-open-folders-change={String(
+        typeof onFileTreeOpenFoldersChange === "function",
+      )}
       data-project-id={String(projectId)}
       data-session-id={String(session?.sessionId ?? "")}
       data-subagents-count={String(subagents.length)}
@@ -210,6 +249,34 @@ vi.mock("../session-side-panel/session-side-panel", () => ({
       </button>
       <button type="button" onClick={() => onOpenSubagentTab?.("sub-1")}>
         side-panel-open-subagent
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          onOpenChangedFile?.({
+            fileName: "app.ts",
+            filePath: "src/app.ts",
+            oldPath: null,
+            kind: "modified",
+            status: "M",
+            additions: 1,
+            deletions: 0,
+            isBinary: false,
+            contentHash: "hash-1",
+            metadataSignature: "sig-1",
+          })
+        }
+      >
+        side-panel-open-changed-file
+      </button>
+      <button type="button" onClick={() => onToggleCommit?.("commit-123")}>
+        side-panel-toggle-commit
+      </button>
+      <button
+        type="button"
+        onClick={() => onFileTreeOpenFoldersChange?.({ src: true })}
+      >
+        side-panel-open-tree-folder
       </button>
       {session?.issueId != null ? (
         <button type="button" onClick={() => onOpenIssue(session.issueId!)}>
@@ -1036,5 +1103,117 @@ describe("SingleWindowSessionsPane", () => {
     expect(
       screen.getByRole("button", { name: "打开会话侧边栏" }),
     ).toBeInTheDocument();
+  });
+
+  it("openChange 立即驱动 sessionWorkspaces 更新，且跨 isActivityVisible 切页保持 changeTab 与侧栏展开态", async () => {
+    const user = userEvent.setup();
+    workspaceCommandMocks.readProjectWorktreeDiff.mockResolvedValue({
+      filePath: "src/app.ts",
+      oldPath: null,
+      kind: "modified",
+      language: "typescript",
+      originalContent: "const a = 1;",
+      modifiedContent: "const a = 2;",
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      originalPreviewBytesBase64: "",
+      modifiedPreviewBytesBase64: "",
+    });
+    const sessionA = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      issueId: null,
+      issueStatus: null,
+      status: "running",
+      title: "Alpha",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([sessionA]);
+
+    const { rerender } = render(
+      <ControlledPaneHarness
+        initialSessions={[sessionA]}
+        initialSelectedSessionId={101}
+        isActivityVisible={true}
+        refreshSessions={refreshSessions}
+      />,
+    );
+
+    const pane = screen.getByTestId("mock-workspace-pane-101");
+    expect(pane).toHaveAttribute("data-active-workspace-tab", "session");
+    expect(pane).toHaveAttribute("data-change-file-path", "");
+
+    // 打开侧栏并验证 4 个展开态 props 透传
+    await user.click(screen.getByRole("button", { name: "打开会话侧边栏" }));
+    const sidePanel = screen.getByTestId("mock-session-side-panel");
+    expect(sidePanel).toHaveAttribute("data-has-on-toggle-commit", "true");
+    expect(sidePanel).toHaveAttribute(
+      "data-has-on-file-tree-open-folders-change",
+      "true",
+    );
+    expect(sidePanel).toHaveAttribute("data-expanded-commit-hashes", "");
+    expect(sidePanel).toHaveAttribute("data-file-tree-open-folders", "{}");
+
+    // 触发 openChange 与侧栏提交/目录展开，不依赖外部重渲染立即反映在 sessionWorkspaces 与侧栏 props
+    await user.click(
+      screen.getByRole("button", { name: "side-panel-open-changed-file" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "side-panel-toggle-commit" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "side-panel-open-tree-folder" }),
+    );
+
+    await waitFor(() => {
+      expect(pane).toHaveAttribute("data-active-workspace-tab", "changes");
+      expect(pane).toHaveAttribute("data-change-file-path", "src/app.ts");
+    });
+    expect(sidePanel).toHaveAttribute(
+      "data-expanded-commit-hashes",
+      "commit-123",
+    );
+    expect(sidePanel).toHaveAttribute(
+      "data-file-tree-open-folders",
+      '{"src":true}',
+    );
+
+    // 切走主视图（isActivityVisible=false）再切回（isActivityVisible=true）
+    rerender(
+      <ControlledPaneHarness
+        initialSessions={[sessionA]}
+        initialSelectedSessionId={101}
+        isActivityVisible={false}
+        refreshSessions={refreshSessions}
+      />,
+    );
+    expect(pane).toHaveAttribute("hidden");
+
+    rerender(
+      <ControlledPaneHarness
+        initialSessions={[sessionA]}
+        initialSelectedSessionId={101}
+        isActivityVisible={true}
+        refreshSessions={refreshSessions}
+      />,
+    );
+
+    const restoredPane = screen.getByTestId("mock-workspace-pane-101");
+    expect(restoredPane).not.toHaveAttribute("hidden");
+    expect(restoredPane).toHaveAttribute(
+      "data-active-workspace-tab",
+      "changes",
+    );
+    expect(restoredPane).toHaveAttribute("data-change-file-path", "src/app.ts");
+
+    const restoredSidePanel = screen.getByTestId("mock-session-side-panel");
+    expect(restoredSidePanel).toHaveAttribute(
+      "data-expanded-commit-hashes",
+      "commit-123",
+    );
+    expect(restoredSidePanel).toHaveAttribute(
+      "data-file-tree-open-folders",
+      '{"src":true}',
+    );
   });
 });

@@ -227,6 +227,8 @@ const defaultWorkspaceCache = (): SessionWorkspaceCache => ({
   // Tab / 关闭侧栏即停止轮询。
   committedChangesExpanded: true,
   uncommittedChangesExpanded: true,
+  expandedCommitHashes: new Set(),
+  fileTreeOpenFolders: {},
   commitHistory: [],
   isCommitFromWorktree: false,
   baseBranch: null,
@@ -270,7 +272,7 @@ export function useSessionWorkspaceCache({
   // 跨 Activity 卸载复用同一份 module-level Map：切走 Issues/Code 再回来时
   // 保留已打开的 file / change tab，而不是随着 hook 实例销毁丢失。
   const cacheBySessionRef = useRef(sessionWorkspaceCacheBySessionId);
-  const [, setCacheVersion] = useState(0);
+  const [cacheVersion, setCacheVersion] = useState(0);
 
   const currentCache =
     sessionId == null
@@ -1245,6 +1247,32 @@ export function useSessionWorkspaceCache({
     }));
   }, [updateCurrentCache]);
 
+  const toggleCommitExpanded = useCallback(
+    (hash: string) => {
+      updateCurrentCache((cache) => {
+        const next = new Set(cache.expandedCommitHashes);
+        if (!next.delete(hash)) next.add(hash);
+        return { ...cache, expandedCommitHashes: next };
+      });
+    },
+    [updateCurrentCache],
+  );
+
+  const setFileTreeOpenFolders = useCallback(
+    (openFolders: Record<string, boolean>) => {
+      updateCurrentCache((cache) => {
+        const prev = cache.fileTreeOpenFolders;
+        const keys = Object.keys(openFolders);
+        return prev === openFolders ||
+          (keys.length === Object.keys(prev).length &&
+            keys.every((k) => prev[k] === openFolders[k]))
+          ? cache
+          : { ...cache, fileTreeOpenFolders: openFolders };
+      });
+    },
+    [updateCurrentCache],
+  );
+
   const fileTreeDecorations = useMemo(
     () => buildFileTreeDecorations(currentCache.changes),
     [currentCache.changes],
@@ -1252,6 +1280,7 @@ export function useSessionWorkspaceCache({
 
   return {
     activeWorkspaceTab: currentCache.activeWorkspaceTab,
+    cacheVersion,
     changeTab: currentCache.changeTab,
     changes: currentCache.changes,
     changedFileKinds: fileTreeDecorations.fileKinds,
@@ -1260,6 +1289,7 @@ export function useSessionWorkspaceCache({
     closeWorkspaceTab,
     closeWorkspaceTabForSession,
     committedChangesExpanded: currentCache.committedChangesExpanded,
+    expandedCommitHashes: currentCache.expandedCommitHashes,
     commitHistory: currentCache.commitHistory,
     isCommitFromWorktree: currentCache.isCommitFromWorktree,
     baseBranch: currentCache.baseBranch,
@@ -1271,6 +1301,7 @@ export function useSessionWorkspaceCache({
     fileTab: currentCache.fileTab,
     fileTree: currentCache.fileTree,
     fileTreeErrorMessage: currentCache.fileTreeErrorMessage,
+    fileTreeOpenFolders: currentCache.fileTreeOpenFolders,
     loadDirectory,
     getWorkspaceTabState,
     isChangesLoading: currentCache.isChangesLoading,
@@ -1288,9 +1319,11 @@ export function useSessionWorkspaceCache({
     refreshChanges,
     selectWorkspaceTab,
     selectWorkspaceTabForSession,
+    setFileTreeOpenFolders,
     setSidePanelTab,
     setSidePanelTabForSession,
     sidePanelTab: currentCache.sidePanelTab,
+    toggleCommitExpanded,
     toggleCommittedChangesExpanded,
     toggleUncommittedChangesExpanded,
     uncommittedChangesExpanded: currentCache.uncommittedChangesExpanded,

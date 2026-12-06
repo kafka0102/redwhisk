@@ -3788,3 +3788,224 @@ describe("useSessionWorkspaceCache resolveProjectIdForSession", () => {
     expect(result.current.activeWorkspaceTab).toBe("session");
   });
 });
+
+describe("useSessionWorkspaceCache side panel expansion state and cacheVersion", () => {
+  beforeEach(() => {
+    getProjectWorktreeChangesMock.mockReset();
+    getProjectWorktreeChangesMock.mockResolvedValue({
+      signature: "changes-empty",
+      files: [],
+    });
+    getProjectWorktreeCommitHistoryMock.mockReset();
+    getProjectWorktreeCommitHistoryMock.mockResolvedValue({
+      signature: "commits-empty",
+      commits: [],
+      isWorktree: false,
+      hasMore: false,
+    });
+  });
+
+  it("persists expandedCommitHashes and fileTreeOpenFolders per session across remounts and clears via clearSessionWorkspaceCache", () => {
+    const firstMount = renderHook(
+      ({ sessionId }: { sessionId: number }) =>
+        useSessionWorkspaceCache({
+          projectId: 1,
+          sessionId,
+          isSidePanelOpen: false,
+        }),
+      { initialProps: { sessionId: 101 }, wrapper },
+    );
+
+    expect([...firstMount.result.current.expandedCommitHashes]).toEqual([]);
+    expect(firstMount.result.current.fileTreeOpenFolders).toEqual({});
+    const initialVersion = firstMount.result.current.cacheVersion;
+
+    act(() => {
+      firstMount.result.current.toggleCommitExpanded("commit-a");
+      firstMount.result.current.toggleCommitExpanded("commit-b");
+    });
+    expect([...firstMount.result.current.expandedCommitHashes]).toEqual([
+      "commit-a",
+      "commit-b",
+    ]);
+    const versionAfterExpand = firstMount.result.current.cacheVersion;
+    expect(versionAfterExpand).toBeGreaterThan(initialVersion);
+
+    act(() => {
+      firstMount.result.current.toggleCommitExpanded("commit-a");
+      firstMount.result.current.setFileTreeOpenFolders({
+        src: true,
+        "src/features": true,
+      });
+    });
+    expect([...firstMount.result.current.expandedCommitHashes]).toEqual([
+      "commit-b",
+    ]);
+    expect(firstMount.result.current.fileTreeOpenFolders).toEqual({
+      src: true,
+      "src/features": true,
+    });
+    const versionAfterFolders = firstMount.result.current.cacheVersion;
+    expect(versionAfterFolders).toBeGreaterThan(versionAfterExpand);
+
+    // 传入与当前等价的 openFolders 对象（新引用但同键同值）不无谓递增 cacheVersion
+    act(() => {
+      firstMount.result.current.setFileTreeOpenFolders({
+        src: true,
+        "src/features": true,
+      });
+    });
+    expect(firstMount.result.current.cacheVersion).toBe(versionAfterFolders);
+
+    // 同键数量但值不同或键名不同时，必须更新并递增 cacheVersion
+    act(() => {
+      firstMount.result.current.setFileTreeOpenFolders({
+        src: true,
+        "src/features": false,
+      });
+    });
+    const versionAfterCollapseFolder = firstMount.result.current.cacheVersion;
+    expect(versionAfterCollapseFolder).toBeGreaterThan(versionAfterFolders);
+    expect(firstMount.result.current.fileTreeOpenFolders).toEqual({
+      src: true,
+      "src/features": false,
+    });
+
+    act(() => {
+      firstMount.result.current.setFileTreeOpenFolders({
+        src: true,
+        docs: true,
+      });
+    });
+    expect(firstMount.result.current.cacheVersion).toBeGreaterThan(
+      versionAfterCollapseFolder,
+    );
+    expect(firstMount.result.current.fileTreeOpenFolders).toEqual({
+      src: true,
+      docs: true,
+    });
+
+    // 恢复回预期展开映射供后续重挂载验证
+    act(() => {
+      firstMount.result.current.setFileTreeOpenFolders({
+        src: true,
+        "src/features": true,
+      });
+    });
+
+    // 切换到 session 202 拥有独立展开态
+    firstMount.rerender({ sessionId: 202 });
+    expect([...firstMount.result.current.expandedCommitHashes]).toEqual([]);
+    expect(firstMount.result.current.fileTreeOpenFolders).toEqual({});
+    act(() => {
+      firstMount.result.current.toggleCommitExpanded("commit-other");
+      firstMount.result.current.setFileTreeOpenFolders({ docs: true });
+    });
+
+    // 卸载后重挂载回到 session 101，展开态完整保留
+    firstMount.unmount();
+    const secondMount = renderHook(
+      ({ sessionId }: { sessionId: number }) =>
+        useSessionWorkspaceCache({
+          projectId: 1,
+          sessionId,
+          isSidePanelOpen: false,
+        }),
+      { initialProps: { sessionId: 101 }, wrapper },
+    );
+    expect([...secondMount.result.current.expandedCommitHashes]).toEqual([
+      "commit-b",
+    ]);
+    expect(secondMount.result.current.fileTreeOpenFolders).toEqual({
+      src: true,
+      "src/features": true,
+    });
+
+    // 删除 session 101 调用 clearSessionWorkspaceCache 后清理干净，不影响 session 202
+    act(() => {
+      clearSessionWorkspaceCache(101);
+    });
+    secondMount.unmount();
+
+    const thirdMount = renderHook(
+      ({ sessionId }: { sessionId: number }) =>
+        useSessionWorkspaceCache({
+          projectId: 1,
+          sessionId,
+          isSidePanelOpen: false,
+        }),
+      { initialProps: { sessionId: 101 }, wrapper },
+    );
+    expect([...thirdMount.result.current.expandedCommitHashes]).toEqual([]);
+    expect(thirdMount.result.current.fileTreeOpenFolders).toEqual({});
+
+    thirdMount.rerender({ sessionId: 202 });
+    expect([...thirdMount.result.current.expandedCommitHashes]).toEqual([
+      "commit-other",
+    ]);
+    expect(thirdMount.result.current.fileTreeOpenFolders).toEqual({
+      docs: true,
+    });
+  });
+
+  it("increments cacheVersion on workspace cache mutations", () => {
+    const { result } = renderHook(
+      () =>
+        useSessionWorkspaceCache({
+          projectId: 1,
+          sessionId: 101,
+          isSidePanelOpen: false,
+        }),
+      { wrapper },
+    );
+
+    const v0 = result.current.cacheVersion;
+    act(() => {
+      result.current.setSidePanelTab("files");
+    });
+    const v1 = result.current.cacheVersion;
+    expect(v1).toBeGreaterThan(v0);
+
+    act(() => {
+      result.current.selectWorkspaceTab("changes");
+    });
+    const v2 = result.current.cacheVersion;
+    expect(v2).toBeGreaterThan(v1);
+
+    act(() => {
+      result.current.toggleCommittedChangesExpanded();
+    });
+    expect(result.current.cacheVersion).toBeGreaterThan(v2);
+  });
+
+  it("updates fileTreeOpenFolders and increments cacheVersion when open folder keys shrink to a matching subset", () => {
+    const { result } = renderHook(
+      () =>
+        useSessionWorkspaceCache({
+          projectId: 1,
+          sessionId: 101,
+          isSidePanelOpen: false,
+        }),
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.setFileTreeOpenFolders({
+        src: true,
+        "src/features": true,
+      });
+    });
+    expect(result.current.fileTreeOpenFolders).toEqual({
+      src: true,
+      "src/features": true,
+    });
+    const versionBeforeShrink = result.current.cacheVersion;
+
+    act(() => {
+      result.current.setFileTreeOpenFolders({ src: true });
+    });
+
+    expect(result.current.fileTreeOpenFolders).toEqual({ src: true });
+    expect(result.current.cacheVersion).toBeGreaterThan(versionBeforeShrink);
+  });
+});

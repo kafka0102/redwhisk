@@ -26,3 +26,4 @@ graphify-out/
 *.sln
 *.sw?
 .scratch/
+coverage/

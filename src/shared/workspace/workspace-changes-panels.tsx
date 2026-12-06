@@ -62,12 +62,17 @@ interface WorkspaceChangesPanelsProps {
   isProjectRoot?: boolean;
   /** 点击「同步更改」；缺省不展示按钮。 */
   onSyncChanges?: () => void;
+  /** 受控：已展开提交 hash 集合；省略时由组件内部自管。 */
+  expandedCommitHashes?: ReadonlySet<string>;
+  /** 受控：切换提交展开态回调；省略时更新组件内部 state。 */
+  onToggleCommit?: (hash: string) => void;
 }
 
 /**
  * 「未提交 + 已提交」两折叠面板共享布局。代码工作区与 Agent 会话变更面板共用，
  * 保证两侧渲染一致。面板级展开态（未提交 / 已提交）走 props，由各消费方父层持有
- * （默认值因消费方而异）；per-commit 时间轴展开态由本组件内部自管。
+ * （默认值因消费方而异）；per-commit 时间轴展开态默认由本组件内部自管，传入
+ * `expandedCommitHashes` / `onToggleCommit` 时按受控模式委托给父层。
  *
  * 外层 `.code-workspace__changes-view` 滚动到距底约 80px 且已提交展开时触发
  * load-more；首屏不足一屏时在内容变化后自动连拉。
@@ -100,12 +105,15 @@ export function WorkspaceChangesPanels({
   branchSync = null,
   isProjectRoot = false,
   onSyncChanges,
+  expandedCommitHashes: controlledExpandedCommitHashes,
+  onToggleCommit: controlledOnToggleCommit,
 }: WorkspaceChangesPanelsProps) {
   const { messages, t } = useI18n();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
-  const [expandedCommitHashes, setExpandedCommitHashes] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const [internalExpandedCommitHashes, setInternalExpandedCommitHashes] =
+    useState<Set<string>>(() => new Set());
+  const expandedCommitHashes =
+    controlledExpandedCommitHashes ?? internalExpandedCommitHashes;
   const githubRemote = useWorkspaceGithubRemote(workspaceInput);
 
   const showSyncChanges = shouldShowSyncChangesButton({
@@ -129,17 +137,24 @@ export function WorkspaceChangesPanels({
     });
   }, [branchSync, showSyncChanges, t]);
 
-  const handleToggleCommit = useCallback((hash: string) => {
-    setExpandedCommitHashes((current) => {
-      const next = new Set(current);
-      if (next.has(hash)) {
-        next.delete(hash);
-      } else {
-        next.add(hash);
+  const handleToggleCommit = useCallback(
+    (hash: string) => {
+      if (controlledOnToggleCommit) {
+        controlledOnToggleCommit(hash);
+        return;
       }
-      return next;
-    });
-  }, []);
+      setInternalExpandedCommitHashes((current) => {
+        const next = new Set(current);
+        if (next.has(hash)) {
+          next.delete(hash);
+        } else {
+          next.add(hash);
+        }
+        return next;
+      });
+    },
+    [controlledOnToggleCommit],
+  );
 
   const canLoadMoreCommitHistory = useCallback(() => {
     if (!onLoadMoreCommitHistory) return false;

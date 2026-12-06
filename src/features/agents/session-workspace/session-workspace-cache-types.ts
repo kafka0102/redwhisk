@@ -20,6 +20,8 @@ export interface SessionWorkspaceCache {
   changesRequestSequence: number;
   committedChangesExpanded: boolean;
   uncommittedChangesExpanded: boolean;
+  expandedCommitHashes: ReadonlySet<string>;
+  fileTreeOpenFolders: Record<string, boolean>;
   commitHistory: WorkspaceCommitRecord[];
   isCommitFromWorktree: boolean;
   // worktree 场景下解析出的分叉基分支名；非 worktree / 主分支 / 解析失败时为 null。

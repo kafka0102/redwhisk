@@ -98,6 +98,9 @@ jobs:
       - name: 前端 i18n 未使用新增键门禁
         run: node scripts/check-unused-i18n-keys.mjs --from "${{ github.event.pull_request.base.sha }}"
 
+      - name: 前端新增未使用导出门禁
+        run: node scripts/check-unused-exports.mjs --from "${{ github.event.pull_request.base.sha }}"
+
       - name: 文档相对链接检查
         run: node scripts/check-doc-links.mjs
 
@@ -120,6 +123,8 @@ jobs:
           bash scripts/tests/frontend-suppressions-gate.test.sh
           bash scripts/tests/frontend-gates-wrapper.test.sh
           bash scripts/tests/unused-i18n-keys-gate.test.sh
+          bash scripts/tests/unused-exports-gate.test.sh
+          bash scripts/tests/changed-branch-coverage.test.sh
 
   # tag 触发：构建 Universal Mac 包并创建 draft Release
   release-macos:

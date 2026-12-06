@@ -6,9 +6,9 @@
 
 ## 先核对已有门禁
 
-Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据：命令、结果、`HEAD` 与 `git status --short`。证据完整且覆盖本票 diff 时，**直接信任并复用**该门禁结果，把审查轮次集中在 diff、直接调用方与判断类条款上，不再重复跑 `eslint`、`typecheck`、`pnpm test` 或 `scripts/check-*` 静态脚本。
-
-**仅当门禁证据缺失或 tree state 发生变化时**，才按项目门禁补跑对应检查：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`。这条和 pre-commit 的 `bash scripts/check-rustfmt.sh --cached` 是同一个脚本。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁，其中包含 `check-rustfmt.sh --from`。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。任一失败，Standards 不通过。格式化 `mod.rs` 时带上 `skip_children=true`，避免改写子模块。
+- Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据（命令、结果、`HEAD` 与 `git status --short`）。证据完整且覆盖本票 diff、且 `HEAD` 与工作区状态一致时，**直接信任并复用**该门禁结果，把审查轮次集中在 diff、直接调用方与判断类条款上，不再重复跑 `pnpm lint`、`pnpm typecheck`、`prettier --check`、`scripts/check-*` 或全量 `pnpm test`，也不另选测试命令。
+- 禁止通读 `scripts/check-*.{sh,mjs}` 源码（除非本票改动了门禁脚本本身）；只需确认选项时跑 `--help`。
+- **仅当门禁证据缺失或 tree state（`HEAD` / `git status --short`）发生变化时**，才按项目门禁补跑对应检查：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`。这条和 pre-commit 的 `bash scripts/check-rustfmt.sh --cached` 是同一个脚本。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁，其中包含 `check-rustfmt.sh --from`。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。任一失败，Standards 不通过。格式化 `mod.rs` 时带上 `skip_children=true`，避免改写子模块。
 
 若审查运行在不可写 `node_modules/` 的只读沙盒中，禁止直接执行 `vitest`（启动会尝试写入 `node_modules/.vite-temp/` 并报 `EPERM`）；缺失门禁证据时仅跑只读静态、格式与契约检查。
 
@@ -45,6 +45,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 - 含 Markdown 正文的容器使用直系子选择器（如 `.panel > h3`、`__header > h3`）限定面板自有元素，避免后代选择器覆盖正文内标题或段落字号。
 - Markdown 正文容器（如 `.agents-message__markdown`）内的子组件渲染弹窗/浮层时，应优先通过 Portal 挂出容器或用高于正文后代标签规则的选择器特异度隔离，避免正文 `h3`/`p`/`ul` 规则覆盖弹窗排版。
 - `display: grid` / `flex` 内嵌 Markdown、`<pre>` 或长文本区域须确认收缩链具有 `min-width: 0`，并在对应 `*.browser.test.tsx` 中放入超长 `<pre>` 验证局部横向滚动且不撑破卡片。
+- Base UI Portal 浮层（如 `SelectContent` / `Popover` / `Dialog`）挂载在 `document.body`，不得依赖触发器祖先上的局部 CSS 变量；涉及弹层宽度或长文本省略的 `*.browser.test.tsx` 须实际打开弹层测量真实尺寸与截断。
 
 ## 阅读边界
 

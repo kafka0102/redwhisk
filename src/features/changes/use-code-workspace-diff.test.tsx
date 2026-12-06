@@ -10,6 +10,7 @@ import {
   type WorkspaceDiffContent,
   readProjectWorktreeDiff,
 } from "../../shared/workspace/workspace-commands";
+import { resetChangesWorkspaceCacheForTests } from "./changes-workspace-cache";
 import { useCodeWorkspaceDiff } from "./use-code-workspace-diff";
 
 vi.mock("../../shared/workspace/workspace-commands", () => ({
@@ -53,15 +54,36 @@ const diffContent: WorkspaceDiffContent = {
   modifiedPreviewBytesBase64: "",
 };
 
-function renderDiffHook(workspacePath: string | null = "/tmp/repo") {
+function renderDiffHook(
+  workspacePath: string | null = "/tmp/repo",
+  projectId = 1,
+) {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <I18nProvider initialLocale="en">{children}</I18nProvider>
   );
-  return renderHook(() => useCodeWorkspaceDiff(1, workspacePath), { wrapper });
+  return renderHook(
+    ({ path, pid }: { path: string | null; pid: number }) =>
+      useCodeWorkspaceDiff(pid, path),
+    {
+      initialProps: { path: workspacePath, pid: projectId },
+      wrapper,
+    },
+  );
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 describe("useCodeWorkspaceDiff", () => {
   beforeEach(() => {
+    resetChangesWorkspaceCacheForTests();
     readDiffMock.mockReset();
   });
 
@@ -425,5 +447,407 @@ describe("useCodeWorkspaceDiff", () => {
       expect(result.current.multiDiff?.files[0].isLoading).toBe(false),
     );
     expect(result.current.multiDiff?.files[0].diff).toEqual(diffContent);
+  });
+
+  it("restores committed diff after remount without refetching IPC", async () => {
+    readDiffMock.mockResolvedValue(diffContent);
+    const first = renderDiffHook("/tmp/repo-persist-committed");
+
+    await act(async () => {
+      first.result.current.openCommittedChange("abc123", committedFile);
+    });
+    expect(first.result.current.diffTab?.diff).toEqual(diffContent);
+    expect(readDiffMock).toHaveBeenCalledTimes(1);
+
+    first.unmount();
+    readDiffMock.mockClear();
+
+    const second = renderDiffHook("/tmp/repo-persist-committed");
+
+    expect(second.result.current.diffTab).toEqual({
+      fileName: "a.ts",
+      filePath: "src/a.ts",
+      commitHash: "abc123",
+      diff: diffContent,
+      isLoading: false,
+      errorMessage: null,
+    });
+    expect(readDiffMock).not.toHaveBeenCalled();
+  });
+
+  it("restores uncommitted diff immediately on remount and silently preserves reference when unchanged", async () => {
+    readDiffMock.mockResolvedValue(diffContent);
+    const first = renderDiffHook("/tmp/repo-persist-uncommitted");
+
+    await act(async () => {
+      first.result.current.openChange(changedFile);
+    });
+    const firstDiffRef = first.result.current.diffTab?.diff;
+    expect(firstDiffRef).toEqual(diffContent);
+
+    first.unmount();
+    readDiffMock.mockReset();
+    readDiffMock.mockResolvedValue({ ...diffContent });
+
+    const second = renderDiffHook("/tmp/repo-persist-uncommitted");
+
+    expect(second.result.current.diffTab).not.toBeNull();
+    expect(second.result.current.diffTab?.isLoading).toBe(false);
+    expect(second.result.current.diffTab?.diff).toEqual(diffContent);
+
+    await waitFor(() => expect(readDiffMock).toHaveBeenCalledTimes(1));
+    expect(second.result.current.diffTab?.diff).toBe(firstDiffRef);
+  });
+
+  it("silently replaces uncommitted diff on remount when content changed without flashing loading", async () => {
+    readDiffMock.mockResolvedValue(diffContent);
+    const first = renderDiffHook();
+
+    await act(async () => {
+      first.result.current.openChange(changedFile);
+    });
+    first.unmount();
+
+    const updatedDiff: WorkspaceDiffContent = {
+      ...diffContent,
+      modifiedContent: "updated content",
+    };
+    const deferred = createDeferred<WorkspaceDiffContent>();
+    readDiffMock.mockReset();
+    readDiffMock.mockReturnValueOnce(deferred.promise);
+
+    const second = renderDiffHook();
+    expect(second.result.current.diffTab?.isLoading).toBe(false);
+    expect(second.result.current.diffTab?.diff).toEqual(diffContent);
+
+    await act(async () => {
+      deferred.resolve(updatedDiff);
+    });
+
+    expect(second.result.current.diffTab?.isLoading).toBe(false);
+    expect(second.result.current.diffTab?.errorMessage).toBeNull();
+    expect(second.result.current.diffTab?.diff).toEqual(updatedDiff);
+  });
+
+  it("clears cached uncommitted diff back to empty state on fileNoUncommittedChanges", async () => {
+    readDiffMock.mockResolvedValue(diffContent);
+    const first = renderDiffHook();
+
+    await act(async () => {
+      first.result.current.openChange(changedFile);
+    });
+    first.unmount();
+
+    readDiffMock.mockReset();
+    readDiffMock.mockRejectedValueOnce({
+      code: "WORKSPACE_DIFF_FAILED",
+      message: "File has no uncommitted changes.",
+      reason: "fileNoUncommittedChanges",
+    });
+
+    const second = renderDiffHook();
+    expect(second.result.current.diffTab).not.toBeNull();
+
+    await waitFor(() => expect(second.result.current.diffTab).toBeNull());
+    second.unmount();
+
+    readDiffMock.mockClear();
+    const third = renderDiffHook();
+    expect(third.result.current.diffTab).toBeNull();
+    expect(readDiffMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps cached uncommitted diff when silent revalidation hits a transient capacity error", async () => {
+    readDiffMock.mockResolvedValue(diffContent);
+    const first = renderDiffHook();
+
+    await act(async () => {
+      first.result.current.openChange(changedFile);
+    });
+    const cachedDiffRef = first.result.current.diffTab?.diff;
+    first.unmount();
+
+    readDiffMock.mockReset();
+    readDiffMock.mockRejectedValueOnce({
+      code: "WORKSPACE_DIFF_FAILED",
+      message: "too many open files",
+      reason: "codeWorkspaceReadFailed",
+    });
+
+    const second = renderDiffHook();
+    await waitFor(() => expect(readDiffMock).toHaveBeenCalledTimes(1));
+
+    expect(second.result.current.diffTab?.isLoading).toBe(false);
+    expect(second.result.current.diffTab?.errorMessage).toBeNull();
+    expect(second.result.current.diffTab?.diff).toBe(cachedDiffRef);
+  });
+
+  it("clears diff and sets errorMessage when silent revalidation hits a non-transient error", async () => {
+    readDiffMock.mockResolvedValue(diffContent);
+    const first = renderDiffHook();
+
+    await act(async () => {
+      first.result.current.openChange(changedFile);
+    });
+    first.unmount();
+
+    readDiffMock.mockReset();
+    readDiffMock.mockRejectedValueOnce({
+      code: "WORKSPACE_DIFF_FAILED",
+      message: "fatal git error",
+    });
+
+    const second = renderDiffHook();
+    await waitFor(() =>
+      expect(second.result.current.diffTab?.errorMessage).not.toBeNull(),
+    );
+
+    expect(second.result.current.diffTab?.isLoading).toBe(false);
+    expect(second.result.current.diffTab?.diff).toBeNull();
+  });
+
+  it("resumes an in-flight committed diff after remount", async () => {
+    const firstRequest = createDeferred<WorkspaceDiffContent>();
+    readDiffMock.mockReturnValueOnce(firstRequest.promise);
+    const first = renderDiffHook();
+
+    act(() => {
+      first.result.current.openCommittedChange("abc123", committedFile);
+    });
+    expect(first.result.current.diffTab?.isLoading).toBe(true);
+    first.unmount();
+
+    const resumedRequest = createDeferred<WorkspaceDiffContent>();
+    readDiffMock.mockReturnValueOnce(resumedRequest.promise);
+
+    const second = renderDiffHook();
+    expect(second.result.current.diffTab?.isLoading).toBe(true);
+    expect(readDiffMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      resumedRequest.resolve(diffContent);
+    });
+    expect(second.result.current.diffTab?.isLoading).toBe(false);
+    expect(second.result.current.diffTab?.diff).toEqual(diffContent);
+
+    // 已被重挂载补拉覆盖的旧请求结算后不得覆盖结果。
+    await act(async () => {
+      firstRequest.resolve({ ...diffContent, modifiedContent: "stale" });
+    });
+    expect(second.result.current.diffTab?.diff).toEqual(diffContent);
+  });
+
+  it("retries a failed committed diff on remount when no cached diff is available", async () => {
+    readDiffMock.mockRejectedValueOnce({
+      code: "WORKSPACE_DIFF_FAILED",
+      message: "temporary failure",
+    });
+    const first = renderDiffHook();
+
+    await act(async () => {
+      first.result.current.openCommittedChange("abc123", committedFile);
+    });
+    await waitFor(() =>
+      expect(first.result.current.diffTab?.errorMessage).not.toBeNull(),
+    );
+    expect(first.result.current.diffTab?.diff).toBeNull();
+    first.unmount();
+
+    readDiffMock.mockReset();
+    readDiffMock.mockResolvedValueOnce(diffContent);
+
+    const second = renderDiffHook();
+    await waitFor(() =>
+      expect(second.result.current.diffTab?.diff).toEqual(diffContent),
+    );
+    expect(second.result.current.diffTab?.errorMessage).toBeNull();
+    expect(second.result.current.diffTab?.isLoading).toBe(false);
+    expect(readDiffMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("restores completed multiDiff in both details and summary modes without IPC", async () => {
+    const commit: WorkspaceCommitRecord = {
+      hash: "h-multi-done",
+      shortHash: "hmulti",
+      message: "done",
+      authorName: "dev",
+      committedAt: 1,
+      files: [committedFile],
+      isPushed: false,
+      isCreatedInWorktree: false,
+    };
+
+    for (const mode of ["details", "summary"] as const) {
+      resetChangesWorkspaceCacheForTests();
+      readDiffMock.mockReset();
+      readDiffMock.mockResolvedValue(diffContent);
+
+      const first = renderDiffHook();
+      await act(async () => {
+        first.result.current.openCommitChanges(commit, mode);
+      });
+      await waitFor(() =>
+        expect(first.result.current.multiDiff?.files[0].isLoading).toBe(false),
+      );
+      first.unmount();
+      readDiffMock.mockClear();
+
+      const second = renderDiffHook();
+      expect(second.result.current.multiDiff?.commitHash).toBe("h-multi-done");
+      expect(second.result.current.multiDiff?.mode).toBe(mode);
+      expect(second.result.current.multiDiff?.files[0].diff).toEqual(
+        diffContent,
+      );
+      expect(readDiffMock).not.toHaveBeenCalled();
+      second.unmount();
+    }
+  });
+
+  it("only resumes pending files in multiDiff after remount while keeping finished files", async () => {
+    const fileB: WorkspaceCommitChangedFile = {
+      filePath: "src/b.ts",
+      oldPath: null,
+      fileName: "b.ts",
+      kind: "modified",
+      status: "M",
+    };
+    const commit: WorkspaceCommitRecord = {
+      hash: "h-partial",
+      shortHash: "hpart",
+      message: "partial",
+      authorName: "dev",
+      committedAt: 1,
+      files: [committedFile, fileB],
+      isPushed: false,
+      isCreatedInWorktree: false,
+    };
+    const fileBDeferred = createDeferred<WorkspaceDiffContent>();
+    readDiffMock.mockImplementation(({ filePath }) => {
+      if (filePath === "src/a.ts") {
+        return Promise.resolve(diffContent);
+      }
+      return fileBDeferred.promise;
+    });
+
+    const first = renderDiffHook();
+    await act(async () => {
+      first.result.current.openCommitChanges(commit, "details");
+    });
+    await waitFor(() =>
+      expect(first.result.current.multiDiff?.files[0].isLoading).toBe(false),
+    );
+    expect(first.result.current.multiDiff?.files[1].isLoading).toBe(true);
+    const finishedEntryRef = first.result.current.multiDiff?.files[0];
+    first.unmount();
+
+    readDiffMock.mockReset();
+    const fileBResumed: WorkspaceDiffContent = {
+      ...diffContent,
+      filePath: "src/b.ts",
+    };
+    readDiffMock.mockResolvedValueOnce(fileBResumed);
+
+    const second = renderDiffHook();
+    expect(second.result.current.multiDiff?.files[0]).toBe(finishedEntryRef);
+
+    await waitFor(() =>
+      expect(second.result.current.multiDiff?.files[1].isLoading).toBe(false),
+    );
+    expect(readDiffMock).toHaveBeenCalledTimes(1);
+    expect(readDiffMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        commitHash: "h-partial",
+        filePath: "src/b.ts",
+      }),
+    );
+    expect(second.result.current.multiDiff?.files[0]).toBe(finishedEntryRef);
+    expect(second.result.current.multiDiff?.files[1].diff).toEqual(
+      fileBResumed,
+    );
+  });
+
+  it("writes in-flight responses into cache even after unmount so remount sees them immediately", async () => {
+    const deferred = createDeferred<WorkspaceDiffContent>();
+    readDiffMock.mockReturnValueOnce(deferred.promise);
+
+    const first = renderDiffHook();
+    act(() => {
+      first.result.current.openCommittedChange("abc123", committedFile);
+    });
+    first.unmount();
+
+    await act(async () => {
+      deferred.resolve(diffContent);
+    });
+
+    readDiffMock.mockClear();
+    const second = renderDiffHook();
+    expect(second.result.current.diffTab?.isLoading).toBe(false);
+    expect(second.result.current.diffTab?.diff).toEqual(diffContent);
+    expect(readDiffMock).not.toHaveBeenCalled();
+  });
+
+  it("clear wipes cache and rejects stale in-flight responses", async () => {
+    const deferred = createDeferred<WorkspaceDiffContent>();
+    readDiffMock.mockReturnValueOnce(deferred.promise);
+
+    const first = renderDiffHook();
+    act(() => {
+      first.result.current.openChange(changedFile);
+    });
+    expect(first.result.current.diffTab?.isLoading).toBe(true);
+
+    act(() => {
+      first.result.current.clear();
+    });
+    expect(first.result.current.diffTab).toBeNull();
+
+    await act(async () => {
+      deferred.resolve(diffContent);
+    });
+
+    expect(first.result.current.diffTab).toBeNull();
+    first.unmount();
+
+    const second = renderDiffHook();
+    expect(second.result.current.diffTab).toBeNull();
+  });
+
+  it("isolates persisted diff snapshots by projectId and workspacePath", async () => {
+    const diffB: WorkspaceDiffContent = {
+      ...diffContent,
+      filePath: "src/b.ts",
+      modifiedContent: "branch-b",
+    };
+    const fileB: WorkspaceChangedFile = {
+      ...changedFile,
+      fileName: "b.ts",
+      filePath: "src/b.ts",
+    };
+
+    readDiffMock.mockImplementation(async ({ filePath }) =>
+      filePath === "src/a.ts" ? diffContent : diffB,
+    );
+
+    const hook = renderDiffHook("/tmp/repo-a", 1);
+    await act(async () => {
+      hook.result.current.openChange(changedFile);
+    });
+    expect(hook.result.current.diffTab?.filePath).toBe("src/a.ts");
+
+    hook.rerender({ path: "/tmp/repo-b", pid: 1 });
+    expect(hook.result.current.diffTab).toBeNull();
+
+    await act(async () => {
+      hook.result.current.openChange(fileB);
+    });
+    expect(hook.result.current.diffTab?.filePath).toBe("src/b.ts");
+
+    hook.rerender({ path: "/tmp/repo-a", pid: 2 });
+    expect(hook.result.current.diffTab).toBeNull();
+
+    hook.rerender({ path: "/tmp/repo-a", pid: 1 });
+    expect(hook.result.current.diffTab?.filePath).toBe("src/a.ts");
+    expect(hook.result.current.diffTab?.diff).toEqual(diffContent);
   });
 });

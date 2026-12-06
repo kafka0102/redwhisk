@@ -11,6 +11,7 @@
 #   4c2. node scripts/check-css-tokens.mjs（新增 CSS 引用的设计 token 须已声明）
 #   4c3. node scripts/check-frontend-suppressions.mjs（禁止新增 eslint-disable / @ts-ignore / @ts-nocheck / 跳过测试）
 #   4c4. node scripts/check-unused-i18n-keys.mjs（新增 locale 键须在生产代码中有引用）
+#   4c5. node scripts/check-unused-exports.mjs（本次 diff 新增导出须在 src/ 中被引用）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5. pnpm test（全量单测；过滤运行只用于定位；--static-only 时跳过）
 #   5b. pnpm test:browser（仅 --with-browser；真实浏览器测量）
@@ -135,6 +136,13 @@ if [[ -n "${from_ref}" ]]; then
   node "${SCRIPT_DIR}/check-unused-i18n-keys.mjs" --from "${from_ref}"
 else
   node "${SCRIPT_DIR}/check-unused-i18n-keys.mjs"
+fi
+
+step "第 4c5 项：新增未使用导出门禁"
+if [[ -n "${from_ref}" ]]; then
+  node "${SCRIPT_DIR}/check-unused-exports.mjs" --from "${from_ref}"
+else
+  node "${SCRIPT_DIR}/check-unused-exports.mjs"
 fi
 
 has_doc_changes=0

@@ -705,6 +705,12 @@ export function AgentsActivity({
               isUncommittedChangesExpanded={
                 workspaceCache.uncommittedChangesExpanded
               }
+              expandedCommitHashes={workspaceCache.expandedCommitHashes}
+              onToggleCommit={workspaceCache.toggleCommitExpanded}
+              fileTreeOpenFolders={workspaceCache.fileTreeOpenFolders}
+              onFileTreeOpenFoldersChange={
+                workspaceCache.setFileTreeOpenFolders
+              }
               isOpeningOriginalSession={openingOriginalSessionSessionIds.includes(
                 selectedSession.sessionId,
               )}

@@ -209,6 +209,7 @@ export function SingleWindowSessionsPane({
     setIsTransitionMenuOpen,
     showCommandErrorAlert,
     messages,
+    workspaceCacheVersion: workspaceCache.cacheVersion,
     getWorkspaceTabState: workspaceCache.getWorkspaceTabState,
     terminalPanelStateBySessionId,
     browserTabsBySessionId,
@@ -407,6 +408,10 @@ export function SingleWindowSessionsPane({
             isUncommittedChangesExpanded={
               workspaceCache.uncommittedChangesExpanded
             }
+            expandedCommitHashes={workspaceCache.expandedCommitHashes}
+            onToggleCommit={workspaceCache.toggleCommitExpanded}
+            fileTreeOpenFolders={workspaceCache.fileTreeOpenFolders}
+            onFileTreeOpenFoldersChange={workspaceCache.setFileTreeOpenFolders}
             isOpeningOriginalSession={openingOriginalSessionSessionIds.includes(
               selectedSession.sessionId,
             )}

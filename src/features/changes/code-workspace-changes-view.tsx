@@ -35,6 +35,8 @@ interface CodeWorkspaceChangesViewProps {
     commit: WorkspaceCommitRecord,
     mode: MultiDiffViewMode,
   ) => void;
+  expandedCommitHashes?: ReadonlySet<string>;
+  onToggleCommit?: (hash: string) => void;
 }
 
 /**
@@ -56,6 +58,8 @@ export function CodeWorkspaceChangesView({
   onOpenCommittedChangedFile,
   onOpenSourceFile,
   onOpenCommitChanges,
+  expandedCommitHashes,
+  onToggleCommit,
 }: CodeWorkspaceChangesViewProps) {
   const {
     changes,
@@ -153,6 +157,8 @@ export function CodeWorkspaceChangesView({
         branchSync={branchSync}
         isProjectRoot={isProjectRoot}
         onSyncChanges={isProjectRoot ? handleSyncChanges : undefined}
+        expandedCommitHashes={expandedCommitHashes}
+        onToggleCommit={onToggleCommit}
       />
       {syncDialogs}
     </>

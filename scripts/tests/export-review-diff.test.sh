@@ -133,18 +133,36 @@ rc_missing_base=$?
 set -e
 [[ "${rc_missing_base}" == "2" ]] || fail "缺少 --base 参数值应退出 2，实际为 ${rc_missing_base}"
 
-echo "==> 只读 TMPDIR 下 --with-callers 不依赖临时文件且输出完整"
+echo "==> 只读 TMPDIR 下 --with-callers / --index-only 不依赖临时文件且输出完整"
+if grep -Fq 'mktemp' "${script}"; then
+  fail "export-review-diff.sh 不应包含 mktemp 调用"
+fi
 ro_tmp="${tmp_dir}/ro-tmp"
 mkdir -p "${ro_tmp}"
 chmod 500 "${ro_tmp}"
-ro_out="$(TMPDIR="${ro_tmp}" REVIEW_DIFF_ROOT="${sample}" bash "${script}" --base=HEAD~1 --with-callers)"
-printf '%s\n' "${ro_out}" | grep -Fq '# Review Index' ||
+
+ro_callers_out="$(TMPDIR="${ro_tmp}" REVIEW_DIFF_ROOT="${sample}" bash "${script}" --with-callers)"
+printf '%s\n' "${ro_callers_out}" | grep -Fq '# Review Index' ||
   fail "只读 TMPDIR 下 --with-callers 缺少 Review Index"
-printf '%s\n' "${ro_out}" | grep -Fq '#   - src/consumer.ts' ||
-  fail "只读 TMPDIR 下 --with-callers 缺少直接调用方 src/consumer.ts"
-printf '%s\n' "${ro_out}" | grep -Fq '#   - src/committed-only.txt' ||
-  fail "只读 TMPDIR 下 --with-callers 缺少提交文件 src/committed-only.txt"
-printf '%s\n' "${ro_out}" | grep -Fq 'diff --git a/src/tracked.txt b/src/tracked.txt' ||
+printf '%s\n' "${ro_callers_out}" | grep -Fq '# Direct callers:' ||
+  fail "只读 TMPDIR 下 --with-callers 缺少 Direct callers"
+printf '%s\n' "${ro_callers_out}" | grep -Fq 'diff --git' ||
   fail "只读 TMPDIR 下 --with-callers 缺少 diff 正文"
 
+ro_index_out="$(TMPDIR="${ro_tmp}" REVIEW_DIFF_ROOT="${sample}" bash "${script}" --index-only)"
+printf '%s\n' "${ro_index_out}" | grep -Fq '# Review Index' ||
+  fail "只读 TMPDIR 下 --index-only 缺少 Review Index"
+if printf '%s\n' "${ro_index_out}" | grep -Fq 'diff --git'; then
+  fail "只读 TMPDIR 下 --index-only 不应包含 diff --git 正文"
+fi
+
+ro_base_out="$(TMPDIR="${ro_tmp}" REVIEW_DIFF_ROOT="${sample}" bash "${script}" --base=HEAD~1 --with-callers)"
+printf '%s\n' "${ro_base_out}" | grep -Fq '# Review Index' ||
+  fail "只读 TMPDIR 下 --base=HEAD~1 --with-callers 缺少 Review Index"
+printf '%s\n' "${ro_base_out}" | grep -Fq '#   - src/consumer.ts' ||
+  fail "只读 TMPDIR 下 --base=HEAD~1 --with-callers 缺少直接调用方 src/consumer.ts"
+printf '%s\n' "${ro_base_out}" | grep -Fq '#   - src/committed-only.txt' ||
+  fail "只读 TMPDIR 下 --base=HEAD~1 --with-callers 缺少提交文件 src/committed-only.txt"
+printf '%s\n' "${ro_base_out}" | grep -Fq 'diff --git a/src/tracked.txt b/src/tracked.txt' ||
+  fail "只读 TMPDIR 下 --base=HEAD~1 --with-callers 缺少 diff 正文"
 echo "PASS: export review diff"

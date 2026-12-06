@@ -6,18 +6,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${REVIEW_DIFF_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 
 usage() {
-  cat <<'USAGE'
-用法:
-  export-review-diff.sh [--base <ref>] [--with-callers] [--index-only] [--include-deleted-body] [out-path]
-  export-review-diff.sh -h | --help
-
-说明:
-  汇总 `git diff <base>` 与未跟踪新文件（默认 `<base>` 为 `HEAD`，排除 `.scratch/` 与纯生成快照 `rust-dto-signatures.json`），
-  默认省略已删除文件的逐行 `-` 正文（加 `--include-deleted-body` 可输出完整删除正文）；
-  传入 out-path 时写入目标文件，不传时输出到 stdout；
-  加 `--with-callers` 时在 diff 头部输出改动文件（区分聚合文件 `diff L*` 与真实源码 `src L*` 区间）与 TS/Rust 直接调用方索引；
-  加 `--index-only` 时仅输出 `# Review Index` 与 `# Direct callers`，不输出 diff 正文（隐含 `--with-callers`）。
-USAGE
+  printf '%s\n' \
+    "用法:" \
+    "  export-review-diff.sh [--base <ref>] [--with-callers] [--index-only] [--include-deleted-body] [out-path]" \
+    "  export-review-diff.sh -h | --help" \
+    "" \
+    "说明:" \
+    "  汇总 \`git diff <base>\` 与未跟踪新文件（默认 \`<base>\` 为 \`HEAD\`，排除 \`.scratch/\` 与纯生成快照 \`rust-dto-signatures.json\`），" \
+    "  默认省略已删除文件的逐行 \`-\` 正文（加 \`--include-deleted-body\` 可输出完整删除正文）；" \
+    "  传入 out-path 时写入目标文件，不传时输出到 stdout；" \
+    "  加 \`--with-callers\` 时在 diff 头部输出改动文件（区分聚合文件 \`diff L*\` 与真实源码 \`src L*\` 区间）与 TS/Rust 直接调用方索引；" \
+    "  加 \`--index-only\` 时仅输出 \`# Review Index\` 与 \`# Direct callers\`，不输出 diff 正文（隐含 \`--with-callers\`）。"
 }
 
 base_ref="HEAD"
@@ -127,8 +126,7 @@ emit_body() {
 }
 
 emit_with_callers() {
-  emit_body |
-    REVIEW_REPO_ROOT="${REPO_ROOT}" \
+  emit_body | REVIEW_REPO_ROOT="${REPO_ROOT}" \
     REVIEW_BASE_REF="${base_ref}" \
     REVIEW_INCLUDE_DELETED_BODY="${include_deleted_body}" \
     REVIEW_INDEX_ONLY="${index_only}" \

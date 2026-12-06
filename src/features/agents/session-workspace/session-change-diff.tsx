@@ -10,7 +10,12 @@ import {
   isHtmlFile,
   openHtmlInBrowser,
 } from "../../../shared/workspace/open-html-in-browser";
+import {
+  useMarkdownPreviewMode,
+  useMarkdownPreviewReadingPosition,
+} from "../../../shared/workspace/use-markdown-preview-state";
 import { statProjectWorktreeFile } from "../../../shared/workspace/workspace-commands";
+import { sessionChangeDiffReadingPositionKey } from "./session-file-reading-position";
 import type { SessionWorkspaceSingleFileChangeTab } from "./session-workspace-types";
 
 interface SessionChangeDiffProps {
@@ -28,11 +33,25 @@ export function SessionChangeDiff({
 }: SessionChangeDiffProps): ReactElement {
   const { contentFontSize, t, theme } = useI18n();
   const { alertDialog, showAlert } = useAlertDialog();
-  const [previewPath, setPreviewPath] = useState<string | null>(null);
   const availability = getDiffAvailability(tab);
   const diff = availability.kind === "content" ? availability.diff : null;
   const showMarkdown =
     diff != null && diff.language === "markdown" && diff.kind !== "deleted";
+  const readingKey = sessionChangeDiffReadingPositionKey(
+    projectId,
+    sessionId,
+    tab.filePath,
+    tab.commitHash,
+  );
+  const [markdownMode, setMarkdownMode] = useMarkdownPreviewMode(readingKey);
+  const isPreview = showMarkdown && markdownMode === "preview";
+  const {
+    containerRef: markdownPreviewRef,
+    handleScroll: handleMarkdownPreviewScroll,
+  } = useMarkdownPreviewReadingPosition({
+    readingKey,
+    enabled: isPreview,
+  });
   const workspaceRoot = hasWorkspaceRoot(workspacePath) ? workspacePath : null;
   const htmlPath =
     diff != null && workspaceRoot != null && isHtmlFile(diff.filePath)
@@ -45,7 +64,6 @@ export function SessionChangeDiff({
     htmlPath ?? "",
   );
 
-  const isPreview = showMarkdown && previewPath === tab.filePath;
   const showBrowser = htmlExists && workspaceRoot != null && htmlPath != null;
   let statusActions: ReactNode = null;
   if (showBrowser || showMarkdown) {
@@ -79,7 +97,7 @@ export function SessionChangeDiff({
             aria-pressed={isPreview}
             title={t("agentsFeature.toggleMarkdownPreview")}
             onClick={() => {
-              setPreviewPath(isPreview ? null : tab.filePath);
+              setMarkdownMode(isPreview ? "source" : "preview");
             }}
           >
             {isPreview ? (
@@ -100,6 +118,8 @@ export function SessionChangeDiff({
           isPreview && diff != null ? (
             <div
               className="code-workspace__markdown-preview"
+              ref={markdownPreviewRef}
+              onScroll={handleMarkdownPreviewScroll}
               style={{ fontSize: contentFontSize }}
             >
               <CodeMarkdownPreview
