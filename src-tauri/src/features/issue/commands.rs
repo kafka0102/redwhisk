@@ -621,7 +621,7 @@ pub async fn delete_issue(
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = IssueService::delete_issue_in_data_dir(data_dir, input)?;
+        let result = IssueService::delete_issue_in_data_dir(&data_dir, input)?;
 
         if let Some(session_id) = result.linked_session_id {
             shutdown_runtime_session(&pty_sessions, &agent_sessions, session_id);
@@ -630,6 +630,12 @@ pub async fn delete_issue(
         crate::features::agent_session::remove_session_log_file(
             result.linked_session_log_path.as_deref(),
         );
+        for extra_log_path in &result.cleanup_session_log_paths {
+            crate::features::agent_session::remove_session_log_file(Some(extra_log_path.as_str()));
+        }
+        for &session_id in &result.cleanup_session_ids {
+            crate::features::agent_session::remove_session_attachments_dir(&data_dir, session_id);
+        }
 
         if let Some(cleanup) = result.worktree_cleanup.as_ref() {
             if Path::new(&cleanup.workspace_path).exists() {

@@ -1013,6 +1013,29 @@ impl<'connection> AgentSessionRepository<'connection> {
 
         Ok(changed > 0)
     }
+
+    /// 查询项目下全部 `agent_sessions.id`（含已软删记录），供彻底删除项目时清理磁盘存储。
+    pub fn list_all_ids_by_project_id(&self, project_id: i64) -> rusqlite::Result<Vec<i64>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT id FROM agent_sessions WHERE project_id = ?1")?;
+        let rows = statement.query_map(params![project_id], |row| row.get(0))?;
+        rows.collect()
+    }
+
+    /// 查询 Issue 关联的全部会话（含已软删历史会话）的存储引用 `(id, log_path, runtime_log_path)`。
+    pub fn list_storage_refs_by_issue_id_in_transaction(
+        transaction: &Transaction<'_>,
+        issue_id: i64,
+    ) -> rusqlite::Result<Vec<(i64, String, Option<String>)>> {
+        let mut statement = transaction.prepare(
+            "SELECT id, log_path, runtime_log_path FROM agent_sessions WHERE issue_id = ?1",
+        )?;
+        let rows = statement.query_map(params![issue_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        rows.collect()
+    }
 }
 
 fn find_by_id_on_connection(

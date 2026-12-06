@@ -3,15 +3,18 @@
 //! Grok 每一帧都带上当前完整正文。逐帧追加会让一份几十万字节的回复写成十几 GB。
 //! 同一条快照只在正文至少增长一个步长、或被下一条别的事件打断时才追加一行。
 
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};
 
 use crate::types::agent_session_stream::{
-    AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
+    AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem, ToolCallDetail,
 };
 
 /// 同一条快照再次落盘前，正文至少要增长这么多字节。
 const SNAPSHOT_PERSIST_STRIDE: usize = 16 * 1024;
+/// 单条 `shell.output` 或 `unknown.raw_input` / `raw_output` 落盘上限（64 KiB）。
+const MAX_TOOL_PAYLOAD_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum SnapshotKey {
@@ -55,7 +58,8 @@ impl SnapshotLogState {
     ) -> io::Result<Option<u64>> {
         let Some(key) = snapshot_key(&envelope.event) else {
             self.flush_pending(file)?;
-            return append_line(file, envelope).map(Some);
+            let bounded = truncate_oversize_tool_payload(envelope);
+            return append_line(file, bounded.as_ref()).map(Some);
         };
         if self
             .pending
@@ -144,99 +148,125 @@ fn append_line(file: &mut File, envelope: &AgentStreamEventEnvelope) -> io::Resu
     Ok(offset)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{SnapshotLogState, SNAPSHOT_PERSIST_STRIDE};
-    use crate::types::agent_session_stream::{
-        AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem,
+fn truncate_oversize_tool_payload(
+    envelope: &AgentStreamEventEnvelope,
+) -> Cow<'_, AgentStreamEventEnvelope> {
+    let AgentStreamEvent::Timeline {
+        item: AgentTimelineItem::ToolCall { detail, .. },
+        ..
+    } = &envelope.event
+    else {
+        return Cow::Borrowed(envelope);
     };
-    use std::fs::OpenOptions;
 
-    fn assistant(seq: u64, text: &str) -> AgentStreamEventEnvelope {
-        AgentStreamEventEnvelope {
-            project_id: 1,
-            session_id: 9,
-            seq,
-            epoch: "epoch".to_string(),
-            event: AgentStreamEvent::Timeline {
-                item: AgentTimelineItem::AssistantMessage {
-                    text: text.into(),
-                    message_id: Some("same".to_string()),
-                    subagent_id: Some("child".to_string()),
-                },
-                turn_id: Some("turn".to_string()),
-                seq,
-                timestamp: seq as i64,
-            },
-            log_offset: None,
+    let needs_truncation = match detail {
+        ToolCallDetail::Shell {
+            output: Some(output),
+            ..
+        } => output.len() > MAX_TOOL_PAYLOAD_BYTES,
+        ToolCallDetail::Unknown {
+            raw_input,
+            raw_output,
+        } => {
+            raw_input
+                .as_ref()
+                .is_some_and(|text| text.len() > MAX_TOOL_PAYLOAD_BYTES)
+                || raw_output
+                    .as_ref()
+                    .is_some_and(|text| text.len() > MAX_TOOL_PAYLOAD_BYTES)
+        }
+        _ => false,
+    };
+
+    if !needs_truncation {
+        return Cow::Borrowed(envelope);
+    }
+
+    let mut cloned = envelope.clone();
+    if let AgentStreamEvent::Timeline {
+        item: AgentTimelineItem::ToolCall { detail, .. },
+        ..
+    } = &mut cloned.event
+    {
+        match detail {
+            ToolCallDetail::Shell {
+                output: Some(output),
+                ..
+            } => {
+                if let Some(truncated) = truncate_utf8_middle(output, MAX_TOOL_PAYLOAD_BYTES) {
+                    *output = truncated;
+                }
+            }
+            ToolCallDetail::Unknown {
+                raw_input,
+                raw_output,
+            } => {
+                if let Some(input) = raw_input.as_mut() {
+                    if let Some(truncated) = truncate_utf8_middle(input, MAX_TOOL_PAYLOAD_BYTES) {
+                        *input = truncated;
+                    }
+                }
+                if let Some(output) = raw_output.as_mut() {
+                    if let Some(truncated) = truncate_utf8_middle(output, MAX_TOOL_PAYLOAD_BYTES) {
+                        *output = truncated;
+                    }
+                }
+            }
+            _ => {}
         }
     }
-
-    fn turn_started(seq: u64) -> AgentStreamEventEnvelope {
-        AgentStreamEventEnvelope {
-            project_id: 1,
-            session_id: 9,
-            seq,
-            epoch: "epoch".to_string(),
-            event: AgentStreamEvent::TurnStarted {
-                turn_id: Some("turn".to_string()),
-            },
-            log_offset: None,
-        }
-    }
-
-    #[test]
-    fn repeated_assistant_snapshots_do_not_append_every_frame() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("session.jsonl");
-        let mut file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .open(&path)
-            .expect("open");
-        let mut state = SnapshotLogState::default();
-        let frames = 40;
-        for index in 1..=frames {
-            let text = "a".repeat(index * 1_000);
-            state
-                .write_envelope(&mut file, &assistant(index as u64, &text))
-                .expect("write");
-        }
-        let written = file.metadata().expect("meta").len();
-        let all_frames = (1..=frames).map(|index| index * 1_000).sum::<usize>();
-        assert!(
-            written < (all_frames / 4) as u64,
-            "log grew to {written} bytes across {frames} snapshots (naive sum {all_frames})"
-        );
-        let body = std::fs::read_to_string(&path).expect("read");
-        let lines = body.lines().count();
-        assert!(lines <= 4, "persisted {lines} snapshot lines");
-        assert!(
-            body.contains(&"a".repeat(SNAPSHOT_PERSIST_STRIDE)),
-            "missing a persisted stride"
-        );
-    }
-
-    #[test]
-    fn following_event_flushes_the_latest_snapshot() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("session.jsonl");
-        let mut file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .open(&path)
-            .expect("open");
-        let mut state = SnapshotLogState::default();
-        state
-            .write_envelope(&mut file, &assistant(1, "短回复"))
-            .expect("snapshot");
-        state
-            .write_envelope(&mut file, &turn_started(2))
-            .expect("turn");
-        let body = std::fs::read_to_string(&path).expect("read");
-        assert!(body.contains("短回复"), "{body}");
-        assert!(body.contains("turn_started"), "{body}");
-    }
+    Cow::Owned(cloned)
 }
+
+fn truncate_utf8_middle(text: &str, max_bytes: usize) -> Option<String> {
+    if text.len() <= max_bytes {
+        return None;
+    }
+
+    let worst_notice_len = format!("\n... [truncated {} bytes] ...\n", text.len()).len();
+    if max_bytes <= worst_notice_len {
+        let end = floor_char_boundary(text, max_bytes);
+        return Some(text[..end].to_string());
+    }
+
+    let payload_budget = max_bytes - worst_notice_len;
+    let head_budget = payload_budget / 2;
+    let tail_budget = payload_budget - head_budget;
+
+    let head_end = floor_char_boundary(text, head_budget);
+    let tail_start = ceil_char_boundary(text, text.len().saturating_sub(tail_budget));
+    let omitted = tail_start.saturating_sub(head_end);
+    let notice = format!("\n... [truncated {omitted} bytes] ...\n");
+
+    let mut result = String::with_capacity(head_end + notice.len() + (text.len() - tail_start));
+    result.push_str(&text[..head_end]);
+    result.push_str(&notice);
+    result.push_str(&text[tail_start..]);
+    Some(result)
+}
+
+fn floor_char_boundary(text: &str, index: usize) -> usize {
+    if index >= text.len() {
+        return text.len();
+    }
+    let mut i = index;
+    while i > 0 && !text.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+fn ceil_char_boundary(text: &str, index: usize) -> usize {
+    if index >= text.len() {
+        return text.len();
+    }
+    let mut i = index;
+    while i < text.len() && !text.is_char_boundary(i) {
+        i += 1;
+    }
+    i
+}
+
+#[cfg(test)]
+#[path = "session_log_coalesce_tests.rs"]
+mod tests;

@@ -14,7 +14,7 @@ use crate::types::agent_session::{
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::session_event::SessionEventType;
 
-use super::log_path::remove_session_log_file;
+use super::log_path::{remove_session_attachments_dir, remove_session_log_file};
 use super::service::{agent_session_database_error, current_epoch_millis, AgentSessionService};
 
 impl AgentSessionService<'_> {
@@ -132,12 +132,27 @@ impl AgentSessionService<'_> {
         }
 
         remove_session_log_file(Some(session.log_path.as_str()));
+        remove_session_log_file(session.runtime_log_path.as_deref());
+        if let Some(data_dir) = infer_disk_data_dir(self.issue_repository.connection()) {
+            remove_session_attachments_dir(data_dir, input.session_id);
+        }
         Ok(DeleteAgentSessionResult {
             session_id: input.session_id,
         })
     }
 }
 
+fn infer_disk_data_dir(connection: &rusqlite::Connection) -> Option<&Path> {
+    connection
+        .path()
+        .filter(|path| !path.is_empty())
+        .and_then(|path| Path::new(path).parent())
+}
+
 #[cfg(test)]
 #[path = "standalone_delete_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "standalone_delete_cleanup_tests.rs"]
+mod cleanup_tests;

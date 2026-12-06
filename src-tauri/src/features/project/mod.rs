@@ -17,6 +17,8 @@ mod completion_suggestion_tests;
 #[cfg(test)]
 mod create_project_issues_tests;
 #[cfg(test)]
+mod delete_storage_tests;
+#[cfg(test)]
 mod issue_source_count_tests;
 #[cfg(test)]
 mod issue_source_display_mode_tests;

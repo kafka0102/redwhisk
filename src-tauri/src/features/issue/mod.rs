@@ -38,6 +38,9 @@ mod closed_unmerged_reopen_tests;
 #[cfg(test)]
 mod cross_project_board_tests;
 
+#[cfg(test)]
+mod delete_cleanup_tests;
+
 pub(crate) use attachment::{analyze_attachment, sanitize_attachment_file_name};
 #[cfg(test)]
 pub(crate) use remote_create::create_in_data_dir_with_forge;

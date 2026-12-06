@@ -72,6 +72,11 @@ pub fn run() {
             Logger::init(data_dir.clone());
             // 启动即清空所有终端历史日志，软件再次打开不保留上次会话输出。
             features::project_terminal::purge_terminal_log_dir(&data_dir);
+            // 后台异步清理历史残留的 session-logs/replay/ 副本，不阻塞应用启动。
+            let replay_data_dir = data_dir.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                features::agent_session::purge_legacy_replay_log_dir(&replay_data_dir);
+            });
             let app_handle = app.handle().clone();
             let latest_output_writer = LatestOutputWriter::new(data_dir.clone());
             let state = app.state::<AppState>();

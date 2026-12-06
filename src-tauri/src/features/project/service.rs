@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
 use crate::db::migrations::MigrationRunner;
 use crate::db::project_repository::ProjectRepository;
@@ -114,9 +115,25 @@ impl<'connection> ProjectService<'connection> {
 
     pub fn delete_project(&self, project_id: i64) -> Result<(), CommandError> {
         self.project_by_id(project_id)?;
+        let session_ids = AgentSessionRepository::new(self.repository.connection())
+            .list_all_ids_by_project_id(project_id)
+            .map_err(project_database_error)?;
         self.repository
             .delete_project(project_id)
             .map_err(project_database_error)?;
+        if let Some(data_dir) = self
+            .repository
+            .connection()
+            .path()
+            .filter(|path| !path.is_empty())
+            .and_then(|path| Path::new(path).parent())
+        {
+            crate::features::agent_session::remove_project_storage_dirs(
+                data_dir,
+                project_id,
+                &session_ids,
+            );
+        }
         Ok(())
     }
 

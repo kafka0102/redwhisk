@@ -87,9 +87,10 @@ pub(crate) use codex_tui_archive::TuiSessionLogSource;
 pub(crate) use grok_tui_archive::TuiArchiveSource;
 #[cfg(test)]
 pub(crate) use log_path::build_issue_archive_log_path;
+pub use log_path::purge_legacy_replay_log_dir;
 pub(crate) use log_path::{
-    build_issue_session_archive, is_archived_issue_log_path, remove_session_log_file,
-    IssueSessionArchive,
+    build_issue_session_archive, is_archived_issue_log_path, remove_project_storage_dirs,
+    remove_session_attachments_dir, remove_session_log_file, IssueSessionArchive,
 };
 pub(crate) use service::agent_session_error_to_command_error;
 pub use service::AgentSessionService;

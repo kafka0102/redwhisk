@@ -56,6 +56,10 @@ fn build_issue_session_archive_writes_plain_text_for_tui() {
         archive.runtime_path,
         runtime_log_path.to_string_lossy().to_string()
     );
+    assert!(
+        !temp_dir.path().join("session-logs").join("replay").exists(),
+        "tui archive must not create session-logs/replay"
+    );
 }
 
 #[test]
@@ -183,6 +187,10 @@ fn build_issue_session_archive_filters_out_tool_calls_and_reasoning_for_json() {
     assert!(archived_lines.contains("user_message"));
     assert!(archived_lines.contains("assistant_message"));
     assert!(archived_lines.contains("error"));
+    assert!(
+        !temp_dir.path().join("session-logs").join("replay").exists(),
+        "json archive must not create session-logs/replay"
+    );
 }
 
 #[test]

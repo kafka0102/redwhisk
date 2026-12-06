@@ -16,8 +16,8 @@ use crate::db::issue_repository::IssueRepository;
 use crate::db::project_label_repository::ProjectLabelRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::features::agent_session::{
-    build_issue_session_archive, is_archived_issue_log_path, remove_session_log_file,
-    resolve_codex_home, IssueSessionArchive, TuiArchiveSource,
+    build_issue_session_archive, is_archived_issue_log_path, remove_session_attachments_dir,
+    remove_session_log_file, resolve_codex_home, IssueSessionArchive, TuiArchiveSource,
 };
 use crate::git::operation_state::{
     format_git_operation_state, git_operation_blocking_message, GitOperationBlockContext,
@@ -659,6 +659,12 @@ impl<'connection> IssueService<'connection> {
         // soft-delete 前收集清理上下文（session log / worktree），事务外 best-effort 执行。
         let mut linked_session_log_path = issue.linked_session_log_path.clone();
         let mut worktree_cleanup: Option<DeleteIssueWorktreeCleanup> = None;
+        let issue_session_refs =
+            AgentSessionRepository::list_storage_refs_by_issue_id_in_transaction(
+                &transaction,
+                input.issue_id,
+            )
+            .map_err(issue_database_error)?;
 
         if let Some(session_id) = issue.linked_session_id {
             if let Ok(Some(session)) =
@@ -752,11 +758,49 @@ impl<'connection> IssueService<'connection> {
 
         transaction.commit().map_err(issue_database_error)?;
 
+        let mut cleanup_session_ids = Vec::with_capacity(issue_session_refs.len());
+        let mut cleanup_runtime_log_paths = Vec::new();
+        let mut cleanup_session_log_paths = Vec::new();
+        for (session_id, log_path, runtime_log_path) in issue_session_refs {
+            cleanup_session_ids.push(session_id);
+            if !log_path.is_empty() && linked_session_log_path.as_deref() != Some(log_path.as_str())
+            {
+                cleanup_session_log_paths.push(log_path);
+            }
+            if let Some(runtime_path) = runtime_log_path.filter(|path| !path.is_empty()) {
+                cleanup_runtime_log_paths.push(runtime_path.clone());
+                cleanup_session_log_paths.push(runtime_path);
+            }
+        }
+        if let Some(linked_id) = issue.linked_session_id {
+            if !cleanup_session_ids.contains(&linked_id) {
+                cleanup_session_ids.push(linked_id);
+            }
+        }
+        // 历史 runtime_log_path（replay/）与 agent-attachments/{session_id} 在 service 与 command 层均幂等清理；
+        // linked_session_log_path 仍交由 command 层在关停运行中 session 后再删除。
+        for runtime_path in &cleanup_runtime_log_paths {
+            remove_session_log_file(Some(runtime_path.as_str()));
+        }
+        if let Some(disk_data_dir) = self
+            .issue_repository
+            .connection()
+            .path()
+            .filter(|path| !path.is_empty())
+            .and_then(|path| Path::new(path).parent())
+        {
+            for &session_id in &cleanup_session_ids {
+                remove_session_attachments_dir(disk_data_dir, session_id);
+            }
+        }
+
         Ok(DeleteIssueResult {
             issue_id: issue.id,
             linked_session_id: issue.linked_session_id,
             linked_session_log_path,
             worktree_cleanup,
+            cleanup_session_ids,
+            cleanup_session_log_paths,
         })
     }
 
@@ -1950,10 +1994,6 @@ impl<'connection> IssueService<'connection> {
             return Ok(Some(IssueSessionArchive {
                 archive_path: session.log_path.clone(),
                 runtime_path: session.log_path.clone(),
-                replay_path: session
-                    .runtime_log_path
-                    .clone()
-                    .unwrap_or_else(|| session.log_path.clone()),
                 latest_output: session.latest_output.clone(),
             }));
         }
@@ -1999,14 +2039,6 @@ impl<'connection> IssueService<'connection> {
             .with_detail(ErrorDetail::new("Issue").with_value("issueId", issue.id))
             .with_detail(ErrorDetail::new("AgentSession").with_value("sessionId", session.id))
         })?;
-        if !archive.replay_path.is_empty() {
-            AgentSessionRepository::update_runtime_log_path_in_transaction(
-                transaction,
-                session.id,
-                &archive.replay_path,
-            )
-            .map_err(issue_database_error)?;
-        }
 
         Ok(Some(archive))
     }
@@ -2778,15 +2810,8 @@ mod tests {
                 |row| row.get(0),
             )
             .expect("query replay log path");
-        let replay_log_path = replay_log_path.expect("replay log path");
-        assert_ne!(
-            replay_log_path,
-            runtime_log_path.to_string_lossy().to_string()
-        );
-        assert!(std::path::Path::new(&replay_log_path).exists());
-        assert!(fs::read_to_string(&replay_log_path)
-            .expect("read replay")
-            .contains("归档后的回答"));
+        assert_eq!(replay_log_path, None);
+        assert!(!data_dir.join("session-logs").join("replay").exists());
 
         let archived_log_path: String = connection
             .query_row(

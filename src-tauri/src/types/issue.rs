@@ -153,6 +153,12 @@ pub struct DeleteIssueResult {
     /// RedWhisk 管理的 worktree 清理上下文；非 RedWhisk 或不存在时为 None。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub worktree_cleanup: Option<DeleteIssueWorktreeCleanup>,
+    /// Issue 关联的全部 session id（含历史会话），供删除流程清理附件目录。
+    #[serde(skip)]
+    pub cleanup_session_ids: Vec<i64>,
+    /// Issue 关联会话除 `linked_session_log_path` 外的其余日志文件（历史 `log_path` / `runtime_log_path`）。
+    #[serde(skip)]
+    pub cleanup_session_log_paths: Vec<String>,
 }
 
 /// 删除 Issue 后用于 best-effort 清理 worktree 的上下文。
