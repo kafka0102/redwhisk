@@ -18,6 +18,7 @@ import {
   listProjectTerminals,
 } from "../../features/terminals/project-terminal-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import {
@@ -525,5 +526,97 @@ describe("SingleWindowWorkspaceView and SingleWindowTerminalsHost", () => {
     const bar = container.querySelector(".sw-workspace-bar");
     expect(bar).not.toBeNull();
     expect(bar).toHaveAttribute("data-tauri-drag-region");
+  });
+
+  it("顶栏注入 230px 下拉宽度变量、为长项目名触发器与弹层绑定省略类，且分段按钮紧跟项目选择之后", async () => {
+    const user = userEvent.setup();
+    const longProjects: ProjectSummary[] = [
+      {
+        ...PROJECTS[0],
+        name: "very-long-enterprise-workspace-repository-name-for-ellipsis-rendering-check",
+      },
+      {
+        ...PROJECTS[1],
+        name: "another-very-long-enterprise-workspace-repository-name-with-check-icon-clearance",
+      },
+    ];
+
+    const { container } = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowWorkspaceView
+          projects={longProjects}
+          anchoredProject={longProjects[0]}
+          workspaceTab="code"
+          onAnchorProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+          onWorkspaceTabChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const bar = container.querySelector(".sw-workspace-bar");
+    expect(bar).toBeInstanceOf(HTMLElement);
+    expect(
+      (bar as HTMLElement).style.getPropertyValue(
+        "--sw-workspace-project-select-width",
+      ),
+    ).toBe(`${DEFAULT_ACTIVITY_SIDEBAR_WIDTH}px`);
+
+    const trigger = screen.getByRole("combobox", {
+      name: "切换工作区项目",
+    });
+    expect(trigger).toHaveClass("sw-workspace-project-select");
+    expect(trigger.firstElementChild).toHaveClass(
+      "inline-flex",
+      "min-w-0",
+      "flex-1",
+      "items-center",
+      "gap-1.5",
+    );
+    const selectValue = trigger.querySelector('[data-slot="select-value"]');
+    expect(selectValue).toHaveClass("block", "min-w-0", "flex-1", "truncate");
+    expect(selectValue).toHaveTextContent(longProjects[0].name);
+
+    const segmented = bar?.querySelector(".sw-workspace-segmented") ?? null;
+    expect(segmented).not.toBeNull();
+    expect(
+      trigger.compareDocumentPosition(segmented!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const barChildren = Array.from(bar!.children);
+    expect(barChildren.indexOf(trigger)).toBeGreaterThanOrEqual(0);
+    expect(barChildren.indexOf(segmented!)).toBeGreaterThan(
+      barChildren.indexOf(trigger),
+    );
+    expect(segmented?.querySelectorAll(".sw-workspace-seg-btn")).toHaveLength(
+      3,
+    );
+
+    await openShadcnSelect(user, screen, "切换工作区项目");
+    const content = document.body.querySelector('[data-slot="select-content"]');
+    expect(content).toBeInstanceOf(HTMLElement);
+    expect(bar?.contains(content)).toBe(false);
+    expect(content).toHaveClass("sw-workspace-project-select-content");
+    expect(
+      (content as HTMLElement).style.getPropertyValue(
+        "--sw-workspace-project-select-width",
+      ),
+    ).toBe(`${DEFAULT_ACTIVITY_SIDEBAR_WIDTH}px`);
+
+    for (const project of longProjects) {
+      const option = await screen.findByRole("option", { name: project.name });
+      expect(option.firstElementChild?.tagName).toBe("DIV");
+      const itemWrapper = option.querySelector("span.inline-flex");
+      expect(itemWrapper).toHaveClass(
+        "inline-flex",
+        "min-w-0",
+        "flex-1",
+        "items-center",
+        "gap-1.5",
+      );
+      const labelSpan = itemWrapper?.querySelector("span.truncate");
+      expect(labelSpan).toHaveTextContent(project.name);
+      expect(labelSpan).toHaveClass("truncate");
+    }
   });
 });

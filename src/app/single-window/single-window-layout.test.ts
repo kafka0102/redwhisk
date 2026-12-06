@@ -41,4 +41,43 @@ describe("single-window CSS layout contracts", () => {
       /\.code-workspace\s*\{[^}]*var\(--code-sidebar-width,\s*230px\)/s,
     );
   });
+
+  it("keeps workspace topbar left-aligned with fixed-width project select and non-shrinking segmented tabs", () => {
+    const swCss = readStyleFile(
+      "src/app/single-window/single-window-workbench.css",
+    );
+
+    const barRuleMatch = swCss.match(/\.sw-workspace-bar\s*\{[^}]*\}/s);
+    expect(barRuleMatch?.[0]).toBeTruthy();
+    expect(barRuleMatch?.[0]).toMatch(/justify-content:\s*flex-start/);
+    expect(barRuleMatch?.[0]).not.toMatch(/space-between/);
+
+    expect(swCss).toMatch(
+      /\.sw-workspace-project-select\s*\{[^}]*width:\s*var\(--sw-workspace-project-select-width,\s*230px\)/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-workspace-project-select\s*\{[^}]*flex:\s*0\s+1\s+var\(--sw-workspace-project-select-width,\s*230px\)/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-workspace-project-select\s*\{[^}]*max-width:\s*var\(--sw-workspace-project-select-width,\s*230px\)/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-workspace-project-select-content\s*\{[^}]*width:\s*var\(--sw-workspace-project-select-width,\s*230px\)/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-workspace-project-select-content\s*\{[^}]*max-width:\s*var\(--sw-workspace-project-select-width,\s*230px\)/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-workspace-project-select-content\s+\[data-slot="select-item"\]\s*\{[^}]*min-width:\s*0/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-workspace-project-select-content\s+\[data-slot="select-item"\]\s*>\s*div:first-child\s*\{[^}]*min-width:\s*0[^}]*flex-shrink:\s*1[^}]*overflow:\s*hidden/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-workspace-project-select-content\s+\[data-slot="select-item"\]\s+\.truncate\s*\{[^}]*min-width:\s*0[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-workspace-segmented\s*\{[^}]*flex-shrink:\s*0/s,
+    );
+  });
 });

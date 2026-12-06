@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactElement,
 } from "react";
 
@@ -19,6 +20,7 @@ import {
 import type { ChangedSourceFileOpenRequest } from "../../features/changes/changes-activity";
 import type { SourceFileOpenRequest } from "../../features/code/use-consume-source-file-open-request";
 import { useI18n } from "../../shared/i18n/i18n";
+import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import type { CodeWorkspaceRoot } from "../../shared/workspace/workspace-commands";
 import type { ProjectSummary } from "../app";
@@ -129,6 +131,9 @@ export function SingleWindowWorkspaceView({
   ];
 
   const isTerminalsTab = workspaceTab === "terminals";
+  const workspaceProjectSelectWidthStyle = {
+    "--sw-workspace-project-select-width": `${DEFAULT_ACTIVITY_SIDEBAR_WIDTH}px`,
+  } as CSSProperties;
 
   return (
     <section
@@ -137,7 +142,11 @@ export function SingleWindowWorkspaceView({
       }`}
       aria-label={t("singleWindow.navWorkspace")}
     >
-      <header className="sw-workspace-bar" data-tauri-drag-region>
+      <header
+        className="sw-workspace-bar"
+        data-tauri-drag-region
+        style={workspaceProjectSelectWidthStyle}
+      >
         <Select
           items={projects.map((project) => ({
             value: String(project.id),
@@ -157,7 +166,7 @@ export function SingleWindowWorkspaceView({
             aria-label={t("singleWindow.workspaceProjectSwitcherAriaLabel")}
             className="sw-workspace-project-select"
           >
-            <span className="inline-flex min-w-0 items-center gap-1.5">
+            <span className="inline-flex min-w-0 flex-1 items-center gap-1.5">
               <span
                 aria-hidden="true"
                 className="sw-project-dot"
@@ -165,13 +174,16 @@ export function SingleWindowWorkspaceView({
                   backgroundColor: getProjectIconColor(anchoredProject),
                 }}
               />
-              <SelectValue />
+              <SelectValue className="block min-w-0 flex-1 truncate" />
             </span>
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent
+            className="sw-workspace-project-select-content"
+            style={workspaceProjectSelectWidthStyle}
+          >
             {projects.map((project) => (
               <SelectItem key={project.id} value={String(project.id)}>
-                <span className="inline-flex min-w-0 items-center gap-1.5">
+                <span className="inline-flex min-w-0 flex-1 items-center gap-1.5">
                   <span
                     aria-hidden="true"
                     className="sw-project-dot"
