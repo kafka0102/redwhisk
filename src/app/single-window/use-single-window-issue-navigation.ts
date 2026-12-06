@@ -9,6 +9,7 @@ import {
 
 import type { SingleWindowOpenIssueRequest } from "../../features/agents/single-window/single-window-sessions-pane";
 import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
+import type { ChangeRequestRef } from "../../features/issues/use-change-request-navigation";
 import type {
   SingleWindowPrimaryView,
   SingleWindowProjectScope,
@@ -23,6 +24,12 @@ export interface SingleWindowIssueCreateRequest {
   token: number;
 }
 
+export interface SingleWindowPrOpenRequest {
+  projectId: number;
+  provider: string;
+  number: number;
+}
+
 export interface UseSingleWindowIssueNavigationOptions {
   projectScopeRef: MutableRefObject<SingleWindowProjectScope>;
   anchoredProjectId: number | null;
@@ -31,7 +38,7 @@ export interface UseSingleWindowIssueNavigationOptions {
   setActiveView: Dispatch<SetStateAction<SingleWindowPrimaryView>>;
 }
 
-/** 管理单窗口工作台 Issues 路由、下钻状态与跨项目打开意图。 */
+/** 管理单窗口工作台 Issues / PRs 路由、下钻状态与跨项目打开意图。 */
 export function useSingleWindowIssueNavigation({
   projectScopeRef,
   anchoredProjectId,
@@ -46,13 +53,32 @@ export function useSingleWindowIssueNavigation({
     useState<SingleWindowIssuesDrillState | null>(null);
   const [issueCreateRequest, setIssueCreateRequest] =
     useState<SingleWindowIssueCreateRequest | null>(null);
+  const [prsOpenDetail, setPrsOpenDetail] =
+    useState<SingleWindowPrOpenRequest | null>(null);
   const createTokenRef = useRef(0);
+
+  const clearPrOpenDetail = useCallback(() => {
+    setPrsOpenDetail(null);
+  }, []);
 
   const clearIssueNavigationState = useCallback(() => {
     setIssuesDrill(null);
     setIssueCreateRequest(null);
     setRequestedIssue(null);
+    setPrsOpenDetail(null);
   }, []);
+
+  const openChangeRequestInProject = useCallback(
+    (projectId: number, ref: ChangeRequestRef) => {
+      setPrsOpenDetail({
+        projectId,
+        provider: ref.provider,
+        number: ref.number,
+      });
+      setActiveView("prs");
+    },
+    [setActiveView],
+  );
 
   const openIssueInProject = useCallback(
     (projectId: number, request: IssueOpenRequest) => {
@@ -120,7 +146,10 @@ export function useSingleWindowIssueNavigation({
     requestedIssue,
     issuesDrill,
     issueCreateRequest,
+    prsOpenDetail,
     clearIssueNavigationState,
+    clearPrOpenDetail,
+    openChangeRequestInProject,
     openIssueInProject,
     openCreateIssueInProject,
     handleOpenIssueFromSession,

@@ -1,6 +1,7 @@
 import type { ReactElement, SetStateAction } from "react";
 
 import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
+import type { ChangeRequestRef } from "../../features/issues/use-change-request-navigation";
 import type { ProjectTerminalsActivityState } from "../../features/terminals/project-terminals-activity-state";
 import type { ProjectSummary } from "../app";
 import { SingleWindowIssuesView } from "./single-window-issues-view";
@@ -13,6 +14,7 @@ import { SingleWindowWorkspaceView } from "./single-window-workspace-view";
 import type {
   SingleWindowIssueCreateRequest,
   SingleWindowIssuesDrillState,
+  SingleWindowPrOpenRequest,
 } from "./use-single-window-issue-navigation";
 
 export interface SingleWindowTransitionalViewsProps {
@@ -23,6 +25,7 @@ export interface SingleWindowTransitionalViewsProps {
   issuesDrill: SingleWindowIssuesDrillState | null;
   requestedIssue: IssueOpenRequest | null;
   issueCreateRequest: SingleWindowIssueCreateRequest | null;
+  prsOpenDetail: SingleWindowPrOpenRequest | null;
   workspaceTab: SingleWindowWorkspaceTab;
   projectTerminalsStateByProjectId: Record<
     number,
@@ -31,7 +34,8 @@ export interface SingleWindowTransitionalViewsProps {
   onAnchorProject: (projectId: number) => void;
   onRequestAddProject: () => void;
   onOpenAgentSession: (sessionId: number, projectId: number) => void;
-  onOpenIssue: (request: IssueOpenRequest, projectId?: number) => void;
+  onOpenChangeRequest: (projectId: number, ref: ChangeRequestRef) => void;
+  onPrOpenDetailConsumed: () => void;
   onOpenIssueInProject: (projectId: number, request: IssueOpenRequest) => void;
   onCreateIssueInProject: (projectId: number) => void;
   onExitIssuesDrill: () => void;
@@ -52,12 +56,14 @@ export function SingleWindowTransitionalViews({
   issuesDrill,
   requestedIssue,
   issueCreateRequest,
+  prsOpenDetail,
   workspaceTab,
   projectTerminalsStateByProjectId,
   onAnchorProject,
   onRequestAddProject,
   onOpenAgentSession,
-  onOpenIssue,
+  onOpenChangeRequest,
+  onPrOpenDetailConsumed,
   onOpenIssueInProject,
   onCreateIssueInProject,
   onExitIssuesDrill,
@@ -77,6 +83,7 @@ export function SingleWindowTransitionalViews({
         onAnchorProject={onAnchorProject}
         onRequestAddProject={onRequestAddProject}
         onOpenAgentSession={onOpenAgentSession}
+        onOpenChangeRequest={onOpenChangeRequest}
         onOpenIssueInProject={onOpenIssueInProject}
         onCreateIssueInProject={onCreateIssueInProject}
         onExitIssuesDrill={onExitIssuesDrill}
@@ -90,10 +97,12 @@ export function SingleWindowTransitionalViews({
     return (
       <SingleWindowPrsView
         projects={projects}
-        anchoredProject={anchoredProject}
+        projectScope={projectScope}
+        openDetail={prsOpenDetail}
+        onOpenDetailConsumed={onPrOpenDetailConsumed}
         onAnchorProject={onAnchorProject}
         onRequestAddProject={onRequestAddProject}
-        onOpenIssue={onOpenIssue}
+        onOpenIssueInProject={onOpenIssueInProject}
         onOpenProjectSettings={onOpenProjectSettings}
       />
     );

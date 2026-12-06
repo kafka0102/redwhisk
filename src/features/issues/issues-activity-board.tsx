@@ -13,6 +13,7 @@ import type { ForgeProvider } from "../settings/issue-source-commands";
 import { IssueBoardList } from "./issue-board-list";
 import { IssueBoardModeBar } from "./issue-board-mode-bar";
 import { IssueSyncToolbar } from "./issue-sync-toolbar";
+import type { ChangeRequestRef } from "./use-change-request-navigation";
 import { useChangeRequestData } from "./use-change-request-data";
 import {
   filterIssuesByTitle,
@@ -31,6 +32,7 @@ export function IssuesActivityBoard({
   sourceMode,
   provider = null,
   onOpenProjectSettings,
+  onOpenChangeRequest,
   openChangeRequest,
   onOpenChangeRequestConsumed,
   onOpenLinkedIssue,
@@ -53,6 +55,7 @@ export function IssuesActivityBoard({
   sourceMode: "local" | "remote" | "mixed" | null;
   provider?: ForgeProvider | null;
   onOpenProjectSettings?: () => void;
+  onOpenChangeRequest?: (ref: ChangeRequestRef) => void;
   openChangeRequest?: { provider: string; number: number } | null;
   onOpenChangeRequestConsumed?: () => void;
   onOpenLinkedIssue?: (issueId: number) => void;
@@ -62,15 +65,21 @@ export function IssuesActivityBoard({
 } & ComponentProps<typeof IssuesKanban>): JSX.Element {
   const [detailOpen, setDetailOpen] = useState(false);
   const [titleQuery, setTitleQuery] = useState("");
+  const hasExternalChangeRequestHandler = Boolean(onOpenChangeRequest);
+  const activePane: IssueBoardPane = hasExternalChangeRequestHandler
+    ? "issues"
+    : pane;
   const changeRequestData = useChangeRequestData({
-    autoSyncEnabled: pane === "pullRequests",
+    autoSyncEnabled:
+      !hasExternalChangeRequestHandler && activePane === "pullRequests",
+    enabled: !hasExternalChangeRequestHandler,
     projectId,
     sourceMode,
   });
   const canSyncChangeRequests =
     sourceMode === "remote" || sourceMode === "mixed";
   const headerActions =
-    pane === "issues" ? (
+    activePane === "issues" ? (
       actions
     ) : canSyncChangeRequests ? (
       <IssueSyncToolbar
@@ -95,15 +104,16 @@ export function IssuesActivityBoard({
   const visibleIssues = titleMatches.filter(
     (issue) => issueListBucket(issue) === issueBoard.bucket,
   );
-  const showIssueChrome = pane === "issues" && !detailOpen;
+  const showIssueChrome = activePane === "issues" && !detailOpen;
   return (
     <>
       {detailOpen ? null : (
         <IssueBoardHeader
           actions={headerActions}
           issueCount={issueCount}
-          pane={pane}
+          pane={activePane}
           pullRequestCount={changeRequestData.response?.tabCount ?? null}
+          showPaneTabs={!hasExternalChangeRequestHandler}
           sourceMode={sourceMode}
           provider={provider}
           onPaneChange={onPaneChange}
@@ -124,7 +134,7 @@ export function IssuesActivityBoard({
           onCreateIssue={onCreateIssue}
         />
       ) : null}
-      {pane === "pullRequests" ? (
+      {activePane === "pullRequests" ? (
         <ChangeRequestPanel
           projectId={projectId}
           sourceMode={sourceMode}

@@ -133,6 +133,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
               issuesDrill={workbench.issuesDrill}
               requestedIssue={workbench.requestedIssue}
               issueCreateRequest={workbench.issueCreateRequest}
+              prsOpenDetail={workbench.prsOpenDetail}
               workspaceTab={workbench.workspaceTab}
               projectTerminalsStateByProjectId={
                 workbench.projectTerminalsStateByProjectId
@@ -144,7 +145,8 @@ export function SingleWindowWorkbenchApp(): ReactElement {
               onOpenAgentSession={(sessionId) => {
                 void workbench.openSessionById(sessionId);
               }}
-              onOpenIssue={workbench.handleOpenIssueDirect}
+              onOpenChangeRequest={workbench.openChangeRequestInProject}
+              onPrOpenDetailConsumed={workbench.clearPrOpenDetail}
               onOpenIssueInProject={workbench.openIssueInProject}
               onCreateIssueInProject={workbench.openCreateIssueInProject}
               onExitIssuesDrill={workbench.clearIssueNavigationState}

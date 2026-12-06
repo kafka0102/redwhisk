@@ -11,6 +11,10 @@ import {
 } from "../../features/agents/agent-session-commands";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
 import { OPEN_AGENT_SESSION_EVENT } from "../../features/agents/session-notifications/session-monitor-commands";
+import {
+  listProjectChangeRequests,
+  syncProjectChangeRequests,
+} from "../../features/issues/change-request-commands";
 import { listIssues } from "../../features/issues/issue-commands";
 import {
   createProject,
@@ -66,6 +70,11 @@ vi.mock("../../features/issues/issue-commands", async (importOriginal) => {
     listIssues: vi.fn(),
   };
 });
+vi.mock("../../features/issues/change-request-commands", () => ({
+  CHANGE_REQUEST_SYNC_CHANGED_EVENT: "change-request-sync-changed",
+  listProjectChangeRequests: vi.fn(),
+  syncProjectChangeRequests: vi.fn(),
+}));
 vi.mock("../../features/settings/issue-source-commands", () => ({
   getProjectIssueSourceSettings: vi.fn(),
 }));
@@ -132,15 +141,29 @@ vi.mock("../../features/settings/unified-settings-activity", () => ({
 vi.mock("../../features/issues/issues-activity", () => ({
   IssuesActivity: ({
     projectId,
+    requestedIssue,
+    onOpenChangeRequest,
     onOpenProjectSettingsLabels,
     onOpenProjectSettings,
   }: {
     projectId: number;
+    requestedIssue?: { issueId?: number } | null;
+    onOpenChangeRequest?: (ref: { provider: string; number: number }) => void;
     onOpenProjectSettingsLabels?: () => void;
     onOpenProjectSettings?: () => void;
   }) => (
     <div data-testid="mock-issues-activity">
-      <span>Issues:{projectId}</span>
+      <span>
+        Issues:{projectId}:{requestedIssue?.issueId ?? "none"}
+      </span>
+      <button
+        type="button"
+        onClick={() =>
+          onOpenChangeRequest?.({ provider: "github", number: 88 })
+        }
+      >
+        打开关联 PR 88
+      </button>
       <button type="button" onClick={() => onOpenProjectSettingsLabels?.()}>
         打开标签设置
       </button>
@@ -154,16 +177,38 @@ vi.mock("../../features/issues/change-request-panel", () => ({
   ChangeRequestPanel: ({
     projectId,
     sourceMode,
+    openDetail,
+    onOpenDetailConsumed,
+    onOpenLinkedIssue,
     onOpenProjectSettings,
   }: {
-    projectId: number;
+    projectId: number | null;
     sourceMode: string | null;
+    openDetail?: {
+      projectId?: number;
+      provider: string;
+      number: number;
+    } | null;
+    onOpenDetailConsumed?: () => void;
+    onOpenLinkedIssue?: (issueId: number, projectId: number) => void;
     onOpenProjectSettings?: () => void;
   }) => (
     <div data-testid="mock-pr-panel">
       <span>
-        PRs:{projectId}:{String(sourceMode)}
+        PRs:{String(projectId)}:{String(sourceMode)}
       </span>
+      {openDetail ? (
+        <span>
+          PRDetail:{String(openDetail.projectId)}:{openDetail.provider}:
+          {openDetail.number}
+        </span>
+      ) : null}
+      <button type="button" onClick={() => onOpenDetailConsumed?.()}>
+        返回 PR 列表
+      </button>
+      <button type="button" onClick={() => onOpenLinkedIssue?.(99, 2)}>
+        打开关联 Issue 99
+      </button>
       <button type="button" onClick={() => onOpenProjectSettings?.()}>
         打开 PR 项目设置
       </button>
@@ -200,6 +245,8 @@ const getProjectIssueSourceSettingsMock = vi.mocked(
   getProjectIssueSourceSettings,
 );
 const listIssuesMock = vi.mocked(listIssues);
+const listProjectChangeRequestsMock = vi.mocked(listProjectChangeRequests);
+const syncProjectChangeRequestsMock = vi.mocked(syncProjectChangeRequests);
 const ensureProjectTerminalsMock = vi.mocked(ensureProjectTerminals);
 
 const PROJECTS = [
@@ -270,6 +317,18 @@ describe("SingleWindowWorkbenchApp", () => {
     listIssuesMock.mockReset().mockResolvedValue({
       issues: [],
       statusTotals: { backlog: 0, running: 0, review: 0, completed: 0 },
+    });
+    listProjectChangeRequestsMock.mockReset().mockResolvedValue({
+      rows: [],
+      tabCount: 0,
+      counts: { open: 0, closed: 0 },
+      pullRequestRefs: [],
+      lastSyncedAt: null,
+      syncError: null,
+    });
+    syncProjectChangeRequestsMock.mockReset().mockResolvedValue({
+      outcome: "skipped",
+      errorCode: null,
     });
     ensureProjectTerminalsMock.mockReset();
   });
@@ -666,29 +725,30 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(screen.queryByText("选择一个项目以继续")).not.toBeInTheDocument();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
+    // All 态冷启动点击 PRs 直接渲染跨项目 PRs 视图，不展示项目引导也不加载终端
     await user.click(screen.getByRole("button", { name: "PRs" }));
-    expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-pr-panel")).toHaveTextContent(
+        "PRs:null:mixed",
+      );
+      expect(listProjectChangeRequestsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: null }),
+      );
+    });
+    expect(screen.queryByText("选择一个项目以继续")).not.toBeInTheDocument();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
-    // 在引导页选中 redwhisk 后立即挂载 PRs
-    const guideRegion = screen.getByRole("region", {
-      name: "选择一个项目以继续",
-    });
-    await user.click(
-      within(guideRegion).getByRole("button", { name: /redwhisk/ }),
-    );
+    // 切到单项目 redwhisk 后立即挂载单项目 PRs，随后切到 Issues 挂载 IssuesActivity
+    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-pr-panel")).toHaveTextContent(
         "PRs:1:remote",
       );
     });
-
-    // 切到单项目 redwhisk 后点击 Issues 挂载 IssuesActivity
-    await user.click(screen.getByRole("button", { name: /^All$/i }));
-    await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await user.click(screen.getByRole("button", { name: "Issues" }));
     expect(screen.getByTestId("mock-issues-activity")).toHaveTextContent(
-      "Issues:1",
+      "Issues:1:none",
     );
 
     // 切到工作区默认停在代码视图，不触发终端加载；点击终端才加载
@@ -813,5 +873,46 @@ describe("SingleWindowWorkbenchApp", () => {
     } finally {
       toastErrorSpy.mockRestore();
     }
+  });
+
+  it("支持单项目 Issue 跳往 PR 详情、消费返回与跨项目 PR 跳回对应项目 Issue", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    // 切到单项目 redwhisk -> Issues -> 点关联 PR 88 跳转到 PRs 详情
+    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+    await user.click(screen.getByRole("button", { name: "打开关联 PR 88" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-pr-panel")).toHaveTextContent(
+        "PRDetail:1:github:88",
+      );
+    });
+
+    // 返回列表时消费并清除 prsOpenDetail
+    await user.click(screen.getByRole("button", { name: "返回 PR 列表" }));
+    expect(screen.queryByText(/PRDetail:/)).not.toBeInTheDocument();
+
+    // 切回 All 态，在跨项目 PRs 中打开项目 2 的关联 Issue 99，应切到 Issues 并下钻到项目 2
+    await user.click(
+      screen.getByRole("button", { name: /redwhisk \(切换项目范围\)/ }),
+    );
+    await user.click(screen.getByRole("button", { name: /^All/i }));
+    await user.click(screen.getByRole("button", { name: "打开关联 Issue 99" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-issues-activity")).toHaveTextContent(
+        "Issues:2:99",
+      );
+    });
+    expect(
+      screen.getByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
   });
 });

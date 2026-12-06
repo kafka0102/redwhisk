@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
 import { IssuesActivity } from "../../features/issues/issues-activity";
+import type { ChangeRequestRef } from "../../features/issues/use-change-request-navigation";
 import { useI18n } from "../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import type { ProjectSummary } from "../app";
@@ -23,6 +24,7 @@ export interface SingleWindowIssuesViewProps {
   onAnchorProject: (projectId: number) => void;
   onRequestAddProject: () => void;
   onOpenAgentSession: (sessionId: number, projectId: number) => void;
+  onOpenChangeRequest?: (projectId: number, ref: ChangeRequestRef) => void;
   onOpenIssueInProject: (projectId: number, request: IssueOpenRequest) => void;
   onCreateIssueInProject: (projectId: number) => void;
   onExitIssuesDrill: () => void;
@@ -40,6 +42,7 @@ export function SingleWindowIssuesView({
   onAnchorProject,
   onRequestAddProject,
   onOpenAgentSession,
+  onOpenChangeRequest,
   onOpenIssueInProject,
   onCreateIssueInProject,
   onExitIssuesDrill,
@@ -75,6 +78,11 @@ export function SingleWindowIssuesView({
         worktreeSetupCommand={scopedProject?.worktreeSetupCommand ?? ""}
         onOpenAgentsActivity={(sessionId) =>
           onOpenAgentSession(sessionId, projectScope)
+        }
+        onOpenChangeRequest={
+          onOpenChangeRequest
+            ? (ref) => onOpenChangeRequest(projectScope, ref)
+            : undefined
         }
         onOpenProjectSettingsLabels={onOpenProjectSettingsLabels}
         onOpenProjectSettings={onOpenProjectSettings}
@@ -132,6 +140,11 @@ export function SingleWindowIssuesView({
           worktreeSetupCommand={drillProject.worktreeSetupCommand}
           onOpenAgentsActivity={(sessionId) =>
             onOpenAgentSession(sessionId, drillProject.id)
+          }
+          onOpenChangeRequest={
+            onOpenChangeRequest
+              ? (ref) => onOpenChangeRequest(drillProject.id, ref)
+              : undefined
           }
           onOpenProjectSettingsLabels={onOpenProjectSettingsLabels}
           onOpenProjectSettings={onOpenProjectSettings}

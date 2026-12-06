@@ -682,6 +682,21 @@
   overflow: hidden;
 }
 
+.sw-prs-shell > .issue-surface-header {
+  flex-shrink: 0;
+}
+
+.sw-prs-shell > .change-request-list {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.sw-prs-shell > .issue-page--fullscreen {
+  flex: 1;
+  min-height: 0;
+}
+
 .sw-global-issues-shell {
   flex: 1;
   min-width: 0;

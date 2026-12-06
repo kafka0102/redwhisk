@@ -23,6 +23,7 @@ export function ChangeRequestList({
   filter = "open",
   now,
   syncSlot = null,
+  renderRowProject,
   onFilterChange,
   onOpenProjectSettings,
   onOpenDetail,
@@ -33,6 +34,7 @@ export function ChangeRequestList({
   filter?: ChangeRequestFilter;
   now: number;
   syncSlot?: ReactNode;
+  renderRowProject?: (row: ChangeRequestListRow) => ReactNode;
   onFilterChange?: (filter: ChangeRequestFilter) => void;
   onOpenProjectSettings?: () => void;
   onOpenUrl?: (url: string) => void;
@@ -99,6 +101,7 @@ export function ChangeRequestList({
             key={row.id}
             now={now}
             row={row}
+            renderRowProject={renderRowProject}
             onOpenDetail={onOpenDetail}
           />
         ))
@@ -110,15 +113,18 @@ export function ChangeRequestList({
 function ChangeRequestRow({
   row,
   now,
+  renderRowProject,
   onOpenDetail,
 }: {
   row: ChangeRequestListRow;
   now: number;
+  renderRowProject?: (row: ChangeRequestListRow) => ReactNode;
   onOpenDetail?: (row: ChangeRequestListRow) => void;
 }): JSX.Element {
   const { t } = useI18n();
   const check = changeRequestCheck(row, t);
   const author = row.authorLogin ?? "";
+  const projectBadge = renderRowProject?.(row) ?? null;
   return (
     <article className="change-request-row">
       <button
@@ -136,6 +142,12 @@ function ChangeRequestRow({
         <div className="change-request-title__text">
           <h3>{row.title}</h3>
           <p className="change-request-meta">
+            {projectBadge != null ? (
+              <>
+                {projectBadge}
+                {" · "}
+              </>
+            ) : null}
             #{row.number} · {row.sourceBranch} → {row.targetBranch} · {author} ·{" "}
             {changeRequestTime(row.remoteUpdatedAt, now, t)}
             {check === null ? null : (

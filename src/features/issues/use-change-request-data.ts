@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import { useWindowFocus } from "../../shared/window/use-window-focus";
@@ -33,21 +33,29 @@ export function useChangeRequestData({
   autoSyncEnabled = true,
   enabled = true,
   projectId,
+  projectIds,
   sourceMode,
 }: {
   autoSyncEnabled?: boolean;
   enabled?: boolean;
-  projectId: number;
+  projectId: number | null;
+  projectIds?: readonly number[];
   sourceMode: "local" | "remote" | "mixed" | null;
 }): ChangeRequestData {
   const [filter, setFilter] = useState<ChangeRequestFilter>("open");
-  const [response, setResponse] = useState<ChangeRequestListResponse | null>(
-    null,
-  );
-  const [syncError, setSyncError] = useState<string | null>(null);
+  const [responseState, setResponseState] = useState<{
+    projectId: number | null;
+    response: ChangeRequestListResponse | null;
+  } | null>(null);
+  const [syncErrorState, setSyncErrorState] = useState<{
+    projectId: number | null;
+    syncError: string | null;
+  } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const filterRef = useRef<ChangeRequestFilter>(filter);
   const requestIdRef = useRef(0);
+  const projectEpochRef = useRef(0);
+  const syncTokenRef = useRef(0);
   const inFlightListRef = useRef<{
     filter: ChangeRequestFilter;
     needsReload: boolean;
@@ -59,8 +67,24 @@ export function useChangeRequestData({
   const syncingRef = useRef(false);
   const pageVisible = usePageVisible();
   const windowFocused = useWindowFocus();
+  const projectIdsKey = projectIds ? projectIds.join(",") : "";
+  const stableProjectIds = useMemo(
+    () => (projectIdsKey ? projectIdsKey.split(",").map(Number) : []),
+    [projectIdsKey],
+  );
   const canSync =
-    enabled && (sourceMode === "remote" || sourceMode === "mixed");
+    projectId === null
+      ? enabled
+      : enabled && (sourceMode === "remote" || sourceMode === "mixed");
+
+  useEffect(() => {
+    return () => {
+      projectEpochRef.current += 1;
+      syncTokenRef.current += 1;
+      syncingRef.current = false;
+      setSyncing(false);
+    };
+  }, [projectId]);
 
   const loadList = useCallback(
     (nextFilter: ChangeRequestFilter): Promise<void> => {
@@ -76,8 +100,8 @@ export function useChangeRequestData({
         filter: nextFilter,
       }).then((next) => {
         if (requestId === requestIdRef.current) {
-          setResponse(next);
-          setSyncError(null);
+          setResponseState({ projectId, response: next });
+          setSyncErrorState({ projectId, syncError: null });
         }
       });
       const entry = {
@@ -133,28 +157,77 @@ export function useChangeRequestData({
     if (syncingRef.current) {
       return "skipped";
     }
+    if (projectId === null && stableProjectIds.length === 0) {
+      return "skipped";
+    }
+
+    const epoch = projectEpochRef.current;
+    const syncToken = syncTokenRef.current + 1;
+    syncTokenRef.current = syncToken;
     syncingRef.current = true;
     setSyncing(true);
     try {
-      const result = await syncProjectChangeRequests(projectId);
-      if (
-        result.outcome === "cache_failed" ||
-        result.outcome === "credential_expired"
-      ) {
-        setSyncError(result.errorCode ?? result.outcome);
+      if (projectId !== null) {
+        const result = await syncProjectChangeRequests(projectId);
+        if (epoch !== projectEpochRef.current) {
+          return "skipped";
+        }
+        if (
+          result.outcome === "cache_failed" ||
+          result.outcome === "credential_expired"
+        ) {
+          setSyncErrorState({
+            projectId,
+            syncError: result.errorCode ?? result.outcome,
+          });
+          return "failed";
+        }
+        setSyncErrorState({ projectId, syncError: null });
+        await reload();
+        return result.outcome === "synced" ? "synced" : "skipped";
+      }
+
+      let firstError: string | null = null;
+      let hasSynced = false;
+      for (const id of stableProjectIds) {
+        try {
+          const result = await syncProjectChangeRequests(id);
+          if (
+            result.outcome === "cache_failed" ||
+            result.outcome === "credential_expired"
+          ) {
+            firstError ??= result.errorCode ?? result.outcome;
+          } else if (result.outcome === "synced") {
+            hasSynced = true;
+          }
+        } catch {
+          firstError ??= "cache_failed";
+        }
+        if (epoch !== projectEpochRef.current) {
+          return "skipped";
+        }
+      }
+
+      if (firstError !== null) {
+        setSyncErrorState({ projectId: null, syncError: firstError });
         return "failed";
       }
-      setSyncError(null);
+      setSyncErrorState({ projectId: null, syncError: null });
       await reload();
-      return result.outcome === "synced" ? "synced" : "skipped";
+      return hasSynced ? "synced" : "skipped";
     } catch {
-      setSyncError("cache_failed");
-      return "failed";
+      if (epoch === projectEpochRef.current) {
+        setSyncErrorState({ projectId, syncError: "cache_failed" });
+        return "failed";
+      }
+      return "skipped";
     } finally {
-      syncingRef.current = false;
-      setSyncing(false);
+      if (syncToken === syncTokenRef.current) {
+        syncingRef.current = false;
+        setSyncing(false);
+      }
     }
-  }, [canSync, projectId, reload]);
+  }, [canSync, projectId, reload, stableProjectIds]);
 
   const { noteManualResult } = useIssueAutoSync({
     isActive: autoSyncEnabled && canSync && pageVisible && windowFocused,
@@ -174,13 +247,25 @@ export function useChangeRequestData({
     return subscribeTauriEvent<ChangeRequestSyncChangedEvent>(
       CHANGE_REQUEST_SYNC_CHANGED_EVENT,
       (payload) => {
-        if (payload.projectId !== projectId || payload.outcome !== "synced") {
+        if (payload.outcome !== "synced") {
+          return;
+        }
+        const matchesProject =
+          projectId !== null
+            ? payload.projectId === projectId
+            : stableProjectIds.includes(payload.projectId);
+        if (!matchesProject) {
           return;
         }
         void reload().catch(() => undefined);
       },
     );
-  }, [canSync, projectId, reload]);
+  }, [canSync, projectId, reload, stableProjectIds]);
+
+  const response =
+    responseState?.projectId === projectId ? responseState.response : null;
+  const syncError =
+    syncErrorState?.projectId === projectId ? syncErrorState.syncError : null;
 
   const status: IssueSyncStatus | null =
     response == null && syncError == null

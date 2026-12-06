@@ -261,16 +261,7 @@ export function useSingleWindowWorkbench() {
     };
   }, [openSessionById]);
 
-  const {
-    requestedIssue,
-    issuesDrill,
-    issueCreateRequest,
-    clearIssueNavigationState,
-    openIssueInProject,
-    openCreateIssueInProject,
-    handleOpenIssueFromSession,
-    handleOpenIssueDirect,
-  } = useSingleWindowIssueNavigation({
+  const issueNavigation = useSingleWindowIssueNavigation({
     projectScopeRef,
     anchoredProjectId,
     setProjectScope,
@@ -284,9 +275,9 @@ export function useSingleWindowWorkbench() {
       if (scope !== "all") {
         setAnchoredProjectId(scope);
       }
-      clearIssueNavigationState();
+      issueNavigation.clearIssueNavigationState();
     },
-    [clearIssueNavigationState],
+    [issueNavigation],
   );
 
   const handleAnchorProject = useCallback((projectId: number) => {
@@ -331,13 +322,15 @@ export function useSingleWindowWorkbench() {
     (view: SingleWindowPrimaryView) => {
       setActiveView(view);
       if (view === "issues") {
-        clearIssueNavigationState();
+        issueNavigation.clearIssueNavigationState();
+      } else if (view === "prs") {
+        issueNavigation.clearPrOpenDetail();
       }
       if (view === "settings") {
         setActiveSettingsSection("general");
       }
     },
-    [clearIssueNavigationState],
+    [issueNavigation],
   );
 
   const openSettingsSection = useCallback((section: UnifiedSettingsSection) => {
@@ -463,9 +456,7 @@ export function useSingleWindowWorkbench() {
     setActiveSettingsSection,
     workspaceTab,
     setWorkspaceTab,
-    requestedIssue,
-    issuesDrill,
-    issueCreateRequest,
+    ...issueNavigation,
     projectTerminalsStateByProjectId,
     createProjectDraft,
     setCreateProjectDraft,
@@ -480,11 +471,6 @@ export function useSingleWindowWorkbench() {
     handleDraftSessionCreated,
     handleSelectPrimaryView,
     openSettingsSection,
-    clearIssueNavigationState,
-    openIssueInProject,
-    openCreateIssueInProject,
-    handleOpenIssueFromSession,
-    handleOpenIssueDirect,
     handleProjectUpdated,
     handleRequestAddProject,
     handleCreateProjectConfirmed,

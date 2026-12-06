@@ -1,5 +1,6 @@
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useState, type JSX, type ReactNode } from "react";
 
+import type { ChangeRequestListRow } from "./change-request-commands";
 import {
   ChangeRequestDetailPage,
   type ChangeRequestDetailListRow,
@@ -16,6 +17,7 @@ export function ChangeRequestPanel({
   projectId,
   sourceMode,
   provider = null,
+  renderRowProject,
   onOpenProjectSettings,
   onDetailOpenChange,
   openDetail,
@@ -23,14 +25,19 @@ export function ChangeRequestPanel({
   onOpenLinkedIssue,
   data: suppliedData,
 }: {
-  projectId: number;
+  projectId: number | null;
   sourceMode: "local" | "remote" | "mixed" | null;
   provider?: ForgeProvider | null;
+  renderRowProject?: (row: ChangeRequestListRow) => ReactNode;
   onOpenProjectSettings?: () => void;
   onDetailOpenChange?: (open: boolean) => void;
-  openDetail?: { provider: string; number: number } | null;
+  openDetail?: {
+    projectId?: number;
+    provider: string;
+    number: number;
+  } | null;
   onOpenDetailConsumed?: () => void;
-  onOpenLinkedIssue?: (issueId: number) => void;
+  onOpenLinkedIssue?: (issueId: number, projectId: number) => void;
   data?: ChangeRequestData;
 }): JSX.Element | null {
   const { t } = useI18n();
@@ -41,26 +48,33 @@ export function ChangeRequestPanel({
   });
   const data = suppliedData ?? internalData;
   const [selected, setSelected] = useState<{
+    projectId?: number;
     provider: string;
     number: number;
     listRow: ChangeRequestDetailListRow;
   } | null>(null);
   const [now] = useState(Date.now);
 
+  const activeDetail = openDetail ?? selected ?? null;
+  const activeDetailProjectId =
+    selected && !openDetail
+      ? (projectId ?? selected.projectId ?? null)
+      : (openDetail?.projectId ?? projectId);
+  const isDetailRenderable =
+    activeDetail != null && activeDetailProjectId != null;
+
   useEffect(() => {
-    onDetailOpenChange?.(selected != null || openDetail != null);
-  }, [onDetailOpenChange, openDetail, selected]);
+    onDetailOpenChange?.(isDetailRenderable);
+  }, [isDetailRenderable, onDetailOpenChange]);
 
-  const activeDetail = selected ?? openDetail ?? null;
-
-  if (activeDetail != null) {
+  if (activeDetail != null && activeDetailProjectId != null) {
     return (
       <ChangeRequestDetailPage
-        key={`${activeDetail.provider}:${activeDetail.number}`}
+        key={`${activeDetailProjectId}:${activeDetail.provider}:${activeDetail.number}`}
         number={activeDetail.number}
-        projectId={projectId}
+        projectId={activeDetailProjectId}
         provider={activeDetail.provider}
-        listRow={selected?.listRow}
+        listRow={selected && !openDetail ? selected.listRow : undefined}
         onBack={() => {
           setSelected(null);
           onOpenDetailConsumed?.();
@@ -68,7 +82,7 @@ export function ChangeRequestPanel({
         onOpenIssue={(issueId) => {
           setSelected(null);
           onOpenDetailConsumed?.();
-          onOpenLinkedIssue?.(issueId);
+          onOpenLinkedIssue?.(issueId, activeDetailProjectId);
         }}
       />
     );
@@ -81,6 +95,7 @@ export function ChangeRequestPanel({
       response={data.response}
       sourceMode={sourceMode}
       provider={provider}
+      renderRowProject={renderRowProject}
       syncSlot={
         suppliedData != null || data.syncError == null ? null : (
           <p role="status">{t("issues.syncCacheFailed")}</p>
@@ -89,6 +104,7 @@ export function ChangeRequestPanel({
       onFilterChange={data.selectFilter}
       onOpenDetail={(row) =>
         setSelected({
+          projectId: row.projectId,
           provider: row.provider,
           number: row.number,
           listRow: {

@@ -13,6 +13,7 @@ export function IssueBoardHeader({
   sourceMode = null,
   provider = null,
   pullRequestCount = null,
+  showPaneTabs = true,
 }: {
   actions?: ReactNode;
   issueCount: number;
@@ -21,6 +22,7 @@ export function IssueBoardHeader({
   sourceMode?: "local" | "remote" | "mixed" | null;
   provider?: ForgeProvider | null;
   pullRequestCount?: number | null;
+  showPaneTabs?: boolean;
 }): JSX.Element {
   const { t } = useI18n();
   const visiblePullRequestCount =
@@ -36,38 +38,42 @@ export function IssueBoardHeader({
   );
   return (
     <header className="issue-surface-header issue-surface-header--activity">
-      <div
-        aria-label={t("issues.boardTabs")}
-        className="issue-board-tabs"
-        role="tablist"
-      >
-        <button
-          aria-selected={pane === "issues"}
-          className="issue-board-tab"
-          role="tab"
-          type="button"
-          onClick={() => onPaneChange("issues")}
+      {showPaneTabs ? (
+        <div
+          aria-label={t("issues.boardTabs")}
+          className="issue-board-tabs"
+          role="tablist"
         >
-          {t("issues.title")}
-          <span aria-hidden="true" className="issue-board-tab__count">
-            {issueCount}
-          </span>
-        </button>
-        <button
-          aria-selected={pane === "pullRequests"}
-          className="issue-board-tab"
-          role="tab"
-          type="button"
-          onClick={() => onPaneChange("pullRequests")}
-        >
-          {tabLabel}
-          {visiblePullRequestCount == null ? null : (
+          <button
+            aria-selected={pane === "issues"}
+            className="issue-board-tab"
+            role="tab"
+            type="button"
+            onClick={() => onPaneChange("issues")}
+          >
+            {t("issues.title")}
             <span aria-hidden="true" className="issue-board-tab__count">
-              {visiblePullRequestCount}
+              {issueCount}
             </span>
-          )}
-        </button>
-      </div>
+          </button>
+          <button
+            aria-selected={pane === "pullRequests"}
+            className="issue-board-tab"
+            role="tab"
+            type="button"
+            onClick={() => onPaneChange("pullRequests")}
+          >
+            {tabLabel}
+            {visiblePullRequestCount == null ? null : (
+              <span aria-hidden="true" className="issue-board-tab__count">
+                {visiblePullRequestCount}
+              </span>
+            )}
+          </button>
+        </div>
+      ) : (
+        <h2 className="issue-surface-header__title">{t("issues.title")}</h2>
+      )}
       {actions ? (
         <div className="issue-surface-header__actions">{actions}</div>
       ) : null}

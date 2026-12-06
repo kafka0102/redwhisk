@@ -45,7 +45,10 @@ import { type RunDialogIssue, useIssueRunDialog } from "./use-issue-run-dialog";
 import { isIssueFormDirty } from "./issue-form/issue-form-dirty";
 import { reloadIssueBoard } from "./issue-board-reload";
 import { IssuesActivityBoard } from "./issues-activity-board";
-import { useChangeRequestNavigation } from "./use-change-request-navigation";
+import {
+  useChangeRequestNavigation,
+  type ChangeRequestRef,
+} from "./use-change-request-navigation";
 import { IssuesActivityReadonlySlot } from "./issues-activity-readonly-slot";
 import type { IssueBoardRecord } from "./issue-mirror-commands";
 import type { IssueSourceFilter } from "./issue-source-filter";
@@ -71,6 +74,7 @@ const IssueEditablePage = lazy(async () => {
 interface IssuesActivityProps {
   projectId: number;
   onOpenAgentsActivity?: (sessionId: number) => void;
+  onOpenChangeRequest?: (ref: ChangeRequestRef) => void;
   onOpenProjectSettingsLabels?: () => void;
   onOpenProjectSettings?: () => void;
   requestedIssue?: IssueOpenRequest | number | null;
@@ -83,6 +87,7 @@ interface IssuesActivityProps {
 export function IssuesActivity({
   projectId,
   onOpenAgentsActivity,
+  onOpenChangeRequest,
   onOpenProjectSettingsLabels,
   onOpenProjectSettings,
   requestedIssue = null,
@@ -506,6 +511,7 @@ export function IssuesActivity({
             sourceMode={sourceMode}
             provider={provider}
             onOpenProjectSettings={onOpenProjectSettings}
+            onOpenChangeRequest={onOpenChangeRequest}
             onPaneChange={changeRequestNav.setBoardPane}
             issueBoard={issueBoard}
             openChangeRequest={changeRequestNav.openDetail}
@@ -616,6 +622,10 @@ export function IssuesActivity({
               : undefined
           }
           onOpenChangeRequest={(request) => {
+            if (onOpenChangeRequest) {
+              onOpenChangeRequest(request);
+              return;
+            }
             setDialogMode(null);
             setIsReadOnlyEditRequested(false);
             changeRequestNav.openChangeRequest(request);
