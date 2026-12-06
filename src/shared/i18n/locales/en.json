@@ -1741,6 +1741,11 @@
     "timeMinutes": "{{count}}m",
     "timeHours": "{{count}}h",
     "timeDays": "{{count}}d",
-    "sessionRenameAction": "Rename session"
+    "sessionRenameAction": "Rename session",
+    "globalIssuesTitle": "Issues",
+    "globalIssuesBoardAriaLabel": "Global issues board",
+    "newIssueButton": "New",
+    "newIssueProjectListAriaLabel": "Choose a project for the new issue",
+    "backToAllIssues": "← All Issues"
   }
 }

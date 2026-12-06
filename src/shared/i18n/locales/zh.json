@@ -1741,6 +1741,11 @@
     "timeMinutes": "{{count}}m",
     "timeHours": "{{count}}h",
     "timeDays": "{{count}}d",
-    "sessionRenameAction": "修改会话标题"
+    "sessionRenameAction": "修改会话标题",
+    "globalIssuesTitle": "Issues",
+    "globalIssuesBoardAriaLabel": "全局 Issues 看板",
+    "newIssueButton": "新建",
+    "newIssueProjectListAriaLabel": "选择新建 Issue 的项目",
+    "backToAllIssues": "← 全部 Issues"
   }
 }

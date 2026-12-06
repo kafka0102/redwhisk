@@ -1,5 +1,5 @@
 import { LoaderCircle, Play } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { IssueRecord, IssueStatus } from "./issue-commands";
 import {
@@ -47,6 +47,7 @@ interface IssuesKanbanProps {
   toDescriptionExcerpt: (markdown: string) => string;
   onLoadMore: (status: IssueStatus) => void;
   sourceMode?: "local" | "remote" | "mixed" | null;
+  renderIssueProjectBadge?: (issue: IssueRecord) => ReactNode;
 }
 
 export function IssuesKanban({
@@ -61,6 +62,7 @@ export function IssuesKanban({
   toDescriptionExcerpt,
   onLoadMore,
   sourceMode = null,
+  renderIssueProjectBadge,
 }: IssuesKanbanProps) {
   const { messages } = useI18n();
   return (
@@ -121,6 +123,7 @@ export function IssuesKanban({
                   sourceMode={sourceMode}
                   onOpenIssue={onOpenIssue}
                   onRunIssue={onRunIssue}
+                  renderIssueProjectBadge={renderIssueProjectBadge}
                 />
               ))}
               {!isLoading && lane.issues.length === 0 ? (
@@ -154,6 +157,7 @@ function IssueCard({
   sourceMode,
   onOpenIssue,
   onRunIssue,
+  renderIssueProjectBadge,
 }: {
   issue: IssueRecord;
   isSelected: boolean;
@@ -165,6 +169,7 @@ function IssueCard({
   sourceMode: "local" | "remote" | "mixed" | null;
   onOpenIssue: (issue: IssueRecord, trigger: HTMLElement | null) => void;
   onRunIssue: (issue: RunDialogIssue, trigger: HTMLElement | null) => void;
+  renderIssueProjectBadge?: (issue: IssueRecord) => ReactNode;
 }) {
   const { messages, t } = useI18n();
   const [now] = useState(() => Date.now());
@@ -212,6 +217,7 @@ function IssueCard({
         />
         <span className="issue-card__meta-row" id={metaId}>
           <span className="issue-card__id-line">
+            {renderIssueProjectBadge ? renderIssueProjectBadge(issue) : null}
             <IssueSourceMark mirror={mirror} />
             <span className="issue-card__id">{issueNumber}</span>
           </span>

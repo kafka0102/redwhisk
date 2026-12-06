@@ -1,0 +1,129 @@
+import {
+  useCallback,
+  useRef,
+  useState,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from "react";
+
+import type { SingleWindowOpenIssueRequest } from "../../features/agents/single-window/single-window-sessions-pane";
+import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
+import type {
+  SingleWindowPrimaryView,
+  SingleWindowProjectScope,
+} from "./single-window-types";
+
+export interface SingleWindowIssuesDrillState {
+  projectId: number;
+}
+
+export interface SingleWindowIssueCreateRequest {
+  projectId: number;
+  token: number;
+}
+
+export interface UseSingleWindowIssueNavigationOptions {
+  projectScopeRef: MutableRefObject<SingleWindowProjectScope>;
+  anchoredProjectId: number | null;
+  setProjectScope: Dispatch<SetStateAction<SingleWindowProjectScope>>;
+  setAnchoredProjectId: Dispatch<SetStateAction<number | null>>;
+  setActiveView: Dispatch<SetStateAction<SingleWindowPrimaryView>>;
+}
+
+/** 管理单窗口工作台 Issues 路由、下钻状态与跨项目打开意图。 */
+export function useSingleWindowIssueNavigation({
+  projectScopeRef,
+  anchoredProjectId,
+  setProjectScope,
+  setAnchoredProjectId,
+  setActiveView,
+}: UseSingleWindowIssueNavigationOptions) {
+  const [requestedIssue, setRequestedIssue] = useState<IssueOpenRequest | null>(
+    null,
+  );
+  const [issuesDrill, setIssuesDrill] =
+    useState<SingleWindowIssuesDrillState | null>(null);
+  const [issueCreateRequest, setIssueCreateRequest] =
+    useState<SingleWindowIssueCreateRequest | null>(null);
+  const createTokenRef = useRef(0);
+
+  const clearIssueNavigationState = useCallback(() => {
+    setIssuesDrill(null);
+    setIssueCreateRequest(null);
+    setRequestedIssue(null);
+  }, []);
+
+  const openIssueInProject = useCallback(
+    (projectId: number, request: IssueOpenRequest) => {
+      const currentScope = projectScopeRef.current;
+      if (currentScope === projectId) {
+        setIssuesDrill(null);
+      } else if (currentScope === "all") {
+        setIssuesDrill({ projectId });
+      } else {
+        setProjectScope("all");
+        projectScopeRef.current = "all";
+        setIssuesDrill({ projectId });
+      }
+      setIssueCreateRequest(null);
+      setRequestedIssue({ ...request });
+      setActiveView("issues");
+    },
+    [projectScopeRef, setActiveView, setProjectScope],
+  );
+
+  const openCreateIssueInProject = useCallback(
+    (projectId: number) => {
+      createTokenRef.current += 1;
+      setRequestedIssue(null);
+      setIssuesDrill({ projectId });
+      setIssueCreateRequest({ projectId, token: createTokenRef.current });
+      setActiveView("issues");
+    },
+    [setActiveView],
+  );
+
+  const handleOpenIssueFromSession = useCallback(
+    (request: SingleWindowOpenIssueRequest) => {
+      setAnchoredProjectId(request.projectId);
+      openIssueInProject(request.projectId, {
+        issueId: request.issueId,
+        source: "session",
+        sessionId: request.sessionId,
+        restoreSidePanel: request.restoreSidePanel,
+        sidePanelTab: request.sidePanelTab,
+      });
+    },
+    [openIssueInProject, setAnchoredProjectId],
+  );
+
+  const handleOpenIssueDirect = useCallback(
+    (request: IssueOpenRequest, projectId?: number) => {
+      const targetProjectId =
+        projectId ??
+        (typeof projectScopeRef.current === "number"
+          ? projectScopeRef.current
+          : anchoredProjectId);
+      if (targetProjectId !== null) {
+        openIssueInProject(targetProjectId, request);
+        return;
+      }
+      setIssueCreateRequest(null);
+      setRequestedIssue({ ...request });
+      setActiveView("issues");
+    },
+    [anchoredProjectId, openIssueInProject, projectScopeRef, setActiveView],
+  );
+
+  return {
+    requestedIssue,
+    issuesDrill,
+    issueCreateRequest,
+    clearIssueNavigationState,
+    openIssueInProject,
+    openCreateIssueInProject,
+    handleOpenIssueFromSession,
+    handleOpenIssueDirect,
+  };
+}

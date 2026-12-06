@@ -9,7 +9,6 @@ import {
 } from "react";
 
 import {
-  listIssues,
   updateIssue,
   type DirtyWorkspaceOption,
   type IssueRecord,
@@ -19,7 +18,6 @@ import { IssueAttachmentPreviewDialog } from "./issue-form/issue-attachment-prev
 import { IssueCompletionPrompts } from "./issue-completion/issue-completion-prompts";
 import {
   EMPTY_FORM,
-  ISSUE_PAGE_SIZE,
   type AttachmentPreviewState,
   type IssueFormState,
 } from "./issue-activity-types";
@@ -28,12 +26,8 @@ import {
   type LaneTotalsMap,
   INITIAL_LANE_LOAD_STATE,
   INITIAL_LANE_TOTALS,
-  mergeIssues,
 } from "./issue-lane-helpers";
-import {
-  readInitialIssuePageState,
-  resolveLoadedIssuePage,
-} from "./issue-page-restore";
+import { readInitialIssuePageState } from "./issue-page-restore";
 import {
   buildIssueDescription,
   canRunIssueFor,
@@ -49,7 +43,6 @@ import {
 import { useIssueDialogLifecycle } from "./use-issue-dialog-lifecycle";
 import { type RunDialogIssue, useIssueRunDialog } from "./use-issue-run-dialog";
 import { isIssueFormDirty } from "./issue-form/issue-form-dirty";
-import { issueBoardListInput } from "./issue-board-query";
 import { reloadIssueBoard } from "./issue-board-reload";
 import { IssuesActivityBoard } from "./issues-activity-board";
 import { useChangeRequestNavigation } from "./use-change-request-navigation";
@@ -63,14 +56,10 @@ import { IssueRunDialog } from "./issue-run/issue-run-dialog";
 import { LoadingDialog } from "@/components/ui/loading-dialog";
 import { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
-import {
-  issuePageStateCache,
-  markIssueOpenRequestApplied,
-  shouldApplyIssueOpenRequest,
-} from "./issues-activity-cache";
-import { getCommandErrorMessage } from "../../shared/commands/command-error";
+import { issuePageStateCache } from "./issues-activity-cache";
 import { useI18n } from "../../shared/i18n/i18n";
 import { type IssueOpenRequest } from "./issue-open-request";
+import { useIssueBoardData } from "./use-issue-board-data";
 
 // 详情编辑 / 只读页含 Quill 与 react-markdown，按需 chunk，避免项目窗口冷启动
 // 同步解析重依赖（看板首屏不需要编辑器与 Markdown 渲染栈）。
@@ -86,6 +75,7 @@ interface IssuesActivityProps {
   onOpenProjectSettings?: () => void;
   requestedIssue?: IssueOpenRequest | number | null;
   requestedIssueId?: number | null;
+  createRequestToken?: number | null;
   worktreeSetupCommand?: string;
   issuesReturnSignal?: number;
 }
@@ -97,6 +87,7 @@ export function IssuesActivity({
   onOpenProjectSettings,
   requestedIssue = null,
   requestedIssueId: legacyRequestedIssueId = null,
+  createRequestToken = null,
   worktreeSetupCommand = "",
   issuesReturnSignal = 0,
 }: IssuesActivityProps) {
@@ -106,7 +97,7 @@ export function IssuesActivity({
     requestedIssue,
     legacyRequestedIssueId,
   });
-  const { hasRequestedIssue, openRequestToken, requestedIssueId } =
+  const { hasRequestedIssue, openIntent, openRequestToken, requestedIssueId } =
     initialPageState;
   const [issues, setIssues] = useState<IssueBoardRecord[]>(
     initialPageState.issues,
@@ -182,15 +173,15 @@ export function IssuesActivity({
   const { confirm, confirmationDialog } = useConfirmDialog();
   const { alertDialog, showAlert } = useAlertDialog();
 
-  function showCompletionLoadingDialog() {
+  const showCompletionLoadingDialog = useCallback(() => {
     setIsCompletionLoadingDialogDismissed(false);
     setIsCompletionLoading(true);
-  }
+  }, []);
 
-  function hideCompletionLoadingDialog() {
+  const hideCompletionLoadingDialog = useCallback(() => {
     setIsCompletionLoading(false);
     setIsCompletionLoadingDialogDismissed(false);
-  }
+  }, []);
 
   useEffect(() => {
     activeProjectIdRef.current = projectId;
@@ -223,94 +214,19 @@ export function IssuesActivity({
     selectedIssueId,
   ]);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    async function loadIssues() {
-      const cachedState = issuePageStateCache.get(projectId) ?? null;
-      const applyOpenRequest = shouldApplyIssueOpenRequest(
-        projectId,
-        openRequestToken,
-        hasRequestedIssue,
-      );
-      setIsLoading(true);
-      setErrorMessage(null);
-      loadingMoreRef.current.clear();
-      setRunDialogIssue(null);
-      setIsSaving(false);
-      setDialogErrorMessage(null);
-      setTitleError(null);
-      hideCompletionLoadingDialog();
-      setIsDeletingIssue(false);
-      setIsAdvancingStatus(false);
-      if (applyOpenRequest || !cachedState?.dialogMode) {
-        setIssues([]);
-        setLaneLoadState(INITIAL_LANE_LOAD_STATE);
-        setLaneTotals(INITIAL_LANE_TOTALS);
-        setSelectedIssueId(applyOpenRequest ? requestedIssueId : null);
-        setDialogMode(applyOpenRequest ? "edit" : null);
-        setIsReadOnlyEditRequested(false);
-        setForm(EMPTY_FORM);
-        previousSelectedIssueIdRef.current = null;
-      }
-
-      try {
-        const response = await listIssues(
-          issueBoardListInput(projectId, sourceFilter, {
-            perStatusLimit: ISSUE_PAGE_SIZE,
-          }),
-        );
-        if (!isMounted || activeProjectIdRef.current !== projectId) {
-          return;
-        }
-
-        const restored = resolveLoadedIssuePage({
-          issues: response.issues,
-          statusTotals: response.statusTotals,
-          applyOpenRequest,
-          requestedIssueId,
-          cached: applyOpenRequest
-            ? null
-            : (issuePageStateCache.get(projectId) ?? null),
-        });
-        if (applyOpenRequest) {
-          markIssueOpenRequestApplied(projectId, openRequestToken);
-        }
-        if (restored.clearCache) {
-          issuePageStateCache.delete(projectId);
-        }
-        setIssues(restored.issues);
-        setLaneLoadState(restored.laneLoadState);
-        setLaneTotals(restored.laneTotals);
-        setSelectedIssueId(restored.selectedIssueId);
-        setDialogMode(restored.dialogMode);
-        setIsReadOnlyEditRequested(restored.isReadOnlyEditRequested);
-        setForm(restored.form);
-        previousSelectedIssueIdRef.current = restored.previousSelectedIssueId;
-      } catch (error) {
-        if (isMounted) {
-          setErrorMessage(getCommandErrorMessage(error, t));
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false);
-        }
-      }
-    }
-
-    void loadIssues();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [
-    hasRequestedIssue,
-    openRequestToken,
-    projectId,
-    requestedIssueId,
-    sourceFilter,
-    t,
-  ]);
+  function saveSelectedIssueDraft(
+    requestProjectId: number,
+    issueId: number,
+  ): Promise<IssueRecord> {
+    return updateIssue({
+      projectId: requestProjectId,
+      issueId,
+      title: form.title,
+      description: buildIssueDescription(form.description, form.attachments),
+      attachments: serializeAttachments(form.attachments),
+      labelIds: form.labelIds,
+    });
+  }
 
   const selectedIssue = useMemo(
     () => issues.find((issue) => issue.id === selectedIssueId) ?? null,
@@ -326,101 +242,6 @@ export function IssuesActivity({
       titleInputRef.current?.focus();
     }
   }, [dialogMode, selectedIssue?.status]);
-
-  const lanes = useMemo(
-    () =>
-      [
-        {
-          status: "backlog" as const,
-          label: messages.issues.backlog,
-        },
-        {
-          status: "running" as const,
-          label: messages.issues.inProgress,
-        },
-        {
-          status: "review" as const,
-          label: messages.issues.review,
-        },
-        {
-          status: "completed" as const,
-          label: messages.issues.done,
-        },
-      ].map((lane) => ({
-        ...lane,
-        issues: issues.filter((issue) => issue.status === lane.status),
-        total: laneTotals[lane.status],
-      })),
-    [
-      issues,
-      laneTotals,
-      messages.issues.backlog,
-      messages.issues.done,
-      messages.issues.inProgress,
-      messages.issues.review,
-    ],
-  );
-
-  async function loadMoreIssues(status: IssueStatus) {
-    if (loadingMoreRef.current.has(status)) {
-      return;
-    }
-    const state = laneLoadState[status];
-    if (!state || !state.hasMore) {
-      return;
-    }
-    loadingMoreRef.current.add(status);
-    setLaneLoadState((prev) => ({
-      ...prev,
-      [status]: { ...prev[status], isLoadingMore: true },
-    }));
-    const requestProjectId = projectId;
-    try {
-      const response = await listIssues({
-        ...issueBoardListInput(requestProjectId, sourceFilter, {
-          status,
-          limit: ISSUE_PAGE_SIZE,
-          offset: state.loadedCount,
-        }),
-      });
-      if (activeProjectIdRef.current !== requestProjectId) {
-        return;
-      }
-      setIssues((prevIssues) => mergeIssues(prevIssues, response.issues));
-      setLaneLoadState((prev) => ({
-        ...prev,
-        [status]: {
-          loadedCount: state.loadedCount + response.issues.length,
-          hasMore: response.issues.length >= ISSUE_PAGE_SIZE,
-          isLoadingMore: false,
-        },
-      }));
-    } catch (error) {
-      if (activeProjectIdRef.current === requestProjectId) {
-        setErrorMessage(getCommandErrorMessage(error, t));
-        setLaneLoadState((prev) => ({
-          ...prev,
-          [status]: { ...prev[status], isLoadingMore: false },
-        }));
-      }
-    } finally {
-      loadingMoreRef.current.delete(status);
-    }
-  }
-
-  function saveSelectedIssueDraft(
-    requestProjectId: number,
-    issueId: number,
-  ): Promise<IssueRecord> {
-    return updateIssue({
-      projectId: requestProjectId,
-      issueId,
-      title: form.title,
-      description: buildIssueDescription(form.description, form.attachments),
-      attachments: serializeAttachments(form.attachments),
-      labelIds: form.labelIds,
-    });
-  }
 
   const {
     isStartingSession,
@@ -501,6 +322,75 @@ export function IssuesActivity({
     messages,
     onOpenAgentsActivity,
   });
+
+  const { lanes, loadMoreIssues } = useIssueBoardData({
+    projectId,
+    sourceFilter,
+    openRequestToken,
+    hasRequestedIssue,
+    requestedIssueId,
+    openIntent,
+    issues,
+    laneTotals,
+    laneLoadState,
+    activeProjectIdRef,
+    loadingMoreRef,
+    previousSelectedIssueIdRef,
+    setIsLoading,
+    setErrorMessage,
+    setRunDialogIssue,
+    setIsSaving,
+    setDialogErrorMessage,
+    setTitleError,
+    hideCompletionLoadingDialog,
+    setIsDeletingIssue,
+    setIsAdvancingStatus,
+    setIssues,
+    setLaneLoadState,
+    setLaneTotals,
+    setSelectedIssueId,
+    setDialogMode,
+    setIsReadOnlyEditRequested,
+    setForm,
+    onOpenRunIntent: (issue) => openRunDialog(issue, null),
+    messages,
+    t,
+  });
+
+  const lastConsumedCreateTokenRef = useRef<number | null>(null);
+  const openCreateForTokenRef = useRef({
+    projectId,
+    selectedIssueId,
+    openCreateDialog,
+  });
+  useEffect(() => {
+    openCreateForTokenRef.current = {
+      projectId,
+      selectedIssueId,
+      openCreateDialog,
+    };
+  });
+
+  useEffect(() => {
+    if (createRequestToken == null) {
+      return;
+    }
+    if (lastConsumedCreateTokenRef.current === createRequestToken) {
+      return;
+    }
+    lastConsumedCreateTokenRef.current = createRequestToken;
+    const current = openCreateForTokenRef.current;
+    // 同步预写入缓存，防止首屏异步 listIssues 结束时把新建态刷回看板。
+    issuePageStateCache.set(current.projectId, {
+      dialogMode: "create",
+      form: EMPTY_FORM,
+      previousSelectedIssueId: current.selectedIssueId,
+      selectedIssueId: current.selectedIssueId,
+      isReadOnlyEditRequested: false,
+      issueSnapshot: null,
+    });
+    current.openCreateDialog(null);
+  }, [createRequestToken]);
 
   const hasLinkedSession = selectedIssue?.linkedSessionId != null;
   const canOpenLinkedSession =

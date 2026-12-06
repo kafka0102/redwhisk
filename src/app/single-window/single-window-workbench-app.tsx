@@ -128,8 +128,11 @@ export function SingleWindowWorkbenchApp(): ReactElement {
             <SingleWindowTransitionalViews
               activeView={workbench.activeView}
               projects={workbench.projects}
+              projectScope={workbench.projectScope}
               anchoredProject={workbench.anchoredProject}
+              issuesDrill={workbench.issuesDrill}
               requestedIssue={workbench.requestedIssue}
+              issueCreateRequest={workbench.issueCreateRequest}
               workspaceTab={workbench.workspaceTab}
               projectTerminalsStateByProjectId={
                 workbench.projectTerminalsStateByProjectId
@@ -142,6 +145,9 @@ export function SingleWindowWorkbenchApp(): ReactElement {
                 void workbench.openSessionById(sessionId);
               }}
               onOpenIssue={workbench.handleOpenIssueDirect}
+              onOpenIssueInProject={workbench.openIssueInProject}
+              onCreateIssueInProject={workbench.openCreateIssueInProject}
+              onExitIssuesDrill={workbench.clearIssueNavigationState}
               onOpenProjectSettingsLabels={() => {
                 workbench.openSettingsSection("labels");
               }}

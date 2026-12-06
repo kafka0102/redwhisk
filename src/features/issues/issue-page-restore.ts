@@ -1,7 +1,13 @@
 import {
   getIssueOpenRequestId,
+  getIssueOpenRequestIntent,
+  type IssueOpenIntent,
   type IssueOpenRequest,
 } from "./issue-open-request";
+import {
+  canRunIssueFor,
+  issueToForm,
+} from "./issue-form/issue-description-serializer";
 import {
   EMPTY_FORM,
   type DialogMode,
@@ -18,7 +24,6 @@ import {
   mergeIssues,
   sortIssuesByStatusChangedAtDesc,
 } from "./issue-lane-helpers";
-import { issueToForm } from "./issue-form/issue-description-serializer";
 import {
   issuePageStateCache,
   noteIssueOpenRequest,
@@ -31,6 +36,7 @@ export interface InitialIssuePageState {
   openRequestToken: number;
   requestedIssueId: number | null;
   hasRequestedIssue: boolean;
+  openIntent: IssueOpenIntent | null;
   issues: IssueBoardRecord[];
   selectedIssueId: number | null;
   dialogMode: DialogMode | null;
@@ -49,6 +55,7 @@ export interface ResolvedIssuePage {
   previousSelectedIssueId: number | null;
   isReadOnlyEditRequested: boolean;
   clearCache: boolean;
+  runIntentIssue: IssueBoardRecord | null;
 }
 
 export function readInitialIssuePageState(input: {
@@ -60,6 +67,7 @@ export function readInitialIssuePageState(input: {
   const requestedIssueId =
     getIssueOpenRequestId(input.requestedIssue) ?? input.legacyRequestedIssueId;
   const hasRequestedIssue = requestedIssueId != null;
+  const openIntent = getIssueOpenRequestIntent(input.requestedIssue);
   const openRequestToken = noteIssueOpenRequest(
     input.projectId,
     input.requestedIssue ?? input.legacyRequestedIssueId,
@@ -69,6 +77,7 @@ export function readInitialIssuePageState(input: {
     openRequestToken,
     hasRequestedIssue,
   );
+  const openDetailImmediately = applyOpenRequest && openIntent !== "run";
   const restore = applyOpenRequest ? null : cached;
 
   return {
@@ -76,6 +85,7 @@ export function readInitialIssuePageState(input: {
     openRequestToken,
     requestedIssueId,
     hasRequestedIssue,
+    openIntent,
     issues:
       restore?.dialogMode === "edit" && restore.issueSnapshot
         ? [restore.issueSnapshot]
@@ -83,7 +93,7 @@ export function readInitialIssuePageState(input: {
     selectedIssueId: applyOpenRequest
       ? requestedIssueId
       : (restore?.selectedIssueId ?? null),
-    dialogMode: applyOpenRequest ? "edit" : (restore?.dialogMode ?? null),
+    dialogMode: openDetailImmediately ? "edit" : (restore?.dialogMode ?? null),
     form: applyOpenRequest ? EMPTY_FORM : (restore?.form ?? EMPTY_FORM),
     isReadOnlyEditRequested: applyOpenRequest
       ? false
@@ -103,6 +113,7 @@ export function resolveLoadedIssuePage(input: {
   statusTotals: IssueStatusTotals | undefined;
   applyOpenRequest: boolean;
   requestedIssueId: number | null;
+  openIntent?: IssueOpenIntent | null;
   cached: CachedIssuePageState | null;
 }): ResolvedIssuePage {
   const serverIssues = sortIssuesByStatusChangedAtDesc(
@@ -125,6 +136,22 @@ export function resolveLoadedIssuePage(input: {
         previousSelectedIssueId: null,
         isReadOnlyEditRequested: false,
         clearCache: true,
+        runIntentIssue: null,
+      };
+    }
+
+    if (input.openIntent === "run" && canRunIssueFor(requested)) {
+      return {
+        issues: serverIssues,
+        laneLoadState,
+        laneTotals,
+        selectedIssueId: requested.id,
+        dialogMode: null,
+        form: EMPTY_FORM,
+        previousSelectedIssueId: null,
+        isReadOnlyEditRequested: false,
+        clearCache: true,
+        runIntentIssue: requested,
       };
     }
 
@@ -138,6 +165,7 @@ export function resolveLoadedIssuePage(input: {
       previousSelectedIssueId: null,
       isReadOnlyEditRequested: false,
       clearCache: false,
+      runIntentIssue: null,
     };
   }
 
@@ -161,6 +189,7 @@ export function resolveLoadedIssuePage(input: {
       previousSelectedIssueId: cached.previousSelectedIssueId,
       isReadOnlyEditRequested: cached.isReadOnlyEditRequested,
       clearCache: false,
+      runIntentIssue: null,
     };
   }
 
@@ -177,6 +206,7 @@ export function resolveLoadedIssuePage(input: {
     previousSelectedIssueId: null,
     isReadOnlyEditRequested: false,
     clearCache: true,
+    runIntentIssue: null,
   };
 }
 

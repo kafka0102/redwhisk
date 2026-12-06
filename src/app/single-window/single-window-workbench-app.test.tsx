@@ -11,6 +11,7 @@ import {
 } from "../../features/agents/agent-session-commands";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
 import { OPEN_AGENT_SESSION_EVENT } from "../../features/agents/session-notifications/session-monitor-commands";
+import { listIssues } from "../../features/issues/issue-commands";
 import {
   createProject,
   initializeLocalData,
@@ -55,6 +56,16 @@ vi.mock("../../features/agents/agent-session-commands", () => ({
   listAgentSessions: vi.fn(),
   updateAgentSessionTitle: vi.fn(),
 }));
+vi.mock("../../features/issues/issue-commands", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../features/issues/issue-commands")
+    >();
+  return {
+    ...actual,
+    listIssues: vi.fn(),
+  };
+});
 vi.mock("../../features/settings/issue-source-commands", () => ({
   getProjectIssueSourceSettings: vi.fn(),
 }));
@@ -188,6 +199,7 @@ const updateAgentSessionTitleMock = vi.mocked(updateAgentSessionTitle);
 const getProjectIssueSourceSettingsMock = vi.mocked(
   getProjectIssueSourceSettings,
 );
+const listIssuesMock = vi.mocked(listIssues);
 const ensureProjectTerminalsMock = vi.mocked(ensureProjectTerminals);
 
 const PROJECTS = [
@@ -255,6 +267,10 @@ describe("SingleWindowWorkbenchApp", () => {
     getProjectIssueSourceSettingsMock
       .mockReset()
       .mockResolvedValue(DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS);
+    listIssuesMock.mockReset().mockResolvedValue({
+      issues: [],
+      statusTotals: { backlog: 0, running: 0, review: 0, completed: 0 },
+    });
     ensureProjectTerminalsMock.mockReset();
   });
 
@@ -492,7 +508,9 @@ describe("SingleWindowWorkbenchApp", () => {
       });
     });
 
-    // Issues -> labels
+    // 切换单项目范围 redwhisk 后触发 Issues -> labels
+    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await user.click(screen.getByRole("button", { name: "Issues" }));
     await user.click(screen.getByRole("button", { name: "打开标签设置" }));
     await waitFor(() => {
@@ -635,8 +653,18 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
+    // All 态冷启动点击 Issues 直接渲染全局 Issues 看板
     await user.click(screen.getByRole("button", { name: "Issues" }));
-    expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("region", { name: "全局 Issues 看板" }),
+      ).toBeInTheDocument();
+      expect(listIssuesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: null }),
+      );
+    });
+    expect(screen.queryByText("选择一个项目以继续")).not.toBeInTheDocument();
+    expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "PRs" }));
     expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
@@ -655,7 +683,9 @@ describe("SingleWindowWorkbenchApp", () => {
       );
     });
 
-    // 切到 Issues 挂载 IssuesActivity
+    // 切到单项目 redwhisk 后点击 Issues 挂载 IssuesActivity
+    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await user.click(screen.getByRole("button", { name: "Issues" }));
     expect(screen.getByTestId("mock-issues-activity")).toHaveTextContent(
       "Issues:1",

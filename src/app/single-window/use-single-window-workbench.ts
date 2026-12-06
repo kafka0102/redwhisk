@@ -25,8 +25,6 @@ import {
   getSingleWindowSessionStatusTab,
   type SingleWindowSessionStatusTab,
 } from "../../features/agents/single-window/single-window-session-grouping";
-import type { SingleWindowOpenIssueRequest } from "../../features/agents/single-window/single-window-sessions-pane";
-import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
 import type { CreateProjectDialogDraft } from "../../features/project/create-project-dialog";
 import {
   createProject,
@@ -53,6 +51,7 @@ import {
   type SingleWindowProjectScope,
   type SingleWindowWorkspaceTab,
 } from "./single-window-types";
+import { useSingleWindowIssueNavigation } from "./use-single-window-issue-navigation";
 
 const SESSION_LIST_REFRESH_DEBOUNCE_MS = 120;
 
@@ -78,9 +77,6 @@ export function useSingleWindowWorkbench() {
     useState<UnifiedSettingsSection>("general");
   const [workspaceTab, setWorkspaceTab] =
     useState<SingleWindowWorkspaceTab>("code");
-  const [requestedIssue, setRequestedIssue] = useState<IssueOpenRequest | null>(
-    null,
-  );
   const [
     projectTerminalsStateByProjectId,
     setProjectTerminalsStateByProjectId,
@@ -265,14 +261,32 @@ export function useSingleWindowWorkbench() {
     };
   }, [openSessionById]);
 
+  const {
+    requestedIssue,
+    issuesDrill,
+    issueCreateRequest,
+    clearIssueNavigationState,
+    openIssueInProject,
+    openCreateIssueInProject,
+    handleOpenIssueFromSession,
+    handleOpenIssueDirect,
+  } = useSingleWindowIssueNavigation({
+    projectScopeRef,
+    anchoredProjectId,
+    setProjectScope,
+    setAnchoredProjectId,
+    setActiveView,
+  });
+
   const handleSelectProjectScope = useCallback(
     (scope: SingleWindowProjectScope) => {
       setProjectScope(scope);
       if (scope !== "all") {
         setAnchoredProjectId(scope);
       }
+      clearIssueNavigationState();
     },
-    [],
+    [clearIssueNavigationState],
   );
 
   const handleAnchorProject = useCallback((projectId: number) => {
@@ -316,36 +330,19 @@ export function useSingleWindowWorkbench() {
   const handleSelectPrimaryView = useCallback(
     (view: SingleWindowPrimaryView) => {
       setActiveView(view);
+      if (view === "issues") {
+        clearIssueNavigationState();
+      }
       if (view === "settings") {
         setActiveSettingsSection("general");
       }
     },
-    [],
+    [clearIssueNavigationState],
   );
 
   const openSettingsSection = useCallback((section: UnifiedSettingsSection) => {
     setActiveSettingsSection(section);
     setActiveView("settings");
-  }, []);
-
-  const handleOpenIssueFromSession = useCallback(
-    (request: SingleWindowOpenIssueRequest) => {
-      setAnchoredProjectId(request.projectId);
-      setRequestedIssue({
-        issueId: request.issueId,
-        source: "session",
-        sessionId: request.sessionId,
-        restoreSidePanel: request.restoreSidePanel,
-        sidePanelTab: request.sidePanelTab,
-      });
-      setActiveView("issues");
-    },
-    [],
-  );
-
-  const handleOpenIssueDirect = useCallback((request: IssueOpenRequest) => {
-    setRequestedIssue(request);
-    setActiveView("issues");
   }, []);
 
   const handleProjectUpdated = useCallback((project: ProjectSummary) => {
@@ -467,6 +464,8 @@ export function useSingleWindowWorkbench() {
     workspaceTab,
     setWorkspaceTab,
     requestedIssue,
+    issuesDrill,
+    issueCreateRequest,
     projectTerminalsStateByProjectId,
     createProjectDraft,
     setCreateProjectDraft,
@@ -481,6 +480,9 @@ export function useSingleWindowWorkbench() {
     handleDraftSessionCreated,
     handleSelectPrimaryView,
     openSettingsSection,
+    clearIssueNavigationState,
+    openIssueInProject,
+    openCreateIssueInProject,
     handleOpenIssueFromSession,
     handleOpenIssueDirect,
     handleProjectUpdated,
