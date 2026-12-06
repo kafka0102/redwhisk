@@ -25,7 +25,9 @@ import {
   extractInlineCodeTexts,
   resolveInlineCodeFilePath,
 } from "./inline-code-kind";
+import { MarkdownInlineImage } from "./markdown-inline-image";
 import { MessageCodeBlock } from "./message-code-block";
+import type { MessageLightboxImage } from "./message-image-lightbox";
 import {
   parseFileReference,
   resolveWorkspaceRelativePath,
@@ -88,6 +90,7 @@ function createMarkdownComponents(
   source: string,
   sessionFileLinks: SessionFileLinks | undefined,
   isWorkspaceFilePath: (relativePath: string) => boolean,
+  onOpenImageLightbox: ((image: MessageLightboxImage) => void) | undefined,
   t: TFunction,
 ): Components {
   return {
@@ -147,6 +150,17 @@ function createMarkdownComponents(
     },
     ul({ children }) {
       return <ul className="agents-message__unordered-list">{children}</ul>;
+    },
+    img({ src, alt, title }) {
+      return (
+        <MarkdownInlineImage
+          src={typeof src === "string" ? src : undefined}
+          alt={typeof alt === "string" ? alt : undefined}
+          title={typeof title === "string" ? title : undefined}
+          sessionFileLinks={sessionFileLinks}
+          onOpenImageLightbox={onOpenImageLightbox}
+        />
+      );
     },
     ...markdownTableComponents,
     // 围栏代码块由 `pre` 接管：react-markdown 只在围栏代码外生成 `<pre>`（行内代码
@@ -214,6 +228,8 @@ interface AgentMarkdownProps {
   children: string;
   /** 本地文件链接能力；缺失时本地路径只显示文本（不接管链接）。 */
   sessionFileLinks?: SessionFileLinks;
+  /** 点击已加载内联图片时打开统一 Lightbox；省略时保持可渲染且点击无副作用。 */
+  onOpenImageLightbox?: (image: MessageLightboxImage) => void;
 }
 
 /** 无候选路径时的稳定空数组，避免每次渲染换新引用导致探测 effect 重跑。 */
@@ -264,6 +280,7 @@ function collectCandidatePaths(
 export const AgentMarkdown = memo(function AgentMarkdown({
   children,
   sessionFileLinks,
+  onOpenImageLightbox,
 }: AgentMarkdownProps) {
   const { t } = useI18n();
   const candidatePaths = useMemo(
@@ -280,9 +297,10 @@ export const AgentMarkdown = memo(function AgentMarkdown({
         children,
         sessionFileLinks,
         isWorkspaceFilePath,
+        onOpenImageLightbox,
         t,
       ),
-    [children, isWorkspaceFilePath, sessionFileLinks, t],
+    [children, isWorkspaceFilePath, onOpenImageLightbox, sessionFileLinks, t],
   );
 
   return (

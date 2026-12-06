@@ -6,10 +6,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentMarkdown } from "./agent-markdown";
 import type { SessionFileLinks } from "./session-file-links";
+import { clearSessionImagePreviewCacheForTests } from "./use-session-image-preview";
 import { clearWorkspaceFileExistenceCacheForTest } from "./use-workspace-file-existence";
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
   statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
+  readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
 }));
 
 vi.mock("../../../shared/commands/copy-text-to-clipboard", () => ({
@@ -25,9 +27,10 @@ vi.mock("../../../shared/toast", () => ({
   },
 }));
 
-const { statProjectWorktreeFile } =
+const { readSessionImagePreview, statProjectWorktreeFile } =
   await import("../../../shared/workspace/workspace-commands");
 const statMock = vi.mocked(statProjectWorktreeFile);
+const readSessionImagePreviewMock = vi.mocked(readSessionImagePreview);
 
 const { copyTextToClipboard } =
   await import("../../../shared/commands/copy-text-to-clipboard");
@@ -40,7 +43,12 @@ const hljsCore = (await import("highlight.js/lib/core")).default;
 beforeEach(() => {
   statMock.mockClear();
   statMock.mockImplementation(() => Promise.reject(new Error("not found")));
+  readSessionImagePreviewMock.mockClear();
+  readSessionImagePreviewMock.mockImplementation(() =>
+    Promise.reject(new Error("not found")),
+  );
   clearWorkspaceFileExistenceCacheForTest();
+  clearSessionImagePreviewCacheForTests();
   copyTextToClipboardMock.mockReset();
   copyTextToClipboardMock.mockResolvedValue(true);
   vi.mocked(toast.success).mockClear();
@@ -737,3 +745,97 @@ function cssRule(css: string, selector: string): string {
   const close = css.indexOf("}", open);
   return css.slice(open, close);
 }
+
+describe("AgentMarkdown 内联图片", () => {
+  it("工作区图片通过受控命令加载，预设 aspectRatio 并支持点击打开 Lightbox", async () => {
+    readSessionImagePreviewMock.mockResolvedValueOnce({
+      resolvedPath: "/Users/tester/repo/assets/preview.png",
+      displayName: "preview.png",
+      mimeType: "image/png",
+      bytesBase64: "AQID",
+      sizeBytes: 3,
+      width: 640,
+      height: 360,
+    });
+    const onOpenImageLightbox = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <AgentMarkdown
+        sessionFileLinks={SESSION_FILE_LINKS}
+        onOpenImageLightbox={onOpenImageLightbox}
+      >
+        {"![系统架构](assets/preview.png)"}
+      </AgentMarkdown>,
+    );
+
+    const img = await screen.findByRole("img", { name: "系统架构" });
+    expect(img).toHaveStyle({ aspectRatio: "640 / 360" });
+
+    await user.click(
+      screen.getByRole("button", { name: "Inspect image preview.png" }),
+    );
+    expect(onOpenImageLightbox).toHaveBeenCalledWith(
+      expect.objectContaining({
+        alt: "系统架构",
+        title: "preview.png",
+        width: 640,
+        height: 360,
+      }),
+    );
+  });
+
+  it("省略 onOpenImageLightbox 时点击已加载图片不抛错", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <AgentMarkdown sessionFileLinks={SESSION_FILE_LINKS}>
+        {"![外部图](https://example.com/photo.png)"}
+      </AgentMarkdown>,
+    );
+
+    const button = screen.getByRole("button", {
+      name: "Inspect image photo.png",
+    });
+    await user.click(button);
+    expect(screen.getByRole("img", { name: "外部图" })).toHaveAttribute(
+      "src",
+      "https://example.com/photo.png",
+    );
+  });
+
+  it("省略 sessionFileLinks 时本地图片展示降级文案且不调用后端读取", () => {
+    render(<AgentMarkdown>{"![本地图](assets/preview.png)"}</AgentMarkdown>);
+
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.getByText("Unavailable image: 本地图")).toBeInTheDocument();
+    expect(readSessionImagePreviewMock).not.toHaveBeenCalled();
+  });
+
+  it("本地图片读取失败时展示可访问降级文案", async () => {
+    readSessionImagePreviewMock.mockRejectedValueOnce(new Error("missing"));
+
+    render(
+      <AgentMarkdown sessionFileLinks={SESSION_FILE_LINKS}>
+        {"![缺失图](assets/missing.png)"}
+      </AgentMarkdown>,
+    );
+
+    expect(
+      await screen.findByText("Failed to load image: missing.png"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  it("拒绝 javascript: 与越界路径，不渲染危险 img", () => {
+    const { container } = render(
+      <AgentMarkdown sessionFileLinks={SESSION_FILE_LINKS}>
+        {"![xss](javascript:alert(1)) ![escape](../secret.png)"}
+      </AgentMarkdown>,
+    );
+
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("Unavailable image: xss")).toBeInTheDocument();
+    expect(screen.getByText("Unavailable image: escape")).toBeInTheDocument();
+  });
+});

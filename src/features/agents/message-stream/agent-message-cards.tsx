@@ -4,18 +4,24 @@
 // 黑白灰优先、13px body、1px 边框、无阴影、状态不只靠颜色（Badge + 文字）。
 
 import { AlertCircle, ChevronDown, ListChecks, Sparkles } from "lucide-react";
-import { memo, useMemo } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentTimelineItem } from "../agent-stream-types";
 import { ExpandableText } from "../expandable-text";
 import { AgentMarkdown } from "./agent-markdown";
+import {
+  MessageImageLightbox,
+  type MessageLightboxImage,
+} from "./message-image-lightbox";
 import type { MessageStreamEntry } from "./message-stream-types";
 import type { SessionFileLinks } from "./session-file-links";
 import { SubagentActivityGroupCard } from "./subagent-activity-card";
 import { groupMainStreamSubagentBlocks } from "./subagent-activity-rows";
 import type { SubagentDisplayItem } from "./subagent-roster";
 import { ToolCallCard } from "./tool-call-card";
+import { extractUserMessageImageAttachments } from "./use-session-image-preview";
+import { UserMessageAttachments } from "./user-message-attachments";
 
 interface AgentMessageCardsProps {
   entries: MessageStreamEntry[];
@@ -53,6 +59,29 @@ export const AgentMessageCards = memo(function AgentMessageCards({
     () => groupMainStreamSubagentBlocks(entries),
     [entries],
   );
+  const [lightboxState, setLightboxState] = useState<{
+    images: MessageLightboxImage[];
+    index: number;
+  } | null>(null);
+
+  const handleOpenSingleImageLightbox = useCallback(
+    (image: MessageLightboxImage) => {
+      setLightboxState({ images: [image], index: 0 });
+    },
+    [],
+  );
+
+  const handleOpenGalleryLightbox = useCallback(
+    (images: MessageLightboxImage[], index: number) => {
+      setLightboxState({ images, index });
+    },
+    [],
+  );
+
+  const handleCloseLightbox = useCallback(() => {
+    setLightboxState(null);
+  }, []);
+
   return (
     <>
       {blocks.map((block) =>
@@ -74,9 +103,19 @@ export const AgentMessageCards = memo(function AgentMessageCards({
             loadError={entryLoadErrors[block.entry.id]}
             onEntryExpandedChange={onEntryExpandedChange}
             sessionFileLinks={sessionFileLinks}
+            onOpenSingleImageLightbox={handleOpenSingleImageLightbox}
+            onOpenGalleryLightbox={handleOpenGalleryLightbox}
           />
         ),
       )}
+      {lightboxState !== null ? (
+        <MessageImageLightbox
+          key={`${lightboxState.index}:${lightboxState.images.map((image) => image.id).join("|")}`}
+          images={lightboxState.images}
+          initialIndex={lightboxState.index}
+          onClose={handleCloseLightbox}
+        />
+      ) : null}
     </>
   );
 });
@@ -88,6 +127,8 @@ const MessageCard = memo(function MessageCard({
   loadError,
   onEntryExpandedChange,
   sessionFileLinks,
+  onOpenSingleImageLightbox,
+  onOpenGalleryLightbox,
 }: {
   entry: MessageStreamEntry;
   reasoningInProgress: boolean;
@@ -95,15 +136,30 @@ const MessageCard = memo(function MessageCard({
   loadError?: string;
   onEntryExpandedChange?: (entryId: string, expanded: boolean) => void;
   sessionFileLinks: SessionFileLinks | undefined;
+  onOpenSingleImageLightbox: (image: MessageLightboxImage) => void;
+  onOpenGalleryLightbox: (
+    images: MessageLightboxImage[],
+    index: number,
+  ) => void;
 }) {
   const { messages } = useI18n();
   const item = entry.item;
   switch (item.type) {
     case "user_message":
-      return <UserMessageCard item={item} />;
+      return (
+        <UserMessageCard
+          item={item}
+          sessionFileLinks={sessionFileLinks}
+          onOpenImageLightbox={onOpenGalleryLightbox}
+        />
+      );
     case "assistant_message":
       return (
-        <AssistantMessageCard item={item} sessionFileLinks={sessionFileLinks} />
+        <AssistantMessageCard
+          item={item}
+          sessionFileLinks={sessionFileLinks}
+          onOpenImageLightbox={onOpenSingleImageLightbox}
+        />
       );
     case "reasoning":
       return (
@@ -140,10 +196,18 @@ const MessageCard = memo(function MessageCard({
 
 function UserMessageCard({
   item,
+  sessionFileLinks,
+  onOpenImageLightbox,
 }: {
   item: Extract<AgentTimelineItem, { type: "user_message" }>;
+  sessionFileLinks: SessionFileLinks | undefined;
+  onOpenImageLightbox: (images: MessageLightboxImage[], index: number) => void;
 }) {
   const { messages } = useI18n();
+  const imageAttachmentPaths = useMemo(
+    () => extractUserMessageImageAttachments(item.text, sessionFileLinks),
+    [item.text, sessionFileLinks],
+  );
   return (
     <article className="agents-message__entry agents-message__entry--user">
       <div className="agents-message__bubble agents-message__bubble--user">
@@ -154,6 +218,13 @@ function UserMessageCard({
           expandLabel={messages.agentsFeature.expandUserMessage}
           collapseLabel={messages.agentsFeature.collapseUserMessage}
         />
+        {imageAttachmentPaths.length > 0 ? (
+          <UserMessageAttachments
+            paths={imageAttachmentPaths}
+            sessionFileLinks={sessionFileLinks}
+            onOpenImageLightbox={onOpenImageLightbox}
+          />
+        ) : null}
       </div>
     </article>
   );
@@ -162,14 +233,19 @@ function UserMessageCard({
 function AssistantMessageCard({
   item,
   sessionFileLinks,
+  onOpenImageLightbox,
 }: {
   item: Extract<AgentTimelineItem, { type: "assistant_message" }>;
   sessionFileLinks: SessionFileLinks | undefined;
+  onOpenImageLightbox: (image: MessageLightboxImage) => void;
 }) {
   return (
     <article className="agents-message__entry agents-message__entry--assistant">
       <div className="agents-message__bubble agents-message__bubble--assistant">
-        <AgentMarkdown sessionFileLinks={sessionFileLinks}>
+        <AgentMarkdown
+          sessionFileLinks={sessionFileLinks}
+          onOpenImageLightbox={onOpenImageLightbox}
+        >
           {item.text}
         </AgentMarkdown>
       </div>

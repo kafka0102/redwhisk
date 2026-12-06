@@ -30,6 +30,7 @@ import {
 } from "./message-stream-reducer";
 import type { SessionFileLinks } from "./session-file-links";
 import { clearAgentMessageStreamCacheForTest } from "./use-agent-message-stream";
+import { clearSessionImagePreviewCacheForTests } from "./use-session-image-preview";
 import { clearWorkspaceFileExistenceCacheForTest } from "./use-workspace-file-existence";
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -42,6 +43,7 @@ vi.mock("../agent-session-commands", () => ({
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
   statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
+  readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
 }));
 
 vi.mock("../../../shared/commands/copy-text-to-clipboard", () => ({
@@ -60,9 +62,10 @@ vi.mock("../../../shared/toast", () => ({
 const { readAgentTimeline } = await import("../agent-session-commands");
 const readAgentTimelineMock = vi.mocked(readAgentTimeline);
 
-const { statProjectWorktreeFile } =
+const { readSessionImagePreview, statProjectWorktreeFile } =
   await import("../../../shared/workspace/workspace-commands");
 const statProjectWorktreeFileMock = vi.mocked(statProjectWorktreeFile);
+const readSessionImagePreviewMock = vi.mocked(readSessionImagePreview);
 
 const { copyTextToClipboard } =
   await import("../../../shared/commands/copy-text-to-clipboard");
@@ -137,7 +140,12 @@ beforeEach(() => {
   statProjectWorktreeFileMock.mockImplementation(() =>
     Promise.reject(new Error("not found")),
   );
+  readSessionImagePreviewMock.mockReset();
+  readSessionImagePreviewMock.mockImplementation(() =>
+    Promise.reject(new Error("not found")),
+  );
   clearWorkspaceFileExistenceCacheForTest();
+  clearSessionImagePreviewCacheForTests();
   copyTextToClipboardMock.mockReset();
   copyTextToClipboardMock.mockResolvedValue(true);
   vi.mocked(toast.success).mockClear();
@@ -1758,5 +1766,159 @@ describe("AgentMessageStreamView 工具卡交互", () => {
 
     expect(screen.getByText('{"foo":"bar"}')).toBeInTheDocument();
     expect(screen.getByText("raw output text")).toBeInTheDocument();
+  });
+});
+
+describe("AgentMessageCards 图片预览与统一 Lightbox", () => {
+  it("UserMessageCard 渲染当前会话图片附件缩略图，保留 5 行折叠并支持打开多图 Lightbox", async () => {
+    readSessionImagePreviewMock
+      .mockResolvedValueOnce({
+        resolvedPath: "/data/agent-attachments/1/first.png",
+        displayName: "first.png",
+        mimeType: "image/png",
+        bytesBase64: "AQID",
+        sizeBytes: 3,
+        width: 200,
+        height: 150,
+      })
+      .mockResolvedValueOnce({
+        resolvedPath: "/data/agent-attachments/1/second.webp",
+        displayName: "second.webp",
+        mimeType: "image/webp",
+        bytesBase64: "BAUG",
+        sizeBytes: 3,
+        width: 400,
+        height: 300,
+      });
+
+    const user = userEvent.setup();
+    const longUserText = [
+      "第一行",
+      "第二行",
+      "第三行",
+      "第四行",
+      "第五行",
+      "[附件] first.png: /data/agent-attachments/1/first.png",
+      "[附件] second.webp: /data/agent-attachments/1/second.webp",
+    ].join("\n");
+
+    const { container } = render(
+      <AgentMessageStreamView
+        sessionFileLinks={STREAM_FILE_LINKS}
+        state={createMessageStreamState({
+          entries: [
+            {
+              id: "u-img",
+              kind: "user_message",
+              item: {
+                type: "user_message",
+                text: longUserText,
+                messageId: "u-img",
+              },
+            },
+          ],
+        })}
+      />,
+    );
+
+    // 保留 ExpandableText 5 行折叠类名与 line-clamp 设置
+    const textContent = container.querySelector(".agents-message__text");
+    expect(textContent).toHaveClass("expandable-text__content--clamped");
+    expect(textContent).toHaveStyle({ WebkitLineClamp: "5" });
+
+    const firstButton = await screen.findByRole("button", {
+      name: "Inspect image first.png",
+    });
+    const secondButton = await screen.findByRole("button", {
+      name: "Inspect image second.webp",
+    });
+    expect(firstButton).toBeInTheDocument();
+    expect(secondButton).toBeInTheDocument();
+
+    await user.click(secondButton);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(screen.getByText("2 / 2")).toBeInTheDocument();
+    expect(screen.getByText("second.webp")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Previous image" }));
+    expect(screen.getByText("1 / 2")).toBeInTheDocument();
+    expect(screen.getByText("first.png")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("未传 sessionFileLinks 时 UserMessageCard 不渲染本地附件缩略图", () => {
+    render(
+      <AgentMessageStreamView
+        sessionFileLinks={undefined}
+        state={createMessageStreamState({
+          entries: [
+            {
+              id: "u-no-links",
+              kind: "user_message",
+              item: {
+                type: "user_message",
+                text: "[附件] first.png: /data/agent-attachments/1/first.png",
+                messageId: "u-no-links",
+              },
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(readSessionImagePreviewMock).not.toHaveBeenCalled();
+  });
+
+  it("AssistantMessageCard 内联图片点击可打开统一 Lightbox 并支持关闭", async () => {
+    readSessionImagePreviewMock.mockResolvedValueOnce({
+      resolvedPath: "/Users/tester/repo/assets/arch.png",
+      displayName: "arch.png",
+      mimeType: "image/png",
+      bytesBase64: "AQID",
+      sizeBytes: 3,
+      width: 800,
+      height: 600,
+    });
+    const user = userEvent.setup();
+
+    render(
+      <AgentMessageStreamView
+        sessionFileLinks={{
+          ...STREAM_FILE_LINKS,
+          workspacePath: "/Users/tester/repo",
+          homePath: "/Users/tester",
+        }}
+        state={createMessageStreamState({
+          entries: [
+            {
+              id: "a-img",
+              kind: "assistant_message",
+              item: {
+                type: "assistant_message",
+                text: "见图：\n\n![架构图](assets/arch.png)",
+                messageId: "a-img",
+              },
+            },
+          ],
+        })}
+      />,
+    );
+
+    const openBtn = await screen.findByRole("button", {
+      name: "Inspect image arch.png",
+    });
+    await user.click(openBtn);
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("arch.png")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Close image preview" }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
