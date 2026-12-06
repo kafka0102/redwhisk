@@ -5,6 +5,9 @@ mod list_command_tests;
 mod list_url_tests;
 
 #[cfg(test)]
+mod cross_project_list_tests;
+
+#[cfg(test)]
 mod sync_command_tests;
 
 #[cfg(test)]
@@ -27,6 +30,7 @@ mod merge_command_tests;
 
 mod actions_cli;
 pub mod commands;
+mod cross_project_list;
 mod detail;
 mod detail_cli;
 mod detail_parse;

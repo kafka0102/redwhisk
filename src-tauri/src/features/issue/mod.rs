@@ -3,6 +3,7 @@ mod attachment;
 pub mod commands;
 pub mod completion;
 mod completion_comment;
+mod cross_project_board;
 mod detail_read;
 mod github_issue_mirror;
 pub mod host_attachment;
@@ -33,6 +34,9 @@ mod sync_delete_host_test;
 
 #[cfg(test)]
 mod closed_unmerged_reopen_tests;
+
+#[cfg(test)]
+mod cross_project_board_tests;
 
 pub(crate) use attachment::{analyze_attachment, sanitize_attachment_file_name};
 #[cfg(test)]

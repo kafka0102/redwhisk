@@ -45,6 +45,7 @@ pub struct ChangeRequestLinkedIssue {
 #[serde(rename_all = "camelCase")]
 pub struct ChangeRequestListRow {
     pub id: i64,
+    pub project_id: i64,
     pub provider: String,
     pub number: i64,
     pub title: String,

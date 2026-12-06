@@ -3,13 +3,13 @@ use std::path::Path;
 use tauri::Emitter;
 use tauri::State;
 
+use super::cross_project_list::list_change_requests_for_scope as list_on_connection;
 use super::detail::close_change_request as close_on_connection;
 use super::detail::get_project_change_request as get_on_connection;
 use super::detail::mark_change_request_ready as mark_ready_on_connection;
 use super::detail::merge_change_request as merge_on_connection;
 use super::detail::request_change_request_review as request_review_on_connection;
 use super::links::link_change_request_issue as link_on_connection;
-use super::list::list_project_change_requests as list_on_connection;
 use super::sync::sync_connected_change_requests;
 use crate::app_state::AppState;
 use crate::db::connection::DatabaseConfig;
@@ -26,7 +26,7 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 pub async fn list_project_change_requests(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-    project_id: i64,
+    project_id: Option<i64>,
     filter: Option<String>,
     viewer_login: Option<String>,
 ) -> Result<ChangeRequestListResponse, CommandError> {
@@ -49,7 +49,7 @@ pub async fn list_project_change_requests(
 
 pub(crate) fn list_project_change_requests_in_data_dir(
     data_dir: &Path,
-    project_id: i64,
+    project_id: Option<i64>,
     filter: &str,
     viewer_login: &str,
 ) -> Result<ChangeRequestListResponse, CommandError> {

@@ -350,6 +350,7 @@
         "id": "required",
         "linkedIssues": "required",
         "number": "required",
+        "projectId": "required",
         "provider": "required",
         "remoteUpdatedAt": "required",
         "reviewDecision": "required",

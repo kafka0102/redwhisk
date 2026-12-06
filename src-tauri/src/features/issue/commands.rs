@@ -5,8 +5,9 @@ use crate::agent::session_registry::AgentSessionRegistry;
 use tauri::Emitter;
 use tauri::State;
 
+use super::cross_project_board::{load_issue_board_for_scope_in_data_dir, IssueBoardQuery};
 use super::detail_read::read_issue_detail_in_data_dir;
-use super::github_issue_mirror::{load_issue_board, sync_connected_issues, IssueBoardListResponse};
+use super::github_issue_mirror::{sync_connected_issues, IssueBoardListResponse};
 use super::service::IssueService;
 use crate::app_state::AppState;
 use crate::features::agent_session::AgentSessionService;
@@ -35,7 +36,7 @@ use crate::types::issue_mirror::{
 pub async fn list_issues(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-    project_id: i64,
+    project_id: Option<i64>,
     limit: Option<i64>,
     offset: Option<i64>,
     status: Option<IssueStatus>,
@@ -46,20 +47,18 @@ pub async fn list_issues(
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
     let response = tauri::async_runtime::spawn_blocking(move || {
-        AgentSessionService::reconcile_unrecoverable_running_sessions_in_data_dir(
+        load_issue_board_for_scope_in_data_dir(
             &data_dir,
             project_id,
             &pty_sessions,
             &agent_sessions,
-        )?;
-        load_issue_board(
-            &data_dir,
-            project_id,
-            source_filter.as_deref(),
-            status,
-            limit,
-            offset,
-            per_status_limit,
+            IssueBoardQuery {
+                source_filter: source_filter.as_deref(),
+                status,
+                limit,
+                offset,
+                per_status_limit,
+            },
         )
     })
     .await

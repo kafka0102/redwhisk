@@ -189,6 +189,7 @@ function changeRequestResponse({
   return {
     rows: titles.map((title, index) => ({
       id: index + 1,
+      projectId: 1,
       provider: "github",
       number: index + 1,
       title,

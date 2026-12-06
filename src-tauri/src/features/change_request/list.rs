@@ -48,7 +48,13 @@ pub(crate) fn list_project_change_requests(
     let rows = stored
         .iter()
         .filter(|row| matches_filter(row, selected))
-        .map(|row| to_row(row, links.get(&row.id).cloned().unwrap_or_default()))
+        .map(|row| {
+            to_row(
+                row,
+                project_id,
+                links.get(&row.id).cloned().unwrap_or_default(),
+            )
+        })
         .collect();
     Ok(ChangeRequestListResponse {
         rows,
@@ -77,10 +83,12 @@ fn load_sync_status(
 
 fn to_row(
     row: &StoredChangeRequest,
+    project_id: i64,
     linked_issues: Vec<ChangeRequestLinkedIssue>,
 ) -> ChangeRequestListRow {
     ChangeRequestListRow {
         id: row.id,
+        project_id,
         provider: row.provider.clone(),
         number: row.number,
         title: row.title.clone(),
@@ -115,7 +123,7 @@ pub(super) fn ensure_project(connection: &Connection, project_id: i64) -> Result
     Ok(())
 }
 
-fn normalize_filter(filter: &str) -> Result<&str, CommandError> {
+pub(super) fn normalize_filter(filter: &str) -> Result<&str, CommandError> {
     match filter {
         "" | "open" => Ok("open"),
         "closed" => Ok("closed"),

@@ -61,6 +61,7 @@ function response(): ChangeRequestListResponse {
     rows: [
       {
         id: 1,
+        projectId: 1,
         number: 132,
         title: "Kept",
         url: "https://github.com/acme/redwhisk/pull/132",
@@ -95,6 +96,7 @@ function namedResponse(
   return {
     rows: titles.map((title, index) => ({
       id: index + 1,
+      projectId: 1,
       number: index + 1,
       title,
       url: `https://github.com/acme/redwhisk/pull/${index + 1}`,
@@ -310,6 +312,7 @@ describe("change request auto sync", () => {
       rows: [
         {
           id: 10,
+          projectId: 1,
           number: 10,
           title: "排行榜小程序",
           url: "https://github.com/acme/redwhisk/pull/10",

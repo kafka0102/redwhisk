@@ -34,6 +34,7 @@ export interface ChangeRequestSyncChangedEvent {
 
 export interface ChangeRequestListRow {
   id: number;
+  projectId: number;
   provider: string;
   number: number;
   title: string;
@@ -65,7 +66,8 @@ export interface ChangeRequestListResponse {
 }
 
 export function listProjectChangeRequests(input: {
-  projectId: number;
+  /** `null` 聚合全部未移除项目；具体 id 只读该项目。 */
+  projectId: number | null;
   filter?: string;
   viewerLogin?: string;
 }): Promise<ChangeRequestListResponse> {

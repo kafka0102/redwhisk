@@ -110,7 +110,8 @@ export type {
 } from "./issue-timeline-commands";
 
 export interface ListIssuesInput {
-  projectId: number;
+  /** `null` 聚合全部未移除项目；具体 id 只读该项目。 */
+  projectId: number | null;
   status?: IssueStatus;
   limit?: number;
   offset?: number;
