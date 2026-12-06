@@ -404,3 +404,93 @@ fn standalone_tui_with_none_or_blank_initial_prompt_keeps_placeholder_and_no_pro
         let _ = pty.kill_and_wait(started.session_id);
     }
 }
+
+#[test]
+fn standalone_antigravity_tui_injects_trusted_workspaces_with_and_without_prompt() {
+    let _pty_guard = pty_test_lock();
+    let pty = PtySessionManager::new();
+    let temp = tempdir().expect("temp");
+    let repo = temp.path().join("redwhisk");
+    create_git_repo(&repo);
+    let data_dir = temp.path().join("data");
+    fs::create_dir_all(&data_dir).expect("data dir");
+
+    let (script_a, out_a) = (temp.path().join("agy-a.sh"), temp.path().join("agy-a.txt"));
+    let (script_b, out_b) = (temp.path().join("agy-b.sh"), temp.path().join("agy-b.txt"));
+    write_argv_probe(&script_a, &out_a);
+    write_argv_probe(&script_b, &out_b);
+
+    let database = seed_tui_db(
+        &data_dir,
+        &repo.to_string_lossy(),
+        &script_a.to_string_lossy(),
+        &script_b.to_string_lossy(),
+    );
+    database
+        .connection
+        .execute(
+            "UPDATE agent_profiles SET agent_type = 'antigravity', mode = 'full-access', dangerous = 1 WHERE id IN (201, 202)",
+            [],
+        )
+        .expect("switch profiles to antigravity");
+
+    let service = build_service(&database.connection);
+    let registry = AgentSessionRegistry::new();
+    let broadcaster = AgentEventBroadcaster::new();
+    let session_repo = AgentSessionRepository::new(&database.connection);
+
+    for (profile_id, prompt, out_path) in [
+        (201, Some("Inspect worktree".to_string()), &out_a),
+        (202, None, &out_b),
+    ] {
+        let started = service
+            .start_standalone_agent_session(
+                &data_dir,
+                StartStandaloneAgentSessionInput {
+                    project_id: 1,
+                    agent_profile_id: profile_id,
+                    workspace_mode: Some(WorkspaceMode::Worktree),
+                    target_branch: Some("main".to_string()),
+                    worktree_setup_command: None,
+                    model: None,
+                    title: None,
+                    initial_prompt: prompt.clone(),
+                },
+                &pty,
+                &registry,
+                &broadcaster,
+                &UnusedFactory,
+            )
+            .expect("start standalone antigravity tui");
+
+        let args = wait_for_probe_args(out_path);
+        let record = session_repo
+            .find_by_id(started.session_id)
+            .expect("find session")
+            .expect("record");
+        assert!(!record.command_snapshot.contains("--settings"));
+
+        let idx = args
+            .iter()
+            .position(|arg| arg == "--settings")
+            .expect("missing --settings");
+        let parsed: serde_json::Value = serde_json::from_str(&args[idx + 1]).expect("json");
+        let trusted: Vec<&str> = parsed["trustedWorkspaces"]
+            .as_array()
+            .expect("array")
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        assert!(
+            trusted.contains(&record.working_dir.as_str()),
+            "{trusted:?}"
+        );
+        if let Some(expected) = prompt.as_deref() {
+            let p_idx = args.iter().position(|a| a == "-i").expect("missing -i");
+            assert_eq!(args.get(p_idx + 1).map(String::as_str), Some(expected));
+        } else {
+            assert!(!args.iter().any(|a| a == "-i"), "{args:?}");
+        }
+        let _ = pty.kill_and_wait(started.session_id);
+    }
+}

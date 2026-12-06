@@ -124,6 +124,12 @@ pub async fn start_agent_session(
                 &agent_event_broadcaster,
                 Some(&progress),
             )?;
+        emit_agent_session_list_changed(
+            &app,
+            project_id,
+            Some(result.session_id),
+            "session_started",
+        );
         crate::features::agent_session::workspace_commands::emit_code_workspace_roots_updated(
             &app,
             &event_data_dir,

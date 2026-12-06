@@ -126,6 +126,7 @@ pub(super) fn relaunch_tui(
         &session.command_snapshot,
         startup_model.as_deref(),
     );
+    let cwd = preferred_session_cwd(session);
     let mut resume_command =
         descriptor.build_tui_resume_command(&session.command_snapshot, provider_session_id);
     if *agent_type == AgentType::OpenCode {
@@ -133,6 +134,7 @@ pub(super) fn relaunch_tui(
             .tui_launch_overrides(&resume_command, resume_model.as_deref())
             .command;
     }
+    resume_command = descriptor.prepare_tui_spawn_command(&resume_command, &cwd);
     let extra_env = build_tui_spawn_env(
         agent_type,
         session.id,
@@ -141,7 +143,6 @@ pub(super) fn relaunch_tui(
     );
     // 外层 `exec` 只作用于第一条命令，登录 shell 又会改写 cwd。
     // 用 `sh -c` 先进入仓库再 exec resume，argv 才会落在仓库里。
-    let cwd = preferred_session_cwd(session);
     let resume_command = format!(
         "sh -c {}",
         shell_single_quote(&format!(

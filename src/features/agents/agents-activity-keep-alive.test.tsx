@@ -41,8 +41,29 @@ const terminalCommandMocks = vi.hoisted(() => ({
   createTemporaryProjectTerminal: vi.fn(),
 }));
 
+const eventMocks = vi.hoisted(() => ({
+  listeners: [] as Array<{
+    eventName: string;
+    callback: (event: { payload: unknown }) => void;
+  }>,
+}));
+
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async () => () => undefined),
+  listen: vi.fn(
+    async (
+      eventName: string,
+      callback: (event: { payload: unknown }) => void,
+    ) => {
+      const listener = { eventName, callback };
+      eventMocks.listeners.push(listener);
+      return () => {
+        const index = eventMocks.listeners.indexOf(listener);
+        if (index >= 0) {
+          eventMocks.listeners.splice(index, 1);
+        }
+      };
+    },
+  ),
 }));
 
 vi.mock("./session-pane/agent-session-view", () => ({
@@ -152,6 +173,7 @@ const statProjectWorktreeFileMock = vi.mocked(statProjectWorktreeFile);
 
 describe("AgentsActivity keep-alive 可见性与外部 activeSessionId 同步", () => {
   beforeEach(() => {
+    eventMocks.listeners.length = 0;
     listAgentSessionsMock.mockReset();
     getProjectWorktreeChangesMock.mockReset();
     getProjectWorktreeFileTreeMock.mockReset();
@@ -428,5 +450,319 @@ describe("AgentsActivity keep-alive 可见性与外部 activeSessionId 同步", 
       "data-value",
       "export const value = 3;",
     );
+  });
+
+  it("保活实例恢复可见且外部 activeSessionId 不在缓存列表中时立即刷新并展示目标 TUI 会话", async () => {
+    clearSessionReturnState(1);
+    const session301 = {
+      ...agentsActivityRunningSession(301, "Session One"),
+      displayMode: "tui" as const,
+      agentType: "antigravity" as const,
+      issueStatus: "running" as const,
+    };
+    const session302 = {
+      ...agentsActivityRunningSession(302, "Session Two"),
+      issueId: 22,
+      issueNumber: 22,
+      displayMode: "tui" as const,
+      agentType: "antigravity" as const,
+      issueStatus: "running" as const,
+    };
+
+    listAgentSessionsMock.mockResolvedValueOnce({ sessions: [session301] });
+
+    const { rerender } = render(
+      <AgentsActivity activeSessionId={301} projectId={1} />,
+    );
+    await flushMicrotasks();
+
+    expect(
+      screen.getByRole("heading", { level: 3, name: "#20 Session One" }),
+    ).toBeInTheDocument();
+
+    // 切离 Agents（保活隐藏）期间后端新启动了 TUI 会话 302，此时尚未收到 list-changed 事件
+    listAgentSessionsMock.mockResolvedValue({
+      sessions: [session302, session301],
+    });
+    rerender(
+      <AgentsActivity
+        activeSessionId={301}
+        isActivityVisible={false}
+        projectId={1}
+      />,
+    );
+    await flushMicrotasks();
+
+    // 隐藏态下切换 activeSessionId 不会提前刷列表（隔离 isActivityVisible 门控）
+    rerender(
+      <AgentsActivity
+        activeSessionId={302}
+        isActivityVisible={false}
+        projectId={1}
+      />,
+    );
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
+
+    // 切回 Agents 并聚焦新会话 302：立即刷新，卡片与 TUI 窗口无需等事件或防抖即出现
+    rerender(
+      <AgentsActivity activeSessionId={302} isActivityVisible projectId={1} />,
+    );
+    await flushMicrotasks();
+
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(2);
+    expect(
+      screen.getByRole("heading", { level: 3, name: "#22 Session Two" }),
+    ).toBeInTheDocument();
+    const tuiView302 = screen
+      .getAllByTestId("agent-tui-session-view")
+      .find((el) => el.getAttribute("data-session-id") === "302");
+    expect(tuiView302).toBeDefined();
+    expect(tuiView302).toHaveAttribute("data-active", "true");
+  });
+
+  it("相同缺失 activeSessionId 再次从隐藏恢复可见时重新刷新一次；持续不存在时不死循环", async () => {
+    clearSessionReturnState(1);
+    const session301 = {
+      ...agentsActivityRunningSession(301, "Session One"),
+      displayMode: "tui" as const,
+      agentType: "antigravity" as const,
+      issueStatus: "running" as const,
+    };
+    const session302 = {
+      ...agentsActivityRunningSession(302, "Session Two"),
+      issueId: 22,
+      issueNumber: 22,
+      displayMode: "tui" as const,
+      agentType: "antigravity" as const,
+      issueStatus: "running" as const,
+    };
+
+    // 首次返回仅含 301；第二次（首次缺失补拉）仍只含 301（模拟短暂未查到或已删除）
+    listAgentSessionsMock
+      .mockResolvedValueOnce({ sessions: [session301] })
+      .mockResolvedValueOnce({ sessions: [session301] })
+      .mockResolvedValueOnce({ sessions: [session302, session301] });
+
+    const { rerender } = render(
+      <AgentsActivity activeSessionId={301} projectId={1} />,
+    );
+    await flushMicrotasks();
+
+    rerender(
+      <AgentsActivity
+        activeSessionId={301}
+        isActivityVisible={false}
+        projectId={1}
+      />,
+    );
+    await flushMicrotasks();
+
+    // 首次进入 302：补拉一次，仍未命中但不会死循环
+    rerender(
+      <AgentsActivity activeSessionId={302} isActivityVisible projectId={1} />,
+    );
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(2);
+
+    // 切去 Issues 后再次点击「查看会话」（同一 activeSessionId=302，仅可见性重新变 true）
+    rerender(
+      <AgentsActivity
+        activeSessionId={302}
+        isActivityVisible={false}
+        projectId={1}
+      />,
+    );
+    await flushMicrotasks();
+    rerender(
+      <AgentsActivity activeSessionId={302} isActivityVisible projectId={1} />,
+    );
+    await flushMicrotasks();
+
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(3);
+    expect(
+      screen.getByRole("heading", { level: 3, name: "#22 Session Two" }),
+    ).toBeInTheDocument();
+  });
+
+  it("收到 reason=session_started 的列表变更事件立即刷新，普通事件继续走 500ms 防抖", async () => {
+    clearSessionReturnState(1);
+    vi.useFakeTimers();
+    const session301 = agentsActivityRunningSession(301, "Session One");
+    const session302 = {
+      ...agentsActivityRunningSession(302, "Session Two"),
+      issueId: 22,
+      issueNumber: 22,
+    };
+
+    listAgentSessionsMock
+      .mockResolvedValueOnce({ sessions: [session301] })
+      .mockResolvedValueOnce({ sessions: [session301] })
+      .mockResolvedValueOnce({ sessions: [session302, session301] });
+
+    render(<AgentsActivity activeSessionId={301} projectId={1} />);
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
+
+    // 普通事件：不立刻刷新，500ms 后才触发
+    act(() => {
+      for (const listener of eventMocks.listeners) {
+        if (listener.eventName === "agent-session-list-changed") {
+          listener.callback({
+            payload: {
+              projectId: 1,
+              sessionId: 301,
+              reason: "session_updated",
+            },
+          });
+        }
+      }
+    });
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(2);
+
+    // session_started 事件：无需等待 500ms，立即刷新
+    act(() => {
+      for (const listener of eventMocks.listeners) {
+        if (listener.eventName === "agent-session-list-changed") {
+          listener.callback({
+            payload: {
+              projectId: 1,
+              sessionId: 302,
+              reason: "session_started",
+            },
+          });
+        }
+      }
+    });
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("session_started 在跨项目时忽略、取消未到期防抖并在刷新进行中触发立即续刷", async () => {
+    clearSessionReturnState(1);
+    vi.useFakeTimers();
+    const session301 = agentsActivityRunningSession(301, "Session One");
+    const session302 = {
+      ...agentsActivityRunningSession(302, "Session Two"),
+      issueId: 22,
+      issueNumber: 22,
+    };
+
+    let resolveInFlight!: (value: { sessions: (typeof session301)[] }) => void;
+    const inFlightPromise = new Promise<{ sessions: (typeof session301)[] }>(
+      (resolve) => {
+        resolveInFlight = resolve;
+      },
+    );
+
+    listAgentSessionsMock
+      .mockResolvedValueOnce({ sessions: [session301] })
+      .mockReturnValueOnce(inFlightPromise)
+      .mockResolvedValueOnce({ sessions: [session302, session301] });
+
+    render(<AgentsActivity activeSessionId={301} projectId={1} />);
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
+
+    const emitListChanged = (payload: Record<string, unknown>) => {
+      act(() => {
+        for (const listener of eventMocks.listeners) {
+          if (listener.eventName === "agent-session-list-changed") {
+            listener.callback({ payload });
+          }
+        }
+      });
+    };
+
+    // 其他项目的 session_started 必须忽略
+    emitListChanged({
+      projectId: 999,
+      sessionId: 302,
+      reason: "session_started",
+    });
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
+
+    // 先排入一个普通防抖定时器，再到达 session_started：取消原定时器并立即发起第 2 次请求
+    emitListChanged({
+      projectId: 1,
+      sessionId: 301,
+      reason: "session_updated",
+    });
+    emitListChanged({
+      projectId: 1,
+      sessionId: 302,
+      reason: "session_started",
+    });
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(2);
+
+    // 第 2 次请求仍在 in-flight 时再次收到 session_started：完成后立即发起第 3 次，不等待 500ms
+    emitListChanged({
+      projectId: 1,
+      sessionId: 302,
+      reason: "session_started",
+    });
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(2);
+
+    resolveInFlight({ sessions: [session301] });
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(3);
+
+    // 推进 500ms 确认原防抖定时器已被取消，不会多发一次请求
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("首次挂载缺失 activeSessionId 不重复拉取；已有会话或 activeSessionId 为 null 恢复可见时不额外刷新", async () => {
+    clearSessionReturnState(1);
+    const session301 = agentsActivityRunningSession(301, "Session One");
+    listAgentSessionsMock.mockResolvedValue({ sessions: [session301] });
+
+    const { rerender } = render(
+      <AgentsActivity activeSessionId={999} projectId={1} />,
+    );
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
+
+    // 切离再切回且 activeSessionId 为 null：不触发补拉
+    rerender(
+      <AgentsActivity
+        activeSessionId={null}
+        isActivityVisible={false}
+        projectId={1}
+      />,
+    );
+    await flushMicrotasks();
+    rerender(
+      <AgentsActivity activeSessionId={null} isActivityVisible projectId={1} />,
+    );
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
+
+    // 切离再切回且 activeSessionId=301 已存在于列表中：不触发补拉
+    rerender(
+      <AgentsActivity
+        activeSessionId={301}
+        isActivityVisible={false}
+        projectId={1}
+      />,
+    );
+    await flushMicrotasks();
+    rerender(
+      <AgentsActivity activeSessionId={301} isActivityVisible projectId={1} />,
+    );
+    await flushMicrotasks();
+    expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
   });
 });

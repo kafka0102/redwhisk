@@ -170,6 +170,13 @@ pub trait AgentProviderDescriptor: Send + Sync {
         self.build_tui_resume_command(command_snapshot, provider_session_id)
     }
 
+    /// TUI 进程实际 spawn 前的命令补全（仅作用于本次 spawn，不写回 DB `command_snapshot`）。
+    ///
+    /// 用于注入仅对本次运行生效的目录级参数（如 Antigravity 的会话内 `trustedWorkspaces`）。
+    fn prepare_tui_spawn_command(&self, command: &str, _working_dir: &str) -> String {
+        command.trim().to_string()
+    }
+
     /// TUI 首条 prompt 如何投递（CLI 参数优先，stdin 仅作回退）。
     fn tui_initial_prompt_delivery(&self) -> TuiInitialPromptDelivery;
 

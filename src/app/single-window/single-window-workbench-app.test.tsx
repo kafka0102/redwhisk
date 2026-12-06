@@ -807,6 +807,117 @@ describe("SingleWindowWorkbenchApp", () => {
     });
   });
 
+  it("reason=session_started 立即刷新并取消未到期防抖，普通事件保持 120ms 防抖", async () => {
+    vi.useFakeTimers();
+    try {
+      renderWorkbench();
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
+
+      const startedSession = makeStandaloneSession({
+        sessionId: 777,
+        projectId: 1,
+        projectName: "redwhisk",
+        title: "立即刷出的 TUI 会话",
+      });
+      listAgentSessionsMock
+        .mockResolvedValueOnce({ sessions: [startedSession] })
+        .mockResolvedValueOnce({ sessions: [startedSession] });
+
+      // 普通事件先进入 120ms 防抖，不会立即发起请求
+      act(() => {
+        emitTauriEvent(AGENT_SESSION_LIST_CHANGED_EVENT, {
+          projectId: 1,
+          sessionId: 101,
+          reason: "turn_started",
+        });
+      });
+      expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
+
+      // 紧接着到达 session_started：取消防抖并立即刷新
+      await act(async () => {
+        emitTauriEvent(AGENT_SESSION_LIST_CHANGED_EVENT, {
+          projectId: 1,
+          sessionId: 777,
+          reason: "session_started",
+        });
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(listAgentSessionsMock).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("立即刷出的 TUI 会话")).toBeInTheDocument();
+
+      // 推进 120ms 后原防抖不应重复触发
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120);
+      });
+      expect(listAgentSessionsMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("open-agent-session 命中缓存外会话时先完成刷新再切到 sessions，避免闪现空会话页", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-unified-settings")).toBeInTheDocument();
+    });
+
+    let resolveRefresh!: (value: { sessions: AgentSessionListItem[] }) => void;
+    const pendingRefresh = new Promise<{ sessions: AgentSessionListItem[] }>(
+      (resolve) => {
+        resolveRefresh = resolve;
+      },
+    );
+    listAgentSessionsMock.mockReturnValueOnce(pendingRefresh);
+
+    act(() => {
+      emitTauriEvent(OPEN_AGENT_SESSION_EVENT, {
+        projectId: 2,
+        sessionId: 606,
+      });
+    });
+
+    // 刷新未返回前保留当前视图，不提前切到空的 sessions 面板
+    expect(screen.getByTestId("mock-unified-settings")).toBeInTheDocument();
+    expect(screen.queryByText("SessionPane:empty")).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveRefresh({
+        sessions: [
+          makeStandaloneSession({
+            sessionId: 606,
+            projectId: 2,
+            projectName: "acme-api",
+            title: "延迟返回的新 TUI 会话",
+          }),
+        ],
+      });
+      await pendingRefresh;
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("mock-unified-settings"),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+        "SessionPane:606:延迟返回的新 TUI 会话",
+      );
+    });
+  });
+
   it("在工作台宿主内双击左侧独立 Session 改名并按 Enter 调用 updateAgentSessionTitle 并刷新列表，失败时弹出错误提示", async () => {
     const user = userEvent.setup();
     const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");

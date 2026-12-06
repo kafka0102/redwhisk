@@ -132,19 +132,18 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
     ) -> Result<StartStandaloneAgentSessionResult, CommandError> {
         let prompt_snapshot = initial_prompt.unwrap_or("");
+        let tui_spawn_base = descriptor_for(&launch.profile.agent_type)
+            .prepare_tui_spawn_command(&launch.command_snapshot, &launch.working_dir);
         let (spawn_command, trailing_prompt, stdin_prompt) = match initial_prompt {
             Some(prompt) => {
-                let plan = plan_tui_initial_prompt(
-                    &launch.profile.agent_type,
-                    &launch.command_snapshot,
-                    prompt,
-                );
+                let plan =
+                    plan_tui_initial_prompt(&launch.profile.agent_type, &tui_spawn_base, prompt);
                 let stdin_prompt = plan
                     .inject_stdin_after_register
                     .then(|| normalize_submitted_prompt(prompt));
                 (plan.spawn_command, plan.trailing_prompt, stdin_prompt)
             }
-            None => (launch.command_snapshot.clone(), None, None),
+            None => (tui_spawn_base, None, None),
         };
         let session = self.insert_standalone_session_record(
             data_dir,

@@ -368,6 +368,10 @@ export function AgentsActivity({
   ]);
   const { refreshSessions, handleRenameSessionTitle } = useAgentSessionList({
     projectId,
+    activeSessionId,
+    allSessions,
+    isActivityVisible,
+    isLoading,
     applySessionListOverlays,
     selectedSession,
     setAllSessions,

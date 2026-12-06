@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   type Dispatch,
   type SetStateAction,
 } from "react";
@@ -14,6 +15,7 @@ import {
   AGENT_SESSION_LIST_CHANGED_EVENT,
   type AgentSessionListChangedEvent,
 } from "./agent-session-events";
+import { createSessionListRefreshScheduler } from "./session-list-refresh-scheduler";
 import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import type { useI18n } from "../../shared/i18n/i18n";
@@ -24,6 +26,10 @@ const SESSION_LIST_EVENT_REFRESH_DEBOUNCE_MS = 500;
 
 interface UseAgentSessionListOptions {
   projectId: number;
+  activeSessionId: number | null;
+  allSessions: AgentSessionListItem[];
+  isActivityVisible: boolean;
+  isLoading: boolean;
   applySessionListOverlays: (
     sessions: AgentSessionListItem[],
   ) => AgentSessionListItem[];
@@ -38,11 +44,15 @@ interface UseAgentSessionListOptions {
 }
 
 /**
- * agents-activity 的 session 列表数据层：加载 / 事件防抖刷新 / 改名。
+ * agents-activity 的 session 列表数据层：加载 / 事件防抖刷新 / 缺失会话可见态补拉 / 改名。
  * 列表 state 留在容器（被完成流与跨簇编排共享），本 hook 只接收 setter 与上下文。
  */
 export function useAgentSessionList({
   projectId,
+  activeSessionId,
+  allSessions,
+  isActivityVisible,
+  isLoading,
   applySessionListOverlays,
   selectedSession,
   setAllSessions,
@@ -53,21 +63,27 @@ export function useAgentSessionList({
   showCommandErrorAlert,
   t,
 }: UseAgentSessionListOptions) {
+  const activeSessionIdRef = useRef(activeSessionId);
+  const visibilityCycleRef = useRef(0);
+  const prevVisibleRef = useRef(isActivityVisible);
+  const checkedMissingSessionKeyRef = useRef<string | null>(null);
+  const triggerImmediateRefreshRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    activeSessionIdRef.current = activeSessionId;
+  }, [activeSessionId]);
+
   useEffect(() => {
     let isMounted = true;
-    let refreshTimer: number | null = null;
-    let isRefreshInFlight = false;
-    let hasPendingRefresh = false;
+    checkedMissingSessionKeyRef.current = null;
 
     async function loadSessions(showLoading: boolean) {
-      if (!showLoading && isRefreshInFlight) {
-        hasPendingRefresh = true;
-        return;
-      }
-      if (!showLoading) {
-        isRefreshInFlight = true;
-      }
       if (showLoading) {
+        const requestedSessionId = activeSessionIdRef.current;
+        checkedMissingSessionKeyRef.current =
+          requestedSessionId !== null
+            ? `${projectId}:${visibilityCycleRef.current}:${requestedSessionId}`
+            : null;
         setIsLoading(true);
       }
       setErrorMessage(null);
@@ -86,13 +102,6 @@ export function useAgentSessionList({
 
         setErrorMessage(getCommandErrorMessage(error, t));
       } finally {
-        if (!showLoading) {
-          isRefreshInFlight = false;
-          if (hasPendingRefresh && isMounted) {
-            hasPendingRefresh = false;
-            scheduleEventRefresh();
-          }
-        }
         if (isMounted && showLoading) {
           setIsLoading(false);
           // session 列表加载完成后，延迟加载非关键内容，确保 UI 先响应
@@ -103,15 +112,12 @@ export function useAgentSessionList({
       }
     }
 
-    function scheduleEventRefresh() {
-      if (refreshTimer !== null) {
-        return;
-      }
-      refreshTimer = window.setTimeout(() => {
-        refreshTimer = null;
-        void loadSessions(false);
-      }, SESSION_LIST_EVENT_REFRESH_DEBOUNCE_MS);
-    }
+    const refreshScheduler = createSessionListRefreshScheduler({
+      debounceMs: SESSION_LIST_EVENT_REFRESH_DEBOUNCE_MS,
+      onRefresh: () => loadSessions(false),
+    });
+
+    triggerImmediateRefreshRef.current = refreshScheduler.runImmediate;
 
     void loadSessions(true);
     const unsubscribe = subscribeTauriEvent<AgentSessionListChangedEvent>(
@@ -120,15 +126,18 @@ export function useAgentSessionList({
         if (event.projectId !== projectId) {
           return;
         }
-        scheduleEventRefresh();
+        if (event.reason === "session_started") {
+          refreshScheduler.runImmediate();
+          return;
+        }
+        refreshScheduler.schedule();
       },
     );
 
     return () => {
       isMounted = false;
-      if (refreshTimer !== null) {
-        window.clearTimeout(refreshTimer);
-      }
+      triggerImmediateRefreshRef.current = null;
+      refreshScheduler.dispose();
       unsubscribe();
     };
   }, [
@@ -140,6 +149,33 @@ export function useAgentSessionList({
     setShouldLoadDeferredContent,
     t,
   ]);
+
+  useEffect(() => {
+    const becameVisible = !prevVisibleRef.current && isActivityVisible;
+    prevVisibleRef.current = isActivityVisible;
+    if (becameVisible) {
+      visibilityCycleRef.current += 1;
+    }
+
+    if (!isActivityVisible || isLoading || activeSessionId === null) {
+      return;
+    }
+
+    const missingSessionKey = `${projectId}:${visibilityCycleRef.current}:${activeSessionId}`;
+    const hasActiveSession = allSessions.some(
+      (session) => session.sessionId === activeSessionId,
+    );
+    if (hasActiveSession) {
+      checkedMissingSessionKeyRef.current = missingSessionKey;
+      return;
+    }
+
+    if (checkedMissingSessionKeyRef.current === missingSessionKey) {
+      return;
+    }
+    checkedMissingSessionKeyRef.current = missingSessionKey;
+    triggerImmediateRefreshRef.current?.();
+  }, [activeSessionId, allSessions, isActivityVisible, isLoading, projectId]);
 
   const refreshSessions = useCallback(async () => {
     const response = await listAgentSessions(projectId);

@@ -121,6 +121,12 @@ fn antigravity_switch_display_mode_round_trips_json_to_tui_and_back_to_json() {
         tui_argv.contains(&format!("-r {provider_session_id}")),
         "{tui_argv}"
     );
+    assert!(
+        tui_argv.contains("--settings")
+            && tui_argv.contains("trustedWorkspaces")
+            && tui_argv.contains(&repo_dir.to_string_lossy().into_owned()),
+        "tui switch must inject trustedWorkspaces settings: {tui_argv}"
+    );
     assert!(!tui_argv.contains("acp"), "tui must strip acp: {tui_argv}");
 
     let after_tui = AgentSessionRepository::new(&database.connection)
@@ -128,6 +134,7 @@ fn antigravity_switch_display_mode_round_trips_json_to_tui_and_back_to_json() {
         .expect("find")
         .expect("session");
     assert_eq!(after_tui.display_mode, "tui");
+    assert!(!after_tui.command_snapshot.contains("--settings"));
     assert_eq!(
         after_tui.provider_session_id.as_deref(),
         Some(provider_session_id)

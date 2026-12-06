@@ -17,6 +17,7 @@ import {
   AGENT_SESSION_LIST_CHANGED_EVENT,
   type AgentSessionListChangedEvent,
 } from "../../features/agents/agent-session-events";
+import { createSessionListRefreshScheduler } from "../../features/agents/session-list-refresh-scheduler";
 import {
   OPEN_AGENT_SESSION_EVENT,
   type OpenAgentSessionEventPayload,
@@ -105,44 +106,22 @@ export function useSingleWindowWorkbench() {
 
   useEffect(() => {
     let isMounted = true;
-    let refreshTimer: number | null = null;
-    let isRefreshInFlight = false;
-    let hasPendingRefresh = false;
-
-    async function runBackgroundRefresh() {
-      if (isRefreshInFlight) {
-        hasPendingRefresh = true;
-        return;
-      }
-      isRefreshInFlight = true;
-      try {
-        const response = await listAgentSessions(null);
-        if (isMounted) {
-          setAllSessions(response.sessions);
-          allSessionsRef.current = response.sessions;
+    const refreshScheduler = createSessionListRefreshScheduler({
+      debounceMs: SESSION_LIST_REFRESH_DEBOUNCE_MS,
+      onRefresh: async () => {
+        try {
+          const response = await listAgentSessions(null);
+          if (isMounted) {
+            setAllSessions(response.sessions);
+            allSessionsRef.current = response.sessions;
+          }
+        } catch (error: unknown) {
+          if (isMounted) {
+            setNoticeError(getCommandErrorMessage(error, tRef.current));
+          }
         }
-      } catch (error: unknown) {
-        if (isMounted) {
-          setNoticeError(getCommandErrorMessage(error, tRef.current));
-        }
-      } finally {
-        isRefreshInFlight = false;
-        if (hasPendingRefresh && isMounted) {
-          hasPendingRefresh = false;
-          scheduleRefresh();
-        }
-      }
-    }
-
-    function scheduleRefresh() {
-      if (refreshTimer !== null) {
-        return;
-      }
-      refreshTimer = window.setTimeout(() => {
-        refreshTimer = null;
-        void runBackgroundRefresh();
-      }, SESSION_LIST_REFRESH_DEBOUNCE_MS);
-    }
+      },
+    });
 
     async function initialize() {
       try {
@@ -187,24 +166,24 @@ export function useSingleWindowWorkbench() {
 
     const unsubscribe = subscribeTauriEvent<AgentSessionListChangedEvent>(
       AGENT_SESSION_LIST_CHANGED_EVENT,
-      () => {
-        scheduleRefresh();
+      (event) => {
+        if (event.reason === "session_started") {
+          refreshScheduler.runImmediate();
+          return;
+        }
+        refreshScheduler.schedule();
       },
     );
 
     return () => {
       isMounted = false;
-      if (refreshTimer !== null) {
-        window.clearTimeout(refreshTimer);
-      }
+      refreshScheduler.dispose();
       unsubscribe();
     };
   }, []);
 
   const openSessionById = useCallback(
     async (sessionId: number) => {
-      setActiveView("sessions");
-      setDraftSession(null);
       setNoticeError(null);
 
       let target =
@@ -236,6 +215,8 @@ export function useSingleWindowWorkbench() {
       }
 
       const targetTab = getSingleWindowSessionStatusTab(target) ?? "running";
+      setActiveView("sessions");
+      setDraftSession(null);
       setStatusTab(targetTab);
       if (
         projectScopeRef.current !== "all" &&

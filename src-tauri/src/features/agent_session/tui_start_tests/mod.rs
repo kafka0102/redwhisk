@@ -112,6 +112,7 @@ pub(super) fn service<'a>(connection: &'a Connection) -> AgentSessionService<'a>
 }
 
 mod antigravity;
+mod antigravity_trust;
 mod grok;
 mod issue;
 mod opencode_tui_launch_tests;

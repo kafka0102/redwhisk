@@ -513,9 +513,11 @@ impl<'connection> AgentSessionService<'connection> {
 
         // ADR-0022：能作 CLI 参数则注入参数；否则 register 后再写 stdin。
         // codex/claude/grok → trailing argv；opencode → --prompt；其它 → stdin+CR。
+        let tui_spawn_base = descriptor_for(&launch.profile.agent_type)
+            .prepare_tui_spawn_command(&launch.command_snapshot, &launch.working_dir);
         let prompt_plan = plan_tui_initial_prompt(
             &launch.profile.agent_type,
-            &launch.command_snapshot,
+            &tui_spawn_base,
             &prompt_snapshot,
         );
 
@@ -2044,6 +2046,7 @@ impl AgentSessionService<'_> {
                 .tui_launch_overrides(&resume_command, resume_model.as_deref())
                 .command;
         }
+        resume_command = descriptor.prepare_tui_spawn_command(&resume_command, &cwd);
         let extra_env = build_tui_spawn_env(
             &profile.agent_type,
             session.id,

@@ -385,7 +385,7 @@ fn command_has_arg(command: &str, arg: &str) -> bool {
     command.split_whitespace().any(|part| part == arg)
 }
 
-fn command_has_arg_or_equals(command: &str, arg: &str) -> bool {
+pub(super) fn command_has_arg_or_equals(command: &str, arg: &str) -> bool {
     command.split_whitespace().any(|part| {
         part == arg
             || part

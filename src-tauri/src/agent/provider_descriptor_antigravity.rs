@@ -10,7 +10,8 @@ use crate::types::agent_session_stream::AgentModel;
 use super::command::{
     append_missing_args, build_antigravity_structured_command_snapshot,
     build_antigravity_tui_command_snapshot, build_antigravity_tui_resume_command,
-    ANTIGRAVITY_DANGEROUS_ARG, ANTIGRAVITY_FALLBACK_BINARY,
+    command_has_arg_or_equals, shell_single_quote, ANTIGRAVITY_DANGEROUS_ARG,
+    ANTIGRAVITY_FALLBACK_BINARY,
 };
 use super::{AgentProviderDescriptor, RuntimeConfig, TuiInitialPromptDelivery};
 
@@ -81,6 +82,10 @@ impl AgentProviderDescriptor for AntigravityDescriptor {
         true
     }
 
+    fn prepare_tui_spawn_command(&self, command: &str, working_dir: &str) -> String {
+        append_antigravity_trusted_workspace_settings(command, working_dir)
+    }
+
     fn tui_initial_prompt_delivery(&self) -> TuiInitialPromptDelivery {
         TuiInitialPromptDelivery::InteractivePromptFlag
     }
@@ -116,6 +121,54 @@ impl AgentProviderDescriptor for AntigravityDescriptor {
             supports_tui_resume: true,
         }
     }
+}
+
+fn normalize_trusted_workspace_path(path: &str) -> Option<String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let stripped = trimmed.trim_end_matches('/');
+    if stripped.is_empty() {
+        Some("/".to_string())
+    } else {
+        Some(stripped.to_string())
+    }
+}
+
+/// 为本次 `agy` TUI spawn 追加会话级 `--settings '{"trustedWorkspaces":[...]}'`，
+/// 跳过新 worktree 目录的交互式信任弹窗，同时不修改 `~/.gemini/antigravity-cli/settings.json`
+/// 与 DB 中的 `command_snapshot`。
+pub(crate) fn append_antigravity_trusted_workspace_settings(
+    command: &str,
+    working_dir: &str,
+) -> String {
+    let trimmed_command = command.trim();
+    if trimmed_command.is_empty() || command_has_arg_or_equals(trimmed_command, "--settings") {
+        return trimmed_command.to_string();
+    }
+    let Some(raw_dir) = normalize_trusted_workspace_path(working_dir) else {
+        return trimmed_command.to_string();
+    };
+    let mut trusted_paths = vec![raw_dir.clone()];
+    if let Ok(canonical) = std::fs::canonicalize(&raw_dir) {
+        if let Some(canonical_str) = canonical
+            .to_str()
+            .and_then(normalize_trusted_workspace_path)
+        {
+            if !trusted_paths
+                .iter()
+                .any(|existing| existing == &canonical_str)
+            {
+                trusted_paths.push(canonical_str);
+            }
+        }
+    }
+    let settings_json = serde_json::json!({ "trustedWorkspaces": trusted_paths }).to_string();
+    format!(
+        "{trimmed_command} --settings {}",
+        shell_single_quote(&settings_json)
+    )
 }
 
 #[cfg(test)]
@@ -283,5 +336,117 @@ mod tests {
             .find(|m| m.is_default == Some(true))
             .expect("default model");
         assert_eq!(default.model_id, "gemini-3.8-flash");
+    }
+
+    #[test]
+    fn prepare_tui_spawn_command_injects_trusted_workspaces_for_antigravity_only() {
+        let agy = descriptor_for(&AgentType::Antigravity);
+
+        // Non-existent path with trailing slash -> stripped, raw path kept.
+        let basic = agy.prepare_tui_spawn_command(
+            "agy --dangerously-skip-permissions",
+            "/nonexistent/demo-worktree/",
+        );
+        assert_eq!(
+            basic,
+            "agy --dangerously-skip-permissions --settings '{\"trustedWorkspaces\":[\"/nonexistent/demo-worktree\"]}'"
+        );
+
+        // Root directory preserved as "/".
+        let root = agy.prepare_tui_spawn_command("agy", "///");
+        assert_eq!(root, "agy --settings '{\"trustedWorkspaces\":[\"/\"]}'");
+
+        // Existing --settings or --settings=... preserved without duplicating.
+        assert_eq!(
+            agy.prepare_tui_spawn_command(
+                "agy --settings '{\"model\":\"x\"}'",
+                "/nonexistent/demo-worktree",
+            ),
+            "agy --settings '{\"model\":\"x\"}'"
+        );
+        assert_eq!(
+            agy.prepare_tui_spawn_command(
+                "agy --settings={\"model\":\"x\"}",
+                "/nonexistent/demo-worktree",
+            ),
+            "agy --settings={\"model\":\"x\"}"
+        );
+
+        // Empty command or empty working_dir stays untouched.
+        assert_eq!(
+            agy.prepare_tui_spawn_command("   ", "/nonexistent/demo"),
+            ""
+        );
+        assert_eq!(agy.prepare_tui_spawn_command("  agy  ", "   "), "agy");
+
+        // Non-Antigravity descriptors do not inject --settings.
+        for other_type in [
+            AgentType::Codex,
+            AgentType::Claude,
+            AgentType::OpenCode,
+            AgentType::Grok,
+            AgentType::DeepSeek,
+        ] {
+            let desc = descriptor_for(&other_type);
+            assert_eq!(
+                desc.prepare_tui_spawn_command("  tool --flag  ", "/tmp/worktree"),
+                "tool --flag"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prepare_tui_spawn_command_handles_symlinks_spaces_and_single_quotes() {
+        use std::os::unix::fs::symlink;
+        use std::process::Command;
+
+        let temp = tempfile::tempdir().expect("temp");
+        let real_dir = temp.path().join("wt issue 437's dir");
+        fs::create_dir_all(&real_dir).expect("create real dir");
+        let link_dir = temp.path().join("link to 437's dir");
+        symlink(&real_dir, &link_dir).expect("symlink");
+
+        let agy = descriptor_for(&AgentType::Antigravity);
+
+        // Canonical path is deduplicated when raw == canonical.
+        let canonical_real = fs::canonicalize(&real_dir).expect("canonical");
+        let cmd_canonical = agy.prepare_tui_spawn_command("agy", &canonical_real.to_string_lossy());
+        let expected_single = serde_json::json!({
+            "trustedWorkspaces": [canonical_real.to_string_lossy()]
+        })
+        .to_string();
+        assert_eq!(
+            cmd_canonical,
+            format!("agy --settings {}", shell_single_quote(&expected_single))
+        );
+
+        // Symlink path includes both raw symlink and canonical path and parses cleanly via sh -c.
+        let cmd_link = agy.prepare_tui_spawn_command(
+            "printf '%s\\n' --dangerously-skip-permissions",
+            &link_dir.to_string_lossy(),
+        );
+        let output = Command::new("/bin/sh")
+            .args(["-c", &cmd_link])
+            .output()
+            .expect("run sh -c");
+        assert!(output.status.success(), "{output:?}");
+        let lines: Vec<String> = String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect();
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[0], "--dangerously-skip-permissions");
+        assert_eq!(lines[1], "--settings");
+        let parsed: serde_json::Value = serde_json::from_str(&lines[2]).expect("valid json");
+        let workspaces: Vec<&str> = parsed["trustedWorkspaces"]
+            .as_array()
+            .expect("array")
+            .iter()
+            .map(|v| v.as_str().expect("string"))
+            .collect();
+        let link_str = link_dir.to_string_lossy();
+        let canonical_str = canonical_real.to_string_lossy();
+        assert_eq!(workspaces, vec![link_str.as_ref(), canonical_str.as_ref()]);
     }
 }

@@ -301,9 +301,15 @@ fn open_original_agent_session_backfills_grok_id_and_builds_clean_specs() {
         true,
         None,
     );
-    assert_eq!(
-        agy_spec.launch_command,
-        "agy -r ag-9 --dangerously-skip-permissions"
+    let expected_agy = crate::agent::descriptor_for(&AgentType::Antigravity)
+        .prepare_tui_spawn_command("agy -r ag-9 --dangerously-skip-permissions", &repo);
+    assert_eq!(agy_spec.launch_command, expected_agy);
+    assert!(
+        agy_spec.launch_command.contains("--settings ")
+            && agy_spec.launch_command.contains("trustedWorkspaces")
+            && agy_spec.launch_command.contains(&repo),
+        "{}",
+        agy_spec.launch_command
     );
     assert!(agy_spec.extra_env.is_empty());
 }

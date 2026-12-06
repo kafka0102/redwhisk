@@ -120,6 +120,7 @@ pub(super) fn build_original_session_launch_spec(
         resume_command = overrides.command;
         extra_env = overrides.extra_env;
     }
+    resume_command = descriptor.prepare_tui_spawn_command(&resume_command, working_dir);
 
     let spawn_command = format!(
         "cd {} && {}",
