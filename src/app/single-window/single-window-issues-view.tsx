@@ -107,7 +107,7 @@ export function SingleWindowIssuesView({
 
   return (
     <section className="sw-issues-drill-shell" aria-label={drillProject.name}>
-      <div className="sw-issues-drill-bar">
+      <div className="sw-issues-drill-bar" data-tauri-drag-region>
         <Button
           type="button"
           variant="ghost"

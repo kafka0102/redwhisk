@@ -344,4 +344,18 @@ describe("SingleWindowPrsView", () => {
       screen.queryByRole("button", { name: "刷新" }),
     ).not.toBeInTheDocument();
   });
+
+  it("PRs 视图顶栏具备 data-tauri-drag-region", async () => {
+    const { container } = renderView({ projectScope: "all" });
+
+    await waitFor(() => {
+      expect(listMock).toHaveBeenCalled();
+    });
+
+    const header = container.querySelector(
+      ".sw-prs-shell > .issue-surface-header",
+    );
+    expect(header).not.toBeNull();
+    expect(header).toHaveAttribute("data-tauri-drag-region");
+  });
 });

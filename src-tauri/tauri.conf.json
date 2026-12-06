@@ -14,8 +14,12 @@
     "windows": [
       {
         "title": "RedWhisk",
-        "width": 800,
-        "height": 600,
+        "width": 1200,
+        "height": 780,
+        "minWidth": 840,
+        "minHeight": 560,
+        "resizable": true,
+        "decorations": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": {

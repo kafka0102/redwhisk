@@ -1,3 +1,4 @@
+import { PanelLeftOpen } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -22,6 +23,7 @@ import { SingleWindowTransitionalViews } from "./single-window-transitional-view
 import type { SingleWindowWorkspaceTab } from "./single-window-types";
 import { useSingleWindowQuickJumpShortcut } from "./use-single-window-quick-jump-shortcut";
 import { useSingleWindowSessionRename } from "./use-single-window-session-rename";
+import { useSingleWindowSidebarCollapseShortcut } from "./use-single-window-sidebar-collapse-shortcut";
 import { useSingleWindowWorkbench } from "./use-single-window-workbench";
 import "./single-window-workbench.css";
 
@@ -41,14 +43,20 @@ export function SingleWindowWorkbenchApp(): ReactElement {
     refreshSessions: workbench.refreshSessions,
   });
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   const handleToggleQuickJump = useCallback(() => {
     setQuickJumpOpen((current) => !current);
   }, []);
 
+  const handleToggleSidebarCollapse = useCallback(() => {
+    setIsSidebarCollapsed((current) => !current);
+  }, []);
+
   useSingleWindowQuickJumpShortcut({
     onToggle: handleToggleQuickJump,
   });
+  useSingleWindowSidebarCollapseShortcut(handleToggleSidebarCollapse);
 
   const { handleAnchorProject, setWorkspaceTab, handleSelectPrimaryView } =
     workbench;
@@ -77,7 +85,9 @@ export function SingleWindowWorkbenchApp(): ReactElement {
 
   return (
     <div
-      className="sw-workbench"
+      className={`sw-workbench${
+        isSidebarCollapsed ? " sw-workbench--sidebar-collapsed" : ""
+      }`}
       aria-label={t("singleWindow.workbenchAriaLabel")}
     >
       <SingleWindowSidebar
@@ -90,6 +100,8 @@ export function SingleWindowWorkbenchApp(): ReactElement {
         selectedSessionId={workbench.selectedSessionId}
         isDraftActive={isDraftActive}
         hasPendingRestart={hasPendingRestart}
+        isCollapsed={isSidebarCollapsed}
+        onToggleCollapse={handleToggleSidebarCollapse}
         onSelectProjectScope={workbench.handleSelectProjectScope}
         onStartDraft={workbench.handleStartDraft}
         onSelectStatusTab={workbench.setStatusTab}
@@ -102,6 +114,19 @@ export function SingleWindowWorkbenchApp(): ReactElement {
       />
 
       <main className="sw-main">
+        {isSidebarCollapsed ? (
+          <div className="sw-collapsed-expand-anchor">
+            <button
+              type="button"
+              className="sw-icon-btn sw-sidebar-expand-btn"
+              aria-label={t("singleWindow.expandSidebarButton")}
+              title={t("singleWindow.expandSidebarButton")}
+              onClick={handleToggleSidebarCollapse}
+            >
+              <PanelLeftOpen aria-hidden="true" size={15} strokeWidth={1.8} />
+            </button>
+          </div>
+        ) : null}
         {workbench.noticeError ? (
           <div className="sw-notice-bar" role="alert">
             <span>{workbench.noticeError}</span>

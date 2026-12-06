@@ -143,6 +143,7 @@ export function SingleWindowPrsView({
           title={t("singleWindow.prsTitle")}
           titleLevel={2}
           variant="activity"
+          dragRegion
           actions={
             showSyncToolbar ? (
               <IssueSyncToolbar

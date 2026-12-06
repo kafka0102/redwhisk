@@ -469,4 +469,20 @@ describe("SingleWindowDraftView", () => {
     });
     expect(onSessionCreated).toHaveBeenCalledWith(501, 42);
   });
+
+  it("Draft 顶栏 .single-window-draft__topbar 具备 data-tauri-drag-region", async () => {
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          initialProfiles={[OPENCODE_TUI_PROFILE]}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const topbar = container.querySelector(".single-window-draft__topbar");
+    expect(topbar).not.toBeNull();
+    expect(topbar).toHaveAttribute("data-tauri-drag-region");
+  });
 });

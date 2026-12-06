@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -910,5 +912,65 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(
       screen.getByRole("button", { name: "← 全部 Issues" }),
     ).toBeInTheDocument();
+  });
+
+  it("点击顶部收起按钮折叠左侧栏并展示展开按钮，点击展开按钮恢复侧栏", async () => {
+    const user = userEvent.setup();
+    const { container } = renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    const workbench = container.querySelector(".sw-workbench");
+    expect(workbench).not.toHaveClass("sw-workbench--sidebar-collapsed");
+
+    const collapseBtn = screen.getByRole("button", { name: "收起侧边栏" });
+    await user.click(collapseBtn);
+
+    expect(workbench).toHaveClass("sw-workbench--sidebar-collapsed");
+    expect(container.querySelector(".sw-sidebar-container")).toHaveAttribute(
+      "hidden",
+    );
+
+    const expandBtn = screen.getByRole("button", { name: "展开侧边栏" });
+    expect(expandBtn.closest(".sw-collapsed-expand-anchor")).not.toBeNull();
+
+    await user.click(expandBtn);
+    expect(workbench).not.toHaveClass("sw-workbench--sidebar-collapsed");
+    expect(
+      container.querySelector(".sw-sidebar-container"),
+    ).not.toHaveAttribute("hidden");
+    expect(
+      screen.queryByRole("button", { name: "展开侧边栏" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("single-window-workbench.css 为顶栏交互控件设置 no-drag 并在折叠态保留红黄绿灯安全区", () => {
+    const css = readFileSync(
+      resolve(__dirname, "single-window-workbench.css"),
+      "utf8",
+    );
+
+    expect(css).toContain(".sw-sidebar-chrome");
+    expect(css).toContain("padding: 0 8px 0 78px;");
+    expect(css).toContain(".sw-collapsed-expand-anchor");
+    expect(css).toContain(".sw-workbench--sidebar-collapsed .sw-workspace-bar");
+    expect(css).toContain(
+      ".sw-workbench--sidebar-collapsed .single-window-draft__topbar",
+    );
+    expect(css).toContain(
+      ".sw-workbench--sidebar-collapsed .session-workspace-tabs__topbar",
+    );
+    expect(css).toContain(
+      ".sw-workbench--sidebar-collapsed .issue-surface-header",
+    );
+    expect(css).toContain(
+      ".sw-workbench--sidebar-collapsed .sw-issues-drill-bar",
+    );
+    expect(css).toContain("padding-left: 112px;");
+    expect(css).toContain(".sw-workbench--sidebar-collapsed .settings-menu");
+    expect(css).toContain("padding-top: 44px;");
+    expect(css).toContain("-webkit-app-region: no-drag;");
   });
 });

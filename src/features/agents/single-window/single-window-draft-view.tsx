@@ -97,7 +97,7 @@ export function SingleWindowDraftView({
       className="single-window-draft"
       aria-label={t("agentsFeature.draftViewAriaLabel")}
     >
-      <header className="single-window-draft__topbar">
+      <header className="single-window-draft__topbar" data-tauri-drag-region>
         <div className="single-window-draft__topbar-left">
           <span className="single-window-draft__project-pill">
             <span

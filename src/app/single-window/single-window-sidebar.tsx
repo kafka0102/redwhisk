@@ -1,4 +1,10 @@
-import { Bolt, FolderCode, GitPullRequest, Kanban } from "lucide-react";
+import {
+  Bolt,
+  FolderCode,
+  GitPullRequest,
+  Kanban,
+  PanelLeftClose,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -45,6 +51,8 @@ export interface SingleWindowSidebarProps {
   selectedSessionId: number | null;
   isDraftActive: boolean;
   hasPendingRestart: boolean;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
   onSelectProjectScope: (scope: SingleWindowProjectScope) => void;
   onStartDraft: (projectId: number) => void;
   onSelectStatusTab: (tab: SingleWindowSessionStatusTab) => void;
@@ -73,6 +81,8 @@ export function SingleWindowSidebar({
   selectedSessionId,
   isDraftActive,
   hasPendingRestart,
+  isCollapsed = false,
+  onToggleCollapse,
   onSelectProjectScope,
   onStartDraft,
   onSelectStatusTab,
@@ -174,10 +184,26 @@ export function SingleWindowSidebar({
 
   return (
     <div
-      className="sw-sidebar-container"
+      className={`sw-sidebar-container${
+        isCollapsed ? " sw-sidebar-container--collapsed" : ""
+      }`}
+      hidden={isCollapsed}
       style={{ "--sw-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
       <aside className="sw-sidebar">
+        <div className="sw-sidebar-chrome" data-tauri-drag-region>
+          {onToggleCollapse ? (
+            <button
+              type="button"
+              className="sw-icon-btn sw-sidebar-collapse-btn"
+              aria-label={t("singleWindow.collapseSidebarButton")}
+              title={t("singleWindow.collapseSidebarButton")}
+              onClick={onToggleCollapse}
+            >
+              <PanelLeftClose aria-hidden="true" size={15} strokeWidth={1.8} />
+            </button>
+          ) : null}
+        </div>
         <div className="sw-sidebar-head">
           <ProjectScopePopover
             projects={projects}
@@ -308,26 +334,28 @@ export function SingleWindowSidebar({
         </nav>
       </aside>
 
-      <div
-        role="separator"
-        tabIndex={0}
-        aria-orientation="vertical"
-        aria-label={t("singleWindow.resizeSidebarAriaLabel")}
-        aria-valuemin={SINGLE_WINDOW_SIDEBAR_MIN_WIDTH}
-        aria-valuemax={SINGLE_WINDOW_SIDEBAR_MAX_WIDTH}
-        aria-valuenow={sidebarWidth}
-        className="sw-sidebar-splitter"
-        onMouseDown={(event) => {
-          event.preventDefault();
-          dragStateRef.current = {
-            startWidth: sidebarWidth,
-            startX: event.clientX,
-          };
-          window.document.body.style.cursor = "col-resize";
-          window.document.body.style.userSelect = "none";
-        }}
-        onKeyDown={handleSplitterKeyDown}
-      />
+      {isCollapsed ? null : (
+        <div
+          role="separator"
+          tabIndex={0}
+          aria-orientation="vertical"
+          aria-label={t("singleWindow.resizeSidebarAriaLabel")}
+          aria-valuemin={SINGLE_WINDOW_SIDEBAR_MIN_WIDTH}
+          aria-valuemax={SINGLE_WINDOW_SIDEBAR_MAX_WIDTH}
+          aria-valuenow={sidebarWidth}
+          className="sw-sidebar-splitter"
+          onMouseDown={(event) => {
+            event.preventDefault();
+            dragStateRef.current = {
+              startWidth: sidebarWidth,
+              startX: event.clientX,
+            };
+            window.document.body.style.cursor = "col-resize";
+            window.document.body.style.userSelect = "none";
+          }}
+          onKeyDown={handleSplitterKeyDown}
+        />
+      )}
     </div>
   );
 }

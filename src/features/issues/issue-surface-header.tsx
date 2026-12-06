@@ -8,6 +8,7 @@ interface IssueSurfaceHeaderProps {
   variant?: "activity" | "fullscreen" | "card";
   titleLevel?: 2 | 3;
   titleAsChild?: boolean;
+  dragRegion?: boolean;
   className?: string;
 }
 
@@ -17,6 +18,7 @@ export function IssueSurfaceHeader({
   variant = "card",
   titleLevel = 3,
   titleAsChild = false,
+  dragRegion = false,
   className,
 }: IssueSurfaceHeaderProps) {
   const titleClassName = "issue-surface-header__title";
@@ -35,6 +37,7 @@ export function IssueSurfaceHeader({
         `issue-surface-header--${variant}`,
         className,
       )}
+      data-tauri-drag-region={dragRegion ? "" : undefined}
     >
       {titleNode}
       {actions ? (

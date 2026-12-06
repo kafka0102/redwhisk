@@ -1549,6 +1549,10 @@ describe("SessionWorkspaceTabs subagentTabs", () => {
     ).toBeNull();
     expect(screen.queryByTestId("custom-right-action")).toBeNull();
     expect(
+      container.querySelector(".session-workspace-tabs__topbar"),
+    ).toBeNull();
+    expect(container.querySelector("[data-tauri-drag-region]")).toBeNull();
+    expect(
       within(screen.getByRole("tablist")).getByRole("button", {
         name: "切换到终端",
       }),
@@ -1581,6 +1585,9 @@ describe("SessionWorkspaceTabs subagentTabs", () => {
     expect(
       container.querySelector(".session-workspace-tabs--single-row"),
     ).not.toBeNull();
+    const topbar = container.querySelector(".session-workspace-tabs__topbar");
+    expect(topbar).not.toBeNull();
+    expect(topbar).toHaveAttribute("data-tauri-drag-region");
     const rightActionSlot = container.querySelector(
       ".session-workspace-tabs__right-actions",
     ) as HTMLElement;

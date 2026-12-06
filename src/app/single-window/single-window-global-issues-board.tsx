@@ -31,6 +31,7 @@ import {
 } from "../../features/issues/issue-mirror-commands";
 import { toBoardRecord } from "../../features/issues/issue-mirror-fields";
 import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
+import { IssueSurfaceHeader } from "../../features/issues/issue-surface-header";
 import { IssuesKanban } from "../../features/issues/issues-kanban";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
@@ -242,11 +243,12 @@ export function SingleWindowGlobalIssuesBoard({
       className="sw-global-issues-shell"
       aria-label={t("singleWindow.globalIssuesBoardAriaLabel")}
     >
-      <header className="issue-surface-header issue-surface-header--activity">
-        <h2 className="issue-surface-header__title">
-          {t("singleWindow.globalIssuesTitle")}
-        </h2>
-        <div className="issue-surface-header__actions">
+      <IssueSurfaceHeader
+        title={t("singleWindow.globalIssuesTitle")}
+        titleLevel={2}
+        variant="activity"
+        dragRegion
+        actions={
           <SingleWindowProjectPickerPopover
             projects={projects}
             align="end"
@@ -260,8 +262,8 @@ export function SingleWindowGlobalIssuesBoard({
             onSelectProject={onCreateIssueInProject}
             onRequestAddProject={onRequestAddProject}
           />
-        </div>
-      </header>
+        }
+      />
 
       <div className="sw-global-issues-body">
         <IssuesKanban

@@ -229,7 +229,7 @@ export function SessionWorkspaceTabs({
       }
     >
       {singleRowTopbar ? (
-        <div className="session-workspace-tabs__topbar">
+        <div className="session-workspace-tabs__topbar" data-tauri-drag-region>
           {tabListNode}
           <div className="session-workspace-tabs__right-actions">
             {displayModeSwitchNode}

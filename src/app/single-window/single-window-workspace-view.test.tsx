@@ -507,4 +507,23 @@ describe("SingleWindowWorkspaceView and SingleWindowTerminalsHost", () => {
     });
     expect(terminalMountRecorder.unmountsByProjectId.get(1)).toBe(1);
   });
+
+  it("工作区顶栏 .sw-workspace-bar 具备 data-tauri-drag-region", () => {
+    const { container } = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowWorkspaceView
+          projects={PROJECTS}
+          anchoredProject={PROJECTS[0]}
+          workspaceTab="code"
+          onAnchorProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+          onWorkspaceTabChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const bar = container.querySelector(".sw-workspace-bar");
+    expect(bar).not.toBeNull();
+    expect(bar).toHaveAttribute("data-tauri-drag-region");
+  });
 });

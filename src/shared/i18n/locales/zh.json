@@ -1747,6 +1747,8 @@
     "noMatchingProjects": "无匹配项目",
     "noProjectsAvailable": "暂无可用项目",
     "newSessionButton": "新建 Session",
+    "collapseSidebarButton": "收起侧边栏",
+    "expandSidebarButton": "展开侧边栏",
     "newSessionProjectListAriaLabel": "选择新建会话的项目",
     "statusTabsAriaLabel": "会话状态筛选",
     "sessionListAriaLabel": "会话列表",

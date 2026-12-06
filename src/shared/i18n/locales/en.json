@@ -1747,6 +1747,8 @@
     "noMatchingProjects": "No matching projects",
     "noProjectsAvailable": "No projects available",
     "newSessionButton": "New session",
+    "collapseSidebarButton": "Collapse sidebar",
+    "expandSidebarButton": "Expand sidebar",
     "newSessionProjectListAriaLabel": "Choose a project for the new session",
     "statusTabsAriaLabel": "Filter sessions by status",
     "sessionListAriaLabel": "Session list",

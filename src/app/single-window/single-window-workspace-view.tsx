@@ -137,7 +137,7 @@ export function SingleWindowWorkspaceView({
       }`}
       aria-label={t("singleWindow.navWorkspace")}
     >
-      <header className="sw-workspace-bar">
+      <header className="sw-workspace-bar" data-tauri-drag-region>
         <Select
           items={projects.map((project) => ({
             value: String(project.id),

@@ -435,4 +435,62 @@ describe("SingleWindowSidebar", () => {
       screen.queryByRole("menuitem", { name: "修改会话标题" }),
     ).not.toBeInTheDocument();
   });
+
+  it("顶部融合窗口条 .sw-sidebar-chrome 具 data-tauri-drag-region 且位于 .sw-sidebar-head 之前；onToggleCollapse 与 isCollapsed 默认/显式分支隔离", async () => {
+    const user = userEvent.setup();
+    const onToggleCollapse = vi.fn();
+    const { container, props, rerender } = renderSidebar();
+
+    const chrome = container.querySelector(".sw-sidebar-chrome");
+    const head = container.querySelector(".sw-sidebar-head");
+    expect(chrome).not.toBeNull();
+    expect(chrome).toHaveAttribute("data-tauri-drag-region");
+    expect(head).not.toBeNull();
+    expect(
+      Boolean(
+        chrome &&
+        head &&
+        chrome.compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+
+    // 默认省略 onToggleCollapse：不渲染收起按钮
+    expect(
+      screen.queryByRole("button", { name: "收起侧边栏" }),
+    ).not.toBeInTheDocument();
+
+    // 默认省略 isCollapsed（false）：容器不隐藏，分隔条可见
+    const sidebarContainer = container.querySelector(".sw-sidebar-container");
+    expect(sidebarContainer).not.toHaveAttribute("hidden");
+    expect(sidebarContainer).not.toHaveClass("sw-sidebar-container--collapsed");
+    expect(
+      screen.getByRole("separator", { name: "调整侧边栏宽度" }),
+    ).toBeInTheDocument();
+
+    // 传入 onToggleCollapse：渲染收起按钮，点击触发回调
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar {...props} onToggleCollapse={onToggleCollapse} />
+      </I18nProvider>,
+    );
+    const collapseBtn = screen.getByRole("button", { name: "收起侧边栏" });
+    await user.click(collapseBtn);
+    expect(onToggleCollapse).toHaveBeenCalledTimes(1);
+
+    // 传入 isCollapsed={true}：隐藏侧栏容器与分隔条
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          isCollapsed={true}
+          onToggleCollapse={onToggleCollapse}
+        />
+      </I18nProvider>,
+    );
+    expect(sidebarContainer).toHaveAttribute("hidden");
+    expect(sidebarContainer).toHaveClass("sw-sidebar-container--collapsed");
+    expect(
+      screen.queryByRole("separator", { name: "调整侧边栏宽度" }),
+    ).not.toBeInTheDocument();
+  });
 });

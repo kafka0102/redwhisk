@@ -25,6 +25,27 @@ use tauri::{Emitter, Manager};
 
 const AGENT_SESSION_TERMINAL_OUTPUT_EVENT: &str = "agent-session-terminal-output";
 const AGENT_SESSION_LIST_CHANGED_EVENT: &str = "agent-session-list-changed";
+const MAIN_WINDOW_LABEL: &str = "main";
+
+fn ensure_resizable_window_with<F>(window_label: &str, apply_resizable: F) -> bool
+where
+    F: FnOnce(&str) -> bool,
+{
+    apply_resizable(window_label)
+}
+
+fn ensure_main_window_resizable(app_handle: &tauri::AppHandle) {
+    ensure_resizable_window_with(MAIN_WINDOW_LABEL, |label| {
+        if let Some(window) = app_handle.get_webview_window(label) {
+            if let Err(error) = window.set_resizable(true) {
+                eprintln!("[window] failed to set main window resizable: {error}");
+                return false;
+            }
+            return true;
+        }
+        false
+    });
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +88,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::new(LocalDataService::new()))
         .setup(|app| {
+            ensure_main_window_resizable(app.handle());
             let data_dir = redwhisk_data_dir(app.handle())?;
             // 先初始化全局 Logger，后续启动流程即可记录关键操作与错误日志。
             Logger::init(data_dir.clone());
@@ -363,4 +385,86 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ensure_resizable_window_with, MAIN_WINDOW_LABEL};
+
+    #[test]
+    fn tauri_conf_main_window_is_resizable_with_expected_bounds() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tauri.conf.json"
+        )))
+        .expect("parse tauri.conf.json");
+
+        let main_window = conf
+            .get("app")
+            .and_then(|app| app.get("windows"))
+            .and_then(|windows| windows.as_array())
+            .and_then(|windows| windows.first())
+            .expect("app.windows[0]");
+
+        assert_eq!(
+            main_window.get("resizable").and_then(|v| v.as_bool()),
+            Some(true)
+        );
+        assert_eq!(
+            main_window.get("decorations").and_then(|v| v.as_bool()),
+            Some(true)
+        );
+        assert_eq!(
+            main_window.get("width").and_then(|v| v.as_u64()),
+            Some(1200)
+        );
+        assert_eq!(
+            main_window.get("height").and_then(|v| v.as_u64()),
+            Some(780)
+        );
+        assert_eq!(
+            main_window.get("minWidth").and_then(|v| v.as_u64()),
+            Some(840)
+        );
+        assert_eq!(
+            main_window.get("minHeight").and_then(|v| v.as_u64()),
+            Some(560)
+        );
+        assert_eq!(
+            main_window.get("titleBarStyle").and_then(|v| v.as_str()),
+            Some("Overlay")
+        );
+        assert_eq!(
+            main_window.get("hiddenTitle").and_then(|v| v.as_bool()),
+            Some(true)
+        );
+        assert_eq!(
+            main_window
+                .get("trafficLightPosition")
+                .and_then(|pos| pos.get("x"))
+                .and_then(|v| v.as_u64()),
+            Some(16)
+        );
+        assert_eq!(
+            main_window
+                .get("trafficLightPosition")
+                .and_then(|pos| pos.get("y"))
+                .and_then(|v| v.as_u64()),
+            Some(22)
+        );
+    }
+
+    #[test]
+    fn ensure_resizable_window_with_targets_main_label_and_propagates_outcome() {
+        let mut observed_label = String::new();
+        let applied = ensure_resizable_window_with(MAIN_WINDOW_LABEL, |label| {
+            observed_label = label.to_string();
+            true
+        });
+        assert!(applied);
+        assert_eq!(observed_label, "main");
+
+        let missing = ensure_resizable_window_with(MAIN_WINDOW_LABEL, |_| false);
+        assert!(!missing);
+    }
 }

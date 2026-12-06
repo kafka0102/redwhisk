@@ -643,4 +643,44 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     unmount();
     expect(tauriEventMocks.unlisten).toHaveBeenCalled();
   });
+
+  it("全局 Issues 看板顶栏与单项目下钻条 .sw-issues-drill-bar 均具备 data-tauri-drag-region", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listIssues).mockResolvedValue({
+      issues: [
+        makeIssue({
+          id: 301,
+          projectId: 2,
+          title: "Beta 拖拽验证任务",
+          status: "running",
+        }),
+      ],
+      statusTotals: { backlog: 0, running: 1, review: 0, completed: 0 },
+    });
+
+    const { container } = renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 拖拽验证任务")).toBeInTheDocument();
+    });
+    const globalHeader = container.querySelector(
+      ".sw-global-issues-shell > .issue-surface-header",
+    );
+    expect(globalHeader).not.toBeNull();
+    expect(globalHeader).toHaveAttribute("data-tauri-drag-region");
+
+    await user.click(screen.getByRole("button", { name: /Beta 拖拽验证任务/ }));
+    await waitFor(() => {
+      expect(container.querySelector(".sw-issues-drill-bar")).not.toBeNull();
+    });
+    expect(container.querySelector(".sw-issues-drill-bar")).toHaveAttribute(
+      "data-tauri-drag-region",
+    );
+  });
 });

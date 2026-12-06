@@ -17,6 +17,19 @@
   min-height: 0;
 }
 
+.sw-sidebar-container--collapsed {
+  display: none;
+}
+
+.sw-sidebar-chrome {
+  height: 36px;
+  padding: 0 8px 0 78px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
 .sw-sidebar {
   width: var(--sw-sidebar-width, 260px);
   flex-shrink: 0;
@@ -45,8 +58,8 @@
 }
 
 .sw-sidebar-head {
-  height: 40px;
-  padding: 0 10px 0 12px;
+  height: 32px;
+  padding: 0 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -487,6 +500,7 @@
 }
 
 .sw-main {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -494,6 +508,55 @@
   flex-direction: column;
   background: var(--color-surface);
   overflow: hidden;
+}
+
+.sw-collapsed-expand-anchor {
+  position: absolute;
+  top: 0;
+  left: 78px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  z-index: 20;
+  -webkit-app-region: no-drag;
+}
+
+.sw-workbench--sidebar-collapsed .sw-workspace-bar,
+.sw-workbench--sidebar-collapsed .single-window-draft__topbar,
+.sw-workbench--sidebar-collapsed .session-workspace-tabs__topbar,
+.sw-workbench--sidebar-collapsed .issue-surface-header,
+.sw-workbench--sidebar-collapsed .sw-issues-drill-bar {
+  padding-left: 112px;
+}
+
+.sw-workbench--sidebar-collapsed .settings-menu {
+  padding-top: 44px;
+}
+
+.sw-workbench--sidebar-collapsed .sw-anchor-guide {
+  padding-top: 48px;
+}
+
+.sw-sidebar-chrome button,
+.sw-sidebar-chrome a,
+.sw-sidebar-chrome input,
+.sw-sidebar-chrome select,
+.sw-workspace-bar button,
+.sw-workspace-bar [role="combobox"],
+.sw-workspace-bar .sw-workspace-segmented,
+.sw-issues-drill-bar button,
+.single-window-draft__topbar button,
+.single-window-draft__topbar [role="combobox"],
+.single-window-draft__topbar .single-window-draft__segmented,
+.session-workspace-tabs__topbar .session-workspace-tabs__list,
+.session-workspace-tabs__topbar .session-workspace-tabs__right-actions,
+.session-workspace-tabs__topbar button,
+.issue-surface-header[data-tauri-drag-region] .issue-surface-header__actions,
+.issue-surface-header[data-tauri-drag-region] button,
+.issue-surface-header[data-tauri-drag-region] input,
+.issue-surface-header[data-tauri-drag-region] [role="combobox"],
+.issue-surface-header[data-tauri-drag-region] [role="tab"] {
+  -webkit-app-region: no-drag;
 }
 
 .sw-notice-bar {
