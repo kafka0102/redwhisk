@@ -36,7 +36,7 @@ if printf "%s\n" "$staged" | grep -Eq "^(src/.*\.(ts|tsx)|eslint\.config\.js|esl
   pnpm lint
   pnpm typecheck
 fi
-if printf "%s\n" "$staged" | grep -Eq "^src/shared/styles/.*\.css$"; then
+if printf "%s\n" "$staged" | grep -Eq "^(src/shared/styles/|src/app/single-window/).*\.css$"; then
   css_contract_tests=()
   while IFS= read -r test_file; do
     [[ -n "$test_file" ]] && css_contract_tests+=("$test_file")

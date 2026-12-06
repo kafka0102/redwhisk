@@ -16,7 +16,7 @@
 
 ### Issue tracker
 
-开发技能（`to-tickets` / `triage` / `to-spec` / `qa` / `wayfinder`）使用的 ticket 以本地 markdown 形式记录在仓库 `.scratch/` 下，不使用 GitHub。详见 `docs/agents/issue-tracker.md`。linked worktree 先读本工作区 `.scratch/`，不存在时再按该文档「Worktree」节去主仓读同一相对路径，不要全盘搜索。
+开发技能（`to-tickets` / `triage` / `to-spec` / `qa` / `wayfinder`）使用的 ticket 以本地 markdown 形式记录在仓库 `.scratch/` 下，不使用 GitHub；交互原型统一落盘至 `.scratch/<slug>/prototype.html`，不在回复正文粘贴整页 HTML 源码。详见 `docs/agents/issue-tracker.md`。linked worktree 先读本工作区 `.scratch/`，不存在时再按该文档「Worktree」节去主仓读同一相对路径，不要全盘搜索。
 
 > 此处的「ticket」与产品业务 Issue（`src/features/issues`，存 SQLite、由应用 UI 管理）是两个无关概念，禁止混用；详见 `docs/agents/issue-tracker.md` 顶部的「范围声明」。
 
@@ -49,8 +49,9 @@
 ```
 src/
   app/                                          应用入口、Activity 路由、Workbench shell
+    single-window/                              单窗口工作台壳层、侧栏、会话行与顶栏样式
   features/{project,issues,agents,settings,changes,code,terminals,app-update}/  按 surface 组织的业务模块
-  shared/{commands,i18n,styles,layout,paths,tauri-event,workspace,audio}/  跨 feature 复用：command client、i18n、token、渲染件
+  shared/{commands,i18n,styles,layout,paths,tauri-event,workspace,audio}/  跨 feature 复用：command client、i18n、token、渲染件（`shared/layout/sidebar-width.ts` 为统一侧栏默认宽度事实源）
   components/ui/                                基础 UI primitive（shadcn）
   lib/                                          与领域无关的纯工具
 src-tauri/src/
@@ -84,9 +85,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 ## 5. 质量门禁（任务完成判定，缺一不可）
 
-前端改动跑 `bash scripts/check-frontend-gates.sh`；选项（`--static-only`、`--with-build`、`--with-browser`、`--from <ref>`）、执行顺序与豁免以脚本 `--help` 为准。`--static-only` 仅用于实现期静态快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**。过滤名没命中任何用例时，vitest 和 `cargo test` 都退出 0，那不是红。
-
-`src/features/issues/issues-activity.test.tsx` 里导航之后的同步 `getByRole`，在过滤运行下会因同文件时序失败。这种失败先用无 `-t` 的 `pnpm test` 复核，复核不过才算红。细则见 `docs/testing/strategy.md`。
+前端改动跑 `bash scripts/check-frontend-gates.sh`；选项（`--static-only`、`--with-build`、`--with-browser`、`--from <ref>`）、执行顺序与豁免以脚本 `--help` 为准。`--static-only` 仅用于实现期静态快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**。过滤运行的零命中行为及 `issues-activity.test.tsx` 过滤时序处理见 `docs/testing/strategy.md`。
 
 `pnpm lint` 同时检查跨 feature import：新增的 `src/features/<A>` → `src/features/<B>` 依赖会失败，存量依赖由 `scripts/frontend-feature-boundary-allowlist.txt` 作为棘轮管理。
 

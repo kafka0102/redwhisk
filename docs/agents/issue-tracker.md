@@ -25,6 +25,7 @@
 - triage 状态记录在文件顶部附近的 `Status:` 行（角色字符串见 `triage-labels.md`）
 - 评论与对话历史追加到文件底部 `## Comments` 标题下
 - `.gitignore` 忽略整个 `.scratch/`。spec 与 ticket 只留在本机工作区，Status 以工作区文件为准
+- 交互原型统一落盘到 `.scratch/<feature-slug>/prototype.html` 并给出可点击路径（由浏览器打开或消息流按路径预览），不在回复正文粘贴整页 HTML 源码
 - 提交时不要 `git add -f .scratch`
 
 ## Worktree
