@@ -92,3 +92,148 @@ export function clearSessionTerminalPanelsStoreForTest(): void {
     scheduleNotify();
   }
 }
+
+function updatePanelWithRemainingTerminals(
+  panelState: SessionInlineTerminalPanelState,
+  remainingTerminals: SessionInlineTerminalPanelState["terminals"],
+  removedSet: ReadonlySet<number>,
+): SessionInlineTerminalPanelState | null {
+  if (remainingTerminals.length === 0) {
+    return null;
+  }
+
+  const activeTerminalSessionId =
+    panelState.activeTerminalSessionId !== null &&
+    removedSet.has(panelState.activeTerminalSessionId)
+      ? remainingTerminals[0].terminalSessionId
+      : panelState.activeTerminalSessionId;
+
+  return {
+    ...panelState,
+    activeTerminalSessionId,
+    closingTerminalSessionIds: panelState.closingTerminalSessionIds.filter(
+      (id) => !removedSet.has(id),
+    ),
+    terminals: remainingTerminals,
+  };
+}
+
+/** 移除指定 session 的普通 shell 终端，保留 `original_session` tab；返回被移除终端 ID。 */
+export function clearShellTerminalsForSession(sessionId: number): number[] {
+  let removedIds: number[] = [];
+
+  setSessionTerminalPanelsState((prev) => {
+    const panelState = prev[sessionId];
+    if (!panelState) {
+      return prev;
+    }
+
+    const removed = panelState.terminals.filter(
+      (terminal) => terminal.kind !== "original_session",
+    );
+    if (removed.length === 0) {
+      return prev;
+    }
+
+    removedIds = removed.map((terminal) => terminal.terminalSessionId);
+    const removedSet = new Set(removedIds);
+    const remainingTerminals = panelState.terminals.filter(
+      (terminal) => terminal.kind === "original_session",
+    );
+    const nextPanel = updatePanelWithRemainingTerminals(
+      panelState,
+      remainingTerminals,
+      removedSet,
+    );
+
+    if (nextPanel === null) {
+      const { [sessionId]: _removed, ...rest } = prev;
+      return rest;
+    }
+    return {
+      ...prev,
+      [sessionId]: nextPanel,
+    };
+  });
+
+  return removedIds;
+}
+
+/** 移除指定 session 名下全部终端（含 `original_session`），用于 session 被删除后清理。 */
+export function clearAllTerminalsForSession(sessionId: number): number[] {
+  let removedIds: number[] = [];
+
+  setSessionTerminalPanelsState((prev) => {
+    const panelState = prev[sessionId];
+    if (!panelState) {
+      return prev;
+    }
+    removedIds = panelState.terminals.map(
+      (terminal) => terminal.terminalSessionId,
+    );
+    const { [sessionId]: _removed, ...rest } = prev;
+    return rest;
+  });
+
+  return removedIds;
+}
+
+export interface PruneInactiveSessionTerminalsParams {
+  activeTerminalSessionIds: ReadonlySet<number>;
+  candidateTerminalSessionIds: ReadonlySet<number>;
+}
+
+/**
+ * 仅裁剪「请求发出前已存在（在 candidateTerminalSessionIds 中）且后端实态未存活」
+ * 的普通 shell 终端，避免误伤并发新建或 `original_session` tab。
+ */
+export function pruneInactiveSessionTerminals({
+  activeTerminalSessionIds,
+  candidateTerminalSessionIds,
+}: PruneInactiveSessionTerminalsParams): number[] {
+  if (candidateTerminalSessionIds.size === 0) {
+    return [];
+  }
+
+  const removedIds: number[] = [];
+
+  setSessionTerminalPanelsState((prev) => {
+    let changed = false;
+    const nextState: SessionTerminalPanelsState = {};
+
+    for (const [sessionIdKey, panelState] of Object.entries(prev)) {
+      const sessionId = Number(sessionIdKey);
+      const removedInPanel: number[] = [];
+      const remainingTerminals = panelState.terminals.filter((terminal) => {
+        const shouldPrune =
+          terminal.kind !== "original_session" &&
+          candidateTerminalSessionIds.has(terminal.terminalSessionId) &&
+          !activeTerminalSessionIds.has(terminal.terminalSessionId);
+        if (shouldPrune) {
+          removedInPanel.push(terminal.terminalSessionId);
+        }
+        return !shouldPrune;
+      });
+
+      if (removedInPanel.length === 0) {
+        nextState[sessionId] = panelState;
+        continue;
+      }
+
+      changed = true;
+      removedIds.push(...removedInPanel);
+      const nextPanel = updatePanelWithRemainingTerminals(
+        panelState,
+        remainingTerminals,
+        new Set(removedInPanel),
+      );
+      if (nextPanel !== null) {
+        nextState[sessionId] = nextPanel;
+      }
+    }
+
+    return changed ? nextState : prev;
+  });
+
+  return removedIds;
+}

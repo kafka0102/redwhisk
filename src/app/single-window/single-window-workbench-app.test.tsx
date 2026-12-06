@@ -4,7 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   listAgentSessions,
@@ -12,6 +12,12 @@ import {
   type AgentSessionListItem,
 } from "../../features/agents/agent-session-commands";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
+import { createDefaultSessionInlineTerminalPanelState } from "../../features/agents/session-workspace/session-inline-terminal-panel-state";
+import {
+  clearSessionTerminalPanelsStoreForTest,
+  getSessionTerminalPanelsState,
+  setSessionTerminalPanelsState,
+} from "../../features/agents/session-workspace/session-terminal-panels-store";
 import { OPEN_AGENT_SESSION_EVENT } from "../../features/agents/session-notifications/session-monitor-commands";
 import {
   listProjectChangeRequests,
@@ -290,6 +296,7 @@ function emitTauriEvent(eventName: string, payload: unknown) {
 
 describe("SingleWindowWorkbenchApp", () => {
   beforeEach(() => {
+    clearSessionTerminalPanelsStoreForTest();
     tauriEventMocks.listeners.length = 0;
     tauriEventMocks.unlisten.mockReset();
     childPropsCapture.unifiedSettingsProps = null;
@@ -1118,5 +1125,110 @@ describe("SingleWindowWorkbenchApp", () => {
       "sw-workbench--window-fullscreen",
     );
     windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
+  });
+
+  afterEach(() => {
+    clearSessionTerminalPanelsStoreForTest();
+  });
+
+  it("agent-session-list-changed 带来 session 关闭/完成迁移或删除时清理其 store 终端状态", async () => {
+    const runningLinked = makeAgentSession({
+      sessionId: 202,
+      projectId: 2,
+      projectName: "acme-api",
+      issueId: 18,
+      issueTitle: "评审 API 变更",
+      issueStatus: "review",
+      status: "running",
+    });
+    const standalone = makeStandaloneSession({
+      sessionId: 101,
+      projectId: 1,
+      projectName: "redwhisk",
+      title: "单窗口运行会话",
+    });
+    listAgentSessionsMock.mockResolvedValueOnce({
+      sessions: [standalone, runningLinked],
+    });
+
+    setSessionTerminalPanelsState(() => ({
+      101: {
+        ...createDefaultSessionInlineTerminalPanelState(),
+        activeTerminalSessionId: -11,
+        terminals: [
+          {
+            terminalSessionId: -11,
+            name: "shell-101",
+            workingDir: "/tmp/redwhisk",
+            launchCommand: "/bin/zsh",
+          },
+          {
+            terminalSessionId: -12,
+            name: "Codex · 原始会话",
+            workingDir: "/tmp/redwhisk",
+            launchCommand: "codex resume c1",
+            kind: "original_session",
+          },
+        ],
+      },
+      202: {
+        ...createDefaultSessionInlineTerminalPanelState(),
+        activeTerminalSessionId: -21,
+        terminals: [
+          {
+            terminalSessionId: -21,
+            name: "shell-202",
+            workingDir: "/tmp/acme-api",
+            launchCommand: "/bin/zsh",
+          },
+          {
+            terminalSessionId: -22,
+            name: "Claude · 原始会话",
+            workingDir: "/tmp/acme-api",
+            launchCommand: "claude --resume c2",
+            kind: "original_session",
+          },
+        ],
+      },
+    }));
+
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    // 1. session 202 变为 closed / completed -> 清 shell-202，保留 original_session；
+    //    session 101 从全量列表消失（删除）-> 清理全部终端（含 original_session）
+    listAgentSessionsMock.mockResolvedValueOnce({
+      sessions: [
+        {
+          ...runningLinked,
+          status: "closed",
+          issueStatus: "completed",
+        },
+      ],
+    });
+
+    await act(async () => {
+      emitTauriEvent(AGENT_SESSION_LIST_CHANGED_EVENT, {
+        projectId: 2,
+        sessionId: 202,
+        reason: "session_closed",
+      });
+    });
+
+    await waitFor(() => {
+      expect(getSessionTerminalPanelsState()[101]).toBeUndefined();
+      expect(getSessionTerminalPanelsState()[202]).toMatchObject({
+        activeTerminalSessionId: -22,
+        terminals: [
+          {
+            terminalSessionId: -22,
+            kind: "original_session",
+          },
+        ],
+      });
+    });
   });
 });

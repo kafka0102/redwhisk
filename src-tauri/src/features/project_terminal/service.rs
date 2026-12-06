@@ -134,6 +134,7 @@ impl<'connection> ProjectTerminalService<'connection> {
                     ProjectTerminalSession {
                         project_id: project.id,
                         config_id: config.id,
+                        agent_session_id: None,
                         name: terminal_name.clone(),
                         log_path: log_path.to_string_lossy().to_string(),
                         is_active: true,
@@ -186,7 +187,13 @@ impl<'connection> ProjectTerminalService<'connection> {
             terminals.push(project_terminal_summary(config, session, pty_sessions));
         }
 
-        Ok(ListProjectTerminalsResult { terminals })
+        let active_temporary_session_ids =
+            registry.active_temporary_session_ids(input.project_id, pty_sessions)?;
+
+        Ok(ListProjectTerminalsResult {
+            terminals,
+            active_temporary_session_ids: Some(active_temporary_session_ids),
+        })
     }
 
     pub fn create_temporary_terminal_for_agent_session(
@@ -232,6 +239,7 @@ impl<'connection> ProjectTerminalService<'connection> {
         Self::spawn_temporary_terminal_command(
             data_dir.as_ref(),
             project.id,
+            Some(input.agent_session_id),
             terminal_name,
             agent_session.working_dir,
             shell_command.clone(),
@@ -969,6 +977,7 @@ impl<'connection> ProjectTerminalService<'connection> {
             ProjectTerminalSession {
                 project_id: config.project_id,
                 config_id: config.id,
+                agent_session_id: None,
                 name: config.name.clone(),
                 log_path: log_path.to_string_lossy().to_string(),
                 is_active: true,

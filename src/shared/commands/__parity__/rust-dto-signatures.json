@@ -1142,6 +1142,7 @@
     },
     "ListProjectTerminalsResult": {
       "fields": {
+        "activeTemporarySessionIds": "optional",
         "terminals": "required"
       }
     },

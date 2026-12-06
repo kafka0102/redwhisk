@@ -7,6 +7,7 @@ use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::agent_session_standalone_repository::AgentSessionStandaloneRepository;
 use crate::db::event_repository::EventRepository;
+use crate::features::project_terminal::{ProjectTerminalRegistry, ProjectTerminalService};
 use crate::git::worktree::{cleanup_worktree, prune_and_delete_branch_if_exists};
 use crate::types::agent_session::{
     DeleteAgentSessionInput, DeleteAgentSessionResult, WorkspaceMode, WorktreeOwner,
@@ -23,6 +24,16 @@ impl AgentSessionService<'_> {
         input: DeleteAgentSessionInput,
         pty_sessions: Option<&PtySessionManager>,
         agent_registry: Option<&AgentSessionRegistry>,
+    ) -> Result<DeleteAgentSessionResult, CommandError> {
+        self.delete_standalone_session_with_all_runtimes(input, pty_sessions, agent_registry, None)
+    }
+
+    pub fn delete_standalone_session_with_all_runtimes(
+        &self,
+        input: DeleteAgentSessionInput,
+        pty_sessions: Option<&PtySessionManager>,
+        agent_registry: Option<&AgentSessionRegistry>,
+        project_terminals: Option<&ProjectTerminalRegistry>,
     ) -> Result<DeleteAgentSessionResult, CommandError> {
         let session = self.find_project_session(input.project_id, input.session_id)?;
         if session.issue_id.is_some() {
@@ -60,6 +71,13 @@ impl AgentSessionService<'_> {
         if let Some(pty) = pty_sessions {
             if pty.contains(input.session_id) {
                 let _ = pty.kill_and_wait(input.session_id);
+            }
+            if let Some(terminals) = project_terminals {
+                ProjectTerminalService::close_temporary_terminals_for_agent_session(
+                    terminals,
+                    pty,
+                    input.session_id,
+                );
             }
         }
         if let Some(registry) = agent_registry {

@@ -158,6 +158,7 @@ export function SingleWindowSessionsPane({
     openOriginalSessionTab,
     handleCreateBrowserTabForSession,
     handleCloseWorkspaceTab,
+    clearShellTerminalsForSession,
     clearToolTabsForSession,
   } = useSessionToolTabs({
     projectId: activeProjectId,
@@ -253,6 +254,7 @@ export function SingleWindowSessionsPane({
     closedSessionIdsRef,
     resolveProjectIdForSession,
     useRefreshSessionsOnAttention: true,
+    onSessionCompleted: clearShellTerminalsForSession,
   });
 
   const singleWindowTransitionButtonLabel =

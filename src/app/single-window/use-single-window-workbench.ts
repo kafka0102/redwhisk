@@ -17,6 +17,10 @@ import {
   AGENT_SESSION_LIST_CHANGED_EVENT,
   type AgentSessionListChangedEvent,
 } from "../../features/agents/agent-session-events";
+import {
+  clearAllTerminalsForSession,
+  clearShellTerminalsForSession,
+} from "../../features/agents/session-workspace/session-terminal-panels-store";
 import { createSessionListRefreshScheduler } from "../../features/agents/session-list-refresh-scheduler";
 import {
   OPEN_AGENT_SESSION_EVENT,
@@ -88,6 +92,9 @@ export function useSingleWindowWorkbench() {
   const [noticeError, setNoticeError] = useState<string | null>(null);
 
   const allSessionsRef = useRef(allSessions);
+  const prevSessionsByIdRef = useRef<Map<number, AgentSessionListItem>>(
+    new Map(),
+  );
   const projectScopeRef = useRef(projectScope);
   const tRef = useRef(t);
 
@@ -96,6 +103,29 @@ export function useSingleWindowWorkbench() {
     projectScopeRef.current = projectScope;
     tRef.current = t;
   }, [allSessions, projectScope, t]);
+
+  useEffect(() => {
+    const prevById = prevSessionsByIdRef.current;
+    const nextById = new Map<number, AgentSessionListItem>();
+    for (const session of allSessions) {
+      nextById.set(session.sessionId, session);
+      const prev = prevById.get(session.sessionId);
+      const wasClosedOrCompleted = prev
+        ? prev.status === "closed" || prev.issueStatus === "completed"
+        : false;
+      const isClosedOrCompleted =
+        session.status === "closed" || session.issueStatus === "completed";
+      if (prev && !wasClosedOrCompleted && isClosedOrCompleted) {
+        clearShellTerminalsForSession(session.sessionId);
+      }
+    }
+    for (const prevSessionId of prevById.keys()) {
+      if (!nextById.has(prevSessionId)) {
+        clearAllTerminalsForSession(prevSessionId);
+      }
+    }
+    prevSessionsByIdRef.current = nextById;
+  }, [allSessions]);
 
   const refreshSessions = useCallback(async () => {
     const response = await listAgentSessions(null);

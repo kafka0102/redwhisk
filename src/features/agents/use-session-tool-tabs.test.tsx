@@ -454,4 +454,80 @@ describe("useSessionToolTabs openOriginalSessionTab", () => {
       sessionId: -41,
     });
   });
+
+  it("clearShellTerminalsForSession clears shell tabs, preserves original_session, and switches active terminal tab back to session", async () => {
+    const workspaceCache = createFakeWorkspaceCache();
+    createTemporaryProjectTerminalMock.mockResolvedValueOnce({
+      sessionId: -51,
+      name: "shell-51",
+      workingDir: "/tmp/repo",
+      launchCommand: "/bin/zsh",
+    });
+    openOriginalAgentSessionMock.mockResolvedValueOnce({
+      terminalSessionId: -52,
+      name: "Codex",
+      workingDir: "/tmp/repo",
+      launchCommand: "codex resume t-52",
+      usedFallbackDir: false,
+    });
+
+    const { result } = renderHook(
+      () => {
+        const { messages, t } = useI18n();
+        return useSessionToolTabs({
+          projectId: 1,
+          messages,
+          t,
+          workspaceCache,
+        });
+      },
+      {
+        wrapper: ({ children }) => (
+          <I18nProvider fixedLocale="zh">{children}</I18nProvider>
+        ),
+      },
+    );
+
+    const session = makeAgentSession({
+      sessionId: 12,
+      issueStatus: "completed",
+      agentType: "codex",
+      providerSessionId: "t-52",
+    });
+
+    // 先开 shell 终端，当前 activeWorkspaceTab 为 terminal:-51
+    await act(async () => {
+      result.current.handleOpenTerminalPanelForSession(12);
+      await Promise.resolve();
+    });
+    expect(workspaceCache.getWorkspaceTabState(12).activeWorkspaceTab).toBe(
+      "terminal:-51",
+    );
+
+    // 清理 shell 终端 -> 从 panel 中移除，activeWorkspaceTab 回退到 session
+    act(() => {
+      result.current.clearShellTerminalsForSession(12);
+    });
+    expect(result.current.terminalPanelStateBySessionId[12]).toBeUndefined();
+    expect(workspaceCache.getWorkspaceTabState(12).activeWorkspaceTab).toBe(
+      "session",
+    );
+
+    // 仅存在 original_session 时调用 clearShellTerminalsForSession 保持不变且不切换 tab
+    await act(async () => {
+      await result.current.openOriginalSessionTab(session);
+    });
+    expect(workspaceCache.getWorkspaceTabState(12).activeWorkspaceTab).toBe(
+      "terminal:-52",
+    );
+    act(() => {
+      result.current.clearShellTerminalsForSession(12);
+    });
+    expect(
+      result.current.terminalPanelStateBySessionId[12]?.terminals,
+    ).toHaveLength(1);
+    expect(workspaceCache.getWorkspaceTabState(12).activeWorkspaceTab).toBe(
+      "terminal:-52",
+    );
+  });
 });

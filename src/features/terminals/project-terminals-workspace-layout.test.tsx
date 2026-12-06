@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,8 +12,10 @@ import {
 import {
   createProjectTerminal,
   deleteProjectTerminalConfig,
+  ensureProjectTerminals,
   listProjectTerminals,
   updateProjectTerminalConfig,
+  type ListProjectTerminalsResult,
 } from "./project-terminal-commands";
 
 vi.mock("./project-terminal", () => ({
@@ -45,6 +47,7 @@ vi.mock("./project-terminal-commands", () => ({
 
 const createProjectTerminalMock = vi.mocked(createProjectTerminal);
 const deleteProjectTerminalConfigMock = vi.mocked(deleteProjectTerminalConfig);
+const ensureProjectTerminalsMock = vi.mocked(ensureProjectTerminals);
 const listProjectTerminalsMock = vi.mocked(listProjectTerminals);
 const updateProjectTerminalConfigMock = vi.mocked(updateProjectTerminalConfig);
 
@@ -93,8 +96,28 @@ describe("ProjectTerminalsActivity workspace layout", () => {
   beforeEach(() => {
     createProjectTerminalMock.mockReset();
     deleteProjectTerminalConfigMock.mockReset();
+    ensureProjectTerminalsMock.mockReset();
     listProjectTerminalsMock.mockReset();
     updateProjectTerminalConfigMock.mockReset();
+  });
+
+  it("defaults isVisible to true when omitted so mounted terminal stays active", async () => {
+    listProjectTerminalsMock.mockResolvedValue({
+      terminals: [
+        {
+          configId: 101,
+          sessionId: -1,
+          name: "API",
+          workingDir: "/tmp/redwhisk",
+          launchCommand: "pnpm dev",
+        },
+      ],
+    });
+
+    renderWorkspaceTerminals({ initialSessionTerminals: [] });
+
+    const terminal = await screen.findByTestId("project-terminal:1:-1");
+    expect(terminal).toHaveAttribute("data-active", "true");
   });
 
   it("keeps legacy layout (h2 heading and no dual collapsible sections) when sessionTerminals is omitted", async () => {
@@ -329,5 +352,243 @@ describe("ProjectTerminalsActivity workspace layout", () => {
         "true",
       );
     });
+  });
+
+  it("silently refreshes terminal state on visibility return without ensureProjectTerminals, drops stale in-flight responses on hide/unmount, and falls back when pruned", async () => {
+    listProjectTerminalsMock
+      .mockResolvedValueOnce({
+        terminals: [
+          {
+            configId: 101,
+            sessionId: -1,
+            name: "API",
+            workingDir: "/tmp/redwhisk/api",
+            launchCommand: "pnpm dev",
+          },
+        ],
+        activeTemporarySessionIds: [501],
+      })
+      .mockResolvedValueOnce({
+        terminals: [
+          {
+            configId: 101,
+            sessionId: -1,
+            name: "API",
+            workingDir: "/tmp/redwhisk/api",
+            launchCommand: "pnpm dev",
+          },
+        ],
+        activeTemporarySessionIds: [],
+      });
+
+    const syncedPayloads: Array<{
+      activeTemporarySessionIds: number[];
+      candidateSessionTerminalIds: number[];
+    }> = [];
+
+    function VisibilityHarness() {
+      const [state, setState] = useState(
+        getDefaultProjectTerminalsActivityState,
+      );
+      const [isVisible, setIsVisible] = useState(true);
+      const [sessionTerminals, setSessionTerminals] = useState<
+        ProjectSessionTerminalEntry[]
+      >([
+        {
+          projectId: 1,
+          terminalSessionId: 501,
+          label: "#430 · 终端 1",
+          workingDir: "/tmp/wt-430",
+        },
+      ]);
+
+      return (
+        <I18nProvider initialLocale="zh">
+          <button type="button" onClick={() => setIsVisible((prev) => !prev)}>
+            toggle-visible
+          </button>
+          <ProjectTerminalsActivity
+            isVisible={isVisible}
+            onStateChange={setState}
+            onSyncActiveSessionTerminalIds={(payload) => {
+              syncedPayloads.push(payload);
+              const activeSet = new Set(payload.activeTemporarySessionIds);
+              const candidateSet = new Set(payload.candidateSessionTerminalIds);
+              setSessionTerminals((prev) =>
+                prev.filter(
+                  (entry) =>
+                    !candidateSet.has(entry.terminalSessionId) ||
+                    activeSet.has(entry.terminalSessionId),
+                ),
+              );
+            }}
+            projectId={1}
+            projectName="RedWhisk"
+            projectPath="/tmp/redwhisk"
+            sessionTerminals={sessionTerminals}
+            state={state}
+          />
+        </I18nProvider>
+      );
+    }
+
+    const user = userEvent.setup();
+    render(<VisibilityHarness />);
+
+    await screen.findByTestId("project-terminal:1:-1");
+    await user.click(screen.getByRole("button", { name: "#430 · 终端 1" }));
+    expect(await screen.findByTestId("project-terminal:1:501")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
+
+    // 隐藏时停掉 active，切回时静默刷新且不闪 loading、不调 ensureProjectTerminals
+    await user.click(screen.getByRole("button", { name: "toggle-visible" }));
+    expect(screen.getByTestId("project-terminal:1:501")).toHaveAttribute(
+      "data-active",
+      "false",
+    );
+
+    await user.click(screen.getByRole("button", { name: "toggle-visible" }));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(listProjectTerminalsMock).toHaveBeenCalledTimes(2);
+      expect(
+        screen.queryByTestId("project-terminal:1:501"),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("project-terminal:1:-1")).toHaveAttribute(
+        "data-active",
+        "true",
+      );
+    });
+    expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
+    expect(syncedPayloads).toEqual([
+      {
+        activeTemporarySessionIds: [501],
+        candidateSessionTerminalIds: [501],
+      },
+      {
+        activeTemporarySessionIds: [],
+        candidateSessionTerminalIds: [501],
+      },
+    ]);
+
+    // 请求在途切走隐藏 -> 丢弃旧响应；再次切回可见 -> 重新拉取并交付最新结果
+    let resolveStale!: (value: ListProjectTerminalsResult) => void;
+    const stalePromise = new Promise<ListProjectTerminalsResult>((resolve) => {
+      resolveStale = resolve;
+    });
+    listProjectTerminalsMock
+      .mockReturnValueOnce(stalePromise)
+      .mockResolvedValueOnce({
+        terminals: [
+          {
+            configId: 101,
+            sessionId: -1,
+            name: "API Fresh",
+            workingDir: "/tmp/redwhisk/api",
+            launchCommand: "pnpm dev",
+          },
+        ],
+        activeTemporarySessionIds: [],
+      });
+
+    await user.click(screen.getByRole("button", { name: "toggle-visible" }));
+    await user.click(screen.getByRole("button", { name: "toggle-visible" }));
+    await waitFor(() => {
+      expect(listProjectTerminalsMock).toHaveBeenCalledTimes(3);
+    });
+
+    // 在途期间隐藏
+    await user.click(screen.getByRole("button", { name: "toggle-visible" }));
+    await act(async () => {
+      resolveStale({
+        terminals: [
+          {
+            configId: 101,
+            sessionId: -1,
+            name: "API Stale",
+            workingDir: "/tmp/redwhisk/api",
+            launchCommand: "pnpm dev",
+          },
+        ],
+        activeTemporarySessionIds: [],
+      });
+      await Promise.resolve();
+    });
+    expect(
+      screen.queryByRole("button", { name: "API Stale" }),
+    ).not.toBeInTheDocument();
+    expect(syncedPayloads).toHaveLength(2);
+
+    // 切回可见后重新拉取并交付最新结果
+    await user.click(screen.getByRole("button", { name: "toggle-visible" }));
+    expect(
+      await screen.findByRole("button", { name: "API Fresh" }),
+    ).toBeInTheDocument();
+    expect(listProjectTerminalsMock).toHaveBeenCalledTimes(4);
+    expect(syncedPayloads).toHaveLength(3);
+  });
+
+  it("ignores in-flight refresh response after unmount", async () => {
+    let resolveAfterUnmount!: (value: ListProjectTerminalsResult) => void;
+    const afterUnmountPromise = new Promise<ListProjectTerminalsResult>(
+      (resolve) => {
+        resolveAfterUnmount = resolve;
+      },
+    );
+    const onSync = vi.fn();
+
+    listProjectTerminalsMock
+      .mockResolvedValueOnce({ terminals: [], activeTemporarySessionIds: [] })
+      .mockReturnValueOnce(afterUnmountPromise);
+
+    function UnmountHarness() {
+      const [state, setState] = useState(
+        getDefaultProjectTerminalsActivityState,
+      );
+      const [isVisible, setIsVisible] = useState(true);
+      return (
+        <I18nProvider initialLocale="zh">
+          <button type="button" onClick={() => setIsVisible((prev) => !prev)}>
+            toggle-visible
+          </button>
+          <ProjectTerminalsActivity
+            isVisible={isVisible}
+            onStateChange={setState}
+            onSyncActiveSessionTerminalIds={onSync}
+            projectId={1}
+            projectName="RedWhisk"
+            projectPath="/tmp/redwhisk"
+            sessionTerminals={[]}
+            state={state}
+          />
+        </I18nProvider>
+      );
+    }
+
+    const user = userEvent.setup();
+    const { unmount } = render(<UnmountHarness />);
+    await waitFor(() => {
+      expect(listProjectTerminalsMock).toHaveBeenCalledTimes(1);
+    });
+    expect(onSync).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "toggle-visible" }));
+    await user.click(screen.getByRole("button", { name: "toggle-visible" }));
+    await waitFor(() => {
+      expect(listProjectTerminalsMock).toHaveBeenCalledTimes(2);
+    });
+
+    unmount();
+    await act(async () => {
+      resolveAfterUnmount({
+        terminals: [],
+        activeTemporarySessionIds: [],
+      });
+      await Promise.resolve();
+    });
+    expect(onSync).toHaveBeenCalledTimes(1);
   });
 });

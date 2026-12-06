@@ -47,6 +47,7 @@ interface FlowHookProps {
   refreshSessions: () => Promise<AgentSessionListItem[]>;
   resolveProjectIdForSession?: (sessionId: number) => number | undefined;
   useRefreshSessionsOnAttention?: boolean;
+  onSessionCompleted?: (sessionId: number) => void;
 }
 
 function renderCompletionFlow(initialProps: FlowHookProps) {
@@ -81,6 +82,9 @@ function renderCompletionFlow(initialProps: FlowHookProps) {
               useRefreshSessionsOnAttention:
                 props.useRefreshSessionsOnAttention,
             }
+          : {}),
+        ...(props.onSessionCompleted !== undefined
+          ? { onSessionCompleted: props.onSessionCompleted }
           : {}),
       });
     },
@@ -318,5 +322,67 @@ describe("useAgentSessionCompletionFlow 跨项目路由与 attention 刷新默�
         issueId: 55,
       }),
     );
+  });
+
+  it("handleMarkDone 完成后触发 onSessionCompleted(sessionId)，省略时不报错", async () => {
+    const targetSession = makeAgentSession({
+      sessionId: 303,
+      projectId: 1,
+      issueId: 66,
+      issueNumber: 66,
+      issueTitle: "Done callback",
+      issueStatus: "review",
+      status: "running",
+    });
+    issueCommandMocks.completeIssueFlow.mockResolvedValue({
+      action: "completed",
+      message: "done",
+      issue: {
+        id: 66,
+        status: "completed",
+        updatedAt: 4_000,
+      },
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([]);
+    const onSessionCompleted = vi.fn();
+
+    const withCallback = renderCompletionFlow({
+      projectId: 1,
+      allSessions: [targetSession],
+      selectedSession: targetSession,
+      linkedIssue: {
+        issueId: 66,
+        issueNumber: 66,
+        issueTitle: "Done callback",
+        issueStatus: "review",
+      },
+      setAllSessions: vi.fn(),
+      refreshSessions,
+      onSessionCompleted,
+    });
+
+    await act(async () => {
+      await withCallback.result.current.handleMarkDone();
+    });
+    expect(onSessionCompleted).toHaveBeenCalledTimes(1);
+    expect(onSessionCompleted).toHaveBeenCalledWith(303);
+
+    const withoutCallback = renderCompletionFlow({
+      projectId: 1,
+      allSessions: [targetSession],
+      selectedSession: targetSession,
+      linkedIssue: {
+        issueId: 66,
+        issueNumber: 66,
+        issueTitle: "Done callback",
+        issueStatus: "review",
+      },
+      setAllSessions: vi.fn(),
+      refreshSessions,
+    });
+
+    await act(async () => {
+      await withoutCallback.result.current.handleMarkDone();
+    });
   });
 });

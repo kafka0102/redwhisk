@@ -180,6 +180,7 @@ export function ActivityRouter({
           >
             <ProjectTerminalsActivity
               key={projectId}
+              isVisible={isTerminalsVisible}
               onStateChange={onProjectTerminalsStateChange}
               projectId={projectId}
               projectName={projectName}

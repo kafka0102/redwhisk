@@ -10,9 +10,15 @@ export interface BuildProjectSessionTerminalEntriesParams {
   t?: (key: string, params?: Record<string, unknown>) => string;
 }
 
+export function isSessionEligibleForWorkspaceTerminals(
+  session: Pick<AgentSessionListItem, "status" | "issueStatus">,
+): boolean {
+  return session.status !== "closed" && session.issueStatus !== "completed";
+}
+
 /**
  * 按会话列表与面板终端顺序汇聚指定项目的活跃 Session 终端条目。
- * 排除已标记关闭中或尚无有效 PTY sessionId 的终端项。
+ * 排除已关闭会话、已完成任务、原始会话临时 tab、已标记关闭中或尚无有效 PTY sessionId 的终端项。
  */
 export function buildProjectSessionTerminalEntries({
   projectId,
@@ -22,7 +28,10 @@ export function buildProjectSessionTerminalEntries({
   const entries: ProjectSessionTerminalEntry[] = [];
 
   for (const session of allSessions) {
-    if (session.projectId !== projectId) {
+    if (
+      session.projectId !== projectId ||
+      !isSessionEligibleForWorkspaceTerminals(session)
+    ) {
       continue;
     }
     const panelState = terminalPanelsBySessionId[session.sessionId];
@@ -39,6 +48,7 @@ export function buildProjectSessionTerminalEntries({
     for (const terminal of panelState.terminals) {
       if (
         terminal.terminalSessionId === 0 ||
+        terminal.kind === "original_session" ||
         closingSet.has(terminal.terminalSessionId)
       ) {
         continue;

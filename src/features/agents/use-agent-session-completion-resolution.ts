@@ -54,6 +54,7 @@ interface UseAgentSessionCompletionResolutionOptions {
   completedIssueIdsRef: MutableRefObject<Set<number>>;
   closedSessionIdsRef: MutableRefObject<Set<number>>;
   resolveProjectIdForSession?: (sessionId: number) => number | undefined;
+  onSessionCompleted?: (sessionId: number) => void;
 }
 
 /**
@@ -74,6 +75,7 @@ export function useAgentSessionCompletionResolution({
   completedIssueIdsRef,
   closedSessionIdsRef,
   resolveProjectIdForSession,
+  onSessionCompleted,
 }: UseAgentSessionCompletionResolutionOptions) {
   const [isCompletingClean, setIsCompletingClean] = useState(false);
   const [
@@ -107,6 +109,7 @@ export function useAgentSessionCompletionResolution({
   ) {
     completedIssueIdsRef.current.add(completedIssue.id);
     closedSessionIdsRef.current.add(targetSessionId);
+    onSessionCompleted?.(targetSessionId);
     setAllSessions((currentSessions) =>
       currentSessions.map((session) =>
         session.issueId === completedIssue.id

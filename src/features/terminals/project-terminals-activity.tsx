@@ -24,21 +24,24 @@ import { ProjectTerminal } from "./project-terminal";
 import {
   createProjectTerminal,
   deleteProjectTerminalConfig,
-  ensureProjectTerminals,
-  listProjectTerminals,
-  type EnsureProjectTerminalsResult,
-  type ProjectTerminalSummary,
 } from "./project-terminal-commands";
 import type {
   ProjectSessionTerminalEntry,
   ProjectTerminalCardState,
   ProjectTerminalsActivityState,
 } from "./project-terminals-activity-state";
-import { hasInactiveShellLikeTerminal } from "./project-terminal-shell-kind";
 import { ProjectTerminalsWorkspaceSidebar } from "./project-terminals-workspace-sidebar";
+import {
+  useProjectTerminalsSync,
+  type ActiveSessionTerminalsSyncPayload,
+} from "./use-project-terminals-sync";
 
 interface ProjectTerminalsActivityProps {
+  isVisible?: boolean;
   onStateChange: Dispatch<SetStateAction<ProjectTerminalsActivityState>>;
+  onSyncActiveSessionTerminalIds?: (
+    payload: ActiveSessionTerminalsSyncPayload,
+  ) => void;
   projectId: number;
   projectName: string;
   projectPath?: string;
@@ -47,33 +50,15 @@ interface ProjectTerminalsActivityProps {
 }
 
 const PROJECT_TERMINALS_SIDEBAR_MAX_WIDTH = 420;
-const SHELL_ENSURE_MAX_ATTEMPTS = 3;
-const SHELL_ENSURE_RETRY_DELAY_MS = 150;
-
-function mapTerminalSummariesToCards(
-  terminals: ProjectTerminalSummary[],
-): ProjectTerminalCardState[] {
-  return terminals.map((terminal) => ({
-    configId: terminal.configId,
-    sessionId: terminal.sessionId,
-    name: terminal.name,
-    workingDir: terminal.workingDir,
-    launchCommand: terminal.launchCommand,
-  }));
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
-  });
-}
 
 function formatTerminalPathForDisplay(path: string): string {
   return formatHomePathForDisplay(path);
 }
 
 export function ProjectTerminalsActivity({
+  isVisible = true,
   onStateChange,
+  onSyncActiveSessionTerminalIds,
   projectId,
   projectPath,
   sessionTerminals,
@@ -82,7 +67,6 @@ export function ProjectTerminalsActivity({
   const { messages, t } = useI18n();
   const [creatingTerminal, setCreatingTerminal] = useState(false);
   const [closingConfigId, setClosingConfigId] = useState<number | null>(null);
-  const [hydratingTerminals, setHydratingTerminals] = useState(false);
   const [terminalStatusMessage, setTerminalStatusMessage] = useState<
     string | null
   >(null);
@@ -224,81 +208,16 @@ export function ProjectTerminalsActivity({
     [onStateChange],
   );
 
-  const applyTerminalList = useCallback(
-    (terminals: ProjectTerminalSummary[]) => {
-      onStateChange((currentState) => {
-        const selectedStillExists = terminals.some(
-          (terminal) => terminal.configId === currentState.selectedConfigId,
-        );
-        return {
-          ...currentState,
-          hasHydrated: true,
-          selectedConfigId: selectedStillExists
-            ? currentState.selectedConfigId
-            : (terminals[0]?.configId ?? null),
-          terminalCards: mapTerminalSummariesToCards(terminals),
-        };
-      });
-    },
-    [onStateChange],
-  );
-
-  const reportShellEnsureFailures = useCallback(
-    (result: EnsureProjectTerminalsResult) => {
-      if (result.shellFailures.length === 0) {
-        return;
-      }
-      const summary = result.shellFailures
-        .map((failure) => `${failure.name}: ${failure.message}`)
-        .join("; ");
-      setTerminalStatusMessage(summary);
-      toast.error(summary);
-    },
-    [],
-  );
-
-  const hydrateTerminals = useCallback(async () => {
-    setHydratingTerminals(true);
-    setTerminalStatusMessage(null);
-
-    try {
-      let terminals = (await listProjectTerminals({ projectId })).terminals;
-
-      if (hasInactiveShellLikeTerminal(terminals)) {
-        for (
-          let attempt = 0;
-          attempt < SHELL_ENSURE_MAX_ATTEMPTS;
-          attempt += 1
-        ) {
-          const ensured = await ensureProjectTerminals({ projectId });
-          terminals = ensured.terminals;
-          reportShellEnsureFailures(ensured);
-          if (!hasInactiveShellLikeTerminal(terminals)) {
-            break;
-          }
-          if (attempt + 1 < SHELL_ENSURE_MAX_ATTEMPTS) {
-            await sleep(SHELL_ENSURE_RETRY_DELAY_MS);
-          }
-        }
-      }
-
-      applyTerminalList(terminals);
-    } catch (error: unknown) {
-      setTerminalStatusMessage(getCommandErrorMessage(error, t));
-      onStateChange((currentState) => ({
-        ...currentState,
-        hasHydrated: true,
-      }));
-    } finally {
-      setHydratingTerminals(false);
-    }
-  }, [
-    applyTerminalList,
-    onStateChange,
+  const { hydratingTerminals } = useProjectTerminalsSync({
     projectId,
-    reportShellEnsureFailures,
+    hasHydrated,
+    isVisible,
+    sessionTerminals,
+    onSyncActiveSessionTerminalIds,
+    onStateChange,
+    setTerminalStatusMessage,
     t,
-  ]);
+  });
 
   const clearDragState = useCallback(() => {
     if (!dragStateRef.current) {
@@ -309,16 +228,6 @@ export function ProjectTerminalsActivity({
     window.document.body.style.cursor = "";
     window.document.body.style.userSelect = "";
   }, []);
-
-  useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      void hydrateTerminals();
-    }, 0);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-    };
-  }, [hydrateTerminals]);
 
   useEffect(() => {
     function handleMouseMove(event: MouseEvent) {
@@ -663,7 +572,7 @@ export function ProjectTerminalsActivity({
                       hidden={!isPaneActive}
                     >
                       <ProjectTerminal
-                        isActive={isPaneActive}
+                        isActive={isVisible && isPaneActive}
                         projectId={projectId}
                         sessionId={card.sessionId}
                       />
@@ -681,7 +590,7 @@ export function ProjectTerminalsActivity({
                     hidden={!isPaneActive}
                   >
                     <ProjectTerminal
-                      isActive={isPaneActive}
+                      isActive={isVisible && isPaneActive}
                       projectId={entry.projectId}
                       sessionId={entry.terminalSessionId}
                     />

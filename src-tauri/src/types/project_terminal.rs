@@ -52,6 +52,8 @@ pub struct ListProjectTerminalsInput {
 #[serde(rename_all = "camelCase")]
 pub struct ListProjectTerminalsResult {
     pub terminals: Vec<ProjectTerminalSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_temporary_session_ids: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

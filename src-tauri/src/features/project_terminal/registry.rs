@@ -8,7 +8,7 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project_terminal::ProjectTerminalSummary;
 use crate::types::project_terminal_config::ProjectTerminalConfig;
 
-use super::service::project_terminal_persistence_error;
+use super::service::{project_terminal_persistence_error, TEMPORARY_PROJECT_TERMINAL_CONFIG_ID};
 
 #[derive(Clone)]
 pub struct ProjectTerminalRegistry {
@@ -22,6 +22,7 @@ pub struct ProjectTerminalRegistry {
 pub(super) struct ProjectTerminalSession {
     pub(super) project_id: i64,
     pub(super) config_id: i64,
+    pub(super) agent_session_id: Option<i64>,
     pub(super) name: String,
     pub(super) log_path: String,
     pub(super) is_active: bool,
@@ -155,6 +156,58 @@ impl ProjectTerminalRegistry {
             .collect();
 
         Ok(removed)
+    }
+
+    pub(super) fn remove_temporary_sessions_for_agent_session(
+        &self,
+        agent_session_id: i64,
+    ) -> Vec<(i64, ProjectTerminalSession)> {
+        let Ok(mut sessions) = self.sessions.lock() else {
+            return Vec::new();
+        };
+        let mut session_ids: Vec<i64> = sessions
+            .iter()
+            .filter(|(_, session)| {
+                session.config_id == TEMPORARY_PROJECT_TERMINAL_CONFIG_ID
+                    && session.agent_session_id == Some(agent_session_id)
+            })
+            .map(|(session_id, _)| *session_id)
+            .collect();
+        session_ids.sort_unstable();
+        session_ids
+            .into_iter()
+            .filter_map(|session_id| {
+                sessions
+                    .remove(&session_id)
+                    .map(|session| (session_id, session))
+            })
+            .collect()
+    }
+
+    pub(super) fn active_temporary_session_ids(
+        &self,
+        project_id: i64,
+        pty_sessions: &PtySessionManager,
+    ) -> Result<Vec<i64>, CommandError> {
+        let sessions = self.sessions.lock().map_err(|_| {
+            CommandError::new(
+                CommandErrorCode::ProjectTerminalPersistenceFailed,
+                "Failed to query project terminals.",
+            )
+            .with_reason("queryFailed")
+        })?;
+        let mut ids: Vec<i64> = sessions
+            .iter()
+            .filter(|(session_id, session)| {
+                session.project_id == project_id
+                    && session.config_id == TEMPORARY_PROJECT_TERMINAL_CONFIG_ID
+                    && session.is_active
+                    && pty_sessions.contains(**session_id)
+            })
+            .map(|(session_id, _)| *session_id)
+            .collect();
+        ids.sort_unstable();
+        Ok(ids)
     }
 
     pub(super) fn mark_inactive(&self, session_id: i64) {

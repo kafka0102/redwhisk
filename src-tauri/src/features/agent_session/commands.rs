@@ -55,6 +55,7 @@ pub async fn list_agent_sessions(
     let data_dir = prepare_agent_session_data_dir(&app, &state)?;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
+    let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = AgentSessionService::list_agent_sessions_for_scope_in_data_dir(
             data_dir,
@@ -65,6 +66,7 @@ pub async fn list_agent_sessions(
         super::standalone_commands::shutdown_runtime_sessions(
             &pty_sessions,
             &agent_sessions,
+            &project_terminals,
             &result.pruned_runtime_session_ids,
         );
         Ok(super::cross_project_list::filter_sessions_by_status(
@@ -478,16 +480,18 @@ pub async fn delete_agent_session(
     let data_dir = prepare_agent_session_data_dir(&app, &state)?;
     let agent_sessions = state.agent_sessions.clone();
     let pty_sessions = state.pty_sessions.clone();
+    let project_terminals = state.project_terminals.clone();
     let project_id = input.project_id;
     let session_id = input.session_id;
     let delete_worktree = input.delete_worktree;
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
-        let result = service.delete_standalone_session_with_runtime(
+        let result = service.delete_standalone_session_with_all_runtimes(
             input,
             Some(&pty_sessions),
             Some(&agent_sessions),
+            Some(&project_terminals),
         )?;
         emit_agent_session_list_changed(&app, project_id, Some(session_id), "session_deleted");
         if delete_worktree {

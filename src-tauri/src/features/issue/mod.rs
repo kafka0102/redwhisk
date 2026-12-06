@@ -12,6 +12,7 @@ mod remote_create;
 mod remote_label_attach;
 mod remote_timeline;
 mod service;
+mod session_runtime_cleanup;
 mod sync_delete_host;
 mod time;
 pub mod unavailable_recovery;

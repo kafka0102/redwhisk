@@ -52,6 +52,7 @@ interface UseAgentSessionCompletionFlowOptions {
   resolveProjectIdForSession?: (sessionId: number) => number | undefined;
   /** 可选：跨项目场景确认 attention 后通过 refreshSessions 刷新全量列表，避免单项目覆盖。 */
   useRefreshSessionsOnAttention?: boolean;
+  onSessionCompleted?: (sessionId: number) => void;
 }
 
 /**
@@ -80,6 +81,7 @@ export function useAgentSessionCompletionFlow({
   closedSessionIdsRef,
   resolveProjectIdForSession,
   useRefreshSessionsOnAttention = false,
+  onSessionCompleted,
 }: UseAgentSessionCompletionFlowOptions) {
   const [isUpdatingAttention, setIsUpdatingAttention] = useState(false);
   const [isMarkingReview, setIsMarkingReview] = useState(false);
@@ -118,6 +120,7 @@ export function useAgentSessionCompletionFlow({
     completedIssueIdsRef,
     closedSessionIdsRef,
     resolveProjectIdForSession,
+    onSessionCompleted,
   });
 
   const sessionTransitionPhase = getSessionTransitionPhase(selectedSession);

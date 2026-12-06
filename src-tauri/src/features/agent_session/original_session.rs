@@ -238,6 +238,7 @@ pub(super) fn open_original_agent_session(
     let created = ProjectTerminalService::spawn_temporary_terminal_command(
         data_dir,
         input.project_id,
+        Some(session.id),
         terminal_name,
         working_dir,
         launch_spec.spawn_command,

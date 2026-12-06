@@ -15,6 +15,7 @@ import {
 } from "./session-workspace/session-inline-terminal-panel-state";
 import {
   clearSessionTerminalPanelsStoreForTest,
+  clearShellTerminalsForSession as clearShellTerminalsFromStore,
   getSessionTerminalPanelsState,
   setSessionTerminalPanelsState,
   subscribeSessionTerminalPanelsState,
@@ -408,6 +409,27 @@ export function useSessionToolTabs({
     workspaceCache.closeWorkspaceTabForSession(sessionId, tab);
   }
 
+  /** Session 完成/关闭时清掉普通 shell 终端（保留 original_session），并回退激活的终端 tab。 */
+  const clearShellTerminalsForSession = useCallback(
+    (sessionId: number) => {
+      const removedIds = clearShellTerminalsFromStore(sessionId);
+      if (removedIds.length === 0) {
+        return;
+      }
+      setTerminalPanelStateBySessionId(getSessionTerminalPanelsState());
+      const activeWorkspaceTab =
+        getWorkspaceTabState(sessionId).activeWorkspaceTab;
+      if (
+        removedIds.some(
+          (terminalId) => activeWorkspaceTab === `terminal:${terminalId}`,
+        )
+      ) {
+        selectWorkspaceTabForSession(sessionId, "session");
+      }
+    },
+    [getWorkspaceTabState, selectWorkspaceTabForSession],
+  );
+
   /** 删除 session 时清掉它名下的 terminal / browser 标签页状态。 */
   function clearToolTabsForSession(sessionId: number) {
     openingOriginalSessionIdsRef.current.delete(sessionId);
@@ -440,6 +462,7 @@ export function useSessionToolTabs({
     openOriginalSessionTab,
     handleCreateBrowserTabForSession,
     handleCloseWorkspaceTab,
+    clearShellTerminalsForSession,
     clearToolTabsForSession,
   };
 }

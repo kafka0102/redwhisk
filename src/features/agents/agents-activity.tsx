@@ -212,6 +212,7 @@ export function AgentsActivity({
     openOriginalSessionTab,
     handleCreateBrowserTabForSession,
     handleCloseWorkspaceTab,
+    clearShellTerminalsForSession,
     clearToolTabsForSession,
   } = useSessionToolTabs({
     projectId,
@@ -420,6 +421,7 @@ export function AgentsActivity({
     reviewedIssueIdsRef,
     completedIssueIdsRef,
     closedSessionIdsRef,
+    onSessionCompleted: clearShellTerminalsForSession,
   });
 
   function handleSelectSession(sessionId: number) {

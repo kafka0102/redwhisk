@@ -7,6 +7,7 @@ use crate::agent::provider_factory::DefaultAgentSessionProviderFactory;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::app_state::AppState;
+use crate::features::project_terminal::{ProjectTerminalRegistry, ProjectTerminalService};
 use crate::logging::CommandResultExt;
 use crate::types::agent_session::{
     StartStandaloneAgentSessionInput, StartStandaloneAgentSessionResult,
@@ -77,6 +78,7 @@ pub async fn start_standalone_agent_session(
 pub(super) fn shutdown_runtime_sessions(
     pty_sessions: &PtySessionManager,
     agent_sessions: &AgentSessionRegistry,
+    project_terminals: &ProjectTerminalRegistry,
     session_ids: &[i64],
 ) {
     for session_id in session_ids {
@@ -86,5 +88,10 @@ pub(super) fn shutdown_runtime_sessions(
         if let Some(handle) = agent_sessions.unregister(*session_id) {
             handle.shutdown();
         }
+        ProjectTerminalService::close_temporary_terminals_for_agent_session(
+            project_terminals,
+            pty_sessions,
+            *session_id,
+        );
     }
 }

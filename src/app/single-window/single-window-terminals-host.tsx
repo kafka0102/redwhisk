@@ -10,6 +10,7 @@ import {
 
 import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
 import {
+  pruneInactiveSessionTerminals,
   useSessionTerminalPanelsSnapshot,
   type SessionTerminalPanelsState,
 } from "../../features/agents/session-workspace/session-terminal-panels-store";
@@ -48,6 +49,7 @@ export interface SingleWindowTerminalsHostProps {
 }
 
 interface ProjectTerminalHostPaneProps {
+  isVisible: boolean;
   project: ProjectSummary;
   allSessions: AgentSessionListItem[];
   terminalPanelsBySessionId: SessionTerminalPanelsState;
@@ -59,6 +61,7 @@ interface ProjectTerminalHostPaneProps {
 }
 
 function ProjectTerminalHostPane({
+  isVisible,
   project,
   allSessions,
   terminalPanelsBySessionId,
@@ -85,14 +88,32 @@ function ProjectTerminalHostPane({
     [allSessions, project.id, t, terminalPanelsBySessionId],
   );
 
+  const handleSyncActiveSessionTerminalIds = useCallback(
+    ({
+      activeTemporarySessionIds,
+      candidateSessionTerminalIds,
+    }: {
+      activeTemporarySessionIds: number[];
+      candidateSessionTerminalIds: number[];
+    }) => {
+      pruneInactiveSessionTerminals({
+        activeTerminalSessionIds: new Set(activeTemporarySessionIds),
+        candidateTerminalSessionIds: new Set(candidateSessionTerminalIds),
+      });
+    },
+    [],
+  );
+
   return (
     <ProjectTerminalsActivity
+      isVisible={isVisible}
       projectId={project.id}
       projectName={project.name}
       projectPath={project.path}
       state={terminalsState}
       sessionTerminals={sessionTerminals}
       onStateChange={handleStateChange}
+      onSyncActiveSessionTerminalIds={handleSyncActiveSessionTerminalIds}
     />
   );
 }
@@ -185,6 +206,7 @@ export function SingleWindowTerminalsHost({
           >
             <Suspense fallback={isVisible ? loadingFallback : null}>
               <ProjectTerminalHostPane
+                isVisible={isVisible}
                 project={project}
                 allSessions={allSessions}
                 terminalPanelsBySessionId={terminalPanelsBySessionId}

@@ -1,7 +1,5 @@
 use std::path::Path;
 
-use crate::agent::pty_session_manager::PtySessionManager;
-use crate::agent::session_registry::AgentSessionRegistry;
 use tauri::Emitter;
 use tauri::State;
 
@@ -9,9 +7,12 @@ use super::cross_project_board::{load_issue_board_for_scope_in_data_dir, IssueBo
 use super::detail_read::read_issue_detail_in_data_dir;
 use super::github_issue_mirror::{sync_connected_issues, IssueBoardListResponse};
 use super::service::IssueService;
+use super::session_runtime_cleanup::{
+    cleanup_deleted_issue_runtime, emit_agent_session_list_changed_from_issue,
+    shutdown_closed_issue_session, shutdown_issue_session_after_status_change,
+};
 use crate::app_state::AppState;
 use crate::features::agent_session::AgentSessionService;
-use crate::types::agent_session::AgentSessionStatus;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{
     AdvanceIssueStatusInput, AgentCommitCompletionPreview, CompleteIssueCleanInput,
@@ -331,6 +332,7 @@ pub async fn advance_issue_status(
     let data_dir = prepare_issue_data_dir(&app, &state)?;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
+    let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let previous_issue = IssueService::list_issues_in_data_dir(&data_dir, input.project_id)?
             .issues
@@ -338,12 +340,20 @@ pub async fn advance_issue_status(
             .find(|issue| issue.id == input.issue_id);
         let issue = IssueService::advance_issue_status_in_data_dir(data_dir, input)?;
 
-        shutdown_issue_session_after_status_change(
+        if let Some((session_id, reason)) = shutdown_issue_session_after_status_change(
             &pty_sessions,
             &agent_sessions,
+            &project_terminals,
             previous_issue.as_ref(),
             &issue,
-        );
+        ) {
+            emit_agent_session_list_changed_from_issue(
+                &app,
+                issue.project_id,
+                Some(session_id),
+                reason,
+            );
+        }
 
         Ok(issue)
     })
@@ -367,6 +377,7 @@ pub async fn complete_issue_manual(
     let data_dir = prepare_issue_data_dir(&app, &state)?;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
+    let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let issue = AgentSessionService::complete_issue_manual_in_data_dir(
             data_dir,
@@ -374,7 +385,19 @@ pub async fn complete_issue_manual(
             &pty_sessions,
             &agent_sessions,
         )?;
-        shutdown_closed_issue_session(&pty_sessions, &agent_sessions, &issue);
+        if let Some(session_id) = shutdown_closed_issue_session(
+            &pty_sessions,
+            &agent_sessions,
+            &project_terminals,
+            &issue,
+        ) {
+            emit_agent_session_list_changed_from_issue(
+                &app,
+                issue.project_id,
+                Some(session_id),
+                "session_closed",
+            );
+        }
         Ok(issue)
     })
     .await
@@ -394,6 +417,7 @@ pub async fn complete_issue_clean(
     let data_dir = prepare_issue_data_dir(&app, &state)?;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
+    let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let issue = AgentSessionService::complete_issue_clean_in_data_dir(
             data_dir,
@@ -401,7 +425,19 @@ pub async fn complete_issue_clean(
             &pty_sessions,
             &agent_sessions,
         )?;
-        shutdown_closed_issue_session(&pty_sessions, &agent_sessions, &issue);
+        if let Some(session_id) = shutdown_closed_issue_session(
+            &pty_sessions,
+            &agent_sessions,
+            &project_terminals,
+            &issue,
+        ) {
+            emit_agent_session_list_changed_from_issue(
+                &app,
+                issue.project_id,
+                Some(session_id),
+                "session_closed",
+            );
+        }
         Ok(issue)
     })
     .await
@@ -421,6 +457,7 @@ pub async fn complete_issue_flow(
     let data_dir = prepare_issue_data_dir(&app, &state)?;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
+    let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = IssueService::complete_issue_flow_in_data_dir(
             data_dir,
@@ -429,7 +466,19 @@ pub async fn complete_issue_flow(
             &agent_sessions,
         )?;
         if result.action == crate::types::issue_completion::CompleteIssueFlowAction::Completed {
-            shutdown_closed_issue_session(&pty_sessions, &agent_sessions, &result.issue);
+            if let Some(session_id) = shutdown_closed_issue_session(
+                &pty_sessions,
+                &agent_sessions,
+                &project_terminals,
+                &result.issue,
+            ) {
+                emit_agent_session_list_changed_from_issue(
+                    &app,
+                    result.issue.project_id,
+                    Some(session_id),
+                    "session_closed",
+                );
+            }
         }
         Ok(result)
     })
@@ -618,34 +667,22 @@ pub async fn delete_issue(
     input: DeleteIssueInput,
 ) -> Result<DeleteIssueResult, CommandError> {
     let data_dir = prepare_issue_data_dir(&app, &state)?;
+    let project_id = input.project_id;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
+    let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = IssueService::delete_issue_in_data_dir(&data_dir, input)?;
 
-        if let Some(session_id) = result.linked_session_id {
-            shutdown_runtime_session(&pty_sessions, &agent_sessions, session_id);
-        }
-
-        crate::features::agent_session::remove_session_log_file(
-            result.linked_session_log_path.as_deref(),
+        cleanup_deleted_issue_runtime(
+            &app,
+            &data_dir,
+            project_id,
+            &pty_sessions,
+            &agent_sessions,
+            &project_terminals,
+            &result,
         );
-        for extra_log_path in &result.cleanup_session_log_paths {
-            crate::features::agent_session::remove_session_log_file(Some(extra_log_path.as_str()));
-        }
-        for &session_id in &result.cleanup_session_ids {
-            crate::features::agent_session::remove_session_attachments_dir(&data_dir, session_id);
-        }
-
-        if let Some(cleanup) = result.worktree_cleanup.as_ref() {
-            if Path::new(&cleanup.workspace_path).exists() {
-                let _ = crate::git::worktree::cleanup_worktree(
-                    &cleanup.repo_path,
-                    &cleanup.workspace_path,
-                    &cleanup.workspace_branch,
-                );
-            }
-        }
 
         Ok(result)
     })
@@ -728,55 +765,4 @@ pub(crate) fn prepare_issue_data_dir(
     }
 
     Ok(data_dir)
-}
-
-fn shutdown_issue_session_after_status_change(
-    pty_sessions: &PtySessionManager,
-    agent_sessions: &AgentSessionRegistry,
-    previous_issue: Option<&IssueRecord>,
-    issue: &IssueRecord,
-) {
-    if issue.linked_session_status == Some(AgentSessionStatus::Closed) {
-        if let Some(session_id) = issue.linked_session_id {
-            shutdown_runtime_session(pty_sessions, agent_sessions, session_id);
-        }
-        return;
-    }
-
-    let Some(previous_issue) = previous_issue else {
-        return;
-    };
-    if previous_issue.linked_session_status == Some(AgentSessionStatus::Running)
-        && issue.linked_session_id.is_none()
-    {
-        if let Some(session_id) = previous_issue.linked_session_id {
-            shutdown_runtime_session(pty_sessions, agent_sessions, session_id);
-        }
-    }
-}
-
-fn shutdown_closed_issue_session(
-    pty_sessions: &PtySessionManager,
-    agent_sessions: &AgentSessionRegistry,
-    issue: &IssueRecord,
-) {
-    if issue.linked_session_status == Some(AgentSessionStatus::Closed) {
-        if let Some(session_id) = issue.linked_session_id {
-            shutdown_runtime_session(pty_sessions, agent_sessions, session_id);
-        }
-    }
-}
-
-fn shutdown_runtime_session(
-    pty_sessions: &PtySessionManager,
-    agent_sessions: &AgentSessionRegistry,
-    session_id: i64,
-) {
-    if pty_sessions.contains(session_id) {
-        let _ = pty_sessions.kill(session_id);
-    }
-
-    if let Some(handle) = agent_sessions.unregister(session_id) {
-        handle.shutdown();
-    }
 }

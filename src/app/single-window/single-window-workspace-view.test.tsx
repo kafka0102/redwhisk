@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDefaultSessionInlineTerminalPanelState } from "../../features/agents/session-workspace/session-inline-terminal-panel-state";
 import {
   clearSessionTerminalPanelsStoreForTest,
+  getSessionTerminalPanelsState,
   setSessionTerminalPanelsState,
 } from "../../features/agents/session-workspace/session-terminal-panels-store";
 import {
@@ -80,11 +81,25 @@ vi.mock("../../features/terminals/project-terminals-activity", async () => {
   return {
     ProjectTerminalsActivity: ({
       projectId,
+      isVisible = true,
       sessionTerminals,
+      onSyncActiveSessionTerminalIds,
     }: {
       projectId: number;
+      isVisible?: boolean;
       sessionTerminals?: ReadonlyArray<ProjectSessionTerminalEntry>;
+      onSyncActiveSessionTerminalIds?: (payload: {
+        activeTemporarySessionIds: number[];
+        candidateSessionTerminalIds: number[];
+      }) => void;
     }) => {
+      const prevVisibleRef = React.useRef(isVisible);
+      const sessionTerminalsRef = React.useRef(sessionTerminals);
+
+      React.useEffect(() => {
+        sessionTerminalsRef.current = sessionTerminals;
+      }, [sessionTerminals]);
+
       React.useEffect(() => {
         terminalMountRecorder.mountsByProjectId.set(
           projectId,
@@ -100,6 +115,26 @@ vi.mock("../../features/terminals/project-terminals-activity", async () => {
         };
       }, [projectId]);
 
+      React.useEffect(() => {
+        const wasVisible = prevVisibleRef.current;
+        prevVisibleRef.current = isVisible;
+        if (!wasVisible && isVisible) {
+          const candidates = (sessionTerminalsRef.current ?? []).map(
+            (entry) => entry.terminalSessionId,
+          );
+          void Promise.resolve(listProjectTerminals({ projectId })).then(
+            (res) => {
+              if (res?.activeTemporarySessionIds !== undefined) {
+                onSyncActiveSessionTerminalIds?.({
+                  activeTemporarySessionIds: res.activeTemporarySessionIds,
+                  candidateSessionTerminalIds: candidates,
+                });
+              }
+            },
+          );
+        }
+      }, [isVisible, onSyncActiveSessionTerminalIds, projectId]);
+
       if (sessionTerminals) {
         terminalMountRecorder.latestSessionTerminalsByProjectId.set(
           projectId,
@@ -108,7 +143,10 @@ vi.mock("../../features/terminals/project-terminals-activity", async () => {
       }
 
       return (
-        <div data-testid={`mock-terminals-activity:${projectId}`}>
+        <div
+          data-testid={`mock-terminals-activity:${projectId}`}
+          data-visible={String(isVisible)}
+        >
           Terminals:{projectId}:{sessionTerminals?.length ?? 0}
         </div>
       );
@@ -264,6 +302,95 @@ describe("buildProjectSessionTerminalEntries", () => {
         projectId: 10,
         terminalSessionId: 3001,
         label: "Session #3 · 终端 1",
+        workingDir: "/repo/d",
+      },
+    ]);
+  });
+
+  it("excludes closed sessions, completed issues, and original_session tabs while keeping stopped review shell terminals", () => {
+    const entries = buildProjectSessionTerminalEntries({
+      projectId: 10,
+      allSessions: [
+        makeAgentSession({
+          sessionId: 1,
+          projectId: 10,
+          status: "closed",
+          issueStatus: "running",
+        }),
+        makeAgentSession({
+          sessionId: 2,
+          projectId: 10,
+          status: "running",
+          issueStatus: "completed",
+        }),
+        makeAgentSession({
+          sessionId: 3,
+          projectId: 10,
+          status: "running",
+          issueStatus: "review",
+        }),
+        makeAgentSession({
+          sessionId: 4,
+          projectId: 10,
+          status: "stopped",
+          issueStatus: "review",
+          issueNumber: 88,
+        }),
+      ],
+      terminalPanelsBySessionId: {
+        1: {
+          ...createDefaultSessionInlineTerminalPanelState(),
+          terminals: [
+            {
+              terminalSessionId: 1001,
+              name: "终端 1",
+              workingDir: "/repo/a",
+              launchCommand: "/bin/zsh",
+            },
+          ],
+        },
+        2: {
+          ...createDefaultSessionInlineTerminalPanelState(),
+          terminals: [
+            {
+              terminalSessionId: 2001,
+              name: "终端 1",
+              workingDir: "/repo/b",
+              launchCommand: "/bin/zsh",
+            },
+          ],
+        },
+        3: {
+          ...createDefaultSessionInlineTerminalPanelState(),
+          terminals: [
+            {
+              terminalSessionId: 3001,
+              name: "Codex · 原始会话",
+              workingDir: "/repo/c",
+              launchCommand: "codex resume c-1",
+              kind: "original_session",
+            },
+          ],
+        },
+        4: {
+          ...createDefaultSessionInlineTerminalPanelState(),
+          terminals: [
+            {
+              terminalSessionId: 4001,
+              name: "终端 1",
+              workingDir: "/repo/d",
+              launchCommand: "/bin/zsh",
+              kind: "shell",
+            },
+          ],
+        },
+      },
+    });
+    expect(entries).toEqual([
+      {
+        projectId: 10,
+        terminalSessionId: 4001,
+        label: "#88 · 终端 1",
         workingDir: "/repo/d",
       },
     ]);
@@ -506,6 +633,104 @@ describe("SingleWindowWorkspaceView and SingleWindowTerminalsHost", () => {
       ).not.toBeInTheDocument();
     });
     expect(terminalMountRecorder.unmountsByProjectId.get(1)).toBe(1);
+  });
+
+  it("prunes stale session terminals from store when returning to Terminals tab and backend reports them inactive", async () => {
+    const user = userEvent.setup();
+    listProjectTerminalsMock
+      .mockResolvedValueOnce({
+        terminals: [],
+        activeTemporarySessionIds: [8001],
+      })
+      .mockResolvedValueOnce({
+        terminals: [],
+        activeTemporarySessionIds: [],
+      });
+
+    setSessionTerminalPanelsState(() => ({
+      91: {
+        ...createDefaultSessionInlineTerminalPanelState(),
+        activeTerminalSessionId: 8001,
+        terminals: [
+          {
+            terminalSessionId: 8001,
+            name: "终端 1",
+            workingDir: "/tmp/redwhisk-wt",
+            launchCommand: "/bin/zsh",
+          },
+        ],
+      },
+    }));
+
+    function HostHarness() {
+      const [activeView, setActiveView] =
+        useState<SingleWindowPrimaryView>("workspace");
+      const [workspaceTab, setWorkspaceTab] =
+        useState<SingleWindowWorkspaceTab>("terminals");
+      const [terminalsState, setTerminalsState] = useState<
+        Record<number, ProjectTerminalsActivityState>
+      >({});
+
+      return (
+        <I18nProvider initialLocale="zh">
+          <button type="button" onClick={() => setActiveView("sessions")}>
+            去 Sessions
+          </button>
+          <button type="button" onClick={() => setActiveView("workspace")}>
+            回 Terminals
+          </button>
+          <SingleWindowTerminalsHost
+            activeView={activeView}
+            workspaceTab={workspaceTab}
+            anchoredProject={PROJECTS[0]}
+            projects={PROJECTS}
+            allSessions={[
+              makeAgentSession({
+                sessionId: 91,
+                projectId: 1,
+                issueNumber: 430,
+              }),
+            ]}
+            projectTerminalsStateByProjectId={terminalsState}
+            onProjectTerminalsStateChange={(pid, next) =>
+              setTerminalsState((prev) => ({
+                ...prev,
+                [pid]:
+                  typeof next === "function"
+                    ? next(
+                        prev[pid] ?? getDefaultProjectTerminalsActivityState(),
+                      )
+                    : next,
+              }))
+            }
+          />
+          <button type="button" onClick={() => setWorkspaceTab("code")}>
+            切代码
+          </button>
+        </I18nProvider>
+      );
+    }
+
+    render(<HostHarness />);
+
+    expect(
+      await screen.findByTestId("mock-terminals-activity:1"),
+    ).toHaveTextContent("Terminals:1:1");
+
+    await user.click(screen.getByRole("button", { name: "去 Sessions" }));
+    expect(screen.getByTestId("mock-terminals-activity:1")).toHaveAttribute(
+      "data-visible",
+      "false",
+    );
+
+    await user.click(screen.getByRole("button", { name: "回 Terminals" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-terminals-activity:1")).toHaveTextContent(
+        "Terminals:1:0",
+      );
+    });
+    expect(getSessionTerminalPanelsState()[91]).toBeUndefined();
   });
 
   it("工作区顶栏 .sw-workspace-bar 具备 data-tauri-drag-region", () => {

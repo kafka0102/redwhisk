@@ -32,6 +32,7 @@ export interface ListProjectTerminalsInput {
 
 export interface ListProjectTerminalsResult {
   terminals: ProjectTerminalSummary[];
+  activeTemporarySessionIds?: number[];
 }
 
 export interface EnsureProjectTerminalsInput {
