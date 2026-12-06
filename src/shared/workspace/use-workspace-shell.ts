@@ -7,10 +7,11 @@ import {
   useState,
 } from "react";
 
+import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../layout/sidebar-width";
 import type { CodeWorkspaceRoot } from "./workspace-commands";
 import { useCodeWorkspaceRoots } from "./use-code-workspace-roots";
 
-export const DEFAULT_SIDEBAR_WIDTH = 400;
+export const DEFAULT_SIDEBAR_WIDTH = DEFAULT_ACTIVITY_SIDEBAR_WIDTH;
 
 /**
  * 默认分支 = 项目根（即仓库当前分支）；项目根不存在时返回 null（显示为空），

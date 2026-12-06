@@ -109,4 +109,38 @@ describe("ChangesActivity", () => {
       featureRoot.path,
     );
   });
+
+  it("defaults sidebar width to 230 when cache is empty and keeps explicit cached width", () => {
+    const { unmount } = render(
+      <I18nProvider initialLocale="en">
+        <ChangesActivity projectId={1} roots={[projectRoot]} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole("separator")).toHaveAttribute(
+      "aria-valuenow",
+      "230",
+    );
+    expect(changesWorkspaceCache.get(1)?.sidebarWidth).toBe(230);
+    unmount();
+
+    resetChangesWorkspaceCacheForTests();
+    changesWorkspaceCache.set(1, {
+      selectedRootPath: projectRoot.path,
+      sidebarWidth: 480,
+      uncommittedChangesExpanded: true,
+      committedChangesExpanded: true,
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <ChangesActivity projectId={1} roots={[projectRoot]} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole("separator")).toHaveAttribute(
+      "aria-valuenow",
+      "480",
+    );
+  });
 });

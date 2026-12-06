@@ -3209,4 +3209,21 @@ describe("CodeActivity", () => {
     });
     expect(readEditorReadingPosition(readingKey)).toBeNull();
   });
+
+  it("defaults sidebar width to 230 when cache is empty", () => {
+    const roots = [
+      { branch: "main", path: "/tmp/redwhisk", isProjectRoot: true },
+    ];
+    render(
+      <I18nProvider initialLocale="en">
+        <CodeActivity projectId={1} roots={roots} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole("separator")).toHaveAttribute(
+      "aria-valuenow",
+      "230",
+    );
+    expect(codeWorkspaceCache.get(1)?.sidebarWidth).toBe(230);
+  });
 });

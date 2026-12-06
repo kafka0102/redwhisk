@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { renderHook, act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../layout/sidebar-width";
 import {
   DEFAULT_SIDEBAR_WIDTH,
   selectInitialRoot,
@@ -42,8 +46,17 @@ describe("useWorkspaceShell", () => {
     listRootsMock.mockResolvedValue({ roots: [projectRoot] });
   });
 
-  it("exposes the default sidebar width constant as 400", () => {
-    expect(DEFAULT_SIDEBAR_WIDTH).toBe(400);
+  it("exposes DEFAULT_SIDEBAR_WIDTH matching DEFAULT_ACTIVITY_SIDEBAR_WIDTH (230)", () => {
+    expect(DEFAULT_SIDEBAR_WIDTH).toBe(DEFAULT_ACTIVITY_SIDEBAR_WIDTH);
+    expect(DEFAULT_SIDEBAR_WIDTH).toBe(230);
+  });
+
+  it("uses 230px fallback for --code-sidebar-width in code-workspace.css", () => {
+    const css = readFileSync(
+      resolve(process.cwd(), "src/shared/styles/code-workspace.css"),
+      "utf8",
+    );
+    expect(css).toContain("var(--code-sidebar-width, 230px)");
   });
 
   it("initializes selectedRoot from initialSelectedRootPath when it exists in roots", async () => {
@@ -99,5 +112,66 @@ describe("useWorkspaceShell", () => {
 
     expect(result.current.selectedRootWorkspacePath).toBe(featureRoot.path);
     expect(onRootChange).toHaveBeenCalled();
+  });
+
+  it("returns 230 when initialized with DEFAULT_SIDEBAR_WIDTH and preserves explicit cached width", () => {
+    const { result: defaultResult } = renderHook(() =>
+      useWorkspaceShell({
+        projectId: 1,
+        initialRoots: [projectRoot],
+        initialSelectedRootPath: projectRoot.path,
+        initialSidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+      }),
+    );
+    expect(defaultResult.current.sidebarWidth).toBe(230);
+
+    const { result: cachedResult } = renderHook(() =>
+      useWorkspaceShell({
+        projectId: 1,
+        initialRoots: [projectRoot],
+        initialSelectedRootPath: projectRoot.path,
+        initialSidebarWidth: 480,
+      }),
+    );
+    expect(cachedResult.current.sidebarWidth).toBe(480);
+  });
+
+  it("clamps sidebarWidth within [230, 640] during beginResize", () => {
+    const { result } = renderHook(() =>
+      useWorkspaceShell({
+        projectId: 1,
+        initialRoots: [projectRoot],
+        initialSelectedRootPath: projectRoot.path,
+        initialSidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+      }),
+    );
+
+    const mouseEvent = {
+      clientX: 300,
+      preventDefault: vi.fn(),
+    } as unknown as ReactMouseEvent<HTMLDivElement>;
+
+    act(() => {
+      result.current.beginResize(mouseEvent);
+    });
+
+    act(() => {
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 100 }));
+    });
+    expect(result.current.sidebarWidth).toBe(230);
+
+    act(() => {
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 1200 }));
+    });
+    expect(result.current.sidebarWidth).toBe(640);
+
+    act(() => {
+      window.dispatchEvent(new MouseEvent("mousemove", { clientX: 400 }));
+    });
+    expect(result.current.sidebarWidth).toBe(330);
+
+    act(() => {
+      window.dispatchEvent(new MouseEvent("mouseup"));
+    });
   });
 });
