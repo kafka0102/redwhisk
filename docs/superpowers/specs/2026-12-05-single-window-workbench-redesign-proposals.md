@@ -169,12 +169,12 @@
 
 ## 7. 配套实施里程碑建议
 
-1. **阶段 0（磁盘止血）**：移除归档时的 `session-logs/replay/` 冗余全量拷贝、补齐删除路径对 `replay/` 与 `agent-attachments/` 的清理、JSONL 工具输出增加 `64 KiB` 截尾。
+1. **阶段 0（磁盘止血）**：移除归档时的 `session-logs/replay/` 冗余全量拷贝并增加启动异步清理历史 `replay/` 目录、补齐删除/回滚路径对 `replay/` 与 `agent-attachments/` 的清理、JSONL 工具输出增加 `64 KiB` 截尾。
 2. **阶段 1（方案 A 单窗口 + 统一设置页 + 窗口模式重启开关）**：
    - 合并 `GlobalSettingsActivity` 与 `ProjectSettingsActivity` 为单一 `UnifiedSettingsActivity`（单/多窗口共用）；
    - 落地 `window_mode` 下拉配置与重启生效提示，启动期按模式初始化单/多窗口运行时；
    - 落地方案 A 左栏（`All ▾` + `+` 下拉选项目含底部搜索 + 三态 Tab + 底部 4 项 `Issues / PRs / 工作区 / 设置`）、跨项目查询与双栏 `Agent + Model` 联合下拉（草稿态全放开）。
 3. **阶段 2（Session 体验跃升）**：
    - 右侧 `Subagent` 列表（运行中置顶、无子智能体时隐藏）+ 点击在中区工作区新开可关闭独立 Tab 展示子智能体完整执行流；
-   - `AgentMarkdown` 内联图片/Lightbox + 工具组聚合折叠（折叠不藏图）+ 安全 `sandbox="allow-scripts"` HTML 原型内联卡。
+   - `AgentMarkdown` 与用户附件内联图片 / 统一 `MessageImageLightbox` + WorkLog 工具组聚合折叠（保留 `Subagent` 分组边界与 `logOffset` 回读、折叠外露缩略图条）+ `html-preview` 围栏块与工作区 `.html`/`.htm` 引用安全沙箱（`sandbox="allow-scripts allow-forms"`）原型预览卡与全屏弹窗。
 4. **阶段 3（会话内跨 Agent 切换）**：拆表 `session_provider_threads` + 确定性预算裁剪 Context Handoff，彻底放开双栏下拉在已有会话中的跨 Provider 切换。

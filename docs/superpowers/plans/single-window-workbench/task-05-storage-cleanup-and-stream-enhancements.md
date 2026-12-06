@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 可开始 |
+| 状态 | 已完成 |
 | 依赖 | [任务 3](./task-03-session-topbar-and-subagent-tabs.md)（建议在[任务 4](./task-04-global-issues-prs-and-workspace.md) 完成后串行执行） |
 | 直接后续 | 无（本系列收官任务） |
 | 最近更新 | 2026-12-06 |
@@ -144,19 +144,80 @@
 
 ## 计划校准
 
-（待执行 Agent 填写）
+1. **历史 `session-logs/replay/` 清理时机与 `runtime_log_path` 兼容性**
+   - **原计划**：停止归档拷贝 `replay/` 后将 `agent_sessions.runtime_log_path` 留空或标记废弃，并增加一次性孤儿清理逐步清除历史 `replay/` 副本。
+   - **实际情况**：在 [`src-tauri/src/lib.rs`](../../../../src-tauri/src/lib.rs) `.setup()` 中通过 `tauri::async_runtime::spawn_blocking` 启动时后台异步调用 [`purge_legacy_replay_log_dir`](../../../../src-tauri/src/features/agent_session/log_path.rs) 清理历史 `session-logs/replay/`；同时保留 `agent_sessions.runtime_log_path` 数据库列及 [`tui_terminal.rs`](../../../../src-tauri/src/features/agent_session/tui_terminal.rs) 对历史空值/缺失的安全空读兼容路径；[`DeleteIssueResult`](../../../../src-tauri/src/types/issue.rs) 新增两个 `#[serde(skip)]` 字段（`cleanup_session_ids`、`cleanup_session_log_paths`）向 command 层传递清理上下文，并同步覆盖 `IssueService::delete_issue` 直调路径。
+   - **原因**：启动后台异步清理不阻塞冷启动且覆盖所有历史实例；保留既有数据库列与空读路径可避免破坏存量表结构与测试夹具；`#[serde(skip)]` 上下文字段能在不改变前端 DTO 契约的前提下同时覆盖 command 与 service 直调清理路径。
+   - **决策**：保持启动异步 `purge_legacy_replay_log_dir`、`runtime_log_path` 兼容读与 `DeleteIssueResult` `#[serde(skip)]` 清理上下文方案。
+
+2. **JSONL `64 KiB` 截尾护栏细节**
+   - **原计划**：在结构化日志落盘链中对单条 `shell` 输出与 `unknown` 原始载荷施加 `64 KiB` 尾部截断保护（保留头部/尾部可读提示）。
+   - **实际情况**：在 [`src-tauri/src/agent/session_log_coalesce.rs`](../../../../src-tauri/src/agent/session_log_coalesce.rs) 的 `append_line` 前置对超过 `64 * 1024` 字节的 `ToolCallDetail::Shell.output` 与 `ToolCallDetail::Unknown.{raw_input, raw_output}` 执行 [`truncate_utf8_middle`](../../../../src-tauri/src/agent/session_log_coalesce.rs)（按 `is_char_boundary` 安全切分保留头尾并附 `\n... [truncated N bytes] ...\n` 提示），不改内存事件对象与 `logOffset` 字节偏移语义，并将单测拆出至 [`session_log_coalesce_tests.rs`](../../../../src-tauri/src/agent/session_log_coalesce_tests.rs)。
+   - **原因**：按 UTF-8 字符边界做头尾截断可保留首尾诊断信息且避免切破多字节字符；只作用于落盘副本可确保实时流内存事件与既有 `logOffset` 回读语义零偏移；拆分测试文件以满足后端 Rust 文件复杂度门禁。
+   - **决策**：固化 `truncate_utf8_middle` 落盘前截断方案与独立测试文件拆分。
+
+3. **受控图片读取零新依赖与 `workspace-commands.ts` 拆行**
+   - **原计划**：新增受控图片读取命令（或复用现有文件命令）并探测图片 `width` / `height`，保持 `assetProtocol.scope` 受限。
+   - **实际情况**：新增命令 [`read_session_image_preview`](../../../../src-tauri/src/features/agent_session/workspace_commands.rs)（入参 `ReadSessionImagePreviewInput`、返回 `SessionImagePreviewResponse`，实现于 [`session_image_preview.rs`](../../../../src-tauri/src/features/agent_session/session_image_preview.rs)）+ [`src-tauri/src/features/agent_session/session_image_dimensions.rs`](../../../../src-tauri/src/features/agent_session/session_image_dimensions.rs)（纯 Rust 解析 PNG/GIF/BMP/JPEG/WebP/SVG 宽高，零新增 Cargo crate，不改动 `tauri.conf.json` 的 `assetProtocol.scope`）；前端 [`src/shared/workspace/workspace-commands.ts`](../../../../src/shared/workspace/workspace-commands.ts) 拆出 [`workspace-branch-commands.ts`](../../../../src/shared/workspace/workspace-branch-commands.ts) 并原位 re-export 以满足 500 行门禁；本地图片在 `URL.createObjectURL` 不可用时安全回退 `data:` URL。
+   - **原因**：手写常见格式头字节宽高探测可避免引入额外 crate 与构建配置变动；`workspace-commands.ts` 接近 500 行门禁需拆分分支命令；`jsdom` 或受限环境下 `URL.createObjectURL` 可能不可用，回退 `data:` URL 可保障渲染与测试稳定。
+   - **决策**：保留零新依赖纯 Rust 图片头探测、`workspace-branch-commands.ts` re-export 拆分与 `data:` URL 回退策略。
+
+4. **WorkLog 分组边界与统一 Lightbox 架构**
+   - **原计划**：在消息流渲染派生层将同轮连续工具调用聚合成 WorkLog 折叠组并外露缩略图条，同时为内联图片、工具截图与用户附件提供统一 Lightbox。
+   - **实际情况**：保留 `collab_agent` / `sub_agent` 经 [`groupMainStreamSubagentBlocks`](../../../../src/features/agents/message-stream/subagent-activity-rows.ts) 分组边界且同步排除 `plan`，[`groupMessageStreamBlocks`](../../../../src/features/agents/message-stream/worklog-blocks.ts) 仅在渲染派生层聚合连续 `>= 2` 条同 `turnId` 普通工具并剥离尾部 `running` 条目；严格未触碰 [`message-stream-reducer.ts`](../../../../src/features/agents/message-stream/message-stream-reducer.ts)（982/988 行）；Lightbox 状态由 [`AgentMessageCards`](../../../../src/features/agents/message-stream/agent-message-cards.tsx) 统一托管（[`MessageImageLightbox`](../../../../src/features/agents/message-stream/message-image-lightbox.tsx) + [`buildLoadedImageGallery`](../../../../src/features/agents/message-stream/use-session-image-preview.ts)），使 [`AgentMarkdown`](../../../../src/features/agents/message-stream/agent-markdown.tsx) 内联图片、[`UserMessageAttachments`](../../../../src/features/agents/message-stream/user-message-attachments.tsx) 与 [`WorklogGroupCard`](../../../../src/features/agents/message-stream/worklog-group-card.tsx) 折叠外露缩略图条共享统一画廊，并同步使 [`SessionSubagentTabView`](../../../../src/features/agents/session-workspace/session-subagent-tab-view.tsx) 自动继承。
+   - **原因**：`message-stream-reducer.ts` 已逼近 988 行硬上限且 WorkLog/Lightbox 纯属视图呈现关注点；由 `AgentMessageCards` 统一托管 Lightbox 状态可避免每张卡片各自维护弹层并在主会话与 Subagent Tab 间天然复用。
+   - **决策**：坚持零改动 `message-stream-reducer.ts`、`groupMessageStreamBlocks` 纯派生分层与 `AgentMessageCards` 统一 Lightbox 托管方案。
+
+5. **沙箱 HTML 原型预览卡精确触发口径**
+   - **原计划**：当 Agent 在消息中产出独立 `.html` / `.htm` 原型文件引用（或符合约定的 HTML 原型块）时，渲染带严格沙箱 iframe 的内联原型预览卡与全屏弹窗。
+   - **实际情况**：[`extractMarkdownHtmlFilePaths`](../../../../src/features/agents/message-stream/html-prototype-utils.ts) 提取助理消息中经 [`useWorkspaceFileExistence`](../../../../src/features/agents/message-stream/use-workspace-file-existence.ts) 确认真实存在的工作区 `.html`/`.htm` 引用（按单条消息去重，无 `sessionFileLinks` 时不探测不渲染），[`AgentMarkdown`](../../../../src/features/agents/message-stream/agent-markdown.tsx) 仅对显式 ```` ```html-preview ```` 围栏块渲染内联 [`HtmlPrototypeCard`](../../../../src/features/agents/message-stream/html-prototype-card.tsx)（普通 ```` ```html ```` 保持 [`MessageCodeBlock`](../../../../src/features/agents/message-stream/message-code-block.tsx)）；卡片与全屏弹窗 [`HtmlPrototypeFullscreenDialog`](../../../../src/features/agents/message-stream/html-prototype-card.tsx) 均强制 `HTML_PREVIEW_IFRAME_SANDBOX = "allow-scripts allow-forms"`，严禁 `allow-same-origin`，并夹持高度至 `[120, 560]` px。
+   - **原因**：普通 ```` ```html ```` 围栏块在技术回答中常用于代码片段展示而非可运行原型，仅针对显式 ```` ```html-preview ```` 与经存在性校验的 `.html`/`.htm` 文件引用渲染预览卡可避免误触发与空文件报错。
+   - **决策**：锁定 `html-preview` 围栏块 + 工作区存在性校验双触发口径，及 `[120, 560]` px 高度夹持与严格 `allow-scripts allow-forms` 沙箱策略。
 
 ## 完成记录
 
 ```text
-日期：
-状态：
+日期：2026-12-06
+状态：已完成
 提交：
+  - 4b36542da2ce5cc4c7d5c4f5c1fd16632565ecc8（feat: 停止归档复制 replay 日志并补齐存储清理与 JSONL 截尾）
+  - 5daa675a3a5f42449e26ef1cf3d2bb1cb323dddf（feat: 新增受控会话图片预览读取命令与边界校验）
+  - 42eac90789a4ae9a5c5d25ba6fc71ae7e395a51d（feat: 新增消息流受控内联图片渲染与统一 Lightbox）
+  - 34a287743f56b2f62c35a269ce312fc11e69eb93（feat: 新增消息流 WorkLog 工具聚合折叠与外露图片预览）
+  - d77137344af4e5398f8b705909298cd2a4c55ded（feat: 新增消息流安全沙箱 HTML 原型预览卡）
+  - 后续紧跟本轮双向文档校准 docs 提交
 实际改动：
+  - 后端存储清理与 JSONL 截尾：
+    - 修改 src-tauri/src/features/agent_session/{log_path.rs,log_path_tests.rs,mod.rs,standalone_delete.rs}、src-tauri/src/db/agent_session_repository.rs、src-tauri/src/features/issue/{archive.rs,commands.rs,mod.rs,service.rs}、src-tauri/src/types/issue.rs、src-tauri/src/features/project/{mod.rs,service.rs} 与 src-tauri/src/lib.rs（停止归档拷贝 replay/、启动异步 purge_legacy_replay_log_dir、补齐 delete_issue / rollback_issue_archive / delete_standalone_session_with_runtime / delete_project 磁盘清理）；
+    - 新增 src-tauri/src/features/agent_session/{log_path_cleanup_tests.rs,standalone_delete_cleanup_tests.rs}、src-tauri/src/features/issue/delete_cleanup_tests.rs、src-tauri/src/features/project/delete_storage_tests.rs；
+    - 修改 src-tauri/src/agent/session_log_coalesce.rs（落盘前 64 KiB truncate_utf8_middle）并拆出 src-tauri/src/agent/session_log_coalesce_tests.rs。
+  - 后端受控图片读取与边界校验：
+    - 新增 src-tauri/src/features/agent_session/{session_image_preview.rs,session_image_preview_tests.rs,session_image_dimensions.rs}；
+    - 修改 src-tauri/src/features/agent_session/workspace_commands.rs（新增 read_session_image_preview）、src-tauri/src/types/session_workspace.rs（ReadSessionImagePreviewInput / SessionImagePreviewResponse）、src-tauri/src/lib.rs（注册 handler）、docs/architecture-design/tauri-contract.md；
+    - 拆分 src/shared/workspace/workspace-branch-commands.ts 并更新 src/shared/workspace/{workspace-commands.ts,workspace-commands.test.ts}，同步 src/shared/commands/__parity__/{dto-parity.test.ts,rust-dto-signatures.json}。
+  - 前端内联图片、Lightbox、WorkLog 折叠与沙箱 HTML 原型预览卡：
+    - 新增 src/features/agents/message-stream/{session-image-source.ts,use-session-image-preview.ts,use-session-image-preview.test.ts,markdown-inline-image.tsx,message-image-lightbox.tsx,message-image-lightbox.test.tsx,user-message-attachments.tsx,worklog-blocks.ts,worklog-blocks.test.ts,worklog-group-card.tsx,worklog-group-card.test.tsx,html-prototype-utils.ts,html-prototype-utils.test.ts,html-prototype-card.tsx,html-prototype-card.test.tsx,use-workspace-file-existence.ts,use-workspace-file-existence.test.ts}；
+    - 修改 src/features/agents/message-stream/{agent-markdown.tsx,agent-markdown.test.tsx,agent-message-cards.tsx,agent-message-stream.test.tsx}、src/shared/styles/message-stream.css、src/shared/i18n/locales/{zh,en}.json（严格未触碰 message-stream-reducer.ts）。
 验证命令与结果：
+  - Rust 门禁：bash scripts/check-rust-gates.sh --from a42420de 通过；
+  - Rust 全量单测：bash scripts/run-cargo-filter.sh --lib-all 通过（1967 passed; 0 failed; 1 ignored）；
+  - 前端门禁：bash scripts/check-frontend-gates.sh 通过（format、lint、typecheck、file-size、全量 pnpm test 272 test files / 3091 tests passed）；
+  - 文档链接校验（本轮校准后）：node scripts/check-doc-links.mjs 通过；
+  - 未运行项：pnpm test:browser（未改动 *.browser.test.tsx）、pnpm build（未改动依赖或 Vite/Tauri 构建配置）。
 原型场景对照：
+  - #430 主消息流 WorkLog 卡片：同轮连续 >= 2 条已完成普通工具默认聚合成单行计数摘要，可展开明细并兼容 logOffset 懒加载回读，尾部运行中工具与 SubagentActivityGroupCard 边界保持独立，折叠态下方外露图片缩略图条，对齐原型；
+  - 点击截图缩略图：Markdown 内联图片、WorkLog 外露缩略图与用户附件缩略图统一打开 MessageImageLightbox 大图预览（支持左右切换与缩放），对齐原型；
+  - #430 内联 HTML 原型卡：显式 html-preview 围栏块与经存在性确认的 .html/.htm 引用渲染紧凑原型预览卡（文件名 + 全屏 + 浏览器打开），使用 sandbox="allow-scripts allow-forms"（不含 allow-same-origin）与 [120, 560] px 自适应高度及全屏弹窗，对齐原型。
 与原计划的差异：
+  - 详见上方「计划校准」5 条（启动异步清理 replay/ 与 runtime_log_path 兼容、UTF-8 边界 64 KiB 截尾、纯 Rust 头字节宽高探测与 workspace-branch-commands 拆分、纯派生层 WorkLog 与 AgentMessageCards 统一 Lightbox、html-preview 围栏块与工作区文件存在性双重口径）。
 对后续任务的影响：
+  - 无（系列收官任务完成）。
 已同步更新的后续文档：
+  - docs/superpowers/plans/single-window-workbench/README.md（第 1 节总状态 → 已完成，第 2 节任务 5 → 已完成并更新阶段核对）
+  - docs/README.md（第 60 行单窗口工作台实施计划标注已完成）
+  - docs/superpowers/specs/2026-12-05-single-window-workbench-redesign-proposals.md（校准 §7 第 3 条沙箱属性与触发口径描述）
+  - CONTEXT.md（微调「Issue Session 归档」明确不再向 session-logs/replay/ 复制运行日志）
+  - docs/architecture-design/tauri-contract.md（已于 Ticket 02 同步 read_session_image_preview，核对无遗漏）
 未完成项及承接任务：
+  - 无
 ```
