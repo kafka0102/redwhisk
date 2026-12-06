@@ -175,11 +175,14 @@ function IssueCard({
   const [now] = useState(() => Date.now());
   const mirror = readIssueMirror(toBoardRecord(issue));
   const metaId = `issue-card-meta-${issue.id}`;
+  const titleIdentityId = `issue-card-identity-${issue.id}`;
   const attentionId = `issue-card-attention-${issue.id}`;
   const descriptionId = `issue-card-description-${issue.id}`;
   const labelsId = `issue-card-labels-${issue.id}`;
   const hasLabels = issueHasVisibleLabels(issue);
   const isRunnable = canRunIssue(issue);
+  const projectBadge = renderIssueProjectBadge?.(issue) ?? null;
+  const hasProjectBadge = projectBadge !== null;
   const tone =
     mirror.syncStatus === "error"
       ? "error"
@@ -188,8 +191,15 @@ function IssueCard({
         : undefined;
   const issueNumber = issueBoardNumberLabel(issue.number, mirror);
   const requestLabel = linkedRequestLabel(mirror);
+  const issueIdentity = (
+    <>
+      <IssueSourceMark mirror={mirror} />
+      <span className="issue-card__id">{issueNumber}</span>
+    </>
+  );
   const describedBy = [
     metaId,
+    hasProjectBadge ? titleIdentityId : null,
     issue.linkedSessionAttention === "requested" ? attentionId : null,
     issue.description ? descriptionId : null,
     hasLabels ? labelsId : null,
@@ -217,9 +227,7 @@ function IssueCard({
         />
         <span className="issue-card__meta-row" id={metaId}>
           <span className="issue-card__id-line">
-            {renderIssueProjectBadge ? renderIssueProjectBadge(issue) : null}
-            <IssueSourceMark mirror={mirror} />
-            <span className="issue-card__id">{issueNumber}</span>
+            {hasProjectBadge ? projectBadge : issueIdentity}
           </span>
           <span className="issue-card__meta-aside">
             <span className="issue-card__updated">
@@ -239,7 +247,19 @@ function IssueCard({
         </span>
         <div className="issue-card__body-row">
           <div className="issue-card__body">
-            <span className="issue-card__title">{issue.title}</span>
+            {hasProjectBadge ? (
+              <span className="issue-card__title-row">
+                <span
+                  className="issue-card__title-identity"
+                  id={titleIdentityId}
+                >
+                  {issueIdentity}
+                </span>
+                <span className="issue-card__title">{issue.title}</span>
+              </span>
+            ) : (
+              <span className="issue-card__title">{issue.title}</span>
+            )}
             {requestLabel ? (
               <span className="issue-card__remote-note">{requestLabel}</span>
             ) : null}

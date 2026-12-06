@@ -5,7 +5,11 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 script="${repo_root}/scripts/export-review-diff.sh"
 tmp_dir="$(mktemp -d)"
-trap 'rm -rf "${tmp_dir}"' EXIT
+cleanup() {
+  chmod -R u+w "${tmp_dir}" 2>/dev/null || true
+  rm -rf "${tmp_dir}"
+}
+trap cleanup EXIT
 
 sample="${tmp_dir}/repo"
 mkdir -p "${sample}/src/shared/commands/__parity__" "${sample}/src-tauri/src" "${sample}/.scratch/notes"
@@ -128,5 +132,19 @@ REVIEW_DIFF_ROOT="${sample}" bash "${script}" --base >/dev/null 2>&1
 rc_missing_base=$?
 set -e
 [[ "${rc_missing_base}" == "2" ]] || fail "缺少 --base 参数值应退出 2，实际为 ${rc_missing_base}"
+
+echo "==> 只读 TMPDIR 下 --with-callers 不依赖临时文件且输出完整"
+ro_tmp="${tmp_dir}/ro-tmp"
+mkdir -p "${ro_tmp}"
+chmod 500 "${ro_tmp}"
+ro_out="$(TMPDIR="${ro_tmp}" REVIEW_DIFF_ROOT="${sample}" bash "${script}" --base=HEAD~1 --with-callers)"
+printf '%s\n' "${ro_out}" | grep -Fq '# Review Index' ||
+  fail "只读 TMPDIR 下 --with-callers 缺少 Review Index"
+printf '%s\n' "${ro_out}" | grep -Fq '#   - src/consumer.ts' ||
+  fail "只读 TMPDIR 下 --with-callers 缺少直接调用方 src/consumer.ts"
+printf '%s\n' "${ro_out}" | grep -Fq '#   - src/committed-only.txt' ||
+  fail "只读 TMPDIR 下 --with-callers 缺少提交文件 src/committed-only.txt"
+printf '%s\n' "${ro_out}" | grep -Fq 'diff --git a/src/tracked.txt b/src/tracked.txt' ||
+  fail "只读 TMPDIR 下 --with-callers 缺少 diff 正文"
 
 echo "PASS: export review diff"

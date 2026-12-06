@@ -37,6 +37,7 @@
 - migration 测试不能只验证空库；涉及变更/回填时必须验证历史数据。
 - 暂存 `src-tauri/migrations/*.sql` 或 migration 注册文件时，pre-commit 自动运行 `bash scripts/check-migration-schema.sh --cached`，执行 project、issue、agent session、settings 与 local-data 的 schema integration tests。该检查防止新增列后旧 schema 列清单继续漂移。
 - 前端跨 feature 测试文件同样受 [check-frontend-feature-boundaries.mjs](../../scripts/check-frontend-feature-boundaries.mjs) 静态 `import` / `export` / `import()` 棘轮约束，mock 存量跨 feature 模块须使用 `vi.hoisted()` + `vi.mock("<path>")`（禁止新增静态导入）；构造 `AgentSessionListItem` 测试数据时统一复用 [agent-session-fixture.ts](../../src/test/agent-session-fixture.ts) 的 `makeAgentSession(overrides)`，不要在测试内手写完整对象字面量。
+- **真实浏览器 CSS 测量（`*.browser.test.tsx`）**：手写静态 HTML 夹具中，凡对应 JSX 紧邻渲染的内联元素须无缝拼接（去掉标签间换行与缩进空白），避免空白文本节点掩盖 CSS `gap` 规则；锁定扩展占满类样式（如 `flex: 1 1 auto`）须配短内容夹具，锁定单行省略/防溢出须配超长内容夹具；断言 flex item 的 `display: inline-flex` 时按 CSS Flexbox 规范块化后的计算值 `"flex"` 断言（删掉声明回落 `"block"`）。
 
 ## 正式构建与测试构建
 

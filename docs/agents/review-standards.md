@@ -6,11 +6,11 @@
 
 ## 先核对已有门禁
 
-Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据：命令、结果、HEAD 与 `git status --short`。证据覆盖本票 diff 时直接复用，不重复跑全量 `pnpm test`，也无需通读 `scripts/check-*.sh` 源码；不要另选测试命令。
+Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据：命令、结果、`HEAD` 与 `git status --short`。证据完整且覆盖本票 diff 时，**直接信任并复用**该门禁结果，把审查轮次集中在 diff、直接调用方与判断类条款上，不再重复跑 `eslint`、`typecheck`、`pnpm test` 或 `scripts/check-*` 静态脚本。
 
-只有证据缺失、tree state 变了，或你需要独立核验时，才按项目门禁补跑：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`。这条和 pre-commit 的 `bash scripts/check-rustfmt.sh --cached` 是同一个脚本。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁，其中包含 `check-rustfmt.sh --from`。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。任一失败，Standards 不通过。格式化 `mod.rs` 时带上 `skip_children=true`，避免改写子模块。
+**仅当门禁证据缺失或 tree state 发生变化时**，才按项目门禁补跑对应检查：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`。这条和 pre-commit 的 `bash scripts/check-rustfmt.sh --cached` 是同一个脚本。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁，其中包含 `check-rustfmt.sh --from`。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。任一失败，Standards 不通过。格式化 `mod.rs` 时带上 `skip_children=true`，避免改写子模块。
 
-若审查运行在不可写 `node_modules/` 的只读沙盒中，禁止直接执行 `vitest`（启动会尝试写入 `node_modules/.vite-temp/` 并报 `EPERM`）；独立复核仅跑只读静态、格式与契约检查，行为测试结果复用同 tree state 的实现回报证据。
+若审查运行在不可写 `node_modules/` 的只读沙盒中，禁止直接执行 `vitest`（启动会尝试写入 `node_modules/.vite-temp/` 并报 `EPERM`）；缺失门禁证据时仅跑只读静态、格式与契约检查。
 
 行数看 `scripts/check-rust-file-size.sh` 的结果。它数的是 `rustfmt --edition 2021` 之后的行。
 
@@ -49,4 +49,6 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 ## 阅读边界
 
 - 评审阅读范围限于：本票 diff、`diff` 改动文件的直接上下游调用方，以及 `AGENTS.md` 按任务类型命中读取的规范/契约文档。
+- `scripts/check-*.{sh,mjs}`、`eslint.config.js`、`tsconfig.json`、`package.json` 仅在本次 diff 改动它们时才纳入阅读；未改动时不读工程基础设施源码。
+- 修复 diff 仅含测试、未改动生产代码时，增量复审只读上一轮必须修清单、本次改动测试区间及所锁分支的对应源码行号，不重读未改动生产文件全文或无关规范文档。
 - 无明确问题指向时，不得横向通读无关子系统目录（如修改单一 Agent provider 时通读其他未改动 provider、无关前端模块或历史无关文档）。
