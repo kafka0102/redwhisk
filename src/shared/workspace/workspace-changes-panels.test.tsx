@@ -379,3 +379,83 @@ describe("WorkspaceChangesPanels uncommitted empty sync button", () => {
     // 水平居中由 .code-workspace__sync-changes 的 justify-content: center 承担。
   });
 });
+
+describe("WorkspaceChangesPanels commit timeline expansion control", () => {
+  const commitWithFile: WorkspaceCommitRecord = {
+    ...makeCommit("commit-1"),
+    files: [
+      {
+        filePath: "src/index.ts",
+        oldPath: null,
+        fileName: "index.ts",
+        kind: "modified",
+        status: "M",
+      },
+    ],
+  };
+
+  it("manages expanded commit hashes internally when controlled props are omitted", () => {
+    render(
+      <WorkspaceChangesPanels
+        {...baseProps}
+        commitHistory={[commitWithFile]}
+      />,
+      { wrapper },
+    );
+
+    const commitButton = screen.getByRole("button", {
+      name: /msg commit-1/,
+    });
+    expect(commitButton).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("index.ts")).not.toBeInTheDocument();
+
+    fireEvent.click(commitButton);
+    expect(commitButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("index.ts")).toBeInTheDocument();
+
+    fireEvent.click(commitButton);
+    expect(commitButton).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("index.ts")).not.toBeInTheDocument();
+  });
+
+  it("renders controlled expandedCommitHashes even when onToggleCommit is omitted", () => {
+    render(
+      <WorkspaceChangesPanels
+        {...baseProps}
+        commitHistory={[commitWithFile]}
+        expandedCommitHashes={new Set(["commit-1"])}
+      />,
+      { wrapper },
+    );
+
+    const commitButton = screen.getByRole("button", {
+      name: /msg commit-1/,
+    });
+    expect(commitButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("index.ts")).toBeInTheDocument();
+  });
+
+  it("delegates commit toggle to onToggleCommit without mutating internal state when expandedCommitHashes is omitted", () => {
+    const onToggleCommit = vi.fn();
+    render(
+      <WorkspaceChangesPanels
+        {...baseProps}
+        commitHistory={[commitWithFile]}
+        onToggleCommit={onToggleCommit}
+      />,
+      { wrapper },
+    );
+
+    const commitButton = screen.getByRole("button", {
+      name: /msg commit-1/,
+    });
+    expect(commitButton).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.click(commitButton);
+
+    expect(onToggleCommit).toHaveBeenCalledTimes(1);
+    expect(onToggleCommit).toHaveBeenCalledWith("commit-1");
+    expect(commitButton).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("index.ts")).not.toBeInTheDocument();
+  });
+});

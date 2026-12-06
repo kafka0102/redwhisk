@@ -11,7 +11,14 @@ import { WorkspaceShell } from "../../shared/workspace/workspace-shell";
 import type { CodeWorkspaceRoot } from "../../shared/workspace/workspace-commands";
 import { ChangesBranchMoreMenu } from "./changes-branch-more-menu";
 import { CodeWorkspaceChangesView } from "./code-workspace-changes-view";
-import { changesWorkspaceCache } from "./changes-workspace-cache";
+import {
+  EMPTY_EXPANDED_COMMITS,
+  changesWorkspaceCache,
+  clearCachedWorkspaceExpandedCommits,
+  getCachedWorkspaceExpandedCommits,
+  setCachedWorkspaceExpandedCommits,
+  workspaceDataKey,
+} from "./changes-workspace-cache";
 import { useCodeWorkspaceDiff } from "./use-code-workspace-diff";
 
 export interface ChangedSourceFileOpenRequest {
@@ -26,12 +33,10 @@ interface ChangesActivityProps {
 }
 
 /**
- * 「变更」Activity：变更面板 + diff 查看器。分支选择、侧栏宽度、折叠态持久化在
- * changesWorkspaceCache（仅 changes 侧），与「代码」Activity 完全独立。
- *
- * `useCodeWorkspaceDiff` 在本 Activity 实例化——切换到 code 时本 Activity 卸载，
- * diff 面板随之重置（每个 Activity 独立状态，不再跨 code↔changes 保留 diff；
- * 详见 ADR-0018）。root 切换时经 onRootChange → diff.clear() 清空单/多 diff。
+ * 「变更」Activity：变更面板 + diff 查看器。分支选择、侧栏宽度、折叠态、
+ * 右侧 diff / multiDiff 与提交时间轴展开态持久化在 changes-workspace-cache
+ * （仅 changes 侧，与「代码」Activity 完全独立；详见 ADR-0071）。
+ * root 切换时经 onRootChange 清空当前根的 diff 与提交展开态。
  */
 export function ChangesActivity({
   onOpenChangedSourceFile,
@@ -52,21 +57,82 @@ export function ChangesActivity({
     setChangesRefreshTick((current) => current + 1);
   }, []);
 
-  // shell 与 diff 互相依赖（onRootChange 要调 diff.clear，diff 要 shell 的 workspace
-  // path）：用 ref 桥接 onRootChange，先建 shell，再建 diff，再在 effect 里回填
-  // clear 引用（ref 在渲染期不可写，见 react/refs 规则）。
-  const diffClearRef = useRef<(() => void) | null>(null);
+  // shell 与 diff / expandedCommits 互相依赖（onRootChange 要清理后两者，后两者依赖
+  // shell 的 workspacePath）：用 ref 桥接 onRootChange，在 effect 回填引用。
+  const rootChangeClearRef = useRef<(() => void) | null>(null);
   const shell = useWorkspaceShell({
     projectId,
     initialRoots: roots,
     initialSelectedRootPath: cached?.selectedRootPath ?? null,
     initialSidebarWidth: cached?.sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH,
-    onRootChange: () => diffClearRef.current?.(),
+    onRootChange: () => rootChangeClearRef.current?.(),
   });
-  const diff = useCodeWorkspaceDiff(projectId, shell.selectedRootWorkspacePath);
+  const currentWorkspacePath = shell.selectedRootWorkspacePath;
+  const diff = useCodeWorkspaceDiff(projectId, currentWorkspacePath);
+
+  const commitScopeKey = currentWorkspacePath
+    ? workspaceDataKey(projectId, currentWorkspacePath)
+    : null;
+  const [expandedCommitsState, setExpandedCommitsState] = useState<{
+    scopeKey: string | null;
+    hashes: ReadonlySet<string>;
+  }>(() => ({
+    scopeKey: commitScopeKey,
+    hashes: getCachedWorkspaceExpandedCommits(projectId, currentWorkspacePath),
+  }));
+
+  if (expandedCommitsState.scopeKey !== commitScopeKey) {
+    setExpandedCommitsState({
+      scopeKey: commitScopeKey,
+      hashes: getCachedWorkspaceExpandedCommits(
+        projectId,
+        currentWorkspacePath,
+      ),
+    });
+  }
+
+  const expandedCommitHashes =
+    expandedCommitsState.scopeKey === commitScopeKey
+      ? expandedCommitsState.hashes
+      : getCachedWorkspaceExpandedCommits(projectId, currentWorkspacePath);
+
+  const toggleCommitExpanded = useCallback(
+    (hash: string) => {
+      if (!currentWorkspacePath || !commitScopeKey) {
+        return;
+      }
+      const base = getCachedWorkspaceExpandedCommits(
+        projectId,
+        currentWorkspacePath,
+      );
+      const next = new Set(base);
+      if (next.has(hash)) {
+        next.delete(hash);
+      } else {
+        next.add(hash);
+      }
+      setCachedWorkspaceExpandedCommits(projectId, currentWorkspacePath, next);
+      setExpandedCommitsState({
+        scopeKey: commitScopeKey,
+        hashes: next,
+      });
+    },
+    [commitScopeKey, currentWorkspacePath, projectId],
+  );
+
+  const clearDiff = diff.clear;
+  const clearOnRootChange = useCallback(() => {
+    clearDiff();
+    clearCachedWorkspaceExpandedCommits(projectId, currentWorkspacePath);
+    setExpandedCommitsState({
+      scopeKey: commitScopeKey,
+      hashes: EMPTY_EXPANDED_COMMITS,
+    });
+  }, [clearDiff, commitScopeKey, currentWorkspacePath, projectId]);
+
   useEffect(() => {
-    diffClearRef.current = diff.clear;
-  }, [diff.clear]);
+    rootChangeClearRef.current = clearOnRootChange;
+  }, [clearOnRootChange]);
 
   const selectedRootPath = shell.selectedRoot?.path ?? null;
   const handleOpenSourceFile = useCallback(
@@ -135,6 +201,8 @@ export function ChangesActivity({
           onOpenChangedFile={diff.openChange}
           onOpenCommittedChangedFile={diff.openCommittedChange}
           onOpenCommitChanges={diff.openCommitChanges}
+          expandedCommitHashes={expandedCommitHashes}
+          onToggleCommit={toggleCommitExpanded}
           onOpenSourceFile={
             selectedRootPath != null && onOpenChangedSourceFile != null
               ? handleOpenSourceFile

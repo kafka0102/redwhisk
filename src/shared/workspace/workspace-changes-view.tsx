@@ -40,7 +40,7 @@ interface CommitContextMenuState {
 interface CommittedChangesTimelineProps {
   commits: WorkspaceCommitRecord[];
   errorMessage: string | null;
-  expandedCommitHashes: Set<string>;
+  expandedCommitHashes: ReadonlySet<string>;
   isWorktree: boolean;
   isLoading: boolean;
   // worktree 场景下解析出的分叉基分支名；非 worktree / 主分支 / 解析失败时为 null。
