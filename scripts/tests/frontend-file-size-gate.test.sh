@@ -58,4 +58,47 @@ if output="$(run_gate "${allowlisted_file}")"; then
 fi
 [[ "${output}" == *"缺少可解析的登记行数"* ]] || fail "缺少格式违规提示：${output}"
 
+echo "==> 白名单距棘轮 ≤20 行输出 [near-limit]，超过 20 行不输出 [near-limit]"
+write_allowlist "${allowlisted_file} # $((listed_lines + 5)) lines, registered 2026-10-24"
+output_near="$(run_gate "${allowlisted_file}")" || fail "白名单临界应通过，实际失败：${output_near}"
+[[ "${output_near}" == *"[allowlisted]"* ]] || fail "缺少 [allowlisted] 输出：${output_near}"
+[[ "${output_near}" == *"[near-limit]"* ]] || fail "白名单距棘轮 ≤20 行应输出 [near-limit]：${output_near}"
+
+write_allowlist "${allowlisted_file} # $((listed_lines + 25)) lines, registered 2026-10-24"
+output_safe="$(run_gate "${allowlisted_file}")" || fail "白名单安全裕度应通过，实际失败：${output_safe}"
+[[ "${output_safe}" == *"[allowlisted]"* ]] || fail "缺少 [allowlisted] 输出：${output_safe}"
+if [[ "${output_safe}" == *"[near-limit]"* ]]; then
+  fail "白名单距棘轮 >20 行不应输出 [near-limit]：${output_safe}"
+fi
+
+echo "==> 非白名单文件距 500 阈值 ≤20 行输出 [near-limit] 且退出 0，超过 20 行静默通过"
+ffs_repo="${tmp_dir}/ffs-repo"
+mkdir -p "${ffs_repo}/src"
+write_lines_file() {
+  local target="$1" count="$2"
+  : >"${target}"
+  local i=1
+  while (( i <= count )); do
+    printf 'export const line_%d = %d;\n' "${i}" "${i}" >>"${target}"
+    i=$((i + 1))
+  done
+}
+write_lines_file "${ffs_repo}/src/near-limit.ts" 485
+write_lines_file "${ffs_repo}/src/safe-margin.ts" 450
+: >"${tmp_dir}/empty-allowlist.txt"
+
+output_regular_near="$(
+  FFS_ROOT="${ffs_repo}" FFS_ALLOWLIST="${tmp_dir}/empty-allowlist.txt" \
+    bash "${gate}" --files "${ffs_repo}/src/near-limit.ts" 2>&1
+)" || fail "非白名单临界文件（485 行）应退出 0，实际失败：${output_regular_near}"
+[[ "${output_regular_near}" == *"[near-limit]"* ]] || fail "非白名单 485 行应输出 [near-limit]：${output_regular_near}"
+
+output_regular_safe="$(
+  FFS_ROOT="${ffs_repo}" FFS_ALLOWLIST="${tmp_dir}/empty-allowlist.txt" \
+    bash "${gate}" --files "${ffs_repo}/src/safe-margin.ts" 2>&1
+)" || fail "非白名单安全文件（450 行）应退出 0，实际失败：${output_regular_safe}"
+if [[ "${output_regular_safe}" == *"[near-limit]"* ]]; then
+  fail "非白名单 450 行不应输出 [near-limit]：${output_regular_safe}"
+fi
+
 echo "PASS: 前端文件大小白名单棘轮行为符合预期"

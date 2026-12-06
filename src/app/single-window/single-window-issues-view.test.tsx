@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listAgentSessions } from "../../features/agents/agent-session-commands";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
@@ -196,6 +196,12 @@ function emitTauriEvent(eventName: string, payload: unknown) {
 }
 
 describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
+  beforeAll(async () => {
+    // IssueEditablePage / IssueReadOnlyPage 为 React.lazy 动态 chunk；全量并行下首次冷加载易突破 waitFor 默认 1s 超时，预热模块缓存消除抖动。
+    await import("../../features/issues/issue-detail/issue-editable-page");
+    await import("../../features/issues/issue-detail/issue-read-only-page");
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     tauriEventMocks.listeners.length = 0;

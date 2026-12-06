@@ -257,7 +257,8 @@ ${stylesheet()}
       >
         <div
           id="ws-select-item-text"
-          class="flex flex-1 shrink-0 gap-2 whitespace-nowrap"
+          data-slot="select-item-text"
+          class="flex min-w-0 flex-1 gap-2 whitespace-nowrap"
         >
           <span class="inline-flex min-w-0 flex-1 items-center gap-1.5">
             <span aria-hidden="true" class="sw-project-dot"></span>

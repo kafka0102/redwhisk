@@ -136,17 +136,6 @@ export function getCachedWorkspaceDiffSnapshot(
   );
 }
 
-export function setCachedWorkspaceDiffSnapshot(
-  projectId: number,
-  workspacePath: string,
-  snapshot: CachedWorkspaceDiffSnapshot,
-): void {
-  workspaceDiffDataCache.set(
-    workspaceDataKey(projectId, workspacePath),
-    snapshot,
-  );
-}
-
 export function beginCachedWorkspaceDiffOperation(
   projectId: number,
   workspacePath: string,

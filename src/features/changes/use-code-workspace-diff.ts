@@ -69,7 +69,7 @@ interface DiffFetchContext {
 const MULTI_DIFF_CONCURRENCY = 5;
 
 /** 显式比较两份 diff 正文各字段是否完全一致，用于静默复检避免无谓重渲染。 */
-export function areDiffContentsEqual(
+function areDiffContentsEqual(
   a: WorkspaceDiffContent | null,
   b: WorkspaceDiffContent | null,
 ): boolean {

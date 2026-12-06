@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../shared/i18n/i18n";
 import {
@@ -74,6 +74,12 @@ function makeIssue(overrides: Partial<IssueRecord> = {}): IssueRecord {
 }
 
 describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图", () => {
+  beforeAll(async () => {
+    // 预热 React.lazy 动态 chunk，避免全量并行测试下首次进入新建/详情页突破 waitFor 默认 1s 超时。
+    await import("./issue-detail/issue-editable-page");
+    await import("./issue-detail/issue-read-only-page");
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     resetIssuePageStateCacheForTests();

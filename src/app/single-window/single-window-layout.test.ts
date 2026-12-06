@@ -71,7 +71,7 @@ describe("single-window CSS layout contracts", () => {
       /\.sw-workspace-project-select-content\s+\[data-slot="select-item"\]\s*\{[^}]*min-width:\s*0/s,
     );
     expect(swCss).toMatch(
-      /\.sw-workspace-project-select-content\s+\[data-slot="select-item"\]\s*>\s*div:first-child\s*\{[^}]*min-width:\s*0[^}]*flex-shrink:\s*1[^}]*overflow:\s*hidden/s,
+      /\.sw-workspace-project-select-content\s+\[data-slot="select-item"\]\s+\[data-slot="select-item-text"\]\s*\{[^}]*min-width:\s*0[^}]*flex-shrink:\s*1[^}]*overflow:\s*hidden/s,
     );
     expect(swCss).toMatch(
       /\.sw-workspace-project-select-content\s+\[data-slot="select-item"\]\s+\.truncate\s*\{[^}]*min-width:\s*0[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/s,

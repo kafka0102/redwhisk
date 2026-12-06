@@ -818,7 +818,7 @@
 
 .sw-workspace-project-select-content
   [data-slot="select-item"]
-  > div:first-child {
+  [data-slot="select-item-text"] {
   min-width: 0;
   flex-shrink: 1;
   overflow: hidden;
