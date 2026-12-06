@@ -1,6 +1,7 @@
 use super::AppState;
 use crate::agent::session_handle::AgentSessionHandle;
 use crate::agent::session_registry::test_support::RecordingStubHandle;
+use crate::features::agent_session::TuiHookSocketIdentity;
 use crate::local_data_service::LocalDataService;
 use crate::types::errors::CommandErrorCode;
 use crate::types::window_mode::WindowMode;
@@ -347,4 +348,21 @@ fn cleanup_on_window_destroyed_in_multi_mode_terminates_only_owned_projects() {
     assert_eq!(handle_b.shutdown_count(), 0);
     assert!(state.find_project_window(7).is_none());
     assert_eq!(state.find_project_window(9).as_deref(), Some("project-9"));
+}
+
+#[test]
+fn tui_hook_socket_identity_defaults_to_none_and_updates() {
+    let state = empty_state();
+    assert_eq!(state.tui_hook_socket_identity(), None);
+
+    let first = TuiHookSocketIdentity { dev: 1, ino: 42 };
+    state.set_tui_hook_socket_identity(Some(first));
+    assert_eq!(state.tui_hook_socket_identity(), Some(first));
+
+    let second = TuiHookSocketIdentity { dev: 2, ino: 99 };
+    state.set_tui_hook_socket_identity(Some(second));
+    assert_eq!(state.tui_hook_socket_identity(), Some(second));
+
+    state.set_tui_hook_socket_identity(None);
+    assert_eq!(state.tui_hook_socket_identity(), None);
 }

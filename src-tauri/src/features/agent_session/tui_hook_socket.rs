@@ -6,6 +6,7 @@
 use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::Shutdown;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
@@ -13,8 +14,42 @@ use serde_json::{json, Value};
 
 pub const TUI_HOOK_SOCKET_FILE_NAME: &str = "tui-hook.sock";
 
+/// 本机 Unix socket 文件身份（设备号 + inode），用于防止非 owner 进程退出时误删。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TuiHookSocketIdentity {
+    pub dev: u64,
+    pub ino: u64,
+}
+
 pub fn tui_hook_socket_path(data_dir: &Path) -> PathBuf {
     data_dir.join(TUI_HOOK_SOCKET_FILE_NAME)
+}
+
+pub fn socket_file_identity(path: &Path) -> Option<TuiHookSocketIdentity> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    Some(TuiHookSocketIdentity {
+        dev: meta.dev(),
+        ino: meta.ino(),
+    })
+}
+
+/// 仅当路径仍指向期望的 `(dev, ino)` 时才删除，防止多实例或被替换后误删别人正在监听的 socket。
+pub fn remove_owned_socket_file(path: &Path, expected: Option<TuiHookSocketIdentity>) -> bool {
+    let Some(expected) = expected else {
+        return false;
+    };
+    if socket_file_identity(path) != Some(expected) {
+        return false;
+    }
+    fs::remove_file(path).is_ok()
+}
+
+/// 本进程原持有 socket 但磁盘路径已被意外摘链时返回 true，供心跳自愈重绑。
+pub fn should_rebind_unlinked_socket(
+    path: &Path,
+    owned_identity: Option<TuiHookSocketIdentity>,
+) -> bool {
+    owned_identity.is_some() && !path.exists()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +116,7 @@ impl TuiHookChannel {
 pub struct TuiHookListener {
     listener: UnixListener,
     path: PathBuf,
+    identity: Option<TuiHookSocketIdentity>,
 }
 
 impl TuiHookListener {
@@ -98,10 +134,16 @@ impl TuiHookListener {
             }
             Err(error) => return Err(error),
         };
+        let identity = socket_file_identity(path);
         Ok(Self {
             listener,
             path: path.to_path_buf(),
+            identity,
         })
+    }
+
+    pub fn identity(&self) -> Option<TuiHookSocketIdentity> {
+        self.identity
     }
 
     #[cfg(test)]
@@ -134,7 +176,7 @@ impl TuiHookListener {
 
 impl Drop for TuiHookListener {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        let _ = remove_owned_socket_file(&self.path, self.identity);
     }
 }
 

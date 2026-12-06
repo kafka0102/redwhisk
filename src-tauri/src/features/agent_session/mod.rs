@@ -44,6 +44,7 @@ pub(crate) mod steer_command;
 mod terminal_archive_clean;
 mod terminal_archive_render;
 mod timeline;
+mod tui_antigravity_turn_sync;
 mod tui_hook_dispatch;
 mod tui_hook_env;
 mod tui_hook_install;
@@ -60,7 +61,10 @@ pub(crate) use tui_hook_settings::{
     uninstall_tui_hook_registration, upgrade_stale_tui_hook_files, TuiHookAgentKind,
     TuiHookRegistrationStatus,
 };
-pub(crate) use tui_hook_socket::tui_hook_socket_path;
+pub(crate) use tui_hook_socket::{
+    remove_owned_socket_file as remove_owned_tui_hook_socket_file, tui_hook_socket_path,
+    TuiHookSocketIdentity,
+};
 mod tui_hook_turn;
 mod tui_provider_session_capture;
 mod tui_session_metrics_sync;
@@ -112,6 +116,8 @@ mod timeline_replay_tests;
 mod timeline_roster_window_tests;
 #[cfg(test)]
 mod timeline_tests;
+#[cfg(test)]
+mod tui_antigravity_turn_sync_tests;
 #[cfg(test)]
 mod tui_hook_antigravity_tests;
 #[cfg(test)]

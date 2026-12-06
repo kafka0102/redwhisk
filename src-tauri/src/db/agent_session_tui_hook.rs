@@ -7,6 +7,15 @@ use super::AgentSessionRepository;
 pub struct TuiHookTurnTarget {
     pub agent_type: String,
     pub is_turn_running: bool,
+    pub provider_session_id: Option<String>,
+}
+
+/// 运行中 Antigravity TUI 会话心跳对账所需的最小快照。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningAntigravityTuiSession {
+    pub session_id: i64,
+    pub provider_session_id: String,
+    pub is_turn_running: bool,
 }
 
 impl AgentSessionRepository<'_> {
@@ -18,7 +27,9 @@ impl AgentSessionRepository<'_> {
     ) -> rusqlite::Result<Option<TuiHookTurnTarget>> {
         self.connection
             .query_row(
-                "SELECT agent_profiles.agent_type, agent_sessions.is_turn_running
+                "SELECT agent_profiles.agent_type,
+                        agent_sessions.is_turn_running,
+                        agent_sessions.provider_session_id
                  FROM agent_sessions
                  JOIN agent_profiles ON agent_profiles.id = agent_sessions.agent_profile_id
                  WHERE agent_sessions.id = ?1
@@ -28,13 +39,69 @@ impl AgentSessionRepository<'_> {
                    AND agent_profiles.agent_type IN ('codex', 'grok', 'antigravity')",
                 params![session_id],
                 |row| {
+                    let provider_session_id = row
+                        .get::<_, Option<String>>(2)?
+                        .map(|value| value.trim().to_string())
+                        .filter(|value| !value.is_empty());
                     Ok(TuiHookTurnTarget {
                         agent_type: row.get(0)?,
                         is_turn_running: row.get::<_, i64>(1)? != 0,
+                        provider_session_id,
                     })
                 },
             )
             .optional()
+    }
+
+    /// 列出运行中、已捕获 `provider_session_id` 的 Antigravity TUI 会话供心跳对账。
+    pub fn list_running_antigravity_tui_sessions(
+        &self,
+    ) -> rusqlite::Result<Vec<RunningAntigravityTuiSession>> {
+        let mut statement = self.connection.prepare(
+            "SELECT agent_sessions.id,
+                    agent_sessions.provider_session_id,
+                    agent_sessions.is_turn_running
+             FROM agent_sessions
+             JOIN agent_profiles ON agent_profiles.id = agent_sessions.agent_profile_id
+             WHERE agent_sessions.status = 'running'
+               AND agent_sessions.display_mode = 'tui'
+               AND agent_sessions.del = 0
+               AND agent_profiles.agent_type = 'antigravity'
+               AND COALESCE(TRIM(agent_sessions.provider_session_id), '') <> ''
+             ORDER BY agent_sessions.id ASC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let provider_session_id = row.get::<_, String>(1)?.trim().to_string();
+            Ok(RunningAntigravityTuiSession {
+                session_id: row.get(0)?,
+                provider_session_id,
+                is_turn_running: row.get::<_, i64>(2)? != 0,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// 仅当 running + tui 且 `provider_session_id` 为空或纯空白时回填；不覆盖已有值。
+    pub fn backfill_tui_hook_provider_session_id(
+        &self,
+        session_id: i64,
+        provider_session_id: &str,
+    ) -> rusqlite::Result<bool> {
+        let trimmed = provider_session_id.trim();
+        if trimmed.is_empty() {
+            return Ok(false);
+        }
+        let changed = self.connection.execute(
+            "UPDATE agent_sessions
+             SET provider_session_id = ?2
+             WHERE id = ?1
+               AND status = 'running'
+               AND display_mode = 'tui'
+               AND del = 0
+               AND COALESCE(TRIM(provider_session_id), '') = ''",
+            params![session_id, trimmed],
+        )?;
+        Ok(changed > 0)
     }
 
     /// 环境变量主路径：该 id 是 running tui，且 agent_type 与 kind 一致。

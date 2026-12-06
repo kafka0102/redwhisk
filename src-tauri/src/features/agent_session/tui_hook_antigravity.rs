@@ -1,7 +1,7 @@
 //! Antigravity (`agy`) `~/.gemini/config/hooks.json` 的安装、卸载与状态检测。
 //!
 //! 顶层按 hook 名分桶（`redwhisk-tui-status`），保留同一文件内其它产品的条目。
-//! `PreInvocation` / `PostInvocation` / `Stop` 为扁平 handler 数组；
+//! `SessionStart` / `PreInvocation` / `PostInvocation` / `Stop` 为扁平 handler 数组；
 //! `PostToolUse` 为 `{ "matcher": "*", "hooks": [...] }` 分组。
 
 use std::io;
@@ -17,7 +17,7 @@ use super::{
 const ANTIGRAVITY_SOURCE: &str = "antigravity";
 const ANTIGRAVITY_HOOK_KEY: &str = "redwhisk-tui-status";
 const ANTIGRAVITY_TIMEOUT_SECS: u64 = 5;
-const FLAT_EVENTS: &[&str] = &["PreInvocation", "PostInvocation", "Stop"];
+const FLAT_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PostInvocation", "Stop"];
 const GROUPED_EVENT: &str = "PostToolUse";
 const GROUPED_MATCHER: &str = "*";
 

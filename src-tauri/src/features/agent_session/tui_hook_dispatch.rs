@@ -1,28 +1,32 @@
 //! 本机 hook socket 的接受循环。业务判断只调用 ticket 01 的 resolve / apply。
 
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use super::tui_hook_socket::{
-    hook_event_name, parse_hook_line, run_hook_command, tui_hook_socket_path, HookCommandEnv,
-    TuiHookChannel, TuiHookChannelStatus, TuiHookEnvelope, TuiHookListener,
+    hook_event_name, parse_hook_line, run_hook_command, should_rebind_unlinked_socket,
+    tui_hook_socket_path, HookCommandEnv, TuiHookChannel, TuiHookChannelStatus, TuiHookEnvelope,
+    TuiHookListener, TuiHookSocketIdentity,
 };
 use super::tui_hook_turn::{
     apply_tui_hook_event, resolve_tui_hook_session, ResolvedTuiHookEvent, TuiHookCorrelation,
     TuiHookCorrelationFailure, TuiHookSource,
 };
 use crate::agent::agent_event_broadcaster::AGENT_SESSION_LIST_CHANGED_EVENT;
+use crate::app_state::AppState;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
 use crate::local_data_path::{redwhisk_data_dir, redwhisk_data_dir_from_home};
 
 static UNMATCHED_TUI_HOOK_EVENTS: AtomicU64 = AtomicU64::new(0);
+static TUI_HOOK_REBIND_COUNT: AtomicU64 = AtomicU64::new(0);
+const MAX_TUI_HOOK_REBINDS: u64 = 8;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,20 +36,49 @@ struct AgentSessionListChangedPayload {
     reason: &'static str,
 }
 
-/// 应用启动时绑定。失败返回 false，调用方记成通道不可用。
-pub(crate) fn spawn_tui_hook_listener(app: AppHandle) -> bool {
+/// 应用启动时绑定。成功返回本进程实际持有的 socket 身份，失败返回 `None`。
+pub(crate) fn spawn_tui_hook_listener(app: AppHandle) -> Option<TuiHookSocketIdentity> {
     let Ok(data_dir) = redwhisk_data_dir(&app) else {
-        return false;
+        return None;
     };
     let channel = TuiHookChannel::start(&tui_hook_socket_path(&data_dir));
     if channel.status() != TuiHookChannelStatus::Available {
-        return false;
+        return None;
     }
-    let Some(listener) = channel.into_listener() else {
-        return false;
-    };
+    let listener = channel.into_listener()?;
+    let identity = listener.identity();
     thread::spawn(move || serve(listener, app, data_dir));
-    true
+    identity
+}
+
+/// 若本进程原本持有 socket 且磁盘路径已被意外摘链，则在次数上限内重绑恢复。
+pub(super) fn rebind_tui_hook_listener_if_unlinked(
+    app: &AppHandle,
+    data_dir: &Path,
+) -> Option<TuiHookSocketIdentity> {
+    let state = app.try_state::<AppState>()?;
+    if !state.tui_hook_channel_available() {
+        return None;
+    }
+    let socket_path = tui_hook_socket_path(data_dir);
+    if !should_rebind_unlinked_socket(&socket_path, state.tui_hook_socket_identity()) {
+        return None;
+    }
+    if TUI_HOOK_REBIND_COUNT.load(Ordering::Relaxed) >= MAX_TUI_HOOK_REBINDS {
+        return None;
+    }
+    let channel = TuiHookChannel::start(&socket_path);
+    if channel.status() != TuiHookChannelStatus::Available {
+        return None;
+    }
+    let listener = channel.into_listener()?;
+    let identity = listener.identity();
+    TUI_HOOK_REBIND_COUNT.fetch_add(1, Ordering::Relaxed);
+    state.set_tui_hook_socket_identity(identity);
+    let app_clone = app.clone();
+    let data_dir_buf = data_dir.to_path_buf();
+    thread::spawn(move || serve(listener, app_clone, data_dir_buf));
+    identity
 }
 
 fn serve(listener: TuiHookListener, app: AppHandle, data_dir: PathBuf) {

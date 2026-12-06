@@ -336,7 +336,7 @@ fn antigravity_install_preserves_other_named_hooks_and_writes_flat_and_grouped_e
     let doc = read_json(&hooks);
     assert_eq!(doc["orca-status"], orca["orca-status"]);
     let entry = &doc["redwhisk-tui-status"];
-    for event in ["PreInvocation", "PostInvocation", "Stop"] {
+    for event in ["SessionStart", "PreInvocation", "PostInvocation", "Stop"] {
         let handlers = entry[event].as_array().expect(event);
         assert_eq!(handlers.len(), 1);
         assert_eq!(
@@ -386,6 +386,36 @@ fn antigravity_state_detects_missing_outdated_and_uninstall_keeps_others() {
                 "Stop": [{ "type": "command", "command": "/tmp/orca.sh", "timeout": 10 }]
             },
             "redwhisk-tui-status": {
+                "PreInvocation": [{ "type": "command", "command": format!("{COMMAND} hook --source antigravity"), "timeout": 5 }],
+                "PostInvocation": [{ "type": "command", "command": format!("{COMMAND} hook --source antigravity"), "timeout": 5 }],
+                "Stop": [{ "type": "command", "command": format!("{COMMAND} hook --source antigravity"), "timeout": 5 }],
+                "PostToolUse": [{
+                    "matcher": "*",
+                    "hooks": [{ "type": "command", "command": format!("{COMMAND} hook --source antigravity"), "timeout": 5 }]
+                }]
+            }
+        })
+        .to_string(),
+    )
+    .expect("missing SessionStart");
+    assert_eq!(
+        antigravity_hook_file_state(&hooks, COMMAND).expect("missing SessionStart outdated"),
+        TuiHookFileState::Outdated
+    );
+
+    install_antigravity_hooks(&hooks, COMMAND).expect("upgrade");
+    assert_eq!(
+        antigravity_hook_file_state(&hooks, COMMAND).expect("current"),
+        TuiHookFileState::Current
+    );
+
+    fs::write(
+        &hooks,
+        serde_json::json!({
+            "orca-status": {
+                "Stop": [{ "type": "command", "command": "/tmp/orca.sh", "timeout": 10 }]
+            },
+            "redwhisk-tui-status": {
                 "Stop": [{ "type": "command", "command": format!("{COMMAND} hook --source antigravity"), "timeout": 5 }]
             }
         })
@@ -397,7 +427,7 @@ fn antigravity_state_detects_missing_outdated_and_uninstall_keeps_others() {
         TuiHookFileState::Outdated
     );
 
-    install_antigravity_hooks(&hooks, COMMAND).expect("upgrade");
+    install_antigravity_hooks(&hooks, COMMAND).expect("upgrade partial");
     assert_eq!(
         antigravity_hook_file_state(&hooks, COMMAND).expect("current"),
         TuiHookFileState::Current

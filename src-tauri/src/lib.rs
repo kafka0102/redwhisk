@@ -147,9 +147,11 @@ pub fn run() {
             features::agent_session::active_time_heartbeat::spawn_active_time_heartbeat(
                 app.handle().clone(),
             );
-            let tui_hook_channel_available =
+            let tui_hook_socket_identity =
                 features::agent_session::spawn_tui_hook_listener(app.handle().clone());
+            let tui_hook_channel_available = tui_hook_socket_identity.is_some();
             state.set_tui_hook_channel_available(tui_hook_channel_available);
+            state.set_tui_hook_socket_identity(tui_hook_socket_identity);
             if tui_hook_channel_available {
                 if let (Ok(exe), Some(home)) = (
                     std::env::current_exe(),
@@ -379,9 +381,14 @@ pub fn run() {
                     );
                 }
             }
-            if let Ok(data_dir) = redwhisk_data_dir(app_handle) {
-                let _ =
-                    std::fs::remove_file(features::agent_session::tui_hook_socket_path(&data_dir));
+            if let (Some(state), Ok(data_dir)) = (
+                app_handle.try_state::<AppState>(),
+                redwhisk_data_dir(app_handle),
+            ) {
+                let _ = features::agent_session::remove_owned_tui_hook_socket_file(
+                    &features::agent_session::tui_hook_socket_path(&data_dir),
+                    state.tui_hook_socket_identity(),
+                );
             }
         }
     });

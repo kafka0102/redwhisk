@@ -2,8 +2,9 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::thread;
 
 use super::tui_hook_socket::{
-    hook_event_name, parse_hook_line, run_hook_command, tui_hook_socket_path, HookCommandEnv,
-    TuiHookChannel, TuiHookChannelStatus, TuiHookListener,
+    hook_event_name, parse_hook_line, remove_owned_socket_file, run_hook_command,
+    should_rebind_unlinked_socket, socket_file_identity, tui_hook_socket_path, HookCommandEnv,
+    TuiHookChannel, TuiHookChannelStatus, TuiHookListener, TuiHookSocketIdentity,
 };
 use super::tui_hook_turn::{apply_tui_hook_event, resolve_tui_hook_session, TuiHookCorrelation};
 use crate::db::agent_session_repository::AgentSessionRepository;
@@ -211,4 +212,74 @@ fn antigravity_hook_command_always_outputs_empty_json_object() {
     assert_eq!(envelope.source, "antigravity");
     assert_eq!(envelope.session_id.as_deref(), Some("12"));
     assert_eq!(envelope.agent_kind.as_deref(), Some("antigravity"));
+}
+
+#[test]
+fn remove_owned_socket_file_keeps_socket_when_expected_identity_is_none() {
+    let dir = tempfile::tempdir().expect("temp");
+    let path = dir.path().join("tui-hook.sock");
+    let listener = TuiHookListener::bind(&path).expect("bind");
+    assert!(listener.identity().is_some());
+
+    assert!(!remove_owned_socket_file(&path, None));
+    assert!(path.exists());
+    UnixStream::connect(&path).expect("live socket remains connectable");
+}
+
+#[test]
+fn remove_owned_socket_file_keeps_replaced_socket_with_different_inode() {
+    let dir = tempfile::tempdir().expect("temp");
+    let path = dir.path().join("tui-hook.sock");
+    let listener = TuiHookListener::bind(&path).expect("bind");
+    let live_identity = listener.identity().expect("identity");
+    let stale_identity = TuiHookSocketIdentity {
+        dev: live_identity.dev,
+        ino: live_identity.ino.wrapping_add(1),
+    };
+
+    assert!(!remove_owned_socket_file(&path, Some(stale_identity)));
+    assert!(path.exists());
+    UnixStream::connect(&path).expect("replaced socket remains connectable");
+}
+
+#[test]
+fn remove_owned_socket_file_deletes_matching_identity() {
+    let dir = tempfile::tempdir().expect("temp");
+    let path = dir.path().join("tui-hook.sock");
+    let listener = TuiHookListener::bind(&path).expect("bind");
+    let identity = listener.identity();
+    assert_eq!(socket_file_identity(&path), identity);
+
+    assert!(remove_owned_socket_file(&path, identity));
+    assert!(!path.exists());
+}
+
+#[test]
+fn listener_drop_does_not_remove_replaced_socket_owned_by_another_listener() {
+    let dir = tempfile::tempdir().expect("temp");
+    let path = dir.path().join("tui-hook.sock");
+    let first = TuiHookListener::bind(&path).expect("bind first");
+    std::fs::remove_file(&path).expect("unlink first path");
+    let second = TuiHookListener::bind(&path).expect("bind second");
+    assert_ne!(first.identity(), second.identity());
+
+    drop(first);
+    assert!(path.exists());
+    UnixStream::connect(&path).expect("second listener socket remains connectable");
+}
+
+#[test]
+fn should_rebind_unlinked_socket_requires_both_owned_identity_and_missing_path() {
+    let dir = tempfile::tempdir().expect("temp");
+    let missing_path = dir.path().join("missing.sock");
+    assert!(!should_rebind_unlinked_socket(&missing_path, None));
+
+    let present_path = dir.path().join("present.sock");
+    let listener = TuiHookListener::bind(&present_path).expect("bind");
+    let owned = listener.identity();
+    assert!(owned.is_some());
+    assert!(!should_rebind_unlinked_socket(&present_path, owned));
+
+    std::fs::remove_file(&present_path).expect("unlink");
+    assert!(should_rebind_unlinked_socket(&present_path, owned));
 }

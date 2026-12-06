@@ -96,11 +96,19 @@ pub fn apply_tui_hook_event(
     if snapshot.agent_type != event.source.as_db_str() {
         return Ok(unchanged);
     }
+    let mut effective_root_id = snapshot.provider_session_id;
+    if event.source == TuiHookSource::Antigravity && effective_root_id.is_none() {
+        if let Some(root_id) = antigravity_root_conversation_id(&event.payload) {
+            repository.backfill_tui_hook_provider_session_id(event.session_id, &root_id)?;
+            effective_root_id = Some(root_id);
+        }
+    }
     match decide_turn_flag(
         event.source,
         &event.event_name,
         &event.payload,
         snapshot.is_turn_running,
+        effective_root_id.as_deref(),
     ) {
         TurnFlagDecision::Ignore => Ok(unchanged),
         TurnFlagDecision::Start => {
@@ -168,6 +176,14 @@ pub fn note_tui_hook_turn_started(session_id: i64, now_ms: i64) {
     }
 }
 
+/// 读取最后一次维持 running 的静默墙钟（测试及对账保护窗使用）。
+pub(super) fn tui_hook_turn_last_marked_at(session_id: i64) -> Option<i64> {
+    tui_hook_running_clocks()
+        .lock()
+        .ok()
+        .and_then(|clocks| clocks.get(&session_id).copied())
+}
+
 /// 内存里是否还记着该 session 的静默墙钟。测试用来证明 Stop / 退出后已忘掉。
 #[cfg(test)]
 pub fn tui_hook_turn_clock_contains(session_id: i64) -> bool {
@@ -178,7 +194,7 @@ pub fn tui_hook_turn_clock_contains(session_id: i64) -> bool {
 }
 
 /// Stop 已实际把标志清掉后忘掉墙钟。否则心跳每 5 秒仍会对已停行打空 UPDATE。
-fn forget_tui_hook_turn_clock(session_id: i64) {
+pub(super) fn forget_tui_hook_turn_clock(session_id: i64) {
     if let Ok(mut clocks) = tui_hook_running_clocks().lock() {
         clocks.remove(&session_id);
     }
@@ -232,13 +248,19 @@ pub fn expire_silent_tui_hook_turns(
     Ok((expired, stale))
 }
 
-/// 从 payload 取 provider session id。Codex 字段 `session_id`，Grok 字段 `sessionId`，
-/// Antigravity 字段 `conversationId`。空串视为缺失。
+/// 从 payload 取 provider session id。Antigravity 优先 `rootConversationId`
+/// 以把子智能体事件路由回主会话，Codex 用 `session_id`，Grok 用 `sessionId`。空串视为缺失。
 pub fn provider_session_id_from_payload(payload: &Value) -> Option<String> {
-    for key in ["session_id", "sessionId", "conversationId"] {
+    for key in [
+        "rootConversationId",
+        "session_id",
+        "sessionId",
+        "conversationId",
+    ] {
         if let Some(value) = payload.get(key).and_then(Value::as_str) {
-            if !value.is_empty() {
-                return Some(value.to_string());
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
             }
         }
     }
@@ -250,6 +272,7 @@ fn decide_turn_flag(
     event_name: &str,
     payload: &Value,
     is_turn_running: bool,
+    known_root_id: Option<&str>,
 ) -> TurnFlagDecision {
     match (source, event_name) {
         (TuiHookSource::Codex | TuiHookSource::Grok, "UserPromptSubmit") => TurnFlagDecision::Start,
@@ -293,9 +316,54 @@ fn decide_turn_flag(
                 TurnFlagDecision::Ignore
             }
         }
-        (TuiHookSource::Antigravity, "Stop") => TurnFlagDecision::Stop,
+        (TuiHookSource::Antigravity, "Stop") => {
+            if antigravity_stop_ends_turn(payload, known_root_id) {
+                TurnFlagDecision::Stop
+            } else if is_turn_running {
+                TurnFlagDecision::KeepAlive
+            } else {
+                TurnFlagDecision::Ignore
+            }
+        }
         _ => TurnFlagDecision::Ignore,
     }
+}
+
+fn non_empty_trimmed_str(payload: &Value, key: &str) -> Option<String> {
+    payload
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn antigravity_root_conversation_id(payload: &Value) -> Option<String> {
+    non_empty_trimmed_str(payload, "rootConversationId")
+        .or_else(|| non_empty_trimmed_str(payload, "conversationId"))
+}
+
+fn antigravity_is_subagent_event(payload: &Value, known_root_id: Option<&str>) -> bool {
+    let Some(conv_id) = non_empty_trimmed_str(payload, "conversationId") else {
+        return false;
+    };
+    if let Some(root_id) = non_empty_trimmed_str(payload, "rootConversationId") {
+        return conv_id != root_id;
+    }
+    if let Some(known_root) = known_root_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return conv_id != known_root;
+    }
+    false
+}
+
+fn antigravity_stop_ends_turn(payload: &Value, known_root_id: Option<&str>) -> bool {
+    if antigravity_is_subagent_event(payload, known_root_id) {
+        return false;
+    }
+    payload.get("fullyIdle").and_then(Value::as_bool) != Some(false)
 }
 
 /// reason 缺省或 `end_turn` 才结束。`shutdown` 及其它值不改。

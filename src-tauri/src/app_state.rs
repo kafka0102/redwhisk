@@ -6,6 +6,7 @@ use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::agent_skill::index::AgentSkillIndex;
+use crate::features::agent_session::TuiHookSocketIdentity;
 use crate::features::code_language::CodeLanguageHostRegistry;
 use crate::features::project_terminal::ProjectTerminalRegistry;
 use crate::local_data_service::LocalDataService;
@@ -31,6 +32,8 @@ pub struct AppState {
     project_windows: Mutex<HashMap<i64, String>>,
     /// listener 绑定失败时为 false：本机状态通道不可用。
     tui_hook_channel_available: AtomicBool,
+    /// 本进程实际绑定的 `tui-hook.sock` 身份；仅 owner 在退出时允许删除磁盘路径。
+    tui_hook_socket_identity: Mutex<Option<TuiHookSocketIdentity>>,
     /// 本次进程启动时锁定的窗口运行模式（运行期不随 set_window_mode 变更）。
     running_window_mode: AtomicU8,
 }
@@ -47,6 +50,7 @@ impl AppState {
             agent_sessions: AgentSessionRegistry::new(),
             project_windows: Mutex::new(HashMap::new()),
             tui_hook_channel_available: AtomicBool::new(false),
+            tui_hook_socket_identity: Mutex::new(None),
             running_window_mode: AtomicU8::new(WINDOW_MODE_SINGLE),
         }
     }
@@ -59,6 +63,19 @@ impl AppState {
     /// listener 绑定失败时为 false：本机状态通道不可用。
     pub fn tui_hook_channel_available(&self) -> bool {
         self.tui_hook_channel_available.load(Ordering::Relaxed)
+    }
+
+    pub fn set_tui_hook_socket_identity(&self, identity: Option<TuiHookSocketIdentity>) {
+        if let Ok(mut guard) = self.tui_hook_socket_identity.lock() {
+            *guard = identity;
+        }
+    }
+
+    pub fn tui_hook_socket_identity(&self) -> Option<TuiHookSocketIdentity> {
+        self.tui_hook_socket_identity
+            .lock()
+            .ok()
+            .and_then(|guard| *guard)
     }
 
     pub fn set_running_window_mode_on_startup(&self, mode: WindowMode) {

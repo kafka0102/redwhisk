@@ -12,7 +12,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use super::active_time::{active_ms_between, ActiveTimeSample};
+use super::antigravity_session_id_capture::resolve_summaries_db_path;
 use super::resolve_codex_home;
+use super::tui_antigravity_turn_sync::AntigravityTuiTurnSync;
+use super::tui_hook_dispatch::rebind_tui_hook_listener_if_unlinked;
 use super::tui_hook_turn::expire_recorded_silent_tui_hook_turns;
 use super::tui_session_metrics_sync::TuiSessionMetricsSync;
 use crate::agent::agent_event_broadcaster::AGENT_SESSION_LIST_CHANGED_EVENT;
@@ -31,6 +34,26 @@ struct AgentSessionListChangedPayload {
     reason: &'static str,
 }
 
+fn emit_tui_hook_turn_changed(
+    app_handle: &AppHandle,
+    repository: &AgentSessionRepository<'_>,
+    session_ids: &[i64],
+) {
+    for session_id in session_ids {
+        let Ok(Some(project_id)) = repository.find_session_project_id(*session_id) else {
+            continue;
+        };
+        let _ = app_handle.emit(
+            AGENT_SESSION_LIST_CHANGED_EVENT,
+            AgentSessionListChangedPayload {
+                project_id,
+                session_id: Some(*session_id),
+                reason: "tui_hook_turn",
+            },
+        );
+    }
+}
+
 fn expire_silent_tui_turns(
     app_handle: &AppHandle,
     repository: &AgentSessionRepository<'_>,
@@ -39,23 +62,11 @@ fn expire_silent_tui_turns(
     let expired = match expire_recorded_silent_tui_hook_turns(repository, now_ms) {
         Ok(expired) => expired,
         Err(error) => {
-            eprintln!("[agent_session] TUI hook 静默兜底写入失败：{error:?}");
+            eprintln!("[agent_session] failed to expire silent TUI hook turns: {error:?}");
             return;
         }
     };
-    for session_id in expired {
-        let Ok(Some(project_id)) = repository.find_session_project_id(session_id) else {
-            continue;
-        };
-        let _ = app_handle.emit(
-            AGENT_SESSION_LIST_CHANGED_EVENT,
-            AgentSessionListChangedPayload {
-                project_id,
-                session_id: Some(session_id),
-                reason: "tui_hook_turn",
-            },
-        );
-    }
+    emit_tui_hook_turn_changed(app_handle, repository, &expired);
 }
 
 /// 启动活跃时长心跳后台线程；应用 setup 阶段调用一次。
@@ -73,6 +84,8 @@ fn run_active_time_heartbeat(app_handle: AppHandle) {
     };
     let repository = AgentSessionRepository::new(&database.connection);
     let codex_home = resolve_codex_home();
+    let antigravity_summaries_db = resolve_summaries_db_path(&data_dir);
+    let mut antigravity_turn_sync = AntigravityTuiTurnSync::new();
     let mut tui_metrics_sync = TuiSessionMetricsSync::new();
     let mut previous = current_sample();
     loop {
@@ -89,6 +102,13 @@ fn run_active_time_heartbeat(app_handle: AppHandle) {
                 eprintln!("[agent_session] 活跃时长心跳写入失败：{error:?}");
             }
         }
+        let _ = rebind_tui_hook_listener_if_unlinked(&app_handle, &data_dir);
+        let agy_changed = antigravity_turn_sync.sync_once(
+            &repository,
+            antigravity_summaries_db.as_deref(),
+            current.wall_clock_ms,
+        );
+        emit_tui_hook_turn_changed(&app_handle, &repository, &agy_changed);
         expire_silent_tui_turns(&app_handle, &repository, current.wall_clock_ms);
         // 同一循环内推进 TUI + Codex session log 用量同步；与 json 活跃时长按
         // `display_mode` 互斥（本路径只覆盖 tui）。失败静默跳过、不中断线程。
