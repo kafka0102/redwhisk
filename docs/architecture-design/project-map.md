@@ -39,6 +39,7 @@ SQLite、Git worktree、子进程、~/.redwhisk
 | 改动类型                        | 先读                                                    | 最小核对范围                                                         |
 | ------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- |
 | 页面或交互                      | 本文、设计指南、i18n 规则                               | 相邻 feature、对应 `*-commands.ts`、组件测试                         |
+| 大型样式表（看板 / 单窗口）     | `issues-board.css` 与 `single-window-workbench.css` 顶部区块索引 | 先用 `rg -n "<选择器>"` 定位后局部读取，再改对应规则与浏览器测量测试 |
 | Tauri command / DTO / event     | [Tauri 契约](./tauri-contract.md)                       | Rust command、`generate_handler!`、前端 wrapper、Rust/前端类型、测试 |
 | Issue 或会话状态                | [状态机](../domain/state-machine.md)                    | features/<feature>/service、审计表、相关 dialog 与列表                             |
 | SQLite / repository / migration | [数据模型](../domain/data-model.md)                     | migration runner、repository、DTO、历史升级测试                      |

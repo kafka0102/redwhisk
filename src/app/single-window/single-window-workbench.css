@@ -1,3 +1,13 @@
+/* 区块索引（用 `rg -n "<选择器>"` 直达，避免整文件分页读）：
+ * 1. 主壳与侧栏框架：.sw-workbench / .sw-sidebar
+ * 2. 侧栏会话列表与状态：.sw-session-list / .sw-session-item
+ * 3. 侧栏折叠与顶栏融合：.sw-workbench--sidebar-collapsed
+ * 4. 工作区与终端顶栏：.sw-workspace-shell / .sw-workspace-bar
+ * 5. 全局 PRs / 全局 Issues / 下钻视图：.sw-prs-shell / .sw-global-issues-shell / .sw-issues-drill-shell
+ * 6. 跨视图项目徽标：.sw-issue-project-badge
+ * 7. ⌘K 速达弹窗：.sw-quick-jump-dialog
+ */
+
 .sw-workbench {
   display: flex;
   width: 100%;
