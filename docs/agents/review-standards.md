@@ -43,6 +43,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 ## CSS 布局与作用域
 
 - 含 Markdown 正文的容器使用直系子选择器（如 `.panel > h3`、`__header > h3`）限定面板自有元素，避免后代选择器覆盖正文内标题或段落字号。
+- Markdown 正文容器（如 `.agents-message__markdown`）内的子组件渲染弹窗/浮层时，应优先通过 Portal 挂出容器或用高于正文后代标签规则的选择器特异度隔离，避免正文 `h3`/`p`/`ul` 规则覆盖弹窗排版。
 - `display: grid` / `flex` 内嵌 Markdown、`<pre>` 或长文本区域须确认收缩链具有 `min-width: 0`，并在对应 `*.browser.test.tsx` 中放入超长 `<pre>` 验证局部横向滚动且不撑破卡片。
 
 ## 阅读边界

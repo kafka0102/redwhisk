@@ -68,13 +68,21 @@ grep -Fq '#   - src/consumer.ts' "${out_callers}" ||
 grep -Fq '#   - src-tauri/src/foo_caller.rs' "${out_callers}" ||
   fail "--with-callers 未列出 Rust 直接调用方 src-tauri/src/foo_caller.rs"
 
-helper_line_info="$(grep -E '^#   - src/helper\.ts \(L[0-9]+-L[0-9]+, \+[0-9]+/-[0-9]+\)$' "${out_callers}" || true)"
+helper_line_info="$(grep -E '^#   - src/helper\.ts \(diff L[0-9]+-L[0-9]+, src L[0-9]+(-L[0-9]+)?, \+[0-9]+/-[0-9]+\)$' "${out_callers}" || true)"
 [[ -n "${helper_line_info}" ]] ||
-  fail "--with-callers 未输出带精确行号范围的 Changed files 索引: $(head -n 20 "${out_callers}")"
-helper_start_line="$(printf '%s\n' "${helper_line_info}" | sed -E 's/.*\(L([0-9]+)-L[0-9]+,.*/\1/')"
+  fail "--with-callers 未输出带 diff 与 src 双行号范围的 Changed files 索引: $(head -n 20 "${out_callers}")"
+helper_start_line="$(printf '%s\n' "${helper_line_info}" | sed -E 's/.*\(diff L([0-9]+)-L[0-9]+,.*/\1/')"
 actual_header_at_start="$(sed -n "${helper_start_line}p" "${out_callers}")"
 [[ "${actual_header_at_start}" == "diff --git a/src/helper.ts b/src/helper.ts" ]] ||
   fail "第 ${helper_start_line} 行应为 diff --git a/src/helper.ts b/src/helper.ts，实际为: ${actual_header_at_start}"
+
+out_index_only="${tmp_dir}/out/review-index-only.txt"
+REVIEW_DIFF_ROOT="${sample}" bash "${script}" --index-only "${out_index_only}"
+grep -Fq '#   - src/helper.ts (src L1, +1/-1)' "${out_index_only}" ||
+  fail "--index-only 应输出精确 src L1 区间与增删计数: $(cat "${out_index_only}")"
+if grep -Fq 'diff --git' "${out_index_only}"; then
+  fail "--index-only 不应包含 diff --git 正文"
+fi
 
 if grep -Fq -- '-deleted-line-1' "${out_callers}"; then
   fail "默认应省略已删除文件正文，避免评审 diff 噪声"

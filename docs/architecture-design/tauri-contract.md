@@ -11,6 +11,14 @@
 - 前端以 `getCommandErrorMessage(error, t)` 做本地化；Rust 不返回面向 locale 的文案逻辑。
 - **Agent Session 新建**支持两类入口：关联 Issue 启动（`start_agent_session`）与独立 Agent Session 启动（`start_standalone_agent_session`，见 [ADR-0064](../adr/0064-standalone-session-creation-and-auto-title.md)，取代 [ADR-0024](../adr/0024-agent-session-must-link-issue.md)）。历史独立 Session 与新建独立 Session 共用 list / resume / switch / delete / title 通道。
 
+## 新增 Command 速查清单
+
+1. **DTO 定义**：在 `src-tauri/src/types/*.rs` 定义入参/出参 struct（`#[serde(rename_all = "camelCase")]`）；改完跑 `pnpm parity:update` 校验与更新快照（生成器见 `src-tauri/tests/dto_parity_export.rs`）。
+2. **Command 注册**：在 `src-tauri/src/features/<feature>/*commands.rs` 新增 `#[tauri::command]` 并注册到 `src-tauri/src/lib.rs` `generate_handler!`。
+3. **Reason 文案**：每个 `.with_reason("<camelCaseReason>")` 必须在 `src/shared/i18n/locales/{zh,en}.json` 的 `errors.<ERROR_CODE>.<reason>` 下双语补齐。
+4. **失败单测**：新增 command 至少有一条 `#[test]` 在函数体内同时出现命令名与 `expect_err`。
+5. **前端包装**：在对应 `*-commands.ts` 新增 `invokeCommand` wrapper、单测与下方注册表登记。
+
 ## Command 注册表
 
 | 分组         | Command                                                                                                                                                            | 前端 wrapper / 类型                                                 | Rust adapter                             |

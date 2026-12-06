@@ -8,19 +8,21 @@ REPO_ROOT="${REVIEW_DIFF_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 usage() {
   cat <<'USAGE'
 用法:
-  export-review-diff.sh [--base <ref>] [--with-callers] [--include-deleted-body] [out-path]
+  export-review-diff.sh [--base <ref>] [--with-callers] [--index-only] [--include-deleted-body] [out-path]
   export-review-diff.sh -h | --help
 
 说明:
   汇总 `git diff <base>` 与未跟踪新文件（默认 `<base>` 为 `HEAD`，排除 `.scratch/` 与纯生成快照 `rust-dto-signatures.json`），
   默认省略已删除文件的逐行 `-` 正文（加 `--include-deleted-body` 可输出完整删除正文）；
   传入 out-path 时写入目标文件，不传时输出到 stdout；
-  加 `--with-callers` 时在 diff 头部输出改动文件（含行号范围与增删行数）与 TS/Rust 直接调用方索引。
+  加 `--with-callers` 时在 diff 头部输出改动文件（区分聚合文件 `diff L*` 与真实源码 `src L*` 区间）与 TS/Rust 直接调用方索引；
+  加 `--index-only` 时仅输出 `# Review Index` 与 `# Direct callers`，不输出 diff 正文（隐含 `--with-callers`）。
 USAGE
 }
 
 base_ref="HEAD"
 with_callers=0
+index_only=0
 include_deleted_body=0
 out_path=""
 while [[ $# -gt 0 ]]; do
@@ -45,6 +47,11 @@ while [[ $# -gt 0 ]]; do
       ;;
     --with-callers)
       with_callers=1
+      shift
+      ;;
+    --index-only)
+      with_callers=1
+      index_only=1
       shift
       ;;
     --include-deleted-body)
@@ -129,6 +136,7 @@ emit_with_callers() {
     REVIEW_BASE_REF="${base_ref}" \
     REVIEW_BODY_FILE="${body_file}" \
     REVIEW_INCLUDE_DELETED_BODY="${include_deleted_body}" \
+    REVIEW_INDEX_ONLY="${index_only}" \
     python3 - <<'PY'
 import os
 import re
@@ -139,6 +147,7 @@ repo_root = os.environ["REVIEW_REPO_ROOT"]
 base_ref = os.environ.get("REVIEW_BASE_REF") or "HEAD"
 body_file = os.environ["REVIEW_BODY_FILE"]
 include_deleted_body = os.environ.get("REVIEW_INCLUDE_DELETED_BODY") == "1"
+index_only = os.environ.get("REVIEW_INDEX_ONLY") == "1"
 generated_excludes = {
     "src/shared/commands/__parity__/rust-dto-signatures.json",
 }
@@ -175,6 +184,7 @@ with open(body_file, "r", encoding="utf-8", errors="replace") as f:
 blocks = []
 current = None
 diff_header_re = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+hunk_header_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 def finalize_block(block, end_line):
     if block is not None:
@@ -192,6 +202,7 @@ for idx, line in enumerate(body_lines, start=1):
             "b_path": m.group(2) if m else "",
             "rel_start": idx,
             "rel_end": idx,
+            "src_ranges": [],
             "adds": 0,
             "dels": 0,
         }
@@ -206,6 +217,18 @@ for idx, line in enumerate(body_lines, start=1):
     elif line.startswith("+++ /dev/null"):
         if current["a_path"]:
             current["path"] = current["a_path"]
+    elif line.startswith("@@ "):
+        hm = hunk_header_re.match(line)
+        if hm:
+            start = int(hm.group(1))
+            count = int(hm.group(2)) if hm.group(2) is not None else 1
+            if count == 0:
+                current["src_ranges"].append(f"L{start}")
+            else:
+                end = start + count - 1
+                current["src_ranges"].append(
+                    f"L{start}" if start == end else f"L{start}-L{end}"
+                )
     elif line.startswith("+") and not line.startswith("+++"):
         current["adds"] += 1
     elif line.startswith("-") and not line.startswith("---"):
@@ -273,14 +296,16 @@ num_changed_lines = len(changed_files) if changed_files else 1
 num_caller_lines = len(sorted_callers) if sorted_callers else 1
 # header 行结构:
 #   1: # Review Index
+#   1: # (diff L* 为导出文件行号，src L* 为真实源码行号)
 #   1: # Changed files:
 #   N:   changed lines (or (none))
 #   1: # Direct callers:
 #   M:   caller lines (or (none))
 #   1: blank line
-header_lines = 1 + 1 + num_changed_lines + 1 + num_caller_lines + 1
+header_lines = 1 + 1 + 1 + num_changed_lines + 1 + num_caller_lines + 1
 
 sys.stdout.write("# Review Index\n")
+sys.stdout.write("# (diff L* 为导出文件行号，src L* 为真实源码行号)\n")
 sys.stdout.write("# Changed files:\n")
 if not changed_files:
     sys.stdout.write("#   (none)\n")
@@ -296,11 +321,17 @@ else:
             else:
                 sys.stdout.write(f"#   - {cf}\n")
         else:
-            abs_start = header_lines + b["rel_start"]
-            abs_end = header_lines + b["rel_end"]
-            sys.stdout.write(
-                f"#   - {cf} (L{abs_start}-L{abs_end}, +{b['adds']}/-{b['dels']})\n"
-            )
+            src_summary = ",".join(b["src_ranges"]) if b["src_ranges"] else "binary"
+            if index_only:
+                sys.stdout.write(
+                    f"#   - {cf} (src {src_summary}, +{b['adds']}/-{b['dels']})\n"
+                )
+            else:
+                abs_start = header_lines + b["rel_start"]
+                abs_end = header_lines + b["rel_end"]
+                sys.stdout.write(
+                    f"#   - {cf} (diff L{abs_start}-L{abs_end}, src {src_summary}, +{b['adds']}/-{b['dels']})\n"
+                )
 
 sys.stdout.write("# Direct callers:\n")
 if not sorted_callers:
@@ -308,9 +339,9 @@ if not sorted_callers:
 else:
     for c in sorted_callers:
         sys.stdout.write(f"#   - {c}\n")
-sys.stdout.write("\n")
-
-sys.stdout.writelines(body_lines)
+if not index_only:
+    sys.stdout.write("\n")
+    sys.stdout.writelines(body_lines)
 PY
 }
 

@@ -1225,6 +1225,8 @@ describe("UnifiedSettingsActivity project panels regression", () => {
 
     renderUnifiedInEnglish({ activeSection: "agents" });
     await screen.findByRole("table", { name: "Configured agents" });
+    await screen.findByRole("button", { name: "Reorder Visible Codex" });
+    await screen.findByRole("button", { name: "Reorder Visible Grok" });
 
     // 原地释放不触发保存
     dragAgentRow("Visible Codex", "Visible Codex");
@@ -1246,6 +1248,12 @@ describe("UnifiedSettingsActivity project panels regression", () => {
       expect(saveAgentDisplayOrderMock).toHaveBeenCalledWith({
         profileIds: [33, 22, 11],
       }),
+    );
+    await waitFor(() =>
+      expect(agentRowNames(agentTableRows())).toEqual([
+        "Visible Grok",
+        "Visible Codex",
+      ]),
     );
 
     // 保存排序失败时回滚顺序并展示状态错误

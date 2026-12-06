@@ -86,6 +86,18 @@ jobs:
       - name: 前端测试用例删减门禁
         run: node scripts/check-test-case-deletions.mjs --from "${{ github.event.pull_request.base.sha }}"
 
+      - name: 前端 CSS 动效降级门禁
+        run: node scripts/check-css-reduced-motion.mjs --from "${{ github.event.pull_request.base.sha }}"
+
+      - name: 前端 CSS Token 与根选择器门禁
+        run: node scripts/check-css-tokens.mjs --from "${{ github.event.pull_request.base.sha }}"
+
+      - name: 前端抑制注解与跳过测试门禁
+        run: node scripts/check-frontend-suppressions.mjs --from "${{ github.event.pull_request.base.sha }}"
+
+      - name: 前端 i18n 未使用新增键门禁
+        run: node scripts/check-unused-i18n-keys.mjs --from "${{ github.event.pull_request.base.sha }}"
+
       - name: 文档相对链接检查
         run: node scripts/check-doc-links.mjs
 
@@ -103,6 +115,11 @@ jobs:
           bash scripts/tests/doc-links-gate.test.sh
           bash scripts/tests/export-review-diff.test.sh
           bash scripts/tests/test-case-deletions-gate.test.sh
+          bash scripts/tests/css-reduced-motion-gate.test.sh
+          bash scripts/tests/css-tokens-gate.test.sh
+          bash scripts/tests/frontend-suppressions-gate.test.sh
+          bash scripts/tests/frontend-gates-wrapper.test.sh
+          bash scripts/tests/unused-i18n-keys-gate.test.sh
 
   # tag 触发：构建 Universal Mac 包并创建 draft Release
   release-macos:

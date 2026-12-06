@@ -188,9 +188,9 @@ export function AgentsSettingsPanel<
                   if (typeof handle.setPointerCapture === "function") {
                     handle.setPointerCapture(event.pointerId);
                   }
-                  const startOrderedIds = filterVisibleAgentProfiles(
-                    profilesRef.current,
-                  ).map((item) => item.id);
+                  const startOrderedIds = visibleProfiles.map(
+                    (item) => item.id,
+                  );
                   reorderDragRef.current = {
                     pointerId: event.pointerId,
                     draggedId: profile.id,

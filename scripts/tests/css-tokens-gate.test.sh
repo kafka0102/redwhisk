@@ -91,4 +91,37 @@ if CSS_TOKEN_GATE_REPO_ROOT="${repo4}" node "${checker}" --from "${base_sha}" >/
   exit 1
 fi
 
+echo "测试 5：拦截 CSS 与 TS 模板中恒无效的 :root ... html 选择器，放行有效选择器与测试断言"
+repo5="${tmp}/repo5"
+setup_repo "${repo5}"
+cat > "${repo5}/src/shared/styles/root-ok.css" <<'CSS'
+:where(:root[data-theme="dark"]),
+:where(:root[data-theme="dark"] body) {
+  background: var(--color-surface);
+}
+CSS
+cat > "${repo5}/src/shared/styles/root-ok.test.ts" <<'TS'
+export const expectedBadSelector = ":where(:root[data-theme=\"dark\"] html)";
+TS
+CSS_TOKEN_GATE_REPO_ROOT="${repo5}" node "${checker}" >/dev/null
+
+cat > "${repo5}/src/shared/styles/root-bad.css" <<'CSS'
+:root[data-theme="dark"] html {
+  background: var(--color-surface);
+}
+CSS
+if CSS_TOKEN_GATE_REPO_ROOT="${repo5}" node "${checker}" >/dev/null 2>&1; then
+  echo "失败：应拦截 CSS 中的 :root[data-theme=\"dark\"] html" >&2
+  exit 1
+fi
+rm -f "${repo5}/src/shared/styles/root-bad.css"
+
+cat > "${repo5}/src/shared/styles/root-bad.ts" <<'TS'
+export const css = `:where(:root[data-theme="dark"] html) { background: #1f2022; }`;
+TS
+if CSS_TOKEN_GATE_REPO_ROOT="${repo5}" node "${checker}" >/dev/null 2>&1; then
+  echo "失败：应拦截 TS 模板中的 :where(:root[data-theme=\"dark\"] html)" >&2
+  exit 1
+fi
+
 echo "全部 css-tokens 门禁测试通过"

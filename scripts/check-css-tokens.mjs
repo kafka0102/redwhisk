@@ -19,6 +19,9 @@ const REPO_ROOT = process.env.CSS_TOKEN_GATE_REPO_ROOT
 const TOKENS_REL_PATH = "src/shared/styles/tokens.css";
 const MANAGED_TOKEN_REF =
   /var\(\s*(--(?:color|radius|shadow|font)-[a-zA-Z0-9-]+)\s*(,|\))/g;
+// `:root` 本身即 `html` 根元素，`:root[...] html` 只会匹配 `html` 后代 `html`（恒不命中）。
+const INVALID_ROOT_DESCENDANT_HTML_RE =
+  /:root(?:\[[^\]]*\]|:[a-zA-Z0-9_-]+(?:\([^)]*\))?)*\s+html(?=$|[^a-zA-Z0-9_-])/;
 
 function parseArgs(argv) {
   let mode = "worktree";
@@ -92,8 +95,16 @@ function readContent(mode, relPath) {
   return fs.existsSync(fullPath) ? fs.readFileSync(fullPath, "utf8") : "";
 }
 
+function isStyleSelectorTarget(relPath) {
+  if (!relPath.startsWith("src/")) return false;
+  if (relPath.endsWith(".css")) return true;
+  if (!relPath.endsWith(".ts") && !relPath.endsWith(".tsx")) return false;
+  return !/\.(?:test|spec)\.(?:ts|tsx)$/.test(relPath);
+}
+
 function collectAddedLinesFromDiff(diffText) {
-  const addedByFile = new Map();
+  const addedCssByFile = new Map();
+  const addedSelectorTargets = new Map();
   let currentFile = null;
   let currentLine = 0;
 
@@ -111,20 +122,26 @@ function collectAddedLinesFromDiff(diffText) {
       currentLine = Number(hunkMatch[1]);
       continue;
     }
-    if (!currentFile || !currentFile.startsWith("src/") || !currentFile.endsWith(".css")) {
+    if (!currentFile || !isStyleSelectorTarget(currentFile)) {
       continue;
     }
     if (line.startsWith("+") && !line.startsWith("+++")) {
-      const list = addedByFile.get(currentFile) ?? [];
-      list.push({ lineNumber: currentLine, text: line.slice(1) });
-      addedByFile.set(currentFile, list);
+      const entry = { lineNumber: currentLine, text: line.slice(1) };
+      const selectorList = addedSelectorTargets.get(currentFile) ?? [];
+      selectorList.push(entry);
+      addedSelectorTargets.set(currentFile, selectorList);
+      if (currentFile.endsWith(".css")) {
+        const cssList = addedCssByFile.get(currentFile) ?? [];
+        cssList.push(entry);
+        addedCssByFile.set(currentFile, cssList);
+      }
       currentLine += 1;
     } else if (!line.startsWith("-") && !line.startsWith("\\")) {
       currentLine += 1;
     }
   }
 
-  return addedByFile;
+  return { addedCssByFile, addedSelectorTargets };
 }
 
 function collectCandidates(mode, fromRef) {
@@ -135,7 +152,9 @@ function collectCandidates(mode, fromRef) {
         ? ["diff", "-U0", "--diff-filter=ACMR", `${fromRef}..HEAD`, "--", "src"]
         : ["diff", "-U0", "--diff-filter=ACMR", "HEAD", "--", "src"];
 
-  const addedByFile = collectAddedLinesFromDiff(runGit(diffArgs));
+  const { addedCssByFile, addedSelectorTargets } = collectAddedLinesFromDiff(
+    runGit(diffArgs),
+  );
 
   if (mode === "worktree") {
     const untracked = runGit([
@@ -147,7 +166,7 @@ function collectCandidates(mode, fromRef) {
     ]);
     for (const relPath of untracked.split(/\r?\n/)) {
       const trimmed = relPath.trim();
-      if (!trimmed || !trimmed.startsWith("src/") || !trimmed.endsWith(".css")) {
+      if (!trimmed || !isStyleSelectorTarget(trimmed)) {
         continue;
       }
       const content = readContent(mode, trimmed);
@@ -155,25 +174,32 @@ function collectCandidates(mode, fromRef) {
         lineNumber: index + 1,
         text,
       }));
-      addedByFile.set(trimmed, lines);
+      addedSelectorTargets.set(trimmed, lines);
+      if (trimmed.endsWith(".css")) {
+        addedCssByFile.set(trimmed, lines);
+      }
     }
   }
 
-  return addedByFile;
+  return { addedCssByFile, addedSelectorTargets };
 }
 
 const { mode, fromRef } = parseArgs(process.argv.slice(2));
-const addedByFile = collectCandidates(mode, fromRef);
+const { addedCssByFile, addedSelectorTargets } = collectCandidates(
+  mode,
+  fromRef,
+);
 
-if (addedByFile.size === 0) {
+if (addedCssByFile.size === 0 && addedSelectorTargets.size === 0) {
   console.log("CSS Token 存在性检查通过（无新增 CSS 行）。");
   process.exit(0);
 }
 
 const globalTokens = extractDeclaredVars(readContent(mode, TOKENS_REL_PATH));
 const violations = [];
+const invalidSelectors = [];
 
-for (const [relPath, addedLines] of [...addedByFile.entries()].sort()) {
+for (const [relPath, addedLines] of [...addedCssByFile.entries()].sort()) {
   const localTokens = extractDeclaredVars(readContent(mode, relPath));
   for (const { lineNumber, text } of addedLines) {
     const cleanedLine = stripCssComments(text);
@@ -190,16 +216,35 @@ for (const [relPath, addedLines] of [...addedByFile.entries()].sort()) {
   }
 }
 
-if (violations.length > 0) {
-  console.error(
-    `CSS Token 存在性检查失败：以下新增 CSS 引用了未在 ${TOKENS_REL_PATH} 或同文件中声明的变量：`,
-  );
-  for (const item of violations) {
-    console.error(`  - ${item.relPath}:${item.lineNumber} -> var(${item.tokenName})`);
+for (const [relPath, addedLines] of [...addedSelectorTargets.entries()].sort()) {
+  for (const { lineNumber, text } of addedLines) {
+    const cleanedLine = stripCssComments(text).replace(/^\s*\/\/.*$/, "");
+    if (INVALID_ROOT_DESCENDANT_HTML_RE.test(cleanedLine)) {
+      invalidSelectors.push({ relPath, lineNumber, text: cleanedLine.trim() });
+    }
+  }
+}
+
+if (violations.length > 0 || invalidSelectors.length > 0) {
+  if (violations.length > 0) {
+    console.error(
+      `CSS Token 存在性检查失败：以下新增 CSS 引用了未在 ${TOKENS_REL_PATH} 或同文件中声明的变量：`,
+    );
+    for (const item of violations) {
+      console.error(`  - ${item.relPath}:${item.lineNumber} -> var(${item.tokenName})`);
+    }
+  }
+  if (invalidSelectors.length > 0) {
+    console.error(
+      "CSS 选择器检查失败：`:root` 即 `html` 本身，禁止使用恒不命中的 `:root ... html` 后代选择器（请改为 `:root[...]` 或 `:root[...] body`）：",
+    );
+    for (const item of invalidSelectors) {
+      console.error(`  - ${item.relPath}:${item.lineNumber} -> ${item.text}`);
+    }
   }
   process.exit(1);
 }
 
 console.log(
-  `CSS Token 存在性检查通过（检查 ${addedByFile.size} 个 CSS 文件，0 违规）。`,
+  `CSS Token 存在性检查通过（检查 ${addedCssByFile.size} 个 CSS 文件、${addedSelectorTargets.size} 个样式目标文件，0 违规）。`,
 );
