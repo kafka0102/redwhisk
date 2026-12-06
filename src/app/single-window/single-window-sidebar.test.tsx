@@ -856,4 +856,82 @@ describe("SingleWindowSidebar", () => {
       screen.getByRole("button", { name: /All projects\s*1 running/ }),
     ).toBeInTheDocument();
   });
+
+  it("超过 10 个项目时，ProjectScopePopover 渲染全部项目并可选中第 12 项，NewSessionTrigger 仅键盘导航时滚动高亮项（mouseEnter 不触发滚动）", async () => {
+    const user = userEvent.setup();
+    const twelveProjects = Array.from({ length: 12 }, (_, index) =>
+      makeProject({
+        id: index + 1,
+        name: `project-${index + 1}`,
+        path: `/tmp/project-${index + 1}`,
+      }),
+    );
+
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const scrollIntoViewMock = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: scrollIntoViewMock,
+    });
+
+    try {
+      const { props } = renderSidebar({
+        projects: twelveProjects,
+        projectScope: "all",
+      });
+
+      await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+      const scopeList = document.body.querySelector(".sw-popover-list");
+      expect(scopeList).not.toBeNull();
+      const scopeButtons = within(scopeList as HTMLElement).getAllByRole(
+        "button",
+      );
+      expect(scopeButtons).toHaveLength(12);
+      await user.click(screen.getByRole("button", { name: "project-12" }));
+      expect(props.onSelectProjectScope).toHaveBeenCalledWith(12);
+
+      await user.click(screen.getByRole("button", { name: "新建 Session" }));
+      const listbox = screen.getByRole("listbox", {
+        name: "选择新建会话的项目",
+      });
+      const options = within(listbox).getAllByRole("option");
+      expect(options).toHaveLength(12);
+
+      // 隔离反例：鼠标悬停只切换高亮，不调用 scrollIntoView
+      scrollIntoViewMock.mockClear();
+      fireEvent.mouseEnter(options[10]);
+      expect(options[10]).toHaveAttribute("aria-selected", "true");
+      expect(scrollIntoViewMock).not.toHaveBeenCalled();
+
+      // 键盘方向键导航应将高亮项滚入可视区并支持选中第 11 项
+      fireEvent.mouseEnter(options[0]);
+      scrollIntoViewMock.mockClear();
+      for (let step = 0; step < 10; step += 1) {
+        await user.keyboard("{ArrowDown}");
+      }
+      expect(options[10]).toHaveAttribute("aria-selected", "true");
+      expect(scrollIntoViewMock).toHaveBeenCalledTimes(10);
+      expect(scrollIntoViewMock.mock.instances[9]).toBe(options[10]);
+      expect(scrollIntoViewMock).toHaveBeenLastCalledWith({
+        block: "nearest",
+      });
+
+      await user.keyboard("{ArrowUp}");
+      expect(options[9]).toHaveAttribute("aria-selected", "true");
+      expect(scrollIntoViewMock.mock.instances[10]).toBe(options[9]);
+      expect(scrollIntoViewMock).toHaveBeenLastCalledWith({
+        block: "nearest",
+      });
+
+      await user.keyboard("{ArrowDown}{Enter}");
+      expect(props.onStartDraft).toHaveBeenCalledWith(11);
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        configurable: true,
+        writable: true,
+        value: originalScrollIntoView,
+      });
+    }
+  });
 });

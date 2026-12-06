@@ -1,6 +1,8 @@
 import { Plus } from "lucide-react";
 import {
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
   type ReactElement,
@@ -51,6 +53,8 @@ export function SingleWindowProjectPickerPopover({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const shouldScrollHighlightedRef = useRef(false);
 
   const filteredProjects = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -67,7 +71,18 @@ export function SingleWindowProjectPickerPopover({
       ? -1
       : Math.min(highlightedIndex, filteredProjects.length - 1);
 
+  useEffect(() => {
+    if (!shouldScrollHighlightedRef.current) {
+      return;
+    }
+    shouldScrollHighlightedRef.current = false;
+    listRef.current
+      ?.querySelector<HTMLElement>('[data-highlighted="true"]')
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [effectiveHighlightIndex]);
+
   function handleOpenChange(nextOpen: boolean) {
+    shouldScrollHighlightedRef.current = false;
     setOpen(nextOpen);
     if (nextOpen) {
       setHighlightedIndex(0);
@@ -96,11 +111,13 @@ export function SingleWindowProjectPickerPopover({
     }
     if (event.key === "ArrowDown") {
       event.preventDefault();
+      shouldScrollHighlightedRef.current = true;
       setHighlightedIndex((current) => (current + 1) % filteredProjects.length);
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
+      shouldScrollHighlightedRef.current = true;
       setHighlightedIndex(
         (current) =>
           (current - 1 + filteredProjects.length) % filteredProjects.length,
@@ -127,6 +144,7 @@ export function SingleWindowProjectPickerPopover({
         onKeyDown={handleKeyDown}
       >
         <div
+          ref={listRef}
           role="listbox"
           aria-label={listAriaLabel}
           className="sw-popover-list"
@@ -142,7 +160,10 @@ export function SingleWindowProjectPickerPopover({
                   index === effectiveHighlightIndex ? "true" : undefined
                 }
                 className="sw-menu-item"
-                onMouseEnter={() => setHighlightedIndex(index)}
+                onMouseEnter={() => {
+                  shouldScrollHighlightedRef.current = false;
+                  setHighlightedIndex(index);
+                }}
                 onClick={() => handleSelectProject(project.id)}
               >
                 <span className="sw-menu-item__main">
@@ -191,6 +212,7 @@ export function SingleWindowProjectPickerPopover({
           placeholder={t("singleWindow.searchProjectPlaceholder")}
           value={search}
           onChange={(event) => {
+            shouldScrollHighlightedRef.current = false;
             setSearch(event.target.value);
             setHighlightedIndex(0);
           }}

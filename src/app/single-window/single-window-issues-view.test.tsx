@@ -683,4 +683,77 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       "data-tauri-drag-region",
     );
   });
+
+  it("全局 Issues 看板存在 12 个项目时，点击新建可通过键盘导航滚动至第 11 项并进入该项目新建页", async () => {
+    const user = userEvent.setup();
+    const twelveProjects = Array.from({ length: 12 }, (_, index) =>
+      makeSingleWindowProjectItem(index + 1, `IssueProject-${index + 1}`),
+    );
+    vi.mocked(listProjects).mockResolvedValue({
+      projects: twelveProjects,
+    });
+
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const scrollIntoViewMock = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: scrollIntoViewMock,
+    });
+
+    try {
+      renderWorkbench();
+
+      await waitFor(() => {
+        expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole("button", { name: "Issues" }));
+      await waitFor(() => {
+        expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole("button", { name: "新建" }));
+      const listbox = await screen.findByRole("listbox", {
+        name: "选择新建 Issue 的项目",
+      });
+      expect(listbox).toHaveClass("sw-popover-list");
+      const options = within(listbox).getAllByRole("option");
+      expect(options).toHaveLength(12);
+
+      for (let step = 0; step < 10; step += 1) {
+        await user.keyboard("{ArrowDown}");
+      }
+      expect(options[10]).toHaveAttribute("aria-selected", "true");
+      expect(
+        scrollIntoViewMock.mock.instances[
+          scrollIntoViewMock.mock.instances.length - 1
+        ],
+      ).toBe(options[10]);
+      expect(scrollIntoViewMock).toHaveBeenLastCalledWith({
+        block: "nearest",
+      });
+
+      await user.keyboard("{Enter}");
+
+      expect(
+        await screen.findByRole("button", { name: "← 全部 Issues" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("IssueProject-11")).toBeInTheDocument();
+      await waitFor(() => {
+        expect(
+          document.querySelector('input[name="title"]'),
+        ).toBeInTheDocument();
+      });
+      expect(listIssues).toHaveBeenCalledWith(
+        expect.objectContaining({ projectId: 11 }),
+      );
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        configurable: true,
+        writable: true,
+        value: originalScrollIntoView,
+      });
+    }
+  });
 });
