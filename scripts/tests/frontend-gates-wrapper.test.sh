@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# 契约测试：check-frontend-gates.sh 支持 --static-only、参数冲突检测及 lint+typecheck 同轮合并汇报。
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source_script="${repo_root}/scripts/check-frontend-gates.sh"
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "${tmp_dir}"' EXIT
+
+sample="${tmp_dir}/repo"
+bin_dir="${tmp_dir}/bin"
+calls_file="${tmp_dir}/calls.txt"
+mkdir -p "${sample}/scripts" "${bin_dir}"
+
+cp "${source_script}" "${sample}/scripts/check-frontend-gates.sh"
+chmod +x "${sample}/scripts/check-frontend-gates.sh"
+
+# 桩化子门禁脚本
+cat >"${sample}/scripts/check-frontend-file-size.sh" <<'SH'
+#!/usr/bin/env bash
+printf 'check-frontend-file-size %s\n' "$*" >>"${GATES_CALLS}"
+SH
+chmod +x "${sample}/scripts/check-frontend-file-size.sh"
+
+for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-doc-links.mjs; do
+  cat >"${sample}/scripts/${mjs}" <<JS
+import fs from "node:fs";
+fs.appendFileSync(process.env.GATES_CALLS, "${mjs} " + process.argv.slice(2).join(" ") + "\\n");
+JS
+done
+
+# 桩化 pnpm
+cat >"${bin_dir}/pnpm" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'pnpm %s\n' "$*" >>"${GATES_CALLS}"
+if [[ "${1:-}" == "lint" && "${FAKE_LINT_FAIL:-0}" == "1" ]]; then
+  exit 1
+fi
+if [[ "${1:-}" == "typecheck" && "${FAKE_TYPECHECK_FAIL:-0}" == "1" ]]; then
+  exit 2
+fi
+SH
+chmod +x "${bin_dir}/pnpm"
+
+git -C "${sample}" init -q
+git -C "${sample}" config user.email "redwhisk@example.test"
+git -C "${sample}" config user.name "RedWhisk Test"
+printf '%s\n' "init" >"${sample}/README.md"
+git -C "${sample}" add README.md scripts
+git -C "${sample}" commit -q -m "init"
+
+fail() {
+  echo "FAIL: $1" >&2
+  exit 1
+}
+
+echo "==> --static-only 跑第 1–4d 项并跳过 pnpm test / browser / build"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --static-only 2>&1
+)" || fail "--static-only 应通过: ${output}"
+grep -Fq -- 'pnpm format' "${calls_file}" || fail "缺少 pnpm format"
+grep -Fq -- 'pnpm lint' "${calls_file}" || fail "缺少 pnpm lint"
+grep -Fq -- 'pnpm typecheck' "${calls_file}" || fail "缺少 pnpm typecheck"
+grep -Fq -- 'check-frontend-file-size' "${calls_file}" || fail "缺少 file-size 检查"
+grep -Fq -- 'check-frontend-suppressions.mjs' "${calls_file}" || fail "缺少 suppressions 检查"
+if grep -Fq -- 'pnpm test' "${calls_file}"; then
+  fail "--static-only 不应执行 pnpm test"
+fi
+if grep -Fq -- 'pnpm build' "${calls_file}"; then
+  fail "--static-only 不应执行 pnpm build"
+fi
+
+echo "==> pnpm lint 失败时仍应执行 pnpm typecheck 后统一退出"
+: >"${calls_file}"
+if output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_LINT_FAIL=1 \
+    bash "${sample}/scripts/check-frontend-gates.sh" --static-only 2>&1
+)"; then
+  fail "lint 失败时整体应退出非 0"
+fi
+grep -Fq -- 'pnpm lint' "${calls_file}" || fail "应执行 pnpm lint"
+grep -Fq -- 'pnpm typecheck' "${calls_file}" || fail "lint 失败后仍应执行 pnpm typecheck"
+[[ "${output}" == *"lint_rc=1, typecheck_rc=0"* ]] || fail "缺少合并错误码摘要: ${output}"
+
+echo "==> --static-only 与 --with-build / --with-browser 冲突应退出 2"
+set +e
+bash "${sample}/scripts/check-frontend-gates.sh" --static-only --with-build >/dev/null 2>&1
+rc_build=$?
+bash "${sample}/scripts/check-frontend-gates.sh" --static-only --with-browser >/dev/null 2>&1
+rc_browser=$?
+set -e
+[[ "${rc_build}" == "2" ]] || fail "--static-only --with-build 应退出 2，实际为 ${rc_build}"
+[[ "${rc_browser}" == "2" ]] || fail "--static-only --with-browser 应退出 2，实际为 ${rc_browser}"
+
+echo "PASS: 前端门禁包装器测试全部通过"

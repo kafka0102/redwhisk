@@ -31,6 +31,7 @@ import type { ProjectSummary } from "../app";
 import { SingleWindowQuickJumpDialog } from "./single-window-quick-jump-dialog";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
+  makeEmptyChangeRequestListResponse,
   makeSingleWindowProjectItem,
   makeStandaloneSession,
 } from "./single-window-test-fixtures";
@@ -589,14 +590,9 @@ describe("SingleWindowWorkbenchApp quick jump integration", () => {
       issues: [],
       statusTotals: { backlog: 0, running: 0, review: 0, completed: 0 },
     });
-    listProjectChangeRequestsMock.mockReset().mockResolvedValue({
-      tabCount: 0,
-      pullRequestRefs: [],
-      counts: { open: 0, closed: 0 },
-      rows: [],
-      lastSyncedAt: null,
-      syncError: null,
-    });
+    listProjectChangeRequestsMock
+      .mockReset()
+      .mockResolvedValue(makeEmptyChangeRequestListResponse());
     syncProjectChangeRequestsMock.mockReset().mockResolvedValue({
       outcome: "skipped",
       errorCode: null,

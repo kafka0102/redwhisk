@@ -92,4 +92,33 @@ REVIEW_DIFF_ROOT="${sample}" bash "${script}" --include-deleted-body "${out_with
 grep -Fq -- '-deleted-line-1' "${out_with_deleted}" ||
   fail "--include-deleted-body 应包含已删除文件正文"
 
+echo "==> --base 支持非 HEAD 基线且不改变工作区状态"
+printf '%s\n' "committed-in-second" >"${sample}/src/committed-only.txt"
+git -C "${sample}" add src/committed-only.txt
+git -C "${sample}" commit -q -m "second"
+printf '%s\n' "unstaged-after-second" >"${sample}/src/tracked.txt"
+
+status_before_base="$(git -C "${sample}" status --short)"
+out_base_1="${tmp_dir}/out/review-base-1.diff"
+out_base_2="${tmp_dir}/out/review-base-2.diff"
+REVIEW_DIFF_ROOT="${sample}" bash "${script}" --base HEAD~1 "${out_base_1}"
+REVIEW_DIFF_ROOT="${sample}" bash "${script}" --base=HEAD~1 --with-callers "${out_base_2}"
+status_after_base="$(git -C "${sample}" status --short)"
+[[ "${status_before_base}" == "${status_after_base}" ]] ||
+  fail "--base 模式不应改变工作区或暂存区状态"
+grep -Fq 'src/committed-only.txt' "${out_base_1}" ||
+  fail "--base HEAD~1 应包含第二次提交新增的文件"
+grep -Fq 'src/tracked.txt' "${out_base_1}" ||
+  fail "--base HEAD~1 应包含工作区未提交修改"
+grep -Fq 'src/untracked.txt' "${out_base_1}" ||
+  fail "--base HEAD~1 应包含未跟踪新文件"
+grep -Fq '#   - src/committed-only.txt' "${out_base_2}" ||
+  fail "--base=HEAD~1 --with-callers 索引缺少提交文件"
+
+set +e
+REVIEW_DIFF_ROOT="${sample}" bash "${script}" --base >/dev/null 2>&1
+rc_missing_base=$?
+set -e
+[[ "${rc_missing_base}" == "2" ]] || fail "缺少 --base 参数值应退出 2，实际为 ${rc_missing_base}"
+
 echo "PASS: export review diff"

@@ -1,6 +1,16 @@
 import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
+import type { ChangeRequestListResponse } from "../../features/issues/change-request-commands";
 import type { ProjectListItem } from "../../features/project/project-commands";
 import type { ProjectIssueSourceSettings } from "../../features/settings/issue-source-commands";
+import type {
+  AgentProfileListResponse,
+  AgentProfileRecord,
+  ProjectLabelListResponse,
+  ProjectLabelRecord,
+  SavedAgentSkillListResponse,
+  SavedAgentSkillRecord,
+} from "../../features/settings/settings-commands";
+import type { EnsureProjectTerminalsResult } from "../../features/terminals/project-terminal-commands";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 
 export function makeSingleWindowProjectItem(
@@ -62,3 +72,67 @@ export const DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS: ProjectIssueSourceSett
       checkedAt: 1,
     },
   };
+
+export function makeSingleWindowAgentProfile(
+  overrides: Partial<AgentProfileRecord> = {},
+): AgentProfileRecord {
+  return {
+    id: 1,
+    name: "Codex",
+    agentType: "codex",
+    command: "codex",
+    scope: "global",
+    projectId: null,
+    mode: "default",
+    dangerous: false,
+    defaultSkill: "",
+    promptTemplate: "",
+    del: 0,
+    displayMode: "json",
+    enabled: true,
+    displayOrder: 0,
+    ...overrides,
+  };
+}
+
+export function makeEmptyAgentProfileListResponse(
+  profiles: AgentProfileRecord[] = [],
+): AgentProfileListResponse {
+  return { profiles };
+}
+
+export function makeEmptyProjectLabelListResponse(
+  labels: ProjectLabelRecord[] = [],
+): ProjectLabelListResponse {
+  return { labels };
+}
+
+export function makeEmptySavedAgentSkillListResponse(
+  skills: SavedAgentSkillRecord[] = [],
+): SavedAgentSkillListResponse {
+  return { skills };
+}
+
+export function makeEmptyEnsureProjectTerminalsResult(
+  overrides: Partial<EnsureProjectTerminalsResult> = {},
+): EnsureProjectTerminalsResult {
+  return {
+    terminals: [],
+    shellFailures: [],
+    ...overrides,
+  };
+}
+
+export function makeEmptyChangeRequestListResponse(
+  overrides: Partial<ChangeRequestListResponse> = {},
+): ChangeRequestListResponse {
+  return {
+    rows: [],
+    tabCount: 0,
+    counts: { open: 0, closed: 0 },
+    pullRequestRefs: [],
+    lastSyncedAt: null,
+    syncError: null,
+    ...overrides,
+  };
+}

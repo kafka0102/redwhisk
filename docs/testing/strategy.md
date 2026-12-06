@@ -27,7 +27,9 @@
 ## 验收重点
 
 - 每个新 command 至少覆盖一个成功和一个失败路径。失败路径用 `scripts/check-rust-command-failure-tests.sh` 检查：新增命令要有一个 `#[test]`，函数体里同时出现命令名和 `expect_err`。
-- 新增可选 prop 的默认值与每个独立布尔门控（不得仅在与另一同时为真的门控重叠的路径下顺带覆盖），均须有单独的省略或隔离反例测试（改默认值或删单个子条件即红）。交卷前须逐项核对本次 `git diff` 新增的每个 `prop = default`、每个 `if (a || b)` / `&&` 子条件与新增导出函数/Hook，确认各自都有一条省略或反例测试。
+- 新增可选 prop 的默认值与每个独立布尔门控（不得仅在与另一同时为真的门控重叠的路径下顺带覆盖），均须有单独的省略或隔离反例测试（改默认值或删单个子条件即红）。交卷前须逐项核对本次 `git diff` 新增的每个 `prop = default`、每个 `if (a || b)` / `&&` 子条件与新增导出函数/Hook，确认各自都有一条省略或反例测试：
+  - **复合 `&&` / `||` 门控**：禁止只用同时满足两边的夹具（如同时聚焦目标元素测 `isInside(target) || isInside(activeElement)`），必须固定一边为假、另一边为真分别构造反例；无修饰键的快捷键也须有纯按键反例锁定修饰键条件；
+  - **多级排序比较器**：每一级排序键的测试夹具必须让下一级键刻意反向（如次级比较 `created_at` 更大者故意取更大的 `project_id`），确保删掉当前级键后排序必然翻转。
 - 新共享 seam 至少有一个测试使用下游调用方的真实输入形状（例如代码 Activity 的 `workspacePath`、Session 的 `sessionId`），不能只测先接入的一边。
 - 定时轮询或异步 hook 要覆盖“请求在途时隐藏、失焦、切 Tab 或卸载”：失活后恢复必须重新检测并交付正文，不能只推进签名或缓存；含状态迁移或错误恢复的刷新还须覆盖“未加载默认态向已加载态迁移”与“错误恢复后的下一稳态周期不重复拉取”（删掉对应分支即红）。
 - 每个新状态或分支至少覆盖合法迁移、非法迁移和持久化回读。
@@ -78,7 +80,7 @@ bash scripts/run-cargo-filter.sh --test <test-target> [filter]
 
 包装器先用 `--list` 确认至少命中一个测试，再执行真实测试；过滤零命中必须失败。直接使用 `cargo test <filter>` 只适合全量或你已独立确认命中时。
 
-多 worktree 并行或高负载下，全量 `cd src-tauri && cargo test --lib` 若偶发与改动无关的 `agent::*` PTY / 子进程超时，可使用全量无过滤 `cd src-tauri && cargo test --lib -- --test-threads=4` 复核；复核仍失败时再按「基线复现」定责。
+多 worktree 并行或高负载下，`bash scripts/run-cargo-filter.sh --lib-all` 已默认附加 `--test-threads=4` 限制并发（支持通过 `REDWHISK_CARGO_TEST_THREADS` 或显式 `--test-threads` 覆盖），以规避 `agent::*` PTY / 子进程偶发超时；复核仍失败时再按「基线复现」定责。
 
 有效红测必须进入目标行为并因预期缺陷失败。测试过滤零命中、无关 import/编译错误、模块路径写错或 fixture 路径错误都不是红；这些状态不能作为 TDD 的红测证据。
 

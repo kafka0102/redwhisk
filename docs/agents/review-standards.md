@@ -2,7 +2,7 @@
 
 审查 diff 时，Spec 轴除了票面验收，还要按下条判断。能用脚本拦住的事不写在这里。
 
-获取工作区完整评审 diff（含未跟踪文件且自动排除 `.scratch/`）使用 `bash scripts/export-review-diff.sh --with-callers`（附带改动文件与直接调用方索引）；超长测试文件按 diff 命中的行号区间定向 `read_file`。
+获取完整评审 diff（含未跟踪文件、自动排除 `.scratch/` 与纯生成快照）首选 `bash scripts/export-review-diff.sh [--base <ref>] --with-callers`（附带改动文件与直接调用方索引；未传 `--base` 时默认对比 `HEAD`）；超长测试文件按索引标注的行号区间定向 `read_file`。
 
 ## 先核对已有门禁
 

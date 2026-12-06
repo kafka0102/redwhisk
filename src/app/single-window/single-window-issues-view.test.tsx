@@ -35,6 +35,11 @@ import { I18nProvider } from "../../shared/i18n/i18n";
 import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
+  makeEmptyAgentProfileListResponse,
+  makeEmptyEnsureProjectTerminalsResult,
+  makeEmptyProjectLabelListResponse,
+  makeEmptySavedAgentSkillListResponse,
+  makeSingleWindowAgentProfile,
   makeSingleWindowProjectItem,
   makeStandaloneSession,
 } from "./single-window-test-fixtures";
@@ -230,28 +235,18 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       worktreePath: null,
       isDirty: false,
     } as never);
-    vi.mocked(listAgentProfiles).mockResolvedValue({
-      profiles: [
-        {
-          id: 1,
-          name: "Codex",
-          agentType: "codex",
-          command: "codex",
-          args: [],
-          env: {},
-          displayMode: "json",
-          isDefault: true,
-          isBuiltin: true,
-          isAvailable: true,
-        } as never,
-      ],
-    });
-    vi.mocked(listProjectLabels).mockResolvedValue({ labels: [] });
-    vi.mocked(listSavedAgentSkills).mockResolvedValue({ skills: [] });
-    vi.mocked(ensureProjectTerminals).mockResolvedValue({
-      terminals: [],
-      shellFailures: [],
-    });
+    vi.mocked(listAgentProfiles).mockResolvedValue(
+      makeEmptyAgentProfileListResponse([makeSingleWindowAgentProfile()]),
+    );
+    vi.mocked(listProjectLabels).mockResolvedValue(
+      makeEmptyProjectLabelListResponse(),
+    );
+    vi.mocked(listSavedAgentSkills).mockResolvedValue(
+      makeEmptySavedAgentSkillListResponse(),
+    );
+    vi.mocked(ensureProjectTerminals).mockResolvedValue(
+      makeEmptyEnsureProjectTerminalsResult(),
+    );
     vi.mocked(listIssues).mockImplementation(async (input) => {
       if (input.projectId === null) {
         return {

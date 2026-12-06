@@ -114,4 +114,50 @@ grep -Fq -- 'test --lib --offline -- --test-threads=4' "${calls_file}" ||
 grep -Fq -- 'SESSION=UNSET KIND=UNSET' "${envs_file}" ||
   fail "--lib-all 未剥离宿主 REDWHISK_* 环境变量: $(cat "${envs_file}")"
 
+echo "==> --lib-all 无额外参数时默认追加 -- --test-threads=4"
+: >"${calls_file}"
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=4" ]] ||
+  fail "无参数默认并发限制错误: $(cat "${calls_file}")"
+
+echo "==> --lib-all 仅传 --offline（无 --）时默认追加 -- --test-threads=4"
+: >"${calls_file}"
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all --offline >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib --offline -- --test-threads=4" ]] ||
+  fail "--offline 默认并发限制错误: $(cat "${calls_file}")"
+
+echo "==> --lib-all 已有 -- --nocapture 时直接追加 --test-threads=4"
+: >"${calls_file}"
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all -- --nocapture >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib -- --nocapture --test-threads=4" ]] ||
+  fail "已有 -- 时并发参数拼接错误: $(cat "${calls_file}")"
+
+echo "==> --lib-all 显式传 --test-threads=2 时不覆盖也不重复"
+: >"${calls_file}"
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all -- --test-threads=2 >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=2" ]] ||
+  fail "显式 --test-threads=2 不应被覆盖: $(cat "${calls_file}")"
+
+echo "==> --lib-all 支持 REDWHISK_CARGO_TEST_THREADS 覆盖默认线程数"
+: >"${calls_file}"
+REDWHISK_CARGO_TEST_THREADS=8 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all >/dev/null
+[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=8" ]] ||
+  fail "REDWHISK_CARGO_TEST_THREADS 未生效: $(cat "${calls_file}")"
+
 echo "PASS: Rust 测试包装器（聚焦与全量）全部通过"

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 前端门禁单一入口。顺序以 --help 为准。
 #
-# 便宜检查在前，全量单测在后。任一步失败即停止：
+# 便宜检查在前，全量单测在后。除第 2/3 项（lint 与 typecheck 同轮合并汇报）外任一步失败即停止：
 #   1. pnpm format（随后打印 git status --short，格式化带出的文件纳入本次提交）
-#   2. pnpm lint
+#   2. pnpm lint（失败时不立即中断，继续跑第 3 项后统一汇报）
 #   3. pnpm typecheck
 #   4. bash scripts/check-frontend-file-size.sh（format 之后、pnpm test 之前；format 会改行数）
 #   4b. node scripts/check-test-case-deletions.mjs（拦截既有测试文件批量净删/覆写）
@@ -11,12 +11,13 @@
 #   4c2. node scripts/check-css-tokens.mjs（新增 CSS 引用的设计 token 须已声明）
 #   4c3. node scripts/check-frontend-suppressions.mjs（禁止新增 eslint-disable / @ts-ignore / @ts-nocheck / 跳过测试）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
-#   5. pnpm test（全量单测；过滤运行只用于定位）
+#   5. pnpm test（全量单测；过滤运行只用于定位；--static-only 时跳过）
 #   5b. pnpm test:browser（仅 --with-browser；真实浏览器测量）
 #   6. pnpm build（仅 --with-build；依赖 / 构建配置 / 静态资源 / 打包代码变更时）
 #
 # 用法:
 #   bash scripts/check-frontend-gates.sh                 常规前端改动
+#   bash scripts/check-frontend-gates.sh --static-only   仅静态快检或纯文档收尾复查（跳过 pnpm test/browser/build，不可代替全量门禁）
 #   bash scripts/check-frontend-gates.sh --with-browser  涉及 *.browser.test.tsx 时
 #   bash scripts/check-frontend-gates.sh --with-build    改依赖或构建配置时
 #   bash scripts/check-frontend-gates.sh --from <ref>    已提交后用 <ref>..HEAD 口径复查文件大小、测试删减与文档链接
@@ -28,12 +29,14 @@ cd "${REPO_ROOT}"
 
 with_build=0
 with_browser=0
+static_only=0
 from_ref=""
 
 usage() {
   cat <<'USAGE'
 用法:
   check-frontend-gates.sh                 跑 format / status / lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test
+  check-frontend-gates.sh --static-only   仅跑第 1–4d 项静态门禁（跳过 pnpm test/browser/build，不能与 --with-build/--with-browser 同用）
   check-frontend-gates.sh --with-browser  追加 pnpm test:browser（真实浏览器测量）
   check-frontend-gates.sh --with-build    追加 pnpm build（依赖或构建配置变更时必跑）
   check-frontend-gates.sh --from <ref>    文件大小、测试删减与文档改动检测改用 <ref>..HEAD 口径（提交后复查用）
@@ -44,6 +47,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --with-build) with_build=1; shift;;
     --with-browser) with_browser=1; shift;;
+    --static-only) static_only=1; shift;;
     --from)
       from_ref="${2:-}"
       shift
@@ -54,6 +58,12 @@ while [[ $# -gt 0 ]]; do
     *) echo "未知参数：$1" >&2; usage >&2; exit 2;;
   esac
 done
+
+if (( static_only && (with_build || with_browser) )); then
+  echo "参数冲突：--static-only 不能与 --with-build 或 --with-browser 同时使用" >&2
+  usage >&2
+  exit 2
+fi
 
 step() {
   printf '\n==> %s\n' "$*"
@@ -66,10 +76,23 @@ step "第 1 项复查：git status --short（带出的文件按 AGENTS.md §8 �
 git status --short
 
 step "第 2 项：pnpm lint"
+lint_rc=0
+set +e
 pnpm lint
+lint_rc=$?
+set -e
 
 step "第 3 项：pnpm typecheck"
+typecheck_rc=0
+set +e
 pnpm typecheck
+typecheck_rc=$?
+set -e
+
+if (( lint_rc != 0 || typecheck_rc != 0 )); then
+  printf '\n静态检查未通过（lint_rc=%s, typecheck_rc=%s）\n' "${lint_rc}" "${typecheck_rc}" >&2
+  exit 1
+fi
 
 step "第 4 项：前端文件大小门禁"
 if [[ -n "${from_ref}" ]]; then
@@ -129,6 +152,12 @@ if (( has_doc_changes || has_deleted_or_renamed )); then
   node "${SCRIPT_DIR}/check-doc-links.mjs"
 else
   step "第 4d 项：文档相对链接检查（未改 Markdown 文档且无删除/重命名文件，跳过）"
+fi
+
+if (( static_only )); then
+  step "第 5 项：pnpm test（已加 --static-only，跳过；不能代替全量前端门禁）"
+  step "前端静态门禁通过"
+  exit 0
 fi
 
 step "第 5 项：pnpm test（全量单测）"

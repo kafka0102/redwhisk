@@ -15,7 +15,8 @@ usage() {
   run-cargo-filter.sh --test <test-target> [filter]
 
 聚焦模式先执行 `cargo test ... -- --list` 确认过滤至少命中一个测试，再执行真实测试。
-全量模式（`--lib-all`）剥离宿主 `REDWHISK_*` 环境变量后执行全量 `cargo test --lib`。
+全量模式（`--lib-all`）剥离宿主 `REDWHISK_*` 环境变量后执行全量 `cargo test --lib`；
+未显式传入 `--test-threads` 时，默认追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-4}` 防止高并发 PTY/子进程超时。
 USAGE
 }
 
@@ -43,6 +44,26 @@ case "${selector}" in
   --lib-all)
     run_all_lib=1
     cargo_args=(test --lib "$@")
+    has_test_threads=0
+    has_double_dash=0
+    for arg in "$@"; do
+      case "${arg}" in
+        --test-threads | --test-threads=*)
+          has_test_threads=1
+          ;;
+        --)
+          has_double_dash=1
+          ;;
+      esac
+    done
+    if (( ! has_test_threads )); then
+      default_threads="${REDWHISK_CARGO_TEST_THREADS:-4}"
+      if (( has_double_dash )); then
+        cargo_args+=("--test-threads=${default_threads}")
+      else
+        cargo_args+=(-- "--test-threads=${default_threads}")
+      fi
+    fi
     ;;
   --test)
     if [[ $# -lt 1 || $# -gt 2 ]]; then

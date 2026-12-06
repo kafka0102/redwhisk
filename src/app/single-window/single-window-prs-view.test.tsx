@@ -13,6 +13,7 @@ import { getProjectIssueSourceSettings } from "../../features/settings/issue-sou
 import { I18nProvider } from "../../shared/i18n/i18n";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
+  makeEmptyChangeRequestListResponse,
   makeSingleWindowProjectItem,
 } from "./single-window-test-fixtures";
 import { toSingleWindowProjectSummary } from "./single-window-types";
@@ -53,7 +54,7 @@ const PROJECTS = [
 ];
 
 function makeAggregatedResponse(): ChangeRequestListResponse {
-  return {
+  return makeEmptyChangeRequestListResponse({
     rows: [
       {
         id: 11,
@@ -78,10 +79,8 @@ function makeAggregatedResponse(): ChangeRequestListResponse {
     ],
     tabCount: 1,
     counts: { open: 1, closed: 0 },
-    pullRequestRefs: [],
     lastSyncedAt: Date.now() - 30_000,
-    syncError: null,
-  };
+  });
 }
 
 function makeDetail(number: number): ChangeRequestDetail {

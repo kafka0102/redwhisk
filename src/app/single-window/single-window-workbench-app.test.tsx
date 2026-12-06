@@ -29,6 +29,7 @@ import { WindowModeProvider } from "../../shared/window-mode/window-mode-context
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
+  makeEmptyChangeRequestListResponse,
   makeSingleWindowProjectItem,
   makeStandaloneSession,
 } from "./single-window-test-fixtures";
@@ -318,14 +319,9 @@ describe("SingleWindowWorkbenchApp", () => {
       issues: [],
       statusTotals: { backlog: 0, running: 0, review: 0, completed: 0 },
     });
-    listProjectChangeRequestsMock.mockReset().mockResolvedValue({
-      rows: [],
-      tabCount: 0,
-      counts: { open: 0, closed: 0 },
-      pullRequestRefs: [],
-      lastSyncedAt: null,
-      syncError: null,
-    });
+    listProjectChangeRequestsMock
+      .mockReset()
+      .mockResolvedValue(makeEmptyChangeRequestListResponse());
     syncProjectChangeRequestsMock.mockReset().mockResolvedValue({
       outcome: "skipped",
       errorCode: null,

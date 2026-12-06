@@ -84,15 +84,15 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 ## 5. 质量门禁（任务完成判定，缺一不可）
 
-前端改动跑 `bash scripts/check-frontend-gates.sh`。依赖、Vite/Tauri 构建配置、静态资源路径或打包代码变更加 `--with-build`。涉及 `*.browser.test.tsx` 的真实浏览器测量加 `--with-browser`；CI 的 PR 检查会单独跑 `pnpm test:browser`。已提交后复查文件大小加 `--from <ref>`。顺序、豁免和「vitest 过滤不算通过」以脚本 `--help` 为准。过滤名没命中任何用例时，vitest 和 `cargo test` 都退出 0，那不是红。
+前端改动跑 `bash scripts/check-frontend-gates.sh`；选项（`--static-only`、`--with-build`、`--with-browser`、`--from <ref>`）、执行顺序与豁免以脚本 `--help` 为准。`--static-only` 仅用于实现期静态快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**。过滤名没命中任何用例时，vitest 和 `cargo test` 都退出 0，那不是红。
 
 `src/features/issues/issues-activity.test.tsx` 里导航之后的同步 `getByRole`，在过滤运行下会因同文件时序失败。这种失败先用无 `-t` 的 `pnpm test` 复核，复核不过才算红。细则见 `docs/testing/strategy.md`。
 
 `pnpm lint` 同时检查跨 feature import：新增的 `src/features/<A>` → `src/features/<B>` 依赖会失败，存量依赖由 `scripts/frontend-feature-boundary-allowlist.txt` 作为棘轮管理。
 
-改了 `src-tauri` 后跑 `bash scripts/check-rust-gates.sh`。已提交的 diff 加 `--from <ref>`。包含哪些检查、顺序和豁免以脚本 `--help` 为准。`cargo test` 不能代替这一入口；单票定向行为测试与系列收尾全量 `cargo test --lib` 的分级规则见 `docs/testing/strategy.md`。
+改了 `src-tauri` 后跑 `bash scripts/check-rust-gates.sh`（选项与顺序以脚本 `--help` 为准）。`cargo test` 不能代替这一入口；单票定向行为测试与系列收尾全量测试的分级规则见 `docs/testing/strategy.md`。
 
-改了交互式 `PATH` 或子进程环境注入（`src-tauri/src/agent/command_detector.rs`、`src-tauri/src/agent/pty_session_manager.rs`、`src-tauri/src/git/command.rs`、`src-tauri/src/agent/*/transport.rs`）后，再跑 `cd src-tauri && cargo test --lib agent::command_detector`。规则见 `docs/architecture-design/agent-development-rules.md`「交互式 PATH 三条不变量」。
+改了交互式 `PATH` 或子进程环境注入（`src-tauri/src/agent/command_detector.rs`、`src-tauri/src/agent/pty_session_manager.rs`、`src-tauri/src/git/command.rs`、`src-tauri/src/agent/*/transport.rs`）后，再跑 `bash scripts/run-cargo-filter.sh --lib agent::command_detector`。规则见 `docs/architecture-design/agent-development-rules.md`「交互式 PATH 三条不变量」。
 
 格式化单个 Rust 文件时用 `rustfmt --edition 2021 --config skip_children=true <该文件的绝对路径>`。这样格式化 `mod.rs` 不会改写子模块。`cargo fmt` 带不带路径都会格式化整个 crate；提交前 `git diff --stat` 里若出现本次任务之外的 Rust 文件，先还原这些文件再继续。细则见 `docs/standards/coding-style.md`「格式与提交前检查」。
 
@@ -102,7 +102,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 - 优先用 `pnpm add <pkg>` / `pnpm remove <pkg>` 改依赖（会同步 lockfile 并安装）；禁止只改 `package.json` 却不安装、不更新 lockfile。
 - `vi.mock("某包")` 只替测试运行时，**不能**替代真实依赖安装；缺包时 `pnpm typecheck` / `pnpm build` 仍会报 `Cannot find module`。
 - 若 typecheck 报 `Cannot find module 'X'` 且 `X` 已在 `package.json` 声明：先 `pnpm install` 再重跑，不要把它当成源码逻辑 bug 去改 import 或加 `@ts-ignore`。
-- Rust 测试统一经 `scripts/run-cargo-filter.sh` 执行（自动剥离宿主 `REDWHISK_*` 环境变量）：定向测试用 `--lib <mod-path>`（按 Rust `mod` 路径而非裸文件名过滤，零命中必失败）或 `--test <target> [filter]`；全量库测试用 `bash scripts/run-cargo-filter.sh --lib-all [--offline -- --test-threads=4]`。
+- Rust 测试统一经 `scripts/run-cargo-filter.sh` 执行（用法见 `--help`）。
 
 纯文档改动（`docs/**`、`*.md`、`AGENTS.md`）豁免 lint / typecheck / test / build，但须运行 `node scripts/check-doc-links.mjs` 确认相对链接零断链，并复查索引与路径引用一致（如 `rg -n "目标路径" docs`）。
 
