@@ -146,13 +146,13 @@ pub(super) fn build_antigravity_tui_command_snapshot(
     }
 }
 
-/// 从 command_snapshot 拆出 program 与其余参数（空白分词；空 snapshot 用 fallback）。
+/// 从 command_snapshot 拆出 program 与其余参数（保留引号分词；空 snapshot 用 fallback）。
 fn split_program_and_args(command_snapshot: &str, fallback_binary: &str) -> (String, Vec<String>) {
     let trimmed = command_snapshot.trim();
     if trimmed.is_empty() {
         return (fallback_binary.to_string(), Vec::new());
     }
-    let mut parts = trimmed.split_whitespace().map(str::to_string);
+    let mut parts = super::shell::split_shell_tokens_preserving_quotes(trimmed).into_iter();
     let program = parts.next().unwrap_or_else(|| fallback_binary.to_string());
     (program, parts.collect())
 }
@@ -349,9 +349,7 @@ pub(super) fn append_interactive_prompt_flag_arg(command: &str, prompt: &str) ->
     append_quoted_flag_arg(command, "-i", prompt)
 }
 
-pub(crate) fn shell_single_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\"'\"'"))
-}
+pub(super) use super::shell::{command_has_arg, command_has_arg_or_equals, shell_single_quote};
 
 fn append_quoted_flag_arg(command: &str, flag: &str, prompt: &str) -> String {
     let trimmed = command.trim();
@@ -379,19 +377,6 @@ pub(super) fn append_missing_args(command: &str, args: &[&str]) -> String {
     }
 
     command_line
-}
-
-fn command_has_arg(command: &str, arg: &str) -> bool {
-    command.split_whitespace().any(|part| part == arg)
-}
-
-pub(super) fn command_has_arg_or_equals(command: &str, arg: &str) -> bool {
-    command.split_whitespace().any(|part| {
-        part == arg
-            || part
-                .strip_prefix(arg)
-                .is_some_and(|suffix| suffix.starts_with('='))
-    })
 }
 
 /// 从 `~/.claude/settings.json` 解析 Claude 可用模型列表（原 commands.rs）。

@@ -27,9 +27,11 @@ pub use deepseek_descriptor::DeepSeekDescriptor;
 mod antigravity_descriptor;
 pub use antigravity_descriptor::AntigravityDescriptor;
 
+#[path = "provider_descriptor_shell.rs"]
+mod shell;
+
 #[path = "provider_descriptor_command.rs"]
 mod command;
-pub(crate) use command::shell_single_quote;
 use command::{
     append_missing_args, build_claude_tui_command_snapshot, build_claude_tui_resume_command,
     build_codex_original_session_resume_command, build_codex_tui_command_snapshot,
@@ -37,6 +39,7 @@ use command::{
     ensure_claude_bypass_permission_args, resolve_codex_runtime_config, CLAUDE_FALLBACK_BINARY,
     CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG, CODEX_FALLBACK_BINARY,
 };
+pub(crate) use shell::shell_single_quote;
 
 /// 启动期 runtime 配置（model / effort），由 descriptor 按 provider 规则解析后填入
 /// [`crate::agent::provider_factory::AgentSessionStartRequest`]。
@@ -248,16 +251,11 @@ pub fn descriptor_for(agent_type: &AgentType) -> &'static dyn AgentProviderDescr
 /// 已含同类参数时不重复注入、保留用户写法（ADR-0036 第 8 条）。
 pub fn append_model_arg_if_missing(command: &str, arg: &str, model: &str) -> String {
     let trimmed = command.trim();
-    let has_arg = trimmed.split_whitespace().any(|part| {
-        part == arg
-            || part
-                .strip_prefix(arg)
-                .is_some_and(|suffix| suffix.starts_with('='))
-    });
-    if has_arg {
+    if shell::command_has_arg_or_equals(trimmed, arg) {
         return trimmed.to_string();
     }
-    format!("{trimmed} {arg} {model}")
+    let quoted_model = shell::shell_quote_arg_if_needed(model);
+    format!("{trimmed} {arg} {quoted_model}")
 }
 
 // ===== Codex =====

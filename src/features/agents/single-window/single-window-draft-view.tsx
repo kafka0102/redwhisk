@@ -31,6 +31,7 @@ export interface SingleWindowDraftViewProps {
     sessionId: number,
     projectId: number,
   ) => void | Promise<void>;
+  onSubmitError?: (message: string) => void;
   onOpenSettings?: () => void;
 }
 
@@ -56,6 +57,7 @@ export function SingleWindowDraftView({
   project,
   initialProfiles,
   onSessionCreated,
+  onSubmitError,
   onOpenSettings,
 }: SingleWindowDraftViewProps): ReactElement {
   const { t } = useI18n();
@@ -63,6 +65,7 @@ export function SingleWindowDraftView({
     project,
     initialProfiles,
     onSessionCreated,
+    onSubmitError,
   });
 
   const projectDotColor = useMemo(
@@ -91,6 +94,12 @@ export function SingleWindowDraftView({
   const showBaseBranchSelect =
     draft.workspaceMode === "worktree" &&
     draft.branchState.localBranches.length > 0;
+  const submittingMessage =
+    draft.workspaceMode === "worktree"
+      ? (project.worktreeSetupCommand?.trim().length ?? 0) > 0
+        ? t("agentsFeature.draftSubmittingWorktreeSetup")
+        : t("agentsFeature.draftSubmittingWorktree")
+      : t("agentsFeature.draftSubmitting");
 
   return (
     <section
@@ -178,9 +187,15 @@ export function SingleWindowDraftView({
 
       <div className="single-window-draft__center">
         <div className="single-window-draft__empty">
-          <p className="single-window-draft__empty-hint">
-            {t("agentsFeature.draftEmptyHint")}
-          </p>
+          {draft.isSubmitting ? (
+            <p className="single-window-draft__empty-hint" role="status">
+              {submittingMessage}
+            </p>
+          ) : (
+            <p className="single-window-draft__empty-hint">
+              {t("agentsFeature.draftEmptyHint")}
+            </p>
+          )}
           {draft.hasNoEnabledProfiles ? (
             <>
               <p className="agents-composer__error" role="alert">

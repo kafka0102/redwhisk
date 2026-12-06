@@ -485,4 +485,153 @@ describe("SingleWindowDraftView", () => {
     expect(topbar).not.toBeNull();
     expect(topbar).toHaveAttribute("data-tauri-drag-region");
   });
+
+  it("提交期间按工作区与初始化命令状态展示对应进度提示", async () => {
+    const user = userEvent.setup();
+    let resolveSubmit: ((value: { sessionId: number }) => void) | undefined;
+    startStandaloneMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSubmit = resolve;
+        }),
+    );
+
+    const { unmount } = render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByRole("combobox", { name: "基分支" });
+    await user.type(screen.getByRole("textbox", { name: "消息输入" }), "测试");
+    await user.click(screen.getByRole("button", { name: "发送" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "正在创建 Worktree 并执行初始化命令，可能需要几十秒…",
+    );
+    resolveSubmit?.({ sessionId: 1 });
+    unmount();
+
+    const noSetupRender = render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={{ ...DEMO_PROJECT, worktreeSetupCommand: "" }}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    await screen.findByRole("combobox", { name: "基分支" });
+    await user.type(screen.getByRole("textbox", { name: "消息输入" }), "测试2");
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "正在创建 Worktree 并启动会话…",
+    );
+    resolveSubmit?.({ sessionId: 2 });
+    noSetupRender.unmount();
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    await screen.findByRole("combobox", { name: "基分支" });
+    await user.click(screen.getByRole("button", { name: "当前分支 (main)" }));
+    await user.type(screen.getByRole("textbox", { name: "消息输入" }), "测试3");
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "正在启动会话…",
+    );
+    resolveSubmit?.({ sessionId: 3 });
+  });
+
+  it("提交尚未结束时切换页面导致卸载，失败后调用 onSubmitError；保持挂载时仅内联提示且不调 onSubmitError", async () => {
+    const user = userEvent.setup();
+    const onSubmitError = vi.fn();
+    let rejectSubmit: ((reason?: unknown) => void) | undefined;
+    startStandaloneMock.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSubmit = reject;
+        }),
+    );
+
+    const mounted = render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+          onSubmitError={onSubmitError}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("RedWhisk");
+    await user.type(
+      screen.getByRole("textbox", { name: "消息输入" }),
+      "切页后失败",
+    );
+    await user.click(screen.getByRole("button", { name: "发送" }));
+
+    mounted.unmount();
+    rejectSubmit?.(new Error("command not found: agy"));
+
+    await waitFor(() => {
+      expect(onSubmitError).toHaveBeenCalledWith("command not found: agy");
+    });
+
+    // 隔离反例 1：未传 onSubmitError 且卸载后失败不抛未处理异常
+    startStandaloneMock.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectSubmit = reject;
+        }),
+    );
+    const noCallback = render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    await screen.findByText("RedWhisk");
+    await user.type(
+      screen.getByRole("textbox", { name: "消息输入" }),
+      "无回调卸载",
+    );
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    noCallback.unmount();
+    rejectSubmit?.(new Error("无回调失败"));
+    await Promise.resolve();
+
+    // 隔离反例 2：未卸载时失败只显示内联 alert，不重复调 onSubmitError
+    const onSubmitErrorWhileMounted = vi.fn();
+    startStandaloneMock.mockRejectedValueOnce(new Error("仍在页面内失败"));
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+          onSubmitError={onSubmitErrorWhileMounted}
+        />
+      </I18nProvider>,
+    );
+    await screen.findByText("RedWhisk");
+    await user.type(
+      screen.getByRole("textbox", { name: "消息输入" }),
+      "保留挂载",
+    );
+    await user.click(screen.getByRole("button", { name: "发送" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "仍在页面内失败",
+    );
+    expect(onSubmitErrorWhileMounted).not.toHaveBeenCalled();
+  });
 });

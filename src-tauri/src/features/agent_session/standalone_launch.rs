@@ -449,3 +449,7 @@ mod lifecycle_tests;
 #[cfg(test)]
 #[path = "standalone_tui_prompt_tests.rs"]
 mod tui_prompt_tests;
+
+#[cfg(test)]
+#[path = "standalone_tui_model_tests.rs"]
+mod tui_model_tests;

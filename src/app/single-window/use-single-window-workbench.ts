@@ -329,6 +329,11 @@ export function useSingleWindowWorkbench() {
     [refreshSessions, t],
   );
 
+  const handleDraftSubmitError = useCallback((message: string) => {
+    setNoticeError(message);
+    toast.error(message);
+  }, []);
+
   const handleSelectPrimaryView = useCallback(
     (view: SingleWindowPrimaryView) => {
       setActiveView(view);
@@ -480,6 +485,7 @@ export function useSingleWindowWorkbench() {
     handleStartDraft,
     handleSelectSession,
     handleDraftSessionCreated,
+    handleDraftSubmitError,
     handleSelectPrimaryView,
     openSettingsSection,
     handleProjectUpdated,

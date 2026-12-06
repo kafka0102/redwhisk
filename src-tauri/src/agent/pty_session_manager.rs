@@ -551,6 +551,8 @@ impl PtySessionManager {
             .slave
             .spawn_command(command)
             .map_err(|error| error.to_string())?;
+        // 释放父进程侧 slave 句柄，使子进程早退时 master reader 能立刻收到 EOF。
+        drop(pair.slave);
 
         // 存在则保留历史（TUI resume 追加同一 log_path）；不存在则创建。
         // 勿用 File::create：会 truncate，破坏 resume 与 saved log 连贯展示。
@@ -609,19 +611,53 @@ impl PtySessionManager {
 
         let reader_store = Arc::clone(&self.store);
         let reader_handle = Arc::clone(&handle);
+        let reader_done = Arc::new(AtomicBool::new(false));
+        let reader_done_signal = Arc::clone(&reader_done);
         thread::spawn(move || {
-            run_reader_loop(reader_store, reader_handle, &mut reader);
+            run_reader_loop(reader_store, reader_handle, &mut reader, reader_done_signal);
         });
 
         // 启动探测窗口内 reader 已在应答 OSC；此处稳定性等待不再饿死颜色探测。
-        if let Err(error) = ensure_child_started(
+        let early_exit_result = ensure_child_started(
             child.as_mut(),
-            &request.command,
             request.startup_check_total_ms,
             request.startup_check_interval_ms,
-        ) {
-            let _ = killer.kill();
-            let _ = child.wait();
+        );
+        let early_exit_error = match early_exit_result {
+            Ok(None) => None,
+            Ok(Some(exit_code)) => {
+                let _ = killer.kill();
+                let _ = child.wait();
+                let wait_deadline = Instant::now() + Duration::from_millis(150);
+                while !reader_done.load(Ordering::Acquire) && Instant::now() < wait_deadline {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                let mut raw_output = handle
+                    .restore_buffer
+                    .lock()
+                    .map(|buf| buf.all_bytes())
+                    .unwrap_or_default();
+                if raw_output.is_empty() && !request.discard_log {
+                    if let Ok(mut log) = handle.log.lock() {
+                        let _ = log.flush();
+                    }
+                    raw_output = std::fs::read(&request.log_path).unwrap_or_default();
+                }
+                Some(
+                    crate::agent::pty_exit_diagnostic::format_pty_early_exit_error(
+                        &request.command,
+                        exit_code,
+                        &raw_output,
+                    ),
+                )
+            }
+            Err(error) => {
+                let _ = killer.kill();
+                let _ = child.wait();
+                Some(error)
+            }
+        };
+        if let Some(error) = early_exit_error {
             if let Ok(mut sessions) = self.store.sessions.lock() {
                 sessions.remove(&pending_id);
             }
@@ -964,6 +1000,7 @@ fn run_reader_loop(
     store: Arc<PtySessionStore>,
     handle: Arc<PtySessionHandle>,
     reader: &mut Box<dyn Read + Send>,
+    reader_done: Arc<AtomicBool>,
 ) {
     let mut buffer = [0_u8; 4096];
     let mut sequence = 0_u64;
@@ -1042,6 +1079,7 @@ fn run_reader_loop(
     } else {
         discard_pending_session(&store, session_id);
     }
+    reader_done.store(true, Ordering::Release);
 }
 
 fn spawn_coalesce_thread(store: Arc<PtySessionStore>) {
@@ -1378,19 +1416,15 @@ fn read_cwd_for_pid(pid: i32) -> Option<String> {
 
 fn ensure_child_started(
     child: &mut dyn Child,
-    command: &str,
     total_ms: u64,
     interval_ms: u64,
-) -> Result<(), String> {
+) -> Result<Option<u32>, String> {
     let iterations = total_ms / interval_ms;
     let deadline = Instant::now() + Duration::from_millis(total_ms);
 
     for _ in 0..iterations {
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
-            return Err(format!(
-                "Agent 进程启动失败: {command} exited early with code {}",
-                status.exit_code()
-            ));
+            return Ok(Some(status.exit_code()));
         }
 
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -1400,7 +1434,7 @@ fn ensure_child_started(
         thread::sleep(remaining.min(Duration::from_millis(interval_ms)));
     }
 
-    Ok(())
+    Ok(None)
 }
 
 pub(crate) fn build_shell_command_line(command: &str, prompt: Option<&str>) -> String {

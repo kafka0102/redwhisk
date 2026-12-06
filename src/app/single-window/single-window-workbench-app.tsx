@@ -149,6 +149,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
               key={workbench.draftProject.id}
               project={workbench.draftProject}
               onSessionCreated={workbench.handleDraftSessionCreated}
+              onSubmitError={workbench.handleDraftSubmitError}
               onOpenSettings={() => {
                 workbench.openSettingsSection("agents");
               }}

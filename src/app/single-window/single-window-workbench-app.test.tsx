@@ -109,16 +109,24 @@ vi.mock("../../features/agents/single-window/single-window-draft-view", () => ({
   SingleWindowDraftView: ({
     project,
     onSessionCreated,
+    onSubmitError,
     onOpenSettings,
   }: {
     project: { id: number; name: string };
     onSessionCreated: (sessionId: number, projectId: number) => void;
+    onSubmitError?: (message: string) => void;
     onOpenSettings?: () => void;
   }) => (
     <div data-testid="mock-draft-view">
       <span>Draft:{project.name}</span>
       <button type="button" onClick={() => onSessionCreated(999, project.id)}>
         模拟首条发送
+      </button>
+      <button
+        type="button"
+        onClick={() => onSubmitError?.("后台启动失败：command not found")}
+      >
+        模拟卸载后报错
       </button>
       <button type="button" onClick={() => onOpenSettings?.()}>
         打开 Agents 设置
@@ -1230,5 +1238,30 @@ describe("SingleWindowWorkbenchApp", () => {
         ],
       });
     });
+  });
+
+  it("Draft 卸载后收到 onSubmitError 时在工作台顶部提示并弹出 toast 错误", async () => {
+    const user = userEvent.setup();
+    const toastErrorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+    try {
+      renderWorkbench();
+
+      await waitFor(() => {
+        expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole("button", { name: "新建 Session" }));
+      await user.click(screen.getByRole("option", { name: "redwhisk" }));
+      await user.click(screen.getByRole("button", { name: "模拟卸载后报错" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "后台启动失败：command not found",
+      );
+      expect(toastErrorSpy).toHaveBeenCalledWith(
+        "后台启动失败：command not found",
+      );
+    } finally {
+      toastErrorSpy.mockRestore();
+    }
   });
 });

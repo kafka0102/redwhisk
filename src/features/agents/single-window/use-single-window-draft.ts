@@ -82,6 +82,7 @@ interface UseSingleWindowDraftArgs {
     sessionId: number,
     projectId: number,
   ) => void | Promise<void>;
+  onSubmitError?: (message: string) => void;
 }
 
 /**
@@ -92,6 +93,7 @@ export function useSingleWindowDraft({
   project,
   initialProfiles,
   onSessionCreated,
+  onSubmitError,
 }: UseSingleWindowDraftArgs) {
   const { t } = useI18n();
   const [profiles, setProfiles] = useState<LaunchAgentProfile[]>(
@@ -127,6 +129,19 @@ export function useSingleWindowDraft({
   const activeProjectIdRef = useRef(project.id);
   const selectedProfileIdRef = useRef<number | null>(selectedProfileId);
   const isModelTouchedRef = useRef(isModelTouched);
+  const isMountedRef = useRef(true);
+  const onSubmitErrorRef = useRef(onSubmitError);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    onSubmitErrorRef.current = onSubmitError;
+  }, [onSubmitError]);
 
   useEffect(() => {
     activeProjectIdRef.current = project.id;
@@ -413,10 +428,17 @@ export function useSingleWindowDraft({
       });
       await onSessionCreated(createdSessionId, project.id);
     } catch (error) {
-      setSubmitError(getCommandErrorMessage(error, t));
+      const message = getCommandErrorMessage(error, t);
+      if (isMountedRef.current) {
+        setSubmitError(message);
+      } else {
+        onSubmitErrorRef.current?.(message);
+      }
     } finally {
       isSubmittingRef.current = false;
-      setIsSubmitting(false);
+      if (isMountedRef.current) {
+        setIsSubmitting(false);
+      }
     }
   }, [
     draftText,

@@ -118,4 +118,13 @@ mod tests {
             "grok --always-approve -m grok-4"
         );
     }
+
+    #[test]
+    fn tui_snapshot_quotes_antigravity_model_with_spaces_and_parens() {
+        let profile = tui_profile(AgentType::Antigravity, "agy", "full-access", true);
+        assert_eq!(
+            build_tui_command_snapshot_for_profile(&profile, Some("Orchestrator (Neon)")),
+            "agy --dangerously-skip-permissions --model 'Orchestrator (Neon)'"
+        );
+    }
 }

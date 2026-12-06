@@ -99,6 +99,18 @@ fn antigravity_tui_resume_injects_r_flag_and_keeps_snapshot_args() {
         AntigravityDescriptor.build_tui_resume_command("", "uuid-empty"),
         "agy -r uuid-empty"
     );
+    assert_eq!(
+        AntigravityDescriptor.build_tui_resume_command(
+            "agy --dangerously-skip-permissions --model 'Orchestrator (Neon)'",
+            "uuid-neon"
+        ),
+        "agy -r uuid-neon --dangerously-skip-permissions --model 'Orchestrator (Neon)'"
+    );
+    assert_eq!(
+        AntigravityDescriptor
+            .build_tui_resume_command("agy acp --model 'Model acp (Beta)'", "uuid-acp-quoted"),
+        "agy -r uuid-acp-quoted --model 'Model acp (Beta)'"
+    );
 }
 
 #[test]

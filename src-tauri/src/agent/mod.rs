@@ -20,6 +20,7 @@ pub mod opencode_streaming;
 pub mod provider_descriptor;
 pub mod provider_factory;
 pub(crate) mod provider_spawn;
+pub(crate) mod pty_exit_diagnostic;
 pub mod pty_osc_color_reply;
 pub(crate) mod pty_restore_buffer;
 pub mod pty_session_manager;
