@@ -5,11 +5,13 @@ import type { AgentSessionListItem } from "./agent-session-commands";
 import {
   formatDuration,
   formatProcessingDuration,
+  formatSessionOutputLine,
   formatSessionTokenCount,
   formatSessionTokenHitRate,
   getSessionEndedAt,
   getSessionStatusTone,
   isAgentTurnActivelyRunning,
+  resolveSessionBranchName,
   shouldShowRunningSpinner,
 } from "./agent-session-formatters";
 
@@ -412,5 +414,73 @@ describe("formatSessionTokenHitRate", () => {
   it("returns an integer percentage of cache / (input + cache)", () => {
     expect(formatSessionTokenHitRate(3000, 1000)).toBe("25%");
     expect(formatSessionTokenHitRate(100, 0)).toBe("0%");
+  });
+});
+
+describe("formatSessionOutputLine", () => {
+  it("filters working/thinking/prompt/input noise lines and returns the last meaningful line", () => {
+    expect(formatSessionOutputLine(null)).toBe("");
+    expect(formatSessionOutputLine("")).toBe("");
+    expect(
+      formatSessionOutputLine(
+        "已初始化上下文\nworking...\nthinking\n> ls -la\n› next\ninput: hello\nprompt: world\nworking\nthinking...",
+      ),
+    ).toBe("已初始化上下文");
+    expect(
+      formatSessionOutputLine("第一行\nworking...\n最后一行有效输出\n> 追问"),
+    ).toBe("最后一行有效输出");
+  });
+});
+
+describe("resolveSessionBranchName", () => {
+  it("prefers workspaceBranch for worktree mode and falls back to originBranch", () => {
+    expect(
+      resolveSessionBranchName(
+        makeSession({
+          workspaceMode: "worktree",
+          workspaceBranch: "feat/wt",
+          originBranch: "main",
+        }),
+      ),
+    ).toBe("feat/wt");
+    expect(
+      resolveSessionBranchName(
+        makeSession({
+          workspaceMode: "worktree",
+          workspaceBranch: null,
+          originBranch: "main",
+        }),
+      ),
+    ).toBe("main");
+  });
+
+  it("prefers originBranch for non-worktree mode and falls back to workspaceBranch", () => {
+    expect(
+      resolveSessionBranchName(
+        makeSession({
+          workspaceMode: "current_branch",
+          originBranch: "develop",
+          workspaceBranch: "feat/other",
+        }),
+      ),
+    ).toBe("develop");
+    expect(
+      resolveSessionBranchName(
+        makeSession({
+          workspaceMode: "current_branch",
+          originBranch: null,
+          workspaceBranch: "feat/fallback",
+        }),
+      ),
+    ).toBe("feat/fallback");
+    expect(
+      resolveSessionBranchName(
+        makeSession({
+          workspaceMode: "current_branch",
+          originBranch: null,
+          workspaceBranch: null,
+        }),
+      ),
+    ).toBeNull();
   });
 });

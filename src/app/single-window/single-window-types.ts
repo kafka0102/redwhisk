@@ -4,6 +4,8 @@ import type {
 } from "../../features/project/project-commands";
 import type { SingleWindowProjectScope } from "../../features/agents/single-window/single-window-session-grouping";
 import type { ProjectSummary } from "../app";
+import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
+import { formatRelativeTime } from "../../shared/time/relative-time";
 
 export type { SingleWindowProjectScope };
 
@@ -20,9 +22,20 @@ export interface SingleWindowDraftSession {
   projectId: number;
 }
 
-export const SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH = 260;
+export const SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH =
+  DEFAULT_ACTIVITY_SIDEBAR_WIDTH;
 export const SINGLE_WINDOW_SIDEBAR_MIN_WIDTH = 200;
-export const SINGLE_WINDOW_SIDEBAR_MAX_WIDTH = 420;
+export const SINGLE_WINDOW_SIDEBAR_MAX_WIDTH = 380;
+
+export function formatStatusTabCount(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) {
+    return "0";
+  }
+  if (count > 100) {
+    return "100+";
+  }
+  return String(Math.floor(count));
+}
 
 export function clampSingleWindowSidebarWidth(width: number): number {
   return Math.min(
@@ -68,18 +81,16 @@ export function formatRelativeSessionTime(
   if (!Number.isFinite(epochMs) || epochMs <= 0) {
     return "";
   }
-  const diffSeconds = Math.max(0, Math.floor((now - epochMs) / 1000));
-  if (diffSeconds < 60) {
-    return t("singleWindow.timeJustNow");
-  }
-  const diffMinutes = Math.floor(diffSeconds / 60);
-  if (diffMinutes < 60) {
-    return t("singleWindow.timeMinutes", { count: diffMinutes });
-  }
-  const diffHours = Math.floor(diffMinutes / 60);
-  if (diffHours < 24) {
-    return t("singleWindow.timeHours", { count: diffHours });
-  }
-  const diffDays = Math.floor(diffHours / 24);
-  return t("singleWindow.timeDays", { count: diffDays });
+  return formatRelativeTime(
+    epochMs,
+    {
+      justNow: t("singleWindow.timeJustNow"),
+      minutesAgo: (count) => t("singleWindow.timeMinutes", { count }),
+      hoursAgo: (count) => t("singleWindow.timeHours", { count }),
+      daysAgo: (count) => t("singleWindow.timeDays", { count }),
+      monthsAgo: (count) => t("singleWindow.timeMonths", { count }),
+      yearsAgo: (count) => t("singleWindow.timeYears", { count }),
+    },
+    now,
+  );
 }

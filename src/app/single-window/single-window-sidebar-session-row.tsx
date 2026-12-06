@@ -1,4 +1,4 @@
-import { LoaderCircle, Pencil } from "lucide-react";
+import { GitBranch, LoaderCircle, Pencil } from "lucide-react";
 import { useState, type MouseEvent, type ReactElement } from "react";
 
 import {
@@ -8,12 +8,18 @@ import {
 } from "@/components/ui/context-menu";
 import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
 import {
+  formatSessionOutputLine,
+  formatSessionStatusLabel,
   formatSessionTitle,
+  getSessionStatusTone,
+  resolveSessionBranchName,
   shouldShowRunningSpinner,
 } from "../../features/agents/agent-session-formatters";
-import { formatAgentTypeLabel } from "../../features/agents/agent-visuals";
+import {
+  formatAgentTypeLabel,
+  getAgentLogoSrc,
+} from "../../features/agents/agent-visuals";
 import { useI18n } from "../../shared/i18n/i18n";
-import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import type { ProjectSummary } from "../app";
 import { SidebarSessionTitleEditor } from "./single-window-sidebar-session-edit";
 import { formatRelativeSessionTime } from "./single-window-types";
@@ -35,7 +41,7 @@ export function SingleWindowSidebarSessionRow({
   onSelectSession,
   onRenameSession,
 }: SingleWindowSidebarSessionRowProps): ReactElement {
-  const { t } = useI18n();
+  const { messages, t } = useI18n();
   const canRename = session.issueId === null && onRenameSession !== undefined;
   const [isEditing, setIsEditing] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(
@@ -43,11 +49,6 @@ export function SingleWindowSidebarSessionRow({
   );
 
   const projectName = project?.name ?? session.projectName;
-  const projectColor = getProjectIconColor({
-    id: session.projectId,
-    name: projectName,
-    path: project?.path ?? session.workingDir,
-  });
   const agentName =
     session.agentProfileName.trim() || formatAgentTypeLabel(session.agentType);
   const timeLabel = formatRelativeSessionTime(
@@ -55,6 +56,10 @@ export function SingleWindowSidebarSessionRow({
     t,
   );
   const displayTitle = formatSessionTitle(session);
+  const outputLine = formatSessionOutputLine(session.latestOutput);
+  const statusTone = getSessionStatusTone(session);
+  const statusLabel = formatSessionStatusLabel(messages, session);
+  const branchName = resolveSessionBranchName(session);
 
   function beginEdit() {
     if (!canRename) {
@@ -94,7 +99,6 @@ export function SingleWindowSidebarSessionRow({
           onDoubleClick={beginEdit}
         >
           <span className="sw-session-row-top">
-            <span className="sw-session-title">{displayTitle}</span>
             {shouldShowRunningSpinner(session) ? (
               <LoaderCircle
                 aria-hidden="true"
@@ -102,34 +106,52 @@ export function SingleWindowSidebarSessionRow({
                 strokeWidth={2}
                 className="sw-session-running-spinner"
               />
-            ) : session.status === "running" ? (
-              <span
-                aria-hidden="true"
-                className="sw-status-dot sw-status-dot--running"
-              />
             ) : null}
-          </span>
-          <span className="sw-session-meta">
-            {isAllScope ? (
-              <>
-                <span
-                  className="sw-proj-chip"
-                  data-testid="session-project-chip"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="sw-project-dot"
-                    style={{ backgroundColor: projectColor }}
-                  />
-                  <span className="sw-proj-chip__name">{projectName}</span>
-                </span>
-                <span aria-hidden="true">·</span>
-              </>
-            ) : null}
-            <span className="sw-session-agent">{agentName}</span>
+            <span className="sw-session-title">{displayTitle}</span>
             {timeLabel ? (
               <span className="sw-session-time">{timeLabel}</span>
             ) : null}
+          </span>
+          <span className="sw-session-row-output">
+            <span
+              aria-label={messages.agentsFeature.sessionStatus(statusLabel)}
+              className={`sw-session-status-dot sw-session-status-dot--${statusTone}`}
+            />
+            <span className="sw-session-latest-output">{outputLine}</span>
+          </span>
+          <span className="sw-session-meta">
+            <img
+              alt={agentName}
+              title={agentName}
+              className="sw-session-agent-logo"
+              src={getAgentLogoSrc(session.agentType)}
+            />
+            {isAllScope ? (
+              <span className="sw-proj-chip" data-testid="session-project-chip">
+                <span className="sw-proj-chip__name">{projectName}</span>
+              </span>
+            ) : (
+              <>
+                {session.issueNumber != null ? (
+                  <span className="sw-session-meta-issue">
+                    {`#${session.issueNumber}`}
+                  </span>
+                ) : null}
+                {branchName ? (
+                  <span className="sw-session-meta-branch">
+                    <GitBranch
+                      aria-hidden="true"
+                      size={11}
+                      strokeWidth={1.8}
+                      className="sw-session-meta-branch-icon"
+                    />
+                    <span className="sw-session-meta-branch-name">
+                      {branchName}
+                    </span>
+                  </span>
+                ) : null}
+              </>
+            )}
           </span>
         </button>
       )}

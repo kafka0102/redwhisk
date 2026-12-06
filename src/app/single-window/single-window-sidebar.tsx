@@ -1,9 +1,12 @@
 import {
   Bolt,
+  CheckCircle2,
+  Eye,
   FolderCode,
   GitPullRequest,
   Kanban,
   PanelLeftClose,
+  PlayCircle,
 } from "lucide-react";
 import {
   useCallback,
@@ -32,6 +35,7 @@ import {
 import { SingleWindowSidebarSessionRow } from "./single-window-sidebar-session-row";
 import {
   clampSingleWindowSidebarWidth,
+  formatStatusTabCount,
   SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH,
   SINGLE_WINDOW_SIDEBAR_MAX_WIDTH,
   SINGLE_WINDOW_SIDEBAR_MIN_WIDTH,
@@ -65,10 +69,23 @@ export interface SingleWindowSidebarProps {
 const STATUS_TABS: ReadonlyArray<{
   key: SingleWindowSessionStatusTab;
   labelKey: string;
+  Icon: typeof PlayCircle;
 }> = [
-  { key: "running", labelKey: "agentsFeature.singleWindowTabRunning" },
-  { key: "review", labelKey: "agentsFeature.singleWindowTabReview" },
-  { key: "completed", labelKey: "agentsFeature.singleWindowTabCompleted" },
+  {
+    key: "running",
+    labelKey: "agentsFeature.singleWindowTabRunning",
+    Icon: PlayCircle,
+  },
+  {
+    key: "review",
+    labelKey: "agentsFeature.singleWindowTabReview",
+    Icon: Eye,
+  },
+  {
+    key: "completed",
+    labelKey: "agentsFeature.singleWindowTabCompleted",
+    Icon: CheckCircle2,
+  },
 ];
 
 export function SingleWindowSidebar({
@@ -227,23 +244,30 @@ export function SingleWindowSidebar({
           aria-label={t("singleWindow.statusTabsAriaLabel")}
           className="sw-status-tabs"
         >
-          {STATUS_TABS.map(({ key, labelKey }) => {
+          {STATUS_TABS.map(({ key, labelKey, Icon }) => {
             const isSelected = statusTab === key;
+            const exactCount = statusCounts[key];
+            const tabAccessibleLabel = `${t(labelKey)} (${exactCount})`;
             return (
               <button
                 key={key}
                 type="button"
                 role="tab"
                 aria-selected={isSelected}
+                aria-label={tabAccessibleLabel}
+                title={tabAccessibleLabel}
                 className={`sw-status-tab${isSelected ? " is-active" : ""}`}
                 onClick={() => onSelectStatusTab(key)}
               >
-                <span
+                <Icon
                   aria-hidden="true"
-                  className={`sw-status-dot sw-status-dot--${key}`}
+                  size={13}
+                  strokeWidth={1.9}
+                  className={`sw-status-tab-icon sw-status-tab-icon--${key}`}
                 />
-                <span>{t(labelKey)}</span>
-                <span>{statusCounts[key]}</span>
+                <span className="sw-status-tab__count">
+                  {formatStatusTabCount(exactCount)}
+                </span>
               </button>
             );
           })}

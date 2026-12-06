@@ -4,9 +4,11 @@ import { memo, useMemo } from "react";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { formatAgentTypeLabel, getAgentLogoSrc } from "../agent-visuals";
 import {
+  formatSessionOutputLine,
   formatSessionStatusLabel,
   formatSessionTitle,
   getSessionStatusTone,
+  resolveSessionBranchName,
   shouldShowRunningSpinner,
 } from "../agent-session-formatters";
 import { useI18n } from "../../../shared/i18n/i18n";
@@ -224,53 +226,10 @@ function buildSessionStatusDotClassName(tone: string): string {
   return `agents-session-row__status-dot agents-session-row__status-dot--${tone}`;
 }
 
-function formatSessionOutputLine(output: string | null | undefined): string {
-  if (!output) {
-    return "";
-  }
-
-  const lines = output
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = lines[index];
-    if (!isNonOutputLine(line)) {
-      return line;
-    }
-  }
-
-  return "";
-}
-
-function isNonOutputLine(line: string): boolean {
-  const normalized = line.trim().toLowerCase();
-  return (
-    normalized === "working" ||
-    normalized === "thinking" ||
-    normalized === "working..." ||
-    normalized === "thinking..." ||
-    /^[>›]\s*/.test(line) ||
-    /^input\s*[:：]/i.test(line) ||
-    /^prompt\s*[:：]/i.test(line)
-  );
-}
-
 function formatSessionRowTitle(session: AgentSessionListItem): string {
   if (session.issueId != null && session.issueTitle) {
     return session.issueTitle;
   }
 
   return formatSessionTitle(session);
-}
-
-function resolveSessionBranchName(
-  session: AgentSessionListItem,
-): string | null {
-  if (session.workspaceMode === "worktree") {
-    return session.workspaceBranch ?? session.originBranch ?? null;
-  }
-
-  return session.originBranch ?? session.workspaceBranch ?? null;
 }

@@ -1,10 +1,20 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import i18n from "../../shared/i18n/i18n-instance";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import type { ProjectSummary } from "../app";
+import {
+  formatRelativeSessionTime,
+  formatStatusTabCount,
+  SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH,
+  SINGLE_WINDOW_SIDEBAR_MAX_WIDTH,
+} from "./single-window-types";
 import {
   SingleWindowSidebar,
   type SingleWindowSidebarProps,
@@ -92,13 +102,35 @@ function renderSidebar(overrides: Partial<SingleWindowSidebarProps> = {}) {
 }
 
 describe("SingleWindowSidebar", () => {
-  it("默认展示 All 触发器、三态 Tab 计数以及底部 4 个纯图标入口（含 Bolt 设置与待重启圆点）", () => {
+  it("默认展示 All 触发器、纯图标三态 Tab 计数以及底部 4 个纯图标入口（含 Bolt 设置与待重启圆点）", () => {
     renderSidebar({ hasPendingRestart: true });
 
     expect(screen.getByRole("button", { name: /^All$/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /运行中/ })).toHaveTextContent("1");
-    expect(screen.getByRole("tab", { name: /Review/ })).toHaveTextContent("1");
-    expect(screen.getByRole("tab", { name: /已完成/ })).toHaveTextContent("1");
+
+    const runningTab = screen.getByRole("tab", { name: "运行中 (1)" });
+    const reviewTab = screen.getByRole("tab", { name: "Review (1)" });
+    const completedTab = screen.getByRole("tab", { name: "已完成 (1)" });
+
+    expect(runningTab).toHaveAttribute("title", "运行中 (1)");
+    expect(reviewTab).toHaveAttribute("title", "Review (1)");
+    expect(completedTab).toHaveAttribute("title", "已完成 (1)");
+
+    expect(runningTab).toHaveTextContent("1");
+    expect(reviewTab).toHaveTextContent("1");
+    expect(completedTab).toHaveTextContent("1");
+    expect(runningTab.textContent?.trim()).toBe("1");
+    expect(reviewTab.textContent?.trim()).toBe("1");
+    expect(completedTab.textContent?.trim()).toBe("1");
+
+    expect(
+      runningTab.querySelector(".sw-status-tab-icon--running"),
+    ).toBeInTheDocument();
+    expect(
+      reviewTab.querySelector(".sw-status-tab-icon--review"),
+    ).toBeInTheDocument();
+    expect(
+      completedTab.querySelector(".sw-status-tab-icon--completed"),
+    ).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: "主导航" });
     const navButtons = within(nav).getAllByRole("button");
@@ -246,7 +278,40 @@ describe("SingleWindowSidebar", () => {
     expect(props.onRequestAddProject).toHaveBeenCalledTimes(1);
   });
 
-  it("All 态行内显示项目色点与短名，单项目态隐藏行内项目名，Draft 态不激活任何行", async () => {
+  it("状态 Tab 数量在 100 时显示 100、超过 100 时封顶显示 100+，且 title/aria-label 保留精确数量", () => {
+    const running100 = Array.from({ length: 100 }, (_, index) =>
+      makeAgentSession({
+        sessionId: 1000 + index,
+        projectId: 1,
+        projectName: "redwhisk",
+        issueId: null,
+        issueStatus: null,
+        status: "running",
+      }),
+    );
+    const review101 = Array.from({ length: 101 }, (_, index) =>
+      makeAgentSession({
+        sessionId: 2000 + index,
+        projectId: 1,
+        projectName: "redwhisk",
+        issueId: 10 + index,
+        issueStatus: "review",
+        status: "running",
+      }),
+    );
+
+    renderSidebar({ allSessions: [...running100, ...review101] });
+
+    const runningTab = screen.getByRole("tab", { name: "运行中 (100)" });
+    expect(runningTab).toHaveAttribute("title", "运行中 (100)");
+    expect(runningTab.textContent?.trim()).toBe("100");
+
+    const reviewTab = screen.getByRole("tab", { name: "Review (101)" });
+    expect(reviewTab).toHaveAttribute("title", "Review (101)");
+    expect(reviewTab.textContent?.trim()).toBe("100+");
+  });
+
+  it("All 态行内显示项目名且无项目圆点、Agent 文本或底行时间，单项目态隐藏项目名，Draft 态不激活任何行", async () => {
     const user = userEvent.setup();
     const { props, rerender } = renderSidebar({
       projectScope: "all",
@@ -261,6 +326,8 @@ describe("SingleWindowSidebar", () => {
     expect(
       within(sessionRowBtn).getByTestId("session-project-chip"),
     ).toHaveTextContent("redwhisk");
+    expect(sessionRowBtn.querySelector(".sw-project-dot")).toBeNull();
+    expect(sessionRowBtn.querySelector(".sw-session-agent")).toBeNull();
 
     await user.click(screen.getByRole("tab", { name: /Review/ }));
     expect(props.onSelectStatusTab).toHaveBeenCalledWith("review");
@@ -358,12 +425,283 @@ describe("SingleWindowSidebar", () => {
       "工作区",
     );
 
+    expect(SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH).toBe(
+      DEFAULT_ACTIVITY_SIDEBAR_WIDTH,
+    );
+    expect(SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH).toBe(230);
+    expect(SINGLE_WINDOW_SIDEBAR_MAX_WIDTH).toBe(380);
+    const workbenchCss = readFileSync(
+      resolve(
+        process.cwd(),
+        "src/app/single-window/single-window-workbench.css",
+      ),
+      "utf8",
+    );
+    expect(workbenchCss).toContain("width: var(--sw-sidebar-width, 230px);");
     const separator = screen.getByRole("separator", { name: "调整侧边栏宽度" });
-    expect(separator).toHaveAttribute("aria-valuenow", "260");
+    expect(separator).toHaveAttribute("aria-valuenow", "230");
     fireEvent.keyDown(separator, { key: "ArrowRight" });
-    expect(separator).toHaveAttribute("aria-valuenow", "276");
+    expect(separator).toHaveAttribute("aria-valuenow", "246");
     fireEvent.keyDown(separator, { key: "ArrowLeft" });
-    expect(separator).toHaveAttribute("aria-valuenow", "260");
+    expect(separator).toHaveAttribute("aria-valuenow", "230");
+  });
+
+  it("formatStatusTabCount 覆盖 0 / 99 / 100 / 101 / 437 / 负数 / NaN / Infinity 边界", () => {
+    expect(formatStatusTabCount(-1)).toBe("0");
+    expect(formatStatusTabCount(Number.NaN)).toBe("0");
+    expect(formatStatusTabCount(Number.POSITIVE_INFINITY)).toBe("0");
+    expect(formatStatusTabCount(0)).toBe("0");
+    expect(formatStatusTabCount(99)).toBe("99");
+    expect(formatStatusTabCount(100)).toBe("100");
+    expect(formatStatusTabCount(101)).toBe("100+");
+    expect(formatStatusTabCount(437)).toBe("100+");
+  });
+
+  it("formatRelativeSessionTime 在中英双语下覆盖 <=0 / NaN / 刚刚 / 分钟 / 小时 / 天 / 月 / 年", () => {
+    const tZh = i18n.getFixedT("zh");
+    const tEn = i18n.getFixedT("en");
+    const now = 1_750_000_000_000;
+
+    expect(formatRelativeSessionTime(0, tZh, now)).toBe("");
+    expect(formatRelativeSessionTime(-100, tZh, now)).toBe("");
+    expect(formatRelativeSessionTime(Number.NaN, tZh, now)).toBe("");
+
+    expect(formatRelativeSessionTime(now - 30_000, tZh, now)).toBe("刚刚");
+    expect(formatRelativeSessionTime(now - 30_000, tEn, now)).toBe("just now");
+
+    expect(formatRelativeSessionTime(now - 4 * 60_000, tZh, now)).toBe(
+      "4 分钟前",
+    );
+    expect(formatRelativeSessionTime(now - 4 * 60_000, tEn, now)).toBe(
+      "4m ago",
+    );
+
+    expect(formatRelativeSessionTime(now - 2 * 3_600_000, tZh, now)).toBe(
+      "2 小时前",
+    );
+    expect(formatRelativeSessionTime(now - 2 * 3_600_000, tEn, now)).toBe(
+      "2h ago",
+    );
+
+    expect(formatRelativeSessionTime(now - 5 * 86_400_000, tZh, now)).toBe(
+      "5 天前",
+    );
+    expect(formatRelativeSessionTime(now - 5 * 86_400_000, tEn, now)).toBe(
+      "5d ago",
+    );
+
+    expect(formatRelativeSessionTime(now - 65 * 86_400_000, tZh, now)).toBe(
+      "2 个月前",
+    );
+    expect(formatRelativeSessionTime(now - 65 * 86_400_000, tEn, now)).toBe(
+      "2mo ago",
+    );
+
+    expect(formatRelativeSessionTime(now - 400 * 86_400_000, tZh, now)).toBe(
+      "1 年前",
+    );
+    expect(formatRelativeSessionTime(now - 400 * 86_400_000, tEn, now)).toBe(
+      "1y ago",
+    );
+  });
+
+  it("Session 卡片三行布局：第 1 行转圈与最右中文相对时间、第 2 行四态状态点与过滤后输出、第 3 行 Agent 图标与单项目分支/Issue 回落", () => {
+    const now = Date.now();
+    const sessions = [
+      makeAgentSession({
+        sessionId: 301,
+        projectId: 1,
+        projectName: "redwhisk",
+        issueId: 42,
+        issueNumber: 42,
+        issueTitle: "运行中任务",
+        issueStatus: "running",
+        title: "运行中任务",
+        status: "running",
+        isTurnRunning: true,
+        attention: "none",
+        agentType: "codex",
+        agentProfileName: "Codex",
+        workspaceMode: "worktree",
+        originBranch: "main",
+        workspaceBranch: "feat/issue-42",
+        latestOutput: "working...\nthinking\n> prompt\n已完成核心重构",
+        lastActiveAt: now - 4 * 60_000,
+      }),
+      makeAgentSession({
+        sessionId: 302,
+        projectId: 1,
+        projectName: "redwhisk",
+        issueId: null,
+        issueNumber: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "等待确认任务",
+        status: "running",
+        isTurnRunning: false,
+        attention: "requested",
+        agentType: "grok",
+        agentProfileName: "Grok",
+        workspaceMode: "current_branch",
+        originBranch: "develop",
+        workspaceBranch: "feat/ignored",
+        latestOutput: "input: foo\nprompt: bar\n等待用户审批",
+        lastActiveAt: now - 2 * 3_600_000,
+      }),
+      makeAgentSession({
+        sessionId: 303,
+        projectId: 1,
+        projectName: "redwhisk",
+        issueId: 55,
+        issueNumber: 55,
+        issueTitle: "Review 任务",
+        issueStatus: "review",
+        title: "Review 任务",
+        status: "running",
+        isTurnRunning: false,
+        attention: "none",
+        agentType: "claude",
+        agentProfileName: "Claude",
+        workspaceMode: "current_branch",
+        originBranch: "",
+        workspaceBranch: "",
+        latestOutput: "等待代码评审",
+        lastActiveAt: now - 5 * 86_400_000,
+      }),
+      makeAgentSession({
+        sessionId: 304,
+        projectId: 1,
+        projectName: "redwhisk",
+        issueId: null,
+        issueNumber: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "已完成任务",
+        status: "closed",
+        isTurnRunning: false,
+        attention: "none",
+        agentType: "opencode",
+        agentProfileName: "OpenCode",
+        latestOutput: "构建全部通过",
+        lastActiveAt: now - 65 * 86_400_000,
+      }),
+    ];
+
+    const { rerender, props } = renderSidebar({
+      allSessions: sessions,
+      projectScope: 1,
+      statusTab: "running",
+    });
+
+    // 1) 运行中卡片（issueNumber=42 + worktree branch）
+    const runningBtn = screen.getByRole("button", { name: /运行中任务/ });
+    const rowTop1 = runningBtn.querySelector(".sw-session-row-top")!;
+    expect(rowTop1.querySelector(".sw-session-running-spinner")).not.toBeNull();
+    expect(rowTop1.querySelector(".sw-session-title")).toHaveTextContent(
+      "运行中任务",
+    );
+    expect(rowTop1.querySelector(".sw-session-time")).toHaveTextContent(
+      "4 分钟前",
+    );
+
+    const rowOutput1 = runningBtn.querySelector(".sw-session-row-output")!;
+    const dot1 = rowOutput1.querySelector(".sw-session-status-dot--running");
+    expect(dot1).not.toBeNull();
+    expect(dot1).toHaveAttribute("aria-label", "会话状态：运行中");
+    expect(
+      rowOutput1.querySelector(".sw-session-latest-output"),
+    ).toHaveTextContent("已完成核心重构");
+
+    const rowMeta1 = runningBtn.querySelector(".sw-session-meta")!;
+    expect(
+      rowMeta1.firstElementChild?.classList.contains("sw-session-agent-logo"),
+    ).toBe(true);
+    expect(rowMeta1.firstElementChild?.tagName).toBe("IMG");
+    expect(rowMeta1.querySelector(".sw-session-time")).toBeNull();
+    expect(rowMeta1.querySelector(".sw-project-dot")).toBeNull();
+    expect(within(runningBtn).queryByText("Codex")).toBeNull();
+    expect(within(runningBtn).queryByTestId("session-project-chip")).toBeNull();
+    expect(rowMeta1).toHaveTextContent("#42");
+    expect(rowMeta1).toHaveTextContent("feat/issue-42");
+
+    // 2) attention 卡片（无 issueNumber 仅有 originBranch，非运行中无转圈）
+    const attentionBtn = screen.getByRole("button", { name: /等待确认任务/ });
+    const rowTop2 = attentionBtn.querySelector(".sw-session-row-top")!;
+    expect(rowTop2.querySelector(".sw-session-running-spinner")).toBeNull();
+    expect(rowTop2.querySelector(".sw-session-time")).toHaveTextContent(
+      "2 小时前",
+    );
+
+    const rowOutput2 = attentionBtn.querySelector(".sw-session-row-output")!;
+    const dot2 = rowOutput2.querySelector(".sw-session-status-dot--attention");
+    expect(dot2).not.toBeNull();
+    expect(dot2).toHaveAttribute("aria-label", "会话状态：输出完成");
+    expect(
+      rowOutput2.querySelector(".sw-session-latest-output"),
+    ).toHaveTextContent("等待用户审批");
+
+    const rowMeta2 = attentionBtn.querySelector(".sw-session-meta")!;
+    expect(within(attentionBtn).queryByText("Grok")).toBeNull();
+    expect(rowMeta2).not.toHaveTextContent("#");
+    expect(rowMeta2).toHaveTextContent("develop");
+
+    // 3) review 卡片（issue=55 无分支 + review tone）
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar {...props} statusTab="review" />
+      </I18nProvider>,
+    );
+    const reviewBtn = screen.getByRole("button", { name: /Review 任务/ });
+    expect(
+      reviewBtn.querySelector(".sw-session-row-top .sw-session-time"),
+    ).toHaveTextContent("5 天前");
+    const dot3 = reviewBtn.querySelector(
+      ".sw-session-row-output .sw-session-status-dot--review",
+    );
+    expect(dot3).not.toBeNull();
+    expect(dot3).toHaveAttribute("aria-label", "会话状态：待验收");
+
+    // 4) completed 卡片（无 issueNumber 且无分支，仅保留 Agent 图标 + done tone）
+    const noIssueNoBranchSession = makeAgentSession({
+      sessionId: 305,
+      projectId: 1,
+      projectName: "redwhisk",
+      issueId: null,
+      issueNumber: null,
+      issueTitle: null,
+      issueStatus: null,
+      title: "纯独立已完成",
+      status: "closed",
+      isTurnRunning: false,
+      attention: "none",
+      originBranch: "",
+      workspaceBranch: "",
+      latestOutput: "构建全部通过",
+      lastActiveAt: now - 65 * 86_400_000,
+    });
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          allSessions={[...sessions, noIssueNoBranchSession]}
+          statusTab="completed"
+        />
+      </I18nProvider>,
+    );
+    const doneBtn = screen.getByRole("button", { name: /纯独立已完成/ });
+    expect(
+      doneBtn.querySelector(".sw-session-row-top .sw-session-time"),
+    ).toHaveTextContent("2 个月前");
+    const dot4 = doneBtn.querySelector(
+      ".sw-session-row-output .sw-session-status-dot--done",
+    );
+    expect(dot4).not.toBeNull();
+    expect(dot4).toHaveAttribute("aria-label", "会话状态：已完成");
+    const doneMeta = doneBtn.querySelector(".sw-session-meta")!;
+    expect(doneMeta.children).toHaveLength(1);
+    expect(
+      doneMeta.firstElementChild?.classList.contains("sw-session-agent-logo"),
+    ).toBe(true);
   });
 
   it("省略 onRenameSession 时双击与右键不进入行内编辑；传入后仅独立 Session 支持双击与右键内联改名，关联 Issue Session 不触发", async () => {
