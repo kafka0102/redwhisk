@@ -4,10 +4,10 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 可开始 |
+| 状态 | 已完成 |
 | 依赖 | [任务 2](./task-02-single-window-shell-and-session-list.md)、[任务 3](./task-03-session-topbar-and-subagent-tabs.md) |
 | 直接后续 | [任务 5](./task-05-storage-cleanup-and-stream-enhancements.md) |
-| 最近更新 | 2026-12-05 |
+| 最近更新 | 2026-12-06 |
 | 总计划 | [README](./README.md) |
 
 ---
@@ -146,19 +146,83 @@
 
 ## 计划校准
 
-（待执行 Agent 填写）
+> 按 `README.md` §5 记录与原计划存在调整的 6 项事实与决策。
+
+1. **后端命令实际命名与 `projectName` / `projectColor` 归属**
+   - **原计划**：扩展 `list_issues` 与 `list_change_requests` 支持可选 `projectId?: number | null`，`All` 态返回记录附带 `projectId`、`projectName`、`projectColor`。
+   - **实际情况**：直接扩展既有 [`list_issues`](../../../../src-tauri/src/features/issue/commands.rs)（`project_id: Option<i64>`，聚合逻辑拆至 [`cross_project_board.rs`](../../../../src-tauri/src/features/issue/cross_project_board.rs) 的 `load_issue_board_for_scope_in_data_dir`）与既有 [`list_project_change_requests`](../../../../src-tauri/src/features/change_request/commands.rs)（`project_id: Option<i64>`，聚合逻辑拆至 [`cross_project_list.rs`](../../../../src-tauri/src/features/change_request/cross_project_list.rs) 的 `list_change_requests_for_scope`）；[`ChangeRequestListRow`](../../../../src-tauri/src/types/change_request.rs) 新增 `project_id: i64` / `projectId: number`（单项目与跨项目模式均填），[`IssueRecord`](../../../../src-tauri/src/types/issue.rs) 本身已有 `project_id` / `projectId`；不向 DTO 冗余添加 `projectName` / `projectColor`，前端统一通过 `projects` 映射与 [`getProjectIconColor`](../../../../src/shared/project/project-icon-color.ts) 计算（延续任务 2 校准）。
+   - **原因**：保持单项目与跨项目查询通道同源、错误语义一致，并避免在 SQLite / Rust DTO 中冗余存传项目名称与色值。
+   - **决策**：采用 `list_issues(project_id: Option<i64>, ...)` 与 `list_project_change_requests(project_id: Option<i64>, ...)`，同步更新 [`tauri-contract.md`](../../../architecture-design/tauri-contract.md) 与 [`rust-dto-signatures.json`](../../../../src/shared/commands/__parity__/rust-dto-signatures.json)。
+
+2. **Session 终端查询不新增 Rust 命令**
+   - **原计划**：提供当前项目下活跃 Session 已打开终端的查询能力（或前端直连共享状态）。
+   - **实际情况**：不新增 Rust 命令；将 [`useSessionToolTabs`](../../../../src/features/agents/use-session-tool-tabs.ts) 原模块级 store 抽离为可订阅的 [`session-terminal-panels-store.ts`](../../../../src/features/agents/session-workspace/session-terminal-panels-store.ts)（`setSessionTerminalPanelsState` 通过 `queueMicrotask` 合并异步通知、`useSessionTerminalPanelsSnapshot` 基于 `useSyncExternalStore` 订阅），由 [`buildProjectSessionTerminalEntries`](../../../../src/app/single-window/single-window-session-terminals.ts) 直连前端内存态并在 [`ProjectTerminalsActivity`](../../../../src/features/terminals/project-terminals-activity.tsx) 右栏复用 [`ProjectTerminal`](../../../../src/features/terminals/project-terminal.tsx)（`projectId`, `sessionId`），依托后端 PTY 输出订阅引用计数实现实时共享查看与零重复建 PTY。
+   - **原因**：活跃 Session 中已打开的 inline terminal 均已在前端内存态持有真实 `terminalSessionId` 与标题元数据，直连订阅比新增 IPC 轮询更轻量且不产生重复 PTY。
+   - **决策**：以 `session-terminal-panels-store.ts` + `buildProjectSessionTerminalEntries` 承接「Session 终端」数据源。
+
+3. **`All` 态 Issues 聚合 + 下钻交互与「新建」项目选择**
+   - **原计划**：`All` 态 Issue 看板与列表卡片附项目色点与短名；点击「新建 Issue」在新建页顶部提供项目选择器。
+   - **实际情况**：[`SingleWindowIssuesView`](../../../../src/app/single-window/single-window-issues-view.tsx) 在 `projectScope === "all"` 且未下钻时渲染 [`SingleWindowGlobalIssuesBoard`](../../../../src/app/single-window/single-window-global-issues-board.tsx)（只含看板模式，复用 `IssuesKanban` 与 `renderIssueProjectBadge` prop）；点击卡片、点击「启动」（经 [`IssueOpenRequest`](../../../../src/features/issues/issue-open-request.ts) `intent: "run"`）或新建时均下钻至目标项目完整 `IssuesActivity`（顶部配极简 `← 全部 Issues` 返回条 `.sw-issues-drill-bar`）；其中 `All` 态「新建 Issue」先弹出复用的 [`SingleWindowProjectPickerPopover`](../../../../src/app/single-window/single-window-project-picker-content.tsx) 选定项目后再经 `createRequestToken` 下钻直达新建页。
+   - **原因**：`IssuesActivity` 的详情编辑、完成流、外部同步、附件与 Run 弹窗均强绑定单一 `projectId`；「全局看板浏览 + 点击/新建下钻单项目完整 `IssuesActivity`」可 100% 复用并保真全部既有功能。
+   - **决策**：采用 `All` 全局看板 + 目标项目下钻 + 先选项目 Popover 新建方案，同步补充至设计规格 §1.1。
+
+4. **`All` 态 PRs 聚合与同步口径**
+   - **原计划**：点击左侧底栏 `PRs` 直接渲染独立 `ChangeRequestPanel`，支持 `All` 跨项目聚合与单项目过滤。
+   - **实际情况**：[`SingleWindowPrsView`](../../../../src/app/single-window/single-window-prs-view.tsx) 按 `projectScope` 路由（不按 `anchoredProject`）；`All` 态向 [`useChangeRequestData`](../../../../src/features/issues/use-change-request-data.ts) 传入 `projectId: null`、`projectIds`、`sourceMode: "mixed"`（`provider: null`），`runSync` 对 `stableProjectIds` 逐个顺序触发 `syncProjectChangeRequests` 并将任一失败首个 `errorCode`（或 `"cache_failed"`）上浮；列表经 `ChangeRequestPanel` 的 `renderRowProject` 展示项目色点与短名，点击行以 `row.projectId` 进入完整 `ChangeRequestDetailPage`（支持 Issue↔PR 双向跨项目跳转，由 [`useSingleWindowIssueNavigation`](../../../../src/app/single-window/use-single-window-issue-navigation.ts) 统一管理），进入详情通过 `onDetailOpenChange` 自动隐藏外层 `IssueSurfaceHeader`。同时单窗口 `IssuesActivity` 通过传入 `onOpenChangeRequest` 隐藏 [`IssueBoardHeader`](../../../../src/features/issues/issue-board-header.tsx) 内的 PR 子页签（多窗口旧版保持兼容）。
+   - **原因**：`All` 态下用户期待看见全部已连接项目的 PR/MR 并统一触发同步，而 PR 详情与合并门禁需要精确的 `row.projectId`。
+   - **决策**：采用 `projectScope` 路由 + `All` 逐项目顺序同步 + `row.projectId` 进详情方案。
+
+5. **单窗口项目终端常驻保活宿主（新增，修复原过渡页卸载缺口）**
+   - **原计划**：在工作区视图中按需懒加载渲染 `ProjectTerminalsActivity`。
+   - **实际情况**：若把 `ProjectTerminalsActivity` 挂在条件渲染的工作区子视图内，切换 `代码` / `分支` 或离开工作区会卸载组件并销毁 xterm 缓冲；新增 [`SingleWindowTerminalsHost`](../../../../src/app/single-window/single-window-terminals-host.tsx) 直接挂载于 [`SingleWindowWorkbenchApp`](../../../../src/app/single-window/single-window-workbench-app.tsx)，仅将已进入工作区「终端」页签且已锚定的项目记录进 `visitedProjectIds`，并以 `.activity-keep-alive-host` + `hidden` 常驻保活；冷启动、未选项目或停留在 `代码` / `分支` 页签时集合为空返回 `null`，绝不提前触发 `listProjectTerminals` / `ensureProjectTerminals`。
+   - **原因**：兼顾「冷启动未选项目 / 未进终端绝不盲载」与「打开终端后切工作区 tab 或切回会话不卸载 xterm」两条硬约束。
+   - **决策**：将 `SingleWindowTerminalsHost` 提升至主壳保活层，`SingleWindowWorkspaceView` 负责顶部控制栏与 `CodeActivity` / `ChangesActivity` 渲染。
+
+6. **工作区顶栏、内部 tab key 与文件大小拆分子模块**
+   - **原计划**：顶栏左侧项目切换下拉、右侧三态分段切换，直接复挂载工作区子视图并遵守单文件大小门禁。
+   - **实际情况**：[`SingleWindowWorkspaceView`](../../../../src/app/single-window/single-window-workspace-view.tsx) 顶栏左侧采用 shadcn `Select`（项目色点 + 项目名）、右侧图标分段展示「代码 / 分支 / 终端」（内部 [`SingleWindowWorkspaceTab`](../../../../src/app/single-window/single-window-types.ts) key 维持 `"code" | "changes" | "terminals"`）；工作区终端模式传入 `sessionTerminals`（`isWorkspaceLayout = sessionTerminals !== undefined`）时隐藏旧 `<h2>终端</h2>` 与整页空态、拆出 [`ProjectTerminalsWorkspaceSidebar`](../../../../src/features/terminals/project-terminals-workspace-sidebar.tsx) 承载「项目终端 (N)」与「Session 终端 (N)」双折叠面板；按 `frontend-file-size` 与跨 feature 棘轮拆出 [`use-single-window-issue-navigation.ts`](../../../../src/app/single-window/use-single-window-issue-navigation.ts)、[`use-issue-board-data.ts`](../../../../src/features/issues/use-issue-board-data.ts)、[`single-window-project-guide.tsx`](../../../../src/app/single-window/single-window-project-guide.tsx)、[`single-window-project-picker-content.tsx`](../../../../src/app/single-window/single-window-project-picker-content.tsx) 等模块，保持 `use-single-window-workbench.ts`（479 行 ≤ 500）、`issues-activity.tsx`（695 行 ≤ 800）、`project-terminals-activity.tsx`（739 行 ≤ 800）与 0 新增跨 feature 依赖。
+   - **原因**：严格满足 `AGENTS.md` §5 门禁、`design-guide.md` 控件规范与前端单文件行数上限。
+   - **决策**：保持当前子模块边界与内部 key，同步补充 [`design-specs`](../../specs/2026-12-05-single-window-workbench-redesign-proposals.md) §1.1 与 §6 描述。
 
 ## 完成记录
 
 ```text
-日期：
-状态：
+日期：2026-12-06
+状态：已完成
 提交：
+  - ab9a823d2a9fd180ab8c9d2bd3c5c4cde628188a（feat: 扩展 list_issues 与 list_project_change_requests 支持跨项目聚合查询）
+  - 2768850aafe64da84cddce8d43540933b151d4e6（feat: 新增单窗口全局 Issues 聚合看板与项目下钻能力）
+  - 234896f6c24fdb20e84aa5dd772754dee38d0b13（feat: 新增单窗口独立全局 PRs 视图并解耦 Issues 页 PR 子页签）
+  - e3d5494b346f580b7e8010f0c06496b94d18468c（feat: 落地工作区三合一顶栏、双折叠终端与保活宿主）
+  - 225ffa91f59a2445e13e64931420e02f2cb6b7ec（feat: 新增单窗口 ⌘K 跨项目工具速达面板）
+  - 后续紧跟本轮双向文档校准 docs 提交
 实际改动：
+  - 后端（跨项目聚合）：扩展 list_issues(project_id: Option<i64>, ...) 与 list_project_change_requests(project_id: Option<i64>, ...)；新增 src-tauri/src/features/issue/cross_project_board.rs（load_issue_board_for_scope_in_data_dir）、cross_project_board_tests.rs 与 src-tauri/src/features/change_request/cross_project_list.rs（list_change_requests_for_scope）、cross_project_list_tests.rs；ChangeRequestListRow 补充 project_id（单项目与跨项目模式均填）；同步更新 tauri-contract.md 与 rust-dto-signatures.json。
+  - TS / 契约：更新 src/features/issues/{issue-commands.ts,change-request-commands.ts} 与 src/features/issues/cross-project-commands.test.ts；新增 src/features/issues/issue-open-request.ts（支持 intent: "run"）并扩展 issue-page-restore.ts、issues-activity.tsx（createRequestToken）。
+  - Issues 全局看板与下钻：拆出 use-issue-board-data.ts、use-single-window-issue-navigation.ts、single-window-project-guide.tsx、single-window-project-picker-content.tsx；新增 single-window-global-issues-board.tsx 与 single-window-issues-view.tsx；扩展 IssuesKanban（renderIssueProjectBadge）支持 All 态项目色点/短名、点击卡片/启动/选项目新建下钻至目标项目完整 IssuesActivity 及顶部极简返回条。
+  - PRs 独立一等视图与双向解耦：新增 single-window-prs-view.tsx，扩展 use-change-request-data.ts（支持 projectIds 逐个顺序 syncProjectChangeRequests）、change-request-panel.tsx 与 change-request-list.tsx（renderRowProject、onDetailOpenChange、row.projectId 进详情与跨项目关联 Issue 跳转）；扩展 issue-board-header.tsx（showPaneTabs）与 issues-activity-board.tsx 在单窗口模式下隐藏 Issues 页内 PR 子页签。
+  - 工作区三合一与终端保活：将 use-session-tool-tabs.ts 状态抽离至 session-terminal-panels-store.ts；新增 single-window-session-terminals.ts（buildProjectSessionTerminalEntries）、single-window-terminals-host.tsx（SingleWindowTerminalsHost 按 visitedProjectIds + .activity-keep-alive-host + hidden 保活）、single-window-workspace-view.tsx（shadcn Select 切项目 + 代码/分支/终端三态切换，复用 CodeActivity / ChangesActivity，支持变更源文件跳代码 Tab）；新增 project-terminals-workspace-sidebar.tsx 并在 project-terminals-activity.tsx 适配双折叠「项目终端 (N) / Session 终端 (N)」及隐藏旧标题与整页空态。
+  - ⌘K 速达与样式/i18n：新增 single-window-quick-jump-dialog.tsx（SingleWindowQuickJumpDialog）与 use-single-window-quick-jump-shortcut.ts（isQuickJumpShortcut / useSingleWindowQuickJumpShortcut，非 macOS 焦点在 .xterm 内忽略 Ctrl+K）；更新 single-window-workbench-app.tsx、single-window-workbench.css、src/shared/styles/terminals.css 与 src/shared/i18n/locales/{zh,en}.json。
 验证命令与结果：
+  - 票 01 Rust 门禁与测试（在 ab9a823d 提交时验证）：bash scripts/check-rust-gates.sh 与 bash scripts/run-cargo-filter.sh --lib-all --offline -- --test-threads=4 均通过（1952 passed）。
+  - 独立代码审查：票 01–05（ab9a823d、2768850a、234896f6、e3d5494b、225ffa91）均已逐票通过独立双轴 /code-review（Standards + Spec）。
+  - 最新代码状态前端门禁（在 225ffa91 提交时验证）：bash scripts/check-frontend-gates.sh 通过（format、lint、typecheck、file-size、全量 pnpm test 266 个测试文件 / 3032 条用例全部通过）。
+  - 文档校验（本轮校准后）：node scripts/check-doc-links.mjs 通过（0 断链）。
+  - 未运行项：pnpm test:browser（未修改 *.browser.test.tsx）、pnpm build（未修改依赖与 Vite/Tauri 构建配置）。
 原型场景对照：
+  - 顶栏「模拟未选项目进工作区」：anchoredProject === null 时展示 SingleWindowProjectGuide，不挂载 ProjectTerminalsActivity，不触发 listProjectTerminals / ensureProjectTerminals，对齐原型。
+  - 工作区 → 终端：顶部仅展示项目下拉与「代码 / 分支 / 终端」三态切换，左侧为可折叠「项目终端 (N)」（含 +、编辑弹窗、删除）与「Session 终端 (N)」，底部保留 ProjectTerminalStatusBar 与快捷命令，零冗余文本，对齐原型。
+  - 工作区 → 分支 / 代码：完整复挂载 ChangesActivity 与 CodeActivity（含从变更右键打开源文件切至代码 Tab），对齐原型。
+  - 左下 Issues / PRs 与 ⌘K：PR 与 Issue 独立，All 态展示项目色点与短名，⌘K 弹出跨项目速达面板一步直达任意项目的代码 / 分支 / 终端，对齐原型。
 与原计划的差异：
+  - 详见上方「计划校准」6 条（复用 list_issues / list_project_change_requests + 前端算色点；Session 终端直连前端 store 不新增 Rust 命令；All 态 Issues 全局看板 + 下钻项目详情与先选项目 Popover 新建；PRs 按 projectScope 路由并逐项目顺序同步；主壳挂载 SingleWindowTerminalsHost 常驻保活终端；工作区顶栏 Select、内部 key 与单文件门禁拆分）。
 对后续任务的影响：
+  - 任务 5：任务 4 改动主要落在 src/app/single-window/、src/features/issues/ 与 src/features/terminals/（仅将 use-session-tool-tabs.ts 的面板 store 抽离至 session-terminal-panels-store.ts），与任务 5 的 agent_session 存储瘦身清理及 message-stream 增强无文件冲突；若任务 5 涉及删除会话清理，可继续复用 useSessionToolTabs.clearToolTabsForSession 同步清理该 store。
 已同步更新的后续文档：
+  - docs/superpowers/plans/single-window-workbench/README.md（任务 4 → 已完成，任务 5 → 可开始，更新顶部状态与阶段核对）
+  - docs/superpowers/plans/single-window-workbench/task-05-storage-cleanup-and-stream-enhancements.md（状态 → 可开始，补充任务 4 已落地基线）
+  - docs/superpowers/specs/2026-12-05-single-window-workbench-redesign-proposals.md（微调 §1.1 第 4 点与 §6 描述以对齐最终交互与保活机制）
+  - docs/architecture-design/tauri-contract.md（已随 ab9a823d 同步更新第 60、62 行）
 未完成项及承接任务：
+  - 无任务 4 遗留项；Session 存储瘦身止血与消息流 WorkLog / 内联图片 / Lightbox / 安全沙箱 HTML 原型预览卡由任务 5 承接。
 ```

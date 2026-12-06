@@ -8,12 +8,12 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 进行中（任务 1、2、3 已完成，任务 4 可开始） |
+| 状态 | 进行中（任务 1、2、3、4 已完成，任务 5 可开始） |
 | 初始基线 | `issue-430-redwhisk`，`51cf0abc` |
 | 调研报告 | [T3 Code 深度能力调研与 RedWhisk 对比](../../../survey/2026-12-05-t3code-capabilities-and-single-window-redesign-research.md) |
 | 设计规格 | [单窗口工作台改版方案设计（方案 A 定案）](../../specs/2026-12-05-single-window-workbench-redesign-proposals.md) |
 | 交互原型 | [2026-12-05-single-window-workbench.prototype.html](../../specs/2026-12-05-single-window-workbench.prototype.html) |
-| 最近更新 | 2026-12-05 |
+| 最近更新 | 2026-12-06 |
 
 ---
 
@@ -24,10 +24,10 @@
 | 1 | [窗口模式双轨底座与统一设置页](./task-01-window-mode-and-unified-settings.md) | 已完成 | 无 | 已落地 SQLite `0070_app_preferences` 与 `get_window_mode`/`set_window_mode`/`restart_app`、后端单窗口保护与多窗口保存作用域校验、`WindowModeProvider`、`UnifiedSettingsActivity` 统一设置页，以及多窗口 `AppShell` 单一底部 `Bolt` 入口（旧双设置页已清理） |
 | 2 | [单窗口主壳、左侧边栏、Draft 与 Agent/Model 联合下拉](./task-02-single-window-shell-and-session-list.md) | 已完成 | 1 | 已默认启用单窗口模式（`WindowMode::Single`）；落地 `SingleWindowWorkbenchApp` 主壳、左侧 `All ▾` + `+` 轻量下拉（列表在上/搜索在下）+ 三态 Tab + 底部 4 个纯图标（含 `Bolt` 设置入口）；扩展跨项目 `list_agent_sessions(project_id: Option<i64>)` 与独立 TUI `initial_prompt`；完成未运行 Draft 不入左栏流程与 `AgentComposer` 双栏 `Agent + Model` 联合下拉 |
 | 3 | [Session 单行顶栏、主 Agent 纯净流与 Subagent 独立 Tab](./task-03-session-topbar-and-subagent-tabs.md) | 已完成 | 2 | 已统一移除单/多窗口 Composer 旧 `outputSource` 下拉，主会话固定仅展示主 Agent 并将 `collab_agent`/`sub_agent` 聚合成可点击 `SubagentActivityGroupCard`；单窗口 via `layoutMode="single-row"` 融合 40px 单行工作区控制栏（保真 `ArrowLeftRight` 切换/运行中确认弹窗、生命周期拆分按钮、`⋯` 重命名弹窗与 `PanelRight` 抽屉开关）及左侧独立 Session 双击/右键内联改名；落地按状态优先级排序（运行中置顶）的右侧按需显隐 `Subagent` 列表与中区可关闭保活独立 Tab |
-| 4 | [全局 Issues、独立 PRs 与工作区三合一（代码/分支/终端）](./task-04-global-issues-prs-and-workspace.md) | 可开始 | 2、3 | 跨项目全局 Issues 与独立 PRs 一等视图；工作区三合一（未选项目时先选项目再懒加载终端；终端双折叠+保留编辑与快捷命令；完整复挂载分支与代码既有能力；零冗余文本） |
-| 5 | [Session 存储瘦身止血与消息流体验增强](./task-05-storage-cleanup-and-stream-enhancements.md) | 待开始 | 3 | 移除归档 `replay/` 全量冗余拷贝并补齐删除清理 + JSONL 64KB 截尾；同轮工具聚合折叠（WorkLog，折叠不藏图）；消息流内联图片/Lightbox 与安全沙箱 HTML 原型预览卡 |
+| 4 | [全局 Issues、独立 PRs 与工作区三合一（代码/分支/终端）](./task-04-global-issues-prs-and-workspace.md) | 已完成 | 2、3 | 已扩展 `list_issues` 与 `list_project_change_requests` 跨项目聚合查询；落地全局 Issues 聚合看板与项目下钻（含先选项目新建、Issue↔PR 双向跳转）、独立 PRs 一等视图（`All` 跨项目聚合与逐项目同步）、工作区三合一顶栏与 `SingleWindowTerminalsHost` 常驻保活宿主（冷启动按需加载、双折叠「项目终端 / Session 终端」完整保真）、以及 `⌘K` 跨项目工具速达面板 |
+| 5 | [Session 存储瘦身止血与消息流体验增强](./task-05-storage-cleanup-and-stream-enhancements.md) | 可开始 | 3 | 移除归档 `replay/` 全量冗余拷贝并补齐删除清理 + JSONL 64KB 截尾；同轮工具聚合折叠（WorkLog，折叠不藏图）；消息流内联图片/Lightbox 与安全沙箱 HTML 原型预览卡 |
 
-> **阶段核对（2026-12-05）**：任务 1 已在 `issue-431-redwhisk` 分支完成（代码提交：`91c1cc17`、`53d90560`、`a171c3b8`）；任务 2 已在 `issue-432-redwhisk` 分支完成全部实现、门禁与双向文档校准（代码提交：`0e91b2e1`、`60b0df45`、`bd88e39c`、`39637f3c`）；任务 3 已在 `issue-433-redwhisk` 分支完成全部实现、门禁与双向文档校准（代码提交：`3002733f`、`63cb7a68`、`2e71fd4c`、`bf50f661`）；依赖已解除，当前：任务 1、2、3 = 已完成；任务 4 = 可开始；任务 5 = 待开始（依赖链 1→2→3→4/5）。
+> **阶段核对（2026-12-06）**：任务 1 已在 `issue-431-redwhisk` 分支完成（代码提交：`91c1cc17`、`53d90560`、`a171c3b8`）；任务 2 已在 `issue-432-redwhisk` 分支完成全部实现、门禁与双向文档校准（代码提交：`0e91b2e1`、`60b0df45`、`bd88e39c`、`39637f3c`）；任务 3 已在 `issue-433-redwhisk` 分支完成全部实现、门禁与双向文档校准（代码提交：`3002733f`、`63cb7a68`、`2e71fd4c`、`bf50f661`）；任务 4 已在 `issue-434-redwhisk` 分支完成全部实现、门禁与双向文档校准（代码提交：`ab9a823d`、`2768850a`、`234896f6`、`e3d5494b`、`225ffa91`）；依赖已解除，当前：任务 1、2、3、4 = 已完成；任务 5 = 可开始（依赖链 1→2→3→4/5）。
 
 状态仅允许使用以下值：
 

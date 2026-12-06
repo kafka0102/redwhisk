@@ -4,10 +4,10 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 待开始 |
+| 状态 | 可开始 |
 | 依赖 | [任务 3](./task-03-session-topbar-and-subagent-tabs.md)（建议在[任务 4](./task-04-global-issues-prs-and-workspace.md) 完成后串行执行） |
 | 直接后续 | 无（本系列收官任务） |
-| 最近更新 | 2026-12-05 |
+| 最近更新 | 2026-12-06 |
 | 总计划 | [README](./README.md) |
 
 ---
@@ -36,6 +36,10 @@
     - 普通工具卡片已从 [`agent-message-cards.tsx`](../../../../src/features/agents/message-stream/agent-message-cards.tsx) 拆出至 [`tool-call-card.tsx`](../../../../src/features/agents/message-stream/tool-call-card.tsx)；连续的 `collab_agent` / `sub_agent` 条目由 [`groupMainStreamSubagentBlocks`](../../../../src/features/agents/message-stream/subagent-activity-rows.ts) 聚合成 [`SubagentActivityGroupCard`](../../../../src/features/agents/message-stream/subagent-activity-card.tsx)（按 [`sortSubagents`](../../../../src/features/agents/message-stream/subagent-roster.ts) 排序、点击打开中区 `subagent:<id>` Tab）。
     - 任务 5 实现同轮连续工具调用 WorkLog 折叠聚合时，**必须保留 `collab_agent` / `sub_agent` 经 `groupMainStreamSubagentBlocks` 聚合成可点击 Subagent 卡片的边界，不得将 `collab_agent` / `sub_agent` 吞并进普通 WorkLog 折叠组**，同时保持 `logOffset` 字节偏移回读与 `useExpandTimelineEntry` 兼容。
     - [`message-stream-reducer.ts`](../../../../src/features/agents/message-stream/message-stream-reducer.ts) 当前为 **982 行**（白名单上限 988 行，距硬上限仅差 6 行），任务 5 若需改 reducer 必须先拆分。
+- **任务 4 已落地基线（已验证并提交：`ab9a823d`、`2768850a`、`234896f6`、`e3d5494b`、`225ffa91`）**：
+  - **跨项目聚合后端查询**：[`list_issues`](../../../../src-tauri/src/features/issue/commands.rs) 已支持 `project_id: Option<i64>`（[`cross_project_board.rs`](../../../../src-tauri/src/features/issue/cross_project_board.rs)）与 [`list_project_change_requests`](../../../../src-tauri/src/features/change_request/commands.rs) 已支持 `project_id: Option<i64>`（[`cross_project_list.rs`](../../../../src-tauri/src/features/change_request/cross_project_list.rs) + [`ChangeRequestListRow.project_id`](../../../../src-tauri/src/types/change_request.rs)）。
+  - **Session 终端面板 store 抽离**：[`useSessionToolTabs`](../../../../src/features/agents/use-session-tool-tabs.ts) 的终端面板状态已抽离为可订阅 store [`session-terminal-panels-store.ts`](../../../../src/features/agents/session-workspace/session-terminal-panels-store.ts)（`getSessionTerminalPanelsState`、`setSessionTerminalPanelsState`、`subscribeSessionTerminalPanelsState`、`useSessionTerminalPanelsSnapshot`），供工作区「Session 终端」直连订阅；该改动与任务 5 无直接冲突，但若任务 5 涉及会话删除/清理路径，应注意或继续复用 [`useSessionToolTabs`](../../../../src/features/agents/use-session-tool-tabs.ts) 既有的 `clearToolTabsForSession` 清理逻辑。
+  - **主壳与 Issues/工作区模块分布**：[`IssuesActivity`](../../../../src/features/issues/issues-activity.tsx) 已拆出 [`useIssueBoardData`](../../../../src/features/issues/use-issue-board-data.ts)（当前 695 行），[`SingleWindowWorkbenchApp`](../../../../src/app/single-window/single-window-workbench-app.tsx) 已挂载 [`SingleWindowTerminalsHost`](../../../../src/app/single-window/single-window-terminals-host.tsx) 与 [`SingleWindowQuickJumpDialog`](../../../../src/app/single-window/single-window-quick-jump-dialog.tsx)。任务 4 改动主要集中在 `src/app/single-window/`、`src/features/issues/` 与 `src/features/terminals/`，与任务 5 的 `agent_session` 存储清理及 `message-stream` 增强无文件冲突。
 
 核心源码参考：
 
