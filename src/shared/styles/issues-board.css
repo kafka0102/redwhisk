@@ -150,6 +150,7 @@
 
 .issue-lane__cards {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 8px;
   min-height: 0;
@@ -173,8 +174,10 @@
 
 .issue-card__shell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   position: relative;
   gap: 8px;
+  min-width: 0;
   padding: 12px 10px;
   border: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
   border-radius: var(--radius-card);
@@ -211,6 +214,7 @@
 
 .issue-card__body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1 1 auto;
   gap: 6px;
   min-width: 0;
@@ -218,6 +222,7 @@
 
 .issue-card__id-line {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -248,10 +253,29 @@
 
 .issue-card__meta-aside {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
   min-width: 0;
+}
+
+.issue-card__title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.issue-card__title-identity {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
 
 .issue-card__title {
@@ -263,6 +287,14 @@
   line-height: 1.24;
   white-space: normal;
   word-break: break-word;
+}
+
+.issue-card__title-row > .issue-card__title {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  word-break: normal;
 }
 
 .issue-card__description {

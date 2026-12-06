@@ -324,6 +324,63 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(within(board).getByText("Beta")).toBeInTheDocument();
   });
 
+  it("AC-7: 全局看板卡片在真实集成中将项目徽标留在第一行且来源图标与 #11/#22 在标题左侧", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+
+    const board = await screen.findByRole("region", {
+      name: "全局 Issues 看板",
+    });
+
+    const alphaCard = within(board)
+      .getByRole("button", { name: "Alpha 待办任务" })
+      .closest(".issue-card__shell");
+    const betaCard = within(board)
+      .getByRole("button", { name: "Beta 运行中任务" })
+      .closest(".issue-card__shell");
+    expect(alphaCard).not.toBeNull();
+    expect(betaCard).not.toBeNull();
+
+    for (const [card, projectName, issueIdText, titleText] of [
+      [alphaCard, "Alpha", "#11", "Alpha 待办任务"],
+      [betaCard, "Beta", "#22", "Beta 运行中任务"],
+    ] as const) {
+      const metaRow = card?.querySelector(".issue-card__meta-row");
+      expect(metaRow).not.toBeNull();
+      const idLine = metaRow?.querySelector(":scope > .issue-card__id-line");
+      expect(idLine).not.toBeNull();
+      const projectBadge = idLine?.querySelector(".sw-issue-project-badge");
+      expect(projectBadge).toHaveTextContent(projectName);
+      expect(idLine?.children).toHaveLength(1);
+      expect(idLine?.children[0]).toBe(projectBadge);
+      expect(idLine?.querySelector(".issue-source-mark")).toBeNull();
+      expect(idLine?.querySelector(".issue-card__id")).toBeNull();
+      expect(metaRow?.querySelector(".issue-source-mark")).toBeNull();
+      expect(metaRow?.querySelector(".issue-card__id")).toBeNull();
+
+      const titleRow = card?.querySelector(
+        ".issue-card__body > .issue-card__title-row",
+      );
+      const identity = titleRow?.querySelector(
+        ":scope > .issue-card__title-identity",
+      );
+      const title = titleRow?.querySelector(":scope > .issue-card__title");
+      expect(identity?.querySelector(".issue-source-mark")).not.toBeNull();
+      expect(identity?.querySelector(".issue-card__id")).toHaveTextContent(
+        issueIdText,
+      );
+      expect(title).toHaveTextContent(titleText);
+      expect(titleRow?.children[0]).toBe(identity);
+      expect(titleRow?.children[1]).toBe(title);
+    }
+  });
+
   it("无项目时进入 Issues 视图应显示项目引导", async () => {
     const user = userEvent.setup();
     vi.mocked(listProjects).mockResolvedValue({ projects: [] });

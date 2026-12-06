@@ -188,6 +188,204 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
     expect(screen.queryByTestId("project-badge-101")).not.toBeInTheDocument();
   });
 
+  it("AC-1: 全局卡片第一行仅含项目徽标，不含来源图标与 #ID", () => {
+    const sample = makeIssue();
+    const cardRefs = { current: new Map<number, HTMLButtonElement>() };
+
+    const { container } = render(
+      <I18nProvider initialLocale="zh">
+        <IssuesKanban
+          isLoading={false}
+          lanes={[
+            {
+              status: "backlog",
+              label: "待办",
+              issues: [sample],
+              total: 1,
+            },
+          ]}
+          selectedIssueId={null}
+          cardRefs={cardRefs}
+          laneLoadState={INITIAL_LANE_LOAD_STATE}
+          onOpenIssue={vi.fn()}
+          onRunIssue={vi.fn()}
+          canRunIssue={() => true}
+          toDescriptionExcerpt={() => ""}
+          onLoadMore={vi.fn()}
+          renderIssueProjectBadge={(issue) => (
+            <span data-testid={`project-badge-${issue.id}`}>Alpha</span>
+          )}
+        />
+      </I18nProvider>,
+    );
+
+    const metaRow = container.querySelector(".issue-card__meta-row");
+    expect(metaRow).not.toBeNull();
+    const idLine = metaRow?.querySelector(":scope > .issue-card__id-line");
+    expect(idLine).not.toBeNull();
+    const projectBadge = idLine?.querySelector(
+      '[data-testid="project-badge-101"]',
+    );
+    expect(projectBadge).toHaveTextContent("Alpha");
+    expect(idLine?.children).toHaveLength(1);
+    expect(idLine?.children[0]).toBe(projectBadge);
+    expect(idLine?.querySelector(".issue-source-mark")).toBeNull();
+    expect(idLine?.querySelector(".issue-card__id")).toBeNull();
+    expect(metaRow?.querySelector(".issue-source-mark")).toBeNull();
+    expect(metaRow?.querySelector(".issue-card__id")).toBeNull();
+  });
+
+  it("AC-2: 全局卡片主体首行将来源图标与 #ID 放在标题左侧，并关联 aria-describedby", () => {
+    const sample = makeIssue();
+    const cardRefs = { current: new Map<number, HTMLButtonElement>() };
+
+    const { container } = render(
+      <I18nProvider initialLocale="zh">
+        <IssuesKanban
+          isLoading={false}
+          lanes={[
+            {
+              status: "backlog",
+              label: "待办",
+              issues: [sample],
+              total: 1,
+            },
+          ]}
+          selectedIssueId={null}
+          cardRefs={cardRefs}
+          laneLoadState={INITIAL_LANE_LOAD_STATE}
+          onOpenIssue={vi.fn()}
+          onRunIssue={vi.fn()}
+          canRunIssue={() => true}
+          toDescriptionExcerpt={() => ""}
+          onLoadMore={vi.fn()}
+          renderIssueProjectBadge={(issue) => (
+            <span data-testid={`project-badge-${issue.id}`}>Alpha</span>
+          )}
+        />
+      </I18nProvider>,
+    );
+
+    const body = container.querySelector(".issue-card__body");
+    const titleRow = body?.firstElementChild ?? null;
+    expect(titleRow).not.toBeNull();
+    expect(titleRow).toHaveClass("issue-card__title-row");
+
+    const identity = titleRow?.querySelector(
+      ":scope > .issue-card__title-identity",
+    );
+    const title = titleRow?.querySelector(":scope > .issue-card__title");
+    expect(identity).not.toBeNull();
+    expect(identity).toHaveAttribute("id", "issue-card-identity-101");
+    expect(identity?.querySelector(".issue-source-mark")).not.toBeNull();
+    expect(identity?.querySelector(".issue-card__id")).toHaveTextContent("#42");
+    expect(title).toHaveTextContent("可启动测试任务");
+    expect(titleRow?.children[0]).toBe(identity);
+    expect(titleRow?.children[1]).toBe(title);
+
+    const hitButton = screen.getByRole("button", { name: "可启动测试任务" });
+    const describedByIds = (
+      hitButton.getAttribute("aria-describedby") ?? ""
+    ).split(/\s+/);
+    expect(describedByIds).toContain("issue-card-meta-101");
+    expect(describedByIds).toContain("issue-card-identity-101");
+  });
+
+  it("AC-3: 省略 renderIssueProjectBadge 时保持单项目原布局且 aria-describedby 不含 identity", () => {
+    const sample = makeIssue();
+    const cardRefs = { current: new Map<number, HTMLButtonElement>() };
+
+    const { container } = render(
+      <I18nProvider initialLocale="zh">
+        <IssuesKanban
+          isLoading={false}
+          lanes={[
+            {
+              status: "backlog",
+              label: "待办",
+              issues: [sample],
+              total: 1,
+            },
+          ]}
+          selectedIssueId={null}
+          cardRefs={cardRefs}
+          laneLoadState={INITIAL_LANE_LOAD_STATE}
+          onOpenIssue={vi.fn()}
+          onRunIssue={vi.fn()}
+          canRunIssue={() => true}
+          toDescriptionExcerpt={() => ""}
+          onLoadMore={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const idLine = container.querySelector(
+      ".issue-card__meta-row > .issue-card__id-line",
+    );
+    expect(idLine?.querySelector(".issue-source-mark")).not.toBeNull();
+    expect(idLine?.querySelector(".issue-card__id")).toHaveTextContent("#42");
+    expect(container.querySelector(".issue-card__title-row")).toBeNull();
+    expect(container.querySelector(".issue-card__title-identity")).toBeNull();
+    expect(
+      container.querySelector(".issue-card__body > .issue-card__title"),
+    ).toHaveTextContent("可启动测试任务");
+
+    const hitButton = screen.getByRole("button", { name: "可启动测试任务" });
+    const describedByIds = (
+      hitButton.getAttribute("aria-describedby") ?? ""
+    ).split(/\s+/);
+    expect(describedByIds).toContain("issue-card-meta-101");
+    expect(describedByIds).not.toContain("issue-card-identity-101");
+  });
+
+  it("AC-4: 传入 renderIssueProjectBadge 但返回 null 时回落单项目原布局且无标题行", () => {
+    const sample = makeIssue();
+    const cardRefs = { current: new Map<number, HTMLButtonElement>() };
+
+    const { container } = render(
+      <I18nProvider initialLocale="zh">
+        <IssuesKanban
+          isLoading={false}
+          lanes={[
+            {
+              status: "backlog",
+              label: "待办",
+              issues: [sample],
+              total: 1,
+            },
+          ]}
+          selectedIssueId={null}
+          cardRefs={cardRefs}
+          laneLoadState={INITIAL_LANE_LOAD_STATE}
+          onOpenIssue={vi.fn()}
+          onRunIssue={vi.fn()}
+          canRunIssue={() => true}
+          toDescriptionExcerpt={() => ""}
+          onLoadMore={vi.fn()}
+          renderIssueProjectBadge={() => null}
+        />
+      </I18nProvider>,
+    );
+
+    const idLine = container.querySelector(
+      ".issue-card__meta-row > .issue-card__id-line",
+    );
+    expect(idLine?.querySelector(".issue-source-mark")).not.toBeNull();
+    expect(idLine?.querySelector(".issue-card__id")).toHaveTextContent("#42");
+    expect(container.querySelector(".issue-card__title-row")).toBeNull();
+    expect(container.querySelector(".issue-card__title-identity")).toBeNull();
+    expect(
+      container.querySelector(".issue-card__body > .issue-card__title"),
+    ).toHaveTextContent("可启动测试任务");
+
+    const hitButton = screen.getByRole("button", { name: "可启动测试任务" });
+    const describedByIds = (
+      hitButton.getAttribute("aria-describedby") ?? ""
+    ).split(/\s+/);
+    expect(describedByIds).toContain("issue-card-meta-101");
+    expect(describedByIds).not.toContain("issue-card-identity-101");
+  });
+
   it("IssuesActivity 省略 createRequestToken 时不打开新建页；收到新 token 才打开且未变化不重复打开", async () => {
     const user = userEvent.setup();
     const { container, rerender } = render(

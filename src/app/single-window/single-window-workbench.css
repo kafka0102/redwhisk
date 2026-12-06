@@ -954,7 +954,12 @@
   font-weight: 500;
 }
 
+.issue-card__meta-row .sw-issue-project-badge {
+  max-width: 100%;
+}
+
 .sw-issue-project-badge__name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
