@@ -1,3 +1,4 @@
+import { Code, GitBranch, SquareTerminal, type LucideIcon } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -6,7 +7,6 @@ import {
   useRef,
   useState,
   type ReactElement,
-  type SetStateAction,
 } from "react";
 
 import {
@@ -18,11 +18,8 @@ import {
 } from "@/components/ui/select";
 import type { ChangedSourceFileOpenRequest } from "../../features/changes/changes-activity";
 import type { SourceFileOpenRequest } from "../../features/code/use-consume-source-file-open-request";
-import {
-  getDefaultProjectTerminalsActivityState,
-  type ProjectTerminalsActivityState,
-} from "../../features/terminals/project-terminals-activity-state";
 import { useI18n } from "../../shared/i18n/i18n";
+import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import type { CodeWorkspaceRoot } from "../../shared/workspace/workspace-commands";
 import type { ProjectSummary } from "../app";
 import { SingleWindowProjectGuide } from "./single-window-project-guide";
@@ -38,46 +35,28 @@ const ChangesActivity = lazy(async () => {
   return { default: module.ChangesActivity };
 });
 
-const ProjectTerminalsActivity = lazy(async () => {
-  const module =
-    await import("../../features/terminals/project-terminals-activity");
-  return { default: module.ProjectTerminalsActivity };
-});
-
 export interface SingleWindowWorkspaceViewProps {
   projects: ProjectSummary[];
   anchoredProject: ProjectSummary | null;
   workspaceTab: SingleWindowWorkspaceTab;
-  projectTerminalsStateByProjectId: Record<
-    number,
-    ProjectTerminalsActivityState
-  >;
   onAnchorProject: (projectId: number) => void;
   onRequestAddProject: () => void;
   onWorkspaceTabChange: (tab: SingleWindowWorkspaceTab) => void;
-  onProjectTerminalsStateChange: (
-    projectId: number,
-    nextState: SetStateAction<ProjectTerminalsActivityState>,
-  ) => void;
 }
 
-/** 单窗口工作区视图：Code / Changes / Terminals 切换。 */
+/** 单窗口工作区视图：顶栏项目切换 + Code / Branches / Terminals 切换。 */
 export function SingleWindowWorkspaceView({
   projects,
   anchoredProject,
   workspaceTab,
-  projectTerminalsStateByProjectId,
   onAnchorProject,
   onRequestAddProject,
   onWorkspaceTabChange,
-  onProjectTerminalsStateChange,
 }: SingleWindowWorkspaceViewProps): ReactElement {
   const { messages, t } = useI18n();
   const sourceFileRequestIdRef = useRef(0);
   const [sourceFileOpenRequest, setSourceFileOpenRequest] =
     useState<SourceFileOpenRequest | null>(null);
-
-  const anchoredProjectId = anchoredProject?.id ?? null;
 
   const handleOpenChangedSourceFile = useCallback(
     (request: ChangedSourceFileOpenRequest) => {
@@ -90,16 +69,6 @@ export function SingleWindowWorkspaceView({
       onWorkspaceTabChange("code");
     },
     [onWorkspaceTabChange],
-  );
-
-  const handleTerminalsStateChange = useCallback(
-    (nextState: SetStateAction<ProjectTerminalsActivityState>) => {
-      if (anchoredProjectId === null) {
-        return;
-      }
-      onProjectTerminalsStateChange(anchoredProjectId, nextState);
-    },
-    [anchoredProjectId, onProjectTerminalsStateChange],
   );
 
   const workspaceRoots = useMemo<CodeWorkspaceRoot[]>(() => {
@@ -137,22 +106,35 @@ export function SingleWindowWorkspaceView({
     </p>
   );
 
-  const terminalsState =
-    projectTerminalsStateByProjectId[anchoredProject.id] ??
-    getDefaultProjectTerminalsActivityState();
-
   const workspaceTabs: ReadonlyArray<{
     key: SingleWindowWorkspaceTab;
     label: string;
+    Icon: LucideIcon;
   }> = [
-    { key: "code", label: messages.agentsFeature.codeTab },
-    { key: "changes", label: messages.app.changes },
-    { key: "terminals", label: messages.app.terminals },
+    {
+      key: "code",
+      label: t("singleWindow.workspaceTabCode"),
+      Icon: Code,
+    },
+    {
+      key: "changes",
+      label: t("singleWindow.workspaceTabBranches"),
+      Icon: GitBranch,
+    },
+    {
+      key: "terminals",
+      label: t("singleWindow.workspaceTabTerminals"),
+      Icon: SquareTerminal,
+    },
   ];
+
+  const isTerminalsTab = workspaceTab === "terminals";
 
   return (
     <section
-      className="sw-workspace-shell"
+      className={`sw-workspace-shell${
+        isTerminalsTab ? " sw-workspace-shell--terminals" : ""
+      }`}
       aria-label={t("singleWindow.navWorkspace")}
     >
       <header className="sw-workspace-bar">
@@ -175,12 +157,28 @@ export function SingleWindowWorkspaceView({
             aria-label={t("singleWindow.workspaceProjectSwitcherAriaLabel")}
             className="sw-workspace-project-select"
           >
-            <SelectValue />
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="sw-project-dot"
+                style={{
+                  backgroundColor: getProjectIconColor(anchoredProject),
+                }}
+              />
+              <SelectValue />
+            </span>
           </SelectTrigger>
           <SelectContent>
             {projects.map((project) => (
               <SelectItem key={project.id} value={String(project.id)}>
-                {project.name}
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="sw-project-dot"
+                    style={{ backgroundColor: getProjectIconColor(project) }}
+                  />
+                  <span className="truncate">{project.name}</span>
+                </span>
               </SelectItem>
             ))}
           </SelectContent>
@@ -191,7 +189,7 @@ export function SingleWindowWorkspaceView({
           aria-label={t("singleWindow.workspaceTabsAriaLabel")}
           className="sw-workspace-segmented"
         >
-          {workspaceTabs.map(({ key, label }) => (
+          {workspaceTabs.map(({ key, label, Icon }) => (
             <button
               key={key}
               type="button"
@@ -201,46 +199,37 @@ export function SingleWindowWorkspaceView({
               }`}
               onClick={() => onWorkspaceTabChange(key)}
             >
-              {label}
+              <Icon aria-hidden="true" size={14} strokeWidth={1.8} />
+              <span>{label}</span>
             </button>
           ))}
         </div>
       </header>
 
-      <div className="sw-workspace-body">
-        {workspaceTab === "code" ? (
-          <Suspense fallback={loadingFallback}>
-            <CodeActivity
-              key={anchoredProject.id}
-              projectId={anchoredProject.id}
-              roots={workspaceRoots}
-              sourceFileOpenRequest={sourceFileOpenRequest}
-            />
-          </Suspense>
-        ) : null}
-        {workspaceTab === "changes" ? (
-          <Suspense fallback={loadingFallback}>
-            <ChangesActivity
-              key={anchoredProject.id}
-              projectId={anchoredProject.id}
-              roots={workspaceRoots}
-              onOpenChangedSourceFile={handleOpenChangedSourceFile}
-            />
-          </Suspense>
-        ) : null}
-        {workspaceTab === "terminals" ? (
-          <Suspense fallback={loadingFallback}>
-            <ProjectTerminalsActivity
-              key={anchoredProject.id}
-              projectId={anchoredProject.id}
-              projectName={anchoredProject.name}
-              projectPath={anchoredProject.path}
-              state={terminalsState}
-              onStateChange={handleTerminalsStateChange}
-            />
-          </Suspense>
-        ) : null}
-      </div>
+      {isTerminalsTab ? null : (
+        <div className="sw-workspace-body">
+          {workspaceTab === "code" ? (
+            <Suspense fallback={loadingFallback}>
+              <CodeActivity
+                key={anchoredProject.id}
+                projectId={anchoredProject.id}
+                roots={workspaceRoots}
+                sourceFileOpenRequest={sourceFileOpenRequest}
+              />
+            </Suspense>
+          ) : null}
+          {workspaceTab === "changes" ? (
+            <Suspense fallback={loadingFallback}>
+              <ChangesActivity
+                key={anchoredProject.id}
+                projectId={anchoredProject.id}
+                roots={workspaceRoots}
+                onOpenChangedSourceFile={handleOpenChangedSourceFile}
+              />
+            </Suspense>
+          ) : null}
+        </div>
+      )}
     </section>
   );
 }

@@ -1,8 +1,7 @@
-import type { ReactElement, SetStateAction } from "react";
+import type { ReactElement } from "react";
 
 import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
 import type { ChangeRequestRef } from "../../features/issues/use-change-request-navigation";
-import type { ProjectTerminalsActivityState } from "../../features/terminals/project-terminals-activity-state";
 import type { ProjectSummary } from "../app";
 import { SingleWindowIssuesView } from "./single-window-issues-view";
 import { SingleWindowPrsView } from "./single-window-prs-view";
@@ -27,10 +26,6 @@ export interface SingleWindowTransitionalViewsProps {
   issueCreateRequest: SingleWindowIssueCreateRequest | null;
   prsOpenDetail: SingleWindowPrOpenRequest | null;
   workspaceTab: SingleWindowWorkspaceTab;
-  projectTerminalsStateByProjectId: Record<
-    number,
-    ProjectTerminalsActivityState
-  >;
   onAnchorProject: (projectId: number) => void;
   onRequestAddProject: () => void;
   onOpenAgentSession: (sessionId: number, projectId: number) => void;
@@ -42,10 +37,6 @@ export interface SingleWindowTransitionalViewsProps {
   onOpenProjectSettingsLabels: () => void;
   onOpenProjectSettings: () => void;
   onWorkspaceTabChange: (tab: SingleWindowWorkspaceTab) => void;
-  onProjectTerminalsStateChange: (
-    projectId: number,
-    nextState: SetStateAction<ProjectTerminalsActivityState>,
-  ) => void;
 }
 
 export function SingleWindowTransitionalViews({
@@ -58,7 +49,6 @@ export function SingleWindowTransitionalViews({
   issueCreateRequest,
   prsOpenDetail,
   workspaceTab,
-  projectTerminalsStateByProjectId,
   onAnchorProject,
   onRequestAddProject,
   onOpenAgentSession,
@@ -70,7 +60,6 @@ export function SingleWindowTransitionalViews({
   onOpenProjectSettingsLabels,
   onOpenProjectSettings,
   onWorkspaceTabChange,
-  onProjectTerminalsStateChange,
 }: SingleWindowTransitionalViewsProps): ReactElement {
   if (activeView === "issues") {
     return (
@@ -113,11 +102,9 @@ export function SingleWindowTransitionalViews({
       projects={projects}
       anchoredProject={anchoredProject}
       workspaceTab={workspaceTab}
-      projectTerminalsStateByProjectId={projectTerminalsStateByProjectId}
       onAnchorProject={onAnchorProject}
       onRequestAddProject={onRequestAddProject}
       onWorkspaceTabChange={onWorkspaceTabChange}
-      onProjectTerminalsStateChange={onProjectTerminalsStateChange}
     />
   );
 }

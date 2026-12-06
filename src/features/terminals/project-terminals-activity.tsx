@@ -30,16 +30,19 @@ import {
   type ProjectTerminalSummary,
 } from "./project-terminal-commands";
 import type {
+  ProjectSessionTerminalEntry,
   ProjectTerminalCardState,
   ProjectTerminalsActivityState,
 } from "./project-terminals-activity-state";
 import { hasInactiveShellLikeTerminal } from "./project-terminal-shell-kind";
+import { ProjectTerminalsWorkspaceSidebar } from "./project-terminals-workspace-sidebar";
 
 interface ProjectTerminalsActivityProps {
   onStateChange: Dispatch<SetStateAction<ProjectTerminalsActivityState>>;
   projectId: number;
   projectName: string;
   projectPath?: string;
+  sessionTerminals?: ReadonlyArray<ProjectSessionTerminalEntry>;
   state: ProjectTerminalsActivityState;
 }
 
@@ -73,6 +76,7 @@ export function ProjectTerminalsActivity({
   onStateChange,
   projectId,
   projectPath,
+  sessionTerminals,
   state,
 }: ProjectTerminalsActivityProps) {
   const { messages, t } = useI18n();
@@ -84,11 +88,21 @@ export function ProjectTerminalsActivity({
   >(null);
   const [editingTerminal, setEditingTerminal] =
     useState<ProjectTerminalCardState | null>(null);
+  const [mountedSessionTerminalIds, setMountedSessionTerminalIds] = useState<
+    number[]
+  >([]);
   const dragStateRef = useRef<{
     startWidth: number;
     startX: number;
   } | null>(null);
-  const { hasHydrated, selectedConfigId, sidebarWidth, terminalCards } = state;
+  const {
+    hasHydrated,
+    selectedConfigId,
+    selectedSessionTerminalId,
+    sidebarWidth,
+    terminalCards,
+  } = state;
+  const isWorkspaceLayout = sessionTerminals !== undefined;
 
   const activeTerminal = useMemo(() => {
     const selectedTerminal =
@@ -96,8 +110,56 @@ export function ProjectTerminalsActivity({
     return selectedTerminal ?? terminalCards[0] ?? null;
   }, [selectedConfigId, terminalCards]);
 
-  const activeSessionId =
-    activeTerminal && activeTerminal.sessionId !== 0
+  const activeSessionTerminal = useMemo(() => {
+    if (!sessionTerminals || selectedSessionTerminalId === null) {
+      return null;
+    }
+    return (
+      sessionTerminals.find(
+        (entry) => entry.terminalSessionId === selectedSessionTerminalId,
+      ) ?? null
+    );
+  }, [selectedSessionTerminalId, sessionTerminals]);
+
+  const nextMountedSessionTerminalIds = useMemo(() => {
+    if (!sessionTerminals) {
+      return [];
+    }
+    const validIds = new Set(
+      sessionTerminals.map((entry) => entry.terminalSessionId),
+    );
+    const nextIds = mountedSessionTerminalIds.filter((id) => validIds.has(id));
+    if (
+      activeSessionTerminal &&
+      !nextIds.includes(activeSessionTerminal.terminalSessionId)
+    ) {
+      nextIds.push(activeSessionTerminal.terminalSessionId);
+    }
+    return nextIds;
+  }, [activeSessionTerminal, mountedSessionTerminalIds, sessionTerminals]);
+
+  if (
+    nextMountedSessionTerminalIds.length !== mountedSessionTerminalIds.length ||
+    nextMountedSessionTerminalIds.some(
+      (id, index) => id !== mountedSessionTerminalIds[index],
+    )
+  ) {
+    setMountedSessionTerminalIds(nextMountedSessionTerminalIds);
+  }
+
+  const mountedSessionTerminals = useMemo(() => {
+    if (!sessionTerminals) {
+      return [];
+    }
+    const mountedSet = new Set(nextMountedSessionTerminalIds);
+    return sessionTerminals.filter((entry) =>
+      mountedSet.has(entry.terminalSessionId),
+    );
+  }, [nextMountedSessionTerminalIds, sessionTerminals]);
+
+  const activeSessionId = activeSessionTerminal
+    ? activeSessionTerminal.terminalSessionId
+    : activeTerminal && activeTerminal.sessionId !== 0
       ? activeTerminal.sessionId
       : null;
 
@@ -106,10 +168,48 @@ export function ProjectTerminalsActivity({
       onStateChange((currentState) => ({
         ...currentState,
         selectedConfigId: configId,
+        selectedSessionTerminalId: null,
       }));
     },
     [onStateChange],
   );
+
+  const selectSessionTerminal = useCallback(
+    (terminalSessionId: number) => {
+      setMountedSessionTerminalIds((currentIds) =>
+        currentIds.includes(terminalSessionId)
+          ? currentIds
+          : [...currentIds, terminalSessionId],
+      );
+      onStateChange((currentState) => ({
+        ...currentState,
+        selectedSessionTerminalId: terminalSessionId,
+      }));
+    },
+    [onStateChange],
+  );
+
+  useEffect(() => {
+    if (
+      sessionTerminals &&
+      selectedSessionTerminalId !== null &&
+      activeSessionTerminal === null
+    ) {
+      onStateChange((currentState) =>
+        currentState.selectedSessionTerminalId === null
+          ? currentState
+          : {
+              ...currentState,
+              selectedSessionTerminalId: null,
+            },
+      );
+    }
+  }, [
+    activeSessionTerminal,
+    onStateChange,
+    selectedSessionTerminalId,
+    sessionTerminals,
+  ]);
 
   const setSidebarWidth = useCallback(
     (width: SetStateAction<number>) => {
@@ -259,6 +359,7 @@ export function ProjectTerminalsActivity({
         ...currentState,
         hasHydrated: true,
         selectedConfigId: terminal.configId,
+        selectedSessionTerminalId: null,
         terminalCards: [
           ...currentState.terminalCards,
           {
@@ -320,7 +421,10 @@ export function ProjectTerminalsActivity({
   }
 
   const showEmptyState =
-    hasHydrated && terminalCards.length === 0 && !hydratingTerminals;
+    !isWorkspaceLayout &&
+    hasHydrated &&
+    terminalCards.length === 0 &&
+    !hydratingTerminals;
 
   if (!hasHydrated || hydratingTerminals) {
     return (
@@ -359,102 +463,127 @@ export function ProjectTerminalsActivity({
           } as CSSProperties
         }
       >
-        <aside
-          className="project-terminals-sidebar"
-          aria-label={messages.settings.projectTerminals}
-        >
-          <div className="project-terminals-sidebar__header">
-            <div className="project-terminals-sidebar__header-copy">
-              <h2>{messages.settings.terminals}</h2>
+        {isWorkspaceLayout ? (
+          <ProjectTerminalsWorkspaceSidebar
+            activeConfigId={activeTerminal?.configId ?? null}
+            activeSessionTerminalId={
+              activeSessionTerminal?.terminalSessionId ?? null
+            }
+            closingConfigId={closingConfigId}
+            creatingTerminal={creatingTerminal}
+            projectPath={projectPath}
+            sessionTerminals={sessionTerminals}
+            terminalCards={terminalCards}
+            terminalStatusMessage={terminalStatusMessage}
+            onCreateTerminal={() => {
+              void handleCreateTerminal();
+            }}
+            onDeleteTerminal={(configId) => {
+              void handleDeleteTerminal(configId);
+            }}
+            onEditTerminal={setEditingTerminal}
+            onSelectProjectTerminal={selectTerminal}
+            onSelectSessionTerminal={selectSessionTerminal}
+          />
+        ) : (
+          <aside
+            className="project-terminals-sidebar"
+            aria-label={messages.settings.projectTerminals}
+          >
+            <div className="project-terminals-sidebar__header">
+              <div className="project-terminals-sidebar__header-copy">
+                <h2>{messages.settings.terminals}</h2>
+              </div>
+              <Button
+                aria-label={messages.settings.newTerminal}
+                className="project-terminals-sidebar__create"
+                disabled={creatingTerminal}
+                size="icon"
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  void handleCreateTerminal();
+                }}
+              >
+                <Plus aria-hidden="true" size={15} strokeWidth={2} />
+              </Button>
             </div>
-            <Button
-              aria-label={messages.settings.newTerminal}
-              className="project-terminals-sidebar__create"
-              disabled={creatingTerminal}
-              size="icon"
-              type="button"
-              variant="outline"
-              onClick={() => {
-                void handleCreateTerminal();
-              }}
-            >
-              <Plus aria-hidden="true" size={15} strokeWidth={2} />
-            </Button>
-          </div>
 
-          {terminalStatusMessage ? (
-            <p
-              className="issues-status"
-              role="status"
-              aria-label={messages.settings.terminalsStatus}
-            >
-              {terminalStatusMessage}
-            </p>
-          ) : null}
+            {terminalStatusMessage ? (
+              <p
+                className="issues-status"
+                role="status"
+                aria-label={messages.settings.terminalsStatus}
+              >
+                {terminalStatusMessage}
+              </p>
+            ) : null}
 
-          <div className="project-terminals-card-list">
-            {terminalCards.map((terminalCard) => {
-              const isActive =
-                activeTerminal?.configId === terminalCard.configId;
-              const displayPath = formatTerminalPathForDisplay(
-                terminalCard.workingDir || projectPath || "",
-              );
+            <div className="project-terminals-card-list">
+              {terminalCards.map((terminalCard) => {
+                const isActive =
+                  activeSessionTerminal === null &&
+                  activeTerminal?.configId === terminalCard.configId;
+                const displayPath = formatTerminalPathForDisplay(
+                  terminalCard.workingDir || projectPath || "",
+                );
 
-              return (
-                <section
-                  key={terminalCard.configId}
-                  className="project-terminals-card-shell"
-                >
-                  <button
-                    aria-label={terminalCard.name}
-                    aria-pressed={isActive}
-                    className="project-terminals-card"
-                    type="button"
-                    onClick={() => {
-                      selectTerminal(terminalCard.configId);
-                    }}
+                return (
+                  <section
+                    key={terminalCard.configId}
+                    className="project-terminals-card-shell"
                   >
-                    <span className="project-terminals-card__copy">
-                      <span className="project-terminals-card__name">
-                        {terminalCard.name}
-                      </span>
-                      <span className="project-terminals-card__meta">
-                        {displayPath}
-                      </span>
-                    </span>
-                  </button>
-                  <div className="project-terminals-card__actions">
                     <button
-                      aria-label={messages.settings.editTerminal(
-                        terminalCard.name,
-                      )}
-                      className="project-terminals-card__edit"
+                      aria-label={terminalCard.name}
+                      aria-pressed={isActive}
+                      className="project-terminals-card"
                       type="button"
                       onClick={() => {
-                        setEditingTerminal(terminalCard);
+                        selectTerminal(terminalCard.configId);
                       }}
                     >
-                      <Pencil size={12} strokeWidth={2} />
+                      <span className="project-terminals-card__copy">
+                        <span className="project-terminals-card__name">
+                          {terminalCard.name}
+                        </span>
+                        <span className="project-terminals-card__meta">
+                          {displayPath}
+                        </span>
+                      </span>
                     </button>
-                    <button
-                      aria-label={messages.settings.deleteTerminal(
-                        terminalCard.name,
-                      )}
-                      className="project-terminals-card__delete"
-                      disabled={closingConfigId === terminalCard.configId}
-                      type="button"
-                      onClick={() => {
-                        void handleDeleteTerminal(terminalCard.configId);
-                      }}
-                    >
-                      <X size={14} strokeWidth={2} />
-                    </button>
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-        </aside>
+                    <div className="project-terminals-card__actions">
+                      <button
+                        aria-label={messages.settings.editTerminal(
+                          terminalCard.name,
+                        )}
+                        className="project-terminals-card__edit"
+                        type="button"
+                        onClick={() => {
+                          setEditingTerminal(terminalCard);
+                        }}
+                      >
+                        <Pencil size={12} strokeWidth={2} />
+                      </button>
+                      <button
+                        aria-label={messages.settings.deleteTerminal(
+                          terminalCard.name,
+                        )}
+                        className="project-terminals-card__delete"
+                        disabled={closingConfigId === terminalCard.configId}
+                        type="button"
+                        onClick={() => {
+                          void handleDeleteTerminal(terminalCard.configId);
+                        }}
+                      >
+                        <X size={14} strokeWidth={2} />
+                      </button>
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          </aside>
+        )}
 
         <div
           aria-label={messages.settings.splitterLabel}
@@ -515,33 +644,61 @@ export function ProjectTerminalsActivity({
         >
           {/* 所有活跃 session 常驻挂载，用 hidden 切换显隐，避免切终端 Tab 时
               卸载 xterm → 再 catch-up 整段 log（Codex 花屏/空白的主因之一）。 */}
-          {terminalCards.some((card) => card.sessionId !== 0) ? (
+          {terminalCards.some((card) => card.sessionId !== 0) ||
+          mountedSessionTerminals.length > 0 ? (
             <div
               className="project-terminals-workspace__surface"
               hidden={activeSessionId === null}
             >
               {terminalCards
                 .filter((card) => card.sessionId !== 0)
-                .map((card) => (
+                .map((card) => {
+                  const isPaneActive =
+                    activeSessionTerminal === null &&
+                    card.configId === activeTerminal?.configId;
+                  return (
+                    <div
+                      key={`project:${card.configId}`}
+                      className="project-terminals-workspace__pane"
+                      hidden={!isPaneActive}
+                    >
+                      <ProjectTerminal
+                        isActive={isPaneActive}
+                        projectId={projectId}
+                        sessionId={card.sessionId}
+                      />
+                    </div>
+                  );
+                })}
+              {mountedSessionTerminals.map((entry) => {
+                const isPaneActive =
+                  activeSessionTerminal?.terminalSessionId ===
+                  entry.terminalSessionId;
+                return (
                   <div
-                    key={card.configId}
+                    key={`session:${entry.terminalSessionId}`}
                     className="project-terminals-workspace__pane"
-                    hidden={card.configId !== activeTerminal?.configId}
+                    hidden={!isPaneActive}
                   >
                     <ProjectTerminal
-                      isActive={card.configId === activeTerminal?.configId}
-                      projectId={projectId}
-                      sessionId={card.sessionId}
+                      isActive={isPaneActive}
+                      projectId={entry.projectId}
+                      sessionId={entry.terminalSessionId}
                     />
                   </div>
-                ))}
+                );
+              })}
             </div>
           ) : null}
           {activeSessionId === null ? (
             <div className="project-terminals-workspace__empty">
               <div className="project-terminals-workspace__empty-copy">
                 <h3>{activeTerminal?.name ?? messages.settings.terminals}</h3>
-                <p>{messages.settings.terminalUnavailable}</p>
+                <p>
+                  {activeTerminal
+                    ? messages.settings.terminalUnavailable
+                    : messages.settings.noTerminals}
+                </p>
               </div>
               <Button
                 aria-label={messages.settings.newTerminal}

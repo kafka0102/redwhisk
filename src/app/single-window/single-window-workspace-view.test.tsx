@@ -1,0 +1,510 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createDefaultSessionInlineTerminalPanelState } from "../../features/agents/session-workspace/session-inline-terminal-panel-state";
+import {
+  clearSessionTerminalPanelsStoreForTest,
+  setSessionTerminalPanelsState,
+} from "../../features/agents/session-workspace/session-terminal-panels-store";
+import {
+  getDefaultProjectTerminalsActivityState,
+  type ProjectSessionTerminalEntry,
+  type ProjectTerminalsActivityState,
+} from "../../features/terminals/project-terminals-activity-state";
+import {
+  ensureProjectTerminals,
+  listProjectTerminals,
+} from "../../features/terminals/project-terminal-commands";
+import { I18nProvider } from "../../shared/i18n/i18n";
+import { getProjectIconColor } from "../../shared/project/project-icon-color";
+import { makeAgentSession } from "../../test/agent-session-fixture";
+import {
+  openShadcnSelect,
+  selectShadcnOption,
+} from "../../test/select-helpers";
+import type { ProjectSummary } from "../app";
+import { buildProjectSessionTerminalEntries } from "./single-window-session-terminals";
+import { SingleWindowTerminalsHost } from "./single-window-terminals-host";
+import type {
+  SingleWindowPrimaryView,
+  SingleWindowWorkspaceTab,
+} from "./single-window-types";
+import { SingleWindowWorkspaceView } from "./single-window-workspace-view";
+
+const terminalMountRecorder = vi.hoisted(() => ({
+  mountsByProjectId: new Map<number, number>(),
+  unmountsByProjectId: new Map<number, number>(),
+  latestSessionTerminalsByProjectId: new Map<
+    number,
+    ReadonlyArray<ProjectSessionTerminalEntry>
+  >(),
+}));
+
+vi.mock("../../features/code/code-activity", () => ({
+  CodeActivity: ({
+    projectId,
+    roots,
+  }: {
+    projectId: number;
+    roots: Array<{ path: string }>;
+  }) => (
+    <div data-testid="mock-code-activity">
+      Code:{projectId}:{roots.map((r) => r.path).join(",")}
+    </div>
+  ),
+}));
+
+vi.mock("../../features/changes/changes-activity", () => ({
+  ChangesActivity: ({
+    projectId,
+    roots,
+  }: {
+    projectId: number;
+    roots: Array<{ path: string }>;
+  }) => (
+    <div data-testid="mock-changes-activity">
+      Changes:{projectId}:{roots.map((r) => r.path).join(",")}
+    </div>
+  ),
+}));
+
+vi.mock("../../features/terminals/project-terminal-commands", () => ({
+  ensureProjectTerminals: vi.fn(),
+  listProjectTerminals: vi.fn(),
+}));
+
+vi.mock("../../features/terminals/project-terminals-activity", async () => {
+  const React = await import("react");
+  return {
+    ProjectTerminalsActivity: ({
+      projectId,
+      sessionTerminals,
+    }: {
+      projectId: number;
+      sessionTerminals?: ReadonlyArray<ProjectSessionTerminalEntry>;
+    }) => {
+      React.useEffect(() => {
+        terminalMountRecorder.mountsByProjectId.set(
+          projectId,
+          (terminalMountRecorder.mountsByProjectId.get(projectId) ?? 0) + 1,
+        );
+        void listProjectTerminals({ projectId });
+        void ensureProjectTerminals({ projectId });
+        return () => {
+          terminalMountRecorder.unmountsByProjectId.set(
+            projectId,
+            (terminalMountRecorder.unmountsByProjectId.get(projectId) ?? 0) + 1,
+          );
+        };
+      }, [projectId]);
+
+      if (sessionTerminals) {
+        terminalMountRecorder.latestSessionTerminalsByProjectId.set(
+          projectId,
+          sessionTerminals,
+        );
+      }
+
+      return (
+        <div data-testid={`mock-terminals-activity:${projectId}`}>
+          Terminals:{projectId}:{sessionTerminals?.length ?? 0}
+        </div>
+      );
+    },
+  };
+});
+
+const listProjectTerminalsMock = vi.mocked(listProjectTerminals);
+const ensureProjectTerminalsMock = vi.mocked(ensureProjectTerminals);
+
+const PROJECTS: ProjectSummary[] = [
+  {
+    id: 1,
+    name: "redwhisk",
+    path: "/tmp/redwhisk",
+    worktreeLocation: "repo_sibling",
+    worktreeSetupCommand: "",
+    recentOpenedAt: "2026-12-05T00:00:00Z",
+    status: "available",
+    hasOpenWindow: false,
+    codeWorkspaces: [
+      { branch: "main", path: "/tmp/redwhisk", isProjectRoot: true },
+    ],
+  },
+  {
+    id: 2,
+    name: "acme-api",
+    path: "/tmp/acme-api",
+    worktreeLocation: "repo_sibling",
+    worktreeSetupCommand: "",
+    recentOpenedAt: "2026-12-05T00:00:00Z",
+    status: "available",
+    hasOpenWindow: false,
+    codeWorkspaces: [
+      { branch: "develop", path: "/tmp/acme-api", isProjectRoot: true },
+    ],
+  },
+];
+
+describe("buildProjectSessionTerminalEntries", () => {
+  it("formats issueNumber and session title fallbacks, excludes closing and zero sessionId, and filters by project in order", () => {
+    const entries = buildProjectSessionTerminalEntries({
+      projectId: 10,
+      allSessions: [
+        makeAgentSession({
+          sessionId: 1,
+          projectId: 10,
+          issueId: 8,
+          issueNumber: 430,
+          issueTitle: "Issue 标题",
+          title: "Ignored title",
+        }),
+        makeAgentSession({
+          sessionId: 2,
+          projectId: 10,
+          issueId: null,
+          issueNumber: null,
+          issueTitle: null,
+          title: "独立命名会话",
+        }),
+        makeAgentSession({
+          sessionId: 3,
+          projectId: 10,
+          issueId: null,
+          issueNumber: null,
+          issueTitle: null,
+          title: null,
+        }),
+        makeAgentSession({
+          sessionId: 4,
+          projectId: 20,
+          issueId: 9,
+          issueNumber: 999,
+          issueTitle: "Other project",
+        }),
+      ],
+      terminalPanelsBySessionId: {
+        1: {
+          ...createDefaultSessionInlineTerminalPanelState(),
+          closingTerminalSessionIds: [1002],
+          terminals: [
+            {
+              terminalSessionId: 1001,
+              name: "终端 1",
+              workingDir: "/repo/a",
+              launchCommand: "/bin/zsh",
+            },
+            {
+              terminalSessionId: 1002,
+              name: "终端 2",
+              workingDir: "/repo/b",
+              launchCommand: "/bin/zsh",
+            },
+            {
+              terminalSessionId: 0,
+              name: "占位终端",
+              workingDir: "/repo/zero",
+              launchCommand: "/bin/zsh",
+            },
+          ],
+        },
+        2: {
+          ...createDefaultSessionInlineTerminalPanelState(),
+          terminals: [
+            {
+              terminalSessionId: 2001,
+              name: "终端 1",
+              workingDir: "/repo/c",
+              launchCommand: "/bin/zsh",
+            },
+          ],
+        },
+        3: {
+          ...createDefaultSessionInlineTerminalPanelState(),
+          terminals: [
+            {
+              terminalSessionId: 3001,
+              name: "终端 1",
+              workingDir: "/repo/d",
+              launchCommand: "/bin/zsh",
+            },
+          ],
+        },
+        4: {
+          ...createDefaultSessionInlineTerminalPanelState(),
+          terminals: [
+            {
+              terminalSessionId: 4001,
+              name: "终端 1",
+              workingDir: "/repo/other",
+              launchCommand: "/bin/zsh",
+            },
+          ],
+        },
+      },
+      t: (key) => key,
+    });
+
+    expect(entries).toEqual([
+      {
+        projectId: 10,
+        terminalSessionId: 1001,
+        label: "#430 · 终端 1",
+        workingDir: "/repo/a",
+      },
+      {
+        projectId: 10,
+        terminalSessionId: 2001,
+        label: "独立命名会话 · 终端 1",
+        workingDir: "/repo/c",
+      },
+      {
+        projectId: 10,
+        terminalSessionId: 3001,
+        label: "Session #3 · 终端 1",
+        workingDir: "/repo/d",
+      },
+    ]);
+  });
+});
+
+describe("SingleWindowWorkspaceView and SingleWindowTerminalsHost", () => {
+  beforeEach(() => {
+    terminalMountRecorder.mountsByProjectId.clear();
+    terminalMountRecorder.unmountsByProjectId.clear();
+    terminalMountRecorder.latestSessionTerminalsByProjectId.clear();
+    listProjectTerminalsMock.mockReset();
+    ensureProjectTerminalsMock.mockReset();
+    clearSessionTerminalPanelsStoreForTest();
+  });
+
+  afterEach(() => {
+    clearSessionTerminalPanelsStoreForTest();
+  });
+
+  it("renders workspace topbar with project color dots, icon segmented buttons, and remounts Code/Changes with new roots on project switch", async () => {
+    const user = userEvent.setup();
+
+    function Harness() {
+      const [anchoredId, setAnchoredId] = useState<number>(1);
+      const [tab, setTab] = useState<SingleWindowWorkspaceTab>("code");
+      const anchoredProject = PROJECTS.find((p) => p.id === anchoredId) ?? null;
+
+      return (
+        <I18nProvider initialLocale="zh">
+          <SingleWindowWorkspaceView
+            projects={PROJECTS}
+            anchoredProject={anchoredProject}
+            workspaceTab={tab}
+            onAnchorProject={setAnchoredId}
+            onRequestAddProject={() => {}}
+            onWorkspaceTabChange={setTab}
+          />
+        </I18nProvider>
+      );
+    }
+
+    render(<Harness />);
+
+    // 顶栏 Select Trigger 含色点 + 项目名
+    const trigger = screen.getByRole("combobox", {
+      name: "切换工作区项目",
+    });
+    expect(trigger).toHaveTextContent("redwhisk");
+    const triggerDot = trigger.querySelector(".sw-project-dot");
+    expect(triggerDot).toHaveStyle({
+      backgroundColor: getProjectIconColor(PROJECTS[0]),
+    });
+
+    // 右侧三态分段按钮含图标与「代码 / 分支 / 终端」文案
+    const codeBtn = screen.getByRole("button", { name: "代码" });
+    const branchesBtn = screen.getByRole("button", { name: "分支" });
+    const terminalsBtn = screen.getByRole("button", { name: "终端" });
+    expect(codeBtn.querySelector("svg")).not.toBeNull();
+    expect(branchesBtn.querySelector("svg")).not.toBeNull();
+    expect(terminalsBtn.querySelector("svg")).not.toBeNull();
+
+    expect(await screen.findByTestId("mock-code-activity")).toHaveTextContent(
+      "Code:1:/tmp/redwhisk",
+    );
+
+    // 选项列表包含色点 + 项目名，切到 acme-api 后 CodeActivity 以新 roots 重新挂载
+    await openShadcnSelect(user, screen, "切换工作区项目");
+    const option2 = await screen.findByRole("option", { name: "acme-api" });
+    const optionDot = option2.querySelector(".sw-project-dot");
+    expect(optionDot).toHaveStyle({
+      backgroundColor: getProjectIconColor(PROJECTS[1]),
+    });
+    await user.click(option2);
+
+    expect(await screen.findByTestId("mock-code-activity")).toHaveTextContent(
+      "Code:2:/tmp/acme-api",
+    );
+
+    // 切到 分支 -> 再切回 redwhisk，ChangesActivity 以新 projectId 与 roots 挂载
+    await user.click(branchesBtn);
+    expect(
+      await screen.findByTestId("mock-changes-activity"),
+    ).toHaveTextContent("Changes:2:/tmp/acme-api");
+
+    await selectShadcnOption(user, screen, "切换工作区项目", "redwhisk");
+    expect(
+      await screen.findByTestId("mock-changes-activity"),
+    ).toHaveTextContent("Changes:1:/tmp/redwhisk");
+  });
+
+  it("defers terminal loading until entering terminals tab, keeps visited terminals alive across tab/view switches, and evicts removed projects", async () => {
+    const user = userEvent.setup();
+
+    setSessionTerminalPanelsState(() => ({
+      91: {
+        ...createDefaultSessionInlineTerminalPanelState(),
+        activeTerminalSessionId: 8001,
+        terminals: [
+          {
+            terminalSessionId: 8001,
+            name: "终端 1",
+            workingDir: "/tmp/redwhisk-wt",
+            launchCommand: "/bin/zsh",
+          },
+        ],
+      },
+    }));
+
+    function Harness() {
+      const [projects, setProjects] = useState<ProjectSummary[]>(PROJECTS);
+      const [activeView, setActiveView] =
+        useState<SingleWindowPrimaryView>("workspace");
+      const [anchoredId, setAnchoredId] = useState<number | null>(null);
+      const [workspaceTab, setWorkspaceTab] =
+        useState<SingleWindowWorkspaceTab>("code");
+      const [terminalsState, setTerminalsState] = useState<
+        Record<number, ProjectTerminalsActivityState>
+      >({});
+
+      const anchoredProject = projects.find((p) => p.id === anchoredId) ?? null;
+
+      return (
+        <I18nProvider initialLocale="zh">
+          <div>
+            <button type="button" onClick={() => setActiveView("sessions")}>
+              去 Sessions
+            </button>
+            <button type="button" onClick={() => setActiveView("workspace")}>
+              回 Workspace
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setProjects((prev) => prev.filter((p) => p.id !== 1))
+              }
+            >
+              移除项目 1
+            </button>
+
+            <div className="sw-main-content">
+              {activeView === "workspace" ? (
+                <SingleWindowWorkspaceView
+                  projects={projects}
+                  anchoredProject={anchoredProject}
+                  workspaceTab={workspaceTab}
+                  onAnchorProject={(id) => setAnchoredId(id)}
+                  onRequestAddProject={() => {}}
+                  onWorkspaceTabChange={setWorkspaceTab}
+                />
+              ) : null}
+
+              <SingleWindowTerminalsHost
+                activeView={activeView}
+                workspaceTab={workspaceTab}
+                anchoredProject={anchoredProject}
+                projects={projects}
+                allSessions={[
+                  makeAgentSession({
+                    sessionId: 91,
+                    projectId: 1,
+                    issueNumber: 430,
+                  }),
+                ]}
+                projectTerminalsStateByProjectId={terminalsState}
+                onProjectTerminalsStateChange={(pid, next) =>
+                  setTerminalsState((prev) => ({
+                    ...prev,
+                    [pid]:
+                      typeof next === "function"
+                        ? next(
+                            prev[pid] ??
+                              getDefaultProjectTerminalsActivityState(),
+                          )
+                        : next,
+                  }))
+                }
+              />
+            </div>
+          </div>
+        </I18nProvider>
+      );
+    }
+
+    render(<Harness />);
+
+    // 1. 冷启动未选项目进 workspace，不调用 listProjectTerminals / ensureProjectTerminals
+    expect(listProjectTerminalsMock).not.toHaveBeenCalled();
+    expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
+
+    // 2. 选定项目 1 但停留在 code / changes，不调用终端加载
+    await user.click(screen.getByRole("button", { name: /redwhisk/ }));
+    expect(await screen.findByTestId("mock-code-activity")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "分支" }));
+    expect(
+      await screen.findByTestId("mock-changes-activity"),
+    ).toBeInTheDocument();
+    expect(listProjectTerminalsMock).not.toHaveBeenCalled();
+    expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
+
+    // 3. 点到 终端 tab 后才调用且仅针对项目 1，且传入 sessionTerminals
+    await user.click(screen.getByRole("button", { name: "终端" }));
+    const termHostNode = await screen.findByTestId("mock-terminals-activity:1");
+    expect(termHostNode).toHaveTextContent("Terminals:1:1");
+    expect(listProjectTerminalsMock).toHaveBeenCalledTimes(1);
+    expect(listProjectTerminalsMock).toHaveBeenCalledWith({ projectId: 1 });
+    expect(ensureProjectTerminalsMock).toHaveBeenCalledWith({ projectId: 1 });
+    expect(terminalMountRecorder.mountsByProjectId.get(1)).toBe(1);
+
+    // 4. 切去 代码 / 分支 / sessions 再切回 终端，不卸载，挂载计数保持 1
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(
+      screen
+        .getByTestId("mock-terminals-activity:1")
+        .closest(".activity-keep-alive-host"),
+    ).toHaveAttribute("hidden");
+
+    await user.click(screen.getByRole("button", { name: "去 Sessions" }));
+    expect(
+      screen
+        .getByTestId("mock-terminals-activity:1")
+        .closest(".activity-keep-alive-host"),
+    ).toHaveAttribute("hidden");
+
+    await user.click(screen.getByRole("button", { name: "回 Workspace" }));
+    await user.click(screen.getByRole("button", { name: "终端" }));
+    expect(
+      screen
+        .getByTestId("mock-terminals-activity:1")
+        .closest(".activity-keep-alive-host"),
+    ).not.toHaveAttribute("hidden");
+    expect(terminalMountRecorder.mountsByProjectId.get(1)).toBe(1);
+    expect(terminalMountRecorder.unmountsByProjectId.get(1) ?? 0).toBe(0);
+
+    // 5. 移除项目 1 时同步剔除卸载
+    await user.click(screen.getByRole("button", { name: "移除项目 1" }));
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("mock-terminals-activity:1"),
+      ).not.toBeInTheDocument();
+    });
+    expect(terminalMountRecorder.unmountsByProjectId.get(1)).toBe(1);
+  });
+});

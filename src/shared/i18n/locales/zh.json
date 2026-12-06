@@ -1747,6 +1747,16 @@
     "newIssueButton": "新建",
     "newIssueProjectListAriaLabel": "选择新建 Issue 的项目",
     "backToAllIssues": "← 全部 Issues",
-    "prsTitle": "Pull Requests"
+    "prsTitle": "Pull Requests",
+    "workspaceTabCode": "代码",
+    "workspaceTabBranches": "分支",
+    "workspaceTabTerminals": "终端"
+  },
+  "terminalsWorkspace": {
+    "projectTerminalsSection": "项目终端",
+    "sessionTerminalsSection": "Session 终端",
+    "emptySessionTerminals": "暂无活跃 Session 终端",
+    "toggleProjectTerminalsAriaLabel": "展开或收起项目终端",
+    "toggleSessionTerminalsAriaLabel": "展开或收起 Session 终端"
   }
 }

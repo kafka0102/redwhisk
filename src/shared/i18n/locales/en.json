@@ -1747,6 +1747,16 @@
     "newIssueButton": "New",
     "newIssueProjectListAriaLabel": "Choose a project for the new issue",
     "backToAllIssues": "← All Issues",
-    "prsTitle": "Pull Requests"
+    "prsTitle": "Pull Requests",
+    "workspaceTabCode": "Code",
+    "workspaceTabBranches": "Branches",
+    "workspaceTabTerminals": "Terminals"
+  },
+  "terminalsWorkspace": {
+    "projectTerminalsSection": "Project terminals",
+    "sessionTerminalsSection": "Session terminals",
+    "emptySessionTerminals": "No active session terminals",
+    "toggleProjectTerminalsAriaLabel": "Toggle project terminals",
+    "toggleSessionTerminalsAriaLabel": "Toggle session terminals"
   }
 }

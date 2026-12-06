@@ -518,6 +518,12 @@
   overflow: hidden;
 }
 
+.sw-main-content > .activity-keep-alive-host {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
 .sw-anchor-guide {
   flex: 1;
   min-width: 0;
@@ -613,6 +619,10 @@
   overflow: hidden;
 }
 
+.sw-workspace-shell--terminals {
+  flex: 0 0 auto;
+}
+
 .sw-workspace-bar {
   height: 42px;
   padding: 0 12px;
@@ -644,6 +654,9 @@
 }
 
 .sw-workspace-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   border: 0;
   background: transparent;
   color: var(--color-text-muted);

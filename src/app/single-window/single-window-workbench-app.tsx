@@ -10,6 +10,7 @@ import { useI18n } from "../../shared/i18n/i18n";
 import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
 import { useWindowMode } from "../../shared/window-mode/use-window-mode";
 import { SingleWindowSidebar } from "./single-window-sidebar";
+import { SingleWindowTerminalsHost } from "./single-window-terminals-host";
 import { SingleWindowTransitionalViews } from "./single-window-transitional-views";
 import { useSingleWindowSessionRename } from "./use-single-window-session-rename";
 import { useSingleWindowWorkbench } from "./use-single-window-workbench";
@@ -135,9 +136,6 @@ export function SingleWindowWorkbenchApp(): ReactElement {
               issueCreateRequest={workbench.issueCreateRequest}
               prsOpenDetail={workbench.prsOpenDetail}
               workspaceTab={workbench.workspaceTab}
-              projectTerminalsStateByProjectId={
-                workbench.projectTerminalsStateByProjectId
-              }
               onAnchorProject={workbench.handleAnchorProject}
               onRequestAddProject={() => {
                 void workbench.handleRequestAddProject();
@@ -157,11 +155,22 @@ export function SingleWindowWorkbenchApp(): ReactElement {
                 workbench.openSettingsSection("project-issues");
               }}
               onWorkspaceTabChange={workbench.setWorkspaceTab}
-              onProjectTerminalsStateChange={
-                workbench.handleProjectTerminalsStateChange
-              }
             />
           ) : null}
+
+          <SingleWindowTerminalsHost
+            activeView={workbench.activeView}
+            workspaceTab={workbench.workspaceTab}
+            anchoredProject={workbench.anchoredProject}
+            projects={workbench.projects}
+            allSessions={workbench.allSessions}
+            projectTerminalsStateByProjectId={
+              workbench.projectTerminalsStateByProjectId
+            }
+            onProjectTerminalsStateChange={
+              workbench.handleProjectTerminalsStateChange
+            }
+          />
 
           {workbench.activeView === "settings" ? (
             <Suspense fallback={loadingFallback}>

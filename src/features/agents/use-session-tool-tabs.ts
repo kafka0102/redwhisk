@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   openOriginalAgentSession,
@@ -13,6 +13,12 @@ import {
   createDefaultSessionInlineTerminalPanelState,
   type SessionInlineTerminalPanelState,
 } from "./session-workspace/session-inline-terminal-panel-state";
+import {
+  clearSessionTerminalPanelsStoreForTest,
+  getSessionTerminalPanelsState,
+  setSessionTerminalPanelsState,
+  subscribeSessionTerminalPanelsState,
+} from "./session-workspace/session-terminal-panels-store";
 import type { SessionWorkspaceTabKind } from "./session-workspace/session-workspace-types";
 import type { useSessionWorkspaceCache } from "./session-workspace/use-session-workspace-cache";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
@@ -29,10 +35,6 @@ export interface SessionBrowserToolTab {
   id: number;
 }
 
-let terminalPanelStateBySessionIdStore: Record<
-  number,
-  SessionInlineTerminalPanelState
-> = {};
 let browserTabsBySessionIdStore: Record<number, SessionBrowserToolTab[]> = {};
 let nextBrowserTabId = 1;
 
@@ -40,7 +42,7 @@ let nextBrowserTabId = 1;
  * 清空全部 session tool tab 状态。仅供测试隔离使用：module-level 单例会跨用例残留。
  */
 export function clearSessionToolTabsCacheForTest(): void {
-  terminalPanelStateBySessionIdStore = {};
+  clearSessionTerminalPanelsStoreForTest();
   browserTabsBySessionIdStore = {};
   nextBrowserTabId = 1;
 }
@@ -91,9 +93,16 @@ export function useSessionToolTabs({
   );
   const { getWorkspaceTabState, selectWorkspaceTabForSession } = workspaceCache;
   const [terminalPanelStateBySessionId, setTerminalPanelStateBySessionId] =
-    useState<Record<number, SessionInlineTerminalPanelState>>(
-      () => terminalPanelStateBySessionIdStore,
+    useState<Record<number, SessionInlineTerminalPanelState>>(() =>
+      getSessionTerminalPanelsState(),
     );
+
+  useEffect(() => {
+    setTerminalPanelStateBySessionId(getSessionTerminalPanelsState());
+    return subscribeSessionTerminalPanelsState(() => {
+      setTerminalPanelStateBySessionId(getSessionTerminalPanelsState());
+    });
+  }, []);
   const [browserTabsBySessionId, setBrowserTabsBySessionId] = useState<
     Record<number, SessionBrowserToolTab[]>
   >(() => browserTabsBySessionIdStore);
@@ -110,31 +119,34 @@ export function useSessionToolTabs({
         currentState: SessionInlineTerminalPanelState,
       ) => SessionInlineTerminalPanelState | null,
     ) => {
-      setTerminalPanelStateBySessionId((currentStateBySessionId) => {
-        const currentState =
-          currentStateBySessionId[sessionId] ??
-          createDefaultSessionInlineTerminalPanelState();
-        const nextState = updater(currentState);
-        if (nextState === null) {
-          const { [sessionId]: _removedState, ...remainingStateBySessionId } =
-            currentStateBySessionId;
-          terminalPanelStateBySessionIdStore = remainingStateBySessionId;
-          return remainingStateBySessionId;
-        }
+      const nextStateBySessionId = setSessionTerminalPanelsState(
+        (currentStateBySessionId) => {
+          const currentState =
+            currentStateBySessionId[sessionId] ??
+            createDefaultSessionInlineTerminalPanelState();
+          const nextState = updater(currentState);
+          if (nextState === null) {
+            if (!(sessionId in currentStateBySessionId)) {
+              return currentStateBySessionId;
+            }
+            const { [sessionId]: _removedState, ...remainingStateBySessionId } =
+              currentStateBySessionId;
+            return remainingStateBySessionId;
+          }
 
-        const nextStateBySessionId = {
-          ...currentStateBySessionId,
-          [sessionId]: nextState,
-        };
-        terminalPanelStateBySessionIdStore = nextStateBySessionId;
-        return nextStateBySessionId;
-      });
+          return {
+            ...currentStateBySessionId,
+            [sessionId]: nextState,
+          };
+        },
+      );
+      setTerminalPanelStateBySessionId(nextStateBySessionId);
     },
     [],
   );
 
   async function createInlineTerminal(agentSessionId: number) {
-    const currentState = terminalPanelStateBySessionId[agentSessionId];
+    const currentState = getSessionTerminalPanelsState()[agentSessionId];
     if (currentState?.isCreating) {
       return;
     }
@@ -191,7 +203,7 @@ export function useSessionToolTabs({
 
   const openOriginalSessionTab = useCallback(
     async (session: AgentSessionListItem) => {
-      const existingOriginalTerminal = terminalPanelStateBySessionIdStore[
+      const existingOriginalTerminal = getSessionTerminalPanelsState()[
         session.sessionId
       ]?.terminals.find((terminal) => terminal.kind === "original_session");
       if (existingOriginalTerminal) {
@@ -402,12 +414,16 @@ export function useSessionToolTabs({
     setOpeningOriginalSessionSessionIds((currentIds) =>
       currentIds.filter((id) => id !== sessionId),
     );
-    setTerminalPanelStateBySessionId(
-      ({ [sessionId]: _removedState, ...remainingState }) => {
-        terminalPanelStateBySessionIdStore = remainingState;
+    const nextTerminalStateBySessionId = setSessionTerminalPanelsState(
+      (currentState) => {
+        if (!(sessionId in currentState)) {
+          return currentState;
+        }
+        const { [sessionId]: _removedState, ...remainingState } = currentState;
         return remainingState;
       },
     );
+    setTerminalPanelStateBySessionId(nextTerminalStateBySessionId);
     setBrowserTabsBySessionId(
       ({ [sessionId]: _removedState, ...remainingState }) => {
         browserTabsBySessionIdStore = remainingState;
