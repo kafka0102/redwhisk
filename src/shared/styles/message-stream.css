@@ -1457,3 +1457,144 @@ details[open] > summary .agents-message__summary-chevron {
   object-fit: contain;
   transform-origin: center center;
 }
+
+/* WorkLog 同轮工具折叠分组与外露图片缩略图条 */
+.agents-message__worklog {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-panel);
+  overflow: hidden;
+}
+
+.agents-message__worklog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agents-message__worklog-head:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.agents-message__worklog-head:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.agents-message__worklog-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agents-message__worklog-chevron {
+  flex: 0 0 auto;
+  transition: transform 120ms ease;
+}
+
+.agents-message__worklog-head[aria-expanded="true"]
+  .agents-message__worklog-chevron {
+  transform: rotate(90deg);
+}
+
+.agents-message__worklog-toggle {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: var(--color-text-subtle);
+}
+
+.agents-message__worklog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.agents-message__worklog-images {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.agents-message__worklog-thumb {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 96px;
+  height: 54px;
+  padding: 4px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-panel);
+  text-align: left;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+
+.agents-message__worklog-thumb:hover {
+  border-color: var(--color-accent);
+}
+
+.agents-message__worklog-thumb:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.agents-message__worklog-thumb--placeholder {
+  cursor: default;
+  border-color: var(--color-border);
+}
+
+.agents-message__worklog-thumb--placeholder:hover {
+  border-color: var(--color-border);
+}
+
+.agents-message__worklog-thumb-img {
+  display: block;
+  width: 100%;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 1px;
+}
+
+.agents-message__worklog-thumb-placeholder-box {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 1px;
+  background: var(--color-surface-muted);
+}
+
+.agents-message__worklog-thumb-placeholder-icon {
+  color: var(--color-text-subtle);
+}
+
+.agents-message__worklog-thumb-caption {
+  margin-top: 2px;
+  color: var(--color-text-subtle);
+  font-size: 9.5px;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

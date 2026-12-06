@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1919,6 +1920,199 @@ describe("AgentMessageCards 图片预览与统一 Lightbox", () => {
     await user.click(
       screen.getByRole("button", { name: "Close image preview" }),
     );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("AgentMessageCards WorkLog 聚合折叠与统一 Lightbox", () => {
+  it("连续 2+ 条已完成普通工具聚合成 WorkLog 组并保留尾部 running 工具可见，展开后透传按偏移懒加载状态", async () => {
+    const onEntryExpandedChange = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <AgentMessageStreamView
+        sessionFileLinks={STREAM_FILE_LINKS}
+        onEntryExpandedChange={onEntryExpandedChange}
+        state={createMessageStreamState({
+          entries: [
+            {
+              id: "w1",
+              kind: "tool_call",
+              logOffset: 100,
+              item: {
+                type: "tool_call",
+                callId: "w1",
+                name: "read",
+                detail: { type: "read", path: "src/one.ts", content: "one" },
+                status: "completed",
+              },
+            },
+            {
+              id: "w2",
+              kind: "tool_call",
+              logOffset: 200,
+              item: {
+                type: "tool_call",
+                callId: "w2",
+                name: "shell",
+                detail: {
+                  type: "shell",
+                  command: "pnpm lint",
+                  output: "clean",
+                  exitCode: 0,
+                },
+                status: "completed",
+              },
+            },
+            {
+              id: "w3",
+              kind: "tool_call",
+              logOffset: 300,
+              item: {
+                type: "tool_call",
+                callId: "w3",
+                name: "shell",
+                detail: { type: "shell", command: "pnpm test" },
+                status: "running",
+              },
+            },
+          ],
+          expandedEntryIds: ["w1"],
+          entryLoadErrors: { w2: "Read offset error" },
+        })}
+      />,
+    );
+
+    const worklogToggle = screen.getByRole("button", { name: /2 tool calls/ });
+    expect(worklogToggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("src/one.ts")).not.toBeInTheDocument();
+    // 尾部 running 工具保持直接可见。
+    expect(screen.getByText("pnpm test")).toBeInTheDocument();
+
+    await user.click(worklogToggle);
+    expect(worklogToggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByText("src/one.ts")).toHaveLength(2);
+    expect(screen.getByText("one")).toBeInTheDocument();
+    expect(screen.getByText("Read offset error")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByText("Shell", {
+        selector: ".agents-message__worklog-body *",
+      }),
+    );
+    expect(onEntryExpandedChange).toHaveBeenCalledWith("w2", true);
+  });
+
+  it("WorkLog 折叠态外露组内图片缩略图并支持在统一 Lightbox 中左右切图，同时不吞并 collab_agent 与 plan", async () => {
+    readSessionImagePreviewMock
+      .mockResolvedValueOnce({
+        resolvedPath: "/Users/tester/repo/assets/shot-1.png",
+        displayName: "shot-1.png",
+        mimeType: "image/png",
+        bytesBase64: "AQID",
+        sizeBytes: 3,
+        width: 300,
+        height: 200,
+      })
+      .mockResolvedValueOnce({
+        resolvedPath: "/Users/tester/repo/assets/shot-2.png",
+        displayName: "shot-2.png",
+        mimeType: "image/png",
+        bytesBase64: "BAUG",
+        sizeBytes: 3,
+        width: 400,
+        height: 300,
+      });
+
+    const user = userEvent.setup();
+
+    render(
+      <AgentMessageStreamView
+        sessionFileLinks={{
+          ...STREAM_FILE_LINKS,
+          workspacePath: "/Users/tester/repo",
+          homePath: "/Users/tester",
+        }}
+        state={createMessageStreamState({
+          entries: [
+            {
+              id: "r1",
+              kind: "tool_call",
+              item: {
+                type: "tool_call",
+                callId: "r1",
+                name: "read",
+                detail: { type: "read", path: "assets/shot-1.png" },
+                status: "completed",
+              },
+            },
+            {
+              id: "r2",
+              kind: "tool_call",
+              item: {
+                type: "tool_call",
+                callId: "r2",
+                name: "write",
+                detail: { type: "write", path: "assets/shot-2.png" },
+                status: "completed",
+              },
+            },
+            {
+              id: "p1",
+              kind: "tool_call",
+              item: {
+                type: "tool_call",
+                callId: "p1",
+                name: "plan",
+                detail: { type: "plan", text: "Keep plan standalone" },
+                status: "completed",
+              },
+            },
+            {
+              id: "c1",
+              kind: "tool_call",
+              item: {
+                type: "tool_call",
+                callId: "c1",
+                name: "spawn_agent",
+                detail: {
+                  type: "collab_agent",
+                  prompt: "Subagent task",
+                  receiverThreadIds: ["sub-1"],
+                },
+                status: "completed",
+              },
+            },
+          ],
+        })}
+      />,
+    );
+
+    const worklogToggle = screen.getByRole("button", { name: /2 tool calls/ });
+    expect(worklogToggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("Subagent task")).toBeInTheDocument();
+    expect(screen.getByText("Plan")).toBeInTheDocument();
+
+    const firstThumb = await screen.findByRole("button", {
+      name: "Inspect image shot-1.png",
+    });
+    expect(
+      screen.getByRole("button", { name: "Inspect image shot-2.png" }),
+    ).toBeInTheDocument();
+
+    await user.click(firstThumb);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(within(dialog).getByText("1 / 2")).toBeInTheDocument();
+    expect(within(dialog).getByText("shot-1.png")).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Next image" }),
+    );
+    expect(within(dialog).getByText("2 / 2")).toBeInTheDocument();
+    expect(within(dialog).getByText("shot-2.png")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

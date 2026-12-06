@@ -17,11 +17,12 @@ import {
 import type { MessageStreamEntry } from "./message-stream-types";
 import type { SessionFileLinks } from "./session-file-links";
 import { SubagentActivityGroupCard } from "./subagent-activity-card";
-import { groupMainStreamSubagentBlocks } from "./subagent-activity-rows";
 import type { SubagentDisplayItem } from "./subagent-roster";
 import { ToolCallCard } from "./tool-call-card";
 import { extractUserMessageImageAttachments } from "./use-session-image-preview";
 import { UserMessageAttachments } from "./user-message-attachments";
+import { groupMessageStreamBlocks } from "./worklog-blocks";
+import { WorklogGroupCard } from "./worklog-group-card";
 
 interface AgentMessageCardsProps {
   entries: MessageStreamEntry[];
@@ -55,10 +56,7 @@ export const AgentMessageCards = memo(function AgentMessageCards({
   activeSubagentId,
   onOpenSubagentTab,
 }: AgentMessageCardsProps) {
-  const blocks = useMemo(
-    () => groupMainStreamSubagentBlocks(entries),
-    [entries],
-  );
+  const blocks = useMemo(() => groupMessageStreamBlocks(entries), [entries]);
   const [lightboxState, setLightboxState] = useState<{
     images: MessageLightboxImage[];
     index: number;
@@ -93,6 +91,17 @@ export const AgentMessageCards = memo(function AgentMessageCards({
             agentLabel={agentLabel}
             activeSubagentId={activeSubagentId}
             onOpenSubagentTab={onOpenSubagentTab}
+          />
+        ) : block.kind === "worklog_group" ? (
+          <WorklogGroupCard
+            key={block.id}
+            entries={block.entries}
+            viewedImagePaths={block.viewedImagePaths}
+            expandedEntryIds={expandedEntryIds}
+            entryLoadErrors={entryLoadErrors}
+            onEntryExpandedChange={onEntryExpandedChange}
+            sessionFileLinks={sessionFileLinks}
+            onOpenImageLightbox={handleOpenGalleryLightbox}
           />
         ) : (
           <MessageCard

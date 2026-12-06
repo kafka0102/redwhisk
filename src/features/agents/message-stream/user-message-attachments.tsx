@@ -2,7 +2,7 @@ import { useI18n } from "../../../shared/i18n/i18n";
 import type { MessageLightboxImage } from "./message-image-lightbox";
 import type { SessionFileLinks } from "./session-file-links";
 import {
-  getResolvedSessionImagePreview,
+  buildLoadedImageGallery,
   useSessionImagePreview,
 } from "./use-session-image-preview";
 
@@ -10,39 +10,6 @@ interface UserMessageAttachmentsProps {
   paths: readonly string[];
   sessionFileLinks: SessionFileLinks | undefined;
   onOpenImageLightbox: (images: MessageLightboxImage[], index: number) => void;
-}
-
-function buildLoadedGallery(
-  paths: readonly string[],
-  clickedPath: string,
-  sessionFileLinks: SessionFileLinks | undefined,
-): { images: MessageLightboxImage[]; index: number } | null {
-  const images: MessageLightboxImage[] = [];
-  let clickedIndex = -1;
-
-  for (const path of paths) {
-    const resolved = getResolvedSessionImagePreview(path, sessionFileLinks);
-    if (resolved === null || resolved.url === null) {
-      continue;
-    }
-    const label = resolved.displayName ?? path;
-    if (path === clickedPath) {
-      clickedIndex = images.length;
-    }
-    images.push({
-      id: path,
-      src: resolved.url,
-      alt: label,
-      title: label,
-      width: resolved.width,
-      height: resolved.height,
-    });
-  }
-
-  if (images.length === 0 || clickedIndex < 0) {
-    return null;
-  }
-  return { images, index: clickedIndex };
 }
 
 function UserMessageAttachmentThumb({
@@ -100,7 +67,11 @@ export function UserMessageAttachments({
   }
 
   const handleSelect = (clickedPath: string) => {
-    const gallery = buildLoadedGallery(paths, clickedPath, sessionFileLinks);
+    const gallery = buildLoadedImageGallery(
+      paths,
+      clickedPath,
+      sessionFileLinks,
+    );
     if (gallery !== null) {
       onOpenImageLightbox(gallery.images, gallery.index);
     }
