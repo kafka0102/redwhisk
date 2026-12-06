@@ -24,6 +24,7 @@ import {
   statProjectWorktreeFile,
   resolveWorkspaceGithubRemote,
   probeGithubCommit,
+  readSessionImagePreview,
 } from "./workspace-commands";
 
 vi.mock("../commands/command-client", () => ({
@@ -401,5 +402,26 @@ describe("workspace commands", () => {
     expect(invokeCommandMock).toHaveBeenCalledWith("probe_github_commit", {
       input: { owner: "acme", repo: "widgets", commitHash: "abc" },
     });
+  });
+
+  it("invokes read_session_image_preview with input envelope", async () => {
+    await expect(
+      readSessionImagePreview({
+        projectId: 1,
+        sessionId: 10,
+        path: "assets/diagram.png",
+      }),
+    ).resolves.toEqual({ command: "read_session_image_preview" });
+
+    expect(invokeCommandMock).toHaveBeenCalledWith(
+      "read_session_image_preview",
+      {
+        input: {
+          projectId: 1,
+          sessionId: 10,
+          path: "assets/diagram.png",
+        },
+      },
+    );
   });
 });

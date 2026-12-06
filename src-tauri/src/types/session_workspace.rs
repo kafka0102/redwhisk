@@ -436,3 +436,23 @@ pub struct ProjectMergeBranchResponse {
     /// 当前分支已包含对方全部提交，HEAD 未变。
     pub already_up_to_date: bool,
 }
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadSessionImagePreviewInput {
+    pub project_id: i64,
+    pub session_id: i64,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionImagePreviewResponse {
+    pub resolved_path: String,
+    pub display_name: String,
+    pub mime_type: String,
+    pub bytes_base64: String,
+    pub size_bytes: u64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}

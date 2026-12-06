@@ -11,9 +11,9 @@ use crate::types::session_workspace::{
     ProjectMergeBranchResponse, ProjectWorkspaceInput, ProjectWorkspacePathInput,
     ProjectWorkspaceTransferPathInput, ProjectWorkspaceWriteFileInput,
     ProjectWorktreeChangesResponse, ProjectWorktreeCommitHistoryResponse,
-    ProjectWorktreeFileTreeResponse, ResolveWorkspaceGithubRemoteResponse,
-    WorkspaceContentSearchInput, WorkspaceContentSearchResponse, WorkspaceDiffContent,
-    WorkspaceFileContent, WorkspaceFileStat,
+    ProjectWorktreeFileTreeResponse, ReadSessionImagePreviewInput,
+    ResolveWorkspaceGithubRemoteResponse, SessionImagePreviewResponse, WorkspaceContentSearchInput,
+    WorkspaceContentSearchResponse, WorkspaceDiffContent, WorkspaceFileContent, WorkspaceFileStat,
 };
 
 pub const CODE_WORKSPACE_ROOTS_UPDATED_EVENT: &str = "code-workspace-roots-updated";
@@ -86,6 +86,20 @@ pub async fn read_project_worktree_file(
 ) -> Result<WorkspaceFileContent, CommandError> {
     let data_dir = prepare_workspace_data_dir(&app, &state)?;
     run_workspace_blocking(data_dir, move |service| service.read_file(input)).await
+}
+
+#[tauri::command]
+pub async fn read_session_image_preview(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: ReadSessionImagePreviewInput,
+) -> Result<SessionImagePreviewResponse, CommandError> {
+    let data_dir = prepare_workspace_data_dir(&app, &state)?;
+    let attachment_data_dir = data_dir.clone();
+    run_workspace_blocking(data_dir, move |service| {
+        service.read_session_image_preview(&attachment_data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -419,4 +433,34 @@ pub fn emit_code_workspace_roots_updated(
             roots: response.roots,
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_workspace_service;
+    use crate::db::migrations::MigrationRunner;
+    use crate::types::session_workspace::ReadSessionImagePreviewInput;
+    use rusqlite::Connection;
+
+    #[test]
+    fn read_session_image_preview_rejects_missing_session() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let connection = Connection::open_in_memory().expect("open db");
+        MigrationRunner::default()
+            .run(&connection)
+            .expect("run migrations");
+        let service = build_workspace_service(&connection);
+
+        let err = service
+            .read_session_image_preview(
+                dir.path(),
+                ReadSessionImagePreviewInput {
+                    project_id: 1,
+                    session_id: 999,
+                    path: "shot.png".to_string(),
+                },
+            )
+            .expect_err("missing session should fail");
+        assert_eq!(err.reason.as_deref(), Some("sessionNotFound"));
+    }
 }

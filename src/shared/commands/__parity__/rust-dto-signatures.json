@@ -1540,6 +1540,13 @@
         "snapshot": "required"
       }
     },
+    "ReadSessionImagePreviewInput": {
+      "fields": {
+        "path": "required",
+        "projectId": "required",
+        "sessionId": "required"
+      }
+    },
     "ReconcileSavedAgentSkillsInput": {
       "fields": {
         "projectId": "optional",
@@ -1769,6 +1776,17 @@
         "id": "required",
         "payloadJson": "required",
         "sessionId": "required"
+      }
+    },
+    "SessionImagePreviewResponse": {
+      "fields": {
+        "bytesBase64": "required",
+        "displayName": "required",
+        "height": "required",
+        "mimeType": "required",
+        "resolvedPath": "required",
+        "sizeBytes": "required",
+        "width": "required"
       }
     },
     "SetAgentModeInput": {

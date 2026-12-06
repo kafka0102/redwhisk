@@ -27,6 +27,8 @@ mod opencode_tui_archive;
 mod original_session;
 pub mod original_session_commands;
 mod service;
+mod session_image_dimensions;
+mod session_image_preview;
 mod session_log_archive;
 mod session_log_assistant;
 mod session_log_line;
