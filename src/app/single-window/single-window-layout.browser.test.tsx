@@ -24,7 +24,23 @@ interface SingleWindowLayoutMeasurement {
     cardScrollWidth: number;
     innerSidebarWidth: number;
   };
+  darkStyles: {
+    sidebarBackground: string;
+    footerBackground: string;
+    mainBackground: string;
+    cardBorderBottomWidth: string;
+    cardBorderBottomStyle: string;
+    cardBorderBottomColor: string;
+    cardBorderRadius: string;
+    activeCardBackground: string;
+  };
   collapsed: {
+    sidebarWidth: number;
+    expandBtnLeft: number;
+    expandBtnRight: number;
+    workspacePillLeft: number;
+  };
+  fullscreenCollapsed: {
     sidebarWidth: number;
     expandBtnLeft: number;
     expandBtnRight: number;
@@ -87,7 +103,7 @@ function measureSingleWindowLayout(): SingleWindowLayoutMeasurement {
         </div>
         <div class="sw-sidebar-head">
           <button id="proj-trigger" type="button" class="sw-project-trigger">
-            <span class="sw-project-trigger__label">All</span>
+            <span class="sw-project-trigger__label">All projects</span>
           </button>
           <button type="button" class="sw-icon-btn">+</button>
         </div>
@@ -106,10 +122,25 @@ function measureSingleWindowLayout(): SingleWindowLayoutMeasurement {
               <span class="sw-proj-chip"><span class="sw-proj-chip__name">very-long-enterprise-repository-name</span></span>
             </span>
           </button>
+          <button id="session-card-active" type="button" class="sw-session-item is-active">
+            <span class="sw-session-row-top">
+              <span class="sw-session-title">Active session</span>
+              <span class="sw-session-time">刚刚</span>
+            </span>
+            <span class="sw-session-row-output">
+              <span class="sw-session-status-dot sw-session-status-dot--review"></span>
+              <span class="sw-session-latest-output">Ready for review</span>
+            </span>
+            <span class="sw-session-meta">
+              <span class="sw-session-agent-logo"></span>
+              <span class="sw-proj-chip"><span class="sw-proj-chip__name">redwhisk</span></span>
+            </span>
+          </button>
         </div>
+        <nav id="sb-footer" class="sw-sidebar-footer"></nav>
       </aside>
     </div>
-    <main class="sw-main">
+    <main id="sw-main" class="sw-main">
       <div id="expand-anchor" class="sw-collapsed-expand-anchor" style="display:none">
         <button id="expand-btn" type="button" class="sw-icon-btn">E</button>
       </div>
@@ -135,9 +166,12 @@ function measureSingleWindowLayout(): SingleWindowLayoutMeasurement {
 const wb = document.getElementById("wb");
 const sbContainer = document.getElementById("sb-container");
 const sb = document.getElementById("sb");
+const sbFooter = document.getElementById("sb-footer");
+const swMain = document.getElementById("sw-main");
 const collapseBtn = document.getElementById("collapse-btn");
 const projTrigger = document.getElementById("proj-trigger");
 const card = document.getElementById("session-card");
+const activeCard = document.getElementById("session-card-active");
 const innerSb = document.getElementById("inner-sb");
 const expandAnchor = document.getElementById("expand-anchor");
 const expandBtn = document.getElementById("expand-btn");
@@ -153,6 +187,24 @@ const expanded = {
   innerSidebarWidth: Math.round(innerSb.getBoundingClientRect().width),
 };
 
+document.documentElement.setAttribute("data-theme", "dark");
+const sbStyle = getComputedStyle(sb);
+const footerStyle = getComputedStyle(sbFooter);
+const mainStyle = getComputedStyle(swMain);
+const cardStyle = getComputedStyle(card);
+const activeCardStyle = getComputedStyle(activeCard);
+const darkStyles = {
+  sidebarBackground: sbStyle.backgroundColor,
+  footerBackground: footerStyle.backgroundColor,
+  mainBackground: mainStyle.backgroundColor,
+  cardBorderBottomWidth: cardStyle.borderBottomWidth,
+  cardBorderBottomStyle: cardStyle.borderBottomStyle,
+  cardBorderBottomColor: cardStyle.borderBottomColor,
+  cardBorderRadius: cardStyle.borderRadius,
+  activeCardBackground: activeCardStyle.backgroundColor,
+};
+document.documentElement.removeAttribute("data-theme");
+
 wb.classList.add("sw-workbench--sidebar-collapsed");
 sbContainer.classList.add("sw-sidebar-container--collapsed");
 sbContainer.setAttribute("hidden", "");
@@ -165,7 +217,15 @@ const collapsed = {
   workspacePillLeft: Math.round(wsPill.getBoundingClientRect().left),
 };
 
-document.getElementById("out").textContent = JSON.stringify({ expanded, collapsed });
+wb.classList.add("sw-workbench--window-fullscreen");
+const fullscreenCollapsed = {
+  sidebarWidth: Math.round(sb.getBoundingClientRect().width),
+  expandBtnLeft: Math.round(expandBtn.getBoundingClientRect().left),
+  expandBtnRight: Math.round(expandBtn.getBoundingClientRect().right),
+  workspacePillLeft: Math.round(wsPill.getBoundingClientRect().left),
+};
+
+document.getElementById("out").textContent = JSON.stringify({ expanded, darkStyles, collapsed, fullscreenCollapsed });
 </script>
 </body>
 </html>`;
@@ -230,6 +290,26 @@ describe("single-window browser layout geometry", () => {
         measured.collapsed.expandBtnRight,
       );
       expect(measured.collapsed.workspacePillLeft).toBeGreaterThanOrEqual(112);
+
+      expect(measured.darkStyles.mainBackground).toBe("rgb(42, 42, 43)");
+      expect(measured.darkStyles.sidebarBackground).toBe(
+        measured.darkStyles.mainBackground,
+      );
+      expect(measured.darkStyles.footerBackground).toBe(
+        measured.darkStyles.mainBackground,
+      );
+      expect(measured.darkStyles.cardBorderBottomWidth).toBe("1px");
+      expect(measured.darkStyles.cardBorderBottomStyle).toBe("solid");
+      expect(measured.darkStyles.cardBorderBottomColor).toBe("rgb(70, 73, 79)");
+      expect(measured.darkStyles.cardBorderRadius).toBe("0px");
+      expect(measured.darkStyles.activeCardBackground).toBe("rgb(67, 69, 74)");
+
+      expect(measured.fullscreenCollapsed.sidebarWidth).toBe(0);
+      expect(measured.fullscreenCollapsed.expandBtnLeft).toBe(8);
+      expect(measured.fullscreenCollapsed.workspacePillLeft).toBe(42);
+      expect(
+        measured.fullscreenCollapsed.workspacePillLeft,
+      ).toBeGreaterThanOrEqual(measured.fullscreenCollapsed.expandBtnRight);
     },
     MEASUREMENT_TIMEOUT_MS,
   );

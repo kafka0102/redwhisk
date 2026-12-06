@@ -35,7 +35,10 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   };
 }
 
-function renderSidebar(overrides: Partial<SingleWindowSidebarProps> = {}) {
+function renderSidebar(
+  overrides: Partial<SingleWindowSidebarProps> = {},
+  initialLocale: "zh" | "en" = "zh",
+) {
   const props: SingleWindowSidebarProps = {
     projects: [
       makeProject({ id: 1, name: "redwhisk", path: "/tmp/redwhisk" }),
@@ -93,7 +96,7 @@ function renderSidebar(overrides: Partial<SingleWindowSidebarProps> = {}) {
 
   return {
     ...render(
-      <I18nProvider initialLocale="zh">
+      <I18nProvider initialLocale={initialLocale}>
         <SingleWindowSidebar {...props} />
       </I18nProvider>,
     ),
@@ -105,7 +108,9 @@ describe("SingleWindowSidebar", () => {
   it("默认展示 All 触发器、纯图标三态 Tab 计数以及底部 4 个纯图标入口（含 Bolt 设置与待重启圆点）", () => {
     renderSidebar({ hasPendingRestart: true });
 
-    expect(screen.getByRole("button", { name: /^All$/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^所有项目$/ }),
+    ).toBeInTheDocument();
 
     const runningTab = screen.getByRole("tab", { name: "运行中 (1)" });
     const reviewTab = screen.getByRole("tab", { name: "Review (1)" });
@@ -161,7 +166,7 @@ describe("SingleWindowSidebar", () => {
     const user = userEvent.setup();
     const { props } = renderSidebar();
 
-    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
 
     expect(screen.getByText("1 运行")).toBeInTheDocument();
     const redwhiskOption = screen.getByRole("button", { name: "redwhisk" });
@@ -830,5 +835,25 @@ describe("SingleWindowSidebar", () => {
     expect(
       screen.queryByRole("separator", { name: "调整侧边栏宽度" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("全部项目筛选按钮在中文显示“所有项目”、英文显示“All projects”（触发器与下拉首项均如此）", async () => {
+    const user = userEvent.setup();
+    const zhView = renderSidebar({}, "zh");
+    const zhTrigger = screen.getByRole("button", { name: /^所有项目$/ });
+    expect(zhTrigger).toHaveTextContent("所有项目");
+    await user.click(zhTrigger);
+    expect(
+      screen.getByRole("button", { name: /所有项目\s*1 运行/ }),
+    ).toBeInTheDocument();
+    zhView.unmount();
+
+    renderSidebar({}, "en");
+    const enTrigger = screen.getByRole("button", { name: /^All projects$/ });
+    expect(enTrigger).toHaveTextContent("All projects");
+    await user.click(enTrigger);
+    expect(
+      screen.getByRole("button", { name: /All projects\s*1 running/ }),
+    ).toBeInTheDocument();
   });
 });

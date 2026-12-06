@@ -1719,7 +1719,7 @@ describe("App project entry", () => {
     await waitFor(() => {
       expect(listAgentSessionsMock).toHaveBeenCalledWith(null);
       expect(
-        screen.getByRole("button", { name: /^All$/i }),
+        screen.getByRole("button", { name: /^所有项目$/ }),
       ).toBeInTheDocument();
     });
     expect(screen.getByRole("tab", { name: /运行中/ })).toBeInTheDocument();
@@ -1741,7 +1741,7 @@ describe("App project entry", () => {
       await screen.findByRole("button", { name: "打开项目 RedWhisk" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /^All$/i }),
+      screen.queryByRole("button", { name: /^所有项目$/ }),
     ).not.toBeInTheDocument();
   });
 });

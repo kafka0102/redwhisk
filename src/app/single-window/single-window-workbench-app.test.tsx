@@ -49,6 +49,14 @@ const childPropsCapture = vi.hoisted(() => ({
   unifiedSettingsProps: null as Record<string, unknown> | null,
 }));
 
+const windowFullscreenMocks = vi.hoisted(() => ({
+  useWindowFullscreen: vi.fn(() => false),
+}));
+
+vi.mock("../../shared/window/use-window-fullscreen", () => ({
+  useWindowFullscreen: () => windowFullscreenMocks.useWindowFullscreen(),
+}));
+
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(
     (eventName: string, callback: (event: { payload: unknown }) => void) => {
@@ -361,7 +369,7 @@ describe("SingleWindowWorkbenchApp", () => {
     );
 
     // 切单项目过滤到 redwhisk，并验证 Review 计数归 0
-    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
     expect(screen.getByRole("tab", { name: /Review/ })).toHaveTextContent("0");
 
@@ -411,7 +419,7 @@ describe("SingleWindowWorkbenchApp", () => {
     });
 
     // 先过滤到 redwhisk (id=1)，此时 acme-api 的 Review 会话 202 被隐藏
-    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
 
     // 场景 1：目标在内存列表内但跨项目且跨 Tab（Review）
@@ -424,7 +432,7 @@ describe("SingleWindowWorkbenchApp", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /^All$/i }),
+        screen.getByRole("button", { name: /^所有项目$/ }),
       ).toBeInTheDocument();
       expect(screen.getByRole("tab", { name: /Review/ })).toHaveAttribute(
         "aria-selected",
@@ -566,7 +574,7 @@ describe("SingleWindowWorkbenchApp", () => {
     });
 
     // 切换单项目范围 redwhisk 后触发 Issues -> labels
-    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await user.click(screen.getByRole("button", { name: "Issues" }));
     await user.click(screen.getByRole("button", { name: "打开标签设置" }));
@@ -609,7 +617,7 @@ describe("SingleWindowWorkbenchApp", () => {
     });
 
     // 冷启动 anchoredProjectId 为 null，经 All 下拉选单项目 acme-api
-    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "acme-api" }));
 
     // 直接点底部工作区应直接挂载 Code:2，而不出现未选项目引导
@@ -737,7 +745,7 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
     // 切到单项目 redwhisk 后立即挂载单项目 PRs，随后切到 Issues 挂载 IssuesActivity
-    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-pr-panel")).toHaveTextContent(
@@ -882,7 +890,7 @@ describe("SingleWindowWorkbenchApp", () => {
     });
 
     // 切到单项目 redwhisk -> Issues -> 点关联 PR 88 跳转到 PRs 详情
-    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await user.click(screen.getByRole("button", { name: "Issues" }));
     await user.click(screen.getByRole("button", { name: "打开关联 PR 88" }));
@@ -901,7 +909,7 @@ describe("SingleWindowWorkbenchApp", () => {
     await user.click(
       screen.getByRole("button", { name: /redwhisk \(切换项目范围\)/ }),
     );
-    await user.click(screen.getByRole("button", { name: /^All/i }));
+    await user.click(screen.getByRole("button", { name: /^所有项目/ }));
     await user.click(screen.getByRole("button", { name: "打开关联 Issue 99" }));
 
     await waitFor(() => {
@@ -972,5 +980,32 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(css).toContain(".sw-workbench--sidebar-collapsed .settings-menu");
     expect(css).toContain("padding-top: 44px;");
     expect(css).toContain("-webkit-app-region: no-drag;");
+    expect(css).toContain(
+      ".sw-workbench--window-fullscreen .sw-collapsed-expand-anchor",
+    );
+    expect(css).toContain("left: 8px;");
+    expect(css).toContain("padding-left: 42px;");
+  });
+
+  it("窗口处于原生全屏时给 .sw-workbench 附加 sw-workbench--window-fullscreen，非全屏时不附加", async () => {
+    windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
+    const nonFullscreen = renderWorkbench();
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+    expect(
+      nonFullscreen.container.querySelector(".sw-workbench"),
+    ).not.toHaveClass("sw-workbench--window-fullscreen");
+    nonFullscreen.unmount();
+
+    windowFullscreenMocks.useWindowFullscreen.mockReturnValue(true);
+    const fullscreen = renderWorkbench();
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+    expect(fullscreen.container.querySelector(".sw-workbench")).toHaveClass(
+      "sw-workbench--window-fullscreen",
+    );
+    windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
   });
 });

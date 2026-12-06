@@ -1739,7 +1739,7 @@
     "pickerFooterSession": "当前会话仅支持切换同智能体模型（跨智能体 Handoff 规划中）"
   },
   "singleWindow": {
-    "allProjects": "All",
+    "allProjects": "所有项目",
     "projectFilterAriaLabel": "切换项目范围",
     "runningCountLabel": "{{count}} 运行",
     "addProject": "添加项目…",

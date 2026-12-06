@@ -1739,7 +1739,7 @@
     "pickerFooterSession": "Switch models within this agent (cross-agent handoff planned)"
   },
   "singleWindow": {
-    "allProjects": "All",
+    "allProjects": "All projects",
     "projectFilterAriaLabel": "Switch project scope",
     "runningCountLabel": "{{count}} running",
     "addProject": "Add project…",

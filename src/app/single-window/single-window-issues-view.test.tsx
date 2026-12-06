@@ -347,7 +347,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       expect(screen.getByText("Beta 会话")).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "Alpha" }));
     await user.click(screen.getByRole("button", { name: "Issues" }));
 
@@ -494,7 +494,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       await screen.findByRole("button", { name: "← 全部 Issues" }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "Beta" }));
     expect(
       screen.queryByRole("button", { name: "← 全部 Issues" }),
@@ -586,7 +586,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     });
 
     // 先过滤到 Alpha (projectId=1)
-    await user.click(screen.getByRole("button", { name: /^All$/i }));
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "Alpha" }));
 
     // 在 SessionsPane 触发打开 Beta (projectId=2) 的 Issue 201
@@ -596,7 +596,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: /^All$/i }),
+        screen.getByRole("button", { name: /^所有项目$/ }),
       ).toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: "← 全部 Issues" }),

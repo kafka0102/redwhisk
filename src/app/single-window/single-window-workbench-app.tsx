@@ -15,6 +15,7 @@ import { IssueCompletionPrompts } from "../../features/issues/issue-completion/i
 import { CreateProjectDialog } from "../../features/project/create-project-dialog";
 import { useI18n } from "../../shared/i18n/i18n";
 import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
+import { useWindowFullscreen } from "../../shared/window/use-window-fullscreen";
 import { useWindowMode } from "../../shared/window-mode/use-window-mode";
 import { SingleWindowQuickJumpDialog } from "./single-window-quick-jump-dialog";
 import { SingleWindowSidebar } from "./single-window-sidebar";
@@ -44,6 +45,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
   });
   const [quickJumpOpen, setQuickJumpOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const isWindowFullscreen = useWindowFullscreen();
 
   const handleToggleQuickJump = useCallback(() => {
     setQuickJumpOpen((current) => !current);
@@ -87,7 +89,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
     <div
       className={`sw-workbench${
         isSidebarCollapsed ? " sw-workbench--sidebar-collapsed" : ""
-      }`}
+      }${isWindowFullscreen ? " sw-workbench--window-fullscreen" : ""}`}
       aria-label={t("singleWindow.workbenchAriaLabel")}
     >
       <SingleWindowSidebar
