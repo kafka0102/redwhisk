@@ -1,9 +1,15 @@
+import { useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
+import type {
+  WorkspaceCommitRecord,
+  WorkspaceFileTreeNode,
+} from "../session-workspace/session-workspace-commands";
+import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
 import { SessionSidePanel } from "./session-side-panel";
 
 vi.mock("../../issues/issue-commands", () => ({
@@ -303,5 +309,243 @@ describe("SessionSidePanel Subagent Tab", () => {
     });
     fireEvent.click(openOriginalBtn);
     expect(onOpenOriginalSession).toHaveBeenCalledWith(completedSession);
+  });
+});
+
+const SAMPLE_COMMIT: WorkspaceCommitRecord = {
+  hash: "abcdef1234567890",
+  shortHash: "abcdef1",
+  message: "feat: expand commit timeline",
+  authorName: "Alice",
+  committedAt: 1,
+  isPushed: false,
+  isCreatedInWorktree: false,
+  files: [
+    {
+      fileName: "app.ts",
+      filePath: "src/app.ts",
+      oldPath: null,
+      kind: "modified",
+      status: "M",
+    },
+  ],
+};
+
+const SAMPLE_FILE_TREE: WorkspaceFileTreeNode[] = [
+  {
+    id: "src",
+    name: "src",
+    path: "src",
+    kind: "directory",
+    isIgnored: false,
+    children: [
+      {
+        id: "src/main.ts",
+        name: "main.ts",
+        path: "src/main.ts",
+        kind: "file",
+        isIgnored: false,
+      },
+    ],
+  },
+];
+
+describe("SessionSidePanel controlled expansion state", () => {
+  it("works safely in uncontrolled mode when expansion props are omitted", () => {
+    const { rerender } = renderSidePanel({
+      activeTab: "changes",
+      isCommittedChangesExpanded: true,
+      commitHistory: [SAMPLE_COMMIT],
+      fileTree: SAMPLE_FILE_TREE,
+    });
+
+    const commitButton = screen.getByRole("button", {
+      name: /feat: expand commit timeline/,
+    });
+    expect(commitButton).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("app.ts")).not.toBeInTheDocument();
+
+    fireEvent.click(commitButton);
+    expect(commitButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("app.ts")).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel
+          activeTab="files"
+          baseBranch={null}
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[SAMPLE_COMMIT]}
+          commitHistoryErrorMessage={null}
+          fileTree={SAMPLE_FILE_TREE}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={true}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={true}
+          linkedIssue={null}
+          projectId={1}
+          session={makeAgentSession({ sessionId: 7 })}
+          onActiveTabChange={vi.fn()}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText("src")).toBeInTheDocument();
+    expect(screen.queryByText("main.ts")).not.toBeInTheDocument();
+
+    // session 为 null 且省略可选 props 时使用 key="none" 安全渲染
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel
+          activeTab="files"
+          baseBranch={null}
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          commitHistoryErrorMessage={null}
+          fileTree={SAMPLE_FILE_TREE}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={true}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={true}
+          linkedIssue={null}
+          projectId={1}
+          session={null}
+          onActiveTabChange={vi.fn()}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("src")).toBeInTheDocument();
+  });
+
+  it("preserves controlled commit and file-tree expansion across tab switches and isolates by sessionId", () => {
+    const onToggleCommitSpy = vi.fn();
+    const onOpenFoldersSpy = vi.fn();
+
+    function ControlledSidePanelHarness() {
+      const [activeTab, setActiveTab] =
+        useState<SessionSidePanelTab>("changes");
+      const [sessionId, setSessionId] = useState(7);
+      const [expandedBySession, setExpandedBySession] = useState<
+        Record<number, ReadonlySet<string>>
+      >({
+        7: new Set(["abcdef1234567890"]),
+        8: new Set(),
+      });
+      const [foldersBySession, setFoldersBySession] = useState<
+        Record<number, Record<string, boolean>>
+      >({
+        7: { src: true },
+        8: {},
+      });
+
+      return (
+        <I18nProvider initialLocale="zh">
+          <div>
+            <button type="button" onClick={() => setSessionId(8)}>
+              switch-session-8
+            </button>
+            <button type="button" onClick={() => setSessionId(7)}>
+              switch-session-7
+            </button>
+            <SessionSidePanel
+              activeTab={activeTab}
+              baseBranch={null}
+              changes={[]}
+              changesErrorMessage={null}
+              commitHistory={[SAMPLE_COMMIT]}
+              commitHistoryErrorMessage={null}
+              expandedCommitHashes={expandedBySession[sessionId]}
+              fileTree={SAMPLE_FILE_TREE}
+              fileTreeErrorMessage={null}
+              fileTreeOpenFolders={foldersBySession[sessionId]}
+              isChangesLoading={false}
+              isCommitFromWorktree={false}
+              isCommitHistoryLoading={false}
+              isCommittedChangesExpanded={true}
+              isFileTreeLoading={false}
+              isUncommittedChangesExpanded={true}
+              linkedIssue={null}
+              projectId={1}
+              session={makeAgentSession({ sessionId })}
+              onActiveTabChange={setActiveTab}
+              onFileTreeOpenFoldersChange={(next) => {
+                onOpenFoldersSpy(sessionId, next);
+                setFoldersBySession((prev) => ({
+                  ...prev,
+                  [sessionId]: next,
+                }));
+              }}
+              onOpenChangedFile={vi.fn()}
+              onOpenCommittedChangedFile={vi.fn()}
+              onOpenFile={vi.fn()}
+              onOpenIssue={vi.fn()}
+              onToggleCommit={(hash) => {
+                onToggleCommitSpy(sessionId, hash);
+                setExpandedBySession((prev) => {
+                  const next = new Set(prev[sessionId]);
+                  if (!next.delete(hash)) next.add(hash);
+                  return { ...prev, [sessionId]: next };
+                });
+              }}
+              onToggleCommittedChangesExpanded={vi.fn()}
+              onToggleUncommittedChangesExpanded={vi.fn()}
+            />
+          </div>
+        </I18nProvider>
+      );
+    }
+
+    render(<ControlledSidePanelHarness />);
+
+    // 初始 session 7 的 commit 展开状态生效
+    expect(screen.getByText("app.ts")).toBeInTheDocument();
+
+    // 切到 session 再切到 files，session 7 的文件树目录 src 保持展开
+    fireEvent.click(screen.getByRole("tab", { name: "Session" }));
+    fireEvent.click(screen.getByRole("tab", { name: "文件" }));
+    expect(screen.getByText("main.ts")).toBeInTheDocument();
+
+    // 切到 session 8 后，SessionFileTreePanel 按 sessionId 重建，应用 session 8 的闭合态
+    fireEvent.click(screen.getByRole("button", { name: "switch-session-8" }));
+    expect(screen.getByText("src")).toBeInTheDocument();
+    expect(screen.queryByText("main.ts")).not.toBeInTheDocument();
+
+    // 在 session 8 内点击目录展开触发 onFileTreeOpenFoldersChange
+    fireEvent.click(screen.getByText("src"));
+    expect(onOpenFoldersSpy).toHaveBeenCalledWith(8, { src: true });
+    expect(screen.getByText("main.ts")).toBeInTheDocument();
+
+    // 切到 changes，session 8 默认未展开，点击提交触发 onToggleCommit
+    fireEvent.click(screen.getByRole("tab", { name: "变更" }));
+    expect(screen.queryByText("app.ts")).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: /feat: expand commit timeline/ }),
+    );
+    expect(onToggleCommitSpy).toHaveBeenCalledWith(8, "abcdef1234567890");
+    expect(screen.getByText("app.ts")).toBeInTheDocument();
+
+    // 切回 session 7，仍保持各自独立状态
+    fireEvent.click(screen.getByRole("button", { name: "switch-session-7" }));
+    expect(screen.getByText("app.ts")).toBeInTheDocument();
   });
 });

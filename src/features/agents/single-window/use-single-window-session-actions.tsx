@@ -46,6 +46,7 @@ interface UseSingleWindowSessionActionsArgs {
   setIsTransitionMenuOpen: Dispatch<SetStateAction<boolean>>;
   showCommandErrorAlert: (error: unknown) => void;
   messages: Messages;
+  workspaceCacheVersion: number;
   getWorkspaceTabState: (sessionId: number) => SessionWorkspaceTabState;
   terminalPanelStateBySessionId: Record<
     number,
@@ -67,6 +68,7 @@ export function useSingleWindowSessionActions({
   setIsTransitionMenuOpen,
   showCommandErrorAlert,
   messages,
+  workspaceCacheVersion,
   getWorkspaceTabState,
   terminalPanelStateBySessionId,
   browserTabsBySessionId,
@@ -102,6 +104,7 @@ export function useSingleWindowSessionActions({
   }, [cachedSessionIds, removeCachedSession, sessionsById]);
 
   const sessionWorkspaces = useMemo<SessionWorkspaceEntry[]>(() => {
+    void workspaceCacheVersion;
     return cachedSessionIds.flatMap((sessionId) => {
       const session = sessionsById.get(sessionId);
       if (!session) {
@@ -163,6 +166,7 @@ export function useSingleWindowSessionActions({
     messages.agentsFeature,
     sessionsById,
     terminalPanelStateBySessionId,
+    workspaceCacheVersion,
   ]);
 
   const handleRenameSessionTitle = useCallback(

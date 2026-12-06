@@ -1,11 +1,21 @@
 import { useEffect, useRef } from "react";
 
-import { clearSessionFileReadingPosition } from "./session-file-reading-position";
+import {
+  clearSessionChangeDiffMarkdownPreviewState,
+  clearSessionFileReadingPosition,
+} from "./session-file-reading-position";
 
 interface ReadingPositionScope {
   projectId: number;
   sessionId: number;
   filePath: string | null;
+}
+
+interface ChangeDiffPreviewScope {
+  projectId: number;
+  sessionId: number;
+  filePath: string | null;
+  commitHash: string | null;
 }
 
 /**
@@ -39,4 +49,41 @@ export function useSessionFileReadingPositionCleanup(
     }
     previousRef.current = { projectId, sessionId, filePath };
   }, [filePath, projectId, sessionId]);
+}
+
+/**
+ * 切换单文件变更 Diff（换文件、切换 commitHash、切到 multi-diff 或关闭 changes Tab）后
+ * 在卸载写回之后清理旧键的 Markdown 预览状态。
+ */
+export function useSessionChangeDiffMarkdownPreviewCleanup(
+  projectId: number,
+  sessionId: number,
+  filePath: string | null,
+  commitHash: string | null,
+): void {
+  const previousRef = useRef<ChangeDiffPreviewScope>({
+    projectId,
+    sessionId,
+    filePath,
+    commitHash,
+  });
+
+  useEffect(() => {
+    const previous = previousRef.current;
+    const isSameScope =
+      previous.projectId === projectId && previous.sessionId === sessionId;
+    if (
+      isSameScope &&
+      previous.filePath != null &&
+      (previous.filePath !== filePath || previous.commitHash !== commitHash)
+    ) {
+      clearSessionChangeDiffMarkdownPreviewState(
+        projectId,
+        sessionId,
+        previous.filePath,
+        previous.commitHash,
+      );
+    }
+    previousRef.current = { projectId, sessionId, filePath, commitHash };
+  }, [commitHash, filePath, projectId, sessionId]);
 }

@@ -8,7 +8,10 @@ import {
   DropdownMenuTrigger,
 } from "../../../components/ui";
 import { SessionFileViewer } from "./session-file-viewer";
-import { useSessionFileReadingPositionCleanup } from "./use-session-file-reading-position-cleanup";
+import {
+  useSessionChangeDiffMarkdownPreviewCleanup,
+  useSessionFileReadingPositionCleanup,
+} from "./use-session-file-reading-position-cleanup";
 import { SessionChangeDiff } from "./session-change-diff";
 import { useI18n } from "../../../shared/i18n/i18n";
 import type {
@@ -104,6 +107,16 @@ export function SessionWorkspaceTabs({
     projectId,
     sessionId,
     fileTab?.filePath ?? null,
+  );
+  const activeSingleFileChangePath =
+    changeTab?.mode === "file" ? changeTab.filePath : null;
+  const activeSingleFileChangeCommitHash =
+    changeTab?.mode === "file" ? (changeTab.commitHash ?? null) : null;
+  useSessionChangeDiffMarkdownPreviewCleanup(
+    projectId,
+    sessionId,
+    activeSingleFileChangePath,
+    activeSingleFileChangeCommitHash,
   );
 
   const displayModeSwitchNode =

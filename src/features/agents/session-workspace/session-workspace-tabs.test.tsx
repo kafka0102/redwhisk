@@ -27,6 +27,9 @@ vi.mock("../../../shared/use-monaco-editor-ready", () => ({
 }));
 
 vi.mock("@monaco-editor/react", () => ({
+  Editor: ({ value }: { value?: string }) => (
+    <div data-testid="monaco-editor">{value}</div>
+  ),
   DiffEditor: ({
     original,
     modified,
@@ -65,12 +68,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { DiffViewer } from "../../../shared/workspace/diff-viewer";
+import {
+  readMarkdownPreviewMode,
+  readMarkdownPreviewScrollOffset,
+  resetMarkdownPreviewStateForTests,
+} from "../../../shared/workspace/markdown-preview-state";
 import type {
   WorkspaceChangeKind,
   WorkspaceDiffContent,
   WorkspacePreviewKind,
 } from "../../../shared/workspace/workspace-commands";
 import { switchAgentSessionDisplayMode } from "../agent-session-commands";
+import {
+  sessionChangeDiffReadingPositionKey,
+  sessionFileReadingPositionKey,
+} from "./session-file-reading-position";
 
 import {
   SessionWorkspaceTabs,
@@ -491,6 +503,7 @@ describe("SessionWorkspaceTabs display mode switch", () => {
 
 describe("Session single-file diff preview and browser actions", () => {
   beforeEach(() => {
+    resetMarkdownPreviewStateForTests();
     openPath.mockReset();
     statProjectWorktreeFile.mockReset();
     statProjectWorktreeFile.mockResolvedValue({});
@@ -1601,5 +1614,373 @@ describe("SessionWorkspaceTabs subagentTabs", () => {
     expect(switchBtn.compareDocumentPosition(customBtn)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
+  });
+});
+
+describe("SessionChangeDiff shared markdown preview persistence and cleanup", () => {
+  beforeEach(() => {
+    resetMarkdownPreviewStateForTests();
+    openPath.mockReset();
+    statProjectWorktreeFile.mockReset();
+    statProjectWorktreeFile.mockResolvedValue({});
+  });
+
+  it("restores markdown preview mode and scroll position after unmount and remount", async () => {
+    const user = userEvent.setup();
+    const firstRender = render(
+      fileDiffTabs({
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        language: "markdown",
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    const preview = document.querySelector<HTMLElement>(
+      ".code-workspace__markdown-preview",
+    );
+    expect(preview).not.toBeNull();
+    preview!.scrollTop = 210;
+    fireEvent.scroll(preview!);
+
+    firstRender.unmount();
+
+    render(
+      fileDiffTabs({
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        language: "markdown",
+      }),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Markdown preview" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    const restoredPreview = document.querySelector<HTMLElement>(
+      ".code-workspace__markdown-preview",
+    );
+    expect(restoredPreview).not.toBeNull();
+    expect(restoredPreview!.scrollTop).toBe(210);
+  });
+
+  it("clears old preview state when switching files, commitHash, multi-diff, or closing changes tab", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      fileDiffTabs({
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        language: "markdown",
+      }),
+    );
+
+    // 1. worktree 预览 + 滚动
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    const worktreePreview = document.querySelector<HTMLElement>(
+      ".code-workspace__markdown-preview",
+    );
+    worktreePreview!.scrollTop = 140;
+    fireEvent.scroll(worktreePreview!);
+    const worktreeKey = sessionChangeDiffReadingPositionKey(
+      1,
+      7,
+      "docs/readme.md",
+      null,
+    );
+    expect(readMarkdownPreviewMode(worktreeKey)).toBe("preview");
+    expect(readMarkdownPreviewScrollOffset(worktreeKey)).toBe(140);
+
+    // 2. 切到同文件 commitA -> 清除 worktree 状态
+    rerender(
+      fileDiffTabs({
+        commitHash: "commit-a",
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        language: "markdown",
+      }),
+    );
+    expect(readMarkdownPreviewMode(worktreeKey)).toBe("source");
+    expect(readMarkdownPreviewScrollOffset(worktreeKey)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Markdown preview" }),
+    ).toHaveAttribute("aria-pressed", "false");
+
+    // 3. 在 commitA 打开预览，再切换到另一文件 other.md -> 清除 commitA 状态
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    const commitAKey = sessionChangeDiffReadingPositionKey(
+      1,
+      7,
+      "docs/readme.md",
+      "commit-a",
+    );
+    expect(readMarkdownPreviewMode(commitAKey)).toBe("preview");
+
+    rerender(
+      fileDiffTabs({
+        commitHash: "commit-a",
+        fileName: "other.md",
+        filePath: "docs/other.md",
+        language: "markdown",
+        modifiedContent: "# Other\n",
+      }),
+    );
+    expect(readMarkdownPreviewMode(commitAKey)).toBe("source");
+    expect(readMarkdownPreviewScrollOffset(commitAKey)).toBeNull();
+
+    // 4. 在 other.md 打开预览，再切换到 multi-diff -> 清除 other.md 状态
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    const otherKey = sessionChangeDiffReadingPositionKey(
+      1,
+      7,
+      "docs/other.md",
+      "commit-a",
+    );
+    expect(readMarkdownPreviewMode(otherKey)).toBe("preview");
+
+    rerender(
+      <SessionWorkspaceTabs
+        activeTab="changes"
+        changeTab={{
+          mode: "multi",
+          label: "commit-a feat: multi",
+          commitHash: "commit-a",
+          multiDiff: {
+            commitHash: "commit-a",
+            mode: "details",
+            files: [],
+          },
+        }}
+        fileTab={null}
+        projectId={1}
+        sessionId={7}
+        workspacePath="/repo"
+        sessionAgentType="claude_code"
+        sessionContent={<div>Session content</div>}
+        toolTabs={[]}
+        onCloseTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onSelectTab={vi.fn()}
+      />,
+    );
+    expect(readMarkdownPreviewMode(otherKey)).toBe("source");
+    expect(readMarkdownPreviewScrollOffset(otherKey)).toBeNull();
+
+    // 5. 切回单文件后打开预览，然后关闭 changes Tab -> 清除预览态
+    rerender(
+      fileDiffTabs({
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        language: "markdown",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    expect(readMarkdownPreviewMode(worktreeKey)).toBe("preview");
+
+    rerender(closedChangeTabs());
+    expect(readMarkdownPreviewMode(worktreeKey)).toBe("source");
+    expect(readMarkdownPreviewScrollOffset(worktreeKey)).toBeNull();
+  });
+
+  it("isolates markdown preview state between fileTab and changeTab for the same file path", async () => {
+    const user = userEvent.setup();
+    const fileTab: SessionWorkspaceFileTab = {
+      fileName: "readme.md",
+      filePath: "docs/readme.md",
+      isLoading: false,
+      errorMessage: null,
+      content: {
+        filePath: "docs/readme.md",
+        language: "markdown",
+        content: "# File Viewer Content\n",
+        isBinary: false,
+        isTooLarge: false,
+        sizeBytes: 22,
+        modifiedAt: 1,
+        previewKind: null,
+        previewBytesBase64: "",
+      },
+    };
+    const changeTab: SessionWorkspaceChangeTab = {
+      mode: "file",
+      fileName: "readme.md",
+      filePath: "docs/readme.md",
+      commitHash: null,
+      change: {
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        oldPath: null,
+        kind: "modified",
+        status: "M",
+        additions: 1,
+        deletions: 1,
+        isBinary: false,
+        contentHash: "hash",
+        metadataSignature: "signature",
+      },
+      diff: diffContent({
+        filePath: "docs/readme.md",
+        language: "markdown",
+        modifiedContent: "# Change Diff Content\n",
+      }),
+      isLoading: false,
+      errorMessage: null,
+    };
+
+    const { rerender } = render(
+      <SessionWorkspaceTabs
+        activeTab="changes"
+        changeTab={changeTab}
+        fileTab={fileTab}
+        projectId={1}
+        sessionId={7}
+        workspacePath="/repo"
+        sessionAgentType="claude_code"
+        sessionContent={<div>Session content</div>}
+        toolTabs={[]}
+        onCloseTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onSelectTab={vi.fn()}
+      />,
+    );
+
+    const changesPane = screen
+      .getByTestId("monaco-diff-editor")
+      .closest(".session-workspace-tabs__pane") as HTMLElement;
+    const filePane = screen
+      .getByTestId("monaco-editor")
+      .closest(".session-workspace-tabs__pane") as HTMLElement;
+
+    // 仅在 changeTab 开启预览，fileTab 仍为源码模式
+    await user.click(
+      within(changesPane).getByRole("button", { name: "Markdown preview" }),
+    );
+    expect(
+      within(changesPane).getByRole("button", { name: "Markdown preview" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(filePane).getByRole("button", {
+        name: "Markdown preview",
+        hidden: true,
+      }),
+    ).toHaveAttribute("aria-pressed", "false");
+
+    const diffPreview = changesPane.querySelector<HTMLElement>(
+      ".code-workspace__markdown-preview",
+    );
+    diffPreview!.scrollTop = 175;
+    fireEvent.scroll(diffPreview!);
+
+    // 在 fileTab 开启预览并滚动到不同位置
+    rerender(
+      <SessionWorkspaceTabs
+        activeTab="file"
+        changeTab={changeTab}
+        fileTab={fileTab}
+        projectId={1}
+        sessionId={7}
+        workspacePath="/repo"
+        sessionAgentType="claude_code"
+        sessionContent={<div>Session content</div>}
+        toolTabs={[]}
+        onCloseTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onSelectTab={vi.fn()}
+      />,
+    );
+    await user.click(
+      within(filePane).getByRole("button", { name: "Markdown preview" }),
+    );
+    const filePreview = filePane.querySelector<HTMLElement>(
+      ".code-workspace__markdown-preview",
+    );
+    filePreview!.scrollTop = 90;
+    fireEvent.scroll(filePreview!);
+
+    const changeKey = sessionChangeDiffReadingPositionKey(
+      1,
+      7,
+      "docs/readme.md",
+      null,
+    );
+    const fileKey = sessionFileReadingPositionKey(1, 7, "docs/readme.md");
+    expect(readMarkdownPreviewScrollOffset(changeKey)).toBe(175);
+    expect(readMarkdownPreviewScrollOffset(fileKey)).toBe(90);
+
+    // 关闭 changeTab 不影响同路径 fileTab 的预览状态与滚动位置
+    rerender(
+      <SessionWorkspaceTabs
+        activeTab="file"
+        changeTab={null}
+        fileTab={fileTab}
+        projectId={1}
+        sessionId={7}
+        workspacePath="/repo"
+        sessionAgentType="claude_code"
+        sessionContent={<div>Session content</div>}
+        toolTabs={[]}
+        onCloseTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onSelectTab={vi.fn()}
+      />,
+    );
+    expect(readMarkdownPreviewMode(changeKey)).toBe("source");
+    expect(readMarkdownPreviewScrollOffset(changeKey)).toBeNull();
+    expect(readMarkdownPreviewMode(fileKey)).toBe("preview");
+    expect(readMarkdownPreviewScrollOffset(fileKey)).toBe(90);
+  });
+
+  it("renders DiffViewer instead of stale markdown preview when an open worktree markdown diff becomes deleted while preview mode is cached", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      fileDiffTabs({
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        language: "markdown",
+        originalContent: "before-deleted-marker",
+        modifiedContent: "# Worktree Preview\n",
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    expect(
+      document.querySelector(".code-workspace__markdown-preview"),
+    ).not.toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Worktree Preview" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-diff-editor")).not.toBeInTheDocument();
+
+    const worktreeKey = sessionChangeDiffReadingPositionKey(
+      1,
+      7,
+      "docs/readme.md",
+      null,
+    );
+    expect(readMarkdownPreviewMode(worktreeKey)).toBe("preview");
+
+    rerender(
+      fileDiffTabs({
+        fileName: "readme.md",
+        filePath: "docs/readme.md",
+        kind: "deleted",
+        language: "markdown",
+        originalContent: "before-deleted-marker",
+        modifiedContent: "",
+      }),
+    );
+
+    expect(readMarkdownPreviewMode(worktreeKey)).toBe("preview");
+    expect(
+      document.querySelector(".code-workspace__markdown-preview"),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "Worktree Preview" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Deleted docs/readme.md")).toBeInTheDocument();
+    expect(screen.getByTestId("monaco-diff-editor")).toBeInTheDocument();
+    expect(screen.getByText("before-deleted-marker")).toBeInTheDocument();
   });
 });

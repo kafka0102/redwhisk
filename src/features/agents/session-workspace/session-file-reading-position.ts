@@ -25,6 +25,40 @@ export function sessionFileReadingPositionKey(
   });
 }
 
+/**
+ * 会话单文件变更 Diff 的阅读位置 / Markdown 预览身份：
+ * 项目 + session + commitHash（或 worktree）+ 文件路径。
+ */
+export function sessionChangeDiffReadingPositionKey(
+  projectId: number,
+  sessionId: number,
+  filePath: string,
+  commitHash?: string | null,
+): string {
+  return createEditorReadingPositionKey({
+    projectId,
+    sessionId: String(sessionId),
+    filePath: `change-diff:${commitHash ?? "worktree"}:${filePath}`,
+  });
+}
+
+/** 切换或关闭会话单文件变更 Diff 时清理该文件对应的 Markdown 预览状态。 */
+export function clearSessionChangeDiffMarkdownPreviewState(
+  projectId: number,
+  sessionId: number,
+  filePath: string,
+  commitHash?: string | null,
+): void {
+  clearMarkdownPreviewState(
+    sessionChangeDiffReadingPositionKey(
+      projectId,
+      sessionId,
+      filePath,
+      commitHash,
+    ),
+  );
+}
+
 /** 关闭会话文件 Tab 时清理该文件的阅读位置。 */
 export function clearSessionFileReadingPosition(
   projectId: number,

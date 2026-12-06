@@ -40,6 +40,10 @@ interface SessionSidePanelProps {
   isFileTreeLoading: boolean;
   isCommittedChangesExpanded: boolean;
   isUncommittedChangesExpanded: boolean;
+  expandedCommitHashes?: ReadonlySet<string>;
+  onToggleCommit?: (hash: string) => void;
+  fileTreeOpenFolders?: Record<string, boolean>;
+  onFileTreeOpenFoldersChange?: (openFolders: Record<string, boolean>) => void;
   isOpeningOriginalSession?: boolean;
   linkedIssue: LinkedSessionIssue | null;
   session: AgentSessionListItem | null;
@@ -88,6 +92,10 @@ export function SessionSidePanel({
   isFileTreeLoading,
   isCommittedChangesExpanded,
   isUncommittedChangesExpanded,
+  expandedCommitHashes,
+  onToggleCommit,
+  fileTreeOpenFolders,
+  onFileTreeOpenFoldersChange,
   isOpeningOriginalSession = false,
   linkedIssue,
   session,
@@ -195,6 +203,8 @@ export function SessionSidePanel({
             isLoading={isChangesLoading}
             isUncommittedExpanded={isUncommittedChangesExpanded}
             isCommittedExpanded={isCommittedChangesExpanded}
+            expandedCommitHashes={expandedCommitHashes}
+            onToggleCommit={onToggleCommit}
             onToggleUncommittedExpanded={onToggleUncommittedChangesExpanded}
             onToggleCommittedExpanded={onToggleCommittedChangesExpanded}
             onOpenChangedFile={onOpenChangedFile}
@@ -221,13 +231,16 @@ export function SessionSidePanel({
           />
         ) : (
           <SessionFileTreePanel
+            key={session?.sessionId ?? "none"}
             changedFileKinds={changedFileKinds}
             directoryKinds={directoryKinds}
             errorMessage={fileTreeErrorMessage}
             fileTree={fileTree}
+            initialOpenState={fileTreeOpenFolders}
             isLoading={isFileTreeLoading}
             onDirectoryOpen={onDirectoryOpen}
             onOpenFile={onOpenFile}
+            onOpenStateChange={onFileTreeOpenFoldersChange}
             workspacePath={workspacePath}
           />
         )}
