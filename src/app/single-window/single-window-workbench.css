@@ -223,12 +223,6 @@
   white-space: nowrap;
 }
 
-.sw-menu-item__meta {
-  font-size: 11px;
-  color: var(--color-text-subtle);
-  flex-shrink: 0;
-}
-
 .sw-popover-empty {
   padding: 10px 8px;
   font-size: 11.5px;

@@ -760,7 +760,6 @@ function buildScopePopover(names) {
   popover.innerHTML =
     '<button type="button" class="sw-menu-item is-active">' +
       '<span class="sw-menu-item__label">所有项目</span>' +
-      '<span class="sw-menu-item__meta">19 运行</span>' +
     '</button>' +
     '<div class="sw-popover-divider"></div>' +
     '<div class="sw-popover-list">' +

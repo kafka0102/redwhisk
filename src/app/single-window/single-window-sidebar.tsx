@@ -161,10 +161,6 @@ export function SingleWindowSidebar({
     ? null
     : (projectsById.get(projectScope) ?? null);
 
-  const globalRunningCount = useMemo(
-    () => countSessionsByStatusTab(allSessions, "all").running,
-    [allSessions],
-  );
   const statusCounts = useMemo(
     () => countSessionsByStatusTab(allSessions, projectScope),
     [allSessions, projectScope],
@@ -226,7 +222,6 @@ export function SingleWindowSidebar({
             projects={projects}
             projectScope={projectScope}
             currentProject={currentProject}
-            globalRunningCount={globalRunningCount}
             onSelectProjectScope={onSelectProjectScope}
             onRequestAddProject={onRequestAddProject}
           />

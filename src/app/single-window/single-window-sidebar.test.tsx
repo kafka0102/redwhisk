@@ -162,13 +162,23 @@ describe("SingleWindowSidebar", () => {
     ).toBeNull();
   });
 
-  it("All 下拉包含全局运行计数、项目色点、添加项目与底部实时搜索过滤及无匹配空态", async () => {
+  it("All 下拉首项仅显示“所有项目”（不含运行计数），包含项目色点、添加项目与底部实时搜索过滤及无匹配空态", async () => {
     const user = userEvent.setup();
     const { props } = renderSidebar();
 
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
 
-    expect(screen.getByText("1 运行")).toBeInTheDocument();
+    const popover = document.body.querySelector(".sw-popover");
+    expect(popover).not.toBeNull();
+    expect(
+      within(popover as HTMLElement).getByRole("button", {
+        name: /^所有项目$/,
+      }),
+    ).toHaveTextContent(/^所有项目$/);
+    expect(screen.queryByText("1 运行")).not.toBeInTheDocument();
+    expect(
+      (popover as HTMLElement).querySelector(".sw-menu-item__meta"),
+    ).toBeNull();
     const redwhiskOption = screen.getByRole("button", { name: "redwhisk" });
     const dot = redwhiskOption.querySelector(".sw-project-dot");
     expect(dot).toHaveStyle({
@@ -843,18 +853,28 @@ describe("SingleWindowSidebar", () => {
     const zhTrigger = screen.getByRole("button", { name: /^所有项目$/ });
     expect(zhTrigger).toHaveTextContent("所有项目");
     await user.click(zhTrigger);
+    const zhPopover = document.body.querySelector(".sw-popover");
+    expect(zhPopover).not.toBeNull();
     expect(
-      screen.getByRole("button", { name: /所有项目\s*1 运行/ }),
-    ).toBeInTheDocument();
+      within(zhPopover as HTMLElement).getByRole("button", {
+        name: /^所有项目$/,
+      }),
+    ).toHaveTextContent(/^所有项目$/);
+    expect(screen.queryByText("1 运行")).not.toBeInTheDocument();
     zhView.unmount();
 
     renderSidebar({}, "en");
     const enTrigger = screen.getByRole("button", { name: /^All projects$/ });
     expect(enTrigger).toHaveTextContent("All projects");
     await user.click(enTrigger);
+    const enPopover = document.body.querySelector(".sw-popover");
+    expect(enPopover).not.toBeNull();
     expect(
-      screen.getByRole("button", { name: /All projects\s*1 running/ }),
-    ).toBeInTheDocument();
+      within(enPopover as HTMLElement).getByRole("button", {
+        name: /^All projects$/,
+      }),
+    ).toHaveTextContent(/^All projects$/);
+    expect(screen.queryByText("1 running")).not.toBeInTheDocument();
   });
 
   it("超过 10 个项目时，ProjectScopePopover 渲染全部项目并可选中第 12 项，NewSessionTrigger 仅键盘导航时滚动高亮项（mouseEnter 不触发滚动）", async () => {

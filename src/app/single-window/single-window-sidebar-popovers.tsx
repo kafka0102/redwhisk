@@ -17,7 +17,6 @@ export interface ProjectScopePopoverProps {
   projects: ProjectSummary[];
   projectScope: SingleWindowProjectScope;
   currentProject: ProjectSummary | null;
-  globalRunningCount: number;
   onSelectProjectScope: (scope: SingleWindowProjectScope) => void;
   onRequestAddProject: () => void;
 }
@@ -26,7 +25,6 @@ export function ProjectScopePopover({
   projects,
   projectScope,
   currentProject,
-  globalRunningCount,
   onSelectProjectScope,
   onRequestAddProject,
 }: ProjectScopePopoverProps): ReactElement {
@@ -95,11 +93,6 @@ export function ProjectScopePopover({
         >
           <span className="sw-menu-item__label">
             {t("singleWindow.allProjects")}
-          </span>
-          <span className="sw-menu-item__meta">
-            {t("singleWindow.runningCountLabel", {
-              count: globalRunningCount,
-            })}
           </span>
         </button>
         <div className="sw-popover-divider" />
