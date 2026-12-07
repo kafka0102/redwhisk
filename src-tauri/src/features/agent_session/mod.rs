@@ -37,6 +37,10 @@ mod session_log_lookup;
 mod session_log_tail;
 pub mod session_monitor_commands;
 pub mod standalone_commands;
+mod standalone_complete;
+mod standalone_complete_archive;
+pub mod standalone_complete_commands;
+mod standalone_complete_git;
 mod standalone_delete;
 mod standalone_launch;
 mod standalone_prepare;
@@ -120,6 +124,20 @@ mod original_session_list_fields_tests;
 mod original_session_standalone_tests;
 #[cfg(test)]
 mod original_session_tests;
+#[cfg(test)]
+mod standalone_complete_branch_tests;
+#[cfg(test)]
+mod standalone_complete_dirty_tests;
+#[cfg(test)]
+mod standalone_complete_external_tests;
+#[cfg(test)]
+mod standalone_complete_path_tests;
+#[cfg(test)]
+mod standalone_complete_test_support;
+#[cfg(test)]
+mod standalone_complete_tests;
+#[cfg(test)]
+mod standalone_complete_worktree_tests;
 #[cfg(test)]
 mod standalone_resume_tests;
 #[cfg(test)]

@@ -685,6 +685,34 @@ impl<'connection> AgentSessionRepository<'connection> {
         Ok(changed > 0)
     }
 
+    pub fn mark_completed_in_transaction(
+        transaction: &Transaction<'_>,
+        session_id: i64,
+        completed_at: i64,
+        log_path: &str,
+        latest_output: Option<&str>,
+    ) -> rusqlite::Result<Option<AgentSessionRecord>> {
+        let changed = transaction.execute(
+            "UPDATE agent_sessions
+             SET status = 'closed',
+                 closed_at = COALESCE(closed_at, ?2),
+                 is_turn_running = 0,
+                 turn_started_at = NULL,
+                 turn_ended_at = NULL,
+                 log_path = ?3,
+                 latest_output = COALESCE(?4, latest_output),
+                 last_active_at = MAX(last_active_at + 1, ?2)
+             WHERE id = ?1 AND del = 0",
+            params![session_id, completed_at, log_path, latest_output],
+        )?;
+
+        if changed == 0 {
+            return Ok(None);
+        }
+
+        find_by_id_on_connection(transaction, session_id)
+    }
+
     pub fn mark_running_in_transaction(
         transaction: &Transaction<'_>,
         session_id: i64,

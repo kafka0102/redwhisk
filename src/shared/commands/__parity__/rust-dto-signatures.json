@@ -556,6 +556,35 @@
         "projectId": "required"
       }
     },
+    "CompleteStandaloneAgentSessionInput": {
+      "fields": {
+        "actualPath": "optional",
+        "branchName": "optional",
+        "continueAfterCommit": "optional",
+        "dirtyDecision": "optional",
+        "ignoreDirty": "optional",
+        "projectId": "required",
+        "sessionId": "required",
+        "worktreeCleanupDecision": "optional"
+      }
+    },
+    "CompleteStandaloneAgentSessionResult": {
+      "fields": {
+        "action": "required",
+        "actualPath": "required",
+        "archiveLogPath": "required",
+        "drifted": "required",
+        "headBefore": "required",
+        "ignoreDirty": "required",
+        "mergeBlockReason": "required",
+        "message": "required",
+        "sessionId": "required",
+        "targetBranch": "required",
+        "workspaceBranch": "required",
+        "workspacePath": "required",
+        "worktreeCleaned": "required"
+      }
+    },
     "CompletionAttemptRecord": {
       "fields": {
         "changedFilesJson": "required",
@@ -733,6 +762,21 @@
     "DetectAgentCommitCompletionResult": {
       "fields": {
         "issue": "required",
+        "message": "required",
+        "outcome": "required"
+      }
+    },
+    "DetectStandaloneAgentCommitCompletionInput": {
+      "fields": {
+        "actualPath": "optional",
+        "headBefore": "required",
+        "projectId": "required",
+        "sessionId": "required"
+      }
+    },
+    "DetectStandaloneAgentCommitCompletionResult": {
+      "fields": {
+        "head": "required",
         "message": "required",
         "outcome": "required"
       }
