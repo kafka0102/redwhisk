@@ -27,6 +27,7 @@ import {
 import {
   issuePageStateCache,
   noteIssueOpenRequest,
+  shouldApplyIssueCreateRequest,
   shouldApplyIssueOpenRequest,
   type CachedIssuePageState,
 } from "./issues-activity-cache";
@@ -62,6 +63,7 @@ export function readInitialIssuePageState(input: {
   projectId: number;
   requestedIssue: IssueOpenRequest | number | null;
   legacyRequestedIssueId: number | null;
+  createRequestToken?: number | null;
 }): InitialIssuePageState {
   const cached = issuePageStateCache.get(input.projectId) ?? null;
   const requestedIssueId =
@@ -77,8 +79,14 @@ export function readInitialIssuePageState(input: {
     openRequestToken,
     hasRequestedIssue,
   );
+  const applyCreateRequest =
+    !applyOpenRequest &&
+    shouldApplyIssueCreateRequest(
+      input.projectId,
+      input.createRequestToken ?? null,
+    );
   const openDetailImmediately = applyOpenRequest && openIntent !== "run";
-  const restore = applyOpenRequest ? null : cached;
+  const restore = applyOpenRequest || applyCreateRequest ? null : cached;
 
   return {
     applyOpenRequest,
@@ -92,15 +100,27 @@ export function readInitialIssuePageState(input: {
         : [],
     selectedIssueId: applyOpenRequest
       ? requestedIssueId
-      : (restore?.selectedIssueId ?? null),
-    dialogMode: openDetailImmediately ? "edit" : (restore?.dialogMode ?? null),
-    form: applyOpenRequest ? EMPTY_FORM : (restore?.form ?? EMPTY_FORM),
-    isReadOnlyEditRequested: applyOpenRequest
-      ? false
-      : (restore?.isReadOnlyEditRequested ?? false),
+      : applyCreateRequest
+        ? null
+        : (restore?.selectedIssueId ?? null),
+    dialogMode: openDetailImmediately
+      ? "edit"
+      : applyCreateRequest
+        ? "create"
+        : (restore?.dialogMode ?? null),
+    form:
+      applyOpenRequest || applyCreateRequest
+        ? EMPTY_FORM
+        : (restore?.form ?? EMPTY_FORM),
+    isReadOnlyEditRequested:
+      applyOpenRequest || applyCreateRequest
+        ? false
+        : (restore?.isReadOnlyEditRequested ?? false),
     previousSelectedIssueId: applyOpenRequest
       ? null
-      : (restore?.previousSelectedIssueId ?? null),
+      : applyCreateRequest
+        ? (cached?.selectedIssueId ?? null)
+        : (restore?.previousSelectedIssueId ?? null),
   };
 }
 

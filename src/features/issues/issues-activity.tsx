@@ -59,7 +59,11 @@ import { IssueRunDialog } from "./issue-run/issue-run-dialog";
 import { LoadingDialog } from "@/components/ui/loading-dialog";
 import { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
-import { issuePageStateCache } from "./issues-activity-cache";
+import {
+  issuePageStateCache,
+  markIssueCreateRequestApplied,
+  shouldApplyIssueCreateRequest,
+} from "./issues-activity-cache";
 import { useI18n } from "../../shared/i18n/i18n";
 import { type IssueOpenRequest } from "./issue-open-request";
 import { useIssueBoardData } from "./use-issue-board-data";
@@ -82,6 +86,7 @@ interface IssuesActivityProps {
   createRequestToken?: number | null;
   worktreeSetupCommand?: string;
   issuesReturnSignal?: number;
+  onReturnSignalExit?: () => void;
 }
 
 export function IssuesActivity({
@@ -95,12 +100,14 @@ export function IssuesActivity({
   createRequestToken = null,
   worktreeSetupCommand = "",
   issuesReturnSignal = 0,
+  onReturnSignalExit,
 }: IssuesActivityProps) {
   const { locale, messages, t } = useI18n();
   const initialPageState = readInitialIssuePageState({
     projectId,
     requestedIssue,
     legacyRequestedIssueId,
+    createRequestToken,
   });
   const { hasRequestedIssue, openIntent, openRequestToken, requestedIssueId } =
     initialPageState;
@@ -150,7 +157,13 @@ export function IssuesActivity({
   } = useIssueLabelCatalog(projectId, activeProjectIdRef, t);
   const reloadMirroredIssues = useCallback(
     (sourceFilter: IssueSourceFilter) =>
-      reloadIssueBoard(projectId, sourceFilter, setIssues, setLaneTotals),
+      reloadIssueBoard(
+        projectId,
+        sourceFilter,
+        setIssues,
+        setLaneTotals,
+        activeProjectIdRef,
+      ),
     [projectId],
   );
   const {
@@ -289,6 +302,7 @@ export function IssuesActivity({
     openIssueDialog,
     editSelectedIssue,
     closeDialog,
+    exitDialogToRoot,
     handleCancelEditable,
     handleBackFromReadOnlyIssue,
     restoreDialogTriggerFocus,
@@ -362,7 +376,6 @@ export function IssuesActivity({
     t,
   });
 
-  const lastConsumedCreateTokenRef = useRef<number | null>(null);
   const openCreateForTokenRef = useRef({
     projectId,
     selectedIssueId,
@@ -377,13 +390,13 @@ export function IssuesActivity({
   });
 
   useEffect(() => {
-    if (createRequestToken == null) {
+    if (
+      createRequestToken == null ||
+      !shouldApplyIssueCreateRequest(projectId, createRequestToken)
+    ) {
       return;
     }
-    if (lastConsumedCreateTokenRef.current === createRequestToken) {
-      return;
-    }
-    lastConsumedCreateTokenRef.current = createRequestToken;
+    markIssueCreateRequestApplied(projectId, createRequestToken);
     const current = openCreateForTokenRef.current;
     // 同步预写入缓存，防止首屏异步 listIssues 结束时把新建态刷回看板。
     issuePageStateCache.set(current.projectId, {
@@ -395,7 +408,7 @@ export function IssuesActivity({
       issueSnapshot: null,
     });
     current.openCreateDialog(null);
-  }, [createRequestToken]);
+  }, [createRequestToken, projectId]);
 
   const hasLinkedSession = selectedIssue?.linkedSessionId != null;
   const canOpenLinkedSession =
@@ -425,10 +438,17 @@ export function IssuesActivity({
     }
     previousReturnSignalRef.current = issuesReturnSignal;
 
-    if (!dialogMode || isSaving) {
+    if (isSaving) {
       return;
     }
-    if (isEditablePageOpen && isFormDirty()) {
+    if (dialogMode && isEditablePageOpen && isFormDirty()) {
+      return;
+    }
+    if (onReturnSignalExit) {
+      exitDialogToRoot(onReturnSignalExit);
+      return;
+    }
+    if (!dialogMode) {
       return;
     }
     // 活动栏返回信号是外部输入：按当前详情态做一次性返回，effect 仅依赖信号值，不会触发级联渲染。

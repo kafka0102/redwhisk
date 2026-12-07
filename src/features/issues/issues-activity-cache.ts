@@ -23,6 +23,7 @@ export const issuePageStateCache = new Map<number, CachedIssuePageState>();
 
 const seenIssueOpenRequestByProject = new Map<number, SeenIssueOpenRequest>();
 const appliedIssueOpenRequestTokenByProject = new Map<number, number>();
+const appliedIssueCreateTokenByProject = new Map<number, number>();
 
 export function noteIssueOpenRequest(
   projectId: number,
@@ -57,8 +58,31 @@ export function markIssueOpenRequestApplied(
   appliedIssueOpenRequestTokenByProject.set(projectId, token);
 }
 
+export function shouldApplyIssueCreateRequest(
+  projectId: number,
+  token: number | null,
+): boolean {
+  if (token == null) {
+    return false;
+  }
+
+  return appliedIssueCreateTokenByProject.get(projectId) !== token;
+}
+
+export function markIssueCreateRequestApplied(
+  projectId: number,
+  token: number,
+): void {
+  appliedIssueCreateTokenByProject.set(projectId, token);
+}
+
+export function clearIssuePageStateCache(projectId: number): void {
+  issuePageStateCache.delete(projectId);
+}
+
 export function resetIssuePageStateCacheForTests() {
   issuePageStateCache.clear();
   seenIssueOpenRequestByProject.clear();
   appliedIssueOpenRequestTokenByProject.clear();
+  appliedIssueCreateTokenByProject.clear();
 }
