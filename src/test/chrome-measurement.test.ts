@@ -11,8 +11,11 @@ import type { SpawnSyncReturns } from "node:child_process";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   chromeBinary,
+  DEFAULT_CHROME_MEASUREMENT_TIMEOUT_MS,
   isTransientChromeCodeSignCloneError,
+  isTransientChromeTimeoutError,
   runChromeMeasurement,
 } from "./chrome-measurement";
 
@@ -63,17 +66,33 @@ describe("chrome-measurement", () => {
 
   it("正常返回 JSON 结果、透传 windowSize/extraArgs 与可选省略分支，并在结束后清理临时目录", () => {
     let capturedHtmlPath = "";
-    const spawnWithArgs = vi.fn((_cmd: string, args: readonly string[]) => {
-      capturedHtmlPath = args[args.length - 1] ?? "";
-      expect(args).toContain("--headless");
-      expect(args).toContain("--disable-gpu");
-      expect(args).toContain("--force-device-scale-factor=1");
-      expect(args).toContain("--window-size=800,900");
-      expect(readFileSync(capturedHtmlPath, "utf8")).toBe("<p>ok</p>");
-      return makeSpawnResult({
-        stdout: '<html><body><pre id="out">{"width":42}</pre></body></html>',
-      });
-    });
+    const spawnWithArgs = vi.fn(
+      (
+        _cmd: string,
+        args: readonly string[],
+        options: { timeout?: number },
+      ) => {
+        capturedHtmlPath = args[args.length - 1] ?? "";
+        expect(args).toContain("--headless");
+        expect(args).toContain("--disable-gpu");
+        expect(args).toContain("--no-first-run");
+        expect(args).toContain("--no-default-browser-check");
+        expect(args).toContain("--disable-extensions");
+        expect(args).toContain("--disable-background-networking");
+        const profileArg = args.find((arg) =>
+          arg.startsWith("--user-data-dir="),
+        );
+        expect(profileArg).toBeDefined();
+        expect(profileArg).toMatch(/chrome-profile-0$/);
+        expect(args).toContain("--force-device-scale-factor=1");
+        expect(args).toContain("--window-size=800,900");
+        expect(options.timeout).toBe(45_000);
+        expect(readFileSync(capturedHtmlPath, "utf8")).toBe("<p>ok</p>");
+        return makeSpawnResult({
+          stdout: '<html><body><pre id="out">{"width":42}</pre></body></html>',
+        });
+      },
+    );
 
     const data = runChromeMeasurement<{ width: number }>({
       html: "<p>ok</p>",
@@ -81,6 +100,7 @@ describe("chrome-measurement", () => {
       fileName: "probe.html",
       windowSize: "800,900",
       extraArgs: ["--force-device-scale-factor=1"],
+      timeoutMs: 45_000,
       label: "sample",
       spawn: spawnWithArgs as never,
       resolveBinary: () => "/mock/chrome",
@@ -89,14 +109,24 @@ describe("chrome-measurement", () => {
     expect(spawnWithArgs).toHaveBeenCalledTimes(1);
     expect(() => readFileSync(capturedHtmlPath, "utf8")).toThrow();
 
-    // 省略可选 windowSize / extraArgs / label / fileName 分支
-    const spawnMinimal = vi.fn((_cmd: string, args: readonly string[]) => {
-      expect(args.some((arg) => arg.startsWith("--window-size="))).toBe(false);
-      expect(args[args.length - 1]?.endsWith("measure.html")).toBe(true);
-      return makeSpawnResult({
-        stdout: '<pre id="out">{"ok":true}</pre>',
-      });
-    });
+    // 省略可选 windowSize / extraArgs / timeoutMs / label / fileName 分支
+    const spawnMinimal = vi.fn(
+      (
+        _cmd: string,
+        args: readonly string[],
+        options: { timeout?: number },
+      ) => {
+        expect(args.some((arg) => arg.startsWith("--window-size="))).toBe(
+          false,
+        );
+        expect(options.timeout).toBe(DEFAULT_CHROME_MEASUREMENT_TIMEOUT_MS);
+        expect(DEFAULT_CHROME_MEASUREMENT_TIMEOUT_MS).toBe(30_000);
+        expect(args[args.length - 1]?.endsWith("measure.html")).toBe(true);
+        return makeSpawnResult({
+          stdout: '<pre id="out">{"ok":true}</pre>',
+        });
+      },
+    );
     expect(
       runChromeMeasurement<{ ok: boolean }>({
         html: "<p>minimal</p>",
@@ -105,6 +135,100 @@ describe("chrome-measurement", () => {
         resolveBinary: () => "/mock/chrome",
       }),
     ).toEqual({ ok: true });
+  });
+
+  it("识别 ETIMEDOUT 瞬态超时错误，覆盖 code 与 message 隔离反例", () => {
+    expect(
+      isTransientChromeTimeoutError(
+        Object.assign(new Error("spawn timed out"), { code: "ETIMEDOUT" }),
+      ),
+    ).toBe(true);
+    expect(
+      isTransientChromeTimeoutError(new Error("spawnSync Chrome ETIMEDOUT")),
+    ).toBe(true);
+    expect(
+      isTransientChromeTimeoutError(
+        Object.assign(new Error("binary missing"), { code: "ENOENT" }),
+      ),
+    ).toBe(false);
+  });
+
+  it("遇到 ETIMEDOUT 时默认重试 1 次并切换隔离 profile 目录，耗尽或非超时错误直接失败", () => {
+    const timeoutErr = Object.assign(new Error("spawnSync Chrome ETIMEDOUT"), {
+      code: "ETIMEDOUT",
+    });
+    const retryProfiles: (string | undefined)[] = [];
+    const retryThenSuccess = vi
+      .fn()
+      .mockImplementationOnce((_cmd: string, args: readonly string[]) => {
+        retryProfiles.push(
+          args.find((arg) => arg.startsWith("--user-data-dir=")),
+        );
+        return makeSpawnResult({ error: timeoutErr });
+      })
+      .mockImplementationOnce((_cmd: string, args: readonly string[]) => {
+        retryProfiles.push(
+          args.find((arg) => arg.startsWith("--user-data-dir=")),
+        );
+        return makeSpawnResult({
+          stdout: '<pre id="out">{"retried":true}</pre>',
+        });
+      });
+
+    expect(
+      runChromeMeasurement<{ retried: boolean }>({
+        html: "<p>timeout-retry</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        spawn: retryThenSuccess as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toEqual({ retried: true });
+    expect(retryThenSuccess).toHaveBeenCalledTimes(2);
+    expect(retryProfiles[0]).toMatch(/chrome-profile-0$/);
+    expect(retryProfiles[1]).toMatch(/chrome-profile-1$/);
+
+    // 显式 maxTimeoutRetries=0 不重试
+    const noRetrySpawn = vi.fn(() => makeSpawnResult({ error: timeoutErr }));
+    expect(() =>
+      runChromeMeasurement({
+        html: "<p>no-retry</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        maxTimeoutRetries: 0,
+        spawn: noRetrySpawn as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toThrow(/measurement failed:[\s\S]*ETIMEDOUT/);
+    expect(noRetrySpawn).toHaveBeenCalledTimes(1);
+
+    // 默认重试次数耗尽仍报错
+    const exhaustedTimeoutSpawn = vi.fn(() =>
+      makeSpawnResult({ error: timeoutErr }),
+    );
+    expect(() =>
+      runChromeMeasurement({
+        html: "<p>timeout-exhausted</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        spawn: exhaustedTimeoutSpawn as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toThrow(/measurement failed:[\s\S]*ETIMEDOUT/);
+    expect(exhaustedTimeoutSpawn).toHaveBeenCalledTimes(2);
+
+    // 非超时 spawn error（ENOENT）不重试直接失败
+    const enoentSpawn = vi.fn(() =>
+      makeSpawnResult({
+        error: Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" }),
+      }),
+    );
+    expect(() =>
+      runChromeMeasurement({
+        html: "<p>enoent</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        spawn: enoentSpawn as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toThrow(/measurement failed: spawn ENOENT/);
+    expect(enoentSpawn).toHaveBeenCalledTimes(1);
   });
 
   it("遇到 code_sign_clone 瞬态退出时自动重试 1 次并在成功后返回", () => {
@@ -211,12 +335,19 @@ describe("chrome-measurement", () => {
       "utf8",
     );
     expect(browserConfig).toMatch(/fileParallelism:\s*false/);
+    const timeoutMatch = browserConfig.match(/testTimeout:\s*([\d_]+)/);
+    expect(timeoutMatch).not.toBeNull();
+    expect(Number(timeoutMatch?.[1]?.replace(/_/g, ""))).toBe(
+      CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+    );
 
     const files = listBrowserTestFiles(resolve(process.cwd(), "src"));
     expect(files).toHaveLength(7);
     for (const filePath of files) {
       const source = readFileSync(filePath, "utf8");
       expect(source, filePath).toContain("runChromeMeasurement");
+      expect(source, filePath).toContain("CHROME_MEASUREMENT_TEST_TIMEOUT_MS");
+      expect(source, filePath).not.toMatch(/20_000/);
       expect(source, filePath).not.toMatch(/\bspawnSync\b/);
       expect(source, filePath).not.toMatch(/function\s+chromeBinary\b/);
     }

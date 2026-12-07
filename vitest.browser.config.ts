@@ -8,6 +8,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       fileParallelism: false,
+      testTimeout: 70_000,
       include: ["src/**/*.browser.test.tsx"],
     },
   }),

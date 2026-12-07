@@ -4,9 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
-import { runChromeMeasurement } from "../../test/chrome-measurement";
+import {
+  CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  runChromeMeasurement,
+} from "../../test/chrome-measurement";
 
-const MEASUREMENT_TIMEOUT_MS = 20_000;
 const TRANSPARENT_PNG_DATA_URI =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
@@ -204,7 +206,6 @@ function runLayoutChromeMeasurement<T>(html: string): T {
     tempPrefix: "redwhisk-sw-layout-",
     fileName: "layout.html",
     windowSize: "1200,780",
-    timeoutMs: MEASUREMENT_TIMEOUT_MS,
     label: "single-window layout",
   });
 }
@@ -931,7 +932,6 @@ document.getElementById("out").textContent = JSON.stringify({
     tempPrefix: "redwhisk-sw-popover-",
     fileName: "popover.html",
     windowSize: "1200,780",
-    timeoutMs: MEASUREMENT_TIMEOUT_MS,
     label: "popover",
   });
 }
@@ -1090,7 +1090,7 @@ describe("single-window browser layout geometry", () => {
         measured.fullscreenExpanded.narrowCollapseBtnRight,
       ).toBeLessThanOrEqual(measured.fullscreenExpanded.narrowSidebarRight - 8);
     },
-    MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 
   it(
@@ -1119,7 +1119,7 @@ describe("single-window browser layout geometry", () => {
         );
       }
     },
-    MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 
   it(
@@ -1195,6 +1195,6 @@ describe("single-window browser layout geometry", () => {
       expect(measured.prBadgeMaxWidth).toBe("96px");
       expect(measured.prBadgeWidth).toBeLessThanOrEqual(96.5);
     },
-    MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 });

@@ -3,9 +3,10 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
-import { runChromeMeasurement } from "../../test/chrome-measurement";
-
-const CHROME_MEASUREMENT_TIMEOUT_MS = 20_000;
+import {
+  CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  runChromeMeasurement,
+} from "../../test/chrome-measurement";
 
 interface ElementStyleMeasurement {
   backgroundColor: string;
@@ -103,7 +104,6 @@ document.getElementById("out").textContent = JSON.stringify({
     tempPrefix: "redwhisk-rte-theme-",
     fileName: "probe.html",
     windowSize: "1200,800",
-    timeoutMs: CHROME_MEASUREMENT_TIMEOUT_MS,
     label: "rich text editor theme",
   });
 }
@@ -131,7 +131,7 @@ describe("RichTextEditor 在两种样式加载顺序下的主题覆盖", () => {
         expect(probe.h1.fontSize).toBe("18px");
         expect(probe.h2.fontSize).toBe("15px");
       },
-      CHROME_MEASUREMENT_TIMEOUT_MS,
+      CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
     );
 
     it(
@@ -151,7 +151,7 @@ describe("RichTextEditor 在两种样式加载顺序下的主题覆盖", () => {
         expect(probe.h1.fontSize).toBe("18px");
         expect(probe.h2.fontSize).toBe("15px");
       },
-      CHROME_MEASUREMENT_TIMEOUT_MS,
+      CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
     );
   }
 });
