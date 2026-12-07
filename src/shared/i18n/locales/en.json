@@ -1830,7 +1830,8 @@
     "quickJumpTitle": "Quick jump",
     "quickJumpEmpty": "No projects",
     "quickJumpProjectListAriaLabel": "Quick jump project list",
-    "quickJumpActionAriaLabel": "{{projectName}} · {{tab}}"
+    "quickJumpActionAriaLabel": "{{projectName}} · {{tab}}",
+    "hiddenInAllBadge": "Hidden in All"
   },
   "terminalsWorkspace": {
     "projectTerminalsSection": "Project terminals",

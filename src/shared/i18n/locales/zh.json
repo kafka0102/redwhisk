@@ -1830,7 +1830,8 @@
     "quickJumpTitle": "快速跳转",
     "quickJumpEmpty": "暂无项目",
     "quickJumpProjectListAriaLabel": "快速跳转项目列表",
-    "quickJumpActionAriaLabel": "{{projectName}} · {{tab}}"
+    "quickJumpActionAriaLabel": "{{projectName}} · {{tab}}",
+    "hiddenInAllBadge": "全局隐藏"
   },
   "terminalsWorkspace": {
     "projectTerminalsSection": "项目终端",

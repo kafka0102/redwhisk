@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +10,7 @@ import {
   type ChangeRequestListResponse,
 } from "../../features/issues/change-request-commands";
 import { getProjectIssueSourceSettings } from "../../features/settings/issue-source-commands";
+import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
@@ -19,8 +20,28 @@ import {
 import { toSingleWindowProjectSummary } from "./single-window-types";
 import { SingleWindowPrsView } from "./single-window-prs-view";
 
+const tauriEventMocks = vi.hoisted(() => ({
+  listeners: [] as Array<{
+    eventName: string;
+    callback: (event: { payload: unknown }) => void;
+  }>,
+  unlisten: vi.fn(),
+}));
+
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async () => vi.fn()),
+  listen: vi.fn(
+    (eventName: string, callback: (event: { payload: unknown }) => void) => {
+      const entry = { eventName, callback };
+      tauriEventMocks.listeners.push(entry);
+      return Promise.resolve(() => {
+        tauriEventMocks.unlisten();
+        const index = tauriEventMocks.listeners.indexOf(entry);
+        if (index >= 0) {
+          tauriEventMocks.listeners.splice(index, 1);
+        }
+      });
+    },
+  ),
 }));
 
 vi.mock("../../features/issues/change-request-commands", () => ({
@@ -142,6 +163,8 @@ function renderView(
 
 describe("SingleWindowPrsView", () => {
   beforeEach(() => {
+    tauriEventMocks.listeners.length = 0;
+    tauriEventMocks.unlisten.mockReset();
     listMock.mockReset().mockResolvedValue(makeAggregatedResponse());
     syncMock.mockReset().mockResolvedValue({
       outcome: "synced",
@@ -357,5 +380,129 @@ describe("SingleWindowPrsView", () => {
     );
     expect(header).not.toBeNull();
     expect(header).toHaveAttribute("data-tauri-drag-region");
+  });
+
+  it("All 态过滤 hiddenInAll 项目的 sync 目标，全隐藏时仍展示空态而非添加引导；收到 project-list-changed 时重载且卸载清理", async () => {
+    const user = userEvent.setup();
+    const projectsWithHidden = [
+      toSingleWindowProjectSummary({
+        ...makeSingleWindowProjectItem(1, "alpha"),
+        hiddenInAll: false,
+      }),
+      toSingleWindowProjectSummary({
+        ...makeSingleWindowProjectItem(2, "beta-hidden"),
+        hiddenInAll: true,
+      }),
+    ];
+
+    const { unmount } = renderView({
+      projects: projectsWithHidden,
+      projectScope: "all",
+    });
+
+    await waitFor(() => {
+      expect(listMock).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(screen.getByRole("button", { name: "刷新" }));
+    await waitFor(() => {
+      expect(syncMock).toHaveBeenCalledTimes(1);
+      expect(syncMock).toHaveBeenCalledWith(1);
+      expect(listMock).toHaveBeenCalledTimes(2);
+    });
+
+    // 收到 project-list-changed 触发重新加载
+    await act(async () => {
+      for (const listener of tauriEventMocks.listeners) {
+        if (listener.eventName === PROJECT_LIST_CHANGED_EVENT) {
+          listener.callback({
+            payload: { projectId: 2, reason: "global_visibility_changed" },
+          });
+        }
+      }
+    });
+    await waitFor(() => {
+      expect(listMock).toHaveBeenCalledTimes(3);
+    });
+
+    unmount();
+    expect(tauriEventMocks.unlisten).toHaveBeenCalled();
+
+    // 全部项目均全局隐藏时（projects.length > 0），不退回项目引导且不触发任何项目同步
+    listMock.mockClear();
+    listMock.mockResolvedValueOnce(makeEmptyChangeRequestListResponse());
+    syncMock.mockClear();
+    const allHidden = projectsWithHidden.map((project) => ({
+      ...project,
+      hiddenInAll: true,
+    }));
+    renderView({ projects: allHidden, projectScope: "all" });
+
+    expect(
+      screen.queryByRole("region", { name: "选择一个项目以继续" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Pull Requests" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(listMock).toHaveBeenCalledTimes(1);
+    });
+    await user.click(screen.getByRole("button", { name: "刷新" }));
+    expect(syncMock).not.toHaveBeenCalled();
+  });
+
+  it("隔离边界：切入隐藏单项目正常加载同步；单项目与无项目时不因 project-list-changed 触发重载", async () => {
+    const user = userEvent.setup();
+    const hiddenProjects = [
+      toSingleWindowProjectSummary({
+        ...makeSingleWindowProjectItem(2, "beta-hidden"),
+        hiddenInAll: true,
+      }),
+    ];
+
+    // 1) 单项目（即使 hiddenInAll=true）正常请求与同步，且不响应 PROJECT_LIST_CHANGED_EVENT 重载
+    const singleView = renderView({
+      projects: hiddenProjects,
+      projectScope: 2,
+    });
+    await waitFor(() => {
+      expect(getSettingsMock).toHaveBeenCalledWith(2);
+      expect(listMock).toHaveBeenCalledWith({
+        projectId: 2,
+        filter: "open",
+      });
+    });
+
+    await user.click(screen.getByRole("button", { name: "刷新" }));
+    await waitFor(() => {
+      expect(syncMock).toHaveBeenCalledWith(2);
+    });
+
+    const listCallsBeforeEvent = listMock.mock.calls.length;
+    await act(async () => {
+      for (const listener of tauriEventMocks.listeners) {
+        if (listener.eventName === PROJECT_LIST_CHANGED_EVENT) {
+          listener.callback({
+            payload: { projectId: 2, reason: "global_visibility_changed" },
+          });
+        }
+      }
+    });
+    expect(listMock).toHaveBeenCalledTimes(listCallsBeforeEvent);
+    singleView.unmount();
+
+    // 2) All 态但 projects 为空时，不订阅且不因 PROJECT_LIST_CHANGED_EVENT 触发重载
+    listMock.mockClear();
+    renderView({ projects: [], projectScope: "all" });
+    await act(async () => {
+      for (const listener of tauriEventMocks.listeners) {
+        if (listener.eventName === PROJECT_LIST_CHANGED_EVENT) {
+          listener.callback({
+            payload: { projectId: 1, reason: "created" },
+          });
+        }
+      }
+    });
+    expect(listMock).not.toHaveBeenCalled();
   });
 });

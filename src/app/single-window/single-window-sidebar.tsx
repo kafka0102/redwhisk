@@ -156,22 +156,39 @@ export function SingleWindowSidebar({
     return map;
   }, [projects]);
 
+  const hiddenProjectIds = useMemo(() => {
+    const set = new Set<number>();
+    for (const project of projects) {
+      if (project.hiddenInAll) {
+        set.add(project.id);
+      }
+    }
+    return set;
+  }, [projects]);
+
   const isAllScope = projectScope === "all";
   const currentProject = isAllScope
     ? null
     : (projectsById.get(projectScope) ?? null);
 
   const globalRunningCount = useMemo(
-    () => countSessionsByStatusTab(allSessions, "all").running,
-    [allSessions],
+    () =>
+      countSessionsByStatusTab(allSessions, "all", hiddenProjectIds).running,
+    [allSessions, hiddenProjectIds],
   );
   const statusCounts = useMemo(
-    () => countSessionsByStatusTab(allSessions, projectScope),
-    [allSessions, projectScope],
+    () => countSessionsByStatusTab(allSessions, projectScope, hiddenProjectIds),
+    [allSessions, hiddenProjectIds, projectScope],
   );
   const visibleSessions = useMemo(
-    () => filterSessionsForTab(allSessions, projectScope, statusTab),
-    [allSessions, projectScope, statusTab],
+    () =>
+      filterSessionsForTab(
+        allSessions,
+        projectScope,
+        statusTab,
+        hiddenProjectIds,
+      ),
+    [allSessions, hiddenProjectIds, projectScope, statusTab],
   );
 
   function handleSplitterKeyDown(event: KeyboardEvent<HTMLDivElement>) {

@@ -32,6 +32,7 @@ import {
 } from "../../features/settings/settings-commands";
 import { ensureProjectTerminals } from "../../features/terminals/project-terminal-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
@@ -701,6 +702,17 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
 
     await waitFor(() => {
       expect(listIssues).toHaveBeenCalledTimes(3);
+    });
+
+    await act(async () => {
+      emitTauriEvent(PROJECT_LIST_CHANGED_EVENT, {
+        projectId: 2,
+        reason: "global_visibility_changed",
+      });
+    });
+
+    await waitFor(() => {
+      expect(listIssues).toHaveBeenCalledTimes(4);
     });
 
     unmount();

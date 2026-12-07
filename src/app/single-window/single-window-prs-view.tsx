@@ -9,8 +9,13 @@ import {
   getProjectIssueSourceSettings,
   type ProjectIssueSourceSettings,
 } from "../../features/settings/issue-source-commands";
+import {
+  PROJECT_LIST_CHANGED_EVENT,
+  type ProjectListChangedEvent,
+} from "../../shared/commands/project-management-commands";
 import { useI18n } from "../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
+import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import type { ProjectSummary } from "../app";
 import { SingleWindowProjectGuide } from "./single-window-project-guide";
 import type { SingleWindowProjectScope } from "./single-window-types";
@@ -88,9 +93,14 @@ export function SingleWindowPrsView({
     return map;
   }, [projects]);
 
-  const projectIds = useMemo(
-    () => projects.map((project) => project.id),
+  const visibleAllProjects = useMemo(
+    () => projects.filter((project) => !project.hiddenInAll),
     [projects],
+  );
+
+  const projectIds = useMemo(
+    () => visibleAllProjects.map((project) => project.id),
+    [visibleAllProjects],
   );
 
   const matchedSettings =
@@ -113,6 +123,20 @@ export function SingleWindowPrsView({
     projectIds: isAllScope ? projectIds : undefined,
     sourceMode: effectiveSourceMode,
   });
+
+  const reloadChangeRequests = changeRequestData.reload;
+
+  useEffect(() => {
+    if (!isAllScope || projects.length === 0) {
+      return;
+    }
+    return subscribeTauriEvent<ProjectListChangedEvent>(
+      PROJECT_LIST_CHANGED_EVENT,
+      () => {
+        void reloadChangeRequests().catch(() => undefined);
+      },
+    );
+  }, [isAllScope, projects.length, reloadChangeRequests]);
 
   if (projects.length === 0) {
     return (

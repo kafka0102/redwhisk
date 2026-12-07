@@ -214,4 +214,103 @@ describe("single-window-session-grouping", () => {
       ),
     ).toBe("completed");
   });
+
+  it("按 hiddenProjectIds 仅在 all 视角排除隐藏项目，省略、空集与单项目穿透均不排除", () => {
+    const sessions = [
+      makeAgentSession({
+        sessionId: 11,
+        projectId: 10,
+        issueId: 101,
+        issueStatus: "running",
+        status: "running",
+      }),
+      makeAgentSession({
+        sessionId: 12,
+        projectId: 20,
+        issueId: 201,
+        issueStatus: "review",
+        status: "running",
+      }),
+      makeAgentSession({
+        sessionId: 13,
+        projectId: 20,
+        issueId: 202,
+        issueStatus: "completed",
+        status: "closed",
+      }),
+    ];
+    const hiddenProjectIds = new Set<number>([20]);
+
+    // 省略 hiddenProjectIds 默认不隐藏
+    expect(
+      filterSessionsByProjectScope(sessions, "all").map((s) => s.sessionId),
+    ).toEqual([11, 12, 13]);
+    expect(countSessionsByStatusTab(sessions, "all")).toEqual({
+      running: 1,
+      review: 1,
+      completed: 1,
+    });
+    expect(
+      filterSessionsForTab(sessions, "all", "review").map((s) => s.sessionId),
+    ).toEqual([12]);
+
+    // 传入空 Set 不隐藏
+    const emptyHidden = new Set<number>();
+    expect(
+      filterSessionsByProjectScope(sessions, "all", emptyHidden).map(
+        (s) => s.sessionId,
+      ),
+    ).toEqual([11, 12, 13]);
+    expect(countSessionsByStatusTab(sessions, "all", emptyHidden)).toEqual({
+      running: 1,
+      review: 1,
+      completed: 1,
+    });
+    expect(
+      filterSessionsForTab(sessions, "all", "completed", emptyHidden).map(
+        (s) => s.sessionId,
+      ),
+    ).toEqual([13]);
+
+    // "all" 视角排除 hiddenProjectIds 对应项目
+    expect(
+      filterSessionsByProjectScope(sessions, "all", hiddenProjectIds).map(
+        (s) => s.sessionId,
+      ),
+    ).toEqual([11]);
+    expect(countSessionsByStatusTab(sessions, "all", hiddenProjectIds)).toEqual(
+      {
+        running: 1,
+        review: 0,
+        completed: 0,
+      },
+    );
+    expect(
+      filterSessionsForTab(sessions, "all", "review", hiddenProjectIds).map(
+        (s) => s.sessionId,
+      ),
+    ).toEqual([]);
+    expect(
+      filterSessionsForTab(sessions, "all", "running", hiddenProjectIds).map(
+        (s) => s.sessionId,
+      ),
+    ).toEqual([11]);
+
+    // 单项目 scope === hiddenProjectId 时绝不排除
+    expect(
+      filterSessionsByProjectScope(sessions, 20, hiddenProjectIds).map(
+        (s) => s.sessionId,
+      ),
+    ).toEqual([12, 13]);
+    expect(countSessionsByStatusTab(sessions, 20, hiddenProjectIds)).toEqual({
+      running: 0,
+      review: 1,
+      completed: 1,
+    });
+    expect(
+      filterSessionsForTab(sessions, 20, "review", hiddenProjectIds).map(
+        (s) => s.sessionId,
+      ),
+    ).toEqual([12]);
+  });
 });

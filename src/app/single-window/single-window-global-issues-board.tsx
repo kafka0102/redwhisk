@@ -34,6 +34,10 @@ import type { IssueOpenRequest } from "../../features/issues/issue-open-request"
 import { IssueSurfaceHeader } from "../../features/issues/issue-surface-header";
 import { IssuesKanban } from "../../features/issues/issues-kanban";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
+import {
+  PROJECT_LIST_CHANGED_EVENT,
+  type ProjectListChangedEvent,
+} from "../../shared/commands/project-management-commands";
 import { useI18n } from "../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
@@ -159,6 +163,12 @@ export function SingleWindowGlobalIssuesBoard({
         scheduleReload();
       },
     );
+    const unsubscribeProjectList = subscribeTauriEvent<ProjectListChangedEvent>(
+      PROJECT_LIST_CHANGED_EVENT,
+      () => {
+        scheduleReload();
+      },
+    );
 
     return () => {
       isMountedRef.current = false;
@@ -167,6 +177,7 @@ export function SingleWindowGlobalIssuesBoard({
       }
       unsubscribeSession();
       unsubscribeSync();
+      unsubscribeProjectList();
     };
   }, []);
 

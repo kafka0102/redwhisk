@@ -40,8 +40,14 @@ export function getSingleWindowSessionStatusTab(
 export function filterSessionsByProjectScope(
   sessions: readonly AgentSessionListItem[],
   scope: SingleWindowProjectScope,
+  hiddenProjectIds?: ReadonlySet<number>,
 ): AgentSessionListItem[] {
   if (scope === "all") {
+    if (hiddenProjectIds != null && hiddenProjectIds.size > 0) {
+      return sessions.filter(
+        (session) => !hiddenProjectIds.has(session.projectId),
+      );
+    }
     return [...sessions];
   }
   return sessions.filter((session) => session.projectId === scope);
@@ -50,8 +56,13 @@ export function filterSessionsByProjectScope(
 export function countSessionsByStatusTab(
   sessions: readonly AgentSessionListItem[],
   scope: SingleWindowProjectScope,
+  hiddenProjectIds?: ReadonlySet<number>,
 ): SingleWindowSessionStatusCounts {
-  const scoped = filterSessionsByProjectScope(sessions, scope);
+  const scoped = filterSessionsByProjectScope(
+    sessions,
+    scope,
+    hiddenProjectIds,
+  );
   const counts: SingleWindowSessionStatusCounts = {
     running: 0,
     review: 0,
@@ -72,8 +83,9 @@ export function filterSessionsForTab(
   sessions: readonly AgentSessionListItem[],
   scope: SingleWindowProjectScope,
   tab: SingleWindowSessionStatusTab,
+  hiddenProjectIds?: ReadonlySet<number>,
 ): AgentSessionListItem[] {
-  return filterSessionsByProjectScope(sessions, scope).filter(
+  return filterSessionsByProjectScope(sessions, scope, hiddenProjectIds).filter(
     (session) => getSingleWindowSessionStatusTab(session) === tab,
   );
 }
