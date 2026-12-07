@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { loadAppStylesheets } from "../../../test/browser-stylesheets";
-import { runChromeMeasurement } from "../../../test/chrome-measurement";
+import {
+  CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  runChromeMeasurement,
+} from "../../../test/chrome-measurement";
 import { IssueDetailSideCards } from "./issue-detail-side-cards";
 import type { LinkedChangeRequestSummary } from "./issue-detail-commands";
 
@@ -12,7 +15,6 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: vi.fn(),
 }));
 
-const CHROME_MEASUREMENT_TIMEOUT_MS = 20_000;
 const SIDEBAR_WIDTH = 400;
 const LONG_TITLE =
   "Fix-authentication-and-permission-handoff-across-repository-boundaries";
@@ -300,7 +302,6 @@ if (!card || !header || !heading || !splitAction || !splitMain || !splitToggle |
     fileName: "layout.html",
     windowSize: "800,900",
     extraArgs: ["--force-device-scale-factor=1"],
-    timeoutMs: CHROME_MEASUREMENT_TIMEOUT_MS,
     label: `${testCase.name} card`,
   });
   const metaFailures: string[] = [];
@@ -335,7 +336,7 @@ describe("关联 PR 卡片真实布局", { retry: 1 }, () => {
       async () => {
         expect((await measureCard(testCase, false)).failures).toEqual([]);
       },
-      CHROME_MEASUREMENT_TIMEOUT_MS,
+      CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
     );
 
     it(
@@ -343,7 +344,7 @@ describe("关联 PR 卡片真实布局", { retry: 1 }, () => {
       async () => {
         expect((await measureCard(testCase, true)).failures).toEqual([]);
       },
-      CHROME_MEASUREMENT_TIMEOUT_MS,
+      CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
     );
   }
 });

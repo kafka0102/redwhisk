@@ -22,13 +22,14 @@
 
 单上下文布局：`CONTEXT.md` 与 `docs/adr/`，见 `docs/agents/domain.md`。
 
-## 2. 常用命令
+## 2. 入口命令速查
 
 | 场景 | 命令（详细选项见 `package.json` 与脚本 `--help`） |
 | --- | --- |
-| 前端全量门禁 | `bash scripts/check-frontend-gates.sh`（含 format / lint / typecheck / 静态门禁 / 全量 `pnpm test` / 改动分支覆盖率） |
-| 前端改动覆盖率 / 浏览器 / 构建 | `pnpm test:coverage-changed` / `pnpm test:browser`（默认 `pnpm test` 不包含）/ `pnpm build` |
+| 前端总门禁 | `bash scripts/check-frontend-gates.sh`（涵 `format` / `lint` / `typecheck` / 全量 `pnpm test` / 改动分支覆盖率 / 按需 `test:browser` 与 `build`） |
+| 改动覆盖率 / 浏览器 / 构建 | `pnpm test:coverage-changed` / `pnpm test:browser`（默认 `pnpm test` 不包含）/ `pnpm build` |
 | Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --lib-all` |
+| 纯文档链接检查 | `node scripts/check-doc-links.mjs` |
 | 复查工作区 | `git status --short`（每次执行 `format` / `lint` / `typecheck` / `test` 后必复查） |
 
 ## 3. 目录地图（详见 `docs/architecture-design/agent-development-rules.md`）
@@ -49,18 +50,20 @@ src-tauri/src/
 
 先读 `docs/README.md` 与本文件，再按改动类型叠加：
 
-- TypeScript / TSX：`docs/standards/{engineering-spec,coding-style}.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读 `docs/architecture-design/frontend-large-component-splitting-rules.md`；新增可选 prop、复合布尔门控或条件路由参数时，交审前按 `docs/testing/strategy.md` 补齐删掉即红的隔离测试并用 `pnpm test:coverage-changed` 核对未覆盖分支。
-- Rust（`src-tauri/src/**/*.rs`）：`docs/architecture-design/backend-large-file-splitting-rules.md`、`agent-development-rules.md`「后端 Rust 文件复杂度」；涉及多分支 / 多级匹配或回退链逻辑时，按 `docs/testing/strategy.md`「验收重点」补齐删掉即红的隔离与碰撞测试；改动 `issue` / `agent_session` 时先查 `docs/architecture-design/project-map.md`「存量超大模块命令入口索引」。
+- TypeScript / TSX：`docs/standards/{engineering-spec,coding-style}.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读 `docs/architecture-design/frontend-large-component-splitting-rules.md`；新增可选 prop、复合布尔门控或条件路由参数时，交审前按 `docs/testing/strategy.md` 补齐删掉即红的隔离测试（前端门禁会自动汇总改动分支覆盖率，也可单独运行 `pnpm test:coverage-changed`）。
+- Rust（`src-tauri/src/**/*.rs`）：`docs/architecture-design/backend-large-file-splitting-rules.md`、`agent-development-rules.md`「后端 Rust 文件复杂度」；新增命令、多分支 / 多级匹配或回退链逻辑时，按 `docs/testing/strategy.md`「验收重点」补齐失败路径与删掉即红的隔离/碰撞测试；改动 `issue` / `agent_session` 时先查 `docs/architecture-design/project-map.md`「存量超大模块命令入口索引」。
 - 子进程环境注入（`PATH` / PTY / Git spawn）：`docs/architecture-design/agent-development-rules.md`「交互式 PATH 三条不变量」。
 - UI / 页面 / 组件：`docs/architecture-design/design-guide.md`；涉及 Settings 加读 `settings-page-layout.md`。
 - Tauri 边界 / 状态机 / Provider 协议：`docs/architecture-design/{agent-development-rules,agent-provider-protocol}.md`。
-- 诊断：`agent-session-diagnostics.md`（权限/模型/重建）、`CONTEXT.md`「Turn 插入 / 排队追问」（运行中发送卡顿）、「Issue 完成写回」+ `src-tauri/src/features/issue/completion/writeback_store.rs`（完成后写回异常）。
+- 运行时专题诊断（Agent 会话状态、Turn 插入/排队追问、Issue 完成写回等）：按 `docs/README.md`「读取顺序建议」直达对应条目。
 - 代码审查：仅读取 `docs/agents/review-standards.md` 并严格按其「阅读边界」按需查规范，不按本节全表通读。
 - Git 提交 / 测试 / 发版 / 性能：`docs/standards/git-workflow.md`、`docs/testing/strategy.md`、`docs/standards/{release-workflow,performance}.md`。
 
 ## 5. 质量门禁（任务完成判定，缺一不可）
 
-- **前端改动**：跑 `bash scripts/check-frontend-gates.sh`；选项、自动触发规则（如依赖 / 构建配置 / 静态资源变更自动追加 `pnpm build`，浏览器测试 / 测量基础设施变更自动追加 `pnpm test:browser`）与豁免以 `bash scripts/check-frontend-gates.sh --help` 为唯一事实源；`--static-only` 仅用于快检或文档收尾，不可代替全量 `pnpm test`；`pnpm lint` 同时检查跨 feature 与 `src/shared -> src/features` 边界棘轮（含 `*.test.ts(x)`，跨 feature 测试 mock 使用 `vi.mock`）。
+查门禁选项、执行顺序与自动触发规则一律先跑对应脚本 `--help`，不读取 `scripts/check-*.{sh,mjs}` 源码（除非本次任务在修改这些脚本）。
+
+- **前端改动**：跑 `bash scripts/check-frontend-gates.sh`；选项、自动触发规则（如依赖 / 构建配置 / 静态资源变更自动追加 `pnpm build`，浏览器测试 / 测量基础设施变更自动追加 `pnpm test:browser`）与豁免以 `bash scripts/check-frontend-gates.sh --help` 为唯一事实源；`--static-only` 仅用于快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**；`--skip-browser` 仅限 CSS/DOM/浏览器测试未变且已有同状态浏览器通过证据的纯单测返工；`pnpm lint` 同时检查跨 feature 与 `src/shared -> src/features` 边界棘轮（含 `*.test.ts(x)`，跨 feature 测试 mock 使用 `vi.mock`）。
 - **Rust 改动**：跑 `bash scripts/check-rust-gates.sh`（单票定向 + 系列收尾全量按 `docs/testing/strategy.md` 分级走 `scripts/run-cargo-filter.sh`）。改交互式 `PATH` / 子进程环境注入后补跑 `bash scripts/run-cargo-filter.sh --lib agent::command_detector`。单文件格式化用 `rustfmt --edition 2021 --config skip_children=true <绝对路径>`。
 - **依赖 / 构建 / 契约 / 文档**：依赖变动后先 `pnpm install`（`pnpm add/remove` 同步 lockfile）再验证构建；改 Tauri command / event / reason / 错误码时同步核查 `docs/architecture-design/tauri-contract.md`；纯文档改动豁免测试构建，但须过 `node scripts/check-doc-links.mjs` 并核查索引引用。
 

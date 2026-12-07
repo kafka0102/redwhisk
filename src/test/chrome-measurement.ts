@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const DEFAULT_MEASUREMENT_TIMEOUT_MS = 20_000;
+export const DEFAULT_CHROME_MEASUREMENT_TIMEOUT_MS = 30_000;
+export const CHROME_MEASUREMENT_TEST_TIMEOUT_MS = 70_000;
 const CHROME_CANDIDATES = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
@@ -28,6 +29,7 @@ export interface ChromeMeasurementOptions {
   timeoutMs?: number;
   label?: string;
   maxCodeSignRetries?: number;
+  maxTimeoutRetries?: number;
   spawn?: typeof spawnSync;
   resolveBinary?: () => string;
 }
@@ -47,6 +49,15 @@ export function isTransientChromeEmptyMeasurement(
   stderr: string,
 ): boolean {
   return stdout.trim() === "" || TRANSIENT_CHROME_DISPLAY_LINK_RE.test(stderr);
+}
+
+/**
+ * 识别 Chrome 启动或渲染时的瞬态 `ETIMEDOUT` 子进程超时错误。
+ */
+export function isTransientChromeTimeoutError(
+  error: NodeJS.ErrnoException,
+): boolean {
+  return error.code === "ETIMEDOUT" || /\bETIMEDOUT\b/i.test(error.message);
 }
 
 /**
@@ -72,7 +83,7 @@ function formatChromeError(message: string, stderr: string): Error {
 }
 
 /**
- * 在临时 HTML 文件中运行无头 Chrome DOM 测量，仅对瞬态 `code_sign_clone` 启动失败做有界重试。
+ * 在临时 HTML 文件中运行无头 Chrome DOM 测量，使用隔离 profile 目录并对瞬态 `code_sign_clone`、空测量输出/`CVDisplayLink` 与 `ETIMEDOUT` 做有界重试。
  */
 export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
   const {
@@ -81,9 +92,10 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
     fileName = "measure.html",
     windowSize,
     extraArgs = [],
-    timeoutMs = DEFAULT_MEASUREMENT_TIMEOUT_MS,
+    timeoutMs = DEFAULT_CHROME_MEASUREMENT_TIMEOUT_MS,
     label,
     maxCodeSignRetries = 1,
+    maxTimeoutRetries = 1,
     spawn = spawnSync,
     resolveBinary = chromeBinary,
   } = options;
@@ -91,20 +103,29 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
   const binary = resolveBinary();
   const directory = mkdtempSync(join(tmpdir(), tempPrefix));
   const filePath = join(directory, fileName);
-  const args = [
-    "--headless",
-    "--disable-gpu",
-    ...extraArgs,
-    ...(windowSize !== undefined ? [`--window-size=${windowSize}`] : []),
-    "--virtual-time-budget=3000",
-    "--dump-dom",
-    filePath,
-  ];
   const subject = label === undefined ? "Chrome" : `Chrome ${label}`;
 
   try {
     writeFileSync(filePath, html);
-    for (let attempt = 0; attempt <= maxCodeSignRetries; attempt += 1) {
+    let codeSignRetries = 0;
+    let emptyRetries = 0;
+    let timeoutRetries = 0;
+    for (let attempt = 0; ; attempt += 1) {
+      const profileDir = join(directory, `chrome-profile-${String(attempt)}`);
+      const args = [
+        "--headless",
+        "--disable-gpu",
+        `--user-data-dir=${profileDir}`,
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-extensions",
+        "--disable-background-networking",
+        ...extraArgs,
+        ...(windowSize !== undefined ? [`--window-size=${windowSize}`] : []),
+        "--virtual-time-budget=3000",
+        "--dump-dom",
+        filePath,
+      ];
       const result = spawn(binary, args, {
         encoding: "utf8",
         timeout: timeoutMs,
@@ -113,6 +134,13 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
       const stderr = result.stderr ?? "";
 
       if (result.error) {
+        if (
+          isTransientChromeTimeoutError(result.error) &&
+          timeoutRetries < maxTimeoutRetries
+        ) {
+          timeoutRetries += 1;
+          continue;
+        }
         throw formatChromeError(
           `${subject} measurement failed: ${result.error.message}`,
           stderr,
@@ -122,8 +150,9 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
       if (result.status !== 0) {
         if (
           isTransientChromeCodeSignCloneError(stderr) &&
-          attempt < maxCodeSignRetries
+          codeSignRetries < maxCodeSignRetries
         ) {
+          codeSignRetries += 1;
           continue;
         }
         throw formatChromeError(
@@ -137,8 +166,9 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
       if (match?.[1] === undefined || match[1] === "") {
         if (
           isTransientChromeEmptyMeasurement(stdout, stderr) &&
-          attempt < maxCodeSignRetries
+          emptyRetries < maxCodeSignRetries
         ) {
+          emptyRetries += 1;
           continue;
         }
         throw formatChromeError(
@@ -148,7 +178,6 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
       }
       return JSON.parse(match[1]) as T;
     }
-    throw new Error(`${subject} exhausted retries`);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

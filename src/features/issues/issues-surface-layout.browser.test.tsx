@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
-import { runChromeMeasurement } from "../../test/chrome-measurement";
-
-const CHROME_MEASUREMENT_TIMEOUT_MS = 20_000;
+import {
+  CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  runChromeMeasurement,
+} from "../../test/chrome-measurement";
 
 interface ListSpacingMeasurement {
   topGap: number;
@@ -960,7 +961,6 @@ function measureWithChrome<T>(
     tempPrefix: "redwhisk-issues-layout-",
     fileName: "layout.html",
     windowSize: `${String(windowWidth)},800`,
-    timeoutMs: CHROME_MEASUREMENT_TIMEOUT_MS,
     label,
   });
 }
@@ -981,7 +981,7 @@ describe("Issues surface layout", { retry: 1 }, () => {
         17,
       );
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 
   it(
@@ -999,7 +999,7 @@ describe("Issues surface layout", { retry: 1 }, () => {
         11,
       );
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 
   it(
@@ -1019,7 +1019,7 @@ describe("Issues surface layout", { retry: 1 }, () => {
       expect(Math.hypot(centerX - 8, centerY - 8)).toBeLessThanOrEqual(0.5);
       expect(avatar.photoObjectFit).toBe("cover");
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 
   it(
@@ -1044,7 +1044,7 @@ describe("Issues surface layout", { retry: 1 }, () => {
       expect(button.focus.contrastRatio).toBeGreaterThanOrEqual(4.5);
       expect(button.focus.shadow).not.toBe("none");
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 
   it(
@@ -1059,7 +1059,7 @@ describe("Issues surface layout", { retry: 1 }, () => {
       expect(status.withError.statusHeight).toBeGreaterThan(0);
       expect(status.withError.contentBelowStatus).toBe(true);
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 
   it(
@@ -1150,7 +1150,7 @@ describe("Issues surface layout", { retry: 1 }, () => {
       expect(surface.lastDiscussionBorderBottom).toBe(0);
       expect(surface.lastDiscussionPaddingBottom).toBe(0);
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 
   it(
@@ -1163,7 +1163,7 @@ describe("Issues surface layout", { retry: 1 }, () => {
       expect(shortLayout.headingBodyGap).toBeLessThanOrEqual(24);
       expect(shortLayout.loadingVerticalCenterDelta).toBeLessThanOrEqual(2);
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 
   it(
@@ -1175,7 +1175,7 @@ describe("Issues surface layout", { retry: 1 }, () => {
       expect(surface.columnCount).toBe(1);
       expect(surface.sideWidth).toBeGreaterThan(400);
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 
   it(
@@ -1194,6 +1194,6 @@ describe("Issues surface layout", { retry: 1 }, () => {
         expect(row.borderLeftWidth).toBe(1);
       }
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 });

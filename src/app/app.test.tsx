@@ -75,6 +75,10 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 vi.mock("../features/project/project-commands", () => ({
   createProject: vi.fn(),
+  getProjectIcon: vi.fn(async ({ projectId }: { projectId: number }) => ({
+    projectId,
+    dataUri: null,
+  })),
   initializeLocalData: vi.fn(),
   listProjects: vi.fn(),
   openProject: vi.fn(),

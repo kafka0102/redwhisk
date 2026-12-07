@@ -5,6 +5,7 @@ mod completion_defaults;
 mod create_issue_source;
 mod issue_source;
 pub mod issue_source_commands;
+pub(crate) mod repo_icon;
 mod service;
 
 #[cfg(test)]

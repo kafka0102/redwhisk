@@ -48,6 +48,7 @@ export type { SingleWindowPrimaryView, SingleWindowProjectScope };
 
 export interface SingleWindowSidebarProps {
   projects: ProjectSummary[];
+  projectIconsById?: Readonly<Record<number, string | null>>;
   allSessions: AgentSessionListItem[];
   projectScope: SingleWindowProjectScope;
   anchoredProject: ProjectSummary | null;
@@ -67,6 +68,8 @@ export interface SingleWindowSidebarProps {
   onSelectPrimaryView: (view: SingleWindowPrimaryView) => void;
   onRequestAddProject: () => void;
 }
+
+const EMPTY_PROJECT_ICONS: Readonly<Record<number, string | null>> = {};
 
 const STATUS_TABS: ReadonlyArray<{
   key: SingleWindowSessionStatusTab;
@@ -92,6 +95,7 @@ const STATUS_TABS: ReadonlyArray<{
 
 export function SingleWindowSidebar({
   projects,
+  projectIconsById = EMPTY_PROJECT_ICONS,
   allSessions,
   projectScope,
   anchoredProject,
@@ -319,8 +323,10 @@ export function SingleWindowSidebar({
                   key={session.sessionId}
                   session={session}
                   project={projectsById.get(session.projectId)}
+                  projectIconDataUri={
+                    projectIconsById[session.projectId] ?? null
+                  }
                   isActive={isActive}
-                  isAllScope={isAllScope}
                   onSelectSession={onSelectSession}
                   onRenameSession={onRenameSession}
                 />

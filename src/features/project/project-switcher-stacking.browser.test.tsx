@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
-import { runChromeMeasurement } from "../../test/chrome-measurement";
-
-const CHROME_MEASUREMENT_TIMEOUT_MS = 20_000;
+import {
+  CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  runChromeMeasurement,
+} from "../../test/chrome-measurement";
 
 interface StackingProbe {
   label: string;
@@ -112,7 +113,6 @@ document.getElementById("out").textContent = JSON.stringify(results);
     tempPrefix: "redwhisk-switcher-",
     fileName: "stacking.html",
     windowSize: "1200,800",
-    timeoutMs: CHROME_MEASUREMENT_TIMEOUT_MS,
     label: "switcher stacking",
   });
 }
@@ -144,6 +144,6 @@ describe("项目切换器在 Issue 页上的层叠", { retry: 1 }, () => {
       expect(overlay.overlayInside, overlay.popoverTop).toBe(true);
       expect(overlay.popoverInside, overlay.popoverTop).toBe(false);
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 });

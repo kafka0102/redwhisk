@@ -117,6 +117,15 @@ export interface OpenProjectWindowResponse {
   windowLabel: string;
 }
 
+export interface GetProjectIconInput {
+  projectId: number;
+}
+
+export interface ProjectIconResponse {
+  projectId: number;
+  dataUri: string | null;
+}
+
 export function initializeLocalData(): Promise<LocalDataStatus> {
   return invokeCommand<LocalDataStatus>("initialize_local_data");
 }
@@ -158,4 +167,10 @@ export function openProjectWindow(
   return invokeCommand<OpenProjectWindowResponse>("open_project_window", {
     input,
   });
+}
+
+export function getProjectIcon(
+  input: GetProjectIconInput,
+): Promise<ProjectIconResponse> {
+  return invokeCommand<ProjectIconResponse>("get_project_icon", { input });
 }

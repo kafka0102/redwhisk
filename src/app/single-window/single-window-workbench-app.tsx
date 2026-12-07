@@ -22,6 +22,7 @@ import { SingleWindowSidebar } from "./single-window-sidebar";
 import { SingleWindowTerminalsHost } from "./single-window-terminals-host";
 import { SingleWindowTransitionalViews } from "./single-window-transitional-views";
 import type { SingleWindowWorkspaceTab } from "./single-window-types";
+import { useSingleWindowProjectIcons } from "./use-single-window-project-icons";
 import { useSingleWindowQuickJumpShortcut } from "./use-single-window-quick-jump-shortcut";
 import { useSingleWindowSessionRename } from "./use-single-window-session-rename";
 import { useSingleWindowSidebarCollapseShortcut } from "./use-single-window-sidebar-collapse-shortcut";
@@ -38,6 +39,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
   const { messages, t } = useI18n();
   const { hasPendingRestart } = useWindowMode();
   const workbench = useSingleWindowWorkbench();
+  const projectIconsById = useSingleWindowProjectIcons(workbench.projects);
   const handleRenameSession = useSingleWindowSessionRename({
     allSessions: workbench.allSessions,
     setAllSessions: workbench.setAllSessions,
@@ -94,6 +96,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
     >
       <SingleWindowSidebar
         projects={workbench.projects}
+        projectIconsById={projectIconsById}
         allSessions={workbench.allSessions}
         projectScope={workbench.projectScope}
         anchoredProject={workbench.anchoredProject}

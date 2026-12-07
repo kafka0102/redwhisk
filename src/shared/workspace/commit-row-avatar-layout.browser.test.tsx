@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../i18n/i18n";
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
-import { runChromeMeasurement } from "../../test/chrome-measurement";
+import {
+  CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  runChromeMeasurement,
+} from "../../test/chrome-measurement";
 import { CommittedChangesTimeline } from "./workspace-changes-view";
 import type { WorkspaceCommitRecord } from "./workspace-commands";
 
@@ -21,7 +24,6 @@ vi.mock("../toast", () => ({
   },
 }));
 
-const CHROME_MEASUREMENT_TIMEOUT_MS = 20_000;
 const SIDEBAR_WIDTH_PX = 240;
 const TRANSPARENT_PNG_DATA_URI =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
@@ -312,7 +314,6 @@ document.getElementById("out").textContent = JSON.stringify({
     fileName: "layout.html",
     windowSize: "800,600",
     extraArgs: ["--force-device-scale-factor=1"],
-    timeoutMs: CHROME_MEASUREMENT_TIMEOUT_MS,
     label: "commit row avatar layout",
   });
 }
@@ -359,6 +360,6 @@ describe("提交行作者头像与标签真实浏览器布局", { retry: 1 }, ()
       expect(measured.tooltipTop).toBeLessThan(measured.scrollerTop);
       expect(measured.tooltipTopMostHit).toBe(true);
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 });

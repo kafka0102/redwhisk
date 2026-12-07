@@ -56,7 +56,43 @@ describe("single-window CSS layout contracts", () => {
       /\.sw-workbench--window-fullscreen\.sw-workbench--sidebar-collapsed[\s\S]*padding-left:\s*42px/s,
     );
     expect(swCss).toMatch(
-      /\.sw-session-row-output\s*\{[^}]*grid-template-columns:\s*10px\s+minmax\(0,\s*1fr\)/s,
+      /\.sw-session-row-project\s*\{[^}]*display:\s*flex[^}]*align-items:\s*center[^}]*gap:\s*6px/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-project-icon\s*\{[^}]*width:\s*15px[^}]*height:\s*15px[^}]*border-radius:\s*3\.5px/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-project-monogram\s*\{[^}]*width:\s*15px[^}]*height:\s*15px[^}]*border-radius:\s*3\.5px[^}]*font-family:\s*var\(--font-mono\)[^}]*font-size:\s*8px[^}]*font-weight:\s*700[^}]*letter-spacing:\s*0/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-project-monogram--single-glyph\s*\{[^}]*font-family:\s*var\(--font-sans\)[^}]*font-size:\s*9\.5px[^}]*letter-spacing:\s*0/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-project-name\s*\{[^}]*font-size:\s*12px[^}]*font-weight:\s*500[^}]*color:\s*#3a3e45/s,
+    );
+    expect(swCss).toMatch(
+      /:root\[data-theme="dark"\]\s+\.sw-session-project-name\s*\{[^}]*color:\s*#d6dae2/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-row-title\s*\{[^}]*display:\s*flex[^}]*align-items:\s*center[^}]*gap:\s*6px/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-dot-slot\s*\{[^}]*width:\s*15px[^}]*height:\s*15px[^}]*flex:\s*0\s+0\s+auto/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-status-dot\s*\{[^}]*width:\s*6px[^}]*height:\s*6px/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-title\s*\{[^}]*font-size:\s*12\.5px[^}]*font-weight:\s*600/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-item\.is-active\s+\.sw-session-title\s*\{[^}]*font-weight:\s*650[^}]*color:\s*var\(--color-accent\)/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-time\s*\{[^}]*margin-left:\s*auto[^}]*flex:\s*0\s+0\s+auto[^}]*font-size:\s*11px/s,
+    );
+    expect(swCss).not.toMatch(
+      /\.sw-session-row-top|\.sw-session-row-output|\.sw-session-latest-output|\.sw-proj-chip|\.sw-session-running-spinner|@keyframes\s+sw-spin/,
     );
     expect(codeCss).toMatch(
       /\.code-workspace\s*\{[^}]*var\(--code-sidebar-width,\s*230px\)/s,

@@ -36,6 +36,8 @@ allow_out="$(
 )" || fail "--allow-unmatched 应退出 0，实际失败：${allow_out}"
 grep -Fq 'pnpm test:coverage-changed' <<<"${allow_out}" ||
   fail "--allow-unmatched 提示应包含 pnpm test:coverage-changed：${allow_out}"
+grep -Fq -- '--tests' <<<"${allow_out}" ||
+  fail "--allow-unmatched 输出应提示 --tests：${allow_out}"
 
 echo "==> 跨目录单测引用回退识别"
 mkdir -p "${tmp_dir}/src/shared/demo" "${tmp_dir}/src/features/caller" "${tmp_dir}/bin"

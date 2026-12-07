@@ -14,16 +14,17 @@
 #   4c5. node scripts/check-unused-exports.mjs（本次 diff 新增导出须在 src/ 中被引用）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5. pnpm test（全量单测；过滤运行只用于定位；--static-only 时跳过）
-#   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动生产文件分支覆盖率自检；--static-only 时跳过）
-#   5b. pnpm test:browser（显式 --with-browser，或改动 *.browser.test.tsx / 浏览器测量基础设施时自动触发）
+#   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时输出分支覆盖率汇总；--static-only 时跳过）
+#   5b. pnpm test:browser（显式 --with-browser，或改动 *.browser.test.tsx / 浏览器测量基础设施时自动触发；可用 --skip-browser 跳过）
 #   6. pnpm build（显式 --with-build，或改动依赖 / 构建配置 / 静态资源时自动触发）
 #
 # 用法:
 #   bash scripts/check-frontend-gates.sh                 常规前端改动（按改动文件自动补齐 browser / build）
-#   bash scripts/check-frontend-gates.sh --static-only   仅静态快检或纯文档收尾复查（跳过 pnpm test/browser/build，不可代替全量门禁）
+#   bash scripts/check-frontend-gates.sh --static-only   仅静态快检或纯文档收尾复查（跳过 pnpm test/覆盖率/browser/build，不可代替全量门禁）
 #   bash scripts/check-frontend-gates.sh --with-browser  强制追加 pnpm test:browser（真实浏览器测量）
+#   bash scripts/check-frontend-gates.sh --skip-browser  跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工）
 #   bash scripts/check-frontend-gates.sh --with-build    强制追加 pnpm build（生产类型检查与打包）
-#   bash scripts/check-frontend-gates.sh --from <ref>    已提交后用 <ref>..HEAD 口径复查文件大小、测试删减、自动触发与文档链接
+#   bash scripts/check-frontend-gates.sh --from <ref>    已提交后用 <ref>..HEAD 口径复查文件大小、测试删减、分支覆盖率、自动触发与文档链接
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,15 +33,17 @@ cd "${REPO_ROOT}"
 
 with_build=0
 with_browser=0
+skip_browser=0
 static_only=0
 from_ref=""
 
 usage() {
   cat <<'USAGE'
 用法:
-  check-frontend-gates.sh                 跑 format / status / lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test / 改动文件分支覆盖率（按变更文件自动触发 browser / build）
-  check-frontend-gates.sh --static-only   仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser 同用）
+  check-frontend-gates.sh                 跑 format / status / lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test / 改动分支覆盖率汇总（按变更文件自动触发 browser / build）
+  check-frontend-gates.sh --static-only   仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser/--skip-browser 同用）
   check-frontend-gates.sh --with-browser  追加 pnpm test:browser（真实浏览器测量；改动 *.browser.test.tsx 或 src/test/{chrome-measurement,browser-stylesheets}.ts 时自动开启）
+  check-frontend-gates.sh --skip-browser  跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
   check-frontend-gates.sh --with-build    追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
   check-frontend-gates.sh --from <ref>    文件大小、测试删减、自动触发、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用）
 USAGE
@@ -62,6 +65,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --with-build) with_build=1; shift;;
     --with-browser) with_browser=1; shift;;
+    --skip-browser) skip_browser=1; shift;;
     --static-only) static_only=1; shift;;
     --from)
       from_ref="${2:-}"
@@ -74,8 +78,13 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if (( static_only && (with_build || with_browser) )); then
-  echo "参数冲突：--static-only 不能与 --with-build 或 --with-browser 同时使用" >&2
+if (( static_only && (with_build || with_browser || skip_browser) )); then
+  echo "参数冲突：--static-only 不能与 --with-build、--with-browser 或 --skip-browser 同时使用" >&2
+  usage >&2
+  exit 2
+fi
+if (( with_browser && skip_browser )); then
+  echo "参数冲突：--with-browser 不能与 --skip-browser 同时使用" >&2
   usage >&2
   exit 2
 fi
@@ -190,7 +199,7 @@ if (( static_only )); then
 fi
 
 changed_paths="$(list_changed_paths)"
-if (( !with_browser )) && printf '%s\n' "${changed_paths}" | grep -Eq '(\.browser\.test\.tsx$|^src/test/(chrome-measurement|browser-stylesheets)\.ts$)'; then
+if (( !with_browser && !skip_browser )) && printf '%s\n' "${changed_paths}" | grep -Eq '(\.browser\.test\.tsx$|^src/test/(chrome-measurement|browser-stylesheets)\.ts$)'; then
   with_browser=1
   step "检测到浏览器测试或测量基础设施变更，自动追加 pnpm test:browser"
 fi
@@ -202,14 +211,16 @@ fi
 step "第 5 项：pnpm test（全量单测）"
 CI=true pnpm test --reporter=dot
 
-step "第 5a 项：改动文件分支覆盖率自检"
+step "第 5a 项：改动生产文件分支覆盖率自检"
 if [[ -n "${from_ref}" ]]; then
   bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched --from "${from_ref}"
 else
   bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched
 fi
 
-if (( with_browser )); then
+if (( skip_browser )); then
+  step "第 5b 项：pnpm test:browser（已加 --skip-browser，跳过；仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器证据）"
+elif (( with_browser )); then
   step "第 5b 项：pnpm test:browser（真实浏览器测量）"
   CI=true pnpm test:browser --reporter=dot
 else

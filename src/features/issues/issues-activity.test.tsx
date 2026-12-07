@@ -2512,7 +2512,7 @@ describe("IssuesActivity", () => {
 
     const { dialog } = await openExistingIssueRunDialog(user);
     expect(
-      within(dialog).getByText(
+      await within(dialog).findByText(
         "No Agent Profile is available for the current agent type.",
       ),
     ).toBeInTheDocument();
@@ -4080,7 +4080,9 @@ describe("IssuesActivity", () => {
     await user.click(within(dialog).getByRole("button", { name: "Run" }));
     await user.click(
       within(
-        screen.getByRole("dialog", { name: "Are you sure you want to run?" }),
+        await screen.findByRole("dialog", {
+          name: "Are you sure you want to run?",
+        }),
       ).getByRole("button", { name: "Confirm" }),
     );
 
@@ -4088,7 +4090,7 @@ describe("IssuesActivity", () => {
       name: "Run Issue #1",
     });
     expect(
-      within(runDialog).getByText(
+      await within(runDialog).findByText(
         "No Agent Profile is available for the current agent type.",
       ),
     ).toBeInTheDocument();
@@ -4111,7 +4113,7 @@ describe("IssuesActivity", () => {
       await screen.findByRole("button", { name: "Existing issue" }),
     );
 
-    const page = screen.getByRole("form", { name: "Edit Issue" });
+    const page = await screen.findByRole("form", { name: "Edit Issue" });
     const backButton = within(page).getByRole("button", { name: "Back" });
     const runButton = within(page).getByRole("button", { name: "Run" });
 
@@ -7317,7 +7319,7 @@ async function openExistingIssueRunDialog(
   await user.click(runButton);
 
   return {
-    dialog: screen.getByRole("dialog", { name: "Run Issue #1" }),
+    dialog: await screen.findByRole("dialog", { name: "Run Issue #1" }),
     runButton,
   };
 }

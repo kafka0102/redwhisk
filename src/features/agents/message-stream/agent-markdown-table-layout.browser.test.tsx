@@ -2,7 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { loadAppStylesheets } from "../../../test/browser-stylesheets";
-import { runChromeMeasurement } from "../../../test/chrome-measurement";
+import {
+  CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  runChromeMeasurement,
+} from "../../../test/chrome-measurement";
 import { AgentMarkdown } from "./agent-markdown";
 
 const SHORT_TABLE = `| 环节 | 结果 |
@@ -10,7 +13,6 @@ const SHORT_TABLE = `| 环节 | 结果 |
 | 索引 | 短 |`;
 
 const LONG_TOKEN = "a".repeat(80);
-const CHROME_MEASUREMENT_TIMEOUT_MS = 20_000;
 
 function measureTables(): {
   short: { lines: number; contentCh: number }[];
@@ -73,7 +75,6 @@ document.getElementById("out").textContent = JSON.stringify({
     html,
     tempPrefix: "redwhisk-table-",
     fileName: "table.html",
-    timeoutMs: CHROME_MEASUREMENT_TIMEOUT_MS,
     label: "table",
   });
 }
@@ -94,6 +95,6 @@ describe("助手消息表格的真实列宽", { retry: 1 }, () => {
       expect(measured.long.contentCh).toBeGreaterThan(68);
       expect(measured.long.contentCh).toBeLessThan(76);
     },
-    CHROME_MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 });

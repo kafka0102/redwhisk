@@ -12,7 +12,7 @@ usage() {
     "  check-changed-branch-coverage.sh                         检查工作区未提交/未跟踪改动到的前端生产文件" \
     "  check-changed-branch-coverage.sh --from <ref>            检查 <ref>..HEAD 改动到的前端生产文件" \
     "  check-changed-branch-coverage.sh --files f1 [f2 ...] [--tests t1 [t2 ...]]" \
-    "  check-changed-branch-coverage.sh --allow-unmatched [...]  未自动匹配到关联单测时提示后以 0 退出" \
+    "  check-changed-branch-coverage.sh --allow-unmatched [...]  未自动匹配到关联单测时打印 --tests 提示并退出 0" \
     "  check-changed-branch-coverage.sh -h | --help"
 }
 
@@ -202,7 +202,7 @@ done < <(printf '%s\n' "${test_files[@]+"${test_files[@]}"}" | dedupe_lines)
 
 if (( ${#deduped_tests[@]} == 0 )); then
   if (( allow_unmatched )); then
-    echo "提示：未自动匹配到改动文件对应的单测，请用 pnpm test:coverage-changed -- --files ... --tests ... 手动复核："
+    echo "提示：未自动匹配到改动文件对应的单测，跳过分支覆盖率汇总；可手动运行 pnpm test:coverage-changed -- --files ... --tests ... 复核："
     for rel in "${prod_files[@]}"; do
       echo "  - ${rel}"
     done

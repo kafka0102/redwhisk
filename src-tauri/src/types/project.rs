@@ -271,3 +271,16 @@ pub struct OpenProjectWindowResponse {
     pub project_id: i64,
     pub window_label: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetProjectIconInput {
+    pub project_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectIconResponse {
+    pub project_id: i64,
+    pub data_uri: Option<String>,
+}

@@ -146,6 +146,6 @@ Agent 或子 Agent 自动提交时，必须额外遵守：
 - 提交前先读取 `AGENTS.md`
 - delegation 时，把上述路径显式传递给子 Agent
 - 自动提交 prompt、脚本或步骤说明中，必须显式包含“运行必要验证命令（或核验同 tree state 下既有全量验证证据并复核无新增改动）”和“验证后检查 `git status --short`”这两个检查点，不能仅保留抽象表述
-- 提交前核验提交范围使用 `git status --short` 与 `git diff --stat`（不执行全量 `git diff` 挤占上下文）；核查忽略规则最多执行一次 `git check-ignore`
+- 提交前核验提交范围使用 `git status --short`、`git diff --stat` 与 `git diff --check`（不执行全量 `git diff` 挤占上下文，也不重读已通过评审的生产源码文件）；核查忽略规则最多执行一次 `git check-ignore`
 - 若自动提交流程依赖外部 Agent 执行 Git 操作，主 Agent 仍需在提交后核对工作区，确认没有遗漏由 format / lint / typecheck / test 带出的当前任务相关文件；若同一 tree state 的必要全量验证证据已完备且未再改动文件，提交代理只需核对 `HEAD` 与 `git status --short` 并交由 `scripts/hooks/pre-commit` 提交，避免重复跑全量门禁与单测
 - 最终说明中写清本次验证是否完成、未完成项是什么

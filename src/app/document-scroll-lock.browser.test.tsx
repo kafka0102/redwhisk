@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { loadAppStylesheets } from "../test/browser-stylesheets";
-import { runChromeMeasurement } from "../test/chrome-measurement";
-
-const MEASUREMENT_TIMEOUT_MS = 20_000;
+import {
+  CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  runChromeMeasurement,
+} from "../test/chrome-measurement";
 
 interface ScrollLockMeasurement {
   barTop: number;
@@ -97,7 +98,6 @@ document.getElementById("out").textContent = JSON.stringify({
     tempPrefix: "redwhisk-scroll-lock-",
     fileName: "scroll.html",
     windowSize: "1200,800",
-    timeoutMs: MEASUREMENT_TIMEOUT_MS,
     label: "scroll lock",
   });
 }
@@ -113,6 +113,6 @@ describe("document scroll lock", () => {
       expect(measured.barTop).toBe(0);
       expect(measured.streamScrollTop).toBeGreaterThan(0);
     },
-    MEASUREMENT_TIMEOUT_MS,
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 });

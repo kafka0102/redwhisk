@@ -6,6 +6,7 @@ import {
   PROJECT_LIST_CHANGED_EVENT,
   createProject,
   deleteProject,
+  getProjectIcon,
   initializeLocalData,
   listProjects,
   openProject,
@@ -1386,6 +1387,21 @@ describe("command client", () => {
         projectId: 1,
         issueId: 3,
       },
+    });
+  });
+
+  it("invokes Rust Core through the get_project_icon command", async () => {
+    invokeMock.mockResolvedValue({
+      projectId: 1,
+      dataUri: "data:image/svg+xml;base64,PHN2Zy8+",
+    });
+
+    await expect(getProjectIcon({ projectId: 1 })).resolves.toEqual({
+      projectId: 1,
+      dataUri: "data:image/svg+xml;base64,PHN2Zy8+",
+    });
+    expect(invokeMock).toHaveBeenCalledWith("get_project_icon", {
+      input: { projectId: 1 },
     });
   });
 });

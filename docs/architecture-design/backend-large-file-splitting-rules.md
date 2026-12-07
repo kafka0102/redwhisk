@@ -24,6 +24,11 @@
 - 白名单仅登记「本次改动前已超阈值」的存量文件；**禁止把新建文件塞进白名单**，脚本会检测并报错。
 - 维护白名单：`bash scripts/check-rust-file-size.sh --all --names-only` 列出当前全部超阈值文件。
 
+### 新建文件余量与多测试文件挂载
+
+- 新建常规 `.rs` 文件（含 `*_tests.rs`）预计超过约 350 行时，应在初稿即按职责或边界场景拆为两个文件，预留 100–150 行审查修补余量，避免贴着 495–500 行上限提交。
+- 单模块拆分多份测试时，在主模块尾部挂载多个 `#[cfg(test)] #[path = "..."] mod ...;`；跨测试文件复用的辅助函数须标注 `#[cfg(test)]`（或放入 `#[cfg(test)]` 测试模块内），避免正式构建 `warnings = deny` 触发 `dead_code` 报错。
+
 ## 拆分边界
 
 - `features/<feature>/service.rs`：按子领域或用例拆为同 feature 下的子模块（如 `service/launch.rs`、`service/timeline.rs`），主文件只保留编排与对外入口。
