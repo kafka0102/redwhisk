@@ -1,10 +1,7 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
+import { runChromeMeasurement } from "../../test/chrome-measurement";
 
 const CHROME_MEASUREMENT_TIMEOUT_MS = 20_000;
 
@@ -15,28 +12,6 @@ interface StackingProbe {
   popoverInside: boolean;
   overlayInside: boolean;
   popoverTop: string;
-}
-
-function chromeBinary(): string {
-  const fromEnv = process.env.CHROME_PATH;
-  if (fromEnv !== undefined && fromEnv !== "" && existsSync(fromEnv)) {
-    return fromEnv;
-  }
-  const candidates = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-  ];
-  const found = candidates.find((candidate) => existsSync(candidate));
-  if (found === undefined) {
-    throw new Error(
-      "Chrome not found. Set CHROME_PATH so project switcher stacking can be measured.",
-    );
-  }
-  return found;
 }
 
 function stylesheet(): string {
@@ -132,54 +107,14 @@ document.getElementById("out").textContent = JSON.stringify(results);
 </body>
 </html>`;
 
-  const directory = mkdtempSync(join(tmpdir(), "redwhisk-switcher-"));
-  const filePath = join(directory, "stacking.html");
-  try {
-    writeFileSync(filePath, html);
-    const result = spawnSync(
-      chromeBinary(),
-      [
-        "--headless",
-        "--disable-gpu",
-        "--window-size=1200,800",
-        "--virtual-time-budget=3000",
-        "--dump-dom",
-        filePath,
-      ],
-      {
-        encoding: "utf8",
-        timeout: CHROME_MEASUREMENT_TIMEOUT_MS,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    const stderr = result.stderr ?? "";
-    if (result.error) {
-      throw chromeMeasurementError(
-        `Chrome measurement failed: ${result.error.message}`,
-        stderr,
-      );
-    }
-    if (result.status !== 0) {
-      throw chromeMeasurementError(`Chrome exited ${result.status}`, stderr);
-    }
-    const match = (result.stdout ?? "").match(
-      /<pre id="out">([\s\S]*?)<\/pre>/,
-    );
-    if (match?.[1] === undefined || match[1] === "") {
-      throw chromeMeasurementError(
-        "Chrome did not return switcher stacking measurements",
-        stderr,
-      );
-    }
-    return JSON.parse(match[1]) as StackingProbe[];
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-
-function chromeMeasurementError(message: string, stderr: string): Error {
-  const detail = stderr.trim();
-  return new Error(detail === "" ? message : `${message}\n${detail}`);
+  return runChromeMeasurement<StackingProbe[]>({
+    html,
+    tempPrefix: "redwhisk-switcher-",
+    fileName: "stacking.html",
+    windowSize: "1200,800",
+    timeoutMs: CHROME_MEASUREMENT_TIMEOUT_MS,
+    label: "switcher stacking",
+  });
 }
 
 function probeNamed(probes: StackingProbe[], label: string): StackingProbe {

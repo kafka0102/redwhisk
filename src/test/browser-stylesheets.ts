@@ -11,6 +11,10 @@ export interface LoadAppStylesheetsOptions {
 const SHARED_STYLE_IMPORT_RE =
   /^\s*@import\s+["']\.\.\/shared\/styles\/([^"']+\.css)["']\s*;\s*$/gm;
 const APP_CSS_DIRECTIVE_RE = /^\s*@(?:import|source)\b[^;]*;\s*$/gm;
+// `app.css` 中的 `@import "tailwindcss"` 在脱离 Vite 构建的浏览器测量 HTML 里被剥离，
+// 补齐 Tailwind v4 preflight 的 `[hidden]` 规则以防止作者 `display` 规则意外覆盖 `hidden` 属性。
+const TAILWIND_PREFLIGHT_HIDDEN_RULE =
+  '[hidden]:where(:not([hidden="until-found"])) { display: none !important; }';
 
 /**
  * 读取 `src/app/app.css` 中声明的 `src/shared/styles/*.css` 精确引入顺序。
@@ -56,6 +60,7 @@ export function loadAppStylesheets(
 
   const chunks: string[] = [];
   if (options.includeAppCss) {
+    chunks.push(TAILWIND_PREFLIGHT_HIDDEN_RULE);
     const appCss = readFileSync(resolve(rootDir, "src/app/app.css"), "utf8")
       .replace(APP_CSS_DIRECTIVE_RE, "")
       .trim();

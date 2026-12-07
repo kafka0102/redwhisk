@@ -32,7 +32,19 @@ describe("single-window CSS layout contracts", () => {
       /\.sw-session-item\.is-active\s+\.sw-session-title\s*\{[^}]*color:\s*var\(--color-accent\)/s,
     );
     expect(swCss).toMatch(
-      /\.sw-sidebar-chrome\s*\{[^}]*padding:\s*0\s+8px\s+0\s+78px/s,
+      /\.sw-sidebar-chrome\s*\{[^}]*height:\s*36px[^}]*padding:\s*0\s+8px\s+0\s+78px[^}]*display:\s*flex[^}]*align-items:\s*center[^}]*justify-content:\s*flex-end[^}]*gap:\s*8px[^}]*flex-shrink:\s*0/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-sidebar-brand\s*\{[^}]*display:\s*inline-flex[^}]*align-items:\s*center[^}]*gap:\s*7px[^}]*margin-right:\s*auto[^}]*min-width:\s*0[^}]*user-select:\s*none/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-sidebar-brand__logo\s*\{[^}]*width:\s*18px[^}]*height:\s*18px[^}]*border-radius:\s*4px[^}]*object-fit:\s*cover[^}]*border:\s*1px\s+solid\s+var\(--color-border\)[^}]*background:\s*var\(--color-surface\)[^}]*flex-shrink:\s*0[^}]*display:\s*block/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-sidebar-brand__name\s*\{[^}]*font-size:\s*13px[^}]*font-weight:\s*650[^}]*line-height:\s*1\.32[^}]*letter-spacing:\s*0[^}]*color:\s*var\(--color-text\)[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap[^}]*min-width:\s*0/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-workbench--window-fullscreen\s+\.sw-sidebar-chrome\s*\{[^}]*padding-left:\s*12px/s,
     );
     expect(swCss).toMatch(
       /\.sw-workbench--sidebar-collapsed[\s\S]*padding-left:\s*112px/s,

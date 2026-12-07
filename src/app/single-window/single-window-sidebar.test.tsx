@@ -954,4 +954,143 @@ describe("SingleWindowSidebar", () => {
       });
     }
   });
+
+  it("省略 isWindowFullscreen 时默认不渲染全屏侧栏品牌标识与 RedWhisk 名称", () => {
+    const { container } = renderSidebar();
+
+    const chrome = container.querySelector(".sw-sidebar-chrome");
+    expect(chrome).not.toBeNull();
+    expect(chrome?.querySelector(".sw-sidebar-brand")).toBeNull();
+    expect(within(chrome as HTMLElement).queryByText("RedWhisk")).toBeNull();
+  });
+
+  it("显式传入 isWindowFullscreen={false} 时不渲染全屏侧栏品牌标识与 RedWhisk 名称", () => {
+    const { container } = renderSidebar({
+      isWindowFullscreen: false,
+    });
+
+    const chrome = container.querySelector(".sw-sidebar-chrome");
+    expect(chrome).not.toBeNull();
+    expect(chrome?.querySelector(".sw-sidebar-brand")).toBeNull();
+    expect(within(chrome as HTMLElement).queryByText("RedWhisk")).toBeNull();
+  });
+
+  it("全屏且传入 isWindowFullscreen={true} 并省略 onToggleCollapse 时渲染方形 logo <img> 与 RedWhisk 且不渲染收起按钮", () => {
+    const { container } = renderSidebar({
+      isWindowFullscreen: true,
+    });
+
+    const chrome = container.querySelector(".sw-sidebar-chrome");
+    expect(chrome).not.toBeNull();
+
+    const brand = chrome?.querySelector(".sw-sidebar-brand") ?? null;
+    expect(brand).not.toBeNull();
+
+    const logo = brand?.querySelector("img.sw-sidebar-brand__logo") ?? null;
+    expect(logo).not.toBeNull();
+    expect(logo).toHaveAttribute("alt", "");
+    expect(logo).toHaveAttribute("width", "18");
+    expect(logo).toHaveAttribute("height", "18");
+    expect(logo).toHaveAttribute("draggable", "false");
+    expect(logo).toHaveAttribute(
+      "src",
+      expect.stringContaining("app-logo.png"),
+    );
+
+    const name = brand?.querySelector("span.sw-sidebar-brand__name") ?? null;
+    expect(name).not.toBeNull();
+    expect(name).toHaveTextContent("RedWhisk");
+
+    expect(
+      screen.queryByRole("button", { name: "收起侧边栏" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("全屏且传入 isWindowFullscreen={true} 与 onToggleCollapse 时品牌区纯展示且位于收起按钮之前，并在 zh/en 下均显示 RedWhisk", async () => {
+    const user = userEvent.setup();
+    const onToggleCollapse = vi.fn();
+    const zhView = renderSidebar(
+      {
+        isWindowFullscreen: true,
+        onToggleCollapse,
+      },
+      "zh",
+    );
+
+    const chrome = zhView.container.querySelector(".sw-sidebar-chrome");
+    const brand = chrome?.querySelector(".sw-sidebar-brand") ?? null;
+    const collapseBtn =
+      chrome?.querySelector(".sw-sidebar-collapse-btn") ?? null;
+    expect(brand).not.toBeNull();
+    expect(collapseBtn).not.toBeNull();
+    expect(
+      Boolean(
+        brand &&
+        collapseBtn &&
+        brand.compareDocumentPosition(collapseBtn) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+
+    expect(
+      brand?.querySelector('button, a, [role="button"], [role="link"]'),
+    ).toBeNull();
+
+    const logo = brand?.querySelector("img.sw-sidebar-brand__logo") ?? null;
+    const name = brand?.querySelector("span.sw-sidebar-brand__name") ?? null;
+    expect(logo).not.toBeNull();
+    expect(name).toHaveTextContent("RedWhisk");
+
+    await user.click(brand as HTMLElement);
+    await user.click(logo as HTMLElement);
+    await user.click(name as HTMLElement);
+    expect(onToggleCollapse).not.toHaveBeenCalled();
+
+    zhView.unmount();
+
+    const enView = renderSidebar(
+      {
+        isWindowFullscreen: true,
+        onToggleCollapse,
+      },
+      "en",
+    );
+    const enName = enView.container.querySelector(
+      ".sw-sidebar-chrome .sw-sidebar-brand .sw-sidebar-brand__name",
+    );
+    expect(enName).toHaveTextContent("RedWhisk");
+  });
+
+  it("全屏品牌名称通过 i18n globalSettings.productName 解析而非硬编码", () => {
+    const originalValue = i18n.getResource(
+      "zh",
+      "translation",
+      "globalSettings.productName",
+    ) as string;
+    expect(originalValue).toBe("RedWhisk");
+
+    try {
+      i18n.addResource(
+        "zh",
+        "translation",
+        "globalSettings.productName",
+        "RedWhisk Override",
+      );
+      const { container } = renderSidebar({
+        isWindowFullscreen: true,
+      });
+
+      const name = container.querySelector(
+        ".sw-sidebar-chrome .sw-sidebar-brand .sw-sidebar-brand__name",
+      );
+      expect(name).toHaveTextContent("RedWhisk Override");
+    } finally {
+      i18n.addResource(
+        "zh",
+        "translation",
+        "globalSettings.productName",
+        originalValue,
+      );
+    }
+  });
 });

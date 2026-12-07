@@ -254,17 +254,19 @@ export function SavedAgentSkillForm({
               {messages.settings.name}
             </Label>
             <Popover open={open} onOpenChange={setOpen}>
-              <PopoverTrigger>
-                <Button
-                  variant="outline"
-                  role="combobox"
-                  aria-expanded={open}
-                  className="w-full justify-between"
-                  id="skill-name"
-                >
-                  {skillName || messages.settings.selectSkillName}
-                  <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                </Button>
+              <PopoverTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    role="combobox"
+                    aria-expanded={open}
+                    className="w-full justify-between"
+                    id="skill-name"
+                  />
+                }
+              >
+                {skillName || messages.settings.selectSkillName}
+                <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
               </PopoverTrigger>
               <PopoverContent className="w-[400px] p-0">
                 <Command shouldFilter={false}>

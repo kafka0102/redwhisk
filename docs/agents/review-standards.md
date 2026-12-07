@@ -2,7 +2,14 @@
 
 审查 diff 时，Spec 轴除了票面验收，还要按下条判断。能用脚本拦住的事不写在这里。
 
-获取完整评审 diff（含未跟踪文件、自动排除 `.scratch/` 与纯生成快照）首选 `bash scripts/export-review-diff.sh [--base <ref>] --with-callers`（附带改动文件与直接调用方索引；未传 `--base` 时默认对比 `HEAD`）；超长测试文件按索引标注的行号区间定向 `read_file`。
+获取评审 diff（含未跟踪文件、自动排除 `.scratch/` 与纯生成快照）首选先跑 `bash scripts/export-review-diff.sh [--base <ref>] --index-only` 拿到完整索引（避免直接 `--with-callers` 输出过长被截断），再按路径用 `git diff <base> -- <prod-files>` 读生产改动，并按索引标注的 `src L*` 行号区间定向 `read_file` 测试与调用方文件；确认 diff 极小时可直接 `--with-callers`。未传 `--base` 时默认对比 `HEAD`。
+
+## 阅读边界
+
+- 评审阅读范围限于：本票 diff、`diff` 改动文件的直接上下游调用方，以及本次 diff 实际命中的规范/契约条款；**不因 `AGENTS.md` §4 列表通读全套无关前后端文档**。
+- `scripts/check-*.{sh,mjs}`、`eslint.config.js`、`tsconfig.json`、`package.json` 仅在本次 diff 改动它们时才纳入阅读；未改动时不读工程基础设施源码。
+- 修复 diff 仅含测试、未改动生产代码时，增量复审只读上一轮必须修清单、本次改动测试区间及所锁分支的对应源码行号，不重读未改动生产文件全文或无关规范文档。
+- 无明确问题指向时，不得横向通读无关子系统目录（如修改单一 Agent provider 时通读其他未改动 provider、无关前端模块或历史无关文档）。
 
 ## 先核对已有门禁
 
@@ -46,10 +53,3 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 - Markdown 正文容器（如 `.agents-message__markdown`）内的子组件渲染弹窗/浮层时，应优先通过 Portal 挂出容器或用高于正文后代标签规则的选择器特异度隔离，避免正文 `h3`/`p`/`ul` 规则覆盖弹窗排版。
 - `display: grid` / `flex` 内嵌 Markdown、`<pre>` 或长文本区域须确认收缩链具有 `min-width: 0`，并在对应 `*.browser.test.tsx` 中放入超长 `<pre>` 验证局部横向滚动且不撑破卡片。
 - Base UI Portal 浮层（如 `SelectContent` / `Popover` / `Dialog`）挂载在 `document.body`，不得依赖触发器祖先上的局部 CSS 变量；涉及弹层宽度或长文本省略的 `*.browser.test.tsx` 须实际打开弹层测量真实尺寸与截断。
-
-## 阅读边界
-
-- 评审阅读范围限于：本票 diff、`diff` 改动文件的直接上下游调用方，以及 `AGENTS.md` 按任务类型命中读取的规范/契约文档。
-- `scripts/check-*.{sh,mjs}`、`eslint.config.js`、`tsconfig.json`、`package.json` 仅在本次 diff 改动它们时才纳入阅读；未改动时不读工程基础设施源码。
-- 修复 diff 仅含测试、未改动生产代码时，增量复审只读上一轮必须修清单、本次改动测试区间及所锁分支的对应源码行号，不重读未改动生产文件全文或无关规范文档。
-- 无明确问题指向时，不得横向通读无关子系统目录（如修改单一 Agent provider 时通读其他未改动 provider、无关前端模块或历史无关文档）。

@@ -62,4 +62,24 @@ describe("browser-stylesheets", () => {
       );
     }
   });
+
+  it("includeAppCss 为 true 时注入 Tailwind preflight [hidden] 规则，默认及 false 时不注入", () => {
+    const hiddenRule =
+      '[hidden]:where(:not([hidden="until-found"])) { display: none !important; }';
+    const withAppCss = loadAppStylesheets(["src/shared/styles/tokens.css"], {
+      includeAppCss: true,
+    });
+    expect(withAppCss).toContain(hiddenRule);
+    expect(withAppCss.indexOf(hiddenRule)).toBeLessThan(
+      withAppCss.indexOf(":root {"),
+    );
+
+    const omitted = loadAppStylesheets(["src/shared/styles/tokens.css"]);
+    expect(omitted).not.toContain(hiddenRule);
+
+    const explicitFalse = loadAppStylesheets(["src/shared/styles/tokens.css"], {
+      includeAppCss: false,
+    });
+    expect(explicitFalse).not.toContain(hiddenRule);
+  });
 });

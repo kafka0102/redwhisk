@@ -25,6 +25,13 @@ if (typeof window.cancelIdleCallback !== "function") {
   };
 }
 
+// jsdom 未实现 HTMLCanvasElement.getContext()；@xterm/xterm 初始化会直接调用它并向
+// stderr 持续打印 "Not implemented: HTMLCanvasElement's getContext() method"。
+if (typeof HTMLCanvasElement !== "undefined") {
+  HTMLCanvasElement.prototype.getContext = (() =>
+    null) as typeof HTMLCanvasElement.prototype.getContext;
+}
+
 afterEach(() => {
   cleanup();
 });

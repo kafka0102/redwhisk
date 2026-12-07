@@ -1,19 +1,14 @@
-import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
+import { runChromeMeasurement } from "../../test/chrome-measurement";
 
 const MEASUREMENT_TIMEOUT_MS = 20_000;
+const TRANSPARENT_PNG_DATA_URI =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 interface SingleWindowLayoutMeasurement {
   expanded: {
@@ -69,6 +64,26 @@ interface SingleWindowLayoutMeasurement {
     expandBtnLeft: number;
     expandBtnRight: number;
     workspacePillLeft: number;
+  };
+  fullscreenExpanded: {
+    chromeHeight: number;
+    brandDisplay: string;
+    logoWidth: number;
+    logoHeight: number;
+    logoLeft: number;
+    logoRight: number;
+    nameLeft: number;
+    projectTriggerContentLeft: number;
+    brandRight: number;
+    collapseBtnLeft: number;
+    narrowBrandNameScrollWidth: number;
+    narrowBrandNameClientWidth: number;
+    narrowBrandNameTextOverflow: string;
+    narrowBrandNameWhiteSpace: string;
+    narrowBrandRight: number;
+    narrowCollapseBtnLeft: number;
+    narrowCollapseBtnRight: number;
+    narrowSidebarRight: number;
   };
 }
 
@@ -144,28 +159,6 @@ interface GlobalIssueCardLayoutMeasurement {
   prBadgeWidth: number;
 }
 
-function chromeBinary(): string {
-  const fromEnv = process.env.CHROME_PATH;
-  if (fromEnv !== undefined && fromEnv !== "" && existsSync(fromEnv)) {
-    return fromEnv;
-  }
-  const candidates = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-  ];
-  const found = candidates.find((candidate) => existsSync(candidate));
-  if (found === undefined) {
-    throw new Error(
-      "Chrome not found. Set CHROME_PATH to measure single-window layout.",
-    );
-  }
-  return found;
-}
-
 function stylesheet(): string {
   const base = loadAppStylesheets(
     [
@@ -183,45 +176,15 @@ function stylesheet(): string {
   return `${base}\n${singleWindowCss}`;
 }
 
-function runChromeMeasurement<T>(html: string): T {
-  const directory = mkdtempSync(join(tmpdir(), "redwhisk-sw-layout-"));
-  const filePath = join(directory, "layout.html");
-  try {
-    writeFileSync(filePath, html);
-    const result = spawnSync(
-      chromeBinary(),
-      [
-        "--headless",
-        "--disable-gpu",
-        "--window-size=1200,780",
-        "--virtual-time-budget=3000",
-        "--dump-dom",
-        filePath,
-      ],
-      {
-        encoding: "utf8",
-        timeout: MEASUREMENT_TIMEOUT_MS,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-    if (result.status !== 0) {
-      throw new Error(`Chrome exited ${result.status}: ${result.stderr ?? ""}`);
-    }
-    const match = (result.stdout ?? "").match(
-      /<pre id="out"[^>]*>([\s\S]*?)<\/pre>/,
-    );
-    if (match?.[1] === undefined || match[1] === "") {
-      throw new Error(
-        `Chrome did not return single-window measurements\n${result.stderr ?? ""}`,
-      );
-    }
-    return JSON.parse(match[1]) as T;
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+function runLayoutChromeMeasurement<T>(html: string): T {
+  return runChromeMeasurement<T>({
+    html,
+    tempPrefix: "redwhisk-sw-layout-",
+    fileName: "layout.html",
+    windowSize: "1200,780",
+    timeoutMs: MEASUREMENT_TIMEOUT_MS,
+    label: "single-window layout",
+  });
 }
 
 function measureSingleWindowLayout(): SingleWindowLayoutMeasurement {
@@ -274,12 +237,12 @@ ${stylesheet()}
   <div id="wb" class="sw-workbench">
     <div id="sb-container" class="sw-sidebar-container">
       <aside id="sb" class="sw-sidebar">
-        <div class="sw-sidebar-chrome">
-          <button id="collapse-btn" type="button" class="sw-icon-btn">C</button>
+        <div id="sidebar-chrome" class="sw-sidebar-chrome">
+          <div id="sidebar-brand" class="sw-sidebar-brand" style="display:none"><img id="sidebar-brand-logo" class="sw-sidebar-brand__logo" src="${TRANSPARENT_PNG_DATA_URI}" alt="" width="18" height="18" draggable="false" /><span id="sidebar-brand-name" class="sw-sidebar-brand__name">RedWhisk</span></div><button id="collapse-btn" type="button" class="sw-icon-btn">C</button>
         </div>
         <div class="sw-sidebar-head">
           <button id="proj-trigger" type="button" class="sw-project-trigger">
-            <span class="sw-project-trigger__label">All projects</span>
+            <span id="proj-trigger-label" class="sw-project-trigger__label">All projects</span>
           </button>
           <button type="button" class="sw-icon-btn">+</button>
         </div>
@@ -405,8 +368,13 @@ const sbContainer = document.getElementById("sb-container");
 const sb = document.getElementById("sb");
 const sbFooter = document.getElementById("sb-footer");
 const swMain = document.getElementById("sw-main");
+const sidebarChrome = document.getElementById("sidebar-chrome");
+const sidebarBrand = document.getElementById("sidebar-brand");
+const sidebarBrandLogo = document.getElementById("sidebar-brand-logo");
+const sidebarBrandName = document.getElementById("sidebar-brand-name");
 const collapseBtn = document.getElementById("collapse-btn");
 const projTrigger = document.getElementById("proj-trigger");
+const projTriggerLabel = document.getElementById("proj-trigger-label");
 const card = document.getElementById("session-card");
 const activeCard = document.getElementById("session-card-active");
 const innerSb = document.getElementById("inner-sb");
@@ -499,12 +467,57 @@ const fullscreenCollapsed = {
   workspacePillLeft: Math.round(wsPill.getBoundingClientRect().left),
 };
 
-document.getElementById("out").textContent = JSON.stringify({ expanded, lightStyles, darkStyles, collapsed, fullscreenCollapsed });
+wb.classList.remove("sw-workbench--sidebar-collapsed");
+sbContainer.classList.remove("sw-sidebar-container--collapsed");
+sbContainer.removeAttribute("hidden");
+expandAnchor.style.display = "none";
+sidebarBrand.style.display = "";
+
+const chromeRect = sidebarChrome.getBoundingClientRect();
+const logoRect = sidebarBrandLogo.getBoundingClientRect();
+const brandNameRect = sidebarBrandName.getBoundingClientRect();
+const brandRect = sidebarBrand.getBoundingClientRect();
+const projTriggerLabelRect = projTriggerLabel.getBoundingClientRect();
+const fullscreenCollapseRect = collapseBtn.getBoundingClientRect();
+
+const fullscreenExpandedBase = {
+  chromeHeight: Math.round(chromeRect.height),
+  brandDisplay: getComputedStyle(sidebarBrand).display,
+  logoWidth: Math.round(logoRect.width),
+  logoHeight: Math.round(logoRect.height),
+  logoLeft: Math.round(logoRect.left),
+  logoRight: Math.round(logoRect.right),
+  nameLeft: Math.round(brandNameRect.left),
+  projectTriggerContentLeft: Math.round(projTriggerLabelRect.left),
+  brandRight: Math.round(brandRect.right),
+  collapseBtnLeft: Math.round(fullscreenCollapseRect.left),
+};
+
+sidebarBrandName.textContent = "RedWhisk Enterprise Super Long Brand Name Overflow Check";
+sbContainer.style.setProperty("--sw-sidebar-width", "200px");
+const narrowBrandStyle = getComputedStyle(sidebarBrandName);
+const narrowBrandRect = sidebarBrand.getBoundingClientRect();
+const narrowCollapseRect = collapseBtn.getBoundingClientRect();
+const narrowSidebarRect = sb.getBoundingClientRect();
+
+const fullscreenExpanded = {
+  ...fullscreenExpandedBase,
+  narrowBrandNameScrollWidth: sidebarBrandName.scrollWidth,
+  narrowBrandNameClientWidth: sidebarBrandName.clientWidth,
+  narrowBrandNameTextOverflow: narrowBrandStyle.textOverflow,
+  narrowBrandNameWhiteSpace: narrowBrandStyle.whiteSpace,
+  narrowBrandRight: Math.round(narrowBrandRect.right),
+  narrowCollapseBtnLeft: Math.round(narrowCollapseRect.left),
+  narrowCollapseBtnRight: Math.round(narrowCollapseRect.right),
+  narrowSidebarRight: Math.round(narrowSidebarRect.right),
+};
+
+document.getElementById("out").textContent = JSON.stringify({ expanded, lightStyles, darkStyles, collapsed, fullscreenCollapsed, fullscreenExpanded });
 </script>
 </body>
 </html>`;
 
-  return runChromeMeasurement<SingleWindowLayoutMeasurement>(html);
+  return runLayoutChromeMeasurement<SingleWindowLayoutMeasurement>(html);
 }
 
 function measureGlobalIssueCardLayout(): GlobalIssueCardLayoutMeasurement {
@@ -736,7 +749,7 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  return runChromeMeasurement<GlobalIssueCardLayoutMeasurement>(html);
+  return runLayoutChromeMeasurement<GlobalIssueCardLayoutMeasurement>(html);
 }
 
 function measurePopoverLayout(): SingleWindowPopoverMeasurement {
@@ -874,44 +887,14 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  const directory = mkdtempSync(join(tmpdir(), "redwhisk-sw-popover-"));
-  const filePath = join(directory, "popover.html");
-  try {
-    writeFileSync(filePath, html);
-    const result = spawnSync(
-      chromeBinary(),
-      [
-        "--headless",
-        "--disable-gpu",
-        "--window-size=1200,780",
-        "--virtual-time-budget=3000",
-        "--dump-dom",
-        filePath,
-      ],
-      {
-        encoding: "utf8",
-        timeout: MEASUREMENT_TIMEOUT_MS,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-    if (result.status !== 0) {
-      throw new Error(`Chrome exited ${result.status}: ${result.stderr ?? ""}`);
-    }
-    const match = (result.stdout ?? "").match(
-      /<pre id="out"[^>]*>([\s\S]*?)<\/pre>/,
-    );
-    if (match?.[1] === undefined || match[1] === "") {
-      throw new Error(
-        `Chrome did not return popover measurements\n${result.stderr ?? ""}`,
-      );
-    }
-    return JSON.parse(match[1]) as SingleWindowPopoverMeasurement;
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  return runChromeMeasurement<SingleWindowPopoverMeasurement>({
+    html,
+    tempPrefix: "redwhisk-sw-popover-",
+    fileName: "popover.html",
+    windowSize: "1200,780",
+    timeoutMs: MEASUREMENT_TIMEOUT_MS,
+    label: "popover",
+  });
 }
 
 describe("single-window browser layout geometry", () => {
@@ -998,6 +981,40 @@ describe("single-window browser layout geometry", () => {
       expect(
         measured.fullscreenCollapsed.workspacePillLeft,
       ).toBeGreaterThanOrEqual(measured.fullscreenCollapsed.expandBtnRight);
+
+      expect(measured.fullscreenExpanded.chromeHeight).toBe(36);
+      expect(measured.fullscreenExpanded.brandDisplay).toBe("flex");
+      expect(measured.fullscreenExpanded.logoWidth).toBe(18);
+      expect(measured.fullscreenExpanded.logoHeight).toBe(18);
+      expect(measured.fullscreenExpanded.logoLeft).toBe(12);
+      expect(
+        measured.fullscreenExpanded.nameLeft -
+          measured.fullscreenExpanded.logoRight,
+      ).toBe(7);
+      expect(
+        Math.abs(
+          measured.fullscreenExpanded.logoLeft -
+            measured.fullscreenExpanded.projectTriggerContentLeft,
+        ),
+      ).toBeLessThanOrEqual(1);
+      expect(measured.fullscreenExpanded.brandRight + 8).toBeLessThanOrEqual(
+        measured.fullscreenExpanded.collapseBtnLeft,
+      );
+      expect(
+        measured.fullscreenExpanded.narrowBrandNameScrollWidth,
+      ).toBeGreaterThan(measured.fullscreenExpanded.narrowBrandNameClientWidth);
+      expect(measured.fullscreenExpanded.narrowBrandNameTextOverflow).toBe(
+        "ellipsis",
+      );
+      expect(measured.fullscreenExpanded.narrowBrandNameWhiteSpace).toBe(
+        "nowrap",
+      );
+      expect(
+        measured.fullscreenExpanded.narrowBrandRight + 8,
+      ).toBeLessThanOrEqual(measured.fullscreenExpanded.narrowCollapseBtnLeft);
+      expect(
+        measured.fullscreenExpanded.narrowCollapseBtnRight,
+      ).toBeLessThanOrEqual(measured.fullscreenExpanded.narrowSidebarRight - 8);
     },
     MEASUREMENT_TIMEOUT_MS,
   );

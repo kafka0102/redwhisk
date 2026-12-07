@@ -1,11 +1,8 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { loadAppStylesheets } from "../../../test/browser-stylesheets";
+import { runChromeMeasurement } from "../../../test/chrome-measurement";
 import { AgentMarkdown } from "./agent-markdown";
 
 const SHORT_TABLE = `| 环节 | 结果 |
@@ -14,28 +11,6 @@ const SHORT_TABLE = `| 环节 | 结果 |
 
 const LONG_TOKEN = "a".repeat(80);
 const CHROME_MEASUREMENT_TIMEOUT_MS = 20_000;
-
-function chromeBinary(): string {
-  const fromEnv = process.env.CHROME_PATH;
-  if (fromEnv !== undefined && fromEnv !== "" && existsSync(fromEnv)) {
-    return fromEnv;
-  }
-  const candidates = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-  ];
-  const found = candidates.find((candidate) => existsSync(candidate));
-  if (found === undefined) {
-    throw new Error(
-      "Chrome not found. Set CHROME_PATH so table layout can be measured.",
-    );
-  }
-  return found;
-}
 
 function measureTables(): {
   short: { lines: number; contentCh: number }[];
@@ -91,56 +66,16 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  const directory = mkdtempSync(join(tmpdir(), "redwhisk-table-"));
-  const filePath = join(directory, "table.html");
-  try {
-    writeFileSync(filePath, html);
-    const result = spawnSync(
-      chromeBinary(),
-      [
-        "--headless",
-        "--disable-gpu",
-        "--virtual-time-budget=3000",
-        "--dump-dom",
-        filePath,
-      ],
-      {
-        encoding: "utf8",
-        timeout: CHROME_MEASUREMENT_TIMEOUT_MS,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    const stderr = result.stderr ?? "";
-    if (result.error) {
-      throw chromeMeasurementError(
-        `Chrome measurement failed: ${result.error.message}`,
-        stderr,
-      );
-    }
-    if (result.status !== 0) {
-      throw chromeMeasurementError(`Chrome exited ${result.status}`, stderr);
-    }
-    const match = (result.stdout ?? "").match(
-      /<pre id="out">([\s\S]*?)<\/pre>/,
-    );
-    if (match?.[1] === undefined) {
-      throw chromeMeasurementError(
-        "Chrome did not return table measurements",
-        stderr,
-      );
-    }
-    return JSON.parse(match[1]) as {
-      short: { lines: number; contentCh: number }[];
-      long: { lines: number; contentCh: number };
-    };
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-
-function chromeMeasurementError(message: string, stderr: string): Error {
-  const detail = stderr.trim();
-  return new Error(detail === "" ? message : `${message}\n${detail}`);
+  return runChromeMeasurement<{
+    short: { lines: number; contentCh: number }[];
+    long: { lines: number; contentCh: number };
+  }>({
+    html,
+    tempPrefix: "redwhisk-table-",
+    fileName: "table.html",
+    timeoutMs: CHROME_MEASUREMENT_TIMEOUT_MS,
+    label: "table",
+  });
 }
 
 describe("助手消息表格的真实列宽", { retry: 1 }, () => {

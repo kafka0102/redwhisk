@@ -241,8 +241,10 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       worktreePath: null,
       isDirty: false,
     } as never);
-    vi.mocked(listAgentProfiles).mockResolvedValue(
-      makeEmptyAgentProfileListResponse([makeSingleWindowAgentProfile()]),
+    vi.mocked(listAgentProfiles).mockImplementation(async (input) =>
+      input.scope === "global"
+        ? makeEmptyAgentProfileListResponse([makeSingleWindowAgentProfile()])
+        : makeEmptyAgentProfileListResponse(),
     );
     vi.mocked(listProjectLabels).mockResolvedValue(
       makeEmptyProjectLabelListResponse(),
