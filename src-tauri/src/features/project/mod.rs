@@ -24,5 +24,7 @@ mod issue_source_count_tests;
 mod issue_source_display_mode_tests;
 #[cfg(test)]
 mod issue_source_settings_tests;
+#[cfg(test)]
+mod project_management_tests;
 
 pub use service::ProjectService;

@@ -215,6 +215,8 @@ pub fn run() {
             features::project::commands::open_project,
             features::project::commands::open_project_window,
             features::project::commands::update_project_settings,
+            features::project::commands::set_project_global_visibility,
+            features::project::commands::set_project_pinned,
             features::project::issue_source_commands::get_project_issue_source_settings,
             features::project::issue_source_commands::update_project_issue_source_settings,
             features::project::issue_source_commands::inspect_project_issue_connection,

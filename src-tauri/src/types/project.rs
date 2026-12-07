@@ -95,6 +95,29 @@ pub struct DeleteProjectInput {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SetProjectGlobalVisibilityInput {
+    pub project_id: i64,
+    pub hidden_in_all: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetProjectPinnedInput {
+    pub project_id: i64,
+    pub pinned: bool,
+}
+
+pub const PROJECT_LIST_CHANGED_EVENT: &str = "project-list-changed";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectListChangedEvent {
+    pub project_id: i64,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateProjectSettingsInput {
     pub project_id: i64,
     pub name: String,
@@ -174,6 +197,9 @@ pub struct ProjectSummary {
     pub confirm_completion_action: bool,
     pub created_at: i64,
     pub last_opened_at: i64,
+    pub hidden_in_all: bool,
+    pub pinned_at: Option<i64>,
+    pub last_issue_activity_at: Option<i64>,
     #[serde(skip)]
     pub removed_at: Option<i64>,
     #[serde(default)]
@@ -225,6 +251,9 @@ pub struct ProjectListItem {
     pub confirm_completion_action: bool,
     pub created_at: i64,
     pub last_opened_at: i64,
+    pub hidden_in_all: bool,
+    pub pinned_at: Option<i64>,
+    pub last_issue_activity_at: Option<i64>,
     pub path_status: ProjectPathStatus,
     pub has_open_window: bool,
 }

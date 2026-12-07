@@ -5,6 +5,19 @@ import type {
   ProjectIssueConnection,
 } from "../settings/issue-source-commands";
 
+export {
+  PROJECT_LIST_CHANGED_EVENT,
+  deleteProject,
+  removeProjectFromList,
+  setProjectGlobalVisibility,
+  setProjectPinned,
+  type DeleteProjectInput,
+  type ProjectListChangedEvent,
+  type RemoveProjectFromListInput,
+  type SetProjectGlobalVisibilityInput,
+  type SetProjectPinnedInput,
+} from "../../shared/commands/project-management-commands";
+
 export interface LocalDataStatus {
   databaseExists: boolean;
   currentVersion: string | null;
@@ -70,14 +83,6 @@ export interface OpenProjectInput {
   projectId: number;
 }
 
-export interface RemoveProjectFromListInput {
-  projectId: number;
-}
-
-export interface DeleteProjectInput {
-  projectId: number;
-}
-
 export type ProjectWorktreeLocation =
   | "repo_sibling"
   | "repo_internal"
@@ -109,6 +114,9 @@ export interface ProjectRecord {
   confirmCompletionAction: boolean;
   createdAt: number;
   lastOpenedAt: number;
+  hiddenInAll: boolean;
+  pinnedAt: number | null;
+  lastIssueActivityAt: number | null;
   // Rust ProjectSummary.code_workspaces 是 Vec<CodeWorkspaceRoot>，无 skip_serializing_if，
   // 序列化时键始终存在（值可能为空数组）。前端 ProjectRecord.codeWorkspaces 与之同步。
   codeWorkspaces: Array<{
@@ -173,14 +181,4 @@ export function openProjectWindow(
   return invokeCommand<OpenProjectWindowResponse>("open_project_window", {
     input,
   });
-}
-
-export function removeProjectFromList(
-  input: RemoveProjectFromListInput,
-): Promise<void> {
-  return invokeCommand<void>("remove_project_from_list", { input });
-}
-
-export function deleteProject(input: DeleteProjectInput): Promise<void> {
-  return invokeCommand<void>("delete_project", { input });
 }

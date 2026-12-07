@@ -1,4 +1,4 @@
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 use super::service::ProjectService;
 use crate::app_state::AppState;
@@ -7,8 +7,9 @@ use crate::features::settings::agent_skill_commands::trigger_project_skill_refre
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project::{
     CreateProjectInput, DeleteProjectInput, OpenProjectInput, OpenProjectWindowResponse,
-    ProjectListResponse, ProjectSummary, RemoveProjectFromListInput, UpdateProjectSettingsInput,
-    ValidateProjectRepoPathInput, ValidateProjectRepoPathResponse,
+    ProjectListChangedEvent, ProjectListResponse, ProjectSummary, RemoveProjectFromListInput,
+    SetProjectGlobalVisibilityInput, SetProjectPinnedInput, UpdateProjectSettingsInput,
+    ValidateProjectRepoPathInput, ValidateProjectRepoPathResponse, PROJECT_LIST_CHANGED_EVENT,
 };
 use crate::types::window_mode::WindowMode;
 
@@ -20,6 +21,7 @@ pub fn create_project(
 ) -> Result<ProjectSummary, CommandError> {
     let data_dir = prepare_project_data_dir(&app, &state)?;
     let project = ProjectService::create_project_in_data_dir(data_dir, input)?;
+    emit_project_list_changed(&app, project.id, "created");
     trigger_project_skill_refresh(
         app,
         state.agent_skills.clone(),
@@ -154,7 +156,51 @@ pub fn update_project_settings(
 ) -> Result<ProjectSummary, CommandError> {
     state.verify_window_project_scope(caller_window.label(), input.project_id)?;
     let data_dir = prepare_project_data_dir(&app, &state)?;
-    ProjectService::update_project_settings_in_data_dir(data_dir, input)
+    let project = ProjectService::update_project_settings_in_data_dir(data_dir, input)?;
+    emit_project_list_changed(&app, project.id, "settings_updated");
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn set_project_global_visibility(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: SetProjectGlobalVisibilityInput,
+) -> Result<ProjectSummary, CommandError> {
+    let data_dir = prepare_project_data_dir(&app, &state)?;
+    let project = tauri::async_runtime::spawn_blocking(move || {
+        ProjectService::set_project_global_visibility_in_data_dir(data_dir, input)
+    })
+    .await
+    .map_err(project_join_error)??;
+    emit_project_list_changed(&app, project.id, "visibility_updated");
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn set_project_pinned(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: SetProjectPinnedInput,
+) -> Result<ProjectSummary, CommandError> {
+    let data_dir = prepare_project_data_dir(&app, &state)?;
+    let project = tauri::async_runtime::spawn_blocking(move || {
+        ProjectService::set_project_pinned_in_data_dir(data_dir, input)
+    })
+    .await
+    .map_err(project_join_error)??;
+    emit_project_list_changed(&app, project.id, "pin_updated");
+    Ok(project)
+}
+
+pub(crate) fn emit_project_list_changed(app: &tauri::AppHandle, project_id: i64, reason: &str) {
+    let _ = app.emit(
+        PROJECT_LIST_CHANGED_EVENT,
+        ProjectListChangedEvent {
+            project_id,
+            reason: reason.to_string(),
+        },
+    );
 }
 
 #[tauri::command]

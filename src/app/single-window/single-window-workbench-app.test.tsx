@@ -665,6 +665,9 @@ describe("SingleWindowWorkbenchApp", () => {
       confirmCompletionAction: false,
       createdAt: 1_700_000_000_000,
       lastOpenedAt: 1_700_000_000_000,
+      hiddenInAll: false,
+      pinnedAt: null,
+      lastIssueActivityAt: null,
       codeWorkspaces: [],
     });
 

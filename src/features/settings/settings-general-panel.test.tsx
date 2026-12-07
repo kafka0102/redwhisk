@@ -44,6 +44,9 @@ describe("general settings", () => {
       confirmCompletionAction: false,
       createdAt: 1,
       lastOpenedAt: 2,
+      hiddenInAll: false,
+      pinnedAt: null,
+      lastIssueActivityAt: null,
       codeWorkspaces: [],
     });
   });

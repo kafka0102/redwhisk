@@ -29,6 +29,9 @@ export function makeSingleWindowProjectItem(
     confirmCompletionAction: true,
     createdAt: 1_700_000_000_000,
     lastOpenedAt: 1_700_000_000_000,
+    hiddenInAll: false,
+    pinnedAt: null,
+    lastIssueActivityAt: null,
     pathStatus: "available",
     hasOpenWindow: false,
   };
