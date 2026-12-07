@@ -354,4 +354,36 @@ describe("SavedAgentSkillForm", () => {
     expect(await screen.findByText("Not detected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
+
+  it("技能名称触发器使用单个 combobox 按钮且不嵌套 button 元素", async () => {
+    const consoleErrorSpy = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    try {
+      const { container } = render(
+        <SavedAgentSkillForm
+          mode="create"
+          projectId={1}
+          onCancel={vi.fn()}
+          onSaved={vi.fn()}
+        />,
+      );
+
+      const trigger = screen.getByRole("combobox", {
+        name: "Name",
+      });
+      expect(trigger.tagName).toBe("BUTTON");
+      expect(trigger).toHaveAttribute("id", "skill-name");
+      expect(trigger.querySelector("button")).toBeNull();
+      expect(trigger.parentElement?.closest("button")).toBeNull();
+      expect(container.querySelectorAll("#skill-name")).toHaveLength(1);
+
+      const errorMessages = consoleErrorSpy.mock.calls.flat().map(String);
+      expect(
+        errorMessages.some((msg) => msg.includes("cannot contain a nested")),
+      ).toBe(false);
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
 });
