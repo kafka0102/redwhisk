@@ -1638,6 +1638,55 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn commit_history_reads_trimmed_author_email_and_omits_blank_email() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let root = temp_dir.path();
+        init_git_repo(root);
+
+        let commit_with_email = |message: &str, name: &str, email: &str| {
+            let output = Command::new("git")
+                .args(["commit", "--allow-empty", "-m", message])
+                .current_dir(root)
+                .env("GIT_AUTHOR_NAME", name)
+                .env("GIT_AUTHOR_EMAIL", email)
+                .env("GIT_COMMITTER_NAME", name)
+                .env("GIT_COMMITTER_EMAIL", "committer@example.com")
+                .output()
+                .expect("run git commit");
+            assert!(
+                output.status.success(),
+                "git commit failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+
+        commit_with_email("blank email commit", "Alice", "   ");
+        commit_with_email("valid email commit", "Alice", " alice@example.com ");
+
+        let history =
+            read_workspace_commit_history(root, None, None, None).expect("read commit history");
+        assert_eq!(history.commits.len(), 2);
+        assert_eq!(history.commits[0].message, "valid email commit");
+        assert_eq!(
+            history.commits[0].author_email.as_deref(),
+            Some("alice@example.com")
+        );
+        let valid_json = serde_json::to_value(&history.commits[0]).expect("serialize valid commit");
+        assert_eq!(
+            valid_json.get("authorEmail").and_then(|v| v.as_str()),
+            Some("alice@example.com")
+        );
+
+        assert_eq!(history.commits[1].message, "blank email commit");
+        assert_eq!(history.commits[1].author_email, None);
+        let blank_json = serde_json::to_value(&history.commits[1]).expect("serialize blank commit");
+        assert!(
+            blank_json.get("authorEmail").is_none(),
+            "blank authorEmail must be omitted from JSON: {blank_json}"
+        );
+    }
+
+    #[test]
     fn commit_history_lists_recent_commits_in_non_worktree_branch() {
         let temp_dir = tempfile::tempdir().expect("temp dir");
         let root = temp_dir.path();

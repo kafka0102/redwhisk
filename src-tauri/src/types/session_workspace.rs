@@ -119,6 +119,8 @@ pub struct WorkspaceCommitRecord {
     pub short_hash: String,
     pub message: String,
     pub author_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author_email: Option<String>,
     pub committed_at: i64,
     pub files: Vec<WorkspaceCommitChangedFile>,
     pub is_pushed: bool,

@@ -3,6 +3,9 @@ use tauri::{Emitter, State};
 
 use super::workspace::SessionWorkspaceService;
 use crate::app_state::AppState;
+use crate::types::commit_author_avatar::{
+    ResolveWorkspaceCommitAuthorAvatarsInput, ResolveWorkspaceCommitAuthorAvatarsResponse,
+};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::session_workspace::{
     CodeWorkspaceRootsResponse, ProbeGithubCommitInput, ProbeGithubCommitResponse,
@@ -76,6 +79,19 @@ pub async fn get_project_worktree_commit_history(
 ) -> Result<ProjectWorktreeCommitHistoryResponse, CommandError> {
     let data_dir = prepare_workspace_data_dir(&app, &state)?;
     run_workspace_blocking(data_dir, move |service| service.get_commit_history(input)).await
+}
+
+#[tauri::command]
+pub async fn resolve_workspace_commit_author_avatars(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: ResolveWorkspaceCommitAuthorAvatarsInput,
+) -> Result<ResolveWorkspaceCommitAuthorAvatarsResponse, CommandError> {
+    let data_dir = prepare_workspace_data_dir(&app, &state)?;
+    run_workspace_blocking(data_dir, move |service| {
+        service.resolve_commit_author_avatars(input)
+    })
+    .await
 }
 
 #[tauri::command]

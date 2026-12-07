@@ -25,6 +25,7 @@ import {
   resolveWorkspaceGithubRemote,
   probeGithubCommit,
   readSessionImagePreview,
+  resolveWorkspaceCommitAuthorAvatars,
 } from "./workspace-commands";
 
 vi.mock("../commands/command-client", () => ({
@@ -420,6 +421,41 @@ describe("workspace commands", () => {
           projectId: 1,
           sessionId: 10,
           path: "assets/diagram.png",
+        },
+      },
+    );
+  });
+
+  it("invokes resolve_workspace_commit_author_avatars with authors envelope", async () => {
+    await expect(
+      resolveWorkspaceCommitAuthorAvatars({
+        projectId: 1,
+        sessionId: 2,
+        workspacePath: "/tmp/repo",
+        authors: [
+          {
+            authorName: "Alice",
+            authorEmail: "alice@example.com",
+            commitHash: "abc123",
+          },
+        ],
+      }),
+    ).resolves.toEqual({ command: "resolve_workspace_commit_author_avatars" });
+
+    expect(invokeCommandMock).toHaveBeenCalledWith(
+      "resolve_workspace_commit_author_avatars",
+      {
+        input: {
+          projectId: 1,
+          sessionId: 2,
+          workspacePath: "/tmp/repo",
+          authors: [
+            {
+              authorName: "Alice",
+              authorEmail: "alice@example.com",
+              commitHash: "abc123",
+            },
+          ],
         },
       },
     );

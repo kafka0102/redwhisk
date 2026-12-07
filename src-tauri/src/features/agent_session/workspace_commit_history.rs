@@ -28,6 +28,7 @@ struct CommitLogEntry {
     hash: String,
     short_hash: String,
     author_name: String,
+    author_email: Option<String>,
     committed_at_seconds: i64,
     message: String,
     files: Vec<WorkspaceCommitChangedFile>,
@@ -94,7 +95,7 @@ pub(super) fn read_workspace_commit_history(
             "--name-status".to_string(),
             "-M".to_string(),
             "-C".to_string(),
-            "--format=%H%x00%h%x00%an%x00%ct%x00%s".to_string(),
+            "--format=%H%x00%h%x00%an%x00%ae%x00%ct%x00%s".to_string(),
         ],
     )?;
 
@@ -109,7 +110,7 @@ pub(super) fn read_workspace_commit_history(
         branch_name.as_deref(),
     );
 
-    // 解析：含 NUL 的行是提交头（hash\0shorthash\0author\0ct\0message），其后到下一
+    // 解析：含 NUL 的行是提交头（hash\0shorthash\0author\0email\0ct\0message），其后到下一
     // 个头之间的非空行是该提交的 name-status 变更文件，累加到最近一条提交上。
     let mut entries: Vec<CommitLogEntry> = Vec::new();
     for line in log_output.lines() {
@@ -119,12 +120,19 @@ pub(super) fn read_workspace_commit_history(
             if hash.is_empty() {
                 continue;
             }
+            let short_hash = parts.next().unwrap_or_default().to_string();
+            let author_name = parts.next().unwrap_or_default().to_string();
+            let trimmed_email = parts.next().unwrap_or_default().trim();
+            let author_email = (!trimmed_email.is_empty()).then(|| trimmed_email.to_string());
+            let committed_at_seconds = parts.next().unwrap_or_default().parse::<i64>().unwrap_or(0);
+            let message = parts.next().unwrap_or_default().to_string();
             entries.push(CommitLogEntry {
                 hash,
-                short_hash: parts.next().unwrap_or_default().to_string(),
-                author_name: parts.next().unwrap_or_default().to_string(),
-                committed_at_seconds: parts.next().unwrap_or_default().parse::<i64>().unwrap_or(0),
-                message: parts.next().unwrap_or_default().to_string(),
+                short_hash,
+                author_name,
+                author_email,
+                committed_at_seconds,
+                message,
                 files: Vec::new(),
             });
         } else if let Some(entry) = entries.last_mut() {
@@ -148,6 +156,7 @@ pub(super) fn read_workspace_commit_history(
             short_hash: entry.short_hash,
             message: entry.message,
             author_name: entry.author_name,
+            author_email: entry.author_email,
             committed_at: entry.committed_at_seconds.saturating_mul(1_000),
             files: entry.files,
             pushed_to: if is_pushed { upstream.clone() } else { None },

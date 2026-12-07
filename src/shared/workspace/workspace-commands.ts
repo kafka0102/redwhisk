@@ -211,11 +211,34 @@ export interface WorkspaceCommitRecord {
   shortHash: string;
   message: string;
   authorName: string;
+  authorEmail?: string | null;
   committedAt: number;
   files: WorkspaceCommitChangedFile[];
   isPushed: boolean;
   pushedTo?: string | null;
   isCreatedInWorktree: boolean;
+}
+
+export interface CommitAuthorAvatarQuery {
+  authorName: string;
+  authorEmail?: string | null;
+  commitHash?: string | null;
+}
+
+export interface ResolveWorkspaceCommitAuthorAvatarsInput {
+  projectId: number;
+  sessionId?: number | null;
+  workspacePath?: string | null;
+  authors: CommitAuthorAvatarQuery[];
+}
+
+export interface CommitAuthorAvatarEntry {
+  authorKey: string;
+  avatarUrl: string;
+}
+
+export interface ResolveWorkspaceCommitAuthorAvatarsResponse {
+  avatars: CommitAuthorAvatarEntry[];
 }
 
 /** 本地相对 upstream 的同步状态（无 fetch；不可同步时为 null/缺省）。 */
@@ -275,6 +298,15 @@ export function getProjectWorktreeCommitHistory(
 ): Promise<ProjectWorktreeCommitHistoryResponse> {
   return invokeCommand<ProjectWorktreeCommitHistoryResponse>(
     "get_project_worktree_commit_history",
+    { input },
+  );
+}
+
+export function resolveWorkspaceCommitAuthorAvatars(
+  input: ResolveWorkspaceCommitAuthorAvatarsInput,
+): Promise<ResolveWorkspaceCommitAuthorAvatarsResponse> {
+  return invokeCommand<ResolveWorkspaceCommitAuthorAvatarsResponse>(
+    "resolve_workspace_commit_author_avatars",
     { input },
   );
 }

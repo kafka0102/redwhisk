@@ -75,6 +75,9 @@ mod workspace;
 mod workspace_checkout_filter;
 mod workspace_checkout_ops;
 pub mod workspace_commands;
+mod workspace_commit_avatars;
+mod workspace_commit_avatars_github;
+mod workspace_commit_avatars_gitlab;
 mod workspace_commit_history;
 mod workspace_diff;
 mod workspace_diff_commit;
@@ -136,3 +139,9 @@ mod tui_hook_turn_fallback_tests;
 pub(crate) mod tui_hook_turn_tests;
 #[cfg(test)]
 mod tui_start_tests;
+#[cfg(test)]
+mod workspace_commit_avatars_github_tests;
+#[cfg(test)]
+mod workspace_commit_avatars_gitlab_tests;
+#[cfg(test)]
+mod workspace_commit_avatars_tests;

@@ -12,6 +12,7 @@ pub mod app_theme;
 pub mod app_update;
 pub mod change_request;
 pub mod code_language;
+pub mod commit_author_avatar;
 pub mod completion_attempt;
 pub mod errors;
 pub mod host_attachment;

@@ -498,6 +498,19 @@
         "reason": "optional"
       }
     },
+    "CommitAuthorAvatarEntry": {
+      "fields": {
+        "authorKey": "required",
+        "avatarUrl": "required"
+      }
+    },
+    "CommitAuthorAvatarQuery": {
+      "fields": {
+        "authorEmail": "optional",
+        "authorName": "required",
+        "commitHash": "optional"
+      }
+    },
     "CompleteIssueCleanInput": {
       "fields": {
         "issueId": "required",
@@ -1585,6 +1598,19 @@
         "sessionId": "required"
       }
     },
+    "ResolveWorkspaceCommitAuthorAvatarsInput": {
+      "fields": {
+        "authors": "required",
+        "projectId": "required",
+        "sessionId": "optional",
+        "workspacePath": "optional"
+      }
+    },
+    "ResolveWorkspaceCommitAuthorAvatarsResponse": {
+      "fields": {
+        "avatars": "required"
+      }
+    },
     "ResolveWorkspaceGithubRemoteResponse": {
       "fields": {
         "remote": "optional"
@@ -2098,6 +2124,7 @@
     },
     "WorkspaceCommitRecord": {
       "fields": {
+        "authorEmail": "optional",
         "authorName": "required",
         "committedAt": "required",
         "files": "required",

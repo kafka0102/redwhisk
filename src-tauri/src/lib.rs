@@ -309,6 +309,7 @@ pub fn run() {
             features::agent_session::workspace_commands::get_project_worktree_changes,
             features::agent_session::workspace_commands::list_code_workspace_roots,
             features::agent_session::workspace_commands::get_project_worktree_commit_history,
+            features::agent_session::workspace_commands::resolve_workspace_commit_author_avatars,
             features::agent_session::workspace_commands::get_project_worktree_file_tree,
             features::agent_session::workspace_commands::search_project_worktree_content,
             features::agent_session::workspace_commands::list_project_checkout_branches,
