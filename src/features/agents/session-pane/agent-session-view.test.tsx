@@ -22,6 +22,7 @@ import {
 } from "../message-stream/message-stream-return-state";
 import { clearAgentMessageStreamCacheForTest } from "../message-stream/use-agent-message-stream";
 import { clearComposerDraftCacheForTest } from "../composer/use-agent-composer";
+import { clearWorkspaceFileExistenceCacheForTest } from "../message-stream/use-workspace-file-existence";
 
 // vi.hoisted 让 mock 工厂与测试体共享同一份可变 listeners，便于推送事件。
 const mocks = vi.hoisted(() => ({
@@ -90,6 +91,18 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 vi.mock("@tauri-apps/api/path", () => ({
   homeDir: vi.fn().mockResolvedValue("/Users/tester"),
+}));
+
+const workspaceMocks = vi.hoisted(() => ({
+  statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
+  readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
+  readProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
+}));
+
+vi.mock("../../../shared/workspace/workspace-commands", () => ({
+  statProjectWorktreeFile: workspaceMocks.statProjectWorktreeFile,
+  readSessionImagePreview: workspaceMocks.readSessionImagePreview,
+  readProjectWorktreeFile: workspaceMocks.readProjectWorktreeFile,
 }));
 
 const {
@@ -260,7 +273,20 @@ function withScrollLayout(
 
 beforeEach(() => {
   clearAgentMessageStreamCacheForTest();
+  clearWorkspaceFileExistenceCacheForTest();
   resetMessageStreamReturnStateCacheForTests();
+  workspaceMocks.statProjectWorktreeFile.mockReset();
+  workspaceMocks.statProjectWorktreeFile.mockImplementation(() =>
+    Promise.reject(new Error("not found")),
+  );
+  workspaceMocks.readSessionImagePreview.mockReset();
+  workspaceMocks.readSessionImagePreview.mockImplementation(() =>
+    Promise.reject(new Error("not found")),
+  );
+  workspaceMocks.readProjectWorktreeFile.mockReset();
+  workspaceMocks.readProjectWorktreeFile.mockImplementation(() =>
+    Promise.reject(new Error("not found")),
+  );
   windowMocks.focusListener = null;
   windowMocks.isFocused.mockReset();
   windowMocks.isFocused.mockResolvedValue(true);
@@ -2871,5 +2897,74 @@ describe("AgentSessionView 运行中 Turn 插入门控与回落", () => {
     await waitFor(() => {
       expect(trigger).toHaveTextContent("gpt-5.6");
     });
+  });
+
+  it("向 AgentMessageStreamView 透传完整 sourceEntries 以承接子智能体写入并按 turn_boundary 隔离", async () => {
+    workspaceMocks.statProjectWorktreeFile.mockResolvedValue({
+      filePath: "docs/sub.html",
+      sizeBytes: 32,
+      modifiedAt: null,
+    });
+    workspaceMocks.readProjectWorktreeFile.mockResolvedValue({
+      filePath: "docs/sub.html",
+      language: "html",
+      content: "<div>Subagent Output</div>",
+      modifiedAt: null,
+      sizeBytes: 26,
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      previewBytesBase64: "",
+    });
+    readAgentTimelineMock.mockReset();
+    readAgentTimelineMock.mockResolvedValue({
+      items: [
+        {
+          turnId: "t1",
+          item: {
+            type: "tool_call",
+            callId: "sub-w1",
+            name: "write",
+            detail: { type: "write", path: "docs/sub.html" },
+            status: "completed",
+            subagentId: "sub-1",
+          },
+        },
+        {
+          turnId: "t1",
+          item: {
+            type: "assistant_message",
+            text: "Turn 1 主汇总：[proto-1](docs/sub.html)",
+            messageId: "main-a1",
+          },
+        },
+        {
+          turnId: "t2",
+          item: {
+            type: "assistant_message",
+            text: "Turn 2 总结：[proto-2](docs/sub.html)",
+            messageId: "main-a2",
+          },
+        },
+      ] as never,
+      effort: null,
+      model: null,
+    });
+
+    const { container } = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        workspacePath="/repo/app"
+        onOpenFilePath={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    });
+    expect(workspaceMocks.readProjectWorktreeFile).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("proto-2")).toBeInTheDocument();
   });
 });

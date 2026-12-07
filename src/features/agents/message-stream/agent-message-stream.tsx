@@ -65,6 +65,11 @@ export function AgentMessageStream({
 
 interface AgentMessageStreamViewProps {
   state: MessageStreamState;
+  /**
+   * 完整未裁剪的原始流条目（包含 `turn_boundary` 与子智能体工具变更）。
+   * 省略时由下游卡片层回退使用 `state.entries`。
+   */
+  sourceEntries?: readonly MessageStreamEntry[];
   isTurnRunning?: boolean;
   /** 当前 session 的 agent 类型，用于区分 Claude / Codex 的渲染策略。 */
   agentType?: AgentType;
@@ -100,6 +105,7 @@ interface AgentMessageStreamViewProps {
  */
 export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   state,
+  sourceEntries,
   isTurnRunning = false,
   agentType,
   isActive = true,
@@ -259,6 +265,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
         ) : null}
         <AgentMessageCards
           entries={entries}
+          sourceEntries={sourceEntries}
           reasoningInProgress={isTurnActive}
           expandedEntryIds={state.expandedEntryIds}
           entryLoadErrors={state.entryLoadErrors}

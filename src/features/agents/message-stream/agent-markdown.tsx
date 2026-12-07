@@ -233,12 +233,33 @@ interface AgentMarkdownProps {
   children: string;
   /** 本地文件链接能力；缺失时本地路径只显示文本（不接管链接）。 */
   sessionFileLinks?: SessionFileLinks;
+  /**
+   * 允许渲染工作区 HTML 预览卡的相对路径集合（已完成去重）。
+   * 省略时按消息正文中所有存在的工作区 `.html`/`.htm` 引用渲染（兼容独立调用方）。
+   */
+  workspaceHtmlPreviewPaths?: readonly string[];
   /** 点击已加载内联图片时打开统一 Lightbox；省略时保持可渲染且点击无副作用。 */
   onOpenImageLightbox?: (image: MessageLightboxImage) => void;
 }
 
 /** 无候选路径时的稳定空数组，避免每次渲染换新引用导致探测 effect 重跑。 */
 const NO_CANDIDATE_PATHS: readonly string[] = [];
+
+function deduplicatePaths(paths: readonly string[]): readonly string[] {
+  if (paths.length === 0) {
+    return NO_CANDIDATE_PATHS;
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const filePath of paths) {
+    if (filePath.length === 0 || seen.has(filePath)) {
+      continue;
+    }
+    seen.add(filePath);
+    result.push(filePath);
+  }
+  return result.length === 0 ? NO_CANDIDATE_PATHS : result;
+}
 
 /**
  * 单个行内代码 span → 工作区相对路径；不像路径、无法相对化或未接侧栏时返回 `null`。
@@ -286,13 +307,19 @@ function collectCandidatePaths(
 export const AgentMarkdown = memo(function AgentMarkdown({
   children,
   sessionFileLinks,
+  workspaceHtmlPreviewPaths,
   onOpenImageLightbox,
 }: AgentMarkdownProps) {
   const { t } = useI18n();
-  const htmlCandidatePaths = useMemo(
-    () => extractMarkdownHtmlFilePaths(children, sessionFileLinks),
-    [children, sessionFileLinks],
-  );
+  const htmlCandidatePaths = useMemo(() => {
+    if (sessionFileLinks === undefined) {
+      return NO_CANDIDATE_PATHS;
+    }
+    if (workspaceHtmlPreviewPaths !== undefined) {
+      return deduplicatePaths(workspaceHtmlPreviewPaths);
+    }
+    return extractMarkdownHtmlFilePaths(children, sessionFileLinks);
+  }, [children, sessionFileLinks, workspaceHtmlPreviewPaths]);
   const candidatePaths = useMemo(
     () => collectCandidatePaths(children, sessionFileLinks, htmlCandidatePaths),
     [children, htmlCandidatePaths, sessionFileLinks],

@@ -134,6 +134,7 @@ export function SessionSubagentTabView({
           onEntryExpandedChange={onEntryExpandedChange}
           sessionFileLinks={sessionFileLinks}
           sessionId={undefined}
+          sourceEntries={streamState.entries}
           state={projectedState}
         />
       </div>

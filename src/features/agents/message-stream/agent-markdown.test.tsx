@@ -976,4 +976,110 @@ describe("AgentMarkdown HTML 原型预览卡", () => {
     expect(readProjectWorktreeFileMock).not.toHaveBeenCalled();
     expect(container.querySelectorAll("iframe")).toHaveLength(0);
   });
+
+  it("传 workspaceHtmlPreviewPaths={[]} 时不渲染工作区预览卡，但保持链接可点与 html-preview 围栏渲染", async () => {
+    statMock.mockResolvedValue({
+      filePath: "docs/demo.html",
+      sizeBytes: 42,
+      modifiedAt: null,
+    });
+    const openFilePath = vi.fn();
+    const user = userEvent.setup();
+
+    const { container } = render(
+      <AgentMarkdown
+        sessionFileLinks={{ ...SESSION_FILE_LINKS, openFilePath }}
+        workspaceHtmlPreviewPaths={[]}
+      >
+        {`查看 [Demo](docs/demo.html) 与 \`docs/demo.html\`。
+
+\`\`\`html-preview
+<div>Inline Fence</div>
+\`\`\``}
+      </AgentMarkdown>,
+    );
+
+    const iframes = container.querySelectorAll("iframe");
+    expect(iframes).toHaveLength(1);
+    expect(iframes[0]?.getAttribute("srcdoc")).toContain(
+      "<div>Inline Fence</div>",
+    );
+    expect(readProjectWorktreeFileMock).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("button", {
+          name: "Open file docs/demo.html",
+        }),
+      ).toHaveLength(2);
+    });
+    const fileButtons = screen.getAllByRole("button", {
+      name: "Open file docs/demo.html",
+    });
+    await user.click(fileButtons[0]);
+    await user.click(fileButtons[1]);
+    expect(openFilePath).toHaveBeenNthCalledWith(1, "docs/demo.html");
+    expect(openFilePath).toHaveBeenNthCalledWith(2, "docs/demo.html");
+  });
+
+  it("传 workspaceHtmlPreviewPaths 白名单时去重且仅渲染允许且存在的路径", async () => {
+    statMock.mockImplementation(async (input) => {
+      if (
+        input.filePath === "docs/demo.html" ||
+        input.filePath === "docs/alt.htm"
+      ) {
+        return { filePath: input.filePath, sizeBytes: 42, modifiedAt: null };
+      }
+      throw new Error("not found");
+    });
+    readProjectWorktreeFileMock.mockImplementation(async (input) => ({
+      filePath: input.filePath,
+      language: "html",
+      content: `<p>${input.filePath}</p>`,
+      modifiedAt: null,
+      sizeBytes: 24,
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      previewBytesBase64: "",
+    }));
+
+    const { container } = render(
+      <AgentMarkdown
+        sessionFileLinks={SESSION_FILE_LINKS}
+        workspaceHtmlPreviewPaths={[
+          "",
+          "docs/demo.html",
+          "docs/demo.html",
+          "docs/missing.html",
+        ]}
+      >
+        {
+          "查看 [Demo](docs/demo.html)、[Alt](docs/alt.htm) 与 [Missing](docs/missing.html)。"
+        }
+      </AgentMarkdown>,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    });
+    expect(readProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("iframe")?.getAttribute("srcdoc")).toContain(
+      "<p>docs/demo.html</p>",
+    );
+    expect(screen.queryByText("alt.htm")).not.toBeInTheDocument();
+    expect(screen.queryByText("missing.html")).not.toBeInTheDocument();
+  });
+
+  it("未传 sessionFileLinks 时即使传 workspaceHtmlPreviewPaths 也不探测不渲染", () => {
+    const { container } = render(
+      <AgentMarkdown workspaceHtmlPreviewPaths={["docs/demo.html"]}>
+        {"查看 [Demo](docs/demo.html)。"}
+      </AgentMarkdown>,
+    );
+
+    expect(statMock).not.toHaveBeenCalled();
+    expect(readProjectWorktreeFileMock).not.toHaveBeenCalled();
+    expect(container.querySelectorAll("iframe")).toHaveLength(0);
+  });
 });

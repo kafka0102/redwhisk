@@ -45,6 +45,7 @@ vi.mock("../agent-session-commands", () => ({
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
   statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
   readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
+  readProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
 }));
 
 vi.mock("../../../shared/commands/copy-text-to-clipboard", () => ({
@@ -63,10 +64,14 @@ vi.mock("../../../shared/toast", () => ({
 const { readAgentTimeline } = await import("../agent-session-commands");
 const readAgentTimelineMock = vi.mocked(readAgentTimeline);
 
-const { readSessionImagePreview, statProjectWorktreeFile } =
-  await import("../../../shared/workspace/workspace-commands");
+const {
+  readProjectWorktreeFile,
+  readSessionImagePreview,
+  statProjectWorktreeFile,
+} = await import("../../../shared/workspace/workspace-commands");
 const statProjectWorktreeFileMock = vi.mocked(statProjectWorktreeFile);
 const readSessionImagePreviewMock = vi.mocked(readSessionImagePreview);
+const readProjectWorktreeFileMock = vi.mocked(readProjectWorktreeFile);
 
 const { copyTextToClipboard } =
   await import("../../../shared/commands/copy-text-to-clipboard");
@@ -143,6 +148,10 @@ beforeEach(() => {
   );
   readSessionImagePreviewMock.mockReset();
   readSessionImagePreviewMock.mockImplementation(() =>
+    Promise.reject(new Error("not found")),
+  );
+  readProjectWorktreeFileMock.mockReset();
+  readProjectWorktreeFileMock.mockImplementation(() =>
     Promise.reject(new Error("not found")),
   );
   clearWorkspaceFileExistenceCacheForTest();
@@ -2114,5 +2123,359 @@ describe("AgentMessageCards WorkLog 聚合折叠与统一 Lightbox", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("AgentMessageStreamView 工作区 HTML 原型预览卡门控", () => {
+  it("仅对本轮写入/编辑后的工作区 HTML 渲染预览卡，后续仅 read 并汇总引用时保持链接可点且不弹窗", async () => {
+    statProjectWorktreeFileMock.mockResolvedValue({
+      filePath: "docs/prototype.html",
+      sizeBytes: 42,
+      modifiedAt: null,
+    });
+    readProjectWorktreeFileMock.mockResolvedValue({
+      filePath: "docs/prototype.html",
+      language: "html",
+      content: "<div>Prototype v1</div>",
+      modifiedAt: null,
+      sizeBytes: 22,
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      previewBytesBase64: "",
+    });
+    const openFilePath = vi.fn();
+    const user = userEvent.setup();
+
+    const { container } = render(
+      <AgentMessageStreamView
+        sessionFileLinks={{
+          ...STREAM_FILE_LINKS,
+          workspacePath: "/Users/tester/repo",
+          homePath: "/Users/tester",
+          openFilePath,
+        }}
+        state={createMessageStreamState({
+          entries: [
+            {
+              id: "u1",
+              kind: "user_message",
+              item: { type: "user_message", text: "做原型", messageId: "u1" },
+            },
+            {
+              id: "w1",
+              kind: "tool_call",
+              item: {
+                type: "tool_call",
+                callId: "w1",
+                name: "write",
+                detail: { type: "write", path: "docs/prototype.html" },
+                status: "completed",
+              },
+            },
+            {
+              id: "a1",
+              kind: "assistant_message",
+              item: {
+                type: "assistant_message",
+                text: "原型如下：[proto-t1](docs/prototype.html)",
+                messageId: "a1",
+              },
+            },
+            {
+              id: "u2",
+              kind: "user_message",
+              item: { type: "user_message", text: "go", messageId: "u2" },
+            },
+            {
+              id: "r2",
+              kind: "tool_call",
+              item: {
+                type: "tool_call",
+                callId: "r2",
+                name: "read",
+                detail: { type: "read", path: "docs/prototype.html" },
+                status: "completed",
+              },
+            },
+            {
+              id: "a2",
+              kind: "assistant_message",
+              item: {
+                type: "assistant_message",
+                text: `开发完成，参考 [proto-t2](docs/prototype.html)。\n\n\`\`\`html-preview\n<div>Explicit Fence</div>\n\`\`\``,
+                messageId: "a2",
+              },
+            },
+          ],
+        })}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll("iframe")).toHaveLength(2);
+    });
+    expect(readProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    const srcdocs = Array.from(container.querySelectorAll("iframe")).map((el) =>
+      el.getAttribute("srcdoc"),
+    );
+    expect(srcdocs[0]).toContain("<div>Prototype v1</div>");
+    expect(srcdocs[1]).toContain("<div>Explicit Fence</div>");
+
+    await user.click(screen.getByText("proto-t2"));
+    expect(openFilePath).toHaveBeenCalledWith("docs/prototype.html");
+  });
+
+  it("优先使用未裁剪的 sourceEntries 跨 turn_boundary 隔离与承接子智能体写入，省略 sourceEntries 时回退 state.entries", async () => {
+    statProjectWorktreeFileMock.mockResolvedValue({
+      filePath: "docs/sub.html",
+      sizeBytes: 42,
+      modifiedAt: null,
+    });
+    readProjectWorktreeFileMock.mockResolvedValue({
+      filePath: "docs/sub.html",
+      language: "html",
+      content: "<div>Subagent Prototype</div>",
+      modifiedAt: null,
+      sizeBytes: 27,
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      previewBytesBase64: "",
+    });
+
+    const sourceEntries: MessageStreamState["entries"] = [
+      {
+        id: "turn:t1",
+        kind: "turn_boundary",
+        item: { type: "compaction", status: "completed" },
+      },
+      {
+        id: "sub-w1",
+        kind: "tool_call",
+        item: {
+          type: "tool_call",
+          callId: "sub-w1",
+          name: "write",
+          detail: { type: "write", path: "docs/sub.html" },
+          status: "completed",
+          subagentId: "sub-1",
+        },
+      },
+      {
+        id: "main-a1",
+        kind: "assistant_message",
+        item: {
+          type: "assistant_message",
+          text: "Turn 1 引用 [sub-t1](docs/sub.html)",
+          messageId: "main-a1",
+        },
+      },
+      {
+        id: "turn:t2",
+        kind: "turn_boundary",
+        item: { type: "compaction", status: "completed" },
+      },
+      {
+        id: "main-a2",
+        kind: "assistant_message",
+        item: {
+          type: "assistant_message",
+          text: "Turn 2 总结引用 [sub-t2](docs/sub.html)",
+          messageId: "main-a2",
+        },
+      },
+    ];
+
+    const projectedEntries = sourceEntries.filter(
+      (entry) =>
+        entry.kind !== "turn_boundary" &&
+        !(entry.item.type === "tool_call" && entry.item.subagentId),
+    );
+
+    const { container } = render(
+      <AgentMessageStreamView
+        sessionFileLinks={{
+          ...STREAM_FILE_LINKS,
+          workspacePath: "/Users/tester/repo",
+          homePath: "/Users/tester",
+        }}
+        sourceEntries={sourceEntries}
+        state={createMessageStreamState({ entries: projectedEntries })}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    });
+    expect(readProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("省略 sourceEntries 时回退使用 state.entries 推导工作区 HTML 预览卡", async () => {
+    statProjectWorktreeFileMock.mockResolvedValue({
+      filePath: "docs/fallback.html",
+      sizeBytes: 32,
+      modifiedAt: null,
+    });
+    readProjectWorktreeFileMock.mockResolvedValue({
+      filePath: "docs/fallback.html",
+      language: "html",
+      content: "<div>Fallback Works</div>",
+      modifiedAt: null,
+      sizeBytes: 25,
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      previewBytesBase64: "",
+    });
+
+    const { container } = render(
+      <AgentMessageStreamView
+        sessionFileLinks={{
+          ...STREAM_FILE_LINKS,
+          workspacePath: "/Users/tester/repo",
+          homePath: "/Users/tester",
+        }}
+        state={createMessageStreamState({
+          entries: [
+            {
+              id: "w-fb",
+              kind: "tool_call",
+              item: {
+                type: "tool_call",
+                callId: "w-fb",
+                name: "write",
+                detail: { type: "write", path: "docs/fallback.html" },
+                status: "completed",
+              },
+            },
+            {
+              id: "a-fb",
+              kind: "assistant_message",
+              item: {
+                type: "assistant_message",
+                text: "见 [fallback](docs/fallback.html)",
+                messageId: "a-fb",
+              },
+            },
+          ],
+        })}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    });
+    expect(readProjectWorktreeFileMock).toHaveBeenCalledWith(
+      expect.objectContaining({ filePath: "docs/fallback.html" }),
+    );
+  });
+
+  it("流式增量补全 HTML 链接后正常出现预览卡，后续追加新消息不重复拉取旧卡片", async () => {
+    statProjectWorktreeFileMock.mockResolvedValue({
+      filePath: "docs/stream.html",
+      sizeBytes: 32,
+      modifiedAt: null,
+    });
+    readProjectWorktreeFileMock.mockResolvedValue({
+      filePath: "docs/stream.html",
+      language: "html",
+      content: "<div>Stream Proto</div>",
+      modifiedAt: null,
+      sizeBytes: 23,
+      isBinary: false,
+      isTooLarge: false,
+      previewKind: null,
+      previewBytesBase64: "",
+    });
+
+    const links = {
+      ...STREAM_FILE_LINKS,
+      workspacePath: "/Users/tester/repo",
+      homePath: "/Users/tester",
+    };
+
+    const writeEntry: MessageStreamState["entries"][number] = {
+      id: "w-stream",
+      kind: "tool_call",
+      item: {
+        type: "tool_call",
+        callId: "w-stream",
+        name: "write",
+        detail: { type: "write", path: "docs/stream.html" },
+        status: "completed",
+      },
+    };
+
+    const { container, rerender } = render(
+      <AgentMessageStreamView
+        sessionFileLinks={links}
+        state={createMessageStreamState({
+          entries: [
+            writeEntry,
+            {
+              id: "a-stream",
+              kind: "assistant_message",
+              item: {
+                type: "assistant_message",
+                text: "正在生成 [stream](docs/",
+                messageId: "a-stream",
+              },
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(container.querySelectorAll("iframe")).toHaveLength(0);
+
+    const completedAssistant: MessageStreamState["entries"][number] = {
+      id: "a-stream",
+      kind: "assistant_message",
+      item: {
+        type: "assistant_message",
+        text: "已生成 [stream](docs/stream.html)",
+        messageId: "a-stream",
+      },
+    };
+
+    rerender(
+      <AgentMessageStreamView
+        sessionFileLinks={links}
+        state={createMessageStreamState({
+          entries: [writeEntry, completedAssistant],
+        })}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    });
+    expect(readProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <AgentMessageStreamView
+        sessionFileLinks={links}
+        state={createMessageStreamState({
+          entries: [
+            writeEntry,
+            completedAssistant,
+            {
+              id: "a-tail",
+              kind: "assistant_message",
+              item: {
+                type: "assistant_message",
+                text: "补充完成 [stream](docs/stream.html)",
+                messageId: "a-tail",
+              },
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(container.querySelectorAll("iframe")).toHaveLength(1);
+    expect(readProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("补充完成")).toBeInTheDocument();
   });
 });

@@ -1,5 +1,7 @@
 import { isHtmlFile } from "../../../shared/workspace/open-html-in-browser";
 import { resolveInlineCodeFilePath } from "./inline-code-kind";
+import type { MessageStreamEntry } from "./message-stream-types";
+import { outputSourceId } from "./output-source";
 import {
   parseFileReference,
   resolveWorkspaceRelativePath,
@@ -108,6 +110,113 @@ export function extractMarkdownHtmlFilePaths(
     if (resolved !== null && !seen.has(resolved)) {
       seen.add(resolved);
       result.push(resolved);
+    }
+  }
+
+  return result;
+}
+
+const EMPTY_WORKSPACE_HTML_PREVIEW_MAP: ReadonlyMap<string, readonly string[]> =
+  new Map();
+
+function resolveCompletedHtmlMutationPath(
+  entry: MessageStreamEntry,
+  sessionFileLinks: SessionFileLinks,
+): string | null {
+  if (entry.item.type !== "tool_call" || entry.item.status !== "completed") {
+    return null;
+  }
+  const { detail } = entry.item;
+  if (detail.type !== "write" && detail.type !== "edit") {
+    return null;
+  }
+  const rawPath = detail.path.trim();
+  if (rawPath.length === 0) {
+    return null;
+  }
+  const relativePath = resolveWorkspaceRelativePath(
+    rawPath,
+    sessionFileLinks.workspacePath,
+    sessionFileLinks.homePath,
+  );
+  if (relativePath === null || !isHtmlFile(relativePath)) {
+    return null;
+  }
+  return relativePath;
+}
+
+/**
+ * 推导每条助理消息允许自动渲染工作区 HTML 预览卡的相对路径集合。
+ *
+ * 仅当当前 Turn（自最近 `turn_boundary` 或 `user_message` 起）内存在已完成的
+ * `write` / `edit` 对工作区内 `.html`/`.htm` 文件做过变更，且同归属流后续的
+ * 助理消息引用了该文件时，才返回对应路径；同轮同流按首次引用消费，避免在
+ * 开发完结总结或只读检查中突兀弹出前序步骤的产品原型。
+ */
+export function deriveAssistantWorkspaceHtmlPreviewPaths(
+  entries: readonly MessageStreamEntry[],
+  sessionFileLinks: SessionFileLinks | undefined,
+): ReadonlyMap<string, readonly string[]> {
+  if (sessionFileLinks === undefined || entries.length === 0) {
+    return EMPTY_WORKSPACE_HTML_PREVIEW_MAP;
+  }
+
+  const result = new Map<string, readonly string[]>();
+  const mainMutatedPaths = new Set<string>();
+  const subagentMutatedPaths = new Map<string, Set<string>>();
+
+  for (const entry of entries) {
+    if (entry.kind === "turn_boundary" || entry.item.type === "user_message") {
+      mainMutatedPaths.clear();
+      subagentMutatedPaths.clear();
+      continue;
+    }
+
+    const mutatedPath = resolveCompletedHtmlMutationPath(
+      entry,
+      sessionFileLinks,
+    );
+    if (mutatedPath !== null) {
+      mainMutatedPaths.add(mutatedPath);
+      const subagentId = outputSourceId(entry.item);
+      if (subagentId !== null) {
+        let subagentPaths = subagentMutatedPaths.get(subagentId);
+        if (subagentPaths === undefined) {
+          subagentPaths = new Set<string>();
+          subagentMutatedPaths.set(subagentId, subagentPaths);
+        }
+        subagentPaths.add(mutatedPath);
+      }
+      continue;
+    }
+
+    if (entry.item.type !== "assistant_message") {
+      continue;
+    }
+
+    const subagentId = outputSourceId(entry.item);
+    const activePaths =
+      subagentId === null
+        ? mainMutatedPaths
+        : subagentMutatedPaths.get(subagentId);
+    if (activePaths === undefined || activePaths.size === 0) {
+      continue;
+    }
+
+    const mentionedPaths = extractMarkdownHtmlFilePaths(
+      entry.item.text,
+      sessionFileLinks,
+    );
+    const matched = mentionedPaths.filter((filePath) =>
+      activePaths.has(filePath),
+    );
+    if (matched.length === 0) {
+      continue;
+    }
+
+    result.set(entry.id, matched);
+    for (const filePath of matched) {
+      activePaths.delete(filePath);
     }
   }
 

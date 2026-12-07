@@ -10,6 +10,7 @@ import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentTimelineItem } from "../agent-stream-types";
 import { ExpandableText } from "../expandable-text";
 import { AgentMarkdown } from "./agent-markdown";
+import { deriveAssistantWorkspaceHtmlPreviewPaths } from "./html-prototype-utils";
 import {
   MessageImageLightbox,
   type MessageLightboxImage,
@@ -26,6 +27,11 @@ import { WorklogGroupCard } from "./worklog-group-card";
 
 interface AgentMessageCardsProps {
   entries: MessageStreamEntry[];
+  /**
+   * 完整未裁剪的流条目（保留 `turn_boundary` 与子智能体工具变更），用于推导
+   * 当前轮可预览的 HTML 文件；省略时回退使用 `entries`。
+   */
+  sourceEntries?: readonly MessageStreamEntry[];
   /** 当前轮次仍在跑。为 false 时，没有时长的思考不再显示「正在思考」。 */
   reasoningInProgress?: boolean;
   expandedEntryIds?: readonly string[];
@@ -41,11 +47,13 @@ interface AgentMessageCardsProps {
 
 // 用户消息可能是一次粘贴的长代码，折叠行数限制避免单条消息占据多个屏幕。
 const USER_MESSAGE_MAX_LINES = 5;
+const NO_WORKSPACE_HTML_PREVIEW_PATHS: readonly string[] = [];
 
 // memo 化：entries 引用不变时跳过整棵卡片树的 map + reconciliation。
 // 实例池模式下 sessions 列表刷新不再触发未变 session 的卡片重渲染。
 export const AgentMessageCards = memo(function AgentMessageCards({
   entries,
+  sourceEntries,
   reasoningInProgress = false,
   expandedEntryIds = [],
   entryLoadErrors = {},
@@ -57,6 +65,14 @@ export const AgentMessageCards = memo(function AgentMessageCards({
   onOpenSubagentTab,
 }: AgentMessageCardsProps) {
   const blocks = useMemo(() => groupMessageStreamBlocks(entries), [entries]);
+  const workspaceHtmlPreviewPathsByEntryId = useMemo(
+    () =>
+      deriveAssistantWorkspaceHtmlPreviewPaths(
+        sourceEntries ?? entries,
+        sessionFileLinks,
+      ),
+    [entries, sessionFileLinks, sourceEntries],
+  );
   const [lightboxState, setLightboxState] = useState<{
     images: MessageLightboxImage[];
     index: number;
@@ -112,6 +128,12 @@ export const AgentMessageCards = memo(function AgentMessageCards({
             loadError={entryLoadErrors[block.entry.id]}
             onEntryExpandedChange={onEntryExpandedChange}
             sessionFileLinks={sessionFileLinks}
+            workspaceHtmlPreviewPaths={
+              block.entry.item.type === "assistant_message"
+                ? (workspaceHtmlPreviewPathsByEntryId.get(block.entry.id) ??
+                  NO_WORKSPACE_HTML_PREVIEW_PATHS)
+                : undefined
+            }
             onOpenSingleImageLightbox={handleOpenSingleImageLightbox}
             onOpenGalleryLightbox={handleOpenGalleryLightbox}
           />
@@ -129,6 +151,63 @@ export const AgentMessageCards = memo(function AgentMessageCards({
   );
 });
 
+interface MessageCardProps {
+  entry: MessageStreamEntry;
+  reasoningInProgress: boolean;
+  isDetailOpen: boolean;
+  loadError?: string;
+  onEntryExpandedChange?: (entryId: string, expanded: boolean) => void;
+  sessionFileLinks: SessionFileLinks | undefined;
+  workspaceHtmlPreviewPaths?: readonly string[];
+  onOpenSingleImageLightbox: (image: MessageLightboxImage) => void;
+  onOpenGalleryLightbox: (
+    images: MessageLightboxImage[],
+    index: number,
+  ) => void;
+}
+
+function areStringListsEqual(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (
+    left === undefined ||
+    right === undefined ||
+    left.length !== right.length
+  ) {
+    return false;
+  }
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areMessageCardPropsEqual(
+  prev: MessageCardProps,
+  next: MessageCardProps,
+): boolean {
+  return (
+    prev.entry === next.entry &&
+    prev.reasoningInProgress === next.reasoningInProgress &&
+    prev.isDetailOpen === next.isDetailOpen &&
+    prev.loadError === next.loadError &&
+    prev.onEntryExpandedChange === next.onEntryExpandedChange &&
+    prev.sessionFileLinks === next.sessionFileLinks &&
+    prev.onOpenSingleImageLightbox === next.onOpenSingleImageLightbox &&
+    prev.onOpenGalleryLightbox === next.onOpenGalleryLightbox &&
+    areStringListsEqual(
+      prev.workspaceHtmlPreviewPaths,
+      next.workspaceHtmlPreviewPaths,
+    )
+  );
+}
+
 const MessageCard = memo(function MessageCard({
   entry,
   reasoningInProgress,
@@ -136,21 +215,10 @@ const MessageCard = memo(function MessageCard({
   loadError,
   onEntryExpandedChange,
   sessionFileLinks,
+  workspaceHtmlPreviewPaths,
   onOpenSingleImageLightbox,
   onOpenGalleryLightbox,
-}: {
-  entry: MessageStreamEntry;
-  reasoningInProgress: boolean;
-  isDetailOpen: boolean;
-  loadError?: string;
-  onEntryExpandedChange?: (entryId: string, expanded: boolean) => void;
-  sessionFileLinks: SessionFileLinks | undefined;
-  onOpenSingleImageLightbox: (image: MessageLightboxImage) => void;
-  onOpenGalleryLightbox: (
-    images: MessageLightboxImage[],
-    index: number,
-  ) => void;
-}) {
+}: MessageCardProps) {
   const { messages } = useI18n();
   const item = entry.item;
   switch (item.type) {
@@ -167,6 +235,7 @@ const MessageCard = memo(function MessageCard({
         <AssistantMessageCard
           item={item}
           sessionFileLinks={sessionFileLinks}
+          workspaceHtmlPreviewPaths={workspaceHtmlPreviewPaths}
           onOpenImageLightbox={onOpenSingleImageLightbox}
         />
       );
@@ -201,7 +270,7 @@ const MessageCard = memo(function MessageCard({
     default:
       return null;
   }
-});
+}, areMessageCardPropsEqual);
 
 function UserMessageCard({
   item,
@@ -242,10 +311,12 @@ function UserMessageCard({
 function AssistantMessageCard({
   item,
   sessionFileLinks,
+  workspaceHtmlPreviewPaths,
   onOpenImageLightbox,
 }: {
   item: Extract<AgentTimelineItem, { type: "assistant_message" }>;
   sessionFileLinks: SessionFileLinks | undefined;
+  workspaceHtmlPreviewPaths?: readonly string[];
   onOpenImageLightbox: (image: MessageLightboxImage) => void;
 }) {
   return (
@@ -253,6 +324,7 @@ function AssistantMessageCard({
       <div className="agents-message__bubble agents-message__bubble--assistant">
         <AgentMarkdown
           sessionFileLinks={sessionFileLinks}
+          workspaceHtmlPreviewPaths={workspaceHtmlPreviewPaths}
           onOpenImageLightbox={onOpenImageLightbox}
         >
           {item.text}
