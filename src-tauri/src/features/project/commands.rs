@@ -1,5 +1,9 @@
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
+use super::commands_guard::{
+    ensure_project_window_not_open, perform_project_removal, reconcile_and_check_running_turn,
+    ProjectRemovalAction,
+};
 use super::service::ProjectService;
 use crate::app_state::AppState;
 use crate::features::project_terminal::ProjectTerminalService;
@@ -7,8 +11,9 @@ use crate::features::settings::agent_skill_commands::trigger_project_skill_refre
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project::{
     CreateProjectInput, DeleteProjectInput, OpenProjectInput, OpenProjectWindowResponse,
-    ProjectListResponse, ProjectSummary, RemoveProjectFromListInput, UpdateProjectSettingsInput,
-    ValidateProjectRepoPathInput, ValidateProjectRepoPathResponse,
+    ProjectListChangedEvent, ProjectListResponse, ProjectSummary, RemoveProjectFromListInput,
+    SetProjectGlobalVisibilityInput, SetProjectPinnedInput, UpdateProjectSettingsInput,
+    ValidateProjectRepoPathInput, ValidateProjectRepoPathResponse, PROJECT_LIST_CHANGED_EVENT,
 };
 use crate::types::window_mode::WindowMode;
 
@@ -20,6 +25,7 @@ pub fn create_project(
 ) -> Result<ProjectSummary, CommandError> {
     let data_dir = prepare_project_data_dir(&app, &state)?;
     let project = ProjectService::create_project_in_data_dir(data_dir, input)?;
+    emit_project_list_changed(&app, project.id, "created");
     trigger_project_skill_refresh(
         app,
         state.agent_skills.clone(),
@@ -54,16 +60,7 @@ pub async fn remove_project_from_list(
     state: State<'_, AppState>,
     input: RemoveProjectFromListInput,
 ) -> Result<(), CommandError> {
-    let project_id = input.project_id;
-    reject_if_project_window_open(&app, &state, project_id)?;
-    let data_dir = prepare_project_data_dir(&app, &state)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        ProjectService::remove_project_from_list_in_data_dir(data_dir, project_id)
-    })
-    .await
-    .map_err(project_join_error)??;
-    state.forget_project_window(project_id);
-    Ok(())
+    run_guarded_project_removal(app, state, input.project_id, ProjectRemovalAction::Remove).await
 }
 
 #[tauri::command]
@@ -72,15 +69,38 @@ pub async fn delete_project(
     state: State<'_, AppState>,
     input: DeleteProjectInput,
 ) -> Result<(), CommandError> {
-    let project_id = input.project_id;
-    reject_if_project_window_open(&app, &state, project_id)?;
+    run_guarded_project_removal(app, state, input.project_id, ProjectRemovalAction::Delete).await
+}
+
+async fn run_guarded_project_removal(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    project_id: i64,
+    action: ProjectRemovalAction,
+) -> Result<(), CommandError> {
+    ensure_project_window_not_open(&state, project_id, || {
+        project_has_live_window(&app, &state, project_id)
+    })?;
     let data_dir = prepare_project_data_dir(&app, &state)?;
+    let reconcile_dir = data_dir.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    let agent_sessions = state.agent_sessions.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        ProjectService::delete_project_in_data_dir(data_dir, project_id)
+        reconcile_and_check_running_turn(&reconcile_dir, project_id, &pty_sessions, &agent_sessions)
     })
     .await
     .map_err(project_join_error)??;
+
+    state.terminate_project_runtime(project_id);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        perform_project_removal(&data_dir, project_id, action)
+    })
+    .await
+    .map_err(project_join_error)??;
+
     state.forget_project_window(project_id);
+    emit_project_list_changed(&app, project_id, action.event_reason());
     Ok(())
 }
 
@@ -154,7 +174,51 @@ pub fn update_project_settings(
 ) -> Result<ProjectSummary, CommandError> {
     state.verify_window_project_scope(caller_window.label(), input.project_id)?;
     let data_dir = prepare_project_data_dir(&app, &state)?;
-    ProjectService::update_project_settings_in_data_dir(data_dir, input)
+    let project = ProjectService::update_project_settings_in_data_dir(data_dir, input)?;
+    emit_project_list_changed(&app, project.id, "settings_updated");
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn set_project_global_visibility(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: SetProjectGlobalVisibilityInput,
+) -> Result<ProjectSummary, CommandError> {
+    let data_dir = prepare_project_data_dir(&app, &state)?;
+    let project = tauri::async_runtime::spawn_blocking(move || {
+        ProjectService::set_project_global_visibility_in_data_dir(data_dir, input)
+    })
+    .await
+    .map_err(project_join_error)??;
+    emit_project_list_changed(&app, project.id, "visibility_updated");
+    Ok(project)
+}
+
+#[tauri::command]
+pub async fn set_project_pinned(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: SetProjectPinnedInput,
+) -> Result<ProjectSummary, CommandError> {
+    let data_dir = prepare_project_data_dir(&app, &state)?;
+    let project = tauri::async_runtime::spawn_blocking(move || {
+        ProjectService::set_project_pinned_in_data_dir(data_dir, input)
+    })
+    .await
+    .map_err(project_join_error)??;
+    emit_project_list_changed(&app, project.id, "pin_updated");
+    Ok(project)
+}
+
+pub(crate) fn emit_project_list_changed(app: &tauri::AppHandle, project_id: i64, reason: &str) {
+    let _ = app.emit(
+        PROJECT_LIST_CHANGED_EVENT,
+        ProjectListChangedEvent {
+            project_id,
+            reason: reason.to_string(),
+        },
+    );
 }
 
 #[tauri::command]
@@ -267,24 +331,6 @@ pub async fn open_project_window(
         project_id: project.id,
         window_label,
     })
-}
-
-fn reject_if_project_window_open(
-    app: &tauri::AppHandle,
-    state: &State<'_, AppState>,
-    project_id: i64,
-) -> Result<(), CommandError> {
-    if project_has_live_window(app, state, project_id) {
-        return Err(CommandError::new(
-            CommandErrorCode::ProjectValidationFailed,
-            "Project is open in another window and cannot be removed or deleted.",
-        )
-        .with_reason("projectWindowOpen")
-        .with_detail(
-            ErrorDetail::new("ProjectWindow").with_value("projectId", project_id.to_string()),
-        ));
-    }
-    Ok(())
 }
 
 fn project_has_live_window(

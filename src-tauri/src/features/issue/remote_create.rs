@@ -91,10 +91,12 @@ fn dispatch(
     forge: Option<&dyn ForgeIssuePort>,
     refresh: impl FnOnce(i64) -> Result<(), CommandError>,
 ) -> Result<IssueRecord, CommandError> {
-    match decide(service, input.project_id)? {
+    let created = match decide(service, input.project_id)? {
         Decision::Local => insert_created_issue(service, &input, None, None),
         Decision::Remote(target) => create_remote(service, input, target, forge, refresh),
-    }
+    }?;
+    service.touch_project_issue_activity(created.project_id)?;
+    Ok(created)
 }
 
 fn create_remote(

@@ -1,9 +1,30 @@
 import { invokeCommand } from "../../shared/commands/command-client";
 import type {
+  ProjectPathStatus,
+  ProjectRecord,
+  ProjectWorktreeLocation,
+} from "../../shared/commands/project-management-commands";
+import type {
   IssueSourceMode,
   IssueSyncScope,
   ProjectIssueConnection,
 } from "../settings/issue-source-commands";
+
+export {
+  PROJECT_LIST_CHANGED_EVENT,
+  deleteProject,
+  removeProjectFromList,
+  setProjectGlobalVisibility,
+  setProjectPinned,
+  type DeleteProjectInput,
+  type ProjectListChangedEvent,
+  type ProjectPathStatus,
+  type ProjectRecord,
+  type ProjectWorktreeLocation,
+  type RemoveProjectFromListInput,
+  type SetProjectGlobalVisibilityInput,
+  type SetProjectPinnedInput,
+} from "../../shared/commands/project-management-commands";
 
 export interface LocalDataStatus {
   databaseExists: boolean;
@@ -70,21 +91,6 @@ export interface OpenProjectInput {
   projectId: number;
 }
 
-export interface RemoveProjectFromListInput {
-  projectId: number;
-}
-
-export interface DeleteProjectInput {
-  projectId: number;
-}
-
-export type ProjectWorktreeLocation =
-  | "repo_sibling"
-  | "repo_internal"
-  | "user_home";
-
-export type ProjectPathStatus = "available" | "missing";
-
 export interface UpdateProjectSettingsInput {
   projectId: number;
   name: string;
@@ -95,27 +101,6 @@ export interface UpdateProjectSettingsInput {
   prTarget?: "issue_base" | "repo_default";
   prDraft?: boolean;
   confirmCompletionAction?: boolean;
-}
-
-export interface ProjectRecord {
-  id: number;
-  name: string;
-  repoPath: string;
-  worktreeLocation: ProjectWorktreeLocation;
-  worktreeSetupCommand: string;
-  completionAction: "merge_to_base" | "open_pull_request";
-  prTarget: "issue_base" | "repo_default";
-  prDraft: boolean;
-  confirmCompletionAction: boolean;
-  createdAt: number;
-  lastOpenedAt: number;
-  // Rust ProjectSummary.code_workspaces 是 Vec<CodeWorkspaceRoot>，无 skip_serializing_if，
-  // 序列化时键始终存在（值可能为空数组）。前端 ProjectRecord.codeWorkspaces 与之同步。
-  codeWorkspaces: Array<{
-    branch: string;
-    path: string;
-    isProjectRoot: boolean;
-  }>;
 }
 
 export interface ProjectListItem extends Omit<ProjectRecord, "codeWorkspaces"> {
@@ -173,14 +158,4 @@ export function openProjectWindow(
   return invokeCommand<OpenProjectWindowResponse>("open_project_window", {
     input,
   });
-}
-
-export function removeProjectFromList(
-  input: RemoveProjectFromListInput,
-): Promise<void> {
-  return invokeCommand<void>("remove_project_from_list", { input });
-}
-
-export function deleteProject(input: DeleteProjectInput): Promise<void> {
-  return invokeCommand<void>("delete_project", { input });
 }

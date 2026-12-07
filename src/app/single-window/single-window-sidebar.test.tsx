@@ -1130,4 +1130,184 @@ describe("SingleWindowSidebar", () => {
     expect(inProgressDot).not.toBeNull();
     expect(inProgressDot).toHaveAttribute("aria-label", "会话状态：进行中");
   });
+
+  it("全局隐藏项目在 all 视角排除统计与列表，切入单项目穿透显示；ProjectScopePopover 渲染置顶图标、分隔线边界与全局隐藏角标", async () => {
+    const user = userEvent.setup();
+    const projects: ProjectSummary[] = [
+      makeProject({
+        id: 1,
+        name: "pinned-hidden",
+        pinnedAt: 3_000,
+        hiddenInAll: true,
+      }),
+      makeProject({
+        id: 2,
+        name: "pinned-visible",
+        pinnedAt: 2_000,
+        hiddenInAll: false,
+      }),
+      makeProject({
+        id: 3,
+        name: "normal-hidden",
+        pinnedAt: null,
+        hiddenInAll: true,
+      }),
+    ];
+    const allSessions = [
+      makeAgentSession({
+        sessionId: 501,
+        projectId: 1,
+        projectName: "pinned-hidden",
+        issueId: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "隐藏项目运行任务",
+        status: "running",
+      }),
+      makeAgentSession({
+        sessionId: 502,
+        projectId: 2,
+        projectName: "pinned-visible",
+        issueId: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "可见项目运行任务",
+        status: "running",
+      }),
+      makeAgentSession({
+        sessionId: 503,
+        projectId: 3,
+        projectName: "normal-hidden",
+        issueId: 30,
+        issueTitle: null,
+        issueStatus: "review",
+        title: "隐藏项目审核任务",
+        status: "running",
+      }),
+      makeAgentSession({
+        sessionId: 504,
+        projectId: 1,
+        projectName: "pinned-hidden",
+        issueId: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "隐藏项目已完成任务",
+        status: "closed",
+      }),
+    ];
+
+    const { props, rerender, unmount } = renderSidebar({
+      projects,
+      allSessions,
+      projectScope: "all",
+      statusTab: "running",
+    });
+
+    // All 视角下：排除项目 1 与 3 的会话，仅统计项目 2 的 1 条运行中会话
+    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Review (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "已完成 (0)" })).toBeInTheDocument();
+    expect(screen.getByText("可见项目运行任务")).toBeInTheDocument();
+    expect(screen.queryByText("隐藏项目运行任务")).not.toBeInTheDocument();
+
+    // 打开下拉验证首项无运行计数、Pin 图标、同时置顶+隐藏、分隔线与搜索过滤
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    expect(screen.queryByText("1 运行")).not.toBeInTheDocument();
+
+    const scopeList = document.body.querySelector(
+      ".sw-popover-list",
+    ) as HTMLElement;
+    expect(scopeList).not.toBeNull();
+    expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(1);
+
+    const items = within(scopeList).getAllByRole("button");
+    expect(items).toHaveLength(3);
+    // 第一个非置顶项（normal-hidden）之前应插入分隔线
+    expect(items[2].previousElementSibling).toHaveClass("sw-popover-divider");
+
+    // 同时置顶 + 全局隐藏：兼具 Pin 图标与 全局隐藏 角标
+    expect(items[0].querySelector(".sw-menu-item__pin-icon")).not.toBeNull();
+    expect(within(items[0]).getByText("全局隐藏")).toHaveClass(
+      "sw-menu-item__hidden-tag",
+    );
+
+    // 置顶且可见：仅 Pin 图标，无 全局隐藏 角标
+    expect(items[1].querySelector(".sw-menu-item__pin-icon")).not.toBeNull();
+    expect(within(items[1]).queryByText("全局隐藏")).not.toBeInTheDocument();
+
+    // 非置顶且隐藏：无 Pin 图标，有 全局隐藏 角标
+    expect(items[2].querySelector(".sw-menu-item__pin-icon")).toBeNull();
+    expect(within(items[2]).getByText("全局隐藏")).toBeInTheDocument();
+
+    // 搜索只命中置顶项时，不渲染多余分隔线
+    const searchInput = screen.getByPlaceholderText("搜索项目…");
+    await user.type(searchInput, "pinned-");
+    expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(0);
+
+    // 搜索只命中非置顶项时，不渲染多余分隔线
+    await user.clear(searchInput);
+    await user.type(searchInput, "normal-");
+    expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(0);
+
+    // 清空搜索后，仍可点击全局隐藏项目切入单项目视图
+    await user.clear(searchInput);
+    await user.click(screen.getByRole("button", { name: /pinned-hidden/ }));
+    expect(props.onSelectProjectScope).toHaveBeenCalledWith(1);
+
+    // 单项目穿透：切入被隐藏项目 1 后完整显示其会话与 Tab 计数
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar {...props} projectScope={1} statusTab="running" />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Review (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "已完成 (1)" })).toBeInTheDocument();
+    expect(screen.getByText("隐藏项目运行任务")).toBeInTheDocument();
+
+    // 边界检查：全置顶列表不出现分隔线
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          projects={[projects[0], projects[1]]}
+          projectScope="all"
+        />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    expect(
+      document.body.querySelectorAll(".sw-popover-list .sw-popover-divider"),
+    ).toHaveLength(0);
+    await user.keyboard("{Escape}");
+
+    // 边界检查：全非置顶列表不出现分隔线
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          projects={[projects[2]]}
+          projectScope="all"
+        />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    expect(
+      document.body.querySelectorAll(".sw-popover-list .sw-popover-divider"),
+    ).toHaveLength(0);
+    await user.keyboard("{Escape}");
+
+    // 英文 locale 下全局隐藏角标显示 Hidden in All
+    unmount();
+    renderSidebar(
+      {
+        projects: [projects[2]],
+        allSessions,
+        projectScope: "all",
+      },
+      "en",
+    );
+    await user.click(screen.getByRole("button", { name: /^All projects$/ }));
+    expect(screen.getByText("Hidden in All")).toBeInTheDocument();
+  });
 });

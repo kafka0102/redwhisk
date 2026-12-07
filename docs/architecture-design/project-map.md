@@ -34,6 +34,20 @@ SQLite、Git worktree、子进程、~/.redwhisk
 
 `commands/` 不承载业务状态机；`features/<feature>/` 不让前端绕过；`db/` 只负责连接、migration、SQL 映射。新增共享逻辑必须归属明确领域，不能扩充 `src/lib/utils.ts`。 `agent_skill/`、`logging/` 为跨 feature 横切能力，按顶层模块独立组织。
 
+## 存量超大模块命令入口索引（issue / agent_session）
+
+改动 `issue` 或 `agent_session` 的跨入口规则时，先查下表直达命令与编排入口，避免在超长 `service.rs` 中盲目检索：
+
+| 模块 | 命令 / 子模块入口 | 职责范围 |
+| --- | --- | --- |
+| `issue` | [`commands.rs`](../../src-tauri/src/features/issue/commands.rs) | 列表、同步、创建/编辑、标签/附件导出预览、流转、完成、详情/时间线、删除与 worktree 清理 |
+| `issue` | [`remote_create.rs`](../../src-tauri/src/features/issue/remote_create.rs) / [`host_attachment.rs`](../../src-tauri/src/features/issue/host_attachment.rs) / [`unavailable_recovery.rs`](../../src-tauri/src/features/issue/unavailable_recovery.rs) | 远程 Issue 创建、托管附件上传、远程不可用探测与恢复命令 |
+| `issue` | [`service.rs`](../../src-tauri/src/features/issue/service.rs) / [`cross_project_board.rs`](../../src-tauri/src/features/issue/cross_project_board.rs) / `completion/` | 领域编排、`add_issue_comment`、跨项目全局看板查询与完成写回流程 |
+| `agent_session` | [`commands.rs`](../../src-tauri/src/features/agent_session/commands.rs) / [`steer_command.rs`](../../src-tauri/src/features/agent_session/steer_command.rs) / [`standalone_commands.rs`](../../src-tauri/src/features/agent_session/standalone_commands.rs) | 会话列表、Issue/独立会话启动、发消息、运行中 `steer_agent_turn`、追问、恢复、权限与模型控制 |
+| `agent_session` | [`original_session_commands.rs`](../../src-tauri/src/features/agent_session/original_session_commands.rs) / [`tui_terminal_commands.rs`](../../src-tauri/src/features/agent_session/tui_terminal_commands.rs) / [`session_monitor_commands.rs`](../../src-tauri/src/features/agent_session/session_monitor_commands.rs) | 原始会话回看/打开、TUI 终端恢复、会话监控窗口命令 |
+| `agent_session` | [`workspace_commands.rs`](../../src-tauri/src/features/agent_session/workspace_commands.rs) | Worktree 文件树/读写/搜索/diff、分支切换/创建/合并及 Git push/pull 命令 |
+| `agent_session` | [`service.rs`](../../src-tauri/src/features/agent_session/service.rs) / [`issue_activity.rs`](../../src-tauri/src/features/agent_session/issue_activity.rs) / [`cross_project_list.rs`](../../src-tauri/src/features/agent_session/cross_project_list.rs) | 会话运行时编排、Issue 绑定活动时间触达与跨项目会话查询 |
+
 ## 按改动定位
 
 | 改动类型                        | 先读                                                    | 最小核对范围                                                         |

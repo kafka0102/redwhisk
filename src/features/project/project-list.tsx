@@ -120,6 +120,7 @@ export function ProjectList({
                 <ProjectRemoveMenu
                   messagesSource="projectHome"
                   projectId={project.id}
+                  projectName={project.name}
                   onRemoved={onProjectsRefresh}
                   onOpenInCurrentWindow={async () => {
                     await onOpenInCurrentWindow(project);

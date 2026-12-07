@@ -399,12 +399,24 @@ _Avoid_: 软删标记 del、dangerous 模式标记、用启用状态把行固定
 _Avoid_: 按项目各存一份顺序、启用在前且同组按 id、项目级固定排在全局级之前、仅设置页本地排序
 
 **项目列表移除**（从列表中移除）：
-将项目从启动列表与项目切换器中隐藏，但不删除业务数据；以 `removed_at` 逻辑标记实现。同一仓库路径再次创建项目时恢复原记录（保留 id 与历史数据），创建表单可覆盖名称与 worktree 设置。来源模式、同步与完成后动作先显示已保存的值，提交时按表单覆盖。
-_Avoid_: 硬删除、归档页、独立回收站
+将项目从启动列表与项目切换器中隐藏，但不删除业务数据；以 `removed_at` 逻辑标记实现。执行前遵循多窗口 `projectWindowOpen` 校验（单窗口模式下 `main` 窗口不阻断），并在对失活会话对账（`reconcile_unrecoverable_running_sessions_in_data_dir`）后校验是否存在有效 running turn（存在则返回 `ProjectValidationFailed`，`reason = "projectRunningTurnActive"`），放行后先调用 `terminate_project_runtime` 终止该项目空闲运行态。同一仓库路径再次创建项目时恢复原记录（保留 id、历史 `last_issue_activity_at` 与 Issue/Session 记录，同时重置 `hidden_in_all = false` 与 `pinned_at = NULL`），创建表单可覆盖名称与 worktree 设置。来源模式、同步与完成后动作先显示已保存的值，提交时按表单覆盖。统一移除确认弹窗通过「同时彻底删除该项目的所有历史数据」勾选框在「项目列表移除」（默认不勾选）与「删除项目」（勾选后二次警示并走硬删）间切换。
+_Avoid_: 硬删除、归档页、独立回收站、忽略 running turn 强行移除、单窗口模式误报 `projectWindowOpen`
 
 **删除项目**：
-永久删除项目及其在 SQLite 中的全部关联业务数据；不删除磁盘上的 Git 仓库与 worktree 目录。仅对当前未打开窗口的项目提供入口。
-_Avoid_: 仅隐藏列表、删除本地仓库文件
+永久删除项目及其在 SQLite 中的全部关联业务数据与存储目录；不删除磁盘上的 Git 仓库与 worktree 目录。沿用与「项目列表移除」一致的窗口归属校验（多窗口下 `hasOpenWindow` 禁删）与 running turn 防护，无 running turn 时先清理项目运行态再硬删除。
+_Avoid_: 仅隐藏列表、删除本地仓库文件、忽略 running turn 强行删除
+
+**项目全局展示**（全局视角展示 / 全局隐藏）：
+控制项目在单窗口「所有项目」聚合视角下是否参与展示的开关（`projects.hidden_in_all`，默认展示 `false`）。设为「全局隐藏」后，在单窗口「所有项目」视角下同时从三处全局视图排除：左侧栏 Session 列表与状态 Tab /「所有项目」运行中计数、全局 Issues 看板（`list_issues(None)`）以及全局 PRs 列表与批量同步目标（`list_project_change_requests(None)` 及 `useChangeRequestData({ projectIds })`）。但该项目仍保留在设置页「项目管理」表格、侧栏项目筛选下拉（带「全局隐藏」角标）与 ⌘K 快速跳转中；用户切入该项目单项目视角后，其 Session、Issues、PRs 与工作区全部完整可见。允许与「项目置顶」同时启用，互不覆盖。
+_Avoid_: 软移除 `removed_at`、跨视图隐藏口径不一致、切入单项目后仍隐藏、影响侧栏下拉排序、仅隐藏其一不联动三处
+
+**项目置顶**：
+将项目固定在项目列表顶部的显式标记（`projects.pinned_at`）；置顶时写入单调递增毫秒时间戳 `MAX(now_ms, current_max_pinned_at + 1)`，保证后置顶者严格排在先置顶者之前；取消置顶置为 `NULL`。置顶状态允许与「项目全局展示（全局隐藏）」并存。单窗口侧栏项目下拉为置顶项展示 Pin 图标，且仅在当前过滤结果同时包含置顶项与非置顶项时在首条非置顶项前插入分隔线；设置页「项目管理」与后端 `list_projects` 统一按置顶优先排序。
+_Avoid_: 布尔置顶无法表达后置顶顺序、置顶操作改写 `last_issue_activity_at`、与全局隐藏互斥
+
+**项目 Issue 活动排序**：
+非置顶项目的全局统一排序键（`projects.last_issue_activity_at`），总优先级为 `pinned_at DESC` → `COALESCE(last_issue_activity_at, created_at) DESC` → `created_at DESC` → `name ASC`。仅用户主动 Issue 操作（`create_issue`、`update_issue`、`mark_issue_review`、`advance_issue_status`、`complete_issue_manual`、`complete_issue_clean`、`complete_issue_flow`（`Completed`）、用户评论 `add_issue_comment`，以及 `start_agent_session` 与关联 Issue 会话上的 `send_agent_message` / `steer_agent_turn` / `inject_agent_session_prompt` / `resume_agent_session`）通过 `touch_issue_activity_monotonic` 单调推进并广播 `project-list-changed`（`reason = "issue_activity"`）。`open_project`、保存项目常规/来源设置、切换全局隐藏或置顶、后台 Issue/PR 同步、Agent 自动评论以及独立 Agent Session（`issue_id IS NULL`）操作**不修改** `last_issue_activity_at` 也不改变列表顺序。设置页「项目管理」在挂载时记录 `hiddenAtEntryIds` 使已隐藏项目沉底并在当前页内切换开关时保持原位不跳行；常规/来源设置更新后前端通过 `mergeProjectPreservingOrder` 保序合并。
+_Avoid_: 打开项目或修改设置就把项目顶到列表首位、独立 Session 冲刷 Issue 排序、当前页内切换全局展示开关立即跳行
 
 **项目窗口归属**：
 运行期内「某一项目当前显示在哪个应用窗口」的映射；用于切换器与启动列表判断是否已开窗：已开窗则聚焦已有窗口且不展示「更多」菜单，未开窗才提供更多操作。

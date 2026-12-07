@@ -5,6 +5,7 @@ import type {
 import type { SingleWindowProjectScope } from "../../features/agents/single-window/single-window-session-grouping";
 import type { ProjectSummary } from "../app";
 import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
+import { mergeProjectPreservingOrder } from "../../shared/project/project-order";
 import { formatRelativeTime } from "../../shared/time/relative-time";
 
 export type { SingleWindowProjectScope };
@@ -59,6 +60,10 @@ export function toSingleWindowProjectSummary(
     status: "pathStatus" in project ? project.pathStatus : "available",
     hasOpenWindow:
       "hasOpenWindow" in project ? Boolean(project.hasOpenWindow) : false,
+    hiddenInAll: Boolean(project.hiddenInAll),
+    pinnedAt: project.pinnedAt ?? null,
+    lastIssueActivityAt: project.lastIssueActivityAt ?? null,
+    createdAt: project.createdAt,
     codeWorkspaces,
   };
 }
@@ -67,10 +72,7 @@ export function mergeSingleWindowProject(
   currentProjects: ProjectSummary[],
   nextProject: ProjectSummary,
 ): ProjectSummary[] {
-  const remaining = currentProjects.filter(
-    (project) => project.id !== nextProject.id,
-  );
-  return [nextProject, ...remaining];
+  return mergeProjectPreservingOrder(currentProjects, nextProject);
 }
 
 export function formatRelativeSessionTime(

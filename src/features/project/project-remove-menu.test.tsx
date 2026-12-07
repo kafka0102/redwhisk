@@ -30,9 +30,11 @@ async function openMenuItem(
 
 function renderMenu(
   overrides: {
+    projectName?: string;
     onOpenInCurrentWindow?: () => Promise<void>;
     onOpenInNewWindow?: () => Promise<void>;
     onRemoved?: () => Promise<void>;
+    onError?: (message: string) => void;
   } = {},
 ) {
   const onOpenInCurrentWindow =
@@ -41,19 +43,25 @@ function renderMenu(
     overrides.onOpenInNewWindow ?? vi.fn().mockResolvedValue(undefined);
   const onRemoved = overrides.onRemoved ?? vi.fn().mockResolvedValue(undefined);
 
+  const props = {
+    messagesSource: "projectHome" as const,
+    projectId: 7,
+    onOpenInCurrentWindow,
+    onOpenInNewWindow,
+    onRemoved,
+    onError: overrides.onError,
+    ...(overrides.projectName !== undefined
+      ? { projectName: overrides.projectName }
+      : {}),
+  };
+
   return {
     onOpenInCurrentWindow,
     onOpenInNewWindow,
     onRemoved,
     ...render(
       <I18nProvider initialLocale="zh">
-        <ProjectRemoveMenu
-          messagesSource="projectHome"
-          projectId={7}
-          onOpenInCurrentWindow={onOpenInCurrentWindow}
-          onOpenInNewWindow={onOpenInNewWindow}
-          onRemoved={onRemoved}
-        />
+        <ProjectRemoveMenu {...props} />
       </I18nProvider>,
     ),
   };
@@ -97,6 +105,13 @@ describe("ProjectRemoveMenu", () => {
 
     await openMenuItem(user, "从列表中移除");
     const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("移除项目");
+    expect(dialog).not.toHaveTextContent("「」");
+    expect(
+      within(dialog).getByRole("checkbox", {
+        name: /同时彻底删除该项目的所有历史数据/,
+      }),
+    ).not.toBeChecked();
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
 
     expect(removeProjectFromListMock).not.toHaveBeenCalled();
@@ -105,12 +120,13 @@ describe("ProjectRemoveMenu", () => {
 
   it("calls remove and refreshes after confirmation", async () => {
     const user = userEvent.setup();
-    const { onRemoved } = renderMenu();
+    const { onRemoved } = renderMenu({ projectName: "RedWhisk" });
 
     await openMenuItem(user, "从列表中移除");
     const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("移除项目「RedWhisk」");
     await user.click(
-      within(dialog).getByRole("button", { name: "从列表中移除" }),
+      within(dialog).getByRole("button", { name: "从列表移除" }),
     );
 
     await waitFor(() => {
@@ -123,13 +139,16 @@ describe("ProjectRemoveMenu", () => {
 
   it("does not call delete when confirmation is cancelled", async () => {
     const user = userEvent.setup();
-    const { onRemoved } = renderMenu();
+    const { onRemoved } = renderMenu({ projectName: "RedWhisk" });
 
     await openMenuItem(user, "删除项目");
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent(
-      "删除项目将移除该项目的所有数据，确定要删除项目吗？",
-    );
+    expect(
+      within(dialog).getByRole("checkbox", {
+        name: /同时彻底删除该项目的所有历史数据/,
+      }),
+    ).toBeChecked();
+    expect(dialog).toHaveTextContent("彻底删除后不可恢复");
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
 
     expect(deleteProjectMock).not.toHaveBeenCalled();
@@ -138,11 +157,13 @@ describe("ProjectRemoveMenu", () => {
 
   it("calls delete and refreshes after confirmation", async () => {
     const user = userEvent.setup();
-    const { onRemoved } = renderMenu();
+    const { onRemoved } = renderMenu({ projectName: "RedWhisk" });
 
     await openMenuItem(user, "删除项目");
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "删除项目" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "彻底删除项目及数据" }),
+    );
 
     await waitFor(() => {
       expect(deleteProjectMock).toHaveBeenCalledWith({ projectId: 7 });
@@ -151,5 +172,71 @@ describe("ProjectRemoveMenu", () => {
       expect(onRemoved).toHaveBeenCalledTimes(1);
     });
     expect(removeProjectFromListMock).not.toHaveBeenCalled();
+  });
+
+  it("allows toggling purge checkbox inside dialog to switch between remove and delete", async () => {
+    const user = userEvent.setup();
+    const { onRemoved } = renderMenu({ projectName: "RedWhisk" });
+
+    await openMenuItem(user, "从列表中移除");
+    const removeDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(removeDialog).getByRole("checkbox", {
+        name: /同时彻底删除该项目的所有历史数据/,
+      }),
+    );
+    await user.click(
+      within(removeDialog).getByRole("button", { name: "彻底删除项目及数据" }),
+    );
+    await waitFor(() => {
+      expect(deleteProjectMock).toHaveBeenCalledWith({ projectId: 7 });
+    });
+    expect(removeProjectFromListMock).not.toHaveBeenCalled();
+
+    deleteProjectMock.mockClear();
+
+    await openMenuItem(user, "删除项目");
+    const deleteDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(deleteDialog).getByRole("checkbox", {
+        name: /同时彻底删除该项目的所有历史数据/,
+      }),
+    );
+    await user.click(
+      within(deleteDialog).getByRole("button", { name: "从列表移除" }),
+    );
+    await waitFor(() => {
+      expect(removeProjectFromListMock).toHaveBeenCalledWith({ projectId: 7 });
+    });
+    expect(deleteProjectMock).not.toHaveBeenCalled();
+    expect(onRemoved).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps dialog open and forwards error when remove or delete fails", async () => {
+    const user = userEvent.setup();
+    const onError = vi.fn();
+    const onRemoved = vi.fn().mockResolvedValue(undefined);
+    removeProjectFromListMock.mockRejectedValueOnce({
+      code: "PROJECT_VALIDATION_FAILED",
+      message: "fallback",
+      reason: "projectRunningTurnActive",
+    });
+
+    renderMenu({ projectName: "RedWhisk", onError, onRemoved });
+
+    await openMenuItem(user, "从列表中移除");
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "从列表移除" }),
+    );
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "该项目存在正在运行的会话，请先停止后再移除或删除。",
+    );
+    expect(onError).toHaveBeenCalledWith(
+      "该项目存在正在运行的会话，请先停止后再移除或删除。",
+    );
+    expect(onRemoved).not.toHaveBeenCalled();
   });
 });

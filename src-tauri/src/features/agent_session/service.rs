@@ -222,10 +222,11 @@ impl<'connection> AgentSessionService<'connection> {
         broadcaster: &AgentEventBroadcaster,
         progress: Option<&IssueSessionStartProgressSink<'_>>,
     ) -> Result<StartAgentSessionResult, CommandError> {
+        let project_id = input.project_id;
         let mut launch = self.prepare_issue_session_launch(data_dir.as_ref(), &input, progress)?;
         // worktree 创建后、会话成功启动前，任何失败都必须自动删除该 worktree。
         // 成功返回前 disarm；失败路径由守卫 Drop 统一 best-effort 清理。
-        let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, input.project_id, &launch);
+        let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, project_id, &launch);
         let transport =
             match super::lifecycle::runtime_transport_from_raw(&launch.profile.display_mode) {
                 Ok(transport) => transport,
@@ -258,6 +259,7 @@ impl<'connection> AgentSessionService<'connection> {
         match result {
             Ok(success) => {
                 worktree_cleanup.disarm();
+                self.touch_project_issue_activity(project_id)?;
                 Ok(success)
             }
             Err(error) => Err(error),
@@ -429,10 +431,11 @@ impl<'connection> AgentSessionService<'connection> {
         pty_sessions: Option<&PtySessionManager>,
         progress: Option<&IssueSessionStartProgressSink<'_>>,
     ) -> Result<StartAgentSessionResult, CommandError> {
+        let project_id = input.project_id;
         let launch = self.prepare_issue_session_launch(data_dir.as_ref(), &input, progress)?;
         // 与 `start_agent_session_with_runtime_progress` 同理：创建 worktree 后
         // 启动失败自动清理，成功启动后 disarm。
-        let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, input.project_id, &launch);
+        let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, project_id, &launch);
         let result = self.start_agent_session_internal_with_launch(
             data_dir,
             input,
@@ -443,6 +446,7 @@ impl<'connection> AgentSessionService<'connection> {
         match result {
             Ok(success) => {
                 worktree_cleanup.disarm();
+                self.touch_project_issue_activity(project_id)?;
                 Ok(success)
             }
             Err(error) => Err(error),
@@ -1318,6 +1322,9 @@ impl<'connection> AgentSessionService<'connection> {
         )
         .map_err(agent_session_database_error)?;
         transaction.commit().map_err(agent_session_database_error)?;
+        if session.issue_id.is_some() {
+            self.touch_project_issue_activity(session.project_id)?;
+        }
 
         Ok(InjectAgentSessionPromptResult {
             session_id: session.id,
@@ -1620,26 +1627,14 @@ impl AgentSessionService<'_> {
         broadcaster: &AgentEventBroadcaster,
         pty_sessions: &PtySessionManager,
     ) -> Result<ResumeAgentSessionResult, CommandError> {
-        let database = DatabaseConfig::new(&data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(agent_session_database_error)?;
-
-        let service = AgentSessionService::new(
-            IssueRepository::new(&database.connection),
-            ProjectRepository::new(&database.connection),
-            AgentProfileRepository::new(&database.connection),
-            AgentSessionRepository::new(&database.connection),
-        );
-        service.resume_agent_session(
-            data_dir.as_ref(),
+        Self::resume_agent_session_with_issue_flag_in_data_dir(
+            data_dir,
             input,
             agent_registry,
             broadcaster,
             pty_sessions,
         )
+        .map(|(result, _)| result)
     }
 
     pub fn open_original_agent_session(
@@ -1667,11 +1662,29 @@ impl AgentSessionService<'_> {
         broadcaster: &AgentEventBroadcaster,
         pty_sessions: &PtySessionManager,
     ) -> Result<ResumeAgentSessionResult, CommandError> {
+        self.resume_agent_session_with_issue_flag(
+            data_dir,
+            input,
+            agent_registry,
+            broadcaster,
+            pty_sessions,
+        )
+        .map(|(result, _)| result)
+    }
+
+    pub(super) fn resume_agent_session_with_issue_flag(
+        &self,
+        data_dir: &Path,
+        input: ResumeAgentSessionInput,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        pty_sessions: &PtySessionManager,
+    ) -> Result<(ResumeAgentSessionResult, bool), CommandError> {
         let session = self.find_project_session(input.project_id, input.session_id)?;
 
         // 统一门禁：running / review 与独立 Session 可续接；已完成仅显式重开放行；backlog 拒绝。
         let Some(issue_id) = session.issue_id else {
-            return self.resume_agent_session_body(
+            let result = self.resume_agent_session_body(
                 data_dir,
                 &session,
                 input.project_id,
@@ -1680,7 +1693,8 @@ impl AgentSessionService<'_> {
                 agent_registry,
                 broadcaster,
                 pty_sessions,
-            );
+            )?;
+            return Ok((result, false));
         };
         let issue = self
             .issue_repository
@@ -1733,7 +1747,8 @@ impl AgentSessionService<'_> {
         if reopen_completed {
             self.mark_reopened_issue_running(input.project_id, issue_id, session.id)?;
         }
-        Ok(result)
+        self.touch_project_issue_activity(input.project_id)?;
+        Ok((result, true))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2611,37 +2626,13 @@ impl AgentSessionService<'_> {
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<InjectAgentSessionPromptResult, CommandError> {
-        let database = DatabaseConfig::new(&data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(agent_session_database_error)?;
-
-        let service = AgentSessionService::new(
-            IssueRepository::new(&database.connection),
-            ProjectRepository::new(&database.connection),
-            AgentProfileRepository::new(&database.connection),
-            AgentSessionRepository::new(&database.connection),
-        );
-
-        let verified_session = service.find_project_session(input.project_id, input.session_id)?;
-        let refreshed_provider_session_id = if verified_session.provider_session_id.is_some() {
-            verified_session.provider_session_id
-        } else {
-            refresh_provider_session_id_in_data_dir(
-                data_dir.as_ref(),
-                verified_session.id,
-                &verified_session.working_dir,
-                verified_session.started_at,
-            )
-        };
-
-        let mut result = service.inject_session_prompt(input, pty_sessions, agent_registry)?;
-        if refreshed_provider_session_id.is_some() {
-            result.provider_session_id = refreshed_provider_session_id;
-        }
-        Ok(result)
+        Self::inject_session_prompt_with_issue_flag_in_data_dir(
+            data_dir,
+            input,
+            pty_sessions,
+            agent_registry,
+        )
+        .map(|(result, _)| result)
     }
 
     pub fn record_session_termination_in_data_dir(

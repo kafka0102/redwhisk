@@ -281,6 +281,7 @@ impl<'connection> IssueService<'connection> {
         linked_session_id: Option<i64>,
         linked_turn_id: Option<&str>,
     ) -> Result<(), CommandError> {
+        let is_user_actor = matches!(actor, IssueActionActor::User { .. });
         let created_at = current_epoch_millis()?;
         let transaction = self
             .issue_repository
@@ -317,7 +318,23 @@ impl<'connection> IssueService<'connection> {
         }
 
         transaction.commit().map_err(issue_database_error)?;
+        if comment_id.is_some() && is_user_actor {
+            if let Some(issue) = self
+                .issue_repository
+                .find_by_id(issue_id)
+                .map_err(issue_database_error)?
+            {
+                self.touch_project_issue_activity(issue.project_id)?;
+            }
+        }
         Ok(())
+    }
+
+    pub(crate) fn touch_project_issue_activity(&self, project_id: i64) -> Result<(), CommandError> {
+        let timestamp_ms = current_epoch_millis()?;
+        self.project_repository
+            .touch_issue_activity_monotonic(project_id, timestamp_ms)
+            .map_err(issue_database_error)
     }
 
     pub fn create_issue(&self, input: CreateIssueInput) -> Result<IssueRecord, CommandError> {
@@ -383,6 +400,7 @@ impl<'connection> IssueService<'connection> {
             cleanup_created_files(&created_files);
             return Err(issue_database_error(error));
         }
+        self.touch_project_issue_activity(input.project_id)?;
 
         self.issue_repository
             .find_by_id(input.issue_id)
@@ -537,6 +555,7 @@ impl<'connection> IssueService<'connection> {
         .map_err(issue_database_error)?;
 
         transaction.commit().map_err(issue_database_error)?;
+        self.touch_project_issue_activity(input.project_id)?;
 
         Ok(reviewed_issue)
     }
@@ -586,12 +605,16 @@ impl<'connection> IssueService<'connection> {
             ));
         }
 
-        match input.target_status {
-            IssueStatus::Backlog => self.rollback_issue_to_backlog_with_transaction(input, issue),
-            IssueStatus::Running | IssueStatus::Review | IssueStatus::Completed => {
-                self.advance_issue_status_with_transaction(input, issue)
+        let updated = match input.target_status {
+            IssueStatus::Backlog => {
+                self.rollback_issue_to_backlog_with_transaction(input.clone(), issue)
             }
-        }
+            IssueStatus::Running | IssueStatus::Review | IssueStatus::Completed => {
+                self.advance_issue_status_with_transaction(input.clone(), issue)
+            }
+        }?;
+        self.touch_project_issue_activity(input.project_id)?;
+        Ok(updated)
     }
 
     pub fn complete_issue_manual(
@@ -967,14 +990,19 @@ impl<'connection> IssueService<'connection> {
         if session.display_mode == "tui" {
             let _ = pty_sessions.prepare_tui_log_for_archive(session.id);
         }
-        crate::features::issue::completion::use_case::CompletionFlow::new(self).drive(
-            input,
-            &project,
-            issue,
-            session,
-            forced_option,
-            agent_registry,
-        )
+        let result = crate::features::issue::completion::use_case::CompletionFlow::new(self)
+            .drive(
+                input,
+                &project,
+                issue,
+                session,
+                forced_option,
+                agent_registry,
+            )?;
+        if result.action == CompleteIssueFlowAction::Completed {
+            self.touch_project_issue_activity(result.issue.project_id)?;
+        }
+        Ok(result)
     }
 
     pub fn detect_agent_commit_completion(

@@ -594,13 +594,11 @@ describe("CodeActivity source file requests", () => {
     await waitFor(() => {
       expect(screen.getByText("issue-1")).toBeInTheDocument();
     });
+    const appTab = await screen.findByRole("tab", { name: /app\.ts/ });
     expect(
       screen.queryByRole("tab", { name: /other\.ts/ }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /app\.ts/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(appTab).toHaveAttribute("aria-selected", "true");
     expect(readProjectWorktreeFile).toHaveBeenCalledTimes(1);
     expect(readProjectWorktreeFile).toHaveBeenCalledWith({
       projectId: 1,

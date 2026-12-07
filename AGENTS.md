@@ -1,169 +1,98 @@
 # RedWhisk Agent 指令
 
-> 本文件是项目唯一的 AI 指令事实源，不另立规则。
-> 工程细节规范在 `docs/`，本文只负责：定向（读哪些 docs）、门禁（完成判定）、项目特有强约束。
-> 外部 skill / workflow / 模板的默认行为，不得覆盖本文。
+> 本文件是项目唯一的 AI 指令事实源，不另立规则；工程细节在 `docs/`，外部 skill / workflow 默认行为不得覆盖本文。
 
 ## 1. 项目概览
 
-- 形态：Tauri 2 单仓库桌面应用（非 monorepo，非 SaaS）。
-- 前端：React 19 + TypeScript + Vite + Vitest + ESLint + Prettier + Tailwind CSS 4。
-- 桌面核心：Rust 2021 + `rusqlite` + `portable-pty`，经 Tauri command / event 与前端通信，不引入 HTTP REST / GraphQL。
-- 数据：SQLite 是业务状态唯一事实源，前端不直接读写。
-- 包管理：`pnpm`（若不在 PATH，先加载 node 版本管理器，如 `nvm use` / `fnm use`）。
+- 形态：Tauri 2 单仓库桌面应用（非 monorepo / 非 SaaS），经 Tauri command / event 通信，不引入 HTTP REST / GraphQL。
+- 栈：前端 React 19 + TS + Vite + Vitest + Tailwind CSS 4（`pnpm`）；后端 Rust 2021 + `rusqlite` + `portable-pty`。
+- 数据：SQLite（`src-tauri/migrations/`）为业务状态唯一事实源，前端仅经 Tauri command 读写。
 
 ## Agent skills
 
 ### Issue tracker
 
-开发技能（`to-tickets` / `triage` / `to-spec` / `qa` / `wayfinder`）使用的 ticket 以本地 markdown 形式记录在仓库 `.scratch/` 下，不使用 GitHub；交互原型统一落盘至 `.scratch/<slug>/prototype.html`，不在回复正文粘贴整页 HTML 源码。详见 `docs/agents/issue-tracker.md`。linked worktree 先读本工作区 `.scratch/`，不存在时再按该文档「Worktree」节去主仓读同一相对路径，不要全盘搜索。
-
-> 此处的「ticket」与产品业务 Issue（`src/features/issues`，存 SQLite、由应用 UI 管理）是两个无关概念，禁止混用；详见 `docs/agents/issue-tracker.md` 顶部的「范围声明」。
+开发技能（`to-tickets` / `triage` / `to-spec` / `qa` / `wayfinder`）的 ticket 存仓库 `.scratch/`（linked worktree 先读本区 `.scratch/`，不存在再按 `docs/agents/issue-tracker.md`「Worktree」去主仓读同相对路径，禁止全盘搜索）；交互原型落盘 `.scratch/<slug>/prototype.html`。与业务 Issue（`src/features/issues`）无关，见 `docs/agents/issue-tracker.md`。
 
 ### Triage labels
 
-使用默认五类 triage 标签。详见 `docs/agents/triage-labels.md`。
+使用默认五类 triage 标签，见 `docs/agents/triage-labels.md`。
 
 ### Domain docs
 
-采用单上下文布局：根目录 `CONTEXT.md` 与 `docs/adr/`。详见 `docs/agents/domain.md`。
+单上下文布局：`CONTEXT.md` 与 `docs/adr/`，见 `docs/agents/domain.md`。
 
 ## 2. 常用命令
 
-| 场景 | 命令 |
+| 场景 | 命令（详细选项见 `package.json` 与脚本 `--help`） |
 | --- | --- |
-| 格式化 | `pnpm format` |
-| Lint | `pnpm lint` |
-| 类型检查 | `pnpm typecheck` |
-| 前端测试 | `pnpm test`（行为改动跑全量单测；vitest 过滤只用于定位失败，不能当作通过） |
-| 真实浏览器测量 | `pnpm test:browser`（需要本机 Chrome；默认 `pnpm test` 不包含） |
-| 构建 | `pnpm build` |
-| Rust 门禁 | `bash scripts/check-rust-gates.sh` |
-| Rust 测试 | `bash scripts/run-cargo-filter.sh --lib-all`（全量库测试，自动剥离宿主 `REDWHISK_*` 环境变量） |
-| 复查工作区 | `git status --short` |
+| 前端全量门禁 | `bash scripts/check-frontend-gates.sh`（含 format / lint / typecheck / 静态门禁 / 全量 `pnpm test` / 改动分支覆盖率） |
+| 前端改动覆盖率 / 浏览器 / 构建 | `pnpm test:coverage-changed` / `pnpm test:browser`（默认 `pnpm test` 不包含）/ `pnpm build` |
+| Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --lib-all` |
+| 复查工作区 | `git status --short`（每次执行 `format` / `lint` / `typecheck` / `test` 后必复查） |
 
-> 每次执行 `pnpm format` / lint / typecheck / test 后，必须复查 `git status --short`，确认是否带出额外文件。
-
-## 3. 目录地图（细节见 `docs/architecture-design/agent-development-rules.md`）
+## 3. 目录地图（详见 `docs/architecture-design/agent-development-rules.md`）
 
 ```
 src/
-  app/                                          应用入口、Activity 路由、Workbench shell
-    single-window/                              单窗口工作台壳层、侧栏、会话行与顶栏样式
-  features/{project,issues,agents,settings,changes,code,terminals,app-update}/  按 surface 组织的业务模块
-  shared/{commands,i18n,styles,layout,paths,tauri-event,workspace,audio}/  跨 feature 复用：command client、i18n、token、渲染件（`shared/layout/sidebar-width.ts` 为统一侧栏默认宽度事实源）
-  components/ui/                                基础 UI primitive（shadcn）
-  lib/                                          与领域无关的纯工具
+  app/                                          应用入口、Activity 路由、single-window/ 壳层
+  features/{project,issues,agents,settings,changes,code,terminals,app-update}/  业务模块
+  shared/{commands,i18n,styles,layout,paths,tauri-event,workspace,audio}/       跨 feature 复用（sidebar-width.ts 等）
+  components/ui/                                shadcn 基础 UI primitive
+  lib/                                          领域无关纯工具（领域逻辑严禁塞入 utils）
 src-tauri/src/
-  features/{project,issue,agent_session,project_terminal,settings,app_update}/  feature-first 业务模块（service/commands/子模块）
-  {agent,agent_skill,git,db,types,logging,commands}/  跨 feature 横切：provider、skill、git 工具、DB、DTO、日志、残留 shell 命令
-src-tauri/migrations/                           SQLite migrations（业务状态事实源）
+  features/{project,issue,agent_session,project_terminal,settings,app_update}/  feature-first 模块
+  {agent,agent_skill,git,db,types,logging,commands}/                            横切模块
 ```
-
-> 不得把领域逻辑塞进泛化 `utils`。
->
-> `scripts/`：仓库级脚本（构建、发版、`check-rust-gates.sh` Rust 门禁入口、`check-frontend-gates.sh` 前端门禁入口、`check-frontend-file-size.sh` 前端单文件大小门禁等）。
 
 ## 4. 按任务类型读 docs
 
-执行任务前先读 `docs/README.md` 和本文件；再按任务叠加阅读：
+先读 `docs/README.md` 与本文件，再按改动类型叠加：
 
-- 改动 TypeScript / TSX / JavaScript：读取 `docs/standards/engineering-spec.md`、`docs/standards/coding-style.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读取 `docs/architecture-design/frontend-large-component-splitting-rules.md`。新增可选 prop、复合布尔门控或条件路由参数时，在交卷前按 `docs/testing/strategy.md`「验收重点」为每个默认值与独立子条件补齐删掉即红的隔离测试。
-- 改动 Rust（`src-tauri/src/**/*.rs`）：读取 `docs/architecture-design/backend-large-file-splitting-rules.md`、`docs/architecture-design/agent-development-rules.md`「后端 Rust 文件复杂度」章节。涉及多分支 / 多级匹配或回退链逻辑时，交卷前按 `docs/testing/strategy.md`「验收重点」补齐删掉即红的隔离与碰撞测试。
-- 改动子进程环境注入（交互式 `PATH` 解析、终端 / Agent spawn、git 子进程）：读取 `docs/architecture-design/agent-development-rules.md`「Agent Profile 与 Settings 规则」中的「交互式 PATH 三条不变量」。
-- 改动 UI、页面或组件：在前端代码规范外，额外读取 `docs/architecture-design/design-guide.md`。涉及 Settings 时，额外读取 `docs/architecture-design/settings-page-layout.md`。
-- 涉及 Tauri 边界、状态机或 Agent provider（Codex、Claude、OpenCode、Grok、DeepSeek Harness、Antigravity、ACP）协议与会话模型：读取 `docs/architecture-design/agent-development-rules.md` 与 `docs/architecture-design/agent-provider-protocol.md`。
-- 诊断 Agent 会话行为（权限卡、模型或权限与预期不符、重建后续不上）：读取 `docs/architecture-design/agent-session-diagnostics.md`。
-- 诊断 Session 输入框在 Agent 运行中发送后长时间不进入执行：先读 `CONTEXT.md` 的「Turn 插入」与「排队追问」，再看 composer 的排队与 Codex `turn/steer`。
-- 诊断完成写回（合并到 base 没关远端、详情有待写回）：先读 `CONTEXT.md` 的「Issue 完成写回」，再看 `src-tauri/src/features/issue/completion/writeback_store.rs` 的 `after_local_completion`。
-- 创建 Git 提交：读取 `docs/standards/git-workflow.md`。
-- 代码审查（Standards / Spec）：仅读取 `docs/agents/review-standards.md` 并严格按其「阅读边界」按需查规范，不按本节全表通读。
-- 编写或排查测试、DTO parity 与过滤运行：读取 `docs/testing/strategy.md`。
-- 发布或打包：读取 `docs/standards/release-workflow.md`。
-- 涉及后端命令、git 操作或轮询性能：额外读取 `docs/standards/performance.md`。
-- 任务类型不明确：先读 `docs/README.md`，再按相关性选择。
+- TypeScript / TSX：`docs/standards/{engineering-spec,coding-style}.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读 `docs/architecture-design/frontend-large-component-splitting-rules.md`；新增可选 prop、复合布尔门控或条件路由参数时，交审前按 `docs/testing/strategy.md` 补齐删掉即红的隔离测试并用 `pnpm test:coverage-changed` 核对未覆盖分支。
+- Rust（`src-tauri/src/**/*.rs`）：`docs/architecture-design/backend-large-file-splitting-rules.md`、`agent-development-rules.md`「后端 Rust 文件复杂度」；涉及多分支 / 多级匹配或回退链逻辑时，按 `docs/testing/strategy.md`「验收重点」补齐删掉即红的隔离与碰撞测试；改动 `issue` / `agent_session` 时先查 `docs/architecture-design/project-map.md`「存量超大模块命令入口索引」。
+- 子进程环境注入（`PATH` / PTY / Git spawn）：`docs/architecture-design/agent-development-rules.md`「交互式 PATH 三条不变量」。
+- UI / 页面 / 组件：`docs/architecture-design/design-guide.md`；涉及 Settings 加读 `settings-page-layout.md`。
+- Tauri 边界 / 状态机 / Provider 协议：`docs/architecture-design/{agent-development-rules,agent-provider-protocol}.md`。
+- 诊断：`agent-session-diagnostics.md`（权限/模型/重建）、`CONTEXT.md`「Turn 插入 / 排队追问」（运行中发送卡顿）、「Issue 完成写回」+ `src-tauri/src/features/issue/completion/writeback_store.rs`（完成后写回异常）。
+- 代码审查：仅读取 `docs/agents/review-standards.md` 并严格按其「阅读边界」按需查规范，不按本节全表通读。
+- Git 提交 / 测试 / 发版 / 性能：`docs/standards/git-workflow.md`、`docs/testing/strategy.md`、`docs/standards/{release-workflow,performance}.md`。
 
 ## 5. 质量门禁（任务完成判定，缺一不可）
 
-前端改动跑 `bash scripts/check-frontend-gates.sh`；选项、自动触发规则（如依赖 / 构建配置 / 静态资源变更自动追加 `pnpm build`，浏览器测试变更自动追加 `pnpm test:browser`）、执行顺序与豁免以 `bash scripts/check-frontend-gates.sh --help` 为唯一事实源。`--static-only` 仅用于实现期静态快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**。过滤运行与时序注意事项见 `docs/testing/strategy.md`。
+- **前端改动**：跑 `bash scripts/check-frontend-gates.sh`；选项、自动触发规则（如依赖 / 构建配置 / 静态资源变更自动追加 `pnpm build`，浏览器测试 / 测量基础设施变更自动追加 `pnpm test:browser`）与豁免以 `bash scripts/check-frontend-gates.sh --help` 为唯一事实源；`--static-only` 仅用于快检或文档收尾，不可代替全量 `pnpm test`；`pnpm lint` 同时检查跨 feature 与 `src/shared -> src/features` 边界棘轮（含 `*.test.ts(x)`，跨 feature 测试 mock 使用 `vi.mock`）。
+- **Rust 改动**：跑 `bash scripts/check-rust-gates.sh`（单票定向 + 系列收尾全量按 `docs/testing/strategy.md` 分级走 `scripts/run-cargo-filter.sh`）。改交互式 `PATH` / 子进程环境注入后补跑 `bash scripts/run-cargo-filter.sh --lib agent::command_detector`。单文件格式化用 `rustfmt --edition 2021 --config skip_children=true <绝对路径>`。
+- **依赖 / 构建 / 契约 / 文档**：依赖变动后先 `pnpm install`（`pnpm add/remove` 同步 lockfile）再验证构建；改 Tauri command / event / reason / 错误码时同步核查 `docs/architecture-design/tauri-contract.md`；纯文档改动豁免测试构建，但须过 `node scripts/check-doc-links.mjs` 并核查索引引用。
 
-`pnpm lint` 同时检查跨 feature import：新增的 `src/features/<A>` → `src/features/<B>` 依赖会失败，存量依赖由 `scripts/frontend-feature-boundary-allowlist.txt` 作为棘轮管理。
-
-改了 `src-tauri` 后跑 `bash scripts/check-rust-gates.sh`（选项与顺序以脚本 `--help` 为准）。`cargo test` 不能代替这一入口；单票定向行为测试与系列收尾全量测试的分级规则见 `docs/testing/strategy.md`。
-
-改了交互式 `PATH` 或子进程环境注入（`src-tauri/src/agent/command_detector.rs`、`src-tauri/src/agent/pty_session_manager.rs`、`src-tauri/src/git/command.rs`、`src-tauri/src/agent/*/transport.rs`）后，再跑 `bash scripts/run-cargo-filter.sh --lib agent::command_detector`。规则见 `docs/architecture-design/agent-development-rules.md`「交互式 PATH 三条不变量」。
-
-格式化单个 Rust 文件必须用 `rustfmt --edition 2021 --config skip_children=true <该文件的绝对路径>`（禁止 `cargo fmt` 改写全仓无关文件），细则见 `docs/standards/coding-style.md`「格式与提交前检查」。
-
-依赖变更或切换含依赖 diff 的提交后先执行 `pnpm install`（优先 `pnpm add/remove` 同步 lockfile；`vi.mock` 不能替代真实安装，typecheck 报缺已声明包先重装），详见 `docs/standards/engineering-spec.md`。Rust 测试统一经 `scripts/run-cargo-filter.sh` 执行（用法见 `--help`）。
-
-纯文档改动（`docs/**`、`*.md`、`AGENTS.md`）豁免 lint / typecheck / test / build，但须运行 `node scripts/check-doc-links.mjs` 确认相对链接零断链，并复查索引与路径引用一致（如 `rg -n "目标路径" docs`）。
-
-完成判定（缺一不可）：
-
-- 上述命令全部通过（文档改动按豁免规则）；未跑的项必须在最终说明写明「未运行什么、为什么、风险」。
-- `git status --short` 无残留本次任务相关的未提交文件。
-- 无新增 `@ts-ignore` / `@ts-nocheck` / `eslint-disable` / 跳过测试。
-- 每一处 diff 可追溯到用户请求、项目文档或验证失败。
-- 改动 Rust 时，`bash scripts/check-rust-gates.sh` 通过。
-- 改动前端源码时，`scripts/check-frontend-file-size.sh` 通过（越界文件已拆分或属白名单存量）。
-- 改动 Tauri command / event / 错误码时，复查 `docs/architecture-design/tauri-contract.md` 注册表与错误码分类是否同步。
-
-> 本门禁是 `docs/architecture-design/agent-development-rules.md`「测试与验证规则」与 `docs/standards/{coding-style,git-workflow}.md` 的执行入口；冲突时以本门禁命令顺序为准。
+完成判定：上述门禁全部通过（未跑项须说明「未运行什么、为什么、风险」）、`git status --short` 无任务相关残留、零新增 `@ts-ignore` / `@ts-nocheck` / `eslint-disable` / 跳过测试、所有改动前端文件过 `check-frontend-file-size.sh`、每处 diff 可追溯到请求/文档/验证失败。
 
 ## 6. 改动纪律（外科手术式）
 
-- **先想清楚再问**：实现前内部完成必要思考；存在多个合理解释时，列出默认选择或直接澄清，不静默猜测。关键假设、歧义、取舍用最简说明告知。
-- **最小方案**：只实现当前任务需要的代码；不提前加未被要求的抽象、配置、扩展点、缓存、通知或兼容层。
-- **只改相关代码**：只动与任务直接相关的文件，保持既有风格；不顺手重构、不改无关注释、不格式化无关文件；发现无关问题只说明，不擅自处理。
-- **目标驱动**：bugfix 先复现或补失败测试再修；功能开发说明验收标准；多步任务为每步写明验证方式。
-- 有效红测必须命中目标行为并因预期行为失败；测试过滤零命中、无关 import/编译错误或 fixture 路径错误都不能算红。
-- 明显的一行 typo / 格式修正可按常识快速处理，但仍不得混入无关改动。
+- **先想清楚再问**：存在多个合理解释时列出默认选择或澄清，关键假设与取舍极简告知。
+- **最小且只改相关**：只写本次所需代码，不顺手重构、不改无关注释或格式；发现无关问题只说明。
+- **目标与红测驱动**：bugfix 先落失败测试再修；多步任务写明每步验证；有效红测须命中目标行为并因预期缺陷失败。
 
-## 7. 类型与代码风格（要点，细节见 docs）
+## 7. 类型与代码风格（细节见 `docs/`）
 
 - 命名：目录/文件 `kebab-case`，变量/函数 `camelCase`，类型/接口/类 `PascalCase`，常量 `SCREAMING_SNAKE_CASE`。
-- 类型：导出的函数 / 类型 / 返回值必须显式类型；外部未知输入用 `unknown` + 类型守卫或 schema 校验；跨边界 DTO 显式建模。
-- 遇到类型错误：修根因或定义正确接口；确实需单行豁免须注释说明，不得用 `@ts-ignore` / `@ts-nocheck` / `any` 作为常规手段。
-- 跨 Tauri 边界 DTO：Rust `#[serde(rename_all="camelCase")]` 与前端 TS 类型必须手动同步。
-- 详见 `docs/standards/engineering-spec.md`、`docs/standards/coding-style.md`。
+- 类型：导出签名显式类型，外部输入用 `unknown` + 校验；跨边界 DTO（Rust `#[serde(rename_all="camelCase")]` ↔ TS）手动同步。
 
-## 8. Git 提交
+## 8. Git 提交（详见 `docs/standards/git-workflow.md`）
 
-- 任务完成并按 §5 验证后，由 Agent 手动创建 commit；提交范围只含本次任务直接相关文件，禁止混入无关改动。
-- 提交历史只向前追加：前序提交有问题时用后续提交修正，不重写已有提交。
-- `pnpm format` / 验证命令若改写了任务相关文件，一并纳入本次提交；若改写了无关文件，先回退再提交。
-- 提交前必须 `git status --short` 复查，确认无残留任务相关未提交文件。
-- 标题：`<type>: <简体中文描述>`，`type` 小写（feat/fix/docs/refactor/test/chore/style/perf/build/ci/revert），不用 scope；禁止「更新源码」「更新文档」等泛化措辞。
-- 来自 Issue 的任务，正文尾部追加 `Refs: #<issue-id>`。
-- 默认停留在当前分支；未经要求不 `push` / `merge` / `rebase` / `tag` / 改写历史。
-- 详见 `docs/standards/git-workflow.md`。
+- 完成并过门禁后由 Agent 手动提交；提交范围仅含任务相关文件（若 `format` 带出无关文件先回退，带出相关文件则并入）。提交前再核 `git status --short`。
+- 只向前追加提交，不重写已有历史；默认停在当前分支，未经要求不 `push` / `merge` / `rebase` / `tag`。
+- 标题：`<type>: <简体中文描述>`（小写 type、无 scope）；Issue 任务正文末尾追加 `Refs: #<issue-id>`。
 
 ## 9. 前端文案国际化
 
-- 所有用户可见文本（页面、弹窗、Drawer、Popover、空/载/错态、按钮、表单、`placeholder`、`title`、`aria-label`）均须国际化：新增文案只写入 `src/shared/i18n/locales/{zh,en}.json` 并通过 `t("namespace.key")` 读取（`I18nMessages` 为存量冻结接口，受 `src/shared/i18n/messages-interface.test.ts` 保护）。
-- 新增 / 改动页面时，相邻区域未国际化文本在本次任务范围内一并处理。
-- 所有支持的 locale 必须提供完整文案，缺失在实现阶段补齐，不留空或不回退硬编码。
-- 详见 `docs/architecture-design/agent-development-rules.md`「文案与国际化」。
+- 所有用户可见文本（含 `placeholder` / `title` / `aria-label` 与空/载/错态）均须国际化，写入 `src/shared/i18n/locales/{zh,en}.json` 全部支持语言并通过 `t("namespace.key")` 读取（冻结接口 `I18nMessages` 仅作存量兼容）。
+- 新增 locale 键须与同票生产代码 `t(...)` 引用同步落地，拆票时严禁跨票预埋未消费键；重构替换旧文案时同步清理失去引用的废弃键（`check-unused-i18n-keys.mjs` 同时拦截新增死键与新增孤立旧键）。
 
 ## 10. 语言与输出规则
 
-- 默认简体中文输出所有说明文字；代码、命令、标识符、路径、API 名称保持原样不翻译。
-- 适用于主 Agent 与所有子 Agent / delegated agents；用 skill / workflow / subagent 不改变此规则。delegation prompt 中必须显式重复「默认简体中文」「不要输出思考过程」。
-- 生成到 `docs/` 的 Markdown，正文 / 标题 / 结论用简体中文。
-
-### 禁止思考过程外露
-
-- 严禁输出内部思考、推理链路、逐步心路、长篇分析草稿或类似 thinking / reasoning 内容。
-- 默认直接给结果：代码、补丁、命令、结论或最简说明。
-- 仅在用户明确要求解释、存在阻塞需澄清、存在必须告知的风险、或必须汇报验证结果时，才补最小必要说明。
-- 说明用短句或极简条目；不重复需求、不复述上下文、不做教学式铺垫。
+- 主会话与全部 subagent / delegated agents 一律以**简体中文**输出说明（delegation prompt 必显式重申），保留代码/命令/标识符/路径/API 原名。
+- 直接交付结果（代码、补丁、命令、结论或极简条目）；仅在用户要求解释、存在阻塞澄清、必要风险或验证汇报时补充最小必要说明。严禁输出内部推理、思考链路或复述铺垫。
 
 ## 11. 规范优先级
 
-1. 用户明确要求
-2. `docs/**` 正式文档
-3. 本文件（AGENTS.md）
-4. 外部 skill / workflow / 模板默认行为
-
-冲突时以更具体的文档为准：`docs/architecture-design/agent-development-rules.md` 特定规则 > 本文通用规则；`docs/standards/**` 专项规范 > 概括性说明。
+1. 用户明确要求 ＞ 2. `docs/**` 正式文档 ＞ 3. `AGENTS.md` ＞ 4. 外部 skill / workflow 默认行为（同级按更具体文档优先）。

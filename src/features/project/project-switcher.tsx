@@ -207,6 +207,7 @@ export function ProjectSwitcher({
                     <ProjectRemoveMenu
                       messagesSource="projectSwitcher"
                       projectId={project.id}
+                      projectName={project.name}
                       onError={setError}
                       onOpenInCurrentWindow={async () => {
                         setError(null);

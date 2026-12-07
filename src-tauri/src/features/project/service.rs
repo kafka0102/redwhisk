@@ -13,7 +13,8 @@ use crate::types::project::ProjectForgeInspection;
 use crate::types::project::{
     CreateProjectInput, OpenProjectInput, ProjectCompletionCard, ProjectListItem,
     ProjectListResponse, ProjectPathStatus, ProjectSummary, ProjectWorktreeLocation,
-    UpdateProjectSettingsInput, ValidateProjectRepoPathResponse,
+    SetProjectGlobalVisibilityInput, SetProjectPinnedInput, UpdateProjectSettingsInput,
+    ValidateProjectRepoPathResponse,
 };
 
 use super::completion_defaults::completion_suggestion;
@@ -196,6 +197,30 @@ impl<'connection> ProjectService<'connection> {
         Ok(populate_code_workspaces(project))
     }
 
+    pub fn set_project_global_visibility(
+        &self,
+        input: SetProjectGlobalVisibilityInput,
+    ) -> Result<ProjectSummary, CommandError> {
+        self.project_by_id(input.project_id)?;
+        let project = self
+            .repository
+            .set_hidden_in_all(input.project_id, input.hidden_in_all)
+            .map_err(project_database_error)?;
+        Ok(populate_code_workspaces(project))
+    }
+
+    pub fn set_project_pinned(
+        &self,
+        input: SetProjectPinnedInput,
+    ) -> Result<ProjectSummary, CommandError> {
+        self.project_by_id(input.project_id)?;
+        let project = self
+            .repository
+            .set_pinned(input.project_id, input.pinned)
+            .map_err(project_database_error)?;
+        Ok(populate_code_workspaces(project))
+    }
+
     pub fn validate_project_repo_path(
         repo_path: &str,
     ) -> Result<ValidateProjectRepoPathResponse, CommandError> {
@@ -312,6 +337,16 @@ impl<'connection> ProjectService<'connection> {
         ProjectService::new(repository).delete_project(project_id)
     }
 
+    pub fn has_active_running_turn_in_data_dir(
+        data_dir: impl AsRef<Path>,
+        project_id: i64,
+    ) -> Result<bool, CommandError> {
+        let database = open_project_database(data_dir.as_ref())?;
+        ProjectRepository::new(&database.connection)
+            .has_active_running_turn_by_project(project_id)
+            .map_err(project_database_error)
+    }
+
     /// 打开项目热路径：路径校验、更新 last_opened、探测 code workspaces。
     /// 终端恢复由 command 层异步触发，避免阻塞工作台首屏。
     pub fn open_project_in_data_dir(
@@ -350,6 +385,24 @@ impl<'connection> ProjectService<'connection> {
         let database = open_project_database(data_dir)?;
         let repository = ProjectRepository::new(&database.connection);
         ProjectService::new(repository).update_project_settings(input)
+    }
+
+    pub fn set_project_global_visibility_in_data_dir(
+        data_dir: impl AsRef<Path>,
+        input: SetProjectGlobalVisibilityInput,
+    ) -> Result<ProjectSummary, CommandError> {
+        let database = open_project_database(data_dir)?;
+        let repository = ProjectRepository::new(&database.connection);
+        ProjectService::new(repository).set_project_global_visibility(input)
+    }
+
+    pub fn set_project_pinned_in_data_dir(
+        data_dir: impl AsRef<Path>,
+        input: SetProjectPinnedInput,
+    ) -> Result<ProjectSummary, CommandError> {
+        let database = open_project_database(data_dir)?;
+        let repository = ProjectRepository::new(&database.connection);
+        ProjectService::new(repository).set_project_pinned(input)
     }
 
     pub fn inspect_forge_in_data_dir(
@@ -599,6 +652,9 @@ fn project_list_item(project: ProjectSummary) -> ProjectListItem {
         confirm_completion_action: project.confirm_completion_action,
         created_at: project.created_at,
         last_opened_at: project.last_opened_at,
+        hidden_in_all: project.hidden_in_all,
+        pinned_at: project.pinned_at,
+        last_issue_activity_at: project.last_issue_activity_at,
         path_status,
         has_open_window: false,
     }

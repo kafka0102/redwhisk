@@ -1,5 +1,5 @@
-import { ChevronDown, Plus } from "lucide-react";
-import { useMemo, useState, type ReactElement } from "react";
+import { ChevronDown, Pin, Plus } from "lucide-react";
+import { Fragment, useMemo, useState, type ReactElement } from "react";
 
 import { Input } from "@/components/ui/input";
 import {
@@ -42,6 +42,19 @@ export function ProjectScopePopover({
       project.name.toLowerCase().includes(query),
     );
   }, [projects, search]);
+
+  const firstUnpinnedIndex = useMemo(() => {
+    const hasPinned = filteredProjects.some(
+      (project) => project.pinnedAt != null,
+    );
+    const hasUnpinned = filteredProjects.some(
+      (project) => project.pinnedAt == null,
+    );
+    if (!hasPinned || !hasUnpinned) {
+      return -1;
+    }
+    return filteredProjects.findIndex((project) => project.pinnedAt == null);
+  }, [filteredProjects]);
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen);
@@ -98,28 +111,53 @@ export function ProjectScopePopover({
         <div className="sw-popover-divider" />
         <div className="sw-popover-list">
           {filteredProjects.length > 0 ? (
-            filteredProjects.map((project) => (
-              <button
-                key={project.id}
-                type="button"
-                className={`sw-menu-item${
-                  projectScope === project.id ? " is-active" : ""
-                }`}
-                onClick={() => {
-                  onSelectProjectScope(project.id);
-                  handleOpenChange(false);
-                }}
-              >
-                <span className="sw-menu-item__main">
-                  <span
-                    aria-hidden="true"
-                    className="sw-project-dot"
-                    style={{ backgroundColor: getProjectIconColor(project) }}
-                  />
-                  <span className="sw-menu-item__label">{project.name}</span>
-                </span>
-              </button>
-            ))
+            filteredProjects.map((project, index) => {
+              const isPinned = project.pinnedAt != null;
+              const isHidden = Boolean(project.hiddenInAll);
+              return (
+                <Fragment key={project.id}>
+                  {index === firstUnpinnedIndex ? (
+                    <div className="sw-popover-divider" />
+                  ) : null}
+                  <button
+                    type="button"
+                    className={`sw-menu-item${
+                      projectScope === project.id ? " is-active" : ""
+                    }`}
+                    onClick={() => {
+                      onSelectProjectScope(project.id);
+                      handleOpenChange(false);
+                    }}
+                  >
+                    <span className="sw-menu-item__main">
+                      <span
+                        aria-hidden="true"
+                        className="sw-project-dot"
+                        style={{
+                          backgroundColor: getProjectIconColor(project),
+                        }}
+                      />
+                      <span className="sw-menu-item__label">
+                        {project.name}
+                      </span>
+                      {isPinned ? (
+                        <Pin
+                          aria-hidden="true"
+                          size={12}
+                          strokeWidth={1.9}
+                          className="sw-menu-item__pin-icon"
+                        />
+                      ) : null}
+                    </span>
+                    {isHidden ? (
+                      <span className="sw-menu-item__hidden-tag">
+                        {t("singleWindow.hiddenInAllBadge")}
+                      </span>
+                    ) : null}
+                  </button>
+                </Fragment>
+              );
+            })
           ) : (
             <div className="sw-popover-empty">
               {t("singleWindow.noMatchingProjects")}

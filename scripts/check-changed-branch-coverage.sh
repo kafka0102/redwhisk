@@ -12,17 +12,23 @@ usage() {
     "  check-changed-branch-coverage.sh                         检查工作区未提交/未跟踪改动到的前端生产文件" \
     "  check-changed-branch-coverage.sh --from <ref>            检查 <ref>..HEAD 改动到的前端生产文件" \
     "  check-changed-branch-coverage.sh --files f1 [f2 ...] [--tests t1 [t2 ...]]" \
+    "  check-changed-branch-coverage.sh --allow-unmatched [...]  未自动匹配到关联单测时提示后以 0 退出" \
     "  check-changed-branch-coverage.sh -h | --help"
 }
 
 mode="worktree"
 from_ref=""
+allow_unmatched=0
 manual_files=()
 manual_tests=()
 parsing_target="files"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --allow-unmatched)
+      allow_unmatched=1
+      shift
+      ;;
     --from)
       if [[ $# -lt 2 || -z "${2:-}" ]]; then
         echo "错误：--from 需要提供 git ref" >&2
@@ -145,10 +151,12 @@ else
     dir="${rel%/*}"
     base="${rel##*/}"
     stem="${base%.*}"
+    local_found=0
     for ext in test.ts test.tsx spec.ts spec.tsx; do
       candidate="${dir}/${stem}.${ext}"
       if is_unit_test_file "${candidate}"; then
         test_files+=("${candidate}")
+        local_found=1
       fi
     done
 
@@ -158,10 +166,23 @@ else
         [[ -n "${match}" ]] || continue
         if is_unit_test_file "${match}"; then
           test_files+=("${match}")
+          local_found=1
         fi
       done < <(
         git -C "${REPO_ROOT}" grep -l -E "(from|import).*['\"]\.\/${stem}(['\"]|\.[a-z]+['\"])" -- "${dir}" 2>/dev/null || true
       )
+
+      # 同目录 ./<stem> 未命中任何单测时，回退在 src 内查找跨目录引用该文件的单测
+      if (( ! local_found )); then
+        while IFS= read -r match; do
+          [[ -n "${match}" ]] || continue
+          if is_unit_test_file "${match}"; then
+            test_files+=("${match}")
+          fi
+        done < <(
+          git -C "${REPO_ROOT}" grep -l -E "(from|import).*['\"][^'\"]*/${stem}(['\"]|\.[a-z]+['\"])" -- src 2>/dev/null || true
+        )
+      fi
     fi
   done
 
@@ -180,6 +201,13 @@ while IFS= read -r tf; do
 done < <(printf '%s\n' "${test_files[@]+"${test_files[@]}"}" | dedupe_lines)
 
 if (( ${#deduped_tests[@]} == 0 )); then
+  if (( allow_unmatched )); then
+    echo "提示：未自动匹配到改动文件对应的单测，请用 pnpm test:coverage-changed -- --files ... --tests ... 手动复核："
+    for rel in "${prod_files[@]}"; do
+      echo "  - ${rel}"
+    done
+    exit 0
+  fi
   echo "未自动匹配到改动文件对应的单测：" >&2
   for rel in "${prod_files[@]}"; do
     echo "  - ${rel}" >&2

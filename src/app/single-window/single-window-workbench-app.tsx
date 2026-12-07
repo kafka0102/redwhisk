@@ -240,6 +240,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
                 activeProject={workbench.anchoredProject}
                 runningWindowMode="single"
                 onProjectUpdated={workbench.handleProjectUpdated}
+                onProjectRemoved={workbench.handleProjectRemoved}
               />
             </Suspense>
           ) : null}

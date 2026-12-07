@@ -4,6 +4,7 @@ use rusqlite::params;
 use tempfile::tempdir;
 
 use crate::agent::pty_session_manager::PtySessionManager;
+use crate::agent::test_support::pty_test_lock;
 use crate::db::agent_profile_repository::AgentProfileRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
@@ -192,6 +193,7 @@ fn delete_standalone_session_closes_associated_temporary_terminals() {
         )
         .expect("insert standalone session");
 
+    let _pty_guard = pty_test_lock();
     let pty = PtySessionManager::new();
     let registry = ProjectTerminalRegistry::new();
     let created = ProjectTerminalService::create_temporary_terminal_for_agent_session_in_data_dir(

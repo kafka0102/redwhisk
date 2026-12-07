@@ -31,7 +31,7 @@ const SAMPLE_PROJECTS: ProjectSummary[] = [
 ];
 
 describe("UnifiedSettingsMenu", () => {
-  it("渲染全局 / 项目 / 其他三组共 8 个菜单项，并支持切换与 aria-pressed", async () => {
+  it("渲染全局 / 项目 / 其他三组共 9 个菜单项，并支持切换与 aria-pressed", async () => {
     const user = userEvent.setup();
     const onSelectSection = vi.fn();
 
@@ -55,6 +55,7 @@ describe("UnifiedSettingsMenu", () => {
     const expectedLabels = [
       "通用设置",
       "个人资料",
+      "项目管理",
       "智能体",
       "技能",
       "标签",
@@ -62,13 +63,16 @@ describe("UnifiedSettingsMenu", () => {
       "Issue 与完成",
       "关于",
     ];
-    for (const label of expectedLabels) {
-      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
-    }
+    expect(
+      screen.getAllByRole("button").map((button) => button.textContent?.trim()),
+    ).toEqual(expectedLabels);
     expect(screen.getByRole("button", { name: "通用设置" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
+
+    await user.click(screen.getByRole("button", { name: "项目管理" }));
+    expect(onSelectSection).toHaveBeenCalledWith("projects");
 
     await user.click(screen.getByRole("button", { name: "Issue 与完成" }));
     expect(onSelectSection).toHaveBeenCalledWith("project-issues");

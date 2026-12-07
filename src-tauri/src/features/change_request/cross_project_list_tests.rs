@@ -300,3 +300,52 @@ fn some_missing_project_reports_project_not_found() {
 
     assert_eq!(error.code, CommandErrorCode::ProjectNotFound);
 }
+
+#[test]
+fn none_excludes_hidden_projects_from_rows_counts_refs_and_sync_state_while_some_keeps_hidden() {
+    let conn = open_memory();
+    insert_project(&conn, 1, "one");
+    insert_project(&conn, 2, "two");
+    insert_change_request(&conn, 1, "acme/one", 1, "open", 100);
+    insert_change_request(&conn, 2, "acme/two", 2, "open", 200);
+    insert_change_request(&conn, 2, "acme/two", 3, "closed", 150);
+    insert_pull_request_ref(&conn, 1, 11, "https://github.com/acme/one/pull/1");
+    insert_pull_request_ref(&conn, 2, 22, "https://github.com/acme/two/pull/2");
+    set_sync(&conn, 1, Some(50), None);
+    set_sync(&conn, 2, Some(999), Some("hidden-err"));
+    ProjectRepository::new(&conn)
+        .set_hidden_in_all(2, true)
+        .expect("hide project 2");
+
+    let partial = list_change_requests_for_scope(&conn, None, "open", "").expect("partial hidden");
+    assert_eq!(keys(&partial), vec![(1, 1)]);
+    assert_eq!(partial.tab_count, 1);
+    assert_eq!(partial.counts.open, 1);
+    assert_eq!(partial.counts.closed, 0);
+    assert_eq!(partial.pull_request_refs.len(), 1);
+    assert_eq!(
+        partial.pull_request_refs[0].url,
+        "https://github.com/acme/one/pull/1"
+    );
+    assert_eq!(partial.last_synced_at, Some(50));
+    assert_eq!(partial.sync_error, None);
+
+    let single_hidden =
+        list_change_requests_for_scope(&conn, Some(2), "open", "").expect("single hidden");
+    assert_eq!(keys(&single_hidden), vec![(2, 2)]);
+    assert_eq!(single_hidden.tab_count, 2);
+    assert_eq!(single_hidden.counts.open, 1);
+    assert_eq!(single_hidden.counts.closed, 1);
+    assert_eq!(single_hidden.last_synced_at, Some(999));
+    assert_eq!(single_hidden.sync_error.as_deref(), Some("hidden-err"));
+
+    ProjectRepository::new(&conn)
+        .set_hidden_in_all(1, true)
+        .expect("hide project 1");
+    let all_hidden = list_change_requests_for_scope(&conn, None, "open", "").expect("all hidden");
+    assert!(all_hidden.rows.is_empty());
+    assert_eq!(all_hidden.tab_count, 0);
+    assert_eq!(all_hidden.counts.open, 0);
+    assert_eq!(all_hidden.counts.closed, 0);
+    assert!(all_hidden.pull_request_refs.is_empty());
+}

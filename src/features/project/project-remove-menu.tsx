@@ -8,13 +8,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
-import { useConfirmDialog } from "../../components/ui/use-confirm-dialog";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
+import { ProjectRemoveConfirmDialog } from "../../shared/project/project-remove-confirm-dialog";
 import { deleteProject, removeProjectFromList } from "./project-commands";
 
 interface ProjectRemoveMenuProps {
   projectId: number;
+  projectName?: string;
   messagesSource: "projectHome" | "projectSwitcher";
   onRemoved: () => Promise<void>;
   onOpenInCurrentWindow: () => Promise<void>;
@@ -29,10 +30,17 @@ export function ProjectRemoveMenu({
   onOpenInNewWindow,
   onRemoved,
   projectId,
+  projectName = "",
 }: ProjectRemoveMenuProps) {
   const { t } = useI18n();
-  const { confirm, confirmationDialog } = useConfirmDialog();
   const [isBusy, setIsBusy] = useState(false);
+  const [dialogState, setDialogState] = useState<{
+    open: boolean;
+    defaultPurgeHistory: boolean;
+  }>({
+    open: false,
+    defaultPurgeHistory: false,
+  });
   const ns = messagesSource;
 
   async function runAction(action: () => Promise<void>) {
@@ -46,39 +54,21 @@ export function ProjectRemoveMenu({
     }
   }
 
-  async function handleRemove() {
-    const confirmed = await confirm({
-      title: t(`${ns}.removeFromListConfirmTitle`),
-      message: t(`${ns}.removeFromListConfirmMessage`),
-      confirmLabel: t(`${ns}.removeFromList`),
-      cancelLabel: t("confirmDialog.cancel"),
-    });
-    if (!confirmed) {
-      return;
-    }
-
-    await runAction(async () => {
-      await removeProjectFromList({ projectId });
+  async function handleConfirmRemove(purgeHistory: boolean) {
+    setIsBusy(true);
+    try {
+      if (purgeHistory) {
+        await deleteProject({ projectId });
+      } else {
+        await removeProjectFromList({ projectId });
+      }
       await onRemoved();
-    });
-  }
-
-  async function handleDelete() {
-    const confirmed = await confirm({
-      title: t(`${ns}.deleteProjectConfirmTitle`),
-      message: t(`${ns}.deleteProjectConfirmMessage`),
-      confirmLabel: t(`${ns}.deleteProject`),
-      cancelLabel: t("confirmDialog.cancel"),
-      confirmVariant: "destructive",
-    });
-    if (!confirmed) {
-      return;
+    } catch (error: unknown) {
+      onError?.(getCommandErrorMessage(error, t));
+      throw error;
+    } finally {
+      setIsBusy(false);
     }
-
-    await runAction(async () => {
-      await deleteProject({ projectId });
-      await onRemoved();
-    });
   }
 
   return (
@@ -131,7 +121,7 @@ export function ProjectRemoveMenu({
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              void handleRemove();
+              setDialogState({ open: true, defaultPurgeHistory: false });
             }}
           >
             {t(`${ns}.removeFromList`)}
@@ -142,14 +132,22 @@ export function ProjectRemoveMenu({
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
-              void handleDelete();
+              setDialogState({ open: true, defaultPurgeHistory: true });
             }}
           >
             {t(`${ns}.deleteProject`)}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {confirmationDialog}
+      <ProjectRemoveConfirmDialog
+        open={dialogState.open}
+        projectName={projectName}
+        defaultPurgeHistory={dialogState.defaultPurgeHistory}
+        onOpenChange={(open) => {
+          setDialogState((current) => ({ ...current, open }));
+        }}
+        onConfirm={handleConfirmRemove}
+      />
     </>
   );
 }

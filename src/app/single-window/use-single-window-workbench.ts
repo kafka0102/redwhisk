@@ -1,4 +1,3 @@
-import { open } from "@tauri-apps/plugin-dialog";
 import {
   useCallback,
   useEffect,
@@ -30,15 +29,10 @@ import {
   getSingleWindowSessionStatusTab,
   type SingleWindowSessionStatusTab,
 } from "../../features/agents/single-window/single-window-session-grouping";
-import type { CreateProjectDialogDraft } from "../../features/project/create-project-dialog";
 import {
-  createProject,
   initializeLocalData,
   listProjects,
-  validateProjectRepoPath,
-  type CreateProjectInput,
 } from "../../features/project/project-commands";
-import { initialWorktreeSetupCommand } from "../../features/project/worktree-setup-command";
 import type { UnifiedSettingsSection } from "../../features/settings/unified-settings-types";
 import {
   getDefaultProjectTerminalsActivityState,
@@ -47,22 +41,19 @@ import {
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
 import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
-import type { ProjectSummary } from "../app";
-import {
-  mergeSingleWindowProject,
-  toSingleWindowProjectSummary,
-  type SingleWindowDraftSession,
-  type SingleWindowPrimaryView,
-  type SingleWindowProjectScope,
-  type SingleWindowWorkspaceTab,
+import type {
+  SingleWindowDraftSession,
+  SingleWindowPrimaryView,
+  SingleWindowProjectScope,
+  SingleWindowWorkspaceTab,
 } from "./single-window-types";
 import { useSingleWindowIssueNavigation } from "./use-single-window-issue-navigation";
+import { useSingleWindowProjectSync } from "./use-single-window-project-sync";
 
 const SESSION_LIST_REFRESH_DEBOUNCE_MS = 120;
 
 export function useSingleWindowWorkbench() {
   const { t } = useI18n();
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [allSessions, setAllSessions] = useState<AgentSessionListItem[]>([]);
   const [projectScope, setProjectScope] =
     useState<SingleWindowProjectScope>("all");
@@ -86,9 +77,6 @@ export function useSingleWindowWorkbench() {
     projectTerminalsStateByProjectId,
     setProjectTerminalsStateByProjectId,
   ] = useState<Record<number, ProjectTerminalsActivityState>>({});
-  const [isCreatingProject, setIsCreatingProject] = useState(false);
-  const [createProjectDraft, setCreateProjectDraft] =
-    useState<CreateProjectDialogDraft | null>(null);
   const [noticeError, setNoticeError] = useState<string | null>(null);
 
   const allSessionsRef = useRef(allSessions);
@@ -134,6 +122,26 @@ export function useSingleWindowWorkbench() {
     return response.sessions;
   }, []);
 
+  const {
+    projects,
+    createProjectDraft,
+    setCreateProjectDraft,
+    applyProjectList,
+    refreshProjects,
+    handleProjectUpdated,
+    handleProjectRemoved,
+    handleRequestAddProject,
+    handleCreateProjectConfirmed,
+  } = useSingleWindowProjectSync({
+    setNoticeError,
+    allSessionsRef,
+    refreshSessions,
+    setProjectScope,
+    setAnchoredProjectId,
+    setSelectedSessionId,
+    setDraftSession,
+  });
+
   useEffect(() => {
     let isMounted = true;
     const refreshScheduler = createSessionListRefreshScheduler({
@@ -173,9 +181,7 @@ export function useSingleWindowWorkbench() {
       }
 
       if (projectsResult.status === "fulfilled") {
-        setProjects(
-          projectsResult.value.projects.map(toSingleWindowProjectSummary),
-        );
+        applyProjectList(projectsResult.value.projects);
       } else {
         setNoticeError(
           getCommandErrorMessage(projectsResult.reason, tRef.current),
@@ -210,7 +216,7 @@ export function useSingleWindowWorkbench() {
       refreshScheduler.dispose();
       unsubscribe();
     };
-  }, []);
+  }, [applyProjectList]);
 
   const openSessionById = useCallback(
     async (sessionId: number) => {
@@ -354,67 +360,6 @@ export function useSingleWindowWorkbench() {
     setActiveView("settings");
   }, []);
 
-  const handleProjectUpdated = useCallback((project: ProjectSummary) => {
-    setProjects((current) => mergeSingleWindowProject(current, project));
-  }, []);
-
-  const handleRequestAddProject = useCallback(async () => {
-    if (isCreatingProject) {
-      return;
-    }
-
-    setNoticeError(null);
-    setIsCreatingProject(true);
-    try {
-      const selectedPath = await open({
-        directory: true,
-        multiple: false,
-        title: t("projectHome.selectGitRepository"),
-      });
-
-      if (typeof selectedPath !== "string") {
-        return;
-      }
-
-      const validated = await validateProjectRepoPath({
-        repoPath: selectedPath,
-      });
-      setCreateProjectDraft({
-        name: validated.suggestedName,
-        repoPath: validated.repoPath,
-        suggestedName: validated.suggestedName,
-        worktreeLocation: "repo_sibling",
-        worktreeSetupCommand: initialWorktreeSetupCommand(
-          "",
-          validated.repoPath,
-        ),
-        host:
-          validated.host === "github" || validated.host === "gitlab"
-            ? validated.host
-            : "none",
-        completionAction: validated.completionAction,
-        confirmCompletionAction: validated.confirmCompletionAction,
-        existingProject: validated.existingProject ?? null,
-        repoDefaultBranch: validated.repoDefaultBranch ?? null,
-      });
-    } catch (error: unknown) {
-      setNoticeError(getCommandErrorMessage(error, t));
-    } finally {
-      setIsCreatingProject(false);
-    }
-  }, [isCreatingProject, t]);
-
-  const handleCreateProjectConfirmed = useCallback(
-    async (input: CreateProjectInput) => {
-      const created = await createProject(input);
-      const summary = toSingleWindowProjectSummary(created);
-      setProjects((current) => mergeSingleWindowProject(current, summary));
-      setAnchoredProjectId(summary.id);
-      setCreateProjectDraft(null);
-    },
-    [],
-  );
-
   const handleProjectTerminalsStateChange = useCallback(
     (
       projectId: number,
@@ -478,6 +423,7 @@ export function useSingleWindowWorkbench() {
     setCreateProjectDraft,
     noticeError,
     dismissNoticeError: () => setNoticeError(null),
+    refreshProjects,
     refreshSessions,
     openSessionById,
     handleSelectProjectScope,
@@ -489,6 +435,7 @@ export function useSingleWindowWorkbench() {
     handleSelectPrimaryView,
     openSettingsSection,
     handleProjectUpdated,
+    handleProjectRemoved,
     handleRequestAddProject,
     handleCreateProjectConfirmed,
     handleProjectTerminalsStateChange,

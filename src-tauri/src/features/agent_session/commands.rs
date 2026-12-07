@@ -16,6 +16,7 @@ use crate::agent::session_registry::AgentSessionRegistry;
 use crate::app_state::AppState;
 use crate::features::agent_session::NativeSessionHomes;
 use crate::features::issue::{analyze_attachment, sanitize_attachment_file_name};
+use crate::features::project::commands::emit_project_list_changed;
 use crate::logging::CommandResultExt;
 use crate::types::agent_session::{
     AgentPermissionDecision, AgentSessionListResponse, AgentSessionStatus, CancelAgentTurnInput,
@@ -132,6 +133,7 @@ pub async fn start_agent_session(
             Some(result.session_id),
             "session_started",
         );
+        emit_project_list_changed(&app, project_id, "issue_activity");
         crate::features::agent_session::workspace_commands::emit_code_workspace_roots_updated(
             &app,
             &event_data_dir,
@@ -213,12 +215,13 @@ pub async fn inject_agent_session_prompt(
     let agent_sessions = state.agent_sessions.clone();
     let project_id = input.project_id;
     tauri::async_runtime::spawn_blocking(move || {
-        let result = AgentSessionService::inject_session_prompt_in_data_dir(
-            data_dir,
-            input,
-            &pty_sessions,
-            &agent_sessions,
-        )?;
+        let (result, has_issue) =
+            AgentSessionService::inject_session_prompt_with_issue_flag_in_data_dir(
+                data_dir,
+                input,
+                &pty_sessions,
+                &agent_sessions,
+            )?;
         // 注入成功后 attention 已清除。结构化 session 还会经 TurnStarted 触发刷新，
         // 但 PTY session 没有 turn 事件，这里统一广播，保证前端拿到最新状态
         // （尤其 attention 由 requested 回落 none）。
@@ -228,6 +231,9 @@ pub async fn inject_agent_session_prompt(
             Some(result.session_id),
             "session_prompt_injected",
         );
+        if has_issue {
+            emit_project_list_changed(&app, project_id, "issue_activity");
+        }
         Ok(result)
     })
     .await
@@ -384,19 +390,23 @@ pub async fn resume_agent_session(
     let project_id = input.project_id;
     let event_data_dir = data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = AgentSessionService::resume_agent_session_in_data_dir(
-            data_dir,
-            input,
-            &agent_sessions,
-            &agent_event_broadcaster,
-            &pty_sessions,
-        )?;
+        let (result, has_issue) =
+            AgentSessionService::resume_agent_session_with_issue_flag_in_data_dir(
+                data_dir,
+                input,
+                &agent_sessions,
+                &agent_event_broadcaster,
+                &pty_sessions,
+            )?;
         emit_agent_session_list_changed(
             &app,
             project_id,
             Some(result.session_id),
             "session_resumed",
         );
+        if has_issue {
+            emit_project_list_changed(&app, project_id, "issue_activity");
+        }
         crate::features::agent_session::workspace_commands::emit_code_workspace_roots_updated(
             &app,
             &event_data_dir,
@@ -550,26 +560,19 @@ pub async fn send_agent_message(
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
-        service.find_project_session_record(input.project_id, input.session_id)?;
-        let handle = require_structured_handle(&agent_sessions, input.session_id)?;
-        // 标记 follow_up turn 来源：覆盖前一个 turn 的 source，避免前一 turn 为 completion
-        // 时，follow_up turn 完成误触发评论提取（提取仅在 source=='completion' 且 turn_id
-        // 配对时触发）。写入失败不阻断消息发送（评论提取是旁路）。
-        let _ = service.record_follow_up_turn_source(input.session_id);
-        let prompt_text = input.message.clone();
-        handle
-            .send_message(input.message, input.attachments)
-            .map_err(super::service::agent_session_error_to_command_error)?;
-        if service
-            .maybe_update_standalone_title_from_first_prompt(input.session_id, &prompt_text)
-            .unwrap_or(false)
-        {
+        let project_id = input.project_id;
+        let session_id = input.session_id;
+        let (title_updated, has_issue) = service.send_agent_message(input, &agent_sessions)?;
+        if title_updated {
             emit_agent_session_list_changed(
                 &app,
-                input.project_id,
-                Some(input.session_id),
+                project_id,
+                Some(session_id),
                 "session_title_updated",
             );
+        }
+        if has_issue {
+            emit_project_list_changed(&app, project_id, "issue_activity");
         }
         Ok(())
     })

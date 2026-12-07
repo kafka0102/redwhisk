@@ -177,7 +177,9 @@ fn list_active_project_ids(data_dir: &Path) -> Result<Vec<i64>, CommandError> {
     let database = open_issue_database(data_dir)?;
     let mut statement = database
         .connection
-        .prepare("SELECT id FROM projects WHERE removed_at IS NULL ORDER BY id")
+        .prepare(
+            "SELECT id FROM projects WHERE removed_at IS NULL AND hidden_in_all = 0 ORDER BY id",
+        )
         .map_err(project_query_error)?;
     let ids = statement
         .query_map([], |row| row.get::<_, i64>(0))

@@ -135,5 +135,6 @@ TS
 git -C "${sample}" add src/features/demo/use-committed.ts
 git -C "${sample}" commit -q --amend -m "consume committed export"
 out="$(run_gate --from HEAD~2)" || fail "--from HEAD~2 在消费后应通过：${out}"
+[[ "${out}" != *"fatal:"* ]] || fail "--from 存在新增文件时不应输出 git fatal stderr：${out}"
 
 echo "PASS: check-unused-exports 契约测试全部通过"

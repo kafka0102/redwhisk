@@ -37,6 +37,11 @@ import {
   type OpenAgentSessionEventPayload,
 } from "../features/agents/session-notifications/session-monitor-commands";
 import { getCommandErrorMessage } from "../shared/commands/command-error";
+import {
+  PROJECT_LIST_CHANGED_EVENT,
+  type ProjectListChangedEvent,
+} from "../shared/commands/project-management-commands";
+import { mergeProjectPreservingOrder } from "../shared/project/project-order";
 import { subscribeTauriEvent } from "../shared/tauri-event/use-tauri-event";
 import { installBlockEscapeDefaultAction } from "./block-escape-default-action";
 
@@ -49,6 +54,10 @@ export interface ProjectSummary {
   recentOpenedAt: string;
   status: "available" | "missing";
   hasOpenWindow: boolean;
+  hiddenInAll?: boolean;
+  pinnedAt?: number | null;
+  lastIssueActivityAt?: number | null;
+  createdAt?: number;
   codeWorkspaces?: CodeWorkspaceRoot[];
 }
 
@@ -225,6 +234,46 @@ function ProjectApp() {
       unsubscribe();
     };
   }, [selectedProject?.id, translate]);
+
+  useEffect(() => {
+    let isDisposed = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let requestId = 0;
+
+    async function refreshSilently(currentRequestId: number) {
+      try {
+        const response = await listProjects();
+        if (!isDisposed && currentRequestId === requestId) {
+          setProjects(response.projects.map(toProjectSummary));
+        }
+      } catch {
+        // 后台项目列表事件同步静默刷新，失败时不打断当前交互。
+      }
+    }
+
+    const unsubscribe = subscribeTauriEvent<ProjectListChangedEvent>(
+      PROJECT_LIST_CHANGED_EVENT,
+      () => {
+        if (timerId !== null) {
+          clearTimeout(timerId);
+        }
+        requestId += 1;
+        const nextRequestId = requestId;
+        timerId = setTimeout(() => {
+          timerId = null;
+          void refreshSilently(nextRequestId);
+        }, 60);
+      },
+    );
+
+    return () => {
+      isDisposed = true;
+      if (timerId !== null) {
+        clearTimeout(timerId);
+      }
+      unsubscribe();
+    };
+  }, []);
 
   const startCreateProject = useCallback(
     async (openInNewWindow: boolean) => {
@@ -495,6 +544,10 @@ function toProjectSummary(
     status: "pathStatus" in project ? project.pathStatus : "available",
     hasOpenWindow:
       "hasOpenWindow" in project ? Boolean(project.hasOpenWindow) : false,
+    hiddenInAll: Boolean(project.hiddenInAll),
+    pinnedAt: project.pinnedAt ?? null,
+    lastIssueActivityAt: project.lastIssueActivityAt ?? null,
+    createdAt: project.createdAt,
     codeWorkspaces,
   };
 }
@@ -507,11 +560,7 @@ function mergeProject(
   currentProjects: ProjectSummary[],
   nextProject: ProjectSummary,
 ): ProjectSummary[] {
-  const remainingProjects = currentProjects.filter(
-    (project) => project.id !== nextProject.id,
-  );
-
-  return [nextProject, ...remainingProjects];
+  return mergeProjectPreservingOrder(currentProjects, nextProject);
 }
 
 function openInitialProjectFromUrl(): Promise<ProjectRecord | null> {

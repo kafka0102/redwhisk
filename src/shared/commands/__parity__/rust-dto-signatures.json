@@ -1354,16 +1354,25 @@
         "workflowSkill": "required"
       }
     },
+    "ProjectListChangedEvent": {
+      "fields": {
+        "projectId": "required",
+        "reason": "required"
+      }
+    },
     "ProjectListItem": {
       "fields": {
         "completionAction": "required",
         "confirmCompletionAction": "required",
         "createdAt": "required",
         "hasOpenWindow": "required",
+        "hiddenInAll": "required",
         "id": "required",
+        "lastIssueActivityAt": "required",
         "lastOpenedAt": "required",
         "name": "required",
         "pathStatus": "required",
+        "pinnedAt": "required",
         "prDraft": "required",
         "prTarget": "required",
         "repoPath": "required",
@@ -1397,9 +1406,12 @@
         "completionAction": "required",
         "confirmCompletionAction": "required",
         "createdAt": "required",
+        "hiddenInAll": "required",
         "id": "required",
+        "lastIssueActivityAt": "required",
         "lastOpenedAt": "required",
         "name": "required",
+        "pinnedAt": "required",
         "prDraft": "required",
         "prTarget": "required",
         "repoPath": "required",
@@ -1854,6 +1866,18 @@
       "fields": {
         "theme": "required",
         "themePreference": "required"
+      }
+    },
+    "SetProjectGlobalVisibilityInput": {
+      "fields": {
+        "hiddenInAll": "required",
+        "projectId": "required"
+      }
+    },
+    "SetProjectPinnedInput": {
+      "fields": {
+        "pinned": "required",
+        "projectId": "required"
       }
     },
     "SetWindowModeInput": {

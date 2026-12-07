@@ -36,6 +36,9 @@ const HOST_HOOK_ENV_KEYS: [&str; 4] = [
     "REDWHISK_HOOK_TOKEN",
 ];
 
+/// 修改进程全局 `SHELL` 并清理宿主 hook 环境变量的测试守卫。
+/// 调用方必须先通过 `test_pty()` 或 `pty_test_lock()` 持有进程级 PTY/ENV 锁，
+/// 禁止在本守卫内部重复加锁（避免与 `test_pty()` 在不可重入 Mutex 上死锁）。
 pub(super) struct ShellGuard(Vec<(&'static str, Option<OsString>)>);
 
 impl ShellGuard {

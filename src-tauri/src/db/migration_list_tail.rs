@@ -29,6 +29,9 @@ const STANDALONE_SESSION_TITLE_SOURCE_MIGRATION_SQL: &str =
 const APP_PREFERENCES_MIGRATION_VERSION: &str = "0070_app_preferences";
 const APP_PREFERENCES_MIGRATION_SQL: &str =
     include_str!("../../migrations/0070_app_preferences.sql");
+const PROJECT_MANAGEMENT_SETTINGS_MIGRATION_VERSION: &str = "0071_project_management_settings";
+const PROJECT_MANAGEMENT_SETTINGS_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0071_project_management_settings.sql");
 
 pub(super) fn migrations() -> Vec<Migration> {
     vec![
@@ -79,6 +82,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: APP_PREFERENCES_MIGRATION_VERSION,
             sql: APP_PREFERENCES_MIGRATION_SQL,
+        },
+        Migration {
+            version: PROJECT_MANAGEMENT_SETTINGS_MIGRATION_VERSION,
+            sql: PROJECT_MANAGEMENT_SETTINGS_MIGRATION_SQL,
         },
     ]
 }

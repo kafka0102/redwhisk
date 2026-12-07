@@ -146,6 +146,25 @@ fn sync_project_change_requests_rejects_missing_project() {
 }
 
 #[test]
+fn sync_project_change_requests_does_not_touch_issue_activity() {
+    let connection = open_memory();
+    let project_id = insert_remote_project(&connection);
+    let forge = FixedForge::new(Vec::new()).with_change_requests(vec![titled(132, "PR")]);
+
+    super::sync_project_change_requests(&connection, project_id, &forge, CLOCK_MS)
+        .expect("sync_project_change_requests");
+
+    let activity: Option<i64> = connection
+        .query_row(
+            "SELECT last_issue_activity_at FROM projects WHERE id = ?1",
+            params![project_id],
+            |row| row.get(0),
+        )
+        .expect("query project");
+    assert_eq!(activity, None);
+}
+
+#[test]
 fn held_project_lock_coalesces_without_clearing_rows() {
     let connection = open_memory();
     let project_id = insert_remote_project(&connection);

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// 跨 feature import 存量棘轮。
+// 跨 feature 与 shared->feature import 存量棘轮。
 //
-// 规则：src/features/<A> 不得直接导入 src/features/<B> 的内部模块。
+// 规则：
+//   1. src/features/<A> 不得直接导入 src/features/<B> 的内部模块；
+//   2. src/shared 不得反向导入 src/features/*。
 // 当前存量依赖允许保留在 allowlist；新增依赖或已消失的 allowlist 条目都会失败。
 // 修复依赖后运行 `node scripts/check-frontend-feature-boundaries.mjs --update` 收紧白名单。
 
@@ -25,6 +27,7 @@ const allowlistPath = resolve(
     join(repoRoot, "scripts", "frontend-feature-boundary-allowlist.txt"),
 );
 const featuresRoot = join(repoRoot, "src", "features");
+const sharedRoot = join(repoRoot, "src", "shared");
 const shouldUpdate = process.argv.includes("--update");
 
 if (!existsSync(featuresRoot)) {
@@ -32,8 +35,8 @@ if (!existsSync(featuresRoot)) {
   process.exit(1);
 }
 
-const violations = collectViolations(featuresRoot).sort((left, right) =>
-  left.key.localeCompare(right.key),
+const violations = collectViolations(featuresRoot, sharedRoot).sort(
+  (left, right) => left.key.localeCompare(right.key),
 );
 
 if (shouldUpdate) {
@@ -60,7 +63,7 @@ console.error("跨 feature import 检查失败。");
 
 if (added.length > 0) {
   console.error(
-    "\n新增依赖：请把共享能力下沉到 src/shared 或复用既有公共边界。",
+    "\n新增依赖：禁止跨 feature 或从 src/shared 反向导入 features，请将共享能力下沉到 src/shared 或复用公共边界。",
   );
   for (const { source, specifier } of added) {
     console.error(`  - ${source} -> ${specifier}`);
@@ -79,33 +82,39 @@ if (stale.length > 0) {
 process.exit(1);
 
 /**
- * @param {string} root
+ * @param {string} featRoot
+ * @param {string} shRoot
  * @returns {{ key: string, source: string, specifier: string }[]}
  */
-function collectViolations(root) {
+function collectViolations(featRoot, shRoot) {
   const violationsByKey = new Map();
-  for (const filePath of walkTypeScriptFiles(root)) {
-    const source = readFileSync(filePath, "utf8");
-    const sourceFile = ts.createSourceFile(
-      filePath,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-      filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-    );
-    visitImports(sourceFile, (specifier) => {
-      if (!crossesFeatureBoundary(filePath, specifier)) {
-        return;
-      }
-      const sourcePath = relative(repoRoot, filePath).split(sep).join("/");
-      const violation = {
-        key: `${sourcePath} -> ${specifier}`,
-        source: sourcePath,
-        specifier,
-      };
-      violationsByKey.set(violation.key, violation);
-    });
-  }
+  const scanDir = (dirPath, isAllowedViolation) => {
+    if (!existsSync(dirPath)) return;
+    for (const filePath of walkTypeScriptFiles(dirPath)) {
+      const source = readFileSync(filePath, "utf8");
+      const sourceFile = ts.createSourceFile(
+        filePath,
+        source,
+        ts.ScriptTarget.Latest,
+        true,
+        filePath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+      );
+      visitImports(sourceFile, (specifier) => {
+        if (!isAllowedViolation(filePath, specifier)) {
+          return;
+        }
+        const sourcePath = relative(repoRoot, filePath).split(sep).join("/");
+        const violation = {
+          key: `${sourcePath} -> ${specifier}`,
+          source: sourcePath,
+          specifier,
+        };
+        violationsByKey.set(violation.key, violation);
+      });
+    }
+  };
+  scanDir(featRoot, crossesFeatureBoundary);
+  scanDir(shRoot, crossesSharedToFeatureBoundary);
   return [...violationsByKey.values()];
 }
 
@@ -151,6 +160,18 @@ function crossesFeatureBoundary(sourceFile, specifier) {
   }
   const targetFeature = featureNameForPath(targetPath);
   return targetFeature !== null && targetFeature !== sourceFeature;
+}
+
+/**
+ * @param {string} sourceFile
+ * @param {string} specifier
+ */
+function crossesSharedToFeatureBoundary(sourceFile, specifier) {
+  const targetPath = resolveImportPath(sourceFile, specifier);
+  if (!targetPath) {
+    return false;
+  }
+  return featureNameForPath(targetPath) !== null;
 }
 
 /**
@@ -226,7 +247,7 @@ function readAllowlist(path) {
  */
 function formatAllowlist(violations) {
   return [
-    "# 跨 feature import 存量棘轮：只允许删除条目，新增依赖必须下沉到 src/shared。",
+    "# 跨 feature 与 shared->feature import 存量棘轮：只允许删除条目，新增依赖必须下沉到 src/shared。",
     "# 格式：source path -> import specifier",
     ...violations.map(({ key }) => key),
     "",

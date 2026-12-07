@@ -13,6 +13,7 @@ use super::session_runtime_cleanup::{
 };
 use crate::app_state::AppState;
 use crate::features::agent_session::AgentSessionService;
+use crate::features::project::commands::emit_project_list_changed;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{
     AdvanceIssueStatusInput, AgentCommitCompletionPreview, CompleteIssueCleanInput,
@@ -211,6 +212,7 @@ pub async fn create_issue(
                 outcome: IssueSyncOutcome::Synced,
             },
         );
+        emit_project_list_changed(&app_handle, created.project_id, "issue_activity");
         Ok(created)
     })
     .await
@@ -229,7 +231,9 @@ pub async fn update_issue(
 ) -> Result<IssueRecord, CommandError> {
     let data_dir = prepare_issue_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        IssueService::update_issue_in_data_dir(data_dir, input)
+        let updated = IssueService::update_issue_in_data_dir(data_dir, input)?;
+        emit_project_list_changed(&app, updated.project_id, "issue_activity");
+        Ok(updated)
     })
     .await
     .map_err(|error| {
@@ -310,7 +314,9 @@ pub async fn mark_issue_review(
 ) -> Result<IssueRecord, CommandError> {
     let data_dir = prepare_issue_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        IssueService::mark_issue_review_in_data_dir(data_dir, input)
+        let reviewed = IssueService::mark_issue_review_in_data_dir(data_dir, input)?;
+        emit_project_list_changed(&app, reviewed.project_id, "issue_activity");
+        Ok(reviewed)
     })
     .await
     .map_err(|error| {
@@ -340,6 +346,8 @@ pub async fn advance_issue_status(
             .find(|issue| issue.id == input.issue_id);
         let issue = IssueService::advance_issue_status_in_data_dir(data_dir, input)?;
 
+        let status_changed =
+            previous_issue.as_ref().map(|prev| &prev.status) != Some(&issue.status);
         if let Some((session_id, reason)) = shutdown_issue_session_after_status_change(
             &pty_sessions,
             &agent_sessions,
@@ -353,6 +361,9 @@ pub async fn advance_issue_status(
                 Some(session_id),
                 reason,
             );
+        }
+        if status_changed {
+            emit_project_list_changed(&app, issue.project_id, "issue_activity");
         }
 
         Ok(issue)
@@ -398,6 +409,7 @@ pub async fn complete_issue_manual(
                 "session_closed",
             );
         }
+        emit_project_list_changed(&app, issue.project_id, "issue_activity");
         Ok(issue)
     })
     .await
@@ -438,6 +450,7 @@ pub async fn complete_issue_clean(
                 "session_closed",
             );
         }
+        emit_project_list_changed(&app, issue.project_id, "issue_activity");
         Ok(issue)
     })
     .await
@@ -479,6 +492,7 @@ pub async fn complete_issue_flow(
                     "session_closed",
                 );
             }
+            emit_project_list_changed(&app, result.issue.project_id, "issue_activity");
         }
         Ok(result)
     })

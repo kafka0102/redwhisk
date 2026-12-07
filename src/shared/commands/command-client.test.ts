@@ -3,14 +3,26 @@ import type { TFunction } from "i18next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  PROJECT_LIST_CHANGED_EVENT,
   createProject,
+  deleteProject,
   initializeLocalData,
   listProjects,
   openProject,
   openProjectWindow,
+  removeProjectFromList,
+  setProjectGlobalVisibility,
+  setProjectPinned,
   updateProjectSettings,
   validateProjectRepoPath,
 } from "../../features/project/project-commands";
+import {
+  PROJECT_LIST_CHANGED_EVENT as SHARED_PROJECT_LIST_CHANGED_EVENT,
+  deleteProject as sharedDeleteProject,
+  removeProjectFromList as sharedRemoveProjectFromList,
+  setProjectGlobalVisibility as setSharedProjectGlobalVisibility,
+  setProjectPinned as setSharedProjectPinned,
+} from "./project-management-commands";
 import {
   injectAgentSessionPrompt,
   listAgentSessions,
@@ -253,6 +265,75 @@ describe("command client", () => {
         worktreeLocation: "repo_sibling",
         worktreeSetupCommand: "",
       },
+    });
+  });
+
+  it("invokes Rust Core through set_project_global_visibility and set_project_pinned", async () => {
+    expect(PROJECT_LIST_CHANGED_EVENT).toBe("project-list-changed");
+    expect(SHARED_PROJECT_LIST_CHANGED_EVENT).toBe(PROJECT_LIST_CHANGED_EVENT);
+    expect(setSharedProjectGlobalVisibility).toBe(setProjectGlobalVisibility);
+    expect(setSharedProjectPinned).toBe(setProjectPinned);
+
+    const visibleRecord = {
+      id: 1,
+      name: "redwhisk",
+      repoPath: "/Users/kafka0102/workspace/kafka/redwhisk",
+      worktreeLocation: "repo_sibling" as const,
+      worktreeSetupCommand: "",
+      completionAction: "merge_to_base" as const,
+      prTarget: "issue_base" as const,
+      prDraft: true,
+      confirmCompletionAction: false,
+      createdAt: 1_780_581_600_000,
+      lastOpenedAt: 1_780_624_800_000,
+      hiddenInAll: true,
+      pinnedAt: null,
+      lastIssueActivityAt: 1_780_620_000_000,
+      codeWorkspaces: [],
+    };
+    invokeMock.mockResolvedValueOnce(visibleRecord);
+
+    await expect(
+      setProjectGlobalVisibility({ projectId: 1, hiddenInAll: true }),
+    ).resolves.toEqual(visibleRecord);
+    expect(invokeMock).toHaveBeenNthCalledWith(
+      1,
+      "set_project_global_visibility",
+      {
+        input: { projectId: 1, hiddenInAll: true },
+      },
+    );
+
+    const pinnedRecord = {
+      ...visibleRecord,
+      pinnedAt: 1_780_625_000_000,
+    };
+    invokeMock.mockResolvedValueOnce(pinnedRecord);
+
+    await expect(
+      setProjectPinned({ projectId: 1, pinned: true }),
+    ).resolves.toEqual(pinnedRecord);
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "set_project_pinned", {
+      input: { projectId: 1, pinned: true },
+    });
+  });
+
+  it("invokes Rust Core through remove_project_from_list and delete_project", async () => {
+    expect(sharedRemoveProjectFromList).toBe(removeProjectFromList);
+    expect(sharedDeleteProject).toBe(deleteProject);
+
+    invokeMock.mockResolvedValue(undefined);
+
+    await expect(
+      removeProjectFromList({ projectId: 7 }),
+    ).resolves.toBeUndefined();
+    expect(invokeMock).toHaveBeenNthCalledWith(1, "remove_project_from_list", {
+      input: { projectId: 7 },
+    });
+
+    await expect(deleteProject({ projectId: 8 })).resolves.toBeUndefined();
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "delete_project", {
+      input: { projectId: 8 },
     });
   });
 

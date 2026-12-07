@@ -296,6 +296,7 @@
       "groupProject": "项目",
       "groupOther": "其他",
       "generalSettings": "通用设置",
+      "projects": "项目管理",
       "projectGeneral": "项目常规",
       "projectIssues": "Issue 与完成",
       "projectSelectorLabel": "选择项目",
@@ -314,7 +315,47 @@
       "noProjectTitle": "暂无项目",
       "noProjectDescription": "创建或打开项目后，可在此配置项目常规设置与 Issue 来源、完成及写回规则。",
       "pendingRestartTooltip": "窗口模式变更待重启生效"
+    },
+    "projects": {
+      "filterLabel": "筛选项目展示状态",
+      "filterAll": "全部 ({{count}})",
+      "filterVisible": "全局展示 ({{count}})",
+      "filterHidden": "全局隐藏 ({{count}})",
+      "searchLabel": "搜索项目",
+      "searchPlaceholder": "搜索项目名或路径…",
+      "tableLabel": "项目管理列表",
+      "columnProject": "项目",
+      "columnLastIssueActivity": "最近 Issue 活动",
+      "columnGlobalVisibility": "全局视角展示",
+      "columnPin": "置顶",
+      "columnActions": "操作",
+      "pinnedBadge": "置顶",
+      "hiddenBadge": "全局隐藏",
+      "pathMissingBadge": "路径不可用",
+      "noIssueActivity": "—",
+      "visibilityShown": "展示",
+      "visibilityHidden": "隐藏",
+      "toggleVisibilityAriaLabel": "切换 {{projectName}} 全局视角展示",
+      "pinAction": "置顶",
+      "unpinAction": "已置顶",
+      "openGeneralAction": "常规设置",
+      "removeAction": "移除",
+      "removeDisabledOpenWindow": "该项目正在其他窗口中打开，请先关闭对应窗口后再移除",
+      "emptyTitle": "暂无项目",
+      "emptyDescription": "添加本地 Git 仓库后，可在此管理全局展示、置顶与移除。",
+      "noMatchTitle": "没有匹配的项目",
+      "noMatchDescription": "请尝试调整筛选条件或搜索关键词。"
     }
+  },
+  "projectRemoveDialog": {
+    "title": "移除项目「{{projectName}}」",
+    "titleFallback": "移除项目",
+    "keepHistoryDescription": "默认仅将该仓库从项目列表中移除，其历史数据（Issue、Session 执行记录与项目配置）会保留，后续重新添加同一仓库路径时可恢复。",
+    "purgeCheckboxLabel": "同时彻底删除该项目的所有历史数据（包括 Issue、Session 执行记录等，不删除磁盘上的 Git 仓库）",
+    "purgeWarning": "彻底删除后不可恢复：该项目的所有本地 Issue、评论、Session 执行记录及日志将从 SQLite 与应用目录永久清除。",
+    "cancel": "取消",
+    "confirmRemove": "从列表移除",
+    "confirmPurge": "彻底删除项目及数据"
   },
   "projectHome": {
     "chooseFolder": "选择目录",
@@ -331,11 +372,7 @@
     "clearSearch": "清空搜索",
     "moreActions": "更多操作",
     "removeFromList": "从列表中移除",
-    "removeFromListConfirmTitle": "从列表中移除",
-    "removeFromListConfirmMessage": "移除后项目数据不会删除，下次使用相同路径的仓库时可恢复显示，确定要移除该项目？",
     "deleteProject": "删除项目",
-    "deleteProjectConfirmTitle": "删除项目",
-    "deleteProjectConfirmMessage": "删除项目将移除该项目的所有数据，确定要删除项目吗？",
     "dismissOpeningProjectNotice": "关闭打开项目提示",
     "openInCurrentWindow": "在当前窗口打开",
     "openInNewWindow": "在新窗口打开"
@@ -349,11 +386,7 @@
     "status": "项目切换器状态",
     "moreActions": "更多操作",
     "removeFromList": "从列表中移除",
-    "removeFromListConfirmTitle": "从列表中移除",
-    "removeFromListConfirmMessage": "移除后项目数据不会删除，下次使用相同路径的仓库时可恢复显示，确定要移除该项目？",
     "deleteProject": "删除项目",
-    "deleteProjectConfirmTitle": "删除项目",
-    "deleteProjectConfirmMessage": "删除项目将移除该项目的所有数据，确定要删除项目吗？",
     "openInCurrentWindow": "在当前窗口打开",
     "openInNewWindow": "在新窗口打开"
   },
@@ -1478,6 +1511,7 @@
     },
     "PROJECT_VALIDATION_FAILED": {
       "projectWindowOpen": "该项目已在其他窗口打开，无法从列表移除或删除。",
+      "projectRunningTurnActive": "该项目存在正在运行的会话，请先停止后再移除或删除。",
       "projectWindowScopeMismatch": "当前窗口无权修改其他项目的设置，请在对应项目窗口中保存。",
       "forgeUnknown": "未识别 GitHub 或 GitLab 远程。",
       "forgeCliMissing": "未找到 gh / glab 命令，请先安装并登录后再创建 Pull Request / Merge Request。",
@@ -1786,7 +1820,8 @@
     "quickJumpTitle": "快速跳转",
     "quickJumpEmpty": "暂无项目",
     "quickJumpProjectListAriaLabel": "快速跳转项目列表",
-    "quickJumpActionAriaLabel": "{{projectName}} · {{tab}}"
+    "quickJumpActionAriaLabel": "{{projectName}} · {{tab}}",
+    "hiddenInAllBadge": "全局隐藏"
   },
   "terminalsWorkspace": {
     "projectTerminalsSection": "项目终端",

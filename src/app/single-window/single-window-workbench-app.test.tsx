@@ -33,6 +33,7 @@ import {
 import { getProjectIssueSourceSettings } from "../../features/settings/issue-source-commands";
 import { ensureProjectTerminals } from "../../features/terminals/project-terminal-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import {
@@ -665,6 +666,9 @@ describe("SingleWindowWorkbenchApp", () => {
       confirmCompletionAction: false,
       createdAt: 1_700_000_000_000,
       lastOpenedAt: 1_700_000_000_000,
+      hiddenInAll: false,
+      pinnedAt: null,
+      lastIssueActivityAt: null,
       codeWorkspaces: [],
     });
 
@@ -1343,5 +1347,196 @@ describe("SingleWindowWorkbenchApp", () => {
     } finally {
       toastErrorSpy.mockRestore();
     }
+  });
+
+  it("收到 project-list-changed 去抖刷新列表顺序，卸载清理定时器与订阅，且并发防乱序覆盖", async () => {
+    const view = renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+    const initialCalls = listProjectsMock.mock.calls.length;
+
+    // 模拟并发事件去抖：连续发射两次后先 resolve 新顺序 [2, 1]
+    const reordered = [
+      {
+        ...makeSingleWindowProjectItem(2, "acme-api"),
+        pinnedAt: 5_000,
+      },
+      makeSingleWindowProjectItem(1, "redwhisk"),
+    ];
+    listProjectsMock.mockResolvedValueOnce({ projects: reordered });
+
+    await act(async () => {
+      emitTauriEvent(PROJECT_LIST_CHANGED_EVENT, {
+        projectId: 2,
+        reason: "pinned_changed",
+      });
+      emitTauriEvent(PROJECT_LIST_CHANGED_EVENT, {
+        projectId: 2,
+        reason: "pinned_changed",
+      });
+    });
+
+    await waitFor(() => {
+      expect(listProjectsMock).toHaveBeenCalledTimes(initialCalls + 1);
+    });
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    const scopeList = document.body.querySelector(
+      ".sw-popover-list",
+    ) as HTMLElement;
+    const buttons = within(scopeList).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["acme-api", "redwhisk"]);
+
+    // 卸载前触发一次事件但未等去抖到期即卸载，不应再发起 listProjects
+    const callsBeforeUnmount = listProjectsMock.mock.calls.length;
+    await act(async () => {
+      emitTauriEvent(PROJECT_LIST_CHANGED_EVENT, {
+        projectId: 1,
+        reason: "issue_activity",
+      });
+    });
+    view.unmount();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(listProjectsMock).toHaveBeenCalledTimes(callsBeforeUnmount);
+  });
+
+  it("设置页移除当前单项目后回到 All、清选中会话/Draft/锚定且保留未删项目状态；onProjectUpdated 按优先级保序", async () => {
+    const user = userEvent.setup();
+    const projectOne = {
+      ...makeSingleWindowProjectItem(1, "redwhisk"),
+      pinnedAt: 5_000,
+      lastIssueActivityAt: 1_000,
+      createdAt: 100,
+    };
+    const projectTwo = {
+      ...makeSingleWindowProjectItem(2, "acme-api"),
+      pinnedAt: null,
+      lastIssueActivityAt: 3_000,
+      createdAt: 200,
+    };
+    const projectThree = {
+      ...makeSingleWindowProjectItem(3, "zeta-app"),
+      pinnedAt: null,
+      lastIssueActivityAt: 1_500,
+      createdAt: 300,
+    };
+    listProjectsMock.mockResolvedValueOnce({
+      projects: [projectOne, projectTwo, projectThree],
+    });
+
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    // 1) 通过 onProjectUpdated 更新未置顶且活动更旧的 project 3，仍保持第 3 位（不强行顶到首位）
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    await waitFor(() => {
+      expect(childPropsCapture.unifiedSettingsProps).not.toBeNull();
+    });
+    const onProjectUpdated = childPropsCapture.unifiedSettingsProps
+      ?.onProjectUpdated as ((project: unknown) => void) | undefined;
+    expect(onProjectUpdated).toBeTypeOf("function");
+
+    await act(async () => {
+      onProjectUpdated?.({
+        id: 3,
+        name: "zeta-app-edited",
+        path: "/tmp/zeta-app",
+        worktreeLocation: "repo_sibling",
+        worktreeSetupCommand: "",
+        recentOpenedAt: "Opened just now",
+        status: "available",
+        hasOpenWindow: false,
+        hiddenInAll: false,
+        pinnedAt: null,
+        lastIssueActivityAt: 1_500,
+        createdAt: 300,
+        codeWorkspaces: [],
+      });
+    });
+
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    const listBeforeRemove = document.body.querySelector(
+      ".sw-popover-list",
+    ) as HTMLElement;
+    expect(
+      within(listBeforeRemove)
+        .getAllByRole("button")
+        .map((btn) => btn.textContent),
+    ).toEqual(["redwhisk", "acme-api", "zeta-app-edited"]);
+
+    // 2) 选中项目 2、选中项目 2 的会话并打开项目 2 的 Draft，随后从设置页触发 onProjectRemoved(2)
+    await user.click(screen.getByRole("button", { name: "acme-api" }));
+    await user.click(screen.getByRole("tab", { name: /Review/ }));
+    await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
+    expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+      "SessionPane:202:",
+    );
+
+    await user.click(screen.getByRole("button", { name: "新建 Session" }));
+    expect(screen.getByTestId("mock-draft-view")).toHaveTextContent(
+      "Draft:acme-api",
+    );
+
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    await waitFor(() => {
+      expect(
+        childPropsCapture.unifiedSettingsProps?.onProjectRemoved,
+      ).toBeTypeOf("function");
+    });
+    const onProjectRemoved = childPropsCapture.unifiedSettingsProps
+      ?.onProjectRemoved as (projectId: number) => void;
+
+    listAgentSessionsMock.mockResolvedValue({
+      sessions: [
+        makeStandaloneSession({
+          sessionId: 101,
+          projectId: 1,
+          projectName: "redwhisk",
+          title: "单窗口运行会话",
+        }),
+      ],
+    });
+
+    await act(async () => {
+      onProjectRemoved(2);
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /^所有项目$/ }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("mock-draft-view")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("mock-sessions-pane")).not.toBeInTheDocument();
+
+    // 工作区回到未锚定引导态（因 anchoredProject=2 已被清为 null）
+    await user.click(screen.getByRole("button", { name: "工作区" }));
+    expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
+
+    // 3) 隔离反例：选中项目 1、选中会话 101 时移除未选中的项目 3，不应清空项目 1 的范围/会话/锚定
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
+    await user.click(screen.getByRole("tab", { name: /运行中/ }));
+    await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
+    await user.click(screen.getByRole("button", { name: "设置" }));
+
+    const onProjectRemovedAgain = childPropsCapture.unifiedSettingsProps
+      ?.onProjectRemoved as (projectId: number) => void;
+    await act(async () => {
+      onProjectRemovedAgain(3);
+    });
+
+    expect(
+      screen.getByRole("button", { name: /redwhisk/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+      "SessionPane:101:",
+    );
   });
 });

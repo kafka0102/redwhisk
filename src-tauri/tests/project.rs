@@ -79,6 +79,9 @@ fn project_migration_creates_projects_schema_with_unique_repo_path() {
             "last_change_request_synced_at",
             "last_change_request_sync_error",
             "issue_display_mode",
+            "hidden_in_all",
+            "pinned_at",
+            "last_issue_activity_at",
         ],
     );
     assert_eq!(
@@ -330,6 +333,10 @@ fn project_integer_id_migration_converts_existing_text_schema() {
         ),
         ("0004_issues", include_str!("../migrations/0004_issues.sql")),
         (
+            "0005_issue_actions",
+            include_str!("../migrations/0005_issue_actions.sql"),
+        ),
+        (
             "0006_agent_profiles_and_project_overrides",
             include_str!("../migrations/0006_agent_profiles_and_project_overrides.sql"),
         ),
@@ -368,6 +375,10 @@ fn project_integer_id_migration_converts_existing_text_schema() {
         (
             "0058_project_confirm_completion_action",
             include_str!("../migrations/0058_project_confirm_completion_action.sql"),
+        ),
+        (
+            "0071_project_management_settings",
+            include_str!("../migrations/0071_project_management_settings.sql"),
         ),
     ]);
 
@@ -426,6 +437,10 @@ fn project_integer_id_migration_keeps_existing_integer_ids() {
         ),
         ("0004_issues", include_str!("../migrations/0004_issues.sql")),
         (
+            "0005_issue_actions",
+            include_str!("../migrations/0005_issue_actions.sql"),
+        ),
+        (
             "0006_agent_profiles_and_project_overrides",
             include_str!("../migrations/0006_agent_profiles_and_project_overrides.sql"),
         ),
@@ -464,6 +479,10 @@ fn project_integer_id_migration_keeps_existing_integer_ids() {
         (
             "0058_project_confirm_completion_action",
             include_str!("../migrations/0058_project_confirm_completion_action.sql"),
+        ),
+        (
+            "0071_project_management_settings",
+            include_str!("../migrations/0071_project_management_settings.sql"),
         ),
     ]);
 
@@ -755,6 +774,18 @@ fn remove_project_from_list_hides_project_and_create_restores_same_id_with_updat
         })
         .expect("create project");
 
+    database
+        .connection
+        .execute(
+            "UPDATE projects
+             SET hidden_in_all = 1,
+                 pinned_at = 9999,
+                 last_issue_activity_at = 5555
+             WHERE id = ?1",
+            [created.id],
+        )
+        .expect("seed visibility pin and activity before remove");
+
     service
         .remove_project_from_list(created.id)
         .expect("remove project");
@@ -791,6 +822,9 @@ fn remove_project_from_list_hides_project_and_create_restores_same_id_with_updat
     );
     assert_eq!(restored.worktree_setup_command, "echo restored");
     assert!(restored.removed_at.is_none());
+    assert!(!restored.hidden_in_all);
+    assert!(restored.pinned_at.is_none());
+    assert_eq!(restored.last_issue_activity_at, Some(5_555));
 
     let listed_after_restore = service.list_projects().expect("list after restore");
     assert!(
@@ -888,14 +922,14 @@ fn list_projects_returns_all_projects_with_path_status_in_recent_order() {
     database
         .connection
         .execute(
-            "UPDATE projects SET last_opened_at = 1780624800000 WHERE id = ?1",
+            "UPDATE projects SET last_opened_at = 1780624800000, last_issue_activity_at = 1780624800000 WHERE id = ?1",
             [old_project.id],
         )
         .expect("older timestamp");
     database
         .connection
         .execute(
-            "UPDATE projects SET last_opened_at = 1780628400000 WHERE id = ?1",
+            "UPDATE projects SET last_opened_at = 1780628400000, last_issue_activity_at = 1780628400000 WHERE id = ?1",
             [new_project.id],
         )
         .expect("newer timestamp");
@@ -926,6 +960,8 @@ fn open_project_updates_last_opened_at_for_available_project() {
         .expect("migrations");
     let repo_dir = temp_dir.path().join("sample-repo");
     fs::create_dir_all(repo_dir.join(".git")).expect("git dir");
+    let other_repo_dir = temp_dir.path().join("top-repo");
+    fs::create_dir_all(other_repo_dir.join(".git")).expect("other git dir");
     let repository = ProjectRepository::new(&database.connection);
     repository
         .insert("sample-repo", repo_dir.to_str().unwrap())
@@ -934,14 +970,32 @@ fn open_project_updates_last_opened_at_for_available_project() {
         .find_by_repo_path(repo_dir.to_str().unwrap())
         .expect("query project")
         .expect("project");
+    let top_project = repository
+        .insert("top-repo", other_repo_dir.to_str().unwrap())
+        .expect("insert top project");
     database
         .connection
         .execute(
-            "UPDATE projects SET last_opened_at = 1780624800000 WHERE id = ?1",
+            "UPDATE projects SET last_opened_at = 1780624800000, last_issue_activity_at = 1780624800000 WHERE id = ?1",
             [stored_project.id],
         )
         .expect("older timestamp");
+    database
+        .connection
+        .execute(
+            "UPDATE projects SET last_opened_at = 1780624000000, last_issue_activity_at = 1780629000000 WHERE id = ?1",
+            [top_project.id],
+        )
+        .expect("top activity timestamp");
     let service = ProjectService::new(ProjectRepository::new(&database.connection));
+    let before_order: Vec<i64> = service
+        .list_projects()
+        .expect("list before open")
+        .projects
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(before_order, vec![top_project.id, stored_project.id]);
 
     let opened = service
         .open_project(OpenProjectInput {
@@ -952,6 +1006,19 @@ fn open_project_updates_last_opened_at_for_available_project() {
     assert_eq!(opened.id, stored_project.id);
     assert_ne!(opened.last_opened_at, 1_780_624_800_000);
     assert!(opened.last_opened_at > 1_700_000_000_000);
+    assert_eq!(opened.last_issue_activity_at, Some(1_780_624_800_000));
+
+    let after_order: Vec<i64> = service
+        .list_projects()
+        .expect("list after open")
+        .projects
+        .into_iter()
+        .map(|item| item.id)
+        .collect();
+    assert_eq!(
+        after_order, before_order,
+        "open_project must not change list_recent ordering"
+    );
 }
 
 #[test]
@@ -1834,4 +1901,284 @@ fn delete_project_removes_row_and_labels_and_create_gets_new_id() {
         )
         .expect("recreated label count");
     assert_eq!(recreated_label_count, 0);
+}
+
+#[test]
+fn project_management_migration_and_sorting() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let database = DatabaseConfig::new(temp_dir.path())
+        .open()
+        .expect("database");
+    let runner = MigrationRunner::default();
+    runner.run(&database.connection).expect("migrations");
+
+    assert!(
+        runner
+            .registered_versions()
+            .iter()
+            .any(|version| version == "0071_project_management_settings"),
+        "0071_project_management_settings must be registered in MigrationRunner"
+    );
+
+    let columns = table_columns(&database.connection, "projects");
+    assert!(
+        columns.iter().any(|column| column == "hidden_in_all"),
+        "projects table missing hidden_in_all column"
+    );
+    assert!(
+        columns.iter().any(|column| column == "pinned_at"),
+        "projects table missing pinned_at column"
+    );
+    assert!(
+        columns
+            .iter()
+            .any(|column| column == "last_issue_activity_at"),
+        "projects table missing last_issue_activity_at column"
+    );
+
+    let invalid_hidden_insert = database.connection.execute(
+        "INSERT INTO projects (name, repo_path, created_at, last_opened_at, worktree_location, worktree_setup_command, hidden_in_all)
+         VALUES ('bad-hidden', '/tmp/bad-hidden', 1000, 1000, 'repo_sibling', '', 2)",
+        [],
+    );
+    assert!(
+        invalid_hidden_insert.is_err(),
+        "CHECK constraint must reject hidden_in_all = 2"
+    );
+    let invalid_hidden_negative = database.connection.execute(
+        "INSERT INTO projects (name, repo_path, created_at, last_opened_at, worktree_location, worktree_setup_command, hidden_in_all)
+         VALUES ('bad-hidden-neg', '/tmp/bad-hidden-neg', 1000, 1000, 'repo_sibling', '', -1)",
+        [],
+    );
+    assert!(
+        invalid_hidden_negative.is_err(),
+        "CHECK constraint must reject hidden_in_all = -1"
+    );
+
+    // 验证四级排序，每相邻两级刻意反转下一级键（及 last_opened_at）。
+    let insert_project = |name: &str,
+                          repo_path: &str,
+                          created_at: i64,
+                          last_opened_at: i64,
+                          pinned_at: Option<i64>,
+                          last_issue_activity_at: Option<i64>|
+     -> i64 {
+        database
+            .connection
+            .execute(
+                "INSERT INTO projects (name, repo_path, created_at, last_opened_at, worktree_location, worktree_setup_command, pinned_at, last_issue_activity_at)
+                 VALUES (?1, ?2, ?3, ?4, 'repo_sibling', '', ?5, ?6)",
+                rusqlite::params![
+                    name,
+                    repo_path,
+                    created_at,
+                    last_opened_at,
+                    pinned_at,
+                    last_issue_activity_at
+                ],
+            )
+            .expect("insert sorting project");
+        database.connection.last_insert_rowid()
+    };
+
+    let p_pinned_newer = insert_project(
+        "zzz-pinned-newer",
+        "/tmp/sort-1",
+        100,
+        100,
+        Some(6_000),
+        Some(100),
+    );
+    let p_pinned_older = insert_project(
+        "aaa-pinned-older",
+        "/tmp/sort-2",
+        999_999,
+        999_999,
+        Some(5_000),
+        Some(999_999),
+    );
+    let p_activity_high =
+        insert_project("zzz-act-high", "/tmp/sort-3", 100, 100, None, Some(8_000));
+    let p_activity_null_uses_created =
+        insert_project("mmm-act-null", "/tmp/sort-4", 7_000, 100, None, None);
+    let p_activity_low = insert_project(
+        "aaa-act-low",
+        "/tmp/sort-5",
+        9_000,
+        999_999_999,
+        None,
+        Some(6_000),
+    );
+    let p_tie_act_newer_created = insert_project(
+        "zzz-tie-act-newer-created",
+        "/tmp/sort-6",
+        5_000,
+        100,
+        None,
+        Some(5_000),
+    );
+    let p_tie_act_older_created = insert_project(
+        "aaa-tie-act-older-created",
+        "/tmp/sort-7",
+        4_000,
+        999_999_999,
+        None,
+        Some(5_000),
+    );
+    let p_tie_name_b = insert_project("beta", "/tmp/sort-8", 3_000, 999_999_999, None, Some(3_000));
+    let p_tie_name_a = insert_project("alpha", "/tmp/sort-9", 3_000, 1, None, Some(3_000));
+
+    let ordered_ids: Vec<i64> = ProjectRepository::new(&database.connection)
+        .list_recent()
+        .expect("list_recent")
+        .into_iter()
+        .map(|project| project.id)
+        .collect();
+    assert_eq!(
+        ordered_ids,
+        vec![
+            p_pinned_newer,
+            p_pinned_older,
+            p_activity_high,
+            p_activity_null_uses_created,
+            p_activity_low,
+            p_tie_act_newer_created,
+            p_tie_act_older_created,
+            p_tie_name_a,
+            p_tie_name_b,
+        ],
+        "four-level project sorting order mismatch"
+    );
+
+    // 验证 migration 0071 存量回填（含单边 NULL 陷阱：有 issue 无 issue_actions）。
+    let backfill_dir = tempfile::tempdir().expect("backfill temp dir");
+    let backfill_db = DatabaseConfig::new(backfill_dir.path())
+        .open()
+        .expect("backfill database");
+    let pre_0071_runner = MigrationRunner::from_static_migrations(vec![
+        ("0001_core", include_str!("../migrations/0001_core.sql")),
+        (
+            "0002_projects",
+            include_str!("../migrations/0002_projects.sql"),
+        ),
+        (
+            "0003_project_integer_ids",
+            include_str!("../migrations/0003_project_integer_ids.sql"),
+        ),
+        ("0004_issues", include_str!("../migrations/0004_issues.sql")),
+        (
+            "0005_issue_actions",
+            include_str!("../migrations/0005_issue_actions.sql"),
+        ),
+        (
+            "0006_agent_profiles_and_project_overrides",
+            include_str!("../migrations/0006_agent_profiles_and_project_overrides.sql"),
+        ),
+        (
+            "0007_restructure_agent_profiles",
+            include_str!("../migrations/0007_restructure_agent_profiles.sql"),
+        ),
+        (
+            "0008_agent_sessions_and_session_events",
+            include_str!("../migrations/0008_agent_sessions_and_session_events.sql"),
+        ),
+        (
+            "0010_project_completion_policy",
+            include_str!("../migrations/0010_project_completion_policy.sql"),
+        ),
+        (
+            "0022_agent_worktree_execution",
+            include_str!("../migrations/0022_agent_worktree_execution.sql"),
+        ),
+        (
+            "0027_issue_completion_flows",
+            include_str!("../migrations/0027_issue_completion_flows.sql"),
+        ),
+        (
+            "0032_issue_completion_flows_unified",
+            include_str!("../migrations/0032_issue_completion_flows_unified.sql"),
+        ),
+        (
+            "0049_projects_removed_at",
+            include_str!("../migrations/0049_projects_removed_at.sql"),
+        ),
+        (
+            "0057_project_completion_closeout",
+            include_str!("../migrations/0057_project_completion_closeout.sql"),
+        ),
+        (
+            "0058_project_confirm_completion_action",
+            include_str!("../migrations/0058_project_confirm_completion_action.sql"),
+        ),
+        (
+            "0059_project_forge_host",
+            include_str!("../migrations/0059_project_forge_host.sql"),
+        ),
+        (
+            "0060_project_issue_source_settings",
+            include_str!("../migrations/0060_project_issue_source_settings.sql"),
+        ),
+        (
+            "0067_project_issue_display_mode",
+            include_str!("../migrations/0067_project_issue_display_mode.sql"),
+        ),
+    ]);
+    pre_0071_runner
+        .run(&backfill_db.connection)
+        .expect("pre-0071 migrations");
+
+    backfill_db
+        .connection
+        .execute(
+            "INSERT INTO projects (id, name, repo_path, created_at, last_opened_at, worktree_location, worktree_setup_command)
+             VALUES (1, 'p-action-newer', '/tmp/bf-1', 1000, 1200, 'repo_sibling', ''),
+                    (2, 'p-issue-newer', '/tmp/bf-2', 1000, 1200, 'repo_sibling', ''),
+                    (3, 'p-issue-no-action', '/tmp/bf-3', 1000, 1200, 'repo_sibling', ''),
+                    (4, 'p-no-issue', '/tmp/bf-4', 1000, 1500, 'repo_sibling', '')",
+            [],
+        )
+        .expect("insert backfill projects");
+    backfill_db
+        .connection
+        .execute(
+            "INSERT INTO issues (id, project_id, title, description, status, created_at, updated_at)
+             VALUES (10, 1, 'i1', '', 'backlog', 1000, 2000),
+                    (20, 2, 'i2', '', 'backlog', 1000, 6000),
+                    (30, 3, 'i3', '', 'backlog', 1000, 4000)",
+            [],
+        )
+        .expect("insert backfill issues");
+    backfill_db
+        .connection
+        .execute(
+            "INSERT INTO issue_actions (id, issue_id, action_type, payload_json, created_at)
+             VALUES (100, 10, 'comment', '{}', 5000),
+                    (200, 20, 'comment', '{}', 3000)",
+            [],
+        )
+        .expect("insert backfill issue_actions");
+
+    let migration_0071_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("migrations/0071_project_management_settings.sql");
+    let migration_0071_sql = fs::read_to_string(&migration_0071_path)
+        .expect("read 0071_project_management_settings.sql");
+    backfill_db
+        .connection
+        .execute_batch(&migration_0071_sql)
+        .expect("execute 0071 migration sql");
+
+    let query_activity = |project_id: i64| -> (i64, Option<i64>, Option<i64>) {
+        backfill_db
+            .connection
+            .query_row(
+                "SELECT hidden_in_all, pinned_at, last_issue_activity_at FROM projects WHERE id = ?1",
+                [project_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("query backfilled row")
+    };
+    assert_eq!(query_activity(1), (0, None, Some(5000)));
+    assert_eq!(query_activity(2), (0, None, Some(6000)));
+    assert_eq!(query_activity(3), (0, None, Some(4000)));
+    assert_eq!(query_activity(4), (0, None, Some(1500)));
 }

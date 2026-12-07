@@ -158,4 +158,107 @@ if UNUSED_I18N_GATE_REPO_ROOT="${repo4}" node "${checker}" --from "${base_sha}" 
   exit 1
 fi
 
+echo "测试 5：移除生产代码最后引用（含静态键与 \${ns}.suffix 模板）但 locale 仍残留时被拦截，清理后通过，且不误报历史死键"
+repo5="${tmp}/repo5"
+setup_repo "${repo5}"
+cat > "${repo5}/src/shared/i18n/locales/zh.json" <<'JSON'
+{
+  "demo": {
+    "legacyUnused": "历史遗留",
+    "existing": "已有",
+    "dynamicSuffix": "动态后缀"
+  },
+  "errors": {
+    "DEMO_ERR": {
+      "existing": "旧错"
+    }
+  }
+}
+JSON
+cat > "${repo5}/src/shared/i18n/locales/en.json" <<'JSON'
+{
+  "demo": {
+    "legacyUnused": "Legacy unused",
+    "existing": "Existing",
+    "dynamicSuffix": "Dynamic suffix"
+  },
+  "errors": {
+    "DEMO_ERR": {
+      "existing": "Old err"
+    }
+  }
+}
+JSON
+cat > "${repo5}/src/features/demo/view.tsx" <<'TSX'
+export function DemoView({ t, ns }: { t: (k: string) => string; ns: string }) {
+  return (
+    <div>
+      <span>{t("demo.existing")}</span>
+      <span>{t(`${ns}.dynamicSuffix`)}</span>
+    </div>
+  );
+}
+TSX
+git -C "${repo5}" add .
+git -C "${repo5}" commit -q -m "with dynamic suffix"
+base5="$(git -C "${repo5}" rev-parse HEAD)"
+
+# 改用其他文案替换 demo.existing 与 ${ns}.dynamicSuffix，但不清理 locale
+cat > "${repo5}/src/features/demo/view.tsx" <<'TSX'
+export function DemoView() {
+  return <div>replaced</div>;
+}
+TSX
+for mode_flag in "" "--cached"; do
+  if [[ -n "${mode_flag}" ]]; then
+    git -C "${repo5}" add src/features/demo/view.tsx
+  fi
+  orphan_out="$(UNUSED_I18N_GATE_REPO_ROOT="${repo5}" node "${checker}" ${mode_flag} 2>&1 || true)"
+  if UNUSED_I18N_GATE_REPO_ROOT="${repo5}" node "${checker}" ${mode_flag} >/dev/null 2>&1; then
+    echo "失败：${mode_flag:-worktree} 应拦截孤立旧键" >&2
+    exit 1
+  fi
+  grep -Fq 'demo.existing' <<<"${orphan_out}" || { echo "失败：应点名 demo.existing" >&2; exit 1; }
+  grep -Fq 'demo.dynamicSuffix' <<<"${orphan_out}" || { echo "失败：应点名 demo.dynamicSuffix" >&2; exit 1; }
+  if grep -Fq 'demo.legacyUnused' <<<"${orphan_out}"; then
+    echo "失败：不应误报未改动引用的历史遗留键 demo.legacyUnused" >&2
+    exit 1
+  fi
+done
+
+git -C "${repo5}" commit -q -m "drop refs without locale cleanup"
+if UNUSED_I18N_GATE_REPO_ROOT="${repo5}" node "${checker}" --from "${base5}" >/dev/null 2>&1; then
+  echo "失败：--from 应拦截孤立旧键" >&2
+  exit 1
+fi
+
+# 同步从 locale 移除这两条孤立旧键（保留 legacyUnused）后应通过
+cat > "${repo5}/src/shared/i18n/locales/zh.json" <<'JSON'
+{
+  "demo": {
+    "legacyUnused": "历史遗留"
+  },
+  "errors": {
+    "DEMO_ERR": {
+      "existing": "旧错"
+    }
+  }
+}
+JSON
+cat > "${repo5}/src/shared/i18n/locales/en.json" <<'JSON'
+{
+  "demo": {
+    "legacyUnused": "Legacy unused"
+  },
+  "errors": {
+    "DEMO_ERR": {
+      "existing": "Old err"
+    }
+  }
+}
+JSON
+git -C "${repo5}" add .
+git -C "${repo5}" commit -q -m "clean orphaned locale keys"
+UNUSED_I18N_GATE_REPO_ROOT="${repo5}" node "${checker}" --from "${base5}" >/dev/null
+
 echo "全部 unused-i18n-keys 门禁测试通过"

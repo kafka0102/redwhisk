@@ -106,6 +106,7 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+    use crate::agent::test_support::pty_test_lock;
     use crate::db::agent_profile_repository::AgentProfileRepository;
     use crate::db::agent_session_repository::AgentSessionRepository;
     use crate::db::connection::DatabaseConfig;
@@ -221,6 +222,7 @@ mod tests {
         let database = DatabaseConfig::new(&data_dir).open().expect("open db");
         let service = ProjectTerminalService::new(ProjectRepository::new(&database.connection));
         let registry = ProjectTerminalRegistry::new();
+        let _pty_guard = pty_test_lock();
         let pty = PtySessionManager::new();
 
         let project_term = service
@@ -314,6 +316,7 @@ mod tests {
         let database = DatabaseConfig::new(&data_dir).open().expect("open db");
         let service = ProjectTerminalService::new(ProjectRepository::new(&database.connection));
         let registry = ProjectTerminalRegistry::new();
+        let _pty_guard = pty_test_lock();
         let pty = PtySessionManager::new();
 
         let created = service

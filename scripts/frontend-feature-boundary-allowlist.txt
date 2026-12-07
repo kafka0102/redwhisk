@@ -1,4 +1,4 @@
-# 跨 feature import 存量棘轮：只允许删除条目，新增依赖必须下沉到 src/shared。
+# 跨 feature 与 shared->feature import 存量棘轮：只允许删除条目，新增依赖必须下沉到 src/shared。
 # 格式：source path -> import specifier
 src/features/agents/agent-launch-eligibility.test.ts -> ../settings/settings-commands
 src/features/agents/agent-launch-eligibility.ts -> ../settings/settings-commands
@@ -107,3 +107,8 @@ src/features/settings/settings-issues-panel.tsx -> ../project/project-forge-comm
 src/features/settings/settings-skills-panel.tsx -> ../agents/agent-visuals
 src/features/settings/tui-hook-registration-card.tsx -> ../agents/agent-visuals
 src/features/terminals/project-terminal.tsx -> ../agents/agent-terminal-events
+src/shared/commands/command-client.test.ts -> ../../features/agents/agent-session-commands
+src/shared/commands/command-client.test.ts -> ../../features/issues/issue-commands
+src/shared/commands/command-client.test.ts -> ../../features/project/project-commands
+src/shared/commands/command-client.test.ts -> ../../features/settings/settings-commands
+src/shared/commands/command-client.test.ts -> ../../features/terminals/project-terminal-commands
