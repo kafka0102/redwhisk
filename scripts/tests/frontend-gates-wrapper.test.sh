@@ -22,6 +22,12 @@ printf 'check-frontend-file-size %s\n' "$*" >>"${GATES_CALLS}"
 SH
 chmod +x "${sample}/scripts/check-frontend-file-size.sh"
 
+cat >"${sample}/scripts/check-changed-branch-coverage.sh" <<'SH'
+#!/usr/bin/env bash
+printf 'check-changed-branch-coverage %s\n' "$*" >>"${GATES_CALLS}"
+SH
+chmod +x "${sample}/scripts/check-changed-branch-coverage.sh"
+
 for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-doc-links.mjs; do
   cat >"${sample}/scripts/${mjs}" <<JS
 import fs from "node:fs";
@@ -71,9 +77,31 @@ grep -Fq -- 'check-unused-exports.mjs' "${calls_file}" || fail "缺少 unused-ex
 if grep -Fq -- 'pnpm test' "${calls_file}"; then
   fail "--static-only 不应执行 pnpm test"
 fi
+if grep -Fq -- 'check-changed-branch-coverage' "${calls_file}"; then
+  fail "--static-only 不应执行 check-changed-branch-coverage"
+fi
 if grep -Fq -- 'pnpm build' "${calls_file}"; then
   fail "--static-only 不应执行 pnpm build"
 fi
+
+echo "==> 默认模式在 pnpm test 后调用 check-changed-branch-coverage --allow-unmatched"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "默认模式应通过：${output}"
+grep -Fq -- 'pnpm test' "${calls_file}" || fail "默认模式应执行 pnpm test"
+grep -Fq -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" ||
+  fail "默认模式应在 pnpm test 后调用 check-changed-branch-coverage --allow-unmatched"
+
+echo "==> --from HEAD 模式将 --from 透传给覆盖率自检"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --from HEAD 2>&1
+)" || fail "--from HEAD 模式应通过：${output}"
+grep -Fq -- 'check-changed-branch-coverage --allow-unmatched --from HEAD' "${calls_file}" ||
+  fail "--from HEAD 应透传 --from HEAD 给 check-changed-branch-coverage"
 
 echo "==> pnpm lint 失败时仍应执行 pnpm typecheck 后统一退出"
 : >"${calls_file}"

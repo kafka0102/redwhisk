@@ -66,4 +66,23 @@ output="$(run_gate)" || fail "无跨 feature import 时应通过：${output}"
 [[ "${output}" == *"0 条存量依赖，0 条新增"* ]] ||
   fail "同 feature/shared import 不应计入：${output}"
 
+echo "==> shared 导入 shared 放行，shared 反向导入 features 未登记失败、登记后放行"
+printf 'export const sharedB = 2;\n' >"${sample}/src/shared/shared-b.ts"
+printf 'import { shared } from "./shared";\nexport const okShared = shared;\n' \
+  >"${sample}/src/shared/shared-consumer.ts"
+output="$(run_gate)" || fail "shared 导入 shared 应通过：${output}"
+
+printf 'import { settingsTarget } from "../features/settings/target";\nexport const bad = settingsTarget;\n' \
+  >"${sample}/src/shared/reverse-edge.ts"
+if output="$(run_gate)"; then
+  fail "shared 反向导入 features 未登记时应失败：${output}"
+fi
+[[ "${output}" == *"src/shared/reverse-edge.ts -> ../features/settings/target"* ]] ||
+  fail "应点名 shared 反向依赖：${output}"
+
+run_gate --update >/dev/null
+output="$(run_gate)" || fail "allowlist 登记后应放行：${output}"
+[[ "${output}" == *"1 条存量依赖，0 条新增"* ]] ||
+  fail "shared 反向依赖应纳入存量棘轮：${output}"
+
 echo "PASS: 跨 feature import 棘轮行为符合预期"

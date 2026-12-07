@@ -14,5 +14,7 @@ export default defineConfig({
     css: true,
     environment: "jsdom",
     setupFiles: "./src/test/setup.ts",
+    // 全量 280+ jsdom 测试文件满核并发时，多步 userEvent 回归用例易触及默认 5000ms 超时阈值。
+    testTimeout: 15_000,
   },
 });

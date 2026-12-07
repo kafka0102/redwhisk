@@ -56,6 +56,7 @@ function runGit(args, { allowFailure = false } = {}) {
       cwd: REPO_ROOT,
       encoding: "utf8",
       maxBuffer: 20 * 1024 * 1024,
+      stdio: allowFailure ? ["ignore", "pipe", "ignore"] : "pipe",
     });
   } catch (error) {
     if (allowFailure) {

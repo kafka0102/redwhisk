@@ -77,8 +77,9 @@ jobs:
         run: bash scripts/check-rust-gates.sh --from "${{ github.event.pull_request.base.sha }}"
 
       - name: Rust 测试
-        run: cargo test --offline
-        working-directory: src-tauri
+        run: |
+          bash scripts/run-cargo-filter.sh --lib-all --offline
+          cd src-tauri && cargo test --offline --tests -- --test-threads=4
 
       - name: 前端文件大小门禁
         run: bash scripts/check-frontend-file-size.sh --from "${{ github.event.pull_request.base.sha }}"

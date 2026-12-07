@@ -14,6 +14,7 @@
 #   4c5. node scripts/check-unused-exports.mjs（本次 diff 新增导出须在 src/ 中被引用）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5. pnpm test（全量单测；过滤运行只用于定位；--static-only 时跳过）
+#   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动生产文件分支覆盖率自检；--static-only 时跳过）
 #   5b. pnpm test:browser（仅 --with-browser；真实浏览器测量）
 #   6. pnpm build（仅 --with-build；依赖 / 构建配置 / 静态资源 / 打包代码变更时）
 #
@@ -37,11 +38,11 @@ from_ref=""
 usage() {
   cat <<'USAGE'
 用法:
-  check-frontend-gates.sh                 跑 format / status / lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test
-  check-frontend-gates.sh --static-only   仅跑第 1–4d 项静态门禁（跳过 pnpm test/browser/build，不能与 --with-build/--with-browser 同用）
+  check-frontend-gates.sh                 跑 format / status / lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test / 改动文件分支覆盖率
+  check-frontend-gates.sh --static-only   仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser 同用）
   check-frontend-gates.sh --with-browser  追加 pnpm test:browser（真实浏览器测量）
   check-frontend-gates.sh --with-build    追加 pnpm build（依赖或构建配置变更时必跑）
-  check-frontend-gates.sh --from <ref>    文件大小、测试删减与文档改动检测改用 <ref>..HEAD 口径（提交后复查用）
+  check-frontend-gates.sh --from <ref>    文件大小、测试删减、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用）
 USAGE
 }
 
@@ -178,6 +179,13 @@ fi
 
 step "第 5 项：pnpm test（全量单测）"
 CI=true pnpm test --reporter=dot
+
+step "第 5a 项：改动文件分支覆盖率自检"
+if [[ -n "${from_ref}" ]]; then
+  bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched --from "${from_ref}"
+else
+  bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched
+fi
 
 if (( with_browser )); then
   step "第 5b 项：pnpm test:browser（真实浏览器测量）"

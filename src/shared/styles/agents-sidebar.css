@@ -205,6 +205,12 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .agents-session-row__running-icon {
+    animation: none;
+  }
+}
+
 .agents-session-row__output {
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr);

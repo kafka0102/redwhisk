@@ -30,6 +30,34 @@ set -e
 grep -Fq -- '--tests' <<<"${no_test_out}" ||
   fail "无关联单测输出应提示 --tests：${no_test_out}"
 
+echo "==> --allow-unmatched 在孤立生产文件上输出提示并退出 0"
+allow_out="$(
+  CBC_ROOT="${tmp_dir}" bash "${script}" --allow-unmatched --files src/orphan/no-test-here.ts 2>&1
+)" || fail "--allow-unmatched 应退出 0，实际失败：${allow_out}"
+grep -Fq 'pnpm test:coverage-changed' <<<"${allow_out}" ||
+  fail "--allow-unmatched 提示应包含 pnpm test:coverage-changed：${allow_out}"
+
+echo "==> 跨目录单测引用回退识别"
+mkdir -p "${tmp_dir}/src/shared/demo" "${tmp_dir}/src/features/caller" "${tmp_dir}/bin"
+printf 'export const crossHelper = () => 1;\n' >"${tmp_dir}/src/shared/demo/cross-helper.ts"
+printf 'import { crossHelper } from "../../shared/demo/cross-helper";\nvoid crossHelper;\n' \
+  >"${tmp_dir}/src/features/caller/cross-helper.test.ts"
+cat >"${tmp_dir}/bin/pnpm" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*"
+SH
+chmod +x "${tmp_dir}/bin/pnpm"
+git -C "${tmp_dir}" init -q
+git -C "${tmp_dir}" config user.email "test@example.com"
+git -C "${tmp_dir}" config user.name "Test"
+git -C "${tmp_dir}" add src/features/caller/cross-helper.test.ts
+fallback_out="$(
+  PATH="${tmp_dir}/bin:${PATH}" CBC_ROOT="${tmp_dir}" \
+    bash "${script}" --files src/shared/demo/cross-helper.ts 2>&1
+)" || fail "跨目录回退应找到关联测试并调用 vitest，实际失败：${fallback_out}"
+grep -Fq 'src/features/caller/cross-helper.test.ts' <<<"${fallback_out}" ||
+  fail "跨目录回退未包含引用测试文件：${fallback_out}"
+
 echo "==> 显式指定 --files 与 --tests 输出 text 分支覆盖率表且不写 coverage/"
 rm -rf "${repo_root}/coverage"
 cov_out="$(
