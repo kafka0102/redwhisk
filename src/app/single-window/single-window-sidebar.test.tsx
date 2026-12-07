@@ -1093,4 +1093,41 @@ describe("SingleWindowSidebar", () => {
       );
     }
   });
+
+  it("独立 Session 完成 turn 后（isTurnRunning=false）卡片显示进行中蓝点而非运行中绿点", () => {
+    const standaloneIdleSession = makeAgentSession({
+      sessionId: 1563,
+      number: 503,
+      projectId: 1,
+      projectName: "redwhisk",
+      issueId: null,
+      issueNumber: null,
+      issueTitle: null,
+      issueStatus: null,
+      title: "Redwhisk Session Status Display Bug",
+      status: "running",
+      isTurnRunning: false,
+      attention: "none",
+      displayMode: "json",
+      agentType: "antigravity",
+    });
+
+    renderSidebar({
+      allSessions: [standaloneIdleSession],
+      projectScope: 1,
+      statusTab: "running",
+    });
+
+    const card = screen.getByRole("button", {
+      name: /Redwhisk Session Status Display Bug/,
+    });
+    expect(card.querySelector(".sw-session-running-spinner")).toBeNull();
+    expect(card.querySelector(".sw-session-status-dot--running")).toBeNull();
+
+    const inProgressDot = card.querySelector(
+      ".sw-session-status-dot--in-progress",
+    );
+    expect(inProgressDot).not.toBeNull();
+    expect(inProgressDot).toHaveAttribute("aria-label", "会话状态：进行中");
+  });
 });

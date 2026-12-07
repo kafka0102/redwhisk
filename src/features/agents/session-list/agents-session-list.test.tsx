@@ -7,7 +7,11 @@ import { AgentsSessionList } from "./agents-session-list";
 
 function renderSessionList(
   isLoading: boolean,
-  options?: { onCreateSession?: () => void; isCreateDisabled?: boolean },
+  options?: {
+    onCreateSession?: () => void;
+    isCreateDisabled?: boolean;
+    sessions?: ReturnType<typeof makeAgentSession>[];
+  },
 ): void {
   render(
     <I18nProvider fixedLocale="zh">
@@ -18,7 +22,7 @@ function renderSessionList(
         onCreateSession={options?.onCreateSession}
         onSelectSession={() => undefined}
         selectedSessionId={null}
-        sessions={isLoading ? [] : [makeAgentSession()]}
+        sessions={isLoading ? [] : (options?.sessions ?? [makeAgentSession()])}
         title="会话"
       />
     </I18nProvider>,
@@ -57,5 +61,36 @@ describe("AgentsSessionList", () => {
     });
 
     expect(screen.getByRole("button", { name: "新建会话" })).toBeDisabled();
+  });
+
+  it("renders in-progress dot without running spinner for idle standalone session", () => {
+    const standaloneIdleSession = makeAgentSession({
+      sessionId: 1563,
+      number: 503,
+      issueId: null,
+      issueNumber: null,
+      issueTitle: null,
+      issueStatus: null,
+      title: "独立空闲会话",
+      status: "running",
+      isTurnRunning: false,
+      attention: "none",
+      displayMode: "json",
+      agentType: "antigravity",
+    });
+
+    renderSessionList(false, { sessions: [standaloneIdleSession] });
+
+    const row = screen.getByRole("button", { name: /独立空闲会话/ });
+    expect(row.querySelector(".agents-session-row__running-icon")).toBeNull();
+    expect(
+      row.querySelector(".agents-session-row__status-dot--running"),
+    ).toBeNull();
+
+    const inProgressDot = row.querySelector(
+      ".agents-session-row__status-dot--in-progress",
+    );
+    expect(inProgressDot).not.toBeNull();
+    expect(inProgressDot).toHaveAttribute("aria-label", "会话状态：进行中");
   });
 });

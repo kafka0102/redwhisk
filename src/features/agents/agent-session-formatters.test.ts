@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import i18n from "../../shared/i18n/i18n-instance";
+import { createMessagesProxy } from "../../shared/i18n/messages-bridge";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import type { AgentSessionListItem } from "./agent-session-commands";
 import {
   formatDuration,
   formatProcessingDuration,
   formatSessionOutputLine,
+  formatSessionStatusLabel,
   formatSessionTokenCount,
   formatSessionTokenHitRate,
   getSessionEndedAt,
@@ -351,6 +354,84 @@ describe("session card reflects actual agent running over static issue status", 
         issueStatus: "review",
       }),
     ).toBe("attention");
+  });
+});
+
+describe("standalone session status tone and label when turn is idle", () => {
+  const zhMessages = createMessagesProxy(i18n.getFixedT("zh"));
+  const enMessages = createMessagesProxy(i18n.getFixedT("en"));
+  const standaloneIdle = makeSession({
+    sessionId: 1563,
+    number: 503,
+    issueId: null,
+    issueNumber: null,
+    issueTitle: null,
+    issueStatus: null,
+    title: "Redwhisk Session Status Display Bug",
+    agentType: "antigravity",
+    displayMode: "json",
+    status: "running",
+    attention: "none",
+    isTurnRunning: false,
+    closedAt: null,
+  });
+
+  it("returns in-progress tone and label when standalone session turn is idle", () => {
+    expect(getSessionStatusTone(standaloneIdle)).toBe("in-progress");
+    expect(formatSessionStatusLabel(zhMessages, standaloneIdle)).toBe(
+      zhMessages.agentsFeature.inProgress,
+    );
+    expect(formatSessionStatusLabel(enMessages, standaloneIdle)).toBe(
+      enMessages.agentsFeature.inProgress,
+    );
+    expect(shouldShowRunningSpinner(standaloneIdle)).toBe(false);
+  });
+
+  it("keeps running tone, label and spinner when standalone session turn is active", () => {
+    const standaloneActive = {
+      ...standaloneIdle,
+      isTurnRunning: true,
+    };
+    expect(getSessionStatusTone(standaloneActive)).toBe("running");
+    expect(formatSessionStatusLabel(zhMessages, standaloneActive)).toBe(
+      zhMessages.agentsFeature.running,
+    );
+    expect(shouldShowRunningSpinner(standaloneActive)).toBe(true);
+  });
+
+  it("prioritizes attention requested over standalone idle state", () => {
+    const standaloneAttention = {
+      ...standaloneIdle,
+      attention: "requested" as const,
+    };
+    expect(getSessionStatusTone(standaloneAttention)).toBe("attention");
+    expect(formatSessionStatusLabel(zhMessages, standaloneAttention)).toBe(
+      zhMessages.agentsFeature.attentionOutputComplete,
+    );
+    expect(shouldShowRunningSpinner(standaloneAttention)).toBe(false);
+  });
+
+  it("keeps closed standalone session as done rather than in-progress", () => {
+    const standaloneClosed = {
+      ...standaloneIdle,
+      status: "closed" as const,
+      closedAt: 1_796_611_200_000,
+    };
+    expect(getSessionStatusTone(standaloneClosed)).toBe("done");
+    expect(formatSessionStatusLabel(zhMessages, standaloneClosed)).toBe(
+      zhMessages.agentsFeature.sessionClosed,
+    );
+    expect(shouldShowRunningSpinner(standaloneClosed)).toBe(false);
+  });
+
+  it("falls back to running when legacy standalone session omits isTurnRunning", () => {
+    const legacyStandalone = { ...standaloneIdle };
+    Reflect.deleteProperty(legacyStandalone, "isTurnRunning");
+
+    expect(getSessionStatusTone(legacyStandalone)).toBe("running");
+    expect(formatSessionStatusLabel(zhMessages, legacyStandalone)).toBe(
+      zhMessages.agentsFeature.running,
+    );
   });
 });
 

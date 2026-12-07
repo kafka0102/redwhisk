@@ -130,6 +130,10 @@ export function formatSessionStatusLabel(
   }
 
   if (session.status === "running") {
+    // 独立会话（issueStatus 为 null）在 turn 空闲时同样回落为「进行中」，避免误标为「运行中」。
+    if (session.isTurnRunning === false) {
+      return messages.agentsFeature.inProgress;
+    }
     return messages.agentsFeature.running;
   }
 
@@ -159,7 +163,8 @@ export function getSessionStatusTone(session: AgentSessionListItem): string {
     return "review";
   }
 
-  if (session.issueStatus === "running" && session.isTurnRunning === false) {
+  // 独立会话（issueStatus 为 null）与关联 running issue 一致：turn 空闲时展示进行中蓝点，不误标为运行中绿点。
+  if (session.isTurnRunning === false) {
     return "in-progress";
   }
 
