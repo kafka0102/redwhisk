@@ -6,14 +6,14 @@
 
 ## 阅读边界
 
-- 评审阅读范围限于：本票 diff、`diff` 改动文件的直接上下游调用方，以及本次 diff 实际命中的规范/契约条款；**不因 `AGENTS.md` §4 列表通读全套无关前后端文档**。
+- 评审阅读范围限于：本票 diff、`diff` 改动文件的直接上下游调用方，以及本次 diff 实际命中的规范/契约条款；改动较大的测试文件仅按 `export-review-diff.sh --index-only` 标注的 `src L*` 新增/改动区间定向 `read_file`，不从 L1 通读整份既有测试文件，**不因 `AGENTS.md` §4 列表通读全套无关前后端文档**。
 - `scripts/check-*.{sh,mjs}`、`eslint.config.js`、`tsconfig.json`、`package.json` 仅在本次 diff 改动它们时才纳入阅读；未改动时不读工程基础设施源码。
 - 修复 diff 仅含测试、未改动生产代码时，增量复审只读上一轮必须修清单、本次改动测试区间及所锁分支的对应源码行号，不重读未改动生产文件全文或无关规范文档。
 - 无明确问题指向时，不得横向通读无关子系统目录（如修改单一 Agent provider 时通读其他未改动 provider、无关前端模块或历史无关文档）。
 
 ## 先核对已有门禁
 
-- Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据（命令、结果、`HEAD` 与 `git status --short`）。证据完整且覆盖本票 diff、且 `HEAD` 与工作区状态一致时，**直接信任并复用**该门禁结果，把审查轮次集中在 diff、直接调用方与判断类条款上，不再重复跑 `pnpm lint`、`pnpm typecheck`、`prettier --check`、`scripts/check-*` 或全量 `pnpm test`，也不另选测试命令。
+- Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据（命令、结果、`HEAD` 与 `git status --short`）。证据完整且覆盖本票 diff、且 `HEAD` 与工作区状态一致时，**直接信任并复用**该门禁结果，把审查轮次集中在 diff、直接调用方与判断类条款上，不再重复跑 `pnpm lint`、`pnpm typecheck`、`prettier --check`、`scripts/check-*` 或全量 `pnpm test`，也不另选测试命令，同时跳过静态门禁已覆核的 `engineering-spec.md`、`coding-style.md` 与 `frontend-large-component-splitting-rules.md` 全文通读。
 - 禁止通读 `scripts/check-*.{sh,mjs}` 源码（除非本票改动了门禁脚本本身）；只需确认选项时跑 `--help`。
 - **仅当门禁证据缺失或 tree state（`HEAD` / `git status --short`）发生变化时**，才按项目门禁补跑对应检查：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`。这条和 pre-commit 的 `bash scripts/check-rustfmt.sh --cached` 是同一个脚本。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁，其中包含 `check-rustfmt.sh --from`。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。任一失败，Standards 不通过。格式化 `mod.rs` 时带上 `skip_children=true`，避免改写子模块。
 

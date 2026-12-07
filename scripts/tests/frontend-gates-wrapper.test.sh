@@ -22,7 +22,7 @@ printf 'check-frontend-file-size %s\n' "$*" >>"${GATES_CALLS}"
 SH
 chmod +x "${sample}/scripts/check-frontend-file-size.sh"
 
-for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-doc-links.mjs; do
+for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-doc-links.mjs check-frontend-feature-boundaries.mjs; do
   cat >"${sample}/scripts/${mjs}" <<JS
 import fs from "node:fs";
 fs.appendFileSync(process.env.GATES_CALLS, "${mjs} " + process.argv.slice(2).join(" ") + "\\n");
@@ -35,6 +35,9 @@ cat >"${bin_dir}/pnpm" <<'SH'
 set -euo pipefail
 printf 'pnpm %s\n' "$*" >>"${GATES_CALLS}"
 if [[ "${1:-}" == "lint" && "${FAKE_LINT_FAIL:-0}" == "1" ]]; then
+  exit 1
+fi
+if [[ "${1:-}" == "exec" && "${2:-}" == "eslint" && "${FAKE_LINT_FAIL:-0}" == "1" ]]; then
   exit 1
 fi
 if [[ "${1:-}" == "typecheck" && "${FAKE_TYPECHECK_FAIL:-0}" == "1" ]]; then
@@ -145,5 +148,57 @@ output="$(
 if grep -Eq '^pnpm (test|build)' "${calls_file}"; then
   fail "--static-only 不应执行 test / test:browser / build"
 fi
+rm -f "${sample}/src/assets/images/demo.png" "${sample}/src/demo.browser.test.tsx"
+
+echo "==> 仅改动 src/demo.ts 时走增量 prettier 与增量 eslint + feature boundary，不触发全仓 format/lint"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --static-only 2>&1
+)" || fail "增量静态门禁应通过: ${output}"
+grep -Fq -- 'pnpm exec prettier --write --log-level warn src/demo.ts' "${calls_file}" || fail "缺少增量 prettier"
+grep -Fq -- 'pnpm exec eslint src/demo.ts' "${calls_file}" || fail "缺少增量 eslint"
+grep -Fq -- 'check-frontend-feature-boundaries.mjs' "${calls_file}" || fail "缺少跨 feature 边界检查"
+if grep -Fq -- 'pnpm format' "${calls_file}" || grep -Fq -- 'pnpm lint' "${calls_file}"; then
+  fail "普通 src 改动不应触发全仓 pnpm format / pnpm lint"
+fi
+
+echo "==> 增量 eslint 失败时仍应执行 pnpm typecheck 并输出合并退出码"
+: >"${calls_file}"
+if output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_LINT_FAIL=1 \
+    bash "${sample}/scripts/check-frontend-gates.sh" --static-only 2>&1
+)"; then
+  fail "增量 eslint 失败时整体应退出非 0"
+fi
+grep -Fq -- 'pnpm exec eslint src/demo.ts' "${calls_file}" || fail "应执行增量 eslint"
+grep -Fq -- 'pnpm typecheck' "${calls_file}" || fail "增量 eslint 失败后仍应执行 pnpm typecheck"
+[[ "${output}" == *"lint_rc=1, typecheck_rc=0"* ]] || fail "缺少合并错误码摘要: ${output}"
+
+echo "==> 删除已跟踪 src/deleted.ts 时不把不存在路径传给 prettier/eslint"
+printf '%s\n' "export const d = 1;" >"${sample}/src/deleted.ts"
+git -C "${sample}" add src/deleted.ts
+git -C "${sample}" commit -q -m "add deleted ts"
+rm -f "${sample}/src/deleted.ts"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --static-only 2>&1
+)" || fail "存在已删除文件时门禁应通过: ${output}"
+if grep -Fq -- 'src/deleted.ts' "${calls_file}"; then
+  fail "不应将已删除文件路径传给 prettier/eslint"
+fi
+git -C "${sample}" checkout -- src/deleted.ts
+
+echo "==> 改动 eslint.config.js 与 prettier.config.mjs 时回落全仓 pnpm format 与 pnpm lint"
+printf '%s\n' "export default {};" >"${sample}/eslint.config.js"
+printf '%s\n' "export default {};" >"${sample}/prettier.config.mjs"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --static-only 2>&1
+)" || fail "工具链配置改动回落全仓门禁应通过: ${output}"
+grep -Fq -- 'pnpm format' "${calls_file}" || fail "改动 prettier.config.mjs 应回落全仓 pnpm format"
+grep -Fq -- 'pnpm lint' "${calls_file}" || fail "改动 eslint.config.js 应回落全仓 pnpm lint"
 
 echo "PASS: 前端门禁包装器测试全部通过"

@@ -13,6 +13,7 @@ export default defineConfig({
   test: {
     css: true,
     environment: "jsdom",
+    reporters: [!process.stdout.isTTY || process.env.CI ? "dot" : "default"],
     setupFiles: "./src/test/setup.ts",
   },
 });

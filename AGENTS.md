@@ -26,7 +26,7 @@
 
 ### Domain docs
 
-采用单上下文布局：根目录 `CONTEXT.md` 与 `docs/adr/`。详见 `docs/agents/domain.md`。
+采用单上下文布局：根目录 `CONTEXT.md` 与 `docs/adr/`。查术语先看 `CONTEXT.md` 顶部索引或用 `rg` 局部检索，不整篇通读；详见 `docs/agents/domain.md`。
 
 ## 2. 常用命令
 
@@ -85,7 +85,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 ## 5. 质量门禁（任务完成判定，缺一不可）
 
-前端改动跑 `bash scripts/check-frontend-gates.sh`；选项、自动触发规则（如依赖 / 构建配置 / 静态资源变更自动追加 `pnpm build`，浏览器测试变更自动追加 `pnpm test:browser`）、执行顺序与豁免以 `bash scripts/check-frontend-gates.sh --help` 为唯一事实源。`--static-only` 仅用于实现期静态快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**。过滤运行与时序注意事项见 `docs/testing/strategy.md`。
+前端改动跑 `bash scripts/check-frontend-gates.sh`；选项、自动触发规则（如依赖 / 构建配置 / 静态资源变更自动追加 `pnpm build`，浏览器测试变更自动追加 `pnpm test:browser`）、执行顺序与豁免以 `bash scripts/check-frontend-gates.sh --help` 为唯一事实源；查门禁选项只运行 `--help`，不读 `scripts/check-*` 源码。`--static-only` 仅用于实现期静态快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**。过滤运行与时序注意事项见 `docs/testing/strategy.md`。
 
 `pnpm lint` 同时检查跨 feature import：新增的 `src/features/<A>` → `src/features/<B>` 依赖会失败，存量依赖由 `scripts/frontend-feature-boundary-allowlist.txt` 作为棘轮管理。
 

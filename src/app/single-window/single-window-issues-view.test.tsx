@@ -7,7 +7,6 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import Quill from "quill";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listAgentSessions } from "../../features/agents/agent-session-commands";
@@ -43,6 +42,8 @@ import {
 import { ensureProjectTerminals } from "../../features/terminals/project-terminal-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
+import { makeIssueBoardRecord } from "../../test/issue-fixture";
+import { setRichTextEditorValue } from "../../test/rich-text-editor-helpers";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
   makeEmptyAgentProfileListResponse,
@@ -188,39 +189,10 @@ vi.mock("../../features/settings/unified-settings-activity", () => ({
 function makeIssue(
   overrides: Partial<IssueBoardRecord> = {},
 ): IssueBoardRecord {
-  return {
-    id: 101,
-    number: 42,
-    projectId: 1,
+  return makeIssueBoardRecord({
     title: "全局看板测试 Issue",
-    description: "",
-    attachments: [],
-    labels: [],
-    status: "backlog",
-    source: "local",
-    provider: null,
-    externalNumber: null,
-    remoteState: null,
-    remoteLabels: [],
-    syncStatus: null,
-    remoteClosedWhileRunning: false,
-    remoteReopened: false,
-    pullRequestUrl: null,
-    remoteAssignee: null,
-    linkedSessionId: null,
-    linkedSessionStatus: null,
-    linkedSessionAttention: null,
-    linkedSessionLogPath: null,
-    linkedSessionLatestOutput: null,
-    linkedSessionAgentProfileId: null,
-    linkedSessionDisplayMode: null,
-    linkedSessionProviderSessionId: null,
-    linkedSessionAgentType: null,
-    createdAt: 1_700_000_000_000,
-    updatedAt: 1_700_000_000_000,
-    statusChangedAt: 1_700_000_000_000,
     ...overrides,
-  };
+  });
 }
 
 function renderWorkbench() {
@@ -244,24 +216,6 @@ function emitTauriEvent(eventName: string, payload: unknown) {
       listener.callback({ payload });
     }
   }
-}
-
-async function setIssueDescriptionText(text: string): Promise<void> {
-  let quillInstance: Quill | null = null;
-  await waitFor(() => {
-    const surface = document.querySelector(".rich-text-editor__surface");
-    if (!(surface instanceof HTMLElement)) {
-      throw new Error("missing description editor surface");
-    }
-    const found = Quill.find(surface);
-    if (!(found instanceof Quill)) {
-      throw new Error("missing quill instance");
-    }
-    quillInstance = found;
-  });
-  await act(async () => {
-    quillInstance?.setText(text, "user");
-  });
 }
 
 describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
@@ -925,7 +879,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       "标题",
     )) as HTMLInputElement;
     await user.type(titleInput, "未提交草稿标题");
-    await setIssueDescriptionText("未提交草稿描述");
+    await setRichTextEditorValue("未提交草稿描述");
     expect(titleInput).toHaveValue("未提交草稿标题");
     expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
 
@@ -1018,7 +972,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(titleInput).toHaveValue("Alpha 待办任务");
     await user.clear(titleInput);
     await user.type(titleInput, "Alpha 已编辑标题");
-    await setIssueDescriptionText("Alpha 已编辑描述");
+    await setRichTextEditorValue("Alpha 已编辑描述");
 
     // 切到 Session 再回 Issues
     await user.click(screen.getByText("Beta 会话"));
@@ -1095,7 +1049,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     )) as HTMLInputElement;
     await user.clear(titleInput);
     await user.type(titleInput, "Beta 只读转编辑标题");
-    await setIssueDescriptionText("Beta 只读转编辑描述");
+    await setRichTextEditorValue("Beta 只读转编辑描述");
 
     await user.click(screen.getByText("Beta 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
@@ -1296,7 +1250,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       "标题",
     )) as HTMLInputElement;
     await user.type(createTitle, "显式退出应清空的新建标题");
-    await setIssueDescriptionText("显式退出应清空的新建描述");
+    await setRichTextEditorValue("显式退出应清空的新建描述");
 
     await user.click(screen.getByRole("button", { name: "← 全部 Issues" }));
     expect(
@@ -1398,7 +1352,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       "标题",
     )) as HTMLInputElement;
     await user.type(createTitle, "单项目新建标题");
-    await setIssueDescriptionText("单项目新建描述");
+    await setRichTextEditorValue("单项目新建描述");
 
     await user.click(screen.getByText("Alpha 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
