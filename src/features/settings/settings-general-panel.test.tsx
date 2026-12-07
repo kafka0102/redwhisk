@@ -103,4 +103,56 @@ describe("general settings", () => {
     expect(payload).not.toHaveProperty("completionAction");
     expect(payload).not.toHaveProperty("confirmCompletionAction");
   });
+
+  it("保存常规设置时透传 hiddenInAll、pinnedAt、lastIssueActivityAt 与 createdAt", async () => {
+    const user = userEvent.setup();
+    const onProjectUpdated = vi.fn();
+    updateProjectSettingsMock.mockResolvedValueOnce({
+      id: 1,
+      name: "Renamed",
+      repoPath: "/tmp/app",
+      worktreeLocation: "repo_sibling",
+      worktreeSetupCommand: "",
+      completionAction: "merge_to_base",
+      prTarget: "issue_base",
+      prDraft: true,
+      confirmCompletionAction: false,
+      createdAt: 11111,
+      lastOpenedAt: 22222,
+      hiddenInAll: true,
+      pinnedAt: 98765,
+      lastIssueActivityAt: 54321,
+      codeWorkspaces: [],
+    });
+
+    render(
+      <I18nProvider initialLocale="zh">
+        <GeneralSettingsPanel
+          projectId={1}
+          projectName="App"
+          projectPath="/tmp/app"
+          worktreeLocation="repo_sibling"
+          worktreeSetupCommand=""
+          onProjectUpdated={onProjectUpdated}
+        />
+      </I18nProvider>,
+    );
+
+    await user.clear(screen.getByLabelText("项目名称"));
+    await user.type(screen.getByLabelText("项目名称"), "Renamed");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => {
+      expect(onProjectUpdated).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 1,
+          name: "Renamed",
+          hiddenInAll: true,
+          pinnedAt: 98765,
+          lastIssueActivityAt: 54321,
+          createdAt: 11111,
+        }),
+      );
+    });
+  });
 });

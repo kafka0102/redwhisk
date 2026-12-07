@@ -22,6 +22,7 @@ import { AgentsSettingsPanel } from "./settings-agents-panel";
 import { GeneralSettingsPanel } from "./settings-general-panel";
 import { IssuesSettingsPanel } from "./settings-issues-panel";
 import { LabelsSettingsPanel } from "./settings-labels-panel";
+import { SettingsProjectsPanel } from "./settings-projects-panel";
 import { SkillsSettingsPanel } from "./settings-skills-panel";
 import {
   NoProjectEmptyState,
@@ -48,6 +49,7 @@ export function UnifiedSettingsActivity({
   activeProject = null,
   projects = [],
   onProjectUpdated,
+  onProjectRemoved,
   runningWindowMode: runningWindowModeProp,
 }: UnifiedSettingsActivityProps) {
   const { messages, t } = useI18n();
@@ -228,6 +230,21 @@ export function UnifiedSettingsActivity({
             <UnifiedSettingsGeneralPanel />
           ) : activeSection === "profile" ? (
             <UserProfilePanel />
+          ) : activeSection === "projects" ? (
+            <SettingsContentFrame
+              sectionClassKey="projects"
+              label={t("settings.unified.projects")}
+            >
+              <SettingsProjectsPanel
+                projects={availableProjects}
+                onProjectUpdated={onProjectUpdated}
+                onProjectRemoved={onProjectRemoved}
+                onOpenProjectGeneral={(projectId) => {
+                  setSingleModeProjectId(projectId);
+                  handleSelectSection("project-general");
+                }}
+              />
+            </SettingsContentFrame>
           ) : activeSection === "about" ? (
             <AboutPanel />
           ) : activeSection === "agents" ? (

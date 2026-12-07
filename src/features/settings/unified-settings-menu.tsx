@@ -1,5 +1,6 @@
 import {
   Bot,
+  FolderKanban,
   Info,
   Kanban,
   SlidersHorizontal,
@@ -57,6 +58,11 @@ export function UnifiedSettingsMenu({
       key: "profile",
       icon: UserRound,
       label: t("globalSettings.profile"),
+    },
+    {
+      key: "projects",
+      icon: FolderKanban,
+      label: t("settings.unified.projects"),
     },
     {
       key: "agents",

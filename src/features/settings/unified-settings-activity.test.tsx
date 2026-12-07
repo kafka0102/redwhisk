@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -457,7 +463,7 @@ describe("UnifiedSettingsActivity", () => {
     setupInvokeCommandMock(createDefaultBackendState());
   });
 
-  it("默认选中通用设置，可切换全部 8 个分组并显示对应标题与内容，且支持分割线宽度调节", async () => {
+  it("默认选中通用设置，可切换全部 9 个分组并显示对应标题与内容，且支持分割线宽度调节", async () => {
     const user = userEvent.setup();
     renderUnifiedSettings();
 
@@ -482,6 +488,12 @@ describe("UnifiedSettingsActivity", () => {
     expect(
       screen.getByRole("heading", { name: "个人资料" }),
     ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "项目管理" }));
+    expect(
+      screen.getByRole("heading", { name: "项目管理" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Alpha Repo")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "智能体" }));
     expect(screen.getByRole("heading", { name: "智能体" })).toBeInTheDocument();
@@ -1082,5 +1094,62 @@ describe("UnifiedSettingsActivity", () => {
     );
     await user.click(screen.getByRole("combobox", { name: "范围" }));
     expect(screen.queryByRole("option", { name: "项目" })).toBeNull();
+  });
+
+  it("在项目管理面板点击常规设置可自动切换至 project-general 并聚焦目标项目，且支持透传 onProjectRemoved", async () => {
+    const user = userEvent.setup();
+    const onProjectRemoved = vi.fn();
+    render(
+      <I18nProvider fixedLocale="zh">
+        <WindowModeProvider
+          initialState={{
+            runningWindowMode: "single",
+            savedWindowMode: "single",
+          }}
+        >
+          <UnifiedSettingsActivity
+            activeSection="projects"
+            activeProject={ALPHA_PROJECT}
+            projects={[ALPHA_PROJECT, BETA_PROJECT]}
+            onProjectRemoved={onProjectRemoved}
+            runningWindowMode="single"
+          />
+        </WindowModeProvider>
+      </I18nProvider>,
+    );
+
+    const rows = screen.getAllByRole("row").slice(1);
+    const betaRow = rows.find((row) => row.textContent?.includes("Beta Repo"))!;
+    await user.click(within(betaRow).getByRole("button", { name: "常规设置" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: "项目常规" }),
+      ).toBeInTheDocument();
+      expect(screen.getByDisplayValue("Beta Repo")).toBeInTheDocument();
+      expect(
+        screen.getByRole("combobox", { name: "选择项目" }),
+      ).toHaveTextContent("Beta Repo");
+    });
+
+    await user.click(screen.getByRole("button", { name: "项目管理" }));
+    const rowsAgain = screen.getAllByRole("row").slice(1);
+    const betaRowAgain = rowsAgain.find((row) =>
+      row.textContent?.includes("Beta Repo"),
+    )!;
+    await user.click(
+      within(betaRowAgain).getByRole("button", { name: "移除" }),
+    );
+    await user.click(screen.getByRole("button", { name: "从列表移除" }));
+
+    await waitFor(() => {
+      expect(invokeCommandMock).toHaveBeenCalledWith(
+        "remove_project_from_list",
+        {
+          input: { projectId: 2 },
+        },
+      );
+      expect(onProjectRemoved).toHaveBeenCalledWith(2);
+    });
   });
 });
