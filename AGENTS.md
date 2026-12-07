@@ -20,7 +20,7 @@
 
 ### Domain docs
 
-单上下文布局：`CONTEXT.md` 与 `docs/adr/`，见 `docs/agents/domain.md`。
+单上下文布局：`CONTEXT.md` 与 `docs/adr/`；查术语先看 `CONTEXT.md` 顶部索引或用 `rg` 局部检索，不整篇通读，见 `docs/agents/domain.md`。
 
 ## 2. 入口命令速查
 

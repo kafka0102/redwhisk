@@ -2,8 +2,8 @@
 # 前端门禁单一入口。顺序以 --help 为准。
 #
 # 便宜检查在前，全量单测在后。除第 2/3 项（lint 与 typecheck 同轮合并汇报）外任一步失败即停止：
-#   1. pnpm format（随后打印 git status --short，格式化带出的文件纳入本次提交）
-#   2. pnpm lint（失败时不立即中断，继续跑第 3 项后统一汇报）
+#   1. 格式化（按改动文件增量执行 prettier；无改动或触及工具链配置时回落全仓 pnpm format；随后打印 git status --short）
+#   2. Lint（按改动文件增量执行 eslint + check-frontend-feature-boundaries.mjs；无改动或触及 lint/构建配置时回落全仓 pnpm lint；失败时不立即中断，继续跑第 3 项后统一汇报）
 #   3. pnpm typecheck
 #   4. bash scripts/check-frontend-file-size.sh（format 之后、pnpm test 之前；format 会改行数）
 #   4b. node scripts/check-test-case-deletions.mjs（拦截既有测试文件批量净删/覆写）
@@ -40,13 +40,23 @@ from_ref=""
 usage() {
   cat <<'USAGE'
 用法:
-  check-frontend-gates.sh                 跑 format / status / lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test / 改动分支覆盖率汇总（按变更文件自动触发 browser / build）
+  check-frontend-gates.sh                 跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test / 改动分支覆盖率汇总（按变更文件自动触发 browser / build）
   check-frontend-gates.sh --static-only   仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser/--skip-browser 同用）
   check-frontend-gates.sh --with-browser  追加 pnpm test:browser（真实浏览器测量；改动 *.browser.test.tsx 或 src/test/{chrome-measurement,browser-stylesheets}.ts 时自动开启）
   check-frontend-gates.sh --skip-browser  跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
   check-frontend-gates.sh --with-build    追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
   check-frontend-gates.sh --from <ref>    文件大小、测试删减、自动触发、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用）
 USAGE
+}
+
+is_full_format_trigger() {
+  local path="$1"
+  [[ "${path}" =~ ^(package\.json|pnpm-lock\.yaml|prettier\.config\.mjs|eslint\.config\.js|eslint-rules/|vite\.config\.ts|vitest\.config\.ts|vitest\.browser\.config\.ts|tsconfig(\.node)?\.json|index\.html|\.vscode/extensions\.json|src-tauri/capabilities/.*\.json)$ ]]
+}
+
+is_full_lint_trigger() {
+  local path="$1"
+  [[ "${path}" =~ ^(eslint\.config\.js|eslint-rules/|vite\.config\.ts|vitest\.config\.ts|vitest\.browser\.config\.ts|tsconfig(\.node)?\.json|package\.json|pnpm-lock\.yaml)$ ]]
 }
 
 list_changed_paths() {
@@ -93,17 +103,61 @@ step() {
   printf '\n==> %s\n' "$*"
 }
 
-step "第 1 项：pnpm format"
-pnpm format
+changed_paths="$(list_changed_paths)"
+run_full_format=0
+run_full_lint=0
+prettier_targets=()
+eslint_targets=()
+
+if [[ -z "${changed_paths}" ]]; then
+  run_full_format=1
+  run_full_lint=1
+else
+  while IFS= read -r changed_path; do
+    [[ -n "${changed_path}" ]] || continue
+    if is_full_format_trigger "${changed_path}"; then
+      run_full_format=1
+    fi
+    if is_full_lint_trigger "${changed_path}"; then
+      run_full_lint=1
+    fi
+    if [[ -f "${changed_path}" && "${changed_path}" =~ ^src/.*\.(ts|tsx|css)$ ]]; then
+      prettier_targets+=("${changed_path}")
+    fi
+    if [[ -f "${changed_path}" && "${changed_path}" =~ ^src/.*\.(ts|tsx)$ ]]; then
+      eslint_targets+=("${changed_path}")
+    fi
+  done <<< "${changed_paths}"
+fi
+
+if (( run_full_format )); then
+  step "第 1 项：pnpm format（全仓）"
+  pnpm format
+elif (( ${#prettier_targets[@]} > 0 )); then
+  step "第 1 项：增量 prettier（${#prettier_targets[@]} 个改动文件）"
+  pnpm exec prettier --write --log-level warn "${prettier_targets[@]}"
+else
+  step "第 1 项：增量 prettier（无 src 前端源码或样式改动，跳过）"
+fi
 
 step "第 1 项复查：git status --short（带出的文件按 AGENTS.md §8 处理）"
 git status --short
 
-step "第 2 项：pnpm lint"
 lint_rc=0
 set +e
-pnpm lint
-lint_rc=$?
+if (( run_full_lint )); then
+  step "第 2 项：pnpm lint（全仓）"
+  pnpm lint
+  lint_rc=$?
+elif (( ${#eslint_targets[@]} > 0 )); then
+  step "第 2 项：增量 eslint（${#eslint_targets[@]} 个改动文件）与跨 feature 边界检查"
+  pnpm exec eslint "${eslint_targets[@]}" && node "${SCRIPT_DIR}/check-frontend-feature-boundaries.mjs"
+  lint_rc=$?
+else
+  step "第 2 项：跨 feature 边界检查（无 src TS/TSX 改动，跳过 eslint）"
+  node "${SCRIPT_DIR}/check-frontend-feature-boundaries.mjs"
+  lint_rc=$?
+fi
 set -e
 
 step "第 3 项：pnpm typecheck"
@@ -198,7 +252,6 @@ if (( static_only )); then
   exit 0
 fi
 
-changed_paths="$(list_changed_paths)"
 if (( !with_browser && !skip_browser )) && printf '%s\n' "${changed_paths}" | grep -Eq '(\.browser\.test\.tsx$|^src/test/(chrome-measurement|browser-stylesheets)\.ts$)'; then
   with_browser=1
   step "检测到浏览器测试或测量基础设施变更，自动追加 pnpm test:browser"

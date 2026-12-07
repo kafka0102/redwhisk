@@ -196,6 +196,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
               issuesDrill={workbench.issuesDrill}
               requestedIssue={workbench.requestedIssue}
               issueCreateRequest={workbench.issueCreateRequest}
+              issuesReturnSignal={workbench.issuesReturnSignal}
               prsOpenDetail={workbench.prsOpenDetail}
               workspaceTab={workbench.workspaceTab}
               onAnchorProject={workbench.handleAnchorProject}
@@ -209,7 +210,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
               onPrOpenDetailConsumed={workbench.clearPrOpenDetail}
               onOpenIssueInProject={workbench.openIssueInProject}
               onCreateIssueInProject={workbench.openCreateIssueInProject}
-              onExitIssuesDrill={workbench.clearIssueNavigationState}
+              onExitIssuesDrill={workbench.exitIssuesDrill}
               onOpenProjectSettingsLabels={() => {
                 workbench.openSettingsSection("labels");
               }}

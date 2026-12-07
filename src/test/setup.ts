@@ -2,6 +2,15 @@ import { cleanup } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, vi } from "vitest";
 
+// 限制 jsdom 失败时的默认 DOM dump 长度，避免代理/CI 输出被截断；调试时可用环境变量覆盖。
+if (
+  typeof process !== "undefined" &&
+  process.env &&
+  !process.env.DEBUG_PRINT_LIMIT
+) {
+  process.env.DEBUG_PRINT_LIMIT = "1500";
+}
+
 // 非 Tauri 环境默认 stub listen，避免 I18nProvider 等全局订阅在 jsdom 中产生
 // unhandled rejection；需要断言订阅行为的用例可在文件内覆盖 mock。
 vi.mock("@tauri-apps/api/event", () => ({

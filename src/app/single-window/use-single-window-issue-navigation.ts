@@ -9,6 +9,7 @@ import {
 
 import type { SingleWindowOpenIssueRequest } from "../../features/agents/single-window/single-window-sessions-pane";
 import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
+import { clearIssuePageStateCache } from "../../features/issues/issues-activity-cache";
 import type { ChangeRequestRef } from "../../features/issues/use-change-request-navigation";
 import type {
   SingleWindowPrimaryView,
@@ -55,18 +56,33 @@ export function useSingleWindowIssueNavigation({
     useState<SingleWindowIssueCreateRequest | null>(null);
   const [prsOpenDetail, setPrsOpenDetail] =
     useState<SingleWindowPrOpenRequest | null>(null);
+  const [issuesReturnSignal, setIssuesReturnSignal] = useState(0);
+  const issuesDrillRef = useRef<SingleWindowIssuesDrillState | null>(null);
   const createTokenRef = useRef(0);
+
+  const triggerIssuesReturnSignal = useCallback(() => {
+    setIssuesReturnSignal((current) => current + 1);
+  }, []);
 
   const clearPrOpenDetail = useCallback(() => {
     setPrsOpenDetail(null);
   }, []);
 
   const clearIssueNavigationState = useCallback(() => {
+    issuesDrillRef.current = null;
     setIssuesDrill(null);
     setIssueCreateRequest(null);
     setRequestedIssue(null);
     setPrsOpenDetail(null);
   }, []);
+
+  const exitIssuesDrill = useCallback(() => {
+    const drilledProjectId = issuesDrillRef.current?.projectId ?? null;
+    if (drilledProjectId !== null) {
+      clearIssuePageStateCache(drilledProjectId);
+    }
+    clearIssueNavigationState();
+  }, [clearIssueNavigationState]);
 
   const openChangeRequestInProject = useCallback(
     (projectId: number, ref: ChangeRequestRef) => {
@@ -84,13 +100,18 @@ export function useSingleWindowIssueNavigation({
     (projectId: number, request: IssueOpenRequest) => {
       const currentScope = projectScopeRef.current;
       if (currentScope === projectId) {
+        issuesDrillRef.current = null;
         setIssuesDrill(null);
       } else if (currentScope === "all") {
-        setIssuesDrill({ projectId });
+        const nextDrill = { projectId };
+        issuesDrillRef.current = nextDrill;
+        setIssuesDrill(nextDrill);
       } else {
         setProjectScope("all");
         projectScopeRef.current = "all";
-        setIssuesDrill({ projectId });
+        const nextDrill = { projectId };
+        issuesDrillRef.current = nextDrill;
+        setIssuesDrill(nextDrill);
       }
       setIssueCreateRequest(null);
       setRequestedIssue({ ...request });
@@ -103,7 +124,9 @@ export function useSingleWindowIssueNavigation({
     (projectId: number) => {
       createTokenRef.current += 1;
       setRequestedIssue(null);
-      setIssuesDrill({ projectId });
+      const nextDrill = { projectId };
+      issuesDrillRef.current = nextDrill;
+      setIssuesDrill(nextDrill);
       setIssueCreateRequest({ projectId, token: createTokenRef.current });
       setActiveView("issues");
     },
@@ -147,7 +170,10 @@ export function useSingleWindowIssueNavigation({
     issuesDrill,
     issueCreateRequest,
     prsOpenDetail,
+    issuesReturnSignal,
+    triggerIssuesReturnSignal,
     clearIssueNavigationState,
+    exitIssuesDrill,
     clearPrOpenDetail,
     openChangeRequestInProject,
     openIssueInProject,

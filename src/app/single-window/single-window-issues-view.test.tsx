@@ -11,15 +11,24 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { listAgentSessions } from "../../features/agents/agent-session-commands";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
+import {
+  listProjectChangeRequests,
+  syncProjectChangeRequests,
+} from "../../features/issues/change-request-commands";
 import { ISSUE_PAGE_SIZE } from "../../features/issues/issue-activity-types";
 import {
   getIssueWorktreeStatus,
   getProjectGitBranches,
   listIssues,
-  type IssueRecord,
 } from "../../features/issues/issue-commands";
-import { ISSUE_SYNC_CHANGED_EVENT } from "../../features/issues/issue-mirror-commands";
-import { resetIssuePageStateCacheForTests } from "../../features/issues/issues-activity-cache";
+import {
+  ISSUE_SYNC_CHANGED_EVENT,
+  type IssueBoardRecord,
+} from "../../features/issues/issue-mirror-commands";
+import {
+  issuePageStateCache,
+  resetIssuePageStateCacheForTests,
+} from "../../features/issues/issues-activity-cache";
 import {
   initializeLocalData,
   listProjects,
@@ -34,9 +43,12 @@ import { ensureProjectTerminals } from "../../features/terminals/project-termina
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
+import { makeIssueBoardRecord } from "../../test/issue-fixture";
+import { setRichTextEditorValue } from "../../test/rich-text-editor-helpers";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
   makeEmptyAgentProfileListResponse,
+  makeEmptyChangeRequestListResponse,
   makeEmptyEnsureProjectTerminalsResult,
   makeEmptyProjectLabelListResponse,
   makeEmptySavedAgentSkillListResponse,
@@ -44,6 +56,9 @@ import {
   makeSingleWindowProjectItem,
   makeStandaloneSession,
 } from "./single-window-test-fixtures";
+import { SingleWindowIssuesView } from "./single-window-issues-view";
+import { SingleWindowTransitionalViews } from "./single-window-transitional-views";
+import { toSingleWindowProjectSummary } from "./single-window-types";
 import { SingleWindowWorkbenchApp } from "./single-window-workbench-app";
 
 const tauriEventMocks = vi.hoisted(() => ({
@@ -147,34 +162,42 @@ vi.mock(
     },
   }),
 );
+vi.mock("../../features/issues/change-request-commands", () => ({
+  CHANGE_REQUEST_SYNC_CHANGED_EVENT: "change-request-sync-changed",
+  listProjectChangeRequests: vi.fn(),
+  syncProjectChangeRequests: vi.fn(),
+}));
+vi.mock("../../features/issues/change-request-panel", () => ({
+  ChangeRequestPanel: () => <div data-testid="mock-pr-panel" />,
+}));
+vi.mock("../../features/code/code-activity", () => ({
+  CodeActivity: ({ projectId }: { projectId: number }) => (
+    <div data-testid="mock-code-activity">Code:{projectId}</div>
+  ),
+}));
+vi.mock("../../features/changes/changes-activity", () => ({
+  ChangesActivity: ({ projectId }: { projectId: number }) => (
+    <div data-testid="mock-changes-activity">Changes:{projectId}</div>
+  ),
+}));
+vi.mock("../../features/terminals/project-terminals-activity", () => ({
+  ProjectTerminalsActivity: ({ projectId }: { projectId: number }) => (
+    <div data-testid="mock-terminals-activity">Terminals:{projectId}</div>
+  ),
+}));
 vi.mock("../../features/settings/unified-settings-activity", () => ({
-  UnifiedSettingsActivity: () => <div data-testid="mock-unified-settings" />,
+  UnifiedSettingsActivity: ({ activeSection }: { activeSection?: string }) => (
+    <div data-testid="mock-unified-settings" data-section={activeSection} />
+  ),
 }));
 
-function makeIssue(overrides: Partial<IssueRecord> = {}): IssueRecord {
-  return {
-    id: 101,
-    number: 42,
-    projectId: 1,
+function makeIssue(
+  overrides: Partial<IssueBoardRecord> = {},
+): IssueBoardRecord {
+  return makeIssueBoardRecord({
     title: "全局看板测试 Issue",
-    description: "",
-    attachments: [],
-    labels: [],
-    status: "backlog",
-    linkedSessionId: null,
-    linkedSessionStatus: null,
-    linkedSessionAttention: null,
-    linkedSessionLogPath: null,
-    linkedSessionLatestOutput: null,
-    linkedSessionAgentProfileId: null,
-    linkedSessionDisplayMode: null,
-    linkedSessionProviderSessionId: null,
-    linkedSessionAgentType: null,
-    createdAt: 1_700_000_000_000,
-    updatedAt: 1_700_000_000_000,
-    statusChangedAt: 1_700_000_000_000,
     ...overrides,
-  };
+  });
 }
 
 function renderWorkbench() {
@@ -260,6 +283,13 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     vi.mocked(ensureProjectTerminals).mockResolvedValue(
       makeEmptyEnsureProjectTerminalsResult(),
     );
+    vi.mocked(listProjectChangeRequests).mockResolvedValue(
+      makeEmptyChangeRequestListResponse(),
+    );
+    vi.mocked(syncProjectChangeRequests).mockResolvedValue({
+      outcome: "synced",
+      errorCode: null,
+    });
     vi.mocked(listIssues).mockImplementation(async (input) => {
       if (input.projectId === null) {
         return {
@@ -836,5 +866,707 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
         value: originalScrollIntoView,
       });
     }
+  });
+
+  it("All 态新建 Issue 填写内容切离再切回 Issues 仍保留下钻与新建草稿", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    await waitFor(() => {
+      expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "新建" }));
+    const listbox = await screen.findByRole("listbox", {
+      name: "选择新建 Issue 的项目",
+    });
+    await user.click(within(listbox).getByRole("option", { name: "Alpha" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    const titleInput = (await screen.findByLabelText(
+      "标题",
+    )) as HTMLInputElement;
+    await user.type(titleInput, "未提交草稿标题");
+    await setRichTextEditorValue("未提交草稿描述");
+    expect(titleInput).toHaveValue("未提交草稿标题");
+    expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
+
+    // 切离到 Session，再点回侧栏 Issues
+    await user.click(screen.getByText("Beta 会话"));
+    expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
+    expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
+
+    // 切离到 PRs，再点回侧栏 Issues
+    await user.click(within(nav).getByRole("button", { name: "PRs" }));
+    expect(await screen.findByTestId("mock-pr-panel")).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
+    expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
+
+    // 切离到 工作区，再点回侧栏 Issues
+    await user.click(within(nav).getByRole("button", { name: "工作区" }));
+    expect(await screen.findByTestId("mock-code-activity")).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
+    expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
+
+    // 切离到 设置，再点回侧栏 Issues
+    await user.click(within(nav).getByRole("button", { name: "设置" }));
+    expect(await screen.findByTestId("mock-unified-settings")).toHaveAttribute(
+      "data-section",
+      "general",
+    );
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
+    expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
+
+    // 新建页内点击「添加标签」进入标签设置，再点回侧栏 Issues
+    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    const labelListbox = await screen.findByRole("listbox");
+    await user.click(
+      within(labelListbox).getByRole("button", { name: "添加标签" }),
+    );
+    expect(await screen.findByTestId("mock-unified-settings")).toHaveAttribute(
+      "data-section",
+      "labels",
+    );
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
+    expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
+  });
+
+  it("All 态待办 Issue 编辑修改后切到 Session 与设置再回 Issues 仍保留编辑页与修改内容", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Alpha 待办任务" }),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    const titleInput = (await screen.findByLabelText(
+      "标题",
+    )) as HTMLInputElement;
+    expect(titleInput).toHaveValue("Alpha 待办任务");
+    await user.clear(titleInput);
+    await user.type(titleInput, "Alpha 已编辑标题");
+    await setRichTextEditorValue("Alpha 已编辑描述");
+
+    // 切到 Session 再回 Issues
+    await user.click(screen.getByText("Beta 会话"));
+    expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText("标题")).toHaveValue(
+      "Alpha 已编辑标题",
+    );
+    expect(screen.getByLabelText("描述")).toHaveTextContent("Alpha 已编辑描述");
+
+    // 切到设置再回 Issues
+    await user.click(within(nav).getByRole("button", { name: "设置" }));
+    expect(
+      await screen.findByTestId("mock-unified-settings"),
+    ).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText("标题")).toHaveValue(
+      "Alpha 已编辑标题",
+    );
+    expect(screen.getByLabelText("描述")).toHaveTextContent("Alpha 已编辑描述");
+  });
+
+  it("All 态运行中只读 Issue 详情、转编辑与退回下钻看板切离返回均保留对应现场", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Beta 运行中任务" }),
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+
+    // 1. 停留只读详情切到 Session 再回 Issues -> 保留只读详情
+    await user.click(screen.getByText("Beta 会话"));
+    expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /Beta 运行中任务/ }),
+    ).toBeInTheDocument();
+
+    // 2. 在只读详情点「编辑」修改内容后切到 Session 再回 Issues -> 保留编辑页与修改内容
+    await user.click(screen.getByRole("button", { name: "更多 issue 操作" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "编辑 Issue" }),
+    );
+    const titleInput = (await screen.findByLabelText(
+      "标题",
+    )) as HTMLInputElement;
+    await user.clear(titleInput);
+    await user.type(titleInput, "Beta 只读转编辑标题");
+    await setRichTextEditorValue("Beta 只读转编辑描述");
+
+    await user.click(screen.getByText("Beta 会话"));
+    expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText("标题")).toHaveValue(
+      "Beta 只读转编辑标题",
+    );
+    expect(screen.getByLabelText("描述")).toHaveTextContent(
+      "Beta 只读转编辑描述",
+    );
+
+    // 3. 在只读详情点页面内「返回」退到下钻单项目看板后切到 Session 再回 Issues -> 保留下钻单项目看板
+    // 先从转编辑页点「返回」回到只读详情，再在只读详情点「返回」退到下钻单项目看板
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "返回" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("region", { name: "Issues 看板" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByText("Beta 会话"));
+    expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    expect(
+      await screen.findByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("region", { name: "Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "全局 Issues 看板" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("All 态已在 Issues 时再点侧栏 Issues：新建与编辑有未保存改动时保持当前页", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    await waitFor(() => {
+      expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
+    });
+
+    // 新建页 dirty -> 再点侧栏 Issues 保持新建页
+    await user.click(screen.getByRole("button", { name: "新建" }));
+    const listbox = await screen.findByRole("listbox", {
+      name: "选择新建 Issue 的项目",
+    });
+    await user.click(within(listbox).getByRole("option", { name: "Alpha" }));
+    const createTitle = (await screen.findByLabelText(
+      "标题",
+    )) as HTMLInputElement;
+    await user.type(createTitle, "脏新建标题");
+
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(
+      screen.getByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("标题")).toHaveValue("脏新建标题");
+    expect(
+      screen.queryByRole("region", { name: "全局 Issues 看板" }),
+    ).not.toBeInTheDocument();
+
+    // 显式退出后验证编辑页 dirty -> 再点侧栏 Issues 保持编辑页
+    await user.click(screen.getByRole("button", { name: "← 全部 Issues" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Alpha 待办任务" }),
+    );
+    const editTitle = (await screen.findByLabelText(
+      "标题",
+    )) as HTMLInputElement;
+    await user.clear(editTitle);
+    await user.type(editTitle, "脏编辑标题");
+
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(
+      screen.getByRole("button", { name: "← 全部 Issues" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("标题")).toHaveValue("脏编辑标题");
+    expect(
+      screen.queryByRole("region", { name: "全局 Issues 看板" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("All 态已在 Issues 时再点侧栏 Issues：无改动新建、无改动编辑、只读详情与下钻看板均退出下钻并清理缓存", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    await waitFor(() => {
+      expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
+    });
+
+    // 1. 无改动新建页 -> 退出下钻并清理缓存
+    await user.click(screen.getByRole("button", { name: "新建" }));
+    const listbox = await screen.findByRole("listbox", {
+      name: "选择新建 Issue 的项目",
+    });
+    await user.click(within(listbox).getByRole("option", { name: "Alpha" }));
+    expect(await screen.findByLabelText("标题")).toHaveValue("");
+    expect(issuePageStateCache.has(1)).toBe(true);
+
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(issuePageStateCache.has(1)).toBe(false);
+
+    // 2. 无改动编辑页 -> 退出下钻并清理缓存
+    await user.click(
+      await screen.findByRole("button", { name: "Alpha 待办任务" }),
+    );
+    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
+    expect(issuePageStateCache.has(1)).toBe(true);
+
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(issuePageStateCache.has(1)).toBe(false);
+
+    // 3. 只读详情页 -> 退出下钻并清理缓存
+    await user.click(
+      await screen.findByRole("button", { name: "Beta 运行中任务" }),
+    );
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+    expect(issuePageStateCache.has(2)).toBe(true);
+
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(issuePageStateCache.has(2)).toBe(false);
+
+    // 4. 下钻单项目看板 -> 退出下钻并清理缓存
+    await user.click(
+      await screen.findByRole("button", { name: "Beta 运行中任务" }),
+    );
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(
+      await screen.findByRole("region", { name: "Issues 看板" }),
+    ).toBeInTheDocument();
+
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(issuePageStateCache.has(2)).toBe(false);
+  });
+
+  it("All 态新建与编辑有未保存改动时点击顶栏 ← 全部 Issues 退出下钻并清理项目缓存", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    await waitFor(() => {
+      expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
+    });
+
+    // 1. 新建页填写未保存内容后点击「← 全部 Issues」
+    await user.click(screen.getByRole("button", { name: "新建" }));
+    const listbox = await screen.findByRole("listbox", {
+      name: "选择新建 Issue 的项目",
+    });
+    await user.click(within(listbox).getByRole("option", { name: "Alpha" }));
+    const createTitle = (await screen.findByLabelText(
+      "标题",
+    )) as HTMLInputElement;
+    await user.type(createTitle, "显式退出应清空的新建标题");
+    await setRichTextEditorValue("显式退出应清空的新建描述");
+
+    await user.click(screen.getByRole("button", { name: "← 全部 Issues" }));
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(issuePageStateCache.has(1)).toBe(false);
+
+    // 切 projectScope 到 Alpha 显示干净看板而非复活草稿
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "Alpha" }));
+    expect(
+      await screen.findByRole("region", { name: "Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(document.querySelector('input[name="title"]')).toBeNull();
+
+    // 切回 All 再从全局看板「新建」选 Alpha 得到空表单
+    await user.click(
+      screen.getByRole("button", { name: /^Alpha \(切换项目范围\)$/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "所有项目" }));
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "新建" }));
+    const nextListbox = await screen.findByRole("listbox", {
+      name: "选择新建 Issue 的项目",
+    });
+    await user.click(
+      within(nextListbox).getByRole("option", { name: "Alpha" }),
+    );
+    expect(await screen.findByLabelText("标题")).toHaveValue("");
+    expect(screen.getByLabelText("描述")).toHaveTextContent("");
+
+    // 2. 编辑页有未保存改动后点击「← 全部 Issues」同样清理缓存
+    await user.click(screen.getByRole("button", { name: "← 全部 Issues" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Alpha 待办任务" }),
+    );
+    const editTitle = (await screen.findByLabelText(
+      "标题",
+    )) as HTMLInputElement;
+    await user.clear(editTitle);
+    await user.type(editTitle, "显式退出应清空的编辑标题");
+
+    await user.click(screen.getByRole("button", { name: "← 全部 Issues" }));
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(issuePageStateCache.has(1)).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "Alpha" }));
+    expect(
+      await screen.findByRole("region", { name: "Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(document.querySelector('input[name="title"]')).toBeNull();
+  });
+
+  it("单项目范围新建与编辑切离再回保留草稿；已在 Issues 再点侧栏 Issues 按 dirty 保持、clean/只读退回项目看板", async () => {
+    vi.mocked(listAgentSessions).mockResolvedValue({
+      sessions: [
+        makeStandaloneSession({
+          sessionId: 501,
+          projectId: 1,
+          projectName: "Alpha",
+          title: "Alpha 会话",
+        }),
+        makeStandaloneSession({
+          sessionId: 500,
+          projectId: 2,
+          projectName: "Beta",
+          title: "Beta 会话",
+        }),
+      ],
+    });
+    vi.mocked(getProjectIssueSourceSettings).mockResolvedValue({
+      ...DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
+      issueSourceMode: "local",
+    });
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    // 切换单项目 Alpha (projectId=1)
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "Alpha" }));
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(
+      await screen.findByRole("region", { name: "Issues 看板" }),
+    ).toBeInTheDocument();
+
+    // 1. 单项目新建填写内容 -> 切到 Session / 工作区 / 设置再回 Issues 保留草稿
+    await user.click(await screen.findByRole("button", { name: "新建 Issue" }));
+    const createTitle = (await screen.findByLabelText(
+      "标题",
+    )) as HTMLInputElement;
+    await user.type(createTitle, "单项目新建标题");
+    await setRichTextEditorValue("单项目新建描述");
+
+    await user.click(screen.getByText("Alpha 会话"));
+    expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(await screen.findByLabelText("标题")).toHaveValue("单项目新建标题");
+    expect(screen.getByLabelText("描述")).toHaveTextContent("单项目新建描述");
+
+    await user.click(within(nav).getByRole("button", { name: "工作区" }));
+    expect(await screen.findByTestId("mock-code-activity")).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(await screen.findByLabelText("标题")).toHaveValue("单项目新建标题");
+    expect(screen.getByLabelText("描述")).toHaveTextContent("单项目新建描述");
+
+    await user.click(within(nav).getByRole("button", { name: "设置" }));
+    expect(
+      await screen.findByTestId("mock-unified-settings"),
+    ).toBeInTheDocument();
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(await screen.findByLabelText("标题")).toHaveValue("单项目新建标题");
+    expect(screen.getByLabelText("描述")).toHaveTextContent("单项目新建描述");
+
+    // 单项目已在 Issues 时再点侧栏 Issues（dirty 新建）-> 保持当前页
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(screen.getByLabelText("标题")).toHaveValue("单项目新建标题");
+    expect(
+      screen.queryByRole("region", { name: "Issues 看板" }),
+    ).not.toBeInTheDocument();
+
+    // 退回 Alpha 看板，进入编辑并修改 -> 切走再回保留，dirty 再点侧栏 Issues 保持
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Alpha 待办任务" }),
+    );
+    const editTitle = (await screen.findByLabelText(
+      "标题",
+    )) as HTMLInputElement;
+    await user.clear(editTitle);
+    await user.type(editTitle, "单项目编辑草稿");
+
+    await user.click(within(nav).getByRole("button", { name: "设置" }));
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(await screen.findByLabelText("标题")).toHaveValue("单项目编辑草稿");
+
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(screen.getByLabelText("标题")).toHaveValue("单项目编辑草稿");
+
+    // 退回 Alpha 看板，打开无改动编辑 -> 再点侧栏 Issues 退回 Alpha 看板
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Alpha 待办任务" }),
+    );
+    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(
+      await screen.findByRole("region", { name: "Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "← 全部 Issues" }),
+    ).not.toBeInTheDocument();
+
+    // 切换到单项目 Beta (projectId=2) 打开只读详情 -> 再点侧栏 Issues 退回 Beta 看板
+    await user.click(
+      screen.getByRole("button", { name: /^Alpha \(切换项目范围\)$/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "Beta" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Beta 运行中任务" }),
+    );
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    expect(
+      await screen.findByRole("region", { name: "Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "← 全部 Issues" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("独立渲染 SingleWindowTransitionalViews 与 SingleWindowIssuesView 省略 issuesReturnSignal 默认为 0 且不误触发返回", async () => {
+    const projects = [
+      toSingleWindowProjectSummary(makeSingleWindowProjectItem(1, "Alpha")),
+      toSingleWindowProjectSummary(makeSingleWindowProjectItem(2, "Beta")),
+    ];
+
+    // 1. 独立渲染 SingleWindowTransitionalViews 省略 issuesReturnSignal
+    const onExitTransitional = vi.fn();
+    const transitionalProps = {
+      activeView: "issues" as const,
+      projects,
+      projectScope: "all" as const,
+      anchoredProject: projects[0],
+      issuesDrill: { projectId: 1 },
+      requestedIssue: { issueId: 101, source: "issues" as const },
+      issueCreateRequest: null,
+      prsOpenDetail: null,
+      workspaceTab: "code" as const,
+      onAnchorProject: vi.fn(),
+      onRequestAddProject: vi.fn(),
+      onOpenAgentSession: vi.fn(),
+      onOpenChangeRequest: vi.fn(),
+      onPrOpenDetailConsumed: vi.fn(),
+      onOpenIssueInProject: vi.fn(),
+      onCreateIssueInProject: vi.fn(),
+      onExitIssuesDrill: onExitTransitional,
+      onOpenProjectSettingsLabels: vi.fn(),
+      onOpenProjectSettings: vi.fn(),
+      onWorkspaceTabChange: vi.fn(),
+    };
+
+    const transitionalRender = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowTransitionalViews {...transitionalProps} />
+      </I18nProvider>,
+    );
+    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
+    expect(onExitTransitional).not.toHaveBeenCalled();
+
+    // 从省略态推进到 1，证明默认值为 0（若默认值被改为 1 则 1 -> 1 不会触发退出）
+    transitionalRender.rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowTransitionalViews
+          {...transitionalProps}
+          issuesReturnSignal={1}
+        />
+      </I18nProvider>,
+    );
+    await waitFor(() => {
+      expect(onExitTransitional).toHaveBeenCalledTimes(1);
+    });
+    transitionalRender.unmount();
+
+    // 2. 独立渲染 SingleWindowIssuesView 单项目分支省略 issuesReturnSignal（不传 onReturnSignalExit）
+    resetIssuePageStateCacheForTests();
+    const onExitSingleProject = vi.fn();
+    const singleProjectViewProps = {
+      projects,
+      projectScope: 1 as const,
+      issuesDrill: null,
+      requestedIssue: { issueId: 101, source: "issues" as const },
+      issueCreateRequest: null,
+      onAnchorProject: vi.fn(),
+      onRequestAddProject: vi.fn(),
+      onOpenAgentSession: vi.fn(),
+      onOpenIssueInProject: vi.fn(),
+      onCreateIssueInProject: vi.fn(),
+      onExitIssuesDrill: onExitSingleProject,
+      onOpenProjectSettingsLabels: vi.fn(),
+      onOpenProjectSettings: vi.fn(),
+    };
+    const singleProjectRender = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowIssuesView {...singleProjectViewProps} />
+      </I18nProvider>,
+    );
+    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
+    expect(onExitSingleProject).not.toHaveBeenCalled();
+
+    singleProjectRender.rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowIssuesView
+          {...singleProjectViewProps}
+          issuesReturnSignal={1}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      await screen.findByRole("region", { name: "Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(onExitSingleProject).not.toHaveBeenCalled();
+    singleProjectRender.unmount();
+
+    // 3. 独立渲染 SingleWindowIssuesView All 下钻分支省略 issuesReturnSignal
+    resetIssuePageStateCacheForTests();
+    const onExitAllDrill = vi.fn();
+    const drillViewProps = {
+      ...singleProjectViewProps,
+      projectScope: "all" as const,
+      issuesDrill: { projectId: 1 },
+      onExitIssuesDrill: onExitAllDrill,
+    };
+    const drillRender = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowIssuesView {...drillViewProps} />
+      </I18nProvider>,
+    );
+    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
+    expect(onExitAllDrill).not.toHaveBeenCalled();
+
+    drillRender.rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowIssuesView {...drillViewProps} issuesReturnSignal={1} />
+      </I18nProvider>,
+    );
+    await waitFor(() => {
+      expect(onExitAllDrill).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -21,6 +21,7 @@ export interface SingleWindowIssuesViewProps {
   issuesDrill: SingleWindowIssuesDrillState | null;
   requestedIssue: IssueOpenRequest | null;
   issueCreateRequest: SingleWindowIssueCreateRequest | null;
+  issuesReturnSignal?: number;
   onAnchorProject: (projectId: number) => void;
   onRequestAddProject: () => void;
   onOpenAgentSession: (sessionId: number, projectId: number) => void;
@@ -39,6 +40,7 @@ export function SingleWindowIssuesView({
   issuesDrill,
   requestedIssue,
   issueCreateRequest,
+  issuesReturnSignal = 0,
   onAnchorProject,
   onRequestAddProject,
   onOpenAgentSession,
@@ -75,6 +77,7 @@ export function SingleWindowIssuesView({
             ? issueCreateRequest.token
             : null
         }
+        issuesReturnSignal={issuesReturnSignal}
         worktreeSetupCommand={scopedProject?.worktreeSetupCommand ?? ""}
         onOpenAgentsActivity={(sessionId) =>
           onOpenAgentSession(sessionId, projectScope)
@@ -137,6 +140,8 @@ export function SingleWindowIssuesView({
               ? issueCreateRequest.token
               : null
           }
+          issuesReturnSignal={issuesReturnSignal}
+          onReturnSignalExit={onExitIssuesDrill}
           worktreeSetupCommand={drillProject.worktreeSetupCommand}
           onOpenAgentsActivity={(sessionId) =>
             onOpenAgentSession(sessionId, drillProject.id)

@@ -13,6 +13,7 @@ export default defineConfig({
   test: {
     css: true,
     environment: "jsdom",
+    reporters: [!process.stdout.isTTY || process.env.CI ? "dot" : "default"],
     setupFiles: "./src/test/setup.ts",
     // 全量 280+ jsdom 测试文件满核并发时，多步 userEvent 回归用例易触及默认 5000ms 超时阈值。
     testTimeout: 15_000,

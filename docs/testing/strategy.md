@@ -38,7 +38,7 @@
 - event 测试覆盖乱序/重复、`epoch` 变化或 provider 不支持语义的安全降级。
 - migration 测试不能只验证空库；涉及变更/回填时必须验证历史数据。
 - 暂存 `src-tauri/migrations/*.sql` 或 migration 注册文件时，pre-commit 自动运行 `bash scripts/check-migration-schema.sh --cached`，执行 project、issue、agent session、settings 与 local-data 的 schema integration tests。该检查防止新增列后旧 schema 列清单继续漂移。
-- 前端跨 feature 测试文件同样受 [check-frontend-feature-boundaries.mjs](../../scripts/check-frontend-feature-boundaries.mjs) 静态 `import` / `export` / `import()` 棘轮约束，mock 存量跨 feature 模块须使用 `vi.hoisted()` + `vi.mock("<path>")`（禁止新增静态导入）；构造 `AgentSessionListItem` 测试数据时统一复用 [agent-session-fixture.ts](../../src/test/agent-session-fixture.ts) 的 `makeAgentSession(overrides)`，不要在测试内手写完整对象字面量。
+- 前端跨 feature 测试文件同样受 [check-frontend-feature-boundaries.mjs](../../scripts/check-frontend-feature-boundaries.mjs) 静态 `import` / `export` / `import()` 棘轮约束，mock 存量跨 feature 模块须使用 `vi.hoisted()` + `vi.mock("<path>")`（禁止新增静态导入）；构造 `AgentSessionListItem` 测试数据时统一复用 [agent-session-fixture.ts](../../src/test/agent-session-fixture.ts) 的 `makeAgentSession(overrides)`，构造 `IssueBoardRecord` 测试数据时优先复用 [issue-fixture.ts](../../src/test/issue-fixture.ts) 的 `makeIssueBoardRecord(overrides)`（默认含 `source: "local"`，避免 `toBoardRecord` 将缺失 `source` 置空导致待办卡静默进只读详情），jsdom 驱动 `RichTextEditor` / `IssueDescriptionEditor`（Quill）输入统一复用 [rich-text-editor-helpers.ts](../../src/test/rich-text-editor-helpers.ts) 的 `setRichTextEditorValue`。
 - **真实浏览器 CSS 测量（`*.browser.test.tsx`）**：手写静态 HTML 夹具中，凡对应 JSX 紧邻渲染的内联元素须无缝拼接（去掉标签间换行与缩进空白），避免空白文本节点掩盖 CSS `gap` 规则；锁定扩展占满类样式（如 `flex: 1 1 auto`）须配短内容夹具，锁定单行省略/防溢出须配超长内容夹具；断言 flex item 的 `display: inline-flex` 时按 CSS Flexbox 规范块化后的计算值 `"flex"` 断言（删掉声明回落 `"block"`）。
 
 ## 正式构建与测试构建
@@ -54,7 +54,7 @@ Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/
 
 ## 完成前
 
-按 [AGENTS.md](../../AGENTS.md) 的门禁执行。依赖变更或切换含依赖 diff 的提交后先 `pnpm install`。运行 `pnpm format`、lint、typecheck、test、（按需）build 后都要复查 `git status --short`；文档改动至少核对内部相对链接、索引和引用。测试命令可能改写快照或生成文件时，同样复查工作区。注意：`vi.mock` 通过不代表真实依赖已安装，`typecheck`/`build` 仍会检查模块解析。Rust 改动还要通过 `scripts/check-rust-gates.sh`，不能只跑 `cargo test`。实现与调试期同仓 `cargo` 命令串行执行以避免 target 目录锁争用；前端改动先跑 `bash scripts/check-frontend-gates.sh --static-only` 与聚焦单测（含新增单个 `*.browser.test.tsx`），全部通过后再运行完整 `bash scripts/check-frontend-gates.sh` 一次收口。
+按 [AGENTS.md](../../AGENTS.md) 的门禁执行。依赖变更或切换含依赖 diff 的提交后先 `pnpm install`。运行 `pnpm format`、lint、typecheck、test、（按需）build 后都要复查 `git status --short`；文档改动至少核对内部相对链接、索引和引用。测试命令可能改写快照或生成文件时，同样复查工作区。注意：`vi.mock` 通过不代表真实依赖已安装，`typecheck`/`build` 仍会检查模块解析。Rust 改动还要通过 `scripts/check-rust-gates.sh`，不能只跑 `cargo test`。实现与调试期同仓 `cargo` 命令串行执行以避免 target 目录锁争用；前端改动先跑 `pnpm typecheck` 与聚焦单测（含新增单个 `*.browser.test.tsx`）或 `bash scripts/check-frontend-gates.sh --static-only`，全部通过后再运行完整 `bash scripts/check-frontend-gates.sh` 一次收口。
 
 ## 基线复现：区分「既有失败」与「本次引入」
 
@@ -65,7 +65,7 @@ base=<基线提交 sha，如本次改动开始前的 HEAD>
 tmp="$(mktemp -d)"
 git worktree add --detach "$tmp/base" "$base"
 ln -s "$PWD/node_modules" "$tmp/base/node_modules"   # 复用当前依赖，不重新安装
-cd "$tmp/base" && pnpm vitest run <失败的文件> -t "<用例名>"
+cd "$tmp/base" && CI=true pnpm vitest run --reporter=dot --bail=1 <失败的文件> -t "<用例名>"
 
 cd - && git worktree remove --force "$tmp/base" && rmdir "$tmp"   # 清理用 worktree remove，不要 rm -rf
 ```

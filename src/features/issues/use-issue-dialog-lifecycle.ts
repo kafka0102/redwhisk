@@ -27,7 +27,10 @@ import {
 } from "./issue-form/issue-description-serializer";
 import { CompletionCancelledError } from "./use-issue-completion-flow";
 import type { RunDialogIssue } from "./use-issue-run-dialog";
-import { issuePageStateCache } from "./issues-activity-cache";
+import {
+  clearIssuePageStateCache,
+  issuePageStateCache,
+} from "./issues-activity-cache";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import type { useI18n } from "../../shared/i18n/i18n";
 import type { IssueOpenRequest } from "./issue-open-request";
@@ -234,6 +237,13 @@ export function useIssueDialogLifecycle({
     closeDialog();
   }
 
+  function exitDialogToRoot(onExit: () => void): void {
+    hostAttachmentSession().cancel();
+    publishHostAttachmentSource("local", null);
+    clearIssuePageStateCache(projectId);
+    onExit();
+  }
+
   function handleFormChange(updater: SetStateAction<IssueFormState>) {
     setForm((prev) => {
       const next = typeof updater === "function" ? updater(prev) : updater;
@@ -332,6 +342,7 @@ export function useIssueDialogLifecycle({
     openIssueDialog,
     editSelectedIssue,
     closeDialog,
+    exitDialogToRoot,
     handleCancelEditable,
     handleBackFromReadOnlyIssue,
     restoreDialogTriggerFocus,
