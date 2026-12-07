@@ -15,10 +15,12 @@ import {
   SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH,
   SINGLE_WINDOW_SIDEBAR_MAX_WIDTH,
 } from "./single-window-types";
+import { SingleWindowProjectIcon } from "./single-window-project-icon";
 import {
   SingleWindowSidebar,
   type SingleWindowSidebarProps,
 } from "./single-window-sidebar";
+import { SingleWindowSidebarSessionRow } from "./single-window-sidebar-session-row";
 
 function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   return {
@@ -326,7 +328,7 @@ describe("SingleWindowSidebar", () => {
     expect(reviewTab.textContent?.trim()).toBe("100+");
   });
 
-  it("All 态行内显示项目名且无项目圆点、Agent 文本或底行时间，单项目态隐藏项目名，Draft 态不激活任何行", async () => {
+  it("All 态与单项目态行内均显示项目名且无项目圆点或 Agent 文本，Draft 态不激活任何行", async () => {
     const user = userEvent.setup();
     const { props, rerender } = renderSidebar({
       projectScope: "all",
@@ -339,8 +341,14 @@ describe("SingleWindowSidebar", () => {
     });
     expect(sessionRowBtn).toHaveAttribute("aria-pressed", "true");
     expect(
-      within(sessionRowBtn).getByTestId("session-project-chip"),
+      within(sessionRowBtn).getByTestId("session-project-name"),
     ).toHaveTextContent("redwhisk");
+    expect(
+      within(sessionRowBtn).getByTestId("session-project-monogram"),
+    ).toHaveTextContent("RK");
+    expect(
+      within(sessionRowBtn).queryByTestId("session-project-chip"),
+    ).toBeNull();
     expect(sessionRowBtn.querySelector(".sw-project-dot")).toBeNull();
     expect(sessionRowBtn.querySelector(".sw-session-agent")).toBeNull();
 
@@ -365,6 +373,9 @@ describe("SingleWindowSidebar", () => {
       name: /修复单窗口布局/,
     });
     expect(singleProjectRow).toHaveAttribute("aria-pressed", "false");
+    expect(
+      within(singleProjectRow).getByTestId("session-project-name"),
+    ).toHaveTextContent("redwhisk");
     expect(
       within(singleProjectRow).queryByTestId("session-project-chip"),
     ).toBeNull();
@@ -520,7 +531,7 @@ describe("SingleWindowSidebar", () => {
     );
   });
 
-  it("Session 卡片三行布局：第 1 行转圈与最右中文相对时间、第 2 行四态状态点与过滤后输出、第 3 行 Agent 图标与单项目分支/Issue 回落", () => {
+  it("Session 卡片三行布局：第 1 行项目图标与最右中文相对时间、第 2 行槽位内四态状态点与加粗标题、第 3 行 Agent 图标与分支/Issue", () => {
     const now = Date.now();
     const sessions = [
       makeAgentSession({
@@ -608,24 +619,38 @@ describe("SingleWindowSidebar", () => {
       statusTab: "running",
     });
 
-    // 1) 运行中卡片（issueNumber=42 + worktree branch）
+    // 1) 运行中卡片（issueNumber=42 + worktree branch，无转圈也无 latestOutput）
     const runningBtn = screen.getByRole("button", { name: /运行中任务/ });
-    const rowTop1 = runningBtn.querySelector(".sw-session-row-top")!;
-    expect(rowTop1.querySelector(".sw-session-running-spinner")).not.toBeNull();
-    expect(rowTop1.querySelector(".sw-session-title")).toHaveTextContent(
-      "运行中任务",
-    );
-    expect(rowTop1.querySelector(".sw-session-time")).toHaveTextContent(
+    expect(runningBtn.querySelector(".sw-session-row-top")).toBeNull();
+    expect(runningBtn.querySelector(".sw-session-running-spinner")).toBeNull();
+    expect(runningBtn.querySelector(".sw-session-row-output")).toBeNull();
+    expect(runningBtn.querySelector(".sw-session-latest-output")).toBeNull();
+    expect(runningBtn).not.toHaveTextContent("已完成核心重构");
+
+    const rowProject1 = runningBtn.querySelector(".sw-session-row-project")!;
+    expect(rowProject1).not.toBeNull();
+    expect(
+      within(rowProject1 as HTMLElement).getByTestId(
+        "session-project-monogram",
+      ),
+    ).toHaveTextContent("RK");
+    expect(
+      rowProject1.querySelector(".sw-session-project-name"),
+    ).toHaveTextContent("redwhisk");
+    expect(rowProject1.querySelector(".sw-session-time")).toHaveTextContent(
       "4 分钟前",
     );
 
-    const rowOutput1 = runningBtn.querySelector(".sw-session-row-output")!;
-    const dot1 = rowOutput1.querySelector(".sw-session-status-dot--running");
+    const rowTitle1 = runningBtn.querySelector(".sw-session-row-title")!;
+    expect(rowTitle1).not.toBeNull();
+    const dotSlot1 = rowTitle1.querySelector(".sw-session-dot-slot")!;
+    expect(dotSlot1).not.toBeNull();
+    const dot1 = dotSlot1.querySelector(".sw-session-status-dot--running");
     expect(dot1).not.toBeNull();
     expect(dot1).toHaveAttribute("aria-label", "会话状态：运行中");
-    expect(
-      rowOutput1.querySelector(".sw-session-latest-output"),
-    ).toHaveTextContent("已完成核心重构");
+    expect(rowTitle1.querySelector(".sw-session-title")).toHaveTextContent(
+      "运行中任务",
+    );
 
     const rowMeta1 = runningBtn.querySelector(".sw-session-meta")!;
     expect(
@@ -641,19 +666,21 @@ describe("SingleWindowSidebar", () => {
 
     // 2) attention 卡片（无 issueNumber 仅有 originBranch，非运行中无转圈）
     const attentionBtn = screen.getByRole("button", { name: /等待确认任务/ });
-    const rowTop2 = attentionBtn.querySelector(".sw-session-row-top")!;
-    expect(rowTop2.querySelector(".sw-session-running-spinner")).toBeNull();
-    expect(rowTop2.querySelector(".sw-session-time")).toHaveTextContent(
+    expect(
+      attentionBtn.querySelector(".sw-session-running-spinner"),
+    ).toBeNull();
+    expect(attentionBtn).not.toHaveTextContent("等待用户审批");
+    const rowProject2 = attentionBtn.querySelector(".sw-session-row-project")!;
+    expect(rowProject2.querySelector(".sw-session-time")).toHaveTextContent(
       "2 小时前",
     );
 
-    const rowOutput2 = attentionBtn.querySelector(".sw-session-row-output")!;
-    const dot2 = rowOutput2.querySelector(".sw-session-status-dot--attention");
+    const rowTitle2 = attentionBtn.querySelector(".sw-session-row-title")!;
+    const dot2 = rowTitle2.querySelector(
+      ".sw-session-dot-slot .sw-session-status-dot--attention",
+    );
     expect(dot2).not.toBeNull();
     expect(dot2).toHaveAttribute("aria-label", "会话状态：输出完成");
-    expect(
-      rowOutput2.querySelector(".sw-session-latest-output"),
-    ).toHaveTextContent("等待用户审批");
 
     const rowMeta2 = attentionBtn.querySelector(".sw-session-meta")!;
     expect(within(attentionBtn).queryByText("Grok")).toBeNull();
@@ -668,10 +695,10 @@ describe("SingleWindowSidebar", () => {
     );
     const reviewBtn = screen.getByRole("button", { name: /Review 任务/ });
     expect(
-      reviewBtn.querySelector(".sw-session-row-top .sw-session-time"),
+      reviewBtn.querySelector(".sw-session-row-project .sw-session-time"),
     ).toHaveTextContent("5 天前");
     const dot3 = reviewBtn.querySelector(
-      ".sw-session-row-output .sw-session-status-dot--review",
+      ".sw-session-row-title .sw-session-dot-slot .sw-session-status-dot--review",
     );
     expect(dot3).not.toBeNull();
     expect(dot3).toHaveAttribute("aria-label", "会话状态：待验收");
@@ -705,10 +732,10 @@ describe("SingleWindowSidebar", () => {
     );
     const doneBtn = screen.getByRole("button", { name: /纯独立已完成/ });
     expect(
-      doneBtn.querySelector(".sw-session-row-top .sw-session-time"),
+      doneBtn.querySelector(".sw-session-row-project .sw-session-time"),
     ).toHaveTextContent("2 个月前");
     const dot4 = doneBtn.querySelector(
-      ".sw-session-row-output .sw-session-status-dot--done",
+      ".sw-session-row-title .sw-session-dot-slot .sw-session-status-dot--done",
     );
     expect(dot4).not.toBeNull();
     expect(dot4).toHaveAttribute("aria-label", "会话状态：已完成");
@@ -1122,12 +1149,259 @@ describe("SingleWindowSidebar", () => {
       name: /Redwhisk Session Status Display Bug/,
     });
     expect(card.querySelector(".sw-session-running-spinner")).toBeNull();
+    expect(card.querySelector(".sw-session-row-output")).toBeNull();
     expect(card.querySelector(".sw-session-status-dot--running")).toBeNull();
 
     const inProgressDot = card.querySelector(
-      ".sw-session-status-dot--in-progress",
+      ".sw-session-row-title .sw-session-dot-slot .sw-session-status-dot--in-progress",
     );
     expect(inProgressDot).not.toBeNull();
     expect(inProgressDot).toHaveAttribute("aria-label", "会话状态：进行中");
+  });
+
+  it("SingleWindowProjectIcon 省略 iconDataUri 默认渲染 Monogram，传入后渲染 img，图片加载失败回退并在新 URI 恢复", () => {
+    const { rerender } = render(
+      <SingleWindowProjectIcon projectName="super-poet" />,
+    );
+
+    const monogram = screen.getByTestId("session-project-monogram");
+    expect(monogram).toHaveTextContent("SP");
+    expect(monogram).toHaveAttribute("aria-hidden", "true");
+    expect(monogram).not.toHaveClass(
+      "sw-session-project-monogram--single-glyph",
+    );
+    expect(screen.queryByTestId("session-project-icon")).toBeNull();
+
+    rerender(<SingleWindowProjectIcon projectName="电子书工坊" />);
+    const cjkMonogram = screen.getByTestId("session-project-monogram");
+    expect(cjkMonogram).toHaveTextContent("电");
+    expect(cjkMonogram).toHaveClass(
+      "sw-session-project-monogram--single-glyph",
+    );
+
+    const firstUri = "data:image/png;base64,FIRST";
+    rerender(
+      <SingleWindowProjectIcon
+        projectName="super-poet"
+        iconDataUri={firstUri}
+      />,
+    );
+
+    const iconWrapper = screen.getByTestId("session-project-icon");
+    const img = iconWrapper.querySelector("img.sw-session-project-icon__img");
+    expect(img).not.toBeNull();
+    expect(img).toHaveAttribute("alt", "");
+    expect(img).toHaveAttribute("aria-hidden", "true");
+    expect(img).toHaveAttribute("src", firstUri);
+    expect(screen.queryByTestId("session-project-monogram")).toBeNull();
+
+    // 触发 onError 后立即回退 Monogram
+    fireEvent.error(img as HTMLImageElement);
+    expect(screen.queryByTestId("session-project-icon")).toBeNull();
+    expect(screen.getByTestId("session-project-monogram")).toHaveTextContent(
+      "SP",
+    );
+
+    // 更换为新的有效 URI 后恢复渲染 <img>
+    const secondUri = "data:image/svg+xml;base64,SECOND";
+    rerender(
+      <SingleWindowProjectIcon
+        projectName="super-poet"
+        iconDataUri={secondUri}
+      />,
+    );
+    const recoveredIcon = screen.getByTestId("session-project-icon");
+    const recoveredImg = recoveredIcon.querySelector(
+      "img.sw-session-project-icon__img",
+    );
+    expect(recoveredImg).toHaveAttribute("src", secondUri);
+    expect(screen.queryByTestId("session-project-monogram")).toBeNull();
+  });
+
+  it("SingleWindowProjectIcon 图片加载失败后切回 null、空字符串或省略 iconDataUri 时仍回退 Monogram", () => {
+    const firstUri = "data:image/png;base64,FIRST";
+    const { rerender } = render(
+      <SingleWindowProjectIcon
+        projectName="super-poet"
+        iconDataUri={firstUri}
+      />,
+    );
+
+    const img = screen
+      .getByTestId("session-project-icon")
+      .querySelector("img.sw-session-project-icon__img");
+    expect(img).not.toBeNull();
+
+    // 先触发 error 使 failedUri === firstUri
+    fireEvent.error(img as HTMLImageElement);
+    expect(screen.queryByTestId("session-project-icon")).toBeNull();
+    expect(screen.getByTestId("session-project-monogram")).toHaveTextContent(
+      "SP",
+    );
+
+    // 切回 null：Boolean(iconDataUri) 为假而 failedUri !== iconDataUri 为真
+    rerender(
+      <SingleWindowProjectIcon projectName="super-poet" iconDataUri={null} />,
+    );
+    expect(screen.getByTestId("session-project-monogram")).toHaveTextContent(
+      "SP",
+    );
+    expect(screen.queryByTestId("session-project-icon")).toBeNull();
+
+    // 切为空字符串 ""：同样应由 Boolean(iconDataUri) 门控回退 Monogram
+    rerender(
+      <SingleWindowProjectIcon projectName="super-poet" iconDataUri="" />,
+    );
+    expect(screen.getByTestId("session-project-monogram")).toHaveTextContent(
+      "SP",
+    );
+    expect(screen.queryByTestId("session-project-icon")).toBeNull();
+
+    // 省略 iconDataUri（默认 null）：仍保持 Monogram
+    rerender(<SingleWindowProjectIcon projectName="super-poet" />);
+    expect(screen.getByTestId("session-project-monogram")).toHaveTextContent(
+      "SP",
+    );
+    expect(screen.queryByTestId("session-project-icon")).toBeNull();
+  });
+
+  it("SingleWindowSidebar 省略 projectIconsById 默认渲染 Monogram；传入后命中显示仓库图，且 All 与单项目均渲染第 3 行 Issue 与分支", () => {
+    const sessions = [
+      makeAgentSession({
+        sessionId: 401,
+        projectId: 1,
+        projectName: "redwhisk",
+        issueId: 42,
+        issueNumber: 42,
+        issueTitle: "带图标项目任务",
+        issueStatus: "running",
+        title: "带图标项目任务",
+        status: "running",
+        workspaceMode: "worktree",
+        workspaceBranch: "feat/icon-42",
+      }),
+      makeAgentSession({
+        sessionId: 402,
+        projectId: 2,
+        projectName: "acme-api",
+        issueId: null,
+        issueNumber: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "回退 Monogram 任务",
+        status: "running",
+        workspaceMode: "current_branch",
+        originBranch: "main",
+      }),
+    ];
+
+    // 省略 projectIconsById：默认全部回退渲染 Monogram
+    const { props, rerender } = renderSidebar({
+      allSessions: sessions,
+      projectScope: "all",
+      statusTab: "running",
+    });
+
+    const card1Default = screen.getByRole("button", { name: /带图标项目任务/ });
+    expect(
+      within(card1Default).getByTestId("session-project-monogram"),
+    ).toHaveTextContent("RK");
+    expect(
+      within(card1Default).queryByTestId("session-project-icon"),
+    ).toBeNull();
+    // All 态第 3 行同样保留 #issueNumber 与分支名
+    const meta1 = card1Default.querySelector(".sw-session-meta")!;
+    expect(meta1).toHaveTextContent("#42");
+    expect(meta1).toHaveTextContent("feat/icon-42");
+
+    // 传入 projectIconsById：projectId=1 显示仓库图标，projectId=2（值为 null）显示 Monogram
+    const iconUri = "data:image/png;base64,REDWHISK";
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          projectScope="all"
+          statusTab="running"
+          projectIconsById={{ 1: iconUri, 2: null }}
+        />
+      </I18nProvider>,
+    );
+
+    const card1WithIcon = screen.getByRole("button", {
+      name: /带图标项目任务/,
+    });
+    const icon1 = within(card1WithIcon).getByTestId("session-project-icon");
+    expect(icon1.querySelector("img")).toHaveAttribute("src", iconUri);
+    expect(
+      within(card1WithIcon).queryByTestId("session-project-monogram"),
+    ).toBeNull();
+
+    const card2Fallback = screen.getByRole("button", {
+      name: /回退 Monogram 任务/,
+    });
+    expect(
+      within(card2Fallback).getByTestId("session-project-monogram"),
+    ).toHaveTextContent("AA");
+    expect(
+      within(card2Fallback).queryByTestId("session-project-icon"),
+    ).toBeNull();
+    expect(card2Fallback.querySelector(".sw-session-meta")).toHaveTextContent(
+      "main",
+    );
+
+    // 切换单项目作用域：第 1 行仍显示仓库图与项目名
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          projectScope={1}
+          statusTab="running"
+          projectIconsById={{ 1: iconUri, 2: null }}
+        />
+      </I18nProvider>,
+    );
+    const singleScopeCard = screen.getByRole("button", {
+      name: /带图标项目任务/,
+    });
+    expect(
+      within(singleScopeCard).getByTestId("session-project-name"),
+    ).toHaveTextContent("redwhisk");
+    expect(
+      within(singleScopeCard)
+        .getByTestId("session-project-icon")
+        .querySelector("img"),
+    ).toHaveAttribute("src", iconUri);
+  });
+
+  it("SingleWindowSidebarSessionRow 省略 projectIconDataUri 时默认渲染 Monogram", () => {
+    const session = makeAgentSession({
+      sessionId: 403,
+      projectId: 1,
+      projectName: "super-poet",
+      issueId: null,
+      issueNumber: null,
+      issueTitle: null,
+      issueStatus: null,
+      title: "直接渲染卡片行",
+      status: "running",
+    });
+
+    render(
+      <I18nProvider initialLocale="zh">
+        <div role="list">
+          <SingleWindowSidebarSessionRow
+            session={session}
+            isActive={false}
+            onSelectSession={vi.fn()}
+          />
+        </div>
+      </I18nProvider>,
+    );
+
+    const row = screen.getByRole("button", { name: /直接渲染卡片行/ });
+    expect(
+      within(row).getByTestId("session-project-monogram"),
+    ).toHaveTextContent("SP");
+    expect(within(row).queryByTestId("session-project-icon")).toBeNull();
   });
 });

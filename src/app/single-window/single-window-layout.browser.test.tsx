@@ -18,6 +18,24 @@ interface SingleWindowLayoutMeasurement {
     projectTriggerLeft: number;
     cardClientWidth: number;
     cardScrollWidth: number;
+    cardProjectNameClientWidth: number;
+    cardProjectNameScrollWidth: number;
+    cardProjectNameLeft: number;
+    cardProjectNameRight: number;
+    cardProjectNameTextOverflow: string;
+    cardProjectNameWhiteSpace: string;
+    cardTimeLeft: number;
+    cardTimeClientWidth: number;
+    cardTimeScrollWidth: number;
+    cardTitleLeft: number;
+    cardTitleClientWidth: number;
+    cardTitleScrollWidth: number;
+    cardTitleTextOverflow: string;
+    cardTitleWhiteSpace: string;
+    cardBranchClientWidth: number;
+    cardBranchScrollWidth: number;
+    cardBranchTextOverflow: string;
+    cardBranchWhiteSpace: string;
     innerSidebarWidth: number;
     workspacePillWidth: number;
     workspacePillRight: number;
@@ -41,6 +59,8 @@ interface SingleWindowLayoutMeasurement {
   lightStyles: {
     activeCardBackground: string;
     activeCardBoxShadow: string;
+    activeProjectNameColor: string;
+    activeTitleColor: string;
   };
   darkStyles: {
     sidebarBackground: string;
@@ -52,6 +72,8 @@ interface SingleWindowLayoutMeasurement {
     cardBorderRadius: string;
     activeCardBackground: string;
     activeCardBoxShadow: string;
+    activeProjectNameColor: string;
+    activeTitleColor: string;
   };
   collapsed: {
     sidebarWidth: number;
@@ -248,32 +270,14 @@ ${stylesheet()}
         </div>
         <div class="sw-session-list">
           <button id="session-card" type="button" class="sw-session-item">
-            <span class="sw-session-row-top">
-              <span class="sw-session-title">超长会话标题测试验证窄侧栏下的单行省略与防溢出效果</span>
-              <span class="sw-session-time">4 分钟前</span>
-            </span>
-            <span class="sw-session-row-output">
-              <span class="sw-session-status-dot sw-session-status-dot--running"></span>
-              <span class="sw-session-latest-output">Running pnpm test -- --run single-window-sidebar.test.tsx with very long arguments</span>
-            </span>
-            <span class="sw-session-meta">
-              <span class="sw-session-agent-logo"></span>
-              <span class="sw-proj-chip"><span class="sw-proj-chip__name">very-long-enterprise-repository-name</span></span>
-            </span>
+            <span class="sw-session-row-project"><span class="sw-session-project-monogram">VR</span><span id="card-project-name" class="sw-session-project-name">very-long-enterprise-repository-name-overflow-check</span><span id="card-time" class="sw-session-time">4 分钟前</span></span>
+            <span class="sw-session-row-title"><span class="sw-session-dot-slot"><span class="sw-session-status-dot sw-session-status-dot--running"></span></span><span id="card-title" class="sw-session-title">超长会话标题测试验证窄侧栏下的单行省略与防溢出效果</span></span>
+            <span class="sw-session-meta"><span class="sw-session-agent-logo"></span><span class="sw-session-meta-issue">#42</span><span class="sw-session-meta-branch"><span class="sw-session-meta-branch-icon" style="width:11px;height:11px"></span><span id="card-branch-name" class="sw-session-meta-branch-name">feat/very-long-enterprise-branch-name-overflow-check</span></span></span>
           </button>
           <button id="session-card-active" type="button" class="sw-session-item is-active">
-            <span class="sw-session-row-top">
-              <span class="sw-session-title">Active session</span>
-              <span class="sw-session-time">刚刚</span>
-            </span>
-            <span class="sw-session-row-output">
-              <span class="sw-session-status-dot sw-session-status-dot--review"></span>
-              <span class="sw-session-latest-output">Ready for review</span>
-            </span>
-            <span class="sw-session-meta">
-              <span class="sw-session-agent-logo"></span>
-              <span class="sw-proj-chip"><span class="sw-proj-chip__name">redwhisk</span></span>
-            </span>
+            <span class="sw-session-row-project"><span class="sw-session-project-icon"><img class="sw-session-project-icon__img" src="${TRANSPARENT_PNG_DATA_URI}" alt="" /></span><span id="active-card-project-name" class="sw-session-project-name">redwhisk</span><span class="sw-session-time">刚刚</span></span>
+            <span class="sw-session-row-title"><span class="sw-session-dot-slot"><span class="sw-session-status-dot sw-session-status-dot--review"></span></span><span id="active-card-title" class="sw-session-title">Active session</span></span>
+            <span class="sw-session-meta"><span class="sw-session-agent-logo"></span><span class="sw-session-meta-branch"><span class="sw-session-meta-branch-name">main</span></span></span>
           </button>
         </div>
         <nav id="sb-footer" class="sw-sidebar-footer"></nav>
@@ -376,7 +380,13 @@ const collapseBtn = document.getElementById("collapse-btn");
 const projTrigger = document.getElementById("proj-trigger");
 const projTriggerLabel = document.getElementById("proj-trigger-label");
 const card = document.getElementById("session-card");
+const cardProjectName = document.getElementById("card-project-name");
+const cardTime = document.getElementById("card-time");
+const cardTitle = document.getElementById("card-title");
+const cardBranchName = document.getElementById("card-branch-name");
 const activeCard = document.getElementById("session-card-active");
+const activeCardProjectName = document.getElementById("active-card-project-name");
+const activeCardTitle = document.getElementById("active-card-title");
 const innerSb = document.getElementById("inner-sb");
 const expandAnchor = document.getElementById("expand-anchor");
 const expandBtn = document.getElementById("expand-btn");
@@ -394,6 +404,13 @@ const wsSelectItemTextRect = wsSelectItemText.getBoundingClientRect();
 const wsSelectItemLabelRect = wsSelectItemLabel.getBoundingClientRect();
 const wsSelectItemIndicatorRect = wsSelectItemIndicator.getBoundingClientRect();
 
+const cardProjectNameRect = cardProjectName.getBoundingClientRect();
+const cardTimeRect = cardTime.getBoundingClientRect();
+const cardTitleRect = cardTitle.getBoundingClientRect();
+const cardProjectNameStyle = getComputedStyle(cardProjectName);
+const cardTitleStyle = getComputedStyle(cardTitle);
+const cardBranchStyle = getComputedStyle(cardBranchName);
+
 const expanded = {
   sidebarWidth: Math.round(sb.getBoundingClientRect().width),
   collapseBtnLeft: Math.round(collapseBtn.getBoundingClientRect().left),
@@ -401,6 +418,24 @@ const expanded = {
   projectTriggerLeft: Math.round(projTrigger.getBoundingClientRect().left),
   cardClientWidth: card.clientWidth,
   cardScrollWidth: card.scrollWidth,
+  cardProjectNameClientWidth: cardProjectName.clientWidth,
+  cardProjectNameScrollWidth: cardProjectName.scrollWidth,
+  cardProjectNameLeft: cardProjectNameRect.left,
+  cardProjectNameRight: cardProjectNameRect.right,
+  cardProjectNameTextOverflow: cardProjectNameStyle.textOverflow,
+  cardProjectNameWhiteSpace: cardProjectNameStyle.whiteSpace,
+  cardTimeLeft: cardTimeRect.left,
+  cardTimeClientWidth: cardTime.clientWidth,
+  cardTimeScrollWidth: cardTime.scrollWidth,
+  cardTitleLeft: cardTitleRect.left,
+  cardTitleClientWidth: cardTitle.clientWidth,
+  cardTitleScrollWidth: cardTitle.scrollWidth,
+  cardTitleTextOverflow: cardTitleStyle.textOverflow,
+  cardTitleWhiteSpace: cardTitleStyle.whiteSpace,
+  cardBranchClientWidth: cardBranchName.clientWidth,
+  cardBranchScrollWidth: cardBranchName.scrollWidth,
+  cardBranchTextOverflow: cardBranchStyle.textOverflow,
+  cardBranchWhiteSpace: cardBranchStyle.whiteSpace,
   innerSidebarWidth: Math.round(innerSb.getBoundingClientRect().width),
   workspacePillWidth: Math.round(wsPillRect.width),
   workspacePillRight: Math.round(wsPillRect.right),
@@ -426,6 +461,8 @@ const lightActiveCardStyle = getComputedStyle(activeCard);
 const lightStyles = {
   activeCardBackground: lightActiveCardStyle.backgroundColor,
   activeCardBoxShadow: lightActiveCardStyle.boxShadow,
+  activeProjectNameColor: getComputedStyle(activeCardProjectName).color,
+  activeTitleColor: getComputedStyle(activeCardTitle).color,
 };
 
 document.documentElement.setAttribute("data-theme", "dark");
@@ -444,6 +481,8 @@ const darkStyles = {
   cardBorderRadius: cardStyle.borderRadius,
   activeCardBackground: activeCardStyle.backgroundColor,
   activeCardBoxShadow: activeCardStyle.boxShadow,
+  activeProjectNameColor: getComputedStyle(activeCardProjectName).color,
+  activeTitleColor: getComputedStyle(activeCardTitle).color,
 };
 document.documentElement.removeAttribute("data-theme");
 
@@ -944,6 +983,33 @@ describe("single-window browser layout geometry", () => {
       expect(measured.expanded.cardScrollWidth).toBeLessThanOrEqual(
         measured.expanded.cardClientWidth,
       );
+      expect(measured.expanded.cardProjectNameScrollWidth).toBeGreaterThan(
+        measured.expanded.cardProjectNameClientWidth,
+      );
+      expect(measured.expanded.cardProjectNameTextOverflow).toBe("ellipsis");
+      expect(measured.expanded.cardProjectNameWhiteSpace).toBe("nowrap");
+      expect(measured.expanded.cardProjectNameRight).toBeLessThanOrEqual(
+        measured.expanded.cardTimeLeft - 5.5,
+      );
+      expect(measured.expanded.cardTimeScrollWidth).toBeLessThanOrEqual(
+        measured.expanded.cardTimeClientWidth + 0.5,
+      );
+      expect(measured.expanded.cardTitleScrollWidth).toBeGreaterThan(
+        measured.expanded.cardTitleClientWidth,
+      );
+      expect(measured.expanded.cardTitleTextOverflow).toBe("ellipsis");
+      expect(measured.expanded.cardTitleWhiteSpace).toBe("nowrap");
+      expect(measured.expanded.cardBranchScrollWidth).toBeGreaterThan(
+        measured.expanded.cardBranchClientWidth,
+      );
+      expect(measured.expanded.cardBranchTextOverflow).toBe("ellipsis");
+      expect(measured.expanded.cardBranchWhiteSpace).toBe("nowrap");
+      expect(
+        Math.abs(
+          measured.expanded.cardProjectNameLeft -
+            measured.expanded.cardTitleLeft,
+        ),
+      ).toBeLessThanOrEqual(1);
 
       expect(measured.collapsed.sidebarWidth).toBe(0);
       expect(measured.collapsed.expandBtnLeft).toBeGreaterThanOrEqual(78);
@@ -958,6 +1024,10 @@ describe("single-window browser layout geometry", () => {
       expect(measured.lightStyles.activeCardBoxShadow).toBe(
         "rgb(17, 17, 17) 2px 0px 0px 0px inset",
       );
+      expect(measured.lightStyles.activeProjectNameColor).toBe(
+        "rgb(23, 24, 26)",
+      );
+      expect(measured.lightStyles.activeTitleColor).toBe("rgb(17, 17, 17)");
 
       expect(measured.darkStyles.mainBackground).toBe("rgb(42, 42, 43)");
       expect(measured.darkStyles.sidebarBackground).toBe(
@@ -974,6 +1044,10 @@ describe("single-window browser layout geometry", () => {
       expect(measured.darkStyles.activeCardBoxShadow).toBe(
         "rgb(255, 255, 255) 2px 0px 0px 0px inset",
       );
+      expect(measured.darkStyles.activeProjectNameColor).toBe(
+        "rgb(243, 244, 246)",
+      );
+      expect(measured.darkStyles.activeTitleColor).toBe("rgb(255, 255, 255)");
 
       expect(measured.fullscreenCollapsed.sidebarWidth).toBe(0);
       expect(measured.fullscreenCollapsed.expandBtnLeft).toBe(8);

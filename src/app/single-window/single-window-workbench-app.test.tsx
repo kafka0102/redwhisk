@@ -26,6 +26,7 @@ import {
 import { listIssues } from "../../features/issues/issue-commands";
 import {
   createProject,
+  getProjectIcon,
   initializeLocalData,
   listProjects,
   validateProjectRepoPath,
@@ -100,6 +101,10 @@ vi.mock("../../features/terminals/project-terminal-commands", () => ({
 }));
 vi.mock("../../features/project/project-commands", () => ({
   createProject: vi.fn(),
+  getProjectIcon: vi.fn(async ({ projectId }: { projectId: number }) => ({
+    projectId,
+    dataUri: null,
+  })),
   initializeLocalData: vi.fn(),
   listProjects: vi.fn(),
   validateProjectRepoPath: vi.fn(),
@@ -261,6 +266,7 @@ vi.mock("../../features/terminals/project-terminals-activity", () => ({
 
 const openDialogMock = vi.mocked(open);
 const createProjectMock = vi.mocked(createProject);
+const getProjectIconMock = vi.mocked(getProjectIcon);
 const initializeLocalDataMock = vi.mocked(initializeLocalData);
 const listProjectsMock = vi.mocked(listProjects);
 const validateProjectRepoPathMock = vi.mocked(validateProjectRepoPath);
@@ -310,6 +316,12 @@ describe("SingleWindowWorkbenchApp", () => {
     childPropsCapture.unifiedSettingsProps = null;
     openDialogMock.mockReset();
     createProjectMock.mockReset();
+    getProjectIconMock
+      .mockReset()
+      .mockImplementation(async ({ projectId }) => ({
+        projectId,
+        dataUri: null,
+      }));
     validateProjectRepoPathMock.mockReset();
     initializeLocalDataMock.mockReset().mockResolvedValue({
       databaseExists: true,
@@ -1343,5 +1355,37 @@ describe("SingleWindowWorkbenchApp", () => {
     } finally {
       toastErrorSpy.mockRestore();
     }
+  });
+
+  it("工作台加载项目后调用 getProjectIcon 并将命中的仓库图标与回退 Monogram 渲染到侧栏 SessionCard", async () => {
+    const user = userEvent.setup();
+    const iconUri = "data:image/png;base64,WORKBENCH_ICON";
+    getProjectIconMock.mockImplementation(async ({ projectId }) => ({
+      projectId,
+      dataUri: projectId === 1 ? iconUri : null,
+    }));
+
+    renderWorkbench();
+
+    const runningCard = await screen.findByRole("button", {
+      name: /单窗口运行会话/,
+    });
+    await waitFor(() => {
+      const iconWrapper = within(runningCard).getByTestId(
+        "session-project-icon",
+      );
+      expect(iconWrapper.querySelector("img")).toHaveAttribute("src", iconUri);
+    });
+
+    expect(getProjectIconMock).toHaveBeenCalledWith({ projectId: 1 });
+    expect(getProjectIconMock).toHaveBeenCalledWith({ projectId: 2 });
+
+    await user.click(screen.getByRole("tab", { name: /Review/ }));
+    const reviewCard = await screen.findByRole("button", {
+      name: /评审 API 变更/,
+    });
+    expect(
+      within(reviewCard).getByTestId("session-project-monogram"),
+    ).toHaveTextContent("AA");
   });
 });

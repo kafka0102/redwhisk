@@ -107,6 +107,10 @@ vi.mock("../../features/terminals/project-terminal-commands", () => ({
 }));
 vi.mock("../../features/project/project-commands", () => ({
   createProject: vi.fn(),
+  getProjectIcon: vi.fn(async ({ projectId }: { projectId: number }) => ({
+    projectId,
+    dataUri: null,
+  })),
   initializeLocalData: vi.fn(),
   listProjects: vi.fn(),
   validateProjectRepoPath: vi.fn(),
