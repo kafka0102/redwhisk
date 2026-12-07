@@ -1,17 +1,25 @@
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
+use rusqlite::params;
 use tempfile::TempDir;
 
+use super::commands_guard::{execute_project_removal_with_guard, ProjectRemovalAction};
 use super::ProjectService;
+use crate::agent::session_handle::AgentSessionHandle;
+use crate::agent::session_registry::test_support::RecordingStubHandle;
+use crate::app_state::AppState;
 use crate::db::connection::DatabaseConfig;
 use crate::db::migrations::MigrationRunner;
 use crate::db::project_repository::ProjectRepository;
+use crate::local_data_service::LocalDataService;
 use crate::types::errors::CommandErrorCode;
 use crate::types::project::{
     CreateProjectInput, CreateProjectIssueSourceInput, ProjectWorktreeLocation,
     SetProjectGlobalVisibilityInput, SetProjectPinnedInput,
 };
+use crate::types::window_mode::WindowMode;
 
 fn create_test_project(data_dir: &Path, repos_dir: &Path, name: &str) -> i64 {
     let repo_dir = repos_dir.join(name);
@@ -238,4 +246,148 @@ fn touch_issue_activity_advances_monotonically() {
     let loaded =
         ProjectService::project_summary_in_data_dir(data_dir.path(), project_id).expect("summary");
     assert_eq!(loaded.last_issue_activity_at, Some(8_000));
+}
+
+fn seed_agent_profile_for_project(data_dir: &Path, project_id: i64, profile_id: i64) {
+    let database = DatabaseConfig::new(data_dir).open().expect("open db");
+    MigrationRunner::default()
+        .run(&database.connection)
+        .expect("run migrations");
+    database
+        .connection
+        .execute(
+            "INSERT INTO agent_profiles (
+               id, name, agent_type, command, scope, project_id, mode, dangerous,
+               default_skill, prompt_template, del, display_mode, enabled
+             ) VALUES (
+               ?1, 'Codex', 'codex', 'codex', 'project', ?2, 'full-access', 1,
+               '', '', 0, 'json', 1
+             )",
+            params![profile_id, project_id],
+        )
+        .expect("insert profile");
+}
+
+fn seed_agent_session_turn_state(
+    data_dir: &Path,
+    session_id: i64,
+    project_id: i64,
+    profile_id: i64,
+    status: &str,
+    is_turn_running: bool,
+) {
+    let database = DatabaseConfig::new(data_dir).open().expect("open db");
+    MigrationRunner::default()
+        .run(&database.connection)
+        .expect("run migrations");
+    database
+        .connection
+        .execute(
+            "INSERT INTO agent_sessions (
+               id, project_id, number, agent_profile_id, provider_session_id, status, attention,
+               working_dir, command_snapshot, prompt_snapshot, log_path, last_active_at,
+               started_at, del, display_mode, is_turn_running
+             ) VALUES (
+               ?1, ?2, ?1, ?3, 'provider-1', ?4, 'none',
+               '/tmp/repo', 'codex', '', '/tmp/session.log', 1,
+               1, 0, 'json', ?5
+             )",
+            params![
+                session_id,
+                project_id,
+                profile_id,
+                status,
+                i64::from(is_turn_running),
+            ],
+        )
+        .expect("insert session");
+}
+
+#[test]
+fn project_management_blocks_remove_and_delete_when_running_turn_is_active() {
+    let data_dir = TempDir::new().expect("data dir");
+    let repos_dir = TempDir::new().expect("repos dir");
+    let project_id = create_test_project(data_dir.path(), repos_dir.path(), "active-turn");
+    seed_agent_profile_for_project(data_dir.path(), project_id, 101);
+    seed_agent_session_turn_state(data_dir.path(), 501, project_id, 101, "running", true);
+
+    let state = AppState::new(LocalDataService::new());
+    state.set_running_window_mode_on_startup(WindowMode::Single);
+    let handle = Arc::new(RecordingStubHandle::new());
+    state.agent_sessions.register(
+        project_id,
+        501,
+        Arc::clone(&handle) as Arc<dyn AgentSessionHandle>,
+    );
+
+    let remove_err = execute_project_removal_with_guard(
+        data_dir.path(),
+        &state,
+        project_id,
+        ProjectRemovalAction::Remove,
+        || false,
+    )
+    .expect_err("active running turn must block project removal");
+    assert_eq!(remove_err.code, CommandErrorCode::ProjectValidationFailed);
+    assert_eq!(
+        remove_err.reason.as_deref(),
+        Some("projectRunningTurnActive")
+    );
+    assert_eq!(handle.shutdown_count(), 0);
+    assert!(state.agent_sessions.contains(501));
+
+    let delete_err = execute_project_removal_with_guard(
+        data_dir.path(),
+        &state,
+        project_id,
+        ProjectRemovalAction::Delete,
+        || false,
+    )
+    .expect_err("active running turn must block project deletion");
+    assert_eq!(delete_err.code, CommandErrorCode::ProjectValidationFailed);
+    assert_eq!(
+        delete_err.reason.as_deref(),
+        Some("projectRunningTurnActive")
+    );
+    assert_eq!(handle.shutdown_count(), 0);
+    assert!(state.agent_sessions.contains(501));
+    assert!(ProjectService::project_summary_in_data_dir(data_dir.path(), project_id).is_ok());
+}
+
+#[test]
+fn project_management_reconciles_ghost_running_session_and_terminates_idle_runtime() {
+    let data_dir = TempDir::new().expect("data dir");
+    let repos_dir = TempDir::new().expect("repos dir");
+    let project_id = create_test_project(data_dir.path(), repos_dir.path(), "ghost-turn");
+    seed_agent_profile_for_project(data_dir.path(), project_id, 101);
+    // 幽灵 running turn：未注册在 pty_sessions / agent_sessions 中，经对账后应置为 stopped
+    seed_agent_session_turn_state(data_dir.path(), 601, project_id, 101, "running", true);
+    // 空闲 running 会话：is_turn_running = 0，应允许移除并被 terminate_project_runtime 清理
+    seed_agent_session_turn_state(data_dir.path(), 602, project_id, 101, "running", false);
+
+    let state = AppState::new(LocalDataService::new());
+    state.set_running_window_mode_on_startup(WindowMode::Single);
+    state.record_project_window(project_id, "main".to_string());
+    let idle_handle = Arc::new(RecordingStubHandle::new());
+    state.agent_sessions.register(
+        project_id,
+        602,
+        Arc::clone(&idle_handle) as Arc<dyn AgentSessionHandle>,
+    );
+
+    execute_project_removal_with_guard(
+        data_dir.path(),
+        &state,
+        project_id,
+        ProjectRemovalAction::Remove,
+        || true,
+    )
+    .expect("ghost running turn reconciled and idle session terminated");
+
+    assert_eq!(idle_handle.shutdown_count(), 1);
+    assert!(!state.agent_sessions.contains(602));
+    assert!(state.find_project_window(project_id).is_none());
+    let removed_err = ProjectService::project_summary_in_data_dir(data_dir.path(), project_id)
+        .expect_err("project should be removed");
+    assert_eq!(removed_err.code, CommandErrorCode::ProjectNotFound);
 }

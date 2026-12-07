@@ -257,3 +257,42 @@ fn list_agent_sessions_for_scope_none_returns_empty_when_no_projects() {
     assert!(result.response.sessions.is_empty());
     assert!(result.pruned_runtime_session_ids.is_empty());
 }
+
+#[test]
+fn list_agent_sessions_for_scope_none_keeps_hidden_in_all_project_sessions() {
+    let temp = tempdir().expect("tempdir");
+    let database = open_migrated_db(temp.path());
+    let conn = &database.connection;
+
+    seed_project_and_profile(conn, 1, "Visible", "/tmp/visible", 101);
+    seed_project_and_profile(conn, 2, "Hidden", "/tmp/hidden", 102);
+    ProjectRepository::new(conn)
+        .set_hidden_in_all(2, true)
+        .expect("hide project 2");
+
+    insert_session(conn, 11, 1, 1, 101, "closed", 100, 0);
+    insert_session(conn, 21, 2, 1, 102, "running", 200, 0);
+
+    let pty = PtySessionManager::new();
+    let registry = AgentSessionRegistry::new();
+    registry.register(
+        2,
+        21,
+        Arc::new(RecordingStubHandle::new()) as Arc<dyn AgentSessionHandle>,
+    );
+
+    let result = AgentSessionService::list_agent_sessions_for_scope_in_data_dir(
+        temp.path(),
+        None,
+        &pty,
+        &registry,
+    )
+    .expect("cross-project list keeps hidden project sessions");
+    let ids: Vec<i64> = result
+        .response
+        .sessions
+        .iter()
+        .map(|item| item.session_id)
+        .collect();
+    assert_eq!(ids, vec![21, 11]);
+}

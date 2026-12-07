@@ -1,11 +1,14 @@
 pub mod change_request_commands;
 pub mod commands;
+mod commands_guard;
 mod completion_defaults;
 mod create_issue_source;
 mod issue_source;
 pub mod issue_source_commands;
 mod service;
 
+#[cfg(test)]
+mod commands_guard_tests;
 #[cfg(test)]
 mod completion_card_tests;
 #[cfg(test)]
@@ -28,3 +31,6 @@ mod issue_source_settings_tests;
 mod project_management_tests;
 
 pub use service::ProjectService;
+
+#[cfg(test)]
+pub(crate) use issue_source::update_project_issue_source_settings_in_data_dir;

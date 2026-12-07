@@ -337,6 +337,16 @@ impl<'connection> ProjectService<'connection> {
         ProjectService::new(repository).delete_project(project_id)
     }
 
+    pub fn has_active_running_turn_in_data_dir(
+        data_dir: impl AsRef<Path>,
+        project_id: i64,
+    ) -> Result<bool, CommandError> {
+        let database = open_project_database(data_dir.as_ref())?;
+        ProjectRepository::new(&database.connection)
+            .has_active_running_turn_by_project(project_id)
+            .map_err(project_database_error)
+    }
+
     /// 打开项目热路径：路径校验、更新 last_opened、探测 code workspaces。
     /// 终端恢复由 command 层异步触发，避免阻塞工作台首屏。
     pub fn open_project_in_data_dir(

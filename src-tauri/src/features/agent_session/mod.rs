@@ -20,6 +20,7 @@ mod content_search;
 mod cross_project_list;
 mod grok_session_id_capture;
 mod grok_tui_archive;
+mod issue_activity;
 mod launch;
 mod lifecycle;
 mod log_path;
@@ -106,6 +107,8 @@ pub(crate) use session_log_lookup::{
 
 #[cfg(test)]
 mod cross_project_list_tests;
+#[cfg(test)]
+mod issue_activity_tests;
 #[cfg(test)]
 mod original_session_tests;
 #[cfg(test)]

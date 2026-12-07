@@ -2,10 +2,9 @@
 
 use tauri::State;
 
-use super::commands::{
-    build_agent_session_service, open_agent_session_database, require_structured_handle,
-};
+use super::commands::{build_agent_session_service, open_agent_session_database};
 use crate::app_state::AppState;
+use crate::features::project::commands::emit_project_list_changed;
 use crate::logging::CommandResultExt;
 use crate::types::agent_session::SendAgentMessageInput;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
@@ -20,12 +19,12 @@ pub async fn steer_agent_turn(
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
-        service.find_project_session_record(input.project_id, input.session_id)?;
-        let handle = require_structured_handle(&agent_sessions, input.session_id)?;
-        // 插入成功不改 turn 来源，也不清空当前 Turn。
-        handle
-            .steer_turn(input.message, input.attachments)
-            .map_err(super::service::agent_session_error_to_command_error)
+        let project_id = input.project_id;
+        let has_issue = service.steer_agent_turn(input, &agent_sessions)?;
+        if has_issue {
+            emit_project_list_changed(&app, project_id, "issue_activity");
+        }
+        Ok(())
     })
     .await
     .map_err(|error| {

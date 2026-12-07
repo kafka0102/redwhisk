@@ -55,7 +55,9 @@ pub(crate) fn list_change_requests_for_scope(
 
 fn list_active_project_ids(connection: &Connection) -> Result<Vec<i64>, CommandError> {
     let mut statement = connection
-        .prepare("SELECT id FROM projects WHERE removed_at IS NULL ORDER BY id")
+        .prepare(
+            "SELECT id FROM projects WHERE removed_at IS NULL AND hidden_in_all = 0 ORDER BY id",
+        )
         .map_err(query_failed)?;
     let ids = statement
         .query_map([], |row| row.get::<_, i64>(0))

@@ -397,3 +397,59 @@ fn none_reconciles_unrecoverable_running_sessions_for_every_project() {
         .expect("collect");
     assert_eq!(statuses, vec!["stopped", "stopped"]);
 }
+
+#[test]
+fn none_excludes_hidden_projects_from_issues_and_totals_and_some_keeps_hidden_project() {
+    let temp = tempdir().expect("tempdir");
+    let database = open_migrated_db(temp.path());
+    let conn = &database.connection;
+    insert_project(conn, 1, "visible");
+    insert_project(conn, 2, "hidden");
+    insert_issue(conn, 11, 1, "backlog", "local", 1, 100);
+    insert_issue(conn, 12, 1, "running", "local", 1, 200);
+    insert_issue(conn, 21, 2, "backlog", "local", 1, 300);
+    insert_issue(conn, 22, 2, "backlog", "local", 1, 400);
+    insert_issue(conn, 23, 2, "review", "local", 1, 500);
+    ProjectRepository::new(conn)
+        .set_hidden_in_all(2, true)
+        .expect("hide project 2");
+
+    let partial = load(
+        temp.path(),
+        None,
+        IssueBoardQuery {
+            per_status_limit: Some(5),
+            ..IssueBoardQuery::default()
+        },
+    )
+    .expect("partial hidden aggregate");
+    assert_eq!(ids(&partial), vec![11, 12]);
+    assert_eq!(
+        partial.status_totals,
+        Some(IssueStatusTotals {
+            backlog: 1,
+            running: 1,
+            review: 0,
+            completed: 0,
+        })
+    );
+
+    let single_hidden =
+        load(temp.path(), Some(2), IssueBoardQuery::default()).expect("single hidden");
+    assert_eq!(ids(&single_hidden), vec![23, 22, 21]);
+
+    ProjectRepository::new(conn)
+        .set_hidden_in_all(1, true)
+        .expect("hide project 1");
+    let all_hidden = load(
+        temp.path(),
+        None,
+        IssueBoardQuery {
+            per_status_limit: Some(5),
+            ..IssueBoardQuery::default()
+        },
+    )
+    .expect("all hidden aggregate");
+    assert!(all_hidden.issues.is_empty());
+    assert_eq!(all_hidden.status_totals, Some(IssueStatusTotals::default()));
+}
