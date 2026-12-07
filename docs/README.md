@@ -79,3 +79,4 @@
 | Git 提交                      | Git 工作流规范                                                              | 测试策略                           |
 | 发布或打包                    | 发布与打包规范                                                              | Git 工作流规范                     |
 | 后端命令、git 操作、轮询性能   | [性能与并发规范](./standards/performance.md)                                | Tauri 契约、Worktree 与 Git 生命周期 |
+| 竞品调研 / 能力评估           | 先检索 `docs/survey/` 已有调研基线与本地对照仓路径，再决定是否联网检索        | [项目代码地图](./architecture-design/project-map.md) |
