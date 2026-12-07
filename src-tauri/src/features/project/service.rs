@@ -11,9 +11,9 @@ use crate::git::worktree::list_code_workspaces;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project::ProjectForgeInspection;
 use crate::types::project::{
-    CreateProjectInput, OpenProjectInput, ProjectCompletionCard, ProjectListItem,
-    ProjectListResponse, ProjectPathStatus, ProjectSummary, ProjectWorktreeLocation,
-    UpdateProjectSettingsInput, ValidateProjectRepoPathResponse,
+    CreateProjectInput, OpenProjectInput, ProjectCompletionCard, ProjectIconResponse,
+    ProjectListItem, ProjectListResponse, ProjectPathStatus, ProjectSummary,
+    ProjectWorktreeLocation, UpdateProjectSettingsInput, ValidateProjectRepoPathResponse,
 };
 
 use super::completion_defaults::completion_suggestion;
@@ -21,6 +21,7 @@ use super::create_issue_source::{
     ensure_issue_source_accepted, matched_project, write_issue_source,
 };
 use super::issue_source::{inspect_repo_connection, CliAuthSample};
+use super::repo_icon::ProjectIconCache;
 
 pub struct ProjectService<'connection> {
     repository: ProjectRepository<'connection>,
@@ -388,6 +389,22 @@ impl<'connection> ProjectService<'connection> {
             pr_target: project.pr_target,
             pr_draft: project.pr_draft,
             confirm_completion_action: project.confirm_completion_action,
+        })
+    }
+
+    pub fn get_project_icon_in_data_dir(
+        data_dir: impl AsRef<Path>,
+        project_id: i64,
+        cache: &ProjectIconCache,
+    ) -> Result<ProjectIconResponse, CommandError> {
+        let database = open_project_database(data_dir)?;
+        let repository = ProjectRepository::new(&database.connection);
+        let project = ProjectService::new(repository).project_by_id(project_id)?;
+        let data_uri =
+            super::repo_icon::resolve_project_icon_data_uri(Path::new(&project.repo_path), cache);
+        Ok(ProjectIconResponse {
+            project_id: project.id,
+            data_uri,
         })
     }
 

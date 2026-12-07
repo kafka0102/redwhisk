@@ -132,6 +132,15 @@ export interface OpenProjectWindowResponse {
   windowLabel: string;
 }
 
+export interface GetProjectIconInput {
+  projectId: number;
+}
+
+export interface ProjectIconResponse {
+  projectId: number;
+  dataUri: string | null;
+}
+
 export function initializeLocalData(): Promise<LocalDataStatus> {
   return invokeCommand<LocalDataStatus>("initialize_local_data");
 }
@@ -183,4 +192,10 @@ export function removeProjectFromList(
 
 export function deleteProject(input: DeleteProjectInput): Promise<void> {
   return invokeCommand<void>("delete_project", { input });
+}
+
+export function getProjectIcon(
+  input: GetProjectIconInput,
+): Promise<ProjectIconResponse> {
+  return invokeCommand<ProjectIconResponse>("get_project_icon", { input });
 }

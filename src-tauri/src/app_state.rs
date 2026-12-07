@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::pty_session_manager::PtySessionManager;
@@ -8,6 +8,7 @@ use crate::agent::session_registry::AgentSessionRegistry;
 use crate::agent_skill::index::AgentSkillIndex;
 use crate::features::agent_session::TuiHookSocketIdentity;
 use crate::features::code_language::CodeLanguageHostRegistry;
+use crate::features::project::repo_icon::ProjectIconCache;
 use crate::features::project_terminal::ProjectTerminalRegistry;
 use crate::local_data_service::LocalDataService;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
@@ -26,6 +27,7 @@ pub struct AppState {
     pub agent_event_broadcaster: AgentEventBroadcaster,
     /// 运中的结构化 agent 会话句柄注册表（Codex / 未来 Claude 等共用）。
     pub agent_sessions: AgentSessionRegistry,
+    pub project_icons: Arc<ProjectIconCache>,
     /// 项目当前所在窗口的映射（projectId → windowLabel）。切换项目时据此去重：
     /// 若目标项目已显示在某窗口（含被 main 占用的），聚焦该窗口而非新开。
     /// 在 `open_project` 成功后按调用方窗口登记；窗口销毁时清除指向它的条目。
@@ -48,6 +50,7 @@ impl AppState {
             code_language_hosts: CodeLanguageHostRegistry::new(),
             agent_event_broadcaster: AgentEventBroadcaster::new(),
             agent_sessions: AgentSessionRegistry::new(),
+            project_icons: Arc::new(ProjectIconCache::new()),
             project_windows: Mutex::new(HashMap::new()),
             tui_hook_channel_available: AtomicBool::new(false),
             tui_hook_socket_identity: Mutex::new(None),

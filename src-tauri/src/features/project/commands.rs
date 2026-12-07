@@ -6,9 +6,10 @@ use crate::features::project_terminal::ProjectTerminalService;
 use crate::features::settings::agent_skill_commands::trigger_project_skill_refresh;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project::{
-    CreateProjectInput, DeleteProjectInput, OpenProjectInput, OpenProjectWindowResponse,
-    ProjectListResponse, ProjectSummary, RemoveProjectFromListInput, UpdateProjectSettingsInput,
-    ValidateProjectRepoPathInput, ValidateProjectRepoPathResponse,
+    CreateProjectInput, DeleteProjectInput, GetProjectIconInput, OpenProjectInput,
+    OpenProjectWindowResponse, ProjectIconResponse, ProjectListResponse, ProjectSummary,
+    RemoveProjectFromListInput, UpdateProjectSettingsInput, ValidateProjectRepoPathInput,
+    ValidateProjectRepoPathResponse,
 };
 use crate::types::window_mode::WindowMode;
 
@@ -182,6 +183,21 @@ pub async fn get_project_completion_card(
     let data_dir = prepare_project_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
         ProjectService::get_project_completion_card_in_data_dir(data_dir, project_id)
+    })
+    .await
+    .map_err(project_join_error)?
+}
+
+#[tauri::command]
+pub async fn get_project_icon(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: GetProjectIconInput,
+) -> Result<ProjectIconResponse, CommandError> {
+    let data_dir = prepare_project_data_dir(&app, &state)?;
+    let cache = std::sync::Arc::clone(&state.project_icons);
+    tauri::async_runtime::spawn_blocking(move || {
+        ProjectService::get_project_icon_in_data_dir(data_dir, input.project_id, &cache)
     })
     .await
     .map_err(project_join_error)?

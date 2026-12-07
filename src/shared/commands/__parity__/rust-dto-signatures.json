@@ -784,6 +784,11 @@
         "projectId": "required"
       }
     },
+    "GetProjectIconInput": {
+      "fields": {
+        "projectId": "required"
+      }
+    },
     "GetUpdateStatusInput": {
       "fields": {
         "forceRefresh": "optional"
@@ -1293,6 +1298,12 @@
       "fields": {
         "currentBranch": "required",
         "localBranches": "required"
+      }
+    },
+    "ProjectIconResponse": {
+      "fields": {
+        "dataUri": "required",
+        "projectId": "required"
       }
     },
     "ProjectIssueConnection": {
