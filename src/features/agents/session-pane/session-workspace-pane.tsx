@@ -3,6 +3,7 @@ import { memo, useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { useHomePath } from "../../../shared/paths/use-home-path";
 import type { AgentSessionListItem } from "../agent-session-commands";
+import { isCompletedStandaloneSession } from "../agent-session-completed";
 import { formatAgentTypeLabel } from "../agent-visuals";
 import { computeEffectiveTurnStatus } from "../message-stream/output-source";
 import type { SessionFileLinks } from "../message-stream/session-file-links";
@@ -33,6 +34,7 @@ export interface SessionWorkspaceEntry {
   sessionId: number;
   /** 可选：跨项目实例池中覆盖顶层 projectId，未传时回退 AgentsSessionPane.projectId。 */
   projectId?: number;
+  issueId?: number | null;
   agentType: AgentSessionListItem["agentType"];
   agentProfileId?: AgentSessionListItem["agentProfileId"];
   agentProfileName?: AgentSessionListItem["agentProfileName"];
@@ -98,7 +100,13 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
   workspace,
 }: SessionWorkspacePaneProps) {
   const { t } = useI18n();
-  const completed = workspace.issueStatus === "completed";
+  const completed =
+    workspace.issueStatus === "completed" ||
+    isCompletedStandaloneSession({
+      issueId: workspace.issueId,
+      status: workspace.sessionStatus,
+      logPath: workspace.logPath,
+    });
   const isJsonActiveSession = !completed && workspace.displayMode !== "tui";
 
   useEffect(() => {
@@ -209,9 +217,8 @@ function JsonSessionWorkspaceHost({
     stream.state,
     stream.dispatch,
   );
-  const canUseExternalTurnRunning =
-    workspace.sessionStatus === "running" &&
-    workspace.issueStatus !== "completed";
+  // 仅在 !completed 时挂载 JsonSessionWorkspaceHost。
+  const canUseExternalTurnRunning = workspace.sessionStatus === "running";
   const effectiveTurnStatus = useMemo(
     () =>
       computeEffectiveTurnStatus(
@@ -330,11 +337,13 @@ function JsonSessionWorkspaceHost({
       agentProfileName={workspace.agentProfileName}
       agentType={workspace.agentType}
       isActive={isCurrent}
+      isCompletedSession={false}
       issueStatus={workspace.issueStatus}
       isTurnRunning={workspace.isTurnRunning}
       onOpenFilePath={onOpenFilePath}
       onOpenSubagentTab={handleOpenSubagentTab}
       projectId={projectId}
+      readOnly={false}
       sessionId={workspace.sessionId}
       sessionStatus={workspace.sessionStatus}
       stream={stream}

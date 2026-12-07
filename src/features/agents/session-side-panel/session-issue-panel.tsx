@@ -8,6 +8,7 @@ import {
   formatProcessingDuration,
   getSessionEndedAt,
 } from "../agent-session-formatters";
+import { isSessionCompleted } from "../agent-session-completed";
 import { ExpandableText } from "../expandable-text";
 import type {
   AgentSessionListItem,
@@ -225,10 +226,11 @@ export function SessionIssuePanel({
     }
   }, [copyScopeKey, t, trimmedProviderSessionId]);
 
-  const isCompletedSession = session?.issueStatus === "completed";
-  const unavailableReason = isCompletedSession
-    ? (session.originalSessionUnavailableReason ?? null)
-    : null;
+  const isCompletedSession = isSessionCompleted(session);
+  const unavailableReason =
+    isCompletedSession && session != null
+      ? (session.originalSessionUnavailableReason ?? null)
+      : null;
   const unavailableHint = unavailableReason
     ? t(ORIGINAL_SESSION_UNAVAILABLE_REASON_KEYS[unavailableReason])
     : null;

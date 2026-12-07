@@ -1228,7 +1228,21 @@
     "moveToReview": "移至 Review",
     "renameSessionDialogTitle": "修改会话标题",
     "renameSessionCancel": "取消",
-    "renameSessionSave": "保存"
+    "renameSessionSave": "保存",
+    "standaloneCompleteDialogTitle": "完成独立会话",
+    "standaloneCompleteDialogDescription": "将当前工作分支的提交合并到目标分支，并清理 Worktree 后关闭此会话。",
+    "standaloneCompleteWorkBranch": "工作分支",
+    "standaloneCompleteTargetBranch": "目标分支",
+    "standaloneCompleteCancel": "取消",
+    "standaloneCompleteConfirm": "合并到 base 并完成",
+    "standaloneCompleteSuccess": "独立会话已完成",
+    "deleteLinkedIssueTitle": "删除关联 Issue",
+    "confirmDeleteLinkedIssue": "确认删除关联 Issue 与当前 Session？此操作不可恢复。",
+    "confirmDeleteLinkedIssueWithWorktree": "确认删除关联 Issue、当前 Session 及托管 Worktree？此操作不可恢复。",
+    "deleteLinkedIssueCancel": "取消",
+    "deleteLinkedIssueConfirm": "删除",
+    "syncDeleteGithubIssue": "同时删除 GitHub 上的 Issue",
+    "syncDeleteGitlabIssue": "同时删除 GitLab 上的 Issue"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {

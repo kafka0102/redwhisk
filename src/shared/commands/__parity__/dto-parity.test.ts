@@ -17,6 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = path.resolve(here, "../../..");
 const tsFiles = [
   path.join(srcDir, "shared/agents/agent-type.ts"),
+  path.join(srcDir, "shared/issues/issue-delete-command.ts"),
   path.join(srcDir, "features/project/project-commands.ts"),
   path.join(srcDir, "features/project/project-forge-commands.ts"),
   path.join(srcDir, "features/issues/issue-commands.ts"),

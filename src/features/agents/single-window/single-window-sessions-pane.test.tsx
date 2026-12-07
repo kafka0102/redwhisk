@@ -69,6 +69,7 @@ vi.mock("../session-pane/session-workspace-pane", () => ({
     projectId: number;
     workspace: {
       sessionId: number;
+      issueId?: number | null;
       agentType?: AgentSessionListItem["agentType"];
       displayMode?: "json" | "tui";
       issueStatus?: NonNullable<AgentSessionListItem["issueStatus"]> | null;
@@ -106,6 +107,11 @@ vi.mock("../session-pane/session-workspace-pane", () => ({
       <div
         data-testid={`mock-workspace-pane-${workspace.sessionId}`}
         data-project-id={String(projectId)}
+        data-issue-id={
+          workspace.issueId === undefined
+            ? "undefined"
+            : String(workspace.issueId)
+        }
         data-current={String(isCurrent)}
         data-single-row-topbar={String(Boolean(singleRowTopbar))}
         data-active-workspace-tab={workspace.activeWorkspaceTab ?? "session"}
@@ -1214,6 +1220,48 @@ describe("SingleWindowSessionsPane", () => {
     expect(restoredSidePanel).toHaveAttribute(
       "data-file-tree-open-folders",
       '{"src":true}',
+    );
+  });
+
+  it("useSingleWindowSessionActions 向 SessionWorkspaceEntry 显式写入 issueId（独立为 null、关联 Issue 为数值）", async () => {
+    const standalone = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      issueId: null,
+      issueStatus: null,
+      status: "running",
+      title: "Standalone",
+    });
+    const linked = makeAgentSession({
+      sessionId: 202,
+      projectId: 10,
+      issueId: 42,
+      issueStatus: "running",
+      status: "running",
+      title: "Linked",
+    });
+    const refreshSessions = vi.fn().mockResolvedValue([standalone, linked]);
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[standalone, linked]}
+        initialSelectedSessionId={101}
+        refreshSessions={refreshSessions}
+      />,
+    );
+
+    expect(screen.getByTestId("mock-workspace-pane-101")).toHaveAttribute(
+      "data-issue-id",
+      "null",
+    );
+
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "switch-to-202" }));
+
+    expect(screen.getByTestId("mock-workspace-pane-202")).toHaveAttribute(
+      "data-issue-id",
+      "42",
     );
   });
 });

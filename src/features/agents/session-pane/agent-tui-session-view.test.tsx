@@ -672,4 +672,55 @@ describe("AgentTuiSessionView", () => {
     });
     expect(terminalSurfaceMock.lastViewStateKey).toBe("agent-tui:1:5");
   });
+
+  it("独立会话归档关闭时渲染 Markdown 回看且不自动 resume，未归档 closed（如 /exit）仍可自动 resume", async () => {
+    mockInactivePty();
+    commandMocks.readAgentSessionTerminal.mockResolvedValue({
+      snapshot: "独立归档正文",
+      isActive: false,
+    });
+
+    const { rerender } = render(
+      <AgentTuiSessionView
+        projectId={2}
+        sessionId={45}
+        sessionStatus="closed"
+        issueStatus={null}
+        isActive
+        logPath="/Users/x/.redwhisk/session-logs/archive/project-2/archive-project-2-standalone-session-45.log"
+      />,
+    );
+
+    expect(
+      await screen.findByLabelText(/归档回看|archive view/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("agent-tui-terminal-surface"),
+    ).not.toBeInTheDocument();
+    expect(commandMocks.resumeAgentSession).not.toHaveBeenCalled();
+
+    mockInactivePty();
+    commandMocks.resumeAgentSession.mockResolvedValue({
+      sessionId: 46,
+      threadId: "thread-46",
+    });
+
+    rerender(
+      <AgentTuiSessionView
+        projectId={2}
+        sessionId={46}
+        sessionStatus="closed"
+        issueStatus={null}
+        isActive
+        logPath="/Users/x/.redwhisk/session-logs/runtime/project-2/standalone-session-46.log"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(commandMocks.resumeAgentSession).toHaveBeenCalledWith({
+        projectId: 2,
+        sessionId: 46,
+      });
+    });
+  });
 });

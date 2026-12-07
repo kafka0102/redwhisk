@@ -10,7 +10,7 @@ import {
   TooltipTrigger,
 } from "../../../components/ui/tooltip";
 import { useI18n } from "../../../shared/i18n/i18n";
-import { getDisplayModeDefaults } from "../../settings/agent-display-mode";
+import { getDisplayModeDefaults } from "../../../shared/agents/agent-display-mode";
 import {
   switchAgentSessionDisplayMode,
   type AgentSessionStatus,

@@ -339,6 +339,7 @@ export function AgentsActivity({
       return [
         {
           sessionId,
+          issueId: session.issueId,
           agentType: session.agentType,
           agentProfileId: session.agentProfileId,
           agentProfileName: session.agentProfileName,

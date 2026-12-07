@@ -8,6 +8,7 @@ import { defaultAgentsActivityIssues } from "./agents-activity-test-support";
 import {
   deleteAgentSession,
   listAgentSessions,
+  readAgentSessionTerminal,
   updateAgentSessionTitle,
 } from "./agent-session-commands";
 import { clearSessionReturnState } from "./session-pane/session-return-cache";
@@ -75,6 +76,7 @@ vi.mock("./agent-session-commands", () => ({
   injectAgentSessionPrompt: vi.fn(),
   listAgentSessions: vi.fn(),
   openOriginalAgentSession: vi.fn(),
+  readAgentSessionTerminal: vi.fn(),
   resumeAgentSession: vi.fn(),
   setAgentSessionAttention: vi.fn(),
   updateAgentSessionTitle: vi.fn(),
@@ -104,12 +106,19 @@ vi.mock("../issues/issue-commands", () => issueCommandMocks);
 vi.mock("../terminals/project-terminal-commands", () => terminalCommandMocks);
 
 const listAgentSessionsMock = vi.mocked(listAgentSessions);
+const readAgentSessionTerminalMock = vi.mocked(readAgentSessionTerminal);
 const deleteAgentSessionMock = vi.mocked(deleteAgentSession);
 const updateAgentSessionTitleMock = vi.mocked(updateAgentSessionTitle);
 
 describe("AgentsActivity standalone session AC-21~AC-23", () => {
   beforeEach(() => {
     listAgentSessionsMock.mockReset();
+    readAgentSessionTerminalMock.mockReset();
+    readAgentSessionTerminalMock.mockResolvedValue({
+      sessionId: 806,
+      snapshot: "独立会话归档正文",
+      isActive: false,
+    });
     deleteAgentSessionMock.mockReset();
     updateAgentSessionTitleMock.mockReset();
     issueCommandMocks.listIssues.mockReset();
@@ -384,5 +393,38 @@ describe("AgentsActivity standalone session AC-21~AC-23", () => {
         deleteWorktree: false,
       });
     });
+  });
+
+  it("AgentsActivity 向 SessionWorkspaceEntry 写入 issueId，使已归档关闭的独立会话进入只读归档视图", async () => {
+    clearSessionReturnState(1);
+    listAgentSessionsMock.mockResolvedValue({
+      sessions: [
+        makeAgentSession({
+          sessionId: 806,
+          number: 6,
+          issueId: null,
+          issueNumber: null,
+          issueTitle: null,
+          issueStatus: null,
+          status: "closed",
+          title: "Archived Standalone",
+          displayMode: "json",
+          logPath:
+            "/tmp/data/session-logs/archive/project-1/archive-project-1-standalone-session-806.log",
+        }),
+      ],
+    });
+
+    const { container } = render(
+      <AgentsActivity activeSessionId={806} projectId={1} />,
+    );
+
+    expect(
+      await screen.findByLabelText("Completed issue archive"),
+    ).toBeInTheDocument();
+    expect(
+      container.querySelector(".completed-session-review__surface"),
+    ).not.toBeNull();
+    expect(screen.queryByTestId("agent-session-view")).not.toBeInTheDocument();
   });
 });

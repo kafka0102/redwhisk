@@ -1228,7 +1228,21 @@
     "moveToReview": "Move to Review",
     "renameSessionDialogTitle": "Rename session",
     "renameSessionCancel": "Cancel",
-    "renameSessionSave": "Save"
+    "renameSessionSave": "Save",
+    "standaloneCompleteDialogTitle": "Complete standalone session",
+    "standaloneCompleteDialogDescription": "Merge commits from the working branch into the target branch, clean up the worktree, and close this session.",
+    "standaloneCompleteWorkBranch": "Working branch",
+    "standaloneCompleteTargetBranch": "Target branch",
+    "standaloneCompleteCancel": "Cancel",
+    "standaloneCompleteConfirm": "Merge into base and complete",
+    "standaloneCompleteSuccess": "Standalone session completed",
+    "deleteLinkedIssueTitle": "Delete linked Issue",
+    "confirmDeleteLinkedIssue": "Delete the linked Issue and this Session? This action cannot be undone.",
+    "confirmDeleteLinkedIssueWithWorktree": "Delete the linked Issue, this Session, and its managed worktree? This action cannot be undone.",
+    "deleteLinkedIssueCancel": "Cancel",
+    "deleteLinkedIssueConfirm": "Delete",
+    "syncDeleteGithubIssue": "Also delete the Issue on GitHub",
+    "syncDeleteGitlabIssue": "Also delete the Issue on GitLab"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {

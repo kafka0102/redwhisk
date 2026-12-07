@@ -26,6 +26,7 @@ export interface UseAgentTuiSessionResumeArgs {
   sessionId: number;
   sessionStatus?: AgentSessionStatus;
   issueStatus?: IssueStatus | null;
+  isArchived?: boolean;
   /** 是否为当前选中 session（实例池 hidden 时为 false，不自动 resume）。 */
   isActive?: boolean;
   /** 为 false 时完全不探测 / 不 resume（Issue 只读路径不挂此 hook）。 */
@@ -50,6 +51,7 @@ export function useAgentTuiSessionResume({
   sessionId,
   sessionStatus,
   issueStatus = null,
+  isArchived = false,
   isActive = true,
   autoResumeEnabled = true,
 }: UseAgentTuiSessionResumeArgs): UseAgentTuiSessionResumeResult {
@@ -146,6 +148,7 @@ export function useAgentTuiSessionResume({
             isActive,
             sessionStatus,
             issueStatus,
+            isArchived,
             supportsTuiResume,
             isPtyActive,
           })
@@ -168,6 +171,7 @@ export function useAgentTuiSessionResume({
   }, [
     autoResumeEnabled,
     isActive,
+    isArchived,
     issueStatus,
     projectId,
     runResume,

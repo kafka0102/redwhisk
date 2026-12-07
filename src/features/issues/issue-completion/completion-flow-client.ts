@@ -6,33 +6,21 @@ import {
   type DirtyWorkspaceOption,
   type IssueRecord,
 } from "../issue-commands";
-import type { WorktreeMergeDetail } from "./issue-completion-helpers";
+import {
+  CompletionCancelledError,
+  CompletionFlowBlockedError,
+  WorktreeMergeConflictError,
+  type CompletionFlowBlockedResult,
+  type WorktreeMergeConflictSessionDetail,
+} from "../../../shared/issues/completion-flow-shared";
 
-export interface WorktreeMergeConflictSessionDetail extends WorktreeMergeDetail {
-  sessionId?: number | null;
-}
-
-export class CompletionCancelledError extends Error {
-  constructor() {
-    super("completion cancelled");
-    this.name = "CompletionCancelledError";
-  }
-}
-
-export class WorktreeMergeConflictError extends Error {
-  constructor(readonly detail: WorktreeMergeConflictSessionDetail) {
-    super("worktree merge conflict");
-    this.name = "WorktreeMergeConflictError";
-  }
-}
-
-/** 非 merge_conflict 的 blocked 终态，携带完整 flow 结果供 surface 适配。 */
-export class CompletionFlowBlockedError extends Error {
-  constructor(readonly result: CompleteIssueFlowResult) {
-    super(result.message);
-    this.name = "CompletionFlowBlockedError";
-  }
-}
+export {
+  CompletionCancelledError,
+  CompletionFlowBlockedError,
+  WorktreeMergeConflictError,
+  type CompletionFlowBlockedResult,
+  type WorktreeMergeConflictSessionDetail,
+};
 
 export interface CompletionFlowDecisionPorts {
   /** loading 指示（issues 全屏 loading / agents 可选用）。 */

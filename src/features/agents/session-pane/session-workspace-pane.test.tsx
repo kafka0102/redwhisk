@@ -60,16 +60,22 @@ vi.mock("./agent-session-view", () => ({
     sessionId,
     agentProfileId,
     agentProfileName,
+    readOnly,
+    isCompletedSession,
   }: {
     sessionId: number;
     agentProfileId?: number;
     agentProfileName?: string;
+    readOnly?: boolean;
+    isCompletedSession?: boolean;
   }) =>
     createElement("div", {
       "data-testid": `agent-session-view:${sessionId}`,
       "data-agent-profile-id":
         agentProfileId !== undefined ? String(agentProfileId) : "",
       "data-agent-profile-name": agentProfileName ?? "",
+      "data-read-only": String(readOnly ?? false),
+      "data-completed-session": String(isCompletedSession ?? false),
     }),
 }));
 
@@ -426,5 +432,172 @@ describe("SessionWorkspacePane", () => {
     expect(
       screen.getByTestId("topbar-right-action-completed"),
     ).toBeInTheDocument();
+  });
+
+  it("已完成归档的独立 Session（JSON 与 TUI）均走只读归档视图，未归档 closed / stopped / crashed 或带 issueId 的未完成会话保持交互视图", async () => {
+    const archivePath =
+      "/tmp/data/session-logs/archive/project-1/archive-project-1-standalone-session-51.log";
+    const runtimePath =
+      "/tmp/data/session-logs/runtime/project-1/standalone-session-52.log";
+
+    const { container, rerender } = renderPane({
+      workspace: {
+        sessionId: 51,
+        issueId: null,
+        issueStatus: null,
+        sessionStatus: "closed",
+        displayMode: "json",
+        logPath: archivePath,
+      },
+    });
+    expect(container.querySelector(`.${SURFACE_CLASS}`)).not.toBeNull();
+    expect(await screen.findByTestId("agent-markdown")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("agent-session-view:51"),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        workspace={buildWorkspace({
+          sessionId: 52,
+          issueId: null,
+          issueStatus: null,
+          sessionStatus: "closed",
+          displayMode: "tui",
+          logPath: archivePath,
+        })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+    expect(container.querySelector(`.${SURFACE_CLASS}`)).not.toBeNull();
+    expect(
+      screen.queryByTestId("agent-tui-session-view:52"),
+    ).not.toBeInTheDocument();
+
+    // runtime 目录下的 closed 独立会话（如 TUI /exit）不得切到只读归档。
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        workspace={buildWorkspace({
+          sessionId: 53,
+          issueId: null,
+          issueStatus: null,
+          sessionStatus: "closed",
+          displayMode: "tui",
+          logPath: runtimePath,
+        })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+    expect(container.querySelector(`.${SURFACE_CLASS}`)).toBeNull();
+    expect(screen.getByTestId("agent-tui-session-view:53")).toBeInTheDocument();
+
+    // stopped / crashed 独立 JSON 会话保留交互视图并透传 readOnly=false / isCompletedSession=false。
+    for (const sessionStatus of ["stopped", "crashed"] as const) {
+      rerender(
+        <SessionWorkspacePane
+          isCurrent
+          projectId={1}
+          workspace={buildWorkspace({
+            sessionId: 54,
+            issueId: null,
+            issueStatus: null,
+            sessionStatus,
+            displayMode: "json",
+            logPath: archivePath,
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+        />,
+      );
+      const view = screen.getByTestId("agent-session-view:54");
+      expect(view).toHaveAttribute("data-read-only", "false");
+      expect(view).toHaveAttribute("data-completed-session", "false");
+    }
+
+    // 关联运行中 Issue 时即使 logPath 出现 archive 也不误判独立完成。
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        workspace={buildWorkspace({
+          sessionId: 55,
+          issueId: 8,
+          issueStatus: "running",
+          sessionStatus: "closed",
+          displayMode: "json",
+          logPath: archivePath,
+        })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("agent-session-view:55")).toHaveAttribute(
+      "data-completed-session",
+      "false",
+    );
+  });
+
+  it("省略 issueId（undefined）时即使 issueStatus 为 null、sessionStatus 为 closed 且 logPath 在 archive 下也不得进入只读归档视图", () => {
+    const archivePath =
+      "/tmp/data/session-logs/archive/project-1/archive-project-1-standalone-session-56.log";
+
+    const { container, rerender } = renderPane({
+      workspace: {
+        sessionId: 56,
+        issueStatus: null,
+        sessionStatus: "closed",
+        displayMode: "json",
+        logPath: archivePath,
+      },
+    });
+    expect(container.querySelector(`.${SURFACE_CLASS}`)).toBeNull();
+    const jsonView = screen.getByTestId("agent-session-view:56");
+    expect(jsonView).toBeInTheDocument();
+    expect(jsonView).toHaveAttribute("data-read-only", "false");
+    expect(jsonView).toHaveAttribute("data-completed-session", "false");
+
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        workspace={buildWorkspace({
+          sessionId: 57,
+          issueStatus: null,
+          sessionStatus: "closed",
+          displayMode: "tui",
+          logPath: archivePath,
+        })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+    expect(container.querySelector(`.${SURFACE_CLASS}`)).toBeNull();
+    expect(screen.getByTestId("agent-tui-session-view:57")).toBeInTheDocument();
   });
 });

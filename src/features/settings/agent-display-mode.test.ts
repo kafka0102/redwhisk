@@ -4,7 +4,7 @@ import {
   getDisplayModeDefaults,
   resolveDisplayModeOnAgentTypeChange,
 } from "./agent-display-mode";
-import type { AgentType } from "../agents/agent-session-commands";
+import type { AgentType } from "../../shared/agents/agent-type";
 
 describe("getDisplayModeDefaults", () => {
   it.each(["codex", "claude", "opencode", "grok", "antigravity"] as const)(

@@ -140,6 +140,7 @@ export function useSingleWindowSessionActions({
         {
           sessionId,
           projectId: session.projectId,
+          issueId: session.issueId,
           agentType: session.agentType,
           agentProfileId: session.agentProfileId,
           agentProfileName: session.agentProfileName,
