@@ -6,7 +6,9 @@ use std::io::{self, BufRead, BufReader};
 use std::path::Path;
 
 use crate::types::agent_session::TimelineHistoryItem;
-use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem, SnapshotText};
+use crate::types::agent_session_stream::{
+    AgentStreamEvent, AgentTimelineItem, SnapshotText, ToolCallDetail,
+};
 use crate::types::errors::CommandError;
 
 use super::super::service::agent_session_start_error;
@@ -243,7 +245,7 @@ impl OpenReplay {
                         ..
                     }
                 );
-                push_compacted_timeline_item(
+                let stored = push_compacted_timeline_item(
                     &mut self.history.items,
                     TimelineHistoryItem {
                         item,
@@ -251,6 +253,7 @@ impl OpenReplay {
                         turn_id: self.current_turn_id.clone(),
                     },
                 );
+                strip_subagent_tool_call_body(&mut stored.item);
                 if has_explicit_reasoning_duration {
                     self.pending_reasoning_started_at = None;
                 } else if starts_reasoning_without_duration
@@ -320,4 +323,60 @@ fn hydrate_assistant_snapshots(path: &Path, items: &mut [TimelineHistoryItem]) -
         *text = full;
     }
     Ok(())
+}
+
+/// 打开回放时将子智能体的工具调用正文收成占位，仅保留摘要字段与回读 `log_offset`。
+/// 若摘要字段为空则保留原正文，避免触发前端 `isEmptyToolCall` 把该条目过滤掉。
+fn strip_subagent_tool_call_body(item: &mut AgentTimelineItem) {
+    let AgentTimelineItem::ToolCall {
+        detail,
+        subagent_id,
+        ..
+    } = item
+    else {
+        return;
+    };
+    if !subagent_id
+        .as_deref()
+        .is_some_and(|id| !id.trim().is_empty())
+    {
+        return;
+    }
+    match detail {
+        ToolCallDetail::Shell {
+            command,
+            output,
+            exit_code,
+        } => {
+            if !command.trim().is_empty() || exit_code.is_some() {
+                *output = None;
+            }
+        }
+        ToolCallDetail::Read { path, content } | ToolCallDetail::Write { path, content } => {
+            if !path.trim().is_empty() {
+                *content = None;
+            }
+        }
+        ToolCallDetail::Edit { path, diff } => {
+            if !path.trim().is_empty() {
+                *diff = None;
+            }
+        }
+        ToolCallDetail::Search { query, matches, .. } => {
+            if !query.trim().is_empty() {
+                matches.clear();
+            }
+        }
+        ToolCallDetail::Unknown {
+            raw_input,
+            raw_output,
+        } => {
+            if raw_input.as_deref().is_some_and(|v| !v.trim().is_empty()) {
+                *raw_output = None;
+            }
+        }
+        ToolCallDetail::SubAgent { .. }
+        | ToolCallDetail::CollabAgent { .. }
+        | ToolCallDetail::Plan { .. } => {}
+    }
 }

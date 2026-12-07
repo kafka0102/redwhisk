@@ -141,7 +141,7 @@ fn finalize_pending_reasoning_duration(
 fn push_compacted_timeline_item(
     items: &mut Vec<TimelineHistoryItem>,
     incoming: TimelineHistoryItem,
-) {
+) -> &mut TimelineHistoryItem {
     let item = &incoming.item;
     match item {
         AgentTimelineItem::AssistantMessage {
@@ -165,11 +165,12 @@ fn push_compacted_timeline_item(
                 // 与前端 reducer 一致：仍是尾项时原地替换，中间已有别的条目则挪到尾部。
                 if index + 1 == items.len() {
                     items[index] = incoming;
-                } else {
-                    items.remove(index);
-                    items.push(incoming);
+                    return &mut items[index];
                 }
-                return;
+                items.remove(index);
+                items.push(incoming);
+                let last_index = items.len() - 1;
+                return &mut items[last_index];
             }
         }
         AgentTimelineItem::UserMessage {
@@ -186,7 +187,7 @@ fn push_compacted_timeline_item(
                 )
             }) {
                 items[index] = incoming;
-                return;
+                return &mut items[index];
             }
         }
         AgentTimelineItem::Reasoning { subagent_id, .. } => {
@@ -198,13 +199,12 @@ fn push_compacted_timeline_item(
                 }) if existing_source == subagent_id
             );
             if same_source {
-                if let Some(last) = items.last_mut() {
-                    let previous = last.item.clone();
-                    last.item = merge_reasoning_timeline_item(previous, incoming.item);
-                    last.log_offset = incoming.log_offset.or(last.log_offset);
-                    last.turn_id = incoming.turn_id.or(last.turn_id.clone());
-                    return;
-                }
+                let last_index = items.len() - 1;
+                let previous = items[last_index].item.clone();
+                items[last_index].item = merge_reasoning_timeline_item(previous, incoming.item);
+                items[last_index].log_offset = incoming.log_offset.or(items[last_index].log_offset);
+                items[last_index].turn_id = incoming.turn_id.or(items[last_index].turn_id.clone());
+                return &mut items[last_index];
             }
         }
         AgentTimelineItem::ToolCall {
@@ -226,7 +226,7 @@ fn push_compacted_timeline_item(
                 items[index].item = merge_tool_call_timeline_item(previous, incoming.item);
                 items[index].log_offset = incoming.log_offset.or(items[index].log_offset);
                 items[index].turn_id = incoming.turn_id.or(items[index].turn_id.clone());
-                return;
+                return &mut items[index];
             }
         }
         AgentTimelineItem::Todo { .. } => {
@@ -234,18 +234,19 @@ fn push_compacted_timeline_item(
                 items.last().map(|entry| &entry.item),
                 Some(AgentTimelineItem::Todo { .. })
             ) {
-                if let Some(last) = items.last_mut() {
-                    last.item = incoming.item;
-                    last.log_offset = incoming.log_offset.or(last.log_offset);
-                    last.turn_id = incoming.turn_id.or(last.turn_id.clone());
-                    return;
-                }
+                let last_index = items.len() - 1;
+                items[last_index].item = incoming.item;
+                items[last_index].log_offset = incoming.log_offset.or(items[last_index].log_offset);
+                items[last_index].turn_id = incoming.turn_id.or(items[last_index].turn_id.clone());
+                return &mut items[last_index];
             }
         }
         _ => {}
     }
 
     items.push(incoming);
+    let last_index = items.len() - 1;
+    &mut items[last_index]
 }
 
 fn merge_reasoning_timeline_item(

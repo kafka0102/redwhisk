@@ -4,7 +4,8 @@ use crate::features::agent_session::session_log_tail::{reset_tail_peak, tail_pea
 use crate::features::agent_session::timeline::read_timeline_from_log_path;
 use crate::types::agent_session_stream::{
     AgentPermissionAction, AgentPermissionRequest, AgentStreamEvent, AgentStreamEventEnvelope,
-    AgentTimelineItem, PermissionBehavior, PermissionKind, ToolCallDetail, ToolCallStatus,
+    AgentTimelineItem, PermissionBehavior, PermissionKind, SearchMode, ToolCallDetail,
+    ToolCallStatus,
 };
 
 fn permission_requested(seq: u64, request_id: &str) -> AgentStreamEventEnvelope {
@@ -277,4 +278,168 @@ fn open_replay_collects_permission_requests_that_are_still_waiting() {
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].id, "perm-waiting");
     assert_eq!(pending[0].kind, PermissionKind::Tool);
+}
+
+fn sub_tool_call(call_id: &str, name: &str, detail: ToolCallDetail) -> AgentTimelineItem {
+    AgentTimelineItem::ToolCall {
+        call_id: call_id.to_string(),
+        name: name.to_string(),
+        detail,
+        status: ToolCallStatus::Completed,
+        error: None,
+        subagent_id: Some("sub-1".to_string()),
+    }
+}
+
+#[test]
+fn strip_subagent_tool_call_body_keeps_fallback_body_when_summary_is_empty() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let log_path = temp_dir.path().join("empty-summary-subagent.jsonl");
+    let events = vec![
+        envelope(
+            1,
+            "turn-1",
+            sub_tool_call(
+                "sub-shell-empty",
+                "shell",
+                ToolCallDetail::Shell {
+                    command: String::new(),
+                    output: Some("only-out".into()),
+                    exit_code: None,
+                },
+            ),
+        ),
+        envelope(
+            2,
+            "turn-1",
+            sub_tool_call(
+                "sub-shell-exit-only",
+                "shell",
+                ToolCallDetail::Shell {
+                    command: String::new(),
+                    output: Some("exit-only-out".into()),
+                    exit_code: Some(0),
+                },
+            ),
+        ),
+        envelope(
+            3,
+            "turn-1",
+            sub_tool_call(
+                "sub-read-empty",
+                "read",
+                ToolCallDetail::Read {
+                    path: String::new(),
+                    content: Some("read-fallback".into()),
+                },
+            ),
+        ),
+        envelope(
+            4,
+            "turn-1",
+            sub_tool_call(
+                "sub-edit-empty",
+                "edit",
+                ToolCallDetail::Edit {
+                    path: String::new(),
+                    diff: Some("edit-fallback".into()),
+                },
+            ),
+        ),
+        envelope(
+            5,
+            "turn-1",
+            sub_tool_call(
+                "sub-write-empty",
+                "write",
+                ToolCallDetail::Write {
+                    path: String::new(),
+                    content: Some("write-fallback".into()),
+                },
+            ),
+        ),
+        envelope(
+            6,
+            "turn-1",
+            sub_tool_call(
+                "sub-search-empty",
+                "search",
+                ToolCallDetail::Search {
+                    query: String::new(),
+                    mode: SearchMode::Content,
+                    matches: vec!["m1".into()],
+                },
+            ),
+        ),
+        envelope(
+            7,
+            "turn-1",
+            sub_tool_call(
+                "sub-unknown-empty",
+                "custom",
+                ToolCallDetail::Unknown {
+                    raw_input: None,
+                    raw_output: Some("raw-out".into()),
+                },
+            ),
+        ),
+        envelope(
+            8,
+            "turn-1",
+            sub_tool_call(
+                "sub-plan",
+                "plan",
+                ToolCallDetail::Plan {
+                    text: "plan-text".into(),
+                },
+            ),
+        ),
+    ];
+    write_log(&log_path, &events);
+
+    let history = read_timeline_from_log_path(log_path.to_str().expect("utf8")).expect("replay");
+    assert_eq!(history.items.len(), 8);
+    let details: Vec<_> = history
+        .items
+        .iter()
+        .map(|entry| match &entry.item {
+            AgentTimelineItem::ToolCall {
+                call_id, detail, ..
+            } => (call_id.as_str(), detail),
+            other => panic!("unexpected item: {other:?}"),
+        })
+        .collect();
+
+    assert!(
+        matches!(details[0], ("sub-shell-empty", ToolCallDetail::Shell { output: Some(o), .. }) if o == "only-out")
+    );
+    assert!(matches!(
+        details[1],
+        (
+            "sub-shell-exit-only",
+            ToolCallDetail::Shell {
+                output: None,
+                exit_code: Some(0),
+                ..
+            }
+        )
+    ));
+    assert!(
+        matches!(details[2], ("sub-read-empty", ToolCallDetail::Read { content: Some(c), .. }) if c == "read-fallback")
+    );
+    assert!(
+        matches!(details[3], ("sub-edit-empty", ToolCallDetail::Edit { diff: Some(d), .. }) if d == "edit-fallback")
+    );
+    assert!(
+        matches!(details[4], ("sub-write-empty", ToolCallDetail::Write { content: Some(c), .. }) if c == "write-fallback")
+    );
+    assert!(
+        matches!(details[5], ("sub-search-empty", ToolCallDetail::Search { matches, .. }) if matches == &vec!["m1".to_string()])
+    );
+    assert!(
+        matches!(details[6], ("sub-unknown-empty", ToolCallDetail::Unknown { raw_output: Some(o), .. }) if o == "raw-out")
+    );
+    assert!(
+        matches!(details[7], ("sub-plan", ToolCallDetail::Plan { text }) if text == "plan-text")
+    );
 }

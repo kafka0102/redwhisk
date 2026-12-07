@@ -111,6 +111,8 @@ mod original_session_tests;
 #[cfg(test)]
 mod timeline_cursor_tests;
 #[cfg(test)]
+mod timeline_replay_subagent_tests;
+#[cfg(test)]
 mod timeline_replay_tests;
 #[cfg(test)]
 mod timeline_roster_window_tests;

@@ -90,8 +90,8 @@ pub(super) fn for_each_session_log_line_in_turn_window(
     for_each_session_log_line_in_turn_window_chunked(path, turn_limit, TAIL_CHUNK_START, visit)
 }
 
-/// 逐行访问打开回放窗口：从文件末尾凑满 `tool_call_limit` 次不同的工具调用。
-/// 窗口起点是这第 N 次调用的最新一帧；更早的快照帧不会被读入。
+/// 逐行访问打开回放窗口：从文件末尾凑满 `tool_call_limit` 次主智能体的独立工具调用。
+/// 子智能体的工具调用不计入配额。窗口起点是这第 N 次调用的最新一帧；更早的快照帧不会被读入。
 pub(super) fn for_each_session_log_line_in_tool_call_window(
     path: &Path,
     tool_call_limit: usize,
@@ -102,7 +102,7 @@ pub(super) fn for_each_session_log_line_in_tool_call_window(
     }
     let mut seen = HashSet::<Vec<u8>>::new();
     for_each_from_rewind(path, TAIL_CHUNK_START, &mut visit, |line| {
-        let Some(call_id) = tool_call_id(line) else {
+        let Some(call_id) = main_tool_call_id(line) else {
             return false;
         };
         if !seen.insert(call_id.to_vec()) {
@@ -246,6 +246,41 @@ fn take_window_start(
     None
 }
 
+/// 主智能体工具调用行的 `callId`；带非空 `subagentId` 的子智能体工具调用返回 `None`。
+fn main_tool_call_id(line: &[u8]) -> Option<&[u8]> {
+    let call_id = tool_call_id(line)?;
+    if line_has_subagent_id(line) {
+        return None;
+    }
+    Some(call_id)
+}
+
+fn line_has_subagent_id(line: &[u8]) -> bool {
+    const KEY: &[u8] = b"\"subagentId\":";
+    let mut cursor = 0usize;
+    while let Some(rel) = find_slice(&line[cursor..], KEY) {
+        let key_start = cursor + rel;
+        cursor = key_start + KEY.len();
+        if key_start > 0 && line[key_start - 1] == b'\\' {
+            continue;
+        }
+        let rest = trim_ascii_start(&line[cursor..]);
+        let Some(after_quote) = rest.strip_prefix(b"\"") else {
+            continue;
+        };
+        let Some(end) = after_quote.iter().position(|byte| *byte == b'"') else {
+            continue;
+        };
+        if after_quote[..end]
+            .iter()
+            .any(|byte| !byte.is_ascii_whitespace())
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// 结构化工具调用行的 `callId`。正文里的转义引号不会被当成字段。
 fn tool_call_id(line: &[u8]) -> Option<&[u8]> {
     const TYPE_MARK: &[u8] = b"\"type\":\"tool_call\"";
@@ -308,6 +343,14 @@ fn line_is_turn_started(line: &[u8]) -> bool {
     }
     const MARKER: &[u8] = b"\"turn_started\"";
     trimmed.windows(MARKER.len()).any(|window| window == MARKER)
+}
+
+fn trim_ascii_start(bytes: &[u8]) -> &[u8] {
+    let start = bytes
+        .iter()
+        .position(|byte| !byte.is_ascii_whitespace())
+        .unwrap_or(bytes.len());
+    &bytes[start..]
 }
 
 fn trim_ascii(bytes: &[u8]) -> &[u8] {
@@ -387,5 +430,47 @@ mod tests {
         assert_eq!(got, lines);
         let one = read_session_log_turn_window(&path, 1).expect("window");
         assert_eq!(one, vec![turn_line(1), message_line(1)]);
+    }
+
+    #[test]
+    fn tool_call_window_ignores_subagent_tool_calls() {
+        let mut lines = Vec::new();
+        for index in 0..2 {
+            lines.push(format!(
+                r#"{{"event":{{"type":"timeline","item":{{"type":"tool_call","callId":"main-{index}","name":"shell","detail":{{"type":"shell","command":"echo {index}"}},"status":"completed"}}}}}}"#
+            ));
+        }
+        for index in 0..60 {
+            lines.push(format!(
+                r#"{{"event":{{"type":"timeline","item":{{"type":"tool_call","callId":"sub-{index}","name":"shell","detail":{{"type":"shell","command":"echo {index}"}},"status":"completed","subagentId":"sub-1"}}}}}}"#
+            ));
+        }
+        let dir = write_log(&lines, true);
+        let path = dir.path().join("session.jsonl");
+        let mut visited = Vec::new();
+        for_each_session_log_line_in_tool_call_window(&path, 50, |_, line| {
+            visited.push(std::str::from_utf8(line).unwrap().to_string());
+            Ok(())
+        })
+        .expect("window");
+        assert_eq!(visited.len(), 62);
+        assert!(visited[0].contains("\"main-0\""));
+        assert!(visited[1].contains("\"main-1\""));
+    }
+
+    #[test]
+    fn main_tool_call_id_handles_escaped_payload_and_blank_subagent_id() {
+        let main_escaped = br#"{"event":{"type":"timeline","item":{"type":"tool_call","callId":"c-main","name":"read","detail":{"type":"read","path":"a.json","content":"{\"subagentId\":\"fake\"}"},"status":"completed"}}}"#;
+        assert_eq!(main_tool_call_id(main_escaped), Some(b"c-main".as_slice()));
+
+        let sub_escaped = br#"{"event":{"type":"timeline","item":{"type":"tool_call","callId":"c-sub","name":"read","detail":{"type":"read","path":"a.json","content":"{\"subagentId\":\"fake\"}"},"status":"completed","subagentId":"sub-1"}}}"#;
+        assert_eq!(main_tool_call_id(sub_escaped), None);
+
+        let empty_sub = br#"{"event":{"type":"timeline","item":{"type":"tool_call","callId":"c-empty","name":"shell","detail":{"type":"shell","command":"ls"},"status":"completed","subagentId":""}}}"#;
+        let blank_sub = br#"{"event":{"type":"timeline","item":{"type":"tool_call","callId":"c-blank","name":"shell","detail":{"type":"shell","command":"ls"},"status":"completed","subagentId":"  "}}}"#;
+        let null_sub = br#"{"event":{"type":"timeline","item":{"type":"tool_call","callId":"c-null","name":"shell","detail":{"type":"shell","command":"ls"},"status":"completed","subagentId":null}}}"#;
+        assert_eq!(main_tool_call_id(empty_sub), Some(b"c-empty".as_slice()));
+        assert_eq!(main_tool_call_id(blank_sub), Some(b"c-blank".as_slice()));
+        assert_eq!(main_tool_call_id(null_sub), Some(b"c-null".as_slice()));
     }
 }
