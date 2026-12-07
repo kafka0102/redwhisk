@@ -117,12 +117,12 @@
 
 在单窗口模式下，左侧 Session 列表已经清晰高亮了当前 Session 名称与所属项目，因此**彻底移除原顶部单独占一行的「Session 名称 / ID」标题栏**（避免信息重复与高度浪费；独立 Session 改名通过左侧列表内联双击或工具栏 `⋯` 菜单完成）。
 
-右侧主区最上方收敛为**唯一一行紧凑（40px）的工作区控制栏**，全部承载 RedWhisk 已有高频能力（来源：[`session-workspace-tabs.tsx`](../../../src/features/agents/session-workspace/session-workspace-tabs.tsx)、[`session-display-mode-switch.tsx`](../../../src/features/agents/session-workspace/session-display-mode-switch.tsx)、[`agents-session-pane.tsx`](../../../src/features/agents/session-pane/agents-session-pane.tsx)）：
+右侧主区最上方收敛为**唯一一行紧凑（40px）的工作区控制栏**，全部承载 RedWhisk 已有高频能力（来源：[`session-workspace-tabs.tsx`](../../../src/features/agents/session-workspace/session-workspace-tabs.tsx)、`session-display-mode-switch.tsx`［现已并入 `session-topbar-actions.tsx`］、[`agents-session-pane.tsx`](../../../src/features/agents/session-pane/agents-session-pane.tsx)）：
 
 - **已运行 Session 顶栏**：
   - **左侧（工作区多 Tab）**：固定 `会话` Tab（带 Agent 图标，**只展示主 Agent 消息流**）+ 可通过 `+` 新增的可关闭 `终端` / `浏览器` Tab + 点击右侧打开的单槽 `文件` / `变更` Tab + **点击子智能体打开的可关闭 `Subagent` 独立 Tab**；
   - **右侧（高频操作区）**：
-    1. **展示形式切换图标（`ArrowLeftRight`）**：沿用现有 [`SessionDisplayModeSwitch`](../../../src/features/agents/session-workspace/session-display-mode-switch.tsx) 图标形态，不再裸露 `JSON / TUI` 术语；Tooltip 显示「切换为终端视图 / 切换为消息视图」，运行中点击弹出确认对话框提示；
+    1. **展示形式切换图标（`ArrowLeftRight`）**：沿用现有 `SessionDisplayModeSwitch`（现已收口为 `SessionTopbarActions` 下拉菜单项）图标形态，不再裸露 `JSON / TUI` 术语；Tooltip 显示「切换为终端视图 / 切换为消息视图」，运行中点击弹出确认对话框提示；
     2. **状态流转主按钮**：关联 Issue 时展示主推进拆分按钮（运行中显示 `移至 Review ▾`，Review 态显示 `标记完成 ▾` 触发完成流程；已完成态隐藏流转按钮）；独立 Session 展示 `⋯` 菜单（重命名、删除并清理托管 Worktree）；
     3. **右侧抽屉折叠开关**（`PanelRight` 图标）：随时展开/收起右侧面板。
 - **新建 Draft 未运行态顶栏**：

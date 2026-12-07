@@ -10,23 +10,21 @@ import {
   type SetStateAction,
 } from "react";
 
-import { LoadingDialog } from "@/components/ui/loading-dialog";
 import { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
-import { AgentMergePromptDialog } from "../agent-merge-prompt-dialog";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import {
   AgentsSessionPane,
   type LinkedSessionIssue,
 } from "../session-pane/agents-session-pane";
-import { StandaloneSessionDeleteDialog } from "../session-pane/standalone-session-delete-dialog";
+import { SessionActionDialogs } from "../session-pane/session-action-dialogs";
 import { useSessionSubagentsState } from "../session-pane/use-session-subagents-state";
 import { SessionSidePanel } from "../session-side-panel/session-side-panel";
 import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
 import { useSessionWorkspaceCache } from "../session-workspace/use-session-workspace-cache";
-import { useAgentSessionCompletionFlow } from "../use-agent-session-completion-flow";
+import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
 import { useSessionToolTabs } from "../use-session-tool-tabs";
 import {
   SESSION_SIDE_PANEL_MAX_WIDTH,
@@ -44,13 +42,13 @@ export interface SingleWindowOpenIssueRequest {
   sidePanelTab?: SessionSidePanelTab;
 }
 
-type CompletionFlowResult = ReturnType<typeof useAgentSessionCompletionFlow>;
+type LifecycleActionsResult = ReturnType<typeof useSessionLifecycleActions>;
 
 export interface SingleWindowCompletionPromptsRenderProps {
-  dirty: CompletionFlowResult["dirtyWorkspaceDialog"];
-  closeout: CompletionFlowResult["closeoutDialog"];
-  onDirtyDecision: CompletionFlowResult["resolveDirtyWorkspaceDecision"];
-  onCloseoutDecision: CompletionFlowResult["resolveCloseoutDecision"];
+  dirty: LifecycleActionsResult["dirtyWorkspaceDialog"];
+  closeout: LifecycleActionsResult["closeoutDialog"];
+  onDirtyDecision: LifecycleActionsResult["resolveDirtyWorkspaceDecision"];
+  onCloseoutDecision: LifecycleActionsResult["resolveCloseoutDecision"];
 }
 
 export interface SingleWindowSessionsPaneProps {
@@ -61,6 +59,7 @@ export interface SingleWindowSessionsPaneProps {
   refreshSessions: () => Promise<AgentSessionListItem[]>;
   onSelectSession?: (sessionId: number | null) => void;
   onOpenIssue?: (request: SingleWindowOpenIssueRequest) => void;
+  onLinkedIssueDeleted?: (projectId: number, issueId: number) => void;
   renderCompletionPrompts?: (
     props: SingleWindowCompletionPromptsRenderProps,
   ) => ReactNode;
@@ -81,6 +80,7 @@ export function SingleWindowSessionsPane({
   refreshSessions,
   onSelectSession,
   onOpenIssue,
+  onLinkedIssueDeleted,
   renderCompletionPrompts,
   emptyStateMessage,
 }: SingleWindowSessionsPaneProps): ReactElement {
@@ -193,6 +193,7 @@ export function SingleWindowSessionsPane({
   const {
     cachedSessionIds,
     sessionWorkspaces,
+    removeCachedSession,
     isDeletingSession,
     deleteTargetSession,
     setDeleteTargetSession,
@@ -214,28 +215,10 @@ export function SingleWindowSessionsPane({
     terminalPanelStateBySessionId,
     browserTabsBySessionId,
     clearToolTabsForSession,
+    clearSubagentsForSession,
   });
 
-  const {
-    setIsCompletionLoadingDialogDismissed,
-    dirtyWorkspaceDialog,
-    closeoutDialog,
-    mergePromptSessionId,
-    isSubmittingMergePrompt,
-    isCompletionLoadingDialogOpen,
-    canRenderTransitionButton,
-    canRenderTransitionMenu,
-    isTransitionPending,
-    transitionMenuOptions,
-    sessionTransitionPhase,
-    acknowledgeSessionAttention,
-    handleTransitionAction,
-    handleTransitionMainAction,
-    resolveDirtyWorkspaceDecision,
-    resolveCloseoutDecision,
-    handleConfirmMergePrompt,
-    handleCloseMergePrompt,
-  } = useAgentSessionCompletionFlow({
+  const lifecycle = useSessionLifecycleActions({
     projectId: activeProjectId,
     locale,
     messages,
@@ -245,23 +228,29 @@ export function SingleWindowSessionsPane({
     refreshSessions,
     selectedSession,
     linkedIssue,
+    currentSessionId,
     confirm,
     showAlert,
     showCommandErrorAlert,
     setIsTransitionMenuOpen,
-    isDeletingSession,
+    isDeletingStandaloneSession: isDeletingSession,
     reviewedIssueIdsRef,
     completedIssueIdsRef,
     closedSessionIdsRef,
+    clearShellTerminalsForSession,
+    clearToolTabsForSession,
+    clearSubagentsForSession,
+    removeCachedSession,
     resolveProjectIdForSession,
     useRefreshSessionsOnAttention: true,
-    onSessionCompleted: clearShellTerminalsForSession,
+    onSelectSessionAfterLinkedDelete: onSelectSession,
+    onLinkedIssueDeleted,
   });
 
   const singleWindowTransitionButtonLabel =
-    sessionTransitionPhase === "running"
+    lifecycle.sessionTransitionPhase === "running"
       ? t("agentsFeature.moveToReview")
-      : sessionTransitionPhase === "review"
+      : lifecycle.sessionTransitionPhase === "review"
         ? messages.agentsFeature.completionMarkDone
         : null;
 
@@ -302,44 +291,49 @@ export function SingleWindowSessionsPane({
     >
       <AgentsSessionPane
         layoutMode="single-row"
-        canRenderTransitionButton={canRenderTransitionButton}
-        canRenderTransitionMenu={canRenderTransitionMenu}
+        canRenderTransitionButton={lifecycle.canRenderTransitionButton}
+        canRenderTransitionMenu={lifecycle.canRenderTransitionMenu}
         isActivityVisible={isActivityVisible}
         isTransitionMenuOpen={isTransitionMenuOpen}
-        isTransitionPending={isTransitionPending}
-        isDeletingSession={isDeletingSession}
+        isTransitionPending={lifecycle.isTransitionPending}
+        isCompletingStandalone={lifecycle.isCompletingStandalone}
+        isDeletingSession={lifecycle.isDeletingAnySession}
         isRenamingSessionTitle={isRenamingSessionTitle}
         isSidePanelOpen={isSessionSidePanelOpen}
         linkedIssue={linkedIssue}
         cachedSessionIds={cachedSessionIds}
         onAcknowledgeSessionAttention={(sessionId) => {
-          void acknowledgeSessionAttention(sessionId);
+          void lifecycle.acknowledgeSessionAttention(sessionId);
         }}
         onCloseWorkspaceTab={handleCloseWorkspaceTab}
         onCreateBrowserTab={handleCreateBrowserTabForSession}
         onCreateTerminalTab={handleOpenTerminalPanelForSession}
+        onCompleteStandaloneSession={lifecycle.handleCompleteStandaloneSession}
+        onDeleteLinkedIssue={lifecycle.handleRequestDeleteLinkedIssue}
         onDeleteSession={handleDeleteSession}
+        onDisplayModeSwitchError={showCommandErrorAlert}
         onRenameSessionTitle={handleRenameSessionTitle}
         onSelectWorkspaceTab={workspaceCache.selectWorkspaceTabForSession}
         onOpenFilePath={workspaceCache.openFilePathForSession}
         onOpenSubagentTab={handleOpenSubagentTab}
         onSessionSubagentsChange={handleSessionSubagentsChange}
         onToggleSidePanel={handleToggleSessionSidePanel}
+        onCloseTransitionMenu={() => setIsTransitionMenuOpen(false)}
         onToggleTransitionMenu={() =>
           setIsTransitionMenuOpen((current) => !current)
         }
         onTransitionAction={(action) => {
-          void handleTransitionAction(action);
+          void lifecycle.handleTransitionAction(action);
         }}
         onTransitionMainAction={(action) => {
-          void handleTransitionMainAction(action);
+          void lifecycle.handleTransitionMainAction(action);
         }}
         projectId={selectedSession.projectId}
         selectedSession={selectedSession}
         sessionWorkspaces={sessionWorkspaces}
         transitionButtonLabel={singleWindowTransitionButtonLabel}
-        transitionMenuOptions={transitionMenuOptions}
-        transitionPhase={sessionTransitionPhase}
+        transitionMenuOptions={lifecycle.transitionMenuOptions}
+        transitionPhase={lifecycle.sessionTransitionPhase}
       />
 
       {isSessionSidePanelOpen ? (
@@ -431,46 +425,30 @@ export function SingleWindowSessionsPane({
         </>
       ) : null}
 
-      {renderCompletionPrompts?.({
-        dirty: dirtyWorkspaceDialog,
-        closeout: closeoutDialog,
-        onDirtyDecision: resolveDirtyWorkspaceDecision,
-        onCloseoutDecision: resolveCloseoutDecision,
-      })}
-      <LoadingDialog
-        closeLabel={messages.agentsFeature.closeCompletionLoading}
-        message={messages.agentsFeature.completionSubmitting}
-        open={isCompletionLoadingDialogOpen}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            setIsCompletionLoadingDialogDismissed(true);
-          }
-        }}
-      />
-      <AgentMergePromptDialog
-        open={mergePromptSessionId !== null}
-        isSubmitting={isSubmittingMergePrompt}
-        onClose={handleCloseMergePrompt}
-        onConfirm={handleConfirmMergePrompt}
+      <SessionActionDialogs
         messages={messages}
-      />
-      <StandaloneSessionDeleteDialog
-        session={deleteTargetSession}
-        onOpenChange={(nextOpen) => {
+        completionPrompts={renderCompletionPrompts?.({
+          dirty: lifecycle.dirtyWorkspaceDialog,
+          closeout: lifecycle.closeoutDialog,
+          onDirtyDecision: lifecycle.resolveDirtyWorkspaceDecision,
+          onCloseoutDecision: lifecycle.resolveCloseoutDecision,
+        })}
+        lifecycleDialogs={lifecycle.dialogProps}
+        deleteTargetStandaloneSession={deleteTargetSession}
+        onDeleteStandaloneOpenChange={(nextOpen) => {
           if (!nextOpen) {
             setDeleteTargetSession(null);
           }
         }}
-        onConfirm={(deleteWorktree) => {
+        onConfirmDeleteStandalone={(deleteWorktree) => {
           if (deleteTargetSession) {
-            clearSubagentsForSession(deleteTargetSession.sessionId);
             void executeDeleteSession(deleteTargetSession, deleteWorktree);
           }
           setDeleteTargetSession(null);
         }}
+        alertDialog={alertDialog}
+        confirmationDialog={confirmationDialog}
       />
-      {alertDialog}
-      {confirmationDialog}
     </section>
   );
 }

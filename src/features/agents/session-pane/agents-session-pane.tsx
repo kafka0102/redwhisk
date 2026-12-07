@@ -4,6 +4,7 @@ import { Check, Pencil, X } from "lucide-react";
 import { Input } from "../../../components/ui/input";
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentSessionListItem } from "../agent-session-commands";
+import { isCompletedStandaloneSession } from "../agent-session-completed";
 import { formatSessionTitle } from "../agent-session-formatters";
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import type { SessionWorkspaceTabKind } from "../session-workspace/session-workspace-types";
@@ -34,8 +35,9 @@ interface AgentsSessionPaneProps {
   layoutMode?: "legacy" | "single-row";
   canRenderTransitionButton: boolean;
   canRenderTransitionMenu: boolean;
-  isTransitionMenuOpen: boolean;
+  isTransitionMenuOpen?: boolean;
   isTransitionPending: boolean;
+  isCompletingStandalone?: boolean;
   isActivityVisible?: boolean;
   linkedIssue: LinkedSessionIssue | null;
   isDeletingSession: boolean;
@@ -49,6 +51,9 @@ interface AgentsSessionPaneProps {
   onCreateBrowserTab: (sessionId: number) => void;
   onCreateTerminalTab: (sessionId: number) => void;
   onDeleteSession: () => void;
+  onDeleteLinkedIssue?: () => void;
+  onCompleteStandaloneSession?: () => void;
+  onDisplayModeSwitchError?: (error: unknown) => void;
   onRenameSessionTitle: (sessionId: number, title: string) => Promise<void>;
   /** 打开指定 session 工作区内的文件（`workspaceCache.openFilePathForSession`）。 */
   onOpenFilePath: (sessionId: number, filePath: string) => void;
@@ -62,7 +67,8 @@ interface AgentsSessionPaneProps {
     subagents: SubagentDisplayItem[],
   ) => void;
   onToggleSidePanel: () => void;
-  onToggleTransitionMenu: () => void;
+  onToggleTransitionMenu?: () => void;
+  onCloseTransitionMenu?: () => void;
   onTransitionAction: (action: SessionIssueTransition) => void;
   onTransitionMainAction: (action: SessionIssueTransition) => void;
   projectId: number;
@@ -86,6 +92,7 @@ export function AgentsSessionPane({
   canRenderTransitionMenu,
   isTransitionMenuOpen,
   isTransitionPending,
+  isCompletingStandalone = false,
   isActivityVisible = true,
   linkedIssue,
   isDeletingSession,
@@ -96,6 +103,9 @@ export function AgentsSessionPane({
   onCreateBrowserTab,
   onCreateTerminalTab,
   onDeleteSession,
+  onDeleteLinkedIssue,
+  onCompleteStandaloneSession,
+  onDisplayModeSwitchError,
   onRenameSessionTitle,
   onOpenFilePath,
   onOpenSubagentTab,
@@ -103,6 +113,7 @@ export function AgentsSessionPane({
   onSessionSubagentsChange,
   onToggleSidePanel,
   onToggleTransitionMenu,
+  onCloseTransitionMenu,
   onTransitionAction,
   onTransitionMainAction,
   projectId,
@@ -165,21 +176,31 @@ export function AgentsSessionPane({
 
   const topbarActionsNode = selectedSession ? (
     <SessionTopbarActions
+      agentType={selectedSession.agentType}
       canRenderSidePanelToggle
       canRenderTransitionButton={canRenderTransitionButton}
       canRenderTransitionMenu={canRenderTransitionMenu}
+      displayMode={selectedSession.displayMode}
+      isCompletedStandalone={isCompletedStandaloneSession(selectedSession)}
+      isCompletingStandalone={isCompletingStandalone}
       isDeletingSession={isDeletingSession}
       isRenamingSessionTitle={isRenamingSessionTitle}
       isSidePanelOpen={isSidePanelOpen}
       isStandaloneSession={isStandaloneSession}
       isTransitionMenuOpen={isTransitionMenuOpen}
       isTransitionPending={isTransitionPending}
+      projectId={selectedSession.projectId}
       sessionId={selectedSession.sessionId}
+      sessionStatus={selectedSession.status}
       transitionButtonLabel={transitionButtonLabel}
       transitionMenuOptions={transitionMenuOptions}
       transitionPhase={transitionPhase}
       variant={isSingleRow ? "single-row" : "toolbar"}
+      onCloseTransitionMenu={onCloseTransitionMenu}
+      onCompleteStandaloneSession={onCompleteStandaloneSession}
+      onDeleteLinkedIssue={onDeleteLinkedIssue}
       onDeleteSession={onDeleteSession}
+      onDisplayModeSwitchError={onDisplayModeSwitchError}
       onRequestRenameSession={beginTitleEdit}
       onToggleSidePanel={onToggleSidePanel}
       onToggleTransitionMenu={onToggleTransitionMenu}

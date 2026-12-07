@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { IssuesActivity } from "../features/issues/issues-activity";
+import { issuePageStateCache } from "../features/issues/issues-activity-cache";
 import type { IssueOpenRequest } from "../features/issues/issue-open-request";
 import type { ChangedSourceFileOpenRequest } from "../features/changes/changes-activity";
 import type { SourceFileOpenRequest } from "../features/code/use-consume-source-file-open-request";
@@ -163,6 +164,14 @@ export function ActivityRouter({
             <AgentsActivity
               activeSessionId={activeAgentSessionId}
               isActivityVisible={isAgentsVisible}
+              onLinkedIssueDeleted={(deletedProjectId, deletedIssueId) => {
+                if (
+                  issuePageStateCache.get(deletedProjectId)?.selectedIssueId ===
+                  deletedIssueId
+                ) {
+                  issuePageStateCache.delete(deletedProjectId);
+                }
+              }}
               onOpenIssue={onOpenIssue}
               onOpenProjectSettings={onOpenProjectSettings}
               onSelectSession={onSelectAgentSession}

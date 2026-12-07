@@ -14,12 +14,7 @@ import {
 } from "./use-session-file-reading-position-cleanup";
 import { SessionChangeDiff } from "./session-change-diff";
 import { useI18n } from "../../../shared/i18n/i18n";
-import type {
-  AgentSessionStatus,
-  AgentType,
-  IssueStatus,
-} from "../agent-session-commands";
-import { SessionDisplayModeSwitch } from "./session-display-mode-switch";
+import type { AgentType } from "../agent-session-commands";
 import { getAgentLogoSrc } from "../agent-visuals";
 import { MultiDiffViewer } from "../../../shared/workspace/multi-diff-viewer";
 import type { SubagentStatus } from "../message-stream/message-stream-types";
@@ -60,9 +55,6 @@ interface SessionWorkspaceTabsProps {
   sessionId: number;
   workspacePath?: string | null;
   sessionAgentType: AgentType;
-  sessionDisplayMode?: "json" | "tui";
-  sessionIssueStatus?: IssueStatus | null;
-  sessionStatus?: AgentSessionStatus;
   sessionContent: ReactNode;
   subagentTabs?: SessionWorkspaceSubagentTab[];
   toolTabs: SessionWorkspaceToolTab[];
@@ -82,9 +74,6 @@ export function SessionWorkspaceTabs({
   sessionId,
   workspacePath = null,
   sessionAgentType,
-  sessionDisplayMode,
-  sessionIssueStatus,
-  sessionStatus,
   sessionContent,
   subagentTabs = [],
   toolTabs,
@@ -118,18 +107,6 @@ export function SessionWorkspaceTabs({
     activeSingleFileChangePath,
     activeSingleFileChangeCommitHash,
   );
-
-  const displayModeSwitchNode =
-    sessionDisplayMode && sessionStatus ? (
-      <SessionDisplayModeSwitch
-        agentType={sessionAgentType}
-        displayMode={sessionDisplayMode}
-        issueStatus={sessionIssueStatus ?? null}
-        projectId={projectId}
-        sessionId={sessionId}
-        sessionStatus={sessionStatus}
-      />
-    ) : null;
 
   const tabListNode = (
     <div className="session-workspace-tabs__list" role="tablist">
@@ -229,7 +206,6 @@ export function SessionWorkspaceTabs({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {singleRowTopbar ? null : displayModeSwitchNode}
     </div>
   );
 
@@ -245,7 +221,6 @@ export function SessionWorkspaceTabs({
         <div className="session-workspace-tabs__topbar" data-tauri-drag-region>
           {tabListNode}
           <div className="session-workspace-tabs__right-actions">
-            {displayModeSwitchNode}
             {rightActions}
           </div>
         </div>

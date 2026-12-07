@@ -18,6 +18,10 @@ import {
   getSessionTerminalPanelsState,
   setSessionTerminalPanelsState,
 } from "../../features/agents/session-workspace/session-terminal-panels-store";
+import {
+  issuePageStateCache,
+  resetIssuePageStateCacheForTests,
+} from "../../features/issues/issues-activity-cache";
 import { OPEN_AGENT_SESSION_EVENT } from "../../features/agents/session-notifications/session-monitor-commands";
 import {
   listProjectChangeRequests,
@@ -55,6 +59,7 @@ const tauriEventMocks = vi.hoisted(() => ({
 
 const childPropsCapture = vi.hoisted(() => ({
   unifiedSettingsProps: null as Record<string, unknown> | null,
+  sessionsPaneProps: null as Record<string, unknown> | null,
 }));
 
 const windowFullscreenMocks = vi.hoisted(() => ({
@@ -144,17 +149,19 @@ vi.mock("../../features/agents/single-window/single-window-draft-view", () => ({
 vi.mock(
   "../../features/agents/single-window/single-window-sessions-pane",
   () => ({
-    SingleWindowSessionsPane: ({
-      selectedSession,
-    }: {
+    SingleWindowSessionsPane: (props: {
       selectedSession: AgentSessionListItem | null;
-    }) => (
-      <div data-testid="mock-sessions-pane">
-        {selectedSession
-          ? `SessionPane:${selectedSession.sessionId}:${selectedSession.title ?? selectedSession.issueTitle ?? ""}`
-          : "SessionPane:empty"}
-      </div>
-    ),
+      onLinkedIssueDeleted?: (projectId: number, issueId: number) => void;
+    }) => {
+      childPropsCapture.sessionsPaneProps = props;
+      return (
+        <div data-testid="mock-sessions-pane">
+          {props.selectedSession
+            ? `SessionPane:${props.selectedSession.sessionId}:${props.selectedSession.title ?? props.selectedSession.issueTitle ?? ""}`
+            : "SessionPane:empty"}
+        </div>
+      );
+    },
   }),
 );
 
@@ -312,9 +319,11 @@ function emitTauriEvent(eventName: string, payload: unknown) {
 describe("SingleWindowWorkbenchApp", () => {
   beforeEach(() => {
     clearSessionTerminalPanelsStoreForTest();
+    resetIssuePageStateCacheForTests();
     tauriEventMocks.listeners.length = 0;
     tauriEventMocks.unlisten.mockReset();
     childPropsCapture.unifiedSettingsProps = null;
+    childPropsCapture.sessionsPaneProps = null;
     openDialogMock.mockReset();
     createProjectMock.mockReset();
     getProjectIconMock
@@ -1582,5 +1591,35 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(
       within(reviewCard).getByTestId("session-project-monogram"),
     ).toHaveTextContent("AA");
+  });
+
+  it("onLinkedIssueDeleted 仅在 issuePageStateCache 命中同一 issueId 时清理缓存，避免切回 Issues 后从缓存复活", async () => {
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(childPropsCapture.sessionsPaneProps).not.toBeNull();
+    });
+    const onLinkedIssueDeleted = childPropsCapture.sessionsPaneProps
+      ?.onLinkedIssueDeleted as
+      | ((projectId: number, issueId: number) => void)
+      | undefined;
+    expect(onLinkedIssueDeleted).toBeTypeOf("function");
+
+    issuePageStateCache.set(2, {
+      dialogMode: "edit",
+      form: { title: "Cached", description: "", attachments: [], labelIds: [] },
+      previousSelectedIssueId: null,
+      selectedIssueId: 18,
+      isReadOnlyEditRequested: false,
+      issueSnapshot: null,
+    });
+
+    // 其他 issueId 不得误清缓存
+    onLinkedIssueDeleted?.(2, 999);
+    expect(issuePageStateCache.has(2)).toBe(true);
+
+    // 命中同一 selectedIssueId 时清理缓存
+    onLinkedIssueDeleted?.(2, 18);
+    expect(issuePageStateCache.has(2)).toBe(false);
   });
 });

@@ -141,7 +141,8 @@ export function useAgentSessionCompletionFlow({
         ]
       : [];
   const canRenderTransitionButton = transitionButtonLabel !== null;
-  const canRenderTransitionMenu = transitionMenuOptions.length > 0;
+  const canRenderTransitionMenu =
+    sessionTransitionPhase === "running" || sessionTransitionPhase === "review";
   const isTransitionPending =
     isMarkingReview ||
     isCompletingClean ||

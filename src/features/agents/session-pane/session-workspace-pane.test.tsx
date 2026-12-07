@@ -34,8 +34,6 @@ vi.mock(
       ) => {
         tabsSpyMocks.onRender({
           sessionId: props.sessionId,
-          sessionDisplayMode: props.sessionDisplayMode,
-          sessionIssueStatus: props.sessionIssueStatus,
           singleRowTopbar: props.singleRowTopbar,
           rightActions: props.rightActions,
         });
@@ -340,8 +338,6 @@ describe("SessionWorkspacePane", () => {
     expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
       expect.objectContaining({
         sessionId: 31,
-        sessionDisplayMode: "json",
-        sessionIssueStatus: "running",
         singleRowTopbar: true,
         rightActions: jsonRightActions,
       }),
@@ -380,8 +376,6 @@ describe("SessionWorkspacePane", () => {
     expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
       expect.objectContaining({
         sessionId: 32,
-        sessionDisplayMode: "tui",
-        sessionIssueStatus: "running",
         singleRowTopbar: true,
         rightActions: tuiRightActions,
       }),
@@ -421,7 +415,6 @@ describe("SessionWorkspacePane", () => {
     expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
       expect.objectContaining({
         sessionId: 33,
-        sessionIssueStatus: "completed",
         singleRowTopbar: true,
         rightActions: completedRightActions,
       }),

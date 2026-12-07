@@ -9,29 +9,18 @@ import {
 
 import type { useI18n } from "../../../shared/i18n/i18n";
 import {
-  agentTuiTerminalViewKey,
-  clearTerminalViewState,
-} from "../../../shared/terminal/terminal-view-state";
-import { toast } from "../../../shared/toast";
-import {
-  deleteAgentSession,
   updateAgentSessionTitle,
   type AgentSessionListItem,
 } from "../agent-session-commands";
-import { clearComposerDraft } from "../composer/use-agent-composer";
-import { clearMessageStreamReturnState } from "../message-stream/message-stream-return-state";
 import type { SessionWorkspaceEntry } from "../session-pane/agents-session-pane";
-import { clearArchiveReviewScrollState } from "../session-pane/archive-review-scroll-state";
 import { useSessionPaneCache } from "../session-pane/use-session-pane-cache";
 import { SessionBrowserTab } from "../session-workspace/session-browser-tab";
 import { SessionTerminalTab } from "../session-workspace/session-terminal-tab";
 import type { SessionInlineTerminalPanelState } from "../session-workspace/session-inline-terminal-panel-state";
 import type { SessionWorkspaceToolTab } from "../session-workspace/session-workspace-tabs";
-import {
-  clearSessionWorkspaceCache,
-  type SessionWorkspaceTabState,
-} from "../session-workspace/use-session-workspace-cache";
+import type { SessionWorkspaceTabState } from "../session-workspace/use-session-workspace-cache";
 import type { SessionBrowserToolTab } from "../use-session-tool-tabs";
+import { useStandaloneSessionDelete } from "../use-standalone-session-delete";
 
 const MAX_CACHED_SESSION_VIEWS = 5;
 
@@ -54,6 +43,7 @@ interface UseSingleWindowSessionActionsArgs {
   >;
   browserTabsBySessionId: Record<number, SessionBrowserToolTab[]>;
   clearToolTabsForSession: (sessionId: number) => void;
+  clearSubagentsForSession: (sessionId: number) => void;
 }
 
 /**
@@ -73,10 +63,8 @@ export function useSingleWindowSessionActions({
   terminalPanelStateBySessionId,
   browserTabsBySessionId,
   clearToolTabsForSession,
+  clearSubagentsForSession,
 }: UseSingleWindowSessionActionsArgs) {
-  const [isDeletingSession, setIsDeletingSession] = useState(false);
-  const [deleteTargetSession, setDeleteTargetSession] =
-    useState<AgentSessionListItem | null>(null);
   const [isRenamingSessionTitle, setIsRenamingSessionTitle] = useState(false);
 
   const currentSessionId = selectedSession?.sessionId ?? null;
@@ -206,72 +194,30 @@ export function useSingleWindowSessionActions({
     [refreshSessions, sessionsById, setAllSessions, showCommandErrorAlert],
   );
 
-  const handleDeleteSession = useCallback(() => {
-    if (!selectedSession || selectedSession.issueId !== null) {
-      return;
-    }
-    setDeleteTargetSession(selectedSession);
-  }, [selectedSession]);
-
-  const executeDeleteSession = useCallback(
-    async (targetSession: AgentSessionListItem, deleteWorktree: boolean) => {
-      const deletedSessionId = targetSession.sessionId;
-      const deletedProjectId = targetSession.projectId;
-      setIsTransitionMenuOpen(false);
-      setIsDeletingSession(true);
-
-      try {
-        await deleteAgentSession({
-          projectId: deletedProjectId,
-          sessionId: deletedSessionId,
-          deleteWorktree,
-        });
-        clearComposerDraft(deletedSessionId);
-        clearToolTabsForSession(deletedSessionId);
-        clearSessionWorkspaceCache(deletedSessionId);
-        clearMessageStreamReturnState(deletedSessionId);
-        clearArchiveReviewScrollState(deletedSessionId);
-        clearTerminalViewState(
-          agentTuiTerminalViewKey(deletedProjectId, deletedSessionId),
-        );
-        removeCachedSession(deletedSessionId);
-        setAllSessions((currentSessions) =>
-          currentSessions.filter(
-            (session) => session.sessionId !== deletedSessionId,
-          ),
-        );
-        await refreshSessions();
-        if (currentSessionId === deletedSessionId) {
-          onSelectSession?.(null);
-        }
-        toast.success(messages.toast.deleteSuccess);
-      } catch (error) {
-        showCommandErrorAlert(error);
-        try {
-          await refreshSessions();
-        } catch {
-          // Keep the command failure visible; future session events can retry refresh.
-        }
-      } finally {
-        setIsDeletingSession(false);
-      }
-    },
-    [
-      clearToolTabsForSession,
-      currentSessionId,
-      messages.toast.deleteSuccess,
-      onSelectSession,
-      refreshSessions,
-      removeCachedSession,
-      setAllSessions,
-      setIsTransitionMenuOpen,
-      showCommandErrorAlert,
-    ],
-  );
+  const {
+    isDeletingSession,
+    deleteTargetSession,
+    setDeleteTargetSession,
+    handleDeleteSession,
+    executeDeleteSession,
+  } = useStandaloneSessionDelete({
+    selectedSession,
+    currentSessionId,
+    setAllSessions,
+    refreshSessions,
+    setIsTransitionMenuOpen,
+    showCommandErrorAlert,
+    messages,
+    clearToolTabsForSession,
+    clearSubagentsForSession,
+    removeCachedSession,
+    onSelectSession,
+  });
 
   return {
     cachedSessionIds,
     sessionWorkspaces,
+    removeCachedSession,
     isDeletingSession,
     deleteTargetSession,
     setDeleteTargetSession,

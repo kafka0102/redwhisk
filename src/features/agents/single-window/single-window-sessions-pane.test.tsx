@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { useEffect, useState, type ReactNode } from "react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,13 +7,18 @@ import { I18nProvider } from "../../../shared/i18n/i18n";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
 import {
   deleteAgentSession,
+  injectAgentSessionPrompt,
   listAgentSessions,
   setAgentSessionAttention,
   switchAgentSessionDisplayMode,
   updateAgentSessionTitle,
   type AgentSessionListItem,
 } from "../agent-session-commands";
-import { SessionDisplayModeSwitch } from "../session-workspace/session-display-mode-switch";
+import { deleteIssue } from "../../../shared/issues/issue-delete-command";
+import {
+  completeStandaloneAgentSession,
+  detectStandaloneAgentCommitCompletion,
+} from "../standalone-session-complete-commands";
 import { clearSessionWorkspaceCacheForTest } from "../session-workspace/use-session-workspace-cache";
 import { clearSessionToolTabsCacheForTest } from "../use-session-tool-tabs";
 import { SingleWindowSessionsPane } from "./single-window-sessions-pane";
@@ -43,12 +48,22 @@ vi.mock("../agent-session-commands", async (importOriginal) => {
   return {
     ...actual,
     deleteAgentSession: vi.fn(),
+    injectAgentSessionPrompt: vi.fn(),
     listAgentSessions: vi.fn(),
     setAgentSessionAttention: vi.fn(),
     switchAgentSessionDisplayMode: vi.fn(),
     updateAgentSessionTitle: vi.fn(),
   };
 });
+
+vi.mock("../../../shared/issues/issue-delete-command", () => ({
+  deleteIssue: vi.fn(),
+}));
+
+vi.mock("../standalone-session-complete-commands", () => ({
+  completeStandaloneAgentSession: vi.fn(),
+  detectStandaloneAgentCommitCompletion: vi.fn(),
+}));
 
 vi.mock("../session-pane/session-workspace-pane", () => ({
   SessionWorkspacePane: ({
@@ -129,14 +144,6 @@ vi.mock("../session-pane/session-workspace-pane", () => ({
             <div className="session-workspace-tabs__topbar">
               <div className="session-workspace-tabs__list" role="tablist" />
               <div className="session-workspace-tabs__right-actions">
-                <SessionDisplayModeSwitch
-                  agentType={workspace.agentType ?? "codex"}
-                  displayMode={workspace.displayMode ?? "json"}
-                  issueStatus={workspace.issueStatus ?? null}
-                  projectId={projectId}
-                  sessionId={workspace.sessionId}
-                  sessionStatus={workspace.sessionStatus ?? "running"}
-                />
                 {topbarRightActions}
               </div>
             </div>
@@ -313,6 +320,12 @@ vi.mock(
 );
 
 const deleteSessionMock = vi.mocked(deleteAgentSession);
+const deleteIssueMock = vi.mocked(deleteIssue);
+const completeStandaloneMock = vi.mocked(completeStandaloneAgentSession);
+const detectStandaloneCommitMock = vi.mocked(
+  detectStandaloneAgentCommitCompletion,
+);
+const injectPromptMock = vi.mocked(injectAgentSessionPrompt);
 const listSessionsMock = vi.mocked(listAgentSessions);
 const setAttentionMock = vi.mocked(setAgentSessionAttention);
 const switchDisplayModeMock = vi.mocked(switchAgentSessionDisplayMode);
@@ -325,6 +338,9 @@ function ControlledPaneHarness({
   isActivityVisible,
   onSelectSession,
   onOpenIssue,
+  onLinkedIssueDeleted,
+  renderCompletionPrompts,
+  onHarnessReady,
 }: {
   initialSessions: AgentSessionListItem[];
   initialSelectedSessionId: number | null;
@@ -332,6 +348,13 @@ function ControlledPaneHarness({
   isActivityVisible?: boolean;
   onSelectSession?: (sessionId: number | null) => void;
   onOpenIssue?: (req: { issueId: number; projectId: number }) => void;
+  onLinkedIssueDeleted?: (projectId: number, issueId: number) => void;
+  renderCompletionPrompts?: React.ComponentProps<
+    typeof SingleWindowSessionsPane
+  >["renderCompletionPrompts"];
+  onHarnessReady?: (controls: {
+    setSessions: (nextSessions: AgentSessionListItem[]) => void;
+  }) => void;
 }) {
   const [sessions, setSessions] =
     useState<AgentSessionListItem[]>(initialSessions);
@@ -340,6 +363,12 @@ function ControlledPaneHarness({
   );
   const selectedSession =
     sessions.find((session) => session.sessionId === selectedId) ?? null;
+
+  useEffect(() => {
+    onHarnessReady?.({
+      setSessions,
+    });
+  }, [onHarnessReady]);
 
   return (
     <I18nProvider fixedLocale="zh">
@@ -364,6 +393,8 @@ function ControlledPaneHarness({
             onSelectSession?.(nextId);
           }}
           onOpenIssue={onOpenIssue}
+          {...(onLinkedIssueDeleted ? { onLinkedIssueDeleted } : {})}
+          {...(renderCompletionPrompts ? { renderCompletionPrompts } : {})}
         />
       </div>
     </I18nProvider>
@@ -378,6 +409,10 @@ describe("SingleWindowSessionsPane", () => {
     workspacePaneSpies.unmountedSessionIds.length = 0;
 
     deleteSessionMock.mockReset();
+    deleteIssueMock.mockReset();
+    completeStandaloneMock.mockReset();
+    detectStandaloneCommitMock.mockReset();
+    injectPromptMock.mockReset();
     listSessionsMock.mockReset();
     setAttentionMock.mockReset();
     switchDisplayModeMock.mockReset();
@@ -536,8 +571,8 @@ describe("SingleWindowSessionsPane", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "更多会话操作" }));
-    await user.click(screen.getByRole("menuitem", { name: "修改会话标题" }));
+    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
+    await user.click(screen.getByRole("menuitem", { name: "修改会话名称" }));
     const titleInput = await screen.findByRole("textbox", { name: "会话标题" });
     await user.clear(titleInput);
     await user.type(titleInput, "新的独立会话标题");
@@ -578,8 +613,8 @@ describe("SingleWindowSessionsPane", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "更多会话操作" }));
-    await user.click(screen.getByRole("menuitem", { name: "删除会话" }));
+    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除" }));
 
     const checkbox = await screen.findByRole("checkbox");
     expect(checkbox).toBeChecked();
@@ -619,8 +654,8 @@ describe("SingleWindowSessionsPane", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "更多会话操作" }));
-    await user.click(screen.getByRole("menuitem", { name: "删除会话" }));
+    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除" }));
     await user.click(await screen.findByRole("button", { name: "确认" }));
 
     expect(await screen.findByText("运行中会话禁止删除")).toBeInTheDocument();
@@ -1029,14 +1064,16 @@ describe("SingleWindowSessionsPane", () => {
       "true",
     );
 
-    await user.click(screen.getByRole("button", { name: "切换到终端" }));
+    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
+    await user.click(screen.getByRole("menuitem", { name: "切换到 TUI" }));
     expect(screen.getByRole("dialog")).toHaveTextContent(
       "同一会话不能同时跑两个任务",
     );
     await user.click(screen.getByRole("button", { name: "取消" }));
     expect(switchDisplayModeMock).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "切换到终端" }));
+    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
+    await user.click(screen.getByRole("menuitem", { name: "切换到 TUI" }));
     await user.click(screen.getByRole("button", { name: "终止并切换" }));
     expect(switchDisplayModeMock).toHaveBeenCalledWith({
       projectId: 10,
@@ -1098,6 +1135,9 @@ describe("SingleWindowSessionsPane", () => {
     expect(
       screen.getByRole("button", { name: "标记完成" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "打开状态选项" }),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "switch-to-103" }));
     expect(
@@ -1106,6 +1146,9 @@ describe("SingleWindowSessionsPane", () => {
     expect(
       screen.queryByRole("button", { name: "标记完成" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "更多会话操作" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "打开会话侧边栏" }),
     ).toBeInTheDocument();
@@ -1263,5 +1306,433 @@ describe("SingleWindowSessionsPane", () => {
       "data-issue-id",
       "42",
     );
+  });
+
+  it("关联 Issue 菜单删除支持本地与远程默认勾选同步删除，触发 onLinkedIssueDeleted（省略不报错）", async () => {
+    const user = userEvent.setup();
+    const onLinkedIssueDeleted = vi.fn();
+    const onSelectSession = vi.fn();
+    deleteIssueMock.mockResolvedValue({
+      issueId: 88,
+      linkedSessionId: 101,
+    });
+    const remoteLinked = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      issueId: 88,
+      issueNumber: 88,
+      issueTitle: "Remote Issue",
+      issueStatus: "review",
+      issueSource: "remote",
+      issueExternalProvider: "github",
+      status: "stopped",
+    });
+    const localLinked = makeAgentSession({
+      sessionId: 202,
+      projectId: 20,
+      issueId: 99,
+      issueNumber: 99,
+      issueTitle: "Local Issue",
+      issueStatus: "completed",
+      issueSource: "local",
+      status: "closed",
+    });
+
+    const { rerender } = render(
+      <ControlledPaneHarness
+        initialSessions={[remoteLinked, localLinked]}
+        initialSelectedSessionId={101}
+        refreshSessions={vi.fn().mockResolvedValue([localLinked])}
+        onSelectSession={onSelectSession}
+        onLinkedIssueDeleted={onLinkedIssueDeleted}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除" }));
+
+    const syncBox = await screen.findByRole("checkbox", {
+      name: "同时删除 GitHub 上的 Issue",
+    });
+    expect(syncBox).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "删除" }));
+
+    await waitFor(() => {
+      expect(deleteIssueMock).toHaveBeenCalledWith({
+        projectId: 10,
+        issueId: 88,
+        syncDeleteHost: true,
+      });
+    });
+    expect(onLinkedIssueDeleted).toHaveBeenCalledWith(10, 88);
+    expect(onSelectSession).toHaveBeenCalledWith(null);
+
+    // 省略 onLinkedIssueDeleted 仍可正常删除已完成关联 Issue（⋯ 入口）
+    deleteIssueMock.mockResolvedValueOnce({
+      issueId: 99,
+      linkedSessionId: 202,
+    });
+    rerender(
+      <ControlledPaneHarness
+        key="local"
+        initialSessions={[localLinked]}
+        initialSelectedSessionId={202}
+        refreshSessions={vi.fn().mockResolvedValue([])}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "更多会话操作" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除" }));
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "删除" }));
+
+    await waitFor(() => {
+      expect(deleteIssueMock).toHaveBeenCalledWith({
+        projectId: 20,
+        issueId: 99,
+        syncDeleteHost: false,
+      });
+    });
+  });
+
+  it("独立 Session 完成流：无 Worktree 直接归档关闭为 ⋯，有 Worktree 经分支确认与 Dirty/冲突弹窗完成", async () => {
+    const user = userEvent.setup();
+    const archivePath =
+      "/tmp/data/session-logs/archive/project-10/archive-project-10-standalone-session-101.log";
+    const branchStandalone = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      issueId: null,
+      issueStatus: null,
+      status: "stopped",
+      workspaceMode: "current_branch",
+      title: "No Worktree Session",
+    });
+    const worktreeStandalone = makeAgentSession({
+      sessionId: 202,
+      projectId: 10,
+      issueId: null,
+      issueStatus: null,
+      status: "stopped",
+      workspaceMode: "worktree",
+      worktreeOwner: "redwhisk",
+      workspaceBranch: "session-202-branch",
+      targetBranch: "main",
+      title: "Worktree Session",
+    });
+
+    completeStandaloneMock.mockResolvedValueOnce({
+      action: "completed",
+      sessionId: 101,
+      message: "ok",
+      mergeBlockReason: null,
+      targetBranch: null,
+      workspaceBranch: null,
+      workspacePath: null,
+      actualPath: null,
+      drifted: false,
+      headBefore: null,
+      archiveLogPath: archivePath,
+      worktreeCleaned: false,
+      ignoreDirty: false,
+    });
+
+    const refreshSessions = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          ...branchStandalone,
+          status: "closed",
+          logPath: archivePath,
+        },
+        worktreeStandalone,
+      ])
+      .mockResolvedValue([
+        {
+          ...branchStandalone,
+          status: "closed",
+          logPath: archivePath,
+        },
+        worktreeStandalone,
+      ]);
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[branchStandalone, worktreeStandalone]}
+        initialSelectedSessionId={101}
+        refreshSessions={refreshSessions}
+        renderCompletionPrompts={({ dirty, onDirtyDecision }) =>
+          dirty ? (
+            <div role="dialog" aria-label="Dirty 测试弹窗">
+              <button
+                type="button"
+                onClick={() => onDirtyDecision("skip", dirty.branchName)}
+              >
+                跳过脏改动并继续
+              </button>
+            </div>
+          ) : null
+        }
+      />,
+    );
+
+    // 1. 无 worktree 直接完成（不弹窗）
+    await user.click(screen.getByRole("button", { name: "完成" }));
+    await waitFor(() => {
+      expect(completeStandaloneMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 10,
+          sessionId: 101,
+        }),
+      );
+    });
+    expect(
+      screen.getByRole("button", { name: "更多会话操作" }),
+    ).toBeInTheDocument();
+
+    // 2. 切到有 worktree 的独立 Session -> 弹确认窗（展示工作分支与目标分支）
+    await user.click(screen.getByRole("button", { name: "switch-to-202" }));
+    await user.click(screen.getByRole("button", { name: "完成" }));
+
+    const confirmDialog = await screen.findByRole("dialog", {
+      name: "完成独立会话",
+    });
+    expect(confirmDialog).toHaveTextContent("session-202-branch");
+    expect(confirmDialog).toHaveTextContent("main");
+
+    // 取消后不调用完成命令
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(completeStandaloneMock).toHaveBeenCalledTimes(1);
+
+    // 确认后进入 dirty 三选，再触发 merge conflict 弹窗并注入提示
+    completeStandaloneMock
+      .mockResolvedValueOnce({
+        action: "prompt_dirty_decision",
+        sessionId: 202,
+        message: "dirty",
+        mergeBlockReason: null,
+        targetBranch: "main",
+        workspaceBranch: "session-202-branch",
+        workspacePath: "/tmp/wt",
+        actualPath: "/tmp/wt",
+        drifted: false,
+        headBefore: "abc123",
+        archiveLogPath: null,
+        worktreeCleaned: false,
+        ignoreDirty: false,
+      })
+      .mockResolvedValueOnce({
+        action: "blocked",
+        sessionId: 202,
+        message: "conflict",
+        mergeBlockReason: "merge_conflict",
+        targetBranch: "main",
+        workspaceBranch: "session-202-branch",
+        workspacePath: "/tmp/wt",
+        actualPath: "/tmp/wt",
+        drifted: false,
+        headBefore: null,
+        archiveLogPath: null,
+        worktreeCleaned: false,
+        ignoreDirty: false,
+      });
+    injectPromptMock.mockResolvedValueOnce({
+      sessionId: 202,
+      providerSessionId: null,
+    });
+
+    await user.click(screen.getByRole("button", { name: "完成" }));
+    await user.click(
+      await screen.findByRole("button", { name: "合并到 base 并完成" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "跳过脏改动并继续" }),
+    );
+
+    expect(
+      await screen.findByRole("dialog", {
+        name: "是否让智能体自动合并当前分支代码到 base 分支？",
+      }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "自动合并" }));
+
+    await waitFor(() => {
+      expect(injectPromptMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 10,
+          sessionId: 202,
+          kind: "follow_up",
+        }),
+      );
+    });
+  });
+
+  it("单窗口切换展示形式失败时展示 AlertDialog 错误提示，且切换会话自动关闭未收起的菜单", async () => {
+    const user = userEvent.setup();
+    switchDisplayModeMock.mockRejectedValueOnce(new Error("单窗口切模式失败"));
+
+    const sessionA = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      issueId: null,
+      issueStatus: null,
+      status: "stopped",
+      title: "Alpha",
+    });
+    const sessionB = makeAgentSession({
+      sessionId: 202,
+      projectId: 10,
+      issueId: null,
+      issueStatus: null,
+      status: "stopped",
+      title: "Beta",
+    });
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[sessionA, sessionB]}
+        initialSelectedSessionId={101}
+        refreshSessions={vi.fn().mockResolvedValue([sessionA, sessionB])}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+
+    // 切换会话自动关闭菜单
+    await user.click(screen.getByRole("button", { name: "switch-to-202" }));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+    // 切模式报错弹出 AlertDialog
+    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
+    await user.click(screen.getByRole("menuitem", { name: "切换到 TUI" }));
+    expect(await screen.findByText("单窗口切模式失败")).toBeInTheDocument();
+  });
+
+  it("同 sessionId 经异步刷新变为已完成态后，原本打开的下拉菜单自动关闭且切换为 ⋯", async () => {
+    const user = userEvent.setup();
+    const archivePath =
+      "/tmp/data/session-logs/archive/project-10/archive-project-10-standalone-session-101.log";
+    const activeStandalone = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      issueId: null,
+      issueStatus: null,
+      status: "running",
+      title: "Standalone Active",
+    });
+    const archivedStandalone: AgentSessionListItem = {
+      ...activeStandalone,
+      status: "closed",
+      logPath: archivePath,
+    };
+    const runningLinked = makeAgentSession({
+      sessionId: 202,
+      projectId: 10,
+      issueId: 88,
+      issueNumber: 88,
+      issueTitle: "Linked Running",
+      issueStatus: "running",
+      status: "running",
+    });
+    const completedLinked: AgentSessionListItem = {
+      ...runningLinked,
+      issueStatus: "completed",
+      status: "closed",
+    };
+
+    const onAsyncRefreshSessions = vi
+      .fn<() => Promise<AgentSessionListItem[]>>()
+      .mockResolvedValueOnce([archivedStandalone, runningLinked])
+      .mockResolvedValueOnce([archivedStandalone, completedLinked]);
+    const harnessControlsRef: {
+      current: {
+        setSessions: (nextSessions: AgentSessionListItem[]) => void;
+      } | null;
+    } = { current: null };
+
+    async function pushAsyncRefreshedSessions() {
+      const nextSessions = await onAsyncRefreshSessions();
+      if (!harnessControlsRef.current) {
+        throw new Error("ControlledPaneHarness controls not initialized");
+      }
+      harnessControlsRef.current.setSessions(nextSessions);
+    }
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[activeStandalone, runningLinked]}
+        initialSelectedSessionId={101}
+        refreshSessions={vi
+          .fn()
+          .mockResolvedValue([activeStandalone, runningLinked])}
+        onHarnessReady={(controls) => {
+          harnessControlsRef.current = controls;
+        }}
+      />,
+    );
+
+    // 1. 独立 Session 打开下拉菜单后，同 sessionId 异步变为已完成归档 -> 菜单自动关闭并切换为 ⋯
+    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+
+    // 不经由 DOM 点击或 mousedown，直接模拟异步刷新回写完成态列表
+    await act(async () => {
+      await pushAsyncRefreshedSessions();
+    });
+    expect(
+      screen.getByRole("button", { name: "更多会话操作" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "完成" }),
+    ).not.toBeInTheDocument();
+
+    // 2. 切到关联 Issue 会话并打开下拉菜单后，同 sessionId 异步变为 completed -> 菜单自动关闭并切换为 ⋯
+    await user.click(screen.getByRole("button", { name: "switch-to-202" }));
+    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+
+    await act(async () => {
+      await pushAsyncRefreshedSessions();
+    });
+    expect(
+      screen.getByRole("button", { name: "更多会话操作" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "移至 Review" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("取消 LinkedIssueDeleteDialog 不调用 deleteIssue 且关闭确认框", async () => {
+    const user = userEvent.setup();
+    const linked = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      issueId: 88,
+      issueNumber: 88,
+      issueTitle: "Cancelable Issue",
+      issueStatus: "review",
+      status: "stopped",
+    });
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={[linked]}
+        initialSelectedSessionId={101}
+        refreshSessions={vi.fn().mockResolvedValue([linked])}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除" }));
+    expect(
+      await screen.findByRole("dialog", { name: "删除关联 Issue" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(deleteIssueMock).not.toHaveBeenCalled();
   });
 });

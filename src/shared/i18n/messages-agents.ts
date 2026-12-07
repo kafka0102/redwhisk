@@ -14,7 +14,6 @@ export interface AgentsFeatureMessages {
   confirmMarkReviewNo: string;
   confirmMarkReviewYes: string;
   deleteSession: string;
-  deleteSessionAction: string;
   done: string;
   gitSummary: string;
   inProgress: string;
