@@ -23,6 +23,15 @@ describe("single-window CSS layout contracts", () => {
       /\.sw-session-item\s*\{[^}]*border-bottom:\s*1px\s+solid\s+var\(--color-border\)/s,
     );
     expect(swCss).toMatch(
+      /\.sw-session-item\.is-active,\s*\.sw-session-item\.is-active:hover\s*\{[^}]*background:\s*var\(--color-accent-muted\)[^}]*box-shadow:\s*inset\s+2px\s+0\s+0\s+var\(--color-accent\)/s,
+    );
+    expect(swCss).toMatch(
+      /:root\[data-theme="dark"\]\s+\.sw-session-item\.is-active,\s*:root\[data-theme="dark"\]\s+\.sw-session-item\.is-active:hover\s*\{[^}]*background:\s*#161719/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-session-item\.is-active\s+\.sw-session-title\s*\{[^}]*color:\s*var\(--color-accent\)/s,
+    );
+    expect(swCss).toMatch(
       /\.sw-sidebar-chrome\s*\{[^}]*padding:\s*0\s+8px\s+0\s+78px/s,
     );
     expect(swCss).toMatch(

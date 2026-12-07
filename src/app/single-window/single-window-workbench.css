@@ -336,8 +336,16 @@
   background: var(--color-surface-muted);
 }
 
-.sw-session-item.is-active {
+.sw-session-item.is-active,
+.sw-session-item.is-active:hover {
   background: var(--color-accent-muted);
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+
+/* 仅单窗口侧栏选中会话卡片：dark 压暗为深黑凹陷，不改全局 --color-accent-muted */
+:root[data-theme="dark"] .sw-session-item.is-active,
+:root[data-theme="dark"] .sw-session-item.is-active:hover {
+  background: #161719;
 }
 
 .sw-session-item--editing {
@@ -408,6 +416,27 @@
 
 .sw-session-item.is-active .sw-session-title {
   font-weight: 600;
+  color: var(--color-accent);
+}
+
+.sw-session-item.is-active .sw-session-latest-output,
+.sw-session-item.is-active .sw-proj-chip {
+  color: #4b5058;
+}
+
+.sw-session-item.is-active .sw-session-meta,
+.sw-session-item.is-active .sw-session-time {
+  color: #767c86;
+}
+
+:root[data-theme="dark"] .sw-session-item.is-active .sw-session-latest-output,
+:root[data-theme="dark"] .sw-session-item.is-active .sw-proj-chip {
+  color: #c5cad3;
+}
+
+:root[data-theme="dark"] .sw-session-item.is-active .sw-session-meta,
+:root[data-theme="dark"] .sw-session-item.is-active .sw-session-time {
+  color: #8f96a2;
 }
 
 .sw-session-running-spinner {

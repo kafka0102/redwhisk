@@ -43,6 +43,10 @@ interface SingleWindowLayoutMeasurement {
     workspaceSelectItemIndicatorLeft: number;
     segmentedLeft: number;
   };
+  lightStyles: {
+    activeCardBackground: string;
+    activeCardBoxShadow: string;
+  };
   darkStyles: {
     sidebarBackground: string;
     footerBackground: string;
@@ -52,6 +56,7 @@ interface SingleWindowLayoutMeasurement {
     cardBorderBottomColor: string;
     cardBorderRadius: string;
     activeCardBackground: string;
+    activeCardBoxShadow: string;
   };
   collapsed: {
     sidebarWidth: number;
@@ -449,6 +454,12 @@ const expanded = {
   segmentedLeft: Math.round(wsSegmented.getBoundingClientRect().left),
 };
 
+const lightActiveCardStyle = getComputedStyle(activeCard);
+const lightStyles = {
+  activeCardBackground: lightActiveCardStyle.backgroundColor,
+  activeCardBoxShadow: lightActiveCardStyle.boxShadow,
+};
+
 document.documentElement.setAttribute("data-theme", "dark");
 const sbStyle = getComputedStyle(sb);
 const footerStyle = getComputedStyle(sbFooter);
@@ -464,6 +475,7 @@ const darkStyles = {
   cardBorderBottomColor: cardStyle.borderBottomColor,
   cardBorderRadius: cardStyle.borderRadius,
   activeCardBackground: activeCardStyle.backgroundColor,
+  activeCardBoxShadow: activeCardStyle.boxShadow,
 };
 document.documentElement.removeAttribute("data-theme");
 
@@ -487,7 +499,7 @@ const fullscreenCollapsed = {
   workspacePillLeft: Math.round(wsPill.getBoundingClientRect().left),
 };
 
-document.getElementById("out").textContent = JSON.stringify({ expanded, darkStyles, collapsed, fullscreenCollapsed });
+document.getElementById("out").textContent = JSON.stringify({ expanded, lightStyles, darkStyles, collapsed, fullscreenCollapsed });
 </script>
 </body>
 </html>`;
@@ -957,6 +969,13 @@ describe("single-window browser layout geometry", () => {
       );
       expect(measured.collapsed.workspacePillLeft).toBeGreaterThanOrEqual(112);
 
+      expect(measured.lightStyles.activeCardBackground).toBe(
+        "rgb(233, 234, 238)",
+      );
+      expect(measured.lightStyles.activeCardBoxShadow).toBe(
+        "rgb(17, 17, 17) 2px 0px 0px 0px inset",
+      );
+
       expect(measured.darkStyles.mainBackground).toBe("rgb(42, 42, 43)");
       expect(measured.darkStyles.sidebarBackground).toBe(
         measured.darkStyles.mainBackground,
@@ -968,7 +987,10 @@ describe("single-window browser layout geometry", () => {
       expect(measured.darkStyles.cardBorderBottomStyle).toBe("solid");
       expect(measured.darkStyles.cardBorderBottomColor).toBe("rgb(70, 73, 79)");
       expect(measured.darkStyles.cardBorderRadius).toBe("0px");
-      expect(measured.darkStyles.activeCardBackground).toBe("rgb(67, 69, 74)");
+      expect(measured.darkStyles.activeCardBackground).toBe("rgb(22, 23, 25)");
+      expect(measured.darkStyles.activeCardBoxShadow).toBe(
+        "rgb(255, 255, 255) 2px 0px 0px 0px inset",
+      );
 
       expect(measured.fullscreenCollapsed.sidebarWidth).toBe(0);
       expect(measured.fullscreenCollapsed.expandBtnLeft).toBe(8);
