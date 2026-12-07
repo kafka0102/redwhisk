@@ -900,7 +900,6 @@
     "openSubagentTab": "Open Subagent {{name}} in tab",
     "subagentBackToMain": "Back to main session",
     "subagentNotFound": "Subagent not found",
-    "subagentOpenHint": "Main session shows only the main agent stream; click any Subagent to open it in its own tab.",
     "subagentRunningCount": "{{count}} running",
     "subagentDefaultName": "Subagent {{ordinal}}",
     "subagentEmpty": "No subagents yet",

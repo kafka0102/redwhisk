@@ -64,13 +64,14 @@ describe("SessionSubagentPanel", () => {
       }),
     ];
 
-    renderSubagentPanel({ subagents });
+    const { container } = renderSubagentPanel({ subagents });
 
     expect(
-      screen.getByText(
+      screen.queryByText(
         "主会话只展示主 Agent 消息流；点击任意 Subagent 在上方新开独立 Tab 查看完整过程。",
       ),
-    ).toBeTruthy();
+    ).toBeNull();
+    expect(container.querySelector(".session-subagent-panel__hint")).toBeNull();
 
     const buttons = screen.getAllByRole("button");
     expect(buttons).toHaveLength(3);

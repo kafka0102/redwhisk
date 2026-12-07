@@ -39,9 +39,6 @@ export function SessionSubagentPanel({
 
   return (
     <div className="session-subagent-panel">
-      <p className="session-subagent-panel__hint">
-        {t("agentsFeature.subagentOpenHint")}
-      </p>
       {subagents.length === 0 ? (
         <div className="session-subagent-panel__empty">
           {t("agentsFeature.subagentEmpty")}

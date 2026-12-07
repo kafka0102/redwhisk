@@ -900,7 +900,6 @@
     "openSubagentTab": "在独立 Tab 打开 Subagent {{name}}",
     "subagentBackToMain": "返回主会话",
     "subagentNotFound": "未找到该 Subagent",
-    "subagentOpenHint": "主会话只展示主 Agent 消息流；点击任意 Subagent 在上方新开独立 Tab 查看完整过程。",
     "subagentRunningCount": "{{count}} 运行中",
     "subagentDefaultName": "Subagent {{ordinal}}",
     "subagentEmpty": "暂无 Subagent",
