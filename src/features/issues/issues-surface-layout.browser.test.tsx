@@ -1,10 +1,7 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
+import { runChromeMeasurement } from "../../test/chrome-measurement";
 
 const CHROME_MEASUREMENT_TIMEOUT_MS = 20_000;
 
@@ -156,28 +153,6 @@ interface ChangeRequestListRowMeasurement {
   }>;
 }
 
-function chromeBinary(): string {
-  const fromEnv = process.env.CHROME_PATH;
-  if (fromEnv !== undefined && fromEnv !== "" && existsSync(fromEnv)) {
-    return fromEnv;
-  }
-  const candidates = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-  ];
-  const found = candidates.find((candidate) => existsSync(candidate));
-  if (found === undefined) {
-    throw new Error(
-      "Chrome not found. Set CHROME_PATH to measure Issues layout.",
-    );
-  }
-  return found;
-}
-
 const BASE_STYLESHEETS = [
   "src/shared/styles/tokens.css",
   "src/shared/styles/workbench-shell.css",
@@ -252,7 +227,7 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  return runChromeMeasurement<ListSpacingMeasurement>(html, "list spacing");
+  return measureWithChrome<ListSpacingMeasurement>(html, "list spacing");
 }
 
 function measureBoardSpacing(): BoardSpacingMeasurement {
@@ -301,7 +276,7 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  return runChromeMeasurement<BoardSpacingMeasurement>(html, "board spacing");
+  return measureWithChrome<BoardSpacingMeasurement>(html, "board spacing");
 }
 
 function measureAvatar(): AvatarMeasurement {
@@ -373,7 +348,7 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  return runChromeMeasurement<AvatarMeasurement>(html, "avatar");
+  return measureWithChrome<AvatarMeasurement>(html, "avatar");
 }
 
 function measureCreateButton(): CreateButtonMeasurement {
@@ -462,7 +437,7 @@ requestAnimationFrame(measureOut);
 </body>
 </html>`;
 
-  return runChromeMeasurement<CreateButtonMeasurement>(html, "create button");
+  return measureWithChrome<CreateButtonMeasurement>(html, "create button");
 }
 
 function measureStatusRows(): StatusRowMeasurement {
@@ -523,7 +498,7 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  return runChromeMeasurement<StatusRowMeasurement>(html, "status rows");
+  return measureWithChrome<StatusRowMeasurement>(html, "status rows");
 }
 
 function measureChangeRequestDetailSurface(
@@ -814,7 +789,7 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  return runChromeMeasurement<ChangeRequestDetailSurfaceMeasurement>(
+  return measureWithChrome<ChangeRequestDetailSurfaceMeasurement>(
     html,
     "change request detail surface",
     width,
@@ -901,7 +876,7 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  return runChromeMeasurement<ChangeRequestShortContentMeasurement>(
+  return measureWithChrome<ChangeRequestShortContentMeasurement>(
     html,
     "change request short content layout",
     1200,
@@ -969,68 +944,25 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  return runChromeMeasurement<ChangeRequestListRowMeasurement>(
+  return measureWithChrome<ChangeRequestListRowMeasurement>(
     html,
     "change request list rows",
   );
 }
 
-function runChromeMeasurement<T>(
+function measureWithChrome<T>(
   html: string,
   label: string,
   windowWidth = 1200,
 ): T {
-  const directory = mkdtempSync(join(tmpdir(), "redwhisk-issues-layout-"));
-  const filePath = join(directory, "layout.html");
-  try {
-    writeFileSync(filePath, html);
-    const result = spawnSync(
-      chromeBinary(),
-      [
-        "--headless",
-        "--disable-gpu",
-        `--window-size=${String(windowWidth)},800`,
-        "--virtual-time-budget=3000",
-        "--dump-dom",
-        filePath,
-      ],
-      {
-        encoding: "utf8",
-        timeout: CHROME_MEASUREMENT_TIMEOUT_MS,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    const stderr = result.stderr ?? "";
-    if (result.error) {
-      throw chromeMeasurementError(
-        `Chrome ${label} measurement failed: ${result.error.message}`,
-        stderr,
-      );
-    }
-    if (result.status !== 0) {
-      throw chromeMeasurementError(
-        `Chrome ${label} measurement exited ${result.status}`,
-        stderr,
-      );
-    }
-    const match = (result.stdout ?? "").match(
-      /<pre id="out">([\s\S]*?)<\/pre>/,
-    );
-    if (match?.[1] === undefined || match[1] === "") {
-      throw chromeMeasurementError(
-        `Chrome did not return ${label} measurements`,
-        stderr,
-      );
-    }
-    return JSON.parse(match[1]) as T;
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-}
-
-function chromeMeasurementError(message: string, stderr: string): Error {
-  const detail = stderr.trim();
-  return new Error(detail === "" ? message : `${message}\n${detail}`);
+  return runChromeMeasurement<T>({
+    html,
+    tempPrefix: "redwhisk-issues-layout-",
+    fileName: "layout.html",
+    windowSize: `${String(windowWidth)},800`,
+    timeoutMs: CHROME_MEASUREMENT_TIMEOUT_MS,
+    label,
+  });
 }
 
 describe("Issues surface layout", { retry: 1 }, () => {

@@ -97,4 +97,53 @@ set -e
 [[ "${rc_build}" == "2" ]] || fail "--static-only --with-build 应退出 2，实际为 ${rc_build}"
 [[ "${rc_browser}" == "2" ]] || fail "--static-only --with-browser 应退出 2，实际为 ${rc_browser}"
 
+echo "==> 普通前端改动只跑 pnpm test，不自动跑 test:browser 与 build"
+mkdir -p "${sample}/src/assets/images"
+printf '%s\n' "export const x = 1;" >"${sample}/src/demo.ts"
+git -C "${sample}" add src/demo.ts
+git -C "${sample}" commit -q -m "add demo ts"
+printf '%s\n' "export const x = 2;" >"${sample}/src/demo.ts"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "普通改动门禁应通过: ${output}"
+grep -Fq -- 'pnpm test --reporter=dot' "${calls_file}" || fail "普通改动缺少 pnpm test"
+if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
+  fail "普通改动不应自动触发 pnpm test:browser"
+fi
+if grep -Fq -- 'pnpm build' "${calls_file}"; then
+  fail "普通改动不应自动触发 pnpm build"
+fi
+
+echo "==> 改动 src/assets/** 时自动追加 pnpm build"
+printf '%s\n' "png" >"${sample}/src/assets/images/demo.png"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "资源改动门禁应通过: ${output}"
+grep -Fq -- 'pnpm build' "${calls_file}" || fail "改动 src/assets/ 应自动追加 pnpm build"
+rm -f "${sample}/src/assets/images/demo.png"
+
+echo "==> 改动 *.browser.test.tsx 时自动追加 pnpm test:browser"
+printf '%s\n' "it('x', () => {});" >"${sample}/src/demo.browser.test.tsx"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "浏览器测试改动门禁应通过: ${output}"
+grep -Fq -- 'pnpm test:browser --reporter=dot' "${calls_file}" || fail "改动 *.browser.test.tsx 应自动追加 pnpm test:browser"
+
+echo "==> 命中自动触发文件时传入 --static-only 仍跳过 test / test:browser / build"
+printf '%s\n' "png" >"${sample}/src/assets/images/demo.png"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --static-only 2>&1
+)" || fail "--static-only 应通过: ${output}"
+if grep -Eq '^pnpm (test|build)' "${calls_file}"; then
+  fail "--static-only 不应执行 test / test:browser / build"
+fi
+
 echo "PASS: 前端门禁包装器测试全部通过"

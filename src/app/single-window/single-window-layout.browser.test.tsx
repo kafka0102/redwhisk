@@ -1,17 +1,10 @@
-import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
+import { runChromeMeasurement } from "../../test/chrome-measurement";
 
 const MEASUREMENT_TIMEOUT_MS = 20_000;
 const TRANSPARENT_PNG_DATA_URI =
@@ -161,28 +154,6 @@ interface GlobalIssueCardLayoutMeasurement {
   prBadgeWidth: number;
 }
 
-function chromeBinary(): string {
-  const fromEnv = process.env.CHROME_PATH;
-  if (fromEnv !== undefined && fromEnv !== "" && existsSync(fromEnv)) {
-    return fromEnv;
-  }
-  const candidates = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-  ];
-  const found = candidates.find((candidate) => existsSync(candidate));
-  if (found === undefined) {
-    throw new Error(
-      "Chrome not found. Set CHROME_PATH to measure single-window layout.",
-    );
-  }
-  return found;
-}
-
 function stylesheet(): string {
   const base = loadAppStylesheets(
     [
@@ -200,45 +171,15 @@ function stylesheet(): string {
   return `${base}\n${singleWindowCss}`;
 }
 
-function runChromeMeasurement<T>(html: string): T {
-  const directory = mkdtempSync(join(tmpdir(), "redwhisk-sw-layout-"));
-  const filePath = join(directory, "layout.html");
-  try {
-    writeFileSync(filePath, html);
-    const result = spawnSync(
-      chromeBinary(),
-      [
-        "--headless",
-        "--disable-gpu",
-        "--window-size=1200,780",
-        "--virtual-time-budget=3000",
-        "--dump-dom",
-        filePath,
-      ],
-      {
-        encoding: "utf8",
-        timeout: MEASUREMENT_TIMEOUT_MS,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-    if (result.status !== 0) {
-      throw new Error(`Chrome exited ${result.status}: ${result.stderr ?? ""}`);
-    }
-    const match = (result.stdout ?? "").match(
-      /<pre id="out"[^>]*>([\s\S]*?)<\/pre>/,
-    );
-    if (match?.[1] === undefined || match[1] === "") {
-      throw new Error(
-        `Chrome did not return single-window measurements\n${result.stderr ?? ""}`,
-      );
-    }
-    return JSON.parse(match[1]) as T;
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+function runLayoutChromeMeasurement<T>(html: string): T {
+  return runChromeMeasurement<T>({
+    html,
+    tempPrefix: "redwhisk-sw-layout-",
+    fileName: "layout.html",
+    windowSize: "1200,780",
+    timeoutMs: MEASUREMENT_TIMEOUT_MS,
+    label: "single-window layout",
+  });
 }
 
 function measureSingleWindowLayout(): SingleWindowLayoutMeasurement {
@@ -564,7 +505,7 @@ document.getElementById("out").textContent = JSON.stringify({ expanded, darkStyl
 </body>
 </html>`;
 
-  return runChromeMeasurement<SingleWindowLayoutMeasurement>(html);
+  return runLayoutChromeMeasurement<SingleWindowLayoutMeasurement>(html);
 }
 
 function measureGlobalIssueCardLayout(): GlobalIssueCardLayoutMeasurement {
@@ -796,7 +737,7 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  return runChromeMeasurement<GlobalIssueCardLayoutMeasurement>(html);
+  return runLayoutChromeMeasurement<GlobalIssueCardLayoutMeasurement>(html);
 }
 
 function measurePopoverLayout(): SingleWindowPopoverMeasurement {
@@ -935,44 +876,14 @@ document.getElementById("out").textContent = JSON.stringify({
 </body>
 </html>`;
 
-  const directory = mkdtempSync(join(tmpdir(), "redwhisk-sw-popover-"));
-  const filePath = join(directory, "popover.html");
-  try {
-    writeFileSync(filePath, html);
-    const result = spawnSync(
-      chromeBinary(),
-      [
-        "--headless",
-        "--disable-gpu",
-        "--window-size=1200,780",
-        "--virtual-time-budget=3000",
-        "--dump-dom",
-        filePath,
-      ],
-      {
-        encoding: "utf8",
-        timeout: MEASUREMENT_TIMEOUT_MS,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    if (result.error) {
-      throw new Error(result.error.message);
-    }
-    if (result.status !== 0) {
-      throw new Error(`Chrome exited ${result.status}: ${result.stderr ?? ""}`);
-    }
-    const match = (result.stdout ?? "").match(
-      /<pre id="out"[^>]*>([\s\S]*?)<\/pre>/,
-    );
-    if (match?.[1] === undefined || match[1] === "") {
-      throw new Error(
-        `Chrome did not return popover measurements\n${result.stderr ?? ""}`,
-      );
-    }
-    return JSON.parse(match[1]) as SingleWindowPopoverMeasurement;
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  return runChromeMeasurement<SingleWindowPopoverMeasurement>({
+    html,
+    tempPrefix: "redwhisk-sw-popover-",
+    fileName: "popover.html",
+    windowSize: "1200,780",
+    timeoutMs: MEASUREMENT_TIMEOUT_MS,
+    label: "popover",
+  });
 }
 
 describe("single-window browser layout geometry", () => {

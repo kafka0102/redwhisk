@@ -1,13 +1,10 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { cleanup, render, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { loadAppStylesheets } from "../../../test/browser-stylesheets";
+import { runChromeMeasurement } from "../../../test/chrome-measurement";
 import { IssueDetailSideCards } from "./issue-detail-side-cards";
 import type { LinkedChangeRequestSummary } from "./issue-detail-commands";
 
@@ -48,28 +45,6 @@ const CARD_CASES: CardCase[] = [
     expectedMenuItems: ["应用内查看", "打开 GitHub", "重新打开 Issue"],
   },
 ];
-
-function chromeBinary(): string {
-  const fromEnv = process.env.CHROME_PATH;
-  if (fromEnv !== undefined && fromEnv !== "" && existsSync(fromEnv)) {
-    return fromEnv;
-  }
-  const candidates = [
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-  ];
-  const found = candidates.find((candidate) => existsSync(candidate));
-  if (found === undefined) {
-    throw new Error(
-      "Chrome not found. Set CHROME_PATH to measure linked change request cards.",
-    );
-  }
-  return found;
-}
 
 function linkedRequest(state: string): LinkedChangeRequestSummary {
   return {
@@ -313,85 +288,44 @@ if (!card || !header || !heading || !splitAction || !splitMain || !splitToggle |
 </body>
 </html>`;
 
-  const directory = mkdtempSync(join(tmpdir(), "redwhisk-linked-pr-card-"));
-  const filePath = join(directory, "layout.html");
-  try {
-    writeFileSync(filePath, html);
-    const result = spawnSync(
-      chromeBinary(),
-      [
-        "--headless",
-        "--disable-gpu",
-        "--force-device-scale-factor=1",
-        "--window-size=800,900",
-        "--virtual-time-budget=3000",
-        "--dump-dom",
-        filePath,
-      ],
-      {
-        encoding: "utf8",
-        timeout: CHROME_MEASUREMENT_TIMEOUT_MS,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    const stderr = result.stderr ?? "";
-    if (result.error) {
-      throw chromeMeasurementError(
-        `Chrome ${testCase.name} card measurement failed: ${result.error.message}`,
-        stderr,
-      );
-    }
-    if (result.status !== 0) {
-      throw chromeMeasurementError(
-        `Chrome ${testCase.name} card measurement exited ${result.status}`,
-        stderr,
-      );
-    }
-    const match = (result.stdout ?? "").match(
-      /<pre id="out">([\s\S]*?)<\/pre>/,
-    );
-    if (match?.[1] === undefined || match[1] === "") {
-      throw chromeMeasurementError(
-        `Chrome did not return ${testCase.name} card measurements`,
-        stderr,
-      );
-    }
-    const parsed = JSON.parse(match[1]) as CardLayoutMeasurement & {
+  const parsed = runChromeMeasurement<
+    CardLayoutMeasurement & {
       sidebarWidth: number;
       mainActionLabel: string;
       menuLabels: string[];
-    };
-    const metaFailures: string[] = [];
-    if (parsed.sidebarWidth !== SIDEBAR_WIDTH) {
-      metaFailures.push(
-        `sidebar width ${parsed.sidebarWidth}px is not ${SIDEBAR_WIDTH}px`,
-      );
     }
-    if (parsed.mainActionLabel !== testCase.expectedMainAction) {
-      metaFailures.push(
-        `main action ${JSON.stringify(parsed.mainActionLabel)} is not ${JSON.stringify(testCase.expectedMainAction)}`,
-      );
-    }
-    if (
-      expandMenu &&
-      JSON.stringify(parsed.menuLabels) !==
-        JSON.stringify(testCase.expectedMenuItems)
-    ) {
-      metaFailures.push(
-        `menu items ${JSON.stringify(parsed.menuLabels)} are not ${JSON.stringify(testCase.expectedMenuItems)}`,
-      );
-    }
-    return {
-      failures: [...parsed.failures, ...metaFailures],
-    };
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
+  >({
+    html,
+    tempPrefix: "redwhisk-linked-pr-card-",
+    fileName: "layout.html",
+    windowSize: "800,900",
+    extraArgs: ["--force-device-scale-factor=1"],
+    timeoutMs: CHROME_MEASUREMENT_TIMEOUT_MS,
+    label: `${testCase.name} card`,
+  });
+  const metaFailures: string[] = [];
+  if (parsed.sidebarWidth !== SIDEBAR_WIDTH) {
+    metaFailures.push(
+      `sidebar width ${parsed.sidebarWidth}px is not ${SIDEBAR_WIDTH}px`,
+    );
   }
-}
-
-function chromeMeasurementError(message: string, stderr: string): Error {
-  const detail = stderr.trim();
-  return new Error(detail === "" ? message : `${message}\n${detail}`);
+  if (parsed.mainActionLabel !== testCase.expectedMainAction) {
+    metaFailures.push(
+      `main action ${JSON.stringify(parsed.mainActionLabel)} is not ${JSON.stringify(testCase.expectedMainAction)}`,
+    );
+  }
+  if (
+    expandMenu &&
+    JSON.stringify(parsed.menuLabels) !==
+      JSON.stringify(testCase.expectedMenuItems)
+  ) {
+    metaFailures.push(
+      `menu items ${JSON.stringify(parsed.menuLabels)} are not ${JSON.stringify(testCase.expectedMenuItems)}`,
+    );
+  }
+  return {
+    failures: [...parsed.failures, ...metaFailures],
+  };
 }
 
 describe("关联 PR 卡片真实布局", { retry: 1 }, () => {

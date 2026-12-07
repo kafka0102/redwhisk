@@ -14,15 +14,15 @@
 #   4c5. node scripts/check-unused-exports.mjs（本次 diff 新增导出须在 src/ 中被引用）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5. pnpm test（全量单测；过滤运行只用于定位；--static-only 时跳过）
-#   5b. pnpm test:browser（仅 --with-browser；真实浏览器测量）
-#   6. pnpm build（仅 --with-build；依赖 / 构建配置 / 静态资源 / 打包代码变更时）
+#   5b. pnpm test:browser（显式 --with-browser，或改动 *.browser.test.tsx / 浏览器测量基础设施时自动触发）
+#   6. pnpm build（显式 --with-build，或改动依赖 / 构建配置 / 静态资源时自动触发）
 #
 # 用法:
-#   bash scripts/check-frontend-gates.sh                 常规前端改动
+#   bash scripts/check-frontend-gates.sh                 常规前端改动（按改动文件自动补齐 browser / build）
 #   bash scripts/check-frontend-gates.sh --static-only   仅静态快检或纯文档收尾复查（跳过 pnpm test/browser/build，不可代替全量门禁）
-#   bash scripts/check-frontend-gates.sh --with-browser  涉及 *.browser.test.tsx 时
-#   bash scripts/check-frontend-gates.sh --with-build    改依赖或构建配置时
-#   bash scripts/check-frontend-gates.sh --from <ref>    已提交后用 <ref>..HEAD 口径复查文件大小、测试删减与文档链接
+#   bash scripts/check-frontend-gates.sh --with-browser  强制追加 pnpm test:browser（真实浏览器测量）
+#   bash scripts/check-frontend-gates.sh --with-build    强制追加 pnpm build（生产类型检查与打包）
+#   bash scripts/check-frontend-gates.sh --from <ref>    已提交后用 <ref>..HEAD 口径复查文件大小、测试删减、自动触发与文档链接
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -37,12 +37,24 @@ from_ref=""
 usage() {
   cat <<'USAGE'
 用法:
-  check-frontend-gates.sh                 跑 format / status / lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test
+  check-frontend-gates.sh                 跑 format / status / lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test（按变更文件自动触发 browser / build）
   check-frontend-gates.sh --static-only   仅跑第 1–4d 项静态门禁（跳过 pnpm test/browser/build，不能与 --with-build/--with-browser 同用）
-  check-frontend-gates.sh --with-browser  追加 pnpm test:browser（真实浏览器测量）
-  check-frontend-gates.sh --with-build    追加 pnpm build（依赖或构建配置变更时必跑）
-  check-frontend-gates.sh --from <ref>    文件大小、测试删减与文档改动检测改用 <ref>..HEAD 口径（提交后复查用）
+  check-frontend-gates.sh --with-browser  追加 pnpm test:browser（真实浏览器测量；改动 *.browser.test.tsx 或 src/test/{chrome-measurement,browser-stylesheets}.ts 时自动开启）
+  check-frontend-gates.sh --with-build    追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
+  check-frontend-gates.sh --from <ref>    文件大小、测试删减、自动触发与文档改动检测改用 <ref>..HEAD 口径（提交后复查用）
 USAGE
+}
+
+list_changed_paths() {
+  if [[ -n "${from_ref}" ]]; then
+    git diff --name-only "${from_ref}..HEAD"
+  else
+    {
+      git diff --name-only HEAD
+      git diff --cached --name-only
+      git ls-files --others --exclude-standard | grep -v '^\.scratch/' || true
+    } | sed '/^$/d' | LC_ALL=C sort -u
+  fi
 }
 
 while [[ $# -gt 0 ]]; do
@@ -176,6 +188,16 @@ if (( static_only )); then
   exit 0
 fi
 
+changed_paths="$(list_changed_paths)"
+if (( !with_browser )) && printf '%s\n' "${changed_paths}" | grep -Eq '(\.browser\.test\.tsx$|^src/test/(chrome-measurement|browser-stylesheets)\.ts$)'; then
+  with_browser=1
+  step "检测到浏览器测试或测量基础设施变更，自动追加 pnpm test:browser"
+fi
+if (( !with_build )) && printf '%s\n' "${changed_paths}" | grep -Eq '(^package\.json$|^pnpm-lock\.yaml$|^vite\.config\.ts$|^tsconfig(\.node)?\.json$|^index\.html$|^src/assets/)'; then
+  with_build=1
+  step "检测到依赖、构建配置或静态资源变更，自动追加 pnpm build"
+fi
+
 step "第 5 项：pnpm test（全量单测）"
 CI=true pnpm test --reporter=dot
 
@@ -183,14 +205,14 @@ if (( with_browser )); then
   step "第 5b 项：pnpm test:browser（真实浏览器测量）"
   CI=true pnpm test:browser --reporter=dot
 else
-  step "第 5b 项：pnpm test:browser（未加 --with-browser，跳过；涉及 *.browser.test.tsx 时必须加）"
+  step "第 5b 项：pnpm test:browser（未命中浏览器测试变更且未加 --with-browser，跳过）"
 fi
 
 if (( with_build )); then
   step "第 6 项：pnpm build"
   pnpm build
 else
-  step "第 6 项：pnpm build（未加 --with-build，跳过；依赖 / 构建配置 / 静态资源 / 打包代码变更时必须加）"
+  step "第 6 项：pnpm build（未命中依赖/构建配置/静态资源变更且未加 --with-build，跳过）"
 fi
 
 step "前端门禁通过"

@@ -7,6 +7,7 @@ export default mergeConfig(
   baseConfig,
   defineConfig({
     test: {
+      fileParallelism: false,
       include: ["src/**/*.browser.test.tsx"],
     },
   }),

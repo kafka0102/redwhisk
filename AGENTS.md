@@ -68,16 +68,16 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 执行任务前先读 `docs/README.md` 和本文件；再按任务叠加阅读：
 
-- 改动 TypeScript / TSX / JavaScript：读取 `docs/standards/engineering-spec.md`、`docs/standards/coding-style.md`、`docs/architecture-design/frontend-large-component-splitting-rules.md`；新增可选 prop、复合布尔门控或条件路由参数时，在交卷前按 `docs/testing/strategy.md`「验收重点」为每个默认值与独立子条件补齐删掉即红的隔离测试。
+- 改动 TypeScript / TSX / JavaScript：读取 `docs/standards/engineering-spec.md`、`docs/standards/coding-style.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读取 `docs/architecture-design/frontend-large-component-splitting-rules.md`。新增可选 prop、复合布尔门控或条件路由参数时，在交卷前按 `docs/testing/strategy.md`「验收重点」为每个默认值与独立子条件补齐删掉即红的隔离测试。
 - 改动 Rust（`src-tauri/src/**/*.rs`）：读取 `docs/architecture-design/backend-large-file-splitting-rules.md`、`docs/architecture-design/agent-development-rules.md`「后端 Rust 文件复杂度」章节。
 - 改动子进程环境注入（交互式 `PATH` 解析、终端 / Agent spawn、git 子进程）：读取 `docs/architecture-design/agent-development-rules.md`「Agent Profile 与 Settings 规则」中的「交互式 PATH 三条不变量」。
-- 改动 UI、页面或组件：在前端代码规范外，额外读取 `docs/architecture-design/design-guide.md`、`docs/architecture-design/frontend-large-component-splitting-rules.md`。涉及 Settings 时，额外读取 `docs/architecture-design/settings-page-layout.md`。
+- 改动 UI、页面或组件：在前端代码规范外，额外读取 `docs/architecture-design/design-guide.md`。涉及 Settings 时，额外读取 `docs/architecture-design/settings-page-layout.md`。
 - 涉及 Tauri 边界、状态机或 Agent provider（Codex、Claude、OpenCode、Grok、DeepSeek Harness、Antigravity、ACP）协议与会话模型：读取 `docs/architecture-design/agent-development-rules.md` 与 `docs/architecture-design/agent-provider-protocol.md`。
 - 诊断 Agent 会话行为（权限卡、模型或权限与预期不符、重建后续不上）：读取 `docs/architecture-design/agent-session-diagnostics.md`。
 - 诊断 Session 输入框在 Agent 运行中发送后长时间不进入执行：先读 `CONTEXT.md` 的「Turn 插入」与「排队追问」，再看 composer 的排队与 Codex `turn/steer`。
 - 诊断完成写回（合并到 base 没关远端、详情有待写回）：先读 `CONTEXT.md` 的「Issue 完成写回」，再看 `src-tauri/src/features/issue/completion/writeback_store.rs` 的 `after_local_completion`。
 - 创建 Git 提交：读取 `docs/standards/git-workflow.md`。
-- 代码审查（Standards / Spec）：读取 `docs/agents/review-standards.md`。
+- 代码审查（Standards / Spec）：仅读取 `docs/agents/review-standards.md` 并严格按其「阅读边界」按需查规范，不按本节全表通读。
 - 编写或排查测试、DTO parity 与过滤运行：读取 `docs/testing/strategy.md`。
 - 发布或打包：读取 `docs/standards/release-workflow.md`。
 - 涉及后端命令、git 操作或轮询性能：额外读取 `docs/standards/performance.md`。
@@ -85,7 +85,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 ## 5. 质量门禁（任务完成判定，缺一不可）
 
-前端改动跑 `bash scripts/check-frontend-gates.sh`；选项（`--static-only`、`--with-build`、`--with-browser`、`--from <ref>`）、执行顺序与豁免以脚本 `--help` 为准。`--static-only` 仅用于实现期静态快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**。过滤运行与时序注意事项见 `docs/testing/strategy.md`。
+前端改动跑 `bash scripts/check-frontend-gates.sh`；选项、自动触发规则（如依赖 / 构建配置 / 静态资源变更自动追加 `pnpm build`，浏览器测试变更自动追加 `pnpm test:browser`）、执行顺序与豁免以 `bash scripts/check-frontend-gates.sh --help` 为唯一事实源。`--static-only` 仅用于实现期静态快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**。过滤运行与时序注意事项见 `docs/testing/strategy.md`。
 
 `pnpm lint` 同时检查跨 feature import：新增的 `src/features/<A>` → `src/features/<B>` 依赖会失败，存量依赖由 `scripts/frontend-feature-boundary-allowlist.txt` 作为棘轮管理。
 
@@ -107,7 +107,6 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 - 每一处 diff 可追溯到用户请求、项目文档或验证失败。
 - 改动 Rust 时，`bash scripts/check-rust-gates.sh` 通过。
 - 改动前端源码时，`scripts/check-frontend-file-size.sh` 通过（越界文件已拆分或属白名单存量）。
-- 改动依赖或构建配置时，`bash scripts/check-frontend-gates.sh --with-build` 通过。
 - 改动 Tauri command / event / 错误码时，复查 `docs/architecture-design/tauri-contract.md` 注册表与错误码分类是否同步。
 
 > 本门禁是 `docs/architecture-design/agent-development-rules.md`「测试与验证规则」与 `docs/standards/{coding-style,git-workflow}.md` 的执行入口；冲突时以本门禁命令顺序为准。
