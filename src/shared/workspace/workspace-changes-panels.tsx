@@ -18,6 +18,7 @@ import type {
   WorkspaceCommitChangedFile,
   WorkspaceCommitRecord,
 } from "./workspace-commands";
+import { useWorkspaceCommitAvatars } from "./use-workspace-commit-avatars";
 import { useWorkspaceGithubRemote } from "./use-workspace-github-remote";
 import {
   formatSyncChangesLabel,
@@ -115,6 +116,11 @@ export function WorkspaceChangesPanels({
   const expandedCommitHashes =
     controlledExpandedCommitHashes ?? internalExpandedCommitHashes;
   const githubRemote = useWorkspaceGithubRemote(workspaceInput);
+  const authorAvatars = useWorkspaceCommitAvatars(
+    workspaceInput,
+    commitHistory,
+    isCommittedExpanded,
+  );
 
   const showSyncChanges = shouldShowSyncChangesButton({
     fileCount: changes.length,
@@ -280,6 +286,7 @@ export function WorkspaceChangesPanels({
         {isCommittedExpanded ? (
           <div className="code-workspace__panel-body">
             <CommittedChangesTimeline
+              authorAvatars={authorAvatars}
               commits={commitHistory}
               errorMessage={commitHistoryErrorMessage}
               expandedCommitHashes={expandedCommitHashes}

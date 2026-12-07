@@ -50,6 +50,7 @@ function makeCommit(
     shortHash: overrides.shortHash ?? "h",
     message: overrides.message ?? "msg",
     authorName: overrides.authorName ?? "Alice",
+    authorEmail: overrides.authorEmail,
     committedAt: overrides.committedAt ?? 0,
     files: overrides.files ?? [],
     isPushed: overrides.isPushed ?? false,
@@ -1303,5 +1304,128 @@ describe("CommittedFileRow workspace path context menu", () => {
       "Copy Commit ID",
       "Copy Commit Message",
     ]);
+  });
+});
+
+describe("CommittedChangesTimeline author avatar", () => {
+  it("renders initial fallback avatar and omits inline .session-commit-row__author when authorAvatars is omitted (default = EMPTY_AUTHOR_AVATARS)", () => {
+    const commits = [
+      makeCommit({
+        hash: "c1",
+        message: "feat: release",
+        authorName: "kafka0102",
+        authorEmail: "kafka@example.com",
+      }),
+    ];
+
+    const { container } = render(
+      <CommittedChangesTimeline
+        {...baseProps}
+        commits={commits}
+        isWorktree={false}
+      />,
+      { wrapper },
+    );
+
+    expect(container.querySelector(".session-commit-row__author")).toBeNull();
+    const avatar = screen.getByRole("img", { name: "kafka0102" });
+    expect(avatar).toHaveClass("session-commit-row__avatar");
+    expect(avatar.getAttribute("data-tone")).toMatch(/^[0-5]$/);
+    expect(avatar).toHaveTextContent("K");
+    expect(avatar.querySelector("img")).toBeNull();
+  });
+
+  it("renders mapped avatar image from authorAvatars alongside branch tags", () => {
+    const commits = [
+      makeCommit({
+        hash: "base-1",
+        message: "base commit",
+        authorName: "Alice",
+        authorEmail: "Alice@Example.com",
+        isCreatedInWorktree: false,
+      }),
+      makeCommit({
+        hash: "pushed-1",
+        message: "pushed commit",
+        authorName: "Bob",
+        authorEmail: null,
+        isCreatedInWorktree: true,
+        isPushed: true,
+        pushedTo: "origin/main",
+      }),
+    ];
+    const authorAvatars = new Map<string, string | null>([
+      ["email:alice@example.com", "https://avatars.example/alice.png"],
+      ["name:bob", null],
+    ]);
+
+    render(
+      <CommittedChangesTimeline
+        {...baseProps}
+        authorAvatars={authorAvatars}
+        baseBranch="main"
+        commits={commits}
+        isWorktree={true}
+      />,
+      { wrapper },
+    );
+
+    const rows = screen.getAllByRole("button");
+    const baseRowChildren = Array.from(rows[0].children);
+    const baseTag = rows[0].querySelector(".session-commit-row__base-tag");
+    const aliceAvatar = rows[0].querySelector(".session-commit-row__avatar");
+    expect(baseTag).not.toBeNull();
+    expect(aliceAvatar).not.toBeNull();
+    expect(baseRowChildren.indexOf(baseTag!)).toBeLessThan(
+      baseRowChildren.indexOf(aliceAvatar!),
+    );
+    const aliceImg = aliceAvatar?.querySelector(
+      "img.session-commit-row__avatar-img",
+    );
+    expect(aliceImg).toHaveAttribute(
+      "src",
+      "https://avatars.example/alice.png",
+    );
+
+    const pushedRowChildren = Array.from(rows[1].children);
+    const remoteTag = rows[1].querySelector(".session-commit-row__remote-tag");
+    const bobAvatar = rows[1].querySelector(".session-commit-row__avatar");
+    expect(remoteTag).not.toBeNull();
+    expect(bobAvatar).not.toBeNull();
+    expect(pushedRowChildren.indexOf(remoteTag!)).toBeLessThan(
+      pushedRowChildren.indexOf(bobAvatar!),
+    );
+    expect(bobAvatar).toHaveTextContent("B");
+  });
+
+  it("bubbles click and contextmenu from avatar to commit row expand and context menu", async () => {
+    const onToggleCommit = vi.fn();
+    const commits = [
+      makeCommit({
+        hash: "c-bubble",
+        message: "feat: bubble check",
+        authorName: "Alice",
+      }),
+    ];
+
+    render(
+      <CommittedChangesTimeline
+        {...baseProps}
+        commits={commits}
+        isWorktree={false}
+        onToggleCommit={onToggleCommit}
+      />,
+      { wrapper },
+    );
+
+    const avatar = screen.getByRole("img", { name: "Alice" });
+    fireEvent.click(avatar);
+    expect(onToggleCommit).toHaveBeenCalledTimes(1);
+    expect(onToggleCommit).toHaveBeenCalledWith("c-bubble");
+
+    fireEvent.contextMenu(avatar, { clientX: 40, clientY: 80 });
+    expect(
+      await screen.findByRole("menuitem", { name: "Open Change Details" }),
+    ).toBeInTheDocument();
   });
 });

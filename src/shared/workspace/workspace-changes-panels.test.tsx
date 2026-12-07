@@ -1,13 +1,28 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../i18n/i18n";
+import { resetWorkspaceCommitAvatarCacheForTests } from "./use-workspace-commit-avatars";
 import { WorkspaceChangesPanels } from "./workspace-changes-panels";
-import type {
-  WorkspaceChangedFile,
-  WorkspaceCommitRecord,
+import {
+  resolveWorkspaceCommitAuthorAvatars,
+  resolveWorkspaceGithubRemote,
+  type WorkspaceChangedFile,
+  type WorkspaceCommitRecord,
 } from "./workspace-commands";
+
+vi.mock("./workspace-commands", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./workspace-commands")>();
+  return {
+    ...actual,
+    resolveWorkspaceCommitAuthorAvatars: vi.fn(),
+    resolveWorkspaceGithubRemote: vi.fn(),
+  };
+});
+
+const resolveAvatarsMock = vi.mocked(resolveWorkspaceCommitAuthorAvatars);
+const resolveGithubRemoteMock = vi.mocked(resolveWorkspaceGithubRemote);
 
 function wrapper({ children }: { children: ReactNode }) {
   return <I18nProvider initialLocale="en">{children}</I18nProvider>;
@@ -457,5 +472,108 @@ describe("WorkspaceChangesPanels commit timeline expansion control", () => {
     expect(onToggleCommit).toHaveBeenCalledWith("commit-1");
     expect(commitButton).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("index.ts")).not.toBeInTheDocument();
+  });
+});
+
+describe("WorkspaceChangesPanels commit author avatar wiring", () => {
+  beforeEach(() => {
+    resetWorkspaceCommitAvatarCacheForTests();
+    resolveAvatarsMock.mockReset();
+    resolveGithubRemoteMock.mockReset();
+    resolveGithubRemoteMock.mockResolvedValue({ remote: null });
+  });
+
+  it("skips avatar IPC when committed panel is collapsed and resolves when expanded", async () => {
+    resolveAvatarsMock.mockResolvedValue({
+      avatars: [
+        {
+          authorKey: "email:alice@example.com",
+          avatarUrl: "https://avatars.example/alice-77.png",
+        },
+      ],
+    });
+
+    const commit: WorkspaceCommitRecord = {
+      ...makeCommit("c77"),
+      authorEmail: "alice@example.com",
+    };
+
+    const { rerender } = render(
+      <WorkspaceChangesPanels
+        {...baseProps}
+        commitHistory={[commit]}
+        isCommittedExpanded={false}
+        workspaceInput={{ projectId: 77, workspacePath: "/tmp/repo-77" }}
+      />,
+      { wrapper },
+    );
+
+    expect(resolveAvatarsMock).not.toHaveBeenCalled();
+
+    rerender(
+      <I18nProvider initialLocale="en">
+        <WorkspaceChangesPanels
+          {...baseProps}
+          commitHistory={[commit]}
+          isCommittedExpanded={true}
+          workspaceInput={{ projectId: 77, workspacePath: "/tmp/repo-77" }}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      const img = document.querySelector("img.session-commit-row__avatar-img");
+      expect(img).toHaveAttribute(
+        "src",
+        "https://avatars.example/alice-77.png",
+      );
+    });
+
+    expect(resolveAvatarsMock).toHaveBeenCalledTimes(1);
+    expect(resolveAvatarsMock).toHaveBeenCalledWith({
+      projectId: 77,
+      sessionId: null,
+      workspacePath: "/tmp/repo-77",
+      authors: [
+        {
+          authorName: "Alice",
+          authorEmail: "alice@example.com",
+          commitHash: "c77",
+        },
+      ],
+    });
+  });
+
+  it("forwards Session workspaceInput including sessionId to avatar resolution", async () => {
+    resolveAvatarsMock.mockResolvedValue({ avatars: [] });
+
+    render(
+      <WorkspaceChangesPanels
+        {...baseProps}
+        commitHistory={[makeCommit("c78")]}
+        isCommittedExpanded={true}
+        workspaceInput={{
+          projectId: 78,
+          sessionId: 9,
+          workspacePath: "/tmp/wt-9",
+        }}
+      />,
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(resolveAvatarsMock).toHaveBeenCalledWith({
+        projectId: 78,
+        sessionId: 9,
+        workspacePath: "/tmp/wt-9",
+        authors: [
+          {
+            authorName: "Alice",
+            authorEmail: null,
+            commitHash: "c78",
+          },
+        ],
+      });
+    });
   });
 });

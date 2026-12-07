@@ -468,9 +468,11 @@
   position: relative;
   display: flex;
   align-items: center;
+  gap: 6px;
   width: 100%;
+  min-width: 0;
   min-height: 31px;
-  padding: 0 12px 0 0;
+  padding: 0 10px 0 0;
   border: 0;
   background: transparent;
   color: var(--color-text);
@@ -486,9 +488,9 @@
 }
 
 .session-commit-row__content {
+  flex: 1 1 0;
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
   min-width: 0;
   overflow: hidden;
 }
@@ -504,23 +506,13 @@
   white-space: nowrap;
 }
 
-.session-commit-row__author {
-  flex: 0 0 auto;
-  color: var(--color-text-subtle);
-  font-size: 12px;
-  line-height: 1.25;
-}
-
 .session-commit-row__remote-tag {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 1;
+  flex: 0 1 auto;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 160px;
+  max-width: 140px;
   padding: 1px 6px;
   border-radius: 4px;
   background: #7c3aed;
@@ -530,6 +522,11 @@
   line-height: 1.4;
 }
 
+.session-commit-row__remote-tag > svg,
+.session-commit-row__base-tag > svg {
+  flex-shrink: 0;
+}
+
 .session-commit-row__remote-tag > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -537,17 +534,14 @@
 }
 
 /* base 分支 Tag：worktree 模式下首条黄色提交（fork point）右侧的分支名标记。复用
-   remote-tag 的定位 / 布局，背景黄 #f59e0b（与 --other-worktree 圆点同色），字色白。 */
+   remote-tag 的布局，背景黄 #f59e0b（与 --other-worktree 圆点同色），字色白。 */
 .session-commit-row__base-tag {
-  position: absolute;
-  right: 4px;
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 1;
+  flex: 0 1 auto;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  max-width: 160px;
+  max-width: 140px;
   padding: 1px 6px;
   border-radius: 4px;
   background: #f59e0b;
@@ -561,6 +555,95 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.session-commit-row__avatar {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgb(23 24 26 / 12%);
+}
+
+:root[data-theme="dark"] .session-commit-row__avatar {
+  border-color: rgb(255 255 255 / 14%);
+}
+
+.session-commit-row__avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.session-commit-row__avatar-initial {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+
+.session-commit-row__avatar[data-tone="0"] {
+  background: #e5eaf1;
+  color: #36475e;
+}
+
+.session-commit-row__avatar[data-tone="1"] {
+  background: #e4ede8;
+  color: #2d4e3e;
+}
+
+.session-commit-row__avatar[data-tone="2"] {
+  background: #f0ebe0;
+  color: #5c4928;
+}
+
+.session-commit-row__avatar[data-tone="3"] {
+  background: #ece7f2;
+  color: #4a3b5c;
+}
+
+.session-commit-row__avatar[data-tone="4"] {
+  background: #f2e6e6;
+  color: #613a3a;
+}
+
+.session-commit-row__avatar[data-tone="5"] {
+  background: #e3eded;
+  color: #2c4c4f;
+}
+
+:root[data-theme="dark"] .session-commit-row__avatar[data-tone="0"] {
+  background: #2f3844;
+  color: #c7d4e6;
+}
+
+:root[data-theme="dark"] .session-commit-row__avatar[data-tone="1"] {
+  background: #2b3a33;
+  color: #c2dccd;
+}
+
+:root[data-theme="dark"] .session-commit-row__avatar[data-tone="2"] {
+  background: #3d3629;
+  color: #e2d3b5;
+}
+
+:root[data-theme="dark"] .session-commit-row__avatar[data-tone="3"] {
+  background: #373041;
+  color: #d5c7e6;
+}
+
+:root[data-theme="dark"] .session-commit-row__avatar[data-tone="4"] {
+  background: #402f30;
+  color: #e6c6c6;
+}
+
+:root[data-theme="dark"] .session-commit-row__avatar[data-tone="5"] {
+  background: #2a393b;
+  color: #bfdadd;
 }
 
 .session-commit-files {

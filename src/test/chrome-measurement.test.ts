@@ -213,7 +213,7 @@ describe("chrome-measurement", () => {
     expect(browserConfig).toMatch(/fileParallelism:\s*false/);
 
     const files = listBrowserTestFiles(resolve(process.cwd(), "src"));
-    expect(files).toHaveLength(7);
+    expect(files).toHaveLength(8);
     for (const filePath of files) {
       const source = readFileSync(filePath, "utf8");
       expect(source, filePath).toContain("runChromeMeasurement");

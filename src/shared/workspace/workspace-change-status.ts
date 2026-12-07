@@ -39,3 +39,20 @@ export function getChangeKindStatusClassName(
       return "session-commit-file__status--unknown";
   }
 }
+
+export function getWorkspaceParentPath(filePath: string): string {
+  const lastSlashIndex = filePath.lastIndexOf("/");
+  return lastSlashIndex >= 0 ? filePath.slice(0, lastSlashIndex) : "";
+}
+
+export function canOpenChangedSourceFile(
+  file: {
+    kind: string;
+    status: string;
+  },
+  workspacePath: string | null | undefined,
+): boolean {
+  return (
+    Boolean(workspacePath) && file.kind !== "deleted" && file.status !== "D"
+  );
+}

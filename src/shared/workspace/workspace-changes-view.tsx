@@ -7,29 +7,33 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
 } from "../../components/ui/context-menu";
+import { TooltipProvider } from "../../components/ui/tooltip";
 import { copyTextToClipboard } from "../commands/copy-text-to-clipboard";
 import { useI18n } from "../i18n/i18n";
 import { toast } from "../toast";
+import { CommitAuthorAvatar } from "./commit-author-avatar";
+import { commitAuthorKey } from "./commit-author-avatar-model";
 import type { MultiDiffViewMode } from "./multi-diff-types";
 import { openCommitOnGithub } from "./open-commit-on-github";
-import type { WorkspaceGithubRemote } from "./workspace-commands";
 import type {
   WorkspaceChangedFile,
   WorkspaceCommitChangedFile,
   WorkspaceCommitRecord,
+  WorkspaceGithubRemote,
 } from "./workspace-commands";
+import { CommittedFileRow } from "./committed-file-row";
 import {
+  canOpenChangedSourceFile,
   getChangeKindStatusClassName,
   getChangeKindStatusLabel,
+  getWorkspaceParentPath,
 } from "./workspace-change-status";
-import {
-  getCommitFileStatusClassName,
-  renderCommitFileStatusIcon,
-} from "./workspace-commit-file-status";
 import {
   WorkspacePathContextMenu,
   type WorkspacePathContextMenuTarget,
 } from "./workspace-path-context-menu";
+
+const EMPTY_AUTHOR_AVATARS: ReadonlyMap<string, string | null> = new Map();
 
 interface CommitContextMenuState {
   commit: WorkspaceCommitRecord;
@@ -38,6 +42,7 @@ interface CommitContextMenuState {
 }
 
 interface CommittedChangesTimelineProps {
+  authorAvatars?: ReadonlyMap<string, string | null>;
   commits: WorkspaceCommitRecord[];
   errorMessage: string | null;
   expandedCommitHashes: ReadonlySet<string>;
@@ -65,6 +70,7 @@ interface CommittedChangesTimelineProps {
 }
 
 export function CommittedChangesTimeline({
+  authorAvatars = EMPTY_AUTHOR_AVATARS,
   commits,
   errorMessage,
   expandedCommitHashes,
@@ -159,7 +165,7 @@ export function CommittedChangesTimeline({
   }
 
   return (
-    <>
+    <TooltipProvider delay={150}>
       {errorMessage ? (
         <p className="session-side-panel__empty">{errorMessage}</p>
       ) : null}
@@ -171,6 +177,10 @@ export function CommittedChangesTimeline({
           const isExpanded = expandedCommitHashes.has(commit.hash);
           const showBaseTag = index === showBaseTagAt;
           const showPushedTag = index === pushedTagIndex;
+          const authorKey = commitAuthorKey(
+            commit.authorName,
+            commit.authorEmail,
+          );
           return (
             <li className="session-commit-timeline__item" key={commit.hash}>
               <span
@@ -188,19 +198,12 @@ export function CommittedChangesTimeline({
                 onClick={() => onToggleCommit(commit.hash)}
                 onContextMenu={(event) => {
                   event.preventDefault();
-                  setMenu({
-                    commit,
-                    x: event.clientX,
-                    y: event.clientY,
-                  });
+                  setMenu({ commit, x: event.clientX, y: event.clientY });
                 }}
               >
                 <span className="session-commit-row__content">
                   <span className="session-commit-row__message">
                     {commit.message || commit.shortHash}
-                  </span>
-                  <span className="session-commit-row__author">
-                    {commit.authorName}
                   </span>
                 </span>
                 {showBaseTag && baseBranch ? (
@@ -223,6 +226,10 @@ export function CommittedChangesTimeline({
                     <span>{commit.pushedTo}</span>
                   </span>
                 ) : null}
+                <CommitAuthorAvatar
+                  authorName={commit.authorName}
+                  avatarUrl={authorAvatars.get(authorKey) ?? null}
+                />
               </button>
               {isExpanded ? (
                 <ul className="session-commit-files">
@@ -301,7 +308,7 @@ export function CommittedChangesTimeline({
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-    </>
+    </TooltipProvider>
   );
 }
 
@@ -317,81 +324,6 @@ function getCommitTimelineDotModifier(
       : " session-commit-timeline__dot--other-worktree";
   }
   return commit.isPushed ? " session-commit-timeline__dot--pushed" : "";
-}
-
-interface CommittedFileRowProps {
-  commitHash: string;
-  file: WorkspaceCommitChangedFile;
-  onOpenCommittedChangedFile: (
-    commitHash: string,
-    file: WorkspaceCommitChangedFile,
-  ) => void;
-  onOpenSourceFile?: (relativePath: string) => void;
-  workspacePath?: string | null;
-}
-
-function CommittedFileRow({
-  commitHash,
-  file,
-  onOpenCommittedChangedFile,
-  onOpenSourceFile,
-  workspacePath,
-}: CommittedFileRowProps) {
-  const [isTooltipVisible, setIsTooltipVisible] = useState(false);
-  const [pathMenu, setPathMenu] =
-    useState<WorkspacePathContextMenuTarget | null>(null);
-  const parentPath = getParentPath(file.filePath);
-  return (
-    <li>
-      <button
-        aria-label={`${file.fileName} ${parentPath} ${file.status}`}
-        className="session-commit-file"
-        type="button"
-        onBlur={() => setIsTooltipVisible(false)}
-        onClick={() => onOpenCommittedChangedFile(commitHash, file)}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          setPathMenu({
-            displayName: file.fileName,
-            relativePath: file.filePath,
-            x: event.clientX,
-            y: event.clientY,
-          });
-        }}
-        onFocus={() => setIsTooltipVisible(true)}
-        onMouseEnter={() => setIsTooltipVisible(true)}
-        onMouseLeave={() => setIsTooltipVisible(false)}
-      >
-        {renderCommitFileStatusIcon(file.status)}
-        <span className="session-commit-file__identity">
-          <span className="session-commit-file__name">{file.fileName}</span>
-          {parentPath ? (
-            <span className="session-commit-file__path">{parentPath}</span>
-          ) : null}
-        </span>
-        <span
-          className={`session-commit-file__status ${getCommitFileStatusClassName(file.status)}`}
-        >
-          {file.status}
-        </span>
-        {isTooltipVisible ? (
-          <span className="session-commit-file__tooltip" role="tooltip">
-            {file.filePath}
-          </span>
-        ) : null}
-      </button>
-      <WorkspacePathContextMenu
-        target={pathMenu}
-        workspacePath={workspacePath}
-        onOpenSourceFile={
-          canOpenChangedSourceFile(file, workspacePath)
-            ? onOpenSourceFile
-            : undefined
-        }
-        onClose={() => setPathMenu(null)}
-      />
-    </li>
-  );
 }
 
 interface ChangedFileRowProps {
@@ -436,7 +368,7 @@ export function ChangedFileRow({
         <span className="session-change-row__name">
           <span>{file.fileName}</span>
           <span className="session-change-row__path">
-            {getParentPath(file.filePath)}
+            {getWorkspaceParentPath(file.filePath)}
           </span>
         </span>
         <span className="session-change-row__actions">
@@ -467,22 +399,5 @@ export function ChangedFileRow({
         onClose={() => setPathMenu(null)}
       />
     </>
-  );
-}
-
-function getParentPath(filePath: string): string {
-  const lastSlashIndex = filePath.lastIndexOf("/");
-  return lastSlashIndex >= 0 ? filePath.slice(0, lastSlashIndex) : "";
-}
-
-function canOpenChangedSourceFile(
-  file: {
-    kind: string;
-    status: string;
-  },
-  workspacePath: string | null | undefined,
-): boolean {
-  return (
-    Boolean(workspacePath) && file.kind !== "deleted" && file.status !== "D"
   );
 }
