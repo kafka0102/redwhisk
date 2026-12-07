@@ -144,6 +144,7 @@
 }
 
 .single-window-draft__empty-state {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;

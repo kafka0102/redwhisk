@@ -8,6 +8,7 @@ import { I18nProvider } from "../../shared/i18n/i18n";
 import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import { makeAgentSession } from "../../test/agent-session-fixture";
+import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import type { ProjectSummary } from "../app";
 import {
   formatStatusTabCount,
@@ -402,10 +403,11 @@ describe("SingleWindowSidebar", () => {
     const onToggleCollapse = vi.fn();
     const { container, props, rerender } = renderSidebar();
 
-    const chrome = container.querySelector(".sw-sidebar-chrome");
+    const chrome = container.querySelector(".sw-sidebar-chrome")!;
     const head = container.querySelector(".sw-sidebar-head");
     expect(chrome).not.toBeNull();
-    expect(chrome).toHaveAttribute("data-tauri-drag-region");
+    expect(chrome).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(chrome)).toBe(true);
     expect(head).not.toBeNull();
     expect(
       Boolean(
@@ -435,6 +437,7 @@ describe("SingleWindowSidebar", () => {
       </I18nProvider>,
     );
     const collapseBtn = screen.getByRole("button", { name: "收起侧边栏" });
+    expect(isTauriDragRegionTarget(collapseBtn)).toBe(false);
     await user.click(collapseBtn);
     expect(onToggleCollapse).toHaveBeenCalledTimes(1);
 

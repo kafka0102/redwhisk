@@ -37,11 +37,16 @@ export function IssueSurfaceHeader({
         `issue-surface-header--${variant}`,
         className,
       )}
-      data-tauri-drag-region={dragRegion ? "" : undefined}
+      data-tauri-drag-region={dragRegion ? "deep" : undefined}
     >
       {titleNode}
       {actions ? (
-        <div className="issue-surface-header__actions">{actions}</div>
+        <div
+          className="issue-surface-header__actions"
+          data-tauri-drag-region={dragRegion ? "false" : undefined}
+        >
+          {actions}
+        </div>
       ) : null}
     </header>
   );

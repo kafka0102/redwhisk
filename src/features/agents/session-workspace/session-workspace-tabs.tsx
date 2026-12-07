@@ -152,6 +152,7 @@ export function SessionWorkspaceTabs({
         <ClosableWorkspaceTab
           key={tab.id}
           closeLabel={messages.agentsFeature.closeTab(tab.label)}
+          disableDragRegion={singleRowTopbar}
           icon={
             <span
               aria-hidden="true"
@@ -171,6 +172,7 @@ export function SessionWorkspaceTabs({
         <ClosableWorkspaceTab
           key={tab.id}
           closeLabel={messages.agentsFeature.closeTab(tab.label)}
+          disableDragRegion={singleRowTopbar}
           icon={
             tab.kind === "terminal" ? (
               <Terminal aria-hidden="true" size={14} strokeWidth={1.8} />
@@ -188,6 +190,7 @@ export function SessionWorkspaceTabs({
       {fileTab ? (
         <ClosableWorkspaceTab
           closeLabel={messages.agentsFeature.closeTab(fileTab.fileName)}
+          disableDragRegion={singleRowTopbar}
           label={fileTab.fileName}
           selected={selectedTab === "file"}
           tab="file"
@@ -200,6 +203,7 @@ export function SessionWorkspaceTabs({
           closeLabel={messages.agentsFeature.closeTab(
             getChangeTabLabel(changeTab),
           )}
+          disableDragRegion={singleRowTopbar}
           icon={<GitBranch aria-hidden="true" size={14} strokeWidth={1.8} />}
           label={getChangeTabLabel(changeTab)}
           selected={selectedTab === "changes"}
@@ -242,9 +246,15 @@ export function SessionWorkspaceTabs({
       }
     >
       {singleRowTopbar ? (
-        <div className="session-workspace-tabs__topbar" data-tauri-drag-region>
+        <div
+          className="session-workspace-tabs__topbar"
+          data-tauri-drag-region="deep"
+        >
           {tabListNode}
-          <div className="session-workspace-tabs__right-actions">
+          <div
+            className="session-workspace-tabs__right-actions"
+            data-tauri-drag-region="false"
+          >
             {displayModeSwitchNode}
             {rightActions}
           </div>
@@ -324,6 +334,7 @@ export function SessionWorkspaceTabs({
 
 interface ClosableWorkspaceTabProps {
   closeLabel: string;
+  disableDragRegion?: boolean;
   icon?: ReactNode;
   label: string;
   selected: boolean;
@@ -334,6 +345,7 @@ interface ClosableWorkspaceTabProps {
 
 function ClosableWorkspaceTab({
   closeLabel,
+  disableDragRegion = false,
   icon,
   label,
   selected,
@@ -346,6 +358,7 @@ function ClosableWorkspaceTab({
       className={`session-workspace-tabs__closable-tab${
         selected ? " session-workspace-tabs__closable-tab--selected" : ""
       }`}
+      data-tauri-drag-region={disableDragRegion ? "false" : undefined}
     >
       <button
         aria-selected={selected}

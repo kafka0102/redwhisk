@@ -14,6 +14,7 @@ export function IssueBoardHeader({
   provider = null,
   pullRequestCount = null,
   showPaneTabs = true,
+  dragRegion = false,
 }: {
   actions?: ReactNode;
   issueCount: number;
@@ -23,6 +24,7 @@ export function IssueBoardHeader({
   provider?: ForgeProvider | null;
   pullRequestCount?: number | null;
   showPaneTabs?: boolean;
+  dragRegion?: boolean;
 }): JSX.Element {
   const { t } = useI18n();
   const visiblePullRequestCount =
@@ -37,11 +39,15 @@ export function IssueBoardHeader({
       : "issues.pullRequestsTab",
   );
   return (
-    <header className="issue-surface-header issue-surface-header--activity">
+    <header
+      className="issue-surface-header issue-surface-header--activity"
+      data-tauri-drag-region={dragRegion ? "deep" : undefined}
+    >
       {showPaneTabs ? (
         <div
           aria-label={t("issues.boardTabs")}
           className="issue-board-tabs"
+          data-tauri-drag-region={dragRegion ? "false" : undefined}
           role="tablist"
         >
           <button
@@ -75,7 +81,12 @@ export function IssueBoardHeader({
         <h2 className="issue-surface-header__title">{t("issues.title")}</h2>
       )}
       {actions ? (
-        <div className="issue-surface-header__actions">{actions}</div>
+        <div
+          className="issue-surface-header__actions"
+          data-tauri-drag-region={dragRegion ? "false" : undefined}
+        >
+          {actions}
+        </div>
       ) : null}
     </header>
   );

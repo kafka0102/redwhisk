@@ -785,15 +785,28 @@
 .single-window-draft__topbar button,
 .single-window-draft__topbar [role="combobox"],
 .single-window-draft__topbar .single-window-draft__segmented,
-.session-workspace-tabs__topbar .session-workspace-tabs__list,
+.session-workspace-tabs__topbar .session-workspace-tabs__tab,
+.session-workspace-tabs__topbar .session-workspace-tabs__closable-tab,
+.session-workspace-tabs__topbar .session-workspace-tabs__add,
 .session-workspace-tabs__topbar .session-workspace-tabs__right-actions,
 .session-workspace-tabs__topbar button,
+.session-side-panel__tabs[data-tauri-drag-region] button,
+.sw-notice-bar button,
 .issue-surface-header[data-tauri-drag-region] .issue-surface-header__actions,
 .issue-surface-header[data-tauri-drag-region] button,
 .issue-surface-header[data-tauri-drag-region] input,
 .issue-surface-header[data-tauri-drag-region] [role="combobox"],
 .issue-surface-header[data-tauri-drag-region] [role="tab"] {
   -webkit-app-region: no-drag;
+}
+
+.sw-window-drag-strip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 40px;
+  z-index: 1;
 }
 
 .sw-notice-bar {
@@ -825,6 +838,7 @@
 }
 
 .sw-anchor-guide {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -835,6 +849,8 @@
 }
 
 .sw-anchor-guide__card {
+  position: relative;
+  z-index: 2;
   width: 100%;
   max-width: 440px;
   border: 1px solid var(--color-border);

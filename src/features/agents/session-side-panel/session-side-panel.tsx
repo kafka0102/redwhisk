@@ -72,6 +72,7 @@ interface SessionSidePanelProps {
   workspacePath?: string | null;
   subagents?: readonly SubagentDisplayItem[];
   activeSubagentId?: string | null;
+  dragRegion?: boolean;
   onOpenSubagentTab?: (subagentId: string) => void;
 }
 
@@ -118,6 +119,7 @@ export function SessionSidePanel({
   workspacePath,
   subagents = [],
   activeSubagentId = null,
+  dragRegion = false,
   onOpenSubagentTab,
 }: SessionSidePanelProps) {
   const { messages, t } = useI18n();
@@ -133,7 +135,11 @@ export function SessionSidePanel({
       className="session-side-panel"
       aria-label={messages.agentsFeature.sessionSidePanel}
     >
-      <div className="session-side-panel__tabs" role="tablist">
+      <div
+        className="session-side-panel__tabs"
+        role="tablist"
+        data-tauri-drag-region={dragRegion ? "deep" : undefined}
+      >
         <button
           aria-selected={effectiveActiveTab === "issue"}
           className="session-side-panel__tab"

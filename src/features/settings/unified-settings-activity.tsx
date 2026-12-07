@@ -56,6 +56,7 @@ export function UnifiedSettingsActivity({
   const { runningWindowMode: contextRunningWindowMode } = useWindowMode();
   const effectiveRunningWindowMode =
     runningWindowModeProp ?? contextRunningWindowMode;
+  const isSingleWindowMode = effectiveRunningWindowMode === "single";
 
   const { confirm, confirmationDialog } = useConfirmDialog();
   const [internalActiveSection, setInternalActiveSection] =
@@ -225,215 +226,230 @@ export function UnifiedSettingsActivity({
           }}
         />
 
-        <div className={getContentClassName(activeSection)}>
-          {activeSection === "general" ? (
-            <UnifiedSettingsGeneralPanel />
-          ) : activeSection === "profile" ? (
-            <UserProfilePanel />
-          ) : activeSection === "projects" ? (
-            <SettingsContentFrame
-              sectionClassKey="projects"
-              label={t("settings.unified.projects")}
-            >
-              <SettingsProjectsPanel
-                projects={availableProjects}
-                onProjectUpdated={onProjectUpdated}
-                onProjectRemoved={onProjectRemoved}
-                onOpenProjectGeneral={(projectId) => {
-                  setSingleModeProjectId(projectId);
-                  handleSelectSection("project-general");
-                }}
-              />
-            </SettingsContentFrame>
-          ) : activeSection === "about" ? (
-            <AboutPanel />
-          ) : activeSection === "agents" ? (
-            <SettingsContentFrame
-              sectionClassKey="agents"
-              label={messages.settings.agents}
-              headerAction={
-                <div className="flex flex-wrap items-center gap-2">
-                  <ScopeFilterBar
-                    hasProject={selectedProjectId !== null}
-                    value={resources.effectiveScopeFilter}
-                    onChange={setScopeFilter}
-                  />
-                  <Button
-                    variant="outline"
-                    type="button"
-                    aria-label={messages.settings.newAgent}
-                    disabled={!resources.hasAgentProfileCapacity}
-                    title={
-                      resources.hasAgentProfileCapacity
-                        ? undefined
-                        : t("settings.agentProfileLimitReached")
-                    }
-                    onClick={() => {
-                      resources.setAddForm({ projectId: selectedProjectId });
-                      resources.setEditingProfile(null);
-                    }}
-                  >
-                    <span>{messages.settings.newAgent}</span>
-                  </Button>
-                </div>
-              }
-            >
-              <AgentsSettingsPanel
-                addForm={resources.currentAddForm}
-                deletingProfileId={resources.deletingProfileId}
-                editingProfile={resources.currentEditingProfile}
-                errorMessage={resources.profilesErrorMessage}
-                loadState={resources.profilesLoadState}
-                profiles={resources.filteredProfiles}
-                projectId={selectedProjectId}
-                scopeProfileCounts={resources.scopeProfileCounts}
-                onAddFormChange={resources.setAddForm}
-                onDeleteProfile={(profile) => {
-                  void resources.handleDeleteProfile(profile);
-                }}
-                onEditingProfileChange={resources.setEditingProfile}
-                onProfileSaved={resources.handleProfileSaved}
-                onReorderProfiles={(orderedIds) => {
-                  void resources.handleReorderProfiles(orderedIds);
-                }}
-              />
-            </SettingsContentFrame>
-          ) : activeSection === "skills" ? (
-            <SettingsContentFrame
-              sectionClassKey="skills"
-              label={messages.settings.skills}
-              headerAction={
-                <div className="flex flex-wrap items-center gap-2">
-                  <ScopeFilterBar
-                    hasProject={selectedProjectId !== null}
-                    value={resources.effectiveScopeFilter}
-                    onChange={setScopeFilter}
-                  />
-                  <Button
-                    variant="outline"
-                    type="button"
-                    aria-label={messages.settings.refreshSkills}
-                    disabled={resources.isRefreshingSkills}
-                    onClick={() => {
-                      void resources.handleRefreshSkills();
-                    }}
-                  >
-                    <span>{messages.settings.refreshSkills}</span>
-                  </Button>
-                  <Button
-                    variant="outline"
-                    type="button"
-                    aria-label={messages.settings.newSkill}
-                    onClick={() => {
-                      resources.setAddSkillForm({
-                        projectId: selectedProjectId,
-                      });
-                      resources.setEditingSkill(null);
-                    }}
-                  >
-                    <span>{messages.settings.newSkill}</span>
-                  </Button>
-                </div>
-              }
-            >
-              <SkillsSettingsPanel
-                addForm={resources.currentAddSkillForm}
-                deletingSkillId={resources.deletingSkillId}
-                editingSkill={resources.currentEditingSkill}
-                errorMessage={resources.skillsErrorMessage}
-                skills={resources.filteredSkills}
-                loadState={resources.skillsLoadState}
-                projectId={selectedProjectId}
-                onAddFormChange={resources.setAddSkillForm}
-                onDeleteSkill={(skill) => {
-                  void resources.handleDeleteSkill(skill);
-                }}
-                onEditingSkillChange={resources.setEditingSkill}
-                onSkillSaved={resources.handleSkillSaved}
-              />
-            </SettingsContentFrame>
-          ) : activeSection === "labels" ? (
-            <SettingsContentFrame
-              sectionClassKey="labels"
-              label={messages.settings.labels}
-              headerAction={
-                <div className="flex flex-wrap items-center gap-2">
-                  <ScopeFilterBar
-                    hasProject={selectedProjectId !== null}
-                    value={resources.effectiveScopeFilter}
-                    onChange={setScopeFilter}
-                  />
-                  <Button
-                    variant="outline"
-                    type="button"
-                    aria-label={messages.settings.newLabel}
-                    onClick={() => {
-                      resources.setAddLabelForm({
-                        projectId: selectedProjectId,
-                      });
-                      resources.setEditingLabel(null);
-                    }}
-                  >
-                    <span>{messages.settings.newLabel}</span>
-                  </Button>
-                </div>
-              }
-            >
-              <LabelsSettingsPanel
-                addForm={resources.currentAddLabelForm}
-                allProjectLabels={resources.currentProjectLabels}
-                deletingLabelId={resources.deletingLabelId}
-                editingLabel={resources.currentEditingLabel}
-                errorMessage={resources.labelsErrorMessage}
-                labels={resources.filteredLabels}
-                loadState={resources.labelsLoadState}
-                projectId={selectedProjectId}
-                onAddFormChange={resources.setAddLabelForm}
-                onDeleteLabel={(label) => {
-                  void resources.handleDeleteLabel(label);
-                }}
-                onEditingLabelChange={resources.setEditingLabel}
-                onLabelSaved={resources.handleLabelSaved}
-                onOpenSkillsMenu={() => handleSelectSection("skills")}
-              />
-            </SettingsContentFrame>
-          ) : activeSection === "project-general" ? (
-            <SettingsContentFrame
-              sectionClassKey="general"
-              label={t("settings.unified.projectGeneral")}
-            >
-              {selectedProject ? (
-                <GeneralSettingsPanel
-                  projectId={selectedProject.id}
-                  projectName={selectedProject.name}
-                  projectPath={selectedProject.path}
-                  worktreeLocation={selectedProject.worktreeLocation}
-                  worktreeSetupCommand={selectedProject.worktreeSetupCommand}
+        <div
+          className={
+            isSingleWindowMode
+              ? "settings-content-pane settings-content-pane--with-drag-strip"
+              : "settings-content-pane"
+          }
+        >
+          {isSingleWindowMode ? (
+            <div
+              className="settings-drag-strip"
+              data-tauri-drag-region="deep"
+              aria-hidden="true"
+            />
+          ) : null}
+          <div className={getContentClassName(activeSection)}>
+            {activeSection === "general" ? (
+              <UnifiedSettingsGeneralPanel />
+            ) : activeSection === "profile" ? (
+              <UserProfilePanel />
+            ) : activeSection === "projects" ? (
+              <SettingsContentFrame
+                sectionClassKey="projects"
+                label={t("settings.unified.projects")}
+              >
+                <SettingsProjectsPanel
+                  projects={availableProjects}
                   onProjectUpdated={onProjectUpdated}
+                  onProjectRemoved={onProjectRemoved}
+                  onOpenProjectGeneral={(projectId) => {
+                    setSingleModeProjectId(projectId);
+                    handleSelectSection("project-general");
+                  }}
                 />
-              ) : (
-                <NoProjectEmptyState />
-              )}
-            </SettingsContentFrame>
-          ) : (
-            <SettingsContentFrame
-              sectionClassKey="issues"
-              label={t("settings.unified.projectIssues")}
-            >
-              {selectedProject ? (
-                <IssuesSettingsPanel
-                  key={selectedProject.id}
-                  projectId={selectedProject.id}
-                  projectName={selectedProject.name}
-                  projectPath={selectedProject.path}
-                  worktreeLocation={selectedProject.worktreeLocation}
-                  worktreeSetupCommand={selectedProject.worktreeSetupCommand}
+              </SettingsContentFrame>
+            ) : activeSection === "about" ? (
+              <AboutPanel />
+            ) : activeSection === "agents" ? (
+              <SettingsContentFrame
+                sectionClassKey="agents"
+                label={messages.settings.agents}
+                headerAction={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ScopeFilterBar
+                      hasProject={selectedProjectId !== null}
+                      value={resources.effectiveScopeFilter}
+                      onChange={setScopeFilter}
+                    />
+                    <Button
+                      variant="outline"
+                      type="button"
+                      aria-label={messages.settings.newAgent}
+                      disabled={!resources.hasAgentProfileCapacity}
+                      title={
+                        resources.hasAgentProfileCapacity
+                          ? undefined
+                          : t("settings.agentProfileLimitReached")
+                      }
+                      onClick={() => {
+                        resources.setAddForm({ projectId: selectedProjectId });
+                        resources.setEditingProfile(null);
+                      }}
+                    >
+                      <span>{messages.settings.newAgent}</span>
+                    </Button>
+                  </div>
+                }
+              >
+                <AgentsSettingsPanel
+                  addForm={resources.currentAddForm}
+                  deletingProfileId={resources.deletingProfileId}
+                  editingProfile={resources.currentEditingProfile}
+                  errorMessage={resources.profilesErrorMessage}
+                  loadState={resources.profilesLoadState}
+                  profiles={resources.filteredProfiles}
+                  projectId={selectedProjectId}
+                  scopeProfileCounts={resources.scopeProfileCounts}
+                  onAddFormChange={resources.setAddForm}
+                  onDeleteProfile={(profile) => {
+                    void resources.handleDeleteProfile(profile);
+                  }}
+                  onEditingProfileChange={resources.setEditingProfile}
+                  onProfileSaved={resources.handleProfileSaved}
+                  onReorderProfiles={(orderedIds) => {
+                    void resources.handleReorderProfiles(orderedIds);
+                  }}
                 />
-              ) : (
-                <NoProjectEmptyState />
-              )}
-            </SettingsContentFrame>
-          )}
+              </SettingsContentFrame>
+            ) : activeSection === "skills" ? (
+              <SettingsContentFrame
+                sectionClassKey="skills"
+                label={messages.settings.skills}
+                headerAction={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ScopeFilterBar
+                      hasProject={selectedProjectId !== null}
+                      value={resources.effectiveScopeFilter}
+                      onChange={setScopeFilter}
+                    />
+                    <Button
+                      variant="outline"
+                      type="button"
+                      aria-label={messages.settings.refreshSkills}
+                      disabled={resources.isRefreshingSkills}
+                      onClick={() => {
+                        void resources.handleRefreshSkills();
+                      }}
+                    >
+                      <span>{messages.settings.refreshSkills}</span>
+                    </Button>
+                    <Button
+                      variant="outline"
+                      type="button"
+                      aria-label={messages.settings.newSkill}
+                      onClick={() => {
+                        resources.setAddSkillForm({
+                          projectId: selectedProjectId,
+                        });
+                        resources.setEditingSkill(null);
+                      }}
+                    >
+                      <span>{messages.settings.newSkill}</span>
+                    </Button>
+                  </div>
+                }
+              >
+                <SkillsSettingsPanel
+                  addForm={resources.currentAddSkillForm}
+                  deletingSkillId={resources.deletingSkillId}
+                  editingSkill={resources.currentEditingSkill}
+                  errorMessage={resources.skillsErrorMessage}
+                  skills={resources.filteredSkills}
+                  loadState={resources.skillsLoadState}
+                  projectId={selectedProjectId}
+                  onAddFormChange={resources.setAddSkillForm}
+                  onDeleteSkill={(skill) => {
+                    void resources.handleDeleteSkill(skill);
+                  }}
+                  onEditingSkillChange={resources.setEditingSkill}
+                  onSkillSaved={resources.handleSkillSaved}
+                />
+              </SettingsContentFrame>
+            ) : activeSection === "labels" ? (
+              <SettingsContentFrame
+                sectionClassKey="labels"
+                label={messages.settings.labels}
+                headerAction={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ScopeFilterBar
+                      hasProject={selectedProjectId !== null}
+                      value={resources.effectiveScopeFilter}
+                      onChange={setScopeFilter}
+                    />
+                    <Button
+                      variant="outline"
+                      type="button"
+                      aria-label={messages.settings.newLabel}
+                      onClick={() => {
+                        resources.setAddLabelForm({
+                          projectId: selectedProjectId,
+                        });
+                        resources.setEditingLabel(null);
+                      }}
+                    >
+                      <span>{messages.settings.newLabel}</span>
+                    </Button>
+                  </div>
+                }
+              >
+                <LabelsSettingsPanel
+                  addForm={resources.currentAddLabelForm}
+                  allProjectLabels={resources.currentProjectLabels}
+                  deletingLabelId={resources.deletingLabelId}
+                  editingLabel={resources.currentEditingLabel}
+                  errorMessage={resources.labelsErrorMessage}
+                  labels={resources.filteredLabels}
+                  loadState={resources.labelsLoadState}
+                  projectId={selectedProjectId}
+                  onAddFormChange={resources.setAddLabelForm}
+                  onDeleteLabel={(label) => {
+                    void resources.handleDeleteLabel(label);
+                  }}
+                  onEditingLabelChange={resources.setEditingLabel}
+                  onLabelSaved={resources.handleLabelSaved}
+                  onOpenSkillsMenu={() => handleSelectSection("skills")}
+                />
+              </SettingsContentFrame>
+            ) : activeSection === "project-general" ? (
+              <SettingsContentFrame
+                sectionClassKey="general"
+                label={t("settings.unified.projectGeneral")}
+              >
+                {selectedProject ? (
+                  <GeneralSettingsPanel
+                    projectId={selectedProject.id}
+                    projectName={selectedProject.name}
+                    projectPath={selectedProject.path}
+                    worktreeLocation={selectedProject.worktreeLocation}
+                    worktreeSetupCommand={selectedProject.worktreeSetupCommand}
+                    onProjectUpdated={onProjectUpdated}
+                  />
+                ) : (
+                  <NoProjectEmptyState />
+                )}
+              </SettingsContentFrame>
+            ) : (
+              <SettingsContentFrame
+                sectionClassKey="issues"
+                label={t("settings.unified.projectIssues")}
+              >
+                {selectedProject ? (
+                  <IssuesSettingsPanel
+                    key={selectedProject.id}
+                    projectId={selectedProject.id}
+                    projectName={selectedProject.name}
+                    projectPath={selectedProject.path}
+                    worktreeLocation={selectedProject.worktreeLocation}
+                    worktreeSetupCommand={selectedProject.worktreeSetupCommand}
+                  />
+                ) : (
+                  <NoProjectEmptyState />
+                )}
+              </SettingsContentFrame>
+            )}
+          </div>
         </div>
       </div>
 

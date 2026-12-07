@@ -24,6 +24,7 @@ export function ChangeRequestPanel({
   onOpenDetailConsumed,
   onOpenLinkedIssue,
   data: suppliedData,
+  dragRegion = false,
 }: {
   projectId: number | null;
   sourceMode: "local" | "remote" | "mixed" | null;
@@ -39,6 +40,7 @@ export function ChangeRequestPanel({
   onOpenDetailConsumed?: () => void;
   onOpenLinkedIssue?: (issueId: number, projectId: number) => void;
   data?: ChangeRequestData;
+  dragRegion?: boolean;
 }): JSX.Element | null {
   const { t } = useI18n();
   const internalData = useChangeRequestData({
@@ -75,6 +77,7 @@ export function ChangeRequestPanel({
         projectId={activeDetailProjectId}
         provider={activeDetail.provider}
         listRow={selected && !openDetail ? selected.listRow : undefined}
+        dragRegion={dragRegion}
         onBack={() => {
           setSelected(null);
           onOpenDetailConsumed?.();

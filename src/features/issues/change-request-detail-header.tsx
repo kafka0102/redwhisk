@@ -17,6 +17,7 @@ export function ChangeRequestDetailHeader({
   pending,
   readySupported,
   reviewSupported,
+  dragRegion = false,
   onBack,
   onMarkReady,
   onRequestReview,
@@ -31,6 +32,7 @@ export function ChangeRequestDetailHeader({
   pending?: boolean;
   readySupported?: boolean;
   reviewSupported?: boolean;
+  dragRegion?: boolean;
   onBack: () => void;
   onMarkReady?: () => void;
   onRequestReview?: () => void;
@@ -110,6 +112,7 @@ export function ChangeRequestDetailHeader({
   return (
     <IssueSurfaceHeader
       actions={actions}
+      dragRegion={dragRegion}
       title={
         <div className="issue-detail-heading change-request-detail__heading">
           <Button

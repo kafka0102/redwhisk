@@ -32,6 +32,7 @@ export function ChangeRequestDetailPage({
   provider,
   number,
   listRow,
+  dragRegion = false,
   onBack,
   onOpenIssue,
 }: {
@@ -39,6 +40,7 @@ export function ChangeRequestDetailPage({
   provider: string;
   number: number;
   listRow?: ChangeRequestDetailListRow;
+  dragRegion?: boolean;
   onBack: () => void;
   onOpenIssue?: (issueId: number) => void;
 }): JSX.Element {
@@ -48,7 +50,13 @@ export function ChangeRequestDetailPage({
     number,
   });
   if (detail == null) {
-    return <ChangeRequestDetailLoading listRow={listRow} onBack={onBack} />;
+    return (
+      <ChangeRequestDetailLoading
+        listRow={listRow}
+        dragRegion={dragRegion}
+        onBack={onBack}
+      />
+    );
   }
   return (
     <ChangeRequestDetailLoaded
@@ -57,6 +65,7 @@ export function ChangeRequestDetailPage({
       number={number}
       detail={detail}
       setDetail={setDetail}
+      dragRegion={dragRegion}
       onBack={onBack}
       onOpenIssue={onOpenIssue}
     />
@@ -65,9 +74,11 @@ export function ChangeRequestDetailPage({
 
 function ChangeRequestDetailLoading({
   listRow,
+  dragRegion = false,
   onBack,
 }: {
   listRow?: ChangeRequestDetailListRow;
+  dragRegion?: boolean;
   onBack: () => void;
 }): JSX.Element {
   const { t } = useI18n();
@@ -84,6 +95,7 @@ function ChangeRequestDetailLoading({
         provider={listRow?.provider}
         state={listRow?.state ?? "open"}
         showActions={false}
+        dragRegion={dragRegion}
         onBack={onBack}
       />
       <div className="issue-page__body issue-page__body--readonly-fullscreen">
@@ -105,6 +117,7 @@ function ChangeRequestDetailLoaded({
   number,
   detail,
   setDetail,
+  dragRegion = false,
   onBack,
   onOpenIssue,
 }: {
@@ -113,6 +126,7 @@ function ChangeRequestDetailLoaded({
   number: number;
   detail: ChangeRequestDetail;
   setDetail: (detail: ChangeRequestDetail) => void;
+  dragRegion?: boolean;
   onBack: () => void;
   onOpenIssue?: (issueId: number) => void;
 }): JSX.Element {
@@ -140,6 +154,7 @@ function ChangeRequestDetailLoaded({
         pending={actions.pending}
         readySupported={detail.readySupported}
         reviewSupported={detail.reviewSupported}
+        dragRegion={dragRegion}
         onBack={onBack}
         onMarkReady={actions.markReady}
         onRequestReview={actions.openReview}

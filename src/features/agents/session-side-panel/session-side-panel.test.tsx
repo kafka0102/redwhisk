@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
+import { isTauriDragRegionTarget } from "../../../test/tauri-drag-region";
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import type {
   WorkspaceCommitRecord,
@@ -547,5 +548,62 @@ describe("SessionSidePanel controlled expansion state", () => {
     // 切回 session 7，仍保持各自独立状态
     fireEvent.click(screen.getByRole("button", { name: "switch-session-7" }));
     expect(screen.getByText("app.ts")).toBeInTheDocument();
+  });
+
+  it("dragRegion 省略或为 false 时顶栏不标拖拽属性，为 true 时标为 deep 且仅非交互空白可拖", () => {
+    const baseProps = {
+      activeTab: "issue" as const,
+      changes: [],
+      changesErrorMessage: null,
+      commitHistory: [],
+      commitHistoryErrorMessage: null,
+      fileTree: [],
+      fileTreeErrorMessage: null,
+      isChangesLoading: false,
+      isCommitFromWorktree: false,
+      isCommitHistoryLoading: false,
+      isCommittedChangesExpanded: false,
+      isFileTreeLoading: false,
+      isUncommittedChangesExpanded: false,
+      linkedIssue: null,
+      projectId: 1,
+      session: null,
+      onActiveTabChange: vi.fn(),
+      onOpenChangedFile: vi.fn(),
+      onOpenCommittedChangedFile: vi.fn(),
+      onOpenFile: vi.fn(),
+      onOpenIssue: vi.fn(),
+      onToggleCommittedChangesExpanded: vi.fn(),
+      onToggleUncommittedChangesExpanded: vi.fn(),
+    };
+
+    const { container, rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel {...baseProps} />
+      </I18nProvider>,
+    );
+
+    const tabs = container.querySelector(".session-side-panel__tabs")!;
+    expect(tabs).not.toHaveAttribute("data-tauri-drag-region");
+    expect(isTauriDragRegionTarget(tabs)).toBe(false);
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel {...baseProps} dragRegion={false} />
+      </I18nProvider>,
+    );
+    expect(tabs).not.toHaveAttribute("data-tauri-drag-region");
+    expect(isTauriDragRegionTarget(tabs)).toBe(false);
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSidePanel {...baseProps} dragRegion />
+      </I18nProvider>,
+    );
+    expect(tabs).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(tabs)).toBe(true);
+    expect(
+      isTauriDragRegionTarget(screen.getByRole("tab", { name: "变更" })),
+    ).toBe(false);
   });
 });

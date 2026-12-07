@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import { ChangeRequestDetailPage } from "./change-request-detail";
 import {
   closeChangeRequest,
@@ -1931,6 +1932,106 @@ describe("change request detail styles", () => {
       "var(--color-merged)",
     );
     expect(declaration(light?.body ?? "", "color")).toBe("#fff");
+  });
+
+  it("ChangeRequestDetailPage 在 dragRegion 省略或 false 时不标拖拽属性，为 true 时 loading 与 loaded 顶栏均具 deep 且返回与操作区阻断拖拽", async () => {
+    let resolveLoad!: (value: ChangeRequestDetail) => void;
+    vi.mocked(getProjectChangeRequest).mockImplementation(
+      () =>
+        new Promise<ChangeRequestDetail>((resolve) => {
+          resolveLoad = resolve;
+        }),
+    );
+
+    const { container, rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestDetailPage
+          number={10}
+          projectId={4}
+          provider="github"
+          listRow={{
+            number: 10,
+            title: "默认不可拖",
+            url: "https://github.com/acme/redwhisk/pull/10",
+            provider: "github",
+            state: "open",
+          }}
+          onBack={() => undefined}
+        />
+      </I18nProvider>,
+    );
+
+    const loadingHeader = container.querySelector(
+      "header.issue-surface-header",
+    )!;
+    expect(loadingHeader).not.toHaveAttribute("data-tauri-drag-region");
+    expect(isTauriDragRegionTarget(loadingHeader)).toBe(false);
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestDetailPage
+          number={10}
+          projectId={4}
+          provider="github"
+          dragRegion={false}
+          listRow={{
+            number: 10,
+            title: "显式关闭拖拽",
+            url: "https://github.com/acme/redwhisk/pull/10",
+            provider: "github",
+            state: "open",
+          }}
+          onBack={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    expect(loadingHeader).not.toHaveAttribute("data-tauri-drag-region");
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestDetailPage
+          number={10}
+          projectId={4}
+          provider="github"
+          dragRegion
+          listRow={{
+            number: 10,
+            title: "支持拖动",
+            url: "https://github.com/acme/redwhisk/pull/10",
+            provider: "github",
+            state: "open",
+          }}
+          onBack={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    expect(loadingHeader).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(
+      isTauriDragRegionTarget(
+        loadingHeader.querySelector(".issue-surface-header__title")!,
+      ),
+    ).toBe(true);
+    expect(
+      isTauriDragRegionTarget(screen.getByRole("button", { name: "返回" })),
+    ).toBe(false);
+
+    resolveLoad(detail({ number: 10, title: "支持拖动" }));
+    await flush();
+
+    const loadedHeader = container.querySelector(
+      "header.issue-surface-header",
+    )!;
+    expect(loadedHeader).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(
+      isTauriDragRegionTarget(
+        loadedHeader.querySelector(".issue-surface-header__title")!,
+      ),
+    ).toBe(true);
+    expect(
+      isTauriDragRegionTarget(
+        loadedHeader.querySelector(".issue-surface-header__actions")!,
+      ),
+    ).toBe(false);
   });
 });
 

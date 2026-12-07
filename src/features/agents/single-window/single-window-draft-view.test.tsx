@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { selectShadcnOption } from "../../../test/select-helpers";
+import { isTauriDragRegionTarget } from "../../../test/tauri-drag-region";
 import {
   deleteAgentSession,
   listAgentProfileModels,
@@ -470,7 +471,7 @@ describe("SingleWindowDraftView", () => {
     expect(onSessionCreated).toHaveBeenCalledWith(501, 42);
   });
 
-  it("Draft 顶栏 .single-window-draft__topbar 具备 data-tauri-drag-region", async () => {
+  it("Draft 顶栏 .single-window-draft__topbar 具备 data-tauri-drag-region='deep' 且交互控件组阻断拖拽", async () => {
     const { container } = render(
       <I18nProvider fixedLocale="zh">
         <SingleWindowDraftView
@@ -481,9 +482,32 @@ describe("SingleWindowDraftView", () => {
       </I18nProvider>,
     );
 
-    const topbar = container.querySelector(".single-window-draft__topbar");
+    const topbar = container.querySelector(".single-window-draft__topbar")!;
     expect(topbar).not.toBeNull();
-    expect(topbar).toHaveAttribute("data-tauri-drag-region");
+    expect(topbar).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(topbar)).toBe(true);
+    expect(
+      isTauriDragRegionTarget(
+        container.querySelector(".single-window-draft__project-name")!,
+      ),
+    ).toBe(true);
+
+    const segmented = container.querySelector(
+      ".single-window-draft__segmented",
+    )!;
+    expect(segmented).toHaveAttribute("data-tauri-drag-region", "false");
+    expect(isTauriDragRegionTarget(segmented)).toBe(false);
+    expect(
+      isTauriDragRegionTarget(
+        segmented.querySelector(".single-window-draft__seg-btn")!,
+      ),
+    ).toBe(false);
+
+    const branchTrigger = await screen.findByRole("combobox", {
+      name: "基分支",
+    });
+    expect(branchTrigger).toHaveAttribute("data-tauri-drag-region", "false");
+    expect(isTauriDragRegionTarget(branchTrigger)).toBe(false);
   });
 
   it("提交期间按工作区与初始化命令状态展示对应进度提示", async () => {

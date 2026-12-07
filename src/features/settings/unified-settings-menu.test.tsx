@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ProjectSummary } from "../../app/app";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { selectShadcnOption } from "../../test/select-helpers";
+import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import { UnifiedSettingsMenu } from "./unified-settings-menu";
 
 const SAMPLE_PROJECTS: ProjectSummary[] = [
@@ -95,6 +96,7 @@ describe("UnifiedSettingsMenu", () => {
     expect(screen.queryByRole("combobox", { name: "选择项目" })).toBeNull();
     expect(screen.queryByText("Alpha Repo")).toBeNull();
     expect(screen.queryByText("Beta Repo")).toBeNull();
+    expect(document.querySelector(".settings-menu__drag-strip")).toBeNull();
   });
 
   it("单窗口且有项目时渲染紧凑 shadcn Select 项目选择器并触发切换，无项目时不渲染空下拉", async () => {
@@ -115,6 +117,10 @@ describe("UnifiedSettingsMenu", () => {
     );
 
     expect(container.querySelector("select")).toBeNull();
+    const dragStrip = container.querySelector(".settings-menu__drag-strip")!;
+    expect(dragStrip).not.toBeNull();
+    expect(dragStrip).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(dragStrip)).toBe(true);
     expect(
       screen.getByRole("combobox", { name: "选择项目" }),
     ).toHaveTextContent("Alpha Repo");

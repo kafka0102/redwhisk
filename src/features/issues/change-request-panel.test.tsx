@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import { ChangeRequestPanel } from "./change-request-panel";
 import {
   getProjectChangeRequest,
@@ -617,5 +618,53 @@ describe("change request auto sync", () => {
     expect(
       screen.queryByText("没有关闭的 Pull request"),
     ).not.toBeInTheDocument();
+  });
+
+  it("dragRegion 省略或 false 时详情顶栏不标拖拽属性，为 true 时向 ChangeRequestDetailPage 透传 deep", async () => {
+    listMock.mockResolvedValue(namedResponse([]));
+    syncMock.mockResolvedValue({ outcome: "synced", errorCode: null });
+    getDetailMock.mockReturnValue(new Promise(() => undefined));
+
+    const openDetail = { projectId: 4, provider: "github", number: 77 };
+    const { container, rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={4}
+          sourceMode="remote"
+          provider="github"
+          openDetail={openDetail}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    const header = container.querySelector("header.issue-surface-header")!;
+    expect(header).not.toHaveAttribute("data-tauri-drag-region");
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={4}
+          sourceMode="remote"
+          provider="github"
+          openDetail={openDetail}
+          dragRegion={false}
+        />
+      </I18nProvider>,
+    );
+    expect(header).not.toHaveAttribute("data-tauri-drag-region");
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={4}
+          sourceMode="remote"
+          provider="github"
+          openDetail={openDetail}
+          dragRegion
+        />
+      </I18nProvider>,
+    );
+    expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(header)).toBe(true);
   });
 });

@@ -45,6 +45,7 @@ import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-manage
 import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import { makeIssueBoardRecord } from "../../test/issue-fixture";
 import { setRichTextEditorValue } from "../../test/rich-text-editor-helpers";
+import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
   makeEmptyAgentProfileListResponse,
@@ -755,7 +756,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(tauriEventMocks.unlisten).toHaveBeenCalled();
   });
 
-  it("全局 Issues 看板顶栏与单项目下钻条 .sw-issues-drill-bar 均具备 data-tauri-drag-region", async () => {
+  it("全局 Issues 看板顶栏与单项目下钻条 .sw-issues-drill-bar 均具备 data-tauri-drag-region='deep'，下钻内看板与单项目视图职责边界隔离", async () => {
     const user = userEvent.setup();
     vi.mocked(listIssues).mockResolvedValue({
       issues: [
@@ -769,7 +770,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       statusTotals: { backlog: 0, running: 1, review: 0, completed: 0 },
     });
 
-    const { container } = renderWorkbench();
+    const { container, unmount } = renderWorkbench();
 
     await waitFor(() => {
       expect(screen.getByText("Beta 会话")).toBeInTheDocument();
@@ -782,17 +783,74 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     });
     const globalHeader = container.querySelector(
       ".sw-global-issues-shell > .issue-surface-header",
-    );
+    )!;
     expect(globalHeader).not.toBeNull();
-    expect(globalHeader).toHaveAttribute("data-tauri-drag-region");
+    expect(globalHeader).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(globalHeader)).toBe(true);
+    expect(
+      isTauriDragRegionTarget(
+        globalHeader.querySelector(".issue-surface-header__actions")!,
+      ),
+    ).toBe(false);
 
     await user.click(screen.getByRole("button", { name: /Beta 拖拽验证任务/ }));
     await waitFor(() => {
       expect(container.querySelector(".sw-issues-drill-bar")).not.toBeNull();
     });
-    expect(container.querySelector(".sw-issues-drill-bar")).toHaveAttribute(
-      "data-tauri-drag-region",
+    const drillBar = container.querySelector(".sw-issues-drill-bar")!;
+    expect(drillBar).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(
+      isTauriDragRegionTarget(
+        drillBar.querySelector(".sw-issues-drill-project__name")!,
+      ),
+    ).toBe(true);
+    expect(isTauriDragRegionTarget(drillBar.querySelector("button")!)).toBe(
+      false,
     );
+    // 下钻内嵌的 IssuesActivity 顶栏位于第二行，不应重复标为拖拽区
+    const drillInnerHeader = container.querySelector(
+      ".sw-issues-drill-body .issue-surface-header",
+    )!;
+    expect(drillInnerHeader).not.toHaveAttribute("data-tauri-drag-region");
+    unmount();
+
+    // 单项目视图直接贴顶，IssuesActivity 顶栏与详情顶栏均须具 data-tauri-drag-region="deep"
+    resetIssuePageStateCacheForTests();
+    const singleRender = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowIssuesView
+          projects={[
+            {
+              id: 1,
+              name: "Alpha",
+              path: "/tmp/alpha",
+              worktreeLocation: "repo_sibling",
+              worktreeSetupCommand: "",
+              recentOpenedAt: "now",
+              status: "available",
+              hasOpenWindow: false,
+            },
+          ]}
+          projectScope={1}
+          issuesDrill={null}
+          requestedIssue={null}
+          issueCreateRequest={null}
+          onAnchorProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+          onOpenAgentSession={vi.fn()}
+          onOpenIssueInProject={vi.fn()}
+          onCreateIssueInProject={vi.fn()}
+          onExitIssuesDrill={vi.fn()}
+          onOpenProjectSettingsLabels={vi.fn()}
+          onOpenProjectSettings={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    const singleHeader = singleRender.container.querySelector(
+      "header.issue-surface-header",
+    )!;
+    expect(singleHeader).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(singleHeader)).toBe(true);
   });
 
   it("全局 Issues 看板存在 12 个项目时，点击新建可通过键盘导航滚动至第 11 项并进入该项目新建页", async () => {

@@ -87,6 +87,7 @@ interface IssuesActivityProps {
   worktreeSetupCommand?: string;
   issuesReturnSignal?: number;
   onReturnSignalExit?: () => void;
+  dragRegion?: boolean;
 }
 
 export function IssuesActivity({
@@ -101,6 +102,7 @@ export function IssuesActivity({
   worktreeSetupCommand = "",
   issuesReturnSignal = 0,
   onReturnSignalExit,
+  dragRegion = false,
 }: IssuesActivityProps) {
   const { locale, messages, t } = useI18n();
   const initialPageState = readInitialIssuePageState({
@@ -520,6 +522,7 @@ export function IssuesActivity({
         <>
           <IssuesActivityBoard
             actions={issueSyncToolbar}
+            dragRegion={dragRegion}
             issueCount={
               laneTotals.backlog +
               laneTotals.running +
@@ -609,6 +612,7 @@ export function IssuesActivity({
             onOpenProjectLabelsSettings={onOpenProjectSettingsLabels}
             onOpenProjectSettings={onOpenProjectSettings}
             projectId={projectId}
+            dragRegion={dragRegion}
           />
         </Suspense>
       ) : null}
@@ -622,6 +626,7 @@ export function IssuesActivity({
           hasLinkedSession={hasLinkedSession}
           canOpenAgentsActivity={canOpenLinkedSession}
           loadingLabel={messages.settings.loading}
+          dragRegion={dragRegion}
           onBack={handleBackFromReadOnlyIssue}
           onPreviewAttachment={(attachment) =>
             void handlePreviewAttachment(attachment)

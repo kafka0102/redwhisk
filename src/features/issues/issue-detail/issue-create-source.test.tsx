@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { openShadcnSelect } from "../../../test/select-helpers";
+import { isTauriDragRegionTarget } from "../../../test/tauri-drag-region";
 import {
   getProjectIssueSourceSettings,
   updateProjectIssueSourceSettings,
@@ -83,14 +84,17 @@ function nearestCommonParent(
 
 function CreatePage({
   onOpenProjectSettings = () => {},
+  dragRegion,
 }: {
   onOpenProjectSettings?: () => void;
+  dragRegion?: boolean;
 }): React.JSX.Element {
   const titleInputRef = useRef<HTMLInputElement>(null);
   return (
     <I18nProvider fixedLocale="zh">
       <IssueEditablePage
         availableLabels={[]}
+        dragRegion={dragRegion}
         errorMessage={null}
         form={{ title: "", description: "", attachments: [], labelIds: [] }}
         isLoadingLabels={false}
@@ -367,6 +371,33 @@ describe("issue create source", () => {
     expect(ruleBodyFor(css, ".issue-create-source__trigger")).toMatch(
       /height:\s*44px/,
     );
+  });
+
+  it("dragRegion 省略或为 false 时顶栏不标拖拽属性，为 true 时标为 deep 且返回与提交按钮阻断拖拽", async () => {
+    getSettings.mockResolvedValue(settings());
+    const { container, rerender } = render(<CreatePage />);
+    const header = container.querySelector("header.issue-surface-header")!;
+    expect(header).not.toHaveAttribute("data-tauri-drag-region");
+    expect(isTauriDragRegionTarget(header)).toBe(false);
+
+    rerender(<CreatePage dragRegion={false} />);
+    expect(header).not.toHaveAttribute("data-tauri-drag-region");
+
+    rerender(<CreatePage dragRegion />);
+    expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(
+      isTauriDragRegionTarget(
+        header.querySelector(".issue-surface-header__title")!,
+      ),
+    ).toBe(true);
+    expect(
+      isTauriDragRegionTarget(screen.getByRole("button", { name: "返回" })),
+    ).toBe(false);
+    expect(
+      isTauriDragRegionTarget(
+        screen.getByRole("button", { name: "创建 Issue" }),
+      ),
+    ).toBe(false);
   });
 });
 

@@ -106,7 +106,10 @@ export function SingleWindowDraftView({
       className="single-window-draft"
       aria-label={t("agentsFeature.draftViewAriaLabel")}
     >
-      <header className="single-window-draft__topbar" data-tauri-drag-region>
+      <header
+        className="single-window-draft__topbar"
+        data-tauri-drag-region="deep"
+      >
         <div className="single-window-draft__topbar-left">
           <span className="single-window-draft__project-pill">
             <span
@@ -123,6 +126,7 @@ export function SingleWindowDraftView({
             role="group"
             aria-label={t("agentsFeature.createSessionWorkspaceLabel")}
             className="single-window-draft__segmented"
+            data-tauri-drag-region="false"
           >
             <button
               type="button"
@@ -169,6 +173,7 @@ export function SingleWindowDraftView({
               <SelectTrigger
                 aria-label={t("agentsFeature.createSessionBaseBranchLabel")}
                 className="single-window-draft__branch-select"
+                data-tauri-drag-region="false"
                 disabled={draft.isLoadingBranches || draft.isSubmitting}
               >
                 <SelectValue />

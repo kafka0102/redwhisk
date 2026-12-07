@@ -39,6 +39,7 @@ export function IssuesActivityBoard({
   createButtonRef,
   showCreate = false,
   onCreateIssue,
+  dragRegion = false,
   ...kanban
 }: {
   actions?: ReactNode;
@@ -62,6 +63,7 @@ export function IssuesActivityBoard({
   createButtonRef: Ref<HTMLButtonElement | null>;
   showCreate?: boolean;
   onCreateIssue: (trigger: HTMLElement | null) => void;
+  dragRegion?: boolean;
 } & ComponentProps<typeof IssuesKanban>): JSX.Element {
   const [detailOpen, setDetailOpen] = useState(false);
   const [titleQuery, setTitleQuery] = useState("");
@@ -110,6 +112,7 @@ export function IssuesActivityBoard({
       {detailOpen ? null : (
         <IssueBoardHeader
           actions={headerActions}
+          dragRegion={dragRegion}
           issueCount={issueCount}
           pane={activePane}
           pullRequestCount={changeRequestData.response?.tabCount ?? null}
@@ -139,6 +142,7 @@ export function IssuesActivityBoard({
           projectId={projectId}
           sourceMode={sourceMode}
           provider={provider}
+          dragRegion={dragRegion}
           onOpenProjectSettings={onOpenProjectSettings}
           onDetailOpenChange={setDetailOpen}
           openDetail={openChangeRequest}

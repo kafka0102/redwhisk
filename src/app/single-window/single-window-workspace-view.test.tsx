@@ -26,7 +26,9 @@ import {
   openShadcnSelect,
   selectShadcnOption,
 } from "../../test/select-helpers";
+import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import type { ProjectSummary } from "../app";
+import { SingleWindowProjectGuide } from "./single-window-project-guide";
 import { buildProjectSessionTerminalEntries } from "./single-window-session-terminals";
 import { SingleWindowTerminalsHost } from "./single-window-terminals-host";
 import type {
@@ -734,8 +736,8 @@ describe("SingleWindowWorkspaceView and SingleWindowTerminalsHost", () => {
     expect(getSessionTerminalPanelsState()[91]).toBeUndefined();
   });
 
-  it("工作区顶栏 .sw-workspace-bar 具备 data-tauri-drag-region", () => {
-    const { container } = render(
+  it("工作区顶栏 .sw-workspace-bar 具备 data-tauri-drag-region='deep' 且下拉与分段控件阻断拖拽，ProjectGuide 顶条可拖", () => {
+    const { container, rerender } = render(
       <I18nProvider initialLocale="zh">
         <SingleWindowWorkspaceView
           projects={PROJECTS}
@@ -748,9 +750,43 @@ describe("SingleWindowWorkspaceView and SingleWindowTerminalsHost", () => {
       </I18nProvider>,
     );
 
-    const bar = container.querySelector(".sw-workspace-bar");
+    const bar = container.querySelector(".sw-workspace-bar")!;
     expect(bar).not.toBeNull();
-    expect(bar).toHaveAttribute("data-tauri-drag-region");
+    expect(bar).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(bar)).toBe(true);
+
+    const selectTrigger = screen.getByRole("combobox", {
+      name: "切换工作区项目",
+    });
+    expect(selectTrigger).toHaveAttribute("data-tauri-drag-region", "false");
+    expect(isTauriDragRegionTarget(selectTrigger)).toBe(false);
+
+    const segmented = container.querySelector(".sw-workspace-segmented")!;
+    expect(segmented).toHaveAttribute("data-tauri-drag-region", "false");
+    expect(isTauriDragRegionTarget(segmented)).toBe(false);
+    expect(
+      isTauriDragRegionTarget(
+        segmented.querySelector(".sw-workspace-seg-btn")!,
+      ),
+    ).toBe(false);
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowProjectGuide
+          projects={PROJECTS}
+          onAnchorProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    const guideStrip = container.querySelector(".sw-window-drag-strip")!;
+    expect(guideStrip).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(guideStrip)).toBe(true);
+    expect(
+      isTauriDragRegionTarget(
+        container.querySelector(".sw-anchor-guide__item")!,
+      ),
+    ).toBe(false);
   });
 
   it("顶栏注入 230px 下拉宽度变量、为长项目名触发器与弹层绑定省略类，且分段按钮紧跟项目选择之后", async () => {

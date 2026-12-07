@@ -12,6 +12,7 @@ import {
 import { getProjectIssueSourceSettings } from "../../features/settings/issue-source-commands";
 import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
   makeEmptyChangeRequestListResponse,
@@ -368,8 +369,8 @@ describe("SingleWindowPrsView", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("PRs 视图顶栏具备 data-tauri-drag-region", async () => {
-    const { container } = renderView({ projectScope: "all" });
+  it("PRs 列表与 PR 详情顶栏均具备 data-tauri-drag-region='deep'", async () => {
+    const { container, rerender } = renderView({ projectScope: "all" });
 
     await waitFor(() => {
       expect(listMock).toHaveBeenCalled();
@@ -377,9 +378,44 @@ describe("SingleWindowPrsView", () => {
 
     const header = container.querySelector(
       ".sw-prs-shell > .issue-surface-header",
-    );
+    )!;
     expect(header).not.toBeNull();
-    expect(header).toHaveAttribute("data-tauri-drag-region");
+    expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(
+      isTauriDragRegionTarget(
+        header.querySelector(".issue-surface-header__title")!,
+      ),
+    ).toBe(true);
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowPrsView
+          projects={PROJECTS}
+          projectScope="all"
+          openDetail={{ projectId: 2, provider: "github", number: 42 }}
+          onAnchorProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+          onOpenIssueInProject={vi.fn()}
+          onOpenProjectSettings={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        container.querySelector(
+          ".sw-prs-shell .issue-surface-header--fullscreen",
+        ),
+      ).not.toBeNull();
+    });
+    const detailHeader = container.querySelector(
+      ".sw-prs-shell .issue-surface-header--fullscreen",
+    )!;
+    expect(detailHeader).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(detailHeader)).toBe(true);
+    expect(
+      isTauriDragRegionTarget(screen.getByRole("button", { name: "返回" })),
+    ).toBe(false);
   });
 
   it("All 态过滤 hiddenInAll 项目的 sync 目标，全隐藏时仍展示空态而非添加引导；收到 project-list-changed 时重载且卸载清理", async () => {

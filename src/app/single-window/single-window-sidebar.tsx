@@ -227,7 +227,7 @@ export function SingleWindowSidebar({
       style={{ "--sw-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
       <aside className="sw-sidebar">
-        <div className="sw-sidebar-chrome" data-tauri-drag-region>
+        <div className="sw-sidebar-chrome" data-tauri-drag-region="deep">
           {isWindowFullscreen ? (
             <div className="sw-sidebar-brand">
               <img

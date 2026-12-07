@@ -61,6 +61,7 @@ interface IssueReadOnlyPageProps {
   onOpenLinkedSession: () => void;
   onRunIssue?: (trigger: HTMLElement | null) => void;
   onOpenChangeRequest?: (request: { provider: string; number: number }) => void;
+  dragRegion?: boolean;
 }
 
 export function IssueReadOnlyPage({
@@ -80,6 +81,7 @@ export function IssueReadOnlyPage({
   onOpenLinkedSession,
   onRunIssue,
   onOpenChangeRequest,
+  dragRegion = false,
 }: IssueReadOnlyPageProps) {
   const { messages, t } = useI18n();
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
@@ -195,6 +197,7 @@ export function IssueReadOnlyPage({
         }
         titleAsChild
         variant="fullscreen"
+        dragRegion={dragRegion}
         actions={
           <>
             <IssueStatusMenu

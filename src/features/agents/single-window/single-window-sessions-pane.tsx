@@ -278,6 +278,11 @@ export function SingleWindowSessionsPane({
         className="single-window-draft__empty-state"
         aria-label={messages.agentsFeature.sessionWorkspace}
       >
+        <div
+          className="sw-window-drag-strip"
+          data-tauri-drag-region="deep"
+          aria-hidden="true"
+        />
         <p className="single-window-draft__empty-hint">
           {emptyStateMessage ??
             t("agentsFeature.singleWindowNoSelectedSession")}
@@ -359,6 +364,7 @@ export function SingleWindowSessionsPane({
           <SessionSidePanel
             activeTab={effectiveSidePanelTab}
             activeSubagentId={activeSubagentId}
+            dragRegion
             changes={workspaceCache.changes}
             changedFileKinds={workspaceCache.changedFileKinds}
             directoryKinds={workspaceCache.directoryKinds}

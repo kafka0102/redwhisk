@@ -60,6 +60,7 @@ interface IssueEditablePageProps {
   onOpenProjectSettings?: () => void;
   projectId: number;
   onRunIssue?: (trigger: HTMLElement | null) => void;
+  dragRegion?: boolean;
 }
 
 export function IssueEditablePage({
@@ -85,6 +86,7 @@ export function IssueEditablePage({
   onOpenProjectSettings = () => {},
   projectId,
   onRunIssue,
+  dragRegion = false,
 }: IssueEditablePageProps) {
   const { messages } = useI18n();
   const [createBlocked, setCreateBlocked] = useState(false);
@@ -133,6 +135,7 @@ export function IssueEditablePage({
           }
           titleAsChild
           variant="fullscreen"
+          dragRegion={dragRegion}
           actions={
             <>
               {mode === "edit" && onRunIssue ? (

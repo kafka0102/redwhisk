@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../shared/i18n/i18n";
 import type { Locale } from "../../shared/i18n/i18n-constants";
+import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import { IssueBoardHeader } from "./issue-board-header";
 import { ChangeRequestList } from "./change-request-list";
 import type { ChangeRequestListResponse } from "./change-request-commands";
@@ -728,5 +729,77 @@ describe("change request list", () => {
       </I18nProvider>,
     );
     expectEmptyChangeRequests("No closed pull requests");
+  });
+
+  it("IssueBoardHeader 在 dragRegion 省略或 false 时不标拖拽属性，为 true 时标为 deep 且页签与操作区阻断拖拽", () => {
+    const { container, rerender } = renderList(
+      "zh",
+      <IssueBoardHeader
+        issueCount={3}
+        pane="issues"
+        provider="github"
+        sourceMode="remote"
+        actions={<button type="button">同步</button>}
+        onPaneChange={vi.fn()}
+      />,
+    );
+
+    const header = container.querySelector("header.issue-surface-header")!;
+    expect(header).not.toHaveAttribute("data-tauri-drag-region");
+    expect(isTauriDragRegionTarget(header)).toBe(false);
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <IssueBoardHeader
+          issueCount={3}
+          pane="issues"
+          provider="github"
+          sourceMode="remote"
+          dragRegion={false}
+          actions={<button type="button">同步</button>}
+          onPaneChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(header).not.toHaveAttribute("data-tauri-drag-region");
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <IssueBoardHeader
+          issueCount={3}
+          pane="issues"
+          provider="github"
+          sourceMode="remote"
+          dragRegion
+          actions={<button type="button">同步</button>}
+          onPaneChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(header)).toBe(true);
+    const tabs = header.querySelector(".issue-board-tabs")!;
+    const actions = header.querySelector(".issue-surface-header__actions")!;
+    expect(tabs).toHaveAttribute("data-tauri-drag-region", "false");
+    expect(actions).toHaveAttribute("data-tauri-drag-region", "false");
+    expect(isTauriDragRegionTarget(tabs)).toBe(false);
+    expect(isTauriDragRegionTarget(actions)).toBe(false);
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <IssueBoardHeader
+          issueCount={3}
+          pane="issues"
+          showPaneTabs={false}
+          dragRegion
+          onPaneChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      isTauriDragRegionTarget(
+        header.querySelector(".issue-surface-header__title")!,
+      ),
+    ).toBe(true);
   });
 });

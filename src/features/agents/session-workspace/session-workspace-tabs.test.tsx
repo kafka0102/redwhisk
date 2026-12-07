@@ -67,6 +67,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
+import { isTauriDragRegionTarget } from "../../../test/tauri-drag-region";
 import { DiffViewer } from "../../../shared/workspace/diff-viewer";
 import {
   readMarkdownPreviewMode,
@@ -1531,12 +1532,19 @@ describe("SessionWorkspaceTabs subagentTabs", () => {
         Custom Right Action
       </button>
     );
+    const fileTab = {
+      fileName: "app.tsx",
+      filePath: "/tmp/app.tsx",
+      content: null,
+      isLoading: false,
+      errorMessage: null,
+    };
     const { container, rerender } = render(
       <I18nProvider initialLocale="zh">
         <SessionWorkspaceTabs
           activeTab="session"
           changeTab={null}
-          fileTab={null}
+          fileTab={fileTab}
           projectId={1}
           rightActions={rightActions}
           sessionAgentType="codex"
@@ -1576,7 +1584,32 @@ describe("SessionWorkspaceTabs subagentTabs", () => {
         <SessionWorkspaceTabs
           activeTab="session"
           changeTab={null}
-          fileTab={null}
+          fileTab={fileTab}
+          projectId={1}
+          rightActions={rightActions}
+          sessionAgentType="codex"
+          sessionContent={<div>Main Content</div>}
+          sessionDisplayMode="json"
+          sessionId={7}
+          sessionIssueStatus="running"
+          sessionStatus="running"
+          singleRowTopbar={false}
+          toolTabs={[]}
+          onCloseTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onSelectTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(container.querySelector("[data-tauri-drag-region]")).toBeNull();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspaceTabs
+          activeTab="session"
+          changeTab={null}
+          fileTab={fileTab}
           projectId={1}
           rightActions={rightActions}
           sessionAgentType="codex"
@@ -1600,11 +1633,37 @@ describe("SessionWorkspaceTabs subagentTabs", () => {
     ).not.toBeNull();
     const topbar = container.querySelector(".session-workspace-tabs__topbar");
     expect(topbar).not.toBeNull();
-    expect(topbar).toHaveAttribute("data-tauri-drag-region");
+    expect(topbar).toHaveAttribute("data-tauri-drag-region", "deep");
+    const tabList = container.querySelector(".session-workspace-tabs__list")!;
+    expect(isTauriDragRegionTarget(tabList)).toBe(true);
+    const primaryTab = screen.getByRole("tab", { name: /会话|Session/ });
+    expect(isTauriDragRegionTarget(primaryTab)).toBe(false);
+    const closableWrapper = container.querySelector(
+      ".session-workspace-tabs__closable-tab",
+    )!;
+    expect(closableWrapper).toHaveAttribute("data-tauri-drag-region", "false");
+    expect(isTauriDragRegionTarget(closableWrapper)).toBe(false);
+    expect(
+      isTauriDragRegionTarget(
+        closableWrapper.querySelector(".session-workspace-tabs__label")!,
+      ),
+    ).toBe(false);
+    expect(
+      isTauriDragRegionTarget(
+        closableWrapper.querySelector(".session-workspace-tabs__close")!,
+      ),
+    ).toBe(false);
+    expect(
+      isTauriDragRegionTarget(
+        container.querySelector(".session-workspace-tabs__add")!,
+      ),
+    ).toBe(false);
     const rightActionSlot = container.querySelector(
       ".session-workspace-tabs__right-actions",
     ) as HTMLElement;
     expect(rightActionSlot).not.toBeNull();
+    expect(rightActionSlot).toHaveAttribute("data-tauri-drag-region", "false");
+    expect(isTauriDragRegionTarget(rightActionSlot)).toBe(false);
     const switchBtn = within(rightActionSlot).getByRole("button", {
       name: "切换到终端",
     });

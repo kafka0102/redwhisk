@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
+import { isTauriDragRegionTarget } from "../../../test/tauri-drag-region";
 import {
   deleteAgentSession,
   listAgentSessions,
@@ -185,6 +186,7 @@ vi.mock("../session-side-panel/session-side-panel", () => ({
   SessionSidePanel: ({
     activeTab,
     activeSubagentId,
+    dragRegion,
     expandedCommitHashes,
     fileTreeOpenFolders,
     projectId,
@@ -199,6 +201,7 @@ vi.mock("../session-side-panel/session-side-panel", () => ({
   }: {
     activeTab: "issue" | "changes" | "files" | "subagent";
     activeSubagentId?: string | null;
+    dragRegion?: boolean;
     expandedCommitHashes?: ReadonlySet<string>;
     fileTreeOpenFolders?: Record<string, boolean>;
     projectId: number;
@@ -230,6 +233,7 @@ vi.mock("../session-side-panel/session-side-panel", () => ({
       data-testid="mock-session-side-panel"
       data-active-tab={activeTab}
       data-active-subagent-id={activeSubagentId ?? ""}
+      data-drag-region={String(Boolean(dragRegion))}
       data-expanded-commit-hashes={[...(expandedCommitHashes ?? [])].join(",")}
       data-file-tree-open-folders={JSON.stringify(fileTreeOpenFolders ?? {})}
       data-has-on-toggle-commit={String(typeof onToggleCommit === "function")}
@@ -1214,6 +1218,48 @@ describe("SingleWindowSessionsPane", () => {
     expect(restoredSidePanel).toHaveAttribute(
       "data-file-tree-open-folders",
       '{"src":true}',
+    );
+  });
+
+  it("空态顶部挂载 sw-window-drag-strip[data-tauri-drag-region='deep']，选中会话打开侧栏时透传 dragRegion", async () => {
+    const user = userEvent.setup();
+    const { container, unmount } = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSessionsPane
+          allSessions={[]}
+          setAllSessions={vi.fn()}
+          selectedSession={null}
+          refreshSessions={vi.fn().mockResolvedValue([])}
+        />
+      </I18nProvider>,
+    );
+
+    const strip = container.querySelector(".sw-window-drag-strip");
+    expect(strip).not.toBeNull();
+    expect(strip).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(strip!)).toBe(true);
+    unmount();
+
+    const session = makeAgentSession({
+      sessionId: 101,
+      projectId: 10,
+      issueId: null,
+      issueStatus: null,
+      status: "running",
+      title: "Alpha",
+    });
+    render(
+      <ControlledPaneHarness
+        initialSessions={[session]}
+        initialSelectedSessionId={101}
+        refreshSessions={vi.fn().mockResolvedValue([session])}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "打开会话侧边栏" }));
+    expect(screen.getByTestId("mock-session-side-panel")).toHaveAttribute(
+      "data-drag-region",
+      "true",
     );
   });
 });

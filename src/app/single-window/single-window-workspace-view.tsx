@@ -144,7 +144,7 @@ export function SingleWindowWorkspaceView({
     >
       <header
         className="sw-workspace-bar"
-        data-tauri-drag-region
+        data-tauri-drag-region="deep"
         style={workspaceProjectSelectWidthStyle}
       >
         <Select
@@ -165,6 +165,7 @@ export function SingleWindowWorkspaceView({
           <SelectTrigger
             aria-label={t("singleWindow.workspaceProjectSwitcherAriaLabel")}
             className="sw-workspace-project-select"
+            data-tauri-drag-region="false"
           >
             <span className="inline-flex min-w-0 flex-1 items-center gap-1.5">
               <span
@@ -200,6 +201,7 @@ export function SingleWindowWorkspaceView({
           role="group"
           aria-label={t("singleWindow.workspaceTabsAriaLabel")}
           className="sw-workspace-segmented"
+          data-tauri-drag-region="false"
         >
           {workspaceTabs.map(({ key, label, Icon }) => (
             <button

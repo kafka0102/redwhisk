@@ -37,6 +37,7 @@ import { I18nProvider } from "../../shared/i18n/i18n";
 import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import { makeAgentSession } from "../../test/agent-session-fixture";
+import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
   makeEmptyChangeRequestListResponse,
@@ -516,7 +517,13 @@ describe("SingleWindowWorkbenchApp", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent("未找到会话 #404");
+      const alert = screen.getByRole("alert");
+      expect(alert).toHaveTextContent("未找到会话 #404");
+      expect(alert).toHaveAttribute("data-tauri-drag-region", "deep");
+      expect(isTauriDragRegionTarget(alert)).toBe(true);
+      expect(isTauriDragRegionTarget(alert.querySelector("button")!)).toBe(
+        false,
+      );
     });
   });
 
@@ -1084,7 +1091,11 @@ describe("SingleWindowWorkbenchApp", () => {
     );
 
     const expandBtn = screen.getByRole("button", { name: "展开侧边栏" });
-    expect(expandBtn.closest(".sw-collapsed-expand-anchor")).not.toBeNull();
+    const expandAnchor = expandBtn.closest(".sw-collapsed-expand-anchor");
+    expect(expandAnchor).not.toBeNull();
+    expect(expandAnchor).toHaveAttribute("data-tauri-drag-region", "false");
+    expect(isTauriDragRegionTarget(expandAnchor!)).toBe(false);
+    expect(isTauriDragRegionTarget(expandBtn)).toBe(false);
 
     await user.click(expandBtn);
     expect(workbench).not.toHaveClass("sw-workbench--sidebar-collapsed");
@@ -1122,6 +1133,23 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(css).toContain(".sw-workbench--sidebar-collapsed .settings-menu");
     expect(css).toContain("padding-top: 44px;");
     expect(css).toContain("-webkit-app-region: no-drag;");
+    expect(css).toContain(
+      ".session-workspace-tabs__topbar .session-workspace-tabs__tab,",
+    );
+    expect(css).toContain(
+      ".session-workspace-tabs__topbar .session-workspace-tabs__closable-tab,",
+    );
+    expect(css).toContain(
+      ".session-workspace-tabs__topbar .session-workspace-tabs__add,",
+    );
+    expect(css).not.toContain(
+      ".session-workspace-tabs__topbar .session-workspace-tabs__list,",
+    );
+    expect(css).toContain(
+      ".session-side-panel__tabs[data-tauri-drag-region] button",
+    );
+    expect(css).toContain(".sw-notice-bar button");
+    expect(css).toContain(".sw-window-drag-strip");
     expect(css).toContain(
       ".sw-workbench--window-fullscreen .sw-collapsed-expand-anchor",
     );

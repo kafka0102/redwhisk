@@ -71,6 +71,7 @@ export function SingleWindowIssuesView({
       <IssuesActivity
         key={projectScope}
         projectId={projectScope}
+        dragRegion
         requestedIssue={requestedIssue}
         createRequestToken={
           issueCreateRequest?.projectId === projectScope
@@ -110,7 +111,7 @@ export function SingleWindowIssuesView({
 
   return (
     <section className="sw-issues-drill-shell" aria-label={drillProject.name}>
-      <div className="sw-issues-drill-bar" data-tauri-drag-region>
+      <div className="sw-issues-drill-bar" data-tauri-drag-region="deep">
         <Button
           type="button"
           variant="ghost"

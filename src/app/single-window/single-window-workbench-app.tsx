@@ -121,7 +121,10 @@ export function SingleWindowWorkbenchApp(): ReactElement {
 
       <main className="sw-main">
         {isSidebarCollapsed ? (
-          <div className="sw-collapsed-expand-anchor">
+          <div
+            className="sw-collapsed-expand-anchor"
+            data-tauri-drag-region="false"
+          >
             <button
               type="button"
               className="sw-icon-btn sw-sidebar-expand-btn"
@@ -134,7 +137,11 @@ export function SingleWindowWorkbenchApp(): ReactElement {
           </div>
         ) : null}
         {workbench.noticeError ? (
-          <div className="sw-notice-bar" role="alert">
+          <div
+            className="sw-notice-bar"
+            role="alert"
+            data-tauri-drag-region="deep"
+          >
             <span>{workbench.noticeError}</span>
             <Button
               type="button"

@@ -25,6 +25,11 @@ export function SingleWindowProjectGuide({
       className="sw-anchor-guide"
       aria-label={t("singleWindow.selectProjectGuideTitle")}
     >
+      <div
+        className="sw-window-drag-strip"
+        data-tauri-drag-region="deep"
+        aria-hidden="true"
+      />
       <div className="sw-anchor-guide__card">
         <h2 className="sw-anchor-guide__title">
           {t("singleWindow.selectProjectGuideTitle")}

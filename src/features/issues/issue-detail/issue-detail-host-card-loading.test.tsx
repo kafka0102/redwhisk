@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { makeAgentSession } from "../../../test/agent-session-fixture";
+import { isTauriDragRegionTarget } from "../../../test/tauri-drag-region";
 import { listAgentSessions } from "../../agents/agent-session-commands";
 import { EMPTY_FORM } from "../issue-activity-types";
 import type { IssueRecord } from "../issue-commands";
@@ -78,7 +79,7 @@ function detail(overrides: Partial<IssueDetailRecord> = {}): IssueDetailRecord {
   };
 }
 
-function renderPage(selected: IssueRecord = issue): void {
+function renderPage(selected: IssueRecord = issue, dragRegion?: boolean) {
   listAgentSessionsMock.mockResolvedValue({
     sessions: [
       makeAgentSession({
@@ -89,10 +90,11 @@ function renderPage(selected: IssueRecord = issue): void {
       }),
     ],
   });
-  render(
+  return render(
     <I18nProvider fixedLocale="zh">
       <IssueReadOnlyPage
         canOpenAgentsActivity
+        dragRegion={dragRegion}
         errorMessage={null}
         form={EMPTY_FORM}
         hasLinkedSession={selected.linkedSessionId != null}
@@ -190,5 +192,72 @@ describe("外部 Issue 宿主卡片", () => {
     await waitFor(() => expect(refreshMock).toHaveBeenCalled());
     expect(within(host).getByText("open")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "GitHub" })).toBeInTheDocument();
+  });
+
+  it("dragRegion 省略或为 false 时顶栏不标拖拽属性，为 true 时标为 deep 且返回与动作区阻断拖拽", () => {
+    getIssueDetailMock.mockResolvedValue(detail());
+    refreshMock.mockReturnValue(new Promise(() => undefined));
+
+    const { container, rerender } = renderPage();
+    const header = container.querySelector("header.issue-surface-header")!;
+    expect(header).not.toHaveAttribute("data-tauri-drag-region");
+    expect(isTauriDragRegionTarget(header)).toBe(false);
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueReadOnlyPage
+          canOpenAgentsActivity
+          dragRegion={false}
+          errorMessage={null}
+          form={EMPTY_FORM}
+          hasLinkedSession
+          isSaving={false}
+          selectedIssue={issue}
+          onAdvanceStatus={vi.fn()}
+          onBack={vi.fn()}
+          onDeleteIssue={vi.fn()}
+          onDownloadAttachment={vi.fn()}
+          onEditIssue={vi.fn()}
+          onOpenLinkedSession={vi.fn()}
+          onPreviewAttachment={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(header).not.toHaveAttribute("data-tauri-drag-region");
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueReadOnlyPage
+          canOpenAgentsActivity
+          dragRegion
+          errorMessage={null}
+          form={EMPTY_FORM}
+          hasLinkedSession
+          isSaving={false}
+          selectedIssue={issue}
+          onAdvanceStatus={vi.fn()}
+          onBack={vi.fn()}
+          onDeleteIssue={vi.fn()}
+          onDownloadAttachment={vi.fn()}
+          onEditIssue={vi.fn()}
+          onOpenLinkedSession={vi.fn()}
+          onPreviewAttachment={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(
+      isTauriDragRegionTarget(
+        header.querySelector(".issue-surface-header__title")!,
+      ),
+    ).toBe(true);
+    expect(
+      isTauriDragRegionTarget(screen.getByRole("button", { name: "返回" })),
+    ).toBe(false);
+    expect(
+      isTauriDragRegionTarget(
+        header.querySelector(".issue-surface-header__actions")!,
+      ),
+    ).toBe(false);
   });
 });

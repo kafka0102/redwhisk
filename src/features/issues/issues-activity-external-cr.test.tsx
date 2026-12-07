@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import { ChangeRequestList } from "./change-request-list";
 import { ChangeRequestPanel } from "./change-request-panel";
 import {
@@ -458,5 +459,31 @@ describe("IssueBoardHeader / ChangeRequestList / ChangeRequestPanel / IssuesActi
         screen.getByRole("tab", { name: /Pull requests/i }),
       ).toBeInTheDocument();
     });
+  });
+
+  it("IssuesActivity 的 dragRegion 省略或 false 时顶栏无拖拽属性，为 true 时标为 deep", async () => {
+    const { container, rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity projectId={1} />
+      </I18nProvider>,
+    );
+
+    const header = container.querySelector("header.issue-surface-header")!;
+    expect(header).not.toHaveAttribute("data-tauri-drag-region");
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity projectId={1} dragRegion={false} />
+      </I18nProvider>,
+    );
+    expect(header).not.toHaveAttribute("data-tauri-drag-region");
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity projectId={1} dragRegion />
+      </I18nProvider>,
+    );
+    expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(header)).toBe(true);
   });
 });

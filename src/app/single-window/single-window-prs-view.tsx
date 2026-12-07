@@ -189,6 +189,7 @@ export function SingleWindowPrsView({
         projectId={scopedProjectId}
         sourceMode={effectiveSourceMode}
         provider={effectiveProvider}
+        dragRegion
         data={changeRequestData}
         openDetail={matchedOpenDetail}
         onOpenDetailConsumed={onOpenDetailConsumed}
