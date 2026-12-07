@@ -103,6 +103,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
         isDraftActive={isDraftActive}
         hasPendingRestart={hasPendingRestart}
         isCollapsed={isSidebarCollapsed}
+        isWindowFullscreen={isWindowFullscreen}
         onToggleCollapse={handleToggleSidebarCollapse}
         onSelectProjectScope={workbench.handleSelectProjectScope}
         onStartDraft={workbench.handleStartDraft}

@@ -14,6 +14,8 @@ import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-widt
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
 
 const MEASUREMENT_TIMEOUT_MS = 20_000;
+const TRANSPARENT_PNG_DATA_URI =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
 interface SingleWindowLayoutMeasurement {
   expanded: {
@@ -64,6 +66,26 @@ interface SingleWindowLayoutMeasurement {
     expandBtnLeft: number;
     expandBtnRight: number;
     workspacePillLeft: number;
+  };
+  fullscreenExpanded: {
+    chromeHeight: number;
+    brandDisplay: string;
+    logoWidth: number;
+    logoHeight: number;
+    logoLeft: number;
+    logoRight: number;
+    nameLeft: number;
+    projectTriggerContentLeft: number;
+    brandRight: number;
+    collapseBtnLeft: number;
+    narrowBrandNameScrollWidth: number;
+    narrowBrandNameClientWidth: number;
+    narrowBrandNameTextOverflow: string;
+    narrowBrandNameWhiteSpace: string;
+    narrowBrandRight: number;
+    narrowCollapseBtnLeft: number;
+    narrowCollapseBtnRight: number;
+    narrowSidebarRight: number;
   };
 }
 
@@ -269,12 +291,12 @@ ${stylesheet()}
   <div id="wb" class="sw-workbench">
     <div id="sb-container" class="sw-sidebar-container">
       <aside id="sb" class="sw-sidebar">
-        <div class="sw-sidebar-chrome">
-          <button id="collapse-btn" type="button" class="sw-icon-btn">C</button>
+        <div id="sidebar-chrome" class="sw-sidebar-chrome">
+          <div id="sidebar-brand" class="sw-sidebar-brand" style="display:none"><img id="sidebar-brand-logo" class="sw-sidebar-brand__logo" src="${TRANSPARENT_PNG_DATA_URI}" alt="" width="18" height="18" draggable="false" /><span id="sidebar-brand-name" class="sw-sidebar-brand__name">RedWhisk</span></div><button id="collapse-btn" type="button" class="sw-icon-btn">C</button>
         </div>
         <div class="sw-sidebar-head">
           <button id="proj-trigger" type="button" class="sw-project-trigger">
-            <span class="sw-project-trigger__label">All projects</span>
+            <span id="proj-trigger-label" class="sw-project-trigger__label">All projects</span>
           </button>
           <button type="button" class="sw-icon-btn">+</button>
         </div>
@@ -400,8 +422,13 @@ const sbContainer = document.getElementById("sb-container");
 const sb = document.getElementById("sb");
 const sbFooter = document.getElementById("sb-footer");
 const swMain = document.getElementById("sw-main");
+const sidebarChrome = document.getElementById("sidebar-chrome");
+const sidebarBrand = document.getElementById("sidebar-brand");
+const sidebarBrandLogo = document.getElementById("sidebar-brand-logo");
+const sidebarBrandName = document.getElementById("sidebar-brand-name");
 const collapseBtn = document.getElementById("collapse-btn");
 const projTrigger = document.getElementById("proj-trigger");
+const projTriggerLabel = document.getElementById("proj-trigger-label");
 const card = document.getElementById("session-card");
 const activeCard = document.getElementById("session-card-active");
 const innerSb = document.getElementById("inner-sb");
@@ -487,7 +514,52 @@ const fullscreenCollapsed = {
   workspacePillLeft: Math.round(wsPill.getBoundingClientRect().left),
 };
 
-document.getElementById("out").textContent = JSON.stringify({ expanded, darkStyles, collapsed, fullscreenCollapsed });
+wb.classList.remove("sw-workbench--sidebar-collapsed");
+sbContainer.classList.remove("sw-sidebar-container--collapsed");
+sbContainer.removeAttribute("hidden");
+expandAnchor.style.display = "none";
+sidebarBrand.style.display = "";
+
+const chromeRect = sidebarChrome.getBoundingClientRect();
+const logoRect = sidebarBrandLogo.getBoundingClientRect();
+const brandNameRect = sidebarBrandName.getBoundingClientRect();
+const brandRect = sidebarBrand.getBoundingClientRect();
+const projTriggerLabelRect = projTriggerLabel.getBoundingClientRect();
+const fullscreenCollapseRect = collapseBtn.getBoundingClientRect();
+
+const fullscreenExpandedBase = {
+  chromeHeight: Math.round(chromeRect.height),
+  brandDisplay: getComputedStyle(sidebarBrand).display,
+  logoWidth: Math.round(logoRect.width),
+  logoHeight: Math.round(logoRect.height),
+  logoLeft: Math.round(logoRect.left),
+  logoRight: Math.round(logoRect.right),
+  nameLeft: Math.round(brandNameRect.left),
+  projectTriggerContentLeft: Math.round(projTriggerLabelRect.left),
+  brandRight: Math.round(brandRect.right),
+  collapseBtnLeft: Math.round(fullscreenCollapseRect.left),
+};
+
+sidebarBrandName.textContent = "RedWhisk Enterprise Super Long Brand Name Overflow Check";
+sbContainer.style.setProperty("--sw-sidebar-width", "200px");
+const narrowBrandStyle = getComputedStyle(sidebarBrandName);
+const narrowBrandRect = sidebarBrand.getBoundingClientRect();
+const narrowCollapseRect = collapseBtn.getBoundingClientRect();
+const narrowSidebarRect = sb.getBoundingClientRect();
+
+const fullscreenExpanded = {
+  ...fullscreenExpandedBase,
+  narrowBrandNameScrollWidth: sidebarBrandName.scrollWidth,
+  narrowBrandNameClientWidth: sidebarBrandName.clientWidth,
+  narrowBrandNameTextOverflow: narrowBrandStyle.textOverflow,
+  narrowBrandNameWhiteSpace: narrowBrandStyle.whiteSpace,
+  narrowBrandRight: Math.round(narrowBrandRect.right),
+  narrowCollapseBtnLeft: Math.round(narrowCollapseRect.left),
+  narrowCollapseBtnRight: Math.round(narrowCollapseRect.right),
+  narrowSidebarRight: Math.round(narrowSidebarRect.right),
+};
+
+document.getElementById("out").textContent = JSON.stringify({ expanded, darkStyles, collapsed, fullscreenCollapsed, fullscreenExpanded });
 </script>
 </body>
 </html>`;
@@ -977,6 +1049,40 @@ describe("single-window browser layout geometry", () => {
       expect(
         measured.fullscreenCollapsed.workspacePillLeft,
       ).toBeGreaterThanOrEqual(measured.fullscreenCollapsed.expandBtnRight);
+
+      expect(measured.fullscreenExpanded.chromeHeight).toBe(36);
+      expect(measured.fullscreenExpanded.brandDisplay).toBe("flex");
+      expect(measured.fullscreenExpanded.logoWidth).toBe(18);
+      expect(measured.fullscreenExpanded.logoHeight).toBe(18);
+      expect(measured.fullscreenExpanded.logoLeft).toBe(12);
+      expect(
+        measured.fullscreenExpanded.nameLeft -
+          measured.fullscreenExpanded.logoRight,
+      ).toBe(7);
+      expect(
+        Math.abs(
+          measured.fullscreenExpanded.logoLeft -
+            measured.fullscreenExpanded.projectTriggerContentLeft,
+        ),
+      ).toBeLessThanOrEqual(1);
+      expect(measured.fullscreenExpanded.brandRight + 8).toBeLessThanOrEqual(
+        measured.fullscreenExpanded.collapseBtnLeft,
+      );
+      expect(
+        measured.fullscreenExpanded.narrowBrandNameScrollWidth,
+      ).toBeGreaterThan(measured.fullscreenExpanded.narrowBrandNameClientWidth);
+      expect(measured.fullscreenExpanded.narrowBrandNameTextOverflow).toBe(
+        "ellipsis",
+      );
+      expect(measured.fullscreenExpanded.narrowBrandNameWhiteSpace).toBe(
+        "nowrap",
+      );
+      expect(
+        measured.fullscreenExpanded.narrowBrandRight + 8,
+      ).toBeLessThanOrEqual(measured.fullscreenExpanded.narrowCollapseBtnLeft);
+      expect(
+        measured.fullscreenExpanded.narrowCollapseBtnRight,
+      ).toBeLessThanOrEqual(measured.fullscreenExpanded.narrowSidebarRight - 8);
     },
     MEASUREMENT_TIMEOUT_MS,
   );

@@ -1135,6 +1135,86 @@ describe("SingleWindowWorkbenchApp", () => {
     windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
   });
 
+  it("非全屏时（useWindowFullscreen 返回 false）侧栏顶部不渲染 .sw-sidebar-brand", async () => {
+    windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
+    const { container } = renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+
+    const chrome = container.querySelector(".sw-sidebar-chrome");
+    expect(chrome).not.toBeNull();
+    expect(chrome?.querySelector(".sw-sidebar-brand")).toBeNull();
+    expect(screen.queryByText("RedWhisk")).not.toBeInTheDocument();
+  });
+
+  it("全屏且侧栏展开时（useWindowFullscreen 返回 true）在 .sw-sidebar-chrome 展示方形 logo 与 RedWhisk 名称", async () => {
+    windowFullscreenMocks.useWindowFullscreen.mockReturnValue(true);
+    try {
+      const { container } = renderWorkbench();
+
+      await waitFor(() => {
+        expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+      });
+
+      const chrome = container.querySelector(".sw-sidebar-chrome");
+      const brand = chrome?.querySelector(".sw-sidebar-brand") ?? null;
+      expect(brand).not.toBeNull();
+
+      const logo = brand?.querySelector("img.sw-sidebar-brand__logo") ?? null;
+      expect(logo).not.toBeNull();
+      expect(logo).toHaveAttribute("alt", "");
+      expect(logo).toHaveAttribute("width", "18");
+      expect(logo).toHaveAttribute("height", "18");
+      expect(logo).toHaveAttribute("draggable", "false");
+      expect(logo).toHaveAttribute(
+        "src",
+        expect.stringContaining("app-logo.png"),
+      );
+
+      const name = brand?.querySelector("span.sw-sidebar-brand__name") ?? null;
+      expect(name).toHaveTextContent("RedWhisk");
+    } finally {
+      windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
+    }
+  });
+
+  it("全屏且点击收起侧栏后，.sw-sidebar-container 带 hidden 且 .sw-collapsed-expand-anchor 仅包含展开按钮而不包含品牌标识", async () => {
+    const user = userEvent.setup();
+    windowFullscreenMocks.useWindowFullscreen.mockReturnValue(true);
+    try {
+      const { container } = renderWorkbench();
+
+      await waitFor(() => {
+        expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+      });
+
+      await user.click(screen.getByRole("button", { name: "收起侧边栏" }));
+
+      expect(container.querySelector(".sw-sidebar-container")).toHaveAttribute(
+        "hidden",
+      );
+
+      const expandAnchor = container.querySelector(
+        ".sw-collapsed-expand-anchor",
+      ) as HTMLElement | null;
+      expect(expandAnchor).not.toBeNull();
+      const expandButtons = within(expandAnchor as HTMLElement).getAllByRole(
+        "button",
+      );
+      expect(expandButtons).toHaveLength(1);
+      expect(expandButtons[0]).toHaveAccessibleName("展开侧边栏");
+      expect(expandAnchor?.querySelector(".sw-sidebar-brand")).toBeNull();
+      expect(
+        within(expandAnchor as HTMLElement).queryByText("RedWhisk"),
+      ).toBeNull();
+      expect(expandAnchor?.textContent?.trim()).toBe("");
+    } finally {
+      windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
+    }
+  });
+
   afterEach(() => {
     clearSessionTerminalPanelsStoreForTest();
   });

@@ -19,6 +19,7 @@ import {
   type ReactElement,
 } from "react";
 
+import appLogo from "../../assets/images/app-logo.png";
 import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
 import {
   countSessionsByStatusTab,
@@ -56,6 +57,7 @@ export interface SingleWindowSidebarProps {
   isDraftActive: boolean;
   hasPendingRestart: boolean;
   isCollapsed?: boolean;
+  isWindowFullscreen?: boolean;
   onToggleCollapse?: () => void;
   onSelectProjectScope: (scope: SingleWindowProjectScope) => void;
   onStartDraft: (projectId: number) => void;
@@ -99,6 +101,7 @@ export function SingleWindowSidebar({
   isDraftActive,
   hasPendingRestart,
   isCollapsed = false,
+  isWindowFullscreen = false,
   onToggleCollapse,
   onSelectProjectScope,
   onStartDraft,
@@ -209,6 +212,21 @@ export function SingleWindowSidebar({
     >
       <aside className="sw-sidebar">
         <div className="sw-sidebar-chrome" data-tauri-drag-region>
+          {isWindowFullscreen ? (
+            <div className="sw-sidebar-brand">
+              <img
+                className="sw-sidebar-brand__logo"
+                src={appLogo}
+                alt=""
+                width={18}
+                height={18}
+                draggable={false}
+              />
+              <span className="sw-sidebar-brand__name">
+                {t("globalSettings.productName")}
+              </span>
+            </div>
+          ) : null}
           {onToggleCollapse ? (
             <button
               type="button"
