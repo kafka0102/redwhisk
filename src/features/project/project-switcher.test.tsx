@@ -134,7 +134,9 @@ describe("ProjectSwitcher more menu", () => {
     await openMoreMenu(user, projects, async () => undefined);
     await clickMenuItem("从列表中移除");
 
-    expect(await screen.findByRole("dialog")).toHaveTextContent("从列表中移除");
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("移除项目「Project 2」");
+    expect(dialog).toHaveTextContent("从列表移除");
   });
 
   it("opens the delete confirmation from the more menu", async () => {
@@ -144,8 +146,8 @@ describe("ProjectSwitcher more menu", () => {
     await openMoreMenu(user, projects, async () => undefined);
     await clickMenuItem("删除项目");
 
-    expect(await screen.findByRole("dialog")).toHaveTextContent(
-      "删除项目将移除该项目的所有数据，确定要删除项目吗？",
-    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("移除项目「Project 2」");
+    expect(dialog).toHaveTextContent("彻底删除后不可恢复");
   });
 });

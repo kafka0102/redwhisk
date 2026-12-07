@@ -316,6 +316,16 @@
       "pendingRestartTooltip": "窗口模式变更待重启生效"
     }
   },
+  "projectRemoveDialog": {
+    "title": "移除项目「{{projectName}}」",
+    "titleFallback": "移除项目",
+    "keepHistoryDescription": "默认仅将该仓库从项目列表中移除，其历史数据（Issue、Session 执行记录与项目配置）会保留，后续重新添加同一仓库路径时可恢复。",
+    "purgeCheckboxLabel": "同时彻底删除该项目的所有历史数据（包括 Issue、Session 执行记录等，不删除磁盘上的 Git 仓库）",
+    "purgeWarning": "彻底删除后不可恢复：该项目的所有本地 Issue、评论、Session 执行记录及日志将从 SQLite 与应用目录永久清除。",
+    "cancel": "取消",
+    "confirmRemove": "从列表移除",
+    "confirmPurge": "彻底删除项目及数据"
+  },
   "projectHome": {
     "chooseFolder": "选择目录",
     "createProject": "创建项目",

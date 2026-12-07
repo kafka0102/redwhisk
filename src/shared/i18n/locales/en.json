@@ -316,6 +316,16 @@
       "pendingRestartTooltip": "Window mode change pending restart"
     }
   },
+  "projectRemoveDialog": {
+    "title": "Remove project \"{{projectName}}\"",
+    "titleFallback": "Remove project",
+    "keepHistoryDescription": "By default, this only removes the repository from the project list. Its history (issues, session records, and project settings) is preserved and will be restored if you add the same repository path again.",
+    "purgeCheckboxLabel": "Also permanently delete all historical data for this project (including issues and session records; the Git repository on disk is not deleted)",
+    "purgeWarning": "This cannot be undone: all local issues, comments, session records, and logs for this project will be permanently deleted from SQLite and the app directory.",
+    "cancel": "Cancel",
+    "confirmRemove": "Remove from list",
+    "confirmPurge": "Permanently delete project & data"
+  },
   "projectHome": {
     "chooseFolder": "Choose folder",
     "createProject": "Create Project",

@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PROJECT_LIST_CHANGED_EVENT,
   createProject,
+  deleteProject,
   initializeLocalData,
   listProjects,
   openProject,
   openProjectWindow,
+  removeProjectFromList,
   setProjectGlobalVisibility,
   setProjectPinned,
   updateProjectSettings,
@@ -16,6 +18,8 @@ import {
 } from "../../features/project/project-commands";
 import {
   PROJECT_LIST_CHANGED_EVENT as SHARED_PROJECT_LIST_CHANGED_EVENT,
+  deleteProject as sharedDeleteProject,
+  removeProjectFromList as sharedRemoveProjectFromList,
   setProjectGlobalVisibility as setSharedProjectGlobalVisibility,
   setProjectPinned as setSharedProjectPinned,
 } from "./project-management-commands";
@@ -311,6 +315,25 @@ describe("command client", () => {
     ).resolves.toEqual(pinnedRecord);
     expect(invokeMock).toHaveBeenNthCalledWith(2, "set_project_pinned", {
       input: { projectId: 1, pinned: true },
+    });
+  });
+
+  it("invokes Rust Core through remove_project_from_list and delete_project", async () => {
+    expect(sharedRemoveProjectFromList).toBe(removeProjectFromList);
+    expect(sharedDeleteProject).toBe(deleteProject);
+
+    invokeMock.mockResolvedValue(undefined);
+
+    await expect(
+      removeProjectFromList({ projectId: 7 }),
+    ).resolves.toBeUndefined();
+    expect(invokeMock).toHaveBeenNthCalledWith(1, "remove_project_from_list", {
+      input: { projectId: 7 },
+    });
+
+    await expect(deleteProject({ projectId: 8 })).resolves.toBeUndefined();
+    expect(invokeMock).toHaveBeenNthCalledWith(2, "delete_project", {
+      input: { projectId: 8 },
     });
   });
 

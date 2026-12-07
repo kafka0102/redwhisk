@@ -53,7 +53,7 @@ const tauriEventMocks = vi.hoisted(() => ({
   listeners: [] as Array<{
     eventName: string;
     callback: (event: {
-      payload: { projectId: number; sessionId: number };
+      payload: { projectId: number; sessionId?: number; reason?: string };
     }) => void;
   }>,
   unlisten: vi.fn(),
@@ -64,7 +64,7 @@ vi.mock("@tauri-apps/api/event", () => ({
     (
       eventName: string,
       callback: (event: {
-        payload: { projectId: number; sessionId: number };
+        payload: { projectId: number; sessionId?: number; reason?: string };
       }) => void,
     ) => {
       tauriEventMocks.listeners.push({ eventName, callback });
@@ -1794,5 +1794,179 @@ describe("App project entry", () => {
     expect(
       screen.queryByRole("button", { name: /^所有项目$/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("打开低优先级未置顶项目后按优先级保留排序，不将其强行插到首位", async () => {
+    const user = userEvent.setup();
+    currentProjectList = {
+      projects: [
+        {
+          id: 10,
+          name: "Pinned Project",
+          repoPath: "/Users/kafka0102/workspace/pinned",
+          worktreeLocation: "repo_sibling",
+          worktreeSetupCommand: "",
+          completionAction: "merge_to_base",
+          prTarget: "issue_base",
+          prDraft: true,
+          confirmCompletionAction: false,
+          createdAt: 100,
+          lastOpenedAt: 100,
+          hiddenInAll: false,
+          pinnedAt: 1000,
+          lastIssueActivityAt: 100,
+          pathStatus: "available",
+          hasOpenWindow: false,
+        },
+        {
+          id: 11,
+          name: "Active Project",
+          repoPath: "/Users/kafka0102/workspace/active",
+          worktreeLocation: "repo_sibling",
+          worktreeSetupCommand: "",
+          completionAction: "merge_to_base",
+          prTarget: "issue_base",
+          prDraft: true,
+          confirmCompletionAction: false,
+          createdAt: 50,
+          lastOpenedAt: 200,
+          hiddenInAll: false,
+          pinnedAt: null,
+          lastIssueActivityAt: 900,
+          pathStatus: "available",
+          hasOpenWindow: false,
+        },
+        {
+          id: 12,
+          name: "Quiet Project",
+          repoPath: "/Users/kafka0102/workspace/quiet",
+          worktreeLocation: "repo_sibling",
+          worktreeSetupCommand: "",
+          completionAction: "merge_to_base",
+          prTarget: "issue_base",
+          prDraft: true,
+          confirmCompletionAction: false,
+          createdAt: 500,
+          lastOpenedAt: 100,
+          hiddenInAll: true,
+          pinnedAt: null,
+          lastIssueActivityAt: 100,
+          pathStatus: "available",
+          hasOpenWindow: false,
+        },
+      ],
+    };
+    listIssuesMock.mockResolvedValue({ issues: [] });
+    openProjectMock.mockImplementation(async ({ projectId }) => {
+      const project = currentProjectList.projects.find(
+        (item) => item.id === projectId,
+      )!;
+      return {
+        id: project.id,
+        name: project.name,
+        repoPath: project.repoPath,
+        worktreeLocation: project.worktreeLocation,
+        worktreeSetupCommand: project.worktreeSetupCommand,
+        completionAction: "merge_to_base",
+        prTarget: "issue_base",
+        prDraft: true,
+        confirmCompletionAction: false,
+        createdAt: project.createdAt,
+        lastOpenedAt: 9_999,
+        hiddenInAll: project.hiddenInAll,
+        pinnedAt: project.pinnedAt,
+        lastIssueActivityAt: project.lastIssueActivityAt,
+        codeWorkspaces: [],
+      };
+    });
+
+    render(<App />);
+
+    await screen.findByRole("button", { name: "打开项目 Quiet Project" });
+    // 打开切换器时会触发一次 onProjectsRefresh()；悬置后续 listProjects 以直接观测 openProject 后的 mergeProject 结果。
+    listProjectsMock.mockImplementation(() => new Promise(() => {}));
+
+    await user.click(
+      screen.getByRole("button", { name: "打开项目 Quiet Project" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "当前项目 Quiet Project" }),
+    );
+
+    const switcherMenu = screen.getByRole("menu", { name: "项目切换器" });
+    const listItems = Array.from(
+      switcherMenu.querySelectorAll(".project-switcher__item-name"),
+    ).map((node) => node.textContent);
+
+    expect(listItems).toEqual([
+      "Pinned Project",
+      "Active Project",
+      "Quiet Project",
+    ]);
+  });
+
+  it("订阅 project-list-changed 去抖静默刷新项目列表，并在卸载时取消订阅", async () => {
+    const { unmount } = render(<App />);
+
+    await screen.findByRole("button", { name: "打开项目 RedWhisk" });
+    expect(listProjectsMock).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => {
+      expect(
+        tauriEventMocks.listeners.some(
+          (listener) => listener.eventName === "project-list-changed",
+        ),
+      ).toBe(true);
+    });
+
+    const listener = tauriEventMocks.listeners.find(
+      (item) => item.eventName === "project-list-changed",
+    );
+    expect(listener).toBeDefined();
+
+    currentProjectList = {
+      projects: [
+        {
+          ...currentProjectList.projects[1]!,
+          pinnedAt: 5000,
+        },
+        currentProjectList.projects[0]!,
+      ],
+    };
+
+    listener?.callback({ payload: { projectId: 2, reason: "pinned" } });
+    listener?.callback({ payload: { projectId: 2, reason: "issue_activity" } });
+
+    await waitFor(() => {
+      expect(listProjectsMock).toHaveBeenCalledTimes(2);
+    });
+
+    const projectList = screen.getByRole("list", { name: "本地项目" });
+    const projectRows = within(projectList).getAllByRole("listitem");
+    expect(
+      within(projectRows[0]!).getByRole("button", {
+        name: "打开项目 Local Agents Lab",
+      }),
+    ).toBeInTheDocument();
+
+    listProjectsMock.mockRejectedValueOnce(new Error("silent failure"));
+    listener?.callback({ payload: { projectId: 1, reason: "issue_activity" } });
+
+    await waitFor(() => {
+      expect(listProjectsMock).toHaveBeenCalledTimes(3);
+    });
+    expect(
+      screen.queryByRole("status", { name: "本地数据状态" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("status", { name: "打开项目状态" }),
+    ).not.toBeInTheDocument();
+
+    const unlistenCountBeforeUnmount =
+      tauriEventMocks.unlisten.mock.calls.length;
+    unmount();
+    expect(tauriEventMocks.unlisten.mock.calls.length).toBeGreaterThan(
+      unlistenCountBeforeUnmount,
+    );
   });
 });
