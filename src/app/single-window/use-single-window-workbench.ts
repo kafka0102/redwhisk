@@ -336,17 +336,18 @@ export function useSingleWindowWorkbench() {
 
   const handleSelectPrimaryView = useCallback(
     (view: SingleWindowPrimaryView) => {
-      setActiveView(view);
-      if (view === "issues") {
-        issueNavigation.clearIssueNavigationState();
-      } else if (view === "prs") {
-        issueNavigation.clearPrOpenDetail();
+      if (view === "issues" && activeView === "issues") {
+        issueNavigation.triggerIssuesReturnSignal();
+        return;
       }
-      if (view === "settings") {
+      setActiveView(view);
+      if (view === "prs") {
+        issueNavigation.clearPrOpenDetail();
+      } else if (view === "settings") {
         setActiveSettingsSection("general");
       }
     },
-    [issueNavigation],
+    [activeView, issueNavigation],
   );
 
   const openSettingsSection = useCallback((section: UnifiedSettingsSection) => {

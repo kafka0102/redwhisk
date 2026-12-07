@@ -24,6 +24,7 @@ export interface SingleWindowTransitionalViewsProps {
   issuesDrill: SingleWindowIssuesDrillState | null;
   requestedIssue: IssueOpenRequest | null;
   issueCreateRequest: SingleWindowIssueCreateRequest | null;
+  issuesReturnSignal?: number;
   prsOpenDetail: SingleWindowPrOpenRequest | null;
   workspaceTab: SingleWindowWorkspaceTab;
   onAnchorProject: (projectId: number) => void;
@@ -47,6 +48,7 @@ export function SingleWindowTransitionalViews({
   issuesDrill,
   requestedIssue,
   issueCreateRequest,
+  issuesReturnSignal = 0,
   prsOpenDetail,
   workspaceTab,
   onAnchorProject,
@@ -69,6 +71,7 @@ export function SingleWindowTransitionalViews({
         issuesDrill={issuesDrill}
         requestedIssue={requestedIssue}
         issueCreateRequest={issueCreateRequest}
+        issuesReturnSignal={issuesReturnSignal}
         onAnchorProject={onAnchorProject}
         onRequestAddProject={onRequestAddProject}
         onOpenAgentSession={onOpenAgentSession}
