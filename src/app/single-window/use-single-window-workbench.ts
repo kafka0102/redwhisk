@@ -1,4 +1,3 @@
-import { open } from "@tauri-apps/plugin-dialog";
 import {
   useCallback,
   useEffect,
@@ -30,15 +29,10 @@ import {
   getSingleWindowSessionStatusTab,
   type SingleWindowSessionStatusTab,
 } from "../../features/agents/single-window/single-window-session-grouping";
-import type { CreateProjectDialogDraft } from "../../features/project/create-project-dialog";
 import {
-  createProject,
   initializeLocalData,
   listProjects,
-  validateProjectRepoPath,
-  type CreateProjectInput,
 } from "../../features/project/project-commands";
-import { initialWorktreeSetupCommand } from "../../features/project/worktree-setup-command";
 import type { UnifiedSettingsSection } from "../../features/settings/unified-settings-types";
 import {
   getDefaultProjectTerminalsActivityState,
@@ -57,6 +51,7 @@ import {
   type SingleWindowWorkspaceTab,
 } from "./single-window-types";
 import { useSingleWindowIssueNavigation } from "./use-single-window-issue-navigation";
+import { useSingleWindowProjectCreation } from "./use-single-window-project-creation";
 
 const SESSION_LIST_REFRESH_DEBOUNCE_MS = 120;
 
@@ -86,9 +81,6 @@ export function useSingleWindowWorkbench() {
     projectTerminalsStateByProjectId,
     setProjectTerminalsStateByProjectId,
   ] = useState<Record<number, ProjectTerminalsActivityState>>({});
-  const [isCreatingProject, setIsCreatingProject] = useState(false);
-  const [createProjectDraft, setCreateProjectDraft] =
-    useState<CreateProjectDialogDraft | null>(null);
   const [noticeError, setNoticeError] = useState<string | null>(null);
 
   const allSessionsRef = useRef(allSessions);
@@ -359,62 +351,17 @@ export function useSingleWindowWorkbench() {
     setProjects((current) => mergeSingleWindowProject(current, project));
   }, []);
 
-  const handleRequestAddProject = useCallback(async () => {
-    if (isCreatingProject) {
-      return;
-    }
-
-    setNoticeError(null);
-    setIsCreatingProject(true);
-    try {
-      const selectedPath = await open({
-        directory: true,
-        multiple: false,
-        title: t("projectHome.selectGitRepository"),
-      });
-
-      if (typeof selectedPath !== "string") {
-        return;
-      }
-
-      const validated = await validateProjectRepoPath({
-        repoPath: selectedPath,
-      });
-      setCreateProjectDraft({
-        name: validated.suggestedName,
-        repoPath: validated.repoPath,
-        suggestedName: validated.suggestedName,
-        worktreeLocation: "repo_sibling",
-        worktreeSetupCommand: initialWorktreeSetupCommand(
-          "",
-          validated.repoPath,
-        ),
-        host:
-          validated.host === "github" || validated.host === "gitlab"
-            ? validated.host
-            : "none",
-        completionAction: validated.completionAction,
-        confirmCompletionAction: validated.confirmCompletionAction,
-        existingProject: validated.existingProject ?? null,
-        repoDefaultBranch: validated.repoDefaultBranch ?? null,
-      });
-    } catch (error: unknown) {
-      setNoticeError(getCommandErrorMessage(error, t));
-    } finally {
-      setIsCreatingProject(false);
-    }
-  }, [isCreatingProject, t]);
-
-  const handleCreateProjectConfirmed = useCallback(
-    async (input: CreateProjectInput) => {
-      const created = await createProject(input);
-      const summary = toSingleWindowProjectSummary(created);
-      setProjects((current) => mergeSingleWindowProject(current, summary));
-      setAnchoredProjectId(summary.id);
-      setCreateProjectDraft(null);
-    },
-    [],
-  );
+  const {
+    createProjectDraft,
+    setCreateProjectDraft,
+    handleRequestAddProject,
+    handleCreateProjectConfirmed,
+  } = useSingleWindowProjectCreation({
+    setProjects,
+    setAnchoredProjectId,
+    setNoticeError,
+    t,
+  });
 
   const handleProjectTerminalsStateChange = useCallback(
     (
