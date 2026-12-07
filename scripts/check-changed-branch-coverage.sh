@@ -12,11 +12,13 @@ usage() {
     "  check-changed-branch-coverage.sh                         检查工作区未提交/未跟踪改动到的前端生产文件" \
     "  check-changed-branch-coverage.sh --from <ref>            检查 <ref>..HEAD 改动到的前端生产文件" \
     "  check-changed-branch-coverage.sh --files f1 [f2 ...] [--tests t1 [t2 ...]]" \
+    "  check-changed-branch-coverage.sh --allow-unmatched       未自动匹配到单测时打印 --tests 提示并退出 0" \
     "  check-changed-branch-coverage.sh -h | --help"
 }
 
 mode="worktree"
 from_ref=""
+allow_unmatched=0
 manual_files=()
 manual_tests=()
 parsing_target="files"
@@ -45,6 +47,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --tests)
       parsing_target="tests"
+      shift
+      ;;
+    --allow-unmatched)
+      allow_unmatched=1
       shift
       ;;
     -h|--help)
@@ -180,6 +186,14 @@ while IFS= read -r tf; do
 done < <(printf '%s\n' "${test_files[@]+"${test_files[@]}"}" | dedupe_lines)
 
 if (( ${#deduped_tests[@]} == 0 )); then
+  if (( allow_unmatched )); then
+    echo "未自动匹配到改动文件对应的单测，跳过分支覆盖率汇总："
+    for rel in "${prod_files[@]}"; do
+      echo "  - ${rel}"
+    done
+    echo "如需手工核对，可运行：pnpm test:coverage-changed -- --tests <test-file...>"
+    exit 0
+  fi
   echo "未自动匹配到改动文件对应的单测：" >&2
   for rel in "${prod_files[@]}"; do
     echo "  - ${rel}" >&2

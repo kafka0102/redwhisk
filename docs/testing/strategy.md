@@ -27,8 +27,8 @@
 ## 验收重点
 
 - 每个新 command 至少覆盖一个成功和一个失败路径。失败路径用 `scripts/check-rust-command-failure-tests.sh` 检查：新增命令要有一个 `#[test]`，函数体里同时出现命令名和 `expect_err`。
-- 新增可选 prop 的默认值与每个独立布尔门控（不得仅在与另一同时为真的门控重叠的路径下顺带覆盖），均须有单独的省略或隔离反例测试（改默认值或删单个子条件即红）。交卷前须逐项核对本次 `git diff` 新增的每个 `prop = default`、每个 `if (a || b)` / `&&` 子条件与新增导出函数/Hook，确认各自都有一条省略或反例测试：
-  - **复合 `&&` / `||` 门控**：禁止只用同时满足两边的夹具（如同时聚焦目标元素测 `isInside(target) || isInside(activeElement)`），必须固定一边为假、另一边为真分别构造反例；无修饰键的快捷键也须有纯按键反例锁定修饰键条件。新增纯工具、快捷键或状态判定模块时，收尾前逐条对照 diff 中的每个 `&&` / `||` / 三元分支列出「子句 → 反例测试名」核查表（或运行 `pnpm test:coverage-changed` 查看改动文件的分支覆盖率与未覆盖行），确认逐子句均有删掉即红测试后再交审；
+- 新增可选 prop 的默认值与每个独立布尔门控（不得仅在与另一同时为真的门控重叠的路径下顺带覆盖），均须有单独的省略或隔离反例测试（改默认值或删单个子条件即红）。本规则及下列复合门控/回退边界隔离要求**同时适用于前端 TypeScript 与后端 Rust**；交卷前须逐项核对本次 `git diff` 新增的每个默认值、每个 `&&` / `||` 子条件、回退/安全边界分支与新增导出符号，确认各自都有一条省略或反例测试：
+  - **复合 `&&` / `||` 门控与分支覆盖**：禁止只用同时满足两边的夹具（如同时聚焦目标元素测 `isInside(target) || isInside(activeElement)`），必须固定一边为假、另一边为真分别构造反例；无修饰键的快捷键也须有纯按键反例锁定修饰键条件。前端 `bash scripts/check-frontend-gates.sh` 会在全量单测后自动汇总改动前端生产文件的分支覆盖率与未覆盖行（也可随时单独跑 `pnpm test:coverage-changed`），后端同样须逐分支核查并补全删掉即红的反例测试后再交审；
   - **静态资源与同值 i18n 键锁定**：锁定静态资源绑定（如 `<img>` `src`）时断言具体文件名（`expect(img).toHaveAttribute("src", expect.stringContaining("<filename>"))`），不用 `toBeTruthy()`；锁定单值或中英同值 i18n 键（如 `globalSettings.productName`）时，在 `try/finally` 内用 `i18n.addResource(...)` 临时覆写该键并断言渲染随覆写变化，确保源码退回硬编码即红；
   - **多级排序比较器**：每一级排序键的测试夹具必须让下一级键刻意反向（如次级比较 `created_at` 更大者故意取更大的 `project_id`），确保删掉当前级键后排序必然翻转。
 - 新共享 seam 至少有一个测试使用下游调用方的真实输入形状（例如代码 Activity 的 `workspacePath`、Session 的 `sessionId`），不能只测先接入的一边。
@@ -71,7 +71,7 @@ cd - && git worktree remove --force "$tmp/base" && rmdir "$tmp"   # 清理用 wo
 
 判据：基线同样失败 → 既有问题，写进回报但不纳入本次改动；基线通过 → 本次引入，必须在本次修掉。
 
-注意：本仓库部分用例在**过滤运行**下会依赖同文件其它用例的时序（例如 `src/features/issues/issues-activity.test.tsx` 中缺 `await findByRole` 的断言）。门禁口径是**默认全量单测** `pnpm test`（真实浏览器测量另跑 `pnpm test:browser`），过滤运行只用于定位，不作为通过依据。
+注意：过滤运行可能受单文件懒加载或并行调度时序影响；门禁口径是**默认全量单测** `pnpm test`（真实浏览器测量另跑 `pnpm test:browser`），过滤运行只用于定位，不作为通过依据。遇到异步界面状态导致的偶发竞态时，应直接补齐 `await findBy*` / `waitFor` 根治而非绕过。
 
 Rust 定向测试必须使用包装器：
 

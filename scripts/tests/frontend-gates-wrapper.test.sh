@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 契约测试：check-frontend-gates.sh 支持 --static-only、参数冲突检测及 lint+typecheck 同轮合并汇报。
+# 契约测试：check-frontend-gates.sh 支持 --static-only/--skip-browser/--from、参数冲突检测、改动分支覆盖率集成及 lint+typecheck 同轮合并汇报。
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -21,6 +21,12 @@ cat >"${sample}/scripts/check-frontend-file-size.sh" <<'SH'
 printf 'check-frontend-file-size %s\n' "$*" >>"${GATES_CALLS}"
 SH
 chmod +x "${sample}/scripts/check-frontend-file-size.sh"
+
+cat >"${sample}/scripts/check-changed-branch-coverage.sh" <<'SH'
+#!/usr/bin/env bash
+printf 'check-changed-branch-coverage %s\n' "$*" >>"${GATES_CALLS}"
+SH
+chmod +x "${sample}/scripts/check-changed-branch-coverage.sh"
 
 for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-doc-links.mjs; do
   cat >"${sample}/scripts/${mjs}" <<JS
@@ -71,6 +77,9 @@ grep -Fq -- 'check-unused-exports.mjs' "${calls_file}" || fail "缺少 unused-ex
 if grep -Fq -- 'pnpm test' "${calls_file}"; then
   fail "--static-only 不应执行 pnpm test"
 fi
+if grep -Fq -- 'check-changed-branch-coverage' "${calls_file}"; then
+  fail "--static-only 不应执行 check-changed-branch-coverage"
+fi
 if grep -Fq -- 'pnpm build' "${calls_file}"; then
   fail "--static-only 不应执行 pnpm build"
 fi
@@ -87,17 +96,23 @@ grep -Fq -- 'pnpm lint' "${calls_file}" || fail "应执行 pnpm lint"
 grep -Fq -- 'pnpm typecheck' "${calls_file}" || fail "lint 失败后仍应执行 pnpm typecheck"
 [[ "${output}" == *"lint_rc=1, typecheck_rc=0"* ]] || fail "缺少合并错误码摘要: ${output}"
 
-echo "==> --static-only 与 --with-build / --with-browser 冲突应退出 2"
+echo "==> --static-only 与 --with-build / --with-browser / --skip-browser 以及 --with-browser 与 --skip-browser 冲突应退出 2"
 set +e
 bash "${sample}/scripts/check-frontend-gates.sh" --static-only --with-build >/dev/null 2>&1
 rc_build=$?
 bash "${sample}/scripts/check-frontend-gates.sh" --static-only --with-browser >/dev/null 2>&1
 rc_browser=$?
+bash "${sample}/scripts/check-frontend-gates.sh" --static-only --skip-browser >/dev/null 2>&1
+rc_static_skip=$?
+bash "${sample}/scripts/check-frontend-gates.sh" --with-browser --skip-browser >/dev/null 2>&1
+rc_with_skip=$?
 set -e
 [[ "${rc_build}" == "2" ]] || fail "--static-only --with-build 应退出 2，实际为 ${rc_build}"
 [[ "${rc_browser}" == "2" ]] || fail "--static-only --with-browser 应退出 2，实际为 ${rc_browser}"
+[[ "${rc_static_skip}" == "2" ]] || fail "--static-only --skip-browser 应退出 2，实际为 ${rc_static_skip}"
+[[ "${rc_with_skip}" == "2" ]] || fail "--with-browser --skip-browser 应退出 2，实际为 ${rc_with_skip}"
 
-echo "==> 普通前端改动只跑 pnpm test，不自动跑 test:browser 与 build"
+echo "==> 普通前端改动只跑 pnpm test 与分支覆盖率自检，不自动跑 test:browser 与 build"
 mkdir -p "${sample}/src/assets/images"
 printf '%s\n' "export const x = 1;" >"${sample}/src/demo.ts"
 git -C "${sample}" add src/demo.ts
@@ -109,12 +124,23 @@ output="$(
     bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
 )" || fail "普通改动门禁应通过: ${output}"
 grep -Fq -- 'pnpm test --reporter=dot' "${calls_file}" || fail "普通改动缺少 pnpm test"
+grep -Fq -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" || fail "普通改动缺少分支覆盖率自检"
 if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
   fail "普通改动不应自动触发 pnpm test:browser"
 fi
 if grep -Fq -- 'pnpm build' "${calls_file}"; then
   fail "普通改动不应自动触发 pnpm build"
 fi
+
+echo "==> --from <ref> 应透传至 check-changed-branch-coverage"
+git -C "${sample}" add src/demo.ts
+git -C "${sample}" commit -q -m "update demo ts"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --from HEAD~1 2>&1
+)" || fail "--from HEAD~1 门禁应通过: ${output}"
+grep -Fq -- 'check-changed-branch-coverage --from HEAD~1 --allow-unmatched' "${calls_file}" || fail "--from HEAD~1 未透传至分支覆盖率脚本"
 
 echo "==> 改动 src/assets/** 时自动追加 pnpm build"
 printf '%s\n' "png" >"${sample}/src/assets/images/demo.png"
@@ -126,7 +152,7 @@ output="$(
 grep -Fq -- 'pnpm build' "${calls_file}" || fail "改动 src/assets/ 应自动追加 pnpm build"
 rm -f "${sample}/src/assets/images/demo.png"
 
-echo "==> 改动 *.browser.test.tsx 时自动追加 pnpm test:browser"
+echo "==> 改动 *.browser.test.tsx 时自动追加 pnpm test:browser；传入 --skip-browser 时跳过 test:browser"
 printf '%s\n' "it('x', () => {});" >"${sample}/src/demo.browser.test.tsx"
 : >"${calls_file}"
 output="$(
@@ -134,6 +160,16 @@ output="$(
     bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
 )" || fail "浏览器测试改动门禁应通过: ${output}"
 grep -Fq -- 'pnpm test:browser --reporter=dot' "${calls_file}" || fail "改动 *.browser.test.tsx 应自动追加 pnpm test:browser"
+
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --skip-browser 2>&1
+)" || fail "--skip-browser 门禁应通过: ${output}"
+grep -Fq -- 'pnpm test --reporter=dot' "${calls_file}" || fail "--skip-browser 仍应执行 pnpm test"
+if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
+  fail "--skip-browser 不应执行 pnpm test:browser"
+fi
 
 echo "==> 命中自动触发文件时传入 --static-only 仍跳过 test / test:browser / build"
 printf '%s\n' "png" >"${sample}/src/assets/images/demo.png"

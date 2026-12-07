@@ -28,18 +28,16 @@
 
 采用单上下文布局：根目录 `CONTEXT.md` 与 `docs/adr/`。详见 `docs/agents/domain.md`。
 
-## 2. 常用命令
+## 2. 入口命令速查
 
 | 场景 | 命令 |
 | --- | --- |
-| 格式化 | `pnpm format` |
-| Lint | `pnpm lint` |
-| 类型检查 | `pnpm typecheck` |
-| 前端测试 | `pnpm test`（行为改动跑全量单测；vitest 过滤只用于定位失败，不能当作通过） |
-| 真实浏览器测量 | `pnpm test:browser`（需要本机 Chrome；默认 `pnpm test` 不包含） |
-| 构建 | `pnpm build` |
-| Rust 门禁 | `bash scripts/check-rust-gates.sh` |
-| Rust 测试 | `bash scripts/run-cargo-filter.sh --lib-all`（全量库测试，自动剥离宿主 `REDWHISK_*` 环境变量） |
+| 前端总门禁 | `bash scripts/check-frontend-gates.sh`（涵 `format` / `lint` / `typecheck` / 全量 `pnpm test` / 改动分支覆盖率 / 按需 `test:browser` 与 `build`） |
+| 改动分支覆盖率 | `pnpm test:coverage-changed`（聚焦改动 `src/*.{ts,tsx}` 的分支覆盖率与未覆盖行） |
+| 真实浏览器测量 | `pnpm test:browser`（需要本机 Chrome；仅测 `*.browser.test.tsx`） |
+| Rust 总门禁 | `bash scripts/check-rust-gates.sh` |
+| Rust 行为测试 | `bash scripts/run-cargo-filter.sh --lib-all`（全量库测试，自动剥离宿主 `REDWHISK_*` 环境变量） |
+| 纯文档链接检查 | `node scripts/check-doc-links.mjs` |
 | 复查工作区 | `git status --short` |
 
 > 每次执行 `pnpm format` / lint / typecheck / test 后，必须复查 `git status --short`，确认是否带出额外文件。
@@ -68,14 +66,12 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 执行任务前先读 `docs/README.md` 和本文件；再按任务叠加阅读：
 
-- 改动 TypeScript / TSX / JavaScript：读取 `docs/standards/engineering-spec.md`、`docs/standards/coding-style.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读取 `docs/architecture-design/frontend-large-component-splitting-rules.md`。新增可选 prop、复合布尔门控或条件路由参数时，在交卷前按 `docs/testing/strategy.md`「验收重点」为每个默认值与独立子条件补齐删掉即红的隔离测试。
-- 改动 Rust（`src-tauri/src/**/*.rs`）：读取 `docs/architecture-design/backend-large-file-splitting-rules.md`、`docs/architecture-design/agent-development-rules.md`「后端 Rust 文件复杂度」章节。
+- 改动 TypeScript / TSX / JavaScript：读取 `docs/standards/engineering-spec.md`、`docs/standards/coding-style.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读取 `docs/architecture-design/frontend-large-component-splitting-rules.md`。新增可选 prop、复合布尔门控或条件路由参数时，在交卷前按 `docs/testing/strategy.md`「验收重点」为每个默认值与独立子条件补齐删掉即红的隔离测试（前端门禁会自动汇总改动生产文件分支覆盖率，也可单独运行 `pnpm test:coverage-changed`）。
+- 改动 Rust（`src-tauri/src/**/*.rs`）：读取 `docs/architecture-design/backend-large-file-splitting-rules.md`、`docs/architecture-design/agent-development-rules.md`「后端 Rust 文件复杂度」章节。新增命令、复合条件分支或回退路径时，同样在交卷前按 `docs/testing/strategy.md`「验收重点」补齐失败路径与删掉即红的隔离测试。
 - 改动子进程环境注入（交互式 `PATH` 解析、终端 / Agent spawn、git 子进程）：读取 `docs/architecture-design/agent-development-rules.md`「Agent Profile 与 Settings 规则」中的「交互式 PATH 三条不变量」。
 - 改动 UI、页面或组件：在前端代码规范外，额外读取 `docs/architecture-design/design-guide.md`。涉及 Settings 时，额外读取 `docs/architecture-design/settings-page-layout.md`。
 - 涉及 Tauri 边界、状态机或 Agent provider（Codex、Claude、OpenCode、Grok、DeepSeek Harness、Antigravity、ACP）协议与会话模型：读取 `docs/architecture-design/agent-development-rules.md` 与 `docs/architecture-design/agent-provider-protocol.md`。
-- 诊断 Agent 会话行为（权限卡、模型或权限与预期不符、重建后续不上）：读取 `docs/architecture-design/agent-session-diagnostics.md`。
-- 诊断 Session 输入框在 Agent 运行中发送后长时间不进入执行：先读 `CONTEXT.md` 的「Turn 插入」与「排队追问」，再看 composer 的排队与 Codex `turn/steer`。
-- 诊断完成写回（合并到 base 没关远端、详情有待写回）：先读 `CONTEXT.md` 的「Issue 完成写回」，再看 `src-tauri/src/features/issue/completion/writeback_store.rs` 的 `after_local_completion`。
+- 运行时专题诊断（Agent 会话状态、Turn 插入/排队追问、Issue 完成写回等）：按 `docs/README.md`「读取顺序建议」直达对应条目。
 - 创建 Git 提交：读取 `docs/standards/git-workflow.md`。
 - 代码审查（Standards / Spec）：仅读取 `docs/agents/review-standards.md` 并严格按其「阅读边界」按需查规范，不按本节全表通读。
 - 编写或排查测试、DTO parity 与过滤运行：读取 `docs/testing/strategy.md`。
@@ -85,7 +81,9 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 
 ## 5. 质量门禁（任务完成判定，缺一不可）
 
-前端改动跑 `bash scripts/check-frontend-gates.sh`；选项、自动触发规则（如依赖 / 构建配置 / 静态资源变更自动追加 `pnpm build`，浏览器测试变更自动追加 `pnpm test:browser`）、执行顺序与豁免以 `bash scripts/check-frontend-gates.sh --help` 为唯一事实源。`--static-only` 仅用于实现期静态快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**。过滤运行与时序注意事项见 `docs/testing/strategy.md`。
+查询门禁选项、执行顺序与自动触发规则一律先跑对应脚本 `--help`，不读取 `scripts/check-*.{sh,mjs}` 源码（除非本次任务在修改这些脚本）。
+
+前端改动跑 `bash scripts/check-frontend-gates.sh`；选项、自动触发规则（如依赖 / 构建配置 / 静态资源变更自动追加 `pnpm build`，浏览器测试或测量基础设施变更自动追加 `pnpm test:browser`）、执行顺序（含改动生产文件分支覆盖率汇总）与豁免以 `bash scripts/check-frontend-gates.sh --help` 为唯一事实源。`--static-only` 仅用于实现期静态快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**；`--skip-browser` 仅限 CSS/DOM/浏览器测试未变且已有同状态浏览器通过证据的纯单测返工。过滤运行与时序注意事项见 `docs/testing/strategy.md`。
 
 `pnpm lint` 同时检查跨 feature import：新增的 `src/features/<A>` → `src/features/<B>` 依赖会失败，存量依赖由 `scripts/frontend-feature-boundary-allowlist.txt` 作为棘轮管理。
 

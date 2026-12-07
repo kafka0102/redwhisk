@@ -30,6 +30,13 @@ set -e
 grep -Fq -- '--tests' <<<"${no_test_out}" ||
   fail "无关联单测输出应提示 --tests：${no_test_out}"
 
+echo "==> 传入 --allow-unmatched 时未匹配到单测仍退出 0 并提示 --tests"
+allow_out="$(
+  CBC_ROOT="${tmp_dir}" bash "${script}" --allow-unmatched --files src/orphan/no-test-here.ts 2>&1
+)" || fail "--allow-unmatched 应退出 0：${allow_out}"
+grep -Fq -- '--tests' <<<"${allow_out}" ||
+  fail "--allow-unmatched 输出应提示 --tests：${allow_out}"
+
 echo "==> 显式指定 --files 与 --tests 输出 text 分支覆盖率表且不写 coverage/"
 rm -rf "${repo_root}/coverage"
 cov_out="$(

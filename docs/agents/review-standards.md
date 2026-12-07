@@ -21,7 +21,7 @@
 
 行数看 `scripts/check-rust-file-size.sh` 的结果。它数的是 `rustfmt --edition 2021` 之后的行。
 
-diff 在 `src/` 下只多了 `src/shared/commands/__parity__/rust-dto-signatures.json` 时，复用 `pnpm test:parity` 的证据。不要为此再跑 `bash scripts/check-frontend-gates.sh`。字段名与契约是否一致仍看 `bash scripts/check-rust-command-dto.sh`，它不核对这份快照。
+diff 在 `src/` 下只多了 `src/shared/commands/__parity__/rust-dto-signatures.json` 时，复用 `pnpm test:parity` 的证据。不要为此再跑 `bash scripts/check-frontend-gates.sh`。字段名与契约是否一致仍看 `bash scripts/check-rust-command-dto.sh`，它不核对这份快照。纯生成快照文件（如 `src/shared/commands/__parity__/rust-dto-signatures.json`）在同 tree state 的 `pnpm test:parity` 通过证据完备时，无需使用 `read_file` 通读全文。
 
 ## 票面之外的文件
 
