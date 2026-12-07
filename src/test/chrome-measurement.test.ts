@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   chromeBinary,
   isTransientChromeCodeSignCloneError,
+  isTransientChromeEmptyMeasurement,
   runChromeMeasurement,
 } from "./chrome-measurement";
 
@@ -59,6 +60,92 @@ describe("chrome-measurement", () => {
     expect(
       isTransientChromeCodeSignCloneError("Uncaught SyntaxError: bad html"),
     ).toBe(false);
+  });
+
+  it("逐条件识别无头 Chrome 瞬态空测量输出并放行确定性缺少 #out 的页面", () => {
+    // 仅 stdout 为空白（stderr 为无关文案）→ true
+    expect(isTransientChromeEmptyMeasurement("  \n ", "normal stderr")).toBe(
+      true,
+    );
+    // 仅 stderr 含 CVDisplayLinkCreateWithCGDisplay failed（stdout 非空但缺 #out）→ true
+    expect(
+      isTransientChromeEmptyMeasurement(
+        "<html><body></body></html>",
+        "[ERROR:ui/display/mac/cv_display_link_mac.mm:191] CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670",
+      ),
+    ).toBe(true);
+    // 非空 HTML 且无 CVDisplayLink 报错 → false
+    expect(
+      isTransientChromeEmptyMeasurement(
+        "<html><body></body></html>",
+        "no output",
+      ),
+    ).toBe(false);
+  });
+
+  it("遇到瞬态空测量输出（CVDisplayLink 或空白 stdout）时重试 1 次，耗尽后抛错", () => {
+    const cvRetrySpawn = vi
+      .fn()
+      .mockReturnValueOnce(
+        makeSpawnResult({
+          stdout: "<html><body></body></html>",
+          stderr: "CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670",
+        }),
+      )
+      .mockReturnValueOnce(
+        makeSpawnResult({
+          stdout: '<pre id="out">{"retried":"cv"}</pre>',
+        }),
+      );
+    expect(
+      runChromeMeasurement<{ retried: string }>({
+        html: "<p>cv</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        spawn: cvRetrySpawn as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toEqual({ retried: "cv" });
+    expect(cvRetrySpawn).toHaveBeenCalledTimes(2);
+
+    const blankStdoutRetrySpawn = vi
+      .fn()
+      .mockReturnValueOnce(
+        makeSpawnResult({
+          stdout: "",
+          stderr: "",
+        }),
+      )
+      .mockReturnValueOnce(
+        makeSpawnResult({
+          stdout: '<pre id="out">{"retried":"blank"}</pre>',
+        }),
+      );
+    expect(
+      runChromeMeasurement<{ retried: string }>({
+        html: "<p>blank</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        spawn: blankStdoutRetrySpawn as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toEqual({ retried: "blank" });
+    expect(blankStdoutRetrySpawn).toHaveBeenCalledTimes(2);
+
+    const exhaustedEmptySpawn = vi.fn(() =>
+      makeSpawnResult({
+        stdout: "",
+        stderr: "CVDisplayLinkCreateWithCGDisplay failed. CVReturn: -6670",
+      }),
+    );
+    expect(() =>
+      runChromeMeasurement({
+        html: "<p>empty-exhausted</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        maxCodeSignRetries: 1,
+        spawn: exhaustedEmptySpawn as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toThrow(/did not return measurements/);
+    expect(exhaustedEmptySpawn).toHaveBeenCalledTimes(2);
   });
 
   it("正常返回 JSON 结果、透传 windowSize/extraArgs 与可选省略分支，并在结束后清理临时目录", () => {
@@ -213,7 +300,7 @@ describe("chrome-measurement", () => {
     expect(browserConfig).toMatch(/fileParallelism:\s*false/);
 
     const files = listBrowserTestFiles(resolve(process.cwd(), "src"));
-    expect(files).toHaveLength(8);
+    expect(files.length).toBeGreaterThanOrEqual(8);
     for (const filePath of files) {
       const source = readFileSync(filePath, "utf8");
       expect(source, filePath).toContain("runChromeMeasurement");

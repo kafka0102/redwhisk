@@ -15,6 +15,8 @@ const CHROME_CANDIDATES = [
 
 const TRANSIENT_CHROME_CODE_SIGN_RE =
   /com\.google\.Chrome\.code_sign_clone|Google Chrome Framework.*no such file/i;
+const TRANSIENT_CHROME_DISPLAY_LINK_RE =
+  /CVDisplayLinkCreateWithCGDisplay failed/i;
 const OUTPUT_PRE_RE = /<pre id="out"[^>]*>([\s\S]*?)<\/pre>/;
 
 export interface ChromeMeasurementOptions {
@@ -35,6 +37,16 @@ export interface ChromeMeasurementOptions {
  */
 export function isTransientChromeCodeSignCloneError(stderr: string): boolean {
   return TRANSIENT_CHROME_CODE_SIGN_RE.test(stderr);
+}
+
+/**
+ * 识别无头 Chrome 瞬态空测量输出：进程退出 0 但未刷出任何 DOM，或 macOS 触发 CVDisplayLink 失败。
+ */
+export function isTransientChromeEmptyMeasurement(
+  stdout: string,
+  stderr: string,
+): boolean {
+  return stdout.trim() === "" || TRANSIENT_CHROME_DISPLAY_LINK_RE.test(stderr);
 }
 
 /**
@@ -120,8 +132,15 @@ export function runChromeMeasurement<T>(options: ChromeMeasurementOptions): T {
         );
       }
 
-      const match = (result.stdout ?? "").match(OUTPUT_PRE_RE);
+      const stdout = result.stdout ?? "";
+      const match = stdout.match(OUTPUT_PRE_RE);
       if (match?.[1] === undefined || match[1] === "") {
+        if (
+          isTransientChromeEmptyMeasurement(stdout, stderr) &&
+          attempt < maxCodeSignRetries
+        ) {
+          continue;
+        }
         throw formatChromeError(
           `${subject} did not return measurements`,
           stderr,

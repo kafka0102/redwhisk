@@ -69,7 +69,7 @@ src-tauri/migrations/                           SQLite migrations（业务状态
 执行任务前先读 `docs/README.md` 和本文件；再按任务叠加阅读：
 
 - 改动 TypeScript / TSX / JavaScript：读取 `docs/standards/engineering-spec.md`、`docs/standards/coding-style.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读取 `docs/architecture-design/frontend-large-component-splitting-rules.md`。新增可选 prop、复合布尔门控或条件路由参数时，在交卷前按 `docs/testing/strategy.md`「验收重点」为每个默认值与独立子条件补齐删掉即红的隔离测试。
-- 改动 Rust（`src-tauri/src/**/*.rs`）：读取 `docs/architecture-design/backend-large-file-splitting-rules.md`、`docs/architecture-design/agent-development-rules.md`「后端 Rust 文件复杂度」章节。
+- 改动 Rust（`src-tauri/src/**/*.rs`）：读取 `docs/architecture-design/backend-large-file-splitting-rules.md`、`docs/architecture-design/agent-development-rules.md`「后端 Rust 文件复杂度」章节。涉及多分支 / 多级匹配或回退链逻辑时，交卷前按 `docs/testing/strategy.md`「验收重点」补齐删掉即红的隔离与碰撞测试。
 - 改动子进程环境注入（交互式 `PATH` 解析、终端 / Agent spawn、git 子进程）：读取 `docs/architecture-design/agent-development-rules.md`「Agent Profile 与 Settings 规则」中的「交互式 PATH 三条不变量」。
 - 改动 UI、页面或组件：在前端代码规范外，额外读取 `docs/architecture-design/design-guide.md`。涉及 Settings 时，额外读取 `docs/architecture-design/settings-page-layout.md`。
 - 涉及 Tauri 边界、状态机或 Agent provider（Codex、Claude、OpenCode、Grok、DeepSeek Harness、Antigravity、ACP）协议与会话模型：读取 `docs/architecture-design/agent-development-rules.md` 与 `docs/architecture-design/agent-provider-protocol.md`。
