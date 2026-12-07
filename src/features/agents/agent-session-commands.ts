@@ -35,6 +35,8 @@ export interface AgentSessionListItem {
   issueNumber: number | null;
   issueTitle: string | null;
   issueStatus: IssueStatus | null;
+  issueSource: "local" | "remote" | null;
+  issueExternalProvider: "github" | "gitlab" | null;
   agentProfileId: number;
   agentProfileName: string;
   workflowSkillName: string | null;
@@ -50,6 +52,7 @@ export interface AgentSessionListItem {
   workingDir: string;
   workspacePath: string | null;
   originBranch: string | null;
+  targetBranch: string | null;
   workspaceBranch: string | null;
   // Rust WorktreeOwner（Redwhisk / External）→ "redwhisk" / "external"。
   worktreeOwner: WorktreeOwner;

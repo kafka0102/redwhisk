@@ -43,7 +43,7 @@ impl<'connection> AgentSessionService<'connection> {
         homes: NativeSessionHomes<'_>,
     ) -> Result<SwitchAgentSessionDisplayModeResult, CommandError> {
         let session = self.find_project_session(input.project_id, input.session_id)?;
-        let issue = self.validate_switchable_issue(&session)?;
+        let issue = self.validate_switchable_issue(data_dir, &session)?;
         let profile = self
             .agent_profile_repository
             .find_profile_by_id(session.agent_profile_id)
@@ -145,9 +145,21 @@ impl<'connection> AgentSessionService<'connection> {
 
     fn validate_switchable_issue(
         &self,
+        data_dir: &Path,
         session: &AgentSessionRecord,
     ) -> Result<Option<IssueRecord>, CommandError> {
         let Some(issue_id) = session.issue_id else {
+            if super::log_path::is_completed_standalone_session(
+                data_dir,
+                session.status.clone(),
+                session.issue_id,
+                &session.log_path,
+            ) {
+                return Err(display_mode_switch_rejected(
+                    session.id,
+                    "standaloneSessionNotSwitchable",
+                ));
+            }
             return Ok(None);
         };
         let issue = self
@@ -244,3 +256,7 @@ fn release_live_session(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "display_mode_switch_tests.rs"]
+mod tests;

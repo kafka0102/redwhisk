@@ -16,6 +16,8 @@ pub struct AgentSessionListRow {
     pub issue_number: Option<i64>,
     pub issue_title: Option<String>,
     pub issue_status: Option<IssueStatus>,
+    pub issue_source: Option<String>,
+    pub issue_external_provider: Option<String>,
     pub agent_profile_id: i64,
     pub agent_profile_name: String,
     pub title: Option<String>,
@@ -28,6 +30,7 @@ pub struct AgentSessionListRow {
     pub working_dir: String,
     pub workspace_path: Option<String>,
     pub origin_branch: Option<String>,
+    pub target_branch: Option<String>,
     pub workspace_branch: Option<String>,
     pub worktree_owner: WorktreeOwner,
     pub log_path: String,
@@ -258,12 +261,17 @@ impl<'connection> AgentSessionRepository<'connection> {
                 agent_sessions.token_output,
                 agent_sessions.token_cache,
                 agent_sessions.runtime_log_path,
-                agent_sessions.provider_session_id
+                agent_sessions.provider_session_id,
+                issues.source AS issue_source,
+                refs.provider AS issue_external_provider,
+                agent_sessions.target_branch AS target_branch
              FROM agent_sessions
              LEFT JOIN issues
                ON issues.id = agent_sessions.issue_id
               AND issues.project_id = agent_sessions.project_id
               AND issues.del = 0
+             LEFT JOIN issue_external_refs AS refs
+               ON refs.issue_id = issues.id
              INNER JOIN agent_profiles ON agent_profiles.id = agent_sessions.agent_profile_id
              WHERE agent_sessions.project_id = ?1
                AND agent_sessions.del = 0",
@@ -1100,6 +1108,8 @@ fn agent_session_list_row_from_row(
             .get::<_, Option<String>>(6)?
             .map(|value| issue_status_from_str(&value))
             .transpose()?,
+        issue_source: row.get(38)?,
+        issue_external_provider: row.get(39)?,
         agent_profile_id: row.get(7)?,
         agent_profile_name: row.get(8)?,
         title: row.get(9)?,
@@ -1113,6 +1123,7 @@ fn agent_session_list_row_from_row(
         working_dir: row.get(15)?,
         workspace_path: row.get(16)?,
         origin_branch: row.get(17)?,
+        target_branch: row.get(40)?,
         workspace_branch: row.get(18)?,
         worktree_owner: worktree_owner_from_str(&row.get::<_, String>(19)?)?,
         log_path: row.get(20)?,

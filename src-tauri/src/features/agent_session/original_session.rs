@@ -27,16 +27,17 @@ pub(super) struct OriginalSessionLaunchSpec {
     pub(super) extra_env: Vec<(String, String)>,
 }
 
-/// 纯判定已完成 Issue 是否允许在临时终端打开原始会话；非完成态固定返回 `None`。
+/// 纯判定已完成 Issue 或已完成归档独立会话是否允许在临时终端打开原始会话；非完成态固定返回 `None`。
 pub(super) fn compute_original_session_unavailable_reason(
     issue_status: Option<&IssueStatus>,
+    is_completed_standalone: bool,
     agent_type: &AgentType,
     provider_session_id: Option<&str>,
     workspace_path: Option<&str>,
     working_dir: &str,
     project_repo_path: &str,
 ) -> Option<OriginalSessionUnavailableReason> {
-    if issue_status != Some(&IssueStatus::Completed) {
+    if issue_status != Some(&IssueStatus::Completed) && !is_completed_standalone {
         return None;
     }
 
@@ -143,15 +144,20 @@ pub(super) fn open_original_agent_session(
 ) -> Result<OpenOriginalAgentSessionResult, CommandError> {
     let project = service.project_by_id(input.project_id)?;
     let session = service.find_project_session(input.project_id, input.session_id)?;
-    let is_completed_issue = match session.issue_id {
+    let is_completed_target = match session.issue_id {
         Some(issue_id) => service
             .issue_repository
             .find_by_id(issue_id)
             .map_err(agent_session_database_error)?
             .is_some_and(|issue| issue.status == IssueStatus::Completed),
-        None => false,
+        None => super::log_path::is_completed_standalone_session(
+            data_dir,
+            session.status.clone(),
+            session.issue_id,
+            &session.log_path,
+        ),
     };
-    if !is_completed_issue {
+    if !is_completed_target {
         return Err(validation_error(
             "originalSessionRequiresCompletedIssue",
             "Only completed Issues can open the original Agent session.",

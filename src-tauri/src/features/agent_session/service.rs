@@ -55,7 +55,7 @@ use super::command_snapshot::build_tui_command_snapshot_for_profile;
 use super::launch::{start_provider_session, OwnedWorktreeCleanupGuard};
 use super::log_path::{
     build_issue_runtime_structured_log_path, build_pending_structured_log_path,
-    is_archived_issue_log_path,
+    is_archived_issue_log_path, is_completed_standalone_session,
 };
 use super::timeline::latest_output_from_session_log;
 use super::tui_hook_env::build_tui_spawn_env;
@@ -1008,8 +1008,16 @@ impl<'connection> AgentSessionService<'connection> {
         &self,
         project_id: i64,
     ) -> Result<AgentSessionListResponse, CommandError> {
+        self.list_agent_sessions_in_dir(None, project_id)
+    }
+
+    fn list_agent_sessions_in_dir(
+        &self,
+        data_dir: Option<&Path>,
+        project_id: i64,
+    ) -> Result<AgentSessionListResponse, CommandError> {
         let sessions = self
-            .list_agent_sessions_with_order(project_id)?
+            .list_agent_sessions_with_order(data_dir, project_id)?
             .into_iter()
             .map(|(_, item)| item)
             .collect();
@@ -1018,8 +1026,16 @@ impl<'connection> AgentSessionService<'connection> {
 
     pub(super) fn list_agent_sessions_with_order(
         &self,
+        data_dir: Option<&Path>,
         project_id: i64,
     ) -> Result<Vec<(i64, AgentSessionListItem)>, CommandError> {
+        let inferred_dir = self
+            .issue_repository
+            .connection()
+            .path()
+            .filter(|path| !path.is_empty())
+            .and_then(|path| Path::new(path).parent());
+        let effective_data_dir = data_dir.or(inferred_dir);
         let project = self.project_by_id(project_id)?;
         let (can_complete_clean_for_project, can_complete_agent_commit_for_project) =
             project_completion_capabilities(&project.repo_path);
@@ -1070,9 +1086,18 @@ impl<'connection> AgentSessionService<'connection> {
                 let can_complete_agent_commit = can_complete_agent_commit_for_project
                     && is_session_running
                     && row.issue_status == Some(IssueStatus::Review);
+                let is_completed_standalone = effective_data_dir.is_some_and(|dir| {
+                    is_completed_standalone_session(
+                        dir,
+                        row.status.clone(),
+                        row.issue_id,
+                        &row.log_path,
+                    )
+                });
                 let original_session_unavailable_reason =
                     super::original_session::compute_original_session_unavailable_reason(
                         row.issue_status.as_ref(),
+                        is_completed_standalone,
                         &row.agent_type,
                         row.provider_session_id.as_deref(),
                         row.workspace_path.as_deref(),
@@ -1090,6 +1115,8 @@ impl<'connection> AgentSessionService<'connection> {
                     issue_number: row.issue_number,
                     issue_title: row.issue_title,
                     issue_status: row.issue_status,
+                    issue_source: row.issue_source,
+                    issue_external_provider: row.issue_external_provider,
                     agent_profile_id: row.agent_profile_id,
                     agent_profile_name: row.agent_profile_name,
                     can_complete_clean,
@@ -1106,6 +1133,7 @@ impl<'connection> AgentSessionService<'connection> {
                     working_dir: row.working_dir,
                     workspace_path: row.workspace_path,
                     origin_branch: row.origin_branch,
+                    target_branch: row.target_branch,
                     workspace_branch: row.workspace_branch,
                     worktree_owner: row.worktree_owner,
                     log_path: row.log_path,
@@ -1682,8 +1710,23 @@ impl AgentSessionService<'_> {
     ) -> Result<(ResumeAgentSessionResult, bool), CommandError> {
         let session = self.find_project_session(input.project_id, input.session_id)?;
 
-        // 统一门禁：running / review 与独立 Session 可续接；已完成仅显式重开放行；backlog 拒绝。
+        // 统一门禁：running / review 与未归档独立 Session 可续接；已完成仅显式重开放行；backlog 拒绝。
         let Some(issue_id) = session.issue_id else {
+            if is_completed_standalone_session(
+                data_dir,
+                session.status.clone(),
+                session.issue_id,
+                &session.log_path,
+            ) {
+                return Err(CommandError::new(
+                    CommandErrorCode::AgentSessionValidationFailed,
+                    "Completed standalone Sessions cannot continue running.",
+                )
+                .with_reason("completedStandaloneSessionCannotRun")
+                .with_detail(
+                    ErrorDetail::new("AgentSession").with_value("sessionId", session.id),
+                ));
+            }
             let result = self.resume_agent_session_body(
                 data_dir,
                 &session,
@@ -2429,6 +2472,7 @@ impl AgentSessionService<'_> {
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<AgentSessionRuntimeListResult, CommandError> {
+        let data_dir = data_dir.as_ref();
         let database = DatabaseConfig::new(data_dir)
             .open()
             .map_err(CommandError::from)?;
@@ -2448,20 +2492,9 @@ impl AgentSessionService<'_> {
             agent_registry,
         )?;
 
-        let response = AgentSessionService::new(
-            IssueRepository::new(&database.connection),
-            ProjectRepository::new(&database.connection),
-            AgentProfileRepository::new(&database.connection),
-            AgentSessionRepository::new(&database.connection),
-        )
-        .list_agent_sessions(project_id)?;
-        let pruned_runtime_session_ids = AgentSessionService::new(
-            IssueRepository::new(&database.connection),
-            ProjectRepository::new(&database.connection),
-            AgentProfileRepository::new(&database.connection),
-            AgentSessionRepository::new(&database.connection),
-        )
-        .runtime_session_ids_to_cleanup(project_id, &agent_registry.session_ids())?;
+        let response = service.list_agent_sessions_in_dir(Some(data_dir), project_id)?;
+        let pruned_runtime_session_ids =
+            service.runtime_session_ids_to_cleanup(project_id, &agent_registry.session_ids())?;
 
         Ok(AgentSessionRuntimeListResult {
             response,
@@ -2474,6 +2507,7 @@ impl AgentSessionService<'_> {
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<AgentSessionListResponse, CommandError> {
+        let data_dir = data_dir.as_ref();
         let database = DatabaseConfig::new(data_dir)
             .open()
             .map_err(CommandError::from)?;
@@ -2499,7 +2533,11 @@ impl AgentSessionService<'_> {
                 pty_sessions,
                 agent_registry,
             )?;
-            sessions.extend(service.list_agent_sessions(project.id)?.sessions);
+            sessions.extend(
+                service
+                    .list_agent_sessions_in_dir(Some(data_dir), project.id)?
+                    .sessions,
+            );
         }
 
         sessions.sort_by(|left, right| {

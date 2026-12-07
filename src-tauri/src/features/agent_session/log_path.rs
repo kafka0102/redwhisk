@@ -3,6 +3,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use crate::agent::pty_session_manager::read_terminal_snapshot;
+use crate::types::agent_session::AgentSessionStatus;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentStreamEventEnvelope};
 use crate::types::errors::CommandError;
 
@@ -27,7 +28,7 @@ const SESSION_ARCHIVE_LOG_DIR_NAME: &str = "archive";
 const SESSION_REPLAY_LOG_DIR_NAME: &str = "replay";
 const AGENT_ATTACHMENTS_DIR_NAME: &str = "agent-attachments";
 
-pub(crate) struct IssueSessionArchive {
+pub struct IssueSessionArchive {
     pub archive_path: String,
     pub runtime_path: String,
     pub latest_output: Option<String>,
@@ -122,9 +123,53 @@ pub(crate) fn build_issue_archive_log_path(
     Ok(path.to_string_lossy().to_string())
 }
 
+pub fn build_standalone_archive_log_path(
+    data_dir: &Path,
+    project_id: i64,
+    session_number: i64,
+) -> Result<String, CommandError> {
+    let logs_dir = archive_session_log_project_dir(data_dir, project_id)?;
+    let path = logs_dir.join(format!(
+        "archive-project-{project_id}-standalone-session-{session_number}.log"
+    ));
+    Ok(path.to_string_lossy().to_string())
+}
+
 pub(crate) fn is_archived_issue_log_path(data_dir: &Path, log_path: &str) -> bool {
     let archive_root = session_log_root_dir(data_dir).join(SESSION_ARCHIVE_LOG_DIR_NAME);
-    Path::new(log_path).starts_with(&archive_root)
+    let target = Path::new(log_path);
+    if target
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return false;
+    }
+    if let Ok(canonical_archive_root) = fs::canonicalize(&archive_root) {
+        if let Ok(canonical_target) = fs::canonicalize(target) {
+            return canonical_target.starts_with(&canonical_archive_root);
+        }
+        if let Some(canonical_parent) = target
+            .parent()
+            .and_then(|parent| fs::canonicalize(parent).ok())
+        {
+            return canonical_parent.starts_with(&canonical_archive_root);
+        }
+        if target.starts_with(&canonical_archive_root) {
+            return true;
+        }
+    }
+    target.starts_with(&archive_root)
+}
+
+pub(crate) fn is_completed_standalone_session(
+    data_dir: &Path,
+    status: AgentSessionStatus,
+    issue_id: Option<i64>,
+    log_path: &str,
+) -> bool {
+    issue_id.is_none()
+        && status == AgentSessionStatus::Closed
+        && is_archived_issue_log_path(data_dir, log_path)
 }
 
 pub(crate) fn build_issue_session_archive(
@@ -137,37 +182,58 @@ pub(crate) fn build_issue_session_archive(
     display_mode: &str,
     source: TuiSessionLogSource<'_>,
 ) -> Result<IssueSessionArchive, CommandError> {
-    if display_mode == "tui" {
-        return build_tui_issue_session_archive(
-            data_dir,
-            project_id,
-            issue_number,
-            session_number,
-            runtime_log_path,
-            source,
-        );
-    }
-
-    build_json_issue_session_archive(
-        data_dir,
+    let archive_path =
+        build_issue_archive_log_path(data_dir, project_id, issue_number, session_number)?;
+    build_session_archive_at(
+        archive_path,
         project_id,
-        issue_number,
-        session_number,
         session_id,
         runtime_log_path,
+        display_mode,
+        source,
     )
 }
 
-fn build_tui_issue_session_archive(
+pub fn build_standalone_session_archive(
     data_dir: &Path,
     project_id: i64,
-    issue_number: i64,
     session_number: i64,
+    session_id: i64,
+    runtime_log_path: &str,
+    display_mode: &str,
+    source: TuiSessionLogSource<'_>,
+) -> Result<IssueSessionArchive, CommandError> {
+    let archive_path = build_standalone_archive_log_path(data_dir, project_id, session_number)?;
+    build_session_archive_at(
+        archive_path,
+        project_id,
+        session_id,
+        runtime_log_path,
+        display_mode,
+        source,
+    )
+}
+
+fn build_session_archive_at(
+    archive_path: String,
+    project_id: i64,
+    session_id: i64,
+    runtime_log_path: &str,
+    display_mode: &str,
+    source: TuiSessionLogSource<'_>,
+) -> Result<IssueSessionArchive, CommandError> {
+    if display_mode == "tui" {
+        return build_tui_session_archive(archive_path, runtime_log_path, source);
+    }
+
+    build_json_session_archive(archive_path, project_id, session_id, runtime_log_path)
+}
+
+fn build_tui_session_archive(
+    archive_path: String,
     runtime_log_path: &str,
     source: TuiSessionLogSource<'_>,
 ) -> Result<IssueSessionArchive, CommandError> {
-    let archive_path =
-        build_issue_archive_log_path(data_dir, project_id, issue_number, session_number)?;
     // Codex / Grok / Claude / OpenCode / Antigravity 优先各自本机会话记录。都解析不到再回退终端提取。
     let body = match codex_session_archive_text(source)
         .or_else(|| grok_session_archive_text(source))
@@ -239,17 +305,13 @@ fn archive_text_looks_usable(text: &str) -> bool {
     true
 }
 
-fn build_json_issue_session_archive(
-    data_dir: &Path,
+fn build_json_session_archive(
+    archive_path: String,
     project_id: i64,
-    issue_number: i64,
-    session_number: i64,
     session_id: i64,
     runtime_log_path: &str,
 ) -> Result<IssueSessionArchive, CommandError> {
     let items = read_json_archive_items(runtime_log_path)?;
-    let archive_path =
-        build_issue_archive_log_path(data_dir, project_id, issue_number, session_number)?;
     let payload = items
         .iter()
         .enumerate()
@@ -390,3 +452,7 @@ mod user_mark_archive_tests;
 #[cfg(test)]
 #[path = "log_path_antigravity_archive_tests.rs"]
 mod antigravity_archive_tests;
+
+#[cfg(test)]
+#[path = "log_path_standalone_archive_tests.rs"]
+mod standalone_archive_tests;

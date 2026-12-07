@@ -92,15 +92,17 @@ mod workspace_remote_ops;
 mod worktree_setup;
 
 pub(crate) use codex_session_id_capture::resolve_codex_home;
-#[cfg(test)]
-pub(crate) use codex_tui_archive::TuiSessionLogSource;
+pub use codex_tui_archive::TuiSessionLogSource;
 pub(crate) use grok_tui_archive::TuiArchiveSource;
 #[cfg(test)]
 pub(crate) use log_path::build_issue_archive_log_path;
-pub use log_path::purge_legacy_replay_log_dir;
 pub(crate) use log_path::{
     build_issue_session_archive, is_archived_issue_log_path, remove_project_storage_dirs,
-    remove_session_attachments_dir, remove_session_log_file, IssueSessionArchive,
+    remove_session_attachments_dir, remove_session_log_file,
+};
+pub use log_path::{
+    build_standalone_archive_log_path, build_standalone_session_archive,
+    purge_legacy_replay_log_dir, IssueSessionArchive,
 };
 pub(crate) use service::agent_session_error_to_command_error;
 pub use service::AgentSessionService;
@@ -113,7 +115,13 @@ mod cross_project_list_tests;
 #[cfg(test)]
 mod issue_activity_tests;
 #[cfg(test)]
+mod original_session_list_fields_tests;
+#[cfg(test)]
+mod original_session_standalone_tests;
+#[cfg(test)]
 mod original_session_tests;
+#[cfg(test)]
+mod standalone_resume_tests;
 #[cfg(test)]
 mod timeline_cursor_tests;
 #[cfg(test)]
