@@ -21,15 +21,18 @@ use serde_json::{json, Value};
 
 use super::client::{
     local_image_user_input, text_user_input, CodexAppServerClient, InitializeParams,
-    PermissionDecision, SandboxPolicy, TurnInput, TurnStartParams,
+    PermissionDecision, SandboxPolicy, TurnInput,
 };
+use super::command_rpc::{map_codex_steer_error, send_message_with_skills, steer_turn_raw};
 use super::notification::{parse_notification, CodexNotification};
 use super::subagent_activity::{collab_launch_item, parse_subagent_activity, SubagentActivityKind};
 use super::thread_item::{extract_usage, map_thread_item};
 use super::transport::{CodexAppServerError, CodexTransport, RequestHandler};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::codex_model_catalog;
-use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
+use crate::agent::session_handle::{
+    AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
+};
 use crate::agent::session_token_usage::normalize_codex_token_usage;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{
@@ -42,6 +45,10 @@ use crate::types::agent_slash_command::AgentSlashCommand;
 const DELTA_FLUSH_INTERVAL: Duration = Duration::from_millis(80);
 const NO_INTERRUPTIBLE_TURN: &str = "没有可中断的 Turn";
 const NO_STEERABLE_TURN: &str = "没有可插入的 Turn";
+
+pub(super) fn no_steerable_turn_message() -> &'static str {
+    NO_STEERABLE_TURN
+}
 
 /// codex mode 预设（approvalPolicy + sandbox）。
 ///
@@ -130,10 +137,10 @@ pub struct CodexSessionConfig {
 /// 会话级共享状态（Arc + Mutex，供 notification handler 线程访问）。
 pub(super) struct SessionState {
     pub(super) thread_id: Option<String>,
-    current_turn_id: Option<String>,
-    current_mode: CodexMode,
-    model: Option<String>,
-    effort: Option<String>,
+    pub(super) current_turn_id: Option<String>,
+    pub(super) current_mode: CodexMode,
+    pub(super) model: Option<String>,
+    pub(super) effort: Option<String>,
     /// 增量累积的 assistant 文本。键按主智能体 / 子智能体分开，避免同名 item 拼到一起。
     agent_message_buffer: HashMap<DeltaBufferKey, String>,
     /// assistant 文本上次广播时间。
@@ -176,9 +183,11 @@ fn resolve_config_home(config_home: Option<&std::path::Path>) -> Option<std::pat
 ///
 /// 持有 client 与共享状态。`shutdown` 关闭底层传输。
 pub struct CodexSessionHandle {
-    client: CodexAppServerClient,
-    state: Arc<Mutex<SessionState>>,
-    config: CodexSessionConfig,
+    pub(super) client: CodexAppServerClient,
+    pub(super) state: Arc<Mutex<SessionState>>,
+    pub(super) config: CodexSessionConfig,
+    #[cfg(test)]
+    pub(super) emitted_events: Arc<Mutex<Vec<AgentStreamEvent>>>,
 }
 
 impl CodexSessionHandle {
@@ -269,70 +278,25 @@ impl CodexSessionHandle {
             client,
             state,
             config,
+            #[cfg(test)]
+            emitted_events: Arc::new(Mutex::new(Vec::new())),
         })
     }
 
-    /// 发送用户消息（发起一轮 turn）。
-    ///
-    /// `attachments` 非空时切换为 `TurnInput::Blocks`：图片走 `localImage`，
-    /// 其它种类走文本路径引用；为空时保持 `TurnInput::Text` 向后兼容。
     pub fn send_message(
         &self,
         text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), CodexAppServerError> {
-        let (thread_id, model, effort, mode) = {
-            let state = self
-                .state
-                .lock()
-                .map_err(|_| CodexAppServerError::Protocol("session 锁中毒".into()))?;
-            (
-                state.thread_id.clone(),
-                state.model.clone(),
-                state.effort.clone(),
-                state.current_mode,
-            )
-        };
-
-        let thread_id = thread_id
-            .ok_or_else(|| CodexAppServerError::Protocol("session 尚未拿到 threadId".into()))?;
-
-        let params = TurnStartParams {
-            thread_id,
-            input: build_turn_input(text, &attachments),
-            model,
-            effort,
-            approval_policy: mode.approval_policy().to_string(),
-            sandbox_policy: mode.sandbox_policy(),
-            cwd: Some(self.config.cwd.clone()),
-            developer_instructions: None,
-        };
-        self.client.turn_start(&params)?;
-        Ok(())
+        send_message_with_skills(self, text, attachments, &[])
     }
 
-    /// 把用户消息插入当前用户 Turn。
-    ///
-    /// 没有 thread 或当前用户 Turn 时返回「没有可插入的 Turn」，调用方改为新开一轮。
-    /// 不改 turn 来源，也不清空当前 Turn。
     pub fn steer_turn(
         &self,
         text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), CodexAppServerError> {
-        let (thread_id, turn_id) = {
-            let state = self
-                .state
-                .lock()
-                .map_err(|_| CodexAppServerError::Protocol("session 锁中毒".into()))?;
-            (state.thread_id.clone(), state.current_turn_id.clone())
-        };
-        let (thread_id, turn_id) = thread_id
-            .filter(|thread_id| !thread_id.is_empty())
-            .zip(turn_id.filter(|turn_id| !turn_id.is_empty()))
-            .ok_or_else(|| CodexAppServerError::Protocol(NO_STEERABLE_TURN.into()))?;
-        self.client
-            .turn_steer(&thread_id, &turn_id, &build_turn_input(text, &attachments))
+        steer_turn_raw(self, text, attachments, &[])
     }
 
     /// 中断当前用户 Turn。父 Turn 已经结束、但子线程还在跑时，改中断这些子线程。
@@ -633,7 +597,7 @@ fn to_codex_decision(decision: AgentPermissionDecision) -> PermissionDecision {
 /// - 附件为空：`TurnInput::Text(text)`，保持向后兼容。
 /// - 附件非空：`TurnInput::Blocks`，首个块为用户文本；图片附件编码为
 ///   `localImage`（模型可直接视觉理解），非图片附件仍用文本路径引用。
-fn build_turn_input(text: String, attachments: &[AgentMessageAttachment]) -> TurnInput {
+pub(super) fn build_turn_input(text: String, attachments: &[AgentMessageAttachment]) -> TurnInput {
     if attachments.is_empty() {
         return TurnInput::Text(text);
     }
@@ -664,22 +628,32 @@ impl AgentSessionHandle for CodexSessionHandle {
         CodexSessionHandle::send_message(self, text, attachments).map_err(AgentSessionError::from)
     }
 
+    fn send_message_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
+    ) -> Result<(), AgentSessionError> {
+        send_message_with_skills(self, text, attachments, &context.resolved_skills)
+            .map_err(AgentSessionError::from)
+    }
+
     fn steer_turn(
         &self,
         text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), AgentSessionError> {
-        CodexSessionHandle::steer_turn(self, text, attachments).map_err(|error| match error {
-            CodexAppServerError::Protocol(message) if message == NO_STEERABLE_TURN => {
-                AgentSessionError::NoSteerableTurn
-            }
-            CodexAppServerError::ServerError { message }
-                if steer_rejection_is_missing_turn(&message) =>
-            {
-                AgentSessionError::NoSteerableTurn
-            }
-            other => AgentSessionError::SteerRejected(other.to_string()),
-        })
+        CodexSessionHandle::steer_turn(self, text, attachments).map_err(map_codex_steer_error)
+    }
+
+    fn steer_turn_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
+    ) -> Result<(), AgentSessionError> {
+        steer_turn_raw(self, text, attachments, &context.resolved_skills)
+            .map_err(map_codex_steer_error)
     }
 
     fn cancel_turn(&self) -> Result<(), AgentSessionError> {
@@ -754,7 +728,7 @@ impl CodexMode {
 }
 
 /// Codex 明确说当前没有可插入的 Turn。方法不存在等其它拒绝不在此列。
-fn steer_rejection_is_missing_turn(message: &str) -> bool {
+pub(super) fn steer_rejection_is_missing_turn(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     if lower.contains("no active turn")
         || lower.contains("turn not found")
@@ -1679,7 +1653,7 @@ fn next_seq() -> u64 {
     0
 }
 
-fn now_ms() -> i64 {
+pub(super) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)

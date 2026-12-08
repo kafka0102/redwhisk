@@ -34,3 +34,7 @@ mod session_resume_tests;
 #[cfg(test)]
 #[path = "session_image_tests.rs"]
 mod session_image_tests;
+
+#[cfg(test)]
+#[path = "session_skill_prompt_tests.rs"]
+mod session_skill_prompt_tests;

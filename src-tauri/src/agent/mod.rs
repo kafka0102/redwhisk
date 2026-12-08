@@ -32,6 +32,7 @@ pub mod session_registry;
 pub mod session_title;
 pub(crate) mod session_title_persist;
 pub(crate) mod session_token_usage;
+pub mod skill_prompt;
 pub mod slash_commands;
 pub mod terminal_log_tail;
 #[cfg(test)]

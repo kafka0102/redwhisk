@@ -33,7 +33,10 @@ use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
 use crate::agent::provider_spawn::program_from_command_snapshot;
-use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
+use crate::agent::session_handle::{
+    AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
+};
+use crate::agent::skill_prompt::append_skill_instructions;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{
@@ -181,16 +184,17 @@ impl AntigravitySessionHandle {
 
     /// 发送纯文本消息（测试及便捷入口）。
     pub fn send_message(&self, text: String) -> Result<(), AntigravityStreamingError> {
-        self.send_prompt(text, Vec::new())
+        self.send_prompt_with_wire(text.clone(), text, Vec::new())
     }
 
-    fn send_prompt(
+    fn send_prompt_with_wire(
         &self,
-        text: String,
+        display_text: String,
+        wire_text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), AntigravityStreamingError> {
         let transport = self.current_transport()?;
-        let prompt = build_prompt_blocks(&text, &attachments, self.images_supported)?;
+        let prompt = build_prompt_blocks(&wire_text, &attachments, self.images_supported)?;
         let seq = TURN_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let local_turn_id = format!("antigravity-turn-{}-{seq}", now_ms());
         let (pending, started, prompt_gen) = {
@@ -221,7 +225,7 @@ impl AntigravitySessionHandle {
             timeline_event(
                 Some(local_turn_id.clone()),
                 AgentTimelineItem::UserMessage {
-                    text,
+                    text: display_text,
                     message_id: Some(format!("user-{local_turn_id}")),
                 },
             ),
@@ -320,7 +324,18 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), AgentSessionError> {
-        self.send_prompt(text, attachments)
+        self.send_prompt_with_wire(text.clone(), text, attachments)
+            .map_err(AgentSessionError::from)
+    }
+
+    fn send_message_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
+    ) -> Result<(), AgentSessionError> {
+        let wire_text = append_skill_instructions(&text, &context.resolved_skills);
+        self.send_prompt_with_wire(text, wire_text, attachments)
             .map_err(AgentSessionError::from)
     }
 
@@ -328,6 +343,15 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         &self,
         text: String,
         attachments: Vec<AgentMessageAttachment>,
+    ) -> Result<(), AgentSessionError> {
+        self.steer_turn_with_context(text, attachments, AgentMessageDispatchContext::default())
+    }
+
+    fn steer_turn_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
     ) -> Result<(), AgentSessionError> {
         let active = self
             .state
@@ -341,12 +365,14 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         let transport = self
             .current_transport()
             .map_err(|error| AgentSessionError::SteerRejected(error.to_string()))?;
+        let wire_text = append_skill_instructions(&text, &context.resolved_skills);
         steer_active_turn_runtime(
             &self.state,
             &self.config,
             &transport,
             &self.watcher,
             text,
+            wire_text,
             attachments,
             self.images_supported,
         )

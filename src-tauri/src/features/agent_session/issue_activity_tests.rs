@@ -16,6 +16,7 @@ use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::agent::test_support::pty_test_lock;
+use crate::agent_skill::index::AgentSkillIndex;
 use crate::db::agent_profile_repository::AgentProfileRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
@@ -96,7 +97,7 @@ impl AgentSessionHandle for FakeHandle {
     }
 }
 
-fn create_git_repo(repo_dir: &Path) {
+pub(super) fn create_git_repo(repo_dir: &Path) {
     fs::create_dir_all(repo_dir).expect("create repo");
     let run = |args: &[&str]| {
         let out = Command::new("git")
@@ -115,14 +116,14 @@ fn create_git_repo(repo_dir: &Path) {
     run(&["commit", "-m", "initial"]);
 }
 
-fn write_sleep_script(path: &Path) {
+pub(super) fn write_sleep_script(path: &Path) {
     fs::write(path, "#!/bin/sh\nsleep 5\n").expect("write script");
     let mut perms = fs::metadata(path).expect("meta").permissions();
     perms.set_mode(0o755);
     fs::set_permissions(path, perms).expect("chmod");
 }
 
-fn open_db(data_dir: &Path) -> crate::db::connection::Database {
+pub(super) fn open_db(data_dir: &Path) -> crate::db::connection::Database {
     let database = DatabaseConfig::new(data_dir).open().expect("open db");
     MigrationRunner::default()
         .run(&database.connection)
@@ -130,7 +131,7 @@ fn open_db(data_dir: &Path) -> crate::db::connection::Database {
     database
 }
 
-fn service(connection: &Connection) -> AgentSessionService<'_> {
+pub(super) fn service(connection: &Connection) -> AgentSessionService<'_> {
     AgentSessionService::new(
         IssueRepository::new(connection),
         ProjectRepository::new(connection),
@@ -139,7 +140,7 @@ fn service(connection: &Connection) -> AgentSessionService<'_> {
     )
 }
 
-fn seed_two_projects(conn: &Connection, repo_a: &Path, repo_b: &Path, script: &Path) {
+pub(super) fn seed_two_projects(conn: &Connection, repo_a: &Path, repo_b: &Path, script: &Path) {
     conn.execute(
         "INSERT INTO projects (id, name, repo_path, created_at, last_opened_at)
          VALUES (1, 'Alpha', ?1, 2000, 1), (2, 'Beta', ?2, 1000, 1)",
@@ -287,6 +288,7 @@ fn agent_session_issue_activity_touches_issue_operations_and_ignores_standalone(
         &pty,
     )
     .expect("resume standalone");
+    let empty_skills = AgentSkillIndex::default();
     let (_, standalone_send_has_issue) = svc
         .send_agent_message(
             SendAgentMessageInput {
@@ -296,6 +298,7 @@ fn agent_session_issue_activity_touches_issue_operations_and_ignores_standalone(
                 attachments: Vec::new(),
             },
             &registry,
+            &empty_skills,
         )
         .expect("send standalone");
     assert!(!standalone_send_has_issue);
@@ -308,6 +311,7 @@ fn agent_session_issue_activity_touches_issue_operations_and_ignores_standalone(
                 attachments: Vec::new(),
             },
             &registry,
+            &empty_skills,
         )
         .expect("steer standalone");
     assert!(!standalone_steer_has_issue);
@@ -400,6 +404,7 @@ fn agent_session_issue_activity_touches_issue_operations_and_ignores_standalone(
                 attachments: Vec::new(),
             },
             &registry,
+            &empty_skills,
         )
         .expect("send issue p2");
     assert!(send_p2_has_issue);
@@ -414,6 +419,7 @@ fn agent_session_issue_activity_touches_issue_operations_and_ignores_standalone(
                 attachments: Vec::new(),
             },
             &registry,
+            &empty_skills,
         )
         .expect("steer issue p1");
     assert!(steer_p1_has_issue);

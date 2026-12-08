@@ -121,6 +121,8 @@ pub(crate) use session_log_lookup::{
 #[cfg(test)]
 mod cross_project_list_tests;
 #[cfg(test)]
+mod issue_activity_skill_tests;
+#[cfg(test)]
 mod issue_activity_tests;
 #[cfg(test)]
 mod original_session_list_fields_tests;

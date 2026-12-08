@@ -19,6 +19,7 @@
 pub mod event_mapper;
 pub mod message;
 pub mod session;
+pub mod skill_dispatch;
 pub mod slash_commands;
 pub mod transport;
 pub mod user_input;

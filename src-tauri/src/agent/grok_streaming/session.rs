@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
-use crate::agent::grok_streaming::argv::{append_attachment_paths, build_grok_agent_args};
+use crate::agent::grok_streaming::argv::build_grok_agent_args;
 use crate::agent::grok_streaming::event_mapper::GrokStreamMapper;
 use crate::agent::grok_streaming::models::{
     attach_early_commands_collector, backfill_early_commands, emit_model_changed,
@@ -24,13 +24,16 @@ use crate::agent::grok_streaming::models::{
 };
 use crate::agent::grok_streaming::permission::{self, PermissionLedger};
 use crate::agent::grok_streaming::steer::{
-    emit, emit_all, now_ms, steer_active_turn, timeline_event,
+    emit, emit_all, send_prompt_with_wire, steer_active_turn_with_wire,
 };
 use crate::agent::grok_streaming::transport::{
     GrokStreamingError, GrokStreamingTransport, CLIENT_INITIATED_CLOSE_REASON,
 };
 use crate::agent::provider_spawn::program_from_command_snapshot;
-use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
+use crate::agent::session_handle::{
+    AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
+};
+use crate::agent::skill_prompt::append_skill_instructions;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{
@@ -148,64 +151,12 @@ impl GrokSessionHandle {
     }
 
     /// 发送用户消息（发起一轮 `session/prompt`）。
-    ///
-    /// `session/prompt` 会一直阻塞到整轮结束，因此写入后台线程；本方法只保证
-    /// prompt 已入队并立即返回。
     pub fn send_message(
         &self,
         text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), GrokStreamingError> {
-        let transport = self.current_transport()?;
-        let session_id = self
-            .state
-            .lock()
-            .map_err(|_| GrokStreamingError::Protocol("session 锁中毒".into()))?
-            .session_id
-            .clone()
-            .ok_or_else(|| GrokStreamingError::Protocol("grok 会话缺少 sessionId".into()))?;
-
-        let prompt = append_attachment_paths(&text, &attachments);
-        let local_turn_id = format!("grok-turn-{}", now_ms());
-        {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| GrokStreamingError::Protocol("session 锁中毒".into()))?;
-            state.mapper.begin_turn(local_turn_id.clone());
-        }
-        emit(
-            &self.config,
-            timeline_event(
-                Some(local_turn_id.clone()),
-                AgentTimelineItem::UserMessage {
-                    text,
-                    message_id: Some(format!("user-{local_turn_id}")),
-                },
-            ),
-        );
-
-        let state = Arc::clone(&self.state);
-        let config = self.config.clone();
-        let params = json!({
-            "sessionId": session_id,
-            "prompt": [{ "type": "text", "text": prompt }],
-        });
-        std::thread::spawn(move || {
-            let result = transport.request(SESSION_PROMPT_METHOD, params);
-            let events = state
-                .lock()
-                .map(|mut guard| match result {
-                    Ok(value) => guard.mapper.on_prompt_result(&value),
-                    Err(error) => {
-                        let message = prompt_failure_message(&error, &transport);
-                        guard.mapper.on_prompt_error(message)
-                    }
-                })
-                .unwrap_or_default();
-            emit_all(&config, events);
-        });
-        Ok(())
+        send_prompt_with_wire(self, text.clone(), text, attachments)
     }
 
     /// 中断当前 Turn：向服务端发 `session/cancel` 通知并广播 `TurnCanceled`。
@@ -276,12 +227,32 @@ impl AgentSessionHandle for GrokSessionHandle {
         GrokSessionHandle::send_message(self, text, attachments).map_err(AgentSessionError::from)
     }
 
+    fn send_message_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
+    ) -> Result<(), AgentSessionError> {
+        let wire_text = append_skill_instructions(&text, &context.resolved_skills);
+        send_prompt_with_wire(self, text, wire_text, attachments).map_err(AgentSessionError::from)
+    }
+
     fn steer_turn(
         &self,
         text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), AgentSessionError> {
-        steer_active_turn(self, text, attachments)
+        steer_active_turn_with_wire(self, text.clone(), text, attachments)
+    }
+
+    fn steer_turn_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
+    ) -> Result<(), AgentSessionError> {
+        let wire_text = append_skill_instructions(&text, &context.resolved_skills);
+        steer_active_turn_with_wire(self, text, wire_text, attachments)
     }
 
     fn cancel_turn(&self) -> Result<(), AgentSessionError> {
@@ -435,7 +406,7 @@ fn format_unexpected_exit_error(reason: &str, stderr_tail: &str) -> String {
 
 /// 轮次请求失败时的诊断信息：通道 / 进程异常（`Closed`）附上 stderr 尾巴，
 /// 便于区分协议错误与进程崩溃；其余错误保持原样。
-fn prompt_failure_message(
+pub(super) fn prompt_failure_message(
     error: &GrokStreamingError,
     transport: &GrokStreamingTransport,
 ) -> String {
@@ -484,3 +455,7 @@ mod steer_tests;
 #[cfg(test)]
 #[path = "session_steer_cancel_race_tests.rs"]
 mod steer_cancel_race_tests;
+
+#[cfg(test)]
+#[path = "session_skill_prompt_tests.rs"]
+mod skill_prompt_tests;

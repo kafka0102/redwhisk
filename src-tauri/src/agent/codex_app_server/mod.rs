@@ -14,6 +14,7 @@
 
 pub mod client;
 mod collab_item;
+pub mod command_rpc;
 pub mod notification;
 pub mod session;
 mod subagent_activity;
