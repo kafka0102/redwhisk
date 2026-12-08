@@ -1208,7 +1208,7 @@
     "createSessionLoadingAgents": "正在加载智能体配置...",
     "createSessionStatusLabel": "新建会话状态",
     "editSessionTitle": "编辑会话标题",
-    "sidePanelSessionTab": "Session",
+    "sidePanelSessionTab": "会话",
     "deleteSessionWorktreeCheckbox": "同时删除关联 Worktree 及工作分支",
     "draftViewAriaLabel": "新建会话草稿",
     "draftEmptyHint": "在下方输入指令开始新会话",

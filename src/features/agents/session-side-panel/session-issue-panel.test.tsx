@@ -303,7 +303,7 @@ describe("SessionIssuePanel & SessionSidePanel 独立 Session (issueId === null)
     expect(runParameterValue("模型")).toBe("gpt-5.5");
   });
 
-  it("renders Session as first tab in SessionSidePanel for standalone session (linkedIssue === null)", () => {
+  it("renders 会话 as first tab in SessionSidePanel for standalone session (linkedIssue === null)", () => {
     render(
       <I18nProvider fixedLocale="zh">
         <SessionSidePanel
@@ -340,7 +340,7 @@ describe("SessionIssuePanel & SessionSidePanel 独立 Session (issueId === null)
 
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((tab) => tab.textContent)).toEqual([
-      "Session",
+      "会话",
       "变更",
       "文件",
     ]);

@@ -585,7 +585,7 @@ describe("SessionSidePanel controlled expansion state", () => {
     expect(screen.getByText("app.ts")).toBeInTheDocument();
 
     // 切到 session 再切到 files，session 7 的文件树目录 src 保持展开
-    fireEvent.click(screen.getByRole("tab", { name: "Session" }));
+    fireEvent.click(screen.getByRole("tab", { name: "会话" }));
     fireEvent.click(screen.getByRole("tab", { name: "文件" }));
     expect(screen.getByText("main.ts")).toBeInTheDocument();
 
