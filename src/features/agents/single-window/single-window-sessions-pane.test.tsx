@@ -900,6 +900,114 @@ describe("SingleWindowSessionsPane", () => {
     );
   });
 
+  it("已访问 5 条 running 会话后切到 review 状态的 stopped 会话，当前会话面板保持挂载可见且不空白", async () => {
+    const user = userEvent.setup();
+    const sessions: AgentSessionListItem[] = [
+      makeAgentSession({
+        sessionId: 201,
+        projectId: 10,
+        projectName: "P10",
+        status: "running",
+        issueStatus: "running",
+        title: "Running #1",
+      }),
+      makeAgentSession({
+        sessionId: 202,
+        projectId: 20,
+        projectName: "P20",
+        status: "running",
+        issueStatus: "running",
+        title: "Running #2",
+      }),
+      makeAgentSession({
+        sessionId: 203,
+        projectId: 30,
+        projectName: "P30",
+        status: "running",
+        issueStatus: "running",
+        title: "Running #3",
+      }),
+      makeAgentSession({
+        sessionId: 204,
+        projectId: 40,
+        projectName: "P40",
+        status: "running",
+        issueStatus: "running",
+        title: "Running #4",
+      }),
+      makeAgentSession({
+        sessionId: 205,
+        projectId: 50,
+        projectName: "P50",
+        status: "running",
+        issueStatus: "running",
+        title: "Running #5",
+      }),
+      makeAgentSession({
+        sessionId: 206,
+        projectId: 29,
+        projectName: "rumengling",
+        status: "stopped",
+        issueStatus: "review",
+        title: "Review Stopped #6",
+      }),
+      makeAgentSession({
+        sessionId: 207,
+        projectId: 60,
+        projectName: "P60",
+        status: "closed",
+        issueStatus: "completed",
+        title: "Completed Closed #7",
+      }),
+    ];
+
+    render(
+      <ControlledPaneHarness
+        initialSessions={sessions}
+        initialSelectedSessionId={201}
+        refreshSessions={vi.fn().mockResolvedValue(sessions)}
+      />,
+    );
+
+    for (const nextId of [202, 203, 204, 205]) {
+      await user.click(
+        screen.getByRole("button", { name: `switch-to-${nextId}` }),
+      );
+    }
+
+    await user.click(screen.getByRole("button", { name: "switch-to-206" }));
+
+    expect(screen.getByTestId("mock-workspace-pane-206")).toBeInTheDocument();
+    expect(screen.getByTestId("mock-workspace-pane-206")).toHaveAttribute(
+      "data-current",
+      "true",
+    );
+    for (const runningId of [201, 202, 203, 204, 205]) {
+      expect(
+        screen.getByTestId(`mock-workspace-pane-${runningId}`),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId(`mock-workspace-pane-${runningId}`),
+      ).toHaveAttribute("data-current", "false");
+    }
+
+    // 切到下一条非 running 会话 207：前一条非 running 会话 206 被淘汰，207 正常挂载可见。
+    await user.click(screen.getByRole("button", { name: "switch-to-207" }));
+    expect(
+      screen.queryByTestId("mock-workspace-pane-206"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("mock-workspace-pane-207")).toBeInTheDocument();
+    expect(screen.getByTestId("mock-workspace-pane-207")).toHaveAttribute(
+      "data-current",
+      "true",
+    );
+    for (const runningId of [201, 202, 203, 204, 205]) {
+      expect(
+        screen.getByTestId(`mock-workspace-pane-${runningId}`),
+      ).toBeInTheDocument();
+    }
+  });
+
   it("isActivityVisible 默认 true 激活工作区与侧栏轮询，传入 false 时失活且停止拉取侧栏变更", async () => {
     const user = userEvent.setup();
     const sessionA = makeAgentSession({

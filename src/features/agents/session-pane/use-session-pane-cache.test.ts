@@ -209,4 +209,54 @@ describe("useSessionPaneCache", () => {
     expect(result.current.cachedSessionIds).toEqual([301, 303, 304]);
     expect(result.current.cachedSessionIds).not.toContain(302);
   });
+
+  it("缓存已满且全为 open 时切到非 open 会话，不得淘汰当前选中的 session", () => {
+    const openSessions = new Set<number>([301, 302, 303]);
+    const isOpenSession = (id: number) => openSessions.has(id);
+
+    const { result, rerender } = renderHook(
+      (currentSessionId: number | null) =>
+        useSessionPaneCache({
+          currentSessionId,
+          maxCached: 3,
+          isOpenSession,
+        }),
+      { initialProps: 301 },
+    );
+
+    rerender(302);
+    rerender(303);
+    expect(result.current.cachedSessionIds).toEqual([301, 302, 303]);
+
+    // 切到 review 状态的 stopped/closed 会话 304：所有前序会话均是 open，不能踢出刚选中的 304。
+    rerender(304);
+    expect(result.current.cachedSessionIds).toEqual([301, 302, 303, 304]);
+  });
+
+  it("缓存已满且全为 open 时连续切换非 open 会话，仅淘汰上一条非 open 会话并在切回 open 时回落上限", () => {
+    const openSessions = new Set<number>([301, 302, 303]);
+    const isOpenSession = (id: number) => openSessions.has(id);
+
+    const { result, rerender } = renderHook(
+      (currentSessionId: number | null) =>
+        useSessionPaneCache({
+          currentSessionId,
+          maxCached: 3,
+          isOpenSession,
+        }),
+      { initialProps: 301 },
+    );
+
+    rerender(302);
+    rerender(303);
+    rerender(304);
+    rerender(305);
+
+    // 旧非 open 会话 304 被淘汰，当前 305 保留，全部 open 会话 301/302/303 保留。
+    expect(result.current.cachedSessionIds).toEqual([301, 302, 303, 305]);
+
+    // 切回 open 会话 301：非 open 的 305 被淘汰，缓存回落至 maxCached = 3。
+    rerender(301);
+    expect(result.current.cachedSessionIds).toEqual([302, 303, 301]);
+  });
 });

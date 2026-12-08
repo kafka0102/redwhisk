@@ -59,12 +59,13 @@ export function useSessionPaneCache({
       const filtered = current.filter((id) => id !== currentSessionId);
       const next = [...filtered, currentSessionId];
 
-      // 超上限时淘汰头部最久未访问的 closed session；
-      // open session 即使在最头部也跳过，保证其 handle 不被 drop。
-      // 若全部为 open（运行中 session 数超过上限），不做强制淘汰——open
-      // session 的常驻优先级高于内存上限控制。
+      // 超上限时淘汰头部最久未访问的非当前 closed session；
+      // open session 与当前选中的 currentSessionId 均不得淘汰，避免缓存被 >= maxCached
+      // 条 open session 占满后切到 stopped/closed 会话时把刚选中的会话踢出导致页面空白。
       while (next.length > maxCached) {
-        const evictIndex = next.findIndex((id) => !isOpenSession(id));
+        const evictIndex = next.findIndex(
+          (id) => id !== currentSessionId && !isOpenSession(id),
+        );
         if (evictIndex === -1) {
           break;
         }
