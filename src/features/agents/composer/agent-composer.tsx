@@ -22,27 +22,12 @@ import {
 } from "./agent-model-picker-types";
 import { ComposerAttachments } from "./composer-attachments";
 import { ComposerControls } from "./composer-controls";
+import { ComposerTriggerMenu } from "./composer-trigger-menu";
 import type { AgentComposerProps } from "./composer-types";
+import { useComposerTriggerMenu } from "./use-composer-trigger-menu";
 
 /** textarea 最大高度（px），超过后内部滚动而非无限撑高。 */
 const TEXTAREA_MAX_HEIGHT_PX = 160;
-
-/**
- * 判断 keydown 是否属于 IME 处理中的按键。
- * 与终端 IME guard 一致：isComposing / keyCode 229 / Process / Unidentified。
- */
-function isImeKeyboardEvent(event: {
-  isComposing?: boolean;
-  keyCode?: number;
-  key?: string;
-}): boolean {
-  return (
-    event.isComposing === true ||
-    event.keyCode === 229 ||
-    event.key === "Process" ||
-    event.key === "Unidentified"
-  );
-}
 
 export function AgentComposer({
   projectId,
@@ -64,6 +49,7 @@ export function AgentComposer({
   agentProfiles,
   onRefreshModels,
   allowCustomModelInput = true,
+  workspacePath = null,
 }: AgentComposerProps) {
   const { messages, t } = useI18n();
   const {
@@ -191,6 +177,19 @@ export function AgentComposer({
     onMessageSent,
   });
 
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const triggerMenu = useComposerTriggerMenu({
+    textareaRef,
+    value: text,
+    onChangeValue: setText,
+    disabled: isReadOnly,
+    agentType,
+    projectId,
+    sessionId,
+    agentProfileId,
+    workspacePath,
+  });
+
   // Think 选项取当前模型的 supportedReasoningEfforts，空则回退常见取值。
   const thinkOptions = useMemo(() => {
     const currentModel = models.find(
@@ -215,6 +214,7 @@ export function AgentComposer({
         event.preventDefault();
       }}
     >
+      <ComposerTriggerMenu {...triggerMenu.menuProps} />
       {queuedFollowUp ? (
         <div className="agents-composer__queued" role="status">
           <span className="agents-composer__chip agents-composer__chip--queued">
@@ -240,16 +240,30 @@ export function AgentComposer({
         onRemove={handleRemoveAttachment}
       />
       <Textarea
+        ref={textareaRef}
         className="agents-composer__textarea"
         aria-label={messages.agentsFeature.messageInput}
         placeholder={messages.agentsFeature.messagePlaceholder}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) =>
+          triggerMenu.handleTextareaChange(
+            event.target.value,
+            event.target.selectionStart,
+          )
+        }
+        onClick={triggerMenu.syncCursorFromTextarea}
+        onKeyUp={triggerMenu.syncCursorFromTextarea}
+        onSelect={triggerMenu.syncCursorFromTextarea}
+        onCompositionStart={triggerMenu.handleCompositionStart}
+        onCompositionEnd={triggerMenu.handleCompositionEnd}
         onKeyDown={(event) => {
+          if (triggerMenu.handleTextareaKeyDown(event)) {
+            return;
+          }
           // IME 合成 / 选词确认：交由输入法处理，不触发提交。
           // 仅查 isComposing 不够——部分 WebKit（含 Tauri WKWebView）在确认候选时
           // isComposing=false，但 keyCode 仍为 229（或 key 为 Process / Unidentified）。
-          if (isImeKeyboardEvent(event.nativeEvent)) {
+          if (triggerMenu.isImeEvent(event.nativeEvent)) {
             return;
           }
           // Enter 提交；Shift+Enter 保持换行。

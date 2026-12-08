@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AgentSkillListResponse,
@@ -483,5 +484,21 @@ describe("useAgentSkills", () => {
       slowRefresh.resolve({ changedCount: 0 });
       await slowP;
     });
+  });
+
+  it("supports server-side renderToStaticMarkup via getServerSnapshot", () => {
+    function SsrProbe({ enabled }: { enabled: boolean }) {
+      const state = useAgentSkills({
+        agentType: "codex",
+        projectId: 99,
+        enabled,
+      });
+      return <span>{state.skills.length}</span>;
+    }
+
+    expect(renderToStaticMarkup(<SsrProbe enabled />)).toBe("<span>0</span>");
+    expect(renderToStaticMarkup(<SsrProbe enabled={false} />)).toBe(
+      "<span>0</span>",
+    );
   });
 });

@@ -79,4 +79,6 @@ export interface AgentComposerProps {
   onRefreshModels?: () => void | Promise<void>;
   /** 可选：是否允许在模型选择器中输入自定义模型 ID（默认 true）。 */
   allowCustomModelInput?: boolean;
+  /** 可选：当前会话工作区绝对路径（用于隔离 worktree Skill 缓存与命令发现）。 */
+  workspacePath?: string | null;
 }

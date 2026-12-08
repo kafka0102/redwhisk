@@ -249,8 +249,11 @@ export function useAgentSkills({
     };
   }, []);
 
-  const cachedEntry = useSyncExternalStore(subscribeStore, () =>
-    enabled ? skillCache.get(cacheKey) : undefined,
+  const getSnapshot = () => (enabled ? skillCache.get(cacheKey) : undefined);
+  const cachedEntry = useSyncExternalStore(
+    subscribeStore,
+    getSnapshot,
+    getSnapshot,
   );
 
   useEffect(() => {
