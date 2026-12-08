@@ -116,10 +116,15 @@ describe("locale resources", () => {
     expect(zhFlat[key].trim().length).toBeGreaterThan(0);
   });
 
-  it("zh uses unified terminology 智能体 / 会话 / 任务", () => {
+  it("zh uses unified terminology 智能体 / 会话 / 任务 (except subagentTab='子代理')", () => {
     expect(zhText).toContain("智能体");
     expect(zhText).toContain("会话");
     expect(zhText).toContain("任务");
-    expect(zhText).not.toMatch(/代理/);
+    expect(zhFlat["agentsFeature.subagentTab"]).toBe("子代理");
+    expect(enFlat["agentsFeature.subagentTab"]).toBe("Subagent");
+    const keysWithProxyTerm = Object.entries(zhFlat)
+      .filter(([, value]) => /代理/.test(value))
+      .map(([key]) => key);
+    expect(keysWithProxyTerm).toEqual(["agentsFeature.subagentTab"]);
   });
 });

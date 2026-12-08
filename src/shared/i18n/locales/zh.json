@@ -920,7 +920,7 @@
     "turnInterrupted": "本轮可能未正常完成（异常中断）。可重新发送消息继续。",
     "turnInterruptedWithReason": "本轮可能未正常完成（异常中断，stop_reason：{{stopReason}}）。可重新发送消息继续。",
     "subagentInterrupted": "后台子智能体被中断，工作流可能已暂停。可重新发送消息继续。",
-    "subagentTab": "Subagent",
+    "subagentTab": "子代理",
     "subagentGroupHeader": "Subagent（运行中 {{running}} / {{total}}）",
     "subagentStatusRunning": "运行中",
     "subagentStatusWaiting": "等待中",

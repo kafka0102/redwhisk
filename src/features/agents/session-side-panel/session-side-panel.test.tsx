@@ -65,6 +65,7 @@ function makeSubagentItem(
 
 function renderSidePanel(
   overrides: Partial<Parameters<typeof SessionSidePanel>[0]> = {},
+  locale: "zh" | "en" = "zh",
 ) {
   const session = makeAgentSession({
     sessionId: 7,
@@ -76,7 +77,7 @@ function renderSidePanel(
   });
 
   return render(
-    <I18nProvider initialLocale="zh">
+    <I18nProvider initialLocale={locale}>
       <SessionSidePanel
         activeTab="issue"
         baseBranch={null}
@@ -117,7 +118,7 @@ describe("SessionSidePanel Subagent Tab", () => {
   it("omits Subagent tab completely when subagents is omitted or empty and falls back activeTab='subagent' to issue panel", async () => {
     const { rerender } = renderSidePanel();
 
-    expect(screen.queryByRole("tab", { name: /Subagent/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /子代理/ })).toBeNull();
     expect(screen.getByRole("tab", { name: "Issue" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -160,7 +161,7 @@ describe("SessionSidePanel Subagent Tab", () => {
       </I18nProvider>,
     );
 
-    expect(screen.queryByRole("tab", { name: /Subagent/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /子代理/ })).toBeNull();
     expect(screen.getByRole("tab", { name: "Issue" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -168,7 +169,7 @@ describe("SessionSidePanel Subagent Tab", () => {
     expect(await screen.findByText("Test Issue")).toBeInTheDocument();
   });
 
-  it("renders 'Subagent' tab with running count badge when running items exist and hides badge when all ended", () => {
+  it("renders '子代理' tab with running count badge in zh locale when running items exist and hides badge when all ended", () => {
     const onActiveTabChange = vi.fn();
     const { rerender } = renderSidePanel({
       subagents: [
@@ -194,9 +195,9 @@ describe("SessionSidePanel Subagent Tab", () => {
       onActiveTabChange,
     });
 
-    const subagentTab = screen.getByRole("tab", { name: /^Subagent/ });
-    expect(subagentTab).toHaveTextContent("Subagent2");
-    expect(within(subagentTab).getByText("Subagent")).toBeInTheDocument();
+    const subagentTab = screen.getByRole("tab", { name: /^子代理/ });
+    expect(subagentTab).toHaveTextContent("子代理2");
+    expect(within(subagentTab).getByText("子代理")).toBeInTheDocument();
     expect(within(subagentTab).getByText("2")).toBeInTheDocument();
 
     fireEvent.click(subagentTab);
@@ -241,9 +242,71 @@ describe("SessionSidePanel Subagent Tab", () => {
       </I18nProvider>,
     );
 
-    const updatedTab = screen.getByRole("tab", { name: "Subagent" });
+    const updatedTab = screen.getByRole("tab", { name: "子代理" });
     expect(updatedTab).toHaveAttribute("aria-selected", "true");
-    expect(updatedTab.textContent).toBe("Subagent");
+    expect(updatedTab.textContent).toBe("子代理");
+  });
+
+  it("renders 'Subagent' tab in en locale", () => {
+    const { rerender } = renderSidePanel(
+      {
+        subagents: [
+          makeSubagentItem({
+            subagentId: "s-1",
+            title: "Explorer",
+            status: "running",
+            isRunning: true,
+          }),
+        ],
+      },
+      "en",
+    );
+
+    const runningTab = screen.getByRole("tab", { name: /^Subagent/ });
+    expect(within(runningTab).getByText("Subagent")).toBeInTheDocument();
+    expect(within(runningTab).getByText("1")).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider initialLocale="en">
+        <SessionSidePanel
+          activeTab="subagent"
+          baseBranch={null}
+          changes={[]}
+          changesErrorMessage={null}
+          commitHistory={[]}
+          commitHistoryErrorMessage={null}
+          fileTree={[]}
+          fileTreeErrorMessage={null}
+          isChangesLoading={false}
+          isCommitFromWorktree={false}
+          isCommitHistoryLoading={false}
+          isCommittedChangesExpanded={false}
+          isFileTreeLoading={false}
+          isUncommittedChangesExpanded={true}
+          linkedIssue={null}
+          projectId={1}
+          session={makeAgentSession({ sessionId: 7 })}
+          subagents={[
+            makeSubagentItem({
+              subagentId: "s-2",
+              title: "Runner",
+              status: "completed",
+              isRunning: false,
+            }),
+          ]}
+          onActiveTabChange={vi.fn()}
+          onOpenChangedFile={vi.fn()}
+          onOpenCommittedChangedFile={vi.fn()}
+          onOpenFile={vi.fn()}
+          onOpenIssue={vi.fn()}
+          onToggleCommittedChangesExpanded={vi.fn()}
+          onToggleUncommittedChangesExpanded={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const endedTab = screen.getByRole("tab", { name: "Subagent" });
+    expect(endedTab.textContent).toBe("Subagent");
   });
 
   it("renders SessionSubagentPanel when activeTab='subagent' and forwards onOpenSubagentTab and activeSubagentId", () => {
