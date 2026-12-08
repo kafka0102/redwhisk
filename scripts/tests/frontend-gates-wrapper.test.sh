@@ -25,6 +25,9 @@ chmod +x "${sample}/scripts/check-frontend-file-size.sh"
 cat >"${sample}/scripts/check-changed-branch-coverage.sh" <<'SH'
 #!/usr/bin/env bash
 printf 'check-changed-branch-coverage %s\n' "$*" >>"${GATES_CALLS}"
+if [[ "${FAKE_COVERAGE_FAIL:-0}" == "1" ]]; then
+  exit 1
+fi
 SH
 chmod +x "${sample}/scripts/check-changed-branch-coverage.sh"
 
@@ -87,7 +90,7 @@ if grep -Fq -- 'pnpm build' "${calls_file}"; then
   fail "--static-only 不应执行 pnpm build"
 fi
 
-echo "==> 默认模式在 pnpm test 后调用 check-changed-branch-coverage --allow-unmatched"
+echo "==> 默认模式先前置执行 check-changed-branch-coverage --allow-unmatched，再调用 pnpm test"
 : >"${calls_file}"
 output="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
@@ -95,7 +98,25 @@ output="$(
 )" || fail "默认模式应通过：${output}"
 grep -Fq -- 'pnpm test' "${calls_file}" || fail "默认模式应执行 pnpm test"
 grep -Fq -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" ||
-  fail "默认模式应在 pnpm test 后调用 check-changed-branch-coverage --allow-unmatched"
+  fail "默认模式应调用 check-changed-branch-coverage --allow-unmatched"
+cov_line="$(grep -Fn -m1 -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" | cut -d: -f1)"
+test_line="$(grep -Fn -m1 -- 'pnpm test' "${calls_file}" | cut -d: -f1)"
+(( cov_line < test_line )) ||
+  fail "分支覆盖率校验应前置在 pnpm test 之前（cov_line=${cov_line}, test_line=${test_line}）"
+
+echo "==> 前置分支覆盖率校验失败时立即退出，不执行耗时的全量 pnpm test"
+: >"${calls_file}"
+if output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_COVERAGE_FAIL=1 \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)"; then
+  fail "分支覆盖率校验失败时应退出非 0"
+fi
+grep -Fq -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" ||
+  fail "失败用例应已执行 check-changed-branch-coverage"
+if grep -Fq -- 'pnpm test' "${calls_file}"; then
+  fail "前置覆盖率校验失败后不应继续执行全量 pnpm test"
+fi
 
 echo "==> --from HEAD 模式将 --from 透传给覆盖率自检"
 : >"${calls_file}"

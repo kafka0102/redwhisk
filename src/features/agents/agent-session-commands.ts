@@ -1,7 +1,21 @@
 import { invokeCommand } from "../../shared/commands/command-client";
+import {
+  deleteAgentSession,
+  listAgentProfileModels,
+  sendAgentMessage,
+  startStandaloneAgentSession,
+  type AgentMessageAttachment,
+  type DeleteAgentSessionInput,
+  type DeleteAgentSessionResult,
+  type ListAgentProfileModelsInput,
+  type SendAgentMessageInput,
+  type StandaloneInitialAttachmentInput,
+  type StartStandaloneAgentSessionInput,
+  type StartStandaloneAgentSessionResult,
+  type WorkspaceMode,
+} from "../../shared/commands/standalone-agent-session-commands";
 import type { AgentType } from "../../shared/agents/agent-type";
 import type {
-  AgentAttachmentKindLiteral,
   AgentTimelineItem,
   ListAgentModelsResult,
   ListAgentModesResult,
@@ -9,12 +23,28 @@ import type {
   SaveAgentAttachmentResult,
 } from "./agent-stream-types";
 
-// 保持既有导入路径，同时让 AgentType 由中性共享模块承载。
+// 保持既有导入路径，同时让 AgentType 与跨 feature 共享会话命令由中性共享模块承载。
 export type { AgentType } from "../../shared/agents/agent-type";
 export type AgentSessionStatus = "running" | "closed" | "crashed" | "stopped";
 export type AgentSessionAttention = "none" | "requested";
 export type IssueStatus = "backlog" | "running" | "review" | "completed";
-export type WorkspaceMode = "current_branch" | "worktree";
+export type {
+  AgentMessageAttachment,
+  DeleteAgentSessionInput,
+  DeleteAgentSessionResult,
+  ListAgentProfileModelsInput,
+  SendAgentMessageInput,
+  StandaloneInitialAttachmentInput,
+  StartStandaloneAgentSessionInput,
+  StartStandaloneAgentSessionResult,
+  WorkspaceMode,
+};
+export {
+  deleteAgentSession,
+  listAgentProfileModels,
+  sendAgentMessage,
+  startStandaloneAgentSession,
+};
 // Rust WorktreeOwner 枚举（redwhisk / external）序列化为 snake_case 字面量。
 // AgentSessionListItem.worktreeOwner 与之同 shape，前端 UI 据此区分 RedWhisk 管理 vs 外部 worktree。
 export type WorktreeOwner = "redwhisk" | "external";
@@ -109,34 +139,6 @@ export interface InjectAgentSessionPromptResult {
   providerSessionId: string | null;
 }
 
-export interface DeleteAgentSessionInput {
-  projectId: number;
-  sessionId: number;
-  deleteWorktree?: boolean;
-}
-
-export interface StandaloneInitialAttachmentInput {
-  sourcePath: string;
-  displayName: string;
-}
-
-export interface StartStandaloneAgentSessionInput {
-  projectId: number;
-  agentProfileId: number;
-  workspaceMode?: WorkspaceMode;
-  targetBranch?: string | null;
-  worktreeSetupCommand?: string | null;
-  model?: string | null;
-  title?: string | null;
-  initialPrompt?: string | null;
-  initialAttachments?: StandaloneInitialAttachmentInput[] | null;
-  requestId?: string | null;
-}
-
-export interface StartStandaloneAgentSessionResult {
-  sessionId: number;
-}
-
 /** 与 Rust `IssueSessionStartProgressPhase` 同步（snake_case）。 */
 export type StandaloneSessionStartProgressPhase =
   | "creating_worktree"
@@ -154,10 +156,6 @@ export {
   STANDALONE_SESSION_START_PROGRESS_EVENT,
   isStandaloneSessionStartProgressEvent,
 } from "./session-create/standalone-session-events";
-
-export interface DeleteAgentSessionResult {
-  sessionId: number;
-}
 
 export interface UpdateAgentSessionTitleInput {
   projectId: number;
@@ -194,23 +192,6 @@ export function injectAgentSessionPrompt(
 ): Promise<InjectAgentSessionPromptResult> {
   return invokeCommand<InjectAgentSessionPromptResult>(
     "inject_agent_session_prompt",
-    { input },
-  );
-}
-
-export function deleteAgentSession(
-  input: DeleteAgentSessionInput,
-): Promise<DeleteAgentSessionResult> {
-  return invokeCommand<DeleteAgentSessionResult>("delete_agent_session", {
-    input,
-  });
-}
-
-export function startStandaloneAgentSession(
-  input: StartStandaloneAgentSessionInput,
-): Promise<StartStandaloneAgentSessionResult> {
-  return invokeCommand<StartStandaloneAgentSessionResult>(
-    "start_standalone_agent_session",
     { input },
   );
 }
@@ -265,20 +246,9 @@ export interface OpenOriginalAgentSessionResult {
   usedFallbackDir: boolean;
 }
 
-export interface AgentMessageAttachment {
-  /** `saveAgentAttachment` 返回的落盘绝对路径。 */
-  path: string;
-  /** 经过 sanitize 的展示名。 */
-  displayName: string;
-  kind: AgentAttachmentKindLiteral;
-}
-
-export interface SendAgentMessageInput {
-  projectId: number;
-  sessionId: number;
-  message: string;
-  /** 随消息发送的已落盘附件；空数组表示纯文本消息。 */
-  attachments?: AgentMessageAttachment[];
+/** 把消息插入正在运行的 Turn。没有可插入的 Turn 时 reason 为 `noSteerableTurn`。 */
+export function steerAgentTurn(input: SendAgentMessageInput): Promise<void> {
+  return invokeCommand("steer_agent_turn", { input });
 }
 
 export interface CancelAgentTurnInput {
@@ -316,13 +286,6 @@ export interface SetAgentModeInput {
 export interface ListAgentModelsInput {
   projectId: number;
   sessionId: number;
-}
-
-/** 按「项目 + Agent Profile」查模型目录的入参（Run Dialog 启动前使用，不依赖 session）。 */
-export interface ListAgentProfileModelsInput {
-  projectId: number;
-  agentProfileId: number;
-  forceRefresh?: boolean;
 }
 
 export interface ListAgentModesInput {
@@ -382,15 +345,6 @@ export function openOriginalAgentSession(
   );
 }
 
-export function sendAgentMessage(input: SendAgentMessageInput): Promise<void> {
-  return invokeCommand("send_agent_message", { input });
-}
-
-/** 把消息插入正在运行的 Turn。没有可插入的 Turn 时 reason 为 `noSteerableTurn`。 */
-export function steerAgentTurn(input: SendAgentMessageInput): Promise<void> {
-  return invokeCommand("steer_agent_turn", { input });
-}
-
 export function cancelAgentTurn(input: CancelAgentTurnInput): Promise<void> {
   return invokeCommand("cancel_agent_turn", { input });
 }
@@ -417,14 +371,6 @@ export function listAgentModels(
   input: ListAgentModelsInput,
 ): Promise<ListAgentModelsResult> {
   return invokeCommand<ListAgentModelsResult>("list_agent_models", { input });
-}
-
-export function listAgentProfileModels(
-  input: ListAgentProfileModelsInput,
-): Promise<ListAgentModelsResult> {
-  return invokeCommand<ListAgentModelsResult>("list_agent_profile_models", {
-    input,
-  });
 }
 
 export function listAgentModes(

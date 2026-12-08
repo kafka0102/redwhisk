@@ -1,4 +1,12 @@
 import { invokeCommand } from "../../shared/commands/command-client";
+import {
+  listAgentProfiles,
+  type AgentDisplayMode,
+  type AgentProfileListResponse,
+  type AgentProfileRecord,
+  type AgentScope,
+  type ListAgentProfilesInput,
+} from "../../shared/commands/standalone-agent-session-commands";
 
 // AgentType 统一定义在中性共享模块，避免多处定义冲突与 cross-feature 类型依赖。
 // 后端 AgentType 枚举（Codex/Claude）序列化为 "codex"/"claude"；
@@ -6,37 +14,20 @@ import { invokeCommand } from "../../shared/commands/command-client";
 export type { AgentType } from "../../shared/agents/agent-type";
 import type { AgentType } from "../../shared/agents/agent-type";
 
-export type AgentScope = "project" | "global";
+export type {
+  AgentDisplayMode,
+  AgentProfileListResponse,
+  AgentProfileRecord,
+  AgentScope,
+  ListAgentProfilesInput,
+};
+export { listAgentProfiles };
+
 export type AgentSkillScope = "project" | "global";
 export type AgentSkillRefreshStatus = "idle" | "loading" | "ready" | "failed";
 export type ProjectLabelScope = "project" | "global";
 
-// ADR-0020：displayMode（json/tui）默认 json；enabled（默认 true）。
-// 与 Rust `AgentProfileRecord` 字段一一对应（camelCase 跨边界）。
-export type AgentDisplayMode = "json" | "tui";
 export const AGENT_PROFILE_LIMIT_PER_SCOPE = 30;
-
-export interface AgentProfileRecord {
-  id: number;
-  name: string;
-  agentType: AgentType;
-  command: string;
-  scope: AgentScope;
-  projectId: number | null;
-  mode: string;
-  dangerous: boolean;
-  defaultSkill: string;
-  promptTemplate: string;
-  del: number;
-  displayMode: AgentDisplayMode;
-  enabled: boolean;
-  displayOrder: number;
-}
-
-export interface ListAgentProfilesInput {
-  scope: AgentScope;
-  projectId?: number | null;
-}
 
 export interface SaveAgentProfileInput {
   id?: number;
@@ -59,10 +50,6 @@ export interface PreviewAgentCommandArgsInput {
   command: string;
   mode: string;
   dangerous: boolean;
-}
-
-export interface AgentProfileListResponse {
-  profiles: AgentProfileRecord[];
 }
 
 export interface DeleteAgentProfileInput {
@@ -234,14 +221,6 @@ export function updateUserProfile(
   input: UpdateUserProfileInput,
 ): Promise<UserProfileRecord> {
   return invokeCommand<UserProfileRecord>("update_user_profile", { input });
-}
-
-export function listAgentProfiles(
-  input: ListAgentProfilesInput,
-): Promise<AgentProfileListResponse> {
-  return invokeCommand<AgentProfileListResponse>("list_agent_profiles", {
-    input,
-  });
 }
 
 export function saveAgentProfile(

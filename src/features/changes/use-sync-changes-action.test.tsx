@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { expectAlertDialog } from "../../test/alert-dialog-helpers";
 import { SYNC_CONFIRM_DISMISSED_STORAGE_KEY } from "../../shared/workspace/sync-changes";
 import { toast } from "../../shared/toast";
 import {
@@ -86,17 +87,6 @@ function renderHost(
       />
     </I18nProvider>,
   );
-}
-
-async function expectErrorAlertDialog(expectedMessage: string) {
-  const dialog = await screen.findByRole("dialog", { name: expectedMessage });
-  expect(dialog).toHaveTextContent(expectedMessage);
-  expect(
-    within(dialog).getByRole("button", { name: "知道了" }),
-  ).toBeInTheDocument();
-  expect(
-    dialog.querySelector('[data-slot="alert-dialog-icon"]'),
-  ).toHaveAttribute("data-type", "error");
 }
 
 describe("useSyncChangesAction", () => {
@@ -462,8 +452,9 @@ describe("useSyncChangesAction", () => {
       }),
     );
 
-    await expectErrorAlertDialog(
+    await expectAlertDialog(
       "推送前需要手动同步：本地分支与上游已分叉或无法快进。",
+      { acknowledgeLabel: "知道了" },
     );
     expect(pushMock).toHaveBeenCalledTimes(1);
     expect(pullMock).not.toHaveBeenCalled();
@@ -488,8 +479,9 @@ describe("useSyncChangesAction", () => {
       }),
     );
 
-    await expectErrorAlertDialog(
+    await expectAlertDialog(
       "推送前需要手动同步：本地分支与上游已分叉或无法快进。",
+      { acknowledgeLabel: "知道了" },
     );
     expect(pullMock).toHaveBeenCalledTimes(1);
     expect(pushMock).toHaveBeenCalledTimes(1);
@@ -518,7 +510,9 @@ describe("useSyncChangesAction", () => {
       }),
     );
 
-    await expectErrorAlertDialog("Git 命令执行失败。");
+    await expectAlertDialog("Git 命令执行失败。", {
+      acknowledgeLabel: "知道了",
+    });
     expect(onConflict).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();
     expect(pushMock).not.toHaveBeenCalled();
@@ -546,7 +540,9 @@ describe("useSyncChangesAction", () => {
       }),
     );
 
-    await expectErrorAlertDialog("Git 命令执行失败。");
+    await expectAlertDialog("Git 命令执行失败。", {
+      acknowledgeLabel: "知道了",
+    });
     expect(onConflict).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();
     expect(pullMock).not.toHaveBeenCalled();

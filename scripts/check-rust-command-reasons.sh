@@ -42,6 +42,12 @@ root = os.getcwd()
 from_ref = os.environ.get("RUS_FROM_REF", "")
 contract_path = os.path.join(root, "docs/architecture-design/tauri-contract.md")
 call_re = re.compile(r'with_reason\(\s*"([A-Za-z_][A-Za-z0-9_]*)"')
+const_call_re = re.compile(
+    r'with_reason\(\s*(?:[A-Za-z0-9_]+::)*([A-Z][A-Z0-9_]*)\s*\)'
+)
+const_decl_re = re.compile(
+    r'\bconst\s+([A-Z][A-Z0-9_]*)\s*:\s*&\s*(?:\'static\s+)?str\s*=\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*;'
+)
 tuple_re = re.compile(r'\(\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*,\s*"')
 arm_re = re.compile(r'=>\s*"([A-Za-z_][A-Za-z0-9_]*)"')
 fn_re = re.compile(
@@ -91,23 +97,56 @@ def helper_call_re(pattern):
     )
 
 
-def literals(text, helper_names=()):
+def helper_const_call_re(pattern):
+    return re.compile(
+        rf"\b{re.escape(pattern)}\s*\(\s*(?:[A-Za-z0-9_]+::)*([A-Z][A-Z0-9_]*)\s*(?:,|\))"
+    )
+
+
+def load_reason_consts():
+    const_map = {}
+    src_root = os.path.join(root, "src-tauri", "src")
+    if not os.path.isdir(src_root):
+        return const_map
+    for dirpath, _dirnames, filenames in os.walk(src_root):
+        for filename in filenames:
+            full_path = os.path.join(dirpath, filename)
+            rel_path = os.path.relpath(full_path, root).replace(os.sep, "/")
+            if not is_source(rel_path):
+                continue
+            with open(full_path, encoding="utf-8") as handle:
+                text = handle.read()
+            for match in const_decl_re.finditer(text):
+                name, token = match.group(1), match.group(2)
+                if is_reason(token):
+                    const_map.setdefault(name, set()).add(token)
+    return const_map
+
+
+def literals(text, helper_names=(), const_map=None):
     line = code_only(text)
     found = []
+    consts = const_map or {}
     for pattern in (call_re, tuple_re, arm_re):
         for match in pattern.finditer(line):
             token = match.group(1)
             if is_reason(token):
                 found.append(token)
+    for match in const_call_re.finditer(line):
+        for token in sorted(consts.get(match.group(1), ())):
+            found.append(token)
     for helper in helper_names:
         for match in helper_call_re(helper).finditer(line):
             token = match.group(1)
             if is_reason(token):
                 found.append(token)
+        for match in helper_const_call_re(helper).finditer(line):
+            for token in sorted(consts.get(match.group(1), ())):
+                found.append(token)
     return found
 
 
-def parse_diff(diff):
+def parse_diff(diff, const_map=None):
     path = None
     added = set()
     removed = set()
@@ -126,13 +165,13 @@ def parse_diff(diff):
         if not is_source(path):
             continue
         if raw.startswith("+") and not raw.startswith("+++"):
-            added.update(literals(raw[1:], helpers))
+            added.update(literals(raw[1:], helpers, const_map))
         elif raw.startswith("-") and not raw.startswith("---"):
-            removed.update(literals(raw[1:], helpers))
+            removed.update(literals(raw[1:], helpers, const_map))
     return added - removed
 
 
-def untracked_reasons():
+def untracked_reasons(const_map=None):
     found = set()
     listing = git("ls-files", "--others", "--exclude-standard", "--", "src-tauri/src")
     for rel in listing.splitlines():
@@ -142,16 +181,17 @@ def untracked_reasons():
             text = handle.read()
             helpers = reason_helper_names(text)
             for line in text.splitlines():
-                found.update(literals(line, helpers))
+                found.update(literals(line, helpers, const_map))
     return found
 
 
 def added_reasons():
+    const_map = load_reason_consts()
     if from_ref:
         diff = git("diff", "-U0", f"{from_ref}...HEAD", "--", "src-tauri/src")
-        return parse_diff(diff)
+        return parse_diff(diff, const_map)
     diff = git("diff", "-U0", "HEAD", "--", "src-tauri/src")
-    return parse_diff(diff) | untracked_reasons()
+    return parse_diff(diff, const_map) | untracked_reasons(const_map)
 
 
 def contract_has(token, contract):

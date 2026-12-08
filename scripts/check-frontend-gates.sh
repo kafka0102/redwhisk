@@ -13,8 +13,8 @@
 #   4c4. node scripts/check-unused-i18n-keys.mjs（新增 locale 键须在生产代码中有引用）
 #   4c5. node scripts/check-unused-exports.mjs（本次 diff 新增导出须在 src/ 中被引用）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
+#   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时前置输出分支覆盖率汇总并拦截漏测；--static-only 时跳过）
 #   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹一致时只跑变更单元测试，否则自动回落全量）
-#   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时输出分支覆盖率汇总；--static-only 时跳过）
 #   5b. pnpm test:browser（显式 --with-browser，或改动 *.browser.test.tsx / 浏览器测量基础设施时自动触发；可用 --skip-browser 跳过）
 #   6. pnpm build（显式 --with-build，或改动依赖 / 构建配置 / 静态资源时自动触发）
 #
@@ -42,7 +42,7 @@ from_ref=""
 usage() {
   cat <<'USAGE'
 用法:
-  check-frontend-gates.sh                      跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test / 改动分支覆盖率汇总（按变更文件自动触发 browser / build）
+  check-frontend-gates.sh                      跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / 改动分支覆盖率前置快检 / test（按变更文件自动触发 browser / build）
   check-frontend-gates.sh --static-only        仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser/--skip-browser/--changed-tests-only 同用）
   check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试改动或非单元测试指纹与上次全量 pnpm test 一致时增量运行变更单元测试（否则自动回落全量）
   check-frontend-gates.sh --with-browser       追加 pnpm test:browser（真实浏览器测量；改动 *.browser.test.tsx 或 src/test/{chrome-measurement,browser-stylesheets}.ts 时自动开启）
@@ -303,6 +303,13 @@ if (( !with_build )) && printf '%s\n' "${changed_paths}" | grep -Eq '(^package\.
   step "检测到依赖、构建配置或静态资源变更，自动追加 pnpm build"
 fi
 
+step "第 5a 项：改动生产文件分支覆盖率自检（前置快检）"
+if [[ -n "${from_ref}" ]]; then
+  bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched --from "${from_ref}"
+else
+  bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched
+fi
+
 stamp_file="$(git rev-parse --git-dir)/redwhisk-full-frontend-test-stamp"
 changed_unit_tests=()
 has_non_unit_test_changes=0
@@ -349,13 +356,6 @@ else
   step "第 5 项：pnpm test（全量单测）"
   CI=true pnpm test --reporter=dot
   write_full_test_stamp
-fi
-
-step "第 5a 项：改动生产文件分支覆盖率自检"
-if [[ -n "${from_ref}" ]]; then
-  bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched --from "${from_ref}"
-else
-  bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched
 fi
 
 if (( skip_browser )); then

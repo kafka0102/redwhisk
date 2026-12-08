@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const emptySelection: string[] = [];
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
+import { expectNoAlertDialog } from "../../../test/alert-dialog-helpers";
 import type { CommandError } from "../../../shared/commands/command-error";
 import {
   saveIssueAttachmentDraft,
@@ -393,7 +394,7 @@ describe("Issue image multi-select", () => {
       saveIssueAttachmentDraftMock.mock.calls.map((call) => call[0].sourcePath),
     ).toEqual(["/desk/ok.png", "/desk/missing.png"]);
     expect(imageLines().map(imageAlt)).toEqual(["ok.png"]);
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expectNoAlertDialog();
   });
 
   it("inserts three images without a new count limit", async () => {

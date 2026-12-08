@@ -100,4 +100,57 @@ fi
 [[ "${output}" == *"untrackedReason"* ]] ||
   fail "locale 门禁应检查未跟踪文件：${output}"
 
-echo "PASS: 间接 reason helper 同时受契约与 locale 门禁约束"
+echo "==> 跨文件 const 常量 reason 与 helper 常量参数同样受契约与 locale 门禁约束"
+git_const_file="${sample}/src-tauri/src/git/constants.rs"
+mkdir -p "$(dirname "${git_const_file}")"
+cat >"${git_const_file}" <<'RS'
+pub const PULL_CONFLICT_CONST: &str = "pullConflictConst";
+pub const HELPER_CONST_REASON: &'static str = "helperConstReason";
+RS
+git -C "${sample}" add src-tauri/src/git/constants.rs
+git -C "${sample}" commit -qm add-const-defs
+
+cat >>"${source_file}" <<'RS'
+
+pub fn const_error() -> CommandError {
+    CommandError::new(CommandErrorCode::AgentSessionValidationFailed, "conflict")
+        .with_reason(crate::git::constants::PULL_CONFLICT_CONST)
+}
+
+pub fn helper_const_error() -> CommandError {
+    validation_error(HELPER_CONST_REASON)
+}
+RS
+
+if output="$(RUS_ROOT="${sample}" bash "${contract_gate}" 2>&1)"; then
+  fail "const 常量 reason 缺契约时应失败：${output}"
+fi
+[[ "${output}" == *"pullConflictConst"* ]] ||
+  fail "契约门禁应点名 pullConflictConst：${output}"
+[[ "${output}" == *"helperConstReason"* ]] ||
+  fail "契约门禁应点名 helperConstReason：${output}"
+
+if output="$(RRL_ROOT="${sample}" bash "${locale_gate}" 2>&1)"; then
+  fail "const 常量 reason 缺 locale 时应失败：${output}"
+fi
+[[ "${output}" == *"pullConflictConst"* ]] ||
+  fail "locale 门禁应点名 pullConflictConst：${output}"
+[[ "${output}" == *"AGENT_SESSION_VALIDATION_FAILED"* ]] ||
+  fail "locale 门禁应解析 const_error 的错误码：${output}"
+[[ "${output}" == *"helperConstReason"* ]] ||
+  fail "locale 门禁应点名 helperConstReason：${output}"
+[[ "${output}" == *"PROJECT_VALIDATION_FAILED"* ]] ||
+  fail "locale 门禁应解析 helper_const_error 的错误码：${output}"
+
+printf '%s\n%s\n%s\n' 'untrackedReason' 'pullConflictConst' 'helperConstReason' >>"${contract_file}"
+cat >"${locale_dir}/zh.json" <<'JSON'
+{"errors":{"PROJECT_VALIDATION_FAILED":{"existingReason":"已有原因","indirectReason":"间接原因","untrackedReason":"未跟踪原因","helperConstReason":"常量助手原因"},"AGENT_SESSION_VALIDATION_FAILED":{"pullConflictConst":"拉取常量冲突"}}}
+JSON
+cat >"${locale_dir}/en.json" <<'JSON'
+{"errors":{"PROJECT_VALIDATION_FAILED":{"existingReason":"Existing reason","indirectReason":"Indirect reason","untrackedReason":"Untracked reason","helperConstReason":"Helper const reason"},"AGENT_SESSION_VALIDATION_FAILED":{"pullConflictConst":"Pull conflict const"}}}
+JSON
+
+RUS_ROOT="${sample}" bash "${contract_gate}" >/dev/null
+RRL_ROOT="${sample}" bash "${locale_gate}" >/dev/null
+
+echo "PASS: 间接 reason helper 与 const 常量引用同时受契约与 locale 门禁约束"

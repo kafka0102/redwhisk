@@ -8,6 +8,14 @@
 // 供 message-stream（任务 4）与 composer（任务 5）消费；本文件只定义
 // 类型，不包含运行时逻辑。
 
+import type {
+  AgentAttachmentKindLiteral,
+  AgentModel,
+  AgentUiCapabilities,
+  ListAgentModelsResult,
+  ModelCostTier,
+} from "../../shared/commands/standalone-agent-session-commands";
+
 // ---------------------------------------------------------------------------
 // 顶层结构化事件（对应 `agent-session-stream-event` 广播载荷的 `event` 字段）
 // ---------------------------------------------------------------------------
@@ -188,7 +196,7 @@ export interface AgentPermissionAction {
 export type PermissionBehavior = "allow" | "deny";
 
 // ---------------------------------------------------------------------------
-// 协作模式 / 模型
+// 协作模式 / 模型（共享模型与附件类型从 shared/commands 重导出）
 // ---------------------------------------------------------------------------
 
 export interface AgentMode {
@@ -196,42 +204,18 @@ export interface AgentMode {
   name?: string;
 }
 
-export type ModelCostTier = "free" | "paid";
-
-export interface AgentModel {
-  modelId: string;
-  /** 发给 LLM 的模型参数；缺省时与 modelId 相同。 */
-  wireModel?: string;
-  displayName?: string;
-  isDefault?: boolean;
-  defaultReasoningEffort?: string;
-  supportedReasoningEfforts: string[];
-  costTier?: ModelCostTier;
-}
+export type {
+  AgentAttachmentKindLiteral,
+  AgentModel,
+  AgentUiCapabilities,
+  ListAgentModelsResult,
+  ModelCostTier,
+};
 
 // ---------------------------------------------------------------------------
 // 命令结果类型（镜像 `types/agent_session.rs` 的 List*Result /
 // Save*Result，与 `agent-session-commands.ts` 配套）
 // ---------------------------------------------------------------------------
-
-/** Agent UI 能力投影，由后端 list_agent_models 下发（与 Rust AgentUiCapabilities 对齐）。 */
-export interface AgentUiCapabilities {
-  modelTypeLabel: string;
-  canShowModel: boolean;
-  supportsModelSwitching: boolean;
-  supportsReasoningEffort: boolean;
-  supportsModes: boolean;
-  /** 是否支持 TUI 路径的 Agent Session 续接（ADR-0033）。 */
-  supportsTuiResume: boolean;
-}
-
-export interface ListAgentModelsResult {
-  models: AgentModel[];
-  /** 模型列表是否只读（第三方接口不允许切换）。 */
-  isReadOnly?: boolean;
-  /** Provider UI 能力（模型展示 / Think / modes 等）。 */
-  capabilities: AgentUiCapabilities;
-}
 
 export interface ListAgentModesResult {
   modes: AgentMode[];
@@ -262,10 +246,3 @@ export interface ReadAgentTimelineResult {
   /** 打开窗口内仍待用户审批的请求（已被解决的不会出现）。 */
   pendingPermissions?: AgentPermissionRequest[];
 }
-
-export type AgentAttachmentKindLiteral =
-  | "image"
-  | "pdf"
-  | "word"
-  | "text"
-  | "generic";

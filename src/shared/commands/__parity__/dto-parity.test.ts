@@ -47,6 +47,7 @@ const tsFiles = [
   path.join(srcDir, "features/settings/settings-commands.ts"),
   path.join(srcDir, "features/settings/issue-source-commands.ts"),
   path.join(srcDir, "shared/commands/agent-launch-preference-commands.ts"),
+  path.join(srcDir, "shared/commands/standalone-agent-session-commands.ts"),
   path.join(srcDir, "shared/commands/app-commands.ts"),
   path.join(srcDir, "shared/commands/app-update-commands.ts"),
   path.join(srcDir, "shared/commands/project-management-commands.ts"),

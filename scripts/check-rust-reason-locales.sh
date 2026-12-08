@@ -52,6 +52,12 @@ fn_re = re.compile(
     r"(?m)^[ \t]*(?:#\[test\]\s*)?(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)"
 )
 with_reason_re = re.compile(r'with_reason\(\s*"([a-z][A-Za-z0-9]*)"')
+with_reason_const_re = re.compile(
+    r'with_reason\(\s*(?:[A-Za-z0-9_]+::)*([A-Z][A-Z0-9_]*)\s*\)'
+)
+const_decl_re = re.compile(
+    r'\bconst\s+([A-Z][A-Z0-9_]*)\s*:\s*&\s*(?:\'static\s+)?str\s*=\s*"([A-Za-z_][A-Za-z0-9_]*)"\s*;'
+)
 coded_error_re = re.compile(r"\bcoded_error\s*\(")
 quoted_re = re.compile(r'"([a-z][A-Za-z0-9]*)"')
 reason_param_re = re.compile(r"\.with_reason\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)")
@@ -134,10 +140,37 @@ def line_of(text, offset):
     return text.count("\n", 0, offset) + 1
 
 
-def with_reason_hits(path, text, added_lines):
+def load_reason_consts_from_text(text, const_map):
+    for match in const_decl_re.finditer(text):
+        name, token = match.group(1), match.group(2)
+        if not is_reason(token):
+            continue
+        bucket = const_map.setdefault(name, [])
+        if token not in bucket:
+            bucket.append(token)
+
+
+def load_reason_consts():
+    const_map = {}
+    src_root = os.path.join(root, "src-tauri", "src")
+    if not os.path.isdir(src_root):
+        return const_map
+    for dirpath, _dirnames, filenames in sorted(os.walk(src_root)):
+        for filename in sorted(filenames):
+            full_path = os.path.join(dirpath, filename)
+            rel_path = os.path.relpath(full_path, root).replace(os.sep, "/")
+            if not is_source(rel_path):
+                continue
+            with open(full_path, encoding="utf-8") as handle:
+                load_reason_consts_from_text(handle.read(), const_map)
+    return const_map
+
+
+def with_reason_hits(path, text, added_lines, const_map=None):
     found = []
     if not is_source(path):
         return found
+    consts = const_map or {}
     for match in with_reason_re.finditer(text):
         token = match.group(1)
         if not is_reason(token):
@@ -148,13 +181,26 @@ def with_reason_hits(path, text, added_lines):
             continue
         code = enclosing_code(text, match.start())
         found.append((screaming(code) if code else None, token, path))
+    for match in with_reason_const_re.finditer(text):
+        const_name = match.group(1)
+        tokens = consts.get(const_name, ())
+        if not tokens:
+            continue
+        start_line = line_of(text, match.start())
+        end_line = line_of(text, max(match.end() - 1, match.start()))
+        if not any(line in added_lines for line in range(start_line, end_line + 1)):
+            continue
+        code = enclosing_code(text, match.start())
+        for token in tokens:
+            found.append((screaming(code) if code else None, token, path))
     return found
 
 
-def reason_helper_hits(path, text, added_lines):
+def reason_helper_hits(path, text, added_lines, const_map=None):
     found = []
     if not is_source(path):
         return found
+    consts = const_map or {}
     for helper, code in reason_helpers(text):
         pattern = re.compile(
             rf"\b{re.escape(helper)}\s*\(\s*\"([a-z][A-Za-z0-9]*)\""
@@ -165,6 +211,16 @@ def reason_helper_hits(path, text, added_lines):
                 continue
             line_no = line_of(text, match.start())
             if line_no in added_lines:
+                found.append((screaming(code), token, path))
+        const_pattern = re.compile(
+            rf"\b{re.escape(helper)}\s*\(\s*(?:[A-Za-z0-9_]+::)*([A-Z][A-Z0-9_]*)\s*(?:,|\))"
+        )
+        for match in const_pattern.finditer(text):
+            const_name = match.group(1)
+            line_no = line_of(text, match.start())
+            if line_no not in added_lines:
+                continue
+            for token in consts.get(const_name, ()):
                 found.append((screaming(code), token, path))
     return found
 
@@ -234,15 +290,16 @@ def added_lines_from_diff(diff):
     return files, added
 
 
-def hits_for_text(path, text, lines):
-    hits = with_reason_hits(path, text, lines)
-    hits.extend(reason_helper_hits(path, text, lines))
+def hits_for_text(path, text, lines, const_map=None):
+    hits = with_reason_hits(path, text, lines, const_map)
+    hits.extend(reason_helper_hits(path, text, lines, const_map))
     for line_no in lines:
         hits.extend(requirements_in_window(path, window_at(text, line_no), text))
     return hits
 
 
 def added_windows():
+    const_map = load_reason_consts()
     if from_ref:
         diff = git("diff", "-U0", f"{from_ref}...HEAD", "--", "src-tauri/src")
     else:
@@ -250,14 +307,16 @@ def added_windows():
     _files, added = added_lines_from_diff(diff)
     hits = []
     for path, lines in added.items():
-        hits.extend(hits_for_text(path, read_text(path), lines))
+        hits.extend(hits_for_text(path, read_text(path), lines, const_map))
     if not from_ref:
         listing = git("ls-files", "--others", "--exclude-standard", "--", "src-tauri/src")
         for rel in listing.splitlines():
             if not is_source(rel):
                 continue
             text = read_text(rel)
-            hits.extend(hits_for_text(rel, text, set(range(1, text.count("\n") + 2))))
+            hits.extend(
+                hits_for_text(rel, text, set(range(1, text.count("\n") + 2)), const_map)
+            )
     return hits
 
 
@@ -392,6 +451,37 @@ fn upload(flag: bool) -> CommandError {
     mixed_hits = with_reason_hits(path, mixed, set(range(1, mixed.count("\n") + 2)))
     assert ("ISSUE_NOT_FOUND", "hostAttachmentUnavailable", path) in mixed_hits
     assert ("FORGE_UNAVAILABLE", "hostAttachmentUploadFailed", path) in mixed_hits
+
+    const_src = """
+pub const DIRECT_CONST_REASON: &str = "directConstReason";
+const SCOPED_CONST_REASON: &'static str = "scopedConstReason";
+fn via_direct_const() -> CommandError {
+    CommandError::new(CommandErrorCode::AgentSessionValidationFailed, "bad")
+        .with_reason(DIRECT_CONST_REASON)
+}
+fn via_scoped_const() -> CommandError {
+    CommandError::new(CommandErrorCode::AgentSessionValidationFailed, "bad")
+        .with_reason(crate::git::remote::SCOPED_CONST_REASON)
+}
+"""
+    const_map = {}
+    load_reason_consts_from_text(const_src, const_map)
+    const_hits = with_reason_hits(
+        "src-tauri/src/features/agent_session/workspace_remote_ops.rs",
+        const_src,
+        set(range(1, const_src.count("\n") + 2)),
+        const_map,
+    )
+    assert (
+        "AGENT_SESSION_VALIDATION_FAILED",
+        "directConstReason",
+        "src-tauri/src/features/agent_session/workspace_remote_ops.rs",
+    ) in const_hits
+    assert (
+        "AGENT_SESSION_VALIDATION_FAILED",
+        "scopedConstReason",
+        "src-tauri/src/features/agent_session/workspace_remote_ops.rs",
+    ) in const_hits
     print("reason locale 自检通过。")
 
 
