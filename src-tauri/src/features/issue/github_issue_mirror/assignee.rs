@@ -1,5 +1,8 @@
 use serde_json::Value;
 
+use crate::features::issue::remote_avatar_url::{
+    normalize_remote_avatar_url, sanitize_stored_remote_avatar_url,
+};
 use crate::types::issue_mirror::IssueBoardAssignee;
 
 use super::port::RemoteIssue;
@@ -71,7 +74,7 @@ fn avatar_url(item: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-pub(super) fn assignees_json(remote: &RemoteIssue) -> String {
+pub(super) fn assignees_json(remote: &RemoteIssue, scheme: &str, host: &str) -> String {
     let Some(first) = remote.remote_assignee.as_ref() else {
         return serde_json::to_string(&remote.assignees).unwrap_or_else(|_| "[]".to_string());
     };
@@ -90,7 +93,10 @@ pub(super) fn assignees_json(remote: &RemoteIssue) -> String {
                     login.clone()
                 };
                 let avatar = if login == &first.login {
-                    first.avatar_url.clone()
+                    first
+                        .avatar_url
+                        .as_deref()
+                        .and_then(|raw| normalize_remote_avatar_url(raw, scheme, host))
                 } else {
                     None
                 };
@@ -145,7 +151,8 @@ pub(super) fn first_board_assignee(value: &str) -> Option<IssueBoardAssignee> {
             Some(IssueBoardAssignee {
                 login,
                 name,
-                avatar_url: avatar_url(&Value::Object(item.clone())),
+                avatar_url: avatar_url(&Value::Object(item.clone()))
+                    .and_then(|raw| sanitize_stored_remote_avatar_url(&raw)),
             })
         }
         _ => None,

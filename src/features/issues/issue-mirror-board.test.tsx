@@ -1,11 +1,21 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { listen } from "@tauri-apps/api/event";
+import { USER_PROFILE_CHANGED_EVENT } from "../../shared/commands/user-profile-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { resetUserProfileAvatarStoreForTests } from "../../shared/user-profile/use-user-profile-avatar";
 import {
   openShadcnSelect,
   selectShadcnOption,
@@ -40,6 +50,13 @@ const eventHandlers = vi.hoisted(
   () => new Map<string, (event: { payload: unknown }) => void>(),
 );
 const eventUnlisten = vi.hoisted(() => vi.fn());
+const getUserProfileMock = vi.hoisted(() =>
+  vi.fn(async () => ({
+    id: 1,
+    name: "User",
+    avatarPath: null as string | null,
+  })),
+);
 
 vi.mock("./issue-commands", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./issue-commands")>();
@@ -93,6 +110,12 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (path: string) => `asset://${path}`,
+}));
+
+vi.mock("../../shared/commands/user-profile-commands", () => ({
+  USER_PROFILE_CHANGED_EVENT: "user-profile-changed",
+  getUserProfile: getUserProfileMock,
+  updateUserProfile: vi.fn(),
 }));
 
 const listIssuesMock = vi.mocked(listIssues);
@@ -220,6 +243,13 @@ describe("GitHub issue mirror board", () => {
   });
 
   beforeEach(() => {
+    resetUserProfileAvatarStoreForTests();
+    getUserProfileMock.mockReset();
+    getUserProfileMock.mockResolvedValue({
+      id: 1,
+      name: "User",
+      avatarPath: null,
+    });
     eventHandlers.clear();
     eventUnlisten.mockReset();
     listenMock.mockClear();
@@ -331,6 +361,10 @@ describe("GitHub issue mirror board", () => {
       ],
       statusTotals: { backlog: 2, running: 1, review: 0, completed: 1 },
     });
+  });
+
+  afterEach(() => {
+    resetUserProfileAvatarStoreForTests();
   });
 
   it("shows local and GitHub cards with remote notes", async () => {
@@ -2662,6 +2696,231 @@ describe("GitHub issue mirror board", () => {
     expect(image).toHaveAttribute("src", "https://example.com/lin.png");
     expect(photoCard?.querySelector(".issue-assignee__glyph")).toBeNull();
     expect(window.getComputedStyle(image!).objectFit).toBe("cover");
+  });
+
+  it("shows configured local user avatar on board cards and list rows while keeping remote assignee rules", async () => {
+    const user = userEvent.setup();
+    getUserProfileMock.mockResolvedValue({
+      id: 1,
+      name: "Alice",
+      avatarPath: "/Users/alice/avatars/profile-1.png",
+    });
+    listIssuesMock.mockResolvedValue({
+      issues: [
+        boardIssue({
+          id: 1,
+          number: 1,
+          title: "本地已配置头像",
+          status: "backlog",
+          source: "local",
+        }),
+        boardIssue({
+          id: 2,
+          number: 2,
+          title: "远端未指派",
+          status: "backlog",
+          source: "remote",
+          provider: "github",
+          externalNumber: 20,
+          remoteState: "open",
+          remoteAssignee: null,
+        }),
+        boardIssue({
+          id: 3,
+          number: 3,
+          title: "远端无头像",
+          status: "running",
+          source: "remote",
+          provider: "gitlab",
+          externalNumber: 21,
+          remoteState: "open",
+          remoteAssignee: {
+            login: "wsg",
+            name: "王颂歌",
+            avatarUrl: null,
+          },
+        }),
+        boardIssue({
+          id: 4,
+          number: 4,
+          title: "远端有头像",
+          status: "review",
+          source: "remote",
+          provider: "github",
+          externalNumber: 22,
+          remoteState: "open",
+          remoteAssignee: {
+            login: "lin",
+            name: "Lin",
+            avatarUrl: "https://example.com/lin.png",
+          },
+        }),
+      ],
+      statusTotals: { backlog: 2, running: 1, review: 1, completed: 0 },
+    });
+
+    renderBoard();
+
+    const localCard = (
+      await screen.findByRole("button", { name: "本地已配置头像" })
+    ).closest(".issue-card__shell");
+    await waitFor(() => {
+      expect(localCard?.querySelector("img")).toHaveAttribute(
+        "src",
+        "asset:///Users/alice/avatars/profile-1.png",
+      );
+    });
+    expect(localCard?.querySelector(".issue-assignee__glyph")).toBeNull();
+
+    const unassignedCard = screen
+      .getByRole("button", { name: "远端未指派" })
+      .closest(".issue-card__shell");
+    const emptyAvatarCard = screen
+      .getByRole("button", { name: "远端无头像" })
+      .closest(".issue-card__shell");
+    const photoCard = screen
+      .getByRole("button", { name: "远端有头像" })
+      .closest(".issue-card__shell");
+    expect(unassignedCard?.querySelector(".issue-assignee")).toBeNull();
+    expect(emptyAvatarCard?.querySelector("img")).toBeNull();
+    expect(
+      emptyAvatarCard?.querySelector(".issue-assignee__glyph"),
+    ).not.toBeNull();
+    expect(photoCard?.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://example.com/lin.png",
+    );
+
+    await user.click(screen.getByRole("button", { name: "列表模式" }));
+
+    const localRow = screen
+      .getByText("本地已配置头像")
+      .closest(".issue-list-row");
+    expect(localRow?.querySelector("img")).toHaveAttribute(
+      "src",
+      "asset:///Users/alice/avatars/profile-1.png",
+    );
+    expect(localRow?.querySelector(".issue-assignee__glyph")).toBeNull();
+
+    const unassignedRow = screen
+      .getByText("远端未指派")
+      .closest(".issue-list-row");
+    const emptyAvatarRow = screen
+      .getByText("远端无头像")
+      .closest(".issue-list-row");
+    const photoRow = screen.getByText("远端有头像").closest(".issue-list-row");
+    expect(unassignedRow?.querySelector(".issue-assignee")).toBeNull();
+    expect(emptyAvatarRow?.querySelector("img")).toBeNull();
+    expect(
+      emptyAvatarRow?.querySelector(".issue-assignee__glyph"),
+    ).not.toBeNull();
+    expect(photoRow?.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://example.com/lin.png",
+    );
+  });
+
+  it("updates mounted board and list local issue avatars when user-profile-changed fires", async () => {
+    const user = userEvent.setup();
+    let storedAvatarPath: string | null = "/Users/alice/avatars/profile-1.png";
+    getUserProfileMock.mockImplementation(async () => ({
+      id: 1,
+      name: "Alice",
+      avatarPath: storedAvatarPath,
+    }));
+    listIssuesMock.mockResolvedValue({
+      issues: [
+        boardIssue({
+          id: 1,
+          number: 1,
+          title: "热更新本地",
+          status: "backlog",
+          source: "local",
+        }),
+        boardIssue({
+          id: 2,
+          number: 2,
+          title: "远端保持默认",
+          status: "running",
+          source: "remote",
+          provider: "gitlab",
+          externalNumber: 30,
+          remoteState: "open",
+          remoteAssignee: {
+            login: "wsg",
+            name: "王颂歌",
+            avatarUrl: null,
+          },
+        }),
+      ],
+      statusTotals: { backlog: 1, running: 1, review: 0, completed: 0 },
+    });
+
+    renderBoard();
+
+    const localCard = (
+      await screen.findByRole("button", { name: "热更新本地" })
+    ).closest(".issue-card__shell");
+    await waitFor(() => {
+      expect(localCard?.querySelector("img")).toHaveAttribute(
+        "src",
+        "asset:///Users/alice/avatars/profile-1.png",
+      );
+    });
+
+    const remoteCard = screen
+      .getByRole("button", { name: "远端保持默认" })
+      .closest(".issue-card__shell");
+
+    storedAvatarPath = "/Users/alice/avatars/profile-2.png";
+    act(() => {
+      eventHandlers.get(USER_PROFILE_CHANGED_EVENT)?.({
+        payload: {
+          profileId: 1,
+          name: "Alice",
+          avatarPath: storedAvatarPath,
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(localCard?.querySelector("img")).toHaveAttribute(
+        "src",
+        "asset:///Users/alice/avatars/profile-2.png",
+      );
+    });
+    expect(remoteCard?.querySelector("img")).toBeNull();
+    expect(remoteCard?.querySelector(".issue-assignee__glyph")).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "列表模式" }));
+    const localRow = screen.getByText("热更新本地").closest(".issue-list-row");
+    expect(localRow?.querySelector("img")).toHaveAttribute(
+      "src",
+      "asset:///Users/alice/avatars/profile-2.png",
+    );
+
+    storedAvatarPath = "/Users/alice/avatars/profile-3.png";
+    act(() => {
+      eventHandlers.get(USER_PROFILE_CHANGED_EVENT)?.({
+        payload: {
+          profileId: 1,
+          name: "Alice",
+          avatarPath: storedAvatarPath,
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(localRow?.querySelector("img")).toHaveAttribute(
+        "src",
+        "asset:///Users/alice/avatars/profile-3.png",
+      );
+    });
+    const remoteRow = screen
+      .getByText("远端保持默认")
+      .closest(".issue-list-row");
+    expect(remoteRow?.querySelector("img")).toBeNull();
+    expect(remoteRow?.querySelector(".issue-assignee__glyph")).not.toBeNull();
   });
 });
 

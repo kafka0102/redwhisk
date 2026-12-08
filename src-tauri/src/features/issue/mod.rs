@@ -8,6 +8,7 @@ mod detail_read;
 mod github_issue_mirror;
 pub mod host_attachment;
 mod host_attachment_body;
+mod remote_avatar_url;
 mod remote_create;
 mod remote_label_attach;
 mod remote_timeline;

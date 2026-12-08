@@ -1,6 +1,8 @@
-import type { JSX } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import { useState, type JSX } from "react";
 
 import { useI18n } from "../../shared/i18n/i18n";
+import { useUserProfileAvatar } from "../../shared/user-profile/use-user-profile-avatar";
 import type { IssueRecord } from "./issue-commands";
 import { toBoardRecord } from "./issue-mirror-fields";
 
@@ -10,9 +12,13 @@ export function IssueAssigneeAvatar({
   issue: IssueRecord;
 }): JSX.Element | null {
   const { t } = useI18n();
+  const userAvatarPath = useUserProfileAvatar();
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const record = toBoardRecord(issue);
+
   if (record.source !== "remote") {
     const label = t("issues.assignToMe");
+    const localAvatarSrc = userAvatarPath ? convertFileSrc(userAvatarPath) : "";
     return (
       <span className="issue-assignee">
         <span
@@ -22,7 +28,11 @@ export function IssueAssigneeAvatar({
           tabIndex={0}
           title={label}
         >
-          <DefaultAvatar />
+          <AvatarGraphic
+            failedSrc={failedSrc}
+            src={localAvatarSrc}
+            onImageError={setFailedSrc}
+          />
         </span>
       </span>
     );
@@ -34,6 +44,7 @@ export function IssueAssigneeAvatar({
   }
   const name = assignee.name.trim() || assignee.login;
   const identity = `${name} @${assignee.login}`;
+  const remoteAvatarUrl = assignee.avatarUrl?.trim() ?? "";
   return (
     <span className="issue-assignee">
       <span
@@ -43,11 +54,11 @@ export function IssueAssigneeAvatar({
         tabIndex={0}
         title={identity}
       >
-        {assignee.avatarUrl ? (
-          <img alt="" src={assignee.avatarUrl} />
-        ) : (
-          <DefaultAvatar />
-        )}
+        <AvatarGraphic
+          failedSrc={failedSrc}
+          src={remoteAvatarUrl}
+          onImageError={setFailedSrc}
+        />
       </span>
       <span className="issue-assignee__tip">
         <span>{t("issues.assigneeLabel")}</span>
@@ -55,6 +66,21 @@ export function IssueAssigneeAvatar({
       </span>
     </span>
   );
+}
+
+function AvatarGraphic({
+  src,
+  failedSrc,
+  onImageError,
+}: {
+  src: string;
+  failedSrc: string | null;
+  onImageError: (failed: string) => void;
+}): JSX.Element {
+  if (src !== "" && failedSrc !== src) {
+    return <img alt="" src={src} onError={() => onImageError(src)} />;
+  }
+  return <DefaultAvatar />;
 }
 
 function DefaultAvatar(): JSX.Element {

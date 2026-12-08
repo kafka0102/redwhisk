@@ -134,6 +134,111 @@ mod tests {
         );
     }
 
+    #[test]
+    fn sync_normalizes_relative_remote_avatar_urls_and_filters_unsafe_stored_schemes() {
+        let harness = super::behavior::support::ready_gitlab_project("all_open", None);
+        harness
+            .connection
+            .execute(
+                "UPDATE project_forge_connections SET host_url = 'https://gitlab.example/' WHERE project_id = ?1",
+                params![harness.project_id],
+            )
+            .expect("host_url");
+        let mut remote = open_issue(21, "Self-hosted GitLab relative avatar");
+        remote.url = String::new();
+        remote.assignees = vec!["alice".to_string()];
+        remote.remote_assignee = Some(crate::types::issue_mirror::IssueBoardAssignee {
+            login: "alice".to_string(),
+            name: "Alice".to_string(),
+            avatar_url: Some("/uploads/avatar.png".to_string()),
+        });
+        let forge = FixedForge::new(vec![remote.clone()]);
+        sync_project_issues(&harness.connection, harness.project_id, &forge, 1_000).expect("sync");
+
+        let listed = list_board_page(
+            &harness.connection,
+            harness.project_id,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("board");
+        let assignee = listed.issues[0].remote_assignee.as_ref().expect("assignee");
+        assert_eq!(
+            assignee.avatar_url.as_deref(),
+            Some("https://gitlab.example/uploads/avatar.png")
+        );
+
+        let mut updated = remote;
+        updated.url = "http://gitlab.internal:8080/acme/redwhisk/-/issues/21".to_string();
+        updated.remote_assignee = Some(crate::types::issue_mirror::IssueBoardAssignee {
+            login: "alice".to_string(),
+            name: "Alice".to_string(),
+            avatar_url: Some("//cdn.example/updated.png".to_string()),
+        });
+        let forge_update = FixedForge::new(vec![updated]);
+        sync_project_issues(
+            &harness.connection,
+            harness.project_id,
+            &forge_update,
+            2_000,
+        )
+        .expect("resync");
+
+        let listed = list_board_page(
+            &harness.connection,
+            harness.project_id,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .expect("updated board");
+        let assignee = listed.issues[0]
+            .remote_assignee
+            .as_ref()
+            .expect("updated assignee");
+        assert_eq!(
+            assignee.avatar_url.as_deref(),
+            Some("http://cdn.example/updated.png")
+        );
+
+        let issue_id = listed.issues[0].issue.id;
+        for unsafe_url in ["javascript:alert(1)", "data:image/png;base64,AAA"] {
+            harness
+                .connection
+                .execute(
+                    "UPDATE issue_external_refs SET remote_assignees_json = ?1 WHERE issue_id = ?2",
+                    params![
+                        serde_json::json!([
+                            { "login": "alice", "name": "Alice", "avatarUrl": unsafe_url }
+                        ])
+                        .to_string(),
+                        issue_id
+                    ],
+                )
+                .expect("unsafe stored avatar");
+            let filtered = list_board_page(
+                &harness.connection,
+                harness.project_id,
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("filtered board");
+            let assignee = filtered.issues[0]
+                .remote_assignee
+                .as_ref()
+                .expect("assignee");
+            assert_eq!(assignee.avatar_url, None);
+        }
+    }
+
     fn detail_logins(connection: &Connection, project_id: i64, issue_id: i64) -> Vec<String> {
         crate::features::issue::detail_read::read_issue_detail(
             connection,
