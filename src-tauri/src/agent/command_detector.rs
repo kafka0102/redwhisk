@@ -2,7 +2,9 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Command;
-use std::sync::{Mutex, Once, OnceLock};
+#[cfg(not(test))]
+use std::sync::Mutex;
+use std::sync::{Once, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -29,6 +31,7 @@ static INTERACTIVE_SHELL_PATH: OnceLock<OsString> = OnceLock::new();
 /// 应用启动会同时恢复多个项目终端，若每个 spawn 各自拉起一个交互式 shell，实测
 /// 单次 `.zshrc`（nvm / compinit / pyenv / rbenv）加载会从数秒涨到 40s 以上，集体
 /// 越过 `INTERACTIVE_PATH_TIMEOUT`。这里串行化探测，其余 spawn 复用同一结果。
+#[cfg(not(test))]
 static INTERACTIVE_PROBE_LOCK: Mutex<()> = Mutex::new(());
 
 /// 交互式探测的尝试轮数（共享 `INTERACTIVE_PATH_TIMEOUT` 总预算）。
@@ -169,36 +172,46 @@ fn shell_lookup_candidates(preferred_shell: Option<&str>) -> Vec<String> {
 /// 连回退都失败则返回 `None`，调用方回退到继承的 PATH。
 pub(crate) fn resolve_interactive_shell_path() -> Option<OsString> {
     #[cfg(test)]
-    if let Some(overridden) = TEST_INTERACTIVE_SHELL_PATH.with(|slot| slot.borrow().clone()) {
-        return overridden;
-    }
-
-    if let Some(path) = INTERACTIVE_SHELL_PATH.get() {
-        return Some(path.clone());
-    }
-
-    // 单飞 + 双重检查：并发 spawn 只拉起一个交互式 shell。
-    let _guard = INTERACTIVE_PROBE_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(path) = INTERACTIVE_SHELL_PATH.get() {
-        return Some(path.clone());
-    }
-
-    let preferred_shell = env::var("SHELL").ok();
-    let shells = shell_lookup_candidates(preferred_shell.as_deref());
-    let resolution = resolve_interactive_path_with(
-        |deadline| probe_interactive_path(&shells, &[], deadline),
-        || probe_login_path(&shells, &[]),
-    );
-    // 只有交互式探测的结果才进缓存。login 回退 PATH 缺 `.zshrc` 写入的 nvm / node /
-    // pnpm / codex 目录，一旦缓存，进程内后续所有 spawn 都会命中这份降级 PATH。
-    if resolution.cacheable {
-        if let Some(path) = resolution.path.as_ref() {
-            let _ = INTERACTIVE_SHELL_PATH.set(path.clone());
+    {
+        if let Some(overridden) = TEST_INTERACTIVE_SHELL_PATH.with(|slot| slot.borrow().clone()) {
+            return overridden;
         }
+        // 测试默认直接返回当前进程 PATH，不触发宿主真实 `~/.zshrc` PTY 探测。
+        // 验证真实 `.zshrc` PTY 探测的用例显式走
+        // `resolve_interactive_shell_path_with_shells_and_env` 或
+        // `pin_test_interactive_shell_path(resolve_interactive_shell_path_without_cache())`。
+        return env::var_os("PATH");
     }
-    resolution.path
+
+    #[cfg(not(test))]
+    {
+        if let Some(path) = INTERACTIVE_SHELL_PATH.get() {
+            return Some(path.clone());
+        }
+
+        // 单飞 + 双重检查：并发 spawn 只拉起一个交互式 shell。
+        let _guard = INTERACTIVE_PROBE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(path) = INTERACTIVE_SHELL_PATH.get() {
+            return Some(path.clone());
+        }
+
+        let preferred_shell = env::var("SHELL").ok();
+        let shells = shell_lookup_candidates(preferred_shell.as_deref());
+        let resolution = resolve_interactive_path_with(
+            |deadline| probe_interactive_path(&shells, &[], deadline),
+            || probe_login_path(&shells, &[]),
+        );
+        // 只有交互式探测的结果才进缓存。login 回退 PATH 缺 `.zshrc` 写入的 nvm / node /
+        // pnpm / codex 目录，一旦缓存，进程内后续所有 spawn 都会命中这份降级 PATH。
+        if resolution.cacheable {
+            if let Some(path) = resolution.path.as_ref() {
+                let _ = INTERACTIVE_SHELL_PATH.set(path.clone());
+            }
+        }
+        resolution.path
+    }
 }
 
 /// 测试专用：把当前线程的交互式 PATH 解析结果固定为 `path`（`None` 表示解析失败），
@@ -616,73 +629,6 @@ mod tests {
     }
 
     #[test]
-    fn resolve_interactive_shell_path_loads_zshrc_directories() {
-        // 模拟 GUI 启动：父进程只有 launchd 极简 PATH，nvm node 目录写在 .zshrc。
-        // resolve_interactive_shell_path 应通过 -lic 加载 .zshrc，返回含该目录的 PATH。
-        let temp_dir = tempfile::tempdir().expect("temp dir");
-        let bin_dir = temp_dir.path().join("bin");
-        fs::create_dir_all(&bin_dir).expect("bin dir");
-        fs::write(
-            temp_dir.path().join(".zshrc"),
-            format!("export PATH=\"{}:$PATH\"\n", bin_dir.display()),
-        )
-        .expect("zshrc");
-
-        let path = resolve_interactive_shell_path_with_shells_and_env(
-            &["/bin/zsh".to_string()],
-            &[
-                ("HOME", temp_dir.path().as_os_str()),
-                ("ZDOTDIR", temp_dir.path().as_os_str()),
-                ("PATH", OsStr::new("/usr/bin:/bin:/usr/sbin:/sbin")),
-            ],
-        )
-        .expect("resolved interactive path");
-
-        assert!(
-            env::split_paths(&path).any(|entry| entry == bin_dir),
-            "解析出的 PATH 应包含 .zshrc 写入的目录，实际：{path:?}"
-        );
-    }
-
-    #[test]
-    fn resolve_interactive_shell_path_uses_tty_when_non_tty_rc_blocks() {
-        // 复现 GUI 终端找不到 pnpm：.zshrc 只在 TTY 下写入 PATH，非 TTY 则卡住。
-        // 管道 -lic 会走卡住分支并超时；PTY 解析应拿到目录。
-        let temp_dir = tempfile::tempdir().expect("temp dir");
-        let bin_dir = temp_dir.path().join("bin");
-        fs::create_dir_all(&bin_dir).expect("bin dir");
-        fs::write(
-            temp_dir.path().join(".zshrc"),
-            format!(
-                "if [[ -t 0 ]]; then export PATH=\"{}:$PATH\"; else sleep 20; fi\n",
-                bin_dir.display()
-            ),
-        )
-        .expect("zshrc");
-
-        let started = Instant::now();
-        let path = resolve_interactive_shell_path_with_shells_and_env(
-            &["/bin/zsh".to_string()],
-            &[
-                ("HOME", temp_dir.path().as_os_str()),
-                ("ZDOTDIR", temp_dir.path().as_os_str()),
-                ("PATH", OsStr::new("/usr/bin:/bin:/usr/sbin:/sbin")),
-            ],
-        )
-        .expect("resolved interactive path via TTY");
-
-        assert!(
-            started.elapsed() < Duration::from_secs(6),
-            "非 TTY 卡住时必须走 PTY 解析，实际 {:?}",
-            started.elapsed()
-        );
-        assert!(
-            env::split_paths(&path).any(|entry| entry == bin_dir),
-            "PTY 解析出的 PATH 应包含 .zshrc 写入的目录，实际：{path:?}"
-        );
-    }
-
-    #[test]
     fn command_lookup_finds_zshrc_binary_when_non_tty_rc_blocks() {
         // 复现 GUI 执行 Issue：codex 只在 .zshrc/nvm PATH 里，管道 -lic 超时，
         // login -lc 也找不到。应走 PTY PATH 搜索拿到绝对路径。
@@ -752,16 +698,6 @@ mod tests {
             None,
             "带路径的命令名不应再扫 PATH"
         );
-    }
-
-    #[test]
-    fn resolve_interactive_shell_path_returns_none_when_shell_missing() {
-        // 不可用的 shell 应优雅返回 None，由调用方回退到继承的 PATH。
-        let path = resolve_interactive_shell_path_with_shells_and_env(
-            &["/path/that/does/not/exist/redwhisk-shell".to_string()],
-            &[],
-        );
-        assert!(path.is_none(), "不可用的 shell 应返回 None");
     }
 
     #[test]
@@ -918,73 +854,8 @@ mod tests {
             started.elapsed()
         );
     }
-
-    #[test]
-    fn resolve_interactive_shell_path_retries_transient_probe_failure() {
-        // 线上事故复现：GUI 启动恢复多个项目终端时，交互式 PTY 探测在负载下首次失败
-        // （这里用「首次 PTY 探测不输出 marker」等价表达）。旧实现立刻把 login `-lc`
-        // PATH 当成交互式 PATH 返回并缓存，之后所有 spawn 都拿到没有 nvm/node 的
-        // PATH，报 `env: node: No such file or directory`（终端启动命令）与
-        // `codex: No such file or directory`（Agent 会话）。
-        let temp_dir = tempfile::tempdir().expect("temp dir");
-        let bin_dir = temp_dir.path().join("bin");
-        fs::create_dir_all(&bin_dir).expect("bin dir");
-        fs::write(
-            temp_dir.path().join(".zshrc"),
-            format!(
-                "if [[ -t 0 ]]; then\n  if [[ -f \"$HOME/.probe-attempted\" ]]; then\n    export PATH=\"{bin}:$PATH\"\n  else\n    : > \"$HOME/.probe-attempted\"\n    exit 0\n  fi\nfi\n",
-                bin = bin_dir.display()
-            ),
-        )
-        .expect("zshrc");
-
-        let path = resolve_interactive_shell_path_with_shells_and_env(
-            &["/bin/zsh".to_string()],
-            &[
-                ("HOME", temp_dir.path().as_os_str()),
-                ("ZDOTDIR", temp_dir.path().as_os_str()),
-                ("PATH", OsStr::new("/usr/bin:/bin:/usr/sbin:/sbin")),
-            ],
-        )
-        .expect("transient failure should be retried");
-
-        assert!(
-            env::split_paths(&path).any(|entry| entry == bin_dir),
-            "首次交互式探测失败时应重试，而不是回退 login PATH，实际：{path:?}"
-        );
-    }
-
-    #[test]
-    fn interactive_path_fallback_is_not_cacheable() {
-        // 持久失败时才允许回退 login PATH，但它不是交互式 PATH，绝不能写进缓存：
-        // 一旦缓存，整个进程后续 spawn 都缺 .zshrc 写入的目录（nvm/node/pnpm）。
-        let resolution = resolve_interactive_path_with(
-            |_deadline| None,
-            || Some(OsString::from("/usr/local/bin:/usr/bin:/bin")),
-        );
-
-        assert_eq!(
-            resolution.path.as_deref(),
-            Some(OsStr::new("/usr/local/bin:/usr/bin:/bin")),
-            "交互式探测持久失败时应保留 login 回退 PATH 供本次 spawn 使用"
-        );
-        assert!(
-            !resolution.cacheable,
-            "login 回退 PATH 不得写入交互式 PATH 缓存"
-        );
-    }
-
-    #[test]
-    fn interactive_path_resolution_marks_pty_result_cacheable() {
-        let resolution = resolve_interactive_path_with(
-            |_deadline| Some(OsString::from("/nvm/bin:/usr/bin:/bin")),
-            || panic!("交互式探测成功时不应再跑 login 回退"),
-        );
-
-        assert_eq!(
-            resolution.path.as_deref(),
-            Some(OsStr::new("/nvm/bin:/usr/bin:/bin"))
-        );
-        assert!(resolution.cacheable, "交互式探测结果应写进缓存");
-    }
 }
+
+#[cfg(test)]
+#[path = "command_detector_interactive_path_tests.rs"]
+mod interactive_path_tests;

@@ -60,11 +60,11 @@ pub(crate) fn apply_issue_recovery_request(
     }
 }
 
-pub(crate) fn refresh_remote_availability(
+pub(crate) fn refresh_remote_availability_with_timeline_status(
     connection: &Connection,
     project_id: i64,
     issue_id: i64,
-) -> Result<(), CommandError> {
+) -> Result<bool, CommandError> {
     let linked = connection
         .query_row(
             "SELECT provider, external_number, sync_status
@@ -82,10 +82,10 @@ pub(crate) fn refresh_remote_availability(
         .optional()
         .map_err(issue_database_error)?;
     let Some((provider, number, status)) = linked else {
-        return Ok(());
+        return Ok(false);
     };
     if status == "kept_local" || status == "unlinked" {
-        return Ok(());
+        return Ok(false);
     }
     let repo_path: Option<String> = connection
         .query_row(
@@ -96,33 +96,70 @@ pub(crate) fn refresh_remote_availability(
         .optional()
         .map_err(issue_database_error)?;
     let Some(repo_path) = repo_path.filter(|path| !path.trim().is_empty()) else {
-        return Ok(());
+        return Ok(false);
     };
-    let request = match view_remote_issue(&provider, Path::new(&repo_path), number) {
-        Ok(()) => IssueRecoveryRequest::Probe(RemoteProbeKind::Available),
-        Err(ForgeIssueError::NotFound) => IssueRecoveryRequest::Probe(RemoteProbeKind::NotFound),
-        Err(ForgeIssueError::Gone) => IssueRecoveryRequest::Probe(RemoteProbeKind::Gone),
-        Err(ForgeIssueError::Forbidden) => IssueRecoveryRequest::Probe(RemoteProbeKind::Forbidden),
-        Err(_) => return Ok(()),
-    };
+    let (request, remote_available) =
+        match view_remote_issue(&provider, Path::new(&repo_path), number) {
+            Ok(()) => (
+                IssueRecoveryRequest::Probe(RemoteProbeKind::Available),
+                true,
+            ),
+            Err(ForgeIssueError::NotFound) => (
+                IssueRecoveryRequest::Probe(RemoteProbeKind::NotFound),
+                false,
+            ),
+            Err(ForgeIssueError::Gone) => {
+                (IssueRecoveryRequest::Probe(RemoteProbeKind::Gone), false)
+            }
+            Err(ForgeIssueError::Forbidden) => (
+                IssueRecoveryRequest::Probe(RemoteProbeKind::Forbidden),
+                false,
+            ),
+            Err(_) => return Ok(false),
+        };
     // The CLI call yields the connection. Keep-local or unlink during that
     // window must not be overwritten by the probe result.
     if matches!(
         sync_status(connection, issue_id)?.as_deref(),
         Some("kept_local" | "unlinked")
     ) {
-        return Ok(());
+        return Ok(false);
     }
-    apply_issue_recovery_request(connection, project_id, issue_id, request)
+    apply_issue_recovery_request(connection, project_id, issue_id, request)?;
+    if !remote_available {
+        return Ok(false);
+    }
+    Ok(super::remote_timeline_sync::sync_remote_issue_timeline(
+        connection,
+        project_id,
+        issue_id,
+        &provider,
+        Path::new(&repo_path),
+        number,
+    ))
 }
 
+pub(crate) fn refresh_issue_remote_availability_in_data_dir_with_status(
+    data_dir: &Path,
+    input: GetIssueDetailInput,
+) -> Result<(IssueDetailRecord, bool), CommandError> {
+    let database = open_issue_database(data_dir)?;
+    let timeline_updated = refresh_remote_availability_with_timeline_status(
+        &database.connection,
+        input.project_id,
+        input.issue_id,
+    )?;
+    let detail = read_issue_detail(&database.connection, &input)?;
+    Ok((detail, timeline_updated))
+}
+
+#[cfg(test)]
 pub(crate) fn refresh_issue_remote_availability_in_data_dir(
     data_dir: &Path,
     input: GetIssueDetailInput,
 ) -> Result<IssueDetailRecord, CommandError> {
-    let database = open_issue_database(data_dir)?;
-    refresh_remote_availability(&database.connection, input.project_id, input.issue_id)?;
-    read_issue_detail(&database.connection, &input)
+    refresh_issue_remote_availability_in_data_dir_with_status(data_dir, input)
+        .map(|(detail, _timeline_updated)| detail)
 }
 
 pub(crate) fn apply_issue_recovery_in_data_dir(
@@ -198,8 +235,9 @@ pub async fn refresh_issue_remote_availability(
     input: GetIssueDetailInput,
 ) -> Result<IssueDetailRecord, CommandError> {
     let data_dir = super::commands::prepare_issue_data_dir(&app, &state)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        refresh_issue_remote_availability_in_data_dir(&data_dir, input)
+    let issue_id = input.issue_id;
+    let (detail, timeline_updated) = tauri::async_runtime::spawn_blocking(move || {
+        refresh_issue_remote_availability_in_data_dir_with_status(&data_dir, input)
     })
     .await
     .map_err(|error| {
@@ -209,7 +247,11 @@ pub async fn refresh_issue_remote_availability(
         )
         .with_reason("availabilityRefreshFailed")
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    })??;
+    if timeline_updated {
+        super::completion_comment::emit_issue_timeline_changed(&app, Some(issue_id), None);
+    }
+    Ok(detail)
 }
 
 #[tauri::command]
@@ -347,3 +389,7 @@ mod tests;
 #[cfg(test)]
 #[path = "unavailable_recovery_actions_test.rs"]
 mod action_tests;
+
+#[cfg(test)]
+#[path = "unavailable_recovery_timeline_test.rs"]
+mod timeline_tests;

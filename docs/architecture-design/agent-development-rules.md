@@ -363,7 +363,7 @@ Git 命令 adapter（`src-tauri/src/git/command.rs`）必须把同一套 login+i
 2. **探测必须单飞、预算必须给足、失败要重试**。应用启动 / 打开项目会同时恢复多个项目终端，若每个 spawn 各自拉起一个交互式 shell，实测单次 `.zshrc`（nvm / compinit / pyenv / rbenv）加载会从数秒涨到 40s 以上并集体超时；探测要串行（`INTERACTIVE_PROBE_LOCK`），整体预算按重载机器实测给足（`INTERACTIVE_PATH_TIMEOUT`，多次尝试共享），并在快速失败时重试（`INTERACTIVE_PROBE_ATTEMPTS`）。收紧这个预算等于把「重载」直接变成「找不到 node」。
 3. **禁止在 spawn 时静默降级**。缺 nvm 目录的 `PATH` 一旦注入子进程，用户看到的报错（`env: node: No such file or directory`、`codex app-server 二进制未找到`）与真实根因无关，排查成本极高。降级只能作为「本次 spawn 仍要跑」的显式回退，并且必须保持可被后续重试纠正。
 
-回归：`src-tauri/src/agent/command_detector.rs::tests` 的 `resolve_interactive_shell_path_retries_transient_probe_failure`、`interactive_path_fallback_is_not_cacheable`、`interactive_path_resolution_marks_pty_result_cacheable`。测试若修改 `HOME` / `ZDOTDIR` / `PATH` 等进程 env，必须用 `pin_test_interactive_shell_path` 固定当前线程的解析结果（进程级缓存是跨测试共享的），并获取 `src-tauri/src/agent/test_support.rs` 的 `crate::agent::test_support::pty_test_lock()` 串行执行，避免测试互相污染。
+回归：`src-tauri/src/agent/command_detector_interactive_path_tests.rs`（`command_detector::interactive_path_tests`）的 `resolve_interactive_shell_path_retries_transient_probe_failure`、`interactive_path_fallback_is_not_cacheable`、`interactive_path_resolution_marks_pty_result_cacheable`。`#[cfg(test)]` 下 `resolve_interactive_shell_path()` 未经 `pin_test_interactive_shell_path` 固定时默认返回当前进程 `PATH`（不探测宿主 `~/.zshrc`）；需要验证真实 `.zshrc` PTY 探测的测试显式调用 `resolve_interactive_shell_path_with_shells_and_env` 或 `pin_test_interactive_shell_path(resolve_interactive_shell_path_without_cache())`。测试若修改 `HOME` / `ZDOTDIR` / `PATH` 等进程 env，必须用 `pin_test_interactive_shell_path` 固定当前线程的解析结果，并获取 `src-tauri/src/agent/test_support.rs` 的 `crate::agent::test_support::pty_test_lock()` 串行执行，避免测试互相污染。
 
 ## 文案与国际化
 

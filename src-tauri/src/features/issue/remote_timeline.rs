@@ -7,6 +7,7 @@ use crate::types::issue::{
     IssueTimelineSource,
 };
 
+use super::remote_avatar_url::sanitize_stored_remote_avatar_url;
 use super::service::IssueService;
 use super::validation::issue_database_error;
 
@@ -15,6 +16,7 @@ pub struct RemoteCommentWrite {
     pub provider: String,
     pub remote_comment_id: String,
     pub author_login: String,
+    pub author_avatar_url: Option<String>,
     pub body: String,
     pub remote_created_at: i64,
 }
@@ -24,28 +26,45 @@ pub fn upsert_remote_comments(
     issue_id: i64,
     comments: &[RemoteCommentWrite],
 ) -> Result<(), CommandError> {
-    let connection = service.issue_repository.connection();
+    upsert_remote_comments_on_connection(service.issue_repository.connection(), issue_id, comments)
+        .map(|_| ())
+}
+
+pub(crate) fn upsert_remote_comments_on_connection(
+    connection: &Connection,
+    issue_id: i64,
+    comments: &[RemoteCommentWrite],
+) -> Result<usize, CommandError> {
+    let mut changed = 0usize;
     for comment in comments {
         reject_unknown_provider(&comment.provider)?;
-        connection
+        let sanitized_avatar = comment
+            .author_avatar_url
+            .as_deref()
+            .and_then(sanitize_stored_remote_avatar_url);
+        changed += connection
             .execute(
                 "INSERT INTO issue_remote_comments (
-                    issue_id, provider, remote_comment_id, author_login, body,
+                    issue_id, provider, remote_comment_id, author_login, author_avatar_url, body,
                     remote_created_at, remote_updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
-                 ON CONFLICT(issue_id, remote_comment_id) DO NOTHING",
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+                 ON CONFLICT(issue_id, remote_comment_id) DO UPDATE SET
+                    author_avatar_url = excluded.author_avatar_url
+                 WHERE excluded.author_avatar_url IS NOT NULL
+                   AND issue_remote_comments.author_avatar_url IS NOT excluded.author_avatar_url",
                 params![
                     issue_id,
                     comment.provider,
                     comment.remote_comment_id,
                     comment.author_login,
+                    sanitized_avatar,
                     comment.body,
                     comment.remote_created_at,
                 ],
             )
             .map_err(issue_database_error)?;
     }
-    Ok(())
+    Ok(changed)
 }
 
 fn reject_unknown_provider(provider: &str) -> Result<(), CommandError> {
@@ -65,6 +84,7 @@ pub struct RemoteEventWrite {
     pub remote_event_id: String,
     pub event_type: String,
     pub actor_login: Option<String>,
+    pub actor_avatar_url: Option<String>,
     pub remote_created_at: i64,
 }
 
@@ -73,27 +93,44 @@ pub fn upsert_remote_events(
     issue_id: i64,
     events: &[RemoteEventWrite],
 ) -> Result<(), CommandError> {
-    let connection = service.issue_repository.connection();
+    upsert_remote_events_on_connection(service.issue_repository.connection(), issue_id, events)
+        .map(|_| ())
+}
+
+pub(crate) fn upsert_remote_events_on_connection(
+    connection: &Connection,
+    issue_id: i64,
+    events: &[RemoteEventWrite],
+) -> Result<usize, CommandError> {
+    let mut changed = 0usize;
     for event in events {
-        connection
+        let sanitized_avatar = event
+            .actor_avatar_url
+            .as_deref()
+            .and_then(sanitize_stored_remote_avatar_url);
+        changed += connection
             .execute(
                 "INSERT INTO issue_remote_events (
                     issue_id, provider, remote_event_id, event_type, actor_login,
-                    remote_created_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-                 ON CONFLICT(issue_id, remote_event_id) DO NOTHING",
+                    actor_avatar_url, remote_created_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(issue_id, remote_event_id) DO UPDATE SET
+                    actor_avatar_url = excluded.actor_avatar_url
+                 WHERE excluded.actor_avatar_url IS NOT NULL
+                   AND issue_remote_events.actor_avatar_url IS NOT excluded.actor_avatar_url",
                 params![
                     issue_id,
                     event.provider,
                     event.remote_event_id,
                     event.event_type,
                     event.actor_login,
+                    sanitized_avatar,
                     event.remote_created_at,
                 ],
             )
             .map_err(issue_database_error)?;
     }
-    Ok(())
+    Ok(changed)
 }
 
 pub(crate) fn load_issue_timeline(
@@ -142,6 +179,7 @@ fn local_entries(
             actor: IssueTimelineActor {
                 name,
                 avatar_path,
+                avatar_url: None,
                 actor_kind: row.actor_kind,
                 agent_type,
             },
@@ -159,7 +197,7 @@ fn remote_comment_entries(
 ) -> Result<Vec<IssueTimelineEntry>, CommandError> {
     let mut statement = connection
         .prepare(
-            "SELECT author_login, body, remote_created_at
+            "SELECT author_login, body, remote_created_at, author_avatar_url
              FROM issue_remote_comments
              WHERE issue_id = ?1
              ORDER BY remote_created_at ASC, id ASC",
@@ -167,11 +205,15 @@ fn remote_comment_entries(
         .map_err(issue_database_error)?;
     let rows = statement
         .query_map(params![issue_id], |row| {
+            let raw_avatar: Option<String> = row.get(3)?;
             Ok(IssueTimelineEntry {
                 action_type: IssueTimelineActionType::RemoteComment,
                 actor: IssueTimelineActor {
                     name: row.get(0)?,
                     avatar_path: None,
+                    avatar_url: raw_avatar
+                        .as_deref()
+                        .and_then(sanitize_stored_remote_avatar_url),
                     actor_kind: "remote".to_string(),
                     agent_type: None,
                 },
@@ -191,7 +233,7 @@ fn remote_event_entries(
 ) -> Result<Vec<IssueTimelineEntry>, CommandError> {
     let mut statement = connection
         .prepare(
-            "SELECT actor_login, remote_created_at, event_type, payload_json
+            "SELECT actor_login, remote_created_at, event_type, payload_json, actor_avatar_url
              FROM issue_remote_events
              WHERE issue_id = ?1
              ORDER BY remote_created_at ASC, id ASC",
@@ -202,6 +244,7 @@ fn remote_event_entries(
             let actor_login: Option<String> = row.get(0)?;
             let event_type: String = row.get(2)?;
             let payload_json: String = row.get(3)?;
+            let raw_avatar: Option<String> = row.get(4)?;
             let origin_url = if event_type == "remote_origin" {
                 origin_url_from_payload(&payload_json)
             } else {
@@ -216,6 +259,9 @@ fn remote_event_entries(
                 actor: IssueTimelineActor {
                     name: actor_login.unwrap_or_default(),
                     avatar_path: None,
+                    avatar_url: raw_avatar
+                        .as_deref()
+                        .and_then(sanitize_stored_remote_avatar_url),
                     actor_kind: "remote".to_string(),
                     agent_type: None,
                 },
@@ -232,6 +278,10 @@ fn remote_event_entries(
 #[cfg(test)]
 #[path = "remote_timeline_test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "remote_timeline_avatar_test.rs"]
+mod avatar_tests;
 
 fn origin_url_from_payload(payload_json: &str) -> Option<String> {
     let payload: serde_json::Value = serde_json::from_str(payload_json).ok()?;

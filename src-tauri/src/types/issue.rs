@@ -352,12 +352,28 @@ impl IssueTimelineActionType {
     }
 }
 
+/// Issue 时间轴变更事件名（与 TS `ISSUE_TIMELINE_CHANGED_EVENT` 同步）。
+pub const ISSUE_TIMELINE_CHANGED_EVENT: &str = "issue-timeline-changed";
+
+/// `issue-timeline-changed` 事件载荷（与 TS `IssueTimelineChangedEvent` 同步）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueTimelineChangedEvent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue_id: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<i64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IssueTimelineActor {
     pub name: String,
     pub avatar_path: Option<String>,
-    /// 操作者类型：`user` 或 `agent`。前端按此切换头像来源。
+    /// 远程操作者的安全头像 URL（仅远程条目存在且经协议校验；本地条目为 `None`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
+    /// 操作者类型：`user`、`agent` 或 `remote`。前端按此切换头像来源。
     pub actor_kind: String,
     /// Agent 操作者的类型（如 `codex` / `claude`）；用户操作者为 `None`。
     #[serde(skip_serializing_if = "Option::is_none")]

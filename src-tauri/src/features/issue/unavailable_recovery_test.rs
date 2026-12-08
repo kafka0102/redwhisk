@@ -319,7 +319,7 @@ fn missing_issue_fails_apply_issue_recovery() {
     assert_eq!(error.code, CommandErrorCode::IssueNotFound);
 }
 
-fn seed_file_issue(repo_path: &std::path::Path) -> (tempfile::TempDir, i64, i64) {
+pub(super) fn seed_file_issue(repo_path: &std::path::Path) -> (tempfile::TempDir, i64, i64) {
     let temp = tempfile::tempdir().expect("temp dir");
     let database = super::super::archive::open_issue_database(temp.path()).expect("database");
     database
@@ -429,4 +429,26 @@ fn refresh_issue_remote_availability_missing_issue_fails() {
     )
     .expect_err("refresh_issue_remote_availability");
     assert_eq!(error.code, CommandErrorCode::IssueNotFound);
+}
+
+#[test]
+fn refresh_issue_remote_availability_marks_forbidden_without_timeline_sync() {
+    let repo = tempfile::tempdir().expect("repo");
+    let (temp, project_id, issue_id) = seed_file_issue(repo.path());
+    let (detail, invocations) = with_simulated_forge_failure(ForgeIssueError::Forbidden, || {
+        refresh_issue_remote_availability_in_data_dir(
+            temp.path(),
+            GetIssueDetailInput {
+                project_id,
+                issue_id,
+            },
+        )
+        .expect("refresh_issue_remote_availability")
+    });
+    assert_eq!(invocations.len(), 1);
+    assert_eq!(
+        detail.projection.expect("projection").remote_state,
+        "unavailable"
+    );
+    assert!(detail.unavailable_banner.is_some());
 }

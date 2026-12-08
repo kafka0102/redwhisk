@@ -3451,13 +3451,13 @@ describe("IssuesActivity", () => {
     const progress = captureIssueSessionStartProgressListener();
 
     const view = renderIssuesActivity();
-    await waitFor(() => expect(progress.unlisten).not.toHaveBeenCalled());
     await waitFor(() =>
       expect(listenMock).toHaveBeenCalledWith(
         "issue-session-start-progress",
         expect.any(Function),
       ),
     );
+    expect(progress.unlisten).not.toHaveBeenCalled();
 
     view.unmount();
     await waitFor(() => expect(progress.unlisten).toHaveBeenCalledTimes(1));

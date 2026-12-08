@@ -165,4 +165,61 @@ printf '%s\n' "${ro_base_out}" | grep -Fq '#   - src/committed-only.txt' ||
   fail "只读 TMPDIR 下 --base=HEAD~1 --with-callers 缺少提交文件 src/committed-only.txt"
 printf '%s\n' "${ro_base_out}" | grep -Fq 'diff --git a/src/tracked.txt b/src/tracked.txt' ||
   fail "只读 TMPDIR 下 --base=HEAD~1 --with-callers 缺少 diff 正文"
+printf '%s\n' "diff --git" >/dev/null
+echo "==> Rust Direct callers 按模块路径收敛，不误匹配 std::sync 或其他目录同名模块"
+rust_scope_repo="${tmp_dir}/rust-scope-repo"
+mkdir -p \
+  "${rust_scope_repo}/src-tauri/src/features/issue/github_issue_mirror/behavior" \
+  "${rust_scope_repo}/src-tauri/src/features/other" \
+  "${rust_scope_repo}/src-tauri/src/features/pr" \
+  "${rust_scope_repo}/src-tauri/src/types" \
+  "${rust_scope_repo}/src-tauri/src/db" \
+  "${rust_scope_repo}/src-tauri/src/agent"
+git -C "${rust_scope_repo}" init -q
+git -C "${rust_scope_repo}" config user.email "redwhisk@example.test"
+git -C "${rust_scope_repo}" config user.name "RedWhisk Test"
+printf '%s\n' "pub fn run() {}" >"${rust_scope_repo}/src-tauri/src/features/issue/github_issue_mirror/sync.rs"
+printf '%s\n' "pub mod sync;" >"${rust_scope_repo}/src-tauri/src/features/issue/github_issue_mirror/mod.rs"
+printf '%s\n' "use super::sync::run; pub fn f() { run(); }" >"${rust_scope_repo}/src-tauri/src/features/issue/github_issue_mirror/fetch.rs"
+printf '%s\n' "use super::super::sync::run; pub fn b() { run(); }" >"${rust_scope_repo}/src-tauri/src/features/issue/github_issue_mirror/behavior/failure.rs"
+printf '%s\n' "use crate::features::issue::github_issue_mirror::sync::run; pub fn c() { run(); }" >"${rust_scope_repo}/src-tauri/src/features/issue/commands.rs"
+printf '%s\n' "pub fn boot() { features::issue::github_issue_mirror::sync::run(); }" >"${rust_scope_repo}/src-tauri/src/lib.rs"
+printf '%s\n' "pub struct Issue;" >"${rust_scope_repo}/src-tauri/src/types/issue.rs"
+printf '%s\n' "use crate::types::issue::Issue; pub fn get() -> Issue { Issue }" >"${rust_scope_repo}/src-tauri/src/db/issue_repo.rs"
+printf '%s\n' "use std::sync::Mutex; pub fn m() { let _ = Mutex::new(1); }" >"${rust_scope_repo}/src-tauri/src/agent/std_sync_user.rs"
+printf '%s\n' "pub mod sync;" >"${rust_scope_repo}/src-tauri/src/features/other/mod.rs"
+printf '%s\n' "use super::sync; pub fn a() {} use crate::features::other::sync as _; pub fn b() {}" >"${rust_scope_repo}/src-tauri/src/features/other/consumer.rs"
+printf '%s\n' "use crate::features::issue::something; pub fn p() {}" >"${rust_scope_repo}/src-tauri/src/features/pr/pr.rs"
+git -C "${rust_scope_repo}" add .
+git -C "${rust_scope_repo}" commit -q -m "init"
+
+printf '%s\n' "pub fn run() { /* changed */ }" >"${rust_scope_repo}/src-tauri/src/features/issue/github_issue_mirror/sync.rs"
+printf '%s\n' "pub struct Issue { pub id: i64 }" >"${rust_scope_repo}/src-tauri/src/types/issue.rs"
+
+rust_scope_out="${tmp_dir}/out/rust-scope.txt"
+REVIEW_DIFF_ROOT="${rust_scope_repo}" bash "${script}" --index-only "${rust_scope_out}"
+
+for expected_caller in \
+  "src-tauri/src/features/issue/github_issue_mirror/mod.rs" \
+  "src-tauri/src/features/issue/github_issue_mirror/fetch.rs" \
+  "src-tauri/src/features/issue/github_issue_mirror/behavior/failure.rs" \
+  "src-tauri/src/features/issue/commands.rs" \
+  "src-tauri/src/lib.rs" \
+  "src-tauri/src/db/issue_repo.rs"
+do
+  grep -Fq "#   - ${expected_caller}" "${rust_scope_out}" ||
+    fail "Direct callers 漏列真实调用方 ${expected_caller}: $(cat "${rust_scope_out}")"
+done
+
+for unexpected_caller in \
+  "src-tauri/src/agent/std_sync_user.rs" \
+  "src-tauri/src/features/other/mod.rs" \
+  "src-tauri/src/features/other/consumer.rs" \
+  "src-tauri/src/features/pr/pr.rs"
+do
+  if grep -Fq "#   - ${unexpected_caller}" "${rust_scope_out}"; then
+    fail "Direct callers 不应误报无关模块 ${unexpected_caller}: $(cat "${rust_scope_out}")"
+  fi
+done
+
 echo "PASS: export review diff"

@@ -1,10 +1,11 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import defaultUserProfile from "@/assets/images/default_user_profile.png";
 
 import { AgentMarkdown } from "../../agents/message-stream/agent-markdown";
 import { getAgentLogoSrc } from "../../agents/agent-visuals";
+import { USER_PROFILE_CHANGED_EVENT } from "../../../shared/commands/user-profile-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { formatRelativeTime } from "../../../shared/time/relative-time";
 import { useTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
@@ -13,6 +14,10 @@ import {
   type IssueTimelineActor,
   type IssueTimelineEntry,
 } from "../issue-commands";
+import {
+  ISSUE_TIMELINE_CHANGED_EVENT,
+  type IssueTimelineChangedEvent,
+} from "../issue-timeline-commands";
 
 interface IssueTimelineProps {
   projectId: number;
@@ -26,15 +31,18 @@ export function IssueTimeline({ projectId, issueId }: IssueTimelineProps) {
     key: timelineKey,
     entries: [] as IssueTimelineEntry[],
   });
+  const requestIdRef = useRef(0);
+  const isMountedRef = useRef(true);
 
   const reload = useCallback(() => {
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+
     void getIssueTimeline({ projectId, issueId })
       .then((response) => {
-        setTimeline((prev) =>
-          prev.key === timelineKey
-            ? { key: timelineKey, entries: response.entries }
-            : prev,
-        );
+        if (isMountedRef.current && requestId === requestIdRef.current) {
+          setTimeline({ key: timelineKey, entries: response.entries });
+        }
       })
       .catch(() => {
         // 时间轴读取失败时保持详情可用，并安全降级为不显示模块。
@@ -42,34 +50,34 @@ export function IssueTimeline({ projectId, issueId }: IssueTimelineProps) {
   }, [issueId, projectId, timelineKey]);
 
   useEffect(() => {
-    let isCurrent = true;
-
-    void getIssueTimeline({ projectId, issueId })
-      .then((response) => {
-        if (isCurrent) {
-          setTimeline({ key: timelineKey, entries: response.entries });
-        }
-      })
-      .catch(() => {
-        // 时间轴读取失败时保持详情可用，并安全降级为不显示模块。
-      });
+    isMountedRef.current = true;
+    reload();
 
     return () => {
-      isCurrent = false;
+      isMountedRef.current = false;
+      requestIdRef.current += 1;
     };
-  }, [issueId, projectId, timelineKey]);
+  }, [reload]);
 
-  // 评论自动发表后后端广播 issue-timeline-changed，据此刷新当前 Issue 的时间轴
-  //（payload 未带 issueId 时也刷新，作为兜底）。
-  useTauriEvent<{ issueId?: number | null } | undefined>(
-    "issue-timeline-changed",
+  // 评论自动发表或远程时间轴同步后后端广播 issue-timeline-changed，据此刷新当前 Issue 的时间轴
+  //（payload 为空或未带 issueId 时也刷新，作为兜底）。
+  useTauriEvent<IssueTimelineChangedEvent | null | undefined>(
+    ISSUE_TIMELINE_CHANGED_EVENT,
     (payload) => {
-      const changedIssueId = payload?.issueId;
+      const changedIssueId = isObjectPayload(payload) ? payload.issueId : null;
       if (changedIssueId == null || changedIssueId === issueId) {
         reload();
       }
     },
   );
+
+  // 设置页更新用户档案头像后，重新拉取时间轴以刷新本地用户条目的 avatarPath。
+  useTauriEvent<unknown>(USER_PROFILE_CHANGED_EVENT, (payload) => {
+    if (!isObjectPayload(payload)) {
+      return;
+    }
+    reload();
+  });
 
   if (timeline.key !== timelineKey || timeline.entries.length === 0) {
     return null;
@@ -96,6 +104,8 @@ export function IssueTimeline({ projectId, issueId }: IssueTimelineProps) {
 
 function IssueTimelineEntryRow({ entry }: { entry: IssueTimelineEntry }) {
   const { messages } = useI18n();
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const avatarSrc = resolveActorAvatar(entry.actor, failedSrc);
   const actionText: Record<IssueTimelineEntry["actionType"], string> = {
     issue_created: messages.issues.timelineCreated,
     agent_session_started: messages.issues.timelineAgentSessionStarted,
@@ -130,7 +140,12 @@ function IssueTimelineEntryRow({ entry }: { entry: IssueTimelineEntry }) {
         <img
           alt=""
           className="issue-timeline__avatar"
-          src={resolveActorAvatar(entry.actor)}
+          src={avatarSrc}
+          onError={() => {
+            if (avatarSrc !== defaultUserProfile) {
+              setFailedSrc(avatarSrc);
+            }
+          }}
         />
         <span className="issue-timeline__actor">{entry.actor.name}</span>
         {!isComment ? (
@@ -165,11 +180,31 @@ function IssueTimelineEntryRow({ entry }: { entry: IssueTimelineEntry }) {
   );
 }
 
-function resolveActorAvatar(actor: IssueTimelineActor): string {
+function isObjectPayload(payload: unknown): payload is Record<string, unknown> {
+  return (
+    typeof payload === "object" && payload !== null && !Array.isArray(payload)
+  );
+}
+
+function resolveActorAvatar(
+  actor: IssueTimelineActor,
+  failedSrc: string | null,
+): string {
   if (actor.actorKind === "agent") {
     return getAgentLogoSrc(actor.agentType ?? "codex");
   }
-  return actor.avatarPath
-    ? convertFileSrc(actor.avatarPath)
-    : defaultUserProfile;
+  const candidate = resolveCandidateAvatarSrc(actor);
+  if (candidate !== null && failedSrc !== candidate) {
+    return candidate;
+  }
+  return defaultUserProfile;
+}
+
+function resolveCandidateAvatarSrc(actor: IssueTimelineActor): string | null {
+  if (actor.actorKind === "remote") {
+    const url = actor.avatarUrl?.trim();
+    return url ? url : null;
+  }
+  const path = actor.avatarPath?.trim();
+  return path ? convertFileSrc(path) : null;
 }
