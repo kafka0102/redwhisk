@@ -165,4 +165,75 @@ printf '%s\n' "${ro_base_out}" | grep -Fq '#   - src/committed-only.txt' ||
   fail "只读 TMPDIR 下 --base=HEAD~1 --with-callers 缺少提交文件 src/committed-only.txt"
 printf '%s\n' "${ro_base_out}" | grep -Fq 'diff --git a/src/tracked.txt b/src/tracked.txt' ||
   fail "只读 TMPDIR 下 --base=HEAD~1 --with-callers 缺少 diff 正文"
+
+echo "==> Rust 与 TS 跨目录同名模块按路径消歧，且支持调用方上限折叠与行号精确"
+drepo="${tmp_dir}/disambig-repo"
+mkdir -p "${drepo}/src-tauri/src/alpha" "${drepo}/src-tauri/src/beta" \
+  "${drepo}/src/mod-a" "${drepo}/src/mod-b" "${drepo}/src/mod-c"
+git -C "${drepo}" init -q
+git -C "${drepo}" config user.email "redwhisk@example.test"
+git -C "${drepo}" config user.name "RedWhisk Test"
+printf '%s\n' "pub fn a() -> i32 { 1 }" >"${drepo}/src-tauri/src/alpha/session.rs"
+printf '%s\n' "pub mod session;" >"${drepo}/src-tauri/src/alpha/mod.rs"
+printf '%s\n' "use crate::alpha::session; pub fn f() -> i32 { session::a() }" >"${drepo}/src-tauri/src/alpha_consumer.rs"
+printf '%s\n' "pub fn b() -> i32 { 1 }" >"${drepo}/src-tauri/src/beta/session.rs"
+printf '%s\n' "pub mod session;" >"${drepo}/src-tauri/src/beta/mod.rs"
+printf '%s\n' "use super::session; pub fn g() -> i32 { session::b() }" >"${drepo}/src-tauri/src/beta/other.rs"
+printf '%s\n' "export type A = string;" >"${drepo}/src/mod-a/types.ts"
+printf '%s\n' 'import type { A } from "./types"; export const a: A = "1";' >"${drepo}/src/mod-a/use-a.ts"
+printf '%s\n' 'import type { A } from "@/mod-a/types"; export const aa: A = "2";' >"${drepo}/src/mod-c/alias-a.ts"
+printf '%s\n' "export type B = string;" >"${drepo}/src/mod-b/types.ts"
+printf '%s\n' 'import type { B } from "./types"; export const b: B = "1";' >"${drepo}/src/mod-b/use-b.ts"
+git -C "${drepo}" add -A
+git -C "${drepo}" commit -q -m "init"
+
+printf '%s\n' "pub fn a() -> i32 { 2 }" >"${drepo}/src-tauri/src/alpha/session.rs"
+printf '%s\n' "export type A = number;" >"${drepo}/src/mod-a/types.ts"
+
+disambig_index="${tmp_dir}/out/disambig-index.txt"
+REVIEW_DIFF_ROOT="${drepo}" bash "${script}" --index-only "${disambig_index}"
+for expected in \
+  '#   - src-tauri/src/alpha/mod.rs' \
+  '#   - src-tauri/src/alpha_consumer.rs' \
+  '#   - src/mod-a/use-a.ts' \
+  '#   - src/mod-c/alias-a.ts'
+do
+  grep -Fq "${expected}" "${disambig_index}" ||
+    fail "跨目录消歧遗漏直接调用方 ${expected}: $(cat "${disambig_index}")"
+done
+for unexpected in \
+  '#   - src-tauri/src/beta/mod.rs' \
+  '#   - src-tauri/src/beta/other.rs' \
+  '#   - src/mod-b/use-b.ts'
+do
+  if grep -Fq "${unexpected}" "${disambig_index}"; then
+    fail "跨目录同名假阳性未过滤 ${unexpected}: $(cat "${disambig_index}")"
+  fi
+done
+
+printf '%s\n' 'import type { A } from "./mod-a/types"; export const t = 1;' >"${drepo}/src/a_first.test.ts"
+git -C "${drepo}" add src/a_first.test.ts
+git -C "${drepo}" commit -q -m "add test caller"
+capped_out="${tmp_dir}/out/capped-callers.diff"
+REVIEW_MAX_CALLERS=2 REVIEW_DIFF_ROOT="${drepo}" bash "${script}" --with-callers "${capped_out}"
+if grep -Fq '#   - src/a_first.test.ts' "${capped_out}"; then
+  fail "上限折叠时应优先保留生产调用方而非 test 调用方: $(head -n 20 "${capped_out}")"
+fi
+grep -Fq '#   ... (omitted 3 more direct callers: 2 prod, 1 test; set REVIEW_MAX_CALLERS=0 for full list)' "${capped_out}" ||
+  fail "上限折叠摘要行不匹配: $(head -n 20 "${capped_out}")"
+types_line_info="$(grep -E '^#   - src/mod-a/types\.ts \(diff L[0-9]+-L[0-9]+,' "${capped_out}" || true)"
+[[ -n "${types_line_info}" ]] ||
+  fail "折叠输出缺少 src/mod-a/types.ts 行号索引"
+types_start="$(printf '%s\n' "${types_line_info}" | sed -E 's/.*\(diff L([0-9]+)-L[0-9]+,.*/\1/')"
+types_actual="$(sed -n "${types_start}p" "${capped_out}")"
+[[ "${types_actual}" == "diff --git a/src/mod-a/types.ts b/src/mod-a/types.ts" ]] ||
+  fail "上限折叠后第 ${types_start} 行偏移，实际为: ${types_actual}"
+
+uncapped_out="${tmp_dir}/out/uncapped-callers.txt"
+REVIEW_MAX_CALLERS=0 REVIEW_DIFF_ROOT="${drepo}" bash "${script}" --index-only "${uncapped_out}"
+grep -Fq '#   - src/a_first.test.ts' "${uncapped_out}" ||
+  fail "REVIEW_MAX_CALLERS=0 应输出全量含 test 调用方"
+if grep -Fq 'omitted ' "${uncapped_out}"; then
+  fail "REVIEW_MAX_CALLERS=0 不应出现折叠摘要"
+fi
 echo "PASS: export review diff"

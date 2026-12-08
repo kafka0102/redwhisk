@@ -11,14 +11,16 @@ usage() {
   cat <<'USAGE'
 用法:
   check-rustfmt.sh                  检查未提交的 src-tauri/**/*.rs（含未跟踪）
+  check-rustfmt.sh --write          格式化未提交的 src-tauri/**/*.rs（含未跟踪）
   check-rustfmt.sh --cached         只检查已暂存的 src-tauri/**/*.rs（pre-commit）
   check-rustfmt.sh --from <ref>     检查 <ref>..HEAD 的 src-tauri/**/*.rs（CI / 提交后复查）
-  check-rustfmt.sh --files f1 f2    检查指定文件
+  check-rustfmt.sh --files f1 f2    检查指定文件（加 --write 可格式化指定文件）
 未找到 rustfmt 时失败。没有 Rust 改动时退出 0。
 USAGE
 }
 
 mode=worktree
+write=0
 FROM_REF=""
 files=()
 while [[ $# -gt 0 ]]; do
@@ -39,6 +41,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --files) mode=files; shift ;;
+    --write) write=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *)
       if [[ "$mode" != files ]]; then
@@ -51,6 +54,11 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if (( write )) && [[ "$mode" != worktree && "$mode" != files ]]; then
+  echo "--write 仅支持默认未提交改动或 --files，不能与 --cached / --from 同用" >&2
+  exit 2
+fi
 
 if ! command -v rustfmt >/dev/null 2>&1; then
   echo "未找到 rustfmt，无法检查本次改动的 Rust 格式。" >&2
@@ -123,13 +131,24 @@ while IFS= read -r rel; do
     continue
   fi
   checked=$((checked + 1))
-  if ! rustfmt --edition 2021 --config skip_children=true --check "$path"; then
+  if (( write )); then
+    if ! rustfmt --edition 2021 --config skip_children=true "$path"; then
+      echo "  [VIOLATION] ${label} 执行 rustfmt --edition 2021 --config skip_children=true 失败"
+      fail=1
+    fi
+  elif ! rustfmt --edition 2021 --config skip_children=true --check "$path"; then
     echo "  [VIOLATION] ${label} 未通过 rustfmt --edition 2021 --config skip_children=true --check"
     fail=1
   fi
-done < <(collect_paths)
+done < <(collect_paths | LC_ALL=C sort -u)
 
-if (( checked == 0 && fail == 0 )); then
+if (( write )); then
+  if (( checked == 0 && fail == 0 )); then
+    echo "  (无待格式化的 Rust 文件)"
+  elif (( fail == 0 )); then
+    echo "  已格式化 ${checked} 个 Rust 文件"
+  fi
+elif (( checked == 0 && fail == 0 )); then
   echo "  (无待检查的 Rust 文件)"
   warn_noop
 fi
