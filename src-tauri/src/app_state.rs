@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::agent::acp_commands::AgentSlashCommandCache;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
@@ -19,6 +20,7 @@ const WINDOW_MODE_SINGLE: u8 = 1;
 
 pub struct AppState {
     pub agent_skills: AgentSkillIndex,
+    pub agent_slash_commands: AgentSlashCommandCache,
     pub local_data: Mutex<LocalDataService>,
     pub pty_sessions: PtySessionManager,
     pub project_terminals: ProjectTerminalRegistry,
@@ -44,6 +46,7 @@ impl AppState {
     pub fn new(local_data: LocalDataService) -> Self {
         Self {
             agent_skills: AgentSkillIndex::default(),
+            agent_slash_commands: AgentSlashCommandCache::new(),
             local_data: Mutex::new(local_data),
             pty_sessions: PtySessionManager::new(),
             project_terminals: ProjectTerminalRegistry::new(),

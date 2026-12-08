@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
+use crate::agent::acp_commands::parse_acp_available_commands_update;
 use crate::agent::antigravity_streaming::pending_question::PendingQuestion;
 use crate::agent::antigravity_streaming::tool_detail::{
     location_paths, map_antigravity_tool_detail_with_name, merge_raw_input_and_args,
@@ -13,6 +14,7 @@ use crate::agent::antigravity_streaming::usage::AntigravityUsageTracker;
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
 };
+use crate::types::agent_slash_command::AgentSlashCommand;
 
 #[path = "event_mapper_subagent.rs"]
 mod subagent;
@@ -47,6 +49,8 @@ pub struct AntigravityStreamMapper {
     pending_collab_launches: Vec<subagent::PendingCollabLaunch>,
     collab_launches: HashMap<String, subagent::CollabLaunchState>,
     pending_question: PendingQuestion,
+    available_slash_commands: Vec<AgentSlashCommand>,
+    has_commands_update: bool,
 }
 
 impl Default for AntigravityStreamMapper {
@@ -73,7 +77,22 @@ impl AntigravityStreamMapper {
             pending_collab_launches: Vec::new(),
             collab_launches: HashMap::new(),
             pending_question: PendingQuestion::default(),
+            available_slash_commands: Vec::new(),
+            has_commands_update: false,
         }
+    }
+
+    pub fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
+        self.available_slash_commands.clone()
+    }
+
+    pub(super) fn has_commands_update(&self) -> bool {
+        self.has_commands_update
+    }
+
+    pub(super) fn set_available_slash_commands(&mut self, commands: Vec<AgentSlashCommand>) {
+        self.available_slash_commands = commands;
+        self.has_commands_update = true;
     }
 
     /// 开始新一轮 turn，重置本轮正文、思考、工具缓冲与分段累积并返回 `TurnStarted`。
@@ -142,6 +161,14 @@ impl AntigravityStreamMapper {
                 .filter(|title| !title.is_empty())
                 .map(|title| vec![AgentStreamEvent::SessionTitleUpdated { title }])
                 .unwrap_or_default(),
+            Some("available_commands_update") => {
+                if let Some(commands) = parse_acp_available_commands_update(params) {
+                    self.set_available_slash_commands(commands.clone());
+                    vec![AgentStreamEvent::AvailableCommandsUpdated { commands }]
+                } else {
+                    Vec::new()
+                }
+            }
             _ => Vec::new(),
         }
     }
@@ -444,3 +471,7 @@ mod tests;
 #[cfg(test)]
 #[path = "event_mapper_subagent_tests.rs"]
 mod subagent_tests;
+
+#[cfg(test)]
+#[path = "event_mapper_commands_tests.rs"]
+mod commands_tests;

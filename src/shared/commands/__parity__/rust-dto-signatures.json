@@ -208,6 +208,14 @@
         "workspacePath": "required"
       }
     },
+    "AgentSlashCommand": {
+      "fields": {
+        "description": "required",
+        "inputHint": "required",
+        "name": "required",
+        "source": "required"
+      }
+    },
     "AgentStreamEventEnvelope": {
       "fields": {
         "epoch": "required",
@@ -1194,6 +1202,20 @@
         "agentType": "optional",
         "projectId": "optional",
         "workspacePath": "optional"
+      }
+    },
+    "ListAgentSlashCommandsInput": {
+      "fields": {
+        "agentProfileId": "optional",
+        "projectId": "required",
+        "sessionId": "optional",
+        "workspacePath": "optional"
+      }
+    },
+    "ListAgentSlashCommandsResponse": {
+      "fields": {
+        "availability": "required",
+        "commands": "required"
       }
     },
     "ListProjectLabelsInput": {
@@ -2416,6 +2438,24 @@
         "global"
       ]
     },
+    "AgentSlashCommandAvailability": {
+      "rename": "snake_case",
+      "variants": [
+        "ready",
+        "pending_connection",
+        "unsupported"
+      ]
+    },
+    "AgentSlashCommandSource": {
+      "rename": "snake_case",
+      "variants": [
+        "built_in",
+        "project_custom",
+        "user_custom",
+        "live_session",
+        "cached_session"
+      ]
+    },
     "AgentStreamEvent": {
       "rename": "snake_case",
       "variants": [
@@ -2431,7 +2471,8 @@
         "mode_changed",
         "model_changed",
         "effort_changed",
-        "session_title_updated"
+        "session_title_updated",
+        "available_commands_updated"
       ]
     },
     "AgentTimelineItem": {

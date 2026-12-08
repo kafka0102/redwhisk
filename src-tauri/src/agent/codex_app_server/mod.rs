@@ -24,3 +24,7 @@ pub mod transport;
 pub use client::CodexAppServerClient;
 pub use session::{CodexSessionConfig, CodexSessionHandle};
 pub use transport::{CodexAppServerError, CodexTransport};
+
+#[cfg(test)]
+#[path = "session_slash_commands_tests.rs"]
+mod session_slash_commands_tests;

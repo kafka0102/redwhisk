@@ -182,3 +182,31 @@ fn session_title_updated_serializes_with_camel_case_and_snake_tag() {
         json!({ "type": "session_title_updated", "title": "Refactor auth" })
     );
 }
+
+#[test]
+fn available_commands_updated_serializes_with_camel_case_and_snake_tag() {
+    use crate::types::agent_slash_command::{AgentSlashCommand, AgentSlashCommandSource};
+
+    let event = AgentStreamEvent::AvailableCommandsUpdated {
+        commands: vec![AgentSlashCommand {
+            name: "review".into(),
+            description: Some("Review code".into()),
+            input_hint: Some("[target]".into()),
+            source: AgentSlashCommandSource::LiveSession,
+        }],
+    };
+
+    let value = serde_json::to_value(&event).unwrap();
+    assert_eq!(
+        value,
+        json!({
+            "type": "available_commands_updated",
+            "commands": [{
+                "name": "review",
+                "description": "Review code",
+                "inputHint": "[target]",
+                "source": "live_session"
+            }]
+        })
+    );
+}

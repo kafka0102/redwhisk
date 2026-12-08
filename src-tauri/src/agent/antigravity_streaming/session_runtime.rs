@@ -391,7 +391,7 @@ fn handle_server_request(
         .map_err(|_| AntigravityStreamingError::Closed("permission decision channel closed".into()))
 }
 
-fn handle_notification(
+pub(super) fn handle_notification(
     state: &Arc<Mutex<SessionState>>,
     config: &AntigravitySessionConfig,
     method: &str,

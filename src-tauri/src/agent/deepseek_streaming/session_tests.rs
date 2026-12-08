@@ -254,3 +254,169 @@ fn write_fake_dsh(dir: &Path) -> (PathBuf, PathBuf) {
     }
     (script_path, log_path)
 }
+
+#[test]
+fn deepseek_handle_captures_available_commands_update_and_updates_cache() {
+    use crate::agent::acp_commands::AgentSlashCommandCache;
+    use crate::agent::session_handle::AgentSessionHandle;
+    use crate::types::agent_profile::AgentType;
+    use crate::types::agent_slash_command::AgentSlashCommandSource;
+
+    const CMD_ACP: &str = r#"#!/usr/bin/env bash
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  method=$(printf '%s' "$line" | sed -n 's/.*"method":"\([^"]*\)".*/\1/p')
+  case "$method" in
+    initialize)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1}}\n' "$id"
+      ;;
+    session/new)
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ds-cmd-1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Compact context"}]}}}\n'
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ds-cmd-1"}}\n' "$id"
+      ;;
+  esac
+done
+"#;
+
+    let temp = tempfile::tempdir().expect("temp");
+    let script_path = temp.path().join("fake-dsh-cmds.sh");
+    fs::write(&script_path, CMD_ACP).expect("write script");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = fs::metadata(&script_path).expect("meta").permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&script_path, permissions).expect("chmod");
+    }
+
+    let broadcaster = AgentEventBroadcaster::new();
+    let cache = AgentSlashCommandCache::new();
+    let cache_ref = cache.clone();
+    broadcaster.set_available_commands_handler(move |agent_type, project_id, commands| {
+        cache_ref.update(agent_type, project_id, commands.to_vec());
+    });
+    let event_log = Arc::new(Mutex::new(Vec::<AgentStreamEvent>::new()));
+    let handle = DeepSeekSessionHandle::start(DeepSeekSessionConfig {
+        project_id: 12,
+        session_id: 99,
+        binary: script_path.to_string_lossy().into_owned(),
+        cwd: temp.path().to_string_lossy().into_owned(),
+        dangerous: false,
+        mode_id: None,
+        resume_session_id: None,
+        broadcaster,
+        event_log: Arc::clone(&event_log),
+    })
+    .expect("start deepseek");
+
+    let trait_handle: &dyn AgentSessionHandle = &handle;
+    let live = trait_handle.available_slash_commands();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].name, "compact");
+    assert_eq!(live[0].source, AgentSlashCommandSource::LiveSession);
+
+    let cached = cache
+        .get(AgentType::DeepSeek, 12)
+        .expect("deepseek cache updated");
+    assert_eq!(cached[0].name, "compact");
+    assert_eq!(cached[0].source, AgentSlashCommandSource::CachedSession);
+    handle.shutdown();
+}
+
+#[test]
+fn deepseek_backfill_early_commands_preserves_live_update_and_backfills_when_absent() {
+    use serde_json::{json, Value};
+    use std::collections::HashMap;
+
+    use super::event_mapper::DeepSeekStreamMapper;
+    use super::handshake::backfill_early_commands;
+    use super::session::{handle_notification, SessionState};
+    use crate::agent::acp_commands::EarlyAcpCommandsCollector;
+
+    let temp = tempfile::tempdir().expect("temp");
+    let cfg = DeepSeekSessionConfig {
+        project_id: 1,
+        session_id: 2,
+        binary: temp.path().to_string_lossy().into_owned(),
+        cwd: temp.path().to_string_lossy().into_owned(),
+        dangerous: false,
+        mode_id: None,
+        resume_session_id: None,
+        broadcaster: AgentEventBroadcaster::new(),
+        event_log: Arc::new(Mutex::new(Vec::new())),
+    };
+    let make_state = |sid: &str| {
+        Arc::new(Mutex::new(SessionState {
+            session_id: Some(sid.to_string()),
+            mapper: DeepSeekStreamMapper::new(),
+            pending_permissions: HashMap::new(),
+        }))
+    };
+    let cmd_payload = |sid: &str, names: &[&str]| {
+        let items: Vec<Value> = names.iter().map(|n| json!({ "name": n })).collect();
+        json!({
+            "sessionId": sid,
+            "update": { "sessionUpdate": "available_commands_update", "availableCommands": items }
+        })
+    };
+
+    // Live update received after permanent handler registration must not be overwritten.
+    let collector_live = EarlyAcpCommandsCollector::new();
+    collector_live.record_notification("session/update", &cmd_payload("ds-r1", &["cmd-early"]));
+    let state_live = make_state("ds-r1");
+    handle_notification(
+        &state_live,
+        &cfg,
+        "session/update",
+        &cmd_payload("ds-r1", &["cmd-live"]),
+    );
+    assert_eq!(
+        backfill_early_commands(&collector_live, &state_live, "ds-r1"),
+        None
+    );
+    let live_cmds = state_live.lock().unwrap().mapper.available_slash_commands();
+    assert_eq!(live_cmds.len(), 1);
+    assert_eq!(live_cmds[0].name, "cmd-live");
+
+    // Explicit empty live update also prevents stale cmd-early backfill.
+    let collector_cleared = EarlyAcpCommandsCollector::new();
+    collector_cleared.record_notification("session/update", &cmd_payload("ds-r2", &["cmd-early"]));
+    let state_cleared = make_state("ds-r2");
+    handle_notification(
+        &state_cleared,
+        &cfg,
+        "session/update",
+        &cmd_payload("ds-r2", &[]),
+    );
+    assert_eq!(
+        backfill_early_commands(&collector_cleared, &state_cleared, "ds-r2"),
+        None
+    );
+    assert!(state_cleared
+        .lock()
+        .unwrap()
+        .mapper
+        .available_slash_commands()
+        .is_empty());
+
+    // Without any live update, cmd-early is backfilled.
+    let collector_early = EarlyAcpCommandsCollector::new();
+    collector_early.record_notification("session/update", &cmd_payload("ds-r3", &["cmd-early"]));
+    let state_early = make_state("ds-r3");
+    let event = backfill_early_commands(&collector_early, &state_early, "ds-r3")
+        .expect("backfill event when no live update arrived");
+    assert!(matches!(
+        event,
+        AgentStreamEvent::AvailableCommandsUpdated { ref commands }
+            if commands.len() == 1 && commands[0].name == "cmd-early"
+    ));
+    assert_eq!(
+        state_early
+            .lock()
+            .unwrap()
+            .mapper
+            .available_slash_commands()[0]
+            .name,
+        "cmd-early"
+    );
+}

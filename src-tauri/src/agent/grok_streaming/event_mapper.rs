@@ -20,11 +20,13 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+use crate::agent::acp_commands::parse_acp_available_commands_update;
 use crate::agent::grok_streaming::tool_detail::{
     location_paths, map_grok_tool_detail, merge_tool_input, tool_name_from_update, tool_output_text,
 };
 use crate::agent::grok_streaming::usage::GrokUsageLedger;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem, ToolCallStatus};
+use crate::types::agent_slash_command::AgentSlashCommand;
 
 #[path = "event_mapper_parse.rs"]
 mod parse;
@@ -64,6 +66,8 @@ pub(crate) struct GrokStreamMapper {
     tool_calls: HashMap<String, ToolCallState>,
     pub(super) child_session_ids: HashSet<String>,
     usage_ledger: GrokUsageLedger,
+    available_slash_commands: Vec<AgentSlashCommand>,
+    has_commands_update: bool,
 }
 
 /// 同一 toolCallId 跨更新的累积状态。
@@ -107,7 +111,22 @@ impl GrokStreamMapper {
             tool_calls: HashMap::new(),
             child_session_ids: subagent::new_child_ids(),
             usage_ledger: GrokUsageLedger::default(),
+            available_slash_commands: Vec::new(),
+            has_commands_update: false,
         }
+    }
+
+    pub fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
+        self.available_slash_commands.clone()
+    }
+
+    pub(super) fn has_commands_update(&self) -> bool {
+        self.has_commands_update
+    }
+
+    pub(super) fn set_available_slash_commands(&mut self, commands: Vec<AgentSlashCommand>) {
+        self.available_slash_commands = commands;
+        self.has_commands_update = true;
     }
 
     /// 开始新一轮（`session/prompt` 已发出）；`local_turn_id` 在服务端 `promptId`
@@ -164,6 +183,17 @@ impl GrokStreamMapper {
         let child_session_id = self.child_session_id(params);
         if child_session_id.is_some() {
             return self.map_child_notification(method, params, child_session_id);
+        }
+        if method == METHOD_SESSION_UPDATE {
+            let update = params.get("update").unwrap_or(&Value::Null);
+            if string_field(update, "sessionUpdate").as_deref() == Some("available_commands_update")
+            {
+                if let Some(commands) = parse_acp_available_commands_update(params) {
+                    self.set_available_slash_commands(commands.clone());
+                    return vec![AgentStreamEvent::AvailableCommandsUpdated { commands }];
+                }
+                return Vec::new();
+            }
         }
         let mut events = Vec::new();
         if let Some(event) = self.ensure_turn_started(params) {
@@ -463,3 +493,7 @@ mod tool_lifecycle_tests;
 #[cfg(test)]
 #[path = "event_mapper_subagent_tests.rs"]
 mod subagent_tests;
+
+#[cfg(test)]
+#[path = "event_mapper_commands_tests.rs"]
+mod commands_tests;

@@ -24,6 +24,7 @@ pub enum ClaudeStreamMessage {
         model: Option<String>,
         cwd: Option<String>,
         tools: Vec<String>,
+        slash_commands: Vec<String>,
     },
     /// `system/permission_denied`：权限被自动拒绝。
     SystemPermissionDenied {
@@ -185,25 +186,7 @@ pub fn parse_message(value: &Value) -> ClaudeStreamMessage {
 fn parse_system(value: &Value) -> ClaudeStreamMessage {
     let subtype = value.get("subtype").and_then(Value::as_str).unwrap_or("");
     match subtype {
-        "init" => ClaudeStreamMessage::SystemInit {
-            session_id: value
-                .get("session_id")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
-            model: value.get("model").and_then(Value::as_str).map(String::from),
-            cwd: value.get("cwd").and_then(Value::as_str).map(String::from),
-            tools: value
-                .get("tools")
-                .and_then(Value::as_array)
-                .map(|tools| {
-                    tools
-                        .iter()
-                        .filter_map(|tool| tool.as_str().map(String::from))
-                        .collect()
-                })
-                .unwrap_or_default(),
-        },
+        "init" => super::slash_commands::parse_system_init(value),
         "permission_denied" => ClaudeStreamMessage::SystemPermissionDenied {
             tool_name: value
                 .get("tool_name")
@@ -568,7 +551,8 @@ mod tests {
             "session_id": "abc-123",
             "model": "glm-5.2",
             "cwd": "/tmp",
-            "tools": ["Bash", "Read", "Edit"]
+            "tools": ["Bash", "Read", "Edit"],
+            "slash_commands": ["/compact", "review"]
         });
         let parsed = parse_message(&value);
         match parsed {
@@ -577,11 +561,13 @@ mod tests {
                 model,
                 cwd,
                 tools,
+                slash_commands,
             } => {
                 assert_eq!(session_id, "abc-123");
                 assert_eq!(model.as_deref(), Some("glm-5.2"));
                 assert_eq!(cwd.as_deref(), Some("/tmp"));
                 assert_eq!(tools, vec!["Bash", "Read", "Edit"]);
+                assert_eq!(slash_commands, vec!["compact", "review"]);
             }
             other => panic!("期望 SystemInit，实际 {other:?}"),
         }

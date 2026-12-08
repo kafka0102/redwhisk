@@ -29,6 +29,7 @@ const tsFiles = [
   path.join(srcDir, "features/issues/change-request-commands.ts"),
   path.join(srcDir, "features/issues/issue-completion/closeout-action.ts"),
   path.join(srcDir, "features/agents/agent-session-commands.ts"),
+  path.join(srcDir, "features/agents/agent-slash-commands.ts"),
   path.join(srcDir, "features/agents/standalone-session-complete-commands.ts"),
   path.join(srcDir, "features/agents/agent-terminal-commands.ts"),
   // agent-session DTOs 一部分定义在 agent-stream-types.ts（事件流 / timeline / 权限 /

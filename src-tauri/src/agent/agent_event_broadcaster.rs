@@ -23,9 +23,11 @@ use crate::agent::session_token_usage::{
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
 use crate::local_data_path::redwhisk_data_dir;
+use crate::types::agent_profile::AgentType;
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
 };
+use crate::types::agent_slash_command::AgentSlashCommand;
 
 /// 结构化 Agent 事件流的 Tauri event 名。
 pub const AGENT_SESSION_STREAM_EVENT: &str = "agent-session-stream-event";
@@ -61,6 +63,8 @@ struct SessionPersistenceState {
 /// TurnCompleted 信号订阅方（Issue 交付摘要等）。
 /// 参数：session_id + 快照 turn_source + turn_id；领域反应由 feature 自行完成。
 type TurnCompletedHandler = std::sync::Arc<dyn Fn(i64, String, String) + Send + Sync>;
+type AvailableCommandsHandler =
+    std::sync::Arc<dyn Fn(AgentType, i64, &[AgentSlashCommand]) + Send + Sync>;
 
 /// 跨 session 共享的事件广播器。
 ///
@@ -74,8 +78,10 @@ pub struct AgentEventBroadcaster {
     cursors: std::sync::Arc<Mutex<HashMap<i64, SessionCursor>>>,
     persistence: std::sync::Arc<Mutex<HashMap<i64, SessionPersistenceState>>>,
     snapshot_logs: std::sync::Arc<Mutex<HashMap<i64, SnapshotLogState>>>,
+    session_agent_types: std::sync::Arc<Mutex<HashMap<i64, AgentType>>>,
     log_write_lock: std::sync::Arc<Mutex<()>>,
     turn_completed_handler: std::sync::Arc<OnceLock<TurnCompletedHandler>>,
+    available_commands_handler: std::sync::Arc<OnceLock<AvailableCommandsHandler>>,
 }
 
 impl AgentEventBroadcaster {
@@ -100,6 +106,30 @@ impl AgentEventBroadcaster {
         let _ = self
             .turn_completed_handler
             .set(std::sync::Arc::new(handler));
+    }
+
+    /// 注入 AvailableCommandsUpdated 缓存同步回调（setup 阶段一次）。
+    pub fn set_available_commands_handler<F>(&self, handler: F)
+    where
+        F: Fn(AgentType, i64, &[AgentSlashCommand]) + Send + Sync + 'static,
+    {
+        let _ = self
+            .available_commands_handler
+            .set(std::sync::Arc::new(handler));
+    }
+
+    /// 记录会话对应的 AgentType，供 `AvailableCommandsUpdated` 写入按 `(AgentType, project_id)` 隔离的缓存。
+    pub fn register_session_agent_type(&self, session_id: i64, agent_type: AgentType) {
+        if let Ok(mut guard) = self.session_agent_types.lock() {
+            guard.insert(session_id, agent_type);
+        }
+    }
+
+    fn session_agent_type(&self, session_id: i64) -> Option<AgentType> {
+        self.session_agent_types
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(&session_id).cloned())
     }
 
     /// 注册一个新 session，分配起始游标。
@@ -139,6 +169,9 @@ impl AgentEventBroadcaster {
         if let Ok(mut snapshot_logs) = self.snapshot_logs.lock() {
             snapshot_logs.remove(&session_id);
         }
+        if let Ok(mut agent_types) = self.session_agent_types.lock() {
+            agent_types.remove(&session_id);
+        }
     }
 
     /// 广播一条结构化事件。
@@ -148,10 +181,19 @@ impl AgentEventBroadcaster {
     /// 若 `AppHandle` 尚未注入（setup 未完成），事件被丢弃——此路径不应发生
     /// 在正常运行期，调用方无需处理。
     pub fn emit_stream_event(&self, project_id: i64, session_id: i64, event: AgentStreamEvent) {
+        if let AgentStreamEvent::AvailableCommandsUpdated { commands } = &event {
+            if let (Some(handler), Some(agent_type)) = (
+                self.available_commands_handler.get(),
+                self.session_agent_type(session_id),
+            ) {
+                handler(agent_type, project_id, commands);
+            }
+        }
         let Some(app_handle) = self.app_handle.get() else {
             return;
         };
         let (seq, epoch) = self.advance_cursor(session_id);
+        let is_commands_update = matches!(event, AgentStreamEvent::AvailableCommandsUpdated { .. });
         let mut envelope = AgentStreamEventEnvelope {
             project_id,
             session_id,
@@ -160,8 +202,9 @@ impl AgentEventBroadcaster {
             event,
             log_offset: None,
         };
-        let should_refresh_list = self.persist_stream_event(&mut envelope)
-            || should_refresh_session_list_for_stream_event(&envelope.event);
+        let should_refresh_list = !is_commands_update
+            && (self.persist_stream_event(&mut envelope)
+                || should_refresh_session_list_for_stream_event(&envelope.event));
         // 广播失败只忽略：前端可经 read_agent_timeline 补历史，不应阻塞 Agent 执行。
         let _ = app_handle.emit(AGENT_SESSION_STREAM_EVENT, envelope);
         if should_refresh_list {

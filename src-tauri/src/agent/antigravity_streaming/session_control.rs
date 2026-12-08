@@ -1,17 +1,21 @@
 //! Antigravity ACP 会话握手、启动配置同步与动态配置切换辅助模块。
 
+use std::sync::{Arc, Mutex};
+
 use serde_json::{json, Value};
 
+use crate::agent::acp_commands::{resolve_early_commands_event, EarlyAcpCommandsCollector};
 use crate::agent::antigravity_streaming::catalog::{
     is_supported_antigravity_mode, parse_session_catalog, AntigravityCatalog,
 };
 use crate::agent::antigravity_streaming::event_mapper::METHOD_SESSION_UPDATE;
 use crate::agent::antigravity_streaming::session::AntigravitySessionConfig;
+use crate::agent::antigravity_streaming::session_runtime::SessionState;
 use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
 use crate::agent::session_handle::AgentSessionError;
-use crate::types::agent_session_stream::AgentStreamEvent;
+use crate::types::agent_session_stream::{AgentMode, AgentStreamEvent};
 
 pub(super) const INITIALIZE_METHOD: &str = "initialize";
 pub(super) const SESSION_NEW_METHOD: &str = "session/new";
@@ -309,4 +313,119 @@ fn is_non_parent_session(parent_session_id: Option<&str>, params: &Value) -> boo
         return false;
     };
     incoming != parent
+}
+
+pub(super) fn attach_early_commands_collector(
+    transport: &AntigravityStreamingTransport,
+) -> EarlyAcpCommandsCollector {
+    let collector = EarlyAcpCommandsCollector::new();
+    let collector_ref = collector.clone();
+    transport.set_notification_handler(Arc::new(move |method, params| {
+        collector_ref.record_notification(method, params);
+    }));
+    collector
+}
+
+pub(super) fn backfill_early_commands(
+    early_commands: &EarlyAcpCommandsCollector,
+    state: &Arc<Mutex<SessionState>>,
+    session_id: &str,
+) -> Option<AgentStreamEvent> {
+    let mut guard = state.lock().ok()?;
+    resolve_early_commands_event(
+        early_commands,
+        session_id,
+        guard.mapper.has_commands_update(),
+        |commands| guard.mapper.set_available_slash_commands(commands),
+    )
+}
+
+pub(super) fn update_session_model(
+    transport: &AntigravityStreamingTransport,
+    state: &Arc<Mutex<SessionState>>,
+    session_id: &str,
+    model_id: &str,
+) -> Result<String, AgentSessionError> {
+    let model_id = trimmed_non_empty(Some(model_id))
+        .ok_or_else(|| AgentSessionError::Protocol("model id cannot be empty".into()))?;
+    let response = transport
+        .request(
+            SESSION_SET_CONFIG_OPTION_METHOD,
+            json!({
+                "sessionId": session_id,
+                "configId": CONFIG_ID_MODEL,
+                "value": model_id,
+            }),
+        )
+        .map_err(AgentSessionError::from)?;
+    let mut guard = state
+        .lock()
+        .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
+    guard.catalog.apply_update(&response);
+    guard.catalog.set_current_model(model_id.clone());
+    Ok(model_id)
+}
+
+pub(super) fn update_session_effort(
+    transport: &AntigravityStreamingTransport,
+    state: &Arc<Mutex<SessionState>>,
+    session_id: &str,
+    effort: Option<&str>,
+) -> Result<Option<String>, AgentSessionError> {
+    let normalized = trimmed_non_empty(effort);
+    let response = if let Some(value) = normalized.as_deref() {
+        Some(
+            transport
+                .request(
+                    SESSION_SET_CONFIG_OPTION_METHOD,
+                    json!({
+                        "sessionId": session_id,
+                        "configId": CONFIG_ID_THOUGHT_LEVEL,
+                        "value": value,
+                    }),
+                )
+                .map_err(AgentSessionError::from)?,
+        )
+    } else {
+        None
+    };
+    let mut guard = state
+        .lock()
+        .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
+    if let Some(ref value) = response {
+        guard.catalog.apply_update(value);
+    }
+    guard.catalog.set_current_effort(normalized.clone());
+    Ok(normalized)
+}
+
+pub(super) fn update_session_mode(
+    transport: &AntigravityStreamingTransport,
+    state: &Arc<Mutex<SessionState>>,
+    session_id: &str,
+    mode_id: &str,
+) -> Result<(String, Vec<AgentMode>), AgentSessionError> {
+    let normalized = mode_id.trim();
+    let acp_supports_auto = {
+        let guard = state
+            .lock()
+            .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
+        guard.catalog.modes.is_empty()
+            || guard
+                .catalog
+                .modes
+                .iter()
+                .any(|mode| mode.mode_id == AUTO_MODE)
+    };
+    let response = send_mode_switch(transport, session_id, normalized, acp_supports_auto)?;
+    let mut guard = state
+        .lock()
+        .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
+    if let Some(ref value) = response {
+        guard.catalog.apply_update(value);
+    }
+    guard.current_mode_id = Some(normalized.to_string());
+    guard.full_access_override = normalized == FULL_ACCESS_MODE;
+    guard.catalog.set_current_mode(normalized.to_string());
+    Ok((normalized.to_string(), guard.catalog.effective_modes()))
 }

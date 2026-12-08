@@ -19,7 +19,8 @@ use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::grok_streaming::argv::{append_attachment_paths, build_grok_agent_args};
 use crate::agent::grok_streaming::event_mapper::GrokStreamMapper;
 use crate::agent::grok_streaming::models::{
-    emit_model_changed, mark_active_model, open_grok_session, send_set_model_request,
+    attach_early_commands_collector, backfill_early_commands, emit_model_changed,
+    mark_active_model, open_grok_session, send_set_model_request,
 };
 use crate::agent::grok_streaming::permission::{self, PermissionLedger};
 use crate::agent::grok_streaming::steer::{
@@ -30,10 +31,12 @@ use crate::agent::grok_streaming::transport::{
 };
 use crate::agent::provider_spawn::program_from_command_snapshot;
 use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
+use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{
     AgentMode, AgentModel, AgentStreamEvent, AgentTimelineItem,
 };
+use crate::types::agent_slash_command::AgentSlashCommand;
 
 pub const INITIALIZE_METHOD: &str = "initialize";
 pub const SESSION_NEW_METHOD: &str = "session/new";
@@ -91,11 +94,14 @@ impl GrokSessionHandle {
         );
         let cwd = canonical_cwd(&config.cwd);
         let transport = GrokStreamingTransport::spawn(&program, &args, Some(&cwd))?;
+        config
+            .broadcaster
+            .register_session_agent_type(config.session_id, AgentType::Grok);
+        let early_commands = attach_early_commands_collector(&transport);
 
         transport.request(INITIALIZE_METHOD, initialize_params())?;
         let opened = open_grok_session(&transport, &cwd, config.resume_session_id.as_deref())?;
         let session_id = opened.session_id;
-
         let state = Arc::new(Mutex::new(SessionState {
             session_id: Some(session_id.clone()),
             available_models: opened.available_models,
@@ -121,6 +127,7 @@ impl GrokSessionHandle {
         }));
 
         watch_process_exit(&transport, Arc::clone(&state), config.clone());
+        let early_slash_commands = backfill_early_commands(&early_commands, &state, &session_id);
 
         emit(
             &config,
@@ -128,6 +135,9 @@ impl GrokSessionHandle {
                 thread_id: session_id,
             },
         );
+        if let Some(event) = early_slash_commands {
+            emit(&config, event);
+        }
 
         Ok(Self {
             transport: Mutex::new(Some(transport)),
@@ -338,6 +348,13 @@ impl AgentSessionHandle for GrokSessionHandle {
 
     fn thread_id(&self) -> Option<String> {
         GrokSessionHandle::session_id(self)
+    }
+
+    fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
+        self.state
+            .lock()
+            .map(|state| state.mapper.available_slash_commands())
+            .unwrap_or_default()
     }
 }
 

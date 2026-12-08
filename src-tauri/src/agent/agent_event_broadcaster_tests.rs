@@ -83,3 +83,53 @@ fn session_id_from_thread_started_returns_none_for_other_events() {
         None
     );
 }
+
+#[test]
+fn available_commands_handler_receives_updates_for_registered_session_and_cleans_on_unregister() {
+    use crate::agent::acp_commands::AgentSlashCommandCache;
+    use crate::types::agent_profile::AgentType;
+    use crate::types::agent_slash_command::{AgentSlashCommand, AgentSlashCommandSource};
+
+    let broadcaster = AgentEventBroadcaster::new();
+    let cache = AgentSlashCommandCache::new();
+    let cache_for_handler = cache.clone();
+    broadcaster.set_available_commands_handler(move |agent_type, project_id, commands| {
+        cache_for_handler.update(agent_type, project_id, commands.to_vec());
+    });
+    broadcaster.register_session(42);
+    broadcaster.register_session_agent_type(42, AgentType::Grok);
+
+    broadcaster.emit_stream_event(
+        7,
+        42,
+        AgentStreamEvent::AvailableCommandsUpdated {
+            commands: vec![AgentSlashCommand {
+                name: "review".into(),
+                description: Some("Review changes".into()),
+                input_hint: None,
+                source: AgentSlashCommandSource::LiveSession,
+            }],
+        },
+    );
+
+    let cached = cache.get(AgentType::Grok, 7).expect("cached commands");
+    assert_eq!(cached.len(), 1);
+    assert_eq!(cached[0].name, "review");
+    assert_eq!(cached[0].source, AgentSlashCommandSource::CachedSession);
+
+    broadcaster.unregister_session(42);
+    broadcaster.emit_stream_event(
+        7,
+        42,
+        AgentStreamEvent::AvailableCommandsUpdated {
+            commands: vec![AgentSlashCommand {
+                name: "other".into(),
+                description: None,
+                input_hint: None,
+                source: AgentSlashCommandSource::LiveSession,
+            }],
+        },
+    );
+    let still_cached = cache.get(AgentType::Grok, 7).expect("unregistered ignored");
+    assert_eq!(still_cached[0].name, "review");
+}

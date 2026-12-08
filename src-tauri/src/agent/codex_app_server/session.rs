@@ -37,6 +37,7 @@ use crate::types::agent_session_stream::{
     AgentTimelineItem, AgentUsage, PermissionBehavior, PermissionKind, SubagentRosterStatus,
     ToolCallStatus,
 };
+use crate::types::agent_slash_command::AgentSlashCommand;
 
 const DELTA_FLUSH_INTERVAL: Duration = Duration::from_millis(80);
 const NO_INTERRUPTIBLE_TURN: &str = "没有可中断的 Turn";
@@ -736,13 +737,13 @@ impl AgentSessionHandle for CodexSessionHandle {
     fn last_known_cwd(&self) -> Option<String> {
         CodexSessionHandle::last_known_cwd(self)
     }
+
+    fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
+        crate::agent::slash_commands::codex_static_commands(true)
+    }
 }
 
 impl CodexMode {
-    /// codex `thread/start` 的 sandbox 字符串值。
-    ///
-    /// 注意：thread/start 用字符串 sandbox（`workspace-write`），而
-    /// turn/start 用结构化 sandboxPolicy（`{type: "workspaceWrite"}`）。
     fn sandbox_policy_label(self) -> &'static str {
         match self {
             CodexMode::ReadOnly => "read-only",

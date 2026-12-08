@@ -13,6 +13,7 @@
 
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{AgentMode, AgentModel, AgentTimelineItem};
+use crate::types::agent_slash_command::AgentSlashCommand;
 
 /// 结构化 agent session 调用过程中的归一化错误。
 ///
@@ -134,5 +135,10 @@ pub trait AgentSessionHandle: Send + Sync {
     /// 完成流程据此识别运行中漂移到新 worktree 的情况。
     fn last_known_cwd(&self) -> Option<String> {
         None
+    }
+
+    /// 当前会话最新可用斜杠命令（ACP `available_commands_update` / Claude `system/init` / Codex 静态）。
+    fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
+        Vec::new()
     }
 }
