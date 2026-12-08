@@ -16,6 +16,8 @@ import { useI18n } from "../../../shared/i18n/i18n";
 interface ComposerAttachmentsProps {
   attachments: ComposerAttachment[];
   onRemove: (id: string) => void;
+  /** 是否显示末尾提示文案；默认 true，单窗口草稿页传 false。 */
+  showSavedHint?: boolean;
 }
 
 function iconForKind(kind: AgentAttachmentKindLiteral): ReactNode {
@@ -34,13 +36,17 @@ function iconForKind(kind: AgentAttachmentKindLiteral): ReactNode {
 export function ComposerAttachments({
   attachments,
   onRemove,
+  showSavedHint = true,
 }: ComposerAttachmentsProps) {
   const { messages } = useI18n();
   if (attachments.length === 0) {
     return null;
   }
   return (
-    <div className="agents-composer__attachments" data-pending="true">
+    <div
+      className="agents-composer__attachments"
+      data-pending={showSavedHint ? "true" : undefined}
+    >
       {attachments.map((attachment) => {
         const isError = attachment.status === "error";
         const isSaving = attachment.status === "saving";
@@ -81,9 +87,11 @@ export function ComposerAttachments({
           </span>
         );
       })}
-      <span className="agents-composer__attachments-hint">
-        {messages.agentsFeature.attachmentsSavedHint}
-      </span>
+      {showSavedHint ? (
+        <span className="agents-composer__attachments-hint">
+          {messages.agentsFeature.attachmentsSavedHint}
+        </span>
+      ) : null}
     </div>
   );
 }

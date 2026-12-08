@@ -115,6 +115,11 @@ export interface DeleteAgentSessionInput {
   deleteWorktree?: boolean;
 }
 
+export interface StandaloneInitialAttachmentInput {
+  sourcePath: string;
+  displayName: string;
+}
+
 export interface StartStandaloneAgentSessionInput {
   projectId: number;
   agentProfileId: number;
@@ -124,6 +129,7 @@ export interface StartStandaloneAgentSessionInput {
   model?: string | null;
   title?: string | null;
   initialPrompt?: string | null;
+  initialAttachments?: StandaloneInitialAttachmentInput[] | null;
   requestId?: string | null;
 }
 

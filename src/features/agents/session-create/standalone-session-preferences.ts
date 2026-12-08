@@ -1,5 +1,6 @@
 import { resolveRememberedInitialProfileId } from "../../../shared/agents/agent-launch-preference";
 import type {
+  StandaloneInitialAttachmentInput,
   StartStandaloneAgentSessionInput,
   WorkspaceMode,
 } from "../agent-session-commands";
@@ -34,6 +35,7 @@ export interface BuildStartStandaloneAgentSessionInputArgs {
   worktreeSetupCommand?: string;
   modelId: string | null;
   shouldIncludeModel: boolean;
+  initialAttachments?: readonly StandaloneInitialAttachmentInput[] | null;
   requestId?: string | null;
 }
 
@@ -98,6 +100,7 @@ export function buildStartStandaloneAgentSessionInput({
   worktreeSetupCommand,
   modelId,
   shouldIncludeModel,
+  initialAttachments,
   requestId,
 }: BuildStartStandaloneAgentSessionInputArgs): StartStandaloneAgentSessionInput {
   const trimmedSetup = worktreeSetupCommand?.trim() ?? "";
@@ -113,6 +116,9 @@ export function buildStartStandaloneAgentSessionInput({
       : {}),
     ...(shouldIncludeModel && trimmedModel.length > 0
       ? { model: trimmedModel }
+      : {}),
+    ...(initialAttachments && initialAttachments.length > 0
+      ? { initialAttachments: [...initialAttachments] }
       : {}),
     ...(trimmedRequestId.length > 0 ? { requestId: trimmedRequestId } : {}),
   };

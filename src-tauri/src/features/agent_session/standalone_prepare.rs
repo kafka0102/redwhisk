@@ -1,9 +1,11 @@
 use std::path::Path;
 
 use crate::agent::descriptor_for;
+use crate::agent::provider_descriptor::plan_tui_initial_prompt;
 use crate::db::agent_session_standalone_repository::AgentSessionStandaloneRepository;
 use crate::git::worktree::{cleanup_worktree, create_worktree_for_branch, list_local_branches};
 use crate::git::worktree_name::session_worktree_base_name;
+use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{
     IssueSessionStartProgressPhase, StandaloneSessionStartProgressEvent,
     StartStandaloneAgentSessionInput, WorkspaceMode, WorktreeOwner,
@@ -13,8 +15,8 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use super::log_path::build_log_path;
 use super::service::{
     agent_session_database_error, agent_session_start_error, current_epoch_millis,
-    resolve_target_branch, resolve_worktree_root_path, worktree_create_error, AgentSessionService,
-    SessionLaunchContext,
+    normalize_submitted_prompt, resolve_target_branch, resolve_worktree_root_path,
+    worktree_create_error, AgentSessionService, SessionLaunchContext,
 };
 use super::validation::{
     validate_profile_not_deleted, validate_profile_scope, validate_working_dir,
@@ -198,5 +200,25 @@ impl AgentSessionService<'_> {
                 })
             }
         }
+    }
+}
+
+pub(super) fn plan_standalone_tui_launch(
+    agent_type: &AgentType,
+    command_snapshot: &str,
+    working_dir: &str,
+    effective_prompt: Option<&str>,
+) -> (String, Option<String>, Option<String>) {
+    let tui_spawn_base =
+        descriptor_for(agent_type).prepare_tui_spawn_command(command_snapshot, working_dir);
+    match effective_prompt {
+        Some(prompt) => {
+            let plan = plan_tui_initial_prompt(agent_type, &tui_spawn_base, prompt);
+            let stdin_prompt = plan
+                .inject_stdin_after_register
+                .then(|| normalize_submitted_prompt(prompt));
+            (plan.spawn_command, plan.trailing_prompt, stdin_prompt)
+        }
+        None => (tui_spawn_base, None, None),
     }
 }

@@ -21,6 +21,13 @@ impl SessionTitleSource {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandaloneInitialAttachmentInput {
+    pub source_path: String,
+    pub display_name: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartStandaloneAgentSessionInput {
@@ -33,6 +40,8 @@ pub struct StartStandaloneAgentSessionInput {
     pub title: Option<String>,
     #[serde(default)]
     pub initial_prompt: Option<String>,
+    #[serde(default)]
+    pub initial_attachments: Option<Vec<StandaloneInitialAttachmentInput>>,
     #[serde(default)]
     pub request_id: Option<String>,
 }

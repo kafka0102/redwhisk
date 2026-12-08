@@ -27,10 +27,14 @@ import {
   setAgentThinking,
 } from "../agent-session-commands";
 import type { AgentMessageAttachment } from "../agent-session-commands";
-import type { AgentAttachmentKindLiteral } from "../agent-stream-types";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { steerOrStartRunningTurn } from "./steer-running-turn";
 import { useI18n } from "../../../shared/i18n/i18n";
+import {
+  basenameOf,
+  createLocalAttachmentId,
+  inferKind,
+} from "./attachment-utils";
 import type { ComposerAttachment, ComposerEffort } from "./composer-types";
 import type { TurnStatus } from "../message-stream/message-stream-types";
 
@@ -79,43 +83,6 @@ export interface UseAgentComposerResult {
 export interface QueuedFollowUp {
   message: string;
   attachments: ComposerAttachment[];
-}
-
-/** 生成简单的本地唯一 id（避免引入 uuid 依赖）。 */
-function createLocalId(): string {
-  return `att-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/** 从源路径提取 basename 作为展示名。 */
-function basenameOf(sourcePath: string): string {
-  const normalized = sourcePath.replace(/\\/g, "/");
-  const segments = normalized.split("/");
-  return segments[segments.length - 1] || sourcePath;
-}
-
-/**
- * 根据扩展名推断附件种类（与后端 `analyzeAttachment` 的前端镜像，仅用于 chip 图标）。
- * 后端 `saveAgentAttachment` 返回权威 kind，落盘成功后用后端值覆盖。
- */
-function inferKind(displayName: string): AgentAttachmentKindLiteral {
-  const lower = displayName.toLowerCase();
-  if (/\.(png|jpe?g|gif|webp|bmp|svg)$/.test(lower)) {
-    return "image";
-  }
-  if (/\.pdf$/.test(lower)) {
-    return "pdf";
-  }
-  if (/\.(docx?|rtf|odt)$/.test(lower)) {
-    return "word";
-  }
-  if (
-    /\.(txt|md|markdown|json|ya?ml|csv|tsv|log|rs|ts|tsx|js|jsx|py|go|java|c|cpp|h|sh|sql)$/.test(
-      lower,
-    )
-  ) {
-    return "text";
-  }
-  return "generic";
 }
 
 function toPayloadAttachments(
@@ -409,7 +376,7 @@ export function useAgentComposer({
       return;
     }
     const displayName = basenameOf(sourcePath);
-    const id = createLocalId();
+    const id = createLocalAttachmentId();
     const draft: ComposerAttachment = {
       id,
       displayName,

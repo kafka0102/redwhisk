@@ -6,6 +6,7 @@ mod active_time;
 pub mod active_time_heartbeat;
 mod antigravity_session_id_capture;
 mod antigravity_tui_archive;
+mod attachment_storage;
 mod claude_tui_archive;
 mod codex_session_id_capture;
 mod codex_session_log;
@@ -144,6 +145,9 @@ mod standalone_complete_worktree_tests;
 mod standalone_launch_progress_tests;
 #[cfg(test)]
 mod standalone_resume_tests;
+#[cfg(test)]
+#[path = "standalone_tui_attachments_tests.rs"]
+mod standalone_tui_attachments;
 #[cfg(test)]
 mod timeline_cursor_tests;
 #[cfg(test)]

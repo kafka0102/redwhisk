@@ -25,6 +25,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentComposer } from "./agent-composer";
+import { ComposerAttachments } from "./composer-attachments";
+import type { ComposerAttachment } from "./composer-types";
 import { clearComposerDraftCacheForTest } from "./use-agent-composer";
 import type { AgentUsage } from "../agent-stream-types";
 
@@ -1272,5 +1274,51 @@ describe("composer 宽度契约", () => {
     const rule = css.match(/\.agents-composer\s*\{[^}]+\}/)?.[0];
     expect(rule).toBeDefined();
     expect(rule).toMatch(/min-width:\s*0/);
+  });
+});
+
+describe("ComposerAttachments", () => {
+  const sampleAttachment: ComposerAttachment = {
+    id: "att-1",
+    displayName: "report.txt",
+    kind: "text",
+    savedPath: "/data/agent-attachments/1/report.txt",
+    status: "saved",
+  };
+
+  it("省略 showSavedHint 时默认展示 attachmentsSavedHint 提示", () => {
+    render(
+      <ComposerAttachments
+        attachments={[sampleAttachment]}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("report.txt")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Attachments are saved but will not be sent with messages yet.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("showSavedHint={false} 时不渲染 attachmentsSavedHint 提示", () => {
+    const { container } = render(
+      <ComposerAttachments
+        attachments={[sampleAttachment]}
+        onRemove={vi.fn()}
+        showSavedHint={false}
+      />,
+    );
+
+    expect(screen.getByText("report.txt")).toBeInTheDocument();
+    expect(
+      container.querySelector(".agents-composer__attachments-hint"),
+    ).toBeNull();
+    expect(
+      screen.queryByText(
+        "Attachments are saved but will not be sent with messages yet.",
+      ),
+    ).not.toBeInTheDocument();
   });
 });

@@ -460,8 +460,8 @@ pub use crate::types::agent_session_original::{
 };
 
 pub use crate::types::agent_session_standalone::{
-    SessionTitleSource, StandaloneSessionStartProgressEvent, StartStandaloneAgentSessionInput,
-    StartStandaloneAgentSessionResult,
+    SessionTitleSource, StandaloneInitialAttachmentInput, StandaloneSessionStartProgressEvent,
+    StartStandaloneAgentSessionInput, StartStandaloneAgentSessionResult,
 };
 
 pub use crate::types::agent_session_timeline::{

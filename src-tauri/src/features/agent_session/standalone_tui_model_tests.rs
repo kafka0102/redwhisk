@@ -222,6 +222,7 @@ fn standalone_antigravity_tui_quotes_model_with_spaces_and_parens() {
                 model: Some("Orchestrator (Neon)".to_string()),
                 title: None,
                 initial_prompt: Some("Check link bug".to_string()),
+                initial_attachments: None,
                 request_id: None,
             },
             &pty,

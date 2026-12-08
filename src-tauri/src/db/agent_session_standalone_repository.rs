@@ -202,6 +202,18 @@ impl<'connection> AgentSessionStandaloneRepository<'connection> {
             )
             .optional()
     }
+
+    pub fn update_prompt_snapshot(
+        &self,
+        session_id: i64,
+        prompt_snapshot: &str,
+    ) -> rusqlite::Result<()> {
+        self.connection.execute(
+            "UPDATE agent_sessions SET prompt_snapshot = ?1 WHERE id = ?2 AND del = 0",
+            params![prompt_snapshot, session_id],
+        )?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

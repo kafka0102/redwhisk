@@ -143,6 +143,13 @@
   min-width: 0;
 }
 
+.single-window-draft__composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .single-window-draft__empty-state {
   position: relative;
   display: flex;

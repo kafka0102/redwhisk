@@ -14,7 +14,6 @@ import {
   listAgentProfileModels,
   type WorkspaceMode,
 } from "../agent-session-commands";
-import type { AgentModel } from "../agent-stream-types";
 import type { AgentModelPickerAgentOption } from "../composer/agent-model-picker-types";
 import {
   getLaunchProjectGitBranches,
@@ -30,7 +29,13 @@ import {
   saveStandaloneCreatePreferences,
 } from "../session-create/standalone-session-preferences";
 import { useStandaloneSessionStartProgress } from "../session-create/use-standalone-session-start-progress";
-import { launchStandaloneDraftSession } from "./single-window-draft-session";
+import {
+  EMPTY_DRAFT_MODELS_ENTRY,
+  launchStandaloneDraftSession,
+  patchDraftModelsEntry,
+  type SingleWindowDraftModelsEntry,
+} from "./single-window-draft-session";
+import { useSingleWindowDraftAttachments } from "./use-single-window-draft-attachments";
 
 export interface SingleWindowDraftProject {
   id: number;
@@ -38,22 +43,6 @@ export interface SingleWindowDraftProject {
   path: string;
   worktreeSetupCommand?: string;
 }
-
-interface AgentModelsEntry {
-  models: AgentModel[];
-  isReadOnly: boolean;
-  isLoading: boolean;
-  error: string | null;
-  loaded: boolean;
-}
-
-const EMPTY_MODELS_ENTRY: AgentModelsEntry = {
-  models: [],
-  isReadOnly: false,
-  isLoading: false,
-  error: null,
-  loaded: false,
-};
 
 interface UseSingleWindowDraftArgs {
   project: SingleWindowDraftProject;
@@ -95,7 +84,7 @@ export function useSingleWindowDraft({
     useState<WorkspaceMode>("current_branch");
   const [targetBranch, setTargetBranch] = useState("");
   const [modelsByAgentId, setModelsByAgentId] = useState<
-    Record<number, AgentModelsEntry>
+    Record<number, SingleWindowDraftModelsEntry>
   >({});
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [isModelTouched, setIsModelTouched] = useState(false);
@@ -110,6 +99,10 @@ export function useSingleWindowDraft({
     markSendingInitialMessage,
     finishStart,
   } = useStandaloneSessionStartProgress(project.id);
+  const draftAttachments = useSingleWindowDraftAttachments(
+    project.id,
+    isSubmitting,
+  );
 
   const modelRequestSeqRef = useRef<Record<number, number>>({});
   const activeProjectIdRef = useRef(project.id);
@@ -152,14 +145,12 @@ export function useSingleWindowDraft({
       const nextSeq = (modelRequestSeqRef.current[agentProfileId] ?? 0) + 1;
       modelRequestSeqRef.current[agentProfileId] = nextSeq;
 
-      setModelsByAgentId((current) => ({
-        ...current,
-        [agentProfileId]: {
-          ...(current[agentProfileId] ?? EMPTY_MODELS_ENTRY),
+      setModelsByAgentId((current) =>
+        patchDraftModelsEntry(current, agentProfileId, {
           isLoading: true,
           error: null,
-        },
-      }));
+        }),
+      );
 
       try {
         const result = await listAgentProfileModels({
@@ -173,16 +164,15 @@ export function useSingleWindowDraft({
         ) {
           return;
         }
-        setModelsByAgentId((current) => ({
-          ...current,
-          [agentProfileId]: {
+        setModelsByAgentId((current) =>
+          patchDraftModelsEntry(current, agentProfileId, {
             models: result.models,
             isReadOnly: result.isReadOnly === true,
             isLoading: false,
             error: null,
             loaded: true,
-          },
-        }));
+          }),
+        );
         if (
           selectedProfileIdRef.current === agentProfileId &&
           !isModelTouchedRef.current
@@ -208,15 +198,13 @@ export function useSingleWindowDraft({
         ) {
           return;
         }
-        setModelsByAgentId((current) => ({
-          ...current,
-          [agentProfileId]: {
-            ...(current[agentProfileId] ?? EMPTY_MODELS_ENTRY),
+        setModelsByAgentId((current) =>
+          patchDraftModelsEntry(current, agentProfileId, {
             isLoading: false,
             error: getCommandErrorMessage(error, t),
             loaded: true,
-          },
-        }));
+          }),
+        );
       }
     },
     [project.id, t],
@@ -318,8 +306,8 @@ export function useSingleWindowDraft({
   const effectiveBrowsingAgentId = browsingAgentId ?? selectedProfileId;
   const browsingModelsEntry =
     effectiveBrowsingAgentId != null
-      ? (modelsByAgentId[effectiveBrowsingAgentId] ?? EMPTY_MODELS_ENTRY)
-      : EMPTY_MODELS_ENTRY;
+      ? (modelsByAgentId[effectiveBrowsingAgentId] ?? EMPTY_DRAFT_MODELS_ENTRY)
+      : EMPTY_DRAFT_MODELS_ENTRY;
 
   const effectiveTargetBranch = resolveStandaloneTargetBranch(
     branchState,
@@ -416,6 +404,9 @@ export function useSingleWindowDraft({
       worktreeSetupCommand: project.worktreeSetupCommand,
       modelId: selectedModelId,
       shouldIncludeModel: isModelTouched || isRememberedModelHit,
+      ...(selectedProfile.displayMode === "tui"
+        ? { initialAttachments: draftAttachments.initialAttachments }
+        : {}),
       requestId,
     });
 
@@ -425,6 +416,7 @@ export function useSingleWindowDraft({
         displayMode: selectedProfile.displayMode,
         baseInput,
         initialMessage: trimmed,
+        attachments: draftAttachments.initialAttachments,
         onSendingInitialMessage: markSendingInitialMessage,
       });
 
@@ -445,6 +437,7 @@ export function useSingleWindowDraft({
     }
   }, [
     beginStart,
+    draftAttachments.initialAttachments,
     draftText,
     effectiveTargetBranch,
     finishStart,
@@ -477,6 +470,7 @@ export function useSingleWindowDraft({
     setTargetBranch,
     draftText,
     setDraftText,
+    attachments: draftAttachments.attachments,
     isSubmitting,
     loadingMessage,
     loadError,
@@ -487,6 +481,8 @@ export function useSingleWindowDraft({
     handleSelectAgentAndModel,
     handleRefreshModels,
     handlePickerOpenChange,
+    handleAddAttachment: draftAttachments.handleAddAttachment,
+    handleRemoveAttachment: draftAttachments.handleRemoveAttachment,
     handleSubmit,
   };
 }

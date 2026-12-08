@@ -1,5 +1,5 @@
 import { useMemo, type KeyboardEvent, type ReactElement } from "react";
-import { GitBranch } from "lucide-react";
+import { GitBranch, Paperclip } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { LoadingDialog } from "@/components/ui/loading-dialog";
@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../../shared/project/project-icon-color";
 import { AgentModelPicker } from "../composer/agent-model-picker";
+import { ComposerAttachments } from "../composer/composer-attachments";
 import type { LaunchAgentProfile } from "../session-create/standalone-session-commands";
 import {
   useSingleWindowDraft,
@@ -221,6 +222,12 @@ export function SingleWindowDraftView({
             event.preventDefault();
           }}
         >
+          <ComposerAttachments
+            attachments={draft.attachments}
+            onRemove={draft.handleRemoveAttachment}
+            showSavedHint={false}
+          />
+
           <Textarea
             className="agents-composer__textarea"
             aria-label={t("agentsFeature.messageInput")}
@@ -240,27 +247,38 @@ export function SingleWindowDraftView({
           ) : null}
 
           <div className="single-window-draft__composer-foot">
-            <AgentModelPicker
-              mode="draft"
-              ariaLabel={t("agentsFeature.selectModel")}
-              agents={draft.pickerAgents}
-              activeAgentId={draft.effectiveBrowsingAgentId ?? undefined}
-              selectedAgentId={draft.selectedProfileId ?? -1}
-              selectedModelId={draft.selectedModelId}
-              models={draft.browsingModelsEntry.models}
-              isLoading={draft.browsingModelsEntry.isLoading}
-              errorMessage={draft.browsingModelsEntry.error}
-              isReadOnly={draft.browsingModelsEntry.isReadOnly}
-              disabled={
-                draft.isSubmitting ||
-                draft.isLoadingProfiles ||
-                draft.profiles.length === 0
-              }
-              onActiveAgentChange={draft.handleActiveAgentChange}
-              onSelect={draft.handleSelectAgentAndModel}
-              onRefresh={draft.handleRefreshModels}
-              onOpenChange={draft.handlePickerOpenChange}
-            />
+            <div className="single-window-draft__composer-tools">
+              <button
+                type="button"
+                className="agents-composer__attach"
+                disabled={draft.isSubmitting}
+                onClick={() => void draft.handleAddAttachment()}
+                aria-label={t("agentsFeature.addAttachment")}
+              >
+                <Paperclip aria-hidden="true" size={14} strokeWidth={2} />
+              </button>
+              <AgentModelPicker
+                mode="draft"
+                ariaLabel={t("agentsFeature.selectModel")}
+                agents={draft.pickerAgents}
+                activeAgentId={draft.effectiveBrowsingAgentId ?? undefined}
+                selectedAgentId={draft.selectedProfileId ?? -1}
+                selectedModelId={draft.selectedModelId}
+                models={draft.browsingModelsEntry.models}
+                isLoading={draft.browsingModelsEntry.isLoading}
+                errorMessage={draft.browsingModelsEntry.error}
+                isReadOnly={draft.browsingModelsEntry.isReadOnly}
+                disabled={
+                  draft.isSubmitting ||
+                  draft.isLoadingProfiles ||
+                  draft.profiles.length === 0
+                }
+                onActiveAgentChange={draft.handleActiveAgentChange}
+                onSelect={draft.handleSelectAgentAndModel}
+                onRefresh={draft.handleRefreshModels}
+                onOpenChange={draft.handlePickerOpenChange}
+              />
+            </div>
 
             <Button
               type="button"

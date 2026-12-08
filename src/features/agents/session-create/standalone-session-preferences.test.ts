@@ -220,6 +220,50 @@ describe("standalone-session-preferences", () => {
       workspaceMode: "current_branch",
       requestId: "req-123",
     });
+
+    // initialAttachments 可选参数隔离测试：省略 / null / 空数组时不携带，非空时透传
+    const withNullAtt = buildStartStandaloneAgentSessionInput({
+      projectId: 7,
+      agentProfileId: 102,
+      workspaceMode: "current_branch",
+      targetBranch: "",
+      modelId: null,
+      shouldIncludeModel: false,
+      initialAttachments: null,
+    });
+    expect("initialAttachments" in withNullAtt).toBe(false);
+
+    const withEmptyAtt = buildStartStandaloneAgentSessionInput({
+      projectId: 7,
+      agentProfileId: 102,
+      workspaceMode: "current_branch",
+      targetBranch: "",
+      modelId: null,
+      shouldIncludeModel: false,
+      initialAttachments: [],
+    });
+    expect("initialAttachments" in withEmptyAtt).toBe(false);
+
+    expect(
+      buildStartStandaloneAgentSessionInput({
+        projectId: 7,
+        agentProfileId: 102,
+        workspaceMode: "current_branch",
+        targetBranch: "",
+        modelId: null,
+        shouldIncludeModel: false,
+        initialAttachments: [
+          { sourcePath: "/tmp/spec.png", displayName: "spec.png" },
+        ],
+      }),
+    ).toEqual({
+      projectId: 7,
+      agentProfileId: 102,
+      workspaceMode: "current_branch",
+      initialAttachments: [
+        { sourcePath: "/tmp/spec.png", displayName: "spec.png" },
+      ],
+    });
   });
 
   it("saves, reads, and resets project preferences in memory", () => {

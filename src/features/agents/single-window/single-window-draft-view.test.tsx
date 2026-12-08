@@ -17,6 +17,7 @@ import {
   STANDALONE_SESSION_START_PROGRESS_EVENT,
   deleteAgentSession,
   listAgentProfileModels,
+  saveAgentAttachment,
   sendAgentMessage,
   startStandaloneAgentSession,
   type StandaloneSessionStartProgressEvent,
@@ -36,6 +37,14 @@ import {
   type SingleWindowDraftProject,
 } from "./single-window-draft-view";
 
+const dialogMocks = vi.hoisted(() => ({
+  open: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: dialogMocks.open,
+}));
+
 vi.mock("../agent-session-commands", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../agent-session-commands")>();
@@ -43,6 +52,7 @@ vi.mock("../agent-session-commands", async (importOriginal) => {
     ...actual,
     deleteAgentSession: vi.fn(),
     listAgentProfileModels: vi.fn(),
+    saveAgentAttachment: vi.fn(),
     sendAgentMessage: vi.fn(),
     startStandaloneAgentSession: vi.fn(),
   };
@@ -81,6 +91,7 @@ const listProfilesMock = vi.mocked(listVisibleEnabledAgentProfiles);
 const getLastUsedLaunchMock = vi.mocked(getLastUsedAgentLaunch);
 const getBranchesMock = vi.mocked(getLaunchProjectGitBranches);
 const listModelsMock = vi.mocked(listAgentProfileModels);
+const saveAttachmentMock = vi.mocked(saveAgentAttachment);
 const startStandaloneMock = vi.mocked(startStandaloneAgentSession);
 const sendMessageMock = vi.mocked(sendAgentMessage);
 const deleteSessionMock = vi.mocked(deleteAgentSession);
@@ -153,9 +164,12 @@ describe("SingleWindowDraftView", () => {
     listProfilesMock.mockReset();
     getBranchesMock.mockReset();
     listModelsMock.mockReset();
+    saveAttachmentMock.mockReset();
     startStandaloneMock.mockReset();
     sendMessageMock.mockReset();
     deleteSessionMock.mockReset();
+    dialogMocks.open.mockReset();
+    dialogMocks.open.mockResolvedValue(null);
 
     listProfilesMock.mockResolvedValue([
       CODEX_JSON_PROFILE,
@@ -178,6 +192,13 @@ describe("SingleWindowDraftView", () => {
       ]);
     });
     startStandaloneMock.mockResolvedValue({ sessionId: 501 });
+    saveAttachmentMock.mockImplementation(
+      async ({ sessionId, displayName }) => ({
+        path: `/data/agent-attachments/${sessionId}/${displayName}`,
+        displayName,
+        kind: displayName.endsWith(".png") ? "image" : "generic",
+      }),
+    );
     sendMessageMock.mockResolvedValue(undefined);
     deleteSessionMock.mockResolvedValue({ sessionId: 501 });
   });
@@ -2012,5 +2033,241 @@ describe("SingleWindowDraftView", () => {
     expect(screen.getByRole("textbox", { name: "消息输入" })).toHaveValue(
       "失败后保留我",
     );
+  });
+
+  it("AC-12: JSON 草稿可添加/移除附件，发送时落盘附件并随 sendAgentMessage 发出，零多余提示文案", async () => {
+    const user = userEvent.setup();
+    const onSessionCreated = vi.fn();
+    dialogMocks.open
+      .mockResolvedValueOnce("/tmp/design.png")
+      .mockResolvedValueOnce("/tmp/notes.md");
+
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={onSessionCreated}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByRole("combobox", { name: "基分支" });
+    const attachButton = screen.getByRole("button", { name: "添加附件" });
+    await user.click(attachButton);
+    expect(await screen.findByText("design.png")).toBeInTheDocument();
+
+    expect(
+      container.querySelector(".agents-composer__attachments-hint"),
+    ).toBeNull();
+    expect(
+      screen.queryByText(/暂不随消息发送|TUI 模式将把附件路径拼入首条消息/),
+    ).not.toBeInTheDocument();
+
+    await user.click(attachButton);
+    expect(await screen.findByText("notes.md")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "移除附件 notes.md" }));
+    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+
+    await user.type(
+      screen.getByRole("textbox", { name: "消息输入" }),
+      "请审查设计稿",
+    );
+    await user.click(screen.getByRole("button", { name: "发送" }));
+
+    await waitFor(() => {
+      expect(startStandaloneMock).toHaveBeenCalledWith({
+        projectId: 42,
+        agentProfileId: 101,
+        workspaceMode: "worktree",
+        targetBranch: "main",
+        worktreeSetupCommand: "pnpm install",
+        requestId: expect.any(String),
+      });
+    });
+    expect(saveAttachmentMock).toHaveBeenCalledTimes(1);
+    expect(saveAttachmentMock).toHaveBeenCalledWith({
+      projectId: 42,
+      sessionId: 501,
+      sourcePath: "/tmp/design.png",
+      displayName: "design.png",
+    });
+    expect(sendMessageMock).toHaveBeenCalledWith({
+      projectId: 42,
+      sessionId: 501,
+      message: "请审查设计稿",
+      attachments: [
+        {
+          path: "/data/agent-attachments/501/design.png",
+          displayName: "design.png",
+          kind: "image",
+        },
+      ],
+    });
+    expect(onSessionCreated).toHaveBeenCalledWith(501, 42);
+  });
+
+  it("AC-12: JSON 草稿附件落盘失败时回滚会话并保留正文与已选附件供重试", async () => {
+    const user = userEvent.setup();
+    const onSessionCreated = vi.fn();
+    dialogMocks.open.mockResolvedValueOnce("/tmp/design.png");
+    saveAttachmentMock.mockRejectedValueOnce(new Error("磁盘已满"));
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={onSessionCreated}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByRole("combobox", { name: "基分支" });
+    await user.click(screen.getByRole("button", { name: "添加附件" }));
+    expect(await screen.findByText("design.png")).toBeInTheDocument();
+
+    await user.type(
+      screen.getByRole("textbox", { name: "消息输入" }),
+      "重试正文",
+    );
+    await user.click(screen.getByRole("button", { name: "发送" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("磁盘已满");
+    expect(deleteSessionMock).toHaveBeenCalledWith({
+      projectId: 42,
+      sessionId: 501,
+      deleteWorktree: true,
+    });
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "消息输入" })).toHaveValue(
+      "重试正文",
+    );
+    expect(screen.getByText("design.png")).toBeInTheDocument();
+    expect(onSessionCreated).not.toHaveBeenCalled();
+  });
+
+  it("AC-12: TUI 草稿携带附件时随 startStandaloneAgentSession 传入 initialAttachments，零多余提示文案", async () => {
+    const user = userEvent.setup();
+    const onSessionCreated = vi.fn();
+    dialogMocks.open.mockResolvedValueOnce("/tmp/spec.pdf");
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          initialProfiles={[OPENCODE_TUI_PROFILE]}
+          onSessionCreated={onSessionCreated}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByRole("combobox", { name: "选择模型" });
+    await user.click(screen.getByRole("button", { name: "添加附件" }));
+    expect(await screen.findByText("spec.pdf")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/TUI 模式将把附件路径拼入首条消息|暂不随消息发送/),
+    ).not.toBeInTheDocument();
+
+    await user.type(
+      screen.getByRole("textbox", { name: "消息输入" }),
+      "分析架构",
+    );
+    await user.click(screen.getByRole("button", { name: "发送" }));
+
+    await waitFor(() => {
+      expect(startStandaloneMock).toHaveBeenCalledWith({
+        projectId: 42,
+        agentProfileId: 102,
+        workspaceMode: "worktree",
+        targetBranch: "main",
+        worktreeSetupCommand: "pnpm install",
+        initialPrompt: "分析架构",
+        initialAttachments: [
+          {
+            sourcePath: "/tmp/spec.pdf",
+            displayName: "spec.pdf",
+          },
+        ],
+        requestId: expect.any(String),
+      });
+    });
+    expect(saveAttachmentMock).not.toHaveBeenCalled();
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(onSessionCreated).toHaveBeenCalledWith(501, 42);
+  });
+
+  it("AC-12 隔离边界: 取消选择忽略添加、提交中禁用附件按钮、切换 project.id 清空已选附件且忽略跨项目过期选择", async () => {
+    const user = userEvent.setup();
+    let resolveDeferredOpen: ((value: string | null) => void) | undefined;
+    let resolveStart: ((value: { sessionId: number }) => void) | undefined;
+
+    dialogMocks.open
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce("/tmp/first.png")
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveDeferredOpen = resolve;
+          }),
+      );
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByRole("combobox", { name: "基分支" });
+    const attachButton = screen.getByRole("button", { name: "添加附件" });
+
+    // 取消选择不添加任何附件
+    await user.click(attachButton);
+    expect(screen.queryByRole("button", { name: /移除附件/ })).toBeNull();
+
+    // 选中附件后进入提交流程时禁用附件按钮
+    await user.click(attachButton);
+    expect(await screen.findByText("first.png")).toBeInTheDocument();
+
+    // 打开异步文件对话框并在返回前切换 project.id，验证切换即清空且过期返回不污染新项目
+    await user.click(attachButton);
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={{ ...DEMO_PROJECT, id: 99, name: "OtherProject" }}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(await screen.findByText("OtherProject")).toBeInTheDocument();
+    expect(screen.queryByText("first.png")).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveDeferredOpen?.("/tmp/stale-from-old-project.png");
+      await Promise.resolve();
+    });
+    expect(
+      screen.queryByText("stale-from-old-project.png"),
+    ).not.toBeInTheDocument();
+
+    startStandaloneMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "消息输入" }),
+      "提交锁门控",
+    );
+    const activeAttachButton = screen.getByRole("button", { name: "添加附件" });
+    await user.click(screen.getByRole("button", { name: "发送" }));
+
+    expect(activeAttachButton).toBeDisabled();
+    await act(async () => {
+      resolveStart?.({ sessionId: 612 });
+      await Promise.resolve();
+    });
   });
 });

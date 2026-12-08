@@ -4,7 +4,6 @@ use serde_json::json;
 
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::descriptor_for;
-use crate::agent::provider_descriptor::plan_tui_initial_prompt;
 use crate::agent::provider_factory::{AgentSessionProviderFactory, AgentSessionStartRequest};
 use crate::agent::pty_session_manager::{
     PtyCommandMode, PtyExitStatus, PtySessionManager, PtySpawnRequest,
@@ -23,6 +22,7 @@ use crate::types::agent_session::{
 use crate::types::errors::CommandError;
 use crate::types::session_event::SessionEventType;
 
+use super::attachment_storage::prepare_tui_prompt_with_attachments;
 use super::command_snapshot::build_tui_command_snapshot_for_profile;
 use super::launch::{
     persist_started_session_thread_id, start_provider_session, OwnedWorktreeCleanupGuard,
@@ -33,14 +33,15 @@ use super::launch_preference::{
 use super::lifecycle::{runtime_transport_from_raw, RuntimeTransport};
 use super::log_path::{
     build_pending_structured_log_path, build_standalone_runtime_structured_log_path,
+    remove_session_attachments_dir,
 };
 use super::service::{
     agent_session_database_error, agent_session_start_error, command_error_to_sqlite,
-    current_epoch_millis, merge_spawn_params, normalize_submitted_prompt,
-    spawn_launch_provider_session_id_capture, AgentSessionService, SessionLaunchContext,
-    SessionSpawnParams, STARTUP_CHECK_INTERVAL_MS, STARTUP_CHECK_TOTAL_MS,
+    current_epoch_millis, merge_spawn_params, spawn_launch_provider_session_id_capture,
+    AgentSessionService, SessionLaunchContext, SessionSpawnParams, STARTUP_CHECK_INTERVAL_MS,
+    STARTUP_CHECK_TOTAL_MS,
 };
-use super::standalone_prepare::StandaloneSessionStartProgressSink;
+use super::standalone_prepare::{plan_standalone_tui_launch, StandaloneSessionStartProgressSink};
 use super::startup_model::user_home_for_startup_model;
 use super::tui_hook_env::build_tui_spawn_env;
 
@@ -163,32 +164,37 @@ impl AgentSessionService<'_> {
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<StartStandaloneAgentSessionResult, CommandError> {
-        let prompt_snapshot = initial_prompt.unwrap_or("");
-        let tui_spawn_base = descriptor_for(&launch.profile.agent_type)
-            .prepare_tui_spawn_command(&launch.command_snapshot, &launch.working_dir);
-        let (spawn_command, trailing_prompt, stdin_prompt) = match initial_prompt {
-            Some(prompt) => {
-                let plan =
-                    plan_tui_initial_prompt(&launch.profile.agent_type, &tui_spawn_base, prompt);
-                let stdin_prompt = plan
-                    .inject_stdin_after_register
-                    .then(|| normalize_submitted_prompt(prompt));
-                (plan.spawn_command, plan.trailing_prompt, stdin_prompt)
-            }
-            None => (tui_spawn_base, None, None),
-        };
         let session = self.insert_standalone_session_record(
             data_dir,
             input.project_id,
             launch,
             title,
             title_source,
-            prompt_snapshot,
+            initial_prompt.unwrap_or(""),
             startup_model,
             "tui",
             false,
             None,
         )?;
+        let effective_prompt = match prepare_tui_prompt_with_attachments(
+            data_dir,
+            self.issue_repository.connection(),
+            session.id,
+            initial_prompt,
+            input.initial_attachments.as_deref(),
+        ) {
+            Ok(prompt) => prompt,
+            Err(error) => {
+                let _ = self.rollback_standalone_session(data_dir, session.id);
+                return Err(error);
+            }
+        };
+        let (spawn_command, trailing_prompt, stdin_prompt) = plan_standalone_tui_launch(
+            &launch.profile.agent_type,
+            &launch.command_snapshot,
+            &launch.working_dir,
+            effective_prompt.as_deref(),
+        );
         agent_registry.mark_starting(session.id);
 
         let pending_pty = match pty_sessions.spawn_pending(&PtySpawnRequest {
@@ -212,7 +218,7 @@ impl AgentSessionService<'_> {
             Ok(pending) => pending,
             Err(error) => {
                 agent_registry.unmark_starting(session.id);
-                let _ = self.rollback_standalone_session(session.id);
+                let _ = self.rollback_standalone_session(data_dir, session.id);
                 return Err(agent_session_start_error(error));
             }
         };
@@ -238,7 +244,7 @@ impl AgentSessionService<'_> {
                 session_id,
                 PtyExitStatus { exit_code: None },
             );
-            let _ = self.rollback_standalone_session(session_id);
+            let _ = self.rollback_standalone_session(data_dir, session_id);
             return Err(agent_session_start_error(error.message));
         }
 
@@ -251,7 +257,7 @@ impl AgentSessionService<'_> {
                     session_id,
                     PtyExitStatus { exit_code: None },
                 );
-                let _ = self.rollback_standalone_session(session_id);
+                let _ = self.rollback_standalone_session(data_dir, session_id);
                 return Err(agent_session_start_error(error));
             }
         }
@@ -327,7 +333,7 @@ impl AgentSessionService<'_> {
             Ok(started) => started,
             Err(error) => {
                 agent_registry.unmark_starting(session.id);
-                let _ = self.rollback_standalone_session(session.id);
+                let _ = self.rollback_standalone_session(data_dir, session.id);
                 return Err(error);
             }
         };
@@ -337,7 +343,7 @@ impl AgentSessionService<'_> {
         {
             agent_registry.unmark_starting(session.id);
             started.handle.shutdown();
-            let _ = self.rollback_standalone_session(session.id);
+            let _ = self.rollback_standalone_session(data_dir, session.id);
             return Err(error);
         }
 
@@ -439,7 +445,12 @@ impl AgentSessionService<'_> {
         Ok(session)
     }
 
-    fn rollback_standalone_session(&self, session_id: i64) -> Result<(), CommandError> {
+    fn rollback_standalone_session(
+        &self,
+        data_dir: &Path,
+        session_id: i64,
+    ) -> Result<(), CommandError> {
+        remove_session_attachments_dir(data_dir, session_id);
         let transaction = self
             .issue_repository
             .connection()

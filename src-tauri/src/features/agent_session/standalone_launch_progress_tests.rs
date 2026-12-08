@@ -183,6 +183,7 @@ fn run_launch_and_capture(
                 model: None,
                 title: None,
                 initial_prompt: None,
+                initial_attachments: None,
                 request_id: request_id.map(str::to_string),
             },
             &pty,

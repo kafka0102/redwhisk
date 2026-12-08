@@ -1952,6 +1952,12 @@
     "SnapshotText": {
       "fields": {}
     },
+    "StandaloneInitialAttachmentInput": {
+      "fields": {
+        "displayName": "required",
+        "sourcePath": "required"
+      }
+    },
     "StandaloneSessionStartProgressEvent": {
       "fields": {
         "phase": "required",
@@ -1981,6 +1987,7 @@
     "StartStandaloneAgentSessionInput": {
       "fields": {
         "agentProfileId": "required",
+        "initialAttachments": "optional",
         "initialPrompt": "optional",
         "model": "optional",
         "projectId": "required",

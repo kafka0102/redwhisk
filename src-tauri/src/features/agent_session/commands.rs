@@ -1,4 +1,3 @@
-use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -15,7 +14,6 @@ use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::app_state::AppState;
 use crate::features::agent_session::NativeSessionHomes;
-use crate::features::issue::{analyze_attachment, sanitize_attachment_file_name};
 use crate::features::project::commands::emit_project_list_changed;
 use crate::logging::CommandResultExt;
 use crate::types::agent_session::{
@@ -890,35 +888,12 @@ pub async fn save_agent_attachment(
             .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
         })?;
 
-        let sanitized = sanitize_attachment_file_name(&input.display_name);
-        let analysis = analyze_attachment(&input.display_name, None);
-        let attachment_dir: PathBuf = data_dir
-            .join("agent-attachments")
-            .join(input.session_id.to_string());
-        fs::create_dir_all(&attachment_dir).map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::AgentSessionPersistenceFailed,
-                "附件目录创建失败。",
-            )
-            .with_reason("attachmentDirCreateFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
-        let dest = attachment_dir.join(&sanitized);
-        fs::copy(&input.source_path, &dest).map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::AgentSessionPersistenceFailed,
-                "附件复制失败。",
-            )
-            .with_reason("attachmentCopyFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-            .with_detail(ErrorDetail::new("Source").with_value("path", input.source_path.clone()))
-        })?;
-
-        Ok(SaveAgentAttachmentResult {
-            path: dest.to_string_lossy().to_string(),
-            display_name: sanitized,
-            kind: analysis.kind.into(),
-        })
+        super::attachment_storage::save_session_attachment_file(
+            &data_dir,
+            input.session_id,
+            &input.source_path,
+            &input.display_name,
+        )
     })
     .await
     .map_err(|error| {
