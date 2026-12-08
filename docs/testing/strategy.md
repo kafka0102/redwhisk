@@ -32,6 +32,7 @@
   - **静态资源与同值 i18n 键锁定**：锁定静态资源绑定（如 `<img>` `src`）时断言具体文件名（`expect(img).toHaveAttribute("src", expect.stringContaining("<filename>"))`），不用 `toBeTruthy()`；锁定单值或中英同值 i18n 键（如 `globalSettings.productName`）时，在 `try/finally` 内用 `i18n.addResource(...)` 临时覆写该键并断言渲染随覆写变化，确保源码退回硬编码即红；
   - **多级排序比较器**：每一级排序键的测试夹具必须让下一级键刻意反向（如次级比较 `created_at` 更大者故意取更大的 `project_id`），确保删掉当前级键后排序必然翻转。
   - **多级优先级匹配 / 回退链**（前后端通用）：每一级匹配夹具须让低优先级候选指向**不同结果**（构造同名/同键碰撞），且上级未命中或出错后的回落测试须携带本应走上级的入参（验证不会提前 `return`），确保删掉任一级或对调相邻两级即红。
+  - **多入口共享状态写入**：多个入口共用同一状态更新 helper 时，每个入口的隔离测试须从**与目标值不同的前置状态**触发（避免上一步已写入同值掩盖该调用点），确保删掉任一入口调用即红。
 - **同帧 `ref` 闭包与自动记忆态分离**：使用 `ref` 防止同帧旧闭包覆盖状态的回调，须补充 `renderHook` 在单个 `act` 帧内连续调用的隔离测试（多步 UI 点击之间 React 会提前提交 state，无法锁定同帧旧闭包）；自动记忆/回填产生的初始值须与用户手选 `touched` 状态分离，并配对覆盖列表刷新后「仍存在保持 / 已移除回退」双分支。
 - 新共享 seam 至少有一个测试使用下游调用方的真实输入形状（例如代码 Activity 的 `workspacePath`、Session 的 `sessionId`），不能只测先接入的一边。
 - 定时轮询或异步 hook 要覆盖“请求在途时隐藏、失焦、切 Tab 或卸载”：失活后恢复必须重新检测并交付正文，不能只推进签名或缓存；含状态迁移或错误恢复的刷新还须覆盖“未加载默认态向已加载态迁移”与“错误恢复后的下一稳态周期不重复拉取”（删掉对应分支即红）。
@@ -55,7 +56,7 @@ Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/
 
 ## 完成前
 
-按 [AGENTS.md](../../AGENTS.md) 的门禁执行。依赖变更或切换含依赖 diff 的提交后先 `pnpm install`。运行 `pnpm format`、lint、typecheck、test、（按需）build 后都要复查 `git status --short`；文档改动至少核对内部相对链接、索引和引用。测试命令可能改写快照或生成文件时，同样复查工作区。注意：`vi.mock` 通过不代表真实依赖已安装，`typecheck`/`build` 仍会检查模块解析。Rust 改动还要通过 `scripts/check-rust-gates.sh`，不能只跑 `cargo test`。实现与调试期同仓 `cargo` 命令必须串行执行（避免 target 目录锁争用），且不将 Rust PTY/模块测试与 `bash scripts/check-frontend-gates.sh`（全量 Vitest）并发跑在同一台机器上争抢 CPU，防止 PTY 稳定性窗口假红；前端改动先跑 `pnpm typecheck` 与聚焦单测（含新增单个 `*.browser.test.tsx`）或 `bash scripts/check-frontend-gates.sh --static-only`，全部通过后再运行完整 `bash scripts/check-frontend-gates.sh` 一次收口。
+按 [AGENTS.md](../../AGENTS.md) 的门禁执行。依赖变更或切换含依赖 diff 的提交后先 `pnpm install`。运行 `pnpm format`、lint、typecheck、test、（按需）build 后都要复查 `git status --short`；文档改动至少核对内部相对链接、索引和引用。测试命令可能改写快照或生成文件时，同样复查工作区。注意：`vi.mock` 通过不代表真实依赖已安装，`typecheck`/`build` 仍会检查模块解析。Rust 改动还要通过 `scripts/check-rust-gates.sh`，不能只跑 `cargo test`。实现与调试期同仓 `cargo` 命令必须串行执行（避免 target 目录锁争用），且不将 Rust PTY/模块测试与 `bash scripts/check-frontend-gates.sh`（全量 Vitest）并发跑在同一台机器上争抢 CPU，防止 PTY 稳定性窗口假红；前端改动先跑 `pnpm typecheck` 与聚焦单测（含新增单个 `*.browser.test.tsx`）或 `bash scripts/check-frontend-gates.sh --static-only`，全部通过后再运行完整 `bash scripts/check-frontend-gates.sh` 一次收口。向超长既有测试文件追加用例或做纯测试审查返工时，仅按需读取文件顶部 helper/fixture、目标区间与被测分支行号，不通读未改动生产文件与无关规范；生产代码与共享测试夹具（`src/test/`、`*-test-fixtures.*`）自上次全量 `pnpm test` 通过后未再改动时，纯测试返工可用 `bash scripts/check-frontend-gates.sh --changed-tests-only` 复验（脚本校验非单元测试指纹，不匹配自动回落全量）。
 
 ## 基线复现：区分「既有失败」与「本次引入」
 

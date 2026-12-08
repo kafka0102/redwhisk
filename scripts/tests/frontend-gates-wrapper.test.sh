@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 契约测试：check-frontend-gates.sh 支持 --static-only/--skip-browser/--from、参数冲突检测、改动分支覆盖率集成及 lint+typecheck 同轮合并汇报。
+# 契约测试：check-frontend-gates.sh 支持 --static-only/--changed-tests-only/--skip-browser/--from、参数冲突检测、改动分支覆盖率集成及 lint+typecheck 同轮合并汇报。
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -118,7 +118,7 @@ grep -Fq -- 'pnpm lint' "${calls_file}" || fail "应执行 pnpm lint"
 grep -Fq -- 'pnpm typecheck' "${calls_file}" || fail "lint 失败后仍应执行 pnpm typecheck"
 [[ "${output}" == *"lint_rc=1, typecheck_rc=0"* ]] || fail "缺少合并错误码摘要: ${output}"
 
-echo "==> --static-only 与 --with-build / --with-browser / --skip-browser 以及 --with-browser 与 --skip-browser 冲突应退出 2"
+echo "==> --static-only 与 --with-build / --with-browser / --skip-browser / --changed-tests-only 以及 --with-browser 与 --skip-browser 冲突应退出 2"
 set +e
 bash "${sample}/scripts/check-frontend-gates.sh" --static-only --with-build >/dev/null 2>&1
 rc_build=$?
@@ -126,12 +126,15 @@ bash "${sample}/scripts/check-frontend-gates.sh" --static-only --with-browser >/
 rc_browser=$?
 bash "${sample}/scripts/check-frontend-gates.sh" --static-only --skip-browser >/dev/null 2>&1
 rc_static_skip=$?
+bash "${sample}/scripts/check-frontend-gates.sh" --static-only --changed-tests-only >/dev/null 2>&1
+rc_changed_tests=$?
 bash "${sample}/scripts/check-frontend-gates.sh" --with-browser --skip-browser >/dev/null 2>&1
 rc_with_skip=$?
 set -e
 [[ "${rc_build}" == "2" ]] || fail "--static-only --with-build 应退出 2，实际为 ${rc_build}"
 [[ "${rc_browser}" == "2" ]] || fail "--static-only --with-browser 应退出 2，实际为 ${rc_browser}"
 [[ "${rc_static_skip}" == "2" ]] || fail "--static-only --skip-browser 应退出 2，实际为 ${rc_static_skip}"
+[[ "${rc_changed_tests}" == "2" ]] || fail "--static-only --changed-tests-only 应退出 2，实际为 ${rc_changed_tests}"
 [[ "${rc_with_skip}" == "2" ]] || fail "--with-browser --skip-browser 应退出 2，实际为 ${rc_with_skip}"
 
 echo "==> 普通前端改动只跑 pnpm test 与分支覆盖率自检，不自动跑 test:browser 与 build"
@@ -279,5 +282,90 @@ src_out="$(
 if [[ "${src_out}" != *"检测到前端源码/文案/测试变更"* ]]; then
   fail "改动 src/ 时 --static-only 应打印全量门禁补跑提醒: ${src_out}"
 fi
+
+echo "==> --changed-tests-only：纯单元测试改动仅跑变更测试且保留覆盖率检查"
+git -C "${sample}" checkout -- README.md src/demo.ts
+rm -rf "${sample}/src/shared/commands/__parity__"
+mkdir -p "${sample}/src/test"
+printf '%s\n' "it('base', () => {});" >"${sample}/src/demo.test.ts"
+printf '%s\n' "export const h = 1;" >"${sample}/src/test/helper.ts"
+git -C "${sample}" add src/demo.test.ts src/test/helper.ts
+git -C "${sample}" commit -q -m "add demo unit test and test helper"
+
+printf '%s\n' "it('pure test edit', () => {});" >"${sample}/src/demo.test.ts"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "纯单元测试 --changed-tests-only 应通过: ${output}"
+grep -Fqx -- 'pnpm exec vitest run --reporter=dot src/demo.test.ts' "${calls_file}" ||
+  fail "纯单元测试改动应只跑变更测试文件: $(cat "${calls_file}")"
+if grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}"; then
+  fail "纯单元测试 --changed-tests-only 不应跑全量 pnpm test"
+fi
+grep -Fq -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" ||
+  fail "--changed-tests-only 仍应调用 check-changed-branch-coverage"
+
+echo "==> --changed-tests-only：生产代码变更且无全量指纹时自动回落全量并写入指纹"
+rm -f "${sample}/.git/redwhisk-full-frontend-test-stamp"
+printf '%s\n' "export const x = 5;" >"${sample}/src/demo.ts"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "无指纹回落全量应通过: ${output}"
+grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+  fail "无全量指纹时应回落 pnpm test"
+[[ -f "${sample}/.git/redwhisk-full-frontend-test-stamp" ]] ||
+  fail "回落全量通过后应写入非单元测试指纹"
+
+echo "==> --changed-tests-only：非单元测试指纹命中时（仅改测试）走增量单测"
+printf '%s\n' "it('pure test rework after full', () => {});" >"${sample}/src/demo.test.ts"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "指纹命中走增量单测应通过: ${output}"
+grep -Fqx -- 'pnpm exec vitest run --reporter=dot src/demo.test.ts' "${calls_file}" ||
+  fail "指纹命中时应只跑变更测试文件: $(cat "${calls_file}")"
+if grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}"; then
+  fail "非单元测试指纹命中时不应重跑全量 pnpm test"
+fi
+grep -Fq -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" ||
+  fail "指纹命中时仍应执行 check-changed-branch-coverage"
+
+echo "==> --changed-tests-only：生产文件内容变化导致指纹失效时回落全量"
+printf '%s\n' "export const x = 6;" >"${sample}/src/demo.ts"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "生产代码变更指纹失效回落应通过: ${output}"
+grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+  fail "生产代码内容变更时应使指纹失效并回落 pnpm test"
+
+echo "==> --changed-tests-only：共享测试夹具 src/test/ 变更使指纹失效并回落全量"
+printf '%s\n' "export const h = 2;" >"${sample}/src/test/helper.ts"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "共享夹具变更回落应通过: ${output}"
+grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+  fail "src/test/ 夹具变更时不得误认纯单元测试，必须回落 pnpm test"
+
+echo "==> --changed-tests-only：仅改 *.browser.test.tsx 时无常规单测变更并回落全量"
+git -C "${sample}" checkout -- src/demo.ts src/demo.test.ts src/test/helper.ts
+rm -f "${sample}/.git/redwhisk-full-frontend-test-stamp"
+printf '%s\n' "it('browser only', () => {});" >"${sample}/src/demo.browser.test.tsx"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --changed-tests-only 2>&1
+)" || fail "仅改浏览器测试时应回落全量并通过: ${output}"
+grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+  fail "仅改 *.browser.test.tsx 时应回落全量 pnpm test"
+grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
+  fail "改动 *.browser.test.tsx 仍应触发 pnpm test:browser"
 
 echo "PASS: 前端门禁包装器测试全部通过"

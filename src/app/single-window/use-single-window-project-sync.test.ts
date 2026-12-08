@@ -3,12 +3,16 @@ import { createElement, useRef, useState, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
-import { listProjects } from "../../features/project/project-commands";
+import {
+  createProject,
+  listProjects,
+} from "../../features/project/project-commands";
 import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import { makeSingleWindowProjectItem } from "./single-window-test-fixtures";
 import type {
+  SingleWindowAnchoredProjectState,
   SingleWindowDraftSession,
   SingleWindowProjectScope,
 } from "./single-window-types";
@@ -45,12 +49,13 @@ vi.mock("../../features/project/project-commands", () => ({
   validateProjectRepoPath: vi.fn(),
 }));
 
+const createProjectMock = vi.mocked(createProject);
 const listProjectsMock = vi.mocked(listProjects);
 
 function setupSyncHook(initial: {
   sessions?: AgentSessionListItem[];
   scope?: SingleWindowProjectScope;
-  anchoredProjectId?: number | null;
+  anchoredProjectState?: SingleWindowAnchoredProjectState;
   selectedSessionId?: number | null;
   draftSession?: SingleWindowDraftSession | null;
 }) {
@@ -65,9 +70,13 @@ function setupSyncHook(initial: {
       );
       const [projectScope, setProjectScope] =
         useState<SingleWindowProjectScope>(initial.scope ?? "all");
-      const [anchoredProjectId, setAnchoredProjectId] = useState<number | null>(
-        initial.anchoredProjectId ?? null,
-      );
+      const [anchoredProjectState, setAnchoredProjectState] =
+        useState<SingleWindowAnchoredProjectState>(
+          initial.anchoredProjectState ?? {
+            projectId: null,
+            isLocked: false,
+          },
+        );
       const [selectedSessionId, setSelectedSessionId] = useState<number | null>(
         initial.selectedSessionId ?? null,
       );
@@ -80,7 +89,7 @@ function setupSyncHook(initial: {
         allSessionsRef,
         refreshSessions,
         setProjectScope,
-        setAnchoredProjectId,
+        setAnchoredProjectState,
         setSelectedSessionId,
         setDraftSession,
       });
@@ -88,7 +97,7 @@ function setupSyncHook(initial: {
       return {
         ...sync,
         projectScope,
-        anchoredProjectId,
+        anchoredProjectState,
         selectedSessionId,
         draftSession,
         refreshSessions,
@@ -105,6 +114,7 @@ describe("useSingleWindowProjectSync", () => {
   beforeEach(() => {
     tauriEventMocks.listeners.length = 0;
     tauriEventMocks.unlisten.mockReset();
+    createProjectMock.mockReset();
     listProjectsMock.mockReset();
   });
 
@@ -170,11 +180,11 @@ describe("useSingleWindowProjectSync", () => {
       makeAgentSession({ sessionId: 20, projectId: 2 }),
     ];
 
-    // 1) 命中被移除项目 2：全部置空 / 回退 all
+    // 1) 命中被移除项目 2：全部置空并解锁 / 回退 all
     const hitHook = setupSyncHook({
       sessions,
       scope: 2,
-      anchoredProjectId: 2,
+      anchoredProjectState: { projectId: 2, isLocked: true },
       selectedSessionId: 20,
       draftSession: { projectId: 2 },
     });
@@ -197,7 +207,10 @@ describe("useSingleWindowProjectSync", () => {
 
     expect(hitHook.result.current.projects.map((p) => p.id)).toEqual([1]);
     expect(hitHook.result.current.projectScope).toBe("all");
-    expect(hitHook.result.current.anchoredProjectId).toBeNull();
+    expect(hitHook.result.current.anchoredProjectState).toEqual({
+      projectId: null,
+      isLocked: false,
+    });
     expect(hitHook.result.current.selectedSessionId).toBeNull();
     expect(hitHook.result.current.draftSession).toBeNull();
     expect(hitHook.result.current.refreshSessions).toHaveBeenCalledTimes(1);
@@ -214,11 +227,11 @@ describe("useSingleWindowProjectSync", () => {
     });
     expect(hitHook.result.current.projects.map((p) => p.id)).toEqual([1]);
 
-    // 2) 未命中被移除项目 2（当前处于项目 1）：保留全部状态
+    // 2) 未命中被移除项目 2（当前处于项目 1）：保留全部状态与锁定态
     const keepHook = setupSyncHook({
       sessions,
       scope: 1,
-      anchoredProjectId: 1,
+      anchoredProjectState: { projectId: 1, isLocked: true },
       selectedSessionId: 10,
       draftSession: { projectId: 1 },
     });
@@ -233,7 +246,10 @@ describe("useSingleWindowProjectSync", () => {
 
     expect(keepHook.result.current.projects.map((p) => p.id)).toEqual([1]);
     expect(keepHook.result.current.projectScope).toBe(1);
-    expect(keepHook.result.current.anchoredProjectId).toBe(1);
+    expect(keepHook.result.current.anchoredProjectState).toEqual({
+      projectId: 1,
+      isLocked: true,
+    });
     expect(keepHook.result.current.selectedSessionId).toBe(10);
     expect(keepHook.result.current.draftSession).toEqual({ projectId: 1 });
   });
@@ -261,5 +277,87 @@ describe("useSingleWindowProjectSync", () => {
 
     unmount();
     expect(tauriEventMocks.unlisten).toHaveBeenCalled();
+  });
+
+  it("handleCreateProjectConfirmed 仅在工作区未锚定项目时锚定新项目，已有锚定项目时不抢占", async () => {
+    const createdProject = {
+      id: 3,
+      name: "gamma-repo",
+      repoPath: "/tmp/gamma-repo",
+      worktreeLocation: "repo_sibling" as const,
+      worktreeSetupCommand: "",
+      completionAction: "merge_to_base" as const,
+      prTarget: "issue_base" as const,
+      prDraft: false,
+      confirmCompletionAction: false,
+      createdAt: 1_700_000_000_000,
+      lastOpenedAt: 1_700_000_000_000,
+      hiddenInAll: false,
+      pinnedAt: null,
+      lastIssueActivityAt: null,
+      codeWorkspaces: [],
+    };
+    const createInput = {
+      name: "gamma-repo",
+      repoPath: "/tmp/gamma-repo",
+      worktreeLocation: "repo_sibling" as const,
+      worktreeSetupCommand: "",
+    };
+
+    // 1) 空态创建：锚定并锁定新项目
+    createProjectMock.mockResolvedValueOnce(createdProject);
+    const emptyHook = setupSyncHook({
+      anchoredProjectState: { projectId: null, isLocked: false },
+    });
+    await act(async () => {
+      await emptyHook.result.current.handleCreateProjectConfirmed(createInput);
+    });
+    expect(emptyHook.result.current.anchoredProjectState).toEqual({
+      projectId: 3,
+      isLocked: true,
+    });
+
+    // 2) 已有未锁定锚定项目时创建：保留原项目与未锁定态，不被新项目抢占
+    createProjectMock.mockResolvedValueOnce(createdProject);
+    const unlockedHook = setupSyncHook({
+      anchoredProjectState: { projectId: 1, isLocked: false },
+    });
+    act(() => {
+      unlockedHook.result.current.applyProjectList([
+        makeSingleWindowProjectItem(1, "alpha"),
+      ]);
+    });
+    await act(async () => {
+      await unlockedHook.result.current.handleCreateProjectConfirmed(
+        createInput,
+      );
+    });
+    expect(unlockedHook.result.current.anchoredProjectState).toEqual({
+      projectId: 1,
+      isLocked: false,
+    });
+
+    // 3) 已有锁定锚定项目时创建：保留原项目与锁定态，不被新项目抢占
+    createProjectMock.mockResolvedValueOnce(createdProject);
+    const occupiedHook = setupSyncHook({
+      anchoredProjectState: { projectId: 1, isLocked: true },
+    });
+    act(() => {
+      occupiedHook.result.current.applyProjectList([
+        makeSingleWindowProjectItem(1, "alpha"),
+      ]);
+    });
+    await act(async () => {
+      await occupiedHook.result.current.handleCreateProjectConfirmed(
+        createInput,
+      );
+    });
+    expect(occupiedHook.result.current.anchoredProjectState).toEqual({
+      projectId: 1,
+      isLocked: true,
+    });
+    expect(occupiedHook.result.current.projects.map((p) => p.id)).toEqual([
+      1, 3,
+    ]);
   });
 });

@@ -35,7 +35,7 @@ export interface UseSingleWindowIssueNavigationOptions {
   projectScopeRef: MutableRefObject<SingleWindowProjectScope>;
   anchoredProjectId: number | null;
   setProjectScope: Dispatch<SetStateAction<SingleWindowProjectScope>>;
-  setAnchoredProjectId: Dispatch<SetStateAction<number | null>>;
+  onFollowSessionProject: (projectId: number) => void;
   setActiveView: Dispatch<SetStateAction<SingleWindowPrimaryView>>;
 }
 
@@ -44,7 +44,7 @@ export function useSingleWindowIssueNavigation({
   projectScopeRef,
   anchoredProjectId,
   setProjectScope,
-  setAnchoredProjectId,
+  onFollowSessionProject,
   setActiveView,
 }: UseSingleWindowIssueNavigationOptions) {
   const [requestedIssue, setRequestedIssue] = useState<IssueOpenRequest | null>(
@@ -135,7 +135,7 @@ export function useSingleWindowIssueNavigation({
 
   const handleOpenIssueFromSession = useCallback(
     (request: SingleWindowOpenIssueRequest) => {
-      setAnchoredProjectId(request.projectId);
+      onFollowSessionProject(request.projectId);
       openIssueInProject(request.projectId, {
         issueId: request.issueId,
         source: "session",
@@ -144,7 +144,7 @@ export function useSingleWindowIssueNavigation({
         sidePanelTab: request.sidePanelTab,
       });
     },
-    [openIssueInProject, setAnchoredProjectId],
+    [onFollowSessionProject, openIssueInProject],
   );
 
   const handleOpenIssueDirect = useCallback(
