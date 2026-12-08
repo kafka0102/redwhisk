@@ -5,6 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 import noRawFormPrimitives from "./eslint-rules/no-raw-form-primitives.js";
+import noWaitforMockCallOnly from "./eslint-rules/no-waitfor-mock-call-only.js";
 import openHtmlInBrowserResult from "./eslint-rules/open-html-in-browser-result.js";
 
 export default tseslint.config(
@@ -27,6 +28,7 @@ export default tseslint.config(
       local: {
         rules: {
           "no-raw-form-primitives": noRawFormPrimitives,
+          "no-waitfor-mock-call-only": noWaitforMockCallOnly,
           "open-html-in-browser-result": openHtmlInBrowserResult,
         },
       },
@@ -53,6 +55,41 @@ export default tseslint.config(
     rules: {
       "local/no-raw-form-primitives": "off",
       "local/open-html-in-browser-result": "off",
+      "local/no-waitfor-mock-call-only": "error",
+    },
+  },
+  {
+    // 26 处既有测试文件存量 mock-call-only waitFor 紧邻负向断言棘轮豁免；新增测试文件严格拦截。
+    files: [
+      "src/app/app.test.tsx",
+      "src/app/single-window/single-window-issues-view.test.tsx",
+      "src/app/single-window/single-window-prs-view.test.tsx",
+      "src/features/agents/agents-activity.test.tsx",
+      "src/features/agents/composer/agent-composer.test.tsx",
+      "src/features/agents/composer/use-agent-composer.test.tsx",
+      "src/features/agents/message-stream/agent-markdown.test.tsx",
+      "src/features/agents/session-create/agents-activity-create-flow.test.tsx",
+      "src/features/agents/session-create/session-create-dialog.test.tsx",
+      "src/features/agents/session-pane/agent-session-view.test.tsx",
+      "src/features/agents/session-side-panel/session-issue-panel.test.tsx",
+      "src/features/agents/session-workspace/session-workspace-tabs.test.tsx",
+      "src/features/agents/single-window/single-window-draft-view.test.tsx",
+      "src/features/app-update/use-update-status.test.ts",
+      "src/features/changes/use-code-workspace-diff.test.tsx",
+      "src/features/code/code-activity.test.tsx",
+      "src/features/issues/issue-detail/issue-create-source.test.tsx",
+      "src/features/issues/issue-detail/issue-detail-by-status-source.test.tsx",
+      "src/features/issues/issue-detail/issue-detail-host-card-loading.test.tsx",
+      "src/features/issues/issue-detail/issue-timeline.test.tsx",
+      "src/features/issues/issue-mirror-board.test.tsx",
+      "src/features/issues/issue-run/issue-run-dialog.test.tsx",
+      "src/features/issues/issues-activity.test.tsx",
+      "src/features/settings/settings-issues-panel.test.tsx",
+      "src/features/settings/unified-settings-panels-regression.test.tsx",
+      "src/features/terminals/project-terminals-activity.test.tsx",
+    ],
+    rules: {
+      "local/no-waitfor-mock-call-only": "off",
     },
   },
   {

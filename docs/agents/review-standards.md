@@ -2,13 +2,13 @@
 
 审查 diff 时，Spec 轴除了票面验收，还要按下条判断。能用脚本拦住的事不写在这里。
 
-获取评审 diff（含未跟踪文件、自动排除 `.scratch/` 与纯生成快照）首选先跑 `bash scripts/export-review-diff.sh [--base <ref>] --index-only` 拿到完整索引（避免直接 `--with-callers` 输出过长被截断），再按路径用 `git diff <base> -- <prod-files>` 读生产改动，并按索引标注的 `src L*` 行号区间定向 `read_file` 测试与调用方文件；确认 diff 极小时可直接 `--with-callers`。未传 `--base` 时默认对比 `HEAD`。
+获取评审 diff（含未跟踪文件、自动排除 `.scratch/` 与纯生成快照）首选先跑 `bash scripts/export-review-diff.sh [--base <ref>] --index-only` 拿到完整索引（避免直接 `--with-callers` 输出过长被截断），再按路径用 `git diff <base> -- <prod-files>` 读生产改动，并按索引标注的 `src L*` 行号区间定向 `read_file` 测试与调用方文件；确认 diff 极小时可直接 `--with-callers`。未传 `--base` 时默认对比 `HEAD`。具备只读命令执行能力时直接运行上述命令读取索引与定向 diff，无需在 `.scratch/` 额外落盘整票 `review-*.diff` 临时文件（仅无命令权限或需人工留档时导出到文件）。
 
 ## 阅读边界
 
 - 评审阅读范围限于：本票 diff、`diff` 改动文件的直接上下游调用方，以及本次 diff 实际命中的规范/契约条款；改动较大的测试文件仅按 `export-review-diff.sh --index-only` 标注的 `src L*` 新增/改动区间定向 `read_file`，不从 L1 通读整份既有测试文件，**不因 `AGENTS.md` §4 列表通读全套无关前后端文档**。
 - `scripts/check-*.{sh,mjs}`、`eslint.config.js`、`tsconfig.json`、`package.json` 仅在本次 diff 改动它们时才纳入阅读；未改动时不读工程基础设施源码。
-- 修复 diff 仅含测试、未改动生产代码时，增量复审只读上一轮必须修清单、本次改动测试区间及所锁分支的对应源码行号，不重读未改动生产文件全文或无关规范文档。
+- 修复 diff 仅含测试或仅含文档、未改动生产代码时，增量复审只读上一轮必须修清单、`git diff <base> -- <fixed-files>`（或改动区间）及所锁分支/事实源（对应源码行号或迁移 SQL），不重读未改动生产文件全文、整票历史 diff 或无关规范文档。
 - 无明确问题指向时，不得横向通读无关子系统目录（如修改单一 Agent provider 时通读其他未改动 provider、无关前端模块或历史无关文档）。
 
 ## 先核对已有门禁

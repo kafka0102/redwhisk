@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -12,49 +14,58 @@ interface RustSig {
 
 const rust = rustRaw as RustSig;
 // 用 import.meta.url 解析 ESM 下的当前文件目录；tsconfig 已加入 "node" 类型。
-// here = src/shared/commands/__parity__/；向上三级到 src/，再拼各 surface 的 commands.ts。
+// here = src/shared/commands/__parity__/；向上三级到 src/，再自动发现 *-commands.ts。
 const here = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = path.resolve(here, "../../..");
-const tsFiles = [
-  path.join(srcDir, "shared/agents/agent-type.ts"),
-  path.join(srcDir, "shared/issues/issue-delete-command.ts"),
-  path.join(srcDir, "features/project/project-commands.ts"),
-  path.join(srcDir, "features/project/project-forge-commands.ts"),
-  path.join(srcDir, "features/issues/issue-commands.ts"),
-  path.join(srcDir, "features/issues/issue-delete-input.ts"),
-  path.join(srcDir, "features/issues/issue-form/host-attachment-commands.ts"),
-  path.join(srcDir, "features/issues/issue-timeline-commands.ts"),
-  path.join(srcDir, "features/issues/issue-detail/issue-detail-commands.ts"),
-  path.join(srcDir, "features/issues/issue-mirror-commands.ts"),
-  path.join(srcDir, "features/issues/change-request-commands.ts"),
-  path.join(srcDir, "features/issues/issue-completion/closeout-action.ts"),
-  path.join(srcDir, "features/agents/agent-session-commands.ts"),
-  path.join(srcDir, "features/agents/standalone-session-complete-commands.ts"),
-  path.join(srcDir, "features/agents/agent-terminal-commands.ts"),
+
+const EXPLICIT_NON_COMMAND_DTO_FILES: readonly string[] = [
+  "shared/agents/agent-type.ts",
+  "shared/issues/issue-delete-command.ts",
+  "features/issues/issue-delete-input.ts",
+  "features/issues/issue-completion/closeout-action.ts",
   // agent-session DTOs 一部分定义在 agent-stream-types.ts（事件流 / timeline / 权限 /
   // 模型 / 模式等），agent-session-commands.ts 通过 `import type` 复用。该文件是
   // agent session surface 的事实镜像，必须纳入 parity 范围。
-  path.join(srcDir, "features/agents/agent-stream-types.ts"),
-  path.join(
-    srcDir,
-    "features/agents/session-workspace/session-workspace-commands.ts",
-  ),
-  path.join(
-    srcDir,
-    "features/agents/session-notifications/session-monitor-commands.ts",
-  ),
-  path.join(srcDir, "features/terminals/project-terminal-commands.ts"),
-  path.join(srcDir, "features/settings/settings-commands.ts"),
-  path.join(srcDir, "features/settings/issue-source-commands.ts"),
-  path.join(srcDir, "shared/commands/agent-launch-preference-commands.ts"),
-  path.join(srcDir, "shared/commands/app-commands.ts"),
-  path.join(srcDir, "shared/commands/app-update-commands.ts"),
-  path.join(srcDir, "shared/commands/project-management-commands.ts"),
-  path.join(srcDir, "shared/commands/user-profile-commands.ts"),
-  path.join(srcDir, "shared/workspace/workspace-commands.ts"),
-  path.join(srcDir, "shared/workspace/workspace-branch-commands.ts"),
-  path.join(srcDir, "features/code/code-language-commands.ts"),
+  "features/agents/agent-stream-types.ts",
 ];
+
+function collectCommandFilesRecursive(
+  dir: string,
+  discovered: Set<string>,
+): void {
+  const entries = fs.readdirSync(dir, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectCommandFilesRecursive(fullPath, discovered);
+    } else if (
+      entry.isFile() &&
+      entry.name.endsWith("-commands.ts") &&
+      !/\.(test|spec|d)\.ts$/.test(entry.name)
+    ) {
+      discovered.add(fullPath);
+    }
+  }
+}
+
+function discoverTsCommandFiles(
+  rootDir: string,
+  extraRelativeFiles: readonly string[],
+): string[] {
+  const discovered = new Set<string>();
+  collectCommandFilesRecursive(rootDir, discovered);
+  for (const rel of extraRelativeFiles) {
+    const fullPath = path.join(rootDir, rel);
+    if (!fs.existsSync(fullPath)) {
+      throw new Error(`显式 DTO 补充文件不存在: ${rel}`);
+    }
+    discovered.add(fullPath);
+  }
+  return Array.from(discovered).sort((a, b) => a.localeCompare(b));
+}
+
+const tsFiles = discoverTsCommandFiles(srcDir, EXPLICIT_NON_COMMAND_DTO_FILES);
 
 const ts = extractAllTsSignatures(tsFiles);
 
@@ -106,5 +117,57 @@ describe("DTO parity（Rust 跨边界 → TS mirror）", () => {
         if (!tsSet.has(v)) mismatches.push(`${rustName}: TS 缺少变体 ${v}`);
     }
     expect(mismatches).toEqual([]);
+  });
+});
+
+describe("discoverTsCommandFiles（自动发现 *-commands.ts）", () => {
+  it("递归收集 *-commands.ts、合并显式补充并排除测试与普通模块", () => {
+    const tmpRoot = fs.mkdtempSync(
+      path.join(os.tmpdir(), "redwhisk-dto-parity-"),
+    );
+    try {
+      const deepDir = path.join(tmpRoot, "features/deep/sub");
+      const extraDir = path.join(tmpRoot, "shared/types");
+      fs.mkdirSync(deepDir, { recursive: true });
+      fs.mkdirSync(extraDir, { recursive: true });
+
+      const discoveredCmd = path.join(deepDir, "alpha-commands.ts");
+      const testCmd = path.join(deepDir, "alpha-commands.test.ts");
+      const specCmd = path.join(deepDir, "alpha-commands.spec.ts");
+      const dtsCmd = path.join(deepDir, "alpha-commands.d.ts");
+      const plainModule = path.join(deepDir, "helpers.ts");
+      const explicitFile = path.join(extraDir, "custom-dto.ts");
+
+      for (const f of [
+        discoveredCmd,
+        testCmd,
+        specCmd,
+        dtsCmd,
+        plainModule,
+        explicitFile,
+      ]) {
+        fs.writeFileSync(f, "export {};\n", "utf8");
+      }
+
+      const result = discoverTsCommandFiles(tmpRoot, [
+        "shared/types/custom-dto.ts",
+      ]);
+
+      expect(result).toEqual([discoveredCmd, explicitFile].sort());
+      expect(() =>
+        discoverTsCommandFiles(tmpRoot, ["shared/types/missing-dto.ts"]),
+      ).toThrow(/missing-dto\.ts/);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("真实 src 目录扫描包含核心 commands 文件", () => {
+    expect(tsFiles).toContain(
+      path.join(srcDir, "shared/commands/user-profile-commands.ts"),
+    );
+    expect(tsFiles).toContain(
+      path.join(srcDir, "features/issues/issue-timeline-commands.ts"),
+    );
   });
 });

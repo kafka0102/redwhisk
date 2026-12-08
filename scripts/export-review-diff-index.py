@@ -112,6 +112,147 @@ for b in blocks:
         block_by_path[p] = b
 
 # 3. 收集 TS/JS 与 Rust 直接调用方
+STD_CRATE_PREFIXES = {"std", "core", "alloc"}
+
+
+def rust_caller_matches_target(
+    caller: str,
+    stripped: str,
+    cf_dir: str,
+    base: str,
+    parent_segs: list[str],
+    local_mod_re: re.Pattern[str],
+    local_use_re: re.Pattern[str],
+    local_prefix_re: re.Pattern[str],
+    sibling_super_re: re.Pattern[str],
+    child_super_re: re.Pattern[str],
+    qualified_re: re.Pattern[str],
+    qualified_brace_re: re.Pattern[str],
+) -> bool:
+    caller_dir = os.path.dirname(caller)
+
+    # 1) 父模块文件局部引用：mod / use / <base>::
+    parent_files = {f"{cf_dir}/mod.rs"}
+    if not parent_segs:
+        parent_files.update({f"{cf_dir}/lib.rs", f"{cf_dir}/main.rs"})
+    else:
+        grand_dir = os.path.dirname(cf_dir)
+        parent_files.add(f"{grand_dir}/{parent_segs[-1]}.rs")
+    if caller in parent_files and (
+        local_mod_re.search(stripped)
+        or local_use_re.search(stripped)
+        or local_prefix_re.search(stripped)
+    ):
+        return True
+
+    # 2) 同目录兄弟模块 super::<base>
+    if caller_dir == cf_dir and sibling_super_re.search(stripped):
+        return True
+
+    # 3) 直系子模块目录 (<cf_dir>/<base>/*.rs) 引用 super::
+    if caller_dir == f"{cf_dir}/{base}" and child_super_re.search(stripped):
+        return True
+
+    # 4) 后代子目录逐级 super::...::<base>
+    prefix = f"{cf_dir}/"
+    if caller_dir.startswith(prefix) and caller_dir != f"{cf_dir}/{base}":
+        rel = caller_dir[len(prefix) :]
+        depth = len(rel.split("/"))
+        ups = "super::" * (depth + 1)
+        descendant_re = re.compile(
+            rf"(?<![:\w]){re.escape(ups)}(?:\{{[^}};]*\b{re.escape(base)}\b|{re.escape(base)}\b)"
+        )
+        if descendant_re.search(stripped):
+            return True
+
+    # 5) 跨目录限定路径引用
+    for pattern in (qualified_re, qualified_brace_re):
+        for match in pattern.finditer(stripped):
+            parts = match.group(1).rstrip(":").split("::")
+            if not parts:
+                continue
+            head = parts[0]
+            if head in STD_CRATE_PREFIXES:
+                continue
+            if head == "crate":
+                if parts[1:] == parent_segs:
+                    return True
+            elif head in {"super", "self"}:
+                rest = [seg for seg in parts if seg not in {"super", "self"}]
+                if (
+                    rest
+                    and len(rest) <= len(parent_segs)
+                    and parent_segs[-len(rest) :] == rest
+                ):
+                    return True
+            elif len(parts) <= len(parent_segs) and parent_segs[-len(parts) :] == parts:
+                return True
+
+    return False
+
+
+def find_rust_callers(repo_root: str, cf: str, changed_set: set[str]) -> set[str]:
+    base = os.path.splitext(os.path.basename(cf))[0]
+    if len(base) < 3:
+        return set()
+
+    cf_dir = os.path.dirname(cf)
+    rel_dir = os.path.relpath(cf_dir, "src-tauri/src")
+    parent_segs = [] if rel_dir == "." else rel_dir.split("/")
+
+    proc = subprocess.run(
+        ["git", "-C", repo_root, "grep", "-l", "-F", base, "--", "src-tauri/src"],
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+
+    escaped_base = re.escape(base)
+    local_mod_re = re.compile(
+        rf"(?<![:\w])(?:pub(?:\([^)]*\))?\s+)?mod\s+{escaped_base}\b"
+    )
+    local_use_re = re.compile(
+        rf"(?:^|[^\w])(?:use|pub(?:\([^)]*\))?\s+use)\s+(?:self::)?(?:\{{[^}};]*\b{escaped_base}\b|{escaped_base}\b)"
+    )
+    local_prefix_re = re.compile(rf"(?<![:\w])(?:self::)?{escaped_base}::")
+    sibling_super_re = re.compile(
+        rf"(?<![:\w])super::(?:\{{[^}};]*\b{escaped_base}\b|{escaped_base}\b)"
+    )
+    child_super_re = re.compile(r"(?<![:\w])super::")
+    qualified_re = re.compile(rf"(?<![:\w])((?:[A-Za-z_]\w*::)+){escaped_base}\b")
+    qualified_brace_re = re.compile(
+        rf"(?<![:\w])((?:[A-Za-z_]\w*::)+)\{{[^}};]*\b{escaped_base}\b"
+    )
+
+    found: set[str] = set()
+    for caller in proc.stdout.splitlines():
+        caller = caller.strip()
+        if not caller or caller in changed_set:
+            continue
+        full_caller = os.path.join(repo_root, caller)
+        if not os.path.isfile(full_caller):
+            continue
+        with open(full_caller, "r", encoding="utf-8", errors="replace") as rf:
+            code_lines = [ln.split("//", 1)[0] for ln in rf]
+        stripped = "\n".join(code_lines)
+        if rust_caller_matches_target(
+            caller,
+            stripped,
+            cf_dir,
+            base,
+            parent_segs,
+            local_mod_re,
+            local_use_re,
+            local_prefix_re,
+            sibling_super_re,
+            child_super_re,
+            qualified_re,
+            qualified_brace_re,
+        ):
+            found.add(caller)
+    return found
+
+
 callers: set[str] = set()
 ts_test_re = re.compile(r"^src/.*\.(test|spec)\.(ts|tsx|js|jsx)$")
 ts_src_re = re.compile(r"^src/.*\.(ts|tsx|js|jsx)$")
@@ -134,29 +275,7 @@ for cf in changed_files:
                 if caller and caller not in changed_set:
                     callers.add(caller)
     elif rust_src_re.match(cf) and not rust_skip_re.search(cf):
-        base = os.path.splitext(os.path.basename(cf))[0]
-        if len(base) >= 3:
-            proc = subprocess.run(
-                ["git", "-C", repo_root, "grep", "-l", "-F", base, "--", "src-tauri/src"],
-                capture_output=True,
-                text=True,
-                errors="replace",
-            )
-            ref_re = re.compile(
-                rf"(?:^|[^\w])(?:mod\s+{re.escape(base)}\b|(?:use|pub\s+use)\s+[^;]*\b{re.escape(base)}\b|(?:super|crate)::[A-Za-z0-9_:]*\b{re.escape(base)}\b)"
-            )
-            for caller in proc.stdout.splitlines():
-                caller = caller.strip()
-                if not caller or caller in changed_set:
-                    continue
-                full_caller = os.path.join(repo_root, caller)
-                if not os.path.isfile(full_caller):
-                    continue
-                with open(full_caller, "r", encoding="utf-8", errors="replace") as rf:
-                    code_lines = [ln.split("//", 1)[0] for ln in rf]
-                stripped = "\n".join(code_lines)
-                if ref_re.search(stripped):
-                    callers.add(caller)
+        callers.update(find_rust_callers(repo_root, cf, changed_set))
 
 sorted_callers = sorted(callers)
 

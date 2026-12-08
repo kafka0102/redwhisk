@@ -36,12 +36,15 @@
 - **同帧 `ref` 闭包与自动记忆态分离**：使用 `ref` 防止同帧旧闭包覆盖状态的回调，须补充 `renderHook` 在单个 `act` 帧内连续调用的隔离测试（多步 UI 点击之间 React 会提前提交 state，无法锁定同帧旧闭包）；自动记忆/回填产生的初始值须与用户手选 `touched` 状态分离，并配对覆盖列表刷新后「仍存在保持 / 已移除回退」双分支。
 - 新共享 seam 至少有一个测试使用下游调用方的真实输入形状（例如代码 Activity 的 `workspacePath`、Session 的 `sessionId`），不能只测先接入的一边。
 - 定时轮询或异步 hook 要覆盖“请求在途时隐藏、失焦、切 Tab 或卸载”：失活后恢复必须重新检测并交付正文，不能只推进签名或缓存；含状态迁移或错误恢复的刷新还须覆盖“未加载默认态向已加载态迁移”与“错误恢复后的下一稳态周期不重复拉取”（删掉对应分支即红）。
+  - **引用计数外部 store 与事件双向同步**：`useSyncExternalStore` + `subscribeTauriEvent` 共享 store 在订阅计数 `1 -> 0` 时必须复位 `loaded` 并失效在途请求 token，防止卸载后旧响应污染缓存或重挂停在过期快照；双向同步表单的 `useTauriEvent` 回调必须带 payload 运行时类型守卫，并测试锁定「自回声事件不回滚正在防抖编辑中的输入」。
+  - **异步断言避免空转**：`waitFor` 回调内不得使用 `expect(...).not.toHaveBeenCalled*()`，也不得仅断言 `toHaveBeenCalled*()` 后紧跟 `queryBy*` / `not.toBeInTheDocument()` / `toBeNull()` 等负向 DOM 断言（由 `local/no-waitfor-mock-call-only` ESLint 规则拦截），应等待可观察 DOM/store 终态或经 `act` 冲刷微任务后再断言。
 - 每个新状态或分支至少覆盖合法迁移、非法迁移和持久化回读。
 - event 测试覆盖乱序/重复、`epoch` 变化或 provider 不支持语义的安全降级。
 - migration 测试不能只验证空库；涉及变更/回填时必须验证历史数据。
 - 暂存 `src-tauri/migrations/*.sql` 或 migration 注册文件时，pre-commit 自动运行 `bash scripts/check-migration-schema.sh --cached`，执行 project、issue、agent session、settings 与 local-data 的 schema integration tests。该检查防止新增列后旧 schema 列清单继续漂移。
 - 前端跨 feature 测试文件同样受 [check-frontend-feature-boundaries.mjs](../../scripts/check-frontend-feature-boundaries.mjs) 静态 `import` / `export` / `import()` 棘轮约束，mock 存量跨 feature 模块须使用 `vi.hoisted()` + `vi.mock("<path>")`（禁止新增静态导入）；构造 `AgentSessionListItem` 测试数据时统一复用 [agent-session-fixture.ts](../../src/test/agent-session-fixture.ts) 的 `makeAgentSession(overrides)`，构造 `IssueBoardRecord` 测试数据时优先复用 [issue-fixture.ts](../../src/test/issue-fixture.ts) 的 `makeIssueBoardRecord(overrides)`（默认含 `source: "local"`，避免 `toBoardRecord` 将缺失 `source` 置空导致待办卡静默进只读详情），jsdom 驱动 `RichTextEditor` / `IssueDescriptionEditor`（Quill）输入统一复用 [rich-text-editor-helpers.ts](../../src/test/rich-text-editor-helpers.ts) 的 `setRichTextEditorValue`。
 - **真实浏览器 CSS 测量（`*.browser.test.tsx`）**：手写静态 HTML 夹具中，凡对应 JSX 紧邻渲染的内联元素须无缝拼接（去掉标签间换行与缩进空白），避免空白文本节点掩盖 CSS `gap` 规则；锁定扩展占满类样式（如 `flex: 1 1 auto`）须配短内容夹具，锁定单行省略/防溢出须配超长内容夹具；断言 flex item 的 `display: inline-flex` 时按 CSS Flexbox 规范块化后的计算值 `"flex"` 断言（删掉声明回落 `"block"`）。
+- **超长测试文件拆分落位**：既有测试文件超过 1,000 行（如 `issue-mirror-board.test.tsx`、`issues-activity.test.tsx`）时，新特性或独立场景的集成测试优先新建同目录聚焦 `*.test.tsx` 文件，避免继续追加导致维护与评审成本膨胀。
 
 ## 正式构建与测试构建
 
