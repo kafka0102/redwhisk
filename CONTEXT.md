@@ -2,6 +2,8 @@
 
 RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用于管理项目 Issue 与 Agent 执行会话。
 
+> 本文件记录领域概念与行为不变量；完整 Tauri command 签名与后端错误 reason 映射以 [docs/architecture-design/tauri-contract.md](./docs/architecture-design/tauri-contract.md) 为单一事实源，不在本文重复枚举。
+
 ## Language
 
 **Issue 项目内编号**：
@@ -351,7 +353,7 @@ Agent Session 上持久化的 displayMode。启动时从所属 Agent profile 拷
 _Avoid_: 实时跟随 profile、内存-only 运行时标记
 
 **展示形式切换**：
-用户在同一 Agent Session 上把 json 与 tui 对调；切换入口合并在 Session 顶栏状态/完成分体按钮右侧下拉菜单中（「切换到 TUI / 切换到消息」）。仅在关联 Issue 未完成，或该会话为未完成归档的独立 Agent Session（`issue_id IS NULL` 且非 `is_completed_standalone_session`），且该 Agent 类型支持双向切换（`getDisplayModeDefaults(agentType).canSwitch`，排除 DeepSeek Harness）时可用，进程已停（`stopped`、`crashed` 与未归档 `closed`）也行；已完成态（含已完成 Issue 与已完成归档独立 Session）及不支持双向切换的 Agent 均隐藏该菜单项并在后端拒绝切换（关联 Issue 不可切换 `issueNotSwitchable` / 已完成归档独立 Session `standaloneSessionNotSwitchable` / Agent 不支持切换 `displayModeNotSwitchable`）。进程仍在跑时先确认，再终止进程，并用同一 Provider 会话标识按新展示形式拉起。切换后用户需自行输入「继续」一类指令恢复执行。切到 json 时，从该 Agent 本机会话记录回填切换前已完成的轮次到消息流（独立 Session 写入 `build_standalone_runtime_structured_log_path` 对应结构化日志）。
+用户在同一 Agent Session 上把 json 与 tui 对调；切换入口合并在 Session 顶栏状态/完成分体按钮右侧下拉菜单中（「切换到 TUI / 切换到消息」）。仅在关联 Issue 未完成，或该会话为未完成归档的独立 Agent Session（`issue_id IS NULL` 且非 `is_completed_standalone_session`），且该 Agent 类型支持双向切换（`getDisplayModeDefaults(agentType).canSwitch`，排除 DeepSeek Harness）时可用，进程已停（`stopped`、`crashed` 与未归档 `closed`）也行；已完成态（含已完成 Issue 与已完成归档独立 Session）及不支持双向切换的 Agent 均隐藏该菜单项并在后端拒绝切换（完整拒绝 reason 映射见 `docs/architecture-design/tauri-contract.md`）。进程仍在跑时先确认，再终止进程，并用同一 Provider 会话标识按新展示形式拉起。切换后用户需自行输入「继续」一类指令恢复执行。切到 json 时，从该 Agent 本机会话记录回填切换前已完成的轮次到消息流（独立 Session 写入 `build_standalone_runtime_structured_log_path` 对应结构化日志）。
 _Avoid_: 双进程并行、不终止进程的热切换、改 profile 默认值来代替本次切换、切到 json 后消息流从空白开始、进程已停就隐藏切换、拒绝所有独立 Session 切换、在标签栏单独保留 ⇄ 切换按钮、对已完成归档独立 Session 开放切换
 
 **Issue Session 归档**：

@@ -201,4 +201,26 @@ if grep -Eq '^pnpm (test|build)' "${calls_file}"; then
   fail "--static-only 不应执行 test / test:browser / build"
 fi
 
+echo "==> --static-only 仅改文档或纯 DTO 快照时不打印源码变更提醒；改动其它 src/ 文件时打印"
+rm -f "${sample}/src/assets/images/demo.png" "${sample}/src/demo.browser.test.tsx"
+mkdir -p "${sample}/src/shared/commands/__parity__"
+printf 'docs change\n' >"${sample}/README.md"
+printf '{}\n' >"${sample}/src/shared/commands/__parity__/rust-dto-signatures.json"
+non_src_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --static-only 2>&1
+)" || fail "仅改文档与纯快照 --static-only 应通过: ${non_src_out}"
+if [[ "${non_src_out}" == *"检测到前端源码/文案/测试变更"* ]]; then
+  fail "仅改文档与纯 DTO 快照时不应打印源码变更提醒: ${non_src_out}"
+fi
+
+printf '%s\n' "export const x = 3;" >"${sample}/src/demo.ts"
+src_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --static-only 2>&1
+)" || fail "改动 src/ 时 --static-only 应通过: ${src_out}"
+if [[ "${src_out}" != *"检测到前端源码/文案/测试变更"* ]]; then
+  fail "改动 src/ 时 --static-only 应打印全量门禁补跑提醒: ${src_out}"
+fi
+
 echo "PASS: 前端门禁包装器测试全部通过"

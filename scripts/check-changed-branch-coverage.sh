@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 聚焦改动文件的前端分支覆盖率自检脚本：对改动到的 src/*.{ts,tsx} 生产文件
-# 自动定位关联单测并输出 Vitest v8 text 覆盖率表（含 % Branch 与 Uncovered Line #s）。
+# 聚焦改动文件的前端分支覆盖率门禁脚本：对改动到的 src/*.{ts,tsx} 生产文件
+# 自动定位关联单测并输出 Vitest v8 text 覆盖率表，校验 diff 新增/改动行无未覆盖分支。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,12 +13,15 @@ usage() {
     "  check-changed-branch-coverage.sh --from <ref>            检查 <ref>..HEAD 改动到的前端生产文件" \
     "  check-changed-branch-coverage.sh --files f1 [f2 ...] [--tests t1 [t2 ...]]" \
     "  check-changed-branch-coverage.sh --allow-unmatched [...]  未自动匹配到关联单测时打印 --tests 提示并退出 0" \
+    "  check-changed-branch-coverage.sh --warn-only [...]        仅输出未覆盖分支提示，不退出非 0" \
+    "  ALLOW_UNCOVERED_BRANCHES=1 ...                            显式放行无法测到的兜底未覆盖分支" \
     "  check-changed-branch-coverage.sh -h | --help"
 }
 
 mode="worktree"
 from_ref=""
 allow_unmatched=0
+warn_only=0
 manual_files=()
 manual_tests=()
 parsing_target="files"
@@ -27,6 +30,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --allow-unmatched)
       allow_unmatched=1
+      shift
+      ;;
+    --warn-only)
+      warn_only=1
       shift
       ;;
     --from)
@@ -88,6 +95,7 @@ is_prod_ts_file() {
   [[ "$rel" == src/*.ts || "$rel" == src/*.tsx ]] || return 1
   [[ "$rel" == *.d.ts ]] && return 1
   [[ "$rel" == *.test.ts || "$rel" == *.test.tsx || "$rel" == *.spec.ts || "$rel" == *.spec.tsx ]] && return 1
+  [[ "$rel" == *-test-fixtures.ts || "$rel" == *-test-fixtures.tsx || "$rel" == *-test-helpers.ts || "$rel" == *-test-helpers.tsx ]] && return 1
   [[ "$rel" == src/test/* ]] && return 1
   [[ -f "${REPO_ROOT}/${rel}" ]] || return 1
   return 0
@@ -172,8 +180,8 @@ else
         git -C "${REPO_ROOT}" grep -l -E "(from|import).*['\"]\.\/${stem}(['\"]|\.[a-z]+['\"])" -- "${dir}" 2>/dev/null || true
       )
 
-      # 同目录 ./<stem> 未命中任何单测时，回退在 src 内查找跨目录引用该文件的单测
-      if (( ! local_found )); then
+      # 同目录 ./<stem> 未命中任何单测，或目标位于 src/shared/ 时，在 src 内查找跨目录引用该文件的单测
+      if (( ! local_found )) || [[ "${rel}" == src/shared/* ]]; then
         while IFS= read -r match; do
           [[ -n "${match}" ]] || continue
           if is_unit_test_file "${match}"; then
@@ -230,11 +238,181 @@ for tf in "${deduped_tests[@]}"; do
   echo "  - ${tf}"
 done
 
+cov_tmp="$(mktemp -d)"
+trap 'rm -rf "${cov_tmp}"' EXIT
+
 cd "${REPO_ROOT}"
 CI=true pnpm exec vitest run \
   --exclude '**/*.browser.test.tsx' \
   --coverage.enabled \
   --coverage.provider=v8 \
   --coverage.reporter=text \
+  --coverage.reporter=json \
+  --coverage.reportsDirectory="${cov_tmp}" \
   "${include_args[@]}" \
   "${deduped_tests[@]}"
+
+cov_json="${cov_tmp}/coverage-final.json"
+if [[ ( "${mode}" == "worktree" || "${mode}" == "from" ) && -f "${cov_json}" ]]; then
+  CBC_REPO_ROOT="${REPO_ROOT}" \
+    CBC_MODE="${mode}" \
+    CBC_FROM_REF="${from_ref}" \
+    CBC_COV_JSON="${cov_json}" \
+    CBC_WARN_ONLY="${warn_only}" \
+    CBC_PROD_FILES="$(printf '%s\n' "${prod_files[@]}")" \
+    node - <<'NODE'
+import { execFileSync } from "node:child_process";
+import { readFileSync, realpathSync } from "node:fs";
+import path from "node:path";
+
+const repoRoot = process.env.CBC_REPO_ROOT;
+const mode = process.env.CBC_MODE;
+const fromRef = process.env.CBC_FROM_REF || "";
+const covJsonPath = process.env.CBC_COV_JSON;
+const warnOnly = process.env.CBC_WARN_ONLY === "1";
+const allowEnv = process.env.ALLOW_UNCOVERED_BRANCHES === "1";
+const prodFiles = (process.env.CBC_PROD_FILES || "")
+  .split(/\r?\n/)
+  .map((line) => line.trim())
+  .filter(Boolean);
+
+function runGit(args) {
+  try {
+    return execFileSync("git", ["-C", repoRoot, ...args], {
+      encoding: "utf8",
+      maxBuffer: 20 * 1024 * 1024,
+    });
+  } catch {
+    return "";
+  }
+}
+
+function collectAddedFileSet() {
+  if (mode === "from") {
+    return new Set(
+      runGit(["diff", "--name-only", "--diff-filter=A", `${fromRef}..HEAD`, "--", "src"])
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    );
+  }
+  const untracked = runGit(["ls-files", "--others", "--exclude-standard", "--", "src"]);
+  const stagedAdded = runGit(["diff", "--cached", "--name-only", "--diff-filter=A", "--", "src"]);
+  return new Set(
+    `${untracked}\n${stagedAdded}`
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+  );
+}
+
+function collectChangedLines(rel) {
+  const diffArgs =
+    mode === "from"
+      ? ["diff", "-U0", `${fromRef}..HEAD`, "--", rel]
+      : ["diff", "-U0", "HEAD", "--", rel];
+  const diffOut = runGit(diffArgs);
+  const lines = new Set();
+  for (const rawLine of diffOut.split(/\r?\n/)) {
+    const match = rawLine.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
+    if (!match) {
+      continue;
+    }
+    const start = Number(match[1]);
+    const count = match[2] === undefined ? 1 : Number(match[2]);
+    for (let line = start; line < start + count; line += 1) {
+      lines.add(line);
+    }
+  }
+  return lines;
+}
+
+const realRepoRoot = (() => {
+  try {
+    return realpathSync(repoRoot);
+  } catch {
+    return path.resolve(repoRoot);
+  }
+})();
+
+function toRepoRelative(covKey) {
+  const resolved = path.resolve(covKey);
+  for (const root of [repoRoot, realRepoRoot]) {
+    const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+    if (resolved.startsWith(prefix)) {
+      return resolved.slice(prefix.length).replace(/\\/g, "/");
+    }
+  }
+  return covKey.replace(/\\/g, "/");
+}
+
+const addedFiles = collectAddedFileSet();
+const coverageData = JSON.parse(readFileSync(covJsonPath, "utf8"));
+const coverageByRel = new Map();
+for (const [key, entry] of Object.entries(coverageData)) {
+  coverageByRel.set(toRepoRelative(key), entry);
+}
+
+const uncovered = [];
+const seen = new Set();
+
+for (const rel of prodFiles) {
+  const entry = coverageByRel.get(rel);
+  if (!entry) {
+    continue;
+  }
+  const isAdded = addedFiles.has(rel);
+  const changedLines = isAdded ? null : collectChangedLines(rel);
+  const branchCounts = entry.b || {};
+  const branchMap = entry.branchMap || {};
+
+  for (const [bid, counts] of Object.entries(branchCounts)) {
+    const meta = branchMap[bid];
+    if (!meta || !Array.isArray(counts)) {
+      continue;
+    }
+    counts.forEach((count, armIdx) => {
+      if (count !== 0) {
+        return;
+      }
+      const loc = (meta.locations && meta.locations[armIdx]) || meta.loc;
+      const line = loc?.start?.line;
+      if (typeof line !== "number") {
+        return;
+      }
+      if (!isAdded && !changedLines.has(line)) {
+        return;
+      }
+      const type = meta.type || "branch";
+      const key = `${rel}:${line}:${type}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        uncovered.push({ file: rel, line, type });
+      }
+    });
+  }
+}
+
+uncovered.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+
+if (uncovered.length === 0) {
+  console.log("diff 新增/改动行分支覆盖校验通过（0 条未覆盖分支）");
+  process.exit(0);
+}
+
+console.error("检测到 diff 新增/改动行存在未覆盖分支:");
+for (const item of uncovered) {
+  console.error(`  - ${item.file}:${item.line} (${item.type})`);
+}
+
+if (allowEnv || warnOnly) {
+  console.log("ALLOW_UNCOVERED_BRANCHES=1 或 --warn-only 已启用，放行上述未覆盖分支。");
+  process.exit(0);
+}
+
+console.error(
+  "请为上述新增/改动分支补齐删掉即红的隔离测试或删除不可达死分支（确为不可测环境兜底可设 ALLOW_UNCOVERED_BRANCHES=1 放行）。",
+);
+process.exit(1);
+NODE
+fi

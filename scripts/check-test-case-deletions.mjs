@@ -19,7 +19,9 @@ function printUsage() {
   check-test-case-deletions.mjs                 检查工作区已修改测试文件的净删用例（对比 HEAD）
   check-test-case-deletions.mjs --cached        仅检查 git 暂存区中已修改的测试文件
   check-test-case-deletions.mjs --from <ref>    检查 <ref>..HEAD 范围内已修改的测试文件
-  ALLOW_TEST_DELETIONS=1 ...                    明确允许本次净删用例`);
+  ALLOW_TEST_DELETIONS=1 ...                    本地暂存或工作区显式放行本次净删用例
+  提交正文 Allow-Test-Deletions: <test-file> (<reason>)
+                                                --from / PR CI 按文件审计放行已知的测试重构删减`);
 }
 
 function parseArgs(argv) {
@@ -252,6 +254,43 @@ function collectAddedTitlesPool(mode, fromRef, modifiedFiles) {
   return addedPool;
 }
 
+function normalizeTrailerReason(rawReason) {
+  let reason = rawReason.trim();
+  if (
+    (reason.startsWith("(") && reason.endsWith(")")) ||
+    (reason.startsWith("（") && reason.endsWith("）"))
+  ) {
+    reason = reason.slice(1, -1).trim();
+  }
+  return reason;
+}
+
+function collectCommitTrailerAllowances(fromRef) {
+  const allowed = new Map();
+  let logBody = "";
+  try {
+    logBody = runGit(["log", "--format=%B", `${fromRef}..HEAD`]);
+  } catch {
+    return allowed;
+  }
+
+  for (const rawLine of logBody.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const match = line.match(/^Allow-Test-Deletions:\s*(\S+)\s+(.+)$/i);
+    if (!match) {
+      continue;
+    }
+    const file = match[1];
+    const reason = normalizeTrailerReason(match[2]);
+    if (file.includes("*") || !TEST_FILE_PATTERN.test(file) || !reason) {
+      continue;
+    }
+    allowed.set(file, reason);
+  }
+
+  return allowed;
+}
+
 function main() {
   const { mode, fromRef } = parseArgs(process.argv.slice(2));
 
@@ -314,9 +353,28 @@ function main() {
     }
   }
 
-  if (violations.length > 0) {
+  const trailerAllowances =
+    mode === "from" ? collectCommitTrailerAllowances(fromRef) : new Map();
+  const allowedViolations = [];
+  const blockingViolations = [];
+
+  for (const item of violations) {
+    const reason =
+      mode === "from" ? trailerAllowances.get(item.file) : undefined;
+    if (reason) {
+      allowedViolations.push({ ...item, reason });
+    } else {
+      blockingViolations.push(item);
+    }
+  }
+
+  for (const item of allowedViolations) {
+    console.log(`已由提交 trailer 审计放行：${item.file}（${item.reason}）`);
+  }
+
+  if (blockingViolations.length > 0) {
     console.error("发现既有前端测试文件批量删减用例（疑似覆写或误删）:");
-    for (const item of violations) {
+    for (const item of blockingViolations) {
       console.error(
         `  - ${item.file}: 旧 ${item.beforeCount} 条 -> 新 ${item.afterCount} 条（净删 ${item.effectiveNetDeleted} 条）`,
       );
@@ -330,13 +388,13 @@ function main() {
       }
     }
     console.error(
-      "若确为合理删除或重命名，请在核实测试覆盖后设置 ALLOW_TEST_DELETIONS=1 放行。",
+      "若确为合理删除或重命名，请在核实测试覆盖后设置 ALLOW_TEST_DELETIONS=1（本地暂存/工作区），或在提交正文追加 Allow-Test-Deletions: <测试文件相对路径> (<删减或迁移原因>)（同步通过 --from / PR CI）。",
     );
     process.exit(1);
   }
 
   console.log(
-    `测试用例删减检查通过（检查 ${modifiedFiles.length} 个已修改测试文件，无批量净删）`,
+    `测试用例删减检查通过（检查 ${modifiedFiles.length} 个已修改测试文件，无未放行批量净删）`,
   );
 }
 

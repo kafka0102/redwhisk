@@ -50,7 +50,7 @@
 Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/run-cargo-filter.sh`，禁止用裸过滤零命中当作通过）：
 
 - **单票 / 局部改动**：跑 `bash scripts/check-rust-gates.sh` + `bash scripts/run-cargo-filter.sh --lib <模块或用例过滤>`（如仅改特定 provider 或单模块命令）。
-- **系列收尾或改动跨模块公共层**（如 `db`、共享运行时、通用事件分发或状态机）：在门禁与定向测试之外，补跑全量 `cd src-tauri && cargo test --lib`（涉及集成测试目标时按目标补跑 `--test <target>` 或 `cargo test`）。
+- **系列收尾或改动跨模块公共层**（如 `db`、共享运行时、通用事件分发或状态机）：在门禁与定向测试之外，补跑全量 `bash scripts/run-cargo-filter.sh --lib-all`（涉及集成测试目标时按目标补跑 `--test <target>` 或 `cargo test`）。
 
 ## 完成前
 
@@ -83,7 +83,7 @@ bash scripts/run-cargo-filter.sh --test <test-target> [filter]
 
 包装器先用 `--list` 确认至少命中一个测试，再执行真实测试；过滤零命中必须失败。直接使用 `cargo test <filter>` 只适合全量或你已独立确认命中时。
 
-多 worktree 并行或高负载下，`bash scripts/run-cargo-filter.sh --lib-all` 已默认附加 `--test-threads=4` 限制并发（支持通过 `REDWHISK_CARGO_TEST_THREADS` 或显式 `--test-threads` 覆盖），以规避 `agent::*` PTY / 子进程偶发超时；复核仍失败时再按「基线复现」定责。
+多 worktree 并行或高负载下，`bash scripts/run-cargo-filter.sh --lib-all` 已默认附加 `--test-threads=2` 限制并发（支持通过 `REDWHISK_CARGO_TEST_THREADS` 或显式 `--test-threads` 覆盖），以规避 `agent::*` PTY / 子进程偶发超时；复核仍失败时再按「基线复现」定责。
 
 有效红测必须进入目标行为并因预期缺陷失败。测试过滤零命中、无关 import/编译错误、模块路径写错或 fixture 路径错误都不是红；这些状态不能作为 TDD 的红测证据。
 

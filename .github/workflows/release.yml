@@ -84,6 +84,7 @@ jobs:
       - name: 前端文件大小门禁
         run: bash scripts/check-frontend-file-size.sh --from "${{ github.event.pull_request.base.sha }}"
 
+      # PR CI 校验整段变更；确需重构删减测试时，在任意提交正文追加 Allow-Test-Deletions: <test-file> (<reason>) trailer 按文件审计放行。
       - name: 前端测试用例删减门禁
         run: node scripts/check-test-case-deletions.mjs --from "${{ github.event.pull_request.base.sha }}"
 
