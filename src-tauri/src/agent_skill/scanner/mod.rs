@@ -5,6 +5,10 @@ use std::path::{Path, PathBuf};
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_skill::{AgentSkillRecord, AgentSkillScope};
 
+pub mod frontmatter;
+
+use frontmatter::{parse_skill_frontmatter, ParsedSkillFrontmatter};
+
 const IGNORED_DIRS: &[&str] = &[
     ".git",
     "node_modules",
@@ -65,6 +69,10 @@ pub fn scan_project_skills(project_id: i64, project_path: &Path) -> Vec<AgentSki
 
     sort_skills(&mut skills);
     skills
+}
+
+pub fn scan_workspace_skills(project_id: i64, workspace_path: &Path) -> Vec<AgentSkillRecord> {
+    scan_project_skills(project_id, workspace_path)
 }
 
 pub fn scan_skill_root(
@@ -142,19 +150,28 @@ fn scan_skill_root_result(
             continue;
         }
 
-        let name = fs::read_to_string(&skill_file)
-            .ok()
-            .and_then(|contents| frontmatter_name(&contents))
-            .unwrap_or(fallback_name);
+        let parsed = match fs::read_to_string(&skill_file) {
+            Ok(contents) => parse_skill_frontmatter(&contents, &fallback_name),
+            Err(_) => ParsedSkillFrontmatter {
+                name: fallback_name,
+                description: None,
+                user_invocable: true,
+                disable_model_invocation: false,
+            },
+        };
 
         for agent_type in agent_types {
             skills.push(AgentSkillRecord {
-                name: name.clone(),
+                name: parsed.name.clone(),
                 path: path.clone(),
                 agent_type: agent_type.clone(),
                 scope: scope.clone(),
                 project_id,
                 source_root: source_root.clone(),
+                description: parsed.description.clone(),
+                user_invocable: parsed.user_invocable,
+                disable_model_invocation: parsed.disable_model_invocation,
+                overrides_global: false,
             });
         }
     }
@@ -310,6 +327,10 @@ fn global_skill_roots(home_dir: &Path) -> Vec<(PathBuf, &'static [AgentType])> {
             ANTIGRAVITY_ONLY_OWNERS,
         ),
         (
+            home_dir.join(".gemini/antigravity-cli/skills"),
+            ANTIGRAVITY_ONLY_OWNERS,
+        ),
+        (
             home_dir.join(".gemini/config/skills"),
             ANTIGRAVITY_ONLY_OWNERS,
         ),
@@ -327,6 +348,8 @@ fn project_skill_root_agent_types(path: &Path) -> Option<&'static [AgentType]> {
         Some(OPENCODE_ONLY_OWNERS)
     } else if path.ends_with(".grok/skills") {
         Some(GROK_ONLY_OWNERS)
+    } else if path.ends_with(".gemini/skills") || path.ends_with(".agent/skills") {
+        Some(ANTIGRAVITY_ONLY_OWNERS)
     } else {
         None
     }
@@ -339,42 +362,6 @@ fn is_ignored_dir(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn frontmatter_name(contents: &str) -> Option<String> {
-    let mut lines = contents.lines();
-    if lines.next()?.trim() != "---" {
-        return None;
-    }
-
-    for line in lines {
-        let trimmed = line.trim();
-        if trimmed == "---" {
-            return None;
-        }
-
-        if let Some(value) = trimmed.strip_prefix("name:") {
-            let name = trim_frontmatter_value(value);
-            if !name.is_empty() {
-                return Some(name.to_string());
-            }
-        }
-    }
-
-    None
-}
-
-fn trim_frontmatter_value(value: &str) -> &str {
-    let trimmed = value.trim();
-    if trimmed.len() >= 2 {
-        let bytes = trimmed.as_bytes();
-        let first = bytes[0];
-        let last = bytes[bytes.len() - 1];
-        if (first == b'\'' && last == b'\'') || (first == b'"' && last == b'"') {
-            return trimmed[1..trimmed.len() - 1].trim();
-        }
-    }
-    trimmed
-}
-
 fn sort_skills(skills: &mut [AgentSkillRecord]) {
     skills.sort_by(|left, right| {
         left.source_root
@@ -385,3 +372,5 @@ fn sort_skills(skills: &mut [AgentSkillRecord]) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_metadata;

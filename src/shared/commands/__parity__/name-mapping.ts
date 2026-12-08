@@ -46,10 +46,6 @@ export const rustOnlyAllowlist: ReadonlySet<string> = new Set<string>([
   // IPC 命令返回的是 AgentSessionListItem 投影。前端从不直接消费 AgentSessionRecord。
   "AgentSessionRecord",
 
-  // AgentSkillsUpdatedEvent 经 `app.emit(AGENT_SKILLS_UPDATED_EVENT, ...)` 广播，
-  // 但前端无任何 listen 订阅（前端走 refreshAgentSkills 命令主动拉取）。
-  "AgentSkillsUpdatedEvent",
-
   // ===== completion_attempt：Rust DB 记录，前端用视图模型 =====
   // issue_completion_attempts 表的原始行；前端展示用 IssueSummaryCompletionInfo（聚合视图）。
   "CompletionAttemptRecord",
