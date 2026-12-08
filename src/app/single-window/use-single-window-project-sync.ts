@@ -30,6 +30,7 @@ import type { ProjectSummary } from "../app";
 import {
   mergeSingleWindowProject,
   toSingleWindowProjectSummary,
+  type SingleWindowAnchoredProjectState,
   type SingleWindowDraftSession,
   type SingleWindowProjectScope,
 } from "./single-window-types";
@@ -41,7 +42,9 @@ export interface UseSingleWindowProjectSyncOptions {
   allSessionsRef: RefObject<AgentSessionListItem[]>;
   refreshSessions: () => Promise<AgentSessionListItem[]>;
   setProjectScope: Dispatch<SetStateAction<SingleWindowProjectScope>>;
-  setAnchoredProjectId: Dispatch<SetStateAction<number | null>>;
+  setAnchoredProjectState: Dispatch<
+    SetStateAction<SingleWindowAnchoredProjectState>
+  >;
   setSelectedSessionId: Dispatch<SetStateAction<number | null>>;
   setDraftSession: Dispatch<SetStateAction<SingleWindowDraftSession | null>>;
 }
@@ -52,7 +55,7 @@ export function useSingleWindowProjectSync({
   allSessionsRef,
   refreshSessions,
   setProjectScope,
-  setAnchoredProjectId,
+  setAnchoredProjectState,
   setSelectedSessionId,
   setDraftSession,
 }: UseSingleWindowProjectSyncOptions) {
@@ -121,8 +124,10 @@ export function useSingleWindowProjectSync({
         current.filter((project) => project.id !== projectId),
       );
       setProjectScope((current) => (current === projectId ? "all" : current));
-      setAnchoredProjectId((current) =>
-        current === projectId ? null : current,
+      setAnchoredProjectState((current) =>
+        current.projectId === projectId
+          ? { projectId: null, isLocked: false }
+          : current,
       );
       setSelectedSessionId((currentSessionId) => {
         if (currentSessionId === null) {
@@ -145,7 +150,7 @@ export function useSingleWindowProjectSync({
     [
       allSessionsRef,
       refreshSessions,
-      setAnchoredProjectId,
+      setAnchoredProjectState,
       setDraftSession,
       setProjectScope,
       setSelectedSessionId,
@@ -204,10 +209,14 @@ export function useSingleWindowProjectSync({
       requestIdRef.current += 1;
       const summary = toSingleWindowProjectSummary(created);
       setProjects((current) => mergeSingleWindowProject(current, summary));
-      setAnchoredProjectId(summary.id);
+      setAnchoredProjectState((current) =>
+        current.projectId === null
+          ? { projectId: summary.id, isLocked: true }
+          : current,
+      );
       setCreateProjectDraft(null);
     },
-    [setAnchoredProjectId],
+    [setAnchoredProjectState],
   );
 
   return {

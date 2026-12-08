@@ -23,6 +23,11 @@ export interface SingleWindowDraftSession {
   projectId: number;
 }
 
+export interface SingleWindowAnchoredProjectState {
+  projectId: number | null;
+  isLocked: boolean;
+}
+
 export const SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH =
   DEFAULT_ACTIVITY_SIDEBAR_WIDTH;
 export const SINGLE_WINDOW_SIDEBAR_MIN_WIDTH = 200;

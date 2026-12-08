@@ -42,6 +42,7 @@ import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
 import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import type {
+  SingleWindowAnchoredProjectState,
   SingleWindowDraftSession,
   SingleWindowPrimaryView,
   SingleWindowProjectScope,
@@ -57,9 +58,12 @@ export function useSingleWindowWorkbench() {
   const [allSessions, setAllSessions] = useState<AgentSessionListItem[]>([]);
   const [projectScope, setProjectScope] =
     useState<SingleWindowProjectScope>("all");
-  const [anchoredProjectId, setAnchoredProjectId] = useState<number | null>(
-    null,
-  );
+  const [anchoredProjectState, setAnchoredProjectState] =
+    useState<SingleWindowAnchoredProjectState>({
+      projectId: null,
+      isLocked: false,
+    });
+  const anchoredProjectId = anchoredProjectState.projectId;
   const [activeView, setActiveView] =
     useState<SingleWindowPrimaryView>("sessions");
   const [statusTab, setStatusTab] =
@@ -122,6 +126,12 @@ export function useSingleWindowWorkbench() {
     return response.sessions;
   }, []);
 
+  const followSessionProject = useCallback((projectId: number) => {
+    setAnchoredProjectState((current) =>
+      current.isLocked ? current : { projectId, isLocked: false },
+    );
+  }, []);
+
   const {
     projects,
     createProjectDraft,
@@ -137,7 +147,7 @@ export function useSingleWindowWorkbench() {
     allSessionsRef,
     refreshSessions,
     setProjectScope,
-    setAnchoredProjectId,
+    setAnchoredProjectState,
     setSelectedSessionId,
     setDraftSession,
   });
@@ -261,9 +271,9 @@ export function useSingleWindowWorkbench() {
         setProjectScope("all");
       }
       setSelectedSessionId(target.sessionId);
-      setAnchoredProjectId(target.projectId);
+      followSessionProject(target.projectId);
     },
-    [refreshSessions, t],
+    [followSessionProject, refreshSessions, t],
   );
 
   useEffect(() => {
@@ -282,7 +292,7 @@ export function useSingleWindowWorkbench() {
     projectScopeRef,
     anchoredProjectId,
     setProjectScope,
-    setAnchoredProjectId,
+    onFollowSessionProject: followSessionProject,
     setActiveView,
   });
 
@@ -290,7 +300,7 @@ export function useSingleWindowWorkbench() {
     (scope: SingleWindowProjectScope) => {
       setProjectScope(scope);
       if (scope !== "all") {
-        setAnchoredProjectId(scope);
+        setAnchoredProjectState({ projectId: scope, isLocked: true });
       }
       issueNavigation.clearIssueNavigationState();
     },
@@ -298,30 +308,36 @@ export function useSingleWindowWorkbench() {
   );
 
   const handleAnchorProject = useCallback((projectId: number) => {
-    setAnchoredProjectId(projectId);
+    setAnchoredProjectState({ projectId, isLocked: true });
   }, []);
 
-  const handleStartDraft = useCallback((projectId: number) => {
-    setDraftSession({ projectId });
-    setActiveView("sessions");
-    setAnchoredProjectId(projectId);
-    setNoticeError(null);
-  }, []);
+  const handleStartDraft = useCallback(
+    (projectId: number) => {
+      setDraftSession({ projectId });
+      setActiveView("sessions");
+      followSessionProject(projectId);
+      setNoticeError(null);
+    },
+    [followSessionProject],
+  );
 
-  const handleSelectSession = useCallback((session: AgentSessionListItem) => {
-    setDraftSession(null);
-    setSelectedSessionId(session.sessionId);
-    setActiveView("sessions");
-    setAnchoredProjectId(session.projectId);
-    setNoticeError(null);
-  }, []);
+  const handleSelectSession = useCallback(
+    (session: AgentSessionListItem) => {
+      setDraftSession(null);
+      setSelectedSessionId(session.sessionId);
+      setActiveView("sessions");
+      followSessionProject(session.projectId);
+      setNoticeError(null);
+    },
+    [followSessionProject],
+  );
 
   const handleDraftSessionCreated = useCallback(
     async (sessionId: number, projectId: number) => {
       setDraftSession(null);
       setStatusTab("running");
       setActiveView("sessions");
-      setAnchoredProjectId(projectId);
+      followSessionProject(projectId);
       setProjectScope((current) =>
         current !== "all" && current !== projectId ? "all" : current,
       );
@@ -332,7 +348,7 @@ export function useSingleWindowWorkbench() {
         setNoticeError(getCommandErrorMessage(error, t));
       }
     },
-    [refreshSessions, t],
+    [followSessionProject, refreshSessions, t],
   );
 
   const handleDraftSubmitError = useCallback((message: string) => {
@@ -347,7 +363,13 @@ export function useSingleWindowWorkbench() {
         return;
       }
       setActiveView(view);
-      if (view === "prs") {
+      if (view === "workspace") {
+        setAnchoredProjectState((current) =>
+          current.projectId === null
+            ? current
+            : { projectId: current.projectId, isLocked: true },
+        );
+      } else if (view === "prs") {
         issueNavigation.clearPrOpenDetail();
       } else if (view === "settings") {
         setActiveSettingsSection("general");
