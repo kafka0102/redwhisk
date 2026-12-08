@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::types::agent_session::WorkspaceMode;
+use crate::types::agent_session::{IssueSessionStartProgressPhase, WorkspaceMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionTitleSource {
@@ -21,7 +21,7 @@ impl SessionTitleSource {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartStandaloneAgentSessionInput {
     pub project_id: i64,
@@ -33,10 +33,20 @@ pub struct StartStandaloneAgentSessionInput {
     pub title: Option<String>,
     #[serde(default)]
     pub initial_prompt: Option<String>,
+    #[serde(default)]
+    pub request_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartStandaloneAgentSessionResult {
     pub session_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandaloneSessionStartProgressEvent {
+    pub request_id: String,
+    pub project_id: i64,
+    pub phase: IssueSessionStartProgressPhase,
 }

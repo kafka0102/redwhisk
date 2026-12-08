@@ -141,6 +141,8 @@ mod standalone_complete_tests;
 #[cfg(test)]
 mod standalone_complete_worktree_tests;
 #[cfg(test)]
+mod standalone_launch_progress_tests;
+#[cfg(test)]
 mod standalone_resume_tests;
 #[cfg(test)]
 mod timeline_cursor_tests;

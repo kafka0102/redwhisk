@@ -185,4 +185,45 @@ describe("useSingleWindowDraft", () => {
     expect(result.current.effectiveBrowsingAgentId).toBe(101);
     expect(result.current.selectedModelId).toBe("gpt-5.2-codex");
   });
+
+  it("AC-10: 提交在途时并发重复触发 handleSubmit 只会创建一次会话", async () => {
+    let resolveStart: ((value: { sessionId: number }) => void) | undefined;
+    startStandaloneMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+
+    const { result } = renderHook(
+      () =>
+        useSingleWindowDraft({
+          project: DEMO_PROJECT,
+          onSessionCreated: vi.fn(),
+        }),
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.current.selectedProfileId).toBe(101);
+    });
+
+    act(() => {
+      result.current.setDraftText("并发防护测试");
+    });
+
+    act(() => {
+      void result.current.handleSubmit();
+      void result.current.handleSubmit();
+    });
+
+    await waitFor(() => {
+      expect(startStandaloneMock).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      resolveStart?.({ sessionId: 502 });
+      await Promise.resolve();
+    });
+  });
 });

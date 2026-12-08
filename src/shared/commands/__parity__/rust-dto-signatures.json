@@ -1952,6 +1952,13 @@
     "SnapshotText": {
       "fields": {}
     },
+    "StandaloneSessionStartProgressEvent": {
+      "fields": {
+        "phase": "required",
+        "projectId": "required",
+        "requestId": "required"
+      }
+    },
     "StartAgentSessionInput": {
       "fields": {
         "agentProfileId": "required",
@@ -1977,6 +1984,7 @@
         "initialPrompt": "optional",
         "model": "optional",
         "projectId": "required",
+        "requestId": "optional",
         "targetBranch": "optional",
         "title": "optional",
         "workspaceMode": "optional",

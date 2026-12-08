@@ -14,7 +14,6 @@ import { useI18n } from "../../../shared/i18n/i18n";
 import {
   listAgentProfileModels,
   startStandaloneAgentSession,
-  type StartStandaloneAgentSessionInput,
   type WorkspaceMode,
 } from "../agent-session-commands";
 import type { AgentModel } from "../agent-stream-types";
@@ -25,10 +24,12 @@ import {
   type LaunchGitBranchListResult,
 } from "./standalone-session-commands";
 import {
+  buildStartStandaloneAgentSessionInput,
   getStandaloneCreatePreferences,
   resolveStandaloneInitialWorkspaceMode,
   saveStandaloneCreatePreferences,
 } from "./standalone-session-preferences";
+import { useStandaloneSessionStartProgress } from "./use-standalone-session-start-progress";
 
 interface UseStandaloneSessionLaunchArgs {
   open: boolean;
@@ -69,11 +70,15 @@ export function useStandaloneSessionLaunch({
   const [isModelTouched, setIsModelTouched] = useState(false);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [modelError, setModelError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const {
+    isStarting: isSubmitting,
+    loadingMessage,
+    beginStart,
+    finishStart,
+  } = useStandaloneSessionStartProgress(projectId);
 
   const modelRequestSeqRef = useRef(0);
-  const isSubmittingRef = useRef(false);
   const selectedModelIdRef = useRef<string | null>(null);
   const rememberedLaunchRef = useRef<LastUsedAgentLaunchPreference | null>(
     null,
@@ -268,29 +273,25 @@ export function useStandaloneSessionLaunch({
     "";
 
   const handleSubmit = useCallback(async () => {
-    if (selectedProfileId == null || isSubmittingRef.current) {
+    if (selectedProfileId == null) {
       return;
     }
-
-    isSubmittingRef.current = true;
-    setIsSubmitting(true);
+    const requestId = beginStart();
+    if (!requestId) {
+      return;
+    }
     setStatusMessage(null);
 
-    const trimmedSetup = worktreeSetupCommand.trim();
-    const input: StartStandaloneAgentSessionInput = {
+    const input = buildStartStandaloneAgentSessionInput({
       projectId,
       agentProfileId: selectedProfileId,
       workspaceMode,
-      ...(workspaceMode === "worktree" && effectiveTargetBranch
-        ? { targetBranch: effectiveTargetBranch }
-        : {}),
-      ...(workspaceMode === "worktree" && trimmedSetup.length > 0
-        ? { worktreeSetupCommand: trimmedSetup }
-        : {}),
-      ...(isModelTouched && selectedModelId?.trim()
-        ? { model: selectedModelId.trim() }
-        : {}),
-    };
+      targetBranch: effectiveTargetBranch,
+      worktreeSetupCommand,
+      modelId: selectedModelId,
+      shouldIncludeModel: isModelTouched,
+      requestId,
+    });
 
     try {
       const result = await startStandaloneAgentSession(input);
@@ -303,11 +304,12 @@ export function useStandaloneSessionLaunch({
     } catch (error) {
       setStatusMessage(getCommandErrorMessage(error, t));
     } finally {
-      isSubmittingRef.current = false;
-      setIsSubmitting(false);
+      finishStart();
     }
   }, [
+    beginStart,
     effectiveTargetBranch,
+    finishStart,
     isModelTouched,
     onClose,
     onCreated,
@@ -338,6 +340,7 @@ export function useStandaloneSessionLaunch({
     selectModel,
     refreshModels,
     isSubmitting,
+    loadingMessage,
     statusMessage,
     handleSubmit,
   };

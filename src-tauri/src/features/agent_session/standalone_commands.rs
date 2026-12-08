@@ -1,4 +1,4 @@
-use tauri::State;
+use tauri::{Emitter, State};
 
 use super::commands::{
     build_agent_session_service, emit_agent_session_list_changed, prepare_agent_session_data_dir,
@@ -10,9 +10,12 @@ use crate::app_state::AppState;
 use crate::features::project_terminal::{ProjectTerminalRegistry, ProjectTerminalService};
 use crate::logging::CommandResultExt;
 use crate::types::agent_session::{
-    StartStandaloneAgentSessionInput, StartStandaloneAgentSessionResult,
+    StandaloneSessionStartProgressEvent, StartStandaloneAgentSessionInput,
+    StartStandaloneAgentSessionResult,
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
+
+pub const STANDALONE_SESSION_START_PROGRESS_EVENT: &str = "standalone-session-start-progress";
 
 #[tauri::command]
 pub async fn start_standalone_agent_session(
@@ -42,13 +45,18 @@ pub async fn start_standalone_agent_session(
                 .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
             })?;
         let service = build_agent_session_service(&database.connection);
-        let result = service.start_standalone_agent_session(
+        let app_for_progress = app.clone();
+        let progress = move |event: StandaloneSessionStartProgressEvent| {
+            emit_standalone_session_start_progress(&app_for_progress, &event);
+        };
+        let result = service.start_standalone_agent_session_with_runtime_progress(
             &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
             &agent_event_broadcaster,
             &DefaultAgentSessionProviderFactory,
+            Some(&progress),
         )?;
         emit_agent_session_list_changed(
             &app,
@@ -73,6 +81,13 @@ pub async fn start_standalone_agent_session(
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?
     .log_if_error("start_standalone_agent_session")
+}
+
+fn emit_standalone_session_start_progress(
+    app: &tauri::AppHandle,
+    event: &StandaloneSessionStartProgressEvent,
+) {
+    let _ = app.emit(STANDALONE_SESSION_START_PROGRESS_EVENT, event);
 }
 
 pub(super) fn shutdown_runtime_sessions(

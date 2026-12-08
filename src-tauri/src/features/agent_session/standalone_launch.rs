@@ -40,6 +40,7 @@ use super::service::{
     spawn_launch_provider_session_id_capture, AgentSessionService, SessionLaunchContext,
     SessionSpawnParams, STARTUP_CHECK_INTERVAL_MS, STARTUP_CHECK_TOTAL_MS,
 };
+use super::standalone_prepare::StandaloneSessionStartProgressSink;
 use super::startup_model::user_home_for_startup_model;
 use super::tui_hook_env::build_tui_spawn_env;
 
@@ -53,8 +54,30 @@ impl AgentSessionService<'_> {
         broadcaster: &AgentEventBroadcaster,
         factory: &dyn AgentSessionProviderFactory,
     ) -> Result<StartStandaloneAgentSessionResult, CommandError> {
+        self.start_standalone_agent_session_with_runtime_progress(
+            data_dir,
+            input,
+            pty_sessions,
+            agent_registry,
+            broadcaster,
+            factory,
+            None,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn start_standalone_agent_session_with_runtime_progress(
+        &self,
+        data_dir: impl AsRef<Path>,
+        input: StartStandaloneAgentSessionInput,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        factory: &dyn AgentSessionProviderFactory,
+        progress: Option<&StandaloneSessionStartProgressSink<'_>>,
+    ) -> Result<StartStandaloneAgentSessionResult, CommandError> {
         let data_dir = data_dir.as_ref();
-        let mut launch = self.prepare_standalone_session_launch(data_dir, &input)?;
+        let mut launch = self.prepare_standalone_session_launch(data_dir, &input, progress)?;
         let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, input.project_id, &launch);
 
         let transport = runtime_transport_from_raw(&launch.profile.display_mode)?;

@@ -2,6 +2,7 @@ import { useMemo, type KeyboardEvent, type ReactElement } from "react";
 import { GitBranch } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { LoadingDialog } from "@/components/ui/loading-dialog";
 import {
   Select,
   SelectContent,
@@ -94,12 +95,6 @@ export function SingleWindowDraftView({
   const showBaseBranchSelect =
     draft.workspaceMode === "worktree" &&
     draft.branchState.localBranches.length > 0;
-  const submittingMessage =
-    draft.workspaceMode === "worktree"
-      ? (project.worktreeSetupCommand?.trim().length ?? 0) > 0
-        ? t("agentsFeature.draftSubmittingWorktreeSetup")
-        : t("agentsFeature.draftSubmittingWorktree")
-      : t("agentsFeature.draftSubmitting");
 
   return (
     <section
@@ -192,15 +187,9 @@ export function SingleWindowDraftView({
 
       <div className="single-window-draft__center">
         <div className="single-window-draft__empty">
-          {draft.isSubmitting ? (
-            <p className="single-window-draft__empty-hint" role="status">
-              {submittingMessage}
-            </p>
-          ) : (
-            <p className="single-window-draft__empty-hint">
-              {t("agentsFeature.draftEmptyHint")}
-            </p>
-          )}
+          <p className="single-window-draft__empty-hint">
+            {t("agentsFeature.draftEmptyHint")}
+          </p>
           {draft.hasNoEnabledProfiles ? (
             <>
               <p className="agents-composer__error" role="alert">
@@ -288,6 +277,11 @@ export function SingleWindowDraftView({
           </div>
         </form>
       </div>
+      <LoadingDialog
+        open={draft.isSubmitting}
+        dismissible={false}
+        message={draft.loadingMessage}
+      />
     </section>
   );
 }

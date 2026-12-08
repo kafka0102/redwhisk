@@ -162,6 +162,7 @@ describe("AgentsActivity standalone session creation flow", () => {
         agentProfileId: 101,
         workspaceMode: "worktree",
         targetBranch: "main",
+        requestId: expect.any(String),
       });
     });
     await waitFor(() => {

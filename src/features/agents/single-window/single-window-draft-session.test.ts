@@ -124,4 +124,63 @@ describe("launchStandaloneDraftSession", () => {
       deleteWorktree: true,
     });
   });
+
+  it("calls onSendingInitialMessage after startStandaloneAgentSession and before sendAgentMessage in JSON mode only", async () => {
+    const events: string[] = [];
+    startStandaloneMock.mockImplementationOnce(async () => {
+      events.push("start");
+      return { sessionId: 902 };
+    });
+    sendMessageMock.mockImplementationOnce(async () => {
+      events.push("send");
+    });
+
+    const sessionId = await launchStandaloneDraftSession({
+      projectId: 42,
+      displayMode: "json",
+      baseInput: {
+        projectId: 42,
+        agentProfileId: 101,
+        workspaceMode: "current_branch",
+      },
+      initialMessage: "Run JSON with hook",
+      onSendingInitialMessage: () => {
+        events.push("sending_callback");
+      },
+    });
+
+    expect(sessionId).toBe(902);
+    expect(events).toEqual(["start", "sending_callback", "send"]);
+
+    const tuiCallback = vi.fn();
+    await launchStandaloneDraftSession({
+      projectId: 42,
+      displayMode: "tui",
+      baseInput: {
+        projectId: 42,
+        agentProfileId: 102,
+        workspaceMode: "current_branch",
+      },
+      initialMessage: "Run TUI",
+      onSendingInitialMessage: tuiCallback,
+    });
+    expect(tuiCallback).not.toHaveBeenCalled();
+
+    const failedCallback = vi.fn();
+    startStandaloneMock.mockRejectedValueOnce(new Error("create failed"));
+    await expect(
+      launchStandaloneDraftSession({
+        projectId: 42,
+        displayMode: "json",
+        baseInput: {
+          projectId: 42,
+          agentProfileId: 101,
+          workspaceMode: "current_branch",
+        },
+        initialMessage: "Fail before send",
+        onSendingInitialMessage: failedCallback,
+      }),
+    ).rejects.toThrow("create failed");
+    expect(failedCallback).not.toHaveBeenCalled();
+  });
 });

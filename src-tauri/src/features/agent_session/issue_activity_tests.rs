@@ -250,6 +250,7 @@ fn agent_session_issue_activity_touches_issue_operations_and_ignores_standalone(
                 model: None,
                 title: Some("Standalone".to_string()),
                 initial_prompt: None,
+                request_id: None,
             },
             &pty,
             &registry,

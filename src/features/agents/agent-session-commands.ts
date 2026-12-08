@@ -124,11 +124,30 @@ export interface StartStandaloneAgentSessionInput {
   model?: string | null;
   title?: string | null;
   initialPrompt?: string | null;
+  requestId?: string | null;
 }
 
 export interface StartStandaloneAgentSessionResult {
   sessionId: number;
 }
+
+/** 与 Rust `IssueSessionStartProgressPhase` 同步（snake_case）。 */
+export type StandaloneSessionStartProgressPhase =
+  | "creating_worktree"
+  | "running_setup_command"
+  | "starting_session";
+
+/** 与 Rust `StandaloneSessionStartProgressEvent` 同步。 */
+export interface StandaloneSessionStartProgressEvent {
+  requestId: string;
+  projectId: number;
+  phase: StandaloneSessionStartProgressPhase;
+}
+
+export {
+  STANDALONE_SESSION_START_PROGRESS_EVENT,
+  isStandaloneSessionStartProgressEvent,
+} from "./session-create/standalone-session-events";
 
 export interface DeleteAgentSessionResult {
   sessionId: number;

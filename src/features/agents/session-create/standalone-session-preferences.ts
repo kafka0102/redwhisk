@@ -34,6 +34,7 @@ export interface BuildStartStandaloneAgentSessionInputArgs {
   worktreeSetupCommand?: string;
   modelId: string | null;
   shouldIncludeModel: boolean;
+  requestId?: string | null;
 }
 
 const preferencesByProject = new Map<number, StandaloneCreatePreferences>();
@@ -97,9 +98,11 @@ export function buildStartStandaloneAgentSessionInput({
   worktreeSetupCommand,
   modelId,
   shouldIncludeModel,
+  requestId,
 }: BuildStartStandaloneAgentSessionInputArgs): StartStandaloneAgentSessionInput {
   const trimmedSetup = worktreeSetupCommand?.trim() ?? "";
   const trimmedModel = modelId?.trim() ?? "";
+  const trimmedRequestId = requestId?.trim() ?? "";
   return {
     projectId,
     agentProfileId,
@@ -111,6 +114,7 @@ export function buildStartStandaloneAgentSessionInput({
     ...(shouldIncludeModel && trimmedModel.length > 0
       ? { model: trimmedModel }
       : {}),
+    ...(trimmedRequestId.length > 0 ? { requestId: trimmedRequestId } : {}),
   };
 }
 

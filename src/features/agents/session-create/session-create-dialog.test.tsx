@@ -1,4 +1,12 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { listen } from "@tauri-apps/api/event";
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,8 +17,10 @@ import {
   selectShadcnOption,
 } from "../../../test/select-helpers";
 import {
+  STANDALONE_SESSION_START_PROGRESS_EVENT,
   listAgentProfileModels,
   startStandaloneAgentSession,
+  type StandaloneSessionStartProgressEvent,
 } from "../agent-session-commands";
 import {
   getLaunchProjectGitBranches,
@@ -21,6 +31,7 @@ import {
   resetStandaloneCreatePreferencesForTests,
   saveStandaloneCreatePreferences,
 } from "./standalone-session-preferences";
+import { useStandaloneSessionLaunch } from "./use-standalone-session-launch";
 import { SessionCreateDialog } from "./session-create-dialog";
 
 vi.mock("../agent-session-commands", async (importOriginal) => {
@@ -218,6 +229,7 @@ describe("SessionCreateDialog", () => {
         targetBranch: "main",
         worktreeSetupCommand: "pnpm install",
         model: "opencode/claude-sonnet",
+        requestId: expect.any(String),
       });
     });
     expect(onCreated).toHaveBeenCalledWith(888);
@@ -248,11 +260,17 @@ describe("SessionCreateDialog", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "启动会话" }));
 
-    expect(await within(dialog).findByRole("status")).toHaveTextContent("boom");
+    const reopenedDialog = await screen.findByRole("dialog", {
+      name: "新建独立会话",
+    });
+    expect(await within(reopenedDialog).findByRole("status")).toHaveTextContent(
+      "boom",
+    );
     expect(startStandaloneMock).toHaveBeenCalledWith({
       projectId: 1,
       agentProfileId: 101,
       workspaceMode: "current_branch",
+      requestId: expect.any(String),
     });
   });
 
@@ -300,6 +318,7 @@ describe("SessionCreateDialog", () => {
       "OpenCode TUI (项目) TUI",
     );
     await selectShadcnOption(user, within(dialog), "工作目录", "Worktree");
+    await selectShadcnOption(user, within(dialog), "基分支", "main");
     await user.click(within(dialog).getByRole("button", { name: "启动会话" }));
 
     await waitFor(() => {
@@ -307,7 +326,8 @@ describe("SessionCreateDialog", () => {
         projectId: 1,
         agentProfileId: 102,
         workspaceMode: "worktree",
-        targetBranch: "feature/x",
+        targetBranch: "main",
+        requestId: expect.any(String),
       });
     });
 
@@ -755,6 +775,7 @@ describe("SessionCreateDialog", () => {
       agentProfileId: CODEX_PROFILE.id,
       workspaceMode: "worktree",
       targetBranch: "main",
+      requestId: expect.any(String),
     });
   });
 
@@ -990,5 +1011,291 @@ describe("SessionCreateDialog", () => {
       OPENCODE_TUI_PROFILE.id,
     );
     expect(startStandaloneMock.mock.calls[0]?.[0]?.model).toBeUndefined();
+  });
+
+  it("AC-10: 提交期间隐藏表单弹窗并显示不可关闭 LoadingDialog，随 matching requestId 进度事件更新文案", async () => {
+    const user = userEvent.setup();
+    const onCreated = vi.fn();
+    let resolveStart: ((value: { sessionId: number }) => void) | undefined;
+    const handlers = new Map<
+      string,
+      (event: { payload: StandaloneSessionStartProgressEvent }) => void
+    >();
+    const listenMock = vi.mocked(listen);
+    listenMock.mockImplementation(async (name, handler) => {
+      handlers.set(
+        name,
+        handler as (event: {
+          payload: StandaloneSessionStartProgressEvent;
+        }) => void,
+      );
+      return vi.fn<() => void>();
+    });
+
+    try {
+      startStandaloneMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveStart = resolve;
+          }),
+      );
+
+      const onClose = vi.fn();
+      const { rerender } = render(
+        <I18nProvider fixedLocale="zh">
+          <SessionCreateDialog
+            open
+            projectId={1}
+            worktreeSetupCommand="pnpm install"
+            onClose={onClose}
+            onCreated={onCreated}
+          />
+        </I18nProvider>,
+      );
+      onClose.mockImplementation(() => {
+        rerender(
+          <I18nProvider fixedLocale="zh">
+            <SessionCreateDialog
+              open={false}
+              projectId={1}
+              worktreeSetupCommand="pnpm install"
+              onClose={onClose}
+              onCreated={onCreated}
+            />
+          </I18nProvider>,
+        );
+      });
+
+      const formDialog = await screen.findByRole("dialog", {
+        name: "新建独立会话",
+      });
+      await user.click(
+        within(formDialog).getByRole("button", { name: "启动会话" }),
+      );
+
+      await waitFor(() => {
+        expect(startStandaloneMock).toHaveBeenCalledTimes(1);
+      });
+      const submittedRequestId =
+        startStandaloneMock.mock.calls[0]?.[0]?.requestId;
+      expect(typeof submittedRequestId).toBe("string");
+      expect((submittedRequestId ?? "").trim().length).toBeGreaterThan(0);
+
+      // 提交期间表单弹窗隐藏，避免双 overlay 冲突，由不可关闭 LoadingDialog 接管
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("dialog", { name: "新建独立会话" }),
+        ).not.toBeInTheDocument();
+      });
+      const loadingDialog = await screen.findByRole("dialog");
+      expect(loadingDialog).toHaveTextContent(/正在(创建|启动).*会话/);
+      expect(
+        screen.queryByRole("button", { name: /关闭|close/i }),
+      ).not.toBeInTheDocument();
+
+      await user.keyboard("{Escape}");
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+
+      act(() => {
+        handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
+          payload: {
+            requestId: "other-request",
+            projectId: 1,
+            phase: "creating_worktree",
+          },
+        });
+      });
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        /正在(创建|启动).*会话/,
+      );
+
+      act(() => {
+        handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
+          payload: {
+            requestId: submittedRequestId!,
+            projectId: 1,
+            phase: "creating_worktree",
+          },
+        });
+      });
+      expect(screen.getByRole("dialog")).toHaveTextContent(/Worktree/i);
+
+      act(() => {
+        handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
+          payload: {
+            requestId: submittedRequestId!,
+            projectId: 1,
+            phase: "running_setup_command",
+          },
+        });
+      });
+      expect(screen.getByRole("dialog")).toHaveTextContent(/初始化命令/);
+
+      act(() => {
+        handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
+          payload: {
+            requestId: submittedRequestId!,
+            projectId: 1,
+            phase: "starting_session",
+          },
+        });
+      });
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        /正在(创建|启动).*会话/,
+      );
+
+      await act(async () => {
+        resolveStart?.({ sessionId: 888 });
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(onClose).toHaveBeenCalledTimes(1);
+        expect(onCreated).toHaveBeenCalledWith(888);
+      });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    } finally {
+      listenMock.mockReset();
+      listenMock.mockResolvedValue(() => {});
+    }
+  });
+
+  it("AC-10: 提交失败时关闭 LoadingDialog 并恢复表单弹窗展示错误信息", async () => {
+    const user = userEvent.setup();
+    let rejectStart: ((reason?: unknown) => void) | undefined;
+    startStandaloneMock.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectStart = reject;
+        }),
+    );
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SessionCreateDialog
+          open
+          projectId={1}
+          onClose={vi.fn()}
+          onCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const formDialog = await screen.findByRole("dialog", {
+      name: "新建独立会话",
+    });
+    await user.click(
+      within(formDialog).getByRole("button", { name: "启动会话" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "新建独立会话" }),
+      ).not.toBeInTheDocument();
+    });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    await act(async () => {
+      rejectStart?.(new Error("boom during create"));
+      await Promise.resolve();
+    });
+
+    const reopenedForm = await screen.findByRole("dialog", {
+      name: "新建独立会话",
+    });
+    expect(await within(reopenedForm).findByRole("status")).toHaveTextContent(
+      "boom during create",
+    );
+  });
+
+  it("AC-10: 非提交态按 Escape 触发 onClose，且空 profile 或重复提交不重复发起请求", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+
+    const rendered = render(
+      <I18nProvider fixedLocale="zh">
+        <SessionCreateDialog
+          open
+          projectId={1}
+          onClose={onClose}
+          onCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByRole("dialog", { name: "新建独立会话" });
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    rendered.unmount();
+
+    let resolveStart: ((value: { sessionId: number }) => void) | undefined;
+    startStandaloneMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+
+    const emptyProfiles: LaunchAgentProfile[] = [];
+    const singleProfile: LaunchAgentProfile[] = [CODEX_PROFILE];
+
+    const { result, unmount: unmountEmpty } = renderHook(
+      () =>
+        useStandaloneSessionLaunch({
+          open: true,
+          projectId: 1,
+          initialProfiles: emptyProfiles,
+          onClose: vi.fn(),
+          onCreated: vi.fn(),
+        }),
+      {
+        wrapper: ({ children }) => (
+          <I18nProvider fixedLocale="zh">{children}</I18nProvider>
+        ),
+      },
+    );
+
+    // selectedProfileId 为 null 时 handleSubmit 必须直接返回
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+    expect(startStandaloneMock).not.toHaveBeenCalled();
+    unmountEmpty();
+
+    const withProfile = renderHook(
+      () =>
+        useStandaloneSessionLaunch({
+          open: true,
+          projectId: 1,
+          initialProfiles: singleProfile,
+          onClose: vi.fn(),
+          onCreated: vi.fn(),
+        }),
+      {
+        wrapper: ({ children }) => (
+          <I18nProvider fixedLocale="zh">{children}</I18nProvider>
+        ),
+      },
+    );
+
+    await waitFor(() => {
+      expect(withProfile.result.current.selectedProfileId).toBe(
+        CODEX_PROFILE.id,
+      );
+    });
+
+    // 并发重入 handleSubmit 只会触发一次 startStandaloneAgentSession
+    act(() => {
+      void withProfile.result.current.handleSubmit();
+      void withProfile.result.current.handleSubmit();
+    });
+    await waitFor(() => {
+      expect(startStandaloneMock).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      resolveStart?.({ sessionId: 889 });
+      await Promise.resolve();
+    });
   });
 });

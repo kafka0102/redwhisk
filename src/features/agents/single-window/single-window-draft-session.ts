@@ -11,6 +11,7 @@ export interface LaunchStandaloneDraftSessionArgs {
   displayMode: LaunchAgentDisplayMode;
   baseInput: StartStandaloneAgentSessionInput;
   initialMessage: string;
+  onSendingInitialMessage?: () => void;
 }
 
 /**
@@ -23,6 +24,7 @@ export async function launchStandaloneDraftSession({
   displayMode,
   baseInput,
   initialMessage,
+  onSendingInitialMessage,
 }: LaunchStandaloneDraftSessionArgs): Promise<number> {
   if (displayMode === "tui") {
     const result = await startStandaloneAgentSession({
@@ -33,6 +35,7 @@ export async function launchStandaloneDraftSession({
   }
 
   const result = await startStandaloneAgentSession(baseInput);
+  onSendingInitialMessage?.();
   try {
     await sendAgentMessage({
       projectId,

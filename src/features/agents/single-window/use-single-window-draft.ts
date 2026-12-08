@@ -29,6 +29,7 @@ import {
   resolveStandaloneTargetBranch,
   saveStandaloneCreatePreferences,
 } from "../session-create/standalone-session-preferences";
+import { useStandaloneSessionStartProgress } from "../session-create/use-standalone-session-start-progress";
 import { launchStandaloneDraftSession } from "./single-window-draft-session";
 
 export interface SingleWindowDraftProject {
@@ -100,11 +101,16 @@ export function useSingleWindowDraft({
   const [isModelTouched, setIsModelTouched] = useState(false);
   const [isRememberedModelHit, setIsRememberedModelHit] = useState(false);
   const [draftText, setDraftText] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const {
+    isStarting: isSubmitting,
+    loadingMessage,
+    beginStart,
+    markSendingInitialMessage,
+    finishStart,
+  } = useStandaloneSessionStartProgress(project.id);
 
-  const isSubmittingRef = useRef(false);
   const modelRequestSeqRef = useRef<Record<number, number>>({});
   const activeProjectIdRef = useRef(project.id);
   const selectedProfileIdRef = useRef<number | null>(selectedProfileId);
@@ -386,9 +392,6 @@ export function useSingleWindowDraft({
   }, []);
 
   const handleSubmit = useCallback(async () => {
-    if (isSubmittingRef.current) {
-      return;
-    }
     const trimmed = draftText.trim();
     if (!trimmed || selectedProfileId == null) {
       return;
@@ -399,9 +402,10 @@ export function useSingleWindowDraft({
     if (!selectedProfile) {
       return;
     }
-
-    isSubmittingRef.current = true;
-    setIsSubmitting(true);
+    const requestId = beginStart();
+    if (!requestId) {
+      return;
+    }
     setSubmitError(null);
 
     const baseInput = buildStartStandaloneAgentSessionInput({
@@ -412,6 +416,7 @@ export function useSingleWindowDraft({
       worktreeSetupCommand: project.worktreeSetupCommand,
       modelId: selectedModelId,
       shouldIncludeModel: isModelTouched || isRememberedModelHit,
+      requestId,
     });
 
     try {
@@ -420,6 +425,7 @@ export function useSingleWindowDraft({
         displayMode: selectedProfile.displayMode,
         baseInput,
         initialMessage: trimmed,
+        onSendingInitialMessage: markSendingInitialMessage,
       });
 
       saveStandaloneCreatePreferences(project.id, {
@@ -435,16 +441,16 @@ export function useSingleWindowDraft({
         onSubmitErrorRef.current?.(message);
       }
     } finally {
-      isSubmittingRef.current = false;
-      if (isMountedRef.current) {
-        setIsSubmitting(false);
-      }
+      finishStart();
     }
   }, [
+    beginStart,
     draftText,
     effectiveTargetBranch,
+    finishStart,
     isModelTouched,
     isRememberedModelHit,
+    markSendingInitialMessage,
     onSessionCreated,
     profiles,
     project.id,
@@ -472,6 +478,7 @@ export function useSingleWindowDraft({
     draftText,
     setDraftText,
     isSubmitting,
+    loadingMessage,
     loadError,
     submitError,
     hasNoEnabledProfiles,

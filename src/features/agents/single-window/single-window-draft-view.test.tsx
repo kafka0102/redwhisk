@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import {
   act,
   fireEvent,
@@ -13,10 +14,12 @@ import { I18nProvider } from "../../../shared/i18n/i18n";
 import { selectShadcnOption } from "../../../test/select-helpers";
 import { isTauriDragRegionTarget } from "../../../test/tauri-drag-region";
 import {
+  STANDALONE_SESSION_START_PROGRESS_EVENT,
   deleteAgentSession,
   listAgentProfileModels,
   sendAgentMessage,
   startStandaloneAgentSession,
+  type StandaloneSessionStartProgressEvent,
 } from "../agent-session-commands";
 import {
   getLaunchProjectGitBranches,
@@ -240,6 +243,7 @@ describe("SingleWindowDraftView", () => {
         workspaceMode: "worktree",
         targetBranch: "develop",
         worktreeSetupCommand: "pnpm install",
+        requestId: expect.any(String),
       });
     });
     expect(sendMessageMock).toHaveBeenCalledWith({
@@ -328,6 +332,7 @@ describe("SingleWindowDraftView", () => {
         workspaceMode: "current_branch",
         model: "custom-tui-1",
         initialPrompt: "优化构建缓存",
+        requestId: expect.any(String),
       });
     });
     expect(sendMessageMock).not.toHaveBeenCalled();
@@ -540,7 +545,7 @@ describe("SingleWindowDraftView", () => {
     expect(isTauriDragRegionTarget(branchTrigger)).toBe(false);
   });
 
-  it("提交期间按工作区与初始化命令状态展示对应进度提示", async () => {
+  it("提交期间不再展示静态灰字，改为渲染阻塞式 LoadingDialog", async () => {
     const user = userEvent.setup();
     let resolveSubmit: ((value: { sessionId: number }) => void) | undefined;
     startStandaloneMock.mockImplementation(
@@ -563,28 +568,18 @@ describe("SingleWindowDraftView", () => {
     await user.type(screen.getByRole("textbox", { name: "消息输入" }), "测试");
     await user.click(screen.getByRole("button", { name: "发送" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "正在创建 Worktree 并执行初始化命令，可能需要几十秒…",
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("正在创建 Worktree 并执行初始化命令，可能需要几十秒…"),
+    ).not.toBeInTheDocument();
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "正在创建智能体会话…",
     );
-    resolveSubmit?.({ sessionId: 1 });
+    await act(async () => {
+      resolveSubmit?.({ sessionId: 1 });
+      await Promise.resolve();
+    });
     unmount();
-
-    const noSetupRender = render(
-      <I18nProvider fixedLocale="zh">
-        <SingleWindowDraftView
-          project={{ ...DEMO_PROJECT, worktreeSetupCommand: "" }}
-          onSessionCreated={vi.fn()}
-        />
-      </I18nProvider>,
-    );
-    await screen.findByRole("combobox", { name: "基分支" });
-    await user.type(screen.getByRole("textbox", { name: "消息输入" }), "测试2");
-    await user.click(screen.getByRole("button", { name: "发送" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "正在创建 Worktree 并启动会话…",
-    );
-    resolveSubmit?.({ sessionId: 2 });
-    noSetupRender.unmount();
 
     render(
       <I18nProvider fixedLocale="zh">
@@ -598,10 +593,14 @@ describe("SingleWindowDraftView", () => {
     await user.click(screen.getByRole("button", { name: "当前分支 (main)" }));
     await user.type(screen.getByRole("textbox", { name: "消息输入" }), "测试3");
     await user.click(screen.getByRole("button", { name: "发送" }));
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "正在启动会话…",
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "正在创建智能体会话…",
     );
-    resolveSubmit?.({ sessionId: 3 });
+    await act(async () => {
+      resolveSubmit?.({ sessionId: 3 });
+      await Promise.resolve();
+    });
   });
 
   it("提交尚未结束时切换页面导致卸载，失败后调用 onSubmitError；保持挂载时仅内联提示且不调 onSubmitError", async () => {
@@ -1830,5 +1829,188 @@ describe("SingleWindowDraftView", () => {
       agentProfileId: CODEX_JSON_PROFILE.id,
     });
     expect(startStandaloneMock.mock.calls[0]?.[0]?.model).toBeUndefined();
+  });
+
+  it("AC-10: 提交期间显示不可关闭的阻塞式 LoadingDialog 并按进度事件与首条消息阶段推进，完成后立刻跳转", async () => {
+    const user = userEvent.setup();
+    const onSessionCreated = vi.fn();
+    let resolveStart: ((value: { sessionId: number }) => void) | undefined;
+    let resolveSend: (() => void) | undefined;
+    const handlers = new Map<
+      string,
+      (event: { payload: StandaloneSessionStartProgressEvent }) => void
+    >();
+    const listenMock = vi.mocked(listen);
+    listenMock.mockImplementation(async (name, handler) => {
+      handlers.set(
+        name,
+        handler as (event: {
+          payload: StandaloneSessionStartProgressEvent;
+        }) => void,
+      );
+      return vi.fn<() => void>();
+    });
+
+    try {
+      startStandaloneMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveStart = resolve;
+          }),
+      );
+      sendMessageMock.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSend = resolve;
+          }),
+      );
+
+      render(
+        <I18nProvider fixedLocale="zh">
+          <SingleWindowDraftView
+            project={DEMO_PROJECT}
+            onSessionCreated={onSessionCreated}
+          />
+        </I18nProvider>,
+      );
+
+      await screen.findByRole("combobox", { name: "基分支" });
+      await user.type(
+        screen.getByRole("textbox", { name: "消息输入" }),
+        "实现进度加载弹窗",
+      );
+      await user.click(screen.getByRole("button", { name: "发送" }));
+
+      await waitFor(() => {
+        expect(startStandaloneMock).toHaveBeenCalledTimes(1);
+      });
+      const submittedRequestId =
+        startStandaloneMock.mock.calls[0]?.[0]?.requestId;
+      expect(typeof submittedRequestId).toBe("string");
+      expect((submittedRequestId ?? "").trim().length).toBeGreaterThan(0);
+
+      // 不再渲染中央静态灰字提示，而是渲染阻塞式 LoadingDialog（无关闭按钮、Esc 不关闭）
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      const loadingDialog = await screen.findByRole("dialog");
+      expect(loadingDialog).toHaveTextContent(/正在(创建|启动).*会话/);
+      expect(
+        screen.queryByRole("button", { name: /关闭|close/i }),
+      ).not.toBeInTheDocument();
+
+      await user.keyboard("{Escape}");
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+      // 不匹配的 requestId 不得影响当前 LoadingDialog
+      act(() => {
+        handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
+          payload: {
+            requestId: "unrelated-req",
+            projectId: 42,
+            phase: "running_setup_command",
+          },
+        });
+      });
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        /正在(创建|启动).*会话/,
+      );
+
+      act(() => {
+        handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
+          payload: {
+            requestId: submittedRequestId!,
+            projectId: 42,
+            phase: "creating_worktree",
+          },
+        });
+      });
+      expect(screen.getByRole("dialog")).toHaveTextContent(/Worktree/i);
+
+      act(() => {
+        handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
+          payload: {
+            requestId: submittedRequestId!,
+            projectId: 42,
+            phase: "running_setup_command",
+          },
+        });
+      });
+      expect(screen.getByRole("dialog")).toHaveTextContent(/初始化命令/);
+
+      act(() => {
+        handlers.get(STANDALONE_SESSION_START_PROGRESS_EVENT)?.({
+          payload: {
+            requestId: submittedRequestId!,
+            projectId: 42,
+            phase: "starting_session",
+          },
+        });
+      });
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        /正在(创建|启动).*会话/,
+      );
+
+      await act(async () => {
+        resolveStart?.({ sessionId: 501 });
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(screen.getByRole("dialog")).toHaveTextContent(/发送.*消息/);
+      });
+
+      await act(async () => {
+        resolveSend?.();
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(onSessionCreated).toHaveBeenCalledWith(501, 42);
+      });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /查看.*Session/i }),
+      ).not.toBeInTheDocument();
+    } finally {
+      listenMock.mockReset();
+      listenMock.mockResolvedValue(() => {});
+    }
+  });
+
+  it("AC-10: 提交失败时关闭阻塞式 LoadingDialog 并保留草稿输入与错误提示", async () => {
+    const user = userEvent.setup();
+    let rejectStart: ((reason?: unknown) => void) | undefined;
+    startStandaloneMock.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectStart = reject;
+        }),
+    );
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByRole("combobox", { name: "基分支" });
+    const textarea = screen.getByRole("textbox", { name: "消息输入" });
+    await user.type(textarea, "失败后保留我");
+    await user.click(screen.getByRole("button", { name: "发送" }));
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    await act(async () => {
+      rejectStart?.(new Error("setup command failed"));
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("setup command failed");
+    expect(screen.getByRole("textbox", { name: "消息输入" })).toHaveValue(
+      "失败后保留我",
+    );
   });
 });

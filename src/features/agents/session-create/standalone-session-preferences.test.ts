@@ -180,6 +180,46 @@ describe("standalone-session-preferences", () => {
       agentProfileId: 101,
       workspaceMode: "current_branch",
     });
+
+    // requestId 可选参数隔离测试：省略 / null / 纯空白时不携带，非空时裁剪后透传
+    const withNullReq = buildStartStandaloneAgentSessionInput({
+      projectId: 7,
+      agentProfileId: 101,
+      workspaceMode: "current_branch",
+      targetBranch: "",
+      modelId: null,
+      shouldIncludeModel: false,
+      requestId: null,
+    });
+    expect("requestId" in withNullReq).toBe(false);
+
+    const withBlankReq = buildStartStandaloneAgentSessionInput({
+      projectId: 7,
+      agentProfileId: 101,
+      workspaceMode: "current_branch",
+      targetBranch: "",
+      modelId: null,
+      shouldIncludeModel: false,
+      requestId: "   ",
+    });
+    expect("requestId" in withBlankReq).toBe(false);
+
+    expect(
+      buildStartStandaloneAgentSessionInput({
+        projectId: 7,
+        agentProfileId: 101,
+        workspaceMode: "current_branch",
+        targetBranch: "",
+        modelId: null,
+        shouldIncludeModel: false,
+        requestId: "  req-123  ",
+      }),
+    ).toEqual({
+      projectId: 7,
+      agentProfileId: 101,
+      workspaceMode: "current_branch",
+      requestId: "req-123",
+    });
   });
 
   it("saves, reads, and resets project preferences in memory", () => {
