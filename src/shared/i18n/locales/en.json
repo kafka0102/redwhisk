@@ -914,7 +914,7 @@
     "htmlPreviewLoadFailed": "Failed to load HTML preview",
     "htmlPreviewUnavailable": "HTML file is too large or binary to preview inline",
     "thinking": "Thinking...",
-    "parentOutputStalled": "No new output for 3 minutes",
+    "parentOutputStalled": "No new output for 5 minutes",
     "scrollToBottom": "Scroll to bottom",
     "scrollToTop": "Scroll to top",
     "turnInterrupted": "This turn may not have finished normally (interrupted). Send a message to continue.",

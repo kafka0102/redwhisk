@@ -218,6 +218,7 @@ function AgentSessionViewInner({
             : { ...state, entries: outputView.entries }
         }
         sourceEntries={state.entries}
+        activityEntries={state.entries}
         isTurnRunning={canUseExternalTurnRunning && isTurnRunning}
         agentType={agentType}
         isActive={isActive}

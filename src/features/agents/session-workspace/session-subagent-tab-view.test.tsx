@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
@@ -312,5 +318,168 @@ describe("SessionSubagentTabView", () => {
     expect(readProjectWorktreeFileMock).toHaveBeenCalledWith(
       expect.objectContaining({ filePath: "docs/v2.html" }),
     );
+  });
+
+  it("运行中子代理 Tab 仅在自身超过 5 分钟无新输出时提示停滞，不受主会话或其它子代理影响", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-10-28T16:01:50Z"));
+      const subagent = makeSubagent({
+        subagentId: "sub-alpha",
+        title: "Alpha Explorer",
+        status: "running",
+        isRunning: true,
+        startedAtMs: 1_000,
+      });
+      const initialState = makeStreamState();
+      const { rerender } = render(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentTabView
+            agentType="codex"
+            isActive={true}
+            sessionFileLinks={undefined}
+            streamState={initialState}
+            subagent={subagent}
+            subagentId="sub-alpha"
+            onBackToMain={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+
+      expect(screen.getByText("正在思考…")).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(4 * 60 * 1000);
+      });
+      const stateWithAlphaOutput: MessageStreamState = {
+        ...initialState,
+        entries: [
+          ...initialState.entries,
+          {
+            id: "sub-alpha-tool-1",
+            kind: "tool_call",
+            item: {
+              type: "tool_call",
+              callId: "sub-alpha-tool-1",
+              name: "read",
+              status: "completed",
+              detail: { type: "read", path: "src/index.ts", content: "ok" },
+              subagentId: "sub-alpha",
+            },
+          },
+        ],
+      };
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentTabView
+            agentType="codex"
+            isActive={true}
+            sessionFileLinks={undefined}
+            streamState={stateWithAlphaOutput}
+            subagent={subagent}
+            subagentId="sub-alpha"
+            onBackToMain={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(4 * 60 * 1000);
+      });
+      expect(screen.getByText("正在思考…")).toBeInTheDocument();
+      expect(
+        screen.queryByText("已超过 5 分钟没有新输出"),
+      ).not.toBeInTheDocument();
+
+      // 期间仅向主会话与其它子代理追加输出，sub-alpha 无新输出满 5 分钟后应提示停滞
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentTabView
+            agentType="codex"
+            isActive={true}
+            sessionFileLinks={undefined}
+            streamState={{
+              ...stateWithAlphaOutput,
+              entries: [
+                ...stateWithAlphaOutput.entries,
+                {
+                  id: "main-later",
+                  kind: "assistant_message",
+                  item: {
+                    type: "assistant_message",
+                    text: "主会话新消息",
+                    messageId: "main-later",
+                  },
+                },
+                {
+                  id: "sub-beta-later",
+                  kind: "assistant_message",
+                  item: {
+                    type: "assistant_message",
+                    text: "sub-beta 新消息",
+                    messageId: "sub-beta-later",
+                    subagentId: "sub-beta",
+                  },
+                },
+              ],
+            }}
+            subagent={subagent}
+            subagentId="sub-alpha"
+            onBackToMain={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(60 * 1000);
+      });
+      expect(screen.getByText("已超过 5 分钟没有新输出")).toBeInTheDocument();
+      expect(screen.queryByText("正在思考…")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("已结束子代理 Tab 不继承父会话运行中的 turnStatus", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-10-28T16:01:50Z"));
+      const runningMainState: MessageStreamState = {
+        ...makeStreamState(),
+        turnStatus: "running",
+      };
+
+      render(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentTabView
+            agentType="codex"
+            isActive={true}
+            sessionFileLinks={undefined}
+            streamState={runningMainState}
+            subagent={makeSubagent({
+              subagentId: "sub-alpha",
+              title: "Alpha Explorer",
+              status: "completed",
+              isRunning: false,
+              startedAtMs: 1_000,
+              endedAtMs: 13_000,
+            })}
+            subagentId="sub-alpha"
+            onBackToMain={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+
+      expect(screen.queryByText("正在思考…")).not.toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(5 * 60 * 1000);
+      });
+      expect(screen.queryByText("正在思考…")).not.toBeInTheDocument();
+      expect(
+        screen.queryByText("已超过 5 分钟没有新输出"),
+      ).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

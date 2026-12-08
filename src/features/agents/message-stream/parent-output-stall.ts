@@ -1,30 +1,42 @@
-// 父会话超过 3 分钟没有自己的新输出时，把「正在思考…」换成停滞提示。
-// 子智能体的正文和工具不算父会话还活着，也不在这里中断轮次。
+// 运行中的消息流超过 5 分钟没有新输出时，把「正在思考…」换成停滞提示。
+// 主会话传入完整流（含子智能体输出），子智能体 Tab 仅传入自身消息流；不自动中断轮次。
 
 import { useEffect, useState } from "react";
 
-import type { AgentTimelineItem, ToolCallDetail } from "../agent-stream-types";
+import type { ToolCallDetail } from "../agent-stream-types";
 import type { MessageStreamEntry } from "./message-stream-types";
 
-export const PARENT_OUTPUT_STALL_MS = 3 * 60 * 1000;
+export const PARENT_OUTPUT_STALL_MS = 5 * 60 * 1000;
 
 export function parentActivityKey(
   entries: readonly MessageStreamEntry[],
 ): string {
-  let userMark = "";
-  let outputMark = "";
-  for (const entry of entries) {
-    if (entry.item.type === "user_message") {
-      userMark = entry.id;
-      outputMark = "";
-      continue;
-    }
-    const mark = parentOutputMark(entry);
-    if (mark.length > 0) {
-      outputMark = mark;
+  let boundaryIndex = -1;
+  let boundaryMark = "";
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    if (entry.kind === "turn_boundary" || entry.item.type === "user_message") {
+      boundaryIndex = index;
+      boundaryMark = entry.id;
+      break;
     }
   }
-  return `${userMark}|${outputMark}`;
+
+  let outputCount = 0;
+  let hashA = 0x811c9dc5;
+  let hashB = 0x9e3779b9;
+  let lastMark = "";
+  for (let index = boundaryIndex + 1; index < entries.length; index += 1) {
+    const mark = outputMark(entries[index]);
+    if (mark.length === 0) {
+      continue;
+    }
+    outputCount += 1;
+    lastMark = mark;
+    hashA = mixFnv1a(hashA, mark);
+    hashB = mixImul(hashB, mark);
+  }
+  return `${boundaryMark}|${outputCount}|${hashA >>> 0}:${hashB >>> 0}|${lastMark}`;
 }
 
 export function useParentOutputStalled(
@@ -32,12 +44,10 @@ export function useParentOutputStalled(
   isTurnActive: boolean,
 ): boolean {
   const activityKey = isTurnActive ? parentActivityKey(entries) : null;
-  const [trackedKey, setTrackedKey] = useState<string | null>(null);
-  const [stalled, setStalled] = useState(false);
+  const [stalledForKey, setStalledForKey] = useState<string | null>(null);
 
-  if (activityKey !== trackedKey) {
-    setTrackedKey(activityKey);
-    setStalled(false);
+  if (stalledForKey !== null && stalledForKey !== activityKey) {
+    setStalledForKey(null);
   }
 
   useEffect(() => {
@@ -45,19 +55,16 @@ export function useParentOutputStalled(
       return;
     }
     const timer = window.setTimeout(() => {
-      setStalled(true);
+      setStalledForKey(activityKey);
     }, PARENT_OUTPUT_STALL_MS);
     return () => window.clearTimeout(timer);
   }, [activityKey]);
 
-  return isTurnActive && stalled;
+  return activityKey !== null && stalledForKey === activityKey;
 }
 
-function parentOutputMark(entry: MessageStreamEntry): string {
+function outputMark(entry: MessageStreamEntry): string {
   const item = entry.item;
-  if (belongsToSubagent(item)) {
-    return "";
-  }
   switch (item.type) {
     case "assistant_message":
       return `a:${entry.id}:${item.text.length}`;
@@ -70,16 +77,25 @@ function parentOutputMark(entry: MessageStreamEntry): string {
   }
 }
 
-function belongsToSubagent(item: AgentTimelineItem): boolean {
-  switch (item.type) {
-    case "assistant_message":
-    case "reasoning":
-    case "tool_call":
-    case "compaction":
-      return (item.subagentId ?? "").length > 0;
-    default:
-      return false;
+function mixFnv1a(seed: number, text: string): number {
+  let hash = seed ^ 0x1f;
+  hash = Math.imul(hash, 0x01000193);
+  hash ^= text.length;
+  hash = Math.imul(hash, 0x01000193);
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
   }
+  return hash;
+}
+
+function mixImul(seed: number, text: string): number {
+  let hash = Math.imul(seed ^ 0x9e, 0x85ebca6b);
+  hash = Math.imul(hash ^ text.length, 0xc2b2ae35);
+  for (let index = 0; index < text.length; index += 1) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 0x85ebca6b);
+  }
+  return hash;
 }
 
 function toolDetailSize(detail: ToolCallDetail): number {

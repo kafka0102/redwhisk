@@ -70,6 +70,12 @@ interface AgentMessageStreamViewProps {
    * 省略时由下游卡片层回退使用 `state.entries`。
    */
   sourceEntries?: readonly MessageStreamEntry[];
+  /**
+   * 停滞检测监测的消息流条目。
+   * 主会话传入未裁剪的全量流（含活跃子智能体输出），避免等待子智能体时误报停滞；
+   * 省略时回退使用当前视图的 `state.entries`（供子智能体 Tab 仅监测自身输出）。
+   */
+  activityEntries?: readonly MessageStreamEntry[];
   isTurnRunning?: boolean;
   /** 当前 session 的 agent 类型，用于区分 Claude / Codex 的渲染策略。 */
   agentType?: AgentType;
@@ -106,6 +112,7 @@ interface AgentMessageStreamViewProps {
 export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   state,
   sourceEntries,
+  activityEntries,
   isTurnRunning = false,
   agentType,
   isActive = true,
@@ -145,7 +152,10 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   const hasClaudeOutput =
     isClaude && entries.some((entry) => entry.kind !== "user_message");
   const shouldShowThinking = isTurnActive && (!isClaude || !hasClaudeOutput);
-  const parentOutputStalled = useParentOutputStalled(entries, isTurnActive);
+  const parentOutputStalled = useParentOutputStalled(
+    activityEntries ?? entries,
+    isTurnActive,
+  );
 
   // 新内容到达时，若用户贴底则滚动到底。
   const lastSignature =

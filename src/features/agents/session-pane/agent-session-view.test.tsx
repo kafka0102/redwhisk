@@ -3050,4 +3050,108 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
     ).not.toBeInTheDocument();
     expect(resumeAgentSessionMock).not.toHaveBeenCalled();
   });
+
+  it("主会话等待子代理时将其输出纳入 5 分钟停滞计时且不在主区渲染子代理条目", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-10-28T16:01:50Z"));
+      const dispatch = vi.fn();
+      const base = createInitialState();
+      const initialEntries = [
+        {
+          id: "u1",
+          kind: "user_message" as const,
+          item: { type: "user_message" as const, text: "u1", messageId: "u1" },
+        },
+        {
+          id: "main-a1",
+          kind: "assistant_message" as const,
+          item: {
+            type: "assistant_message" as const,
+            text: "已派发子代理执行",
+            messageId: "main-a1",
+          },
+        },
+      ];
+      const { rerender } = render(
+        <AgentSessionView
+          projectId={1}
+          sessionId={10}
+          agentType="codex"
+          stream={{
+            state: {
+              ...base,
+              isInitialized: true,
+              turnStatus: "running",
+              entries: initialEntries,
+            },
+            dispatch,
+          }}
+        />,
+      );
+      expect(screen.getByText("Thinking...")).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(4 * 60 * 1000);
+      });
+      rerender(
+        <AgentSessionView
+          projectId={1}
+          sessionId={10}
+          agentType="codex"
+          stream={{
+            state: {
+              ...base,
+              isInitialized: true,
+              turnStatus: "running",
+              entries: [
+                ...initialEntries,
+                {
+                  id: "sub-tool-1",
+                  kind: "tool_call",
+                  item: {
+                    type: "tool_call",
+                    callId: "sub-tool-1",
+                    name: "read",
+                    status: "completed",
+                    detail: { type: "read", path: "src/app.ts", content: "ok" },
+                    subagentId: "sub-1",
+                  },
+                },
+                {
+                  id: "sub-a1",
+                  kind: "assistant_message",
+                  item: {
+                    type: "assistant_message",
+                    text: "子代理持续输出",
+                    messageId: "sub-a1",
+                    subagentId: "sub-1",
+                  },
+                },
+              ],
+            },
+            dispatch,
+          }}
+        />,
+      );
+      expect(screen.queryByText("子代理持续输出")).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(4 * 60 * 1000);
+      });
+      expect(screen.getByText("Thinking...")).toBeInTheDocument();
+      expect(
+        screen.queryByText("No new output for 5 minutes"),
+      ).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(60 * 1000);
+      });
+      expect(
+        screen.getByText("No new output for 5 minutes"),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

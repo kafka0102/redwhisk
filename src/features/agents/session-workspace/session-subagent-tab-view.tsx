@@ -64,11 +64,12 @@ export function SessionSubagentTabView({
     () => ({
       ...streamState,
       entries: outputView.entries,
+      turnStatus: isRunning ? "running" : "idle",
       turnInterrupted: false,
       interruptedStopReason: null,
       subagentInterrupted: false,
     }),
-    [outputView.entries, streamState],
+    [isRunning, outputView.entries, streamState],
   );
 
   if (subagent === null) {
