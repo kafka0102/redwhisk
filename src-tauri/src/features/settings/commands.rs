@@ -1,4 +1,4 @@
-use tauri::State;
+use tauri::{Emitter, State};
 
 use super::service::SettingsService;
 use crate::app_state::AppState;
@@ -17,7 +17,9 @@ use crate::types::saved_agent_skill::{
     DeleteSavedAgentSkillInput, ListSavedAgentSkillsInput, SaveSavedAgentSkillInput,
     SavedAgentSkillListResponse, SavedAgentSkillRecord,
 };
-use crate::types::user_profile::{UpdateUserProfileInput, UserProfileRecord};
+use crate::types::user_profile::{
+    UpdateUserProfileInput, UserProfileRecord, USER_PROFILE_CHANGED_EVENT,
+};
 
 #[tauri::command]
 pub fn detect_codex_command(
@@ -211,7 +213,15 @@ pub fn update_user_profile(
     input: UpdateUserProfileInput,
 ) -> Result<UserProfileRecord, CommandError> {
     let data_dir = prepare_settings_data_dir(&app, &state)?;
-    super::user_profile::UserProfileService::update_profile_in_data_dir(data_dir, input)
+    let profile =
+        super::user_profile::UserProfileService::update_profile_in_data_dir(data_dir, input)?;
+    emit_user_profile_changed(&app, &profile);
+    Ok(profile)
+}
+
+fn emit_user_profile_changed(app: &tauri::AppHandle, profile: &UserProfileRecord) {
+    let event = super::user_profile::build_user_profile_changed_event(profile);
+    let _ = app.emit(USER_PROFILE_CHANGED_EVENT, event);
 }
 
 pub(crate) fn prepare_settings_data_dir_for_hooks(

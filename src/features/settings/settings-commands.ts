@@ -198,16 +198,14 @@ export interface AgentCommandCheckResult {
   versionOutput?: string;
 }
 
-export interface UserProfileRecord {
-  id: number;
-  name: string;
-  avatarPath: string | null;
-}
-
-export interface UpdateUserProfileInput {
-  name?: string;
-  avatarSourcePath?: string;
-}
+export {
+  USER_PROFILE_CHANGED_EVENT,
+  getUserProfile,
+  updateUserProfile,
+  type UpdateUserProfileInput,
+  type UserProfileChangedEvent,
+  type UserProfileRecord,
+} from "../../shared/commands/user-profile-commands";
 
 export interface TestAgentCommandInput {
   agentType: AgentType;
@@ -224,16 +222,6 @@ export function testAgentCommand(
   return invokeCommand<AgentCommandCheckResult>("test_agent_command", {
     input,
   });
-}
-
-export function getUserProfile(): Promise<UserProfileRecord> {
-  return invokeCommand<UserProfileRecord>("get_user_profile");
-}
-
-export function updateUserProfile(
-  input: UpdateUserProfileInput,
-): Promise<UserProfileRecord> {
-  return invokeCommand<UserProfileRecord>("update_user_profile", { input });
 }
 
 export function listAgentProfiles(

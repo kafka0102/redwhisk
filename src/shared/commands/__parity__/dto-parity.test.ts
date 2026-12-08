@@ -50,6 +50,7 @@ const tsFiles = [
   path.join(srcDir, "shared/commands/app-commands.ts"),
   path.join(srcDir, "shared/commands/app-update-commands.ts"),
   path.join(srcDir, "shared/commands/project-management-commands.ts"),
+  path.join(srcDir, "shared/commands/user-profile-commands.ts"),
   path.join(srcDir, "shared/workspace/workspace-commands.ts"),
   path.join(srcDir, "shared/workspace/workspace-branch-commands.ts"),
   path.join(srcDir, "features/code/code-language-commands.ts"),

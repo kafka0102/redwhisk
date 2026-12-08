@@ -2150,6 +2150,13 @@
         "markdown": "required"
       }
     },
+    "UserProfileChangedEvent": {
+      "fields": {
+        "avatarPath": "required",
+        "name": "required",
+        "profileId": "required"
+      }
+    },
     "UserProfileRecord": {
       "fields": {
         "avatarPath": "required",

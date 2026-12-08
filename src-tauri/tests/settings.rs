@@ -134,6 +134,153 @@ fn user_profile_saves_name() {
 }
 
 #[test]
+fn user_profile_avatar_upload_writes_unique_filename_and_cleans_previous_avatars() {
+    const TEST_SQUARE_PNG: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06, 0x00, 0x00, 0x00, 0x72,
+        0xb6, 0x0d, 0x24, 0x00, 0x00, 0x00, 0x11, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8,
+        0xcf, 0xc0, 0xf0, 0x1f, 0x84, 0x19, 0x60, 0x0c, 0x00, 0x47, 0xca, 0x07, 0xf9, 0x67, 0x59,
+        0x6e, 0xb7, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let avatars_dir = temp_dir.path().join("avatars");
+    fs::create_dir_all(&avatars_dir).expect("create avatars dir");
+    let keep_path = avatars_dir.join("keep.png");
+    fs::write(&keep_path, TEST_SQUARE_PNG).expect("write keep.png");
+
+    let first_source = temp_dir.path().join("source-1.png");
+    let second_source = temp_dir.path().join("source-2.png");
+    fs::write(&first_source, TEST_SQUARE_PNG).expect("write first png");
+    fs::write(&second_source, TEST_SQUARE_PNG).expect("write second png");
+
+    let first_profile = UserProfileService::update_profile_in_data_dir(
+        temp_dir.path(),
+        UpdateUserProfileInput {
+            name: None,
+            avatar_source_path: Some(first_source.to_string_lossy().to_string()),
+        },
+    )
+    .expect("first avatar upload");
+    let first_avatar_path = std::path::PathBuf::from(
+        first_profile
+            .avatar_path
+            .as_deref()
+            .expect("first avatar path"),
+    );
+    let first_name = first_avatar_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("first avatar filename");
+    assert!(
+        first_name.starts_with("profile-") && first_name.ends_with(".png"),
+        "expected unique profile-*.png filename, got {first_name}",
+    );
+    assert!(first_avatar_path.exists());
+
+    let second_profile = UserProfileService::update_profile_in_data_dir(
+        temp_dir.path(),
+        UpdateUserProfileInput {
+            name: None,
+            avatar_source_path: Some(second_source.to_string_lossy().to_string()),
+        },
+    )
+    .expect("second avatar upload");
+    let second_avatar_path = std::path::PathBuf::from(
+        second_profile
+            .avatar_path
+            .as_deref()
+            .expect("second avatar path"),
+    );
+    let second_name = second_avatar_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("second avatar filename");
+    assert!(
+        second_name.starts_with("profile-") && second_name.ends_with(".png"),
+        "expected unique profile-*.png filename, got {second_name}",
+    );
+    assert_ne!(first_avatar_path, second_avatar_path);
+    assert!(second_avatar_path.exists());
+    assert!(!first_avatar_path.exists());
+    assert!(keep_path.exists());
+}
+
+#[test]
+fn user_profile_avatar_upload_rejects_invalid_extension_without_removing_existing_avatar() {
+    const TEST_SQUARE_PNG: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06, 0x00, 0x00, 0x00, 0x72,
+        0xb6, 0x0d, 0x24, 0x00, 0x00, 0x00, 0x11, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8,
+        0xcf, 0xc0, 0xf0, 0x1f, 0x84, 0x19, 0x60, 0x0c, 0x00, 0x47, 0xca, 0x07, 0xf9, 0x67, 0x59,
+        0x6e, 0xb7, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let valid_source = temp_dir.path().join("valid.png");
+    fs::write(&valid_source, TEST_SQUARE_PNG).expect("write valid png");
+
+    let initial = UserProfileService::update_profile_in_data_dir(
+        temp_dir.path(),
+        UpdateUserProfileInput {
+            name: None,
+            avatar_source_path: Some(valid_source.to_string_lossy().to_string()),
+        },
+    )
+    .expect("initial avatar");
+    let initial_avatar =
+        std::path::PathBuf::from(initial.avatar_path.expect("initial avatar path"));
+    assert!(initial_avatar.exists());
+
+    let gif_source = temp_dir.path().join("invalid.gif");
+    fs::write(&gif_source, b"GIF89a").expect("write gif");
+
+    let error = UserProfileService::update_profile_in_data_dir(
+        temp_dir.path(),
+        UpdateUserProfileInput {
+            name: None,
+            avatar_source_path: Some(gif_source.to_string_lossy().to_string()),
+        },
+    )
+    .expect_err("gif extension must be rejected");
+
+    assert_eq!(error.code, CommandErrorCode::UserProfileValidationFailed);
+    assert_eq!(error.reason.as_deref(), Some("avatarFormatInvalid"));
+    assert!(initial_avatar.exists());
+}
+
+#[test]
+fn user_profile_save_rejects_name_over_20_chars_and_allows_20_chars() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let valid_20 = "一二三四五六七八九十1234567890";
+    assert_eq!(valid_20.chars().count(), 20);
+
+    let saved = UserProfileService::update_profile_in_data_dir(
+        temp_dir.path(),
+        UpdateUserProfileInput {
+            name: Some(valid_20.to_string()),
+            avatar_source_path: None,
+        },
+    )
+    .expect("20 char name should succeed");
+    assert_eq!(saved.name, valid_20);
+
+    let invalid_21 = "一二三四五六七八九十12345678901";
+    assert_eq!(invalid_21.chars().count(), 21);
+    let error = UserProfileService::update_profile_in_data_dir(
+        temp_dir.path(),
+        UpdateUserProfileInput {
+            name: Some(invalid_21.to_string()),
+            avatar_source_path: None,
+        },
+    )
+    .expect_err("21 char name must fail");
+
+    assert_eq!(error.code, CommandErrorCode::UserProfileValidationFailed);
+    assert_eq!(error.reason.as_deref(), Some("nameTooLong"));
+}
+
+#[test]
 fn save_and_list_saved_agent_skill_round_trip() {
     let temp_dir = tempfile::tempdir().expect("temp dir");
     let database = migrated_database(temp_dir.path());
