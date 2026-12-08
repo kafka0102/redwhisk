@@ -705,7 +705,7 @@ describe("SingleWindowSidebar", () => {
     }
   });
 
-  it("全局隐藏项目在 all 视角排除统计与列表，切入单项目穿透显示；ProjectScopePopover 渲染置顶图标、分隔线边界与全局隐藏角标", async () => {
+  it("全局隐藏项目在 all 视角排除统计与列表，切入单项目穿透显示；ProjectScopePopover 按置顶/普通/隐藏分组、渲染右对齐图标与英文提示", async () => {
     const user = userEvent.setup();
     const projects: ProjectSummary[] = [
       makeProject({
@@ -722,9 +722,27 @@ describe("SingleWindowSidebar", () => {
       }),
       makeProject({
         id: 3,
-        name: "normal-hidden",
+        name: "normal-hidden-1",
         pinnedAt: null,
         hiddenInAll: true,
+      }),
+      makeProject({
+        id: 4,
+        name: "normal-visible-1",
+        pinnedAt: null,
+        hiddenInAll: false,
+      }),
+      makeProject({
+        id: 5,
+        name: "normal-hidden-2",
+        pinnedAt: null,
+        hiddenInAll: true,
+      }),
+      makeProject({
+        id: 6,
+        name: "normal-visible-2",
+        pinnedAt: null,
+        hiddenInAll: false,
       }),
     ];
     const allSessions = [
@@ -751,7 +769,7 @@ describe("SingleWindowSidebar", () => {
       makeAgentSession({
         sessionId: 503,
         projectId: 3,
-        projectName: "normal-hidden",
+        projectName: "normal-hidden-1",
         issueId: 30,
         issueTitle: null,
         issueStatus: "review",
@@ -784,7 +802,7 @@ describe("SingleWindowSidebar", () => {
     expect(screen.getByText("可见项目运行任务")).toBeInTheDocument();
     expect(screen.queryByText("隐藏项目运行任务")).not.toBeInTheDocument();
 
-    // 打开下拉验证首项无运行计数、Pin 图标、同时置顶+隐藏、分隔线与搜索过滤
+    // 打开下拉验证首项无运行计数、三段分组保序、分隔线与右对齐状态图标
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     expect(screen.queryByText("1 运行")).not.toBeInTheDocument();
 
@@ -792,36 +810,104 @@ describe("SingleWindowSidebar", () => {
       ".sw-popover-list",
     ) as HTMLElement;
     expect(scopeList).not.toBeNull();
-    expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(1);
+    expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(2);
 
     const items = within(scopeList).getAllByRole("button");
-    expect(items).toHaveLength(3);
-    // 第一个非置顶项（normal-hidden）之前应插入分隔线
+    expect(items.map((item) => item.textContent)).toEqual([
+      "pinned-hidden",
+      "pinned-visible",
+      "normal-visible-1",
+      "normal-visible-2",
+      "normal-hidden-1",
+      "normal-hidden-2",
+    ]);
+
+    // 两条分隔线分别紧邻普通首项与隐藏首项之前
     expect(items[2].previousElementSibling).toHaveClass("sw-popover-divider");
+    expect(items[4].previousElementSibling).toHaveClass("sw-popover-divider");
 
-    // 同时置顶 + 全局隐藏：兼具 Pin 图标与 全局隐藏 角标
-    expect(items[0].querySelector(".sw-menu-item__pin-icon")).not.toBeNull();
-    expect(within(items[0]).getByText("全局隐藏")).toHaveClass(
-      "sw-menu-item__hidden-tag",
+    // 1) 同时置顶 + 全局隐藏：无文字角标、.sw-menu-item__main 无图标、右侧依次为隐藏与置顶图标
+    expect(items[0].querySelector(".sw-menu-item__hidden-tag")).toBeNull();
+    expect(items[0].querySelector(".sw-menu-item__main svg")).toBeNull();
+    const pinnedHiddenIcons = items[0].lastElementChild as HTMLElement;
+    expect(pinnedHiddenIcons).toHaveClass("sw-menu-item__status-icons");
+    expect(pinnedHiddenIcons.children).toHaveLength(2);
+    expect(pinnedHiddenIcons.children[0]).toHaveClass(
+      "sw-menu-item__hidden-icon",
     );
+    expect(pinnedHiddenIcons.children[0]).toHaveAttribute("role", "img");
+    expect(pinnedHiddenIcons.children[0]).toHaveAttribute(
+      "aria-label",
+      "全局隐藏",
+    );
+    expect(pinnedHiddenIcons.children[0]).toHaveAttribute("title", "全局隐藏");
+    expect(pinnedHiddenIcons.children[1]).toHaveClass("sw-menu-item__pin-icon");
+    expect(pinnedHiddenIcons.children[1]).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(pinnedHiddenIcons.children[1]).toHaveAttribute("title", "置顶");
 
-    // 置顶且可见：仅 Pin 图标，无 全局隐藏 角标
-    expect(items[1].querySelector(".sw-menu-item__pin-icon")).not.toBeNull();
-    expect(within(items[1]).queryByText("全局隐藏")).not.toBeInTheDocument();
+    // 2) 置顶且可见：.sw-menu-item__main 无图标、右侧仅置顶图标
+    expect(items[1].querySelector(".sw-menu-item__main svg")).toBeNull();
+    const pinnedVisibleIcons = items[1].lastElementChild as HTMLElement;
+    expect(pinnedVisibleIcons).toHaveClass("sw-menu-item__status-icons");
+    expect(pinnedVisibleIcons.children).toHaveLength(1);
+    expect(pinnedVisibleIcons.children[0]).toHaveClass(
+      "sw-menu-item__pin-icon",
+    );
+    expect(items[1].querySelector(".sw-menu-item__hidden-icon")).toBeNull();
 
-    // 非置顶且隐藏：无 Pin 图标，有 全局隐藏 角标
+    // 3) 非置顶且普通：无尾标容器、无隐藏与置顶图标
+    expect(items[2].querySelector(".sw-menu-item__status-icons")).toBeNull();
     expect(items[2].querySelector(".sw-menu-item__pin-icon")).toBeNull();
-    expect(within(items[2]).getByText("全局隐藏")).toBeInTheDocument();
+    expect(items[2].querySelector(".sw-menu-item__hidden-icon")).toBeNull();
 
-    // 搜索只命中置顶项时，不渲染多余分隔线
+    // 4) 非置顶且全局隐藏：无文字角标、右侧仅隐藏图标
+    expect(items[4].querySelector(".sw-menu-item__hidden-tag")).toBeNull();
+    const normalHiddenIcons = items[4].lastElementChild as HTMLElement;
+    expect(normalHiddenIcons).toHaveClass("sw-menu-item__status-icons");
+    expect(normalHiddenIcons.children).toHaveLength(1);
+    expect(normalHiddenIcons.children[0]).toHaveClass(
+      "sw-menu-item__hidden-icon",
+    );
+    expect(normalHiddenIcons.children[0]).toHaveAttribute("role", "img");
+    expect(normalHiddenIcons.children[0]).toHaveAttribute(
+      "aria-label",
+      "全局隐藏",
+    );
+    expect(normalHiddenIcons.children[0]).toHaveAttribute("title", "全局隐藏");
+    expect(items[4].querySelector(".sw-menu-item__pin-icon")).toBeNull();
+
+    // 搜索仅命中置顶项：0 条分隔线
     const searchInput = screen.getByPlaceholderText("搜索项目…");
     await user.type(searchInput, "pinned-");
     expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(0);
 
-    // 搜索只命中非置顶项时，不渲染多余分隔线
+    // 搜索仅命中普通项：0 条分隔线
+    await user.clear(searchInput);
+    await user.type(searchInput, "normal-visible");
+    expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(0);
+
+    // 搜索仅命中隐藏项：0 条分隔线
+    await user.clear(searchInput);
+    await user.type(searchInput, "normal-hidden");
+    expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(0);
+
+    // 搜索同时命中普通与隐藏项：1 条分隔线，普通在前、隐藏在后
     await user.clear(searchInput);
     await user.type(searchInput, "normal-");
-    expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(0);
+    expect(scopeList.querySelectorAll(".sw-popover-divider")).toHaveLength(1);
+    const filteredNormalAndHidden = within(scopeList).getAllByRole("button");
+    expect(filteredNormalAndHidden.map((item) => item.textContent)).toEqual([
+      "normal-visible-1",
+      "normal-visible-2",
+      "normal-hidden-1",
+      "normal-hidden-2",
+    ]);
+    expect(filteredNormalAndHidden[2].previousElementSibling).toHaveClass(
+      "sw-popover-divider",
+    );
 
     // 清空搜索后，仍可点击全局隐藏项目切入单项目视图
     await user.clear(searchInput);
@@ -839,49 +925,129 @@ describe("SingleWindowSidebar", () => {
     expect(screen.getByRole("tab", { name: "已完成 (1)" })).toBeInTheDocument();
     expect(screen.getByText("隐藏项目运行任务")).toBeInTheDocument();
 
-    // 边界检查：全置顶列表不出现分隔线
-    rerender(
-      <I18nProvider initialLocale="zh">
-        <SingleWindowSidebar
-          {...props}
-          projects={[projects[0], projects[1]]}
-          projectScope="all"
-        />
-      </I18nProvider>,
-    );
-    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
-    expect(
-      document.body.querySelectorAll(".sw-popover-list .sw-popover-divider"),
-    ).toHaveLength(0);
-    await user.keyboard("{Escape}");
-
-    // 边界检查：全非置顶列表不出现分隔线
-    rerender(
-      <I18nProvider initialLocale="zh">
-        <SingleWindowSidebar
-          {...props}
-          projects={[projects[2]]}
-          projectScope="all"
-        />
-      </I18nProvider>,
-    );
-    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
-    expect(
-      document.body.querySelectorAll(".sw-popover-list .sw-popover-divider"),
-    ).toHaveLength(0);
-    await user.keyboard("{Escape}");
-
-    // 英文 locale 下全局隐藏角标显示 Hidden in All
+    // 英文 locale 下验证隐藏图标无障碍标签与提示、置顶图标提示
     unmount();
     renderSidebar(
       {
-        projects: [projects[2]],
+        projects: [projects[0], projects[2]],
         allSessions,
         projectScope: "all",
       },
       "en",
     );
     await user.click(screen.getByRole("button", { name: /^All projects$/ }));
-    expect(screen.getByText("Hidden in All")).toBeInTheDocument();
+    const enScopeList = document.body.querySelector(
+      ".sw-popover-list",
+    ) as HTMLElement;
+    const enHiddenIcons = within(enScopeList).getAllByRole("img", {
+      name: "Hidden in All",
+    });
+    expect(enHiddenIcons).toHaveLength(2);
+    expect(enHiddenIcons[0]).toHaveAttribute("title", "Hidden in All");
+    expect(
+      enScopeList.querySelector(".sw-menu-item__pin-icon"),
+    ).toHaveAttribute("title", "Pinned");
+  });
+
+  it("ProjectScopePopover 在置顶、普通、隐藏两两组合及单分组边界下渲染准确数量的分隔线", async () => {
+    const user = userEvent.setup();
+    const pinnedProject = makeProject({
+      id: 1,
+      name: "pinned-only",
+      pinnedAt: 2_000,
+      hiddenInAll: false,
+    });
+    const normalProject = makeProject({
+      id: 2,
+      name: "normal-only",
+      pinnedAt: null,
+      hiddenInAll: false,
+    });
+    const hiddenProject = makeProject({
+      id: 3,
+      name: "hidden-only",
+      pinnedAt: null,
+      hiddenInAll: true,
+    });
+
+    const cases: Array<{
+      label: string;
+      projects: ProjectSummary[];
+      expectedDividers: number;
+      expectedBeforeButtonText?: string;
+    }> = [
+      {
+        label: "置顶 + 普通",
+        projects: [pinnedProject, normalProject],
+        expectedDividers: 1,
+        expectedBeforeButtonText: "normal-only",
+      },
+      {
+        label: "置顶 + 隐藏",
+        projects: [pinnedProject, hiddenProject],
+        expectedDividers: 1,
+        expectedBeforeButtonText: "hidden-only",
+      },
+      {
+        label: "普通 + 隐藏",
+        projects: [hiddenProject, normalProject],
+        expectedDividers: 1,
+        expectedBeforeButtonText: "hidden-only",
+      },
+      {
+        label: "仅置顶",
+        projects: [pinnedProject],
+        expectedDividers: 0,
+      },
+      {
+        label: "仅普通",
+        projects: [normalProject],
+        expectedDividers: 0,
+      },
+      {
+        label: "仅隐藏",
+        projects: [hiddenProject],
+        expectedDividers: 0,
+      },
+    ];
+
+    const { props, rerender } = renderSidebar({
+      projects: cases[0].projects,
+      allSessions: [],
+      projectScope: "all",
+    });
+
+    for (const testCase of cases) {
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SingleWindowSidebar
+            {...props}
+            projects={testCase.projects}
+            projectScope="all"
+          />
+        </I18nProvider>,
+      );
+
+      await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+      const scopeList = document.body.querySelector(
+        ".sw-popover-list",
+      ) as HTMLElement;
+      expect(
+        scopeList.querySelectorAll(".sw-popover-divider"),
+        testCase.label,
+      ).toHaveLength(testCase.expectedDividers);
+
+      if (testCase.expectedBeforeButtonText) {
+        const targetBtn = within(scopeList)
+          .getAllByRole("button")
+          .find((btn) => btn.textContent === testCase.expectedBeforeButtonText);
+        expect(targetBtn, testCase.label).toBeDefined();
+        expect(targetBtn?.previousElementSibling, testCase.label).toHaveClass(
+          "sw-popover-divider",
+        );
+      }
+
+      await user.keyboard("{Escape}");
+    }
   });
 });

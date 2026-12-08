@@ -1,4 +1,4 @@
-import { ChevronDown, Pin, Plus } from "lucide-react";
+import { ChevronDown, EyeOff, Pin, Plus } from "lucide-react";
 import { Fragment, useMemo, useState, type ReactElement } from "react";
 
 import { Input } from "@/components/ui/input";
@@ -43,17 +43,26 @@ export function ProjectScopePopover({
     );
   }, [projects, search]);
 
-  const firstUnpinnedIndex = useMemo(() => {
-    const hasPinned = filteredProjects.some(
-      (project) => project.pinnedAt != null,
-    );
-    const hasUnpinned = filteredProjects.some(
-      (project) => project.pinnedAt == null,
-    );
-    if (!hasPinned || !hasUnpinned) {
-      return -1;
+  const projectSections = useMemo(() => {
+    const pinned: ProjectSummary[] = [];
+    const normal: ProjectSummary[] = [];
+    const hidden: ProjectSummary[] = [];
+
+    for (const project of filteredProjects) {
+      if (project.pinnedAt != null) {
+        pinned.push(project);
+      } else if (project.hiddenInAll) {
+        hidden.push(project);
+      } else {
+        normal.push(project);
+      }
     }
-    return filteredProjects.findIndex((project) => project.pinnedAt == null);
+
+    return [
+      { key: "pinned", projects: pinned },
+      { key: "normal", projects: normal },
+      { key: "hidden", projects: hidden },
+    ].filter((section) => section.projects.length > 0);
   }, [filteredProjects]);
 
   function handleOpenChange(nextOpen: boolean) {
@@ -110,54 +119,75 @@ export function ProjectScopePopover({
         </button>
         <div className="sw-popover-divider" />
         <div className="sw-popover-list">
-          {filteredProjects.length > 0 ? (
-            filteredProjects.map((project, index) => {
-              const isPinned = project.pinnedAt != null;
-              const isHidden = Boolean(project.hiddenInAll);
-              return (
-                <Fragment key={project.id}>
-                  {index === firstUnpinnedIndex ? (
-                    <div className="sw-popover-divider" />
-                  ) : null}
-                  <button
-                    type="button"
-                    className={`sw-menu-item${
-                      projectScope === project.id ? " is-active" : ""
-                    }`}
-                    onClick={() => {
-                      onSelectProjectScope(project.id);
-                      handleOpenChange(false);
-                    }}
-                  >
-                    <span className="sw-menu-item__main">
-                      <span
-                        aria-hidden="true"
-                        className="sw-project-dot"
-                        style={{
-                          backgroundColor: getProjectIconColor(project),
-                        }}
-                      />
-                      <span className="sw-menu-item__label">
-                        {project.name}
-                      </span>
-                      {isPinned ? (
-                        <Pin
+          {projectSections.length > 0 ? (
+            projectSections.map((section, sectionIndex) => (
+              <Fragment key={section.key}>
+                {sectionIndex > 0 ? (
+                  <div className="sw-popover-divider" />
+                ) : null}
+                {section.projects.map((project) => {
+                  const isPinned = project.pinnedAt != null;
+                  const isHidden = Boolean(project.hiddenInAll);
+                  return (
+                    <button
+                      key={project.id}
+                      type="button"
+                      className={`sw-menu-item${
+                        projectScope === project.id ? " is-active" : ""
+                      }`}
+                      onClick={() => {
+                        onSelectProjectScope(project.id);
+                        handleOpenChange(false);
+                      }}
+                    >
+                      <span className="sw-menu-item__main">
+                        <span
                           aria-hidden="true"
-                          size={12}
-                          strokeWidth={1.9}
-                          className="sw-menu-item__pin-icon"
+                          className="sw-project-dot"
+                          style={{
+                            backgroundColor: getProjectIconColor(project),
+                          }}
                         />
-                      ) : null}
-                    </span>
-                    {isHidden ? (
-                      <span className="sw-menu-item__hidden-tag">
-                        {t("singleWindow.hiddenInAllBadge")}
+                        <span className="sw-menu-item__label">
+                          {project.name}
+                        </span>
                       </span>
-                    ) : null}
-                  </button>
-                </Fragment>
-              );
-            })
+                      {isPinned || isHidden ? (
+                        <span className="sw-menu-item__status-icons">
+                          {isHidden ? (
+                            <span
+                              className="sw-menu-item__status-icon sw-menu-item__hidden-icon"
+                              role="img"
+                              aria-label={t("singleWindow.hiddenInAllBadge")}
+                              title={t("singleWindow.hiddenInAllBadge")}
+                            >
+                              <EyeOff
+                                aria-hidden="true"
+                                size={12}
+                                strokeWidth={1.9}
+                              />
+                            </span>
+                          ) : null}
+                          {isPinned ? (
+                            <span
+                              className="sw-menu-item__status-icon sw-menu-item__pin-icon"
+                              aria-hidden="true"
+                              title={t("settings.projects.pinnedBadge")}
+                            >
+                              <Pin
+                                aria-hidden="true"
+                                size={12}
+                                strokeWidth={1.9}
+                              />
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </Fragment>
+            ))
           ) : (
             <div className="sw-popover-empty">
               {t("singleWindow.noMatchingProjects")}

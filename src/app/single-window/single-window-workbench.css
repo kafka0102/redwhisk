@@ -256,20 +256,22 @@
   white-space: nowrap;
 }
 
-.sw-menu-item__pin-icon {
-  color: var(--color-text-subtle);
+.sw-menu-item__status-icons {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
   flex-shrink: 0;
 }
 
-.sw-menu-item__hidden-tag {
+.sw-menu-item__status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--color-text-subtle);
   flex-shrink: 0;
-  padding: 0 5px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-muted);
-  color: var(--color-text-muted);
-  font-size: 10.5px;
-  line-height: 16px;
 }
 .sw-popover-empty {
   padding: 10px 8px;

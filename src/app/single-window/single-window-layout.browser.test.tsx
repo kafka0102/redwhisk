@@ -129,9 +129,60 @@ interface PopoverVariantMeasurement {
   constrainedListScrollHeight: number;
 }
 
+interface StatusIconAlignmentMeasurement {
+  itemHeights: number[];
+  dividerCount: number;
+  pinnedShort: {
+    itemRight: number;
+    labelRight: number;
+    pinLeft: number;
+    pinRight: number;
+    pinWidth: number;
+    pinHeight: number;
+    iconsDisplay: string;
+    iconsFlexShrink: string;
+  };
+  pinnedLong: {
+    itemClientWidth: number;
+    itemScrollWidth: number;
+    labelClientWidth: number;
+    labelScrollWidth: number;
+    labelRight: number;
+    pinLeft: number;
+    pinRight: number;
+  };
+  hiddenShort: {
+    hiddenLeft: number;
+    hiddenRight: number;
+    hiddenWidth: number;
+    hiddenHeight: number;
+    iconsDisplay: string;
+    iconsFlexShrink: string;
+  };
+  hiddenLong: {
+    itemClientWidth: number;
+    itemScrollWidth: number;
+    labelClientWidth: number;
+    labelScrollWidth: number;
+    labelRight: number;
+    hiddenLeft: number;
+    hiddenRight: number;
+  };
+  bothPinnedHidden: {
+    hiddenRight: number;
+    pinLeft: number;
+    pinRight: number;
+    pinWidth: number;
+    pinHeight: number;
+    iconsDisplay: string;
+    iconsFlexShrink: string;
+  };
+}
+
 interface SingleWindowPopoverMeasurement {
   scopePopover: PopoverVariantMeasurement;
   pickerPopover: PopoverVariantMeasurement;
+  statusIconAlignment: StatusIconAlignmentMeasurement;
 }
 
 interface GlobalIssueCardLayoutMeasurement {
@@ -919,9 +970,155 @@ function measureVariant(builder) {
   };
 }
 
+function measureStatusIconAlignment() {
+  root.replaceChildren();
+  const popover = document.createElement("div");
+  popover.className = "sw-popover";
+
+  function renderRow(key, name, isPinned, isHidden) {
+    const hiddenHtml = isHidden
+      ? '<span class="sw-menu-item__status-icon sw-menu-item__hidden-icon" role="img" aria-label="全局隐藏"><svg width="12" height="12" viewBox="0 0 24 24"></svg></span>'
+      : "";
+    const pinHtml = isPinned
+      ? '<span class="sw-menu-item__status-icon sw-menu-item__pin-icon" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24"></svg></span>'
+      : "";
+    const iconsHtml = isPinned || isHidden
+      ? '<span class="sw-menu-item__status-icons">' + hiddenHtml + pinHtml + '</span>'
+      : "";
+    return (
+      '<button type="button" class="sw-menu-item" data-case="' + key + '">' +
+        '<span class="sw-menu-item__main">' +
+          '<span aria-hidden="true" class="sw-project-dot"></span>' +
+          '<span class="sw-menu-item__label">' + name + '</span>' +
+        '</span>' +
+        iconsHtml +
+      '</button>'
+    );
+  }
+
+  popover.innerHTML =
+    '<button type="button" class="sw-menu-item is-active">' +
+      '<span class="sw-menu-item__label">所有项目</span>' +
+    '</button>' +
+    '<div class="sw-popover-divider"></div>' +
+    '<div class="sw-popover-list">' +
+      renderRow("pinned-short", "itsm-risk", true, false) +
+      renderRow("pinned-long", "pinned-project-with-an-extremely-long-name-overflow-alignment-check", true, false) +
+      renderRow("both-pinned-hidden", "pinned-hidden", true, true) +
+      '<div class="sw-popover-divider"></div>' +
+      renderRow("normal-short", "we-workspace", false, false) +
+      '<div class="sw-popover-divider"></div>' +
+      renderRow("hidden-short", "it-idc-index", false, true) +
+      renderRow("hidden-long", "hidden-project-with-an-extremely-long-name-overflow-alignment-check", false, true) +
+    '</div>' +
+    '<button type="button" class="sw-menu-item">' +
+      '<span class="sw-menu-item__main">' +
+        '<span class="sw-menu-item__label">添加项目…</span>' +
+      '</span>' +
+    '</button>' +
+    '<div class="sw-popover-divider"></div>' +
+    '<input type="text" class="sw-popover-search" placeholder="搜索项目…" />';
+
+  root.appendChild(popover);
+
+  const list = popover.querySelector(".sw-popover-list");
+  const listItems = Array.from(list.querySelectorAll(".sw-menu-item"));
+  const dividerCount = list.querySelectorAll(".sw-popover-divider").length;
+
+  function row(key) {
+    return list.querySelector('[data-case="' + key + '"]');
+  }
+
+  const pinnedShortRow = row("pinned-short");
+  const pinnedShortLabel = pinnedShortRow.querySelector(".sw-menu-item__label");
+  const pinnedShortIcons = pinnedShortRow.querySelector(".sw-menu-item__status-icons");
+  const pinnedShortPin = pinnedShortRow.querySelector(".sw-menu-item__pin-icon");
+  const pinnedShortIconsStyle = getComputedStyle(pinnedShortIcons);
+  const pinnedShortRowRect = pinnedShortRow.getBoundingClientRect();
+  const pinnedShortLabelRect = pinnedShortLabel.getBoundingClientRect();
+  const pinnedShortPinRect = pinnedShortPin.getBoundingClientRect();
+
+  const pinnedLongRow = row("pinned-long");
+  const pinnedLongLabel = pinnedLongRow.querySelector(".sw-menu-item__label");
+  const pinnedLongPin = pinnedLongRow.querySelector(".sw-menu-item__pin-icon");
+  const pinnedLongLabelRect = pinnedLongLabel.getBoundingClientRect();
+  const pinnedLongPinRect = pinnedLongPin.getBoundingClientRect();
+
+  const hiddenShortRow = row("hidden-short");
+  const hiddenShortIcons = hiddenShortRow.querySelector(".sw-menu-item__status-icons");
+  const hiddenShortIcon = hiddenShortRow.querySelector(".sw-menu-item__hidden-icon");
+  const hiddenShortIconsStyle = getComputedStyle(hiddenShortIcons);
+  const hiddenShortIconRect = hiddenShortIcon.getBoundingClientRect();
+
+  const hiddenLongRow = row("hidden-long");
+  const hiddenLongLabel = hiddenLongRow.querySelector(".sw-menu-item__label");
+  const hiddenLongIcon = hiddenLongRow.querySelector(".sw-menu-item__hidden-icon");
+  const hiddenLongLabelRect = hiddenLongLabel.getBoundingClientRect();
+  const hiddenLongIconRect = hiddenLongIcon.getBoundingClientRect();
+
+  const bothRow = row("both-pinned-hidden");
+  const bothIcons = bothRow.querySelector(".sw-menu-item__status-icons");
+  const bothHidden = bothRow.querySelector(".sw-menu-item__hidden-icon");
+  const bothPin = bothRow.querySelector(".sw-menu-item__pin-icon");
+  const bothIconsStyle = getComputedStyle(bothIcons);
+  const bothHiddenRect = bothHidden.getBoundingClientRect();
+  const bothPinRect = bothPin.getBoundingClientRect();
+
+  return {
+    itemHeights: listItems.map((el) => Math.round(el.getBoundingClientRect().height)),
+    dividerCount,
+    pinnedShort: {
+      itemRight: pinnedShortRowRect.right,
+      labelRight: pinnedShortLabelRect.right,
+      pinLeft: pinnedShortPinRect.left,
+      pinRight: pinnedShortPinRect.right,
+      pinWidth: pinnedShortPinRect.width,
+      pinHeight: pinnedShortPinRect.height,
+      iconsDisplay: pinnedShortIconsStyle.display,
+      iconsFlexShrink: pinnedShortIconsStyle.flexShrink,
+    },
+    pinnedLong: {
+      itemClientWidth: pinnedLongRow.clientWidth,
+      itemScrollWidth: pinnedLongRow.scrollWidth,
+      labelClientWidth: pinnedLongLabel.clientWidth,
+      labelScrollWidth: pinnedLongLabel.scrollWidth,
+      labelRight: pinnedLongLabelRect.right,
+      pinLeft: pinnedLongPinRect.left,
+      pinRight: pinnedLongPinRect.right,
+    },
+    hiddenShort: {
+      hiddenLeft: hiddenShortIconRect.left,
+      hiddenRight: hiddenShortIconRect.right,
+      hiddenWidth: hiddenShortIconRect.width,
+      hiddenHeight: hiddenShortIconRect.height,
+      iconsDisplay: hiddenShortIconsStyle.display,
+      iconsFlexShrink: hiddenShortIconsStyle.flexShrink,
+    },
+    hiddenLong: {
+      itemClientWidth: hiddenLongRow.clientWidth,
+      itemScrollWidth: hiddenLongRow.scrollWidth,
+      labelClientWidth: hiddenLongLabel.clientWidth,
+      labelScrollWidth: hiddenLongLabel.scrollWidth,
+      labelRight: hiddenLongLabelRect.right,
+      hiddenLeft: hiddenLongIconRect.left,
+      hiddenRight: hiddenLongIconRect.right,
+    },
+    bothPinnedHidden: {
+      hiddenRight: bothHiddenRect.right,
+      pinLeft: bothPinRect.left,
+      pinRight: bothPinRect.right,
+      pinWidth: bothPinRect.width,
+      pinHeight: bothPinRect.height,
+      iconsDisplay: bothIconsStyle.display,
+      iconsFlexShrink: bothIconsStyle.flexShrink,
+    },
+  };
+}
+
 document.getElementById("out").textContent = JSON.stringify({
   scopePopover: measureVariant(buildScopePopover),
   pickerPopover: measureVariant(buildPickerPopover),
+  statusIconAlignment: measureStatusIconAlignment(),
 });
 </script>
 </body>
@@ -1118,6 +1315,116 @@ describe("single-window browser layout geometry", () => {
           variant.constrainedListClientHeight,
         );
       }
+
+      const alignment = measured.statusIconAlignment;
+      expect(alignment.dividerCount).toBe(2);
+      expect(alignment.itemHeights).toEqual(Array(6).fill(28));
+
+      // 置顶短名项图标贴右且与文字之间留有明显空白
+      expect(
+        Math.abs(
+          alignment.pinnedShort.itemRight - 8 - alignment.pinnedShort.pinRight,
+        ),
+      ).toBeLessThanOrEqual(0.5);
+      expect(alignment.pinnedShort.pinLeft).toBeGreaterThan(
+        alignment.pinnedShort.labelRight + 20,
+      );
+      expect(alignment.pinnedShort.iconsDisplay).toBe("flex");
+      expect(alignment.pinnedShort.iconsFlexShrink).toBe("0");
+      expect(Math.abs(alignment.pinnedShort.pinWidth - 14)).toBeLessThanOrEqual(
+        0.5,
+      );
+      expect(
+        Math.abs(alignment.pinnedShort.pinHeight - 14),
+      ).toBeLessThanOrEqual(0.5);
+
+      // 隐藏短名项图标与置顶短名项图标严格垂直对齐
+      expect(
+        Math.abs(
+          alignment.hiddenShort.hiddenLeft - alignment.pinnedShort.pinLeft,
+        ),
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(
+          alignment.hiddenShort.hiddenRight - alignment.pinnedShort.pinRight,
+        ),
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(
+          alignment.hiddenShort.hiddenWidth - alignment.pinnedShort.pinWidth,
+        ),
+      ).toBeLessThanOrEqual(0.5);
+      expect(alignment.hiddenShort.iconsDisplay).toBe("flex");
+      expect(alignment.hiddenShort.iconsFlexShrink).toBe("0");
+      expect(
+        Math.abs(alignment.hiddenShort.hiddenHeight - 14),
+      ).toBeLessThanOrEqual(0.5);
+
+      // 超长名置顶项与超长名隐藏项：省略、无重叠、无横向溢出且图标仍与短名项严格对齐
+      expect(alignment.pinnedLong.labelScrollWidth).toBeGreaterThan(
+        alignment.pinnedLong.labelClientWidth,
+      );
+      expect(alignment.pinnedLong.pinLeft).toBeGreaterThanOrEqual(
+        alignment.pinnedLong.labelRight + 7.5,
+      );
+      expect(alignment.pinnedLong.itemScrollWidth).toBeLessThanOrEqual(
+        alignment.pinnedLong.itemClientWidth,
+      );
+      expect(
+        Math.abs(alignment.pinnedLong.pinLeft - alignment.pinnedShort.pinLeft),
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(
+          alignment.pinnedLong.pinRight - alignment.pinnedShort.pinRight,
+        ),
+      ).toBeLessThanOrEqual(0.5);
+
+      expect(alignment.hiddenLong.labelScrollWidth).toBeGreaterThan(
+        alignment.hiddenLong.labelClientWidth,
+      );
+      expect(alignment.hiddenLong.hiddenLeft).toBeGreaterThanOrEqual(
+        alignment.hiddenLong.labelRight + 7.5,
+      );
+      expect(alignment.hiddenLong.itemScrollWidth).toBeLessThanOrEqual(
+        alignment.hiddenLong.itemClientWidth,
+      );
+      expect(
+        Math.abs(
+          alignment.hiddenLong.hiddenLeft - alignment.pinnedShort.pinLeft,
+        ),
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(
+          alignment.hiddenLong.hiddenRight - alignment.pinnedShort.pinRight,
+        ),
+      ).toBeLessThanOrEqual(0.5);
+
+      // 同时置顶 + 隐藏项：最右置顶图标与单图标行严格垂直对齐，隐藏图标位于其左侧间隔 4px
+      expect(alignment.bothPinnedHidden.iconsDisplay).toBe("flex");
+      expect(alignment.bothPinnedHidden.iconsFlexShrink).toBe("0");
+      expect(
+        Math.abs(
+          alignment.bothPinnedHidden.pinLeft - alignment.pinnedShort.pinLeft,
+        ),
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(
+          alignment.bothPinnedHidden.pinRight - alignment.pinnedShort.pinRight,
+        ),
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(alignment.bothPinnedHidden.pinWidth - 14),
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(alignment.bothPinnedHidden.pinHeight - 14),
+      ).toBeLessThanOrEqual(0.5);
+      expect(
+        Math.abs(
+          alignment.bothPinnedHidden.pinLeft -
+            alignment.bothPinnedHidden.hiddenRight -
+            4,
+        ),
+      ).toBeLessThanOrEqual(0.5);
     },
     CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
