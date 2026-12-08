@@ -133,6 +133,32 @@ Grok 支持 `json`（`grok agent stdio`，ACP 长驻进程）与 `tui`（交互�
 | Grok | `grok agent stdio` `_x.ai/interject`（[ADR-0069](../adr/0069-antigravity-and-grok-json-turn-steering.md)） | `NoSteerableTurn` 新开一轮；`SteerRejected` 退回排队追问 |
 | Claude / OpenCode / DeepSeek | 协议不支持运行中无中断注入 | 前端门控关闭，直接进入「排队追问」 |
 
+## 统一输入指令与 `$skill` 显式投递
+
+输入触发菜单在前端 `src/features/agents/composer/` 与 `SingleWindowDraftView` 严格分离两类前缀：ASCII `$`（文本起点或空白前导，排除金额 `$50`/`$10k`、`$HOME/bin` 路径及 `¥`/`€`）仅展示当前 `agentType` 项目 + 全局去重且 `userInvocable == true` 的 Skill；`/`（仅文本开头及水平空白后、无换行与二级 `/` / `\`）仅展示当前 Agent 原生斜杠命令。
+
+### 1. `/` 原生命令发现通道（`list_agent_slash_commands`）
+
+命令发现由 `src-tauri/src/agent/slash_commands.rs` 与 `src-tauri/src/agent/acp_commands.rs` 统一编排，经 `features/agent_session/slash_command_commands.rs` 暴露给前端，输出 `ListAgentSlashCommandsResponse { commands, availability }`（定义见 `src-tauri/src/types/agent_slash_command.rs`）：
+
+- **Codex (`codex app-server`)**：静态能力投影，`availability = "ready"`。Draft（`has_active_session = false`）仅暴露 `[review]`（无活跃 `threadId` 不暴露 `/compact`）；已有会话与活跃句柄 `CodexSessionHandle::available_slash_commands()` 返回 `[compact, review]`（`BuiltIn`）。
+- **Claude (`claude -p --output-format stream-json`)**：`availability = "ready"`。合并扫描 `~/.claude/commands/**/*.md`（`UserCustom`）与 `<workspace>/.claude/commands/**/*.md`（`ProjectCustom`，递归子目录转为 `dir:name`、同名忽略大小写项目覆盖用户、拒绝软链越界）+ 运行时命令（活跃句柄或 `AppState.agent_slash_commands` 缓存 `CachedSession`）+ 安全内置基准 `claude_static_commands()`（`clear`、`compact`、`cost`、`doctor`、`init`、`review`，`BuiltIn`）。运行期 `claude_streaming/slash_commands.rs`（`parse_claude_slash_commands` / `map_system_init_commands` / `apply_system_init`）解析首轮 `system/init` 的 `slash_commands` 并广播 `AgentStreamEvent::AvailableCommandsUpdated`。
+- **Antigravity (`agy acp`) / Grok (`grok agent stdio`) / DeepSeek Harness (`dsh --profile acp`)**：主会话消费 ACP `session/update` 的 `sessionUpdate == "available_commands_update"`（`parse_acp_available_commands_update` 提取 `availableCommands` / 兼容 `commands` 数组的 `name`、`description`、`input.hint`，空数组同样幂等覆盖旧列表），并由 `EarlyAcpCommandsCollector` + `resolve_early_commands_event` 在握手期接管早到通知。主会话广播 `AgentStreamEvent::AvailableCommandsUpdated` 并经 `AgentEventBroadcaster` 按 `(AgentType, project_id)` 写入 `AppState.agent_slash_commands`；未建立活跃列表前 `list_agent_slash_commands` 回落 `CachedSession`（`ready`），均空时返回 `availability = "pending_connection"`。**子会话屏蔽**：Antigravity（`event_mapper_subagent.rs`，守 [ADR-0068](../adr/0068-antigravity-acp-subagent-output-source.md)）与 Grok（`grok_streaming/event_mapper.rs` 分流至 `grok_streaming/event_mapper_subagent.rs` `map_child_notification`）均彻底忽略子会话 `available_commands_update`。
+- **OpenCode (`opencode run --format json`)**：维持 `build_opencode_run_args` 禁用 `--command` 约束，固定返回 `commands = []`、`availability = "unsupported"`。
+
+### 2. `$skill` 与首位 `/` 发送期投递协议矩阵（气泡原文不变量）
+
+`AgentSessionService::send_agent_message` 与 `steer_agent_turn` 通过 `resolve_message_dispatch_context`（优先 `handle.last_known_cwd()` 回落 `session.working_dir`，冷 distinct worktree 单次同步扫描）及 `skill_prompt::extract_resolved_skill_mentions` 识别合法 ASCII `$skill`（排除金额、路径、嵌入式 `foo$bar` 与 `user_invocable == false`；未命中索引的原样保留不拦截），构造 `AgentMessageDispatchContext { resolved_skills }` 传给 `AgentSessionHandle::send_message_with_context` / `steer_turn_with_context`。**不变量**：所有 Provider 发往 `AgentTimelineItem::UserMessage.text` 的回显及独立 Session 首条自动标题（`maybe_update_standalone_title_from_first_prompt`）均严格保留用户原文；Draft 走 `tui` 模式时首条 `initialPrompt` 经 `plan_tui_initial_prompt` 原样透传。
+
+| Provider | `/` 命令发现 | `$skill` 发送期投递（`send_message_with_context` / `steer_turn_with_context`） | 首位 `/` 命令发送处理 | 气泡与 wire 隔离 |
+| --- | --- | --- | --- | --- |
+| **Codex** (`codex app-server`) | 静态 + 句柄：`ready`（Draft `[review]`；Session `[compact, review]`） | `command_rpc.rs` `build_turn_input_with_skills` 在 `turn/start` 与 `turn/steer` 的 `input` 中保留原 `text`/`localImage` 并追加 `{"type":"skill","name","path"}` 结构块 | `parse_codex_slash_command` 将 `/compact` 路由至 `thread/compact/start`、`/review [instructions]` 路由至 `review/start`（`delivery: "inline"`）；`steer_turn_raw` 拒收 `/` 命令并映射 `SteerRejected` | RPC 分支发原文 `UserMessage`（不发 `turn/start`）；`turn/start` 保留原文 `text` |
+| **Claude** (`claude -p --output-format stream-json`) | `ready`：`.claude/commands`（项目/用户）+ `system/init` `slash_commands` + 内置基准 | `claude_streaming/skill_dispatch.rs`（`plan_claude_skill_dispatch`）将末位 `$skill` 及后缀拆至末尾 `/<skill> ...` 块、前置 `$skill` 转 `/<skill>`（`disable_model_invocation == true` 附英文路径提示）；多块或含附件切 `--input-format stream-json` 写 stdin 后 `close_stdin()`；不支持 `steer` | 首位 `/cmd` 作为正文原样透传 CLI | `UserMessage.text` 保持用户原文，不写入重写块或路径提示 |
+| **Antigravity** (`agy acp`) | ACP `available_commands_update` + 缓存快照（主会话更新，子会话屏蔽） | `send_message_with_context` 与 `steer_turn_with_context` 均经 `skill_prompt::append_skill_instructions` 在 `session/prompt` wire 文本末尾追加隐藏英文 `SKILL.md` 指引 | 首位 `/cmd` 原样随 `session/prompt` 发送 | `UserMessage.text` 保持原文，隐藏指引仅发往 wire |
+| **Grok** (`grok agent stdio`) | ACP `available_commands_update` + 缓存快照（主会话更新，子会话屏蔽） | `send_message_with_context`（`session/prompt`）与 `steer_turn_with_context`（`_x.ai/interject`）均经 `append_skill_instructions` 在 wire 文本末尾追加隐藏英文 `SKILL.md` 指引 | 首位 `/cmd` 原样随 `session/prompt` 发送 | `UserMessage.text` 保持原文，隐藏指引仅发往 wire |
+| **DeepSeek Harness** (`dsh --profile acp`) | ACP `available_commands_update` + 缓存快照 | `send_message_with_context` 经 `append_skill_instructions` 在 wire 文本末尾追加隐藏英文 `SKILL.md` 指引（当前无 DeepSeek 技能根，常规索引为空）；不支持 `steer` | 首位 `/cmd` 原样随 `session/prompt` 发送 | `UserMessage.text` 保持原文，隐藏指引仅发往 wire |
+| **OpenCode** (`opencode run --format json`) | 禁用 `--command`，返回空列表且 `availability = "unsupported"` | `send_message_with_context` 经 `append_skill_instructions` 在传给 `opencode run --format json <prompt>` 的 wire 文本末尾追加隐藏英文 `SKILL.md` 指引；不支持 `steer` | 始终禁止 `--command`；手输 `/cmd` 仅作普通 prompt 文本透传 | `UserMessage.text` 保持原文，隐藏指引仅发往 wire |
+
 ## 生命周期规则
 
 1. 启动 provider（或 TUI PTY）成功后再创建可用 Agent Session，并更新关联 Issue 状态。
