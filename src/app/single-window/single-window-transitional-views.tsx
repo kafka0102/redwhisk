@@ -107,6 +107,7 @@ export function SingleWindowTransitionalViews({
       workspaceTab={workspaceTab}
       onAnchorProject={onAnchorProject}
       onRequestAddProject={onRequestAddProject}
+      onOpenAgentSession={onOpenAgentSession}
       onWorkspaceTabChange={onWorkspaceTabChange}
     />
   );

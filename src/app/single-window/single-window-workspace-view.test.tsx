@@ -64,12 +64,22 @@ vi.mock("../../features/changes/changes-activity", () => ({
   ChangesActivity: ({
     projectId,
     roots,
+    onOpenAgentSession,
   }: {
     projectId: number;
     roots: Array<{ path: string }>;
+    onOpenAgentSession?: (sessionId: number, projectId: number) => void;
   }) => (
     <div data-testid="mock-changes-activity">
-      Changes:{projectId}:{roots.map((r) => r.path).join(",")}
+      <span>
+        Changes:{projectId}:{roots.map((r) => r.path).join(",")}
+      </span>
+      <button
+        type="button"
+        onClick={() => onOpenAgentSession?.(888, projectId)}
+      >
+        打开 AI 解决冲突会话
+      </button>
     </div>
   ),
 }));
@@ -879,5 +889,55 @@ describe("SingleWindowWorkspaceView and SingleWindowTerminalsHost", () => {
       expect(labelSpan).toHaveTextContent(project.name);
       expect(labelSpan).toHaveClass("truncate");
     }
+  });
+
+  it("透传 ChangesActivity 的 onOpenAgentSession 至父级回调", async () => {
+    const user = userEvent.setup();
+    const onOpenAgentSession = vi.fn();
+
+    render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowWorkspaceView
+          projects={PROJECTS}
+          anchoredProject={PROJECTS[0]}
+          workspaceTab="changes"
+          onAnchorProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+          onWorkspaceTabChange={vi.fn()}
+          onOpenAgentSession={onOpenAgentSession}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "打开 AI 解决冲突会话" }),
+    );
+    expect(onOpenAgentSession).toHaveBeenCalledTimes(1);
+    expect(onOpenAgentSession).toHaveBeenCalledWith(888, 1);
+  });
+
+  it("省略可选 onOpenAgentSession prop 时在变更 Tab 下渲染并点击不报错", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowWorkspaceView
+          projects={PROJECTS}
+          anchoredProject={PROJECTS[0]}
+          workspaceTab="changes"
+          onAnchorProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+          onWorkspaceTabChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const openBtn = await screen.findByRole("button", {
+      name: "打开 AI 解决冲突会话",
+    });
+    await user.click(openBtn);
+    expect(screen.getByTestId("mock-changes-activity")).toHaveTextContent(
+      "Changes:1:/tmp/redwhisk",
+    );
   });
 });

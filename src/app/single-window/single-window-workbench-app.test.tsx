@@ -268,8 +268,22 @@ vi.mock("../../features/code/code-activity", () => ({
   ),
 }));
 vi.mock("../../features/changes/changes-activity", () => ({
-  ChangesActivity: ({ projectId }: { projectId: number }) => (
-    <div data-testid="mock-changes-activity">Changes:{projectId}</div>
+  ChangesActivity: ({
+    projectId,
+    onOpenAgentSession,
+  }: {
+    projectId: number;
+    onOpenAgentSession?: (sessionId: number, projectId: number) => void;
+  }) => (
+    <div data-testid="mock-changes-activity">
+      <span>Changes:{projectId}</span>
+      <button
+        type="button"
+        onClick={() => onOpenAgentSession?.(909, projectId)}
+      >
+        打开冲突修复会话
+      </button>
+    </div>
   ),
 }));
 vi.mock("../../features/terminals/project-terminals-activity", () => ({
@@ -2418,5 +2432,71 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(
       screen.getByRole("combobox", { name: "切换工作区项目" }),
     ).toHaveTextContent("redwhisk");
+  });
+
+  it("工作区 changes Tab 下触发 onOpenAgentSession 打开不在初始 allSessions 中的新会话时，刷新列表并切至 sessions 选中该会话", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+    });
+    const initialListCalls = listAgentSessionsMock.mock.calls.length;
+
+    await user.click(screen.getByRole("button", { name: "工作区" }));
+    await user.click(
+      within(
+        screen.getByRole("region", { name: "选择一个项目以继续" }),
+      ).getByRole("button", { name: /redwhisk/ }),
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+        "Code:1",
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "分支" }));
+    expect(
+      await screen.findByTestId("mock-changes-activity"),
+    ).toHaveTextContent("Changes:1");
+
+    listAgentSessionsMock.mockResolvedValueOnce({
+      sessions: [
+        makeStandaloneSession({
+          sessionId: 101,
+          projectId: 1,
+          projectName: "redwhisk",
+          title: "单窗口运行会话",
+        }),
+        makeAgentSession({
+          sessionId: 202,
+          projectId: 2,
+          projectName: "acme-api",
+          issueId: 18,
+          issueTitle: "评审 API 变更",
+          issueStatus: "review",
+          status: "running",
+        }),
+        makeStandaloneSession({
+          sessionId: 909,
+          projectId: 1,
+          projectName: "redwhisk",
+          title: "冲突解决新会话",
+        }),
+      ],
+    });
+
+    await user.click(screen.getByRole("button", { name: "打开冲突修复会话" }));
+
+    await waitFor(() => {
+      expect(listAgentSessionsMock).toHaveBeenCalledTimes(initialListCalls + 1);
+      expect(listAgentSessionsMock).toHaveBeenLastCalledWith(null);
+      expect(
+        screen.queryByTestId("mock-changes-activity"),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+        "SessionPane:909:冲突解决新会话",
+      );
+    });
   });
 });

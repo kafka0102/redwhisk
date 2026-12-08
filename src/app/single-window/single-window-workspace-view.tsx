@@ -43,6 +43,7 @@ export interface SingleWindowWorkspaceViewProps {
   workspaceTab: SingleWindowWorkspaceTab;
   onAnchorProject: (projectId: number) => void;
   onRequestAddProject: () => void;
+  onOpenAgentSession?: (sessionId: number, projectId: number) => void;
   onWorkspaceTabChange: (tab: SingleWindowWorkspaceTab) => void;
 }
 
@@ -53,6 +54,7 @@ export function SingleWindowWorkspaceView({
   workspaceTab,
   onAnchorProject,
   onRequestAddProject,
+  onOpenAgentSession,
   onWorkspaceTabChange,
 }: SingleWindowWorkspaceViewProps): ReactElement {
   const { messages, t } = useI18n();
@@ -238,6 +240,7 @@ export function SingleWindowWorkspaceView({
                 key={anchoredProject.id}
                 projectId={anchoredProject.id}
                 roots={workspaceRoots}
+                onOpenAgentSession={onOpenAgentSession}
                 onOpenChangedSourceFile={handleOpenChangedSourceFile}
               />
             </Suspense>

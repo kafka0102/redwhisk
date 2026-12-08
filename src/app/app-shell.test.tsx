@@ -134,12 +134,14 @@ vi.mock("../features/code/code-activity", () => ({
 vi.mock("../features/changes/changes-activity", () => ({
   ChangesActivity: ({
     onOpenChangedSourceFile,
+    onOpenAgentSession,
     projectId,
   }: {
     onOpenChangedSourceFile?: (request: {
       filePath: string;
       workspacePath: string;
     }) => void;
+    onOpenAgentSession?: (sessionId: number, projectId: number) => void;
     projectId: number;
   }) => (
     <div>
@@ -154,6 +156,9 @@ vi.mock("../features/changes/changes-activity", () => ({
         }
       >
         Open changed source
+      </button>
+      <button type="button" onClick={() => onOpenAgentSession?.(42, projectId)}>
+        Open agent session
       </button>
     </div>
   ),
@@ -933,5 +938,42 @@ describe("AppShell terminals activity persistence", () => {
     expect(
       screen.queryByTestId("settings-pending-restart-dot"),
     ).not.toBeInTheDocument();
+  });
+
+  it("switches to agents activity with activeSessionId when ChangesActivity triggers onOpenAgentSession", async () => {
+    const user = userEvent.setup();
+    render(
+      <AppShell
+        onCreateProject={() => {}}
+        onOpenInCurrentWindow={async () => {}}
+        onProjectUpdated={() => {}}
+        onProjectsRefresh={vi.fn().mockResolvedValue(undefined)}
+        project={{
+          id: 1,
+          name: "RedWhisk",
+          path: "/tmp/redwhisk",
+          worktreeLocation: "repo_sibling",
+          worktreeSetupCommand: "",
+          recentOpenedAt: "2026-06-15T00:00:00.000Z",
+          status: "available",
+          hasOpenWindow: false,
+        }}
+        projects={[]}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Changes" }));
+    expect(await screen.findByText("changes activity 1")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Open agent session" }),
+    );
+
+    expect(await screen.findByText("agents activity 42")).toBeInTheDocument();
+    expect(screen.queryByText("changes activity 1")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Agents" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });

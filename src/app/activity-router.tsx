@@ -146,6 +146,7 @@ export function ActivityRouter({
         <Suspense fallback={loadingFallback}>
           <ChangesActivity
             key={projectId}
+            onOpenAgentSession={(sessionId) => onOpenAgentsActivity(sessionId)}
             onOpenChangedSourceFile={onOpenChangedSourceFile}
             projectId={projectId}
             roots={projectCodeWorkspaces}
