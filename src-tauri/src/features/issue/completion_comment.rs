@@ -16,22 +16,28 @@ use crate::db::issue_repository::IssueRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::local_data_path::redwhisk_data_dir;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
+use crate::types::issue::{IssueTimelineChangedEvent, ISSUE_TIMELINE_CHANGED_EVENT};
 use crate::types::issue_action::IssueActionActor;
 
 use super::service::IssueService;
 use super::validation::issue_database_error;
 
-/// Issue 时间轴有新条目（如 Agent 自动发表评论）时广播，前端按 issueId 刷新对应时间轴。
-pub const ISSUE_TIMELINE_CHANGED_EVENT: &str = "issue-timeline-changed";
-
 const FALLBACK_BODY_MAX_CHARS: usize = 800;
 const FIXED_COMPLETION_COMMENT: &str = "Agent 已完成本轮任务。";
 
-#[derive(Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct IssueTimelineChangedPayload {
+/// 广播 Issue 时间轴已变更事件，通知前端按 `issueId` 刷新对应时间轴。
+pub(crate) fn emit_issue_timeline_changed(
+    app_handle: &AppHandle,
     issue_id: Option<i64>,
-    session_id: i64,
+    session_id: Option<i64>,
+) {
+    let _ = app_handle.emit(
+        ISSUE_TIMELINE_CHANGED_EVENT,
+        IssueTimelineChangedEvent {
+            issue_id,
+            session_id,
+        },
+    );
 }
 
 /// Broadcaster 注入的 TurnCompleted 反应入口：独立开库、提取交付摘要并发表评论。
@@ -60,13 +66,7 @@ pub fn handle_turn_completed(
                 .find_active_issue_id_by_session_id(session_id)
                 .ok()
                 .flatten();
-            let _ = app_handle.emit(
-                ISSUE_TIMELINE_CHANGED_EVENT,
-                IssueTimelineChangedPayload {
-                    issue_id,
-                    session_id,
-                },
-            );
+            emit_issue_timeline_changed(app_handle, issue_id, Some(session_id));
         }
         Ok(false) => {}
         Err(error) => {

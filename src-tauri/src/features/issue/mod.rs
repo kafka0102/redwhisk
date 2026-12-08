@@ -12,6 +12,7 @@ mod remote_avatar_url;
 mod remote_create;
 mod remote_label_attach;
 mod remote_timeline;
+mod remote_timeline_sync;
 mod service;
 mod session_runtime_cleanup;
 mod sync_delete_host;

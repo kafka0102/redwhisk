@@ -1102,7 +1102,14 @@
         "actorKind": "required",
         "agentType": "optional",
         "avatarPath": "required",
+        "avatarUrl": "optional",
         "name": "required"
+      }
+    },
+    "IssueTimelineChangedEvent": {
+      "fields": {
+        "issueId": "optional",
+        "sessionId": "optional"
       }
     },
     "IssueTimelineEntry": {
