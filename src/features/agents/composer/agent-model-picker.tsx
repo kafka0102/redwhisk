@@ -146,8 +146,8 @@ export function AgentModelPicker({
     if (!nextOpen) {
       setSearchQuery("");
       setCostFilter("all");
-      setUncontrolledActiveAgentId(selectedAgentId);
-    } else if (activeAgentId === undefined) {
+    }
+    if (activeAgentId === undefined) {
       setUncontrolledActiveAgentId(selectedAgentId);
     }
     onOpenChange?.(nextOpen);
@@ -187,10 +187,6 @@ export function AgentModelPicker({
 
   const effectiveAriaLabel = ariaLabel ?? t("agentModels.selectModel");
   const handoffNotice = t("agentModels.crossAgentHandoffPlanned");
-  const footerText =
-    mode === "draft"
-      ? t("agentModels.pickerFooterDraft")
-      : t("agentModels.pickerFooterSession");
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -489,10 +485,6 @@ export function AgentModelPicker({
               )}
             </div>
           </div>
-        </div>
-
-        <div className="agent-model-picker__footer" role="note">
-          {footerText}
         </div>
       </PopoverContent>
     </Popover>

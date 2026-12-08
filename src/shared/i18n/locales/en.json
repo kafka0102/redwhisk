@@ -1789,9 +1789,7 @@
     "searchOrCustomPlaceholder": "Search models or enter custom ID...",
     "filterFreeShort": "Free",
     "customBadge": "Custom",
-    "crossAgentHandoffPlanned": "Cross-agent handoff is planned; switch models within the current agent",
-    "pickerFooterDraft": "Switch agent and model freely for a new draft",
-    "pickerFooterSession": "Switch models within this agent (cross-agent handoff planned)"
+    "crossAgentHandoffPlanned": "Cross-agent handoff is planned; switch models within the current agent"
   },
   "singleWindow": {
     "allProjects": "All projects",

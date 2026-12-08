@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -91,6 +97,7 @@ const OPENCODE_TUI_PROFILE: LaunchAgentProfile = {
 function makeModelsResult(
   models: Array<{
     modelId: string;
+    wireModel?: string;
     isDefault?: boolean;
     costTier?: "free" | "paid";
   }>,
@@ -98,6 +105,7 @@ function makeModelsResult(
   return {
     models: models.map((item) => ({
       modelId: item.modelId,
+      ...(item.wireModel !== undefined ? { wireModel: item.wireModel } : {}),
       isDefault: item.isDefault ?? false,
       costTier: item.costTier,
       supportedReasoningEfforts: [],
@@ -657,5 +665,574 @@ describe("SingleWindowDraftView", () => {
       "仍在页面内失败",
     );
     expect(onSubmitErrorWhileMounted).not.toHaveBeenCalled();
+  });
+
+  it("AC-1: 草稿左栏切换 Agent 时保持弹窗打开，立即切换选中 Agent 并自动选中默认模型（含已缓存同步与 isModelTouched 重置）", async () => {
+    const user = userEvent.setup();
+    let resolveOpenCodeModels:
+      | ((value: ReturnType<typeof makeModelsResult>) => void)
+      | undefined;
+
+    listModelsMock.mockImplementation(({ agentProfileId }) => {
+      if (agentProfileId === OPENCODE_TUI_PROFILE.id) {
+        return new Promise((resolve) => {
+          resolveOpenCodeModels = resolve;
+        });
+      }
+      return Promise.resolve(
+        makeModelsResult([
+          { modelId: "gpt-5.3-codex", isDefault: true },
+          { modelId: "gpt-5.2-codex", isDefault: false },
+        ]),
+      );
+    });
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("Codex");
+      expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    await user.click(trigger);
+    const openCodeBtn = screen.getByRole("button", { name: "OpenCode" });
+    await user.click(openCodeBtn);
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("group", { name: "Agents" })).toBeInTheDocument();
+    expect(trigger).toHaveTextContent("OpenCode");
+    expect(trigger).not.toHaveTextContent("gpt-5.3-codex");
+    expect(openCodeBtn).toHaveAttribute("aria-current", "true");
+    expect(
+      openCodeBtn.querySelector(".agent-model-picker__active-dot"),
+    ).not.toBeNull();
+
+    resolveOpenCodeModels?.(
+      makeModelsResult([
+        { modelId: "free-model", isDefault: true, costTier: "free" },
+        { modelId: "paid-model", isDefault: false, costTier: "paid" },
+      ]),
+    );
+
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("free-model");
+    });
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("option", { name: /free-model/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    const callCountAfterOpenCodeLoad = listModelsMock.mock.calls.length;
+
+    // 切回已缓存的 Codex：应同步立即选中 Codex 及其默认模型，且不重新请求模型目录
+    await user.click(screen.getByRole("button", { name: "Codex" }));
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(trigger).toHaveTextContent("Codex");
+    expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    expect(listModelsMock.mock.calls.length).toBe(callCountAfterOpenCodeLoad);
+
+    // 手动选中非默认模型关闭弹窗后，重开再切回已缓存的 OpenCode，应重置 isModelTouched 并自动选 free-model
+    await user.click(screen.getByRole("option", { name: /gpt-5\.2-codex/ }));
+    expect(trigger).toHaveTextContent("gpt-5.2-codex");
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(trigger).toHaveTextContent("OpenCode");
+    expect(trigger).toHaveTextContent("free-model");
+  });
+
+  it("AC-1 隔离反例: 异步加载 OpenCode 模型期间切回 Codex 并点选模型，过期请求返回不得覆盖当前选中", async () => {
+    const user = userEvent.setup();
+    let resolveStaleOpenCode:
+      | ((value: ReturnType<typeof makeModelsResult>) => void)
+      | undefined;
+
+    listModelsMock.mockImplementation(({ agentProfileId }) => {
+      if (agentProfileId === OPENCODE_TUI_PROFILE.id) {
+        return new Promise((resolve) => {
+          resolveStaleOpenCode = resolve;
+        });
+      }
+      return Promise.resolve(
+        makeModelsResult([
+          { modelId: "gpt-5.3-codex", isDefault: true },
+          { modelId: "gpt-5.2-codex", isDefault: false },
+        ]),
+      );
+    });
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("Codex");
+      expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+    expect(trigger).toHaveTextContent("OpenCode");
+
+    await user.click(screen.getByRole("button", { name: "Codex" }));
+    await user.click(screen.getByRole("option", { name: /gpt-5\.2-codex/ }));
+    expect(trigger).toHaveTextContent("Codex");
+    expect(trigger).toHaveTextContent("gpt-5.2-codex");
+
+    await act(async () => {
+      resolveStaleOpenCode?.(
+        makeModelsResult([
+          { modelId: "free-model", isDefault: true, costTier: "free" },
+        ]),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(trigger).toHaveTextContent("Codex");
+    expect(trigger).toHaveTextContent("gpt-5.2-codex");
+    expect(trigger).not.toHaveTextContent("OpenCode");
+    expect(trigger).not.toHaveTextContent("free-model");
+  });
+
+  it("AC-1 隔离反例: 异步加载 OpenCode 期间仅切回 Codex（未手动点选模型，isModelTouched=false），过期响应不得覆盖 Codex 默认模型", async () => {
+    const user = userEvent.setup();
+    let resolveStaleOpenCode:
+      | ((value: ReturnType<typeof makeModelsResult>) => void)
+      | undefined;
+
+    listModelsMock.mockImplementation(({ agentProfileId }) => {
+      if (agentProfileId === OPENCODE_TUI_PROFILE.id) {
+        return new Promise((resolve) => {
+          resolveStaleOpenCode = resolve;
+        });
+      }
+      return Promise.resolve(
+        makeModelsResult([
+          { modelId: "gpt-5.3-codex", isDefault: true },
+          { modelId: "gpt-5.2-codex", isDefault: false },
+        ]),
+      );
+    });
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+    await user.click(screen.getByRole("button", { name: "Codex" }));
+    expect(trigger).toHaveTextContent("Codex");
+    expect(trigger).toHaveTextContent("gpt-5.3-codex");
+
+    await act(async () => {
+      resolveStaleOpenCode?.(
+        makeModelsResult([
+          { modelId: "free-model", isDefault: true, costTier: "free" },
+        ]),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(trigger).toHaveTextContent("Codex");
+    expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    expect(trigger).not.toHaveTextContent("free-model");
+  });
+
+  it("AC-1 隔离反例: 异步加载 OpenCode 期间在 OpenCode 下点选自定义模型（isModelTouched=true），过期默认模型不得覆盖自定义模型", async () => {
+    const user = userEvent.setup();
+    let resolveStaleOpenCode:
+      | ((value: ReturnType<typeof makeModelsResult>) => void)
+      | undefined;
+
+    listModelsMock.mockImplementation(({ agentProfileId }) => {
+      if (agentProfileId === OPENCODE_TUI_PROFILE.id) {
+        return new Promise((resolve) => {
+          resolveStaleOpenCode = resolve;
+        });
+      }
+      return Promise.resolve(
+        makeModelsResult([{ modelId: "gpt-5.3-codex", isDefault: true }]),
+      );
+    });
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+    const search = screen.getByRole("searchbox", { name: "Search models" });
+    await user.type(search, "custom-opencode-x{Enter}");
+    expect(trigger).toHaveTextContent("OpenCode");
+    expect(trigger).toHaveTextContent("custom-opencode-x");
+
+    await act(async () => {
+      resolveStaleOpenCode?.(
+        makeModelsResult([
+          { modelId: "free-model", isDefault: true, costTier: "free" },
+        ]),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(trigger).toHaveTextContent("OpenCode");
+    expect(trigger).toHaveTextContent("custom-opencode-x");
+    expect(trigger).not.toHaveTextContent("free-model");
+  });
+
+  it("AC-1 隔离反例: OpenCode 模型仍在加载中切回 Codex 再切回 OpenCode，不重复请求且返回后选默认模型；空模型列表时 selectedModelId 为 null", async () => {
+    const user = userEvent.setup();
+    let resolveOpenCode:
+      | ((value: ReturnType<typeof makeModelsResult>) => void)
+      | undefined;
+    let openCodeCallCount = 0;
+
+    listModelsMock.mockImplementation(({ agentProfileId }) => {
+      if (agentProfileId === OPENCODE_TUI_PROFILE.id) {
+        openCodeCallCount += 1;
+        return new Promise((resolve) => {
+          resolveOpenCode = resolve;
+        });
+      }
+      return Promise.resolve(
+        makeModelsResult([{ modelId: "gpt-5.3-codex", isDefault: true }]),
+      );
+    });
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+    expect(openCodeCallCount).toBe(1);
+
+    await user.click(screen.getByRole("button", { name: "Codex" }));
+    expect(trigger).toHaveTextContent("gpt-5.3-codex");
+
+    // OpenCode 仍在 isLoading 时再次切回 OpenCode，不应重复发请求
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+    expect(openCodeCallCount).toBe(1);
+
+    resolveOpenCode?.(
+      makeModelsResult([
+        { modelId: "first-fallback-model", isDefault: false },
+        { modelId: "second-model", isDefault: false },
+      ]),
+    );
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("first-fallback-model");
+    });
+    expect(trigger).toHaveTextContent("OpenCode");
+  });
+
+  it("AC-1 隔离反例: 目标 Agent 模型列表为空时 selectedModelId 为 null，不沿用旧 Agent 模型", async () => {
+    const user = userEvent.setup();
+    listModelsMock.mockImplementation(async ({ agentProfileId }) => {
+      if (agentProfileId === OPENCODE_TUI_PROFILE.id) {
+        return makeModelsResult([]);
+      }
+      return makeModelsResult([{ modelId: "gpt-5.3-codex", isDefault: true }]);
+    });
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("No models available")).toBeInTheDocument();
+    });
+    expect(trigger).toHaveTextContent("OpenCode");
+    expect(trigger).toHaveTextContent("Default (follow agent config)");
+    expect(trigger).not.toHaveTextContent("gpt-5.3-codex");
+
+    // 切回 Codex 再切回已缓存空列表的 OpenCode，仍保持 null 占位且不携带 gpt-5.3-codex
+    await user.click(screen.getByRole("button", { name: "Codex" }));
+    expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+    expect(trigger).toHaveTextContent("OpenCode");
+    expect(trigger).toHaveTextContent("Default (follow agent config)");
+    expect(trigger).not.toHaveTextContent("gpt-5.3-codex");
+  });
+
+  it("AC-2: 在左栏切换 Agent 并点选模型关闭弹窗后，重开弹窗左栏与模型列表仍定位于该已选 Agent 与模型", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("Codex");
+      expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+    const paidOption = await screen.findByRole("option", {
+      name: /paid-model/,
+    });
+    await user.click(paidOption);
+
+    expect(trigger).toHaveTextContent("OpenCode");
+    expect(trigger).toHaveTextContent("paid-model");
+
+    await user.click(trigger);
+    const reopenedOpenCodeBtn = screen.getByRole("button", {
+      name: "OpenCode",
+    });
+    expect(reopenedOpenCodeBtn).toHaveAttribute("aria-current", "true");
+    expect(
+      reopenedOpenCodeBtn.querySelector(".agent-model-picker__active-dot"),
+    ).not.toBeNull();
+    expect(screen.getByRole("option", { name: /paid-model/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(
+      screen.queryByRole("option", { name: /gpt-5\.3-codex/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("AC-1 隔离反例: 在 Agent1 点选非默认模型后切到未缓存的 Agent2，目录异步返回后仍自动选中 Agent2 默认模型", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("Codex");
+      expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    // 在 Agent1 点选非默认模型后同帧切到未缓存的 Agent2（isModelTouched 净变化 false -> true -> false 跳过 useEffect），
+    // 目录异步返回后仍必须自动选中 Agent2 默认模型 free-model（锁定 isModelTouchedRef.current = false）
+    await user.click(trigger);
+    act(() => {
+      fireEvent.click(screen.getByRole("option", { name: /gpt-5\.2-codex/ }));
+      fireEvent.click(screen.getByRole("button", { name: "OpenCode" }));
+    });
+
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("OpenCode");
+      expect(trigger).toHaveTextContent("free-model");
+    });
+  });
+
+  it("AC-1 隔离反例: 在 Agent1 点选非默认模型后切到 Agent2 且不重选模型直接提交，startStandaloneAgentSession 不携带 model 字段", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("Codex");
+      expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    // 在 Agent1 点选非默认模型使 isModelTouched = true
+    await user.click(trigger);
+    await user.click(screen.getByRole("option", { name: /gpt-5\.2-codex/ }));
+    expect(trigger).toHaveTextContent("gpt-5.2-codex");
+
+    // 切到 Agent2 且不点选右栏具体模型，关闭弹窗后输入文本并提交
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("OpenCode");
+      expect(trigger).toHaveTextContent("free-model");
+    });
+    await user.click(trigger);
+
+    const input = screen.getByRole("textbox", { name: "Message input" });
+    await user.type(input, "切 Agent 后走默认模型");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => {
+      expect(startStandaloneMock).toHaveBeenCalledTimes(1);
+    });
+    const submitInput = startStandaloneMock.mock.calls[0]?.[0];
+    expect(submitInput).toMatchObject({
+      projectId: DEMO_PROJECT.id,
+      agentProfileId: OPENCODE_TUI_PROFILE.id,
+      initialPrompt: "切 Agent 后走默认模型",
+    });
+    expect(submitInput).not.toHaveProperty("model");
+  });
+
+  it("AC-2: 切换 Agent 点选带 wireModel 的模型关闭后，触发器展示 wireModel 而非原始 modelId", async () => {
+    const user = userEvent.setup();
+    listModelsMock.mockImplementation(async ({ agentProfileId }) => {
+      if (agentProfileId === OPENCODE_TUI_PROFILE.id) {
+        return makeModelsResult([
+          { modelId: "free-model", isDefault: true, costTier: "free" },
+          {
+            modelId: "opencode/alias-grok",
+            wireModel: "grok-4.7-wire",
+            isDefault: false,
+            costTier: "paid",
+          },
+        ]);
+      }
+      return makeModelsResult([
+        { modelId: "gpt-5.3-codex", isDefault: true },
+        { modelId: "gpt-5.2-codex", isDefault: false },
+      ]);
+    });
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("Codex");
+      expect(trigger).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+    const wireOption = await screen.findByRole("option", {
+      name: /grok-4\.7-wire/,
+    });
+    await user.click(wireOption);
+
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveTextContent("OpenCode");
+    expect(trigger).toHaveTextContent("grok-4.7-wire");
+    expect(trigger).not.toHaveTextContent("opencode/alias-grok");
+  });
+
+  it("AC-3: 草稿态打开模型选择器弹窗不渲染底部提示区域", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Select model",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("Codex");
+    });
+
+    await user.click(trigger);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Switch agent and model freely for a new draft"),
+    ).not.toBeInTheDocument();
   });
 });

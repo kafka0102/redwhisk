@@ -228,6 +228,7 @@ export function useSingleWindowDraft({
     setSubmitError(null);
     setModelsByAgentId({});
     setSelectedModelId(null);
+    isModelTouchedRef.current = false;
     setIsModelTouched(false);
     setIsLoadingBranches(true);
     setIsLoadingProfiles(initialProfiles == null);
@@ -247,6 +248,8 @@ export function useSingleWindowDraft({
           resolvedProfiles,
           remembered?.agentProfileId,
         );
+        selectedProfileIdRef.current = initialProfileId;
+        isModelTouchedRef.current = false;
         setProfiles(resolvedProfiles);
         setSelectedProfileId(initialProfileId);
         setBrowsingAgentId(initialProfileId);
@@ -323,9 +326,19 @@ export function useSingleWindowDraft({
 
   const handleActiveAgentChange = useCallback(
     (agentProfileId: number) => {
+      selectedProfileIdRef.current = agentProfileId;
+      isModelTouchedRef.current = false;
+      setSelectedProfileId(agentProfileId);
       setBrowsingAgentId(agentProfileId);
+      setIsModelTouched(false);
+
       const existing = modelsByAgentId[agentProfileId];
-      if (!existing?.loaded && !existing?.isLoading) {
+      if (existing?.loaded) {
+        setSelectedModelId(deriveDefaultModelId(existing.models));
+        return;
+      }
+      setSelectedModelId(null);
+      if (!existing?.isLoading) {
         void loadModelsForAgent(agentProfileId, false);
       }
     },
@@ -334,6 +347,8 @@ export function useSingleWindowDraft({
 
   const handleSelectAgentAndModel = useCallback(
     (agentProfileId: number, modelId: string) => {
+      selectedProfileIdRef.current = agentProfileId;
+      isModelTouchedRef.current = true;
       setSelectedProfileId(agentProfileId);
       setBrowsingAgentId(agentProfileId);
       setSelectedModelId(modelId);
@@ -349,14 +364,11 @@ export function useSingleWindowDraft({
     [loadModelsForAgent],
   );
 
-  const handlePickerOpenChange = useCallback(
-    (open: boolean) => {
-      if (!open && selectedProfileId !== null) {
-        setBrowsingAgentId(selectedProfileId);
-      }
-    },
-    [selectedProfileId],
-  );
+  const handlePickerOpenChange = useCallback((_open: boolean) => {
+    if (selectedProfileIdRef.current !== null) {
+      setBrowsingAgentId(selectedProfileIdRef.current);
+    }
+  }, []);
 
   const handleSubmit = useCallback(async () => {
     if (isSubmittingRef.current) {

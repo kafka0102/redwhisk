@@ -76,12 +76,13 @@ describe("AgentModelPicker", () => {
       "OpenCode",
     ]);
 
-    // 确认无 costTier 时不渲染成本筛选胶囊，且未传 onRefresh 时不渲染刷新按钮。
+    // 确认无 costTier 时不渲染成本筛选胶囊，且未传 onRefresh 时不渲染刷新按钮，且不渲染底部提示。
     expect(screen.queryByRole("button", { name: "Free" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Refresh models" })).toBeNull();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
     expect(
-      screen.getByText("Switch agent and model freely for a new draft"),
-    ).toBeInTheDocument();
+      screen.queryByText("Switch agent and model freely for a new draft"),
+    ).not.toBeInTheDocument();
   });
 
   it("Draft 态支持跨 Agent 切换目录、costTier 筛选、刷新按钮与自定义模型 ID 回车/点击选中", async () => {
@@ -312,11 +313,12 @@ describe("AgentModelPicker", () => {
 
     await user.click(screen.getByRole("combobox", { name: "选择模型" }));
     expect(screen.getByText("正在加载模型...")).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
     expect(
-      screen.getByText(
+      screen.queryByText(
         "当前会话仅支持切换同智能体模型（跨智能体 Handoff 规划中）",
       ),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
 
     rerender(
       <I18nProvider initialLocale="zh">
@@ -528,5 +530,145 @@ describe("buildSessionPickerAgents", () => {
         },
       ],
     });
+  });
+});
+
+describe("AgentModelPicker AC-2 & AC-3", () => {
+  it("AC-2: 未传 activeAgentId 时切换左栏 Agent 后未选模型直接关闭，重开应重新定位到已选中的 Agent", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <AgentModelPicker
+          mode="draft"
+          agents={SAMPLE_AGENTS}
+          selectedAgentId={10}
+          selectedModelId="gpt-5.3-codex"
+          models={CODEX_MODELS}
+          onSelect={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Select model" });
+    await user.click(trigger);
+
+    const agentGroup = screen.getByRole("group", { name: "Agents" });
+    const codexBtn = within(agentGroup).getByRole("button", {
+      name: "Codex CLI",
+    });
+    const openCodeBtn = within(agentGroup).getByRole("button", {
+      name: "OpenCode",
+    });
+    expect(codexBtn).toHaveAttribute("aria-current", "true");
+    expect(
+      codexBtn.querySelector(".agent-model-picker__active-dot"),
+    ).not.toBeNull();
+    expect(openCodeBtn).not.toHaveAttribute("aria-current", "true");
+
+    await user.click(openCodeBtn);
+    expect(openCodeBtn).toHaveAttribute("aria-current", "true");
+    expect(codexBtn).not.toHaveAttribute("aria-current", "true");
+
+    await user.keyboard("{Escape}");
+    await user.click(trigger);
+
+    const reopenedGroup = screen.getByRole("group", { name: "Agents" });
+    const reopenedCodexBtn = within(reopenedGroup).getByRole("button", {
+      name: "Codex CLI",
+    });
+    const reopenedOpenCodeBtn = within(reopenedGroup).getByRole("button", {
+      name: "OpenCode",
+    });
+    expect(reopenedCodexBtn).toHaveAttribute("aria-current", "true");
+    expect(
+      reopenedCodexBtn.querySelector(".agent-model-picker__active-dot"),
+    ).not.toBeNull();
+    expect(reopenedOpenCodeBtn).not.toHaveAttribute("aria-current", "true");
+  });
+
+  it("AC-2 隔离反例: 未传 activeAgentId 且关闭期间 selectedAgentId prop 变更，重开时定位到最新 selectedAgentId", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="en">
+        <AgentModelPicker
+          mode="draft"
+          agents={SAMPLE_AGENTS}
+          selectedAgentId={10}
+          selectedModelId="gpt-5.3-codex"
+          models={CODEX_MODELS}
+          onSelect={onSelect}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Select model" });
+    await user.click(trigger);
+    await user.keyboard("{Escape}");
+
+    rerender(
+      <I18nProvider fixedLocale="en">
+        <AgentModelPicker
+          mode="draft"
+          agents={SAMPLE_AGENTS}
+          selectedAgentId={20}
+          selectedModelId="opencode/big-pickle"
+          models={OPENCODE_MODELS}
+          onSelect={onSelect}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(trigger);
+    const reopenedGroup = screen.getByRole("group", { name: "Agents" });
+    const openCodeBtn = within(reopenedGroup).getByRole("button", {
+      name: "OpenCode",
+    });
+    expect(openCodeBtn).toHaveAttribute("aria-current", "true");
+    expect(
+      openCodeBtn.querySelector(".agent-model-picker__active-dot"),
+    ).not.toBeNull();
+  });
+
+  it("AC-3: mode='draft' 与 mode='session' 均不再渲染底部 footer 提示节点与文案", async () => {
+    const user = userEvent.setup();
+
+    const draftView = render(
+      <I18nProvider fixedLocale="en">
+        <AgentModelPicker
+          mode="draft"
+          agents={SAMPLE_AGENTS}
+          selectedAgentId={10}
+          selectedModelId="gpt-5.3-codex"
+          models={CODEX_MODELS}
+          onSelect={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Select model" }));
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Switch agent and model freely for a new draft"),
+    ).not.toBeInTheDocument();
+    draftView.unmount();
+
+    render(
+      <I18nProvider fixedLocale="en">
+        <AgentModelPicker
+          mode="session"
+          agents={SAMPLE_AGENTS}
+          selectedAgentId={10}
+          selectedModelId="gpt-5.3-codex"
+          models={CODEX_MODELS}
+          onSelect={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Select model" }));
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 });

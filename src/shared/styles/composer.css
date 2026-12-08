@@ -738,12 +738,3 @@
   gap: 5px;
   flex-shrink: 0;
 }
-
-.agent-model-picker__footer {
-  padding: 6px 10px;
-  border-top: 1px solid var(--color-border);
-  background: var(--color-surface-panel);
-  color: var(--color-text-subtle);
-  font-size: 11px;
-  line-height: 1.35;
-}
