@@ -26,7 +26,7 @@
 
 | 场景 | 命令（详细选项见 `package.json` 与脚本 `--help`） |
 | --- | --- |
-| 前端总门禁 | `bash scripts/check-frontend-gates.sh`（常用：`--static-only` / `--with-browser` / `--from <ref>`；涵 `format` / `lint` / `typecheck` / 全量 `pnpm test` / 改动分支覆盖率 / 按需 `test:browser` 与 `build`） |
+| 前端总门禁 | `bash scripts/check-frontend-gates.sh`（常用：`--static-only` / `--changed-tests-only` / `--with-browser` / `--from <ref>`；涵 `format` / `lint` / `typecheck` / 全量 `pnpm test` / 改动分支覆盖率 / 按需 `test:browser` 与 `build`） |
 | 改动覆盖率 / 浏览器 / 构建 | `pnpm test:coverage-changed` / `pnpm test:browser`（默认 `pnpm test` 不包含）/ `pnpm build` |
 | Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --lib-all` |
 | 纯文档链接检查 | `node scripts/check-doc-links.mjs` |
@@ -50,7 +50,7 @@ src-tauri/src/
 
 先读 `docs/README.md` 与本文件，再按改动类型叠加：
 
-- TypeScript / TSX：`docs/standards/{engineering-spec,coding-style}.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读 `docs/architecture-design/frontend-large-component-splitting-rules.md`；新增可选 prop、复合布尔门控或条件路由参数时，交审前按 `docs/testing/strategy.md` 补齐删掉即红的隔离测试（前端门禁会自动汇总改动分支覆盖率，也可单独运行 `pnpm test:coverage-changed`）。
+- TypeScript / TSX：`docs/standards/{engineering-spec,coding-style}.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读 `docs/architecture-design/frontend-large-component-splitting-rules.md`；新增可选 prop、复合布尔门控或条件路由参数时，交审前按 `docs/testing/strategy.md` 补齐删掉即红的隔离测试（前端门禁已内置改动分支覆盖率汇总；`pnpm test:coverage-changed` 仅用于调试期快查，计划跑 `check-frontend-gates.sh` 收口时不前置单独运行）。
 - Rust（`src-tauri/src/**/*.rs`）：`docs/architecture-design/backend-large-file-splitting-rules.md`、`agent-development-rules.md`「后端 Rust 文件复杂度」；新增命令、多分支 / 多级匹配或回退链逻辑时，按 `docs/testing/strategy.md`「验收重点」补齐失败路径与删掉即红的隔离/碰撞测试；改动 `issue` / `agent_session` 时先查 `docs/architecture-design/project-map.md`「存量超大模块命令入口索引」。
 - 子进程环境注入（`PATH` / PTY / Git spawn）：`docs/architecture-design/agent-development-rules.md`「交互式 PATH 三条不变量」。
 - UI / 页面 / 组件：`docs/architecture-design/design-guide.md`；涉及 Settings 加读 `settings-page-layout.md`。
@@ -63,7 +63,7 @@ src-tauri/src/
 
 查询非常用门禁选项、执行顺序或自动触发细则时跑对应脚本 `--help`，不读取 `scripts/check-*.{sh,mjs}` 源码（除非本次任务在修改这些脚本）。
 
-- **前端改动**：跑 `bash scripts/check-frontend-gates.sh`（选项与自动触发细则见 `--help`）。凡改动 `src/` 源码、测试或 locale（非纯 `rust-dto-signatures.json` 快照），交审前必须跑完整 `bash scripts/check-frontend-gates.sh`，不可用 `--static-only` 代替全量 `pnpm test`；`--static-only` 仅用于快检或纯文档 `--from <ref>` 复查，`--skip-browser` 仅限 CSS/DOM/浏览器测试未变且已有同状态浏览器通过证据的纯单测返工；`pnpm lint` 同时检查跨 feature 与 `src/shared -> src/features` 边界棘轮（含 `*.test.ts(x)`，跨 feature 测试 mock 使用 `vi.mock`）。
+- **前端改动**：跑 `bash scripts/check-frontend-gates.sh`（选项与自动触发细则见 `--help`）。凡改动 `src/` 源码、测试或 locale（非纯 `rust-dto-signatures.json` 快照），交审前必须跑完整 `bash scripts/check-frontend-gates.sh`，不可用 `--static-only` 代替全量 `pnpm test`；`--static-only` 仅用于快检或纯文档 `--from <ref>` 复查，`--skip-browser` 仅限 CSS/DOM/浏览器测试未变且已有同状态浏览器通过证据的纯单测返工，`--changed-tests-only` 仅限纯测试返工（脚本校验非单元测试指纹与上次全量 `pnpm test` 一致，不匹配自动回落全量）；`pnpm lint` 同时检查跨 feature 与 `src/shared -> src/features` 边界棘轮（含 `*.test.ts(x)`，跨 feature 测试 mock 使用 `vi.mock`）。
 - **Rust 改动**：跑 `bash scripts/check-rust-gates.sh`（单票定向 + 系列收尾全量按 `docs/testing/strategy.md` 分级走 `scripts/run-cargo-filter.sh`）。改交互式 `PATH` / 子进程环境注入后补跑 `bash scripts/run-cargo-filter.sh --lib agent::command_detector`。单文件格式化用 `rustfmt --edition 2021 --config skip_children=true <绝对路径>`。
 - **依赖 / 构建 / 契约 / 文档**：依赖变动后先 `pnpm install`（`pnpm add/remove` 同步 lockfile）再验证构建；改 Tauri command / event / reason / 错误码时同步核查 `docs/architecture-design/tauri-contract.md`；纯文档改动豁免测试构建，但须过 `node scripts/check-doc-links.mjs` 并核查索引引用。
 

@@ -13,18 +13,19 @@
 #   4c4. node scripts/check-unused-i18n-keys.mjs（新增 locale 键须在生产代码中有引用）
 #   4c5. node scripts/check-unused-exports.mjs（本次 diff 新增导出须在 src/ 中被引用）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
-#   5. pnpm test（全量单测；过滤运行只用于定位；--static-only 时跳过）
+#   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹一致时只跑变更单元测试，否则自动回落全量）
 #   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时输出分支覆盖率汇总；--static-only 时跳过）
 #   5b. pnpm test:browser（显式 --with-browser，或改动 *.browser.test.tsx / 浏览器测量基础设施时自动触发；可用 --skip-browser 跳过）
 #   6. pnpm build（显式 --with-build，或改动依赖 / 构建配置 / 静态资源时自动触发）
 #
 # 用法:
-#   bash scripts/check-frontend-gates.sh                 常规前端改动（按改动文件自动补齐 browser / build）
-#   bash scripts/check-frontend-gates.sh --static-only   仅静态快检或纯文档收尾复查（跳过 pnpm test/覆盖率/browser/build，不可代替全量门禁）
-#   bash scripts/check-frontend-gates.sh --with-browser  强制追加 pnpm test:browser（真实浏览器测量）
-#   bash scripts/check-frontend-gates.sh --skip-browser  跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工）
-#   bash scripts/check-frontend-gates.sh --with-build    强制追加 pnpm build（生产类型检查与打包）
-#   bash scripts/check-frontend-gates.sh --from <ref>    已提交后用 <ref>..HEAD 口径复查文件大小、测试删减、分支覆盖率、自动触发与文档链接
+#   bash scripts/check-frontend-gates.sh                      常规前端改动（按改动文件自动补齐 browser / build）
+#   bash scripts/check-frontend-gates.sh --static-only        仅静态快检或纯文档收尾复查（跳过 pnpm test/覆盖率/browser/build，不可代替全量门禁）
+#   bash scripts/check-frontend-gates.sh --changed-tests-only 纯测试返工（仅当纯单元测试改动或非单元测试指纹与上次全量通过一致时只跑变更单元测试，否则回落全量）
+#   bash scripts/check-frontend-gates.sh --with-browser       强制追加 pnpm test:browser（真实浏览器测量）
+#   bash scripts/check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工）
+#   bash scripts/check-frontend-gates.sh --with-build         强制追加 pnpm build（生产类型检查与打包）
+#   bash scripts/check-frontend-gates.sh --from <ref>         已提交后用 <ref>..HEAD 口径复查文件大小、测试删减、分支覆盖率、自动触发与文档链接
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,17 +36,19 @@ with_build=0
 with_browser=0
 skip_browser=0
 static_only=0
+changed_tests_only=0
 from_ref=""
 
 usage() {
   cat <<'USAGE'
 用法:
-  check-frontend-gates.sh                 跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test / 改动分支覆盖率汇总（按变更文件自动触发 browser / build）
-  check-frontend-gates.sh --static-only   仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser/--skip-browser 同用）
-  check-frontend-gates.sh --with-browser  追加 pnpm test:browser（真实浏览器测量；改动 *.browser.test.tsx 或 src/test/{chrome-measurement,browser-stylesheets}.ts 时自动开启）
-  check-frontend-gates.sh --skip-browser  跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
-  check-frontend-gates.sh --with-build    追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
-  check-frontend-gates.sh --from <ref>    文件大小、测试删减、自动触发、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用）
+  check-frontend-gates.sh                      跑增量 format / status / 增量 lint / typecheck / 文件大小门禁 / 测试删减检查 / (按需)文档链接检查 / test / 改动分支覆盖率汇总（按变更文件自动触发 browser / build）
+  check-frontend-gates.sh --static-only        仅跑第 1–4d 项静态门禁（跳过 pnpm test/覆盖率/browser/build，不能与 --with-build/--with-browser/--skip-browser/--changed-tests-only 同用）
+  check-frontend-gates.sh --changed-tests-only 纯测试返工：仅在纯单元测试改动或非单元测试指纹与上次全量 pnpm test 一致时增量运行变更单元测试（否则自动回落全量）
+  check-frontend-gates.sh --with-browser       追加 pnpm test:browser（真实浏览器测量；改动 *.browser.test.tsx 或 src/test/{chrome-measurement,browser-stylesheets}.ts 时自动开启）
+  check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
+  check-frontend-gates.sh --with-build         追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
+  check-frontend-gates.sh --from <ref>         文件大小、测试删减、自动触发、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用）
 USAGE
 }
 
@@ -57,6 +60,34 @@ is_full_format_trigger() {
 is_full_lint_trigger() {
   local path="$1"
   [[ "${path}" =~ ^(eslint\.config\.js|eslint-rules/|vite\.config\.ts|vitest\.config\.ts|vitest\.browser\.config\.ts|tsconfig(\.node)?\.json|package\.json|pnpm-lock\.yaml)$ ]]
+}
+
+is_unit_test_file() {
+  local path="$1"
+  [[ "${path}" =~ ^src/.*\.(test|spec)\.(ts|tsx)$ ]] || return 1
+  [[ "${path}" =~ \.browser\.(test|spec)\.(ts|tsx)$ ]] && return 1
+  return 0
+}
+
+compute_non_unit_test_fingerprint() {
+  local paths="$1"
+  local head_sha
+  head_sha="$(git rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
+  {
+    printf 'HEAD:%s\n' "${head_sha}"
+    printf 'FROM:%s\n' "${from_ref}"
+    while IFS= read -r path; do
+      [[ -n "${path}" ]] || continue
+      if is_unit_test_file "${path}"; then
+        continue
+      fi
+      if [[ -f "${path}" ]]; then
+        printf 'F:%s:%s\n' "${path}" "$(git hash-object "${path}")"
+      else
+        printf 'D:%s\n' "${path}"
+      fi
+    done <<< "${paths}"
+  } | git hash-object --stdin
 }
 
 list_changed_paths() {
@@ -77,6 +108,7 @@ while [[ $# -gt 0 ]]; do
     --with-browser) with_browser=1; shift;;
     --skip-browser) skip_browser=1; shift;;
     --static-only) static_only=1; shift;;
+    --changed-tests-only) changed_tests_only=1; shift;;
     --from)
       from_ref="${2:-}"
       shift
@@ -88,8 +120,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if (( static_only && (with_build || with_browser || skip_browser) )); then
-  echo "参数冲突：--static-only 不能与 --with-build、--with-browser 或 --skip-browser 同时使用" >&2
+if (( static_only && (with_build || with_browser || skip_browser || changed_tests_only) )); then
+  echo "参数冲突：--static-only 不能与 --with-build、--with-browser、--skip-browser 或 --changed-tests-only 同时使用" >&2
   usage >&2
   exit 2
 fi
@@ -261,6 +293,7 @@ if (( static_only )); then
   exit 0
 fi
 
+changed_paths="$(list_changed_paths)"
 if (( !with_browser && !skip_browser )) && printf '%s\n' "${changed_paths}" | grep -Eq '(\.browser\.test\.tsx$|^src/test/(chrome-measurement|browser-stylesheets)\.ts$)'; then
   with_browser=1
   step "检测到浏览器测试或测量基础设施变更，自动追加 pnpm test:browser"
@@ -270,8 +303,53 @@ if (( !with_build )) && printf '%s\n' "${changed_paths}" | grep -Eq '(^package\.
   step "检测到依赖、构建配置或静态资源变更，自动追加 pnpm build"
 fi
 
-step "第 5 项：pnpm test（全量单测）"
-CI=true pnpm test --reporter=dot
+stamp_file="$(git rev-parse --git-dir)/redwhisk-full-frontend-test-stamp"
+changed_unit_tests=()
+has_non_unit_test_changes=0
+if [[ -n "${changed_paths}" ]]; then
+  while IFS= read -r changed_path; do
+    [[ -n "${changed_path}" ]] || continue
+    if is_unit_test_file "${changed_path}"; then
+      if [[ -f "${changed_path}" ]]; then
+        changed_unit_tests+=("${changed_path}")
+      fi
+    else
+      has_non_unit_test_changes=1
+    fi
+  done <<< "${changed_paths}"
+fi
+
+write_full_test_stamp() {
+  local fp
+  fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
+  mkdir -p "$(dirname "${stamp_file}")"
+  printf '%s\n' "${fp}" >"${stamp_file}"
+}
+
+if (( changed_tests_only )); then
+  if (( ${#changed_unit_tests[@]} == 0 )); then
+    step "第 5 项：pnpm test（未检测到常规单元测试文件变更，自动回落全量单测）"
+    CI=true pnpm test --reporter=dot
+    write_full_test_stamp
+  elif (( has_non_unit_test_changes == 0 )); then
+    step "第 5 项：增量单元测试（${#changed_unit_tests[@]} 个变更测试文件，纯测试改动）"
+    CI=true pnpm exec vitest run --reporter=dot "${changed_unit_tests[@]}"
+  else
+    current_fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
+    if [[ -f "${stamp_file}" && "$(cat "${stamp_file}")" == "${current_fp}" ]]; then
+      step "第 5 项：增量单元测试（${#changed_unit_tests[@]} 个变更测试文件，非单元测试指纹与上次全量通过一致）"
+      CI=true pnpm exec vitest run --reporter=dot "${changed_unit_tests[@]}"
+    else
+      step "第 5 项：pnpm test（非单元测试指纹无匹配记录或已变化，自动回落全量单测）"
+      CI=true pnpm test --reporter=dot
+      write_full_test_stamp
+    fi
+  fi
+else
+  step "第 5 项：pnpm test（全量单测）"
+  CI=true pnpm test --reporter=dot
+  write_full_test_stamp
+fi
 
 step "第 5a 项：改动生产文件分支覆盖率自检"
 if [[ -n "${from_ref}" ]]; then
