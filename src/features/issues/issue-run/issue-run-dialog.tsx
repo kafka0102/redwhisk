@@ -33,15 +33,22 @@ import { mergeAgentProfilesByDisplayOrder } from "../../settings/merge-agent-pro
 import {
   listAgentSessions,
   resumeAgentSession,
-  type AgentSessionListItem,
   type WorkspaceMode as SessionWorkspaceMode,
 } from "../../agents/agent-session-commands";
+import {
+  getLastUsedAgentLaunch,
+  type LastUsedAgentLaunchPreference,
+} from "../../../shared/commands/agent-launch-preference-commands";
 import {
   getCommandErrorMessage,
   toCommandError,
   type CommandError,
 } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
+import {
+  resolveIssueRunInitialProfile,
+  resolveMostRecentIssueWorkspaceMode,
+} from "./issue-run-defaults";
 import { buildRunPromptPreview } from "./run-prompt-builder";
 import { RunModelSelect } from "./run-model-select";
 import { useRemoteIssueUrl } from "./use-remote-issue-url";
@@ -110,6 +117,8 @@ export function IssueRunDialog({
     localBranches: [],
   });
   const [isLoadingBranches, setIsLoadingBranches] = useState(true);
+  const [rememberedLaunch, setRememberedLaunch] =
+    useState<LastUsedAgentLaunchPreference | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -133,6 +142,7 @@ export function IssueRunDialog({
           branchesResponse,
           projectSavedSkillsResponse,
           globalSavedSkillsResponse,
+          lastUsedLaunch,
         ] = await Promise.all([
           listAgentProfiles({ scope: "project", projectId }),
           listAgentProfiles({ scope: "global", projectId: null }),
@@ -140,6 +150,7 @@ export function IssueRunDialog({
           getProjectGitBranches({ projectId }),
           listSavedAgentSkills({ scope: "project", projectId }),
           listSavedAgentSkills({ scope: "global", projectId: null }),
+          getLastUsedAgentLaunch().catch(() => null),
         ]);
 
         if (!isMounted) {
@@ -162,12 +173,14 @@ export function IssueRunDialog({
                 (profile) => profile.id === issue.linkedSessionAgentProfileId,
               )
             : null;
-        // 无历史会话时选下拉同一顺序的第一项，不再取项目级或全局级的末项。
         const initialProfile =
           lockedProfile ??
-          resolveInitialProfile({
+          resolveIssueRunInitialProfile({
             profiles: mergedProfiles,
             sessions: sessionsResponse.sessions,
+            rememberedProfileId: lastUsedLaunch?.agentProfileId,
+            fallbackDefaultProfileId:
+              pickDefaultLaunchSelectableProfile(mergedProfiles)?.id ?? null,
           });
         const initialWorkspaceMode = resolveInitialWorkspaceMode({
           currentBranch: branchesResponse.currentBranch,
@@ -182,6 +195,7 @@ export function IssueRunDialog({
 
         setProfiles(mergedProfiles);
         setSavedSkills(mergedSavedSkills);
+        setRememberedLaunch(lastUsedLaunch);
         setSelectedProfileId(initialProfile?.id ?? null);
         setSelectedWorkflowSkill(
           initialProfile
@@ -238,6 +252,7 @@ export function IssueRunDialog({
   const runAgentModel = useRunAgentModel({
     projectId,
     agentProfileId: selectedProfile?.id ?? null,
+    rememberedLaunch,
   });
   const workflowSkillOptions = useMemo(() => {
     if (!selectedProfile) {
@@ -389,8 +404,8 @@ export function IssueRunDialog({
         workspaceMode,
         targetBranch: effectiveTargetBranch,
         worktreeSetupCommand: effectiveSetupCommand,
-        // 未主动改过模型时不携带该字段，后端继续按 Agent 配置解析（ADR-0036 第 9 条）。
-        ...(runAgentModel.isTouched && runAgentModel.selectedModelId
+        // 未主动改过且未命中全局记住模型时不携带该字段，后端继续按 Agent 配置解析（ADR-0036 第 9 条）。
+        ...(runAgentModel.shouldSubmitModel && runAgentModel.selectedModelId
           ? { model: runAgentModel.selectedModelId }
           : {}),
       });
@@ -474,6 +489,9 @@ export function IssueRunDialog({
                     profiles.find((profile) => profile.id === nextProfileId) ??
                     null;
 
+                  if (nextProfileId !== selectedProfileId) {
+                    setRememberedLaunch(null);
+                  }
                   setSelectedProfileId(nextProfileId);
                   setSelectedWorkflowSkill(
                     nextProfile
@@ -701,23 +719,13 @@ function resolveInitialWorkspaceMode({
   recentWorkspaceMode,
 }: {
   currentBranch: string;
-  recentWorkspaceMode: SessionWorkspaceMode | null;
+  recentWorkspaceMode: SessionWorkspaceMode | string | null;
 }): WorkspaceMode {
   if (isMainlineBranch(currentBranch)) {
     return "worktree";
   }
 
   return recentWorkspaceMode === "worktree" ? "worktree" : "current_branch";
-}
-
-function resolveMostRecentIssueWorkspaceMode(
-  sessions: AgentSessionListItem[],
-): SessionWorkspaceMode | null {
-  const latestIssueSession = sessions
-    .filter((session) => session.issueId !== null)
-    .sort(compareSessionsByMostRecent)[0];
-
-  return latestIssueSession?.workspaceMode ?? null;
 }
 
 function isMainlineBranch(branch: string): boolean {
@@ -747,42 +755,6 @@ function getExistingSessionId(
   );
   const sessionId = sessionDetail?.sessionId;
   return typeof sessionId === "number" ? sessionId : null;
-}
-
-function resolveInitialProfile({
-  profiles,
-  sessions,
-}: {
-  profiles: AgentProfileRecord[];
-  sessions: AgentSessionListItem[];
-}): AgentProfileRecord | null {
-  const latestIssueSession = sessions
-    .filter(
-      (session) =>
-        session.issueId !== null && typeof session.agentProfileId === "number",
-    )
-    .sort(compareSessionsByMostRecent)[0];
-  const historicalProfile = latestIssueSession
-    ? profiles.find(
-        (profile) => profile.id === latestIssueSession.agentProfileId,
-      )
-    : null;
-
-  return historicalProfile ?? pickDefaultLaunchSelectableProfile(profiles);
-}
-
-function compareSessionsByMostRecent(
-  left: AgentSessionListItem,
-  right: AgentSessionListItem,
-): number {
-  return (
-    sessionSortTime(right) - sessionSortTime(left) ||
-    right.sessionId - left.sessionId
-  );
-}
-
-function sessionSortTime(session: AgentSessionListItem): number {
-  return session.closedAt ?? session.lastActiveAt ?? session.startedAt;
 }
 
 function getFocusableDialogElements(

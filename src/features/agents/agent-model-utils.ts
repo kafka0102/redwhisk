@@ -2,11 +2,7 @@
 
 import type { AgentModel } from "./agent-stream-types";
 
-/** 从模型列表派生默认 modelId（isDefault 优先，否则取首个）；列表为空返回 null。 */
-export function deriveDefaultModelId(models: AgentModel[]): string | null {
-  const defaultModel = models.find((model) => model.isDefault);
-  return defaultModel?.modelId ?? models[0]?.modelId ?? null;
-}
+export { deriveDefaultModelId } from "../../shared/agents/agent-launch-preference";
 
 /** 展示发给 LLM 的模型参数；目录没有单独 wire 时回退配置名 / 模型 id。 */
 export function modelWireLabel(

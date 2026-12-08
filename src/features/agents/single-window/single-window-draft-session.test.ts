@@ -1,0 +1,127 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  deleteAgentSession,
+  sendAgentMessage,
+  startStandaloneAgentSession,
+} from "../agent-session-commands";
+import { launchStandaloneDraftSession } from "./single-window-draft-session";
+
+vi.mock("../agent-session-commands", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../agent-session-commands")>();
+  return {
+    ...actual,
+    deleteAgentSession: vi.fn(),
+    sendAgentMessage: vi.fn(),
+    startStandaloneAgentSession: vi.fn(),
+  };
+});
+
+const startStandaloneMock = vi.mocked(startStandaloneAgentSession);
+const sendMessageMock = vi.mocked(sendAgentMessage);
+const deleteSessionMock = vi.mocked(deleteAgentSession);
+
+describe("launchStandaloneDraftSession", () => {
+  beforeEach(() => {
+    startStandaloneMock.mockReset();
+    sendMessageMock.mockReset();
+    deleteSessionMock.mockReset();
+    startStandaloneMock.mockResolvedValue({ sessionId: 901 });
+    sendMessageMock.mockResolvedValue(undefined);
+    deleteSessionMock.mockResolvedValue({ sessionId: 901 });
+  });
+
+  it("launches TUI session with initialPrompt without calling sendAgentMessage", async () => {
+    const sessionId = await launchStandaloneDraftSession({
+      projectId: 42,
+      displayMode: "tui",
+      baseInput: {
+        projectId: 42,
+        agentProfileId: 102,
+        workspaceMode: "worktree",
+        targetBranch: "main",
+      },
+      initialMessage: "Run TUI",
+    });
+
+    expect(sessionId).toBe(901);
+    expect(startStandaloneMock).toHaveBeenCalledWith({
+      projectId: 42,
+      agentProfileId: 102,
+      workspaceMode: "worktree",
+      targetBranch: "main",
+      initialPrompt: "Run TUI",
+    });
+    expect(sendMessageMock).not.toHaveBeenCalled();
+  });
+
+  it("launches JSON session and delivers initial message", async () => {
+    const sessionId = await launchStandaloneDraftSession({
+      projectId: 42,
+      displayMode: "json",
+      baseInput: {
+        projectId: 42,
+        agentProfileId: 101,
+        workspaceMode: "current_branch",
+      },
+      initialMessage: "Run JSON",
+    });
+
+    expect(sessionId).toBe(901);
+    expect(sendMessageMock).toHaveBeenCalledWith({
+      projectId: 42,
+      sessionId: 901,
+      message: "Run JSON",
+    });
+    expect(deleteSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("rolls back orphan JSON session on send failure with deleteWorktree=false for current_branch and ignores cleanup rejection", async () => {
+    sendMessageMock.mockRejectedValueOnce(new Error("send failed"));
+    deleteSessionMock.mockRejectedValueOnce(new Error("cleanup failed"));
+
+    await expect(
+      launchStandaloneDraftSession({
+        projectId: 42,
+        displayMode: "json",
+        baseInput: {
+          projectId: 42,
+          agentProfileId: 101,
+          workspaceMode: "current_branch",
+        },
+        initialMessage: "Fail JSON",
+      }),
+    ).rejects.toThrow("send failed");
+
+    expect(deleteSessionMock).toHaveBeenCalledWith({
+      projectId: 42,
+      sessionId: 901,
+      deleteWorktree: false,
+    });
+  });
+
+  it("rolls back orphan JSON session with deleteWorktree=true for worktree mode", async () => {
+    sendMessageMock.mockRejectedValueOnce(new Error("worktree send failed"));
+
+    await expect(
+      launchStandaloneDraftSession({
+        projectId: 42,
+        displayMode: "json",
+        baseInput: {
+          projectId: 42,
+          agentProfileId: 101,
+          workspaceMode: "worktree",
+          targetBranch: "main",
+        },
+        initialMessage: "Fail worktree JSON",
+      }),
+    ).rejects.toThrow("worktree send failed");
+
+    expect(deleteSessionMock).toHaveBeenCalledWith({
+      projectId: 42,
+      sessionId: 901,
+      deleteWorktree: true,
+    });
+  });
+});

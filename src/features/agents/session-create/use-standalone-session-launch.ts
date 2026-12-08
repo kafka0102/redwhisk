@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import {
+  deriveDefaultModelId,
+  resolveInitialAgentModelSelection,
+  resolveRememberedInitialProfileId,
+} from "../../../shared/agents/agent-launch-preference";
+import {
+  getLastUsedAgentLaunch,
+  type LastUsedAgentLaunchPreference,
+} from "../../../shared/commands/agent-launch-preference-commands";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
-import { deriveDefaultModelId } from "../agent-model-utils";
 import {
   listAgentProfileModels,
   startStandaloneAgentSession,
@@ -18,6 +26,7 @@ import {
 } from "./standalone-session-commands";
 import {
   getStandaloneCreatePreferences,
+  resolveStandaloneInitialWorkspaceMode,
   saveStandaloneCreatePreferences,
 } from "./standalone-session-preferences";
 
@@ -28,34 +37,6 @@ interface UseStandaloneSessionLaunchArgs {
   worktreeSetupCommand?: string;
   onClose: () => void;
   onCreated: (sessionId: number) => void | Promise<void>;
-}
-
-function isMainlineBranch(branch: string): boolean {
-  const normalized = branch.trim();
-  return normalized === "main" || normalized === "master";
-}
-
-function resolveInitialWorkspaceMode(
-  currentBranch: string,
-  remembered?: WorkspaceMode,
-): WorkspaceMode {
-  if (isMainlineBranch(currentBranch)) {
-    return "worktree";
-  }
-  return remembered === "worktree" ? "worktree" : "current_branch";
-}
-
-function resolveInitialProfileId(
-  profiles: readonly LaunchAgentProfile[],
-  rememberedId?: number,
-): number | null {
-  if (
-    rememberedId != null &&
-    profiles.some((profile) => profile.id === rememberedId)
-  ) {
-    return rememberedId;
-  }
-  return profiles[0]?.id ?? null;
 }
 
 export function useStandaloneSessionLaunch({
@@ -93,6 +74,10 @@ export function useStandaloneSessionLaunch({
 
   const modelRequestSeqRef = useRef(0);
   const isSubmittingRef = useRef(false);
+  const selectedModelIdRef = useRef<string | null>(null);
+  const rememberedLaunchRef = useRef<LastUsedAgentLaunchPreference | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!open) {
@@ -103,27 +88,35 @@ export function useStandaloneSessionLaunch({
     const remembered = getStandaloneCreatePreferences(projectId);
 
     async function loadDialogContext() {
+      rememberedLaunchRef.current = null;
+      setSelectedProfileId(null);
       setStatusMessage(null);
       setIsLoadingBranches(true);
       setIsLoadingProfiles(initialProfiles == null);
 
       try {
-        const [resolvedProfiles, branches] = await Promise.all([
-          initialProfiles != null
-            ? Promise.resolve(initialProfiles)
-            : listVisibleEnabledAgentProfiles(projectId),
-          getLaunchProjectGitBranches(projectId),
-        ]);
+        const [resolvedProfiles, branches, globalLaunchPreference] =
+          await Promise.all([
+            initialProfiles != null
+              ? Promise.resolve(initialProfiles)
+              : listVisibleEnabledAgentProfiles(projectId),
+            getLaunchProjectGitBranches(projectId),
+            getLastUsedAgentLaunch().catch(() => null),
+          ]);
         if (cancelled) {
           return;
         }
-        setProfiles(resolvedProfiles);
-        setSelectedProfileId(
-          resolveInitialProfileId(resolvedProfiles, remembered?.agentProfileId),
+        rememberedLaunchRef.current = globalLaunchPreference;
+        const initialProfileId = resolveRememberedInitialProfileId(
+          resolvedProfiles,
+          globalLaunchPreference?.agentProfileId,
+          remembered?.agentProfileId,
         );
+        setProfiles(resolvedProfiles);
+        setSelectedProfileId(initialProfileId);
         setBranchState(branches);
         setWorkspaceMode(
-          resolveInitialWorkspaceMode(
+          resolveStandaloneInitialWorkspaceMode(
             branches.currentBranch,
             remembered?.workspaceMode,
           ),
@@ -155,6 +148,7 @@ export function useStandaloneSessionLaunch({
     modelRequestSeqRef.current = requestSeq;
 
     async function loadInitialModels() {
+      selectedModelIdRef.current = null;
       setModels([]);
       setIsModelReadOnly(false);
       setSelectedModelId(null);
@@ -175,9 +169,17 @@ export function useStandaloneSessionLaunch({
         if (modelRequestSeqRef.current !== requestSeq) {
           return;
         }
+        const selection = resolveInitialAgentModelSelection({
+          agentProfileId: profileId,
+          models: result.models,
+          remembered: rememberedLaunchRef.current,
+        });
+        rememberedLaunchRef.current = null;
+        selectedModelIdRef.current = selection.selectedModelId;
         setModels(result.models);
         setIsModelReadOnly(result.isReadOnly === true);
-        setSelectedModelId(deriveDefaultModelId(result.models));
+        setSelectedModelId(selection.selectedModelId);
+        setIsModelTouched(selection.isRememberedHit);
         setModelError(null);
       } catch (error) {
         if (modelRequestSeqRef.current !== requestSeq) {
@@ -197,7 +199,14 @@ export function useStandaloneSessionLaunch({
     };
   }, [open, projectId, selectedProfileId, t]);
 
+  const handleSelectProfileId = useCallback((nextProfileId: number) => {
+    rememberedLaunchRef.current = null;
+    setSelectedProfileId(nextProfileId);
+  }, []);
+
   const selectModel = useCallback((modelId: string) => {
+    rememberedLaunchRef.current = null;
+    selectedModelIdRef.current = modelId;
     setSelectedModelId(modelId);
     setIsModelTouched(true);
   }, []);
@@ -224,15 +233,18 @@ export function useStandaloneSessionLaunch({
         }
         setModels(result.models);
         setIsModelReadOnly(result.isReadOnly === true);
-        setSelectedModelId((currentSelected) => {
-          if (
-            currentSelected &&
-            result.models.some((model) => model.modelId === currentSelected)
-          ) {
-            return currentSelected;
-          }
-          return deriveDefaultModelId(result.models);
-        });
+        const currentSelected = selectedModelIdRef.current;
+        if (
+          currentSelected &&
+          result.models.some((model) => model.modelId === currentSelected)
+        ) {
+          setSelectedModelId(currentSelected);
+        } else {
+          const fallbackId = deriveDefaultModelId(result.models);
+          selectedModelIdRef.current = fallbackId;
+          setSelectedModelId(fallbackId);
+          setIsModelTouched(false);
+        }
         setModelError(null);
       } catch (error) {
         if (modelRequestSeqRef.current !== requestSeq) {
@@ -311,7 +323,7 @@ export function useStandaloneSessionLaunch({
     profiles,
     isLoadingProfiles,
     selectedProfileId,
-    setSelectedProfileId,
+    setSelectedProfileId: handleSelectProfileId,
     branchState,
     isLoadingBranches,
     workspaceMode,
