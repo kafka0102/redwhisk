@@ -7,7 +7,7 @@ function readStyleFile(relativePath: string): string {
 }
 
 describe("single-window CSS layout contracts", () => {
-  it("keeps sidebar width unified at 230px and preserves macOS traffic-light safe areas", () => {
+  it("keeps outer sidebar width at 230px, workspace inner sidebar at 250px, and preserves macOS traffic-light safe areas", () => {
     const swCss = readStyleFile(
       "src/app/single-window/single-window-workbench.css",
     );
@@ -95,7 +95,7 @@ describe("single-window CSS layout contracts", () => {
       /\.sw-session-row-top|\.sw-session-row-output|\.sw-session-latest-output|\.sw-proj-chip|\.sw-session-running-spinner|@keyframes\s+sw-spin/,
     );
     expect(codeCss).toMatch(
-      /\.code-workspace\s*\{[^}]*var\(--code-sidebar-width,\s*230px\)/s,
+      /\.code-workspace\s*\{[^}]*var\(--code-sidebar-width,\s*250px\)/s,
     );
   });
 

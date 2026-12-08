@@ -185,7 +185,7 @@ describe("ChangesActivity", () => {
     );
   });
 
-  it("defaults sidebar width to 230 when cache is empty and keeps explicit cached width", () => {
+  it("defaults sidebar width to 250 when cache is empty and keeps explicit cached width", () => {
     const { unmount } = render(
       <I18nProvider initialLocale="en">
         <ChangesActivity projectId={1} roots={[projectRoot]} />
@@ -194,9 +194,9 @@ describe("ChangesActivity", () => {
 
     expect(screen.getByRole("separator")).toHaveAttribute(
       "aria-valuenow",
-      "230",
+      "250",
     );
-    expect(changesWorkspaceCache.get(1)?.sidebarWidth).toBe(230);
+    expect(changesWorkspaceCache.get(1)?.sidebarWidth).toBe(250);
     unmount();
 
     resetChangesWorkspaceCacheForTests();

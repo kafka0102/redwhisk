@@ -1135,15 +1135,15 @@ document.getElementById("out").textContent = JSON.stringify({
 
 describe("single-window browser layout geometry", () => {
   it(
-    "keeps 230px sidebars, traffic-light safe areas, and card truncation overflow-free",
+    "keeps 230px outer sidebars, 250px code/changes sidebars, traffic-light safe areas, and card truncation overflow-free",
     () => {
       const measured = measureSingleWindowLayout();
 
       expect(measured.expanded.sidebarWidth).toBe(230);
-      expect(measured.expanded.innerSidebarWidth).toBe(230);
+      expect(measured.expanded.innerSidebarWidth).toBe(250);
       expect(measured.expanded.workspacePillWidth).toBe(230);
       expect(measured.expanded.workspacePillWidth).toBe(
-        measured.expanded.innerSidebarWidth,
+        measured.expanded.sidebarWidth,
       );
       expect(measured.expanded.workspacePillScrollWidth).toBeLessThanOrEqual(
         measured.expanded.workspacePillClientWidth,

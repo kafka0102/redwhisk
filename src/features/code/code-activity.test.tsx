@@ -3210,7 +3210,7 @@ describe("CodeActivity", () => {
     expect(readEditorReadingPosition(readingKey)).toBeNull();
   });
 
-  it("defaults sidebar width to 230 when cache is empty", () => {
+  it("defaults sidebar width to 250 when cache is empty", () => {
     const roots = [
       { branch: "main", path: "/tmp/redwhisk", isProjectRoot: true },
     ];
@@ -3222,8 +3222,8 @@ describe("CodeActivity", () => {
 
     expect(screen.getByRole("separator")).toHaveAttribute(
       "aria-valuenow",
-      "230",
+      "250",
     );
-    expect(codeWorkspaceCache.get(1)?.sidebarWidth).toBe(230);
+    expect(codeWorkspaceCache.get(1)?.sidebarWidth).toBe(250);
   });
 });
