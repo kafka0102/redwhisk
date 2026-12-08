@@ -53,6 +53,10 @@ fn build_git_command(repo_path: &Path, args: &[&str]) -> Command {
     let mut command = Command::new("git");
     command.args(args).current_dir(repo_path);
     apply_interactive_path(&mut command);
+    #[cfg(test)]
+    if let Some(value) = test_git_merge_autoedit() {
+        command.env("GIT_MERGE_AUTOEDIT", value);
+    }
     command
 }
 
@@ -118,6 +122,40 @@ pub(crate) fn with_interactive_path<T>(path: Option<OsString>, f: impl FnOnce() 
 }
 
 #[cfg(test)]
+thread_local! {
+    static TEST_GIT_MERGE_AUTOEDIT: std::cell::RefCell<Option<String>> =
+        std::cell::RefCell::new(None);
+}
+
+#[cfg(test)]
+fn test_git_merge_autoedit() -> Option<String> {
+    TEST_GIT_MERGE_AUTOEDIT.with(|slot| slot.borrow().clone())
+}
+
+#[cfg(test)]
+struct GitMergeAutoeditGuard {
+    previous: Option<String>,
+}
+
+#[cfg(test)]
+impl Drop for GitMergeAutoeditGuard {
+    fn drop(&mut self) {
+        TEST_GIT_MERGE_AUTOEDIT.with(|slot| {
+            *slot.borrow_mut() = self.previous.take();
+        });
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn with_git_merge_autoedit<T>(value: &str, f: impl FnOnce() -> T) -> T {
+    let _guard = TEST_GIT_MERGE_AUTOEDIT.with(|slot| {
+        let previous = slot.replace(Some(value.to_string()));
+        GitMergeAutoeditGuard { previous }
+    });
+    f()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
@@ -168,6 +206,30 @@ mod tests {
             other => panic!("expected Failed, got {other:?}"),
         }
         assert!(!env.sentinel.exists(), "probe must not run");
+    }
+
+    #[test]
+    fn build_git_command_injects_and_restores_git_merge_autoedit_in_tests() {
+        let env = HookTestEnv::new();
+        assert_eq!(test_git_merge_autoedit(), None);
+
+        with_git_merge_autoedit("yes", || {
+            let cmd = build_git_command(&env.repo, &["status"]);
+            let injected = cmd
+                .get_envs()
+                .find(|(key, _)| *key == "GIT_MERGE_AUTOEDIT")
+                .and_then(|(_, val)| val);
+            assert_eq!(injected, Some(std::ffi::OsStr::new("yes")));
+        });
+
+        assert_eq!(test_git_merge_autoedit(), None);
+        let cmd_after = build_git_command(&env.repo, &["status"]);
+        assert!(
+            !cmd_after
+                .get_envs()
+                .any(|(key, _)| key == "GIT_MERGE_AUTOEDIT"),
+            "GIT_MERGE_AUTOEDIT override must not leak outside guard"
+        );
     }
 
     struct HookTestEnv {

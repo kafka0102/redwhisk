@@ -1,9 +1,13 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::command::{self, GitCommandError};
+use super::operation_state::{detect_operation_state, GitOperationState};
 
 /// 有 upstream 且相对远端分叉/无法快进时，`push` 返回的稳定 reason 文案（service 映射用）。
 pub const PUSH_REQUIRES_MANUAL_SYNC: &str = "pushRequiresManualSync";
+
+/// 拉取产生合并或变基冲突并已自动中止、工作区保持干净时返回的稳定 reason。
+pub const PULL_ABORTED_DUE_TO_CONFLICT: &str = "pullAbortedDueToConflict";
 
 /// 在指定仓库路径拉取主上游。
 ///
@@ -17,9 +21,13 @@ pub fn pull(repo_path: impl AsRef<Path>) -> Result<(), GitCommandError> {
     match resolve_primary_upstream(repo_path)? {
         Some(upstream) => {
             fetch_primary_upstream(repo_path, &upstream)?;
-            integrate_primary_upstream(repo_path, &upstream)
+            run_pull_with_conflict_abort(repo_path, || {
+                integrate_primary_upstream(repo_path, &upstream)
+            })
         }
-        None => command::run_git(repo_path, &["pull"]).map(|_| ()),
+        None => run_pull_with_conflict_abort(repo_path, || {
+            command::run_git(repo_path, &["pull"]).map(|_| ())
+        }),
     }
 }
 
@@ -109,7 +117,66 @@ fn integrate_primary_upstream(
     if rebase_configured(repo_path)? {
         command::run_git(repo_path, &["rebase", &onto]).map(|_| ())
     } else {
-        command::run_git(repo_path, &["merge", &onto]).map(|_| ())
+        command::run_git(repo_path, &["merge", "--no-edit", &onto]).map(|_| ())
+    }
+}
+
+fn resolve_git_dir(repo_path: &Path) -> Result<PathBuf, GitCommandError> {
+    let git_dir = command::run_git(repo_path, &["rev-parse", "--git-dir"])?;
+    let git_dir_path = Path::new(&git_dir);
+    if git_dir_path.is_absolute() {
+        Ok(git_dir_path.to_path_buf())
+    } else {
+        Ok(repo_path.join(git_dir_path))
+    }
+}
+
+fn detect_pull_conflict_state(
+    repo_path: &Path,
+) -> Result<Option<GitOperationState>, GitCommandError> {
+    let git_dir = resolve_git_dir(repo_path)?;
+    Ok(match detect_operation_state(git_dir) {
+        state @ (GitOperationState::MergeInProgress | GitOperationState::RebaseInProgress) => {
+            Some(state)
+        }
+        _ => None,
+    })
+}
+
+fn abort_pull_conflict_state(
+    repo_path: &Path,
+    state: GitOperationState,
+) -> Result<(), GitCommandError> {
+    match state {
+        GitOperationState::MergeInProgress => {
+            command::run_git(repo_path, &["merge", "--abort"]).map(|_| ())
+        }
+        GitOperationState::RebaseInProgress => {
+            command::run_git(repo_path, &["rebase", "--abort"]).map(|_| ())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn run_pull_with_conflict_abort(
+    repo_path: &Path,
+    run: impl FnOnce() -> Result<(), GitCommandError>,
+) -> Result<(), GitCommandError> {
+    let state_before = detect_pull_conflict_state(repo_path)?;
+    match run() {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            if state_before.is_none() {
+                if let Some(conflict_state) = detect_pull_conflict_state(repo_path)? {
+                    abort_pull_conflict_state(repo_path, conflict_state)?;
+                    return Err(GitCommandError::Failed {
+                        command: "git pull".to_string(),
+                        message: PULL_ABORTED_DUE_TO_CONFLICT.to_string(),
+                    });
+                }
+            }
+            Err(error)
+        }
     }
 }
 
@@ -227,5 +294,8 @@ fn resolve_primary_upstream(repo_path: &Path) -> Result<Option<PrimaryUpstream>,
     }))
 }
 
+#[cfg(test)]
+#[path = "conflict_tests.rs"]
+mod conflict_tests;
 #[cfg(test)]
 mod tests;

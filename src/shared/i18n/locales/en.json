@@ -1382,6 +1382,7 @@
       "profileNotFound": "The Agent Profile linked to this Agent Session does not exist.",
       "profileNotInProject": "The project-level Agent Profile does not belong to the current Project.",
       "projectPathInvalid": "Project path is invalid.",
+      "pullAbortedDueToConflict": "Pull had conflicts and was aborted. The worktree is clean.",
       "pushRequiresManualSync": "Push requires manual sync: the branch has diverged from its upstream or cannot fast-forward.",
       "remoteOpsRequireProjectRoot": "Pull and push are only allowed on the project main checkout.",
       "repoPathInaccessible": "Repository path is inaccessible.",
