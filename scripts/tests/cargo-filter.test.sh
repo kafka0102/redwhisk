@@ -23,6 +23,11 @@ case "${CARGO_RESULT:-match}" in
   one)
     printf 'module::target: test\n'
     ;;
+  many)
+    for idx in $(seq 1 21); do
+      printf 'module::case_%s: test\n' "${idx}"
+    done
+    ;;
   *)
     printf 'unknown CARGO_RESULT\n' >&2
     exit 2
@@ -159,5 +164,76 @@ REDWHISK_CARGO_TEST_THREADS=8 \
   bash "${runner}" --lib-all >/dev/null
 [[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=8" ]] ||
   fail "REDWHISK_CARGO_TEST_THREADS 未生效: $(cat "${calls_file}")"
+
+echo "==> --lib 命中 21 项（>20）且未传 --test-threads 时自动追加 --test-threads=2 并支持环境变量覆盖"
+: >"${calls_file}"
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=many \
+  bash "${runner}" --lib module::many >/dev/null
+[[ "$(wc -l <"${calls_file}" | tr -d '[:space:]')" == "2" ]] ||
+  fail "多用例聚焦应执行 list 与 test 两次: $(cat "${calls_file}")"
+[[ "$(tail -n 1 "${calls_file}")" == "test --lib module::many -- --test-threads=2" ]] ||
+  fail "多用例聚焦未默认限制 --test-threads=2: $(cat "${calls_file}")"
+
+: >"${calls_file}"
+REDWHISK_CARGO_TEST_THREADS=4 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=many \
+  bash "${runner}" --lib module::many >/dev/null
+[[ "$(tail -n 1 "${calls_file}")" == "test --lib module::many -- --test-threads=4" ]] ||
+  fail "多用例聚焦未响应 REDWHISK_CARGO_TEST_THREADS=4: $(cat "${calls_file}")"
+
+echo "==> --lib 命中 21 项且已传 -- --nocapture 时合并为单 --"
+: >"${calls_file}"
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=many \
+  bash "${runner}" --lib module::many -- --nocapture >/dev/null
+[[ "$(head -n 1 "${calls_file}")" == "test --lib module::many -- --list" ]] ||
+  fail "--list 不应带出 --nocapture: $(cat "${calls_file}")"
+[[ "$(tail -n 1 "${calls_file}")" == "test --lib module::many -- --nocapture --test-threads=2" ]] ||
+  fail "已有 -- 时合并参数错误: $(cat "${calls_file}")"
+
+echo "==> --lib 透传 cargo 与显式 --test-threads=4，--list 保留 cargo 参数但不含 --test-threads"
+: >"${calls_file}"
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=many \
+  bash "${runner}" --lib module::many --offline -- --test-threads=4 >/dev/null
+[[ "$(head -n 1 "${calls_file}")" == "test --lib module::many --offline -- --list" ]] ||
+  fail "--list 应保留 --offline 且不含 --test-threads: $(cat "${calls_file}")"
+[[ "$(tail -n 1 "${calls_file}")" == "test --lib module::many --offline -- --test-threads=4" ]] ||
+  fail "显式 --test-threads=4 不应被覆盖或重复: $(cat "${calls_file}")"
+
+echo "==> --test 支持透传 --test-threads（含带过滤与省略过滤）"
+: >"${calls_file}"
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --test dto_parity_export parity_case -- --test-threads=1 >/dev/null
+[[ "$(head -n 1 "${calls_file}")" == "test --test dto_parity_export parity_case -- --list" ]] ||
+  fail "--test 带过滤的 --list 调用错误: $(cat "${calls_file}")"
+[[ "$(tail -n 1 "${calls_file}")" == "test --test dto_parity_export parity_case -- --test-threads=1" ]] ||
+  fail "--test 带过滤未透传 --test-threads=1: $(cat "${calls_file}")"
+
+: >"${calls_file}"
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --test dto_parity_export -- --test-threads=1 >/dev/null
+[[ "$(head -n 1 "${calls_file}")" == "test --test dto_parity_export -- --list" ]] ||
+  fail "--test 省略过滤的 --list 调用错误: $(cat "${calls_file}")"
+[[ "$(tail -n 1 "${calls_file}")" == "test --test dto_parity_export -- --test-threads=1" ]] ||
+  fail "--test 省略过滤未透传 --test-threads=1: $(cat "${calls_file}")"
+
+echo "==> --lib 缺 filter 或含多余裸位置参数时失败"
+if output="$(bash "${runner}" --lib -- --test-threads=2 2>&1)"; then
+  fail "--lib 缺 filter 时应失败：${output}"
+fi
+if output="$(bash "${runner}" --lib foo bar 2>&1)"; then
+  fail "--lib 含多余裸位置参数时应失败：${output}"
+fi
 
 echo "PASS: Rust 测试包装器（聚焦与全量）全部通过"

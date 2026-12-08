@@ -79,20 +79,19 @@ service 通过统一入口开 `Transaction`，把 `&Transaction` 传给 reposito
 
 ## 前端文件复杂度与组件化
 
-前端实现必须控制单文件复杂度，避免单文件承载过多职责。
+前端实现必须控制单文件复杂度，避免单个文件承载过多职责。本节是 [前端大型组件拆分规则](./frontend-large-component-splitting-rules.md) 的原则入口，行数阈值（常规 `500` / 编排容器 `800` / 硬上限 `1000`）与棘轮门禁细节以专项文档为准。
 
 必须遵守：
 
-- 单个 TypeScript / TSX / JavaScript / JSX 源码文件原则上不得超过 1000 行。
-- 新增或修改功能时，如果目标文件接近或超过 1000 行，必须优先拆分为职责清晰的子组件、hooks、工具函数、类型定义或 feature 内部模块，而不是继续追加功能。
-- 页面级组件只负责页面编排、数据流衔接和少量状态协调；可复用 UI、业务片段、表单区块、列表项、Dialog、Inspector、Toolbar 等应提取为独立组件。
-- 重复出现的交互、展示结构或状态处理逻辑，应优先抽象为可复用组件或 hook，但不得为未出现的未来需求提前设计过度抽象。
-- 拆分组件时必须保持既有目录边界：feature 私有组件留在对应 `src/features/**` 内，跨 feature 复用的基础 UI 才放入 `src/components/ui/` 或明确的 shared 模块。
+- 新增或修改前端功能时，若目标文件接近或超过专项规则阈值，须优先按职责抽离为子组件、hook、领域模块或轻量类型定义，而非继续追加功能。
+- 页面级容器（`*-activity.tsx`、`app.tsx`）只负责编排、数据流衔接与少量状态协调；可复用 UI、业务片段、表单区块、列表项、Dialog、Inspector、Toolbar 等提取为独立组件。
+- 拆分组件时保持既有目录边界：feature 私有组件留在对应 `src/features/**` 内，跨 feature 真实复用才放入 `src/components/ui/` 或 `src/shared/`。
+- 每次改动前端源码后通过 `bash scripts/check-frontend-gates.sh` 执行门禁（底层调用 `scripts/check-frontend-file-size.sh` 与 `scripts/frontend-file-size-allowlist.txt`）；已登记白名单只允许缩小，**不得把新建文件放入白名单**。
 
 例外要求：
 
-- 如确有特殊原因需要让单文件超过 1000 行，Agent 必须在最终回复或提交说明中明确说明原因、风险，以及后续拆分建议。
-- 不得为了满足行数限制进行无语义的机械拆分；拆分后的模块必须有清晰职责，并能降低页面、状态或渲染逻辑的理解成本。
+- 不得为满足行数限制做无语义的机械拆分；拆分后的模块必须有清晰职责，并降低状态或渲染逻辑的理解成本。
+- 如确有特殊原因需突破阈值，必须在最终回复或提交说明中明确说明原因、风险，以及后续拆分建议。
 
 ## 后端 Rust 文件复杂度
 
@@ -139,7 +138,7 @@ SQLite 是核心业务状态的事实来源，React 不直接读写 SQLite。
 - Agent Session：`running`、`closed`、`crashed`、`stopped`。
 - Attention：`none`、`requested`。
 - Agent Profile scope：`project`、`global`。
-- Agent type：`codex`、`claude`。
+- Agent type：以 `src-tauri/src/types/agent_profile.rs` 的 `AgentType` 枚举为准（含 `codex`、`claude`、`opencode`、`grok`、`deepseek`、`antigravity`）。
 - Issue Completion Phase：`detecting_workspace`、`prompting_dirty_decision`、`auto_committing`、`confirming_continue_after_commit`、`reconciling_worktree`、`confirming_worktree_cleanup`、`completed`、`cancelled`、`blocked`。
 
 `review` 是 Issue 状态，不是 Agent Session 状态，也不是 Agents list 分组。`stopped` 表示应用重启后无法恢复原运行中会话；`crashed` 表示 provider/PTY 进程异常退出。完成流程不再使用 `Completion Policy`，详见 [Worktree 与 Git 生命周期](./worktree-git-lifecycle.md)。
@@ -205,11 +204,10 @@ Tauri event 只表示事实发生或终端输出，不发起业务写入。事�
 
 ## Issue 与 Agent Session 流程规则
 
-新建约束（[ADR-0024](../adr/0024-agent-session-must-link-issue.md)、术语见 `CONTEXT.md`「Agent Session」「历史独立 Session」）：
+新建与生命周期规则（[ADR-0064](../adr/0064-standalone-session-creation-and-auto-title.md) 取代 [ADR-0024](../adr/0024-agent-session-must-link-issue.md) 中禁止无 Issue 新建的限制；术语见 `CONTEXT.md`「独立 Agent Session」）：
 
-- **新建** Agent Session 必须从 Issue 启动并绑定该 Issue（command：`start_agent_session`）。
-- **禁止**无 Issue 新建：不得提供 Agents 列表加号或等价 UI，不得恢复 `start_structured_agent_session` / structured standalone 新建 command 或旁路 service 入口。
-- **历史独立 Session**（存量 `issue_id` 为空）：允许列表查看、打开、消息/TUI 交互、resume、删除与改标题；不可再新建。本轮不做 schema 强制 `issue_id NOT NULL`，也不 bulk 清理存量。
+- **双路径新建**：支持从 `backlog` Issue 启动关联会话（`start_agent_session`），也支持通过 `start_standalone_agent_session` 创建不关联 Issue 的独立 Agent Session。
+- **独立 Session 能力**：独立 Session（含历史 `issue_id IS NULL` 记录）共用列表查看、消息/TUI 交互、resume、`switch_agent_session_display_mode`、标题自动捕获与用户手动锁定、独立完成归档（`complete_standalone_agent_session`）与删除路径。
 
 启动 Issue 关联 Agent Session：
 
@@ -255,10 +253,10 @@ RedWhisk 是本地桌面开发工具，不是 SaaS 管理后台或营销页面�
 必须遵守：
 
 - Project Home 是首屏；未选择 Project 前不显示 Activity Bar。
-- Project 工作台 Activity Bar 只包含 `Issues`、`Agents`、`Settings`。
+- Project 工作台 Activity Bar 路由以 `src/app/` 与 [项目代码地图](./project-map.md) 为准。
 - Project Switcher 属于窗口顶部 chrome，不属于内容 Header。
 - Activity Bar 主分组里的 `Settings` 是 Project Settings；Global Settings 是左侧菜单底部的仅图标 shell action，不属于 Project Activity 列表。
-- Agents Activity 使用左右两栏：左侧 Session list（**无**新建会话加号；新建只能从 Issues 启动），右侧按 **Session 展示形式快照** 选择主区——`json` 为结构化 Agent Session View（消息流 + 底部固定 composer）；`tui` 为 Agent TUI 会话视图（交互式 xterm，输入直达 PTY）。
+- Agents Activity 使用左右两栏：左侧 Session list（支持独立 Session 新建入口），右侧按 **Session 展示形式快照** 选择主区——`json` 为结构化 Agent Session View（消息流 + 底部固定 composer）；`tui` 为 Agent TUI 会话视图（交互式 xterm，输入直达 PTY）。
 - composer 的模型 / Think / modes 等 UI 能力位以 `list_agent_models.capabilities`（`descriptor.ui_capabilities()` 投影）为唯一来源；前端不得维护按 agentType 的静态能力双表。
 - Settings 页面外层布局遵守 [Settings 页面布局规范](./settings-page-layout.md)。
 - 基础视觉使用 `src/shared/styles/tokens.css` 的 token；不要局部重新发明字体、圆角、焦点和色板体系。
@@ -365,7 +363,7 @@ Git 命令 adapter（`src-tauri/src/git/command.rs`）必须把同一套 login+i
 2. **探测必须单飞、预算必须给足、失败要重试**。应用启动 / 打开项目会同时恢复多个项目终端，若每个 spawn 各自拉起一个交互式 shell，实测单次 `.zshrc`（nvm / compinit / pyenv / rbenv）加载会从数秒涨到 40s 以上并集体超时；探测要串行（`INTERACTIVE_PROBE_LOCK`），整体预算按重载机器实测给足（`INTERACTIVE_PATH_TIMEOUT`，多次尝试共享），并在快速失败时重试（`INTERACTIVE_PROBE_ATTEMPTS`）。收紧这个预算等于把「重载」直接变成「找不到 node」。
 3. **禁止在 spawn 时静默降级**。缺 nvm 目录的 `PATH` 一旦注入子进程，用户看到的报错（`env: node: No such file or directory`、`codex app-server 二进制未找到`）与真实根因无关，排查成本极高。降级只能作为「本次 spawn 仍要跑」的显式回退，并且必须保持可被后续重试纠正。
 
-回归：`src-tauri/src/agent/command_detector.rs::tests` 的 `resolve_interactive_shell_path_retries_transient_probe_failure`、`interactive_path_fallback_is_not_cacheable`、`interactive_path_resolution_marks_pty_result_cacheable`。测试若修改 `HOME` / `ZDOTDIR` / `PATH` 等进程 env，必须用 `pin_test_interactive_shell_path` 固定当前线程的解析结果（进程级缓存是跨测试共享的），并按 `pty_session_manager` 的 `spawn_env_test_lock` 串行执行，避免测试互相污染。
+回归：`src-tauri/src/agent/command_detector.rs::tests` 的 `resolve_interactive_shell_path_retries_transient_probe_failure`、`interactive_path_fallback_is_not_cacheable`、`interactive_path_resolution_marks_pty_result_cacheable`。测试若修改 `HOME` / `ZDOTDIR` / `PATH` 等进程 env，必须用 `pin_test_interactive_shell_path` 固定当前线程的解析结果（进程级缓存是跨测试共享的），并获取 `src-tauri/src/agent/test_support.rs` 的 `crate::agent::test_support::pty_test_lock()` 串行执行，避免测试互相污染。
 
 ## 文案与国际化
 
@@ -444,7 +442,7 @@ bash scripts/check-rust-gates.sh
 随后它再执行 `cargo test --offline --lib --no-run`，编译库内 `#[cfg(test)]` 模块且不运行用例。这一步补正式构建检查看不到的测试代码；它仍然不能代替前面的 `--lib --bins`。
 最后执行 `cargo check --offline --all-targets`，编译 `src-tauri/tests/**` 等全部测试目标且不运行用例。该调用与 PR CI 先跑的在线 Cargo check 同口径；前面的 `--lib --bins` 仍负责发现正式构建中的 unused import。
 
-同一入口还会检查本次 diff：新增字符串含中文即失败（注释除外），错误用英文 code，展示文案放前端 locales。新增 `#[tauri::command]` 必须有带 `expect_err` 的失败测试。新增 `app.emit` / `app_handle.emit` 必须位于 `emit_*` 函数中，存量直接 `emit` 不追溯。新增 command reason 的 `with_reason("...")`、`("reason", "...")`、`=> "reason"`，以及把参数转发给 `with_reason` 的本地 helper 调用字面量，必须出现在 `docs/architecture-design/tauri-contract.md`，存量 reason 不追溯。直接 `with_reason("...")`、`coded_error("...")` 和本地 reason helper 调用必须在 `errors.<CommandErrorCode>.<reason>` 的 zh/en 都有键；`features/issue/completion` 里作为失败原因返回的裸 reason 必须在 `errors.ISSUE_VALIDATION_FAILED`。命令返回字段必须和 Tauri 契约同一段落一致。
+同一入口还会检查本次 diff：`scripts/check-rust-user-strings.sh` 会拦截 `src-tauri/src` 下**所有**新增非注释中文字符串（含错误消息、拼给 Agent/TUI 的提示词标记及测试字面量），发现即失败；存量 provider 中的 `[附件]` 等字面量属门禁落地前遗留，新增代码禁止照抄，统一使用英文（如 `[Attachment]`），错误用英文 code 且面向用户展示文案放前端 locales。新增 `#[tauri::command]` 必须有带 `expect_err` 的失败测试。新增 `app.emit` / `app_handle.emit` 必须位于 `emit_*` 函数中，存量直接 `emit` 不追溯。新增 command reason 的 `with_reason("...")`、`("reason", "...")`、`=> "reason"`，以及把参数转发给 `with_reason` 的本地 helper 调用字面量，必须出现在 `docs/architecture-design/tauri-contract.md`，存量 reason 不追溯。直接 `with_reason("...")`、`coded_error("...")` 和本地 reason helper 调用必须在 `errors.<CommandErrorCode>.<reason>` 的 zh/en 都有键；`features/issue/completion` 里作为失败原因返回的裸 reason 必须在 `errors.ISSUE_VALIDATION_FAILED`。命令返回字段必须和 Tauri 契约同一段落一致。
 
 检查实际代码，不能只看测试能否编过：
 

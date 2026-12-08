@@ -32,6 +32,7 @@
   - **静态资源与同值 i18n 键锁定**：锁定静态资源绑定（如 `<img>` `src`）时断言具体文件名（`expect(img).toHaveAttribute("src", expect.stringContaining("<filename>"))`），不用 `toBeTruthy()`；锁定单值或中英同值 i18n 键（如 `globalSettings.productName`）时，在 `try/finally` 内用 `i18n.addResource(...)` 临时覆写该键并断言渲染随覆写变化，确保源码退回硬编码即红；
   - **多级排序比较器**：每一级排序键的测试夹具必须让下一级键刻意反向（如次级比较 `created_at` 更大者故意取更大的 `project_id`），确保删掉当前级键后排序必然翻转。
   - **多级优先级匹配 / 回退链**（前后端通用）：每一级匹配夹具须让低优先级候选指向**不同结果**（构造同名/同键碰撞），且上级未命中或出错后的回落测试须携带本应走上级的入参（验证不会提前 `return`），确保删掉任一级或对调相邻两级即红。
+- **同帧 `ref` 闭包与自动记忆态分离**：使用 `ref` 防止同帧旧闭包覆盖状态的回调，须补充 `renderHook` 在单个 `act` 帧内连续调用的隔离测试（多步 UI 点击之间 React 会提前提交 state，无法锁定同帧旧闭包）；自动记忆/回填产生的初始值须与用户手选 `touched` 状态分离，并配对覆盖列表刷新后「仍存在保持 / 已移除回退」双分支。
 - 新共享 seam 至少有一个测试使用下游调用方的真实输入形状（例如代码 Activity 的 `workspacePath`、Session 的 `sessionId`），不能只测先接入的一边。
 - 定时轮询或异步 hook 要覆盖“请求在途时隐藏、失焦、切 Tab 或卸载”：失活后恢复必须重新检测并交付正文，不能只推进签名或缓存；含状态迁移或错误恢复的刷新还须覆盖“未加载默认态向已加载态迁移”与“错误恢复后的下一稳态周期不重复拉取”（删掉对应分支即红）。
 - 每个新状态或分支至少覆盖合法迁移、非法迁移和持久化回读。
@@ -54,7 +55,7 @@ Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/
 
 ## 完成前
 
-按 [AGENTS.md](../../AGENTS.md) 的门禁执行。依赖变更或切换含依赖 diff 的提交后先 `pnpm install`。运行 `pnpm format`、lint、typecheck、test、（按需）build 后都要复查 `git status --short`；文档改动至少核对内部相对链接、索引和引用。测试命令可能改写快照或生成文件时，同样复查工作区。注意：`vi.mock` 通过不代表真实依赖已安装，`typecheck`/`build` 仍会检查模块解析。Rust 改动还要通过 `scripts/check-rust-gates.sh`，不能只跑 `cargo test`。实现与调试期同仓 `cargo` 命令串行执行以避免 target 目录锁争用；前端改动先跑 `pnpm typecheck` 与聚焦单测（含新增单个 `*.browser.test.tsx`）或 `bash scripts/check-frontend-gates.sh --static-only`，全部通过后再运行完整 `bash scripts/check-frontend-gates.sh` 一次收口。
+按 [AGENTS.md](../../AGENTS.md) 的门禁执行。依赖变更或切换含依赖 diff 的提交后先 `pnpm install`。运行 `pnpm format`、lint、typecheck、test、（按需）build 后都要复查 `git status --short`；文档改动至少核对内部相对链接、索引和引用。测试命令可能改写快照或生成文件时，同样复查工作区。注意：`vi.mock` 通过不代表真实依赖已安装，`typecheck`/`build` 仍会检查模块解析。Rust 改动还要通过 `scripts/check-rust-gates.sh`，不能只跑 `cargo test`。实现与调试期同仓 `cargo` 命令必须串行执行（避免 target 目录锁争用），且不将 Rust PTY/模块测试与 `bash scripts/check-frontend-gates.sh`（全量 Vitest）并发跑在同一台机器上争抢 CPU，防止 PTY 稳定性窗口假红；前端改动先跑 `pnpm typecheck` 与聚焦单测（含新增单个 `*.browser.test.tsx`）或 `bash scripts/check-frontend-gates.sh --static-only`，全部通过后再运行完整 `bash scripts/check-frontend-gates.sh` 一次收口。
 
 ## 基线复现：区分「既有失败」与「本次引入」
 
@@ -64,7 +65,7 @@ Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/
 base=<基线提交 sha，如本次改动开始前的 HEAD>
 tmp="$(mktemp -d)"
 git worktree add --detach "$tmp/base" "$base"
-ln -s "$PWD/node_modules" "$tmp/base/node_modules"   # 复用当前依赖，不重新安装
+ln -s "$PWD/node_modules" "$tmp/base/node_modules"   # 前端 vitest 与 Rust cargo test（tauri-build 编译期校验 ../node_modules）均必需
 cd "$tmp/base" && CI=true pnpm vitest run --reporter=dot --bail=1 <失败的文件> -t "<用例名>"
 
 cd - && git worktree remove --force "$tmp/base" && rmdir "$tmp"   # 清理用 worktree remove，不要 rm -rf
@@ -74,16 +75,17 @@ cd - && git worktree remove --force "$tmp/base" && rmdir "$tmp"   # 清理用 wo
 
 注意：过滤运行可能受单文件懒加载或并行调度时序影响；门禁口径是**默认全量单测** `pnpm test`（真实浏览器测量另跑 `pnpm test:browser`），过滤运行只用于定位，不作为通过依据。遇到异步界面状态导致的偶发竞态时，应直接补齐 `await findBy*` / `waitFor` 根治而非绕过。
 
-Rust 定向测试必须使用包装器：
+Rust 定向与受控并发测试必须使用包装器：
 
 ```bash
-bash scripts/run-cargo-filter.sh --lib <filter>
-bash scripts/run-cargo-filter.sh --test <test-target> [filter]
+bash scripts/run-cargo-filter.sh --lib <filter> [cargo-args...] [-- <test-args...>]
+bash scripts/run-cargo-filter.sh --lib-all [cargo-args...]
+bash scripts/run-cargo-filter.sh --test <test-target> [filter] [cargo-args...] [-- <test-args...>]
 ```
 
-包装器先用 `--list` 确认至少命中一个测试，再执行真实测试；过滤零命中必须失败。直接使用 `cargo test <filter>` 只适合全量或你已独立确认命中时。
+包装器会剥离宿主 `REDWHISK_*` 环境变量，并在聚焦模式下先用 `--list` 确认至少命中一个测试后再执行真实测试（过滤零命中直接失败）。直接使用 `cargo test <filter>` 只适合全量或你已独立确认命中时。
 
-多 worktree 并行或高负载下，`bash scripts/run-cargo-filter.sh --lib-all` 已默认附加 `--test-threads=2` 限制并发（支持通过 `REDWHISK_CARGO_TEST_THREADS` 或显式 `--test-threads` 覆盖），以规避 `agent::*` PTY / 子进程偶发超时；复核仍失败时再按「基线复现」定责。
+多 worktree 并行或高负载下，`--lib-all` 以及聚焦命中用例数超过 `${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}` 且未显式传 `--test-threads` 时，包装器会自动附加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 限制并发，以规避 `agent::*` PTY / 子进程偶发超时；复核仍失败时再按「基线复现」定责。
 
 有效红测必须进入目标行为并因预期缺陷失败。测试过滤零命中、无关 import/编译错误、模块路径写错或 fixture 路径错误都不是红；这些状态不能作为 TDD 的红测证据。
 

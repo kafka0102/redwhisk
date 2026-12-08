@@ -230,9 +230,29 @@ collect_changed_rust_files() {
 # 若 HEAD 提交本身触及了受管源码，显式说明这次运行等于没检查，避免把空转当成门禁通过。
 warn_gate_noop() {
   echo "  (无待检查的 Rust 文件改动)"
-  # 仅默认模式（未指定 --from）下判断是否空转：HEAD 提交自身触及受管源码、
+  if [[ -n "$FROM_REF" ]]; then
+    local from_sha head_sha rel dirty_counted=0
+    from_sha="$(git -C "$REPO_ROOT" rev-parse --verify -q "${FROM_REF}^{commit}" 2>/dev/null || true)"
+    head_sha="$(git -C "$REPO_ROOT" rev-parse --verify -q HEAD 2>/dev/null || true)"
+    [[ -n "$from_sha" && "$from_sha" == "$head_sha" ]] || return 0
+    while IFS= read -r rel; do
+      [[ "$rel" == *.rs ]] || continue
+      dirty_counted=$((dirty_counted + 1))
+    done < <(
+      {
+        git -C "$REPO_ROOT" diff --name-only HEAD -- src-tauri/src 2>/dev/null || true
+        git -C "$REPO_ROOT" ls-files --others --exclude-standard -- src-tauri/src 2>/dev/null || true
+      } | sort -u
+    )
+    (( dirty_counted > 0 )) || return 0
+    echo
+    printf '  [告警] --from %s 与当前 HEAD 为同一提交，但工作区存在 %s 个未提交的 Rust 源码改动：本次运行属于空转，未检查未提交改动。\n' "$FROM_REF" "$dirty_counted"
+    echo "         检查未提交改动时请去掉 --from 直接运行："
+    echo "         bash scripts/check-rust-file-size.sh"
+    return 0
+  fi
+  # 默认模式（未指定 --from）下判断是否空转：HEAD 提交自身触及受管源码、
   # 而工作区干净，说明门禁很可能是在 commit 之后才跑的。
-  [[ -z "$FROM_REF" ]] || return 0
   local base rel counted=0
   base="$(git -C "$REPO_ROOT" rev-parse --verify -q HEAD~1 2>/dev/null || true)"
   [[ -n "$base" ]] || return 0

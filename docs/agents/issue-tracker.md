@@ -25,7 +25,7 @@
 - triage 状态记录在文件顶部附近的 `Status:` 行（角色字符串见 `triage-labels.md`）
 - 评论与对话历史追加到文件底部 `## Comments` 标题下
 - `.gitignore` 忽略整个 `.scratch/`。spec 与 ticket 只留在本机工作区，Status 以工作区文件为准
-- 交互原型统一落盘到 `.scratch/<feature-slug>/prototype.html` 并给出可点击路径（由浏览器打开或消息流按路径预览），不在回复正文粘贴整页 HTML 源码；落盘后运行 `node scripts/check-prototype-html.mjs <原型路径>` 校验内联脚本语法、零外链 CDN 与无原生 `<select>`
+- 交互原型统一落盘到 `.scratch/<feature-slug>/prototype.html` 并给出可点击路径（由浏览器打开或消息流按路径预览），不在回复正文粘贴整页 HTML 源码；原型仅覆盖本次实际有 UI 改动的视图，零 UI 改动的调用方仅文字说明范围而不画占位预览；落盘后运行 `node scripts/check-prototype-html.mjs <原型路径>` 校验内联脚本语法、零外链 CDN 与无原生 `<select>`
 - 提交时不要 `git add -f .scratch`
 
 ## Worktree
@@ -37,6 +37,8 @@
 1. `git worktree list` 取主仓路径（列表第一列、不带本 worktree 路径的那条）。
 2. 读 `<主仓>/.scratch/...` 同一相对路径。
 3. 要在本 worktree 改 Status 时，把文件复制到本工作区 `.scratch/`，仍然不要 `git add -f`。
+
+进入 linked worktree 开展调研或原型前，先只读检查相对主分支的新鲜度（`git rev-list --count HEAD..main`，若主分支名不同则用仓库默认主分支）；落后 `> 0` 时告知用户落后提交数与最近提交标题，由用户决定是否先合入基线，不擅自 `merge` / `rebase`。
 
 不要用 `find` 扫上级目录找 ticket。
 

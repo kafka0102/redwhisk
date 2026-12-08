@@ -89,4 +89,42 @@ if output="$(run_gate "${broken}")"; then
   fail "rustfmt 失败时不应退回原文行数并放行：${output}"
 fi
 
+echo "==> --from HEAD 遇工作区未提交 Rust 源码改动时输出空转告警，干净或非受管改动不告警"
+rfs_git_repo="${tmp_dir}/rfs-git-repo"
+empty_allowlist="${tmp_dir}/rfs-empty-allowlist.txt"
+: >"${empty_allowlist}"
+mkdir -p "${rfs_git_repo}/src-tauri/src"
+printf 'pub fn init() {}\n' >"${rfs_git_repo}/src-tauri/src/lib.rs"
+git -C "${rfs_git_repo}" init -q
+git -C "${rfs_git_repo}" config user.email "redwhisk@example.test"
+git -C "${rfs_git_repo}" config user.name "RedWhisk Test"
+git -C "${rfs_git_repo}" add .
+git -C "${rfs_git_repo}" -c commit.gpgsign=false commit -q -m "init"
+
+out_clean="$(
+  RFS_ROOT="${rfs_git_repo}" RFS_ALLOWLIST="${empty_allowlist}" \
+    bash "${gate}" --from HEAD 2>&1
+)" || fail "工作区干净时 --from HEAD 应退出 0：${out_clean}"
+if [[ "${out_clean}" == *"[告警]"* ]]; then
+  fail "工作区干净时 --from HEAD 不应告警：${out_clean}"
+fi
+
+printf '# readme\n' >"${rfs_git_repo}/README.md"
+out_non_rs="$(
+  RFS_ROOT="${rfs_git_repo}" RFS_ALLOWLIST="${empty_allowlist}" \
+    bash "${gate}" --from HEAD 2>&1
+)" || fail "仅有非受管文件改动时 --from HEAD 应退出 0：${out_non_rs}"
+if [[ "${out_non_rs}" == *"[告警]"* ]]; then
+  fail "仅有非受管文件改动时 --from HEAD 不应告警：${out_non_rs}"
+fi
+
+printf 'pub fn extra() {}\n' >"${rfs_git_repo}/src-tauri/src/extra.rs"
+out_dirty="$(
+  RFS_ROOT="${rfs_git_repo}" RFS_ALLOWLIST="${empty_allowlist}" \
+    bash "${gate}" --from HEAD 2>&1
+)" || fail "工作区有未提交 Rust 改动时 --from HEAD 仍应退出 0 并告警：${out_dirty}"
+[[ "${out_dirty}" == *"[告警]"* ]] || fail "未提交 Rust 改动跑 --from HEAD 应输出 [告警]：${out_dirty}"
+[[ "${out_dirty}" == *"未检查未提交改动"* ]] || fail "缺少空转说明：${out_dirty}"
+[[ "${out_dirty}" == *"bash scripts/check-rust-file-size.sh"* ]] || fail "缺少无 --from 指引：${out_dirty}"
+
 echo "PASS: Rust 文件大小白名单棘轮行为符合预期"

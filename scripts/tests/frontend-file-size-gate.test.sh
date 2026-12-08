@@ -101,4 +101,42 @@ if [[ "${output_regular_safe}" == *"[near-limit]"* ]]; then
   fail "非白名单 450 行不应输出 [near-limit]：${output_regular_safe}"
 fi
 
+echo "==> --from HEAD 遇工作区未提交前端源码改动时输出空转告警，干净或仅测试文件不告警"
+ffs_git_repo="${tmp_dir}/ffs-git-repo"
+ffs_empty_allowlist="${tmp_dir}/ffs-empty-allowlist.txt"
+: >"${ffs_empty_allowlist}"
+mkdir -p "${ffs_git_repo}/src"
+printf 'export const base = 1;\n' >"${ffs_git_repo}/src/index.ts"
+git -C "${ffs_git_repo}" init -q
+git -C "${ffs_git_repo}" config user.email "redwhisk@example.test"
+git -C "${ffs_git_repo}" config user.name "RedWhisk Test"
+git -C "${ffs_git_repo}" add .
+git -C "${ffs_git_repo}" -c commit.gpgsign=false commit -q -m "init"
+
+out_ffs_clean="$(
+  FFS_ROOT="${ffs_git_repo}" FFS_ALLOWLIST="${ffs_empty_allowlist}" \
+    bash "${gate}" --from HEAD 2>&1
+)" || fail "工作区干净时 --from HEAD 应退出 0：${out_ffs_clean}"
+if [[ "${out_ffs_clean}" == *"[告警]"* ]]; then
+  fail "工作区干净时 --from HEAD 不应告警：${out_ffs_clean}"
+fi
+
+printf 'export const t = 1;\n' >"${ffs_git_repo}/src/foo.test.ts"
+out_ffs_test_only="$(
+  FFS_ROOT="${ffs_git_repo}" FFS_ALLOWLIST="${ffs_empty_allowlist}" \
+    bash "${gate}" --from HEAD 2>&1
+)" || fail "仅有非受管测试文件改动时 --from HEAD 应退出 0：${out_ffs_test_only}"
+if [[ "${out_ffs_test_only}" == *"[告警]"* ]]; then
+  fail "仅有非受管测试文件改动时 --from HEAD 不应告警：${out_ffs_test_only}"
+fi
+
+printf 'export const extra = 2;\n' >"${ffs_git_repo}/src/extra.ts"
+out_ffs_dirty="$(
+  FFS_ROOT="${ffs_git_repo}" FFS_ALLOWLIST="${ffs_empty_allowlist}" \
+    bash "${gate}" --from HEAD 2>&1
+)" || fail "工作区有未提交前端源码改动时 --from HEAD 仍应退出 0 并告警：${out_ffs_dirty}"
+[[ "${out_ffs_dirty}" == *"[告警]"* ]] || fail "未提交前端改动跑 --from HEAD 应输出 [告警]：${out_ffs_dirty}"
+[[ "${out_ffs_dirty}" == *"未检查未提交改动"* ]] || fail "缺少空转说明：${out_ffs_dirty}"
+[[ "${out_ffs_dirty}" == *"bash scripts/check-frontend-file-size.sh"* ]] || fail "缺少无 --from 指引：${out_ffs_dirty}"
+
 echo "PASS: 前端文件大小白名单棘轮行为符合预期"
