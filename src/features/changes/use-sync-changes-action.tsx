@@ -20,11 +20,18 @@ import {
   pushProjectWorktree,
   type BranchSyncStatus,
 } from "../../shared/workspace/workspace-commands";
+import {
+  isPullConflictError,
+  isPushDivergedError,
+  type ChangesConflictContext,
+} from "./changes-conflict-resolution";
 
 export interface UseSyncChangesActionOptions {
   projectId: number;
   workspacePath: string | null;
+  currentBranch?: string | null;
   onSuccess?: () => void;
+  onConflict?: (context: ChangesConflictContext) => void;
 }
 
 type BusyPhase = SyncRemoteAction | "sync" | null;
@@ -41,7 +48,9 @@ interface PendingConfirm {
 export function useSyncChangesAction({
   projectId,
   workspacePath,
+  currentBranch = null,
   onSuccess,
+  onConflict,
 }: UseSyncChangesActionOptions): {
   requestSync: (branchSync: BranchSyncStatus) => void;
   isBusy: boolean;
@@ -72,8 +81,10 @@ export function useSyncChangesAction({
       }
 
       let completedAny = false;
+      let currentAction: SyncRemoteAction | null = null;
       try {
         for (const action of actions) {
+          currentAction = action;
           if (!isBoth) {
             setBusyPhase(action);
           }
@@ -94,9 +105,35 @@ export function useSyncChangesAction({
         }
         onSuccess?.();
       } catch (error) {
-        // 双向时 pull 成功 push 失败：仍刷新已发生的变更，仅报后续错误。
+        // 双向时 pull 成功 push 失败：仍刷新已发生的变更，再交给冲突处理或报错。
         if (completedAny) {
           onSuccess?.();
+        }
+        if (
+          onConflict &&
+          currentAction === "pull" &&
+          isPullConflictError(error)
+        ) {
+          onConflict({
+            kind: "pull_conflict",
+            currentBranch,
+            upstream: branchSync.upstream,
+            shouldPush: isBoth,
+          });
+          return;
+        }
+        if (
+          onConflict &&
+          currentAction === "push" &&
+          isPushDivergedError(error)
+        ) {
+          onConflict({
+            kind: "push_diverged",
+            currentBranch,
+            upstream: branchSync.upstream,
+            shouldPush: true,
+          });
+          return;
         }
         showAlert({
           type: "error",
@@ -106,7 +143,16 @@ export function useSyncChangesAction({
         setBusyPhase(null);
       }
     },
-    [isBusy, onSuccess, projectId, showAlert, t, workspacePath],
+    [
+      currentBranch,
+      isBusy,
+      onConflict,
+      onSuccess,
+      projectId,
+      showAlert,
+      t,
+      workspacePath,
+    ],
   );
 
   const requestSync = useCallback(

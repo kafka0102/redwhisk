@@ -1,29 +1,69 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { launchStandaloneSessionWithLastUsedAgent } from "../../shared/agents/auto-launch-standalone-session";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import {
+  pullProjectWorktree,
   readProjectWorktreeDiff,
+  type BranchSyncStatus,
   type WorkspaceChangedFile,
   type WorkspaceDiffContent,
 } from "../../shared/workspace/workspace-commands";
+import type { ChangesConflictContext } from "./changes-conflict-resolution";
 import {
   changesWorkspaceCache,
   resetChangesWorkspaceCacheForTests,
 } from "./changes-workspace-cache";
 import { ChangesActivity } from "./changes-activity";
 
+const { branchSyncState, refreshChangesMock, refreshCommitHistoryMock } =
+  vi.hoisted(() => ({
+    branchSyncState: { value: null as BranchSyncStatus | null },
+    refreshChangesMock: vi.fn(),
+    refreshCommitHistoryMock: vi.fn(),
+  }));
+
+vi.mock("../../shared/agents/auto-launch-standalone-session", () => ({
+  launchStandaloneSessionWithLastUsedAgent: vi.fn(),
+}));
+
 vi.mock("./changes-branch-more-menu", () => ({
   ChangesBranchMoreMenu: ({
     selectedRoot,
+    onConflict,
   }: {
     selectedRoot: { branch: string; isProjectRoot: boolean } | null;
+    onConflict?: (context: ChangesConflictContext) => void;
   }) => (
-    <button type="button" aria-label="更多">
-      more-for-{selectedRoot?.branch ?? "none"}-
-      {selectedRoot?.isProjectRoot ? "root" : "wt"}
-    </button>
+    <>
+      <button type="button" aria-label="更多">
+        more-for-{selectedRoot?.branch ?? "none"}-
+        {selectedRoot?.isProjectRoot ? "root" : "wt"}
+      </button>
+      {onConflict ? (
+        <button
+          type="button"
+          onClick={() =>
+            onConflict({
+              kind: "pull_conflict",
+              currentBranch: selectedRoot?.branch ?? null,
+              upstream: null,
+              shouldPush: false,
+            })
+          }
+        >
+          trigger-more-conflict
+        </button>
+      ) : null}
+    </>
   ),
 }));
 
@@ -61,6 +101,7 @@ vi.mock("../../shared/workspace/workspace-commands", async (importOriginal) => {
     >();
   return {
     ...actual,
+    pullProjectWorktree: vi.fn(),
     readProjectWorktreeDiff: vi.fn(),
   };
 });
@@ -70,10 +111,12 @@ vi.mock("../../shared/workspace/workspace-changes-panels", () => ({
     expandedCommitHashes,
     onToggleCommit,
     onOpenChangedFile,
+    onSyncChanges,
   }: {
     expandedCommitHashes?: ReadonlySet<string>;
     onToggleCommit?: (hash: string) => void;
     onOpenChangedFile: (file: WorkspaceChangedFile) => void;
+    onSyncChanges?: () => void;
   }) => (
     <div>
       <div>Changes View</div>
@@ -86,6 +129,11 @@ vi.mock("../../shared/workspace/workspace-changes-panels", () => ({
       <button type="button" onClick={() => onOpenChangedFile(testChangedFile)}>
         open-app-diff
       </button>
+      {onSyncChanges ? (
+        <button type="button" onClick={onSyncChanges}>
+          trigger-sync-changes
+        </button>
+      ) : null}
     </div>
   ),
 }));
@@ -105,7 +153,7 @@ vi.mock("../../shared/workspace/diff-viewer", () => ({
 vi.mock("./use-code-workspace-changes", () => ({
   useCodeWorkspaceChanges: () => ({
     changes: [],
-    branchSync: null,
+    branchSync: branchSyncState.value,
     isChangesLoading: false,
     changesErrorMessage: null,
     isChangesUnavailable: false,
@@ -116,8 +164,8 @@ vi.mock("./use-code-workspace-changes", () => ({
     hasMoreCommitHistory: false,
     isLoadingMoreCommitHistory: false,
     loadMoreCommitHistoryErrorMessage: null,
-    refreshChanges: () => {},
-    refreshCommitHistory: () => {},
+    refreshChanges: refreshChangesMock,
+    refreshCommitHistory: refreshCommitHistoryMock,
     loadMoreCommitHistory: () => {},
   }),
 }));
@@ -140,7 +188,14 @@ const featureRoot = {
 
 describe("ChangesActivity", () => {
   beforeEach(() => {
+    window.localStorage.clear();
     resetChangesWorkspaceCacheForTests();
+    branchSyncState.value = null;
+    refreshChangesMock.mockReset();
+    refreshCommitHistoryMock.mockReset();
+    vi.mocked(pullProjectWorktree).mockReset();
+    vi.mocked(pullProjectWorktree).mockResolvedValue(undefined);
+    vi.mocked(launchStandaloneSessionWithLastUsedAgent).mockReset();
     vi.mocked(readProjectWorktreeDiff).mockReset();
     vi.mocked(readProjectWorktreeDiff).mockResolvedValue(baseDiffContent);
   });
@@ -320,5 +375,109 @@ describe("ChangesActivity", () => {
 
     expect(screen.getByText("Select a changed file.")).toBeInTheDocument();
     expect(screen.getByTestId("expanded-commits")).toHaveTextContent("");
+  });
+
+  it("refreshes changes, prompts conflict dialog, launches session, and calls onOpenAgentSession when triggered from branch menu", async () => {
+    const user = userEvent.setup();
+    const onOpenAgentSession = vi.fn();
+    vi.mocked(launchStandaloneSessionWithLastUsedAgent).mockResolvedValue({
+      status: "launched",
+      sessionId: 301,
+    });
+
+    render(
+      <I18nProvider initialLocale="zh">
+        <ChangesActivity
+          projectId={1}
+          roots={[projectRoot]}
+          onOpenAgentSession={onOpenAgentSession}
+        />
+      </I18nProvider>,
+    );
+
+    const refreshChangesBefore = refreshChangesMock.mock.calls.length;
+    const refreshCommitBefore = refreshCommitHistoryMock.mock.calls.length;
+
+    await user.click(
+      screen.getByRole("button", { name: "trigger-more-conflict" }),
+    );
+
+    await waitFor(() => {
+      expect(refreshChangesMock.mock.calls.length).toBeGreaterThan(
+        refreshChangesBefore,
+      );
+      expect(refreshCommitHistoryMock.mock.calls.length).toBeGreaterThan(
+        refreshCommitBefore,
+      );
+    });
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("代码存在冲突");
+    await user.click(within(dialog).getByRole("button", { name: "确认" }));
+
+    await waitFor(() => {
+      expect(launchStandaloneSessionWithLastUsedAgent).toHaveBeenCalledWith({
+        projectId: 1,
+        initialPrompt: expect.stringContaining("main"),
+      });
+    });
+    expect(onOpenAgentSession).toHaveBeenCalledWith(301, 1);
+  });
+
+  it("passes selectedRoot branch to sync changes view and resolves conflict end-to-end (including omitted onOpenAgentSession and empty roots)", async () => {
+    const user = userEvent.setup();
+    branchSyncState.value = { upstream: "origin/main", ahead: 1, behind: 1 };
+    vi.mocked(pullProjectWorktree).mockRejectedValue({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "pull conflict",
+      reason: "pullAbortedDueToConflict",
+    });
+    vi.mocked(launchStandaloneSessionWithLastUsedAgent).mockResolvedValue({
+      status: "launched",
+      sessionId: 402,
+    });
+
+    const first = render(
+      <I18nProvider initialLocale="zh">
+        <ChangesActivity projectId={1} roots={[projectRoot]} />
+      </I18nProvider>,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "trigger-sync-changes" }),
+    );
+    const syncConfirmDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(syncConfirmDialog).getByRole("button", { name: "确定" }),
+    );
+
+    const conflictDialog = await screen.findByRole("dialog");
+    expect(conflictDialog).toHaveTextContent("代码存在冲突");
+    expect(conflictDialog).toHaveTextContent("解决冲突并推送");
+    await user.click(
+      within(conflictDialog).getByRole("button", { name: "确认" }),
+    );
+
+    await waitFor(() => {
+      expect(launchStandaloneSessionWithLastUsedAgent).toHaveBeenCalledWith({
+        projectId: 1,
+        initialPrompt: expect.stringContaining("origin/main"),
+      });
+    });
+    expect(
+      vi.mocked(launchStandaloneSessionWithLastUsedAgent).mock.calls[0][0]
+        .initialPrompt,
+    ).toContain("main");
+    first.unmount();
+
+    // 覆盖 roots 为空时 selectedRoot 为 null 的边界
+    render(
+      <I18nProvider initialLocale="zh">
+        <ChangesActivity projectId={1} roots={[]} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "更多" })).toHaveTextContent(
+      "more-for-none-wt",
+    );
   });
 });

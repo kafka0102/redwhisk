@@ -12,6 +12,7 @@ import {
 } from "../../shared/workspace/workspace-commands";
 import { listAgentSessions } from "../agents/agent-session-commands";
 import { inspectProjectForge } from "../project/project-forge-commands";
+import type { ChangesConflictContext } from "./changes-conflict-resolution";
 import { ChangesBranchMoreMenu } from "./changes-branch-more-menu";
 
 vi.mock("./checkout-branch-dialog", () => ({
@@ -25,8 +26,33 @@ vi.mock("./create-branch-dialog", () => ({
 }));
 
 vi.mock("./merge-branch-dialog", () => ({
-  MergeBranchDialog: ({ open }: { open: boolean }) =>
-    open ? <div role="dialog">合并分支弹窗</div> : null,
+  MergeBranchDialog: ({
+    open,
+    onMergeConflict,
+  }: {
+    open: boolean;
+    onMergeConflict?: (context: ChangesConflictContext) => void;
+  }) =>
+    open ? (
+      <div role="dialog">
+        合并分支弹窗
+        {onMergeConflict ? (
+          <button
+            type="button"
+            onClick={() =>
+              onMergeConflict({
+                kind: "merge_conflict",
+                currentBranch: "main",
+                sourceBranch: "feature-x",
+                shouldPush: false,
+              })
+            }
+          >
+            mock-merge-conflict
+          </button>
+        ) : null}
+      </div>
+    ) : null,
 }));
 
 vi.mock("./create-change-request-dialog", () => ({
@@ -77,6 +103,7 @@ function renderMenu(
   overrides: {
     selectedRoot?: typeof projectRoot | typeof worktreeRoot | null;
     onSuccess?: () => void;
+    onConflict?: (context: ChangesConflictContext) => void;
   } = {},
 ) {
   return render(
@@ -89,6 +116,7 @@ function renderMenu(
             : overrides.selectedRoot
         }
         onSuccess={overrides.onSuccess}
+        onConflict={overrides.onConflict}
       />
     </I18nProvider>,
   );
@@ -403,5 +431,135 @@ describe("ChangesBranchMoreMenu", () => {
     await waitFor(() => {
       expect(screen.queryByText("正在删除…")).not.toBeInTheDocument();
     });
+  });
+
+  it("invokes onConflict on pull conflict (shouldPush=false) and push diverged (shouldPush=true), and passes onMergeConflict to MergeBranchDialog", async () => {
+    const user = userEvent.setup();
+    const onConflict = vi.fn();
+    const onSuccess = vi.fn();
+
+    pullMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "pull conflict",
+      reason: "pullAbortedDueToConflict",
+    });
+    pushMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "push diverged",
+      reason: "pushRequiresManualSync",
+    });
+
+    renderMenu({ onSuccess, onConflict });
+
+    // 1. 拉取冲突
+    await user.click(screen.getByRole("button", { name: "更多" }));
+    await user.click(await screen.findByText("拉取"));
+
+    await waitFor(() => {
+      expect(onConflict).toHaveBeenCalledWith({
+        kind: "pull_conflict",
+        currentBranch: "main",
+        upstream: null,
+        shouldPush: false,
+      });
+    });
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // 2. 推送分叉
+    onConflict.mockReset();
+    await user.click(screen.getByRole("button", { name: "更多" }));
+    await user.click(await screen.findByText("推送"));
+
+    await waitFor(() => {
+      expect(onConflict).toHaveBeenCalledWith({
+        kind: "push_diverged",
+        currentBranch: "main",
+        upstream: null,
+        shouldPush: true,
+      });
+    });
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // 3. MergeBranchDialog 收到 onMergeConflict={onConflict}
+    onConflict.mockReset();
+    await user.click(screen.getByRole("button", { name: "更多" }));
+    await user.click(await screen.findByText("合并分支"));
+    await user.click(
+      await screen.findByRole("button", { name: "mock-merge-conflict" }),
+    );
+    expect(onConflict).toHaveBeenCalledWith({
+      kind: "merge_conflict",
+      currentBranch: "main",
+      sourceBranch: "feature-x",
+      shouldPush: false,
+    });
+  });
+
+  it("falls back to AlertDialog when onConflict is omitted or action mismatches error", async () => {
+    const user = userEvent.setup();
+
+    // 1. 省略 onConflict 时，拉取冲突与推送分叉仍弹 AlertDialog
+    pullMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "pull conflict",
+      reason: "pullAbortedDueToConflict",
+    });
+    const first = renderMenu();
+    await user.click(screen.getByRole("button", { name: "更多" }));
+    await user.click(await screen.findByText("拉取"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "拉取存在冲突，已中止拉取，工作区保持干净。",
+    );
+    first.unmount();
+
+    pushMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "push diverged",
+      reason: "pushRequiresManualSync",
+    });
+    const second = renderMenu();
+    await user.click(screen.getByRole("button", { name: "更多" }));
+    await user.click(await screen.findByText("推送"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "推送前需要手动同步：本地分支与上游已分叉或无法快进。",
+    );
+    second.unmount();
+
+    // 2. 动作错配反例：提供 onConflict，拉取抛出 pushRequiresManualSync；推送抛出 pullAbortedDueToConflict
+    const onConflict = vi.fn();
+    pullMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "push diverged",
+      reason: "pushRequiresManualSync",
+    });
+    const third = renderMenu({ onConflict });
+    await user.click(screen.getByRole("button", { name: "更多" }));
+    await user.click(await screen.findByText("拉取"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "推送前需要手动同步：本地分支与上游已分叉或无法快进。",
+    );
+    expect(onConflict).not.toHaveBeenCalled();
+    third.unmount();
+
+    pushMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "pull conflict",
+      reason: "pullAbortedDueToConflict",
+    });
+    const fourth = renderMenu({ onConflict });
+    await user.click(screen.getByRole("button", { name: "更多" }));
+    await user.click(await screen.findByText("推送"));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "拉取存在冲突，已中止拉取，工作区保持干净。",
+    );
+    expect(onConflict).not.toHaveBeenCalled();
+    fourth.unmount();
+  });
+
+  it("disables trigger button when selectedRoot is null", () => {
+    renderMenu({ selectedRoot: null });
+    expect(screen.getByRole("button", { name: "更多" })).toBeDisabled();
   });
 });

@@ -23,6 +23,11 @@ import {
   listAgentSessions,
   type AgentSessionListItem,
 } from "../agents/agent-session-commands";
+import {
+  isPullConflictError,
+  isPushDivergedError,
+  type ChangesConflictContext,
+} from "./changes-conflict-resolution";
 import { CheckoutBranchDialog } from "./checkout-branch-dialog";
 import { CreateBranchDialog } from "./create-branch-dialog";
 import { CreateChangeRequestDialog } from "./create-change-request-dialog";
@@ -37,6 +42,7 @@ export interface ChangesBranchMoreMenuProps {
   selectedRoot: CodeWorkspaceRoot | null;
   /** 拉取/推送成功后立即刷新未提交与已提交列表。 */
   onSuccess?: () => void;
+  onConflict?: (context: ChangesConflictContext) => void;
 }
 
 type BusyAction = "pull" | "push" | "delete" | null;
@@ -49,6 +55,7 @@ export function ChangesBranchMoreMenu({
   projectId,
   selectedRoot,
   onSuccess,
+  onConflict,
 }: ChangesBranchMoreMenuProps) {
   const { t } = useI18n();
   const { alertDialog, showAlert } = useAlertDialog();
@@ -63,6 +70,7 @@ export function ChangesBranchMoreMenu({
   const isBusy = busyAction !== null;
   const isProjectRoot = selectedRoot?.isProjectRoot === true;
   const workspacePath = selectedRoot?.path ?? null;
+  const currentBranch = selectedRoot?.branch ?? null;
   const forgeHost = isProjectRoot ? detectedHost : "none";
   const requestLabel =
     forgeHost === "gitlab"
@@ -109,6 +117,24 @@ export function ChangesBranchMoreMenu({
       toast.success(successMessage);
       onSuccess?.();
     } catch (error) {
+      if (onConflict && action === "pull" && isPullConflictError(error)) {
+        onConflict({
+          kind: "pull_conflict",
+          currentBranch,
+          upstream: null,
+          shouldPush: false,
+        });
+        return;
+      }
+      if (onConflict && action === "push" && isPushDivergedError(error)) {
+        onConflict({
+          kind: "push_diverged",
+          currentBranch,
+          upstream: null,
+          shouldPush: true,
+        });
+        return;
+      }
       showAlert({
         type: "error",
         message: getCommandErrorMessage(error, t),
@@ -350,6 +376,7 @@ export function ChangesBranchMoreMenu({
           projectId={projectId}
           workspacePath={workspacePath}
           onSuccess={onSuccess}
+          onMergeConflict={onConflict}
         />
       ) : null}
       {confirmationDialog}

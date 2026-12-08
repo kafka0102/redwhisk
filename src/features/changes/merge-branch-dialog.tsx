@@ -21,6 +21,10 @@ import {
   type CheckoutBranchKind,
   type ProjectCheckoutBranchesResponse,
 } from "../../shared/workspace/workspace-commands";
+import {
+  isMergeConflictError,
+  type ChangesConflictContext,
+} from "./changes-conflict-resolution";
 import { formatBranchRelativeTime } from "./checkout-branch-relative-time";
 
 export interface MergeBranchDialogProps {
@@ -30,6 +34,7 @@ export interface MergeBranchDialogProps {
   workspacePath: string;
   /** 合并成功后刷新未提交与已提交列表。 */
   onSuccess?: () => void;
+  onMergeConflict?: (context: ChangesConflictContext) => void;
 }
 
 type LoadState =
@@ -48,6 +53,7 @@ export function MergeBranchDialog({
   projectId,
   workspacePath,
   onSuccess,
+  onMergeConflict,
 }: MergeBranchDialogProps) {
   const { t } = useI18n();
   const { alertDialog, showAlert } = useAlertDialog();
@@ -164,6 +170,16 @@ export function MergeBranchDialog({
       handleOpenChange(false);
       onSuccess?.();
     } catch (error) {
+      if (isMergeConflictError(error) && onMergeConflict) {
+        handleOpenChange(false);
+        onMergeConflict({
+          kind: "merge_conflict",
+          currentBranch: data.currentBranch || null,
+          sourceBranch: name,
+          shouldPush: false,
+        });
+        return;
+      }
       showAlert({
         type: "error",
         message: getCommandErrorMessage(error, t),

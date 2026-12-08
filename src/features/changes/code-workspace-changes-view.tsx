@@ -7,6 +7,7 @@ import type {
   WorkspaceCommitChangedFile,
   WorkspaceCommitRecord,
 } from "../../shared/workspace/workspace-commands";
+import type { ChangesConflictContext } from "./changes-conflict-resolution";
 import {
   useChangesAutoRefresh,
   useWorktreeRunningSession,
@@ -17,6 +18,7 @@ import { useSyncChangesAction } from "./use-sync-changes-action";
 interface CodeWorkspaceChangesViewProps {
   projectId: number;
   selectedRootWorkspacePath: string | null;
+  currentBranch?: string | null;
   /** 当前选中根是否为项目主 checkout；linked worktree 为 false。 */
   isProjectRoot?: boolean;
   /** 外部递增时立即刷新未提交与已提交列表（拉取/推送成功）。 */
@@ -37,6 +39,7 @@ interface CodeWorkspaceChangesViewProps {
   ) => void;
   expandedCommitHashes?: ReadonlySet<string>;
   onToggleCommit?: (hash: string) => void;
+  onConflict?: (context: ChangesConflictContext) => void;
 }
 
 /**
@@ -48,6 +51,7 @@ interface CodeWorkspaceChangesViewProps {
 export function CodeWorkspaceChangesView({
   projectId,
   selectedRootWorkspacePath,
+  currentBranch = null,
   isProjectRoot = false,
   refreshTick = 0,
   uncommittedExpanded,
@@ -60,6 +64,7 @@ export function CodeWorkspaceChangesView({
   onOpenCommitChanges,
   expandedCommitHashes,
   onToggleCommit,
+  onConflict,
 }: CodeWorkspaceChangesViewProps) {
   const {
     changes,
@@ -116,7 +121,9 @@ export function CodeWorkspaceChangesView({
   const { requestSync, dialogs: syncDialogs } = useSyncChangesAction({
     projectId,
     workspacePath: selectedRootWorkspacePath,
+    currentBranch,
     onSuccess: handleRemoteSuccess,
+    onConflict,
   });
 
   const handleSyncChanges = useCallback(() => {

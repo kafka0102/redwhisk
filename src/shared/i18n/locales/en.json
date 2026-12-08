@@ -1848,5 +1848,25 @@
     "emptySessionTerminals": "No active session terminals",
     "toggleProjectTerminalsAriaLabel": "Toggle project terminals",
     "toggleSessionTerminalsAriaLabel": "Toggle session terminals"
+  },
+  "changesConflictResolution": {
+    "title": "Merge Conflict Detected",
+    "divergedTitle": "Manual Sync Required",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "launching": "Creating agent session…",
+    "noEnabledAgent": "No enabled agent profile is available. Please add or enable an agent in Settings.",
+    "messagePullConflictAndPush": "Pulling remote updates hit conflicts and was aborted so the worktree stays clean. Create an agent session to pull, resolve conflicts, and push?",
+    "messagePullConflictOnly": "Pulling remote updates hit conflicts and was aborted so the worktree stays clean. Create an agent session to pull and resolve conflicts?",
+    "messagePushDiverged": "The local branch has diverged from its upstream and cannot be pushed directly. Create an agent session to pull, resolve conflicts, and push?",
+    "messageMergeConflict": "Merging {{sourceBranch}} into the current branch hit conflicts and was aborted so the worktree stays clean. Create an agent session to merge and resolve conflicts?",
+    "promptSyncWithUpstream": "Syncing current branch {{currentBranch}} with upstream {{upstream}} hit conflicts or diverged, and the operation was aborted to keep the worktree clean. Please pull {{upstream}}, merge and resolve all conflicts, verify the working tree is clean, and run git push.",
+    "promptSyncWithBranch": "Syncing current branch {{currentBranch}} with its upstream hit conflicts or diverged, and the operation was aborted to keep the worktree clean. Please pull upstream changes, merge and resolve all conflicts, verify the working tree is clean, and run git push.",
+    "promptSyncGeneric": "Syncing the current branch with its upstream hit conflicts or diverged, and the operation was aborted to keep the worktree clean. Please pull upstream changes, merge and resolve all conflicts, verify the working tree is clean, and run git push.",
+    "promptPullWithUpstream": "Pulling {{upstream}} into current branch {{currentBranch}} hit conflicts and was aborted to keep the worktree clean. Please pull {{upstream}} and resolve all merge conflicts. Keep the result local and do not run git push.",
+    "promptPullWithBranch": "Pulling upstream updates into current branch {{currentBranch}} hit conflicts and was aborted to keep the worktree clean. Please pull upstream changes and resolve all merge conflicts. Keep the result local and do not run git push.",
+    "promptPullGeneric": "Pulling upstream updates hit conflicts and was aborted to keep the worktree clean. Please pull upstream changes and resolve all merge conflicts. Keep the result local and do not run git push.",
+    "promptMergeWithBranch": "Merging {{sourceBranch}} into current branch {{currentBranch}} hit conflicts and was aborted to keep the worktree clean. Please merge {{sourceBranch}} again and resolve all conflicts. Keep the result local and do not run git push.",
+    "promptMergeGeneric": "Merging {{sourceBranch}} into the current branch hit conflicts and was aborted to keep the worktree clean. Please merge {{sourceBranch}} again and resolve all conflicts. Keep the result local and do not run git push."
   }
 }

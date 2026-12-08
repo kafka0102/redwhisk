@@ -9,6 +9,7 @@ import {
   listProjectMergeBranches,
   mergeProjectBranch,
 } from "../../shared/workspace/workspace-commands";
+import type { ChangesConflictContext } from "./changes-conflict-resolution";
 import { MergeBranchDialog } from "./merge-branch-dialog";
 
 vi.mock("../../shared/workspace/workspace-commands", () => ({
@@ -78,6 +79,7 @@ function renderDialog(
   overrides: {
     onOpenChange?: (open: boolean) => void;
     onSuccess?: () => void;
+    onMergeConflict?: (context: ChangesConflictContext) => void;
   } = {},
 ) {
   const onOpenChange = overrides.onOpenChange ?? vi.fn();
@@ -90,6 +92,7 @@ function renderDialog(
         projectId={7}
         workspacePath="/tmp/repo"
         onSuccess={onSuccess}
+        onMergeConflict={overrides.onMergeConflict}
       />
     </I18nProvider>,
   );
@@ -269,5 +272,82 @@ describe("MergeBranchDialog", () => {
     await waitFor(() => {
       expect(listMock).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("closes dialog and invokes onMergeConflict when merge fails with mergeAbortedDueToConflict", async () => {
+    const user = userEvent.setup();
+    const onMergeConflict = vi.fn();
+    mergeMock.mockRejectedValue({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "Git command failed: mergeAbortedDueToConflict",
+      reason: "mergeAbortedDueToConflict",
+    });
+
+    const { onOpenChange, onSuccess } = renderDialog(true, {
+      onMergeConflict,
+    });
+    await screen.findByText("feature-new");
+    await user.click(screen.getByText("feature-new"));
+
+    await waitFor(() => {
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+    expect(onMergeConflict).toHaveBeenCalledWith({
+      kind: "merge_conflict",
+      currentBranch: "main",
+      sourceBranch: "feature-new",
+      shouldPush: false,
+    });
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText("合并存在冲突，已中止合并，工作区保持干净。"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("normalizes empty currentBranch to null and preserves AlertDialog on non-conflict errors even when onMergeConflict is provided", async () => {
+    const user = userEvent.setup();
+    const onMergeConflict = vi.fn();
+
+    // 1. currentBranch 为空字符串 -> 传给 onMergeConflict 为 null
+    listMock.mockResolvedValueOnce({
+      ...sampleResponse,
+      currentBranch: "",
+    });
+    mergeMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "conflict",
+      reason: "mergeAbortedDueToConflict",
+    });
+    const first = renderDialog(true, { onMergeConflict });
+    await screen.findByText("feature-new");
+    await user.click(screen.getByText("feature-new"));
+
+    await waitFor(() => {
+      expect(onMergeConflict).toHaveBeenCalledWith({
+        kind: "merge_conflict",
+        currentBranch: null,
+        sourceBranch: "feature-new",
+        shouldPush: false,
+      });
+    });
+    first.unmount();
+
+    // 2. 提供 onMergeConflict 但报错为普通 gitCommandFailed -> 仍走 AlertDialog 且不关闭
+    onMergeConflict.mockReset();
+    mergeMock.mockRejectedValueOnce({
+      code: "AGENT_SESSION_VALIDATION_FAILED",
+      message: "Git command failed",
+      reason: "gitCommandFailed",
+    });
+    const { onOpenChange } = renderDialog(true, { onMergeConflict });
+    await screen.findByText("feature-new");
+    await user.click(screen.getByText("feature-new"));
+
+    const dialogs = await screen.findAllByRole("dialog");
+    expect(
+      dialogs.some((d) => d.textContent?.includes("Git 命令执行失败。")),
+    ).toBe(true);
+    expect(onMergeConflict).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 });

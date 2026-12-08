@@ -1848,5 +1848,25 @@
     "emptySessionTerminals": "暂无活跃 Session 终端",
     "toggleProjectTerminalsAriaLabel": "展开或收起项目终端",
     "toggleSessionTerminalsAriaLabel": "展开或收起 Session 终端"
+  },
+  "changesConflictResolution": {
+    "title": "代码存在冲突",
+    "divergedTitle": "分支需要手动同步",
+    "confirm": "确认",
+    "cancel": "取消",
+    "launching": "正在创建智能体会话…",
+    "noEnabledAgent": "当前没有已启用的智能体配置，请先在设置中添加或启用智能体。",
+    "messagePullConflictAndPush": "拉取远端更新时发生冲突，已自动中止以保持工作区干净。是否新建智能体会话自动拉取、解决冲突并推送？",
+    "messagePullConflictOnly": "拉取远端更新时发生冲突，已自动中止以保持工作区干净。是否新建智能体会话自动拉取并解决冲突？",
+    "messagePushDiverged": "本地分支与上游已分叉，无法直接推送。是否新建智能体会话自动拉取、解决冲突并推送？",
+    "messageMergeConflict": "将 {{sourceBranch}} 合入当前分支时发生冲突，已自动中止以保持工作区干净。是否新建智能体会话自动合并并解决冲突？",
+    "promptSyncWithUpstream": "当前分支 {{currentBranch}} 与上游 {{upstream}} 同步时存在冲突或分叉，已中止操作以保持工作区干净。请拉取 {{upstream}} 到当前分支、合并并解决所有冲突，确认工作区干净后执行 git push。",
+    "promptSyncWithBranch": "当前分支 {{currentBranch}} 与上游同步时存在冲突或分叉，已中止操作以保持工作区干净。请拉取上游更新、合并并解决所有冲突，确认工作区干净后执行 git push。",
+    "promptSyncGeneric": "当前分支与上游同步时存在冲突或分叉，已中止操作以保持工作区干净。请拉取上游更新、合并并解决所有冲突，确认工作区干净后执行 git push。",
+    "promptPullWithUpstream": "从上游 {{upstream}} 拉取到当前分支 {{currentBranch}} 时存在冲突，已中止拉取以保持工作区干净。请拉取 {{upstream}} 并解决所有合并冲突，完成后保留在本地，不要执行 git push。",
+    "promptPullWithBranch": "拉取上游更新到当前分支 {{currentBranch}} 时存在冲突，已中止拉取以保持工作区干净。请拉取上游更新并解决所有合并冲突，完成后保留在本地，不要执行 git push。",
+    "promptPullGeneric": "拉取上游更新时存在冲突，已中止拉取以保持工作区干净。请拉取上游更新并解决所有合并冲突，完成后保留在本地，不要执行 git push。",
+    "promptMergeWithBranch": "将分支 {{sourceBranch}} 合并到当前分支 {{currentBranch}} 时存在冲突，已中止合并以保持工作区干净。请重新合并 {{sourceBranch}} 并解决所有冲突，完成后保留在本地，不要执行 git push。",
+    "promptMergeGeneric": "将分支 {{sourceBranch}} 合并到当前分支时存在冲突，已中止合并以保持工作区干净。请重新合并 {{sourceBranch}} 并解决所有冲突，完成后保留在本地，不要执行 git push。"
   }
 }

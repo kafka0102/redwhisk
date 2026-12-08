@@ -10,6 +10,7 @@ import {
 import { WorkspaceShell } from "../../shared/workspace/workspace-shell";
 import type { CodeWorkspaceRoot } from "../../shared/workspace/workspace-commands";
 import { ChangesBranchMoreMenu } from "./changes-branch-more-menu";
+import type { ChangesConflictContext } from "./changes-conflict-resolution";
 import { CodeWorkspaceChangesView } from "./code-workspace-changes-view";
 import {
   EMPTY_EXPANDED_COMMITS,
@@ -19,6 +20,7 @@ import {
   setCachedWorkspaceExpandedCommits,
   workspaceDataKey,
 } from "./changes-workspace-cache";
+import { useChangesConflictResolution } from "./use-changes-conflict-resolution";
 import { useCodeWorkspaceDiff } from "./use-code-workspace-diff";
 
 export interface ChangedSourceFileOpenRequest {
@@ -30,6 +32,7 @@ interface ChangesActivityProps {
   projectId: number;
   roots: CodeWorkspaceRoot[];
   onOpenChangedSourceFile?: (request: ChangedSourceFileOpenRequest) => void;
+  onOpenAgentSession?: (sessionId: number, projectId: number) => void;
 }
 
 /**
@@ -39,6 +42,7 @@ interface ChangesActivityProps {
  * root 切换时经 onRootChange 清空当前根的 diff 与提交展开态。
  */
 export function ChangesActivity({
+  onOpenAgentSession,
   onOpenChangedSourceFile,
   projectId,
   roots,
@@ -56,6 +60,20 @@ export function ChangesActivity({
   const handleRemoteSuccess = useCallback(() => {
     setChangesRefreshTick((current) => current + 1);
   }, []);
+
+  const { requestConflictResolution, conflictDialogs } =
+    useChangesConflictResolution({
+      projectId,
+      onOpenAgentSession,
+    });
+
+  const handleConflict = useCallback(
+    (context: ChangesConflictContext) => {
+      handleRemoteSuccess();
+      void requestConflictResolution(context);
+    },
+    [handleRemoteSuccess, requestConflictResolution],
+  );
 
   // shell 与 diff / expandedCommits 互相依赖（onRootChange 要清理后两者，后两者依赖
   // shell 的 workspacePath）：用 ref 桥接 onRootChange，在 effect 回填引用。
@@ -171,46 +189,54 @@ export function ChangesActivity({
     );
 
   return (
-    <WorkspaceShell
-      ariaLabel={messages.app.changes}
-      loadingBranchText={messages.agentsFeature.loadingCode}
-      roots={shell.roots}
-      selectedRoot={shell.selectedRoot}
-      onSelectRoot={shell.selectRoot}
-      sidebarWidth={shell.sidebarWidth}
-      onBeginResize={shell.beginResize}
-      branchBarTrailing={
-        <ChangesBranchMoreMenu
-          projectId={projectId}
-          selectedRoot={shell.selectedRoot}
-          onSuccess={handleRemoteSuccess}
-        />
-      }
-      sidebar={
-        <CodeWorkspaceChangesView
-          projectId={projectId}
-          selectedRootWorkspacePath={shell.selectedRootWorkspacePath}
-          isProjectRoot={shell.selectedRoot?.isProjectRoot === true}
-          refreshTick={changesRefreshTick}
-          uncommittedExpanded={uncommittedExpanded}
-          committedExpanded={committedExpanded}
-          onToggleUncommitted={() =>
-            setUncommittedExpanded((current) => !current)
-          }
-          onToggleCommitted={() => setCommittedExpanded((current) => !current)}
-          onOpenChangedFile={diff.openChange}
-          onOpenCommittedChangedFile={diff.openCommittedChange}
-          onOpenCommitChanges={diff.openCommitChanges}
-          expandedCommitHashes={expandedCommitHashes}
-          onToggleCommit={toggleCommitExpanded}
-          onOpenSourceFile={
-            selectedRootPath != null && onOpenChangedSourceFile != null
-              ? handleOpenSourceFile
-              : undefined
-          }
-        />
-      }
-      main={main}
-    />
+    <>
+      <WorkspaceShell
+        ariaLabel={messages.app.changes}
+        loadingBranchText={messages.agentsFeature.loadingCode}
+        roots={shell.roots}
+        selectedRoot={shell.selectedRoot}
+        onSelectRoot={shell.selectRoot}
+        sidebarWidth={shell.sidebarWidth}
+        onBeginResize={shell.beginResize}
+        branchBarTrailing={
+          <ChangesBranchMoreMenu
+            projectId={projectId}
+            selectedRoot={shell.selectedRoot}
+            onSuccess={handleRemoteSuccess}
+            onConflict={handleConflict}
+          />
+        }
+        sidebar={
+          <CodeWorkspaceChangesView
+            projectId={projectId}
+            selectedRootWorkspacePath={shell.selectedRootWorkspacePath}
+            currentBranch={shell.selectedRoot?.branch ?? null}
+            isProjectRoot={shell.selectedRoot?.isProjectRoot === true}
+            refreshTick={changesRefreshTick}
+            uncommittedExpanded={uncommittedExpanded}
+            committedExpanded={committedExpanded}
+            onToggleUncommitted={() =>
+              setUncommittedExpanded((current) => !current)
+            }
+            onToggleCommitted={() =>
+              setCommittedExpanded((current) => !current)
+            }
+            onOpenChangedFile={diff.openChange}
+            onOpenCommittedChangedFile={diff.openCommittedChange}
+            onOpenCommitChanges={diff.openCommitChanges}
+            expandedCommitHashes={expandedCommitHashes}
+            onToggleCommit={toggleCommitExpanded}
+            onOpenSourceFile={
+              selectedRootPath != null && onOpenChangedSourceFile != null
+                ? handleOpenSourceFile
+                : undefined
+            }
+            onConflict={handleConflict}
+          />
+        }
+        main={main}
+      />
+      {conflictDialogs}
+    </>
   );
 }
