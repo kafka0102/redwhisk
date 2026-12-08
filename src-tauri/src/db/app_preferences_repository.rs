@@ -2,6 +2,7 @@ use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 
 pub const WINDOW_MODE_PREFERENCE_KEY: &str = "window_mode";
+pub const LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY: &str = "last_used_agent_launch";
 
 pub struct AppPreferencesRepository<'connection> {
     connection: &'connection Connection,
@@ -42,13 +43,23 @@ impl<'connection> AppPreferencesRepository<'connection> {
     pub fn set_window_mode_raw(&self, value: &str) -> rusqlite::Result<()> {
         self.set(WINDOW_MODE_PREFERENCE_KEY, value)
     }
+
+    pub fn get_last_used_agent_launch_raw(&self) -> rusqlite::Result<Option<String>> {
+        self.get(LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY)
+    }
+
+    pub fn set_last_used_agent_launch_raw(&self, value: &str) -> rusqlite::Result<()> {
+        self.set(LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY, value)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use rusqlite::Connection;
 
-    use super::{AppPreferencesRepository, WINDOW_MODE_PREFERENCE_KEY};
+    use super::{
+        AppPreferencesRepository, LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY, WINDOW_MODE_PREFERENCE_KEY,
+    };
     use crate::db::connection::DatabaseConfig;
     use crate::db::migrations::MigrationRunner;
 
@@ -140,6 +151,27 @@ mod tests {
         assert!(
             !updated_at.trim().is_empty(),
             "updated_at must be non-empty"
+        );
+    }
+
+    #[test]
+    fn app_preferences_last_used_agent_launch_raw_round_trips() {
+        let (_dir, conn) = open_migrated_connection();
+        let repo = AppPreferencesRepository::new(&conn);
+
+        assert_eq!(repo.get_last_used_agent_launch_raw().expect("empty"), None);
+
+        let payload = r#"{"agentProfileId":42,"modelId":"gpt-5.5"}"#;
+        repo.set_last_used_agent_launch_raw(payload)
+            .expect("insert last used launch");
+        assert_eq!(
+            repo.get(LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY)
+                .expect("read via key"),
+            Some(payload.to_string())
+        );
+        assert_eq!(
+            repo.get_last_used_agent_launch_raw().expect("read raw"),
+            Some(payload.to_string())
         );
     }
 }

@@ -1,3 +1,4 @@
+pub mod agent_launch_preference;
 pub mod agent_profile;
 pub mod agent_session;
 pub mod agent_session_attachment;

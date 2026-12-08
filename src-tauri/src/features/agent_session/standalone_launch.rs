@@ -27,6 +27,9 @@ use super::command_snapshot::build_tui_command_snapshot_for_profile;
 use super::launch::{
     persist_started_session_thread_id, start_provider_session, OwnedWorktreeCleanupGuard,
 };
+use super::launch_preference::{
+    record_last_used_agent_launch_best_effort, resolve_startup_and_remembered_models,
+};
 use super::lifecycle::{runtime_transport_from_raw, RuntimeTransport};
 use super::log_path::{
     build_pending_structured_log_path, build_standalone_runtime_structured_log_path,
@@ -37,7 +40,7 @@ use super::service::{
     spawn_launch_provider_session_id_capture, AgentSessionService, SessionLaunchContext,
     SessionSpawnParams, STARTUP_CHECK_INTERVAL_MS, STARTUP_CHECK_TOTAL_MS,
 };
-use super::startup_model::{resolve_startup_model, user_home_for_startup_model};
+use super::startup_model::user_home_for_startup_model;
 use super::tui_hook_env::build_tui_spawn_env;
 
 impl AgentSessionService<'_> {
@@ -55,12 +58,13 @@ impl AgentSessionService<'_> {
         let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, input.project_id, &launch);
 
         let transport = runtime_transport_from_raw(&launch.profile.display_mode)?;
-        let startup_model = resolve_startup_model(
+        let (startup_model, remembered_model) = resolve_startup_and_remembered_models(
             &launch.profile.agent_type,
             user_home_for_startup_model(data_dir),
             &launch.profile.command,
             input.model.as_deref(),
         );
+        let profile_id = launch.profile.id;
         let explicit_title = input
             .title
             .as_deref()
@@ -114,6 +118,11 @@ impl AgentSessionService<'_> {
 
         if result.is_ok() {
             worktree_cleanup.disarm();
+            record_last_used_agent_launch_best_effort(
+                self.project_repository.connection(),
+                profile_id,
+                remembered_model.as_deref(),
+            );
         }
         result
     }

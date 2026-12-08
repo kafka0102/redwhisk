@@ -22,6 +22,8 @@ mod grok_session_id_capture;
 mod grok_tui_archive;
 mod issue_activity;
 mod launch;
+mod launch_preference;
+pub mod launch_preference_commands;
 mod lifecycle;
 mod log_path;
 mod opencode_tui_archive;

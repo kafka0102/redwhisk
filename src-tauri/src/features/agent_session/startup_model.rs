@@ -88,6 +88,13 @@ pub(super) fn resolve_startup_model(
     requested_model: Option<&str>,
 ) -> Option<String> {
     let models = descriptor_for(agent_type).list_models(home_dir, command);
+    resolve_startup_model_from_catalog(&models, requested_model)
+}
+
+pub(super) fn resolve_startup_model_from_catalog(
+    models: &[crate::types::agent_session_stream::AgentModel],
+    requested_model: Option<&str>,
+) -> Option<String> {
     let requested = requested_model
         .map(str::trim)
         .filter(|model| !model.is_empty());
@@ -95,7 +102,7 @@ pub(super) fn resolve_startup_model(
         requested.and_then(|model_id| models.iter().find(|model| model.model_id == model_id));
     let selected = selected.or_else(|| models.iter().find(|model| model.is_default == Some(true)));
     selected
-        .map(|model| wire_model_label(model))
+        .map(wire_model_label)
         .or(requested.map(str::to_string))
 }
 

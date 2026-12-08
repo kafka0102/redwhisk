@@ -1296,6 +1296,7 @@
       "followStatusUpdateFailed": "Failed to update Agent Session follow status.",
       "gitBranchQueryFailed": "Failed to query Git branch.",
       "historyReadFailed": "Failed to read Agent Session history.",
+      "lastUsedAgentLaunchReadFailed": "Failed to read the last used Agent launch preference.",
       "messageSendFailed": "Failed to send Agent message.",
       "migrationFailed": "Agent Session database migration failed.",
       "modeListReadFailed": "Failed to read Agent mode list.",

@@ -222,16 +222,18 @@ impl<'connection> AgentSessionService<'connection> {
         broadcaster: &AgentEventBroadcaster,
         progress: Option<&IssueSessionStartProgressSink<'_>>,
     ) -> Result<StartAgentSessionResult, CommandError> {
+        let data_dir = data_dir.as_ref();
         let project_id = input.project_id;
-        let mut launch = self.prepare_issue_session_launch(data_dir.as_ref(), &input, progress)?;
+        let mut launch = self.prepare_issue_session_launch(data_dir, &input, progress)?;
         // worktree 创建后、会话成功启动前，任何失败都必须自动删除该 worktree。
         // 成功返回前 disarm；失败路径由守卫 Drop 统一 best-effort 清理。
         let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, project_id, &launch);
-        let transport =
-            match super::lifecycle::runtime_transport_from_raw(&launch.profile.display_mode) {
-                Ok(transport) => transport,
-                Err(error) => return Err(error),
-            };
+        let transport = super::lifecycle::runtime_transport_from_raw(&launch.profile.display_mode)?;
+        let pending_launch_pref = super::launch_preference::prepare_last_used_launch(
+            data_dir,
+            &launch.profile,
+            input.model.as_deref(),
+        );
         let result = match transport {
             super::lifecycle::RuntimeTransport::InteractiveTui => {
                 launch.command_snapshot =
@@ -247,7 +249,7 @@ impl<'connection> AgentSessionService<'connection> {
             super::lifecycle::RuntimeTransport::StructuredJson => {
                 let _ = pty_sessions;
                 self.start_structured_issue_agent_session(
-                    data_dir.as_ref(),
+                    data_dir,
                     input,
                     launch,
                     agent_registry,
@@ -260,6 +262,7 @@ impl<'connection> AgentSessionService<'connection> {
             Ok(success) => {
                 worktree_cleanup.disarm();
                 self.touch_project_issue_activity(project_id)?;
+                pending_launch_pref.record(self.project_repository.connection());
                 Ok(success)
             }
             Err(error) => Err(error),

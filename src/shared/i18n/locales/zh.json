@@ -1296,6 +1296,7 @@
       "followStatusUpdateFailed": "Agent Session 关注状态更新失败。",
       "gitBranchQueryFailed": "Git 分支查询失败。",
       "historyReadFailed": "Agent Session 历史读取失败。",
+      "lastUsedAgentLaunchReadFailed": "读取上次启动的 Agent 偏好失败。",
       "messageSendFailed": "Agent 消息发送失败。",
       "migrationFailed": "Agent Session 数据库迁移失败。",
       "modeListReadFailed": "Agent 模式列表读取失败。",
