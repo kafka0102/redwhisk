@@ -40,7 +40,7 @@
 
 - [`src/features/agents/session-pane/agents-session-pane.tsx`](../../../../src/features/agents/session-pane/agents-session-pane.tsx)（原顶部工具栏、独立会话改名/删除、Issue 状态拆分推进按钮）
 - [`src/features/agents/session-workspace/session-workspace-tabs.tsx`](../../../../src/features/agents/session-workspace/session-workspace-tabs.tsx)（`会话` / `终端` / `浏览器` / `文件` / `变更` 常驻 `hidden` 保活 Tab 栏）
-- [`src/features/agents/session-workspace/session-display-mode-switch.tsx`](../../../../src/features/agents/session-workspace/session-display-mode-switch.tsx)（`ArrowLeftRight` 图标切换 + 运行中确认弹窗）
+- `src/features/agents/session-workspace/session-display-mode-switch.tsx`（历史组件，现已并入 [`src/features/agents/session-pane/session-topbar-actions.tsx`](../../../../src/features/agents/session-pane/session-topbar-actions.tsx)；原 `ArrowLeftRight` 图标切换 + 运行中确认弹窗）
 - [`src/features/agents/session-side-panel/session-side-panel.tsx`](../../../../src/features/agents/session-side-panel/session-side-panel.tsx) 与 [`session-issue-panel.tsx`](../../../../src/features/agents/session-side-panel/session-issue-panel.tsx)
 - [`src/features/agents/message-stream/output-source.ts`](../../../../src/features/agents/message-stream/output-source.ts)（现有 `projectMessageStream` 按 `subagentId` 过滤逻辑）
 - [`src/features/agents/message-stream/message-stream-reducer.ts`](../../../../src/features/agents/message-stream/message-stream-reducer.ts)（现有 `state.subagents` 花名册与 `scopedTimelineId`）
@@ -60,7 +60,7 @@
     - 动态可关闭 `终端` / `浏览器` 工具 Tab（通过 `+` 下拉新增）；
     - 单槽可关闭 `文件` / `变更` Tab（点击右侧抽屉文件树或变更列表打开）。
   - **右侧（动作区）**：
-    1. **展示形式切换图标**：严格复用既有 [`SessionDisplayModeSwitch`](../../../../src/features/agents/session-workspace/session-display-mode-switch.tsx)（`ArrowLeftRight` 双向切换图标 + Tooltip「切换为终端视图 / 切换为消息视图」+ 运行中确认弹窗），**禁止改成 `JSON | TUI` 生涩文字分段**；
+    1. **展示形式切换图标**：严格复用既有 `SessionDisplayModeSwitch`（已移出为 [`SessionTopbarActions`](../../../../src/features/agents/session-pane/session-topbar-actions.tsx) 菜单项；原 `ArrowLeftRight` 双向切换图标 + Tooltip「切换为终端视图 / 切换为消息视图」+ 运行中确认弹窗），**禁止改成 `JSON | TUI` 生涩文字分段**；
     2. **生命周期推进动作**：关联 Issue 的会话保留拆分推进按钮（运行中：`移至 Review ▾`；Review 态：`标记完成 ▾` 走完成流程；已完成态隐藏）；独立 Session 保留 `⋯` 菜单（重命名、删除并同步清理托管 Worktree）；
     3. **右侧抽屉折叠开关**（`PanelRight` 图标）：随时展开/收起 `SessionSidePanel`。
 

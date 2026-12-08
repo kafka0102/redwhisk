@@ -210,10 +210,7 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
               projectId={1}
               sessionAgentType="codex"
               sessionContent={<div>Session body</div>}
-              sessionDisplayMode="json"
               sessionId={101}
-              sessionIssueStatus="running"
-              sessionStatus="running"
               singleRowTopbar
               toolTabs={[]}
               rightActions={

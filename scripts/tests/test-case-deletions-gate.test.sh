@@ -99,4 +99,74 @@ git -C "${sample}" commit -q -m "split tests across files"
 TEST_DELETION_ROOT="${sample}" node "${gate}" --from "${split_base}" >/dev/null ||
   fail "跨文件拆分搬家不应误报"
 
+echo "==> 8. --from <ref> 模式下提交正文 Allow-Test-Deletions trailer 放行被点名文件"
+trailer_a="${sample}/src/features/demo/trailer-a.test.ts"
+trailer_b="${sample}/src/features/demo/trailer-b.test.ts"
+write_cases "${trailer_a}" 1 10
+write_cases "${trailer_b}" 1 10
+git -C "${sample}" add "${trailer_a}" "${trailer_b}"
+git -C "${sample}" commit -q -m "add trailer targets"
+trailer_base="$(git -C "${sample}" rev-parse HEAD)"
+write_cases "${trailer_a}" 1 2
+git -C "${sample}" add "${trailer_a}"
+git -C "${sample}" commit -q -m "refactor: trim trailer-a" -m "Allow-Test-Deletions: src/features/demo/trailer-a.test.ts (behavior migrated to component tests)"
+trailer_out="$(TEST_DELETION_ROOT="${sample}" node "${gate}" --from "${trailer_base}" 2>&1)" ||
+  fail "精确 Allow-Test-Deletions trailer 应放行 trailer-a：${trailer_out}"
+if [[ "${trailer_out}" != *"已由提交 trailer 审计放行：src/features/demo/trailer-a.test.ts"* ]] ||
+   [[ "${trailer_out}" != *"behavior migrated to component tests"* ]]; then
+  fail "放行输出应包含审计文件与原因：${trailer_out}"
+fi
+
+echo "==> 9. 同范围未声明测试文件批量删减仍被拦截"
+write_cases "${trailer_b}" 1 2
+git -C "${sample}" add "${trailer_b}"
+git -C "${sample}" commit -q -m "trim trailer-b without trailer"
+set +e
+unlisted_out="$(TEST_DELETION_ROOT="${sample}" node "${gate}" --from "${trailer_base}" 2>&1)"
+unlisted_rc=$?
+set -e
+if (( unlisted_rc == 0 )); then
+  fail "未声明文件 trailer-b 仍应失败拦截"
+fi
+if [[ "${unlisted_out}" != *"trailer-b.test.ts"* ]]; then
+  fail "报错应点名未声明的 trailer-b.test.ts：${unlisted_out}"
+fi
+
+echo "==> 10. 通配符 * 或缺少原因的 Allow-Test-Deletions trailer 不放行"
+bad_base="$(git -C "${sample}" rev-parse HEAD)"
+bad_wild="${sample}/src/features/demo/bad-wild.test.ts"
+bad_empty="${sample}/src/features/demo/bad-empty.test.ts"
+bad_nontest="${sample}/src/features/demo/bad-nontest.test.ts"
+write_cases "${bad_wild}" 1 10
+write_cases "${bad_empty}" 1 10
+write_cases "${bad_nontest}" 1 10
+git -C "${sample}" add "${bad_wild}" "${bad_empty}" "${bad_nontest}"
+git -C "${sample}" commit -q -m "add invalid trailer test fixtures"
+invalid_base="$(git -C "${sample}" rev-parse HEAD)"
+write_cases "${bad_wild}" 1 2
+write_cases "${bad_empty}" 1 2
+write_cases "${bad_nontest}" 1 2
+git -C "${sample}" add "${bad_wild}" "${bad_empty}" "${bad_nontest}"
+git -C "${sample}" commit -q -m "invalid trailers" \
+  -m "Allow-Test-Deletions: src/features/demo/*.test.ts (wildcard)" \
+  -m "Allow-Test-Deletions: src/features/demo/bad-empty.test.ts (   )" \
+  -m "Allow-Test-Deletions: src/features/demo/plain.ts (not a test file)"
+if TEST_DELETION_ROOT="${sample}" node "${gate}" --from "${invalid_base}" >/dev/null 2>&1; then
+  fail "通配符、空原因或非测试路径 trailer 均不应放行"
+fi
+
+echo "==> 11. 后续新提交补齐 Allow-Test-Deletions trailer 可放行整段 <base>..HEAD"
+printf 'note\n' >"${sample}/README.md"
+git -C "${sample}" add README.md
+git -C "${sample}" commit -q -m "chore: supplement test deletion trailers" \
+  -m "Allow-Test-Deletions: src/features/demo/bad-wild.test.ts (deleted deprecated suite)" \
+  -m "Allow-Test-Deletions: src/features/demo/bad-empty.test.ts (merged into integration spec)" \
+  -m "Allow-Test-Deletions: src/features/demo/bad-nontest.test.ts (replaced by e2e contract)"
+followup_out="$(TEST_DELETION_ROOT="${sample}" node "${gate}" --from "${invalid_base}" 2>&1)" ||
+  fail "后续新提交补齐精确 trailer 后应放行整段 diff：${followup_out}"
+if [[ "${followup_out}" != *"已由提交 trailer 审计放行：src/features/demo/bad-wild.test.ts"* ]] ||
+   [[ "${followup_out}" != *"merged into integration spec"* ]]; then
+  fail "后续补齐 trailer 放行日志不完整：${followup_out}"
+fi
+
 echo "PASS: test case deletions gate"

@@ -17,6 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = path.resolve(here, "../../..");
 const tsFiles = [
   path.join(srcDir, "shared/agents/agent-type.ts"),
+  path.join(srcDir, "shared/issues/issue-delete-command.ts"),
   path.join(srcDir, "features/project/project-commands.ts"),
   path.join(srcDir, "features/project/project-forge-commands.ts"),
   path.join(srcDir, "features/issues/issue-commands.ts"),
@@ -28,6 +29,7 @@ const tsFiles = [
   path.join(srcDir, "features/issues/change-request-commands.ts"),
   path.join(srcDir, "features/issues/issue-completion/closeout-action.ts"),
   path.join(srcDir, "features/agents/agent-session-commands.ts"),
+  path.join(srcDir, "features/agents/standalone-session-complete-commands.ts"),
   path.join(srcDir, "features/agents/agent-terminal-commands.ts"),
   // agent-session DTOs 一部分定义在 agent-stream-types.ts（事件流 / timeline / 权限 /
   // 模型 / 模式等），agent-session-commands.ts 通过 `import type` 复用。该文件是

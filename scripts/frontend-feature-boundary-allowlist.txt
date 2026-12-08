@@ -12,7 +12,6 @@ src/features/agents/session-side-panel/session-issue-drawer.tsx -> ../../issues/
 src/features/agents/session-side-panel/session-issue-panel.test.tsx -> ../../issues/issue-commands
 src/features/agents/session-side-panel/session-issue-panel.tsx -> ../../issues/issue-commands
 src/features/agents/session-workspace/session-change-diff.tsx -> ../../code/code-markdown-preview
-src/features/agents/session-workspace/session-display-mode-switch.tsx -> ../../settings/agent-display-mode
 src/features/agents/session-workspace/session-file-viewer.tsx -> ../../code/code-markdown-preview
 src/features/agents/session-workspace/session-inline-terminal-panel.tsx -> ../../terminals/project-terminal
 src/features/agents/session-workspace/session-terminal-tab.tsx -> ../../terminals/project-terminal
@@ -90,8 +89,6 @@ src/features/project/create-project-issues-step.tsx -> ../settings/settings-issu
 src/features/project/project-commands.ts -> ../settings/issue-source-commands
 src/features/settings/about-panel.tsx -> ../app-update/open-release-page
 src/features/settings/about-panel.tsx -> ../app-update/use-update-status
-src/features/settings/agent-display-mode.test.ts -> ../agents/agent-session-commands
-src/features/settings/agent-display-mode.ts -> ../agents/agent-session-commands
 src/features/settings/saved-agent-skill-form.tsx -> ../agents/agent-visuals
 src/features/settings/settings-agents-panel.tsx -> ../agents/agent-visuals
 src/features/settings/settings-general-panel.test.tsx -> ../project/project-commands

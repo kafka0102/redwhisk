@@ -26,7 +26,7 @@ use crate::types::issue::IssueStatus;
 
 use super::tui_start_tests::{open_db, service, test_pty};
 
-const ARCHIVE_BODY: &str = "archived-session-body\n";
+pub(super) const ARCHIVE_BODY: &str = "archived-session-body\n";
 const RUNTIME_BODY: &str = "original-runtime-log\n";
 
 const HOST_HOOK_ENV_KEYS: [&str; 4] = [
@@ -170,7 +170,7 @@ pub(super) fn seed_session(connection: &rusqlite::Connection, spec: SeedSpec<'_>
     }
 }
 
-fn write_probe_sleep_script(script_path: &Path, probe_path: &Path) {
+pub(super) fn write_probe_sleep_script(script_path: &Path, probe_path: &Path) {
     let tmp_probe = format!("{}.tmp", probe_path.display());
     let body = format!(
         "#!/bin/sh\nif [ \"$1\" = \"models\" ]; then exit 0; fi\nprintf 'CWD=%s\\nARGS=%s\\nREDWHISK_SESSION_ID=%s\\nREDWHISK_AGENT_KIND=%s\\nOPENCODE_CONFIG_CONTENT=%s\\n' \"$(pwd -P)\" \"$*\" \"${{REDWHISK_SESSION_ID:-MISSING}}\" \"${{REDWHISK_AGENT_KIND:-MISSING}}\" \"${{OPENCODE_CONFIG_CONTENT:-MISSING}}\" > '{tmp_probe}'\nmv '{tmp_probe}' '{}'\nsleep 30\n",
@@ -182,7 +182,7 @@ fn write_probe_sleep_script(script_path: &Path, probe_path: &Path) {
     fs::set_permissions(script_path, perms).expect("chmod");
 }
 
-fn wait_for_probe(probe_path: &Path) -> String {
+pub(super) fn wait_for_probe(probe_path: &Path) -> String {
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline {
         if let Ok(text) = fs::read_to_string(probe_path) {

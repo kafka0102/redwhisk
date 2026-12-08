@@ -16,7 +16,7 @@ usage() {
 
 聚焦模式先执行 `cargo test ... -- --list` 确认过滤至少命中一个测试，再执行真实测试。
 全量模式（`--lib-all`）剥离宿主 `REDWHISK_*` 环境变量后执行全量 `cargo test --lib`；
-未显式传入 `--test-threads` 时，默认追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-4}` 防止高并发 PTY/子进程超时。
+未显式传入 `--test-threads` 时，默认追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 防止高并发 PTY/子进程超时。
 USAGE
 }
 
@@ -57,7 +57,7 @@ case "${selector}" in
       esac
     done
     if (( ! has_test_threads )); then
-      default_threads="${REDWHISK_CARGO_TEST_THREADS:-4}"
+      default_threads="${REDWHISK_CARGO_TEST_THREADS:-2}"
       if (( has_double_dash )); then
         cargo_args+=("--test-threads=${default_threads}")
       else

@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -278,34 +278,51 @@ describe("AgentsSessionPane displayMode 视图分流", () => {
   });
 });
 
-describe("AgentsSessionPane display mode switch button", () => {
+describe("AgentsSessionPane display mode switch in topbar menu", () => {
   function renderSwitch(options: {
     agentType: AgentSessionListItem["agentType"];
     displayMode?: "json" | "tui";
     issueStatus: "running" | "completed" | null;
+    sessionStatus?: AgentSessionListItem["status"];
+    logPath?: string;
   }) {
     const sessionId = 31;
+    const isLinked = options.issueStatus !== null;
     const selectedSession = buildSession({
       sessionId,
+      issueId: isLinked ? 9 : null,
+      issueNumber: isLinked ? 9 : null,
+      issueTitle: isLinked ? "Issue #9" : null,
       agentType: options.agentType,
       issueStatus: options.issueStatus,
       displayMode: options.displayMode ?? "json",
-      status: "stopped",
+      status: options.sessionStatus ?? "stopped",
+      logPath: options.logPath ?? "/tmp/log",
     });
     const workspace = buildWorkspace({
       sessionId,
+      issueId: isLinked ? 9 : null,
       agentType: options.agentType,
       issueStatus: options.issueStatus,
-      sessionStatus: "stopped",
+      sessionStatus: options.sessionStatus ?? "stopped",
       displayMode: options.displayMode ?? "json",
+      logPath: options.logPath ?? "/tmp/log",
     });
     return render(
       <AgentsSessionPane
-        canRenderTransitionButton={false}
-        canRenderTransitionMenu={false}
-        isTransitionMenuOpen={false}
+        canRenderTransitionButton={options.issueStatus === "running"}
+        canRenderTransitionMenu={options.issueStatus === "running"}
         isTransitionPending={false}
-        linkedIssue={null}
+        linkedIssue={
+          isLinked
+            ? {
+                issueId: 9,
+                issueNumber: 9,
+                issueStatus: options.issueStatus,
+                issueTitle: "Issue #9",
+              }
+            : null
+        }
         isDeletingSession={false}
         isRenamingSessionTitle={false}
         isSidePanelOpen={false}
@@ -318,45 +335,65 @@ describe("AgentsSessionPane display mode switch button", () => {
         onOpenFilePath={vi.fn()}
         onSelectWorkspaceTab={vi.fn()}
         onToggleSidePanel={vi.fn()}
-        onToggleTransitionMenu={vi.fn()}
         onTransitionAction={vi.fn()}
         onTransitionMainAction={vi.fn()}
         projectId={1}
         selectedSession={selectedSession}
         cachedSessionIds={[sessionId]}
         sessionWorkspaces={[workspace]}
-        transitionButtonLabel={null}
-        transitionMenuOptions={[]}
-        transitionPhase={null}
+        transitionButtonLabel={
+          options.issueStatus === "running" ? "Mark review" : null
+        }
+        transitionMenuOptions={
+          options.issueStatus === "running"
+            ? [
+                { action: "review", label: "Review" },
+                { action: "done", label: "Done" },
+              ]
+            : []
+        }
+        transitionPhase={options.issueStatus}
       />,
     );
   }
 
-  it("shows the switch for an unfinished Codex session", () => {
+  it("shows Switch to TUI inside the topbar menu for an unfinished Codex session", () => {
     renderSwitch({ agentType: "codex", issueStatus: "running" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open status options" }),
+    );
     expect(
-      screen.getByRole("button", { name: "Switch to terminal" }),
+      screen.getByRole("menuitem", { name: "Switch to TUI" }),
     ).toBeInTheDocument();
   });
 
-  it("shows the switch for an unfinished Antigravity session", () => {
+  it("shows Switch to TUI inside the topbar menu for an unfinished Antigravity session", () => {
     renderSwitch({ agentType: "antigravity", issueStatus: "running" });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open status options" }),
+    );
     expect(
-      screen.getByRole("button", { name: "Switch to terminal" }),
+      screen.getByRole("menuitem", { name: "Switch to TUI" }),
     ).toBeInTheDocument();
   });
 
-  it("hides the display-mode switch for DeepSeek while an issue is unfinished", () => {
+  it("hides the display-mode switch in topbar menu for DeepSeek while an issue is unfinished", () => {
     renderSwitch({
       agentType: "deepseek",
       issueStatus: "running",
     });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open status options" }),
+    );
     expect(
-      screen.queryByRole("button", { name: "Switch to terminal" }),
+      screen.queryByRole("menuitem", { name: "Switch to TUI" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Switch to messages" }),
+      screen.queryByRole("menuitem", { name: "Switch to messages" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Delete" }),
+    ).toBeInTheDocument();
   });
 
   it("keeps a stopped unfinished issue on the session view", () => {
@@ -367,7 +404,7 @@ describe("AgentsSessionPane display mode switch button", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("completed json issue renders the archive view directly without read-only switch controls", async () => {
+  it("completed json issue renders the archive view directly without display-mode switch controls", async () => {
     const { switchAgentSessionDisplayMode, resumeAgentSession } =
       await import("../agent-session-commands");
     renderSwitch({ agentType: "codex", issueStatus: "completed" });
@@ -382,20 +419,23 @@ describe("AgentsSessionPane display mode switch button", () => {
     expect(
       screen.queryByTestId("agent-session-view:31"),
     ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "More session actions" }),
+    );
     expect(
-      screen.queryByRole("button", { name: "Switch to messages" }),
+      screen.queryByRole("menuitem", { name: "Switch to messages" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Switch to terminal" }),
+      screen.queryByRole("menuitem", { name: "Switch to TUI" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Back to archive" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("menuitem", { name: "Delete" }),
+    ).toBeInTheDocument();
     expect(resumeAgentSession).not.toHaveBeenCalled();
     expect(switchAgentSessionDisplayMode).not.toHaveBeenCalled();
   });
 
-  it("completed tui issue also renders the archive view directly without read-only switch controls", () => {
+  it("completed tui issue also renders the archive view directly without display-mode switch controls", () => {
     renderSwitch({
       agentType: "codex",
       displayMode: "tui",
@@ -412,24 +452,27 @@ describe("AgentsSessionPane display mode switch button", () => {
     expect(
       screen.queryByTestId("agent-tui-session-view:31"),
     ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "More session actions" }),
+    );
     expect(
-      screen.queryByRole("button", { name: "Switch to terminal" }),
+      screen.queryByRole("menuitem", { name: "Switch to TUI" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Switch to messages" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Back to archive" }),
+      screen.queryByRole("menuitem", { name: "Switch to messages" }),
     ).not.toBeInTheDocument();
   });
 
-  it("shows the switch for standalone sessions (issueStatus === null) across switchable agents and hides for deepseek", () => {
+  it("shows the switch in topbar menu for standalone sessions across switchable agents and hides for deepseek or completed archive", () => {
     const { unmount } = renderSwitch({
       agentType: "opencode",
       issueStatus: null,
     });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open status options" }),
+    );
     expect(
-      screen.getByRole("button", { name: "Switch to terminal" }),
+      screen.getByRole("menuitem", { name: "Switch to TUI" }),
     ).toBeInTheDocument();
     unmount();
 
@@ -438,15 +481,45 @@ describe("AgentsSessionPane display mode switch button", () => {
       displayMode: "tui",
       issueStatus: null,
     });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open status options" }),
+    );
     expect(
-      screen.getByRole("button", { name: "Switch to messages" }),
+      screen.getByRole("menuitem", { name: "Switch to messages" }),
     ).toBeInTheDocument();
     grok.unmount();
 
-    renderSwitch({ agentType: "deepseek", issueStatus: null });
+    const deepseek = renderSwitch({
+      agentType: "deepseek",
+      issueStatus: null,
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open status options" }),
+    );
     expect(
-      screen.queryByRole("button", { name: "Switch to terminal" }),
+      screen.queryByRole("menuitem", { name: "Switch to TUI" }),
     ).not.toBeInTheDocument();
+    deepseek.unmount();
+
+    renderSwitch({
+      agentType: "codex",
+      issueStatus: null,
+      sessionStatus: "closed",
+      logPath:
+        "/tmp/data/session-logs/archive/project-1/archive-project-1-standalone-session-31.log",
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "More session actions" }),
+    );
+    expect(
+      screen.queryByRole("menuitem", { name: "Switch to TUI" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Rename session" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Delete" }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -489,8 +562,14 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     );
 
     expect(
-      screen.queryByRole("button", { name: "Open status options" }),
+      screen.queryByRole("button", { name: "Mark review" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Mark done" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Open status options" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Open session side panel" }),
     ).toBeInTheDocument();
@@ -908,9 +987,10 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     expect(screen.getByTestId("agent-session-view:81")).toBeInTheDocument();
   });
 
-  it("省略 layoutMode 默认使用 legacy 保留 .agents-session-toolbar；传入 layoutMode=single-row 时移除标题行并通过 ⋯ 弹窗重命名与触发运行中视图切换确认", async () => {
+  it("省略 layoutMode 默认使用 legacy 保留 .agents-session-toolbar；传入 layoutMode=single-row 时移除标题行并通过分体下拉弹窗重命名与触发运行中视图切换确认", async () => {
     const user = userEvent.setup();
     const onRenameSessionTitle = vi.fn().mockResolvedValue(undefined);
+    const onCompleteStandaloneSession = vi.fn();
     const session = buildSession({
       sessionId: 91,
       title: "Standalone Original",
@@ -921,7 +1001,6 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     const baseProps = {
       canRenderTransitionButton: false,
       canRenderTransitionMenu: false,
-      isTransitionMenuOpen: false,
       isTransitionPending: false,
       linkedIssue: null,
       isDeletingSession: false,
@@ -931,12 +1010,12 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
       onCloseWorkspaceTab: vi.fn(),
       onCreateBrowserTab: vi.fn(),
       onCreateTerminalTab: vi.fn(),
+      onCompleteStandaloneSession,
       onDeleteSession: vi.fn(),
       onRenameSessionTitle,
       onOpenFilePath: vi.fn(),
       onSelectWorkspaceTab: vi.fn(),
       onToggleSidePanel: vi.fn(),
-      onToggleTransitionMenu: vi.fn(),
       onTransitionAction: vi.fn(),
       onTransitionMainAction: vi.fn(),
       projectId: 1,
@@ -964,13 +1043,17 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
       container.querySelector(".session-workspace-tabs--single-row"),
     ).not.toBeNull();
 
-    // ⋯ -> Rename session title 弹出对话框并提交
+    // 省略 isCompletingStandalone 默认不禁用完成按钮
+    const completeButton = screen.getByRole("button", { name: "Mark done" });
+    expect(completeButton).not.toBeDisabled();
+    await user.click(completeButton);
+    expect(onCompleteStandaloneSession).toHaveBeenCalledTimes(1);
+
+    // ▾ -> Rename session 弹出对话框并提交
     await user.click(
-      screen.getByRole("button", { name: "More session actions" }),
+      screen.getByRole("button", { name: "Open status options" }),
     );
-    await user.click(
-      screen.getByRole("menuitem", { name: "Rename session title" }),
-    );
+    await user.click(screen.getByRole("menuitem", { name: "Rename session" }));
     const input = await screen.findByRole("textbox", { name: "Session title" });
     await user.clear(input);
     await user.type(input, "Renamed via dialog");
@@ -982,12 +1065,185 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
       );
     });
 
-    // ArrowLeftRight 运行中切换视图弹出确认框
+    // ▾ -> Switch to TUI 运行中切换视图弹出确认框
     await user.click(
-      screen.getByRole("button", { name: "Switch to terminal" }),
+      screen.getByRole("button", { name: "Open status options" }),
     );
+    await user.click(screen.getByRole("menuitem", { name: "Switch to TUI" }));
     expect(screen.getByRole("dialog")).toHaveTextContent(
       "A session cannot run two tasks at once",
     );
+  });
+
+  it("透传 isCompletingStandalone、onDeleteLinkedIssue、onDisplayModeSwitchError 与 onCloseTransitionMenu，且已完成独立 Session 在传统双行仍支持标题编辑", async () => {
+    const user = userEvent.setup();
+    const { switchAgentSessionDisplayMode } =
+      await import("../agent-session-commands");
+    vi.mocked(switchAgentSessionDisplayMode).mockRejectedValueOnce(
+      new Error("pane switch failed"),
+    );
+
+    const onDeleteLinkedIssue = vi.fn();
+    const onDisplayModeSwitchError = vi.fn();
+    const onCloseTransitionMenu = vi.fn();
+
+    const completedStandalone = buildSession({
+      sessionId: 92,
+      title: "Archived Standalone",
+      status: "closed",
+      issueId: null,
+      issueStatus: null,
+      logPath:
+        "/tmp/data/session-logs/archive/project-1/archive-project-1-standalone-session-92.log",
+    });
+
+    const { rerender } = render(
+      <AgentsSessionPane
+        canRenderTransitionButton={false}
+        canRenderTransitionMenu={false}
+        isCompletingStandalone={true}
+        isTransitionPending={false}
+        linkedIssue={null}
+        isDeletingSession={false}
+        isRenamingSessionTitle={false}
+        isSidePanelOpen={false}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onDeleteSession={vi.fn()}
+        onRenameSessionTitle={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+        onToggleSidePanel={vi.fn()}
+        onTransitionAction={vi.fn()}
+        onTransitionMainAction={vi.fn()}
+        projectId={1}
+        selectedSession={buildSession({
+          sessionId: 92,
+          title: "Active Standalone",
+          status: "stopped",
+          issueId: null,
+        })}
+        cachedSessionIds={[92]}
+        sessionWorkspaces={[buildWorkspace({ sessionId: 92 })]}
+        transitionButtonLabel={null}
+        transitionMenuOptions={[]}
+        transitionPhase={null}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Mark done" })).toBeDisabled();
+
+    // 传统双行下已完成独立 Session 保留内联编辑并显示 ⋯ 菜单
+    rerender(
+      <AgentsSessionPane
+        canRenderTransitionButton={false}
+        canRenderTransitionMenu={false}
+        isTransitionPending={false}
+        linkedIssue={null}
+        isDeletingSession={false}
+        isRenamingSessionTitle={false}
+        isSidePanelOpen={false}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onDeleteSession={vi.fn()}
+        onRenameSessionTitle={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+        onToggleSidePanel={vi.fn()}
+        onTransitionAction={vi.fn()}
+        onTransitionMainAction={vi.fn()}
+        projectId={1}
+        selectedSession={completedStandalone}
+        cachedSessionIds={[92]}
+        sessionWorkspaces={[
+          buildWorkspace({
+            sessionId: 92,
+            sessionStatus: "closed",
+            logPath: completedStandalone.logPath,
+          }),
+        ]}
+        transitionButtonLabel={null}
+        transitionMenuOptions={[]}
+        transitionPhase={null}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Edit session title" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "More session actions" }),
+    ).toBeInTheDocument();
+
+    // 关联 Issue：受控开关透传 onCloseTransitionMenu，删除走 onDeleteLinkedIssue，切模式错误走 onDisplayModeSwitchError
+    const linkedSession = buildSession({
+      sessionId: 93,
+      projectId: 7,
+      issueId: 19,
+      issueNumber: 19,
+      issueTitle: "Linked",
+      issueStatus: "review",
+      status: "stopped",
+      displayMode: "json",
+    });
+    rerender(
+      <AgentsSessionPane
+        layoutMode="single-row"
+        canRenderTransitionButton={true}
+        canRenderTransitionMenu={true}
+        isTransitionMenuOpen={true}
+        isTransitionPending={false}
+        linkedIssue={{
+          issueId: 19,
+          issueNumber: 19,
+          issueStatus: "review",
+          issueTitle: "Linked",
+        }}
+        isDeletingSession={false}
+        isRenamingSessionTitle={false}
+        isSidePanelOpen={false}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseTransitionMenu={onCloseTransitionMenu}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onDeleteLinkedIssue={onDeleteLinkedIssue}
+        onDeleteSession={vi.fn()}
+        onDisplayModeSwitchError={onDisplayModeSwitchError}
+        onRenameSessionTitle={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+        onToggleSidePanel={vi.fn()}
+        onToggleTransitionMenu={vi.fn()}
+        onTransitionAction={vi.fn()}
+        onTransitionMainAction={vi.fn()}
+        projectId={1}
+        selectedSession={linkedSession}
+        cachedSessionIds={[93]}
+        sessionWorkspaces={[
+          buildWorkspace({
+            sessionId: 93,
+            projectId: 7,
+            issueId: 19,
+            issueStatus: "review",
+            sessionStatus: "stopped",
+          }),
+        ]}
+        transitionButtonLabel="Mark done"
+        transitionMenuOptions={[]}
+        transitionPhase="review"
+      />,
+    );
+
+    await user.click(screen.getByRole("menuitem", { name: "Switch to TUI" }));
+    expect(onCloseTransitionMenu).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(onDisplayModeSwitchError).toHaveBeenCalledTimes(1);
+    });
+
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(onDeleteLinkedIssue).toHaveBeenCalledTimes(1);
   });
 });

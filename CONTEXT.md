@@ -2,6 +2,8 @@
 
 RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用于管理项目 Issue 与 Agent 执行会话。
 
+> 本文件记录领域概念与行为不变量；完整 Tauri command 签名与后端错误 reason 映射以 [docs/architecture-design/tauri-contract.md](./docs/architecture-design/tauri-contract.md) 为单一事实源，不在本文重复枚举。
+
 ## 术语索引（按模块速查）
 
 > 用 `rg -n "^\*\*<术语名称>" CONTEXT.md` 局部读取定义与 `_Avoid_` 边界，避免整篇通读。
@@ -346,8 +348,8 @@ _Avoid_: 纯 UI 别名、按 CLI 能力判定、不终止进程的热切换、De
 _Avoid_: 一个 Issue 绑定多个有效 Session、仅限单一入口创建
 
 **独立 Agent Session**：
-不关联任何 Issue（`issue_id IS NULL`）的一等 Agent Session，从 Sessions 列表右上角 `+` 创建。支持选择启用 Agent Profile、启动期模型、工作目录（`current_branch` 或 RedWhisk 托管 `session-{number}-{repo_slug}` Worktree）与基分支；按 `displayMode` 分流启动：`tui` 以 `initial_prompt: None` 直启交互式 PTY，`json` 注册空对话结构化句柄（`status = 'running'`、`is_turn_running = 0`）待首条消息开启对话。支持列表点击标题内联改名并锁定、右侧 `Session | 变更 | 文件` 抽屉（无 Issue 信息卡）、展示形式切换、续接与删除时默认清理托管 Worktree。
-_Avoid_: 必须绑假 Issue、启动即发空白占位 prompt、沿用 Issue 基本信息卡片、删除时无条件强删外部目录
+不关联任何 Issue（`issue_id IS NULL`）的一等 Agent Session，从 Sessions 列表右上角 `+` 创建。支持选择启用 Agent Profile、启动期模型、工作目录（`current_branch` 或 RedWhisk 托管 `session-{number}-{repo_slug}` Worktree）与基分支；按 `displayMode` 分流启动：`tui` 以 `initial_prompt: None` 直启交互式 PTY，`json` 注册空对话结构化句柄（`status = 'running'`、`is_turn_running = 0`）待首条消息开启对话。支持列表点击标题内联改名并锁定、右侧 `Session | 变更 | 文件` 抽屉（无 Issue 信息卡）、展示形式切换、续接与删除时默认清理托管 Worktree。在 Session 顶栏操作形态上，关联 Issue 会话按状态呈现 `[移至 Review / 待验收 | ▾]`、`[标记完成 / 完成 | ▾]` 或已完成态 `⋯`（下拉末尾提供红色「删除」以同步删除 Issue、关联 Session 与托管 Worktree）；进行中独立 Session 则在 `SessionTopbarActions` 呈现 `[完成 | ▾]` 分体按钮（菜单含「完成」「修改会话名称」、按能力显示的「切换到 TUI / 切换到消息」及红色「删除」独立会话）。点击「完成」走 `complete_standalone_agent_session` 完成流：无 Worktree（`current_branch`）时不弹窗直接关停运行时并归档关闭；有 Worktree（`worktree`）时先弹窗（`StandaloneWorktreeCompleteDialog`）提示工作分支与 base 分支，确认后仅走合并到 base 分支链路（不提供创建 PR/MR），经 dirty 三选（自动提交由 `detect_standalone_agent_commit_completion` 轮询并确认继续）→ 按 `target_branch ?? origin_branch` 合并清理 Worktree（外部或漂移 worktree 需 `confirm_worktree_cleanup` 二次确认）→ 归档关闭，合并冲突或目标分支 dirty 时复用 `AgentMergePromptDialog` 注入自动合并提示。完成后 `status = 'closed'` 且 `log_path` 写入 `session-logs/archive/`（`is_completed_standalone_session` / `isCompletedStandaloneSession`），主区变为只读归档回看（`AgentTuiArchiveMarkdownView`，隐藏输入框并禁止 TUI 自动续接与展示形式切换），右侧栏「会话信息」支持「打开原始会话」，右上角收敛为 `⋯`（含「修改会话名称」与红色「删除」）；与之相对，重启、异常或 `/exit` 退出且保留 `session-logs/runtime/` 运行日志的 `stopped` / `crashed` / 未归档 `closed` 态仍可续接、切模式并触发完成流。
+_Avoid_: 必须绑假 Issue、启动即发空白占位 prompt、沿用 Issue 基本信息卡片、删除时无条件强删外部目录、把独立 Worktree 完成做成创建 PR/MR、把未归档的 stopped/crashed/closed 误判为已完成归档、完成归档后继续自动续接
 
 **历史独立 Session**：
 迁移 `0069_standalone_session_title_source` 落地前已存在的 `issue_id IS NULL` 存量 Agent Session；迁移将其 `title_source` 默认置为 `'user'` 以锁定既有标题不被自动覆写，其余列表、续接、展示形式切换、消息收发、改标题与删除路径与新建独立 Agent Session 一致。
@@ -362,8 +364,8 @@ Agent Session 上持久化的 displayMode。启动时从所属 Agent profile 拷
 _Avoid_: 实时跟随 profile、内存-only 运行时标记
 
 **展示形式切换**：
-用户在同一 Agent Session 上把 json 与 tui 对调。关联 Issue 未完成，或该会话为独立 Agent Session（`issue_id IS NULL`）时即可切换，进程已停也行；进程仍在跑时先确认，再终止进程，并用同一 Provider 会话标识按新展示形式拉起。切换后用户需自行输入「继续」一类指令恢复执行。切到 json 时，从该 Agent 本机会话记录回填切换前已完成的轮次到消息流（独立 Session 写入 `build_standalone_runtime_structured_log_path` 对应结构化日志）。仅当该 Agent 类型同时支持两种展示形式时可用。
-_Avoid_: 双进程并行、不终止进程的热切换、改 profile 默认值来代替本次切换、切到 json 后消息流从空白开始、进程已停就隐藏切换、拒绝所有独立 Session 切换
+用户在同一 Agent Session 上把 json 与 tui 对调；切换入口合并在 Session 顶栏状态/完成分体按钮右侧下拉菜单中（「切换到 TUI / 切换到消息」）。仅在关联 Issue 未完成，或该会话为未完成归档的独立 Agent Session（`issue_id IS NULL` 且非 `is_completed_standalone_session`），且该 Agent 类型支持双向切换（`getDisplayModeDefaults(agentType).canSwitch`，排除 DeepSeek Harness）时可用，进程已停（`stopped`、`crashed` 与未归档 `closed`）也行；已完成态（含已完成 Issue 与已完成归档独立 Session）及不支持双向切换的 Agent 均隐藏该菜单项并在后端拒绝切换（完整拒绝 reason 映射见 `docs/architecture-design/tauri-contract.md`）。进程仍在跑时先确认，再终止进程，并用同一 Provider 会话标识按新展示形式拉起。切换后用户需自行输入「继续」一类指令恢复执行。切到 json 时，从该 Agent 本机会话记录回填切换前已完成的轮次到消息流（独立 Session 写入 `build_standalone_runtime_structured_log_path` 对应结构化日志）。
+_Avoid_: 双进程并行、不终止进程的热切换、改 profile 默认值来代替本次切换、切到 json 后消息流从空白开始、进程已停就隐藏切换、拒绝所有独立 Session 切换、在标签栏单独保留 ⇄ 切换按钮、对已完成归档独立 Session 开放切换
 
 **Issue Session 归档**：
 Issue 完成时将关联 Agent Session 的 runtime 会话日志固化到 archive 路径后的只读产物（不再向 `session-logs/replay/` 复制原始运行日志）；形态由 Session 展示形式快照决定——json 为整份会话日志逐行过滤后的 timeline JSONL，保留全部 Turn 的用户消息、助手消息和错误，不把工具输出留在内存，也不截成最近 50 个 Turn；同一 messageId 的助手消息只留最后一次完整正文；tui 为纯文本，只保留各用户输入及其对应结论性正文（过程性工具输出、中间思考、输入框里未写完的残句与 TUI chrome 不入档）。回看时 json 以用户卡与助手卡交替展示，同一条消息只留最新一份；用户卡超过五行可展开，助手卡不折叠。新写入的 tui 归档在用户块每一行（含原文空行）前加 `›`，回看据此切成同样的交替卡片，用户卡同样超过五行可展开，结论块保留来源中的标题与段落空行且不折叠。没有逐行 `›` 的既有 tui 归档仍整篇按 Markdown 展示。Codex、Claude Code、OpenCode、Grok、Antigravity 的 TUI 都以该 Agent 自己的本机会话记录为事实源逐轮提取（其中 Antigravity 优先读取 `~/.gemini/antigravity-cli/brain/<provider_session_id>/.system_generated/logs/transcript_full.jsonl`，不存在时回退同目录 `transcript.jsonl`，缺失 `provider_session_id` 时经 `~/.gemini/antigravity-cli/conversation_summaries.db` 单次补查）；定位或解析不到时回退终端提取。历史错误形态的 TUI 归档不自动迁移。归档回看视图按 `sessionId` 在运行期内存中记录滚动偏移，切离 Activity、切 Session、切工作区 Tab、窗口失焦聚焦与卸载重挂载后恢复；零高度折叠态或加载恢复期间不覆写有效偏移，删除 Session 时同步清理并递增写者代际防复活。
@@ -378,8 +380,8 @@ Issue 已完成时，Session 主区直接且始终展示 Issue Session 归档（
 _Avoid_: 在主区标签栏原地切出只读终端、把查看进程记成运行中的 Session、在 Session 主区把已完成任务重新推入运行中、一轮结束就写临时归档
 
 **打开原始会话**：
-针对已完成 Issue 关联的 Agent Session，从右侧「会话信息」标题栏按钮触发的交互式原生 CLI 恢复入口（仅完成态展示按钮；可打开时不显示目录回落提示，不可用时禁用并说明原因）。后端经 `open_original_agent_session` 复用可关闭临时项目终端（`PtyCommandMode::InteractiveRun`）拉起对应 CLI resume（原目录存在时直接使用；原 worktree 已删除时仅允许 Codex 追加 `-C '<repo_path>'`、Claude、Antigravity 回落至项目主目录，OpenCode 与 Grok 禁用，DeepSeek 始终禁用），不注入 `REDWHISK_SESSION_ID` 等 TUI hook 环境变量，不改变 Issue/Session 状态与归档/原运行日志。前端在中间 `SessionWorkspaceTabs` 新开 `<Agent名称> · 原始会话` 临时终端 Tab 而不覆盖原「会话」归档 Tab，同 Session 已存在未关闭的原始会话 Tab 时直接聚焦不重开。
-_Avoid_: 用只读终端覆盖主区归档、注入 TUI hook 环境变量、对 OpenCode / Grok 在原 worktree 缺失时静默回落主目录、可打开时展示“目录已回落”提示、同一 Session 重复点击打开多个原始会话 Tab、把打开操作记成正式续接或修改 Issue 状态
+针对已完成 Issue 关联的 Agent Session 或已完成归档的独立 Agent Session（`is_completed_standalone_session` / `isCompletedStandaloneSession`），从右侧「会话信息」标题栏按钮触发的交互式原生 CLI 恢复入口（仅完成态展示按钮，未归档独立会话仍拒绝并返回 `originalSessionRequiresCompletedIssue`；可打开时不显示目录回落提示，不可用时禁用并说明原因）。后端经 `open_original_agent_session` 复用可关闭临时项目终端（`PtyCommandMode::InteractiveRun`）拉起对应 CLI resume（原目录存在时直接使用；原 worktree 已删除时仅允许 Codex 追加 `-C '<repo_path>'`、Claude、Antigravity 回落至项目主目录，OpenCode 与 Grok 禁用，DeepSeek 始终禁用），不注入 `REDWHISK_SESSION_ID` 等 TUI hook 环境变量，不改变 Issue/Session 状态与归档/原运行日志。前端在中间 `SessionWorkspaceTabs` 新开 `<Agent名称> · 原始会话` 临时终端 Tab 而不覆盖原「会话」归档 Tab，同 Session 已存在未关闭的原始会话 Tab 时直接聚焦不重开。
+_Avoid_: 用只读终端覆盖主区归档、注入 TUI hook 环境变量、对 OpenCode / Grok 在原 worktree 缺失时静默回落主目录、可打开时展示“目录已回落”提示、同一 Session 重复点击打开多个原始会话 Tab、把打开操作记成正式续接或修改 Issue 状态、对未归档独立 Session 开放原始会话按钮
 
 **消息流选择端点**：
 结构化消息流（json Session）拖拽选择时，指针落到命中不到文本的位置——滚动容器自己的 padding、或容器之外的相邻区域——浏览器内核对选区端点的命中测试会退化成「滚动容器内容起点」，长会话表现为整段被选中、复制到远超高亮范围的内容。前端在指针离开内容盒或命中不到文本时接管端点：把指针夹回内容盒边缘、按其可见文本位置重建选区，mouseup 后再连拍修正若干帧防止内核写回被夹端点；指针始终落在文本内容上时不介入，保持原生选择行为。
@@ -398,8 +400,8 @@ _Avoid_: 切离 Agents Activity 即卸载 xterm 实例、把 surfaceEpoch 拼进
 _Avoid_: 仅 Codex 语义的 id、前端伪造 id、与 RedWhisk session 主键混用
 
 **Agent Session 续接**（resume）：
-在既有 Agent Session 记录上重新拉起运行时，以继续同一外部对话上下文：json 走结构化 provider resume；tui 走交互式 PTY + 各 CLI 的续接命令。独立 Agent Session（`issue_id IS NULL`）以及关联 Issue 为 running 或 review 时可续接。已完成 Issue 只有用户显式把它切回运行中并确认时才可续接，且当前 Agent 必须支持该展示形式的续接并持有 Provider 会话标识；backlog Issue 不续接。若仅需用原生 CLI 打开已完成会话（不改状态），改走「打开原始会话」在临时终端 Tab 打开。Session 是否 closed 不再作为门禁（ADR-0044 supersede ADR-0033 第 2 条；ADR-0050 放宽已完成 Issue 的显式重开；ADR-0064 放宽独立 Agent Session 续接）。应用重启后无活跃 PTY 时，Agents 工作台打开 tui 会话可自动尝试续接。
-_Avoid_: 冷启动全新对话冒充续接、Issue 只读归档面板续接、无 providerSessionId 时静默新开会话、一刀切拒绝独立 Session 续接
+在既有 Agent Session 记录上重新拉起运行时，以继续同一外部对话上下文：json 走结构化 provider resume；tui 走交互式 PTY + 各 CLI 的续接命令。未完成归档的独立 Agent Session（`issue_id IS NULL`，含 `stopped`、`crashed` 与 runtime 路径下的未归档 `closed`）以及关联 Issue 为 running 或 review 时可续接；已完成归档的独立 Session（`is_completed_standalone_session`）不可再续接（`completedStandaloneSessionCannotRun`）。已完成 Issue 只有用户显式把它切回运行中并确认时才可续接，且当前 Agent 必须支持该展示形式的续接并持有 Provider 会话标识；backlog Issue 不续接。若仅需用原生 CLI 打开已完成归档会话（不改状态），改走「打开原始会话」在临时终端 Tab 打开。Session 是否 closed 不再作为门禁（ADR-0044 supersede ADR-0033 第 2 条；ADR-0050 放宽已完成 Issue 的显式重开；ADR-0064 放宽独立 Agent Session 续接）。应用重启后无活跃 PTY 时，Agents 工作台打开未完成归档的 tui 会话可自动尝试续接。
+_Avoid_: 冷启动全新对话冒充续接、只读归档面板续接、无 providerSessionId 时静默新开会话、一刀切拒绝未归档独立 Session 续接
 
 **Agent 启用状态**（enabled）：
 某 Agent profile 是否处于可用状态的布尔标记，默认启用；禁用的 profile 在 Agent 表中以浅灰行底区分，且在「启动 Agent 会话」的选择列表中隐藏。启用状态不决定列表顺序。本期启用状态仅前端过滤、后端不做启动校验。
@@ -492,7 +494,7 @@ _Avoid_: 数据分区、远程主键、同步游标
 _Avoid_: 第二套看板、远程主键、双向同步正文
 
 **同步删除宿主 Issue**：
-删除远程 Issue 时，确认框里对 GitHub 或 GitLab 远程 Issue 提供的选择：是否同时删除宿主上的这条 Issue。默认勾选。勾选后先删除宿主，成功才删除本地副本；宿主任何失败，包括找不到，都不删除本地，并显示错误。取消勾选只删除本地副本。待办编辑页和只读详情共用这一规则。
+删除远程 Issue 时，确认框里对 GitHub 或 GitLab 远程 Issue 提供的选择：是否同时删除宿主上的这条 Issue。默认勾选。勾选后先删除宿主，成功才删除本地副本；宿主任何失败，包括找不到，都不删除本地，并显示错误。取消勾选只删除本地副本。待办编辑页、只读详情以及 Session 顶栏关联 Issue 的红色「删除」（`LinkedIssueDeleteDialog` 依据 `AgentSessionListItem` 的 `issueSource` 与 `issueExternalProvider` 展示复选框，确认后调用同一 `delete_issue` 并清理全部前端会话缓存及 `issuePageStateCache`）共用这一规则。
 _Avoid_: 关闭远端、Issue 完成写回、把 404 当成已删除、只在其中一个删除确认框出现
 
 **宿主附件**：

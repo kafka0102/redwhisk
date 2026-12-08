@@ -1,5 +1,1 @@
-export interface DeleteIssueInput {
-  projectId: number;
-  issueId: number;
-  syncDeleteHost?: boolean;
-}
+export type { DeleteIssueInput } from "../../shared/issues/issue-delete-command";

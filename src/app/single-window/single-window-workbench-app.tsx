@@ -12,6 +12,7 @@ import { Toaster } from "../../components/ui/sonner";
 import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
 import { SingleWindowSessionsPane } from "../../features/agents/single-window/single-window-sessions-pane";
 import { IssueCompletionPrompts } from "../../features/issues/issue-completion/issue-completion-prompts";
+import { issuePageStateCache } from "../../features/issues/issues-activity-cache";
 import { CreateProjectDialog } from "../../features/project/create-project-dialog";
 import { useI18n } from "../../shared/i18n/i18n";
 import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
@@ -180,6 +181,14 @@ export function SingleWindowWorkbenchApp(): ReactElement {
                 refreshSessions={workbench.refreshSessions}
                 onSelectSession={workbench.setSelectedSessionId}
                 onOpenIssue={workbench.handleOpenIssueFromSession}
+                onLinkedIssueDeleted={(deletedProjectId, deletedIssueId) => {
+                  if (
+                    issuePageStateCache.get(deletedProjectId)
+                      ?.selectedIssueId === deletedIssueId
+                  ) {
+                    issuePageStateCache.delete(deletedProjectId);
+                  }
+                }}
                 renderCompletionPrompts={(promptProps) => (
                   <IssueCompletionPrompts
                     dirty={promptProps.dirty}

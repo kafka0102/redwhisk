@@ -204,3 +204,117 @@ fn list_by_project_id_trims_and_normalizes_provider_session_id() {
     assert_eq!(by_id(902), None);
     assert_eq!(by_id(903), None);
 }
+
+#[test]
+fn mark_completed_in_transaction_updates_stopped_crashed_and_unarchived_closed_sessions() {
+    let mut connection = connection_with_all_migrations();
+    insert_project(&connection, 1, "p1");
+    insert_agent_profile(&connection, 100);
+
+    for (id, number, status, closed_at, latest_output) in [
+        (911, 1, "stopped", Some(500_i64), Some("old stopped")),
+        (912, 2, "crashed", Some(600_i64), Some("old crashed")),
+        (913, 3, "closed", Some(700_i64), Some("old closed")),
+        (914, 4, "running", None, None),
+    ] {
+        connection
+            .execute(
+                "INSERT INTO agent_sessions (
+                   id, project_id, number, agent_profile_id, status, attention,
+                   working_dir, command_snapshot, prompt_snapshot, log_path,
+                   latest_output, last_active_at, started_at, closed_at,
+                   is_turn_running, turn_started_at, turn_ended_at, del
+                 ) VALUES (
+                   ?1, 1, ?2, 100, ?3, 'none',
+                   '/tmp/repo', 'codex', '', '/tmp/runtime.log',
+                   ?4, 1000, 100, ?5,
+                   1, 900, 950, 0
+                 )",
+                params![id, number, status, latest_output, closed_at],
+            )
+            .expect("insert session");
+    }
+
+    let tx = connection.transaction().expect("begin tx");
+    let completed_stopped = AgentSessionRepository::mark_completed_in_transaction(
+        &tx,
+        911,
+        800,
+        "/tmp/archive-1.log",
+        None,
+    )
+    .expect("mark stopped completed")
+    .expect("stopped row");
+    assert_eq!(
+        completed_stopped.status,
+        crate::types::agent_session::AgentSessionStatus::Closed
+    );
+    assert_eq!(completed_stopped.closed_at, Some(500));
+    assert_eq!(completed_stopped.log_path, "/tmp/archive-1.log");
+    assert_eq!(
+        completed_stopped.latest_output.as_deref(),
+        Some("old stopped")
+    );
+    assert_eq!(completed_stopped.last_active_at, 1001);
+    let (stopped_running, stopped_t_start, stopped_t_end): (i64, Option<i64>, Option<i64>) = tx
+        .query_row(
+            "SELECT is_turn_running, turn_started_at, turn_ended_at FROM agent_sessions WHERE id = 911",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .expect("query stopped turn columns");
+    assert_eq!(stopped_running, 0);
+    assert_eq!(stopped_t_start, None);
+    assert_eq!(stopped_t_end, None);
+
+    let completed_crashed = AgentSessionRepository::mark_completed_in_transaction(
+        &tx,
+        912,
+        2000,
+        "/tmp/archive-2.log",
+        Some("new output"),
+    )
+    .expect("mark crashed completed")
+    .expect("crashed row");
+    assert_eq!(completed_crashed.closed_at, Some(600));
+    assert_eq!(
+        completed_crashed.latest_output.as_deref(),
+        Some("new output")
+    );
+    assert_eq!(completed_crashed.last_active_at, 2000);
+
+    let completed_closed = AgentSessionRepository::mark_completed_in_transaction(
+        &tx,
+        913,
+        2100,
+        "/tmp/archive-3.log",
+        None,
+    )
+    .expect("mark closed completed")
+    .expect("closed row");
+    assert_eq!(completed_closed.closed_at, Some(700));
+    assert_eq!(completed_closed.log_path, "/tmp/archive-3.log");
+
+    let completed_running = AgentSessionRepository::mark_completed_in_transaction(
+        &tx,
+        914,
+        2200,
+        "/tmp/archive-4.log",
+        Some("final"),
+    )
+    .expect("mark running completed")
+    .expect("running row");
+    assert_eq!(completed_running.closed_at, Some(2200));
+    assert_eq!(completed_running.latest_output.as_deref(), Some("final"));
+
+    assert!(AgentSessionRepository::mark_completed_in_transaction(
+        &tx,
+        9999,
+        2200,
+        "/tmp/x.log",
+        None
+    )
+    .expect("missing")
+    .is_none());
+    tx.commit().expect("commit");
+}

@@ -21,14 +21,20 @@ const validationReasons = [
 
 describe("sync delete host contract", () => {
   it("keeps host deletion on the existing delete_issue command", () => {
+    const sharedCommands = readFileSync(
+      "src/shared/issues/issue-delete-command.ts",
+      "utf8",
+    );
     const commands = readFileSync(
       "src/features/issues/issue-commands.ts",
       "utf8",
     );
     const registration = readFileSync("src-tauri/src/lib.rs", "utf8");
-    expect(commands).toContain(
+    expect(sharedCommands).toContain(
       'invokeCommand<DeleteIssueResult>("delete_issue"',
     );
+    expect(sharedCommands).not.toContain("delete_host_issue");
+    expect(commands).toContain("deleteIssue");
     expect(commands).not.toContain("delete_host_issue");
     expect(registration).toContain("features::issue::commands::delete_issue");
     expect(registration).not.toContain("delete_host_issue");

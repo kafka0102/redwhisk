@@ -64,8 +64,10 @@ interface AgentSessionViewProps {
   /** 本 session 是否为当前选中的 session（实例池模式下未被 hidden 遮蔽）。
    * 透传给消息流，用于在切换到本 session 时定位到底部。 */
   isActive?: boolean;
-  /** 已完成回看切到只读消息流。未传时仍按 Issue 已完成隐藏输入。 */
+  /** 已完成回看切到只读消息流。未传时仍按 Issue 已完成或完成态独立会话隐藏输入。 */
   readOnly?: boolean;
+  /** 是否为已完成 Session（含已完成 Issue 与已完成归档的独立 Session）。 */
+  isCompletedSession?: boolean;
   /** 本 session 工作区根绝对路径；用于把消息里的绝对路径 / `~/` 收成工作区相对路径。 */
   workspacePath?: string | null;
   /** 打开本 session 工作区内的文件（由 `AgentsActivity` 透传
@@ -122,6 +124,7 @@ function AgentSessionViewInner({
   isTurnRunning = false,
   isActive = true,
   readOnly = false,
+  isCompletedSession = false,
   workspacePath = null,
   onOpenFilePath,
   stream,
@@ -137,8 +140,8 @@ function AgentSessionViewInner({
     state,
     dispatch,
   );
-  const canUseExternalTurnRunning =
-    sessionStatus === "running" && issueStatus !== "completed";
+  const isCompleted = isCompletedSession || issueStatus === "completed";
+  const canUseExternalTurnRunning = sessionStatus === "running" && !isCompleted;
 
   // 使用 useMemo 避免不必要的重新计算
   const effectiveTurnStatus = useMemo(
@@ -167,12 +170,11 @@ function AgentSessionViewInner({
   const agentLabel =
     agentProfileName?.trim() || formatAgentTypeLabel(agentType);
 
-  const isReadOnly = readOnly || issueStatus === "completed";
+  const isReadOnly = readOnly || isCompleted;
   const readOnlyReason = isReadOnly
     ? messages.agentsFeature.readOnlyCompletedIssue
     : undefined;
-  const shouldResumeBeforeSend =
-    sessionStatus !== "running" && issueStatus !== "completed";
+  const shouldResumeBeforeSend = sessionStatus !== "running" && !isReadOnly;
   const resumeBeforeSend = useCallback(async () => {
     if (!shouldResumeBeforeSend) {
       return;

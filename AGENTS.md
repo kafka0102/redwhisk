@@ -26,7 +26,7 @@
 
 | 场景 | 命令（详细选项见 `package.json` 与脚本 `--help`） |
 | --- | --- |
-| 前端总门禁 | `bash scripts/check-frontend-gates.sh`（涵 `format` / `lint` / `typecheck` / 全量 `pnpm test` / 改动分支覆盖率 / 按需 `test:browser` 与 `build`） |
+| 前端总门禁 | `bash scripts/check-frontend-gates.sh`（常用：`--static-only` / `--with-browser` / `--from <ref>`；涵 `format` / `lint` / `typecheck` / 全量 `pnpm test` / 改动分支覆盖率 / 按需 `test:browser` 与 `build`） |
 | 改动覆盖率 / 浏览器 / 构建 | `pnpm test:coverage-changed` / `pnpm test:browser`（默认 `pnpm test` 不包含）/ `pnpm build` |
 | Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --lib-all` |
 | 纯文档链接检查 | `node scripts/check-doc-links.mjs` |
@@ -61,9 +61,9 @@ src-tauri/src/
 
 ## 5. 质量门禁（任务完成判定，缺一不可）
 
-查门禁选项、执行顺序与自动触发规则一律先跑对应脚本 `--help`，不读取 `scripts/check-*.{sh,mjs}` 源码（除非本次任务在修改这些脚本）。
+查询非常用门禁选项、执行顺序或自动触发细则时跑对应脚本 `--help`，不读取 `scripts/check-*.{sh,mjs}` 源码（除非本次任务在修改这些脚本）。
 
-- **前端改动**：跑 `bash scripts/check-frontend-gates.sh`；选项、自动触发规则（如依赖 / 构建配置 / 静态资源变更自动追加 `pnpm build`，浏览器测试 / 测量基础设施变更自动追加 `pnpm test:browser`）与豁免以 `bash scripts/check-frontend-gates.sh --help` 为唯一事实源；`--static-only` 仅用于快检或纯文档收尾 `--from <ref>` 复查，**不可代替全量 `pnpm test`**；`--skip-browser` 仅限 CSS/DOM/浏览器测试未变且已有同状态浏览器通过证据的纯单测返工；`pnpm lint` 同时检查跨 feature 与 `src/shared -> src/features` 边界棘轮（含 `*.test.ts(x)`，跨 feature 测试 mock 使用 `vi.mock`）。
+- **前端改动**：跑 `bash scripts/check-frontend-gates.sh`（选项与自动触发细则见 `--help`）。凡改动 `src/` 源码、测试或 locale（非纯 `rust-dto-signatures.json` 快照），交审前必须跑完整 `bash scripts/check-frontend-gates.sh`，不可用 `--static-only` 代替全量 `pnpm test`；`--static-only` 仅用于快检或纯文档 `--from <ref>` 复查，`--skip-browser` 仅限 CSS/DOM/浏览器测试未变且已有同状态浏览器通过证据的纯单测返工；`pnpm lint` 同时检查跨 feature 与 `src/shared -> src/features` 边界棘轮（含 `*.test.ts(x)`，跨 feature 测试 mock 使用 `vi.mock`）。
 - **Rust 改动**：跑 `bash scripts/check-rust-gates.sh`（单票定向 + 系列收尾全量按 `docs/testing/strategy.md` 分级走 `scripts/run-cargo-filter.sh`）。改交互式 `PATH` / 子进程环境注入后补跑 `bash scripts/run-cargo-filter.sh --lib agent::command_detector`。单文件格式化用 `rustfmt --edition 2021 --config skip_children=true <绝对路径>`。
 - **依赖 / 构建 / 契约 / 文档**：依赖变动后先 `pnpm install`（`pnpm add/remove` 同步 lockfile）再验证构建；改 Tauri command / event / reason / 错误码时同步核查 `docs/architecture-design/tauri-contract.md`；纯文档改动豁免测试构建，但须过 `node scripts/check-doc-links.mjs` 并核查索引引用。
 

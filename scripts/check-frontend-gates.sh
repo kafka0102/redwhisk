@@ -247,6 +247,15 @@ else
 fi
 
 if (( static_only )); then
+  changed_paths="$(list_changed_paths)"
+  non_snapshot_src="$(
+    printf '%s\n' "${changed_paths}" |
+      grep -E '^src/' |
+      grep -v '^src/shared/commands/__parity__/rust-dto-signatures\.json$' || true
+  )"
+  if [[ -n "${non_snapshot_src}" ]]; then
+    printf '\n注意：检测到前端源码/文案/测试变更（非纯快照），交审前须补跑完整 bash scripts/check-frontend-gates.sh，不可用 --static-only 代替全量 pnpm test。\n'
+  fi
   step "第 5 项：pnpm test（已加 --static-only，跳过；不能代替全量前端门禁）"
   step "前端静态门禁通过"
   exit 0

@@ -7,27 +7,20 @@ import {
   type CSSProperties,
 } from "react";
 
-import {
-  deleteAgentSession,
-  type AgentSessionListItem,
-} from "./agent-session-commands";
-import { clearComposerDraft } from "./composer/use-agent-composer";
+import type { AgentSessionListItem } from "./agent-session-commands";
 import type { IssueOpenRequest } from "../issues/issue-open-request";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
-import {
-  agentTuiTerminalViewKey,
-  clearTerminalViewState,
-} from "../../shared/terminal/terminal-view-state";
-import { toast } from "../../shared/toast";
-import { LoadingDialog } from "@/components/ui/loading-dialog";
 import { useAlertDialog } from "@/components/ui/use-alert-dialog";
+import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
+import { IssueCompletionPrompts } from "../issues/issue-completion/issue-completion-prompts";
 import { AgentsSessionList } from "./session-list/agents-session-list";
 import {
   AgentsSessionPane,
   type LinkedSessionIssue,
   type SessionWorkspaceEntry,
 } from "./session-pane/agents-session-pane";
+import { SessionActionDialogs } from "./session-pane/session-action-dialogs";
 import { getSessionIssueGroup } from "./agent-session-formatters";
 import { applySessionOverlays } from "./agent-session-overlays";
 import {
@@ -39,28 +32,20 @@ import {
 } from "./use-splitter-drag";
 import { useSessionToolTabs } from "./use-session-tool-tabs";
 import { useAgentSessionList } from "./use-agent-session-list";
-import { useAgentSessionCompletionFlow } from "./use-agent-session-completion-flow";
-import { IssueCompletionPrompts } from "../issues/issue-completion/issue-completion-prompts";
-import { AgentMergePromptDialog } from "./agent-merge-prompt-dialog";
+import { useSessionLifecycleActions } from "./use-session-lifecycle-actions";
+import { useStandaloneSessionDelete } from "./use-standalone-session-delete";
 import { SessionSidePanel } from "./session-side-panel/session-side-panel";
 import { SessionBrowserTab } from "./session-workspace/session-browser-tab";
 import { SessionTerminalTab } from "./session-workspace/session-terminal-tab";
 import type { SessionWorkspaceToolTab } from "./session-workspace/session-workspace-tabs";
-import {
-  clearSessionWorkspaceCache,
-  useSessionWorkspaceCache,
-} from "./session-workspace/use-session-workspace-cache";
-import { clearMessageStreamReturnState } from "./message-stream/message-stream-return-state";
-import { clearArchiveReviewScrollState } from "./session-pane/archive-review-scroll-state";
+import { useSessionWorkspaceCache } from "./session-workspace/use-session-workspace-cache";
 import { useSessionPaneCache } from "./session-pane/use-session-pane-cache";
 import { useSessionSubagentsState } from "./session-pane/use-session-subagents-state";
-import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import {
   getSessionReturnState,
   setSessionReturnState,
 } from "./session-pane/session-return-cache";
 import { SessionCreateDialog } from "./session-create/session-create-dialog";
-import { StandaloneSessionDeleteDialog } from "./session-pane/standalone-session-delete-dialog";
 import {
   listVisibleEnabledAgentProfiles,
   type LaunchAgentProfile,
@@ -73,6 +58,7 @@ const MAX_CACHED_SESSION_VIEWS = 5;
 interface AgentsActivityProps {
   activeSessionId: number | null;
   isActivityVisible?: boolean;
+  onLinkedIssueDeleted?: (projectId: number, issueId: number) => void;
   onOpenIssue?: (request: IssueOpenRequest) => void;
   onOpenProjectSettings?: () => void;
   onSelectSession?: (sessionId: number) => void;
@@ -83,6 +69,7 @@ interface AgentsActivityProps {
 export function AgentsActivity({
   activeSessionId,
   isActivityVisible = true,
+  onLinkedIssueDeleted,
   onOpenIssue,
   onOpenProjectSettings,
   onSelectSession,
@@ -100,9 +87,6 @@ export function AgentsActivity({
   );
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isDeletingSession, setIsDeletingSession] = useState(false);
-  const [deleteTargetSession, setDeleteTargetSession] =
-    useState<AgentSessionListItem | null>(null);
   const [isRenamingSessionTitle, setIsRenamingSessionTitle] = useState(false);
   const [isSessionSidePanelOpen, setIsSessionSidePanelOpen] = useState(false);
   const [isTransitionMenuOpen, setIsTransitionMenuOpen] = useState(false);
@@ -339,6 +323,7 @@ export function AgentsActivity({
       return [
         {
           sessionId,
+          issueId: session.issueId,
           agentType: session.agentType,
           agentProfileId: session.agentProfileId,
           agentProfileName: session.agentProfileName,
@@ -384,26 +369,35 @@ export function AgentsActivity({
     t,
   });
   const {
-    setIsCompletionLoadingDialogDismissed,
-    dirtyWorkspaceDialog,
-    closeoutDialog,
-    mergePromptSessionId,
-    isSubmittingMergePrompt,
-    isCompletionLoadingDialogOpen,
-    canRenderTransitionButton,
-    canRenderTransitionMenu,
-    isTransitionPending,
-    transitionButtonLabel,
-    transitionMenuOptions,
-    sessionTransitionPhase,
-    acknowledgeSessionAttention,
-    handleTransitionAction,
-    handleTransitionMainAction,
-    resolveDirtyWorkspaceDecision,
-    resolveCloseoutDecision,
-    handleConfirmMergePrompt,
-    handleCloseMergePrompt,
-  } = useAgentSessionCompletionFlow({
+    isDeletingSession,
+    deleteTargetSession,
+    setDeleteTargetSession,
+    handleDeleteSession,
+    executeDeleteSession,
+  } = useStandaloneSessionDelete({
+    selectedSession,
+    currentSessionId,
+    setAllSessions,
+    refreshSessions,
+    setIsTransitionMenuOpen,
+    showCommandErrorAlert,
+    messages,
+    clearToolTabsForSession,
+    clearSubagentsForSession,
+    removeCachedSession,
+    onSelectSession: (nextSessionId) => {
+      setSelectedSessionId(nextSessionId);
+      if (nextSessionId !== null) {
+        onSelectSession?.(nextSessionId);
+      }
+    },
+    resolveNextSelectedSessionId: (refreshedSessions) =>
+      refreshedSessions.find(
+        (session) => getSessionIssueGroup(session) !== null,
+      )?.sessionId ?? null,
+  });
+
+  const lifecycle = useSessionLifecycleActions({
     projectId,
     locale,
     messages,
@@ -413,15 +407,30 @@ export function AgentsActivity({
     refreshSessions,
     selectedSession,
     linkedIssue,
+    currentSessionId,
     confirm,
     showAlert,
     showCommandErrorAlert,
     setIsTransitionMenuOpen,
-    isDeletingSession,
+    isDeletingStandaloneSession: isDeletingSession,
     reviewedIssueIdsRef,
     completedIssueIdsRef,
     closedSessionIdsRef,
-    onSessionCompleted: clearShellTerminalsForSession,
+    clearShellTerminalsForSession,
+    clearToolTabsForSession,
+    clearSubagentsForSession,
+    removeCachedSession,
+    onSelectSessionAfterLinkedDelete: (nextSessionId) => {
+      setSelectedSessionId(nextSessionId);
+      if (nextSessionId !== null) {
+        onSelectSession?.(nextSessionId);
+      }
+    },
+    resolveNextSelectedSessionIdAfterLinkedDelete: (refreshedSessions) =>
+      refreshedSessions.find(
+        (session) => getSessionIssueGroup(session) !== null,
+      )?.sessionId ?? null,
+    onLinkedIssueDeleted,
   });
 
   function handleSelectSession(sessionId: number) {
@@ -433,7 +442,7 @@ export function AgentsActivity({
     setSelectedSessionId(sessionId);
     onSelectSession?.(sessionId);
     // 异步处理 attention 确认，不阻塞 UI
-    void acknowledgeSessionAttention(sessionId);
+    void lifecycle.acknowledgeSessionAttention(sessionId);
   }
 
   function handleToggleSessionSidePanel() {
@@ -444,65 +453,6 @@ export function AgentsActivity({
     setIsSessionSidePanelOpen(
       (currentIsSessionSidePanelOpen) => !currentIsSessionSidePanelOpen,
     );
-  }
-
-  function handleDeleteSession() {
-    if (!selectedSession || selectedSession.issueId !== null) {
-      return;
-    }
-    setDeleteTargetSession(selectedSession);
-  }
-
-  async function executeDeleteSession(
-    targetSession: AgentSessionListItem,
-    deleteWorktree: boolean,
-  ) {
-    const deletedSessionId = targetSession.sessionId;
-    setIsTransitionMenuOpen(false);
-    setIsDeletingSession(true);
-
-    try {
-      await deleteAgentSession({
-        projectId,
-        sessionId: deletedSessionId,
-        deleteWorktree,
-      });
-      // 清除该 session 的输入草稿缓存：agent_sessions.id 无 AUTOINCREMENT 会复用，
-      // 不清则旧草稿串入复用该 id 的新 session（ADR 0006）。
-      clearComposerDraft(deletedSessionId);
-      clearToolTabsForSession(deletedSessionId);
-      clearSubagentsForSession(deletedSessionId);
-      clearSessionWorkspaceCache(deletedSessionId);
-      clearMessageStreamReturnState(deletedSessionId);
-      clearArchiveReviewScrollState(deletedSessionId);
-      clearTerminalViewState(
-        agentTuiTerminalViewKey(projectId, deletedSessionId),
-      );
-      setAllSessions((currentSessions) =>
-        currentSessions.filter(
-          (session) => session.sessionId !== deletedSessionId,
-        ),
-      );
-      const refreshedSessions = await refreshSessions();
-      const nextSelectedSession =
-        refreshedSessions.find(
-          (session) => getSessionIssueGroup(session) !== null,
-        ) ?? null;
-      setSelectedSessionId(nextSelectedSession?.sessionId ?? null);
-      if (nextSelectedSession) {
-        onSelectSession?.(nextSelectedSession.sessionId);
-      }
-      toast.success(messages.toast.deleteSuccess);
-    } catch (error) {
-      showCommandErrorAlert(error);
-      try {
-        await refreshSessions();
-      } catch {
-        // Keep the command failure visible; future session events can retry refresh.
-      }
-    } finally {
-      setIsDeletingSession(false);
-    }
   }
 
   async function handleOpenCreateSession() {
@@ -585,46 +535,53 @@ export function AgentsActivity({
         aria-label={messages.agentsFeature.sessionWorkspace}
       >
         <AgentsSessionPane
-          canRenderTransitionButton={canRenderTransitionButton}
-          canRenderTransitionMenu={canRenderTransitionMenu}
+          canRenderTransitionButton={lifecycle.canRenderTransitionButton}
+          canRenderTransitionMenu={lifecycle.canRenderTransitionMenu}
           isActivityVisible={isActivityVisible}
           isTransitionMenuOpen={isTransitionMenuOpen}
-          isTransitionPending={isTransitionPending}
-          isDeletingSession={isDeletingSession}
+          isTransitionPending={lifecycle.isTransitionPending}
+          isCompletingStandalone={lifecycle.isCompletingStandalone}
+          isDeletingSession={lifecycle.isDeletingAnySession}
           isRenamingSessionTitle={isRenamingSessionTitle}
           isSidePanelOpen={isSessionSidePanelOpen}
           linkedIssue={linkedIssue}
           cachedSessionIds={cachedSessionIds}
           onAcknowledgeSessionAttention={(sessionId) => {
-            void acknowledgeSessionAttention(sessionId);
+            void lifecycle.acknowledgeSessionAttention(sessionId);
           }}
           onCloseWorkspaceTab={handleCloseWorkspaceTab}
           onCreateBrowserTab={handleCreateBrowserTabForSession}
           onCreateTerminalTab={handleOpenTerminalPanelForSession}
+          onCompleteStandaloneSession={
+            lifecycle.handleCompleteStandaloneSession
+          }
+          onDeleteLinkedIssue={lifecycle.handleRequestDeleteLinkedIssue}
           onDeleteSession={handleDeleteSession}
+          onDisplayModeSwitchError={showCommandErrorAlert}
           onRenameSessionTitle={handleRenameSessionTitle}
           onSelectWorkspaceTab={workspaceCache.selectWorkspaceTabForSession}
           onOpenFilePath={workspaceCache.openFilePathForSession}
           onOpenSubagentTab={handleOpenSubagentTab}
           onSessionSubagentsChange={handleSessionSubagentsChange}
           onToggleSidePanel={handleToggleSessionSidePanel}
+          onCloseTransitionMenu={() => setIsTransitionMenuOpen(false)}
           onToggleTransitionMenu={() =>
             setIsTransitionMenuOpen(
               (currentIsTransitionMenuOpen) => !currentIsTransitionMenuOpen,
             )
           }
           onTransitionAction={(action) => {
-            void handleTransitionAction(action);
+            void lifecycle.handleTransitionAction(action);
           }}
           onTransitionMainAction={(action) => {
-            void handleTransitionMainAction(action);
+            void lifecycle.handleTransitionMainAction(action);
           }}
           projectId={projectId}
           selectedSession={selectedSession}
           sessionWorkspaces={sessionWorkspaces}
-          transitionButtonLabel={transitionButtonLabel}
-          transitionMenuOptions={transitionMenuOptions}
-          transitionPhase={sessionTransitionPhase}
+          transitionButtonLabel={lifecycle.transitionButtonLabel}
+          transitionMenuOptions={lifecycle.transitionMenuOptions}
+          transitionPhase={lifecycle.sessionTransitionPhase}
         />
         {isSessionSidePanelOpen && selectedSession ? (
           <>
@@ -731,28 +688,31 @@ export function AgentsActivity({
         ) : null}
       </section>
 
-      <IssueCompletionPrompts
-        dirty={dirtyWorkspaceDialog}
-        closeout={closeoutDialog}
-        onDirtyDecision={resolveDirtyWorkspaceDecision}
-        onCloseoutDecision={resolveCloseoutDecision}
-      />
-      <LoadingDialog
-        closeLabel={messages.agentsFeature.closeCompletionLoading}
-        message={messages.agentsFeature.completionSubmitting}
-        open={isCompletionLoadingDialogOpen}
-        onOpenChange={(nextOpen) => {
+      <SessionActionDialogs
+        messages={messages}
+        completionPrompts={
+          <IssueCompletionPrompts
+            dirty={lifecycle.dirtyWorkspaceDialog}
+            closeout={lifecycle.closeoutDialog}
+            onDirtyDecision={lifecycle.resolveDirtyWorkspaceDecision}
+            onCloseoutDecision={lifecycle.resolveCloseoutDecision}
+          />
+        }
+        lifecycleDialogs={lifecycle.dialogProps}
+        deleteTargetStandaloneSession={deleteTargetSession}
+        onDeleteStandaloneOpenChange={(nextOpen) => {
           if (!nextOpen) {
-            setIsCompletionLoadingDialogDismissed(true);
+            setDeleteTargetSession(null);
           }
         }}
-      />
-      <AgentMergePromptDialog
-        open={mergePromptSessionId !== null}
-        isSubmitting={isSubmittingMergePrompt}
-        onClose={handleCloseMergePrompt}
-        onConfirm={handleConfirmMergePrompt}
-        messages={messages}
+        onConfirmDeleteStandalone={(deleteWorktree) => {
+          if (deleteTargetSession) {
+            void executeDeleteSession(deleteTargetSession, deleteWorktree);
+          }
+          setDeleteTargetSession(null);
+        }}
+        alertDialog={alertDialog}
+        confirmationDialog={confirmationDialog}
       />
       {createDialogProfiles ? (
         <SessionCreateDialog
@@ -764,22 +724,6 @@ export function AgentsActivity({
           onCreated={handleStandaloneSessionCreated}
         />
       ) : null}
-      <StandaloneSessionDeleteDialog
-        session={deleteTargetSession}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            setDeleteTargetSession(null);
-          }
-        }}
-        onConfirm={(deleteWorktree) => {
-          if (deleteTargetSession) {
-            void executeDeleteSession(deleteTargetSession, deleteWorktree);
-          }
-          setDeleteTargetSession(null);
-        }}
-      />
-      {alertDialog}
-      {confirmationDialog}
     </main>
   );
 }

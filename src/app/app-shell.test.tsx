@@ -12,6 +12,10 @@ import {
   listProjectTerminals,
 } from "../features/terminals/project-terminal-commands";
 import { WindowModeProvider } from "../shared/window-mode/window-mode-context";
+import {
+  issuePageStateCache,
+  resetIssuePageStateCacheForTests,
+} from "../features/issues/issues-activity-cache";
 
 const mockAppWindow = {
   label: "main",
@@ -65,18 +69,24 @@ vi.mock("../features/issues/issues-activity", () => ({
 const agentsActivityMocks = vi.hoisted(() => ({
   mountCount: 0,
   unmountCount: 0,
+  onLinkedIssueDeleted: undefined as
+    | ((projectId: number, issueId: number) => void)
+    | undefined,
 }));
 
 vi.mock("../features/agents/agents-activity", () => ({
   AgentsActivity: ({
     activeSessionId,
     isActivityVisible,
+    onLinkedIssueDeleted,
     onOpenProjectSettings,
   }: {
     activeSessionId?: number | null;
     isActivityVisible?: boolean;
+    onLinkedIssueDeleted?: (projectId: number, issueId: number) => void;
     onOpenProjectSettings?: () => void;
   }) => {
+    agentsActivityMocks.onLinkedIssueDeleted = onLinkedIssueDeleted;
     useEffect(() => {
       agentsActivityMocks.mountCount += 1;
       return () => {
@@ -695,6 +705,20 @@ describe("AppShell terminals activity persistence", () => {
     expect(agentsNode.closest(".activity-keep-alive-host")).toHaveAttribute(
       "hidden",
     );
+
+    resetIssuePageStateCacheForTests();
+    issuePageStateCache.set(1, {
+      dialogMode: "edit",
+      form: { title: "Cached", description: "", attachments: [], labelIds: [] },
+      previousSelectedIssueId: null,
+      selectedIssueId: 18,
+      isReadOnlyEditRequested: false,
+      issueSnapshot: null,
+    });
+    agentsActivityMocks.onLinkedIssueDeleted?.(1, 99);
+    expect(issuePageStateCache.has(1)).toBe(true);
+    agentsActivityMocks.onLinkedIssueDeleted?.(1, 18);
+    expect(issuePageStateCache.has(1)).toBe(false);
   });
 
   it("unmounts IssuesActivity when Settings opens and restores it on switch back", async () => {

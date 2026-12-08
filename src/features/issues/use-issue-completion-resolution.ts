@@ -11,10 +11,12 @@ import {
 } from "./issue-commands";
 import {
   CompletionCancelledError,
-  runCompletionFlow,
   WorktreeMergeConflictError,
+  type DirtyWorkspaceDecisionResolver,
+  type DirtyWorkspaceDialogState,
   type WorktreeMergeConflictSessionDetail,
-} from "./issue-completion/completion-flow-client";
+} from "../../shared/issues/completion-flow-shared";
+import { runCompletionFlow } from "./issue-completion/completion-flow-client";
 import { useCloseoutPrompt } from "./issue-completion/use-closeout-prompt";
 import { buildWorktreeMergeConflictPrompt } from "./issue-completion/issue-completion-helpers";
 import {
@@ -32,21 +34,12 @@ type Translate = ReturnType<typeof useI18n>["t"];
 type Locale = ReturnType<typeof useI18n>["locale"];
 type Confirm = ReturnType<typeof useConfirmDialog>["confirm"];
 
-export interface DirtyWorkspaceDialogState {
-  issueId: number;
-  branchName: string | null;
-  branchNameEditable: boolean;
-}
-
-export type DirtyWorkspaceDecisionResolver = (
-  decision: DirtyWorkspaceOption,
-  branchName: string | null,
-) => void;
-
-// 保持既有公共 API：flow / activity 继续从本模块拿错误类型。
+// 保持既有公共 API：flow / activity 继续从本模块拿错误与弹窗状态类型。
 export {
   CompletionCancelledError,
   WorktreeMergeConflictError,
+  type DirtyWorkspaceDecisionResolver,
+  type DirtyWorkspaceDialogState,
   type WorktreeMergeConflictSessionDetail,
 };
 

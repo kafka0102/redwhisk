@@ -75,4 +75,153 @@ if [[ -e "${repo_root}/coverage" ]]; then
   fail "text reporter 不应产生 coverage/ 目录"
 fi
 
+echo "==> 真实 Vitest 契约：新增未覆盖分支阻断、ALLOW_UNCOVERED_BRANCHES 放行、补齐通过与存量旧行豁免"
+vitest_repo="${tmp_dir}/vitest-repo"
+mkdir -p "${vitest_repo}/src/demo" "${vitest_repo}/node_modules" "${vitest_repo}/bin"
+ln -s "${repo_root}/node_modules/vitest" "${vitest_repo}/node_modules/vitest"
+ln -s "${repo_root}/node_modules/@vitest" "${vitest_repo}/node_modules/@vitest"
+ln -s "${repo_root}/node_modules/vite" "${vitest_repo}/node_modules/vite"
+cat >"${vitest_repo}/bin/pnpm" <<SH
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${1:-}" == "exec" ]]; then
+  cmd="\$2"
+  shift 2
+  exec "${repo_root}/node_modules/.bin/\${cmd}" "\$@"
+fi
+echo "unexpected pnpm subcommand: \$*" >&2
+exit 2
+SH
+chmod +x "${vitest_repo}/bin/pnpm"
+cat >"${vitest_repo}/package.json" <<'JSON'
+{
+  "name": "tmp-cbc-test",
+  "private": true,
+  "type": "module"
+}
+JSON
+cat >"${vitest_repo}/vitest.config.ts" <<'TS'
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  test: {
+    environment: "node",
+  },
+});
+TS
+cat >"${vitest_repo}/src/demo/legacy.ts" <<'TS'
+export function legacyFn(flag: boolean): string {
+  if (flag) {
+    return "yes";
+  }
+  return "no";
+}
+TS
+cat >"${vitest_repo}/src/demo/legacy.test.ts" <<'TS'
+import { describe, expect, it } from "vitest";
+import { legacyFn } from "./legacy";
+
+describe("legacyFn", () => {
+  it("covers true branch only", () => {
+    expect(legacyFn(true)).toBe("yes");
+  });
+});
+TS
+git -C "${vitest_repo}" init -q
+git -C "${vitest_repo}" config user.email "test@example.com"
+git -C "${vitest_repo}" config user.name "Test"
+git -C "${vitest_repo}" add package.json vitest.config.ts src/demo/legacy.ts src/demo/legacy.test.ts
+git -C "${vitest_repo}" commit -q -m "base with uncovered legacy branch"
+
+cat >"${vitest_repo}/src/demo/calc.ts" <<'TS'
+export function pickMode(flag: boolean, fallback?: string): string {
+  if (flag) {
+    return "primary";
+  }
+  return fallback || "default";
+}
+TS
+cat >"${vitest_repo}/src/demo/calc.test.ts" <<'TS'
+import { describe, expect, it } from "vitest";
+import { pickMode } from "./calc";
+
+describe("pickMode", () => {
+  it("covers primary branch only", () => {
+    expect(pickMode(true)).toBe("primary");
+  });
+});
+TS
+
+set +e
+uncovered_out="$(
+  PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" \
+    bash "${script}" 2>&1
+)"
+uncovered_rc=$?
+set -e
+[[ "${uncovered_rc}" == "1" ]] ||
+  fail "新增含未覆盖分支应退出 1，实际为 ${uncovered_rc}：${uncovered_out}"
+grep -Fq 'src/demo/calc.ts:' <<<"${uncovered_out}" ||
+  fail "阻断输出缺少精确文件路径与行号：${uncovered_out}"
+
+allow_uncov_out="$(
+  PATH="${vitest_repo}/bin:${PATH}" ALLOW_UNCOVERED_BRANCHES=1 CBC_ROOT="${vitest_repo}" \
+    bash "${script}" 2>&1
+)" || fail "ALLOW_UNCOVERED_BRANCHES=1 应放行退出 0，实际失败：${allow_uncov_out}"
+grep -Fq 'ALLOW_UNCOVERED_BRANCHES=1' <<<"${allow_uncov_out}" ||
+  fail "放行输出缺少 ALLOW_UNCOVERED_BRANCHES 提示：${allow_uncov_out}"
+
+cat >"${vitest_repo}/src/demo/calc.test.ts" <<'TS'
+import { describe, expect, it } from "vitest";
+import { pickMode } from "./calc";
+
+describe("pickMode", () => {
+  it("covers all branches", () => {
+    expect(pickMode(true)).toBe("primary");
+    expect(pickMode(false, "custom")).toBe("custom");
+    expect(pickMode(false)).toBe("default");
+  });
+});
+TS
+
+pass_out="$(
+  PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" \
+    bash "${script}" 2>&1
+)" || fail "补齐全部新增分支后应通过退出 0，实际失败：${pass_out}"
+grep -Fq '0 条未覆盖分支' <<<"${pass_out}" ||
+  fail "补齐测试后输出缺少 0 条未覆盖分支确认：${pass_out}"
+
+git -C "${vitest_repo}" add src/demo/calc.ts src/demo/calc.test.ts
+git -C "${vitest_repo}" commit -q -m "add calc"
+
+cat >>"${vitest_repo}/src/demo/legacy.ts" <<'TS'
+
+export function addedSwitch(n: number): number {
+  return n > 0 ? 1 : 0;
+}
+TS
+cat >"${vitest_repo}/src/demo/legacy.test.ts" <<'TS'
+import { describe, expect, it } from "vitest";
+import { addedSwitch, legacyFn } from "./legacy";
+
+describe("legacy + addedSwitch", () => {
+  it("covers true legacy branch and both new branches", () => {
+    expect(legacyFn(true)).toBe("yes");
+    expect(addedSwitch(1)).toBe(1);
+    expect(addedSwitch(0)).toBe(0);
+  });
+});
+TS
+
+legacy_ok_out="$(
+  PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" \
+    bash "${script}" 2>&1
+)" || fail "存量未覆盖旧行不应误杀本次新增行全覆盖的改动：${legacy_ok_out}"
+grep -Fq '0 条未覆盖分支' <<<"${legacy_ok_out}" ||
+  fail "存量旧行豁免校验输出缺少 0 条未覆盖分支：${legacy_ok_out}"
+
+if [[ -e "${repo_root}/coverage" || -e "${vitest_repo}/coverage" ]]; then
+  fail "临时 coverage 报告目录不得落盘到仓库 coverage/"
+fi
+
 echo "PASS: 改动文件分支覆盖率自检脚本符合预期"

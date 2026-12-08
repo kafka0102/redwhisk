@@ -27,6 +27,7 @@ impl AgentSessionService<'_> {
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<AgentSessionRuntimeListResult, CommandError> {
+        let data_dir = data_dir.as_ref();
         if let Some(project_id) = project_id {
             return Self::list_agent_sessions_in_data_dir(
                 data_dir,
@@ -64,7 +65,8 @@ impl AgentSessionService<'_> {
                 pty_sessions,
                 agent_registry,
             )?;
-            ordered_sessions.extend(service.list_agent_sessions_with_order(project.id)?);
+            ordered_sessions
+                .extend(service.list_agent_sessions_with_order(Some(data_dir), project.id)?);
             pruned_runtime_session_ids.extend(
                 service.runtime_session_ids_to_cleanup(project.id, &registered_session_ids)?,
             );

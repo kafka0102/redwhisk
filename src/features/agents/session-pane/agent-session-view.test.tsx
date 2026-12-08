@@ -2968,3 +2968,86 @@ describe("AgentSessionView 运行中 Turn 插入门控与回落", () => {
     expect(screen.getByText("proto-2")).toBeInTheDocument();
   });
 });
+
+describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend 门控", () => {
+  it("省略 isCompletedSession 时保持可输入，且非运行态发送仍触发 resumeAgentSession", async () => {
+    setupTimeline([]);
+    const user = userEvent.setup();
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus={null}
+      />,
+    );
+
+    const input = await screen.findByRole("textbox", { name: "Message input" });
+    await user.type(input, "resume standalone");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+
+    await waitFor(() => {
+      expect(resumeAgentSessionMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 10,
+      });
+    });
+  });
+
+  it("传入 isCompletedSession={true} 时（即便 issueStatus 为 null）隐藏输入框并压制运行中思考指示", async () => {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "独立归档结论",
+        messageId: "a1",
+      } as never,
+    ]);
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="running"
+        issueStatus={null}
+        isCompletedSession
+        isTurnRunning
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("独立归档结论")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole("textbox", { name: "Message input" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Thinking...")).not.toBeInTheDocument();
+  });
+
+  it("readOnly={true} 时隐藏输入框且不触发 resumeBeforeSend", async () => {
+    setupTimeline([]);
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus={null}
+        readOnly
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByLabelText("Agent session message stream"),
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByRole("textbox", { name: "Message input" }),
+    ).not.toBeInTheDocument();
+    expect(resumeAgentSessionMock).not.toHaveBeenCalled();
+  });
+});

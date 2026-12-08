@@ -2286,7 +2286,10 @@ describe("AgentsActivity", () => {
       screen.queryByRole("button", { name: "Delete" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "More session actions" }),
+      screen.queryByRole("button", { name: "More session actions" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Mark done" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Open terminal" }),
@@ -2301,8 +2304,8 @@ describe("AgentsActivity", () => {
       screen.queryByRole("button", { name: "Mark review" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Open status options" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Open status options" }),
+    ).toBeInTheDocument();
   });
 
   it("deletes a standalone session after confirmation", async () => {
@@ -2361,11 +2364,11 @@ describe("AgentsActivity", () => {
     render(<AgentsActivity activeSessionId={701} projectId={1} />);
 
     const actionsButton = await screen.findByRole("button", {
-      name: "More session actions",
+      name: "Open status options",
     });
     await user.click(actionsButton);
     const deleteMenuItem = await screen.findByRole("menuitem", {
-      name: "Delete session",
+      name: "Delete",
     });
     await user.click(deleteMenuItem);
     expect(
@@ -2377,9 +2380,7 @@ describe("AgentsActivity", () => {
     expect(deleteAgentSessionMock).not.toHaveBeenCalled();
 
     await user.click(actionsButton);
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Delete session" }),
-    );
+    await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
     await user.click(screen.getByRole("button", { name: "Confirm" }));
 
     await waitFor(() =>
@@ -2460,10 +2461,10 @@ describe("AgentsActivity", () => {
     render(<AgentsActivity activeSessionId={701} projectId={1} />);
 
     await user.click(
-      await screen.findByRole("button", { name: "More session actions" }),
+      await screen.findByRole("button", { name: "Open status options" }),
     );
     await user.click(
-      await screen.findByRole("menuitem", { name: "Rename session title" }),
+      await screen.findByRole("menuitem", { name: "Rename session" }),
     );
 
     const titleInput = screen.getByRole("textbox", {
@@ -2519,10 +2520,10 @@ describe("AgentsActivity", () => {
     render(<AgentsActivity activeSessionId={701} projectId={1} />);
 
     await user.click(
-      await screen.findByRole("button", { name: "More session actions" }),
+      await screen.findByRole("button", { name: "Open status options" }),
     );
     await user.click(
-      await screen.findByRole("menuitem", { name: "Rename session title" }),
+      await screen.findByRole("menuitem", { name: "Rename session" }),
     );
     await user.clear(screen.getByRole("textbox", { name: "Session title" }));
     await user.type(
@@ -3902,8 +3903,8 @@ describe("AgentsActivity", () => {
       screen.getByRole("button", { name: "Mark done" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Open status options" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Open status options" }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Mark review" }),
     ).not.toBeInTheDocument();
@@ -3952,8 +3953,8 @@ describe("AgentsActivity", () => {
       screen.getByRole("button", { name: "Mark done" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Open status options" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Open status options" }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Mark review" }),
     ).not.toBeInTheDocument();

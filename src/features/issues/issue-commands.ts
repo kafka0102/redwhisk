@@ -1,6 +1,5 @@
 import { invokeCommand } from "../../shared/commands/command-client";
 import type { AgentType } from "../agents/agent-session-commands";
-import type { DeleteIssueInput } from "./issue-delete-input";
 import type {
   GetIssueTimelineInput,
   IssueTimelineResponse,
@@ -178,21 +177,12 @@ export interface GetIssueSummaryInput {
   issueId: number;
 }
 
-export type { DeleteIssueInput } from "./issue-delete-input";
-
-export interface DeleteIssueWorktreeCleanup {
-  repoPath: string;
-  workspacePath: string;
-  workspaceBranch: string;
-}
-
-export interface DeleteIssueResult {
-  issueId: number;
-  linkedSessionId: number | null;
-  // Rust 带 skip_serializing_if = "Option::is_none"：键可能缺失，TS 用 ?。
-  linkedSessionLogPath?: string | null;
-  worktreeCleanup?: DeleteIssueWorktreeCleanup | null;
-}
+export {
+  deleteIssue,
+  type DeleteIssueInput,
+  type DeleteIssueResult,
+  type DeleteIssueWorktreeCleanup,
+} from "../../shared/issues/issue-delete-command";
 
 export interface GetIssueWorktreeStatusInput {
   projectId: number;
@@ -514,14 +504,6 @@ export function getIssueSummary(
   input: GetIssueSummaryInput,
 ): Promise<IssueSummaryRecord> {
   return invokeCommand<IssueSummaryRecord>("get_issue_summary", {
-    input,
-  });
-}
-
-export function deleteIssue(
-  input: DeleteIssueInput,
-): Promise<DeleteIssueResult> {
-  return invokeCommand<DeleteIssueResult>("delete_issue", {
     input,
   });
 }

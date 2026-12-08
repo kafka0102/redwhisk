@@ -75,6 +75,7 @@ export function AgentTuiSessionView({
       sessionId,
       sessionStatus,
       issueStatus,
+      isArchived: isArchiveReplay,
       isActive,
       // 完成归档只读回看，禁止自动 resume。
       autoResumeEnabled: !isArchiveReplay,

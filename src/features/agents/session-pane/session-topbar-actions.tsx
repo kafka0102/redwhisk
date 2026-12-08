@@ -1,79 +1,156 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import { ChevronDown, Ellipsis, PanelRight } from "lucide-react";
 
+import { ConfirmContent } from "@/components/ui/confirm-dialog";
+import { Dialog } from "@/components/ui/dialog";
+import { useAlertDialog } from "@/components/ui/use-alert-dialog";
+import type { AgentDisplayMode } from "../../../shared/agents/agent-display-mode";
+import type { AgentType } from "../../../shared/agents/agent-type";
 import { useI18n } from "../../../shared/i18n/i18n";
+import type { AgentSessionStatus } from "../agent-session-commands";
+import {
+  buildSessionTopbarMenuItems,
+  type SessionIssueTransitionAction,
+  type SessionTopbarMenuItem,
+  type SessionTransitionMenuOption,
+} from "./session-topbar-menu-model";
+import { useSessionDisplayModeSwitch } from "./use-session-display-mode-switch";
+
 export {
   StandaloneSessionRenameDialog,
   type StandaloneSessionRenameDialogProps,
 } from "./standalone-session-rename-dialog";
-
-export type SessionIssueTransitionAction = "review" | "done";
-
-export interface SessionTransitionMenuOption {
-  action: SessionIssueTransitionAction;
-  label: string;
-}
+export type {
+  SessionIssueTransitionAction,
+  SessionTransitionMenuOption,
+} from "./session-topbar-menu-model";
 
 export interface SessionTopbarActionsProps {
+  projectId?: number | null;
   sessionId?: number | null;
+  agentType?: AgentType | null;
+  displayMode?: AgentDisplayMode;
+  sessionStatus?: AgentSessionStatus;
   canRenderTransitionButton: boolean;
-  canRenderTransitionMenu: boolean;
-  isTransitionMenuOpen: boolean;
+  canRenderTransitionMenu?: boolean;
+  isTransitionMenuOpen?: boolean;
   isTransitionPending: boolean;
   transitionButtonLabel: string | null;
   transitionMenuOptions: SessionTransitionMenuOption[];
   transitionPhase: "running" | "review" | "completed" | null;
   isStandaloneSession: boolean;
+  isCompletedStandalone?: boolean;
+  isCompletingStandalone?: boolean;
   isDeletingSession: boolean;
   isRenamingSessionTitle: boolean;
   isSidePanelOpen: boolean;
   canRenderSidePanelToggle?: boolean;
   variant?: "toolbar" | "single-row";
-  onToggleTransitionMenu: () => void;
+  onToggleTransitionMenu?: () => void;
+  onCloseTransitionMenu?: () => void;
   onTransitionAction: (action: SessionIssueTransitionAction) => void;
   onTransitionMainAction: (action: SessionIssueTransitionAction) => void;
+  onCompleteStandaloneSession?: () => void;
   onRequestRenameSession: () => void;
   onDeleteSession: () => void;
+  onDeleteLinkedIssue?: () => void;
+  onDisplayModeSwitchError?: (error: unknown) => void;
   onToggleSidePanel: () => void;
 }
 
 export function SessionTopbarActions({
+  projectId = null,
   sessionId = null,
+  agentType = null,
+  displayMode = "json",
+  sessionStatus = "stopped",
   canRenderTransitionButton,
-  canRenderTransitionMenu,
+  canRenderTransitionMenu = true,
   isTransitionMenuOpen,
   isTransitionPending,
   transitionButtonLabel,
   transitionMenuOptions,
   transitionPhase,
   isStandaloneSession,
+  isCompletedStandalone = false,
+  isCompletingStandalone = false,
   isDeletingSession,
   isRenamingSessionTitle,
   isSidePanelOpen,
   canRenderSidePanelToggle = true,
   variant = "toolbar",
   onToggleTransitionMenu,
+  onCloseTransitionMenu,
   onTransitionAction,
   onTransitionMainAction,
+  onCompleteStandaloneSession,
   onRequestRenameSession,
   onDeleteSession,
+  onDeleteLinkedIssue,
+  onDisplayModeSwitchError,
   onToggleSidePanel,
 }: SessionTopbarActionsProps): ReactElement {
-  const { messages } = useI18n();
-  const [menuOpenKey, setMenuOpenKey] = useState<number | "default" | null>(
-    null,
-  );
-  const actionsMenuRef = useRef<HTMLDivElement | null>(null);
-  const currentMenuKey = sessionId ?? "default";
-  const isActionsMenuOpen =
-    isStandaloneSession && menuOpenKey === currentMenuKey;
-  const shouldShowTransitionButton =
-    canRenderTransitionButton &&
-    transitionButtonLabel !== null &&
-    transitionPhase !== "completed";
+  const { messages, t } = useI18n();
+  const { alertDialog, showAlert } = useAlertDialog();
+  const [internalMenuOpen, setInternalMenuOpen] = useState(false);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const [prevSessionId, setPrevSessionId] = useState(sessionId);
+  const isCompleted = isStandaloneSession
+    ? isCompletedStandalone
+    : transitionPhase === "completed";
+  const [prevIsCompleted, setPrevIsCompleted] = useState(isCompleted);
+  if (sessionId !== prevSessionId || isCompleted !== prevIsCompleted) {
+    setPrevSessionId(sessionId);
+    setPrevIsCompleted(isCompleted);
+    setInternalMenuOpen(false);
+  }
+  const {
+    switchModeLabel,
+    isSwitchConfirmOpen,
+    closeSwitchConfirm,
+    isSwitchingDisplayMode,
+    executeDisplayModeSwitch,
+    handleRequestDisplayModeSwitch,
+  } = useSessionDisplayModeSwitch({
+    projectId,
+    sessionId,
+    agentType,
+    displayMode,
+    sessionStatus,
+    isCompleted,
+    t,
+    showAlert,
+    onDisplayModeSwitchError,
+  });
+
+  const isControlled = isTransitionMenuOpen !== undefined;
+  const isMenuOpen = isControlled ? isTransitionMenuOpen : internalMenuOpen;
+
+  const closeMenu = useCallback(() => {
+    if (!isControlled) {
+      setInternalMenuOpen(false);
+      return;
+    }
+    onCloseTransitionMenu?.();
+  }, [isControlled, onCloseTransitionMenu]);
+
+  function toggleMenu() {
+    if (isControlled) {
+      onToggleTransitionMenu?.();
+      return;
+    }
+    setInternalMenuOpen((open) => !open);
+  }
 
   useEffect(() => {
-    if (!isActionsMenuOpen) {
+    if (!isMenuOpen) {
       return;
     }
 
@@ -82,17 +159,143 @@ export function SessionTopbarActions({
       if (!(target instanceof Node)) {
         return;
       }
-      if (actionsMenuRef.current?.contains(target)) {
+      if (menuContainerRef.current?.contains(target)) {
         return;
       }
-      setMenuOpenKey(null);
+      closeMenu();
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeMenu();
+      }
     }
 
     window.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isActionsMenuOpen]);
+  }, [closeMenu, isMenuOpen]);
+
+  const menuItems = buildSessionTopbarMenuItems({
+    isStandaloneSession,
+    isCompletedStandalone,
+    transitionPhase,
+    transitionMenuOptions,
+    switchModeLabel,
+    labels: {
+      completeStandalone: messages.agentsFeature.markDone,
+      renameSession: messages.agentsFeature.renameSessionTitle,
+      deleteSession: messages.agentsFeature.deleteSession,
+    },
+  });
+
+  const isActionBusy =
+    isTransitionPending ||
+    isDeletingSession ||
+    isCompletingStandalone ||
+    isSwitchingDisplayMode;
+
+  function handleMenuItemSelect(
+    item: Exclude<SessionTopbarMenuItem, { kind: "separator" }>,
+  ) {
+    closeMenu();
+    switch (item.kind) {
+      case "transition":
+        onTransitionAction(item.action);
+        return;
+      case "complete-standalone":
+        onCompleteStandaloneSession?.();
+        return;
+      case "rename-standalone":
+        onRequestRenameSession();
+        return;
+      case "switch-display-mode":
+        handleRequestDisplayModeSwitch();
+        return;
+      case "delete":
+        if (isStandaloneSession) {
+          onDeleteSession();
+        } else {
+          (onDeleteLinkedIssue ?? onDeleteSession)();
+        }
+        return;
+    }
+  }
+
+  const menuDropdownNode = isMenuOpen ? (
+    <div className="agents-session-toolbar__menu" role="menu">
+      {menuItems.map((item) => {
+        if (item.kind === "separator") {
+          return (
+            <div
+              key={item.id}
+              className="agents-session-toolbar__menu-sep"
+              role="separator"
+            />
+          );
+        }
+        const isRenameDisabled =
+          item.kind === "rename-standalone" && isRenamingSessionTitle;
+        const isDanger = item.kind === "delete";
+        const key =
+          item.kind === "transition"
+            ? `${item.kind}:${item.action}`
+            : item.kind;
+        return (
+          <button
+            key={key}
+            className={
+              isDanger
+                ? "agents-session-toolbar__menu-item agents-session-toolbar__menu-item--danger"
+                : "agents-session-toolbar__menu-item"
+            }
+            disabled={isActionBusy || isRenameDisabled}
+            role="menuitem"
+            type="button"
+            onClick={() => handleMenuItemSelect(item)}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  ) : null;
+
+  const showLinkedSplitButton =
+    !isStandaloneSession &&
+    canRenderTransitionButton &&
+    transitionButtonLabel !== null &&
+    transitionPhase !== "completed";
+  const showStandaloneSplitButton =
+    isStandaloneSession && !isCompletedStandalone;
+  const splitMainConfig = showLinkedSplitButton
+    ? {
+        label: transitionButtonLabel,
+        showToggle: canRenderTransitionMenu,
+        onMainClick: () => {
+          closeMenu();
+          onTransitionMainAction(
+            transitionPhase === "running" ? "review" : "done",
+          );
+        },
+      }
+    : showStandaloneSplitButton
+      ? {
+          label: messages.agentsFeature.markDone,
+          showToggle: true,
+          onMainClick: () => {
+            closeMenu();
+            onCompleteStandaloneSession?.();
+          },
+        }
+      : null;
+  const showOverflowMenuButton =
+    (isStandaloneSession && isCompletedStandalone) ||
+    (!isStandaloneSession && transitionPhase === "completed");
 
   return (
     <div
@@ -102,100 +305,57 @@ export function SessionTopbarActions({
           : "agents-session-toolbar__actions"
       }
     >
-      {shouldShowTransitionButton ? (
+      {splitMainConfig ? (
         <div className="agents-session-toolbar__split-action">
           <button
             className="agents-session-toolbar__action agents-session-toolbar__action--split-main"
-            disabled={isTransitionPending}
+            disabled={isActionBusy}
             type="button"
-            onClick={() =>
-              onTransitionMainAction(
-                transitionPhase === "running" ? "review" : "done",
-              )
-            }
+            onClick={splitMainConfig.onMainClick}
           >
-            {transitionButtonLabel}
+            {splitMainConfig.label}
           </button>
-          {canRenderTransitionMenu ? (
-            <div className="agents-session-toolbar__split-menu">
+          {splitMainConfig.showToggle ? (
+            <div
+              ref={menuContainerRef}
+              className="agents-session-toolbar__split-menu"
+            >
               <button
-                aria-expanded={isTransitionMenuOpen}
+                aria-expanded={isMenuOpen}
                 aria-haspopup="menu"
                 aria-label={messages.agentsFeature.openStatusOptions}
                 className="agents-session-toolbar__action agents-session-toolbar__action--split-toggle"
-                disabled={isTransitionPending}
+                disabled={isActionBusy}
                 type="button"
-                onClick={onToggleTransitionMenu}
+                onClick={toggleMenu}
               >
                 <ChevronDown aria-hidden="true" size={14} strokeWidth={1.9} />
               </button>
-              {isTransitionMenuOpen ? (
-                <div className="agents-session-toolbar__menu" role="menu">
-                  {transitionMenuOptions.map((option) => (
-                    <button
-                      key={option.action}
-                      className="agents-session-toolbar__menu-item"
-                      role="menuitem"
-                      type="button"
-                      onClick={() => onTransitionAction(option.action)}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+              {menuDropdownNode}
             </div>
           ) : null}
         </div>
       ) : null}
 
-      {isStandaloneSession ? (
+      {showOverflowMenuButton ? (
         <div
-          ref={actionsMenuRef}
+          ref={menuContainerRef}
           className="agents-session-toolbar__split-menu"
         >
           <button
-            aria-expanded={isActionsMenuOpen}
+            aria-expanded={isMenuOpen}
             aria-haspopup="menu"
             aria-label={messages.agentsFeature.openSessionActions}
             className="agents-session-toolbar__icon-action"
-            disabled={isDeletingSession || isRenamingSessionTitle}
-            type="button"
-            onClick={() =>
-              setMenuOpenKey((current) =>
-                current === currentMenuKey ? null : currentMenuKey,
-              )
+            disabled={
+              isActionBusy || (isStandaloneSession && isRenamingSessionTitle)
             }
+            type="button"
+            onClick={toggleMenu}
           >
             <Ellipsis aria-hidden="true" size={16} strokeWidth={1.9} />
           </button>
-          {isActionsMenuOpen ? (
-            <div className="agents-session-toolbar__menu" role="menu">
-              <button
-                className="agents-session-toolbar__menu-item"
-                role="menuitem"
-                type="button"
-                onClick={() => {
-                  setMenuOpenKey(null);
-                  onRequestRenameSession();
-                }}
-              >
-                {messages.agentsFeature.renameSessionTitle}
-              </button>
-              <button
-                className="agents-session-toolbar__menu-item agents-session-toolbar__menu-item--danger"
-                disabled={isDeletingSession}
-                role="menuitem"
-                type="button"
-                onClick={() => {
-                  setMenuOpenKey(null);
-                  onDeleteSession();
-                }}
-              >
-                {messages.agentsFeature.deleteSessionAction}
-              </button>
-            </div>
-          ) : null}
+          {menuDropdownNode}
         </div>
       ) : null}
 
@@ -210,6 +370,30 @@ export function SessionTopbarActions({
           <PanelRight aria-hidden="true" size={16} strokeWidth={1.8} />
         </button>
       ) : null}
+
+      {isSwitchConfirmOpen ? (
+        <Dialog
+          open
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) {
+              closeSwitchConfirm();
+            }
+          }}
+        >
+          <ConfirmContent
+            confirmLabel={t("agentsFeature.switchDisplayModeConfirm")}
+            confirmVariant="destructive"
+            message={t("agentsFeature.switchDisplayModeRunning")}
+            title={t("agentsFeature.switchDisplayModeTitle")}
+            onCancel={closeSwitchConfirm}
+            onConfirm={() => {
+              closeSwitchConfirm();
+              void executeDisplayModeSwitch();
+            }}
+          />
+        </Dialog>
+      ) : null}
+      {alertDialog}
     </div>
   );
 }

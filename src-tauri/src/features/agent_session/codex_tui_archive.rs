@@ -15,7 +15,7 @@ use super::codex_session_log::{read_codex_session_summary, CodexSessionSummary};
 ///
 /// 任一项缺失即返回 `None`，由调用方回退既有 PTY 提取路径。
 #[derive(Clone, Copy)]
-pub(crate) struct TuiSessionLogSource<'a> {
+pub struct TuiSessionLogSource<'a> {
     pub(crate) agent_type: Option<&'a AgentType>,
     pub(crate) provider_session_id: Option<&'a str>,
     pub(crate) codex_home: Option<&'a Path>,

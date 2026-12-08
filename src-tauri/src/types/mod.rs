@@ -4,6 +4,7 @@ pub mod agent_session_attachment;
 pub mod agent_session_display_mode;
 pub mod agent_session_original;
 pub mod agent_session_standalone;
+pub mod agent_session_standalone_complete;
 pub mod agent_session_stream;
 pub mod agent_session_terminal;
 pub mod agent_session_timeline;

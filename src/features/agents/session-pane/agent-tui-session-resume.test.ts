@@ -92,6 +92,53 @@ describe("shouldAutoResumeTuiSession", () => {
       false,
     );
   });
+
+  it("仅在独立归档关闭态（issueStatus == null && sessionStatus === closed && isArchived === true）返回 false，不误伤 stopped/crashed/未归档 closed/关联 Issue", () => {
+    expect(
+      shouldAutoResumeTuiSession({
+        ...base,
+        issueStatus: null,
+        sessionStatus: "closed",
+        isArchived: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldAutoResumeTuiSession({
+        ...base,
+        issueStatus: null,
+        sessionStatus: "stopped",
+        isArchived: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldAutoResumeTuiSession({
+        ...base,
+        issueStatus: null,
+        sessionStatus: "crashed",
+        isArchived: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldAutoResumeTuiSession({
+        ...base,
+        issueStatus: null,
+        sessionStatus: "closed",
+        isArchived: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldAutoResumeTuiSession({
+        ...base,
+        issueStatus: "running",
+        sessionStatus: "closed",
+        isArchived: true,
+      }),
+    ).toBe(true);
+  });
 });
 
 describe("isTuiResumeRetryableReason", () => {

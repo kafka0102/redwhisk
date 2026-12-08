@@ -30,10 +30,18 @@ export function shouldAutoResumeTuiSession(input: {
   isActive: boolean;
   sessionStatus: string | undefined;
   issueStatus: string | null | undefined;
+  isArchived?: boolean;
   supportsTuiResume: boolean;
   isPtyActive: boolean;
 }): boolean {
   if (!input.isActive) {
+    return false;
+  }
+  if (
+    input.issueStatus == null &&
+    input.sessionStatus === "closed" &&
+    input.isArchived === true
+  ) {
     return false;
   }
   if (

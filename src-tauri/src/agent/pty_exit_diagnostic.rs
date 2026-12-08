@@ -127,7 +127,7 @@ mod tests {
                 initial_prompt: None,
                 rows: 24,
                 cols: 80,
-                startup_check_total_ms: 2000,
+                startup_check_total_ms: 5000,
                 startup_check_interval_ms: 25,
                 extra_env: Vec::new(),
             })

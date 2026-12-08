@@ -1118,4 +1118,87 @@ describe("SessionIssuePanel Agent 会话 ID 与打开原始会话", () => {
     fireEvent.click(screen.getByRole("button", { name: "打开原始会话" }));
     expect(onOpenOriginalSession).toHaveBeenCalledWith(completedSession);
   });
+
+  it("已完成独立 Session 渲染 打开原始会话 按钮与不可用原因提示，stopped/crashed/runtime closed 不展示", () => {
+    const completedStandalone = makeAgentSession({
+      sessionId: 81,
+      issueId: null,
+      issueTitle: null,
+      issueStatus: null,
+      status: "closed",
+      logPath:
+        "/tmp/data/session-logs/archive/project-1/archive-project-1-standalone-session-81.log",
+      providerSessionId: "provider-standalone-81",
+      originalSessionUnavailableReason: null,
+    });
+    const onOpenOriginalSession = vi.fn();
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={null}
+          issueTitle={null}
+          projectId={1}
+          session={completedStandalone}
+          onOpenIssue={() => undefined}
+          onOpenOriginalSession={onOpenOriginalSession}
+        />
+      </I18nProvider>,
+    );
+
+    const openBtn = screen.getByRole("button", { name: "打开原始会话" });
+    expect(openBtn).toBeEnabled();
+    fireEvent.click(openBtn);
+    expect(onOpenOriginalSession).toHaveBeenCalledWith(completedStandalone);
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionIssuePanel
+          issueId={null}
+          issueTitle={null}
+          projectId={1}
+          session={{
+            ...completedStandalone,
+            originalSessionUnavailableReason: "missing_session_id",
+          }}
+          onOpenIssue={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "打开原始会话" })).toBeDisabled();
+    expect(
+      document.querySelector(".session-issue-panel__resume-hint")?.textContent,
+    ).toBe("当前会话缺少可恢复的 Agent 会话 ID，无法打开原始会话。");
+
+    for (const nonCompletedOverrides of [
+      { status: "stopped" as const },
+      { status: "crashed" as const },
+      {
+        status: "closed" as const,
+        logPath: "/tmp/data/session-logs/runtime/project-1/s81.log",
+      },
+    ]) {
+      rerender(
+        <I18nProvider fixedLocale="zh">
+          <SessionIssuePanel
+            issueId={null}
+            issueTitle={null}
+            projectId={1}
+            session={{
+              ...completedStandalone,
+              ...nonCompletedOverrides,
+              originalSessionUnavailableReason: "missing_session_id",
+            }}
+            onOpenIssue={() => undefined}
+          />
+        </I18nProvider>,
+      );
+      expect(
+        screen.queryByRole("button", { name: "打开原始会话" }),
+      ).not.toBeInTheDocument();
+      expect(
+        document.querySelector(".session-issue-panel__resume-hint"),
+      ).toBeNull();
+    }
+  });
 });

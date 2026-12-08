@@ -385,4 +385,45 @@ describe("useAgentSessionCompletionFlow 跨项目路由与 attention 刷新默�
       await withoutCallback.result.current.handleMarkDone();
     });
   });
+
+  it("canRenderTransitionMenu 仅在 running 与 review 阶段为 true，completed 与 null 时为 false", () => {
+    const baseSession = makeAgentSession({
+      sessionId: 401,
+      issueId: 77,
+      issueNumber: 77,
+      issueTitle: "Phase test",
+      status: "running",
+    });
+
+    const cases = [
+      { issueStatus: "running" as const, expected: true },
+      { issueStatus: "review" as const, expected: true },
+      { issueStatus: "completed" as const, expected: false },
+      { issueStatus: null, expected: false },
+    ];
+
+    for (const item of cases) {
+      const target = {
+        ...baseSession,
+        issueId: item.issueStatus ? 77 : null,
+        issueStatus: item.issueStatus,
+      };
+      const { result } = renderCompletionFlow({
+        projectId: 1,
+        allSessions: [target],
+        selectedSession: target,
+        linkedIssue: item.issueStatus
+          ? {
+              issueId: 77,
+              issueNumber: 77,
+              issueTitle: "Phase test",
+              issueStatus: item.issueStatus,
+            }
+          : null,
+        setAllSessions: vi.fn(),
+        refreshSessions: vi.fn().mockResolvedValue([target]),
+      });
+      expect(result.current.canRenderTransitionMenu).toBe(item.expected);
+    }
+  });
 });

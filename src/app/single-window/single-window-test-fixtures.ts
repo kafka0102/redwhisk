@@ -42,8 +42,11 @@ export function makeStandaloneSession(
 ): AgentSessionListItem {
   return makeAgentSession({
     issueId: null,
+    issueNumber: null,
     issueTitle: null,
     issueStatus: null,
+    issueSource: null,
+    issueExternalProvider: null,
     status: "running",
     ...overrides,
   });
