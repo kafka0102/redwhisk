@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { ProjectSummary } from "../../app/app";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { selectShadcnOption } from "../../test/select-helpers";
-import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import { UnifiedSettingsMenu } from "./unified-settings-menu";
 
 const SAMPLE_PROJECTS: ProjectSummary[] = [
@@ -117,10 +116,7 @@ describe("UnifiedSettingsMenu", () => {
     );
 
     expect(container.querySelector("select")).toBeNull();
-    const dragStrip = container.querySelector(".settings-menu__drag-strip")!;
-    expect(dragStrip).not.toBeNull();
-    expect(dragStrip).toHaveAttribute("data-tauri-drag-region", "deep");
-    expect(isTauriDragRegionTarget(dragStrip)).toBe(true);
+    expect(container.querySelector(".settings-menu__drag-strip")).toBeNull();
     expect(
       screen.getByRole("combobox", { name: "选择项目" }),
     ).toHaveTextContent("Alpha Repo");

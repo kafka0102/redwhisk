@@ -11,8 +11,15 @@ describe("single-window CSS layout contracts", () => {
     const swCss = readStyleFile(
       "src/app/single-window/single-window-workbench.css",
     );
+    const shellCss = readStyleFile("src/shared/styles/workbench-shell.css");
     const codeCss = readStyleFile("src/shared/styles/code-workspace.css");
 
+    expect(shellCss).toMatch(
+      /\.activity-bar\s*\{[^}]*grid-column:\s*1[^}]*width:\s*48px/s,
+    );
+    expect(shellCss).toMatch(
+      /\.activity-bar__divider\s*\{[^}]*height:\s*1px[^}]*background:\s*var\(--color-border\)/s,
+    );
     expect(swCss).toMatch(
       /\.sw-sidebar\s*\{[^}]*var\(--sw-sidebar-width,\s*230px\)/s,
     );
@@ -32,28 +39,22 @@ describe("single-window CSS layout contracts", () => {
       /\.sw-session-item\.is-active\s+\.sw-session-title\s*\{[^}]*color:\s*var\(--color-accent\)/s,
     );
     expect(swCss).toMatch(
-      /\.sw-sidebar-chrome\s*\{[^}]*height:\s*36px[^}]*padding:\s*0\s+8px\s+0\s+78px[^}]*display:\s*flex[^}]*align-items:\s*center[^}]*justify-content:\s*flex-end[^}]*gap:\s*8px[^}]*flex-shrink:\s*0/s,
+      /\.workbench__header\.sw-header\s*\{[^}]*height:\s*40px[^}]*gap:\s*10px[^}]*padding:\s*4px\s+12px\s+4px\s+92px/s,
     );
     expect(swCss).toMatch(
-      /\.sw-sidebar-brand\s*\{[^}]*display:\s*inline-flex[^}]*align-items:\s*center[^}]*gap:\s*7px[^}]*margin-right:\s*auto[^}]*min-width:\s*0[^}]*user-select:\s*none/s,
+      /\.sw-workbench--window-fullscreen\s+\.workbench__header\.sw-header\s*\{[^}]*padding-left:\s*12px/s,
     );
     expect(swCss).toMatch(
-      /\.sw-sidebar-brand__logo\s*\{[^}]*width:\s*18px[^}]*height:\s*18px[^}]*border-radius:\s*4px[^}]*object-fit:\s*cover[^}]*border:\s*1px\s+solid\s+var\(--color-border\)[^}]*background:\s*var\(--color-surface\)[^}]*flex-shrink:\s*0[^}]*display:\s*block/s,
+      /\.sw-header-brand__logo\s*\{[^}]*width:\s*20px[^}]*height:\s*20px[^}]*border-radius:\s*4px[^}]*object-fit:\s*cover[^}]*border:\s*1px\s+solid\s+var\(--color-border\)[^}]*background:\s*var\(--color-surface\)[^}]*flex-shrink:\s*0[^}]*display:\s*block/s,
     );
     expect(swCss).toMatch(
-      /\.sw-sidebar-brand__name\s*\{[^}]*font-size:\s*13px[^}]*font-weight:\s*650[^}]*line-height:\s*1\.32[^}]*letter-spacing:\s*0[^}]*color:\s*var\(--color-text\)[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap[^}]*min-width:\s*0/s,
+      /\.sw-sidebar-head\s*\{[^}]*height:\s*40px[^}]*padding:\s*0\s+8px[^}]*border-bottom:\s*1px\s+solid\s+var\(--color-border\)/s,
     );
     expect(swCss).toMatch(
-      /\.sw-workbench--window-fullscreen\s+\.sw-sidebar-chrome\s*\{[^}]*padding-left:\s*12px/s,
+      /\.sw-collapsed-expand-anchor\s*\{[^}]*left:\s*8px[^}]*height:\s*40px/s,
     );
     expect(swCss).toMatch(
-      /\.sw-workbench--sidebar-collapsed[\s\S]*padding-left:\s*112px/s,
-    );
-    expect(swCss).toMatch(
-      /\.sw-workbench--window-fullscreen\s+\.sw-collapsed-expand-anchor\s*\{[^}]*left:\s*8px/s,
-    );
-    expect(swCss).toMatch(
-      /\.sw-workbench--window-fullscreen\.sw-workbench--sidebar-collapsed[\s\S]*padding-left:\s*42px/s,
+      /\.sw-workbench--sidebar-collapsed\s+\.single-window-draft__topbar,[\s\S]*\.sw-workbench--sidebar-collapsed\s+\.session-workspace-tabs__topbar\s*\{[^}]*padding-left:\s*42px/s,
     );
     expect(swCss).toMatch(
       /\.sw-session-row-project\s*\{[^}]*display:\s*flex[^}]*align-items:\s*center[^}]*gap:\s*6px/s,
@@ -110,42 +111,19 @@ describe("single-window CSS layout contracts", () => {
     );
   });
 
-  it("keeps workspace topbar left-aligned with fixed-width project select and non-shrinking segmented tabs", () => {
+  it("keeps unified header controls with widened project trigger and removes obsolete workspace topbar rules", () => {
     const swCss = readStyleFile(
       "src/app/single-window/single-window-workbench.css",
     );
-
-    const barRuleMatch = swCss.match(/\.sw-workspace-bar\s*\{[^}]*\}/s);
-    expect(barRuleMatch?.[0]).toBeTruthy();
-    expect(barRuleMatch?.[0]).toMatch(/justify-content:\s*flex-start/);
-    expect(barRuleMatch?.[0]).not.toMatch(/space-between/);
+    const shellCss = readStyleFile("src/shared/styles/workbench-shell.css");
 
     expect(swCss).toMatch(
-      /\.sw-workspace-project-select\s*\{[^}]*width:\s*var\(--sw-workspace-project-select-width,\s*230px\)/s,
+      /\.sw-project-trigger--header\s*\{[^}]*width:\s*268px[^}]*height:\s*28px[^}]*justify-content:\s*space-between/s,
     );
-    expect(swCss).toMatch(
-      /\.sw-workspace-project-select\s*\{[^}]*flex:\s*0\s+1\s+var\(--sw-workspace-project-select-width,\s*230px\)/s,
-    );
-    expect(swCss).toMatch(
-      /\.sw-workspace-project-select\s*\{[^}]*max-width:\s*var\(--sw-workspace-project-select-width,\s*230px\)/s,
-    );
-    expect(swCss).toMatch(
-      /\.sw-workspace-project-select-content\s*\{[^}]*width:\s*var\(--sw-workspace-project-select-width,\s*230px\)/s,
-    );
-    expect(swCss).toMatch(
-      /\.sw-workspace-project-select-content\s*\{[^}]*max-width:\s*var\(--sw-workspace-project-select-width,\s*230px\)/s,
-    );
-    expect(swCss).toMatch(
-      /\.sw-workspace-project-select-content\s+\[data-slot="select-item"\]\s*\{[^}]*min-width:\s*0/s,
-    );
-    expect(swCss).toMatch(
-      /\.sw-workspace-project-select-content\s+\[data-slot="select-item"\]\s+\[data-slot="select-item-text"\]\s*\{[^}]*min-width:\s*0[^}]*flex-shrink:\s*1[^}]*overflow:\s*hidden/s,
-    );
-    expect(swCss).toMatch(
-      /\.sw-workspace-project-select-content\s+\[data-slot="select-item"\]\s+\.truncate\s*\{[^}]*min-width:\s*0[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/s,
-    );
-    expect(swCss).toMatch(
-      /\.sw-workspace-segmented\s*\{[^}]*flex-shrink:\s*0/s,
+    expect(swCss).toMatch(/\.sw-popover--header\s*\{[^}]*width:\s*284px/s);
+    expect(shellCss).toMatch(/\.update-prompt\s*\{[^}]*margin-left:\s*auto/s);
+    expect(swCss).not.toMatch(
+      /\.sw-sidebar-chrome|\.sw-sidebar-footer|\.sw-workspace-bar|\.sw-workspace-segmented/,
     );
   });
 });

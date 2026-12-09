@@ -11,20 +11,17 @@ import { formatRelativeTime } from "../../shared/time/relative-time";
 export type { SingleWindowProjectScope };
 
 export type SingleWindowPrimaryView =
-  | "sessions"
   | "issues"
-  | "workspace"
+  | "sessions"
+  | "code"
+  | "changes"
+  | "terminals"
   | "settings";
 
-export type SingleWindowWorkspaceTab = "code" | "changes" | "terminals";
+export type SingleWindowQuickJumpTarget = "code" | "changes" | "terminals";
 
 export interface SingleWindowDraftSession {
   projectId: number;
-}
-
-export interface SingleWindowAnchoredProjectState {
-  projectId: number | null;
-  isLocked: boolean;
 }
 
 export const SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH =

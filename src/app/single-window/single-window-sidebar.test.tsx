@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { UpdateStatus } from "../../shared/commands/app-update-commands";
 import i18n from "../../shared/i18n/i18n-instance";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
@@ -10,6 +11,18 @@ import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import type { ProjectSummary } from "../app";
+import {
+  SingleWindowActivityBar,
+  type SingleWindowActivityBarProps,
+} from "./single-window-activity-bar";
+import {
+  SingleWindowHeader,
+  type SingleWindowHeaderProps,
+} from "./single-window-header";
+import {
+  ProjectScopePopover,
+  type ProjectScopePopoverProps,
+} from "./single-window-sidebar-popovers";
 import {
   formatStatusTabCount,
   SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH,
@@ -19,6 +32,23 @@ import {
   SingleWindowSidebar,
   type SingleWindowSidebarProps,
 } from "./single-window-sidebar";
+
+const updateStatusMocks = vi.hoisted(() => ({
+  status: null as UpdateStatus | null,
+  dismiss: vi.fn(),
+}));
+
+vi.mock("../../features/app-update/use-update-status", () => ({
+  useUpdateStatus: () => ({
+    status: updateStatusMocks.status,
+    dismiss: updateStatusMocks.dismiss,
+  }),
+}));
+
+beforeEach(() => {
+  updateStatusMocks.status = null;
+  updateStatusMocks.dismiss.mockReset();
+});
 
 function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   return {
@@ -79,17 +109,12 @@ function renderSidebar(
       }),
     ],
     projectScope: "all",
-    anchoredProject: null,
     statusTab: "running",
-    activeView: "sessions",
     selectedSessionId: null,
     isDraftActive: false,
-    hasPendingRestart: false,
-    onSelectProjectScope: vi.fn(),
     onStartDraft: vi.fn(),
     onSelectStatusTab: vi.fn(),
     onSelectSession: vi.fn(),
-    onSelectPrimaryView: vi.fn(),
     onRequestAddProject: vi.fn(),
     ...overrides,
   };
@@ -104,13 +129,92 @@ function renderSidebar(
   };
 }
 
-describe("SingleWindowSidebar", () => {
-  it("默认展示 All 触发器、纯图标三态 Tab 计数以及底部 4 个纯图标入口（含 Bolt 设置与待重启圆点）", () => {
-    renderSidebar({ hasPendingRestart: true });
+function renderActivityBar(
+  overrides: Partial<SingleWindowActivityBarProps> = {},
+  initialLocale: "zh" | "en" = "zh",
+) {
+  const props: SingleWindowActivityBarProps = {
+    activeView: "issues",
+    hasPendingRestart: false,
+    onSelectPrimaryView: vi.fn(),
+    ...overrides,
+  };
 
-    expect(
-      screen.getByRole("button", { name: /^所有项目$/ }),
-    ).toBeInTheDocument();
+  return {
+    ...render(
+      <I18nProvider initialLocale={initialLocale}>
+        <SingleWindowActivityBar {...props} />
+      </I18nProvider>,
+    ),
+    props,
+  };
+}
+
+function renderHeader(
+  overrides: Partial<SingleWindowHeaderProps> = {},
+  initialLocale: "zh" | "en" = "zh",
+) {
+  const props: SingleWindowHeaderProps = {
+    projects: [
+      makeProject({ id: 1, name: "redwhisk", path: "/tmp/redwhisk" }),
+      makeProject({ id: 2, name: "acme-api", path: "/tmp/acme" }),
+    ],
+    projectScope: "all",
+    onSelectProjectScope: vi.fn(),
+    onRequestAddProject: vi.fn(),
+    ...overrides,
+  };
+
+  return {
+    ...render(
+      <I18nProvider initialLocale={initialLocale}>
+        <SingleWindowHeader {...props} />
+      </I18nProvider>,
+    ),
+    props,
+  };
+}
+
+function renderProjectScopePopover(
+  overrides: Partial<ProjectScopePopoverProps> = {},
+  initialLocale: "zh" | "en" = "zh",
+) {
+  const projects = overrides.projects ?? [
+    makeProject({ id: 1, name: "redwhisk", path: "/tmp/redwhisk" }),
+    makeProject({ id: 2, name: "acme-api", path: "/tmp/acme" }),
+  ];
+  const projectScope = overrides.projectScope ?? "all";
+  const currentProject =
+    overrides.currentProject !== undefined
+      ? overrides.currentProject
+      : projectScope === "all"
+        ? null
+        : (projects.find((p) => p.id === projectScope) ?? null);
+  const props: ProjectScopePopoverProps = {
+    projects,
+    projectScope,
+    currentProject,
+    onSelectProjectScope: vi.fn(),
+    onRequestAddProject: vi.fn(),
+    ...overrides,
+  };
+
+  return {
+    ...render(
+      <I18nProvider initialLocale={initialLocale}>
+        <ProjectScopePopover {...props} />
+      </I18nProvider>,
+    ),
+    props,
+  };
+}
+
+describe("SingleWindowSidebar", () => {
+  it("SingleWindowSidebar 默认渲染三态 Tab 计数（不含项目下拉与底部导航），SingleWindowActivityBar 渲染 6 个主导航按钮与待重启圆点", () => {
+    renderSidebar();
+
+    expect(screen.queryByRole("button", { name: /^所有项目$/ })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "主导航" })).toBeNull();
 
     const runningTab = screen.getByRole("tab", { name: "运行中 (1)" });
     const reviewTab = screen.getByRole("tab", { name: "Review (1)" });
@@ -137,15 +241,25 @@ describe("SingleWindowSidebar", () => {
       completedTab.querySelector(".sw-status-tab-icon--completed"),
     ).toBeInTheDocument();
 
+    const { container } = renderActivityBar({ hasPendingRestart: true });
     const nav = screen.getByRole("navigation", { name: "主导航" });
-    const navButtons = within(nav).getAllByRole("button");
-    expect(navButtons).toHaveLength(3);
+    const activitiesGroup = container.querySelector(
+      ".activity-bar__activities",
+    );
+    expect(activitiesGroup).not.toBeNull();
+    const navButtons = within(activitiesGroup as HTMLElement).getAllByRole(
+      "button",
+    );
+    expect(navButtons).toHaveLength(6);
     expect(
-      within(nav).queryByRole("button", { name: "PRs" }),
-    ).not.toBeInTheDocument();
-    for (const button of navButtons) {
-      expect(button.textContent?.trim()).toBe("");
-    }
+      navButtons.map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Issues", "会话", "代码", "变更", "终端", "设置"]);
+    expect(
+      nav.querySelectorAll(":scope > button.activity-bar__button"),
+    ).toHaveLength(0);
+    expect(
+      activitiesGroup?.querySelector(".activity-bar__divider"),
+    ).not.toBeNull();
 
     const settingsBtn = within(nav).getByRole("button", { name: "设置" });
     expect(settingsBtn).toHaveAttribute("title", "窗口模式变更待重启生效");
@@ -155,24 +269,47 @@ describe("SingleWindowSidebar", () => {
     ).toBeInTheDocument();
   });
 
-  it("hasPendingRestart 为 false 时隐藏待重启圆点并恢复默认设置提示", () => {
-    renderSidebar({ hasPendingRestart: false });
+  it("SingleWindowActivityBar 在 hasPendingRestart 为 false 时隐藏待重启圆点并切换设置按下态与点击回调", async () => {
+    const user = userEvent.setup();
+    const { props } = renderActivityBar({
+      activeView: "settings",
+      hasPendingRestart: false,
+    });
 
     const settingsBtn = screen.getByRole("button", { name: "设置" });
     expect(settingsBtn).toHaveAttribute("title", "设置");
+    expect(settingsBtn).toHaveAttribute("aria-pressed", "true");
     expect(
       settingsBtn.querySelector('[data-testid="settings-pending-restart-dot"]'),
     ).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(props.onSelectPrimaryView).toHaveBeenCalledWith("code");
+    await user.click(settingsBtn);
+    expect(props.onSelectPrimaryView).toHaveBeenCalledWith("settings");
   });
 
-  it("All 下拉首项仅显示“所有项目”（不含运行计数），包含项目色点、添加项目与底部实时搜索过滤及无匹配空态", async () => {
+  it("ProjectScopePopover 在 All 下拉展示项目色点、添加项目与实时搜索，并区分默认 sidebar 与 header variant", async () => {
     const user = userEvent.setup();
-    const { props } = renderSidebar();
+    const defaultVariantView = renderProjectScopePopover();
+    const sidebarTrigger = screen.getByRole("button", { name: /^所有项目$/ });
+    expect(sidebarTrigger).not.toHaveClass("sw-project-trigger--header");
+    expect(sidebarTrigger).not.toHaveAttribute("data-tauri-drag-region");
+    await user.click(sidebarTrigger);
+    expect(document.body.querySelector(".sw-popover")).not.toHaveClass(
+      "sw-popover--header",
+    );
+    defaultVariantView.unmount();
 
-    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    const { props } = renderHeader();
+    const headerTrigger = screen.getByRole("button", { name: /^所有项目$/ });
+    expect(headerTrigger).toHaveClass("sw-project-trigger--header");
+    expect(headerTrigger).toHaveAttribute("data-tauri-drag-region", "false");
+    await user.click(headerTrigger);
 
     const popover = document.body.querySelector(".sw-popover");
     expect(popover).not.toBeNull();
+    expect(popover).toHaveClass("sw-popover--header");
     expect(
       within(popover as HTMLElement).getByRole("button", {
         name: /^所有项目$/,
@@ -207,15 +344,16 @@ describe("SingleWindowSidebar", () => {
     expect(props.onRequestAddProject).toHaveBeenCalledTimes(1);
   });
 
-  it("选中单项目后触发器展示项目色点与名称，且点击 + 直接进入该项目 Draft", async () => {
+  it("选中单项目后顶栏触发器展示项目色点与名称，且侧边栏点击 + 直接进入该项目 Draft", async () => {
     const user = userEvent.setup();
-    const { props } = renderSidebar({ projectScope: 2 });
+    const headerView = renderHeader({ projectScope: 2 });
 
     const trigger = screen.getByRole("button", { name: /acme-api/ });
     expect(trigger.querySelector(".sw-project-dot")).toHaveStyle({
-      backgroundColor: getProjectIconColor(props.projects[1]),
+      backgroundColor: getProjectIconColor(headerView.props.projects[1]),
     });
 
+    const { props } = renderSidebar({ projectScope: 2 });
     await user.click(screen.getByRole("button", { name: "新建 Session" }));
     expect(props.onStartDraft).toHaveBeenCalledWith(2);
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
@@ -329,45 +467,8 @@ describe("SingleWindowSidebar", () => {
     expect(reviewTab.textContent?.trim()).toBe("100+");
   });
 
-  it("工作区 tooltip 随 All 态锚定项目动态变化，且侧边栏分隔条支持键盘调宽夹紧", () => {
-    const anchored = makeProject({ id: 1, name: "redwhisk" });
-    const { props, rerender } = renderSidebar({
-      projectScope: "all",
-      anchoredProject: anchored,
-    });
-
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
-    );
-
-    rerender(
-      <I18nProvider initialLocale="zh">
-        <SingleWindowSidebar
-          {...props}
-          projectScope="all"
-          anchoredProject={null}
-        />
-      </I18nProvider>,
-    );
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区",
-    );
-
-    rerender(
-      <I18nProvider initialLocale="zh">
-        <SingleWindowSidebar
-          {...props}
-          projectScope={1}
-          anchoredProject={anchored}
-        />
-      </I18nProvider>,
-    );
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区",
-    );
+  it("侧边栏分隔条支持键盘 ArrowRight/ArrowLeft 调宽并夹紧边界", () => {
+    renderSidebar();
 
     expect(SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH).toBe(
       DEFAULT_ACTIVITY_SIDEBAR_WIDTH,
@@ -401,22 +502,25 @@ describe("SingleWindowSidebar", () => {
     expect(formatStatusTabCount(437)).toBe("100+");
   });
 
-  it("顶部融合窗口条 .sw-sidebar-chrome 具 data-tauri-drag-region 且位于 .sw-sidebar-head 之前；onToggleCollapse 与 isCollapsed 默认/显式分支隔离", async () => {
+  it("移除 .sw-sidebar-chrome/底部导航，折叠按钮并入 .sw-sidebar-head 右侧且位于 + 之后，并隔离 onToggleCollapse 与 isCollapsed 默认/显式分支", async () => {
     const user = userEvent.setup();
     const onToggleCollapse = vi.fn();
     const { container, props, rerender } = renderSidebar();
 
-    const chrome = container.querySelector(".sw-sidebar-chrome")!;
+    expect(container.querySelector(".sw-sidebar-chrome")).toBeNull();
+    expect(container.querySelector(".sw-sidebar-footer")).toBeNull();
     const head = container.querySelector(".sw-sidebar-head");
-    expect(chrome).not.toBeNull();
-    expect(chrome).toHaveAttribute("data-tauri-drag-region", "deep");
-    expect(isTauriDragRegionTarget(chrome)).toBe(true);
     expect(head).not.toBeNull();
+    const statusTabs = head?.querySelector(".sw-status-tabs") ?? null;
+    const actions = head?.querySelector(".sw-sidebar-head__actions") ?? null;
+    expect(statusTabs).not.toBeNull();
+    expect(actions).not.toBeNull();
     expect(
       Boolean(
-        chrome &&
-        head &&
-        chrome.compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING,
+        statusTabs &&
+        actions &&
+        statusTabs.compareDocumentPosition(actions) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
 
@@ -433,14 +537,21 @@ describe("SingleWindowSidebar", () => {
       screen.getByRole("separator", { name: "调整侧边栏宽度" }),
     ).toBeInTheDocument();
 
-    // 传入 onToggleCollapse：渲染收起按钮，点击触发回调
+    // 传入 onToggleCollapse：渲染收起按钮并位于 + 按钮之后，点击触发回调
     rerender(
       <I18nProvider initialLocale="zh">
         <SingleWindowSidebar {...props} onToggleCollapse={onToggleCollapse} />
       </I18nProvider>,
     );
+    const newSessionBtn = screen.getByRole("button", { name: "新建 Session" });
     const collapseBtn = screen.getByRole("button", { name: "收起侧边栏" });
     expect(isTauriDragRegionTarget(collapseBtn)).toBe(false);
+    expect(
+      Boolean(
+        newSessionBtn.compareDocumentPosition(collapseBtn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
     await user.click(collapseBtn);
     expect(onToggleCollapse).toHaveBeenCalledTimes(1);
 
@@ -463,7 +574,7 @@ describe("SingleWindowSidebar", () => {
 
   it("全部项目筛选按钮在中文显示“所有项目”、英文显示“All projects”（触发器与下拉首项均如此）", async () => {
     const user = userEvent.setup();
-    const zhView = renderSidebar({}, "zh");
+    const zhView = renderHeader({}, "zh");
     const zhTrigger = screen.getByRole("button", { name: /^所有项目$/ });
     expect(zhTrigger).toHaveTextContent("所有项目");
     await user.click(zhTrigger);
@@ -477,7 +588,7 @@ describe("SingleWindowSidebar", () => {
     expect(screen.queryByText("1 运行")).not.toBeInTheDocument();
     zhView.unmount();
 
-    renderSidebar({}, "en");
+    renderHeader({}, "en");
     const enTrigger = screen.getByRole("button", { name: /^All projects$/ });
     expect(enTrigger).toHaveTextContent("All projects");
     await user.click(enTrigger);
@@ -491,7 +602,7 @@ describe("SingleWindowSidebar", () => {
     expect(screen.queryByText("1 running")).not.toBeInTheDocument();
   });
 
-  it("超过 10 个项目时，ProjectScopePopover 渲染全部项目并可选中第 12 项，NewSessionTrigger 仅键盘导航时滚动高亮项（mouseEnter 不触发滚动）", async () => {
+  it("超过 10 个项目时，SingleWindowHeader 项目下拉渲染全部项目并可选中第 12 项，NewSessionTrigger 仅键盘导航时滚动高亮项（mouseEnter 不触发滚动）", async () => {
     const user = userEvent.setup();
     const twelveProjects = Array.from({ length: 12 }, (_, index) =>
       makeProject({
@@ -510,7 +621,7 @@ describe("SingleWindowSidebar", () => {
     });
 
     try {
-      const { props } = renderSidebar({
+      const headerView = renderHeader({
         projects: twelveProjects,
         projectScope: "all",
       });
@@ -523,7 +634,12 @@ describe("SingleWindowSidebar", () => {
       );
       expect(scopeButtons).toHaveLength(12);
       await user.click(screen.getByRole("button", { name: "project-12" }));
-      expect(props.onSelectProjectScope).toHaveBeenCalledWith(12);
+      expect(headerView.props.onSelectProjectScope).toHaveBeenCalledWith(12);
+
+      const { props } = renderSidebar({
+        projects: twelveProjects,
+        projectScope: "all",
+      });
 
       await user.click(screen.getByRole("button", { name: "新建 Session" }));
       const listbox = screen.getByRole("listbox", {
@@ -569,113 +685,78 @@ describe("SingleWindowSidebar", () => {
     }
   });
 
-  it("省略 isWindowFullscreen 时默认不渲染全屏侧栏品牌标识与 RedWhisk 名称", () => {
-    const { container } = renderSidebar();
+  it("SingleWindowHeader 渲染 20px app-logo <img>、更新提示徽标及按顺序排列的加宽项目触发器", async () => {
+    const user = userEvent.setup();
+    updateStatusMocks.status = {
+      shouldShowPrompt: true,
+      currentVersion: "0.0.23",
+      hasUpdate: true,
+      latestVersion: "0.0.24",
+      releaseUrl: "https://example.com/release",
+      ignoredVersion: null,
+      snoozeUntil: null,
+      checkedAt: "2026-12-09T00:00:00Z",
+      errorCode: null,
+    };
 
-    const chrome = container.querySelector(".sw-sidebar-chrome");
-    expect(chrome).not.toBeNull();
-    expect(chrome?.querySelector(".sw-sidebar-brand")).toBeNull();
-    expect(within(chrome as HTMLElement).queryByText("RedWhisk")).toBeNull();
-  });
+    const { container } = renderHeader();
+    const header = container.querySelector(".workbench__header.sw-header")!;
+    expect(header).not.toBeNull();
+    expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(isTauriDragRegionTarget(header)).toBe(true);
 
-  it("显式传入 isWindowFullscreen={false} 时不渲染全屏侧栏品牌标识与 RedWhisk 名称", () => {
-    const { container } = renderSidebar({
-      isWindowFullscreen: false,
-    });
-
-    const chrome = container.querySelector(".sw-sidebar-chrome");
-    expect(chrome).not.toBeNull();
-    expect(chrome?.querySelector(".sw-sidebar-brand")).toBeNull();
-    expect(within(chrome as HTMLElement).queryByText("RedWhisk")).toBeNull();
-  });
-
-  it("全屏且传入 isWindowFullscreen={true} 并省略 onToggleCollapse 时渲染方形 logo <img> 与 RedWhisk 且不渲染收起按钮", () => {
-    const { container } = renderSidebar({
-      isWindowFullscreen: true,
-    });
-
-    const chrome = container.querySelector(".sw-sidebar-chrome");
-    expect(chrome).not.toBeNull();
-
-    const brand = chrome?.querySelector(".sw-sidebar-brand") ?? null;
+    const brand = header.querySelector(".sw-header-brand")!;
     expect(brand).not.toBeNull();
+    expect(brand).toHaveAttribute("title", "RedWhisk");
+    expect(
+      brand.querySelector('button, a, [role="button"], [role="link"]'),
+    ).toBeNull();
 
-    const logo = brand?.querySelector("img.sw-sidebar-brand__logo") ?? null;
+    const logo = brand.querySelector("img.sw-header-brand__logo")!;
     expect(logo).not.toBeNull();
-    expect(logo).toHaveAttribute("alt", "");
-    expect(logo).toHaveAttribute("width", "18");
-    expect(logo).toHaveAttribute("height", "18");
+    expect(logo).toHaveAttribute("alt", "RedWhisk");
+    expect(logo).toHaveAttribute("width", "20");
+    expect(logo).toHaveAttribute("height", "20");
     expect(logo).toHaveAttribute("draggable", "false");
     expect(logo).toHaveAttribute(
       "src",
       expect.stringContaining("app-logo.png"),
     );
 
-    const name = brand?.querySelector("span.sw-sidebar-brand__name") ?? null;
-    expect(name).not.toBeNull();
-    expect(name).toHaveTextContent("RedWhisk");
-
-    expect(
-      screen.queryByRole("button", { name: "收起侧边栏" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("全屏且传入 isWindowFullscreen={true} 与 onToggleCollapse 时品牌区纯展示且位于收起按钮之前，并在 zh/en 下均显示 RedWhisk", async () => {
-    const user = userEvent.setup();
-    const onToggleCollapse = vi.fn();
-    const zhView = renderSidebar(
-      {
-        isWindowFullscreen: true,
-        onToggleCollapse,
-      },
-      "zh",
-    );
-
-    const chrome = zhView.container.querySelector(".sw-sidebar-chrome");
-    const brand = chrome?.querySelector(".sw-sidebar-brand") ?? null;
-    const collapseBtn =
-      chrome?.querySelector(".sw-sidebar-collapse-btn") ?? null;
-    expect(brand).not.toBeNull();
-    expect(collapseBtn).not.toBeNull();
+    const trigger = within(header as HTMLElement).getByRole("button", {
+      name: /^所有项目$/,
+    });
     expect(
       Boolean(
-        brand &&
-        collapseBtn &&
-        brand.compareDocumentPosition(collapseBtn) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
+        brand.compareDocumentPosition(trigger) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
 
+    const updatePrompt = header.querySelector(".update-prompt")!;
+    expect(updatePrompt).not.toBeNull();
     expect(
-      brand?.querySelector('button, a, [role="button"], [role="link"]'),
-    ).toBeNull();
+      Boolean(
+        trigger.compareDocumentPosition(updatePrompt) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
 
-    const logo = brand?.querySelector("img.sw-sidebar-brand__logo") ?? null;
-    const name = brand?.querySelector("span.sw-sidebar-brand__name") ?? null;
-    expect(logo).not.toBeNull();
-    expect(name).toHaveTextContent("RedWhisk");
-
-    await user.click(brand as HTMLElement);
-    await user.click(logo as HTMLElement);
-    await user.click(name as HTMLElement);
-    expect(onToggleCollapse).not.toHaveBeenCalled();
-
-    zhView.unmount();
-
-    const enView = renderSidebar(
-      {
-        isWindowFullscreen: true,
-        onToggleCollapse,
-      },
-      "en",
+    await user.click(
+      within(updatePrompt as HTMLElement).getByRole("button", {
+        name: "关闭选项",
+      }),
     );
-    const enName = enView.container.querySelector(
-      ".sw-sidebar-chrome .sw-sidebar-brand .sw-sidebar-brand__name",
-    );
-    expect(enName).toHaveTextContent("RedWhisk");
+    await user.click(await screen.findByText("7 天内不再提醒"));
+    expect(updateStatusMocks.dismiss).toHaveBeenCalledWith("snooze7Days");
   });
 
-  it("全屏品牌名称通过 i18n globalSettings.productName 解析而非硬编码", () => {
+  it("SingleWindowHeader 无可用更新时不渲染 UpdatePromptBadge", () => {
+    const { container } = renderHeader();
+    expect(container.querySelector(".update-prompt")).toBeNull();
+  });
+
+  it("SingleWindowHeader 品牌名称、logo alt 与 title 通过 i18n globalSettings.productName 解析并在 en 下同步呈现", () => {
     const originalValue = i18n.getResource(
       "zh",
       "translation",
@@ -690,14 +771,20 @@ describe("SingleWindowSidebar", () => {
         "globalSettings.productName",
         "RedWhisk Override",
       );
-      const { container } = renderSidebar({
-        isWindowFullscreen: true,
-      });
+      const zhHeader = renderHeader({}, "zh");
+      const brand = zhHeader.container.querySelector(".sw-header-brand");
+      const logo = zhHeader.container.querySelector(".sw-header-brand__logo");
+      expect(brand).toHaveAttribute("title", "RedWhisk Override");
+      expect(logo).toHaveAttribute("alt", "RedWhisk Override");
+      zhHeader.unmount();
 
-      const name = container.querySelector(
-        ".sw-sidebar-chrome .sw-sidebar-brand .sw-sidebar-brand__name",
-      );
-      expect(name).toHaveTextContent("RedWhisk Override");
+      const enHeader = renderHeader({}, "en");
+      expect(
+        enHeader.container.querySelector(".sw-header-brand"),
+      ).toHaveAttribute("title", "RedWhisk");
+      expect(
+        enHeader.container.querySelector(".sw-header-brand__logo"),
+      ).toHaveAttribute("alt", "RedWhisk");
     } finally {
       i18n.addResource(
         "zh",
@@ -706,6 +793,13 @@ describe("SingleWindowSidebar", () => {
         originalValue,
       );
     }
+  });
+
+  it("SingleWindowHeader 当 scope 指向不存在项目时回退展示所有项目", () => {
+    renderHeader({ projectScope: 999 });
+    expect(
+      screen.getByRole("button", { name: /^所有项目$/ }),
+    ).toBeInTheDocument();
   });
 
   it("全局隐藏项目在 all 视角排除统计与列表，切入单项目穿透显示；ProjectScopePopover 按置顶/普通/隐藏分组、渲染右对齐图标与英文提示", async () => {
@@ -790,6 +884,11 @@ describe("SingleWindowSidebar", () => {
         status: "closed",
       }),
     ];
+
+    const headerScope = renderHeader({
+      projects,
+      projectScope: "all",
+    });
 
     const { props, rerender, unmount } = renderSidebar({
       projects,
@@ -915,7 +1014,7 @@ describe("SingleWindowSidebar", () => {
     // 清空搜索后，仍可点击全局隐藏项目切入单项目视图
     await user.clear(searchInput);
     await user.click(screen.getByRole("button", { name: /pinned-hidden/ }));
-    expect(props.onSelectProjectScope).toHaveBeenCalledWith(1);
+    expect(headerScope.props.onSelectProjectScope).toHaveBeenCalledWith(1);
 
     // 单项目穿透：切入被隐藏项目 1 后完整显示其会话与 Tab 计数
     rerender(
@@ -930,10 +1029,10 @@ describe("SingleWindowSidebar", () => {
 
     // 英文 locale 下验证隐藏图标无障碍标签与提示、置顶图标提示
     unmount();
-    renderSidebar(
+    headerScope.unmount();
+    renderHeader(
       {
         projects: [projects[0], projects[2]],
-        allSessions,
         projectScope: "all",
       },
       "en",
@@ -1014,16 +1113,15 @@ describe("SingleWindowSidebar", () => {
       },
     ];
 
-    const { props, rerender } = renderSidebar({
+    const { props, rerender } = renderHeader({
       projects: cases[0].projects,
-      allSessions: [],
       projectScope: "all",
     });
 
     for (const testCase of cases) {
       rerender(
         <I18nProvider initialLocale="zh">
-          <SingleWindowSidebar
+          <SingleWindowHeader
             {...props}
             projects={testCase.projects}
             projectScope="all"

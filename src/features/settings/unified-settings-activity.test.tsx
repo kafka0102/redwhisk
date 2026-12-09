@@ -14,7 +14,6 @@ import type { WindowMode } from "../../shared/commands/app-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import { selectShadcnOption } from "../../test/select-helpers";
-import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import type {
   AgentProfileRecord,
   ProjectLabelRecord,
@@ -1154,31 +1153,24 @@ describe("UnifiedSettingsActivity", () => {
     });
   });
 
-  it("单窗口模式在左侧菜单与右侧滚动容器外顶部渲染 deep 拖拽条，多窗口模式不渲染拖拽条", () => {
+  it("单窗口与多窗口模式均不再在设置页内部渲染顶栏外置拖拽条", () => {
     const singleRender = renderUnifiedSettings({
       activeSection: "general",
       runningWindowModeProp: "single",
     });
 
-    const menuStrip = singleRender.container.querySelector(
-      ".settings-menu__drag-strip",
-    )!;
-    const contentStrip = singleRender.container.querySelector(
-      ".settings-drag-strip",
-    )!;
-    const contentPane = singleRender.container.querySelector(
-      ".settings-content-pane",
-    )!;
-    expect(menuStrip).toHaveAttribute("data-tauri-drag-region", "deep");
-    expect(contentStrip).toHaveAttribute("data-tauri-drag-region", "deep");
-    expect(contentPane).toHaveClass("settings-content-pane--with-drag-strip");
     expect(
-      contentStrip.compareDocumentPosition(
-        singleRender.container.querySelector(".settings-content")!,
-      ) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(isTauriDragRegionTarget(menuStrip)).toBe(true);
-    expect(isTauriDragRegionTarget(contentStrip)).toBe(true);
+      singleRender.container.querySelector(".settings-menu__drag-strip"),
+    ).toBeNull();
+    expect(
+      singleRender.container.querySelector(".settings-drag-strip"),
+    ).toBeNull();
+    expect(
+      singleRender.container.querySelector(".settings-content-pane"),
+    ).not.toHaveClass("settings-content-pane--with-drag-strip");
+    expect(
+      singleRender.container.querySelector(".settings-content"),
+    ).not.toBeNull();
     singleRender.unmount();
 
     const multiRender = renderUnifiedSettings({

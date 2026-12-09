@@ -30,7 +30,6 @@ import type { ProjectSummary } from "../app";
 import {
   mergeSingleWindowProject,
   toSingleWindowProjectSummary,
-  type SingleWindowAnchoredProjectState,
   type SingleWindowDraftSession,
   type SingleWindowProjectScope,
 } from "./single-window-types";
@@ -42,9 +41,9 @@ export interface UseSingleWindowProjectSyncOptions {
   allSessionsRef: RefObject<AgentSessionListItem[]>;
   refreshSessions: () => Promise<AgentSessionListItem[]>;
   setProjectScope: Dispatch<SetStateAction<SingleWindowProjectScope>>;
-  setAnchoredProjectState: Dispatch<
-    SetStateAction<SingleWindowAnchoredProjectState>
-  >;
+  setWorkspaceProjectId: Dispatch<SetStateAction<number | null>>;
+  onProjectCreated: (projectId: number) => void;
+  onProjectRemovedCleanup: (projectId: number) => void;
   setSelectedSessionId: Dispatch<SetStateAction<number | null>>;
   setDraftSession: Dispatch<SetStateAction<SingleWindowDraftSession | null>>;
 }
@@ -55,7 +54,9 @@ export function useSingleWindowProjectSync({
   allSessionsRef,
   refreshSessions,
   setProjectScope,
-  setAnchoredProjectState,
+  setWorkspaceProjectId,
+  onProjectCreated,
+  onProjectRemovedCleanup,
   setSelectedSessionId,
   setDraftSession,
 }: UseSingleWindowProjectSyncOptions) {
@@ -124,11 +125,10 @@ export function useSingleWindowProjectSync({
         current.filter((project) => project.id !== projectId),
       );
       setProjectScope((current) => (current === projectId ? "all" : current));
-      setAnchoredProjectState((current) =>
-        current.projectId === projectId
-          ? { projectId: null, isLocked: false }
-          : current,
+      setWorkspaceProjectId((current) =>
+        current === projectId ? null : current,
       );
+      onProjectRemovedCleanup(projectId);
       setSelectedSessionId((currentSessionId) => {
         if (currentSessionId === null) {
           return null;
@@ -149,11 +149,12 @@ export function useSingleWindowProjectSync({
     },
     [
       allSessionsRef,
+      onProjectRemovedCleanup,
       refreshSessions,
-      setAnchoredProjectState,
       setDraftSession,
       setProjectScope,
       setSelectedSessionId,
+      setWorkspaceProjectId,
     ],
   );
 
@@ -209,14 +210,13 @@ export function useSingleWindowProjectSync({
       requestIdRef.current += 1;
       const summary = toSingleWindowProjectSummary(created);
       setProjects((current) => mergeSingleWindowProject(current, summary));
-      setAnchoredProjectState((current) =>
-        current.projectId === null
-          ? { projectId: summary.id, isLocked: true }
-          : current,
+      setWorkspaceProjectId((current) =>
+        current === null ? summary.id : current,
       );
+      onProjectCreated(summary.id);
       setCreateProjectDraft(null);
     },
-    [setAnchoredProjectState],
+    [onProjectCreated, setWorkspaceProjectId],
   );
 
   return {

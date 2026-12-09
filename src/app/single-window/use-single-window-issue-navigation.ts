@@ -33,18 +33,18 @@ export interface SingleWindowPrOpenRequest {
 
 export interface UseSingleWindowIssueNavigationOptions {
   projectScopeRef: MutableRefObject<SingleWindowProjectScope>;
-  anchoredProjectId: number | null;
+  workspaceProjectId: number | null;
   setProjectScope: Dispatch<SetStateAction<SingleWindowProjectScope>>;
-  onFollowSessionProject: (projectId: number) => void;
+  onTouchProjectMru: (projectId: number) => void;
   setActiveView: Dispatch<SetStateAction<SingleWindowPrimaryView>>;
 }
 
 /** 管理单窗口工作台 Issues / PRs 路由、下钻状态与跨项目打开意图。 */
 export function useSingleWindowIssueNavigation({
   projectScopeRef,
-  anchoredProjectId,
+  workspaceProjectId,
   setProjectScope,
-  onFollowSessionProject,
+  onTouchProjectMru,
   setActiveView,
 }: UseSingleWindowIssueNavigationOptions) {
   const [requestedIssue, setRequestedIssue] = useState<IssueOpenRequest | null>(
@@ -153,7 +153,7 @@ export function useSingleWindowIssueNavigation({
 
   const handleOpenIssueFromSession = useCallback(
     (request: SingleWindowOpenIssueRequest) => {
-      onFollowSessionProject(request.projectId);
+      onTouchProjectMru(request.projectId);
       openIssueInProject(request.projectId, {
         issueId: request.issueId,
         source: "session",
@@ -162,7 +162,7 @@ export function useSingleWindowIssueNavigation({
         sidePanelTab: request.sidePanelTab,
       });
     },
-    [onFollowSessionProject, openIssueInProject],
+    [onTouchProjectMru, openIssueInProject],
   );
 
   const handleOpenIssueDirect = useCallback(
@@ -171,7 +171,7 @@ export function useSingleWindowIssueNavigation({
         projectId ??
         (typeof projectScopeRef.current === "number"
           ? projectScopeRef.current
-          : anchoredProjectId);
+          : workspaceProjectId);
       if (targetProjectId !== null) {
         openIssueInProject(targetProjectId, request);
         return;
@@ -180,7 +180,7 @@ export function useSingleWindowIssueNavigation({
       setRequestedIssue({ ...request });
       setActiveView("issues");
     },
-    [anchoredProjectId, openIssueInProject, projectScopeRef, setActiveView],
+    [openIssueInProject, projectScopeRef, setActiveView, workspaceProjectId],
   );
 
   return {

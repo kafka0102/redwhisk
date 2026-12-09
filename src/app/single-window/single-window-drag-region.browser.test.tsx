@@ -25,11 +25,13 @@ import {
 } from "../../test/chrome-measurement";
 import { TAURI_DRAG_REGION_BROWSER_SCRIPT } from "../../test/tauri-drag-region";
 import type { ProjectSummary } from "../app";
+import { SingleWindowActivityBar } from "./single-window-activity-bar";
 import { SingleWindowGlobalIssuesBoard } from "./single-window-global-issues-board";
+import { SingleWindowHeader } from "./single-window-header";
 import { SingleWindowIssuesView } from "./single-window-issues-view";
 import { SingleWindowProjectGuide } from "./single-window-project-guide";
 import { SingleWindowSidebar } from "./single-window-sidebar";
-import { SingleWindowWorkspaceView } from "./single-window-workspace-view";
+import { SingleWindowWorkspaceProjectView } from "./single-window-workspace-project-view";
 
 interface DragProbePoint {
   target: string | null;
@@ -37,7 +39,15 @@ interface DragProbePoint {
 }
 
 interface DragRegionBrowserMeasurement {
-  leftSidebarBlank: DragProbePoint;
+  headerTrafficLightBlank: DragProbePoint;
+  headerBrandLogo: DragProbePoint;
+  headerProjectTrigger: DragProbePoint;
+  headerRightBlank: DragProbePoint;
+  activityBarPrimaryBtn: DragProbePoint;
+  activityBarSettingsBtn: DragProbePoint;
+  leftSidebarChromeAbsent: boolean;
+  leftSidebarHeadBlank: DragProbePoint;
+  leftSidebarStatusTab: DragProbePoint;
   leftSidebarCollapseBtn: DragProbePoint;
   sessionTopbarMiddleBlank: DragProbePoint;
   sessionPrimaryTab: DragProbePoint;
@@ -57,10 +67,8 @@ interface DragRegionBrowserMeasurement {
   draftProjectPillName: DragProbePoint;
   draftSegmentedBtn: DragProbePoint;
   draftSegmentedGap: DragProbePoint;
-  workspaceBarBlank: DragProbePoint;
-  workspaceProjectSelect: DragProbePoint;
-  workspaceSegmentedBtn: DragProbePoint;
-  workspaceSegmentedGap: DragProbePoint;
+  workspaceCodeGuideTopStrip: DragProbePoint;
+  workspaceCodeGuideCardBtn: DragProbePoint;
   globalIssuesHeaderBlank: DragProbePoint;
   globalIssuesHeaderTitle: DragProbePoint;
   globalIssuesActionsGap: DragProbePoint;
@@ -88,12 +96,13 @@ interface DragRegionBrowserMeasurement {
   prsDetailBackBtn: DragProbePoint;
   projectGuideTopStrip: DragProbePoint;
   projectGuideCardBtn: DragProbePoint;
-  settingsMenuTopStrip: DragProbePoint;
+  settingsMenuDragStripAbsent: boolean;
+  settingsContentDragStripAbsent: boolean;
+  settingsMenuTopArea: DragProbePoint;
   settingsMenuFirstItemTargetIsBtn: boolean;
   settingsSplitterTop: DragProbePoint;
-  settingsContentDragStrip: DragProbePoint;
+  settingsContentTopArea: DragProbePoint;
   settingsSectionHeaderActionBtn: DragProbePoint;
-  settingsContentScrolledDragStrip: DragProbePoint;
   settingsAboutVerticalCenterDelta: number;
   settingsAboutPanelStretched: boolean;
   collapsedExpandAnchorEdge: DragProbePoint;
@@ -169,23 +178,35 @@ function renderMarkup(node: ReactElement): string {
 }
 
 function measureDragRegions(): DragRegionBrowserMeasurement {
+  const headerMarkup = renderMarkup(
+    <SingleWindowHeader
+      projects={PROJECTS}
+      projectScope={1}
+      onSelectProjectScope={noop}
+      onRequestAddProject={noop}
+    />,
+  );
+
+  const activityBarMarkup = renderMarkup(
+    <SingleWindowActivityBar
+      activeView="sessions"
+      hasPendingRestart={false}
+      onSelectPrimaryView={noop}
+    />,
+  );
+
   const sidebarMarkup = renderMarkup(
     <SingleWindowSidebar
       projects={PROJECTS}
       allSessions={[SESSION]}
       projectScope="all"
-      anchoredProject={PROJECTS[0]}
       statusTab="running"
-      activeView="sessions"
       selectedSessionId={SESSION.sessionId}
       isDraftActive={false}
-      hasPendingRestart={false}
       onToggleCollapse={noop}
-      onSelectProjectScope={noop}
       onStartDraft={noop}
       onSelectStatusTab={noop}
       onSelectSession={noop}
-      onSelectPrimaryView={noop}
       onRequestAddProject={noop}
     />,
   );
@@ -294,14 +315,15 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
     <SingleWindowDraftView project={PROJECTS[0]} onSessionCreated={noop} />,
   );
 
-  const workspaceMarkup = renderMarkup(
-    <SingleWindowWorkspaceView
+  const workspaceCodeGuideMarkup = renderMarkup(
+    <SingleWindowWorkspaceProjectView
+      mode="code"
       projects={PROJECTS}
-      anchoredProject={PROJECTS[0]}
-      workspaceTab="code"
-      onAnchorProject={noop}
+      projectScope="all"
+      effectiveProject={null}
+      onSelectWorkspaceProject={noop}
+      onBackToWorkspaceProjectList={noop}
       onRequestAddProject={noop}
-      onWorkspaceTabChange={noop}
     />,
   );
 
@@ -490,7 +512,7 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
     sessionWithSidePanel: sessionWithSidePanelMarkup,
     sessionEmpty: sessionEmptyMarkup,
     draft: draftMarkup,
-    workspace: workspaceMarkup,
+    workspaceCodeGuide: workspaceCodeGuideMarkup,
     globalIssues: globalIssuesMarkup,
     singleProjectIssues: singleProjectIssuesMarkup,
     singleProjectIssuesWithActions: singleProjectIssuesWithActionsMarkup,
@@ -516,11 +538,15 @@ html, body, #root { margin: 0; padding: 0; width: 1200px; height: 780px; }
 </head>
 <body>
 <div id="root">
-  <div class="sw-workbench" id="workbench">
-    ${sidebarMarkup}
-    <main class="sw-main" id="main">
-      <div class="sw-main-content" id="slot"></div>
-    </main>
+  <div class="app-shell sw-workbench" id="workbench">
+    ${headerMarkup}
+    ${activityBarMarkup}
+    <div class="workbench__content sw-workbench-body">
+      ${sidebarMarkup}
+      <main class="sw-main" id="main">
+        <div class="sw-main-content" id="slot"></div>
+      </main>
+    </div>
   </div>
 </div>
 <pre id="out" style="display:none"></pre>
@@ -573,8 +599,25 @@ function probeRect(el, offsetX, offsetY) {
 }
 
 try {
+const swHeader = document.querySelector(".sw-header");
+const headerTrafficLightBlank = probeRect(swHeader, 40, 20);
+const headerBrandLogo = probeRect(document.querySelector(".sw-header-brand__logo"));
+const headerProjectTrigger = probeRect(document.querySelector(".sw-project-trigger--header"));
+const headerRightBlank = probeRect(swHeader, Math.round(swHeader.getBoundingClientRect().width - 80), 20);
+
+const activityBarPrimaryBtn = probeRect(document.querySelector(".activity-bar__activities .activity-bar__button"));
+const activityBarSettingsBtn = probeRect(document.querySelector(".activity-bar__button--settings"));
+
 slot.innerHTML = views.sessionWithSidePanel;
-const leftSidebarBlank = probeRect(document.querySelector(".sw-sidebar-chrome"), 40, 18);
+const leftSidebarChromeAbsent = document.querySelector(".sw-sidebar-chrome") === null;
+const sidebarHead = document.querySelector(".sw-sidebar-head");
+const statusTabsRect = document.querySelector(".sw-status-tabs").getBoundingClientRect();
+const headActionsRect = document.querySelector(".sw-sidebar-head__actions").getBoundingClientRect();
+const leftSidebarHeadBlank = probePoint(
+  Math.round((statusTabsRect.right + headActionsRect.left) / 2),
+  Math.round(sidebarHead.getBoundingClientRect().top + 20),
+);
+const leftSidebarStatusTab = probeRect(document.querySelector(".sw-status-tab"));
 const leftSidebarCollapseBtn = probeRect(document.querySelector(".sw-sidebar-collapse-btn"));
 
 const tabsList = document.querySelector(".session-workspace-tabs__list");
@@ -604,12 +647,15 @@ const sessionSidePanelTabsBlank = probePoint(sidePanelBlankX, Math.round(sidePan
 const sessionSidePanelTabBtn = probeRect(sidePanelTabBtns[0]);
 
 slot.innerHTML = views.sessionEmpty;
-const sessionEmptyTopStrip = probePoint(700, 18);
+const sessionEmptyTopStrip = probeRect(document.querySelector(".sw-window-drag-strip"), 200, 18);
 const sessionEmptyCenterHint = probeRect(document.querySelector(".single-window-draft__empty-hint"));
 
 slot.innerHTML = views.draft;
 const draftTopbar = document.querySelector(".single-window-draft__topbar");
-const draftTopbarBlank = probePoint(Math.round(draftTopbar.getBoundingClientRect().right - 80), 18);
+const draftTopbarBlank = probePoint(
+  Math.round(draftTopbar.getBoundingClientRect().right - 80),
+  Math.round(draftTopbar.getBoundingClientRect().top + 18),
+);
 const draftProjectPillName = probeRect(document.querySelector(".single-window-draft__project-name"));
 const draftSeg = document.querySelector(".single-window-draft__segmented");
 const draftSegBtns = draftSeg.querySelectorAll("button");
@@ -619,17 +665,9 @@ const draftSegmentedGap = probePoint(
   Math.round(draftSeg.getBoundingClientRect().top + 12),
 );
 
-slot.innerHTML = views.workspace;
-const workspaceBar = document.querySelector(".sw-workspace-bar");
-const workspaceBarBlank = probePoint(Math.round(workspaceBar.getBoundingClientRect().right - 80), 18);
-const workspaceProjectSelect = probeRect(document.querySelector(".sw-workspace-project-select"));
-const workspaceSeg = document.querySelector(".sw-workspace-segmented");
-const workspaceSegBtns = workspaceSeg.querySelectorAll("button");
-const workspaceSegmentedBtn = probeRect(workspaceSegBtns[0]);
-const workspaceSegmentedGap = probePoint(
-  Math.round((workspaceSegBtns[0].getBoundingClientRect().right + workspaceSegBtns[1].getBoundingClientRect().left) / 2),
-  Math.round(workspaceSeg.getBoundingClientRect().top + 12),
-);
+slot.innerHTML = views.workspaceCodeGuide;
+const workspaceCodeGuideTopStrip = probeRect(document.querySelector(".sw-window-drag-strip"), 200, 18);
+const workspaceCodeGuideCardBtn = probeRect(document.querySelector(".sw-anchor-guide__item"));
 
 slot.innerHTML = views.globalIssues;
 const globalHeader = document.querySelector(".sw-global-issues-shell > .issue-surface-header");
@@ -687,12 +725,14 @@ const prsDetailBackBtn = probeRect(prsDetailHeader.querySelector(".issue-detail-
 const prsDetailHeaderTitle = probeRect(document.querySelector(".issue-surface-header__title"));
 
 slot.innerHTML = views.projectGuide;
-const projectGuideTopStrip = probePoint(700, 18);
+const projectGuideTopStrip = probeRect(document.querySelector(".sw-window-drag-strip"), 200, 18);
 const projectGuideCardBtn = probeRect(document.querySelector(".sw-anchor-guide__item"));
 
 slot.innerHTML = views.settingsAgents;
+const settingsMenuDragStripAbsent = document.querySelector(".settings-menu__drag-strip") === null;
+const settingsContentDragStripAbsent = document.querySelector(".settings-drag-strip") === null;
 const settingsMenu = document.querySelector(".settings-menu");
-const settingsMenuTopStrip = probeRect(settingsMenu, undefined, 16);
+const settingsMenuTopArea = probeRect(settingsMenu, undefined, 16);
 const firstSettingsMenuBtn = settingsMenu.querySelector(".settings-menu__item");
 const firstBtnRect = firstSettingsMenuBtn.getBoundingClientRect();
 const firstBtnTarget = document.elementFromPoint(
@@ -702,26 +742,25 @@ const firstBtnTarget = document.elementFromPoint(
 const settingsMenuFirstItemTargetIsBtn = !!(firstBtnTarget && firstSettingsMenuBtn.contains(firstBtnTarget));
 const settingsSplitterTop = probeRect(document.querySelector(".settings-splitter"), undefined, 16);
 const settingsContent = document.querySelector(".settings-content");
-const settingsContentDragStrip = probePoint(Math.round(settingsContent.getBoundingClientRect().left + 120), 18);
+const settingsContentTopArea = probeRect(settingsContent, 120, 18);
 const settingsSectionHeaderActionBtn = probeRect(document.querySelector(".settings-section__header button"));
-const spacer = document.createElement("div");
-spacer.style.height = "1600px";
-settingsContent.appendChild(spacer);
-settingsContent.scrollTop = 400;
-const settingsContentScrolledDragStrip = probePoint(Math.round(settingsContent.getBoundingClientRect().left + 120), 18);
 
 slot.innerHTML = views.settingsAbout;
 const aboutPane = document.querySelector(".settings-content--global-about");
 const aboutPanel = document.querySelector(".about-panel");
 const aboutContent = document.querySelector(".about-panel__content");
+const aboutPaneStyle = getComputedStyle(aboutPane);
 const aboutPaneRect = aboutPane.getBoundingClientRect();
 const aboutPanelRect = aboutPanel.getBoundingClientRect();
 const aboutContentRect = aboutContent.getBoundingClientRect();
+const aboutPaneVerticalPadding =
+  parseFloat(aboutPaneStyle.paddingTop) + parseFloat(aboutPaneStyle.paddingBottom);
 const settingsAboutVerticalCenterDelta = Math.abs(
   (aboutContentRect.top + aboutContentRect.height / 2) -
     (aboutPanelRect.top + aboutPanelRect.height / 2),
 );
-const settingsAboutPanelStretched = aboutPanelRect.height >= aboutPaneRect.height - 32;
+const settingsAboutPanelStretched =
+  aboutPanelRect.height >= aboutPaneRect.height - aboutPaneVerticalPadding - 1;
 
 // 侧栏折叠态：在 main 顶部挂载折叠展开按钮锚点并切到工作区顶栏测量
 workbenchEl.classList.add("sw-workbench--sidebar-collapsed");
@@ -732,13 +771,21 @@ expandAnchor.className = "sw-collapsed-expand-anchor";
 expandAnchor.setAttribute("data-tauri-drag-region", "false");
 expandAnchor.innerHTML = '<button type="button" class="sw-icon-btn sw-sidebar-expand-btn">E</button>';
 mainEl.insertBefore(expandAnchor, slot);
-slot.innerHTML = views.workspace;
+slot.innerHTML = views.sessionEmpty;
 const collapsedExpandAnchorEdge = probeRect(expandAnchor, 2, 2);
 const collapsedExpandBtn = probeRect(expandAnchor.querySelector("button"));
-const collapsedTopbarRightOfAnchor = probePoint(600, 18);
+const collapsedTopbarRightOfAnchor = probePoint(600, Math.round(mainEl.getBoundingClientRect().top + 18));
 
 document.getElementById("out").textContent = JSON.stringify({
-  leftSidebarBlank,
+  headerTrafficLightBlank,
+  headerBrandLogo,
+  headerProjectTrigger,
+  headerRightBlank,
+  activityBarPrimaryBtn,
+  activityBarSettingsBtn,
+  leftSidebarChromeAbsent,
+  leftSidebarHeadBlank,
+  leftSidebarStatusTab,
   leftSidebarCollapseBtn,
   sessionTopbarMiddleBlank,
   sessionPrimaryTab,
@@ -758,10 +805,8 @@ document.getElementById("out").textContent = JSON.stringify({
   draftProjectPillName,
   draftSegmentedBtn,
   draftSegmentedGap,
-  workspaceBarBlank,
-  workspaceProjectSelect,
-  workspaceSegmentedBtn,
-  workspaceSegmentedGap,
+  workspaceCodeGuideTopStrip,
+  workspaceCodeGuideCardBtn,
   globalIssuesHeaderBlank,
   globalIssuesHeaderTitle,
   globalIssuesActionsGap,
@@ -789,12 +834,13 @@ document.getElementById("out").textContent = JSON.stringify({
   prsDetailBackBtn,
   projectGuideTopStrip,
   projectGuideCardBtn,
-  settingsMenuTopStrip,
+  settingsMenuDragStripAbsent,
+  settingsContentDragStripAbsent,
+  settingsMenuTopArea,
   settingsMenuFirstItemTargetIsBtn,
   settingsSplitterTop,
-  settingsContentDragStrip,
+  settingsContentTopArea,
   settingsSectionHeaderActionBtn,
-  settingsContentScrolledDragStrip,
   settingsAboutVerticalCenterDelta,
   settingsAboutPanelStretched,
   collapsedExpandAnchorEdge,
@@ -825,7 +871,16 @@ describe("single-window drag region browser measurements", () => {
     () => {
       const m = measureDragRegions();
 
-      expect(m.leftSidebarBlank.dragged).toBe(true);
+      expect(m.headerTrafficLightBlank.dragged).toBe(true);
+      expect(m.headerBrandLogo.dragged).toBe(true);
+      expect(m.headerProjectTrigger.dragged).toBe(false);
+      expect(m.headerRightBlank.dragged).toBe(true);
+      expect(m.activityBarPrimaryBtn.dragged).toBe(false);
+      expect(m.activityBarSettingsBtn.dragged).toBe(false);
+
+      expect(m.leftSidebarChromeAbsent).toBe(true);
+      expect(m.leftSidebarHeadBlank.dragged).toBe(false);
+      expect(m.leftSidebarStatusTab.dragged).toBe(false);
       expect(m.leftSidebarCollapseBtn.dragged).toBe(false);
 
       expect(m.sessionTopbarMiddleBlank.dragged).toBe(true);
@@ -849,10 +904,8 @@ describe("single-window drag region browser measurements", () => {
       expect(m.draftSegmentedBtn.dragged).toBe(false);
       expect(m.draftSegmentedGap.dragged).toBe(false);
 
-      expect(m.workspaceBarBlank.dragged).toBe(true);
-      expect(m.workspaceProjectSelect.dragged).toBe(false);
-      expect(m.workspaceSegmentedBtn.dragged).toBe(false);
-      expect(m.workspaceSegmentedGap.dragged).toBe(false);
+      expect(m.workspaceCodeGuideTopStrip.dragged).toBe(true);
+      expect(m.workspaceCodeGuideCardBtn.dragged).toBe(false);
 
       expect(m.globalIssuesHeaderBlank.dragged).toBe(true);
       expect(m.globalIssuesHeaderTitle.dragged).toBe(true);
@@ -889,12 +942,13 @@ describe("single-window drag region browser measurements", () => {
       expect(m.projectGuideTopStrip.dragged).toBe(true);
       expect(m.projectGuideCardBtn.dragged).toBe(false);
 
-      expect(m.settingsMenuTopStrip.dragged).toBe(true);
+      expect(m.settingsMenuDragStripAbsent).toBe(true);
+      expect(m.settingsContentDragStripAbsent).toBe(true);
+      expect(m.settingsMenuTopArea.dragged).toBe(false);
       expect(m.settingsMenuFirstItemTargetIsBtn).toBe(true);
       expect(m.settingsSplitterTop.dragged).toBe(false);
-      expect(m.settingsContentDragStrip.dragged).toBe(true);
+      expect(m.settingsContentTopArea.dragged).toBe(false);
       expect(m.settingsSectionHeaderActionBtn.dragged).toBe(false);
-      expect(m.settingsContentScrolledDragStrip.dragged).toBe(true);
       expect(m.settingsAboutVerticalCenterDelta).toBeLessThanOrEqual(1);
       expect(m.settingsAboutPanelStretched).toBe(true);
 

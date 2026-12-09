@@ -56,7 +56,6 @@ export function UnifiedSettingsActivity({
   const { runningWindowMode: contextRunningWindowMode } = useWindowMode();
   const effectiveRunningWindowMode =
     runningWindowModeProp ?? contextRunningWindowMode;
-  const isSingleWindowMode = effectiveRunningWindowMode === "single";
 
   const { confirm, confirmationDialog } = useConfirmDialog();
   const [internalActiveSection, setInternalActiveSection] =
@@ -226,20 +225,7 @@ export function UnifiedSettingsActivity({
           }}
         />
 
-        <div
-          className={
-            isSingleWindowMode
-              ? "settings-content-pane settings-content-pane--with-drag-strip"
-              : "settings-content-pane"
-          }
-        >
-          {isSingleWindowMode ? (
-            <div
-              className="settings-drag-strip"
-              data-tauri-drag-region="deep"
-              aria-hidden="true"
-            />
-          ) : null}
+        <div className="settings-content-pane">
           <div className={getContentClassName(activeSection)}>
             {activeSection === "general" ? (
               <UnifiedSettingsGeneralPanel />

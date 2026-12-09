@@ -1776,8 +1776,13 @@ describe("App project entry", () => {
       expect(
         screen.getByRole("button", { name: /^所有项目$/ }),
       ).toBeInTheDocument();
+      expect(
+        screen.getByRole("region", { name: "全局 Issues 看板" }),
+      ).toBeInTheDocument();
     });
-    expect(screen.getByRole("tab", { name: /运行中/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "主导航" }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "打开项目 RedWhisk" }),
     ).not.toBeInTheDocument();

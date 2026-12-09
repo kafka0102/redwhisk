@@ -20,11 +20,9 @@ import {
 } from "../../features/terminals/project-terminals-activity-state";
 import { useI18n } from "../../shared/i18n/i18n";
 import type { ProjectSummary } from "../app";
+import { SingleWindowProjectGuide } from "./single-window-project-guide";
 import { buildProjectSessionTerminalEntries } from "./single-window-session-terminals";
-import type {
-  SingleWindowPrimaryView,
-  SingleWindowWorkspaceTab,
-} from "./single-window-types";
+import type { SingleWindowPrimaryView } from "./single-window-types";
 
 const ProjectTerminalsActivity = lazy(async () => {
   const module =
@@ -34,14 +32,15 @@ const ProjectTerminalsActivity = lazy(async () => {
 
 export interface SingleWindowTerminalsHostProps {
   activeView: SingleWindowPrimaryView;
-  workspaceTab: SingleWindowWorkspaceTab;
-  anchoredProject: ProjectSummary | null;
+  effectiveTerminalProject: ProjectSummary | null;
   projects: ProjectSummary[];
   allSessions: AgentSessionListItem[];
   projectTerminalsStateByProjectId: Record<
     number,
     ProjectTerminalsActivityState
   >;
+  onSelectTerminalProject: (projectId: number) => void;
+  onRequestAddProject: () => void;
   onProjectTerminalsStateChange: (
     projectId: number,
     nextState: SetStateAction<ProjectTerminalsActivityState>,
@@ -125,58 +124,68 @@ function ProjectTerminalHostPane({
  */
 export function SingleWindowTerminalsHost({
   activeView,
-  workspaceTab,
-  anchoredProject,
+  effectiveTerminalProject,
   projects,
   allSessions,
   projectTerminalsStateByProjectId,
+  onSelectTerminalProject,
+  onRequestAddProject,
   onProjectTerminalsStateChange,
 }: SingleWindowTerminalsHostProps): ReactElement | null {
-  const { messages } = useI18n();
+  const { messages, t } = useI18n();
   const terminalPanelsBySessionId = useSessionTerminalPanelsSnapshot();
 
-  const existingProjectIds = useMemo(
-    () => new Set(projects.map((project) => project.id)),
-    [projects],
-  );
   const projectById = useMemo(
     () => new Map(projects.map((project) => [project.id, project])),
     [projects],
   );
 
+  const isTerminalsView = activeView === "terminals";
   const activeTerminalProjectId =
-    activeView === "workspace" &&
-    workspaceTab === "terminals" &&
-    anchoredProject !== null
-      ? anchoredProject.id
+    isTerminalsView && effectiveTerminalProject !== null
+      ? effectiveTerminalProject.id
       : null;
 
   const [visitedProjectIds, setVisitedProjectIds] = useState<number[]>(() =>
     activeTerminalProjectId !== null ? [activeTerminalProjectId] : [],
   );
 
-  const renderedProjectIds = useMemo(() => {
-    const validIds = visitedProjectIds.filter((id) =>
-      existingProjectIds.has(id),
-    );
+  const renderedProjects = useMemo(() => {
+    const result: ProjectSummary[] = [];
+    for (const id of visitedProjectIds) {
+      const project = projectById.get(id);
+      if (project) {
+        result.push(project);
+      }
+    }
     if (
       activeTerminalProjectId !== null &&
-      existingProjectIds.has(activeTerminalProjectId) &&
-      !validIds.includes(activeTerminalProjectId)
+      effectiveTerminalProject !== null &&
+      projectById.has(activeTerminalProjectId) &&
+      !result.some((project) => project.id === activeTerminalProjectId)
     ) {
-      return [...validIds, activeTerminalProjectId];
+      result.push(effectiveTerminalProject);
     }
-    return validIds;
-  }, [activeTerminalProjectId, existingProjectIds, visitedProjectIds]);
+    return result;
+  }, [
+    activeTerminalProjectId,
+    effectiveTerminalProject,
+    projectById,
+    visitedProjectIds,
+  ]);
 
   if (
-    renderedProjectIds.length !== visitedProjectIds.length ||
-    renderedProjectIds.some((id, index) => id !== visitedProjectIds[index])
+    renderedProjects.length !== visitedProjectIds.length ||
+    renderedProjects.some(
+      (project, index) => project.id !== visitedProjectIds[index],
+    )
   ) {
-    setVisitedProjectIds(renderedProjectIds);
+    setVisitedProjectIds(renderedProjects.map((project) => project.id));
   }
 
-  if (renderedProjectIds.length === 0) {
+  const showProjectGuide = isTerminalsView && effectiveTerminalProject === null;
+
+  if (renderedProjects.length === 0 && !showProjectGuide) {
     return null;
   }
 
@@ -188,11 +197,15 @@ export function SingleWindowTerminalsHost({
 
   return (
     <>
-      {renderedProjectIds.map((projectId) => {
-        const project = projectById.get(projectId);
-        if (!project) {
-          return null;
-        }
+      {showProjectGuide ? (
+        <SingleWindowProjectGuide
+          projects={projects}
+          title={t("singleWindow.selectProjectForTerminalsTitle")}
+          onAnchorProject={onSelectTerminalProject}
+          onRequestAddProject={onRequestAddProject}
+        />
+      ) : null}
+      {renderedProjects.map((project) => {
         const isVisible = activeTerminalProjectId === project.id;
         const terminalsState =
           projectTerminalsStateByProjectId[project.id] ??

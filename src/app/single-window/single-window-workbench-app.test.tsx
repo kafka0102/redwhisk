@@ -48,7 +48,6 @@ import { I18nProvider } from "../../shared/i18n/i18n";
 import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import { makeAgentSession } from "../../test/agent-session-fixture";
-import { selectShadcnOption } from "../../test/select-helpers";
 import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
@@ -268,25 +267,97 @@ vi.mock("../../features/issues/change-request-panel", () => ({
   ),
 }));
 vi.mock("../../features/code/code-activity", () => ({
-  CodeActivity: ({ projectId }: { projectId: number }) => (
-    <div data-testid="mock-code-activity">Code:{projectId}</div>
+  CodeActivity: ({
+    projectId,
+    branchPrefix,
+    branchPrefixDotColor,
+    onBackToProjectList,
+    sourceFileOpenRequest,
+  }: {
+    projectId: number;
+    branchPrefix?: string;
+    branchPrefixDotColor?: string;
+    onBackToProjectList?: () => void;
+    sourceFileOpenRequest?: {
+      filePath: string;
+      requestId: number;
+      workspacePath: string;
+    } | null;
+  }) => (
+    <div data-testid="mock-code-activity">
+      <span>Code:{projectId}</span>
+      {branchPrefix ? (
+        <span
+          data-testid="mock-code-branch-prefix"
+          data-dot-color={branchPrefixDotColor ?? ""}
+        >
+          {branchPrefix}
+        </span>
+      ) : null}
+      {sourceFileOpenRequest ? (
+        <span data-testid="mock-code-source-request">
+          {sourceFileOpenRequest.workspacePath}:{sourceFileOpenRequest.filePath}
+          :{sourceFileOpenRequest.requestId}
+        </span>
+      ) : null}
+      {onBackToProjectList ? (
+        <button type="button" onClick={onBackToProjectList}>
+          返回项目列表
+        </button>
+      ) : null}
+    </div>
   ),
 }));
 vi.mock("../../features/changes/changes-activity", () => ({
   ChangesActivity: ({
     projectId,
+    branchPrefix,
+    branchPrefixDotColor,
+    onBackToProjectList,
     onOpenAgentSession,
+    onOpenChangedSourceFile,
   }: {
     projectId: number;
+    branchPrefix?: string;
+    branchPrefixDotColor?: string;
+    onBackToProjectList?: () => void;
     onOpenAgentSession?: (sessionId: number, projectId: number) => void;
+    onOpenChangedSourceFile?: (request: {
+      filePath: string;
+      workspacePath: string;
+    }) => void;
   }) => (
     <div data-testid="mock-changes-activity">
       <span>Changes:{projectId}</span>
+      {branchPrefix ? (
+        <span
+          data-testid="mock-changes-branch-prefix"
+          data-dot-color={branchPrefixDotColor ?? ""}
+        >
+          {branchPrefix}
+        </span>
+      ) : null}
+      {onBackToProjectList ? (
+        <button type="button" onClick={onBackToProjectList}>
+          返回项目列表
+        </button>
+      ) : null}
       <button
         type="button"
         onClick={() => onOpenAgentSession?.(909, projectId)}
       >
         打开冲突修复会话
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          onOpenChangedSourceFile?.({
+            filePath: "src/app.ts",
+            workspacePath: "/tmp/acme-api",
+          })
+        }
+      >
+        打开变更源文件
       </button>
     </div>
   ),
@@ -342,6 +413,19 @@ function emitTauriEvent(eventName: string, payload: unknown) {
       listener.callback({ payload });
     }
   }
+}
+
+async function waitForWorkbenchReady() {
+  await screen.findByRole("region", { name: "全局 Issues 看板" });
+}
+
+async function openSessionsView(
+  user: ReturnType<typeof userEvent.setup>,
+  expectedSessionTitle = "单窗口运行会话",
+) {
+  await waitForWorkbenchReady();
+  await user.click(screen.getByRole("button", { name: "会话" }));
+  await screen.findByText(expectedSessionTitle);
 }
 
 describe("SingleWindowWorkbenchApp", () => {
@@ -412,8 +496,8 @@ describe("SingleWindowWorkbenchApp", () => {
 
     await waitFor(() => {
       expect(listAgentSessionsMock).toHaveBeenCalledWith(null);
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
     });
+    await openSessionsView(user);
     expect(screen.queryByText("选择项目")).not.toBeInTheDocument();
 
     // All 态点 + 选 acme-api 进入 Draft：左栏不新增占位项
@@ -481,9 +565,7 @@ describe("SingleWindowWorkbenchApp", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await openSessionsView(user);
 
     // 先过滤到 redwhisk (id=1)，此时 acme-api 的 Review 会话 202 被隐藏
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
@@ -557,8 +639,7 @@ describe("SingleWindowWorkbenchApp", () => {
     await waitFor(() => {
       const alert = screen.getByRole("alert");
       expect(alert).toHaveTextContent("未找到会话 #404");
-      expect(alert).toHaveAttribute("data-tauri-drag-region", "deep");
-      expect(isTauriDragRegionTarget(alert)).toBe(true);
+      expect(alert).not.toHaveAttribute("data-tauri-drag-region");
       expect(isTauriDragRegionTarget(alert.querySelector("button")!)).toBe(
         false,
       );
@@ -569,9 +650,7 @@ describe("SingleWindowWorkbenchApp", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
     // 停留在 settings 视图
     await user.click(screen.getByRole("button", { name: "设置" }));
@@ -621,9 +700,7 @@ describe("SingleWindowWorkbenchApp", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await openSessionsView(user);
 
     // Draft -> agents
     await user.click(screen.getByRole("button", { name: "新建 Session" }));
@@ -686,26 +763,24 @@ describe("SingleWindowWorkbenchApp", () => {
     });
   });
 
-  it("冷启动经 All 选中单项目同步 anchoredProjectId，并支持添加项目复用 CreateProjectDialog", async () => {
+  it("冷启动经 All 选中单项目同步 workspaceProjectId，并支持添加项目复用 CreateProjectDialog", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
-    // 冷启动 anchoredProjectId 为 null，经 All 下拉选单项目 acme-api
+    // 冷启动 workspaceProjectId 为 null，经 All 下拉选单项目 acme-api
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "acme-api" }));
 
-    // 直接点底部工作区应直接挂载 Code:2，而不出现未选项目引导
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    // 直接切代码视图应直接挂载 Code:2，而不出现未选项目引导
+    await user.click(screen.getByRole("button", { name: "代码" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
         "Code:2",
       );
     });
-    expect(screen.queryByText("选择一个项目以继续")).not.toBeInTheDocument();
+    expect(screen.queryByText("选择项目以查看代码")).not.toBeInTheDocument();
 
     // 经项目选择器点击「添加项目…」复用 CreateProjectDialog 完成创建并加入列表
     openDialogMock.mockResolvedValueOnce("/tmp/gamma-repo");
@@ -760,16 +835,16 @@ describe("SingleWindowWorkbenchApp", () => {
     ).toBeInTheDocument();
   });
 
-  it("点击底部设置渲染 UnifiedSettingsActivity 并透传 runningWindowMode=single、projects 与 activeProject", async () => {
+  it("点击设置渲染 UnifiedSettingsActivity 并透传 runningWindowMode=single、projects 与 activeProject", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await openSessionsView(user);
 
-    // 选中 redwhisk 会话以锚定项目 1
+    // 仅选中会话不修改局部记忆，随后选中单项目才把 activeProject 传为项目 1
     await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await user.click(screen.getByRole("button", { name: "设置" }));
 
     await waitFor(() => {
@@ -787,16 +862,14 @@ describe("SingleWindowWorkbenchApp", () => {
     });
   });
 
-  it("冷启动未锚定项目时点击工作区/Issues/PRs 仅展示项目引导且绝不调用 ensureProjectTerminals，选定后按需挂载", async () => {
+  it("冷启动无记忆项目时点击代码/Issues/PRs 仅展示引导或聚合且绝不调用 ensureProjectTerminals，选定后按需挂载", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
-    await user.click(screen.getByRole("button", { name: "工作区" }));
-    expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(screen.getByText("选择项目以查看代码")).toBeInTheDocument();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
     // All 态冷启动点击 Issues 直接渲染全局 Issues 看板
@@ -835,8 +908,8 @@ describe("SingleWindowWorkbenchApp", () => {
       childPropsCapture.issuesActivityProps?.onOpenChangeRequest,
     ).toBeUndefined();
 
-    // 切到工作区默认停在代码视图，不触发终端加载；点击终端才加载
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    // 切到代码视图不触发终端加载；点终端后才加载
+    await user.click(screen.getByRole("button", { name: "代码" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
         "Code:1",
@@ -854,11 +927,13 @@ describe("SingleWindowWorkbenchApp", () => {
   });
 
   it("收到任意项目的 agent-session-list-changed 事件时全局刷新跨项目列表", async () => {
+    const user = userEvent.setup();
     renderWorkbench();
 
     await waitFor(() => {
       expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
     });
+    await openSessionsView(user);
 
     listAgentSessionsMock.mockResolvedValueOnce({
       sessions: [
@@ -896,6 +971,7 @@ describe("SingleWindowWorkbenchApp", () => {
         await Promise.resolve();
       });
       expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "会话" }));
 
       const startedSession = makeStandaloneSession({
         sessionId: 777,
@@ -944,9 +1020,7 @@ describe("SingleWindowWorkbenchApp", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
     await user.click(screen.getByRole("button", { name: "设置" }));
     await waitFor(() => {
@@ -1003,9 +1077,7 @@ describe("SingleWindowWorkbenchApp", () => {
     try {
       renderWorkbench();
 
-      await waitFor(() => {
-        expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-      });
+      await openSessionsView(user);
 
       updateAgentSessionTitleMock.mockResolvedValueOnce({
         sessionId: 101,
@@ -1074,9 +1146,7 @@ describe("SingleWindowWorkbenchApp", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
     // 切到单项目 redwhisk -> Issues：直挂 IssuesActivity 且不传 onOpenChangeRequest
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
@@ -1128,15 +1198,18 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(screen.queryByText(/PRDetail:/)).not.toBeInTheDocument();
   });
 
-  it("点击顶部收起按钮折叠左侧栏并展示展开按钮，点击展开按钮恢复侧栏", async () => {
+  it("点击顶部收起按钮折叠左侧栏并展示展开按钮，点击展开按钮恢复侧栏，且 Cmd+B 仅在 sessions 视图生效", async () => {
     const user = userEvent.setup();
     const { container } = renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
+    // 隔离反例：非 sessions 视图（如 issues）按 Cmd+B 不折叠侧栏
+    fireEvent.keyDown(window, { key: "b", metaKey: true });
     const workbench = container.querySelector(".sw-workbench");
+    expect(workbench).not.toHaveClass("sw-workbench--sidebar-collapsed");
+
+    await openSessionsView(user);
     expect(workbench).not.toHaveClass("sw-workbench--sidebar-collapsed");
 
     const collapseBtn = screen.getByRole("button", { name: "收起侧边栏" });
@@ -1164,30 +1237,29 @@ describe("SingleWindowWorkbenchApp", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("single-window-workbench.css 为顶栏交互控件设置 no-drag 并在折叠态保留红黄绿灯安全区", () => {
+  it("single-window-workbench.css 为顶栏交互控件设置 no-drag 并在折叠态对齐 Session 顶栏展开区", () => {
     const css = readFileSync(
       resolve(__dirname, "single-window-workbench.css"),
       "utf8",
     );
 
-    expect(css).toContain(".sw-sidebar-chrome");
-    expect(css).toContain("padding: 0 8px 0 78px;");
+    expect(css).toContain(".workbench__header.sw-header");
+    expect(css).toContain("padding: 4px 12px 4px 92px;");
+    expect(css).toContain(
+      ".sw-workbench--window-fullscreen .workbench__header.sw-header",
+    );
+    expect(css).toContain("padding-left: 12px;");
     expect(css).toContain(".sw-collapsed-expand-anchor");
-    expect(css).toContain(".sw-workbench--sidebar-collapsed .sw-workspace-bar");
+    expect(css).not.toContain(".sw-sidebar-chrome");
+    expect(css).not.toContain(".sw-workspace-bar");
     expect(css).toContain(
       ".sw-workbench--sidebar-collapsed .single-window-draft__topbar",
     );
     expect(css).toContain(
       ".sw-workbench--sidebar-collapsed .session-workspace-tabs__topbar",
     );
-    expect(css).toContain(
-      ".sw-workbench--sidebar-collapsed .issue-surface-header",
-    );
     expect(css).not.toContain(".sw-issues-drill-bar");
     expect(css).not.toContain(".sw-prs-shell");
-    expect(css).toContain("padding-left: 112px;");
-    expect(css).toContain(".sw-workbench--sidebar-collapsed .settings-menu");
-    expect(css).toContain("padding-top: 44px;");
     expect(css).toContain("-webkit-app-region: no-drag;");
     expect(css).toContain(
       ".session-workspace-tabs__topbar .session-workspace-tabs__tab,",
@@ -1206,9 +1278,6 @@ describe("SingleWindowWorkbenchApp", () => {
     );
     expect(css).toContain(".sw-notice-bar button");
     expect(css).toContain(".sw-window-drag-strip");
-    expect(css).toContain(
-      ".sw-workbench--window-fullscreen .sw-collapsed-expand-anchor",
-    );
     expect(css).toContain("left: 8px;");
     expect(css).toContain("padding-left: 42px;");
   });
@@ -1216,9 +1285,7 @@ describe("SingleWindowWorkbenchApp", () => {
   it("窗口处于原生全屏时给 .sw-workbench 附加 sw-workbench--window-fullscreen，非全屏时不附加", async () => {
     windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
     const nonFullscreen = renderWorkbench();
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
     expect(
       nonFullscreen.container.querySelector(".sw-workbench"),
     ).not.toHaveClass("sw-workbench--window-fullscreen");
@@ -1226,69 +1293,59 @@ describe("SingleWindowWorkbenchApp", () => {
 
     windowFullscreenMocks.useWindowFullscreen.mockReturnValue(true);
     const fullscreen = renderWorkbench();
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
     expect(fullscreen.container.querySelector(".sw-workbench")).toHaveClass(
       "sw-workbench--window-fullscreen",
     );
     windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
   });
 
-  it("非全屏时（useWindowFullscreen 返回 false）侧栏顶部不渲染 .sw-sidebar-brand", async () => {
+  it("非全屏与全屏时均只在统一顶栏渲染 20px app-logo，且侧栏不再渲染 .sw-sidebar-chrome 或 .sw-sidebar-brand", async () => {
+    const user = userEvent.setup();
     windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
-    const { container } = renderWorkbench();
+    const nonFullscreen = renderWorkbench();
+    await openSessionsView(user);
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    expect(
+      nonFullscreen.container.querySelector(".sw-sidebar-chrome"),
+    ).toBeNull();
+    expect(
+      nonFullscreen.container.querySelector(".sw-sidebar-brand"),
+    ).toBeNull();
+    const logo = nonFullscreen.container.querySelector(
+      ".sw-header .sw-header-brand__logo",
+    );
+    expect(logo).not.toBeNull();
+    expect(logo).toHaveAttribute("width", "20");
+    expect(logo).toHaveAttribute("height", "20");
+    expect(logo).toHaveAttribute(
+      "src",
+      expect.stringContaining("app-logo.png"),
+    );
+    nonFullscreen.unmount();
 
-    const chrome = container.querySelector(".sw-sidebar-chrome");
-    expect(chrome).not.toBeNull();
-    expect(chrome?.querySelector(".sw-sidebar-brand")).toBeNull();
-    expect(screen.queryByText("RedWhisk")).not.toBeInTheDocument();
-  });
-
-  it("全屏且侧栏展开时（useWindowFullscreen 返回 true）在 .sw-sidebar-chrome 展示方形 logo 与 RedWhisk 名称", async () => {
     windowFullscreenMocks.useWindowFullscreen.mockReturnValue(true);
     try {
-      const { container } = renderWorkbench();
-
-      await waitFor(() => {
-        expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-      });
-
-      const chrome = container.querySelector(".sw-sidebar-chrome");
-      const brand = chrome?.querySelector(".sw-sidebar-brand") ?? null;
-      expect(brand).not.toBeNull();
-
-      const logo = brand?.querySelector("img.sw-sidebar-brand__logo") ?? null;
-      expect(logo).not.toBeNull();
-      expect(logo).toHaveAttribute("alt", "");
-      expect(logo).toHaveAttribute("width", "18");
-      expect(logo).toHaveAttribute("height", "18");
-      expect(logo).toHaveAttribute("draggable", "false");
-      expect(logo).toHaveAttribute(
-        "src",
-        expect.stringContaining("app-logo.png"),
-      );
-
-      const name = brand?.querySelector("span.sw-sidebar-brand__name") ?? null;
-      expect(name).toHaveTextContent("RedWhisk");
+      const fullscreen = renderWorkbench();
+      await waitForWorkbenchReady();
+      expect(
+        fullscreen.container.querySelector(".sw-header .sw-header-brand__logo"),
+      ).toHaveAttribute("src", expect.stringContaining("app-logo.png"));
+      expect(
+        fullscreen.container.querySelector(".sw-sidebar-chrome"),
+      ).toBeNull();
     } finally {
       windowFullscreenMocks.useWindowFullscreen.mockReturnValue(false);
     }
   });
 
-  it("全屏且点击收起侧栏后，.sw-sidebar-container 带 hidden 且 .sw-collapsed-expand-anchor 仅包含展开按钮而不包含品牌标识", async () => {
+  it("全屏且切至 sessions 后点击收起侧栏，.sw-sidebar-container 带 hidden 且 .sw-collapsed-expand-anchor 仅包含展开按钮", async () => {
     const user = userEvent.setup();
     windowFullscreenMocks.useWindowFullscreen.mockReturnValue(true);
     try {
       const { container } = renderWorkbench();
 
-      await waitFor(() => {
-        expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-      });
+      await openSessionsView(user);
 
       await user.click(screen.getByRole("button", { name: "收起侧边栏" }));
 
@@ -1382,9 +1439,7 @@ describe("SingleWindowWorkbenchApp", () => {
 
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
     // 1. session 202 变为 closed / completed -> 清 shell-202，保留 original_session；
     //    session 101 从全量列表消失（删除）-> 清理全部终端（含 original_session）
@@ -1426,9 +1481,7 @@ describe("SingleWindowWorkbenchApp", () => {
     try {
       renderWorkbench();
 
-      await waitFor(() => {
-        expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-      });
+      await openSessionsView(user);
 
       await user.click(screen.getByRole("button", { name: "新建 Session" }));
       await user.click(screen.getByRole("option", { name: "redwhisk" }));
@@ -1448,9 +1501,7 @@ describe("SingleWindowWorkbenchApp", () => {
   it("收到 project-list-changed 去抖刷新列表顺序，卸载清理定时器与订阅，且并发防乱序覆盖", async () => {
     const view = renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
     const initialCalls = listProjectsMock.mock.calls.length;
 
     // 模拟并发事件去抖：连续发射两次后先 resolve 新顺序 [2, 1]
@@ -1499,7 +1550,7 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(listProjectsMock).toHaveBeenCalledTimes(callsBeforeUnmount);
   });
 
-  it("设置页移除当前单项目后回到 All、清选中会话/Draft/锚定且保留未删项目状态；onProjectUpdated 按优先级保序", async () => {
+  it("设置页移除当前单项目后回到 All、清选中会话/Draft/局部记忆且保留未删项目状态；onProjectUpdated 按优先级保序", async () => {
     const user = userEvent.setup();
     const projectOne = {
       ...makeSingleWindowProjectItem(1, "redwhisk"),
@@ -1525,9 +1576,7 @@ describe("SingleWindowWorkbenchApp", () => {
 
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await openSessionsView(user);
 
     // 1) 通过 onProjectUpdated 更新未置顶且活动更旧的 project 3，仍保持第 3 位（不强行顶到首位）
     await user.click(screen.getByRole("button", { name: "设置" }));
@@ -1566,8 +1615,9 @@ describe("SingleWindowWorkbenchApp", () => {
         .map((btn) => btn.textContent),
     ).toEqual(["redwhisk", "acme-api", "zeta-app-edited"]);
 
-    // 2) 选中项目 2、选中项目 2 的会话并打开项目 2 的 Draft，随后从设置页触发 onProjectRemoved(2)
+    // 2) 选中项目 2、切到会话并选中项目 2 的会话及 Draft，随后从设置页触发 onProjectRemoved(2)
     await user.click(screen.getByRole("button", { name: "acme-api" }));
+    await user.click(screen.getByRole("button", { name: "会话" }));
     await user.click(screen.getByRole("tab", { name: /Review/ }));
     await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
@@ -1611,13 +1661,14 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(screen.queryByTestId("mock-draft-view")).not.toBeInTheDocument();
     expect(screen.queryByTestId("mock-sessions-pane")).not.toBeInTheDocument();
 
-    // 工作区回到未锚定引导态（因 anchoredProject=2 已被清为 null）
-    await user.click(screen.getByRole("button", { name: "工作区" }));
-    expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
+    // 代码视图回到未选项目引导态（因 workspaceProjectId=2 已被清为 null）
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(screen.getByText("选择项目以查看代码")).toBeInTheDocument();
 
-    // 3) 隔离反例：选中项目 1、选中会话 101 时移除未选中的项目 3，不应清空项目 1 的范围/会话/锚定
+    // 3) 隔离反例：选中项目 1、选中会话 101 时移除未选中的项目 3，不应清空项目 1 的范围/会话/局部记忆
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
+    await user.click(screen.getByRole("button", { name: "会话" }));
     await user.click(screen.getByRole("tab", { name: /运行中/ }));
     await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
     await user.click(screen.getByRole("button", { name: "设置" }));
@@ -1646,6 +1697,7 @@ describe("SingleWindowWorkbenchApp", () => {
 
     renderWorkbench();
 
+    await openSessionsView(user);
     const runningCard = await screen.findByRole("button", {
       name: /单窗口运行会话/,
     });
@@ -1669,8 +1721,10 @@ describe("SingleWindowWorkbenchApp", () => {
   });
 
   it("onLinkedIssueDeleted 仅在 issuePageStateCache 命中同一 issueId 时清理缓存，避免切回 Issues 后从缓存复活", async () => {
+    const user = userEvent.setup();
     renderWorkbench();
 
+    await openSessionsView(user);
     await waitFor(() => {
       expect(childPropsCapture.sessionsPaneProps).not.toBeNull();
     });
@@ -1698,20 +1752,18 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(issuePageStateCache.has(2)).toBe(false);
   });
 
-  it("All 态首次进入工作区选择项目并切到终端后，切到跨项目 Session 不切换工作区项目且不加载对方终端", async () => {
+  it("All 态首次进入代码选择项目并切到终端后，切到跨项目 Session 不切换局部记忆且不加载对方终端", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
-    // 进入工作区选择项目 1 并切到「终端」Tab
-    await user.click(screen.getByRole("button", { name: "工作区" }));
-    expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
+    // 进入代码选择项目 1 并切到「终端」视图
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(screen.getByText("选择项目以查看代码")).toBeInTheDocument();
     await user.click(
       within(
-        screen.getByRole("region", { name: "选择一个项目以继续" }),
+        screen.getByRole("region", { name: "选择项目以查看代码" }),
       ).getByRole("button", { name: /redwhisk/ }),
     );
     await waitFor(() => {
@@ -1728,33 +1780,27 @@ describe("SingleWindowWorkbenchApp", () => {
     });
     expect(ensureProjectTerminalsMock).toHaveBeenCalledWith({ projectId: 1 });
 
-    // All 态下点击项目 2 的 Session 202
+    // All 态下进入会话并点击项目 2 的 Session 202
+    await user.click(screen.getByRole("button", { name: "会话" }));
     await user.click(screen.getByRole("tab", { name: /Review/ }));
     await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:202:评审 API 变更",
     );
 
-    // 侧栏工作区按钮 title 与终端调用不得切换到项目 2
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
-    );
+    // 终端与局部记忆不得切换到项目 2
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalledWith({
       projectId: 2,
     });
 
-    // 切回工作区仍保持 Terminals:1 与顶栏 redwhisk
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    // 切回终端仍保持 Terminals:1
+    await user.click(screen.getByRole("button", { name: "终端" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-terminals-activity")).toBeVisible();
       expect(screen.getByTestId("mock-terminals-activity")).toHaveTextContent(
         "Terminals:1",
       );
     });
-    expect(
-      screen.getByRole("combobox", { name: "切换工作区项目" }),
-    ).toHaveTextContent("redwhisk");
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalledWith({
       projectId: 2,
     });
@@ -1768,95 +1814,66 @@ describe("SingleWindowWorkbenchApp", () => {
     });
   });
 
-  it("未锁定时点击 Session 101->202 跟随切换工作区项目；首次进入工作区锁定后不再随 Session 切换", async () => {
+  it("点击不同项目 Session 不改变代码/变更局部记忆，空态进入代码仍保持引导选择", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await openSessionsView(user);
 
-    // 未锁定状态下连续点击不同项目 Session，工作区项目跟随最新 Session
+    // 连续点击项目 1 与项目 2 的 Session 不会暗中设置 workspaceProjectId
     await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
-    );
-
     await user.click(screen.getByRole("tab", { name: /Review/ }));
     await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · acme-api",
-    );
 
-    // 首次进入工作区，锁定当前兜底项目 2 (acme-api)
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(
+      screen.getByRole("region", { name: "选择项目以查看代码" }),
+    ).toBeInTheDocument();
+
+    // 在引导页选中项目 2 后锁定局部记忆为 2
+    await user.click(
+      within(
+        screen.getByRole("region", { name: "选择项目以查看代码" }),
+      ).getByRole("button", { name: /acme-api/ }),
+    );
     await waitFor(() => {
       expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
         "Code:2",
       );
     });
 
-    // 再切回项目 1 的 Session 101，工作区项目保持锁定在项目 2
+    // 再切回项目 1 的 Session 101，代码局部记忆保持项目 2
+    await user.click(screen.getByRole("button", { name: "会话" }));
     await user.click(screen.getByRole("tab", { name: /运行中/ }));
     await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · acme-api",
-    );
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    await user.click(screen.getByRole("button", { name: "代码" }));
     expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
       "Code:2",
     );
   });
 
-  it("空态首次点击工作区停留在引导页时不加锁，回到会话点击 Session 后再进工作区仍能兜底锚定", async () => {
+  it("未选局部项目时进入代码停留在引导页；返回会话选中 Session 后再次进入代码仍展示引导页", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
-    // 空态进入工作区展示引导页（此时 projectId === null，不得加锁）
-    await user.click(screen.getByRole("button", { name: "工作区" }));
-    expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(screen.getByText("选择项目以查看代码")).toBeInTheDocument();
 
-    // 回到会话点击项目 2 的 Session 202，仍能兜底锚定项目 2
-    await user.click(screen.getByRole("tab", { name: /Review/ }));
-    await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · acme-api",
-    );
-
-    // 再次进入工作区直接挂载 Code:2 并完成锁定
-    await user.click(screen.getByRole("button", { name: "工作区" }));
-    await waitFor(() => {
-      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
-        "Code:2",
-      );
-    });
-
-    // 锁定后再点项目 1 Session 101 不再切换工作区项目
-    await user.click(screen.getByRole("tab", { name: /运行中/ }));
+    await user.click(screen.getByRole("button", { name: "会话" }));
     await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · acme-api",
-    );
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(screen.getByText("选择项目以查看代码")).toBeInTheDocument();
   });
 
-  it("未锁定时 openSessionById、新建 Draft、Draft 首条发送与会话跳转 Issue 均跟随更新工作区项目", async () => {
+  it("openSessionById、新建 Draft、Draft 首条发送与会话跳转 Issue 均不覆盖代码局部记忆", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await openSessionsView(user);
 
-    // 1) openSessionById (OPEN_AGENT_SESSION_EVENT) -> 项目 2
+    // 1) openSessionById (OPEN_AGENT_SESSION_EVENT) -> 仅记录 MRU
     await act(async () => {
       emitTauriEvent(OPEN_AGENT_SESSION_EVENT, {
         projectId: 2,
@@ -1864,18 +1881,16 @@ describe("SingleWindowWorkbenchApp", () => {
       });
     });
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-        "title",
-        "工作区 · acme-api",
+      expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+        "SessionPane:202:评审 API 变更",
       );
     });
 
     // 2) handleStartDraft -> 项目 1
     await user.click(screen.getByRole("button", { name: "新建 Session" }));
     await user.click(screen.getByRole("option", { name: "redwhisk" }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
+    expect(screen.getByTestId("mock-draft-view")).toHaveTextContent(
+      "Draft:redwhisk",
     );
 
     // 3) handleDraftSessionCreated -> 项目 2
@@ -1897,24 +1912,8 @@ describe("SingleWindowWorkbenchApp", () => {
         "SessionPane:999:新建的项目二会话",
       );
     });
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · acme-api",
-    );
 
-    // 4) handleOpenIssueFromSession -> 切回项目 1 后再经会话跳转项目 2 Issue
-    await act(async () => {
-      emitTauriEvent(OPEN_AGENT_SESSION_EVENT, {
-        projectId: 1,
-        sessionId: 101,
-      });
-    });
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-        "title",
-        "工作区 · redwhisk",
-      );
-    });
+    // 4) handleOpenIssueFromSession -> 从会话跳转项目 2 Issue
     const onOpenIssue = childPropsCapture.sessionsPaneProps?.onOpenIssue as
       | ((req: {
           issueId: number;
@@ -1931,29 +1930,37 @@ describe("SingleWindowWorkbenchApp", () => {
         "Issues:2:18",
       );
     });
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · acme-api",
-    );
+
+    // 上述所有会话/Issue 流转均不漂移代码局部记忆，代码视图仍展示引导页
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(screen.getByText("选择项目以查看代码")).toBeInTheDocument();
   });
 
-  it("未锁定时 handleDraftSessionCreated 目标项目不同于当前锚定项目会跟随切换工作区项目", async () => {
+  it("handleDraftSessionCreated 切换到跨项目会话时仅记录 MRU 而不改写代码局部记忆", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
+    await waitForWorkbenchReady();
+
+    // 先在代码视图选中项目 1
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    await user.click(
+      within(
+        screen.getByRole("region", { name: "选择项目以查看代码" }),
+      ).getByRole("button", { name: /redwhisk/ }),
+    );
     await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
+      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+        "Code:1",
+      );
     });
 
-    // 进入项目 1 (redwhisk) Draft，使未锁定锚定项目为 1
+    // 进入项目 1 Draft 并触发不同项目 2 的 onSessionCreated
+    await user.click(screen.getByRole("button", { name: "会话" }));
     await user.click(screen.getByRole("button", { name: "新建 Session" }));
     await user.click(screen.getByRole("option", { name: "redwhisk" }));
     expect(screen.getByTestId("mock-draft-view")).toHaveTextContent(
       "Draft:redwhisk",
-    );
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
     );
 
     const onSessionCreated = childPropsCapture.draftViewProps
@@ -1962,7 +1969,6 @@ describe("SingleWindowWorkbenchApp", () => {
       | undefined;
     expect(onSessionCreated).toBeTypeOf("function");
 
-    // 隔离调用 handleDraftSessionCreated(999, 2)（目标项目 2 !== 当前锚定项目 1）
     listAgentSessionsMock.mockResolvedValueOnce({
       sessions: [
         makeStandaloneSession({
@@ -1982,33 +1988,27 @@ describe("SingleWindowWorkbenchApp", () => {
         "SessionPane:999:新建的项目二会话",
       );
     });
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · acme-api",
-    );
 
-    // 首次进入工作区验证落到项目 2 (Code:2)
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    // 切回代码仍保留项目 1 (Code:1)
+    await user.click(screen.getByRole("button", { name: "代码" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
-        "Code:2",
+        "Code:1",
       );
     });
   });
 
-  it("工作区锁定到项目 1 后，点击跨项目会话、openSessionById、新建 Draft、Draft 首条发送及会话跳转 Issue 均不切换工作区项目", async () => {
+  it("已选定代码项目 1 后，点击跨项目会话、openSessionById、新建 Draft、Draft 首条发送及会话跳转 Issue 均不切换代码项目", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
-    // 通过引导页锁定工作区到项目 1 (redwhisk)
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    // 通过引导页选定代码项目 1 (redwhisk)
+    await user.click(screen.getByRole("button", { name: "代码" }));
     await user.click(
       within(
-        screen.getByRole("region", { name: "选择一个项目以继续" }),
+        screen.getByRole("region", { name: "选择项目以查看代码" }),
       ).getByRole("button", { name: /redwhisk/ }),
     );
     await waitFor(() => {
@@ -2018,12 +2018,9 @@ describe("SingleWindowWorkbenchApp", () => {
     });
 
     // 1) handleSelectSession：点击项目 2 会话 202
+    await user.click(screen.getByRole("button", { name: "会话" }));
     await user.click(screen.getByRole("tab", { name: /Review/ }));
     await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
-    );
 
     // 2) openSessionById：通过 OPEN_AGENT_SESSION_EVENT 打开项目 2 会话 202
     await act(async () => {
@@ -2037,20 +2034,12 @@ describe("SingleWindowWorkbenchApp", () => {
         "SessionPane:202:评审 API 变更",
       );
     });
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
-    );
 
     // 3) handleStartDraft：在 All 态下新建项目 2 Draft
     await user.click(screen.getByRole("button", { name: "新建 Session" }));
     await user.click(screen.getByRole("option", { name: "acme-api" }));
     expect(screen.getByTestId("mock-draft-view")).toHaveTextContent(
       "Draft:acme-api",
-    );
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
     );
 
     // 4) handleDraftSessionCreated：在项目 2 Draft 发送首条消息创建会话 999
@@ -2070,10 +2059,6 @@ describe("SingleWindowWorkbenchApp", () => {
         "SessionPane:999:新建的项目二会话",
       );
     });
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
-    );
 
     // 5) handleOpenIssueFromSession：从会话跳转项目 2 Issue
     const onOpenIssue = childPropsCapture.sessionsPaneProps?.onOpenIssue as
@@ -2091,105 +2076,68 @@ describe("SingleWindowWorkbenchApp", () => {
         "Issues:2:18",
       );
     });
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
-    );
 
-    // 切回工作区仍挂载 Code:1
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    // 切回代码仍挂载 Code:1
+    await user.click(screen.getByRole("button", { name: "代码" }));
     expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
       "Code:1",
     );
   });
 
-  it("左侧切换单项目会更新并锁定工作区项目，切回所有项目保持原锚定与锁定状态", async () => {
+  it("顶栏切换单项目会更新局部记忆，切回所有项目保留最新单项目记忆；All 态回列表互不影响顶栏范围", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
-    // 未锁定时点击 Session 101 后，切「所有项目」再点 Session 202 仍可跟随（scope === "all" 不加锁也不清锚定）
-    await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
-    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
-    await user.click(
-      within(
-        document.body.querySelector(".sw-popover") as HTMLElement,
-      ).getByRole("button", { name: "所有项目" }),
-    );
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
-    );
-    await user.click(screen.getByRole("tab", { name: /Review/ }));
-    await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · acme-api",
-    );
-
-    // 切单项目 redwhisk -> 更新并锁定为项目 1
+    // 切顶栏单项目 redwhisk -> 同步设置 workspaceProjectId=1
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    await user.click(screen.getByRole("button", { name: "代码" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
         "Code:1",
       );
     });
 
-    // 在单项目 1 范围下，工作区顶栏切换为项目 2，点击项目 1 的 Session 101 仍保持工作区与设置项目为 2；
-    // 随后在左侧重选单项目 redwhisk 应重新同步并锁定到项目 1
-    await selectShadcnOption(user, screen, "切换工作区项目", "acme-api");
-    expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
-      "Code:2",
-    );
-    await user.click(screen.getByRole("tab", { name: /运行中/ }));
-    await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
-    await user.click(screen.getByRole("button", { name: "设置" }));
-    await waitFor(() => {
-      expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
-        activeProject: expect.objectContaining({ id: 2, name: "acme-api" }),
-      });
-    });
-    await user.click(screen.getByRole("button", { name: "工作区" }));
-    expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
-      "Code:2",
-    );
+    // 切顶栏单项目 acme-api -> 同步更新为 Code:2，切回 All 时保留 Code:2 且展示项目前缀与返回钮
     await user.click(
       screen.getByRole("button", { name: "redwhisk (切换项目范围)" }),
     );
-    await user.click(
-      within(
-        document.body.querySelector(".sw-popover") as HTMLElement,
-      ).getByRole("button", { name: "redwhisk" }),
+    await user.click(screen.getByRole("button", { name: "acme-api" }));
+    expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+      "Code:2",
     );
-    await waitFor(() => {
-      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
-        "Code:1",
-      );
-    });
+    expect(screen.queryByTestId("mock-code-branch-prefix")).toBeNull();
 
-    // 从单项目切回「所有项目」：保留项目 1 锚定与锁定状态，点击项目 2 会话不切换
     await user.click(
-      screen.getByRole("button", { name: "redwhisk (切换项目范围)" }),
+      screen.getByRole("button", { name: "acme-api (切换项目范围)" }),
     );
     await user.click(screen.getByRole("button", { name: "所有项目" }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
+    expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+      "Code:2",
     );
-    await user.click(screen.getByRole("tab", { name: /Review/ }));
-    await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
+    expect(screen.getByTestId("mock-code-branch-prefix")).toHaveTextContent(
+      "acme-api",
     );
+
+    // 点 ← 返回引导页，重新选择 redwhisk 后顶栏仍保持所有项目
+    await user.click(screen.getByRole("button", { name: "返回项目列表" }));
+    expect(screen.getByText("选择项目以查看代码")).toBeInTheDocument();
+    await user.click(
+      within(
+        screen.getByRole("region", { name: "选择项目以查看代码" }),
+      ).getByRole("button", { name: /redwhisk/ }),
+    );
+    expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+      "Code:1",
+    );
+    expect(
+      screen.getByRole("button", { name: /^所有项目$/ }),
+    ).toBeInTheDocument();
   });
 
-  it("引导页、工作区顶栏项目 Select 与 Cmd+K 快速跳转均会更新并锁定工作区项目", async () => {
+  it("引导页、顶栏单项目筛选与 Cmd+K 快速跳转均会更新局部记忆项目", async () => {
     const user = userEvent.setup();
     const originalPlatformDescriptor = Object.getOwnPropertyDescriptor(
       window.navigator,
@@ -2203,15 +2151,13 @@ describe("SingleWindowWorkbenchApp", () => {
     try {
       renderWorkbench();
 
-      await waitFor(() => {
-        expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-      });
+      await waitForWorkbenchReady();
 
-      // 1) 引导页选择项目 1 并锁定
-      await user.click(screen.getByRole("button", { name: "工作区" }));
+      // 1) 引导页选择项目 1
+      await user.click(screen.getByRole("button", { name: "代码" }));
       await user.click(
         within(
-          screen.getByRole("region", { name: "选择一个项目以继续" }),
+          screen.getByRole("region", { name: "选择项目以查看代码" }),
         ).getByRole("button", { name: /redwhisk/ }),
       );
       await waitFor(() => {
@@ -2219,41 +2165,34 @@ describe("SingleWindowWorkbenchApp", () => {
           "Code:1",
         );
       });
-      await user.click(screen.getByRole("tab", { name: /Review/ }));
-      await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
-      expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-        "title",
-        "工作区 · redwhisk",
-      );
 
-      // 2) 工作区顶栏 Select 切到项目 2 并锁定
-      await user.click(screen.getByRole("button", { name: "工作区" }));
-      await selectShadcnOption(user, screen, "切换工作区项目", "acme-api");
+      // 2) 顶栏选择项目 2 并切回 All 后保留项目 2
+      await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+      await user.click(screen.getByRole("button", { name: "acme-api" }));
       expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
         "Code:2",
       );
-      await user.click(screen.getByRole("tab", { name: /运行中/ }));
-      await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
-      expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-        "title",
-        "工作区 · acme-api",
+      await user.click(
+        screen.getByRole("button", { name: "acme-api (切换项目范围)" }),
+      );
+      await user.click(screen.getByRole("button", { name: "所有项目" }));
+      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+        "Code:2",
       );
 
-      // 3) Cmd+K 快速跳转切回项目 1 并锁定
+      // 3) Cmd+K 快速跳转切回项目 1 变更视图并保持 All 范围
       fireEvent.keyDown(window, { key: "k", metaKey: true });
       await user.click(
-        await screen.findByRole("button", { name: "redwhisk · 代码" }),
+        await screen.findByRole("button", { name: "redwhisk · 变更" }),
       );
       await waitFor(() => {
-        expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
-          "Code:1",
+        expect(screen.getByTestId("mock-changes-activity")).toHaveTextContent(
+          "Changes:1",
         );
       });
-      await user.click(screen.getByRole("tab", { name: /Review/ }));
-      await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
-      expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-        "title",
-        "工作区 · redwhisk",
+      await user.click(screen.getByRole("button", { name: "代码" }));
+      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+        "Code:1",
       );
     } finally {
       if (originalPlatformDescriptor) {
@@ -2266,19 +2205,17 @@ describe("SingleWindowWorkbenchApp", () => {
     }
   });
 
-  it("移除已锁定的工作区项目后清空并解锁，点击其他项目会话可再次兜底锚定", async () => {
+  it("移除当前局部记忆项目后清空回归引导态，且点击会话不自动兜底锚定", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
-    // 锁定工作区项目 2 (acme-api)
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    // 选定代码项目 2 (acme-api)
+    await user.click(screen.getByRole("button", { name: "代码" }));
     await user.click(
       within(
-        screen.getByRole("region", { name: "选择一个项目以继续" }),
+        screen.getByRole("region", { name: "选择项目以查看代码" }),
       ).getByRole("button", { name: /acme-api/ }),
     );
     await waitFor(() => {
@@ -2310,31 +2247,22 @@ describe("SingleWindowWorkbenchApp", () => {
       onProjectRemoved(2);
     });
 
-    // 工作区回到引导页且已解锁
-    await user.click(screen.getByRole("button", { name: "工作区" }));
-    expect(screen.getByText("选择一个项目以继续")).toBeInTheDocument();
+    // 代码视图回到引导页
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(screen.getByText("选择项目以查看代码")).toBeInTheDocument();
 
-    // 点击项目 1 的 Session 101 可再次兜底锚定并在进入工作区后挂载 Code:1
+    // 点击项目 1 的 Session 101 仅触达 MRU，不自动填充代码视图
+    await user.click(screen.getByRole("button", { name: "会话" }));
     await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · redwhisk",
-    );
-    await user.click(screen.getByRole("button", { name: "工作区" }));
-    await waitFor(() => {
-      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
-        "Code:1",
-      );
-    });
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(screen.getByText("选择项目以查看代码")).toBeInTheDocument();
   });
 
-  it("工作区空态创建项目时自动锚定并锁定到新项目", async () => {
+  it("局部记忆空态创建项目时自动切入新项目，点击其他会话不改写", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
     openDialogMock.mockResolvedValueOnce("/tmp/gamma-repo");
     validateProjectRepoPathMock.mockResolvedValueOnce({
@@ -2375,33 +2303,32 @@ describe("SingleWindowWorkbenchApp", () => {
       ).not.toBeInTheDocument();
     });
 
-    // 锚定到新创建的项目 3 且已锁定，点击其他项目会话不切换
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    // 切入新创建的项目 3，且点击其他项目会话不改写
+    await user.click(screen.getByRole("button", { name: "代码" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
         "Code:3",
       );
     });
+    await user.click(screen.getByRole("button", { name: "会话" }));
     await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
-    expect(screen.getByRole("button", { name: "工作区" })).toHaveAttribute(
-      "title",
-      "工作区 · gamma-repo",
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+      "Code:3",
     );
   });
 
-  it("已有锚定项目时创建新项目不抢占原工作区项目", async () => {
+  it("已有局部记忆项目时创建新项目不抢占原项目", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
 
-    // 先通过进入工作区选择项目 1 (redwhisk)
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    // 先通过进入代码视图选择项目 1 (redwhisk)
+    await user.click(screen.getByRole("button", { name: "代码" }));
     await user.click(
       within(
-        screen.getByRole("region", { name: "选择一个项目以继续" }),
+        screen.getByRole("region", { name: "选择项目以查看代码" }),
       ).getByRole("button", { name: /redwhisk/ }),
     );
     await waitFor(() => {
@@ -2453,33 +2380,21 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
       "Code:1",
     );
-    expect(
-      screen.getByRole("combobox", { name: "切换工作区项目" }),
-    ).toHaveTextContent("redwhisk");
   });
 
-  it("工作区 changes Tab 下触发 onOpenAgentSession 打开不在初始 allSessions 中的新会话时，刷新列表并切至 sessions 选中该会话", async () => {
+  it("变更视图下触发 onOpenAgentSession 打开不在初始 allSessions 中的新会话时，刷新列表并切至 sessions 选中该会话", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
-    });
+    await waitForWorkbenchReady();
     const initialListCalls = listAgentSessionsMock.mock.calls.length;
 
-    await user.click(screen.getByRole("button", { name: "工作区" }));
+    await user.click(screen.getByRole("button", { name: "变更" }));
     await user.click(
       within(
-        screen.getByRole("region", { name: "选择一个项目以继续" }),
+        screen.getByRole("region", { name: "选择项目以查看变更" }),
       ).getByRole("button", { name: /redwhisk/ }),
     );
-    await waitFor(() => {
-      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
-        "Code:1",
-      );
-    });
-
-    await user.click(screen.getByRole("button", { name: "分支" }));
     expect(
       await screen.findByTestId("mock-changes-activity"),
     ).toHaveTextContent("Changes:1");
@@ -2522,5 +2437,179 @@ describe("SingleWindowWorkbenchApp", () => {
         "SessionPane:909:冲突解决新会话",
       );
     });
+  });
+
+  it("渲染 40px 通栏顶栏（Logo + 加宽项目选择）与 48px 左侧 6 图标栏（设置紧跟终端下方），默认进入 Issues 且 Session 侧栏仅在 sessions 视图显示", async () => {
+    const user = userEvent.setup();
+    const { container } = renderWorkbench();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("region", { name: "全局 Issues 看板" }),
+      ).toBeInTheDocument();
+    });
+
+    const header = container.querySelector(".workbench__header");
+    expect(header).not.toBeNull();
+    expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
+    const logoImg = header?.querySelector("img") ?? null;
+    expect(logoImg).not.toBeNull();
+    expect(logoImg).toHaveAttribute("src", expect.stringContaining("app-logo"));
+
+    const activityBar = container.querySelector(".activity-bar");
+    expect(activityBar).not.toBeNull();
+    const activitiesGroup = activityBar?.querySelector(
+      ".activity-bar__activities",
+    );
+    expect(activitiesGroup).not.toBeNull();
+    const railButtons = within(activitiesGroup as HTMLElement).getAllByRole(
+      "button",
+    );
+    expect(railButtons).toHaveLength(6);
+    expect(railButtons.map((btn) => btn.getAttribute("aria-label"))).toEqual([
+      "Issues",
+      "会话",
+      "代码",
+      "变更",
+      "终端",
+      "设置",
+    ]);
+    expect(
+      activityBar?.querySelectorAll(":scope > button.activity-bar__button"),
+    ).toHaveLength(0);
+
+    expect(container.querySelector(".sw-sidebar")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "会话" }));
+    const sidebar = container.querySelector(".sw-sidebar");
+    expect(sidebar).not.toBeNull();
+    expect(sidebar?.querySelector(".sw-sidebar-chrome")).toBeNull();
+    expect(sidebar?.querySelector(".sw-sidebar-footer")).toBeNull();
+  });
+
+  it("All 态局部项目记忆：居中选项目保持 All 并传 branchPrefix/返回；顶栏切 B 再回 All 同步记忆为 B；单项目锁定省略返回；变更打开源文件跳 code", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitForWorkbenchReady();
+
+    await user.click(screen.getByRole("button", { name: "代码" }));
+    expect(
+      screen.getByRole("region", { name: "选择项目以查看代码" }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(
+        screen.getByRole("region", { name: "选择项目以查看代码" }),
+      ).getByRole("button", { name: /redwhisk/ }),
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+        "Code:1",
+      );
+    });
+    expect(screen.getByTestId("mock-code-branch-prefix")).toHaveTextContent(
+      "redwhisk",
+    );
+    expect(
+      screen.getByRole("button", { name: /^所有项目$/ }),
+    ).toBeInTheDocument();
+
+    // 点 ← 返回项目列表清空记忆
+    await user.click(screen.getByRole("button", { name: "返回项目列表" }));
+    expect(
+      screen.getByRole("region", { name: "选择项目以查看代码" }),
+    ).toBeInTheDocument();
+
+    // 切到变更视图并切顶栏至 acme-api（单项目锁定态省略 branchPrefix 与 ←）
+    await user.click(screen.getByRole("button", { name: "变更" }));
+    expect(
+      screen.getByRole("region", { name: "选择项目以查看变更" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "acme-api" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-changes-activity")).toHaveTextContent(
+        "Changes:2",
+      );
+    });
+    expect(screen.queryByTestId("mock-changes-branch-prefix")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "返回项目列表" }),
+    ).not.toBeInTheDocument();
+
+    // 切回 All 保持同步记忆 B (acme-api)，恢复 branchPrefix 与返回按钮
+    await user.click(
+      screen.getByRole("button", { name: /acme-api \(切换项目范围\)/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "所有项目" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-changes-activity")).toHaveTextContent(
+        "Changes:2",
+      );
+    });
+    expect(screen.getByTestId("mock-changes-branch-prefix")).toHaveTextContent(
+      "acme-api",
+    );
+    expect(
+      screen.getByRole("button", { name: "返回项目列表" }),
+    ).toBeInTheDocument();
+
+    // 从变更点击打开源文件直接切到独立 code 视图并传递 sourceFileOpenRequest
+    await user.click(screen.getByRole("button", { name: "打开变更源文件" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
+        "Code:2",
+      );
+    });
+    expect(screen.getByTestId("mock-code-source-request")).toHaveTextContent(
+      "/tmp/acme-api:src/app.ts:1",
+    );
+  });
+
+  it("顶栏锁定单项目时通过跨项目 Draft 创建会话会重置 projectScope 为 All", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitForWorkbenchReady();
+
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
+    expect(
+      screen.getByRole("button", { name: /redwhisk \(切换项目范围\)/ }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "新建 Session" }));
+
+    const onSessionCreated = childPropsCapture.draftViewProps
+      ?.onSessionCreated as
+      | ((sessionId: number, projectId: number) => void | Promise<void>)
+      | undefined;
+    expect(onSessionCreated).toBeTypeOf("function");
+
+    listAgentSessionsMock.mockResolvedValueOnce({
+      sessions: [
+        makeStandaloneSession({
+          sessionId: 999,
+          projectId: 2,
+          projectName: "acme-api",
+          title: "跨项目新建会话",
+          status: "running",
+        }),
+      ],
+    });
+    await act(async () => {
+      await onSessionCreated?.(999, 2);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
+        "SessionPane:999:跨项目新建会话",
+      );
+    });
+    expect(
+      screen.getByRole("button", { name: /^所有项目$/ }),
+    ).toBeInTheDocument();
   });
 });

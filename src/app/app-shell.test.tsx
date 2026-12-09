@@ -862,9 +862,23 @@ describe("AppShell terminals activity persistence", () => {
       </WindowModeProvider>,
     );
 
-    const navLabels = within(
-      screen.getByRole("navigation", { name: "Activity Bar" }),
-    )
+    const activityBar = screen.getByRole("navigation", {
+      name: "Activity Bar",
+    });
+    const activitiesGroup = activityBar.querySelector(
+      ".activity-bar__activities",
+    ) as HTMLElement | null;
+    expect(activitiesGroup).not.toBeNull();
+    expect(
+      Array.from(activityBar.children).filter(
+        (child) => child.tagName === "BUTTON",
+      ),
+    ).toHaveLength(0);
+    expect(
+      activitiesGroup?.querySelector(".activity-bar__divider"),
+    ).not.toBeNull();
+
+    const navLabels = within(activitiesGroup!)
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label"));
 

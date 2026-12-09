@@ -11,7 +11,7 @@ import {
 import { useI18n } from "../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import type { ProjectSummary } from "../app";
-import type { SingleWindowWorkspaceTab } from "./single-window-types";
+import type { SingleWindowQuickJumpTarget } from "./single-window-types";
 
 export interface SingleWindowQuickJumpDialogProps {
   open: boolean;
@@ -19,12 +19,12 @@ export interface SingleWindowQuickJumpDialogProps {
   projects: readonly ProjectSummary[];
   onSelectProjectTab: (
     projectId: number,
-    tab: SingleWindowWorkspaceTab,
+    tab: SingleWindowQuickJumpTarget,
   ) => void;
 }
 
 /**
- * 单窗口快速跳转弹窗：展示全部项目及其代码 / 分支 / 终端直达入口，不带搜索框。
+ * 单窗口快速跳转弹窗：展示全部项目及其代码 / 变更 / 终端直达入口，不带搜索框。
  */
 export function SingleWindowQuickJumpDialog({
   open,
@@ -35,23 +35,23 @@ export function SingleWindowQuickJumpDialog({
   const { t } = useI18n();
 
   const quickJumpTabs: ReadonlyArray<{
-    key: SingleWindowWorkspaceTab;
+    key: SingleWindowQuickJumpTarget;
     label: string;
     Icon: LucideIcon;
   }> = [
     {
       key: "code",
-      label: t("singleWindow.workspaceTabCode"),
+      label: t("agentsFeature.codeTab"),
       Icon: Code,
     },
     {
       key: "changes",
-      label: t("singleWindow.workspaceTabBranches"),
+      label: t("app.changes"),
       Icon: GitBranch,
     },
     {
       key: "terminals",
-      label: t("singleWindow.workspaceTabTerminals"),
+      label: t("app.terminals"),
       Icon: SquareTerminal,
     },
   ];

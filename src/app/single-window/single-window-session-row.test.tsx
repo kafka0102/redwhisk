@@ -72,17 +72,12 @@ function renderSidebar(
       }),
     ],
     projectScope: "all",
-    anchoredProject: null,
     statusTab: "running",
-    activeView: "sessions",
     selectedSessionId: null,
     isDraftActive: false,
-    hasPendingRestart: false,
-    onSelectProjectScope: vi.fn(),
     onStartDraft: vi.fn(),
     onSelectStatusTab: vi.fn(),
     onSelectSession: vi.fn(),
-    onSelectPrimaryView: vi.fn(),
     onRequestAddProject: vi.fn(),
     ...overrides,
   };
@@ -150,12 +145,11 @@ describe("SingleWindowSidebarSessionRow", () => {
       within(singleProjectRow).queryByTestId("session-project-chip"),
     ).toBeNull();
 
-    // 复合布尔门控隔离反例：activeView="settings" 且 isDraftActive=false、selectedSessionId 命中某行时仍为 false
+    // 复合布尔门控正例：isDraftActive=false 且 selectedSessionId 命中某行时为 true
     rerender(
       <I18nProvider initialLocale="zh">
         <SingleWindowSidebar
           {...props}
-          activeView="settings"
           isDraftActive={false}
           selectedSessionId={101}
         />
@@ -163,14 +157,13 @@ describe("SingleWindowSidebarSessionRow", () => {
     );
     expect(
       screen.getByRole("button", { name: /修复单窗口布局/ }),
-    ).toHaveAttribute("aria-pressed", "false");
+    ).toHaveAttribute("aria-pressed", "true");
 
-    // 复合布尔门控隔离反例：activeView="sessions" 且 isDraftActive=false、selectedSessionId 与行不一致时为 false
+    // 复合布尔门控隔离反例：isDraftActive=false 且 selectedSessionId 与行不一致时为 false
     rerender(
       <I18nProvider initialLocale="zh">
         <SingleWindowSidebar
           {...props}
-          activeView="sessions"
           isDraftActive={false}
           selectedSessionId={999}
         />

@@ -17,6 +17,7 @@ export interface ProjectScopePopoverProps {
   projects: ProjectSummary[];
   projectScope: SingleWindowProjectScope;
   currentProject: ProjectSummary | null;
+  variant?: "sidebar" | "header";
   onSelectProjectScope: (scope: SingleWindowProjectScope) => void;
   onRequestAddProject: () => void;
 }
@@ -25,6 +26,7 @@ export function ProjectScopePopover({
   projects,
   projectScope,
   currentProject,
+  variant = "sidebar",
   onSelectProjectScope,
   onRequestAddProject,
 }: ProjectScopePopoverProps): ReactElement {
@@ -32,6 +34,7 @@ export function ProjectScopePopover({
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const isAllScope = projectScope === "all";
+  const isHeaderVariant = variant === "header";
 
   const filteredProjects = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -75,22 +78,31 @@ export function ProjectScopePopover({
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
-        className="sw-project-trigger"
+        className={
+          isHeaderVariant
+            ? "sw-project-trigger sw-project-trigger--header"
+            : "sw-project-trigger"
+        }
+        data-tauri-drag-region={isHeaderVariant ? "false" : undefined}
         aria-label={
           currentProject
             ? `${currentProject.name} (${t("singleWindow.projectFilterAriaLabel")})`
             : t("singleWindow.allProjects")
         }
       >
-        {currentProject ? (
-          <span
-            aria-hidden="true"
-            className="sw-project-dot"
-            style={{ backgroundColor: getProjectIconColor(currentProject) }}
-          />
-        ) : null}
-        <span className="sw-project-trigger__label">
-          {currentProject ? currentProject.name : t("singleWindow.allProjects")}
+        <span className="sw-project-trigger__main">
+          {currentProject ? (
+            <span
+              aria-hidden="true"
+              className="sw-project-dot"
+              style={{ backgroundColor: getProjectIconColor(currentProject) }}
+            />
+          ) : null}
+          <span className="sw-project-trigger__label">
+            {currentProject
+              ? currentProject.name
+              : t("singleWindow.allProjects")}
+          </span>
         </span>
         <ChevronDown
           aria-hidden="true"
@@ -103,7 +115,9 @@ export function ProjectScopePopover({
         side="bottom"
         align="start"
         sideOffset={4}
-        className="sw-popover"
+        className={
+          isHeaderVariant ? "sw-popover sw-popover--header" : "sw-popover"
+        }
       >
         <button
           type="button"

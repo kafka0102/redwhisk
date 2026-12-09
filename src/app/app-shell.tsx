@@ -196,31 +196,32 @@ export function AppShell({
               </button>
             );
           })}
+          <div className="activity-bar__divider" aria-hidden="true" />
+          <button
+            className="activity-bar__button activity-bar__button--settings"
+            type="button"
+            aria-label={messages.app.settings}
+            title={
+              hasPendingRestart
+                ? t("settings.unified.pendingRestartTooltip")
+                : messages.app.settings
+            }
+            aria-pressed={isSettingsOpen}
+            onClick={() => {
+              setActiveSettingsSection("general");
+              setIsSettingsOpen(true);
+            }}
+          >
+            <Bolt aria-hidden="true" size={18} strokeWidth={1.8} />
+            {hasPendingRestart ? (
+              <span
+                aria-hidden="true"
+                className="activity-bar__pending-dot"
+                data-testid="settings-pending-restart-dot"
+              />
+            ) : null}
+          </button>
         </div>
-        <button
-          className="activity-bar__button activity-bar__button--settings"
-          type="button"
-          aria-label={messages.app.settings}
-          title={
-            hasPendingRestart
-              ? t("settings.unified.pendingRestartTooltip")
-              : messages.app.settings
-          }
-          aria-pressed={isSettingsOpen}
-          onClick={() => {
-            setActiveSettingsSection("general");
-            setIsSettingsOpen(true);
-          }}
-        >
-          <Bolt aria-hidden="true" size={18} strokeWidth={1.8} />
-          {hasPendingRestart ? (
-            <span
-              aria-hidden="true"
-              className="activity-bar__pending-dot"
-              data-testid="settings-pending-restart-dot"
-            />
-          ) : null}
-        </button>
       </nav>
       <section
         className="workbench"

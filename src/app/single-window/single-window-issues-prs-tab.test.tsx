@@ -1094,11 +1094,11 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     const { result } = renderHook(() =>
       useSingleWindowIssueNavigation({
         projectScopeRef,
-        anchoredProjectId: 1,
+        workspaceProjectId: 1,
         setProjectScope: setProjectScope as React.Dispatch<
           React.SetStateAction<SingleWindowProjectScope>
         >,
-        onFollowSessionProject: vi.fn(),
+        onTouchProjectMru: vi.fn(),
         setActiveView: setActiveView as React.Dispatch<
           React.SetStateAction<SingleWindowPrimaryView>
         >,

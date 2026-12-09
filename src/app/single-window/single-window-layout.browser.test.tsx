@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
 import {
   CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
@@ -14,10 +13,37 @@ const TRANSPARENT_PNG_DATA_URI =
 
 interface SingleWindowLayoutMeasurement {
   expanded: {
-    sidebarWidth: number;
-    collapseBtnLeft: number;
-    projectTriggerTop: number;
+    headerHeight: number;
+    headerLogoWidth: number;
+    headerLogoHeight: number;
+    headerBrandLeft: number;
+    headerBrandRight: number;
+    projectTriggerWidth: number;
+    projectTriggerHeight: number;
     projectTriggerLeft: number;
+    projectTriggerScrollWidth: number;
+    projectTriggerClientWidth: number;
+    projectTriggerLabelClientWidth: number;
+    projectTriggerLabelScrollWidth: number;
+    projectTriggerLabelTextOverflow: string;
+    projectTriggerLabelWhiteSpace: string;
+    headerPopoverWidth: number;
+    updatePromptLeft: number;
+    updatePromptRight: number;
+    activityBarWidth: number;
+    activityBarTop: number;
+    activityBarBottom: number;
+    terminalsBtnBottom: number;
+    dividerTop: number;
+    dividerBottom: number;
+    settingsBtnTop: number;
+    settingsBtnBottom: number;
+    sidebarWidth: number;
+    sidebarLeft: number;
+    sidebarTop: number;
+    sidebarHeadHeight: number;
+    addSessionBtnRight: number;
+    collapseBtnLeft: number;
     cardClientWidth: number;
     cardScrollWidth: number;
     cardProjectNameClientWidth: number;
@@ -39,24 +65,6 @@ interface SingleWindowLayoutMeasurement {
     cardBranchTextOverflow: string;
     cardBranchWhiteSpace: string;
     innerSidebarWidth: number;
-    workspacePillWidth: number;
-    workspacePillRight: number;
-    workspacePillClientWidth: number;
-    workspacePillScrollWidth: number;
-    workspacePillValueClientWidth: number;
-    workspacePillValueScrollWidth: number;
-    workspaceSelectContentWidth: number;
-    workspaceSelectItemClientWidth: number;
-    workspaceSelectItemScrollWidth: number;
-    workspaceSelectItemTextClientWidth: number;
-    workspaceSelectItemTextScrollWidth: number;
-    workspaceSelectItemTextRight: number;
-    workspaceSelectItemLabelClientWidth: number;
-    workspaceSelectItemLabelScrollWidth: number;
-    workspaceSelectItemLabelRight: number;
-    workspaceSelectItemLabelTextOverflow: string;
-    workspaceSelectItemIndicatorLeft: number;
-    segmentedLeft: number;
   };
   lightStyles: {
     activeCardBackground: string;
@@ -65,8 +73,9 @@ interface SingleWindowLayoutMeasurement {
     activeTitleColor: string;
   };
   darkStyles: {
+    headerBackground: string;
+    activityBarBackground: string;
     sidebarBackground: string;
-    footerBackground: string;
     mainBackground: string;
     cardBorderBottomWidth: string;
     cardBorderBottomStyle: string;
@@ -80,31 +89,29 @@ interface SingleWindowLayoutMeasurement {
   collapsed: {
     sidebarWidth: number;
     expandBtnLeft: number;
+    expandBtnTop: number;
     expandBtnRight: number;
-    workspacePillLeft: number;
+    mainLeft: number;
+    sessionTopbarPaddingLeft: string;
+    sessionTabLeft: number;
   };
   fullscreenCollapsed: {
+    headerHeight: number;
+    headerBrandLeft: number;
     sidebarWidth: number;
     expandBtnLeft: number;
     expandBtnRight: number;
-    workspacePillLeft: number;
+    mainLeft: number;
+    sessionTopbarPaddingLeft: string;
+    sessionTabLeft: number;
   };
   fullscreenExpanded: {
-    chromeHeight: number;
-    brandDisplay: string;
-    logoWidth: number;
-    logoHeight: number;
-    logoLeft: number;
-    logoRight: number;
-    nameLeft: number;
-    projectTriggerContentLeft: number;
-    brandRight: number;
+    headerHeight: number;
+    headerBrandLeft: number;
+    sidebarWidth: number;
+    sidebarHeadHeight: number;
+    addSessionBtnRight: number;
     collapseBtnLeft: number;
-    narrowBrandNameScrollWidth: number;
-    narrowBrandNameClientWidth: number;
-    narrowBrandNameTextOverflow: string;
-    narrowBrandNameWhiteSpace: string;
-    narrowBrandRight: number;
     narrowCollapseBtnLeft: number;
     narrowCollapseBtnRight: number;
     narrowSidebarRight: number;
@@ -270,6 +277,7 @@ function stylesheet(): string {
     [
       "src/shared/styles/tokens.css",
       "src/shared/styles/workbench-shell.css",
+      "src/shared/styles/session-shell.css",
       "src/shared/styles/code-workspace.css",
       "src/shared/styles/issues-board.css",
     ],
@@ -339,129 +347,109 @@ ${stylesheet()}
 </head>
 <body>
 <div id="root">
-  <div id="wb" class="sw-workbench">
-    <div id="sb-container" class="sw-sidebar-container">
-      <aside id="sb" class="sw-sidebar">
-        <div id="sidebar-chrome" class="sw-sidebar-chrome">
-          <div id="sidebar-brand" class="sw-sidebar-brand" style="display:none"><img id="sidebar-brand-logo" class="sw-sidebar-brand__logo" src="${TRANSPARENT_PNG_DATA_URI}" alt="" width="18" height="18" draggable="false" /><span id="sidebar-brand-name" class="sw-sidebar-brand__name">RedWhisk</span></div><button id="collapse-btn" type="button" class="sw-icon-btn">C</button>
-        </div>
-        <div class="sw-sidebar-head">
-          <button id="proj-trigger" type="button" class="sw-project-trigger">
-            <span id="proj-trigger-label" class="sw-project-trigger__label">All projects</span>
-          </button>
-          <button type="button" class="sw-icon-btn">+</button>
-        </div>
-        <div class="sw-session-list">
-          <button id="session-card" type="button" class="sw-session-item">
-            <span class="sw-session-row-project"><span class="sw-session-project-monogram">VR</span><span id="card-project-name" class="sw-session-project-name">very-long-enterprise-repository-name-overflow-check</span><span id="card-time" class="sw-session-time">4 分钟前</span></span>
-            <span class="sw-session-row-title"><span class="sw-session-dot-slot"><span class="sw-session-status-dot sw-session-status-dot--running"></span></span><span id="card-title" class="sw-session-title">超长会话标题测试验证窄侧栏下的单行省略与防溢出效果</span></span>
-            <span class="sw-session-meta"><span class="sw-session-agent-logo"></span><span class="sw-session-meta-issue">#42</span><span class="sw-session-meta-branch"><span class="sw-session-meta-branch-icon" style="width:11px;height:11px"></span><span id="card-branch-name" class="sw-session-meta-branch-name">feat/very-long-enterprise-branch-name-overflow-check</span></span></span>
-          </button>
-          <button id="session-card-active" type="button" class="sw-session-item is-active">
-            <span class="sw-session-row-project"><span class="sw-session-project-icon"><img class="sw-session-project-icon__img" src="${TRANSPARENT_PNG_DATA_URI}" alt="" /></span><span id="active-card-project-name" class="sw-session-project-name">redwhisk</span><span class="sw-session-time">刚刚</span></span>
-            <span class="sw-session-row-title"><span class="sw-session-dot-slot"><span class="sw-session-status-dot sw-session-status-dot--review"></span></span><span id="active-card-title" class="sw-session-title">Active session</span></span>
-            <span class="sw-session-meta"><span class="sw-session-agent-logo"></span><span class="sw-session-meta-branch"><span class="sw-session-meta-branch-name">main</span></span></span>
-          </button>
-        </div>
-        <nav id="sb-footer" class="sw-sidebar-footer"></nav>
-      </aside>
-    </div>
-    <main id="sw-main" class="sw-main">
-      <div id="expand-anchor" class="sw-collapsed-expand-anchor" style="display:none">
-        <button id="expand-btn" type="button" class="sw-icon-btn">E</button>
+  <div id="wb" class="app-shell sw-workbench">
+    <header id="sw-header" class="workbench__header sw-header" data-tauri-drag-region="deep">
+      <div id="header-brand" class="sw-header-brand" title="RedWhisk">
+        <img id="header-brand-logo" class="sw-header-brand__logo" src="${TRANSPARENT_PNG_DATA_URI}" alt="RedWhisk" width="20" height="20" draggable="false" />
       </div>
-      <div class="sw-main-content">
-        <section class="sw-workspace-shell">
-          <header
-            class="sw-workspace-bar"
-            style="--sw-workspace-project-select-width: ${DEFAULT_ACTIVITY_SIDEBAR_WIDTH}px;"
-          >
-            <button
-              id="ws-pill"
-              type="button"
-              class="flex w-fit items-center justify-between gap-1.5 rounded-lg border py-2 pr-2 pl-2.5 whitespace-nowrap sw-workspace-project-select"
-            >
-              <span class="inline-flex min-w-0 flex-1 items-center gap-1.5">
-                <span aria-hidden="true" class="sw-project-dot"></span>
-                <span
-                  id="ws-pill-value"
-                  data-slot="select-value"
-                  class="block min-w-0 flex-1 truncate"
-                >very-long-enterprise-workspace-project-repository-name-overflow-check</span>
-              </span>
-              <span aria-hidden="true" style="width:16px;height:16px;flex-shrink:0"></span>
-            </button>
-            <div id="ws-segmented" role="group" class="sw-workspace-segmented">
-              <button type="button" class="sw-workspace-seg-btn is-active">代码</button>
-              <button type="button" class="sw-workspace-seg-btn">分支</button>
-              <button type="button" class="sw-workspace-seg-btn">终端</button>
+      <button id="proj-trigger" type="button" class="sw-project-trigger sw-project-trigger--header">
+        <span class="sw-project-trigger__main">
+          <span aria-hidden="true" class="sw-project-dot"></span>
+          <span id="proj-trigger-label" class="sw-project-trigger__label">very-long-enterprise-workspace-project-repository-name-overflow-check</span>
+        </span>
+      </button>
+      <div id="update-prompt" class="update-prompt">
+        <button type="button" class="update-prompt__main"><span class="update-prompt__label">v0.2.0</span></button>
+        <button type="button" class="update-prompt__close">×</button>
+      </div>
+    </header>
+    <nav id="activity-bar" class="activity-bar">
+      <div class="activity-bar__activities">
+        <button type="button" class="activity-bar__button" aria-pressed="false">I</button>
+        <button type="button" class="activity-bar__button" aria-pressed="true">S</button>
+        <button type="button" class="activity-bar__button" aria-pressed="false">C</button>
+        <button type="button" class="activity-bar__button" aria-pressed="false">G</button>
+        <button id="terminals-btn" type="button" class="activity-bar__button" aria-pressed="false">T</button>
+        <div id="activity-divider" class="activity-bar__divider" aria-hidden="true"></div>
+        <button id="settings-btn" type="button" class="activity-bar__button activity-bar__button--settings" aria-pressed="false">
+          <span>B</span>
+          <span class="activity-bar__pending-dot"></span>
+        </button>
+      </div>
+    </nav>
+    <div class="workbench__content sw-workbench-body">
+      <div id="sb-container" class="sw-sidebar-container">
+        <aside id="sb" class="sw-sidebar">
+          <div id="sidebar-head" class="sw-sidebar-head">
+            <div role="tablist" class="sw-status-tabs">
+              <button type="button" role="tab" class="sw-status-tab is-active">R</button>
             </div>
-          </header>
-          <div class="sw-workspace-body">
+            <div class="sw-sidebar-head__actions">
+              <button id="add-session-btn" type="button" class="sw-icon-btn">+</button>
+              <button id="collapse-btn" type="button" class="sw-icon-btn sw-sidebar-collapse-btn">C</button>
+            </div>
+          </div>
+          <div class="sw-session-list">
+            <button id="session-card" type="button" class="sw-session-item">
+              <span class="sw-session-row-project"><span class="sw-session-project-monogram">VR</span><span id="card-project-name" class="sw-session-project-name">very-long-enterprise-repository-name-overflow-check</span><span id="card-time" class="sw-session-time">4 分钟前</span></span>
+              <span class="sw-session-row-title"><span class="sw-session-dot-slot"><span class="sw-session-status-dot sw-session-status-dot--running"></span></span><span id="card-title" class="sw-session-title">超长会话标题测试验证窄侧栏下的单行省略与防溢出效果</span></span>
+              <span class="sw-session-meta"><span class="sw-session-agent-logo"></span><span class="sw-session-meta-issue">#42</span><span class="sw-session-meta-branch"><span class="sw-session-meta-branch-icon" style="width:11px;height:11px"></span><span id="card-branch-name" class="sw-session-meta-branch-name">feat/very-long-enterprise-branch-name-overflow-check</span></span></span>
+            </button>
+            <button id="session-card-active" type="button" class="sw-session-item is-active">
+              <span class="sw-session-row-project"><span class="sw-session-project-icon"><img class="sw-session-project-icon__img" src="${TRANSPARENT_PNG_DATA_URI}" alt="" /></span><span id="active-card-project-name" class="sw-session-project-name">redwhisk</span><span class="sw-session-time">刚刚</span></span>
+              <span class="sw-session-row-title"><span class="sw-session-dot-slot"><span class="sw-session-status-dot sw-session-status-dot--review"></span></span><span id="active-card-title" class="sw-session-title">Active session</span></span>
+              <span class="sw-session-meta"><span class="sw-session-agent-logo"></span><span class="sw-session-meta-branch"><span class="sw-session-meta-branch-name">main</span></span></span>
+            </button>
+          </div>
+        </aside>
+      </div>
+      <main id="sw-main" class="sw-main">
+        <div id="expand-anchor" class="sw-collapsed-expand-anchor" style="display:none">
+          <button id="expand-btn" type="button" class="sw-icon-btn sw-sidebar-expand-btn">E</button>
+        </div>
+        <div class="sw-main-content">
+          <div id="session-topbar" class="session-workspace-tabs__topbar">
+            <span id="session-topbar-tab" class="session-workspace-tabs__tab is-active">会话</span>
+          </div>
+          <section class="sw-workspace-shell">
             <section class="code-workspace">
               <aside id="inner-sb" class="code-workspace__sidebar">inner</aside>
               <div class="code-workspace__splitter"></div>
               <main class="code-workspace__main">main</main>
             </section>
-          </div>
-        </section>
-      </div>
-    </main>
+          </section>
+        </div>
+      </main>
+    </div>
   </div>
 </div>
-<div style="position: fixed; top: 48px; left: 240px;">
-  <div
-    id="ws-select-content"
-    data-slot="select-content"
-    class="relative min-w-36 overflow-x-hidden overflow-y-auto rounded-lg sw-workspace-project-select-content"
-    style="--sw-workspace-project-select-width: ${DEFAULT_ACTIVITY_SIDEBAR_WIDTH}px;"
-  >
-    <div role="listbox">
-      <div
-        id="ws-select-item"
-        data-slot="select-item"
-        role="option"
-        aria-selected="true"
-        class="relative flex min-h-9 w-full items-center gap-1.5 rounded-md py-2 pr-8 pl-1.5 text-sm select-none"
-      >
-        <div
-          id="ws-select-item-text"
-          data-slot="select-item-text"
-          class="flex min-w-0 flex-1 gap-2 whitespace-nowrap"
-        >
-          <span class="inline-flex min-w-0 flex-1 items-center gap-1.5">
-            <span aria-hidden="true" class="sw-project-dot"></span>
-            <span
-              id="ws-select-item-label"
-              class="truncate"
-            >very-long-enterprise-workspace-project-repository-name-overflow-check</span>
-          </span>
-        </div>
-        <span
-          id="ws-select-item-indicator"
-          aria-hidden="true"
-          class="pointer-events-none absolute right-2 flex size-4 items-center justify-center"
-        >
-          <svg class="pointer-events-none size-4" viewBox="0 0 24 24" aria-hidden="true"></svg>
-        </span>
-      </div>
+<div style="position: fixed; top: 48px; left: 112px;">
+  <div id="header-popover" class="sw-popover sw-popover--header">
+    <div class="sw-popover-list">
+      <button type="button" class="sw-menu-item is-active"><span class="sw-menu-item__main"><span class="sw-menu-item__label">All projects</span></span></button>
     </div>
   </div>
 </div>
 <pre id="out" style="display:none"></pre>
 <script>
 const wb = document.getElementById("wb");
-const sbContainer = document.getElementById("sb-container");
-const sb = document.getElementById("sb");
-const sbFooter = document.getElementById("sb-footer");
-const swMain = document.getElementById("sw-main");
-const sidebarChrome = document.getElementById("sidebar-chrome");
-const sidebarBrand = document.getElementById("sidebar-brand");
-const sidebarBrandLogo = document.getElementById("sidebar-brand-logo");
-const sidebarBrandName = document.getElementById("sidebar-brand-name");
-const collapseBtn = document.getElementById("collapse-btn");
+const swHeader = document.getElementById("sw-header");
+const headerBrand = document.getElementById("header-brand");
+const headerBrandLogo = document.getElementById("header-brand-logo");
 const projTrigger = document.getElementById("proj-trigger");
 const projTriggerLabel = document.getElementById("proj-trigger-label");
+const headerPopover = document.getElementById("header-popover");
+const updatePrompt = document.getElementById("update-prompt");
+const activityBar = document.getElementById("activity-bar");
+const terminalsBtn = document.getElementById("terminals-btn");
+const activityDivider = document.getElementById("activity-divider");
+const settingsBtn = document.getElementById("settings-btn");
+const sbContainer = document.getElementById("sb-container");
+const sb = document.getElementById("sb");
+const sidebarHead = document.getElementById("sidebar-head");
+const addSessionBtn = document.getElementById("add-session-btn");
+const swMain = document.getElementById("sw-main");
+const collapseBtn = document.getElementById("collapse-btn");
 const card = document.getElementById("session-card");
 const cardProjectName = document.getElementById("card-project-name");
 const cardTime = document.getElementById("card-time");
@@ -473,19 +461,23 @@ const activeCardTitle = document.getElementById("active-card-title");
 const innerSb = document.getElementById("inner-sb");
 const expandAnchor = document.getElementById("expand-anchor");
 const expandBtn = document.getElementById("expand-btn");
-const wsPill = document.getElementById("ws-pill");
-const wsPillValue = document.getElementById("ws-pill-value");
-const wsSelectContent = document.getElementById("ws-select-content");
-const wsSelectItem = document.getElementById("ws-select-item");
-const wsSelectItemText = document.getElementById("ws-select-item-text");
-const wsSelectItemLabel = document.getElementById("ws-select-item-label");
-const wsSelectItemIndicator = document.getElementById("ws-select-item-indicator");
-const wsSegmented = document.getElementById("ws-segmented");
-const wsPillRect = wsPill.getBoundingClientRect();
-const wsSelectContentRect = wsSelectContent.getBoundingClientRect();
-const wsSelectItemTextRect = wsSelectItemText.getBoundingClientRect();
-const wsSelectItemLabelRect = wsSelectItemLabel.getBoundingClientRect();
-const wsSelectItemIndicatorRect = wsSelectItemIndicator.getBoundingClientRect();
+const sessionTopbar = document.getElementById("session-topbar");
+const sessionTopbarTab = document.getElementById("session-topbar-tab");
+
+const swHeaderRect = swHeader.getBoundingClientRect();
+const headerLogoRect = headerBrandLogo.getBoundingClientRect();
+const headerBrandRect = headerBrand.getBoundingClientRect();
+const projTriggerRect = projTrigger.getBoundingClientRect();
+const projTriggerLabelStyle = getComputedStyle(projTriggerLabel);
+const updatePromptRect = updatePrompt.getBoundingClientRect();
+const activityBarRect = activityBar.getBoundingClientRect();
+const terminalsBtnRect = terminalsBtn.getBoundingClientRect();
+const dividerRect = activityDivider.getBoundingClientRect();
+const settingsBtnRect = settingsBtn.getBoundingClientRect();
+const sbRect = sb.getBoundingClientRect();
+const sidebarHeadRect = sidebarHead.getBoundingClientRect();
+const addSessionRect = addSessionBtn.getBoundingClientRect();
+const collapseBtnRect = collapseBtn.getBoundingClientRect();
 
 const cardProjectNameRect = cardProjectName.getBoundingClientRect();
 const cardTimeRect = cardTime.getBoundingClientRect();
@@ -495,10 +487,37 @@ const cardTitleStyle = getComputedStyle(cardTitle);
 const cardBranchStyle = getComputedStyle(cardBranchName);
 
 const expanded = {
-  sidebarWidth: Math.round(sb.getBoundingClientRect().width),
-  collapseBtnLeft: Math.round(collapseBtn.getBoundingClientRect().left),
-  projectTriggerTop: Math.round(projTrigger.getBoundingClientRect().top),
-  projectTriggerLeft: Math.round(projTrigger.getBoundingClientRect().left),
+  headerHeight: Math.round(swHeaderRect.height),
+  headerLogoWidth: Math.round(headerLogoRect.width),
+  headerLogoHeight: Math.round(headerLogoRect.height),
+  headerBrandLeft: Math.round(headerBrandRect.left),
+  headerBrandRight: Math.round(headerBrandRect.right),
+  projectTriggerWidth: Math.round(projTriggerRect.width),
+  projectTriggerHeight: Math.round(projTriggerRect.height),
+  projectTriggerLeft: Math.round(projTriggerRect.left),
+  projectTriggerScrollWidth: projTrigger.scrollWidth,
+  projectTriggerClientWidth: projTrigger.clientWidth,
+  projectTriggerLabelClientWidth: projTriggerLabel.clientWidth,
+  projectTriggerLabelScrollWidth: projTriggerLabel.scrollWidth,
+  projectTriggerLabelTextOverflow: projTriggerLabelStyle.textOverflow,
+  projectTriggerLabelWhiteSpace: projTriggerLabelStyle.whiteSpace,
+  headerPopoverWidth: Math.round(headerPopover.getBoundingClientRect().width),
+  updatePromptLeft: Math.round(updatePromptRect.left),
+  updatePromptRight: Math.round(updatePromptRect.right),
+  activityBarWidth: Math.round(activityBarRect.width),
+  activityBarTop: Math.round(activityBarRect.top),
+  activityBarBottom: Math.round(activityBarRect.bottom),
+  terminalsBtnBottom: Math.round(terminalsBtnRect.bottom),
+  dividerTop: Math.round(dividerRect.top),
+  dividerBottom: Math.round(dividerRect.bottom),
+  settingsBtnTop: Math.round(settingsBtnRect.top),
+  settingsBtnBottom: Math.round(settingsBtnRect.bottom),
+  sidebarWidth: Math.round(sbRect.width),
+  sidebarLeft: Math.round(sbRect.left),
+  sidebarTop: Math.round(sbRect.top),
+  sidebarHeadHeight: Math.round(sidebarHeadRect.height),
+  addSessionBtnRight: Math.round(addSessionRect.right),
+  collapseBtnLeft: Math.round(collapseBtnRect.left),
   cardClientWidth: card.clientWidth,
   cardScrollWidth: card.scrollWidth,
   cardProjectNameClientWidth: cardProjectName.clientWidth,
@@ -520,24 +539,6 @@ const expanded = {
   cardBranchTextOverflow: cardBranchStyle.textOverflow,
   cardBranchWhiteSpace: cardBranchStyle.whiteSpace,
   innerSidebarWidth: Math.round(innerSb.getBoundingClientRect().width),
-  workspacePillWidth: Math.round(wsPillRect.width),
-  workspacePillRight: Math.round(wsPillRect.right),
-  workspacePillClientWidth: wsPill.clientWidth,
-  workspacePillScrollWidth: wsPill.scrollWidth,
-  workspacePillValueClientWidth: wsPillValue.clientWidth,
-  workspacePillValueScrollWidth: wsPillValue.scrollWidth,
-  workspaceSelectContentWidth: Math.round(wsSelectContentRect.width),
-  workspaceSelectItemClientWidth: wsSelectItem.clientWidth,
-  workspaceSelectItemScrollWidth: wsSelectItem.scrollWidth,
-  workspaceSelectItemTextClientWidth: wsSelectItemText.clientWidth,
-  workspaceSelectItemTextScrollWidth: wsSelectItemText.scrollWidth,
-  workspaceSelectItemTextRight: wsSelectItemTextRect.right,
-  workspaceSelectItemLabelClientWidth: wsSelectItemLabel.clientWidth,
-  workspaceSelectItemLabelScrollWidth: wsSelectItemLabel.scrollWidth,
-  workspaceSelectItemLabelRight: wsSelectItemLabelRect.right,
-  workspaceSelectItemLabelTextOverflow: getComputedStyle(wsSelectItemLabel).textOverflow,
-  workspaceSelectItemIndicatorLeft: wsSelectItemIndicatorRect.left,
-  segmentedLeft: Math.round(wsSegmented.getBoundingClientRect().left),
 };
 
 const lightActiveCardStyle = getComputedStyle(activeCard);
@@ -549,14 +550,16 @@ const lightStyles = {
 };
 
 document.documentElement.setAttribute("data-theme", "dark");
+const headerStyle = getComputedStyle(swHeader);
+const activityBarStyle = getComputedStyle(activityBar);
 const sbStyle = getComputedStyle(sb);
-const footerStyle = getComputedStyle(sbFooter);
 const mainStyle = getComputedStyle(swMain);
 const cardStyle = getComputedStyle(card);
 const activeCardStyle = getComputedStyle(activeCard);
 const darkStyles = {
+  headerBackground: headerStyle.backgroundColor,
+  activityBarBackground: activityBarStyle.backgroundColor,
   sidebarBackground: sbStyle.backgroundColor,
-  footerBackground: footerStyle.backgroundColor,
   mainBackground: mainStyle.backgroundColor,
   cardBorderBottomWidth: cardStyle.borderBottomWidth,
   cardBorderBottomStyle: cardStyle.borderBottomStyle,
@@ -577,58 +580,45 @@ expandAnchor.style.display = "flex";
 const collapsed = {
   sidebarWidth: Math.round(sb.getBoundingClientRect().width),
   expandBtnLeft: Math.round(expandBtn.getBoundingClientRect().left),
+  expandBtnTop: Math.round(expandBtn.getBoundingClientRect().top),
   expandBtnRight: Math.round(expandBtn.getBoundingClientRect().right),
-  workspacePillLeft: Math.round(wsPill.getBoundingClientRect().left),
+  mainLeft: Math.round(swMain.getBoundingClientRect().left),
+  sessionTopbarPaddingLeft: getComputedStyle(sessionTopbar).paddingLeft,
+  sessionTabLeft: Math.round(sessionTopbarTab.getBoundingClientRect().left),
 };
 
 wb.classList.add("sw-workbench--window-fullscreen");
 const fullscreenCollapsed = {
+  headerHeight: Math.round(swHeader.getBoundingClientRect().height),
+  headerBrandLeft: Math.round(headerBrand.getBoundingClientRect().left),
   sidebarWidth: Math.round(sb.getBoundingClientRect().width),
   expandBtnLeft: Math.round(expandBtn.getBoundingClientRect().left),
   expandBtnRight: Math.round(expandBtn.getBoundingClientRect().right),
-  workspacePillLeft: Math.round(wsPill.getBoundingClientRect().left),
+  mainLeft: Math.round(swMain.getBoundingClientRect().left),
+  sessionTopbarPaddingLeft: getComputedStyle(sessionTopbar).paddingLeft,
+  sessionTabLeft: Math.round(sessionTopbarTab.getBoundingClientRect().left),
 };
 
 wb.classList.remove("sw-workbench--sidebar-collapsed");
 sbContainer.classList.remove("sw-sidebar-container--collapsed");
 sbContainer.removeAttribute("hidden");
 expandAnchor.style.display = "none";
-sidebarBrand.style.display = "";
-
-const chromeRect = sidebarChrome.getBoundingClientRect();
-const logoRect = sidebarBrandLogo.getBoundingClientRect();
-const brandNameRect = sidebarBrandName.getBoundingClientRect();
-const brandRect = sidebarBrand.getBoundingClientRect();
-const projTriggerLabelRect = projTriggerLabel.getBoundingClientRect();
-const fullscreenCollapseRect = collapseBtn.getBoundingClientRect();
 
 const fullscreenExpandedBase = {
-  chromeHeight: Math.round(chromeRect.height),
-  brandDisplay: getComputedStyle(sidebarBrand).display,
-  logoWidth: Math.round(logoRect.width),
-  logoHeight: Math.round(logoRect.height),
-  logoLeft: Math.round(logoRect.left),
-  logoRight: Math.round(logoRect.right),
-  nameLeft: Math.round(brandNameRect.left),
-  projectTriggerContentLeft: Math.round(projTriggerLabelRect.left),
-  brandRight: Math.round(brandRect.right),
-  collapseBtnLeft: Math.round(fullscreenCollapseRect.left),
+  headerHeight: Math.round(swHeader.getBoundingClientRect().height),
+  headerBrandLeft: Math.round(headerBrand.getBoundingClientRect().left),
+  sidebarWidth: Math.round(sb.getBoundingClientRect().width),
+  sidebarHeadHeight: Math.round(sidebarHead.getBoundingClientRect().height),
+  addSessionBtnRight: Math.round(addSessionBtn.getBoundingClientRect().right),
+  collapseBtnLeft: Math.round(collapseBtn.getBoundingClientRect().left),
 };
 
-sidebarBrandName.textContent = "RedWhisk Enterprise Super Long Brand Name Overflow Check";
 sbContainer.style.setProperty("--sw-sidebar-width", "200px");
-const narrowBrandStyle = getComputedStyle(sidebarBrandName);
-const narrowBrandRect = sidebarBrand.getBoundingClientRect();
 const narrowCollapseRect = collapseBtn.getBoundingClientRect();
 const narrowSidebarRect = sb.getBoundingClientRect();
 
 const fullscreenExpanded = {
   ...fullscreenExpandedBase,
-  narrowBrandNameScrollWidth: sidebarBrandName.scrollWidth,
-  narrowBrandNameClientWidth: sidebarBrandName.clientWidth,
-  narrowBrandNameTextOverflow: narrowBrandStyle.textOverflow,
-  narrowBrandNameWhiteSpace: narrowBrandStyle.whiteSpace,
-  narrowBrandRight: Math.round(narrowBrandRect.right),
   narrowCollapseBtnLeft: Math.round(narrowCollapseRect.left),
   narrowCollapseBtnRight: Math.round(narrowCollapseRect.right),
   narrowSidebarRight: Math.round(narrowSidebarRect.right),
@@ -1278,48 +1268,55 @@ document.getElementById("out").textContent = JSON.stringify({
 
 describe("single-window browser layout geometry", () => {
   it(
-    "keeps 230px outer sidebars, 320px code/changes sidebars, traffic-light safe areas, and card truncation overflow-free",
+    "keeps 40px header, 48px activity rail with inline settings Bolt, 230px sessions sidebar, 320px code/changes sidebars, and card truncation overflow-free",
     () => {
       const measured = measureSingleWindowLayout();
 
-      expect(measured.expanded.sidebarWidth).toBe(230);
-      expect(measured.expanded.innerSidebarWidth).toBe(320);
-      expect(measured.expanded.workspacePillWidth).toBe(230);
-      expect(measured.expanded.workspacePillWidth).toBe(
-        measured.expanded.sidebarWidth,
+      expect(measured.expanded.headerHeight).toBe(40);
+      expect(measured.expanded.headerLogoWidth).toBe(20);
+      expect(measured.expanded.headerLogoHeight).toBe(20);
+      expect(measured.expanded.headerBrandLeft).toBe(92);
+      expect(measured.expanded.projectTriggerWidth).toBe(268);
+      expect(measured.expanded.projectTriggerHeight).toBe(28);
+      expect(measured.expanded.projectTriggerLeft).toBeGreaterThan(
+        measured.expanded.headerBrandRight,
       );
-      expect(measured.expanded.workspacePillScrollWidth).toBeLessThanOrEqual(
-        measured.expanded.workspacePillClientWidth,
+      expect(measured.expanded.projectTriggerScrollWidth).toBeLessThanOrEqual(
+        measured.expanded.projectTriggerClientWidth,
       );
-      expect(measured.expanded.workspacePillValueScrollWidth).toBeGreaterThan(
-        measured.expanded.workspacePillValueClientWidth,
+      expect(measured.expanded.projectTriggerLabelScrollWidth).toBeGreaterThan(
+        measured.expanded.projectTriggerLabelClientWidth,
       );
-      expect(measured.expanded.workspaceSelectContentWidth).toBe(230);
-      expect(
-        measured.expanded.workspaceSelectItemScrollWidth,
-      ).toBeLessThanOrEqual(measured.expanded.workspaceSelectItemClientWidth);
-      expect(
-        measured.expanded.workspaceSelectItemTextScrollWidth,
-      ).toBeLessThanOrEqual(
-        measured.expanded.workspaceSelectItemTextClientWidth,
-      );
-      expect(
-        measured.expanded.workspaceSelectItemLabelScrollWidth,
-      ).toBeGreaterThan(measured.expanded.workspaceSelectItemLabelClientWidth);
-      expect(measured.expanded.workspaceSelectItemLabelTextOverflow).toBe(
+      expect(measured.expanded.projectTriggerLabelTextOverflow).toBe(
         "ellipsis",
       );
-      expect(
-        measured.expanded.workspaceSelectItemTextRight,
-      ).toBeLessThanOrEqual(measured.expanded.workspaceSelectItemIndicatorLeft);
-      expect(
-        measured.expanded.workspaceSelectItemLabelRight,
-      ).toBeLessThanOrEqual(measured.expanded.workspaceSelectItemIndicatorLeft);
-      expect(measured.expanded.segmentedLeft).toBe(
-        measured.expanded.workspacePillRight + 12,
+      expect(measured.expanded.projectTriggerLabelWhiteSpace).toBe("nowrap");
+      expect(measured.expanded.headerPopoverWidth).toBe(284);
+      expect(measured.expanded.updatePromptLeft).toBeGreaterThan(
+        measured.expanded.projectTriggerLeft,
       );
-      expect(measured.expanded.collapseBtnLeft).toBeGreaterThanOrEqual(78);
-      expect(measured.expanded.projectTriggerTop).toBeGreaterThanOrEqual(36);
+      expect(measured.expanded.updatePromptRight).toBeLessThanOrEqual(1188);
+
+      expect(measured.expanded.activityBarWidth).toBe(48);
+      expect(measured.expanded.activityBarTop).toBe(40);
+      expect(measured.expanded.terminalsBtnBottom).toBeLessThan(
+        measured.expanded.dividerTop,
+      );
+      expect(measured.expanded.dividerBottom).toBeLessThan(
+        measured.expanded.settingsBtnTop,
+      );
+      expect(measured.expanded.settingsBtnBottom).toBeLessThan(
+        measured.expanded.activityBarBottom - 200,
+      );
+
+      expect(measured.expanded.sidebarWidth).toBe(230);
+      expect(measured.expanded.sidebarLeft).toBe(48);
+      expect(measured.expanded.sidebarTop).toBe(40);
+      expect(measured.expanded.sidebarHeadHeight).toBe(40);
+      expect(measured.expanded.collapseBtnLeft).toBeGreaterThan(
+        measured.expanded.addSessionBtnRight,
+      );
+      expect(measured.expanded.innerSidebarWidth).toBe(320);
       expect(measured.expanded.cardScrollWidth).toBeLessThanOrEqual(
         measured.expanded.cardClientWidth,
       );
@@ -1352,11 +1349,17 @@ describe("single-window browser layout geometry", () => {
       ).toBeLessThanOrEqual(1);
 
       expect(measured.collapsed.sidebarWidth).toBe(0);
-      expect(measured.collapsed.expandBtnLeft).toBeGreaterThanOrEqual(78);
-      expect(measured.collapsed.workspacePillLeft).toBeGreaterThanOrEqual(
+      expect(
+        measured.collapsed.expandBtnLeft - measured.collapsed.mainLeft,
+      ).toBe(8);
+      expect(measured.collapsed.expandBtnTop).toBeGreaterThanOrEqual(40);
+      expect(measured.collapsed.sessionTopbarPaddingLeft).toBe("42px");
+      expect(measured.collapsed.sessionTabLeft).toBeGreaterThanOrEqual(
         measured.collapsed.expandBtnRight,
       );
-      expect(measured.collapsed.workspacePillLeft).toBeGreaterThanOrEqual(112);
+      expect(
+        measured.collapsed.sessionTabLeft - measured.collapsed.mainLeft,
+      ).toBeGreaterThanOrEqual(42);
 
       expect(measured.lightStyles.activeCardBackground).toBe(
         "rgb(233, 234, 238)",
@@ -1370,10 +1373,13 @@ describe("single-window browser layout geometry", () => {
       expect(measured.lightStyles.activeTitleColor).toBe("rgb(17, 17, 17)");
 
       expect(measured.darkStyles.mainBackground).toBe("rgb(42, 42, 43)");
-      expect(measured.darkStyles.sidebarBackground).toBe(
+      expect(measured.darkStyles.headerBackground).toBe(
         measured.darkStyles.mainBackground,
       );
-      expect(measured.darkStyles.footerBackground).toBe(
+      expect(measured.darkStyles.activityBarBackground).toBe(
+        measured.darkStyles.mainBackground,
+      );
+      expect(measured.darkStyles.sidebarBackground).toBe(
         measured.darkStyles.mainBackground,
       );
       expect(measured.darkStyles.cardBorderBottomWidth).toBe("1px");
@@ -1389,43 +1395,27 @@ describe("single-window browser layout geometry", () => {
       );
       expect(measured.darkStyles.activeTitleColor).toBe("rgb(255, 255, 255)");
 
+      expect(measured.fullscreenCollapsed.headerHeight).toBe(40);
+      expect(measured.fullscreenCollapsed.headerBrandLeft).toBe(12);
       expect(measured.fullscreenCollapsed.sidebarWidth).toBe(0);
-      expect(measured.fullscreenCollapsed.expandBtnLeft).toBe(8);
-      expect(measured.fullscreenCollapsed.workspacePillLeft).toBe(42);
       expect(
-        measured.fullscreenCollapsed.workspacePillLeft,
+        measured.fullscreenCollapsed.expandBtnLeft -
+          measured.fullscreenCollapsed.mainLeft,
+      ).toBe(8);
+      expect(measured.fullscreenCollapsed.sessionTopbarPaddingLeft).toBe(
+        "42px",
+      );
+      expect(
+        measured.fullscreenCollapsed.sessionTabLeft,
       ).toBeGreaterThanOrEqual(measured.fullscreenCollapsed.expandBtnRight);
 
-      expect(measured.fullscreenExpanded.chromeHeight).toBe(36);
-      expect(measured.fullscreenExpanded.brandDisplay).toBe("flex");
-      expect(measured.fullscreenExpanded.logoWidth).toBe(18);
-      expect(measured.fullscreenExpanded.logoHeight).toBe(18);
-      expect(measured.fullscreenExpanded.logoLeft).toBe(12);
-      expect(
-        measured.fullscreenExpanded.nameLeft -
-          measured.fullscreenExpanded.logoRight,
-      ).toBe(7);
-      expect(
-        Math.abs(
-          measured.fullscreenExpanded.logoLeft -
-            measured.fullscreenExpanded.projectTriggerContentLeft,
-        ),
-      ).toBeLessThanOrEqual(1);
-      expect(measured.fullscreenExpanded.brandRight + 8).toBeLessThanOrEqual(
-        measured.fullscreenExpanded.collapseBtnLeft,
+      expect(measured.fullscreenExpanded.headerHeight).toBe(40);
+      expect(measured.fullscreenExpanded.headerBrandLeft).toBe(12);
+      expect(measured.fullscreenExpanded.sidebarWidth).toBe(230);
+      expect(measured.fullscreenExpanded.sidebarHeadHeight).toBe(40);
+      expect(measured.fullscreenExpanded.collapseBtnLeft).toBeGreaterThan(
+        measured.fullscreenExpanded.addSessionBtnRight,
       );
-      expect(
-        measured.fullscreenExpanded.narrowBrandNameScrollWidth,
-      ).toBeGreaterThan(measured.fullscreenExpanded.narrowBrandNameClientWidth);
-      expect(measured.fullscreenExpanded.narrowBrandNameTextOverflow).toBe(
-        "ellipsis",
-      );
-      expect(measured.fullscreenExpanded.narrowBrandNameWhiteSpace).toBe(
-        "nowrap",
-      );
-      expect(
-        measured.fullscreenExpanded.narrowBrandRight + 8,
-      ).toBeLessThanOrEqual(measured.fullscreenExpanded.narrowCollapseBtnLeft);
       expect(
         measured.fullscreenExpanded.narrowCollapseBtnRight,
       ).toBeLessThanOrEqual(measured.fullscreenExpanded.narrowSidebarRight - 8);

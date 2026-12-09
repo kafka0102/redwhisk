@@ -86,10 +86,6 @@
     overflow-x: auto;
   }
 
-  .settings-menu__drag-strip {
-    display: none;
-  }
-
   .settings-splitter {
     display: none;
   }

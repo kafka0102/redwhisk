@@ -516,7 +516,7 @@ describe("SingleWindowQuickJumpDialog", () => {
       within(alphaRow).getByRole("button", { name: /代码/ }),
     ).toBeInTheDocument();
     expect(
-      within(alphaRow).getByRole("button", { name: /分支/ }),
+      within(alphaRow).getByRole("button", { name: /变更/ }),
     ).toBeInTheDocument();
     expect(
       within(alphaRow).getByRole("button", { name: /终端/ }),
@@ -539,7 +539,7 @@ describe("SingleWindowQuickJumpDialog", () => {
       screen.getByRole("button", { name: "Alpha · Code" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Alpha · Branches" }),
+      screen.getByRole("button", { name: "Alpha · Changes" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Alpha · Terminals" }),
@@ -551,7 +551,7 @@ describe("SingleWindowQuickJumpDialog", () => {
     renderQuickJumpDialog({ onSelectProjectTab });
 
     fireEvent.click(screen.getByRole("button", { name: "Alpha · 代码" }));
-    fireEvent.click(screen.getByRole("button", { name: "Beta · 分支" }));
+    fireEvent.click(screen.getByRole("button", { name: "Beta · 变更" }));
     fireEvent.click(screen.getByRole("button", { name: "Beta · 终端" }));
 
     expect(onSelectProjectTab).toHaveBeenNthCalledWith(1, 1, "code");
@@ -620,9 +620,7 @@ describe("SingleWindowWorkbenchApp quick jump integration", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("测试会话")).toBeInTheDocument();
-    });
+    await screen.findByRole("region", { name: "全局 Issues 看板" });
 
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     expect(await screen.findByText("快速跳转")).toBeInTheDocument();
@@ -633,7 +631,7 @@ describe("SingleWindowWorkbenchApp quick jump integration", () => {
       expect(screen.queryByText("快速跳转")).not.toBeInTheDocument();
     });
 
-    // Jump to project 1 code tab
+    // Jump to project 1 code tab (keeps All scope in topbar)
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     await user.click(
       await screen.findByRole("button", { name: "redwhisk · 代码" }),
@@ -644,13 +642,16 @@ describe("SingleWindowWorkbenchApp quick jump integration", () => {
         "Code:1",
       );
     });
+    expect(
+      screen.getByRole("button", { name: /^所有项目$/ }),
+    ).toBeInTheDocument();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
     expect(listProjectTerminalsMock).not.toHaveBeenCalled();
 
-    // Jump to project 2 branches (changes) tab
+    // Jump to project 2 changes tab
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     await user.click(
-      await screen.findByRole("button", { name: "acme-api · 分支" }),
+      await screen.findByRole("button", { name: "acme-api · 变更" }),
     );
     await waitFor(() => {
       expect(screen.queryByText("快速跳转")).not.toBeInTheDocument();
@@ -660,15 +661,27 @@ describe("SingleWindowWorkbenchApp quick jump integration", () => {
     });
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
     expect(listProjectTerminalsMock).not.toHaveBeenCalled();
+
+    // From single-project scope (redwhisk), jumping to another project (acme-api) switches topbar scope too
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    await user.click(
+      await screen.findByRole("button", { name: "acme-api · 变更" }),
+    );
+    expect(
+      await screen.findByTestId("mock-changes-activity"),
+    ).toHaveTextContent("Changes:2");
+    expect(
+      screen.getByRole("button", { name: /^acme-api \(切换项目范围\)$/ }),
+    ).toBeInTheDocument();
   });
 
   it("loads terminals only for the jumped project on cold start when clicking terminals", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("测试会话")).toBeInTheDocument();
-    });
+    await screen.findByRole("region", { name: "全局 Issues 看板" });
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
     expect(listProjectTerminalsMock).not.toHaveBeenCalled();
 

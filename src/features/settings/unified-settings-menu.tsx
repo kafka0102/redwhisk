@@ -111,13 +111,6 @@ export function UnifiedSettingsMenu({
 
   return (
     <nav className="settings-menu" aria-label={messages.settings.menuLabel}>
-      {runningWindowMode === "single" ? (
-        <div
-          className="settings-menu__drag-strip"
-          data-tauri-drag-region="deep"
-          aria-hidden="true"
-        />
-      ) : null}
       <div className="settings-menu__group-label">
         {t("settings.unified.groupGlobal")}
       </div>

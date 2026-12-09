@@ -12,27 +12,7 @@ import {
   listAgentSessions,
   type AgentSessionListItem,
 } from "../../features/agents/agent-session-commands";
-import {
-  AGENT_SESSION_LIST_CHANGED_EVENT,
-  type AgentSessionListChangedEvent,
-} from "../../features/agents/agent-session-events";
-import {
-  clearAllTerminalsForSession,
-  clearShellTerminalsForSession,
-} from "../../features/agents/session-workspace/session-terminal-panels-store";
-import { createSessionListRefreshScheduler } from "../../features/agents/session-list-refresh-scheduler";
-import {
-  OPEN_AGENT_SESSION_EVENT,
-  type OpenAgentSessionEventPayload,
-} from "../../features/agents/session-notifications/session-monitor-commands";
-import {
-  getSingleWindowSessionStatusTab,
-  type SingleWindowSessionStatusTab,
-} from "../../features/agents/single-window/single-window-session-grouping";
-import {
-  initializeLocalData,
-  listProjects,
-} from "../../features/project/project-commands";
+import type { SingleWindowSessionStatusTab } from "../../features/agents/single-window/single-window-session-grouping";
 import type { UnifiedSettingsSection } from "../../features/settings/unified-settings-types";
 import {
   getDefaultProjectTerminalsActivityState,
@@ -40,32 +20,27 @@ import {
 } from "../../features/terminals/project-terminals-activity-state";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import { useI18n } from "../../shared/i18n/i18n";
-import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import type {
-  SingleWindowAnchoredProjectState,
   SingleWindowDraftSession,
   SingleWindowPrimaryView,
   SingleWindowProjectScope,
-  SingleWindowWorkspaceTab,
+  SingleWindowQuickJumpTarget,
 } from "./single-window-types";
 import { useSingleWindowIssueNavigation } from "./use-single-window-issue-navigation";
+import { useSingleWindowProjectMru } from "./use-single-window-project-mru";
 import { useSingleWindowProjectSync } from "./use-single-window-project-sync";
-
-const SESSION_LIST_REFRESH_DEBOUNCE_MS = 120;
+import { useSingleWindowSessionLifecycle } from "./use-single-window-session-lifecycle";
 
 export function useSingleWindowWorkbench() {
   const { t } = useI18n();
   const [allSessions, setAllSessions] = useState<AgentSessionListItem[]>([]);
   const [projectScope, setProjectScope] =
     useState<SingleWindowProjectScope>("all");
-  const [anchoredProjectState, setAnchoredProjectState] =
-    useState<SingleWindowAnchoredProjectState>({
-      projectId: null,
-      isLocked: false,
-    });
-  const anchoredProjectId = anchoredProjectState.projectId;
+  const [workspaceProjectId, setWorkspaceProjectId] = useState<number | null>(
+    null,
+  );
   const [activeView, setActiveView] =
-    useState<SingleWindowPrimaryView>("sessions");
+    useState<SingleWindowPrimaryView>("issues");
   const [statusTab, setStatusTab] =
     useState<SingleWindowSessionStatusTab>("running");
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(
@@ -75,18 +50,23 @@ export function useSingleWindowWorkbench() {
     useState<SingleWindowDraftSession | null>(null);
   const [activeSettingsSection, setActiveSettingsSection] =
     useState<UnifiedSettingsSection>("general");
-  const [workspaceTab, setWorkspaceTab] =
-    useState<SingleWindowWorkspaceTab>("code");
   const [
     projectTerminalsStateByProjectId,
     setProjectTerminalsStateByProjectId,
   ] = useState<Record<number, ProjectTerminalsActivityState>>({});
   const [noticeError, setNoticeError] = useState<string | null>(null);
+  const effectiveWorkspaceProjectId =
+    projectScope !== "all" ? projectScope : workspaceProjectId;
+  const {
+    mruProjectIds,
+    openedTerminalProjectIds,
+    touchProjectMru,
+    markTerminalProjectOpened,
+    syncTerminalProjectActiveState,
+    removeProjectFromMruAndTerminals,
+  } = useSingleWindowProjectMru();
 
   const allSessionsRef = useRef(allSessions);
-  const prevSessionsByIdRef = useRef<Map<number, AgentSessionListItem>>(
-    new Map(),
-  );
   const projectScopeRef = useRef(projectScope);
   const tRef = useRef(t);
 
@@ -96,40 +76,11 @@ export function useSingleWindowWorkbench() {
     tRef.current = t;
   }, [allSessions, projectScope, t]);
 
-  useEffect(() => {
-    const prevById = prevSessionsByIdRef.current;
-    const nextById = new Map<number, AgentSessionListItem>();
-    for (const session of allSessions) {
-      nextById.set(session.sessionId, session);
-      const prev = prevById.get(session.sessionId);
-      const wasClosedOrCompleted = prev
-        ? prev.status === "closed" || prev.issueStatus === "completed"
-        : false;
-      const isClosedOrCompleted =
-        session.status === "closed" || session.issueStatus === "completed";
-      if (prev && !wasClosedOrCompleted && isClosedOrCompleted) {
-        clearShellTerminalsForSession(session.sessionId);
-      }
-    }
-    for (const prevSessionId of prevById.keys()) {
-      if (!nextById.has(prevSessionId)) {
-        clearAllTerminalsForSession(prevSessionId);
-      }
-    }
-    prevSessionsByIdRef.current = nextById;
-  }, [allSessions]);
-
   const refreshSessions = useCallback(async () => {
     const response = await listAgentSessions(null);
     setAllSessions(response.sessions);
     allSessionsRef.current = response.sessions;
     return response.sessions;
-  }, []);
-
-  const followSessionProject = useCallback((projectId: number) => {
-    setAnchoredProjectState((current) =>
-      current.isLocked ? current : { projectId, isLocked: false },
-    );
   }, []);
 
   const {
@@ -147,178 +98,80 @@ export function useSingleWindowWorkbench() {
     allSessionsRef,
     refreshSessions,
     setProjectScope,
-    setAnchoredProjectState,
+    setWorkspaceProjectId,
+    onProjectCreated: touchProjectMru,
+    onProjectRemovedCleanup: removeProjectFromMruAndTerminals,
     setSelectedSessionId,
     setDraftSession,
   });
 
-  useEffect(() => {
-    let isMounted = true;
-    const refreshScheduler = createSessionListRefreshScheduler({
-      debounceMs: SESSION_LIST_REFRESH_DEBOUNCE_MS,
-      onRefresh: async () => {
-        try {
-          const response = await listAgentSessions(null);
-          if (isMounted) {
-            setAllSessions(response.sessions);
-            allSessionsRef.current = response.sessions;
-          }
-        } catch (error: unknown) {
-          if (isMounted) {
-            setNoticeError(getCommandErrorMessage(error, tRef.current));
-          }
-        }
-      },
-    });
-
-    async function initialize() {
-      try {
-        await initializeLocalData();
-      } catch (error: unknown) {
-        if (isMounted) {
-          setNoticeError(getCommandErrorMessage(error, tRef.current));
-        }
-        return;
-      }
-
-      const [projectsResult, sessionsResult] = await Promise.allSettled([
-        listProjects(),
-        listAgentSessions(null),
-      ]);
-
-      if (!isMounted) {
-        return;
-      }
-
-      if (projectsResult.status === "fulfilled") {
-        applyProjectList(projectsResult.value.projects);
-      } else {
-        setNoticeError(
-          getCommandErrorMessage(projectsResult.reason, tRef.current),
-        );
-      }
-
-      if (sessionsResult.status === "fulfilled") {
-        setAllSessions(sessionsResult.value.sessions);
-        allSessionsRef.current = sessionsResult.value.sessions;
-      } else {
-        setNoticeError(
-          getCommandErrorMessage(sessionsResult.reason, tRef.current),
-        );
-      }
-    }
-
-    void initialize();
-
-    const unsubscribe = subscribeTauriEvent<AgentSessionListChangedEvent>(
-      AGENT_SESSION_LIST_CHANGED_EVENT,
-      (event) => {
-        if (event.reason === "session_started") {
-          refreshScheduler.runImmediate();
-          return;
-        }
-        refreshScheduler.schedule();
-      },
-    );
-
-    return () => {
-      isMounted = false;
-      refreshScheduler.dispose();
-      unsubscribe();
-    };
-  }, [applyProjectList]);
-
-  const openSessionById = useCallback(
-    async (sessionId: number) => {
-      setNoticeError(null);
-
-      let target =
-        allSessionsRef.current.find(
-          (session) => session.sessionId === sessionId,
-        ) ?? null;
-
-      if (!target) {
-        try {
-          const refreshed = await refreshSessions();
-          target =
-            refreshed.find((session) => session.sessionId === sessionId) ??
-            null;
-        } catch (error: unknown) {
-          const message = getCommandErrorMessage(error, t);
-          setNoticeError(message);
-          toast.error(message);
-          return;
-        }
-      }
-
-      if (!target) {
-        const notFoundMessage = t("singleWindow.openSessionNotFound", {
-          sessionId,
-        });
-        setNoticeError(notFoundMessage);
-        toast.error(notFoundMessage);
-        return;
-      }
-
-      const targetTab = getSingleWindowSessionStatusTab(target) ?? "running";
-      setActiveView("sessions");
-      setDraftSession(null);
-      setStatusTab(targetTab);
-      if (
-        projectScopeRef.current !== "all" &&
-        projectScopeRef.current !== target.projectId
-      ) {
-        setProjectScope("all");
-      }
-      setSelectedSessionId(target.sessionId);
-      followSessionProject(target.projectId);
-    },
-    [followSessionProject, refreshSessions, t],
-  );
-
-  useEffect(() => {
-    const unsubscribe = subscribeTauriEvent<OpenAgentSessionEventPayload>(
-      OPEN_AGENT_SESSION_EVENT,
-      (payload) => {
-        void openSessionById(payload.sessionId);
-      },
-    );
-    return () => {
-      unsubscribe();
-    };
-  }, [openSessionById]);
+  const { openSessionById } = useSingleWindowSessionLifecycle({
+    allSessions,
+    setAllSessions,
+    allSessionsRef,
+    projectScopeRef,
+    tRef,
+    refreshSessions,
+    applyProjectList,
+    setProjectScope,
+    setActiveView,
+    setDraftSession,
+    setStatusTab,
+    setSelectedSessionId,
+    setNoticeError,
+    onTouchProjectMru: touchProjectMru,
+  });
 
   const issueNavigation = useSingleWindowIssueNavigation({
     projectScopeRef,
-    anchoredProjectId,
+    workspaceProjectId,
     setProjectScope,
-    onFollowSessionProject: followSessionProject,
+    onTouchProjectMru: touchProjectMru,
     setActiveView,
   });
 
   const handleSelectProjectScope = useCallback(
     (scope: SingleWindowProjectScope) => {
+      projectScopeRef.current = scope;
       setProjectScope(scope);
       if (scope !== "all") {
-        setAnchoredProjectState({ projectId: scope, isLocked: true });
+        setWorkspaceProjectId(scope);
+        touchProjectMru(scope);
       }
       issueNavigation.clearIssueNavigationState();
     },
-    [issueNavigation],
+    [issueNavigation, touchProjectMru],
   );
 
-  const handleAnchorProject = useCallback((projectId: number) => {
-    setAnchoredProjectState({ projectId, isLocked: true });
+  const handleSelectWorkspaceProject = useCallback(
+    (projectId: number) => {
+      setWorkspaceProjectId(projectId);
+      touchProjectMru(projectId);
+    },
+    [touchProjectMru],
+  );
+
+  const handleBackToWorkspaceProjectList = useCallback(() => {
+    setWorkspaceProjectId(null);
   }, []);
+
+  const handleSelectTerminalProject = useCallback(
+    (projectId: number) => {
+      setWorkspaceProjectId(projectId);
+      touchProjectMru(projectId);
+      markTerminalProjectOpened(projectId);
+    },
+    [markTerminalProjectOpened, touchProjectMru],
+  );
 
   const handleStartDraft = useCallback(
     (projectId: number) => {
       setDraftSession({ projectId });
       setActiveView("sessions");
-      followSessionProject(projectId);
+      touchProjectMru(projectId);
       setNoticeError(null);
     },
-    [followSessionProject],
+    [touchProjectMru],
   );
 
   const handleSelectSession = useCallback(
@@ -326,10 +179,10 @@ export function useSingleWindowWorkbench() {
       setDraftSession(null);
       setSelectedSessionId(session.sessionId);
       setActiveView("sessions");
-      followSessionProject(session.projectId);
+      touchProjectMru(session.projectId);
       setNoticeError(null);
     },
-    [followSessionProject],
+    [touchProjectMru],
   );
 
   const handleDraftSessionCreated = useCallback(
@@ -337,10 +190,13 @@ export function useSingleWindowWorkbench() {
       setDraftSession(null);
       setStatusTab("running");
       setActiveView("sessions");
-      followSessionProject(projectId);
-      setProjectScope((current) =>
-        current !== "all" && current !== projectId ? "all" : current,
-      );
+      touchProjectMru(projectId);
+      setProjectScope((current) => {
+        const next =
+          current !== "all" && current !== projectId ? "all" : current;
+        projectScopeRef.current = next;
+        return next;
+      });
       setSelectedSessionId(sessionId);
       try {
         await refreshSessions();
@@ -348,7 +204,7 @@ export function useSingleWindowWorkbench() {
         setNoticeError(getCommandErrorMessage(error, t));
       }
     },
-    [followSessionProject, refreshSessions, t],
+    [refreshSessions, t, touchProjectMru],
   );
 
   const handleDraftSubmitError = useCallback((message: string) => {
@@ -363,17 +219,38 @@ export function useSingleWindowWorkbench() {
         return;
       }
       setActiveView(view);
-      if (view === "workspace") {
-        setAnchoredProjectState((current) =>
-          current.projectId === null
-            ? current
-            : { projectId: current.projectId, isLocked: true },
-        );
+      if (view === "terminals" && effectiveWorkspaceProjectId !== null) {
+        markTerminalProjectOpened(effectiveWorkspaceProjectId);
       } else if (view === "settings") {
         setActiveSettingsSection("general");
       }
     },
-    [activeView, issueNavigation],
+    [
+      activeView,
+      effectiveWorkspaceProjectId,
+      issueNavigation,
+      markTerminalProjectOpened,
+    ],
+  );
+
+  const jumpToProjectView = useCallback(
+    (projectId: number, target: SingleWindowQuickJumpTarget) => {
+      if (
+        projectScopeRef.current !== "all" &&
+        projectScopeRef.current !== projectId
+      ) {
+        projectScopeRef.current = projectId;
+        setProjectScope(projectId);
+        issueNavigation.clearIssueNavigationState();
+      }
+      setWorkspaceProjectId(projectId);
+      touchProjectMru(projectId);
+      if (target === "terminals") {
+        markTerminalProjectOpened(projectId);
+      }
+      setActiveView(target);
+    },
+    [issueNavigation, markTerminalProjectOpened, touchProjectMru],
   );
 
   const openSettingsSection = useCallback((section: UnifiedSettingsSection) => {
@@ -400,9 +277,11 @@ export function useSingleWindowWorkbench() {
     [],
   );
 
-  const anchoredProject = useMemo(
-    () => projects.find((project) => project.id === anchoredProjectId) ?? null,
-    [projects, anchoredProjectId],
+  const effectiveWorkspaceProject = useMemo(
+    () =>
+      projects.find((project) => project.id === effectiveWorkspaceProjectId) ??
+      null,
+    [effectiveWorkspaceProjectId, projects],
   );
 
   const selectedSession = useMemo(
@@ -426,7 +305,11 @@ export function useSingleWindowWorkbench() {
     allSessions,
     setAllSessions,
     projectScope,
-    anchoredProject,
+    workspaceProjectId,
+    effectiveWorkspaceProject,
+    mruProjectIds,
+    openedTerminalProjectIds,
+    syncTerminalProjectActiveState,
     activeView,
     statusTab,
     setStatusTab,
@@ -436,8 +319,6 @@ export function useSingleWindowWorkbench() {
     draftProject,
     activeSettingsSection,
     setActiveSettingsSection,
-    workspaceTab,
-    setWorkspaceTab,
     ...issueNavigation,
     projectTerminalsStateByProjectId,
     createProjectDraft,
@@ -448,12 +329,15 @@ export function useSingleWindowWorkbench() {
     refreshSessions,
     openSessionById,
     handleSelectProjectScope,
-    handleAnchorProject,
+    handleSelectWorkspaceProject,
+    handleBackToWorkspaceProjectList,
+    handleSelectTerminalProject,
     handleStartDraft,
     handleSelectSession,
     handleDraftSessionCreated,
     handleDraftSubmitError,
     handleSelectPrimaryView,
+    jumpToProjectView,
     openSettingsSection,
     handleProjectUpdated,
     handleProjectRemoved,

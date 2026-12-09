@@ -59,7 +59,6 @@ import {
 } from "./single-window-test-fixtures";
 import { SingleWindowGlobalIssuesBoard } from "./single-window-global-issues-board";
 import { SingleWindowIssuesView } from "./single-window-issues-view";
-import { SingleWindowTransitionalViews } from "./single-window-transitional-views";
 import { toSingleWindowProjectSummary } from "./single-window-types";
 import { SingleWindowWorkbenchApp } from "./single-window-workbench-app";
 
@@ -344,14 +343,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
   });
 
   it("All 态冷启动切换 Issues 视图时应渲染全局聚合看板并显示项目 badge", async () => {
-    const user = userEvent.setup();
     renderWorkbench();
-
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "Issues" }));
 
     await waitFor(() => {
       expect(listIssues).toHaveBeenCalledWith({
@@ -363,32 +355,27 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const board = await screen.findByRole("region", {
       name: "全局 Issues 看板",
     });
-    expect(within(board).getByText("Alpha 待办任务")).toBeInTheDocument();
+    expect(
+      await within(board).findByText("Alpha 待办任务"),
+    ).toBeInTheDocument();
     expect(within(board).getByText("Alpha")).toBeInTheDocument();
     expect(within(board).getByText("Beta 运行中任务")).toBeInTheDocument();
     expect(within(board).getByText("Beta")).toBeInTheDocument();
   });
 
   it("AC-7: 全局看板卡片在真实集成中将项目徽标留在第一行且来源图标与 #11/#22 在标题左侧", async () => {
-    const user = userEvent.setup();
     renderWorkbench();
-
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "Issues" }));
 
     const board = await screen.findByRole("region", {
       name: "全局 Issues 看板",
     });
 
-    const alphaCard = within(board)
-      .getByRole("button", { name: "Alpha 待办任务" })
-      .closest(".issue-card__shell");
-    const betaCard = within(board)
-      .getByRole("button", { name: "Beta 运行中任务" })
-      .closest(".issue-card__shell");
+    const alphaCard = (
+      await within(board).findByRole("button", { name: "Alpha 待办任务" })
+    ).closest(".issue-card__shell");
+    const betaCard = (
+      await within(board).findByRole("button", { name: "Beta 运行中任务" })
+    ).closest(".issue-card__shell");
     expect(alphaCard).not.toBeNull();
     expect(betaCard).not.toBeNull();
 
@@ -445,13 +432,10 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
+    await screen.findByRole("region", { name: "全局 Issues 看板" });
 
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "Alpha" }));
-    await user.click(screen.getByRole("button", { name: "Issues" }));
 
     await waitFor(() => {
       expect(listIssues).toHaveBeenCalledWith(
@@ -506,13 +490,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       };
     });
 
-    const user = userEvent.setup();
     renderWorkbench();
-
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole("button", { name: "Issues" }));
 
     await waitFor(() => {
       expect(screen.getByText("分页任务 1")).toBeInTheDocument();
@@ -549,11 +527,6 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "Issues" }));
     await user.click(
       await screen.findByRole("button", { name: "Alpha 待办任务" }),
     );
@@ -612,11 +585,6 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     renderWorkbench();
 
     await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "Issues" }));
-    await waitFor(() => {
       expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
     });
 
@@ -639,11 +607,6 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "Issues" }));
     await waitFor(() => {
       expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
     });
@@ -684,13 +647,12 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
+    await screen.findByRole("region", { name: "全局 Issues 看板" });
 
-    // 先过滤到 Alpha (projectId=1)
+    // 先过滤到 Alpha (projectId=1)，并进入会话视图激活 SessionsPane
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "Alpha" }));
+    await user.click(screen.getByRole("button", { name: "会话" }));
 
     // 在 SessionsPane 触发打开 Beta (projectId=2) 的 Issue 201
     await user.click(
@@ -709,14 +671,9 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
   });
 
   it("收到 agent-session-list-changed 与 issue-sync-changed 事件时防抖重载全局看板，卸载后清理订阅", async () => {
-    const user = userEvent.setup();
     const { unmount } = renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "Issues" }));
+    await screen.findByRole("region", { name: "全局 Issues 看板" });
     await waitFor(() => {
       expect(listIssues).toHaveBeenCalledTimes(1);
     });
@@ -771,12 +728,6 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     });
 
     const { container, unmount } = renderWorkbench();
-
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "Issues" }));
 
     await waitFor(() => {
       expect(screen.getByText("Beta 拖拽验证任务")).toBeInTheDocument();
@@ -878,11 +829,6 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       renderWorkbench();
 
       await waitFor(() => {
-        expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-      });
-
-      await user.click(screen.getByRole("button", { name: "Issues" }));
-      await waitFor(() => {
         expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
       });
 
@@ -932,12 +878,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
     const nav = screen.getByRole("navigation", { name: "主导航" });
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
     await waitFor(() => {
       expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
     });
@@ -958,7 +899,8 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
 
     // 切离到 Session，再点回侧栏 Issues
-    await user.click(screen.getByText("Beta 会话"));
+    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(await screen.findByText("Beta 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
@@ -966,8 +908,13 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
     expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
 
-    // 切离到 工作区，再点回侧栏 Issues
-    await user.click(within(nav).getByRole("button", { name: "工作区" }));
+    // 切离到 代码（引导页选中项目后挂载 CodeActivity），再点回侧栏 Issues
+    await user.click(within(nav).getByRole("button", { name: "代码" }));
+    await user.click(
+      within(
+        await screen.findByRole("region", { name: "选择项目以查看代码" }),
+      ).getByRole("button", { name: /Alpha/ }),
+    );
     expect(await screen.findByTestId("mock-code-activity")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
@@ -1008,12 +955,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
     const nav = screen.getByRole("navigation", { name: "主导航" });
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
     await user.click(
       await screen.findByRole("button", { name: "Alpha 待办任务" }),
     );
@@ -1028,7 +970,8 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await setRichTextEditorValue("Alpha 已编辑描述");
 
     // 切到 Session 再回 Issues
-    await user.click(screen.getByText("Beta 会话"));
+    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(await screen.findByText("Beta 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
@@ -1056,12 +999,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
     const nav = screen.getByRole("navigation", { name: "主导航" });
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
     await user.click(
       await screen.findByRole("button", { name: "Beta 运行中任务" }),
     );
@@ -1072,7 +1010,8 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     ).toBeInTheDocument();
 
     // 1. 停留只读详情切到 Session 再回 Issues -> 保留只读详情
-    await user.click(screen.getByText("Beta 会话"));
+    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(await screen.findByText("Beta 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
@@ -1096,7 +1035,8 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.type(titleInput, "Beta 只读转编辑标题");
     await setRichTextEditorValue("Beta 只读转编辑描述");
 
-    await user.click(screen.getByText("Beta 会话"));
+    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(await screen.findByText("Beta 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
@@ -1124,12 +1064,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
     const nav = screen.getByRole("navigation", { name: "主导航" });
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
     await waitFor(() => {
       expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
     });
@@ -1173,12 +1108,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
     const nav = screen.getByRole("navigation", { name: "主导航" });
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
     await waitFor(() => {
       expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
     });
@@ -1231,12 +1161,6 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
-    const nav = screen.getByRole("navigation", { name: "主导航" });
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
     await waitFor(() => {
       expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
     });
@@ -1334,20 +1258,17 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
+    await screen.findByRole("region", { name: "全局 Issues 看板" });
 
     // 切换单项目 Alpha (projectId=1)
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "Alpha" }));
     const nav = screen.getByRole("navigation", { name: "主导航" });
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
     expect(
       await screen.findByRole("region", { name: "Issues 看板" }),
     ).toBeInTheDocument();
 
-    // 1. 单项目新建填写内容 -> 切到 Session / 工作区 / 设置再回 Issues 保留草稿
+    // 1. 单项目新建填写内容 -> 切到 Session / 代码 / 设置再回 Issues 保留草稿
     await user.click(await screen.findByRole("button", { name: "新建 Issue" }));
     const createTitle = (await screen.findByLabelText(
       "标题",
@@ -1355,13 +1276,14 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.type(createTitle, "单项目新建标题");
     await setRichTextEditorValue("单项目新建描述");
 
-    await user.click(screen.getByText("Alpha 会话"));
+    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(await screen.findByText("Alpha 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
     expect(await screen.findByLabelText("标题")).toHaveValue("单项目新建标题");
     expect(screen.getByLabelText("描述")).toHaveTextContent("单项目新建描述");
 
-    await user.click(within(nav).getByRole("button", { name: "工作区" }));
+    await user.click(within(nav).getByRole("button", { name: "代码" }));
     expect(await screen.findByTestId("mock-code-activity")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
     expect(await screen.findByLabelText("标题")).toHaveValue("单项目新建标题");
@@ -1435,24 +1357,21 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("独立渲染 SingleWindowTransitionalViews 与 SingleWindowIssuesView 省略 issuesReturnSignal 默认为 0 且不误触发返回", async () => {
+  it("独立渲染 SingleWindowIssuesView 在省略 issuesReturnSignal 时默认为 0 且不误触发返回", async () => {
     const projects = [
       toSingleWindowProjectSummary(makeSingleWindowProjectItem(1, "Alpha")),
       toSingleWindowProjectSummary(makeSingleWindowProjectItem(2, "Beta")),
     ];
 
-    // 1. 独立渲染 SingleWindowTransitionalViews 省略 issuesReturnSignal
-    const onExitTransitional = vi.fn();
-    const transitionalProps = {
-      activeView: "issues" as const,
+    // 1. 独立渲染 SingleWindowIssuesView All 下钻分支省略 issuesReturnSignal，然后推进为 1 触发退出
+    const onExitAllBaseline = vi.fn();
+    const baseAllViewProps = {
       projects,
       projectScope: "all" as const,
-      anchoredProject: projects[0],
       issuesDrill: { projectId: 1 },
       requestedIssue: { issueId: 101, source: "issues" as const },
       issueCreateRequest: null,
       prsOpenDetail: null,
-      workspaceTab: "code" as const,
       onAnchorProject: vi.fn(),
       onRequestAddProject: vi.fn(),
       onOpenAgentSession: vi.fn(),
@@ -1460,33 +1379,29 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       onPrOpenDetailConsumed: vi.fn(),
       onOpenIssueInProject: vi.fn(),
       onCreateIssueInProject: vi.fn(),
-      onExitIssuesDrill: onExitTransitional,
+      onExitIssuesDrill: onExitAllBaseline,
       onOpenProjectSettingsLabels: vi.fn(),
       onOpenProjectSettings: vi.fn(),
-      onWorkspaceTabChange: vi.fn(),
     };
 
-    const transitionalRender = render(
+    const allBaselineRender = render(
       <I18nProvider initialLocale="zh">
-        <SingleWindowTransitionalViews {...transitionalProps} />
+        <SingleWindowIssuesView {...baseAllViewProps} />
       </I18nProvider>,
     );
     expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
-    expect(onExitTransitional).not.toHaveBeenCalled();
+    expect(onExitAllBaseline).not.toHaveBeenCalled();
 
     // 从省略态推进到 1，证明默认值为 0（若默认值被改为 1 则 1 -> 1 不会触发退出）
-    transitionalRender.rerender(
+    allBaselineRender.rerender(
       <I18nProvider initialLocale="zh">
-        <SingleWindowTransitionalViews
-          {...transitionalProps}
-          issuesReturnSignal={1}
-        />
+        <SingleWindowIssuesView {...baseAllViewProps} issuesReturnSignal={1} />
       </I18nProvider>,
     );
     await waitFor(() => {
-      expect(onExitTransitional).toHaveBeenCalledTimes(1);
+      expect(onExitAllBaseline).toHaveBeenCalledTimes(1);
     });
-    transitionalRender.unmount();
+    allBaselineRender.unmount();
 
     // 2. 独立渲染 SingleWindowIssuesView 单项目分支省略 issuesReturnSignal（不传 onReturnSignalExit）
     resetIssuePageStateCacheForTests();
@@ -1559,17 +1474,12 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
-    const nav = screen.getByRole("navigation", { name: "主导航" });
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
-
     const board = await screen.findByRole("region", {
       name: "全局 Issues 看板",
     });
-    expect(within(board).getByText("Alpha 待办任务")).toBeInTheDocument();
+    expect(
+      await within(board).findByText("Alpha 待办任务"),
+    ).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /^Issues/ })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -1625,12 +1535,6 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
-
-    const nav = screen.getByRole("navigation", { name: "主导航" });
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
     await user.click(
       await screen.findByRole("button", { name: "Alpha 待办任务" }),
     );
@@ -1679,14 +1583,10 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await waitFor(() => {
-      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
-    });
+    await screen.findByRole("region", { name: "全局 Issues 看板" });
 
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "Alpha" }));
-    const nav = screen.getByRole("navigation", { name: "主导航" });
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
     expect(
       await screen.findByRole("region", { name: "Issues 看板" }),
