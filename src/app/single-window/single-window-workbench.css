@@ -3,7 +3,7 @@
  * 2. 侧栏会话列表与状态：.sw-session-list / .sw-session-item
  * 3. 侧栏折叠与顶栏融合：.sw-workbench--sidebar-collapsed
  * 4. 工作区与终端顶栏：.sw-workspace-shell / .sw-workspace-bar
- * 5. 全局 PRs / 全局 Issues / 下钻视图：.sw-prs-shell / .sw-global-issues-shell / .sw-issues-drill-shell
+ * 5. 全局 Issues 与 PR 聚合视图：.sw-global-issues-shell
  * 6. 跨视图项目徽标：.sw-issue-project-badge
  * 7. ⌘K 速达弹窗：.sw-quick-jump-dialog
  */
@@ -742,8 +742,7 @@
 .sw-workbench--sidebar-collapsed .sw-workspace-bar,
 .sw-workbench--sidebar-collapsed .single-window-draft__topbar,
 .sw-workbench--sidebar-collapsed .session-workspace-tabs__topbar,
-.sw-workbench--sidebar-collapsed .issue-surface-header,
-.sw-workbench--sidebar-collapsed .sw-issues-drill-bar {
+.sw-workbench--sidebar-collapsed .issue-surface-header {
   padding-left: 112px;
 }
 
@@ -762,9 +761,7 @@
 .sw-workbench--window-fullscreen.sw-workbench--sidebar-collapsed
   .session-workspace-tabs__topbar,
 .sw-workbench--window-fullscreen.sw-workbench--sidebar-collapsed
-  .issue-surface-header,
-.sw-workbench--window-fullscreen.sw-workbench--sidebar-collapsed
-  .sw-issues-drill-bar {
+  .issue-surface-header {
   padding-left: 42px;
 }
 
@@ -783,7 +780,6 @@
 .sw-workspace-bar button,
 .sw-workspace-bar [role="combobox"],
 .sw-workspace-bar .sw-workspace-segmented,
-.sw-issues-drill-bar button,
 .single-window-draft__topbar button,
 .single-window-draft__topbar [role="combobox"],
 .single-window-draft__topbar .single-window-draft__segmented,
@@ -1034,30 +1030,6 @@
   overflow: hidden;
 }
 
-.sw-prs-shell {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.sw-prs-shell > .issue-surface-header {
-  flex-shrink: 0;
-}
-
-.sw-prs-shell > .change-request-list {
-  flex: 1;
-  height: auto;
-  min-height: 0;
-}
-
-.sw-prs-shell > .issue-page--fullscreen {
-  flex: 1;
-  min-height: 0;
-}
-
 .sw-global-issues-shell {
   flex: 1;
   min-width: 0;
@@ -1065,6 +1037,18 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.sw-global-issues-shell > .issue-surface-header {
+  flex-shrink: 0;
+}
+
+.sw-global-issues-shell > .activity-surface--issues,
+.sw-global-issues-shell > .change-request-list,
+.sw-global-issues-shell > .issue-page--fullscreen {
+  flex: 1;
+  height: auto;
+  min-height: 0;
 }
 
 .sw-global-issues-body {
@@ -1081,52 +1065,6 @@
 .sw-global-issues-body .issues-kanban {
   flex: 1;
   min-height: 0;
-}
-
-.sw-issues-drill-shell {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.sw-issues-drill-bar {
-  height: 36px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface-panel);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-  min-width: 0;
-}
-
-.sw-issues-drill-project {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--color-text-muted);
-}
-
-.sw-issues-drill-project__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sw-issues-drill-body {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
 }
 
 .sw-issue-project-badge {

@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   Eye,
   FolderCode,
-  GitPullRequest,
   Kanban,
   PanelLeftClose,
   PlayCircle,
@@ -352,16 +351,6 @@ export function SingleWindowSidebar({
             onClick={() => onSelectPrimaryView("issues")}
           >
             <Kanban aria-hidden="true" size={16} strokeWidth={1.8} />
-          </button>
-          <button
-            type="button"
-            className={`sw-nav-icon-btn${activeView === "prs" ? " is-active" : ""}`}
-            aria-label={t("singleWindow.navPrs")}
-            title={t("singleWindow.navPrs")}
-            aria-pressed={activeView === "prs"}
-            onClick={() => onSelectPrimaryView("prs")}
-          >
-            <GitPullRequest aria-hidden="true" size={16} strokeWidth={1.8} />
           </button>
           <button
             type="button"

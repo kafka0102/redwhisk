@@ -57,6 +57,7 @@ import {
   makeSingleWindowProjectItem,
   makeStandaloneSession,
 } from "./single-window-test-fixtures";
+import { SingleWindowGlobalIssuesBoard } from "./single-window-global-issues-board";
 import { SingleWindowIssuesView } from "./single-window-issues-view";
 import { SingleWindowTransitionalViews } from "./single-window-transitional-views";
 import { toSingleWindowProjectSummary } from "./single-window-types";
@@ -544,7 +545,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(await screen.findByText("第二页追加任务")).toBeInTheDocument();
   });
 
-  it("点击卡片下钻到对应项目详情、点返回条回到聚合看板；点击侧栏 Issues 图标或切换 scope 清空下钻", async () => {
+  it("点击卡片下钻到对应项目详情、点返回直接回到全局看板；点击侧栏 Issues 图标或切换 scope 清空下钻", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
@@ -557,18 +558,19 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       await screen.findByRole("button", { name: "Alpha 待办任务" }),
     );
 
-    const backButton = await screen.findByRole("button", {
-      name: "← 全部 Issues",
-    });
-    expect(backButton).toBeInTheDocument();
+    expect(document.querySelector(".sw-issues-drill-bar")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "← 全部 Issues" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     await waitFor(() => {
       expect(
         screen.getByRole("heading", { name: /Alpha 待办任务/ }),
       ).toBeInTheDocument();
     });
 
-    // 点返回条回到聚合看板
-    await user.click(backButton);
+    // 点详情返回按钮直接回到全局聚合看板
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
     ).toBeInTheDocument();
@@ -577,9 +579,11 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.click(
       await screen.findByRole("button", { name: "Alpha 待办任务" }),
     );
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /Alpha 待办任务/ }),
+      ).toBeInTheDocument();
+    });
 
     const nav = screen.getByRole("navigation", { name: "主导航" });
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
@@ -591,15 +595,15 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.click(
       await screen.findByRole("button", { name: "Alpha 待办任务" }),
     );
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /Alpha 待办任务/ }),
+      ).toBeInTheDocument();
+    });
 
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "Beta" }));
-    expect(
-      screen.queryByRole("button", { name: "← 全部 Issues" }),
-    ).not.toBeInTheDocument();
+    expect(document.querySelector(".sw-issues-drill-bar")).toBeNull();
     expect(await screen.findByText("Beta 运行中任务")).toBeInTheDocument();
   });
 
@@ -624,9 +628,8 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       screen.getByRole("button", { name: "运行 Alpha 待办任务" }),
     );
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(document.querySelector(".sw-issues-drill-bar")).toBeNull();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByRole("dialog")).toBeInTheDocument();
     });
@@ -667,9 +670,8 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
 
     await user.keyboard("{Enter}");
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(document.querySelector(".sw-issues-drill-bar")).toBeNull();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     await waitFor(() => {
       expect(document.querySelector('input[name="title"]')).toBeInTheDocument();
     });
@@ -699,9 +701,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       expect(
         screen.getByRole("button", { name: /^所有项目$/ }),
       ).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: "← 全部 Issues" }),
-      ).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
       expect(
         screen.getByRole("heading", { name: /Beta 运行中任务/ }),
       ).toBeInTheDocument();
@@ -756,7 +756,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(tauriEventMocks.unlisten).toHaveBeenCalled();
   });
 
-  it("全局 Issues 看板顶栏与单项目下钻条 .sw-issues-drill-bar 均具备 data-tauri-drag-region='deep'，下钻内看板与单项目视图职责边界隔离", async () => {
+  it("All 态常驻顶部 IssueBoardHeader 具备 data-tauri-drag-region='deep'，下钻内页不重复标拖拽区且单项目启用双 Tab", async () => {
     const user = userEvent.setup();
     vi.mocked(listIssues).mockResolvedValue({
       issues: [
@@ -792,29 +792,30 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
         globalHeader.querySelector(".issue-surface-header__actions")!,
       ),
     ).toBe(false);
+    expect(
+      isTauriDragRegionTarget(globalHeader.querySelector('[role="tab"]')!),
+    ).toBe(false);
 
     await user.click(screen.getByRole("button", { name: /Beta 拖拽验证任务/ }));
     await waitFor(() => {
-      expect(container.querySelector(".sw-issues-drill-bar")).not.toBeNull();
+      expect(
+        screen.getByRole("region", { name: "Issue 详情" }),
+      ).toBeInTheDocument();
     });
-    const drillBar = container.querySelector(".sw-issues-drill-bar")!;
-    expect(drillBar).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(container.querySelector(".sw-issues-drill-bar")).toBeNull();
     expect(
-      isTauriDragRegionTarget(
-        drillBar.querySelector(".sw-issues-drill-project__name")!,
+      container.querySelector(
+        ".sw-global-issues-shell > .issue-surface-header",
       ),
-    ).toBe(true);
-    expect(isTauriDragRegionTarget(drillBar.querySelector("button")!)).toBe(
-      false,
-    );
-    // 下钻内嵌的 IssuesActivity 顶栏位于第二行，不应重复标为拖拽区
+    ).toHaveAttribute("data-tauri-drag-region", "deep");
     const drillInnerHeader = container.querySelector(
-      ".sw-issues-drill-body .issue-surface-header",
+      ".activity-surface--issues .issue-surface-header--fullscreen",
     )!;
+    expect(drillInnerHeader).not.toBeNull();
     expect(drillInnerHeader).not.toHaveAttribute("data-tauri-drag-region");
     unmount();
 
-    // 单项目视图直接贴顶，IssuesActivity 顶栏与详情顶栏均须具 data-tauri-drag-region="deep"
+    // 单项目视图直接贴顶，IssuesActivity 顶栏具 data-tauri-drag-region="deep" 且展示双 Tab
     resetIssuePageStateCacheForTests();
     const singleRender = render(
       <I18nProvider initialLocale="zh">
@@ -848,9 +849,12 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     );
     const singleHeader = singleRender.container.querySelector(
       "header.issue-surface-header",
-    )!;
+    ) as HTMLElement;
     expect(singleHeader).toHaveAttribute("data-tauri-drag-region", "deep");
     expect(isTauriDragRegionTarget(singleHeader)).toBe(true);
+    expect(
+      within(singleHeader).getByRole("tab", { name: /Pull requests/ }),
+    ).toBeInTheDocument();
   });
 
   it("全局 Issues 看板存在 12 个项目时，点击新建可通过键盘导航滚动至第 11 项并进入该项目新建页", async () => {
@@ -905,10 +909,8 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
 
       await user.keyboard("{Enter}");
 
-      expect(
-        await screen.findByRole("button", { name: "← 全部 Issues" }),
-      ).toBeInTheDocument();
-      expect(screen.getByText("IssueProject-11")).toBeInTheDocument();
+      expect(document.querySelector(".sw-issues-drill-bar")).toBeNull();
+      expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
       await waitFor(() => {
         expect(
           document.querySelector('input[name="title"]'),
@@ -946,9 +948,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     });
     await user.click(within(listbox).getByRole("option", { name: "Alpha" }));
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     const titleInput = (await screen.findByLabelText(
       "标题",
     )) as HTMLInputElement;
@@ -962,20 +962,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
-    expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
-    expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
-
-    // 切离到 PRs，再点回侧栏 Issues
-    await user.click(within(nav).getByRole("button", { name: "PRs" }));
-    expect(await screen.findByTestId("mock-pr-panel")).toBeInTheDocument();
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
-
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
     expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
 
@@ -984,9 +971,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(await screen.findByTestId("mock-code-activity")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
     expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
 
@@ -998,9 +983,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     );
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
     expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
 
@@ -1016,9 +999,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     );
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
     expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
   });
@@ -1037,9 +1018,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       await screen.findByRole("button", { name: "Alpha 待办任务" }),
     );
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     const titleInput = (await screen.findByLabelText(
       "标题",
     )) as HTMLInputElement;
@@ -1053,9 +1032,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(await screen.findByLabelText("标题")).toHaveValue(
       "Alpha 已编辑标题",
     );
@@ -1068,16 +1045,14 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     ).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(await screen.findByLabelText("标题")).toHaveValue(
       "Alpha 已编辑标题",
     );
     expect(screen.getByLabelText("描述")).toHaveTextContent("Alpha 已编辑描述");
   });
 
-  it("All 态运行中只读 Issue 详情、转编辑与退回下钻看板切离返回均保留对应现场", async () => {
+  it("All 态运行中只读 Issue 详情、转编辑与返回只读及直返全局看板切离返回均保留对应现场", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
@@ -1091,9 +1066,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       await screen.findByRole("button", { name: "Beta 运行中任务" }),
     );
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(
       await screen.findByRole("region", { name: "Issue 详情" }),
     ).toBeInTheDocument();
@@ -1103,9 +1076,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(
       await screen.findByRole("region", { name: "Issue 详情" }),
     ).toBeInTheDocument();
@@ -1129,9 +1100,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(await screen.findByLabelText("标题")).toHaveValue(
       "Beta 只读转编辑标题",
     );
@@ -1139,8 +1108,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       "Beta 只读转编辑描述",
     );
 
-    // 3. 在只读详情点页面内「返回」退到下钻单项目看板后切到 Session 再回 Issues -> 保留下钻单项目看板
-    // 先从转编辑页点「返回」回到只读详情，再在只读详情点「返回」退到下钻单项目看板
+    // 3. 从转编辑页点「返回」先回到只读详情（而非直接退回全局看板），再点只读详情「返回」直返全局看板
     await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("region", { name: "Issue 详情" }),
@@ -1148,25 +1116,8 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.click(screen.getByRole("button", { name: "返回" }));
 
     expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
     ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("region", { name: "Issues 看板" }),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByText("Beta 会话"));
-    expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
-
-    expect(
-      await screen.findByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByRole("region", { name: "Issues 看板" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("region", { name: "全局 Issues 看板" }),
-    ).not.toBeInTheDocument();
   });
 
   it("All 态已在 Issues 时再点侧栏 Issues：新建与编辑有未保存改动时保持当前页", async () => {
@@ -1195,16 +1146,13 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.type(createTitle, "脏新建标题");
 
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
-    expect(
-      screen.getByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
     expect(screen.getByLabelText("标题")).toHaveValue("脏新建标题");
     expect(
       screen.queryByRole("region", { name: "全局 Issues 看板" }),
     ).not.toBeInTheDocument();
 
     // 显式退出后验证编辑页 dirty -> 再点侧栏 Issues 保持编辑页
-    await user.click(screen.getByRole("button", { name: "← 全部 Issues" }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     await user.click(
       await screen.findByRole("button", { name: "Alpha 待办任务" }),
     );
@@ -1215,16 +1163,13 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.type(editTitle, "脏编辑标题");
 
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
-    expect(
-      screen.getByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
     expect(screen.getByLabelText("标题")).toHaveValue("脏编辑标题");
     expect(
       screen.queryByRole("region", { name: "全局 Issues 看板" }),
     ).not.toBeInTheDocument();
   });
 
-  it("All 态已在 Issues 时再点侧栏 Issues：无改动新建、无改动编辑、只读详情与下钻看板均退出下钻并清理缓存", async () => {
+  it("All 态已在 Issues 时再点侧栏 Issues：无改动新建、无改动编辑与只读详情均退出下钻并清理缓存", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
@@ -1280,27 +1225,9 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
     ).toBeInTheDocument();
     expect(issuePageStateCache.has(2)).toBe(false);
-
-    // 4. 下钻单项目看板 -> 退出下钻并清理缓存
-    await user.click(
-      await screen.findByRole("button", { name: "Beta 运行中任务" }),
-    );
-    expect(
-      await screen.findByRole("region", { name: "Issue 详情" }),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "返回" }));
-    expect(
-      await screen.findByRole("region", { name: "Issues 看板" }),
-    ).toBeInTheDocument();
-
-    await user.click(within(nav).getByRole("button", { name: "Issues" }));
-    expect(
-      await screen.findByRole("region", { name: "全局 Issues 看板" }),
-    ).toBeInTheDocument();
-    expect(issuePageStateCache.has(2)).toBe(false);
   });
 
-  it("All 态新建与编辑有未保存改动时点击顶栏 ← 全部 Issues 退出下钻并清理项目缓存", async () => {
+  it("All 态新建与编辑有未保存改动时点击返回退出下钻并清理项目缓存", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
@@ -1314,7 +1241,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
     });
 
-    // 1. 新建页填写未保存内容后点击「← 全部 Issues」
+    // 1. 新建页填写未保存内容后点击「返回」
     await user.click(screen.getByRole("button", { name: "新建" }));
     const listbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
@@ -1326,7 +1253,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.type(createTitle, "显式退出应清空的新建标题");
     await setRichTextEditorValue("显式退出应清空的新建描述");
 
-    await user.click(screen.getByRole("button", { name: "← 全部 Issues" }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
     ).toBeInTheDocument();
@@ -1358,8 +1285,8 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(await screen.findByLabelText("标题")).toHaveValue("");
     expect(screen.getByLabelText("描述")).toHaveTextContent("");
 
-    // 2. 编辑页有未保存改动后点击「← 全部 Issues」同样清理缓存
-    await user.click(screen.getByRole("button", { name: "← 全部 Issues" }));
+    // 2. 编辑页有未保存改动后点击「返回」同样清理缓存
+    await user.click(screen.getByRole("button", { name: "返回" }));
     await user.click(
       await screen.findByRole("button", { name: "Alpha 待办任务" }),
     );
@@ -1369,7 +1296,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.clear(editTitle);
     await user.type(editTitle, "显式退出应清空的编辑标题");
 
-    await user.click(screen.getByRole("button", { name: "← 全部 Issues" }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
     ).toBeInTheDocument();
@@ -1626,5 +1553,184 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await waitFor(() => {
       expect(onExitAllDrill).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("All 态顶部常驻 Issues | Pull requests 双 Tab，取消双层返回栏并支持直接回全局看板与编辑回只读", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    const board = await screen.findByRole("region", {
+      name: "全局 Issues 看板",
+    });
+    expect(within(board).getByText("Alpha 待办任务")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: /Pull requests/ })).toHaveAttribute(
+      "aria-selected",
+      "false",
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Alpha 待办任务" }),
+    );
+    expect(document.querySelector(".sw-issues-drill-bar")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "← 全部 Issues" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: /Pull requests/ }),
+    ).toBeInTheDocument();
+    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
+
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Beta 运行中任务" }),
+    );
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "更多 issue 操作" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "编辑 Issue" }),
+    );
+    expect(await screen.findByLabelText("标题")).toHaveValue("Beta 运行中任务");
+
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
+  });
+
+  it("All 态未保存编辑点击 Pull requests Tab 或再点 Issues Tab 弹确认框，取消留表单、确认切换或退回全局看板", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Alpha 待办任务" }),
+    );
+
+    const titleInput = (await screen.findByLabelText(
+      "标题",
+    )) as HTMLInputElement;
+    await user.clear(titleInput);
+    await user.type(titleInput, "未保存跨 Tab 标题");
+
+    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    const confirmCancelDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(confirmCancelDialog).getByRole("button", { name: "取消" }),
+    );
+    expect(screen.getByLabelText("标题")).toHaveValue("未保存跨 Tab 标题");
+
+    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    const confirmSwitchDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(confirmSwitchDialog).getByRole("button", { name: "放弃更改" }),
+    );
+    expect(await screen.findByTestId("mock-pr-panel")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: /^Issues/ }));
+    await user.click(
+      await screen.findByRole("button", { name: "Alpha 待办任务" }),
+    );
+    const nextTitleInput = (await screen.findByLabelText(
+      "标题",
+    )) as HTMLInputElement;
+    await user.clear(nextTitleInput);
+    await user.type(nextTitleInput, "未保存点当前 Tab 标题");
+
+    await user.click(screen.getByRole("tab", { name: /^Issues/ }));
+    const confirmReturnDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(confirmReturnDialog).getByRole("button", { name: "放弃更改" }),
+    );
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
+  });
+
+  it("单项目态直接挂载 IssuesActivity 并启用内部 Issues | Pull requests 双 Tab", async () => {
+    const user = userEvent.setup();
+    renderWorkbench();
+
+    await waitFor(() => {
+      expect(screen.getByText("Beta 会话")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "Alpha" }));
+    const nav = screen.getByRole("navigation", { name: "主导航" });
+    await user.click(within(nav).getByRole("button", { name: "Issues" }));
+
+    expect(
+      await screen.findByRole("region", { name: "Issues 看板" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
+    const prTab = screen.getByRole("tab", { name: /Pull requests/ });
+    await user.click(prTab);
+    expect(await screen.findByTestId("mock-pr-panel")).toBeInTheDocument();
+  });
+
+  it("SingleWindowGlobalIssuesBoard 省略 hideHeader 保留自身 header，传 hideHeader={true} 隐藏 header", async () => {
+    const projects = [
+      toSingleWindowProjectSummary(makeSingleWindowProjectItem(1, "Alpha")),
+    ];
+    const commonProps = {
+      projects,
+      onOpenIssue: vi.fn(),
+      onCreateIssueInProject: vi.fn(),
+      onRequestAddProject: vi.fn(),
+    };
+    const { container, rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowGlobalIssuesBoard {...commonProps} />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(listIssues).toHaveBeenCalled();
+    });
+    expect(
+      container.querySelector(
+        ".sw-global-issues-shell > .issue-surface-header",
+      ),
+    ).not.toBeNull();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowGlobalIssuesBoard {...commonProps} hideHeader />
+      </I18nProvider>,
+    );
+    expect(
+      container.querySelector(
+        ".sw-global-issues-shell > .issue-surface-header",
+      ),
+    ).toBeNull();
   });
 });

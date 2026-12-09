@@ -1,18 +1,32 @@
-import type { ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
-import { Button } from "@/components/ui/button";
+import { ChangeRequestPanel } from "../../features/issues/change-request-panel";
+import {
+  IssueBoardHeader,
+  type IssueBoardPane,
+} from "../../features/issues/issue-board-header";
 import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
+import { IssueSyncToolbar } from "../../features/issues/issue-sync-toolbar";
 import { IssuesActivity } from "../../features/issues/issues-activity";
+import { useChangeRequestData } from "../../features/issues/use-change-request-data";
 import type { ChangeRequestRef } from "../../features/issues/use-change-request-navigation";
-import { useI18n } from "../../shared/i18n/i18n";
+import {
+  PROJECT_LIST_CHANGED_EVENT,
+  type ProjectListChangedEvent,
+} from "../../shared/commands/project-management-commands";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
+import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import type { ProjectSummary } from "../app";
-import { SingleWindowGlobalIssuesBoard } from "./single-window-global-issues-board";
+import {
+  SingleWindowGlobalIssuesBoard,
+  SingleWindowGlobalIssuesCreateButton,
+} from "./single-window-global-issues-board";
 import { SingleWindowProjectGuide } from "./single-window-project-guide";
 import type { SingleWindowProjectScope } from "./single-window-types";
 import type {
   SingleWindowIssueCreateRequest,
   SingleWindowIssuesDrillState,
+  SingleWindowPrOpenRequest,
 } from "./use-single-window-issue-navigation";
 
 export interface SingleWindowIssuesViewProps {
@@ -22,6 +36,8 @@ export interface SingleWindowIssuesViewProps {
   requestedIssue: IssueOpenRequest | null;
   issueCreateRequest: SingleWindowIssueCreateRequest | null;
   issuesReturnSignal?: number;
+  prsOpenDetail?: SingleWindowPrOpenRequest | null;
+  onPrOpenDetailConsumed?: () => void;
   onAnchorProject: (projectId: number) => void;
   onRequestAddProject: () => void;
   onOpenAgentSession: (sessionId: number, projectId: number) => void;
@@ -33,7 +49,7 @@ export interface SingleWindowIssuesViewProps {
   onOpenProjectSettings: () => void;
 }
 
-/** 单窗口 Issues 视图：按 projectScope 与下钻状态路由到全局看板或单项目 IssuesActivity。 */
+/** 单窗口统一 Issues & PR 视图：单项目态直挂双 Tab IssuesActivity，All 态常驻顶部双 Tab 栏。 */
 export function SingleWindowIssuesView({
   projects,
   projectScope,
@@ -41,6 +57,8 @@ export function SingleWindowIssuesView({
   requestedIssue,
   issueCreateRequest,
   issuesReturnSignal = 0,
+  prsOpenDetail = null,
+  onPrOpenDetailConsumed,
   onAnchorProject,
   onRequestAddProject,
   onOpenAgentSession,
@@ -51,7 +69,113 @@ export function SingleWindowIssuesView({
   onOpenProjectSettingsLabels,
   onOpenProjectSettings,
 }: SingleWindowIssuesViewProps): ReactElement {
-  const { t } = useI18n();
+  const isAllScope = projectScope === "all";
+  const [globalIssueCount, setGlobalIssueCount] = useState(0);
+  const [allBoardPane, setAllBoardPane] = useState<IssueBoardPane>(() =>
+    isAllScope && prsOpenDetail ? "pullRequests" : "issues",
+  );
+  const [allOpenPrDetail, setAllOpenPrDetail] =
+    useState<SingleWindowPrOpenRequest | null>(() =>
+      isAllScope ? prsOpenDetail : null,
+    );
+  const [allPrDetailOpen, setAllPrDetailOpen] = useState(false);
+  const [allPrResetSignal, setAllPrResetSignal] = useState(0);
+  const [externalPaneRequest, setExternalPaneRequest] = useState<{
+    pane: IssueBoardPane;
+    token: number;
+  } | null>(null);
+  const externalPaneTokenRef = useRef(0);
+
+  const [prevScope, setPrevScope] = useState(projectScope);
+  const [prevPrsOpenDetail, setPrevPrsOpenDetail] = useState(prsOpenDetail);
+  const [prevIssuesDrill, setPrevIssuesDrill] = useState(issuesDrill);
+  const [prevRequestedIssue, setPrevRequestedIssue] = useState(requestedIssue);
+  const [prevIssueCreateRequest, setPrevIssueCreateRequest] =
+    useState(issueCreateRequest);
+
+  if (projectScope !== prevScope) {
+    setPrevScope(projectScope);
+    setPrevPrsOpenDetail(prsOpenDetail);
+    setPrevIssuesDrill(issuesDrill);
+    setPrevRequestedIssue(requestedIssue);
+    setPrevIssueCreateRequest(issueCreateRequest);
+    setAllBoardPane(isAllScope && prsOpenDetail ? "pullRequests" : "issues");
+    setAllOpenPrDetail(isAllScope ? prsOpenDetail : null);
+    setAllPrDetailOpen(false);
+    setExternalPaneRequest(null);
+  } else if (isAllScope) {
+    if (prsOpenDetail !== prevPrsOpenDetail) {
+      setPrevPrsOpenDetail(prsOpenDetail);
+      if (prsOpenDetail) {
+        setAllBoardPane("pullRequests");
+        setAllOpenPrDetail(prsOpenDetail);
+        setExternalPaneRequest(null);
+      } else {
+        setAllOpenPrDetail(null);
+      }
+    }
+    if (
+      issuesDrill !== prevIssuesDrill ||
+      requestedIssue !== prevRequestedIssue ||
+      issueCreateRequest !== prevIssueCreateRequest
+    ) {
+      setPrevIssuesDrill(issuesDrill);
+      setPrevRequestedIssue(requestedIssue);
+      setPrevIssueCreateRequest(issueCreateRequest);
+      if (issuesDrill || requestedIssue || issueCreateRequest) {
+        setAllBoardPane("issues");
+        setAllOpenPrDetail(null);
+        setAllPrDetailOpen(false);
+        setExternalPaneRequest(null);
+      }
+    }
+  }
+
+  const projectsById = useMemo(() => {
+    const map = new Map<number, ProjectSummary>();
+    for (const project of projects) {
+      map.set(project.id, project);
+    }
+    return map;
+  }, [projects]);
+
+  const visibleAllProjectIds = useMemo(
+    () =>
+      projects
+        .filter((project) => !project.hiddenInAll)
+        .map((project) => project.id),
+    [projects],
+  );
+
+  const drillProject =
+    isAllScope && issuesDrill
+      ? (projectsById.get(issuesDrill.projectId) ?? null)
+      : null;
+
+  const allChangeRequestData = useChangeRequestData({
+    enabled: isAllScope && projects.length > 0,
+    autoSyncEnabled:
+      isAllScope &&
+      projects.length > 0 &&
+      allBoardPane === "pullRequests" &&
+      !drillProject,
+    projectId: null,
+    projectIds: visibleAllProjectIds,
+    sourceMode: "mixed",
+  });
+  const reloadAllChangeRequests = allChangeRequestData.reload;
+
+  useEffect(() => {
+    if (!isAllScope || projects.length === 0) {
+      return;
+    }
+    return subscribeTauriEvent<ProjectListChangedEvent>(
+      PROJECT_LIST_CHANGED_EVENT,
+      () => {
+        void reloadAllChangeRequests().catch(() => undefined);
+      },
+    );
+  }, [isAllScope, projects.length, reloadAllChangeRequests]);
 
   if (projects.length === 0) {
     return (
@@ -64,8 +188,11 @@ export function SingleWindowIssuesView({
   }
 
   if (projectScope !== "all") {
-    const scopedProject =
-      projects.find((project) => project.id === projectScope) ?? null;
+    const scopedProject = projectsById.get(projectScope) ?? null;
+    const matchedSingleProjectPrDetail =
+      prsOpenDetail && prsOpenDetail.projectId === projectScope
+        ? { provider: prsOpenDetail.provider, number: prsOpenDetail.number }
+        : null;
 
     return (
       <IssuesActivity
@@ -73,6 +200,8 @@ export function SingleWindowIssuesView({
         projectId={projectScope}
         dragRegion
         requestedIssue={requestedIssue}
+        requestedChangeRequest={matchedSingleProjectPrDetail}
+        onRequestedChangeRequestConsumed={onPrOpenDetailConsumed}
         createRequestToken={
           issueCreateRequest?.projectId === projectScope
             ? issueCreateRequest.token
@@ -83,58 +212,130 @@ export function SingleWindowIssuesView({
         onOpenAgentsActivity={(sessionId) =>
           onOpenAgentSession(sessionId, projectScope)
         }
-        onOpenChangeRequest={
-          onOpenChangeRequest
-            ? (ref) => onOpenChangeRequest(projectScope, ref)
-            : undefined
-        }
         onOpenProjectSettingsLabels={onOpenProjectSettingsLabels}
         onOpenProjectSettings={onOpenProjectSettings}
       />
     );
   }
 
-  const drillProject = issuesDrill
-    ? (projects.find((project) => project.id === issuesDrill.projectId) ?? null)
-    : null;
+  function handleAllPaneChange(nextPane: IssueBoardPane): void {
+    if (allBoardPane === "issues" && drillProject) {
+      externalPaneTokenRef.current += 1;
+      setExternalPaneRequest({
+        pane: nextPane,
+        token: externalPaneTokenRef.current,
+      });
+      return;
+    }
 
-  if (!drillProject) {
-    return (
-      <SingleWindowGlobalIssuesBoard
-        projects={projects}
-        onOpenIssue={onOpenIssueInProject}
-        onCreateIssueInProject={onCreateIssueInProject}
-        onRequestAddProject={onRequestAddProject}
-      />
-    );
+    if (nextPane === "pullRequests") {
+      if (allBoardPane === "pullRequests" && allPrDetailOpen) {
+        setAllPrResetSignal((current) => current + 1);
+        setAllOpenPrDetail(null);
+        return;
+      }
+      setAllBoardPane("pullRequests");
+      return;
+    }
+
+    if (allBoardPane === "pullRequests") {
+      setAllPrDetailOpen(false);
+      setAllOpenPrDetail(null);
+      onPrOpenDetailConsumed?.();
+      setAllBoardPane("issues");
+    }
   }
 
+  const isBoardListHeaderVisible =
+    allBoardPane === "issues" ? !drillProject : !allPrDetailOpen;
+  const headerActions = !isBoardListHeaderVisible ? undefined : allBoardPane ===
+    "issues" ? (
+    <SingleWindowGlobalIssuesCreateButton
+      projects={projects}
+      onCreateIssueInProject={onCreateIssueInProject}
+      onRequestAddProject={onRequestAddProject}
+    />
+  ) : (
+    <IssueSyncToolbar
+      provider={null}
+      status={allChangeRequestData.status}
+      syncing={allChangeRequestData.syncing}
+      onRefresh={() => {
+        void allChangeRequestData
+          .runSync()
+          .then(allChangeRequestData.noteManualResult);
+      }}
+    />
+  );
+
   return (
-    <section className="sw-issues-drill-shell" aria-label={drillProject.name}>
-      <div className="sw-issues-drill-bar" data-tauri-drag-region="deep">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={onExitIssuesDrill}
-        >
-          {t("singleWindow.backToAllIssues")}
-        </Button>
-        <span className="sw-issues-drill-project">
-          <span
-            aria-hidden="true"
-            className="sw-project-dot"
-            style={{ backgroundColor: getProjectIconColor(drillProject) }}
-          />
-          <span className="sw-issues-drill-project__name">
-            {drillProject.name}
-          </span>
-        </span>
-      </div>
-      <div className="sw-issues-drill-body">
+    <div className="sw-global-issues-shell">
+      <IssueBoardHeader
+        actions={headerActions}
+        dragRegion
+        issueCount={globalIssueCount}
+        pane={allBoardPane}
+        pullRequestCount={allChangeRequestData.response?.tabCount ?? null}
+        sourceMode="mixed"
+        onPaneChange={handleAllPaneChange}
+      />
+      {allBoardPane === "pullRequests" ? (
+        <ChangeRequestPanel
+          key="all"
+          projectId={null}
+          sourceMode="mixed"
+          provider={null}
+          data={allChangeRequestData}
+          openDetail={allOpenPrDetail}
+          resetDetailSignal={allPrResetSignal}
+          onOpenDetailConsumed={() => {
+            setAllOpenPrDetail(null);
+            onPrOpenDetailConsumed?.();
+          }}
+          onDetailOpenChange={setAllPrDetailOpen}
+          onOpenProjectSettings={onOpenProjectSettings}
+          onOpenLinkedIssue={(issueId, targetProjectId) => {
+            setAllOpenPrDetail(null);
+            setAllPrDetailOpen(false);
+            setAllBoardPane("issues");
+            onOpenIssueInProject(targetProjectId, { issueId });
+          }}
+          renderRowProject={(row) => {
+            const project = projectsById.get(row.projectId);
+            if (!project) {
+              return null;
+            }
+            return (
+              <span className="sw-issue-project-badge">
+                <span
+                  aria-hidden="true"
+                  className="sw-project-dot"
+                  style={{ backgroundColor: getProjectIconColor(project) }}
+                />
+                <span className="sw-issue-project-badge__name">
+                  {project.name}
+                </span>
+              </span>
+            );
+          }}
+        />
+      ) : drillProject ? (
         <IssuesActivity
           key={drillProject.id}
           projectId={drillProject.id}
+          hideBoardHeader
+          onCloseToParent={onExitIssuesDrill}
+          externalPaneRequest={externalPaneRequest}
+          onExternalPaneApplied={(appliedPane) => {
+            setExternalPaneRequest(null);
+            if (appliedPane === "pullRequests") {
+              setAllPrDetailOpen(false);
+              onExitIssuesDrill();
+              setAllBoardPane("pullRequests");
+              return;
+            }
+            setAllBoardPane("issues");
+          }}
           requestedIssue={requestedIssue}
           createRequestToken={
             issueCreateRequest?.projectId === drillProject.id
@@ -147,15 +348,33 @@ export function SingleWindowIssuesView({
           onOpenAgentsActivity={(sessionId) =>
             onOpenAgentSession(sessionId, drillProject.id)
           }
-          onOpenChangeRequest={
-            onOpenChangeRequest
-              ? (ref) => onOpenChangeRequest(drillProject.id, ref)
-              : undefined
-          }
+          onOpenChangeRequest={(ref) => {
+            if (onOpenChangeRequest) {
+              onOpenChangeRequest(drillProject.id, ref);
+              setAllBoardPane("pullRequests");
+              return;
+            }
+            setAllOpenPrDetail({
+              projectId: drillProject.id,
+              provider: ref.provider,
+              number: ref.number,
+            });
+            setAllBoardPane("pullRequests");
+            onExitIssuesDrill();
+          }}
           onOpenProjectSettingsLabels={onOpenProjectSettingsLabels}
           onOpenProjectSettings={onOpenProjectSettings}
         />
-      </div>
-    </section>
+      ) : (
+        <SingleWindowGlobalIssuesBoard
+          projects={projects}
+          hideHeader
+          onIssueCountChange={setGlobalIssueCount}
+          onOpenIssue={onOpenIssueInProject}
+          onCreateIssueInProject={onCreateIssueInProject}
+          onRequestAddProject={onRequestAddProject}
+        />
+      )}
+    </div>
   );
 }

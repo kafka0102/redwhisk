@@ -64,6 +64,7 @@ export function readInitialIssuePageState(input: {
   requestedIssue: IssueOpenRequest | number | null;
   legacyRequestedIssueId: number | null;
   createRequestToken?: number | null;
+  hasRequestedChangeRequest?: boolean;
 }): InitialIssuePageState {
   const cached = issuePageStateCache.get(input.projectId) ?? null;
   const requestedIssueId =
@@ -85,8 +86,14 @@ export function readInitialIssuePageState(input: {
       input.projectId,
       input.createRequestToken ?? null,
     );
-  const openDetailImmediately = applyOpenRequest && openIntent !== "run";
-  const restore = applyOpenRequest || applyCreateRequest ? null : cached;
+  const openDetailImmediately =
+    applyOpenRequest &&
+    openIntent !== "run" &&
+    !input.hasRequestedChangeRequest;
+  const restore =
+    applyOpenRequest || applyCreateRequest || input.hasRequestedChangeRequest
+      ? null
+      : cached;
 
   return {
     applyOpenRequest,

@@ -369,8 +369,6 @@ export function useSingleWindowWorkbench() {
             ? current
             : { projectId: current.projectId, isLocked: true },
         );
-      } else if (view === "prs") {
-        issueNavigation.clearPrOpenDetail();
       } else if (view === "settings") {
         setActiveSettingsSection("general");
       }

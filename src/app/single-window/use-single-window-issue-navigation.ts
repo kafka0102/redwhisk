@@ -86,14 +86,30 @@ export function useSingleWindowIssueNavigation({
 
   const openChangeRequestInProject = useCallback(
     (projectId: number, ref: ChangeRequestRef) => {
+      const drilledProjectId = issuesDrillRef.current?.projectId ?? null;
+      if (drilledProjectId !== null) {
+        clearIssuePageStateCache(drilledProjectId);
+      }
+      if (drilledProjectId !== projectId) {
+        clearIssuePageStateCache(projectId);
+      }
+      const currentScope = projectScopeRef.current;
+      if (currentScope !== "all" && currentScope !== projectId) {
+        setProjectScope("all");
+        projectScopeRef.current = "all";
+      }
+      issuesDrillRef.current = null;
+      setIssuesDrill(null);
+      setIssueCreateRequest(null);
+      setRequestedIssue(null);
       setPrsOpenDetail({
         projectId,
         provider: ref.provider,
         number: ref.number,
       });
-      setActiveView("prs");
+      setActiveView("issues");
     },
-    [setActiveView],
+    [projectScopeRef, setActiveView, setProjectScope],
   );
 
   const openIssueInProject = useCallback(
@@ -113,6 +129,7 @@ export function useSingleWindowIssueNavigation({
         issuesDrillRef.current = nextDrill;
         setIssuesDrill(nextDrill);
       }
+      setPrsOpenDetail(null);
       setIssueCreateRequest(null);
       setRequestedIssue({ ...request });
       setActiveView("issues");
@@ -123,6 +140,7 @@ export function useSingleWindowIssueNavigation({
   const openCreateIssueInProject = useCallback(
     (projectId: number) => {
       createTokenRef.current += 1;
+      setPrsOpenDetail(null);
       setRequestedIssue(null);
       const nextDrill = { projectId };
       issuesDrillRef.current = nextDrill;

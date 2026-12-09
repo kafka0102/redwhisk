@@ -48,14 +48,45 @@ const GLOBAL_ISSUES_REFRESH_DEBOUNCE_MS = 120;
 
 export interface SingleWindowGlobalIssuesBoardProps {
   projects: ProjectSummary[];
+  hideHeader?: boolean;
+  onIssueCountChange?: (count: number) => void;
   onOpenIssue: (projectId: number, request: IssueOpenRequest) => void;
   onCreateIssueInProject: (projectId: number) => void;
   onRequestAddProject: () => void;
 }
 
+export function SingleWindowGlobalIssuesCreateButton({
+  projects,
+  onCreateIssueInProject,
+  onRequestAddProject,
+}: {
+  projects: ProjectSummary[];
+  onCreateIssueInProject: (projectId: number) => void;
+  onRequestAddProject: () => void;
+}): ReactElement {
+  const { t } = useI18n();
+  return (
+    <SingleWindowProjectPickerPopover
+      projects={projects}
+      align="end"
+      listAriaLabel={t("singleWindow.newIssueProjectListAriaLabel")}
+      renderTrigger={() => (
+        <Button type="button" size="sm">
+          <Plus aria-hidden="true" size={14} strokeWidth={2} />
+          {t("singleWindow.newIssueButton")}
+        </Button>
+      )}
+      onSelectProject={onCreateIssueInProject}
+      onRequestAddProject={onRequestAddProject}
+    />
+  );
+}
+
 /** All 态全局聚合 Issues 看板（只做看板模式，支持分页加载与项目选择新建）。 */
 export function SingleWindowGlobalIssuesBoard({
   projects,
+  hideHeader = false,
+  onIssueCountChange,
   onOpenIssue,
   onCreateIssueInProject,
   onRequestAddProject,
@@ -203,6 +234,16 @@ export function SingleWindowGlobalIssuesBoard({
     ],
   );
 
+  const totalIssueCount =
+    laneTotals.backlog +
+    laneTotals.running +
+    laneTotals.review +
+    laneTotals.completed;
+
+  useEffect(() => {
+    onIssueCountChange?.(totalIssueCount);
+  }, [onIssueCountChange, totalIssueCount]);
+
   async function handleLoadMore(status: IssueStatus) {
     if (loadingMoreRef.current.has(status)) {
       return;
@@ -254,27 +295,21 @@ export function SingleWindowGlobalIssuesBoard({
       className="sw-global-issues-shell"
       aria-label={t("singleWindow.globalIssuesBoardAriaLabel")}
     >
-      <IssueSurfaceHeader
-        title={t("singleWindow.globalIssuesTitle")}
-        titleLevel={2}
-        variant="activity"
-        dragRegion
-        actions={
-          <SingleWindowProjectPickerPopover
-            projects={projects}
-            align="end"
-            listAriaLabel={t("singleWindow.newIssueProjectListAriaLabel")}
-            renderTrigger={() => (
-              <Button type="button" size="sm">
-                <Plus aria-hidden="true" size={14} strokeWidth={2} />
-                {t("singleWindow.newIssueButton")}
-              </Button>
-            )}
-            onSelectProject={onCreateIssueInProject}
-            onRequestAddProject={onRequestAddProject}
-          />
-        }
-      />
+      {hideHeader ? null : (
+        <IssueSurfaceHeader
+          title={t("singleWindow.globalIssuesTitle")}
+          titleLevel={2}
+          variant="activity"
+          dragRegion
+          actions={
+            <SingleWindowGlobalIssuesCreateButton
+              projects={projects}
+              onCreateIssueInProject={onCreateIssueInProject}
+              onRequestAddProject={onRequestAddProject}
+            />
+          }
+        />
+      )}
 
       <div className="sw-global-issues-body">
         <IssuesKanban

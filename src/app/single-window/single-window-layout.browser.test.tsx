@@ -759,7 +759,7 @@ function measureGlobalIssueCardLayout(): GlobalIssueCardLayoutMeasurement {
             </section>
           </div>
         </section>
-        <section class="sw-prs-shell" style="flex: 0 0 80px">
+        <section class="sw-global-issues-shell" style="flex: 0 0 80px">
           <div class="change-request-list">
             <div class="change-request-title__text">
               <p class="change-request-meta">

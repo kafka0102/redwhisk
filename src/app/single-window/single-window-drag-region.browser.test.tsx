@@ -28,7 +28,6 @@ import type { ProjectSummary } from "../app";
 import { SingleWindowGlobalIssuesBoard } from "./single-window-global-issues-board";
 import { SingleWindowIssuesView } from "./single-window-issues-view";
 import { SingleWindowProjectGuide } from "./single-window-project-guide";
-import { SingleWindowPrsView } from "./single-window-prs-view";
 import { SingleWindowSidebar } from "./single-window-sidebar";
 import { SingleWindowWorkspaceView } from "./single-window-workspace-view";
 
@@ -76,12 +75,14 @@ interface DragRegionBrowserMeasurement {
   singleProjectIssueReadonlyBlank: DragProbePoint;
   singleProjectIssueReadonlyTitle: DragProbePoint;
   singleProjectIssueReadonlyBackBtn: DragProbePoint;
-  issuesDrillBarBlank: DragProbePoint;
-  issuesDrillProjectName: DragProbePoint;
-  issuesDrillBackBtn: DragProbePoint;
-  issuesDrillInnerHeaderBlank: DragProbePoint;
-  prsListHeaderBlank: DragProbePoint;
-  prsListHeaderTitle: DragProbePoint;
+  issuesDrillHeaderBlank: DragProbePoint;
+  issuesDrillTabBtn: DragProbePoint;
+  issuesDrillBarAbsent: boolean;
+  issuesDrillInnerBoardHeaderAbsent: boolean;
+  issuesDrillEditHeaderBlank: DragProbePoint;
+  allPrsDetailHeaderBlank: DragProbePoint;
+  allPrsDetailTabBtn: DragProbePoint;
+  allPrsDetailInnerHeaderBlank: DragProbePoint;
   prsDetailHeaderBlank: DragProbePoint;
   prsDetailHeaderTitle: DragProbePoint;
   prsDetailBackBtn: DragProbePoint;
@@ -403,25 +404,45 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
     />,
   );
 
-  const prsListMarkup = renderMarkup(
-    <SingleWindowPrsView
-      projects={PROJECTS}
-      projectScope="all"
-      onAnchorProject={noop}
-      onRequestAddProject={noop}
-      onOpenIssueInProject={noop}
-      onOpenProjectSettings={noop}
+  const allIssueEditHeaderMarkup = renderMarkup(
+    <IssueEditablePage
+      mode="edit"
+      form={EMPTY_FORM}
+      isSaving={false}
+      errorMessage={null}
+      titleError={null}
+      availableLabels={[]}
+      isLoadingLabels={false}
+      labelsErrorMessage={null}
+      titleInputRef={createRef()}
+      selectedIssue={null}
+      onCancel={noop}
+      onSubmit={noop}
+      onFormChange={noop}
+      onSelectAttachment={async () => null}
+      onPreviewAttachment={noop}
+      onDownloadAttachment={noop}
+      onRemoveAttachment={noop}
+      onDeleteIssue={noop}
+      projectId={1}
     />,
   );
 
-  const prsDetailMarkup = renderMarkup(
-    <SingleWindowPrsView
+  const allPrsDetailMarkup = renderMarkup(
+    <SingleWindowIssuesView
       projects={PROJECTS}
       projectScope="all"
-      openDetail={{ projectId: 1, provider: "github", number: 12 }}
+      issuesDrill={null}
+      requestedIssue={null}
+      issueCreateRequest={null}
+      prsOpenDetail={{ projectId: 1, provider: "github", number: 12 }}
       onAnchorProject={noop}
       onRequestAddProject={noop}
+      onOpenAgentSession={noop}
       onOpenIssueInProject={noop}
+      onCreateIssueInProject={noop}
+      onExitIssuesDrill={noop}
+      onOpenProjectSettingsLabels={noop}
       onOpenProjectSettings={noop}
     />,
   );
@@ -476,8 +497,8 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
     singleProjectIssueEdit: singleProjectIssueEditMarkup,
     singleProjectIssueReadonly: singleProjectIssueReadonlyMarkup,
     issuesDrill: issuesDrillMarkup,
-    prsList: prsListMarkup,
-    prsDetail: prsDetailMarkup,
+    allIssueEditHeader: allIssueEditHeaderMarkup,
+    allPrsDetail: allPrsDetailMarkup,
     prsDetailLoadedHeader: prsDetailLoadedHeaderMarkup,
     projectGuide: projectGuideMarkup,
     settingsAgents: settingsAgentsMarkup,
@@ -644,23 +665,25 @@ const singleProjectIssueReadonlyTitle = probeRect(readonlyHeader.querySelector("
 const singleProjectIssueReadonlyBackBtn = probeRect(readonlyHeader.querySelector(".issue-detail-heading button"));
 
 slot.innerHTML = views.issuesDrill;
-const drillBar = document.querySelector(".sw-issues-drill-bar");
-const issuesDrillBarBlank = probePoint(Math.round(drillBar.getBoundingClientRect().right - 80), 18);
-const issuesDrillProjectName = probeRect(drillBar.querySelector(".sw-issues-drill-project__name"));
-const issuesDrillBackBtn = probeRect(drillBar.querySelector("button"));
-const drillInnerHeader = document.querySelector(".sw-issues-drill-body .issue-surface-header");
-const issuesDrillInnerHeaderBlank = probeRect(drillInnerHeader);
+const drillOuterHeader = document.querySelector(".sw-global-issues-shell > .issue-surface-header");
+const issuesDrillHeaderBlank = probeRect(drillOuterHeader);
+const issuesDrillTabBtn = probeRect(drillOuterHeader.querySelector('[role="tab"]'));
+const issuesDrillBarAbsent = document.querySelector(".sw-issues-drill-bar") === null;
+const issuesDrillInnerBoardHeaderAbsent = document.querySelector(".activity-surface--issues .issue-surface-header") === null;
+slot.innerHTML = views.allIssueEditHeader;
+const issuesDrillEditHeaderBlank = probeRect(document.querySelector(".issue-surface-header--fullscreen"));
 
-slot.innerHTML = views.prsList;
-const prsHeader = document.querySelector(".sw-prs-shell > .issue-surface-header");
-const prsListHeaderBlank = probeRect(prsHeader);
-const prsListHeaderTitle = probeRect(prsHeader.querySelector(".issue-surface-header__title"));
+slot.innerHTML = views.allPrsDetail;
+const allPrsOuterHeader = document.querySelector(".sw-global-issues-shell > .issue-surface-header");
+const allPrsDetailHeaderBlank = probeRect(allPrsOuterHeader);
+const allPrsDetailTabBtn = probeRect(allPrsOuterHeader.querySelector('[role="tab"]'));
+const allPrsInnerHeader = document.querySelector(".sw-global-issues-shell > .issue-page--fullscreen .issue-surface-header--fullscreen");
+const allPrsDetailInnerHeaderBlank = probeRect(allPrsInnerHeader);
 
-slot.innerHTML = views.prsDetail;
-const prsDetailHeader = document.querySelector(".sw-prs-shell .issue-surface-header--fullscreen");
+slot.innerHTML = views.prsDetailLoadedHeader;
+const prsDetailHeader = document.querySelector(".issue-surface-header--fullscreen");
 const prsDetailHeaderBlank = probeRect(prsDetailHeader);
 const prsDetailBackBtn = probeRect(prsDetailHeader.querySelector(".issue-detail-heading button"));
-slot.innerHTML = views.prsDetailLoadedHeader;
 const prsDetailHeaderTitle = probeRect(document.querySelector(".issue-surface-header__title"));
 
 slot.innerHTML = views.projectGuide;
@@ -753,12 +776,14 @@ document.getElementById("out").textContent = JSON.stringify({
   singleProjectIssueReadonlyBlank,
   singleProjectIssueReadonlyTitle,
   singleProjectIssueReadonlyBackBtn,
-  issuesDrillBarBlank,
-  issuesDrillProjectName,
-  issuesDrillBackBtn,
-  issuesDrillInnerHeaderBlank,
-  prsListHeaderBlank,
-  prsListHeaderTitle,
+  issuesDrillHeaderBlank,
+  issuesDrillTabBtn,
+  issuesDrillBarAbsent,
+  issuesDrillInnerBoardHeaderAbsent,
+  issuesDrillEditHeaderBlank,
+  allPrsDetailHeaderBlank,
+  allPrsDetailTabBtn,
+  allPrsDetailInnerHeaderBlank,
   prsDetailHeaderBlank,
   prsDetailHeaderTitle,
   prsDetailBackBtn,
@@ -847,13 +872,16 @@ describe("single-window drag region browser measurements", () => {
       expect(m.singleProjectIssueReadonlyTitle.dragged).toBe(true);
       expect(m.singleProjectIssueReadonlyBackBtn.dragged).toBe(false);
 
-      expect(m.issuesDrillBarBlank.dragged).toBe(true);
-      expect(m.issuesDrillProjectName.dragged).toBe(true);
-      expect(m.issuesDrillBackBtn.dragged).toBe(false);
-      expect(m.issuesDrillInnerHeaderBlank.dragged).toBe(false);
+      expect(m.issuesDrillHeaderBlank.dragged).toBe(true);
+      expect(m.issuesDrillTabBtn.dragged).toBe(false);
+      expect(m.issuesDrillBarAbsent).toBe(true);
+      expect(m.issuesDrillInnerBoardHeaderAbsent).toBe(true);
+      expect(m.issuesDrillEditHeaderBlank.dragged).toBe(false);
 
-      expect(m.prsListHeaderBlank.dragged).toBe(true);
-      expect(m.prsListHeaderTitle.dragged).toBe(true);
+      expect(m.allPrsDetailHeaderBlank.dragged).toBe(true);
+      expect(m.allPrsDetailTabBtn.dragged).toBe(false);
+      expect(m.allPrsDetailInnerHeaderBlank.dragged).toBe(false);
+
       expect(m.prsDetailHeaderBlank.dragged).toBe(true);
       expect(m.prsDetailHeaderTitle.dragged).toBe(true);
       expect(m.prsDetailBackBtn.dragged).toBe(false);

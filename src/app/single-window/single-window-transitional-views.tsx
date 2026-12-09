@@ -4,7 +4,6 @@ import type { IssueOpenRequest } from "../../features/issues/issue-open-request"
 import type { ChangeRequestRef } from "../../features/issues/use-change-request-navigation";
 import type { ProjectSummary } from "../app";
 import { SingleWindowIssuesView } from "./single-window-issues-view";
-import { SingleWindowPrsView } from "./single-window-prs-view";
 import type {
   SingleWindowProjectScope,
   SingleWindowWorkspaceTab,
@@ -17,7 +16,7 @@ import type {
 } from "./use-single-window-issue-navigation";
 
 export interface SingleWindowTransitionalViewsProps {
-  activeView: "issues" | "prs" | "workspace";
+  activeView: "issues" | "workspace";
   projects: ProjectSummary[];
   projectScope: SingleWindowProjectScope;
   anchoredProject: ProjectSummary | null;
@@ -72,6 +71,8 @@ export function SingleWindowTransitionalViews({
         requestedIssue={requestedIssue}
         issueCreateRequest={issueCreateRequest}
         issuesReturnSignal={issuesReturnSignal}
+        prsOpenDetail={prsOpenDetail}
+        onPrOpenDetailConsumed={onPrOpenDetailConsumed}
         onAnchorProject={onAnchorProject}
         onRequestAddProject={onRequestAddProject}
         onOpenAgentSession={onOpenAgentSession}
@@ -80,21 +81,6 @@ export function SingleWindowTransitionalViews({
         onCreateIssueInProject={onCreateIssueInProject}
         onExitIssuesDrill={onExitIssuesDrill}
         onOpenProjectSettingsLabels={onOpenProjectSettingsLabels}
-        onOpenProjectSettings={onOpenProjectSettings}
-      />
-    );
-  }
-
-  if (activeView === "prs") {
-    return (
-      <SingleWindowPrsView
-        projects={projects}
-        projectScope={projectScope}
-        openDetail={prsOpenDetail}
-        onOpenDetailConsumed={onPrOpenDetailConsumed}
-        onAnchorProject={onAnchorProject}
-        onRequestAddProject={onRequestAddProject}
-        onOpenIssueInProject={onOpenIssueInProject}
         onOpenProjectSettings={onOpenProjectSettings}
       />
     );

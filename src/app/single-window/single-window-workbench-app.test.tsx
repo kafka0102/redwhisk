@@ -70,6 +70,7 @@ const childPropsCapture = vi.hoisted(() => ({
   unifiedSettingsProps: null as Record<string, unknown> | null,
   sessionsPaneProps: null as Record<string, unknown> | null,
   draftViewProps: null as Record<string, unknown> | null,
+  issuesActivityProps: null as Record<string, unknown> | null,
 }));
 
 const windowFullscreenMocks = vi.hoisted(() => ({
@@ -186,39 +187,43 @@ vi.mock("../../features/settings/unified-settings-activity", () => ({
 }));
 
 vi.mock("../../features/issues/issues-activity", () => ({
-  IssuesActivity: ({
-    projectId,
-    requestedIssue,
-    onOpenChangeRequest,
-    onOpenProjectSettingsLabels,
-    onOpenProjectSettings,
-  }: {
+  IssuesActivity: (props: {
     projectId: number;
     requestedIssue?: { issueId?: number } | null;
     onOpenChangeRequest?: (ref: { provider: string; number: number }) => void;
     onOpenProjectSettingsLabels?: () => void;
     onOpenProjectSettings?: () => void;
-  }) => (
-    <div data-testid="mock-issues-activity">
-      <span>
-        Issues:{projectId}:{requestedIssue?.issueId ?? "none"}
-      </span>
-      <button
-        type="button"
-        onClick={() =>
-          onOpenChangeRequest?.({ provider: "github", number: 88 })
-        }
-      >
-        打开关联 PR 88
-      </button>
-      <button type="button" onClick={() => onOpenProjectSettingsLabels?.()}>
-        打开标签设置
-      </button>
-      <button type="button" onClick={() => onOpenProjectSettings?.()}>
-        打开项目 Issues 设置
-      </button>
-    </div>
-  ),
+  }) => {
+    childPropsCapture.issuesActivityProps = props;
+    const {
+      projectId,
+      requestedIssue,
+      onOpenChangeRequest,
+      onOpenProjectSettingsLabels,
+      onOpenProjectSettings,
+    } = props;
+    return (
+      <div data-testid="mock-issues-activity">
+        <span>
+          Issues:{projectId}:{requestedIssue?.issueId ?? "none"}
+        </span>
+        <button
+          type="button"
+          onClick={() =>
+            onOpenChangeRequest?.({ provider: "github", number: 88 })
+          }
+        >
+          打开关联 PR 88
+        </button>
+        <button type="button" onClick={() => onOpenProjectSettingsLabels?.()}>
+          打开标签设置
+        </button>
+        <button type="button" onClick={() => onOpenProjectSettings?.()}>
+          打开项目 Issues 设置
+        </button>
+      </div>
+    );
+  },
 }));
 vi.mock("../../features/issues/change-request-panel", () => ({
   ChangeRequestPanel: ({
@@ -348,6 +353,7 @@ describe("SingleWindowWorkbenchApp", () => {
     childPropsCapture.unifiedSettingsProps = null;
     childPropsCapture.sessionsPaneProps = null;
     childPropsCapture.draftViewProps = null;
+    childPropsCapture.issuesActivityProps = null;
     openDialogMock.mockReset();
     createProjectMock.mockReset();
     getProjectIconMock
@@ -662,8 +668,13 @@ describe("SingleWindowWorkbenchApp", () => {
       });
     });
 
-    // PRs -> project-issues
-    await user.click(screen.getByRole("button", { name: "PRs" }));
+    // All 态 Pull requests Tab -> project-issues
+    await user.click(
+      screen.getByRole("button", { name: /redwhisk \(切换项目范围\)/ }),
+    );
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "Issues" }));
+    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-pr-panel")).toBeInTheDocument();
     });
@@ -801,8 +812,8 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(screen.queryByText("选择一个项目以继续")).not.toBeInTheDocument();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
-    // All 态冷启动点击 PRs 直接渲染跨项目 PRs 视图，不展示项目引导也不加载终端
-    await user.click(screen.getByRole("button", { name: "PRs" }));
+    // All 态冷启动在 Issues 内切 Pull requests Tab 直接渲染跨项目 PR 列表，不展示项目引导也不加载终端
+    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-pr-panel")).toHaveTextContent(
         "PRs:null:mixed",
@@ -814,18 +825,15 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(screen.queryByText("选择一个项目以继续")).not.toBeInTheDocument();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
-    // 切到单项目 redwhisk 后立即挂载单项目 PRs，随后切到 Issues 挂载 IssuesActivity
+    // 切到单项目 redwhisk 后直接挂载单项目 IssuesActivity（且不传外部 onOpenChangeRequest）
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
-    await waitFor(() => {
-      expect(screen.getByTestId("mock-pr-panel")).toHaveTextContent(
-        "PRs:1:remote",
-      );
-    });
-    await user.click(screen.getByRole("button", { name: "Issues" }));
     expect(screen.getByTestId("mock-issues-activity")).toHaveTextContent(
       "Issues:1:none",
     );
+    expect(
+      childPropsCapture.issuesActivityProps?.onOpenChangeRequest,
+    ).toBeUndefined();
 
     // 切到工作区默认停在代码视图，不触发终端加载；点击终端才加载
     await user.click(screen.getByRole("button", { name: "工作区" }));
@@ -1062,7 +1070,7 @@ describe("SingleWindowWorkbenchApp", () => {
     }
   });
 
-  it("支持单项目 Issue 跳往 PR 详情、消费返回与跨项目 PR 跳回对应项目 Issue", async () => {
+  it("单项目直挂 IssuesActivity 不传外部 PR 回调；All 态支持跨 Tab Issue↔PR 双向直达与消费返回", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
@@ -1070,27 +1078,23 @@ describe("SingleWindowWorkbenchApp", () => {
       expect(screen.getByText("单窗口运行会话")).toBeInTheDocument();
     });
 
-    // 切到单项目 redwhisk -> Issues -> 点关联 PR 88 跳转到 PRs 详情
+    // 切到单项目 redwhisk -> Issues：直挂 IssuesActivity 且不传 onOpenChangeRequest
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await user.click(screen.getByRole("button", { name: "Issues" }));
-    await user.click(screen.getByRole("button", { name: "打开关联 PR 88" }));
+    expect(screen.getByTestId("mock-issues-activity")).toHaveTextContent(
+      "Issues:1:none",
+    );
+    expect(
+      childPropsCapture.issuesActivityProps?.onOpenChangeRequest,
+    ).toBeUndefined();
 
-    await waitFor(() => {
-      expect(screen.getByTestId("mock-pr-panel")).toHaveTextContent(
-        "PRDetail:1:github:88",
-      );
-    });
-
-    // 返回列表时消费并清除 prsOpenDetail
-    await user.click(screen.getByRole("button", { name: "返回 PR 列表" }));
-    expect(screen.queryByText(/PRDetail:/)).not.toBeInTheDocument();
-
-    // 切回 All 态，在跨项目 PRs 中打开项目 2 的关联 Issue 99，应切到 Issues 并下钻到项目 2
+    // 切回 All 态并打开 Pull requests Tab，点击项目 2 关联 Issue 99，同容器切到 Issues Tab 并打开 Issues:2:99（无双层返回栏）
     await user.click(
       screen.getByRole("button", { name: /redwhisk \(切换项目范围\)/ }),
     );
     await user.click(screen.getByRole("button", { name: /^所有项目/ }));
+    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
     await user.click(screen.getByRole("button", { name: "打开关联 Issue 99" }));
 
     await waitFor(() => {
@@ -1098,9 +1102,30 @@ describe("SingleWindowWorkbenchApp", () => {
         "Issues:2:99",
       );
     });
+    expect(document.querySelector(".sw-issues-drill-bar")).toBeNull();
     expect(
-      screen.getByRole("button", { name: "← 全部 Issues" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "← 全部 Issues" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Issues/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // 在 All 态下钻 IssuesActivity 中点关联 PR 88，同容器切回 Pull requests Tab 并打开 PR 详情
+    await user.click(screen.getByRole("button", { name: "打开关联 PR 88" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("mock-pr-panel")).toHaveTextContent(
+        "PRDetail:2:github:88",
+      );
+    });
+    expect(screen.getByRole("tab", { name: /Pull requests/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    // 返回列表时消费并清除 prsOpenDetail
+    await user.click(screen.getByRole("button", { name: "返回 PR 列表" }));
+    expect(screen.queryByText(/PRDetail:/)).not.toBeInTheDocument();
   });
 
   it("点击顶部收起按钮折叠左侧栏并展示展开按钮，点击展开按钮恢复侧栏", async () => {
@@ -1158,9 +1183,8 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(css).toContain(
       ".sw-workbench--sidebar-collapsed .issue-surface-header",
     );
-    expect(css).toContain(
-      ".sw-workbench--sidebar-collapsed .sw-issues-drill-bar",
-    );
+    expect(css).not.toContain(".sw-issues-drill-bar");
+    expect(css).not.toContain(".sw-prs-shell");
     expect(css).toContain("padding-left: 112px;");
     expect(css).toContain(".sw-workbench--sidebar-collapsed .settings-menu");
     expect(css).toContain("padding-top: 44px;");

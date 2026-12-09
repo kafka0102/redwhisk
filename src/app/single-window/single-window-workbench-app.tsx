@@ -202,7 +202,6 @@ export function SingleWindowWorkbenchApp(): ReactElement {
           ) : null}
 
           {workbench.activeView === "issues" ||
-          workbench.activeView === "prs" ||
           workbench.activeView === "workspace" ? (
             <SingleWindowTransitionalViews
               activeView={workbench.activeView}

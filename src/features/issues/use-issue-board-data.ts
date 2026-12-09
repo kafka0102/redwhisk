@@ -45,6 +45,7 @@ interface UseIssueBoardDataOptions {
   hasRequestedIssue: boolean;
   requestedIssueId: number | null;
   openIntent: IssueOpenIntent | null;
+  hasRequestedChangeRequest: boolean;
   issues: IssueBoardRecord[];
   laneTotals: LaneTotalsMap;
   laneLoadState: LaneLoadStateMap;
@@ -80,6 +81,7 @@ export function useIssueBoardData({
   hasRequestedIssue,
   requestedIssueId,
   openIntent,
+  hasRequestedChangeRequest,
   issues,
   laneTotals,
   laneLoadState,
@@ -107,9 +109,11 @@ export function useIssueBoardData({
   t,
 }: UseIssueBoardDataOptions) {
   const onOpenRunIntentRef = useRef(onOpenRunIntent);
+  const hasRequestedChangeRequestRef = useRef(hasRequestedChangeRequest);
   useEffect(() => {
     onOpenRunIntentRef.current = onOpenRunIntent;
-  }, [onOpenRunIntent]);
+    hasRequestedChangeRequestRef.current = hasRequestedChangeRequest;
+  }, [hasRequestedChangeRequest, onOpenRunIntent]);
 
   useEffect(() => {
     let isMounted = true;
@@ -121,7 +125,11 @@ export function useIssueBoardData({
         openRequestToken,
         hasRequestedIssue,
       );
-      const openDetailImmediately = applyOpenRequest && openIntent !== "run";
+      const suppressIssueRestore = hasRequestedChangeRequestRef.current;
+      const effectiveApplyOpenRequest =
+        applyOpenRequest && !suppressIssueRestore;
+      const openDetailImmediately =
+        effectiveApplyOpenRequest && openIntent !== "run";
       setIsLoading(true);
       setErrorMessage(null);
       loadingMoreRef.current.clear();
@@ -132,11 +140,15 @@ export function useIssueBoardData({
       hideCompletionLoadingDialog();
       setIsDeletingIssue(false);
       setIsAdvancingStatus(false);
-      if (applyOpenRequest || !cachedState?.dialogMode) {
+      if (
+        applyOpenRequest ||
+        suppressIssueRestore ||
+        !cachedState?.dialogMode
+      ) {
         setIssues([]);
         setLaneLoadState(INITIAL_LANE_LOAD_STATE);
         setLaneTotals(INITIAL_LANE_TOTALS);
-        setSelectedIssueId(applyOpenRequest ? requestedIssueId : null);
+        setSelectedIssueId(effectiveApplyOpenRequest ? requestedIssueId : null);
         setDialogMode(openDetailImmediately ? "edit" : null);
         setIsReadOnlyEditRequested(false);
         setForm(EMPTY_FORM);
@@ -153,15 +165,17 @@ export function useIssueBoardData({
           return;
         }
 
+        const suppressAfterLoad = hasRequestedChangeRequestRef.current;
         const restored = resolveLoadedIssuePage({
           issues: response.issues,
           statusTotals: response.statusTotals,
-          applyOpenRequest,
+          applyOpenRequest: applyOpenRequest && !suppressAfterLoad,
           requestedIssueId,
           openIntent,
-          cached: applyOpenRequest
-            ? null
-            : (issuePageStateCache.get(projectId) ?? null),
+          cached:
+            applyOpenRequest || suppressAfterLoad
+              ? null
+              : (issuePageStateCache.get(projectId) ?? null),
         });
         if (applyOpenRequest) {
           markIssueOpenRequestApplied(projectId, openRequestToken);

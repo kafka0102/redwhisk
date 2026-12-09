@@ -7,7 +7,10 @@ export interface ChangeRequestRef {
   number: number;
 }
 
-export function useChangeRequestNavigation(): {
+export function useChangeRequestNavigation(options?: {
+  requestedChangeRequest?: ChangeRequestRef | null;
+  onRequestedChangeRequestConsumed?: () => void;
+}): {
   boardPane: IssueBoardPane;
   openDetail: ChangeRequestRef | null;
   resetDetailSignal: number;
@@ -16,12 +19,38 @@ export function useChangeRequestNavigation(): {
   consumeOpenDetail: () => void;
   resetChangeRequestDetail: () => void;
 } {
-  const [boardPane, setBoardPaneState] = useState<IssueBoardPane>("issues");
-  const [openDetail, setOpenDetail] = useState<ChangeRequestRef | null>(null);
+  const requestedChangeRequest = options?.requestedChangeRequest ?? null;
+  const onRequestedChangeRequestConsumed =
+    options?.onRequestedChangeRequestConsumed;
+
+  const [boardPane, setBoardPaneState] = useState<IssueBoardPane>(() =>
+    requestedChangeRequest ? "pullRequests" : "issues",
+  );
+  const [openDetail, setOpenDetail] = useState<ChangeRequestRef | null>(
+    () => requestedChangeRequest,
+  );
+  const [prevRequested, setPrevRequested] = useState<ChangeRequestRef | null>(
+    () => requestedChangeRequest,
+  );
   const [resetDetailSignal, setResetDetailSignal] = useState(0);
+
+  if (
+    requestedChangeRequest !== prevRequested &&
+    (requestedChangeRequest?.provider !== prevRequested?.provider ||
+      requestedChangeRequest?.number !== prevRequested?.number)
+  ) {
+    setPrevRequested(requestedChangeRequest);
+    if (requestedChangeRequest) {
+      setOpenDetail(requestedChangeRequest);
+      setBoardPaneState("pullRequests");
+    }
+  }
 
   function setBoardPane(pane: IssueBoardPane): void {
     if (pane === "issues") {
+      if (openDetail != null || requestedChangeRequest != null) {
+        onRequestedChangeRequestConsumed?.();
+      }
       setOpenDetail(null);
     }
     setBoardPaneState(pane);
@@ -34,6 +63,7 @@ export function useChangeRequestNavigation(): {
 
   function consumeOpenDetail(): void {
     setOpenDetail(null);
+    onRequestedChangeRequestConsumed?.();
   }
 
   function resetChangeRequestDetail(): void {

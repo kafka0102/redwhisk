@@ -91,6 +91,10 @@ interface IssuesActivityProps {
   onReturnSignalExit?: () => void;
   hideBoardHeader?: boolean;
   onCloseToParent?: () => void;
+  externalPaneRequest?: { pane: IssueBoardPane; token: number } | null;
+  onExternalPaneApplied?: (pane: IssueBoardPane) => void;
+  requestedChangeRequest?: ChangeRequestRef | null;
+  onRequestedChangeRequestConsumed?: () => void;
   dragRegion?: boolean;
 }
 
@@ -108,6 +112,10 @@ export function IssuesActivity({
   onReturnSignalExit,
   hideBoardHeader = false,
   onCloseToParent,
+  externalPaneRequest = null,
+  onExternalPaneApplied,
+  requestedChangeRequest = null,
+  onRequestedChangeRequestConsumed,
   dragRegion = false,
 }: IssuesActivityProps) {
   const { locale, messages, t } = useI18n();
@@ -116,6 +124,7 @@ export function IssuesActivity({
     requestedIssue,
     legacyRequestedIssueId,
     createRequestToken,
+    hasRequestedChangeRequest: Boolean(requestedChangeRequest),
   });
   const { hasRequestedIssue, openIntent, openRequestToken, requestedIssueId } =
     initialPageState;
@@ -184,7 +193,10 @@ export function IssuesActivity({
   } = useIssueSyncChrome(projectId, reloadMirroredIssues, () =>
     setErrorMessage(t("issues.displayModeSaveFailed")),
   );
-  const changeRequestNav = useChangeRequestNavigation();
+  const changeRequestNav = useChangeRequestNavigation({
+    requestedChangeRequest,
+    onRequestedChangeRequestConsumed,
+  });
   const [prDetailOpen, setPrDetailOpen] = useState(false);
   const hasExternalChangeRequestHandler = Boolean(onOpenChangeRequest);
   const activePane: IssueBoardPane = hasExternalChangeRequestHandler
@@ -374,6 +386,9 @@ export function IssuesActivity({
     resetChangeRequestDetail: changeRequestNav.resetChangeRequestDetail,
     onOpenAgentsActivity,
     onCloseToParent,
+    externalPaneRequest,
+    onExternalPaneApplied,
+    requestedChangeRequest,
   });
 
   const { lanes, loadMoreIssues } = useIssueBoardData({
@@ -383,6 +398,7 @@ export function IssuesActivity({
     hasRequestedIssue,
     requestedIssueId,
     openIntent,
+    hasRequestedChangeRequest: Boolean(requestedChangeRequest),
     issues,
     laneTotals,
     laneLoadState,

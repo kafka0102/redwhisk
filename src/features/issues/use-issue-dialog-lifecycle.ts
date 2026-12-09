@@ -31,6 +31,8 @@ import {
   serializeAttachments,
 } from "./issue-form/issue-description-serializer";
 import { CompletionCancelledError } from "./use-issue-completion-flow";
+import type { ChangeRequestRef } from "./use-change-request-navigation";
+import { useIssuePaneNavigation } from "./use-issue-pane-navigation";
 import type { RunDialogIssue } from "./use-issue-run-dialog";
 import {
   clearIssuePageStateCache,
@@ -87,6 +89,9 @@ interface UseIssueDialogLifecycleOptions {
   resetChangeRequestDetail: () => void;
   onOpenAgentsActivity?: (sessionId: number) => void;
   onCloseToParent?: () => void;
+  externalPaneRequest?: { pane: IssueBoardPane; token: number } | null;
+  onExternalPaneApplied?: (pane: IssueBoardPane) => void;
+  requestedChangeRequest?: ChangeRequestRef | null;
 }
 
 export function useIssueDialogLifecycle({
@@ -130,6 +135,9 @@ export function useIssueDialogLifecycle({
   resetChangeRequestDetail,
   onOpenAgentsActivity,
   onCloseToParent,
+  externalPaneRequest = null,
+  onExternalPaneApplied,
+  requestedChangeRequest = null,
 }: UseIssueDialogLifecycleOptions) {
   publishIssueDialogMode(dialogMode === "create" ? "create" : "edit");
 
@@ -291,60 +299,26 @@ export function useIssueDialogLifecycle({
     onExit();
   }
 
-  async function confirmDiscardIfDirty(): Promise<boolean> {
-    if (dialogMode == null || !isEditablePageOpen || !isFormDirty()) {
-      return true;
-    }
-    return confirm({
-      title: t("issues.discardUnsavedChangesTitle"),
-      message: t("issues.discardUnsavedChangesMessage"),
-      confirmLabel: t("issues.discardUnsavedChangesConfirm"),
-      confirmVariant: "destructive",
-    });
-  }
-
-  async function handleBoardPaneChange(
-    nextPane: IssueBoardPane,
-  ): Promise<void> {
-    if (isSaving) {
-      return;
-    }
-
-    if (nextPane === "pullRequests") {
-      if (activePane === "pullRequests" && dialogMode == null) {
-        if (prDetailOpen) {
-          resetChangeRequestDetail();
-        }
-        return;
-      }
-      if (dialogMode != null) {
-        if (!(await confirmDiscardIfDirty())) {
-          return;
-        }
-        resetDialogState();
-      }
-      setPrDetailOpen(false);
-      setBoardPane("pullRequests");
-      return;
-    }
-
-    if (dialogMode != null) {
-      if (!(await confirmDiscardIfDirty())) {
-        return;
-      }
-      if (onCloseToParent) {
-        exitDialogToRoot(onCloseToParent);
-        return;
-      }
-      closeDialog();
-      return;
-    }
-
-    if (activePane === "pullRequests") {
-      setPrDetailOpen(false);
-      setBoardPane("issues");
-    }
-  }
+  const { handleBoardPaneChange } = useIssuePaneNavigation({
+    isSaving,
+    dialogMode,
+    isEditablePageOpen,
+    isFormDirty,
+    activePane,
+    prDetailOpen,
+    setPrDetailOpen,
+    setBoardPane,
+    resetChangeRequestDetail,
+    confirm,
+    t,
+    resetDialogState,
+    closeDialog,
+    exitDialogToRoot,
+    onCloseToParent,
+    externalPaneRequest,
+    onExternalPaneApplied,
+    requestedChangeRequest,
+  });
 
   function handleFormChange(updater: SetStateAction<IssueFormState>) {
     setForm((prev) => {

@@ -139,7 +139,10 @@ describe("SingleWindowSidebar", () => {
 
     const nav = screen.getByRole("navigation", { name: "主导航" });
     const navButtons = within(nav).getAllByRole("button");
-    expect(navButtons).toHaveLength(4);
+    expect(navButtons).toHaveLength(3);
+    expect(
+      within(nav).queryByRole("button", { name: "PRs" }),
+    ).not.toBeInTheDocument();
     for (const button of navButtons) {
       expect(button.textContent?.trim()).toBe("");
     }

@@ -13,7 +13,6 @@ export type { SingleWindowProjectScope };
 export type SingleWindowPrimaryView =
   | "sessions"
   | "issues"
-  | "prs"
   | "workspace"
   | "settings";
 
