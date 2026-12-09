@@ -8,7 +8,7 @@ import {
   type ReactElement,
 } from "react";
 
-import { Button } from "@/components/ui/button";
+import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Toaster } from "../../components/ui/sonner";
 import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
 import { SingleWindowSessionsPane } from "../../features/agents/single-window/single-window-sessions-pane";
@@ -169,19 +169,6 @@ export function SingleWindowWorkbenchApp(): ReactElement {
               </button>
             </div>
           ) : null}
-          {workbench.noticeError ? (
-            <div className="sw-notice-bar" role="alert">
-              <span>{workbench.noticeError}</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={workbench.dismissNoticeError}
-              >
-                {t("singleWindow.dismissNotice")}
-              </Button>
-            </div>
-          ) : null}
 
           <div className="sw-main-content">
             {isDraftActive && workbench.draftProject ? (
@@ -336,6 +323,16 @@ export function SingleWindowWorkbenchApp(): ReactElement {
           initialDraft={workbench.createProjectDraft}
           onClose={() => workbench.setCreateProjectDraft(null)}
           onCreate={workbench.handleCreateProjectConfirmed}
+        />
+      ) : null}
+
+      {workbench.noticeError ? (
+        <AlertDialog
+          acknowledgeLabel={t("alertDialog.confirm")}
+          message={workbench.noticeError}
+          open
+          type="error"
+          onOpenChange={() => workbench.dismissNoticeError()}
         />
       ) : null}
 

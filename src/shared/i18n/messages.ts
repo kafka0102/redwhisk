@@ -19,9 +19,6 @@ export interface I18nMessages {
     sessions: string;
     globalSettings: string;
     issues: string;
-    localDataStatus: string;
-    openProjectStatus: string;
-    projectCreationStatus: string;
     projectSettings: string;
     settings: string;
     terminals: string;

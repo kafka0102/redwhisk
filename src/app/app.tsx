@@ -5,6 +5,7 @@ import { AppShell } from "./app-shell";
 import { resolveAppSurface } from "./app-surface";
 import { Toaster } from "../components/ui/sonner";
 import { PAGE_CENTER_TOASTER_ID } from "../shared/toast";
+import { AlertDialog } from "../components/ui/alert-dialog";
 import { LoadingDialog } from "../components/ui/loading-dialog";
 import "./app.css";
 import {
@@ -13,7 +14,7 @@ import {
 } from "../features/project/create-project-dialog";
 import { ProjectHome } from "../features/project/project-home";
 import { initialWorktreeSetupCommand } from "../features/project/worktree-setup-command";
-import { I18nProvider } from "../shared/i18n/i18n";
+import { I18nProvider, useI18n } from "../shared/i18n/i18n";
 import i18next, { getDefaultLocale } from "../shared/i18n/i18n-instance";
 import { WindowModeProvider } from "../shared/window-mode/window-mode-context";
 import { useWindowMode } from "../shared/window-mode/use-window-mode";
@@ -103,11 +104,10 @@ function ProjectApp() {
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [createProjectDraft, setCreateProjectDraft] =
     useState<CreateProjectDraft | null>(null);
-  const [localDataError, setLocalDataError] = useState<string | null>(null);
-  const [projectCreationError, setProjectCreationError] = useState<
-    string | null
-  >(null);
-  const [projectOpenError, setProjectOpenError] = useState<string | null>(null);
+  const [appError, setAppError] = useState<string | null>(null);
+  const [isUrlProjectLoading, setIsUrlProjectLoading] = useState(() =>
+    new URLSearchParams(window.location.search).has("projectId"),
+  );
   // 点击项目到工作台出现之间可能等待数秒（后台首次解析交互式 PATH 等），
   // 用可关闭的 loading 弹窗给出反馈，避免用户以为没点上而重复点击。
   const [isOpeningProject, setIsOpeningProject] = useState(false);
@@ -119,6 +119,7 @@ function ProjectApp() {
     sessionId: number;
   } | null>(null);
 
+  const { t } = useI18n();
   // ProjectApp 渲染 I18nProvider，自身位于 provider 之外；用 getFixedT 绑定 app 的
   // 当前 locale（首启 zh / 持久化值），保证启动状态文案与目录选择标题与界面语言一致。
   // getFixedT 每次调用都会返回新的函数引用，必须用 useMemo 固定，否则下方初始化 effect
@@ -135,7 +136,8 @@ function ProjectApp() {
         await initializeLocalData();
       } catch (error: unknown) {
         if (isMounted) {
-          setLocalDataError(getCommandErrorMessage(error, translate));
+          setAppError(getCommandErrorMessage(error, translate));
+          setIsUrlProjectLoading(false);
         }
 
         return;
@@ -151,7 +153,7 @@ function ProjectApp() {
         })
         .catch((error: unknown) => {
           if (isMounted) {
-            setLocalDataError(getCommandErrorMessage(error, translate));
+            setAppError(getCommandErrorMessage(error, translate));
           }
         });
 
@@ -166,7 +168,11 @@ function ProjectApp() {
         }
       } catch (error: unknown) {
         if (isMounted) {
-          setProjectOpenError(getCommandErrorMessage(error, translate));
+          setAppError(getCommandErrorMessage(error, translate));
+        }
+      } finally {
+        if (isMounted) {
+          setIsUrlProjectLoading(false);
         }
       }
 
@@ -188,7 +194,7 @@ function ProjectApp() {
       payload: OpenAgentSessionEventPayload,
       nextRequestId: number,
     ) {
-      setProjectOpenError(null);
+      setAppError(null);
 
       try {
         if (selectedProject?.id !== payload.projectId) {
@@ -216,7 +222,7 @@ function ProjectApp() {
         }
       } catch (error: unknown) {
         if (!isDisposed) {
-          setProjectOpenError(getCommandErrorMessage(error, translate));
+          setAppError(getCommandErrorMessage(error, translate));
         }
       }
     }
@@ -281,15 +287,14 @@ function ProjectApp() {
         return;
       }
 
-      setProjectCreationError(null);
-      setProjectOpenError(null);
+      setAppError(null);
       setIsCreatingProject(true);
 
       try {
         const selectedPath = await open({
           directory: true,
           multiple: false,
-          title: translate("projectHome.selectGitRepository"),
+          title: t("projectHome.selectGitRepository"),
         });
 
         if (typeof selectedPath !== "string") {
@@ -320,12 +325,12 @@ function ProjectApp() {
           repoDefaultBranch: validatedProject.repoDefaultBranch ?? null,
         });
       } catch (error) {
-        setProjectCreationError(getCommandErrorMessage(error, translate));
+        setAppError(getCommandErrorMessage(error, t));
       } finally {
         setIsCreatingProject(false);
       }
     },
-    [translate, isCreatingProject, setCreateProjectDraft],
+    [t, isCreatingProject, setCreateProjectDraft],
   );
 
   function handleCreateProject() {
@@ -337,8 +342,7 @@ function ProjectApp() {
   }
 
   async function handleOpenInCurrentWindow(project: ProjectSummary) {
-    setProjectCreationError(null);
-    setProjectOpenError(null);
+    setAppError(null);
     setIsOpeningProjectNoticeDismissed(false);
     setIsOpeningProject(true);
 
@@ -350,15 +354,14 @@ function ProjectApp() {
       );
       setSelectedProject(projectSummary);
     } catch (error) {
-      setProjectOpenError(getCommandErrorMessage(error, translate));
+      setAppError(getCommandErrorMessage(error, t));
     } finally {
       setIsOpeningProject(false);
     }
   }
 
   async function handleProjectOpen(project: ProjectSummary) {
-    setProjectCreationError(null);
-    setProjectOpenError(null);
+    setAppError(null);
     setIsOpeningProjectNoticeDismissed(false);
     setIsOpeningProject(true);
 
@@ -375,7 +378,7 @@ function ProjectApp() {
       );
       setSelectedProject(projectSummary);
     } catch (error) {
-      setProjectOpenError(getCommandErrorMessage(error, translate));
+      setAppError(getCommandErrorMessage(error, t));
     } finally {
       setIsOpeningProject(false);
     }
@@ -412,18 +415,9 @@ function ProjectApp() {
     [createProjectDraft],
   );
 
-  const isOpeningUrlProject = new URLSearchParams(window.location.search).has(
-    "projectId",
-  );
   // 新窗口以 ?projectId=X 启动时，selectedProject 初始为 null，首帧会渲染 ProjectHome
   // （项目列表），openProject IPC resolve 后才切到 AppShell——用户看到“项目列表一闪而过
   // 再出现目标项目窗口”。这段加载窗口内改渲染轻量加载占位，避免项目列表页被绘出。
-  const isUrlProjectLoading =
-    isOpeningUrlProject &&
-    !selectedProject &&
-    !projectOpenError &&
-    !localDataError;
-
   if (isUrlProjectLoading) {
     return (
       <main className="project-opening">
@@ -438,41 +432,19 @@ function ProjectApp() {
     );
   }
 
-  if (!selectedProject) {
-    const statusMessages = [
-      {
-        label: translate("app.localDataStatus"),
-        message: localDataError,
-      },
-      {
-        label: translate("app.projectCreationStatus"),
-        message: projectCreationError,
-      },
-      {
-        label: translate("app.openProjectStatus"),
-        message: projectOpenError,
-      },
-    ].filter(
-      (status): status is { label: string; message: string } =>
-        status.message !== null,
-    );
+  const appErrorDialog = appError ? (
+    <AlertDialog
+      acknowledgeLabel={t("alertDialog.confirm")}
+      message={appError}
+      open
+      type="error"
+      onOpenChange={() => setAppError(null)}
+    />
+  ) : null;
 
+  if (!selectedProject) {
     return (
       <>
-        {statusMessages.length > 0 ? (
-          <div className="local-data-status-stack">
-            {statusMessages.map((status) => (
-              <div
-                className="local-data-status"
-                key={status.label}
-                role="status"
-                aria-label={status.label}
-              >
-                {status.message}
-              </div>
-            ))}
-          </div>
-        ) : null}
         <ProjectHome
           isCreatingProject={isCreatingProject}
           projects={projects}
@@ -495,6 +467,7 @@ function ProjectApp() {
           open={isOpeningProject && !isOpeningProjectNoticeDismissed}
           onOpenChange={() => setIsOpeningProjectNoticeDismissed(true)}
         />
+        {appErrorDialog}
       </>
     );
   }
@@ -524,6 +497,7 @@ function ProjectApp() {
           onCreate={handleCreateProjectConfirmed}
         />
       ) : null}
+      {appErrorDialog}
     </>
   );
 }

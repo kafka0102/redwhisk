@@ -33,6 +33,10 @@ import {
   type ProjectRecord,
 } from "../features/project/project-commands";
 import { resetIssuePageStateCacheForTests } from "../features/issues/issues-activity-cache";
+import {
+  expectAlertDialog,
+  expectNoAlertDialog,
+} from "../test/alert-dialog-helpers";
 
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   open: vi.fn(),
@@ -811,19 +815,25 @@ describe("App project entry", () => {
   });
 
   it("shows URL project open failures as project open errors", async () => {
+    const user = userEvent.setup();
     window.history.replaceState(null, "", "/?projectId=2");
 
     render(<App />);
 
-    expect(
-      await screen.findByRole("status", { name: "打开项目状态" }),
-    ).toHaveTextContent("Project 路径不存在或不可访问。");
-    expect(
-      screen.queryByRole("status", { name: "本地数据状态" }),
-    ).not.toBeInTheDocument();
+    const dialog = await expectAlertDialog("Project 路径不存在或不可访问。", {
+      type: "error",
+      acknowledgeLabel: "确定",
+    });
+    expect(document.querySelector(".local-data-status-stack")).toBeNull();
     expect(
       screen.queryByRole("navigation", { name: "活动栏" }),
     ).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "确定" }));
+    expectNoAlertDialog();
+    expect(
+      screen.getByRole("searchbox", { name: "搜索项目" }),
+    ).toBeInTheDocument();
   });
 
   it("opens the Project workbench with Issues selected by default", async () => {
@@ -1143,13 +1153,21 @@ describe("App project entry", () => {
     expect(openProjectMock).toHaveBeenCalledWith({
       projectId: 2,
     });
-    expect(
-      await screen.findByRole("status", { name: "打开项目状态" }),
-    ).toHaveTextContent("Project 路径不存在或不可访问。");
+    const dialog = await expectAlertDialog("Project 路径不存在或不可访问。", {
+      type: "error",
+      acknowledgeLabel: "确定",
+    });
+    expect(document.querySelector(".local-data-status-stack")).toBeNull();
     expect(
       screen.queryByRole("navigation", { name: "活动栏" }),
     ).not.toBeInTheDocument();
     expect(screen.getByText("路径不可用")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "确定" }));
+    expectNoAlertDialog();
+    expect(
+      screen.getByRole("searchbox", { name: "搜索项目" }),
+    ).toBeInTheDocument();
   });
 
   it("creates a project from the toolbar and opens Issues", async () => {
@@ -1253,15 +1271,23 @@ describe("App project entry", () => {
 
     await user.click(await screen.findByRole("button", { name: "新建项目" }));
 
+    const dialog = await expectAlertDialog("所选目录不是 Git Repository。", {
+      type: "error",
+      acknowledgeLabel: "确定",
+    });
+    expect(document.querySelector(".local-data-status-stack")).toBeNull();
     expect(
-      await screen.findByRole("status", { name: "创建项目状态" }),
-    ).toHaveTextContent("所选目录不是 Git Repository。");
+      screen.queryByRole("status", { name: "创建项目状态" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("dialog", { name: "新建项目" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("navigation", { name: "活动栏" }),
     ).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "确定" }));
+    expectNoAlertDialog();
     expect(
       screen.getByRole("searchbox", { name: "搜索项目" }),
     ).toBeInTheDocument();
@@ -1275,13 +1301,18 @@ describe("App project entry", () => {
 
     await user.click(await screen.findByRole("button", { name: "新建项目" }));
 
-    expect(
-      await screen.findByRole("status", { name: "创建项目状态" }),
-    ).toHaveTextContent("dialog unavailable");
+    const dialog = await expectAlertDialog("dialog unavailable", {
+      type: "error",
+      acknowledgeLabel: "确定",
+    });
+    expect(document.querySelector(".local-data-status-stack")).toBeNull();
     expect(createProjectMock).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("navigation", { name: "活动栏" }),
     ).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "确定" }));
+    expectNoAlertDialog();
   });
 
   it("disables create while the directory dialog is pending", async () => {
@@ -1340,6 +1371,7 @@ describe("App project entry", () => {
   });
 
   it("shows a local data initialization failure without hiding Project Home", async () => {
+    const user = userEvent.setup();
     initializeLocalDataMock.mockRejectedValue({
       code: "LOCAL_DATA_INITIALIZATION_FAILED",
       message: "本地数据初始化失败。",
@@ -1347,9 +1379,14 @@ describe("App project entry", () => {
 
     render(<App />);
 
-    expect(
-      await screen.findByRole("status", { name: "本地数据状态" }),
-    ).toHaveTextContent("本地数据初始化失败。");
+    const dialog = await expectAlertDialog("本地数据初始化失败。", {
+      type: "error",
+      acknowledgeLabel: "确定",
+    });
+    expect(document.querySelector(".local-data-status-stack")).toBeNull();
+
+    await user.click(within(dialog).getByRole("button", { name: "确定" }));
+    expectNoAlertDialog();
     expect(
       screen.getByRole("searchbox", { name: "搜索项目" }),
     ).toBeInTheDocument();
@@ -1964,12 +2001,8 @@ describe("App project entry", () => {
     await waitFor(() => {
       expect(listProjectsMock).toHaveBeenCalledTimes(3);
     });
-    expect(
-      screen.queryByRole("status", { name: "本地数据状态" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("status", { name: "打开项目状态" }),
-    ).not.toBeInTheDocument();
+    expectNoAlertDialog();
+    expect(document.querySelector(".local-data-status-stack")).toBeNull();
 
     const unlistenCountBeforeUnmount =
       tauriEventMocks.unlisten.mock.calls.length;

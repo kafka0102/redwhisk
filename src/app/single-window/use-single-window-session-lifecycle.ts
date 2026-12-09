@@ -7,7 +7,6 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { toast } from "sonner";
 
 import {
   listAgentSessions,
@@ -202,7 +201,6 @@ export function useSingleWindowSessionLifecycle({
         } catch (error: unknown) {
           const message = getCommandErrorMessage(error, t);
           setNoticeError(message);
-          toast.error(message);
           return;
         }
       }
@@ -212,7 +210,6 @@ export function useSingleWindowSessionLifecycle({
           sessionId,
         });
         setNoticeError(notFoundMessage);
-        toast.error(notFoundMessage);
         return;
       }
 

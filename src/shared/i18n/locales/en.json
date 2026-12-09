@@ -6,10 +6,7 @@
     "sessions": "Sessions",
     "globalSettings": "Global Settings",
     "issues": "Issues",
-    "localDataStatus": "Local data status",
-    "openProjectStatus": "Project open status",
     "openingProject": "Opening project…",
-    "projectCreationStatus": "Project creation status",
     "projectSettings": "Project Settings",
     "settings": "Settings",
     "terminals": "Terminals",
@@ -63,7 +60,8 @@
     "versionUnknown": "Version —"
   },
   "alertDialog": {
-    "acknowledge": "OK"
+    "acknowledge": "OK",
+    "confirm": "OK"
   },
   "confirmDialog": {
     "cancel": "Cancel",
@@ -1834,7 +1832,6 @@
     "selectProjectForChangesTitle": "Select a project to view changes",
     "noProjectsGuideHint": "No projects yet. Add a local Git repository to get started.",
     "openSessionNotFound": "Session #{{sessionId}} was not found. It may have been deleted.",
-    "dismissNotice": "Dismiss notice",
     "timeJustNow": "just now",
     "timeMinutes": "{{count}}m ago",
     "timeHours": "{{count}}h ago",

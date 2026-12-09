@@ -38,14 +38,6 @@ const eventMock = vi.hoisted(() => ({
   handlers: new Map<string, Set<(payload: unknown) => void>>(),
 }));
 
-const toastMock = vi.hoisted(() => ({
-  error: vi.fn(),
-}));
-
-vi.mock("sonner", () => ({
-  toast: toastMock,
-}));
-
 vi.mock("../../shared/tauri-event/use-tauri-event", () => ({
   subscribeTauriEvent: vi.fn(
     (name: string, handler: (payload: unknown) => void) => {
@@ -362,14 +354,10 @@ describe("useSingleWindowSessionLifecycle", () => {
       await result.current.openSessionById(999);
     });
     expect(result.current.noticeError).toBe("reload failed");
-    expect(toastMock.error).toHaveBeenCalledWith("reload failed");
 
     await act(async () => {
       await result.current.openSessionById(999);
     });
     expect(result.current.noticeError).toContain("999");
-    expect(toastMock.error).toHaveBeenLastCalledWith(
-      expect.stringContaining("999"),
-    );
   });
 });

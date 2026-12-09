@@ -6,7 +6,6 @@ import {
   useState,
   type SetStateAction,
 } from "react";
-import { toast } from "sonner";
 
 import {
   listAgentSessions,
@@ -205,7 +204,6 @@ export function useSingleWindowWorkbench() {
 
   const handleDraftSubmitError = useCallback((message: string) => {
     setNoticeError(message);
-    toast.error(message);
   }, []);
 
   const handleSelectPrimaryView = useCallback(

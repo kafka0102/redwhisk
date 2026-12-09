@@ -6,10 +6,7 @@
     "sessions": "会话",
     "globalSettings": "全局设置",
     "issues": "Issues",
-    "localDataStatus": "本地数据状态",
-    "openProjectStatus": "打开项目状态",
     "openingProject": "正在打开项目…",
-    "projectCreationStatus": "创建项目状态",
     "projectSettings": "项目设置",
     "settings": "设置",
     "terminals": "终端",
@@ -63,7 +60,8 @@
     "versionUnknown": "版本 —"
   },
   "alertDialog": {
-    "acknowledge": "知道了"
+    "acknowledge": "知道了",
+    "confirm": "确定"
   },
   "confirmDialog": {
     "cancel": "取消",
@@ -1834,7 +1832,6 @@
     "selectProjectForChangesTitle": "选择项目以查看变更",
     "noProjectsGuideHint": "当前尚未添加任何项目，请先添加一个本地 Git 仓库。",
     "openSessionNotFound": "未找到会话 #{{sessionId}}，可能已被删除。",
-    "dismissNotice": "关闭提示",
     "timeJustNow": "刚刚",
     "timeMinutes": "{{count}} 分钟前",
     "timeHours": "{{count}} 小时前",

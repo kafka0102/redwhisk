@@ -48,6 +48,10 @@ import { I18nProvider } from "../../shared/i18n/i18n";
 import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import { makeAgentSession } from "../../test/agent-session-fixture";
+import {
+  expectAlertDialog,
+  expectNoAlertDialog,
+} from "../../test/alert-dialog-helpers";
 import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
 import {
   DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS,
@@ -636,14 +640,13 @@ describe("SingleWindowWorkbenchApp", () => {
       });
     });
 
-    await waitFor(() => {
-      const alert = screen.getByRole("alert");
-      expect(alert).toHaveTextContent("未找到会话 #404");
-      expect(alert).not.toHaveAttribute("data-tauri-drag-region");
-      expect(isTauriDragRegionTarget(alert.querySelector("button")!)).toBe(
-        false,
-      );
-    });
+    const alertDialog = await expectAlertDialog(
+      "未找到会话 #404，可能已被删除。",
+      { type: "error", acknowledgeLabel: "确定" },
+    );
+    expect(document.querySelector(".sw-notice-bar")).toBeNull();
+    await user.click(within(alertDialog).getByRole("button", { name: "确定" }));
+    expectNoAlertDialog();
   });
 
   it("停留在 settings 或 Draft 态时收到 open-agent-session 自动切回 sessions、清除 Draft 并选中目标会话", async () => {
@@ -1276,7 +1279,7 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(css).toContain(
       ".session-side-panel__tabs[data-tauri-drag-region] button",
     );
-    expect(css).toContain(".sw-notice-bar button");
+    expect(css).not.toContain(".sw-notice-bar");
     expect(css).toContain(".sw-window-drag-strip");
     expect(css).toContain("left: 8px;");
     expect(css).toContain("padding-left: 42px;");
@@ -1487,12 +1490,17 @@ describe("SingleWindowWorkbenchApp", () => {
       await user.click(screen.getByRole("option", { name: "redwhisk" }));
       await user.click(screen.getByRole("button", { name: "模拟卸载后报错" }));
 
-      expect(await screen.findByRole("alert")).toHaveTextContent(
+      const alertDialog = await expectAlertDialog(
         "后台启动失败：command not found",
+        { type: "error", acknowledgeLabel: "确定" },
       );
-      expect(toastErrorSpy).toHaveBeenCalledWith(
-        "后台启动失败：command not found",
+      expect(document.querySelector(".sw-notice-bar")).toBeNull();
+      expect(toastErrorSpy).not.toHaveBeenCalled();
+
+      await user.click(
+        within(alertDialog).getByRole("button", { name: "确定" }),
       );
+      expectNoAlertDialog();
     } finally {
       toastErrorSpy.mockRestore();
     }

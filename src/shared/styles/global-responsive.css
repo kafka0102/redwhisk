@@ -13,12 +13,6 @@
     overflow: hidden;
   }
 
-  .local-data-status-stack {
-    position: static;
-    max-width: none;
-    padding: 12px 20px 0;
-  }
-
   .project-list-shell {
     padding: 16px 20px 20px;
   }
