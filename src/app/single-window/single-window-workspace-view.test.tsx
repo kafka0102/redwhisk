@@ -799,6 +799,71 @@ describe("SingleWindowWorkspaceView and SingleWindowTerminalsHost", () => {
     ).toBe(false);
   });
 
+  it("SingleWindowProjectGuide 在 projects 非空时不渲染副标题且支持默认与自定义 title，projects 为空时渲染空引导提示", () => {
+    const { container, rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowProjectGuide
+          projects={PROJECTS}
+          onAnchorProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByRole("region", { name: "选择一个项目以继续" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "选择一个项目以继续" }),
+    ).toBeInTheDocument();
+    expect(
+      container.querySelector(".sw-anchor-guide__hint"),
+    ).not.toBeInTheDocument();
+    expect(container.querySelectorAll(".sw-anchor-guide__item")).toHaveLength(
+      2,
+    );
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowProjectGuide
+          projects={PROJECTS}
+          onAnchorProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+          title="选择项目以查看代码"
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByRole("region", { name: "选择项目以查看代码" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "选择项目以查看代码" }),
+    ).toBeInTheDocument();
+    expect(
+      container.querySelector(".sw-anchor-guide__hint"),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowProjectGuide
+          projects={[]}
+          onAnchorProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const hint = container.querySelector(".sw-anchor-guide__hint");
+    expect(hint).toBeInTheDocument();
+    expect(hint).toHaveTextContent(
+      "当前尚未添加任何项目，请先添加一个本地 Git 仓库。",
+    );
+    expect(container.querySelectorAll(".sw-anchor-guide__item")).toHaveLength(
+      0,
+    );
+  });
+
   it("顶栏注入 230px 下拉宽度变量、为长项目名触发器与弹层绑定省略类，且分段按钮紧跟项目选择之后", async () => {
     const user = userEvent.setup();
     const longProjects: ProjectSummary[] = [

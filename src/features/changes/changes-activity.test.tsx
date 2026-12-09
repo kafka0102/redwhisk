@@ -240,7 +240,7 @@ describe("ChangesActivity", () => {
     );
   });
 
-  it("defaults sidebar width to 250 when cache is empty and keeps explicit cached width", () => {
+  it("defaults sidebar width to 320 when cache is empty and keeps explicit cached width", () => {
     const { unmount } = render(
       <I18nProvider initialLocale="en">
         <ChangesActivity projectId={1} roots={[projectRoot]} />
@@ -249,9 +249,9 @@ describe("ChangesActivity", () => {
 
     expect(screen.getByRole("separator")).toHaveAttribute(
       "aria-valuenow",
-      "250",
+      "320",
     );
-    expect(changesWorkspaceCache.get(1)?.sidebarWidth).toBe(250);
+    expect(changesWorkspaceCache.get(1)?.sidebarWidth).toBe(320);
     unmount();
 
     resetChangesWorkspaceCacheForTests();
@@ -272,6 +272,77 @@ describe("ChangesActivity", () => {
       "aria-valuenow",
       "480",
     );
+  });
+
+  it("omits back button, prefix dot, and prefix separator when optional branch props are omitted", () => {
+    const { container } = render(
+      <I18nProvider initialLocale="en">
+        <ChangesActivity projectId={1} roots={[projectRoot]} />
+      </I18nProvider>,
+    );
+
+    expect(
+      container.querySelector(".code-workspace__back-project"),
+    ).not.toBeInTheDocument();
+    expect(
+      container.querySelector(".code-workspace__branch-dot"),
+    ).not.toBeInTheDocument();
+    expect(
+      container.querySelector(".code-workspace__branch"),
+    ).toHaveTextContent("main");
+    expect(
+      container.querySelector(".code-workspace__branch"),
+    ).not.toHaveTextContent("/");
+  });
+
+  it("forwards branchPrefix, branchPrefixDotColor, and onBackToProjectList to WorkspaceShell", async () => {
+    const user = userEvent.setup();
+    const onBackToProjectList = vi.fn();
+
+    const { container, unmount } = render(
+      <I18nProvider initialLocale="en">
+        <ChangesActivity
+          projectId={1}
+          roots={[projectRoot]}
+          branchPrefix="beta-app"
+          branchPrefixDotColor="rgb(22, 163, 74)"
+          onBackToProjectList={onBackToProjectList}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      container.querySelector(".code-workspace__branch"),
+    ).toHaveTextContent("beta-app / main");
+    const dot = container.querySelector(".code-workspace__branch-dot");
+    expect(dot).toBeInTheDocument();
+    expect(dot).toHaveStyle({ backgroundColor: "rgb(22, 163, 74)" });
+
+    const backButton = screen.getByRole("button", {
+      name: "Back to project list",
+    });
+    await user.click(backButton);
+    expect(onBackToProjectList).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const emptyRootsRender = render(
+      <I18nProvider initialLocale="en">
+        <ChangesActivity projectId={2} roots={[]} branchPrefix="beta-app" />
+      </I18nProvider>,
+    );
+
+    expect(
+      emptyRootsRender.container.querySelector(".code-workspace__branch"),
+    ).toHaveTextContent("beta-app");
+    expect(
+      emptyRootsRender.container.querySelector(".code-workspace__branch"),
+    ).not.toHaveTextContent("/");
+    expect(
+      emptyRootsRender.container.querySelector(".code-workspace__branch-dot"),
+    ).not.toBeInTheDocument();
+    expect(
+      emptyRootsRender.container.querySelector(".code-workspace__back-project"),
+    ).not.toBeInTheDocument();
   });
 
   it("restores opened diffTab and expandedCommitHashes after remount and silently revalidates uncommitted diff", async () => {

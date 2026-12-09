@@ -4,7 +4,6 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { renderHook, act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../layout/sidebar-width";
 import {
   DEFAULT_SIDEBAR_WIDTH,
   selectInitialRoot,
@@ -46,17 +45,16 @@ describe("useWorkspaceShell", () => {
     listRootsMock.mockResolvedValue({ roots: [projectRoot] });
   });
 
-  it("exposes DEFAULT_SIDEBAR_WIDTH matching DEFAULT_ACTIVITY_SIDEBAR_WIDTH + 20 (250)", () => {
-    expect(DEFAULT_SIDEBAR_WIDTH).toBe(DEFAULT_ACTIVITY_SIDEBAR_WIDTH + 20);
-    expect(DEFAULT_SIDEBAR_WIDTH).toBe(250);
+  it("exposes DEFAULT_SIDEBAR_WIDTH equal to 320", () => {
+    expect(DEFAULT_SIDEBAR_WIDTH).toBe(320);
   });
 
-  it("uses 250px fallback for --code-sidebar-width in code-workspace.css", () => {
+  it("uses 320px fallback for --code-sidebar-width in code-workspace.css", () => {
     const css = readFileSync(
       resolve(process.cwd(), "src/shared/styles/code-workspace.css"),
       "utf8",
     );
-    expect(css).toContain("var(--code-sidebar-width, 250px)");
+    expect(css).toContain("var(--code-sidebar-width, 320px)");
   });
 
   it("initializes selectedRoot from initialSelectedRootPath when it exists in roots", async () => {
@@ -114,7 +112,7 @@ describe("useWorkspaceShell", () => {
     expect(onRootChange).toHaveBeenCalled();
   });
 
-  it("returns 250 when initialized with DEFAULT_SIDEBAR_WIDTH and preserves explicit cached width", () => {
+  it("returns 320 when initialized with DEFAULT_SIDEBAR_WIDTH and preserves explicit cached width", () => {
     const { result: defaultResult } = renderHook(() =>
       useWorkspaceShell({
         projectId: 1,
@@ -123,7 +121,7 @@ describe("useWorkspaceShell", () => {
         initialSidebarWidth: DEFAULT_SIDEBAR_WIDTH,
       }),
     );
-    expect(defaultResult.current.sidebarWidth).toBe(250);
+    expect(defaultResult.current.sidebarWidth).toBe(320);
 
     const { result: cachedResult } = renderHook(() =>
       useWorkspaceShell({
@@ -168,7 +166,7 @@ describe("useWorkspaceShell", () => {
     act(() => {
       window.dispatchEvent(new MouseEvent("mousemove", { clientX: 400 }));
     });
-    expect(result.current.sidebarWidth).toBe(350);
+    expect(result.current.sidebarWidth).toBe(420);
 
     act(() => {
       window.dispatchEvent(new MouseEvent("mouseup"));

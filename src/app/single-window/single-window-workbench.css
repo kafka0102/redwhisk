@@ -853,8 +853,8 @@
 .sw-anchor-guide__card {
   position: relative;
   z-index: 2;
-  width: 100%;
-  max-width: 440px;
+  width: min(600px, 100%);
+  max-width: 600px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-card);
   background: var(--color-surface);
@@ -906,7 +906,9 @@
 
 .sw-anchor-guide__item-text {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
   flex: 1;
 }
@@ -915,12 +917,13 @@
   font-size: 13px;
   font-weight: 500;
   color: var(--color-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .sw-anchor-guide__item-path {
+  min-width: 0;
+  flex: 1;
   font-size: 11px;
   color: var(--color-text-subtle);
   overflow: hidden;

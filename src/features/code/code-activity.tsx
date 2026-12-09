@@ -67,6 +67,9 @@ interface CodeActivityProps {
   projectId: number;
   roots: CodeWorkspaceRoot[];
   sourceFileOpenRequest?: SourceFileOpenRequest | null;
+  branchPrefix?: string;
+  branchPrefixDotColor?: string;
+  onBackToProjectList?: () => void;
 }
 
 /**
@@ -79,6 +82,9 @@ export function CodeActivity({
   projectId,
   roots,
   sourceFileOpenRequest = null,
+  branchPrefix,
+  branchPrefixDotColor,
+  onBackToProjectList,
 }: CodeActivityProps) {
   const { contentFontSize, messages, theme, t } = useI18n();
   const { alertDialog, showAlert } = useAlertDialog();
@@ -572,6 +578,9 @@ export function CodeActivity({
         onSelectRoot={handleSelectRoot}
         sidebarWidth={shell.sidebarWidth}
         onBeginResize={shell.beginResize}
+        branchPrefix={branchPrefix}
+        branchPrefixDotColor={branchPrefixDotColor}
+        onBackToProjectList={onBackToProjectList}
         branchBarTrailing={
           <button
             type="button"

@@ -10,6 +10,7 @@ export interface SingleWindowProjectGuideProps {
   projects: ProjectSummary[];
   onAnchorProject: (projectId: number) => void;
   onRequestAddProject: () => void;
+  title?: string;
 }
 
 /** 冷启动或无可用项目时展示的项目选择 / 添加引导。 */
@@ -17,28 +18,25 @@ export function SingleWindowProjectGuide({
   projects,
   onAnchorProject,
   onRequestAddProject,
+  title,
 }: SingleWindowProjectGuideProps): ReactElement {
   const { t } = useI18n();
+  const resolvedTitle = title ?? t("singleWindow.selectProjectGuideTitle");
 
   return (
-    <section
-      className="sw-anchor-guide"
-      aria-label={t("singleWindow.selectProjectGuideTitle")}
-    >
+    <section className="sw-anchor-guide" aria-label={resolvedTitle}>
       <div
         className="sw-window-drag-strip"
         data-tauri-drag-region="deep"
         aria-hidden="true"
       />
       <div className="sw-anchor-guide__card">
-        <h2 className="sw-anchor-guide__title">
-          {t("singleWindow.selectProjectGuideTitle")}
-        </h2>
-        <p className="sw-anchor-guide__hint">
-          {projects.length > 0
-            ? t("singleWindow.selectProjectGuideHint")
-            : t("singleWindow.noProjectsGuideHint")}
-        </p>
+        <h2 className="sw-anchor-guide__title">{resolvedTitle}</h2>
+        {projects.length === 0 ? (
+          <p className="sw-anchor-guide__hint">
+            {t("singleWindow.noProjectsGuideHint")}
+          </p>
+        ) : null}
         {projects.length > 0 ? (
           <div className="sw-anchor-guide__list">
             {projects.map((project) => (

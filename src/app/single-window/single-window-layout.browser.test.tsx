@@ -234,6 +234,37 @@ interface GlobalIssueCardLayoutMeasurement {
   prBadgeWidth: number;
 }
 
+interface ProjectGuideLayoutMeasurement {
+  cardMaxWidth: string;
+  cardWidth: number;
+  narrowCardWidth: number;
+  narrowHostInnerWidth: number;
+  itemClientWidth: number;
+  itemScrollWidth: number;
+  nameWhiteSpace: string;
+  nameFlexShrink: string;
+  nameScrollWidth: number;
+  nameClientWidth: number;
+  nameHeight: number;
+  nameRight: number;
+  pathLeft: number;
+  nameCenterY: number;
+  pathCenterY: number;
+  pathWhiteSpace: string;
+  pathTextOverflow: string;
+  pathScrollWidth: number;
+  pathClientWidth: number;
+  branchDotWidth: number;
+  branchDotHeight: number;
+  branchDotFlexShrink: string;
+  branchTextWhiteSpace: string;
+  branchTextOverflow: string;
+  branchTextScrollWidth: number;
+  branchTextClientWidth: number;
+  branchTriggerScrollWidth: number;
+  branchTriggerClientWidth: number;
+}
+
 function stylesheet(): string {
   const base = loadAppStylesheets(
     [
@@ -1133,14 +1164,126 @@ document.getElementById("out").textContent = JSON.stringify({
   });
 }
 
+function measureProjectGuideLayout(): ProjectGuideLayoutMeasurement {
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>${stylesheet()}</style>
+</head>
+<body style="margin:0">
+<div id="wide-host" style="width:1200px;height:400px;display:flex">
+  <section class="sw-anchor-guide" aria-label="guide">
+    <div id="guide-card" class="sw-anchor-guide__card">
+      <h2 class="sw-anchor-guide__title">选择一个项目以继续</h2>
+      <div class="sw-anchor-guide__list">
+        <button id="guide-item" type="button" class="sw-anchor-guide__item">
+          <span aria-hidden="true" class="sw-project-dot" style="background-color:#2563eb"></span><span class="sw-anchor-guide__item-text"><span id="guide-item-name" class="sw-anchor-guide__item-name">enterprise-very-long-project-name-no-wrap-check</span><span id="guide-item-path" class="sw-anchor-guide__item-path">/Users/developer/workspace/organization/division/department/project-repository-super-long-path-for-ellipsis-truncation</span></span>
+        </button>
+      </div>
+    </div>
+  </section>
+</div>
+<div id="narrow-host" style="width:420px;height:200px;display:flex">
+  <section class="sw-anchor-guide" aria-label="narrow-guide">
+    <div id="narrow-guide-card" class="sw-anchor-guide__card">
+      <h2 class="sw-anchor-guide__title">选择一个项目以继续</h2>
+    </div>
+  </section>
+</div>
+<div style="width:900px;height:120px">
+  <section class="code-workspace">
+    <aside class="code-workspace__sidebar">
+      <div class="code-workspace__branch-bar">
+        <button type="button" class="code-workspace__back-project" aria-label="返回项目列表"></button><button id="ws-branch-trigger" type="button" class="code-workspace__branch"><span class="code-workspace__branch-label"><span id="ws-branch-dot" aria-hidden="true" class="code-workspace__branch-dot" style="background-color:#2563eb"></span><span id="ws-branch-text" class="code-workspace__branch-text">super-long-project-prefix-name / feat/extremely-long-branch-name-single-line-truncation-check</span></span><svg width="14" height="14" aria-hidden="true"></svg></button><button type="button" class="code-workspace__refresh" aria-label="搜索"></button>
+      </div>
+    </aside>
+    <div class="code-workspace__splitter"></div>
+    <main class="code-workspace__main"></main>
+  </section>
+</div>
+<pre id="out" style="display:none"></pre>
+<script>
+const card = document.getElementById("guide-card");
+const narrowCard = document.getElementById("narrow-guide-card");
+const narrowGuide = narrowCard.parentElement;
+const item = document.getElementById("guide-item");
+const itemName = document.getElementById("guide-item-name");
+const itemPath = document.getElementById("guide-item-path");
+const branchDot = document.getElementById("ws-branch-dot");
+const branchText = document.getElementById("ws-branch-text");
+const branchTrigger = document.getElementById("ws-branch-trigger");
+
+const cardStyle = getComputedStyle(card);
+const nameStyle = getComputedStyle(itemName);
+const pathStyle = getComputedStyle(itemPath);
+const dotStyle = getComputedStyle(branchDot);
+const branchTextStyle = getComputedStyle(branchText);
+
+const cardRect = card.getBoundingClientRect();
+const narrowCardRect = narrowCard.getBoundingClientRect();
+const narrowGuideStyle = getComputedStyle(narrowGuide);
+const narrowHostInnerWidth =
+  narrowGuide.clientWidth -
+  parseFloat(narrowGuideStyle.paddingLeft) -
+  parseFloat(narrowGuideStyle.paddingRight);
+const nameRect = itemName.getBoundingClientRect();
+const pathRect = itemPath.getBoundingClientRect();
+const dotRect = branchDot.getBoundingClientRect();
+
+const centerY = (rect) => (rect.top + rect.bottom) / 2;
+
+document.getElementById("out").textContent = JSON.stringify({
+  cardMaxWidth: cardStyle.maxWidth,
+  cardWidth: Math.round(cardRect.width),
+  narrowCardWidth: Math.round(narrowCardRect.width),
+  narrowHostInnerWidth: Math.round(narrowHostInnerWidth),
+  itemClientWidth: item.clientWidth,
+  itemScrollWidth: item.scrollWidth,
+  nameWhiteSpace: nameStyle.whiteSpace,
+  nameFlexShrink: nameStyle.flexShrink,
+  nameScrollWidth: itemName.scrollWidth,
+  nameClientWidth: itemName.clientWidth,
+  nameHeight: Math.round(nameRect.height),
+  nameRight: nameRect.right,
+  pathLeft: pathRect.left,
+  nameCenterY: centerY(nameRect),
+  pathCenterY: centerY(pathRect),
+  pathWhiteSpace: pathStyle.whiteSpace,
+  pathTextOverflow: pathStyle.textOverflow,
+  pathScrollWidth: itemPath.scrollWidth,
+  pathClientWidth: itemPath.clientWidth,
+  branchDotWidth: Math.round(dotRect.width),
+  branchDotHeight: Math.round(dotRect.height),
+  branchDotFlexShrink: dotStyle.flexShrink,
+  branchTextWhiteSpace: branchTextStyle.whiteSpace,
+  branchTextOverflow: branchTextStyle.textOverflow,
+  branchTextScrollWidth: branchText.scrollWidth,
+  branchTextClientWidth: branchText.clientWidth,
+  branchTriggerScrollWidth: branchTrigger.scrollWidth,
+  branchTriggerClientWidth: branchTrigger.clientWidth,
+});
+</script>
+</body>
+</html>`;
+
+  return runChromeMeasurement<ProjectGuideLayoutMeasurement>({
+    html,
+    tempPrefix: "redwhisk-sw-guide-",
+    fileName: "guide.html",
+    windowSize: "1200,780",
+    label: "project-guide",
+  });
+}
+
 describe("single-window browser layout geometry", () => {
   it(
-    "keeps 230px outer sidebars, 250px code/changes sidebars, traffic-light safe areas, and card truncation overflow-free",
+    "keeps 230px outer sidebars, 320px code/changes sidebars, traffic-light safe areas, and card truncation overflow-free",
     () => {
       const measured = measureSingleWindowLayout();
 
       expect(measured.expanded.sidebarWidth).toBe(230);
-      expect(measured.expanded.innerSidebarWidth).toBe(250);
+      expect(measured.expanded.innerSidebarWidth).toBe(320);
       expect(measured.expanded.workspacePillWidth).toBe(230);
       expect(measured.expanded.workspacePillWidth).toBe(
         measured.expanded.sidebarWidth,
@@ -1501,6 +1644,54 @@ describe("single-window browser layout geometry", () => {
       // AC-7: PR 列表保持 .sw-issue-project-badge 最大宽度 96px
       expect(measured.prBadgeMaxWidth).toBe("96px");
       expect(measured.prBadgeWidth).toBeLessThanOrEqual(96.5);
+    },
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "renders SingleWindowProjectGuide at 600px max width with single-line non-wrapping project names, ellipsis paths, and overflow-free branch dot header",
+    () => {
+      const measured = measureProjectGuideLayout();
+
+      expect(measured.cardMaxWidth).toBe("600px");
+      expect(measured.cardWidth).toBe(600);
+      expect(measured.cardWidth).toBeGreaterThan(440);
+      expect(measured.narrowCardWidth).toBeLessThanOrEqual(
+        measured.narrowHostInnerWidth,
+      );
+
+      expect(measured.itemScrollWidth).toBeLessThanOrEqual(
+        measured.itemClientWidth,
+      );
+      expect(measured.nameWhiteSpace).toBe("nowrap");
+      expect(measured.nameFlexShrink).toBe("0");
+      expect(measured.nameScrollWidth).toBeLessThanOrEqual(
+        measured.nameClientWidth,
+      );
+      expect(measured.nameHeight).toBeLessThanOrEqual(24);
+      expect(
+        Math.abs(measured.nameCenterY - measured.pathCenterY),
+      ).toBeLessThanOrEqual(2);
+      expect(measured.pathLeft - measured.nameRight).toBeGreaterThanOrEqual(
+        7.5,
+      );
+      expect(measured.pathWhiteSpace).toBe("nowrap");
+      expect(measured.pathTextOverflow).toBe("ellipsis");
+      expect(measured.pathScrollWidth).toBeGreaterThan(
+        measured.pathClientWidth,
+      );
+
+      expect(measured.branchDotWidth).toBe(7);
+      expect(measured.branchDotHeight).toBe(7);
+      expect(measured.branchDotFlexShrink).toBe("0");
+      expect(measured.branchTextWhiteSpace).toBe("nowrap");
+      expect(measured.branchTextOverflow).toBe("ellipsis");
+      expect(measured.branchTextScrollWidth).toBeGreaterThan(
+        measured.branchTextClientWidth,
+      );
+      expect(measured.branchTriggerScrollWidth).toBeLessThanOrEqual(
+        measured.branchTriggerClientWidth,
+      );
     },
     CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );

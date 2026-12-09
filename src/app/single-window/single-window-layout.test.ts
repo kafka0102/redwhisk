@@ -7,7 +7,7 @@ function readStyleFile(relativePath: string): string {
 }
 
 describe("single-window CSS layout contracts", () => {
-  it("keeps outer sidebar width at 230px, workspace inner sidebar at 250px, and preserves macOS traffic-light safe areas", () => {
+  it("keeps outer sidebar width at 230px, workspace inner sidebar at 320px, and preserves macOS traffic-light safe areas", () => {
     const swCss = readStyleFile(
       "src/app/single-window/single-window-workbench.css",
     );
@@ -95,7 +95,18 @@ describe("single-window CSS layout contracts", () => {
       /\.sw-session-row-top|\.sw-session-row-output|\.sw-session-latest-output|\.sw-proj-chip|\.sw-session-running-spinner|@keyframes\s+sw-spin/,
     );
     expect(codeCss).toMatch(
-      /\.code-workspace\s*\{[^}]*var\(--code-sidebar-width,\s*250px\)/s,
+      /\.code-workspace\s*\{[^}]*var\(--code-sidebar-width,\s*320px\)/s,
+    );
+    expect(codeCss).toMatch(/\.code-workspace__back-project\s*\{/s);
+    expect(codeCss).toMatch(/\.code-workspace__branch-dot\s*\{/s);
+    expect(swCss).toMatch(
+      /\.sw-anchor-guide__card\s*\{[^}]*max-width:\s*600px/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-anchor-guide__item-name\s*\{[^}]*white-space:\s*nowrap[^}]*flex-shrink:\s*0/s,
+    );
+    expect(swCss).toMatch(
+      /\.sw-anchor-guide__item-path\s*\{[^}]*min-width:\s*0[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis/s,
     );
   });
 

@@ -33,6 +33,9 @@ interface ChangesActivityProps {
   roots: CodeWorkspaceRoot[];
   onOpenChangedSourceFile?: (request: ChangedSourceFileOpenRequest) => void;
   onOpenAgentSession?: (sessionId: number, projectId: number) => void;
+  branchPrefix?: string;
+  branchPrefixDotColor?: string;
+  onBackToProjectList?: () => void;
 }
 
 /**
@@ -46,6 +49,9 @@ export function ChangesActivity({
   onOpenChangedSourceFile,
   projectId,
   roots,
+  branchPrefix,
+  branchPrefixDotColor,
+  onBackToProjectList,
 }: ChangesActivityProps) {
   const { messages } = useI18n();
   const cached = changesWorkspaceCache.get(projectId);
@@ -198,6 +204,9 @@ export function ChangesActivity({
         onSelectRoot={shell.selectRoot}
         sidebarWidth={shell.sidebarWidth}
         onBeginResize={shell.beginResize}
+        branchPrefix={branchPrefix}
+        branchPrefixDotColor={branchPrefixDotColor}
+        onBackToProjectList={onBackToProjectList}
         branchBarTrailing={
           <ChangesBranchMoreMenu
             projectId={projectId}

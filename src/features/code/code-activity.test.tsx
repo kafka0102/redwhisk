@@ -3210,20 +3210,146 @@ describe("CodeActivity", () => {
     expect(readEditorReadingPosition(readingKey)).toBeNull();
   });
 
-  it("defaults sidebar width to 250 when cache is empty", () => {
-    const roots = [
+  it("defaults sidebar width to 320 when cache is empty and preserves explicit cached width", () => {
+    const testRoots = [
       { branch: "main", path: "/tmp/redwhisk", isProjectRoot: true },
     ];
-    render(
+    const { unmount } = render(
       <I18nProvider initialLocale="en">
-        <CodeActivity projectId={1} roots={roots} />
+        <CodeActivity projectId={1} roots={testRoots} />
       </I18nProvider>,
     );
 
     expect(screen.getByRole("separator")).toHaveAttribute(
       "aria-valuenow",
-      "250",
+      "320",
     );
-    expect(codeWorkspaceCache.get(1)?.sidebarWidth).toBe(250);
+    expect(codeWorkspaceCache.get(1)?.sidebarWidth).toBe(320);
+    unmount();
+
+    resetCodeWorkspaceCacheForTests();
+    codeWorkspaceCache.set(1, {
+      activePath: null,
+      contentSearch: {
+        collapsedFiles: {},
+        errorMessage: null,
+        excludeTags: [],
+        includeTags: [],
+        isSearching: false,
+        matchCase: false,
+        matchWholeWord: false,
+        query: "",
+        results: null,
+        useRegex: false,
+      },
+      openFolders: {},
+      selectedRootPath: testRoots[0].path,
+      sidebarMode: "fileTree",
+      sidebarWidth: 480,
+      tabs: [],
+    });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <CodeActivity projectId={1} roots={testRoots} />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByRole("separator")).toHaveAttribute(
+      "aria-valuenow",
+      "480",
+    );
+  });
+
+  it("omits back button, prefix dot, and prefix separator when optional branch props are omitted", () => {
+    const testRoots = [
+      { branch: "main", path: "/tmp/redwhisk", isProjectRoot: true },
+    ];
+    vi.mocked(listCodeWorkspaceRoots).mockResolvedValue({ roots: testRoots });
+
+    const { container } = render(
+      <I18nProvider initialLocale="en">
+        <CodeActivity projectId={1} roots={testRoots} />
+      </I18nProvider>,
+    );
+
+    expect(
+      container.querySelector(".code-workspace__back-project"),
+    ).not.toBeInTheDocument();
+    expect(
+      container.querySelector(".code-workspace__branch-dot"),
+    ).not.toBeInTheDocument();
+    expect(
+      container.querySelector(".code-workspace__branch"),
+    ).toHaveTextContent("main");
+    expect(
+      container.querySelector(".code-workspace__branch"),
+    ).not.toHaveTextContent("/");
+  });
+
+  it("forwards branchPrefix, branchPrefixDotColor, and onBackToProjectList to WorkspaceShell", async () => {
+    const user = userEvent.setup();
+    const onBackToProjectList = vi.fn();
+    const testRoots = [
+      { branch: "main", path: "/tmp/redwhisk", isProjectRoot: true },
+    ];
+    vi.mocked(listCodeWorkspaceRoots).mockResolvedValue({ roots: testRoots });
+
+    const { container, unmount } = render(
+      <I18nProvider initialLocale="en">
+        <CodeActivity
+          projectId={1}
+          roots={testRoots}
+          branchPrefix="alpha-app"
+          branchPrefixDotColor="rgb(37, 99, 235)"
+          onBackToProjectList={onBackToProjectList}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      container.querySelector(".code-workspace__branch"),
+    ).toHaveTextContent("alpha-app / main");
+    const dot = container.querySelector(".code-workspace__branch-dot");
+    expect(dot).toBeInTheDocument();
+    expect(dot).toHaveStyle({ backgroundColor: "rgb(37, 99, 235)" });
+
+    const backButton = screen.getByRole("button", {
+      name: "Back to project list",
+    });
+    await user.click(backButton);
+    expect(onBackToProjectList).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const emptyBranchRoots = [
+      { branch: "", path: "/tmp/redwhisk", isProjectRoot: true },
+    ];
+    vi.mocked(listCodeWorkspaceRoots).mockResolvedValue({
+      roots: emptyBranchRoots,
+    });
+    const emptyBranchRender = render(
+      <I18nProvider initialLocale="en">
+        <CodeActivity
+          projectId={2}
+          roots={emptyBranchRoots}
+          branchPrefix="alpha-app"
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      emptyBranchRender.container.querySelector(".code-workspace__branch"),
+    ).toHaveTextContent("alpha-app");
+    expect(
+      emptyBranchRender.container.querySelector(".code-workspace__branch"),
+    ).not.toHaveTextContent("/");
+    expect(
+      emptyBranchRender.container.querySelector(".code-workspace__branch-dot"),
+    ).not.toBeInTheDocument();
+    expect(
+      emptyBranchRender.container.querySelector(
+        ".code-workspace__back-project",
+      ),
+    ).not.toBeInTheDocument();
   });
 });
