@@ -667,4 +667,164 @@ describe("change request auto sync", () => {
     expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
     expect(isTauriDragRegionTarget(header)).toBe(true);
   });
+
+  it("resetDetailSignal 省略或为 0 时不自动退出详情且不调 onOpenDetailConsumed；递增时退出详情并回调", async () => {
+    listMock.mockResolvedValue(response());
+    getDetailMock.mockReturnValue(new Promise(() => undefined));
+    const onOpenDetailConsumed = vi.fn();
+    const openDetail = { projectId: 4, provider: "github", number: 132 };
+
+    const { rerender, unmount } = render(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={4}
+          sourceMode="remote"
+          provider="github"
+          openDetail={openDetail}
+          onOpenDetailConsumed={onOpenDetailConsumed}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    expect(
+      screen.getByRole("region", { name: "变更请求详情" }),
+    ).toBeInTheDocument();
+    expect(onOpenDetailConsumed).not.toHaveBeenCalled();
+
+    // 首次传 resetDetailSignal={0} 与保持 0 重渲染时不误关闭
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={4}
+          sourceMode="remote"
+          provider="github"
+          openDetail={openDetail}
+          resetDetailSignal={0}
+          onOpenDetailConsumed={onOpenDetailConsumed}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    expect(
+      screen.getByRole("region", { name: "变更请求详情" }),
+    ).toBeInTheDocument();
+    expect(onOpenDetailConsumed).not.toHaveBeenCalled();
+
+    // 使用从列表点击进入的内部 selected 详情，且同时省略 openDetail 以校验清除 selected + 回调
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={4}
+          sourceMode="remote"
+          provider="github"
+          resetDetailSignal={0}
+          onOpenDetailConsumed={onOpenDetailConsumed}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Kept" }));
+    await flush();
+    expect(
+      screen.getByRole("heading", { name: "#132 · Kept" }),
+    ).toBeInTheDocument();
+
+    // 递增为 1：退出详情回到列表并调用 onOpenDetailConsumed
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={4}
+          sourceMode="remote"
+          provider="github"
+          resetDetailSignal={1}
+          onOpenDetailConsumed={onOpenDetailConsumed}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    expect(
+      screen.queryByRole("heading", { name: "#132 · Kept" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Kept" })).toBeInTheDocument();
+    expect(onOpenDetailConsumed).toHaveBeenCalledTimes(1);
+
+    // 再次进入详情且保持 resetDetailSignal={1} 不变，不会自动关闭
+    fireEvent.click(screen.getByRole("button", { name: "Kept" }));
+    await flush();
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={4}
+          sourceMode="remote"
+          provider="github"
+          resetDetailSignal={1}
+          onOpenDetailConsumed={onOpenDetailConsumed}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    expect(
+      screen.getByRole("heading", { name: "#132 · Kept" }),
+    ).toBeInTheDocument();
+    expect(onOpenDetailConsumed).toHaveBeenCalledTimes(1);
+
+    // 递增为 2：再次关闭详情
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={4}
+          sourceMode="remote"
+          provider="github"
+          resetDetailSignal={2}
+          onOpenDetailConsumed={onOpenDetailConsumed}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    expect(
+      screen.queryByRole("heading", { name: "#132 · Kept" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Kept" })).toBeInTheDocument();
+    expect(onOpenDetailConsumed).toHaveBeenCalledTimes(2);
+    // 递减为 1（2 -> 1）时先点进详情，不会误关闭
+    fireEvent.click(screen.getByRole("button", { name: "Kept" }));
+    await flush();
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={4}
+          sourceMode="remote"
+          provider="github"
+          resetDetailSignal={1}
+          onOpenDetailConsumed={onOpenDetailConsumed}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    expect(
+      screen.getByRole("heading", { name: "#132 · Kept" }),
+    ).toBeInTheDocument();
+    expect(onOpenDetailConsumed).toHaveBeenCalledTimes(2);
+    unmount();
+
+    // 首次挂载直接传 resetDetailSignal={3} 也不误退出详情
+    const initialNonZeroConsumed = vi.fn();
+    render(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={4}
+          sourceMode="remote"
+          provider="github"
+          openDetail={openDetail}
+          resetDetailSignal={3}
+          onOpenDetailConsumed={initialNonZeroConsumed}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    expect(
+      screen.getByRole("region", { name: "变更请求详情" }),
+    ).toBeInTheDocument();
+    expect(initialNonZeroConsumed).not.toHaveBeenCalled();
+  });
 });

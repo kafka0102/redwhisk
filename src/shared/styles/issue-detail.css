@@ -30,9 +30,10 @@
 }
 
 .issue-page--fullscreen {
-  position: absolute;
-  inset: 0;
-  grid-area: unset;
+  position: relative;
+  grid-area: kanban;
+  min-height: 0;
+  height: 100%;
   border: 0;
   border-radius: 0;
 }

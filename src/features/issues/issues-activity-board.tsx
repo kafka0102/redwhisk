@@ -13,8 +13,8 @@ import type { ForgeProvider } from "../settings/issue-source-commands";
 import { IssueBoardList } from "./issue-board-list";
 import { IssueBoardModeBar } from "./issue-board-mode-bar";
 import { IssueSyncToolbar } from "./issue-sync-toolbar";
-import type { ChangeRequestRef } from "./use-change-request-navigation";
-import { useChangeRequestData } from "./use-change-request-data";
+import type { ChangeRequestData } from "./use-change-request-data";
+import type { DialogMode } from "./issue-activity-types";
 import {
   filterIssuesByTitle,
   issueListBucket,
@@ -22,17 +22,81 @@ import {
   type IssueListBucket,
 } from "./issue-board-list-model";
 
-export function IssuesActivityBoard({
-  actions,
+export function IssuesActivityHeader({
+  hideBoardHeader,
+  dialogMode,
+  activePane,
+  prDetailOpen,
+  hasExternalChangeRequestHandler,
+  sourceMode,
+  provider,
   issueCount,
-  pane,
+  issueSyncToolbar,
+  changeRequestData,
+  dragRegion,
   onPaneChange,
+}: {
+  hideBoardHeader: boolean;
+  dialogMode: DialogMode | null;
+  activePane: IssueBoardPane;
+  prDetailOpen: boolean;
+  hasExternalChangeRequestHandler: boolean;
+  sourceMode: "local" | "remote" | "mixed" | null;
+  provider: ForgeProvider | null;
+  issueCount: number;
+  issueSyncToolbar: ReactNode;
+  changeRequestData: ChangeRequestData;
+  dragRegion: boolean;
+  onPaneChange: (pane: IssueBoardPane) => void;
+}): JSX.Element | null {
+  if (hideBoardHeader) {
+    return null;
+  }
+  const isBoardListVisible =
+    dialogMode == null && (activePane === "issues" || !prDetailOpen);
+  const canSyncChangeRequests =
+    sourceMode === "remote" || sourceMode === "mixed";
+  const actions = !isBoardListVisible ? undefined : activePane === "issues" ? (
+    issueSyncToolbar
+  ) : canSyncChangeRequests ? (
+    <IssueSyncToolbar
+      provider={provider}
+      status={changeRequestData.status}
+      syncing={changeRequestData.syncing}
+      onRefresh={() => {
+        void changeRequestData
+          .runSync()
+          .then(changeRequestData.noteManualResult);
+      }}
+    />
+  ) : undefined;
+  const headerPane: IssueBoardPane = dialogMode != null ? "issues" : activePane;
+
+  return (
+    <IssueBoardHeader
+      actions={actions}
+      dragRegion={dragRegion}
+      issueCount={issueCount}
+      pane={headerPane}
+      pullRequestCount={changeRequestData.response?.tabCount ?? null}
+      showPaneTabs={!hasExternalChangeRequestHandler}
+      sourceMode={sourceMode}
+      provider={provider}
+      onPaneChange={onPaneChange}
+    />
+  );
+}
+
+export function IssuesActivityBoard({
+  pane,
   issueBoard,
   projectId,
   sourceMode,
   provider = null,
+  changeRequestData,
+  resetDetailSignal = 0,
+  onDetailOpenChange,
   onOpenProjectSettings,
-  onOpenChangeRequest,
   openChangeRequest,
   onOpenChangeRequestConsumed,
   onOpenLinkedIssue,
@@ -42,10 +106,7 @@ export function IssuesActivityBoard({
   dragRegion = false,
   ...kanban
 }: {
-  actions?: ReactNode;
-  issueCount: number;
   pane: IssueBoardPane;
-  onPaneChange: (pane: IssueBoardPane) => void;
   issueBoard: {
     view: IssueBoardView;
     bucket: IssueListBucket;
@@ -55,8 +116,10 @@ export function IssuesActivityBoard({
   projectId: number;
   sourceMode: "local" | "remote" | "mixed" | null;
   provider?: ForgeProvider | null;
+  changeRequestData: ChangeRequestData;
+  resetDetailSignal?: number;
+  onDetailOpenChange?: (open: boolean) => void;
   onOpenProjectSettings?: () => void;
-  onOpenChangeRequest?: (ref: ChangeRequestRef) => void;
   openChangeRequest?: { provider: string; number: number } | null;
   onOpenChangeRequestConsumed?: () => void;
   onOpenLinkedIssue?: (issueId: number) => void;
@@ -65,36 +128,7 @@ export function IssuesActivityBoard({
   onCreateIssue: (trigger: HTMLElement | null) => void;
   dragRegion?: boolean;
 } & ComponentProps<typeof IssuesKanban>): JSX.Element {
-  const [detailOpen, setDetailOpen] = useState(false);
   const [titleQuery, setTitleQuery] = useState("");
-  const hasExternalChangeRequestHandler = Boolean(onOpenChangeRequest);
-  const activePane: IssueBoardPane = hasExternalChangeRequestHandler
-    ? "issues"
-    : pane;
-  const changeRequestData = useChangeRequestData({
-    autoSyncEnabled:
-      !hasExternalChangeRequestHandler && activePane === "pullRequests",
-    enabled: !hasExternalChangeRequestHandler,
-    projectId,
-    sourceMode,
-  });
-  const canSyncChangeRequests =
-    sourceMode === "remote" || sourceMode === "mixed";
-  const headerActions =
-    activePane === "issues" ? (
-      actions
-    ) : canSyncChangeRequests ? (
-      <IssueSyncToolbar
-        provider={provider}
-        status={changeRequestData.status}
-        syncing={changeRequestData.syncing}
-        onRefresh={() => {
-          void changeRequestData
-            .runSync()
-            .then(changeRequestData.noteManualResult);
-        }}
-      />
-    ) : null;
   const filteredLanes = kanban.lanes.map((lane) => ({
     ...lane,
     issues: filterIssuesByTitle(lane.issues, titleQuery),
@@ -106,23 +140,9 @@ export function IssuesActivityBoard({
   const visibleIssues = titleMatches.filter(
     (issue) => issueListBucket(issue) === issueBoard.bucket,
   );
-  const showIssueChrome = activePane === "issues" && !detailOpen;
   return (
     <>
-      {detailOpen ? null : (
-        <IssueBoardHeader
-          actions={headerActions}
-          dragRegion={dragRegion}
-          issueCount={issueCount}
-          pane={activePane}
-          pullRequestCount={changeRequestData.response?.tabCount ?? null}
-          showPaneTabs={!hasExternalChangeRequestHandler}
-          sourceMode={sourceMode}
-          provider={provider}
-          onPaneChange={onPaneChange}
-        />
-      )}
-      {showIssueChrome ? (
+      {pane === "issues" ? (
         <IssueBoardModeBar
           bucket={issueBoard.bucket}
           closedCount={titleMatches.length - openCount}
@@ -137,15 +157,16 @@ export function IssuesActivityBoard({
           onCreateIssue={onCreateIssue}
         />
       ) : null}
-      {activePane === "pullRequests" ? (
+      {pane === "pullRequests" ? (
         <ChangeRequestPanel
           projectId={projectId}
           sourceMode={sourceMode}
           provider={provider}
           dragRegion={dragRegion}
           onOpenProjectSettings={onOpenProjectSettings}
-          onDetailOpenChange={setDetailOpen}
+          onDetailOpenChange={onDetailOpenChange}
           openDetail={openChangeRequest}
+          resetDetailSignal={resetDetailSignal}
           onOpenDetailConsumed={onOpenChangeRequestConsumed}
           onOpenLinkedIssue={onOpenLinkedIssue}
           data={changeRequestData}

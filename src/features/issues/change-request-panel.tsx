@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX, type ReactNode } from "react";
+import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
 import type { ChangeRequestListRow } from "./change-request-commands";
 import {
@@ -21,6 +21,7 @@ export function ChangeRequestPanel({
   onOpenProjectSettings,
   onDetailOpenChange,
   openDetail,
+  resetDetailSignal = 0,
   onOpenDetailConsumed,
   onOpenLinkedIssue,
   data: suppliedData,
@@ -37,6 +38,7 @@ export function ChangeRequestPanel({
     provider: string;
     number: number;
   } | null;
+  resetDetailSignal?: number;
   onOpenDetailConsumed?: () => void;
   onOpenLinkedIssue?: (issueId: number, projectId: number) => void;
   data?: ChangeRequestData;
@@ -55,7 +57,26 @@ export function ChangeRequestPanel({
     number: number;
     listRow: ChangeRequestDetailListRow;
   } | null>(null);
+  const [seenResetSignal, setSeenResetSignal] = useState(resetDetailSignal);
+  const [pendingResetConsumedCount, setPendingResetConsumedCount] = useState(0);
+  const handledResetConsumedCountRef = useRef(0);
   const [now] = useState(Date.now);
+
+  if (resetDetailSignal !== seenResetSignal) {
+    const previousSignal = seenResetSignal;
+    setSeenResetSignal(resetDetailSignal);
+    if (resetDetailSignal > previousSignal && resetDetailSignal > 0) {
+      setSelected(null);
+      setPendingResetConsumedCount((count) => count + 1);
+    }
+  }
+
+  useEffect(() => {
+    if (pendingResetConsumedCount > handledResetConsumedCountRef.current) {
+      handledResetConsumedCountRef.current = pendingResetConsumedCount;
+      onOpenDetailConsumed?.();
+    }
+  }, [onOpenDetailConsumed, pendingResetConsumedCount]);
 
   const activeDetail = openDetail ?? selected ?? null;
   const activeDetailProjectId =

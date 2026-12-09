@@ -5,12 +5,17 @@ import {
   type SetStateAction,
 } from "react";
 
+import type { ConfirmDialogOptions } from "@/components/ui/confirm-dialog";
+
 import { createIssue, type IssueRecord } from "./issue-commands";
+import type { IssueBoardPane } from "./issue-board-header";
 import {
   hostAttachmentSession,
   publishIssueDialogMode,
   publishHostAttachmentSource,
 } from "./issue-form/host-attachment-session";
+import { isIssueEditorOpen } from "./issue-detail/issue-detail-mode";
+import { isIssueFormDirty } from "./issue-form/issue-form-dirty";
 import type { IssueBoardRecord } from "./issue-mirror-commands";
 import {
   EMPTY_FORM,
@@ -74,7 +79,14 @@ interface UseIssueDialogLifecycleOptions {
   ) => Promise<IssueRecord>;
   t: Translate;
   messages: Messages;
+  confirm: (options: ConfirmDialogOptions) => Promise<boolean>;
+  activePane: IssueBoardPane;
+  prDetailOpen: boolean;
+  setPrDetailOpen: Dispatch<SetStateAction<boolean>>;
+  setBoardPane: (pane: IssueBoardPane) => void;
+  resetChangeRequestDetail: () => void;
   onOpenAgentsActivity?: (sessionId: number) => void;
+  onCloseToParent?: () => void;
 }
 
 export function useIssueDialogLifecycle({
@@ -110,9 +122,47 @@ export function useIssueDialogLifecycle({
   saveSelectedIssueDraft,
   t,
   messages,
+  confirm,
+  activePane,
+  prDetailOpen,
+  setPrDetailOpen,
+  setBoardPane,
+  resetChangeRequestDetail,
   onOpenAgentsActivity,
+  onCloseToParent,
 }: UseIssueDialogLifecycleOptions) {
   publishIssueDialogMode(dialogMode === "create" ? "create" : "edit");
+
+  const isEditablePageOpen = isIssueEditorOpen({
+    dialogMode,
+    issue: selectedIssue,
+    readOnlyEditRequested: isReadOnlyEditRequested,
+  });
+
+  function isFormDirty(): boolean {
+    if (dialogMode === "create") {
+      return isIssueFormDirty(form, EMPTY_FORM);
+    }
+    if (selectedIssue) {
+      return isIssueFormDirty(form, issueToForm(selectedIssue));
+    }
+    return false;
+  }
+
+  function resetDialogState(): void {
+    hostAttachmentSession().cancel();
+    publishHostAttachmentSource("local", null);
+    clearIssuePageStateCache(projectId);
+    setDialogErrorMessage(null);
+    setTitleError(null);
+    setRunDialogIssue(null);
+    setAttachmentPreview(null);
+    hideCompletionLoadingDialog();
+    setDialogMode(null);
+    setIsReadOnlyEditRequested(false);
+    setForm(EMPTY_FORM);
+    setIsSaving(false);
+  }
 
   function restoreDialogTriggerFocus(fallbackIssue: IssueRecord | null) {
     requestAnimationFrame(() => {
@@ -170,14 +220,6 @@ export function useIssueDialogLifecycle({
     if (isSaving) {
       return;
     }
-    hostAttachmentSession().cancel();
-    publishHostAttachmentSource("local", null);
-
-    setDialogErrorMessage(null);
-    setTitleError(null);
-    setRunDialogIssue(null);
-    setAttachmentPreview(null);
-    hideCompletionLoadingDialog();
     const closingMode = dialogMode;
     const previousSelectedIssue =
       issues.find((issue) => issue.id === previousSelectedIssueIdRef.current) ??
@@ -191,10 +233,7 @@ export function useIssueDialogLifecycle({
       }
     }
 
-    setDialogMode(null);
-    setIsReadOnlyEditRequested(false);
-    setForm(EMPTY_FORM);
-    setIsSaving(false);
+    resetDialogState();
     restoreDialogTriggerFocus(previousSelectedIssue);
   }
 
@@ -209,6 +248,11 @@ export function useIssueDialogLifecycle({
       setTitleError(null);
       setIsReadOnlyEditRequested(false);
       setForm(issueToForm(selectedIssue));
+      return;
+    }
+
+    if (onCloseToParent) {
+      exitDialogToRoot(onCloseToParent);
       return;
     }
 
@@ -234,14 +278,72 @@ export function useIssueDialogLifecycle({
       return;
     }
 
+    if (onCloseToParent) {
+      exitDialogToRoot(onCloseToParent);
+      return;
+    }
+
     closeDialog();
   }
 
   function exitDialogToRoot(onExit: () => void): void {
-    hostAttachmentSession().cancel();
-    publishHostAttachmentSource("local", null);
-    clearIssuePageStateCache(projectId);
+    resetDialogState();
     onExit();
+  }
+
+  async function confirmDiscardIfDirty(): Promise<boolean> {
+    if (dialogMode == null || !isEditablePageOpen || !isFormDirty()) {
+      return true;
+    }
+    return confirm({
+      title: t("issues.discardUnsavedChangesTitle"),
+      message: t("issues.discardUnsavedChangesMessage"),
+      confirmLabel: t("issues.discardUnsavedChangesConfirm"),
+      confirmVariant: "destructive",
+    });
+  }
+
+  async function handleBoardPaneChange(
+    nextPane: IssueBoardPane,
+  ): Promise<void> {
+    if (isSaving) {
+      return;
+    }
+
+    if (nextPane === "pullRequests") {
+      if (activePane === "pullRequests" && dialogMode == null) {
+        if (prDetailOpen) {
+          resetChangeRequestDetail();
+        }
+        return;
+      }
+      if (dialogMode != null) {
+        if (!(await confirmDiscardIfDirty())) {
+          return;
+        }
+        resetDialogState();
+      }
+      setPrDetailOpen(false);
+      setBoardPane("pullRequests");
+      return;
+    }
+
+    if (dialogMode != null) {
+      if (!(await confirmDiscardIfDirty())) {
+        return;
+      }
+      if (onCloseToParent) {
+        exitDialogToRoot(onCloseToParent);
+        return;
+      }
+      closeDialog();
+      return;
+    }
+
+    if (activePane === "pullRequests") {
+      setPrDetailOpen(false);
+      setBoardPane("issues");
+    }
   }
 
   function handleFormChange(updater: SetStateAction<IssueFormState>) {
@@ -336,15 +438,19 @@ export function useIssueDialogLifecycle({
   }
 
   return {
+    isEditablePageOpen,
+    isFormDirty,
     handleSubmit,
     handleFormChange,
     openCreateDialog,
     openIssueDialog,
     editSelectedIssue,
     closeDialog,
+    resetDialogState,
     exitDialogToRoot,
     handleCancelEditable,
     handleBackFromReadOnlyIssue,
+    handleBoardPaneChange,
     restoreDialogTriggerFocus,
   };
 }

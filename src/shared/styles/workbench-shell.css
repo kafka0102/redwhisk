@@ -650,10 +650,30 @@
   gap: 6px;
 }
 
+.activity-surface--issues:has(.issue-board-mode):not(
+    :has(> .issue-surface-header--activity)
+  ) {
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-areas:
+    "mode"
+    "status"
+    "kanban";
+}
+
 .activity-surface--issues:has(.issue-board-mode):not(:has(.issues-status)) {
   grid-template-rows: auto auto minmax(0, 1fr);
   grid-template-areas:
     "header"
+    "mode"
+    "kanban";
+  row-gap: 6px;
+}
+
+.activity-surface--issues:has(.issue-board-mode):not(:has(.issues-status)):not(
+    :has(> .issue-surface-header--activity)
+  ) {
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
     "mode"
     "kanban";
   row-gap: 6px;
@@ -666,11 +686,11 @@
     "kanban";
 }
 
-.activity-surface--issues:has(.change-request-detail) {
+.activity-surface--issues:has(.change-request-list):not(
+    :has(> .issue-surface-header--activity)
+  ) {
   grid-template-rows: minmax(0, 1fr);
   grid-template-areas: "kanban";
-  gap: 0;
-  padding: 0;
 }
 
 .activity-surface--issues .issues-status,
@@ -678,9 +698,29 @@
   padding: 0 18px;
 }
 
-.activity-surface--issues-form {
+.activity-surface--issues > .activity-surface__loading {
+  grid-area: kanban;
+}
+
+.activity-surface--issues-form,
+.activity-surface--issues:has(> .issue-page--fullscreen),
+.activity-surface--issues:has(.change-request-detail) {
   grid-template-rows: minmax(0, 1fr);
   grid-template-areas: "kanban";
+  gap: 0;
+  padding: 0;
+}
+
+.activity-surface--issues:has(> .issue-surface-header--activity):is(
+    .activity-surface--issues-form,
+    :has(> .issue-page--fullscreen),
+    :has(> .activity-surface__loading),
+    :has(.change-request-detail)
+  ) {
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "header"
+    "kanban";
   gap: 0;
   padding: 0;
 }

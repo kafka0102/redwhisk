@@ -31,7 +31,6 @@ import { readInitialIssuePageState } from "./issue-page-restore";
 import {
   buildIssueDescription,
   canRunIssueFor,
-  issueToForm,
   markdownToExcerpt,
   serializeAttachments,
 } from "./issue-form/issue-description-serializer";
@@ -42,9 +41,13 @@ import {
 } from "./use-issue-completion-flow";
 import { useIssueDialogLifecycle } from "./use-issue-dialog-lifecycle";
 import { type RunDialogIssue, useIssueRunDialog } from "./use-issue-run-dialog";
-import { isIssueFormDirty } from "./issue-form/issue-form-dirty";
+import type { IssueBoardPane } from "./issue-board-header";
+import { useChangeRequestData } from "./use-change-request-data";
 import { reloadIssueBoard } from "./issue-board-reload";
-import { IssuesActivityBoard } from "./issues-activity-board";
+import {
+  IssuesActivityBoard,
+  IssuesActivityHeader,
+} from "./issues-activity-board";
 import {
   useChangeRequestNavigation,
   type ChangeRequestRef,
@@ -52,7 +55,6 @@ import {
 import { IssuesActivityReadonlySlot } from "./issues-activity-readonly-slot";
 import type { IssueBoardRecord } from "./issue-mirror-commands";
 import type { IssueSourceFilter } from "./issue-source-filter";
-import { isIssueEditorOpen } from "./issue-detail/issue-detail-mode";
 import { useIssueSyncChrome } from "./use-issue-sync-chrome";
 import { useIssueLabelCatalog } from "./use-issue-label-catalog";
 import { IssueRunDialog } from "./issue-run/issue-run-dialog";
@@ -87,6 +89,8 @@ interface IssuesActivityProps {
   worktreeSetupCommand?: string;
   issuesReturnSignal?: number;
   onReturnSignalExit?: () => void;
+  hideBoardHeader?: boolean;
+  onCloseToParent?: () => void;
   dragRegion?: boolean;
 }
 
@@ -102,6 +106,8 @@ export function IssuesActivity({
   worktreeSetupCommand = "",
   issuesReturnSignal = 0,
   onReturnSignalExit,
+  hideBoardHeader = false,
+  onCloseToParent,
   dragRegion = false,
 }: IssuesActivityProps) {
   const { locale, messages, t } = useI18n();
@@ -179,6 +185,22 @@ export function IssuesActivity({
     setErrorMessage(t("issues.displayModeSaveFailed")),
   );
   const changeRequestNav = useChangeRequestNavigation();
+  const [prDetailOpen, setPrDetailOpen] = useState(false);
+  const hasExternalChangeRequestHandler = Boolean(onOpenChangeRequest);
+  const activePane: IssueBoardPane = hasExternalChangeRequestHandler
+    ? "issues"
+    : changeRequestNav.boardPane;
+  const changeRequestData = useChangeRequestData({
+    autoSyncEnabled:
+      !hasExternalChangeRequestHandler &&
+      dialogMode == null &&
+      activePane === "pullRequests",
+    enabled:
+      !hasExternalChangeRequestHandler &&
+      (!hideBoardHeader || activePane === "pullRequests"),
+    projectId,
+    sourceMode,
+  });
   const loadingMoreRef = useRef<Set<IssueStatus>>(new Set());
   const previousSelectedIssueIdRef = useRef<number | null>(
     initialPageState.previousSelectedIssueId,
@@ -298,6 +320,8 @@ export function IssuesActivity({
     sourceFilter,
   });
   const {
+    isEditablePageOpen,
+    isFormDirty,
     handleSubmit,
     handleFormChange,
     openCreateDialog,
@@ -307,6 +331,7 @@ export function IssuesActivity({
     exitDialogToRoot,
     handleCancelEditable,
     handleBackFromReadOnlyIssue,
+    handleBoardPaneChange,
     restoreDialogTriggerFocus,
   } = useIssueDialogLifecycle({
     projectId,
@@ -341,7 +366,14 @@ export function IssuesActivity({
     saveSelectedIssueDraft,
     t,
     messages,
+    confirm,
+    activePane,
+    prDetailOpen,
+    setPrDetailOpen,
+    setBoardPane: changeRequestNav.setBoardPane,
+    resetChangeRequestDetail: changeRequestNav.resetChangeRequestDetail,
     onOpenAgentsActivity,
+    onCloseToParent,
   });
 
   const { lanes, loadMoreIssues } = useIssueBoardData({
@@ -382,12 +414,14 @@ export function IssuesActivity({
     projectId,
     selectedIssueId,
     openCreateDialog,
+    setBoardPane: changeRequestNav.setBoardPane,
   });
   useEffect(() => {
     openCreateForTokenRef.current = {
       projectId,
       selectedIssueId,
       openCreateDialog,
+      setBoardPane: changeRequestNav.setBoardPane,
     };
   });
 
@@ -409,27 +443,13 @@ export function IssuesActivity({
       isReadOnlyEditRequested: false,
       issueSnapshot: null,
     });
+    current.setBoardPane("issues");
     current.openCreateDialog(null);
   }, [createRequestToken, projectId]);
 
   const hasLinkedSession = selectedIssue?.linkedSessionId != null;
   const canOpenLinkedSession =
     hasLinkedSession && Boolean(onOpenAgentsActivity);
-  const isEditablePageOpen = isIssueEditorOpen({
-    dialogMode,
-    issue: selectedIssue,
-    readOnlyEditRequested: isReadOnlyEditRequested,
-  });
-
-  function isFormDirty(): boolean {
-    if (dialogMode === "create") {
-      return isIssueFormDirty(form, EMPTY_FORM);
-    }
-    if (selectedIssue) {
-      return isIssueFormDirty(form, issueToForm(selectedIssue));
-    }
-    return false;
-  }
 
   // 活动栏 Issue 图标在已处于 Issues Activity 时被点击：按当前详情态返回看板。
   // 只读详情直接返回；编辑/创建态有未保存改动则保留，无改动才返回；保存中不响应。
@@ -518,24 +538,39 @@ export function IssuesActivity({
         isEditablePageOpen ? " activity-surface--issues-form" : ""
       }`}
     >
+      <IssuesActivityHeader
+        hideBoardHeader={hideBoardHeader}
+        dialogMode={dialogMode}
+        activePane={activePane}
+        prDetailOpen={prDetailOpen}
+        hasExternalChangeRequestHandler={hasExternalChangeRequestHandler}
+        sourceMode={sourceMode}
+        provider={provider}
+        issueCount={
+          laneTotals.backlog +
+          laneTotals.running +
+          laneTotals.review +
+          laneTotals.completed
+        }
+        issueSyncToolbar={issueSyncToolbar}
+        changeRequestData={changeRequestData}
+        dragRegion={dragRegion}
+        onPaneChange={(nextPane) => {
+          void handleBoardPaneChange(nextPane);
+        }}
+      />
       {dialogMode == null ? (
         <>
           <IssuesActivityBoard
-            actions={issueSyncToolbar}
             dragRegion={dragRegion}
-            issueCount={
-              laneTotals.backlog +
-              laneTotals.running +
-              laneTotals.review +
-              laneTotals.completed
-            }
-            pane={changeRequestNav.boardPane}
+            pane={activePane}
             projectId={projectId}
             sourceMode={sourceMode}
             provider={provider}
+            changeRequestData={changeRequestData}
+            resetDetailSignal={changeRequestNav.resetDetailSignal}
+            onDetailOpenChange={setPrDetailOpen}
             onOpenProjectSettings={onOpenProjectSettings}
-            onOpenChangeRequest={onOpenChangeRequest}
-            onPaneChange={changeRequestNav.setBoardPane}
             issueBoard={issueBoard}
             openChangeRequest={changeRequestNav.openDetail}
             onOpenChangeRequestConsumed={changeRequestNav.consumeOpenDetail}
@@ -544,6 +579,7 @@ export function IssuesActivity({
               if (issue == null) {
                 return;
               }
+              setPrDetailOpen(false);
               changeRequestNav.setBoardPane("issues");
               openIssueDialog(issue, null);
             }}

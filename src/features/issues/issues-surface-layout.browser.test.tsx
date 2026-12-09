@@ -951,6 +951,30 @@ document.getElementById("out").textContent = JSON.stringify({
   );
 }
 
+interface PersistentTabSurfaceMeasurement {
+  rowCount: number;
+  headerHeight: number;
+  headerTop: number;
+  detailTop: number;
+  detailBottom: number;
+  surfaceBottom: number;
+  detailHeaderTop: number;
+  detailHeaderHeight: number;
+}
+
+interface PersistentTabsLayoutMeasurement {
+  editableForm: PersistentTabSurfaceMeasurement;
+  readonlyDetail: PersistentTabSurfaceMeasurement;
+  prDetail: PersistentTabSurfaceMeasurement;
+  hiddenHeaderForm: {
+    rowCount: number;
+    detailTop: number;
+    surfaceTop: number;
+    detailHeight: number;
+    surfaceHeight: number;
+  };
+}
+
 function measureWithChrome<T>(
   html: string,
   label: string,
@@ -963,6 +987,111 @@ function measureWithChrome<T>(
     windowSize: `${String(windowWidth)},800`,
     label,
   });
+}
+
+function measurePersistentTabsBelowHeader(): PersistentTabsLayoutMeasurement {
+  const persistentHeader = (id: string) => `
+    <header id="${id}" class="issue-surface-header issue-surface-header--activity">
+      <div class="issue-board-tabs" role="tablist" aria-label="board tabs">
+        <button class="issue-board-tab" role="tab" aria-selected="true" type="button">Issues</button>
+        <button class="issue-board-tab" role="tab" aria-selected="false" type="button">Pull requests</button>
+      </div>
+    </header>
+  `;
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+${stylesheet(true)}
+html, body { width: 1200px; height: 800px; margin: 0; }
+body { padding: 0; }
+.test-surface { height: 390px; }
+</style>
+</head>
+<body>
+<main id="surface-form" class="activity-surface activity-surface--issues activity-surface--issues-form test-surface">
+  ${persistentHeader("header-form")}
+  <form id="detail-form" class="issue-page issue-page--editable issue-page--fullscreen">
+    <header id="detail-header-form" class="issue-surface-header issue-surface-header--fullscreen">
+      <div class="issue-detail-heading"><h2 class="issue-surface-header__title">New Issue</h2></div>
+    </header>
+    <div class="issue-page__body issue-page__body--fullscreen"><div class="issue-page__content-shell">Form</div></div>
+  </form>
+</main>
+<main id="surface-readonly" class="activity-surface activity-surface--issues test-surface">
+  ${persistentHeader("header-readonly")}
+  <section id="detail-readonly" class="issue-page issue-page--readonly issue-page--fullscreen">
+    <header id="detail-header-readonly" class="issue-surface-header issue-surface-header--fullscreen">
+      <div class="issue-detail-heading"><h2 class="issue-surface-header__title">Issue Detail</h2></div>
+    </header>
+    <div class="issue-page__body issue-page__body--readonly-fullscreen"><div class="issue-page__content-shell issue-page__content-shell--readonly">Detail</div></div>
+  </section>
+</main>
+<main id="surface-pr" class="activity-surface activity-surface--issues test-surface">
+  ${persistentHeader("header-pr")}
+  <section id="detail-pr" class="issue-page issue-page--fullscreen change-request-detail">
+    <header id="detail-header-pr" class="issue-surface-header issue-surface-header--fullscreen">
+      <div class="issue-detail-heading change-request-detail__heading"><h2 class="issue-surface-header__title">PR Detail</h2></div>
+    </header>
+    <div class="issue-page__body issue-page__body--readonly-fullscreen"><div class="issue-page__content-shell issue-page__content-shell--readonly change-request-detail__content">PR</div></div>
+  </section>
+</main>
+<main id="surface-hidden" class="activity-surface activity-surface--issues activity-surface--issues-form test-surface">
+  <form id="detail-hidden" class="issue-page issue-page--editable issue-page--fullscreen">
+    <header class="issue-surface-header issue-surface-header--fullscreen">
+      <div class="issue-detail-heading"><h2 class="issue-surface-header__title">Hidden header</h2></div>
+    </header>
+    <div class="issue-page__body issue-page__body--fullscreen"><div class="issue-page__content-shell">Form</div></div>
+  </form>
+</main>
+<pre id="out"></pre>
+<script>
+const round = (value) => Math.round(value * 10) / 10;
+const inspectPersistent = (surfaceId, headerId, detailId, detailHeaderId) => {
+  const surface = document.getElementById(surfaceId);
+  const header = document.getElementById(headerId);
+  const detail = document.getElementById(detailId);
+  const detailHeader = document.getElementById(detailHeaderId);
+  const surfaceRect = surface.getBoundingClientRect();
+  const headerRect = header.getBoundingClientRect();
+  const detailRect = detail.getBoundingClientRect();
+  const detailHeaderRect = detailHeader.getBoundingClientRect();
+  return {
+    rowCount: getComputedStyle(surface).gridTemplateRows.trim().split(/\\s+/).length,
+    headerHeight: round(headerRect.height),
+    headerTop: round(headerRect.top - surfaceRect.top),
+    detailTop: round(detailRect.top - headerRect.bottom),
+    detailBottom: round(detailRect.bottom),
+    surfaceBottom: round(surfaceRect.bottom),
+    detailHeaderTop: round(detailHeaderRect.top - headerRect.bottom),
+    detailHeaderHeight: round(detailHeaderRect.height),
+  };
+};
+const hiddenSurface = document.getElementById("surface-hidden");
+const hiddenDetail = document.getElementById("detail-hidden");
+const hiddenSurfaceRect = hiddenSurface.getBoundingClientRect();
+const hiddenDetailRect = hiddenDetail.getBoundingClientRect();
+document.getElementById("out").textContent = JSON.stringify({
+  editableForm: inspectPersistent("surface-form", "header-form", "detail-form", "detail-header-form"),
+  readonlyDetail: inspectPersistent("surface-readonly", "header-readonly", "detail-readonly", "detail-header-readonly"),
+  prDetail: inspectPersistent("surface-pr", "header-pr", "detail-pr", "detail-header-pr"),
+  hiddenHeaderForm: {
+    rowCount: getComputedStyle(hiddenSurface).gridTemplateRows.trim().split(/\\s+/).length,
+    detailTop: round(hiddenDetailRect.top),
+    surfaceTop: round(hiddenSurfaceRect.top),
+    detailHeight: round(hiddenDetailRect.height),
+    surfaceHeight: round(hiddenSurfaceRect.height),
+  },
+});
+</script>
+</body>
+</html>`;
+
+  return measureWithChrome<PersistentTabsLayoutMeasurement>(
+    html,
+    "persistent tabs below header",
+  );
 }
 
 describe("Issues surface layout", { retry: 1 }, () => {
@@ -1193,6 +1322,36 @@ describe("Issues surface layout", { retry: 1 }, () => {
         expect(row.borderBottomWidth).toBe(1);
         expect(row.borderLeftWidth).toBe(1);
       }
+    },
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "places editable form, readonly detail, and PR detail directly below the persistent IssueBoardHeader without overlapping tabs",
+    () => {
+      const measured = measurePersistentTabsBelowHeader();
+
+      for (const view of [
+        measured.editableForm,
+        measured.readonlyDetail,
+        measured.prDetail,
+      ]) {
+        expect(view.rowCount).toBe(2);
+        expect(view.headerTop).toBe(0);
+        expect(view.headerHeight).toBe(52);
+        expect(view.detailTop).toBeGreaterThanOrEqual(0);
+        expect(view.detailHeaderTop).toBeGreaterThanOrEqual(0);
+        expect(view.detailHeaderHeight).toBe(52);
+        expect(view.detailBottom).toBeLessThanOrEqual(view.surfaceBottom + 0.5);
+      }
+
+      expect(measured.hiddenHeaderForm.rowCount).toBe(1);
+      expect(measured.hiddenHeaderForm.detailTop).toBe(
+        measured.hiddenHeaderForm.surfaceTop,
+      );
+      expect(measured.hiddenHeaderForm.detailHeight).toBe(
+        measured.hiddenHeaderForm.surfaceHeight,
+      );
     },
     CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
