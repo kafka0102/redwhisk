@@ -1,9 +1,13 @@
 //! Antigravity ACP 用量与上下文窗口占用 → `AgentUsage` 归一。
 //!
 //! - `session/prompt` 返回的 `usage` 表示本轮消耗：
-//!   `session_token_input = inputTokens.saturating_sub(cachedReadTokens).saturating_add(cachedWriteTokens)`，
+//!   Antigravity ACP 的 `inputTokens` 本身已是未命中缓存输入（不含 `cachedReadTokens`），
+//!   仅将可选 `cachedWriteTokens` / `cacheCreationTokens` 计入输入；
+//!   `session_token_input = inputTokens.saturating_add(cachedWriteTokens)`，
 //!   `session_token_output = outputTokens`，`session_token_cache = cachedReadTokens`，
 //!   落库策略为 `SessionTokenMerge::TurnCommit`；缺 `inputTokens`/`outputTokens` 时不伪造三分量。
+//! - 本机整棵会话树（主会话 + 子智能体）`transcript.jsonl` 快照通过
+//!   `usage_from_tree_snapshot` 映射为 `SessionTokenMerge::Overwrite` 全量快照。
 //! - `session/update` 的 `usage_update`（`used` / `size`）仅反映上下文窗口占用，
 //!   写入 `context_window_used_tokens` / `context_window_max_tokens`，绝不伪造三分量。
 
@@ -12,7 +16,7 @@ use serde_json::Value;
 use crate::agent::session_token_usage::SessionTokenUsage;
 use crate::types::agent_session_stream::{AgentUsage, SessionTokenMerge};
 
-/// 从 ACP `usage` 对象解析本轮三分量（不双算 `cachedReadTokens`）。
+/// 从 ACP `usage` 对象解析本轮三分量（`inputTokens` 本身不含 `cachedReadTokens`）。
 pub fn session_usage_from_value(usage: &Value) -> Option<SessionTokenUsage> {
     let input_tokens = u64_field(usage, "inputTokens")?;
     let output = u64_field(usage, "outputTokens")?;
@@ -21,12 +25,24 @@ pub fn session_usage_from_value(usage: &Value) -> Option<SessionTokenUsage> {
         .or_else(|| u64_field(usage, "cacheCreationTokens"))
         .unwrap_or(0);
     Some(SessionTokenUsage {
-        input: input_tokens
-            .saturating_sub(cache)
-            .saturating_add(cache_write),
+        input: input_tokens.saturating_add(cache_write),
         output,
         cache,
     })
+}
+
+/// 将整棵会话树（主 + 子智能体）累计快照映射为 `Overwrite` 用量事件（不触碰上下文窗口占用）。
+pub fn usage_from_tree_snapshot(snapshot: SessionTokenUsage) -> AgentUsage {
+    AgentUsage {
+        input_tokens: None,
+        output_tokens: None,
+        context_window_max_tokens: None,
+        context_window_used_tokens: None,
+        session_token_input: Some(snapshot.input),
+        session_token_output: Some(snapshot.output),
+        session_token_cache: Some(snapshot.cache),
+        session_token_merge: SessionTokenMerge::Overwrite,
+    }
 }
 
 /// 从 `session/update` 的 `usage_update` 解析上下文窗口占用（不伪造 Token 三分量）。
@@ -177,6 +193,40 @@ impl AntigravityUsageTracker {
         }
         Some(usage)
     }
+
+    /// 结合整棵会话树快照结算本轮：有树快照时取各分量较大值并以 `Overwrite` 落库，无快照时沿用 ACP `TurnCommit`。
+    pub fn on_prompt_result_with_tree_snapshot(
+        &mut self,
+        result: &Value,
+        tree_snapshot: Option<SessionTokenUsage>,
+    ) -> Option<AgentUsage> {
+        let base = self.on_prompt_result(result);
+        let Some(tree) = tree_snapshot else {
+            return base;
+        };
+        match base {
+            Some(mut usage) => {
+                usage.session_token_input =
+                    Some(tree.input.max(usage.session_token_input.unwrap_or(0)));
+                usage.session_token_output =
+                    Some(tree.output.max(usage.session_token_output.unwrap_or(0)));
+                usage.session_token_cache =
+                    Some(tree.cache.max(usage.session_token_cache.unwrap_or(0)));
+                usage.session_token_merge = SessionTokenMerge::Overwrite;
+                Some(usage)
+            }
+            None => {
+                let mut usage = usage_from_tree_snapshot(tree);
+                if self.last_context_used.is_some() {
+                    usage.context_window_used_tokens = self.last_context_used;
+                }
+                if self.last_context_max.is_some() {
+                    usage.context_window_max_tokens = self.last_context_max;
+                }
+                Some(usage)
+            }
+        }
+    }
 }
 
 fn add_opt_u64(acc: Option<u64>, next: Option<u64>) -> Option<u64> {
@@ -208,244 +258,5 @@ fn json_u64(value: &Value) -> Option<u64> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn normalizes_prompt_usage_without_double_counting_cache() {
-        let result = json!({
-            "stopReason": "end_turn",
-            "usage": {
-                "inputTokens": 26707,
-                "outputTokens": 112,
-                "cachedReadTokens": 22420,
-                "cachedWriteTokens": 0,
-                "totalTokens": 49239
-            }
-        });
-
-        let usage = usage_from_prompt_result(&result).expect("usage");
-        assert_eq!(usage.input_tokens, Some(26707));
-        assert_eq!(usage.output_tokens, Some(112));
-        assert_eq!(usage.session_token_input, Some(4287));
-        assert_eq!(usage.session_token_output, Some(112));
-        assert_eq!(usage.session_token_cache, Some(22420));
-        assert_eq!(usage.context_window_used_tokens, Some(49239));
-        assert_eq!(usage.context_window_max_tokens, None);
-        assert_eq!(usage.session_token_merge, SessionTokenMerge::TurnCommit);
-    }
-
-    #[test]
-    fn adds_cached_write_tokens_to_non_cached_input_and_saturates_underflow() {
-        let usage = json!({
-            "inputTokens": 1000,
-            "outputTokens": 50,
-            "cachedReadTokens": 400,
-            "cachedWriteTokens": 150
-        });
-        assert_eq!(
-            session_usage_from_value(&usage),
-            Some(SessionTokenUsage {
-                input: 750,
-                output: 50,
-                cache: 400,
-            })
-        );
-
-        let underflow = json!({
-            "inputTokens": 100,
-            "outputTokens": 10,
-            "cachedReadTokens": 500,
-            "cachedWriteTokens": 25
-        });
-        assert_eq!(
-            session_usage_from_value(&underflow),
-            Some(SessionTokenUsage {
-                input: 25,
-                output: 10,
-                cache: 500,
-            })
-        );
-    }
-
-    #[test]
-    fn does_not_fabricate_session_tokens_when_input_or_output_missing() {
-        assert!(session_usage_from_value(&json!({ "outputTokens": 12 })).is_none());
-        assert!(session_usage_from_value(&json!({ "inputTokens": 100 })).is_none());
-        assert!(usage_from_prompt_result(&json!({
-            "stopReason": "end_turn",
-            "usage": { "totalTokens": 500, "cachedReadTokens": 200 }
-        }))
-        .is_none());
-        assert!(usage_from_prompt_result(&json!({ "stopReason": "end_turn" })).is_none());
-    }
-
-    #[test]
-    fn window_update_populates_context_window_without_fabricating_session_tokens() {
-        let mut tracker = AntigravityUsageTracker::default();
-        let window = tracker
-            .on_usage_update(&json!({
-                "sessionUpdate": "usage_update",
-                "used": 18240,
-                "size": 1000000
-            }))
-            .expect("window update");
-
-        assert_eq!(window.context_window_used_tokens, Some(18240));
-        assert_eq!(window.context_window_max_tokens, Some(1000000));
-        assert_eq!(window.input_tokens, None);
-        assert_eq!(window.output_tokens, None);
-        assert_eq!(window.session_token_input, None);
-        assert_eq!(window.session_token_output, None);
-        assert_eq!(window.session_token_cache, None);
-
-        let prompt_usage = tracker
-            .on_prompt_result(&json!({
-                "stopReason": "end_turn",
-                "usage": {
-                    "inputTokens": 26707,
-                    "outputTokens": 112,
-                    "cachedReadTokens": 22420,
-                    "cachedWriteTokens": 0,
-                    "totalTokens": 49239
-                }
-            }))
-            .expect("merged prompt usage");
-
-        assert_eq!(prompt_usage.session_token_input, Some(4287));
-        assert_eq!(prompt_usage.session_token_output, Some(112));
-        assert_eq!(prompt_usage.session_token_cache, Some(22420));
-        assert_eq!(prompt_usage.context_window_used_tokens, Some(18240));
-        assert_eq!(prompt_usage.context_window_max_tokens, Some(1000000));
-        assert_eq!(
-            prompt_usage.session_token_merge,
-            SessionTokenMerge::TurnCommit
-        );
-    }
-
-    #[test]
-    fn ignores_empty_usage_update() {
-        assert!(usage_from_window_update(&json!({ "sessionUpdate": "usage_update" })).is_none());
-    }
-
-    #[test]
-    fn accumulates_superseded_prompt_usage_and_keeps_when_final_lacks_usage() {
-        let mut tracker = AntigravityUsageTracker::default();
-        tracker.on_usage_update(&json!({
-            "sessionUpdate": "usage_update",
-            "used": 15000,
-            "size": 200000
-        }));
-
-        tracker.record_superseded_prompt_result(&json!({
-            "stopReason": "end_turn",
-            "usage": {
-                "inputTokens": 1000,
-                "outputTokens": 40,
-                "cachedReadTokens": 300,
-                "cachedWriteTokens": 50,
-                "totalTokens": 1090
-            }
-        }));
-        tracker.record_superseded_prompt_result(&json!({
-            "stopReason": "end_turn",
-            "usage": {
-                "inputTokens": 2000,
-                "outputTokens": 60,
-                "cachedReadTokens": 500,
-                "cachedWriteTokens": 0,
-                "totalTokens": 2060
-            }
-        }));
-
-        // 最终结果携带 usage 时与先前累积合并。
-        let merged = tracker
-            .on_prompt_result(&json!({
-                "stopReason": "end_turn",
-                "usage": {
-                    "inputTokens": 500,
-                    "outputTokens": 25,
-                    "cachedReadTokens": 100,
-                    "cachedWriteTokens": 0,
-                    "totalTokens": 525
-                }
-            }))
-            .expect("merged usage");
-        assert_eq!(merged.input_tokens, Some(3500));
-        assert_eq!(merged.output_tokens, Some(125));
-        assert_eq!(merged.session_token_input, Some(2650));
-        assert_eq!(merged.session_token_output, Some(125));
-        assert_eq!(merged.session_token_cache, Some(900));
-        assert_eq!(merged.context_window_used_tokens, Some(15000));
-        assert_eq!(merged.context_window_max_tokens, Some(200000));
-        assert_eq!(merged.session_token_merge, SessionTokenMerge::TurnCommit);
-
-        // 消费后再次无 usage 结算应返回 None（不残留上轮累积）。
-        assert!(tracker
-            .on_prompt_result(&json!({ "stopReason": "end_turn" }))
-            .is_none());
-
-        // 若最终结果缺失 usage，仍提交先前累积，并在无 usage_update 时累加 totalTokens。
-        let mut no_window_tracker = AntigravityUsageTracker::default();
-        no_window_tracker.record_superseded_prompt_result(&json!({
-            "stopReason": "end_turn",
-            "usage": {
-                "inputTokens": 1200,
-                "outputTokens": 30,
-                "cachedReadTokens": 200,
-                "totalTokens": 1230
-            }
-        }));
-        let carried_only = no_window_tracker
-            .on_prompt_result(&json!({ "stopReason": "end_turn" }))
-            .expect("carried only usage");
-        assert_eq!(carried_only.input_tokens, Some(1200));
-        assert_eq!(carried_only.output_tokens, Some(30));
-        assert_eq!(carried_only.session_token_input, Some(1000));
-        assert_eq!(carried_only.session_token_output, Some(30));
-        assert_eq!(carried_only.session_token_cache, Some(200));
-        assert_eq!(carried_only.context_window_used_tokens, Some(1230));
-        assert_eq!(carried_only.context_window_max_tokens, None);
-        assert_eq!(
-            carried_only.session_token_merge,
-            SessionTokenMerge::TurnCommit
-        );
-    }
-
-    #[test]
-    fn reset_turn_carried_clears_accumulators_but_preserves_context_window() {
-        let mut tracker = AntigravityUsageTracker::default();
-        tracker.on_usage_update(&json!({
-            "sessionUpdate": "usage_update",
-            "used": 9000,
-            "size": 128000
-        }));
-        tracker.record_superseded_prompt_result(&json!({
-            "stopReason": "end_turn",
-            "usage": {
-                "inputTokens": 400,
-                "outputTokens": 10,
-                "cachedReadTokens": 100
-            }
-        }));
-        tracker.reset_turn_carried();
-        assert!(tracker
-            .on_prompt_result(&json!({ "stopReason": "end_turn" }))
-            .is_none());
-
-        let next = tracker
-            .on_prompt_result(&json!({
-                "stopReason": "end_turn",
-                "usage": {
-                    "inputTokens": 300,
-                    "outputTokens": 20,
-                    "cachedReadTokens": 50
-                }
-            }))
-            .expect("next turn usage");
-        assert_eq!(next.session_token_input, Some(250));
-        assert_eq!(next.context_window_used_tokens, Some(9000));
-        assert_eq!(next.context_window_max_tokens, Some(128000));
-    }
-}
+#[path = "usage_tests.rs"]
+mod tests;

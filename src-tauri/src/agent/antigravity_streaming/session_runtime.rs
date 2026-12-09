@@ -118,30 +118,14 @@ pub(super) fn spawn_prompt_waiter(
     prompt_gen: u64,
 ) {
     std::thread::spawn(move || {
-        let result = pending.wait();
-        let events = state
-            .lock()
-            .map(|mut guard| match result {
-                Ok(value) => {
-                    guard
-                        .mapper
-                        .on_prompt_result_for_gen(&local_turn_id, prompt_gen, &value)
-                }
-                Err(error) => {
-                    let message = prompt_failure_message(&error, &transport);
-                    guard
-                        .mapper
-                        .on_prompt_error_for_gen(&local_turn_id, prompt_gen, message)
-                }
-            })
-            .unwrap_or_default();
-        let finished = !events.is_empty();
-        for event in events {
-            emit(&config, event);
-        }
-        if finished {
-            watcher.notify_turn_finished();
-        }
+        watcher.complete_prompt_wait(
+            pending.wait(),
+            &state,
+            &config,
+            &transport,
+            &local_turn_id,
+            prompt_gen,
+        );
     });
 }
 

@@ -22,6 +22,7 @@ mod session_runtime;
 pub mod subagent_discovery;
 mod subagent_watcher;
 pub mod tool_detail;
+mod transcript_usage;
 pub mod transport;
 pub mod usage;
 
@@ -46,8 +47,8 @@ pub use transport::{
     JSONRPC_INTERNAL_ERROR, JSONRPC_METHOD_NOT_FOUND,
 };
 pub use usage::{
-    session_usage_from_value, usage_from_prompt_result, usage_from_window_update,
-    AntigravityUsageTracker,
+    session_usage_from_value, usage_from_prompt_result, usage_from_tree_snapshot,
+    usage_from_window_update, AntigravityUsageTracker,
 };
 
 #[cfg(test)]

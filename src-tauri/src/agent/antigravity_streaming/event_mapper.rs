@@ -11,6 +11,7 @@ use crate::agent::antigravity_streaming::tool_detail::{
     merge_tool_output, tool_output_text,
 };
 use crate::agent::antigravity_streaming::usage::AntigravityUsageTracker;
+use crate::agent::session_token_usage::SessionTokenUsage;
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
 };
@@ -185,6 +186,17 @@ impl AntigravityStreamMapper {
         prompt_gen: u64,
         result: &Value,
     ) -> Vec<AgentStreamEvent> {
+        self.on_prompt_result_for_gen_with_tree_usage(turn_id, prompt_gen, result, None)
+    }
+
+    /// `session/prompt` 按请求代际收尾，并结合可选整棵会话树快照决定本次 `TurnCompleted` 用量。
+    pub fn on_prompt_result_for_gen_with_tree_usage(
+        &mut self,
+        turn_id: &str,
+        prompt_gen: u64,
+        result: &Value,
+        tree_snapshot: Option<SessionTokenUsage>,
+    ) -> Vec<AgentStreamEvent> {
         if !self.owns_turn(turn_id) {
             return Vec::new();
         }
@@ -201,7 +213,9 @@ impl AntigravityStreamMapper {
                 reason: "cancelled".to_string(),
             }];
         }
-        let usage = self.usage.on_prompt_result(result);
+        let usage = self
+            .usage
+            .on_prompt_result_with_tree_snapshot(result, tree_snapshot);
         vec![AgentStreamEvent::TurnCompleted {
             turn_id: self.turn_id.clone(),
             usage,

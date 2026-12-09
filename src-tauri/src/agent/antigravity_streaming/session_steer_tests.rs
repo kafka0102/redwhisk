@@ -222,7 +222,7 @@ fn consecutive_steers_emit_user_messages_keep_active_accumulate_usage_and_isolat
             merged.session_token_output,
             merged.session_token_cache
         ),
-        (Some(1250), Some(65), Some(300))
+        (Some(1550), Some(65), Some(300))
     );
     assert_eq!(merged.context_window_used_tokens, Some(1615));
 
@@ -288,7 +288,7 @@ fn consecutive_steers_emit_user_messages_keep_active_accumulate_usage_and_isolat
             u.session_token_output,
             u.session_token_cache
         ),
-        (Some(2350), Some(100), Some(700))
+        (Some(3050), Some(100), Some(700))
     );
     assert_eq!(
         (u.context_window_used_tokens, u.context_window_max_tokens),

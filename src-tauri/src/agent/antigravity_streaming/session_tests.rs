@@ -130,7 +130,7 @@ fn canonical_cwd_multi_turn_stream_tools_usage_and_unknown_reverse_request() {
             _ => None,
         })
         .expect("turn 1 usage");
-    assert_eq!(completed_usage.session_token_input, Some(4_287));
+    assert_eq!(completed_usage.session_token_input, Some(26_707));
     assert_eq!(completed_usage.session_token_output, Some(112));
     assert_eq!(completed_usage.session_token_cache, Some(22_420));
     assert_eq!(

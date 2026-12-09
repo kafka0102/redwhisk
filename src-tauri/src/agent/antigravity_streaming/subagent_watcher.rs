@@ -4,25 +4,31 @@
 mod tracker;
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::agent::antigravity_streaming::session::AntigravitySessionConfig;
 use crate::agent::antigravity_streaming::session_control::{
     SESSION_LOAD_METHOD, SESSION_RESUME_METHOD,
 };
-use crate::agent::antigravity_streaming::session_runtime::{canonical_cwd, emit, SessionState};
+use crate::agent::antigravity_streaming::session_runtime::{
+    canonical_cwd, emit, prompt_failure_message, SessionState,
+};
 use crate::agent::antigravity_streaming::subagent_discovery::{
     discover_descendants, parse_transcript_subagent_roles, resolve_antigravity_cli_dir,
     DiscoveredSubagent,
 };
+use crate::agent::antigravity_streaming::transcript_usage::AntigravityTreeUsageTracker;
 use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
-use crate::types::agent_session_stream::SubagentRosterStatus;
+use crate::agent::antigravity_streaming::usage::usage_from_tree_snapshot;
+use crate::agent::session_token_usage::SessionTokenUsage;
+use crate::types::agent_session_stream::{AgentStreamEvent, SubagentRosterStatus};
 
 pub(super) use tracker::SubagentTracker;
 use tracker::{process_descendants, PendingSubscription, SubscriptionMode};
@@ -42,6 +48,9 @@ struct WatcherControl {
 pub(super) struct SubagentWatcher {
     control: Arc<(Mutex<WatcherControl>, Condvar)>,
     handle: Mutex<Option<JoinHandle<()>>>,
+    root_session_id: String,
+    config_home: Option<PathBuf>,
+    tree_usage: Arc<Mutex<AntigravityTreeUsageTracker>>,
 }
 
 impl SubagentWatcher {
@@ -61,21 +70,89 @@ impl SubagentWatcher {
             }),
             Condvar::new(),
         ));
+        let tree_usage = Arc::new(Mutex::new(AntigravityTreeUsageTracker::default()));
         let poll_interval = Duration::from_millis(resolve_poll_interval_ms(&config));
         let worker_control = Arc::clone(&control);
+        let worker_root_id = root_session_id.clone();
+        let worker_tree_usage = Arc::clone(&tree_usage);
+        let config_home = config.config_home.clone();
         let handle = thread::spawn(move || {
             run_watcher_loop(
                 &worker_control,
                 poll_interval,
-                &root_session_id,
+                &worker_root_id,
                 &transport,
                 &state,
                 &config,
+                &worker_tree_usage,
             );
         });
         Self {
             control,
             handle: Mutex::new(Some(handle)),
+            root_session_id,
+            config_home,
+            tree_usage,
+        }
+    }
+
+    pub(super) fn poll_tree_usage_snapshot(&self) -> Option<SessionTokenUsage> {
+        let cli_dir = resolve_antigravity_cli_dir(self.config_home.as_deref())?;
+        let descendants = discover_descendants(&cli_dir, &self.root_session_id);
+        let mut tracker = self.tree_usage.lock().ok()?;
+        tracker.poll_snapshot(&cli_dir, &self.root_session_id, &descendants)
+    }
+
+    pub(super) fn note_tree_usage_emitted(&self, snapshot: SessionTokenUsage) {
+        if let Ok(mut tracker) = self.tree_usage.lock() {
+            tracker.note_emitted(snapshot);
+        }
+    }
+
+    pub(super) fn complete_prompt_wait(
+        &self,
+        result: Result<Value, AntigravityStreamingError>,
+        state: &Arc<Mutex<SessionState>>,
+        config: &AntigravitySessionConfig,
+        transport: &AntigravityStreamingTransport,
+        local_turn_id: &str,
+        prompt_gen: u64,
+    ) {
+        let tree_snapshot = result
+            .is_ok()
+            .then(|| self.poll_tree_usage_snapshot())
+            .flatten();
+        let events = state
+            .lock()
+            .map(|mut guard| match result {
+                Ok(value) => guard.mapper.on_prompt_result_for_gen_with_tree_usage(
+                    local_turn_id,
+                    prompt_gen,
+                    &value,
+                    tree_snapshot,
+                ),
+                Err(error) => {
+                    let message = prompt_failure_message(&error, transport);
+                    guard
+                        .mapper
+                        .on_prompt_error_for_gen(local_turn_id, prompt_gen, message)
+                }
+            })
+            .unwrap_or_default();
+        let finished = !events.is_empty();
+        let completed = events
+            .iter()
+            .any(|event| matches!(event, AgentStreamEvent::TurnCompleted { .. }));
+        for event in events {
+            emit(config, event);
+        }
+        if completed {
+            if let Some(snapshot) = tree_snapshot {
+                self.note_tree_usage_emitted(snapshot);
+            }
+        }
+        if finished {
+            self.notify_turn_finished();
         }
     }
 
@@ -163,6 +240,7 @@ fn run_watcher_loop(
     transport: &AntigravityStreamingTransport,
     state: &Arc<Mutex<SessionState>>,
     config: &AntigravitySessionConfig,
+    tree_usage: &Arc<Mutex<AntigravityTreeUsageTracker>>,
 ) {
     let (lock, cvar) = control;
     let mut first_wake_scan_done = false;
@@ -210,7 +288,14 @@ fn run_watcher_loop(
             }
         };
         if should_scan {
-            scan_once(control, root_session_id, transport, state, config);
+            scan_once(
+                control,
+                root_session_id,
+                transport,
+                state,
+                config,
+                tree_usage,
+            );
         }
     }
 }
@@ -221,6 +306,7 @@ fn scan_once(
     transport: &AntigravityStreamingTransport,
     state: &Arc<Mutex<SessionState>>,
     config: &AntigravitySessionConfig,
+    tree_usage: &Arc<Mutex<AntigravityTreeUsageTracker>>,
 ) {
     if is_stopped(control) || transport.is_closed() {
         return;
@@ -229,6 +315,13 @@ fn scan_once(
         return;
     };
     let descendants = discover_descendants(&cli_dir, root_session_id);
+    let usage_event = tree_usage
+        .lock()
+        .ok()
+        .and_then(|mut tracker| tracker.poll_if_changed(&cli_dir, root_session_id, &descendants))
+        .map(|snapshot| AgentStreamEvent::UsageUpdated {
+            usage: usage_from_tree_snapshot(snapshot),
+        });
     let parent_ids = collect_candidate_parents(state, &descendants);
 
     let mut roles_by_parent = HashMap::new();
@@ -261,6 +354,9 @@ fn scan_once(
         return;
     }
     for event in events {
+        emit(config, event);
+    }
+    if let Some(event) = usage_event {
         emit(config, event);
     }
 

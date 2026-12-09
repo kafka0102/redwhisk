@@ -263,7 +263,7 @@ fn emits_usage_update_and_preserves_context_window_on_prompt_completion() {
         }] => {
             assert_eq!(id, "turn-u");
             assert_eq!(reason, "end_turn");
-            assert_eq!(usage.session_token_input, Some(4287));
+            assert_eq!(usage.session_token_input, Some(26707));
             assert_eq!(usage.session_token_output, Some(112));
             assert_eq!(usage.session_token_cache, Some(22420));
             assert_eq!(usage.context_window_used_tokens, Some(14500));
@@ -449,7 +449,7 @@ fn steer_generations_isolate_chunks_accumulate_usage_and_preserve_tools() {
         [AgentStreamEvent::TurnCompleted {
             usage: Some(usage), ..
         }] => {
-            assert_eq!(usage.session_token_input, Some(650));
+            assert_eq!(usage.session_token_input, Some(800));
             assert_eq!(usage.session_token_output, Some(30));
             assert_eq!(usage.session_token_cache, Some(150));
         }
