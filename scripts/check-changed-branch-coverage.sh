@@ -414,7 +414,7 @@ console.error(
   "请为上述新增/改动分支补齐删掉即红的隔离测试或删除不可达死分支（确为不可测环境兜底可设 ALLOW_UNCOVERED_BRANCHES=1 放行）。",
 );
 console.error(
-  "提示：若此前已通过同生产代码的全量单测，补齐隔离测试后可直接运行 bash scripts/check-frontend-gates.sh --changed-tests-only 复验。",
+  "提示：首次收口补齐隔离测试期间可先跑 pnpm test:coverage-changed 确认 0 未覆盖分支，再跑一次 bash scripts/check-frontend-gates.sh；若此前已通过同生产代码的全量单测，补测后可直接运行 bash scripts/check-frontend-gates.sh --changed-tests-only 复验。",
 );
 process.exit(1);
 NODE

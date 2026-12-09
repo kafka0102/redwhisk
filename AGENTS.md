@@ -29,7 +29,7 @@
 | 前端总门禁 | `bash scripts/check-frontend-gates.sh`（常用：`--static-only` / `--changed-tests-only` / `--with-browser` / `--from <ref>`；涵 `format` / `lint` / `typecheck` / 全量 `pnpm test` / 改动分支覆盖率 / 按需 `test:browser` 与 `build`） |
 | 改动覆盖率 / 浏览器 / 构建 | `pnpm test:coverage-changed` / `pnpm test:browser`（默认 `pnpm test` 不包含）/ `pnpm build` |
 | Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --lib-all` |
-| 纯文档链接检查 | `node scripts/check-doc-links.mjs` |
+| 纯文档检查 | `node scripts/check-doc-links.mjs`（校验相对链接、现行文档反引号代码路径与新增裸文件名；提交后复查加 `--from <ref>`） |
 | 复查工作区 | `git status --short`（每次执行 `format` / `lint` / `typecheck` / `test` 后必复查） |
 
 ## 3. 目录地图（详见 `docs/architecture-design/agent-development-rules.md`）
@@ -50,7 +50,7 @@ src-tauri/src/
 
 先读 `docs/README.md` 与本文件，再按改动类型叠加：
 
-- TypeScript / TSX：`docs/standards/{engineering-spec,coding-style}.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读 `docs/architecture-design/frontend-large-component-splitting-rules.md`；新增可选 prop、复合布尔门控或条件路由参数时，交审前按 `docs/testing/strategy.md` 补齐删掉即红的隔离测试（前端门禁已内置改动分支覆盖率汇总；`pnpm test:coverage-changed` 仅用于调试期快查，计划跑 `check-frontend-gates.sh` 收口时不前置单独运行）。
+- TypeScript / TSX：`docs/standards/{engineering-spec,coding-style}.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读 `docs/architecture-design/frontend-large-component-splitting-rules.md`；新增可选 prop、复合布尔门控或条件路由参数时，交审前按 `docs/testing/strategy.md` 补齐删掉即红的隔离测试。调试期先用聚焦单测与 `--static-only` 排雷，补齐分支测试可用 `pnpm test:coverage-changed` 确认归零后再跑一次完整 `bash scripts/check-frontend-gates.sh` 收口（纯测试返工直接跑 `--changed-tests-only`）。
 - Rust（`src-tauri/src/**/*.rs`）：`docs/architecture-design/backend-large-file-splitting-rules.md`、`agent-development-rules.md`「后端 Rust 文件复杂度」；新增命令、多分支 / 多级匹配或回退链逻辑时，按 `docs/testing/strategy.md`「验收重点」补齐失败路径与删掉即红的隔离/碰撞测试；改动 `issue` / `agent_session` 时先查 `docs/architecture-design/project-map.md`「存量超大模块命令入口索引」。
 - 子进程环境注入（`PATH` / PTY / Git spawn）：`docs/architecture-design/agent-development-rules.md`「交互式 PATH 三条不变量」。
 - UI / 页面 / 组件：`docs/architecture-design/design-guide.md`；涉及 Settings 加读 `settings-page-layout.md`。

@@ -46,7 +46,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 ## 文档路径与符号核对
 
-更新计划、规格、调研文档（`docs/survey/`）、架构与契约文档（`docs/architecture-design/`、`CONTEXT.md`）或任务交接文档时，文中引用的文件路径须使用完整仓库相对路径，组件名、导出符号、函数归属文件与签名须以定义文件（而非仅调用点）对照现行源码核验一致，不得沿用原计划草案命名或错配符号归属文件。
+现行文档（`AGENTS.md`、`CONTEXT.md`、`docs/{README.md,architecture-design,standards,testing,agents}`）中的反引号代码路径存在性与新增裸文件名已由 `node scripts/check-doc-links.mjs` 确定性拦截（复用同树态门禁）；人工审查集中于：组件名、导出符号、函数归属与签名须以定义文件（而非仅调用点）对照现行源码核验一致，不沿用原计划草案命名或错配归属文件。纯文档核验导出符号归属时，先用单次 `rg -n "^export "` 批量比对定义文件，仅对存在语义疑义的调用点定向 `read_file` 目标行段。
 
 ## CSS 布局与作用域
 
@@ -54,3 +54,4 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 - Markdown 正文容器（如 `.agents-message__markdown`）内的子组件渲染弹窗/浮层时，应优先通过 Portal 挂出容器或用高于正文后代标签规则的选择器特异度隔离，避免正文 `h3`/`p`/`ul` 规则覆盖弹窗排版。
 - `display: grid` / `flex` 内嵌 Markdown、`<pre>` 或长文本区域须确认收缩链具有 `min-width: 0`，并在对应 `*.browser.test.tsx` 中放入超长 `<pre>` 验证局部横向滚动且不撑破卡片。
 - Base UI Portal 浮层（如 `SelectContent` / `Popover` / `Dialog`）挂载在 `document.body`，不得依赖触发器祖先上的局部 CSS 变量；涉及弹层宽度或长文本省略的 `*.browser.test.tsx` 须实际打开弹层测量真实尺寸与截断。
+- 位于 `.activity-keep-alive-host`（失活态带 `hidden` / `display: none`）下的弹窗与浮层须经 Portal 挂载至 `document.body`（自定义 `role="dialog"` / `aria-modal="true"` 由 `local/require-dialog-portal` 拦截），并在含真实 `.activity-keep-alive-host[hidden] { display: none; }` 样式的测试中验证跨隐藏宿主触发时的可见性。

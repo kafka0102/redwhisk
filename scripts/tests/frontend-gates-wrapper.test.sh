@@ -389,4 +389,21 @@ grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
 grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
   fail "改动 *.browser.test.tsx 仍应触发 pnpm test:browser"
 
+echo "==> 改动 Markdown 文档且传入 --from HEAD~1 时，透传 --from HEAD~1 给 check-doc-links.mjs"
+rm -f "${sample}/src/demo.browser.test.tsx"
+mkdir -p "${sample}/docs"
+printf '# Base\n' >"${sample}/docs/note.md"
+git -C "${sample}" add docs/note.md
+git -C "${sample}" commit -q -m "add note doc"
+printf '# Updated\n' >>"${sample}/docs/note.md"
+git -C "${sample}" add docs/note.md
+git -C "${sample}" commit -q -m "update note doc"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --static-only --from HEAD~1 2>&1
+)" || fail "文档 --from HEAD~1 静态门禁应通过: ${output}"
+grep -Fqx -- 'check-doc-links.mjs --from HEAD~1' "${calls_file}" ||
+  fail "改动文档且传 --from HEAD~1 时应透传给 check-doc-links.mjs：$(cat "${calls_file}")"
+
 echo "PASS: 前端门禁包装器测试全部通过"

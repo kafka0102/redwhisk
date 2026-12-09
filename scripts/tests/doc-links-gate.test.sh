@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 契约测试：check-doc-links.mjs 拦截失效 Markdown 相对链接，忽略代码块/行内代码/外链，支持 --cached。
+# 契约测试：check-doc-links.mjs 拦截失效 Markdown 相对链接、现行文档反引号代码路径与新增行裸源码文件名，豁免历史归档中的源码链接，支持 --cached 与 --from。
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -8,11 +8,18 @@ tmp_dir="$(mktemp -d)"
 trap 'rm -rf "${tmp_dir}"' EXIT
 
 sample="${tmp_dir}/repo"
-mkdir -p "${sample}/docs/sub"
+mkdir -p \
+  "${sample}/docs/sub" \
+  "${sample}/docs/architecture-design" \
+  "${sample}/docs/superpowers/plans" \
+  "${sample}/src/app" \
+  "${sample}/src-tauri/src/features/project"
 git -C "${sample}" init -q
 git -C "${sample}" config user.email "redwhisk@example.test"
 git -C "${sample}" config user.name "RedWhisk Test"
 
+printf 'export const demo = 1;\n' >"${sample}/src/app/demo.tsx"
+printf 'pub fn ok() {}\n' >"${sample}/src-tauri/src/features/project/commands.rs"
 printf '# Exists\n' >"${sample}/docs/sub/target.md"
 cat >"${sample}/docs/ok.md" <<'MD'
 [valid](./sub/target.md#L1-L2)
@@ -51,5 +58,91 @@ git -C "${sample}" add docs/bad.md
 if DOC_LINKS_ROOT="${sample}" node "${gate}" --cached >/dev/null 2>&1; then
   fail "暂存 bad.md 时 --cached 应失败"
 fi
+rm -f "${sample}/docs/bad.md"
+git -C "${sample}" reset -q -- docs/bad.md
+
+echo "==> 历史归档 docs/superpowers/plans/** 豁免已删除源码链接，但仍拦截缺失文档互链"
+cat >"${sample}/docs/superpowers/plans/old-plan.md" <<'MD'
+[deleted source](../../../src/app/removed-old-view.tsx)
+[valid md](../../sub/target.md)
+MD
+DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "历史归档中的旧源码链接应豁免，实际失败"
+
+cat >"${sample}/docs/superpowers/plans/broken-doc-link.md" <<'MD'
+[missing md](../../sub/missing-doc.md)
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "历史归档中的失效文档互链仍应失败"
+fi
+rm -f "${sample}/docs/superpowers/plans/broken-doc-link.md"
+
+echo "==> 现行文档反引号代码路径全量校验与构建产物忽略"
+cat >"${sample}/docs/architecture-design/sample.md" <<'MD'
+有效路径 `src/app/demo.tsx#L1` 与产物说明 `src-tauri/target/release/bundle/app`。
+白名单 `vitest.config.ts`、`mod.rs` 与链接标签 [`demo.tsx`](../../src/app/demo.tsx)。
+```ts
+const ignored = `src/does-not-exist.ts` `ignored-bare.tsx`;
+```
+MD
+cat >"${sample}/docs/architecture-design/tauri-contract.md" <<'MD'
+| cmd | `features/project/commands.rs` | `app/demo.tsx` |
+MD
+DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "现行文档合法反引号路径应通过"
+
+cat >"${sample}/docs/architecture-design/broken-code-path.md" <<'MD'
+失效路径 `src/app/not-found.tsx`。
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "现行文档失效 src/ 反引号路径应失败"
+fi
+rm -f "${sample}/docs/architecture-design/broken-code-path.md"
+
+cat >"${sample}/docs/architecture-design/tauri-contract.md" <<'MD'
+| cmd | `features/project/missing.rs` | `app/demo.tsx` |
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "tauri-contract.md 失效缩写路径应失败"
+fi
+cat >"${sample}/docs/architecture-design/tauri-contract.md" <<'MD'
+| cmd | `features/project/commands.rs` | `app/demo.tsx` |
+MD
+
+echo "==> 现行文档新增/改动行裸源码文件名棘轮（默认 / --cached / --from）"
+cat >"${sample}/docs/architecture-design/legacy.md" <<'MD'
+存量基线包含 `legacy-file.tsx` 与 `legacy_mod.rs`。
+MD
+# 提交基线：存量裸文件名一旦已在基线提交内，默认、--cached 与 --from HEAD 均应放行
+git -C "${sample}" add .
+git -C "${sample}" commit -q -m "base with legacy doc"
+DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "存量已提交裸文件名不应被误拦"
+DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD >/dev/null ||
+  fail "--from HEAD 无新增改动时不应被存量裸文件名误拦"
+
+printf '新增行违规提及 `new-bare.tsx`。\n' >>"${sample}/docs/architecture-design/legacy.md"
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "默认模式新增裸源码文件名应失败"
+fi
+
+git -C "${sample}" add docs/architecture-design/legacy.md
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --cached >/dev/null 2>&1; then
+  fail "--cached 模式新增裸源码文件名应失败"
+fi
+
+git -C "${sample}" commit -q -m "add bare filename"
+DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "无未提交改动时默认模式应通过"
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~1 >/dev/null 2>&1; then
+  fail "--from HEAD~1 应拦截该段 diff 新增的裸源码文件名"
+fi
+
+echo "==> 参数冲突（如 --cached 与 --from HEAD）应退出 2"
+set +e
+DOC_LINKS_ROOT="${sample}" node "${gate}" --cached --from HEAD >/dev/null 2>&1
+rc_conflict=$?
+set -e
+[[ "${rc_conflict}" == "2" ]] || fail "--cached --from HEAD 冲突应退出 2，实际为 ${rc_conflict}"
 
 echo "PASS: doc links gate"

@@ -7,6 +7,7 @@ import tseslint from "typescript-eslint";
 import noRawFormPrimitives from "./eslint-rules/no-raw-form-primitives.js";
 import noWaitforMockCallOnly from "./eslint-rules/no-waitfor-mock-call-only.js";
 import openHtmlInBrowserResult from "./eslint-rules/open-html-in-browser-result.js";
+import requireDialogPortal from "./eslint-rules/require-dialog-portal.js";
 import requireUseSyncExternalStoreServerSnapshot from "./eslint-rules/require-use-sync-external-store-server-snapshot.js";
 
 export default tseslint.config(
@@ -31,6 +32,7 @@ export default tseslint.config(
           "no-raw-form-primitives": noRawFormPrimitives,
           "no-waitfor-mock-call-only": noWaitforMockCallOnly,
           "open-html-in-browser-result": openHtmlInBrowserResult,
+          "require-dialog-portal": requireDialogPortal,
           "require-use-sync-external-store-server-snapshot":
             requireUseSyncExternalStoreServerSnapshot,
         },
@@ -41,6 +43,7 @@ export default tseslint.config(
       "react-refresh/only-export-components": "error",
       "local/no-raw-form-primitives": "error",
       "local/open-html-in-browser-result": "error",
+      "local/require-dialog-portal": "error",
       "local/require-use-sync-external-store-server-snapshot": "error",
       // 未使用变量交由 @typescript-eslint 版本统一处理，避免与基础规则重复报错
       "no-unused-vars": "off",
@@ -59,6 +62,7 @@ export default tseslint.config(
     rules: {
       "local/no-raw-form-primitives": "off",
       "local/open-html-in-browser-result": "off",
+      "local/require-dialog-portal": "off",
       "local/require-use-sync-external-store-server-snapshot": "off",
       "local/no-waitfor-mock-call-only": "error",
     },
@@ -110,6 +114,25 @@ export default tseslint.config(
     ],
     rules: {
       "local/no-raw-form-primitives": "off",
+    },
+  },
+  {
+    // Base UI 封装组件与 10 处存量未迁移 Portal 的自定义弹窗棘轮豁免；新增或已迁入 createPortal 的业务弹窗须严格受检。
+    files: [
+      "src/components/ui/**/*.{ts,tsx}",
+      "src/features/agents/message-stream/html-prototype-card.tsx",
+      "src/features/agents/message-stream/message-image-lightbox.tsx",
+      "src/features/issues/issue-detail/issue-summary-dialog.tsx",
+      "src/features/issues/issue-form/issue-attachment-preview-dialog.tsx",
+      "src/features/issues/issue-run/issue-run-dialog.tsx",
+      "src/features/project/create-project-dialog.tsx",
+      "src/features/settings/agent-profile-form.tsx",
+      "src/features/settings/project-label-form.tsx",
+      "src/features/settings/settings-skills-panel.tsx",
+      "src/features/terminals/terminal-shortcut-commands-dialog.tsx",
+    ],
+    rules: {
+      "local/require-dialog-portal": "off",
     },
   },
   {

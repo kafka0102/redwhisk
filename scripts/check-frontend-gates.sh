@@ -272,10 +272,14 @@ else
 fi
 
 if (( has_doc_changes || has_deleted_or_renamed )); then
-  step "第 4d 项：文档相对链接检查"
-  node "${SCRIPT_DIR}/check-doc-links.mjs"
+  step "第 4d 项：文档相对链接与代码路径检查"
+  if [[ -n "${from_ref}" ]]; then
+    node "${SCRIPT_DIR}/check-doc-links.mjs" --from "${from_ref}"
+  else
+    node "${SCRIPT_DIR}/check-doc-links.mjs"
+  fi
 else
-  step "第 4d 项：文档相对链接检查（未改 Markdown 文档且无删除/重命名文件，跳过）"
+  step "第 4d 项：文档相对链接与代码路径检查（未改 Markdown 文档且无删除/重命名文件，跳过）"
 fi
 
 if (( static_only )); then
