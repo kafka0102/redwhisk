@@ -591,4 +591,347 @@ describe("ProjectTerminalsActivity workspace layout", () => {
     });
     expect(onSync).toHaveBeenCalledTimes(1);
   });
+
+  it("falls back to empty display path when both workingDir and projectPath are omitted", async () => {
+    listProjectTerminalsMock.mockResolvedValue({
+      terminals: [
+        {
+          configId: 101,
+          sessionId: -1,
+          name: "Fallback Term",
+          workingDir: "",
+          launchCommand: "/bin/zsh",
+        },
+      ],
+    });
+
+    function NoProjectPathHarness() {
+      const [state, setState] = useState(
+        getDefaultProjectTerminalsActivityState,
+      );
+      return (
+        <I18nProvider initialLocale="zh">
+          <ProjectTerminalsActivity
+            onStateChange={setState}
+            projectId={1}
+            projectName="RedWhisk"
+            sessionTerminals={[]}
+            state={state}
+          />
+        </I18nProvider>
+      );
+    }
+
+    const { container } = render(<NoProjectPathHarness />);
+    expect(
+      await screen.findByRole("button", { name: "Fallback Term" }),
+    ).toBeInTheDocument();
+    expect(
+      container.querySelector(".project-terminals-card__meta"),
+    ).toHaveTextContent("");
+  });
+
+  it("applies --open class on expanded collapse panels and renders two-line ProjectTerminalCard without left icons or session actions", async () => {
+    const user = userEvent.setup();
+    listProjectTerminalsMock.mockResolvedValue({
+      terminals: [
+        {
+          configId: 101,
+          sessionId: -1,
+          name: "API",
+          workingDir: "/Users/yujianjia/workspace/redwhisk/api",
+          launchCommand: "pnpm dev",
+        },
+      ],
+    });
+
+    renderWorkspaceTerminals({
+      initialSessionTerminals: [
+        {
+          projectId: 1,
+          terminalSessionId: 501,
+          label: "#430 · 终端 1",
+          workingDir: "/Users/yujianjia/workspace/redwhisk-wt",
+        },
+      ],
+    });
+
+    const projectToggle = await screen.findByRole("button", {
+      name: "项目终端 (1)",
+    });
+    const sessionToggle = screen.getByRole("button", {
+      name: "Session 终端 (1)",
+    });
+
+    const projectSection = projectToggle.closest(
+      ".project-terminals-collapse-section",
+    );
+    const sessionSection = sessionToggle.closest(
+      ".project-terminals-collapse-section",
+    );
+    expect(projectSection).toHaveClass(
+      "project-terminals-collapse-section--open",
+    );
+    expect(sessionSection).toHaveClass(
+      "project-terminals-collapse-section--open",
+    );
+
+    const projectCard = screen.getByRole("button", { name: "API" });
+    const sessionCard = screen.getByRole("button", { name: "#430 · 终端 1" });
+    expect(projectCard.querySelector("svg")).toBeNull();
+    expect(sessionCard.querySelector("svg")).toBeNull();
+    expect(
+      within(projectSection as HTMLElement).getByText(
+        "~/workspace/redwhisk/api",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(sessionSection as HTMLElement).getByText(
+        "~/workspace/redwhisk-wt",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(
+        sessionCard.closest(".project-terminals-card-shell") as HTMLElement,
+      ).queryByRole("button", { name: /编辑终端|删除终端/ }),
+    ).toBeNull();
+
+    await user.click(projectToggle);
+    expect(projectSection).not.toHaveClass(
+      "project-terminals-collapse-section--open",
+    );
+    await user.click(sessionToggle);
+    expect(sessionSection).not.toHaveClass(
+      "project-terminals-collapse-section--open",
+    );
+  });
+
+  it("hides sidebar and splitter when hideSidebar is true while executing externalTerminalAction create, edit, and delete", async () => {
+    const user = userEvent.setup();
+    listProjectTerminalsMock.mockResolvedValue({
+      terminals: [
+        {
+          configId: 101,
+          sessionId: -1,
+          name: "API",
+          workingDir: "/tmp/redwhisk/api",
+          launchCommand: "pnpm dev",
+        },
+      ],
+    });
+    createProjectTerminalMock.mockResolvedValue({
+      configId: 102,
+      sessionId: -2,
+      name: "Worker",
+      workingDir: "/tmp/redwhisk/worker",
+      launchCommand: "pnpm worker",
+    });
+    updateProjectTerminalConfigMock.mockResolvedValue({
+      terminal: {
+        configId: 101,
+        sessionId: -1,
+        name: "API Renamed",
+        workingDir: "/tmp/redwhisk/api",
+        launchCommand: "pnpm dev",
+      },
+    });
+    deleteProjectTerminalConfigMock.mockResolvedValue({
+      configId: 102,
+      sessionId: -2,
+    });
+
+    type Action =
+      | { kind: "create"; token: number }
+      | { kind: "edit" | "delete"; configId: number; token: number }
+      | null;
+
+    let triggerAction!: (action: Action) => void;
+
+    function NoSidebarHarness() {
+      const [state, setState] = useState(
+        getDefaultProjectTerminalsActivityState,
+      );
+      const [externalAction, setExternalAction] = useState<Action>({
+        kind: "create",
+        token: 1,
+      });
+      triggerAction = setExternalAction;
+
+      return (
+        <I18nProvider initialLocale="zh">
+          <ProjectTerminalsActivity
+            hideSidebar={true}
+            externalTerminalAction={externalAction}
+            onStateChange={setState}
+            projectId={1}
+            projectName="RedWhisk"
+            projectPath="/tmp/redwhisk"
+            state={state}
+          />
+        </I18nProvider>
+      );
+    }
+
+    const { container } = render(<NoSidebarHarness />);
+
+    expect(await screen.findByTestId("project-terminal:1:-2")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
+    expect(createProjectTerminalMock).toHaveBeenCalledWith({ projectId: 1 });
+
+    const surface = container.querySelector(".activity-surface--terminals");
+    expect(surface).toHaveClass("activity-surface--terminals--no-sidebar");
+    expect(container.querySelector(".project-terminals-sidebar")).toBeNull();
+    expect(container.querySelector(".project-terminals-splitter")).toBeNull();
+
+    // 外部触发 edit
+    act(() => {
+      triggerAction({ kind: "edit", configId: 101, token: 2 });
+    });
+    const dialog = await screen.findByRole("dialog", {
+      name: "编辑终端「API」",
+    });
+    const nameInput = within(dialog).getByLabelText("名称");
+    await user.clear(nameInput);
+    await user.type(nameInput, "API Renamed");
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(updateProjectTerminalConfigMock).toHaveBeenCalled();
+
+    // 外部在已挂载态触发 create（token=3）
+    createProjectTerminalMock.mockResolvedValueOnce({
+      configId: 103,
+      sessionId: -3,
+      name: "Queue",
+      workingDir: "/tmp/redwhisk/queue",
+      launchCommand: "pnpm queue",
+    });
+    act(() => {
+      triggerAction({ kind: "create", token: 3 });
+    });
+    expect(await screen.findByTestId("project-terminal:1:-3")).toHaveAttribute(
+      "data-active",
+      "true",
+    );
+
+    // 重复相同 token 不应再次触发 create
+    act(() => {
+      triggerAction({ kind: "create", token: 3 });
+    });
+    await act(async () => {
+      await new Promise((resolve) => {
+        window.setTimeout(resolve, 20);
+      });
+    });
+    expect(createProjectTerminalMock).toHaveBeenCalledTimes(2);
+
+    // 外部触发不存在 configId 的 edit 应安全忽略
+    act(() => {
+      triggerAction({ kind: "edit", configId: 99999, token: 4 });
+    });
+    await act(async () => {
+      await new Promise((resolve) => {
+        window.setTimeout(resolve, 20);
+      });
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // 打开 101 的编辑弹窗时删除不同终端 102：保持 101 弹窗打开
+    act(() => {
+      triggerAction({ kind: "edit", configId: 101, token: 5 });
+    });
+    expect(
+      await screen.findByRole("dialog", { name: "编辑终端「API Renamed」" }),
+    ).toBeInTheDocument();
+
+    act(() => {
+      triggerAction({ kind: "delete", configId: 102, token: 6 });
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("project-terminal:1:-2"),
+      ).not.toBeInTheDocument();
+    });
+    expect(deleteProjectTerminalConfigMock).toHaveBeenCalledWith({
+      projectId: 1,
+      configId: 102,
+    });
+    expect(
+      screen.getByRole("dialog", { name: "编辑终端「API Renamed」" }),
+    ).toBeInTheDocument();
+
+    // 删除正在编辑的 101 并逐个删光剩余终端：关闭编辑弹窗并把 selectedConfigId 清空回 null
+    deleteProjectTerminalConfigMock.mockResolvedValueOnce({
+      configId: 101,
+      sessionId: -1,
+    });
+    act(() => {
+      triggerAction({ kind: "delete", configId: 101, token: 7 });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    deleteProjectTerminalConfigMock.mockResolvedValueOnce({
+      configId: 103,
+      sessionId: -3,
+    });
+    act(() => {
+      triggerAction({ kind: "delete", configId: 103, token: 8 });
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("project-terminal:1:-3"),
+      ).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("暂无终端。")).toBeInTheDocument();
+  });
+
+  it("omits legacy full-page empty button when hideSidebar is true and sessionTerminals is omitted, unlike default hideSidebar", async () => {
+    listProjectTerminalsMock.mockResolvedValue({ terminals: [] });
+
+    function EmptyModeHarness({ hideSidebar }: { hideSidebar?: boolean }) {
+      const [state, setState] = useState(
+        getDefaultProjectTerminalsActivityState,
+      );
+      return (
+        <I18nProvider initialLocale="zh">
+          <ProjectTerminalsActivity
+            hideSidebar={hideSidebar}
+            onStateChange={setState}
+            projectId={1}
+            projectName="RedWhisk"
+            projectPath="/tmp/redwhisk"
+            state={state}
+          />
+        </I18nProvider>
+      );
+    }
+
+    const { container, unmount } = render(<EmptyModeHarness />);
+    expect(
+      await screen.findByRole("button", { name: "+ 新建终端" }),
+    ).toBeInTheDocument();
+    expect(
+      container.querySelector(".activity-surface--terminals--no-sidebar"),
+    ).toBeNull();
+    unmount();
+
+    const hiddenRes = render(<EmptyModeHarness hideSidebar={true} />);
+    expect(await screen.findByText("暂无终端。")).toBeInTheDocument();
+    expect(
+      hiddenRes.container.querySelector(
+        ".activity-surface--terminals--no-sidebar",
+      ),
+    ).not.toBeNull();
+    expect(
+      hiddenRes.container.querySelector(".activity-surface--terminals-empty"),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "+ 新建终端" }),
+    ).not.toBeInTheDocument();
+  });
 });

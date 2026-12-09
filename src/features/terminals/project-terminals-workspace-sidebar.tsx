@@ -1,9 +1,9 @@
 import { useState, type ReactElement } from "react";
-import { ChevronDown, ChevronRight, Pencil, Plus, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 
 import { Button } from "../../components/ui/button";
 import { useI18n } from "../../shared/i18n/i18n";
-import { formatHomePathForDisplay } from "../../shared/paths/home-path";
+import { ProjectTerminalCard } from "./project-terminal-card";
 import type {
   ProjectSessionTerminalEntry,
   ProjectTerminalCardState,
@@ -25,7 +25,7 @@ export interface ProjectTerminalsWorkspaceSidebarProps {
   onSelectSessionTerminal: (terminalSessionId: number) => void;
 }
 
-/** 单窗口工作区终端侧栏：项目终端与 Session 终端双折叠列表。 */
+/** 单窗口工作区终端侧栏：项目终端与 Session 终端双带边框折叠列表。 */
 export function ProjectTerminalsWorkspaceSidebar({
   activeConfigId,
   activeSessionTerminalId,
@@ -63,7 +63,13 @@ export function ProjectTerminalsWorkspaceSidebar({
       ) : null}
 
       <div className="project-terminals-workspace-sections">
-        <div className="project-terminals-collapse-section">
+        <div
+          className={`project-terminals-collapse-section${
+            isProjectTerminalsExpanded
+              ? " project-terminals-collapse-section--open"
+              : ""
+          }`}
+        >
           <div className="project-terminals-collapse-section__head">
             <button
               aria-expanded={isProjectTerminalsExpanded}
@@ -97,72 +103,38 @@ export function ProjectTerminalsWorkspaceSidebar({
 
           {isProjectTerminalsExpanded ? (
             <div className="project-terminals-collapse-section__body">
-              {terminalCards.map((terminalCard) => {
-                const isActive =
-                  activeSessionTerminalId === null &&
-                  activeConfigId === terminalCard.configId;
-                const displayPath = formatHomePathForDisplay(
-                  terminalCard.workingDir || projectPath || "",
-                );
-
-                return (
-                  <section
-                    key={terminalCard.configId}
-                    className="project-terminals-card-shell"
-                  >
-                    <button
-                      aria-label={terminalCard.name}
-                      aria-pressed={isActive}
-                      className="project-terminals-card"
-                      type="button"
-                      onClick={() => {
-                        onSelectProjectTerminal(terminalCard.configId);
-                      }}
-                    >
-                      <span className="project-terminals-card__copy">
-                        <span className="project-terminals-card__name">
-                          {terminalCard.name}
-                        </span>
-                        <span className="project-terminals-card__meta">
-                          {displayPath}
-                        </span>
-                      </span>
-                    </button>
-                    <div className="project-terminals-card__actions">
-                      <button
-                        aria-label={messages.settings.editTerminal(
-                          terminalCard.name,
-                        )}
-                        className="project-terminals-card__edit"
-                        type="button"
-                        onClick={() => {
-                          onEditTerminal(terminalCard);
-                        }}
-                      >
-                        <Pencil size={12} strokeWidth={2} />
-                      </button>
-                      <button
-                        aria-label={messages.settings.deleteTerminal(
-                          terminalCard.name,
-                        )}
-                        className="project-terminals-card__delete"
-                        disabled={closingConfigId === terminalCard.configId}
-                        type="button"
-                        onClick={() => {
-                          onDeleteTerminal(terminalCard.configId);
-                        }}
-                      >
-                        <X size={14} strokeWidth={2} />
-                      </button>
-                    </div>
-                  </section>
-                );
-              })}
+              {terminalCards.map((terminalCard) => (
+                <ProjectTerminalCard
+                  key={terminalCard.configId}
+                  closing={closingConfigId === terminalCard.configId}
+                  isActive={
+                    activeSessionTerminalId === null &&
+                    activeConfigId === terminalCard.configId
+                  }
+                  name={terminalCard.name}
+                  workingDir={terminalCard.workingDir || projectPath || ""}
+                  onDelete={() => {
+                    onDeleteTerminal(terminalCard.configId);
+                  }}
+                  onEdit={() => {
+                    onEditTerminal(terminalCard);
+                  }}
+                  onSelect={() => {
+                    onSelectProjectTerminal(terminalCard.configId);
+                  }}
+                />
+              ))}
             </div>
           ) : null}
         </div>
 
-        <div className="project-terminals-collapse-section">
+        <div
+          className={`project-terminals-collapse-section${
+            isSessionTerminalsExpanded
+              ? " project-terminals-collapse-section--open"
+              : ""
+          }`}
+        >
           <div className="project-terminals-collapse-section__head">
             <button
               aria-expanded={isSessionTerminalsExpanded}
@@ -190,39 +162,20 @@ export function ProjectTerminalsWorkspaceSidebar({
                   {t("terminalsWorkspace.emptySessionTerminals")}
                 </div>
               ) : (
-                sessionTerminals.map((entry) => {
-                  const isActive =
-                    activeSessionTerminalId === entry.terminalSessionId;
-                  const displayPath = formatHomePathForDisplay(
-                    entry.workingDir,
-                  );
-
-                  return (
-                    <section
-                      key={entry.terminalSessionId}
-                      className="project-terminals-card-shell"
-                    >
-                      <button
-                        aria-label={entry.label}
-                        aria-pressed={isActive}
-                        className="project-terminals-card"
-                        type="button"
-                        onClick={() => {
-                          onSelectSessionTerminal(entry.terminalSessionId);
-                        }}
-                      >
-                        <span className="project-terminals-card__copy">
-                          <span className="project-terminals-card__name">
-                            {entry.label}
-                          </span>
-                          <span className="project-terminals-card__meta">
-                            {displayPath}
-                          </span>
-                        </span>
-                      </button>
-                    </section>
-                  );
-                })
+                sessionTerminals.map((entry) => (
+                  <ProjectTerminalCard
+                    key={entry.terminalSessionId}
+                    allowActions={false}
+                    isActive={
+                      activeSessionTerminalId === entry.terminalSessionId
+                    }
+                    name={entry.label}
+                    workingDir={entry.workingDir}
+                    onSelect={() => {
+                      onSelectSessionTerminal(entry.terminalSessionId);
+                    }}
+                  />
+                ))
               )}
             </div>
           ) : null}

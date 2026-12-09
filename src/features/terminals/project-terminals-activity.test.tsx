@@ -1,9 +1,19 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ProjectTerminalsActivity } from "./project-terminals-activity";
+import {
+  ProjectTerminalsActivity,
+  type ProjectTerminalExternalAction,
+} from "./project-terminals-activity";
 import { getDefaultProjectTerminalsActivityState } from "./project-terminals-activity-state";
 import {
   createProjectTerminal,
@@ -115,13 +125,19 @@ describe("ProjectTerminalsActivity", () => {
     });
 
     const sidebar = screen.getByLabelText("Project terminals");
-    expect(
-      within(sidebar).getByRole("button", { name: "API" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    const apiButton = within(sidebar).getByRole("button", { name: "API" });
+    expect(apiButton).toHaveAttribute("aria-pressed", "true");
+    expect(apiButton.querySelector("svg")).toBeNull();
     expect(screen.getByTestId("project-terminal:1:-1")).toBeInTheDocument();
     expect(
       within(sidebar).getByText("/tmp/redwhisk/apps/api"),
     ).toBeInTheDocument();
+    expect(
+      document.querySelector(".activity-surface--terminals--no-sidebar"),
+    ).toBeNull();
+    expect(
+      document.querySelector(".project-terminals-splitter"),
+    ).not.toBeNull();
   });
 
   it("renders the working directory with a home shorthand and truncation styles", async () => {
@@ -434,51 +450,330 @@ describe("ProjectTerminalsActivity", () => {
     ).not.toBeInTheDocument();
     expect(toastSuccessMock).toHaveBeenCalledWith("Deleted successfully");
   });
-});
 
-it("keeps inactive terminal surfaces mounted while switching cards", async () => {
-  const user = userEvent.setup();
-  listProjectTerminalsMock.mockResolvedValue({
-    terminals: [
-      {
-        configId: 101,
-        sessionId: -1,
-        name: "API",
-        workingDir: "/tmp/redwhisk/apps/api",
-        launchCommand: "pnpm dev",
-      },
-      {
-        configId: 102,
-        sessionId: -2,
+  it("keeps inactive terminal surfaces mounted while switching cards", async () => {
+    const user = userEvent.setup();
+    listProjectTerminalsMock.mockResolvedValue({
+      terminals: [
+        {
+          configId: 101,
+          sessionId: -1,
+          name: "API",
+          workingDir: "/tmp/redwhisk/apps/api",
+          launchCommand: "pnpm dev",
+        },
+        {
+          configId: 102,
+          sessionId: -2,
+          name: "Worker",
+          workingDir: "/tmp/redwhisk/apps/worker",
+          launchCommand: "pnpm worker",
+        },
+      ],
+    });
+
+    renderProjectTerminalsActivity();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("project-terminal:1:-1")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("project-terminal:1:-2")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("project-terminal:1:-2").parentElement,
+    ).toHaveAttribute("hidden");
+
+    await user.click(
+      within(screen.getByLabelText("Project terminals")).getByRole("button", {
         name: "Worker",
-        workingDir: "/tmp/redwhisk/apps/worker",
-        launchCommand: "pnpm worker",
-      },
-    ],
-  });
+      }),
+    );
 
-  renderProjectTerminalsActivity();
-
-  await waitFor(() => {
     expect(screen.getByTestId("project-terminal:1:-1")).toBeInTheDocument();
+    expect(screen.getByTestId("project-terminal:1:-2")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("project-terminal:1:-1").parentElement,
+    ).toHaveAttribute("hidden");
+    expect(
+      screen.getByTestId("project-terminal:1:-2").parentElement,
+    ).not.toHaveAttribute("hidden");
   });
-  expect(screen.getByTestId("project-terminal:1:-2")).toBeInTheDocument();
-  expect(
-    screen.getByTestId("project-terminal:1:-2").parentElement,
-  ).toHaveAttribute("hidden");
 
-  await user.click(
-    within(screen.getByLabelText("Project terminals")).getByRole("button", {
-      name: "Worker",
-    }),
-  );
+  it("resizes sidebar via mouse drag and keyboard arrows and handles omitted projectPath fallback", async () => {
+    listProjectTerminalsMock.mockResolvedValue({
+      terminals: [
+        {
+          configId: 101,
+          sessionId: -1,
+          name: "API",
+          workingDir: "",
+          launchCommand: "pnpm dev",
+        },
+      ],
+    });
 
-  expect(screen.getByTestId("project-terminal:1:-1")).toBeInTheDocument();
-  expect(screen.getByTestId("project-terminal:1:-2")).toBeInTheDocument();
-  expect(
-    screen.getByTestId("project-terminal:1:-1").parentElement,
-  ).toHaveAttribute("hidden");
-  expect(
-    screen.getByTestId("project-terminal:1:-2").parentElement,
-  ).not.toHaveAttribute("hidden");
+    function ResizeHarness() {
+      const [state, setState] = useState(
+        getDefaultProjectTerminalsActivityState,
+      );
+      return (
+        <ProjectTerminalsActivity
+          onStateChange={setState}
+          projectId={1}
+          projectName="RedWhisk"
+          state={state}
+        />
+      );
+    }
+
+    const { container } = render(<ResizeHarness />);
+
+    const splitter = await screen.findByRole("separator", {
+      name: "Resize settings menu",
+    });
+    expect(
+      container.querySelector(".project-terminals-card__meta"),
+    ).toHaveTextContent("");
+
+    const initialWidth = Number(splitter.getAttribute("aria-valuenow"));
+    // 非左键点击忽略拖拽
+    fireEvent.mouseDown(splitter, { button: 2, clientX: 200 });
+    fireEvent.mouseMove(window, { clientX: 260 });
+    expect(Number(splitter.getAttribute("aria-valuenow"))).toBe(initialWidth);
+
+    // 左键拖拽调整宽度
+    fireEvent.mouseDown(splitter, { button: 0, clientX: 200 });
+    fireEvent.mouseMove(window, { clientX: 250 });
+    fireEvent.mouseUp(window);
+    expect(Number(splitter.getAttribute("aria-valuenow"))).toBe(
+      initialWidth + 50,
+    );
+
+    // 键盘调整与 Home / End
+    fireEvent.keyDown(splitter, { key: "ArrowRight" });
+    expect(Number(splitter.getAttribute("aria-valuenow"))).toBeGreaterThan(
+      initialWidth + 50,
+    );
+    fireEvent.keyDown(splitter, { key: "ArrowLeft" });
+    expect(Number(splitter.getAttribute("aria-valuenow"))).toBe(
+      initialWidth + 50,
+    );
+    fireEvent.keyDown(splitter, { key: "End" });
+    expect(Number(splitter.getAttribute("aria-valuenow"))).toBe(420);
+    fireEvent.keyDown(splitter, { key: "Home" });
+    expect(Number(splitter.getAttribute("aria-valuenow"))).toBe(initialWidth);
+  });
+
+  it("shows toast error on create/delete failure when hideSidebar is true and only uses sidebar status when hideSidebar is omitted", async () => {
+    const user = userEvent.setup();
+    listProjectTerminalsMock.mockResolvedValue({
+      terminals: [
+        {
+          configId: 101,
+          sessionId: -1,
+          name: "API",
+          workingDir: "/tmp/redwhisk/apps/api",
+          launchCommand: "pnpm dev",
+        },
+      ],
+    });
+    createProjectTerminalMock.mockRejectedValue(new Error("create pty failed"));
+    deleteProjectTerminalConfigMock.mockRejectedValue(
+      new Error("delete pty failed"),
+    );
+
+    function DualModeErrorHarness({ hideSidebar }: { hideSidebar?: boolean }) {
+      const [state, setState] = useState(
+        getDefaultProjectTerminalsActivityState,
+      );
+      const [externalAction, setExternalAction] =
+        useState<ProjectTerminalExternalAction | null>(null);
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => setExternalAction({ kind: "create", token: 1 })}
+          >
+            触发外部新建
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setExternalAction({ kind: "delete", configId: 101, token: 2 })
+            }
+          >
+            触发外部删除
+          </button>
+          <ProjectTerminalsActivity
+            externalTerminalAction={externalAction}
+            hideSidebar={hideSidebar}
+            onStateChange={setState}
+            projectId={1}
+            projectName="RedWhisk"
+            projectPath="/tmp/redwhisk"
+            state={state}
+          />
+        </div>
+      );
+    }
+
+    // 1) 省略 hideSidebar（默认 false）：创建/删除失败显示侧栏 status，不弹出 toast.error
+    const { unmount } = render(<DualModeErrorHarness />);
+    await screen.findByTestId("project-terminal:1:-1");
+
+    await user.click(screen.getByRole("button", { name: "触发外部新建" }));
+    expect(
+      await screen.findByRole("status", { name: "Terminals status" }),
+    ).toHaveTextContent("create pty failed");
+    expect(toastErrorMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "触发外部删除" }));
+    expect(
+      await screen.findByRole("status", { name: "Terminals status" }),
+    ).toHaveTextContent("delete pty failed");
+    expect(toastErrorMock).not.toHaveBeenCalled();
+
+    unmount();
+    toastErrorMock.mockReset();
+
+    // 2) hideSidebar=true：创建失败与删除失败均通过 toast.error 向用户提示
+    render(<DualModeErrorHarness hideSidebar={true} />);
+    await screen.findByTestId("project-terminal:1:-1");
+
+    await user.click(screen.getByRole("button", { name: "触发外部新建" }));
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith("create pty failed");
+    });
+
+    await user.click(screen.getByRole("button", { name: "触发外部删除" }));
+    await waitFor(() => {
+      expect(toastErrorMock).toHaveBeenCalledWith("delete pty failed");
+    });
+  });
+
+  it("reports external create settled outcome for success, failure, zero-session, and skips concurrent duplicate create", async () => {
+    const user = userEvent.setup();
+    const settledCalls: Array<[number, boolean]> = [];
+    listProjectTerminalsMock.mockResolvedValue({ terminals: [] });
+
+    let resolveSlowCreate!: (value: {
+      configId: number;
+      sessionId: number;
+      name: string;
+      workingDir: string;
+      launchCommand: string;
+    }) => void;
+    createProjectTerminalMock
+      .mockRejectedValueOnce(new Error("spawn failed"))
+      .mockResolvedValueOnce({
+        configId: 101,
+        sessionId: 0,
+        name: "Inactive",
+        workingDir: "/tmp/redwhisk",
+        launchCommand: "pnpm dev",
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSlowCreate = resolve;
+          }),
+      );
+
+    function ExternalSettledHarness() {
+      const [state, setState] = useState(
+        getDefaultProjectTerminalsActivityState,
+      );
+      const [action, setAction] =
+        useState<ProjectTerminalExternalAction | null>(null);
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() => setAction({ kind: "create", token: 10 })}
+          >
+            action-10-fail
+          </button>
+          <button
+            type="button"
+            onClick={() => setAction({ kind: "create", token: 11 })}
+          >
+            action-11-zero
+          </button>
+          <button
+            type="button"
+            onClick={() => setAction({ kind: "create", token: 12 })}
+          >
+            action-12-slow
+          </button>
+          <button
+            type="button"
+            onClick={() => setAction({ kind: "create", token: 13 })}
+          >
+            action-13-concurrent
+          </button>
+          <ProjectTerminalsActivity
+            externalTerminalAction={action}
+            hideSidebar={true}
+            onExternalCreateSettled={(token, succeeded) => {
+              settledCalls.push([token, succeeded]);
+            }}
+            onStateChange={setState}
+            projectId={1}
+            projectName="RedWhisk"
+            projectPath="/tmp/redwhisk"
+            state={state}
+          />
+        </div>
+      );
+    }
+
+    render(<ExternalSettledHarness />);
+    await screen.findByRole("button", { name: "New terminal" });
+
+    await user.click(screen.getByRole("button", { name: "action-10-fail" }));
+    await waitFor(() => {
+      expect(settledCalls).toEqual([[10, false]]);
+    });
+
+    await user.click(screen.getByRole("button", { name: "action-11-zero" }));
+    await waitFor(() => {
+      expect(settledCalls).toEqual([
+        [10, false],
+        [11, false],
+      ]);
+    });
+
+    await user.click(screen.getByRole("button", { name: "action-12-slow" }));
+    await waitFor(() => {
+      expect(createProjectTerminalMock).toHaveBeenCalledTimes(3);
+    });
+
+    // 进行中并发触发 token=13 时忽略，不得提前回调 false
+    await user.click(
+      screen.getByRole("button", { name: "action-13-concurrent" }),
+    );
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 10));
+    });
+    expect(settledCalls).toEqual([
+      [10, false],
+      [11, false],
+    ]);
+
+    await act(async () => {
+      resolveSlowCreate({
+        configId: 102,
+        sessionId: -102,
+        name: "Live Term",
+        workingDir: "/tmp/redwhisk",
+        launchCommand: "/bin/zsh",
+      });
+    });
+    await waitFor(() => {
+      expect(settledCalls).toEqual([
+        [10, false],
+        [11, false],
+        [12, true],
+      ]);
+    });
+  });
 });

@@ -1,45 +1,56 @@
+import { Plus } from "lucide-react";
 import {
-  lazy,
   Suspense,
   useCallback,
   useMemo,
+  useRef,
   useState,
   type ReactElement,
   type SetStateAction,
 } from "react";
 
+import { Button } from "@/components/ui/button";
 import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
-import {
-  pruneInactiveSessionTerminals,
-  useSessionTerminalPanelsSnapshot,
-  type SessionTerminalPanelsState,
-} from "../../features/agents/session-workspace/session-terminal-panels-store";
+import { useSessionTerminalPanelsSnapshot } from "../../features/agents/session-workspace/session-terminal-panels-store";
+import { AllProjectsTerminalsSidebar } from "../../features/terminals/all-projects-terminals-sidebar";
+import type { ProjectTerminalExternalAction } from "../../features/terminals/project-terminals-activity";
 import {
   getDefaultProjectTerminalsActivityState,
+  type ProjectTerminalCardState,
   type ProjectTerminalsActivityState,
 } from "../../features/terminals/project-terminals-activity-state";
 import { useI18n } from "../../shared/i18n/i18n";
 import type { ProjectSummary } from "../app";
-import { SingleWindowProjectGuide } from "./single-window-project-guide";
-import { buildProjectSessionTerminalEntries } from "./single-window-session-terminals";
-import type { SingleWindowPrimaryView } from "./single-window-types";
-
-const ProjectTerminalsActivity = lazy(async () => {
-  const module =
-    await import("../../features/terminals/project-terminals-activity");
-  return { default: module.ProjectTerminalsActivity };
-});
+import { SingleWindowProjectPickerPopover } from "./single-window-project-picker-content";
+import { ProjectTerminalHostPane } from "./single-window-terminal-host-pane";
+import {
+  buildAllProjectsTerminalsGroups,
+  buildRenderedTerminalProjects,
+  resolveActiveAllConfigId,
+  resolveActiveAllTerminalProjectId,
+} from "./single-window-terminals-host-model";
+import type {
+  SingleWindowPrimaryView,
+  SingleWindowProjectScope,
+} from "./single-window-types";
 
 export interface SingleWindowTerminalsHostProps {
   activeView: SingleWindowPrimaryView;
-  effectiveTerminalProject: ProjectSummary | null;
+  projectScope: SingleWindowProjectScope;
   projects: ProjectSummary[];
   allSessions: AgentSessionListItem[];
+  mruProjectIds: number[];
+  openedTerminalProjectIds: number[];
   projectTerminalsStateByProjectId: Record<
     number,
     ProjectTerminalsActivityState
   >;
-  onSelectTerminalProject: (projectId: number) => void;
+  onTouchProjectMru: (projectId: number) => void;
+  onMarkTerminalProjectOpened: (projectId: number) => void;
+  onSyncTerminalProjectActiveState: (
+    projectId: number,
+    hasActiveProjectTerminals: boolean,
+  ) => void;
   onRequestAddProject: () => void;
   onProjectTerminalsStateChange: (
     projectId: number,
@@ -47,88 +58,22 @@ export interface SingleWindowTerminalsHostProps {
   ) => void;
 }
 
-interface ProjectTerminalHostPaneProps {
-  isVisible: boolean;
-  project: ProjectSummary;
-  allSessions: AgentSessionListItem[];
-  terminalPanelsBySessionId: SessionTerminalPanelsState;
-  terminalsState: ProjectTerminalsActivityState;
-  onProjectTerminalsStateChange: (
-    projectId: number,
-    nextState: SetStateAction<ProjectTerminalsActivityState>,
-  ) => void;
-}
-
-function ProjectTerminalHostPane({
-  isVisible,
-  project,
-  allSessions,
-  terminalPanelsBySessionId,
-  terminalsState,
-  onProjectTerminalsStateChange,
-}: ProjectTerminalHostPaneProps): ReactElement {
-  const { t } = useI18n();
-
-  const handleStateChange = useCallback(
-    (nextState: SetStateAction<ProjectTerminalsActivityState>) => {
-      onProjectTerminalsStateChange(project.id, nextState);
-    },
-    [onProjectTerminalsStateChange, project.id],
-  );
-
-  const sessionTerminals = useMemo(
-    () =>
-      buildProjectSessionTerminalEntries({
-        projectId: project.id,
-        allSessions,
-        terminalPanelsBySessionId,
-        t,
-      }),
-    [allSessions, project.id, t, terminalPanelsBySessionId],
-  );
-
-  const handleSyncActiveSessionTerminalIds = useCallback(
-    ({
-      activeTemporarySessionIds,
-      candidateSessionTerminalIds,
-    }: {
-      activeTemporarySessionIds: number[];
-      candidateSessionTerminalIds: number[];
-    }) => {
-      pruneInactiveSessionTerminals({
-        activeTerminalSessionIds: new Set(activeTemporarySessionIds),
-        candidateTerminalSessionIds: new Set(candidateSessionTerminalIds),
-      });
-    },
-    [],
-  );
-
-  return (
-    <ProjectTerminalsActivity
-      isVisible={isVisible}
-      projectId={project.id}
-      projectName={project.name}
-      projectPath={project.path}
-      state={terminalsState}
-      sessionTerminals={sessionTerminals}
-      onStateChange={handleStateChange}
-      onSyncActiveSessionTerminalIds={handleSyncActiveSessionTerminalIds}
-    />
-  );
-}
-
 /**
  * 单窗口项目终端保活宿主：
- * 仅在进入工作区「终端」且已锚定项目后才挂载对应项目的 ProjectTerminalsActivity，
- * 并在切换 tab 或主视图时保持已访问项目的终端实例常驻不卸载。
+ * - 单项目态渲染该项目的双折叠侧栏与右侧工作区，并在有活跃项目终端时登记至 `openedTerminalProjectIds`；
+ * - 「所有项目」态左侧渲染 MRU 活跃项目终端树（隐藏 worktree/Session 终端），右侧展示选中项目终端或空态。
  */
 export function SingleWindowTerminalsHost({
   activeView,
-  effectiveTerminalProject,
+  projectScope,
   projects,
   allSessions,
+  mruProjectIds,
+  openedTerminalProjectIds,
   projectTerminalsStateByProjectId,
-  onSelectTerminalProject,
+  onTouchProjectMru,
+  onMarkTerminalProjectOpened,
+  onSyncTerminalProjectActiveState,
   onRequestAddProject,
   onProjectTerminalsStateChange,
 }: SingleWindowTerminalsHostProps): ReactElement | null {
@@ -141,38 +86,110 @@ export function SingleWindowTerminalsHost({
   );
 
   const isTerminalsView = activeView === "terminals";
-  const activeTerminalProjectId =
-    isTerminalsView && effectiveTerminalProject !== null
-      ? effectiveTerminalProject.id
-      : null;
+  const isAllScope = projectScope === "all";
+  const isAllModeActive = isTerminalsView && isAllScope;
+  const singleScopeProject = !isAllScope
+    ? (projectById.get(projectScope) ?? null)
+    : null;
 
-  const [visitedProjectIds, setVisitedProjectIds] = useState<number[]>(() =>
-    activeTerminalProjectId !== null ? [activeTerminalProjectId] : [],
+  const [visitedProjectIds, setVisitedProjectIds] = useState<number[]>(() => {
+    if (!isTerminalsView) {
+      return [];
+    }
+    if (singleScopeProject !== null) {
+      return [singleScopeProject.id];
+    }
+    return openedTerminalProjectIds.filter((id) => projectById.has(id));
+  });
+  const [selectedAllProjectId, setSelectedAllProjectId] = useState<
+    number | null
+  >(null);
+  const [pendingCreate, setPendingCreate] = useState<{
+    projectId: number;
+    token: number;
+  } | null>(null);
+  const pendingCreateProjectId =
+    pendingCreate && projectById.has(pendingCreate.projectId)
+      ? pendingCreate.projectId
+      : null;
+  const [externalActionByProjectId, setExternalActionByProjectId] = useState<
+    Record<number, ProjectTerminalExternalAction>
+  >({});
+  const actionTokenRef = useRef(0);
+
+  const allGroups = useMemo(
+    () =>
+      buildAllProjectsTerminalsGroups({
+        projects,
+        mruProjectIds,
+        openedTerminalProjectIds,
+        projectTerminalsStateByProjectId,
+      }),
+    [
+      mruProjectIds,
+      openedTerminalProjectIds,
+      projectTerminalsStateByProjectId,
+      projects,
+    ],
   );
 
-  const renderedProjects = useMemo(() => {
-    const result: ProjectSummary[] = [];
-    for (const id of visitedProjectIds) {
-      const project = projectById.get(id);
-      if (project) {
-        result.push(project);
-      }
-    }
-    if (
-      activeTerminalProjectId !== null &&
-      effectiveTerminalProject !== null &&
-      projectById.has(activeTerminalProjectId) &&
-      !result.some((project) => project.id === activeTerminalProjectId)
-    ) {
-      result.push(effectiveTerminalProject);
-    }
-    return result;
-  }, [
-    activeTerminalProjectId,
-    effectiveTerminalProject,
-    projectById,
-    visitedProjectIds,
-  ]);
+  const activeAllProjectId = useMemo(
+    () =>
+      resolveActiveAllTerminalProjectId({
+        isAllModeActive,
+        pendingCreateProjectId,
+        selectedAllProjectId,
+        allGroups,
+        openedTerminalProjectIds,
+        mruProjectIds,
+        projectById,
+        projectTerminalsStateByProjectId,
+      }),
+    [
+      allGroups,
+      isAllModeActive,
+      mruProjectIds,
+      openedTerminalProjectIds,
+      pendingCreateProjectId,
+      projectById,
+      projectTerminalsStateByProjectId,
+      selectedAllProjectId,
+    ],
+  );
+
+  const activeAllConfigId = resolveActiveAllConfigId({
+    activeAllProjectId,
+    allGroups,
+    projectTerminalsStateByProjectId,
+  });
+
+  const activeVisibleProjectId = !isTerminalsView
+    ? null
+    : isAllScope
+      ? activeAllProjectId
+      : (singleScopeProject?.id ?? null);
+
+  const renderedProjects = useMemo(
+    () =>
+      buildRenderedTerminalProjects({
+        visitedProjectIds,
+        isTerminalsView,
+        isAllScope,
+        singleScopeProject,
+        openedTerminalProjectIds,
+        pendingCreateProjectId,
+        projectById,
+      }),
+    [
+      isAllScope,
+      isTerminalsView,
+      openedTerminalProjectIds,
+      pendingCreateProjectId,
+      projectById,
+      singleScopeProject,
+      visitedProjectIds,
+    ],
+  );
 
   if (
     renderedProjects.length !== visitedProjectIds.length ||
@@ -183,9 +200,95 @@ export function SingleWindowTerminalsHost({
     setVisitedProjectIds(renderedProjects.map((project) => project.id));
   }
 
-  const showProjectGuide = isTerminalsView && effectiveTerminalProject === null;
+  const handlePendingCreateSettled = useCallback(
+    (projectId: number, succeeded: boolean, token?: number) => {
+      setPendingCreate((current) => {
+        if (!current || current.projectId !== projectId) {
+          return current;
+        }
+        if (token !== undefined && current.token !== token) {
+          return current;
+        }
+        return null;
+      });
+      if (succeeded) {
+        setSelectedAllProjectId(projectId);
+      }
+    },
+    [],
+  );
 
-  if (renderedProjects.length === 0 && !showProjectGuide) {
+  const handleCreateTerminalInAllProject = useCallback(
+    (projectId: number) => {
+      onTouchProjectMru(projectId);
+      if (pendingCreateProjectId === projectId) {
+        return;
+      }
+      onMarkTerminalProjectOpened(projectId);
+
+      const alreadyHasActive =
+        projectTerminalsStateByProjectId[projectId]?.terminalCards.some(
+          (card) => card.sessionId !== 0,
+        ) ?? false;
+      const token = ++actionTokenRef.current;
+
+      if (alreadyHasActive) {
+        setPendingCreate(null);
+        setSelectedAllProjectId(projectId);
+      } else {
+        setPendingCreate({ projectId, token });
+      }
+
+      setExternalActionByProjectId((current) => ({
+        ...current,
+        [projectId]: { kind: "create", token },
+      }));
+    },
+    [
+      onMarkTerminalProjectOpened,
+      onTouchProjectMru,
+      pendingCreateProjectId,
+      projectTerminalsStateByProjectId,
+    ],
+  );
+
+  const handleSelectTerminalInAll = useCallback(
+    (projectId: number, configId: number) => {
+      onTouchProjectMru(projectId);
+      setPendingCreate(null);
+      setSelectedAllProjectId(projectId);
+      onProjectTerminalsStateChange(projectId, (currentState) => ({
+        ...currentState,
+        selectedConfigId: configId,
+        selectedSessionTerminalId: null,
+      }));
+    },
+    [onProjectTerminalsStateChange, onTouchProjectMru],
+  );
+
+  const handleEditTerminalInAll = useCallback(
+    (projectId: number, terminal: ProjectTerminalCardState) => {
+      const token = ++actionTokenRef.current;
+      setExternalActionByProjectId((current) => ({
+        ...current,
+        [projectId]: { kind: "edit", configId: terminal.configId, token },
+      }));
+    },
+    [],
+  );
+
+  const handleDeleteTerminalInAll = useCallback(
+    (projectId: number, configId: number) => {
+      const token = ++actionTokenRef.current;
+      setExternalActionByProjectId((current) => ({
+        ...current,
+        [projectId]: { kind: "delete", configId, token },
+      }));
+    },
+    [],
+  );
+
+  if (!isTerminalsView && renderedProjects.length === 0) {
     return null;
   }
 
@@ -195,41 +298,130 @@ export function SingleWindowTerminalsHost({
     </p>
   );
 
+  const showAllEmptyMain = isAllModeActive && activeAllProjectId === null;
+
   return (
-    <>
-      {showProjectGuide ? (
-        <SingleWindowProjectGuide
-          projects={projects}
-          title={t("singleWindow.selectProjectForTerminalsTitle")}
-          onAnchorProject={onSelectTerminalProject}
-          onRequestAddProject={onRequestAddProject}
+    <div
+      className={
+        isAllModeActive
+          ? "project-terminals-all-shell"
+          : "project-terminals-single-shell"
+      }
+      hidden={!isTerminalsView}
+    >
+      {isAllModeActive ? (
+        <AllProjectsTerminalsSidebar
+          activeConfigId={activeAllConfigId}
+          activeProjectId={activeAllProjectId}
+          creatingProjectId={pendingCreateProjectId}
+          groups={allGroups}
+          renderEmptyAction={() => (
+            <SingleWindowProjectPickerPopover
+              align="start"
+              listAriaLabel={t(
+                "terminalsWorkspace.newTerminalProjectListAriaLabel",
+              )}
+              projects={projects}
+              renderTrigger={() => (
+                <Button size="sm" type="button" variant="outline">
+                  <Plus aria-hidden="true" size={13} strokeWidth={2} />
+                  <span>
+                    {t("terminalsWorkspace.selectProjectToCreateTerminal")}
+                  </span>
+                </Button>
+              )}
+              onRequestAddProject={onRequestAddProject}
+              onSelectProject={handleCreateTerminalInAllProject}
+            />
+          )}
+          renderGlobalCreateButton={() => (
+            <SingleWindowProjectPickerPopover
+              align="end"
+              listAriaLabel={t(
+                "terminalsWorkspace.newTerminalProjectListAriaLabel",
+              )}
+              projects={projects}
+              renderTrigger={({ open }) => (
+                <button
+                  aria-label={t("terminalsWorkspace.newTerminalSelectProject")}
+                  className={`sw-icon-btn${open ? " is-active" : ""}`}
+                  title={t("terminalsWorkspace.newTerminalSelectProject")}
+                  type="button"
+                >
+                  <Plus aria-hidden="true" size={15} strokeWidth={2} />
+                </button>
+              )}
+              onRequestAddProject={onRequestAddProject}
+              onSelectProject={handleCreateTerminalInAllProject}
+            />
+          )}
+          onCreateTerminalInProject={handleCreateTerminalInAllProject}
+          onDeleteTerminal={handleDeleteTerminalInAll}
+          onEditTerminal={handleEditTerminalInAll}
+          onSelectTerminal={handleSelectTerminalInAll}
         />
       ) : null}
-      {renderedProjects.map((project) => {
-        const isVisible = activeTerminalProjectId === project.id;
-        const terminalsState =
-          projectTerminalsStateByProjectId[project.id] ??
-          getDefaultProjectTerminalsActivityState();
 
-        return (
-          <div
-            key={project.id}
-            className="activity-keep-alive-host"
-            hidden={!isVisible}
-          >
-            <Suspense fallback={isVisible ? loadingFallback : null}>
-              <ProjectTerminalHostPane
-                isVisible={isVisible}
-                project={project}
-                allSessions={allSessions}
-                terminalPanelsBySessionId={terminalPanelsBySessionId}
-                terminalsState={terminalsState}
-                onProjectTerminalsStateChange={onProjectTerminalsStateChange}
-              />
-            </Suspense>
+      <div className="project-terminals-all-main">
+        {showAllEmptyMain ? (
+          <div className="project-terminals-workspace__empty">
+            <div className="project-terminals-workspace__empty-copy">
+              <h3>{t("terminalsWorkspace.allProjectsMainEmptyTitle")}</h3>
+              <p>{t("terminalsWorkspace.allProjectsMainEmptyHint")}</p>
+            </div>
+            <SingleWindowProjectPickerPopover
+              align="center"
+              listAriaLabel={t(
+                "terminalsWorkspace.newTerminalProjectListAriaLabel",
+              )}
+              projects={projects}
+              renderTrigger={() => (
+                <Button type="button" variant="outline">
+                  <Plus aria-hidden="true" size={14} strokeWidth={2} />
+                  <span>{messages.settings.newTerminal}</span>
+                </Button>
+              )}
+              onRequestAddProject={onRequestAddProject}
+              onSelectProject={handleCreateTerminalInAllProject}
+            />
           </div>
-        );
-      })}
-    </>
+        ) : null}
+
+        {renderedProjects.map((project) => {
+          const isVisible = activeVisibleProjectId === project.id;
+          const terminalsState =
+            projectTerminalsStateByProjectId[project.id] ??
+            getDefaultProjectTerminalsActivityState();
+
+          return (
+            <div
+              key={project.id}
+              className="activity-keep-alive-host"
+              hidden={!isVisible}
+            >
+              <Suspense fallback={isVisible ? loadingFallback : null}>
+                <ProjectTerminalHostPane
+                  allSessions={allSessions}
+                  externalTerminalAction={
+                    externalActionByProjectId[project.id] ?? null
+                  }
+                  hasPendingCreate={pendingCreateProjectId === project.id}
+                  hideSidebar={isAllScope}
+                  isVisible={isVisible}
+                  project={project}
+                  terminalPanelsBySessionId={terminalPanelsBySessionId}
+                  terminalsState={terminalsState}
+                  onPendingCreateSettled={handlePendingCreateSettled}
+                  onProjectTerminalsStateChange={onProjectTerminalsStateChange}
+                  onSyncTerminalProjectActiveState={
+                    onSyncTerminalProjectActiveState
+                  }
+                />
+              </Suspense>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }

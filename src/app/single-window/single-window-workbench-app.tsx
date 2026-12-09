@@ -285,13 +285,19 @@ export function SingleWindowWorkbenchApp(): ReactElement {
 
             <SingleWindowTerminalsHost
               activeView={workbench.activeView}
-              effectiveTerminalProject={workbench.effectiveWorkspaceProject}
+              projectScope={workbench.projectScope}
               projects={workbench.projects}
               allSessions={workbench.allSessions}
+              mruProjectIds={workbench.mruProjectIds}
+              openedTerminalProjectIds={workbench.openedTerminalProjectIds}
               projectTerminalsStateByProjectId={
                 workbench.projectTerminalsStateByProjectId
               }
-              onSelectTerminalProject={workbench.handleSelectTerminalProject}
+              onTouchProjectMru={workbench.touchProjectMru}
+              onMarkTerminalProjectOpened={workbench.markTerminalProjectOpened}
+              onSyncTerminalProjectActiveState={
+                workbench.syncTerminalProjectActiveState
+              }
               onRequestAddProject={() => {
                 void workbench.handleRequestAddProject();
               }}

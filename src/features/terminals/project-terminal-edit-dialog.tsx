@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -81,9 +82,9 @@ export function ProjectTerminalEditDialog({
     }
   }
 
-  return (
+  return createPortal(
     <div
-      className="issue-dialog-overlay"
+      className="issue-dialog-overlay terminal-edit-dialog-overlay"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -188,6 +189,7 @@ export function ProjectTerminalEditDialog({
           </Button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }

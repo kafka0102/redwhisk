@@ -272,6 +272,34 @@ interface ProjectGuideLayoutMeasurement {
   branchTriggerClientWidth: number;
 }
 
+interface TerminalsCollapseLayoutMeasurement {
+  allSidebarWidth: number;
+  allSectionsPaddingTop: string;
+  allSectionsRowGap: string;
+  openSectionBorderTopWidth: string;
+  openSectionBorderRadius: string;
+  openSectionOverflow: string;
+  openHeadBorderBottomWidth: string;
+  closedHeadBorderBottomWidth: string;
+  firstCardBorderBottomWidth: string;
+  lastCardBorderBottomWidth: string;
+  cardPaddingTop: string;
+  cardPaddingRight: string;
+  cardNameFontSize: string;
+  cardNameFontWeight: string;
+  cardNameTop: number;
+  cardNameBottom: number;
+  cardMetaFontSize: string;
+  cardMetaTop: number;
+  cardMetaTextOverflow: string;
+  cardMetaWhiteSpace: string;
+  cardMetaScrollWidth: number;
+  cardMetaClientWidth: number;
+  noSidebarMainGridColumns: string;
+  noSidebarWorkspaceWidth: number;
+  allMainWidth: number;
+}
+
 function stylesheet(): string {
   const base = loadAppStylesheets(
     [
@@ -280,6 +308,7 @@ function stylesheet(): string {
       "src/shared/styles/session-shell.css",
       "src/shared/styles/code-workspace.css",
       "src/shared/styles/issues-board.css",
+      "src/shared/styles/terminals.css",
     ],
     { includeAppCss: true },
   );
@@ -1266,6 +1295,122 @@ document.getElementById("out").textContent = JSON.stringify({
   });
 }
 
+function measureTerminalsCollapseLayout(): TerminalsCollapseLayoutMeasurement {
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>${stylesheet()}</style>
+</head>
+<body>
+<div id="root">
+  <div class="app-shell sw-workbench">
+    <header class="workbench__header sw-header"></header>
+    <nav class="activity-bar"></nav>
+    <div class="workbench__content sw-workbench-body">
+      <main class="sw-main">
+        <div class="sw-main-content">
+          <div class="project-terminals-all-shell">
+            <aside id="all-sb" class="project-terminals-all-sidebar">
+              <div class="project-terminals-all-sidebar__head"><span>终端</span></div>
+              <div id="all-sections" class="project-terminals-all-sections">
+                <div id="open-sec" class="project-terminals-collapse-section project-terminals-collapse-section--open">
+                  <div id="open-head" class="project-terminals-collapse-section__head">
+                    <button type="button" class="project-terminals-collapse-section__toggle" aria-expanded="true"><span class="project-terminals-all-group__dot" style="background-color:#2563eb"></span><span class="project-terminals-all-group__name">redwhisk</span><span class="project-terminals-all-group__count">(2)</span></button>
+                  </div>
+                  <div class="project-terminals-collapse-section__body">
+                    <section class="project-terminals-card-shell"><button id="first-card" type="button" class="project-terminals-card" aria-pressed="true"><span class="project-terminals-card__copy"><span id="card-name" class="project-terminals-card__name">API Server</span><span id="card-meta" class="project-terminals-card__meta">~/workspace/very-long-enterprise-organization/redwhisk-desktop-monorepo/apps/backend-api-gateway</span></span></button></section>
+                    <section class="project-terminals-card-shell"><button id="last-card" type="button" class="project-terminals-card" aria-pressed="false"><span class="project-terminals-card__copy"><span class="project-terminals-card__name">Worker</span><span class="project-terminals-card__meta">~/workspace/redwhisk/worker</span></span></button></section>
+                  </div>
+                </div>
+                <div id="closed-sec" class="project-terminals-collapse-section">
+                  <div id="closed-head" class="project-terminals-collapse-section__head">
+                    <button type="button" class="project-terminals-collapse-section__toggle" aria-expanded="false"><span class="project-terminals-all-group__dot" style="background-color:#16a34a"></span><span class="project-terminals-all-group__name">acme-api</span><span class="project-terminals-all-group__count">(1)</span></button>
+                  </div>
+                </div>
+              </div>
+            </aside>
+            <div id="all-main" class="project-terminals-all-main">
+              <div class="activity-keep-alive-host">
+                <main id="no-sidebar-main" class="activity-surface activity-surface--terminals activity-surface--terminals--no-sidebar">
+                  <section id="no-sidebar-ws" class="project-terminals-workspace"></section>
+                </main>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</div>
+<pre id="out" style="display:none"></pre>
+<script>
+const allSb = document.getElementById("all-sb");
+const allSections = document.getElementById("all-sections");
+const openSec = document.getElementById("open-sec");
+const openHead = document.getElementById("open-head");
+const closedHead = document.getElementById("closed-head");
+const firstCard = document.getElementById("first-card");
+const lastCard = document.getElementById("last-card");
+const cardName = document.getElementById("card-name");
+const cardMeta = document.getElementById("card-meta");
+const allMain = document.getElementById("all-main");
+const noSidebarMain = document.getElementById("no-sidebar-main");
+const noSidebarWs = document.getElementById("no-sidebar-ws");
+
+const allSectionsStyle = getComputedStyle(allSections);
+const openSecStyle = getComputedStyle(openSec);
+const openHeadStyle = getComputedStyle(openHead);
+const closedHeadStyle = getComputedStyle(closedHead);
+const firstCardStyle = getComputedStyle(firstCard);
+const lastCardStyle = getComputedStyle(lastCard);
+const cardNameStyle = getComputedStyle(cardName);
+const cardMetaStyle = getComputedStyle(cardMeta);
+const noSidebarMainStyle = getComputedStyle(noSidebarMain);
+
+const nameRect = cardName.getBoundingClientRect();
+const metaRect = cardMeta.getBoundingClientRect();
+
+document.getElementById("out").textContent = JSON.stringify({
+  allSidebarWidth: Math.round(allSb.getBoundingClientRect().width),
+  allSectionsPaddingTop: allSectionsStyle.paddingTop,
+  allSectionsRowGap: allSectionsStyle.rowGap,
+  openSectionBorderTopWidth: openSecStyle.borderTopWidth,
+  openSectionBorderRadius: openSecStyle.borderRadius,
+  openSectionOverflow: openSecStyle.overflow,
+  openHeadBorderBottomWidth: openHeadStyle.borderBottomWidth,
+  closedHeadBorderBottomWidth: closedHeadStyle.borderBottomWidth,
+  firstCardBorderBottomWidth: firstCardStyle.borderBottomWidth,
+  lastCardBorderBottomWidth: lastCardStyle.borderBottomWidth,
+  cardPaddingTop: firstCardStyle.paddingTop,
+  cardPaddingRight: firstCardStyle.paddingRight,
+  cardNameFontSize: cardNameStyle.fontSize,
+  cardNameFontWeight: cardNameStyle.fontWeight,
+  cardNameTop: nameRect.top,
+  cardNameBottom: nameRect.bottom,
+  cardMetaFontSize: cardMetaStyle.fontSize,
+  cardMetaTop: metaRect.top,
+  cardMetaTextOverflow: cardMetaStyle.textOverflow,
+  cardMetaWhiteSpace: cardMetaStyle.whiteSpace,
+  cardMetaScrollWidth: cardMeta.scrollWidth,
+  cardMetaClientWidth: cardMeta.clientWidth,
+  noSidebarMainGridColumns: noSidebarMainStyle.gridTemplateColumns,
+  noSidebarWorkspaceWidth: Math.round(noSidebarWs.getBoundingClientRect().width),
+  allMainWidth: Math.round(allMain.getBoundingClientRect().width),
+});
+</script>
+</body>
+</html>`;
+
+  return runChromeMeasurement<TerminalsCollapseLayoutMeasurement>({
+    html,
+    tempPrefix: "redwhisk-sw-terminals-",
+    fileName: "terminals.html",
+    windowSize: "1200,780",
+    label: "terminals-collapse",
+  });
+}
+
 describe("single-window browser layout geometry", () => {
   it(
     "keeps 40px header, 48px activity rail with inline settings Bolt, 230px sessions sidebar, 320px code/changes sidebars, and card truncation overflow-free",
@@ -1682,6 +1827,39 @@ describe("single-window browser layout geometry", () => {
       expect(measured.branchTriggerScrollWidth).toBeLessThanOrEqual(
         measured.branchTriggerClientWidth,
       );
+    },
+    CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "renders bordered terminals collapse sections with open/closed head border contrast, borderless last card, two-line ellipsis card, and full-width no-sidebar workspace",
+    () => {
+      const measured = measureTerminalsCollapseLayout();
+
+      expect(measured.allSidebarWidth).toBe(256);
+      expect(measured.allSectionsPaddingTop).toBe("8px");
+      expect(measured.allSectionsRowGap).toBe("8px");
+      expect(measured.openSectionBorderTopWidth).toBe("1px");
+      expect(measured.openSectionBorderRadius).toBe("5px");
+      expect(measured.openSectionOverflow).toBe("hidden");
+      expect(measured.openHeadBorderBottomWidth).toBe("1px");
+      expect(measured.closedHeadBorderBottomWidth).toBe("0px");
+      expect(measured.firstCardBorderBottomWidth).toBe("1px");
+      expect(measured.lastCardBorderBottomWidth).toBe("0px");
+      expect(measured.cardPaddingTop).toBe("8px");
+      expect(measured.cardPaddingRight).toBe("10px");
+      expect(measured.cardNameFontSize).toBe("13px");
+      expect(measured.cardNameFontWeight).toBe("650");
+      expect(measured.cardMetaFontSize).toBe("12px");
+      expect(measured.cardMetaTop).toBeGreaterThanOrEqual(
+        measured.cardNameBottom,
+      );
+      expect(measured.cardMetaTextOverflow).toBe("ellipsis");
+      expect(measured.cardMetaWhiteSpace).toBe("nowrap");
+      expect(measured.cardMetaScrollWidth).toBeGreaterThan(
+        measured.cardMetaClientWidth,
+      );
+      expect(measured.noSidebarWorkspaceWidth).toBe(measured.allMainWidth);
     },
     CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );

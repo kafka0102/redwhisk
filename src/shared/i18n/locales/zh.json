@@ -1832,7 +1832,6 @@
     "selectProjectGuideTitle": "选择一个项目以继续",
     "selectProjectForCodeTitle": "选择项目以查看代码",
     "selectProjectForChangesTitle": "选择项目以查看变更",
-    "selectProjectForTerminalsTitle": "选择项目以查看终端",
     "noProjectsGuideHint": "当前尚未添加任何项目，请先添加一个本地 Git 仓库。",
     "openSessionNotFound": "未找到会话 #{{sessionId}}，可能已被删除。",
     "dismissNotice": "关闭提示",
@@ -1858,7 +1857,17 @@
     "sessionTerminalsSection": "Session 终端",
     "emptySessionTerminals": "暂无活跃 Session 终端",
     "toggleProjectTerminalsAriaLabel": "展开或收起项目终端",
-    "toggleSessionTerminalsAriaLabel": "展开或收起 Session 终端"
+    "toggleSessionTerminalsAriaLabel": "展开或收起 Session 终端",
+    "allProjectsSidebarAriaLabel": "所有项目终端",
+    "allProjectsHeaderTitle": "终端",
+    "allProjectsEmptyTitle": "当前无已激活终端",
+    "allProjectsEmptyHint": "所有项目模式下不显示 worktree 终端；点击上方 + 选项目新建。",
+    "allProjectsMainEmptyTitle": "暂无已打开的终端",
+    "allProjectsMainEmptyHint": "选择项目新建终端以激活 PTY",
+    "newTerminalSelectProject": "选择项目新建终端",
+    "newTerminalProjectListAriaLabel": "选择新建终端的项目",
+    "selectProjectToCreateTerminal": "选择项目新建",
+    "createTerminalInProjectAriaLabel": "在 {{projectName}} 新建终端"
   },
   "changesConflictResolution": {
     "title": "代码存在冲突",

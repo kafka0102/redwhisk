@@ -1832,7 +1832,6 @@
     "selectProjectGuideTitle": "Select a project to continue",
     "selectProjectForCodeTitle": "Select a project to view code",
     "selectProjectForChangesTitle": "Select a project to view changes",
-    "selectProjectForTerminalsTitle": "Select a project to view terminals",
     "noProjectsGuideHint": "No projects yet. Add a local Git repository to get started.",
     "openSessionNotFound": "Session #{{sessionId}} was not found. It may have been deleted.",
     "dismissNotice": "Dismiss notice",
@@ -1858,7 +1857,17 @@
     "sessionTerminalsSection": "Session terminals",
     "emptySessionTerminals": "No active session terminals",
     "toggleProjectTerminalsAriaLabel": "Toggle project terminals",
-    "toggleSessionTerminalsAriaLabel": "Toggle session terminals"
+    "toggleSessionTerminalsAriaLabel": "Toggle session terminals",
+    "allProjectsSidebarAriaLabel": "All projects terminals",
+    "allProjectsHeaderTitle": "Terminals",
+    "allProjectsEmptyTitle": "No active terminals",
+    "allProjectsEmptyHint": "Worktree terminals are hidden in All projects mode; click + above to choose a project.",
+    "allProjectsMainEmptyTitle": "No open terminals",
+    "allProjectsMainEmptyHint": "Choose a project to create a terminal and start a PTY",
+    "newTerminalSelectProject": "Choose project to create terminal",
+    "newTerminalProjectListAriaLabel": "Choose a project for the new terminal",
+    "selectProjectToCreateTerminal": "Choose project",
+    "createTerminalInProjectAriaLabel": "New terminal in {{projectName}}"
   },
   "changesConflictResolution": {
     "title": "Merge Conflict Detected",

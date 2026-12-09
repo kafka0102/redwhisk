@@ -1752,13 +1752,13 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(issuePageStateCache.has(2)).toBe(false);
   });
 
-  it("All 态首次进入代码选择项目并切到终端后，切到跨项目 Session 不切换局部记忆且不加载对方终端", async () => {
+  it("All 态首次进入代码选择项目后切到终端保持 0 活跃空态；激活单项目终端后切到跨项目 Session 不切换局部记忆且不加载对方终端", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
     await waitForWorkbenchReady();
 
-    // 进入代码选择项目 1 并切到「终端」视图
+    // 进入代码选择项目 1（仅设 workspaceProjectId，All 态切到「终端」不得误激活项目 1）
     await user.click(screen.getByRole("button", { name: "代码" }));
     expect(screen.getByText("选择项目以查看代码")).toBeInTheDocument();
     await user.click(
@@ -1772,6 +1772,13 @@ describe("SingleWindowWorkbenchApp", () => {
       );
     });
     await user.click(screen.getByRole("button", { name: "终端" }));
+    expect(screen.getByText("当前无已激活终端")).toBeInTheDocument();
+    expect(screen.getByText("暂无已打开的终端")).toBeInTheDocument();
+    expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
+
+    // 经顶栏或快速跳转激活项目 1 终端，再切回 All 保持局部记忆不被会话污染
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-terminals-activity")).toBeVisible();
       expect(screen.getByTestId("mock-terminals-activity")).toHaveTextContent(
@@ -1781,6 +1788,10 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(ensureProjectTerminalsMock).toHaveBeenCalledWith({ projectId: 1 });
 
     // All 态下进入会话并点击项目 2 的 Session 202
+    await user.click(
+      screen.getByRole("button", { name: /redwhisk \(切换项目范围\)/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "所有项目" }));
     await user.click(screen.getByRole("button", { name: "会话" }));
     await user.click(screen.getByRole("tab", { name: /Review/ }));
     await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
@@ -1793,7 +1804,9 @@ describe("SingleWindowWorkbenchApp", () => {
       projectId: 2,
     });
 
-    // 切回终端仍保持 Terminals:1
+    // 切回单项目 redwhisk 终端仍保持 Terminals:1
+    await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
+    await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await user.click(screen.getByRole("button", { name: "终端" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-terminals-activity")).toBeVisible();

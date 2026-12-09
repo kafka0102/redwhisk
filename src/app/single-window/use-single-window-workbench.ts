@@ -68,13 +68,18 @@ export function useSingleWindowWorkbench() {
 
   const allSessionsRef = useRef(allSessions);
   const projectScopeRef = useRef(projectScope);
+  const projectTerminalsStateByProjectIdRef = useRef(
+    projectTerminalsStateByProjectId,
+  );
   const tRef = useRef(t);
 
   useEffect(() => {
     allSessionsRef.current = allSessions;
     projectScopeRef.current = projectScope;
+    projectTerminalsStateByProjectIdRef.current =
+      projectTerminalsStateByProjectId;
     tRef.current = t;
-  }, [allSessions, projectScope, t]);
+  }, [allSessions, projectScope, projectTerminalsStateByProjectId, t]);
 
   const refreshSessions = useCallback(async () => {
     const response = await listAgentSessions(null);
@@ -155,15 +160,6 @@ export function useSingleWindowWorkbench() {
     setWorkspaceProjectId(null);
   }, []);
 
-  const handleSelectTerminalProject = useCallback(
-    (projectId: number) => {
-      setWorkspaceProjectId(projectId);
-      touchProjectMru(projectId);
-      markTerminalProjectOpened(projectId);
-    },
-    [markTerminalProjectOpened, touchProjectMru],
-  );
-
   const handleStartDraft = useCallback(
     (projectId: number) => {
       setDraftSession({ projectId });
@@ -219,18 +215,21 @@ export function useSingleWindowWorkbench() {
         return;
       }
       setActiveView(view);
-      if (view === "terminals" && effectiveWorkspaceProjectId !== null) {
-        markTerminalProjectOpened(effectiveWorkspaceProjectId);
+      if (view === "terminals" && projectScopeRef.current !== "all") {
+        const currentProjectId = projectScopeRef.current;
+        const terminalsState =
+          projectTerminalsStateByProjectIdRef.current[currentProjectId];
+        if (
+          !terminalsState?.hasHydrated ||
+          terminalsState.terminalCards.some((card) => card.sessionId !== 0)
+        ) {
+          markTerminalProjectOpened(currentProjectId);
+        }
       } else if (view === "settings") {
         setActiveSettingsSection("general");
       }
     },
-    [
-      activeView,
-      effectiveWorkspaceProjectId,
-      issueNavigation,
-      markTerminalProjectOpened,
-    ],
+    [activeView, issueNavigation, markTerminalProjectOpened],
   );
 
   const jumpToProjectView = useCallback(
@@ -263,16 +262,17 @@ export function useSingleWindowWorkbench() {
       projectId: number,
       nextState: SetStateAction<ProjectTerminalsActivityState>,
     ) => {
-      setProjectTerminalsStateByProjectId((currentByProjectId) => {
-        const current =
-          currentByProjectId[projectId] ??
-          getDefaultProjectTerminalsActivityState();
-        return {
-          ...currentByProjectId,
-          [projectId]:
-            typeof nextState === "function" ? nextState(current) : nextState,
-        };
-      });
+      const current =
+        projectTerminalsStateByProjectIdRef.current[projectId] ??
+        getDefaultProjectTerminalsActivityState();
+      const resolvedNextState =
+        typeof nextState === "function" ? nextState(current) : nextState;
+      const nextByProjectId = {
+        ...projectTerminalsStateByProjectIdRef.current,
+        [projectId]: resolvedNextState,
+      };
+      projectTerminalsStateByProjectIdRef.current = nextByProjectId;
+      setProjectTerminalsStateByProjectId(nextByProjectId);
     },
     [],
   );
@@ -309,6 +309,8 @@ export function useSingleWindowWorkbench() {
     effectiveWorkspaceProject,
     mruProjectIds,
     openedTerminalProjectIds,
+    touchProjectMru,
+    markTerminalProjectOpened,
     syncTerminalProjectActiveState,
     activeView,
     statusTab,
@@ -331,7 +333,6 @@ export function useSingleWindowWorkbench() {
     handleSelectProjectScope,
     handleSelectWorkspaceProject,
     handleBackToWorkspaceProjectList,
-    handleSelectTerminalProject,
     handleStartDraft,
     handleSelectSession,
     handleDraftSessionCreated,
