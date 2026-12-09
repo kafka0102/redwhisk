@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::agent_slash_command::AgentSlashCommand;
+
 /// 助手正文与推理的共享快照。序列化仍是 JSON 字符串。
 /// 克隆只增加引用计数，下一帧需要追加时才复制正文。
 #[derive(Clone, Debug, Eq, Serialize, Deserialize)]
@@ -168,6 +170,8 @@ pub enum AgentStreamEvent {
     EffortChanged { effort: Option<String> },
     /// 会话标题自动更新（协议事件归一化）。
     SessionTitleUpdated { title: String },
+    /// 当前会话可用斜杠命令更新（ACP `available_commands_update` / Claude `system/init`）。
+    AvailableCommandsUpdated { commands: Vec<AgentSlashCommand> },
 }
 
 /// timeline 项。

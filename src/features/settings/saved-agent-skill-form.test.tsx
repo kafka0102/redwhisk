@@ -41,6 +41,10 @@ const scannedSkills = [
     scope: "global" as const,
     projectId: null,
     sourceRoot: "/home/me/.agents/skills",
+    description: null,
+    userInvocable: true,
+    disableModelInvocation: false,
+    overridesGlobal: false,
   },
   {
     name: "demo-skill",
@@ -49,6 +53,10 @@ const scannedSkills = [
     scope: "global" as const,
     projectId: null,
     sourceRoot: "/home/me/.codex/skills",
+    description: null,
+    userInvocable: true,
+    disableModelInvocation: false,
+    overridesGlobal: false,
   },
   {
     name: "demo-skill",
@@ -57,6 +65,10 @@ const scannedSkills = [
     scope: "global" as const,
     projectId: null,
     sourceRoot: "/home/me/.agents/skills",
+    description: null,
+    userInvocable: true,
+    disableModelInvocation: false,
+    overridesGlobal: false,
   },
   {
     name: "demo-skill",
@@ -65,6 +77,10 @@ const scannedSkills = [
     scope: "global" as const,
     projectId: null,
     sourceRoot: "/home/me/.config/opencode/skills",
+    description: null,
+    userInvocable: true,
+    disableModelInvocation: false,
+    overridesGlobal: false,
   },
   {
     name: "demo-skill",
@@ -73,6 +89,10 @@ const scannedSkills = [
     scope: "global" as const,
     projectId: null,
     sourceRoot: "/home/me/.claude/skills",
+    description: null,
+    userInvocable: true,
+    disableModelInvocation: false,
+    overridesGlobal: false,
   },
   {
     name: "demo-skill",
@@ -81,6 +101,10 @@ const scannedSkills = [
     scope: "global" as const,
     projectId: null,
     sourceRoot: "/home/me/.agents/skills",
+    description: null,
+    userInvocable: true,
+    disableModelInvocation: false,
+    overridesGlobal: false,
   },
   {
     name: "demo-skill",
@@ -89,6 +113,10 @@ const scannedSkills = [
     scope: "global" as const,
     projectId: null,
     sourceRoot: "/home/me/.grok/skills",
+    description: null,
+    userInvocable: true,
+    disableModelInvocation: false,
+    overridesGlobal: false,
   },
 ];
 

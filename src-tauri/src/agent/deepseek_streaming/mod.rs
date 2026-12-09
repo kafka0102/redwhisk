@@ -4,6 +4,7 @@
 
 pub mod argv;
 pub mod event_mapper;
+mod handshake;
 mod prompt;
 pub mod session;
 pub mod transport;
@@ -33,3 +34,7 @@ mod session_resume_tests;
 #[cfg(test)]
 #[path = "session_image_tests.rs"]
 mod session_image_tests;
+
+#[cfg(test)]
+#[path = "session_skill_prompt_tests.rs"]
+mod session_skill_prompt_tests;

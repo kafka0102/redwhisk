@@ -33,6 +33,10 @@ pub struct AgentSkillRecord {
     pub scope: AgentSkillScope,
     pub project_id: Option<i64>,
     pub source_root: String,
+    pub description: Option<String>,
+    pub user_invocable: bool,
+    pub disable_model_invocation: bool,
+    pub overrides_global: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -40,12 +44,16 @@ pub struct AgentSkillRecord {
 pub struct ListAgentSkillsInput {
     pub agent_type: Option<AgentType>,
     pub project_id: Option<i64>,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshAgentSkillsInput {
     pub project_id: Option<i64>,
+    #[serde(default)]
+    pub workspace_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -62,6 +70,7 @@ pub struct AgentSkillListResponse {
 pub struct AgentSkillsUpdatedEvent {
     pub scope: AgentSkillScope,
     pub project_id: Option<i64>,
+    pub workspace_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -23,6 +23,7 @@ import {
 import { clearAgentMessageStreamCacheForTest } from "../message-stream/use-agent-message-stream";
 import { clearComposerDraftCacheForTest } from "../composer/use-agent-composer";
 import { clearWorkspaceFileExistenceCacheForTest } from "../message-stream/use-workspace-file-existence";
+import { clearAgentSkillsCacheForTesting } from "../../../shared/agent-skills/use-agent-skills";
 
 // vi.hoisted 让 mock 工厂与测试体共享同一份可变 listeners，便于推送事件。
 const mocks = vi.hoisted(() => ({
@@ -45,8 +46,15 @@ vi.mock("@tauri-apps/api/event", () => ({
       eventName: string,
       callback: (event: { payload: AgentStreamEventEnvelope }) => void,
     ) => {
-      mocks.listeners.push({ eventName, callback });
-      return Promise.resolve(mocks.unlisten);
+      const entry = { eventName, callback };
+      mocks.listeners.push(entry);
+      return Promise.resolve(() => {
+        const index = mocks.listeners.indexOf(entry);
+        if (index >= 0) {
+          mocks.listeners.splice(index, 1);
+        }
+        mocks.unlisten();
+      });
     },
   ),
 }));
@@ -97,6 +105,25 @@ const workspaceMocks = vi.hoisted(() => ({
   statProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
   readSessionImagePreview: vi.fn(() => Promise.reject(new Error("not found"))),
   readProjectWorktreeFile: vi.fn(() => Promise.reject(new Error("not found"))),
+}));
+
+const skillCommandMocks = vi.hoisted(() => ({
+  listAgentSkills: vi.fn(),
+  refreshAgentSkills: vi.fn(),
+  subscribeAgentSkillsUpdated: vi.fn(() => () => {}),
+  listAgentSlashCommands: vi.fn(),
+}));
+
+vi.mock("../../../shared/agent-skills/agent-skill-commands", () => ({
+  AGENT_SKILLS_UPDATED_EVENT: "agent-skills-updated",
+  listAgentSkills: skillCommandMocks.listAgentSkills,
+  refreshAgentSkills: skillCommandMocks.refreshAgentSkills,
+  reconcileSavedAgentSkills: vi.fn(),
+  subscribeAgentSkillsUpdated: skillCommandMocks.subscribeAgentSkillsUpdated,
+}));
+
+vi.mock("../agent-slash-commands", () => ({
+  listAgentSlashCommands: skillCommandMocks.listAgentSlashCommands,
 }));
 
 vi.mock("../../../shared/workspace/workspace-commands", () => ({
@@ -176,7 +203,11 @@ function writeReturnStateForTest(
 
 function emitEvent(payload: AgentStreamEventEnvelope) {
   act(() => {
-    mocks.listeners[0]?.callback({ payload });
+    for (const listener of [...mocks.listeners]) {
+      if (listener.eventName === "agent-session-stream-event") {
+        listener.callback({ payload });
+      }
+    }
   });
 }
 
@@ -273,8 +304,25 @@ function withScrollLayout(
 
 beforeEach(() => {
   clearAgentMessageStreamCacheForTest();
+  clearAgentSkillsCacheForTesting();
   clearWorkspaceFileExistenceCacheForTest();
   resetMessageStreamReturnStateCacheForTests();
+  skillCommandMocks.listAgentSkills.mockReset();
+  skillCommandMocks.listAgentSkills.mockResolvedValue({
+    skills: [],
+    globalStatus: "ready",
+    projectStatus: "ready",
+    lastError: null,
+  });
+  skillCommandMocks.refreshAgentSkills.mockReset();
+  skillCommandMocks.refreshAgentSkills.mockResolvedValue({ changedCount: 0 });
+  skillCommandMocks.subscribeAgentSkillsUpdated.mockReset();
+  skillCommandMocks.subscribeAgentSkillsUpdated.mockReturnValue(() => {});
+  skillCommandMocks.listAgentSlashCommands.mockReset();
+  skillCommandMocks.listAgentSlashCommands.mockResolvedValue({
+    commands: [],
+    availability: "pending_connection",
+  });
   workspaceMocks.statProjectWorktreeFile.mockReset();
   workspaceMocks.statProjectWorktreeFile.mockImplementation(() =>
     Promise.reject(new Error("not found")),
@@ -295,6 +343,7 @@ beforeEach(() => {
 
 afterEach(() => {
   clearAgentMessageStreamCacheForTest();
+  clearAgentSkillsCacheForTesting();
   clearComposerDraftCacheForTest();
   resetMessageStreamReturnStateCacheForTests();
 });
@@ -2966,6 +3015,35 @@ describe("AgentSessionView 运行中 Turn 插入门控与回落", () => {
     });
     expect(workspaceMocks.readProjectWorktreeFile).toHaveBeenCalledTimes(1);
     expect(screen.getByText("proto-2")).toBeInTheDocument();
+  });
+
+  it("将 workspacePath 透传给 AgentComposer，使 listAgentSkills 与 listAgentSlashCommands 收到工作区路径", async () => {
+    setupTimeline([]);
+    const worktreePath = "/repo/.worktrees/issue-475";
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        agentProfileId={42}
+        workspacePath={worktreePath}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(skillCommandMocks.listAgentSkills).toHaveBeenCalledWith({
+        agentType: "codex",
+        projectId: 1,
+        workspacePath: worktreePath,
+      });
+      expect(skillCommandMocks.listAgentSlashCommands).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 10,
+        agentProfileId: 42,
+        workspacePath: worktreePath,
+      });
+    });
   });
 });
 

@@ -12,7 +12,7 @@ RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用
 - **Issue 完成流程与 Worktree**：`完成流程`、`完成后是否确认合并方式`、`同类项目`、`完成流程 dirty 三选 · 不提交（Skip）`、`Worktree 所有权`、`Issue Worktree 名`、`Session Worktree 名`、`Worktree 初始化命令`、`Issue 启动准备进度`、`实际执行路径`、`Worktree 漂移`、`Worktree 对账`
 - **变更请求（PR/MR）**：`变更请求`、`宿主合并方式`、`变更请求合并成立`、`源分支删除`、`变更请求合并写回`
 - **代码工作区与变更 Activity**：`代码工作区`、`可视文件预览`、`代码文件可编辑态`、`TS/JS 语言智能`、`文件 Tab 未保存圆点`、`变更 Activity`、`变更刷新`、`安全推送`、`同步更改`、`创建分支`、`合并分支`、`分支签出`、`提交上下文菜单`、`工作区路径上下文菜单`、`打开变更源文件`、`工作区路径重命名`、`工作区路径剪贴板`、`在浏览器中打开`、`Session Markdown 渲染预览`、`工作区路径就地新建`、`工作区路径删除`、`提交全部更改视图`、`提交变更摘要视图`、`工作区内容搜索`、`代码搜索侧栏`、`文件后缀统计`
-- **Agent 会话、消息流与运行时**：`Agent 分配`、`Issue 交付摘要`、`Session 输入草稿`、`Turn`、`会话日志行`、`时间轴项`、`可折叠时间轴项`、`常驻正文`、`快照替换`、`打开回放`、`折叠项热区`、`展开中的折叠项`、`折叠项占位`、`折叠项回读位置`、`子智能体`、`主智能体`、`输出来源`、`执行时长`、`活跃时长`、`Turn 插入`、`排队追问`、`DeepSeek Harness`、`Agent Profile 页面可见性`、`Antigravity`、`内置智能体自动播种`、`Agent 展示形式`、`Agent Session`、`独立 Agent Session`、`历史独立 Session`、`Session 标题来源`、`Session 展示形式快照`、`展示形式切换`、`Issue Session 归档`、`Agent TUI 会话视图`、`完成回看`、`打开原始会话`、`消息流选择端点`、`消息流返回位置`、`TUI 终端返回位置`、`Provider 会话标识`、`Agent Session 续接`、`Agent 启用状态`、`智能体显示顺序`、`模型目录`、`内置模型回退列表`、`启动期模型选择`、`运行参数模型`、`Session Token 消耗`
+- **Agent 会话、消息流与运行时**：`Agent 分配`、`Issue 交付摘要`、`Session 输入草稿`、`Agent 输入指令与 Skill 补全`、`Turn`、`会话日志行`、`时间轴项`、`可折叠时间轴项`、`常驻正文`、`快照替换`、`打开回放`、`折叠项热区`、`展开中的折叠项`、`折叠项占位`、`折叠项回读位置`、`子智能体`、`主智能体`、`输出来源`、`执行时长`、`活跃时长`、`Turn 插入`、`排队追问`、`DeepSeek Harness`、`Agent Profile 页面可见性`、`Antigravity`、`内置智能体自动播种`、`Agent 展示形式`、`Agent Session`、`独立 Agent Session`、`历史独立 Session`、`Session 标题来源`、`Session 展示形式快照`、`展示形式切换`、`Issue Session 归档`、`Agent TUI 会话视图`、`完成回看`、`打开原始会话`、`消息流选择端点`、`消息流返回位置`、`TUI 终端返回位置`、`Provider 会话标识`、`Agent Session 续接`、`Agent 启用状态`、`智能体显示顺序`、`模型目录`、`内置模型回退列表`、`启动期模型选择`、`运行参数模型`、`Session Token 消耗`
 - **项目终端、项目管理与桌面窗口/更新**：`项目终端`、`Shell 类项目终端`、`命令型项目终端`、`终端 live 输出`、`终端可见订阅`、`终端会话日志`、`可用更新`、`版本提醒`、`版本提醒冷却`、`忽略版本`、`项目列表移除`、`删除项目`、`项目全局展示`、`项目置顶`、`项目 Issue 活动排序`、`项目窗口归属`、`应用主题偏好`、`已解析应用主题`、`已添加技能`、`技能路径条目`、`支持的智能体`、`技能刷新同步`
 
 ## Language
@@ -239,6 +239,13 @@ _Avoid_: 整文件并排对比、语法高亮 diff、后端 hunk 接口、跨文
 用户在 Agent Session 输入框中输入但尚未发送的文本；按所属 Session 隔离保留，跨工作台页面切换不丢失，发送成功或所属 Session 被删除后清除，关闭应用后不保留。
 _Avoid_: 输入缓存、消息草稿、composer 缓存
 
+**Agent 输入指令与 Skill 补全**：
+在 `AgentComposer`（已有 JSON 会话）与 `SingleWindowDraftView`（单窗口新建草稿，含 Draft TUI）原生 `<Textarea>` 上方悬浮展示的两套**严格分离**的补全菜单与发送期显式投递协议（已运行的 TUI xterm 会话不接入）：
+- **触发严格分离**：`$` 仅限文本起点或空白前导的 ASCII `$`（排除 `¥`/`€`、`foo$bar`、金额 `$50`/`$10k` 与含 `/`/`\` 的路径 `$HOME/bin`），仅展示当前 `agentType` 项目 + 全局去重后 `userInvocable == true` 的 Skill，带「项目 / 项目覆盖 / 全局」角标、单行截断溢出 Tooltip，以及顶部标题栏最右侧保持 `<Textarea>` 焦点的 `RefreshCw` 手动刷新按钮；`/` 仅限消息首字符（允许前导水平空白、不可跨行且不含第二个 `/` 或 `\`），仅展示当前 Agent 原生命令（来自 `list_agent_slash_commands` 与 `available_commands_updated` 流式事件，精准区分 `unsupported` / `pending_connection` / `ready` 无命令 / 无匹配四类空态），绝不混入 RedWhisk 客户端命令或 Skill。
+- **IME 与键盘仲裁**：IME 合成期（`isComposingRef` 及 `isImeKeyboardEvent` 覆核 `isComposing`、`keyCode === 229`、`Process`、`Unidentified`）绝不抢占按键；非合成打开态下 `ArrowUp`/`ArrowDown` 循环高亮、`Enter`/`Tab` 插入 `$name ` 或 `/name `（吞并右侧紧邻单空格并恢复焦点光标）、`Escape` 仅按当前 `rangeStart` 驳回菜单直至光标离开该触发词。
+- **发送期显式识别与气泡原文不变量**：`send_agent_message` / `steer_agent_turn` 通过 `resolve_message_dispatch_context` 与 `skill_prompt.rs` 解析合法可调用 `$skill`（未命中原样保留为普通文本），并按 Provider 协议投递（Codex 附加 `{"type":"skill","name","path"}` 与 `/compact` / `/review` RPC；Claude 末位 `$skill` 拆为末尾 `/<skill>` 块并在多块/附件/禁用模型自动调用时切 `--input-format stream-json`；ACP 与 OpenCode 在 wire 文本末尾追加隐藏英文 `SKILL.md` 指引且 OpenCode 禁 `--command`；Draft TUI 首条 `initialPrompt` 原样透传）。发往前端的 `AgentTimelineItem::UserMessage.text` 与独立 Session 首条自动标题（`maybe_update_standalone_title_from_first_prompt`）始终保持用户原文。
+_Avoid_: 在 `/` 菜单混入 Skill 或 RedWhisk 客户端命令、在 `$` 菜单跨 Agent 展示或曝光 `user_invocable = false` 技能、把金额/路径/非 ASCII 货币符判成触发词、IME 合成期抢占回车或方向键、把发送期附加的 `SKILL.md` 指引或改写内容写入用户气泡/自动标题、在 OpenCode 启用 `--command`、在已运行 TUI xterm 会话接入浮层或改写 Draft TUI 的 `initialPrompt`
+
 **Turn**：
 Agent Session 中一次用户消息触发的回复轮次；停止与运行态只认当前用户轮次，不认子智能体在同一条流上插入的子轮次。会话日志里以 `turn_started` 作为一次 Turn 的起点，含尚未结束的当前 Turn。
 _Avoid_: 把子智能体的子轮次当成可停止的当前 Turn、把 jsonl 的一行或一次工具快照当成一个 Turn
@@ -456,8 +463,8 @@ _Avoid_: 用户手填路径、仅展示用假路径
 _Avoid_: 当前技能路径列、Tooltip 罗列该 Agent 全部路径、单一 Agent 独占路径列
 
 **技能刷新同步**：
-对本地 skill 目录重扫并更新内存索引后，按 `name + scope` 重算已添加技能的 `skill_paths` 写回数据库的过程。项目 scope 对账源为项目扫描 ∪ 全局扫描（同 `name + agentType` 项目优先）；全局 scope 仅用全局扫描。手动「刷新技能」覆盖全局 + 当前项目并提示结果；启动静默只处理全局；进入项目技能页静默处理当前项目。对账源中找不到同名 skill 时保留配置并将 `skill_paths` 置空，不软删。
-_Avoid_: 仅刷新内存索引不对账 DB、项目对账只看项目目录、刷新即删除配置、把扫描 loading 当成列表行内骨架
+对本地 skill 目录重扫并更新 `AgentSkillIndex` 内存索引后，按 `name + scope` 重算已添加技能的 `skill_paths` 写回数据库的过程。扫描器解析 `SKILL.md` YAML frontmatter 元数据（`name`、单行与 `|`/`>` 折叠 `description`、`user-invocable` 默认 `true`、`disable-model-invocation` 默认 `false`），Antigravity 全局根补齐 `~/.gemini/antigravity-cli/skills`、项目根补齐 `.gemini/skills` 与 `.agent/skills`（保留 `.agents/skills` 多 Agent 归属）；`merge_global_with_project` 按 `(name.to_ascii_lowercase(), agent_type)` 去重并在项目覆盖全局时置 `overrides_global = true`。`AgentSkillIndex` 按全局 + `project_id` + `(project_id, workspace_path)`（规范化 worktree 路径）分桶缓存，默认 `DEFAULT_SKILL_CACHE_TTL = 60s` 并配 `SkillRefreshKey` singleflight 防并发重入：`list_agent_skills` 0ms 同步返回缓存（冷 worktree 同步回落全局 + 主项目缓存）并在过期或冷 worktree 时后台静默 SWR 刷新，仅内容签名变化（`skills_signature_changed`）才广播 `agent-skills-updated`（含可选 `workspacePath`）；前端经共享 `src/shared/agent-skills/use-agent-skills.ts` 按作用域静默同步。项目 scope 对账源为项目扫描 ∪ 全局扫描（同 `name + agentType` 项目优先）；全局 scope 仅用全局扫描。手动 `refresh_agent_skills` 重扫全局 + 当前项目并对账 `saved_agent_skills`（传入 `workspacePath` 时同步刷新该 worktree 桶但不覆盖数据库）；启动静默只处理全局；进入项目技能页静默处理当前项目。对账源中找不到同名 skill 时保留配置并将 `skill_paths` 置空，不软删。
+_Avoid_: 仅刷新内存索引不对账 DB、项目对账只看项目目录、刷新即删除配置、把扫描 loading 当成列表行内骨架、跳过 worktree 隔离把 worktree 技能写进主项目或覆盖 `saved_agent_skills`、内容签名未变仍重复广播 `agent-skills-updated`、阻塞 `list_agent_skills` 等待同步扫盘
 
 **模型目录**（Model Catalog）：
 某一 Agent 在本机配置与受控 CLI 探测中声明的可选模型集合，是 RedWhisk 展示模型选项的来源（见 [ADR-0036](docs/adr/0036-agent-model-list-from-local-config.md) 与 [ADR-0065](docs/adr/0065-opencode-grok-cli-model-discovery-and-switching.md)）：

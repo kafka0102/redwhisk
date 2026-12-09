@@ -315,6 +315,7 @@ function applyEvent(
   switch (event.type) {
     case "thread_started":
     case "session_title_updated":
+    case "available_commands_updated":
       return state;
 
     case "turn_started":

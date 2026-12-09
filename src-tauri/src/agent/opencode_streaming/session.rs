@@ -12,7 +12,10 @@ use crate::agent::opencode_streaming::argv::{
 use crate::agent::opencode_streaming::event_mapper::{map_ndjson_value, MapContext};
 use crate::agent::opencode_streaming::transport::{OpenCodeStreamingError, OpenCodeTransport};
 use crate::agent::provider_spawn::program_from_command_snapshot;
-use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
+use crate::agent::session_handle::{
+    AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
+};
+use crate::agent::skill_prompt::append_skill_instructions;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{
     AgentMode, AgentModel, AgentStreamEvent, AgentTimelineItem,
@@ -46,6 +49,8 @@ pub struct OpenCodeSessionHandle {
     transport: Mutex<Option<OpenCodeTransport>>,
     state: Arc<Mutex<SessionState>>,
     config: OpenCodeSessionConfig,
+    #[cfg(test)]
+    pub(super) emitted_events: Arc<Mutex<Vec<AgentStreamEvent>>>,
 }
 
 impl OpenCodeSessionHandle {
@@ -74,12 +79,23 @@ impl OpenCodeSessionHandle {
             transport: Mutex::new(None),
             state,
             config,
+            #[cfg(test)]
+            emitted_events: Arc::new(Mutex::new(Vec::new())),
         })
     }
 
     pub fn send_message(
         &self,
         text: String,
+        attachments: Vec<AgentMessageAttachment>,
+    ) -> Result<(), OpenCodeStreamingError> {
+        self.send_prompt_with_wire(text.clone(), text, attachments)
+    }
+
+    fn send_prompt_with_wire(
+        &self,
+        display_text: String,
+        wire_text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), OpenCodeStreamingError> {
         if let Ok(mut guard) = self.transport.lock() {
@@ -98,7 +114,7 @@ impl OpenCodeSessionHandle {
 
         // OpenCode 仅文本 prompt：附件附成路径说明。
         let args = build_opencode_run_args(
-            &append_attachment_paths(&text, &attachments),
+            &append_attachment_paths(&wire_text, &attachments),
             session_id.as_deref(),
             model.as_deref(),
             should_use_auto(self.config.mode_id.as_deref(), self.config.dangerous),
@@ -135,16 +151,21 @@ impl OpenCodeSessionHandle {
             turn_id
         };
 
+        let user_event = timeline_event(
+            &Some(turn_id.clone()),
+            AgentTimelineItem::UserMessage {
+                text: display_text,
+                message_id: Some(format!("user-{turn_id}")),
+            },
+        );
+        #[cfg(test)]
+        if let Ok(mut log) = self.emitted_events.lock() {
+            log.push(user_event.clone());
+        }
         self.config.broadcaster.emit_stream_event(
             self.config.project_id,
             self.config.session_id,
-            timeline_event(
-                &Some(turn_id.clone()),
-                AgentTimelineItem::UserMessage {
-                    text,
-                    message_id: Some(format!("user-{turn_id}")),
-                },
-            ),
+            user_event,
         );
 
         let state = Arc::clone(&self.state);
@@ -255,6 +276,17 @@ impl AgentSessionHandle for OpenCodeSessionHandle {
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), AgentSessionError> {
         OpenCodeSessionHandle::send_message(self, text, attachments)
+            .map_err(AgentSessionError::from)
+    }
+
+    fn send_message_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
+    ) -> Result<(), AgentSessionError> {
+        let wire_text = append_skill_instructions(&text, &context.resolved_skills);
+        self.send_prompt_with_wire(text, wire_text, attachments)
             .map_err(AgentSessionError::from)
     }
 
@@ -427,69 +459,5 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn start_with_resume_exposes_thread_id() {
-        let handle = OpenCodeSessionHandle::start(OpenCodeSessionConfig {
-            project_id: 1,
-            session_id: 2,
-            binary: "opencode".into(),
-            cwd: "/tmp".into(),
-            model: None,
-            dangerous: false,
-            mode_id: None,
-            broadcaster: AgentEventBroadcaster::new(),
-            resume_session_id: Some("ses_resume".into()),
-        })
-        .expect("start");
-        assert_eq!(handle.thread_id().as_deref(), Some("ses_resume"));
-    }
-
-    #[test]
-    fn start_without_resume_has_no_thread_id_yet() {
-        let handle = OpenCodeSessionHandle::start(OpenCodeSessionConfig {
-            project_id: 1,
-            session_id: 2,
-            binary: "opencode".into(),
-            cwd: "/tmp".into(),
-            model: Some("x".into()),
-            dangerous: true,
-            mode_id: Some("full-access".into()),
-            broadcaster: AgentEventBroadcaster::new(),
-            resume_session_id: None,
-        })
-        .expect("start");
-        assert!(handle.thread_id().is_none());
-    }
-
-    #[test]
-    fn handle_rejects_permission_and_modes() {
-        let handle = OpenCodeSessionHandle::start(OpenCodeSessionConfig {
-            project_id: 1,
-            session_id: 2,
-            binary: "opencode".into(),
-            cwd: "/tmp".into(),
-            model: None,
-            dangerous: false,
-            mode_id: None,
-            broadcaster: AgentEventBroadcaster::new(),
-            resume_session_id: None,
-        })
-        .expect("start");
-        let as_trait: &dyn AgentSessionHandle = &handle;
-        assert!(matches!(
-            as_trait.respond_permission("r1", AgentPermissionDecision::Accept),
-            Err(AgentSessionError::NotRunning(_))
-        ));
-        assert!(matches!(
-            as_trait.set_mode("auto"),
-            Err(AgentSessionError::UnsupportedMode(_))
-        ));
-        assert!(matches!(
-            as_trait.set_effort(Some("high".into())),
-            Err(AgentSessionError::UnsupportedMode(_))
-        ));
-    }
-}
+#[path = "session_tests.rs"]
+mod tests;

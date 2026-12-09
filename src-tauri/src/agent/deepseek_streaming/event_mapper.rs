@@ -10,9 +10,11 @@ use std::time::Instant;
 
 use serde_json::Value;
 
+use crate::agent::acp_commands::parse_acp_available_commands_update;
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
 };
+use crate::types::agent_slash_command::AgentSlashCommand;
 
 const METHOD_SESSION_UPDATE: &str = "session/update";
 
@@ -25,6 +27,8 @@ pub struct DeepSeekStreamMapper {
     tools: HashMap<String, DeepSeekToolCard>,
     seq: u64,
     started_at: Option<Instant>,
+    available_slash_commands: Vec<AgentSlashCommand>,
+    has_commands_update: bool,
 }
 
 /// 同一 toolCallId 的通用工具卡。参数与结果只保留可读文本。
@@ -51,7 +55,22 @@ impl DeepSeekStreamMapper {
             tools: HashMap::new(),
             seq: 0,
             started_at: None,
+            available_slash_commands: Vec::new(),
+            has_commands_update: false,
         }
+    }
+
+    pub fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
+        self.available_slash_commands.clone()
+    }
+
+    pub(super) fn has_commands_update(&self) -> bool {
+        self.has_commands_update
+    }
+
+    pub(super) fn set_available_slash_commands(&mut self, commands: Vec<AgentSlashCommand>) {
+        self.available_slash_commands = commands;
+        self.has_commands_update = true;
     }
 
     /// 接受 prompt：记下 turn，并给出轮次开始事件。
@@ -86,6 +105,14 @@ impl DeepSeekStreamMapper {
             Some("agent_thought_chunk") => self.push_thought(update),
             Some("tool_call") => self.push_tool(update, true),
             Some("tool_call_update") => self.push_tool(update, false),
+            Some("available_commands_update") => {
+                if let Some(commands) = parse_acp_available_commands_update(params) {
+                    self.set_available_slash_commands(commands.clone());
+                    vec![AgentStreamEvent::AvailableCommandsUpdated { commands }]
+                } else {
+                    Vec::new()
+                }
+            }
             _ => Vec::new(),
         }
     }
@@ -362,5 +389,41 @@ mod tests {
             mapper.on_prompt_result("turn-b", &json!({"stopReason": "end_turn"}))[0],
             AgentStreamEvent::TurnCompleted { .. }
         ));
+    }
+
+    #[test]
+    fn available_commands_update_emits_event_and_updates_snapshot() {
+        use crate::types::agent_slash_command::{AgentSlashCommand, AgentSlashCommandSource};
+
+        let mut mapper = DeepSeekStreamMapper::new();
+        let events = mapper.on_notification(
+            "session/update",
+            &json!({
+                "sessionId": "ds-1",
+                "update": {
+                    "sessionUpdate": "available_commands_update",
+                    "availableCommands": [
+                        {
+                            "name": "compact",
+                            "description": "Compact context",
+                            "input": { "hint": "[focus]" }
+                        }
+                    ]
+                }
+            }),
+        );
+        assert_eq!(
+            events,
+            vec![AgentStreamEvent::AvailableCommandsUpdated {
+                commands: vec![AgentSlashCommand {
+                    name: "compact".into(),
+                    description: Some("Compact context".into()),
+                    input_hint: Some("[focus]".into()),
+                    source: AgentSlashCommandSource::LiveSession,
+                }]
+            }]
+        );
+        assert_eq!(mapper.available_slash_commands().len(), 1);
+        assert!(!mapper.is_turn_active());
     }
 }

@@ -7,6 +7,7 @@ import {
   type AgentScope,
   type ListAgentProfilesInput,
 } from "../../shared/commands/standalone-agent-session-commands";
+import type { AgentSkillScope } from "../../shared/agent-skills/agent-skill-commands";
 
 // AgentType 统一定义在中性共享模块，避免多处定义冲突与 cross-feature 类型依赖。
 // 后端 AgentType 枚举（Codex/Claude）序列化为 "codex"/"claude"；
@@ -23,8 +24,19 @@ export type {
 };
 export { listAgentProfiles };
 
-export type AgentSkillScope = "project" | "global";
-export type AgentSkillRefreshStatus = "idle" | "loading" | "ready" | "failed";
+export {
+  listAgentSkills,
+  reconcileSavedAgentSkills,
+  refreshAgentSkills,
+  type AgentSkillListResponse,
+  type AgentSkillRecord,
+  type AgentSkillRefreshStatus,
+  type AgentSkillScope,
+  type ListAgentSkillsInput,
+  type ReconcileSavedAgentSkillsInput,
+  type RefreshAgentSkillsInput,
+  type RefreshAgentSkillsResult,
+} from "../../shared/agent-skills/agent-skill-commands";
 export type ProjectLabelScope = "project" | "global";
 
 export const AGENT_PROFILE_LIMIT_PER_SCOPE = 30;
@@ -58,40 +70,6 @@ export interface DeleteAgentProfileInput {
 
 export interface SaveAgentDisplayOrderInput {
   profileIds: number[];
-}
-
-export interface AgentSkillRecord {
-  name: string;
-  path: string;
-  agentType: AgentType;
-  scope: AgentSkillScope;
-  projectId: number | null;
-  sourceRoot: string;
-}
-
-export interface ListAgentSkillsInput {
-  agentType?: AgentType;
-  projectId?: number | null;
-}
-
-export interface RefreshAgentSkillsInput {
-  projectId?: number | null;
-}
-
-export interface RefreshAgentSkillsResult {
-  changedCount: number;
-}
-
-export interface ReconcileSavedAgentSkillsInput {
-  scope: AgentSkillScope;
-  projectId?: number | null;
-}
-
-export interface AgentSkillListResponse {
-  skills: AgentSkillRecord[];
-  globalStatus: AgentSkillRefreshStatus;
-  projectStatus: AgentSkillRefreshStatus;
-  lastError: string | null;
 }
 
 export interface ProjectLabelRecord {
@@ -243,33 +221,6 @@ export function deleteAgentProfile(
   return invokeCommand("delete_agent_profile", {
     input,
   });
-}
-
-export function listAgentSkills(
-  input: ListAgentSkillsInput,
-): Promise<AgentSkillListResponse> {
-  return invokeCommand<AgentSkillListResponse>("list_agent_skills", {
-    input,
-  });
-}
-
-export function refreshAgentSkills(
-  input: RefreshAgentSkillsInput,
-): Promise<RefreshAgentSkillsResult> {
-  return invokeCommand<RefreshAgentSkillsResult>("refresh_agent_skills", {
-    input,
-  });
-}
-
-export function reconcileSavedAgentSkills(
-  input: ReconcileSavedAgentSkillsInput,
-): Promise<RefreshAgentSkillsResult> {
-  return invokeCommand<RefreshAgentSkillsResult>(
-    "reconcile_saved_agent_skills",
-    {
-      input,
-    },
-  );
 }
 
 export function listProjectLabels(

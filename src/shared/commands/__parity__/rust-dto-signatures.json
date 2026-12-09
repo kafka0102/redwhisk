@@ -190,17 +190,30 @@
     "AgentSkillRecord": {
       "fields": {
         "agentType": "required",
+        "description": "required",
+        "disableModelInvocation": "required",
         "name": "required",
+        "overridesGlobal": "required",
         "path": "required",
         "projectId": "required",
         "scope": "required",
-        "sourceRoot": "required"
+        "sourceRoot": "required",
+        "userInvocable": "required"
       }
     },
     "AgentSkillsUpdatedEvent": {
       "fields": {
         "projectId": "required",
-        "scope": "required"
+        "scope": "required",
+        "workspacePath": "required"
+      }
+    },
+    "AgentSlashCommand": {
+      "fields": {
+        "description": "required",
+        "inputHint": "required",
+        "name": "required",
+        "source": "required"
       }
     },
     "AgentStreamEventEnvelope": {
@@ -1194,7 +1207,22 @@
     "ListAgentSkillsInput": {
       "fields": {
         "agentType": "optional",
-        "projectId": "optional"
+        "projectId": "optional",
+        "workspacePath": "optional"
+      }
+    },
+    "ListAgentSlashCommandsInput": {
+      "fields": {
+        "agentProfileId": "optional",
+        "projectId": "required",
+        "sessionId": "optional",
+        "workspacePath": "optional"
+      }
+    },
+    "ListAgentSlashCommandsResponse": {
+      "fields": {
+        "availability": "required",
+        "commands": "required"
       }
     },
     "ListProjectLabelsInput": {
@@ -1652,7 +1680,8 @@
     },
     "RefreshAgentSkillsInput": {
       "fields": {
-        "projectId": "optional"
+        "projectId": "optional",
+        "workspacePath": "optional"
       }
     },
     "RefreshAgentSkillsResult": {
@@ -2423,6 +2452,24 @@
         "global"
       ]
     },
+    "AgentSlashCommandAvailability": {
+      "rename": "snake_case",
+      "variants": [
+        "ready",
+        "pending_connection",
+        "unsupported"
+      ]
+    },
+    "AgentSlashCommandSource": {
+      "rename": "snake_case",
+      "variants": [
+        "built_in",
+        "project_custom",
+        "user_custom",
+        "live_session",
+        "cached_session"
+      ]
+    },
     "AgentStreamEvent": {
       "rename": "snake_case",
       "variants": [
@@ -2438,7 +2485,8 @@
         "mode_changed",
         "model_changed",
         "effort_changed",
-        "session_title_updated"
+        "session_title_updated",
+        "available_commands_updated"
       ]
     },
     "AgentTimelineItem": {

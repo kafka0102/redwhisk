@@ -1,9 +1,12 @@
 //! Grok ACP 会话模型目录吸收与 `session/set_model` 切换（控制 `session.rs` 行数 ≤ 500）。
 
+use std::sync::{Arc, Mutex};
+
 use serde_json::{json, Value};
 
+use crate::agent::acp_commands::{resolve_early_commands_event, EarlyAcpCommandsCollector};
 use crate::agent::grok_streaming::session::{
-    GrokSessionConfig, SESSION_LOAD_METHOD, SESSION_NEW_METHOD,
+    GrokSessionConfig, SessionState, SESSION_LOAD_METHOD, SESSION_NEW_METHOD,
 };
 use crate::agent::grok_streaming::transport::{GrokStreamingError, GrokStreamingTransport};
 use crate::types::agent_session_stream::{AgentModel, AgentStreamEvent};
@@ -13,6 +16,31 @@ pub const SESSION_SET_MODEL_METHOD: &str = "session/set_model";
 pub(super) struct OpenedGrokSession {
     pub(super) session_id: String,
     pub(super) available_models: Vec<AgentModel>,
+}
+
+pub(super) fn attach_early_commands_collector(
+    transport: &GrokStreamingTransport,
+) -> EarlyAcpCommandsCollector {
+    let collector = EarlyAcpCommandsCollector::new();
+    let collector_ref = collector.clone();
+    transport.set_notification_handler(Arc::new(move |method, params| {
+        collector_ref.record_notification(method, params);
+    }));
+    collector
+}
+
+pub(super) fn backfill_early_commands(
+    early_commands: &EarlyAcpCommandsCollector,
+    state: &Arc<Mutex<SessionState>>,
+    session_id: &str,
+) -> Option<AgentStreamEvent> {
+    let mut guard = state.lock().ok()?;
+    resolve_early_commands_event(
+        early_commands,
+        session_id,
+        guard.mapper.has_commands_update(),
+        |commands| guard.mapper.set_available_slash_commands(commands),
+    )
 }
 
 pub(super) fn open_grok_session(

@@ -1,4 +1,4 @@
-import { useMemo, type KeyboardEvent, type ReactElement } from "react";
+import { useMemo, useRef, type KeyboardEvent, type ReactElement } from "react";
 import { GitBranch, Paperclip } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,8 @@ import { useI18n } from "../../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../../shared/project/project-icon-color";
 import { AgentModelPicker } from "../composer/agent-model-picker";
 import { ComposerAttachments } from "../composer/composer-attachments";
+import { ComposerTriggerMenu } from "../composer/composer-trigger-menu";
+import { useComposerTriggerMenu } from "../composer/use-composer-trigger-menu";
 import type { LaunchAgentProfile } from "../session-create/standalone-session-commands";
 import {
   useSingleWindowDraft,
@@ -37,19 +39,6 @@ export interface SingleWindowDraftViewProps {
   onOpenSettings?: () => void;
 }
 
-function isImeKeyboardEvent(event: {
-  isComposing?: boolean;
-  keyCode?: number;
-  key?: string;
-}): boolean {
-  return (
-    event.isComposing === true ||
-    event.keyCode === 229 ||
-    event.key === "Process" ||
-    event.key === "Unidentified"
-  );
-}
-
 /**
  * 单窗口工作台本地 Draft 视图：纯前端内存态，未发送首条消息前不落库、不入列，
  * 顶栏仅展示项目徽标与 Worktree/当前分支切换（无右侧抽屉），底部挂载双栏
@@ -70,13 +59,34 @@ export function SingleWindowDraftView({
     onSubmitError,
   });
 
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const selectedProfile = useMemo(
+    () =>
+      draft.profiles.find(
+        (profile) => profile.id === draft.selectedProfileId,
+      ) ?? null,
+    [draft.profiles, draft.selectedProfileId],
+  );
+  const triggerMenu = useComposerTriggerMenu({
+    textareaRef,
+    value: draft.draftText,
+    onChangeValue: draft.setDraftText,
+    disabled: selectedProfile == null || draft.isSubmitting,
+    agentType: selectedProfile?.agentType ?? null,
+    projectId: project.id,
+    agentProfileId: selectedProfile?.id ?? null,
+  });
+
   const projectDotColor = useMemo(
     () => getProjectIconColor(project),
     [project],
   );
 
   function handleTextareaKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (isImeKeyboardEvent(event.nativeEvent)) {
+    if (triggerMenu.handleTextareaKeyDown(event)) {
+      return;
+    }
+    if (triggerMenu.isImeEvent(event.nativeEvent)) {
       return;
     }
     if (event.key === "Enter" && !event.shiftKey) {
@@ -222,6 +232,8 @@ export function SingleWindowDraftView({
             event.preventDefault();
           }}
         >
+          <ComposerTriggerMenu {...triggerMenu.menuProps} />
+
           <ComposerAttachments
             attachments={draft.attachments}
             onRemove={draft.handleRemoveAttachment}
@@ -229,11 +241,22 @@ export function SingleWindowDraftView({
           />
 
           <Textarea
+            ref={textareaRef}
             className="agents-composer__textarea"
             aria-label={t("agentsFeature.messageInput")}
             placeholder={t("agentsFeature.draftMessagePlaceholder")}
             value={draft.draftText}
-            onChange={(event) => draft.setDraftText(event.target.value)}
+            onChange={(event) =>
+              triggerMenu.handleTextareaChange(
+                event.target.value,
+                event.target.selectionStart,
+              )
+            }
+            onClick={triggerMenu.syncCursorFromTextarea}
+            onKeyUp={triggerMenu.syncCursorFromTextarea}
+            onSelect={triggerMenu.syncCursorFromTextarea}
+            onCompositionStart={triggerMenu.handleCompositionStart}
+            onCompositionEnd={triggerMenu.handleCompositionEnd}
             onKeyDown={handleTextareaKeyDown}
             disabled={draft.isSubmitting}
             rows={3}

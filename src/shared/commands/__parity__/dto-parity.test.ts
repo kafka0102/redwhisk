@@ -17,7 +17,6 @@ const rust = rustRaw as RustSig;
 // here = src/shared/commands/__parity__/；向上三级到 src/，再自动发现 *-commands.ts。
 const here = path.dirname(fileURLToPath(import.meta.url));
 const srcDir = path.resolve(here, "../../..");
-
 const EXPLICIT_NON_COMMAND_DTO_FILES: readonly string[] = [
   "shared/agents/agent-type.ts",
   "shared/issues/issue-delete-command.ts",

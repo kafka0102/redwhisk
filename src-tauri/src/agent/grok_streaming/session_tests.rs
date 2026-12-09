@@ -367,3 +367,107 @@ fn formats_unexpected_exit_error_with_stderr_tail() {
     );
     assert!(format_unexpected_exit_error("stdout EOF", "boom").contains("stderr:\nboom"));
 }
+
+#[test]
+fn grok_handle_captures_early_commands_and_syncs_broadcaster_cache() {
+    use crate::agent::acp_commands::AgentSlashCommandCache;
+    use crate::types::agent_profile::AgentType;
+    use crate::types::agent_slash_command::AgentSlashCommandSource;
+
+    let temp = tempfile::tempdir().expect("temp");
+    let (binary, _log) = write_fake_template(
+        temp.path(),
+        "grok-cmds.log",
+        r#"#!/usr/bin/env bash
+log="__LOG__"
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$log"
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  method=$(printf '%s' "$line" | sed -n 's/.*"method":"\([^"]*\)".*/\1/p')
+  case "$method" in
+    initialize)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1}}\n' "$id"
+      ;;
+    session/new)
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"grok-c-1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"mcp_search","description":"Search MCP","input":{"hint":"q"}}]}}}\n'
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"grok-c-1"}}\n' "$id"
+      ;;
+  esac
+done
+"#,
+    );
+    let cfg = grok_session_config(&binary, temp.path(), None);
+    let cache = AgentSlashCommandCache::new();
+    let cache_ref = cache.clone();
+    cfg.broadcaster
+        .set_available_commands_handler(move |agent_type, project_id, commands| {
+            cache_ref.update(agent_type, project_id, commands.to_vec());
+        });
+
+    let handle = GrokSessionHandle::start(cfg).expect("start grok");
+    let trait_handle: &dyn AgentSessionHandle = &handle;
+    let live = trait_handle.available_slash_commands();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].name, "mcp_search");
+    assert_eq!(live[0].input_hint.as_deref(), Some("q"));
+    assert_eq!(live[0].source, AgentSlashCommandSource::LiveSession);
+
+    let cached = cache
+        .get(AgentType::Grok, handle.config.project_id)
+        .expect("grok cache updated");
+    assert_eq!(cached[0].name, "mcp_search");
+    assert_eq!(cached[0].source, AgentSlashCommandSource::CachedSession);
+    handle.shutdown();
+}
+
+#[test]
+fn grok_backfill_early_commands_preserves_live_update_and_backfills_when_absent() {
+    use super::super::models::backfill_early_commands;
+    use crate::agent::acp_commands::EarlyAcpCommandsCollector;
+
+    let temp = tempfile::tempdir().expect("temp");
+    let cfg = grok_session_config(temp.path(), temp.path(), None);
+    let run_case = |sid: &str, live: Option<&[&str]>| -> (Option<AgentStreamEvent>, Vec<String>) {
+        let collector = EarlyAcpCommandsCollector::new();
+        let make_payload = |names: &[&str]| {
+            let items: Vec<Value> = names.iter().map(|n| json!({ "name": n })).collect();
+            json!({
+                "sessionId": sid,
+                "update": { "sessionUpdate": "available_commands_update", "availableCommands": items }
+            })
+        };
+        collector.record_notification("session/update", &make_payload(&["cmd-early"]));
+        let state = Arc::new(Mutex::new(SessionState {
+            session_id: Some(sid.to_string()),
+            available_models: Vec::new(),
+            mapper: GrokStreamMapper::new(),
+        }));
+        if let Some(names) = live {
+            handle_notification(&state, &cfg, "session/update", &make_payload(names));
+        }
+        let event = backfill_early_commands(&collector, &state, sid);
+        let stored = state
+            .lock()
+            .unwrap()
+            .mapper
+            .available_slash_commands()
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        (event, stored)
+    };
+
+    assert_eq!(
+        run_case("grok-r1", Some(&["cmd-live"])),
+        (None, vec!["cmd-live".into()])
+    );
+    assert_eq!(run_case("grok-r2", Some(&[])), (None, Vec::new()));
+
+    let (event, stored) = run_case("grok-r3", None);
+    assert!(matches!(
+        event,
+        Some(AgentStreamEvent::AvailableCommandsUpdated { ref commands })
+            if commands.len() == 1 && commands[0].name == "cmd-early"
+    ));
+    assert_eq!(stored, vec!["cmd-early".to_string()]);
+}

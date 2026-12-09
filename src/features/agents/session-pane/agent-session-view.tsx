@@ -250,6 +250,7 @@ function AgentSessionViewInner({
           agentProfileId={agentProfileId}
           agentProfileName={agentProfileName}
           agentType={agentType}
+          workspacePath={workspacePath}
           canSteerRunningTurn={canSteerRunningTurnForAgent(agentType)}
           turnStatus={turnStatusForComposer(
             effectiveTurnStatus,

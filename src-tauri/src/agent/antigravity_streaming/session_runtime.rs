@@ -150,7 +150,8 @@ pub(super) fn steer_active_turn_runtime(
     config: &AntigravitySessionConfig,
     transport: &AntigravityStreamingTransport,
     watcher: &Arc<SubagentWatcher>,
-    text: String,
+    display_text: String,
+    wire_text: String,
     attachments: Vec<AgentMessageAttachment>,
     images_supported: bool,
 ) -> Result<(), AgentSessionError> {
@@ -163,7 +164,7 @@ pub(super) fn steer_active_turn_runtime(
         }
     }
 
-    let prompt = build_prompt_blocks(&text, &attachments, images_supported)
+    let prompt = build_prompt_blocks(&wire_text, &attachments, images_supported)
         .map_err(|error| AgentSessionError::SteerRejected(error.to_string()))?;
 
     let (local_turn_id, next_gen, pending) = {
@@ -195,7 +196,7 @@ pub(super) fn steer_active_turn_runtime(
         timeline_event(
             Some(local_turn_id.clone()),
             AgentTimelineItem::UserMessage {
-                text,
+                text: display_text,
                 message_id: Some(format!("user-{local_turn_id}-steer-{next_gen}")),
             },
         ),
@@ -391,7 +392,7 @@ fn handle_server_request(
         .map_err(|_| AntigravityStreamingError::Closed("permission decision channel closed".into()))
 }
 
-fn handle_notification(
+pub(super) fn handle_notification(
     state: &Arc<Mutex<SessionState>>,
     config: &AntigravitySessionConfig,
     method: &str,

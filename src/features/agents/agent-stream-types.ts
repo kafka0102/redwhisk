@@ -58,7 +58,22 @@ export type AgentStreamEvent =
     }
   | { type: "model_changed"; modelId: string }
   | { type: "effort_changed"; effort: string | null }
-  | { type: "session_title_updated"; title: string };
+  | { type: "session_title_updated"; title: string }
+  | { type: "available_commands_updated"; commands: AgentSlashCommand[] };
+
+export type AgentSlashCommandSource =
+  | "built_in"
+  | "project_custom"
+  | "user_custom"
+  | "live_session"
+  | "cached_session";
+
+export interface AgentSlashCommand {
+  name: string;
+  description: string | null;
+  inputHint: string | null;
+  source: AgentSlashCommandSource;
+}
 
 // ---------------------------------------------------------------------------
 // 广播载荷 envelope

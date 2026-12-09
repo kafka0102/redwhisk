@@ -14,6 +14,7 @@
 
 pub mod client;
 mod collab_item;
+pub mod command_rpc;
 pub mod notification;
 pub mod session;
 mod subagent_activity;
@@ -24,3 +25,7 @@ pub mod transport;
 pub use client::CodexAppServerClient;
 pub use session::{CodexSessionConfig, CodexSessionHandle};
 pub use transport::{CodexAppServerError, CodexTransport};
+
+#[cfg(test)]
+#[path = "session_slash_commands_tests.rs"]
+mod session_slash_commands_tests;

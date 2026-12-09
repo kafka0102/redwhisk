@@ -11,8 +11,16 @@
 //! - `set_mode` 接收字符串 mode_id，由实现内部解析为各自的 mode 预设，
 //!   避免命令层耦合具体 agent 的 mode 枚举。
 
+pub use crate::agent::skill_prompt::ResolvedSkillMention;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{AgentMode, AgentModel, AgentTimelineItem};
+use crate::types::agent_slash_command::AgentSlashCommand;
+
+/// Extra dispatch context resolved at send/steer time (explicit `$skill` mentions, etc.).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentMessageDispatchContext {
+    pub resolved_skills: Vec<ResolvedSkillMention>,
+}
 
 /// 结构化 agent session 调用过程中的归一化错误。
 ///
@@ -76,6 +84,17 @@ pub trait AgentSessionHandle: Send + Sync {
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), AgentSessionError>;
 
+    /// 发送用户消息并携带解析后的 `$skill` 上下文。默认委托 `send_message`。
+    fn send_message_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
+    ) -> Result<(), AgentSessionError> {
+        let _ = context;
+        self.send_message(text, attachments)
+    }
+
     /// 把用户消息插入正在运行的 Turn。
     ///
     /// 默认不支持：返回 `NoSteerableTurn`，调用方改为新开一轮。
@@ -88,6 +107,17 @@ pub trait AgentSessionHandle: Send + Sync {
     ) -> Result<(), AgentSessionError> {
         let _ = (text, attachments);
         Err(AgentSessionError::NoSteerableTurn)
+    }
+
+    /// 插入运行中 Turn 并携带解析后的 `$skill` 上下文。默认委托 `steer_turn`。
+    fn steer_turn_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
+    ) -> Result<(), AgentSessionError> {
+        let _ = context;
+        self.steer_turn(text, attachments)
     }
 
     /// 中断当前用户 Turn。
@@ -134,5 +164,10 @@ pub trait AgentSessionHandle: Send + Sync {
     /// 完成流程据此识别运行中漂移到新 worktree 的情况。
     fn last_known_cwd(&self) -> Option<String> {
         None
+    }
+
+    /// 当前会话最新可用斜杠命令（ACP `available_commands_update` / Claude `system/init` / Codex 静态）。
+    fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
+        Vec::new()
     }
 }

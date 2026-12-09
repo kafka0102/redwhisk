@@ -20,25 +20,34 @@ use crate::agent::acp_permission::{
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::deepseek_streaming::argv::{build_deepseek_acp_args, DEEPSEEK_FALLBACK_BINARY};
 use crate::agent::deepseek_streaming::event_mapper::DeepSeekStreamMapper;
+use crate::agent::deepseek_streaming::handshake::{
+    attach_early_commands_collector, backfill_early_commands, initialize_params, open_session,
+    resume_failure_fact,
+};
 use crate::agent::deepseek_streaming::prompt::{build_prompt_blocks, declares_image_input};
 use crate::agent::deepseek_streaming::transport::{
     DeepSeekStreamingError, DeepSeekStreamingTransport,
 };
 use crate::agent::provider_spawn::program_from_command_snapshot;
-use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
+use crate::agent::session_handle::{
+    AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
+};
+use crate::agent::skill_prompt::append_skill_instructions;
+use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{
     AgentMode, AgentModel, AgentStreamEvent, AgentTimelineItem,
 };
+use crate::types::agent_slash_command::AgentSlashCommand;
 
-struct PendingPermission {
+pub(super) struct PendingPermission {
     sender: mpsc::Sender<Value>,
     options: Vec<AcpPermissionOption>,
 }
 
 const INITIALIZE_METHOD: &str = "initialize";
-const SESSION_NEW_METHOD: &str = "session/new";
-const SESSION_RESUME_METHOD: &str = "session/resume";
+pub(super) const SESSION_NEW_METHOD: &str = "session/new";
+pub(super) const SESSION_RESUME_METHOD: &str = "session/resume";
 const SESSION_PROMPT_METHOD: &str = "session/prompt";
 const SESSION_CANCEL_METHOD: &str = "session/cancel";
 
@@ -61,10 +70,10 @@ pub struct DeepSeekSessionConfig {
     pub event_log: Arc<Mutex<Vec<AgentStreamEvent>>>,
 }
 
-struct SessionState {
-    session_id: Option<String>,
-    mapper: DeepSeekStreamMapper,
-    pending_permissions: HashMap<String, PendingPermission>,
+pub(super) struct SessionState {
+    pub(super) session_id: Option<String>,
+    pub(super) mapper: DeepSeekStreamMapper,
+    pub(super) pending_permissions: HashMap<String, PendingPermission>,
 }
 
 /// 长驻 `dsh --profile acp` 会话。
@@ -87,6 +96,10 @@ impl DeepSeekSessionHandle {
         let cwd = canonical_cwd(&config.cwd);
         let transport =
             DeepSeekStreamingTransport::spawn(program, &build_deepseek_acp_args(), Some(&cwd))?;
+        config
+            .broadcaster
+            .register_session_agent_type(config.session_id, AgentType::DeepSeek);
+        let early_commands = attach_early_commands_collector(&transport);
         let initialize = transport.request(INITIALIZE_METHOD, initialize_params())?;
         let images_supported = declares_image_input(&initialize);
         let session_id = match open_session(&transport, &cwd, config.resume_session_id.as_deref()) {
@@ -121,12 +134,16 @@ impl DeepSeekSessionHandle {
         transport.set_server_request_handler(Arc::new(move |rpc_id, method, params| {
             handle_server_request(&request_state, &request_config, rpc_id, method, params)
         }));
+        let early_slash_commands = backfill_early_commands(&early_commands, &state, &session_id);
         emit(
             &config,
             AgentStreamEvent::ThreadStarted {
                 thread_id: session_id,
             },
         );
+        if let Some(event) = early_slash_commands {
+            emit(&config, event);
+        }
         Ok(Self {
             transport: Mutex::new(Some(transport)),
             state,
@@ -137,16 +154,17 @@ impl DeepSeekSessionHandle {
 
     /// 发送一条文字 prompt。
     pub fn send_message(&self, text: String) -> Result<(), DeepSeekStreamingError> {
-        self.send_prompt(text, Vec::new())
+        self.send_prompt_with_wire(text.clone(), text, Vec::new())
     }
 
-    fn send_prompt(
+    fn send_prompt_with_wire(
         &self,
-        text: String,
+        display_text: String,
+        wire_text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), DeepSeekStreamingError> {
         let transport = self.current_transport()?;
-        let prompt = build_prompt_blocks(&text, &attachments, self.images_supported)?;
+        let prompt = build_prompt_blocks(&wire_text, &attachments, self.images_supported)?;
         let local_turn_id = format!("deepseek-turn-{}", now_ms());
         let (session_id, started) = {
             let mut state = self
@@ -169,7 +187,7 @@ impl DeepSeekSessionHandle {
             timeline_event(
                 Some(local_turn_id.clone()),
                 AgentTimelineItem::UserMessage {
-                    text: text.clone(),
+                    text: display_text,
                     message_id: Some(format!("user-{local_turn_id}")),
                 },
             ),
@@ -241,7 +259,18 @@ impl AgentSessionHandle for DeepSeekSessionHandle {
         text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), AgentSessionError> {
-        self.send_prompt(text, attachments)
+        self.send_prompt_with_wire(text.clone(), text, attachments)
+            .map_err(AgentSessionError::from)
+    }
+
+    fn send_message_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
+    ) -> Result<(), AgentSessionError> {
+        let wire_text = append_skill_instructions(&text, &context.resolved_skills);
+        self.send_prompt_with_wire(text, wire_text, attachments)
             .map_err(AgentSessionError::from)
     }
 
@@ -343,6 +372,13 @@ impl AgentSessionHandle for DeepSeekSessionHandle {
     fn thread_id(&self) -> Option<String> {
         DeepSeekSessionHandle::thread_id(self)
     }
+
+    fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
+        self.state
+            .lock()
+            .map(|state| state.mapper.available_slash_commands())
+            .unwrap_or_default()
+    }
 }
 
 impl From<DeepSeekStreamingError> for AgentSessionError {
@@ -360,55 +396,9 @@ impl From<DeepSeekStreamingError> for AgentSessionError {
     }
 }
 
-fn start_session(
-    transport: &DeepSeekStreamingTransport,
-    cwd: &str,
-) -> Result<String, DeepSeekStreamingError> {
-    let result = transport.request(SESSION_NEW_METHOD, json!({ "cwd": cwd, "mcpServers": [] }))?;
-    result
-        .get("sessionId")
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .ok_or_else(|| DeepSeekStreamingError::Protocol("session/new 响应缺少 sessionId".into()))
-}
-
-fn open_session(
-    transport: &DeepSeekStreamingTransport,
-    cwd: &str,
-    resume_session_id: Option<&str>,
-) -> Result<String, DeepSeekStreamingError> {
-    if let Some(session_id) = resume_session_id_from(resume_session_id) {
-        // 拒绝时不回退 `session/new`，避免开出一条丢掉历史的空会话。
-        transport.request(
-            SESSION_RESUME_METHOD,
-            json!({ "sessionId": session_id, "cwd": cwd, "mcpServers": [] }),
-        )?;
-        return Ok(session_id.to_string());
-    }
-    start_session(transport, cwd)
-}
-
 /// 空白标识不算续接。factory 的回填判断与这里共用，避免两处规则分叉。
 pub(crate) fn resume_session_id_from(raw: Option<&str>) -> Option<&str> {
     raw.map(str::trim).filter(|value| !value.is_empty())
-}
-
-fn resume_failure_fact(error: &DeepSeekStreamingError) -> String {
-    match error {
-        DeepSeekStreamingError::ServerError { message } if !message.trim().is_empty() => {
-            message.clone()
-        }
-        _ => "session resume rejected".to_string(),
-    }
-}
-
-fn initialize_params() -> Value {
-    json!({
-        "protocolVersion": 1,
-        "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false } },
-        "clientInfo": { "name": "redwhisk", "version": env!("CARGO_PKG_VERSION") },
-    })
 }
 
 fn handle_server_request(
@@ -448,7 +438,7 @@ fn handle_server_request(
         .map_err(|_| DeepSeekStreamingError::Closed("permission decision channel closed".into()))
 }
 
-fn handle_notification(
+pub(super) fn handle_notification(
     state: &Arc<Mutex<SessionState>>,
     config: &DeepSeekSessionConfig,
     method: &str,

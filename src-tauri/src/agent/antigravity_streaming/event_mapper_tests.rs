@@ -283,10 +283,6 @@ fn ignores_unknown_updates_and_handles_cancel_error_exit_and_stale_turns() {
     for (method, params) in [
         (
             METHOD_SESSION_UPDATE,
-            json!({ "update": { "sessionUpdate": "available_commands_update", "commands": [] } }),
-        ),
-        (
-            METHOD_SESSION_UPDATE,
             json!({ "update": { "sessionUpdate": "session_info_update", "title": "   " } }),
         ),
         (

@@ -19,9 +19,9 @@ use crate::agent::antigravity_streaming::event_mapper::AntigravityStreamMapper;
 use crate::agent::antigravity_streaming::pending_question::cancel_question_before_image_prompt;
 use crate::agent::antigravity_streaming::prompt::{build_prompt_blocks, declares_image_input};
 use crate::agent::antigravity_streaming::session_control::{
-    initialize_params, open_session, resume_failure_fact, send_mode_switch, sync_startup_config,
-    trimmed_non_empty, AUTO_MODE, CONFIG_ID_MODEL, CONFIG_ID_THOUGHT_LEVEL, FULL_ACCESS_MODE,
-    INITIALIZE_METHOD, SESSION_SET_CONFIG_OPTION_METHOD,
+    attach_early_commands_collector, backfill_early_commands, initialize_params, open_session,
+    resume_failure_fact, sync_startup_config, update_session_effort, update_session_mode,
+    update_session_model, INITIALIZE_METHOD,
 };
 use crate::agent::antigravity_streaming::session_runtime::{
     attach_transport_handlers, cancel_active_turn_runtime, canonical_cwd,
@@ -33,11 +33,16 @@ use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
 use crate::agent::provider_spawn::program_from_command_snapshot;
-use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
+use crate::agent::session_handle::{
+    AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
+};
+use crate::agent::skill_prompt::append_skill_instructions;
+use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{
     AgentMode, AgentModel, AgentStreamEvent, AgentTimelineItem,
 };
+use crate::types::agent_slash_command::AgentSlashCommand;
 
 pub(crate) use crate::agent::antigravity_streaming::session_control::resume_session_id_from;
 
@@ -89,6 +94,10 @@ impl AntigravitySessionHandle {
         let args = build_antigravity_acp_args(config.dangerous, config.mode_id.as_deref());
         let cwd = canonical_cwd(&config.cwd);
         let transport = AntigravityStreamingTransport::spawn(program, &args, Some(&cwd))?;
+        config
+            .broadcaster
+            .register_session_agent_type(config.session_id, AgentType::Antigravity);
+        let early_commands = attach_early_commands_collector(&transport);
 
         let initialize = match transport.request(INITIALIZE_METHOD, initialize_params()) {
             Ok(value) => value,
@@ -149,6 +158,7 @@ impl AntigravitySessionHandle {
             initial_has_running,
         ));
         attach_transport_handlers(&transport, &state, &config, &watcher);
+        let early_slash_commands = backfill_early_commands(&early_commands, &state, &session_id);
 
         emit(
             &config,
@@ -157,6 +167,9 @@ impl AntigravitySessionHandle {
             },
         );
         for event in startup.events {
+            emit(&config, event);
+        }
+        if let Some(event) = early_slash_commands {
             emit(&config, event);
         }
 
@@ -171,16 +184,17 @@ impl AntigravitySessionHandle {
 
     /// 发送纯文本消息（测试及便捷入口）。
     pub fn send_message(&self, text: String) -> Result<(), AntigravityStreamingError> {
-        self.send_prompt(text, Vec::new())
+        self.send_prompt_with_wire(text.clone(), text, Vec::new())
     }
 
-    fn send_prompt(
+    fn send_prompt_with_wire(
         &self,
-        text: String,
+        display_text: String,
+        wire_text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), AntigravityStreamingError> {
         let transport = self.current_transport()?;
-        let prompt = build_prompt_blocks(&text, &attachments, self.images_supported)?;
+        let prompt = build_prompt_blocks(&wire_text, &attachments, self.images_supported)?;
         let seq = TURN_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let local_turn_id = format!("antigravity-turn-{}-{seq}", now_ms());
         let (pending, started, prompt_gen) = {
@@ -211,7 +225,7 @@ impl AntigravitySessionHandle {
             timeline_event(
                 Some(local_turn_id.clone()),
                 AgentTimelineItem::UserMessage {
-                    text,
+                    text: display_text,
                     message_id: Some(format!("user-{local_turn_id}")),
                 },
             ),
@@ -310,7 +324,18 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), AgentSessionError> {
-        self.send_prompt(text, attachments)
+        self.send_prompt_with_wire(text.clone(), text, attachments)
+            .map_err(AgentSessionError::from)
+    }
+
+    fn send_message_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
+    ) -> Result<(), AgentSessionError> {
+        let wire_text = append_skill_instructions(&text, &context.resolved_skills);
+        self.send_prompt_with_wire(text, wire_text, attachments)
             .map_err(AgentSessionError::from)
     }
 
@@ -318,6 +343,15 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         &self,
         text: String,
         attachments: Vec<AgentMessageAttachment>,
+    ) -> Result<(), AgentSessionError> {
+        self.steer_turn_with_context(text, attachments, AgentMessageDispatchContext::default())
+    }
+
+    fn steer_turn_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
     ) -> Result<(), AgentSessionError> {
         let active = self
             .state
@@ -331,12 +365,14 @@ impl AgentSessionHandle for AntigravitySessionHandle {
         let transport = self
             .current_transport()
             .map_err(|error| AgentSessionError::SteerRejected(error.to_string()))?;
+        let wire_text = append_skill_instructions(&text, &context.resolved_skills);
         steer_active_turn_runtime(
             &self.state,
             &self.config,
             &transport,
             &self.watcher,
             text,
+            wire_text,
             attachments,
             self.images_supported,
         )
@@ -356,62 +392,18 @@ impl AgentSessionHandle for AntigravitySessionHandle {
     }
 
     fn set_model(&self, model_id: String) -> Result<(), AgentSessionError> {
-        let model_id = trimmed_non_empty(Some(&model_id))
-            .ok_or_else(|| AgentSessionError::Protocol("model id cannot be empty".into()))?;
         let transport = self.current_transport().map_err(AgentSessionError::from)?;
         let session_id = self.active_session_id()?;
-        let response = transport
-            .request(
-                SESSION_SET_CONFIG_OPTION_METHOD,
-                json!({
-                    "sessionId": session_id,
-                    "configId": CONFIG_ID_MODEL,
-                    "value": model_id,
-                }),
-            )
-            .map_err(AgentSessionError::from)?;
-        {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
-            state.catalog.apply_update(&response);
-            state.catalog.set_current_model(model_id.clone());
-        }
+        let model_id = update_session_model(&transport, &self.state, &session_id, &model_id)?;
         emit(&self.config, AgentStreamEvent::ModelChanged { model_id });
         Ok(())
     }
 
     fn set_effort(&self, effort: Option<String>) -> Result<(), AgentSessionError> {
-        let normalized = trimmed_non_empty(effort.as_deref());
         let transport = self.current_transport().map_err(AgentSessionError::from)?;
         let session_id = self.active_session_id()?;
-        let response = if let Some(value) = normalized.as_deref() {
-            Some(
-                transport
-                    .request(
-                        SESSION_SET_CONFIG_OPTION_METHOD,
-                        json!({
-                            "sessionId": session_id,
-                            "configId": CONFIG_ID_THOUGHT_LEVEL,
-                            "value": value,
-                        }),
-                    )
-                    .map_err(AgentSessionError::from)?,
-            )
-        } else {
-            None
-        };
-        {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
-            if let Some(ref value) = response {
-                state.catalog.apply_update(value);
-            }
-            state.catalog.set_current_effort(normalized.clone());
-        }
+        let normalized =
+            update_session_effort(&transport, &self.state, &session_id, effort.as_deref())?;
         emit(
             &self.config,
             AgentStreamEvent::EffortChanged { effort: normalized },
@@ -420,42 +412,14 @@ impl AgentSessionHandle for AntigravitySessionHandle {
     }
 
     fn set_mode(&self, mode_id: &str) -> Result<(), AgentSessionError> {
-        let normalized = mode_id.trim();
         let transport = self.current_transport().map_err(AgentSessionError::from)?;
-        let (session_id, acp_supports_auto) = {
-            let state = self
-                .state
-                .lock()
-                .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
-            let session_id = state.session_id.clone().ok_or_else(|| {
-                AgentSessionError::Protocol("antigravity session missing sessionId".into())
-            })?;
-            let acp_supports_auto = state.catalog.modes.is_empty()
-                || state
-                    .catalog
-                    .modes
-                    .iter()
-                    .any(|mode| mode.mode_id == AUTO_MODE);
-            (session_id, acp_supports_auto)
-        };
-        let response = send_mode_switch(&transport, &session_id, normalized, acp_supports_auto)?;
-        let available_modes = {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
-            if let Some(ref value) = response {
-                state.catalog.apply_update(value);
-            }
-            state.current_mode_id = Some(normalized.to_string());
-            state.full_access_override = normalized == FULL_ACCESS_MODE;
-            state.catalog.set_current_mode(normalized.to_string());
-            state.catalog.effective_modes()
-        };
+        let session_id = self.active_session_id()?;
+        let (current_mode_id, available_modes) =
+            update_session_mode(&transport, &self.state, &session_id, mode_id)?;
         emit(
             &self.config,
             AgentStreamEvent::ModeChanged {
-                current_mode_id: normalized.to_string(),
+                current_mode_id,
                 available_modes,
             },
         );
@@ -488,6 +452,13 @@ impl AgentSessionHandle for AntigravitySessionHandle {
 
     fn thread_id(&self) -> Option<String> {
         AntigravitySessionHandle::thread_id(self)
+    }
+
+    fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
+        self.state
+            .lock()
+            .map(|state| state.mapper.available_slash_commands())
+            .unwrap_or_default()
     }
 }
 

@@ -391,6 +391,10 @@ function setupDefaultSettingsMocks() {
         scope: "global",
         projectId: null,
         sourceRoot: "/home/me/.agents/skills",
+        description: null,
+        userInvocable: true,
+        disableModelInvocation: false,
+        overridesGlobal: false,
       },
       ...(projectId === null
         ? []
@@ -402,6 +406,10 @@ function setupDefaultSettingsMocks() {
               scope: "project" as const,
               projectId: projectId ?? null,
               sourceRoot: "/repo/.agents/skills",
+              description: null,
+              userInvocable: true,
+              disableModelInvocation: false,
+              overridesGlobal: false,
             },
           ]),
     ]),

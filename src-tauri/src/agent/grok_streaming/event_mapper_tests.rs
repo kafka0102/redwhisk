@@ -14,14 +14,17 @@ fn prompt_meta(prompt_id: &str) -> Value {
 fn maps_prompt_stream_to_event_sequence() {
     let mut mapper = GrokStreamMapper::new();
 
-    // 建会话后的重复通知与 MCP/setup 进度：无对应位，不产生事件。
+    // 建会话后的重复通知与 MCP/setup 进度：available_commands_update 发出 AvailableCommandsUpdated，其余不产生事件。
     for _ in 0..3 {
-        assert!(mapper
-            .on_notification(
+        assert_eq!(
+            mapper.on_notification(
                 "session/update",
                 &json!({"sessionId":"s-1","update":{"sessionUpdate":"available_commands_update","commands":[]}}),
-            )
-            .is_empty());
+            ),
+            vec![AgentStreamEvent::AvailableCommandsUpdated {
+                commands: Vec::new()
+            }]
+        );
     }
     assert!(mapper
         .on_notification(
@@ -431,10 +434,6 @@ fn prompt_complete_and_unmapped_notifications_never_finalize_or_start_turn() {
             json!({"promptId": "p-1", "stopReason": "end_turn", "agentResult": {}}),
         ),
         (
-            "session/update",
-            json!({"update":{"sessionUpdate":"available_commands_update","commands":[]}}),
-        ),
-        (
             "_x.ai/mcp/init_progress",
             json!({"total": 3, "connected": 1}),
         ),
@@ -479,13 +478,16 @@ fn prompt_complete_and_unmapped_notifications_never_finalize_or_start_turn() {
     );
     assert!(mapper.is_turn_active(), "无承接位事件不得收尾 turn");
 
-    // 重复推送可用命令表仍然幂等。
+    // 重复推送可用命令表发出 AvailableCommandsUpdated 且幂等覆盖。
     for _ in 0..3 {
-        assert!(mapper
-            .on_notification(
+        assert_eq!(
+            mapper.on_notification(
                 "session/update",
                 &json!({"update":{"sessionUpdate":"available_commands_update","commands":[]}}),
-            )
-            .is_empty());
+            ),
+            vec![AgentStreamEvent::AvailableCommandsUpdated {
+                commands: Vec::new()
+            }]
+        );
     }
 }

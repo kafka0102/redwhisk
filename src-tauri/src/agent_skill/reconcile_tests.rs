@@ -304,6 +304,10 @@ fn scanned(name: &str, agent_type: AgentType, path: &str) -> AgentSkillRecord {
         scope: AgentSkillScope::Global,
         project_id: None,
         source_root: "/root".to_string(),
+        description: None,
+        user_invocable: true,
+        disable_model_invocation: false,
+        overrides_global: false,
     }
 }
 
@@ -320,6 +324,10 @@ fn scanned_project(
         scope: AgentSkillScope::Project,
         project_id: Some(project_id),
         source_root: "/project-root".to_string(),
+        description: None,
+        user_invocable: true,
+        disable_model_invocation: false,
+        overrides_global: false,
     }
 }
 

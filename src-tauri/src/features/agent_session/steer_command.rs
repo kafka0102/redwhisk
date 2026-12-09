@@ -16,11 +16,12 @@ pub async fn steer_agent_turn(
     input: SendAgentMessageInput,
 ) -> Result<(), CommandError> {
     let agent_sessions = state.agent_sessions.clone();
+    let agent_skills = state.agent_skills.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
         let project_id = input.project_id;
-        let has_issue = service.steer_agent_turn(input, &agent_sessions)?;
+        let has_issue = service.steer_agent_turn(input, &agent_sessions, &agent_skills)?;
         if has_issue {
             emit_project_list_changed(&app, project_id, "issue_activity");
         }

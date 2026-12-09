@@ -137,6 +137,12 @@ pub fn run() {
             state
                 .agent_event_broadcaster
                 .set_app_handle(app.handle().clone());
+            let slash_commands = state.agent_slash_commands.clone();
+            state
+                .agent_event_broadcaster
+                .set_available_commands_handler(move |agent_type, project_id, commands| {
+                    slash_commands.update(agent_type, project_id, commands.to_vec());
+                });
             // 暂时不启用 Issue 交付摘要自动评论：保留 handle_turn_completed 逻辑，恢复时在此重新接线。
             trigger_global_skill_refresh(app.handle().clone(), state.agent_skills.clone());
             // 交互式 PATH 解析（login+interactive shell）在 .zshrc 带 nvm 等配置时要数秒，
@@ -303,6 +309,7 @@ pub fn run() {
             features::agent_session::commands::list_agent_models,
             features::agent_session::commands::list_agent_profile_models,
             features::agent_session::commands::list_agent_modes,
+            features::agent_session::slash_command_commands::list_agent_slash_commands,
             features::agent_session::commands::save_agent_attachment,
             features::agent_session::commands::read_agent_timeline,
             features::agent_session::commands::read_timeline_item_at_offset,

@@ -27,14 +27,18 @@ use super::event_mapper::{
 use super::message::{
     parse_message, AnthropicStreamEvent, ClaudeStreamMessage, ContentBlock, ContentDelta,
 };
+use super::slash_commands::{apply_system_init, resolve_config_home};
 use super::transport::{ClaudeStreamingError, ClaudeTransport};
-use super::user_input::{build_stream_json_user_event, has_image_attachment};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
-use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
+use crate::agent::session_handle::{
+    AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
+};
+use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
 use crate::types::agent_session_stream::{
     AgentMode, AgentModel, AgentStreamEvent, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
 };
+use crate::types::agent_slash_command::AgentSlashCommand;
 
 /// assistant 文本增量节流间隔，避免逐 token 广播。
 const DELTA_FLUSH_INTERVAL: Duration = Duration::from_millis(80);
@@ -49,12 +53,6 @@ const STREAM_JSON_ARGS: &[&str] = &[
     "--permission-mode",
     "bypassPermissions",
 ];
-
-fn resolve_config_home(config_home: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
-    config_home
-        .map(|path| path.to_path_buf())
-        .or_else(|| std::env::var_os("HOME").map(std::path::PathBuf::from))
-}
 
 /// session 启动配置。
 #[derive(Clone)]
@@ -74,12 +72,12 @@ pub struct ClaudeSessionConfig {
 }
 
 /// 会话级共享状态（Arc + Mutex，供 message handler 线程访问）。
-struct SessionState {
+pub(super) struct SessionState {
     /// Claude session_id（从 system/init 或 result 读）。
-    session_id: Option<String>,
+    pub(super) session_id: Option<String>,
     /// 当前 turn 的进程标识（单轮模型下用进程启动时间戳模拟）。
     current_turn_id: Option<String>,
-    current_model: Option<String>,
+    pub(super) current_model: Option<String>,
     /// 异步子代理 task_id → 主进程 Agent tool_use_id 映射。
     ///
     /// `system/task_started` 建立，`system/task_notification` 据此把子代理完成/中断
@@ -133,15 +131,18 @@ struct SessionState {
     /// 当前 turn 是否已发过 result（防止 EOF 时重复发 TurnFailed）。
     turn_finalized: bool,
     /// 最近已知 cwd（best-effort，来自 system/init）。
-    last_known_cwd: Option<String>,
+    pub(super) last_known_cwd: Option<String>,
+    pub(super) available_slash_commands: Vec<AgentSlashCommand>,
 }
 
 /// Claude session 句柄。
 pub struct ClaudeSessionHandle {
     /// 当前 turn 的传输层；None = 无 turn 运行。
-    transport: Mutex<Option<ClaudeTransport>>,
-    state: Arc<Mutex<SessionState>>,
-    config: ClaudeSessionConfig,
+    pub(super) transport: Mutex<Option<ClaudeTransport>>,
+    pub(super) state: Arc<Mutex<SessionState>>,
+    pub(super) config: ClaudeSessionConfig,
+    #[cfg(test)]
+    pub(super) emitted_events: Arc<Mutex<Vec<AgentStreamEvent>>>,
 }
 
 impl ClaudeSessionHandle {
@@ -171,7 +172,11 @@ impl ClaudeSessionHandle {
             pending_tool_call_ids: HashSet::new(),
             turn_finalized: true,
             last_known_cwd: None,
+            available_slash_commands: Vec::new(),
         }));
+        config
+            .broadcaster
+            .register_session_agent_type(config.session_id, AgentType::Claude);
 
         // 广播 thread_started，对齐前端契约。
         if let Some(session_id) = config.resume_session_id.clone() {
@@ -188,54 +193,28 @@ impl ClaudeSessionHandle {
             transport: Mutex::new(None),
             state,
             config,
+            #[cfg(test)]
+            emitted_events: Arc::new(Mutex::new(Vec::new())),
         })
     }
 
     /// 发送用户消息：启动一个 claude `-p` 进程，等待结果流。
-    ///
-    /// 含图片附件时改走 `--input-format stream-json`，把图片 base64 写入 stdin。
     pub fn send_message(
         &self,
         text: String,
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), ClaudeStreamingError> {
-        let (session_id, model) = {
-            let state = self
-                .state
-                .lock()
-                .map_err(|_| ClaudeStreamingError::Protocol("session 锁中毒".into()))?;
-            (state.session_id.clone(), state.current_model.clone())
-        };
+        super::skill_dispatch::send_message_with_context(self, text, attachments, &[])
+    }
 
-        let use_stream_json_input = has_image_attachment(&attachments);
-        let stdin_event = if use_stream_json_input {
-            Some(
-                build_stream_json_user_event(&text, &attachments)
-                    .map_err(|message| ClaudeStreamingError::Protocol(message))?,
-            )
-        } else {
-            None
-        };
-
-        // 构造 claude 命令参数。
-        let args = build_claude_args(
-            &text,
-            session_id.as_deref(),
-            model.as_deref(),
-            use_stream_json_input,
-        );
-        let transport = ClaudeTransport::spawn(&self.config.binary, &args, Some(&self.config.cwd))?;
-        if let Some(event) = stdin_event {
-            transport.write_line(&event)?;
-            transport.close_stdin();
-        }
-
-        // 重置当前 turn 状态。
+    pub(super) fn reset_turn_for_new_message(
+        &self,
+    ) -> Result<Option<String>, ClaudeStreamingError> {
         {
             let mut state = self
                 .state
                 .lock()
-                .map_err(|_| ClaudeStreamingError::Protocol("session 锁中毒".into()))?;
+                .map_err(|_| ClaudeStreamingError::Protocol("session lock poisoned".into()))?;
             state.text_buffer.clear();
             state.text_last_flush_at.clear();
             state.text_flushed_len.clear();
@@ -258,58 +237,7 @@ impl ClaudeSessionHandle {
                     .unwrap_or(0)
             ));
         }
-
-        let turn_id = self.current_turn_id();
-        self.config.broadcaster.emit_stream_event(
-            self.config.project_id,
-            self.config.session_id,
-            timeline_event(&turn_id, user_message_timeline_item(&turn_id, text)),
-        );
-        self.config.broadcaster.emit_stream_event(
-            self.config.project_id,
-            self.config.session_id,
-            AgentStreamEvent::TurnStarted {
-                turn_id: turn_id.clone(),
-            },
-        );
-
-        // 注册 message handler。
-        let state = Arc::clone(&self.state);
-        let config = self.config.clone();
-        let turn_id_for_handler = turn_id.clone();
-        transport.set_message_handler(Arc::new(move |value| {
-            handle_message(&state, &config, &turn_id_for_handler, value);
-        }));
-
-        // 订阅 EOF：进程退出时若未发 result，补发 TurnFailed。
-        let state_for_eof = Arc::clone(&self.state);
-        let config_for_eof = self.config.clone();
-        let turn_id_for_eof = turn_id.clone();
-        let transport_for_eof = transport.clone();
-        let rx = transport.subscribe_eof();
-        std::thread::spawn(move || {
-            if let Ok(reason) = rx.recv() {
-                let finalized = handle_process_exit(&state_for_eof, &reason);
-                if should_emit_turn_failed_on_process_exit(finalized, &reason) {
-                    let stderr = transport_for_eof.stderr_tail();
-                    config_for_eof.broadcaster.emit_stream_event(
-                        config_for_eof.project_id,
-                        config_for_eof.session_id,
-                        AgentStreamEvent::TurnFailed {
-                            turn_id: turn_id_for_eof,
-                            error: format_unexpected_exit_error(&reason, &stderr),
-                            code: None,
-                        },
-                    );
-                }
-            }
-        });
-
-        // 存入当前 transport（替换旧的，旧的自然 drop）。
-        if let Ok(mut guard) = self.transport.lock() {
-            *guard = Some(transport);
-        }
-        Ok(())
+        Ok(self.current_turn_id())
     }
 
     /// 中断当前 turn：kill 当前 claude 进程。
@@ -400,6 +328,28 @@ impl ClaudeSessionHandle {
             .and_then(|state| state.last_known_cwd.clone())
     }
 
+    pub fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
+        self.state
+            .lock()
+            .ok()
+            .map(|state| state.available_slash_commands.clone())
+            .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub(super) fn from_parts_for_test(
+        state: Arc<Mutex<SessionState>>,
+        config: ClaudeSessionConfig,
+    ) -> Self {
+        Self {
+            transport: Mutex::new(None),
+            state,
+            config,
+            #[cfg(test)]
+            emitted_events: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
     fn current_turn_id(&self) -> Option<String> {
         self.state
             .lock()
@@ -422,6 +372,21 @@ impl AgentSessionHandle for ClaudeSessionHandle {
         attachments: Vec<AgentMessageAttachment>,
     ) -> Result<(), AgentSessionError> {
         ClaudeSessionHandle::send_message(self, text, attachments).map_err(AgentSessionError::from)
+    }
+
+    fn send_message_with_context(
+        &self,
+        text: String,
+        attachments: Vec<AgentMessageAttachment>,
+        context: AgentMessageDispatchContext,
+    ) -> Result<(), AgentSessionError> {
+        super::skill_dispatch::send_message_with_context(
+            self,
+            text,
+            attachments,
+            &context.resolved_skills,
+        )
+        .map_err(AgentSessionError::from)
     }
 
     fn cancel_turn(&self) -> Result<(), AgentSessionError> {
@@ -479,6 +444,10 @@ impl AgentSessionHandle for ClaudeSessionHandle {
     fn last_known_cwd(&self) -> Option<String> {
         ClaudeSessionHandle::last_known_cwd(self)
     }
+
+    fn available_slash_commands(&self) -> Vec<AgentSlashCommand> {
+        ClaudeSessionHandle::available_slash_commands(self)
+    }
 }
 
 impl From<ClaudeStreamingError> for AgentSessionError {
@@ -499,7 +468,7 @@ impl From<ClaudeStreamingError> for AgentSessionError {
 ///
 /// `stream_json_input=true` 时：prompt 改由 stdin 的 user 事件承载，命令侧只开
 /// print 模式并加 `--input-format stream-json`。
-fn build_claude_args(
+pub(super) fn build_claude_args(
     prompt: &str,
     resume_session_id: Option<&str>,
     model: Option<&str>,
@@ -529,7 +498,7 @@ fn build_claude_args(
 }
 
 /// 处理一条 SDKMessage：归一化为 AgentStreamEvent 并广播。
-fn handle_message(
+pub(super) fn handle_message(
     state: &Arc<Mutex<SessionState>>,
     config: &ClaudeSessionConfig,
     turn_id: &Option<String>,
@@ -545,9 +514,9 @@ fn handle_message(
 }
 
 /// 把归一化消息转换为 `AgentStreamEvent` 列表。
-fn build_events(
+pub(super) fn build_events(
     state: &Arc<Mutex<SessionState>>,
-    _config: &ClaudeSessionConfig,
+    config: &ClaudeSessionConfig,
     turn_id: &Option<String>,
     message: ClaudeStreamMessage,
 ) -> Vec<AgentStreamEvent> {
@@ -557,32 +526,9 @@ fn build_events(
             session_id,
             model,
             cwd,
+            slash_commands,
             ..
-        } => {
-            if let Ok(mut guard) = state.lock() {
-                if guard.session_id.is_none() {
-                    guard.session_id = Some(session_id.clone());
-                }
-                if model.is_some() {
-                    guard.current_model = model.clone();
-                }
-                if cwd.is_some() {
-                    guard.last_known_cwd = cwd.clone();
-                }
-            }
-            // 首次拿到 session_id 时补发 ThreadStarted。
-            if !session_id.is_empty() {
-                events.push(AgentStreamEvent::ThreadStarted {
-                    thread_id: session_id,
-                });
-            }
-            // 补发 ModelChanged：claude CLI 启动后从 settings.json / --model 解析出
-            // 实际生效模型，需广播给前端，使 composer 的模型选择器展示当前模型
-            // （否则前端 state.model 永远为 null）。
-            if let Some(model_id) = model.filter(|m| !m.is_empty()) {
-                events.push(AgentStreamEvent::ModelChanged { model_id });
-            }
-        }
+        } => return apply_system_init(state, config, session_id, model, cwd, slash_commands),
         ClaudeStreamMessage::StreamEvent(event) => {
             events.extend(handle_stream_event(state, turn_id, event));
         }
@@ -1288,7 +1234,7 @@ fn finalize_pending_tool_calls(
 }
 
 /// 进程退出处理：返回是否已 finalize（发过 result）。
-fn handle_process_exit(state: &Arc<Mutex<SessionState>>, _reason: &str) -> bool {
+pub(super) fn handle_process_exit(state: &Arc<Mutex<SessionState>>, _reason: &str) -> bool {
     if let Ok(mut guard) = state.lock() {
         let finalized = guard.turn_finalized;
         guard.current_turn_id = None;
@@ -1299,7 +1245,7 @@ fn handle_process_exit(state: &Arc<Mutex<SessionState>>, _reason: &str) -> bool 
     }
 }
 
-fn should_emit_turn_failed_on_process_exit(finalized: bool, reason: &str) -> bool {
+pub(super) fn should_emit_turn_failed_on_process_exit(finalized: bool, reason: &str) -> bool {
     !finalized && reason != CLIENT_INITIATED_CLOSE_REASON
 }
 
@@ -1368,7 +1314,10 @@ fn patch_detail(patch: ToolResultPatch) -> ToolCallDetail {
     }
 }
 
-fn timeline_event(turn_id: &Option<String>, item: AgentTimelineItem) -> AgentStreamEvent {
+pub(super) fn timeline_event(
+    turn_id: &Option<String>,
+    item: AgentTimelineItem,
+) -> AgentStreamEvent {
     AgentStreamEvent::Timeline {
         item,
         turn_id: turn_id.clone(),
@@ -1377,7 +1326,10 @@ fn timeline_event(turn_id: &Option<String>, item: AgentTimelineItem) -> AgentStr
     }
 }
 
-fn user_message_timeline_item(turn_id: &Option<String>, text: String) -> AgentTimelineItem {
+pub(super) fn user_message_timeline_item(
+    turn_id: &Option<String>,
+    text: String,
+) -> AgentTimelineItem {
     AgentTimelineItem::UserMessage {
         text,
         message_id: turn_id.as_ref().map(|id| format!("user-{id}")),
@@ -1426,7 +1378,7 @@ fn format_turn_failure(
 }
 
 /// 格式化进程异常退出的失败信息，附带 stderr 尾部用于诊断。
-fn format_unexpected_exit_error(reason: &str, stderr_tail: &str) -> String {
+pub(super) fn format_unexpected_exit_error(reason: &str, stderr_tail: &str) -> String {
     let stderr = stderr_tail.trim();
     if stderr.is_empty() {
         return format!("claude 进程退出：{reason}");
@@ -1442,7 +1394,7 @@ fn now_ms() -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use serde_json::json;
 
@@ -1477,38 +1429,6 @@ mod tests {
         assert!(args.contains(&"sess-123".into()));
         assert!(args.contains(&"--model".into()));
         assert!(args.contains(&"glm-5.2".into()));
-    }
-
-    #[test]
-    fn system_init_records_session_id_and_broadcasts_thread_started() {
-        let state = test_state(None);
-        let config = test_config();
-        let events = build_events(
-            &state,
-            &config,
-            &Some("t1".into()),
-            ClaudeStreamMessage::SystemInit {
-                session_id: "abc".into(),
-                model: Some("glm-5.2".into()),
-                cwd: Some("/tmp".into()),
-                tools: vec![],
-            },
-        );
-        // SystemInit 带 session_id 和 model 时广播两个事件：
-        // ThreadStarted（对齐前端契约）+ ModelChanged（让前端展示当前模型）。
-        assert_eq!(events.len(), 2);
-        assert!(matches!(
-            &events[0],
-            AgentStreamEvent::ThreadStarted { thread_id } if thread_id == "abc"
-        ));
-        assert!(matches!(
-            &events[1],
-            AgentStreamEvent::ModelChanged { model_id } if model_id == "glm-5.2"
-        ));
-        let guard = state.lock().unwrap();
-        assert_eq!(guard.session_id.as_deref(), Some("abc"));
-        assert_eq!(guard.current_model.as_deref(), Some("glm-5.2"));
-        assert_eq!(guard.last_known_cwd.as_deref(), Some("/tmp"));
     }
 
     #[test]
@@ -2572,7 +2492,9 @@ mod tests {
         }
     }
 
-    fn test_state(session_id: Option<String>) -> Arc<Mutex<SessionState>> {
+    pub(in crate::agent::claude_streaming) fn test_state(
+        session_id: Option<String>,
+    ) -> Arc<Mutex<SessionState>> {
         Arc::new(Mutex::new(SessionState {
             session_id,
             current_turn_id: Some("t1".into()),
@@ -2593,6 +2515,7 @@ mod tests {
             pending_tool_call_ids: HashSet::new(),
             turn_finalized: false,
             last_known_cwd: None,
+            available_slash_commands: Vec::new(),
         }))
     }
 
@@ -2616,7 +2539,7 @@ mod tests {
         assert!(matches!(err, AgentSessionError::UnsupportedMode(_)));
     }
 
-    fn test_config() -> ClaudeSessionConfig {
+    pub(in crate::agent::claude_streaming) fn test_config() -> ClaudeSessionConfig {
         ClaudeSessionConfig {
             project_id: 1,
             session_id: 1,
@@ -2681,6 +2604,7 @@ mod tests {
             pending_tool_call_ids: HashSet::new(),
             turn_finalized: false,
             last_known_cwd: None,
+            available_slash_commands: Vec::new(),
         }));
         let config = test_config();
         let state_for_handler = StdArc::clone(&state);

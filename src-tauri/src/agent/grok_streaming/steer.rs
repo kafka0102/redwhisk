@@ -7,7 +7,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{json, Value};
 
 use crate::agent::grok_streaming::argv::append_attachment_paths;
-use crate::agent::grok_streaming::session::{GrokSessionConfig, GrokSessionHandle};
+use crate::agent::grok_streaming::session::{
+    prompt_failure_message, GrokSessionConfig, GrokSessionHandle, SESSION_PROMPT_METHOD,
+};
+use crate::agent::grok_streaming::transport::GrokStreamingError;
 use crate::agent::session_handle::AgentSessionError;
 use crate::types::agent_session::AgentMessageAttachment;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
@@ -29,9 +32,68 @@ pub(super) fn build_interject_params(
     })
 }
 
-pub(super) fn steer_active_turn(
+pub(super) fn send_prompt_with_wire(
     handle: &GrokSessionHandle,
-    text: String,
+    display_text: String,
+    wire_text: String,
+    attachments: Vec<AgentMessageAttachment>,
+) -> Result<(), GrokStreamingError> {
+    let transport = handle.current_transport()?;
+    let session_id = handle
+        .state
+        .lock()
+        .map_err(|_| GrokStreamingError::Protocol("session lock poisoned".into()))?
+        .session_id
+        .clone()
+        .ok_or_else(|| GrokStreamingError::Protocol("grok session missing sessionId".into()))?;
+
+    let prompt = append_attachment_paths(&wire_text, &attachments);
+    let local_turn_id = format!("grok-turn-{}", now_ms());
+    {
+        let mut state = handle
+            .state
+            .lock()
+            .map_err(|_| GrokStreamingError::Protocol("session lock poisoned".into()))?;
+        state.mapper.begin_turn(local_turn_id.clone());
+    }
+    emit(
+        &handle.config,
+        timeline_event(
+            Some(local_turn_id.clone()),
+            AgentTimelineItem::UserMessage {
+                text: display_text,
+                message_id: Some(format!("user-{local_turn_id}")),
+            },
+        ),
+    );
+
+    let state = Arc::clone(&handle.state);
+    let config = handle.config.clone();
+    let params = json!({
+        "sessionId": session_id,
+        "prompt": [{ "type": "text", "text": prompt }],
+    });
+    std::thread::spawn(move || {
+        let result = transport.request(SESSION_PROMPT_METHOD, params);
+        let events = state
+            .lock()
+            .map(|mut guard| match result {
+                Ok(value) => guard.mapper.on_prompt_result(&value),
+                Err(error) => {
+                    let message = prompt_failure_message(&error, &transport);
+                    guard.mapper.on_prompt_error(message)
+                }
+            })
+            .unwrap_or_default();
+        emit_all(&config, events);
+    });
+    Ok(())
+}
+
+pub(super) fn steer_active_turn_with_wire(
+    handle: &GrokSessionHandle,
+    display_text: String,
+    wire_text: String,
     attachments: Vec<AgentMessageAttachment>,
 ) -> Result<(), AgentSessionError> {
     let session_id = {
@@ -52,13 +114,11 @@ pub(super) fn steer_active_turn(
         .map_err(|error| AgentSessionError::SteerRejected(error.to_string()))?;
     let seq = INTERJECTION_SEQ.fetch_add(1, Ordering::Relaxed);
     let interjection_id = format!("grok-interject-{}-{seq}", now_ms());
-    let params = build_interject_params(&session_id, &text, &attachments, &interjection_id);
+    let params = build_interject_params(&session_id, &wire_text, &attachments, &interjection_id);
     let state = Arc::clone(&handle.state);
     let config = handle.config.clone();
     let committed = Arc::new(AtomicBool::new(false));
     let committed_cb = Arc::clone(&committed);
-    // 必须在 stdout 读线程分发响应时、读取下一条通知前推进分段并发出 UserMessage，
-    // 避免后段 chunk 抢先并入前段消息或早于 UserMessage 进入时间线。
     transport
         .request_with_on_success(SESSION_INTERJECT_METHOD, params, move |_| {
             let turn_id = {
@@ -77,7 +137,7 @@ pub(super) fn steer_active_turn(
                 timeline_event(
                     turn_id,
                     AgentTimelineItem::UserMessage {
-                        text,
+                        text: display_text,
                         message_id: Some(interjection_id),
                     },
                 ),

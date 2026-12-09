@@ -24,6 +24,10 @@ fn agent_skill_command_list_reads_only_cached_index() {
         scope: AgentSkillScope::Global,
         project_id: None,
         source_root: "/tmp/cached".to_string(),
+        description: None,
+        user_invocable: true,
+        disable_model_invocation: false,
+        overrides_global: false,
     }]);
 
     let response = list_agent_skills_from_index(
@@ -31,6 +35,7 @@ fn agent_skill_command_list_reads_only_cached_index() {
         ListAgentSkillsInput {
             agent_type: Some(AgentType::Codex),
             project_id: None,
+            workspace_path: None,
         },
     );
 
@@ -111,6 +116,10 @@ fn refresh_and_reconcile_updates_global_and_project_saved_skills() {
                 .join(".agents/skills")
                 .to_string_lossy()
                 .to_string(),
+            description: None,
+            user_invocable: true,
+            disable_model_invocation: false,
+            overrides_global: false,
         },
         AgentSkillRecord {
             name: "global-skill".to_string(),
@@ -127,6 +136,10 @@ fn refresh_and_reconcile_updates_global_and_project_saved_skills() {
                 .join(".agents/skills")
                 .to_string_lossy()
                 .to_string(),
+            description: None,
+            user_invocable: true,
+            disable_model_invocation: false,
+            overrides_global: false,
         },
         AgentSkillRecord {
             name: "global-skill".to_string(),
@@ -143,6 +156,10 @@ fn refresh_and_reconcile_updates_global_and_project_saved_skills() {
                 .join(".agents/skills")
                 .to_string_lossy()
                 .to_string(),
+            description: None,
+            user_invocable: true,
+            disable_model_invocation: false,
+            overrides_global: false,
         },
     ]);
 
@@ -256,6 +273,10 @@ fn project_reconcile_fills_paths_from_global_when_absent_in_project() {
         scope: AgentSkillScope::Global,
         project_id: None,
         source_root: "/home/u/.agents/skills".to_string(),
+        description: None,
+        user_invocable: true,
+        disable_model_invocation: false,
+        overrides_global: false,
     }]);
     // 项目扫描未检出该 skill
     index.replace_project(7, vec![]);
@@ -322,6 +343,10 @@ fn project_reconcile_prefers_project_path_when_global_has_same_key() {
         scope: AgentSkillScope::Global,
         project_id: None,
         source_root: "/global".to_string(),
+        description: None,
+        user_invocable: true,
+        disable_model_invocation: false,
+        overrides_global: false,
     }]);
     index.replace_project(
         7,
@@ -332,6 +357,10 @@ fn project_reconcile_prefers_project_path_when_global_has_same_key() {
             scope: AgentSkillScope::Project,
             project_id: Some(7),
             source_root: "/project".to_string(),
+            description: None,
+            user_invocable: true,
+            disable_model_invocation: false,
+            overrides_global: false,
         }],
     );
 

@@ -1,442 +1,365 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, RwLock};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::time::{Duration, Instant};
 
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_skill::{
     AgentSkillListResponse, AgentSkillRecord, AgentSkillRefreshStatus,
 };
 
+use super::index_merge::filter_skills;
+pub use super::index_merge::{
+    merge_global_with_project, normalize_workspace_key, trim_workspace_path,
+};
+#[cfg(test)]
+use super::index_state::test_skill;
+use super::index_state::AgentSkillIndexState;
+pub use super::index_state::{
+    SkillRefreshGuard, SkillRefreshKey, SkillSwrPlan, DEFAULT_SKILL_CACHE_TTL,
+};
+
 #[derive(Debug, Clone)]
 pub struct AgentSkillIndex {
     inner: Arc<RwLock<AgentSkillIndexState>>,
-}
-
-#[derive(Debug, Default)]
-struct AgentSkillIndexState {
-    global_skills: Vec<AgentSkillRecord>,
-    project_skills: HashMap<i64, Vec<AgentSkillRecord>>,
-    global_status: AgentSkillRefreshStatus,
-    project_statuses: HashMap<i64, AgentSkillRefreshStatus>,
-    global_error: Option<String>,
-    project_errors: HashMap<i64, String>,
+    in_flight: Arc<Mutex<HashSet<SkillRefreshKey>>>,
 }
 
 impl Default for AgentSkillIndex {
     fn default() -> Self {
         Self {
             inner: Arc::new(RwLock::new(AgentSkillIndexState::default())),
+            in_flight: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 }
 
 impl AgentSkillIndex {
+    fn read(&self) -> RwLockReadGuard<'_, AgentSkillIndexState> {
+        self.inner.read().expect("agent skill index poisoned")
+    }
+
+    fn write(&self) -> RwLockWriteGuard<'_, AgentSkillIndexState> {
+        self.inner.write().expect("agent skill index poisoned")
+    }
+
     pub fn list(
         &self,
         agent_type: Option<AgentType>,
         project_id: Option<i64>,
     ) -> AgentSkillListResponse {
-        let state = self.inner.read().expect("agent skill index poisoned");
-        let global_skills = filter_skills(&state.global_skills, agent_type.as_ref());
+        self.list_for_workspace(
+            agent_type,
+            project_id,
+            None,
+            Instant::now(),
+            DEFAULT_SKILL_CACHE_TTL,
+        )
+        .0
+    }
 
-        let project_skills = project_id
-            .and_then(|id| state.project_skills.get(&id))
-            .map(|skills| filter_skills(skills, agent_type.as_ref()))
-            .unwrap_or_default();
+    pub fn list_for_workspace(
+        &self,
+        agent_type: Option<AgentType>,
+        project_id: Option<i64>,
+        workspace_path: Option<&str>,
+        now: Instant,
+        ttl: Duration,
+    ) -> (AgentSkillListResponse, SkillSwrPlan) {
+        let state = self.read();
+        let global_skills = filter_skills(&state.global.skills, agent_type.as_ref());
+        let refresh_global = state.global.is_stale(now, ttl);
 
-        let skills = merge_global_with_project(global_skills, project_skills);
+        let trimmed_ws = workspace_path.and_then(trim_workspace_path);
+        let (scoped_skills, project_status, last_error, refresh_project, refresh_worktree) =
+            match (project_id, trimmed_ws) {
+                (Some(pid), Some(ws)) => {
+                    let bucket_key = (pid, normalize_workspace_key(ws));
+                    let wt_entry = state.worktrees.get(&bucket_key);
+                    let proj_entry = state.projects.get(&pid);
+                    let refresh_worktree = wt_entry
+                        .map(|entry| entry.is_stale(now, ttl))
+                        .unwrap_or(true)
+                        .then(|| (pid, ws.to_string()));
 
-        AgentSkillListResponse {
-            skills,
-            global_status: state.global_status.clone(),
-            project_status: project_id
-                .and_then(|id| state.project_statuses.get(&id).cloned())
-                .unwrap_or_default(),
-            last_error: project_id
-                .and_then(|id| state.project_errors.get(&id).cloned())
-                .or_else(|| state.global_error.clone()),
-        }
+                    // Worktree cache is cold (updated_at is None): fall back synchronously to main project.
+                    let (scoped, status, error) = match wt_entry {
+                        Some(entry) if entry.updated_at.is_some() => (
+                            filter_skills(&entry.skills, agent_type.as_ref()),
+                            entry.status.clone(),
+                            entry.error.clone().or_else(|| state.global.error.clone()),
+                        ),
+                        _ => (
+                            proj_entry
+                                .map(|entry| filter_skills(&entry.skills, agent_type.as_ref()))
+                                .unwrap_or_default(),
+                            wt_entry
+                                .map(|entry| entry.status.clone())
+                                .or_else(|| proj_entry.map(|entry| entry.status.clone()))
+                                .unwrap_or_default(),
+                            wt_entry
+                                .and_then(|entry| entry.error.clone())
+                                .or_else(|| proj_entry.and_then(|entry| entry.error.clone()))
+                                .or_else(|| state.global.error.clone()),
+                        ),
+                    };
+                    (scoped, status, error, None, refresh_worktree)
+                }
+                (Some(pid), None) => {
+                    let proj_entry = state.projects.get(&pid);
+                    let scoped = proj_entry
+                        .map(|entry| filter_skills(&entry.skills, agent_type.as_ref()))
+                        .unwrap_or_default();
+                    let refresh_project = proj_entry
+                        .map(|entry| entry.is_stale(now, ttl))
+                        .unwrap_or(true)
+                        .then_some(pid);
+                    (
+                        scoped,
+                        proj_entry
+                            .map(|entry| entry.status.clone())
+                            .unwrap_or_default(),
+                        proj_entry
+                            .and_then(|entry| entry.error.clone())
+                            .or_else(|| state.global.error.clone()),
+                        refresh_project,
+                        None,
+                    )
+                }
+                (None, _) => (
+                    Vec::new(),
+                    AgentSkillRefreshStatus::default(),
+                    state.global.error.clone(),
+                    None,
+                    None,
+                ),
+            };
+
+        let response = AgentSkillListResponse {
+            skills: merge_global_with_project(global_skills, scoped_skills),
+            global_status: state.global.status.clone(),
+            project_status,
+            last_error,
+        };
+        let plan = SkillSwrPlan {
+            refresh_global,
+            refresh_project,
+            refresh_worktree,
+        };
+        (response, plan)
     }
 
     pub fn set_global_loading(&self) {
-        let mut state = self.inner.write().expect("agent skill index poisoned");
-        state.global_status = AgentSkillRefreshStatus::Loading;
-        state.global_error = None;
+        self.write()
+            .entry_mut(SkillRefreshKey::Global)
+            .set_loading();
     }
 
     pub fn set_project_loading(&self, project_id: i64) {
-        let mut state = self.inner.write().expect("agent skill index poisoned");
-        state
-            .project_statuses
-            .insert(project_id, AgentSkillRefreshStatus::Loading);
-        state.project_errors.remove(&project_id);
+        self.write()
+            .entry_mut(SkillRefreshKey::Project(project_id))
+            .set_loading();
     }
 
-    pub fn replace_global(&self, skills: Vec<AgentSkillRecord>) {
-        let mut state = self.inner.write().expect("agent skill index poisoned");
-        state.global_skills = skills;
-        state.global_status = AgentSkillRefreshStatus::Ready;
-        state.global_error = None;
+    pub fn set_worktree_loading(&self, project_id: i64, workspace_path: &str) {
+        self.write()
+            .entry_mut(SkillRefreshKey::worktree(project_id, workspace_path))
+            .set_loading();
+    }
+
+    pub fn replace_global(&self, skills: Vec<AgentSkillRecord>) -> bool {
+        self.replace_global_at(skills, Instant::now())
+    }
+
+    pub fn replace_global_at(&self, skills: Vec<AgentSkillRecord>, now: Instant) -> bool {
+        self.write()
+            .entry_mut(SkillRefreshKey::Global)
+            .replace(skills, now)
     }
 
     pub fn replace_global_with_error(
         &self,
         skills: Vec<AgentSkillRecord>,
         error: impl Into<String>,
-    ) {
-        let mut state = self.inner.write().expect("agent skill index poisoned");
-        state.global_skills = skills;
-        state.global_status = AgentSkillRefreshStatus::Failed;
-        state.global_error = Some(error.into());
+    ) -> bool {
+        self.replace_global_with_error_at(skills, error, Instant::now())
     }
 
-    pub fn replace_project(&self, project_id: i64, skills: Vec<AgentSkillRecord>) {
-        let mut state = self.inner.write().expect("agent skill index poisoned");
-        state.project_skills.insert(project_id, skills);
-        state
-            .project_statuses
-            .insert(project_id, AgentSkillRefreshStatus::Ready);
-        state.project_errors.remove(&project_id);
+    pub fn replace_global_with_error_at(
+        &self,
+        skills: Vec<AgentSkillRecord>,
+        error: impl Into<String>,
+        now: Instant,
+    ) -> bool {
+        self.write()
+            .entry_mut(SkillRefreshKey::Global)
+            .replace_with_error(skills, error.into(), now)
+    }
+
+    pub fn replace_project(&self, project_id: i64, skills: Vec<AgentSkillRecord>) -> bool {
+        self.replace_project_at(project_id, skills, Instant::now())
+    }
+
+    pub fn replace_project_at(
+        &self,
+        project_id: i64,
+        skills: Vec<AgentSkillRecord>,
+        now: Instant,
+    ) -> bool {
+        self.write()
+            .entry_mut(SkillRefreshKey::Project(project_id))
+            .replace(skills, now)
+    }
+
+    pub fn replace_worktree(
+        &self,
+        project_id: i64,
+        workspace_path: &str,
+        skills: Vec<AgentSkillRecord>,
+    ) -> bool {
+        self.replace_worktree_at(project_id, workspace_path, skills, Instant::now())
+    }
+
+    pub fn replace_worktree_at(
+        &self,
+        project_id: i64,
+        workspace_path: &str,
+        skills: Vec<AgentSkillRecord>,
+        now: Instant,
+    ) -> bool {
+        self.write()
+            .entry_mut(SkillRefreshKey::worktree(project_id, workspace_path))
+            .replace(skills, now)
     }
 
     pub fn mark_global_failed(&self, error: impl Into<String>) {
-        let mut state = self.inner.write().expect("agent skill index poisoned");
-        state.global_status = AgentSkillRefreshStatus::Failed;
-        state.global_error = Some(error.into());
+        self.write()
+            .entry_mut(SkillRefreshKey::Global)
+            .mark_failed(error.into());
     }
 
     pub fn mark_project_failed(&self, project_id: i64, error: impl Into<String>) {
-        let mut state = self.inner.write().expect("agent skill index poisoned");
-        state
-            .project_statuses
-            .insert(project_id, AgentSkillRefreshStatus::Failed);
-        state.project_errors.insert(project_id, error.into());
+        self.write()
+            .entry_mut(SkillRefreshKey::Project(project_id))
+            .mark_failed(error.into());
     }
 
-    /// 返回当前缓存的全局 skill 快照（未按 agent_type 过滤）。
+    pub fn mark_worktree_failed(
+        &self,
+        project_id: i64,
+        workspace_path: &str,
+        error: impl Into<String>,
+    ) {
+        self.write()
+            .entry_mut(SkillRefreshKey::worktree(project_id, workspace_path))
+            .mark_failed(error.into());
+    }
+
     pub fn snapshot_global(&self) -> Vec<AgentSkillRecord> {
-        let state = self.inner.read().expect("agent skill index poisoned");
-        state.global_skills.clone()
+        self.snapshot_scope(&SkillRefreshKey::Global)
     }
 
-    /// 返回当前缓存的项目 skill 快照（未按 agent_type 过滤）；未知项目返回空。
     pub fn snapshot_project(&self, project_id: i64) -> Vec<AgentSkillRecord> {
-        let state = self.inner.read().expect("agent skill index poisoned");
-        state
-            .project_skills
-            .get(&project_id)
-            .cloned()
-            .unwrap_or_default()
+        self.snapshot_scope(&SkillRefreshKey::Project(project_id))
     }
 
-    /// 项目 skill 索引状态；从未刷新过时为 Idle。
+    pub fn snapshot_worktree(
+        &self,
+        project_id: i64,
+        workspace_path: &str,
+    ) -> Vec<AgentSkillRecord> {
+        self.snapshot_scope(&SkillRefreshKey::worktree(project_id, workspace_path))
+    }
+
     pub fn project_status(&self, project_id: i64) -> AgentSkillRefreshStatus {
-        let state = self.inner.read().expect("agent skill index poisoned");
-        state
-            .project_statuses
-            .get(&project_id)
-            .cloned()
-            .unwrap_or_default()
+        self.scope_status(&SkillRefreshKey::Project(project_id))
+    }
+
+    pub fn worktree_status(
+        &self,
+        project_id: i64,
+        workspace_path: &str,
+    ) -> AgentSkillRefreshStatus {
+        self.scope_status(&SkillRefreshKey::worktree(project_id, workspace_path))
     }
 
     pub fn global_status(&self) -> AgentSkillRefreshStatus {
-        let state = self.inner.read().expect("agent skill index poisoned");
-        state.global_status.clone()
+        self.scope_status(&SkillRefreshKey::Global)
     }
-}
 
-fn filter_skills(
-    skills: &[AgentSkillRecord],
-    agent_type: Option<&AgentType>,
-) -> Vec<AgentSkillRecord> {
-    skills
-        .iter()
-        .filter(|skill| {
-            agent_type
-                .map(|agent_type| &skill.agent_type == agent_type)
-                .unwrap_or(true)
+    pub fn is_global_stale(&self, now: Instant, ttl: Duration) -> bool {
+        self.is_scope_stale(&SkillRefreshKey::Global, now, ttl)
+    }
+
+    pub fn is_project_stale(&self, project_id: i64, now: Instant, ttl: Duration) -> bool {
+        self.is_scope_stale(&SkillRefreshKey::Project(project_id), now, ttl)
+    }
+
+    pub fn is_worktree_stale(
+        &self,
+        project_id: i64,
+        workspace_path: &str,
+        now: Instant,
+        ttl: Duration,
+    ) -> bool {
+        self.is_scope_stale(
+            &SkillRefreshKey::worktree(project_id, workspace_path),
+            now,
+            ttl,
+        )
+    }
+
+    pub fn try_begin_refresh(&self, key: SkillRefreshKey) -> Option<SkillRefreshGuard> {
+        let key = key.normalized();
+        let mut set = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !set.insert(key.clone()) {
+            return None;
+        }
+        Some(SkillRefreshGuard {
+            in_flight: Arc::clone(&self.in_flight),
+            key,
         })
-        .cloned()
-        .collect()
-}
+    }
 
-/// 合并全局与项目 skill，并按「同一条记录」去重。
-///
-/// 当某个 skill（以 name + agent_type 唯一标识）在项目内已存在时，视为与全局中的同名同类
-/// skill 是同一条记录，优先保留项目路径下的版本，丢弃全局中的重复项；不同 agent_type 的
-/// 同名 skill（例如项目 Codex 与全局 Claude）互为独立记录，都会保留。
-pub fn merge_global_with_project(
-    global_skills: Vec<AgentSkillRecord>,
-    project_skills: Vec<AgentSkillRecord>,
-) -> Vec<AgentSkillRecord> {
-    let project_keys: HashSet<(&str, &AgentType)> = project_skills
-        .iter()
-        .map(|skill| (skill.name.as_str(), &skill.agent_type))
-        .collect();
+    pub fn finish_refresh(&self, key: &SkillRefreshKey) {
+        let key = key.clone().normalized();
+        let mut set = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        set.remove(&key);
+    }
 
-    let mut skills: Vec<AgentSkillRecord> = global_skills
-        .into_iter()
-        .filter(|skill| !project_keys.contains(&(skill.name.as_str(), &skill.agent_type)))
-        .collect();
-    skills.extend(project_skills);
-    skills
+    fn snapshot_scope(&self, key: &SkillRefreshKey) -> Vec<AgentSkillRecord> {
+        self.read()
+            .entry(key)
+            .map(|entry| entry.skills.clone())
+            .unwrap_or_default()
+    }
+
+    fn scope_status(&self, key: &SkillRefreshKey) -> AgentSkillRefreshStatus {
+        self.read()
+            .entry(key)
+            .map(|entry| entry.status.clone())
+            .unwrap_or_default()
+    }
+
+    fn is_scope_stale(&self, key: &SkillRefreshKey, now: Instant, ttl: Duration) -> bool {
+        self.read()
+            .entry(key)
+            .map(|entry| entry.is_stale(now, ttl))
+            .unwrap_or(true)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::types::agent_profile::AgentType;
-    use crate::types::agent_skill::{AgentSkillRecord, AgentSkillRefreshStatus, AgentSkillScope};
-
-    use super::AgentSkillIndex;
-
-    #[test]
-    fn list_returns_global_and_matching_project_skills_for_agent_type() {
-        let index = AgentSkillIndex::default();
-        index.replace_global(vec![
-            skill(
-                "onespec",
-                AgentType::Codex,
-                AgentSkillScope::Global,
-                None,
-                "/tmp/global/codex/onespec/SKILL.md",
-            ),
-            skill(
-                "web-access",
-                AgentType::Claude,
-                AgentSkillScope::Global,
-                None,
-                "/tmp/global/claude/web-access/SKILL.md",
-            ),
-        ]);
-        index.replace_project(
-            7,
-            vec![skill(
-                "project-codex",
-                AgentType::Codex,
-                AgentSkillScope::Project,
-                Some(7),
-                "/tmp/repo/.agents/skills/project-codex/SKILL.md",
-            )],
-        );
-
-        let response = index.list(Some(AgentType::Codex), Some(7));
-
-        assert_eq!(response.skills.len(), 2);
-        assert!(response
-            .skills
-            .iter()
-            .all(|skill| skill.agent_type == AgentType::Codex));
-        assert!(response
-            .skills
-            .iter()
-            .any(|skill| skill.scope == AgentSkillScope::Global));
-        assert!(response
-            .skills
-            .iter()
-            .any(|skill| skill.scope == AgentSkillScope::Project));
-    }
-
-    #[test]
-    fn list_keeps_global_skill_for_other_agent_type_when_project_has_same_name() {
-        let index = AgentSkillIndex::default();
-        index.replace_global(vec![skill(
-            "review",
-            AgentType::Claude,
-            AgentSkillScope::Global,
-            None,
-            "/home/u/.claude/skills/review/SKILL.md",
-        )]);
-        index.replace_project(
-            7,
-            vec![skill(
-                "review",
-                AgentType::Codex,
-                AgentSkillScope::Project,
-                Some(7),
-                "/repo/.agents/skills/review/SKILL.md",
-            )],
-        );
-
-        let response = index.list(None, Some(7));
-
-        // 项目内 Codex 与全局 Claude 属于不同 agent_type 的同名 skill，互为独立记录，均保留。
-        assert_eq!(response.skills.len(), 2);
-        assert!(response
-            .skills
-            .iter()
-            .any(|skill| skill.agent_type == AgentType::Claude
-                && skill.scope == AgentSkillScope::Global));
-        assert!(response
-            .skills
-            .iter()
-            .any(|skill| skill.agent_type == AgentType::Codex
-                && skill.scope == AgentSkillScope::Project));
-    }
-
-    #[test]
-    fn list_dedupes_global_skill_when_project_has_same_name_and_agent_type() {
-        let index = AgentSkillIndex::default();
-        index.replace_global(vec![skill(
-            "review",
-            AgentType::Codex,
-            AgentSkillScope::Global,
-            None,
-            "/home/u/.agents/skills/review/SKILL.md",
-        )]);
-        index.replace_project(
-            7,
-            vec![skill(
-                "review",
-                AgentType::Codex,
-                AgentSkillScope::Project,
-                Some(7),
-                "/repo/.agents/skills/review/SKILL.md",
-            )],
-        );
-
-        let response = index.list(None, Some(7));
-
-        // 项目与全局存在同名同类（Codex）skill，视为同一条记录，优先保留项目路径。
-        assert_eq!(response.skills.len(), 1);
-        assert_eq!(response.skills[0].scope, AgentSkillScope::Project);
-        assert_eq!(
-            response.skills[0].path,
-            "/repo/.agents/skills/review/SKILL.md"
-        );
-    }
-
-    #[test]
-    fn list_global_scope_keeps_duplicate_names_across_source_roots() {
-        let index = AgentSkillIndex::default();
-        index.replace_global(vec![
-            skill(
-                "review",
-                AgentType::Codex,
-                AgentSkillScope::Global,
-                None,
-                "/home/u/.agents/skills/review/SKILL.md",
-            ),
-            skill(
-                "review",
-                AgentType::Codex,
-                AgentSkillScope::Global,
-                None,
-                "/home/u/.codex/skills/review/SKILL.md",
-            ),
-        ]);
-
-        let response = index.list(None, None);
-
-        // 全局范围内同名同类但路径不同的 skill 仍为独立记录。
-        assert_eq!(response.skills.len(), 2);
-        assert_ne!(response.skills[0].path, response.skills[1].path);
-    }
-
-    #[test]
-    fn list_preserves_duplicate_names_with_distinct_paths() {
-        let index = AgentSkillIndex::default();
-        index.replace_global(vec![
-            skill(
-                "review",
-                AgentType::Codex,
-                AgentSkillScope::Global,
-                None,
-                "/tmp/a/review/SKILL.md",
-            ),
-            skill(
-                "review",
-                AgentType::Codex,
-                AgentSkillScope::Global,
-                None,
-                "/tmp/b/review/SKILL.md",
-            ),
-        ]);
-
-        let response = index.list(Some(AgentType::Codex), None);
-
-        assert_eq!(response.skills.len(), 2);
-        assert_ne!(response.skills[0].path, response.skills[1].path);
-    }
-
-    #[test]
-    fn project_failed_does_not_override_global_error() {
-        let index = AgentSkillIndex::default();
-        index.mark_global_failed("global failed");
-        index.mark_project_failed(7, "project failed");
-
-        let global_response = index.list(None, None);
-        let project_response = index.list(None, Some(7));
-
-        assert_eq!(
-            global_response.global_status,
-            AgentSkillRefreshStatus::Failed
-        );
-        assert_eq!(
-            global_response.project_status,
-            AgentSkillRefreshStatus::Idle
-        );
-        assert_eq!(global_response.last_error.as_deref(), Some("global failed"));
-        assert_eq!(
-            project_response.global_status,
-            AgentSkillRefreshStatus::Failed
-        );
-        assert_eq!(
-            project_response.project_status,
-            AgentSkillRefreshStatus::Failed
-        );
-        assert_eq!(
-            project_response.last_error.as_deref(),
-            Some("project failed")
-        );
-    }
-
-    #[test]
-    fn global_replace_does_not_clear_project_error() {
-        let index = AgentSkillIndex::default();
-        index.mark_project_failed(7, "project failed");
-
-        index.replace_global(vec![skill(
-            "onespec",
-            AgentType::Codex,
-            AgentSkillScope::Global,
-            None,
-            "/tmp/global/codex/onespec/SKILL.md",
-        )]);
-
-        let response = index.list(None, Some(7));
-
-        assert_eq!(response.global_status, AgentSkillRefreshStatus::Ready);
-        assert_eq!(response.project_status, AgentSkillRefreshStatus::Failed);
-        assert_eq!(response.last_error.as_deref(), Some("project failed"));
-    }
-
-    #[test]
-    fn list_returns_idle_status_for_unknown_project() {
-        let index = AgentSkillIndex::default();
-        index.mark_project_failed(7, "project failed");
-
-        let response = index.list(None, Some(8));
-
-        assert_eq!(response.project_status, AgentSkillRefreshStatus::Idle);
-        assert_eq!(response.last_error, None);
-    }
-
-    fn skill(
-        name: &str,
-        agent_type: AgentType,
-        scope: AgentSkillScope,
-        project_id: Option<i64>,
-        path: &str,
-    ) -> AgentSkillRecord {
-        AgentSkillRecord {
-            name: name.to_string(),
-            path: path.to_string(),
-            agent_type,
-            scope,
-            project_id,
-            source_root: path
-                .rsplit_once('/')
-                .map(|(root, _)| root.to_string())
-                .unwrap_or_else(|| path.to_string()),
-        }
-    }
-}
+#[path = "index_cache_edge_tests.rs"]
+mod cache_edge_tests;
+#[cfg(test)]
+#[path = "index_cache_tests.rs"]
+mod cache_tests;
+#[cfg(test)]
+#[path = "index_tests.rs"]
+mod tests;

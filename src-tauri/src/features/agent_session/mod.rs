@@ -39,6 +39,7 @@ mod session_log_line;
 mod session_log_lookup;
 mod session_log_tail;
 pub mod session_monitor_commands;
+pub mod slash_command_commands;
 pub mod standalone_commands;
 mod standalone_complete;
 mod standalone_complete_archive;
@@ -120,6 +121,8 @@ pub(crate) use session_log_lookup::{
 #[cfg(test)]
 mod cross_project_list_tests;
 #[cfg(test)]
+mod issue_activity_skill_tests;
+#[cfg(test)]
 mod issue_activity_tests;
 #[cfg(test)]
 mod original_session_list_fields_tests;
@@ -127,6 +130,10 @@ mod original_session_list_fields_tests;
 mod original_session_standalone_tests;
 #[cfg(test)]
 mod original_session_tests;
+#[cfg(test)]
+mod slash_command_commands_edge_tests;
+#[cfg(test)]
+mod slash_command_commands_tests;
 #[cfg(test)]
 mod standalone_complete_branch_tests;
 #[cfg(test)]

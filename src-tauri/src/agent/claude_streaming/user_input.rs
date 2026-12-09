@@ -15,8 +15,18 @@ pub fn build_stream_json_user_event(
     text: &str,
     attachments: &[AgentMessageAttachment],
 ) -> Result<Value, String> {
+    build_stream_json_user_event_from_parts(Some(text), attachments, None, text)
+}
+
+/// 按可选前置正文、附件与末尾命令块依次组装 `stream-json` `user` 事件。
+pub fn build_stream_json_user_event_from_parts(
+    leading_text: Option<&str>,
+    attachments: &[AgentMessageAttachment],
+    trailing_text: Option<&str>,
+    fallback_text: &str,
+) -> Result<Value, String> {
     let mut content = Vec::new();
-    if !text.trim().is_empty() {
+    if let Some(text) = leading_text.filter(|value| !value.trim().is_empty()) {
         content.push(json!({
             "type": "text",
             "text": text,
@@ -40,10 +50,17 @@ pub fn build_stream_json_user_event(
         }
     }
 
-    if content.is_empty() {
+    if let Some(text) = trailing_text.filter(|value| !value.trim().is_empty()) {
         content.push(json!({
             "type": "text",
             "text": text,
+        }));
+    }
+
+    if content.is_empty() {
+        content.push(json!({
+            "type": "text",
+            "text": fallback_text,
         }));
     }
 

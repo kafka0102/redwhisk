@@ -16,6 +16,7 @@ usage() {
     "  默认省略已删除文件的逐行 \`-\` 正文（加 \`--include-deleted-body\` 可输出完整删除正文）；" \
     "  传入 out-path 时写入目标文件，不传时输出到 stdout；" \
     "  加 \`--with-callers\` 时在 diff 头部输出改动文件（区分聚合文件 \`diff L*\` 与真实源码 \`src L*\` 区间）与 TS/Rust 直接调用方索引；" \
+    "  \`# Direct callers\` 默认按模块路径消歧、优先生产调用方并上限 40 条（设 \`REVIEW_MAX_CALLERS=0\` 可输出全量）；" \
     "  加 \`--index-only\` 时仅输出 \`# Review Index\` 与 \`# Direct callers\`，不输出 diff 正文（隐含 \`--with-callers\`）。"
 }
 

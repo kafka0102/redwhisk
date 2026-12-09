@@ -29,6 +29,9 @@ import { ComposerAttachments } from "./composer-attachments";
 import type { ComposerAttachment } from "./composer-types";
 import { clearComposerDraftCacheForTest } from "./use-agent-composer";
 import type { AgentUsage } from "../agent-stream-types";
+import { clearAgentSkillsCacheForTesting } from "../../../shared/agent-skills/use-agent-skills";
+import type { AgentSkillRecord } from "../../../shared/agent-skills/agent-skill-commands";
+import type { AgentSlashCommand } from "../agent-slash-commands";
 
 const dialogMocks = vi.hoisted(() => ({
   open: vi.fn(),
@@ -56,6 +59,25 @@ vi.mock("../session-create/standalone-session-commands", () => ({
   listVisibleEnabledAgentProfiles: profileMocks.listVisibleEnabledAgentProfiles,
 }));
 
+const skillCommandMocks = vi.hoisted(() => ({
+  listAgentSkills: vi.fn(),
+  refreshAgentSkills: vi.fn(),
+  subscribeAgentSkillsUpdated: vi.fn(() => () => {}),
+  listAgentSlashCommands: vi.fn(),
+}));
+
+vi.mock("../../../shared/agent-skills/agent-skill-commands", () => ({
+  AGENT_SKILLS_UPDATED_EVENT: "agent-skills-updated",
+  listAgentSkills: skillCommandMocks.listAgentSkills,
+  refreshAgentSkills: skillCommandMocks.refreshAgentSkills,
+  reconcileSavedAgentSkills: vi.fn(),
+  subscribeAgentSkillsUpdated: skillCommandMocks.subscribeAgentSkillsUpdated,
+}));
+
+vi.mock("../agent-slash-commands", () => ({
+  listAgentSlashCommands: skillCommandMocks.listAgentSlashCommands,
+}));
+
 const {
   listAgentModels,
   listAgentProfileModels,
@@ -80,6 +102,19 @@ beforeEach(() => {
   vi.clearAllMocks();
   // 草稿缓存是 module-level 单例，跨用例共享，每个用例前清空避免互相污染。
   clearComposerDraftCacheForTest();
+  clearAgentSkillsCacheForTesting();
+  skillCommandMocks.subscribeAgentSkillsUpdated.mockReturnValue(() => {});
+  skillCommandMocks.listAgentSkills.mockResolvedValue({
+    skills: [],
+    globalStatus: "ready",
+    projectStatus: "ready",
+    lastError: null,
+  });
+  skillCommandMocks.refreshAgentSkills.mockResolvedValue({ changedCount: 0 });
+  skillCommandMocks.listAgentSlashCommands.mockResolvedValue({
+    commands: [],
+    availability: "pending_connection",
+  });
   dialogMocks.open.mockResolvedValue(null);
   sendAgentMessageMock.mockResolvedValue(undefined);
   cancelAgentTurnMock.mockResolvedValue(undefined);
@@ -1320,5 +1355,229 @@ describe("ComposerAttachments", () => {
         "Attachments are saved but will not be sent with messages yet.",
       ),
     ).not.toBeInTheDocument();
+  });
+});
+
+function createTestSkill(
+  name: string,
+  overrides: Partial<AgentSkillRecord> = {},
+): AgentSkillRecord {
+  return {
+    name,
+    path: `/repo/.agents/skills/${name}/SKILL.md`,
+    agentType: "codex",
+    scope: "project",
+    projectId: 1,
+    sourceRoot: "/repo/.agents/skills",
+    description: `${name} skill description`,
+    userInvocable: true,
+    disableModelInvocation: false,
+    overridesGlobal: false,
+    ...overrides,
+  };
+}
+
+function createTestSlashCommand(
+  name: string,
+  overrides: Partial<AgentSlashCommand> = {},
+): AgentSlashCommand {
+  return {
+    name,
+    description: `${name} command`,
+    inputHint: null,
+    source: "built_in",
+    ...overrides,
+  };
+}
+
+describe("AgentComposer 触发补全菜单与刷新集成", () => {
+  it("省略 workspacePath 时默认传 null；传入 workspacePath 时精准透传给 Skill 与 Slash Command 查询", async () => {
+    const { rerender } = render(
+      <AgentComposer
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        agentProfileId={7}
+        turnStatus="idle"
+        usage={null}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(skillCommandMocks.listAgentSkills).toHaveBeenCalledWith({
+        agentType: "codex",
+        projectId: 1,
+        workspacePath: null,
+      });
+      expect(skillCommandMocks.listAgentSlashCommands).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 10,
+        agentProfileId: 7,
+        workspacePath: null,
+      });
+    });
+
+    rerender(
+      <AgentComposer
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        agentProfileId={7}
+        workspacePath="/repo/.worktrees/wt-1"
+        turnStatus="idle"
+        usage={null}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(skillCommandMocks.listAgentSkills).toHaveBeenCalledWith({
+        agentType: "codex",
+        projectId: 1,
+        workspacePath: "/repo/.worktrees/wt-1",
+      });
+      expect(skillCommandMocks.listAgentSlashCommands).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 10,
+        agentProfileId: 7,
+        workspacePath: "/repo/.worktrees/wt-1",
+      });
+    });
+  });
+
+  it("门控隔离：isReadOnly={true} 时不请求 Skill/命令且输入触发词不打开菜单", async () => {
+    render(
+      <AgentComposer
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        turnStatus="idle"
+        usage={null}
+        isReadOnly
+      />,
+    );
+
+    await waitFor(() => {
+      expect(listAgentModelsMock).toHaveBeenCalled();
+    });
+
+    const input = screen.getByRole("textbox", { name: "Message input" });
+    expect(input).toBeDisabled();
+    expect(skillCommandMocks.listAgentSkills).not.toHaveBeenCalled();
+    expect(skillCommandMocks.listAgentSlashCommands).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("支持 $ Skill 刷新、Enter 选词插入不发消息，随后再 Enter 正常提交", async () => {
+    skillCommandMocks.listAgentSkills
+      .mockResolvedValueOnce({
+        skills: [createTestSkill("tdd")],
+        globalStatus: "ready",
+        projectStatus: "ready",
+        lastError: null,
+      })
+      .mockResolvedValueOnce({
+        skills: [createTestSkill("tdd"), createTestSkill("review-pr")],
+        globalStatus: "ready",
+        projectStatus: "ready",
+        lastError: null,
+      });
+    skillCommandMocks.refreshAgentSkills.mockResolvedValueOnce({
+      changedCount: 1,
+    });
+
+    render(
+      <AgentComposer
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        workspacePath="/repo/.worktrees/wt-2"
+        turnStatus="idle"
+        usage={null}
+      />,
+    );
+
+    const input = (await screen.findByPlaceholderText(
+      "Type a message, $ for skills, / for native commands",
+    )) as HTMLTextAreaElement;
+
+    fireEvent.change(input, {
+      target: { value: "please $", selectionStart: 8, selectionEnd: 8 },
+    });
+
+    await screen.findByRole("option", { name: /\$tdd/ });
+
+    const refreshBtn = screen.getByRole("button", { name: "Refresh skills" });
+    fireEvent.mouseDown(refreshBtn);
+    fireEvent.click(refreshBtn);
+
+    await waitFor(() => {
+      expect(skillCommandMocks.refreshAgentSkills).toHaveBeenCalledWith({
+        projectId: 1,
+        workspacePath: "/repo/.worktrees/wt-2",
+      });
+      expect(
+        screen.getByRole("option", { name: /\$review-pr/ }),
+      ).toBeInTheDocument();
+    });
+    expect(sendAgentMessageMock).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(sendAgentMessageMock).not.toHaveBeenCalled();
+    expect(input.value).toBe("please $tdd ");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => {
+      expect(sendAgentMessageMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 10,
+        message: "please $tdd",
+        attachments: [],
+      });
+    });
+  });
+
+  it("支持 / 原生命令 Tab 插入，且 IME 合成中不打开菜单也不触发发送", async () => {
+    skillCommandMocks.listAgentSlashCommands.mockResolvedValue({
+      commands: [createTestSlashCommand("review", { inputHint: "[target]" })],
+      availability: "ready",
+    });
+
+    render(
+      <AgentComposer
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        turnStatus="idle"
+        usage={null}
+      />,
+    );
+
+    const input = screen.getByRole("textbox", {
+      name: "Message input",
+    }) as HTMLTextAreaElement;
+
+    await waitFor(() => {
+      expect(skillCommandMocks.listAgentSlashCommands).toHaveBeenCalled();
+    });
+
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, {
+      target: { value: "/re", selectionStart: 3, selectionEnd: 3 },
+    });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(sendAgentMessageMock).not.toHaveBeenCalled();
+
+    fireEvent.compositionEnd(input, {
+      target: { value: "/re", selectionStart: 3, selectionEnd: 3 },
+    });
+    await screen.findByRole("option", { name: /\/review/ });
+
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("/review ");
+    expect(sendAgentMessageMock).not.toHaveBeenCalled();
   });
 });

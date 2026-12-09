@@ -1,8 +1,11 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use tauri::{Emitter, State};
+use tauri::State;
 
-use crate::agent_skill::index::AgentSkillIndex;
+use crate::agent_skill::index::{
+    trim_workspace_path, AgentSkillIndex, SkillSwrPlan, DEFAULT_SKILL_CACHE_TTL,
+};
 use crate::agent_skill::reconcile::{
     reconcile_saved_skills_in_data_dir, scanned_skills_for_reconcile,
 };
@@ -16,26 +19,52 @@ use crate::types::agent_skill::{
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project::OpenProjectInput;
 
+use super::agent_skill_swr::{emit_agent_skills_updated, schedule_swr_refresh};
+
 pub const AGENT_SKILLS_UPDATED_EVENT: &str = "agent-skills-updated";
 
 #[tauri::command]
 pub fn list_agent_skills(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: ListAgentSkillsInput,
 ) -> AgentSkillListResponse {
-    list_agent_skills_from_index(&state.agent_skills, input)
+    let (response, plan) = list_agent_skills_with_plan(
+        &state.agent_skills,
+        input,
+        Instant::now(),
+        DEFAULT_SKILL_CACHE_TTL,
+    );
+    schedule_swr_refresh(app, state.agent_skills.clone(), plan);
+    response
 }
 
 pub fn list_agent_skills_from_index(
     index: &AgentSkillIndex,
     input: ListAgentSkillsInput,
 ) -> AgentSkillListResponse {
-    index.list(input.agent_type, input.project_id)
+    list_agent_skills_with_plan(index, input, Instant::now(), DEFAULT_SKILL_CACHE_TTL).0
+}
+
+pub fn list_agent_skills_with_plan(
+    index: &AgentSkillIndex,
+    input: ListAgentSkillsInput,
+    now: Instant,
+    ttl: Duration,
+) -> (AgentSkillListResponse, SkillSwrPlan) {
+    index.list_for_workspace(
+        input.agent_type,
+        input.project_id,
+        input.workspace_path.as_deref(),
+        now,
+        ttl,
+    )
 }
 
 /// 手动刷新：等待扫描 + 对账完成，返回变更的已添加技能行数。
 ///
-/// - `project_id = Some`：重扫全局 + 指定项目，并对两范围已添加技能对账
+/// - `project_id = Some`：重扫全局 + 指定项目，并对两范围已添加技能对账；
+///   若同时传入 `workspace_path` 则同步刷新对应 worktree 缓存桶（不覆写 saved_agent_skills）
 /// - `project_id = None`：仅重扫全局并对其已添加技能对账
 #[tauri::command]
 pub async fn refresh_agent_skills(
@@ -55,17 +84,29 @@ pub async fn refresh_agent_skills(
         }
         None => None,
     };
+    let workspace_path = if project.is_some() {
+        input
+            .workspace_path
+            .as_deref()
+            .and_then(trim_workspace_path)
+            .map(str::to_string)
+    } else {
+        None
+    };
 
     let data_dir_for_worker = data_dir.clone();
     let index_for_worker = index.clone();
     let project_for_worker = project.clone();
-    let changed_count = tauri::async_runtime::spawn_blocking(move || {
-        refresh_and_reconcile_blocking(
+    let workspace_for_worker = workspace_path.clone();
+    let (changed_count, events) = tauri::async_runtime::spawn_blocking(move || {
+        refresh_and_reconcile_with_events_blocking(
             &index_for_worker,
             &data_dir_for_worker,
             project_for_worker
                 .as_ref()
                 .map(|(id, path)| (*id, path.as_path())),
+            workspace_for_worker.as_deref(),
+            None,
         )
     })
     .await
@@ -77,21 +118,8 @@ pub async fn refresh_agent_skills(
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })??;
 
-    let _ = app.emit(
-        AGENT_SKILLS_UPDATED_EVENT,
-        AgentSkillsUpdatedEvent {
-            scope: AgentSkillScope::Global,
-            project_id: None,
-        },
-    );
-    if let Some((project_id, _)) = project {
-        let _ = app.emit(
-            AGENT_SKILLS_UPDATED_EVENT,
-            AgentSkillsUpdatedEvent {
-                scope: AgentSkillScope::Project,
-                project_id: Some(project_id),
-            },
-        );
+    for event in events {
+        emit_agent_skills_updated(&app, event);
     }
 
     Ok(RefreshAgentSkillsResult { changed_count })
@@ -213,11 +241,12 @@ pub fn trigger_global_skill_refresh(app: tauri::AppHandle, index: AgentSkillInde
             index.mark_global_failed(format!("全局 skill 刷新任务失败: {error}"));
         }
 
-        let _ = app.emit(
-            AGENT_SKILLS_UPDATED_EVENT,
+        emit_agent_skills_updated(
+            &app,
             AgentSkillsUpdatedEvent {
                 scope: AgentSkillScope::Global,
                 project_id: None,
+                workspace_path: None,
             },
         );
     });
@@ -239,28 +268,36 @@ pub fn trigger_project_skill_refresh(
             index.mark_project_failed(project_id, format!("Project skill 刷新任务失败: {error}"));
         }
 
-        let _ = app.emit(
-            AGENT_SKILLS_UPDATED_EVENT,
+        emit_agent_skills_updated(
+            &app,
             AgentSkillsUpdatedEvent {
                 scope: AgentSkillScope::Project,
                 project_id: Some(project_id),
+                workspace_path: None,
             },
         );
     });
 }
 
-fn refresh_and_reconcile_blocking(
+pub(crate) fn refresh_and_reconcile_with_events_blocking(
     index: &AgentSkillIndex,
-    data_dir: &std::path::Path,
-    project: Option<(i64, &std::path::Path)>,
-) -> Result<u32, CommandError> {
-    AgentSkillService::refresh_global_from_home(index, None);
+    data_dir: &Path,
+    project: Option<(i64, &Path)>,
+    workspace_path: Option<&str>,
+    home_dir: Option<&Path>,
+) -> Result<(u32, Vec<AgentSkillsUpdatedEvent>), CommandError> {
+    AgentSkillService::refresh_global_from_home(index, home_dir);
     let mut changed_count = reconcile_saved_skills_in_data_dir(
         data_dir,
         &index.snapshot_global(),
         &AgentSkillScope::Global,
         None,
     )?;
+    let mut events = vec![AgentSkillsUpdatedEvent {
+        scope: AgentSkillScope::Global,
+        project_id: None,
+        workspace_path: None,
+    }];
 
     if let Some((project_id, repo_path)) = project {
         AgentSkillService::refresh_project(index, project_id, repo_path);
@@ -275,9 +312,23 @@ fn refresh_and_reconcile_blocking(
             &AgentSkillScope::Project,
             Some(project_id),
         )?;
+        events.push(AgentSkillsUpdatedEvent {
+            scope: AgentSkillScope::Project,
+            project_id: Some(project_id),
+            workspace_path: None,
+        });
+
+        if let Some(ws) = workspace_path.and_then(trim_workspace_path) {
+            AgentSkillService::refresh_worktree(index, project_id, Path::new(ws));
+            events.push(AgentSkillsUpdatedEvent {
+                scope: AgentSkillScope::Project,
+                project_id: Some(project_id),
+                workspace_path: Some(ws.to_string()),
+            });
+        }
     }
 
-    Ok(changed_count)
+    Ok((changed_count, events))
 }
 
 fn prepare_agent_skill_data_dir(
@@ -309,6 +360,12 @@ fn prepare_agent_skill_data_dir(
     Ok(data_dir)
 }
 
+#[cfg(test)]
+#[path = "agent_skill_commands_dto_tests.rs"]
+mod dto_tests;
+#[cfg(test)]
+#[path = "agent_skill_commands_swr_tests.rs"]
+mod swr_tests;
 #[cfg(test)]
 #[path = "agent_skill_commands_tests.rs"]
 mod tests;

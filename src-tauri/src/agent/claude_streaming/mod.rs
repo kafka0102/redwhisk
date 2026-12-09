@@ -19,8 +19,14 @@
 pub mod event_mapper;
 pub mod message;
 pub mod session;
+pub mod skill_dispatch;
+pub mod slash_commands;
 pub mod transport;
 pub mod user_input;
+
+#[cfg(test)]
+#[path = "session_slash_commands_tests.rs"]
+mod session_slash_commands_tests;
 
 pub use session::{ClaudeSessionConfig, ClaudeSessionHandle};
 pub use transport::ClaudeStreamingError;

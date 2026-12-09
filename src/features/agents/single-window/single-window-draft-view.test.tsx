@@ -32,6 +32,9 @@ import {
   resetStandaloneCreatePreferencesForTests,
   saveStandaloneCreatePreferences,
 } from "../session-create/standalone-session-preferences";
+import { clearAgentSkillsCacheForTesting } from "../../../shared/agent-skills/use-agent-skills";
+import type { AgentSkillRecord } from "../../../shared/agent-skills/agent-skill-commands";
+import type { AgentSlashCommand } from "../agent-slash-commands";
 import {
   SingleWindowDraftView,
   type SingleWindowDraftProject,
@@ -96,6 +99,25 @@ const startStandaloneMock = vi.mocked(startStandaloneAgentSession);
 const sendMessageMock = vi.mocked(sendAgentMessage);
 const deleteSessionMock = vi.mocked(deleteAgentSession);
 
+const draftTriggerMocks = vi.hoisted(() => ({
+  listAgentSkills: vi.fn(),
+  refreshAgentSkills: vi.fn(),
+  subscribeAgentSkillsUpdated: vi.fn(() => () => {}),
+  listAgentSlashCommands: vi.fn(),
+}));
+
+vi.mock("../../../shared/agent-skills/agent-skill-commands", () => ({
+  AGENT_SKILLS_UPDATED_EVENT: "agent-skills-updated",
+  listAgentSkills: draftTriggerMocks.listAgentSkills,
+  refreshAgentSkills: draftTriggerMocks.refreshAgentSkills,
+  reconcileSavedAgentSkills: vi.fn(),
+  subscribeAgentSkillsUpdated: draftTriggerMocks.subscribeAgentSkillsUpdated,
+}));
+
+vi.mock("../agent-slash-commands", () => ({
+  listAgentSlashCommands: draftTriggerMocks.listAgentSlashCommands,
+}));
+
 const DEMO_PROJECT: SingleWindowDraftProject = {
   id: 42,
   name: "RedWhisk",
@@ -156,6 +178,22 @@ function makeModelsResult(
 describe("SingleWindowDraftView", () => {
   beforeEach(() => {
     resetStandaloneCreatePreferencesForTests();
+    clearAgentSkillsCacheForTesting();
+    draftTriggerMocks.subscribeAgentSkillsUpdated.mockReturnValue(() => {});
+    draftTriggerMocks.listAgentSkills.mockReset();
+    draftTriggerMocks.listAgentSkills.mockResolvedValue({
+      skills: [],
+      globalStatus: "ready",
+      projectStatus: "ready",
+      lastError: null,
+    });
+    draftTriggerMocks.refreshAgentSkills.mockReset();
+    draftTriggerMocks.refreshAgentSkills.mockResolvedValue({ changedCount: 0 });
+    draftTriggerMocks.listAgentSlashCommands.mockReset();
+    draftTriggerMocks.listAgentSlashCommands.mockResolvedValue({
+      commands: [],
+      availability: "pending_connection",
+    });
     getLastUsedLaunchMock.mockReset();
     getLastUsedLaunchMock.mockResolvedValue({
       agentProfileId: null,
@@ -1307,7 +1345,9 @@ describe("SingleWindowDraftView", () => {
     });
 
     await user.type(
-      screen.getByPlaceholderText("Enter an instruction…"),
+      screen.getByPlaceholderText(
+        "Enter an instruction, $ for skills, / for native commands…",
+      ),
       "Use remembered launch",
     );
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -1350,7 +1390,9 @@ describe("SingleWindowDraftView", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     await user.type(
-      screen.getByPlaceholderText("Enter an instruction…"),
+      screen.getByPlaceholderText(
+        "Enter an instruction, $ for skills, / for native commands…",
+      ),
       "Fallback to default",
     );
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -1398,7 +1440,9 @@ describe("SingleWindowDraftView", () => {
     });
 
     await user.type(
-      screen.getByPlaceholderText("Enter an instruction…"),
+      screen.getByPlaceholderText(
+        "Enter an instruction, $ for skills, / for native commands…",
+      ),
       "After switching agent",
     );
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -1513,7 +1557,9 @@ describe("SingleWindowDraftView", () => {
 
     await user.keyboard("{Escape}");
     await user.type(
-      screen.getByPlaceholderText("Enter an instruction…"),
+      screen.getByPlaceholderText(
+        "Enter an instruction, $ for skills, / for native commands…",
+      ),
       "Keep remembered after refresh",
     );
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -1577,7 +1623,9 @@ describe("SingleWindowDraftView", () => {
 
     await user.keyboard("{Escape}");
     await user.type(
-      screen.getByPlaceholderText("Enter an instruction…"),
+      screen.getByPlaceholderText(
+        "Enter an instruction, $ for skills, / for native commands…",
+      ),
       "Fallback after refresh removal",
     );
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -1628,7 +1676,9 @@ describe("SingleWindowDraftView", () => {
 
     await user.keyboard("{Escape}");
     await user.type(
-      screen.getByPlaceholderText("Enter an instruction…"),
+      screen.getByPlaceholderText(
+        "Enter an instruction, $ for skills, / for native commands…",
+      ),
       "Updated default after refresh",
     );
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -1708,7 +1758,9 @@ describe("SingleWindowDraftView", () => {
 
     await user.keyboard("{Escape}");
     await user.type(
-      screen.getByPlaceholderText("Enter an instruction…"),
+      screen.getByPlaceholderText(
+        "Enter an instruction, $ for skills, / for native commands…",
+      ),
       "Switched back during async load",
     );
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -1762,7 +1814,9 @@ describe("SingleWindowDraftView", () => {
 
     await user.keyboard("{Escape}");
     await user.type(
-      screen.getByPlaceholderText("Enter an instruction…"),
+      screen.getByPlaceholderText(
+        "Enter an instruction, $ for skills, / for native commands…",
+      ),
       "Post-load switch back",
     );
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -1837,7 +1891,9 @@ describe("SingleWindowDraftView", () => {
     });
 
     await user.type(
-      screen.getByPlaceholderText("Enter an instruction…"),
+      screen.getByPlaceholderText(
+        "Enter an instruction, $ for skills, / for native commands…",
+      ),
       "Project 43 fresh draft",
     );
     await user.click(screen.getByRole("button", { name: "Send" }));
@@ -2269,5 +2325,420 @@ describe("SingleWindowDraftView", () => {
       resolveStart?.({ sessionId: 612 });
       await Promise.resolve();
     });
+  });
+
+  it("Draft 支持 $ Skill 补全插入与提交，TUI 模式同样保留补全与首条透传", async () => {
+    const user = userEvent.setup();
+    draftTriggerMocks.listAgentSkills.mockImplementation(
+      async ({ agentType }: { agentType?: string }) => {
+        if (agentType === "opencode") {
+          return {
+            skills: [
+              {
+                name: "tui-helper",
+                path: "/repo/.agents/skills/tui-helper/SKILL.md",
+                agentType: "opencode",
+                scope: "project",
+                projectId: DEMO_PROJECT.id,
+                sourceRoot: "/repo/.agents/skills",
+                description: "OpenCode TUI helper skill",
+                userInvocable: true,
+                disableModelInvocation: false,
+                overridesGlobal: false,
+              } satisfies AgentSkillRecord,
+            ],
+            globalStatus: "ready",
+            projectStatus: "ready",
+            lastError: null,
+          };
+        }
+        return {
+          skills: [
+            {
+              name: "tdd",
+              path: "/repo/.agents/skills/tdd/SKILL.md",
+              agentType: "codex",
+              scope: "project",
+              projectId: DEMO_PROJECT.id,
+              sourceRoot: "/repo/.agents/skills",
+              description: "Test driven workflow",
+              userInvocable: true,
+              disableModelInvocation: false,
+              overridesGlobal: false,
+            } satisfies AgentSkillRecord,
+          ],
+          globalStatus: "ready",
+          projectStatus: "ready",
+          lastError: null,
+        };
+      },
+    );
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          initialProfiles={[CODEX_JSON_PROFILE, OPENCODE_TUI_PROFILE]}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("combobox", { name: "选择模型" }),
+      ).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    const input = screen.getByRole("textbox", {
+      name: "消息输入",
+    }) as HTMLTextAreaElement;
+
+    fireEvent.change(input, {
+      target: { value: "使用 $", selectionStart: 4, selectionEnd: 4 },
+    });
+
+    await screen.findByRole("option", { name: /\$tdd/ });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("使用 $tdd ");
+    expect(startStandaloneMock).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(input).toHaveFocus();
+    });
+
+    // 切换到 OpenCode TUI 模式仍可使用当前 Profile 的 Skill 提示
+    await user.click(screen.getByRole("combobox", { name: "选择模型" }));
+    await user.click(await screen.findByRole("button", { name: "OpenCode" }));
+    await user.click(await screen.findByRole("option", { name: /free-model/ }));
+
+    fireEvent.change(input, {
+      target: { value: "run $tui", selectionStart: 8, selectionEnd: 8 },
+    });
+
+    await screen.findByRole("option", { name: /\$tui-helper/ });
+    fireEvent.keyDown(input, { key: "Tab" });
+    expect(input.value).toBe("run $tui-helper ");
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => {
+      expect(startStandaloneMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentProfileId: OPENCODE_TUI_PROFILE.id,
+          initialPrompt: "run $tui-helper",
+        }),
+      );
+    });
+  });
+
+  it("Draft 切换 Agent 后 / 原生命令菜单即时联动更新且不残留旧命令", async () => {
+    const user = userEvent.setup();
+    const claudeProfile: LaunchAgentProfile = {
+      id: 103,
+      name: "Claude",
+      agentType: "claude",
+      scope: "global",
+      projectId: null,
+      displayMode: "json",
+      enabled: true,
+      displayOrder: 2,
+    };
+
+    listModelsMock.mockResolvedValue(
+      makeModelsResult([{ modelId: "default-model", isDefault: true }]),
+    );
+    draftTriggerMocks.listAgentSlashCommands.mockImplementation(
+      async ({ agentProfileId }: { agentProfileId?: number | null }) => {
+        if (agentProfileId === CODEX_JSON_PROFILE.id) {
+          return {
+            commands: [
+              {
+                name: "review",
+                description: "Codex review",
+                inputHint: "[target]",
+                source: "built_in",
+              } satisfies AgentSlashCommand,
+            ],
+            availability: "ready",
+          };
+        }
+        if (agentProfileId === claudeProfile.id) {
+          return {
+            commands: [
+              {
+                name: "claude-cmd",
+                description: "Claude custom command",
+                inputHint: null,
+                source: "project_custom",
+              } satisfies AgentSlashCommand,
+            ],
+            availability: "ready",
+          };
+        }
+        return {
+          commands: [],
+          availability: "unsupported",
+        };
+      },
+    );
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          initialProfiles={[
+            CODEX_JSON_PROFILE,
+            OPENCODE_TUI_PROFILE,
+            claudeProfile,
+          ]}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("combobox", { name: "选择模型" }),
+      ).toHaveTextContent("default-model");
+    });
+
+    const input = screen.getByRole("textbox", {
+      name: "消息输入",
+    }) as HTMLTextAreaElement;
+
+    fireEvent.change(input, {
+      target: { value: "/", selectionStart: 1, selectionEnd: 1 },
+    });
+    await screen.findByRole("option", { name: /\/review/ });
+
+    // 切换到 OpenCode，菜单立刻转为 unsupported 空态，不再残留 /review
+    await user.click(screen.getByRole("combobox", { name: "选择模型" }));
+    await user.click(screen.getByRole("button", { name: "OpenCode" }));
+    await user.click(
+      await screen.findByRole("option", { name: /default-model/ }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole("option", { name: /\/review/ })).toBeNull();
+      expect(
+        screen.getByText("当前 Agent 不支持结构化 / 命令"),
+      ).toBeInTheDocument();
+    });
+
+    // 切换到 Claude，菜单展示 Claude 的原生命令并可 Enter 插入提交
+    await user.click(screen.getByRole("combobox", { name: "选择模型" }));
+    await user.click(screen.getByRole("button", { name: "Claude" }));
+    await user.click(
+      await screen.findByRole("option", { name: /default-model/ }),
+    );
+
+    await screen.findByRole("option", { name: /\/claude-cmd/ });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("/claude-cmd ");
+    expect(startStandaloneMock).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => {
+      expect(startStandaloneMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentProfileId: claudeProfile.id,
+        }),
+      );
+      expect(sendMessageMock).toHaveBeenCalledWith({
+        projectId: DEMO_PROJECT.id,
+        sessionId: 501,
+        message: "/claude-cmd",
+      });
+    });
+  });
+
+  it("Draft 无启用 Profile 时禁用 Skill 与 Slash Command 加载", async () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          initialProfiles={[]}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText(
+      "当前没有已启用的智能体配置，请先在设置中添加或启用智能体。",
+    );
+    expect(draftTriggerMocks.listAgentSkills).not.toHaveBeenCalled();
+    expect(draftTriggerMocks.listAgentSlashCommands).not.toHaveBeenCalled();
+  });
+
+  it("Draft IME 合成中不打开菜单且 Enter 不拦截不提交", async () => {
+    draftTriggerMocks.listAgentSkills.mockResolvedValue({
+      skills: [
+        {
+          name: "tdd",
+          path: "/repo/.agents/skills/tdd/SKILL.md",
+          agentType: "codex",
+          scope: "project",
+          projectId: DEMO_PROJECT.id,
+          sourceRoot: "/repo/.agents/skills",
+          description: "Test driven workflow",
+          userInvocable: true,
+          disableModelInvocation: false,
+          overridesGlobal: false,
+        } satisfies AgentSkillRecord,
+      ],
+      globalStatus: "ready",
+      projectStatus: "ready",
+      lastError: null,
+    });
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          initialProfiles={[CODEX_JSON_PROFILE]}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("combobox", { name: "选择模型" }),
+      ).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    const input = screen.getByRole("textbox", {
+      name: "消息输入",
+    }) as HTMLTextAreaElement;
+
+    fireEvent.compositionStart(input);
+    fireEvent.change(input, {
+      target: { value: "$td", selectionStart: 3, selectionEnd: 3 },
+    });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(startStandaloneMock).not.toHaveBeenCalled();
+    expect(input.value).toBe("$td");
+
+    fireEvent.compositionEnd(input, {
+      target: { value: "$td", selectionStart: 3, selectionEnd: 3 },
+    });
+    await screen.findByRole("option", { name: /\$tdd/ });
+  });
+
+  it("Profiles 加载中（selectedProfile == null）时禁用触发菜单且不请求技能与命令", async () => {
+    let resolveProfiles: ((profiles: LaunchAgentProfile[]) => void) | undefined;
+    listProfilesMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveProfiles = resolve;
+        }),
+    );
+
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const input = screen.getByRole("textbox", {
+      name: "消息输入",
+    }) as HTMLTextAreaElement;
+    fireEvent.change(input, {
+      target: { value: "$", selectionStart: 1, selectionEnd: 1 },
+    });
+
+    expect(
+      container.querySelector(".agents-composer__trigger-menu"),
+    ).toBeNull();
+    expect(draftTriggerMocks.listAgentSkills).not.toHaveBeenCalled();
+    expect(draftTriggerMocks.listAgentSlashCommands).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveProfiles?.([CODEX_JSON_PROFILE]);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(draftTriggerMocks.listAgentSkills).toHaveBeenCalledTimes(1);
+    });
+    expect(
+      container.querySelector(".agents-composer__trigger-menu"),
+    ).not.toBeNull();
+  });
+
+  it("提交进行中（draft.isSubmitting === true）即使已选定 Profile 也立即隐藏触发菜单", async () => {
+    const user = userEvent.setup();
+    let rejectStart: ((error: unknown) => void) | undefined;
+    startStandaloneMock.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectStart = reject;
+        }),
+    );
+    draftTriggerMocks.listAgentSkills.mockResolvedValue({
+      skills: [
+        {
+          name: "tdd",
+          path: "/repo/.agents/skills/tdd/SKILL.md",
+          agentType: "codex",
+          scope: "project",
+          projectId: DEMO_PROJECT.id,
+          sourceRoot: "/repo/.agents/skills",
+          description: "Test driven workflow",
+          userInvocable: true,
+          disableModelInvocation: false,
+          overridesGlobal: false,
+        } satisfies AgentSkillRecord,
+      ],
+      globalStatus: "ready",
+      projectStatus: "ready",
+      lastError: null,
+    });
+
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <SingleWindowDraftView
+          project={DEMO_PROJECT}
+          initialProfiles={[CODEX_JSON_PROFILE]}
+          onSessionCreated={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("combobox", { name: "选择模型" }),
+      ).toHaveTextContent("gpt-5.3-codex");
+    });
+
+    const input = screen.getByRole("textbox", {
+      name: "消息输入",
+    }) as HTMLTextAreaElement;
+    fireEvent.change(input, {
+      target: { value: "请执行 $", selectionStart: 5, selectionEnd: 5 },
+    });
+
+    await screen.findByRole("option", { name: /\$tdd/ });
+    expect(
+      container.querySelector(".agents-composer__trigger-menu"),
+    ).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => {
+      expect(
+        container.querySelector(".agents-composer__trigger-menu"),
+      ).toBeNull();
+    });
+
+    await act(async () => {
+      rejectStart?.(new Error("aborted"));
+      await Promise.resolve();
+    });
+
+    await screen.findByRole("option", { name: /\$tdd/ });
   });
 });

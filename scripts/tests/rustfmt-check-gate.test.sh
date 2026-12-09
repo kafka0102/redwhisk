@@ -56,4 +56,49 @@ rustfmt --edition 2021 --config skip_children=true "${sample}/src-tauri/src/draf
 git -C "${sample}" add src-tauri/src/draft.rs
 output="$(RUSTFMT_CHECK_ROOT="${sample}" bash "${gate}" --cached)" || fail "格式化后的暂存文件应通过：${output}"
 
+echo "==> --write 仅格式化未提交与指定文件，不触碰历史未格式化文件"
+wrepo="${tmp_dir}/write-repo"
+mkdir -p "${wrepo}/src-tauri/src"
+git -C "${wrepo}" init -q -b main
+git -C "${wrepo}" config user.email "redwhisk@example.test"
+git -C "${wrepo}" config user.name "RedWhisk Test"
+printf 'fn  untouched( ) {}\n' >"${wrepo}/src-tauri/src/untouched.rs"
+printf 'fn modified() {}\n' >"${wrepo}/src-tauri/src/modified.rs"
+git -C "${wrepo}" add -A
+git -C "${wrepo}" commit -q -m "init"
+
+printf 'fn  only_a( ) {}\n' >"${wrepo}/src-tauri/src/only_a.rs"
+printf 'fn  only_b( ) {}\n' >"${wrepo}/src-tauri/src/only_b.rs"
+RUSTFMT_CHECK_ROOT="${wrepo}" bash "${gate}" --write --files "${wrepo}/src-tauri/src/only_a.rs" >/dev/null ||
+  fail "--write --files 应成功格式化 only_a.rs"
+bash "${gate}" --files "${wrepo}/src-tauri/src/only_a.rs" >/dev/null ||
+  fail "only_a.rs 格式化后应通过检查"
+if bash "${gate}" --files "${wrepo}/src-tauri/src/only_b.rs" >/dev/null 2>&1; then
+  fail "--write --files 不应顺带格式化未指定的 only_b.rs"
+fi
+RUSTFMT_CHECK_ROOT="${wrepo}" bash "${gate}" --files "${wrepo}/src-tauri/src/only_b.rs" --write >/dev/null ||
+  fail "--files ... --write 反序参数也应格式化 only_b.rs"
+bash "${gate}" --files "${wrepo}/src-tauri/src/only_b.rs" >/dev/null ||
+  fail "only_b.rs 格式化后应通过检查"
+
+printf 'fn  modified( ) {}\n' >"${wrepo}/src-tauri/src/modified.rs"
+printf 'fn  added( ) {}\n' >"${wrepo}/src-tauri/src/added.rs"
+write_out="$(RUSTFMT_CHECK_ROOT="${wrepo}" bash "${gate}" --write)" || fail "--write 应通过：${write_out}"
+[[ "${write_out}" == *"已格式化"* ]] || fail "--write 输出缺少格式化统计：${write_out}"
+RUSTFMT_CHECK_ROOT="${wrepo}" bash "${gate}" >/dev/null ||
+  fail "--write 后未提交改动应全部通过 rustfmt 检查"
+[[ -z "$(git -C "${wrepo}" diff -- src-tauri/src/untouched.rs)" ]] ||
+  fail "--write 不得修改未改动历史文件 untouched.rs"
+[[ "$(cat "${wrepo}/src-tauri/src/untouched.rs")" == "fn  untouched( ) {}" ]] ||
+  fail "untouched.rs 内容不应被改写"
+
+for bad_flag in --cached "--from HEAD"; do
+  set +e
+  # shellcheck disable=SC2086
+  RUSTFMT_CHECK_ROOT="${wrepo}" bash "${gate}" --write ${bad_flag} >/dev/null 2>&1
+  rc=$?
+  set -e
+  [[ "${rc}" == "2" ]] || fail "--write ${bad_flag} 应退出 2，实际为 ${rc}"
+done
+
 echo "rustfmt check gate ok"

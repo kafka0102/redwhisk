@@ -111,7 +111,7 @@ for b in blocks:
     if p and p not in block_by_path:
         block_by_path[p] = b
 
-# 3. 收集 TS/JS 与 Rust 直接调用方
+# 3. 收集 TS/JS 与 Rust 直接调用方（Rust 精确路径消歧 + TS/JS 路径解析 + 上限折叠）
 STD_CRATE_PREFIXES = {"std", "core", "alloc"}
 
 
@@ -253,42 +253,127 @@ def find_rust_callers(repo_root: str, cf: str, changed_set: set[str]) -> set[str
     return found
 
 
-callers: set[str] = set()
+# 3. 收集 TS/JS 与 Rust 直接调用方（按模块路径精确消歧，避免跨目录同名误报）
+ts_callers: set[str] = set()
+rust_callers: set[str] = set()
 ts_test_re = re.compile(r"^src/.*\.(test|spec)\.(ts|tsx|js|jsx)$")
 ts_src_re = re.compile(r"^src/.*\.(ts|tsx|js|jsx)$")
+ts_ext_re = re.compile(r"\.(?:ts|tsx|js|jsx|mjs|cjs)$")
+ts_import_re = re.compile(
+    r"""(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]"""
+)
 rust_src_re = re.compile(r"^src-tauri/src/.*\.rs$")
 rust_skip_re = re.compile(r"(^|/)(mod|lib|main)\.rs$|_(test|tests)\.rs$|/tests/")
+rust_test_re = re.compile(
+    r"(?:_(?:test|tests|test_support)\.rs$|/tests/|/test_support\.rs$)"
+)
+
+
+def is_test_caller(path: str) -> bool:
+    return bool(ts_test_re.match(path) or rust_test_re.search(path))
+
+
+def strip_ts_ext(path: str) -> str:
+    return ts_ext_re.sub("", path)
+
 
 for cf in changed_files:
     if not ts_test_re.match(cf) and ts_src_re.match(cf):
-        base = os.path.splitext(os.path.basename(cf))[0]
-        if len(base) >= 3:
-            pat = rf"""(from|import).*['"][^'"]*/{re.escape(base)}(['"]|\.[a-z]+['"])"""
+        cf_no_ext = strip_ts_ext(cf)
+        base = os.path.basename(cf_no_ext)
+        search_token = (
+            os.path.basename(os.path.dirname(cf_no_ext))
+            if base == "index"
+            else base
+        )
+        if len(search_token) >= 3:
             proc = subprocess.run(
-                ["git", "-C", repo_root, "grep", "-l", "-E", pat, "--", "src"],
+                [
+                    "git",
+                    "-C",
+                    repo_root,
+                    "grep",
+                    "-l",
+                    "-F",
+                    search_token,
+                    "--",
+                    "src",
+                ],
                 capture_output=True,
                 text=True,
                 errors="replace",
             )
+            index_dir = (
+                os.path.dirname(cf_no_ext) if base == "index" else None
+            )
             for caller in proc.stdout.splitlines():
                 caller = caller.strip()
-                if caller and caller not in changed_set:
-                    callers.add(caller)
+                if not caller or caller in changed_set:
+                    continue
+                full_caller = os.path.join(repo_root, caller)
+                if not os.path.isfile(full_caller):
+                    continue
+                with open(full_caller, "r", encoding="utf-8", errors="replace") as tf:
+                    content = tf.read()
+                caller_dir = os.path.dirname(caller)
+                matched = False
+                for m in ts_import_re.finditer(content):
+                    spec = m.group(1)
+                    if spec.startswith("./") or spec.startswith("../"):
+                        resolved = os.path.normpath(
+                            os.path.join(caller_dir, strip_ts_ext(spec))
+                        ).replace("\\", "/")
+                    elif spec.startswith("@/"):
+                        resolved = os.path.normpath(
+                            "src/" + strip_ts_ext(spec[2:])
+                        ).replace("\\", "/")
+                    else:
+                        continue
+                    if resolved == cf_no_ext or (
+                        index_dir is not None and resolved == index_dir
+                    ):
+                        matched = True
+                        break
+                if matched:
+                    ts_callers.add(caller)
     elif rust_src_re.match(cf) and not rust_skip_re.search(cf):
-        callers.update(find_rust_callers(repo_root, cf, changed_set))
+        rust_callers.update(find_rust_callers(repo_root, cf, changed_set))
 
-sorted_callers = sorted(callers)
+all_callers = rust_callers | ts_callers
+prod_callers = sorted(c for c in all_callers if not is_test_caller(c))
+test_callers = sorted(c for c in all_callers if is_test_caller(c))
+ordered_callers = prod_callers + test_callers
+
+raw_max_callers = os.environ.get("REVIEW_MAX_CALLERS", "40")
+try:
+    max_callers = int(raw_max_callers)
+except ValueError:
+    max_callers = 40
+
+if not ordered_callers:
+    caller_output_lines = ["#   (none)\n"]
+elif max_callers > 0 and len(ordered_callers) > max_callers:
+    visible_callers = ordered_callers[:max_callers]
+    omitted_callers = ordered_callers[max_callers:]
+    omitted_prod = sum(1 for c in omitted_callers if not is_test_caller(c))
+    omitted_test = len(omitted_callers) - omitted_prod
+    caller_output_lines = [f"#   - {c}\n" for c in visible_callers]
+    caller_output_lines.append(
+        f"#   ... (omitted {len(omitted_callers)} more direct callers: {omitted_prod} prod, {omitted_test} test; set REVIEW_MAX_CALLERS=0 for full list)\n"
+    )
+else:
+    caller_output_lines = [f"#   - {c}\n" for c in ordered_callers]
 
 # 4. 计算精确 header 行数并输出头部 + 正文
 num_changed_lines = len(changed_files) if changed_files else 1
-num_caller_lines = len(sorted_callers) if sorted_callers else 1
+num_caller_lines = len(caller_output_lines)
 # header 行结构:
 #   1: # Review Index
 #   1: # (diff L* 为导出文件行号，src L* 为真实源码行号)
 #   1: # Changed files:
 #   N:   changed lines (or (none))
 #   1: # Direct callers:
-#   M:   caller lines (or (none))
+#   M:   caller lines (or (none) / omitted summary)
 #   1: blank line
 header_lines = 1 + 1 + 1 + num_changed_lines + 1 + num_caller_lines + 1
 
@@ -324,11 +409,7 @@ else:
                 )
 
 sys.stdout.write("# Direct callers:\n")
-if not sorted_callers:
-    sys.stdout.write("#   (none)\n")
-else:
-    for c in sorted_callers:
-        sys.stdout.write(f"#   - {c}\n")
+sys.stdout.writelines(caller_output_lines)
 if not index_only:
     sys.stdout.write("\n")
     sys.stdout.writelines(body_lines)

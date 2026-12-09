@@ -10,6 +10,7 @@ pub mod agent_session_stream;
 pub mod agent_session_terminal;
 pub mod agent_session_timeline;
 pub mod agent_skill;
+pub mod agent_slash_command;
 pub mod app_theme;
 pub mod app_update;
 pub mod change_request;

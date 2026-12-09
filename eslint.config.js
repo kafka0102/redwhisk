@@ -7,6 +7,7 @@ import tseslint from "typescript-eslint";
 import noRawFormPrimitives from "./eslint-rules/no-raw-form-primitives.js";
 import noWaitforMockCallOnly from "./eslint-rules/no-waitfor-mock-call-only.js";
 import openHtmlInBrowserResult from "./eslint-rules/open-html-in-browser-result.js";
+import requireUseSyncExternalStoreServerSnapshot from "./eslint-rules/require-use-sync-external-store-server-snapshot.js";
 
 export default tseslint.config(
   {
@@ -30,6 +31,8 @@ export default tseslint.config(
           "no-raw-form-primitives": noRawFormPrimitives,
           "no-waitfor-mock-call-only": noWaitforMockCallOnly,
           "open-html-in-browser-result": openHtmlInBrowserResult,
+          "require-use-sync-external-store-server-snapshot":
+            requireUseSyncExternalStoreServerSnapshot,
         },
       },
     },
@@ -38,6 +41,7 @@ export default tseslint.config(
       "react-refresh/only-export-components": "error",
       "local/no-raw-form-primitives": "error",
       "local/open-html-in-browser-result": "error",
+      "local/require-use-sync-external-store-server-snapshot": "error",
       // 未使用变量交由 @typescript-eslint 版本统一处理，避免与基础规则重复报错
       "no-unused-vars": "off",
       "@typescript-eslint/no-unused-vars": [
@@ -55,6 +59,7 @@ export default tseslint.config(
     rules: {
       "local/no-raw-form-primitives": "off",
       "local/open-html-in-browser-result": "off",
+      "local/require-use-sync-external-store-server-snapshot": "off",
       "local/no-waitfor-mock-call-only": "error",
     },
   },

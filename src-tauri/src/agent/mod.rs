@@ -1,3 +1,4 @@
+pub mod acp_commands;
 pub(crate) mod acp_permission;
 pub mod agent_event_broadcaster;
 pub mod antigravity_config;
@@ -31,6 +32,8 @@ pub mod session_registry;
 pub mod session_title;
 pub(crate) mod session_title_persist;
 pub(crate) mod session_token_usage;
+pub mod skill_prompt;
+pub mod slash_commands;
 pub mod terminal_log_tail;
 #[cfg(test)]
 pub(crate) mod test_support;

@@ -245,3 +245,179 @@ fn second_prompt_is_rejected_while_first_turn_is_running() {
     assert!(error.to_string().contains("already active"), "{error}");
     handle.shutdown();
 }
+
+#[test]
+fn captures_available_commands_update_on_handle_and_broadcaster_cache() {
+    use crate::agent::acp_commands::AgentSlashCommandCache;
+    use crate::agent::session_handle::AgentSessionHandle;
+    use crate::types::agent_profile::AgentType;
+    use crate::types::agent_slash_command::AgentSlashCommandSource;
+
+    const COMMANDS_ACP: &str = r#"#!/usr/bin/env bash
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  method=$(printf '%s' "$line" | sed -n 's/.*"method":"\([^"]*\)".*/\1/p')
+  case "$method" in
+    initialize)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1}}\n' "$id"
+      ;;
+    session/new)
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ag-cmd-1","update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Review diff"}]}}}\n'
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ag-cmd-1"}}\n' "$id"
+      ;;
+  esac
+done
+"#;
+
+    let temp = tempfile::tempdir().expect("temp");
+    let binary = write_script(temp.path(), "fake-cmds.sh", COMMANDS_ACP);
+    let event_log = Arc::new(Mutex::new(Vec::<AgentStreamEvent>::new()));
+    let cfg = base_config(&binary, temp.path(), Arc::clone(&event_log));
+    let project_id = cfg.project_id;
+    let cache = AgentSlashCommandCache::new();
+    let cache_ref = cache.clone();
+    cfg.broadcaster
+        .set_available_commands_handler(move |agent_type, project_id, commands| {
+            cache_ref.update(agent_type, project_id, commands.to_vec());
+        });
+
+    let handle = AntigravitySessionHandle::start(cfg).expect("start");
+    let trait_handle: &dyn AgentSessionHandle = &handle;
+    let live = trait_handle.available_slash_commands();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].name, "review");
+    assert_eq!(live[0].source, AgentSlashCommandSource::LiveSession);
+
+    let cached = cache
+        .get(AgentType::Antigravity, project_id)
+        .expect("cached via broadcaster");
+    assert_eq!(cached[0].name, "review");
+    assert_eq!(cached[0].source, AgentSlashCommandSource::CachedSession);
+    handle.shutdown();
+}
+
+#[test]
+fn backfill_early_commands_preserves_live_update_and_backfills_when_absent() {
+    use serde_json::json;
+    use std::collections::HashMap;
+
+    use super::catalog::AntigravityCatalog;
+    use super::event_mapper::AntigravityStreamMapper;
+    use super::session_control::backfill_early_commands;
+    use super::session_runtime::{handle_notification, SessionState};
+    use super::subagent_watcher::SubagentTracker;
+    use crate::agent::acp_commands::EarlyAcpCommandsCollector;
+
+    let temp = tempfile::tempdir().expect("temp");
+    let make_state = |session_id: &str| {
+        let mut mapper = AntigravityStreamMapper::new();
+        mapper.set_parent_session_id(session_id.to_string());
+        Arc::new(Mutex::new(SessionState {
+            session_id: Some(session_id.to_string()),
+            current_mode_id: None,
+            full_access_override: false,
+            catalog: AntigravityCatalog::default(),
+            mapper,
+            pending_permissions: HashMap::new(),
+            subagents: SubagentTracker::default(),
+        }))
+    };
+
+    // 1. Live update arrived after permanent handler registration must not be overwritten by cmd-early.
+    let collector_live = EarlyAcpCommandsCollector::new();
+    collector_live.record_notification(
+        "session/update",
+        &json!({
+            "sessionId": "ag-race-1",
+            "update": {
+                "sessionUpdate": "available_commands_update",
+                "availableCommands": [{ "name": "cmd-early" }]
+            }
+        }),
+    );
+    let state_live = make_state("ag-race-1");
+    let cfg_live = base_config(temp.path(), temp.path(), Arc::new(Mutex::new(Vec::new())));
+    handle_notification(
+        &state_live,
+        &cfg_live,
+        "session/update",
+        &json!({
+            "sessionId": "ag-race-1",
+            "update": {
+                "sessionUpdate": "available_commands_update",
+                "availableCommands": [{ "name": "cmd-live" }]
+            }
+        }),
+    );
+    assert_eq!(
+        backfill_early_commands(&collector_live, &state_live, "ag-race-1"),
+        None
+    );
+    let cmds_live = state_live.lock().unwrap().mapper.available_slash_commands();
+    assert_eq!(cmds_live.len(), 1);
+    assert_eq!(cmds_live[0].name, "cmd-live");
+
+    // 2. Explicit empty live update also blocks stale cmd-early backfill.
+    let collector_cleared = EarlyAcpCommandsCollector::new();
+    collector_cleared.record_notification(
+        "session/update",
+        &json!({
+            "sessionId": "ag-race-2",
+            "update": {
+                "sessionUpdate": "available_commands_update",
+                "availableCommands": [{ "name": "cmd-early" }]
+            }
+        }),
+    );
+    let state_cleared = make_state("ag-race-2");
+    handle_notification(
+        &state_cleared,
+        &cfg_live,
+        "session/update",
+        &json!({
+            "sessionId": "ag-race-2",
+            "update": {
+                "sessionUpdate": "available_commands_update",
+                "availableCommands": []
+            }
+        }),
+    );
+    assert_eq!(
+        backfill_early_commands(&collector_cleared, &state_cleared, "ag-race-2"),
+        None
+    );
+    assert!(state_cleared
+        .lock()
+        .unwrap()
+        .mapper
+        .available_slash_commands()
+        .is_empty());
+
+    // 3. When permanent handler received no commands update, cmd-early is backfilled.
+    let collector_early = EarlyAcpCommandsCollector::new();
+    collector_early.record_notification(
+        "session/update",
+        &json!({
+            "sessionId": "ag-race-3",
+            "update": {
+                "sessionUpdate": "available_commands_update",
+                "availableCommands": [{ "name": "cmd-early" }]
+            }
+        }),
+    );
+    let state_early = make_state("ag-race-3");
+    let event = backfill_early_commands(&collector_early, &state_early, "ag-race-3")
+        .expect("backfill event when no live update arrived");
+    assert!(matches!(
+        event,
+        AgentStreamEvent::AvailableCommandsUpdated { ref commands }
+            if commands.len() == 1 && commands[0].name == "cmd-early"
+    ));
+    let cmds_early = state_early
+        .lock()
+        .unwrap()
+        .mapper
+        .available_slash_commands();
+    assert_eq!(cmds_early.len(), 1);
+    assert_eq!(cmds_early[0].name, "cmd-early");
+}

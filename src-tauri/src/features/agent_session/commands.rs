@@ -555,12 +555,14 @@ pub async fn send_agent_message(
     input: SendAgentMessageInput,
 ) -> Result<(), CommandError> {
     let agent_sessions = state.agent_sessions.clone();
+    let agent_skills = state.agent_skills.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
         let service = build_agent_session_service(&database.connection);
         let project_id = input.project_id;
         let session_id = input.session_id;
-        let (title_updated, has_issue) = service.send_agent_message(input, &agent_sessions)?;
+        let (title_updated, has_issue) =
+            service.send_agent_message(input, &agent_sessions, &agent_skills)?;
         if title_updated {
             emit_agent_session_list_changed(
                 &app,
