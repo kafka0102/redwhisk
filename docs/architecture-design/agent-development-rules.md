@@ -21,11 +21,11 @@
 
 前端按 feature / workbench surface 组织：
 
-- `src/app/`：应用入口、Activity 路由、Workbench shell、全局壳层样式。
-- `src/features/project/`：Project Home、Project card、Project Switcher、Project command wrapper。
+- `src/app/`：应用入口（`src/app/app.tsx`）、窗口 surface 分流（`src/app/app-surface.ts`）与单窗口主工作台壳层（`src/app/single-window/`）。
+- `src/features/project/`：Create Project Dialog、项目详情表单与 Project command wrapper。
 - `src/features/issues/`：Issues Activity、Issue Dialog、Run Prompt、Completion、Summary。
-- `src/features/agents/`：Agents Activity、Session list、Codex 结构化消息流、composer 输入框、Issue Inspector。
-- `src/features/settings/`：Project Settings、Agent Profile 表单和 Settings command wrapper。
+- `src/features/agents/`：单窗口 Sessions 视图、跨项目通知、结构化消息流、composer 输入框、Session Side Panel。
+- `src/features/settings/`：统一设置页（`UnifiedSettingsActivity`）、通用偏好、项目管理、Agent Profile/Skill/Label 面板及 Settings command wrapper。
 - `src/features/terminals/`：Project Terminal、终端配置和快捷命令。
 - `src/features/app-update/`：应用版本检测与更新提示 badge、Release 外链引导。
 - `src/features/changes/`：Changes Activity，工作区变更条件轮询与渲染。
@@ -252,11 +252,10 @@ RedWhisk 是本地桌面开发工具，不是 SaaS 管理后台或营销页面�
 
 必须遵守：
 
-- Project Home 是首屏；未选择 Project 前不显示 Activity Bar。
-- Project 工作台 Activity Bar 路由以 `src/app/` 与 [项目代码地图](./project-map.md) 为准。
-- Project Switcher 属于窗口顶部 chrome，不属于内容 Header。
-- Activity Bar 主分组里的 `Settings` 是 Project Settings；Global Settings 是左侧菜单底部的仅图标 shell action，不属于 Project Activity 列表。
-- Agents Activity 使用左右两栏：左侧 Session list（支持独立 Session 新建入口），右侧按 **Session 展示形式快照** 选择主区——`json` 为结构化 Agent Session View（消息流 + 底部固定 composer）；`tui` 为 Agent TUI 会话视图（交互式 xterm，输入直达 PTY）。
+- 主工作台壳层、顶栏项目选择器（`ProjectScopePopover`）与左侧 `SingleWindowActivityBar` 视图切换以 `src/app/single-window/` 与 [项目代码地图](./project-map.md) 为准；无项目时仍在主工作台壳层内展示引导空态与添加项目入口。
+- 顶栏项目选择下拉（`ProjectScopePopover`）与更新提示徽标属于窗口顶部通栏 `SingleWindowHeader`（`src/app/single-window/single-window-header.tsx`），不属于内容区 Header。
+- 左侧 `SingleWindowActivityBar`（`src/app/single-window/single-window-activity-bar.tsx`）分割线下方紧跟唯一设置入口 `settings`（`Bolt` 图标），打开统一设置页 `UnifiedSettingsActivity`（`src/features/settings/unified-settings-activity.tsx`），不再拆分为底部全局设置按钮与项目级设置两套入口。
+- `sessions` 视图使用左中（可选右栏）布局：左侧跨项目 `SingleWindowSidebar`（支持 `+` 新建独立 Session 草稿 `SingleWindowDraftView`），中间 `SingleWindowSessionsPane`（`src/features/agents/single-window/single-window-sessions-pane.tsx`）按 **Session 展示形式快照** 选择主区——`json` 为结构化 Agent Session View（消息流 + 底部固定 composer）；`tui` 为 Agent TUI 会话视图（交互式 xterm，输入直达 PTY）。
 - composer 的模型 / Think / modes 等 UI 能力位以 `list_agent_models.capabilities`（`descriptor.ui_capabilities()` 投影）为唯一来源；前端不得维护按 agentType 的静态能力双表。
 - Settings 页面外层布局遵守 [Settings 页面布局规范](./settings-page-layout.md)。
 - 基础视觉使用 `src/shared/styles/tokens.css` 的 token；不要局部重新发明字体、圆角、焦点和色板体系。
@@ -309,7 +308,7 @@ Issue 已完成时的主区直接且始终展示归档视图 `src/features/agent
 
 ### 新增 AgentType 门禁
 
-扩展 `AgentType`（Rust 枚举 / 前端 TS 联合类型 / SQLite CHECK）时，**禁止只改枚举本身**。漏同步 repository 解析会导致 Agents 页 `list_agent_sessions` 对已落库会话抛 `rusqlite::Error::InvalidQuery`（界面文案常为「Agent Session 启动失败。 Query is not read-only」），表现为「用新 agent 跑过一次后 session 列表全挂；删 session / 回 backlog 后恢复」。
+扩展 `AgentType`（Rust 枚举 / 前端 TS 联合类型 / SQLite CHECK）时，**禁止只改枚举本身**。漏同步 repository 解析会导致 Sessions 视图 `list_agent_sessions` 对已落库会话抛 `rusqlite::Error::InvalidQuery`（界面文案常为「Agent Session 启动失败。 Query is not read-only」），表现为「用新 agent 跑过一次后 session 列表全挂；删 session / 回 backlog 后恢复」。
 
 **唯一持久化字符串表**：`AgentType::as_db_str` / `AgentType::from_db_str`（`src-tauri/src/types/agent_profile.rs`）。
 
@@ -387,7 +386,7 @@ Git 命令 adapter（`src-tauri/src/git/command.rs`）必须把同一套 login+i
 - 不把 Codex 写死为通用 UI 命令语义；按钮和流程文案使用 Agent 泛称，配置项中体现 Codex。
 - 迁移旧页面时，优先处理运行时真实可见路径，顺手清理同区域未国际化的 `placeholder`、`aria-label`、状态文案与空态文案。
 
-默认 locale：生产首启 `zh`（由 `app.tsx` 经 `initialLocale={getDefaultLocale()}` 注入）；locale 持久化键 `redwhisk.locale`。语言切换经全局设置「语言偏好」或 `setLocale()`，即时生效。
+默认 locale：生产首启 `zh`（由 `src/app/app.tsx` 经 `initialLocale={getDefaultLocale()}` 注入）；locale 持久化键 `redwhisk.locale`。语言切换经通用设置「语言偏好」或 `setLocale()`，即时生效。
 
 测试：
 

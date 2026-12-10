@@ -1,5 +1,7 @@
 # ADR 0004：应用版本检测走 GitHub Release 外链引导
 
+> **状态补充**：本 ADR 第 5 条中关于「多窗口通过 Tauri event 同步 UI 状态」与「Project Home 不展示版本提醒」的描述，已随 [ADR-0072](./0072-remove-multi-window-mode.md) 收敛为单窗口工作台顶栏统一展示（`update-prompt-changed` 事件与设置「关于」页入口保留）；其余版本检测、Release 外链与冷却/忽略偏好策略仍适用。
+
 ## 状态
 
 已采纳。

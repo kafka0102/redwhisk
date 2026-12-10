@@ -36,7 +36,7 @@
 
 ```
 src/
-  app/                                          应用入口、Activity 路由、single-window/ 壳层
+  app/                                          应用入口、窗口 surface 分流与 single-window/ 主工作台壳层
   features/{project,issues,agents,settings,changes,code,terminals,app-update}/  业务模块
   shared/{commands,agent-skills,i18n,styles,layout,paths,tauri-event,workspace,audio}/       跨 feature 复用（sidebar-width.ts 等）
   components/ui/                                shadcn 基础 UI primitive

@@ -1,5 +1,7 @@
 # 0067. Agents Activity 保活与 TUI/归档返回滚动位置
 
+> **状态补充**：[ADR-0072](./0072-remove-multi-window-mode.md) 移除旧多窗口壳层（`AppShell` / `ActivityRouter`）及孤儿 `AgentsActivity` 后，本 ADR 第 1 条与第 5 条中 TUI/归档保活宿主与删除清理触发点已迁移至单窗口宿主 `src/features/agents/single-window/single-window-sessions-pane.tsx`（经 `src/app/single-window/single-window-workbench-app.tsx` 保活挂载）与 `src/app/single-window/single-window-terminals-host.tsx`（及内嵌 `ProjectTerminalsActivity`）；第 2–4 条的返回滚动状态机、分级策略与写者代际清理机制继续有效。
+
 ## 状态
 
 采纳（已执行）。

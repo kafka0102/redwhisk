@@ -47,6 +47,7 @@ completion_attempts 保留历史完成尝试审计。
 | `change_request_details`                | PR/MR 详情快照           | 每个 change request 一条。未拉详情时四个 JSON 列是 `[]`。拉过详情后 `files_json` 是快照对象，含 `files`、`labels`、`commitCount`、`additions`、`deletions`、`blockingReasons`、`reviewers`、`mergeMethod`、`mergeCommitSha`，不是裸文件数组。`checks_json`、`reviews_json`、`comments_json` 仍是数组 |
 | `projects.last_change_request_synced_at` / `last_change_request_sync_error` | PR/MR 同步水位 | `0066_change_request_sync_status` 新增。错误码为 `credential_expired`、`cli_missing`、`offline`、`rate_limited`、`cache_failed` |
 | `issue_pull_requests.change_request_id` | 历史 URL 升级            | 可空，引用 `change_requests`。解析失败保持 null，URL 原文不变 |
+| `app_preferences`                       | 应用级键值偏好           | `0070_app_preferences` 新增（`key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL`）。当前活跃持久化 `last_used_agent_launch`（JSON，记录最近一次成功启动的 `agentProfileId` 与 `modelId`）；历史键 `window_mode` 已随 [ADR-0072](../adr/0072-remove-multi-window-mode.md) 退役，老库残余行无害忽略 |
 
 ## 数据约定
 
@@ -71,7 +72,8 @@ completion_attempts 保留历史完成尝试审计。
 11. `0066_change_request_sync_status` 只给 `projects` 增加 PR/MR 同步水位和最后错误。不修改 `0065`。登记仍在 `db/migration_list_tail.rs`。
 12. `0067_project_issue_display_mode` 只给 `projects` 增加项目级 `issue_display_mode`，合法值为 `board` / `list`，已有项目默认 `board`；不修改已发布 migration，也不改 Issue、会话、PR/MR 或其他项目设置。
 13. `0069_standalone_session_title_source` 给 `agent_sessions` 增加 `title_source TEXT NOT NULL DEFAULT 'user'`（紧接 `0068_agent_profiles_antigravity` 登记在 `db/migration_list_tail.rs`）。存量行自动落为 `'user'` 以锁定既有标题不被覆盖；新建未命名独立 Session 写入 `'placeholder'`，合法来源集合为 `'placeholder'` | `'prompt'` | `'auto'` | `'user'`（语义见 `SessionTitleSource`）。不修改已发布 migration。
-14. `0071_project_management_settings` 给 `projects` 增加 `hidden_in_all INTEGER NOT NULL DEFAULT 0 CHECK (hidden_in_all IN (0, 1))`、`pinned_at INTEGER` 与 `last_issue_activity_at INTEGER`（登记在 `db/migration_list_tail.rs`），并将存量 `last_issue_activity_at` 回填为 `issues.updated_at` 与 `issue_actions.created_at` 最大值（无 Issue 时回退 `last_opened_at` / `created_at`）。不修改已发布 migration。
-15. `0072_issue_remote_event_avatar` 给 `issue_remote_events` 增加可空 `actor_avatar_url TEXT`（登记在 `db/migration_list_tail.rs`），存量记录保持 `NULL`；重复同步时，`issue_remote_events` 仅在传入非空安全 URL 且既有 `actor_avatar_url` 为空或变更时回填，不改写既有 `event_type`、`actor_login`、`payload_json` 与 `remote_created_at`；`issue_remote_comments` 仅在传入非空安全 URL 且既有 `author_avatar_url` 为空或变更时回填 `author_avatar_url`，不改写既有 `body`、`remote_created_at` 与 `remote_updated_at`。不修改已发布 migration。
+14. `0070_app_preferences` 新建通用键值表 `app_preferences`（`key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL`，登记在 `src-tauri/src/db/migration_list_tail.rs`），当前由 `src-tauri/src/db/app_preferences_repository.rs` 用于存储 `last_used_agent_launch` 偏好；原 `window_mode` 键已随 [ADR-0072](../adr/0072-remove-multi-window-mode.md) 退役，不修改已发布 migration，也不新增删行迁移，老库残余 `window_mode` 行无害忽略。
+15. `0071_project_management_settings` 给 `projects` 增加 `hidden_in_all INTEGER NOT NULL DEFAULT 0 CHECK (hidden_in_all IN (0, 1))`、`pinned_at INTEGER` 与 `last_issue_activity_at INTEGER`（登记在 `db/migration_list_tail.rs`），并将存量 `last_issue_activity_at` 回填为 `issues.updated_at` 与 `issue_actions.created_at` 最大值（无 Issue 时回退 `last_opened_at` / `created_at`）。不修改已发布 migration。
+16. `0072_issue_remote_event_avatar` 给 `issue_remote_events` 增加可空 `actor_avatar_url TEXT`（登记在 `db/migration_list_tail.rs`），存量记录保持 `NULL`；重复同步时，`issue_remote_events` 仅在传入非空安全 URL 且既有 `actor_avatar_url` 为空或变更时回填，不改写既有 `event_type`、`actor_login`、`payload_json` 与 `remote_created_at`；`issue_remote_comments` 仅在传入非空安全 URL 且既有 `author_avatar_url` 为空或变更时回填 `author_avatar_url`，不改写既有 `body`、`remote_created_at` 与 `remote_updated_at`。不修改已发布 migration。
 
 不得从 React 直接读写 SQLite，也不得用前端缓存替代状态事实源。

@@ -2,52 +2,53 @@
 
 ## 适用范围
 
-本文约束 Project Settings 页面后续所有模块的外层布局。Settings 当前包含 `General` 和 `Agents` 两个模块，后续新增模块必须复用同一套布局模板，不为单个模块重新设计页面骨架。Global Settings 可以复用同一套两栏视觉语言，但它是应用级设置入口，不属于 Project Settings 模块列表。
+本文约束统一设置页 `UnifiedSettingsActivity`（`src/features/settings/unified-settings-activity.tsx`）与菜单 `UnifiedSettingsMenu`（`src/features/settings/unified-settings-menu.tsx`）的外层布局。主工作台左侧 `SingleWindowActivityBar` 分割线下的唯一设置入口（`settings`）直接打开该页面，后续新增设置模块必须复用同一套两栏模板，不再拆分「Project Settings / Global Settings」双入口或为单个模块重新设计页面骨架。
 
 ## 布局结构
 
 Settings 页面使用左右两栏：
 
-- 左侧为菜单栏，承载设置模块入口。
-- 中间为可拖动分割线。
-- 右侧为当前设置模块内容。
+- 左侧为分组菜单栏（`.settings-menu`），承载全局设置、项目选择与项目设置、其他入口。
+- 中间为可拖动分割线（`.settings-splitter`）。
+- 右侧为当前设置模块内容区（`.settings-content-pane` → `.settings-content`）。
 
-左侧菜单栏默认宽度为 `180px`，最小宽度为 `180px`，最大宽度为 `420px`。分割线必须从页面顶部连续延伸到底部，拖动调整宽度的实现参考 Agents Activity 的 splitter 行为，包括 `col-resize` 光标、拖动期间禁止文本选择、focus 样式和可访问标签。
+左侧菜单栏默认宽度为 `DEFAULT_ACTIVITY_SIDEBAR_WIDTH = 230px`（`src/shared/layout/sidebar-width.ts`），拖拽范围为 `180px`–`420px`（键盘步进 `SIDEBAR_RESIZE_STEP = 16px`）。分割线必须从页面顶部连续延伸到底部，支持 `col-resize` 光标、拖动期间禁止文本选择、focus 样式与键盘/ARIA 可访问属性。
 
-## 菜单项
+## 菜单分组与项目选择器
 
-Settings 菜单项由图标和文字组成。
+Settings 菜单项由图标和文字组成，按三个固定分组组织：
 
-Project Settings 当前菜单项包括：
-
-- `General`
-- `Agents`
-- `Labels` / `Skills`（按实现扩展，仍复用同一两栏骨架）
-
-Global Settings 当前菜单项包括：
-
-- `Profile`（个人资料）
-- `Preferences`（偏好设置）
-- `About`（关于：产品标识、版本与检查更新；内容区可垂直居中展示，不强制套用 80% 表单 card 模板）
+- **全局**：
+  - `general`（通用设置）：`UnifiedSettingsGeneralPanel`（`src/features/settings/unified-settings-general-panel.tsx`），包含主题、语言、正文内容字号与通知提醒（不含「窗口模式」选择器及待重启横幅）。
+  - `profile`（个人资料）
+  - `projects`（项目管理）
+  - `agents`（智能体）：右侧头部集成 `ScopeFilterBar`（全部 / 全局 / 当前项目）。
+  - `skills`（技能）：右侧头部集成 `ScopeFilterBar` 与刷新/新建入口。
+  - `labels`（标签）：右侧头部集成 `ScopeFilterBar`。
+- **项目**：
+  - 存在至少一个项目时，在分组标题下方渲染项目选择器（基于 `src/components/ui/select.tsx` 的 shadcn `Select`，`.settings-menu__project-picker`），切换所选项目后联动 `project-general`、`project-issues` 及作用域过滤。
+  - `project-general`（项目常规）
+  - `project-issues`（Issue 与完成）
+  - 当没有任何可用项目时，选中项目分组模块在右侧展示 `NoProjectEmptyState`（`src/features/settings/unified-settings-chrome.tsx`）。
+- **其他**：
+  - `about`（关于：产品标识、版本与检查更新；`.about-panel` 内容区居中展示，不强制套用常规表单 card 模板）。
 
 图标优先使用项目已依赖的 `lucide-react`。如后续改用外部图标资源，必须保存为本地资产，并确认 license 允许随应用分发。
 
-选中项必须使用灰色或等价的 `var(--color-surface-muted)` 背景色进行区分，并保留语义状态，例如 `aria-pressed`。选中态背景需要横向铺满菜单可点击区域，不能因为额外外边距出现左右留白；也不能只依赖颜色表达。
+选中项必须使用灰色或等价的 `var(--color-surface-muted)` 背景色进行区分，并保留语义状态（`aria-pressed`）。选中态背景需要横向铺满菜单可点击区域，不能因为额外外边距出现左右留白；也不能只依赖颜色表达。
 
 ## 右侧内容模板
 
-点击任一菜单项时，右侧区域必须使用统一模板：
+点击任一菜单项时，右侧区域（`SettingsContentFrame` 与通用设置容器）必须使用统一模板：
 
-1. 顶部显示当前选中的菜单名称，例如 `General` 或 `Agents`。
+1. 顶部（`.settings-section__header`）显示当前选中的菜单名称（`<h3>`），列表类面板可在右侧附带 `headerAction`（如 `ScopeFilterBar` 与操作按钮）。
 2. 右侧标题仅显示文字，不重复展示图标；图标只保留在左侧菜单。
-3. 标题下方直接渲染该菜单对应的 card 内容，不额外插入标题分割线。
+3. 标题下方直接渲染该菜单对应的 `.settings-section__body` 内容，不额外插入标题分割线。
 
-右侧具体内容容器默认使用右侧区域的 `80%` 宽度，并在右侧区域内水平居中。容器必须保留 `min-width: 0`、响应式约束和溢出保护，避免窄屏时内容越界；当右侧区域过窄时可以退化为接近 `100%` 的可用宽度，但默认设计基线仍是 `80%`。
-
-General、Agents 以及后续新增 Settings 菜单项都必须复用该右侧内容容器。单个模块不得自行定义与 80% 居中规则冲突的外层宽度；模块内部 card、table 或表单可以在该容器内按内容需要布局。General 表单 card 不得设置固定高度，应由内容自然撑开。
+右侧具体内容容器基线使用 `min(80%, 1100px)` 并在右侧区域内水平居中，保留 `min-width: 0`、响应式约束和溢出保护，避免窄屏时内容越界（`src/shared/styles/settings.css` 对偏好表单、项目常规表单与表格类模块按密度做了居中宽度适配）。新增模块不得自行定义破坏外层两栏与居中的宽度；表单 card 不得设置固定高度，应由内容自然撑开。
 
 标题、表单、列表、状态信息和空态不得与左侧菜单、分割线或页面边界重叠。模块内部可以组织自己的表单和列表，但不得改变 Settings 页面的外层两栏和内容宽度约束。
 
 ## 非目标
 
-本规范不新增 Project Settings 业务字段，不调整 Agent Profile 的数据模型和状态流。Global Settings 复用布局时仍必须保持应用级偏好与项目级设置的产品边界。
+本规范不新增业务字段，不调整 Agent Profile / Project / Issue 的数据模型和状态流，仍保持应用级偏好与项目级配置的产品边界。

@@ -1,5 +1,7 @@
 # 0030. 应用主题偏好跨窗口同步与运行中 PTY 颜色尽力跟随
 
+> **状态补充**：[ADR-0072](./0072-remove-multi-window-mode.md) 移除多项目多窗口后，本 ADR 第 2 条的跨窗口同步范围收敛为主窗口（`"main"`）与独立会话监控浮窗（`"session-monitor"`）；`set_app_theme` 单一写入路径、`app-theme-preference-changed` 事件及运行中 PTY 颜色推送策略保持不变。
+
 **状态**：采纳
 
 ## 背景
