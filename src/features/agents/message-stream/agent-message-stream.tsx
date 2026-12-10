@@ -22,6 +22,7 @@ import { useAgentMessageStream } from "./use-agent-message-stream";
 import { useExpandTimelineEntry } from "./use-expand-timeline-entry";
 import { AgentMessageCards } from "./agent-message-cards";
 import { installSelectionDragClamp } from "./selection-drag-clamp";
+import { hasTrailingActiveReasoning } from "./reasoning-state";
 import { useParentOutputStalled } from "./parent-output-stall";
 import { useMessageStreamReturnScroll } from "./message-stream-return-scroll";
 import { PIN_TO_BOTTOM_THRESHOLD_PX, useScrollNav } from "./scroll-nav";
@@ -144,18 +145,22 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   } = state;
   const isClaude = agentType === "claude" || agentType === "claude_code";
   const isTurnActive = turnStatus === "running" || isTurnRunning;
-  // Claude Code 首次运行时，从用户消息展示到 Claude 首条输出之间有数秒连接延迟。
-  // 此前对 Claude 完全隐藏「正在思考」占位，导致这段空白无反馈。现在改为：
-  // Claude 一旦有任意产出（assistant_message/reasoning/tool_call/todo/error/
-  // compaction）就永久隐藏占位行；在此之前若 turn 正在运行则展示。
-  // Codex 保持原行为（turn 运行时始终展示）。
+  // Claude 一旦有任意产出就永久隐藏首轮等待占位行；非 Claude 若末尾已有一张
+  // 活跃的无时长思考卡且未发生 5 分钟停滞，同样隐藏底部重复的「正在思考…」。
   const hasClaudeOutput =
     isClaude && entries.some((entry) => entry.kind !== "user_message");
-  const shouldShowThinking = isTurnActive && (!isClaude || !hasClaudeOutput);
   const parentOutputStalled = useParentOutputStalled(
     activityEntries ?? entries,
     isTurnActive,
   );
+  const hasTrailingActiveReasoningCard = hasTrailingActiveReasoning(
+    entries,
+    isTurnActive,
+  );
+  const shouldShowThinking =
+    isTurnActive &&
+    (!isClaude || !hasClaudeOutput) &&
+    (!hasTrailingActiveReasoningCard || parentOutputStalled);
 
   // 新内容到达时，若用户贴底则滚动到底。
   const lastSignature =
@@ -167,6 +172,8 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     isInitialized,
     turnStatus,
     shouldShowThinking,
+    hasTrailingActiveReasoningCard,
+    parentOutputStalled,
     hasClaudeOutput,
     turnInterrupted,
     subagentInterrupted,
@@ -200,6 +207,8 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     lastSignature,
     turnStatus,
     shouldShowThinking,
+    hasTrailingActiveReasoningCard,
+    parentOutputStalled,
     hasClaudeOutput,
     turnInterrupted,
     subagentInterrupted,
@@ -224,6 +233,8 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
     lastSignature,
     turnStatus,
     shouldShowThinking,
+    hasTrailingActiveReasoningCard,
+    parentOutputStalled,
     hasClaudeOutput,
     turnInterrupted,
     subagentInterrupted,

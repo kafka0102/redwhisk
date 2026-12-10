@@ -3,7 +3,13 @@
 // 按 `MessageStreamEntry.kind` 分发到对应的子卡片组件。视觉遵循 DESIGN_GUIDE：
 // 黑白灰优先、13px body、1px 边框、无阴影、状态不只靠颜色（Badge + 文字）。
 
-import { AlertCircle, ChevronDown, ListChecks, Sparkles } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ListChecks,
+  Sparkles,
+} from "lucide-react";
 import { memo, useCallback, useMemo, useState } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
@@ -23,6 +29,7 @@ import { extractUserMessageImageAttachments } from "./use-session-image-preview"
 import { UserMessageAttachments } from "./user-message-attachments";
 import { UserMessageBubble } from "./user-message-bubble";
 import { groupMessageStreamBlocks } from "./worklog-blocks";
+import { isTrailingActiveReasoningBlock } from "./reasoning-state";
 import { WorklogGroupCard } from "./worklog-group-card";
 
 interface AgentMessageCardsProps {
@@ -96,7 +103,7 @@ export const AgentMessageCards = memo(function AgentMessageCards({
 
   return (
     <>
-      {blocks.map((block) =>
+      {blocks.map((block, blockIndex) =>
         block.kind === "subagent_group" ? (
           <SubagentActivityGroupCard
             key={block.id}
@@ -121,7 +128,11 @@ export const AgentMessageCards = memo(function AgentMessageCards({
           <MessageCard
             key={block.entry.id}
             entry={block.entry}
-            reasoningInProgress={reasoningInProgress}
+            reasoningInProgress={isTrailingActiveReasoningBlock(
+              blocks,
+              blockIndex,
+              reasoningInProgress,
+            )}
             isDetailOpen={expandedEntryIds.includes(block.entry.id)}
             loadError={entryLoadErrors[block.entry.id]}
             onEntryExpandedChange={onEntryExpandedChange}
@@ -338,19 +349,41 @@ function ReasoningCard({
   /** 已完成 reasoning 的时长文案 formatter：入参为秒。 */
   completedLabel: (seconds: number) => string;
 }) {
-  // durationMs 表示这块思考已经结束。没有时长时，只有轮次仍在跑才显示
-  // 「正在思考…」；轮次结束后（例如正在等用户回复）改为「思考过程」。
+  // durationMs 表示这块思考已经结束；只有轮次仍在跑且位于消息流末尾的
+  // 无时长思考块才处于活跃态，其余前序或已结束轮次的思考块一律结算。
+  const isActiveReasoning = item.durationMs == null && inProgress;
   const label =
     item.durationMs != null
       ? completedLabel(Math.max(1, Math.round(item.durationMs / 1000)))
-      : inProgress
+      : isActiveReasoning
         ? thinkingLabel
         : settledLabel;
   return (
     <article className="agents-message__entry agents-message__entry--reasoning">
       <details className="agents-message__reasoning">
-        <summary className="agents-message__reasoning-summary">
-          <Sparkles aria-hidden="true" size={13} strokeWidth={1.8} />
+        <summary
+          className={`agents-message__reasoning-summary${
+            isActiveReasoning
+              ? " agents-message__reasoning-summary--active"
+              : ""
+          }`}
+          data-reasoning-state={isActiveReasoning ? "active" : "settled"}
+        >
+          {isActiveReasoning ? (
+            <Sparkles
+              aria-hidden="true"
+              size={13}
+              strokeWidth={1.8}
+              className="agents-message__reasoning-icon agents-message__reasoning-icon--active"
+            />
+          ) : (
+            <Check
+              aria-hidden="true"
+              size={13}
+              strokeWidth={1.8}
+              className="agents-message__reasoning-icon agents-message__reasoning-icon--settled"
+            />
+          )}
           <span>{label}</span>
           <ChevronDown
             aria-hidden="true"

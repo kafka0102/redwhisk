@@ -272,10 +272,10 @@ describe("AgentMessageStream", () => {
     });
     render(<AgentMessageStream projectId={1} sessionId={3} />);
     await waitFor(() => {
-      expect(screen.getByText("Thought process")).toBeInTheDocument();
+      expect(screen.getByText("Thought")).toBeInTheDocument();
     });
     const details = screen
-      .getByText("Thought process")
+      .getByText("Thought")
       .closest("details") as HTMLDetailsElement | null;
     expect(details?.open).toBe(false);
     expect(screen.getByText("我先想想")).toBeInTheDocument();
@@ -772,7 +772,7 @@ describe("AgentMessageStream", () => {
 
     expect(screen.queryByText("Thinking...")).not.toBeInTheDocument();
     expect(screen.queryByText("Thinking")).not.toBeInTheDocument();
-    expect(screen.getByText("Thought process")).toBeInTheDocument();
+    expect(screen.getByText("Thought")).toBeInTheDocument();
     expect(screen.getByText("Reply with 1-3.")).toBeInTheDocument();
   });
 
@@ -795,7 +795,7 @@ describe("AgentMessageStream", () => {
       />,
     );
     expect(screen.getByText("Thinking")).toBeInTheDocument();
-    expect(screen.queryByText("Thought process")).not.toBeInTheDocument();
+    expect(screen.queryByText("Thought")).not.toBeInTheDocument();
   });
 });
 
