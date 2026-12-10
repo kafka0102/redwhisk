@@ -119,7 +119,6 @@ const PROJECTS: ProjectSummary[] = [
     worktreeSetupCommand: "",
     recentOpenedAt: "2026-12-07T00:00:00Z",
     status: "available",
-    hasOpenWindow: true,
   },
 ];
 

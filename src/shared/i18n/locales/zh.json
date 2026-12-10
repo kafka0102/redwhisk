@@ -1,17 +1,12 @@
 {
   "app": {
-    "activityBarLabel": "活动栏",
-    "agents": "智能体",
     "changes": "变更",
     "sessions": "会话",
     "globalSettings": "全局设置",
     "issues": "Issues",
-    "openingProject": "正在打开项目…",
     "projectSettings": "项目设置",
     "settings": "设置",
-    "terminals": "终端",
-    "workbench": "{{projectName}} 工作台",
-    "projectNotFound": "项目不存在。"
+    "terminals": "终端"
   },
   "updatePrompt": {
     "label": "有新版本",
@@ -338,7 +333,6 @@
       "unpinAction": "已置顶",
       "openGeneralAction": "常规设置",
       "removeAction": "移除",
-      "removeDisabledOpenWindow": "该项目正在其他窗口中打开，请先关闭对应窗口后再移除",
       "emptyTitle": "暂无项目",
       "emptyDescription": "添加本地 Git 仓库后，可在此管理全局展示、置顶与移除。",
       "noMatchTitle": "没有匹配的项目",
@@ -357,36 +351,7 @@
   },
   "projectHome": {
     "chooseFolder": "选择目录",
-    "createProject": "创建项目",
-    "creatingProject": "创建项目中",
-    "localProjects": "本地项目",
-    "newProject": "新建项目",
-    "openProject": "打开项目 {{projectName}}",
-    "pathUnavailable": "路径不可用",
-    "projects": "项目",
-    "searchProjects": "搜索项目",
-    "searchProjectsPlaceholder": "搜索项目",
-    "selectGitRepository": "选择 Git 仓库",
-    "clearSearch": "清空搜索",
-    "moreActions": "更多操作",
-    "removeFromList": "从列表中移除",
-    "deleteProject": "删除项目",
-    "dismissOpeningProjectNotice": "关闭打开项目提示",
-    "openInCurrentWindow": "在当前窗口打开",
-    "openInNewWindow": "在新窗口打开"
-  },
-  "projectSwitcher": {
-    "createProject": "创建项目",
-    "currentProject": "当前项目",
-    "currentProjectWithName": "当前项目 {{projectName}}",
-    "menu": "项目切换器",
-    "pathUnavailable": "路径不可用",
-    "status": "项目切换器状态",
-    "moreActions": "更多操作",
-    "removeFromList": "从列表中移除",
-    "deleteProject": "删除项目",
-    "openInCurrentWindow": "在当前窗口打开",
-    "openInNewWindow": "在新窗口打开"
+    "selectGitRepository": "选择 Git 仓库"
   },
   "createProject": {
     "create": "创建项目",
@@ -1548,9 +1513,7 @@
       "default": "Project 不存在。"
     },
     "PROJECT_VALIDATION_FAILED": {
-      "projectWindowOpen": "该项目已在其他窗口打开，无法从列表移除或删除。",
       "projectRunningTurnActive": "该项目存在正在运行的会话，请先停止后再移除或删除。",
-      "projectWindowScopeMismatch": "当前窗口无权修改其他项目的设置，请在对应项目窗口中保存。",
       "forgeUnknown": "未识别 GitHub 或 GitLab 远程。",
       "forgeCliMissing": "未找到 gh / glab 命令，请先安装并登录后再创建 Pull Request / Merge Request。",
       "branchMissing": "当前分支不存在。",
@@ -1576,7 +1539,6 @@
       "targetWindowRestoreFailed": "目标项目窗口恢复失败。",
       "targetWindowShowFailed": "目标项目窗口显示失败。",
       "windowCloseFailed": "会话监控窗口关闭失败。",
-      "windowFocusFailed": "Project 窗口聚焦失败。",
       "windowOpenFailed": "窗口打开失败。",
       "windowShowFailed": "窗口显示失败。"
     },

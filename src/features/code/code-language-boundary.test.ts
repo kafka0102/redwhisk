@@ -39,12 +39,10 @@ describe("code language intelligence boundaries", () => {
     expect(violations).toEqual([]);
   });
 
-  it("does not start the language host from project home or app entry", () => {
+  it("does not start the language host from app entry or workbench shell", () => {
     const files = [
       "src/app/app.tsx",
-      "src/app/app-shell.tsx",
-      "src/features/project/project-home.tsx",
-      "src/features/project/project-list.tsx",
+      "src/app/single-window/single-window-workbench-app.tsx",
       "src/features/project/project-commands.ts",
     ];
     for (const file of files) {

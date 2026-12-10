@@ -13,24 +13,48 @@ describe("main entry startup budget", () => {
     expect(mainSource).not.toMatch(/configureMonacoEditor/);
   });
 
-  it("keeps non-default activities behind dynamic import() in the activity router", () => {
-    const routerSource = readFileSync(
-      resolve(process.cwd(), "src/app/activity-router.tsx"),
+  it("keeps non-default views behind dynamic import() on the single-window entry path", () => {
+    const workspaceProjectViewSource = readFileSync(
+      resolve(
+        process.cwd(),
+        "src/app/single-window/single-window-workspace-project-view.tsx",
+      ),
       "utf8",
     );
-    expect(routerSource).toMatch(/lazy\(/);
-    expect(routerSource).toMatch(
-      /import\("\.\.\/features\/code\/code-activity"\)/,
+    expect(workspaceProjectViewSource).toMatch(/lazy\(/);
+    expect(workspaceProjectViewSource).toMatch(
+      /import\("\.\.\/\.\.\/features\/code\/code-activity"\)/,
     );
-    expect(routerSource).toMatch(
-      /import\("\.\.\/features\/terminals\/project-terminals-activity"\)/,
+    expect(workspaceProjectViewSource).toMatch(
+      /import\("\.\.\/\.\.\/features\/changes\/changes-activity"\)/,
     );
-    expect(routerSource).toMatch(
-      /import\("\.\.\/features\/agents\/agents-activity"\)/,
+
+    const terminalHostPaneSource = readFileSync(
+      resolve(
+        process.cwd(),
+        "src/app/single-window/single-window-terminal-host-pane.tsx",
+      ),
+      "utf8",
     );
-    // Issues 是默认首页，保持同步 import 以便首屏立即可用。
-    expect(routerSource).toMatch(
-      /import \{ IssuesActivity \} from "\.\.\/features\/issues\/issues-activity"/,
+    expect(terminalHostPaneSource).toMatch(/lazy\(/);
+    expect(terminalHostPaneSource).toMatch(
+      /import\("\.\.\/\.\.\/features\/terminals\/project-terminals-activity"\)/,
+    );
+
+    const workbenchAppSource = readFileSync(
+      resolve(
+        process.cwd(),
+        "src/app/single-window/single-window-workbench-app.tsx",
+      ),
+      "utf8",
+    );
+    expect(workbenchAppSource).toMatch(/lazy\(/);
+    expect(workbenchAppSource).toMatch(
+      /import\("\.\.\/\.\.\/features\/settings\/unified-settings-activity"\)/,
+    );
+    // Issues 是默认首屏视图，保持同步 import 以便首屏立即可用。
+    expect(workbenchAppSource).toMatch(
+      /import \{ SingleWindowIssuesView \} from "\.\/single-window-issues-view"/,
     );
   });
 

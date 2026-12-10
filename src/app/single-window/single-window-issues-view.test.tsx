@@ -780,7 +780,6 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
               worktreeSetupCommand: "",
               recentOpenedAt: "now",
               status: "available",
-              hasOpenWindow: false,
             },
           ]}
           projectScope={1}

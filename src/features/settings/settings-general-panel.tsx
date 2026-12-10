@@ -66,7 +66,6 @@ export function GeneralSettingsPanel({
       worktreeSetupCommand: updatedProject.worktreeSetupCommand ?? "",
       recentOpenedAt: `Opened ${new Date(updatedProject.lastOpenedAt).toLocaleString()}`,
       status: "available",
-      hasOpenWindow: true,
       hiddenInAll: updatedProject.hiddenInAll,
       pinnedAt: updatedProject.pinnedAt,
       lastIssueActivityAt: updatedProject.lastIssueActivityAt,

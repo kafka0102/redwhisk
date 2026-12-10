@@ -87,7 +87,7 @@ describe("I18nMessages 存量接口", () => {
     // 解析守卫：正则与接口写法失配时先在这里红，不让下面的子集断言静默通过。
     expect(interfaceKeys.length).toBeGreaterThan(500);
     expect(new Set(interfaceKeys.map((key) => key.split(".")[0])).size).toBe(
-      14,
+      13,
     );
   });
 

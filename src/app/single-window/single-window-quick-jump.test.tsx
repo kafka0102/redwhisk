@@ -135,7 +135,6 @@ const SAMPLE_SUMMARIES: ProjectSummary[] = [
     worktreeSetupCommand: "",
     recentOpenedAt: "Opened",
     status: "available",
-    hasOpenWindow: false,
   },
   {
     id: 2,
@@ -145,7 +144,6 @@ const SAMPLE_SUMMARIES: ProjectSummary[] = [
     worktreeSetupCommand: "",
     recentOpenedAt: "Opened",
     status: "available",
-    hasOpenWindow: false,
   },
 ];
 

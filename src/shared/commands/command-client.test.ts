@@ -10,7 +10,6 @@ import {
   initializeLocalData,
   listProjects,
   openProject,
-  openProjectWindow,
   removeProjectFromList,
   setProjectGlobalVisibility,
   setProjectPinned,
@@ -203,21 +202,6 @@ describe("command client", () => {
       lastOpenedAt: 1_780_624_800_000,
     });
     expect(invokeMock).toHaveBeenCalledWith("open_project", {
-      input: { projectId: 1 },
-    });
-  });
-
-  it("invokes Rust Core through the open project window command", async () => {
-    invokeMock.mockResolvedValue({
-      projectId: 1,
-      windowLabel: "project-1",
-    });
-
-    await expect(openProjectWindow({ projectId: 1 })).resolves.toEqual({
-      projectId: 1,
-      windowLabel: "project-1",
-    });
-    expect(invokeMock).toHaveBeenCalledWith("open_project_window", {
       input: { projectId: 1 },
     });
   });

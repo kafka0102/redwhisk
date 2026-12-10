@@ -33,7 +33,6 @@ export function makeSingleWindowProjectItem(
     pinnedAt: null,
     lastIssueActivityAt: null,
     pathStatus: "available",
-    hasOpenWindow: false,
   };
 }
 

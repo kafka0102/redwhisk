@@ -35,7 +35,6 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     worktreeSetupCommand: "",
     recentOpenedAt: "Today",
     status: "available",
-    hasOpenWindow: false,
     hiddenInAll: false,
     pinnedAt: null,
     lastIssueActivityAt: null,
@@ -383,7 +382,7 @@ describe("SettingsProjectsPanel", () => {
     expect(within(infinityRow).getByText("—")).toBeInTheDocument();
   });
 
-  it("切换全局视角展示在省略 onProjectUpdated 时仍原地更新状态，保留 status 与 hasOpenWindow，并在失败或并发时防护", async () => {
+  it("切换全局视角展示在省略 onProjectUpdated 时仍原地更新状态，保留 status，并在失败或并发时防护", async () => {
     const user = userEvent.setup();
     let resolveVisibility!: (value: ProjectRecord) => void;
     setProjectGlobalVisibilityMock.mockImplementationOnce(
@@ -399,7 +398,6 @@ describe("SettingsProjectsPanel", () => {
         name: "Solo",
         path: "/repo/solo",
         status: "missing",
-        hasOpenWindow: false,
         hiddenInAll: false,
       }),
     ]);
@@ -414,7 +412,7 @@ describe("SettingsProjectsPanel", () => {
 
     await user.click(toggle);
 
-    // 并发请求在途时禁用同行的 Switch、置顶与移除按钮（即使 hasOpenWindow 为 false）
+    // 并发请求在途时禁用同行的 Switch、置顶与移除按钮
     expect(toggle).toHaveAttribute("aria-disabled", "true");
     expect(pinButton).toBeDisabled();
     expect(removeButton).toBeDisabled();
@@ -467,7 +465,6 @@ describe("SettingsProjectsPanel", () => {
           name: "Preserve Fields",
           path: "/repo/preserve",
           status: "missing",
-          hasOpenWindow: true,
           hiddenInAll: true,
         }),
       ],
@@ -485,14 +482,13 @@ describe("SettingsProjectsPanel", () => {
         id: 8,
         path: "/repo/preserve-new",
         status: "missing",
-        hasOpenWindow: true,
         hiddenInAll: false,
         pinnedAt: 555,
         lastIssueActivityAt: 666,
         createdAt: 777,
       }),
     );
-    expect(screen.getByRole("button", { name: "移除" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "移除" })).toBeEnabled();
 
     await user.click(switchEl);
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -561,18 +557,7 @@ describe("SettingsProjectsPanel", () => {
     expect(onOpenProjectGeneral).toHaveBeenCalledWith(2);
   });
 
-  it("hasOpenWindow 为 true 时禁用移除按钮并展示提示原因", () => {
-    renderPanel([makeProject({ id: 1, name: "OpenWin", hasOpenWindow: true })]);
-
-    const removeButton = screen.getByRole("button", { name: "移除" });
-    expect(removeButton).toBeDisabled();
-    expect(removeButton).toHaveAttribute(
-      "title",
-      "该项目正在其他窗口中打开，请先关闭对应窗口后再移除",
-    );
-  });
-
-  it("hasOpenWindow 为 false 时打开统一移除弹窗，分别验证仅从列表移除、彻底删除历史、错误保留弹窗及省略 onProjectRemoved", async () => {
+  it("SettingsProjectsTableRow 移除按钮默认可用且无禁用提示，点击可打开统一移除弹窗，分别验证仅从列表移除、彻底删除历史、错误保留弹窗及省略 onProjectRemoved", async () => {
     const user = userEvent.setup();
     const onProjectRemoved = vi.fn();
 
@@ -587,17 +572,22 @@ describe("SettingsProjectsPanel", () => {
 
     const { unmount } = renderPanel(
       [
-        makeProject({ id: 1, name: "First Proj", hasOpenWindow: false }),
-        makeProject({ id: 2, name: "Second Proj", hasOpenWindow: false }),
+        makeProject({ id: 1, name: "First Proj" }),
+        makeProject({ id: 2, name: "Second Proj" }),
       ],
       { onProjectRemoved },
     );
 
     const rows = screen.getAllByRole("row").slice(1);
     const firstRow = rows.find((r) => r.textContent?.includes("First Proj"))!;
+    const firstRemoveButton = within(firstRow).getByRole("button", {
+      name: "移除",
+    });
+    expect(firstRemoveButton).toBeEnabled();
+    expect(firstRemoveButton).not.toHaveAttribute("title");
 
     // 1. 失败时保留弹窗并展示错误
-    await user.click(within(firstRow).getByRole("button", { name: "移除" }));
+    await user.click(firstRemoveButton);
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByRole("checkbox")).not.toBeChecked();
     await user.click(
@@ -643,9 +633,7 @@ describe("SettingsProjectsPanel", () => {
 
     // 4. 省略 onProjectRemoved 时仍正常移除并更新列表
     removeProjectFromListMock.mockResolvedValueOnce(undefined);
-    renderPanel([
-      makeProject({ id: 3, name: "Third Proj", hasOpenWindow: false }),
-    ]);
+    renderPanel([makeProject({ id: 3, name: "Third Proj" })]);
     await user.click(screen.getByRole("button", { name: "移除" }));
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", {

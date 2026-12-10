@@ -153,12 +153,7 @@ export function SettingsProjectsTableRow({
             type="button"
             size="sm"
             variant="destructive"
-            disabled={project.hasOpenWindow || isRowPending}
-            title={
-              project.hasOpenWindow
-                ? t("settings.projects.removeDisabledOpenWindow")
-                : undefined
-            }
+            disabled={isRowPending}
             onClick={() => onRequestRemove(project)}
           >
             {t("settings.projects.removeAction")}

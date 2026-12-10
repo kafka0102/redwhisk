@@ -105,16 +105,10 @@ export interface UpdateProjectSettingsInput {
 
 export interface ProjectListItem extends Omit<ProjectRecord, "codeWorkspaces"> {
   pathStatus: ProjectPathStatus;
-  hasOpenWindow: boolean;
 }
 
 export interface ProjectListResponse {
   projects: ProjectListItem[];
-}
-
-export interface OpenProjectWindowResponse {
-  projectId: number;
-  windowLabel: string;
 }
 
 export interface GetProjectIconInput {
@@ -157,14 +151,6 @@ export function updateProjectSettings(
   input: UpdateProjectSettingsInput,
 ): Promise<ProjectRecord> {
   return invokeCommand<ProjectRecord>("update_project_settings", {
-    input,
-  });
-}
-
-export function openProjectWindow(
-  input: OpenProjectInput,
-): Promise<OpenProjectWindowResponse> {
-  return invokeCommand<OpenProjectWindowResponse>("open_project_window", {
     input,
   });
 }

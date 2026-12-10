@@ -36,8 +36,8 @@ describe("changeLocale", () => {
 
   it("interpolates placeholders via t", async () => {
     await changeLocale("zh");
-    expect(i18n.t("app.workbench", { projectName: "RedWhisk" })).toContain(
-      "RedWhisk",
-    );
+    expect(
+      i18n.t("agentNotifications.needsInputTitle", { projectName: "RedWhisk" }),
+    ).toContain("RedWhisk");
   });
 });

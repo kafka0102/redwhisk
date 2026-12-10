@@ -187,7 +187,6 @@ const DEFAULT_PROJECT: ProjectSummary = {
   worktreeSetupCommand: "",
   recentOpenedAt: "Today",
   status: "available",
-  hasOpenWindow: true,
 };
 
 const projectProfile: AgentProfileRecord = {

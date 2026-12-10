@@ -59,8 +59,6 @@ export function toSingleWindowProjectSummary(
     worktreeSetupCommand: project.worktreeSetupCommand,
     recentOpenedAt: `Opened ${new Date(project.lastOpenedAt).toLocaleString()}`,
     status: "pathStatus" in project ? project.pathStatus : "available",
-    hasOpenWindow:
-      "hasOpenWindow" in project ? Boolean(project.hasOpenWindow) : false,
     hiddenInAll: Boolean(project.hiddenInAll),
     pinnedAt: project.pinnedAt ?? null,
     lastIssueActivityAt: project.lastIssueActivityAt ?? null,

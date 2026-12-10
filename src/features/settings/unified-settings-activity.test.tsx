@@ -49,7 +49,6 @@ const ALPHA_PROJECT: ProjectSummary = {
   worktreeSetupCommand: "pnpm install",
   recentOpenedAt: "Today",
   status: "available",
-  hasOpenWindow: true,
 };
 
 const BETA_PROJECT: ProjectSummary = {
@@ -60,7 +59,6 @@ const BETA_PROJECT: ProjectSummary = {
   worktreeSetupCommand: "cargo check",
   recentOpenedAt: "Today",
   status: "available",
-  hasOpenWindow: false,
 };
 
 function makeProfile(

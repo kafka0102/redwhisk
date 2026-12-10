@@ -116,7 +116,6 @@ const PROJECTS: ProjectSummary[] = [
     worktreeSetupCommand: "",
     recentOpenedAt: "2026-12-05T00:00:00Z",
     status: "available",
-    hasOpenWindow: false,
     codeWorkspaces: [
       { branch: "main", path: "/tmp/redwhisk", isProjectRoot: true },
     ],
@@ -129,7 +128,6 @@ const PROJECTS: ProjectSummary[] = [
     worktreeSetupCommand: "",
     recentOpenedAt: "2026-12-05T00:00:00Z",
     status: "available",
-    hasOpenWindow: false,
     codeWorkspaces: [
       { branch: "develop", path: "/tmp/acme-api", isProjectRoot: true },
     ],

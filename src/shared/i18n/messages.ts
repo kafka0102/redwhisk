@@ -13,8 +13,6 @@ export { CONTENT_FONT_SIZE_OPTIONS } from "./i18n-constants";
 
 export interface I18nMessages {
   app: {
-    activityBarLabel: string;
-    agents: string;
     changes: string;
     sessions: string;
     globalSettings: string;
@@ -22,7 +20,6 @@ export interface I18nMessages {
     projectSettings: string;
     settings: string;
     terminals: string;
-    workbench: (projectName: string) => string;
   };
   globalSettings: {
     chinese: string;
@@ -173,26 +170,7 @@ export interface I18nMessages {
   };
   projectHome: {
     chooseFolder: string;
-    createProject: string;
-    creatingProject: string;
-    dismissOpeningProjectNotice: string;
-    localProjects: string;
-    newProject: string;
-    openProject: (projectName: string) => string;
-    pathUnavailable: string;
-    projects: string;
-    searchProjects: string;
-    searchProjectsPlaceholder: string;
     selectGitRepository: string;
-    clearSearch: string;
-  };
-  projectSwitcher: {
-    createProject: string;
-    currentProject: string;
-    currentProjectWithName: (projectName: string) => string;
-    menu: string;
-    pathUnavailable: string;
-    status: string;
   };
   createProject: {
     create: string;

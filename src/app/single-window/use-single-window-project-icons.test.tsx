@@ -20,7 +20,6 @@ function makeProject(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
     worktreeSetupCommand: "",
     recentOpenedAt: "Opened just now",
     status: "available",
-    hasOpenWindow: false,
     codeWorkspaces: [],
     ...overrides,
   };

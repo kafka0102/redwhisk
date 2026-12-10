@@ -1661,7 +1661,6 @@ describe("SingleWindowWorkbenchApp", () => {
         worktreeSetupCommand: "",
         recentOpenedAt: "Opened just now",
         status: "available",
-        hasOpenWindow: false,
         hiddenInAll: false,
         pinnedAt: null,
         lastIssueActivityAt: 1_500,

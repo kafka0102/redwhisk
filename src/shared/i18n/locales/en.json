@@ -1,17 +1,12 @@
 {
   "app": {
-    "activityBarLabel": "Activity Bar",
-    "agents": "Agents",
     "changes": "Changes",
     "sessions": "Sessions",
     "globalSettings": "Global Settings",
     "issues": "Issues",
-    "openingProject": "Opening project…",
     "projectSettings": "Project Settings",
     "settings": "Settings",
-    "terminals": "Terminals",
-    "workbench": "{{projectName}} workbench",
-    "projectNotFound": "Project not found."
+    "terminals": "Terminals"
   },
   "updatePrompt": {
     "label": "Update available",
@@ -338,7 +333,6 @@
       "unpinAction": "Pinned",
       "openGeneralAction": "General",
       "removeAction": "Remove",
-      "removeDisabledOpenWindow": "This project is open in another window. Close that window before removing it.",
       "emptyTitle": "No projects yet",
       "emptyDescription": "Add a local Git repository to manage global visibility, pinning, and removal here.",
       "noMatchTitle": "No matching projects",
@@ -357,36 +351,7 @@
   },
   "projectHome": {
     "chooseFolder": "Choose folder",
-    "createProject": "Create Project",
-    "creatingProject": "Creating Project",
-    "localProjects": "Local projects",
-    "newProject": "New Project",
-    "openProject": "Open project {{projectName}}",
-    "pathUnavailable": "path unavailable",
-    "projects": "Projects",
-    "searchProjects": "Search projects",
-    "searchProjectsPlaceholder": "searching projects",
-    "selectGitRepository": "Select Git Repository",
-    "clearSearch": "Clear search",
-    "moreActions": "More actions",
-    "removeFromList": "Remove from list",
-    "deleteProject": "Delete project",
-    "dismissOpeningProjectNotice": "Dismiss the project opening notice",
-    "openInCurrentWindow": "Open in current window",
-    "openInNewWindow": "Open in new window"
-  },
-  "projectSwitcher": {
-    "createProject": "Create Project",
-    "currentProject": "Current project",
-    "currentProjectWithName": "Current project {{projectName}}",
-    "menu": "Project Switcher",
-    "pathUnavailable": "path unavailable",
-    "status": "Project switcher status",
-    "moreActions": "More actions",
-    "removeFromList": "Remove from list",
-    "deleteProject": "Delete project",
-    "openInCurrentWindow": "Open in current window",
-    "openInNewWindow": "Open in new window"
+    "selectGitRepository": "Select Git Repository"
   },
   "createProject": {
     "create": "Create Project",
@@ -1548,9 +1513,7 @@
       "default": "Project not found."
     },
     "PROJECT_VALIDATION_FAILED": {
-      "projectWindowOpen": "This project is open in another window and cannot be removed or deleted.",
       "projectRunningTurnActive": "This project has a running session. Stop it before removing or deleting the project.",
-      "projectWindowScopeMismatch": "This window cannot modify another project's settings. Save from that project's window instead.",
       "forgeUnknown": "The GitHub or GitLab remote was not recognized.",
       "forgeCliMissing": "gh / glab was not found. Install and sign in before creating a pull request or merge request.",
       "branchMissing": "The current branch does not exist.",
@@ -1576,7 +1539,6 @@
       "targetWindowRestoreFailed": "Failed to restore target project window.",
       "targetWindowShowFailed": "Failed to show target project window.",
       "windowCloseFailed": "Failed to close session monitor window.",
-      "windowFocusFailed": "Failed to focus Project window.",
       "windowOpenFailed": "Failed to open window.",
       "windowShowFailed": "Failed to show window."
     },

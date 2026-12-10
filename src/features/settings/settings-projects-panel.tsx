@@ -52,7 +52,6 @@ function toUpdatedProjectSummary(
         ? `Opened ${new Date(record.lastOpenedAt).toLocaleString()}`
         : previous.recentOpenedAt,
     status: previous.status,
-    hasOpenWindow: previous.hasOpenWindow,
     hiddenInAll: Boolean(record.hiddenInAll),
     pinnedAt: record.pinnedAt ?? null,
     lastIssueActivityAt: record.lastIssueActivityAt ?? null,
