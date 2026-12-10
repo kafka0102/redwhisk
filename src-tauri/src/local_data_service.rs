@@ -1,4 +1,7 @@
-use crate::db::connection::{DatabaseConfig, DatabaseError};
+use crate::db::connection::{
+    ensure_incremental_auto_vacuum, reclaim_incremental_pages, DatabaseConfig, DatabaseError,
+    DEFAULT_INCREMENTAL_VACUUM_PAGES,
+};
 use crate::db::migrations::MigrationRunner;
 use crate::types::local_data::LocalDataStatus;
 
@@ -19,6 +22,8 @@ impl LocalDataService {
     ) -> Result<LocalDataStatus, DatabaseError> {
         let database = DatabaseConfig::new(data_dir).open()?;
         let migration_status = self.migration_runner.run(&database.connection)?;
+        ensure_incremental_auto_vacuum(&database.connection)?;
+        reclaim_incremental_pages(&database.connection, DEFAULT_INCREMENTAL_VACUUM_PAGES);
 
         Ok(LocalDataStatus {
             database_exists: database.path.exists(),

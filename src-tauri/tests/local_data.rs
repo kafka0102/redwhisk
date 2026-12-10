@@ -1,8 +1,12 @@
 use std::fs;
 
-use redwhisk_lib::db::connection::DatabaseConfig;
+use redwhisk_lib::db::connection::{
+    DatabaseConfig, DATABASE_FILE_NAME, DEFAULT_JOURNAL_SIZE_LIMIT_BYTES,
+};
 use redwhisk_lib::db::migrations::MigrationRunner;
+use redwhisk_lib::local_data_service::LocalDataService;
 use redwhisk_lib::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
+use rusqlite::Connection;
 
 #[test]
 fn local_data_initialization_creates_database_and_records_migration() {
@@ -117,6 +121,165 @@ fn command_error_serializes_with_code_message_and_typed_details() {
     assert_eq!(value["message"], "本地数据初始化失败。");
     assert_eq!(value["details"][0]["@type"], "DatabasePath");
     assert_eq!(value["details"][0]["path"], "/tmp/redwhisk");
+}
+
+#[test]
+fn local_data_service_migrates_legacy_none_auto_vacuum_database_and_preserves_projects() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let db_path = temp_dir.path().join(DATABASE_FILE_NAME);
+    {
+        let connection = Connection::open(&db_path).expect("open legacy sqlite");
+        connection
+            .execute_batch(
+                "PRAGMA foreign_keys = ON;
+                 PRAGMA auto_vacuum = NONE;
+                 PRAGMA journal_mode = WAL;",
+            )
+            .expect("configure legacy pragmas");
+        MigrationRunner::default()
+            .run(&connection)
+            .expect("run legacy migrations");
+        connection
+            .execute(
+                "INSERT INTO projects (id, name, repo_path, created_at, last_opened_at)
+                 VALUES (42, 'Legacy Repo', '/tmp/legacy-repo', 1700000000, 1700000100)",
+                [],
+            )
+            .expect("insert legacy project");
+        let auto_vacuum_before: i64 = connection
+            .query_row("PRAGMA auto_vacuum;", [], |row| row.get(0))
+            .expect("query auto_vacuum before");
+        assert_eq!(auto_vacuum_before, 0);
+    }
+
+    let status = LocalDataService::new()
+        .initialize(temp_dir.path())
+        .expect("initialize local data service");
+    assert!(status.database_exists);
+    assert_eq!(status.current_version, expected_versions().last().cloned());
+
+    let reopened = DatabaseConfig::new(temp_dir.path())
+        .open()
+        .expect("reopen upgraded database");
+    let auto_vacuum_after: i64 = reopened
+        .connection
+        .query_row("PRAGMA auto_vacuum;", [], |row| row.get(0))
+        .expect("query auto_vacuum after");
+    assert_eq!(auto_vacuum_after, 2);
+
+    let journal_size_limit: i64 = reopened
+        .connection
+        .query_row("PRAGMA journal_size_limit;", [], |row| row.get(0))
+        .expect("query journal_size_limit");
+    assert_eq!(journal_size_limit, DEFAULT_JOURNAL_SIZE_LIMIT_BYTES);
+
+    let project_row: (i64, String, String, i64, i64) = reopened
+        .connection
+        .query_row(
+            "SELECT id, name, repo_path, created_at, last_opened_at FROM projects WHERE id = 42",
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .expect("legacy project row preserved");
+    assert_eq!(
+        project_row,
+        (
+            42,
+            "Legacy Repo".to_string(),
+            "/tmp/legacy-repo".to_string(),
+            1700000000,
+            1700000100
+        )
+    );
+}
+
+#[test]
+fn local_data_service_reclaims_freelist_pages_on_already_incremental_database() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let (initial_freelist, initial_page_count) = {
+        let status = LocalDataService::new()
+            .initialize(temp_dir.path())
+            .expect("initial setup");
+        assert!(status.database_exists);
+
+        let database = DatabaseConfig::new(temp_dir.path())
+            .open()
+            .expect("open initialized db");
+        let auto_vacuum: i64 = database
+            .connection
+            .query_row("PRAGMA auto_vacuum;", [], |row| row.get(0))
+            .expect("query auto_vacuum");
+        assert_eq!(auto_vacuum, 2);
+
+        let padding = "p".repeat(4096);
+        {
+            let tx = database
+                .connection
+                .unchecked_transaction()
+                .expect("begin tx");
+            for id in 1..=120 {
+                let name = format!("bloat-{id}");
+                let repo_path = format!("/tmp/bloat-{id}-{padding}");
+                tx.execute(
+                    "INSERT INTO projects (name, repo_path, created_at, last_opened_at)
+                     VALUES (?1, ?2, 1, 1)",
+                    rusqlite::params![name, repo_path],
+                )
+                .expect("insert project bloat row");
+            }
+            tx.commit().expect("commit inserts");
+        }
+        database
+            .connection
+            .execute("DELETE FROM projects WHERE name LIKE 'bloat-%'", [])
+            .expect("delete project bloat rows");
+
+        let freelist: i64 = database
+            .connection
+            .query_row("PRAGMA freelist_count;", [], |row| row.get(0))
+            .expect("query freelist_count");
+        let page_count: i64 = database
+            .connection
+            .query_row("PRAGMA page_count;", [], |row| row.get(0))
+            .expect("query page_count");
+        assert!(
+            freelist > 0,
+            "expected non-zero freelist_count before re-initialize"
+        );
+        (freelist, page_count)
+    };
+
+    LocalDataService::new()
+        .initialize(temp_dir.path())
+        .expect("re-initialize should reclaim incremental pages");
+
+    let reopened = DatabaseConfig::new(temp_dir.path())
+        .open()
+        .expect("reopen after initialize");
+    let final_freelist: i64 = reopened
+        .connection
+        .query_row("PRAGMA freelist_count;", [], |row| row.get(0))
+        .expect("query final freelist_count");
+    let final_page_count: i64 = reopened
+        .connection
+        .query_row("PRAGMA page_count;", [], |row| row.get(0))
+        .expect("query final page_count");
+    assert!(
+        final_freelist < initial_freelist,
+        "initialize should reclaim incremental freelist pages: before={initial_freelist}, after={final_freelist}"
+    );
+    assert!(
+        final_page_count < initial_page_count,
+        "initialize should shrink page_count after reclaim: before={initial_page_count}, after={final_page_count}"
+    );
 }
 
 fn expected_versions() -> Vec<String> {
