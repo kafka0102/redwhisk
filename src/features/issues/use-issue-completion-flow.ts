@@ -37,6 +37,7 @@ import {
   useIssueCompletionResolution,
 } from "./use-issue-completion-resolution";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
+import { confirmReturnToBacklogPrompts } from "../../shared/issues/issue-backlog-commands";
 import type { useI18n } from "../../shared/i18n/i18n";
 import type { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import type { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
@@ -188,6 +189,7 @@ export function useIssueCompletionFlow({
     const isBackwardTransition =
       issueStatusRank(targetStatus) < issueStatusRank(currentIssue.status);
 
+    let shouldDeleteWorktree = false;
     if (
       targetStatus === "completed" &&
       currentIssue.linkedSessionStatus === "running"
@@ -198,42 +200,32 @@ export function useIssueCompletionFlow({
       if (!isConfirmed) {
         return;
       }
-    } else if (isBackwardTransition) {
-      const message =
-        targetStatus === "backlog"
-          ? currentIssue.linkedSessionStatus === "running"
-            ? messages.issues.confirmTerminateAndReturnToBacklog
-            : messages.issues.confirmReturnToBacklog
-          : messages.issues.confirmMoveBackToStatus(
-              getIssueStatusLabel(targetStatus, messages),
-            );
-      const isConfirmed = await confirm({ message });
-      if (!isConfirmed) {
-        return;
-      }
-    }
-
-    // 退回 Backlog 时，若存在上次运行残留的同名 worktree，叠加询问是否删除。
-    // CurrentBranch 模式无 worktree session，getIssueWorktreeStatus 会返回 exists=false，自然跳过。
-    let shouldDeleteWorktree = false;
-    if (targetStatus === "backlog") {
+    } else if (targetStatus === "backlog") {
       try {
-        const worktreeStatus = await getIssueWorktreeStatus({
+        const promptResult = await confirmReturnToBacklogPrompts({
           projectId,
           issueId: currentIssue.id,
+          isLinkedSessionRunning:
+            currentIssue.linkedSessionStatus === "running",
+          messages,
+          confirm,
+          getWorktreeStatus: getIssueWorktreeStatus,
         });
-        if (worktreeStatus.exists && worktreeStatus.canDelete) {
-          const deleteConfirmed = await confirm({
-            title: messages.issues.worktreeConflictTitle,
-            message: messages.issues.worktreeConflictMessage,
-            confirmLabel: messages.issues.worktreeConflictDeleteLabel,
-            cancelLabel: messages.issues.worktreeConflictKeepLabel,
-            confirmVariant: "destructive",
-          });
-          shouldDeleteWorktree = deleteConfirmed;
+        if (!promptResult.confirmed) {
+          return;
         }
+        shouldDeleteWorktree = promptResult.shouldDeleteWorktree;
       } catch (error) {
         setDialogErrorMessage(getCommandErrorMessage(error, t));
+        return;
+      }
+    } else if (isBackwardTransition) {
+      const isConfirmed = await confirm({
+        message: messages.issues.confirmMoveBackToStatus(
+          getIssueStatusLabel(targetStatus, messages),
+        ),
+      });
+      if (!isConfirmed) {
         return;
       }
     }

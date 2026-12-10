@@ -15,6 +15,11 @@ import {
   WorktreeMergeConflictError,
 } from "../../shared/issues/completion-flow-shared";
 import { deleteIssue } from "../../shared/issues/issue-delete-command";
+import {
+  deleteIssueWorktree,
+  getIssueWorktreeStatus,
+  returnIssueToBacklog,
+} from "../../shared/issues/issue-backlog-commands";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import {
   listAgentSessions,
@@ -71,6 +76,22 @@ vi.mock("../../shared/issues/issue-delete-command", () => ({
   deleteIssue: vi.fn(),
 }));
 
+vi.mock(
+  "../../shared/issues/issue-backlog-commands",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../shared/issues/issue-backlog-commands")
+      >();
+    return {
+      ...actual,
+      getIssueWorktreeStatus: vi.fn(),
+      returnIssueToBacklog: vi.fn(),
+      deleteIssueWorktree: vi.fn(),
+    };
+  },
+);
+
 vi.mock("../../shared/toast", () => ({
   toast: {
     error: vi.fn(),
@@ -91,6 +112,9 @@ const runCompletionFlowMock = completionFlowMocks.runCompletionFlow;
 const runStandaloneFlowMock = vi.mocked(runStandaloneCompletionFlow);
 const injectPromptMock = vi.mocked(injectSessionPromptWithResume);
 const deleteIssueMock = vi.mocked(deleteIssue);
+const getWorktreeStatusMock = vi.mocked(getIssueWorktreeStatus);
+const returnIssueToBacklogMock = vi.mocked(returnIssueToBacklog);
+const deleteIssueWorktreeMock = vi.mocked(deleteIssueWorktree);
 
 function wrapper({ children }: { children: ReactNode }) {
   return <I18nProvider fixedLocale="zh">{children}</I18nProvider>;
@@ -105,6 +129,11 @@ interface LifecycleHookProps {
   isDeletingStandaloneSession?: boolean;
   useRefreshSessionsOnAttention?: boolean;
   onLinkedIssueDeleted?: (projectId: number, issueId: number) => void;
+  onLinkedIssueReturnedToBacklog?: (
+    projectId: number,
+    issueId: number,
+    errorMessage?: string | null,
+  ) => void;
 }
 
 function renderLifecycleHook(initialProps: LifecycleHookProps) {
@@ -161,6 +190,12 @@ function renderLifecycleHook(initialProps: LifecycleHookProps) {
         ...(props.onLinkedIssueDeleted !== undefined
           ? { onLinkedIssueDeleted: props.onLinkedIssueDeleted }
           : {}),
+        ...(props.onLinkedIssueReturnedToBacklog !== undefined
+          ? {
+              onLinkedIssueReturnedToBacklog:
+                props.onLinkedIssueReturnedToBacklog,
+            }
+          : {}),
       });
     },
     { wrapper, initialProps },
@@ -185,6 +220,26 @@ describe("useSessionLifecycleActions", () => {
     runStandaloneFlowMock.mockReset();
     injectPromptMock.mockReset();
     deleteIssueMock.mockReset();
+    getWorktreeStatusMock.mockReset();
+    returnIssueToBacklogMock.mockReset();
+    deleteIssueWorktreeMock.mockReset();
+
+    getWorktreeStatusMock.mockResolvedValue({
+      exists: false,
+      canDelete: false,
+      workspacePath: null,
+      workspaceBranch: null,
+    });
+    returnIssueToBacklogMock.mockResolvedValue({
+      id: 8,
+      status: "backlog",
+      updatedAt: 2_000,
+    });
+    deleteIssueWorktreeMock.mockResolvedValue({
+      issueId: 8,
+      deleted: true,
+      workspacePath: "/tmp/wt",
+    });
 
     listAgentSessionsMock.mockResolvedValue({ sessions: [] });
     setAgentSessionAttentionMock.mockResolvedValue({
@@ -820,5 +875,77 @@ describe("useSessionLifecycleActions", () => {
     expect(screen.getByTestId("menu-open")).toHaveTextContent("true");
     await user.click(screen.getByRole("button", { name: "clear-selected" }));
     expect(screen.getByTestId("menu-open")).toHaveTextContent("false");
+  });
+
+  it("handleTransitionAction(backlog) 协调退回待办流转态与 onLinkedIssueReturnedToBacklog 回调", async () => {
+    const linked = makeAgentSession({
+      sessionId: 501,
+      projectId: 3,
+      issueId: 8,
+      issueNumber: 8,
+      issueTitle: "Backlog flow",
+      issueStatus: "running",
+      status: "running",
+    });
+    const linkedIssue: LinkedSessionIssue = {
+      issueId: 8,
+      issueNumber: 8,
+      issueTitle: "Backlog flow",
+      issueStatus: "running",
+    };
+
+    getWorktreeStatusMock.mockResolvedValueOnce({
+      exists: true,
+      canDelete: true,
+      workspacePath: "/tmp/wt-8",
+      workspaceBranch: "issue-8",
+    });
+
+    let resolveBacklog!: (res: {
+      id: number;
+      status: "backlog";
+      updatedAt: number;
+    }) => void;
+    returnIssueToBacklogMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveBacklog = resolve;
+        }),
+    );
+
+    const onLinkedIssueReturnedToBacklog = vi.fn();
+    const { result } = renderLifecycleHook({
+      projectId: 3,
+      initialSessions: [linked],
+      selectedSession: linked,
+      linkedIssue,
+      currentSessionId: 501,
+      onLinkedIssueReturnedToBacklog,
+    });
+
+    let pendingPromise!: Promise<void>;
+    act(() => {
+      pendingPromise = result.current.handleTransitionAction("backlog");
+    });
+
+    await waitFor(() => {
+      expect(returnIssueToBacklogMock).toHaveBeenCalledWith({
+        projectId: 3,
+        issueId: 8,
+      });
+    });
+    expect(result.current.isTransitionPending).toBe(true);
+
+    await act(async () => {
+      resolveBacklog({ id: 8, status: "backlog", updatedAt: 5_000 });
+      await pendingPromise;
+    });
+
+    expect(result.current.isTransitionPending).toBe(false);
+    expect(deleteIssueWorktreeMock).toHaveBeenCalledWith({
+      projectId: 3,
+      issueId: 8,
+    });
+    expect(onLinkedIssueReturnedToBacklog).toHaveBeenCalledWith(3, 8, null);
   });
 });

@@ -1,4 +1,4 @@
-export type SessionIssueTransitionAction = "review" | "done";
+export type SessionIssueTransitionAction = "backlog" | "review" | "done";
 
 export interface SessionTransitionMenuOption {
   action: SessionIssueTransitionAction;
@@ -58,7 +58,7 @@ export function buildSessionTopbarMenuItems({
   labels,
 }: BuildSessionTopbarMenuItemsInput): SessionTopbarMenuItem[] {
   if (!isStandaloneSession) {
-    if (transitionPhase === "running") {
+    if (transitionPhase === "running" || transitionPhase === "review") {
       const items: SessionTopbarMenuItem[] = transitionMenuOptions.map(
         (option) => ({
           kind: "transition",
@@ -73,16 +73,6 @@ export function buildSessionTopbarMenuItems({
         items.push({ kind: "switch-display-mode", label: switchModeLabel });
       }
       if (items.length > 0) {
-        items.push({ kind: "separator", id: "sep-delete" });
-      }
-      items.push({ kind: "delete", label: labels.deleteSession });
-      return items;
-    }
-
-    if (transitionPhase === "review") {
-      const items: SessionTopbarMenuItem[] = [];
-      if (switchModeLabel) {
-        items.push({ kind: "switch-display-mode", label: switchModeLabel });
         items.push({ kind: "separator", id: "sep-delete" });
       }
       items.push({ kind: "delete", label: labels.deleteSession });

@@ -48,6 +48,8 @@ interface FlowHookProps {
   resolveProjectIdForSession?: (sessionId: number) => number | undefined;
   useRefreshSessionsOnAttention?: boolean;
   onSessionCompleted?: (sessionId: number) => void;
+  onReturnToBacklog?: () => Promise<void>;
+  isReturningToBacklog?: boolean;
 }
 
 function renderCompletionFlow(initialProps: FlowHookProps) {
@@ -85,6 +87,12 @@ function renderCompletionFlow(initialProps: FlowHookProps) {
           : {}),
         ...(props.onSessionCompleted !== undefined
           ? { onSessionCompleted: props.onSessionCompleted }
+          : {}),
+        ...(props.onReturnToBacklog !== undefined
+          ? { onReturnToBacklog: props.onReturnToBacklog }
+          : {}),
+        ...(props.isReturningToBacklog !== undefined
+          ? { isReturningToBacklog: props.isReturningToBacklog }
           : {}),
       });
     },
@@ -425,5 +433,75 @@ describe("useAgentSessionCompletionFlow 跨项目路由与 attention 刷新默�
       });
       expect(result.current.canRenderTransitionMenu).toBe(item.expected);
     }
+  });
+
+  it("transitionMenuOptions 在 running/review 含待办，主按钮标签不变，且支持 backlog 动作与 isReturningToBacklog 默认值/true 分支", async () => {
+    const makeProps = (
+      issueStatus: "running" | "review" | "completed" | null,
+      overrides: Partial<FlowHookProps> = {},
+    ): FlowHookProps => {
+      const target = makeAgentSession({
+        sessionId: 402,
+        issueId: issueStatus ? 78 : null,
+        issueNumber: issueStatus ? 78 : null,
+        issueTitle: issueStatus ? "Backlog menu test" : null,
+        issueStatus,
+        status: "running",
+      });
+      return {
+        projectId: 1,
+        allSessions: [target],
+        selectedSession: target,
+        linkedIssue: issueStatus
+          ? {
+              issueId: 78,
+              issueNumber: 78,
+              issueTitle: "Backlog menu test",
+              issueStatus,
+            }
+          : null,
+        setAllSessions: vi.fn(),
+        refreshSessions: vi.fn().mockResolvedValue([target]),
+        ...overrides,
+      };
+    };
+
+    const runningView = renderCompletionFlow(makeProps("running"));
+    expect(runningView.result.current.transitionButtonLabel).toBe("待验收");
+    expect(runningView.result.current.transitionMenuOptions).toEqual([
+      { action: "backlog", label: "待办" },
+      { action: "review", label: "待验收" },
+      { action: "done", label: "已完成" },
+    ]);
+    expect(runningView.result.current.isTransitionPending).toBe(false);
+    // 省略 onReturnToBacklog 时调用 backlog 不报错
+    await act(async () => {
+      await runningView.result.current.handleTransitionAction("backlog");
+    });
+
+    const onReturnToBacklog = vi.fn().mockResolvedValue(undefined);
+    const reviewView = renderCompletionFlow(
+      makeProps("review", {
+        onReturnToBacklog,
+        isReturningToBacklog: true,
+      }),
+    );
+    expect(reviewView.result.current.transitionButtonLabel).toBe("完成");
+    expect(reviewView.result.current.transitionMenuOptions).toEqual([
+      { action: "backlog", label: "待办" },
+    ]);
+    expect(reviewView.result.current.isTransitionPending).toBe(true);
+    await act(async () => {
+      await reviewView.result.current.handleTransitionAction("backlog");
+    });
+    expect(onReturnToBacklog).toHaveBeenCalledTimes(1);
+
+    const completedView = renderCompletionFlow(makeProps("completed"));
+    expect(completedView.result.current.transitionButtonLabel).toBeNull();
+    expect(completedView.result.current.transitionMenuOptions).toEqual([]);
+
+    const standaloneView = renderCompletionFlow(makeProps(null));
+    expect(standaloneView.result.current.transitionButtonLabel).toBeNull();
+    expect(standaloneView.result.current.transitionMenuOptions).toEqual([]);
   });
 });

@@ -184,29 +184,14 @@ export {
   type DeleteIssueWorktreeCleanup,
 } from "../../shared/issues/issue-delete-command";
 
-export interface GetIssueWorktreeStatusInput {
-  projectId: number;
-  issueId: number;
-}
-
-/** Issue 关联 worktree 的残留状态（后端 `IssueWorktreeStatusResult`）。 */
-export interface IssueWorktreeStatusResult {
-  exists: boolean;
-  canDelete: boolean;
-  workspacePath: string | null;
-  workspaceBranch: string | null;
-}
-
-export interface DeleteIssueWorktreeInput {
-  projectId: number;
-  issueId: number;
-}
-
-export interface DeleteIssueWorktreeResult {
-  issueId: number;
-  deleted: boolean;
-  workspacePath: string | null;
-}
+export {
+  deleteIssueWorktree,
+  getIssueWorktreeStatus,
+  type DeleteIssueWorktreeInput,
+  type DeleteIssueWorktreeResult,
+  type GetIssueWorktreeStatusInput,
+  type IssueWorktreeStatusResult,
+} from "../../shared/issues/issue-backlog-commands";
 
 export interface PreviewIssueAttachmentInput {
   projectId: number;
@@ -504,22 +489,6 @@ export function getIssueSummary(
   input: GetIssueSummaryInput,
 ): Promise<IssueSummaryRecord> {
   return invokeCommand<IssueSummaryRecord>("get_issue_summary", {
-    input,
-  });
-}
-
-export function getIssueWorktreeStatus(
-  input: GetIssueWorktreeStatusInput,
-): Promise<IssueWorktreeStatusResult> {
-  return invokeCommand<IssueWorktreeStatusResult>("get_issue_worktree_status", {
-    input,
-  });
-}
-
-export function deleteIssueWorktree(
-  input: DeleteIssueWorktreeInput,
-): Promise<DeleteIssueWorktreeResult> {
-  return invokeCommand<DeleteIssueWorktreeResult>("delete_issue_worktree", {
     input,
   });
 }

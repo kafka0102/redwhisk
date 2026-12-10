@@ -198,6 +198,9 @@ export function SingleWindowWorkbenchApp(): ReactElement {
                   onSelectSession={workbench.setSelectedSessionId}
                   onOpenIssue={workbench.handleOpenIssueFromSession}
                   onLinkedIssueDeleted={workbench.handleLinkedIssueDeleted}
+                  onLinkedIssueReturnedToBacklog={
+                    workbench.handleLinkedIssueReturnedToBacklog
+                  }
                   renderCompletionPrompts={(promptProps) => (
                     <IssueCompletionPrompts
                       dirty={promptProps.dirty}

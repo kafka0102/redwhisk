@@ -13,6 +13,7 @@ import type { AgentSessionListItem } from "./agent-session-commands";
 import { isSessionCompleted } from "./agent-session-completed";
 import type { LinkedSessionIssue } from "./session-pane/agents-session-pane";
 import { useAgentSessionCompletionFlow } from "./use-agent-session-completion-flow";
+import { useLinkedIssueBacklogReturn } from "./use-linked-issue-backlog-return";
 import { useLinkedIssueSessionDelete } from "./use-linked-issue-session-delete";
 import {
   useStandaloneSessionCompletion,
@@ -71,6 +72,11 @@ export interface UseSessionLifecycleActionsOptions {
     deletedSessionId: number,
   ) => number | null;
   onLinkedIssueDeleted?: (projectId: number, issueId: number) => void;
+  onLinkedIssueReturnedToBacklog?: (
+    projectId: number,
+    issueId: number,
+    errorMessage?: string | null,
+  ) => void;
 }
 
 /**
@@ -105,6 +111,7 @@ export function useSessionLifecycleActions({
   onSelectSessionAfterLinkedDelete,
   resolveNextSelectedSessionIdAfterLinkedDelete,
   onLinkedIssueDeleted,
+  onLinkedIssueReturnedToBacklog,
 }: UseSessionLifecycleActionsOptions) {
   // 切换会话或同一 sessionId 经异步刷新变为已完成态时，立即同步收起受控顶栏菜单。
   const menuResetKey = `${currentSessionId ?? ""}:${isSessionCompleted(selectedSession)}`;
@@ -128,6 +135,30 @@ export function useSessionLifecycleActions({
     onSelectSession: onSelectSessionAfterLinkedDelete,
     resolveNextSelectedSessionId: resolveNextSelectedSessionIdAfterLinkedDelete,
     onLinkedIssueDeleted,
+  });
+
+  const linkedIssueBacklogReturn = useLinkedIssueBacklogReturn({
+    projectId,
+    messages,
+    t,
+    allSessions,
+    setAllSessions,
+    refreshSessions,
+    selectedSession,
+    currentSessionId,
+    confirm,
+    showCommandErrorAlert,
+    setIsTransitionMenuOpen,
+    reviewedIssueIdsRef,
+    completedIssueIdsRef,
+    closedSessionIdsRef,
+    clearShellTerminalsForSession,
+    clearToolTabsForSession,
+    clearSubagentsForSession,
+    removeCachedSession,
+    resolveProjectIdForSession,
+    onSelectSession: onSelectSessionAfterLinkedDelete,
+    onLinkedIssueReturnedToBacklog,
   });
 
   const isDeletingAnySession =
@@ -154,6 +185,8 @@ export function useSessionLifecycleActions({
     resolveProjectIdForSession,
     useRefreshSessionsOnAttention,
     onSessionCompleted: clearShellTerminalsForSession,
+    onReturnToBacklog: linkedIssueBacklogReturn.handleReturnToBacklog,
+    isReturningToBacklog: linkedIssueBacklogReturn.isReturningToBacklog,
   });
 
   const standaloneCompletion = useStandaloneSessionCompletion({

@@ -60,6 +60,11 @@ export interface SingleWindowSessionsPaneProps {
   onSelectSession?: (sessionId: number | null) => void;
   onOpenIssue?: (request: SingleWindowOpenIssueRequest) => void;
   onLinkedIssueDeleted?: (projectId: number, issueId: number) => void;
+  onLinkedIssueReturnedToBacklog?: (
+    projectId: number,
+    issueId: number,
+    errorMessage?: string | null,
+  ) => void;
   renderCompletionPrompts?: (
     props: SingleWindowCompletionPromptsRenderProps,
   ) => ReactNode;
@@ -81,6 +86,7 @@ export function SingleWindowSessionsPane({
   onSelectSession,
   onOpenIssue,
   onLinkedIssueDeleted,
+  onLinkedIssueReturnedToBacklog,
   renderCompletionPrompts,
   emptyStateMessage,
 }: SingleWindowSessionsPaneProps): ReactElement {
@@ -245,6 +251,7 @@ export function SingleWindowSessionsPane({
     useRefreshSessionsOnAttention: true,
     onSelectSessionAfterLinkedDelete: onSelectSession,
     onLinkedIssueDeleted,
+    onLinkedIssueReturnedToBacklog,
   });
 
   const singleWindowTransitionButtonLabel =

@@ -213,6 +213,19 @@ export function useSingleWindowIssueNavigation({
     [clearIssueNavigationState],
   );
 
+  const handleLinkedIssueReturnedToBacklog = useCallback(
+    (returnedProjectId: number) => {
+      const drilledProjectId = issuesDrillRef.current?.projectId ?? null;
+      if (drilledProjectId !== null) {
+        clearIssuePageStateCache(drilledProjectId);
+      }
+      clearIssuePageStateCache(returnedProjectId);
+      clearIssueNavigationState();
+      setActiveView("issues");
+    },
+    [clearIssueNavigationState, setActiveView],
+  );
+
   return {
     requestedIssue,
     issuesDrill,
@@ -231,5 +244,6 @@ export function useSingleWindowIssueNavigation({
     handleOpenIssueFromSession,
     handleOpenIssueDirect,
     handleLinkedIssueDeleted,
+    handleLinkedIssueReturnedToBacklog,
   };
 }

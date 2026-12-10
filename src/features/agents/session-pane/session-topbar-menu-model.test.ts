@@ -80,6 +80,61 @@ describe("buildSessionTopbarMenuItems", () => {
       buildSessionTopbarMenuItems({
         isStandaloneSession: false,
         isCompletedStandalone: false,
+        transitionPhase: "running",
+        transitionMenuOptions: [
+          { action: "backlog", label: "待办" },
+          { action: "review", label: "待验收" },
+          { action: "done", label: "已完成" },
+        ],
+        switchModeLabel: "切换到 TUI",
+        labels,
+      }),
+    ).toEqual([
+      { kind: "transition", action: "backlog", label: "待办" },
+      { kind: "transition", action: "review", label: "待验收" },
+      { kind: "transition", action: "done", label: "已完成" },
+      { kind: "separator", id: "sep-switch" },
+      { kind: "switch-display-mode", label: "切换到 TUI" },
+      { kind: "separator", id: "sep-delete" },
+      { kind: "delete", label: "删除" },
+    ]);
+
+    expect(
+      buildSessionTopbarMenuItems({
+        isStandaloneSession: false,
+        isCompletedStandalone: false,
+        transitionPhase: "review",
+        transitionMenuOptions: [{ action: "backlog", label: "待办" }],
+        switchModeLabel: "切换到 TUI",
+        labels,
+      }),
+    ).toEqual([
+      { kind: "transition", action: "backlog", label: "待办" },
+      { kind: "separator", id: "sep-switch" },
+      { kind: "switch-display-mode", label: "切换到 TUI" },
+      { kind: "separator", id: "sep-delete" },
+      { kind: "delete", label: "删除" },
+    ]);
+
+    expect(
+      buildSessionTopbarMenuItems({
+        isStandaloneSession: false,
+        isCompletedStandalone: false,
+        transitionPhase: "review",
+        transitionMenuOptions: [{ action: "backlog", label: "待办" }],
+        switchModeLabel: null,
+        labels,
+      }),
+    ).toEqual([
+      { kind: "transition", action: "backlog", label: "待办" },
+      { kind: "separator", id: "sep-delete" },
+      { kind: "delete", label: "删除" },
+    ]);
+
+    expect(
+      buildSessionTopbarMenuItems({
+        isStandaloneSession: false,
+        isCompletedStandalone: false,
         transitionPhase: "review",
         transitionMenuOptions: [],
         switchModeLabel: "切换到 TUI",

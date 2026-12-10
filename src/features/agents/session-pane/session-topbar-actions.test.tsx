@@ -980,4 +980,71 @@ describe("SessionTopbarActions unified menu (v2)", () => {
 
     expect(screen.getByRole("button", { name: "完成" })).toBeInTheDocument();
   });
+
+  it("renders 待办 above 待验收/已完成 in running and above bottom items in review while keeping default main actions", () => {
+    const onTransitionAction = vi.fn();
+    const onTransitionMainAction = vi.fn();
+
+    const { rerender } = renderTopbarActions({
+      transitionPhase: "running",
+      transitionButtonLabel: "移至 Review",
+      isTransitionMenuOpen: true,
+      transitionMenuOptions: [
+        { action: "backlog", label: "待办" },
+        { action: "review", label: "待验收" },
+        { action: "done", label: "已完成" },
+      ],
+      onTransitionAction,
+      onTransitionMainAction,
+    });
+
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(
+      ["待办", "待验收", "已完成", "切换到 TUI", "删除"],
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "移至 Review" }));
+    expect(onTransitionMainAction).toHaveBeenCalledWith("review");
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "待办" }));
+    expect(onTransitionAction).toHaveBeenCalledWith("backlog");
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionTopbarActions
+          projectId={1}
+          sessionId={10}
+          agentType="codex"
+          displayMode="json"
+          sessionStatus="stopped"
+          canRenderTransitionButton
+          canRenderTransitionMenu
+          isTransitionMenuOpen={true}
+          isTransitionPending={false}
+          transitionButtonLabel="标记完成"
+          transitionMenuOptions={[{ action: "backlog", label: "待办" }]}
+          transitionPhase="review"
+          isStandaloneSession={false}
+          isDeletingSession={false}
+          isRenamingSessionTitle={false}
+          isSidePanelOpen={false}
+          onTransitionAction={onTransitionAction}
+          onTransitionMainAction={onTransitionMainAction}
+          onRequestRenameSession={vi.fn()}
+          onDeleteSession={vi.fn()}
+          onToggleSidePanel={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(
+      ["待办", "切换到 TUI", "删除"],
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "标记完成" }));
+    expect(onTransitionMainAction).toHaveBeenCalledWith("done");
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "待办" }));
+    expect(onTransitionAction).toHaveBeenCalledTimes(2);
+    expect(onTransitionAction).toHaveBeenLastCalledWith("backlog");
+  });
 });

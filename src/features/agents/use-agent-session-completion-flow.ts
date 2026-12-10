@@ -53,6 +53,10 @@ interface UseAgentSessionCompletionFlowOptions {
   /** 可选：跨项目场景确认 attention 后通过 refreshSessions 刷新全量列表，避免单项目覆盖。 */
   useRefreshSessionsOnAttention?: boolean;
   onSessionCompleted?: (sessionId: number) => void;
+  /** 可选：将关联 Issue 退回待办的异步处理函数。 */
+  onReturnToBacklog?: () => Promise<void>;
+  /** 可选：退回待办流程进行中标记，并入 isTransitionPending。 */
+  isReturningToBacklog?: boolean;
 }
 
 /**
@@ -82,6 +86,8 @@ export function useAgentSessionCompletionFlow({
   resolveProjectIdForSession,
   useRefreshSessionsOnAttention = false,
   onSessionCompleted,
+  onReturnToBacklog,
+  isReturningToBacklog = false,
 }: UseAgentSessionCompletionFlowOptions) {
   const [isUpdatingAttention, setIsUpdatingAttention] = useState(false);
   const [isMarkingReview, setIsMarkingReview] = useState(false);
@@ -136,10 +142,13 @@ export function useAgentSessionCompletionFlow({
   }> =
     sessionTransitionPhase === "running"
       ? [
+          { action: "backlog", label: messages.issues.backlog },
           { action: "review", label: messages.agentsFeature.review },
           { action: "done", label: messages.agentsFeature.done },
         ]
-      : [];
+      : sessionTransitionPhase === "review"
+        ? [{ action: "backlog", label: messages.issues.backlog }]
+        : [];
   const canRenderTransitionButton = transitionButtonLabel !== null;
   const canRenderTransitionMenu =
     sessionTransitionPhase === "running" || sessionTransitionPhase === "review";
@@ -148,6 +157,7 @@ export function useAgentSessionCompletionFlow({
     isCompletingClean ||
     isDetectingAgentCommitCompletion ||
     isSubmittingMergePrompt ||
+    isReturningToBacklog ||
     isDeletingSession;
   const isCompletionCheckPending =
     isCompletingClean ||
@@ -296,6 +306,11 @@ export function useAgentSessionCompletionFlow({
   }
 
   async function handleTransitionAction(action: SessionIssueTransition) {
+    if (action === "backlog") {
+      await onReturnToBacklog?.();
+      return;
+    }
+
     if (action === "review") {
       await handleMarkReview();
       return;

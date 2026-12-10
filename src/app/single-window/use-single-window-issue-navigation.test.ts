@@ -249,4 +249,58 @@ describe("useSingleWindowIssueNavigation", () => {
     expect(fifth.result.current.issuesDrill).toEqual({ projectId: 1 });
     fifth.unmount();
   });
+
+  it("handleLinkedIssueReturnedToBacklog 清理下钻与目标项目缓存、复位导航态并切至 issues 视图", () => {
+    // 1. 存在下钻（project 1）且退回另一项目（project 2）：双缓存均被清理，导航态清空，切至 issues
+    const withDrill = renderIssueNavigationHarness({ initialScope: "all" });
+    issuePageStateCache.set(1, {
+      dialogMode: "edit",
+      form: EMPTY_FORM,
+      previousSelectedIssueId: null,
+      selectedIssueId: 101,
+      isReadOnlyEditRequested: false,
+      issueSnapshot: null,
+    });
+    issuePageStateCache.set(2, {
+      dialogMode: "edit",
+      form: EMPTY_FORM,
+      previousSelectedIssueId: null,
+      selectedIssueId: 201,
+      isReadOnlyEditRequested: false,
+      issueSnapshot: null,
+    });
+    act(() => {
+      withDrill.result.current.openIssueInProject(1, { issueId: 101 });
+    });
+    expect(withDrill.result.current.issuesDrill).toEqual({ projectId: 1 });
+
+    act(() => {
+      withDrill.result.current.handleLinkedIssueReturnedToBacklog(2);
+    });
+    expect(issuePageStateCache.has(1)).toBe(false);
+    expect(issuePageStateCache.has(2)).toBe(false);
+    expect(withDrill.result.current.issuesDrill).toBeNull();
+    expect(withDrill.result.current.requestedIssue).toBeNull();
+    expect(withDrill.result.current.activeView).toBe("issues");
+    withDrill.unmount();
+
+    // 2. 无下钻（单项目 scope）：仅清目标项目缓存并切至 issues
+    resetIssuePageStateCacheForTests();
+    const withoutDrill = renderIssueNavigationHarness({ initialScope: 2 });
+    issuePageStateCache.set(2, {
+      dialogMode: "edit",
+      form: EMPTY_FORM,
+      previousSelectedIssueId: null,
+      selectedIssueId: 202,
+      isReadOnlyEditRequested: false,
+      issueSnapshot: null,
+    });
+    act(() => {
+      withoutDrill.result.current.handleLinkedIssueReturnedToBacklog(2);
+    });
+    expect(issuePageStateCache.has(2)).toBe(false);
+    expect(withoutDrill.result.current.issuesDrill).toBeNull();
+    expect(withoutDrill.result.current.activeView).toBe("issues");
+    withoutDrill.unmount();
+  });
 });

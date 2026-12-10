@@ -137,6 +137,23 @@ export function useSingleWindowWorkbench() {
     onTouchProjectMru: touchProjectMru,
     setActiveView,
   });
+  const {
+    handleLinkedIssueReturnedToBacklog: navigateToIssuesAfterBacklogReturn,
+  } = issueNavigation;
+
+  const handleLinkedIssueReturnedToBacklog = useCallback(
+    (
+      returnedProjectId: number,
+      _returnedIssueId: number,
+      errorMessage?: string | null,
+    ) => {
+      navigateToIssuesAfterBacklogReturn(returnedProjectId);
+      if (errorMessage) {
+        setNoticeError(errorMessage);
+      }
+    },
+    [navigateToIssuesAfterBacklogReturn],
+  );
 
   const reconcileSessionScope = useCallback((targetProjectId: number) => {
     setSelectedSessionId((currentSessionId) => {
@@ -384,6 +401,7 @@ export function useSingleWindowWorkbench() {
     activeSettingsSection,
     setActiveSettingsSection,
     ...issueNavigation,
+    handleLinkedIssueReturnedToBacklog,
     projectTerminalsStateByProjectId,
     createProjectDraft,
     setCreateProjectDraft,

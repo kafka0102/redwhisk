@@ -7,16 +7,9 @@ import {
 
 import type { useI18n } from "../../shared/i18n/i18n";
 import { deleteIssue } from "../../shared/issues/issue-delete-command";
-import {
-  agentTuiTerminalViewKey,
-  clearTerminalViewState,
-} from "../../shared/terminal/terminal-view-state";
 import { toast } from "../../shared/toast";
 import type { AgentSessionListItem } from "./agent-session-commands";
-import { clearComposerDraft } from "./composer/use-agent-composer";
-import { clearMessageStreamReturnState } from "./message-stream/message-stream-return-state";
-import { clearArchiveReviewScrollState } from "./session-pane/archive-review-scroll-state";
-import { clearSessionWorkspaceCache } from "./session-workspace/use-session-workspace-cache";
+import { clearLinkedSessionClientState } from "./clear-linked-session-client-state";
 
 type Messages = ReturnType<typeof useI18n>["messages"];
 
@@ -90,16 +83,13 @@ export function useLinkedIssueSessionDelete({
           syncDeleteHost,
         });
 
-        clearComposerDraft(deletedSessionId);
-        clearToolTabsForSession(deletedSessionId);
-        clearSubagentsForSession(deletedSessionId);
-        clearSessionWorkspaceCache(deletedSessionId);
-        clearMessageStreamReturnState(deletedSessionId);
-        clearArchiveReviewScrollState(deletedSessionId);
-        clearTerminalViewState(
-          agentTuiTerminalViewKey(deletedProjectId, deletedSessionId),
-        );
-        removeCachedSession(deletedSessionId);
+        clearLinkedSessionClientState({
+          projectId: deletedProjectId,
+          sessionId: deletedSessionId,
+          clearToolTabsForSession,
+          clearSubagentsForSession,
+          removeCachedSession,
+        });
 
         onLinkedIssueDeleted?.(deletedProjectId, deletedIssueId);
 
