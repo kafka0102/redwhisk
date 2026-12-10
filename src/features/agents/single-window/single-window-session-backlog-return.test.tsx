@@ -242,9 +242,9 @@ describe("SingleWindowSessionsPane 右上角状态菜单退回待办集成", () 
       />,
     );
 
-    // 1. running：主按钮仍为 移至 Review，菜单项顺序为 待办 / 待验收 / 已完成 / 切换到 TUI / 删除
+    // 1. running：主按钮为 移至待验收，菜单项顺序为 待办 / 待验收 / 已完成 / 切换到 TUI / 删除
     expect(
-      screen.getByRole("button", { name: "移至 Review" }),
+      screen.getByRole("button", { name: "移至待验收" }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "打开状态选项" }));
     expect(screen.getAllByRole("menuitem").map((el) => el.textContent)).toEqual(

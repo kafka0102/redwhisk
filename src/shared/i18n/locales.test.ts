@@ -50,6 +50,11 @@ describe("locale resources", () => {
     expect(enG.english).toBe("English");
   });
 
+  it("uses 待验收 for the Chinese Session review transition action", () => {
+    expect(zhFlat["agentsFeature.moveToReview"]).toBe("移至待验收");
+    expect(enFlat["agentsFeature.moveToReview"]).toBe("Move to Review");
+  });
+
   it("tui hook card copy exists in zh and en without claiming trust", () => {
     const keys = [
       "settings.tuiHookTitle",

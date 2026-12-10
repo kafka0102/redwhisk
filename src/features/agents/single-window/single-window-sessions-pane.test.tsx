@@ -1193,7 +1193,7 @@ describe("SingleWindowSessionsPane", () => {
     });
   });
 
-  it("关联 Issue 在单行顶栏按运行中 移至 Review / Review 标记完成 / 完成态隐藏流转按钮并保留抽屉开关", async () => {
+  it("关联 Issue 在单行顶栏按运行中 移至待验收 / Review 标记完成 / 完成态隐藏流转按钮并保留抽屉开关", async () => {
     const user = userEvent.setup();
     const runningIssueSession = makeAgentSession({
       sessionId: 101,
@@ -1237,7 +1237,7 @@ describe("SingleWindowSessionsPane", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "移至 Review" }),
+      screen.getByRole("button", { name: "移至待验收" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "打开状态选项" }),
@@ -1253,7 +1253,7 @@ describe("SingleWindowSessionsPane", () => {
 
     await user.click(screen.getByRole("button", { name: "switch-to-103" }));
     expect(
-      screen.queryByRole("button", { name: "移至 Review" }),
+      screen.queryByRole("button", { name: "移至待验收" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "标记完成" }),
@@ -1855,7 +1855,7 @@ describe("SingleWindowSessionsPane", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("menu")).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "移至 Review" }),
+      screen.queryByRole("button", { name: "移至待验收" }),
     ).not.toBeInTheDocument();
   });
 

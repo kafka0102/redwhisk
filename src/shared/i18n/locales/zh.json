@@ -1162,7 +1162,7 @@
     "singleWindowTabReview": "Review",
     "singleWindowTabCompleted": "已完成",
     "singleWindowNoSelectedSession": "选择左侧会话，或新建一条会话开始工作。",
-    "moveToReview": "移至 Review",
+    "moveToReview": "移至待验收",
     "renameSessionDialogTitle": "修改会话名称",
     "renameSessionCancel": "取消",
     "renameSessionSave": "保存",
