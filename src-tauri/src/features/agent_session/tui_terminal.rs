@@ -4,6 +4,7 @@ use std::path::Path;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 
+use crate::agent::archive_log_read::{read_archive_snapshot_with_meta, ARCHIVE_LOG_READ_MAX_BYTES};
 use crate::agent::pty_session_manager::{read_terminal_snapshot_with_meta, PtySessionManager};
 use crate::types::agent_session_terminal::{
     ReadAgentSessionTerminalInput, ReadAgentSessionTerminalResult, ResizeAgentSessionTerminalInput,
@@ -14,6 +15,8 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 use super::service::{inactive_terminal_error, AgentSessionService};
 use crate::types::agent_session::AgentSessionRecord;
+
+const DEFAULT_LIVE_TERMINAL_MAX_BYTES: usize = 32_768;
 
 /// 缺省读当前会话日志。`runtimeReplay` 只读完成后留下的副本，缺失时为空，不退回归档。
 fn terminal_snapshot_path(session: &AgentSessionRecord, source: Option<&str>) -> Option<String> {
@@ -26,6 +29,37 @@ fn terminal_snapshot_path(session: &AgentSessionRecord, source: Option<&str>) ->
             .map(str::to_string);
     }
     Some(session.log_path.clone())
+}
+
+fn infer_disk_data_dir(connection: &rusqlite::Connection) -> Option<&Path> {
+    connection
+        .path()
+        .filter(|path| !path.is_empty())
+        .and_then(|path| Path::new(path).parent())
+}
+
+fn is_archive_snapshot_path(data_dir: Option<&Path>, path: &str) -> bool {
+    if let Some(dir) = data_dir {
+        return super::log_path::is_archived_issue_log_path(dir, path);
+    }
+    if path.trim().is_empty() {
+        return false;
+    }
+    let target = Path::new(path);
+    if target
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+        || path.split(['/', '\\']).any(|segment| segment == "..")
+    {
+        return false;
+    }
+    let segments: Vec<&str> = path
+        .split(['/', '\\'])
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    segments
+        .windows(2)
+        .any(|pair| pair[0] == "session-logs" && pair[1] == "archive")
 }
 
 impl AgentSessionService<'_> {
@@ -130,21 +164,33 @@ impl AgentSessionService<'_> {
         if is_active {
             let _ = pty_sessions.flush_log(input.session_id);
         }
+        let inferred_data_dir = infer_disk_data_dir(self.issue_repository.connection());
         let (snapshot, is_truncated) =
             match terminal_snapshot_path(&session, input.source.as_deref()) {
                 None => (String::new(), false),
-                Some(path) => read_terminal_snapshot_with_meta(
-                    Path::new(&path),
-                    input.max_bytes.unwrap_or(32_768),
-                )
-                .map_err(|error| {
-                    CommandError::new(
-                        CommandErrorCode::AgentSessionValidationFailed,
-                        "Failed to read the agent session terminal snapshot.",
-                    )
-                    .with_reason("terminalSnapshotReadFailed")
-                    .with_detail(ErrorDetail::new("Cause").with_value("message", error))
-                })?,
+                Some(path) => {
+                    let use_archive_reader = input.source.as_deref() != Some("runtimeReplay")
+                        && is_archive_snapshot_path(inferred_data_dir, &path);
+                    let read_result = if use_archive_reader {
+                        read_archive_snapshot_with_meta(
+                            Path::new(&path),
+                            input.max_bytes.unwrap_or(ARCHIVE_LOG_READ_MAX_BYTES),
+                        )
+                    } else {
+                        read_terminal_snapshot_with_meta(
+                            Path::new(&path),
+                            input.max_bytes.unwrap_or(DEFAULT_LIVE_TERMINAL_MAX_BYTES),
+                        )
+                    };
+                    read_result.map_err(|error| {
+                        CommandError::new(
+                            CommandErrorCode::AgentSessionValidationFailed,
+                            "Failed to read the agent session terminal snapshot.",
+                        )
+                        .with_reason("terminalSnapshotReadFailed")
+                        .with_detail(ErrorDetail::new("Cause").with_value("message", error))
+                    })?
+                }
             };
 
         Ok(ReadAgentSessionTerminalResult {
@@ -211,3 +257,7 @@ mod tests {
         let _ = pty_sessions.kill(41);
     }
 }
+
+#[cfg(test)]
+#[path = "tui_terminal_archive_read_tests.rs"]
+mod archive_read_tests;

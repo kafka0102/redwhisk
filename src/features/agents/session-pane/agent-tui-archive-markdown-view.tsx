@@ -16,7 +16,6 @@ import { useWindowFocus } from "../../../shared/window/use-window-focus";
 import {
   jsonArchiveReviewCards,
   prepareTuiArchiveMarkdownForRender,
-  TUI_ARCHIVE_READ_MAX_BYTES,
   type JsonArchiveReviewCard,
 } from "./agent-tui-archive-path";
 import {
@@ -335,7 +334,6 @@ export function AgentTuiArchiveMarkdownView({
         const result = await readAgentSessionTerminal({
           projectId,
           sessionId,
-          maxBytes: TUI_ARCHIVE_READ_MAX_BYTES,
         });
         if (cancelled) {
           return;

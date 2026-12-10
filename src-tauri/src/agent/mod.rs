@@ -3,6 +3,7 @@ pub(crate) mod acp_permission;
 pub mod agent_event_broadcaster;
 pub mod antigravity_config;
 pub mod antigravity_streaming;
+pub mod archive_log_read;
 pub mod claude_config;
 pub mod claude_streaming;
 pub mod codex_app_server;

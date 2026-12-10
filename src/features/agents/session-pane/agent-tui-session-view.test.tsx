@@ -199,7 +199,6 @@ describe("AgentTuiSessionView", () => {
       expect(commandMocks.readAgentSessionTerminal).toHaveBeenCalledWith({
         projectId: 2,
         sessionId: 44,
-        maxBytes: 512_000,
       });
     });
     expect(commandMocks.resumeAgentSession).not.toHaveBeenCalled();

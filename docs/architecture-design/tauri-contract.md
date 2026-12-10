@@ -122,7 +122,7 @@
 >
 > `update_agent_session_title`：入参 `UpdateAgentSessionTitleInput`（`projectId`、`sessionId`、`title`），返回 `UpdateAgentSessionTitleResult`（`sessionId`、`title`）。仅作用于独立 Session（关联 Issue 返回 `linkedSessionCannotRename`），将 `title_source` 锁定为 `'user'` 以阻止后续 `'prompt'` / `'auto'` 自动覆写，并发 `agent-session-list-changed`（`reason=session_updated`）。`send_agent_message` 对 `issue_id IS NULL AND title_source == 'placeholder'` 的独立 Session 在发送首条非空消息后自动提炼首行标题写为 `'prompt'`，并发 `agent-session-list-changed`（`reason=session_title_updated`）。
 >
-> `read_agent_session_terminal` / `read_project_terminal`：agent 侧入参可选 `source`，缺省 `log` 读当前 `logPath`（完成后是归档），`runtimeReplay` 读完成后复制的运行日志 `runtimeLogPath`（副本缺失时快照为空）。返回含可选字段 `isTruncated`：磁盘快照起点 `> 0`（或内存恢复环已驱逐前缀）时为 `true`，完整返回文件全部内容时为 `false`。
+> `read_agent_session_terminal` / `read_project_terminal`：agent 侧入参可选 `source`，缺省 `log` 读当前 `logPath`（完成后是归档），`runtimeReplay` 读完成后复制的运行日志 `runtimeLogPath`（副本缺失时快照为空）。agent 侧读取归档路径（`source != "runtimeReplay"` 且路径位于 `session-logs/archive`）且省略 `maxBytes` 时默认全量读取，并设 `32 MiB`（`ARCHIVE_LOG_READ_MAX_BYTES`）防 OOM 安全护栏，超限时按 UTF-8 与换行符整行对齐截尾；活终端、非归档路径与 `runtimeReplay` 省略 `maxBytes` 时维持默认 `32 KiB` 尾读，显式传入 `maxBytes` 时按指定字节上限读取。返回含可选字段 `isTruncated`：磁盘快照起点 `> 0`（或 `maxBytes = 0` 且文件非空，或内存恢复环已驱逐前缀）时为 `true`，完整返回文件全部内容时为 `false`。
 >
 > `restore_agent_session_terminal` / `restore_project_terminal`：入参可选 `sinceSequence`；传出已提交给前端终端的最后序号时，若仍在内存恢复环窗口内，返回可选字段 `deltaBase64`（自该序号起的精确原始字节增量，无新输出时为空串；冷启动、传 `0` 或已被环驱逐断档时省略，前端回退 `readSnapshot`）。
 >

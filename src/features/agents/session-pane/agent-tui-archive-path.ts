@@ -230,6 +230,3 @@ function collapseBlankLines(lines: string[]): string {
   }
   return out.join("\n");
 }
-
-/** 归档回看读盘上限：结论归档通常短于 live ring，但仍可能超默认 32KiB。 */
-export const TUI_ARCHIVE_READ_MAX_BYTES = 512_000;
