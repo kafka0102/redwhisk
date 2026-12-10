@@ -328,6 +328,8 @@ export function IssuesActivity({
     t,
     messages,
     onOpenAgentsActivity,
+    dialogMode,
+    onCloseToParent,
     startingIssueId: runDialogIssue?.id ?? null,
     sourceFilter,
   });
@@ -546,6 +548,7 @@ export function IssuesActivity({
     t,
     messages,
     onOpenAgentsActivity,
+    onCloseToParent,
   });
 
   return (

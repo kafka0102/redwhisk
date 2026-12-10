@@ -5,6 +5,8 @@ import {
   filterSessionsByProjectScope,
   filterSessionsForTab,
   getSingleWindowSessionStatusTab,
+  isSessionInProjectScope,
+  resolveFallbackStatusTabForScope,
 } from "./single-window-session-grouping";
 
 describe("single-window-session-grouping", () => {
@@ -312,5 +314,128 @@ describe("single-window-session-grouping", () => {
         (s) => s.sessionId,
       ),
     ).toEqual([12]);
+  });
+
+  it("isSessionInProjectScope 区分 all、匹配单项目与跨项目", () => {
+    const session = makeAgentSession({ sessionId: 1, projectId: 10 });
+    expect(isSessionInProjectScope(session, "all")).toBe(true);
+    expect(isSessionInProjectScope(session, 10)).toBe(true);
+    expect(isSessionInProjectScope(session, 20)).toBe(false);
+  });
+
+  it("resolveFallbackStatusTabForScope 优先保持非空当前 Tab，否则按 running > review > completed 回退并尊重 hiddenProjectIds", () => {
+    const sessions = [
+      // 项目 10: 同时有 running、review、completed（锁定当前非空时优先保持 currentTab）
+      makeAgentSession({
+        sessionId: 1,
+        projectId: 10,
+        issueId: 101,
+        issueStatus: "running",
+        status: "running",
+      }),
+      makeAgentSession({
+        sessionId: 2,
+        projectId: 10,
+        issueId: 102,
+        issueStatus: "review",
+        status: "running",
+      }),
+      makeAgentSession({
+        sessionId: 3,
+        projectId: 10,
+        issueId: 103,
+        issueStatus: "completed",
+        status: "closed",
+      }),
+      // 项目 20: 仅 review 与 completed（无 running，锁定 review 优先于 completed）
+      makeAgentSession({
+        sessionId: 4,
+        projectId: 20,
+        issueId: 201,
+        issueStatus: "review",
+        status: "running",
+      }),
+      makeAgentSession({
+        sessionId: 5,
+        projectId: 20,
+        issueId: 202,
+        issueStatus: "completed",
+        status: "closed",
+      }),
+      // 项目 30: 仅 completed
+      makeAgentSession({
+        sessionId: 6,
+        projectId: 30,
+        issueId: 301,
+        issueStatus: "completed",
+        status: "closed",
+      }),
+      // 项目 40（隐藏）: 有 running，项目 50 仅有 review
+      makeAgentSession({
+        sessionId: 7,
+        projectId: 40,
+        issueId: 401,
+        issueStatus: "running",
+        status: "running",
+      }),
+    ];
+
+    // 1. 当前 Tab 非空优先保持（即便更靠前的 running 非空也不跳转）
+    expect(resolveFallbackStatusTabForScope(sessions, 10, "completed")).toBe(
+      "completed",
+    );
+    expect(resolveFallbackStatusTabForScope(sessions, 10, "review")).toBe(
+      "review",
+    );
+
+    // 2. 当前 Tab 为空按 running -> review -> completed 回退
+    // 项目 10 删掉 completed 后（造仅有 running + review 的夹具），currentTab="completed" 选 running（非 review）
+    const runningAndReview = sessions.filter(
+      (session) =>
+        session.projectId === 10 && session.issueStatus !== "completed",
+    );
+    expect(
+      resolveFallbackStatusTabForScope(runningAndReview, 10, "completed"),
+    ).toBe("running");
+
+    // 项目 20（review + completed）在 currentTab="running" 时回退到 review（非 completed）
+    expect(resolveFallbackStatusTabForScope(sessions, 20, "running")).toBe(
+      "review",
+    );
+
+    // 项目 30（仅 completed）在 currentTab="running" 时回退到 completed
+    expect(resolveFallbackStatusTabForScope(sessions, 30, "running")).toBe(
+      "completed",
+    );
+
+    // 3. 全部为空保持原 currentTab
+    expect(resolveFallbackStatusTabForScope(sessions, 999, "review")).toBe(
+      "review",
+    );
+    expect(resolveFallbackStatusTabForScope(sessions, 999, "completed")).toBe(
+      "completed",
+    );
+
+    // 4. all 视角配合 hiddenProjectIds 排除隐藏项目的 running，使仅剩的项目回退到 review；切进该隐藏项目时仍能选中 running
+    const onlyHiddenRunningAndVisibleReview = [
+      sessions[3], // project 20 review
+      sessions[6], // project 40 running
+    ];
+    expect(
+      resolveFallbackStatusTabForScope(
+        onlyHiddenRunningAndVisibleReview,
+        "all",
+        "running",
+        new Set([40]),
+      ),
+    ).toBe("review");
+    expect(
+      resolveFallbackStatusTabForScope(
+        onlyHiddenRunningAndVisibleReview,
+        40,
+        "review",
+        new Set([40]),
+      ),
+    ).toBe("running");
   });
 });

@@ -78,6 +78,8 @@ interface UseIssueRunDialogOptions {
   t: Translate;
   messages: Messages;
   onOpenAgentsActivity?: (sessionId: number) => void;
+  dialogMode: DialogMode | null;
+  onCloseToParent?: () => void;
   startingIssueId: number | null;
   sourceFilter?: IssueSourceFilter;
 }
@@ -104,6 +106,8 @@ export function useIssueRunDialog({
   t,
   messages,
   onOpenAgentsActivity,
+  dialogMode,
+  onCloseToParent,
   startingIssueId,
   sourceFilter = "all",
 }: UseIssueRunDialogOptions) {
@@ -187,6 +191,11 @@ export function useIssueRunDialog({
 
   function closeRunDialog() {
     setRunDialogIssue(null);
+    if (dialogMode == null && onCloseToParent) {
+      issuePageStateCache.delete(projectId);
+      onCloseToParent();
+      return;
+    }
     if (runDialogTriggerRef.current?.isConnected) {
       runDialogTriggerRef.current.focus();
     }
@@ -204,6 +213,7 @@ export function useIssueRunDialog({
     setDialogMode(null);
     setIsReadOnlyEditRequested(false);
     setForm(EMPTY_FORM);
+    issuePageStateCache.delete(projectId);
     let resolvedSessionId = result.sessionId ?? null;
 
     try {

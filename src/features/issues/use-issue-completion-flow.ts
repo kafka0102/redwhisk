@@ -41,6 +41,7 @@ import type { useI18n } from "../../shared/i18n/i18n";
 import type { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import type { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import { toast } from "../../shared/toast";
+import { clearIssuePageStateCache } from "./issues-activity-cache";
 
 // 保持公共 API：错误类与 dirty workspace 类型经本模块透传，主文件与 dialog-lifecycle 无需改动 import。
 export { CompletionCancelledError, type DirtyWorkspaceDialogState };
@@ -84,6 +85,7 @@ interface UseIssueCompletionFlowOptions {
   t: Translate;
   messages: Messages;
   onOpenAgentsActivity?: (sessionId: number) => void;
+  onCloseToParent?: () => void;
 }
 
 export function useIssueCompletionFlow({
@@ -117,6 +119,7 @@ export function useIssueCompletionFlow({
   t,
   messages,
   onOpenAgentsActivity,
+  onCloseToParent,
 }: UseIssueCompletionFlowOptions) {
   const {
     completeIssueWithCompletionChecks,
@@ -145,6 +148,20 @@ export function useIssueCompletionFlow({
   const showCommandErrorAlert = (error: unknown) => {
     showAlert({ message: getCommandErrorMessage(error, t), type: "error" });
   };
+
+  function finishClosingDetail(
+    requestProjectId: number,
+    focusFallback?: IssueRecord | null,
+  ): void {
+    if (onCloseToParent) {
+      clearIssuePageStateCache(requestProjectId);
+      onCloseToParent();
+      return;
+    }
+    if (focusFallback !== undefined) {
+      restoreDialogTriggerFocus(focusFallback);
+    }
+  }
 
   async function handleAdvanceStatus(targetStatus: IssueStatus) {
     if (!selectedIssue || isSaving) {
@@ -316,7 +333,7 @@ export function useIssueCompletionFlow({
         setDialogMode(null);
         setIsReadOnlyEditRequested(false);
         setForm(EMPTY_FORM);
-        restoreDialogTriggerFocus(updatedIssue);
+        finishClosingDetail(requestProjectId, updatedIssue);
       } else {
         setForm(issueToForm(updatedIssue));
       }
@@ -371,6 +388,7 @@ export function useIssueCompletionFlow({
       setIsReadOnlyEditRequested(false);
       setRunDialogIssue(null);
       setForm(EMPTY_FORM);
+      finishClosingDetail(requestProjectId);
     } catch (error) {
       if (activeProjectIdRef.current === requestProjectId) {
         showCommandErrorAlert(error);
@@ -417,8 +435,8 @@ export function useIssueCompletionFlow({
       setRunDialogIssue(null);
       setAttachmentPreview(null);
       setForm(EMPTY_FORM);
-      restoreDialogTriggerFocus(remainingIssues[0] ?? null);
       toast.success(messages.toast.deleteSuccess);
+      finishClosingDetail(requestProjectId, remainingIssues[0] ?? null);
     } catch (error) {
       if (activeProjectIdRef.current === requestProjectId) {
         if (isEditablePageOpen) {

@@ -24,6 +24,7 @@ import {
   type DialogMode,
   type IssueFormState,
 } from "./issue-activity-types";
+import { clearIssuePageStateCache } from "./issues-activity-cache";
 import { injectSessionPromptWithResume } from "../agents/inject-session-prompt-with-resume";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import type { useI18n } from "../../shared/i18n/i18n";
@@ -189,6 +190,7 @@ export function useIssueCompletionResolution({
     setDialogMode(null);
     setIsReadOnlyEditRequested(false);
     setForm(EMPTY_FORM);
+    clearIssuePageStateCache(requestProjectId);
     onOpenAgentsActivity?.(sessionId);
   }
 

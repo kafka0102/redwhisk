@@ -16,7 +16,6 @@ import { useAgentSessionNotifications } from "../../features/agents/session-noti
 import type { ChangedSourceFileOpenRequest } from "../../features/changes/changes-activity";
 import type { SourceFileOpenRequest } from "../../features/code/use-consume-source-file-open-request";
 import { IssueCompletionPrompts } from "../../features/issues/issue-completion/issue-completion-prompts";
-import { issuePageStateCache } from "../../features/issues/issues-activity-cache";
 import { CreateProjectDialog } from "../../features/project/create-project-dialog";
 import { useI18n } from "../../shared/i18n/i18n";
 import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
@@ -198,14 +197,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
                   refreshSessions={workbench.refreshSessions}
                   onSelectSession={workbench.setSelectedSessionId}
                   onOpenIssue={workbench.handleOpenIssueFromSession}
-                  onLinkedIssueDeleted={(deletedProjectId, deletedIssueId) => {
-                    if (
-                      issuePageStateCache.get(deletedProjectId)
-                        ?.selectedIssueId === deletedIssueId
-                    ) {
-                      issuePageStateCache.delete(deletedProjectId);
-                    }
-                  }}
+                  onLinkedIssueDeleted={workbench.handleLinkedIssueDeleted}
                   renderCompletionPrompts={(promptProps) => (
                     <IssueCompletionPrompts
                       dirty={promptProps.dirty}
@@ -226,6 +218,8 @@ export function SingleWindowWorkbenchApp(): ReactElement {
                 requestedIssue={workbench.requestedIssue}
                 issueCreateRequest={workbench.issueCreateRequest}
                 issuesReturnSignal={workbench.issuesReturnSignal}
+                globalIssueCount={workbench.globalIssueCount}
+                onGlobalIssueCountChange={workbench.setGlobalIssueCount}
                 prsOpenDetail={workbench.prsOpenDetail}
                 onPrOpenDetailConsumed={workbench.clearPrOpenDetail}
                 onAnchorProject={workbench.handleSelectProjectScope}

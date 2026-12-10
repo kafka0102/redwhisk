@@ -89,3 +89,29 @@ export function filterSessionsForTab(
     (session) => getSingleWindowSessionStatusTab(session) === tab,
   );
 }
+
+const STATUS_TAB_FALLBACK_ORDER: readonly SingleWindowSessionStatusTab[] = [
+  "running",
+  "review",
+  "completed",
+];
+
+export function isSessionInProjectScope(
+  session: Pick<AgentSessionListItem, "projectId">,
+  scope: SingleWindowProjectScope,
+): boolean {
+  return scope === "all" || session.projectId === scope;
+}
+
+export function resolveFallbackStatusTabForScope(
+  sessions: readonly AgentSessionListItem[],
+  scope: SingleWindowProjectScope,
+  currentTab: SingleWindowSessionStatusTab,
+  hiddenProjectIds?: ReadonlySet<number>,
+): SingleWindowSessionStatusTab {
+  const counts = countSessionsByStatusTab(sessions, scope, hiddenProjectIds);
+  if (counts[currentTab] > 0) {
+    return currentTab;
+  }
+  return STATUS_TAB_FALLBACK_ORDER.find((tab) => counts[tab] > 0) ?? currentTab;
+}

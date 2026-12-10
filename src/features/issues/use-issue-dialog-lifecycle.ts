@@ -370,10 +370,14 @@ export function useIssueDialogLifecycle({
         setIssues((currentIssues) => mergeIssue(currentIssues, createdIssue));
         setLaneTotals((prev) => shiftLaneTotals(prev, null, createdIssue));
         setSelectedIssueId(createdIssue.id);
-        setDialogMode(null);
-        setIsReadOnlyEditRequested(false);
-        setForm(EMPTY_FORM);
-        restoreDialogTriggerFocus(createdIssue);
+        if (onCloseToParent) {
+          exitDialogToRoot(onCloseToParent);
+        } else {
+          setDialogMode(null);
+          setIsReadOnlyEditRequested(false);
+          setForm(EMPTY_FORM);
+          restoreDialogTriggerFocus(createdIssue);
+        }
       } else if (selectedIssue) {
         const wasReadOnlyEdit = isReadOnlyEditRequested;
         const updatedIssue = await saveSelectedIssueDraft(
@@ -389,6 +393,8 @@ export function useIssueDialogLifecycle({
         if (wasReadOnlyEdit) {
           // 从只读页发起的编辑：保存后回到该 Issue 的只读页，而非看板。
           setForm(issueToForm(updatedIssue));
+        } else if (onCloseToParent) {
+          exitDialogToRoot(onCloseToParent);
         } else {
           setDialogMode(null);
           setForm(EMPTY_FORM);

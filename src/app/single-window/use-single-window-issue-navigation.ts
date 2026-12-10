@@ -9,7 +9,10 @@ import {
 
 import type { SingleWindowOpenIssueRequest } from "../../features/agents/single-window/single-window-sessions-pane";
 import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
-import { clearIssuePageStateCache } from "../../features/issues/issues-activity-cache";
+import {
+  clearIssuePageStateCache,
+  issuePageStateCache,
+} from "../../features/issues/issues-activity-cache";
 import type { ChangeRequestRef } from "../../features/issues/use-change-request-navigation";
 import type {
   SingleWindowPrimaryView,
@@ -57,7 +60,9 @@ export function useSingleWindowIssueNavigation({
   const [prsOpenDetail, setPrsOpenDetail] =
     useState<SingleWindowPrOpenRequest | null>(null);
   const [issuesReturnSignal, setIssuesReturnSignal] = useState(0);
+  const [globalIssueCount, setGlobalIssueCount] = useState(0);
   const issuesDrillRef = useRef<SingleWindowIssuesDrillState | null>(null);
+  const requestedIssueRef = useRef<IssueOpenRequest | null>(null);
   const createTokenRef = useRef(0);
 
   const triggerIssuesReturnSignal = useCallback(() => {
@@ -70,6 +75,7 @@ export function useSingleWindowIssueNavigation({
 
   const clearIssueNavigationState = useCallback(() => {
     issuesDrillRef.current = null;
+    requestedIssueRef.current = null;
     setIssuesDrill(null);
     setIssueCreateRequest(null);
     setRequestedIssue(null);
@@ -99,6 +105,7 @@ export function useSingleWindowIssueNavigation({
         projectScopeRef.current = "all";
       }
       issuesDrillRef.current = null;
+      requestedIssueRef.current = null;
       setIssuesDrill(null);
       setIssueCreateRequest(null);
       setRequestedIssue(null);
@@ -129,9 +136,11 @@ export function useSingleWindowIssueNavigation({
         issuesDrillRef.current = nextDrill;
         setIssuesDrill(nextDrill);
       }
+      const nextRequest = { ...request };
       setPrsOpenDetail(null);
       setIssueCreateRequest(null);
-      setRequestedIssue({ ...request });
+      requestedIssueRef.current = nextRequest;
+      setRequestedIssue(nextRequest);
       setActiveView("issues");
     },
     [projectScopeRef, setActiveView, setProjectScope],
@@ -141,6 +150,7 @@ export function useSingleWindowIssueNavigation({
     (projectId: number) => {
       createTokenRef.current += 1;
       setPrsOpenDetail(null);
+      requestedIssueRef.current = null;
       setRequestedIssue(null);
       const nextDrill = { projectId };
       issuesDrillRef.current = nextDrill;
@@ -176,11 +186,31 @@ export function useSingleWindowIssueNavigation({
         openIssueInProject(targetProjectId, request);
         return;
       }
+      const nextRequest = { ...request };
       setIssueCreateRequest(null);
-      setRequestedIssue({ ...request });
+      requestedIssueRef.current = nextRequest;
+      setRequestedIssue(nextRequest);
       setActiveView("issues");
     },
     [openIssueInProject, projectScopeRef, setActiveView, workspaceProjectId],
+  );
+
+  const handleLinkedIssueDeleted = useCallback(
+    (deletedProjectId: number, deletedIssueId: number) => {
+      const cachedSelectedId =
+        issuePageStateCache.get(deletedProjectId)?.selectedIssueId ?? null;
+      const matchedCached = cachedSelectedId === deletedIssueId;
+      if (matchedCached) {
+        clearIssuePageStateCache(deletedProjectId);
+      }
+      if (
+        issuesDrillRef.current?.projectId === deletedProjectId &&
+        (matchedCached || requestedIssueRef.current?.issueId === deletedIssueId)
+      ) {
+        clearIssueNavigationState();
+      }
+    },
+    [clearIssueNavigationState],
   );
 
   return {
@@ -189,6 +219,8 @@ export function useSingleWindowIssueNavigation({
     issueCreateRequest,
     prsOpenDetail,
     issuesReturnSignal,
+    globalIssueCount,
+    setGlobalIssueCount,
     triggerIssuesReturnSignal,
     clearIssueNavigationState,
     exitIssuesDrill,
@@ -198,5 +230,6 @@ export function useSingleWindowIssueNavigation({
     openCreateIssueInProject,
     handleOpenIssueFromSession,
     handleOpenIssueDirect,
+    handleLinkedIssueDeleted,
   };
 }

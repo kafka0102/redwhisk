@@ -36,6 +36,8 @@ export interface SingleWindowIssuesViewProps {
   requestedIssue: IssueOpenRequest | null;
   issueCreateRequest: SingleWindowIssueCreateRequest | null;
   issuesReturnSignal?: number;
+  globalIssueCount?: number;
+  onGlobalIssueCountChange?: (count: number) => void;
   prsOpenDetail?: SingleWindowPrOpenRequest | null;
   onPrOpenDetailConsumed?: () => void;
   onAnchorProject: (projectId: number) => void;
@@ -57,6 +59,8 @@ export function SingleWindowIssuesView({
   requestedIssue,
   issueCreateRequest,
   issuesReturnSignal = 0,
+  globalIssueCount,
+  onGlobalIssueCountChange,
   prsOpenDetail = null,
   onPrOpenDetailConsumed,
   onAnchorProject,
@@ -70,7 +74,10 @@ export function SingleWindowIssuesView({
   onOpenProjectSettings,
 }: SingleWindowIssuesViewProps): ReactElement {
   const isAllScope = projectScope === "all";
-  const [globalIssueCount, setGlobalIssueCount] = useState(0);
+  const [localGlobalIssueCount, setLocalGlobalIssueCount] = useState(0);
+  const resolvedGlobalIssueCount = globalIssueCount ?? localGlobalIssueCount;
+  const handleGlobalIssueCountChange =
+    onGlobalIssueCountChange ?? setLocalGlobalIssueCount;
   const [allBoardPane, setAllBoardPane] = useState<IssueBoardPane>(() =>
     isAllScope && prsOpenDetail ? "pullRequests" : "issues",
   );
@@ -273,7 +280,7 @@ export function SingleWindowIssuesView({
       <IssueBoardHeader
         actions={headerActions}
         dragRegion
-        issueCount={globalIssueCount}
+        issueCount={resolvedGlobalIssueCount}
         pane={allBoardPane}
         pullRequestCount={allChangeRequestData.response?.tabCount ?? null}
         sourceMode="mixed"
@@ -345,9 +352,10 @@ export function SingleWindowIssuesView({
           issuesReturnSignal={issuesReturnSignal}
           onReturnSignalExit={onExitIssuesDrill}
           worktreeSetupCommand={drillProject.worktreeSetupCommand}
-          onOpenAgentsActivity={(sessionId) =>
-            onOpenAgentSession(sessionId, drillProject.id)
-          }
+          onOpenAgentsActivity={(sessionId) => {
+            onExitIssuesDrill();
+            onOpenAgentSession(sessionId, drillProject.id);
+          }}
           onOpenChangeRequest={(ref) => {
             if (onOpenChangeRequest) {
               onOpenChangeRequest(drillProject.id, ref);
@@ -369,7 +377,7 @@ export function SingleWindowIssuesView({
         <SingleWindowGlobalIssuesBoard
           projects={projects}
           hideHeader
-          onIssueCountChange={setGlobalIssueCount}
+          onIssueCountChange={handleGlobalIssueCountChange}
           onOpenIssue={onOpenIssueInProject}
           onCreateIssueInProject={onCreateIssueInProject}
           onRequestAddProject={onRequestAddProject}
