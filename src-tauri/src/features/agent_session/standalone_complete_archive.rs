@@ -91,9 +91,13 @@ impl AgentSessionService<'_> {
             return Err(agent_session_database_error(error));
         }
 
-        if archive.runtime_path != archive.archive_path {
-            remove_session_log_file(Some(archive.runtime_path.as_str()));
-        }
+        super::storage_cleanup::cleanup_completed_session_storage(
+            ctx.data_dir,
+            ctx.session.id,
+            &ctx.session.display_mode,
+            &archive.runtime_path,
+            &archive.archive_path,
+        );
 
         Ok(project_standalone_result(
             ctx,
@@ -113,6 +117,8 @@ impl AgentSessionService<'_> {
     ) -> Result<IssueSessionArchive, CommandError> {
         if is_archived_issue_log_path(data_dir, &session.log_path) {
             return Ok(IssueSessionArchive {
+                session_id: session.id,
+                display_mode: session.display_mode.clone(),
                 archive_path: session.log_path.clone(),
                 runtime_path: session.log_path.clone(),
                 latest_output: session.latest_output.clone(),

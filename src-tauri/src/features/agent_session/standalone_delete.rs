@@ -154,6 +154,10 @@ impl AgentSessionService<'_> {
         if let Some(data_dir) = infer_disk_data_dir(self.issue_repository.connection()) {
             remove_session_attachments_dir(data_dir, input.session_id);
         }
+        crate::db::connection::reclaim_incremental_pages(
+            self.issue_repository.connection(),
+            crate::db::connection::DEFAULT_INCREMENTAL_VACUUM_PAGES,
+        );
         Ok(DeleteAgentSessionResult {
             session_id: input.session_id,
         })

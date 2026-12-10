@@ -16,8 +16,8 @@ use crate::db::issue_repository::IssueRepository;
 use crate::db::project_label_repository::ProjectLabelRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::features::agent_session::{
-    build_issue_session_archive, is_archived_issue_log_path, remove_session_attachments_dir,
-    remove_session_log_file, resolve_codex_home, IssueSessionArchive, TuiArchiveSource,
+    build_issue_session_archive, is_archived_issue_log_path, resolve_codex_home,
+    IssueSessionArchive, TuiArchiveSource,
 };
 use crate::git::operation_state::{
     format_git_operation_state, git_operation_blocking_message, GitOperationBlockContext,
@@ -50,6 +50,7 @@ use crate::types::issue_completion::{
 use crate::types::session_event::SessionEventType;
 
 use super::archive::{
+    cleanup_backlog_session_after_commit, cleanup_deleted_issue_disk_and_reclaim,
     cleanup_runtime_issue_log, infer_data_dir_from_connection, open_issue_database,
     rollback_issue_archive,
 };
@@ -71,7 +72,7 @@ pub struct IssueService<'connection> {
     pub(crate) issue_repository: IssueRepository<'connection>,
     issue_attachment_repository: IssueAttachmentRepository<'connection>,
     project_repository: ProjectRepository<'connection>,
-    data_dir: PathBuf,
+    pub(crate) data_dir: PathBuf,
     /// 测试注入的 Grok 会话根。生产为 `None`，归档使用 `~/.grok/sessions`。
     grok_sessions_root_override: Option<PathBuf>,
 }
@@ -802,20 +803,11 @@ impl<'connection> IssueService<'connection> {
         }
         // 历史 runtime_log_path（replay/）与 agent-attachments/{session_id} 在 service 与 command 层均幂等清理；
         // linked_session_log_path 仍交由 command 层在关停运行中 session 后再删除。
-        for runtime_path in &cleanup_runtime_log_paths {
-            remove_session_log_file(Some(runtime_path.as_str()));
-        }
-        if let Some(disk_data_dir) = self
-            .issue_repository
-            .connection()
-            .path()
-            .filter(|path| !path.is_empty())
-            .and_then(|path| Path::new(path).parent())
-        {
-            for &session_id in &cleanup_session_ids {
-                remove_session_attachments_dir(disk_data_dir, session_id);
-            }
-        }
+        cleanup_deleted_issue_disk_and_reclaim(
+            self.issue_repository.connection(),
+            &cleanup_runtime_log_paths,
+            &cleanup_session_ids,
+        );
 
         Ok(DeleteIssueResult {
             issue_id: issue.id,
@@ -1491,7 +1483,7 @@ impl<'connection> IssueService<'connection> {
 }
 
 impl<'connection> IssueService<'connection> {
-    fn advance_issue_status_with_transaction(
+    pub(super) fn advance_issue_status_with_transaction(
         &self,
         input: AdvanceIssueStatusInput,
         issue: IssueRecord,
@@ -1692,7 +1684,7 @@ impl<'connection> IssueService<'connection> {
             rollback_issue_archive(issue_archive.as_ref());
             return Err(issue_database_error(error));
         }
-        cleanup_runtime_issue_log(issue_archive.as_ref());
+        cleanup_runtime_issue_log(&self.data_dir, issue_archive.as_ref());
         let updated_issue = self
             .issue_repository
             .find_by_id(updated_issue.id)
@@ -1838,9 +1830,13 @@ impl<'connection> IssueService<'connection> {
 
         transaction.commit().map_err(issue_database_error)?;
 
-        // 关联 Agent Session 被软删后，同步删除磁盘上的 session log 文件。
-        if issue.linked_session_id.is_some() {
-            remove_session_log_file(issue.linked_session_log_path.as_deref());
+        if let Some(linked_session_id) = issue.linked_session_id {
+            cleanup_backlog_session_after_commit(
+                &self.data_dir,
+                self.issue_repository.connection(),
+                linked_session_id,
+                issue.linked_session_log_path.as_deref(),
+            );
         }
 
         self.hydrate_issue(backlog_issue)
@@ -2020,6 +2016,8 @@ impl<'connection> IssueService<'connection> {
         // 已落盘归档不重写。运行路径与归档路径相同，完成后的清理也不会删掉它。
         if is_archived_issue_log_path(&self.data_dir, &session.log_path) {
             return Ok(Some(IssueSessionArchive {
+                session_id: session.id,
+                display_mode: session.display_mode.clone(),
                 archive_path: session.log_path.clone(),
                 runtime_path: session.log_path.clone(),
                 latest_output: session.latest_output.clone(),
@@ -2405,10 +2403,8 @@ mod tests {
         let repo_dir = temp_dir.path().join("repo");
         create_git_repo(&repo_dir);
 
-        let connection = Connection::open_in_memory().expect("open database");
-        MigrationRunner::default()
-            .run(&connection)
-            .expect("run migrations");
+        let database = super::open_issue_database(temp_dir.path()).expect("open database");
+        let connection = database.connection;
         connection
             .execute(
                 "INSERT INTO projects (id, name, repo_path, created_at, last_opened_at)

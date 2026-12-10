@@ -1,9 +1,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::db::connection::DatabaseConfig;
+use crate::db::agent_session_repository::AgentSessionRepository;
+use crate::db::connection::{
+    reclaim_incremental_pages, DatabaseConfig, DEFAULT_INCREMENTAL_VACUUM_PAGES,
+};
 use crate::db::migrations::MigrationRunner;
-use crate::features::agent_session::IssueSessionArchive;
+use crate::features::agent_session::{
+    cleanup_backlog_session_storage, cleanup_completed_session_storage,
+    remove_managed_session_log_file, remove_session_attachments_dir, IssueSessionArchive,
+};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 pub(super) fn rollback_issue_archive(archive: Option<&IssueSessionArchive>) {
@@ -15,13 +21,55 @@ pub(super) fn rollback_issue_archive(archive: Option<&IssueSessionArchive>) {
     }
 }
 
-pub(super) fn cleanup_runtime_issue_log(archive: Option<&IssueSessionArchive>) {
+pub(super) fn cleanup_runtime_issue_log(data_dir: &Path, archive: Option<&IssueSessionArchive>) {
     let Some(archive) = archive else {
         return;
     };
-    if archive.runtime_path != archive.archive_path {
-        remove_issue_log_file(&archive.runtime_path);
+    cleanup_completed_session_storage(
+        data_dir,
+        archive.session_id,
+        &archive.display_mode,
+        &archive.runtime_path,
+        &archive.archive_path,
+    );
+}
+
+pub(super) fn cleanup_backlog_session_after_commit(
+    data_dir: &Path,
+    connection: &rusqlite::Connection,
+    session_id: i64,
+    log_path: Option<&str>,
+) {
+    let runtime_log_path = AgentSessionRepository::new(connection)
+        .find_runtime_log_path_for_cleanup(session_id)
+        .ok()
+        .flatten();
+    cleanup_backlog_session_storage(data_dir, session_id, log_path, runtime_log_path.as_deref());
+    reclaim_incremental_pages(connection, DEFAULT_INCREMENTAL_VACUUM_PAGES);
+}
+
+pub(super) fn cleanup_deleted_issue_disk_and_reclaim(
+    connection: &rusqlite::Connection,
+    cleanup_runtime_log_paths: &[String],
+    cleanup_session_ids: &[i64],
+) {
+    if let Some(disk_data_dir) = connection
+        .path()
+        .filter(|path| !path.is_empty())
+        .and_then(|path| Path::new(path).parent())
+    {
+        for runtime_path in cleanup_runtime_log_paths {
+            remove_managed_session_log_file(
+                disk_data_dir,
+                Some(runtime_path.as_str()),
+                &["runtime", "archive", "replay"],
+            );
+        }
+        for &session_id in cleanup_session_ids {
+            remove_session_attachments_dir(disk_data_dir, session_id);
+        }
     }
+    reclaim_incremental_pages(connection, DEFAULT_INCREMENTAL_VACUUM_PAGES);
 }
 
 fn remove_issue_log_file(path: &str) {
@@ -72,6 +120,8 @@ mod tests {
         fs::write(&archive_path, b"archive").expect("write archive");
 
         let temp_archive = IssueSessionArchive {
+            session_id: 1,
+            display_mode: "tui".to_string(),
             archive_path: archive_path.to_string_lossy().to_string(),
             runtime_path: runtime_path.to_string_lossy().to_string(),
             latest_output: None,
@@ -84,6 +134,8 @@ mod tests {
         let landed_path = temp.path().join("landed.log");
         fs::write(&landed_path, b"landed").expect("write landed");
         let landed_archive = IssueSessionArchive {
+            session_id: 2,
+            display_mode: "json".to_string(),
             archive_path: landed_path.to_string_lossy().to_string(),
             runtime_path: landed_path.to_string_lossy().to_string(),
             latest_output: None,

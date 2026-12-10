@@ -1043,17 +1043,15 @@ impl<'connection> AgentSessionService<'connection> {
         let (can_complete_clean_for_project, can_complete_agent_commit_for_project) =
             project_completion_capabilities(&project.repo_path);
 
-        self.agent_session_repository
-            .prune_broken_structured_standalone_sessions(project_id, current_epoch_millis()?)
-            .map_err(agent_session_database_error)?;
-
-        self.agent_session_repository
-            .prune_completed_over_limit(
-                project_id,
-                AGENT_SESSION_COMPLETED_LIST_LIMIT,
-                current_epoch_millis()?,
-            )
-            .map_err(agent_session_database_error)?;
+        super::storage_cleanup::prune_and_cleanup_project_sessions(
+            &self.agent_session_repository,
+            self.issue_repository.connection(),
+            effective_data_dir,
+            project_id,
+            AGENT_SESSION_COMPLETED_LIST_LIMIT,
+            current_epoch_millis()?,
+        )
+        .map_err(agent_session_database_error)?;
 
         let mut rows = self
             .agent_session_repository

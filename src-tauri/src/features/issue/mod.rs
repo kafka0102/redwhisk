@@ -25,6 +25,10 @@ mod antigravity_tui_archive_tests;
 #[cfg(test)]
 mod attachment_same_name_tests;
 #[cfg(test)]
+mod backlog_and_complete_cleanup_tests;
+#[cfg(test)]
+mod complete_attachment_cleanup_tests;
+#[cfg(test)]
 mod host_attachment_fixture;
 #[cfg(test)]
 mod host_attachment_test;

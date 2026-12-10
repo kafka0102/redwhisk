@@ -201,7 +201,7 @@ impl<'connection> CompletionFlow<'_, 'connection> {
             ],
         );
 
-        cleanup_runtime_issue_log(issue_archive.as_ref());
+        cleanup_runtime_issue_log(&self.service.data_dir, issue_archive.as_ref());
         let completed_issue = self
             .service
             .issue_repository

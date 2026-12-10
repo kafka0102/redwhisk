@@ -51,6 +51,7 @@ mod standalone_launch;
 mod standalone_prepare;
 mod startup_model;
 pub(crate) mod steer_command;
+mod storage_cleanup;
 mod terminal_archive_clean;
 mod terminal_archive_render;
 mod timeline;
@@ -117,6 +118,11 @@ pub(crate) use service::agent_session_error_to_command_error;
 pub use service::AgentSessionService;
 pub(crate) use session_log_lookup::{
     read_assistant_texts_for_turn, read_timeline_item_at_log_offset,
+};
+pub use storage_cleanup::cleanup_replaced_runtime_log;
+pub(crate) use storage_cleanup::{
+    cleanup_backlog_session_storage, cleanup_completed_session_storage,
+    remove_managed_session_log_file,
 };
 
 #[cfg(test)]

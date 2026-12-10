@@ -60,6 +60,13 @@ pub struct RunningTuiSession {
     pub provider_session_id: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrunedSessionDiskTarget {
+    pub session_id: i64,
+    pub log_path: String,
+    pub runtime_log_path: Option<String>,
+}
+
 pub struct AgentSessionRepository<'connection> {
     connection: &'connection Connection,
 }
@@ -289,12 +296,13 @@ impl<'connection> AgentSessionRepository<'connection> {
         project_id: i64,
         keep_completed_count: usize,
         deleted_at: i64,
-    ) -> rusqlite::Result<usize> {
-        self.connection.execute(
+    ) -> rusqlite::Result<Vec<PrunedSessionDiskTarget>> {
+        let mut statement = self.connection.prepare(
             "UPDATE agent_sessions
              SET del = 1,
                  last_active_at = MAX(last_active_at + 1, ?3)
-             WHERE id IN (
+             WHERE del = 0
+               AND id IN (
                SELECT agent_sessions.id
                FROM agent_sessions
                LEFT JOIN issues
@@ -313,17 +321,24 @@ impl<'connection> AgentSessionRepository<'connection> {
                ORDER BY COALESCE(agent_sessions.list_inserted_at, agent_sessions.started_at) DESC,
                         agent_sessions.id DESC
                LIMIT -1 OFFSET ?2
-             )",
-            params![project_id, keep_completed_count as i64, deleted_at],
-        )
+             )
+             RETURNING id, log_path, runtime_log_path",
+        )?;
+        let targets = statement
+            .query_map(
+                params![project_id, keep_completed_count as i64, deleted_at],
+                pruned_session_disk_target_from_row,
+            )?
+            .collect();
+        targets
     }
 
     pub fn prune_broken_structured_standalone_sessions(
         &self,
         project_id: i64,
         deleted_at: i64,
-    ) -> rusqlite::Result<usize> {
-        self.connection.execute(
+    ) -> rusqlite::Result<Vec<PrunedSessionDiskTarget>> {
+        let mut statement = self.connection.prepare(
             "UPDATE agent_sessions
              SET del = 1,
                  last_active_at = MAX(last_active_at + 1, ?2)
@@ -332,9 +347,30 @@ impl<'connection> AgentSessionRepository<'connection> {
                AND del = 0
                AND status IN ('stopped', 'crashed', 'closed')
                AND log_path LIKE '%structured-project-%'
-               AND COALESCE(TRIM(provider_session_id), '') = ''",
-            params![project_id, deleted_at],
-        )
+               AND COALESCE(TRIM(provider_session_id), '') = ''
+             RETURNING id, log_path, runtime_log_path",
+        )?;
+        let targets = statement
+            .query_map(
+                params![project_id, deleted_at],
+                pruned_session_disk_target_from_row,
+            )?
+            .collect();
+        targets
+    }
+
+    pub fn find_runtime_log_path_for_cleanup(
+        &self,
+        session_id: i64,
+    ) -> rusqlite::Result<Option<String>> {
+        self.connection
+            .query_row(
+                "SELECT runtime_log_path FROM agent_sessions WHERE id = ?1",
+                params![session_id],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .map(|opt| opt.flatten())
     }
 
     pub fn list_runtime_cleanup_candidates(
@@ -1174,6 +1210,16 @@ fn agent_session_list_row_from_row(
             .get::<_, Option<String>>(37)?
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty()),
+    })
+}
+
+fn pruned_session_disk_target_from_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<PrunedSessionDiskTarget> {
+    Ok(PrunedSessionDiskTarget {
+        session_id: row.get(0)?,
+        log_path: row.get(1)?,
+        runtime_log_path: row.get(2)?,
     })
 }
 

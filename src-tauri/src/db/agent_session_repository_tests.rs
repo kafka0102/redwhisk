@@ -318,3 +318,91 @@ fn mark_completed_in_transaction_updates_stopped_crashed_and_unarchived_closed_s
     .is_none());
     tx.commit().expect("commit");
 }
+
+#[test]
+fn prune_queries_return_newly_pruned_targets_once_and_find_runtime_log_for_deleted_rows() {
+    use super::PrunedSessionDiskTarget;
+
+    let connection = connection_with_all_migrations();
+    insert_project(&connection, 1, "p1");
+    insert_agent_profile(&connection, 100);
+    for (id, num, provider_id, log_path, runtime_path, inserted_at) in [
+        (1, 1, Some("t-1"), "/tmp/a1.log", Some("/tmp/rt1.jsonl"), 10),
+        (2, 2, Some("t-2"), "/tmp/a2.log", None, 20),
+        (
+            3,
+            3,
+            Some(""),
+            "/tmp/structured-project-1-broken.jsonl",
+            Some("/tmp/rt3.jsonl"),
+            30,
+        ),
+    ] {
+        connection
+            .execute(
+                "INSERT INTO agent_sessions (
+                   id, project_id, number, agent_profile_id, provider_session_id, status, attention,
+                   working_dir, command_snapshot, prompt_snapshot, log_path, runtime_log_path,
+                   list_inserted_at, last_active_at, started_at, del
+                 ) VALUES (
+                   ?1, 1, ?2, 100, ?3, 'closed', 'none',
+                   '/tmp/repo', 'codex', '', ?4, ?5,
+                   ?6, ?6, ?6, 0
+                 )",
+                params![id, num, provider_id, log_path, runtime_path, inserted_at],
+            )
+            .expect("insert session");
+    }
+
+    let repository = AgentSessionRepository::new(&connection);
+    let broken = repository
+        .prune_broken_structured_standalone_sessions(1, 500)
+        .expect("prune broken");
+    assert_eq!(
+        broken,
+        vec![PrunedSessionDiskTarget {
+            session_id: 3,
+            log_path: "/tmp/structured-project-1-broken.jsonl".to_string(),
+            runtime_log_path: Some("/tmp/rt3.jsonl".to_string()),
+        }]
+    );
+    assert!(repository
+        .prune_broken_structured_standalone_sessions(1, 501)
+        .expect("repeat prune broken")
+        .is_empty());
+
+    let over_limit = repository
+        .prune_completed_over_limit(1, 1, 600)
+        .expect("prune over limit");
+    assert_eq!(
+        over_limit,
+        vec![PrunedSessionDiskTarget {
+            session_id: 1,
+            log_path: "/tmp/a1.log".to_string(),
+            runtime_log_path: Some("/tmp/rt1.jsonl".to_string()),
+        }]
+    );
+    assert!(repository
+        .prune_completed_over_limit(1, 1, 601)
+        .expect("repeat prune over limit")
+        .is_empty());
+
+    assert_eq!(
+        repository
+            .find_runtime_log_path_for_cleanup(1)
+            .expect("find deleted 1"),
+        Some("/tmp/rt1.jsonl".to_string())
+    );
+    assert_eq!(
+        repository
+            .find_runtime_log_path_for_cleanup(2)
+            .expect("find null runtime"),
+        None
+    );
+    assert_eq!(
+        repository
+            .find_runtime_log_path_for_cleanup(999)
+            .expect("find missing"),
+        None
+    );
+}

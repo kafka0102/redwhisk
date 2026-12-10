@@ -29,6 +29,8 @@ const SESSION_REPLAY_LOG_DIR_NAME: &str = "replay";
 const AGENT_ATTACHMENTS_DIR_NAME: &str = "agent-attachments";
 
 pub struct IssueSessionArchive {
+    pub session_id: i64,
+    pub display_mode: String,
     pub archive_path: String,
     pub runtime_path: String,
     pub latest_output: Option<String>,
@@ -223,13 +225,20 @@ fn build_session_archive_at(
     source: TuiSessionLogSource<'_>,
 ) -> Result<IssueSessionArchive, CommandError> {
     if display_mode == "tui" {
-        return build_tui_session_archive(archive_path, runtime_log_path, source);
+        return build_tui_session_archive(session_id, archive_path, runtime_log_path, source);
     }
 
-    build_json_session_archive(archive_path, project_id, session_id, runtime_log_path)
+    build_json_session_archive(
+        archive_path,
+        project_id,
+        session_id,
+        display_mode,
+        runtime_log_path,
+    )
 }
 
 fn build_tui_session_archive(
+    session_id: i64,
     archive_path: String,
     runtime_log_path: &str,
     source: TuiSessionLogSource<'_>,
@@ -255,6 +264,8 @@ fn build_tui_session_archive(
     fs::write(&archive_path, file_content).map_err(agent_session_start_error)?;
 
     Ok(IssueSessionArchive {
+        session_id,
+        display_mode: "tui".to_string(),
         archive_path,
         runtime_path: runtime_log_path.to_string(),
         latest_output: latest_output_from_archive_text(&body),
@@ -309,6 +320,7 @@ fn build_json_session_archive(
     archive_path: String,
     project_id: i64,
     session_id: i64,
+    display_mode: &str,
     runtime_log_path: &str,
 ) -> Result<IssueSessionArchive, CommandError> {
     let items = read_json_archive_items(runtime_log_path)?;
@@ -341,6 +353,8 @@ fn build_json_session_archive(
     fs::write(&archive_path, file_content).map_err(agent_session_start_error)?;
 
     Ok(IssueSessionArchive {
+        session_id,
+        display_mode: display_mode.to_string(),
         archive_path,
         runtime_path: runtime_log_path.to_string(),
         latest_output: items
