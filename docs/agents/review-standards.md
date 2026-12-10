@@ -6,7 +6,7 @@
 
 ## 阅读边界
 
-- 评审阅读范围限于：本票 diff、`diff` 改动文件的直接上下游调用方，以及本次 diff 实际命中的规范/契约条款；改动较大的测试文件仅按 `export-review-diff.sh --index-only` 标注的 `src L*` 新增/改动区间定向 `read_file`，不从 L1 通读整份既有测试文件，**不因 `AGENTS.md` §4 列表通读全套无关前后端文档**。
+- 评审阅读范围限于：本票 diff、`diff` 改动文件的直接上下游调用方，以及本次 diff 实际命中的规范/契约条款；改动较大的测试文件仅按 `export-review-diff.sh --index-only` 标注的 `src L*` 新增/改动区间定向 `read_file`，不从 L1 通读整份既有测试文件，**不因 `AGENTS.md` §4 列表通读全套无关前后端文档**。生产文件已通过 `git diff` 读取改动上下文时，仅按需读取 diff 外被调用的函数签名或锁作用域所在窄区间（≤ 100 行），避免将 400+ 行存量文件分段通读全文。
 - `scripts/check-*.{sh,mjs}`、`eslint.config.js`、`tsconfig.json`、`package.json` 仅在本次 diff 改动它们时才纳入阅读；未改动时不读工程基础设施源码。
 - 修复 diff 仅含测试或仅含文档、未改动生产代码时，增量复审只读上一轮必须修清单、`git diff <base> -- <fixed-files>`（或改动区间）及所锁分支/事实源（对应源码行号或迁移 SQL），不重读未改动生产文件全文、整票历史 diff 或无关规范文档。
 - 无明确问题指向时，不得横向通读无关子系统目录（如修改单一 Agent provider 时通读其他未改动 provider、无关前端模块或历史无关文档）。

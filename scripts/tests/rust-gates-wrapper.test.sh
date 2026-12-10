@@ -15,7 +15,6 @@ help_text="$(bash "${wrapper}" --help)"
 expected=(
   check-rustfmt.sh
   check-rust-file-size.sh
-  check-rust-compile.sh
   check-rust-user-strings.sh
   check-rust-warning-allows.sh
   check-rust-command-failure-tests.sh
@@ -23,6 +22,7 @@ expected=(
   check-rust-command-reasons.sh
   check-rust-reason-locales.sh
   check-rust-command-dto.sh
+  check-rust-compile.sh
   check-migration-schema.sh
   check-rust-dto-parity.sh
   check-doc-links.mjs
@@ -103,6 +103,18 @@ printf 'pub fn lib() { /* modified */ }\n' >"${sample}/src-tauri/src/lib.rs"
 : >"${calls_file}"
 RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" >/dev/null ||
   fail "仅修改 src-tauri/src/lib.rs 应通过"
+line_of_call() {
+  local target="$1"
+  awk -v name="${target}" 'index($0, name) == 1 { print NR; exit }' "${calls_file}"
+}
+user_strings_line="$(line_of_call "check-rust-user-strings.sh")"
+command_dto_line="$(line_of_call "check-rust-command-dto.sh")"
+compile_line="$(line_of_call "check-rust-compile.sh")"
+[[ -n "${user_strings_line}" && -n "${command_dto_line}" && -n "${compile_line}" ]] ||
+  fail "缺少实际执行顺序记录：$(cat "${calls_file}")"
+if (( user_strings_line >= compile_line || command_dto_line >= compile_line )); then
+  fail "静态门禁未在 check-rust-compile.sh 之前执行：$(cat "${calls_file}")"
+fi
 if grep -Fq -- 'check-doc-links.mjs' "${calls_file}"; then
   fail "无删除或重命名时不应调用 check-doc-links.mjs"
 fi

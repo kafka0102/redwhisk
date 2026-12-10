@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 新增的 Rust 源码字符串不得含中文。
 # 用户可见错误走英文 code，由前端 i18n 翻译。
-# 只检查 src-tauri/src 下本次 diff 的新增行；注释与 src-tauri/tests 不查。
+# 只检查 src-tauri/src 生产源码本次 diff 的新增行；注释与纯测试文件（*_tests.rs / *_test.rs / *_test_support.rs / tests*.rs / test_support.rs / tests 目录及 src-tauri/tests）不查。
 # 存量中文不追溯。
 set -euo pipefail
 
@@ -43,6 +43,20 @@ quoted = re.compile(r'"(?:\\.|[^"\\])*"')
 root = os.getcwd()
 from_ref = os.environ.get("RUS_FROM_REF", "")
 
+def is_test_file(rel_path: str) -> bool:
+    parts = rel_path.replace("\\", "/").split("/")
+    name = parts[-1]
+    if any(
+        part in ("tests", "test_support") or part.endswith("_tests")
+        for part in parts[:-1]
+    ):
+        return True
+    return (
+        name in ("tests.rs", "test.rs", "test_support.rs")
+        or name.startswith("tests_")
+        or name.endswith(("_tests.rs", "_test.rs", "_test_support.rs"))
+    )
+
 def added_lines():
     if from_ref:
         diff = subprocess.check_output(
@@ -64,7 +78,7 @@ def added_lines():
         errors="replace",
     )
     for rel in untracked.splitlines():
-        if not rel.endswith(".rs"):
+        if not rel.endswith(".rs") or is_test_file(rel):
             continue
         with open(os.path.join(root, rel), encoding="utf-8") as handle:
             for number, line in enumerate(handle, start=1):
@@ -81,7 +95,7 @@ def parse_diff(diff):
             match = re.search(r"\+(\d+)", raw)
             line_no = int(match.group(1)) if match else 0
             continue
-        if path is None or not path.endswith(".rs"):
+        if path is None or not path.endswith(".rs") or is_test_file(path):
             continue
         if raw.startswith("+") and not raw.startswith("+++"):
             yield path, line_no, raw[1:]
@@ -103,7 +117,7 @@ def is_comment(line):
 
 violations = []
 for path, number, line in added_lines():
-    if is_comment(line):
+    if is_test_file(path) or is_comment(line):
         continue
     for literal in quoted.findall(line):
         if cjk.search(literal):

@@ -391,6 +391,38 @@ grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
 
 echo "==> 改动 Markdown 文档且传入 --from HEAD~1 时，透传 --from HEAD~1 给 check-doc-links.mjs"
 rm -f "${sample}/src/demo.browser.test.tsx"
+
+echo "==> 仅改动 src/shared/styles/*.css 或 src/app/app.css 时自动触发 pnpm test:browser；传 --skip-browser 时跳过"
+mkdir -p "${sample}/src/shared/styles" "${sample}/src/app"
+printf 'body { color: #111; }\n' >"${sample}/src/shared/styles/message-stream.css"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "共享样式改动门禁应通过: ${output}"
+grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
+  fail "改动 src/shared/styles/*.css 应自动追加 pnpm test:browser：$(cat "${calls_file}")"
+
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --skip-browser 2>&1
+)" || fail "传 --skip-browser 跳过样式触发应通过: ${output}"
+if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
+  fail "传 --skip-browser 时不应执行 pnpm test:browser"
+fi
+
+rm -f "${sample}/src/shared/styles/message-stream.css"
+printf 'body { margin: 0; }\n' >"${sample}/src/app/app.css"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "app.css 改动门禁应通过: ${output}"
+grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
+  fail "改动 src/app/app.css 应自动追加 pnpm test:browser：$(cat "${calls_file}")"
+rm -f "${sample}/src/app/app.css"
+
 mkdir -p "${sample}/docs"
 printf '# Base\n' >"${sample}/docs/note.md"
 git -C "${sample}" add docs/note.md
@@ -412,6 +444,8 @@ for expected_token in \
   'scripts/check-test-case-deletions.mjs' \
   'scripts/check-unused-i18n-keys.mjs' \
   'scripts/check-unused-exports.mjs' \
+  'src/shared/styles/*.css' \
+  'src/app/app.css' \
   'ALLOW_TEST_DELETIONS=1' \
   'Allow-Test-Deletions:'; do
   [[ "${help_output}" == *"${expected_token}"* ]] ||

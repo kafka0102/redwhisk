@@ -18,14 +18,14 @@ usage() {
 顺序:
   1. check-rustfmt.sh
   2. check-rust-file-size.sh
-  3. check-rust-compile.sh
-  4. check-rust-user-strings.sh
-  5. check-rust-warning-allows.sh
-  6. check-rust-command-failure-tests.sh
-  7. check-rust-event-emit.sh
-  8. check-rust-command-reasons.sh
-  9. check-rust-reason-locales.sh
-  10. check-rust-command-dto.sh
+  3. check-rust-user-strings.sh
+  4. check-rust-warning-allows.sh
+  5. check-rust-command-failure-tests.sh
+  6. check-rust-event-emit.sh
+  7. check-rust-command-reasons.sh
+  8. check-rust-reason-locales.sh
+  9. check-rust-command-dto.sh
+  10. check-rust-compile.sh
   11. check-migration-schema.sh
   12. check-rust-dto-parity.sh
   13. check-doc-links.mjs（仅当 src-tauri/ 存在删除或重命名文件时触发）
@@ -71,10 +71,6 @@ run_diff() {
 
 run_diff check-rustfmt.sh
 run_diff check-rust-file-size.sh
-
-printf '\n==> %s\n' "check-rust-compile.sh"
-bash "${SCRIPT_DIR}/check-rust-compile.sh"
-
 run_diff check-rust-user-strings.sh
 run_diff check-rust-warning-allows.sh
 run_diff check-rust-command-failure-tests.sh
@@ -82,6 +78,9 @@ run_diff check-rust-event-emit.sh
 run_diff check-rust-command-reasons.sh
 run_diff check-rust-reason-locales.sh
 run_diff check-rust-command-dto.sh
+
+printf '\n==> %s\n' "check-rust-compile.sh"
+bash "${SCRIPT_DIR}/check-rust-compile.sh"
 
 printf '\n==> %s\n' "check-migration-schema.sh"
 if [[ -n "${from_ref}" ]]; then
