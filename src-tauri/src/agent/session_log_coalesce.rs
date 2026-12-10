@@ -13,7 +13,7 @@ use crate::types::agent_session_stream::{
 
 /// 同一条快照再次落盘前，正文至少要增长这么多字节。
 const SNAPSHOT_PERSIST_STRIDE: usize = 16 * 1024;
-/// 单条 `shell.output` 或 `unknown.raw_input` / `raw_output` 落盘上限（64 KiB）。
+/// 工具调用载荷落盘上限（64 KiB）。
 const MAX_TOOL_PAYLOAD_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,6 +168,105 @@ fn append_line(file: &mut File, envelope: &AgentStreamEventEnvelope) -> io::Resu
     Ok(offset)
 }
 
+fn option_payload_exceeds_limit(field: &Option<String>) -> bool {
+    field
+        .as_ref()
+        .is_some_and(|text| text.len() > MAX_TOOL_PAYLOAD_BYTES)
+}
+
+fn truncate_option_payload(field: &mut Option<String>) {
+    if let Some(text) = field.as_mut() {
+        if let Some(truncated) = truncate_utf8_middle(text, MAX_TOOL_PAYLOAD_BYTES) {
+            *text = truncated;
+        }
+    }
+}
+
+fn search_matches_total_bytes(matches: &[String]) -> usize {
+    matches.iter().map(String::len).sum()
+}
+
+fn truncate_search_matches(matches: &[String], max_bytes: usize) -> Option<Vec<String>> {
+    let total_bytes = search_matches_total_bytes(matches);
+    if total_bytes <= max_bytes {
+        return None;
+    }
+    if matches.len() == 1 {
+        return truncate_utf8_middle(&matches[0], max_bytes).map(|item| vec![item]);
+    }
+
+    let worst_notice_len = format!(
+        "... [truncated {} matches / {total_bytes} bytes] ...",
+        matches.len()
+    )
+    .len();
+    if max_bytes <= worst_notice_len {
+        let end = floor_char_boundary(&matches[0], max_bytes);
+        return Some(vec![matches[0][..end].to_string()]);
+    }
+
+    let payload_budget = max_bytes - worst_notice_len;
+    let head_budget = payload_budget / 2;
+    let tail_budget = payload_budget - head_budget;
+
+    let mut head = Vec::new();
+    let mut head_bytes = 0usize;
+    for item in matches {
+        if head_bytes + item.len() > head_budget {
+            break;
+        }
+        head_bytes += item.len();
+        head.push(item.clone());
+    }
+    let complete_head_count = head.len();
+    if head.is_empty() {
+        if let Some(truncated) = truncate_utf8_middle(&matches[0], head_budget) {
+            head_bytes = truncated.len();
+            head.push(truncated);
+        }
+    }
+
+    let mut tail_rev = Vec::new();
+    let mut tail_bytes = 0usize;
+    for item in matches[head.len()..].iter().rev() {
+        if tail_bytes + item.len() > tail_budget {
+            break;
+        }
+        tail_bytes += item.len();
+        tail_rev.push(item.clone());
+    }
+
+    let omitted_matches = matches.len() - complete_head_count - tail_rev.len();
+    let omitted_bytes = total_bytes.saturating_sub(head_bytes + tail_bytes);
+    let notice = format!("... [truncated {omitted_matches} matches / {omitted_bytes} bytes] ...");
+
+    let mut result = head;
+    result.push(notice);
+    result.extend(tail_rev.into_iter().rev());
+    Some(result)
+}
+
+fn detail_needs_truncation(detail: &ToolCallDetail) -> bool {
+    match detail {
+        ToolCallDetail::Shell { output, .. }
+        | ToolCallDetail::Read {
+            content: output, ..
+        }
+        | ToolCallDetail::Edit { diff: output, .. }
+        | ToolCallDetail::Write {
+            content: output, ..
+        } => option_payload_exceeds_limit(output),
+        ToolCallDetail::Unknown {
+            raw_input,
+            raw_output,
+        } => option_payload_exceeds_limit(raw_input) || option_payload_exceeds_limit(raw_output),
+        ToolCallDetail::Search { matches, .. } => {
+            search_matches_total_bytes(matches) > MAX_TOOL_PAYLOAD_BYTES
+        }
+        _ => false,
+    }
+}
+
 fn truncate_oversize_tool_payload(
     envelope: &AgentStreamEventEnvelope,
 ) -> Cow<'_, AgentStreamEventEnvelope> {
@@ -179,26 +278,7 @@ fn truncate_oversize_tool_payload(
         return Cow::Borrowed(envelope);
     };
 
-    let needs_truncation = match detail {
-        ToolCallDetail::Shell {
-            output: Some(output),
-            ..
-        } => output.len() > MAX_TOOL_PAYLOAD_BYTES,
-        ToolCallDetail::Unknown {
-            raw_input,
-            raw_output,
-        } => {
-            raw_input
-                .as_ref()
-                .is_some_and(|text| text.len() > MAX_TOOL_PAYLOAD_BYTES)
-                || raw_output
-                    .as_ref()
-                    .is_some_and(|text| text.len() > MAX_TOOL_PAYLOAD_BYTES)
-        }
-        _ => false,
-    };
-
-    if !needs_truncation {
+    if !detail_needs_truncation(detail) {
         return Cow::Borrowed(envelope);
     }
 
@@ -209,27 +289,24 @@ fn truncate_oversize_tool_payload(
     } = &mut cloned.event
     {
         match detail {
-            ToolCallDetail::Shell {
-                output: Some(output),
-                ..
-            } => {
-                if let Some(truncated) = truncate_utf8_middle(output, MAX_TOOL_PAYLOAD_BYTES) {
-                    *output = truncated;
-                }
+            ToolCallDetail::Shell { output, .. }
+            | ToolCallDetail::Read {
+                content: output, ..
             }
+            | ToolCallDetail::Edit { diff: output, .. }
+            | ToolCallDetail::Write {
+                content: output, ..
+            } => truncate_option_payload(output),
             ToolCallDetail::Unknown {
                 raw_input,
                 raw_output,
             } => {
-                if let Some(input) = raw_input.as_mut() {
-                    if let Some(truncated) = truncate_utf8_middle(input, MAX_TOOL_PAYLOAD_BYTES) {
-                        *input = truncated;
-                    }
-                }
-                if let Some(output) = raw_output.as_mut() {
-                    if let Some(truncated) = truncate_utf8_middle(output, MAX_TOOL_PAYLOAD_BYTES) {
-                        *output = truncated;
-                    }
+                truncate_option_payload(raw_input);
+                truncate_option_payload(raw_output);
+            }
+            ToolCallDetail::Search { matches, .. } => {
+                if let Some(truncated) = truncate_search_matches(matches, MAX_TOOL_PAYLOAD_BYTES) {
+                    *matches = truncated;
                 }
             }
             _ => {}
@@ -290,3 +367,7 @@ fn ceil_char_boundary(text: &str, index: usize) -> usize {
 #[cfg(test)]
 #[path = "session_log_coalesce_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "session_log_coalesce_tool_truncation_tests.rs"]
+mod tool_truncation_tests;

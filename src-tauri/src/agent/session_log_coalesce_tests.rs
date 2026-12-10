@@ -212,20 +212,19 @@ fn oversize_unknown_payloads_and_multibyte_utf8_truncate_safely_with_accurate_of
         .expect("write unknown")
         .expect("offset 1");
 
-    // 非 shell/unknown（如 Read）超限保持原样，且偏移可精确回读
-    let huge_read = "R".repeat(80 * 1024);
-    let read_env = AgentStreamEventEnvelope {
+    // 非截尾变体（如 Plan）超限保持原样，且偏移可精确回读
+    let huge_plan = "P".repeat(80 * 1024);
+    let plan_env = AgentStreamEventEnvelope {
         project_id: 1,
         session_id: 9,
         seq: 2,
         epoch: "epoch".to_string(),
         event: AgentStreamEvent::Timeline {
             item: AgentTimelineItem::ToolCall {
-                call_id: "call-r".to_string(),
-                name: "read".to_string(),
-                detail: ToolCallDetail::Read {
-                    path: "big.txt".to_string(),
-                    content: Some(huge_read.clone()),
+                call_id: "call-p".to_string(),
+                name: "plan".to_string(),
+                detail: ToolCallDetail::Plan {
+                    text: huge_plan.clone(),
                 },
                 status: ToolCallStatus::Completed,
                 error: None,
@@ -238,8 +237,8 @@ fn oversize_unknown_payloads_and_multibyte_utf8_truncate_safely_with_accurate_of
         log_offset: None,
     };
     let off2 = state
-        .write_envelope(&mut file, &read_env)
-        .expect("write read")
+        .write_envelope(&mut file, &plan_env)
+        .expect("write plan")
         .expect("offset 2");
 
     // 恰好 64 KiB 的 Shell output 原样保留
@@ -310,15 +309,12 @@ fn oversize_unknown_payloads_and_multibyte_utf8_truncate_safely_with_accurate_of
         AgentStreamEvent::Timeline {
             item:
                 AgentTimelineItem::ToolCall {
-                    detail:
-                        ToolCallDetail::Read {
-                            content: Some(c), ..
-                        },
+                    detail: ToolCallDetail::Plan { text },
                     ..
                 },
             ..
         } => {
-            assert_eq!(c.len(), huge_read.len());
+            assert_eq!(text.len(), huge_plan.len());
         }
         other => panic!("unexpected p2: {other:?}"),
     }
