@@ -418,7 +418,7 @@ describe("Session single-file diff preview and browser actions", () => {
     ["uncommitted", undefined],
     ["committed", "abcdef123456"],
   ] as const)(
-    "toggles markdown preview for a %s single-file diff",
+    "defaults to markdown preview and toggles source for a %s single-file diff",
     async (_label, commitHash) => {
       const user = userEvent.setup();
       render(
@@ -432,8 +432,22 @@ describe("Session single-file diff preview and browser actions", () => {
 
       const toggle = screen.getByRole("button", { name: "Markdown preview" });
       expect(toggle).toHaveAttribute("aria-label", "Markdown preview");
-      expect(toggle).toHaveAttribute("aria-pressed", "false");
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
       expect(rightmostPathControl("Modified docs/readme.md")).toBe(toggle);
+      expect(
+        screen.getByRole("heading", { name: "after-marker" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("monaco-diff-editor"),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText("before-marker")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Open in browser" }),
+      ).not.toBeInTheDocument();
+
+      await user.click(toggle);
+
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
       expect(screen.getByTestId("monaco-diff-editor")).toBeInTheDocument();
       expect(screen.getByText("before-marker")).toBeInTheDocument();
       expect(
@@ -452,18 +466,6 @@ describe("Session single-file diff preview and browser actions", () => {
       expect(screen.queryByText("before-marker")).not.toBeInTheDocument();
       expect(
         screen.queryByTestId("monaco-diff-editor"),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole("button", { name: "Open in browser" }),
-      ).not.toBeInTheDocument();
-
-      await user.click(toggle);
-
-      expect(toggle).toHaveAttribute("aria-pressed", "false");
-      expect(screen.getByTestId("monaco-diff-editor")).toBeInTheDocument();
-      expect(screen.getByText("before-marker")).toBeInTheDocument();
-      expect(
-        screen.queryByRole("heading", { name: "after-marker" }),
       ).not.toBeInTheDocument();
     },
   );
@@ -546,7 +548,6 @@ describe("Session single-file diff preview and browser actions", () => {
   });
 
   it("previews an empty modified markdown document", async () => {
-    const user = userEvent.setup();
     render(
       fileDiffTabs({
         fileName: "readme.md",
@@ -556,8 +557,6 @@ describe("Session single-file diff preview and browser actions", () => {
       }),
     );
 
-    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
-
     const preview = document.querySelector(".agents-message__markdown");
     expect(preview).not.toBeNull();
     expect(preview).toHaveTextContent("");
@@ -566,7 +565,6 @@ describe("Session single-file diff preview and browser actions", () => {
   });
 
   it("renders mermaid in the modified markdown preview", async () => {
-    const user = userEvent.setup();
     render(
       fileDiffTabs({
         fileName: "readme.md",
@@ -576,15 +574,13 @@ describe("Session single-file diff preview and browser actions", () => {
       }),
     );
 
-    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
-
     expect(
       await screen.findByTestId("code-mermaid-diagram"),
     ).toBeInTheDocument();
     expect(screen.queryByText("before-marker")).not.toBeInTheDocument();
   });
 
-  it("returns to the diff when the change changes or the tab is closed and reopened", async () => {
+  it("returns to preview when the change changes or the tab is closed and reopened", async () => {
     const user = userEvent.setup();
     const { rerender } = render(
       fileDiffTabs({
@@ -593,10 +589,11 @@ describe("Session single-file diff preview and browser actions", () => {
         language: "markdown",
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     expect(
       screen.getByRole("heading", { name: "after-marker" }),
     ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    expect(screen.getByTestId("monaco-diff-editor")).toBeInTheDocument();
 
     rerender(
       fileDiffTabs({
@@ -608,14 +605,14 @@ describe("Session single-file diff preview and browser actions", () => {
     );
     expect(
       screen.getByRole("button", { name: "Markdown preview" }),
-    ).toHaveAttribute("aria-pressed", "false");
+    ).toHaveAttribute("aria-pressed", "true");
     expect(
       screen.queryByRole("heading", { name: "after-marker" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "other-marker" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByTestId("monaco-diff-editor")).toBeInTheDocument();
+      screen.getByRole("heading", { name: "other-marker" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-diff-editor")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     rerender(closedChangeTabs());
@@ -629,11 +626,11 @@ describe("Session single-file diff preview and browser actions", () => {
     );
     expect(
       screen.getByRole("button", { name: "Markdown preview" }),
-    ).toHaveAttribute("aria-pressed", "false");
+    ).toHaveAttribute("aria-pressed", "true");
     expect(
-      screen.queryByRole("heading", { name: "other-marker" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByTestId("monaco-diff-editor")).toBeInTheDocument();
+      screen.getByRole("heading", { name: "other-marker" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-diff-editor")).not.toBeInTheDocument();
   });
 
   it.each([
@@ -935,8 +932,7 @@ describe("Session single-file diff preview and browser actions", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("keeps markdown preview active and renders updated markdown content when diff refreshes silently", async () => {
-    const user = userEvent.setup();
+  it("keeps markdown preview active and renders updated markdown content when diff refreshes silently", () => {
     const { rerender } = render(
       fileDiffTabs({
         fileName: "readme.md",
@@ -947,7 +943,6 @@ describe("Session single-file diff preview and browser actions", () => {
     );
 
     const toggle = screen.getByRole("button", { name: "Markdown preview" });
-    await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(
       screen.getByRole("heading", { name: "Initial Heading" }),
@@ -976,8 +971,7 @@ describe("Session single-file diff preview and browser actions", () => {
     expect(screen.queryByTestId("monaco-diff-editor")).not.toBeInTheDocument();
   });
 
-  it("exits markdown preview, hides the toggle, and shows the diff when refreshed to deleted", async () => {
-    const user = userEvent.setup();
+  it("exits markdown preview, hides the toggle, and shows the diff when refreshed to deleted", () => {
     const { rerender } = render(
       fileDiffTabs({
         fileName: "readme.md",
@@ -988,7 +982,6 @@ describe("Session single-file diff preview and browser actions", () => {
       }),
     );
 
-    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     expect(
       screen.getByRole("heading", { name: "Preview Before Delete" }),
     ).toBeInTheDocument();
@@ -1571,8 +1564,7 @@ describe("SessionChangeDiff shared markdown preview persistence and cleanup", ()
     statProjectWorktreeFile.mockResolvedValue({});
   });
 
-  it("restores markdown preview mode and scroll position after unmount and remount", async () => {
-    const user = userEvent.setup();
+  it("restores markdown preview mode and scroll position after unmount and remount", () => {
     const firstRender = render(
       fileDiffTabs({
         fileName: "readme.md",
@@ -1581,7 +1573,6 @@ describe("SessionChangeDiff shared markdown preview persistence and cleanup", ()
       }),
     );
 
-    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     const preview = document.querySelector<HTMLElement>(
       ".code-workspace__markdown-preview",
     );
@@ -1621,6 +1612,7 @@ describe("SessionChangeDiff shared markdown preview persistence and cleanup", ()
 
     // 1. worktree 预览 + 滚动
     await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     const worktreePreview = document.querySelector<HTMLElement>(
       ".code-workspace__markdown-preview",
     );
@@ -1648,9 +1640,10 @@ describe("SessionChangeDiff shared markdown preview persistence and cleanup", ()
     expect(readMarkdownPreviewScrollOffset(worktreeKey)).toBeNull();
     expect(
       screen.getByRole("button", { name: "Markdown preview" }),
-    ).toHaveAttribute("aria-pressed", "false");
+    ).toHaveAttribute("aria-pressed", "true");
 
     // 3. 在 commitA 打开预览，再切换到另一文件 other.md -> 清除 commitA 状态
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     const commitAKey = sessionChangeDiffReadingPositionKey(
       1,
@@ -1673,6 +1666,7 @@ describe("SessionChangeDiff shared markdown preview persistence and cleanup", ()
     expect(readMarkdownPreviewScrollOffset(commitAKey)).toBeNull();
 
     // 4. 在 other.md 打开预览，再切换到 multi-diff -> 清除 other.md 状态
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     const otherKey = sessionChangeDiffReadingPositionKey(
       1,
@@ -1719,6 +1713,7 @@ describe("SessionChangeDiff shared markdown preview persistence and cleanup", ()
         language: "markdown",
       }),
     );
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     expect(readMarkdownPreviewMode(worktreeKey)).toBe("preview");
 
@@ -1791,16 +1786,19 @@ describe("SessionChangeDiff shared markdown preview persistence and cleanup", ()
     );
 
     const changesPane = screen
-      .getByTestId("monaco-diff-editor")
+      .getByRole("heading", {
+        name: "Change Diff Content",
+        hidden: true,
+      })
       .closest(".session-workspace-tabs__pane") as HTMLElement;
     const filePane = screen
-      .getByTestId("monaco-editor")
+      .getByRole("heading", {
+        name: "File Viewer Content",
+        hidden: true,
+      })
       .closest(".session-workspace-tabs__pane") as HTMLElement;
 
-    // 仅在 changeTab 开启预览，fileTab 仍为源码模式
-    await user.click(
-      within(changesPane).getByRole("button", { name: "Markdown preview" }),
-    );
+    // 两个 Markdown Tab 都默认渲染，但在各自方向上的切换互不影响。
     expect(
       within(changesPane).getByRole("button", { name: "Markdown preview" }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -1809,7 +1807,7 @@ describe("SessionChangeDiff shared markdown preview persistence and cleanup", ()
         name: "Markdown preview",
         hidden: true,
       }),
-    ).toHaveAttribute("aria-pressed", "false");
+    ).toHaveAttribute("aria-pressed", "true");
 
     const diffPreview = changesPane.querySelector<HTMLElement>(
       ".code-workspace__markdown-preview",
@@ -1817,7 +1815,7 @@ describe("SessionChangeDiff shared markdown preview persistence and cleanup", ()
     diffPreview!.scrollTop = 175;
     fireEvent.scroll(diffPreview!);
 
-    // 在 fileTab 开启预览并滚动到不同位置
+    // 在 fileTab 切到源码再回到预览，并滚动到不同位置
     rerender(
       <SessionWorkspaceTabs
         activeTab="file"
@@ -1835,6 +1833,18 @@ describe("SessionChangeDiff shared markdown preview persistence and cleanup", ()
         onSelectTab={vi.fn()}
       />,
     );
+    await user.click(
+      within(filePane).getByRole("button", { name: "Markdown preview" }),
+    );
+    expect(
+      within(filePane).getByRole("button", { name: "Markdown preview" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(
+      within(changesPane).getByRole("button", {
+        name: "Markdown preview",
+        hidden: true,
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
     await user.click(
       within(filePane).getByRole("button", { name: "Markdown preview" }),
     );
@@ -1890,6 +1900,7 @@ describe("SessionChangeDiff shared markdown preview persistence and cleanup", ()
       }),
     );
 
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     expect(
       document.querySelector(".code-workspace__markdown-preview"),

@@ -656,7 +656,7 @@ describe("SessionFileViewer", () => {
     ).toBeInTheDocument();
   });
 
-  it("toggles markdown preview from the right side of the path row", async () => {
+  it("defaults to markdown preview and toggles source from the path row", async () => {
     const user = userEvent.setup();
     render(markdownViewerElement());
 
@@ -667,28 +667,26 @@ describe("SessionFileViewer", () => {
     const toggle = screen.getByRole("button", { name: "Markdown preview" });
     expect(controls[controls.length - 1]).toBe(toggle);
     expect(toggle).toHaveAttribute("aria-label", "Markdown preview");
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByTestId("monaco-editor")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: "Hello" }),
-    ).not.toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("heading", { name: "Hello" })).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-editor")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Open in browser" }),
     ).not.toBeInTheDocument();
 
     await user.click(toggle);
 
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("heading", { name: "Hello" })).toBeInTheDocument();
-    expect(screen.queryByTestId("monaco-editor")).not.toBeInTheDocument();
-
-    await user.click(toggle);
-
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(
       screen.queryByRole("heading", { name: "Hello" }),
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("monaco-editor")).toBeInTheDocument();
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("heading", { name: "Hello" })).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-editor")).not.toBeInTheDocument();
   });
 
   it("names the markdown preview toggle in Chinese", () => {
@@ -825,7 +823,7 @@ describe("SessionFileViewer", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("returns to source when the open markdown file changes", async () => {
+  it("returns to preview when the open markdown file changes", async () => {
     const user = userEvent.setup();
     const { rerender } = render(
       markdownViewerElement({
@@ -839,8 +837,11 @@ describe("SessionFileViewer", () => {
         },
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     expect(screen.getByRole("heading", { name: "Hello" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    expect(
+      screen.queryByRole("heading", { name: "Hello" }),
+    ).not.toBeInTheDocument();
 
     rerender(
       markdownViewerElement({
@@ -857,21 +858,20 @@ describe("SessionFileViewer", () => {
 
     expect(
       screen.getByRole("button", { name: "Markdown preview" }),
-    ).toHaveAttribute("aria-pressed", "false");
+    ).toHaveAttribute("aria-pressed", "true");
     expect(
       screen.queryByRole("heading", { name: "Hello" }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: "Other" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByTestId("monaco-editor")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Other" })).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-editor")).not.toBeInTheDocument();
   });
 
-  it("returns to source after the markdown tab is closed and opened again", async () => {
+  it("returns to preview after the markdown tab is closed and opened again", async () => {
     const user = userEvent.setup();
     const view = render(markdownViewerElement());
-    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     expect(screen.getByRole("heading", { name: "Hello" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
+    expect(screen.getByTestId("monaco-editor")).toBeInTheDocument();
 
     view.unmount();
     clearSessionFileReadingPosition(projectId, sessionId, "docs/readme.md");
@@ -879,17 +879,13 @@ describe("SessionFileViewer", () => {
 
     expect(
       screen.getByRole("button", { name: "Markdown preview" }),
-    ).toHaveAttribute("aria-pressed", "false");
-    expect(
-      screen.queryByRole("heading", { name: "Hello" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByTestId("monaco-editor")).toBeInTheDocument();
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("heading", { name: "Hello" })).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-editor")).not.toBeInTheDocument();
   });
 
   it("restores markdown preview mode and its scroll position after remounting", async () => {
-    const user = userEvent.setup();
     const view = render(markdownViewerElement());
-    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
 
     const preview = document.querySelector<HTMLElement>(
       ".code-workspace__markdown-preview",
@@ -911,7 +907,6 @@ describe("SessionFileViewer", () => {
   });
 
   it("renders a mermaid fence with the code workspace preview", async () => {
-    const user = userEvent.setup();
     render(
       markdownViewerElement({
         content: {
@@ -923,15 +918,12 @@ describe("SessionFileViewer", () => {
       }),
     );
 
-    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
-
     expect(
       await screen.findByTestId("code-mermaid-diagram"),
     ).toBeInTheDocument();
   });
 
   it("keeps markdown preview mode and scrollTop=180 when content silently reloads", async () => {
-    const user = userEvent.setup();
     const { rerender } = render(
       markdownViewerElement({
         content: {
@@ -946,7 +938,6 @@ describe("SessionFileViewer", () => {
     );
 
     const toggle = screen.getByRole("button", { name: "Markdown preview" });
-    await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(
       screen.getByRole("heading", { name: "Initial Heading" }),

@@ -43,7 +43,10 @@ export function SessionChangeDiff({
     tab.filePath,
     tab.commitHash,
   );
-  const [markdownMode, setMarkdownMode] = useMarkdownPreviewMode(readingKey);
+  const [markdownMode, setMarkdownMode] = useMarkdownPreviewMode(
+    readingKey,
+    "preview",
+  );
   const isPreview = showMarkdown && markdownMode === "preview";
   const {
     containerRef: markdownPreviewRef,

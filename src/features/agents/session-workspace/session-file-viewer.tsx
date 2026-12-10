@@ -67,7 +67,10 @@ export function SessionFileViewer({
     sessionId,
     tab.filePath,
   );
-  const [markdownMode, setMarkdownMode] = useMarkdownPreviewMode(readingKey);
+  const [markdownMode, setMarkdownMode] = useMarkdownPreviewMode(
+    readingKey,
+    "preview",
+  );
   const {
     containerRef: markdownPreviewRef,
     handleScroll: handleMarkdownPreviewScroll,

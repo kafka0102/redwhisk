@@ -12,11 +12,12 @@ const previewScrollOffsets = new Map<string, number>();
 
 export function readMarkdownPreviewMode(
   readingKey: string | null,
+  defaultMode: MarkdownPreviewMode = "source",
 ): MarkdownPreviewMode {
   if (readingKey == null) {
-    return "source";
+    return defaultMode;
   }
-  return previewModes.get(readingKey) ?? "source";
+  return previewModes.get(readingKey) ?? defaultMode;
 }
 
 export function writeMarkdownPreviewMode(

@@ -28,23 +28,26 @@ export interface MarkdownPreviewReadingPositionHandle {
  */
 export function useMarkdownPreviewMode(
   readingKey: string | null,
+  defaultMode: MarkdownPreviewMode = "source",
 ): readonly [MarkdownPreviewMode, (mode: MarkdownPreviewMode) => void] {
   const [state, setState] = useState<{
     key: string | null;
     mode: MarkdownPreviewMode;
   }>(() => ({
     key: readingKey,
-    mode: readMarkdownPreviewMode(readingKey),
+    mode: readMarkdownPreviewMode(readingKey, defaultMode),
   }));
 
   if (state.key !== readingKey) {
     setState({
       key: readingKey,
-      mode: readMarkdownPreviewMode(readingKey),
+      mode: readMarkdownPreviewMode(readingKey, defaultMode),
     });
   }
   const mode =
-    state.key === readingKey ? state.mode : readMarkdownPreviewMode(readingKey);
+    state.key === readingKey
+      ? state.mode
+      : readMarkdownPreviewMode(readingKey, defaultMode);
 
   const setMode = useCallback(
     (nextMode: MarkdownPreviewMode) => {
