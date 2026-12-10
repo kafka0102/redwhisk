@@ -145,4 +145,31 @@ rc_conflict=$?
 set -e
 [[ "${rc_conflict}" == "2" ]] || fail "--cached --from HEAD 冲突应退出 2，实际为 ${rc_conflict}"
 
+echo "==> 现行文档花括号路径与目录缩写展开校验"
+mkdir -p "${sample}/src/features/agents/composer" "${sample}/src/features/agents/pane"
+printf '# Other\n' >"${sample}/docs/sub/other.md"
+printf 'export const extra = 2;\n' >"${sample}/src/app/extra.tsx"
+cat >"${sample}/docs/architecture-design/brace-sample.md" <<'MD'
+合法文件缩写 `docs/sub/{target,other}.md` 与 `src/app/{demo,extra}.tsx`。
+合法目录缩写 `features/agents/{composer,pane}/`。
+豁免通配符与单占位符 `scripts/check-*.{sh,mjs}`、`agent-attachments/{session_id}`。
+MD
+DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "合法花括号路径与目录缩写应通过"
+
+cat >"${sample}/docs/architecture-design/brace-sample.md" <<'MD'
+失效文件缩写 `src/app/{demo,missing}.tsx`。
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "包含不存在文件的花括号路径缩写应失败"
+fi
+
+cat >"${sample}/docs/architecture-design/brace-sample.md" <<'MD'
+失效目录缩写 `features/agents/{composer,removed-dir}/`。
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "包含不存在目录的花括号路径缩写应失败"
+fi
+rm -f "${sample}/docs/architecture-design/brace-sample.md"
+
 echo "PASS: doc links gate"

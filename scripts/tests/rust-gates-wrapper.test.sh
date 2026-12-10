@@ -25,6 +25,7 @@ expected=(
   check-rust-command-dto.sh
   check-migration-schema.sh
   check-rust-dto-parity.sh
+  check-doc-links.mjs
 )
 
 cursor=0
@@ -53,4 +54,72 @@ if ! grep -Fq 'bash scripts/check-rust-gates.sh --from' "${workflow}"; then
   fail "release.yml 未调用 check-rust-gates.sh --from"
 fi
 
-echo "PASS: Rust 门禁入口覆盖 12 项且 PR 工作流调用它"
+echo "==> src-tauri/ 删除或重命名时联动触发 check-doc-links.mjs"
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "${tmp_dir}"' EXIT
+sample="${tmp_dir}/repo"
+calls_file="${tmp_dir}/calls.txt"
+mkdir -p "${sample}/scripts" "${sample}/src-tauri/src"
+cp "${wrapper}" "${sample}/scripts/check-rust-gates.sh"
+chmod +x "${sample}/scripts/check-rust-gates.sh"
+
+for sh_script in \
+  check-rustfmt.sh \
+  check-rust-file-size.sh \
+  check-rust-compile.sh \
+  check-rust-user-strings.sh \
+  check-rust-warning-allows.sh \
+  check-rust-command-failure-tests.sh \
+  check-rust-event-emit.sh \
+  check-rust-command-reasons.sh \
+  check-rust-reason-locales.sh \
+  check-rust-command-dto.sh \
+  check-migration-schema.sh \
+  check-rust-dto-parity.sh; do
+  cat >"${sample}/scripts/${sh_script}" <<SH
+#!/usr/bin/env bash
+printf '%s %s\n' "${sh_script}" "\$*" >>"\${RUST_GATES_CALLS}"
+SH
+  chmod +x "${sample}/scripts/${sh_script}"
+done
+
+cat >"${sample}/scripts/check-doc-links.mjs" <<'JS'
+import fs from "node:fs";
+fs.appendFileSync(
+  process.env.RUST_GATES_CALLS,
+  "check-doc-links.mjs " + process.argv.slice(2).join(" ") + "\n",
+);
+JS
+
+git -C "${sample}" init -q
+git -C "${sample}" config user.email "redwhisk@example.test"
+git -C "${sample}" config user.name "RedWhisk Test"
+printf 'pub fn lib() {}\n' >"${sample}/src-tauri/src/lib.rs"
+printf 'pub fn old() {}\n' >"${sample}/src-tauri/src/old.rs"
+git -C "${sample}" add src-tauri scripts
+git -C "${sample}" commit -q -m "init"
+
+printf 'pub fn lib() { /* modified */ }\n' >"${sample}/src-tauri/src/lib.rs"
+: >"${calls_file}"
+RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" >/dev/null ||
+  fail "仅修改 src-tauri/src/lib.rs 应通过"
+if grep -Fq -- 'check-doc-links.mjs' "${calls_file}"; then
+  fail "无删除或重命名时不应调用 check-doc-links.mjs"
+fi
+
+rm -f "${sample}/src-tauri/src/old.rs"
+: >"${calls_file}"
+RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" >/dev/null ||
+  fail "工作区删除 src-tauri/src/old.rs 应通过"
+grep -Fxq -- 'check-doc-links.mjs ' "${calls_file}" ||
+  fail "工作区删除 Rust 文件时应调用 check-doc-links.mjs（不带 --from）：$(cat "${calls_file}")"
+
+git -C "${sample}" add -A
+git -C "${sample}" commit -q -m "remove old.rs"
+: >"${calls_file}"
+RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" --from HEAD~1 >/dev/null ||
+  fail "--from HEAD~1 检查 Rust 删除应通过"
+grep -Fxq -- 'check-doc-links.mjs --from HEAD~1' "${calls_file}" ||
+  fail "--from HEAD~1 删除 Rust 文件时应透传 --from HEAD~1 给 check-doc-links.mjs：$(cat "${calls_file}")"
+
+echo "PASS: Rust 门禁入口覆盖 13 项且 PR 工作流调用它"

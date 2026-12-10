@@ -10,7 +10,7 @@
 - `scripts/check-*.{sh,mjs}`、`eslint.config.js`、`tsconfig.json`、`package.json` 仅在本次 diff 改动它们时才纳入阅读；未改动时不读工程基础设施源码。
 - 修复 diff 仅含测试或仅含文档、未改动生产代码时，增量复审只读上一轮必须修清单、`git diff <base> -- <fixed-files>`（或改动区间）及所锁分支/事实源（对应源码行号或迁移 SQL），不重读未改动生产文件全文、整票历史 diff 或无关规范文档。
 - 无明确问题指向时，不得横向通读无关子系统目录（如修改单一 Agent provider 时通读其他未改动 provider、无关前端模块或历史无关文档）。
-- 审查大 diff 或增量复审时，按 `git diff <base> -- <file>` 与索引标注的 `src L*` 分批读取目标区段（每批不超过 4 处），避免单步并发吞入多个大文件全文。
+- 审查大 diff 或增量复审时，按 `git diff <base> -- <file>` 与索引标注的 `src L*` 分批读取目标区段（每批不超过 4 处），避免单步并发吞入多个大文件全文；遇到长段落单行 Markdown 文档（如 `CONTEXT.md`、`tauri-contract.md`、`performance.md`）时，按单文件执行 `git diff -U0 <base> -- <file>`（每批不超过 2 份文档），避免输出截断与重复查询。
 
 ## 先核对已有门禁
 

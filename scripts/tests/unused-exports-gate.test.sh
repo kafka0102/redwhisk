@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 契约测试：check-unused-exports.mjs 拦截新增未使用值导出，放行各类引用/类型导出/测试引用/白名单目录，支持 --cached 与 --from。
+# 契约测试：check-unused-exports.mjs 拦截新增未使用值导出与删除/编辑调用方产生的孤儿导出，放行各类引用/类型导出/测试引用/白名单目录，支持 --cached 与 --from。
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -136,5 +136,125 @@ git -C "${sample}" add src/features/demo/use-committed.ts
 git -C "${sample}" commit -q --amend -m "consume committed export"
 out="$(run_gate --from HEAD~2)" || fail "--from HEAD~2 在消费后应通过：${out}"
 [[ "${out}" != *"fatal:"* ]] || fail "--from 存在新增文件时不应输出 git fatal stderr：${out}"
+
+echo "==> 7. 删除唯一生产调用方后目标导出沦为孤儿应失败；同步删除目标模块后通过"
+cat >"${sample}/src/features/demo/orphan-target.ts" <<'TS'
+export interface OrphanShape {
+  id: string;
+}
+export function orphanFn() {
+  return 1;
+}
+export function sharedLiveFn() {
+  return 2;
+}
+TS
+cat >"${sample}/src/features/demo/orphan-caller.ts" <<'TS'
+import type { OrphanShape } from "./orphan-target";
+import { orphanFn, sharedLiveFn } from "./orphan-target";
+const callAll = (s: OrphanShape) => (s.id ? orphanFn() : sharedLiveFn());
+void callAll;
+TS
+cat >"${sample}/src/features/demo/other-caller.ts" <<'TS'
+import { sharedLiveFn } from "./orphan-target";
+export const callShared = () => sharedLiveFn();
+TS
+git -C "${sample}" add src/features/demo/orphan-target.ts src/features/demo/orphan-caller.ts src/features/demo/other-caller.ts
+git -C "${sample}" commit -q -m "add orphan test baseline"
+
+rm -f "${sample}/src/features/demo/orphan-caller.ts"
+if out="$(run_gate)"; then
+  fail "删除唯一生产调用方 orphan-caller.ts 后应检出孤儿导出 orphanFn：${out}"
+fi
+[[ "${out}" == *"src/features/demo/orphan-target.ts: orphanFn"* ]] ||
+  fail "缺少 orphanFn 报错：${out}"
+if [[ "${out}" == *"sharedLiveFn"* ]]; then
+  fail "仍有 other-caller 引用的 sharedLiveFn 不应误报：${out}"
+fi
+if [[ "${out}" == *"OrphanShape"* ]]; then
+  fail "interface OrphanShape 不应误报：${out}"
+fi
+
+# 同步删除 orphan-target.ts 与 other-caller.ts 后应通过
+rm -f "${sample}/src/features/demo/orphan-target.ts" "${sample}/src/features/demo/other-caller.ts"
+out="$(run_gate)" || fail "同步删除目标模块 orphan-target.ts 后应通过：${out}"
+git -C "${sample}" checkout -- src/features/demo/orphan-caller.ts src/features/demo/orphan-target.ts src/features/demo/other-caller.ts
+
+echo "==> 8. 编辑生产调用方移除命名导入应失败；仅删 import type 与删除纯测试引用均不误报"
+cat >"${sample}/src/features/demo/orphan-caller.ts" <<'TS'
+import { orphanFn, sharedLiveFn } from "./orphan-target";
+const callAll = () => orphanFn() + sharedLiveFn();
+void callAll;
+TS
+out="$(run_gate)" || fail "仅移除 import type 不应误报：${out}"
+
+cat >"${sample}/src/features/demo/orphan-caller.ts" <<'TS'
+import { sharedLiveFn } from "./orphan-target";
+const callAll = () => sharedLiveFn();
+void callAll;
+TS
+if out="$(run_gate)"; then
+  fail "编辑调用方丢弃 orphanFn 导入后应失败：${out}"
+fi
+[[ "${out}" == *"src/features/demo/orphan-target.ts: orphanFn"* ]] ||
+  fail "编辑丢弃导入缺少 orphanFn 报错：${out}"
+git -C "${sample}" checkout -- src/features/demo/orphan-caller.ts
+
+# 删除仅存在测试文件里的基线遗留引用不应误报 legacyUnused
+cat >"${sample}/src/features/demo/legacy-test-only.test.ts" <<'TS'
+import { legacyUnused } from "./legacy";
+export const testLegacy = () => legacyUnused();
+TS
+git -C "${sample}" add src/features/demo/legacy-test-only.test.ts
+git -C "${sample}" commit -q -m "add test ref to legacyUnused"
+rm -f "${sample}/src/features/demo/legacy-test-only.test.ts"
+out="$(run_gate)" || fail "删除测试文件中的引用不应误报基线遗留导出：${out}"
+git -C "${sample}" checkout -- src/features/demo/legacy-test-only.test.ts
+
+echo "==> 9. 命名空间导入仅消费部分导出时，删除该调用方只拦曾调用导出，不误报同文件基线死导出"
+cat >"${sample}/src/features/demo/ns-target.ts" <<'TS'
+export const nsUsed = () => 10;
+export const nsPreexistingDead = () => 20;
+TS
+cat >"${sample}/src/features/demo/ns-caller.ts" <<'TS'
+import * as Ns from "./ns-target";
+export const runNs = () => Ns.nsUsed();
+TS
+git -C "${sample}" add src/features/demo/ns-target.ts src/features/demo/ns-caller.ts
+git -C "${sample}" commit -q -m "add namespace caller baseline"
+
+rm -f "${sample}/src/features/demo/ns-caller.ts"
+if out="$(run_gate)"; then
+  fail "删除命名空间调用方 ns-caller.ts 应检出 nsUsed：${out}"
+fi
+[[ "${out}" == *"src/features/demo/ns-target.ts: nsUsed"* ]] ||
+  fail "缺少 nsUsed 孤儿报错：${out}"
+if [[ "${out}" == *"nsPreexistingDead"* ]]; then
+  fail "旧命名空间调用方未使用的 nsPreexistingDead 不应误报：${out}"
+fi
+git -C "${sample}" checkout -- src/features/demo/ns-caller.ts
+
+echo "==> 10. git mv 重命名调用方保留导入通过；重命名同时丢弃导入在 --cached 与 --from 下均拦截"
+git -C "${sample}" mv src/features/demo/orphan-caller.ts src/features/demo/orphan-caller-renamed.ts
+out="$(run_gate --cached)" || fail "git mv 保留导入在 --cached 下应通过：${out}"
+
+cat >"${sample}/src/features/demo/orphan-caller-renamed.ts" <<'TS'
+import { sharedLiveFn } from "./orphan-target";
+const callAll = () => sharedLiveFn();
+void callAll;
+TS
+git -C "${sample}" add src/features/demo/orphan-caller-renamed.ts
+if out="$(run_gate --cached)"; then
+  fail "git mv 同时丢弃 orphanFn 在 --cached 下应失败：${out}"
+fi
+[[ "${out}" == *"src/features/demo/orphan-target.ts: orphanFn"* ]] ||
+  fail "--cached 重命名丢弃导入缺少 orphanFn 报错：${out}"
+
+git -C "${sample}" commit -q -m "rename orphan caller and drop orphanFn"
+if out="$(run_gate --from HEAD~1)"; then
+  fail "git mv 同时丢弃 orphanFn 在 --from HEAD~1 下应失败：${out}"
+fi
+[[ "${out}" == *"src/features/demo/orphan-target.ts: orphanFn"* ]] ||
+  fail "--from HEAD~1 重命名丢弃导入缺少 orphanFn 报错：${out}"
 
 echo "PASS: check-unused-exports 契约测试全部通过"

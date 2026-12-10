@@ -406,4 +406,16 @@ output="$(
 grep -Fqx -- 'check-doc-links.mjs --from HEAD~1' "${calls_file}" ||
   fail "改动文档且传 --from HEAD~1 时应透传给 check-doc-links.mjs：$(cat "${calls_file}")"
 
+echo "==> --help 输出包含核心子门禁脚本路径与测试删减放行参数"
+help_output="$(bash "${sample}/scripts/check-frontend-gates.sh" --help)"
+for expected_token in \
+  'scripts/check-test-case-deletions.mjs' \
+  'scripts/check-unused-i18n-keys.mjs' \
+  'scripts/check-unused-exports.mjs' \
+  'ALLOW_TEST_DELETIONS=1' \
+  'Allow-Test-Deletions:'; do
+  [[ "${help_output}" == *"${expected_token}"* ]] ||
+    fail "--help 缺少 ${expected_token}：${help_output}"
+done
+
 echo "PASS: 前端门禁包装器测试全部通过"

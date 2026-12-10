@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
@@ -213,6 +213,12 @@ function makeRunningIssue(): IssueBoardRecord {
 }
 
 describe("IssueBoardHeader / ChangeRequestList / ChangeRequestPanel / IssuesActivity external PR routing", () => {
+  beforeAll(async () => {
+    // IssueEditablePage / IssueReadOnlyPage 为 React.lazy 动态 chunk；全量并行下首次冷加载易突破 findBy/waitFor 默认 1s 超时，预热模块缓存消除抖动。
+    await import("./issue-detail/issue-editable-page");
+    await import("./issue-detail/issue-read-only-page");
+  });
+
   beforeEach(() => {
     resetIssuePageStateCacheForTests();
     listCrMock.mockReset().mockResolvedValue(makeCrListResponse());
@@ -443,7 +449,7 @@ describe("IssueBoardHeader / ChangeRequestList / ChangeRequestPanel / IssuesActi
     unmount();
     resetIssuePageStateCacheForTests();
 
-    // 省略 onOpenChangeRequest（多窗口模式）时恢复 Pull requests 页签并请求 CR 列表
+    // 省略 onOpenChangeRequest 时恢复 Pull requests 页签并请求 CR 列表
     render(
       <I18nProvider fixedLocale="zh">
         <IssuesActivity projectId={1} />

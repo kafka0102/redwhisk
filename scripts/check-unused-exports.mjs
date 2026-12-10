@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Diff 级静态门禁：检查本次 diff 新增的前端值导出（src/**/*.{ts,tsx}）
+// Diff 级静态门禁：检查本次 diff 新增的前端值导出与移除/删除生产调用方产生的孤儿值导出（src/**/*.{ts,tsx}）
 // 是否至少在其他 src/**/*.{ts,tsx} 文件（含单测）中被引用，防止遗留 dead export。
 //
 // 用法:
@@ -96,6 +96,13 @@ function isReadableSrcFile(relPath) {
     relPath.endsWith(".js") ||
     relPath.endsWith(".jsx")
   );
+}
+
+function isProductionSrcFile(relPath) {
+  if (!isReadableSrcFile(relPath)) return false;
+  if (/\.(?:test|spec)\.(?:ts|tsx|js|jsx)$/.test(relPath)) return false;
+  if (relPath.startsWith("src/test/")) return false;
+  return true;
 }
 
 function getScriptKind(relPath) {
@@ -221,36 +228,61 @@ function collectChangedProducerFiles(mode, fromRef) {
     .sort();
 }
 
-function collectSnapshotSrcFiles(mode) {
-  const entries = new Map();
+function collectChangedProductionCallerFiles(mode, fromRef) {
+  const diffArgs =
+    mode === "cached"
+      ? [
+          "diff",
+          "--cached",
+          "--no-renames",
+          "--name-only",
+          "--diff-filter=DM",
+          "--",
+          "src",
+        ]
+      : mode === "from"
+        ? [
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "--diff-filter=DM",
+            `${fromRef}..HEAD`,
+            "--",
+            "src",
+          ]
+        : [
+            "diff",
+            "--no-renames",
+            "--name-only",
+            "--diff-filter=DM",
+            "HEAD",
+            "--",
+            "src",
+          ];
+
+  return (runGit(diffArgs, { allowFailure: true }) ?? "")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(isProductionSrcFile)
+    .sort();
+}
+
+function collectSnapshotSrcPaths(mode) {
   if (mode === "cached") {
-    const files = (runGit(["ls-files", "--cached", "--", "src"]) ?? "")
+    return (runGit(["ls-files", "--cached", "--", "src"]) ?? "")
       .split(/\r?\n/)
       .map((s) => s.trim())
       .filter(isReadableSrcFile);
-    for (const relPath of files) {
-      const content = runGit(["show", `:${relPath}`], { allowFailure: true });
-      if (content !== null) entries.set(relPath, content);
-    }
-    return entries;
   }
 
   if (mode === "from") {
-    const files = (
-      runGit(["ls-tree", "-r", "--name-only", "HEAD", "--", "src"]) ?? ""
-    )
+    return (runGit(["ls-tree", "-r", "--name-only", "HEAD", "--", "src"]) ?? "")
       .split(/\r?\n/)
       .map((s) => s.trim())
       .filter(isReadableSrcFile);
-    for (const relPath of files) {
-      const content = runGit(["show", `HEAD:${relPath}`], {
-        allowFailure: true,
-      });
-      if (content !== null) entries.set(relPath, content);
-    }
-    return entries;
   }
 
+  const paths = [];
   const walkDir = (absDir) => {
     if (!fs.existsSync(absDir)) return;
     for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
@@ -263,12 +295,62 @@ function collectSnapshotSrcFiles(mode) {
           .split(path.sep)
           .join("/");
         if (isReadableSrcFile(relPath)) {
-          entries.set(relPath, fs.readFileSync(absPath, "utf8"));
+          paths.push(relPath);
         }
       }
     }
   };
   walkDir(path.join(REPO_ROOT, "src"));
+  return paths;
+}
+
+function readGitObjectsBatch(refPrefix, relPaths) {
+  const entries = new Map();
+  if (relPaths.length === 0) return entries;
+  const input = relPaths.map((relPath) => `${refPrefix}${relPath}\n`).join("");
+  const raw = execFileSync("git", ["cat-file", "--batch"], {
+    cwd: REPO_ROOT,
+    input,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+
+  let offset = 0;
+  for (const relPath of relPaths) {
+    const nl = raw.indexOf(10, offset);
+    if (nl === -1) break;
+    const header = raw.subarray(offset, nl).toString("utf8");
+    offset = nl + 1;
+    if (header.endsWith(" missing") || header.endsWith(" ambiguous")) {
+      continue;
+    }
+    const parts = header.split(" ");
+    const size = Number.parseInt(parts[2] ?? "", 10);
+    if (!Number.isFinite(size)) continue;
+    if (parts[1] === "blob") {
+      entries.set(relPath, raw.subarray(offset, offset + size).toString("utf8"));
+    }
+    offset += size + 1;
+  }
+  return entries;
+}
+
+function collectSnapshotSrcFiles(mode, knownPaths = null) {
+  const files = knownPaths ?? collectSnapshotSrcPaths(mode);
+  if (mode === "cached") {
+    return readGitObjectsBatch(":", files);
+  }
+
+  if (mode === "from") {
+    return readGitObjectsBatch("HEAD:", files);
+  }
+
+  const entries = new Map();
+  for (const relPath of files) {
+    const absPath = path.join(REPO_ROOT, relPath);
+    if (fs.existsSync(absPath)) {
+      entries.set(relPath, fs.readFileSync(absPath, "utf8"));
+    }
+  }
   return entries;
 }
 
@@ -461,17 +543,138 @@ function collectExportUsageForTarget(
   return used;
 }
 
+function extractImportedTargetUsage(relPath, sourceText, existingSet) {
+  const targets = new Map();
+  if (!sourceText) {
+    return { sourceFile: null, sourceText: "", targets };
+  }
+
+  const sourceFile = ts.createSourceFile(
+    relPath,
+    sourceText,
+    ts.ScriptTarget.Latest,
+    true,
+    getScriptKind(relPath),
+  );
+
+  const ensureEntry = (targetRelPath) => {
+    let entry = targets.get(targetRelPath);
+    if (!entry) {
+      entry = {
+        named: new Set(),
+        namespaceNames: [],
+        starReexport: false,
+        dynamicImport: false,
+      };
+      targets.set(targetRelPath, entry);
+    }
+    return entry;
+  };
+
+  for (const stmt of sourceFile.statements) {
+    if (
+      ts.isImportDeclaration(stmt) &&
+      ts.isStringLiteral(stmt.moduleSpecifier)
+    ) {
+      const clause = stmt.importClause;
+      if (!clause || clause.isTypeOnly) continue;
+      const targetRelPath = resolveImportTarget(
+        relPath,
+        stmt.moduleSpecifier.text,
+        existingSet,
+      );
+      if (!targetRelPath || targetRelPath === relPath) continue;
+      const entry = ensureEntry(targetRelPath);
+      if (clause.namedBindings) {
+        if (ts.isNamedImports(clause.namedBindings)) {
+          for (const el of clause.namedBindings.elements) {
+            if (el.isTypeOnly) continue;
+            entry.named.add((el.propertyName ?? el.name).text);
+          }
+        } else if (ts.isNamespaceImport(clause.namedBindings)) {
+          entry.namespaceNames.push(clause.namedBindings.name.text);
+        }
+      }
+    } else if (
+      ts.isExportDeclaration(stmt) &&
+      stmt.moduleSpecifier &&
+      ts.isStringLiteral(stmt.moduleSpecifier)
+    ) {
+      if (stmt.isTypeOnly) continue;
+      const targetRelPath = resolveImportTarget(
+        relPath,
+        stmt.moduleSpecifier.text,
+        existingSet,
+      );
+      if (!targetRelPath || targetRelPath === relPath) continue;
+      const entry = ensureEntry(targetRelPath);
+      if (!stmt.exportClause || ts.isNamespaceExport(stmt.exportClause)) {
+        entry.starReexport = true;
+      } else if (ts.isNamedExports(stmt.exportClause)) {
+        for (const el of stmt.exportClause.elements) {
+          if (el.isTypeOnly) continue;
+          entry.named.add((el.propertyName ?? el.name).text);
+        }
+      }
+    }
+  }
+
+  const scanDynamicImports = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length >= 1 &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      const targetRelPath = resolveImportTarget(
+        relPath,
+        node.arguments[0].text,
+        existingSet,
+      );
+      if (targetRelPath && targetRelPath !== relPath) {
+        ensureEntry(targetRelPath).dynamicImport = true;
+      }
+    }
+    ts.forEachChild(node, scanDynamicImports);
+  };
+  scanDynamicImports(sourceFile);
+
+  return { sourceFile, sourceText, targets };
+}
+
+function isExportReferencedInUsage(name, parsed, usage) {
+  if (!usage) return false;
+  if (usage.starReexport) return true;
+  if (usage.named.has(name)) return true;
+  if (
+    parsed.sourceFile &&
+    usage.namespaceNames.some((nsName) =>
+      namespaceIdentifierUsed(parsed.sourceFile, nsName, name),
+    )
+  ) {
+    return true;
+  }
+  if (usage.dynamicImport) {
+    const wordRe = new RegExp(`\\b${escapeRegExp(name)}\\b`);
+    if (wordRe.test(parsed.sourceText)) return true;
+  }
+  return false;
+}
+
 const { mode, fromRef } = parseArgs(process.argv.slice(2));
 const baseRef = mode === "from" ? fromRef : "HEAD";
 const targetRef = mode === "cached" ? "" : mode === "from" ? "HEAD" : null;
 
 const candidateFiles = collectChangedProducerFiles(mode, fromRef);
-if (candidateFiles.length === 0) {
+const changedCallers = collectChangedProductionCallerFiles(mode, fromRef);
+
+if (candidateFiles.length === 0 && changedCallers.length === 0) {
   console.log("新增未使用导出检查通过（无符合条件的前端源码改动）。");
   process.exit(0);
 }
 
 const addedExportsByFile = [];
+const addedExportsLookup = new Map();
 let totalAdded = 0;
 
 for (const relPath of candidateFiles) {
@@ -483,18 +686,88 @@ for (const relPath of candidateFiles) {
   const added = [...afterExports].filter((name) => !beforeExports.has(name)).sort();
   if (added.length > 0) {
     addedExportsByFile.push({ relPath, added });
+    addedExportsLookup.set(relPath, new Set(added));
     totalAdded += added.length;
   }
 }
 
-if (totalAdded === 0) {
+let snapshotPaths = null;
+let existingSet = null;
+const orphanCandidatesMap = new Map();
+
+if (changedCallers.length > 0) {
+  snapshotPaths = collectSnapshotSrcPaths(mode);
+  existingSet = new Set(snapshotPaths);
+  const targetExportsCache = new Map();
+
+  for (const callerPath of changedCallers) {
+    const beforeText = readSourceText(baseRef, callerPath);
+    if (beforeText === null) continue;
+    const afterText = readSourceText(targetRef, callerPath);
+    const beforeParsed = extractImportedTargetUsage(
+      callerPath,
+      beforeText,
+      existingSet,
+    );
+    if (beforeParsed.targets.size === 0) continue;
+    const afterParsed = extractImportedTargetUsage(
+      callerPath,
+      afterText,
+      existingSet,
+    );
+
+    for (const [targetRelPath, beforeUsage] of beforeParsed.targets.entries()) {
+      if (!isCheckedProducerFile(targetRelPath)) continue;
+      const afterUsage = afterParsed.targets.get(targetRelPath);
+      if (afterUsage?.starReexport) continue;
+
+      let targetExports = targetExportsCache.get(targetRelPath);
+      if (!targetExports) {
+        const targetAfterText = readSourceText(targetRef, targetRelPath);
+        targetExports = extractValueExports(targetRelPath, targetAfterText);
+        targetExportsCache.set(targetRelPath, targetExports);
+      }
+      if (targetExports.size === 0) continue;
+
+      const alreadyAdded = addedExportsLookup.get(targetRelPath);
+      for (const name of targetExports) {
+        if (alreadyAdded?.has(name)) continue;
+        if (
+          isExportReferencedInUsage(name, beforeParsed, beforeUsage) &&
+          !isExportReferencedInUsage(name, afterParsed, afterUsage)
+        ) {
+          let set = orphanCandidatesMap.get(targetRelPath);
+          if (!set) {
+            set = new Set();
+            orphanCandidatesMap.set(targetRelPath, set);
+          }
+          set.add(name);
+        }
+      }
+    }
+  }
+}
+
+const orphanExportsByFile = [...orphanCandidatesMap.entries()]
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([relPath, names]) => ({ relPath, names: [...names].sort() }));
+const totalOrphanCandidates = orphanExportsByFile.reduce(
+  (sum, item) => sum + item.names.length,
+  0,
+);
+
+if (totalAdded === 0 && totalOrphanCandidates === 0) {
   console.log("新增未使用导出检查通过（本次 diff 无新增值导出）。");
   process.exit(0);
 }
 
-const snapshotFiles = collectSnapshotSrcFiles(mode);
-const existingSet = new Set(snapshotFiles.keys());
+if (!snapshotPaths) {
+  snapshotPaths = collectSnapshotSrcPaths(mode);
+  existingSet = new Set(snapshotPaths);
+}
+const snapshotFiles = collectSnapshotSrcFiles(mode, snapshotPaths);
 const unused = [];
+const orphaned = [];
 
 for (const { relPath, added } of addedExportsByFile) {
   const used = collectExportUsageForTarget(
@@ -510,16 +783,40 @@ for (const { relPath, added } of addedExportsByFile) {
   }
 }
 
-if (unused.length > 0) {
-  console.error(
-    "新增未使用导出检查失败：以下本次 diff 新增导出在 src/**/*.{ts,tsx} 中未被引用：",
+for (const { relPath, names } of orphanExportsByFile) {
+  const used = collectExportUsageForTarget(
+    relPath,
+    names,
+    snapshotFiles,
+    existingSet,
   );
-  for (const item of unused) {
-    console.error(`  - ${item.relPath}: ${item.name}`);
+  for (const name of names) {
+    if (!used.has(name)) {
+      orphaned.push({ relPath, name });
+    }
+  }
+}
+
+if (unused.length > 0 || orphaned.length > 0) {
+  if (unused.length > 0) {
+    console.error(
+      "新增未使用导出检查失败：以下本次 diff 新增导出在 src/**/*.{ts,tsx} 中未被引用：",
+    );
+    for (const item of unused) {
+      console.error(`  - ${item.relPath}: ${item.name}`);
+    }
+  }
+  if (orphaned.length > 0) {
+    console.error(
+      "孤儿导出检查失败：以下导出因本次 diff 移除或删除生产引用而在 src/**/*.{ts,tsx} 中失去全部引用：",
+    );
+    for (const item of orphaned) {
+      console.error(`  - ${item.relPath}: ${item.name}`);
+    }
   }
   process.exit(1);
 }
 
 console.log(
-  `新增未使用导出检查通过（校验 ${totalAdded} 个新增导出，0 未使用）。`,
+  `未使用导出检查通过（校验 ${totalAdded} 个新增导出、${totalOrphanCandidates} 个移除引用候选导出，0 未使用）。`,
 );

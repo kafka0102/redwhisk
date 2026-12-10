@@ -28,6 +28,7 @@ usage() {
   10. check-rust-command-dto.sh
   11. check-migration-schema.sh
   12. check-rust-dto-parity.sh
+  13. check-doc-links.mjs（仅当 src-tauri/ 存在删除或重命名文件时触发）
 
 check-rust-compile.sh 不看 diff，也不接受 --from。其余 cargo test（--lib / 其他集成测试）不在此入口里。
 USAGE
@@ -94,6 +95,24 @@ if [[ -n "${from_ref}" ]]; then
   bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --from "${from_ref}"
 else
   bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --working-tree
+fi
+
+deleted_or_renamed_rust=""
+if [[ -n "${from_ref}" ]]; then
+  deleted_or_renamed_rust="$(git diff --name-only --diff-filter=DR "${from_ref}..HEAD" -- src-tauri)"
+elif git rev-parse --verify HEAD >/dev/null 2>&1; then
+  deleted_or_renamed_rust="$(git diff --name-only --diff-filter=DR HEAD -- src-tauri)"
+fi
+
+if [[ -n "${deleted_or_renamed_rust}" ]]; then
+  printf '\n==> %s\n' "check-doc-links.mjs"
+  if [[ -n "${from_ref}" ]]; then
+    node "${SCRIPT_DIR}/check-doc-links.mjs" --from "${from_ref}"
+  else
+    node "${SCRIPT_DIR}/check-doc-links.mjs"
+  fi
+else
+  printf '\n==> %s\n' "check-doc-links.mjs（src-tauri/ 无删除或重命名文件，跳过）"
 fi
 
 printf '\nRust 门禁通过\n'

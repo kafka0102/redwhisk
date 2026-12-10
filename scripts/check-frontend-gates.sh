@@ -11,7 +11,7 @@
 #   4c2. node scripts/check-css-tokens.mjs（新增 CSS 引用的设计 token 须已声明）
 #   4c3. node scripts/check-frontend-suppressions.mjs（禁止新增 eslint-disable / @ts-ignore / @ts-nocheck / 跳过测试）
 #   4c4. node scripts/check-unused-i18n-keys.mjs（新增 locale 键须在生产代码中有引用）
-#   4c5. node scripts/check-unused-exports.mjs（本次 diff 新增导出须在 src/ 中被引用）
+#   4c5. node scripts/check-unused-exports.mjs（本次 diff 新增导出与移除生产引用产生的孤儿导出须在 src/ 中被引用）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时前置输出分支覆盖率汇总并拦截漏测；--static-only 时跳过）
 #   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹一致时只跑变更单元测试，否则自动回落全量）
@@ -49,6 +49,17 @@ usage() {
   check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
   check-frontend-gates.sh --with-build         追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
   check-frontend-gates.sh --from <ref>         文件大小、测试删减、自动触发、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用）
+
+子门禁脚本（按执行顺序）:
+  - scripts/check-frontend-file-size.sh
+  - scripts/check-test-case-deletions.mjs      （本地放行 ALLOW_TEST_DELETIONS=1；提交审计 trailer Allow-Test-Deletions: <test-file> (<reason>)）
+  - scripts/check-css-reduced-motion.mjs
+  - scripts/check-css-tokens.mjs
+  - scripts/check-frontend-suppressions.mjs
+  - scripts/check-unused-i18n-keys.mjs
+  - scripts/check-unused-exports.mjs
+  - scripts/check-doc-links.mjs                （改动 Markdown 文档或存在删除/重命名文件时触发）
+  - scripts/check-changed-branch-coverage.sh
 USAGE
 }
 
@@ -246,7 +257,7 @@ else
   node "${SCRIPT_DIR}/check-unused-i18n-keys.mjs"
 fi
 
-step "第 4c5 项：新增未使用导出门禁"
+step "第 4c5 项：新增与孤儿导出门禁"
 if [[ -n "${from_ref}" ]]; then
   node "${SCRIPT_DIR}/check-unused-exports.mjs" --from "${from_ref}"
 else

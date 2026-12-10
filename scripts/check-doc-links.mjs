@@ -284,8 +284,7 @@ function shouldSkipTarget(target) {
   );
 }
 
-function resolveBacktickCodePath(relPath, rawToken) {
-  const token = rawToken.trim();
+function resolveSingleBacktickFilePath(relPath, token) {
   if (
     !token ||
     /[\s*{}$?|<>,;=()]/.test(token) ||
@@ -328,6 +327,73 @@ function resolveBacktickCodePath(relPath, rawToken) {
   }
 
   return null;
+}
+
+function resolveSingleBacktickDirPath(token) {
+  if (
+    !token ||
+    /[\s*{}$?|<>,;=()]/.test(token) ||
+    token.includes("..")
+  ) {
+    return null;
+  }
+  const stripped = token.replace(/\/+$/, "");
+  if (
+    stripped.startsWith("src-tauri/target/") ||
+    stripped.startsWith("dist/") ||
+    stripped.startsWith("node_modules/")
+  ) {
+    return null;
+  }
+  if (/^(src|src-tauri|scripts|eslint-rules|docs)\/.+$/.test(stripped)) {
+    return stripped;
+  }
+  if (/^(app|features|shared|components|lib)\/.+$/.test(stripped)) {
+    return `src/${stripped}`;
+  }
+  return null;
+}
+
+function expandBacktickBraces(token) {
+  const match = /^([^{}]*)\{([^{}]+,[^{}]+)\}([^{}]*)$/.exec(token);
+  if (!match) {
+    return null;
+  }
+  const [, prefix, body, suffix] = match;
+  const parts = body.split(",").map((part) => part.trim());
+  if (parts.some((part) => !part || /[\s*{}$?|<>;=()]/.test(part))) {
+    return null;
+  }
+  return parts.map((part) => `${prefix}${part}${suffix}`);
+}
+
+function resolveBacktickCodePaths(relPath, rawToken) {
+  const token = rawToken.trim();
+  if (!token || /[\s*$?|<>;=()]/.test(token) || token.includes("..")) {
+    return [];
+  }
+
+  if (!token.includes("{") && !token.includes("}")) {
+    const single = resolveSingleBacktickFilePath(relPath, token);
+    return single ? [single] : [];
+  }
+
+  const expanded = expandBacktickBraces(token);
+  if (!expanded) {
+    return [];
+  }
+
+  const isDirShorthand = token.endsWith("/");
+  const resolved = [];
+  for (const item of expanded) {
+    const candidate = isDirShorthand
+      ? resolveSingleBacktickDirPath(item)
+      : resolveSingleBacktickFilePath(relPath, item);
+    if (candidate) {
+      resolved.push(candidate);
+    }
+  }
+  return resolved;
 }
 
 function isDisallowedBareFilename(rawToken) {
@@ -410,11 +476,12 @@ function checkFile(relInput, addedLines) {
 
     for (const match of line.matchAll(/`([^`]+)`/g)) {
       const rawToken = match[1];
-      const candidate = resolveBacktickCodePath(relPath, rawToken);
-      if (candidate && !existsSync(path.join(repoRoot, candidate))) {
-        missingCodePaths.push(
-          `${relPath}:${lineNo} -> ${rawToken.trim()} (预期文件: ${candidate})`,
-        );
+      for (const candidate of resolveBacktickCodePaths(relPath, rawToken)) {
+        if (!existsSync(path.join(repoRoot, candidate))) {
+          missingCodePaths.push(
+            `${relPath}:${lineNo} -> ${rawToken.trim()} (预期文件: ${candidate})`,
+          );
+        }
       }
     }
 
