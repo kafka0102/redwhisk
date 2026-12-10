@@ -26,6 +26,7 @@ pub mod pty_osc_color_reply;
 pub(crate) mod pty_restore_buffer;
 pub mod pty_session_manager;
 pub mod pty_title_writer;
+pub(crate) mod reasoning_duration;
 pub mod session_handle;
 pub(crate) mod session_log_coalesce;
 pub mod session_registry;

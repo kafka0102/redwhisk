@@ -133,3 +133,108 @@ fn available_commands_handler_receives_updates_for_registered_session_and_cleans
     let still_cached = cache.get(AgentType::Grok, 7).expect("unregistered ignored");
     assert_eq!(still_cached[0].name, "review");
 }
+
+fn pending_reasoning_event(text: &str, timestamp: i64) -> AgentStreamEvent {
+    AgentStreamEvent::Timeline {
+        item: AgentTimelineItem::Reasoning {
+            text: text.into(),
+            duration_ms: None,
+            subagent_id: None,
+        },
+        turn_id: Some("turn-1".into()),
+        seq: 1,
+        timestamp,
+    }
+}
+
+fn completed_tool_call_event(timestamp: i64) -> AgentStreamEvent {
+    use crate::types::agent_session_stream::{ToolCallDetail, ToolCallStatus};
+
+    AgentStreamEvent::Timeline {
+        item: AgentTimelineItem::ToolCall {
+            call_id: "call-1".into(),
+            name: "shell".into(),
+            detail: ToolCallDetail::Shell {
+                command: "ls".into(),
+                output: None,
+                exit_code: None,
+            },
+            status: ToolCallStatus::Completed,
+            error: None,
+            subagent_id: None,
+        },
+        turn_id: Some("turn-1".into()),
+        seq: 2,
+        timestamp,
+    }
+}
+
+#[test]
+fn prepare_stream_events_backfills_reasoning_duration_before_tool_call() {
+    let broadcaster = AgentEventBroadcaster::new();
+    broadcaster.register_session(42);
+    assert_eq!(
+        broadcaster
+            .prepare_stream_events(
+                42,
+                pending_reasoning_event("thinking process", 1_000),
+                1_000
+            )
+            .len(),
+        1
+    );
+
+    let tool = completed_tool_call_event(2_750);
+    let prepared = broadcaster.prepare_stream_events(42, tool.clone(), 2_750);
+    assert_eq!(prepared.len(), 2);
+    match &prepared[0] {
+        AgentStreamEvent::Timeline {
+            item:
+                AgentTimelineItem::Reasoning {
+                    text,
+                    duration_ms,
+                    subagent_id,
+                },
+            timestamp,
+            ..
+        } => {
+            assert_eq!(text.as_str(), "thinking process");
+            assert_eq!(*duration_ms, Some(1_750));
+            assert_eq!(subagent_id, &None);
+            assert_eq!(*timestamp, 2_750);
+        }
+        other => panic!("expected settled reasoning, got {other:?}"),
+    }
+    assert_eq!(prepared[1], tool);
+}
+
+#[test]
+fn unregister_session_clears_pending_reasoning_durations() {
+    let broadcaster = AgentEventBroadcaster::new();
+    broadcaster.register_session(42);
+    broadcaster.prepare_stream_events(42, pending_reasoning_event("stale reasoning", 1_000), 1_000);
+    broadcaster.unregister_session(42);
+
+    let tool = completed_tool_call_event(3_000);
+    assert_eq!(
+        broadcaster.prepare_stream_events(42, tool.clone(), 3_000),
+        vec![tool]
+    );
+}
+
+#[test]
+fn register_session_clears_stale_reasoning_durations() {
+    let broadcaster = AgentEventBroadcaster::new();
+    broadcaster.prepare_stream_events(
+        43,
+        pending_reasoning_event("leftover reasoning", 1_000),
+        1_000,
+    );
+    broadcaster.register_session(43);
+
+    let tool = completed_tool_call_event(3_000);
+    assert_eq!(
+        broadcaster.prepare_stream_events(43, tool.clone(), 3_000),
+        vec![tool]
+    );
+}

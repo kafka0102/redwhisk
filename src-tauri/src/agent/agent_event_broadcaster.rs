@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter};
 
+use crate::agent::reasoning_duration::ReasoningDurationTracker;
 use crate::agent::session_log_coalesce::SnapshotLogState;
 use crate::agent::session_title_persist::{
     persist_sanitized_title, sanitized_title_from_event,
@@ -78,6 +79,7 @@ pub struct AgentEventBroadcaster {
     cursors: std::sync::Arc<Mutex<HashMap<i64, SessionCursor>>>,
     persistence: std::sync::Arc<Mutex<HashMap<i64, SessionPersistenceState>>>,
     snapshot_logs: std::sync::Arc<Mutex<HashMap<i64, SnapshotLogState>>>,
+    reasoning_durations: std::sync::Arc<Mutex<ReasoningDurationTracker>>,
     session_agent_types: std::sync::Arc<Mutex<HashMap<i64, AgentType>>>,
     log_write_lock: std::sync::Arc<Mutex<()>>,
     turn_completed_handler: std::sync::Arc<OnceLock<TurnCompletedHandler>>,
@@ -156,6 +158,9 @@ impl AgentEventBroadcaster {
                 },
             );
         }
+        if let Ok(mut durations) = self.reasoning_durations.lock() {
+            durations.clear_session(session_id);
+        }
     }
 
     /// 注销 session，清理游标。
@@ -171,6 +176,9 @@ impl AgentEventBroadcaster {
         }
         if let Ok(mut agent_types) = self.session_agent_types.lock() {
             agent_types.remove(&session_id);
+        }
+        if let Ok(mut durations) = self.reasoning_durations.lock() {
+            durations.clear_session(session_id);
         }
     }
 
@@ -189,14 +197,35 @@ impl AgentEventBroadcaster {
                 handler(agent_type, project_id, commands);
             }
         }
+        if self.app_handle.get().is_none() {
+            return;
+        }
+        for prepared in self.prepare_stream_events(session_id, event, current_epoch_millis()) {
+            self.emit_prepared_stream_event(project_id, session_id, prepared);
+        }
+    }
+
+    fn prepare_stream_events(
+        &self,
+        session_id: i64,
+        event: AgentStreamEvent,
+        now_ms: i64,
+    ) -> Vec<AgentStreamEvent> {
+        match self.reasoning_durations.lock() {
+            Ok(mut tracker) => tracker.prepare_events(session_id, event, now_ms),
+            Err(_) => vec![event],
+        }
+    }
+
+    fn emit_prepared_stream_event(&self, pid: i64, sid: i64, event: AgentStreamEvent) {
         let Some(app_handle) = self.app_handle.get() else {
             return;
         };
-        let (seq, epoch) = self.advance_cursor(session_id);
+        let (seq, epoch) = self.advance_cursor(sid);
         let is_commands_update = matches!(event, AgentStreamEvent::AvailableCommandsUpdated { .. });
         let mut envelope = AgentStreamEventEnvelope {
-            project_id,
-            session_id,
+            project_id: pid,
+            session_id: sid,
             seq,
             epoch,
             event,
@@ -211,8 +240,8 @@ impl AgentEventBroadcaster {
             let _ = app_handle.emit(
                 AGENT_SESSION_LIST_CHANGED_EVENT,
                 AgentSessionListChangedPayload {
-                    project_id,
-                    session_id: Some(session_id),
+                    project_id: pid,
+                    session_id: Some(sid),
                     reason: "session_stream_updated",
                 },
             );

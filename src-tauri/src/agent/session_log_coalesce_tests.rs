@@ -341,3 +341,151 @@ fn oversize_unknown_payloads_and_multibyte_utf8_truncate_safely_with_accurate_of
         other => panic!("unexpected p3: {other:?}"),
     }
 }
+
+fn reasoning_envelope(seq: u64, text: &str, duration_ms: Option<u64>) -> AgentStreamEventEnvelope {
+    AgentStreamEventEnvelope {
+        project_id: 1,
+        session_id: 9,
+        seq,
+        epoch: "epoch".to_string(),
+        event: AgentStreamEvent::Timeline {
+            item: AgentTimelineItem::Reasoning {
+                text: text.into(),
+                duration_ms,
+                subagent_id: None,
+            },
+            turn_id: Some("turn".to_string()),
+            seq,
+            timestamp: seq as i64 * 1000,
+        },
+        log_offset: None,
+    }
+}
+
+fn tool_call_envelope(seq: u64) -> AgentStreamEventEnvelope {
+    AgentStreamEventEnvelope {
+        project_id: 1,
+        session_id: 9,
+        seq,
+        epoch: "epoch".to_string(),
+        event: AgentStreamEvent::Timeline {
+            item: AgentTimelineItem::ToolCall {
+                call_id: format!("call-{seq}"),
+                name: "shell".to_string(),
+                detail: ToolCallDetail::Shell {
+                    command: "pwd".to_string(),
+                    output: None,
+                    exit_code: None,
+                },
+                status: ToolCallStatus::Completed,
+                error: None,
+                subagent_id: None,
+            },
+            turn_id: Some("turn".to_string()),
+            seq,
+            timestamp: seq as i64 * 1000,
+        },
+        log_offset: None,
+    }
+}
+
+const THINKING: &str = "\u{601d}\u{8003}\u{4e2d}";
+
+#[test]
+fn settled_same_length_reasoning_is_persisted_instead_of_coalesced() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("session.jsonl");
+    let mut file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .expect("open");
+    let mut state = SnapshotLogState::default();
+
+    state
+        .write_envelope(&mut file, &reasoning_envelope(1, THINKING, None))
+        .expect("write pending reasoning");
+    state
+        .write_envelope(&mut file, &reasoning_envelope(2, THINKING, Some(1500)))
+        .expect("write settled reasoning");
+    state
+        .write_envelope(&mut file, &tool_call_envelope(3))
+        .expect("write tool call");
+
+    let body = std::fs::read_to_string(&path).expect("read");
+    let lines: Vec<&str> = body.lines().collect();
+    assert_eq!(lines.len(), 3, "expected 3 lines in jsonl, got:\n{body}");
+    assert!(
+        body.contains("\"durationMs\":1500"),
+        "settled reasoning with durationMs missing from jsonl:\n{body}"
+    );
+}
+
+#[test]
+fn repeated_unsettled_same_length_reasoning_is_still_coalesced() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("session.jsonl");
+    let mut file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .expect("open");
+    let mut state = SnapshotLogState::default();
+
+    state
+        .write_envelope(&mut file, &reasoning_envelope(1, THINKING, None))
+        .expect("write first unsettled reasoning");
+    state
+        .write_envelope(&mut file, &reasoning_envelope(2, THINKING, None))
+        .expect("write duplicate unsettled reasoning");
+    state
+        .write_envelope(&mut file, &tool_call_envelope(3))
+        .expect("write tool call");
+
+    let body = std::fs::read_to_string(&path).expect("read");
+    let lines: Vec<&str> = body.lines().collect();
+    assert_eq!(
+        lines.len(),
+        2,
+        "duplicate unsettled reasoning should be skipped:\n{body}"
+    );
+    assert!(
+        !body.contains("durationMs"),
+        "unexpected durationMs:\n{body}"
+    );
+}
+
+#[test]
+fn already_settled_same_length_reasoning_is_still_coalesced() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("session.jsonl");
+    let mut file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .expect("open");
+    let mut state = SnapshotLogState::default();
+
+    state
+        .write_envelope(&mut file, &reasoning_envelope(1, THINKING, Some(500)))
+        .expect("write initial settled reasoning");
+    state
+        .write_envelope(&mut file, &reasoning_envelope(2, THINKING, Some(1500)))
+        .expect("write second settled reasoning");
+    state
+        .write_envelope(&mut file, &tool_call_envelope(3))
+        .expect("write tool call");
+
+    let body = std::fs::read_to_string(&path).expect("read");
+    let lines: Vec<&str> = body.lines().collect();
+    assert_eq!(
+        lines.len(),
+        2,
+        "already settled same-length reasoning should coalesce:\n{body}"
+    );
+    assert!(body.contains("\"durationMs\":500"), "{body}");
+    assert!(!body.contains("\"durationMs\":1500"), "{body}");
+}

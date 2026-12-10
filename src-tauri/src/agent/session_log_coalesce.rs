@@ -31,6 +31,7 @@ enum SnapshotKey {
 struct PendingSnapshot {
     key: SnapshotKey,
     persisted_len: usize,
+    persisted_has_duration: bool,
     envelope: AgentStreamEventEnvelope,
 }
 
@@ -68,15 +69,16 @@ impl SnapshotLogState {
         {
             self.flush_pending(file)?;
         }
-        let persisted_len = self
+        let (persisted_len, persisted_has_duration) = self
             .pending
             .as_ref()
             .filter(|pending| pending.key == key)
-            .map(|pending| pending.persisted_len)
-            .unwrap_or(0);
+            .map(|pending| (pending.persisted_len, pending.persisted_has_duration))
+            .unwrap_or((0, false));
         self.pending = Some(PendingSnapshot {
             key,
             persisted_len,
+            persisted_has_duration,
             envelope: envelope.clone(),
         });
         let text_len = snapshot_text_len(&envelope.event);
@@ -91,11 +93,16 @@ impl SnapshotLogState {
             return Ok(None);
         };
         let text_len = snapshot_text_len(&pending.envelope.event);
-        if pending.persisted_len > 0 && text_len <= pending.persisted_len {
+        let incoming_has_duration = event_has_reasoning_duration(&pending.envelope.event);
+        if pending.persisted_len > 0
+            && text_len <= pending.persisted_len
+            && !(!pending.persisted_has_duration && incoming_has_duration)
+        {
             return Ok(None);
         }
         let offset = append_line(file, &pending.envelope)?;
         pending.persisted_len = text_len;
+        pending.persisted_has_duration = incoming_has_duration;
         Ok(Some(offset))
     }
 }
@@ -136,6 +143,19 @@ fn snapshot_text_len(event: &AgentStreamEvent) -> usize {
         } => text.as_str().len(),
         _ => 0,
     }
+}
+
+fn event_has_reasoning_duration(event: &AgentStreamEvent) -> bool {
+    matches!(
+        event,
+        AgentStreamEvent::Timeline {
+            item: AgentTimelineItem::Reasoning {
+                duration_ms: Some(_),
+                ..
+            },
+            ..
+        }
+    )
 }
 
 fn append_line(file: &mut File, envelope: &AgentStreamEventEnvelope) -> io::Result<u64> {
