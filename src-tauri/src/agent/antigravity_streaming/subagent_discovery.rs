@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::types::ValueRef;
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{Deserializer, Value};
 
 const ANTIGRAVITY_GEMINI_DIR: &str = ".gemini";
@@ -76,6 +76,11 @@ SELECT
 FROM descendants
 ORDER BY depth ASC, last_modified_time ASC, conversation_id ASC";
 
+const ROOT_RUN_STATUS_QUERY: &str = "\
+SELECT status, not_fully_idle, killed
+FROM conversation_summaries
+WHERE conversation_id = ?1";
+
 /// `conversation_summaries.db` 中发现的后代子智能体元数据。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoveredSubagent {
@@ -121,32 +126,27 @@ fn non_empty_os_path(value: Option<&OsStr>) -> Option<PathBuf> {
     value.filter(|raw| !raw.is_empty()).map(PathBuf::from)
 }
 
-/// 只读递归查询 `root_session_id` 会话树下的全部子智能体（含嵌套与 swarm worker）。
-pub fn discover_descendants(cli_dir: &Path, root_session_id: &str) -> Vec<DiscoveredSubagent> {
-    let root_id = root_session_id.trim();
-    if root_id.is_empty() {
-        return Vec::new();
-    }
+fn open_summaries_db_readonly(cli_dir: &Path) -> Option<Connection> {
     let db_path = cli_dir.join(CONVERSATION_SUMMARIES_DB);
     if !db_path.is_file() {
-        return Vec::new();
+        return None;
     }
-    let Ok(conn) = Connection::open_with_flags(
+    let conn = Connection::open_with_flags(
         &db_path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    ) else {
-        return Vec::new();
-    };
+    )
+    .ok()?;
     let _ = conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS));
+    Some(conn)
+}
 
-    let Ok(mut stmt) = conn.prepare(DESCENDANTS_QUERY) else {
-        return Vec::new();
-    };
-    let Ok(rows) = stmt.query_map(params![root_id, MAX_DESCENDANT_DEPTH], |row| {
-        Ok(raw_row_to_subagent(row))
-    }) else {
-        return Vec::new();
-    };
+fn query_descendants_on_conn(conn: &Connection, root_id: &str) -> Option<Vec<DiscoveredSubagent>> {
+    let mut stmt = conn.prepare(DESCENDANTS_QUERY).ok()?;
+    let rows = stmt
+        .query_map(params![root_id, MAX_DESCENDANT_DEPTH], |row| {
+            Ok(raw_row_to_subagent(row))
+        })
+        .ok()?;
 
     let mut seen = HashSet::new();
     let mut results = Vec::new();
@@ -158,7 +158,48 @@ pub fn discover_descendants(cli_dir: &Path, root_session_id: &str) -> Vec<Discov
             results.push(subagent);
         }
     }
-    results
+    Some(results)
+}
+
+/// 只读递归查询 `root_session_id` 会话树下的全部子智能体（含嵌套与 swarm worker）。
+pub fn discover_descendants(cli_dir: &Path, root_session_id: &str) -> Vec<DiscoveredSubagent> {
+    let root_id = root_session_id.trim();
+    if root_id.is_empty() {
+        return Vec::new();
+    }
+    let Some(conn) = open_summaries_db_readonly(cli_dir) else {
+        return Vec::new();
+    };
+    query_descendants_on_conn(&conn, root_id).unwrap_or_default()
+}
+
+/// 只读检查 `root_session_id` 整棵会话树（根会话 + 全部未 `killed` 后代）是否仍有节点在运行。
+///
+/// DB 缺失、查询失败或找不到根记录时返回 `None`，调用方据此保持现状不做误收口。
+pub fn is_conversation_tree_running(cli_dir: &Path, root_session_id: &str) -> Option<bool> {
+    let root_id = root_session_id.trim();
+    if root_id.is_empty() {
+        return None;
+    }
+    let conn = open_summaries_db_readonly(cli_dir)?;
+    let root_running = conn
+        .query_row(ROOT_RUN_STATUS_QUERY, params![root_id], |row| {
+            let status = value_ref_to_trimmed_string(row.get_ref(0)?);
+            let not_fully_idle = value_ref_to_bool(row.get_ref(1)?);
+            let killed = value_ref_to_bool(row.get_ref(2)?);
+            Ok(evaluate_is_running(
+                status.as_deref(),
+                not_fully_idle,
+                killed,
+            ))
+        })
+        .optional()
+        .ok()??;
+    if root_running {
+        return Some(true);
+    }
+    let descendants = query_descendants_on_conn(&conn, root_id)?;
+    Some(descendants.iter().any(|child| child.is_running))
 }
 
 fn raw_row_to_subagent(row: &rusqlite::Row<'_>) -> Option<DiscoveredSubagent> {

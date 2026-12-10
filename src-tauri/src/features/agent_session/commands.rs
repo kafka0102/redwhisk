@@ -10,7 +10,7 @@ use super::startup_model::{
 };
 use crate::agent::descriptor_for;
 use crate::agent::provider_descriptor::AgentProviderDescriptor;
-use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
+use crate::agent::session_handle::AgentSessionHandle;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::app_state::AppState;
 use crate::features::agent_session::NativeSessionHomes;
@@ -30,7 +30,6 @@ use crate::types::agent_session::{
     SwitchAgentSessionDisplayModeResult, UpdateAgentSessionTitleInput,
     UpdateAgentSessionTitleResult,
 };
-use crate::types::agent_session_stream::AgentStreamEvent;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 const AGENT_SESSION_LIST_CHANGED_EVENT: &str = "agent-session-list-changed";
@@ -598,36 +597,13 @@ pub async fn cancel_agent_turn(
     let broadcaster = state.agent_event_broadcaster.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
-        let service = build_agent_session_service(&database.connection);
-        let session = service.find_project_session_record(input.project_id, input.session_id)?;
-        let Some(handle) = agent_sessions.get(input.session_id) else {
-            // 进程已退出：没有可中断的 turn。收口日志里的 running 子智能体，
-            // 并广播取消，让停止按钮回到可输入，而不是停在错误提示上。
-            super::timeline::close_running_subagents_in_log(
-                &session.log_path,
-                session.provider_session_id.as_deref(),
-                input.project_id,
-                input.session_id,
-            )?;
-            broadcaster.emit_stream_event(
-                input.project_id,
-                input.session_id,
-                AgentStreamEvent::TurnCanceled {
-                    turn_id: None,
-                    reason: "no_interruptible_turn".into(),
-                },
-            );
-            return Ok(());
-        };
-
-        match handle.cancel_turn() {
-            Ok(()) => Ok(()),
-            Err(AgentSessionError::NotRunning(_)) => {
-                agent_sessions.unregister(input.session_id);
-                Ok(())
-            }
-            Err(error) => Err(super::service::agent_session_error_to_command_error(error)),
-        }
+        super::cancel_turn::execute_cancel_agent_turn(
+            &database.connection,
+            &agent_sessions,
+            input.project_id,
+            input.session_id,
+            |event| broadcaster.emit_stream_event(input.project_id, input.session_id, event),
+        )
     })
     .await
     .map_err(|error| {

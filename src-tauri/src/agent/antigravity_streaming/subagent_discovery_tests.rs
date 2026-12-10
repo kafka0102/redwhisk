@@ -360,3 +360,54 @@ fn resolve_subagent_label_follows_priority_and_trims_blank_values() {
     );
     assert_eq!(resolve_subagent_label(None, Some(" "), None, None), None);
 }
+
+#[test]
+fn is_conversation_tree_running_checks_root_and_descendants_safely() {
+    let tmp = tempdir().expect("tempdir");
+    let cli_dir = tmp.path();
+
+    assert_eq!(is_conversation_tree_running(cli_dir, "root-1"), None);
+    assert_eq!(is_conversation_tree_running(cli_dir, "   "), None);
+
+    let conn = create_summaries_db(cli_dir);
+    assert_eq!(is_conversation_tree_running(cli_dir, "root-1"), None);
+
+    conn.execute_batch(
+        "INSERT INTO conversation_summaries VALUES
+            ('root-1', NULL, 'Root', 'root', 'CASCADE_RUN_STATUS_RUNNING', 0, 0, '2026-01-01T00:00:00Z'),
+            ('child-1', 'root-1', 'Child', 'explore', 'CASCADE_RUN_STATUS_IDLE', 0, 0, '2026-01-01T00:00:01Z'),
+            ('grand-1', 'child-1', 'Grand', 'explore', 'CASCADE_RUN_STATUS_IDLE', 0, 0, '2026-01-01T00:00:02Z'),
+            ('killed-running', 'root-1', 'Killed', 'explore', 'CASCADE_RUN_STATUS_RUNNING', 1, 1, '2026-01-01T00:00:03Z'),
+            ('unrelated', NULL, 'Other', 'other', 'CASCADE_RUN_STATUS_RUNNING', 1, 0, '2026-01-01T00:00:04Z');",
+    )
+    .expect("insert initial tree");
+    assert_eq!(is_conversation_tree_running(cli_dir, "root-1"), Some(true));
+
+    conn.execute(
+        "UPDATE conversation_summaries SET status = 'CASCADE_RUN_STATUS_IDLE', not_fully_idle = 1 WHERE conversation_id = 'root-1'",
+        [],
+    )
+    .expect("set root not_fully_idle");
+    assert_eq!(is_conversation_tree_running(cli_dir, "root-1"), Some(true));
+
+    conn.execute(
+        "UPDATE conversation_summaries SET not_fully_idle = 0 WHERE conversation_id = 'root-1'",
+        [],
+    )
+    .expect("set root idle");
+    assert_eq!(is_conversation_tree_running(cli_dir, "root-1"), Some(false));
+
+    conn.execute(
+        "UPDATE conversation_summaries SET not_fully_idle = 1 WHERE conversation_id = 'grand-1'",
+        [],
+    )
+    .expect("set grandchild not_fully_idle");
+    assert_eq!(is_conversation_tree_running(cli_dir, "root-1"), Some(true));
+
+    conn.execute(
+        "UPDATE conversation_summaries SET not_fully_idle = 0, status = 'CASCADE_RUN_STATUS_IDLE' WHERE conversation_id = 'grand-1'",
+        [],
+    )
+    .expect("set grandchild idle");
+    assert_eq!(is_conversation_tree_running(cli_dir, "root-1"), Some(false));
+}

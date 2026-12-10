@@ -10,15 +10,19 @@
 //! - `event_mapper`：`session/update` 通知流与 `session/prompt` 结果归一
 //! - `pending_question`：主会话 `ask_question` 待答跟踪；带图片发送前先撤销该问题
 //! - `transient_retry`：主会话瞬时错误识别、可中断退避协调与单轮内自动续跑
+//! - `detached_continuation`：无在途 RPC 续跑与退避自恢复交接的状态跟踪与整树收口
+//! - `session_permission`：ACP 权限请求挂起与决策写回
 //! - `session`：长驻 `agy acp` 会话句柄与 `AgentSessionHandle` 实现
 
 pub mod argv;
 pub mod catalog;
+mod detached_continuation;
 pub mod event_mapper;
 mod pending_question;
 pub mod prompt;
 pub mod session;
 mod session_control;
+mod session_permission;
 mod session_runtime;
 pub mod subagent_discovery;
 mod subagent_watcher;
@@ -97,3 +101,9 @@ mod session_retry_tests;
 
 #[cfg(test)]
 mod session_retry_edge_tests;
+
+#[cfg(test)]
+mod session_detached_continuation_tests;
+
+#[cfg(test)]
+mod session_detached_retry_tests;

@@ -29,6 +29,7 @@ pub(super) fn base_config(
         event_log,
         subagent_poll_interval_ms: Some(25),
         transient_retry_delays_ms: None,
+        detached_quiet_window_ms: None,
     }
 }
 

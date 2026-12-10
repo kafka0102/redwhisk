@@ -9,14 +9,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use serde_json::json;
-
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::antigravity_streaming::argv::{
     build_antigravity_acp_args, ANTIGRAVITY_FALLBACK_BINARY,
 };
+use crate::agent::antigravity_streaming::detached_continuation::DetachedContinuationState;
 use crate::agent::antigravity_streaming::event_mapper::AntigravityStreamMapper;
-use crate::agent::antigravity_streaming::pending_question::cancel_question_before_image_prompt;
 use crate::agent::antigravity_streaming::prompt::{build_prompt_blocks, declares_image_input};
 use crate::agent::antigravity_streaming::session_control::{
     attach_early_commands_collector, backfill_early_commands, initialize_params, open_session,
@@ -24,9 +22,9 @@ use crate::agent::antigravity_streaming::session_control::{
     update_session_model, INITIALIZE_METHOD,
 };
 use crate::agent::antigravity_streaming::session_runtime::{
-    attach_transport_handlers, cancel_active_turn_runtime, canonical_cwd,
-    drain_ended_subagent_events, emit, now_ms, resolve_permission_request,
-    steer_active_turn_runtime, timeline_event, SessionState, SESSION_PROMPT_METHOD,
+    attach_transport_handlers, begin_prompt_turn_runtime, cancel_active_turn_runtime,
+    canonical_cwd, drain_ended_subagent_events, emit, now_ms, resolve_permission_request,
+    steer_active_turn_runtime, timeline_event, SessionState,
 };
 use crate::agent::antigravity_streaming::subagent_watcher::{SubagentTracker, SubagentWatcher};
 use crate::agent::antigravity_streaming::transient_retry::{
@@ -76,6 +74,8 @@ pub struct AntigravitySessionConfig {
     pub subagent_poll_interval_ms: Option<u64>,
     #[cfg(test)]
     pub transient_retry_delays_ms: Option<Vec<u64>>,
+    #[cfg(test)]
+    pub detached_quiet_window_ms: Option<u64>,
 }
 
 /// 长驻 `agy acp` 结构化会话句柄。
@@ -153,6 +153,7 @@ impl AntigravitySessionHandle {
             catalog: opened.catalog,
             mapper,
             transient: TransientTurnState::default(),
+            detached: DetachedContinuationState::default(),
             pending_permissions: HashMap::new(),
             subagents,
         }));
@@ -206,29 +207,8 @@ impl AntigravitySessionHandle {
         let prompt = build_prompt_blocks(&wire_text, &attachments, self.images_supported)?;
         let seq = TURN_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let local_turn_id = format!("antigravity-turn-{}-{seq}", now_ms());
-        let (pending, started, prompt_gen) = {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| AntigravityStreamingError::Protocol("session lock poisoned".into()))?;
-            if state.mapper.is_turn_active() {
-                return Err(AntigravityStreamingError::Protocol(
-                    "prompt turn is already active".into(),
-                ));
-            }
-            let session_id = state.session_id.clone().ok_or_else(|| {
-                AntigravityStreamingError::Protocol("antigravity session missing sessionId".into())
-            })?;
-            cancel_question_before_image_prompt(&state.mapper, &transport, &session_id, &prompt)?;
-            let pending = transport.start_request(
-                SESSION_PROMPT_METHOD,
-                json!({ "sessionId": session_id, "prompt": prompt }),
-            )?;
-            state.transient.begin_turn();
-            let started = state.mapper.begin_turn(local_turn_id.clone());
-            let prompt_gen = state.mapper.active_prompt_gen();
-            (pending, started, prompt_gen)
-        };
+        let (pending, started, prompt_gen) =
+            begin_prompt_turn_runtime(&self.state, &transport, prompt, &local_turn_id)?;
 
         emit(
             &self.config,
@@ -275,6 +255,14 @@ impl AntigravitySessionHandle {
         self.retry.is_sleeping()
     }
 
+    #[cfg(test)]
+    pub(super) fn is_detached_active(&self) -> bool {
+        self.state
+            .lock()
+            .map(|state| state.detached.is_active())
+            .unwrap_or(false)
+    }
+
     pub fn shutdown(&self) {
         self.retry.notify_shutdown();
         self.watcher.stop();
@@ -286,6 +274,7 @@ impl AntigravitySessionHandle {
         self.watcher.stop_and_join();
         let ended_events = if let Ok(mut state) = self.state.lock() {
             state.pending_permissions.clear();
+            state.detached.clear();
             drain_ended_subagent_events(&mut state)
         } else {
             Vec::new()

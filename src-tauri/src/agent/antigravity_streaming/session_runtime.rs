@@ -7,36 +7,35 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
-use crate::agent::acp_permission::{
-    auto_allow_outcome, auto_allows, build_permission_request, decision_resolution,
-    is_permission_request, outcome_for_decision, parse_options, permission_request_id,
-    AcpPermissionOption,
-};
 use crate::agent::antigravity_streaming::catalog::AntigravityCatalog;
+use crate::agent::antigravity_streaming::detached_continuation::{
+    detached_turn_id, observe_parent_notification_lifecycle, DetachedContinuationState,
+};
 use crate::agent::antigravity_streaming::event_mapper::AntigravityStreamMapper;
+use crate::agent::antigravity_streaming::pending_question::cancel_question_before_image_prompt;
 use crate::agent::antigravity_streaming::prompt::build_prompt_blocks;
 use crate::agent::antigravity_streaming::session::AntigravitySessionConfig;
 use crate::agent::antigravity_streaming::session_control::apply_catalog_notification;
+pub(super) use crate::agent::antigravity_streaming::session_permission::{
+    cancel_pending_permissions, handle_server_request, resolve_permission_request,
+    PendingPermission,
+};
 use crate::agent::antigravity_streaming::subagent_watcher::{SubagentTracker, SubagentWatcher};
 use crate::agent::antigravity_streaming::transient_retry::{
     prepare_parent_turn_cancel, spawn_prompt_waiter, RetryCoordinator, TransientTurnState,
 };
 use crate::agent::antigravity_streaming::transport::{
-    AntigravityStreamingError, AntigravityStreamingTransport, CLIENT_INITIATED_CLOSE_REASON,
+    AntigravityStreamingError, AntigravityStreamingTransport, PendingRpcResponse,
+    CLIENT_INITIATED_CLOSE_REASON,
 };
 use crate::agent::session_handle::AgentSessionError;
-use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
+use crate::types::agent_session::AgentMessageAttachment;
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentTimelineItem, SubagentRosterStatus,
 };
 
 pub(super) const SESSION_PROMPT_METHOD: &str = "session/prompt";
 const SESSION_CANCEL_METHOD: &str = "session/cancel";
-
-pub(super) struct PendingPermission {
-    pub(super) sender: mpsc::Sender<Value>,
-    pub(super) options: Vec<AcpPermissionOption>,
-}
 
 pub(super) struct SessionState {
     pub(super) session_id: Option<String>,
@@ -45,6 +44,7 @@ pub(super) struct SessionState {
     pub(super) catalog: AntigravityCatalog,
     pub(super) mapper: AntigravityStreamMapper,
     pub(super) transient: TransientTurnState,
+    pub(super) detached: DetachedContinuationState,
     pub(super) pending_permissions: HashMap<String, PendingPermission>,
     pub(super) subagents: SubagentTracker,
 }
@@ -58,8 +58,16 @@ pub(super) fn attach_transport_handlers(
 ) {
     let notif_state = Arc::clone(state);
     let notif_config = config.clone();
+    let notif_watcher = Arc::clone(watcher);
+    let notif_retry = Arc::clone(retry);
     transport.set_notification_handler(Arc::new(move |method, params| {
-        handle_notification(&notif_state, &notif_config, method, params);
+        handle_notification_with_lifecycle(
+            &notif_state,
+            &notif_config,
+            Some((&notif_watcher, &notif_retry)),
+            method,
+            params,
+        );
     }));
 
     let req_state = Arc::clone(state);
@@ -89,7 +97,14 @@ pub(super) fn attach_transport_handlers(
             };
             guard.pending_permissions.clear();
             let ended_subagents = drain_ended_subagent_events(&mut guard);
-            let turn_failed = guard.mapper.on_process_exit(error);
+            let detached_was_active = guard.detached.take_active();
+            let turn_failed = guard.mapper.on_process_exit(error.clone()).or_else(|| {
+                detached_was_active.then(|| AgentStreamEvent::TurnFailed {
+                    turn_id: detached_turn_id(&guard.mapper),
+                    error,
+                    code: None,
+                })
+            });
             (ended_subagents, turn_failed)
         };
         for event in ended_subagents {
@@ -99,6 +114,35 @@ pub(super) fn attach_transport_handlers(
             emit(&exit_config, event);
         }
     }));
+}
+
+pub(super) fn begin_prompt_turn_runtime(
+    state: &Arc<Mutex<SessionState>>,
+    transport: &AntigravityStreamingTransport,
+    prompt: Vec<Value>,
+    local_turn_id: &str,
+) -> Result<(PendingRpcResponse, AgentStreamEvent, u64), AntigravityStreamingError> {
+    let mut guard = state
+        .lock()
+        .map_err(|_| AntigravityStreamingError::Protocol("session lock poisoned".into()))?;
+    if guard.mapper.is_turn_active() {
+        return Err(AntigravityStreamingError::Protocol(
+            "prompt turn is already active".into(),
+        ));
+    }
+    let session_id = guard.session_id.clone().ok_or_else(|| {
+        AntigravityStreamingError::Protocol("antigravity session missing sessionId".into())
+    })?;
+    cancel_question_before_image_prompt(&guard.mapper, transport, &session_id, &prompt)?;
+    let pending = transport.start_request(
+        SESSION_PROMPT_METHOD,
+        json!({ "sessionId": session_id, "prompt": prompt }),
+    )?;
+    guard.transient.begin_turn();
+    guard.detached.clear();
+    let started = guard.mapper.begin_turn(local_turn_id.to_string());
+    let prompt_gen = guard.mapper.active_prompt_gen();
+    Ok((pending, started, prompt_gen))
 }
 
 pub(super) fn drain_ended_subagent_events(state: &mut SessionState) -> Vec<AgentStreamEvent> {
@@ -195,6 +239,8 @@ pub(super) fn cancel_active_turn_runtime(
 ) -> Result<(), AgentSessionError> {
     let (
         parent_turn_active,
+        detached_active,
+        detached_turn_id,
         backoff_cancel_event,
         session_id,
         active_children,
@@ -205,8 +251,12 @@ pub(super) fn cancel_active_turn_runtime(
             .lock()
             .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
         let parent_turn_active = guard.mapper.is_turn_active();
+        let detached_active = !parent_turn_active && guard.detached.take_active();
+        let detached_turn_id = detached_active
+            .then(|| detached_turn_id(&guard.mapper))
+            .flatten();
         let active_children = guard.subagents.drain_active_for_cancel(Instant::now());
-        if !parent_turn_active && active_children.is_empty() {
+        if !parent_turn_active && !detached_active && active_children.is_empty() {
             return Err(AgentSessionError::NoInterruptibleTurn);
         }
         let session_id = guard.session_id.clone().ok_or_else(|| {
@@ -228,12 +278,18 @@ pub(super) fn cancel_active_turn_runtime(
         let backoff_cancel_event = if parent_turn_active {
             watcher.update_active_count(0);
             prepare_parent_turn_cancel(&mut guard, retry)
+        } else if detached_active {
+            watcher.update_active_count(0);
+            watcher.set_detached_active(false);
+            None
         } else {
             watcher.notify_cancel_without_parent();
             None
         };
         (
             parent_turn_active,
+            detached_active,
+            detached_turn_id,
             backoff_cancel_event,
             session_id,
             active_children,
@@ -262,14 +318,37 @@ pub(super) fn cancel_active_turn_runtime(
             None => Ok(()),
         };
     }
-    if let Some(err) = cancel_err {
-        return Err(err);
-    }
     if parent_turn_active {
+        if let Some(err) = cancel_err {
+            return Err(err);
+        }
         transport
             .notify(SESSION_CANCEL_METHOD, json!({ "sessionId": session_id }))
             .map_err(AgentSessionError::from)
+    } else if detached_active {
+        if let Err(err) =
+            transport.notify(SESSION_CANCEL_METHOD, json!({ "sessionId": session_id }))
+        {
+            if cancel_err.is_none() {
+                cancel_err = Some(AgentSessionError::from(err));
+            }
+        }
+        emit(
+            config,
+            AgentStreamEvent::TurnCanceled {
+                turn_id: detached_turn_id,
+                reason: "user_canceled".to_string(),
+            },
+        );
+        watcher.notify_turn_finished();
+        match cancel_err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
     } else {
+        if let Some(err) = cancel_err {
+            return Err(err);
+        }
         emit(
             config,
             AgentStreamEvent::TurnCanceled {
@@ -281,112 +360,20 @@ pub(super) fn cancel_active_turn_runtime(
     }
 }
 
-pub(super) fn resolve_permission_request(
-    state: &Arc<Mutex<SessionState>>,
-    config: &AntigravitySessionConfig,
-    request_id: &str,
-    decision: AgentPermissionDecision,
-) -> Result<(), AgentSessionError> {
-    let (sender, outcome) = {
-        let mut guard = state
-            .lock()
-            .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
-        let pending = guard
-            .pending_permissions
-            .remove(request_id)
-            .ok_or_else(|| {
-                AgentSessionError::Protocol(format!("no pending permission request: {request_id}"))
-            })?;
-        match outcome_for_decision(decision, &pending.options) {
-            Ok(outcome) => (pending.sender, outcome),
-            Err(error) => {
-                guard
-                    .pending_permissions
-                    .insert(request_id.to_string(), pending);
-                return Err(AgentSessionError::from(AntigravityStreamingError::from(
-                    error,
-                )));
-            }
-        }
-    };
-    sender
-        .send(outcome)
-        .map_err(|_| AgentSessionError::Protocol("permission decision channel closed".into()))?;
-    emit(
-        config,
-        AgentStreamEvent::PermissionResolved {
-            request_id: request_id.to_string(),
-            resolution: decision_resolution(decision).to_string(),
-        },
-    );
-    Ok(())
-}
-
-pub(super) fn cancel_pending_permissions(
-    config: &AntigravitySessionConfig,
-    pending_senders: Vec<(String, mpsc::Sender<Value>)>,
-) {
-    let Ok(cancelled) = outcome_for_decision(AgentPermissionDecision::Cancel, &[]) else {
-        return;
-    };
-    for (request_id, sender) in pending_senders {
-        let _ = sender.send(cancelled.clone());
-        emit(
-            config,
-            AgentStreamEvent::PermissionResolved {
-                request_id,
-                resolution: decision_resolution(AgentPermissionDecision::Cancel).to_string(),
-            },
-        );
-    }
-}
-
-fn handle_server_request(
-    state: &Arc<Mutex<SessionState>>,
-    config: &AntigravitySessionConfig,
-    rpc_id: &Value,
-    method: &str,
-    params: &Value,
-) -> Result<Value, AntigravityStreamingError> {
-    if !is_permission_request(method) {
-        return Err(AntigravityStreamingError::MethodNotFound(format!(
-            "Method not found: {method}"
-        )));
-    }
-    let options = parse_options(params);
-    let (should_auto_allow, turn_id) = {
-        let guard = state
-            .lock()
-            .map_err(|_| AntigravityStreamingError::Protocol("session lock poisoned".into()))?;
-        (
-            auto_allows(config.dangerous, guard.current_mode_id.as_deref()),
-            guard.mapper.current_turn_id(),
-        )
-    };
-    if should_auto_allow {
-        return auto_allow_outcome(&options).map_err(AntigravityStreamingError::from);
-    }
-
-    let request_id = permission_request_id(rpc_id);
-    let request = build_permission_request(request_id.clone(), turn_id, params);
-    let (sender, receiver) = mpsc::channel();
-    {
-        let mut guard = state
-            .lock()
-            .map_err(|_| AntigravityStreamingError::Protocol("session lock poisoned".into()))?;
-        guard
-            .pending_permissions
-            .insert(request_id, PendingPermission { sender, options });
-    }
-    emit(config, AgentStreamEvent::PermissionRequested { request });
-    receiver
-        .recv()
-        .map_err(|_| AntigravityStreamingError::Closed("permission decision channel closed".into()))
-}
-
+#[cfg(test)]
 pub(super) fn handle_notification(
     state: &Arc<Mutex<SessionState>>,
     config: &AntigravitySessionConfig,
+    method: &str,
+    params: &Value,
+) {
+    handle_notification_with_lifecycle(state, config, None, method, params);
+}
+
+fn handle_notification_with_lifecycle(
+    state: &Arc<Mutex<SessionState>>,
+    config: &AntigravitySessionConfig,
+    lifecycle: Option<(&SubagentWatcher, &RetryCoordinator)>,
     method: &str,
     params: &Value,
 ) {
@@ -410,6 +397,11 @@ pub(super) fn handle_notification(
                 method,
                 params,
             ));
+            if let Some((watcher, retry)) = lifecycle {
+                observe_parent_notification_lifecycle(
+                    &mut guard, watcher, retry, is_child, method, params, &events,
+                );
+            }
             events
         }
         Err(_) => return,

@@ -227,6 +227,14 @@ impl AntigravityUsageTracker {
             }
         }
     }
+
+    /// 结算脱离 `session/prompt` RPC 的后台续跑：合并已暂存步级用量与最新整树快照，保留窗口占用。
+    pub fn on_detached_completion(
+        &mut self,
+        tree_snapshot: Option<SessionTokenUsage>,
+    ) -> Option<AgentUsage> {
+        self.on_prompt_result_with_tree_snapshot(&Value::Null, tree_snapshot)
+    }
 }
 
 fn add_opt_u64(acc: Option<u64>, next: Option<u64>) -> Option<u64> {

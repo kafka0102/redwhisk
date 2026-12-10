@@ -35,14 +35,14 @@ pub(super) struct ToolCallState {
 
 /// 一轮 Antigravity ACP prompt 的事件归一状态机。
 pub struct AntigravityStreamMapper {
-    turn_id: Option<String>,
-    turn_open: bool,
+    pub(super) turn_id: Option<String>,
+    pub(super) turn_open: bool,
     active_prompt_gen: u64,
     steer_segment: u64,
     messages: HashMap<String, String>,
     thoughts: HashMap<String, String>,
     tools: HashMap<String, ToolCallState>,
-    usage: AntigravityUsageTracker,
+    pub(super) usage: AntigravityUsageTracker,
     seq: u64,
     parent_session_id: Option<String>,
     child_sessions: HashSet<String>,

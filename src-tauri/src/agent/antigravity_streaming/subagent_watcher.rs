@@ -35,11 +35,12 @@ pub(super) const DEFAULT_SUBAGENT_POLL_INTERVAL_MS: u64 = 200;
 const SUBAGENT_LOAD_TIMEOUT_MS: u64 = 15_000;
 
 #[derive(Default)]
-struct WatcherControl {
-    turn_active: bool,
-    active_subagent_count: usize,
-    flush_pending: bool,
-    stopped: bool,
+pub(super) struct WatcherControl {
+    pub(super) turn_active: bool,
+    pub(super) detached_active: bool,
+    pub(super) active_subagent_count: usize,
+    pub(super) flush_pending: bool,
+    pub(super) stopped: bool,
 }
 
 /// 后台子智能体发现与订阅线程句柄（空闲零轮询）。
@@ -62,6 +63,7 @@ impl SubagentWatcher {
         let control = Arc::new((
             Mutex::new(WatcherControl {
                 turn_active: false,
+                detached_active: false,
                 active_subagent_count: 0,
                 flush_pending: initial_has_running,
                 stopped: false,
@@ -111,6 +113,27 @@ impl SubagentWatcher {
         let (lock, cvar) = &*self.control;
         if let Ok(mut ctrl) = lock.lock() {
             ctrl.turn_active = true;
+            ctrl.detached_active = false;
+            cvar.notify_all();
+        }
+    }
+
+    pub(super) fn set_detached_active(&self, active: bool) {
+        let (lock, cvar) = &*self.control;
+        if let Ok(mut ctrl) = lock.lock() {
+            let became_active = !ctrl.detached_active && active;
+            ctrl.detached_active = active;
+            if became_active {
+                cvar.notify_all();
+            }
+        }
+    }
+
+    pub(super) fn handoff_turn_to_detached(&self) {
+        let (lock, cvar) = &*self.control;
+        if let Ok(mut ctrl) = lock.lock() {
+            ctrl.turn_active = false;
+            ctrl.detached_active = true;
             cvar.notify_all();
         }
     }
@@ -209,7 +232,7 @@ fn run_watcher_loop(
                     ctrl.flush_pending = false;
                     break true;
                 }
-                if ctrl.turn_active || ctrl.active_subagent_count > 0 {
+                if ctrl.turn_active || ctrl.active_subagent_count > 0 || ctrl.detached_active {
                     if !first_wake_scan_done {
                         first_wake_scan_done = true;
                         break true;
@@ -225,7 +248,7 @@ fn run_watcher_loop(
                         ctrl.flush_pending = false;
                         break true;
                     }
-                    if ctrl.turn_active || ctrl.active_subagent_count > 0 {
+                    if ctrl.turn_active || ctrl.active_subagent_count > 0 || ctrl.detached_active {
                         break true;
                     }
                     first_wake_scan_done = false;
@@ -330,6 +353,18 @@ fn scan_once(
             }
         }
     }
+    if is_stopped(control) || transport.is_closed() {
+        return;
+    }
+    crate::agent::antigravity_streaming::detached_continuation::maybe_settle_detached_continuation(
+        control,
+        &cli_dir,
+        root_session_id,
+        &descendants,
+        state,
+        config,
+        tree_usage,
+    );
 }
 
 fn collect_candidate_parents(
