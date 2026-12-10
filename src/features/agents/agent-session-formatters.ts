@@ -1,8 +1,6 @@
 import type { AgentSessionListItem } from "./agent-session-commands";
 import type { I18nMessages } from "../../shared/i18n/messages";
 
-export type SessionIssueGroup = "inProcess" | "review" | "done";
-
 /**
  * Agent 是否「实际正在执行一轮 turn」。
  *
@@ -71,29 +69,6 @@ export function resolveSessionBranchName(
   }
 
   return session.originBranch ?? session.workspaceBranch ?? null;
-}
-
-export function getSessionIssueGroup(
-  session: AgentSessionListItem,
-): SessionIssueGroup | null {
-  switch (session.issueStatus) {
-    case "running":
-      return "inProcess";
-    case "review":
-      return "review";
-    case "completed":
-      return "done";
-    case "backlog":
-      return null;
-    default:
-      break;
-  }
-
-  if (session.issueId != null) {
-    return session.status === "running" ? "inProcess" : "done";
-  }
-
-  return session.status === "running" ? "inProcess" : "done";
 }
 
 export function formatSessionStatusLabel(

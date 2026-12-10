@@ -287,7 +287,7 @@ RedWhisk 是本地桌面开发工具，不是 SaaS 管理后台或营销页面�
 
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
-| Activity | `src/features/agents/agents-activity.tsx` | `useSessionWorkspaceCache` 持有右侧栏与「打开文件」能力（`openFilePathForSession`），构造每个缓存 session 的 `SessionWorkspaceEntry` |
+| Activity | `src/features/agents/single-window/single-window-sessions-pane.tsx` | `useSessionWorkspaceCache` 持有右侧栏与「打开文件」能力（`openFilePathForSession`），并配合 `src/features/agents/single-window/use-single-window-session-actions.tsx` 构造每个缓存 session 的 `SessionWorkspaceEntry` |
 | 实例池 | `session-pane/agents-session-pane.tsx` | 常驻渲染所有已缓存 session 的 `SessionWorkspacePane`，非当前 session 用 `hidden` 切换（不得卸载） |
 | 每 session 外壳 | `session-pane/session-workspace-pane.tsx` | 按 `displayMode` 分流 json / tui；把 `workspacePath` 与打开文件回调交给 `AgentSessionView` |
 | Session 视图 | `session-pane/agent-session-view.tsx` | **唯一**订阅 `useAgentMessageStream` 的地方；组装 `SessionFileLinks` 并渲染消息流 + 权限卡 + composer |

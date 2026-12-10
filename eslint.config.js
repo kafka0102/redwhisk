@@ -68,17 +68,14 @@ export default tseslint.config(
     },
   },
   {
-    // 29 处既有测试文件存量 mock-call-only waitFor 紧邻负向断言棘轮豁免；新增测试文件严格拦截。
+    // 26 处既有测试文件存量 mock-call-only waitFor 紧邻负向断言棘轮豁免；新增测试文件严格拦截。
     files: [
       "src/app/app.test.tsx",
       "src/app/single-window/single-window-issues-view.test.tsx",
       "src/app/single-window/single-window-prs-view.test.tsx",
-      "src/features/agents/agents-activity.test.tsx",
       "src/features/agents/composer/agent-composer.test.tsx",
       "src/features/agents/composer/use-agent-composer.test.tsx",
       "src/features/agents/message-stream/agent-markdown.test.tsx",
-      "src/features/agents/session-create/agents-activity-create-flow.test.tsx",
-      "src/features/agents/session-create/session-create-dialog.test.tsx",
       "src/features/agents/session-pane/agent-session-view.test.tsx",
       "src/features/agents/session-side-panel/session-issue-panel.test.tsx",
       "src/features/agents/session-workspace/session-workspace-tabs.test.tsx",

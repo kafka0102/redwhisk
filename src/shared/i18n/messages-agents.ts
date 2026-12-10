@@ -1,6 +1,4 @@
 export interface AgentsFeatureMessages {
-  agentSessions: string;
-  agentsStatus: string;
   closeCompletionConfirmation: string;
   closeCompletionLoading: string;
   closeIssueDetails: string;
@@ -48,13 +46,11 @@ export interface AgentsFeatureMessages {
   noInProgressSessions: string;
   noProfilesForAgentType: string;
   noReviewSessions: string;
-  noSessions: string;
   openSessionActions: string;
   openSessionSidePanel: string;
   openStatusOptions: string;
   openTerminal: string;
   closeSessionTerminal: (terminalName: string) => string;
-  resizeSessionList: string;
   resizeSessionSidePanel: string;
   review: string;
   running: string;
@@ -132,13 +128,11 @@ export interface AgentsFeatureMessages {
   sessionMonitorMenu: string;
   sessionMonitorUpdatedAt: (updatedAt: string) => string;
   sessionMonitorView: string;
-  sessionAgentType: (agentLabel: string) => string;
   sessionRunning: string;
   sessionClosed: string;
   sessionCrashed: string;
   sessionStopped: string;
   sessionStatus: (statusLabel: string) => string;
-  moreSessions: (count: number) => string;
   issueDetailsTitle: string;
   fileTree: string;
   refreshChanges: string;

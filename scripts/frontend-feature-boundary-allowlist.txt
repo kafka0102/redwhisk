@@ -2,10 +2,6 @@
 # 格式：source path -> import specifier
 src/features/agents/agent-launch-eligibility.test.ts -> ../settings/settings-commands
 src/features/agents/agent-launch-eligibility.ts -> ../settings/settings-commands
-src/features/agents/agents-activity.test.tsx -> ../issues/issue-commands
-src/features/agents/agents-activity.test.tsx -> ../terminals/project-terminal-commands
-src/features/agents/agents-activity.tsx -> ../issues/issue-completion/issue-completion-prompts
-src/features/agents/agents-activity.tsx -> ../issues/issue-open-request
 src/features/agents/session-pane/agent-tui-session-view.test.tsx -> ../../terminals/terminal-types
 src/features/agents/session-pane/agent-tui-session-view.tsx -> ../../terminals/terminal-surface
 src/features/agents/session-side-panel/session-issue-drawer.tsx -> ../../issues/issue-commands

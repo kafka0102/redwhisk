@@ -181,13 +181,15 @@ describe("ProjectTerminalsActivity", () => {
       expect(listProjectTerminalsMock).toHaveBeenCalledTimes(1);
     });
 
-    await user.click(screen.getByRole("button", { name: "+ New terminal" }));
+    const sidebar = screen.getByLabelText("Project terminals");
+    await user.click(
+      within(sidebar).getByRole("button", { name: "New terminal" }),
+    );
 
     await waitFor(() => {
       expect(createProjectTerminalMock).toHaveBeenCalledWith({ projectId: 1 });
     });
 
-    const sidebar = screen.getByLabelText("Project terminals");
     const terminalButton = within(sidebar).getByRole("button", { name: "API" });
     expect(terminalButton).toHaveAttribute("aria-pressed", "true");
     expect(
@@ -208,8 +210,12 @@ describe("ProjectTerminalsActivity", () => {
       expect(listProjectTerminalsMock).toHaveBeenCalledTimes(1);
     });
 
+    const sidebar = screen.getByLabelText("Project terminals");
     expect(
-      screen.getByRole("button", { name: "+ New terminal" }),
+      within(sidebar).getByRole("button", { name: "Project terminals (0)" }),
+    ).toBeInTheDocument();
+    expect(
+      within(sidebar).getByRole("button", { name: "New terminal" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Loading terminals...")).not.toBeInTheDocument();
   });
@@ -775,5 +781,39 @@ describe("ProjectTerminalsActivity", () => {
         [12, true],
       ]);
     });
+  });
+
+  it("renders the workspace dual-collapsible sidebar instead of flat card list when sessionTerminals is omitted", async () => {
+    listProjectTerminalsMock.mockResolvedValue({
+      terminals: [
+        {
+          configId: 101,
+          sessionId: -1,
+          name: "API",
+          workingDir: "/tmp/redwhisk/apps/api",
+          launchCommand: "pnpm dev",
+        },
+      ],
+    });
+
+    const { container } = renderProjectTerminalsActivity();
+
+    await waitFor(() => {
+      expect(listProjectTerminalsMock).toHaveBeenCalledWith({ projectId: 1 });
+    });
+
+    expect(
+      container.querySelector(".project-terminals-sidebar--workspace"),
+    ).not.toBeNull();
+    expect(container.querySelector(".project-terminals-card-list")).toBeNull();
+    expect(
+      screen.queryByRole("heading", { level: 2, name: "Terminals" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Project terminals (1)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Session terminals (0)" }),
+    ).toBeInTheDocument();
   });
 });

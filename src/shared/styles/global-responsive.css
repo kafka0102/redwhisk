@@ -84,10 +84,6 @@
     border-top: 1px solid var(--color-border);
   }
 
-  .project-terminals-sidebar {
-    grid-auto-rows: auto;
-  }
-
   .project-terminals-workspace__surface {
     padding: 12px;
   }

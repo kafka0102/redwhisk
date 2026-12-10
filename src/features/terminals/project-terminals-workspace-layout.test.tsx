@@ -120,7 +120,7 @@ describe("ProjectTerminalsActivity workspace layout", () => {
     expect(terminal).toHaveAttribute("data-active", "true");
   });
 
-  it("keeps legacy layout (h2 heading and no dual collapsible sections) when sessionTerminals is omitted", async () => {
+  it("defaults to workspace dual collapsible sidebar when sessionTerminals is omitted", async () => {
     listProjectTerminalsMock.mockResolvedValue({
       terminals: [
         {
@@ -133,14 +133,23 @@ describe("ProjectTerminalsActivity workspace layout", () => {
       ],
     });
 
-    renderWorkspaceTerminals({ omitSessionTerminals: true });
-
-    const heading = await screen.findByRole("heading", {
-      level: 2,
-      name: "终端",
+    const { container } = renderWorkspaceTerminals({
+      omitSessionTerminals: true,
     });
-    expect(heading).toBeInTheDocument();
-    expect(screen.queryByText(/Session 终端/)).not.toBeInTheDocument();
+
+    expect(
+      await screen.findByRole("button", { name: "项目终端 (1)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Session 终端 (0)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { level: 2, name: "终端" }),
+    ).not.toBeInTheDocument();
+    expect(
+      container.querySelector(".project-terminals-sidebar--workspace"),
+    ).not.toBeNull();
+    expect(container.querySelector(".project-terminals-card-list")).toBeNull();
   });
 
   it("renders dual collapsible sections without legacy h2 or full-page empty state when sessionTerminals is provided (even empty)", async () => {
@@ -890,7 +899,7 @@ describe("ProjectTerminalsActivity workspace layout", () => {
     expect(screen.getByText("暂无终端。")).toBeInTheDocument();
   });
 
-  it("omits legacy full-page empty button when hideSidebar is true and sessionTerminals is omitted, unlike default hideSidebar", async () => {
+  it("renders workspace sidebar and empty pane when hideSidebar is omitted, and omits sidebar when hideSidebar is true", async () => {
     listProjectTerminalsMock.mockResolvedValue({ terminals: [] });
 
     function EmptyModeHarness({ hideSidebar }: { hideSidebar?: boolean }) {
@@ -913,11 +922,18 @@ describe("ProjectTerminalsActivity workspace layout", () => {
 
     const { container, unmount } = render(<EmptyModeHarness />);
     expect(
-      await screen.findByRole("button", { name: "+ 新建终端" }),
+      await screen.findByRole("button", { name: "项目终端 (0)" }),
     ).toBeInTheDocument();
+    expect(
+      container.querySelector(".project-terminals-sidebar--workspace"),
+    ).not.toBeNull();
     expect(
       container.querySelector(".activity-surface--terminals--no-sidebar"),
     ).toBeNull();
+    expect(
+      container.querySelector(".activity-surface--terminals-empty"),
+    ).toBeNull();
+    expect(screen.getByText("暂无终端。")).toBeInTheDocument();
     unmount();
 
     const hiddenRes = render(<EmptyModeHarness hideSidebar={true} />);
@@ -928,10 +944,10 @@ describe("ProjectTerminalsActivity workspace layout", () => {
       ),
     ).not.toBeNull();
     expect(
-      hiddenRes.container.querySelector(".activity-surface--terminals-empty"),
+      hiddenRes.container.querySelector(".project-terminals-sidebar"),
     ).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "+ 新建终端" }),
-    ).not.toBeInTheDocument();
+      hiddenRes.container.querySelector(".activity-surface--terminals-empty"),
+    ).toBeNull();
   });
 });

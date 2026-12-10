@@ -18,7 +18,6 @@ import {
   DEFAULT_ACTIVITY_SIDEBAR_WIDTH,
   SIDEBAR_RESIZE_STEP,
 } from "../../shared/layout/sidebar-width";
-import { ProjectTerminalCard } from "./project-terminal-card";
 import { ProjectTerminalEditDialog } from "./project-terminal-edit-dialog";
 import { ProjectTerminal } from "./project-terminal";
 import {
@@ -57,6 +56,7 @@ interface ProjectTerminalsActivityProps {
 }
 
 const PROJECT_TERMINALS_SIDEBAR_MAX_WIDTH = 420;
+const EMPTY_SESSION_TERMINALS: ReadonlyArray<ProjectSessionTerminalEntry> = [];
 
 export function ProjectTerminalsActivity({
   externalTerminalAction = null,
@@ -67,7 +67,7 @@ export function ProjectTerminalsActivity({
   onSyncActiveSessionTerminalIds,
   projectId,
   projectPath,
-  sessionTerminals,
+  sessionTerminals = EMPTY_SESSION_TERMINALS,
   state,
 }: ProjectTerminalsActivityProps) {
   const { messages, t } = useI18n();
@@ -92,7 +92,6 @@ export function ProjectTerminalsActivity({
     sidebarWidth,
     terminalCards,
   } = state;
-  const isWorkspaceLayout = sessionTerminals !== undefined;
 
   const activeTerminal = useMemo(() => {
     const selectedTerminal =
@@ -101,7 +100,7 @@ export function ProjectTerminalsActivity({
   }, [selectedConfigId, terminalCards]);
 
   const activeSessionTerminal = useMemo(() => {
-    if (!sessionTerminals || selectedSessionTerminalId === null) {
+    if (selectedSessionTerminalId === null) {
       return null;
     }
     return (
@@ -112,9 +111,6 @@ export function ProjectTerminalsActivity({
   }, [selectedSessionTerminalId, sessionTerminals]);
 
   const nextMountedSessionTerminalIds = useMemo(() => {
-    if (!sessionTerminals) {
-      return [];
-    }
     const validIds = new Set(
       sessionTerminals.map((entry) => entry.terminalSessionId),
     );
@@ -138,9 +134,6 @@ export function ProjectTerminalsActivity({
   }
 
   const mountedSessionTerminals = useMemo(() => {
-    if (!sessionTerminals) {
-      return [];
-    }
     const mountedSet = new Set(nextMountedSessionTerminalIds);
     return sessionTerminals.filter((entry) =>
       mountedSet.has(entry.terminalSessionId),
@@ -180,11 +173,7 @@ export function ProjectTerminalsActivity({
   );
 
   useEffect(() => {
-    if (
-      sessionTerminals &&
-      selectedSessionTerminalId !== null &&
-      activeSessionTerminal === null
-    ) {
+    if (selectedSessionTerminalId !== null && activeSessionTerminal === null) {
       onStateChange((currentState) =>
         currentState.selectedSessionTerminalId === null
           ? currentState
@@ -194,12 +183,7 @@ export function ProjectTerminalsActivity({
             },
       );
     }
-  }, [
-    activeSessionTerminal,
-    onStateChange,
-    selectedSessionTerminalId,
-    sessionTerminals,
-  ]);
+  }, [activeSessionTerminal, onStateChange, selectedSessionTerminalId]);
 
   const setSidebarWidth = useCallback(
     (width: SetStateAction<number>) => {
@@ -430,13 +414,6 @@ export function ProjectTerminalsActivity({
     setEditingTerminal(null);
   }
 
-  const showEmptyState =
-    !isWorkspaceLayout &&
-    !hideSidebar &&
-    hasHydrated &&
-    terminalCards.length === 0 &&
-    !hydratingTerminals;
-
   if (!hasHydrated || hydratingTerminals) {
     return (
       <main
@@ -447,23 +424,6 @@ export function ProjectTerminalsActivity({
         <p className="project-terminals-loading" role="status">
           {messages.settings.loadingTerminals}
         </p>
-      </main>
-    );
-  }
-
-  if (showEmptyState) {
-    return (
-      <main className="activity-surface activity-surface--terminals-empty">
-        <Button
-          disabled={creatingTerminal}
-          type="button"
-          variant="outline"
-          onClick={() => {
-            void handleCreateTerminal();
-          }}
-        >
-          <span>+ {messages.settings.newTerminal}</span>
-        </Button>
       </main>
     );
   }
@@ -482,87 +442,27 @@ export function ProjectTerminalsActivity({
       >
         {hideSidebar ? null : (
           <>
-            {isWorkspaceLayout ? (
-              <ProjectTerminalsWorkspaceSidebar
-                activeConfigId={activeTerminal?.configId ?? null}
-                activeSessionTerminalId={
-                  activeSessionTerminal?.terminalSessionId ?? null
-                }
-                closingConfigId={closingConfigId}
-                creatingTerminal={creatingTerminal}
-                projectPath={projectPath}
-                sessionTerminals={sessionTerminals}
-                terminalCards={terminalCards}
-                terminalStatusMessage={terminalStatusMessage}
-                onCreateTerminal={() => {
-                  void handleCreateTerminal();
-                }}
-                onDeleteTerminal={(configId) => {
-                  void handleDeleteTerminal(configId);
-                }}
-                onEditTerminal={setEditingTerminal}
-                onSelectProjectTerminal={selectTerminal}
-                onSelectSessionTerminal={selectSessionTerminal}
-              />
-            ) : (
-              <aside
-                className="project-terminals-sidebar"
-                aria-label={messages.settings.projectTerminals}
-              >
-                <div className="project-terminals-sidebar__header">
-                  <div className="project-terminals-sidebar__header-copy">
-                    <h2>{messages.settings.terminals}</h2>
-                  </div>
-                  <Button
-                    aria-label={messages.settings.newTerminal}
-                    className="project-terminals-sidebar__create"
-                    disabled={creatingTerminal}
-                    size="icon"
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      void handleCreateTerminal();
-                    }}
-                  >
-                    <Plus aria-hidden="true" size={15} strokeWidth={2} />
-                  </Button>
-                </div>
-
-                {terminalStatusMessage ? (
-                  <p
-                    className="issues-status"
-                    role="status"
-                    aria-label={messages.settings.terminalsStatus}
-                  >
-                    {terminalStatusMessage}
-                  </p>
-                ) : null}
-
-                <div className="project-terminals-card-list">
-                  {terminalCards.map((terminalCard) => (
-                    <ProjectTerminalCard
-                      key={terminalCard.configId}
-                      closing={closingConfigId === terminalCard.configId}
-                      isActive={
-                        activeSessionTerminal === null &&
-                        activeTerminal?.configId === terminalCard.configId
-                      }
-                      name={terminalCard.name}
-                      workingDir={terminalCard.workingDir || projectPath || ""}
-                      onDelete={() => {
-                        void handleDeleteTerminal(terminalCard.configId);
-                      }}
-                      onEdit={() => {
-                        setEditingTerminal(terminalCard);
-                      }}
-                      onSelect={() => {
-                        selectTerminal(terminalCard.configId);
-                      }}
-                    />
-                  ))}
-                </div>
-              </aside>
-            )}
+            <ProjectTerminalsWorkspaceSidebar
+              activeConfigId={activeTerminal?.configId ?? null}
+              activeSessionTerminalId={
+                activeSessionTerminal?.terminalSessionId ?? null
+              }
+              closingConfigId={closingConfigId}
+              creatingTerminal={creatingTerminal}
+              projectPath={projectPath}
+              sessionTerminals={sessionTerminals}
+              terminalCards={terminalCards}
+              terminalStatusMessage={terminalStatusMessage}
+              onCreateTerminal={() => {
+                void handleCreateTerminal();
+              }}
+              onDeleteTerminal={(configId) => {
+                void handleDeleteTerminal(configId);
+              }}
+              onEditTerminal={setEditingTerminal}
+              onSelectProjectTerminal={selectTerminal}
+              onSelectSessionTerminal={selectSessionTerminal}
+            />
 
             <div
               aria-label={messages.settings.splitterLabel}
