@@ -1,7 +1,6 @@
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 
-pub const WINDOW_MODE_PREFERENCE_KEY: &str = "window_mode";
 pub const LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY: &str = "last_used_agent_launch";
 
 pub struct AppPreferencesRepository<'connection> {
@@ -36,14 +35,6 @@ impl<'connection> AppPreferencesRepository<'connection> {
         Ok(())
     }
 
-    pub fn get_window_mode_raw(&self) -> rusqlite::Result<Option<String>> {
-        self.get(WINDOW_MODE_PREFERENCE_KEY)
-    }
-
-    pub fn set_window_mode_raw(&self, value: &str) -> rusqlite::Result<()> {
-        self.set(WINDOW_MODE_PREFERENCE_KEY, value)
-    }
-
     pub fn get_last_used_agent_launch_raw(&self) -> rusqlite::Result<Option<String>> {
         self.get(LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY)
     }
@@ -57,9 +48,7 @@ impl<'connection> AppPreferencesRepository<'connection> {
 mod tests {
     use rusqlite::Connection;
 
-    use super::{
-        AppPreferencesRepository, LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY, WINDOW_MODE_PREFERENCE_KEY,
-    };
+    use super::{AppPreferencesRepository, LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY};
     use crate::db::connection::DatabaseConfig;
     use crate::db::migrations::MigrationRunner;
 
@@ -117,34 +106,33 @@ mod tests {
         );
 
         let repo = AppPreferencesRepository::new(&database.connection);
-        assert_eq!(repo.get_window_mode_raw().expect("read"), None);
+        assert_eq!(repo.get_last_used_agent_launch_raw().expect("read"), None);
     }
 
     #[test]
     fn app_preferences_get_set_and_overwrite_work() {
         let (_dir, conn) = open_migrated_connection();
         let repo = AppPreferencesRepository::new(&conn);
+        let preference_key = "custom_preference";
 
-        assert_eq!(repo.get(WINDOW_MODE_PREFERENCE_KEY).expect("empty"), None);
+        assert_eq!(repo.get(preference_key).expect("empty"), None);
 
-        repo.set(WINDOW_MODE_PREFERENCE_KEY, "single")
-            .expect("insert");
+        repo.set(preference_key, "alpha").expect("insert");
         assert_eq!(
-            repo.get(WINDOW_MODE_PREFERENCE_KEY).expect("read single"),
-            Some("single".to_string())
+            repo.get(preference_key).expect("read alpha"),
+            Some("alpha".to_string())
         );
 
-        repo.set(WINDOW_MODE_PREFERENCE_KEY, "multi")
-            .expect("overwrite");
+        repo.set(preference_key, "beta").expect("overwrite");
         assert_eq!(
-            repo.get(WINDOW_MODE_PREFERENCE_KEY).expect("read multi"),
-            Some("multi".to_string())
+            repo.get(preference_key).expect("read beta"),
+            Some("beta".to_string())
         );
 
         let updated_at: String = conn
             .query_row(
                 "SELECT updated_at FROM app_preferences WHERE key = ?1",
-                [WINDOW_MODE_PREFERENCE_KEY],
+                [preference_key],
                 |row| row.get(0),
             )
             .expect("read updated_at");

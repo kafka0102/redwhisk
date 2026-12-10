@@ -3,10 +3,10 @@ use std::path::Path;
 use super::service::ProjectService;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
+#[cfg(test)]
 use crate::app_state::AppState;
 use crate::features::agent_session::AgentSessionService;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
-use crate::types::window_mode::WindowMode;
 
 #[derive(Clone, Copy)]
 pub(super) enum ProjectRemovalAction {
@@ -21,27 +21,6 @@ impl ProjectRemovalAction {
             Self::Delete => "deleted",
         }
     }
-}
-
-pub(super) fn ensure_project_window_not_open<F>(
-    state: &AppState,
-    project_id: i64,
-    has_live_window: F,
-) -> Result<(), CommandError>
-where
-    F: FnOnce() -> bool,
-{
-    if state.running_window_mode() == WindowMode::Multi && has_live_window() {
-        return Err(CommandError::new(
-            CommandErrorCode::ProjectValidationFailed,
-            "Project is open in another window and cannot be removed or deleted.",
-        )
-        .with_reason("projectWindowOpen")
-        .with_detail(
-            ErrorDetail::new("ProjectWindow").with_value("projectId", project_id.to_string()),
-        ));
-    }
-    Ok(())
 }
 
 pub(super) fn reconcile_and_check_running_turn(
@@ -83,17 +62,12 @@ pub(super) fn perform_project_removal(
 }
 
 #[cfg(test)]
-pub(super) fn execute_project_removal_with_guard<F>(
+pub(super) fn execute_project_removal_with_guard(
     data_dir: &Path,
     state: &AppState,
     project_id: i64,
     action: ProjectRemovalAction,
-    has_live_window: F,
-) -> Result<(), CommandError>
-where
-    F: FnOnce() -> bool,
-{
-    ensure_project_window_not_open(state, project_id, has_live_window)?;
+) -> Result<(), CommandError> {
     reconcile_and_check_running_turn(
         data_dir,
         project_id,
@@ -102,6 +76,5 @@ where
     )?;
     state.terminate_project_runtime(project_id);
     perform_project_removal(data_dir, project_id, action)?;
-    state.forget_project_window(project_id);
     Ok(())
 }

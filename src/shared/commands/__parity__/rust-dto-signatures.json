@@ -1291,12 +1291,6 @@
         "projectId": "required"
       }
     },
-    "OpenProjectWindowResponse": {
-      "fields": {
-        "projectId": "required",
-        "windowLabel": "required"
-      }
-    },
     "PrepareAgentCommitCompletionInput": {
       "fields": {
         "issueId": "required",
@@ -1464,7 +1458,6 @@
         "completionAction": "required",
         "confirmCompletionAction": "required",
         "createdAt": "required",
-        "hasOpenWindow": "required",
         "hiddenInAll": "required",
         "id": "required",
         "lastIssueActivityAt": "required",
@@ -1980,11 +1973,6 @@
         "projectId": "required"
       }
     },
-    "SetWindowModeInput": {
-      "fields": {
-        "windowMode": "required"
-      }
-    },
     "SnapshotText": {
       "fields": {}
     },
@@ -2237,12 +2225,6 @@
         "removed": "required",
         "worktreeLocation": "required",
         "worktreeSetupCommand": "required"
-      }
-    },
-    "WindowModeState": {
-      "fields": {
-        "runningWindowMode": "required",
-        "savedWindowMode": "required"
       }
     },
     "WorkspaceChangedFile": {
@@ -2949,13 +2931,6 @@
         "network",
         "invalidResponse",
         "unknown"
-      ]
-    },
-    "WindowMode": {
-      "rename": "snake_case",
-      "variants": [
-        "single",
-        "multi"
       ]
     },
     "WorkspaceChangeKind": {

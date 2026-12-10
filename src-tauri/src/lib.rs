@@ -105,11 +105,6 @@ pub fn run() {
             if let Ok(mut local_data) = state.local_data.lock() {
                 let _ = local_data.initialize(&data_dir);
             }
-            let startup_window_mode =
-                features::settings::window_mode_commands::read_saved_window_mode_for_startup(
-                    &data_dir,
-                );
-            state.set_running_window_mode_on_startup(startup_window_mode);
             state.pty_sessions.set_output_sink(move |event| {
                 latest_output_writer.record_terminal_output(&event);
                 let payload = TerminalOutputEventPayload {
@@ -188,17 +183,16 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // 窗口关闭后：先取出该窗口曾归属的项目（移除映射后即不再显示在任何存活窗口），
-            // 再终止其运行态（PTY 装配的项目终端与 TUI Agent 会话 + 结构化 Agent 会话）。
-            // 同时清除归属映射，避免切换菜单把已不存在的窗口当作「已打开」而无法新建。
+            // 主窗口关闭后终止全部项目运行态（PTY 装配的项目终端与 TUI Agent 会话 + 结构化 Agent 会话）；
+            // 非主窗口（如 session-monitor）销毁不触发运行态清理。
             if let tauri::WindowEvent::Destroyed = event {
                 if let Some(state) = window.try_state::<AppState>() {
                     for (project_id, terminated_sessions) in
                         state.cleanup_runtimes_on_window_destroyed(window.label())
                     {
                         logging::info_kv(
-                            "close_project_window",
-                            "project runtime terminated on window close",
+                            "close_main_window",
+                            "project runtime terminated on main window close",
                             &[
                                 ("projectId", &project_id.to_string()),
                                 ("terminatedSessions", &terminated_sessions.to_string()),
@@ -219,7 +213,6 @@ pub fn run() {
             features::project::commands::remove_project_from_list,
             features::project::commands::delete_project,
             features::project::commands::open_project,
-            features::project::commands::open_project_window,
             features::project::commands::update_project_settings,
             features::project::commands::set_project_global_visibility,
             features::project::commands::set_project_pinned,
@@ -369,9 +362,6 @@ pub fn run() {
             features::settings::tui_hook_commands::install_tui_hook,
             features::settings::tui_hook_commands::uninstall_tui_hook,
             features::settings::tui_hook_commands::enable_codex_hooks_feature,
-            features::settings::window_mode_commands::get_window_mode,
-            features::settings::window_mode_commands::set_window_mode,
-            features::settings::window_mode_commands::restart_app,
             features::app_update::commands::get_update_status,
             features::app_update::commands::dismiss_update_prompt,
             features::code_language::commands::ensure_code_language_host,

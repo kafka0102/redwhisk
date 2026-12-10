@@ -255,7 +255,6 @@ pub struct ProjectListItem {
     pub pinned_at: Option<i64>,
     pub last_issue_activity_at: Option<i64>,
     pub path_status: ProjectPathStatus,
-    pub has_open_window: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -263,13 +262,6 @@ pub struct ProjectListItem {
 pub enum ProjectPathStatus {
     Available,
     Missing,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OpenProjectWindowResponse {
-    pub project_id: i64,
-    pub window_label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

@@ -18,7 +18,6 @@ use crate::types::errors::CommandErrorCode;
 use crate::types::project::{
     CreateProjectInput, CreateProjectIssueSourceInput, ProjectWorktreeLocation,
 };
-use crate::types::window_mode::WindowMode;
 
 fn create_project(data_dir: &Path, repos_dir: &Path, name: &str) -> i64 {
     let repo_dir = repos_dir.join(name);
@@ -97,62 +96,6 @@ fn seed_session(
 }
 
 #[test]
-fn guard_blocks_only_when_multi_window_mode_and_live_window_are_both_true() {
-    let data_dir = TempDir::new().expect("data dir");
-    let repos_dir = TempDir::new().expect("repos dir");
-    let multi_open_id = create_project(data_dir.path(), repos_dir.path(), "multi-open");
-    let multi_closed_id = create_project(data_dir.path(), repos_dir.path(), "multi-closed");
-    let single_main_id = create_project(data_dir.path(), repos_dir.path(), "single-main");
-
-    let multi_state = AppState::new(LocalDataService::new());
-    multi_state.set_running_window_mode_on_startup(WindowMode::Multi);
-    multi_state.record_project_window(multi_open_id, format!("project-{multi_open_id}"));
-    let kept_handle = Arc::new(RecordingStubHandle::new());
-    multi_state.agent_sessions.register(
-        multi_open_id,
-        101,
-        Arc::clone(&kept_handle) as Arc<dyn AgentSessionHandle>,
-    );
-
-    let err = execute_project_removal_with_guard(
-        data_dir.path(),
-        &multi_state,
-        multi_open_id,
-        ProjectRemovalAction::Delete,
-        || true,
-    )
-    .expect_err("multi-window with live window must block");
-    assert_eq!(err.code, CommandErrorCode::ProjectValidationFailed);
-    assert_eq!(err.reason.as_deref(), Some("projectWindowOpen"));
-    assert_eq!(kept_handle.shutdown_count(), 0);
-    assert!(ProjectService::project_summary_in_data_dir(data_dir.path(), multi_open_id).is_ok());
-
-    execute_project_removal_with_guard(
-        data_dir.path(),
-        &multi_state,
-        multi_closed_id,
-        ProjectRemovalAction::Remove,
-        || false,
-    )
-    .expect("multi-window without live window must succeed");
-    assert!(ProjectService::project_summary_in_data_dir(data_dir.path(), multi_closed_id).is_err());
-
-    let single_state = AppState::new(LocalDataService::new());
-    single_state.set_running_window_mode_on_startup(WindowMode::Single);
-    single_state.record_project_window(single_main_id, "main".to_string());
-    execute_project_removal_with_guard(
-        data_dir.path(),
-        &single_state,
-        single_main_id,
-        ProjectRemovalAction::Delete,
-        || true,
-    )
-    .expect("single-window mode must ignore live main window");
-    assert!(single_state.find_project_window(single_main_id).is_none());
-    assert!(ProjectService::project_summary_in_data_dir(data_dir.path(), single_main_id).is_err());
-}
-
-#[test]
 fn guard_allows_delete_after_ghost_reconcile_and_cleans_storage_and_runtime() {
     let data_dir = TempDir::new().expect("data dir");
     let repos_dir = TempDir::new().expect("repos dir");
@@ -170,7 +113,6 @@ fn guard_allows_delete_after_ghost_reconcile_and_cleans_storage_and_runtime() {
     fs::write(runtime_log_dir.join("s.jsonl"), b"log").expect("write log");
 
     let state = AppState::new(LocalDataService::new());
-    state.set_running_window_mode_on_startup(WindowMode::Multi);
     let idle_handle = Arc::new(RecordingStubHandle::new());
     state.agent_sessions.register(
         project_id,
@@ -183,7 +125,6 @@ fn guard_allows_delete_after_ghost_reconcile_and_cleans_storage_and_runtime() {
         &state,
         project_id,
         ProjectRemovalAction::Delete,
-        || false,
     )
     .expect("delete project should reconcile ghost and terminate idle runtime");
 
@@ -196,7 +137,6 @@ fn guard_allows_delete_after_ghost_reconcile_and_cleans_storage_and_runtime() {
         &state,
         project_id,
         ProjectRemovalAction::Delete,
-        || false,
     )
     .expect_err("deleted project must return ProjectNotFound");
     assert_eq!(missing_err.code, CommandErrorCode::ProjectNotFound);

@@ -19,7 +19,6 @@ use crate::types::project::{
     CreateProjectInput, CreateProjectIssueSourceInput, ProjectWorktreeLocation,
     SetProjectGlobalVisibilityInput, SetProjectPinnedInput,
 };
-use crate::types::window_mode::WindowMode;
 
 fn create_test_project(data_dir: &Path, repos_dir: &Path, name: &str) -> i64 {
     let repo_dir = repos_dir.join(name);
@@ -312,7 +311,6 @@ fn project_management_blocks_remove_and_delete_when_running_turn_is_active() {
     seed_agent_session_turn_state(data_dir.path(), 501, project_id, 101, "running", true);
 
     let state = AppState::new(LocalDataService::new());
-    state.set_running_window_mode_on_startup(WindowMode::Single);
     let handle = Arc::new(RecordingStubHandle::new());
     state.agent_sessions.register(
         project_id,
@@ -325,7 +323,6 @@ fn project_management_blocks_remove_and_delete_when_running_turn_is_active() {
         &state,
         project_id,
         ProjectRemovalAction::Remove,
-        || false,
     )
     .expect_err("active running turn must block project removal");
     assert_eq!(remove_err.code, CommandErrorCode::ProjectValidationFailed);
@@ -341,7 +338,6 @@ fn project_management_blocks_remove_and_delete_when_running_turn_is_active() {
         &state,
         project_id,
         ProjectRemovalAction::Delete,
-        || false,
     )
     .expect_err("active running turn must block project deletion");
     assert_eq!(delete_err.code, CommandErrorCode::ProjectValidationFailed);
@@ -366,8 +362,6 @@ fn project_management_reconciles_ghost_running_session_and_terminates_idle_runti
     seed_agent_session_turn_state(data_dir.path(), 602, project_id, 101, "running", false);
 
     let state = AppState::new(LocalDataService::new());
-    state.set_running_window_mode_on_startup(WindowMode::Single);
-    state.record_project_window(project_id, "main".to_string());
     let idle_handle = Arc::new(RecordingStubHandle::new());
     state.agent_sessions.register(
         project_id,
@@ -380,13 +374,11 @@ fn project_management_reconciles_ghost_running_session_and_terminates_idle_runti
         &state,
         project_id,
         ProjectRemovalAction::Remove,
-        || true,
     )
     .expect("ghost running turn reconciled and idle session terminated");
 
     assert_eq!(idle_handle.shutdown_count(), 1);
     assert!(!state.agent_sessions.contains(602));
-    assert!(state.find_project_window(project_id).is_none());
     let removed_err = ProjectService::project_summary_in_data_dir(data_dir.path(), project_id)
         .expect_err("project should be removed");
     assert_eq!(removed_err.code, CommandErrorCode::ProjectNotFound);

@@ -5,7 +5,6 @@ use super::service::AgentSessionService;
 use crate::app_state::AppState;
 use crate::types::agent_session::AgentSessionListResponse;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
-use crate::types::window_mode::WindowMode;
 
 pub const OPEN_AGENT_SESSION_EVENT: &str = "open-agent-session";
 const SESSION_MONITOR_HEIGHT: f64 = 44.0;
@@ -153,30 +152,16 @@ pub fn list_monitored_agent_sessions(
 #[tauri::command]
 pub async fn open_monitored_agent_session(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
     input: OpenMonitoredAgentSessionInput,
 ) -> Result<OpenMonitoredAgentSessionResponse, CommandError> {
     let resolved_label = resolve_monitored_session_target_window(
-        state.running_window_mode(),
         &input.owner_window_label,
         input.project_id,
         |label| app.get_webview_window(label).is_some(),
-    );
-    let target_window = resolved_label
-        .as_deref()
-        .and_then(|label| app.get_webview_window(label))
-        .ok_or_else(|| {
-            let fallback_label = match state.running_window_mode() {
-                WindowMode::Single => "main",
-                WindowMode::Multi => input.owner_window_label.as_str(),
-            };
-            session_monitor_error(
-                fallback_label,
-                "Target project window not found.",
-                "No target window found".to_string(),
-            )
-            .with_reason("targetWindowNotFound")
-        })?;
+    )?;
+    let target_window = app
+        .get_webview_window(&resolved_label)
+        .ok_or_else(target_window_not_found_error)?;
     let emitted_window_label = target_window.label().to_string();
 
     target_window.unminimize().map_err(|error| {
@@ -224,28 +209,28 @@ pub async fn open_monitored_agent_session(
 }
 
 fn resolve_monitored_session_target_window<F>(
-    running_window_mode: WindowMode,
-    owner_window_label: &str,
-    project_id: i64,
+    _owner_window_label: &str,
+    _project_id: i64,
     mut has_window: F,
-) -> Option<String>
+) -> Result<String, CommandError>
 where
     F: FnMut(&str) -> bool,
 {
-    if running_window_mode == WindowMode::Single {
-        return has_window("main").then(|| "main".to_string());
-    }
-    if has_window(owner_window_label) {
-        return Some(owner_window_label.to_string());
-    }
-    let project_label = format!("project-{project_id}");
-    if has_window(&project_label) {
-        return Some(project_label);
-    }
-    if has_window("main") {
-        return Some("main".to_string());
-    }
-    None
+    has_window("main")
+        .then(|| "main".to_string())
+        .ok_or_else(target_window_not_found_error)
+}
+
+fn target_window_not_found_error() -> CommandError {
+    CommandError::new(
+        CommandErrorCode::ProjectPersistenceFailed,
+        "Target project window not found.",
+    )
+    .with_reason("targetWindowNotFound")
+    .with_detail(ErrorDetail::new("Window").with_value("label", "main".to_string()))
+    .with_detail(
+        ErrorDetail::new("Cause").with_value("message", "No target window found".to_string()),
+    )
 }
 
 fn build_session_monitor_url(owner_window_label: &str) -> String {
@@ -280,7 +265,7 @@ mod tests {
         build_session_monitor_url, monitored_agent_session_payload,
         resolve_monitored_session_target_window, session_monitor_window_label,
     };
-    use crate::types::window_mode::WindowMode;
+    use crate::types::errors::CommandErrorCode;
 
     #[test]
     fn monitor_window_label_is_global() {
@@ -307,55 +292,35 @@ mod tests {
     }
 
     #[test]
-    fn resolve_monitored_session_target_window_forces_main_in_single_mode() {
-        let target =
-            resolve_monitored_session_target_window(WindowMode::Single, "project-7", 9, |label| {
-                matches!(label, "project-7" | "project-9" | "main")
-            });
-        assert_eq!(target.as_deref(), Some("main"));
-
-        let missing_main =
-            resolve_monitored_session_target_window(WindowMode::Single, "project-7", 9, |label| {
-                matches!(label, "project-7" | "project-9")
-            });
-        assert_eq!(missing_main, None);
+    fn resolve_monitored_session_target_window_always_targets_main_regardless_of_owner_label() {
+        for owner_label in ["main", "project-7", "session-monitor", ""] {
+            let target = resolve_monitored_session_target_window(owner_label, 9, |label| {
+                matches!(
+                    label,
+                    "project-7" | "project-9" | "session-monitor" | "main"
+                )
+            })
+            .expect("main window exists");
+            assert_eq!(target, "main");
+        }
     }
 
     #[test]
-    fn resolve_monitored_session_target_window_follows_fallback_chain_in_multi_mode() {
-        assert_eq!(
-            resolve_monitored_session_target_window(
-                WindowMode::Multi,
-                "project-7",
-                9,
-                |label| matches!(label, "project-7" | "project-9" | "main"),
-            )
-            .as_deref(),
-            Some("project-7")
-        );
-        assert_eq!(
-            resolve_monitored_session_target_window(
-                WindowMode::Multi,
-                "project-7",
-                9,
-                |label| matches!(label, "project-9" | "main"),
-            )
-            .as_deref(),
-            Some("project-9")
-        );
-        assert_eq!(
-            resolve_monitored_session_target_window(
-                WindowMode::Multi,
-                "project-7",
-                9,
-                |label| label == "main",
-            )
-            .as_deref(),
-            Some("main")
-        );
-        assert_eq!(
-            resolve_monitored_session_target_window(WindowMode::Multi, "project-7", 9, |_| false,),
-            None
-        );
+    fn resolve_monitored_session_target_window_returns_error_when_main_is_missing() {
+        let err = resolve_monitored_session_target_window("project-7", 9, |label| {
+            matches!(label, "project-7" | "project-9")
+        })
+        .expect_err("missing main window must fail even when project windows exist");
+        assert_eq!(err.code, CommandErrorCode::ProjectPersistenceFailed);
+        assert_eq!(err.reason.as_deref(), Some("targetWindowNotFound"));
+    }
+
+    #[test]
+    fn resolve_monitored_session_target_window_ignores_multi_mode_and_targets_main() {
+        let target = resolve_monitored_session_target_window("project-7", 9, |label| {
+            matches!(label, "project-7" | "project-9" | "main")
+        })
+        .expect("fixed main routing succeeds when main exists");
+        assert_eq!(target, "main");
     }
 }

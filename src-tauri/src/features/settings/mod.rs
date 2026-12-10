@@ -2,7 +2,6 @@ pub mod agent_skill_commands;
 mod agent_skill_swr;
 pub mod commands;
 pub mod tui_hook_commands;
-pub mod window_mode_commands;
 
 mod agent_command_check;
 mod agent_profile_capacity;

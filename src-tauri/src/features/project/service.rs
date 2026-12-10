@@ -368,17 +368,6 @@ impl<'connection> ProjectService<'connection> {
         ProjectService::new(repository).open_project_for_window(input)
     }
 
-    /// 轻量打开：仅校验项目可打开并返回记录（供 `open_project_window` 取标题用），
-    /// 不做恢复终端 / worktree 探测 / 更新 last_opened —— 这些由新窗口启动后的 `open_project` 完成。
-    pub fn project_for_window_in_data_dir(
-        data_dir: impl AsRef<Path>,
-        input: OpenProjectInput,
-    ) -> Result<ProjectSummary, CommandError> {
-        let database = open_project_database(data_dir.as_ref())?;
-        let repository = ProjectRepository::new(&database.connection);
-        ProjectService::new(repository).project_available_for_open(input.project_id)
-    }
-
     pub fn update_project_settings_in_data_dir(
         data_dir: impl AsRef<Path>,
         input: UpdateProjectSettingsInput,
@@ -673,7 +662,6 @@ fn project_list_item(project: ProjectSummary) -> ProjectListItem {
         pinned_at: project.pinned_at,
         last_issue_activity_at: project.last_issue_activity_at,
         path_status,
-        has_open_window: false,
     }
 }
 
