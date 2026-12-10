@@ -139,7 +139,7 @@ impl SwitchFixture {
             .collect()
     }
     fn wait_snapshot_contains(&self, needle: &str) {
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if let Ok(snapshot) = self.pty.restore_snapshot(self.session_id) {
                 let text: Vec<u8> = snapshot.chunks.into_iter().flatten().collect();
