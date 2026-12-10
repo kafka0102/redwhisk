@@ -9,6 +9,7 @@
 //! - `tool_detail`：`tool_call` / `tool_call_update` 输入输出合并与工具详情映射
 //! - `event_mapper`：`session/update` 通知流与 `session/prompt` 结果归一
 //! - `pending_question`：主会话 `ask_question` 待答跟踪；带图片发送前先撤销该问题
+//! - `transient_retry`：主会话瞬时错误识别、可中断退避协调与单轮内自动续跑
 //! - `session`：长驻 `agy acp` 会话句柄与 `AgentSessionHandle` 实现
 
 pub mod argv;
@@ -23,6 +24,7 @@ pub mod subagent_discovery;
 mod subagent_watcher;
 pub mod tool_detail;
 mod transcript_usage;
+mod transient_retry;
 pub mod transport;
 pub mod usage;
 
@@ -89,3 +91,9 @@ mod session_steer_tests;
 
 #[cfg(test)]
 mod session_skill_prompt_tests;
+
+#[cfg(test)]
+mod session_retry_tests;
+
+#[cfg(test)]
+mod session_retry_edge_tests;

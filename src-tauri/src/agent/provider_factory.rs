@@ -397,6 +397,8 @@ fn start_antigravity_session(
         event_log: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
         #[cfg(test)]
         subagent_poll_interval_ms: None,
+        #[cfg(test)]
+        transient_retry_delays_ms: None,
     };
     let handle = AntigravitySessionHandle::start(config).map_err(AgentSessionError::from)?;
     let thread_id = handle.thread_id();

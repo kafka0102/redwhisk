@@ -179,6 +179,11 @@ impl AntigravityStreamMapper {
         self.on_prompt_result_for_gen(turn_id, self.active_prompt_gen, result)
     }
 
+    /// 被交接的 `session/prompt` 或重试前的尝试仅累加步级用量，不收尾当前 Turn。
+    pub(super) fn record_retry_attempt_usage(&mut self, result: &Value) {
+        self.usage.record_superseded_prompt_result(result);
+    }
+
     /// `session/prompt` 按请求代际收尾：被交接旧请求只记录用量且保持 `turn_open`；仅最新代际收口。
     pub fn on_prompt_result_for_gen(
         &mut self,

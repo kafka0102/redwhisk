@@ -25,10 +25,13 @@ use crate::agent::antigravity_streaming::session_control::{
 };
 use crate::agent::antigravity_streaming::session_runtime::{
     attach_transport_handlers, cancel_active_turn_runtime, canonical_cwd,
-    drain_ended_subagent_events, emit, now_ms, resolve_permission_request, spawn_prompt_waiter,
+    drain_ended_subagent_events, emit, now_ms, resolve_permission_request,
     steer_active_turn_runtime, timeline_event, SessionState, SESSION_PROMPT_METHOD,
 };
 use crate::agent::antigravity_streaming::subagent_watcher::{SubagentTracker, SubagentWatcher};
+use crate::agent::antigravity_streaming::transient_retry::{
+    spawn_prompt_waiter, RetryCoordinator, TransientTurnState,
+};
 use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
@@ -71,6 +74,8 @@ pub struct AntigravitySessionConfig {
     pub event_log: Arc<Mutex<Vec<AgentStreamEvent>>>,
     #[cfg(test)]
     pub subagent_poll_interval_ms: Option<u64>,
+    #[cfg(test)]
+    pub transient_retry_delays_ms: Option<Vec<u64>>,
 }
 
 /// 长驻 `agy acp` 结构化会话句柄。
@@ -78,6 +83,7 @@ pub struct AntigravitySessionHandle {
     transport: Mutex<Option<AntigravityStreamingTransport>>,
     state: Arc<Mutex<SessionState>>,
     watcher: Arc<SubagentWatcher>,
+    retry: Arc<RetryCoordinator>,
     config: AntigravitySessionConfig,
     images_supported: bool,
 }
@@ -146,10 +152,12 @@ impl AntigravitySessionHandle {
             full_access_override: startup.full_access_override,
             catalog: opened.catalog,
             mapper,
+            transient: TransientTurnState::default(),
             pending_permissions: HashMap::new(),
             subagents,
         }));
 
+        let retry = Arc::new(RetryCoordinator::default());
         let watcher = Arc::new(SubagentWatcher::start(
             session_id.clone(),
             transport.clone(),
@@ -157,7 +165,7 @@ impl AntigravitySessionHandle {
             config.clone(),
             initial_has_running,
         ));
-        attach_transport_handlers(&transport, &state, &config, &watcher);
+        attach_transport_handlers(&transport, &state, &config, &watcher, &retry);
         let early_slash_commands = backfill_early_commands(&early_commands, &state, &session_id);
 
         emit(
@@ -177,6 +185,7 @@ impl AntigravitySessionHandle {
             transport: Mutex::new(Some(transport)),
             state,
             watcher,
+            retry,
             config,
             images_supported,
         })
@@ -215,6 +224,7 @@ impl AntigravitySessionHandle {
                 SESSION_PROMPT_METHOD,
                 json!({ "sessionId": session_id, "prompt": prompt }),
             )?;
+            state.transient.begin_turn();
             let started = state.mapper.begin_turn(local_turn_id.clone());
             let prompt_gen = state.mapper.active_prompt_gen();
             (pending, started, prompt_gen)
@@ -238,6 +248,7 @@ impl AntigravitySessionHandle {
             self.config.clone(),
             transport,
             Arc::clone(&self.watcher),
+            Arc::clone(&self.retry),
             local_turn_id,
             prompt_gen,
         );
@@ -259,7 +270,13 @@ impl AntigravitySessionHandle {
             .unwrap_or(false)
     }
 
+    #[cfg(test)]
+    pub(super) fn is_retry_backoff_active(&self) -> bool {
+        self.retry.is_sleeping()
+    }
+
     pub fn shutdown(&self) {
+        self.retry.notify_shutdown();
         self.watcher.stop();
         if let Ok(mut guard) = self.transport.lock() {
             if let Some(transport) = guard.take() {
@@ -371,6 +388,7 @@ impl AgentSessionHandle for AntigravitySessionHandle {
             &self.config,
             &transport,
             &self.watcher,
+            &self.retry,
             text,
             wire_text,
             attachments,
@@ -380,7 +398,13 @@ impl AgentSessionHandle for AntigravitySessionHandle {
 
     fn cancel_turn(&self) -> Result<(), AgentSessionError> {
         let transport = self.current_transport().map_err(AgentSessionError::from)?;
-        cancel_active_turn_runtime(&self.state, &self.config, &transport, &self.watcher)
+        cancel_active_turn_runtime(
+            &self.state,
+            &self.config,
+            &transport,
+            &self.watcher,
+            &self.retry,
+        )
     }
 
     fn respond_permission(

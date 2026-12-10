@@ -9,15 +9,13 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::json;
 
 use crate::agent::antigravity_streaming::session::AntigravitySessionConfig;
 use crate::agent::antigravity_streaming::session_control::{
     SESSION_LOAD_METHOD, SESSION_RESUME_METHOD,
 };
-use crate::agent::antigravity_streaming::session_runtime::{
-    canonical_cwd, emit, prompt_failure_message, SessionState,
-};
+use crate::agent::antigravity_streaming::session_runtime::{canonical_cwd, emit, SessionState};
 use crate::agent::antigravity_streaming::subagent_discovery::{
     discover_descendants, parse_transcript_subagent_roles, resolve_antigravity_cli_dir,
     DiscoveredSubagent,
@@ -106,53 +104,6 @@ impl SubagentWatcher {
     pub(super) fn note_tree_usage_emitted(&self, snapshot: SessionTokenUsage) {
         if let Ok(mut tracker) = self.tree_usage.lock() {
             tracker.note_emitted(snapshot);
-        }
-    }
-
-    pub(super) fn complete_prompt_wait(
-        &self,
-        result: Result<Value, AntigravityStreamingError>,
-        state: &Arc<Mutex<SessionState>>,
-        config: &AntigravitySessionConfig,
-        transport: &AntigravityStreamingTransport,
-        local_turn_id: &str,
-        prompt_gen: u64,
-    ) {
-        let tree_snapshot = result
-            .is_ok()
-            .then(|| self.poll_tree_usage_snapshot())
-            .flatten();
-        let events = state
-            .lock()
-            .map(|mut guard| match result {
-                Ok(value) => guard.mapper.on_prompt_result_for_gen_with_tree_usage(
-                    local_turn_id,
-                    prompt_gen,
-                    &value,
-                    tree_snapshot,
-                ),
-                Err(error) => {
-                    let message = prompt_failure_message(&error, transport);
-                    guard
-                        .mapper
-                        .on_prompt_error_for_gen(local_turn_id, prompt_gen, message)
-                }
-            })
-            .unwrap_or_default();
-        let finished = !events.is_empty();
-        let completed = events
-            .iter()
-            .any(|event| matches!(event, AgentStreamEvent::TurnCompleted { .. }));
-        for event in events {
-            emit(config, event);
-        }
-        if completed {
-            if let Some(snapshot) = tree_snapshot {
-                self.note_tree_usage_emitted(snapshot);
-            }
-        }
-        if finished {
-            self.notify_turn_finished();
         }
     }
 

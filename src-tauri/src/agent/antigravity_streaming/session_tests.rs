@@ -306,6 +306,7 @@ fn backfill_early_commands_preserves_live_update_and_backfills_when_absent() {
     use super::session_control::backfill_early_commands;
     use super::session_runtime::{handle_notification, SessionState};
     use super::subagent_watcher::SubagentTracker;
+    use super::transient_retry::TransientTurnState;
     use crate::agent::acp_commands::EarlyAcpCommandsCollector;
 
     let temp = tempfile::tempdir().expect("temp");
@@ -318,6 +319,7 @@ fn backfill_early_commands_preserves_live_update_and_backfills_when_absent() {
             full_access_override: false,
             catalog: AntigravityCatalog::default(),
             mapper,
+            transient: TransientTurnState::default(),
             pending_permissions: HashMap::new(),
             subagents: SubagentTracker::default(),
         }))

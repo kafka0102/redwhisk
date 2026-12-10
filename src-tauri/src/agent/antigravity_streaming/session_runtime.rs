@@ -18,9 +18,11 @@ use crate::agent::antigravity_streaming::prompt::build_prompt_blocks;
 use crate::agent::antigravity_streaming::session::AntigravitySessionConfig;
 use crate::agent::antigravity_streaming::session_control::apply_catalog_notification;
 use crate::agent::antigravity_streaming::subagent_watcher::{SubagentTracker, SubagentWatcher};
+use crate::agent::antigravity_streaming::transient_retry::{
+    prepare_parent_turn_cancel, spawn_prompt_waiter, RetryCoordinator, TransientTurnState,
+};
 use crate::agent::antigravity_streaming::transport::{
-    AntigravityStreamingError, AntigravityStreamingTransport, PendingRpcResponse,
-    CLIENT_INITIATED_CLOSE_REASON,
+    AntigravityStreamingError, AntigravityStreamingTransport, CLIENT_INITIATED_CLOSE_REASON,
 };
 use crate::agent::session_handle::AgentSessionError;
 use crate::types::agent_session::{AgentMessageAttachment, AgentPermissionDecision};
@@ -42,6 +44,7 @@ pub(super) struct SessionState {
     pub(super) full_access_override: bool,
     pub(super) catalog: AntigravityCatalog,
     pub(super) mapper: AntigravityStreamMapper,
+    pub(super) transient: TransientTurnState,
     pub(super) pending_permissions: HashMap<String, PendingPermission>,
     pub(super) subagents: SubagentTracker,
 }
@@ -51,6 +54,7 @@ pub(super) fn attach_transport_handlers(
     state: &Arc<Mutex<SessionState>>,
     config: &AntigravitySessionConfig,
     watcher: &Arc<SubagentWatcher>,
+    retry: &Arc<RetryCoordinator>,
 ) {
     let notif_state = Arc::clone(state);
     let notif_config = config.clone();
@@ -68,10 +72,12 @@ pub(super) fn attach_transport_handlers(
     let exit_config = config.clone();
     let exit_transport = transport.clone();
     let exit_watcher = Arc::clone(watcher);
+    let exit_retry = Arc::clone(retry);
     transport.set_exit_handler(Arc::new(move |reason| {
         if reason == CLIENT_INITIATED_CLOSE_REASON {
             return;
         }
+        exit_retry.notify_shutdown();
         exit_watcher.stop();
         let error = append_stderr_tail(
             format!("antigravity process exited: {reason}"),
@@ -108,32 +114,12 @@ pub(super) fn drain_ended_subagent_events(state: &mut SessionState) -> Vec<Agent
         .collect()
 }
 
-pub(super) fn spawn_prompt_waiter(
-    pending: PendingRpcResponse,
-    state: Arc<Mutex<SessionState>>,
-    config: AntigravitySessionConfig,
-    transport: AntigravityStreamingTransport,
-    watcher: Arc<SubagentWatcher>,
-    local_turn_id: String,
-    prompt_gen: u64,
-) {
-    std::thread::spawn(move || {
-        watcher.complete_prompt_wait(
-            pending.wait(),
-            &state,
-            &config,
-            &transport,
-            &local_turn_id,
-            prompt_gen,
-        );
-    });
-}
-
 pub(super) fn steer_active_turn_runtime(
     state: &Arc<Mutex<SessionState>>,
     config: &AntigravitySessionConfig,
     transport: &AntigravityStreamingTransport,
     watcher: &Arc<SubagentWatcher>,
+    retry: &Arc<RetryCoordinator>,
     display_text: String,
     wire_text: String,
     attachments: Vec<AgentMessageAttachment>,
@@ -171,6 +157,8 @@ pub(super) fn steer_active_turn_runtime(
                 json!({ "sessionId": session_id, "prompt": prompt }),
             )
             .map_err(|error| AgentSessionError::SteerRejected(error.to_string()))?;
+        guard.transient.on_steer();
+        retry.notify_superseded();
         let next_gen = guard.mapper.begin_steer();
         (local_turn_id, next_gen, pending)
     };
@@ -191,6 +179,7 @@ pub(super) fn steer_active_turn_runtime(
         config.clone(),
         transport.clone(),
         Arc::clone(watcher),
+        Arc::clone(retry),
         local_turn_id,
         next_gen,
     );
@@ -202,8 +191,16 @@ pub(super) fn cancel_active_turn_runtime(
     config: &AntigravitySessionConfig,
     transport: &AntigravityStreamingTransport,
     watcher: &SubagentWatcher,
+    retry: &RetryCoordinator,
 ) -> Result<(), AgentSessionError> {
-    let (parent_turn_active, session_id, active_children, roster_events, pending_senders) = {
+    let (
+        parent_turn_active,
+        backoff_cancel_event,
+        session_id,
+        active_children,
+        roster_events,
+        pending_senders,
+    ) = {
         let mut guard = state
             .lock()
             .map_err(|_| AgentSessionError::Protocol("session lock poisoned".into()))?;
@@ -228,13 +225,16 @@ pub(super) fn cancel_active_turn_runtime(
             .drain()
             .map(|(id, pending)| (id, pending.sender))
             .collect();
-        if parent_turn_active {
+        let backoff_cancel_event = if parent_turn_active {
             watcher.update_active_count(0);
+            prepare_parent_turn_cancel(&mut guard, retry)
         } else {
             watcher.notify_cancel_without_parent();
-        }
+            None
+        };
         (
             parent_turn_active,
+            backoff_cancel_event,
             session_id,
             active_children,
             roster_events,
@@ -253,6 +253,14 @@ pub(super) fn cancel_active_turn_runtime(
     }
     for event in roster_events {
         emit(config, event);
+    }
+    if let Some(event) = backoff_cancel_event {
+        emit(config, event);
+        watcher.notify_turn_finished();
+        return match cancel_err {
+            Some(err) => Err(err),
+            None => Ok(()),
+        };
     }
     if let Some(err) = cancel_err {
         return Err(err);
@@ -384,6 +392,13 @@ pub(super) fn handle_notification(
 ) {
     let events = match state.lock() {
         Ok(mut guard) => {
+            let is_child = params
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| guard.mapper.is_child_session(id));
+            guard
+                .transient
+                .observe_notification(is_child, method, params);
             let mut events = guard.mapper.on_notification(method, params);
             let full_access = guard.full_access_override;
             let state_ref = &mut *guard;
