@@ -26,7 +26,6 @@ import {
 } from "../../features/terminals/project-terminal-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
-import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import type { ProjectSummary } from "../app";
 import { SingleWindowQuickJumpDialog } from "./single-window-quick-jump-dialog";
 import {
@@ -198,14 +197,7 @@ function renderQuickJumpDialog({
 function renderWorkbench() {
   return render(
     <I18nProvider initialLocale="zh">
-      <WindowModeProvider
-        initialState={{
-          runningWindowMode: "single",
-          savedWindowMode: "single",
-        }}
-      >
-        <SingleWindowWorkbenchApp />
-      </WindowModeProvider>
+      <SingleWindowWorkbenchApp />
     </I18nProvider>,
   );
 }

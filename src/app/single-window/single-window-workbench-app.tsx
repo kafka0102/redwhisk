@@ -21,7 +21,6 @@ import { CreateProjectDialog } from "../../features/project/create-project-dialo
 import { useI18n } from "../../shared/i18n/i18n";
 import { PAGE_CENTER_TOASTER_ID } from "../../shared/toast";
 import { useWindowFullscreen } from "../../shared/window/use-window-fullscreen";
-import { useWindowMode } from "../../shared/window-mode/use-window-mode";
 import { SingleWindowActivityBar } from "./single-window-activity-bar";
 import { SingleWindowHeader } from "./single-window-header";
 import { SingleWindowIssuesView } from "./single-window-issues-view";
@@ -45,7 +44,6 @@ const UnifiedSettingsActivity = lazy(async () => {
 
 export function SingleWindowWorkbenchApp(): ReactElement {
   const { messages, t } = useI18n();
-  const { hasPendingRestart } = useWindowMode();
   const workbench = useSingleWindowWorkbench();
   useAgentSessionNotifications({
     projects: workbench.projects,
@@ -131,7 +129,6 @@ export function SingleWindowWorkbenchApp(): ReactElement {
 
       <SingleWindowActivityBar
         activeView={workbench.activeView}
-        hasPendingRestart={hasPendingRestart}
         onSelectPrimaryView={workbench.handleSelectPrimaryView}
       />
 
@@ -305,7 +302,6 @@ export function SingleWindowWorkbenchApp(): ReactElement {
                   onSectionChange={workbench.setActiveSettingsSection}
                   projects={workbench.projects}
                   activeProject={workbench.effectiveWorkspaceProject}
-                  runningWindowMode="single"
                   onProjectUpdated={workbench.handleProjectUpdated}
                   onProjectRemoved={workbench.handleProjectRemoved}
                 />

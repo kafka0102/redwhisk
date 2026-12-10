@@ -1,5 +1,4 @@
 import type { ProjectSummary } from "../../app/app";
-import type { WindowMode } from "../../shared/commands/app-commands";
 
 export type UnifiedSettingsSection =
   | "general"
@@ -21,5 +20,4 @@ export interface UnifiedSettingsActivityProps {
   projects?: ProjectSummary[];
   onProjectUpdated?: (project: ProjectSummary) => void;
   onProjectRemoved?: (projectId: number) => void;
-  runningWindowMode?: WindowMode;
 }

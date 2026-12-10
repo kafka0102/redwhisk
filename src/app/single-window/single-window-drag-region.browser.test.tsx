@@ -16,7 +16,6 @@ import { IssueBoardHeader } from "../../features/issues/issue-board-header";
 import { EMPTY_FORM } from "../../features/issues/issue-activity-types";
 import { UnifiedSettingsActivity } from "../../features/settings/unified-settings-activity";
 import { I18nProvider } from "../../shared/i18n/i18n";
-import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import { loadAppStylesheets } from "../../test/browser-stylesheets";
 import {
@@ -163,16 +162,7 @@ function stylesheet(): string {
 
 function renderMarkup(node: ReactElement): string {
   return renderToStaticMarkup(
-    <I18nProvider initialLocale="zh">
-      <WindowModeProvider
-        initialState={{
-          runningWindowMode: "single",
-          savedWindowMode: "single",
-        }}
-      >
-        {node}
-      </WindowModeProvider>
-    </I18nProvider>,
+    <I18nProvider initialLocale="zh">{node}</I18nProvider>,
   );
 }
 
@@ -189,7 +179,6 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
   const activityBarMarkup = renderMarkup(
     <SingleWindowActivityBar
       activeView="sessions"
-      hasPendingRestart={false}
       onSelectPrimaryView={noop}
     />,
   );
@@ -494,7 +483,6 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
       activeSection="agents"
       activeProject={PROJECTS[0]}
       projects={PROJECTS}
-      runningWindowMode="single"
     />,
   );
 
@@ -503,7 +491,6 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
       activeSection="about"
       activeProject={PROJECTS[0]}
       projects={PROJECTS}
-      runningWindowMode="single"
     />,
   );
 

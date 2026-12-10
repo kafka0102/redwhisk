@@ -12,7 +12,6 @@ import type { ProjectSummary } from "../../app/app";
 import { invokeCommand } from "../../shared/commands/command-client";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { toast } from "../../shared/toast";
-import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import {
   openShadcnSelect,
   selectShadcnOption,
@@ -260,8 +259,6 @@ function setupDefaultInvokeCommandMock(overrides?: {
     const input = (payload.input ?? {}) as Record<string, unknown>;
 
     switch (command) {
-      case "get_window_mode":
-        return { runningWindowMode: "multi", savedWindowMode: "multi" };
       case "set_app_theme":
         return undefined;
       case "get_update_status":
@@ -442,19 +439,12 @@ function renderUnifiedInEnglish(options?: {
 }) {
   const project = options?.project ?? DEFAULT_PROJECT;
   return render(
-    <WindowModeProvider
-      initialState={{
-        runningWindowMode: "multi",
-        savedWindowMode: "multi",
-      }}
-    >
-      <UnifiedSettingsActivity
-        activeSection={options?.activeSection}
-        activeProject={project}
-        projects={[project]}
-        onProjectUpdated={onProjectUpdated}
-      />
-    </WindowModeProvider>,
+    <UnifiedSettingsActivity
+      activeSection={options?.activeSection}
+      activeProject={project}
+      projects={[project]}
+      onProjectUpdated={onProjectUpdated}
+    />,
   );
 }
 
@@ -467,18 +457,11 @@ function renderUnifiedInChinese(options?: {
       fixedLocale={options?.fixedLocale}
       initialLocale={options?.initialLocale}
     >
-      <WindowModeProvider
-        initialState={{
-          runningWindowMode: "multi",
-          savedWindowMode: "multi",
-        }}
-      >
-        <UnifiedSettingsActivity
-          activeProject={DEFAULT_PROJECT}
-          projects={[DEFAULT_PROJECT]}
-          onProjectUpdated={onProjectUpdated}
-        />
-      </WindowModeProvider>
+      <UnifiedSettingsActivity
+        activeProject={DEFAULT_PROJECT}
+        projects={[DEFAULT_PROJECT]}
+        onProjectUpdated={onProjectUpdated}
+      />
     </I18nProvider>,
   );
 }
@@ -1476,19 +1459,12 @@ describe("UnifiedSettingsActivity project panels regression", () => {
     ).toBeInTheDocument();
 
     rerender(
-      <WindowModeProvider
-        initialState={{
-          runningWindowMode: "multi",
-          savedWindowMode: "multi",
-        }}
-      >
-        <UnifiedSettingsActivity
-          activeSection="agents"
-          activeProject={project2}
-          projects={[DEFAULT_PROJECT, project2]}
-          onProjectUpdated={onProjectUpdated}
-        />
-      </WindowModeProvider>,
+      <UnifiedSettingsActivity
+        activeSection="agents"
+        activeProject={project2}
+        projects={[project2]}
+        onProjectUpdated={onProjectUpdated}
+      />,
     );
 
     expect(

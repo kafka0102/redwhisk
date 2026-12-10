@@ -402,7 +402,6 @@ ${stylesheet()}
         <div id="activity-divider" class="activity-bar__divider" aria-hidden="true"></div>
         <button id="settings-btn" type="button" class="activity-bar__button activity-bar__button--settings" aria-pressed="false">
           <span>B</span>
-          <span class="activity-bar__pending-dot"></span>
         </button>
       </div>
     </nav>

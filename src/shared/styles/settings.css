@@ -77,28 +77,6 @@
   flex-shrink: 0;
 }
 
-.settings-restart-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-card);
-  background: var(--color-surface-muted);
-  color: var(--color-text);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.settings-restart-banner__actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
 .settings-scope-filter {
   display: inline-flex;
   align-items: center;

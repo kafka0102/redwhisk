@@ -134,7 +134,6 @@ function renderActivityBar(
 ) {
   const props: SingleWindowActivityBarProps = {
     activeView: "issues",
-    hasPendingRestart: false,
     onSelectPrimaryView: vi.fn(),
     ...overrides,
   };
@@ -209,7 +208,7 @@ function renderProjectScopePopover(
 }
 
 describe("SingleWindowSidebar", () => {
-  it("SingleWindowSidebar 默认渲染三态 Tab 计数（不含项目下拉与底部导航），SingleWindowActivityBar 渲染 6 个主导航按钮与待重启圆点", () => {
+  it("SingleWindowSidebar 默认渲染三态 Tab 计数（不含项目下拉与底部导航），SingleWindowActivityBar 渲染 6 个主导航按钮且无待重启圆点", () => {
     renderSidebar();
 
     expect(screen.queryByRole("button", { name: /^所有项目$/ })).toBeNull();
@@ -240,7 +239,7 @@ describe("SingleWindowSidebar", () => {
       completedTab.querySelector(".sw-status-tab-icon--completed"),
     ).toBeInTheDocument();
 
-    const { container } = renderActivityBar({ hasPendingRestart: true });
+    const { container } = renderActivityBar();
     const nav = screen.getByRole("navigation", { name: "主导航" });
     const activitiesGroup = container.querySelector(
       ".activity-bar__activities",
@@ -261,18 +260,18 @@ describe("SingleWindowSidebar", () => {
     ).not.toBeNull();
 
     const settingsBtn = within(nav).getByRole("button", { name: "设置" });
-    expect(settingsBtn).toHaveAttribute("title", "窗口模式变更待重启生效");
+    expect(settingsBtn).toHaveAttribute("title", "设置");
     expect(settingsBtn.querySelector("svg.lucide-bolt")).toBeInTheDocument();
     expect(
       settingsBtn.querySelector('[data-testid="settings-pending-restart-dot"]'),
-    ).toBeInTheDocument();
+    ).toBeNull();
+    expect(settingsBtn.querySelector(".activity-bar__pending-dot")).toBeNull();
   });
 
-  it("SingleWindowActivityBar 在 hasPendingRestart 为 false 时隐藏待重启圆点并切换设置按下态与点击回调", async () => {
+  it("SingleWindowActivityBar 固定展示设置提示并切换设置按下态与点击回调", async () => {
     const user = userEvent.setup();
     const { props } = renderActivityBar({
       activeView: "settings",
-      hasPendingRestart: false,
     });
 
     const settingsBtn = screen.getByRole("button", { name: "设置" });

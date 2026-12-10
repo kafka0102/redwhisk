@@ -18,7 +18,6 @@ import { getProjectIssueSourceSettings } from "../../features/settings/issue-sou
 import { ensureProjectTerminals } from "../../features/terminals/project-terminal-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import type { Locale } from "../../shared/i18n/messages";
-import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import {
   expectAlertDialog,
   expectNoAlertDialog,
@@ -119,14 +118,7 @@ const ensureProjectTerminalsMock = vi.mocked(ensureProjectTerminals);
 function renderWorkbench(initialLocale: Locale = "zh") {
   return render(
     <I18nProvider initialLocale={initialLocale}>
-      <WindowModeProvider
-        initialState={{
-          runningWindowMode: "single",
-          savedWindowMode: "single",
-        }}
-      >
-        <SingleWindowWorkbenchApp />
-      </WindowModeProvider>
+      <SingleWindowWorkbenchApp />
     </I18nProvider>,
   );
 }

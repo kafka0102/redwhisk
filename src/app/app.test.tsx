@@ -26,7 +26,6 @@ import {
   listProjectLabels,
   listSavedAgentSkills,
 } from "../features/settings/settings-commands";
-import { getWindowMode } from "../shared/commands/app-commands";
 import { makeAgentSession } from "../test/agent-session-fixture";
 import { makeEmptyChangeRequestListResponse } from "./single-window/single-window-test-fixtures";
 
@@ -153,9 +152,7 @@ vi.mock("../shared/commands/app-commands", async (importOriginal) => {
     await importOriginal<typeof import("../shared/commands/app-commands")>();
   return {
     ...actual,
-    getWindowMode: vi.fn(),
-    setWindowMode: vi.fn(),
-    restartApp: vi.fn(),
+    setAppTheme: vi.fn().mockResolvedValue(undefined),
   };
 });
 
@@ -174,7 +171,6 @@ const getUserProfileMock = vi.mocked(getUserProfile);
 const listAgentProfilesMock = vi.mocked(listAgentProfiles);
 const listProjectLabelsMock = vi.mocked(listProjectLabels);
 const listSavedAgentSkillsMock = vi.mocked(listSavedAgentSkills);
-const getWindowModeMock = vi.mocked(getWindowMode);
 
 const SAMPLE_PROJECTS: ProjectListResponse = {
   projects: [
@@ -255,10 +251,6 @@ describe("App entry", () => {
     listAgentProfilesMock.mockResolvedValue({ profiles: [] });
     listProjectLabelsMock.mockResolvedValue({ labels: [] });
     listSavedAgentSkillsMock.mockResolvedValue({ skills: [] });
-    getWindowModeMock.mockResolvedValue({
-      runningWindowMode: "single",
-      savedWindowMode: "single",
-    });
   });
 
   it("默认 App 入口始终渲染 SingleWindowWorkbenchApp 而非 ProjectHome/AppShell", async () => {

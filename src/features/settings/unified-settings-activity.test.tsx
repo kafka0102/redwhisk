@@ -10,9 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ProjectSummary } from "../../app/app";
 import { invokeCommand } from "../../shared/commands/command-client";
-import type { WindowMode } from "../../shared/commands/app-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
-import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import { selectShadcnOption } from "../../test/select-helpers";
 import type {
   AgentProfileRecord,
@@ -57,6 +55,16 @@ const BETA_PROJECT: ProjectSummary = {
   path: "/tmp/beta",
   worktreeLocation: "repo_internal",
   worktreeSetupCommand: "cargo check",
+  recentOpenedAt: "Today",
+  status: "available",
+};
+
+const GAMMA_PROJECT: ProjectSummary = {
+  id: 3,
+  name: "Gamma Repo",
+  path: "/tmp/gamma",
+  worktreeLocation: "repo_sibling",
+  worktreeSetupCommand: "pnpm test",
   recentOpenedAt: "Today",
   status: "available",
 };
@@ -110,7 +118,6 @@ function makeSkill(
 }
 
 interface MockBackendState {
-  windowMode: { runningWindowMode: WindowMode; savedWindowMode: WindowMode };
   globalProfiles: AgentProfileRecord[];
   projectProfilesByProjectId: Record<number, AgentProfileRecord[]>;
   globalLabels: ProjectLabelRecord[];
@@ -122,7 +129,6 @@ interface MockBackendState {
 
 function createDefaultBackendState(): MockBackendState {
   return {
-    windowMode: { runningWindowMode: "multi", savedWindowMode: "multi" },
     globalProfiles: [
       makeProfile({
         id: 101,
@@ -217,18 +223,6 @@ function setupInvokeCommandMock(state: MockBackendState) {
     const input = (payload.input ?? {}) as Record<string, unknown>;
 
     switch (command) {
-      case "get_window_mode":
-        return state.windowMode;
-      case "set_window_mode": {
-        const nextMode = input.windowMode as WindowMode;
-        state.windowMode = {
-          runningWindowMode: state.windowMode.runningWindowMode,
-          savedWindowMode: nextMode,
-        };
-        return state.windowMode;
-      }
-      case "restart_app":
-        return undefined;
       case "set_app_theme":
         return undefined;
       case "get_user_profile":
@@ -421,35 +415,20 @@ function renderUnifiedSettings(options?: {
   activeProject?: ProjectSummary | null;
   projects?: ProjectSummary[];
   onProjectUpdated?: (project: ProjectSummary) => void;
-  runningWindowModeProp?: WindowMode;
-  contextWindowMode?: {
-    runningWindowMode: WindowMode;
-    savedWindowMode: WindowMode;
-  };
 }) {
   return render(
     <I18nProvider fixedLocale="zh">
-      <WindowModeProvider
-        initialState={
-          options?.contextWindowMode ?? {
-            runningWindowMode: "multi",
-            savedWindowMode: "multi",
-          }
+      <UnifiedSettingsActivity
+        activeSection={options?.activeSection}
+        onSectionChange={options?.onSectionChange}
+        activeProject={
+          options && "activeProject" in options
+            ? options.activeProject
+            : ALPHA_PROJECT
         }
-      >
-        <UnifiedSettingsActivity
-          activeSection={options?.activeSection}
-          onSectionChange={options?.onSectionChange}
-          activeProject={
-            options && "activeProject" in options
-              ? options.activeProject
-              : ALPHA_PROJECT
-          }
-          projects={options?.projects ?? [ALPHA_PROJECT, BETA_PROJECT]}
-          onProjectUpdated={options?.onProjectUpdated}
-          runningWindowMode={options?.runningWindowModeProp}
-        />
-      </WindowModeProvider>
+        projects={options?.projects ?? [ALPHA_PROJECT, BETA_PROJECT]}
+        onProjectUpdated={options?.onProjectUpdated}
+      />
     </I18nProvider>,
   );
 }
@@ -491,7 +470,9 @@ describe("UnifiedSettingsActivity", () => {
     expect(
       screen.getByRole("heading", { name: "项目管理" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Alpha Repo")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("table")).getByText("Alpha Repo"),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "智能体" }));
     expect(screen.getByRole("heading", { name: "智能体" })).toBeInTheDocument();
@@ -540,68 +521,88 @@ describe("UnifiedSettingsActivity", () => {
     ).toBeInTheDocument();
   });
 
-  it("省略 runningWindowMode prop 时回落 Context 值（single 渲染项目选择器，multi 不渲染）", () => {
-    const { unmount } = renderUnifiedSettings({
-      contextWindowMode: {
-        runningWindowMode: "single",
-        savedWindowMode: "single",
-      },
+  it("有项目时默认展示项目选择器并按 singleModeProjectId → activeProject → availableProjects[0] 回退选中", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderUnifiedSettings({
+      activeSection: "project-general",
+      activeProject: ALPHA_PROJECT,
+      projects: [ALPHA_PROJECT, BETA_PROJECT],
     });
+
     expect(
       screen.getByRole("combobox", { name: "选择项目" }),
-    ).toBeInTheDocument();
+    ).toHaveTextContent("Alpha Repo");
+    expect(screen.getByDisplayValue("Alpha Repo")).toBeInTheDocument();
+
+    // 手动选中 Beta 后，即使 activeProject 仍为 Alpha，仍以 singleModeProjectId 优先
+    await selectShadcnOption(user, screen, "选择项目", "Beta Repo");
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Beta Repo")).toBeInTheDocument();
+    });
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <UnifiedSettingsActivity
+          activeSection="project-general"
+          activeProject={ALPHA_PROJECT}
+          projects={[ALPHA_PROJECT, BETA_PROJECT]}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByDisplayValue("Beta Repo")).toBeInTheDocument();
+
+    // 当原手选项目 Beta 不在新 projects 中时，回落到 activeProject（Gamma），而非 availableProjects[0]（Alpha）
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <UnifiedSettingsActivity
+          activeSection="project-general"
+          activeProject={GAMMA_PROJECT}
+          projects={[ALPHA_PROJECT, GAMMA_PROJECT]}
+        />
+      </I18nProvider>,
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole("combobox", { name: "选择项目" }),
+      ).toHaveTextContent("Gamma Repo");
+      expect(screen.getByDisplayValue("Gamma Repo")).toBeInTheDocument();
+    });
+  });
+
+  it("activeProject 为 null 时回落 availableProjects[0]，activeProject 不在 projects 中时自动合并进列表", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderUnifiedSettings({
+      activeSection: "project-general",
+      activeProject: null,
+      projects: [ALPHA_PROJECT, BETA_PROJECT],
+    });
+
+    expect(
+      screen.getByRole("combobox", { name: "选择项目" }),
+    ).toHaveTextContent("Alpha Repo");
+    expect(screen.getByDisplayValue("Alpha Repo")).toBeInTheDocument();
     unmount();
 
     renderUnifiedSettings({
-      contextWindowMode: {
-        runningWindowMode: "multi",
-        savedWindowMode: "multi",
-      },
-    });
-    expect(screen.queryByRole("combobox", { name: "选择项目" })).toBeNull();
-    expect(screen.queryByText("Alpha Repo")).toBeNull();
-  });
-
-  it("Context 为 multi 时显式传入 runningWindowMode=single 覆盖并渲染项目选择器", () => {
-    renderUnifiedSettings({
-      runningWindowModeProp: "single",
-      projects: [ALPHA_PROJECT, BETA_PROJECT],
-      contextWindowMode: {
-        runningWindowMode: "multi",
-        savedWindowMode: "multi",
-      },
+      activeSection: "project-general",
+      activeProject: BETA_PROJECT,
+      projects: [ALPHA_PROJECT],
     });
 
     expect(
       screen.getByRole("combobox", { name: "选择项目" }),
-    ).toBeInTheDocument();
-  });
-
-  it("Context 为 single 时显式传入 runningWindowMode=multi 覆盖且不渲染项目选择器", () => {
-    renderUnifiedSettings({
-      runningWindowModeProp: "multi",
-      projects: [ALPHA_PROJECT, BETA_PROJECT],
-      contextWindowMode: {
-        runningWindowMode: "single",
-        savedWindowMode: "single",
-      },
+    ).toHaveTextContent("Beta Repo");
+    await selectShadcnOption(user, screen, "选择项目", "Alpha Repo");
+    await waitFor(() => {
+      expect(screen.getByDisplayValue("Alpha Repo")).toBeInTheDocument();
     });
-
-    expect(screen.queryByRole("combobox", { name: "选择项目" })).toBeNull();
   });
 
   it("完全省略 activeProject 与 projects 时默认回落无项目空态且仅查询 global 资源", async () => {
     const user = userEvent.setup();
     render(
       <I18nProvider fixedLocale="zh">
-        <WindowModeProvider
-          initialState={{
-            runningWindowMode: "single",
-            savedWindowMode: "single",
-          }}
-        >
-          <UnifiedSettingsActivity />
-        </WindowModeProvider>
+        <UnifiedSettingsActivity />
       </I18nProvider>,
     );
 
@@ -647,15 +648,10 @@ describe("UnifiedSettingsActivity", () => {
     }
   });
 
-  it("单窗口模式下切换项目后，项目常规、Issue 与完成及当前项目 Scope 数据同步刷新", async () => {
+  it("切换项目后，项目常规、Issue 与完成及当前项目 Scope 数据同步刷新", async () => {
     const user = userEvent.setup();
     renderUnifiedSettings({
       activeSection: "project-general",
-      runningWindowModeProp: "single",
-      contextWindowMode: {
-        runningWindowMode: "single",
-        savedWindowMode: "single",
-      },
     });
 
     expect(screen.getByDisplayValue("Alpha Repo")).toBeInTheDocument();
@@ -683,11 +679,6 @@ describe("UnifiedSettingsActivity", () => {
     renderUnifiedSettings({
       activeProject: null,
       projects: [],
-      runningWindowModeProp: "single",
-      contextWindowMode: {
-        runningWindowMode: "single",
-        savedWindowMode: "single",
-      },
     });
 
     expect(screen.queryByRole("combobox", { name: "选择项目" })).toBeNull();
@@ -751,24 +742,12 @@ describe("UnifiedSettingsActivity", () => {
     });
   });
 
-  it("保真核心回归：窗口模式重启条撤销与重启、项目常规保存、Issue 来源模式切换确认框、新建全局标签与刷新技能", async () => {
+  it("保真核心回归：项目常规保存、Issue 来源模式切换确认框、新建全局标签与刷新技能", async () => {
     const user = userEvent.setup();
     const onProjectUpdated = vi.fn();
     renderUnifiedSettings({ onProjectUpdated });
 
-    // 1. 窗口模式切换 -> 重启条 -> 立即重启 -> 撤销
-    await selectShadcnOption(user, screen, "窗口模式", "单窗口工作台（默认）");
-    await waitFor(() => {
-      expect(screen.getByText(/需要重启才能生效/)).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole("button", { name: "立即重启" }));
-    expect(invokeCommandMock).toHaveBeenCalledWith("restart_app");
-    await user.click(screen.getByRole("button", { name: "撤销" }));
-    await waitFor(() => {
-      expect(screen.queryByText(/需要重启才能生效/)).toBeNull();
-    });
-
-    // 2. 项目常规修改保存
+    // 1. 项目常规修改保存
     await user.click(screen.getByRole("button", { name: "项目常规" }));
     const projectNameInput = screen.getByLabelText("项目名称");
     await user.clear(projectNameInput);
@@ -928,26 +907,6 @@ describe("UnifiedSettingsActivity", () => {
     ).toBeInTheDocument();
   });
 
-  it("窗口模式通过下拉框切回运行中模式时自动收起重启提示条", async () => {
-    const user = userEvent.setup();
-    renderUnifiedSettings({
-      contextWindowMode: {
-        runningWindowMode: "multi",
-        savedWindowMode: "multi",
-      },
-    });
-
-    await selectShadcnOption(user, screen, "窗口模式", "单窗口工作台（默认）");
-    await waitFor(() => {
-      expect(screen.getByText(/需要重启才能生效/)).toBeInTheDocument();
-    });
-
-    await selectShadcnOption(user, screen, "窗口模式", "多窗口独立项目");
-    await waitFor(() => {
-      expect(screen.queryByText(/需要重启才能生效/)).toBeNull();
-    });
-  });
-
   it("智能体分组支持新建 Agent 提交保存与编辑已有 Agent 提交保存", async () => {
     const user = userEvent.setup();
     renderUnifiedSettings({ activeSection: "agents" });
@@ -1010,18 +969,11 @@ describe("UnifiedSettingsActivity", () => {
 
     const { rerender } = render(
       <I18nProvider fixedLocale="zh">
-        <WindowModeProvider
-          initialState={{
-            runningWindowMode: "multi",
-            savedWindowMode: "multi",
-          }}
-        >
-          <UnifiedSettingsActivity
-            activeSection="agents"
-            onSectionChange={onSectionChange}
-            activeProject={ALPHA_PROJECT}
-          />
-        </WindowModeProvider>
+        <UnifiedSettingsActivity
+          activeSection="agents"
+          onSectionChange={onSectionChange}
+          activeProject={ALPHA_PROJECT}
+        />
       </I18nProvider>,
     );
 
@@ -1041,18 +993,11 @@ describe("UnifiedSettingsActivity", () => {
 
     rerender(
       <I18nProvider fixedLocale="zh">
-        <WindowModeProvider
-          initialState={{
-            runningWindowMode: "multi",
-            savedWindowMode: "multi",
-          }}
-        >
-          <UnifiedSettingsActivity
-            activeSection="labels"
-            onSectionChange={onSectionChange}
-            activeProject={ALPHA_PROJECT}
-          />
-        </WindowModeProvider>
+        <UnifiedSettingsActivity
+          activeSection="labels"
+          onSectionChange={onSectionChange}
+          activeProject={ALPHA_PROJECT}
+        />
       </I18nProvider>,
     );
 
@@ -1074,7 +1019,6 @@ describe("UnifiedSettingsActivity", () => {
       activeSection: "skills",
       activeProject: null,
       projects: [],
-      runningWindowModeProp: "single",
     });
 
     await user.click(screen.getByRole("button", { name: "添加技能" }));
@@ -1099,20 +1043,12 @@ describe("UnifiedSettingsActivity", () => {
     const onProjectRemoved = vi.fn();
     render(
       <I18nProvider fixedLocale="zh">
-        <WindowModeProvider
-          initialState={{
-            runningWindowMode: "single",
-            savedWindowMode: "single",
-          }}
-        >
-          <UnifiedSettingsActivity
-            activeSection="projects"
-            activeProject={ALPHA_PROJECT}
-            projects={[ALPHA_PROJECT, BETA_PROJECT]}
-            onProjectRemoved={onProjectRemoved}
-            runningWindowMode="single"
-          />
-        </WindowModeProvider>
+        <UnifiedSettingsActivity
+          activeSection="projects"
+          activeProject={ALPHA_PROJECT}
+          projects={[ALPHA_PROJECT, BETA_PROJECT]}
+          onProjectRemoved={onProjectRemoved}
+        />
       </I18nProvider>,
     );
 
@@ -1151,38 +1087,22 @@ describe("UnifiedSettingsActivity", () => {
     });
   });
 
-  it("单窗口与多窗口模式均不再在设置页内部渲染顶栏外置拖拽条", () => {
-    const singleRender = renderUnifiedSettings({
+  it("设置页内部不再渲染顶栏外置拖拽条", () => {
+    const settingsRender = renderUnifiedSettings({
       activeSection: "general",
-      runningWindowModeProp: "single",
     });
 
     expect(
-      singleRender.container.querySelector(".settings-menu__drag-strip"),
+      settingsRender.container.querySelector(".settings-menu__drag-strip"),
     ).toBeNull();
     expect(
-      singleRender.container.querySelector(".settings-drag-strip"),
+      settingsRender.container.querySelector(".settings-drag-strip"),
     ).toBeNull();
     expect(
-      singleRender.container.querySelector(".settings-content-pane"),
+      settingsRender.container.querySelector(".settings-content-pane"),
     ).not.toHaveClass("settings-content-pane--with-drag-strip");
     expect(
-      singleRender.container.querySelector(".settings-content"),
+      settingsRender.container.querySelector(".settings-content"),
     ).not.toBeNull();
-    singleRender.unmount();
-
-    const multiRender = renderUnifiedSettings({
-      activeSection: "general",
-      runningWindowModeProp: "multi",
-    });
-    expect(
-      multiRender.container.querySelector(".settings-menu__drag-strip"),
-    ).toBeNull();
-    expect(
-      multiRender.container.querySelector(".settings-drag-strip"),
-    ).toBeNull();
-    expect(
-      multiRender.container.querySelector(".settings-content-pane"),
-    ).not.toHaveClass("settings-content-pane--with-drag-strip");
   });
 });

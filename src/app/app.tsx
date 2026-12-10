@@ -8,7 +8,6 @@ import { SessionMonitorSurface } from "../features/agents/session-notifications/
 import type { ProjectWorktreeLocation } from "../features/project/project-commands";
 import { I18nProvider } from "../shared/i18n/i18n";
 import { getDefaultLocale } from "../shared/i18n/i18n-instance";
-import { WindowModeProvider } from "../shared/window-mode/window-mode-context";
 import type { CodeWorkspaceRoot } from "../shared/workspace/workspace-commands";
 
 export interface ProjectSummary {
@@ -39,9 +38,7 @@ export function App(): ReactElement {
 
   return (
     <I18nProvider initialLocale={getDefaultLocale()}>
-      <WindowModeProvider>
-        <SingleWindowWorkbenchApp />
-      </WindowModeProvider>
+      <SingleWindowWorkbenchApp />
     </I18nProvider>
   );
 }

@@ -293,21 +293,12 @@
       "projectGeneral": "Project general",
       "projectIssues": "Issues & completion",
       "projectSelectorLabel": "Select project",
-      "windowMode": "Window mode",
-      "windowModeDescription": "Switch between single-window and multi-window mode. Restart required to take effect.",
-      "windowModeSingle": "Single-window workbench (default)",
-      "windowModeMulti": "Multi-window per project",
-      "restartRequiredTitle": "Restart required:",
-      "restartRequiredBody": " Saved as \"{{mode}}\". Please restart RedWhisk.",
-      "undoWindowMode": "Undo",
-      "restartNow": "Restart now",
       "scopeFilterLabel": "Scope filter",
       "scopeAll": "All",
       "scopeGlobal": "Global",
       "scopeCurrentProject": "Current project",
       "noProjectTitle": "No project selected",
-      "noProjectDescription": "Create or open a project to configure project general settings, issue sources, completion actions, and write-back rules.",
-      "pendingRestartTooltip": "Window mode change pending restart"
+      "noProjectDescription": "Create or open a project to configure project general settings, issue sources, completion actions, and write-back rules."
     },
     "projects": {
       "filterLabel": "Filter projects by visibility",
@@ -1576,11 +1567,9 @@
       "terminalUnavailable": "Project Terminal is unavailable."
     },
     "SETTINGS_PERSISTENCE_FAILED": {
-      "appRestartFailed": "Failed to restart RedWhisk. Please reopen the app manually.",
       "channelUnavailable": "The local status channel is unavailable",
       "default": "Failed to save settings.",
-      "homeUnavailable": "The home directory is unavailable, so the TUI hook registration was not updated.",
-      "windowModeInvalid": "Window mode is invalid. Only single or multi window mode is supported."
+      "homeUnavailable": "The home directory is unavailable, so the TUI hook registration was not updated."
     },
     "USER_PROFILE_PERSISTENCE_FAILED": {
       "default": "Failed to save profile."

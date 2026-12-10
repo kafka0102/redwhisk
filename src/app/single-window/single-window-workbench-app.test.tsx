@@ -56,7 +56,6 @@ import { playNotificationSound } from "../../shared/audio/notification-sound";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { NOTIFICATION_REMINDER_STORAGE_KEY } from "../../shared/i18n/i18n-constants";
 import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
-import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import {
   expectAlertDialog,
@@ -221,7 +220,7 @@ vi.mock("../../features/settings/unified-settings-activity", () => ({
     childPropsCapture.unifiedSettingsProps = props;
     return (
       <div data-testid="mock-unified-settings">
-        UnifiedSettings:{String(props.runningWindowMode)}
+        UnifiedSettings:{String(props.activeSection ?? "general")}
       </div>
     );
   },
@@ -443,14 +442,7 @@ const PROJECTS = [
 function renderWorkbench() {
   return render(
     <I18nProvider initialLocale="zh">
-      <WindowModeProvider
-        initialState={{
-          runningWindowMode: "single",
-          savedWindowMode: "single",
-        }}
-      >
-        <SingleWindowWorkbenchApp />
-      </WindowModeProvider>
+      <SingleWindowWorkbenchApp />
     </I18nProvider>,
   );
 }
@@ -895,7 +887,7 @@ describe("SingleWindowWorkbenchApp", () => {
     ).toBeInTheDocument();
   });
 
-  it("点击设置渲染 UnifiedSettingsActivity 并透传 runningWindowMode=single、projects 与 activeProject", async () => {
+  it("点击设置渲染 UnifiedSettingsActivity 并透传 projects 与 activeProject，不再透传 runningWindowMode", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
@@ -909,17 +901,19 @@ describe("SingleWindowWorkbenchApp", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("mock-unified-settings")).toHaveTextContent(
-        "UnifiedSettings:single",
+        "UnifiedSettings:general",
       );
     });
     expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
-      runningWindowMode: "single",
       activeProject: expect.objectContaining({ id: 1, name: "redwhisk" }),
       projects: expect.arrayContaining([
         expect.objectContaining({ id: 1 }),
         expect.objectContaining({ id: 2 }),
       ]),
     });
+    expect(childPropsCapture.unifiedSettingsProps).not.toHaveProperty(
+      "runningWindowMode",
+    );
   });
 
   it("冷启动无记忆项目时点击代码/Issues/PRs 仅展示引导或聚合且绝不调用 ensureProjectTerminals，选定后按需挂载", async () => {

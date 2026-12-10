@@ -38,7 +38,6 @@ describe("UnifiedSettingsMenu", () => {
         <UnifiedSettingsMenu
           activeSection="general"
           onSelectSection={onSelectSection}
-          runningWindowMode="multi"
           projects={SAMPLE_PROJECTS}
           selectedProjectId={1}
           onSelectProject={vi.fn()}
@@ -76,27 +75,7 @@ describe("UnifiedSettingsMenu", () => {
     expect(onSelectSection).toHaveBeenCalledWith("project-issues");
   });
 
-  it("多窗口模式下绝不渲染项目选择器或项目名标签", () => {
-    render(
-      <I18nProvider fixedLocale="zh">
-        <UnifiedSettingsMenu
-          activeSection="general"
-          onSelectSection={vi.fn()}
-          runningWindowMode="multi"
-          projects={SAMPLE_PROJECTS}
-          selectedProjectId={1}
-          onSelectProject={vi.fn()}
-        />
-      </I18nProvider>,
-    );
-
-    expect(screen.queryByRole("combobox", { name: "选择项目" })).toBeNull();
-    expect(screen.queryByText("Alpha Repo")).toBeNull();
-    expect(screen.queryByText("Beta Repo")).toBeNull();
-    expect(document.querySelector(".settings-menu__drag-strip")).toBeNull();
-  });
-
-  it("单窗口且有项目时渲染紧凑 shadcn Select 项目选择器并触发切换，无项目时不渲染空下拉", async () => {
+  it("有项目时渲染紧凑 shadcn Select 项目选择器并触发切换，无项目时不渲染空下拉，未命中 selectedProjectId 时回落首项", async () => {
     const user = userEvent.setup();
     const onSelectProject = vi.fn();
 
@@ -105,7 +84,6 @@ describe("UnifiedSettingsMenu", () => {
         <UnifiedSettingsMenu
           activeSection="project-general"
           onSelectSection={vi.fn()}
-          runningWindowMode="single"
           projects={SAMPLE_PROJECTS}
           selectedProjectId={1}
           onSelectProject={onSelectProject}
@@ -127,7 +105,22 @@ describe("UnifiedSettingsMenu", () => {
         <UnifiedSettingsMenu
           activeSection="project-general"
           onSelectSection={vi.fn()}
-          runningWindowMode="single"
+          projects={SAMPLE_PROJECTS}
+          selectedProjectId={999}
+          onSelectProject={onSelectProject}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByRole("combobox", { name: "选择项目" }),
+    ).toHaveTextContent("Alpha Repo");
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <UnifiedSettingsMenu
+          activeSection="project-general"
+          onSelectSection={vi.fn()}
           projects={[]}
           selectedProjectId={null}
           onSelectProject={onSelectProject}
@@ -136,5 +129,6 @@ describe("UnifiedSettingsMenu", () => {
     );
 
     expect(screen.queryByRole("combobox", { name: "选择项目" })).toBeNull();
+    expect(screen.queryByText("Alpha Repo")).toBeNull();
   });
 });

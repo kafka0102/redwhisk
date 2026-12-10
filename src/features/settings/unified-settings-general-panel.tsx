@@ -16,7 +16,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui";
 import { cn } from "@/lib/utils";
-import type { WindowMode } from "../../shared/commands/app-commands";
 import { useI18n } from "../../shared/i18n/i18n";
 import {
   CONTENT_FONT_SIZE_OPTIONS,
@@ -24,7 +23,6 @@ import {
   type Locale,
   type ThemePreference,
 } from "../../shared/i18n/messages";
-import { useWindowMode } from "../../shared/window-mode/use-window-mode";
 
 const THEME_OPTIONS: ThemePreference[] = ["light", "dark", "system"];
 const CONTENT_FONT_SIZE_ITEMS = CONTENT_FONT_SIZE_OPTIONS.map((size) => ({
@@ -45,22 +43,8 @@ export function UnifiedSettingsGeneralPanel() {
     setNotificationReminder,
     t,
   } = useI18n();
-  const {
-    savedWindowMode,
-    hasPendingRestart,
-    isSaving,
-    errorMessage,
-    selectWindowMode,
-    undoWindowMode,
-    restartApplication,
-  } = useWindowMode();
 
   const headingLabel = t("settings.unified.generalSettings");
-  const windowModeLabel = t("settings.unified.windowMode");
-  const windowModeSingleLabel = t("settings.unified.windowModeSingle");
-  const windowModeMultiLabel = t("settings.unified.windowModeMulti");
-  const savedModeLabel =
-    savedWindowMode === "single" ? windowModeSingleLabel : windowModeMultiLabel;
 
   return (
     <section
@@ -73,89 +57,6 @@ export function UnifiedSettingsGeneralPanel() {
       <div className="settings-section__body">
         <Card>
           <CardContent className="grid gap-5 p-7">
-            <section className="grid min-w-0 gap-3">
-              <div className="grid min-w-0 grid-cols-[220px_minmax(0,1fr)] items-center gap-x-6 gap-y-2">
-                <div className="grid gap-1">
-                  <h4 className="m-0 text-[15px] font-bold leading-[1.3]">
-                    {windowModeLabel}
-                  </h4>
-                  <p className="m-0 text-xs text-muted-foreground">
-                    {t("settings.unified.windowModeDescription")}
-                  </p>
-                </div>
-                <div className="min-w-0">
-                  <Select
-                    disabled={isSaving}
-                    items={[
-                      { value: "single", label: windowModeSingleLabel },
-                      { value: "multi", label: windowModeMultiLabel },
-                    ]}
-                    value={savedWindowMode}
-                    onValueChange={(value) => {
-                      void selectWindowMode(value as WindowMode);
-                    }}
-                  >
-                    <SelectTrigger
-                      aria-label={windowModeLabel}
-                      className="w-[240px]"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="single">
-                        {windowModeSingleLabel}
-                      </SelectItem>
-                      <SelectItem value="multi">
-                        {windowModeMultiLabel}
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              {hasPendingRestart ? (
-                <div className="settings-restart-banner" role="status">
-                  <div>
-                    <strong>
-                      {t("settings.unified.restartRequiredTitle")}
-                    </strong>
-                    {t("settings.unified.restartRequiredBody", {
-                      mode: savedModeLabel,
-                    })}
-                  </div>
-                  <div className="settings-restart-banner__actions">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={isSaving}
-                      onClick={() => {
-                        void undoWindowMode();
-                      }}
-                    >
-                      {t("settings.unified.undoWindowMode")}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={isSaving}
-                      onClick={() => {
-                        void restartApplication();
-                      }}
-                    >
-                      {t("settings.unified.restartNow")}
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-
-              {errorMessage ? (
-                <p role="alert" className="m-0 text-xs text-destructive">
-                  {errorMessage}
-                </p>
-              ) : null}
-            </section>
-
             <section className="grid min-w-0 grid-cols-[220px_minmax(0,1fr)] items-start gap-x-6 gap-y-3">
               <h4 className="m-0 pt-3 text-[15px] font-bold leading-[1.3]">
                 {messages.globalSettings.theme}

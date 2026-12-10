@@ -14,7 +14,6 @@ import type { SingleWindowPrimaryView } from "./single-window-types";
 
 export interface SingleWindowActivityBarProps {
   activeView: SingleWindowPrimaryView;
-  hasPendingRestart: boolean;
   onSelectPrimaryView: (view: SingleWindowPrimaryView) => void;
 }
 
@@ -33,13 +32,9 @@ const PRIMARY_ITEMS: ReadonlyArray<{
 /** 单窗口最左 48px 竖向主导航栏：5 大功能图标 + 分割线 + 紧跟终端下方的设置按钮。 */
 export function SingleWindowActivityBar({
   activeView,
-  hasPendingRestart,
   onSelectPrimaryView,
 }: SingleWindowActivityBarProps): ReactElement {
   const { t } = useI18n();
-  const settingsTooltip = hasPendingRestart
-    ? t("settings.unified.pendingRestartTooltip")
-    : t("app.settings");
 
   return (
     <nav
@@ -68,18 +63,11 @@ export function SingleWindowActivityBar({
           type="button"
           className="activity-bar__button activity-bar__button--settings"
           aria-label={t("app.settings")}
-          title={settingsTooltip}
+          title={t("app.settings")}
           aria-pressed={activeView === "settings"}
           onClick={() => onSelectPrimaryView("settings")}
         >
           <Bolt aria-hidden="true" size={18} strokeWidth={1.8} />
-          {hasPendingRestart ? (
-            <span
-              aria-hidden="true"
-              className="activity-bar__pending-dot"
-              data-testid="settings-pending-restart-dot"
-            />
-          ) : null}
         </button>
       </div>
     </nav>

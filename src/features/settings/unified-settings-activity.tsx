@@ -16,7 +16,6 @@ import {
   DEFAULT_ACTIVITY_SIDEBAR_WIDTH,
   SIDEBAR_RESIZE_STEP,
 } from "../../shared/layout/sidebar-width";
-import { useWindowMode } from "../../shared/window-mode/use-window-mode";
 import { AboutPanel } from "./about-panel";
 import { AgentsSettingsPanel } from "./settings-agents-panel";
 import { GeneralSettingsPanel } from "./settings-general-panel";
@@ -50,12 +49,8 @@ export function UnifiedSettingsActivity({
   projects = [],
   onProjectUpdated,
   onProjectRemoved,
-  runningWindowMode: runningWindowModeProp,
 }: UnifiedSettingsActivityProps) {
   const { messages, t } = useI18n();
-  const { runningWindowMode: contextRunningWindowMode } = useWindowMode();
-  const effectiveRunningWindowMode =
-    runningWindowModeProp ?? contextRunningWindowMode;
 
   const { confirm, confirmationDialog } = useConfirmDialog();
   const [internalActiveSection, setInternalActiveSection] =
@@ -98,9 +93,6 @@ export function UnifiedSettingsActivity({
   );
 
   const selectedProject = useMemo<ProjectSummary | null>(() => {
-    if (effectiveRunningWindowMode === "multi") {
-      return activeProject;
-    }
     if (singleModeProjectId !== null) {
       const matched = availableProjects.find(
         (project) => project.id === singleModeProjectId,
@@ -110,12 +102,7 @@ export function UnifiedSettingsActivity({
       }
     }
     return activeProject ?? availableProjects[0] ?? null;
-  }, [
-    activeProject,
-    availableProjects,
-    effectiveRunningWindowMode,
-    singleModeProjectId,
-  ]);
+  }, [activeProject, availableProjects, singleModeProjectId]);
 
   const selectedProjectId = selectedProject?.id ?? null;
 
@@ -174,7 +161,6 @@ export function UnifiedSettingsActivity({
         <UnifiedSettingsMenu
           activeSection={activeSection}
           onSelectSection={handleSelectSection}
-          runningWindowMode={effectiveRunningWindowMode}
           projects={availableProjects}
           selectedProjectId={selectedProjectId}
           onSelectProject={setSingleModeProjectId}

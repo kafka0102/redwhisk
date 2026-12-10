@@ -18,7 +18,6 @@ import {
   SelectValue,
 } from "@/components/ui";
 import type { ProjectSummary } from "../../app/app";
-import type { WindowMode } from "../../shared/commands/app-commands";
 import { useI18n } from "../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import type { UnifiedSettingsSection } from "./unified-settings-types";
@@ -26,7 +25,6 @@ import type { UnifiedSettingsSection } from "./unified-settings-types";
 export interface UnifiedSettingsMenuProps {
   activeSection: UnifiedSettingsSection;
   onSelectSection: (section: UnifiedSettingsSection) => void;
-  runningWindowMode: WindowMode;
   projects: ProjectSummary[];
   selectedProjectId: number | null;
   onSelectProject: (projectId: number) => void;
@@ -41,7 +39,6 @@ interface MenuItemDescriptor {
 export function UnifiedSettingsMenu({
   activeSection,
   onSelectSection,
-  runningWindowMode,
   projects,
   selectedProjectId,
   onSelectProject,
@@ -102,8 +99,7 @@ export function UnifiedSettingsMenu({
     },
   ];
 
-  const showProjectSelector =
-    runningWindowMode === "single" && projects.length > 0;
+  const showProjectSelector = projects.length > 0;
   const selectedProject =
     projects.find((project) => project.id === selectedProjectId) ??
     projects[0] ??

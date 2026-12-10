@@ -42,7 +42,6 @@ import {
 import { ensureProjectTerminals } from "../../features/terminals/project-terminal-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
-import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import { makeIssueBoardRecord } from "../../test/issue-fixture";
 import { setRichTextEditorValue } from "../../test/rich-text-editor-helpers";
 import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
@@ -204,14 +203,7 @@ function makeIssue(
 function renderWorkbench() {
   return render(
     <I18nProvider initialLocale="zh">
-      <WindowModeProvider
-        initialState={{
-          runningWindowMode: "single",
-          savedWindowMode: "single",
-        }}
-      >
-        <SingleWindowWorkbenchApp />
-      </WindowModeProvider>
+      <SingleWindowWorkbenchApp />
     </I18nProvider>,
   );
 }
