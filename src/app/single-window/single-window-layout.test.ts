@@ -126,4 +126,22 @@ describe("single-window CSS layout contracts", () => {
       /\.sw-sidebar-chrome|\.sw-sidebar-footer|\.sw-workspace-bar|\.sw-workspace-segmented/,
     );
   });
+
+  it("aligns selected terminal card colors and left accent indicator with selected session cards across light and dark themes", () => {
+    const terminalsCss = readStyleFile("src/shared/styles/terminals.css");
+
+    expect(terminalsCss).not.toContain("#48494f");
+    expect(terminalsCss).toMatch(
+      /\.project-terminals-card-shell:hover\s+\.project-terminals-card,\s*\.project-terminals-card:hover\s*\{[^}]*background:\s*var\(--color-surface-muted\)/s,
+    );
+    expect(terminalsCss).toMatch(
+      /\.project-terminals-card\[aria-pressed="true"\],\s*\.project-terminals-card\[aria-pressed="true"\]:hover,\s*\.project-terminals-card-shell:hover\s+\.project-terminals-card\[aria-pressed="true"\]\s*\{[^}]*background:\s*var\(--color-accent-muted\)[^}]*box-shadow:\s*inset\s+2px\s+0\s+0\s+var\(--color-accent\)/s,
+    );
+    expect(terminalsCss).toMatch(
+      /:root\[data-theme="dark"\]\s+\.project-terminals-card\[aria-pressed="true"\],\s*:root\[data-theme="dark"\]\s+\.project-terminals-card\[aria-pressed="true"\]:hover,\s*:root\[data-theme="dark"\]\s+\.project-terminals-card-shell:hover\s+\.project-terminals-card\[aria-pressed="true"\]\s*\{[^}]*background:\s*#161719/s,
+    );
+    expect(terminalsCss).toMatch(
+      /\.project-terminals-card\[aria-pressed="true"\]\s+\.project-terminals-card__name\s*\{[^}]*color:\s*var\(--color-accent\)/s,
+    );
+  });
 });

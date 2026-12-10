@@ -263,17 +263,25 @@
 }
 
 .project-terminals-card-shell:hover .project-terminals-card,
-.project-terminals-card:hover,
-.project-terminals-card[aria-pressed="true"] {
+.project-terminals-card:hover {
   background: var(--color-surface-muted);
 }
 
+.project-terminals-card[aria-pressed="true"],
+.project-terminals-card[aria-pressed="true"]:hover,
+.project-terminals-card-shell:hover
+  .project-terminals-card[aria-pressed="true"] {
+  background: var(--color-accent-muted);
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+
+/* 与单窗口侧栏选中会话卡片对齐：dark 压暗为深黑凹陷，不改全局 --color-accent-muted */
+:root[data-theme="dark"] .project-terminals-card[aria-pressed="true"],
+:root[data-theme="dark"] .project-terminals-card[aria-pressed="true"]:hover,
 :root[data-theme="dark"]
   .project-terminals-card-shell:hover
-  .project-terminals-card,
-:root[data-theme="dark"] .project-terminals-card:hover,
-:root[data-theme="dark"] .project-terminals-card[aria-pressed="true"] {
-  background: #48494f;
+  .project-terminals-card[aria-pressed="true"] {
+  background: #161719;
 }
 
 .project-terminals-card__copy {
@@ -292,6 +300,10 @@
   font-size: 13px;
   font-weight: 650;
   line-height: 1.3;
+}
+
+.project-terminals-card[aria-pressed="true"] .project-terminals-card__name {
+  color: var(--color-accent);
 }
 
 .project-terminals-card__meta {

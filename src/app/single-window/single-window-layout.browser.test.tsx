@@ -298,6 +298,16 @@ interface TerminalsCollapseLayoutMeasurement {
   noSidebarMainGridColumns: string;
   noSidebarWorkspaceWidth: number;
   allMainWidth: number;
+  lightActiveCardBackground: string;
+  lightActiveCardBoxShadow: string;
+  lightActiveCardNameColor: string;
+  lightInactiveCardBackground: string;
+  lightInactiveCardBoxShadow: string;
+  darkActiveCardBackground: string;
+  darkActiveCardBoxShadow: string;
+  darkActiveCardNameColor: string;
+  darkInactiveCardBackground: string;
+  darkInactiveCardBoxShadow: string;
 }
 
 function stylesheet(): string {
@@ -1370,6 +1380,28 @@ const noSidebarMainStyle = getComputedStyle(noSidebarMain);
 const nameRect = cardName.getBoundingClientRect();
 const metaRect = cardMeta.getBoundingClientRect();
 
+const lightFirstCardStyle = getComputedStyle(firstCard);
+const lightLastCardStyle = getComputedStyle(lastCard);
+const lightCardNameStyle = getComputedStyle(cardName);
+const lightActiveCardBackground = lightFirstCardStyle.backgroundColor;
+const lightActiveCardBoxShadow = lightFirstCardStyle.boxShadow;
+const lightActiveCardNameColor = lightCardNameStyle.color;
+const lightInactiveCardBackground = lightLastCardStyle.backgroundColor;
+const lightInactiveCardBoxShadow = lightLastCardStyle.boxShadow;
+
+firstCard.style.transition = "none";
+lastCard.style.transition = "none";
+document.documentElement.setAttribute("data-theme", "dark");
+const darkFirstCardStyle = getComputedStyle(firstCard);
+const darkLastCardStyle = getComputedStyle(lastCard);
+const darkCardNameStyle = getComputedStyle(cardName);
+const darkActiveCardBackground = darkFirstCardStyle.backgroundColor;
+const darkActiveCardBoxShadow = darkFirstCardStyle.boxShadow;
+const darkActiveCardNameColor = darkCardNameStyle.color;
+const darkInactiveCardBackground = darkLastCardStyle.backgroundColor;
+const darkInactiveCardBoxShadow = darkLastCardStyle.boxShadow;
+document.documentElement.removeAttribute("data-theme");
+
 document.getElementById("out").textContent = JSON.stringify({
   allSidebarWidth: Math.round(allSb.getBoundingClientRect().width),
   allSectionsPaddingTop: allSectionsStyle.paddingTop,
@@ -1396,6 +1428,16 @@ document.getElementById("out").textContent = JSON.stringify({
   noSidebarMainGridColumns: noSidebarMainStyle.gridTemplateColumns,
   noSidebarWorkspaceWidth: Math.round(noSidebarWs.getBoundingClientRect().width),
   allMainWidth: Math.round(allMain.getBoundingClientRect().width),
+  lightActiveCardBackground,
+  lightActiveCardBoxShadow,
+  lightActiveCardNameColor,
+  lightInactiveCardBackground,
+  lightInactiveCardBoxShadow,
+  darkActiveCardBackground,
+  darkActiveCardBoxShadow,
+  darkActiveCardNameColor,
+  darkInactiveCardBackground,
+  darkInactiveCardBoxShadow,
 });
 </script>
 </body>
@@ -1859,6 +1901,22 @@ describe("single-window browser layout geometry", () => {
         measured.cardMetaClientWidth,
       );
       expect(measured.noSidebarWorkspaceWidth).toBe(measured.allMainWidth);
+
+      expect(measured.lightActiveCardBackground).toBe("rgb(233, 234, 238)");
+      expect(measured.lightActiveCardBoxShadow).toBe(
+        "rgb(17, 17, 17) 2px 0px 0px 0px inset",
+      );
+      expect(measured.lightActiveCardNameColor).toBe("rgb(17, 17, 17)");
+      expect(measured.lightInactiveCardBackground).toBe("rgb(255, 255, 255)");
+      expect(measured.lightInactiveCardBoxShadow).toBe("none");
+
+      expect(measured.darkActiveCardBackground).toBe("rgb(22, 23, 25)");
+      expect(measured.darkActiveCardBoxShadow).toBe(
+        "rgb(255, 255, 255) 2px 0px 0px 0px inset",
+      );
+      expect(measured.darkActiveCardNameColor).toBe("rgb(255, 255, 255)");
+      expect(measured.darkInactiveCardBackground).toBe("rgb(42, 42, 43)");
+      expect(measured.darkInactiveCardBoxShadow).toBe("none");
     },
     CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );

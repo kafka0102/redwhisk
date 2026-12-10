@@ -220,7 +220,6 @@ export function SingleWindowTerminalsHost({
 
   const handleCreateTerminalInAllProject = useCallback(
     (projectId: number) => {
-      onTouchProjectMru(projectId);
       if (pendingCreateProjectId === projectId) {
         return;
       }
@@ -236,6 +235,7 @@ export function SingleWindowTerminalsHost({
         setPendingCreate(null);
         setSelectedAllProjectId(projectId);
       } else {
+        onTouchProjectMru(projectId);
         setPendingCreate({ projectId, token });
       }
 
@@ -254,7 +254,7 @@ export function SingleWindowTerminalsHost({
 
   const handleSelectTerminalInAll = useCallback(
     (projectId: number, configId: number) => {
-      onTouchProjectMru(projectId);
+      // 选中已有终端时不更新 MRU，避免当前项目分组跳到列表最上方。
       setPendingCreate(null);
       setSelectedAllProjectId(projectId);
       onProjectTerminalsStateChange(projectId, (currentState) => ({
@@ -263,7 +263,7 @@ export function SingleWindowTerminalsHost({
         selectedSessionTerminalId: null,
       }));
     },
-    [onProjectTerminalsStateChange, onTouchProjectMru],
+    [onProjectTerminalsStateChange],
   );
 
   const handleEditTerminalInAll = useCallback(

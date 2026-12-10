@@ -784,7 +784,7 @@ describe("SingleWindowTerminalsHost", () => {
       );
     }
 
-    render(<PickerHarness />);
+    const { container } = render(<PickerHarness />);
 
     expect(screen.getByText("当前无已激活终端")).toBeInTheDocument();
     expect(screen.getByText("暂无已打开的终端")).toBeInTheDocument();
@@ -792,17 +792,8 @@ describe("SingleWindowTerminalsHost", () => {
     expect(listProjectTerminalsMock).not.toHaveBeenCalled();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
-    // 经右侧空态「新建终端」选择项目 2 触发挂载与 create action
+    // 经右侧空态「新建终端」选择项目 1（较小 id）触发挂载与 create action
     await user.click(screen.getByRole("button", { name: "新建终端" }));
-    await user.click(screen.getByRole("option", { name: "acme-api" }));
-
-    const mountedAcme = await screen.findByTestId("mock-terminals-activity:2");
-    expect(mountedAcme).toHaveAttribute("data-visible", "true");
-    expect(mountedAcme).toHaveAttribute("data-hide-sidebar", "true");
-    expect(mountedAcme).toHaveAttribute("data-last-action", "create:1");
-
-    // 经顶部全局 + 再选项目 1 触发项目 1 create action
-    await user.click(screen.getByRole("button", { name: "选择项目新建终端" }));
     await user.click(screen.getByRole("option", { name: "redwhisk" }));
 
     const mountedRedwhisk = await screen.findByTestId(
@@ -810,7 +801,25 @@ describe("SingleWindowTerminalsHost", () => {
     );
     expect(mountedRedwhisk).toHaveAttribute("data-visible", "true");
     expect(mountedRedwhisk).toHaveAttribute("data-hide-sidebar", "true");
-    expect(mountedRedwhisk).toHaveAttribute("data-last-action", "create:2");
+    expect(mountedRedwhisk).toHaveAttribute("data-last-action", "create:1");
+
+    // 经顶部全局 + 再选尚未活跃的项目 2（较大 id）触发项目 2 create action，并置顶到列表首位
+    await user.click(screen.getByRole("button", { name: "选择项目新建终端" }));
+    await user.click(screen.getByRole("option", { name: "acme-api" }));
+
+    const mountedAcme = await screen.findByTestId("mock-terminals-activity:2");
+    expect(mountedAcme).toHaveAttribute("data-visible", "true");
+    expect(mountedAcme).toHaveAttribute("data-hide-sidebar", "true");
+    expect(mountedAcme).toHaveAttribute("data-last-action", "create:2");
+
+    await waitFor(() => {
+      const headings = Array.from(
+        container.querySelectorAll(
+          ".project-terminals-collapse-section__toggle",
+        ),
+      ).map((el) => el.textContent?.trim());
+      expect(headings).toEqual(["acme-api(1)", "redwhisk(1)"]);
+    });
   });
 
   it("does not mark project inactive while initial create is pending after empty hydration", async () => {
@@ -952,6 +961,7 @@ describe("SingleWindowTerminalsHost", () => {
     let triggerCloseLastTerm!: (projectId: number) => void;
 
     function AllModeInteractiveHarness() {
+      const [mruIds, setMruIds] = useState<number[]>([2]);
       const [openedIds, setOpenedIds] = useState<number[]>([5, 1, 3, 2, 4, 6]);
       const [terminalsState, setTerminalsState] = useState<
         Record<number, ProjectTerminalsActivityState>
@@ -1065,10 +1075,13 @@ describe("SingleWindowTerminalsHost", () => {
                 issueNumber: 430,
               }),
             ]}
-            mruProjectIds={[2]}
+            mruProjectIds={mruIds}
             openedTerminalProjectIds={openedIds}
             projectTerminalsStateByProjectId={terminalsState}
-            onTouchProjectMru={touchProjectMru}
+            onTouchProjectMru={(pid) => {
+              touchProjectMru(pid);
+              setMruIds((prev) => [pid, ...prev.filter((id) => id !== pid)]);
+            }}
             onMarkTerminalProjectOpened={markTerminalProjectOpened}
             onSyncTerminalProjectActiveState={(pid, active) => {
               setOpenedIds((prev) => {
@@ -1103,20 +1116,38 @@ describe("SingleWindowTerminalsHost", () => {
     expect(screen.queryByText("Inactive Term")).toBeNull();
     expect(screen.queryByText(/Worktree 临时终端/)).toBeNull();
 
-    const sectionHeadings = Array.from(
-      container.querySelectorAll(".project-terminals-collapse-section__toggle"),
-    ).map((el) => el.textContent?.trim());
+    const getSectionHeadings = () =>
+      Array.from(
+        container.querySelectorAll(
+          ".project-terminals-collapse-section__toggle",
+        ),
+      ).map((el) => el.textContent?.trim());
+
     // MRU [2] 排首位，其余未命中 MRU 按 id 升序 [1, 4, 5]（虽然 opened 传入 [5, 1, 3, 2, 4, 6]）
-    expect(sectionHeadings).toEqual([
+    expect(getSectionHeadings()).toEqual([
       "acme-api(1)",
       "redwhisk(1)",
       "alpha-a(1)",
       "delta-z(1)",
     ]);
 
-    // 切项目 1 并校验 touchProjectMru & 隐藏 Session 终端
+    // 切项目 1 后不更新 MRU、项目分组保持原位，同时隐藏 Session 终端
     await user.click(screen.getByRole("button", { name: "Red Term" }));
-    expect(touchProjectMru).toHaveBeenCalledWith(1);
+    expect(touchProjectMru).not.toHaveBeenCalled();
+    expect(getSectionHeadings()).toEqual([
+      "acme-api(1)",
+      "redwhisk(1)",
+      "alpha-a(1)",
+      "delta-z(1)",
+    ]);
+    expect(screen.getByRole("button", { name: "Red Term" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Acme Term" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
     expect(screen.getByTestId("mock-terminals-activity:1")).toHaveAttribute(
       "data-visible",
       "true",
@@ -1125,13 +1156,50 @@ describe("SingleWindowTerminalsHost", () => {
       "Terminals:1:0",
     );
 
+    // 再切靠后项目 5 后仍保持原位且更新选中态
+    await user.click(screen.getByRole("button", { name: "Delta Term" }));
+    expect(touchProjectMru).not.toHaveBeenCalled();
+    expect(getSectionHeadings()).toEqual([
+      "acme-api(1)",
+      "redwhisk(1)",
+      "alpha-a(1)",
+      "delta-z(1)",
+    ]);
+    expect(screen.getByRole("button", { name: "Delta Term" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByTestId("mock-terminals-activity:5")).toHaveAttribute(
+      "data-visible",
+      "true",
+    );
+
+    // 点击已有活跃终端的项目 5 分组 + 新建终端后也不重排顺序
+    await user.click(
+      screen.getByRole("button", { name: "在 delta-z 新建终端" }),
+    );
+    expect(touchProjectMru).not.toHaveBeenCalled();
+    expect(screen.getByTestId("mock-terminals-activity:5")).toHaveAttribute(
+      "data-last-action",
+      "create:1",
+    );
+    await waitFor(() => {
+      expect(getSectionHeadings()).toEqual([
+        "acme-api(1)",
+        "redwhisk(1)",
+        "alpha-a(1)",
+        "delta-z(2)",
+      ]);
+    });
+
     // 项目头 +、编辑与关闭路由至 externalTerminalAction
     await user.click(
       screen.getByRole("button", { name: "在 acme-api 新建终端" }),
     );
+    expect(touchProjectMru).not.toHaveBeenCalled();
     expect(screen.getByTestId("mock-terminals-activity:2")).toHaveAttribute(
       "data-last-action",
-      "create:1",
+      "create:2",
     );
 
     await user.click(
@@ -1139,7 +1207,7 @@ describe("SingleWindowTerminalsHost", () => {
     );
     expect(screen.getByTestId("mock-terminals-activity:1")).toHaveAttribute(
       "data-last-action",
-      "edit:2",
+      "edit:3",
     );
 
     await user.click(
@@ -1147,7 +1215,7 @@ describe("SingleWindowTerminalsHost", () => {
     );
     expect(screen.getByTestId("mock-terminals-activity:1")).toHaveAttribute(
       "data-last-action",
-      "delete:3",
+      "delete:4",
     );
 
     // 关完项目 1 最后一条终端后自动从树移出
