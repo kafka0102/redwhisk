@@ -1,5 +1,11 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import {
+  isPermissionGranted,
+  removeActive,
+  requestPermission,
+  sendNotification,
+} from "@tauri-apps/plugin-notification";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   act,
@@ -15,10 +21,12 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   listAgentSessions,
+  readAgentTimeline,
   updateAgentSessionTitle,
   type AgentSessionListItem,
 } from "../../features/agents/agent-session-commands";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
+import { AGENT_SESSION_STREAM_EVENT } from "../../features/agents/message-stream/agent-stream-events";
 import { createDefaultSessionInlineTerminalPanelState } from "../../features/agents/session-workspace/session-inline-terminal-panel-state";
 import {
   clearSessionTerminalPanelsStoreForTest,
@@ -44,7 +52,9 @@ import {
 } from "../../features/project/project-commands";
 import { getProjectIssueSourceSettings } from "../../features/settings/issue-source-commands";
 import { ensureProjectTerminals } from "../../features/terminals/project-terminal-commands";
+import { playNotificationSound } from "../../shared/audio/notification-sound";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { NOTIFICATION_REMINDER_STORAGE_KEY } from "../../shared/i18n/i18n-constants";
 import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { WindowModeProvider } from "../../shared/window-mode/window-mode-context";
 import { makeAgentSession } from "../../test/agent-session-fixture";
@@ -80,8 +90,35 @@ const windowFullscreenMocks = vi.hoisted(() => ({
   useWindowFullscreen: vi.fn(() => false),
 }));
 
+const windowMocks = vi.hoisted(() => ({
+  isFocused: vi.fn().mockResolvedValue(false),
+  requestUserAttention: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("../../shared/window/use-window-fullscreen", () => ({
   useWindowFullscreen: () => windowFullscreenMocks.useWindowFullscreen(),
+}));
+
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    isFocused: windowMocks.isFocused,
+    requestUserAttention: windowMocks.requestUserAttention,
+  }),
+  UserAttentionType: {
+    Critical: "critical",
+    Informational: "informational",
+  },
+}));
+
+vi.mock("@tauri-apps/plugin-notification", () => ({
+  isPermissionGranted: vi.fn(),
+  removeActive: vi.fn(),
+  requestPermission: vi.fn(),
+  sendNotification: vi.fn(),
+}));
+
+vi.mock("../../shared/audio/notification-sound", () => ({
+  playNotificationSound: vi.fn(),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -96,6 +133,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 vi.mock("../../features/agents/agent-session-commands", () => ({
   listAgentSessions: vi.fn(),
+  readAgentTimeline: vi.fn(),
   updateAgentSessionTitle: vi.fn(),
 }));
 vi.mock("../../features/issues/issue-commands", async (importOriginal) => {
@@ -382,7 +420,13 @@ const initializeLocalDataMock = vi.mocked(initializeLocalData);
 const listProjectsMock = vi.mocked(listProjects);
 const validateProjectRepoPathMock = vi.mocked(validateProjectRepoPath);
 const listAgentSessionsMock = vi.mocked(listAgentSessions);
+const readAgentTimelineMock = vi.mocked(readAgentTimeline);
 const updateAgentSessionTitleMock = vi.mocked(updateAgentSessionTitle);
+const isPermissionGrantedMock = vi.mocked(isPermissionGranted);
+const removeActiveMock = vi.mocked(removeActive);
+const requestPermissionMock = vi.mocked(requestPermission);
+const sendNotificationMock = vi.mocked(sendNotification);
+const playNotificationSoundMock = vi.mocked(playNotificationSound);
 const getProjectIssueSourceSettingsMock = vi.mocked(
   getProjectIssueSourceSettings,
 );
@@ -434,10 +478,23 @@ async function openSessionsView(
 
 describe("SingleWindowWorkbenchApp", () => {
   beforeEach(() => {
+    window.localStorage.removeItem(NOTIFICATION_REMINDER_STORAGE_KEY);
     clearSessionTerminalPanelsStoreForTest();
     resetIssuePageStateCacheForTests();
     tauriEventMocks.listeners.length = 0;
     tauriEventMocks.unlisten.mockReset();
+    windowMocks.isFocused.mockReset().mockResolvedValue(false);
+    windowMocks.requestUserAttention.mockReset().mockResolvedValue(undefined);
+    isPermissionGrantedMock.mockReset().mockResolvedValue(true);
+    removeActiveMock.mockReset().mockResolvedValue(undefined);
+    requestPermissionMock.mockReset().mockResolvedValue("granted");
+    sendNotificationMock.mockReset();
+    playNotificationSoundMock.mockReset();
+    readAgentTimelineMock.mockReset().mockResolvedValue({
+      items: [],
+      effort: null,
+      model: null,
+    });
     childPropsCapture.unifiedSettingsProps = null;
     childPropsCapture.sessionsPaneProps = null;
     childPropsCapture.draftViewProps = null;
@@ -2632,5 +2689,76 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(
       screen.getByRole("button", { name: /^所有项目$/ }),
     ).toBeInTheDocument();
+  });
+
+  it("单窗口工作台加载跨项目会话后收到 AGENT_SESSION_STREAM_EVENT turn_completed 触发系统通知与提示音", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "true");
+    renderWorkbench();
+
+    await openSessionsView(user);
+
+    await act(async () => {
+      emitTauriEvent(AGENT_SESSION_STREAM_EVENT, {
+        projectId: 2,
+        sessionId: 202,
+        seq: 1,
+        epoch: "epoch-workbench-1",
+        event: {
+          type: "turn_completed",
+          turnId: "turn-202",
+          usage: null,
+        },
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(sendNotificationMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: "acme-api · #8 已完成最新一轮输出。",
+          title: "acme-api 会话已更新",
+        }),
+      );
+    });
+    expect(windowMocks.requestUserAttention).toHaveBeenCalledWith(
+      "informational",
+    );
+    expect(playNotificationSoundMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("单窗口工作台在通知提醒关闭时收到 turn_completed 发送通知但不播放提示音", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "false");
+    renderWorkbench();
+
+    await openSessionsView(user);
+
+    await act(async () => {
+      emitTauriEvent(AGENT_SESSION_STREAM_EVENT, {
+        projectId: 2,
+        sessionId: 202,
+        seq: 2,
+        epoch: "epoch-workbench-2",
+        event: {
+          type: "turn_completed",
+          turnId: "turn-202-2",
+          usage: null,
+        },
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(sendNotificationMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: "acme-api · #8 已完成最新一轮输出。",
+          title: "acme-api 会话已更新",
+        }),
+      );
+    });
+    expect(playNotificationSoundMock).not.toHaveBeenCalled();
   });
 });

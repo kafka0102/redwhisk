@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -6,16 +6,15 @@ import type {
   AgentTimelineItem,
   TimelineHistoryItem,
 } from "../agent-stream-types";
-import { I18nProvider } from "../../../shared/i18n/i18n";
-import { makeAgentSession } from "../../../test/agent-session-fixture";
-import {
-  listAgentSessions,
-  readAgentTimeline,
-} from "../agent-session-commands";
-import { useAgentSessionNotifications } from "./use-agent-session-notifications";
+import type { AgentSessionListItem } from "../agent-session-commands";
+import { readAgentTimeline } from "../agent-session-commands";
 import { playNotificationSound } from "../../../shared/audio/notification-sound";
+import { I18nProvider, useI18n } from "../../../shared/i18n/i18n";
 import { NOTIFICATION_REMINDER_STORAGE_KEY } from "../../../shared/i18n/i18n-constants";
+import { makeAgentSession } from "../../../test/agent-session-fixture";
+import { AGENT_SESSION_STREAM_EVENT } from "../message-stream/agent-stream-events";
 import type { AgentSessionNotificationTransport } from "./agent-session-notification-transport";
+import { useAgentSessionNotifications } from "./use-agent-session-notifications";
 
 const mocks = vi.hoisted(() => ({
   listeners: [] as Array<{
@@ -38,79 +37,94 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 vi.mock("../agent-session-commands", () => ({
-  listAgentSessions: vi.fn(),
   readAgentTimeline: vi.fn(),
 }));
-
-function historyItems(items: AgentTimelineItem[]): TimelineHistoryItem[] {
-  return items.map((item) => ({ item }));
-}
 
 vi.mock("../../../shared/audio/notification-sound", () => ({
   playNotificationSound: vi.fn(),
 }));
 
-const listAgentSessionsMock = vi.mocked(listAgentSessions);
 const readAgentTimelineMock = vi.mocked(readAgentTimeline);
 const mockedPlayNotificationSound = vi.mocked(playNotificationSound);
 
-function Probe({
-  pollIntervalMs,
-  projectId,
-  projectName,
-  transport,
-}: {
-  pollIntervalMs?: number;
-  projectId: number;
-  projectName: string;
+interface ProbeProps {
+  projects: ReadonlyArray<{ id: number; name: string }>;
+  sessions: ReadonlyArray<AgentSessionListItem>;
   transport: AgentSessionNotificationTransport;
-}) {
-  useAgentSessionNotifications({
-    pollIntervalMs,
-    projectId,
-    projectName,
-    transport,
-  });
-  return <div data-testid="probe" />;
 }
 
-async function renderProbe({
-  projectId = 1,
-  projectName = "RedWhisk",
-  pollIntervalMs,
-  transport,
-}: {
-  projectId?: number;
-  projectName?: string;
-  pollIntervalMs?: number;
-  transport: AgentSessionNotificationTransport;
-}) {
-  const result = render(
-    <I18nProvider>
-      <Probe
-        pollIntervalMs={pollIntervalMs}
-        projectId={projectId}
-        projectName={projectName}
-        transport={transport}
-      />
-    </I18nProvider>,
+function Probe({ projects, sessions, transport }: ProbeProps) {
+  const { notificationReminder, setNotificationReminder } = useI18n();
+  useAgentSessionNotifications({
+    projects,
+    sessions,
+    transport,
+  });
+  return (
+    <div data-testid="probe">
+      <button
+        type="button"
+        onClick={() => setNotificationReminder(!notificationReminder)}
+      >
+        toggle-reminder
+      </button>
+    </div>
   );
+}
 
+async function flushMicrotasks(): Promise<void> {
   await act(async () => {
     await Promise.resolve();
     await Promise.resolve();
   });
+}
 
-  return result;
+async function renderProbe({
+  projects = [{ id: 1, name: "RedWhisk" }],
+  sessions = [],
+  transport,
+}: {
+  projects?: ReadonlyArray<{ id: number; name: string }>;
+  sessions?: ReadonlyArray<AgentSessionListItem>;
+  transport: AgentSessionNotificationTransport;
+}) {
+  const result = render(
+    <I18nProvider>
+      <Probe projects={projects} sessions={sessions} transport={transport} />
+    </I18nProvider>,
+  );
+
+  await flushMicrotasks();
+
+  return {
+    ...result,
+    async updateProps(next: {
+      projects?: ReadonlyArray<{ id: number; name: string }>;
+      sessions?: ReadonlyArray<AgentSessionListItem>;
+    }) {
+      result.rerender(
+        <I18nProvider>
+          <Probe
+            projects={next.projects ?? projects}
+            sessions={next.sessions ?? sessions}
+            transport={transport}
+          />
+        </I18nProvider>,
+      );
+      await flushMicrotasks();
+    },
+  };
+}
+
+function historyItems(items: AgentTimelineItem[]): TimelineHistoryItem[] {
+  return items.map((item) => ({ item }));
 }
 
 describe("useAgentSessionNotifications", () => {
   beforeEach(() => {
     mocks.listeners.length = 0;
     mocks.unlisten.mockClear();
-    listAgentSessionsMock.mockReset();
     readAgentTimelineMock.mockReset();
-    listAgentSessionsMock.mockResolvedValue({ sessions: [] });
     readAgentTimelineMock.mockResolvedValue({
       items: historyItems([]),
       effort: null,
@@ -153,10 +167,19 @@ describe("useAgentSessionNotifications", () => {
 
   it("sends a system notification naming the project and issue number", async () => {
     const transport = createTransport({ isWindowFocused: false });
-    listAgentSessionsMock.mockResolvedValue({
-      sessions: [session({ sessionId: 2, status: "running", issueNumber: 12 })],
+    await renderProbe({
+      projects: [{ id: 1, name: "RedWhisk" }],
+      sessions: [
+        session({
+          projectId: 1,
+          projectName: "RedWhisk",
+          sessionId: 2,
+          status: "running",
+          issueNumber: 12,
+        }),
+      ],
+      transport,
     });
-    await renderProbe({ transport });
 
     await emit({
       projectId: 1,
@@ -181,24 +204,161 @@ describe("useAgentSessionNotifications", () => {
     expect(transport.showInAppNotification).not.toHaveBeenCalled();
   });
 
-  it("ignores events from other projects", async () => {
+  it("notifies across multiple projects and resolves each projectName and issueNumber", async () => {
+    const transport = createTransport({ isWindowFocused: false });
+    await renderProbe({
+      projects: [
+        { id: 1, name: "RedWhisk" },
+        { id: 2, name: "AcmeAPI" },
+      ],
+      sessions: [
+        session({
+          projectId: 1,
+          projectName: "RedWhisk",
+          sessionId: 10,
+          status: "running",
+          issueNumber: 12,
+        }),
+        session({
+          projectId: 2,
+          projectName: "AcmeAPI",
+          sessionId: 20,
+          status: "running",
+          issueNumber: 34,
+        }),
+      ],
+      transport,
+    });
+
+    await emit({
+      projectId: 1,
+      sessionId: 10,
+      seq: 1,
+      epoch: "epoch-1",
+      event: {
+        type: "turn_completed",
+        turnId: "turn-1",
+        usage: null,
+      },
+    });
+    await emit({
+      projectId: 2,
+      sessionId: 20,
+      seq: 1,
+      epoch: "epoch-2",
+      event: {
+        type: "turn_completed",
+        turnId: "turn-2",
+        usage: null,
+      },
+    });
+
+    expect(transport.sendSystemNotification).toHaveBeenCalledTimes(2);
+    expect(transport.sendSystemNotification).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        body: "RedWhisk · #12 has finished the latest turn.",
+        title: "RedWhisk session updated",
+      }),
+    );
+    expect(transport.sendSystemNotification).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        body: "AcmeAPI · #34 has finished the latest turn.",
+        title: "AcmeAPI session updated",
+      }),
+    );
+  });
+
+  it("falls back projectName from projects list to session metadata and then empty string", async () => {
+    const transport = createTransport({ isWindowFocused: true });
+    await renderProbe({
+      projects: [{ id: 1, name: "Latest Project Name" }],
+      sessions: [
+        session({
+          projectId: 1,
+          projectName: "Stale Session Project",
+          sessionId: 11,
+          status: "running",
+          issueNumber: 5,
+        }),
+        session({
+          projectId: 9,
+          projectName: "Session Only Project",
+          sessionId: 91,
+          status: "running",
+          issueNumber: null,
+        }),
+      ],
+      transport,
+    });
+
+    // 级 1：projects 列表优先于 session.projectName
+    await emit({
+      projectId: 1,
+      sessionId: 11,
+      seq: 1,
+      epoch: "epoch-1",
+      event: { type: "turn_completed", turnId: "t-1", usage: null },
+    });
+    expect(transport.showInAppNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: "Latest Project Name · #5 has finished the latest turn.",
+        title: "Latest Project Name session updated",
+      }),
+    );
+
+    // 级 2：projects 缺失该项目时回退到 session.projectName，且 issueNumber=null 时回退 undefined
+    await emit({
+      projectId: 9,
+      sessionId: 91,
+      seq: 2,
+      epoch: "epoch-2",
+      event: { type: "turn_completed", turnId: "t-2", usage: null },
+    });
+    expect(transport.showInAppNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: "Session Only Project has finished the latest turn.",
+        title: "Session Only Project session updated",
+      }),
+    );
+
+    // 级 3：projects 与 sessions 均未命中时回退为空字符串 ""
+    await emit({
+      projectId: 99,
+      sessionId: 999,
+      seq: 3,
+      epoch: "epoch-3",
+      event: { type: "turn_completed", turnId: "t-3", usage: null },
+    });
+    expect(transport.showInAppNotification).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        body: " has finished the latest turn.",
+        title: " session updated",
+      }),
+    );
+  });
+
+  it("ignores non-notifiable stream events", async () => {
+    window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "true");
     const transport = createTransport({ isWindowFocused: false });
     await renderProbe({ transport });
 
     await emit({
-      projectId: 99,
+      projectId: 1,
       sessionId: 2,
-      seq: 6,
+      seq: 1,
       epoch: "epoch-1",
       event: {
-        type: "turn_failed",
+        type: "turn_started",
         turnId: "turn-1",
-        error: "Network error",
       },
     });
 
-    expect(transport.sendSystemNotification).not.toHaveBeenCalled();
     expect(transport.showInAppNotification).not.toHaveBeenCalled();
+    expect(transport.sendSystemNotification).not.toHaveBeenCalled();
+    expect(transport.requestAttention).not.toHaveBeenCalled();
+    expect(mockedPlayNotificationSound).not.toHaveBeenCalled();
   });
 
   it("deduplicates the same event envelope", async () => {
@@ -223,15 +383,39 @@ describe("useAgentSessionNotifications", () => {
     expect(transport.requestAttention).toHaveBeenCalledTimes(1);
   });
 
-  it("notifies when a running session closes with recent timeline context", async () => {
+  it("falls back to in-app notification when isWindowFocused rejects", async () => {
     const transport = createTransport({ isWindowFocused: false });
-    listAgentSessionsMock
-      .mockResolvedValueOnce({
-        sessions: [session({ sessionId: 8, status: "running" })],
-      })
-      .mockResolvedValue({
-        sessions: [session({ sessionId: 8, status: "closed" })],
-      });
+    vi.mocked(transport.isWindowFocused).mockRejectedValueOnce(
+      new Error("window unavailable"),
+    );
+    await renderProbe({ transport });
+
+    await emit({
+      projectId: 1,
+      sessionId: 2,
+      seq: 10,
+      epoch: "epoch-1",
+      event: {
+        type: "turn_failed",
+        turnId: "turn-1",
+        error: "Crash",
+      },
+    });
+
+    expect(transport.showInAppNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: "Crash",
+        level: "urgent",
+        title: "RedWhisk session failed",
+      }),
+    );
+    expect(transport.sendSystemNotification).not.toHaveBeenCalled();
+    expect(transport.requestAttention).not.toHaveBeenCalled();
+  });
+
+  it("notifies when a running session closes with recent timeline context and uses latest project name", async () => {
+    window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "true");
+    const transport = createTransport({ isWindowFocused: false });
     readAgentTimelineMock.mockResolvedValue({
       effort: null,
       model: null,
@@ -241,14 +425,25 @@ describe("useAgentSessionNotifications", () => {
       ]),
     });
 
-    await renderProbe({ pollIntervalMs: 10, transport });
+    const runningSession = session({
+      projectId: 2,
+      projectName: "OldAcmeName",
+      sessionId: 8,
+      status: "running",
+    });
+    const probe = await renderProbe({
+      projects: [{ id: 2, name: "AcmeAPI" }],
+      sessions: [runningSession],
+      transport,
+    });
 
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 20));
+    await probe.updateProps({
+      projects: [{ id: 2, name: "AcmeAPI" }],
+      sessions: [{ ...runningSession, status: "closed" }],
     });
 
     expect(readAgentTimelineMock).toHaveBeenCalledWith({
-      projectId: 1,
+      projectId: 2,
       sessionId: 8,
     });
     expect(transport.sendSystemNotification).toHaveBeenCalledWith(
@@ -256,20 +451,41 @@ describe("useAgentSessionNotifications", () => {
         body: expect.stringContaining("Monitor implementation finished."),
         durationMs: 300_000,
         level: "normal",
-        title: "RedWhisk session completed",
+        title: "AcmeAPI session completed",
+      }),
+    );
+    expect(mockedPlayNotificationSound).not.toHaveBeenCalled();
+  });
+
+  it("falls back to session.projectName for status transition when project is absent from projects list", async () => {
+    const transport = createTransport({ isWindowFocused: false });
+    const runningSession = session({
+      projectId: 55,
+      projectName: "FallbackProject",
+      sessionId: 88,
+      status: "running",
+    });
+    const probe = await renderProbe({
+      projects: [],
+      sessions: [runningSession],
+      transport,
+    });
+
+    await probe.updateProps({
+      projects: [],
+      sessions: [{ ...runningSession, status: "closed" }],
+    });
+
+    expect(transport.sendSystemNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: "normal",
+        title: "FallbackProject session completed",
       }),
     );
   });
 
   it("does not show the long completion summary as an in-app notification when focused", async () => {
     const transport = createTransport({ isWindowFocused: true });
-    listAgentSessionsMock
-      .mockResolvedValueOnce({
-        sessions: [session({ sessionId: 8, status: "running" })],
-      })
-      .mockResolvedValue({
-        sessions: [session({ sessionId: 8, status: "closed" })],
-      });
     readAgentTimelineMock.mockResolvedValue({
       effort: null,
       model: null,
@@ -282,10 +498,21 @@ describe("useAgentSessionNotifications", () => {
       ]),
     });
 
-    await renderProbe({ pollIntervalMs: 10, transport });
+    const runningSession = session({
+      projectId: 1,
+      projectName: "RedWhisk",
+      sessionId: 8,
+      status: "running",
+    });
+    const probe = await renderProbe({
+      projects: [{ id: 1, name: "RedWhisk" }],
+      sessions: [runningSession],
+      transport,
+    });
 
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 20));
+    await probe.updateProps({
+      projects: [{ id: 1, name: "RedWhisk" }],
+      sessions: [{ ...runningSession, status: "closed" }],
     });
 
     expect(readAgentTimelineMock).toHaveBeenCalledWith({
@@ -297,27 +524,49 @@ describe("useAgentSessionNotifications", () => {
     expect(transport.requestAttention).not.toHaveBeenCalled();
   });
 
-  it("sends an urgent notification when a running session crashes", async () => {
+  it("sends an urgent notification when a running session crashes and degrades safely when readAgentTimeline throws", async () => {
     const transport = createTransport({ isWindowFocused: false });
-    listAgentSessionsMock
+    readAgentTimelineMock
       .mockResolvedValueOnce({
-        sessions: [session({ sessionId: 9, status: "running" })],
+        effort: null,
+        model: null,
+        items: historyItems([
+          { type: "error", message: "Process exited with code 1." },
+        ]),
       })
-      .mockResolvedValue({
-        sessions: [session({ sessionId: 9, status: "crashed" })],
-      });
-    readAgentTimelineMock.mockResolvedValue({
-      effort: null,
-      model: null,
-      items: historyItems([
-        { type: "error", message: "Process exited with code 1." },
-      ]),
+      .mockRejectedValueOnce(new Error("timeline read failed"));
+
+    const crashA = session({
+      projectId: 1,
+      projectName: "RedWhisk",
+      sessionId: 9,
+      status: "running",
+    });
+    const crashB = session({
+      projectId: 2,
+      projectName: "AcmeAPI",
+      sessionId: 10,
+      status: "running",
     });
 
-    await renderProbe({ pollIntervalMs: 10, transport });
+    const probe = await renderProbe({
+      projects: [
+        { id: 1, name: "RedWhisk" },
+        { id: 2, name: "AcmeAPI" },
+      ],
+      sessions: [crashA, crashB],
+      transport,
+    });
 
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 20));
+    await probe.updateProps({
+      projects: [
+        { id: 1, name: "RedWhisk" },
+        { id: 2, name: "AcmeAPI" },
+      ],
+      sessions: [
+        { ...crashA, status: "crashed" },
+        { ...crashB, status: "crashed" },
+      ],
     });
 
     expect(transport.requestAttention).toHaveBeenCalledWith("urgent");
@@ -328,34 +577,158 @@ describe("useAgentSessionNotifications", () => {
         title: "RedWhisk session failed",
       }),
     );
+    expect(transport.sendSystemNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.stringContaining("No final summary was captured."),
+        level: "urgent",
+        title: "AcmeAPI session failed",
+      }),
+    );
   });
 
-  it("session running->closed 不播放提示音（声音改由 turn 完成触发）", async () => {
-    window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "true");
+  it("still shows an in-app urgent notification when a running session crashes while focused", async () => {
     const transport = createTransport({ isWindowFocused: true });
-    listAgentSessionsMock
-      .mockResolvedValueOnce({
-        sessions: [session({ sessionId: 8, status: "running" })],
-      })
-      .mockResolvedValue({
-        sessions: [session({ sessionId: 8, status: "closed" })],
-      });
-    readAgentTimelineMock.mockResolvedValue({
-      effort: null,
-      model: null,
-      items: [],
+    const runningSession = session({
+      projectId: 1,
+      projectName: "RedWhisk",
+      sessionId: 15,
+      status: "running",
+    });
+    const probe = await renderProbe({
+      projects: [{ id: 1, name: "RedWhisk" }],
+      sessions: [runningSession],
+      transport,
     });
 
-    await renderProbe({ pollIntervalMs: 10, transport });
-
-    await act(async () => {
-      await new Promise((resolve) => window.setTimeout(resolve, 20));
+    await probe.updateProps({
+      projects: [{ id: 1, name: "RedWhisk" }],
+      sessions: [{ ...runningSession, status: "crashed" }],
     });
 
-    expect(mockedPlayNotificationSound).not.toHaveBeenCalled();
+    expect(transport.showInAppNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        level: "urgent",
+        title: "RedWhisk session failed",
+      }),
+    );
   });
 
-  it("偏好开启时 turn_completed 播放提示音（不受窗口聚焦门控）", async () => {
+  it("does not notify when a running session transitions to stopped", async () => {
+    const transport = createTransport({ isWindowFocused: false });
+    const runningSession = session({
+      projectId: 1,
+      projectName: "RedWhisk",
+      sessionId: 16,
+      status: "running",
+    });
+    const probe = await renderProbe({
+      projects: [{ id: 1, name: "RedWhisk" }],
+      sessions: [runningSession],
+      transport,
+    });
+
+    await probe.updateProps({
+      projects: [{ id: 1, name: "RedWhisk" }],
+      sessions: [{ ...runningSession, status: "stopped" }],
+    });
+
+    expect(readAgentTimelineMock).not.toHaveBeenCalled();
+    expect(transport.sendSystemNotification).not.toHaveBeenCalled();
+    expect(transport.showInAppNotification).not.toHaveBeenCalled();
+  });
+
+  it("does not notify for initial closed/crashed sessions or after a running session is removed and reappears", async () => {
+    const transport = createTransport({ isWindowFocused: false });
+    const initialClosed = session({
+      projectId: 1,
+      projectName: "RedWhisk",
+      sessionId: 30,
+      status: "closed",
+    });
+    const initialCrashed = session({
+      projectId: 2,
+      projectName: "AcmeAPI",
+      sessionId: 31,
+      status: "crashed",
+    });
+    const probe = await renderProbe({
+      projects: [
+        { id: 1, name: "RedWhisk" },
+        { id: 2, name: "AcmeAPI" },
+      ],
+      sessions: [initialClosed, initialCrashed],
+      transport,
+    });
+
+    expect(readAgentTimelineMock).not.toHaveBeenCalled();
+    expect(transport.sendSystemNotification).not.toHaveBeenCalled();
+
+    // 异步拉取场景：首帧 sessions 为空 []，随后加载到已有 closed/crashed 会话也不误报
+    const emptyProbe = await renderProbe({
+      projects: [
+        { id: 1, name: "RedWhisk" },
+        { id: 2, name: "AcmeAPI" },
+      ],
+      sessions: [],
+      transport,
+    });
+    await emptyProbe.updateProps({
+      projects: [
+        { id: 1, name: "RedWhisk" },
+        { id: 2, name: "AcmeAPI" },
+      ],
+      sessions: [
+        session({
+          projectId: 1,
+          projectName: "RedWhisk",
+          sessionId: 34,
+          status: "closed",
+        }),
+        session({
+          projectId: 2,
+          projectName: "AcmeAPI",
+          sessionId: 35,
+          status: "crashed",
+        }),
+      ],
+    });
+
+    // 异步移除场景：running 会话被移除后，同 sessionId 再以 closed 出现不误报
+    const runningSession = session({
+      projectId: 1,
+      projectName: "RedWhisk",
+      sessionId: 32,
+      status: "running",
+    });
+    await probe.updateProps({
+      projects: [{ id: 1, name: "RedWhisk" }],
+      sessions: [runningSession],
+    });
+    // 从 sessions 移除 runningSession，应从 sessionStatusByIdRef 中清除
+    await probe.updateProps({
+      projects: [{ id: 1, name: "RedWhisk" }],
+      sessions: [],
+    });
+    // 同 sessionId 重新以 closed 出现，不能因旧 running 状态残留而误发通知
+    await probe.updateProps({
+      projects: [{ id: 1, name: "RedWhisk" }],
+      sessions: [
+        { ...runningSession, status: "closed" },
+        session({
+          projectId: 2,
+          projectName: "AcmeAPI",
+          sessionId: 33,
+          status: "crashed",
+        }),
+      ],
+    });
+
+    expect(readAgentTimelineMock).not.toHaveBeenCalled();
+    expect(transport.sendSystemNotification).not.toHaveBeenCalled();
+    expect(transport.showInAppNotification).not.toHaveBeenCalled();
+  });
+
+  it("偏好开启时 turn_completed 播放提示音（不受窗口聚焦门控），非 turn_completed 不播放", async () => {
     window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "true");
     const transport = createTransport({ isWindowFocused: true });
 
@@ -372,15 +745,47 @@ describe("useAgentSessionNotifications", () => {
         usage: null,
       },
     });
+    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
+
+    await emit({
+      projectId: 1,
+      sessionId: 2,
+      seq: 9,
+      epoch: "epoch-1",
+      event: {
+        type: "turn_failed",
+        turnId: "turn-2",
+        error: "Failed",
+      },
+    });
+    await emit({
+      projectId: 1,
+      sessionId: 2,
+      seq: 10,
+      epoch: "epoch-1",
+      event: {
+        type: "permission_requested",
+        request: {
+          id: "req-2",
+          kind: "tool",
+          title: "Approve",
+          actions: [],
+        },
+      },
+    });
 
     expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
   });
 
-  it("偏好关闭时 turn_completed 不播放提示音", async () => {
+  it("偏好关闭时不播放提示音，且动态切换开关无需重建事件监听即可读到最新值", async () => {
     window.localStorage.setItem(NOTIFICATION_REMINDER_STORAGE_KEY, "false");
     const transport = createTransport({ isWindowFocused: false });
 
     await renderProbe({ transport });
+    const streamListenersBefore = mocks.listeners.filter(
+      (listener) => listener.eventName === AGENT_SESSION_STREAM_EVENT,
+    );
+    expect(streamListenersBefore).toHaveLength(1);
 
     await emit({
       projectId: 1,
@@ -393,43 +798,32 @@ describe("useAgentSessionNotifications", () => {
         usage: null,
       },
     });
-
     expect(mockedPlayNotificationSound).not.toHaveBeenCalled();
-  });
+    expect(transport.sendSystemNotification).toHaveBeenCalledTimes(1);
 
-  it("recomputes statuses from agent-session-list-changed instead of waiting for the poll", async () => {
-    // 事件去抖用真实计时会让断言依赖机器负载，这里用假计时器精确推进 300ms 去抖窗口。
-    vi.useFakeTimers();
-    try {
-      const transport = createTransport({ isWindowFocused: true });
-      listAgentSessionsMock.mockResolvedValue({
-        sessions: [session({ sessionId: 3, status: "running" })],
-      });
+    // 切换开启 reminder，事件监听数量保持不变且下次 turn_completed 播放提示音
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "toggle-reminder" }));
+      await Promise.resolve();
+    });
+    expect(
+      mocks.listeners.filter(
+        (listener) => listener.eventName === AGENT_SESSION_STREAM_EVENT,
+      ),
+    ).toHaveLength(1);
 
-      // 兜底轮询拉到 60s：若重算来自轮询，这次断言不会成立。
-      await renderProbe({ pollIntervalMs: 60_000, transport });
-      expect(listAgentSessionsMock).toHaveBeenCalledTimes(1);
-
-      const listChangedListener = mocks.listeners.find(
-        (listener) => listener.eventName === "agent-session-list-changed",
-      );
-      expect(listChangedListener).toBeDefined();
-
-      await act(async () => {
-        listChangedListener?.callback({
-          payload: {
-            projectId: 1,
-            reason: "turn_grace_finalized",
-            sessionId: 3,
-          } as unknown as AgentStreamEventEnvelope,
-        });
-        await vi.advanceTimersByTimeAsync(300);
-      });
-
-      expect(listAgentSessionsMock).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
+    await emit({
+      projectId: 1,
+      sessionId: 2,
+      seq: 10,
+      epoch: "epoch-1",
+      event: {
+        type: "turn_completed",
+        turnId: "turn-2",
+        usage: null,
+      },
+    });
+    expect(mockedPlayNotificationSound).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -447,8 +841,11 @@ function createTransport({
 }
 
 async function emit(envelope: AgentStreamEventEnvelope): Promise<void> {
+  const streamListener = mocks.listeners.find(
+    (listener) => listener.eventName === AGENT_SESSION_STREAM_EVENT,
+  );
   await act(async () => {
-    mocks.listeners[0].callback({ payload: envelope });
+    streamListener?.callback({ payload: envelope });
     await Promise.resolve();
     await Promise.resolve();
   });
@@ -456,10 +853,14 @@ async function emit(envelope: AgentStreamEventEnvelope): Promise<void> {
 
 function session({
   issueNumber = null,
+  projectId = 1,
+  projectName = "RedWhisk",
   sessionId,
   status,
 }: {
   issueNumber?: number | null;
+  projectId?: number;
+  projectName?: string;
   sessionId: number;
   status: "running" | "closed" | "crashed" | "stopped";
 }) {
@@ -473,6 +874,8 @@ function session({
     agentProfileName: "Test Profile",
     isTurnRunning: status === "running",
     originBranch: null,
+    projectId,
+    projectName,
     workspaceBranch: null,
     lastActiveAt: 1_780_638_000_000,
     number: sessionId,

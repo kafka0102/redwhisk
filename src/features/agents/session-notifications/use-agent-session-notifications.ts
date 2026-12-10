@@ -3,10 +3,7 @@ import { useEffect, useRef } from "react";
 import { playNotificationSound } from "../../../shared/audio/notification-sound";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { useTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
-import {
-  listAgentSessions,
-  readAgentTimeline,
-} from "../agent-session-commands";
+import { readAgentTimeline } from "../agent-session-commands";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type {
   AgentStreamEventEnvelope,
@@ -14,11 +11,6 @@ import type {
   TimelineHistoryItem,
 } from "../agent-stream-types";
 import { AGENT_SESSION_STREAM_EVENT } from "../message-stream/agent-stream-events";
-import {
-  AGENT_SESSION_LIST_CHANGED_EVENT,
-  type AgentSessionListChangedEvent,
-} from "../agent-session-events";
-import { subscribeTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
 import {
   createAgentSessionNotificationIntent,
   type AgentSessionNotificationIntent,
@@ -29,51 +21,63 @@ import {
 } from "./agent-session-notification-transport";
 import { createAgentSessionStatusNotificationIntent } from "./session-monitor-rules";
 
-/**
- * 状态兜底轮询间隔。会话状态变化以 `agent-session-list-changed` 事件为主路径
- * （见下方 effect），轮询只兜住事件丢失，故取 5s；原先 1.5s × 每个项目窗口是
- * 无谓的全窗口常驻负载。
- */
-const DEFAULT_SESSION_STATUS_POLL_INTERVAL_MS = 5_000;
-/** 事件触发重算的去抖窗口：一次 turn 结束会连发多条 list-changed。 */
-const SESSION_STATUS_EVENT_DEBOUNCE_MS = 300;
+interface AgentSessionNotificationProject {
+  id: number;
+  name: string;
+}
+
+interface SessionNotificationMeta {
+  issueNumber: number | null;
+  projectName: string;
+}
 
 interface UseAgentSessionNotificationsArgs {
-  pollIntervalMs?: number;
-  projectId: number;
-  projectName: string;
+  projects: ReadonlyArray<AgentSessionNotificationProject>;
+  sessions: ReadonlyArray<AgentSessionListItem>;
   transport?: AgentSessionNotificationTransport;
 }
 
 export function useAgentSessionNotifications({
-  pollIntervalMs = DEFAULT_SESSION_STATUS_POLL_INTERVAL_MS,
-  projectId,
-  projectName,
+  projects,
+  sessions,
   transport = agentSessionNotificationTransport,
 }: UseAgentSessionNotificationsArgs): void {
   const { messages, notificationReminder } = useI18n();
   const notifiedKeysRef = useRef<Set<string>>(new Set());
+  const projectsByIdRef = useRef<Map<number, string>>(new Map());
   const sessionStatusByIdRef = useRef<
     Map<number, AgentSessionListItem["status"]>
   >(new Map());
-  const issueNumberBySessionIdRef = useRef<Map<number, number>>(new Map());
+  const sessionMetaByIdRef = useRef<Map<number, SessionNotificationMeta>>(
+    new Map(),
+  );
+  const messagesRef = useRef(messages);
+  const notificationReminderRef = useRef(notificationReminder);
 
   useEffect(() => {
-    notifiedKeysRef.current.clear();
-    sessionStatusByIdRef.current.clear();
-    issueNumberBySessionIdRef.current.clear();
-  }, [projectId]);
+    messagesRef.current = messages;
+    notificationReminderRef.current = notificationReminder;
+  }, [messages, notificationReminder]);
+
+  useEffect(() => {
+    const nextProjectsById = new Map<number, string>();
+    for (const project of projects) {
+      nextProjectsById.set(project.id, project.name);
+    }
+    projectsByIdRef.current = nextProjectsById;
+  }, [projects]);
 
   useTauriEvent<AgentStreamEventEnvelope>(
     AGENT_SESSION_STREAM_EVENT,
     (envelope) => {
-      if (envelope.projectId !== projectId) {
-        return;
-      }
-
+      const sessionMeta = sessionMetaByIdRef.current.get(envelope.sessionId);
+      const projectName =
+        projectsByIdRef.current.get(envelope.projectId) ??
+        sessionMeta?.projectName ??
+        "";
       const intent = createAgentSessionNotificationIntent(envelope, {
-        copy: messages.agentNotifications,
-        issueNumber: issueNumberBySessionIdRef.current.get(envelope.sessionId),
+        copy: messagesRef.current.agentNotifications,
+        issueNumber: sessionMeta?.issueNumber ?? undefined,
         projectName,
       });
       if (!intent) {
@@ -93,7 +97,10 @@ export function useAgentSessionNotifications({
       );
       // 每轮 turn 完成播放一次提示音：声音针对 session，不受窗口聚焦门控，
       // 即使用户盯着窗口也能听到；偏好关闭时静默。
-      if (envelope.event.type === "turn_completed" && notificationReminder) {
+      if (
+        envelope.event.type === "turn_completed" &&
+        notificationReminderRef.current
+      ) {
         playNotificationSound();
       }
       void deliverNotification(intent, transport);
@@ -101,106 +108,48 @@ export function useAgentSessionNotifications({
   );
 
   useEffect(() => {
-    let isDisposed = false;
-    // 多窗口 / 后端繁忙时请求可能来不及返回；堆叠只会继续放大负载。
-    // 上一次未结算就跳过本次触发，下一次触发会照常补上。
-    let isStatusPollInFlight = false;
-    let eventDebounceTimer: number | null = null;
+    const nextStatusById = new Map<number, AgentSessionListItem["status"]>();
+    const nextSessionMetaById = new Map<number, SessionNotificationMeta>();
 
-    async function refreshSessionStatuses() {
-      if (isStatusPollInFlight) {
-        return;
+    for (const session of sessions) {
+      const previousStatus = sessionStatusByIdRef.current.get(
+        session.sessionId,
+      );
+      nextStatusById.set(session.sessionId, session.status);
+      nextSessionMetaById.set(session.sessionId, {
+        issueNumber: session.issueNumber,
+        projectName: session.projectName,
+      });
+
+      // [notify] 诊断：打印所有 running 切出转换；若落到 stopped 等未覆盖状态，
+      // 命中门控=false 会被静默跳过（当前只认 closed/crashed）。
+      if (previousStatus === "running" && session.status !== "running") {
+        const matched =
+          session.status === "closed" || session.status === "crashed";
+        console.info(
+          `[notify] status 转换 session=${session.sessionId} running->${session.status} 命中门控=${matched}`,
+        );
       }
-      isStatusPollInFlight = true;
 
-      try {
-        const response = await listAgentSessions(projectId);
-        if (isDisposed) {
-          return;
-        }
-
-        const previousStatusById = sessionStatusByIdRef.current;
-        const nextStatusById = new Map<
-          number,
-          AgentSessionListItem["status"]
-        >();
-        const nextIssueNumberBySessionId = new Map<number, number>();
-
-        response.sessions.forEach((session) => {
-          const previousStatus = previousStatusById.get(session.sessionId);
-          nextStatusById.set(session.sessionId, session.status);
-          if (session.issueNumber != null) {
-            nextIssueNumberBySessionId.set(
-              session.sessionId,
-              session.issueNumber,
-            );
-          }
-
-          // [notify] 诊断：打印所有 running 切出转换；若落到 stopped 等未覆盖状态，
-          // 命中门控=false 会被静默跳过（当前只认 closed/crashed）。
-          if (previousStatus === "running" && session.status !== "running") {
-            const matched =
-              session.status === "closed" || session.status === "crashed";
-            console.info(
-              `[notify] status 转换 session=${session.sessionId} running->${session.status} 命中门控=${matched}`,
-            );
-          }
-
-          if (
-            previousStatus === "running" &&
-            (session.status === "closed" || session.status === "crashed")
-          ) {
-            void deliverSessionStatusNotification({
-              messages,
-              projectId,
-              projectName,
-              session,
-              transport,
-            });
-          }
+      if (
+        previousStatus === "running" &&
+        (session.status === "closed" || session.status === "crashed")
+      ) {
+        const projectName =
+          projectsByIdRef.current.get(session.projectId) ?? session.projectName;
+        void deliverSessionStatusNotification({
+          messages: messagesRef.current,
+          projectId: session.projectId,
+          projectName,
+          session,
+          transport,
         });
-
-        sessionStatusByIdRef.current = nextStatusById;
-        issueNumberBySessionIdRef.current = nextIssueNumberBySessionId;
-      } catch {
-        // 状态轮询失败不影响主工作台；下次轮询会重新同步状态。
-      } finally {
-        isStatusPollInFlight = false;
       }
     }
 
-    // 事件驱动为主路径：会话状态变化会广播 agent-session-list-changed（一次 turn 结束
-    // 可能连发多条，故去抖 300ms）；下方 5s 轮询只兜住事件丢失。
-    const unsubscribe = subscribeTauriEvent<AgentSessionListChangedEvent>(
-      AGENT_SESSION_LIST_CHANGED_EVENT,
-      (event) => {
-        if (event.projectId !== projectId) {
-          return;
-        }
-        if (eventDebounceTimer !== null) {
-          return;
-        }
-        eventDebounceTimer = window.setTimeout(() => {
-          eventDebounceTimer = null;
-          void refreshSessionStatuses();
-        }, SESSION_STATUS_EVENT_DEBOUNCE_MS);
-      },
-    );
-
-    void refreshSessionStatuses();
-    const intervalId = window.setInterval(() => {
-      void refreshSessionStatuses();
-    }, pollIntervalMs);
-
-    return () => {
-      isDisposed = true;
-      if (eventDebounceTimer !== null) {
-        window.clearTimeout(eventDebounceTimer);
-      }
-      window.clearInterval(intervalId);
-      unsubscribe();
-    };
-  }, [messages, pollIntervalMs, projectId, projectName, transport]);
+    sessionStatusByIdRef.current = nextStatusById;
+    sessionMetaByIdRef.current = nextSessionMetaById;
+  }, [sessions, transport]);
 }
 
 async function deliverNotification(

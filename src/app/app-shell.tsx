@@ -74,8 +74,8 @@ export function AppShell({
   const { messages, t } = useI18n();
   const { hasPendingRestart } = useWindowMode();
   useAgentSessionNotifications({
-    projectId: project.id,
-    projectName: project.name,
+    projects: [project],
+    sessions: [],
   });
   const { status: updateStatus, dismiss: dismissUpdatePrompt } =
     useUpdateStatus();

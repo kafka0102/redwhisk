@@ -12,6 +12,7 @@ import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Toaster } from "../../components/ui/sonner";
 import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
 import { SingleWindowSessionsPane } from "../../features/agents/single-window/single-window-sessions-pane";
+import { useAgentSessionNotifications } from "../../features/agents/session-notifications/use-agent-session-notifications";
 import type { ChangedSourceFileOpenRequest } from "../../features/changes/changes-activity";
 import type { SourceFileOpenRequest } from "../../features/code/use-consume-source-file-open-request";
 import { IssueCompletionPrompts } from "../../features/issues/issue-completion/issue-completion-prompts";
@@ -46,6 +47,10 @@ export function SingleWindowWorkbenchApp(): ReactElement {
   const { messages, t } = useI18n();
   const { hasPendingRestart } = useWindowMode();
   const workbench = useSingleWindowWorkbench();
+  useAgentSessionNotifications({
+    projects: workbench.projects,
+    sessions: workbench.allSessions,
+  });
   const projectIconsById = useSingleWindowProjectIcons(workbench.projects);
   const handleRenameSession = useSingleWindowSessionRename({
     allSessions: workbench.allSessions,
