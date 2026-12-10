@@ -8,7 +8,6 @@ import { memo, useCallback, useMemo, useState } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentTimelineItem } from "../agent-stream-types";
-import { ExpandableText } from "../expandable-text";
 import { AgentMarkdown } from "./agent-markdown";
 import { deriveAssistantWorkspaceHtmlPreviewPaths } from "./html-prototype-utils";
 import {
@@ -22,6 +21,7 @@ import type { SubagentDisplayItem } from "./subagent-roster";
 import { ToolCallCard } from "./tool-call-card";
 import { extractUserMessageImageAttachments } from "./use-session-image-preview";
 import { UserMessageAttachments } from "./user-message-attachments";
+import { UserMessageBubble } from "./user-message-bubble";
 import { groupMessageStreamBlocks } from "./worklog-blocks";
 import { WorklogGroupCard } from "./worklog-group-card";
 
@@ -45,8 +45,6 @@ interface AgentMessageCardsProps {
   onOpenSubagentTab?: (subagentId: string) => void;
 }
 
-// 用户消息可能是一次粘贴的长代码，折叠行数限制避免单条消息占据多个屏幕。
-const USER_MESSAGE_MAX_LINES = 5;
 const NO_WORKSPACE_HTML_PREVIEW_PATHS: readonly string[] = [];
 
 // memo 化：entries 引用不变时跳过整棵卡片树的 map + reconciliation。
@@ -281,21 +279,13 @@ function UserMessageCard({
   sessionFileLinks: SessionFileLinks | undefined;
   onOpenImageLightbox: (images: MessageLightboxImage[], index: number) => void;
 }) {
-  const { messages } = useI18n();
   const imageAttachmentPaths = useMemo(
     () => extractUserMessageImageAttachments(item.text, sessionFileLinks),
     [item.text, sessionFileLinks],
   );
   return (
     <article className="agents-message__entry agents-message__entry--user">
-      <div className="agents-message__bubble agents-message__bubble--user">
-        <ExpandableText
-          className="agents-message__text"
-          text={item.text}
-          maxLines={USER_MESSAGE_MAX_LINES}
-          expandLabel={messages.agentsFeature.expandUserMessage}
-          collapseLabel={messages.agentsFeature.collapseUserMessage}
-        />
+      <UserMessageBubble text={item.text}>
         {imageAttachmentPaths.length > 0 ? (
           <UserMessageAttachments
             paths={imageAttachmentPaths}
@@ -303,7 +293,7 @@ function UserMessageCard({
             onOpenImageLightbox={onOpenImageLightbox}
           />
         ) : null}
-      </div>
+      </UserMessageBubble>
     </article>
   );
 }

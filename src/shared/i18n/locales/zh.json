@@ -1050,6 +1050,7 @@
     "exitCode": "退出码 {{exitCode}}",
     "copyCommand": "复制命令",
     "copyCode": "复制代码",
+    "copyUserMessage": "复制用户消息",
     "copyFailed": "复制失败",
     "toolOutputExpand": "展开输出（{{lines}} 行）",
     "toolOutputCollapse": "收起输出",
