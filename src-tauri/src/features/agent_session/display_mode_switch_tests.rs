@@ -88,7 +88,7 @@ impl AgentSessionHandle for StubHandle {
     }
 }
 
-fn seed_standalone(
+pub(super) fn seed_standalone(
     connection: &Connection,
     repo_path: &str,
     command: &str,
@@ -128,7 +128,7 @@ fn seed_standalone(
     40
 }
 
-fn call_switch(
+pub(super) fn call_switch(
     connection: &Connection,
     data_dir: &Path,
     session_id: i64,

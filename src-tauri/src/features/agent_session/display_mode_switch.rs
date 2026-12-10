@@ -20,9 +20,11 @@ use super::display_mode_switch_backfill::{completed_turns, write_backfill_jsonl}
 use super::display_mode_switch_relaunch::{relaunch_structured, relaunch_tui};
 use super::lifecycle::{parse_session_display_mode, SessionDisplayMode};
 use super::log_path::{
-    build_issue_runtime_structured_log_path, build_standalone_runtime_structured_log_path,
+    build_issue_runtime_structured_log_path, build_log_path,
+    build_standalone_runtime_structured_log_path,
 };
-use super::service::{agent_session_database_error, AgentSessionService};
+use super::service::{agent_session_database_error, current_epoch_millis, AgentSessionService};
+use super::storage_cleanup::cleanup_replaced_runtime_log;
 
 /// 本机会话记录根。测试传入临时目录；缺省时 Codex 用 `CODEX_HOME`，其余用用户 home。
 #[derive(Clone, Copy, Default)]
@@ -96,18 +98,24 @@ impl<'connection> AgentSessionService<'connection> {
             )?;
             path
         } else {
-            session.log_path.clone()
+            build_tui_switch_log_path(data_dir, issue.as_ref(), &session)?
         };
 
         // 先停进程再改快照。TUI 退出回调会按当时的 display_mode 收尾；
         // 若先改成 json，杀进程失败时界面仍停在终端，却去读这份 JSONL。
-        if let Err(error) = release_live_session(agent_registry, pty_sessions, session.id) {
-            return Err(display_mode_switch_rejected(session.id, error));
+        let pre_relaunch = (|| -> Result<(), CommandError> {
+            release_live_session(agent_registry, pty_sessions, session.id)
+                .map_err(|error| display_mode_switch_rejected(session.id, error))?;
+            self.persist_display_mode_snapshot(&session, target, &log_path)
+        })();
+        if let Err(error) = pre_relaunch {
+            cleanup_replaced_runtime_log(data_dir, &log_path, &session.log_path);
+            return Err(error);
         }
-        self.persist_display_mode_snapshot(&session, target, &log_path)?;
+
         let mut relaunched = session.clone();
         relaunched.display_mode = target.as_db_str().to_string();
-        relaunched.log_path = log_path;
+        relaunched.log_path = log_path.clone();
 
         let relaunch = match target {
             SessionDisplayMode::Json => relaunch_structured(
@@ -133,8 +141,11 @@ impl<'connection> AgentSessionService<'connection> {
         if let Err(error) = relaunch {
             // 拉起失败时界面仍按旧展示形式渲染。快照留在目标侧会让终端去读 JSONL。
             let _ = self.persist_display_mode_snapshot(&session, current, &session.log_path);
+            cleanup_replaced_runtime_log(data_dir, &log_path, &session.log_path);
             return Err(error);
         }
+
+        cleanup_replaced_runtime_log(data_dir, &session.log_path, &log_path);
 
         Ok(SwitchAgentSessionDisplayModeResult {
             session_id: session.id,
@@ -212,6 +223,49 @@ impl<'connection> AgentSessionService<'connection> {
     }
 }
 
+fn tui_switch_log_name(issue: Option<&IssueRecord>, session: &AgentSessionRecord) -> String {
+    match issue {
+        Some(issue) => format!("issue-{}-session-{}-switch", issue.number, session.number),
+        None => format!("standalone-session-{}-switch", session.number),
+    }
+}
+
+fn build_tui_switch_log_path(
+    data_dir: &Path,
+    issue: Option<&IssueRecord>,
+    session: &AgentSessionRecord,
+) -> Result<String, CommandError> {
+    build_tui_switch_log_path_from_epoch(data_dir, issue, session, current_epoch_millis()?)
+}
+
+fn build_tui_switch_log_path_from_epoch(
+    data_dir: &Path,
+    issue: Option<&IssueRecord>,
+    session: &AgentSessionRecord,
+    start_epoch_ms: i64,
+) -> Result<String, CommandError> {
+    let base_name = tui_switch_log_name(issue, session);
+    let mut attempt = 0_i64;
+    loop {
+        let name = if attempt == 0 {
+            base_name.clone()
+        } else {
+            format!("{base_name}-{attempt}")
+        };
+        let candidate = build_log_path(
+            data_dir,
+            session.project_id,
+            &name,
+            session.agent_profile_id,
+            start_epoch_ms.saturating_add(attempt),
+        )?;
+        if candidate != session.log_path && !Path::new(&candidate).exists() {
+            return Ok(candidate);
+        }
+        attempt = attempt.saturating_add(1);
+    }
+}
+
 fn opposite_display_mode(current: SessionDisplayMode) -> SessionDisplayMode {
     match current {
         SessionDisplayMode::Json => SessionDisplayMode::Tui,
@@ -260,3 +314,7 @@ fn release_live_session(
 #[cfg(test)]
 #[path = "display_mode_switch_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "display_mode_switch_cleanup_tests.rs"]
+mod cleanup_tests;
