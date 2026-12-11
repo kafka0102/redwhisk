@@ -1,6 +1,6 @@
 //! TUI 会话 Provider session id 异步捕获与缺失单次补查编排。
 //!
-//! 统一调度 Codex / Grok TUI / Antigravity TUI 的后台捕获与按需单次补查回写。
+//! 统一调度 Codex / Grok TUI / Antigravity TUI / OpenCode TUI 的后台捕获与按需单次补查回写。
 
 use std::path::Path;
 use std::thread;
@@ -14,6 +14,7 @@ use crate::types::agent_session::AgentSessionRecord;
 use super::antigravity_session_id_capture;
 use super::codex_session_id_capture::{self, should_attempt_codex_session_capture};
 use super::grok_session_id_capture;
+use super::opencode_session_id_capture;
 use super::service::{preferred_session_cwd, AgentSessionService};
 
 /// Provider 会话标识的捕获来源。
@@ -25,6 +26,8 @@ enum ProviderSessionIdSource {
     GrokTui,
     /// Antigravity TUI：扫本机 `conversation_summaries.db`（见 `antigravity_session_id_capture`）。
     AntigravityTui,
+    /// OpenCode TUI：扫本机 `opencode.db`（见 `opencode_session_id_capture`）。
+    OpenCodeTui,
 }
 
 /// TUI 启动后尽力捕获 Provider 会话标识；失败不阻断启动。
@@ -70,6 +73,9 @@ fn provider_session_id_source(
     if antigravity_session_id_capture::should_attempt(agent_type, display_mode) {
         return Some(ProviderSessionIdSource::AntigravityTui);
     }
+    if opencode_session_id_capture::should_attempt(agent_type, display_mode) {
+        return Some(ProviderSessionIdSource::OpenCodeTui);
+    }
     None
 }
 
@@ -92,10 +98,14 @@ fn detect_provider_session_id(
             let db_path = antigravity_session_id_capture::resolve_summaries_db_path(data_dir)?;
             antigravity_session_id_capture::resolve(&db_path, working_dir, started_at)
         }
+        ProviderSessionIdSource::OpenCodeTui => {
+            let db_path = opencode_session_id_capture::resolve_db_path(data_dir)?;
+            opencode_session_id_capture::resolve(&db_path, working_dir, started_at)
+        }
     }
 }
 
-/// 库内 `provider_session_id` 为空时，按本次启动的 cwd 单次补查 Grok / Antigravity 本机会话记录并回写。
+/// 库内 `provider_session_id` 为空时，按本次启动的 cwd 单次补查 Grok / Antigravity / OpenCode 本机会话记录并回写。
 ///
 /// 已有非空标识原样返回，不覆盖。
 pub(super) fn backfill_missing_tui_provider_session_id(
@@ -120,6 +130,9 @@ pub(super) fn backfill_missing_tui_provider_session_id(
     } else if antigravity_session_id_capture::should_attempt(agent_type, &session.display_mode) {
         let db_path = antigravity_session_id_capture::resolve_summaries_db_path(data_dir)?;
         antigravity_session_id_capture::resolve_once(&db_path, &cwd, session.started_at)?
+    } else if opencode_session_id_capture::should_attempt(agent_type, &session.display_mode) {
+        let db_path = opencode_session_id_capture::resolve_db_path(data_dir)?;
+        opencode_session_id_capture::resolve_once(&db_path, &cwd, session.started_at)?
     } else {
         return None;
     };

@@ -99,7 +99,7 @@ impl TuiArchiveSource {
 
 const CLAUDE_PROJECTS_DIR: &str = ".claude/projects";
 
-fn default_opencode_db_path(home: &Path) -> PathBuf {
+pub(super) fn default_opencode_db_path(home: &Path) -> PathBuf {
     let data_home = std::env::var_os("XDG_DATA_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)

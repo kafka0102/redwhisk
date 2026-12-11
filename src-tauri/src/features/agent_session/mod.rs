@@ -29,6 +29,7 @@ mod launch_preference;
 pub mod launch_preference_commands;
 mod lifecycle;
 mod log_path;
+mod opencode_session_id_capture;
 mod opencode_tui_archive;
 mod original_session;
 pub mod original_session_commands;
@@ -138,6 +139,8 @@ mod cross_project_list_tests;
 mod issue_activity_skill_tests;
 #[cfg(test)]
 mod issue_activity_tests;
+#[cfg(test)]
+mod opencode_session_id_capture_tests;
 #[cfg(test)]
 mod original_session_list_fields_tests;
 #[cfg(test)]

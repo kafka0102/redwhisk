@@ -779,7 +779,7 @@ impl<'connection> AgentSessionRepository<'connection> {
         let changed = self.connection.execute(
             "UPDATE agent_sessions
              SET provider_session_id = ?1
-             WHERE id = ?2 AND provider_session_id IS NULL AND del = 0",
+             WHERE id = ?2 AND COALESCE(TRIM(provider_session_id), '') = '' AND del = 0",
             params![provider_session_id, session_id],
         )?;
 
