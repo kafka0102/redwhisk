@@ -243,7 +243,9 @@ flowchart TB
 
 ---
 
-## 七、待你拍板
+## 七、决策（2026-12-11 已确认全部推荐项）
+
+> 以下 5 项均已确认，按推荐项执行。Issue 来源统一、进展回写与本地/远程互推的细化见 [统一 Issue 来源与进展回写设计](../superpowers/specs/2026-12-11-unified-issue-source-and-progress-sync-design.md)。
 
 1. 是否认可「**Session 原子 + Issue 锚点 + 可选 Run**」作为总架构？（推荐：认可）
 2. `execution_mode` 的默认值：存量与新建都默认 `direct`，只有显式选「流程」才走 Run？（推荐：是）
