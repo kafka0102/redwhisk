@@ -419,33 +419,26 @@ code, .mono { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; 
 }
 .member-card:hover { border-color: var(--color-border-strong); }
 
+.dd-search-box { padding: 4px; border-bottom: 1px solid var(--color-border); margin-bottom: 4px; }
+.dd-search-input { height: 26px; font-size: 12px; padding: 3px 7px; }
+
 /* 工作室 → 工作流结构化流水线轨道 + 节点检查器 */
 .wf-designer { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
-.pipeline-rail { display: flex; flex-direction: column; align-items: stretch; }
+.pipeline-rail { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
 .pipeline-anchor {
   padding: 7px 11px; border-radius: var(--radius-card); border: 1px dashed var(--color-border-strong);
   background: var(--color-surface-subtle); font-size: 11.5px; color: var(--color-text-muted);
   display: flex; align-items: center; justify-content: space-between; gap: 6px;
 }
-.pipeline-connector {
-  position: relative; height: 26px; display: flex; align-items: center; justify-content: center;
-}
-.pipeline-connector::before {
-  content: ""; position: absolute; left: 22px; top: 0; bottom: 0; width: 1px; background: var(--color-border-strong);
-}
-.pipeline-insert-btn {
-  position: relative; z-index: 1; height: 18px; padding: 0 7px; border-radius: 99px;
-  border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text-subtle);
-  font-size: 10.5px; display: inline-flex; align-items: center; gap: 3px;
-}
-.pipeline-insert-btn:hover { border-color: var(--color-accent); color: var(--color-text); background: var(--color-surface-muted); }
 .pipeline-node {
   border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface);
-  padding: 9px 10px; display: flex; flex-direction: column; gap: 5px; cursor: pointer; text-align: left;
+  padding: 9px 10px; display: flex; flex-direction: column; gap: 5px; cursor: grab; text-align: left;
 }
 .pipeline-node:hover { border-color: var(--color-border-strong); }
 .pipeline-node[aria-current="true"] { border-color: var(--color-accent); background: var(--color-surface-subtle); }
 .pipeline-node--off { opacity: 0.52; border-style: dashed; }
+.pipeline-node--drag-over { border-color: var(--color-accent); border-style: dashed; background: var(--color-surface-muted); }
+.drag-handle { color: var(--color-text-subtle); font-size: 12px; letter-spacing: -1px; user-select: none; cursor: grab; }
 .pipeline-idx {
   width: 18px; height: 18px; border-radius: 50%; background: var(--color-surface-muted); color: var(--color-text);
   font-size: 11px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;

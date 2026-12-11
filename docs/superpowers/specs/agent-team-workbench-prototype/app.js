@@ -139,6 +139,28 @@ function bindDragHandlers() {
       state.dragIssueId = null; render();
     };
   });
+  document.querySelectorAll("[data-drag-wf-step]").forEach(function (node) {
+    node.ondragstart = function () { state.dragWfStepIdx = Number(node.getAttribute("data-drag-wf-step")); };
+    node.ondragend = function () { state.dragWfStepIdx = null; };
+    node.ondragover = function (e) { e.preventDefault(); node.classList.add("pipeline-node--drag-over"); };
+    node.ondragleave = function () { node.classList.remove("pipeline-node--drag-over"); };
+    node.ondrop = function (e) {
+      e.preventDefault(); node.classList.remove("pipeline-node--drag-over");
+      var toIdx = Number(node.getAttribute("data-drop-wf-step")), fromIdx = state.dragWfStepIdx;
+      state.dragWfStepIdx = null;
+      if (fromIdx == null || fromIdx === toIdx) return;
+      var wf = getWorkflow(node.getAttribute("data-wf-id"));
+      var moved = wf.steps.splice(fromIdx, 1)[0];
+      wf.steps.splice(toIdx, 0, moved);
+      wf.steps.forEach(function (s, idx) {
+        if (s.rejectToNodeId) {
+          var ri = wf.steps.findIndex(function (u) { return u.id === s.rejectToNodeId; });
+          if (ri < 0 || ri >= idx) s.rejectToNodeId = "";
+        }
+      });
+      toast("已调整节点顺序"); render();
+    };
+  });
 }
 
 function applyVariant(dim, val) {
@@ -206,7 +228,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     else if (ddId === "nwm-team" && state.newWorkflowModal) state.newWorkflowModal.teamId = val;
     else if (ddId === "nlm-wf" && state.labelModal) state.labelModal.workflowId = val;
     else if (ddId === "nsm-conflict" && state.newSkillModal) state.newSkillModal.conflict = val;
-    else if (ddId === "nsm-local-dir" && state.newSkillModal) state.newSkillModal.localDir = val;
+    else if (ddId === "nsm-local-skill" && state.newSkillModal) state.newSkillModal.localSelectedName = val;
     else if (ddId === "launch-wf" && state.launchModal) state.launchModal.workflowId = val;
     else if (ddId === "launch-team" && state.launchModal) state.launchModal.teamId = val;
     else if (ddId.indexOf("lov-ag-") === 0 && state.launchModal) {
@@ -416,9 +438,15 @@ document.getElementById("app").addEventListener("click", function (e) {
     state.selectedTeamMemberId = target.getAttribute("data-member-id");
     render(); return;
   }
-  if (act === "scan-local-skills") { toast("已重新扫描 ~/.agents/skills、~/.claude/skills 与 ~/.codex/skills"); render(); return; }
-  if (act === "open-skill-modal") { state.newSkillModal = { mode: "git", url: "", zipFileName: "", localDir: "~/.claude/skills", localName: "", conflict: "overwrite" }; render(); return; }
-  if (act === "set-skill-modal-mode" && state.newSkillModal) { state.newSkillModal.mode = target.getAttribute("data-mode"); render(); return; }
+  if (act === "scan-local-skills") {
+    var cat = state.data.localSkillCatalog || [];
+    if (!cat.some(function (c) { return c.name === "pr-summary-writer"; })) {
+      cat.unshift({ name: "pr-summary-writer", location: "~/.agents/skills/pr-summary-writer", agents: ["claude", "codex"], summary: "新发现：自动生成结构化 PR 变更摘要。" });
+    }
+    toast("已刷新本机目录扫描"); render(); return;
+  }
+  if (act === "open-skill-modal") { state.newSkillModal = { mode: "git", url: "", zipFileName: "", localSelectedName: "", localSearch: "", conflict: "overwrite" }; render(); return; }
+  if (act === "set-skill-modal-mode" && state.newSkillModal) { state.newSkillModal.mode = target.getAttribute("data-mode"); state.openDropdownId = null; render(); return; }
   if (act === "pick-mock-zip" && state.newSkillModal) { state.newSkillModal.zipFileName = "api-contract-check.skill.zip"; render(); return; }
   if (act === "save-skill-modal" && state.newSkillModal) {
     var sm = state.newSkillModal, newName = "", newSkId = "sk-" + Date.now();
@@ -431,12 +459,12 @@ document.getElementById("app").addEventListener("click", function (e) {
       newName = sm.zipFileName.replace(/\.(skill\.zip|zip|skill)$/i, "");
       state.data.skills.push({ id: newSkId, name: newName, origin: "managed", sourceLabel: "ZIP 上传", location: "~/.redwhisk/skills/" + newName, hash: "sha256:zip4c910", agents: ["全部类型"], summary: "从压缩包上传解压的托管技能。", content: "# " + newName + "\n\n解压自 `" + sm.zipFileName + "`。" });
     } else {
-      if (!sm.localName.trim()) { toast("请输入技能目录名称"); return; }
-      newName = sm.localName.trim();
-      var localAgents = sm.localDir === "~/.claude/skills" ? ["claude"] : (sm.localDir === "~/.codex/skills" ? ["codex"] : ["claude", "codex"]);
-      state.data.skills.push({ id: newSkId, name: newName, origin: "local", sourceLabel: "本机引用", location: sm.localDir + "/" + newName, hash: "-", agents: localAgents, summary: "本机全局目录引用。", content: "# " + newName + "\n\n本地目录 `" + sm.localDir + "/" + newName + "`。" });
+      var cand = (state.data.localSkillCatalog || []).find(function (c) { return c.name === sm.localSelectedName; });
+      if (!cand) { toast("请先选择要添加的本机技能"); return; }
+      newName = cand.name;
+      state.data.skills.push({ id: newSkId, name: cand.name, origin: "local", sourceLabel: "本机引用", location: cand.location, hash: "-", agents: cand.agents.slice(), summary: cand.summary, content: "# " + cand.name + "\n\n" + cand.summary + "\n\n本地路径：`" + cand.location + "`" });
     }
-    state.selectedSkillId = newSkId; state.newSkillModal = null; toast("已添加技能「" + newName + "」"); render(); return;
+    state.selectedSkillId = newSkId; state.newSkillModal = null; state.openDropdownId = null; toast("已添加技能「" + newName + "」"); render(); return;
   }
   if (act === "open-delete-skill-modal") {
     var skId = target.getAttribute("data-skill-id"), skRefs = [];
@@ -465,9 +493,8 @@ document.getElementById("app").addEventListener("click", function (e) {
 
   // 小队（先全宽列表 → 点进全宽详情工作区）
   if (act === "open-team-detail") {
-    if (e.target.closest("[data-stop-card]") && target.classList.contains("team-card")) return;
     var otid = target.getAttribute("data-team-id"), otm = getTeam(otid);
-    state.selectedTeamId = otid; state.teamViewMode = "detail"; state.teamDetailTab = "members";
+    state.selectedTeamId = otid; state.teamViewMode = "detail"; state.teamDetailTab = "overview";
     state.selectedTeamMemberId = otm.members[0] ? otm.members[0].id : "";
     render(); return;
   }
@@ -478,7 +505,7 @@ document.getElementById("app").addEventListener("click", function (e) {
   if (act === "clone-team") {
     var stT = getTeam(target.getAttribute("data-team-id")), ctT = JSON.parse(JSON.stringify(stT));
     ctT.id = "team-" + Date.now(); ctT.name = stT.name + " 副本"; ctT.isDefault = false;
-    state.data.teams.push(ctT); state.selectedTeamId = ctT.id; state.teamViewMode = "detail"; state.teamDetailTab = "members";
+    state.data.teams.push(ctT); state.selectedTeamId = ctT.id; state.teamViewMode = "detail"; state.teamDetailTab = "overview";
     state.selectedTeamMemberId = ctT.members[0] ? ctT.members[0].id : "";
     toast("已复制小队"); render(); return;
   }
@@ -487,7 +514,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     if (!state.newTeamModal.name.trim()) { toast("请输入小队名称"); return; }
     var ntid = "team-" + Date.now();
     state.data.teams.push({ id: ntid, name: state.newTeamModal.name.trim(), isDefault: false, useLeader: false, leaderMemberId: "", maxDispatchRounds: 6, description: state.newTeamModal.description, members: [] });
-    state.selectedTeamId = ntid; state.teamViewMode = "detail"; state.teamDetailTab = "members"; state.selectedTeamMemberId = ""; state.newTeamModal = null;
+    state.selectedTeamId = ntid; state.teamViewMode = "detail"; state.teamDetailTab = "overview"; state.selectedTeamMemberId = ""; state.newTeamModal = null;
     render(); return;
   }
   if (act === "open-delete-team-modal") {
@@ -602,18 +629,11 @@ document.getElementById("app").addEventListener("click", function (e) {
   }
   if (act === "save-workflow") { toast("已保存工作流"); render(); return; }
   if (act === "select-wf-step") { if (!e.target.closest("[data-stop-card]")) { state.selectedWorkflowStepId = target.getAttribute("data-step-id"); render(); } return; }
-  if (act === "insert-wf-step") {
-    var wfA = getWorkflow(target.getAttribute("data-wf-id")), idxI = Number(target.getAttribute("data-idx")), nsId = "nd-" + Date.now();
+  if (act === "append-wf-step") {
+    var wfA = getWorkflow(target.getAttribute("data-wf-id")), nsId = "nd-" + Date.now();
     var tmA = getTeam(wfA.teamId);
-    wfA.steps.splice(idxI, 0, { id: nsId, name: "新节点", nodeType: "agent", enabled: true, optional: true, teamMemberId: tmA.members[0] ? tmA.members[0].id : "", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "", maxReworks: 3, reportMode: "card", instruction: "" });
-    state.selectedWorkflowStepId = nsId; render(); return;
-  }
-  if (act === "move-wf-step") {
-    var wfM = getWorkflow(target.getAttribute("data-wf-id")), idxM = Number(target.getAttribute("data-idx")), dirM = Number(target.getAttribute("data-dir"));
-    if (idxM + dirM >= 0 && idxM + dirM < wfM.steps.length) {
-      var tmpS = wfM.steps[idxM]; wfM.steps[idxM] = wfM.steps[idxM + dirM]; wfM.steps[idxM + dirM] = tmpS;
-    }
-    render(); return;
+    wfA.steps.push({ id: nsId, name: "新节点", nodeType: "agent", enabled: true, optional: true, teamMemberId: tmA.members[0] ? tmA.members[0].id : "", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "", maxReworks: 3, reportMode: "card", instruction: "" });
+    state.selectedWorkflowStepId = nsId; toast("已添加到末尾，可拖拽调整顺序"); render(); return;
   }
   if (act === "open-delete-wf-step-modal") {
     var dwfS = getWorkflow(target.getAttribute("data-wf-id")), dStepId = target.getAttribute("data-step-id");
@@ -716,7 +736,17 @@ document.getElementById("app").addEventListener("input", function (e) {
   else if (act === "edit-nwm-name" && state.newWorkflowModal) state.newWorkflowModal.name = t.value;
   else if (act === "edit-lbl-name" && state.labelModal) state.labelModal.name = t.value;
   else if (act === "edit-nsm-url" && state.newSkillModal) state.newSkillModal.url = t.value;
-  else if (act === "edit-nsm-local-name" && state.newSkillModal) state.newSkillModal.localName = t.value;
+  else if (act === "search-local-skill-picker" && state.newSkillModal) {
+    state.newSkillModal.localSearch = t.value;
+    var q2 = t.value.trim().toLowerCase();
+    var menuEl = t.closest(".dd-menu");
+    if (menuEl) {
+      menuEl.querySelectorAll("[data-local-skill-opt]").forEach(function (btn) {
+        var nm = (btn.getAttribute("data-value") || "").toLowerCase();
+        btn.style.display = (!q2 || nm.indexOf(q2) >= 0) ? "" : "none";
+      });
+    }
+  }
   else if (act === "edit-promote-title" && state.promoteModal) state.promoteModal.title = t.value;
   else if (act === "edit-profile-name") state.data.profile.name = t.value;
   else if (act === "edit-profile-handle") state.data.profile.remoteHandle = t.value;

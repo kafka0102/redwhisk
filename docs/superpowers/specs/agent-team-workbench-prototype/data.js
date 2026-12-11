@@ -155,6 +155,13 @@ function createInitialData() {
       { id: "sk-sec", name: "security-audit", origin: "managed", sourceLabel: "ZIP 上传", location: "~/.redwhisk/skills/security-audit", hash: "sha256:3b81d07e", agents: ["全部类型"], summary: "审计命令注入、路径穿越、凭据泄露与权限绕过。", content: "# security-audit\n\n## 审计重点\n- 禁止把 PAT / Token 注入到 Agent 环境变量\n- 校验 ZIP 解压路径穿越与软链逃逸\n- 检查 SQL 参数化与 Tauri command 权限边界" },
       { id: "sk-e2e", name: "e2e-check", origin: "local", sourceLabel: "本机扫描", location: "~/.codex/skills/e2e-check", hash: "-", agents: ["codex"], summary: "运行前后端全量门禁与浏览器端到端冒烟验证。", content: "# e2e-check\n\n运行 `bash scripts/check-frontend-gates.sh` 与 Rust 门禁，确保提交前零跳过、零报错。" }
     ],
+    localSkillCatalog: [
+      { name: "matt-dev-workflow", location: "~/.agents/skills/matt-dev-workflow", agents: ["claude", "codex"], summary: "半无人闭环开发工作流：澄清→Spec→TDD→双轴评审。" },
+      { name: "frontend-design", location: "~/.claude/skills/frontend-design", agents: ["claude"], summary: "高信息密度生产级前端页面设计规范。" },
+      { name: "release-tag", location: "~/.agents/skills/release-tag", agents: ["claude", "codex"], summary: "自动升级版本号、打 Tag 并推送触发发版流水线。" },
+      { name: "diagnosing-bugs", location: "~/.codex/skills/diagnosing-bugs", agents: ["codex"], summary: "复杂缺陷与性能回归根因定位闭环。" },
+      { name: "sql-migration-guard", location: "~/.claude/skills/sql-migration-guard", agents: ["claude"], summary: "SQLite 迁移脚本锁定窗口与回填幂等性检查。" }
+    ],
     teams: [
       {
         id: "team-fullstack",
@@ -371,12 +378,13 @@ var state = {
   skillOriginFilter: "all",
   skillSearch: "",
   teamViewMode: "list",       // list | detail
-  teamDetailTab: "members",   // members | overview
+  teamDetailTab: "overview",  // overview | members
   selectedTeamId: "team-fullstack",
   selectedTeamMemberId: "m-dev",
   workflowViewMode: "detail", // list | detail
   selectedWorkflowId: "wf-fullstack",
   selectedWorkflowStepId: "nd-cr",
+  dragWfStepIdx: null,
   mdModes: {},
 
   openDropdownId: null,

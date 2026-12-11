@@ -85,7 +85,7 @@ function renderStudioView() {
       return true;
     });
     var curSk = state.data.skills.find(function (s) { return s.id === state.selectedSkillId; }) || visSkills[0] || state.data.skills[0] || null;
-    h += '<div class="section-header"><h3>技能</h3><div class="row-gap"><button type="button" class="btn btn-sm" data-action="scan-local-skills">' + icon("refresh", "ico-sm") + ' 扫描本机目录</button><button type="button" class="btn btn-primary" data-action="open-skill-modal">' + icon("plus", "ico-sm") + " 添加技能</button></div></div>";
+    h += '<div class="section-header"><h3>技能</h3><button type="button" class="btn btn-primary" data-action="open-skill-modal">' + icon("plus", "ico-sm") + " 添加技能</button></div>";
     h += '<div class="master-detail">';
     h += '<div class="master-col">';
     h += '<input class="input" data-action="search-skills" value="' + esc(state.skillSearch) + '" placeholder="筛选技能名称或说明…" />';
@@ -150,23 +150,18 @@ function renderStudioView() {
   } else if (state.studioSection === "teams") {
     if (state.teamViewMode === "list") {
       h += '<div class="section-header"><h3>小队</h3><button type="button" class="btn btn-primary" data-action="open-new-team-modal">' + icon("plus", "ico-sm") + " 新建小队</button></div>";
-      h += '<div class="team-grid">';
+      h += '<div class="card"><table class="tbl"><thead><tr><th>小队名称</th><th>成员数</th><th>成员阵容</th><th>Leader</th><th>绑定工作流</th><th>操作</th></tr></thead><tbody>';
       state.data.teams.forEach(function (tm) {
         var wfCount = state.data.workflows.filter(function (w) { return w.teamId === tm.id; }).length;
-        var summaryTxt = String(tm.description || "").replace(/[#*`>\-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 72);
-        h += '<div class="team-card" data-action="open-team-detail" data-team-id="' + esc(tm.id) + '">';
-        h += '<div class="row-between"><div class="row-gap"><strong style="font-size:14px">' + esc(tm.name) + "</strong>" + (tm.isDefault ? '<span class="badge badge--review">默认</span>' : "") + '</div>';
-        h += '<div class="row-gap" data-stop-card="1"><button type="button" class="btn btn-xs" data-action="open-team-detail" data-team-id="' + esc(tm.id) + '">配置</button><button type="button" class="btn btn-xs" data-action="clone-team" data-team-id="' + esc(tm.id) + '">复制</button><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-team-modal" data-team-id="' + esc(tm.id) + '">删除</button></div></div>';
-        h += '<div class="muted" style="font-size:12px">' + esc(summaryTxt || "暂无小队简介") + "</div>";
-        h += '<div class="row-gap">';
-        tm.members.forEach(function (mb) {
-          var ag = getAgent(mb.agentId);
-          h += '<span class="badge">' + esc(mb.name) + " · " + esc(ag.abbr) + "</span>";
-        });
-        if (!tm.members.length) h += '<span class="subtle">暂无成员</span>';
-        h += '</div><div class="team-card__foot"><span>' + tm.members.length + " 名成员 · " + (tm.useLeader ? "已启用 Leader" : "无 Leader") + "</span><span>绑定 " + wfCount + " 条工作流</span></div></div>";
+        var roster = tm.members.slice(0, 4).map(function (mb) { return '<span class="badge">' + esc(mb.name) + "</span>"; }).join("") + (tm.members.length > 4 ? '<span class="subtle"> +' + (tm.members.length - 4) + "</span>" : "");
+        h += "<tr><td><button type=\"button\" style=\"font-weight:650\" data-action=\"open-team-detail\" data-team-id=\"" + esc(tm.id) + "\">" + esc(tm.name) + "</button>" + (tm.isDefault ? ' <span class="badge badge--review">默认</span>' : "") + "</td>";
+        h += "<td>" + tm.members.length + " 名</td>";
+        h += "<td><div class='row-gap'>" + (roster || '<span class="subtle">暂无成员</span>') + "</div></td>";
+        h += "<td>" + (tm.useLeader ? '<span class="badge badge--running">已启用</span>' : '<span class="subtle">未启用</span>') + "</td>";
+        h += "<td class='muted'>" + (wfCount ? (wfCount + " 条") : "-") + "</td>";
+        h += '<td><div class="row-gap"><button type="button" class="btn btn-xs" data-action="open-team-detail" data-team-id="' + esc(tm.id) + '">编辑</button><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-team-modal" data-team-id="' + esc(tm.id) + '">删除</button></div></td></tr>';
       });
-      h += "</div>";
+      h += "</tbody></table></div>";
     } else {
       var curTeam = getTeam(state.selectedTeamId);
       var curMember = curTeam.members.find(function (m) { return m.id === state.selectedTeamMemberId; }) || curTeam.members[0] || null;
@@ -177,12 +172,38 @@ function renderStudioView() {
       h += '<button type="button" class="btn btn-sm" data-action="clone-team" data-team-id="' + esc(curTeam.id) + '">' + icon("copy", "ico-sm") + ' 复制</button><button type="button" class="btn btn-sm btn-ghost" data-action="open-delete-team-modal" data-team-id="' + esc(curTeam.id) + '">删除</button></div></div>';
 
       h += '<div class="studio-subtabs">';
-      [["members", "成员配置 (" + curTeam.members.length + ")"], ["overview", "小队规范与调度"]].forEach(function (tb) {
+      [["overview", "小队规范与调度"], ["members", "成员配置 (" + curTeam.members.length + ")"]].forEach(function (tb) {
         h += '<button type="button" class="subtab-btn" data-action="set-team-tab" data-tab="' + tb[0] + '" aria-selected="' + (state.teamDetailTab === tb[0] ? "true" : "false") + '">' + tb[1] + "</button>";
       });
       h += "</div>";
 
-      if (state.teamDetailTab === "members") {
+      if (state.teamDetailTab === "overview") {
+        h += '<div class="stack-md">';
+        h += '<div class="card"><div class="card__head"><span>基本信息与协作规范</span></div><div class="card__body stack-md">';
+        h += '<div><div class="subtle" style="margin-bottom:3px">小队名称</div><input class="input" style="max-width:340px" data-action="edit-team-name" data-team-id="' + esc(curTeam.id) + '" value="' + esc(curTeam.name) + '" /></div>';
+        h += '<div><div class="subtle" style="margin-bottom:4px">小队简介与规范（Markdown）</div>' + renderMdEditor("team-desc-" + curTeam.id, curTeam.description, "edit-team-desc", 9, 'data-team-id="' + esc(curTeam.id) + '"', "描述小队适用场景、协作规范与交付红线…") + "</div>";
+        h += "</div></div>";
+
+        h += '<div class="card"><div class="card__head"><span>调度与可选 Leader</span></div><div class="card__body stack-md">';
+        h += '<label class="row-gap" style="cursor:pointer"><input type="checkbox" data-action="toggle-team-leader" data-team-id="' + esc(curTeam.id) + '" ' + (curTeam.useLeader ? "checked" : "") + " /><span>启用可选 Leader（仅在澄清裁剪、人工 @ 指令与异常时仲裁，不驱动主干）</span></label>";
+        if (curTeam.useLeader) {
+          h += '<div style="display:grid;grid-template-columns:1fr 180px;gap:10px">';
+          h += '<div><div class="subtle" style="margin-bottom:3px">指定 Leader 成员</div>' + renderDropdown("tm-leader-" + curTeam.id, curTeam.leaderMemberId, [{ value: "", label: "未指定" }].concat(curTeam.members.map(function (m) { return { value: m.id, label: m.name }; })), "dd-wrap--full") + "</div>";
+          h += '<div><div class="subtle" style="margin-bottom:3px">单次 @ 熔断上限</div><input class="input mono" data-action="edit-team-rounds" data-team-id="' + esc(curTeam.id) + '" value="' + esc(curTeam.maxDispatchRounds || 6) + '" /></div></div>';
+        }
+        h += "</div></div>";
+
+        h += '<div class="card"><div class="card__head"><span>关联的工作流 (' + boundWfs.length + ')</span></div><div class="card__body">';
+        if (!boundWfs.length) h += '<div class="subtle">暂无工作流绑定此小队。</div>';
+        else {
+          h += '<div class="row-gap">';
+          boundWfs.forEach(function (w) {
+            h += '<button type="button" class="chip" data-action="jump-workflow-detail" data-wf-id="' + esc(w.id) + '">' + esc(w.name) + " →</button>";
+          });
+          h += "</div>";
+        }
+        h += "</div></div></div>";
+      } else {
         h += '<div class="team-member-ws">';
         h += '<div class="master-col"><button type="button" class="btn btn-sm btn-primary" data-action="add-team-member" data-team-id="' + esc(curTeam.id) + '">' + icon("plus", "ico-sm") + ' 添加成员</button><div class="master-list">';
         curTeam.members.forEach(function (m, idx) {
@@ -226,32 +247,6 @@ function renderStudioView() {
           h += "</div></div>";
         }
         h += "</div></div>";
-      } else {
-        h += '<div class="stack-md">';
-        h += '<div class="card"><div class="card__head"><span>基本信息与协作规范</span></div><div class="card__body stack-md">';
-        h += '<div><div class="subtle" style="margin-bottom:3px">小队名称</div><input class="input" style="max-width:340px" data-action="edit-team-name" data-team-id="' + esc(curTeam.id) + '" value="' + esc(curTeam.name) + '" /></div>';
-        h += '<div><div class="subtle" style="margin-bottom:4px">小队简介与规范（Markdown）</div>' + renderMdEditor("team-desc-" + curTeam.id, curTeam.description, "edit-team-desc", 9, 'data-team-id="' + esc(curTeam.id) + '"', "描述小队适用场景、协作规范与交付红线…") + "</div>";
-        h += "</div></div>";
-
-        h += '<div class="card"><div class="card__head"><span>调度与可选 Leader</span></div><div class="card__body stack-md">';
-        h += '<label class="row-gap" style="cursor:pointer"><input type="checkbox" data-action="toggle-team-leader" data-team-id="' + esc(curTeam.id) + '" ' + (curTeam.useLeader ? "checked" : "") + " /><span>启用可选 Leader（仅在澄清裁剪、人工 @ 指令与异常时仲裁，不驱动主干）</span></label>";
-        if (curTeam.useLeader) {
-          h += '<div style="display:grid;grid-template-columns:1fr 180px;gap:10px">';
-          h += '<div><div class="subtle" style="margin-bottom:3px">指定 Leader 成员</div>' + renderDropdown("tm-leader-" + curTeam.id, curTeam.leaderMemberId, [{ value: "", label: "未指定" }].concat(curTeam.members.map(function (m) { return { value: m.id, label: m.name }; })), "dd-wrap--full") + "</div>";
-          h += '<div><div class="subtle" style="margin-bottom:3px">单次 @ 熔断上限</div><input class="input mono" data-action="edit-team-rounds" data-team-id="' + esc(curTeam.id) + '" value="' + esc(curTeam.maxDispatchRounds || 6) + '" /></div></div>';
-        }
-        h += "</div></div>";
-
-        h += '<div class="card"><div class="card__head"><span>关联的工作流 (' + boundWfs.length + ')</span></div><div class="card__body">';
-        if (!boundWfs.length) h += '<div class="subtle">暂无工作流绑定此小队。</div>';
-        else {
-          h += '<div class="row-gap">';
-          boundWfs.forEach(function (w) {
-            h += '<button type="button" class="chip" data-action="jump-workflow-detail" data-wf-id="' + esc(w.id) + '">' + esc(w.name) + " →</button>";
-          });
-          h += "</div>";
-        }
-        h += "</div></div></div>";
       }
     }
   } else if (state.studioSection === "workflows") {
@@ -264,7 +259,7 @@ function renderStudioView() {
         var chain = wf.steps.filter(function (s) { return s.enabled; }).map(function (s) { return s.name + (s.optional ? "?" : "") + (s.rejectToNodeId ? "↺" : ""); }).join(" → ");
         h += "<tr><td><button type=\"button\" style=\"font-weight:650\" data-action=\"open-workflow-detail\" data-wf-id=\"" + esc(wf.id) + "\">" + esc(wf.name) + "</button>" + (wf.isDefault ? ' <span class="badge">默认</span>' : "") + "</td>";
         h += "<td>" + esc(tm.name) + "</td><td class='subtle'>" + esc(chain) + "</td><td class='muted'>" + (projNames.length ? esc(projNames.join(", ")) : "未绑定") + "</td>";
-        h += '<td><div class="row-gap"><button type="button" class="btn btn-xs" data-action="open-workflow-detail" data-wf-id="' + esc(wf.id) + '">编排</button><button type="button" class="btn btn-xs" data-action="clone-workflow" data-wf-id="' + esc(wf.id) + '">复制</button><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-workflow-modal" data-wf-id="' + esc(wf.id) + '">删除</button></div></td></tr>';
+        h += '<td><div class="row-gap"><button type="button" class="btn btn-xs" data-action="open-workflow-detail" data-wf-id="' + esc(wf.id) + '">编排</button><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-workflow-modal" data-wf-id="' + esc(wf.id) + '">删除</button></div></td></tr>';
       });
       h += "</tbody></table></div>";
     } else {
@@ -276,16 +271,13 @@ function renderStudioView() {
 
       h += '<div class="wf-designer"><div class="pipeline-rail">';
       h += '<div class="pipeline-anchor"><span>● 入口：Issue 进入「进行中」</span><span class="subtle">固定锚点</span></div>';
-      h += '<div class="pipeline-connector"><button type="button" class="pipeline-insert-btn" data-action="insert-wf-step" data-wf-id="' + esc(wf.id) + '" data-idx="0">+ 插入</button></div>';
       wf.steps.forEach(function (step, idx) {
         var mem = step.teamMemberId ? getTeamMember(team, step.teamMemberId) : null;
         var ag = mem ? getAgent(mem.agentId) : null;
         var rejTarget = step.rejectToNodeId ? wf.steps.find(function (x) { return x.id === step.rejectToNodeId; }) : null;
-        h += '<div class="pipeline-node ' + (step.enabled ? "" : "pipeline-node--off") + '" aria-current="' + (step.id === selStep.id ? "true" : "false") + '" data-action="select-wf-step" data-step-id="' + esc(step.id) + '">';
-        h += '<div class="row-between"><div class="row-gap"><span class="pipeline-idx">' + (idx + 1) + '</span><span class="badge">' + esc(NODE_TYPE_LABELS[step.nodeType] || step.nodeType) + "</span><strong>" + esc(step.name) + "</strong></div>";
+        h += '<div class="pipeline-node ' + (step.enabled ? "" : "pipeline-node--off") + '" draggable="true" data-drag-wf-step="' + idx + '" data-drop-wf-step="' + idx + '" data-wf-id="' + esc(wf.id) + '" aria-current="' + (step.id === selStep.id ? "true" : "false") + '" data-action="select-wf-step" data-step-id="' + esc(step.id) + '">';
+        h += '<div class="row-between"><div class="row-gap"><span class="drag-handle" title="拖拽排序">⋮⋮</span><span class="pipeline-idx">' + (idx + 1) + '</span><span class="badge">' + esc(NODE_TYPE_LABELS[step.nodeType] || step.nodeType) + "</span><strong>" + esc(step.name) + "</strong></div>";
         h += '<div class="row-gap" data-stop-card="1">';
-        if (idx > 0) h += '<button type="button" class="btn btn-xs btn-ghost" data-action="move-wf-step" data-wf-id="' + esc(wf.id) + '" data-idx="' + idx + '" data-dir="-1">' + icon("arrowUp", "ico-sm") + "</button>";
-        if (idx < wf.steps.length - 1) h += '<button type="button" class="btn btn-xs btn-ghost" data-action="move-wf-step" data-wf-id="' + esc(wf.id) + '" data-idx="' + idx + '" data-dir="1">' + icon("arrowDown", "ico-sm") + "</button>";
         if (step.optional) h += '<label class="subtle row-gap"><input type="checkbox" data-action="toggle-wf-step-enabled" data-wf-id="' + esc(wf.id) + '" data-step-id="' + esc(step.id) + '" ' + (step.enabled ? "checked" : "") + " />启用</label>";
         h += "</div></div>";
         if (step.nodeType === "script") h += '<div class="subtle mono truncate">$ ' + esc(step.command || "未配置命令") + "</div>";
@@ -299,8 +291,8 @@ function renderStudioView() {
           h += "</div>";
         }
         h += "</div>";
-        h += '<div class="pipeline-connector"><button type="button" class="pipeline-insert-btn" data-action="insert-wf-step" data-wf-id="' + esc(wf.id) + '" data-idx="' + (idx + 1) + '">+ 插入</button></div>';
       });
+      h += '<button type="button" class="btn btn-sm" style="width:100%" data-action="append-wf-step" data-wf-id="' + esc(wf.id) + '">' + icon("plus", "ico-sm") + ' 添加节点（拖拽可调整顺序）</button>';
       h += '<div class="pipeline-anchor"><span>◉ 出口：自动流转至「待验收」</span><span class="subtle">固定锚点</span></div></div>';
 
       // 右侧节点检查器

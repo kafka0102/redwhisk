@@ -226,9 +226,38 @@ function renderModalsAndDrawers() {
       h += '<div><div class="subtle" style="margin-bottom:3px">同名冲突策略</div>' + renderDropdown("nsm-conflict", sm.conflict, [{ value: "overwrite", label: "覆盖已有副本" }, { value: "rename", label: "自动重命名保留两份" }, { value: "skip", label: "若已存在则跳过" }], "dd-wrap--full") + "</div>";
       h += '<div class="subtle">解压后由 RedWhisk 托管保存至 <span class="mono">~/.redwhisk/skills/</span>，支持全部智能体类型。</div>';
     } else {
-      h += '<div><div class="subtle" style="margin-bottom:3px">本机全局技能目录</div>' + renderDropdown("nsm-local-dir", sm.localDir, [{ value: "~/.agents/skills", label: "~/.agents/skills（通用全局目录）", sub: "Claude / Codex" }, { value: "~/.claude/skills", label: "~/.claude/skills（Claude 全局）", sub: "Claude" }, { value: "~/.codex/skills", label: "~/.codex/skills（Codex 全局）", sub: "Codex" }], "dd-wrap--full") + "</div>";
-      h += '<div><div class="subtle" style="margin-bottom:3px">技能目录名称</div><input class="input mono" data-action="edit-nsm-local-name" value="' + esc(sm.localName) + '" placeholder="例如：my-local-skill" /></div>';
-      h += '<div class="subtle">仅记录本机全局目录引用，不复制到托管库；支持类型按所选目录自动归属。</div>';
+      var existingNames = {};
+      state.data.skills.forEach(function (s) { existingNames[s.name] = true; });
+      var candList = (state.data.localSkillCatalog || []).filter(function (c) { return !existingNames[c.name]; });
+      var pickedCand = candList.find(function (c) { return c.name === sm.localSelectedName; }) || null;
+      var qLoc = (sm.localSearch || "").trim().toLowerCase();
+      var filteredCand = candList.filter(function (c) {
+        return !qLoc || c.name.toLowerCase().indexOf(qLoc) >= 0 || c.summary.toLowerCase().indexOf(qLoc) >= 0;
+      });
+      var popOpen = state.openDropdownId === "nsm-local-skill";
+      h += '<div><div class="row-between" style="margin-bottom:4px"><span class="subtle">技能名称（扫描本机全局目录）</span>';
+      h += '<button type="button" class="btn btn-xs" data-action="scan-local-skills">' + icon("refresh", "ico-sm") + ' 刷新扫描</button></div>';
+      h += '<div class="dd-wrap dd-wrap--full" data-dd-root="nsm-local-skill">';
+      h += '<button type="button" class="dd-trigger" data-action="toggle-dd" data-dd-id="nsm-local-skill" aria-expanded="' + (popOpen ? "true" : "false") + '">';
+      h += '<span class="truncate">' + esc(pickedCand ? pickedCand.name : "选择或搜索本机已安装技能…") + "</span>" + icon("chevronDown", "ico-sm") + "</button>";
+      if (popOpen) {
+        h += '<div class="dd-menu" data-stop-backdrop="1">';
+        h += '<div class="dd-search-box"><input class="input dd-search-input" data-action="search-local-skill-picker" value="' + esc(sm.localSearch || "") + '" placeholder="搜索技能名称或描述…" /></div>';
+        if (!filteredCand.length) h += '<div class="subtle" style="padding:8px 10px">未匹配到未添加的本机技能</div>';
+        filteredCand.forEach(function (c) {
+          h += '<button type="button" class="dd-item" data-local-skill-opt="1" data-action="pick-dd" data-dd-id="nsm-local-skill" data-value="' + esc(c.name) + '" aria-selected="' + (sm.localSelectedName === c.name ? "true" : "false") + '">';
+          h += '<span class="truncate">' + esc(c.name) + '</span><span class="dd-item__sub">' + esc(c.agents.join(" / ")) + "</span></button>";
+        });
+        h += "</div>";
+      }
+      h += "</div></div>";
+      if (pickedCand) {
+        h += '<div style="border:1px solid var(--color-border);border-radius:var(--radius-card);padding:8px 10px;background:var(--color-surface-subtle)" class="stack-sm">';
+        h += '<div class="row-between"><span class="subtle">扫描路径</span><span class="mono subtle">' + esc(pickedCand.location) + "</span></div>";
+        h += '<div class="row-between"><span class="subtle">归属类型</span><div class="row-gap">' + pickedCand.agents.map(function (a) { return '<span class="badge">' + esc(a) + "</span>"; }).join("") + "</div></div>";
+        h += '<div class="subtle">' + esc(pickedCand.summary) + "</div></div>";
+      }
+      h += '<div class="subtle">仅引用本机全局目录（~/.agents/skills、~/.claude/skills、~/.codex/skills），不复制到托管库。</div>';
     }
     h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-skill-modal">' + (sm.mode === "local" ? "添加引用" : "安装并保存") + "</button></div></div></div>";
   }
