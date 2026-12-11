@@ -35,7 +35,7 @@ RedWhisk 现在是「一个 Issue 对应一个 Agent Session」的本地工作�
 
 调研（[§四、§五](../../survey/2026-12-10-agent-team-skill-workflow-space-and-mira-research.md)）的判断：
 
-- **LoopForge**（最接近）是 Go + MySQL + Docker 的自托管服务端，与 RedWhisk「本地 Tauri + SQLite + 直接驱动 CLI Agent + 保留 TUI 交互」不同形态；许可证字段需人工核对。**借鉴模型，不引入代码**。
+- **LoopForge**（最接近）是 Go + MySQL + Docker 的自托管服务端，与 RedWhisk「本地 Tauri + SQLite + 直接驱动 CLI Agent + 保留 TUI 交互」不同形态（MIT 许可，深入分析见 [LoopForge 深度调研](../../survey/2026-12-11-loopforge-deep-dive-research.md)，其中列出了对本方案的修订建议）。**借鉴模型，不引入代码**。
 - **LangGraph / OpenAI Agents SDK / Google ADK / CrewAI / Microsoft Agent Framework** 是 Python 进程内的 LLM 编排，面向「自己调模型、自己的工具」；我们编排的是外部 CLI Agent 会话（各带 session、worktree、权限卡）。**借鉴语义，不引入运行时**。
 - **Temporal** 需要独立服务端；**`graph-flow`** 社区小。均不适合本地桌面。
 - **可直接复用**的是：Agent Skills 文件约定、ACP / MCP 协议、`petgraph` 之类图校验库、以及后续可评估的官方 `agent-client-protocol` Rust crate（与本次工作解耦，单独立项）。

@@ -106,7 +106,7 @@ Multica 还有 **Context Receipt**：每次运行记录各来源（`runtime_brie
 
 ## 四、LoopForge 深度调研（与本需求最接近）
 
-> 一手来源：[README](https://github.com/Tencent/LoopForge)、`loopforge/docs/sop-conditional-routing.md`、`loopforge/docs/conversation-workspaces.md`、`loopforge/docs/architecture.md`。仓库 6.6k star，Go，2026-07 创建，2026-12-10 仍在提交；README 徽章为 MIT，但 GitHub API 的 `license` 字段返回 `NOASSERTION`，**引入前需人工核对 `LICENSE` 文件**。
+> 一手来源：[README](https://github.com/Tencent/LoopForge)、`loopforge/docs/sop-conditional-routing.md`、`loopforge/docs/conversation-workspaces.md`、`loopforge/docs/architecture.md`。仓库 6.6k star，Go，2026-07 创建，2026-12-10 仍在提交；README 徽章与 `LICENSE` 首段均声明 MIT（GitHub API 的 `license` 字段因文件含腾讯声明头返回 `NOASSERTION`，并非许可证不明；详见 [LoopForge 深度调研](./2026-12-11-loopforge-deep-dive-research.md)）。
 
 ### 4.1 核心模型
 
@@ -134,7 +134,7 @@ Multica 还有 **Context Receipt**：每次运行记录各来源（`runtime_brie
 | 形态 | 自托管服务端（Go + MySQL + Docker，默认监听所有网卡，面向可信团队） | 本地桌面 Tauri 单仓，SQLite 唯一事实源，不引入 HTTP 服务（见 [AGENTS.md](../../AGENTS.md) 项目概览） |
 | 执行 | 每个 Agent 步骤启动 CLI 进程，多在 Docker 沙箱 | 直接在用户本机 worktree 驱动 CLI，并保留交互式 TUI / 结构化双模 |
 | 交互 | Agent 节点以批处理为主，门禁处人工介入 | 需求澄清阶段要**多轮自然交互**（RedWhisk 核心体验） |
-| 许可证 | 需核对（见上） | — |
+| 许可证 | MIT（已核对 `LICENSE`） | — |
 | 语言 | Go | Rust + TS |
 
 **结论：借鉴数据模型与语义，不引入代码。** 尤其值得抄的是：节点 `skipped` 状态与汇合规则、route 标签与默认边、退回时 stale 标记、`route.decided` 事件、Role 同时服务节点与子代理、需求一等实体。
