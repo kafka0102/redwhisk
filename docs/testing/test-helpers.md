@@ -1,0 +1,47 @@
+# 测试夹具与基线排查
+
+本文件收纳编写测试与排查基线时按需查阅的夹具字典、特殊环境守卫及基线对照命令；核心验收标准见 [测试与验证策略](./strategy.md#验收重点)。
+
+## 前端跨 Feature Mock 与共享夹具
+
+- 前端跨 feature 测试文件同样受 [check-frontend-feature-boundaries.mjs](../../scripts/check-frontend-feature-boundaries.mjs) 静态 `import` / `export` / `import()` 棘轮约束，mock 存量跨 feature 模块须使用 `vi.hoisted()` + `vi.mock("<path>")`（禁止新增静态导入）。
+- 构造 `AgentSessionListItem` 测试数据时统一复用 `src/test/agent-session-fixture.ts` 的 `makeAgentSession`（传 `overrides`）。
+- 构造 `IssueBoardRecord` 测试数据时优先复用 `src/test/issue-fixture.ts` 的 `makeIssueBoardRecord`（传 `overrides`，默认含 `source: "local"`，避免待办卡静默进只读详情）。
+- jsdom 驱动富文本编辑器（Quill）输入统一复用 `src/test/rich-text-editor-helpers.ts` 的 `setRichTextEditorValue`。
+- 断言确认弹窗（底层为 `role="dialog"` + `[data-slot="alert-dialog-icon"]`，非 `role="alertdialog"`）统一复用 `src/test/alert-dialog-helpers.ts` 的 `expectAlertDialog` / `expectNoAlertDialog`。
+
+## Rust `git merge --no-edit` 锁定
+
+- `Command::output()` 子进程为非 TTY，Git 默认不启动编辑器；锁定 `--no-edit` 时在 `#[cfg(test)]` 中配合 `core.editor = false` 使用 `src-tauri/src/git/command.rs` 的 `with_git_merge_autoedit` 守卫（传 `"yes"`），避免删掉 `--no-edit` 仍绿。
+
+## 真实浏览器 CSS 测量（`*.browser.test.tsx`）
+
+- 手写静态 HTML 夹具中，凡对应 JSX 紧邻渲染的内联元素须无缝拼接（去掉标签间换行与缩进空白），避免空白文本节点掩盖 CSS `gap` 规则。
+- 锁定扩展占满类样式（如 `flex: 1 1 auto`）须配短内容夹具；锁定单行省略/防溢出须配超长内容夹具。
+- 断言 flex item 的 `display: inline-flex` 时按 CSS Flexbox 规范块化后的计算值 `"flex"` 断言（删掉声明回落 `"block"`）。
+
+## 文件树右键菜单行为测试
+
+改文件树右键菜单或行内新建草稿时，对应行为测试见：
+
+- [file-tree-panel.test.tsx](../../src/shared/workspace/file-tree-panel.test.tsx)
+- [workspace-path-context-menu.test.tsx](../../src/shared/workspace/workspace-path-context-menu.test.tsx)
+- [file-tree-draft-typing.test.tsx](../../src/shared/workspace/file-tree-draft-typing.test.tsx)
+
+通过口径仍是全量 `pnpm test`。
+
+## 基线复现：区分「既有失败」与「本次引入」
+
+筛选运行（`vitest run <file> -t <name>`、只跑单个文件）出现失败时，先用临时 worktree 检出基线提交复核（不动当前工作区）：
+
+```bash
+base=<基线提交 sha，如本次改动开始前的 HEAD>
+tmp="$(mktemp -d)"
+git worktree add --detach "$tmp/base" "$base"
+ln -s "$PWD/node_modules" "$tmp/base/node_modules"   # 前端 vitest 与 Rust cargo test（tauri-build 编译期校验 ../node_modules）均必需
+cd "$tmp/base" && CI=true pnpm vitest run --reporter=dot --bail=1 <失败的文件> -t "<用例名>"
+
+cd - && git worktree remove --force "$tmp/base" && rmdir "$tmp"   # 清理用 worktree remove，不要 rm -rf
+```
+
+判据：基线同样失败 → 既有问题，写进回报但不纳入本次改动；基线通过 → 本次引入，必须在本次修掉。

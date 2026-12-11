@@ -28,8 +28,8 @@
 | --- | --- |
 | 前端总门禁 | `bash scripts/check-frontend-gates.sh`（常用：`--static-only` / `--changed-tests-only` / `--with-browser` / `--from <ref>`；涵 `format` / `lint` / `typecheck` / 全量 `pnpm test` / 改动分支覆盖率 / 按需 `test:browser` 与 `build`） |
 | 改动覆盖率 / 浏览器 / 构建 | `pnpm test:coverage-changed` / `pnpm test:browser`（默认 `pnpm test` 不包含）/ `pnpm build` |
-| Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --lib-all` |
-| 纯文档检查 | `node scripts/check-doc-links.mjs`（校验相对链接、现行文档反引号代码路径与新增裸文件名；提交后复查加 `--from <ref>`） |
+| Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --changed` / `--lib-all` |
+| 纯文档检查 | `node scripts/check-doc-links.mjs`（校验相对链接、现行文档代码路径、显式路径+符号归属及新增裸文件名/未导出符号；提交后复查加 `--from <ref>`） |
 | 复查工作区 | `git status --short`（每次执行 `format` / `lint` / `typecheck` / `test` 后必复查） |
 
 ## 3. 目录地图（详见 `docs/architecture-design/agent-development-rules.md`）
