@@ -78,15 +78,14 @@ function renderStudioView() {
     }
     h += "</div></div>";
   } else if (state.studioSection === "skills") {
-    var fSkills = state.data.skills.filter(function (s) { return state.skillScopeFilter === "all" || s.scope === state.skillScopeFilter; });
-    h += '<div class="section-header"><h3>技能</h3><div class="row-gap"><div class="seg-ctrl">';
-    [["all", "全部"], ["global", "全局"], ["project", "项目"]].forEach(function (p) {
-      h += '<button type="button" class="seg-ctrl__btn" data-action="set-skill-scope" data-val="' + p[0] + '" aria-pressed="' + (state.skillScopeFilter === p[0] ? "true" : "false") + '">' + p[1] + "</button>";
-    });
-    h += '</div><button type="button" class="btn btn-primary" data-action="open-skill-modal">' + icon("plus", "ico-sm") + " 添加技能</button></div></div>";
-    h += '<div class="card"><table class="tbl"><thead><tr><th>名称</th><th>作用域</th><th>支持类型</th><th>来源</th><th>操作</th></tr></thead><tbody>';
-    fSkills.forEach(function (sk) {
-      h += "<tr><td><strong>" + esc(sk.name) + "</strong></td><td>" + (sk.scope === "global" ? "全局" : "项目") + "</td><td><div class='row-gap'>" + sk.agents.map(function (a) { return '<span class="badge">' + esc(a) + "</span>"; }).join("") + "</div></td><td class='muted'>" + esc(sk.source) + '</td><td><button type="button" class="btn btn-xs btn-ghost" data-action="delete-skill" data-skill-id="' + esc(sk.id) + '">删除</button></td></tr>';
+    h += '<div class="section-header"><h3>技能</h3><div class="row-gap"><button type="button" class="btn btn-sm" data-action="scan-local-skills">' + icon("refresh", "ico-sm") + ' 扫描本机目录</button><button type="button" class="btn btn-primary" data-action="open-skill-modal">' + icon("plus", "ico-sm") + " 添加技能</button></div></div>";
+    h += '<div class="card"><table class="tbl"><thead><tr><th>名称</th><th>支持类型</th><th>来源与位置</th><th>操作</th></tr></thead><tbody>';
+    state.data.skills.forEach(function (sk) {
+      var typeBadges = sk.origin === "managed"
+        ? '<span class="badge badge--review">全部类型</span>'
+        : '<div class="row-gap">' + sk.agents.map(function (a) { return '<span class="badge">' + esc(a) + "</span>"; }).join("") + "</div>";
+      var originTag = sk.origin === "managed" ? "托管 · " : "本机 · ";
+      h += "<tr><td><strong>" + esc(sk.name) + "</strong></td><td>" + typeBadges + "</td><td><div>" + esc(originTag + sk.sourceLabel) + '</div><div class="subtle mono">' + esc(sk.location) + '</div></td><td><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-skill-modal" data-skill-id="' + esc(sk.id) + '">删除</button></td></tr>';
     });
     h += "</tbody></table></div>";
   } else if (state.studioSection === "teams") {

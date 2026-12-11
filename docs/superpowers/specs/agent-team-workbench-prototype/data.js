@@ -147,12 +147,13 @@ function createInitialData() {
       { type: "deepseek", name: "DeepSeek Harness", abbr: "DS", command: "deepseek", binaryPath: "/opt/homebrew/bin/deepseek", version: "0.8.3", displayMode: "tui", modelSwitchable: false, models: ["deepseek-reasoner"], hookSupported: false }
     ],
     skills: [
-      { id: "sk-grill", name: "grill-me", scope: "global", agents: ["claude", "codex"], source: "本地扫描" },
-      { id: "sk-proto", name: "prototype", scope: "global", agents: ["claude"], source: "本地扫描" },
-      { id: "sk-tdd", name: "tdd", scope: "global", agents: ["claude", "codex", "opencode"], source: "本地扫描" },
-      { id: "sk-cr", name: "code-review", scope: "global", agents: ["claude", "codex"], source: "本地扫描" },
-      { id: "sk-view", name: "design-review", scope: "project", agents: ["claude"], source: "URL 安装" },
-      { id: "sk-e2e", name: "e2e-check", scope: "global", agents: ["codex", "claude"], source: "本地扫描" }
+      { id: "sk-grill", name: "grill-me", origin: "local", sourceLabel: "本机扫描", location: "~/.agents/skills/grill-me", agents: ["claude", "codex"] },
+      { id: "sk-proto", name: "prototype", origin: "local", sourceLabel: "本机扫描", location: "~/.claude/skills/prototype", agents: ["claude"] },
+      { id: "sk-tdd", name: "tdd", origin: "local", sourceLabel: "本机扫描", location: "~/.agents/skills/tdd", agents: ["claude", "codex", "opencode"] },
+      { id: "sk-cr", name: "code-review", origin: "local", sourceLabel: "本机扫描", location: "~/.claude/skills/code-review", agents: ["claude"] },
+      { id: "sk-view", name: "design-review", origin: "managed", sourceLabel: "仓库地址", location: "~/.redwhisk/skills/design-review", agents: ["全部类型"] },
+      { id: "sk-sec", name: "security-audit", origin: "managed", sourceLabel: "ZIP 上传", location: "~/.redwhisk/skills/security-audit", agents: ["全部类型"] },
+      { id: "sk-e2e", name: "e2e-check", origin: "local", sourceLabel: "本机扫描", location: "~/.codex/skills/e2e-check", agents: ["codex"] }
     ],
     teams: [
       {
@@ -362,7 +363,6 @@ var state = {
   selectedAgentId: "ag-claude",
   agentArgsPopoverId: null,
   discoveredExpanded: true,
-  skillScopeFilter: "all",
   labelScopeFilter: "all",
   selectedTeamId: "team-fullstack",
   workflowViewMode: "detail", // list | detail
@@ -378,6 +378,7 @@ var state = {
   newWorkflowModal: null,
   newLabelModal: null,
   newSkillModal: null,
+  deleteSkillModal: null,
   planningDisableModal: null,
   launchModal: null,
   promoteModal: null,

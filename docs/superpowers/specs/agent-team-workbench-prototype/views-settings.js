@@ -141,7 +141,46 @@ function renderModalsAndDrawers() {
   }
 
   if (state.newSkillModal) {
-    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>添加技能</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body"><input class="input" data-action="edit-nsm-name" value="' + esc(state.newSkillModal.name) + '" placeholder="技能名称或 GitHub URL" /></div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-skill-modal">添加</button></div></div></div>';
+    var sm = state.newSkillModal;
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>添加技能</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
+    h += '<div class="modal-panel__body">';
+    h += '<div class="seg-ctrl" style="align-self:flex-start">';
+    [["git", "仓库地址"], ["zip", "上传 ZIP"], ["local", "本地目录"]].forEach(function (tab) {
+      h += '<button type="button" class="seg-ctrl__btn" data-action="set-skill-modal-mode" data-mode="' + tab[0] + '" aria-pressed="' + (sm.mode === tab[0] ? "true" : "false") + '">' + tab[1] + "</button>";
+    });
+    h += "</div>";
+    if (sm.mode === "git") {
+      h += '<div><div class="subtle" style="margin-bottom:3px">仓库或技能目录地址</div><input class="input mono" data-action="edit-nsm-url" value="' + esc(sm.url) + '" placeholder="https://github.com/owner/repo/tree/main/skills/my-skill" /></div>';
+      h += '<div><div class="subtle" style="margin-bottom:3px">同名冲突策略</div>' + renderDropdown("nsm-conflict", sm.conflict, [{ value: "overwrite", label: "覆盖已有副本" }, { value: "rename", label: "自动重命名保留两份" }, { value: "skip", label: "若已存在则跳过" }], "dd-wrap--full") + "</div>";
+      h += '<div class="subtle">拉取后由 RedWhisk 托管保存至 <span class="mono">~/.redwhisk/skills/</span>，支持全部智能体类型。</div>';
+    } else if (sm.mode === "zip") {
+      h += '<div class="row-between" style="border:1px dashed var(--color-border-strong);border-radius:var(--radius-card);padding:10px 12px;background:var(--color-surface-subtle)">';
+      h += '<div><div style="font-weight:600">' + (sm.zipFileName ? esc(sm.zipFileName) : "选择 .zip 或 .skill 压缩包") + '</div><div class="subtle">' + (sm.zipFileName ? "已校验 SKILL.md 根目录与路径安全" : "压缩包根目录需包含 SKILL.md") + '</div></div>';
+      h += '<button type="button" class="btn btn-sm" data-action="pick-mock-zip">' + (sm.zipFileName ? "重新选择" : "选择文件") + "</button></div>";
+      h += '<div><div class="subtle" style="margin-bottom:3px">同名冲突策略</div>' + renderDropdown("nsm-conflict", sm.conflict, [{ value: "overwrite", label: "覆盖已有副本" }, { value: "rename", label: "自动重命名保留两份" }, { value: "skip", label: "若已存在则跳过" }], "dd-wrap--full") + "</div>";
+      h += '<div class="subtle">解压后由 RedWhisk 托管保存至 <span class="mono">~/.redwhisk/skills/</span>，支持全部智能体类型。</div>';
+    } else {
+      h += '<div><div class="subtle" style="margin-bottom:3px">本机全局技能目录</div>' + renderDropdown("nsm-local-dir", sm.localDir, [{ value: "~/.agents/skills", label: "~/.agents/skills（通用全局目录）", sub: "Claude / Codex" }, { value: "~/.claude/skills", label: "~/.claude/skills（Claude 全局）", sub: "Claude" }, { value: "~/.codex/skills", label: "~/.codex/skills（Codex 全局）", sub: "Codex" }], "dd-wrap--full") + "</div>";
+      h += '<div><div class="subtle" style="margin-bottom:3px">技能目录名称</div><input class="input mono" data-action="edit-nsm-local-name" value="' + esc(sm.localName) + '" placeholder="例如：my-local-skill" /></div>';
+      h += '<div class="subtle">仅记录本机全局目录引用，不复制到托管库；支持类型按所选目录自动归属。</div>';
+    }
+    h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-skill-modal">' + (sm.mode === "local" ? "添加引用" : "安装并保存") + "</button></div></div></div>";
+  }
+
+  if (state.deleteSkillModal) {
+    var dsm = state.deleteSkillModal, dSk = state.data.skills.find(function (s) { return s.id === dsm.skillId; });
+    if (dSk) {
+      h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>删除技能</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
+      h += '<div class="modal-panel__body">';
+      h += '<div>确定要移除技能「<strong>' + esc(dSk.name) + '</strong>」吗？</div>';
+      h += '<div class="subtle">' + (dSk.origin === "managed" ? ('将同时删除托管目录 <span class="mono">' + esc(dSk.location) + "</span> 中的副本。") : ('仅移除列表引用，不会删除本机磁盘 <span class="mono">' + esc(dSk.location) + "</span> 中的原文件。")) + "</div>";
+      if (dsm.refs.length) {
+        h += '<div style="border:1px solid var(--color-border);border-radius:var(--radius-card);padding:9px 11px;background:var(--color-surface-subtle)"><div style="font-weight:600;margin-bottom:5px">以下小队成员正挂载此技能，确认后将自动解除挂载：</div><div class="row-gap">';
+        dsm.refs.forEach(function (r) { h += '<span class="badge">' + esc(r.teamName + " · " + r.memberName + "（" + r.kind + "）") + "</span>"; });
+        h += "</div></div>";
+      }
+      h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-danger" data-action="confirm-delete-skill" data-skill-id="' + esc(dSk.id) + '">确认删除</button></div></div></div>';
+    }
   }
 
   if (state.launchModal) {

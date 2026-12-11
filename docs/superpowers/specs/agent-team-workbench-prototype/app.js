@@ -170,6 +170,8 @@ document.getElementById("app").addEventListener("click", function (e) {
     else if (ddId === "nwm-tpl" && state.newWorkflowModal) state.newWorkflowModal.templateId = val;
     else if (ddId === "nwm-team" && state.newWorkflowModal) state.newWorkflowModal.teamId = val;
     else if (ddId === "nlm-wf" && state.newLabelModal) state.newLabelModal.workflowId = val;
+    else if (ddId === "nsm-conflict" && state.newSkillModal) state.newSkillModal.conflict = val;
+    else if (ddId === "nsm-local-dir" && state.newSkillModal) state.newSkillModal.localDir = val;
     else if (ddId === "launch-wf" && state.launchModal) state.launchModal.workflowId = val;
     else if (ddId === "launch-team" && state.launchModal) state.launchModal.teamId = val;
     else if (ddId.indexOf("lov-ag-") === 0 && state.launchModal) {
@@ -340,11 +342,51 @@ document.getElementById("app").addEventListener("click", function (e) {
   }
 
   // 技能与标签
-  if (act === "set-skill-scope") { state.skillScopeFilter = target.getAttribute("data-val"); render(); return; }
   if (act === "set-label-scope") { state.labelScopeFilter = target.getAttribute("data-val"); render(); return; }
-  if (act === "open-skill-modal") { state.newSkillModal = { name: "" }; render(); return; }
-  if (act === "save-skill-modal" && state.newSkillModal) { if (state.newSkillModal.name.trim()) state.data.skills.push({ id: "sk-" + Date.now(), name: state.newSkillModal.name.trim(), scope: "global", agents: ["claude", "codex"], source: "手动添加" }); state.newSkillModal = null; render(); return; }
-  if (act === "delete-skill") { state.data.skills = state.data.skills.filter(function (s) { return s.id !== target.getAttribute("data-skill-id"); }); render(); return; }
+  if (act === "scan-local-skills") { toast("已重新扫描 ~/.agents/skills、~/.claude/skills 与 ~/.codex/skills"); render(); return; }
+  if (act === "open-skill-modal") { state.newSkillModal = { mode: "git", url: "", zipFileName: "", localDir: "~/.claude/skills", localName: "", conflict: "overwrite" }; render(); return; }
+  if (act === "set-skill-modal-mode" && state.newSkillModal) { state.newSkillModal.mode = target.getAttribute("data-mode"); render(); return; }
+  if (act === "pick-mock-zip" && state.newSkillModal) { state.newSkillModal.zipFileName = "api-contract-check.skill.zip"; render(); return; }
+  if (act === "save-skill-modal" && state.newSkillModal) {
+    var sm = state.newSkillModal, newName = "";
+    if (sm.mode === "git") {
+      if (!sm.url.trim()) { toast("请输入仓库或技能地址"); return; }
+      newName = sm.url.trim().replace(/\/+$/, "").split("/").pop().replace(/\.git$/, "") || "remote-skill";
+      state.data.skills.push({ id: "sk-" + Date.now(), name: newName, origin: "managed", sourceLabel: "仓库地址", location: "~/.redwhisk/skills/" + newName, agents: ["全部类型"] });
+    } else if (sm.mode === "zip") {
+      if (!sm.zipFileName) { toast("请先选择 .zip 或 .skill 文件"); return; }
+      newName = sm.zipFileName.replace(/\.(skill\.zip|zip|skill)$/i, "");
+      state.data.skills.push({ id: "sk-" + Date.now(), name: newName, origin: "managed", sourceLabel: "ZIP 上传", location: "~/.redwhisk/skills/" + newName, agents: ["全部类型"] });
+    } else {
+      if (!sm.localName.trim()) { toast("请输入技能目录名称"); return; }
+      newName = sm.localName.trim();
+      var localAgents = sm.localDir === "~/.claude/skills" ? ["claude"] : (sm.localDir === "~/.codex/skills" ? ["codex"] : ["claude", "codex"]);
+      state.data.skills.push({ id: "sk-" + Date.now(), name: newName, origin: "local", sourceLabel: "本机引用", location: sm.localDir + "/" + newName, agents: localAgents });
+    }
+    state.newSkillModal = null; toast("已添加技能「" + newName + "」"); render(); return;
+  }
+  if (act === "open-delete-skill-modal") {
+    var skId = target.getAttribute("data-skill-id"), skRefs = [];
+    state.data.teams.forEach(function (tm) {
+      tm.members.forEach(function (mb) {
+        if ((mb.requiredSkillIds || []).indexOf(skId) >= 0) skRefs.push({ teamName: tm.name, memberName: mb.name, kind: "必选" });
+        else if ((mb.availableSkillIds || []).indexOf(skId) >= 0) skRefs.push({ teamName: tm.name, memberName: mb.name, kind: "可用" });
+      });
+    });
+    state.deleteSkillModal = { skillId: skId, refs: skRefs };
+    render(); return;
+  }
+  if (act === "confirm-delete-skill" && state.deleteSkillModal) {
+    var dSkId = state.deleteSkillModal.skillId;
+    state.data.skills = state.data.skills.filter(function (s) { return s.id !== dSkId; });
+    state.data.teams.forEach(function (tm) {
+      tm.members.forEach(function (mb) {
+        mb.requiredSkillIds = (mb.requiredSkillIds || []).filter(function (id) { return id !== dSkId; });
+        mb.availableSkillIds = (mb.availableSkillIds || []).filter(function (id) { return id !== dSkId; });
+      });
+    });
+    state.deleteSkillModal = null; toast("已删除技能"); render(); return;
+  }
   if (act === "open-label-modal") { state.newLabelModal = { name: "", workflowId: "" }; render(); return; }
   if (act === "save-label-modal" && state.newLabelModal) { if (state.newLabelModal.name.trim()) state.data.labels.push({ id: "lbl-" + Date.now(), name: state.newLabelModal.name.trim(), color: "#2563eb", scope: "global", workflowId: state.newLabelModal.workflowId }); state.newLabelModal = null; render(); return; }
   if (act === "delete-label") { state.data.labels = state.data.labels.filter(function (l) { return l.id !== target.getAttribute("data-label-id"); }); render(); return; }
@@ -480,7 +522,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     i3.links.push({ id: "l-" + Date.now(), kind: state.publishModal.trackerKind, key: k3, role: "published", syncStatus: "synced" });
     state.publishModal = null; toast("已推送 " + k3); render(); return;
   }
-  if (act === "close-modals") { state.agentModal = state.deleteAgentModal = state.memberDrawer = state.newTeamModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null; render(); return; }
+  if (act === "close-modals") { state.agentModal = state.deleteAgentModal = state.memberDrawer = state.newTeamModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null; render(); return; }
 });
 
 document.getElementById("app").addEventListener("change", function (e) {
@@ -512,7 +554,8 @@ document.getElementById("app").addEventListener("input", function (e) {
   else if (act === "edit-nt-desc" && state.newTeamModal) state.newTeamModal.description = t.value;
   else if (act === "edit-nwm-name" && state.newWorkflowModal) state.newWorkflowModal.name = t.value;
   else if (act === "edit-nlm-name" && state.newLabelModal) state.newLabelModal.name = t.value;
-  else if (act === "edit-nsm-name" && state.newSkillModal) state.newSkillModal.name = t.value;
+  else if (act === "edit-nsm-url" && state.newSkillModal) state.newSkillModal.url = t.value;
+  else if (act === "edit-nsm-local-name" && state.newSkillModal) state.newSkillModal.localName = t.value;
   else if (act === "edit-promote-title" && state.promoteModal) state.promoteModal.title = t.value;
   else if (act === "edit-profile-name") state.data.profile.name = t.value;
   else if (act === "edit-profile-handle") state.data.profile.remoteHandle = t.value;
@@ -541,7 +584,7 @@ document.getElementById("app").addEventListener("submit", function (e) {
 window.addEventListener("keydown", function (e) {
   if (e.key === "Escape") {
     state.openDropdownId = state.splitLaunchOpenFor = state.agentArgsPopoverId = null;
-    state.agentModal = state.deleteAgentModal = state.memberDrawer = state.newTeamModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null;
+    state.agentModal = state.deleteAgentModal = state.memberDrawer = state.newTeamModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null;
     state.inboxDrawerOpen = false; render();
   }
 });
