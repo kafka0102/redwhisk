@@ -1,7 +1,7 @@
 # 统一 Issue 来源、进展回写与本地/远程互推：抽象与逻辑设计
 
-> 日期：2026-12-11
-> 状态：初步设计，待你确认后进入原型与 Issue 拆解。
+> 日期：2026-12-11（二轮修订：补齐 `cancelled` 终态、工作流步骤内置阶段名与 5 态归属、人类负责人与小队成员分离）
+> 状态：初步设计，待你确认后进入原型与 Issue 拆解；交互原型归档见 [Agent Team 工作台交互原型](./2026-12-11-agent-team-workbench.prototype.html)。
 > 背景：总架构已确认为「Session 原子 + Issue 锚点 + 可选 Run」（见 [Multica 与 LoopForge 对比](../../survey/2026-12-11-multica-vs-loopforge-comparison-and-hybrid-design.md)）。本文细化其中「Issue」这一层：GitHub / GitLab 的 Issue、Multica 的任务都统一成我们的 Issue，只是来源不同；工作流每一步能以评论回写进展；看板能处理远程 Issue；本地 Issue 能推到远程并关联。
 > 本文**建立在现有实现之上**，不推翻它：
 > - 设计与现状基线：[远程 Issue 与 PR/MR 工作台设计](./2026-10-31-remote-issue-and-pr-workbench-design.md)（两条状态轴、来源模式、编号与身份、写回、冲突与删除）
@@ -162,7 +162,7 @@ flowchart LR
 
 | 轴 | 取值 | 事实源 | 谁能改 |
 | --- | --- | --- | --- |
-| ① 本地工作流状态 | `backlog / running / review / completed`（由 Run 或会话推导） | 本地 | 引擎、完成流程、用户 |
+| ① 本地工作流状态（5 大底层类别） | `backlog / running / review / completed / cancelled`（由工作流阶段归属类别或单会话推导；新增 `cancelled` 已取消终态） | 本地 | 引擎、完成/取消流程、用户 |
 | ② 远端生命周期 | 归一化为 `unstarted / started / done / closed`，保留原始值 | 各 Tracker | 宿主用户；RedWhisk 的显式写回 |
 | ③ 投递状态 | 每个 Link 上的 Outbox 积压/失败/最近成功时间 | 本地 | 引擎自动 |
 
@@ -176,7 +176,10 @@ flowchart LR
 | 停在最终验收（`review`） | 不改状态 | `in_review` |
 | 本地完成（合并到 base） | 关闭 | `done` |
 | 本地完成（开 PR） | 不关闭，记录 PR 链接；PR 合并后关闭 | `in_review`，附 PR；合并后 `done` |
-| 退回待办 | 重开（若曾由我们关闭） | `todo` |
+| 本地退回待办 | 重开（若曾由我们关闭） | `todo` |
+| 本地取消（`cancelled`） | 关闭（GitHub 优先传 `state_reason: not_planned`） | `cancelled` |
+
+注：本地执行取消（`cancelled`）时同时终止在途 Run/Session 并按完成/取消流决定 worktree 清理策略；推送或改状态时 `Assignee` 始终保持人类负责人（不指派给 Agent），天然对齐 Multica 红线 #1 与 #2。
 
 Multica 的自定义状态通过「状态映射」配置（本地 4 态 → 工作区里的状态键），映射不到时只写评论不改状态。
 
@@ -299,9 +302,9 @@ Multica 的自定义状态通过「状态映射」配置（本地 4 态 → 工�
 | 区域 | 内容 |
 | --- | --- |
 | 标题行 | 来源前缀键（`#12` / `GH #128` / `GL #7` / `MUL-12`）+ 标题 |
-| 泳道 | **本地工作流状态**（待办/运行/待审核/完成），不是远端状态 |
-| 徽标 | 远端生命周期（open/closed 等）、**需介入**、当前流程阶段、关联数（已关联 GH + Multica） |
-| 附加 | 指派人（远端指派映射到本地用户展示）、标签、Run 进度、PR 链接 |
+| 泳道 | **单项目（已绑定工作流）**：按工作流启用的自定义阶段分列（支持拖拽/换列触发进入交接或停泊），可切回 5 态视图；**`All` 跨项目视图**：按 5 大底层类别（`待办/进行中/待验收/已完成/已取消`）无损归并 |
+| 徽标 | 远端生命周期（open/closed 等）、工作流阶段（`All` 视图显露）、**需介入**、关联数（已关联 GH + Multica） |
+| 附加 | **人类负责人（Assignee）**、本地执行方式（小队/单 Agent）、标签、Run 进度、PR 链接 |
 
 - **来源筛选**：全部 / 本地 / GitHub / GitLab / Multica（可多选），只在项目启用 ≥2 个来源或存在关联时显示。
 - **跨项目 `All` 视图**沿用现有跨项目看板，Issue 仍属于它所在的项目；Multica 的工作区项目通过「项目映射」落到某个 RedWhisk 项目。
@@ -416,7 +419,8 @@ sequenceDiagram
 | `issue_sync_outbox`（新） | 待发送队列 |
 | `issue_comments`（扩展） | `kind` 增加 `progress`；`run_id` 可空 |
 | `issue_comment_remote_posts`（新） | 本地评论 ↔ 各 Link 远端评论映射 |
-| `issues.source` | 保持 `local / remote`，语义为**来源**；关联信息在 `issue_links` |
+| `issues.source` | 保持 `local / remote`，语义为**来源**；关联信息在 `issue_links`；补充 `workflow_stage_id`（当前阶段，含阶段名与 5 态归属）、`assignee_member`（人类负责人）与 `team_id` |
+| `agent_teams`（新） | 小队与成员配置（绑定自定义智能体、默认模型、技能、职责与权限） |
 | 不改 | `issue_remote_comments` / `issue_remote_events`（继续用于展示远端评论与事件）、完成写回表 |
 
 ---
