@@ -24,6 +24,7 @@ import {
 import { HtmlPrototypeCard } from "./html-prototype-card";
 import {
   extractMarkdownHtmlFilePaths,
+  extractMarkdownLinkFilePaths,
   isHtmlPreviewFenceLanguage,
 } from "./html-prototype-utils";
 import {
@@ -123,12 +124,17 @@ function createMarkdownComponents(
       const filePath =
         reference?.kind === "local" && sessionFileLinks !== undefined
           ? resolveWorkspaceRelativePath(
-              reference.path,
+              reference.path.replace(/[?#].*$/, ""),
               sessionFileLinks.workspacePath,
               sessionFileLinks.homePath,
             )
           : null;
-      if (filePath === null || sessionFileLinks === undefined) {
+      if (
+        sessionFileLinks === undefined ||
+        filePath === null ||
+        (sessionFileLinks.verifyFileLinks === true &&
+          !isWorkspaceFilePath(filePath))
+      ) {
         // 解析不了的链接不带 href，也不把原始指令（如 :codex-file-citation）显示出来。
         return <span>{children}</span>;
       }
@@ -283,7 +289,8 @@ function inlineCodeFilePath(
 /**
  * 从消息文本里扫出需要做存在性检查的工作区相对路径（去重）。
  *
- * 包括单反引号 span 与本地 `.html`/`.htm` 引用，围栏代码块内的路径不探测。
+ * 默认包括单反引号 span 与本地 `.html`/`.htm` 引用；仅当开启 `verifyFileLinks` 时
+ * 额外并入 Markdown 普通链接里的工作区路径，围栏代码块内的路径不探测。
  */
 function collectCandidatePaths(
   markdown: string,
@@ -298,6 +305,14 @@ function collectCandidatePaths(
   for (const text of extractInlineCodeTexts(markdown)) {
     const filePath = inlineCodeFilePath(text, sessionFileLinks);
     if (filePath !== null) {
+      paths.add(filePath);
+    }
+  }
+  if (sessionFileLinks.verifyFileLinks === true) {
+    for (const filePath of extractMarkdownLinkFilePaths(
+      markdown,
+      sessionFileLinks,
+    )) {
       paths.add(filePath);
     }
   }

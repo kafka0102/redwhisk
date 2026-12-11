@@ -207,9 +207,17 @@ function AgentSessionViewInner({
     () =>
       onOpenFilePath === undefined
         ? undefined
-        : { projectId, sessionId, workspacePath, homePath, openFilePath },
+        : {
+            projectId,
+            sessionId,
+            workspacePath,
+            homePath,
+            verifyFileLinks: isReadOnly,
+            openFilePath,
+          },
     [
       homePath,
+      isReadOnly,
       onOpenFilePath,
       openFilePath,
       projectId,

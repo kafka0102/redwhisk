@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1081,5 +1081,160 @@ describe("AgentMarkdown HTML 原型预览卡", () => {
     expect(statMock).not.toHaveBeenCalled();
     expect(readProjectWorktreeFileMock).not.toHaveBeenCalled();
     expect(container.querySelectorAll("iframe")).toHaveLength(0);
+  });
+});
+
+describe("AgentMarkdown verifyFileLinks 存在性降级（AC-7）", () => {
+  it("省略 verifyFileLinks 与显式 verifyFileLinks: false 时，Markdown 本地链接不发 stat 请求且保持可点击", async () => {
+    const openFilePath = vi.fn();
+    const user = userEvent.setup();
+
+    const { rerender } = render(
+      <AgentMarkdown sessionFileLinks={{ ...SESSION_FILE_LINKS, openFilePath }}>
+        {"见 [default-link](src/app/a.ts)。"}
+      </AgentMarkdown>,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Open file src/app/a.ts" }),
+    );
+    expect(openFilePath).toHaveBeenNthCalledWith(1, "src/app/a.ts");
+    expect(statMock).not.toHaveBeenCalled();
+
+    rerender(
+      <AgentMarkdown
+        sessionFileLinks={{
+          ...SESSION_FILE_LINKS,
+          verifyFileLinks: false,
+          openFilePath,
+        }}
+      >
+        {"见 [false-link](src/app/b.ts)。"}
+      </AgentMarkdown>,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Open file src/app/b.ts" }),
+    );
+    expect(openFilePath).toHaveBeenNthCalledWith(2, "src/app/b.ts");
+    expect(statMock).not.toHaveBeenCalled();
+  });
+
+  it("verifyFileLinks: true 且 statProjectWorktreeFile 拒绝时，Markdown 链接、HTML 链接与行内代码均降级为不可点纯文本且不报错，外链保持 a 标签", async () => {
+    const { container } = render(
+      <AgentMarkdown
+        sessionFileLinks={{ ...SESSION_FILE_LINKS, verifyFileLinks: true }}
+      >
+        {
+          "见 [missing](src/app/a.ts?tab=1#L2)、[proto](docs/missing.html)、`src/app/a.ts` 与 [外链](https://example.com/docs)。"
+        }
+      </AgentMarkdown>,
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(statMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 10,
+      filePath: "src/app/a.ts",
+    });
+    expect(statMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 10,
+      filePath: "docs/missing.html",
+    });
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByText("missing").tagName).toBe("SPAN");
+    expect(screen.getByText("proto").tagName).toBe("SPAN");
+    expect(screen.getByText("src/app/a.ts").tagName).toBe("CODE");
+    expect(container.querySelectorAll("iframe")).toHaveLength(0);
+
+    const externalLink = screen.getByRole("link", { name: "外链" });
+    expect(externalLink).toHaveAttribute("href", "https://example.com/docs");
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("verifyFileLinks: true 且 workspacePath 为 null 时，工作区绝对路径不发 stat 请求且相对路径探测失败后均降级为纯文本", async () => {
+    render(
+      <AgentMarkdown
+        sessionFileLinks={{
+          ...SESSION_FILE_LINKS,
+          workspacePath: null,
+          verifyFileLinks: true,
+        }}
+      >
+        {
+          "见 [abs](/Users/tester/repo/src/app/abs.ts) 与 [rel](src/app/rel.ts)。"
+        }
+      </AgentMarkdown>,
+    );
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(statMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ filePath: "src/app/abs.ts" }),
+    );
+    expect(statMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 10,
+      filePath: "src/app/rel.ts",
+    });
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByText("abs").tagName).toBe("SPAN");
+    expect(screen.getByText("rel").tagName).toBe("SPAN");
+  });
+
+  it("verifyFileLinks: true 且 statProjectWorktreeFile 成功时，仅存在的文件渲染可点击按钮，围栏块内链接不触发探测", async () => {
+    statMock.mockImplementation(async (input) => {
+      if (input.filePath === "src/app/a.ts") {
+        return { filePath: input.filePath, sizeBytes: 10, modifiedAt: null };
+      }
+      throw new Error("not found");
+    });
+    const openFilePath = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <AgentMarkdown
+        sessionFileLinks={{
+          ...SESSION_FILE_LINKS,
+          verifyFileLinks: true,
+          openFilePath,
+        }}
+      >
+        {`见 [alive](src/app/a.ts?tab=1#L10)、\`src/app/a.ts\`、[gone](src/app/b.ts) 与 \`src/app/b.ts\`。
+
+\`\`\`md
+[fenced](src/app/c.ts)
+\`\`\``}
+      </AgentMarkdown>,
+    );
+
+    const aliveButtons = await screen.findAllByRole("button", {
+      name: "Open file src/app/a.ts",
+    });
+    expect(aliveButtons).toHaveLength(2);
+    await user.click(aliveButtons[0]);
+    await user.click(aliveButtons[1]);
+    expect(openFilePath).toHaveBeenNthCalledWith(1, "src/app/a.ts");
+    expect(openFilePath).toHaveBeenNthCalledWith(2, "src/app/a.ts");
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(statMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 10,
+      filePath: "src/app/b.ts",
+    });
+    expect(screen.getByText("gone").tagName).toBe("SPAN");
+    expect(screen.getByText("src/app/b.ts").tagName).toBe("CODE");
+    expect(statMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ filePath: "src/app/c.ts" }),
+    );
   });
 });

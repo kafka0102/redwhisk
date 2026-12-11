@@ -2479,3 +2479,447 @@ describe("AgentMessageStreamView 工作区 HTML 原型预览卡门控", () => {
     expect(screen.getByText("补充完成")).toBeInTheDocument();
   });
 });
+
+describe("AgentMessageStreamView 完成态 verifyFileLinks 文件链接降级与附件保留（AC-7）", () => {
+  const WORKSPACE_PATH = "/Users/tester/repo";
+
+  function buildToolAndMarkdownEntries(): MessageStreamState["entries"] {
+    return [
+      {
+        id: "t-read",
+        kind: "tool_call",
+        item: {
+          type: "tool_call",
+          callId: "t-read",
+          name: "read",
+          detail: {
+            type: "read",
+            path: `${WORKSPACE_PATH}/src/app/read.ts`,
+            content: "export const read = 1;",
+          },
+          status: "completed",
+        },
+      },
+      {
+        id: "a-mid-1",
+        kind: "assistant_message",
+        item: {
+          type: "assistant_message",
+          text: "见 [link-file](src/app/link.ts) 与 `src/app/inline.ts` 与 [外链](https://example.com/guide)。",
+          messageId: "a-mid-1",
+        },
+      },
+      {
+        id: "t-edit",
+        kind: "tool_call",
+        item: {
+          type: "tool_call",
+          callId: "t-edit",
+          name: "edit",
+          detail: {
+            type: "edit",
+            path: `${WORKSPACE_PATH}/src/app/edit.ts`,
+            diff: "@@ -1,1 +1,1 @@\n-old\n+new",
+          },
+          status: "completed",
+        },
+      },
+      {
+        id: "a-mid-2",
+        kind: "assistant_message",
+        item: {
+          type: "assistant_message",
+          text: "继续检查写入文件。",
+          messageId: "a-mid-2",
+        },
+      },
+      {
+        id: "t-write",
+        kind: "tool_call",
+        item: {
+          type: "tool_call",
+          callId: "t-write",
+          name: "write",
+          detail: {
+            type: "write",
+            path: `${WORKSPACE_PATH}/src/app/write.ts`,
+            content: "export const write = 2;",
+          },
+          status: "completed",
+        },
+      },
+    ];
+  }
+
+  it("省略或 verifyFileLinks: false 时 Read / Edit / Write 工具路径与正文链接不触发 statProjectWorktreeFile 且保持可点", async () => {
+    const openFilePath = vi.fn();
+    const user = userEvent.setup();
+    const state = createMessageStreamState({
+      entries: buildToolAndMarkdownEntries(),
+    });
+
+    const { unmount } = render(
+      <AgentMessageStreamView
+        state={state}
+        sessionFileLinks={{
+          ...STREAM_FILE_LINKS,
+          workspacePath: WORKSPACE_PATH,
+          homePath: "/Users/tester",
+          openFilePath,
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Read"));
+    fireEvent.click(screen.getByText("Edit"));
+    fireEvent.click(screen.getByText("Write"));
+
+    await user.click(
+      screen.getByRole("button", { name: "Open file src/app/read.ts" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Open file src/app/edit.ts" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Open file src/app/write.ts" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Open file src/app/link.ts" }),
+    );
+
+    expect(openFilePath).toHaveBeenCalledTimes(4);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 1,
+      filePath: "src/app/inline.ts",
+    });
+
+    unmount();
+    statProjectWorktreeFileMock.mockClear();
+    openFilePath.mockClear();
+
+    render(
+      <AgentMessageStreamView
+        state={createMessageStreamState({
+          entries: [
+            {
+              id: "t-read-false",
+              kind: "tool_call",
+              item: {
+                type: "tool_call",
+                callId: "t-read-false",
+                name: "read",
+                detail: {
+                  type: "read",
+                  path: `${WORKSPACE_PATH}/src/app/read-false.ts`,
+                  content: "export const rf = 1;",
+                },
+                status: "completed",
+              },
+            },
+            {
+              id: "a-false",
+              kind: "assistant_message",
+              item: {
+                type: "assistant_message",
+                text: "见 [link-false](src/app/link-false.ts)。",
+                messageId: "a-false",
+              },
+            },
+          ],
+        })}
+        sessionFileLinks={{
+          ...STREAM_FILE_LINKS,
+          workspacePath: WORKSPACE_PATH,
+          homePath: "/Users/tester",
+          verifyFileLinks: false,
+          openFilePath,
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Read"));
+    await user.click(
+      screen.getByRole("button", { name: "Open file src/app/read-false.ts" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Open file src/app/link-false.ts" }),
+    );
+
+    expect(openFilePath).toHaveBeenCalledTimes(2);
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+  });
+
+  it("verifyFileLinks: true 且 statProjectWorktreeFile 拒绝时，Read / Edit / Write 路径与正文链接/行内代码均降级为不可点击纯文本且不报错", async () => {
+    const { container } = render(
+      <AgentMessageStreamView
+        state={createMessageStreamState({
+          entries: [
+            ...buildToolAndMarkdownEntries(),
+            {
+              id: "a-mid-3",
+              kind: "assistant_message",
+              item: {
+                type: "assistant_message",
+                text: "工作区外路径测试。",
+                messageId: "a-mid-3",
+              },
+            },
+            {
+              id: "t-outside",
+              kind: "tool_call",
+              item: {
+                type: "tool_call",
+                callId: "t-outside",
+                name: "read",
+                detail: {
+                  type: "read",
+                  path: "/tmp/outside/raw.ts",
+                  content: "export const outside = 1;",
+                },
+                status: "completed",
+              },
+            },
+          ],
+        })}
+        sessionFileLinks={{
+          ...STREAM_FILE_LINKS,
+          workspacePath: WORKSPACE_PATH,
+          homePath: "/Users/tester",
+          verifyFileLinks: true,
+        }}
+      />,
+    );
+
+    for (const label of screen.getAllByText("Read")) {
+      fireEvent.click(label);
+    }
+    fireEvent.click(screen.getByText("Edit"));
+    fireEvent.click(screen.getByText("Write"));
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    for (const expectedPath of [
+      "src/app/read.ts",
+      "src/app/edit.ts",
+      "src/app/write.ts",
+      "src/app/link.ts",
+      "src/app/inline.ts",
+    ]) {
+      expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 1,
+        filePath: expectedPath,
+      });
+    }
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ filePath: "/tmp/outside/raw.ts" }),
+    );
+
+    expect(
+      screen.queryByRole("button", { name: /^Open file / }),
+    ).not.toBeInTheDocument();
+    expect(
+      container.querySelectorAll(".agents-message__path--button"),
+    ).toHaveLength(0);
+
+    const detailPaths = [
+      ...container.querySelectorAll(".agents-message__path--details"),
+    ].map((node) => ({
+      tag: node.tagName,
+      text: node.textContent,
+    }));
+    expect(detailPaths).toEqual([
+      { tag: "CODE", text: `${WORKSPACE_PATH}/src/app/read.ts` },
+      { tag: "CODE", text: `${WORKSPACE_PATH}/src/app/edit.ts` },
+      { tag: "CODE", text: `${WORKSPACE_PATH}/src/app/write.ts` },
+      { tag: "CODE", text: "/tmp/outside/raw.ts" },
+    ]);
+
+    expect(screen.getByText("link-file").tagName).toBe("SPAN");
+    expect(screen.getByText("src/app/inline.ts").tagName).toBe("CODE");
+    expect(screen.getByRole("link", { name: "外链" })).toHaveAttribute(
+      "href",
+      "https://example.com/guide",
+    );
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("verifyFileLinks: true 且 statProjectWorktreeFile 成功时，Read / Edit / Write 工具路径与正文链接均保持可点", async () => {
+    statProjectWorktreeFileMock.mockImplementation(async (input) => ({
+      filePath: input.filePath,
+      sizeBytes: 12,
+      modifiedAt: null,
+    }));
+    const openFilePath = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <AgentMessageStreamView
+        state={createMessageStreamState({
+          entries: buildToolAndMarkdownEntries(),
+        })}
+        sessionFileLinks={{
+          ...STREAM_FILE_LINKS,
+          workspacePath: WORKSPACE_PATH,
+          homePath: "/Users/tester",
+          verifyFileLinks: true,
+          openFilePath,
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Read"));
+    fireEvent.click(screen.getByText("Edit"));
+    fireEvent.click(screen.getByText("Write"));
+
+    for (const target of [
+      "src/app/read.ts",
+      "src/app/link.ts",
+      "src/app/inline.ts",
+      "src/app/edit.ts",
+      "src/app/write.ts",
+    ]) {
+      const btn = await screen.findByRole("button", {
+        name: `Open file ${target}`,
+      });
+      await user.click(btn);
+      expect(openFilePath).toHaveBeenCalledWith(target);
+    }
+  });
+
+  it("workspacePath 为 null 且 verifyFileLinks: true 的完成态流中，用户气泡与助手正文的 agent-attachments/{sessionId} 图片仍正常加载并打开 Lightbox", async () => {
+    readSessionImagePreviewMock.mockImplementation(async (input) => {
+      if (input.path === "/data/agent-attachments/1/clip.png") {
+        return {
+          resolvedPath: "/data/agent-attachments/1/clip.png",
+          displayName: "clip.png",
+          mimeType: "image/png",
+          bytesBase64: "AQID",
+          sizeBytes: 3,
+          width: 240,
+          height: 160,
+        };
+      }
+      if (input.path === "/data/agent-attachments/1/assistant-clip.png") {
+        return {
+          resolvedPath: "/data/agent-attachments/1/assistant-clip.png",
+          displayName: "assistant-clip.png",
+          mimeType: "image/png",
+          bytesBase64: "BAUG",
+          sizeBytes: 3,
+          width: 320,
+          height: 200,
+        };
+      }
+      throw new Error("unexpected image path");
+    });
+
+    const user = userEvent.setup();
+
+    render(
+      <AgentMessageStreamView
+        sessionFileLinks={{
+          ...STREAM_FILE_LINKS,
+          workspacePath: null,
+          verifyFileLinks: true,
+        }}
+        state={createMessageStreamState({
+          entries: [
+            {
+              id: "u-deleted-wt",
+              kind: "user_message",
+              item: {
+                type: "user_message",
+                text: "请排查\n[附件] clip.png: /data/agent-attachments/1/clip.png",
+                messageId: "u-deleted-wt",
+              },
+            },
+            {
+              id: "a-deleted-wt",
+              kind: "assistant_message",
+              item: {
+                type: "assistant_message",
+                text: "已查看 [dead-abs](/deleted/worktree/src/app/dead.ts) 与 [dead-rel](src/app/dead-rel.ts)，并生成 ![结果图](/data/agent-attachments/1/assistant-clip.png)",
+                messageId: "a-deleted-wt",
+              },
+            },
+          ],
+        })}
+      />,
+    );
+
+    const userImgBtn = await screen.findByRole("button", {
+      name: "Inspect image clip.png",
+    });
+    const assistantImgBtn = await screen.findByRole("button", {
+      name: "Inspect image assistant-clip.png",
+    });
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByText("dead-abs").tagName).toBe("SPAN");
+    expect(screen.getByText("dead-rel").tagName).toBe("SPAN");
+    expect(
+      screen.queryByRole("button", { name: /^Open file / }),
+    ).not.toBeInTheDocument();
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledTimes(1);
+    expect(statProjectWorktreeFileMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 1,
+      filePath: "src/app/dead-rel.ts",
+    });
+
+    await user.click(userImgBtn);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("clip.png")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Close image preview" }),
+    );
+    await user.click(assistantImgBtn);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText("assistant-clip.png")).toBeInTheDocument();
+  });
+
+  it("未传 sessionFileLinks 时工具详情路径安全回落纯文本", () => {
+    const { container } = render(
+      <AgentMessageStreamView
+        sessionFileLinks={undefined}
+        state={createMessageStreamState({
+          entries: [
+            {
+              id: "t-no-links",
+              kind: "tool_call",
+              item: {
+                type: "tool_call",
+                callId: "t-no-links",
+                name: "read",
+                detail: {
+                  type: "read",
+                  path: "src/app/plain.ts",
+                  content: "export const p = 1;",
+                },
+                status: "completed",
+              },
+            },
+          ],
+        })}
+      />,
+    );
+
+    fireEvent.click(screen.getByText("Read"));
+    expect(statProjectWorktreeFileMock).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /^Open file / }),
+    ).not.toBeInTheDocument();
+    expect(
+      container.querySelector(".agents-message__path--details")?.tagName,
+    ).toBe("CODE");
+  });
+});

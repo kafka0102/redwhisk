@@ -3133,6 +3133,146 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
     expect(resumeAgentSessionMock).not.toHaveBeenCalled();
   });
 
+  it("独立渲染只读完成态 AgentSessionView 时自动开启 verifyFileLinks，worktree 文件缺失降级为纯文本、存在保持可点；非只读态不拦截链接", async () => {
+    const timelineItems = [
+      {
+        type: "assistant_message",
+        text: "见 [done-link](src/app/done.ts)。",
+        messageId: "a-done",
+      } as never,
+      {
+        type: "tool_call",
+        callId: "t-done-read",
+        name: "read",
+        status: "completed",
+        detail: {
+          type: "read",
+          path: "/Users/tester/repo/src/app/done-read.ts",
+          content: "export const ok = true;",
+        },
+      } as never,
+    ];
+    setupTimeline(timelineItems);
+    const onOpenFilePath = vi.fn();
+
+    // 1) isCompletedSession={true} + stat 拒绝 → 链接与 Read 路径均降级为纯文本
+    const first = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={41}
+        agentType="codex"
+        sessionStatus="closed"
+        issueStatus={null}
+        isCompletedSession
+        workspacePath="/Users/tester/repo"
+        onOpenFilePath={onOpenFilePath}
+      />,
+    );
+
+    await screen.findByText("done-link");
+    fireEvent.click(screen.getByText("Read"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(workspaceMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 41,
+      filePath: "src/app/done.ts",
+    });
+    expect(workspaceMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 41,
+      filePath: "src/app/done-read.ts",
+    });
+    expect(
+      screen.queryByRole("button", { name: /^Open file / }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("done-link").tagName).toBe("SPAN");
+    first.unmount();
+
+    // 2) readOnly={true} + stat 成功 → 均恢复可点击并回传 openFilePath
+    clearAgentMessageStreamCacheForTest();
+    clearWorkspaceFileExistenceCacheForTest();
+    workspaceMocks.statProjectWorktreeFile.mockImplementation(
+      async (input) => ({
+        filePath: input.filePath,
+        sizeBytes: 8,
+        modifiedAt: null,
+      }),
+    );
+
+    const second = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={42}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus={null}
+        readOnly
+        workspacePath="/Users/tester/repo"
+        onOpenFilePath={onOpenFilePath}
+      />,
+    );
+
+    await screen.findByText("done-link");
+    fireEvent.click(screen.getByText("Read"));
+
+    const linkBtn = await screen.findByRole("button", {
+      name: "Open file src/app/done.ts",
+    });
+    const toolBtn = await screen.findByRole("button", {
+      name: "Open file src/app/done-read.ts",
+    });
+    fireEvent.click(linkBtn);
+    fireEvent.click(toolBtn);
+    expect(onOpenFilePath).toHaveBeenNthCalledWith(1, 42, "src/app/done.ts");
+    expect(onOpenFilePath).toHaveBeenNthCalledWith(
+      2,
+      42,
+      "src/app/done-read.ts",
+    );
+    second.unmount();
+
+    // 3) 非只读运行态（默认 isReadOnly=false）→ 不触发 statProjectWorktreeFile 且直接可点
+    clearAgentMessageStreamCacheForTest();
+    clearWorkspaceFileExistenceCacheForTest();
+    workspaceMocks.statProjectWorktreeFile.mockReset();
+    workspaceMocks.statProjectWorktreeFile.mockImplementation(() =>
+      Promise.reject(new Error("not found")),
+    );
+    onOpenFilePath.mockClear();
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={43}
+        agentType="codex"
+        sessionStatus="running"
+        issueStatus={null}
+        workspacePath="/Users/tester/repo"
+        onOpenFilePath={onOpenFilePath}
+      />,
+    );
+
+    await screen.findByText("done-link");
+    fireEvent.click(screen.getByText("Read"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open file src/app/done.ts" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open file src/app/done-read.ts" }),
+    );
+
+    expect(workspaceMocks.statProjectWorktreeFile).not.toHaveBeenCalled();
+    expect(onOpenFilePath).toHaveBeenNthCalledWith(1, 43, "src/app/done.ts");
+    expect(onOpenFilePath).toHaveBeenNthCalledWith(
+      2,
+      43,
+      "src/app/done-read.ts",
+    );
+  });
+
   it("主会话等待子代理时将其输出纳入 5 分钟停滞计时且不在主区渲染子代理条目", () => {
     vi.useFakeTimers();
     try {

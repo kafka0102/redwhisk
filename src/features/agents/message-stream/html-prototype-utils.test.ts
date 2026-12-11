@@ -5,6 +5,7 @@ import {
   clampHtmlPreviewHeight,
   deriveAssistantWorkspaceHtmlPreviewPaths,
   extractMarkdownHtmlFilePaths,
+  extractMarkdownLinkFilePaths,
   HTML_PREVIEW_IFRAME_SANDBOX,
   isHtmlPreviewFenceLanguage,
 } from "./html-prototype-utils";
@@ -81,7 +82,7 @@ describe("html-prototype-utils", () => {
 
   it("extracts deduplicated workspace-relative html/htm paths from links and inline code while excluding fenced blocks", () => {
     const markdown = [
-      "See [Prototype](docs/demo.html) and `docs/other.HTM`.",
+      "See [Prototype](docs/demo.html), [Angle](<docs/angle.html>), and `docs/other.HTM`.",
       "Duplicate [Again](./docs/demo.html#section) and [Nested](/repo/app/nested/view.html:12).",
       "Ignore image ![Shot](assets/shot.html), external [Ext](https://example.com/a.html), and `/repo/app/abs-inline.html`.",
       "Non-html [Readme](README.md) and `src/app.ts`.",
@@ -92,10 +93,29 @@ describe("html-prototype-utils", () => {
 
     expect(extractMarkdownHtmlFilePaths(markdown, SESSION_LINKS)).toEqual([
       "docs/demo.html",
+      "docs/angle.html",
       "docs/other.HTM",
       "nested/view.html",
     ]);
+    expect(extractMarkdownHtmlFilePaths("", SESSION_LINKS)).toEqual([]);
     expect(extractMarkdownHtmlFilePaths(markdown, undefined)).toEqual([]);
+  });
+
+  it("extracts deduplicated workspace-relative file link paths (all extensions) while skipping images, inline code, and fenced blocks", () => {
+    const markdown = [
+      "See [Code](src/app/a.ts#L10), [Angle](<docs/angle.md?v=1>), [Dup](./src/app/a.ts:5), and `inline/skip.ts`.",
+      "Ignore ![Img](assets/shot.png), [Ext](https://example.com/a.ts), and [Out](/etc/hosts).",
+      "```ts",
+      "[Fenced](src/fenced.ts)",
+      "```",
+    ].join("\n");
+
+    expect(extractMarkdownLinkFilePaths(markdown, SESSION_LINKS)).toEqual([
+      "src/app/a.ts",
+      "docs/angle.md",
+    ]);
+    expect(extractMarkdownLinkFilePaths("", SESSION_LINKS)).toEqual([]);
+    expect(extractMarkdownLinkFilePaths(markdown, undefined)).toEqual([]);
   });
 
   it("matches only language-html-preview and never language-html", () => {

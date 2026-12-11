@@ -46,7 +46,7 @@ function stripFencedCodeBlocks(markdown: string): string {
   return keptLines.join("\n");
 }
 
-function resolveLinkHtmlFilePath(
+function resolveLinkWorkspaceFilePath(
   rawTarget: string,
   sessionFileLinks: SessionFileLinks,
 ): string | null {
@@ -55,25 +55,17 @@ function resolveLinkHtmlFilePath(
     return null;
   }
   const withoutFragmentOrQuery = reference.path.replace(/[?#].*$/, "");
-  const relativePath = resolveWorkspaceRelativePath(
+  return resolveWorkspaceRelativePath(
     withoutFragmentOrQuery,
     sessionFileLinks.workspacePath,
     sessionFileLinks.homePath,
   );
-  if (relativePath === null || !isHtmlFile(relativePath)) {
-    return null;
-  }
-  return relativePath;
 }
 
-/**
- * 从 Markdown 文本（不含围栏代码块）提取工作区相对 `.html`/`.htm` 路径，按首次出现去重。
- *
- * `sessionFileLinks` 缺失时不提取任何路径。
- */
-export function extractMarkdownHtmlFilePaths(
+function collectMarkdownFilePaths(
   markdown: string,
-  sessionFileLinks?: SessionFileLinks,
+  sessionFileLinks: SessionFileLinks | undefined,
+  options: { includeInlineCode: boolean; htmlOnly: boolean },
 ): string[] {
   if (sessionFileLinks === undefined || markdown.length === 0) {
     return [];
@@ -89,31 +81,62 @@ export function extractMarkdownHtmlFilePaths(
     const plainTarget = match[3];
     const inlineCode = match[4];
 
-    let resolved: string | null = null;
+    let candidate: string | null = null;
     if (fullLink !== undefined) {
       if (fullLink.startsWith("!")) {
         continue;
       }
-      const rawTarget = angleTarget ?? plainTarget ?? "";
-      resolved = resolveLinkHtmlFilePath(rawTarget, sessionFileLinks);
-    } else if (inlineCode !== undefined) {
-      const candidate = resolveInlineCodeFilePath(
+      const rawTarget = angleTarget ?? plainTarget;
+      candidate = resolveLinkWorkspaceFilePath(rawTarget, sessionFileLinks);
+    } else if (options.includeInlineCode) {
+      candidate = resolveInlineCodeFilePath(
         inlineCode,
         sessionFileLinks.workspacePath,
         sessionFileLinks.homePath,
       );
-      if (candidate !== null && isHtmlFile(candidate)) {
-        resolved = candidate;
-      }
     }
 
-    if (resolved !== null && !seen.has(resolved)) {
-      seen.add(resolved);
-      result.push(resolved);
+    if (
+      candidate !== null &&
+      (!options.htmlOnly || isHtmlFile(candidate)) &&
+      !seen.has(candidate)
+    ) {
+      seen.add(candidate);
+      result.push(candidate);
     }
   }
 
   return result;
+}
+
+/**
+ * 从 Markdown 文本（不含围栏代码块）提取工作区相对 `.html`/`.htm` 路径，按首次出现去重。
+ *
+ * `sessionFileLinks` 缺失时不提取任何路径。
+ */
+export function extractMarkdownHtmlFilePaths(
+  markdown: string,
+  sessionFileLinks?: SessionFileLinks,
+): string[] {
+  return collectMarkdownFilePaths(markdown, sessionFileLinks, {
+    includeInlineCode: true,
+    htmlOnly: true,
+  });
+}
+
+/**
+ * 从 Markdown 文本（不含围栏代码块）提取普通链接里的工作区相对路径，按首次出现去重。
+ *
+ * 跳过 `!` 开头的图片链接与外部/不可解析目标；`sessionFileLinks` 缺失时不提取任何路径。
+ */
+export function extractMarkdownLinkFilePaths(
+  markdown: string,
+  sessionFileLinks?: SessionFileLinks,
+): string[] {
+  return collectMarkdownFilePaths(markdown, sessionFileLinks, {
+    includeInlineCode: false,
+    htmlOnly: false,
+  });
 }
 
 const EMPTY_WORKSPACE_HTML_PREVIEW_MAP: ReadonlyMap<string, readonly string[]> =

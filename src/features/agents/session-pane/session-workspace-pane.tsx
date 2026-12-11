@@ -263,9 +263,11 @@ function JsonSessionWorkspaceHost({
       sessionId: workspace.sessionId,
       workspacePath: workspace.workspacePath,
       homePath,
+      verifyFileLinks: completed,
       openFilePath,
     }),
     [
+      completed,
       homePath,
       openFilePath,
       projectId,
