@@ -264,7 +264,7 @@ function renderStudioView() {
         var chain = wf.steps.filter(function (s) { return s.enabled; }).map(function (s) { return s.name + (s.optional ? "?" : "") + (s.rejectToNodeId ? "↺" : ""); }).join(" → ");
         h += "<tr><td><button type=\"button\" style=\"font-weight:650\" data-action=\"open-workflow-detail\" data-wf-id=\"" + esc(wf.id) + "\">" + esc(wf.name) + "</button>" + (wf.isDefault ? ' <span class="badge">默认</span>' : "") + "</td>";
         h += "<td>" + esc(tm.name) + "</td><td class='subtle'>" + esc(chain) + "</td><td class='muted'>" + (projNames.length ? esc(projNames.join(", ")) : "未绑定") + "</td>";
-        h += '<td><div class="row-gap"><button type="button" class="btn btn-xs" data-action="open-workflow-detail" data-wf-id="' + esc(wf.id) + '">编排</button><button type="button" class="btn btn-xs" data-action="clone-workflow" data-wf-id="' + esc(wf.id) + '">复制</button><button type="button" class="btn btn-xs btn-ghost" data-action="delete-workflow" data-wf-id="' + esc(wf.id) + '">删除</button></div></td></tr>';
+        h += '<td><div class="row-gap"><button type="button" class="btn btn-xs" data-action="open-workflow-detail" data-wf-id="' + esc(wf.id) + '">编排</button><button type="button" class="btn btn-xs" data-action="clone-workflow" data-wf-id="' + esc(wf.id) + '">复制</button><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-workflow-modal" data-wf-id="' + esc(wf.id) + '">删除</button></div></td></tr>';
       });
       h += "</tbody></table></div>";
     } else {
@@ -305,7 +305,7 @@ function renderStudioView() {
 
       // 右侧节点检查器
       h += '<div class="card"><div class="card__head"><div class="row-gap"><span class="badge">' + esc(NODE_TYPE_LABELS[selStep.nodeType]) + "</span><strong>" + esc(selStep.name) + "</strong></div>";
-      if (wf.steps.length > 1) h += '<button type="button" class="btn btn-xs btn-ghost" data-action="delete-wf-step" data-wf-id="' + esc(wf.id) + '" data-step-id="' + esc(selStep.id) + '">' + icon("trash", "ico-sm") + "</button>";
+      if (wf.steps.length > 1) h += '<button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-wf-step-modal" data-wf-id="' + esc(wf.id) + '" data-step-id="' + esc(selStep.id) + '">' + icon("trash", "ico-sm") + "</button>";
       h += '</div><div class="card__body stack-md">';
       h += '<div style="display:grid;grid-template-columns:1fr 170px;gap:10px">';
       h += '<div><div class="subtle" style="margin-bottom:3px">节点名称</div><input class="input" data-action="edit-step-name" data-wf-id="' + esc(wf.id) + '" data-step-id="' + esc(selStep.id) + '" value="' + esc(selStep.name) + '" /></div>';
@@ -338,17 +338,12 @@ function renderStudioView() {
       h += "</div></div></div>";
     }
   } else if (state.studioSection === "labels") {
-    var fLabels = state.data.labels.filter(function (l) { return state.labelScopeFilter === "all" || l.scope === state.labelScopeFilter; });
-    h += '<div class="section-header"><h3>标签</h3><div class="row-gap"><div class="seg-ctrl">';
-    [["all", "全部"], ["global", "全局"], ["project", "项目"]].forEach(function (p) {
-      h += '<button type="button" class="seg-ctrl__btn" data-action="set-label-scope" data-val="' + p[0] + '" aria-pressed="' + (state.labelScopeFilter === p[0] ? "true" : "false") + '">' + p[1] + "</button>";
-    });
-    h += '</div><button type="button" class="btn btn-primary" data-action="open-label-modal">' + icon("plus", "ico-sm") + " 新建标签</button></div></div>";
-    h += '<div class="card"><table class="tbl"><thead><tr><th>标签</th><th>作用域</th><th>关联工作流（可选）</th><th>操作</th></tr></thead><tbody>';
-    fLabels.forEach(function (lbl) {
-      h += '<tr><td><span class="row-gap"><span class="proj-dot" style="background:' + esc(lbl.color) + '"></span><strong>' + esc(lbl.name) + "</strong></span></td><td>" + (lbl.scope === "global" ? "全局" : "项目") + "</td>";
+    h += '<div class="section-header"><h3>标签</h3><button type="button" class="btn btn-primary" data-action="open-label-modal">' + icon("plus", "ico-sm") + " 新建标签</button></div>";
+    h += '<div class="card"><table class="tbl"><thead><tr><th>标签</th><th>关联工作流（可选）</th><th>操作</th></tr></thead><tbody>';
+    state.data.labels.forEach(function (lbl) {
+      h += '<tr><td><span class="row-gap"><span class="proj-dot" style="background:' + esc(lbl.color) + '"></span><strong>' + esc(lbl.name) + "</strong></span></td>";
       h += "<td>" + renderDropdown("lbl-wf-" + lbl.id, lbl.workflowId, [{ value: "", label: "不关联" }].concat(state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; }))) + "</td>";
-      h += '<td><button type="button" class="btn btn-xs btn-ghost" data-action="delete-label" data-label-id="' + esc(lbl.id) + '">删除</button></td></tr>';
+      h += '<td><div class="row-gap"><button type="button" class="btn btn-xs" data-action="open-label-modal" data-label-id="' + esc(lbl.id) + '">编辑</button><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-label-modal" data-label-id="' + esc(lbl.id) + '">删除</button></div></td></tr>';
     });
     h += "</tbody></table></div>";
   }

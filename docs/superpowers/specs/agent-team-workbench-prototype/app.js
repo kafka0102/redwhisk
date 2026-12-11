@@ -90,7 +90,38 @@ function render() {
 
   h += renderModalsAndDrawers();
   document.getElementById("app").innerHTML = h;
+  positionOpenDropdowns();
   bindDragHandlers();
+}
+
+function positionOpenDropdowns() {
+  if (typeof window === "undefined" || !window.innerHeight) return;
+  document.querySelectorAll(".dd-wrap").forEach(function (wrap) {
+    var menu = wrap.querySelector(".dd-menu"), trigger = wrap.querySelector(".dd-trigger");
+    if (!menu || !trigger || !trigger.getBoundingClientRect) return;
+    var r = trigger.getBoundingClientRect(), vw = window.innerWidth || 1280, vh = window.innerHeight;
+    var spaceBelow = vh - r.bottom - 12, spaceAbove = r.top - 12;
+    var openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+    var maxH = Math.max(96, Math.min(260, openUp ? spaceAbove : spaceBelow));
+    menu.style.position = "fixed";
+    menu.style.zIndex = "120";
+    menu.style.maxHeight = maxH + "px";
+    menu.style.minWidth = Math.max(200, Math.round(r.width)) + "px";
+    if (menu.classList.contains("dd-menu--right")) {
+      menu.style.left = "auto";
+      menu.style.right = Math.max(8, Math.round(vw - r.right)) + "px";
+    } else {
+      menu.style.right = "auto";
+      menu.style.left = Math.min(Math.round(r.left), Math.max(8, vw - 240)) + "px";
+    }
+    if (openUp) {
+      menu.style.top = "auto";
+      menu.style.bottom = Math.round(vh - r.top + 4) + "px";
+    } else {
+      menu.style.bottom = "auto";
+      menu.style.top = Math.round(r.bottom + 4) + "px";
+    }
+  });
 }
 
 function bindDragHandlers() {
@@ -173,7 +204,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     }
     else if (ddId === "nwm-tpl" && state.newWorkflowModal) state.newWorkflowModal.templateId = val;
     else if (ddId === "nwm-team" && state.newWorkflowModal) state.newWorkflowModal.teamId = val;
-    else if (ddId === "nlm-wf" && state.newLabelModal) state.newLabelModal.workflowId = val;
+    else if (ddId === "nlm-wf" && state.labelModal) state.labelModal.workflowId = val;
     else if (ddId === "nsm-conflict" && state.newSkillModal) state.newSkillModal.conflict = val;
     else if (ddId === "nsm-local-dir" && state.newSkillModal) state.newSkillModal.localDir = val;
     else if (ddId === "launch-wf" && state.launchModal) state.launchModal.workflowId = val;
@@ -346,7 +377,36 @@ document.getElementById("app").addEventListener("click", function (e) {
   }
 
   // 技能与标签
-  if (act === "set-label-scope") { state.labelScopeFilter = target.getAttribute("data-val"); render(); return; }
+  // 标签（纯全局 + 支持编辑 + 删除确认）
+  if (act === "open-label-modal") {
+    var lidE = target.getAttribute("data-label-id");
+    var exLbl = lidE ? state.data.labels.find(function (l) { return l.id === lidE; }) : null;
+    state.labelModal = exLbl ? { id: exLbl.id, name: exLbl.name, color: exLbl.color, workflowId: exLbl.workflowId || "" } : { id: null, name: "", color: "#2563eb", workflowId: "" };
+    render(); return;
+  }
+  if (act === "pick-lbl-color" && state.labelModal) { state.labelModal.color = target.getAttribute("data-color"); render(); return; }
+  if (act === "save-label-modal" && state.labelModal) {
+    var lbm = state.labelModal;
+    if (!lbm.name.trim()) { toast("请输入标签名称"); return; }
+    if (lbm.id) {
+      var exL = state.data.labels.find(function (l) { return l.id === lbm.id; });
+      if (exL) { exL.name = lbm.name.trim(); exL.color = lbm.color; exL.workflowId = lbm.workflowId; }
+      toast("已更新标签");
+    } else {
+      state.data.labels.push({ id: "lbl-" + Date.now(), name: lbm.name.trim(), color: lbm.color, workflowId: lbm.workflowId });
+      toast("已新建标签");
+    }
+    state.labelModal = null; render(); return;
+  }
+  if (act === "open-delete-label-modal") {
+    state.deleteLabelModal = { labelId: target.getAttribute("data-label-id") };
+    render(); return;
+  }
+  if (act === "confirm-delete-label" && state.deleteLabelModal) {
+    var dlId = state.deleteLabelModal.labelId;
+    state.data.labels = state.data.labels.filter(function (l) { return l.id !== dlId; });
+    state.deleteLabelModal = null; toast("已删除标签"); render(); return;
+  }
   if (act === "set-skill-origin") { state.skillOriginFilter = target.getAttribute("data-val"); render(); return; }
   if (act === "select-skill") { state.selectedSkillId = target.getAttribute("data-skill-id"); render(); return; }
   if (act === "update-managed-skill") { toast("已是最新托管版本"); render(); return; }
@@ -401,9 +461,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     if (state.selectedSkillId === dSkId) state.selectedSkillId = state.data.skills[0] ? state.data.skills[0].id : "";
     state.deleteSkillModal = null; toast("已删除技能"); render(); return;
   }
-  if (act === "open-label-modal") { state.newLabelModal = { name: "", workflowId: "" }; render(); return; }
-  if (act === "save-label-modal" && state.newLabelModal) { if (state.newLabelModal.name.trim()) state.data.labels.push({ id: "lbl-" + Date.now(), name: state.newLabelModal.name.trim(), color: "#2563eb", scope: "global", workflowId: state.newLabelModal.workflowId }); state.newLabelModal = null; render(); return; }
-  if (act === "delete-label") { state.data.labels = state.data.labels.filter(function (l) { return l.id !== target.getAttribute("data-label-id"); }); render(); return; }
+
 
   // 小队（先全宽列表 → 点进全宽详情工作区）
   if (act === "open-team-detail") {
@@ -524,7 +582,24 @@ document.getElementById("app").addEventListener("click", function (e) {
     state.data.workflows.push(cwf); state.selectedWorkflowId = cwf.id; state.selectedWorkflowStepId = cwf.steps[0].id; state.workflowViewMode = "detail";
     toast("已复制工作流"); render(); return;
   }
-  if (act === "delete-workflow") { if (state.data.workflows.length > 1) { state.data.workflows = state.data.workflows.filter(function (w) { return w.id !== target.getAttribute("data-wf-id"); }); } render(); return; }
+  if (act === "open-delete-workflow-modal") {
+    var dwfId = target.getAttribute("data-wf-id");
+    var refProjs = state.data.projects.filter(function (p) { return p.workflowId === dwfId; });
+    var refLbls = state.data.labels.filter(function (l) { return l.workflowId === dwfId; });
+    state.deleteWorkflowModal = { wfId: dwfId, isLast: state.data.workflows.length <= 1, projects: refProjs, labels: refLbls };
+    render(); return;
+  }
+  if (act === "confirm-delete-workflow" && state.deleteWorkflowModal) {
+    var dwfId2 = state.deleteWorkflowModal.wfId;
+    if (state.data.workflows.length > 1) {
+      state.data.workflows = state.data.workflows.filter(function (w) { return w.id !== dwfId2; });
+      state.data.projects.forEach(function (p) { if (p.workflowId === dwfId2) p.workflowId = ""; });
+      state.data.labels.forEach(function (l) { if (l.workflowId === dwfId2) l.workflowId = ""; });
+      if (state.selectedWorkflowId === dwfId2) { state.selectedWorkflowId = state.data.workflows[0].id; state.workflowViewMode = "list"; }
+      toast("已删除工作流");
+    }
+    state.deleteWorkflowModal = null; render(); return;
+  }
   if (act === "save-workflow") { toast("已保存工作流"); render(); return; }
   if (act === "select-wf-step") { if (!e.target.closest("[data-stop-card]")) { state.selectedWorkflowStepId = target.getAttribute("data-step-id"); render(); } return; }
   if (act === "insert-wf-step") {
@@ -540,10 +615,21 @@ document.getElementById("app").addEventListener("click", function (e) {
     }
     render(); return;
   }
-  if (act === "delete-wf-step") {
-    var wfD = getWorkflow(target.getAttribute("data-wf-id")), dId = target.getAttribute("data-step-id");
-    if (wfD.steps.length > 1) { wfD.steps = wfD.steps.filter(function (s) { return s.id !== dId; }); state.selectedWorkflowStepId = wfD.steps[0].id; }
+  if (act === "open-delete-wf-step-modal") {
+    var dwfS = getWorkflow(target.getAttribute("data-wf-id")), dStepId = target.getAttribute("data-step-id");
+    var rejRefs = dwfS.steps.filter(function (s) { return s.rejectToNodeId === dStepId; });
+    state.deleteWfStepModal = { wfId: dwfS.id, stepId: dStepId, rejectRefs: rejRefs };
     render(); return;
+  }
+  if (act === "confirm-delete-wf-step" && state.deleteWfStepModal) {
+    var dwsm2 = state.deleteWfStepModal, wfD = getWorkflow(dwsm2.wfId), dId = dwsm2.stepId;
+    if (wfD.steps.length > 1) {
+      wfD.steps = wfD.steps.filter(function (s) { return s.id !== dId; });
+      wfD.steps.forEach(function (s) { if (s.rejectToNodeId === dId) s.rejectToNodeId = ""; });
+      state.selectedWorkflowStepId = wfD.steps[0].id;
+      toast("已移除节点");
+    }
+    state.deleteWfStepModal = null; render(); return;
   }
 
   // 全局看板阶段裁剪开关
@@ -594,7 +680,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     i3.links.push({ id: "l-" + Date.now(), kind: state.publishModal.trackerKind, key: k3, role: "published", syncStatus: "synced" });
     state.publishModal = null; toast("已推送 " + k3); render(); return;
   }
-  if (act === "close-modals") { state.agentModal = state.deleteAgentModal = state.newTeamModal = state.deleteTeamModal = state.deleteMemberModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null; render(); return; }
+  if (act === "close-modals") { state.agentModal = state.deleteAgentModal = state.newTeamModal = state.deleteTeamModal = state.deleteMemberModal = state.newWorkflowModal = state.deleteWorkflowModal = state.deleteWfStepModal = state.labelModal = state.deleteLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null; render(); return; }
 });
 
 document.getElementById("app").addEventListener("change", function (e) {
@@ -628,7 +714,7 @@ document.getElementById("app").addEventListener("input", function (e) {
   else if (act === "edit-nt-name" && state.newTeamModal) state.newTeamModal.name = t.value;
   else if (act === "edit-nt-desc" && state.newTeamModal) state.newTeamModal.description = t.value;
   else if (act === "edit-nwm-name" && state.newWorkflowModal) state.newWorkflowModal.name = t.value;
-  else if (act === "edit-nlm-name" && state.newLabelModal) state.newLabelModal.name = t.value;
+  else if (act === "edit-lbl-name" && state.labelModal) state.labelModal.name = t.value;
   else if (act === "edit-nsm-url" && state.newSkillModal) state.newSkillModal.url = t.value;
   else if (act === "edit-nsm-local-name" && state.newSkillModal) state.newSkillModal.localName = t.value;
   else if (act === "edit-promote-title" && state.promoteModal) state.promoteModal.title = t.value;
@@ -659,7 +745,7 @@ document.getElementById("app").addEventListener("submit", function (e) {
 window.addEventListener("keydown", function (e) {
   if (e.key === "Escape") {
     state.openDropdownId = state.splitLaunchOpenFor = state.agentArgsPopoverId = null;
-    state.agentModal = state.deleteAgentModal = state.newTeamModal = state.deleteTeamModal = state.deleteMemberModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null;
+    state.agentModal = state.deleteAgentModal = state.newTeamModal = state.deleteTeamModal = state.deleteMemberModal = state.newWorkflowModal = state.deleteWorkflowModal = state.deleteWfStepModal = state.labelModal = state.deleteLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null;
     state.inboxDrawerOpen = false; render();
   }
 });

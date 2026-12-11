@@ -149,8 +149,61 @@ function renderModalsAndDrawers() {
     h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-new-workflow-modal">创建并编排</button></div></div></div>';
   }
 
-  if (state.newLabelModal) {
-    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>新建标签</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body"><input class="input" data-action="edit-nlm-name" value="' + esc(state.newLabelModal.name) + '" placeholder="标签名称" />' + renderDropdown("nlm-wf", state.newLabelModal.workflowId, [{ value: "", label: "不关联工作流" }].concat(state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; })), "dd-wrap--full") + '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-label-modal">创建</button></div></div></div>';
+  if (state.labelModal) {
+    var lmLbl = state.labelModal;
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>' + (lmLbl.id ? "编辑标签" : "新建标签") + '</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body">';
+    h += '<div><div class="subtle" style="margin-bottom:3px">标签名称</div><input class="input" data-action="edit-lbl-name" value="' + esc(lmLbl.name) + '" placeholder="例如：feature / bug / refactor" /></div>';
+    h += '<div><div class="subtle" style="margin-bottom:4px">标识颜色</div><div class="row-gap">';
+    ["#2563eb", "#16a34a", "#7c3aed", "#b42318", "#c89000", "#757b86"].forEach(function (clr) {
+      h += '<button type="button" class="color-swatch" style="background:' + clr + '" data-action="pick-lbl-color" data-color="' + clr + '" aria-pressed="' + (lmLbl.color === clr ? "true" : "false") + '" aria-label="选择颜色"></button>';
+    });
+    h += '</div></div>';
+    h += '<div><div class="subtle" style="margin-bottom:3px">关联工作流（可选）</div>' + renderDropdown("nlm-wf", lmLbl.workflowId, [{ value: "", label: "不关联工作流" }].concat(state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; })), "dd-wrap--full") + '</div>';
+    h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-label-modal">' + (lmLbl.id ? "保存" : "创建") + '</button></div></div></div>';
+  }
+
+  if (state.deleteLabelModal) {
+    var dlm = state.deleteLabelModal, dLbl = state.data.labels.find(function (l) { return l.id === dlm.labelId; });
+    if (dLbl) {
+      var relWf = dLbl.workflowId ? getWorkflow(dLbl.workflowId) : null;
+      h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>删除标签</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div>';
+      h += '<div class="modal-panel__body"><div>确定要删除标签 <span class="row-gap" style="display:inline-flex;vertical-align:middle"><span class="proj-dot" style="background:' + esc(dLbl.color) + '"></span><strong>' + esc(dLbl.name) + '</strong></span> 吗？</div>';
+      if (relWf) h += '<div class="subtle">该标签当前关联了工作流「' + esc(relWf.name) + '」，删除后将自动解除关联。</div>';
+      h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-danger" data-action="confirm-delete-label">确认删除</button></div></div></div>';
+    }
+  }
+
+  if (state.deleteWorkflowModal) {
+    var dwm = state.deleteWorkflowModal, dWf = getWorkflow(dwm.wfId);
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>删除工作流</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div>';
+    h += '<div class="modal-panel__body">';
+    if (dwm.isLast) {
+      h += '<div>「<strong>' + esc(dWf.name) + '</strong>」是当前唯一的工作流，至少需保留一条工作流，无法删除。</div>';
+    } else {
+      h += '<div>确定要删除工作流「<strong>' + esc(dWf.name) + '</strong>」吗？已启动的在途 Run 快照不受影响。</div>';
+      if (dwm.projects.length || dwm.labels.length) {
+        h += '<div style="border:1px solid var(--color-border);border-radius:var(--radius-card);padding:9px 11px;background:var(--color-surface-subtle)"><div style="font-weight:600;margin-bottom:5px">以下项目或标签正引用此工作流，删除后将自动解除绑定：</div><div class="row-gap">';
+        dwm.projects.forEach(function (p) { h += '<span class="badge">项目 · ' + esc(p.name) + "</span>"; });
+        dwm.labels.forEach(function (l) { h += '<span class="badge">标签 · ' + esc(l.name) + "</span>"; });
+        h += "</div></div>";
+      }
+    }
+    h += '</div><div class="modal-panel__foot">';
+    if (dwm.isLast) h += '<button type="button" class="btn btn-primary" data-action="close-modals">关闭</button>';
+    else h += '<button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-danger" data-action="confirm-delete-workflow">确认删除</button>';
+    h += "</div></div></div>";
+  }
+
+  if (state.deleteWfStepModal) {
+    var dwsm = state.deleteWfStepModal, dWf2 = getWorkflow(dwsm.wfId), dStep = getWorkflowStep(dWf2, dwsm.stepId);
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>删除流水线节点</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div>';
+    h += '<div class="modal-panel__body"><div>确定要从「' + esc(dWf2.name) + '」移除节点「<strong>' + esc(dStep.name) + '</strong>」吗？</div>';
+    if (dwsm.rejectRefs.length) {
+      h += '<div style="border:1px solid var(--color-border);border-radius:var(--radius-card);padding:9px 11px;background:var(--color-surface-subtle)"><div style="font-weight:600;margin-bottom:5px">以下下游节点的不通过打回目标指向该节点，删除后将清空其打回设置：</div><div class="row-gap">';
+      dwsm.rejectRefs.forEach(function (s) { h += '<span class="badge">' + esc(s.name) + "</span>"; });
+      h += "</div></div>";
+    }
+    h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-danger" data-action="confirm-delete-wf-step">确认删除</button></div></div></div>';
   }
 
   if (state.newSkillModal) {

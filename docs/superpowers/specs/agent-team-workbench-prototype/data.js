@@ -219,10 +219,10 @@ function createInitialData() {
     ],
     workflows: [],
     labels: [
-      { id: "lbl-feature", name: "feature", color: "#2563eb", scope: "global", workflowId: "wf-fullstack" },
-      { id: "lbl-bug", name: "bug", color: "#b42318", scope: "global", workflowId: "wf-bugfix" },
-      { id: "lbl-ui", name: "ui-polish", color: "#16a34a", scope: "project", workflowId: "wf-fullstack" },
-      { id: "lbl-docs", name: "docs", color: "#757b86", scope: "global", workflowId: "" }
+      { id: "lbl-feature", name: "feature", color: "#2563eb", workflowId: "wf-fullstack" },
+      { id: "lbl-bug", name: "bug", color: "#b42318", workflowId: "wf-bugfix" },
+      { id: "lbl-ui", name: "ui-polish", color: "#16a34a", workflowId: "wf-fullstack" },
+      { id: "lbl-docs", name: "docs", color: "#757b86", workflowId: "" }
     ],
     projects: [
       { id: "p-redwhisk", name: "redwhisk", color: "#2563eb", path: "~/workspace/kafka/redwhisk", worktreeLocation: ".worktrees", setupCmd: "pnpm install", workflowId: "wf-fullstack", sources: [{ id: "src-gh", kind: "github", scope: "kafka0102/redwhisk" }, { id: "src-mul", kind: "multica", scope: "ws-core / redwhisk" }] },
@@ -370,7 +370,6 @@ var state = {
   selectedSkillId: "sk-view",
   skillOriginFilter: "all",
   skillSearch: "",
-  labelScopeFilter: "all",
   teamViewMode: "list",       // list | detail
   teamDetailTab: "members",   // members | overview
   selectedTeamId: "team-fullstack",
@@ -387,7 +386,10 @@ var state = {
   deleteTeamModal: null,
   deleteMemberModal: null,
   newWorkflowModal: null,
-  newLabelModal: null,
+  deleteWorkflowModal: null,
+  deleteWfStepModal: null,
+  labelModal: null,
+  deleteLabelModal: null,
   newSkillModal: null,
   deleteSkillModal: null,
   planningDisableModal: null,
