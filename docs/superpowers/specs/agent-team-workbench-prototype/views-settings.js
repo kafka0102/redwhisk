@@ -58,6 +58,11 @@ function renderSettingsView() {
 function renderModalsAndDrawers() {
   var h = "";
 
+  if (state.renameExecModal) {
+    var rem = state.renameExecModal;
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>重命名</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body"><div><div class="subtle" style="margin-bottom:3px">名称</div><input class="input" data-action="edit-rem-title" value="' + esc(rem.title) + '" /></div></div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-rename-exec-modal">保存</button></div></div></div>';
+  }
+
   if (state.newIssueModal) {
     var nim = state.newIssueModal;
     var stageOpts = [];

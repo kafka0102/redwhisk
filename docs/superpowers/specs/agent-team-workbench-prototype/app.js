@@ -4,22 +4,22 @@ function closeAllModals() {
   state.agentModal = state.deleteAgentModal = state.newTeamModal = state.deleteTeamModal =
     state.deleteMemberModal = state.newWorkflowModal = state.deleteWorkflowModal =
     state.deleteWfStepModal = state.labelModal = state.deleteLabelModal = state.newSkillModal =
-    state.deleteSkillModal = state.stageDisableModal = state.newIssueModal = state.launchModal =
-    state.promoteModal = state.publishModal = state.rerunModal = null;
+    state.deleteSkillModal = state.stageDisableModal = state.newIssueModal = state.renameExecModal =
+    state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null;
 }
 
 function render() {
   document.documentElement.setAttribute("data-theme", state.theme);
-  var waitingCount = countWaitingConfirmExecs();
+  var attentionCount = countAttentionExecs();
   var h = "";
 
   // 顶部原型快速预览条
   h += '<div class="proto-bar"><div class="proto-bar__group"><span class="proto-tag">PROTOTYPE</span>';
   [
+    ["executions", "执行"],
     ["board", "看板"],
     ["detail", "Issue 详情"],
     ["prs", "PR 列表"],
-    ["executions", "执行"],
     ["st-agents", "工作室·智能体"],
     ["st-teams", "工作室·小队"],
     ["st-workflows", "工作室·工作流"],
@@ -35,20 +35,17 @@ function render() {
       || (nav[0] === "settings" && state.activeView === "settings");
     h += '<button type="button" class="proto-btn" data-action="proto-nav" data-target="' + nav[0] + '" aria-current="' + (cur ? "true" : "false") + '">' + nav[1] + "</button>";
   });
-  h += '</div><div class="proto-bar__group"><button type="button" class="proto-btn" data-action="toggle-theme">' + (state.theme === "dark" ? "亮色" : "暗色") + '</button><button type="button" class="proto-btn" data-action="reset-all">重置</button></div></div>';
+  h += '</div><div class="proto-bar__group"><button type="button" class="proto-btn" data-action="simulate-confirm" title="演示运行中转为需用户确认的角标与闪动效果">模拟待确认</button><button type="button" class="proto-btn" data-action="toggle-theme">' + (state.theme === "dark" ? "亮色" : "暗色") + '</button><button type="button" class="proto-btn" data-action="reset-all">重置</button></div></div>';
 
-  // 主窗口通栏顶栏：项目选择器在左，「待确认」直达入口在最右
+  // 主窗口通栏顶栏：项目选择器在左，最右保持干净（待处理数字已迁移至左栏「执行」图标）
   h += '<header class="sw-header"><div class="sw-header__left"><div class="brand-mark">RW</div>';
   h += renderDropdown("header-project", state.projectScope, [{ value: "all", label: "All 项目" }].concat(state.data.projects.map(function (p) { return { value: p.id, label: p.name }; })), "header");
-  h += '</div><div class="sw-header__right">';
-  h += '<button type="button" class="btn btn-sm ' + (waitingCount > 0 ? "btn-confirm-entry" : "") + '" data-action="jump-pending-confirm" title="跳转到执行页「待确认」">';
-  h += icon("inbox", "ico-sm") + '<span>待确认</span><span class="tab-count ' + (waitingCount > 0 ? "tab-count--danger" : "") + '">' + waitingCount + "</span></button>";
-  h += "</div></header>";
+  h += '</div><div class="sw-header__right"></div></header>';
 
-  // 应用主体（左侧 48px 主导航：Issues / 执行 / Code / Changes / Terminals / 工作室 + 弹性留白 + 沉底设置）
+  // 应用主体（左侧 48px 主导航：Issues / 执行[带需确认角标] / Code / Changes / Terminals / 工作室 + 沉底设置）
   h += '<div class="app-body"><nav class="activity-bar" aria-label="主导航"><div class="activity-bar__items">';
   h += '<button type="button" class="activity-bar__btn" title="Issues" aria-pressed="' + (state.activeView === "issues" ? "true" : "false") + '" data-action="nav-view" data-view="issues">' + icon("kanban", "ico-lg") + "</button>";
-  h += '<button type="button" class="activity-bar__btn" title="执行" aria-pressed="' + (state.activeView === "executions" ? "true" : "false") + '" data-action="nav-view" data-view="executions">' + icon("bot", "ico-lg") + (waitingCount > 0 ? '<span class="activity-bar__badge">' + waitingCount + "</span>" : "") + "</button>";
+  h += '<button type="button" class="activity-bar__btn" title="执行" aria-pressed="' + (state.activeView === "executions" ? "true" : "false") + '" data-action="nav-view" data-view="executions">' + icon("bot", "ico-lg") + (attentionCount > 0 ? '<span class="activity-bar__badge">' + attentionCount + "</span>" : "") + "</button>";
   h += '<button type="button" class="activity-bar__btn" title="Code" aria-pressed="' + (state.activeView === "code" ? "true" : "false") + '" data-action="nav-view" data-view="code">' + icon("code", "ico-lg") + "</button>";
   h += '<button type="button" class="activity-bar__btn" title="Changes" aria-pressed="' + (state.activeView === "changes" ? "true" : "false") + '" data-action="nav-view" data-view="changes">' + icon("git", "ico-lg") + "</button>";
   h += '<button type="button" class="activity-bar__btn" title="Terminals" aria-pressed="' + (state.activeView === "terminals" ? "true" : "false") + '" data-action="nav-view" data-view="terminals">' + icon("terminal", "ico-lg") + "</button>";
@@ -82,7 +79,7 @@ function positionOpenDropdowns() {
     menu.style.position = "fixed";
     menu.style.zIndex = "120";
     menu.style.maxHeight = maxH + "px";
-    menu.style.minWidth = Math.max(200, Math.round(r.width)) + "px";
+    menu.style.minWidth = Math.max(176, Math.round(r.width)) + "px";
     if (menu.classList.contains("dd-menu--right")) {
       menu.style.left = "auto";
       menu.style.right = Math.max(8, Math.round(vw - r.right)) + "px";
@@ -206,21 +203,21 @@ document.getElementById("app").addEventListener("click", function (e) {
     if (tg === "board") { state.activeView = "issues"; state.issuesSubPage = "board"; }
     else if (tg === "detail") { state.activeView = "issues"; state.issuesSubPage = "detail"; state.selectedIssueId = "iss-128"; }
     else if (tg === "prs") { state.activeView = "issues"; state.issuesSubPage = "prs"; }
-    else if (tg === "executions") { state.activeView = "executions"; state.drillSessionId = null; }
+    else if (tg === "executions") { state.activeView = "executions"; }
     else if (tg === "st-agents") { state.activeView = "studio"; state.studioSection = "agents"; }
     else if (tg === "st-teams") { state.activeView = "studio"; state.studioSection = "teams"; state.teamViewMode = "list"; }
     else if (tg === "st-workflows") { state.activeView = "studio"; state.studioSection = "workflows"; state.workflowViewMode = "detail"; }
     else if (tg === "settings") { state.activeView = "settings"; state.settingsSection = "board"; }
     render(); return;
   }
+  if (act === "simulate-confirm") { simulateTurnToConfirm(); render(); return; }
   if (act === "toggle-theme") { state.theme = state.theme === "dark" ? "light" : "dark"; render(); return; }
-  if (act === "reset-all") { state.data = createInitialData(); hydrateWorkflows(state.data); toast("已重置"); render(); return; }
+  if (act === "reset-all") { state.data = createInitialData(); hydrateWorkflows(state.data); state.execTabsByExecId = {}; toast("已重置"); render(); return; }
   if (act === "nav-view") {
     state.activeView = target.getAttribute("data-view");
     if (state.activeView === "issues" && state.issuesSubPage === "detail") state.issuesSubPage = "board";
     render(); return;
   }
-  if (act === "jump-pending-confirm") { jumpToPendingConfirm(); render(); return; }
 
   // Issues 看板 / 列表 / PR / 详情
   if (act === "set-issues-view-mode") { state.issuesViewMode = target.getAttribute("data-mode"); render(); return; }
@@ -274,23 +271,17 @@ document.getElementById("app").addEventListener("click", function (e) {
     toast("已刷新权限"); render(); return;
   }
 
-  // 执行页（T3 Code 上下双面板 + Team 下钻 + 单 Agent/对话）
+  // 执行页：左列表 + 多 Tab 工作区 + 统一拆分动作菜单 + 右侧固定栏与抽屉
   if (act === "focus-active-panel") {
     if (e.target.closest("[data-action='create-chat-exec']") || e.target.closest("[data-action='set-exec-tab']")) return;
     state.execPanelFocus = "active"; render(); return;
   }
-  if (act === "set-exec-tab") {
-    state.execPanelFocus = "active";
-    state.execActiveTab = target.getAttribute("data-tab");
-    render(); return;
-  }
-  if (act === "toggle-completed-panel") {
-    state.execPanelFocus = state.execPanelFocus === "completed" ? "active" : "completed";
-    render(); return;
-  }
+  if (act === "set-exec-tab") { state.execPanelFocus = "active"; state.execActiveTab = target.getAttribute("data-tab"); render(); return; }
+  if (act === "toggle-completed-panel") { state.execPanelFocus = state.execPanelFocus === "completed" ? "active" : "completed"; render(); return; }
   if (act === "select-exec") {
-    state.selectedExecId = target.getAttribute("data-exec-id");
-    state.drillSessionId = null;
+    var exSelId = target.getAttribute("data-exec-id");
+    state.selectedExecId = exSelId;
+    acknowledgeExecAttention(exSelId);
     render(); return;
   }
   if (act === "create-chat-exec") {
@@ -298,29 +289,120 @@ document.getElementById("app").addEventListener("click", function (e) {
     var exChatId = "ex-chat-" + Date.now();
     var agDef = state.data.agents[0];
     state.data.executions.unshift({
-      id: exChatId, kind: "chat", execStatus: "running", projectId: defP, issueId: null,
+      id: exChatId, kind: "chat", execStatus: "running", needsAttention: false, projectId: defP, issueId: null,
       agentId: agDef.id, model: agDef.models[0], title: "新自由对话 #" + (state.data.executions.length + 1),
-      updated: "刚刚", worktree: "main", confirmReason: "", displayMode: "json",
-      messages: [{ who: "agent", text: "你好，请描述你要调研或改造的问题；随时可将其「转为工作流」并创建 Issue。" }],
-      tuiLines: [agDef.command + " (" + agDef.models[0] + ") ready"]
+      updated: "刚刚", startedAt: "刚刚", duration: "0m 01s", worktree: "main", confirmReason: "", displayMode: "json",
+      messages: [{ who: "agent", text: "你好，请描述你要调研或改造的问题；需要走流水线时可从右上角菜单「转为工作流」。" }],
+      tuiLines: [agDef.command + " ready"], files: [], changes: [], subagents: []
     });
-    state.execPanelFocus = "active"; state.execActiveTab = "all"; state.selectedExecId = exChatId; state.drillSessionId = null;
+    state.execPanelFocus = "active"; state.execActiveTab = "all"; state.selectedExecId = exChatId;
     toast("已新建对话"); render(); return;
   }
-  if (act === "complete-exec") { completeExecutionItem(target.getAttribute("data-exec-id")); render(); return; }
-  if (act === "drill-into-session" || act === "click-step-node") {
-    var sid = target.getAttribute("data-session-id");
-    if (!sid) {
-      var r = getActiveRun(getIssue(target.getAttribute("data-issue-id")));
-      var nd = r && r.nodes.find(function (x) { return x.id === target.getAttribute("data-node-id"); });
-      sid = nd && nd.sessionId;
-    }
-    if (!sid) { toast("该节点尚未开启会话"); return; }
-    state.drillSessionId = sid; render(); return;
+  if (act === "toggle-right-rail") {
+    var rTab = target.getAttribute("data-tab");
+    state.rightRailTab = state.rightRailTab === rTab ? null : rTab;
+    render(); return;
   }
-  if (act === "exit-drill") { state.drillSessionId = null; render(); return; }
-  if (act === "toggle-session-mode") { var ss = getSession(target.getAttribute("data-session-id")); if (ss) ss.displayMode = ss.displayMode === "tui" ? "json" : "tui"; render(); return; }
-  if (act === "approve-gate") { approveGate(target.getAttribute("data-issue-id"), target.getAttribute("data-node-id")); render(); return; }
+  if (act === "close-right-drawer") { state.rightRailTab = null; render(); return; }
+  if (act === "select-ws-tab") {
+    var tsSel = getExecTabState(target.getAttribute("data-exec-id"));
+    tsSel.activeTabId = target.getAttribute("data-tab-id");
+    render(); return;
+  }
+  if (act === "close-ws-tab") {
+    closeExecWorkspaceTab(target.getAttribute("data-exec-id"), target.getAttribute("data-tab-id"));
+    render(); return;
+  }
+  if (act === "add-tool-tab") {
+    var exIdTool = target.getAttribute("data-exec-id"), tKind = target.getAttribute("data-kind");
+    state.openDropdownId = null;
+    var tsTool = getExecTabState(exIdTool);
+    var countSame = tsTool.tabs.filter(function (t) { return t.kind === tKind; }).length + 1;
+    openExecWorkspaceTab(exIdTool, { id: tKind + "-" + Date.now(), kind: tKind, label: (tKind === "terminal" ? "终端 " : "浏览器 ") + countSame, targetId: exIdTool });
+    render(); return;
+  }
+  if (act === "open-member-tab") {
+    var mIss = getIssue(target.getAttribute("data-issue-id")), mNodeId = target.getAttribute("data-node-id");
+    var mRun = mIss ? getActiveRun(mIss) : null;
+    var mNode = mRun ? mRun.nodes.find(function (n) { return n.id === mNodeId; }) : null;
+    if (!mNode || !mNode.sessionId) { toast("该节点尚未开启会话"); return; }
+    var targetExecId = (mIss && mIss.linkedExecId) || state.selectedExecId;
+    acknowledgeExecAttention(targetExecId);
+    openExecWorkspaceTab(targetExecId, { id: "member-" + mNode.id, kind: "member", label: mNode.name, targetId: mNode.sessionId, nodeId: mNode.id, status: mNode.status });
+    render(); return;
+  }
+  if (act === "open-member-tab-by-session") {
+    var msIss = getIssue(target.getAttribute("data-issue-id")), msSid = target.getAttribute("data-session-id");
+    var msRun = msIss ? getActiveRun(msIss) : null;
+    var msNode = msRun ? msRun.nodes.find(function (n) { return n.sessionId === msSid; }) : null;
+    var nsObj = getNodeSession(msSid);
+    if (!nsObj) { toast("未找到节点会话"); return; }
+    var targetEx = (msIss && msIss.linkedExecId) || state.selectedExecId;
+    openExecWorkspaceTab(targetEx, { id: "member-" + (msNode ? msNode.id : msSid), kind: "member", label: msNode ? msNode.name : nsObj.title, targetId: msSid, nodeId: msNode ? msNode.id : "", status: msNode ? msNode.status : "completed" });
+    render(); return;
+  }
+  if (act === "open-subagent-tab") {
+    var saExId = target.getAttribute("data-exec-id"), saSubId = target.getAttribute("data-sub-id");
+    var saObj = getSubagent(saExId, saSubId);
+    if (!saObj) return;
+    openExecWorkspaceTab(saExId, { id: "sub-" + saObj.id, kind: "subagent", label: saObj.title, targetId: saObj.id, status: saObj.status });
+    render(); return;
+  }
+  if (act === "open-file-tab") {
+    var fExId = target.getAttribute("data-exec-id"), fPath = target.getAttribute("data-path");
+    openExecWorkspaceTab(fExId, { id: "file-" + fPath, kind: "file", label: fPath.split("/").pop(), targetId: fPath });
+    render(); return;
+  }
+  if (act === "open-diff-tab") {
+    var dExId = target.getAttribute("data-exec-id"), dPath = target.getAttribute("data-path");
+    openExecWorkspaceTab(dExId, { id: "diff-" + dPath, kind: "diff", label: "Diff · " + dPath.split("/").pop(), targetId: dPath });
+    render(); return;
+  }
+  if (act === "exec-menu-action") {
+    var exAct = getExecution(target.getAttribute("data-exec-id")), mKind = target.getAttribute("data-kind");
+    state.openDropdownId = null;
+    if (!exAct) return;
+    acknowledgeExecAttention(exAct.id);
+    var mIss2 = exAct.issueId ? getIssue(exAct.issueId) : null;
+    var mRun2 = mIss2 ? getActiveRun(mIss2) : null;
+    var waitNd = mRun2 ? mRun2.nodes.find(function (n) { return n.status === "waiting_approval"; }) : null;
+
+    if (mKind === "approve-cur-gate" && mIss2 && waitNd) { approveGate(mIss2.id, waitNd.id); }
+    else if (mKind === "rerun" && mIss2 && waitNd) {
+      state.rerunModal = { issueId: mIss2.id, nodeId: waitNd.id, targetNodeId: waitNd.rejectToNodeId || mRun2.nodes[0].id };
+    } else if (mKind === "move-review") { moveExecutionToReview(exAct.id); }
+    else if (mKind === "mark-complete") { completeExecutionItem(exAct.id); }
+    else if (mKind === "return-backlog" && mIss2) { moveIssueToStatus(mIss2.id, "backlog"); exAct.execStatus = "completed"; }
+    else if (mKind === "view-issue" && mIss2) { state.selectedIssueId = mIss2.id; state.activeView = "issues"; state.issuesSubPage = "detail"; }
+    else if (mKind === "toggle-tui") { exAct.displayMode = exAct.displayMode === "tui" ? "json" : "tui"; }
+    else if (mKind === "toggle-tab-tui") {
+      var tsCur = getExecTabState(exAct.id), tObj = tsCur.tabs.find(function (t) { return t.id === tsCur.activeTabId; });
+      var tSess = tObj ? getSession(tObj.targetId) : null;
+      if (tSess) tSess.displayMode = tSess.displayMode === "tui" ? "json" : "tui";
+    } else if (mKind === "promote") {
+      var pPrj = getProject(exAct.projectId), pWf = getWorkflow(pPrj.workflowId || state.data.workflows[0].id);
+      state.promoteModal = { sessionId: exAct.id, title: exAct.title, workflowId: pWf.id, teamId: pWf.teamId };
+    } else if (mKind === "rename") {
+      state.renameExecModal = { execId: exAct.id, title: exAct.title };
+    }
+    render(); return;
+  }
+  if (act === "save-rename-exec-modal" && state.renameExecModal) {
+    var exRen = getExecution(state.renameExecModal.execId);
+    if (exRen && state.renameExecModal.title.trim()) exRen.title = state.renameExecModal.title.trim();
+    state.renameExecModal = null; toast("已重命名"); render(); return;
+  }
+  if (act === "approve-gate") {
+    var apIssId = target.getAttribute("data-issue-id"), apNdId = target.getAttribute("data-node-id");
+    approveGate(apIssId, apNdId);
+    var apIss = getIssue(apIssId);
+    if (apIss && apIss.linkedExecId) {
+      var tsAp = getExecTabState(apIss.linkedExecId);
+      var apTab = tsAp.tabs.find(function (t) { return t.nodeId === apNdId; });
+      if (apTab) apTab.status = "succeeded";
+    }
+    render(); return;
+  }
   if (act === "open-rerun-modal") {
     var riid = target.getAttribute("data-issue-id"), rnid = target.getAttribute("data-node-id"), rrun = getActiveRun(getIssue(riid));
     var curN = rrun.nodes.find(function (n) { return n.id === rnid; });
@@ -694,11 +776,6 @@ document.getElementById("app").addEventListener("click", function (e) {
     else launchDirectForIssue(lm2.issueId);
     render(); return;
   }
-  if (act === "open-promote") {
-    var ps = getSession(target.getAttribute("data-session-id")), pp = getProject(ps.projectId), pwf = getWorkflow(pp.workflowId || state.data.workflows[0].id);
-    state.promoteModal = { sessionId: ps.id, title: ps.title, workflowId: pwf.id, teamId: pwf.teamId };
-    render(); return;
-  }
   if (act === "confirm-promote-modal" && state.promoteModal) {
     var prm2 = state.promoteModal; state.promoteModal = null;
     var num = 210 + state.data.issues.length, nid3 = "iss-" + num;
@@ -729,6 +806,7 @@ document.getElementById("app").addEventListener("input", function (e) {
   if (act === "search-issues") { state.issueSearchQuery = t.value; render(); }
   else if (act === "edit-ni-title" && state.newIssueModal) state.newIssueModal.title = t.value;
   else if (act === "edit-ni-body" && state.newIssueModal) state.newIssueModal.body = t.value;
+  else if (act === "edit-rem-title" && state.renameExecModal) state.renameExecModal.title = t.value;
   else if (act === "edit-agent-name") getAgent(t.getAttribute("data-agent-id")).name = t.value;
   else if (act === "edit-agent-cmd") getAgent(t.getAttribute("data-agent-id")).command = t.value;
   else if (act === "edit-team-name") getTeam(t.getAttribute("data-team-id")).name = t.value;
@@ -775,13 +853,16 @@ document.getElementById("app").addEventListener("submit", function (e) {
   e.preventDefault();
   if (act === "send-session-msg") {
     var sess = getSession(form.getAttribute("data-session-id")), inp = form.querySelector("input[name='msg']"), txt = (inp && inp.value.trim()) || "";
+    var exIdMsg = form.getAttribute("data-exec-id");
     if (!txt || !sess) return;
+    if (exIdMsg) acknowledgeExecAttention(exIdMsg);
     sess.messages.push({ who: "user", text: txt });
     sess.messages.push({ who: "agent", text: "收到：" + txt });
     render();
   } else if (act === "submit-directive") {
     var iss = getIssue(form.getAttribute("data-issue-id")), txt2 = state.directiveDraft.trim();
     if (!txt2 || !iss) return;
+    if (iss.linkedExecId) acknowledgeExecAttention(iss.linkedExecId);
     state.directiveDraft = "";
     iss.roomEvents.push({ id: "ev-" + Date.now(), time: "刚刚", kind: "engine", author: "你", sessionId: null, title: "发送指令", body: txt2 });
     render();

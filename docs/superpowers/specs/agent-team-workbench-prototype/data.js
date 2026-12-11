@@ -43,7 +43,13 @@ var ICONS = {
   listView: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
   search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
   localFile: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
-  external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>'
+  external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
+  fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+  fileCode: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="10 13 8 15 10 17"/><polyline points="14 13 16 15 14 17"/>',
+  layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+  moreHoriz: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'
 };
 
 function icon(name, cls) {
@@ -286,17 +292,17 @@ function createInitialData() {
           {
             id: "run-128", workflowId: "wf-fullstack", teamId: "team-fullstack", version: 1,
             nodes: [
-              { id: "nd-clarify", name: "需求澄清", nodeType: "interactive", memberId: "m-clarify", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: "s-128-clarify", summary: "已对齐多链接与 Outbox 边界。" },
-              { id: "nd-proto", name: "原型设计", nodeType: "agent", memberId: "m-proto", agentId: "ag-claude", model: "claude-opus-4-6", status: "skipped", sessionId: null, summary: "纯后端改造，启动时跳过" },
-              { id: "nd-dev", name: "开发实现", nodeType: "agent", memberId: "m-dev", agentId: "ag-codex", model: "gpt-5.3-codex", status: "succeeded", sessionId: "s-128-dev", summary: "第 2 次尝试：TDD 实现与单测全部通过。" },
-              { id: "nd-cr", name: "Code Review", nodeType: "agent", memberId: "m-cr", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "waiting_approval", sessionId: "s-128-cr", rejectToNodeId: "nd-dev", summary: "规范检查通过；请确认 0065 回填迁移锁窗口后继续流向 View 走查。" },
-              { id: "nd-view", name: "View 走查", nodeType: "agent", memberId: "m-view", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "pending", sessionId: null, summary: "" },
-              { id: "nd-test", name: "集成测试", nodeType: "script", memberId: "", agentId: "", model: "", status: "pending", sessionId: null, summary: "" }
+              { id: "nd-clarify", name: "需求澄清", nodeType: "interactive", memberId: "m-clarify", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: "s-128-clarify", startedAt: "14:40", duration: "11m 20s", summary: "已对齐多链接与 Outbox 边界。" },
+              { id: "nd-proto", name: "原型设计", nodeType: "agent", memberId: "m-proto", agentId: "ag-claude", model: "claude-opus-4-6", status: "skipped", sessionId: null, startedAt: "-", duration: "-", summary: "纯后端改造，启动时跳过" },
+              { id: "nd-dev", name: "开发实现", nodeType: "agent", memberId: "m-dev", agentId: "ag-codex", model: "gpt-5.3-codex", status: "succeeded", sessionId: "s-128-dev", startedAt: "14:52", duration: "24m 15s", summary: "第 2 次尝试：TDD 实现与单测全部通过。" },
+              { id: "nd-cr", name: "Code Review", nodeType: "agent", memberId: "m-cr", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "waiting_approval", sessionId: "s-128-cr", rejectToNodeId: "nd-dev", startedAt: "15:18", duration: "6m 12s", summary: "规范检查通过；请确认 0065 回填迁移锁窗口后继续流向 View 走查。" },
+              { id: "nd-view", name: "View 走查", nodeType: "agent", memberId: "m-view", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "pending", sessionId: null, startedAt: "-", duration: "-", summary: "" },
+              { id: "nd-test", name: "集成测试", nodeType: "script", memberId: "", agentId: "", model: "", status: "pending", sessionId: null, startedAt: "-", duration: "-", summary: "" }
             ]
           }
         ],
         roomEvents: [
-          { id: "ev1", time: "15:18", kind: "engine", author: "确定性引擎", sessionId: "s-128-dev", title: "开发实现 → Code Review", body: "「开发实现」提交 submit_gate_result(pass)，自动启动「Code Review」（Claude Code · claude-sonnet-4-6）。" },
+          { id: "ev1", time: "15:18", kind: "engine", author: "确定性引擎", sessionId: "s-128-dev", title: "开发实现 → Code Review", body: "「开发实现」提交 submit_gate_result(pass)，自动启动「Code Review」。" },
           { id: "ev2", time: "15:24", kind: "gate", nodeId: "nd-cr", author: "Code Review", sessionId: "s-128-cr", title: "提交 decision=human，等待确认", body: "请确认 0065 迁移锁方案；批准后自动推进「View 走查」。" }
         ],
         comments: [
@@ -315,15 +321,15 @@ function createInitialData() {
           {
             id: "run-131", workflowId: "wf-fullstack", teamId: "team-fullstack", version: 1,
             nodes: [
-              { id: "nd-clarify", name: "需求澄清", nodeType: "interactive", memberId: "m-clarify", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: null, summary: "确认对比度标准。" },
-              { id: "nd-dev", name: "开发实现", nodeType: "agent", memberId: "m-dev", agentId: "ag-codex", model: "gpt-5.3-codex", status: "succeeded", sessionId: null, summary: "完成 token 调整。" },
-              { id: "nd-cr", name: "Code Review", nodeType: "agent", memberId: "m-cr", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: null, summary: "通过。" },
-              { id: "nd-view", name: "View 走查", nodeType: "agent", memberId: "m-view", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "running", sessionId: "s-131-view", summary: "正在核查暗色主题截图。" },
-              { id: "nd-test", name: "集成测试", nodeType: "script", memberId: "", agentId: "", model: "", status: "pending", sessionId: null, summary: "" }
+              { id: "nd-clarify", name: "需求澄清", nodeType: "interactive", memberId: "m-clarify", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: "s-131-clarify", startedAt: "15:10", duration: "4m 30s", summary: "确认对比度标准。" },
+              { id: "nd-dev", name: "开发实现", nodeType: "agent", memberId: "m-dev", agentId: "ag-codex", model: "gpt-5.3-codex", status: "succeeded", sessionId: "s-131-dev", startedAt: "15:15", duration: "9m 10s", summary: "完成 token 调整。" },
+              { id: "nd-cr", name: "Code Review", nodeType: "agent", memberId: "m-cr", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: "s-131-cr", startedAt: "15:25", duration: "3m 45s", summary: "通过。" },
+              { id: "nd-view", name: "View 走查", nodeType: "agent", memberId: "m-view", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "running", sessionId: "s-131-view", startedAt: "15:30", duration: "2m 08s", summary: "正在核查暗色主题截图。" },
+              { id: "nd-test", name: "集成测试", nodeType: "script", memberId: "", agentId: "", model: "", status: "pending", sessionId: null, startedAt: "-", duration: "-", summary: "" }
             ]
           }
         ],
-        roomEvents: [{ id: "ev31", time: "15:30", kind: "engine", author: "确定性引擎", sessionId: "s-131-view", title: "Code Review → View 走查", body: "已交接给「View 走查」（Claude Code · claude-sonnet-4-6）。" }],
+        roomEvents: [{ id: "ev31", time: "15:30", kind: "engine", author: "确定性引擎", sessionId: "s-131-view", title: "Code Review → View 走查", body: "已交接给「View 走查」。" }],
         comments: [
           { id: "c131-1", kind: "progress", author: "工作流引擎", sourceLabel: "自动进度", time: "刚刚", body: "已进入「View 走查」(4/5)，正在检查暗亮双主题渲染截图。" }
         ]
@@ -361,9 +367,9 @@ function createInitialData() {
           {
             id: "run-115", workflowId: "wf-fullstack", teamId: "team-fullstack", version: 1,
             nodes: [
-              { id: "nd-clarify", name: "需求澄清", nodeType: "interactive", memberId: "m-clarify", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: null, summary: "边界已定。" },
-              { id: "nd-dev", name: "开发实现", nodeType: "agent", memberId: "m-dev", agentId: "ag-codex", model: "gpt-5.3-codex", status: "succeeded", sessionId: "s-115-dev", summary: "移除唯一索引并补齐引用计数。" },
-              { id: "nd-cr", name: "Code Review", nodeType: "agent", memberId: "m-cr", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: null, summary: "双轴评审通过。" }
+              { id: "nd-clarify", name: "需求澄清", nodeType: "interactive", memberId: "m-clarify", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: "s-115-clarify", startedAt: "昨天 10:05", duration: "6m 40s", summary: "边界已定。" },
+              { id: "nd-dev", name: "开发实现", nodeType: "agent", memberId: "m-dev", agentId: "ag-codex", model: "gpt-5.3-codex", status: "succeeded", sessionId: "s-115-dev", startedAt: "昨天 10:12", duration: "19m 50s", summary: "移除唯一索引并补齐引用计数。" },
+              { id: "nd-cr", name: "Code Review", nodeType: "agent", memberId: "m-cr", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: "s-115-cr", startedAt: "昨天 10:33", duration: "5m 10s", summary: "双轴评审通过。" }
             ]
           }
         ],
@@ -382,75 +388,134 @@ function createInitialData() {
     ],
     executions: [
       {
-        id: "ex-128", kind: "team", execStatus: "waiting_confirm",
+        id: "ex-128", kind: "team", execStatus: "waiting_confirm", needsAttention: true,
         projectId: "p-redwhisk", issueId: "iss-128", teamId: "team-fullstack",
-        title: "GH #128 · 统一 IssueLink 与 Outbox 进展回写管道",
-        updated: "6 分钟前", worktree: "wt/issue-128",
-        confirmReason: "Code Review · 等待人工确认"
+        title: "统一 IssueLink 与 Outbox 进展回写管道",
+        updated: "6 分钟前", startedAt: "14:40", duration: "44m", worktree: "wt/issue-128",
+        confirmReason: "Code Review 等待确认",
+        files: [
+          { path: "src-tauri/migrations/0065_issue_links.sql", name: "0065_issue_links.sql", dir: "src-tauri/migrations", changeKind: "added", content: "CREATE TABLE issue_links (\n  id INTEGER PRIMARY KEY,\n  issue_id INTEGER NOT NULL,\n  tracker_kind TEXT NOT NULL,\n  role TEXT NOT NULL\n);" },
+          { path: "src-tauri/src/features/issue/outbox.rs", name: "outbox.rs", dir: "src-tauri/src/features/issue", changeKind: "modified", content: "pub async fn flush_outbox(conn: &Connection) -> Result<usize> {\n  // 本地落库后异步幂等回写\n  Ok(0)\n}" },
+          { path: "src/features/issues/issue-detail/issue-detail-side-cards.tsx", name: "issue-detail-side-cards.tsx", dir: "src/features/issues/issue-detail", changeKind: "modified", content: "export function IssueDetailSideCards() {\n  return <aside>/* multi-link */</aside>;\n}" }
+        ],
+        changes: [
+          { path: "src-tauri/migrations/0065_issue_links.sql", status: "A", added: 38, removed: 0, diff: "+ CREATE TABLE issue_links (\n+   id INTEGER PRIMARY KEY,\n+   issue_id INTEGER NOT NULL,\n+   tracker_kind TEXT NOT NULL\n+ );" },
+          { path: "src-tauri/src/features/issue/outbox.rs", status: "M", added: 64, removed: 12, diff: "- pub fn sync_comment() {}\n+ pub async fn flush_outbox(conn: &Connection) -> Result<usize> {\n+   // idempotent retry\n+   Ok(0)\n+ }" },
+          { path: "src/features/issues/issue-detail/issue-detail-side-cards.tsx", status: "M", added: 28, removed: 9, diff: "- {projection ? <SingleHostCard /> : null}\n+ {links.map((link) => <HostLinkCard key={link.id} link={link} />)}" }
+        ],
+        subagents: []
       },
       {
-        id: "ex-204", kind: "agent", execStatus: "waiting_confirm",
+        id: "ex-204", kind: "agent", execStatus: "waiting_confirm", needsAttention: true,
         projectId: "p-redwhisk", issueId: "iss-204",
         agentId: "ag-codex", model: "gpt-5.3-codex",
-        title: "GH #204 · 外部贡献者 Fork 仓库只读权限兼容",
-        updated: "32 分钟前", worktree: "wt/issue-204",
-        confirmReason: "单 Agent 已完工 · 待确认验收",
+        title: "外部贡献者 Fork 仓库只读权限兼容",
+        updated: "32 分钟前", startedAt: "14:12", duration: "18m", worktree: "wt/issue-204",
+        confirmReason: "已完成改动，待确认收尾",
         displayMode: "json",
         messages: [
           { who: "user", text: "请处理 Fork 仓库无远端写权限时的完成与评论写回降级。" },
           { who: "agent", text: "已修改 `completion/writeback.rs` 与 `IssueDetailSideCards`，补充 4 条单测并已创建 PR #48，等待你确认收尾。" }
         ],
-        tuiLines: ["codex (gpt-5.3-codex) · wt/issue-204", "tests: 4 passed, PR #48 ready"]
+        tuiLines: ["codex · wt/issue-204", "tests: 4 passed, PR #48 ready"],
+        files: [
+          { path: "src-tauri/src/features/issue/completion/writeback.rs", name: "writeback.rs", dir: "src-tauri/src/features/issue/completion", changeKind: "modified", content: "if err.is_read_only() {\n  return WritebackResult::KeptLocal;\n}" },
+          { path: "src/features/issues/issue-detail/issue-readonly-session-panel.tsx", name: "issue-readonly-session-panel.tsx", dir: "src/features/issues/issue-detail", changeKind: "none", content: "export function IssueReadonlySessionPanel() {}" }
+        ],
+        changes: [
+          { path: "src-tauri/src/features/issue/completion/writeback.rs", status: "M", added: 42, removed: 7, diff: "+ if err.is_read_only() {\n+   return WritebackResult::KeptLocal;\n+ }" }
+        ],
+        subagents: [
+          {
+            id: "sub-204-1", title: "Explore · 权限写回链路排查", status: "completed", startedAt: "14:13", duration: "1m 42s",
+            summary: "定位 3 处 GitHub Fork 403 处理点", agentId: "ag-claude", displayMode: "json",
+            messages: [{ who: "agent", text: "已检索 `writeback.rs` 与 `unavailable_recovery.rs`，定位 3 处写回入口。" }],
+            tuiLines: ["explore: 3 matches"]
+          },
+          {
+            id: "sub-204-2", title: "Runner · 回归测试验证", status: "completed", startedAt: "14:26", duration: "2m 15s",
+            summary: "运行 completion_tests 4/4 通过", agentId: "ag-codex", displayMode: "json",
+            messages: [{ who: "agent", text: "cargo test completion --lib: 4 passed, 0 failed." }],
+            tuiLines: ["cargo test: 4 passed"]
+          }
+        ]
       },
       {
-        id: "ex-131", kind: "team", execStatus: "running",
+        id: "ex-131", kind: "team", execStatus: "running", needsAttention: false,
         projectId: "p-redwhisk", issueId: "iss-131", teamId: "team-fullstack",
-        title: "#131 · 暗色主题下看板标签对比度优化",
-        updated: "刚刚", worktree: "wt/issue-131",
-        confirmReason: ""
+        title: "暗色主题下看板标签对比度优化",
+        updated: "刚刚", startedAt: "15:10", duration: "21m", worktree: "wt/issue-131",
+        confirmReason: "",
+        files: [
+          { path: "src/shared/styles/tokens.css", name: "tokens.css", dir: "src/shared/styles", changeKind: "modified", content: "[data-theme=\"dark\"] {\n  --color-border: #46494f;\n}" }
+        ],
+        changes: [
+          { path: "src/shared/styles/tokens.css", status: "M", added: 14, removed: 6, diff: "- --color-text-muted: #9aa0aa;\n+ --color-text-muted: #b8bdc7;" }
+        ],
+        subagents: []
       },
       {
-        id: "ex-chat-1", kind: "chat", execStatus: "running",
+        id: "ex-chat-1", kind: "chat", execStatus: "running", needsAttention: false,
         projectId: "p-redwhisk", issueId: null,
         agentId: "ag-claude", model: "claude-opus-4-6",
         title: "重构日志脱敏管线与正则规则",
-        updated: "2 分钟前", worktree: "wt/log-redact",
+        updated: "2 分钟前", startedAt: "15:22", duration: "9m", worktree: "wt/log-redact",
         confirmReason: "",
         displayMode: "json",
         messages: [
           { who: "user", text: "日志落盘前需要脱敏 GitHub PAT、GitLab Token 与 Multica Key。" },
-          { who: "agent", text: "已梳理 `src-tauri/src/logging/`，当前有 2 个草稿改动。如果后续要走 TDD + Review 流水线，可点击右上角「转为工作流」。" }
+          { who: "agent", text: "已梳理 `src-tauri/src/logging/`，正在并行扫描已有日志格式并起草脱敏中间件。" }
         ],
-        tuiLines: ["claude (opus-4.6) · wt/log-redact", "scanning src-tauri/src/logging/..."]
+        tuiLines: ["claude · wt/log-redact", "scanning src-tauri/src/logging/..."],
+        files: [
+          { path: "src-tauri/src/logging/redact.rs", name: "redact.rs", dir: "src-tauri/src/logging", changeKind: "modified", content: "pub fn redact_secret(input: &str) -> String {\n  // mask ghp_ / glpat- / mul_\n  input.to_string()\n}" }
+        ],
+        changes: [
+          { path: "src-tauri/src/logging/redact.rs", status: "M", added: 31, removed: 4, diff: "+ const TOKEN_PREFIXES: &[&str] = &[\"ghp_\", \"glpat-\", \"mul_\"];" }
+        ],
+        subagents: [
+          {
+            id: "sub-chat-1", title: "Audit · 全仓 Secret 正则扫描", status: "running", startedAt: "15:25", duration: "4m 18s",
+            summary: "正在扫描 tracing 宏调用点", agentId: "ag-claude", displayMode: "json",
+            messages: [{ who: "agent", text: "已检查 18 个日志输出模块，发现 2 处需补脱敏字段。" }],
+            tuiLines: ["scanning 18 logging modules..."]
+          }
+        ]
       },
       {
-        id: "ex-115", kind: "team", execStatus: "completed",
+        id: "ex-115", kind: "team", execStatus: "completed", needsAttention: false,
         projectId: "p-redwhisk", issueId: "iss-115", teamId: "team-fullstack",
-        title: "GH #115 · 松绑 Issue 1:1 Session 索引限制",
-        updated: "昨天", worktree: "wt/issue-115",
-        confirmReason: ""
+        title: "松绑 Issue 1:1 Session 索引与 Worktree 引用计数",
+        updated: "昨天", startedAt: "昨天 10:05", duration: "34m", worktree: "wt/issue-115",
+        confirmReason: "", files: [], changes: [], subagents: []
       },
       {
-        id: "ex-chat-2", kind: "chat", execStatus: "completed",
+        id: "ex-chat-2", kind: "chat", execStatus: "completed", needsAttention: false,
         projectId: "p-redwhisk", issueId: null,
         agentId: "ag-claude", model: "claude-sonnet-4-6",
         title: "排查 SQLite WAL 模式并发读写超时",
-        updated: "2 天前", worktree: "main",
+        updated: "2 天前", startedAt: "2 天前 16:00", duration: "12m", worktree: "main",
         confirmReason: "",
         displayMode: "json",
         messages: [
           { who: "user", text: "为什么多 Session 并发写事件时偶尔触发 SQLITE_BUSY？" },
           { who: "agent", text: "已在连接初始化补上 `PRAGMA busy_timeout = 5000` 并合并写事务批次。" }
         ],
-        tuiLines: ["claude (sonnet-4.6) · solved"]
+        tuiLines: ["claude · solved"],
+        files: [], changes: [], subagents: []
       }
     ],
     nodeSessions: [
-      { id: "s-128-clarify", projectId: "p-redwhisk", issueId: "iss-128", runNodeId: "nd-clarify", title: "GH #128 · 需求澄清", status: "completed", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-128", updated: "28 分钟前", displayMode: "json", messages: [{ who: "user", text: "确认 IssueLink 保留一对多，UI 先开一条主关联 + 一条 Multica 镜像。" }, { who: "agent", text: "已固化需求摘要，推进至下一阶段。" }], tuiLines: ["claude · clarify done"] },
-      { id: "s-128-dev", projectId: "p-redwhisk", issueId: "iss-128", runNodeId: "nd-dev", title: "GH #128 · 开发实现", status: "completed", agentId: "ag-codex", model: "gpt-5.3-codex", worktree: "wt/issue-128", updated: "15 分钟前", displayMode: "json", messages: [{ who: "agent", text: "已完成 TDD 实现与门禁检查，submit_gate_result(pass) 已交卷。" }], tuiLines: ["codex (gpt-5.3-codex) · all tests passed"] },
-      { id: "s-128-cr", projectId: "p-redwhisk", issueId: "iss-128", runNodeId: "nd-cr", title: "GH #128 · Code Review", status: "waiting_approval", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-128", updated: "6 分钟前", displayMode: "json", messages: [{ who: "agent", text: "双轴评审通过，已提交 decision=human，等待你确认 0065 锁表策略后自动流向 View 走查。" }], tuiLines: ["claude (sonnet-4.6) · waiting human confirm"] },
-      { id: "s-131-view", projectId: "p-redwhisk", issueId: "iss-131", runNodeId: "nd-view", title: "#131 · View 走查", status: "running", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-131", updated: "刚刚", displayMode: "json", messages: [{ who: "agent", text: "正在检查暗色主题下看板卡片和按钮的对比度。" }], tuiLines: ["claude (sonnet-4.6) · inspecting UI contrast"] },
-      { id: "s-115-dev", projectId: "p-redwhisk", issueId: "iss-115", runNodeId: "nd-dev", title: "GH #115 · 开发实现", status: "completed", agentId: "ag-codex", model: "gpt-5.3-codex", worktree: "wt/issue-115", updated: "昨天", displayMode: "json", messages: [{ who: "agent", text: "已完成唯一索引迁移并提交 PR #42。" }], tuiLines: ["codex · completed"] }
+      { id: "s-128-clarify", projectId: "p-redwhisk", issueId: "iss-128", runNodeId: "nd-clarify", title: "需求澄清", status: "completed", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-128", updated: "28 分钟前", displayMode: "json", messages: [{ who: "user", text: "确认 IssueLink 保留一对多，UI 先开一条主关联 + 一条 Multica 镜像。" }, { who: "agent", text: "已固化需求摘要，推进至下一阶段。" }], tuiLines: ["claude · clarify done"] },
+      { id: "s-128-dev", projectId: "p-redwhisk", issueId: "iss-128", runNodeId: "nd-dev", title: "开发实现", status: "completed", agentId: "ag-codex", model: "gpt-5.3-codex", worktree: "wt/issue-128", updated: "15 分钟前", displayMode: "json", messages: [{ who: "agent", text: "已完成 TDD 实现与门禁检查，submit_gate_result(pass) 已交卷。" }], tuiLines: ["codex · all tests passed"] },
+      { id: "s-128-cr", projectId: "p-redwhisk", issueId: "iss-128", runNodeId: "nd-cr", title: "Code Review", status: "waiting_approval", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-128", updated: "6 分钟前", displayMode: "json", messages: [{ who: "agent", text: "双轴评审通过，已提交 decision=human，等待你确认 0065 锁表策略后自动流向 View 走查。" }], tuiLines: ["claude · waiting human confirm"] },
+      { id: "s-131-clarify", projectId: "p-redwhisk", issueId: "iss-131", runNodeId: "nd-clarify", title: "需求澄清", status: "completed", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-131", updated: "20 分钟前", displayMode: "json", messages: [{ who: "agent", text: "已确认对比度标准。" }], tuiLines: ["claude · clarify done"] },
+      { id: "s-131-dev", projectId: "p-redwhisk", issueId: "iss-131", runNodeId: "nd-dev", title: "开发实现", status: "completed", agentId: "ag-codex", model: "gpt-5.3-codex", worktree: "wt/issue-131", updated: "10 分钟前", displayMode: "json", messages: [{ who: "agent", text: "完成 token 调整。" }], tuiLines: ["codex · dev done"] },
+      { id: "s-131-cr", projectId: "p-redwhisk", issueId: "iss-131", runNodeId: "nd-cr", title: "Code Review", status: "completed", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-131", updated: "5 分钟前", displayMode: "json", messages: [{ who: "agent", text: "评审通过。" }], tuiLines: ["claude · cr passed"] },
+      { id: "s-131-view", projectId: "p-redwhisk", issueId: "iss-131", runNodeId: "nd-view", title: "View 走查", status: "running", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-131", updated: "刚刚", displayMode: "json", messages: [{ who: "agent", text: "正在检查暗色主题下看板卡片和按钮的对比度。" }], tuiLines: ["claude · inspecting UI contrast"] },
+      { id: "s-115-clarify", projectId: "p-redwhisk", issueId: "iss-115", runNodeId: "nd-clarify", title: "需求澄清", status: "completed", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-115", updated: "昨天", displayMode: "json", messages: [{ who: "agent", text: "边界已定。" }], tuiLines: ["claude · completed"] },
+      { id: "s-115-dev", projectId: "p-redwhisk", issueId: "iss-115", runNodeId: "nd-dev", title: "开发实现", status: "completed", agentId: "ag-codex", model: "gpt-5.3-codex", worktree: "wt/issue-115", updated: "昨天", displayMode: "json", messages: [{ who: "agent", text: "已完成唯一索引迁移并提交 PR #42。" }], tuiLines: ["codex · completed"] },
+      { id: "s-115-cr", projectId: "p-redwhisk", issueId: "iss-115", runNodeId: "nd-cr", title: "Code Review", status: "completed", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-115", updated: "昨天", displayMode: "json", messages: [{ who: "agent", text: "双轴评审通过。" }], tuiLines: ["claude · completed"] }
     ]
   };
 }
@@ -465,7 +530,7 @@ function hydrateWorkflows(data) {
 
 var state = {
   theme: "dark",
-  activeView: "issues",       // issues | executions | code | changes | terminals | studio | settings
+  activeView: "executions",   // 默认停在「执行」页，便于直接检视本次改版
   studioSection: "workflows", // agents | skills | teams | workflows | labels
   settingsSection: "board",   // general | profile | board | projects | proj-general | proj-issues | about
   settingsProjectId: "p-redwhisk",
@@ -482,7 +547,8 @@ var state = {
   execPanelFocus: "active",   // active | completed (T3 Code 上下双面板焦点)
   execActiveTab: "all",       // all | confirm | running
   selectedExecId: "ex-128",
-  drillSessionId: null,       // 从 Team 执行工作区下钻到某个节点底层会话
+  execTabsByExecId: {},       // { [execId]: { activeTabId: "main", tabs: [...] } }
+  rightRailTab: "agents",     // null | info | files | changes | agents
 
   selectedAgentId: "ag-claude",
   agentArgsPopoverId: null,
@@ -515,6 +581,7 @@ var state = {
   deleteSkillModal: null,
   stageDisableModal: null,
   newIssueModal: null,
+  renameExecModal: null,
   launchModal: null,
   promoteModal: null,
   publishModal: null,

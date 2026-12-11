@@ -50,6 +50,11 @@ function renderSourceIcon(iss) {
   return '<span class="' + cls + '" title="' + esc(kind) + '">' + txt + "</span>";
 }
 
+function renderAgentMiniLogo(agentId) {
+  var ag = getAgent(agentId);
+  return '<span class="agent-mini-ico" title="' + esc(ag.name) + '">' + esc(ag.abbr || "AG") + "</span>";
+}
+
 function stripMdPreview(md) {
   return String(md || "").replace(/[#>*`\-]/g, " ").replace(/\s+/g, " ").trim();
 }
@@ -194,17 +199,17 @@ function renderPullRequestsView() {
       h += '<button type="button" class="skill-row" aria-current="' + (cur && cur.id === pr.id ? "true" : "false") + '" data-action="select-pr" data-pr-id="' + esc(pr.id) + '">';
       h += '<div class="row-between"><span class="mono" style="font-weight:650">#' + pr.number + "</span>" + renderStatusBadge(pr.state === "merged" ? "completed" : (pr.state === "draft" ? "backlog" : "review"), pr.state.toUpperCase()) + "</div>";
       h += '<div class="truncate" style="font-weight:600">' + esc(pr.title) + "</div>";
-      h += '<div class="row-between subtle"><span>' + esc(proj.name) + ' · ' + esc(pr.branch) + "</span><span>" + esc(pr.updatedAt) + "</span></div>";
+      h += '<div class="row-between subtle"><span>' + esc(proj.name) + " · " + esc(pr.branch) + "</span><span>" + esc(pr.updatedAt) + "</span></div>";
       h += "</button>";
     });
     h += '</div></div><div class="stack-md">';
     if (cur) {
       var li = cur.linkedIssueId ? getIssue(cur.linkedIssueId) : null;
-      h += '<div class="card"><div class="card__head"><span>PR #' + cur.number + ' · ' + esc(cur.title) + "</span>";
+      h += '<div class="card"><div class="card__head"><span>PR #' + cur.number + " · " + esc(cur.title) + "</span>";
       if (li) h += '<button type="button" class="btn btn-sm" data-action="open-issue" data-issue-id="' + esc(li.id) + '">关联 ' + esc(li.displayKey) + " →</button>";
       h += '</div><div class="card__body stack-sm">';
       h += '<div class="row-gap"><span class="badge mono">' + esc(cur.branch) + " → " + esc(cur.base) + '</span><span class="badge">' + esc(cur.checks) + '</span><span class="subtle">更新于 ' + esc(cur.updatedAt) + "</span></div>";
-      h += '<div>' + esc(cur.summary) + "</div>";
+      h += "<div>" + esc(cur.summary) + "</div>";
       h += "</div></div>";
     }
     h += "</div></div>";
@@ -275,7 +280,7 @@ function renderIssueDetailView() {
       if (rs) h += '<div class="row-between"><span class="subtle">当前阶段</span><span class="badge badge--running">' + esc(rs) + "</span></div>";
     } else {
       var ag = getAgent(ex.agentId);
-      h += '<div class="row-between"><span class="subtle">智能体</span><span>' + esc(ag.name) + ' · <span class="mono">' + esc(ex.model) + "</span></span></div>";
+      h += '<div class="row-between"><span class="subtle">智能体</span><span>' + esc(ag.name) + "</span></div>";
     }
     h += '<div class="row-between"><span class="subtle">Worktree</span><span class="mono subtle">' + esc(ex.worktree) + "</span></div>";
     h += '<button type="button" class="btn btn-primary" style="width:100%" data-action="open-issue-exec" data-issue-id="' + esc(iss.id) + '">前往执行页处理 ' + icon("arrowRight", "ico-sm") + "</button>";
@@ -310,28 +315,35 @@ function renderIssueDetailView() {
   return h + "</aside></div></div></div>";
 }
 
-/* ==================== 执行页（原「会话」重构：T3 Code 双折叠面板 + 3 类图标 + 3 Tab） ==================== */
+/* ==================== 执行页（左侧 3 行卡片 + 中间标题行与多 Tab + 右侧抽屉与固定窄图标列） ==================== */
 function renderExecCard(ex, isSelected) {
   var proj = getProject(ex.projectId);
   var iss = ex.issueId ? getIssue(ex.issueId) : null;
   var typeIco = ex.kind === "team" ? "users" : (ex.kind === "agent" ? "bot" : "message");
-  var typeLabel = ex.kind === "team" ? "小队任务" : (ex.kind === "agent" ? "单 Agent" : "自由对话");
+  var typeLabel = ex.kind === "team" ? "小队执行" : (ex.kind === "agent" ? "单 Agent" : "自由对话");
   var dotCls = ex.execStatus === "waiting_confirm" ? "exec-dot--confirm" : (ex.execStatus === "running" ? "exec-dot--running" : "exec-dot--done");
+  var cardCls = "exec-item" + (ex.needsAttention ? " exec-item--attention" : "");
 
-  var h = '<button type="button" class="exec-card" aria-current="' + (isSelected ? "true" : "false") + '" data-action="select-exec" data-exec-id="' + esc(ex.id) + '">';
-  h += '<div class="row-between"><span class="row-gap"><span class="exec-type-ico exec-type-ico--' + ex.kind + '" title="' + typeLabel + '">' + icon(typeIco, "ico-sm") + '</span><span class="proj-dot" style="background:' + esc(proj.color) + '"></span><span class="subtle">' + esc(proj.name) + "</span></span>";
-  h += '<span class="subtle">' + esc(ex.updated) + "</span></div>";
-  h += '<div class="exec-card__title-row"><span class="exec-dot ' + dotCls + '"></span><span class="exec-card__title truncate">' + esc(ex.title) + "</span></div>";
-  h += '<div class="exec-card__meta">';
+  var h = '<button type="button" class="' + cardCls + '" aria-current="' + (isSelected ? "true" : "false") + '" data-action="select-exec" data-exec-id="' + esc(ex.id) + '">';
+  // 第 1 行：点 + 项目名 | 右侧：时间 + 小尺寸无框任务类型图标
+  h += '<div class="exec-item__row1">';
+  h += '<span class="proj-dot" style="background:' + esc(proj.color) + '"></span>';
+  h += '<span class="exec-item__proj truncate">' + esc(proj.name) + "</span>";
+  h += '<span class="exec-item__time-group"><span class="exec-item__time">' + esc(ex.updated) + "</span>";
+  h += '<span class="exec-kind-ico" title="' + typeLabel + '">' + icon(typeIco, "ico-xs") + "</span></span>";
+  h += "</div>";
+  // 第 2 行：状态点 + 纯实际标题（不带 ID 前缀）
+  h += '<div class="exec-item__row2"><span class="exec-dot-slot"><span class="exec-dot ' + dotCls + '"></span></span>';
+  h += '<span class="exec-item__title truncate">' + esc(ex.title) + "</span></div>";
+  // 第 3 行：小队展示阶段 / Agent 仅展示小图标 | 右侧只展示 Issue ID（不展示 worktree）
+  h += '<div class="exec-item__row3"><span class="exec-item__left-meta">';
   if (ex.kind === "team") {
-    var tm = getTeam(ex.teamId);
-    var rs = iss ? getIssueRunSummary(iss) : "";
-    h += '<span class="subtle truncate">' + esc(ex.confirmReason || rs || tm.name) + "</span>";
+    h += '<span class="exec-item__stage truncate">' + esc(getExecStageLabel(ex)) + "</span>";
   } else {
-    var ag = getAgent(ex.agentId);
-    h += '<span class="subtle truncate">' + esc(ex.confirmReason || (ag.name + " · " + ex.model)) + "</span>";
+    h += renderAgentMiniLogo(ex.agentId);
   }
-  if (iss) h += '<span class="mono subtle">' + esc(iss.displayKey) + "</span>";
+  h += "</span>";
+  if (iss) h += '<span class="exec-item__issue-id">#' + esc(iss.localNumber) + "</span>";
   h += "</div></button>";
   return h;
 }
@@ -342,11 +354,10 @@ function renderRunStepper(iss) {
   var h = '<div class="stepper-strip">';
   run.nodes.forEach(function (n, idx) {
     if (idx > 0) h += '<span class="step-arrow">→</span>';
-    var ag = n.agentId ? getAgent(n.agentId) : null;
     var cls = "step-pill" + (n.status === "waiting_approval" ? " step-pill--wait" : "") + ((n.status === "skipped" || n.status === "stale") ? " step-pill--skip" : "");
-    h += '<button type="button" class="' + cls + '" data-action="click-step-node" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(n.id) + '"><span>' + esc(n.name) + "</span>";
-    if (ag) h += '<span class="subtle">· ' + esc(ag.name) + "</span>";
-    h += "</button>";
+    h += '<button type="button" class="' + cls + '" data-action="open-member-tab" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(n.id) + '" title="在 Tab 中查看实时会话">';
+    h += '<span class="exec-dot ' + (n.status === "waiting_approval" ? "exec-dot--confirm" : (n.status === "running" ? "exec-dot--running" : "exec-dot--done")) + '"></span>';
+    h += "<span>" + esc(n.name) + "</span></button>";
   });
   return h + "</div>";
 }
@@ -354,7 +365,7 @@ function renderRunStepper(iss) {
 function renderGateActionBar(iss, n) {
   var h = '<div class="row-gap" style="margin-top:6px"><button type="button" class="btn btn-sm btn-primary" data-action="approve-gate" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(n.id) + '">' + icon("check", "ico-sm") + " 批准继续</button>";
   h += '<button type="button" class="btn btn-sm btn-danger" data-action="open-rerun-modal" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(n.id) + '">退回上游</button>';
-  if (n.sessionId) h += '<button type="button" class="btn btn-sm btn-ghost" data-action="drill-into-session" data-issue-id="' + esc(iss.id) + '" data-session-id="' + esc(n.sessionId) + '">查看节点会话 →</button>';
+  if (n.sessionId) h += '<button type="button" class="btn btn-sm btn-ghost" data-action="open-member-tab" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(n.id) + '">在 Tab 打开会话 →</button>';
   return h + "</div>";
 }
 
@@ -362,7 +373,7 @@ function renderTeamRoomStream(iss) {
   var run = getActiveRun(iss), h = '<div class="room-layout"><div class="room-stream">';
   iss.roomEvents.forEach(function (ev) {
     h += '<div class="room-msg ' + (ev.kind === "gate" ? "room-msg--gate" : "") + '"><div class="room-msg__head"><span class="room-msg__author">' + esc(ev.author) + ' <span class="subtle">' + esc(ev.time) + "</span></span>";
-    if (ev.sessionId) h += '<button type="button" class="btn btn-xs" data-action="drill-into-session" data-issue-id="' + esc(iss.id) + '" data-session-id="' + esc(ev.sessionId) + '">查看会话</button>';
+    if (ev.sessionId) h += '<button type="button" class="btn btn-xs" data-action="open-member-tab-by-session" data-issue-id="' + esc(iss.id) + '" data-session-id="' + esc(ev.sessionId) + '">查看会话 Tab</button>';
     h += '</div><div style="font-weight:600">' + esc(ev.title) + '</div><div class="muted">' + esc(ev.body) + "</div>";
     if (ev.nodeId && run) {
       var n = run.nodes.find(function (x) { return x.id === ev.nodeId; });
@@ -377,38 +388,238 @@ function renderTeamRoomStream(iss) {
   return h + "</div>";
 }
 
-function renderSessionPane(sessionOrExec, extraBtns, isNodeDrill) {
-  if (!sessionOrExec) return '<div class="card__body muted">暂无执行会话</div>';
-  var ag = getAgent(sessionOrExec.agentId);
-  var iss = sessionOrExec.issueId ? getIssue(sessionOrExec.issueId) : null;
+function renderExecActionSplitMenu(ex, iss, activeTab) {
   var run = iss ? getActiveRun(iss) : null;
-  var node = (isNodeDrill && run && sessionOrExec.runNodeId) ? run.nodes.find(function (n) { return n.id === sessionOrExec.runNodeId; }) : null;
-  var typeIco = sessionOrExec.kind === "chat" ? "message" : "bot";
+  var waitNode = (ex.kind === "team" && run) ? run.nodes.find(function (n) { return n.status === "waiting_approval"; }) : null;
+  var mainBtn = null;
+  var menuItems = [];
 
-  var h = '<div class="session-pane"><div class="session-pane__head"><div class="row-gap" style="min-width:0">' + (extraBtns || "");
-  h += '<span class="exec-type-ico exec-type-ico--' + (sessionOrExec.kind || "agent") + '">' + icon(typeIco, "ico-sm") + "</span>";
-  h += '<strong class="truncate">' + esc(sessionOrExec.title) + '</strong><span class="badge">' + esc(ag.name) + '</span><span class="badge mono">' + esc(sessionOrExec.model) + '</span><span class="badge mono">' + esc(sessionOrExec.worktree) + "</span></div>";
-  h += '<div class="row-gap">';
-  if (iss && !isNodeDrill) h += '<button type="button" class="btn btn-sm" data-action="open-issue" data-issue-id="' + esc(iss.id) + '">查看 Issue →</button>';
-  if (sessionOrExec.kind === "chat") h += '<button type="button" class="btn btn-sm btn-primary" data-action="open-promote" data-session-id="' + esc(sessionOrExec.id) + '">转为工作流</button>';
-  if (!isNodeDrill && sessionOrExec.execStatus !== "completed") h += '<button type="button" class="btn btn-sm" data-action="complete-exec" data-exec-id="' + esc(sessionOrExec.id) + '">' + icon("check", "ico-sm") + " 确认完成</button>";
-  if (node && (node.status === "waiting_approval" || node.status === "running")) h += '<button type="button" class="btn btn-sm btn-primary" data-action="approve-gate" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(node.id) + '">完成本阶段</button>';
-  h += '<button type="button" class="btn btn-sm" data-action="toggle-session-mode" data-session-id="' + esc(sessionOrExec.id) + '">' + (sessionOrExec.displayMode === "tui" ? "结构化" : "TUI") + "</button></div></div>";
-
-  if (!isNodeDrill && sessionOrExec.execStatus === "waiting_confirm") {
-    h += '<div class="exec-confirm-bar"><span class="row-gap">' + renderStatusBadge("waiting_confirm") + '<span>' + esc(sessionOrExec.confirmReason) + "</span></span>";
-    h += '<button type="button" class="btn btn-xs btn-primary" data-action="complete-exec" data-exec-id="' + esc(sessionOrExec.id) + '">' + icon("check", "ico-sm") + " 确认完成</button></div>";
+  if (ex.execStatus !== "completed") {
+    if (ex.kind === "team") {
+      if (waitNode) {
+        mainBtn = { label: "批准继续", action: "approve-cur-gate" };
+      } else if (iss && iss.status === "running") {
+        mainBtn = { label: "移至待验收", action: "move-review" };
+      } else {
+        mainBtn = { label: "标记完成", action: "mark-complete" };
+      }
+      if (waitNode) menuItems.push({ kind: "rerun", label: "退回上游…" });
+      if (iss && iss.status === "running" && waitNode) menuItems.push({ kind: "move-review", label: "直接移至待验收" });
+      menuItems.push({ kind: "mark-complete", label: "标记已完成" });
+      if (iss) menuItems.push({ kind: "view-issue", label: "查看 Issue 详情" });
+    } else if (ex.kind === "agent") {
+      if (iss && iss.status === "running") {
+        mainBtn = { label: "移至待验收", action: "move-review" };
+      } else {
+        mainBtn = { label: "标记完成", action: "mark-complete" };
+      }
+      menuItems.push({ kind: "promote", label: "升级为小队工作流…" });
+      menuItems.push({ kind: "toggle-tui", label: ex.displayMode === "tui" ? "切回结构化输出" : "切换至 TUI 视图" });
+      if (iss) menuItems.push({ kind: "view-issue", label: "查看 Issue 详情" });
+      if (iss && iss.status !== "backlog") menuItems.push({ kind: "return-backlog", label: "退回待办" });
+    } else {
+      mainBtn = { label: "标记完成", action: "mark-complete" };
+      menuItems.push({ kind: "promote", label: "转为工作流…" });
+      menuItems.push({ kind: "toggle-tui", label: ex.displayMode === "tui" ? "切回结构化输出" : "切换至 TUI 视图" });
+      menuItems.push({ kind: "rename", label: "重命名" });
+    }
+  } else {
+    if (ex.kind === "chat") menuItems.push({ kind: "promote", label: "转为工作流…" });
+    if (ex.kind !== "team") menuItems.push({ kind: "toggle-tui", label: ex.displayMode === "tui" ? "切回结构化输出" : "切换至 TUI 视图" });
+    if (iss) menuItems.push({ kind: "view-issue", label: "查看 Issue 详情" });
   }
-  if (sessionOrExec.displayMode === "tui") h += '<div class="tui-surface">' + esc((sessionOrExec.tuiLines || []).join("\n")) + "\n$ _</div>";
-  else {
+
+  if (activeTab && (activeTab.kind === "member" || activeTab.kind === "subagent")) {
+    var ts = getSession(activeTab.targetId);
+    if (ts) menuItems.unshift({ kind: "toggle-tab-tui", label: "当前 Tab 切换" + (ts.displayMode === "tui" ? "结构化" : " TUI") });
+  }
+
+  var ddId = "exec-action-menu-" + ex.id;
+  var isOpen = state.openDropdownId === ddId;
+  var h = '<div class="dd-wrap" data-dd-root="' + esc(ddId) + '">';
+  if (mainBtn) {
+    h += '<div class="split-btn">';
+    h += '<button type="button" class="btn btn-sm btn-primary" data-action="exec-menu-action" data-kind="' + mainBtn.action + '" data-exec-id="' + esc(ex.id) + '">' + esc(mainBtn.label) + "</button>";
+    h += '<button type="button" class="btn btn-sm btn-primary" data-action="toggle-dd" data-dd-id="' + esc(ddId) + '" aria-expanded="' + (isOpen ? "true" : "false") + '" title="更多操作">' + icon("chevronDown", "ico-sm") + "</button>";
+    h += "</div>";
+  } else {
+    h += '<button type="button" class="icon-tool-btn" data-action="toggle-dd" data-dd-id="' + esc(ddId) + '" aria-expanded="' + (isOpen ? "true" : "false") + '" title="更多操作">' + icon("moreHoriz", "ico-sm") + "</button>";
+  }
+  if (isOpen) {
+    h += '<div class="dd-menu dd-menu--right" style="min-width:176px">';
+    menuItems.forEach(function (item) {
+      h += '<button type="button" class="dd-item" data-action="exec-menu-action" data-kind="' + item.kind + '" data-exec-id="' + esc(ex.id) + '"><span>' + esc(item.label) + "</span></button>";
+    });
+    h += "</div>";
+  }
+  return h + "</div>";
+}
+
+function renderSessionStreamBody(sessObj, iss, activeNode) {
+  if (!sessObj) return '<div class="card__body muted">暂无会话内容</div>';
+  var ag = getAgent(sessObj.agentId);
+  var h = '<div class="session-pane">';
+  if (activeNode && (activeNode.status === "waiting_approval" || activeNode.status === "running")) {
+    h += '<div class="exec-confirm-bar"><span class="row-gap">' + renderStatusBadge(activeNode.status) + '<span>' + esc(activeNode.name) + " · " + esc(activeNode.summary || "阶段进行中") + "</span></span>";
+    h += '<div class="row-gap">';
+    if (activeNode.status === "waiting_approval") {
+      h += '<button type="button" class="btn btn-xs btn-danger" data-action="open-rerun-modal" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(activeNode.id) + '">退回上游</button>';
+    }
+    h += '<button type="button" class="btn btn-xs btn-primary" data-action="approve-gate" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(activeNode.id) + '">' + icon("check", "ico-sm") + (activeNode.status === "waiting_approval" ? " 批准继续" : " 完成本阶段") + "</button></div></div>";
+  }
+  if (sessObj.displayMode === "tui") {
+    h += '<div class="tui-surface">' + esc((sessObj.tuiLines || []).join("\n")) + "\n$ _</div>";
+  } else {
     h += '<div class="session-stream">';
-    (sessionOrExec.messages || []).forEach(function (m) {
+    (sessObj.messages || []).forEach(function (m) {
       h += '<div class="chat-bubble ' + (m.who === "user" ? "chat-bubble--user" : "") + '"><div class="subtle" style="font-weight:600;margin-bottom:2px">' + (m.who === "user" ? "你" : esc(ag.name)) + "</div><div>" + esc(m.text) + "</div></div>";
     });
     h += "</div>";
   }
-  h += '<form class="session-input-bar" data-action="send-session-msg" data-session-id="' + esc(sessionOrExec.id) + '"><input class="input" name="msg" placeholder="发送消息…" /><button type="submit" class="btn btn-primary">' + icon("send", "ico-sm") + " 发送</button></form></div>";
+  h += '<form class="session-input-bar" data-action="send-session-msg" data-session-id="' + esc(sessObj.id) + '" data-exec-id="' + esc(state.selectedExecId) + '"><input class="input" name="msg" placeholder="发送消息或补充上下文…" /><button type="submit" class="btn btn-primary">' + icon("send", "ico-sm") + " 发送</button></form></div>";
   return h;
+}
+
+function renderWorkspaceTabContent(ex, iss, tabState) {
+  var activeId = tabState.activeTabId;
+  if (activeId === "main") {
+    if (ex.kind === "team" && iss) {
+      return renderRunStepper(iss) + renderTeamRoomStream(iss);
+    }
+    return renderSessionStreamBody(ex, iss, null);
+  }
+  var tab = tabState.tabs.find(function (t) { return t.id === activeId; });
+  if (!tab) return renderSessionStreamBody(ex, iss, null);
+
+  if (tab.kind === "member") {
+    var ns = getNodeSession(tab.targetId);
+    var run = iss ? getActiveRun(iss) : null;
+    var node = run ? run.nodes.find(function (n) { return n.sessionId === tab.targetId || n.id === tab.nodeId; }) : null;
+    return renderSessionStreamBody(ns, iss, node);
+  }
+  if (tab.kind === "subagent") {
+    var sub = getSubagent(ex.id, tab.targetId);
+    return renderSessionStreamBody(sub, iss, null);
+  }
+  if (tab.kind === "file") {
+    var f = (ex.files || []).find(function (x) { return x.path === tab.targetId; });
+    return '<div class="code-view"><div class="code-view__path mono">' + esc(tab.targetId) + '</div><pre class="code-view__pre">' + esc(f ? f.content : "// file preview") + "</pre></div>";
+  }
+  if (tab.kind === "diff") {
+    var ch = (ex.changes || []).find(function (x) { return x.path === tab.targetId; });
+    return '<div class="code-view"><div class="code-view__path row-between"><span class="mono">' + esc(tab.targetId) + '</span>' + (ch ? ('<span class="mono subtle">+' + ch.added + " / -" + ch.removed + "</span>") : "") + '</div><pre class="code-view__pre diff-pre">' + esc(ch ? ch.diff : "") + "</pre></div>";
+  }
+  if (tab.kind === "terminal") {
+    return '<div class="tui-surface">RedWhisk Terminal (' + esc(ex.worktree) + ")\n$ git status --short\nM  src-tauri/src/features/issue/outbox.rs\n$ _</div>";
+  }
+  return '<div class="scroll-body"><div class="card"><div class="card__head"><span>内置预览浏览器 · ' + esc(tab.label) + '</span></div><div class="card__body muted">http://localhost:1420 · 实时页面调试上下文</div></div></div>';
+}
+
+function renderExecRightDrawer(ex, iss) {
+  var tab = state.rightRailTab;
+  if (!tab) return "";
+  var titles = { info: iss ? "当前任务" : "执行信息", files: "代码目录", changes: "变更", agents: ex.kind === "team" ? "小队成员" : "Subagent" };
+  var h = '<aside class="exec-right-drawer"><div class="exec-right-drawer__head"><strong>' + titles[tab] + '</strong><button type="button" class="btn btn-xs" data-action="close-right-drawer" title="收起面板">' + icon("x", "ico-sm") + "</button></div>";
+  h += '<div class="exec-right-drawer__body">';
+
+  if (tab === "info") {
+    if (iss) {
+      var proj = getProject(iss.projectId);
+      var pr = iss.linkedPrId ? getPullRequest(iss.linkedPrId) : null;
+      h += '<div class="stack-sm">';
+      h += '<div class="row-between"><span class="row-gap">' + renderSourceIcon(iss) + '<span class="issue-key">' + esc(iss.displayKey) + "</span></span>" + renderStatusBadge(iss.status) + "</div>";
+      h += '<div style="font-weight:650;font-size:13.5px">' + esc(iss.title) + "</div>";
+      if (iss.labels && iss.labels.length) h += renderIssueLabels(iss.labels);
+      h += '<div class="divider"></div>';
+      h += '<div class="row-between"><span class="subtle">所属项目</span><span>' + esc(proj.name) + "</span></div>";
+      h += '<div class="row-between"><span class="subtle">开始时间</span><span>' + esc(ex.startedAt) + "</span></div>";
+      h += '<div class="row-between"><span class="subtle">运行时长</span><span>' + esc(ex.duration) + "</span></div>";
+      h += '<div class="row-between"><span class="subtle">Worktree</span><span class="mono subtle">' + esc(ex.worktree) + "</span></div>";
+      h += '<div class="divider"></div><div class="md-preview" style="padding:0;min-height:0">' + renderMd(iss.body) + "</div>";
+      if (pr) h += '<div class="sub-card" data-action="open-prs-page" data-pr-id="' + esc(pr.id) + '"><div class="row-between"><span class="mono" style="font-weight:600">PR #' + pr.number + "</span><span class='badge'>" + esc(pr.state.toUpperCase()) + '</span></div><div class="subtle truncate">' + esc(pr.title) + "</div></div>";
+      h += '<button type="button" class="btn btn-sm" style="width:100%" data-action="open-issue" data-issue-id="' + esc(iss.id) + '">在 Issues 中打开完整详情 →</button>';
+      h += "</div>";
+    } else {
+      var proj2 = getProject(ex.projectId);
+      h += '<div class="stack-sm"><div style="font-weight:650">' + esc(ex.title) + '</div>';
+      h += '<div class="row-between"><span class="subtle">类型</span><span class="badge">自由对话</span></div>';
+      h += '<div class="row-between"><span class="subtle">所属项目</span><span>' + esc(proj2.name) + "</span></div>";
+      h += '<div class="row-between"><span class="subtle">开始时间</span><span>' + esc(ex.startedAt) + "</span></div>";
+      h += '<div class="row-between"><span class="subtle">运行时长</span><span>' + esc(ex.duration) + "</span></div>";
+      h += '<div class="row-between"><span class="subtle">工作目录</span><span class="mono subtle">' + esc(ex.worktree) + "</span></div>";
+      h += '<button type="button" class="btn btn-sm btn-primary" style="width:100%" data-action="open-promote" data-session-id="' + esc(ex.id) + '">转为工作流并建 Issue</button></div>';
+    }
+  } else if (tab === "files") {
+    var files = ex.files || [];
+    if (!files.length) h += '<div class="subtle">当前会话无关联目录树快照</div>';
+    files.forEach(function (f) {
+      h += '<button type="button" class="file-tree-row" data-action="open-file-tab" data-exec-id="' + esc(ex.id) + '" data-path="' + esc(f.path) + '">';
+      h += '<span class="row-gap" style="min-width:0">' + icon("fileCode", "ico-sm") + '<span class="truncate">' + esc(f.name) + '</span></span>';
+      if (f.changeKind && f.changeKind !== "none") h += '<span class="badge">' + (f.changeKind === "added" ? "A" : "M") + "</span>";
+      h += "</button>";
+    });
+  } else if (tab === "changes") {
+    var changes = ex.changes || [];
+    if (!changes.length) h += '<div class="subtle">当前工作区暂无未提交变更</div>';
+    changes.forEach(function (c) {
+      h += '<button type="button" class="sub-card" data-action="open-diff-tab" data-exec-id="' + esc(ex.id) + '" data-path="' + esc(c.path) + '">';
+      h += '<div class="row-between"><span class="mono truncate" style="font-size:11.5px;font-weight:600">' + esc(c.path.split("/").pop()) + '</span><span class="badge">' + esc(c.status) + "</span></div>";
+      h += '<div class="row-between subtle"><span class="truncate">' + esc(c.path) + '</span><span class="mono">+' + c.added + " -" + c.removed + "</span></div>";
+      h += "</button>";
+    });
+  } else if (tab === "agents") {
+    if (ex.kind === "team" && iss) {
+      var run = getActiveRun(iss);
+      var nodes = run ? run.nodes : [];
+      var activeNodes = nodes.filter(function (n) { return n.status === "running" || n.status === "waiting_approval"; });
+      var doneNodes = nodes.filter(function (n) { return n.status === "succeeded"; });
+      var waitNodes = nodes.filter(function (n) { return n.status === "pending" || n.status === "skipped" || n.status === "stale"; });
+
+      h += '<div class="drawer-sec-title">正在运行 (' + activeNodes.length + ")</div>";
+      if (!activeNodes.length) h += '<div class="subtle">当前无运行中成员</div>';
+      activeNodes.forEach(function (n) { h += renderRightMemberCard(iss, n); });
+
+      h += '<div class="drawer-sec-title">已完成 (' + doneNodes.length + ")</div>";
+      if (!doneNodes.length) h += '<div class="subtle">暂无已完成成员</div>';
+      doneNodes.forEach(function (n) { h += renderRightMemberCard(iss, n); });
+
+      if (waitNodes.length) {
+        h += '<div class="drawer-sec-title">未开始 / 已跳过 (' + waitNodes.length + ")</div>";
+        waitNodes.forEach(function (n) { h += renderRightMemberCard(iss, n); });
+      }
+    } else {
+      var subs = ex.subagents || [];
+      var runSubs = subs.filter(function (s) { return s.status === "running"; });
+      var doneSubs = subs.filter(function (s) { return s.status !== "running"; });
+      h += '<div class="drawer-sec-title">正在运行 (' + runSubs.length + ")</div>";
+      if (!runSubs.length) h += '<div class="subtle">暂无运行中 Subagent</div>';
+      runSubs.forEach(function (s) { h += renderRightSubagentCard(ex, s); });
+      h += '<div class="drawer-sec-title">已完成 (' + doneSubs.length + ")</div>";
+      if (!doneSubs.length) h += '<div class="subtle">暂无已完成 Subagent</div>';
+      doneSubs.forEach(function (s) { h += renderRightSubagentCard(ex, s); });
+    }
+  }
+  return h + "</div></aside>";
+}
+
+function renderRightMemberCard(iss, n) {
+  var dotCls = n.status === "waiting_approval" ? "exec-dot--confirm" : (n.status === "running" ? "exec-dot--running" : (n.status === "succeeded" ? "exec-dot--done" : ""));
+  var statusTxt = n.status === "waiting_approval" ? "待确认" : (n.status === "running" ? "运行中" : (n.status === "succeeded" ? "已完成" : (n.status === "skipped" ? "已跳过" : "等待")));
+  var clickable = !!n.sessionId;
+  var h = '<button type="button" class="sub-card ' + (clickable ? "" : "sub-card--dim") + '" data-action="open-member-tab" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(n.id) + '">';
+  h += '<div class="row-between"><span class="row-gap" style="min-width:0"><span class="exec-dot ' + dotCls + '"></span><strong class="truncate">' + esc(n.name) + '</strong></span><span class="subtle">' + esc(statusTxt) + "</span></div>";
+  h += '<div class="row-between subtle"><span>开始 ' + esc(n.startedAt || "-") + '</span><span>' + icon("clock", "ico-xs") + " " + esc(n.duration || "-") + "</span></div>";
+  if (n.summary) h += '<div class="subtle truncate">' + esc(n.summary) + "</div>";
+  return h + "</button>";
+}
+
+function renderRightSubagentCard(ex, s) {
+  var dotCls = s.status === "running" ? "exec-dot--running" : "exec-dot--done";
+  var h = '<button type="button" class="sub-card" data-action="open-subagent-tab" data-exec-id="' + esc(ex.id) + '" data-sub-id="' + esc(s.id) + '">';
+  h += '<div class="row-between"><span class="row-gap" style="min-width:0"><span class="exec-dot ' + dotCls + '"></span><strong class="truncate">' + esc(s.title) + '</strong></span><span class="subtle">' + (s.status === "running" ? "运行中" : "已完成") + "</span></div>";
+  h += '<div class="row-between subtle"><span>开始 ' + esc(s.startedAt) + '</span><span>' + icon("clock", "ico-xs") + " " + esc(s.duration) + "</span></div>";
+  if (s.summary) h += '<div class="subtle truncate">' + esc(s.summary) + "</div>";
+  return h + "</button>";
 }
 
 function renderExecutionsView() {
@@ -426,7 +637,7 @@ function renderExecutionsView() {
   if (!cur || scoped.indexOf(cur) < 0) cur = curPool[0] || activeAll[0] || completedList[0] || null;
 
   var h = '<div class="sessions-shell"><aside class="exec-sidebar">';
-  // 上半：活跃任务面板（全部 / 待确认 / 运行中）
+  // 上半：活跃面板（无额外页标题，顶部直接 3 Tab + 新建）
   h += '<section class="exec-panel ' + (activeExpanded ? "exec-panel--expanded" : "exec-panel--collapsed") + '">';
   h += '<div class="exec-panel__head" data-action="focus-active-panel"><div class="exec-tabs">';
   [
@@ -436,21 +647,21 @@ function renderExecutionsView() {
   ].forEach(function (tab) {
     var sel = activeExpanded && state.execActiveTab === tab[0];
     h += '<button type="button" class="exec-tab" data-action="set-exec-tab" data-tab="' + tab[0] + '" aria-selected="' + (sel ? "true" : "false") + '">';
-    h += '<span>' + tab[1] + '</span><span class="tab-count ' + (tab[0] === "confirm" && tab[2] > 0 ? "tab-count--danger" : "") + '">' + tab[2] + "</span></button>";
+    h += "<span>" + tab[1] + '</span><span class="tab-count ' + (tab[0] === "confirm" && tab[2] > 0 ? "tab-count--danger" : "") + '">' + tab[2] + "</span></button>";
   });
   h += '</div><button type="button" class="icon-tool-btn" data-action="create-chat-exec" title="新建对话">' + icon("plus", "ico-sm") + "</button></div>";
   if (activeExpanded) {
     h += '<div class="exec-panel__list">';
-    if (!activeShown.length) h += '<div class="subtle" style="padding:20px 10px;text-align:center">当前筛选下暂无活跃任务</div>';
+    if (!activeShown.length) h += '<div class="subtle" style="padding:20px 10px;text-align:center">暂无活跃任务</div>';
     activeShown.forEach(function (ex) { h += renderExecCard(ex, cur && cur.id === ex.id); });
     h += "</div>";
   }
   h += "</section>";
 
-  // 下半：已完成面板（T3 Code 风格底部停靠可切换面板）
+  // 下半：T3 Code 风格「已完成」可折叠面板
   h += '<section class="exec-panel exec-panel--bottom ' + (completedExpanded ? "exec-panel--expanded" : "exec-panel--collapsed") + '">';
   h += '<button type="button" class="exec-panel__head exec-panel__head--bottom" data-action="toggle-completed-panel" aria-expanded="' + (completedExpanded ? "true" : "false") + '">';
-  h += '<span class="row-gap">' + icon(completedExpanded ? "chevronDown" : "chevronRight", "ico-sm") + icon("checkCircle", "ico-sm") + '<strong>已完成</strong><span class="tab-count">' + completedList.length + '</span></span>';
+  h += '<span class="row-gap">' + icon(completedExpanded ? "chevronDown" : "chevronRight", "ico-sm") + icon("checkCircle", "ico-sm") + "<strong>已完成</strong><span class='tab-count'>" + completedList.length + "</span></span>";
   h += '<span class="subtle">' + (completedExpanded ? "收起" : "展开") + "</span></button>";
   if (completedExpanded) {
     h += '<div class="exec-panel__list">';
@@ -460,26 +671,79 @@ function renderExecutionsView() {
   }
   h += "</section></aside>";
 
-  // 右侧主区域
-  h += '<div class="main-pane">';
+  // 中间工作区（标题行 + 统一多 Tab 栏 + 内容）+ 右侧抽屉 + 最右固定 38px 窄栏
   if (!cur) {
-    h += '<div class="scroll-body"><div class="card"><div class="card__body muted">请从左侧选择一个执行任务或发起新对话</div></div></div>';
-  } else if (cur.kind === "team") {
-    var rIss = getIssue(cur.issueId);
-    if (state.drillSessionId) {
-      var backBtn = '<button type="button" class="btn btn-sm" data-action="exit-drill">' + icon("chevronLeft", "ico-sm") + " 返回小队协作</button>";
-      h += renderSessionPane(getNodeSession(state.drillSessionId), backBtn, true);
-    } else if (rIss) {
-      var tm2 = getTeam(cur.teamId);
-      h += '<div class="detail-topbar"><div class="detail-topbar__left">';
-      h += '<span class="exec-type-ico exec-type-ico--team">' + icon("users", "ico-sm") + '</span><span class="issue-key">' + esc(rIss.displayKey) + '</span><span class="detail-title truncate">' + esc(rIss.title) + "</span>";
-      h += renderStatusBadge(cur.execStatus === "waiting_confirm" ? "waiting_confirm" : rIss.status) + '<span class="badge">' + esc(tm2.name) + "</span>";
-      h += '</div><div class="row-gap">';
-      h += '<button type="button" class="btn btn-sm" data-action="open-issue" data-issue-id="' + esc(rIss.id) + '">查看 Issue 详情 →</button>';
-      h += "</div></div>" + renderRunStepper(rIss) + renderTeamRoomStream(rIss);
-    }
-  } else {
-    h += renderSessionPane(cur, "", false);
+    h += '<div class="exec-center"><div class="scroll-body"><div class="card"><div class="card__body muted">请从左侧选择一个执行任务或发起新对话</div></div></div></div>';
+    return h + "</div>";
   }
-  return h + "</div></div>";
+
+  var iss = cur.issueId ? getIssue(cur.issueId) : null;
+  var tabState = getExecTabState(cur.id);
+  var activeTabObj = tabState.tabs.find(function (t) { return t.id === tabState.activeTabId; }) || null;
+  var tm = cur.kind === "team" ? getTeam(cur.teamId) : null;
+
+  h += '<div class="exec-center">';
+  // 标题行：仅实际标题（不显示模型名，不堆砌 ID），小队模式附轻量小队标，右置统一拆分动作按钮
+  h += '<div class="exec-titlebar"><div class="exec-titlebar__left">';
+  h += '<span class="exec-kind-ico">' + icon(cur.kind === "team" ? "users" : (cur.kind === "agent" ? "bot" : "message"), "ico-sm") + "</span>";
+  h += '<strong class="exec-titlebar__title truncate">' + esc(cur.title) + "</strong>";
+  if (tm) h += '<span class="badge">' + esc(tm.name) + "</span>";
+  if (iss) h += '<button type="button" class="badge mono" data-action="open-issue" data-issue-id="' + esc(iss.id) + '" title="打开 Issue 详情">#' + esc(iss.localNumber) + "</button>";
+  h += '</div><div class="exec-titlebar__right">' + renderExecActionSplitMenu(cur, iss, activeTabObj) + "</div></div>";
+
+  // 统一多 Tab 栏（小队模式首 Tab 为「小队协作」，单 Agent/对话首 Tab 为「主会话」）
+  h += '<div class="ws-tabbar"><div class="ws-tabbar__list" role="tablist">';
+  h += '<button type="button" role="tab" class="ws-tab" aria-selected="' + (tabState.activeTabId === "main" ? "true" : "false") + '" data-action="select-ws-tab" data-exec-id="' + esc(cur.id) + '" data-tab-id="main">';
+  if (cur.kind === "team") h += icon("users", "ico-xs") + "<span>小队协作</span>";
+  else h += renderAgentMiniLogo(cur.agentId) + "<span>主会话</span>";
+  h += "</button>";
+
+  tabState.tabs.forEach(function (t) {
+    var sel = tabState.activeTabId === t.id;
+    h += '<div class="ws-tab ' + (sel ? "is-active" : "") + '" role="tab" aria-selected="' + (sel ? "true" : "false") + '">';
+    h += '<button type="button" class="ws-tab__btn" data-action="select-ws-tab" data-exec-id="' + esc(cur.id) + '" data-tab-id="' + esc(t.id) + '">';
+    if (t.kind === "member" || t.kind === "subagent") {
+      var dc = t.status === "waiting_approval" ? "exec-dot--confirm" : (t.status === "running" ? "exec-dot--running" : "exec-dot--done");
+      h += '<span class="exec-dot ' + dc + '"></span>';
+    } else if (t.kind === "file" || t.kind === "diff") {
+      h += icon(t.kind === "diff" ? "git" : "fileCode", "ico-xs");
+    } else {
+      h += icon(t.kind === "terminal" ? "terminal" : "globe", "ico-xs");
+    }
+    h += '<span class="truncate">' + esc(t.label) + "</span></button>";
+    h += '<button type="button" class="ws-tab__close" data-action="close-ws-tab" data-exec-id="' + esc(cur.id) + '" data-tab-id="' + esc(t.id) + '" title="关闭 Tab">' + icon("x", "ico-xs") + "</button>";
+    h += "</div>";
+  });
+
+  var addDdId = "ws-add-tool-" + cur.id;
+  var addOpen = state.openDropdownId === addDdId;
+  h += '<div class="dd-wrap" data-dd-root="' + esc(addDdId) + '">';
+  h += '<button type="button" class="ws-tab__add" data-action="toggle-dd" data-dd-id="' + esc(addDdId) + '" title="新建工具 Tab">' + icon("plus", "ico-xs") + "</button>";
+  if (addOpen) {
+    h += '<div class="dd-menu" style="min-width:140px">';
+    h += '<button type="button" class="dd-item" data-action="add-tool-tab" data-exec-id="' + esc(cur.id) + '" data-kind="terminal">' + icon("terminal", "ico-sm") + " 终端</button>";
+    h += '<button type="button" class="dd-item" data-action="add-tool-tab" data-exec-id="' + esc(cur.id) + '" data-kind="browser">' + icon("globe", "ico-sm") + " 预览浏览器</button>";
+    h += "</div>";
+  }
+  h += "</div></div></div>";
+
+  h += '<div class="ws-tabbody">' + renderWorkspaceTabContent(cur, iss, tabState) + "</div></div>";
+
+  // 右侧抽屉面板（按需展开）+ 最右侧固定窄图标列
+  var hasAgentsTab = cur.kind === "team" || (cur.subagents && cur.subagents.length > 0);
+  var activeCount = cur.kind === "team"
+    ? ((iss && getActiveRun(iss)) ? getActiveRun(iss).nodes.filter(function (n) { return n.status === "running" || n.status === "waiting_approval"; }).length : 0)
+    : (cur.subagents || []).filter(function (s) { return s.status === "running"; }).length;
+  var changeCount = (cur.changes || []).length;
+
+  h += renderExecRightDrawer(cur, iss);
+  h += '<nav class="exec-right-rail" aria-label="右侧辅助栏">';
+  h += '<button type="button" class="right-rail__btn" title="当前执行任务" aria-pressed="' + (state.rightRailTab === "info" ? "true" : "false") + '" data-action="toggle-right-rail" data-tab="info">' + icon("fileText", "ico-md") + "</button>";
+  h += '<button type="button" class="right-rail__btn" title="代码目录" aria-pressed="' + (state.rightRailTab === "files" ? "true" : "false") + '" data-action="toggle-right-rail" data-tab="files">' + icon("folder", "ico-md") + "</button>";
+  h += '<button type="button" class="right-rail__btn" title="变更" aria-pressed="' + (state.rightRailTab === "changes" ? "true" : "false") + '" data-action="toggle-right-rail" data-tab="changes">' + icon("git", "ico-md") + (changeCount > 0 ? '<span class="right-rail__badge">' + changeCount + "</span>" : "") + "</button>";
+  if (hasAgentsTab) {
+    h += '<button type="button" class="right-rail__btn" title="' + (cur.kind === "team" ? "小队成员" : "Subagent") + '" aria-pressed="' + (state.rightRailTab === "agents" ? "true" : "false") + '" data-action="toggle-right-rail" data-tab="agents">' + icon(cur.kind === "team" ? "users" : "layers", "ico-md") + (activeCount > 0 ? '<span class="right-rail__badge">' + activeCount + "</span>" : "") + "</button>";
+  }
+  h += "</nav></div>";
+  return h;
 }
