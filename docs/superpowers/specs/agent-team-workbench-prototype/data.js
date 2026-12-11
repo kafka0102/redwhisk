@@ -6,23 +6,29 @@ var ICONS = {
   inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
   code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
   git: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/>',
+  pr: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/>',
   terminal: '<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',
   studio: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"/>',
   sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>',
   user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
   wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
   tag: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
   workflow: '<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="9" y="15" width="6" height="6" rx="1"/><path d="M6 9v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9"/><line x1="12" y1="14" x2="12" y2="15"/>',
   info: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
   chevronDown: '<polyline points="6 9 12 15 18 9"/>',
+  chevronRight: '<polyline points="9 18 15 12 9 6"/>',
   chevronLeft: '<polyline points="15 18 9 12 15 6"/>',
   arrowUp: '<polyline points="18 15 12 9 6 15"/>',
   arrowDown: '<polyline points="6 9 12 15 18 9"/>',
+  arrowRight: '<line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>',
   check: '<polyline points="20 6 9 17 4 12"/>',
+  checkCircle: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
   alert: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  pauseCircle: '<circle cx="12" cy="12" r="10"/><line x1="10" y1="15" x2="10" y2="9"/><line x1="14" y1="15" x2="14" y2="9"/>',
   play: '<polygon points="5 3 19 12 5 21 5 3"/>',
   refresh: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
   upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
@@ -32,7 +38,12 @@ var ICONS = {
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
   ban: '<circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>',
-  maximize: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>'
+  maximize: '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>',
+  kanbanView: '<rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="4" height="11" rx="1"/><rect x="16" y="4" width="5" height="14" rx="1"/>',
+  listView: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
+  search: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+  localFile: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
+  external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>'
 };
 
 function icon(name, cls) {
@@ -88,12 +99,13 @@ function renderMdEditor(editorKey, value, inputAction, rows, extraAttr, placehol
 }
 
 var ISSUE_STAGES = [
-  { key: "planning", title: "规划中", optional: true, owner: "人工" },
-  { key: "backlog", title: "待办", optional: false, owner: "人工" },
-  { key: "running", title: "进行中", optional: false, owner: "AI Agent" },
-  { key: "review", title: "待验收", optional: false, owner: "人工" },
-  { key: "completed", title: "已完成", optional: false, owner: "人工" },
-  { key: "cancelled", title: "已取消", optional: true, owner: "人工" }
+  { key: "planning", title: "待规划", optional: true },
+  { key: "backlog", title: "待办", optional: false },
+  { key: "running", title: "进行中", optional: false },
+  { key: "review", title: "待验收", optional: false },
+  { key: "blocked", title: "已阻塞", optional: true },
+  { key: "completed", title: "已完成", optional: false },
+  { key: "cancelled", title: "已取消", optional: true }
 ];
 
 var NODE_TYPE_LABELS = {
@@ -106,7 +118,8 @@ var NODE_TYPE_LABELS = {
 function createInitialData() {
   return {
     profile: { name: "yujianjia", remoteHandle: "yujianjia", email: "yujianjia@local" },
-    boardStages: { planning: true, cancelled: true },
+    boardStages: { planning: true, blocked: true, cancelled: true },
+    syncStatus: { syncing: false, lastText: "刚刚同步" },
     general: { theme: "dark", fontSize: "13px", notifyGate: true },
     agents: [
       {
@@ -236,28 +249,39 @@ function createInitialData() {
       { id: "p-itsm", name: "itsm-risk", color: "#16a34a", path: "~/workspace/eos-itscm-system-risk-fed", worktreeLocation: ".worktrees", setupCmd: "pnpm install", workflowId: "wf-bugfix", sources: [{ id: "src-gl", kind: "gitlab", scope: "eos/itsm-risk" }] },
       { id: "p-docs", name: "docs-portal", color: "#7c3aed", path: "~/workspace/docs-portal", worktreeLocation: ".worktrees", setupCmd: "", workflowId: "", sources: [] }
     ],
+    pullRequests: [
+      { id: "pr-45", projectId: "p-redwhisk", provider: "github", number: 45, title: "feat: issue_links 多关联表与 Outbox 进展管道", branch: "wt/issue-128", base: "main", state: "draft", checks: "3/4 通过", linkedIssueId: "iss-128", updatedAt: "8 分钟前", summary: "包含 0065 迁移脚本、Outbox 重试队列与 `IssueDetailSideCards` 多链接渲染。" },
+      { id: "pr-48", projectId: "p-redwhisk", provider: "github", number: 48, title: "fix: Fork 只读仓库写回降级兼容", branch: "wt/issue-204", base: "main", state: "open", checks: "全部通过", linkedIssueId: "iss-204", updatedAt: "32 分钟前", summary: "探测到无评论/关闭写权限时保留本地完成态，并记录只读降级事件。" },
+      { id: "pr-42", projectId: "p-redwhisk", provider: "github", number: 42, title: "feat: 松绑 Issue 1:1 Session 索引限制", branch: "wt/issue-115", base: "main", state: "merged", checks: "全部通过", linkedIssueId: "iss-115", updatedAt: "昨天", summary: "移除 active_issue 唯一索引限制，为工作流节点独立 Session 铺路。" }
+    ],
     issues: [
       {
         id: "iss-45", projectId: "p-redwhisk", localNumber: 45, displayKey: "#45", source: "local",
         title: "支持本地 MCP 工具配置热重载",
-        body: "还在整理需求范围，待拆出清晰验收标准后拖入待办。",
-        status: "planning", executionMode: "direct", teamId: null,
-        links: [], needsIntervention: false, interventionReason: "", runs: [], roomEvents: [], progressHistory: []
+        body: "当前新增 MCP server 后必须重启整个工作流才能生效。\n\n## 初步想法\n- 监听 `~/.redwhisk/mcp.json` 变更事件\n- 新启动的节点会话自动读取最新配置，运行中会话保持冻结快照",
+        status: "planning", executionMode: "direct", teamId: null, labels: ["lbl-feature"], updatedAt: "2 小时前",
+        links: [], linkedExecId: null, linkedPrId: null, runs: [], roomEvents: [],
+        comments: [
+          { id: "c45-1", kind: "comment", author: "yujianjia", sourceLabel: "本地", time: "2 小时前", body: "先放到待规划，等工作流 4 原语定稿后再拆验收标准。" }
+        ]
       },
       {
         id: "iss-42", projectId: "p-redwhisk", localNumber: 42, displayKey: "#42", source: "local",
         title: "技能包 URL 安装与 SHA-256 冲突策略",
-        body: "支持通过 GitHub URL 或 .skill 压缩包安装技能至 ~/.redwhisk/skills。",
-        status: "backlog", executionMode: "direct", teamId: "team-fullstack",
-        links: [], needsIntervention: false, interventionReason: "", runs: [], roomEvents: [], progressHistory: []
+        body: "支持从 GitHub 仓库地址或 `.skill.zip` 压缩包安装技能至 `~/.redwhisk/skills/`，支持覆盖、自动重命名、跳过三种冲突策略。\n\n## 验收标准\n- 解压阶段拦截路径穿越与软链接逃逸\n- 托管技能支持全部已启用的智能体类型",
+        status: "backlog", executionMode: "direct", teamId: "team-fullstack", labels: ["lbl-feature"], updatedAt: "35 分钟前",
+        links: [], linkedExecId: null, linkedPrId: null, runs: [], roomEvents: [],
+        comments: [
+          { id: "c42-1", kind: "event", author: "RedWhisk", sourceLabel: "本地", time: "35 分钟前", body: "创建本地 Issue，默认绑定小队「全栈研发标准小队」。" }
+        ]
       },
       {
         id: "iss-128", projectId: "p-redwhisk", localNumber: 128, displayKey: "GH #128", source: "remote",
         title: "统一 IssueLink 与 Outbox 进展回写管道",
-        body: "将 issue_external_refs 泛化为多链接 IssueLink，并落地先本地落库后异步 Outbox 推送。",
-        status: "running", executionMode: "workflow", teamId: "team-fullstack",
+        body: "将原有 `issue_external_refs` 单外键泛化为多角色 `issue_links`（`origin / published / mirror`），并落地先本地落库、后异步 Outbox 投递的进展同步架构。\n\n## 关键要求\n- 网络故障或无权限时绝不阻塞本地工作流\n- 同步进度卡优先更新同一条评论，避免刷屏",
+        status: "running", executionMode: "workflow", teamId: "team-fullstack", labels: ["lbl-feature"], updatedAt: "6 分钟前",
         links: [{ id: "l1", kind: "github", key: "GH #128", role: "origin", syncStatus: "synced" }, { id: "l2", kind: "multica", key: "MUL-24", role: "mirror", syncStatus: "synced" }],
-        needsIntervention: true, interventionReason: "Code Review 待确认",
+        linkedExecId: "ex-128", linkedPrId: "pr-45",
         runs: [
           {
             id: "run-128", workflowId: "wf-fullstack", teamId: "team-fullstack", version: 1,
@@ -275,14 +299,18 @@ function createInitialData() {
           { id: "ev1", time: "15:18", kind: "engine", author: "确定性引擎", sessionId: "s-128-dev", title: "开发实现 → Code Review", body: "「开发实现」提交 submit_gate_result(pass)，自动启动「Code Review」（Claude Code · claude-sonnet-4-6）。" },
           { id: "ev2", time: "15:24", kind: "gate", nodeId: "nd-cr", author: "Code Review", sessionId: "s-128-cr", title: "提交 decision=human，等待确认", body: "请确认 0065 迁移锁方案；批准后自动推进「View 走查」。" }
         ],
-        progressHistory: ["v3 · 15:24 · 进行中（Code Review · 4/6）"]
+        comments: [
+          { id: "c128-1", kind: "comment", author: "kafka0102", sourceLabel: "GitHub", time: "1 小时前", body: "远端背景补充：`issue_external_refs` 已有存量数据需要无缝升级到 `issue_links`。" },
+          { id: "c128-2", kind: "progress", author: "工作流引擎", sourceLabel: "自动进度", time: "15 分钟前", body: "已完成「开发实现」并创建草稿 PR #45，当前全部 TDD 单元测试通过。" },
+          { id: "c128-3", kind: "progress", author: "Code Review", sourceLabel: "待确认", time: "6 分钟前", body: "双轴审查通过，已暂停在人工关口等待确认 0065 回填迁移锁窗口策略。" }
+        ]
       },
       {
         id: "iss-131", projectId: "p-redwhisk", localNumber: 131, displayKey: "#131", source: "local",
         title: "暗色主题下看板标签对比度优化",
-        body: "走查与集成验证面板样式。",
-        status: "running", executionMode: "workflow", teamId: "team-fullstack",
-        links: [], needsIntervention: false, interventionReason: "",
+        body: "提升暗色模式下小尺寸标签与分隔线的视觉层次，确保对比度满足 WCAG AA。",
+        status: "running", executionMode: "workflow", teamId: "team-fullstack", labels: ["lbl-ui"], updatedAt: "刚刚",
+        links: [], linkedExecId: "ex-131", linkedPrId: null,
         runs: [
           {
             id: "run-131", workflowId: "wf-fullstack", teamId: "team-fullstack", version: 1,
@@ -296,39 +324,133 @@ function createInitialData() {
           }
         ],
         roomEvents: [{ id: "ev31", time: "15:30", kind: "engine", author: "确定性引擎", sessionId: "s-131-view", title: "Code Review → View 走查", body: "已交接给「View 走查」（Claude Code · claude-sonnet-4-6）。" }],
-        progressHistory: ["v2 · 15:30 · 进行中（View 走查 · 4/5）"]
+        comments: [
+          { id: "c131-1", kind: "progress", author: "工作流引擎", sourceLabel: "自动进度", time: "刚刚", body: "已进入「View 走查」(4/5)，正在检查暗亮双主题渲染截图。" }
+        ]
       },
       {
         id: "iss-204", projectId: "p-redwhisk", localNumber: 204, displayKey: "GH #204", source: "remote",
         title: "外部贡献者 Fork 仓库只读权限兼容",
-        body: "无写权限时降级为仅本地保存并提示，工作流已跑完等待人工验收。",
-        status: "review", executionMode: "direct", teamId: null,
+        body: "无写权限时降级为仅本地保存并提示，工作流/单会话已跑完，等待人工验收 PR #48 后合并。",
+        status: "review", executionMode: "direct", teamId: null, labels: ["lbl-bug"], updatedAt: "32 分钟前",
         links: [{ id: "l204", kind: "github", key: "GH #204", role: "origin", syncStatus: "read_only" }],
-        needsIntervention: true, interventionReason: "远端只读权限",
-        runs: [], roomEvents: [], progressHistory: ["v1 · 14:40 · 已进待验收（远端只读）"]
+        linkedExecId: "ex-204", linkedPrId: "pr-48", runs: [], roomEvents: [],
+        comments: [
+          { id: "c204-1", kind: "progress", author: "Codex", sourceLabel: "单会话完成", time: "32 分钟前", body: "已完成 Fork 降级保护并提交 PR #48；检测到原仓库只读，关闭远端时将仅更新本地状态。" }
+        ]
+      },
+      {
+        id: "iss-139", projectId: "p-itsm", localNumber: 139, displayKey: "GL #139", source: "remote",
+        title: "接入企业内部 GitLab Webhook 签名校验",
+        body: "对接内网 GitLab Push / Issue 事件实时推送，减少 60s 轮询开销。\n\n## 当前阻塞原因\n运维团队尚未签发测试环境内网自签证书与 `X-Gitlab-Token` 密钥，暂移入「已阻塞」挂起。",
+        status: "blocked", executionMode: "direct", teamId: null, labels: ["lbl-feature"], updatedAt: "4 小时前",
+        links: [{ id: "l139", kind: "gitlab", key: "GL #139", role: "origin", syncStatus: "synced" }],
+        linkedExecId: null, linkedPrId: null, runs: [], roomEvents: [],
+        comments: [
+          { id: "c139-1", kind: "event", author: "yujianjia", sourceLabel: "状态变更", time: "4 小时前", body: "等待内网运维提供签名密钥与测试沙箱地址，移至「已阻塞」。" }
+        ]
       },
       {
         id: "iss-115", projectId: "p-redwhisk", localNumber: 115, displayKey: "GH #115", source: "remote",
         title: "松绑 Issue 1:1 Session 索引与 Worktree 引用计数",
-        body: "允许一个 Issue 绑定多个工作流节点会话。",
-        status: "completed", executionMode: "workflow", teamId: "team-fullstack",
+        body: "允许一个 Issue 绑定多个工作流节点会话，PR #42 已合并。",
+        status: "completed", executionMode: "workflow", teamId: "team-fullstack", labels: ["lbl-feature"], updatedAt: "昨天",
         links: [{ id: "l115", kind: "github", key: "GH #115", role: "origin", syncStatus: "synced" }],
-        needsIntervention: false, interventionReason: "", runs: [], roomEvents: [], progressHistory: ["v4 · 昨天 · 已合并关闭"]
+        linkedExecId: "ex-115", linkedPrId: "pr-42",
+        runs: [
+          {
+            id: "run-115", workflowId: "wf-fullstack", teamId: "team-fullstack", version: 1,
+            nodes: [
+              { id: "nd-clarify", name: "需求澄清", nodeType: "interactive", memberId: "m-clarify", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: null, summary: "边界已定。" },
+              { id: "nd-dev", name: "开发实现", nodeType: "agent", memberId: "m-dev", agentId: "ag-codex", model: "gpt-5.3-codex", status: "succeeded", sessionId: "s-115-dev", summary: "移除唯一索引并补齐引用计数。" },
+              { id: "nd-cr", name: "Code Review", nodeType: "agent", memberId: "m-cr", agentId: "ag-claude", model: "claude-sonnet-4-6", status: "succeeded", sessionId: null, summary: "双轴评审通过。" }
+            ]
+          }
+        ],
+        roomEvents: [{ id: "ev115", time: "昨天", kind: "engine", author: "确定性引擎", sessionId: "s-115-dev", title: "工作流完成", body: "全部启用节点执行完毕并已完成 PR #42 合并。" }],
+        comments: [
+          { id: "c115-1", kind: "progress", author: "工作流引擎", sourceLabel: "已交付", time: "昨天", body: "PR #42 已合并至 main，Issue 自动关闭。" }
+        ]
       },
       {
         id: "iss-40", projectId: "p-redwhisk", localNumber: 40, displayKey: "#40", source: "local",
         title: "旧版轮询兼容适配器",
-        body: "已确定采用事件推送方案，本任务取消。",
-        status: "cancelled", executionMode: "direct", teamId: null,
-        links: [], needsIntervention: false, interventionReason: "", runs: [], roomEvents: [], progressHistory: []
+        body: "已确定采用 Tauri 事件推送方案，本任务取消。",
+        status: "cancelled", executionMode: "direct", teamId: null, labels: ["lbl-docs"], updatedAt: "2 天前",
+        links: [], linkedExecId: null, linkedPrId: null, runs: [], roomEvents: [], comments: []
       }
     ],
-    sessions: [
-      { id: "s-standalone-1", projectId: "p-redwhisk", issueId: null, runNodeId: null, title: "重构日志脱敏管线", status: "running", agentId: "ag-claude", model: "claude-opus-4-6", worktree: "wt/log-redact", updated: "2 分钟前", displayMode: "json", messages: [{ who: "user", text: "日志落盘前需要脱敏 PAT 和 token。" }, { who: "agent", text: "已梳理 `src-tauri/src/logging/`，当前有 2 个草稿改动。可直接转为工作流交给小队接力。" }], tuiLines: ["claude (opus-4.6) · wt/log-redact"] },
-      { id: "s-128-clarify", projectId: "p-redwhisk", issueId: "iss-128", runNodeId: "nd-clarify", title: "GH #128 · 需求澄清", status: "completed", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-128", updated: "28 分钟前", displayMode: "json", messages: [{ who: "user", text: "确认 IssueLink 保留一对多，UI 先开一条主关联 + 一条 Multica 镜像。" }, { who: "agent", text: "已固化需求摘要，等待点击「完成本阶段」。" }], tuiLines: ["claude · clarify done"] },
+    executions: [
+      {
+        id: "ex-128", kind: "team", execStatus: "waiting_confirm",
+        projectId: "p-redwhisk", issueId: "iss-128", teamId: "team-fullstack",
+        title: "GH #128 · 统一 IssueLink 与 Outbox 进展回写管道",
+        updated: "6 分钟前", worktree: "wt/issue-128",
+        confirmReason: "Code Review · 等待人工确认"
+      },
+      {
+        id: "ex-204", kind: "agent", execStatus: "waiting_confirm",
+        projectId: "p-redwhisk", issueId: "iss-204",
+        agentId: "ag-codex", model: "gpt-5.3-codex",
+        title: "GH #204 · 外部贡献者 Fork 仓库只读权限兼容",
+        updated: "32 分钟前", worktree: "wt/issue-204",
+        confirmReason: "单 Agent 已完工 · 待确认验收",
+        displayMode: "json",
+        messages: [
+          { who: "user", text: "请处理 Fork 仓库无远端写权限时的完成与评论写回降级。" },
+          { who: "agent", text: "已修改 `completion/writeback.rs` 与 `IssueDetailSideCards`，补充 4 条单测并已创建 PR #48，等待你确认收尾。" }
+        ],
+        tuiLines: ["codex (gpt-5.3-codex) · wt/issue-204", "tests: 4 passed, PR #48 ready"]
+      },
+      {
+        id: "ex-131", kind: "team", execStatus: "running",
+        projectId: "p-redwhisk", issueId: "iss-131", teamId: "team-fullstack",
+        title: "#131 · 暗色主题下看板标签对比度优化",
+        updated: "刚刚", worktree: "wt/issue-131",
+        confirmReason: ""
+      },
+      {
+        id: "ex-chat-1", kind: "chat", execStatus: "running",
+        projectId: "p-redwhisk", issueId: null,
+        agentId: "ag-claude", model: "claude-opus-4-6",
+        title: "重构日志脱敏管线与正则规则",
+        updated: "2 分钟前", worktree: "wt/log-redact",
+        confirmReason: "",
+        displayMode: "json",
+        messages: [
+          { who: "user", text: "日志落盘前需要脱敏 GitHub PAT、GitLab Token 与 Multica Key。" },
+          { who: "agent", text: "已梳理 `src-tauri/src/logging/`，当前有 2 个草稿改动。如果后续要走 TDD + Review 流水线，可点击右上角「转为工作流」。" }
+        ],
+        tuiLines: ["claude (opus-4.6) · wt/log-redact", "scanning src-tauri/src/logging/..."]
+      },
+      {
+        id: "ex-115", kind: "team", execStatus: "completed",
+        projectId: "p-redwhisk", issueId: "iss-115", teamId: "team-fullstack",
+        title: "GH #115 · 松绑 Issue 1:1 Session 索引限制",
+        updated: "昨天", worktree: "wt/issue-115",
+        confirmReason: ""
+      },
+      {
+        id: "ex-chat-2", kind: "chat", execStatus: "completed",
+        projectId: "p-redwhisk", issueId: null,
+        agentId: "ag-claude", model: "claude-sonnet-4-6",
+        title: "排查 SQLite WAL 模式并发读写超时",
+        updated: "2 天前", worktree: "main",
+        confirmReason: "",
+        displayMode: "json",
+        messages: [
+          { who: "user", text: "为什么多 Session 并发写事件时偶尔触发 SQLITE_BUSY？" },
+          { who: "agent", text: "已在连接初始化补上 `PRAGMA busy_timeout = 5000` 并合并写事务批次。" }
+        ],
+        tuiLines: ["claude (sonnet-4.6) · solved"]
+      }
+    ],
+    nodeSessions: [
+      { id: "s-128-clarify", projectId: "p-redwhisk", issueId: "iss-128", runNodeId: "nd-clarify", title: "GH #128 · 需求澄清", status: "completed", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-128", updated: "28 分钟前", displayMode: "json", messages: [{ who: "user", text: "确认 IssueLink 保留一对多，UI 先开一条主关联 + 一条 Multica 镜像。" }, { who: "agent", text: "已固化需求摘要，推进至下一阶段。" }], tuiLines: ["claude · clarify done"] },
       { id: "s-128-dev", projectId: "p-redwhisk", issueId: "iss-128", runNodeId: "nd-dev", title: "GH #128 · 开发实现", status: "completed", agentId: "ag-codex", model: "gpt-5.3-codex", worktree: "wt/issue-128", updated: "15 分钟前", displayMode: "json", messages: [{ who: "agent", text: "已完成 TDD 实现与门禁检查，submit_gate_result(pass) 已交卷。" }], tuiLines: ["codex (gpt-5.3-codex) · all tests passed"] },
-      { id: "s-128-cr", projectId: "p-redwhisk", issueId: "iss-128", runNodeId: "nd-cr", title: "GH #128 · Code Review", status: "review", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-128", updated: "6 分钟前", displayMode: "json", messages: [{ who: "agent", text: "双轴评审通过，已提交 decision=human，等待你确认 0065 锁表策略后自动流向 View 走查。" }], tuiLines: ["claude (sonnet-4.6) · waiting human confirm"] },
-      { id: "s-131-view", projectId: "p-redwhisk", issueId: "iss-131", runNodeId: "nd-view", title: "#131 · View 走查", status: "running", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-131", updated: "刚刚", displayMode: "json", messages: [{ who: "agent", text: "正在检查暗色主题下看板卡片和按钮的对比度。" }], tuiLines: ["claude (sonnet-4.6) · inspecting UI contrast"] }
+      { id: "s-128-cr", projectId: "p-redwhisk", issueId: "iss-128", runNodeId: "nd-cr", title: "GH #128 · Code Review", status: "waiting_approval", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-128", updated: "6 分钟前", displayMode: "json", messages: [{ who: "agent", text: "双轴评审通过，已提交 decision=human，等待你确认 0065 锁表策略后自动流向 View 走查。" }], tuiLines: ["claude (sonnet-4.6) · waiting human confirm"] },
+      { id: "s-131-view", projectId: "p-redwhisk", issueId: "iss-131", runNodeId: "nd-view", title: "#131 · View 走查", status: "running", agentId: "ag-claude", model: "claude-sonnet-4-6", worktree: "wt/issue-131", updated: "刚刚", displayMode: "json", messages: [{ who: "agent", text: "正在检查暗色主题下看板卡片和按钮的对比度。" }], tuiLines: ["claude (sonnet-4.6) · inspecting UI contrast"] },
+      { id: "s-115-dev", projectId: "p-redwhisk", issueId: "iss-115", runNodeId: "nd-dev", title: "GH #115 · 开发实现", status: "completed", agentId: "ag-codex", model: "gpt-5.3-codex", worktree: "wt/issue-115", updated: "昨天", displayMode: "json", messages: [{ who: "agent", text: "已完成唯一索引迁移并提交 PR #42。" }], tuiLines: ["codex · completed"] }
     ]
   };
 }
@@ -343,33 +465,24 @@ function hydrateWorkflows(data) {
 
 var state = {
   theme: "dark",
-  activeView: "studio",       // 默认停在工作室·工作流，便于直接检视三轮重构
+  activeView: "issues",       // issues | executions | code | changes | terminals | studio | settings
   studioSection: "workflows", // agents | skills | teams | workflows | labels
   settingsSection: "board",   // general | profile | board | projects | proj-general | proj-issues | about
   settingsProjectId: "p-redwhisk",
 
-  issuesTopTab: "issues",
   projectScope: "p-redwhisk",
-  workspaceVariant: "A",
-  inboxVariant: "A",
-  launchVariant: "A",
-  activeDockDimension: "workspace",
-  dockCollapsed: false,
-
-  sourceFilter: "all",
-  onlyIntervention: false,
+  issuesSubPage: "board",     // board | prs | detail
+  issuesViewMode: "kanban",   // kanban | list
+  issuesListBucket: "open",   // open | closed
+  issueSearchQuery: "",
   selectedIssueId: "iss-128",
-  issueDetailTab: "room",
-  drillSessionId: null,
-  selectedSessionId: "s-standalone-1",
-  expandedTreeIssues: { "iss-128": true, "iss-131": true },
-  splitRightSessionId: "s-128-cr",
-  splitRightMax: false,
-  splitMidTab: "room",
+  selectedPrId: "pr-45",
   dragIssueId: null,
 
-  selectedInboxKey: "iss-128:nd-cr",
-  inboxDrawerOpen: false,
+  execPanelFocus: "active",   // active | completed (T3 Code 上下双面板焦点)
+  execActiveTab: "all",       // all | confirm | running
+  selectedExecId: "ex-128",
+  drillSessionId: null,       // 从 Team 执行工作区下钻到某个节点底层会话
 
   selectedAgentId: "ag-claude",
   agentArgsPopoverId: null,
@@ -400,12 +513,12 @@ var state = {
   deleteLabelModal: null,
   newSkillModal: null,
   deleteSkillModal: null,
-  planningDisableModal: null,
+  stageDisableModal: null,
+  newIssueModal: null,
   launchModal: null,
   promoteModal: null,
   publishModal: null,
   rerunModal: null,
-  splitLaunchOpenFor: null,
   directiveDraft: "",
 
   data: null

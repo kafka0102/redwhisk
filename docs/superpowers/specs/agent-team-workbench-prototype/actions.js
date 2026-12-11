@@ -1,25 +1,5 @@
 "use strict";
 
-function readUrlVars() {
-  try {
-    var sp = new URLSearchParams(window.location.search);
-    var w = sp.get("w"), i = sp.get("i"), l = sp.get("l");
-    if (w === "A" || w === "B" || w === "C") state.workspaceVariant = w;
-    if (i === "A" || i === "B" || i === "C") state.inboxVariant = i;
-    if (l === "A" || l === "B") state.launchVariant = l;
-  } catch (e) {}
-}
-
-function syncUrlVars() {
-  try {
-    var u = new URL(window.location.href);
-    u.searchParams.set("w", state.workspaceVariant);
-    u.searchParams.set("i", state.inboxVariant);
-    u.searchParams.set("l", state.launchVariant);
-    window.history.replaceState(null, "", u.toString());
-  } catch (e) {}
-}
-
 function toast(msg) {
   var box = document.getElementById("toastStack");
   if (!box) return;
@@ -34,59 +14,82 @@ function toast(msg) {
 function getProject(id) { return state.data.projects.find(function (p) { return p.id === id; }) || state.data.projects[0]; }
 function getAgent(id) { return state.data.agents.find(function (a) { return a.id === id; }) || state.data.agents[0]; }
 function getSkill(id) { return state.data.skills.find(function (s) { return s.id === id; }) || null; }
+function getLabel(id) { return state.data.labels.find(function (l) { return l.id === id; }) || null; }
 function getTeam(id) { return state.data.teams.find(function (t) { return t.id === id; }) || state.data.teams[0]; }
 function getTeamMember(team, memberId) { return team ? (team.members.find(function (m) { return m.id === memberId; }) || null) : null; }
 function getWorkflow(id) { return state.data.workflows.find(function (w) { return w.id === id; }) || state.data.workflows[0]; }
 function getWorkflowStep(wf, stepId) { return wf ? (wf.steps.find(function (s) { return s.id === stepId; }) || wf.steps[0]) : null; }
 function getIssue(id) { return state.data.issues.find(function (i) { return i.id === id; }) || null; }
-function getSession(id) { return state.data.sessions.find(function (s) { return s.id === id; }) || null; }
+function getPullRequest(id) { return state.data.pullRequests.find(function (pr) { return pr.id === id; }) || null; }
+function getExecution(id) { return state.data.executions.find(function (ex) { return ex.id === id; }) || null; }
+function getNodeSession(id) { return state.data.nodeSessions.find(function (s) { return s.id === id; }) || null; }
+function getSession(id) { return getNodeSession(id) || getExecution(id); }
 function getActiveRun(iss) { return (iss && iss.runs && iss.runs.length) ? iss.runs[iss.runs.length - 1] : null; }
 function getStageMeta(key) { return ISSUE_STAGES.find(function (s) { return s.key === key; }) || ISSUE_STAGES[1]; }
 
 function getEnabledStages() {
   return ISSUE_STAGES.filter(function (s) {
     if (s.key === "planning") return !!state.data.boardStages.planning;
+    if (s.key === "blocked") return !!state.data.boardStages.blocked;
     if (s.key === "cancelled") return !!state.data.boardStages.cancelled;
     return true;
   });
 }
 
+function getScopedIssues() {
+  return state.data.issues.filter(function (iss) {
+    return state.projectScope === "all" || iss.projectId === state.projectScope;
+  });
+}
+
+function getScopedPullRequests() {
+  return state.data.pullRequests.filter(function (pr) {
+    return state.projectScope === "all" || pr.projectId === state.projectScope;
+  });
+}
+
+function getScopedExecutions() {
+  return state.data.executions.filter(function (ex) {
+    return state.projectScope === "all" || ex.projectId === state.projectScope;
+  });
+}
+
+function countWaitingConfirmExecs() {
+  return getScopedExecutions().filter(function (ex) { return ex.execStatus === "waiting_confirm"; }).length;
+}
+
 function getIssueRunSummary(iss) {
   if (iss.status !== "running") return "";
   var run = getActiveRun(iss);
-  if (!run || !run.nodes.length) return iss.executionMode === "direct" ? "单会话执行中" : "准备中";
+  if (!run || !run.nodes.length) return iss.executionMode === "direct" ? "单 Agent 执行中" : "准备中";
   var idx = run.nodes.findIndex(function (n) { return n.status === "running" || n.status === "waiting_approval"; });
   if (idx < 0) idx = run.nodes.length - 1;
   return run.nodes[idx].name + " · " + (idx + 1) + "/" + run.nodes.length;
 }
 
-function computeInboxItems() {
-  var items = [];
-  state.data.issues.forEach(function (iss) {
-    if (iss.status === "cancelled" || iss.status === "completed") return;
-    var run = getActiveRun(iss);
-    if (run) {
-      run.nodes.forEach(function (n) {
-        if (n.status === "waiting_approval") {
-          items.push({ key: iss.id + ":" + n.id, issueId: iss.id, nodeId: n.id, kind: "gate", issueKey: iss.displayKey, title: iss.title, nodeName: n.name, summary: n.summary || iss.interventionReason });
-        }
-      });
-    }
-    if (iss.links.some(function (l) { return l.syncStatus === "read_only"; })) {
-      items.push({ key: iss.id + ":sync", issueId: iss.id, nodeId: null, kind: "sync", issueKey: iss.displayKey, title: iss.title, nodeName: "只读权限", summary: iss.interventionReason });
-    }
-  });
-  return items;
-}
-
-function syncIssueIntervention(iss) {
+function syncTeamExecutionStatus(iss) {
+  if (!iss || !iss.linkedExecId) return;
+  var ex = getExecution(iss.linkedExecId);
+  if (!ex || ex.kind !== "team") return;
   var run = getActiveRun(iss);
   var wait = run ? run.nodes.find(function (n) { return n.status === "waiting_approval"; }) : null;
-  var ro = iss.links.some(function (l) { return l.syncStatus === "read_only"; });
-  if (iss.status === "cancelled" || iss.status === "completed") { iss.needsIntervention = false; iss.interventionReason = ""; }
-  else if (wait) { iss.needsIntervention = true; iss.interventionReason = wait.name + " · 待确认"; }
-  else if (ro) { iss.needsIntervention = true; iss.interventionReason = "远端只读"; }
-  else { iss.needsIntervention = false; iss.interventionReason = ""; }
+  if (iss.status === "completed" || iss.status === "cancelled") {
+    ex.execStatus = "completed";
+    ex.confirmReason = "";
+  } else if (iss.status === "review") {
+    ex.execStatus = "waiting_confirm";
+    ex.confirmReason = "流程已完工 · 待验收确认";
+  } else if (iss.status === "blocked") {
+    ex.execStatus = "waiting_confirm";
+    ex.confirmReason = "Issue 已阻塞 · 待处理";
+  } else if (wait) {
+    ex.execStatus = "waiting_confirm";
+    ex.confirmReason = wait.name + " · 等待人工确认";
+  } else {
+    ex.execStatus = "running";
+    ex.confirmReason = "";
+  }
+  ex.updated = "刚刚";
 }
 
 function moveIssueToStatus(issueId, targetStatus) {
@@ -95,7 +98,7 @@ function moveIssueToStatus(issueId, targetStatus) {
   var proj = getProject(iss.projectId);
   if (targetStatus === "running" && iss.status !== "running") {
     var run = getActiveRun(iss);
-    if (!run) {
+    if (!run && !iss.linkedExecId) {
       var wfId = proj.workflowId || state.data.workflows[0].id;
       var wf = getWorkflow(wfId);
       launchWorkflowForIssue(iss.id, wf.id, wf.teamId, {});
@@ -103,12 +106,44 @@ function moveIssueToStatus(issueId, targetStatus) {
     }
   }
   iss.status = targetStatus;
+  iss.updatedAt = "刚刚";
   var run2 = getActiveRun(iss);
   if (targetStatus === "cancelled" || targetStatus === "completed") {
     if (run2) run2.nodes.forEach(function (n) { if (n.status === "running" || n.status === "waiting_approval") n.status = targetStatus === "cancelled" ? "stale" : "succeeded"; });
+    if (iss.linkedExecId) {
+      var ex = getExecution(iss.linkedExecId);
+      if (ex) { ex.execStatus = "completed"; ex.confirmReason = ""; ex.updated = "刚刚"; }
+    }
+  } else {
+    syncTeamExecutionStatus(iss);
   }
-  syncIssueIntervention(iss);
+  iss.comments.push({ id: "c-" + Date.now(), kind: "event", author: "RedWhisk", sourceLabel: "状态变更", time: "刚刚", body: "状态流转至「" + getStageMeta(targetStatus).title + "」。" });
   toast(iss.displayKey + " 已移至「" + getStageMeta(targetStatus).title + "」");
+}
+
+function openIssueExecution(issueId) {
+  var iss = getIssue(issueId);
+  if (!iss || !iss.linkedExecId) { toast("该 Issue 尚未启动执行任务"); return; }
+  var ex = getExecution(iss.linkedExecId);
+  if (!ex) { toast("未找到关联执行项"); return; }
+  state.activeView = "executions";
+  state.selectedExecId = ex.id;
+  state.drillSessionId = null;
+  if (ex.execStatus === "completed") {
+    state.execPanelFocus = "completed";
+  } else {
+    state.execPanelFocus = "active";
+    state.execActiveTab = "all";
+  }
+}
+
+function jumpToPendingConfirm() {
+  var confirms = getScopedExecutions().filter(function (ex) { return ex.execStatus === "waiting_confirm"; });
+  state.activeView = "executions";
+  state.execPanelFocus = "active";
+  state.execActiveTab = "confirm";
+  state.drillSessionId = null;
+  if (confirms.length) state.selectedExecId = confirms[0].id;
 }
 
 function approveGate(issueId, nodeId) {
@@ -123,8 +158,10 @@ function approveGate(issueId, nodeId) {
   }
   if (!next) {
     iss.status = "review";
+    iss.updatedAt = "刚刚";
     iss.roomEvents.push({ id: "ev-" + Date.now(), time: "刚刚", kind: "engine", author: "确定性引擎", sessionId: null, title: "工作流已完成", body: "全部启用节点已跑完，Issue 自动流转至「待验收」。" });
-    syncIssueIntervention(iss);
+    iss.comments.push({ id: "c-" + Date.now(), kind: "progress", author: "工作流引擎", sourceLabel: "自动进度", time: "刚刚", body: "全部节点执行完毕，已流转至「待验收」。" });
+    syncTeamExecutionStatus(iss);
     toast("工作流完成，已移至「待验收」");
     return;
   }
@@ -139,7 +176,7 @@ function approveGate(issueId, nodeId) {
     var ag = next.agentId ? getAgent(next.agentId) : null;
     if (!next.sessionId && ag) {
       next.sessionId = "s-" + iss.localNumber + "-" + next.id + "-" + Date.now();
-      state.data.sessions.unshift({
+      state.data.nodeSessions.unshift({
         id: next.sessionId, projectId: iss.projectId, issueId: iss.id, runNodeId: next.id,
         title: iss.displayKey + " · " + next.name, status: "running", agentId: ag.id, model: next.model,
         worktree: "wt/issue-" + iss.localNumber, updated: "刚刚", displayMode: "json",
@@ -149,7 +186,9 @@ function approveGate(issueId, nodeId) {
     }
     iss.roomEvents.push({ id: "ev-" + Date.now(), time: "刚刚", kind: "engine", author: "确定性引擎", sessionId: next.sessionId, title: run.nodes[idx].name + " → " + next.name, body: "已派发至「" + next.name + "」(" + (ag ? ag.name + " · " + next.model : "脚本") + ")。" });
   }
-  syncIssueIntervention(iss);
+  iss.updatedAt = "刚刚";
+  iss.comments.push({ id: "c-" + Date.now(), kind: "progress", author: "工作流引擎", sourceLabel: "自动进度", time: "刚刚", body: "「" + run.nodes[idx].name + "」已确认，推进至「" + next.name + "」。" });
+  syncTeamExecutionStatus(iss);
   toast("已推进至「" + next.name + "」");
 }
 
@@ -162,8 +201,10 @@ function rejectToNode(issueId, fromNodeId, targetNodeId, reason) {
   for (var k = ti + 1; k <= fi; k++) { if (run.nodes[k].status !== "skipped") run.nodes[k].status = "stale"; }
   run.nodes[ti].status = "running";
   iss.status = "running";
+  iss.updatedAt = "刚刚";
   iss.roomEvents.push({ id: "ev-" + Date.now(), time: "刚刚", kind: "engine", author: "确定性引擎", sessionId: run.nodes[ti].sessionId, title: "打回至「" + run.nodes[ti].name + "」", body: reason || "打回重新处理。" });
-  syncIssueIntervention(iss);
+  iss.comments.push({ id: "c-" + Date.now(), kind: "progress", author: "工作流引擎", sourceLabel: "返工", time: "刚刚", body: "已退回至「" + run.nodes[ti].name + "」：" + (reason || "继续调整") });
+  syncTeamExecutionStatus(iss);
   toast("已退回至「" + run.nodes[ti].name + "」");
 }
 
@@ -173,6 +214,7 @@ function launchWorkflowForIssue(issueId, workflowId, teamId, overrides) {
   iss.executionMode = "workflow";
   iss.teamId = team.id;
   iss.status = "running";
+  iss.updatedAt = "刚刚";
 
   var activeSteps = wf.steps.filter(function (s) { return s.enabled; });
   var nodes = activeSteps.map(function (stStep, idx) {
@@ -191,7 +233,7 @@ function launchWorkflowForIssue(issueId, workflowId, teamId, overrides) {
   var active = nodes[0];
   if (active && active.sessionId && active.agentId) {
     var ag = getAgent(active.agentId);
-    state.data.sessions.unshift({
+    state.data.nodeSessions.unshift({
       id: active.sessionId, projectId: iss.projectId, issueId: iss.id, runNodeId: active.id,
       title: iss.displayKey + " · " + active.name, status: "running", agentId: ag.id, model: active.model,
       worktree: "wt/issue-" + iss.localNumber, updated: "刚刚", displayMode: "json",
@@ -201,12 +243,23 @@ function launchWorkflowForIssue(issueId, workflowId, teamId, overrides) {
   }
   iss.runs.push({ id: "run-" + Date.now(), workflowId: wf.id, teamId: team.id, version: 1, nodes: nodes });
   iss.roomEvents.push({ id: "ev-" + Date.now(), time: "刚刚", kind: "engine", author: "确定性引擎", sessionId: active ? active.sessionId : null, title: "启动「" + wf.name + "」", body: "Issue 进入「进行中」，当前节点「" + (active ? active.name : "-") + "」。" });
-  syncIssueIntervention(iss);
+  iss.comments.push({ id: "c-" + Date.now(), kind: "progress", author: "工作流引擎", sourceLabel: "已启动", time: "刚刚", body: "按小队「" + team.name + "」启动流水线「" + wf.name + "」。" });
+
+  var exId = "ex-team-" + iss.id + "-" + Date.now();
+  iss.linkedExecId = exId;
+  state.data.executions.unshift({
+    id: exId, kind: "team", execStatus: (active && active.status === "waiting_approval") ? "waiting_confirm" : "running",
+    projectId: iss.projectId, issueId: iss.id, teamId: team.id,
+    title: iss.displayKey + " · " + iss.title, updated: "刚刚", worktree: "wt/issue-" + iss.localNumber,
+    confirmReason: (active && active.status === "waiting_approval") ? (active.name + " · 等待人工确认") : ""
+  });
   state.selectedIssueId = iss.id;
-  state.activeView = state.workspaceVariant === "B" ? "sessions" : "issues";
-  if (state.workspaceVariant === "B") state.selectedSessionId = "room:" + iss.id;
-  else state.issuesTopTab = "detail";
-  toast("已启动 " + iss.displayKey);
+  state.activeView = "executions";
+  state.execPanelFocus = "active";
+  state.execActiveTab = "all";
+  state.selectedExecId = exId;
+  state.drillSessionId = null;
+  toast("已启动小队工作流 · " + iss.displayKey);
 }
 
 function launchDirectForIssue(issueId) {
@@ -214,13 +267,40 @@ function launchDirectForIssue(issueId) {
   if (!iss) return;
   iss.executionMode = "direct";
   iss.status = "running";
-  var sid = "s-direct-" + Date.now();
-  state.data.sessions.unshift({
-    id: sid, projectId: iss.projectId, issueId: iss.id, runNodeId: null,
-    title: iss.displayKey + " · " + iss.title, status: "running", agentId: "ag-codex", model: "gpt-5.3-codex",
-    worktree: "wt/issue-" + iss.localNumber, updated: "刚刚", displayMode: "json",
-    messages: [{ who: "agent", text: "单会话已启动。" }], tuiLines: ["codex direct ready"]
+  iss.updatedAt = "刚刚";
+  var exId = "ex-ag-" + iss.id + "-" + Date.now();
+  iss.linkedExecId = exId;
+  state.data.executions.unshift({
+    id: exId, kind: "agent", execStatus: "running",
+    projectId: iss.projectId, issueId: iss.id, agentId: "ag-codex", model: "gpt-5.3-codex",
+    title: iss.displayKey + " · " + iss.title, updated: "刚刚", worktree: "wt/issue-" + iss.localNumber,
+    confirmReason: "", displayMode: "json",
+    messages: [{ who: "agent", text: "单 Agent 任务已就绪，开始分析并推进 " + iss.displayKey + "。" }],
+    tuiLines: ["codex (gpt-5.3-codex) · wt/issue-" + iss.localNumber]
   });
-  state.selectedSessionId = sid; state.activeView = "sessions";
-  toast("已启动单会话");
+  iss.comments.push({ id: "c-" + Date.now(), kind: "progress", author: "Codex", sourceLabel: "单 Agent", time: "刚刚", body: "已启动单 Agent 会话处理本任务。" });
+  state.selectedIssueId = iss.id;
+  state.activeView = "executions";
+  state.execPanelFocus = "active";
+  state.execActiveTab = "all";
+  state.selectedExecId = exId;
+  state.drillSessionId = null;
+  toast("已启动单 Agent 执行 · " + iss.displayKey);
+}
+
+function completeExecutionItem(execId) {
+  var ex = getExecution(execId);
+  if (!ex) return;
+  ex.execStatus = "completed";
+  ex.confirmReason = "";
+  ex.updated = "刚刚";
+  if (ex.issueId) {
+    var iss = getIssue(ex.issueId);
+    if (iss && iss.status !== "completed" && iss.status !== "cancelled") {
+      iss.status = "completed";
+      iss.updatedAt = "刚刚";
+      iss.comments.push({ id: "c-" + Date.now(), kind: "event", author: "RedWhisk", sourceLabel: "完成验收", time: "刚刚", body: "已确认完成，Issue 移至「已完成」。" });
+    }
+  }
+  toast("已归入「已完成」");
 }

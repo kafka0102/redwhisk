@@ -1,26 +1,34 @@
 "use strict";
 
+function closeAllModals() {
+  state.agentModal = state.deleteAgentModal = state.newTeamModal = state.deleteTeamModal =
+    state.deleteMemberModal = state.newWorkflowModal = state.deleteWorkflowModal =
+    state.deleteWfStepModal = state.labelModal = state.deleteLabelModal = state.newSkillModal =
+    state.deleteSkillModal = state.stageDisableModal = state.newIssueModal = state.launchModal =
+    state.promoteModal = state.publishModal = state.rerunModal = null;
+}
+
 function render() {
   document.documentElement.setAttribute("data-theme", state.theme);
-  var inboxCount = computeInboxItems().length;
+  var waitingCount = countWaitingConfirmExecs();
   var h = "";
 
-  // 顶部原型切换条
+  // 顶部原型快速预览条
   h += '<div class="proto-bar"><div class="proto-bar__group"><span class="proto-tag">PROTOTYPE</span>';
   [
     ["board", "看板"],
-    ["room", "协作详情"],
-    ["inbox", "待我确认"],
-    ["sessions", "会话"],
+    ["detail", "Issue 详情"],
+    ["prs", "PR 列表"],
+    ["executions", "执行"],
     ["st-agents", "工作室·智能体"],
     ["st-teams", "工作室·小队"],
     ["st-workflows", "工作室·工作流"],
     ["settings", "设置·看板裁剪"]
   ].forEach(function (nav) {
-    var cur = (nav[0] === "board" && state.activeView === "issues" && state.issuesTopTab === "issues")
-      || (nav[0] === "room" && state.activeView === "issues" && state.issuesTopTab === "detail")
-      || (nav[0] === "inbox" && (state.activeView === "inbox" || state.inboxDrawerOpen || state.issuesTopTab === "inbox"))
-      || (nav[0] === "sessions" && state.activeView === "sessions")
+    var cur = (nav[0] === "board" && state.activeView === "issues" && state.issuesSubPage === "board")
+      || (nav[0] === "detail" && state.activeView === "issues" && state.issuesSubPage === "detail")
+      || (nav[0] === "prs" && state.activeView === "issues" && state.issuesSubPage === "prs")
+      || (nav[0] === "executions" && state.activeView === "executions")
       || (nav[0] === "st-agents" && state.activeView === "studio" && state.studioSection === "agents")
       || (nav[0] === "st-teams" && state.activeView === "studio" && state.studioSection === "teams")
       || (nav[0] === "st-workflows" && state.activeView === "studio" && state.studioSection === "workflows")
@@ -29,64 +37,32 @@ function render() {
   });
   h += '</div><div class="proto-bar__group"><button type="button" class="proto-btn" data-action="toggle-theme">' + (state.theme === "dark" ? "亮色" : "暗色") + '</button><button type="button" class="proto-btn" data-action="reset-all">重置</button></div></div>';
 
-  // 主窗口 Header
+  // 主窗口通栏顶栏：项目选择器在左，「待确认」直达入口在最右
   h += '<header class="sw-header"><div class="sw-header__left"><div class="brand-mark">RW</div>';
   h += renderDropdown("header-project", state.projectScope, [{ value: "all", label: "All 项目" }].concat(state.data.projects.map(function (p) { return { value: p.id, label: p.name }; })), "header");
   h += '</div><div class="sw-header__right">';
-  if (state.inboxVariant === "B") h += '<button type="button" class="btn btn-sm ' + (inboxCount ? "btn-danger" : "") + '" data-action="open-inbox-drawer">' + icon("inbox", "ico-sm") + " 待我确认 (" + inboxCount + ")</button>";
+  h += '<button type="button" class="btn btn-sm ' + (waitingCount > 0 ? "btn-confirm-entry" : "") + '" data-action="jump-pending-confirm" title="跳转到执行页「待确认」">';
+  h += icon("inbox", "ico-sm") + '<span>待确认</span><span class="tab-count ' + (waitingCount > 0 ? "tab-count--danger" : "") + '">' + waitingCount + "</span></button>";
   h += "</div></header>";
 
-  // 应用主体（左侧 48px 主导航：业务图标 + 工作室同级 + 弹性留白 + 沉底设置）
+  // 应用主体（左侧 48px 主导航：Issues / 执行 / Code / Changes / Terminals / 工作室 + 弹性留白 + 沉底设置）
   h += '<div class="app-body"><nav class="activity-bar" aria-label="主导航"><div class="activity-bar__items">';
-  h += '<button type="button" class="activity-bar__btn" title="Issues" aria-pressed="' + (state.activeView === "issues" ? "true" : "false") + '" data-action="nav-view" data-view="issues">' + icon("kanban", "ico-lg") + ((state.inboxVariant === "C" && inboxCount > 0) ? '<span class="activity-bar__badge">' + inboxCount + "</span>" : "") + "</button>";
-  if (state.inboxVariant === "A") h += '<button type="button" class="activity-bar__btn" title="待我确认" aria-pressed="' + (state.activeView === "inbox" ? "true" : "false") + '" data-action="nav-view" data-view="inbox">' + icon("inbox", "ico-lg") + (inboxCount > 0 ? '<span class="activity-bar__badge">' + inboxCount + "</span>" : "") + "</button>";
-  h += '<button type="button" class="activity-bar__btn" title="Sessions" aria-pressed="' + (state.activeView === "sessions" ? "true" : "false") + '" data-action="nav-view" data-view="sessions">' + icon("bot", "ico-lg") + "</button>";
+  h += '<button type="button" class="activity-bar__btn" title="Issues" aria-pressed="' + (state.activeView === "issues" ? "true" : "false") + '" data-action="nav-view" data-view="issues">' + icon("kanban", "ico-lg") + "</button>";
+  h += '<button type="button" class="activity-bar__btn" title="执行" aria-pressed="' + (state.activeView === "executions" ? "true" : "false") + '" data-action="nav-view" data-view="executions">' + icon("bot", "ico-lg") + (waitingCount > 0 ? '<span class="activity-bar__badge">' + waitingCount + "</span>" : "") + "</button>";
   h += '<button type="button" class="activity-bar__btn" title="Code" aria-pressed="' + (state.activeView === "code" ? "true" : "false") + '" data-action="nav-view" data-view="code">' + icon("code", "ico-lg") + "</button>";
   h += '<button type="button" class="activity-bar__btn" title="Changes" aria-pressed="' + (state.activeView === "changes" ? "true" : "false") + '" data-action="nav-view" data-view="changes">' + icon("git", "ico-lg") + "</button>";
   h += '<button type="button" class="activity-bar__btn" title="Terminals" aria-pressed="' + (state.activeView === "terminals" ? "true" : "false") + '" data-action="nav-view" data-view="terminals">' + icon("terminal", "ico-lg") + "</button>";
   h += '<button type="button" class="activity-bar__btn" title="工作室" aria-pressed="' + (state.activeView === "studio" ? "true" : "false") + '" data-action="nav-view" data-view="studio">' + icon("studio", "ico-lg") + "</button>";
-  h += '<div class="activity-bar__spacer"></div>';
-  h += '<div class="activity-bar__divider"></div>';
+  h += '<div class="activity-bar__spacer"></div><div class="activity-bar__divider"></div>';
   h += '<button type="button" class="activity-bar__btn" title="设置" aria-pressed="' + (state.activeView === "settings" ? "true" : "false") + '" data-action="nav-view" data-view="settings">' + icon("settings", "ico-lg") + "</button>";
   h += '</div></nav><main class="main-pane">';
 
-  if (state.activeView === "issues") {
-    if (state.issuesTopTab === "detail") h += renderWorkspaceView();
-    else {
-      h += '<header class="surface-header"><div class="board-tabs"><button type="button" class="board-tab" data-action="set-issues-tab" data-tab="issues" aria-selected="' + (state.issuesTopTab === "issues" ? "true" : "false") + '">Issues <span class="tab-count">' + state.data.issues.length + "</span></button>";
-      if (state.inboxVariant === "C") h += '<button type="button" class="board-tab" data-action="set-issues-tab" data-tab="inbox" aria-selected="' + (state.issuesTopTab === "inbox" ? "true" : "false") + '">待我确认 <span class="tab-count ' + (inboxCount ? "tab-count--danger" : "") + '">' + inboxCount + "</span></button>";
-      h += '<button type="button" class="board-tab" data-action="set-issues-tab" data-tab="prs" aria-selected="' + (state.issuesTopTab === "prs" ? "true" : "false") + '">Pull Requests <span class="tab-count">1</span></button></div></header>';
-      if (state.issuesTopTab === "inbox") h += renderInboxBody();
-      else if (state.issuesTopTab === "prs") h += '<div class="scroll-body"><div class="card"><div class="card__body">PR #45 (草稿) · GH #128</div></div></div>';
-      else h += renderIssuesBoard();
-    }
-  } else if (state.activeView === "inbox") {
-    h += '<header class="surface-header"><div class="board-tabs"><button type="button" class="board-tab" aria-selected="true">待我确认 <span class="tab-count">' + inboxCount + "</span></button></div></header>" + renderInboxBody();
-  } else if (state.activeView === "sessions") h += renderSessionsView();
+  if (state.activeView === "issues") h += renderIssuesSurface();
+  else if (state.activeView === "executions") h += renderExecutionsView();
   else if (state.activeView === "studio") h += renderStudioView();
   else if (state.activeView === "settings") h += renderSettingsView();
   else h += '<div class="scroll-body"><div class="card"><div class="card__body muted">' + esc(state.activeView) + "</div></div></div>";
   h += "</main></div>";
-
-  // 底部对比切换条（可折叠，仅保留待定 3 组对比）
-  if (state.dockCollapsed) {
-    h += '<div class="variant-dock"><button type="button" class="dock-pill-btn" data-action="toggle-dock">方案对比 ▴</button></div>';
-  } else {
-    var dims = [
-      { key: "workspace", label: "工作区", cur: state.workspaceVariant, opts: ["A", "B", "C"], notes: { A: "Issue 内 Tab", B: "Sessions 任务树", C: "三栏分屏" } },
-      { key: "inbox", label: "待确认", cur: state.inboxVariant, opts: ["A", "B", "C"], notes: { A: "一级图标", B: "顶栏抽屉", C: "Issues Tab" } },
-      { key: "launch", label: "启动", cur: state.launchVariant, opts: ["A", "B"], notes: { A: "统一弹窗", B: "拆分按钮" } }
-    ];
-    var fd = dims.find(function (d) { return d.key === state.activeDockDimension; }) || dims[0];
-    h += '<div class="variant-dock">';
-    dims.forEach(function (d, i) {
-      if (i > 0) h += '<span class="dock-sep"></span>';
-      h += '<div class="dock-dim ' + (d.key === state.activeDockDimension ? "dock-dim--focus" : "") + '"><span style="color:#b8bec9">' + d.label + "</span>";
-      d.opts.forEach(function (o) { h += '<button type="button" class="dock-pill-btn" data-action="set-variant" data-dim="' + d.key + '" data-val="' + o + '" aria-pressed="' + (d.cur === o ? "true" : "false") + '">' + o + "</button>"; });
-      h += "</div>";
-    });
-    h += '<span class="dock-sep"></span><span class="dock-note">' + esc(fd.label + " " + fd.cur + "：" + fd.notes[fd.cur]) + '</span><button type="button" class="dock-pill-btn" data-action="toggle-dock">▾</button></div>';
-  }
 
   h += renderModalsAndDrawers();
   document.getElementById("app").innerHTML = h;
@@ -114,13 +90,8 @@ function positionOpenDropdowns() {
       menu.style.right = "auto";
       menu.style.left = Math.min(Math.round(r.left), Math.max(8, vw - 240)) + "px";
     }
-    if (openUp) {
-      menu.style.top = "auto";
-      menu.style.bottom = Math.round(vh - r.top + 4) + "px";
-    } else {
-      menu.style.bottom = "auto";
-      menu.style.top = Math.round(r.bottom + 4) + "px";
-    }
+    if (openUp) { menu.style.top = "auto"; menu.style.bottom = Math.round(vh - r.top + 4) + "px"; }
+    else { menu.style.bottom = "auto"; menu.style.top = Math.round(r.bottom + 4) + "px"; }
   });
 }
 
@@ -163,30 +134,14 @@ function bindDragHandlers() {
   });
 }
 
-function applyVariant(dim, val) {
-  if (dim === "workspace") {
-    state.workspaceVariant = val; state.activeDockDimension = "workspace"; state.drillSessionId = null;
-    if (val === "B") { state.activeView = "sessions"; state.selectedSessionId = "room:" + state.selectedIssueId; }
-    else { state.activeView = "issues"; state.issuesTopTab = "detail"; }
-  } else if (dim === "inbox") {
-    state.inboxVariant = val; state.activeDockDimension = "inbox"; state.inboxDrawerOpen = false;
-    if (val === "A") state.activeView = "inbox";
-    else if (val === "B") { state.activeView = "issues"; state.issuesTopTab = "issues"; state.inboxDrawerOpen = true; }
-    else { state.activeView = "issues"; state.issuesTopTab = "inbox"; }
-  } else if (dim === "launch") {
-    state.launchVariant = val; state.activeDockDimension = "launch"; state.activeView = "issues"; state.issuesTopTab = "issues";
-  }
-  syncUrlVars(); render();
-}
-
 document.getElementById("app").addEventListener("click", function (e) {
   var target = e.target.closest("[data-action]");
   if (!target) {
-    if (state.openDropdownId || state.splitLaunchOpenFor || state.agentArgsPopoverId) { state.openDropdownId = null; state.splitLaunchOpenFor = null; state.agentArgsPopoverId = null; render(); }
+    if (state.openDropdownId || state.agentArgsPopoverId) { state.openDropdownId = null; state.agentArgsPopoverId = null; render(); }
     return;
   }
   var act = target.getAttribute("data-action");
-  if ((act === "close-modals" || act === "close-inbox-drawer") && e.target !== target) return;
+  if (act === "close-modals" && e.target !== target) return;
 
   if (act === "toggle-dd") { var id = target.getAttribute("data-dd-id"); state.openDropdownId = state.openDropdownId === id ? null : id; render(); return; }
   if (act === "pick-dd") {
@@ -194,6 +149,8 @@ document.getElementById("app").addEventListener("click", function (e) {
     state.openDropdownId = null;
     if (ddId === "header-project") state.projectScope = val;
     else if (ddId === "settings-proj") state.settingsProjectId = val;
+    else if (ddId === "ni-proj" && state.newIssueModal) state.newIssueModal.projectId = val;
+    else if (ddId === "ni-status" && state.newIssueModal) state.newIssueModal.status = val;
     else if (ddId.indexOf("lbl-wf-") === 0) { state.data.labels.find(function (l) { return l.id === ddId.slice(7); }).workflowId = val; }
     else if (ddId.indexOf("ag-type-") === 0) {
       var ag = getAgent(ddId.slice(8));
@@ -212,7 +169,6 @@ document.getElementById("app").addEventListener("click", function (e) {
     else if (ddId === "wf-step-report") { getWorkflowStep(getWorkflow(state.selectedWorkflowId), state.selectedWorkflowStepId).reportMode = val; }
     else if (ddId === "proj-bind-wf") { getProject(state.settingsProjectId).workflowId = val; }
     else if (ddId.indexOf("move-status-") === 0) { moveIssueToStatus(ddId.slice(12), val); }
-    else if (ddId.indexOf("issue-team-") === 0) { getIssue(ddId.slice(11)).teamId = val; }
     else if (ddId === "am-type" && state.agentModal) { state.agentModal.type = val; state.agentModal.command = val; }
     else if (ddId === "am-display" && state.agentModal) state.agentModal.displayMode = val;
     else if (ddId.indexOf("tm-m-agent-") === 0) {
@@ -247,14 +203,10 @@ document.getElementById("app").addEventListener("click", function (e) {
 
   if (act === "proto-nav") {
     var tg = target.getAttribute("data-target");
-    state.inboxDrawerOpen = false;
-    if (tg === "board") { state.activeView = "issues"; state.issuesTopTab = "issues"; }
-    else if (tg === "room") { state.activeView = "issues"; state.issuesTopTab = "detail"; state.selectedIssueId = "iss-128"; }
-    else if (tg === "inbox") {
-      if (state.inboxVariant === "A") state.activeView = "inbox";
-      else if (state.inboxVariant === "B") { state.activeView = "issues"; state.inboxDrawerOpen = true; }
-      else { state.activeView = "issues"; state.issuesTopTab = "inbox"; }
-    } else if (tg === "sessions") { state.activeView = "sessions"; state.selectedSessionId = "s-standalone-1"; }
+    if (tg === "board") { state.activeView = "issues"; state.issuesSubPage = "board"; }
+    else if (tg === "detail") { state.activeView = "issues"; state.issuesSubPage = "detail"; state.selectedIssueId = "iss-128"; }
+    else if (tg === "prs") { state.activeView = "issues"; state.issuesSubPage = "prs"; }
+    else if (tg === "executions") { state.activeView = "executions"; state.drillSessionId = null; }
     else if (tg === "st-agents") { state.activeView = "studio"; state.studioSection = "agents"; }
     else if (tg === "st-teams") { state.activeView = "studio"; state.studioSection = "teams"; state.teamViewMode = "list"; }
     else if (tg === "st-workflows") { state.activeView = "studio"; state.studioSection = "workflows"; state.workflowViewMode = "detail"; }
@@ -263,24 +215,99 @@ document.getElementById("app").addEventListener("click", function (e) {
   }
   if (act === "toggle-theme") { state.theme = state.theme === "dark" ? "light" : "dark"; render(); return; }
   if (act === "reset-all") { state.data = createInitialData(); hydrateWorkflows(state.data); toast("已重置"); render(); return; }
-  if (act === "toggle-dock") { state.dockCollapsed = !state.dockCollapsed; render(); return; }
-  if (act === "set-variant") { applyVariant(target.getAttribute("data-dim"), target.getAttribute("data-val")); return; }
-  if (act === "nav-view") { state.activeView = target.getAttribute("data-view"); if (state.activeView === "issues" && state.issuesTopTab === "detail") state.issuesTopTab = "issues"; render(); return; }
-  if (act === "set-issues-tab") { state.issuesTopTab = target.getAttribute("data-tab"); render(); return; }
-  if (act === "set-source-filter") { state.sourceFilter = target.getAttribute("data-val"); render(); return; }
-  if (act === "toggle-only-intervention") { state.onlyIntervention = !state.onlyIntervention; render(); return; }
-  if (act === "open-issue") {
-    if (e.target.closest("[data-stop-card]") && target.classList.contains("issue-card")) return;
-    var iid = target.getAttribute("data-issue-id");
-    state.selectedIssueId = iid; state.drillSessionId = null;
-    if (state.workspaceVariant === "B" && getIssue(iid).executionMode === "workflow") { state.activeView = "sessions"; state.selectedSessionId = "room:" + iid; }
-    else { state.activeView = "issues"; state.issuesTopTab = "detail"; }
+  if (act === "nav-view") {
+    state.activeView = target.getAttribute("data-view");
+    if (state.activeView === "issues" && state.issuesSubPage === "detail") state.issuesSubPage = "board";
     render(); return;
   }
-  if (act === "back-to-board") { state.issuesTopTab = "issues"; state.drillSessionId = null; render(); return; }
+  if (act === "jump-pending-confirm") { jumpToPendingConfirm(); render(); return; }
+
+  // Issues 看板 / 列表 / PR / 详情
+  if (act === "set-issues-view-mode") { state.issuesViewMode = target.getAttribute("data-mode"); render(); return; }
+  if (act === "set-issues-list-bucket") { state.issuesListBucket = target.getAttribute("data-bucket"); render(); return; }
+  if (act === "open-prs-page") {
+    state.activeView = "issues"; state.issuesSubPage = "prs";
+    var prId = target.getAttribute("data-pr-id");
+    if (prId) state.selectedPrId = prId;
+    render(); return;
+  }
+  if (act === "back-to-issues-board" || act === "back-to-board") { state.issuesSubPage = "board"; render(); return; }
+  if (act === "select-pr") { state.selectedPrId = target.getAttribute("data-pr-id"); render(); return; }
+  if (act === "sync-issues") { state.data.syncStatus.lastText = "刚刚已同步"; toast("已完成本地与远端状态同步"); render(); return; }
+  if (act === "open-new-issue-modal") {
+    var defProj = state.projectScope === "all" ? state.data.projects[0].id : state.projectScope;
+    state.newIssueModal = { projectId: defProj, status: "backlog", title: "", body: "", labels: [] };
+    render(); return;
+  }
+  if (act === "toggle-ni-label" && state.newIssueModal) {
+    var lidN = target.getAttribute("data-label-id"), arr = state.newIssueModal.labels, pos = arr.indexOf(lidN);
+    if (pos >= 0) arr.splice(pos, 1); else arr.push(lidN);
+    render(); return;
+  }
+  if (act === "save-new-issue-modal" && state.newIssueModal) {
+    var nim2 = state.newIssueModal;
+    if (!nim2.title.trim()) { toast("请输入 Issue 标题"); return; }
+    var nextNum = 210 + state.data.issues.length;
+    var nIssId = "iss-" + nextNum;
+    state.data.issues.unshift({
+      id: nIssId, projectId: nim2.projectId, localNumber: nextNum, displayKey: "#" + nextNum, source: "local",
+      title: nim2.title.trim(), body: nim2.body.trim(), status: nim2.status, executionMode: "direct",
+      teamId: null, labels: nim2.labels.slice(), updatedAt: "刚刚", links: [],
+      linkedExecId: null, linkedPrId: null, runs: [], roomEvents: [],
+      comments: [{ id: "c-" + Date.now(), kind: "event", author: state.data.profile.name, sourceLabel: "本地", time: "刚刚", body: "创建 Issue。" }]
+    });
+    state.newIssueModal = null; toast("已创建 #" + nextNum); render(); return;
+  }
+  if (act === "open-issue") {
+    if (e.target.closest("[data-stop-card]") && (target.classList.contains("issue-card") || target.classList.contains("issue-list-row"))) return;
+    state.selectedIssueId = target.getAttribute("data-issue-id");
+    state.activeView = "issues";
+    state.issuesSubPage = "detail";
+    render(); return;
+  }
   if (act === "cancel-issue") { moveIssueToStatus(target.getAttribute("data-issue-id"), "cancelled"); render(); return; }
-  if (act === "set-detail-tab") { state.issueDetailTab = target.getAttribute("data-tab"); render(); return; }
-  if (act === "set-split-mid") { state.splitMidTab = target.getAttribute("data-tab"); render(); return; }
+  if (act === "open-issue-exec") { openIssueExecution(target.getAttribute("data-issue-id")); render(); return; }
+  if (act === "fix-readonly-perm") {
+    var fIss = getIssue(target.getAttribute("data-issue-id"));
+    fIss.links.forEach(function (l) { l.syncStatus = "synced"; });
+    fIss.comments.push({ id: "c-" + Date.now(), kind: "event", author: "RedWhisk", sourceLabel: "同步", time: "刚刚", body: "已刷新远端权限，恢复同步状态。" });
+    toast("已刷新权限"); render(); return;
+  }
+
+  // 执行页（T3 Code 上下双面板 + Team 下钻 + 单 Agent/对话）
+  if (act === "focus-active-panel") {
+    if (e.target.closest("[data-action='create-chat-exec']") || e.target.closest("[data-action='set-exec-tab']")) return;
+    state.execPanelFocus = "active"; render(); return;
+  }
+  if (act === "set-exec-tab") {
+    state.execPanelFocus = "active";
+    state.execActiveTab = target.getAttribute("data-tab");
+    render(); return;
+  }
+  if (act === "toggle-completed-panel") {
+    state.execPanelFocus = state.execPanelFocus === "completed" ? "active" : "completed";
+    render(); return;
+  }
+  if (act === "select-exec") {
+    state.selectedExecId = target.getAttribute("data-exec-id");
+    state.drillSessionId = null;
+    render(); return;
+  }
+  if (act === "create-chat-exec") {
+    var defP = state.projectScope === "all" ? state.data.projects[0].id : state.projectScope;
+    var exChatId = "ex-chat-" + Date.now();
+    var agDef = state.data.agents[0];
+    state.data.executions.unshift({
+      id: exChatId, kind: "chat", execStatus: "running", projectId: defP, issueId: null,
+      agentId: agDef.id, model: agDef.models[0], title: "新自由对话 #" + (state.data.executions.length + 1),
+      updated: "刚刚", worktree: "main", confirmReason: "", displayMode: "json",
+      messages: [{ who: "agent", text: "你好，请描述你要调研或改造的问题；随时可将其「转为工作流」并创建 Issue。" }],
+      tuiLines: [agDef.command + " (" + agDef.models[0] + ") ready"]
+    });
+    state.execPanelFocus = "active"; state.execActiveTab = "all"; state.selectedExecId = exChatId; state.drillSessionId = null;
+    toast("已新建对话"); render(); return;
+  }
+  if (act === "complete-exec") { completeExecutionItem(target.getAttribute("data-exec-id")); render(); return; }
   if (act === "drill-into-session" || act === "click-step-node") {
     var sid = target.getAttribute("data-session-id");
     if (!sid) {
@@ -289,18 +316,10 @@ document.getElementById("app").addEventListener("click", function (e) {
       sid = nd && nd.sessionId;
     }
     if (!sid) { toast("该节点尚未开启会话"); return; }
-    if (state.workspaceVariant === "C") { state.splitRightSessionId = sid; state.splitRightMax = false; }
-    else if (state.workspaceVariant === "B") { state.activeView = "sessions"; state.selectedSessionId = sid; }
-    else { state.drillSessionId = sid; }
-    render(); return;
+    state.drillSessionId = sid; render(); return;
   }
   if (act === "exit-drill") { state.drillSessionId = null; render(); return; }
-  if (act === "toggle-split-max") { state.splitRightMax = !state.splitRightMax; render(); return; }
-  if (act === "close-split-right") { state.splitRightSessionId = null; state.splitRightMax = false; render(); return; }
   if (act === "toggle-session-mode") { var ss = getSession(target.getAttribute("data-session-id")); if (ss) ss.displayMode = ss.displayMode === "tui" ? "json" : "tui"; render(); return; }
-  if (act === "select-session") { state.selectedSessionId = target.getAttribute("data-session-id"); render(); return; }
-  if (act === "select-tree-room") { if (!e.target.closest("[data-action='toggle-tree-group']")) state.selectedSessionId = "room:" + target.getAttribute("data-issue-id"); render(); return; }
-  if (act === "toggle-tree-group") { var gid = target.getAttribute("data-issue-id"); state.expandedTreeIssues[gid] = !state.expandedTreeIssues[gid]; render(); return; }
   if (act === "approve-gate") { approveGate(target.getAttribute("data-issue-id"), target.getAttribute("data-node-id")); render(); return; }
   if (act === "open-rerun-modal") {
     var riid = target.getAttribute("data-issue-id"), rnid = target.getAttribute("data-node-id"), rrun = getActiveRun(getIssue(riid));
@@ -313,10 +332,6 @@ document.getElementById("app").addEventListener("click", function (e) {
     rejectToNode(state.rerunModal.issueId, state.rerunModal.nodeId, state.rerunModal.targetNodeId, txt);
     state.rerunModal = null; render(); return;
   }
-  if (act === "open-inbox-drawer") { state.inboxDrawerOpen = true; render(); return; }
-  if (act === "close-inbox-drawer") { state.inboxDrawerOpen = false; render(); return; }
-  if (act === "select-inbox-item") { state.selectedInboxKey = target.getAttribute("data-key"); render(); return; }
-  if (act === "fix-readonly-perm") { getIssue(target.getAttribute("data-issue-id")).links.forEach(function (l) { l.syncStatus = "synced"; }); syncIssueIntervention(getIssue(target.getAttribute("data-issue-id"))); toast("已刷新权限"); render(); return; }
 
   // 工作室 & Markdown
   if (act === "set-studio-sec") { state.studioSection = target.getAttribute("data-sec"); render(); return; }
@@ -383,7 +398,8 @@ document.getElementById("app").addEventListener("click", function (e) {
     state.data.teams.forEach(function (tm) {
       tm.members.forEach(function (mb) { if (mb.agentId === delId) refs.push({ teamName: tm.name, memberName: mb.name }); });
     });
-    var runningSessions = state.data.sessions.filter(function (s) { return s.agentId === delId && s.status === "running"; }).length;
+    var runningSessions = state.data.executions.filter(function (ex) { return ex.agentId === delId && ex.execStatus === "running"; }).length +
+      state.data.nodeSessions.filter(function (s) { return s.agentId === delId && s.status === "running"; }).length;
     state.deleteAgentModal = { agentId: delId, isLast: state.data.agents.length <= 1, refs: refs, runningSessions: runningSessions };
     render(); return;
   }
@@ -399,7 +415,6 @@ document.getElementById("app").addEventListener("click", function (e) {
   }
 
   // 技能与标签
-  // 标签（纯全局 + 支持编辑 + 删除确认）
   if (act === "open-label-modal") {
     var lidE = target.getAttribute("data-label-id");
     var exLbl = lidE ? state.data.labels.find(function (l) { return l.id === lidE; }) : null;
@@ -420,10 +435,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     }
     state.labelModal = null; render(); return;
   }
-  if (act === "open-delete-label-modal") {
-    state.deleteLabelModal = { labelId: target.getAttribute("data-label-id") };
-    render(); return;
-  }
+  if (act === "open-delete-label-modal") { state.deleteLabelModal = { labelId: target.getAttribute("data-label-id") }; render(); return; }
   if (act === "confirm-delete-label" && state.deleteLabelModal) {
     var dlId = state.deleteLabelModal.labelId;
     state.data.labels = state.data.labels.filter(function (l) { return l.id !== dlId; });
@@ -474,8 +486,7 @@ document.getElementById("app").addEventListener("click", function (e) {
         else if ((mb.availableSkillIds || []).indexOf(skId) >= 0) skRefs.push({ teamName: tm.name, memberName: mb.name, kind: "可用" });
       });
     });
-    state.deleteSkillModal = { skillId: skId, refs: skRefs };
-    render(); return;
+    state.deleteSkillModal = { skillId: skId, refs: skRefs }; render(); return;
   }
   if (act === "confirm-delete-skill" && state.deleteSkillModal) {
     var dSkId = state.deleteSkillModal.skillId;
@@ -490,8 +501,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     state.deleteSkillModal = null; toast("已删除技能"); render(); return;
   }
 
-
-  // 小队（先全宽列表 → 点进全宽详情工作区）
+  // 小队
   if (act === "open-team-detail") {
     var otid = target.getAttribute("data-team-id"), otm = getTeam(otid);
     state.selectedTeamId = otid; state.teamViewMode = "detail"; state.teamDetailTab = "overview";
@@ -575,8 +585,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     state.data.workflows.forEach(function (w) {
       if (w.teamId === dmtId) w.steps.forEach(function (st) { if (st.teamMemberId === dmId) nRefs.push({ wfName: w.name, stepName: st.name }); });
     });
-    state.deleteMemberModal = { teamId: dmtId, memberId: dmId, nodeRefs: nRefs };
-    render(); return;
+    state.deleteMemberModal = { teamId: dmtId, memberId: dmId, nodeRefs: nRefs }; render(); return;
   }
   if (act === "confirm-delete-member" && state.deleteMemberModal) {
     var dmm2 = state.deleteMemberModal, tmDel = getTeam(dmm2.teamId);
@@ -592,7 +601,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     render(); return;
   }
 
-  // 工作流（仅进行中流水线）
+  // 工作流
   if (act === "open-workflow-detail") { var wid = target.getAttribute("data-wf-id"), wf = getWorkflow(wid); state.selectedWorkflowId = wid; state.selectedWorkflowStepId = wf.steps[0].id; state.workflowViewMode = "detail"; render(); return; }
   if (act === "back-workflow-list") { state.workflowViewMode = "list"; render(); return; }
   if (act === "open-new-workflow-modal") { state.newWorkflowModal = { templateId: state.data.workflowTemplates[0].id, name: "新研发流水线", teamId: state.data.teams[0].id }; render(); return; }
@@ -652,29 +661,30 @@ document.getElementById("app").addEventListener("click", function (e) {
     state.deleteWfStepModal = null; render(); return;
   }
 
-  // 全局看板阶段裁剪开关
+  // 全局看板 3 项可裁剪开关（待规划 / 已阻塞 / 已取消）
   if (act === "toggle-board-stage") {
     var stKey = target.getAttribute("data-stage");
-    if (stKey === "planning" && state.data.boardStages.planning) {
-      var pCount = state.data.issues.filter(function (i) { return i.status === "planning"; }).length;
-      if (pCount > 0) { state.planningDisableModal = { count: pCount }; render(); return; }
+    if ((stKey === "planning" || stKey === "blocked") && state.data.boardStages[stKey]) {
+      var stCount = state.data.issues.filter(function (i) { return i.status === stKey; }).length;
+      if (stCount > 0) { state.stageDisableModal = { stage: stKey, count: stCount }; render(); return; }
     }
     state.data.boardStages[stKey] = !state.data.boardStages[stKey];
-    toast((stKey === "planning" ? "规划中" : "已取消") + "阶段已" + (state.data.boardStages[stKey] ? "开启" : "关闭"));
+    toast("「" + getStageMeta(stKey).title + "」阶段已" + (state.data.boardStages[stKey] ? "开启" : "关闭"));
     render(); return;
   }
-  if (act === "confirm-disable-planning") {
-    state.data.issues.forEach(function (i) { if (i.status === "planning") i.status = "backlog"; });
-    state.data.boardStages.planning = false;
-    state.planningDisableModal = null;
-    toast("已将规划中 Issue 移入待办并关闭阶段"); render(); return;
+  if (act === "confirm-disable-stage" && state.stageDisableModal) {
+    var sdmStage = state.stageDisableModal.stage;
+    state.data.issues.forEach(function (i) { if (i.status === sdmStage) i.status = "backlog"; });
+    state.data.boardStages[sdmStage] = false;
+    state.stageDisableModal = null;
+    toast("已将「" + getStageMeta(sdmStage).title + "」Issue 移入待办并关闭阶段"); render(); return;
   }
 
   // 启动 & 桥 & 远端
   if (act === "open-launch-modal") {
     var li = getIssue(target.getAttribute("data-issue-id")), lp = getProject(li.projectId);
-    state.splitLaunchOpenFor = null;
-    state.launchModal = { issueId: li.id, mode: "workflow", workflowId: lp.workflowId || state.data.workflows[0].id, teamId: getWorkflow(lp.workflowId || state.data.workflows[0].id).teamId, overrides: {} };
+    var wfDefId = lp.workflowId || state.data.workflows[0].id;
+    state.launchModal = { issueId: li.id, mode: "workflow", workflowId: wfDefId, teamId: getWorkflow(wfDefId).teamId, overrides: {} };
     render(); return;
   }
   if (act === "set-launch-mode" && state.launchModal) { state.launchModal.mode = target.getAttribute("data-mode"); render(); return; }
@@ -684,23 +694,26 @@ document.getElementById("app").addEventListener("click", function (e) {
     else launchDirectForIssue(lm2.issueId);
     render(); return;
   }
-  if (act === "toggle-split-launch") { var sId = target.getAttribute("data-issue-id"); state.splitLaunchOpenFor = state.splitLaunchOpenFor === sId ? null : sId; render(); return; }
-  if (act === "quick-direct-launch") { state.splitLaunchOpenFor = null; launchDirectForIssue(target.getAttribute("data-issue-id")); render(); return; }
-  if (act === "split-launch-wf") { var wid2 = target.getAttribute("data-wf-id"); state.splitLaunchOpenFor = null; launchWorkflowForIssue(target.getAttribute("data-issue-id"), wid2, getWorkflow(wid2).teamId, {}); render(); return; }
-  if (act === "open-promote") { var ps = getSession(target.getAttribute("data-session-id")), pp = getProject(ps.projectId), pwf = getWorkflow(pp.workflowId || state.data.workflows[0].id); state.promoteModal = { sessionId: ps.id, title: ps.title, workflowId: pwf.id, teamId: pwf.teamId }; render(); return; }
+  if (act === "open-promote") {
+    var ps = getSession(target.getAttribute("data-session-id")), pp = getProject(ps.projectId), pwf = getWorkflow(pp.workflowId || state.data.workflows[0].id);
+    state.promoteModal = { sessionId: ps.id, title: ps.title, workflowId: pwf.id, teamId: pwf.teamId };
+    render(); return;
+  }
   if (act === "confirm-promote-modal" && state.promoteModal) {
     var prm2 = state.promoteModal; state.promoteModal = null;
-    var num = 50 + state.data.issues.length, nid3 = "iss-" + num;
-    state.data.issues.unshift({ id: nid3, projectId: "p-redwhisk", localNumber: num, displayKey: "#" + num, source: "local", title: prm2.title, body: "", status: "running", executionMode: "workflow", teamId: prm2.teamId, links: [], needsIntervention: false, interventionReason: "", runs: [], roomEvents: [], progressHistory: [] });
+    var num = 210 + state.data.issues.length, nid3 = "iss-" + num;
+    var prjId = (getSession(prm2.sessionId) && getSession(prm2.sessionId).projectId) || state.data.projects[0].id;
+    state.data.issues.unshift({ id: nid3, projectId: prjId, localNumber: num, displayKey: "#" + num, source: "local", title: prm2.title, body: "", status: "running", executionMode: "workflow", teamId: prm2.teamId, labels: ["lbl-feature"], updatedAt: "刚刚", links: [], linkedExecId: null, linkedPrId: null, runs: [], roomEvents: [], comments: [] });
     launchWorkflowForIssue(nid3, prm2.workflowId, prm2.teamId, {}); render(); return;
   }
   if (act === "open-publish-modal") { state.publishModal = { issueId: target.getAttribute("data-issue-id"), trackerKind: "github" }; render(); return; }
   if (act === "confirm-publish-modal" && state.publishModal) {
     var i3 = getIssue(state.publishModal.issueId), k3 = state.publishModal.trackerKind === "github" ? "GH #188" : (state.publishModal.trackerKind === "gitlab" ? "GL #88" : "MUL-42");
     i3.links.push({ id: "l-" + Date.now(), kind: state.publishModal.trackerKind, key: k3, role: "published", syncStatus: "synced" });
+    i3.comments.push({ id: "c-" + Date.now(), kind: "event", author: "RedWhisk", sourceLabel: "推送", time: "刚刚", body: "已推送关联 " + k3 + "。" });
     state.publishModal = null; toast("已推送 " + k3); render(); return;
   }
-  if (act === "close-modals") { state.agentModal = state.deleteAgentModal = state.newTeamModal = state.deleteTeamModal = state.deleteMemberModal = state.newWorkflowModal = state.deleteWorkflowModal = state.deleteWfStepModal = state.labelModal = state.deleteLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null; render(); return; }
+  if (act === "close-modals") { closeAllModals(); render(); return; }
 });
 
 document.getElementById("app").addEventListener("change", function (e) {
@@ -713,7 +726,10 @@ document.getElementById("app").addEventListener("change", function (e) {
 
 document.getElementById("app").addEventListener("input", function (e) {
   var t = e.target, act = t.getAttribute("data-action");
-  if (act === "edit-agent-name") getAgent(t.getAttribute("data-agent-id")).name = t.value;
+  if (act === "search-issues") { state.issueSearchQuery = t.value; render(); }
+  else if (act === "edit-ni-title" && state.newIssueModal) state.newIssueModal.title = t.value;
+  else if (act === "edit-ni-body" && state.newIssueModal) state.newIssueModal.body = t.value;
+  else if (act === "edit-agent-name") getAgent(t.getAttribute("data-agent-id")).name = t.value;
   else if (act === "edit-agent-cmd") getAgent(t.getAttribute("data-agent-id")).command = t.value;
   else if (act === "edit-team-name") getTeam(t.getAttribute("data-team-id")).name = t.value;
   else if (act === "edit-team-desc") getTeam(t.getAttribute("data-team-id")).description = t.value;
@@ -769,16 +785,20 @@ document.getElementById("app").addEventListener("submit", function (e) {
     state.directiveDraft = "";
     iss.roomEvents.push({ id: "ev-" + Date.now(), time: "刚刚", kind: "engine", author: "你", sessionId: null, title: "发送指令", body: txt2 });
     render();
+  } else if (act === "submit-issue-comment") {
+    var cIss = getIssue(form.getAttribute("data-issue-id")), cInp = form.querySelector("input[name='comment']"), cTxt = (cInp && cInp.value.trim()) || "";
+    if (!cTxt || !cIss) return;
+    cIss.comments.push({ id: "c-" + Date.now(), kind: "comment", author: state.data.profile.name, sourceLabel: "本地评论", time: "刚刚", body: cTxt });
+    cIss.updatedAt = "刚刚";
+    toast("已发表评论"); render();
   }
 });
 
 window.addEventListener("keydown", function (e) {
   if (e.key === "Escape") {
-    state.openDropdownId = state.splitLaunchOpenFor = state.agentArgsPopoverId = null;
-    state.agentModal = state.deleteAgentModal = state.newTeamModal = state.deleteTeamModal = state.deleteMemberModal = state.newWorkflowModal = state.deleteWorkflowModal = state.deleteWfStepModal = state.labelModal = state.deleteLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null;
-    state.inboxDrawerOpen = false; render();
+    state.openDropdownId = state.agentArgsPopoverId = null;
+    closeAllModals(); render();
   }
 });
 
-readUrlVars();
 render();

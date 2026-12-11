@@ -1,6 +1,6 @@
 # 统一 Issue 来源、进展回写与本地/远程互推：抽象与逻辑设计
 
-> 日期：2026-12-11（三轮修订：固定 6 阶段 Issue 生命周期与全局裁剪、工作流仅编排「进行中」、工作室与设置分离）
+> 日期：2026-12-11（四轮修订：固定 7 阶段 Issue 生命周期与 3 项全局裁剪、精简看板与列表/PR 入口、去聊天室 Issue 详情、顶栏「待确认」与「执行」工作区定案）
 > 状态：初步设计，待你确认后进入原型与 Issue 拆解；交互原型归档见 [Agent Team 工作台交互原型](./agent-team-workbench-prototype/index.html)。
 > 背景：总架构已确认为「Session 原子 + Issue 锚点 + 可选 Run」（见 [Multica 与 LoopForge 对比](../../survey/2026-12-11-multica-vs-loopforge-comparison-and-hybrid-design.md)）。本文细化其中「Issue」这一层：GitHub / GitLab 的 Issue、Multica 的任务都统一成我们的 Issue，只是来源不同；工作流每一步能以评论回写进展；看板能处理远程 Issue；本地 Issue 能推到远程并关联。
 > 本文**建立在现有实现之上**，不推翻它：
@@ -162,11 +162,11 @@ flowchart LR
 
 | 轴 | 取值 | 事实源 | 谁能改 |
 | --- | --- | --- | --- |
-| ① 本地工作流状态（固定 4 必选 + 2 全局可裁剪） | `planning`（规划中，可裁剪，人工）/ `backlog`（待办，必选，人工）/ `running`（进行中，必选，唯一 AI Agent 处理阶段）/ `review`（待验收，必选，人工）/ `completed`（已完成，必选，人工/完成流）/ `cancelled`（已取消，可裁剪，人工） | 本地 | 引擎（`running` 内流转与跑完推进至 `review`）、完成/取消流程、用户 |
+| ① 本地工作流状态（固定 4 必选 + 3 全局可裁剪） | `planning`（待规划，可裁剪）/ `backlog`（待办，必选）/ `running`（进行中，必选，唯一 AI Agent 处理阶段）/ `review`（待验收，必选）/ `blocked`（已阻塞，可裁剪，位于已完成前）/ `completed`（已完成，必选）/ `cancelled`（已取消，可裁剪） | 本地 | 引擎（`running` 内流转与跑完推进至 `review`）、完成/取消流程、用户 |
 | ② 远端生命周期 | 归一化为 `unstarted / started / done / closed`，保留原始值 | 各 Tracker | 宿主用户；RedWhisk 的显式写回 |
 | ③ 投递状态 | 每个 Link 上的 Outbox 积压/失败/最近成功时间 | 本地 | 引擎自动 |
 
-> 工作流不再包含 `规划中 / 待办 / 待验收 / 已完成 / 已取消` 步骤，仅编排进入 `running`（进行中）后的节点流水线；全局设置 `Issue 看板` 控制 `planning` 与 `cancelled` 的启用/隐藏（关闭 `planning` 时存量卡片需批量移入 `backlog`）。
+> 工作流不再包含 `待规划 / 待办 / 待验收 / 已完成 / 已取消` 步骤，仅编排进入 `running`（进行中）后的节点流水线；全局设置 `Issue 看板` 控制 `planning`、`blocked` 与 `cancelled` 的启用/隐藏（关闭 `planning` 或 `blocked` 时存量卡片需批量移入 `backlog`）。
 
 远端 → 本地的规则沿用 2026-10-31 设计 §4.6，对 Multica 只需把 `done`/`closed` 类别视同 GitHub 的 `closed`、`unstarted/started` 视同 `open`。
 
@@ -174,7 +174,7 @@ flowchart LR
 
 | 本地事件 | GitHub / GitLab | Multica |
 | --- | --- | --- |
-| 停留在 `planning`（规划中） | 不改状态（可选 `triage`/`planning` 标签） | `triage`（或映射为 `backlog`） |
+| 停留在 `planning`（待规划） | 不改状态（可选 `triage`/`planning` 标签） | `triage`（或映射为 `backlog`） |
 | Run/会话开始（进入 `running`） | 不改状态（可选加标签） | `in_progress` |
 | 工作流跑完进入 `review`（待验收） | 不改状态 | `in_review` |
 | 本地完成（合并到 base） | 关闭 | `done` |
@@ -304,15 +304,15 @@ Multica 的自定义状态通过「状态映射」配置（本地固定阶段 �
 
 | 区域 | 内容 |
 | --- | --- |
-| 标题行 | 来源前缀键（`#12` / `GH #128` / `GL #7` / `MUL-12`）+ 标题 |
-| 泳道 | **单项目与 `All` 视图统一**：按全局启用的固定 4～6 个 Issue 阶段分列（`规划中[可选] / 待办 / 进行中 / 待验收 / 已完成 / 已取消[可选]`），拖拽触发人工阶段流转或进入/恢复 `running`；「进行中」卡片内嵌当前工作流节点进度（如 `Code Review · 4/6`） |
-| 徽标 | 远端生命周期（open/closed 等）、**工作流当前节点**（如 `需求澄清 / Code Review`）、**需介入**、关联数（已关联 GH + Multica） |
-| 附加 | **人类负责人（Assignee）**、本地执行方式（小队/单 Agent）、标签、Run 进度、PR 链接 |
+| 标题行 | 来源前缀键（`#12` / `GH #128` / `GL #7` / `MUL-12`）+ 标题 +（`All` 态项目圆点）+ 更新时间 |
+| 泳道 | **单项目与 `All` 视图统一**：按全局启用的固定 4～7 个 Issue 阶段分列（`待规划[可选] / 待办 / 进行中 / 待验收 / 已阻塞[可选] / 已完成 / 已取消[可选]`），支持**看板 / 列表**双模式；列头仅展示阶段点、阶段名与计数（不显示`人工`/`AI Agent`）；「进行中」卡片内嵌当前执行方式与进度（如 `Code Review · 4/6`） |
+| 顶栏与入口 | 顶部移除独立 `Pull Requests` Tab 与来源筛选条，仅保留**同步状态 + 刷新按钮**、搜索框、**看板/列表切换**、**`+ 新建 Issue`** 以及最右侧 **PR 图标按钮**（点击进入 PR 视图）；Issue 卡片不再渲染「需介入」角标或入口 |
+| 附加 | 标题下展示正文首行摘要、标签（带工作流联动）、关联 PR 徽标、`backlog` 状态提供直接启动按钮 |
 
-- **来源筛选**：全部 / 本地 / GitHub / GitLab / Multica（可多选），只在项目启用 ≥2 个来源或存在关联时显示。
+- **按项目聚焦**：看板不再额外渲染「全部/仅本地/GitHub/GitLab/Multica」过滤芯片条，直接复用顶栏项目选择器做作用域切换。
 - **跨项目 `All` 视图**沿用现有跨项目看板，Issue 仍属于它所在的项目；Multica 的工作区项目通过「项目映射」落到某个 RedWhisk 项目。
-- **在看板里「接单」**：对远程 Issue 直接「启动会话」或「运行流程」，进展默认回写到它的 `origin` 链接，不需要先转成本地 Issue。
-- **只读/失联/待发送**三类提示统一：失联横幅沿用；`read_only` 提示「当前账号无写权限，进展仅保存在本地」；Outbox 积压显示「N 条未同步」。
+- **在看板里「接单」**：对远程 Issue 直接「启动小队工作流」或「启动单 Agent」，进展默认回写到它的 `origin` 链接，不需要先转成本地 Issue。
+- **详情与执行解耦**：Issue 详情页不嵌入 Team 聊天室，仅保留标题、标签、正文 Markdown、追加在正文下方的评论与进展流，以及跳转到「执行」页对应条目的入口（无论是小队任务还是单 Agent 任务，均在「执行」页统一交互与审批）。
 
 ### 7.3 编号与身份
 
@@ -390,7 +390,7 @@ sequenceDiagram
 ## 十、与工作流、会话的接缝
 
 1. **工作流引擎只发 ProgressEvent**，不知道任何 Tracker；Issue 层订阅并渲染、入队。直接模式的会话同理（订阅 `TurnCompleted`）。
-2. **人工关口** 同时出现在三个地方：本地「待我确认」收件箱、本地进展卡、远端新追加的「需要你确认」评论（可选 @）。在远端用评论回复来批准**不在 MVP**，避免双入口一致性问题；未来如需，按 LoopForge 的 IM 回答思路做「引用回复 → 补充信息」。
+2. **待确认入口与「执行」工作区**：原「会话」页更名为「执行」（或「任务」，待最终拍板），顶栏右上角常驻 `待确认` 按钮，点击直跳「执行」页并切换到「待确认」Tab。左侧采用 T3 Code 风格上下双折叠面板：上半展示活跃任务（`全部` / `待确认` / `运行中`），并以不同图标区分**小队任务 / 单 Agent 任务 / 自由对话**；下半停靠 `已完成` 折叠面板。详情页仅提供跳转该条目的入口，审批与插话统一留在「执行」页与本地进展卡。
 3. **完成写回**：现有 `WritebackBook`（关闭、交付摘要）先保持不动；工作流的最终结论作为 `run_finished` 里程碑评论投递。待 Outbox 稳定后，再把 `close`/`comment_summary` 迁成 Outbox 操作，统一重试与记账。
 4. **子 Issue**：本地创建 → 若父 Issue 有链接且能力允许，则在同一 Tracker 上建子 Issue 并关联（`role=published`）；不支持父子的 Tracker 用描述链接表达。
 5. **Skill / 平台工具**：Agent 需要读写 Issue 时，经平台工具通道（薄 CLI / hook socket）走**同一套 IssueService**，由 Rust 后端执行 Link 与 Outbox 逻辑，凭据不出后端；这也修复「历史评论管道停用后写回空转」的问题。
@@ -422,8 +422,8 @@ sequenceDiagram
 | `issue_sync_outbox`（新） | 待发送队列 |
 | `issue_comments`（扩展） | `kind` 增加 `progress`；`run_id` 可空 |
 | `issue_comment_remote_posts`（新） | 本地评论 ↔ 各 Link 远端评论映射 |
-| `issues.source` | 保持 `local / remote`，语义为**来源**；关联信息在 `issue_links`；`status` 固定为 `planning / backlog / running / review / completed / cancelled`（由全局看板设置裁剪展示列），工作流当前节点由活跃 `workflow_runs` 派生；补充 `assignee_member`（人类负责人）与 `team_id` |
-| `app_preferences`（扩展） | 全局看板阶段裁剪开关（`enable_planning_stage`、`enable_cancelled_stage`） |
+| `issues.source` | 保持 `local / remote`，语义为**来源**；关联信息在 `issue_links`；`status` 固定为 `planning / backlog / running / review / blocked / completed / cancelled`（由全局看板设置裁剪展示列），工作流当前节点由活跃 `workflow_runs` 派生；补充 `assignee_member`（人类负责人）与 `team_id` |
+| `app_preferences`（扩展） | 全局看板阶段裁剪开关（`enable_planning_stage`、`enable_blocked_stage`、`enable_cancelled_stage`） |
 | `agent_teams` / `workflow_definitions`（新） | **纯全局**小队与仅编排「进行中」的流水线定义（含节点类型 `interactive / agent / script / approval`、小队成员绑定、`rejectTo` 与 `max_reworks`） |
 | 不改 | `issue_remote_comments` / `issue_remote_events`（继续用于展示远端评论与事件）、完成写回表 |
 
@@ -471,3 +471,4 @@ sequenceDiagram
 - GitHub sub-issues 与 GitLab Epic 的 API 可用性随版本变化，需能力探测。
 - Multica 的变更游标接口细节取自既有调研，未重新实测；Multica 评论上限、`Idempotency-Key` 保留期沿用 2026-12-10 调研结论。
 - `issue_links` 双写期间的并发与一致性策略需要在拆票时单独设计与测试。
+- **待排查实测缺陷（生产代码 Bug，非原型问题）**：用户实测在 RedWhisk 内创建 GitHub Issue 且同步提示完成后，切换至全局 `All` 项目看板仍看不到该非本地 Issue（单项目视角外合并展示丢失）。后续立项需优先联调 [SingleWindowGlobalIssuesBoard](../../../src/app/single-window/single-window-global-issues-board.tsx) 与 [cross_project_board.rs](../../../src-tauri/src/features/issue/cross_project_board.rs)，排查 `hidden_in_all`、跨项目合并分页截断与同步刷新事件触发链路。
