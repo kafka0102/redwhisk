@@ -236,4 +236,139 @@ if output="$(bash "${runner}" --lib foo bar 2>&1)"; then
   fail "--lib 含多余裸位置参数时应失败：${output}"
 fi
 
+echo "==> --changed 按 src-tauri/ 改动自动串联受影响模块与集成测试"
+changed_repo="${tmp_dir}/changed-repo"
+changed_calls="${tmp_dir}/changed-calls.txt"
+mkdir -p \
+  "${changed_repo}/src-tauri/src/features/agent_session" \
+  "${changed_repo}/src-tauri/src/features/issue" \
+  "${changed_repo}/src-tauri/migrations" \
+  "${changed_repo}/src-tauri/tests" \
+  "${changed_repo}/src-tauri/icons"
+git -C "${changed_repo}" init -q
+git -C "${changed_repo}" config user.email "redwhisk@example.test"
+git -C "${changed_repo}" config user.name "RedWhisk Test"
+printf 'pub fn a() {}\n' >"${changed_repo}/src-tauri/src/features/agent_session/a.rs"
+printf 'pub fn b() {}\n' >"${changed_repo}/src-tauri/src/features/issue/b.rs"
+printf 'pub fn root() {}\n' >"${changed_repo}/src-tauri/src/lib.rs"
+printf -- '-- sql\n' >"${changed_repo}/src-tauri/migrations/001.sql"
+printf '#[test] fn t() {}\n' >"${changed_repo}/src-tauri/tests/issue.rs"
+printf 'png\n' >"${changed_repo}/src-tauri/icons/demo.png"
+git -C "${changed_repo}" add .
+git -C "${changed_repo}" -c commit.gpgsign=false commit -q -m "init"
+
+: >"${changed_calls}"
+printf 'png2\n' >"${changed_repo}/src-tauri/icons/demo.png"
+out_no_rust="$(
+  CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+    CARGO_ROOT="${changed_repo}/src-tauri" \
+    CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${changed_calls}" \
+    CARGO_RESULT=one \
+    bash "${runner}" --changed 2>&1
+)" || fail "仅改非 Rust 资产时 --changed 应跳过并退出 0：${out_no_rust}"
+[[ ! -s "${changed_calls}" ]] || fail "仅改非 Rust 资产不应调用 cargo：$(cat "${changed_calls}")"
+git -C "${changed_repo}" checkout -q -- src-tauri/icons/demo.png
+
+: >"${changed_calls}"
+printf 'pub fn a() { /* 1 */ }\n' >"${changed_repo}/src-tauri/src/features/agent_session/a.rs"
+printf 'pub fn b() { /* 1 */ }\n' >"${changed_repo}/src-tauri/src/features/issue/b.rs"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed >/dev/null ||
+  fail "--changed 多模块未通过"
+grep -Fq -- 'test --lib features::agent_session::' "${changed_calls}" ||
+  fail "--changed 未运行 features::agent_session::：$(cat "${changed_calls}")"
+grep -Fq -- 'test --lib features::issue::' "${changed_calls}" ||
+  fail "--changed 未运行 features::issue::：$(cat "${changed_calls}")"
+
+: >"${changed_calls}"
+printf 'pub fn root() { /* 1 */ }\n' >"${changed_repo}/src-tauri/src/lib.rs"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed >/dev/null ||
+  fail "--changed 改 lib.rs 应通过"
+[[ "$(wc -l <"${changed_calls}" | tr -d '[:space:]')" == "1" ]] ||
+  fail "改 lib.rs 应合并为单次 --lib-all：$(cat "${changed_calls}")"
+grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+  fail "改 lib.rs 未执行 --lib-all：$(cat "${changed_calls}")"
+git -C "${changed_repo}" checkout -q -- src-tauri/src/
+
+: >"${changed_calls}"
+printf -- '-- sql 2\n' >"${changed_repo}/src-tauri/migrations/001.sql"
+printf '#[test] fn t2() {}\n' >"${changed_repo}/src-tauri/tests/issue.rs"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed --offline -- --test-threads=4 >/dev/null ||
+  fail "--changed 改 migration + integration test 应通过"
+grep -Fq -- 'test --lib --offline -- --test-threads=4' "${changed_calls}" ||
+  fail "改 migration 未升级为 --lib-all：$(cat "${changed_calls}")"
+grep -Fq -- 'test --test issue --offline -- --test-threads=4' "${changed_calls}" ||
+  fail "改 tests/issue.rs 未执行 --test issue：$(cat "${changed_calls}")"
+
+git -C "${changed_repo}" add -A
+git -C "${changed_repo}" -c commit.gpgsign=false commit -q -m "migration and test"
+: >"${changed_calls}"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed --from HEAD~1 >/dev/null ||
+  fail "--changed --from HEAD~1 应通过"
+grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+  fail "--changed --from HEAD~1 未触发 --lib-all"
+grep -Fq -- 'test --test issue' "${changed_calls}" ||
+  fail "--changed --from HEAD~1 未触发 --test issue"
+
+if out_bad_from="$(bash "${runner}" --changed --from 2>&1)"; then
+  fail "--changed 缺少 --from 值应失败：${out_bad_from}"
+fi
+
+echo "==> 遗留 .redwhisk 或 src-tauri/.redwhisk 时拦截失败"
+dirty_cargo="${tmp_dir}/dirty-cargo"
+cat >"${dirty_cargo}" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == *"--list"* ]]; then
+  printf 'module::target: test\n'
+  exit 0
+fi
+mkdir -p "${LEAK_DIR}"
+SH
+chmod +x "${dirty_cargo}"
+
+if out_leak_sub="$(
+  CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+    CARGO_ROOT="${changed_repo}/src-tauri" \
+    CARGO_BIN="${dirty_cargo}" \
+    LEAK_DIR="${changed_repo}/src-tauri/.redwhisk" \
+    bash "${runner}" --lib module::target 2>&1
+)"; then
+  fail "遗留 src-tauri/.redwhisk 时 --lib 应失败：${out_leak_sub}"
+fi
+[[ "${out_leak_sub}" == *".redwhisk"* ]] || fail "缺少 .redwhisk 残留报错：${out_leak_sub}"
+rm -rf "${changed_repo}/src-tauri/.redwhisk"
+
+if out_leak_root="$(
+  CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+    CARGO_ROOT="${changed_repo}/src-tauri" \
+    CARGO_BIN="${dirty_cargo}" \
+    LEAK_DIR="${changed_repo}/.redwhisk" \
+    bash "${runner}" --lib-all 2>&1
+)"; then
+  fail "遗留根目录 .redwhisk 时 --lib-all 应失败：${out_leak_root}"
+fi
+[[ "${out_leak_root}" == *".redwhisk"* ]] || fail "缺少 .redwhisk 残留报错：${out_leak_root}"
+rm -rf "${changed_repo}/.redwhisk"
+
 echo "PASS: Rust 测试包装器（聚焦与全量）全部通过"

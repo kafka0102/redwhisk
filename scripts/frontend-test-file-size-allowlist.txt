@@ -1,0 +1,26 @@
+# 前端测试文件大小白名单（存量 >1500 行待拆分 backlog）
+# 格式: <相对仓库根路径> # <行数> lines, registered 2026-12-11
+# 仅登记"本次门禁上线前已超 1500 行"的存量 *.test.ts(x) / *.spec.ts(x)；新建测试文件禁止加入。
+# 阈值: 1500（新特性或独立场景测试应新建同目录聚焦 *.test.ts(x)，禁止继续膨胀既有大测试文件）。
+# 棘轮: 登记行数是上限，文件只能缩小；涨过登记值即违规（须改用新聚焦测试文件或先拆分原文件）。
+# 文件回到 1500 行以内时必须删除条目（脚本同样报违规）。
+src/app/single-window/single-window-issues-view.test.tsx # 1627 lines, registered 2026-12-11
+src/app/single-window/single-window-layout.browser.test.tsx # 1923 lines, registered 2026-12-11
+src/app/single-window/single-window-terminals-host.test.tsx # 1579 lines, registered 2026-12-11
+src/app/single-window/single-window-workbench-app.test.tsx # 2757 lines, registered 2026-12-11
+src/features/agents/composer/agent-composer.test.tsx # 1583 lines, registered 2026-12-11
+src/features/agents/message-stream/agent-message-stream.test.tsx # 2925 lines, registered 2026-12-11
+src/features/agents/message-stream/message-stream-reducer.test.ts # 2428 lines, registered 2026-12-11
+src/features/agents/message-stream/use-agent-message-stream.test.tsx # 1619 lines, registered 2026-12-11
+src/features/agents/session-pane/agent-session-view.test.tsx # 3686 lines, registered 2026-12-11
+src/features/agents/session-workspace/session-workspace-tabs.test.tsx # 1943 lines, registered 2026-12-11
+src/features/agents/session-workspace/use-session-workspace-cache.test.tsx # 4011 lines, registered 2026-12-11
+src/features/agents/single-window/single-window-draft-view.test.tsx # 2744 lines, registered 2026-12-11
+src/features/agents/single-window/single-window-sessions-pane.test.tsx # 1892 lines, registered 2026-12-11
+src/features/code/code-activity.test.tsx # 3355 lines, registered 2026-12-11
+src/features/issues/change-request-detail.test.tsx # 2090 lines, registered 2026-12-11
+src/features/issues/issue-detail/issue-detail-by-status-source.test.tsx # 2125 lines, registered 2026-12-11
+src/features/issues/issue-mirror-board.test.tsx # 3075 lines, registered 2026-12-11
+src/features/issues/issues-activity.test.tsx # 7575 lines, registered 2026-12-11
+src/features/settings/unified-settings-panels-regression.test.tsx # 1654 lines, registered 2026-12-11
+src/shared/workspace/file-tree-panel.test.tsx # 1951 lines, registered 2026-12-11

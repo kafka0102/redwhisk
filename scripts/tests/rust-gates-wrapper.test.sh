@@ -26,6 +26,7 @@ expected=(
   check-migration-schema.sh
   check-rust-dto-parity.sh
   check-doc-links.mjs
+  "工作区 .redwhisk 残留检查"
 )
 
 cursor=0
@@ -134,4 +135,18 @@ RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" --
 grep -Fxq -- 'check-doc-links.mjs --from HEAD~1' "${calls_file}" ||
   fail "--from HEAD~1 删除 Rust 文件时应透传 --from HEAD~1 给 check-doc-links.mjs：$(cat "${calls_file}")"
 
-echo "PASS: Rust 门禁入口覆盖 13 项且 PR 工作流调用它"
+mkdir -p "${sample}/src-tauri/.redwhisk"
+if out_leak="$(RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" 2>&1)"; then
+  fail "遗留 src-tauri/.redwhisk 时 check-rust-gates.sh 应失败：${out_leak}"
+fi
+[[ "${out_leak}" == *".redwhisk"* ]] || fail "缺少 .redwhisk 残留提示：${out_leak}"
+rm -rf "${sample}/src-tauri/.redwhisk"
+
+mkdir -p "${sample}/.redwhisk"
+if out_leak_root="$(RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" 2>&1)"; then
+  fail "遗留根目录 .redwhisk 时 check-rust-gates.sh 应失败：${out_leak_root}"
+fi
+[[ "${out_leak_root}" == *".redwhisk"* ]] || fail "缺少 .redwhisk 残留提示：${out_leak_root}"
+rm -rf "${sample}/.redwhisk"
+
+echo "PASS: Rust 门禁入口覆盖 14 项且 PR 工作流调用它"

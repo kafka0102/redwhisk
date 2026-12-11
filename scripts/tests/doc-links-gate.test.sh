@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 契约测试：check-doc-links.mjs 拦截失效 Markdown 相对链接、现行文档反引号代码路径与新增行裸源码文件名，豁免历史归档中的源码链接，支持 --cached 与 --from。
+# 契约测试：check-doc-links.mjs 拦截失效 Markdown 相对链接、现行文档反引号代码路径、新增行裸源码文件名、显式路径+符号缺失与新增未导出符号，豁免历史归档中的源码链接，支持 --cached 与 --from。
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -171,5 +171,57 @@ if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
   fail "包含不存在目录的花括号路径缩写应失败"
 fi
 rm -f "${sample}/docs/architecture-design/brace-sample.md"
+
+echo "==> 现行文档显式路径+符号存在性与新增行未导出符号棘轮"
+cat >"${sample}/src/app/demo.tsx" <<'TSX'
+export const demo = 1;
+const internalHelper = () => 2;
+TSX
+cat >"${sample}/src-tauri/src/features/project/commands.rs" <<'RS'
+pub fn ok() {}
+fn private_helper() {}
+RS
+git -C "${sample}" add src/app/demo.tsx src-tauri/src/features/project/commands.rs
+
+cat >"${sample}/docs/architecture-design/symbol-ok.md" <<'MD'
+合法导出：`demo`（`src/app/demo.tsx`）与 `src-tauri/src/features/project/commands.rs::ok`。
+存量私有反例：`src/app/demo.tsx`（`internalHelper`）与 `private_helper`（`src-tauri/src/features/project/commands.rs`）。
+MD
+git -C "${sample}" add docs/architecture-design/symbol-ok.md
+git -C "${sample}" commit -q -m "base with valid exported and legacy private symbols"
+
+DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "合法导出符号与基线存量私有符号不应失败"
+DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD >/dev/null ||
+  fail "--from HEAD 无新增改动时不应被存量私有符号误拦"
+
+cat >"${sample}/docs/architecture-design/symbol-missing.md" <<'MD'
+缺失符号：`src/app/demo.tsx` 的 `doesNotExist`。
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "现行文档引用不存在符号应失败"
+fi
+rm -f "${sample}/docs/architecture-design/symbol-missing.md"
+
+cat >"${sample}/docs/architecture-design/symbol-private-new.md" <<'MD'
+新增直接引用：`src/app/demo.tsx` 的 `internalHelper`。
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "默认模式新增引用未导出符号（无内部定语）应失败"
+fi
+git -C "${sample}" add docs/architecture-design/symbol-private-new.md
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --cached >/dev/null 2>&1; then
+  fail "--cached 模式新增引用未导出符号（无内部定语）应失败"
+fi
+git -C "${sample}" commit -q -m "add unexported symbol without qualifier"
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~1 >/dev/null 2>&1; then
+  fail "--from HEAD~1 应拦截新增引用未导出符号"
+fi
+
+cat >"${sample}/docs/architecture-design/symbol-private-qualified.md" <<'MD'
+带定语说明：`src/app/demo.tsx` 的 `internalHelper`（内部实现）与 `src-tauri/src/features/project/commands.rs::private_helper`（未导出辅助）。
+MD
+DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "带内部/未导出定语引用私有符号应通过"
 
 echo "PASS: doc links gate"

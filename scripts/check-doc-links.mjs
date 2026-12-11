@@ -19,11 +19,62 @@ const ALLOWED_BARE_SOURCE_FILENAMES = new Set([
   "build.rs",
 ]);
 
+const IGNORED_DOC_SYMBOL_TOKENS = new Set([
+  "true",
+  "false",
+  "null",
+  "undefined",
+  "none",
+  "some",
+  "async",
+  "await",
+  "const",
+  "let",
+  "fn",
+  "pub",
+  "export",
+  "default",
+  "return",
+  "import",
+  "from",
+  "type",
+  "interface",
+  "struct",
+  "enum",
+  "mod",
+  "use",
+  "impl",
+  "memo",
+  "ref",
+  "props",
+  "state",
+  "error",
+  "json",
+  "tui",
+  "log",
+  "jsonl",
+  "ok",
+  "err",
+  "id",
+  "path",
+  "url",
+  "key",
+  "value",
+  "name",
+  "text",
+  "data",
+  "file",
+  "dir",
+]);
+
+const PRIVATE_SYMBOL_CONTEXT_RE =
+  /(内部|未导出|私有|非导出|\binternal\b|\bprivate\b|\bunexported\b|反例)/i;
+
 function printUsage() {
   console.log(`用法:
-  check-doc-links.mjs              扫描 AGENTS.md、CONTEXT.md 与 docs/**/*.md 的相对链接、现行文档代码路径与未提交新增裸文件名
+  check-doc-links.mjs              扫描 AGENTS.md、CONTEXT.md 与 docs/**/*.md 的相对链接、现行文档代码路径、显式路径+符号归属及未提交新增裸文件名/未导出符号
   check-doc-links.mjs --cached     仅检查 git 暂存区中的 *.md（跳过 .scratch/）
-  check-doc-links.mjs --from <ref> 扫描全量文档并按 <ref>..HEAD 校验现行文档新增裸文件名
+  check-doc-links.mjs --from <ref> 扫描全量文档并按 <ref>..HEAD 校验现行文档新增裸文件名与未导出符号
   check-doc-links.mjs --files ...  仅检查指定相对/绝对路径（测试用）`);
 }
 
@@ -407,12 +458,115 @@ function isDisallowedBareFilename(rawToken) {
   return !ALLOWED_BARE_SOURCE_FILENAMES.has(token);
 }
 
-function checkFile(relInput, addedLines) {
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function extractExplicitPathSymbolRefs(relPath, line) {
+  const refs = [];
+  const seen = new Set();
+
+  const tryAdd = (rawFileToken, symbol) => {
+    if (!rawFileToken || !symbol) {
+      return;
+    }
+    if (IGNORED_DOC_SYMBOL_TOKENS.has(symbol.toLowerCase())) {
+      return;
+    }
+    const candidate = resolveSingleBacktickFilePath(
+      relPath,
+      rawFileToken.trim(),
+    );
+    if (!candidate || !/\.(?:ts|tsx|rs)$/.test(candidate)) {
+      return;
+    }
+    const dedupeKey = `${candidate}::${symbol}`;
+    if (seen.has(dedupeKey)) {
+      return;
+    }
+    seen.add(dedupeKey);
+    refs.push({ filePath: candidate, symbol });
+  };
+
+  for (const match of line.matchAll(
+    /`([^`\s:;{}()[\]<>]+?\.(?:ts|tsx|rs))::([A-Za-z_][A-Za-z0-9_]*)`/g,
+  )) {
+    tryAdd(match[1], match[2]);
+  }
+
+  for (const match of line.matchAll(
+    /`([A-Za-z_][A-Za-z0-9_]*)`\s*[（(]\s*`([^`\s]+)`\s*[）)]/g,
+  )) {
+    tryAdd(match[2], match[1]);
+  }
+
+  for (const match of line.matchAll(
+    /`([^`\s]+)`\s*[（(]\s*`([A-Za-z_][A-Za-z0-9_]*)`\s*[）)]/g,
+  )) {
+    tryAdd(match[1], match[2]);
+  }
+
+  for (const match of line.matchAll(
+    /`([^`\s]+)`\s*(?:的|中的|内|里)\s*`([A-Za-z_][A-Za-z0-9_]*)`/g,
+  )) {
+    tryAdd(match[1], match[2]);
+  }
+
+  return refs;
+}
+
+function getCachedSourceText(repoRelativePath, sourceCache) {
+  if (sourceCache.has(repoRelativePath)) {
+    return sourceCache.get(repoRelativePath);
+  }
+  const absPath = path.join(repoRoot, repoRelativePath);
+  if (!existsSync(absPath) || !statSync(absPath).isFile()) {
+    sourceCache.set(repoRelativePath, null);
+    return null;
+  }
+  const content = readFileSync(absPath, "utf8");
+  sourceCache.set(repoRelativePath, content);
+  return content;
+}
+
+function isSymbolExportedInSource(filePath, sourceText, symbol) {
+  const escaped = escapeRegExp(symbol);
+  if (filePath.endsWith(".rs")) {
+    const pubDeclRe = new RegExp(
+      `\\bpub(?:\\s*\\([^)]*\\))?\\s+(?:async\\s+)?(?:unsafe\\s+)?(?:const\\s+)?(?:fn|struct|enum|trait|type|const|static|mod)\\s+${escaped}\\b`,
+    );
+    const pubUseRe = new RegExp(
+      `\\bpub(?:\\s*\\([^)]*\\))?\\s+use\\s+[^;]*\\b${escaped}\\b`,
+    );
+    return pubDeclRe.test(sourceText) || pubUseRe.test(sourceText);
+  }
+
+  const tsDeclRe = new RegExp(
+    `\\bexport\\s+(?:default\\s+)?(?:declare\\s+)?(?:async\\s+)?(?:function|const|let|var|class|interface|type|enum)\\s+${escaped}\\b`,
+  );
+  const tsListRe = new RegExp(
+    `\\bexport\\s+(?:type\\s+)?\\{[^}]*\\b${escaped}\\b`,
+  );
+  const tsDefaultRe = new RegExp(`\\bexport\\s+default\\s+${escaped}\\b`);
+  return (
+    tsDeclRe.test(sourceText) ||
+    tsListRe.test(sourceText) ||
+    tsDefaultRe.test(sourceText)
+  );
+}
+
+function checkFile(relInput, addedLines, sourceCache) {
   const absPath = path.isAbsolute(relInput)
     ? relInput
     : path.join(repoRoot, relInput);
   if (!existsSync(absPath) || !statSync(absPath).isFile()) {
-    return { brokenLinks: [], missingCodePaths: [], bareFilenames: [] };
+    return {
+      brokenLinks: [],
+      missingCodePaths: [],
+      bareFilenames: [],
+      missingSymbols: [],
+      unexportedSymbols: [],
+    };
   }
 
   const relPath = toRepoRelative(absPath);
@@ -423,6 +577,8 @@ function checkFile(relInput, addedLines) {
   const brokenLinks = [];
   const missingCodePaths = [];
   const bareFilenames = [];
+  const missingSymbols = [];
+  const unexportedSymbols = [];
   let activeFence = null;
 
   for (let index = 0; index < lines.length; index += 1) {
@@ -496,9 +652,39 @@ function checkFile(relInput, addedLines) {
         }
       }
     }
+
+    for (const ref of extractExplicitPathSymbolRefs(relPath, line)) {
+      const sourceText = getCachedSourceText(ref.filePath, sourceCache);
+      if (sourceText === null) {
+        continue;
+      }
+      const symRe = new RegExp(`\\b${escapeRegExp(ref.symbol)}\\b`);
+      if (!symRe.test(sourceText)) {
+        missingSymbols.push(
+          `${relPath}:${lineNo} -> ${ref.filePath} 中未找到符号 \`${ref.symbol}\``,
+        );
+        continue;
+      }
+      const lineProse = line.replace(/`[^`]*`/g, "");
+      if (
+        addedLines?.has(lineNo) &&
+        !PRIVATE_SYMBOL_CONTEXT_RE.test(lineProse) &&
+        !isSymbolExportedInSource(ref.filePath, sourceText, ref.symbol)
+      ) {
+        unexportedSymbols.push(
+          `${relPath}:${lineNo} -> \`${ref.symbol}\` 在 ${ref.filePath} 中未导出（若确指内部实现请加注「内部」/「未导出」等定语）`,
+        );
+      }
+    }
   }
 
-  return { brokenLinks, missingCodePaths, bareFilenames };
+  return {
+    brokenLinks,
+    missingCodePaths,
+    bareFilenames,
+    missingSymbols,
+    unexportedSymbols,
+  };
 }
 
 const { mode, fromRef, files } = parseArgs(process.argv.slice(2));
@@ -515,25 +701,35 @@ if (targetFiles.length === 0) {
 }
 
 const addedLinesByFile = collectAddedLiveDocLines(mode, fromRef);
+const sourceCache = new Map();
 const allBrokenLinks = [];
 const allMissingCodePaths = [];
 const allBareFilenames = [];
+const allMissingSymbols = [];
+const allUnexportedSymbols = [];
 
 for (const file of targetFiles) {
   const rel = toRepoRelative(file);
-  const { brokenLinks, missingCodePaths, bareFilenames } = checkFile(
-    file,
-    addedLinesByFile.get(rel),
-  );
+  const {
+    brokenLinks,
+    missingCodePaths,
+    bareFilenames,
+    missingSymbols,
+    unexportedSymbols,
+  } = checkFile(file, addedLinesByFile.get(rel), sourceCache);
   allBrokenLinks.push(...brokenLinks);
   allMissingCodePaths.push(...missingCodePaths);
   allBareFilenames.push(...bareFilenames);
+  allMissingSymbols.push(...missingSymbols);
+  allUnexportedSymbols.push(...unexportedSymbols);
 }
 
 if (
   allBrokenLinks.length > 0 ||
   allMissingCodePaths.length > 0 ||
-  allBareFilenames.length > 0
+  allBareFilenames.length > 0 ||
+  allMissingSymbols.length > 0 ||
+  allUnexportedSymbols.length > 0
 ) {
   if (allBrokenLinks.length > 0) {
     console.error("发现失效 Markdown 相对链接:");
@@ -553,9 +749,21 @@ if (
       console.error(`  ${item}`);
     }
   }
+  if (allMissingSymbols.length > 0) {
+    console.error("发现现行文档中缺失的显式路径+符号定义:");
+    for (const item of allMissingSymbols) {
+      console.error(`  ${item}`);
+    }
+  }
+  if (allUnexportedSymbols.length > 0) {
+    console.error("发现现行文档新增/改动行中引用了未导出符号（缺少内部/未导出定语）:");
+    for (const item of allUnexportedSymbols) {
+      console.error(`  ${item}`);
+    }
+  }
   process.exit(1);
 }
 
 console.log(
-  `文档相对链接检查通过（${targetFiles.length} 个文件，0 断链，现行文档代码路径与新增裸文件名 0 违规）`,
+  `文档相对链接检查通过（${targetFiles.length} 个文件，0 断链，现行文档代码路径、显式符号归属与新增裸文件名/未导出符号 0 违规）`,
 );

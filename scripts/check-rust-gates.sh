@@ -29,6 +29,7 @@ usage() {
   11. check-migration-schema.sh
   12. check-rust-dto-parity.sh
   13. check-doc-links.mjs（仅当 src-tauri/ 存在删除或重命名文件时触发）
+  14. 工作区 .redwhisk 残留检查
 
 check-rust-compile.sh 不看 diff，也不接受 --from。其余 cargo test（--lib / 其他集成测试）不在此入口里。
 USAGE
@@ -112,6 +113,20 @@ if [[ -n "${deleted_or_renamed_rust}" ]]; then
   fi
 else
   printf '\n==> %s\n' "check-doc-links.mjs（src-tauri/ 无删除或重命名文件，跳过）"
+fi
+
+printf '\n==> %s\n' "工作区 .redwhisk 残留检查"
+redwhisk_residue=0
+if [[ -e "${REPO_ROOT}/.redwhisk" ]]; then
+  printf '错误：Rust 门禁检测到工作区遗留 %s\n' "${REPO_ROOT}/.redwhisk" >&2
+  redwhisk_residue=1
+fi
+if [[ -e "${REPO_ROOT}/src-tauri/.redwhisk" ]]; then
+  printf '错误：Rust 门禁检测到工作区遗留 %s\n' "${REPO_ROOT}/src-tauri/.redwhisk" >&2
+  redwhisk_residue=1
+fi
+if (( redwhisk_residue )); then
+  exit 1
 fi
 
 printf '\nRust 门禁通过\n'
