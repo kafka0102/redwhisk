@@ -15,15 +15,21 @@ vi.mock("./agent-session-view", () => ({
     isActive,
     projectId,
     sessionId,
+    readOnly,
+    isCompletedSession,
   }: {
     isActive?: boolean;
     projectId?: number;
     sessionId: number;
+    readOnly?: boolean;
+    isCompletedSession?: boolean;
   }) =>
     createElement("div", {
       "data-testid": `agent-session-view:${sessionId}`,
       "data-active": String(isActive),
       "data-project-id": String(projectId),
+      "data-read-only": String(readOnly ?? false),
+      "data-completed-session": String(isCompletedSession ?? false),
       "aria-label": "structured",
     }),
 }));
@@ -404,20 +410,20 @@ describe("AgentsSessionPane display mode switch in topbar menu", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("completed json issue renders the archive view directly without display-mode switch controls", async () => {
+  it("completed json issue renders the readonly session view directly without display-mode switch controls", async () => {
     const { switchAgentSessionDisplayMode, resumeAgentSession } =
       await import("../agent-session-commands");
     renderSwitch({ agentType: "codex", issueStatus: "completed" });
 
+    const view = screen.getByTestId("agent-session-view:31");
+    expect(view).toHaveAttribute("data-active", "true");
+    expect(view).toHaveAttribute("data-read-only", "true");
+    expect(view).toHaveAttribute("data-completed-session", "true");
     expect(
-      screen.getByLabelText("Completed issue archive"),
-    ).not.toHaveAttribute("hidden");
-    expect(screen.getByTestId("agent-archive-view:31")).toHaveAttribute(
-      "data-active",
-      "true",
-    );
+      screen.queryByTestId("agent-archive-view:31"),
+    ).not.toBeInTheDocument();
     expect(
-      screen.queryByTestId("agent-session-view:31"),
+      screen.queryByLabelText("Completed issue archive"),
     ).not.toBeInTheDocument();
     fireEvent.click(
       screen.getByRole("button", { name: "More session actions" }),
@@ -748,6 +754,7 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     });
     const completedWorkspace = buildWorkspace({
       sessionId: 61,
+      displayMode: "tui",
       issueStatus: "completed",
       sessionStatus: "closed",
       toolTabs: [
@@ -879,6 +886,13 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     });
     const archiveWorkspaceWithoutProjectId = buildWorkspace({
       sessionId: 73,
+      displayMode: "tui",
+      issueStatus: "completed",
+      sessionStatus: "closed",
+    });
+    const jsonCompletedWorkspaceWithoutProjectId = buildWorkspace({
+      sessionId: 74,
+      displayMode: "json",
       issueStatus: "completed",
       sessionStatus: "closed",
     });
@@ -906,11 +920,12 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
       onTransitionMainAction: vi.fn(),
       projectId: 15,
       selectedSession,
-      cachedSessionIds: [71, 72, 73],
+      cachedSessionIds: [71, 72, 73, 74],
       sessionWorkspaces: [
         workspaceWithoutProjectId,
         workspaceWithOverrideProjectId,
         archiveWorkspaceWithoutProjectId,
+        jsonCompletedWorkspaceWithoutProjectId,
       ],
       transitionButtonLabel: null,
       transitionMenuOptions: [],
@@ -928,6 +943,14 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
       "data-project-id",
       "15",
     );
+    expect(screen.getByTestId("agent-session-view:74")).toHaveAttribute(
+      "data-project-id",
+      "15",
+    );
+    expect(screen.getByTestId("agent-session-view:74")).toHaveAttribute(
+      "data-read-only",
+      "true",
+    );
     // workspace.projectId=88 覆盖顶层 projectId=15
     expect(screen.getByTestId("agent-tui-session-view:72")).toHaveAttribute(
       "data-project-id",
@@ -941,12 +964,17 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
           workspaceWithoutProjectId,
           workspaceWithOverrideProjectId,
           { ...archiveWorkspaceWithoutProjectId, projectId: 99 },
+          { ...jsonCompletedWorkspaceWithoutProjectId, projectId: 100 },
         ]}
       />,
     );
     expect(screen.getByTestId("agent-archive-view:73")).toHaveAttribute(
       "data-project-id",
       "99",
+    );
+    expect(screen.getByTestId("agent-session-view:74")).toHaveAttribute(
+      "data-project-id",
+      "100",
     );
   });
 

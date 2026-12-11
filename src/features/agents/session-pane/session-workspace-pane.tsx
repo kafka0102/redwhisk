@@ -82,7 +82,8 @@ interface SessionWorkspacePaneProps {
 }
 
 /**
- * 单个 session 的 workspace 面板。Issue 完成后主区直接渲染归档视图。
+ * 单个 session 的 workspace 面板。TUI 完成态渲染归档 Markdown 视图，
+ * JSON 会话（含运行中与完成态）均复用 `JsonSessionWorkspaceHost`。
  */
 export const SessionWorkspacePane = memo(function SessionWorkspacePane({
   isCurrent,
@@ -107,17 +108,18 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
       status: workspace.sessionStatus,
       logPath: workspace.logPath,
     });
-  const isJsonActiveSession = !completed && workspace.displayMode !== "tui";
+  const isTuiSession = workspace.displayMode === "tui";
 
   useEffect(() => {
-    if (!isJsonActiveSession) {
+    if (isTuiSession) {
       onSessionSubagentsChange?.(workspace.sessionId, []);
     }
-  }, [isJsonActiveSession, onSessionSubagentsChange, workspace.sessionId]);
+  }, [isTuiSession, onSessionSubagentsChange, workspace.sessionId]);
 
-  if (isJsonActiveSession) {
+  if (!isTuiSession) {
     return (
       <JsonSessionWorkspaceHost
+        completed={completed}
         isCurrent={isCurrent}
         singleRowTopbar={singleRowTopbar}
         topbarRightActions={topbarRightActions}
@@ -187,7 +189,12 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
   );
 });
 
+interface JsonSessionWorkspaceHostProps extends SessionWorkspacePaneProps {
+  completed: boolean;
+}
+
 function JsonSessionWorkspaceHost({
+  completed,
   isCurrent,
   singleRowTopbar = false,
   topbarRightActions,
@@ -201,12 +208,13 @@ function JsonSessionWorkspaceHost({
   onSessionSubagentsChange,
   projectId,
   workspace,
-}: SessionWorkspacePaneProps) {
+}: JsonSessionWorkspaceHostProps) {
   const { t } = useI18n();
   const homePath = useHomePath();
   const stream = useAgentMessageStream({
     projectId,
     sessionId: workspace.sessionId,
+    readOnly: completed,
   });
   const onEntryExpandedChange = useExpandTimelineEntry(
     projectId,
@@ -214,8 +222,8 @@ function JsonSessionWorkspaceHost({
     stream.state,
     stream.dispatch,
   );
-  // 仅在 !completed 时挂载 JsonSessionWorkspaceHost。
-  const canUseExternalTurnRunning = workspace.sessionStatus === "running";
+  const canUseExternalTurnRunning =
+    !completed && workspace.sessionStatus === "running";
   const effectiveTurnStatus = useMemo(
     () =>
       computeEffectiveTurnStatus(
@@ -334,13 +342,13 @@ function JsonSessionWorkspaceHost({
       agentProfileName={workspace.agentProfileName}
       agentType={workspace.agentType}
       isActive={isCurrent}
-      isCompletedSession={false}
+      isCompletedSession={completed}
       issueStatus={workspace.issueStatus}
       isTurnRunning={workspace.isTurnRunning}
       onOpenFilePath={onOpenFilePath}
       onOpenSubagentTab={handleOpenSubagentTab}
       projectId={projectId}
-      readOnly={false}
+      readOnly={completed}
       sessionId={workspace.sessionId}
       sessionStatus={workspace.sessionStatus}
       stream={stream}

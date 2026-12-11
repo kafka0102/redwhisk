@@ -899,7 +899,6 @@
     "tuiArchiveLoading": "正在加载归档…",
     "tuiArchiveEmpty": "归档内容为空。",
     "tuiArchiveLoadFailed": "加载归档失败。",
-    "readOnlyCompletedIssue": "已完成的 Issues 不能继续运行。",
     "permissionCard": "智能体权限审批卡片",
     "sessionListControls": "会话列表控制区",
     "sessionListView": "会话列表视图",

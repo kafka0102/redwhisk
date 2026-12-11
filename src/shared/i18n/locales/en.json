@@ -899,7 +899,6 @@
     "tuiArchiveLoading": "Loading archive…",
     "tuiArchiveEmpty": "Archive is empty.",
     "tuiArchiveLoadFailed": "Failed to load archive.",
-    "readOnlyCompletedIssue": "Completed Issues cannot be run again.",
     "permissionCard": "Agent permission approval card",
     "sessionListControls": "Session list controls",
     "sessionListView": "Session list view",

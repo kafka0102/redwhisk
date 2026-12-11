@@ -71,6 +71,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 
 vi.mock("../agent-session-commands", () => ({
   readAgentTimeline: vi.fn(),
+  readTimelineItemAtOffset: vi.fn(),
   resumeAgentSession: vi.fn(),
   sendAgentMessage: vi.fn(),
   steerAgentTurn: vi.fn(),
@@ -134,6 +135,7 @@ vi.mock("../../../shared/workspace/workspace-commands", () => ({
 
 const {
   readAgentTimeline,
+  readTimelineItemAtOffset,
   resumeAgentSession,
   sendAgentMessage,
   steerAgentTurn,
@@ -143,6 +145,7 @@ const {
   listAgentProfileModels,
 } = await import("../agent-session-commands");
 const readAgentTimelineMock = vi.mocked(readAgentTimeline);
+const readTimelineItemAtOffsetMock = vi.mocked(readTimelineItemAtOffset);
 const resumeAgentSessionMock = vi.mocked(resumeAgentSession);
 const sendAgentMessageMock = vi.mocked(sendAgentMessage);
 const steerAgentTurnMock = vi.mocked(steerAgentTurn);
@@ -159,6 +162,7 @@ function setupTimeline(items: AgentStreamEventEnvelope["event"][]) {
     effort: null,
     model: null,
   });
+  readTimelineItemAtOffsetMock.mockReset();
   resumeAgentSessionMock.mockReset();
   resumeAgentSessionMock.mockResolvedValue({
     sessionId: 10,
@@ -3231,5 +3235,312 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("AgentSessionView 只读门控隔离、审批卡隐藏与历史 3 类 JSON 归档回放", () => {
+  function setupPendingPermissionSnapshot() {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "等待审批中的消息",
+        messageId: "perm-msg-1",
+      } as never,
+    ]);
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          type: "assistant_message",
+          text: "等待审批中的消息",
+          messageId: "perm-msg-1",
+        } as never,
+      ],
+      effort: null,
+      model: null,
+      pendingPermissions: [
+        {
+          id: "perm-stale-1",
+          kind: "tool",
+          title: "Run command: git status",
+          actions: [{ id: "accept", label: "允许", behavior: "allow" }],
+        },
+      ],
+    });
+  }
+
+  it.each([
+    { label: "省略 readOnly / isCompletedSession / issueStatus", props: {} },
+    {
+      label: "显式 issueStatus='open' 且省略 readOnly / isCompletedSession",
+      props: { issueStatus: "open" as const },
+    },
+  ])("默认非完成态（$label）显示输入框、审批卡且订阅流", async ({ props }) => {
+    setupPendingPermissionSnapshot();
+
+    const { container } = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="running"
+        {...props}
+      />,
+    );
+
+    expect(
+      await screen.findByLabelText("Agent permission approval card"),
+    ).toBeInTheDocument();
+    expect(
+      container.querySelector(".agents-session-view__permissions"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Message input" }),
+    ).toBeInTheDocument();
+    expect(mocks.listeners.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    {
+      label: "仅传 readOnly={true}",
+      props: { readOnly: true, issueStatus: null },
+    },
+    {
+      label: "仅传 isCompletedSession={true}",
+      props: { isCompletedSession: true, issueStatus: null },
+    },
+    {
+      label: "仅传 issueStatus='completed'",
+      props: { issueStatus: "completed" as const },
+    },
+  ])(
+    "只读单条件隔离（$label）：隐藏审批卡与输入框、不订阅流、压制思考指示且零只读横幅",
+    async ({ props }) => {
+      setupPendingPermissionSnapshot();
+
+      const { container } = render(
+        <AgentSessionView
+          projectId={1}
+          sessionId={10}
+          agentType="codex"
+          sessionStatus="running"
+          isTurnRunning
+          {...props}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText("等待审批中的消息")).toBeInTheDocument();
+      });
+      expect(
+        screen.queryByLabelText("Agent permission approval card"),
+      ).not.toBeInTheDocument();
+      expect(
+        container.querySelector(".agents-session-view__permissions"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("textbox", { name: "Message input" }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText("Thinking...")).not.toBeInTheDocument();
+      expect(screen.queryByText(/只读|read[- ]?only/i)).not.toBeInTheDocument();
+      expect(mocks.listeners).toHaveLength(0);
+    },
+  );
+
+  it("兼容历史 3 类旧版 JSON 归档（user_message / assistant_message / error）并保留用户气泡复制", async () => {
+    setupTimeline([
+      {
+        type: "user_message",
+        text: "历史用户问题",
+        messageId: "legacy-u1",
+      } as never,
+      {
+        type: "assistant_message",
+        text: "历史助手结论",
+        messageId: "legacy-a1",
+      } as never,
+      {
+        type: "error",
+        message: "历史归档错误记录",
+      } as never,
+    ]);
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus="completed"
+        readOnly
+        isCompletedSession
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("历史用户问题")).toBeInTheDocument();
+    });
+    expect(screen.getByText("历史助手结论")).toBeInTheDocument();
+    expect(screen.getByText("历史归档错误记录")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy user message" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Message input" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Agent permission approval card"),
+    ).not.toBeInTheDocument();
+    expect(mocks.listeners).toHaveLength(0);
+  });
+
+  it("只读完成态遇到空归档条目时渲染空态且不显示输入框", async () => {
+    setupTimeline([]);
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus="completed"
+        readOnly
+        isCompletedSession
+      />,
+    );
+
+    expect(
+      await screen.findByText("Send a message to start the conversation."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Message input" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("只读完成态读取归档拒绝时展示明确错误态", async () => {
+    setupTimeline([]);
+    readAgentTimelineMock.mockRejectedValueOnce(
+      new Error("archive read rejected"),
+    );
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus="completed"
+        readOnly
+        isCompletedSession
+      />,
+    );
+
+    expect(
+      await screen.findByText("archive read rejected"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Message input" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("只读完成态保留 WorkLog 折叠与按 logOffset 懒展开详情、思考块展开及 Subagent 点击跳转", async () => {
+    const user = userEvent.setup();
+    const onOpenSubagentTab = vi.fn();
+    setupTimeline([]);
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          item: {
+            type: "reasoning",
+            text: "详细归档推理步骤",
+            durationMs: 2000,
+          },
+          logOffset: 10,
+        },
+        {
+          item: {
+            type: "tool_call",
+            callId: "arch-w1",
+            name: "read",
+            status: "completed",
+            detail: { type: "read", path: "src/arch-a.ts" },
+          },
+          logOffset: 25,
+        },
+        {
+          item: {
+            type: "tool_call",
+            callId: "arch-w2",
+            name: "shell",
+            status: "completed",
+            detail: { type: "shell", command: "pnpm lint", output: "ok" },
+          },
+          logOffset: 40,
+        },
+        {
+          item: {
+            type: "tool_call",
+            callId: "arch-sub-call",
+            name: "spawn_agent",
+            status: "completed",
+            detail: {
+              type: "collab_agent",
+              prompt: "Archived Sub",
+              receiverThreadIds: ["sub-arch-1"],
+            },
+          },
+          logOffset: 60,
+        },
+      ],
+      effort: null,
+      model: null,
+    });
+    readTimelineItemAtOffsetMock.mockResolvedValueOnce({
+      type: "tool_call",
+      callId: "arch-w1",
+      name: "read",
+      status: "completed",
+      detail: {
+        type: "read",
+        path: "src/arch-a.ts",
+        content: "archive tool content",
+      },
+    });
+
+    const { container } = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="closed"
+        issueStatus="completed"
+        readOnly
+        isCompletedSession
+        onOpenSubagentTab={onOpenSubagentTab}
+      />,
+    );
+
+    const worklogToggle = await screen.findByRole("button", {
+      name: /2 tool calls/,
+    });
+    expect(worklogToggle).toHaveAttribute("aria-expanded", "false");
+
+    const reasoningSummary = container.querySelector(
+      ".agents-message__reasoning-summary",
+    ) as HTMLElement;
+    await user.click(reasoningSummary);
+    expect(screen.getByText("详细归档推理步骤")).toBeInTheDocument();
+
+    await user.click(worklogToggle);
+    expect(worklogToggle).toHaveAttribute("aria-expanded", "true");
+    await user.click(screen.getByText("src/arch-a.ts"));
+    expect(await screen.findByText("archive tool content")).toBeInTheDocument();
+    expect(readTimelineItemAtOffsetMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 10,
+      logOffset: 25,
+    });
+
+    await user.click(screen.getByRole("button", { name: /Archived Sub/ }));
+    expect(onOpenSubagentTab).toHaveBeenCalledWith("sub-arch-1");
   });
 });
