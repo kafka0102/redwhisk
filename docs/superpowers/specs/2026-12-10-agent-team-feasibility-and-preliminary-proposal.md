@@ -5,7 +5,7 @@
 > 配套调研：[Agent Team 调研](../../survey/2026-12-10-agent-team-skill-workflow-space-and-mira-research.md)；前置基线：[Multica/Orca 多 Agent 调研](../../survey/2026-12-08-multica-orca-agent-team-and-handoff-research.md)、[Multica 流程集成与调度调研](../../survey/2026-12-10-multica-workflow-integration-dispatch-and-multi-agent-research.md)。
 > 工作量估算均为**粗估**，仅用于排序与拍板，不作承诺。
 >
-> **2026-12-11 修订（已合并三份后续调研的已确认结论）**：[LoopForge 深度调研](../../survey/2026-12-11-loopforge-deep-dive-research.md)、[Multica × LoopForge 对比与融合设计](../../survey/2026-12-11-multica-vs-loopforge-comparison-and-hybrid-design.md)、[统一 Issue 来源与进度同步设计](./2026-12-11-unified-issue-source-and-progress-sync-design.md)；交互原型归档：[Agent Team 工作台交互原型](./2026-12-11-agent-team-workbench.prototype.html)。**冲突时以修订后的正文为准**；原稿中被取代的设计在对应小节以「修订」标出。要点见下节 §0（含二轮与三轮原型评审确认的 Issue 固定 6 阶段、工作流仅编排「进行中」及「工作室」一级入口架构）。
+> **2026-12-11 修订（已合并三份后续调研的已确认结论）**：[LoopForge 深度调研](../../survey/2026-12-11-loopforge-deep-dive-research.md)、[Multica × LoopForge 对比与融合设计](../../survey/2026-12-11-multica-vs-loopforge-comparison-and-hybrid-design.md)、[统一 Issue 来源与进度同步设计](./2026-12-11-unified-issue-source-and-progress-sync-design.md)；交互原型归档：[Agent Team 工作台交互原型](./agent-team-workbench-prototype/index.html)。**冲突时以修订后的正文为准**；原稿中被取代的设计在对应小节以「修订」标出。要点见下节 §0（含二轮与三轮原型评审确认的 Issue 固定 6 阶段、工作流仅编排「进行中」及「工作室」一级入口架构）。
 
 ---
 
@@ -339,7 +339,7 @@ flowchart LR
 
 ### 6.1 二轮原型评审决策与下阶段交接（2026-12-11）
 
-- **交互原型归档**：[Agent Team 工作台交互原型](./2026-12-11-agent-team-workbench.prototype.html)（同步保留本机 `.scratch/agent-team-workbench/prototype.html` 副本），下个 session 可直接基于该原型与本文件继续评审收口。
+- **交互原型归档**：[Agent Team 工作台交互原型](./agent-team-workbench-prototype/index.html)（同步保留本机 `.scratch/agent-team-workbench/index.html` 多文件目录副本），下个 session 可直接基于该原型与本文件继续评审收口。
 - **已确认设计决策**：
   1. **智能体不指定模型 & 按 Provider 能力切换**：智能体（`agent_profiles`）仅配置类型、名称、命令、展示形式与作用域，不绑定模型；模型列表与是否支持切换由运行时按 Provider 能力探测决定（`isReadOnly` 控制只读），在小队成员或单次执行时选择/切换。
   2. **三层解耦（取消独立角色库与全局状态库）**：收敛为 `智能体 ← 小队成员（在小队内定义各成员：智能体 + 默认模型 + 技能 + 职责 + 权限） ← 工作流（先列表后详情、按模板创建、绑定所属小队、步骤直选小队成员或人工）`；支持在启动或执行时切换小队或临时覆盖单步智能体与模型。

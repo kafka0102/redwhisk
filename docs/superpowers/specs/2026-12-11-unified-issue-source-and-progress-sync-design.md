@@ -1,7 +1,7 @@
 # 统一 Issue 来源、进展回写与本地/远程互推：抽象与逻辑设计
 
 > 日期：2026-12-11（三轮修订：固定 6 阶段 Issue 生命周期与全局裁剪、工作流仅编排「进行中」、工作室与设置分离）
-> 状态：初步设计，待你确认后进入原型与 Issue 拆解；交互原型归档见 [Agent Team 工作台交互原型](./2026-12-11-agent-team-workbench.prototype.html)。
+> 状态：初步设计，待你确认后进入原型与 Issue 拆解；交互原型归档见 [Agent Team 工作台交互原型](./agent-team-workbench-prototype/index.html)。
 > 背景：总架构已确认为「Session 原子 + Issue 锚点 + 可选 Run」（见 [Multica 与 LoopForge 对比](../../survey/2026-12-11-multica-vs-loopforge-comparison-and-hybrid-design.md)）。本文细化其中「Issue」这一层：GitHub / GitLab 的 Issue、Multica 的任务都统一成我们的 Issue，只是来源不同；工作流每一步能以评论回写进展；看板能处理远程 Issue；本地 Issue 能推到远程并关联。
 > 本文**建立在现有实现之上**，不推翻它：
 > - 设计与现状基线：[远程 Issue 与 PR/MR 工作台设计](./2026-10-31-remote-issue-and-pr-workbench-design.md)（两条状态轴、来源模式、编号与身份、写回、冲突与删除）

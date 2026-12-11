@@ -1,0 +1,157 @@
+"use strict";
+
+/* ==================== 设置页（沉底齿轮进入：纯系统/看板阶段/项目配置） ==================== */
+function renderSettingsView() {
+  var h = '<div class="two-col-shell"><aside class="side-nav">';
+  h += '<div class="side-nav__group-title">全局</div>';
+  [["general", "sliders", "通用设置"], ["profile", "user", "个人资料"], ["board", "kanban", "Issue 看板"], ["projects", "folder", "项目管理"]].forEach(function (it) {
+    h += '<button type="button" class="side-nav__item" data-action="set-settings-sec" data-sec="' + it[0] + '" aria-pressed="' + (state.settingsSection === it[0] ? "true" : "false") + '">' + icon(it[1]) + "<span>" + it[2] + "</span></button>";
+  });
+  h += '<div class="side-nav__group-title">项目</div>';
+  var selProj = getProject(state.settingsProjectId);
+  h += '<div class="side-nav__picker">' + renderDropdown("settings-proj", selProj.id, state.data.projects.map(function (p) { return { value: p.id, label: p.name }; }), "dd-wrap--full") + "</div>";
+  [["proj-general", "info", "项目常规"], ["proj-issues", "kanban", "Issue 与完成"]].forEach(function (it) {
+    h += '<button type="button" class="side-nav__item" data-action="set-settings-sec" data-sec="' + it[0] + '" aria-pressed="' + (state.settingsSection === it[0] ? "true" : "false") + '">' + icon(it[1]) + "<span>" + it[2] + "</span></button>";
+  });
+  h += '<div class="side-nav__group-title">其他</div>';
+  h += '<button type="button" class="side-nav__item" data-action="set-settings-sec" data-sec="about" aria-pressed="' + (state.settingsSection === "about" ? "true" : "false") + '">' + icon("info") + "<span>关于</span></button>";
+  h += '</aside><div class="content-pane"><div class="content-inner">';
+
+  if (state.settingsSection === "board") {
+    var planningCount = state.data.issues.filter(function (i) { return i.status === "planning"; }).length;
+    var cancelledCount = state.data.issues.filter(function (i) { return i.status === "cancelled"; }).length;
+    h += '<div class="section-header"><h3>Issue 看板</h3></div>';
+    h += '<div class="card"><div class="card__head"><span>固定阶段与全局裁剪</span><span class="badge">' + getEnabledStages().length + " 列启用</span></div><div class='card__body stack-md'>";
+    h += '<div class="row-gap">' + getEnabledStages().map(function (s, i) { return (i > 0 ? '<span class="step-arrow">→</span>' : "") + '<span class="badge"><span class="lane-dot lane-dot--' + s.key + '"></span>' + esc(s.title) + " (" + esc(s.owner) + ")</span>"; }).join("") + "</div>";
+    h += '<div class="divider"></div>';
+    h += '<div class="row-between"><div><strong>启用「规划中」阶段</strong><div class="subtle">置于「待办」之前，用于需求初筛；当前存在 ' + planningCount + ' 条「规划中」Issue</div></div><button type="button" role="switch" class="switch" aria-checked="' + (state.data.boardStages.planning ? "true" : "false") + '" data-action="toggle-board-stage" data-stage="planning"></button></div>';
+    h += '<div class="row-between"><div><strong>启用「已取消」阶段</strong><div class="subtle">位于末端，用于终止废弃任务；关闭仅隐藏看板列，历史记录（' + cancelledCount + ' 条）保留</div></div><button type="button" role="switch" class="switch" aria-checked="' + (state.data.boardStages.cancelled ? "true" : "false") + '" data-action="toggle-board-stage" data-stage="cancelled"></button></div>';
+    h += "</div></div>";
+  } else if (state.settingsSection === "profile") {
+    h += '<div class="section-header"><h3>个人资料</h3></div><div class="card"><div class="card__body stack-sm">';
+    h += '<div><div class="subtle" style="margin-bottom:3px">本地显示名称</div><input class="input" data-action="edit-profile-name" value="' + esc(state.data.profile.name) + '" /></div>';
+    h += '<div><div class="subtle" style="margin-bottom:3px">远端 Tracker 账号（推送/同步时指派用）</div><input class="input" data-action="edit-profile-handle" value="' + esc(state.data.profile.remoteHandle) + '" /></div>';
+    h += "</div></div>";
+  } else if (state.settingsSection === "proj-general") {
+    h += '<div class="section-header"><h3>项目常规 · ' + esc(selProj.name) + '</h3></div><div class="card"><div class="card__body stack-sm">';
+    h += '<div class="row-between"><span class="muted">仓库路径</span><span class="mono">' + esc(selProj.path) + "</span></div>";
+    h += '<div class="row-between"><span class="muted">Worktree 目录</span><span class="mono">' + esc(selProj.worktreeLocation) + "</span></div>";
+    h += '<div class="row-between"><span class="muted">初始化命令</span><span class="mono">' + esc(selProj.setupCmd || "-") + "</span></div>";
+    h += "</div></div>";
+  } else if (state.settingsSection === "proj-issues") {
+    h += '<div class="section-header"><h3>Issue 与完成 · ' + esc(selProj.name) + "</h3></div>";
+    h += '<div class="card"><div class="card__body stack-md"><div><div class="subtle" style="margin-bottom:4px">默认「进行中」工作流</div>';
+    h += renderDropdown("proj-bind-wf", selProj.workflowId, [{ value: "", label: "不绑定（默认单会话 direct）" }].concat(state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; })), "dd-wrap--full") + "</div>";
+    h += '<div><div class="subtle" style="margin-bottom:4px">远端来源</div>';
+    h += selProj.sources.length ? ('<div class="stack-sm">' + selProj.sources.map(function (s) { return '<div class="row-between" style="border:1px solid var(--color-border);border-radius:3px;padding:8px 10px"><span><strong>' + esc(s.kind.toUpperCase()) + "</strong> · " + esc(s.scope) + '</span><span class="badge badge--review">已启用</span></div>'; }).join("") + "</div>") : '<div class="muted">仅本地 Issue</div>';
+    h += "</div></div></div>";
+  } else {
+    var titleMap = { general: "通用设置", projects: "项目管理", about: "关于 RedWhisk" };
+    h += '<div class="section-header"><h3>' + esc(titleMap[state.settingsSection] || state.settingsSection) + '</h3></div><div class="card"><div class="card__body muted">个人本地全局工作台配置项保持现有结构。</div></div>';
+  }
+  return h + "</div></div></div>";
+}
+
+/* 弹窗与抽屉 */
+function renderModalsAndDrawers() {
+  var h = "";
+  if (state.inboxVariant === "B" && state.inboxDrawerOpen) {
+    h += '<div class="drawer-backdrop" data-action="close-inbox-drawer"><div class="drawer-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>待我确认</span><button type="button" class="btn btn-xs" data-action="close-inbox-drawer">' + icon("x", "ico-sm") + '</button></div><div style="flex:1;min-height:0;display:flex">' + renderInboxBody() + "</div></div></div>";
+  }
+
+  if (state.memberDrawer) {
+    var md = state.memberDrawer, selAg = getAgent(md.agentId);
+    h += '<div class="drawer-backdrop" data-action="close-modals"><div class="sheet-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>' + (md.memberId ? "编辑小队成员" : "添加小队成员") + '</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
+    h += '<div class="modal-panel__body">';
+    h += '<div style="display:grid;grid-template-columns:180px 1fr;gap:10px"><div><div class="subtle" style="margin-bottom:3px">成员名称</div><input class="input" data-action="edit-md-name" value="' + esc(md.name) + '" placeholder="如：开发实现" /></div><div><div class="subtle" style="margin-bottom:3px">一句话摘要（花名册/卡片）</div><input class="input" data-action="edit-md-summary" value="' + esc(md.summary) + '" placeholder="用一句话说明该角色分工" /></div></div>';
+    h += '<div style="display:grid;grid-template-columns:1fr 1fr 110px;gap:10px">';
+    h += '<div><div class="subtle" style="margin-bottom:3px">智能体</div>' + renderDropdown("md-agent", md.agentId, state.data.agents.map(function (a) { return { value: a.id, label: a.name }; }), "dd-wrap--full") + "</div>";
+    h += '<div><div class="subtle" style="margin-bottom:3px">默认模型</div>' + (selAg.modelSwitchable ? renderDropdown("md-model", md.model, selAg.models.map(function (m) { return { value: m, label: m }; }), "dd-wrap--full") : '<input class="input" value="' + esc(selAg.models[0]) + '" disabled />') + "</div>";
+    h += '<div><div class="subtle" style="margin-bottom:3px">权限</div>' + renderDropdown("md-perm", md.permission, [{ value: "只读", label: "只读" }, { value: "读写", label: "读写" }], "dd-wrap--full") + "</div></div>";
+    h += '<div><div class="subtle" style="margin-bottom:4px">挂载技能（点击切换：未选 → 必选 → 可用）</div><div class="row-gap">';
+    state.data.skills.forEach(function (sk) {
+      var req = md.requiredSkillIds.indexOf(sk.id) >= 0, avail = md.availableSkillIds.indexOf(sk.id) >= 0;
+      var cls = req ? "chip" : (avail ? "chip" : "chip");
+      var lbl = req ? ("✓ 必选: " + sk.name) : (avail ? ("○ 可用: " + sk.name) : ("+ " + sk.name));
+      h += '<button type="button" class="' + cls + '" data-action="cycle-md-skill" data-skill-id="' + esc(sk.id) + '" aria-pressed="' + ((req || avail) ? "true" : "false") + '">' + esc(lbl) + "</button>";
+    });
+    h += '</div></div><div><div class="subtle" style="margin-bottom:4px">角色常驻指令（Markdown）</div>';
+    h += renderMdEditor("member-inst", md.instructions, "edit-md-instructions", 8, "", "作为常驻系统前缀注入到该成员的每次会话…") + "</div>";
+    h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-member-drawer">保存</button></div></div></div>';
+  }
+
+  if (state.planningDisableModal) {
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>关闭「规划中」阶段</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
+    h += '<div class="modal-panel__body"><div>当前有 <strong>' + state.planningDisableModal.count + '</strong> 条处于「规划中」的 Issue。关闭该阶段后，这些 Issue 将批量移入「待办」。</div></div>';
+    h += '<div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="confirm-disable-planning">迁移至待办并关闭</button></div></div></div>';
+  }
+
+  if (state.agentModal) {
+    var am = state.agentModal;
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>新建智能体</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
+    h += '<div class="modal-panel__body">';
+    h += '<div><div class="subtle" style="margin-bottom:3px">类型</div>' + renderDropdown("am-type", am.type, [{ value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex" }, { value: "opencode", label: "OpenCode" }, { value: "grok", label: "Grok CLI" }], "dd-wrap--full") + "</div>";
+    h += '<div><div class="subtle" style="margin-bottom:3px">名称</div><input class="input" data-action="edit-am-name" value="' + esc(am.name) + '" placeholder="例如：Claude Architect" /></div>';
+    h += '<div><div class="subtle" style="margin-bottom:3px">命令</div><input class="input mono" data-action="edit-am-cmd" value="' + esc(am.command) + '" /></div>';
+    h += '<div><div class="subtle" style="margin-bottom:3px">展示形式</div>' + renderDropdown("am-display", am.displayMode, [{ value: "json", label: "结构化" }, { value: "tui", label: "TUI 终端" }], "dd-wrap--full") + "</div>";
+    h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-agent-modal">创建</button></div></div></div>';
+  }
+
+  if (state.newTeamModal) {
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>新建小队</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body"><div><div class="subtle" style="margin-bottom:3px">小队名称</div><input class="input" data-action="edit-nt-name" value="' + esc(state.newTeamModal.name) + '" /></div><div><div class="subtle" style="margin-bottom:3px">简介（Markdown）</div><textarea class="textarea" data-action="edit-nt-desc">' + esc(state.newTeamModal.description) + '</textarea></div></div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-new-team-modal">创建</button></div></div></div>';
+  }
+
+  if (state.newWorkflowModal) {
+    var nwm = state.newWorkflowModal;
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>新建工作流</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
+    h += '<div class="modal-panel__body"><div><div class="subtle" style="margin-bottom:3px">选择「进行中」模板</div>' + renderDropdown("nwm-tpl", nwm.templateId, state.data.workflowTemplates.map(function (t) { return { value: t.id, label: t.name }; }), "dd-wrap--full") + "</div>";
+    h += '<div><div class="subtle" style="margin-bottom:3px">工作流名称</div><input class="input" data-action="edit-nwm-name" value="' + esc(nwm.name) + '" /></div>';
+    h += '<div><div class="subtle" style="margin-bottom:3px">默认小队</div>' + renderDropdown("nwm-team", nwm.teamId, state.data.teams.map(function (t) { return { value: t.id, label: t.name }; }), "dd-wrap--full") + "</div>";
+    h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-new-workflow-modal">创建并编排</button></div></div></div>';
+  }
+
+  if (state.newLabelModal) {
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>新建标签</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body"><input class="input" data-action="edit-nlm-name" value="' + esc(state.newLabelModal.name) + '" placeholder="标签名称" />' + renderDropdown("nlm-wf", state.newLabelModal.workflowId, [{ value: "", label: "不关联工作流" }].concat(state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; })), "dd-wrap--full") + '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-label-modal">创建</button></div></div></div>';
+  }
+
+  if (state.newSkillModal) {
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>添加技能</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body"><input class="input" data-action="edit-nsm-name" value="' + esc(state.newSkillModal.name) + '" placeholder="技能名称或 GitHub URL" /></div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-skill-modal">添加</button></div></div></div>';
+  }
+
+  if (state.launchModal) {
+    var lm = state.launchModal, iss = getIssue(lm.issueId), wf = getWorkflow(lm.workflowId), team = getTeam(lm.teamId);
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>启动 ' + esc(iss.displayKey) + '</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div><div class='modal-panel__body'>";
+    h += '<div class="row-gap"><button type="button" class="chip" data-action="set-launch-mode" data-mode="direct" aria-pressed="' + (lm.mode === "direct" ? "true" : "false") + '">单会话</button><button type="button" class="chip" data-action="set-launch-mode" data-mode="workflow" aria-pressed="' + (lm.mode === "workflow" ? "true" : "false") + '">工作流</button></div>';
+    if (lm.mode === "workflow") {
+      h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><div class="subtle" style="margin-bottom:3px">工作流</div>' + renderDropdown("launch-wf", lm.workflowId, state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; }), "dd-wrap--full") + '</div><div><div class="subtle" style="margin-bottom:3px">小队</div>' + renderDropdown("launch-team", lm.teamId, state.data.teams.map(function (t) { return { value: t.id, label: t.name }; }), "dd-wrap--full") + "</div></div>";
+      h += '<div class="stack-sm">';
+      wf.steps.filter(function (s) { return s.enabled && (s.nodeType === "interactive" || s.nodeType === "agent"); }).forEach(function (stStep) {
+        var mem = getTeamMember(team, stStep.teamMemberId), ov = lm.overrides[stStep.id] || {};
+        var agId = ov.agentId || (mem ? mem.agentId : "ag-claude"), ag = getAgent(agId), md = ov.model || stStep.modelOverride || (mem ? mem.model : ag.models[0]);
+        h += '<div class="row-between" style="border:1px solid var(--color-border);border-radius:3px;padding:6px 8px;gap:6px"><strong>' + esc(stStep.name) + '</strong><div class="row-gap">';
+        h += renderDropdown("lov-ag-" + stStep.id, agId, state.data.agents.map(function (a) { return { value: a.id, label: a.name }; }), "", true);
+        if (ag.modelSwitchable) h += renderDropdown("lov-md-" + stStep.id, md, ag.models.map(function (m) { return { value: m, label: m }; }), "", true);
+        h += "</div></div>";
+      });
+      h += "</div>";
+    }
+    h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="confirm-launch-modal">启动并进入「进行中」</button></div></div></div>';
+  }
+
+  if (state.promoteModal) {
+    var prm = state.promoteModal;
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>转为工作流</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body"><input class="input" data-action="edit-promote-title" value="' + esc(prm.title) + '" />' + renderDropdown("promote-wf", prm.workflowId, state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; }), "dd-wrap--full") + renderDropdown("promote-team", prm.teamId, state.data.teams.map(function (t) { return { value: t.id, label: t.name }; }), "dd-wrap--full") + '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="confirm-promote-modal">确认</button></div></div></div>';
+  }
+
+  if (state.publishModal) {
+    var pm = state.publishModal, pi = getIssue(pm.issueId);
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>推送 / 关联 · ' + esc(pi.displayKey) + '</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body">' + renderDropdown("pub-tracker", pm.trackerKind, [{ value: "github", label: "GitHub" }, { value: "gitlab", label: "GitLab" }, { value: "multica", label: "Multica" }], "dd-wrap--full") + '<div class="muted">远端 Assignee：' + esc(state.data.profile.remoteHandle) + '（取自个人资料）</div></div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="confirm-publish-modal">确认</button></div></div></div>';
+  }
+
+  if (state.rerunModal) {
+    var rm = state.rerunModal, rrun = getActiveRun(getIssue(rm.issueId));
+    var fi = rrun.nodes.findIndex(function (n) { return n.id === rm.nodeId; });
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>退回上游</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body">' + renderDropdown("rerun-target", rm.targetNodeId, rrun.nodes.slice(0, Math.max(1, fi)).map(function (a) { return { value: a.id, label: a.name }; }), "dd-wrap--full") + '<textarea id="rerunContextInput" class="textarea" placeholder="退回原因…"></textarea></div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="confirm-rerun-modal">确认退回</button></div></div></div>';
+  }
+  return h;
+}
