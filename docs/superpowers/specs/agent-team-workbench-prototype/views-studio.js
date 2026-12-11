@@ -43,22 +43,30 @@ function renderStudioView() {
     h += "</div>";
 
     // 右侧智能体详情
+    var hasArgs = !!(curAg.launchArgs && curAg.launchArgs.length);
+    var argsPopOpen = state.agentArgsPopoverId === curAg.id;
     h += '<div class="stack-md">';
     h += '<div class="card"><div class="card__head"><div class="row-gap"><div class="agent-avatar">' + esc(curAg.abbr) + '</div><span>' + esc(curAg.name) + '</span><span class="badge">' + esc(curAg.type) + '</span><span class="badge ' + (curAg.status === "ready" ? "badge--review" : "badge--danger") + '">' + (curAg.status === "ready" ? ("已就绪 · v" + esc(curAg.version)) : "未就绪") + '</span></div>';
-    h += '<div class="row-gap"><button type="button" class="btn btn-sm" data-action="test-agent-cmd" data-agent-id="' + esc(curAg.id) + '">测试命令</button><button type="button" class="btn btn-xs btn-ghost" data-action="delete-agent" data-agent-id="' + esc(curAg.id) + '">删除</button></div></div>';
+    h += '<div class="row-gap"><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-agent-modal" data-agent-id="' + esc(curAg.id) + '">删除</button></div></div>';
     h += '<div class="card__body stack-md">';
-    h += '<div style="display:grid;grid-template-columns:1fr 180px;gap:10px">';
-    h += '<div><div class="subtle" style="margin-bottom:3px">名称</div><input class="input" data-action="edit-agent-name" data-agent-id="' + esc(curAg.id) + '" value="' + esc(curAg.name) + '" /></div>';
-    h += '<div><div class="subtle" style="margin-bottom:3px">类型</div>' + renderDropdown("ag-type-" + curAg.id, curAg.type, [{ value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex" }, { value: "opencode", label: "OpenCode" }, { value: "grok", label: "Grok CLI" }, { value: "antigravity", label: "Antigravity CLI" }, { value: "deepseek", label: "DeepSeek Harness" }], "dd-wrap--full") + "</div></div>";
-    h += '<div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end">';
-    h += '<div><div class="subtle" style="margin-bottom:3px">命令</div><input class="input mono" data-action="edit-agent-cmd" data-agent-id="' + esc(curAg.id) + '" value="' + esc(curAg.command) + '" /></div>';
-    h += '<div><div class="subtle" style="margin-bottom:3px">展示形式</div><div class="seg-ctrl"><button type="button" class="seg-ctrl__btn" data-action="set-agent-display" data-agent-id="' + esc(curAg.id) + '" data-mode="json" aria-pressed="' + (curAg.displayMode === "json" ? "true" : "false") + '">结构化</button><button type="button" class="seg-ctrl__btn" data-action="set-agent-display" data-agent-id="' + esc(curAg.id) + '" data-mode="tui" aria-pressed="' + (curAg.displayMode === "tui" ? "true" : "false") + '">TUI 终端</button></div></div></div>';
-    h += '<div class="row-between" style="border:1px solid var(--color-border);border-radius:3px;padding:7px 10px;background:var(--color-surface-subtle)"><span class="mono subtle">路径：' + esc(curAg.binaryPath) + '</span><span class="subtle">' + esc(curAg.lastTestMsg) + "</span></div>";
-    if (curAg.launchArgs && curAg.launchArgs.length) {
-      h += '<div><button type="button" class="btn btn-xs btn-ghost" data-action="toggle-agent-args">' + (state.agentArgsExpanded ? "▾ 隐藏有效启动参数" : "▸ 查看有效启动参数 (" + curAg.launchArgs.length + ")") + "</button>";
-      if (state.agentArgsExpanded) h += '<div class="mono subtle" style="margin-top:4px;padding:8px 10px;border:1px solid var(--color-border);border-radius:3px;background:var(--color-surface-subtle)">' + esc(curAg.command + " " + curAg.launchArgs.join(" ")) + "</div>";
+    h += '<div style="display:grid;grid-template-columns:180px 1fr;gap:10px">';
+    h += '<div><div class="subtle" style="margin-bottom:3px">类型</div>' + renderDropdown("ag-type-" + curAg.id, curAg.type, [{ value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex" }, { value: "opencode", label: "OpenCode" }, { value: "grok", label: "Grok CLI" }, { value: "antigravity", label: "Antigravity CLI" }, { value: "deepseek", label: "DeepSeek Harness" }], "dd-wrap--full") + '</div>';
+    h += '<div><div class="subtle" style="margin-bottom:3px">名称</div><input class="input" data-action="edit-agent-name" data-agent-id="' + esc(curAg.id) + '" value="' + esc(curAg.name) + '" /></div></div>';
+    h += '<div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:start">';
+    h += '<div><div class="row-gap" style="margin-bottom:3px"><span class="subtle">命令</span>';
+    if (hasArgs) {
+      h += '<div class="info-pop-wrap" data-dd-root="args-pop-' + esc(curAg.id) + '">';
+      h += '<button type="button" class="info-pop-trigger" title="查看启动参数" aria-label="查看启动参数" aria-expanded="' + (argsPopOpen ? "true" : "false") + '" data-action="toggle-agent-args-pop" data-agent-id="' + esc(curAg.id) + '">' + icon("info", "ico-sm") + "</button>";
+      if (argsPopOpen) {
+        h += '<div class="info-popover" data-stop-backdrop="1"><div class="row-between"><span class="subtle" style="font-weight:600">默认启动参数</span><button type="button" class="btn btn-xs" data-action="copy-agent-args" data-agent-id="' + esc(curAg.id) + '">' + icon("copy", "ico-sm") + ' 复制</button></div>';
+        h += '<div class="info-popover__cmd mono">' + esc(curAg.command + " " + curAg.launchArgs.join(" ")) + "</div></div>";
+      }
       h += "</div>";
     }
+    h += '</div><div class="cmd-input-row"><input class="input mono" data-action="edit-agent-cmd" data-agent-id="' + esc(curAg.id) + '" value="' + esc(curAg.command) + '" /><button type="button" class="btn" data-action="test-agent-cmd" data-agent-id="' + esc(curAg.id) + '">测试命令</button></div>';
+    if (curAg.status === "missing") h += '<div style="margin-top:4px;font-size:11.5px;color:var(--color-danger)">' + esc(curAg.lastTestMsg) + "</div>";
+    h += "</div>";
+    h += '<div><div class="subtle" style="margin-bottom:3px">展示形式</div><div class="seg-ctrl"><button type="button" class="seg-ctrl__btn" data-action="set-agent-display" data-agent-id="' + esc(curAg.id) + '" data-mode="json" aria-pressed="' + (curAg.displayMode === "json" ? "true" : "false") + '">结构化</button><button type="button" class="seg-ctrl__btn" data-action="set-agent-display" data-agent-id="' + esc(curAg.id) + '" data-mode="tui" aria-pressed="' + (curAg.displayMode === "tui" ? "true" : "false") + '">TUI 终端</button></div></div></div>';
     h += "</div></div>";
 
     h += '<div class="card"><div class="card__head"><span>模型能力（运行时自动探测）</span><button type="button" class="btn btn-xs" data-action="reprobe-agent-models" data-agent-id="' + esc(curAg.id) + '">重新探测</button></div><div class="card__body stack-sm">';

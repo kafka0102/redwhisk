@@ -360,7 +360,7 @@ var state = {
   inboxDrawerOpen: false,
 
   selectedAgentId: "ag-claude",
-  agentArgsExpanded: false,
+  agentArgsPopoverId: null,
   discoveredExpanded: true,
   skillScopeFilter: "all",
   labelScopeFilter: "all",
@@ -372,6 +372,7 @@ var state = {
 
   openDropdownId: null,
   agentModal: null,
+  deleteAgentModal: null,
   memberDrawer: null,
   newTeamModal: null,
   newWorkflowModal: null,

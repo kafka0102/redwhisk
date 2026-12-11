@@ -129,7 +129,7 @@ function applyVariant(dim, val) {
 document.getElementById("app").addEventListener("click", function (e) {
   var target = e.target.closest("[data-action]");
   if (!target) {
-    if (state.openDropdownId || state.splitLaunchOpenFor) { state.openDropdownId = null; state.splitLaunchOpenFor = null; render(); }
+    if (state.openDropdownId || state.splitLaunchOpenFor || state.agentArgsPopoverId) { state.openDropdownId = null; state.splitLaunchOpenFor = null; state.agentArgsPopoverId = null; render(); }
     return;
   }
   var act = target.getAttribute("data-action");
@@ -286,7 +286,13 @@ document.getElementById("app").addEventListener("click", function (e) {
     render(); return;
   }
   if (act === "toggle-discovered") { state.discoveredExpanded = !state.discoveredExpanded; render(); return; }
-  if (act === "toggle-agent-args") { state.agentArgsExpanded = !state.agentArgsExpanded; render(); return; }
+  if (act === "toggle-agent-args-pop") { var paid = target.getAttribute("data-agent-id"); state.agentArgsPopoverId = state.agentArgsPopoverId === paid ? null : paid; render(); return; }
+  if (act === "copy-agent-args") {
+    var cag = getAgent(target.getAttribute("data-agent-id"));
+    var fullCmd = cag.command + " " + (cag.launchArgs || []).join(" ");
+    if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(fullCmd).catch(function () {}); }
+    state.agentArgsPopoverId = null; toast("已复制启动参数"); render(); return;
+  }
   if (act === "refresh-agent-probe") { toast("已完成本机 CLI 探测"); render(); return; }
   if (act === "test-agent-cmd") {
     var agT = getAgent(target.getAttribute("data-agent-id"));
@@ -313,9 +319,24 @@ document.getElementById("app").addEventListener("click", function (e) {
     state.data.agents.push({ id: nid2, type: am.type, name: am.name.trim(), abbr: am.name.trim().slice(0, 2).toUpperCase(), command: am.command, binaryPath: "/usr/local/bin/" + am.command, version: "1.0.0", status: "ready", displayMode: am.displayMode, enabled: true, modelSwitchable: am.type !== "grok", models: mdls, launchArgs: [], hookSupported: true, hookRegistered: false, lastTestMsg: "新建就绪" });
     state.selectedAgentId = nid2; state.agentModal = null; toast("已新建智能体"); render(); return;
   }
-  if (act === "delete-agent") {
-    if (state.data.agents.length > 1) { state.data.agents = state.data.agents.filter(function (a) { return a.id !== target.getAttribute("data-agent-id"); }); state.selectedAgentId = state.data.agents[0].id; }
+  if (act === "open-delete-agent-modal") {
+    var delId = target.getAttribute("data-agent-id"), refs = [];
+    state.data.teams.forEach(function (tm) {
+      tm.members.forEach(function (mb) { if (mb.agentId === delId) refs.push({ teamName: tm.name, memberName: mb.name }); });
+    });
+    var runningSessions = state.data.sessions.filter(function (s) { return s.agentId === delId && s.status === "running"; }).length;
+    state.deleteAgentModal = { agentId: delId, isLast: state.data.agents.length <= 1, refs: refs, runningSessions: runningSessions };
     render(); return;
+  }
+  if (act === "confirm-delete-agent" && state.deleteAgentModal) {
+    var delId2 = state.deleteAgentModal.agentId;
+    if (state.data.agents.length > 1) {
+      var delName = getAgent(delId2).name;
+      state.data.agents = state.data.agents.filter(function (a) { return a.id !== delId2; });
+      state.selectedAgentId = state.data.agents[0].id;
+      toast("已删除智能体「" + delName + "」");
+    }
+    state.deleteAgentModal = null; render(); return;
   }
 
   // 技能与标签
@@ -459,7 +480,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     i3.links.push({ id: "l-" + Date.now(), kind: state.publishModal.trackerKind, key: k3, role: "published", syncStatus: "synced" });
     state.publishModal = null; toast("已推送 " + k3); render(); return;
   }
-  if (act === "close-modals") { state.agentModal = state.memberDrawer = state.newTeamModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null; render(); return; }
+  if (act === "close-modals") { state.agentModal = state.deleteAgentModal = state.memberDrawer = state.newTeamModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null; render(); return; }
 });
 
 document.getElementById("app").addEventListener("change", function (e) {
@@ -519,8 +540,8 @@ document.getElementById("app").addEventListener("submit", function (e) {
 
 window.addEventListener("keydown", function (e) {
   if (e.key === "Escape") {
-    state.openDropdownId = state.splitLaunchOpenFor = null;
-    state.agentModal = state.memberDrawer = state.newTeamModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null;
+    state.openDropdownId = state.splitLaunchOpenFor = state.agentArgsPopoverId = null;
+    state.agentModal = state.deleteAgentModal = state.memberDrawer = state.newTeamModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null;
     state.inboxDrawerOpen = false; render();
   }
 });

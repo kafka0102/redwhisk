@@ -97,6 +97,32 @@ function renderModalsAndDrawers() {
     h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-agent-modal">创建</button></div></div></div>';
   }
 
+  if (state.deleteAgentModal) {
+    var dm = state.deleteAgentModal, dAg = getAgent(dm.agentId);
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>删除智能体</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
+    h += '<div class="modal-panel__body">';
+    if (dm.isLast) {
+      h += '<div>「<strong>' + esc(dAg.name) + '</strong>」是当前唯一可用的智能体，至少需保留一个智能体，无法删除。</div>';
+    } else {
+      h += '<div>确定要删除智能体「<strong>' + esc(dAg.name) + '</strong>」（<span class="mono">' + esc(dAg.command) + '</span>）吗？此操作不可撤销。</div>';
+      if (dm.refs.length) {
+        h += '<div style="border:1px solid var(--color-border);border-radius:var(--radius-card);padding:9px 11px;background:var(--color-surface-subtle)"><div style="font-weight:600;margin-bottom:5px">以下小队成员正绑定此智能体，删除后需重新指定：</div><div class="row-gap">';
+        dm.refs.forEach(function (r) { h += '<span class="badge">' + esc(r.teamName + " · " + r.memberName) + "</span>"; });
+        h += "</div></div>";
+      }
+      if (dm.runningSessions > 0) {
+        h += '<div class="subtle" style="color:var(--color-danger)">当前有 ' + dm.runningSessions + ' 个关联会话正在运行，已启动会话不受影响。</div>';
+      }
+    }
+    h += '</div><div class="modal-panel__foot">';
+    if (dm.isLast) {
+      h += '<button type="button" class="btn btn-primary" data-action="close-modals">关闭</button>';
+    } else {
+      h += '<button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-danger" data-action="confirm-delete-agent" data-agent-id="' + esc(dAg.id) + '">确认删除</button>';
+    }
+    h += "</div></div></div>";
+  }
+
   if (state.newTeamModal) {
     h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>新建小队</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body"><div><div class="subtle" style="margin-bottom:3px">小队名称</div><input class="input" data-action="edit-nt-name" value="' + esc(state.newTeamModal.name) + '" /></div><div><div class="subtle" style="margin-bottom:3px">简介（Markdown）</div><textarea class="textarea" data-action="edit-nt-desc">' + esc(state.newTeamModal.description) + '</textarea></div></div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-new-team-modal">创建</button></div></div></div>';
   }
