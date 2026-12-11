@@ -104,10 +104,17 @@ export function SingleWindowGlobalIssuesBoard({
   const loadingMoreRef = useRef<Set<IssueStatus>>(new Set());
   const isMountedRef = useRef(true);
   const tRef = useRef(t);
+  const laneLoadStateRef = useRef(laneLoadState);
+  /** 每次成功追加分页或整板重载落地都会自增，用于丢弃基于旧窗口的过期结果。 */
+  const pageEpochRef = useRef(0);
 
   useEffect(() => {
     tRef.current = t;
   }, [t]);
+
+  useEffect(() => {
+    laneLoadStateRef.current = laneLoadState;
+  }, [laneLoadState]);
 
   const projectsById = useMemo(() => {
     const map = new Map<number, ProjectSummary>();
@@ -123,23 +130,36 @@ export function SingleWindowGlobalIssuesBoard({
     let isRefreshInFlight = false;
     let hasPendingRefresh = false;
 
-    async function loadBoard(options?: { silent?: boolean }) {
+    /** 返回 `true` 表示结果已过期被丢弃（期间追加了分页），调用方应补一次重载。 */
+    async function loadBoard(options?: { silent?: boolean }): Promise<boolean> {
       loadingMoreRef.current.clear();
+      const startEpoch = pageEpochRef.current;
+      // 静默重载沿用用户已翻到的深度，避免把已加载的多页截回第一页导致滚动位置跳变。
+      const loadedDepth = Math.max(
+        ...Object.values(laneLoadStateRef.current).map(
+          (state) => state.loadedCount,
+        ),
+      );
+      const pageLimit = Math.max(ISSUE_PAGE_SIZE, loadedDepth);
 
       try {
         const response = await listIssues({
           projectId: null,
-          perStatusLimit: ISSUE_PAGE_SIZE,
+          perStatusLimit: pageLimit,
         });
         if (!isMountedRef.current) {
-          return;
+          return false;
+        }
+        if (pageEpochRef.current !== startEpoch) {
+          return true;
         }
         const sorted = sortIssuesByStatusChangedAtDesc(
           response.issues.map((issue) => toBoardRecord(issue)),
         );
+        pageEpochRef.current += 1;
         setErrorMessage(null);
         setIssues(sorted);
-        setLaneLoadState(computeLaneLoadState(sorted));
+        setLaneLoadState(computeLaneLoadState(sorted, pageLimit));
         setLaneTotals(deriveLaneTotals(response.statusTotals, sorted));
       } catch (error: unknown) {
         if (isMountedRef.current) {
@@ -150,6 +170,7 @@ export function SingleWindowGlobalIssuesBoard({
           setIsLoading(false);
         }
       }
+      return false;
     }
 
     async function runReload() {
@@ -159,7 +180,9 @@ export function SingleWindowGlobalIssuesBoard({
       }
       isRefreshInFlight = true;
       try {
-        await loadBoard({ silent: true });
+        if (await loadBoard({ silent: true })) {
+          hasPendingRefresh = true;
+        }
       } finally {
         isRefreshInFlight = false;
         if (hasPendingRefresh && isMountedRef.current) {
@@ -253,6 +276,7 @@ export function SingleWindowGlobalIssuesBoard({
       return;
     }
     loadingMoreRef.current.add(status);
+    const startEpoch = pageEpochRef.current;
     setLaneLoadState((prev) => ({
       ...prev,
       [status]: { ...prev[status], isLoadingMore: true },
@@ -265,9 +289,11 @@ export function SingleWindowGlobalIssuesBoard({
         limit: ISSUE_PAGE_SIZE,
         offset: state.loadedCount,
       });
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || pageEpochRef.current !== startEpoch) {
+        // 期间整板已重载，offset 基于旧窗口，结果作废。
         return;
       }
+      pageEpochRef.current += 1;
       setIssues((prevIssues) => mergeIssues(prevIssues, response.issues));
       setLaneLoadState((prev) => ({
         ...prev,

@@ -82,13 +82,16 @@ function shiftLaneTotals(
   return result;
 }
 
-/** 根据首屏返回的扁平列表，计算每个甬道的分页状态。 */
-function computeLaneLoadState(issues: IssueRecord[]): LaneLoadStateMap {
+/** 根据首屏/重载返回的扁平列表，计算每个甬道的分页状态；`pageLimit` 为本次请求的每状态上限。 */
+function computeLaneLoadState(
+  issues: IssueRecord[],
+  pageLimit: number = ISSUE_PAGE_SIZE,
+): LaneLoadStateMap {
   return ISSUE_STATUSES.reduce((acc, status) => {
     const count = issues.filter((issue) => issue.status === status).length;
     acc[status] = {
       loadedCount: count,
-      hasMore: count >= ISSUE_PAGE_SIZE,
+      hasMore: count >= pageLimit,
       isLoadingMore: false,
     };
     return acc;
@@ -110,7 +113,7 @@ function mergeIssues(
 
 /**
  * 按状态进入时间降序排序，与后端 `ORDER BY status_changed_at DESC,
- * created_at DESC, id DESC` 对齐；保证跨页合并顺序稳定。
+ * created_at DESC, id DESC`（跨项目再按项目 id 升序）对齐；保证跨页合并顺序稳定。
  */
 function sortIssuesByStatusChangedAtDesc<T extends IssueRecord>(
   issues: readonly T[],
@@ -121,6 +124,10 @@ function sortIssuesByStatusChangedAtDesc<T extends IssueRecord>(
     }
     if (left.createdAt !== right.createdAt) {
       return right.createdAt - left.createdAt;
+    }
+    // 跨项目聚合时与后端 `compare_board_records` 对齐：时间戳全同先按项目 id 升序。
+    if (left.projectId !== right.projectId) {
+      return left.projectId - right.projectId;
     }
     return right.id - left.id;
   });
