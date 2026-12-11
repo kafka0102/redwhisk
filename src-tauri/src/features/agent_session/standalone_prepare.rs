@@ -10,8 +10,11 @@ use crate::types::agent_session::{
     IssueSessionStartProgressPhase, StandaloneSessionStartProgressEvent,
     StartStandaloneAgentSessionInput, WorkspaceMode, WorktreeOwner,
 };
+use crate::types::agent_session_standalone::StandaloneInitialAttachmentInput;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
+use super::attachment_storage::prepare_tui_prompt_with_attachments;
+use super::claude_tui_session_id::{persist_claude_tui_session_id, plan_claude_tui_session_launch};
 use super::log_path::build_log_path;
 use super::service::{
     agent_session_database_error, agent_session_start_error, current_epoch_millis,
@@ -203,22 +206,81 @@ impl AgentSessionService<'_> {
     }
 }
 
+pub(super) struct StandaloneTuiLaunchPlan {
+    pub(super) spawn_command: String,
+    pub(super) trailing_prompt: Option<String>,
+    pub(super) stdin_prompt: Option<String>,
+    pub(super) claude_session_id: Option<String>,
+}
+
+impl AgentSessionService<'_> {
+    pub(super) fn prepare_standalone_tui_spawn(
+        &self,
+        data_dir: &Path,
+        session_id: i64,
+        launch: &SessionLaunchContext,
+        initial_prompt: Option<&str>,
+        initial_attachments: Option<&[StandaloneInitialAttachmentInput]>,
+    ) -> Result<StandaloneTuiLaunchPlan, CommandError> {
+        let effective_prompt = match prepare_tui_prompt_with_attachments(
+            data_dir,
+            self.issue_repository.connection(),
+            session_id,
+            initial_prompt,
+            initial_attachments,
+        ) {
+            Ok(prompt) => prompt,
+            Err(error) => {
+                let _ = self.rollback_standalone_session(data_dir, session_id);
+                return Err(error);
+            }
+        };
+        let tui_plan = plan_standalone_tui_launch(
+            &launch.profile.agent_type,
+            &launch.command_snapshot,
+            &launch.working_dir,
+            effective_prompt.as_deref(),
+        );
+        if let Err(error) = persist_claude_tui_session_id(
+            &self.agent_session_repository,
+            session_id,
+            tui_plan.claude_session_id.as_deref(),
+        ) {
+            let _ = self.rollback_standalone_session(data_dir, session_id);
+            return Err(error);
+        }
+        Ok(tui_plan)
+    }
+}
+
 pub(super) fn plan_standalone_tui_launch(
     agent_type: &AgentType,
     command_snapshot: &str,
     working_dir: &str,
     effective_prompt: Option<&str>,
-) -> (String, Option<String>, Option<String>) {
+) -> StandaloneTuiLaunchPlan {
     let tui_spawn_base =
         descriptor_for(agent_type).prepare_tui_spawn_command(command_snapshot, working_dir);
+    let (spawn_base, claude_session_id) =
+        plan_claude_tui_session_launch(agent_type, &tui_spawn_base);
     match effective_prompt {
         Some(prompt) => {
-            let plan = plan_tui_initial_prompt(agent_type, &tui_spawn_base, prompt);
+            let plan = plan_tui_initial_prompt(agent_type, &spawn_base, prompt);
             let stdin_prompt = plan
                 .inject_stdin_after_register
                 .then(|| normalize_submitted_prompt(prompt));
-            (plan.spawn_command, plan.trailing_prompt, stdin_prompt)
+            StandaloneTuiLaunchPlan {
+                spawn_command: plan.spawn_command,
+                trailing_prompt: plan.trailing_prompt,
+                stdin_prompt,
+                claude_session_id,
+            }
         }
-        None => (tui_spawn_base, None, None),
+        None => StandaloneTuiLaunchPlan {
+            spawn_command: spawn_base,
+            trailing_prompt: None,
+            stdin_prompt: None,
+            claude_session_id,
+        },
     }
 }

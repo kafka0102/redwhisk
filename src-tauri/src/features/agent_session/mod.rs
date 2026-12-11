@@ -9,6 +9,7 @@ mod antigravity_tui_archive;
 mod attachment_storage;
 mod cancel_turn;
 mod claude_tui_archive;
+mod claude_tui_session_id;
 mod codex_session_id_capture;
 mod codex_session_log;
 mod codex_tui_archive;
@@ -125,6 +126,12 @@ pub(crate) use storage_cleanup::{
     remove_managed_session_log_file,
 };
 
+#[cfg(test)]
+mod claude_tui_archive_tests;
+#[cfg(test)]
+mod claude_tui_launch_tests;
+#[cfg(test)]
+mod claude_tui_session_id_tests;
 #[cfg(test)]
 mod cross_project_list_tests;
 #[cfg(test)]
