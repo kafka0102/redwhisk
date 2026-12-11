@@ -147,13 +147,13 @@ function createInitialData() {
       { type: "deepseek", name: "DeepSeek Harness", abbr: "DS", command: "deepseek", binaryPath: "/opt/homebrew/bin/deepseek", version: "0.8.3", displayMode: "tui", modelSwitchable: false, models: ["deepseek-reasoner"], hookSupported: false }
     ],
     skills: [
-      { id: "sk-grill", name: "grill-me", origin: "local", sourceLabel: "本机扫描", location: "~/.agents/skills/grill-me", agents: ["claude", "codex"] },
-      { id: "sk-proto", name: "prototype", origin: "local", sourceLabel: "本机扫描", location: "~/.claude/skills/prototype", agents: ["claude"] },
-      { id: "sk-tdd", name: "tdd", origin: "local", sourceLabel: "本机扫描", location: "~/.agents/skills/tdd", agents: ["claude", "codex", "opencode"] },
-      { id: "sk-cr", name: "code-review", origin: "local", sourceLabel: "本机扫描", location: "~/.claude/skills/code-review", agents: ["claude"] },
-      { id: "sk-view", name: "design-review", origin: "managed", sourceLabel: "仓库地址", location: "~/.redwhisk/skills/design-review", agents: ["全部类型"] },
-      { id: "sk-sec", name: "security-audit", origin: "managed", sourceLabel: "ZIP 上传", location: "~/.redwhisk/skills/security-audit", agents: ["全部类型"] },
-      { id: "sk-e2e", name: "e2e-check", origin: "local", sourceLabel: "本机扫描", location: "~/.codex/skills/e2e-check", agents: ["codex"] }
+      { id: "sk-grill", name: "grill-me", origin: "local", sourceLabel: "本机扫描", location: "~/.agents/skills/grill-me", hash: "-", agents: ["claude", "codex"], summary: "对模糊需求做苏格拉底式多轮追问，收敛边界与非目标。", content: "# grill-me\n\n在编码前围绕用户目标、边界条件与风险做高密度追问。\n\n## 执行规则\n- 每次只问 1-2 个最关键的阻断决策\n- 对涉及仓库结构的疑问先读源码再提问\n- 收口后输出结构化规格清单" },
+      { id: "sk-proto", name: "prototype", origin: "local", sourceLabel: "本机扫描", location: "~/.claude/skills/prototype", hash: "-", agents: ["claude"], summary: "快速产出单文件或多文件可交互 HTML 原型以验证布局与交互流。", content: "# prototype\n\n面向布局与流转拍板的轻量交互原型生成规范。\n\n## 要求\n- 遵循项目设计规范（黑白灰、13px、紧凑）\n- 零构建依赖，可直接浏览器打开" },
+      { id: "sk-tdd", name: "tdd", origin: "local", sourceLabel: "本机扫描", location: "~/.agents/skills/tdd", hash: "-", agents: ["claude", "codex", "opencode"], summary: "强制红-绿-重构循环：先写失败测试，再实现最小代码通过。", content: "# tdd\n\n## 红-绿-重构节奏\n1. 先写出直接命中目标缺陷的失败单测（红）\n2. 只写通过测试所需的最小实现（绿）\n3. 消除重复并重跑门禁" },
+      { id: "sk-cr", name: "code-review", origin: "local", sourceLabel: "本机扫描", location: "~/.claude/skills/code-review", hash: "-", agents: ["claude"], summary: "按工程规范与需求 Spec 双轴审计代码变更。", content: "# code-review\n\n## 审计维度\n1. **Standards**：是否符合 `docs/agents/review-standards.md`\n2. **Spec**：是否逐条覆盖目标需求与边界处理\n\n发现阻塞项必须指出精确文件路径与行号。" },
+      { id: "sk-view", name: "design-review", origin: "managed", sourceLabel: "仓库地址", location: "~/.redwhisk/skills/design-review", hash: "sha256:9f2a4c18", agents: ["全部类型"], summary: "核对暗亮双主题对比度、卡片密度、截断保护与可访问性。", content: "# design-review\n\n## 走查清单\n- 检查 Light / Dark 主题文本与边框对比度\n- 禁止原生 `<select>` 与营销风格装饰阴影\n- 核对长标题截断、空态与表单校验反馈" },
+      { id: "sk-sec", name: "security-audit", origin: "managed", sourceLabel: "ZIP 上传", location: "~/.redwhisk/skills/security-audit", hash: "sha256:3b81d07e", agents: ["全部类型"], summary: "审计命令注入、路径穿越、凭据泄露与权限绕过。", content: "# security-audit\n\n## 审计重点\n- 禁止把 PAT / Token 注入到 Agent 环境变量\n- 校验 ZIP 解压路径穿越与软链逃逸\n- 检查 SQL 参数化与 Tauri command 权限边界" },
+      { id: "sk-e2e", name: "e2e-check", origin: "local", sourceLabel: "本机扫描", location: "~/.codex/skills/e2e-check", hash: "-", agents: ["codex"], summary: "运行前后端全量门禁与浏览器端到端冒烟验证。", content: "# e2e-check\n\n运行 `bash scripts/check-frontend-gates.sh` 与 Rust 门禁，确保提交前零跳过、零报错。" }
     ],
     teams: [
       {
@@ -161,6 +161,8 @@ function createInitialData() {
         name: "全栈研发标准小队",
         isDefault: true,
         useLeader: true,
+        leaderMemberId: "m-clarify",
+        maxDispatchRounds: 6,
         description: "## 适用场景\n面向个人本地中大型功能交付，覆盖需求澄清、交互原型、TDD 编码与双轴评审。\n\n## 协作约定\n- 涉及 UI/布局调整时启用 `原型设计` 与 `View 走查`\n- 评审打回上限默认 **3 轮**，超限挂起待人工仲裁\n- 代码提交前必须跑通前端与 Rust 门禁",
         members: [
           { id: "m-clarify", name: "需求澄清", summary: "多轮交互对齐需求边界与待决项", agentId: "ag-claude", model: "claude-sonnet-4-6", permission: "只读", requiredSkillIds: ["sk-grill"], availableSkillIds: [], instructions: "扮演需求架构师，逐条收敛模糊假设：\n- 明确成功标准与非目标\n- 输出结构化规格摘要供下游编码使用" },
@@ -176,6 +178,8 @@ function createInitialData() {
         name: "轻量修复小队",
         isDefault: false,
         useLeader: false,
+        leaderMemberId: "",
+        maxDispatchRounds: 4,
         description: "## 适用场景\n面向缺陷定位与最小化回归修复，跳过原型与走查环节。",
         members: [
           { id: "mb-fix", name: "定位修复", summary: "先补复现红测再做最小修复", agentId: "ag-codex", model: "gpt-5.3-codex", permission: "读写", requiredSkillIds: ["sk-tdd"], availableSkillIds: [], instructions: "先写最小复现测试并确认失败，再定位根因并修复。" },
@@ -363,8 +367,14 @@ var state = {
   selectedAgentId: "ag-claude",
   agentArgsPopoverId: null,
   discoveredExpanded: true,
+  selectedSkillId: "sk-view",
+  skillOriginFilter: "all",
+  skillSearch: "",
   labelScopeFilter: "all",
+  teamViewMode: "list",       // list | detail
+  teamDetailTab: "members",   // members | overview
   selectedTeamId: "team-fullstack",
+  selectedTeamMemberId: "m-dev",
   workflowViewMode: "detail", // list | detail
   selectedWorkflowId: "wf-fullstack",
   selectedWorkflowStepId: "nd-cr",
@@ -373,8 +383,9 @@ var state = {
   openDropdownId: null,
   agentModal: null,
   deleteAgentModal: null,
-  memberDrawer: null,
   newTeamModal: null,
+  deleteTeamModal: null,
+  deleteMemberModal: null,
   newWorkflowModal: null,
   newLabelModal: null,
   newSkillModal: null,

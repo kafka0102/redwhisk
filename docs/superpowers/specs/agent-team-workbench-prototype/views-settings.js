@@ -59,25 +59,38 @@ function renderModalsAndDrawers() {
     h += '<div class="drawer-backdrop" data-action="close-inbox-drawer"><div class="drawer-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>待我确认</span><button type="button" class="btn btn-xs" data-action="close-inbox-drawer">' + icon("x", "ico-sm") + '</button></div><div style="flex:1;min-height:0;display:flex">' + renderInboxBody() + "</div></div></div>";
   }
 
-  if (state.memberDrawer) {
-    var md = state.memberDrawer, selAg = getAgent(md.agentId);
-    h += '<div class="drawer-backdrop" data-action="close-modals"><div class="sheet-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>' + (md.memberId ? "编辑小队成员" : "添加小队成员") + '</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
+  if (state.deleteTeamModal) {
+    var dtm = state.deleteTeamModal, dTm = getTeam(dtm.teamId);
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>删除小队</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
     h += '<div class="modal-panel__body">';
-    h += '<div style="display:grid;grid-template-columns:180px 1fr;gap:10px"><div><div class="subtle" style="margin-bottom:3px">成员名称</div><input class="input" data-action="edit-md-name" value="' + esc(md.name) + '" placeholder="如：开发实现" /></div><div><div class="subtle" style="margin-bottom:3px">一句话摘要（花名册/卡片）</div><input class="input" data-action="edit-md-summary" value="' + esc(md.summary) + '" placeholder="用一句话说明该角色分工" /></div></div>';
-    h += '<div style="display:grid;grid-template-columns:1fr 1fr 110px;gap:10px">';
-    h += '<div><div class="subtle" style="margin-bottom:3px">智能体</div>' + renderDropdown("md-agent", md.agentId, state.data.agents.map(function (a) { return { value: a.id, label: a.name }; }), "dd-wrap--full") + "</div>";
-    h += '<div><div class="subtle" style="margin-bottom:3px">默认模型</div>' + (selAg.modelSwitchable ? renderDropdown("md-model", md.model, selAg.models.map(function (m) { return { value: m, label: m }; }), "dd-wrap--full") : '<input class="input" value="' + esc(selAg.models[0]) + '" disabled />') + "</div>";
-    h += '<div><div class="subtle" style="margin-bottom:3px">权限</div>' + renderDropdown("md-perm", md.permission, [{ value: "只读", label: "只读" }, { value: "读写", label: "读写" }], "dd-wrap--full") + "</div></div>";
-    h += '<div><div class="subtle" style="margin-bottom:4px">挂载技能（点击切换：未选 → 必选 → 可用）</div><div class="row-gap">';
-    state.data.skills.forEach(function (sk) {
-      var req = md.requiredSkillIds.indexOf(sk.id) >= 0, avail = md.availableSkillIds.indexOf(sk.id) >= 0;
-      var cls = req ? "chip" : (avail ? "chip" : "chip");
-      var lbl = req ? ("✓ 必选: " + sk.name) : (avail ? ("○ 可用: " + sk.name) : ("+ " + sk.name));
-      h += '<button type="button" class="' + cls + '" data-action="cycle-md-skill" data-skill-id="' + esc(sk.id) + '" aria-pressed="' + ((req || avail) ? "true" : "false") + '">' + esc(lbl) + "</button>";
-    });
-    h += '</div></div><div><div class="subtle" style="margin-bottom:4px">角色常驻指令（Markdown）</div>';
-    h += renderMdEditor("member-inst", md.instructions, "edit-md-instructions", 8, "", "作为常驻系统前缀注入到该成员的每次会话…") + "</div>";
-    h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-member-drawer">保存</button></div></div></div>';
+    if (dtm.isLast) {
+      h += '<div>「<strong>' + esc(dTm.name) + '</strong>」是当前唯一的小队，至少需保留一个小队，无法删除。</div>';
+    } else {
+      h += '<div>确定要删除小队「<strong>' + esc(dTm.name) + '</strong>」及其 ' + dTm.members.length + ' 名角色配置吗？</div>';
+      if (dtm.workflows.length) {
+        h += '<div style="border:1px solid var(--color-border);border-radius:var(--radius-card);padding:9px 11px;background:var(--color-surface-subtle)"><div style="font-weight:600;margin-bottom:5px">以下工作流正绑定此小队，删除后将自动切回默认小队：</div><div class="row-gap">';
+        dtm.workflows.forEach(function (w) { h += '<span class="badge">' + esc(w.name) + "</span>"; });
+        h += "</div></div>";
+      }
+    }
+    h += '</div><div class="modal-panel__foot">';
+    if (dtm.isLast) h += '<button type="button" class="btn btn-primary" data-action="close-modals">关闭</button>';
+    else h += '<button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-danger" data-action="confirm-delete-team">确认删除</button>';
+    h += "</div></div></div>";
+  }
+
+  if (state.deleteMemberModal) {
+    var dmm = state.deleteMemberModal, dTm2 = getTeam(dmm.teamId), dMb = getTeamMember(dTm2, dmm.memberId);
+    if (dMb) {
+      h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>移除小队成员</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
+      h += '<div class="modal-panel__body"><div>确定要从「' + esc(dTm2.name) + '」移除成员「<strong>' + esc(dMb.name) + '</strong>」吗？</div>';
+      if (dmm.nodeRefs.length) {
+        h += '<div style="border:1px solid var(--color-border);border-radius:var(--radius-card);padding:9px 11px;background:var(--color-surface-subtle)"><div style="font-weight:600;margin-bottom:5px">以下工作流节点正指派该成员，移除后需重新指定：</div><div class="row-gap">';
+        dmm.nodeRefs.forEach(function (nr) { h += '<span class="badge">' + esc(nr.wfName + " · " + nr.stepName) + "</span>"; });
+        h += "</div></div>";
+      }
+      h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-danger" data-action="confirm-delete-member">确认移除</button></div></div></div>';
+    }
   }
 
   if (state.planningDisableModal) {

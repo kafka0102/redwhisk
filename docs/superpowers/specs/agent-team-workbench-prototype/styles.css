@@ -488,3 +488,32 @@ code, .mono { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; 
   padding: 6px 8px; border-radius: var(--radius-control); border: 1px solid var(--color-border);
   background: var(--color-surface-subtle); font-size: 11.5px; line-height: 1.45; word-break: break-all;
 }
+
+/* 技能列表+详情 / 小队卡片网格与全宽成员工作区 */
+.studio-subtabs {
+  display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--color-border);
+}
+.skill-row {
+  border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface);
+  padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; text-align: left; width: 100%;
+}
+.skill-row:hover { background: var(--color-surface-subtle); }
+.skill-row[aria-current="true"] { border-color: var(--color-accent); background: var(--color-surface-subtle); }
+
+.team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 12px; }
+.team-card {
+  border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface);
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; cursor: pointer;
+}
+.team-card:hover { border-color: var(--color-border-strong); background: var(--color-surface-subtle); }
+.team-card__foot {
+  padding-top: 8px; border-top: 1px solid var(--color-border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--color-text-muted);
+}
+.team-member-ws { display: grid; grid-template-columns: 244px minmax(0, 1fr); gap: 16px; align-items: start; }
+.member-nav-item {
+  border: 1px solid var(--color-border); border-radius: var(--radius-card); background: var(--color-surface);
+  padding: 8px 9px; display: flex; align-items: center; justify-content: space-between; gap: 6px; cursor: pointer; text-align: left; width: 100%;
+}
+.member-nav-item:hover { background: var(--color-surface-subtle); }
+.member-nav-item[aria-current="true"] { border-color: var(--color-accent); background: var(--color-surface-subtle); }

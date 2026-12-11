@@ -78,52 +78,182 @@ function renderStudioView() {
     }
     h += "</div></div>";
   } else if (state.studioSection === "skills") {
+    var qSk = state.skillSearch.trim().toLowerCase();
+    var visSkills = state.data.skills.filter(function (s) {
+      if (state.skillOriginFilter !== "all" && s.origin !== state.skillOriginFilter) return false;
+      if (qSk && s.name.toLowerCase().indexOf(qSk) < 0 && (s.summary || "").toLowerCase().indexOf(qSk) < 0) return false;
+      return true;
+    });
+    var curSk = state.data.skills.find(function (s) { return s.id === state.selectedSkillId; }) || visSkills[0] || state.data.skills[0] || null;
     h += '<div class="section-header"><h3>技能</h3><div class="row-gap"><button type="button" class="btn btn-sm" data-action="scan-local-skills">' + icon("refresh", "ico-sm") + ' 扫描本机目录</button><button type="button" class="btn btn-primary" data-action="open-skill-modal">' + icon("plus", "ico-sm") + " 添加技能</button></div></div>";
-    h += '<div class="card"><table class="tbl"><thead><tr><th>名称</th><th>支持类型</th><th>来源与位置</th><th>操作</th></tr></thead><tbody>';
-    state.data.skills.forEach(function (sk) {
-      var typeBadges = sk.origin === "managed"
-        ? '<span class="badge badge--review">全部类型</span>'
-        : '<div class="row-gap">' + sk.agents.map(function (a) { return '<span class="badge">' + esc(a) + "</span>"; }).join("") + "</div>";
-      var originTag = sk.origin === "managed" ? "托管 · " : "本机 · ";
-      h += "<tr><td><strong>" + esc(sk.name) + "</strong></td><td>" + typeBadges + "</td><td><div>" + esc(originTag + sk.sourceLabel) + '</div><div class="subtle mono">' + esc(sk.location) + '</div></td><td><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-skill-modal" data-skill-id="' + esc(sk.id) + '">删除</button></td></tr>';
+    h += '<div class="master-detail">';
+    h += '<div class="master-col">';
+    h += '<input class="input" data-action="search-skills" value="' + esc(state.skillSearch) + '" placeholder="筛选技能名称或说明…" />';
+    h += '<div class="seg-ctrl" style="align-self:flex-start">';
+    [["all", "全部"], ["managed", "托管"], ["local", "本机"]].forEach(function (p) {
+      h += '<button type="button" class="seg-ctrl__btn" data-action="set-skill-origin" data-val="' + p[0] + '" aria-pressed="' + (state.skillOriginFilter === p[0] ? "true" : "false") + '">' + p[1] + "</button>";
     });
-    h += "</tbody></table></div>";
-  } else if (state.studioSection === "teams") {
-    var curTeam = getTeam(state.selectedTeamId);
-    h += '<div class="section-header"><h3>小队</h3><button type="button" class="btn btn-primary" data-action="open-new-team-modal">' + icon("plus", "ico-sm") + " 新建小队</button></div>";
-    h += '<div class="master-detail master-detail--team">';
-    h += '<div class="master-list">';
-    state.data.teams.forEach(function (tm) {
-      h += '<button type="button" class="master-item" aria-current="' + (tm.id === curTeam.id ? "true" : "false") + '" data-action="select-team" data-team-id="' + esc(tm.id) + '">';
-      h += '<div class="row-between"><span class="truncate">' + esc(tm.name) + "</span>" + (tm.isDefault ? '<span class="badge">默认</span>' : "") + "</div>";
-      h += '<div class="subtle">' + tm.members.length + " 名成员</div></button>";
+    h += '</div><div class="master-list">';
+    if (!visSkills.length) h += '<div class="subtle" style="padding:8px">无匹配技能</div>';
+    visSkills.forEach(function (sk) {
+      h += '<button type="button" class="skill-row" aria-current="' + (curSk && sk.id === curSk.id ? "true" : "false") + '" data-action="select-skill" data-skill-id="' + esc(sk.id) + '">';
+      h += '<div class="row-between"><strong class="truncate">' + esc(sk.name) + '</strong><span class="badge ' + (sk.origin === "managed" ? "badge--review" : "") + '">' + (sk.origin === "managed" ? "托管" : "本机") + "</span></div>";
+      h += '<div class="subtle truncate">' + esc(sk.origin === "managed" ? "全部类型" : sk.agents.join(" · ")) + "</div></button>";
     });
-    h += "</div>";
-
-    h += '<div class="stack-md">';
-    h += '<div class="card"><div class="card__head"><input class="input" style="max-width:260px;font-weight:650" data-action="edit-team-name" data-team-id="' + esc(curTeam.id) + '" value="' + esc(curTeam.name) + '" />';
-    h += '<div class="row-gap">';
-    if (!curTeam.isDefault) h += '<button type="button" class="btn btn-xs" data-action="set-default-team" data-team-id="' + esc(curTeam.id) + '">设为默认</button>';
-    h += '<button type="button" class="btn btn-xs" data-action="clone-team" data-team-id="' + esc(curTeam.id) + '">' + icon("copy", "ico-sm") + ' 复制</button><button type="button" class="btn btn-xs btn-ghost" data-action="delete-team" data-team-id="' + esc(curTeam.id) + '">删除</button></div></div>';
-    h += '<div class="card__body stack-md">';
-    h += '<div><div class="subtle" style="margin-bottom:4px">小队简介（Markdown）</div>';
-    h += renderMdEditor("team-desc-" + curTeam.id, curTeam.description, "edit-team-desc", 5, 'data-team-id="' + esc(curTeam.id) + '"', "描述小队适用场景、协作规范与交付红线…") + "</div>";
-    h += '<label class="row-gap" style="cursor:pointer"><input type="checkbox" data-action="toggle-team-leader" data-team-id="' + esc(curTeam.id) + '" ' + (curTeam.useLeader ? "checked" : "") + " /><span>启用可选 Leader（仅在澄清裁剪、人工 @ 指令与异常时仲裁）</span></label>";
     h += "</div></div>";
 
-    h += '<div class="card"><div class="card__head"><span>小队成员 (' + curTeam.members.length + ')</span><button type="button" class="btn btn-sm btn-primary" data-action="open-member-drawer" data-team-id="' + esc(curTeam.id) + '">' + icon("plus", "ico-sm") + " 添加成员</button></div>";
-    h += '<div class="card__body stack-sm">';
-    if (!curTeam.members.length) h += '<div class="muted">暂无成员，请点击右上角添加。</div>';
-    curTeam.members.forEach(function (m) {
-      var ag = getAgent(m.agentId);
-      h += '<div class="member-card"><div class="row-between"><div class="row-gap"><strong>' + esc(m.name) + '</strong><span class="badge">' + esc(ag.name) + " · " + esc(m.model) + '</span><span class="badge">' + esc(m.permission) + '</span></div>';
-      h += '<div class="row-gap"><button type="button" class="btn btn-xs" data-action="open-member-drawer" data-team-id="' + esc(curTeam.id) + '" data-member-id="' + esc(m.id) + '">编辑</button><button type="button" class="btn btn-xs btn-ghost" data-action="delete-team-member" data-team-id="' + esc(curTeam.id) + '" data-member-id="' + esc(m.id) + '">移除</button></div></div>';
-      h += '<div class="muted">' + esc(m.summary || "-") + '</div><div class="row-gap">';
-      (m.requiredSkillIds || []).forEach(function (sid) { var s = getSkill(sid); if (s) h += '<span class="badge badge--review">必选: ' + esc(s.name) + "</span>"; });
-      (m.availableSkillIds || []).forEach(function (sid) { var s = getSkill(sid); if (s) h += '<span class="badge">可用: ' + esc(s.name) + "</span>"; });
+    // 右侧技能详情与 SKILL.md
+    h += '<div class="stack-md">';
+    if (!curSk) {
+      h += '<div class="card"><div class="card__body muted">暂无技能，点击右上角添加或扫描本机目录。</div></div>';
+    } else {
+      var skRefs = [];
+      state.data.teams.forEach(function (tm) {
+        tm.members.forEach(function (mb) {
+          if ((mb.requiredSkillIds || []).indexOf(curSk.id) >= 0) skRefs.push({ teamId: tm.id, teamName: tm.name, memberId: mb.id, memberName: mb.name, kind: "必选" });
+          else if ((mb.availableSkillIds || []).indexOf(curSk.id) >= 0) skRefs.push({ teamId: tm.id, teamName: tm.name, memberId: mb.id, memberName: mb.name, kind: "可用" });
+        });
+      });
+      h += '<div class="card"><div class="card__head"><div class="row-gap"><strong>' + esc(curSk.name) + '</strong><span class="badge ' + (curSk.origin === "managed" ? "badge--review" : "") + '">' + (curSk.origin === "managed" ? ("托管 · " + esc(curSk.sourceLabel)) : ("本机 · " + esc(curSk.sourceLabel))) + '</span>';
+      if (curSk.origin === "managed") h += '<span class="badge badge--review">全部类型</span>';
+      else curSk.agents.forEach(function (a) { h += '<span class="badge">' + esc(a) + "</span>"; });
+      h += '</div><div class="row-gap">';
+      if (curSk.origin === "managed") h += '<button type="button" class="btn btn-xs" data-action="update-managed-skill" data-skill-id="' + esc(curSk.id) + '">' + icon("refresh", "ico-sm") + " 检查更新</button>";
+      h += '<button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-skill-modal" data-skill-id="' + esc(curSk.id) + '">删除</button></div></div>';
+      h += '<div class="card__body stack-sm">';
+      h += '<div class="muted">' + esc(curSk.summary || "暂无摘要") + "</div>";
+      h += '<div style="display:grid;grid-template-columns:1fr auto;gap:10px;border-top:1px solid var(--color-border);padding-top:8px">';
+      h += '<div><span class="subtle">路径：</span><span class="mono subtle">' + esc(curSk.location) + "</span></div>";
+      if (curSk.origin === "managed") h += '<div><span class="subtle">校验：</span><span class="mono subtle">' + esc(curSk.hash || "-") + "</span></div>";
+      h += "</div></div></div>";
+
+      h += '<div class="card"><div class="card__head"><span>小队成员引用 (' + skRefs.length + ')</span></div><div class="card__body">';
+      if (!skRefs.length) h += '<div class="subtle">暂未被任何小队成员挂载。</div>';
+      else {
+        h += '<div class="row-gap">';
+        skRefs.forEach(function (r) {
+          h += '<button type="button" class="chip" data-action="jump-team-member" data-team-id="' + esc(r.teamId) + '" data-member-id="' + esc(r.memberId) + '">' + esc(r.teamName + " · " + r.memberName + "（" + r.kind + "）") + "</button>";
+        });
+        h += "</div>";
+      }
       h += "</div></div>";
-    });
-    h += "</div></div></div></div>";
+
+      h += '<div class="card"><div class="card__head"><span>SKILL.md 指令内容</span><span class="subtle">' + (curSk.origin === "managed" ? "托管副本可在线修订" : "本机文件只读预览") + "</span></div><div class='card__body'>";
+      if (curSk.origin === "managed") {
+        h += renderMdEditor("skill-md-" + curSk.id, curSk.content || "", "edit-skill-content", 9, 'data-skill-id="' + esc(curSk.id) + '"', "编写 SKILL.md 规范…");
+      } else {
+        h += '<div class="md-preview" style="border:1px solid var(--color-border);border-radius:var(--radius-card);background:var(--color-surface-subtle)">' + renderMd(curSk.content || "") + "</div>";
+      }
+      h += "</div></div>";
+    }
+    h += "</div></div>";
+  } else if (state.studioSection === "teams") {
+    if (state.teamViewMode === "list") {
+      h += '<div class="section-header"><h3>小队</h3><button type="button" class="btn btn-primary" data-action="open-new-team-modal">' + icon("plus", "ico-sm") + " 新建小队</button></div>";
+      h += '<div class="team-grid">';
+      state.data.teams.forEach(function (tm) {
+        var wfCount = state.data.workflows.filter(function (w) { return w.teamId === tm.id; }).length;
+        var summaryTxt = String(tm.description || "").replace(/[#*`>\-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 72);
+        h += '<div class="team-card" data-action="open-team-detail" data-team-id="' + esc(tm.id) + '">';
+        h += '<div class="row-between"><div class="row-gap"><strong style="font-size:14px">' + esc(tm.name) + "</strong>" + (tm.isDefault ? '<span class="badge badge--review">默认</span>' : "") + '</div>';
+        h += '<div class="row-gap" data-stop-card="1"><button type="button" class="btn btn-xs" data-action="open-team-detail" data-team-id="' + esc(tm.id) + '">配置</button><button type="button" class="btn btn-xs" data-action="clone-team" data-team-id="' + esc(tm.id) + '">复制</button><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-team-modal" data-team-id="' + esc(tm.id) + '">删除</button></div></div>';
+        h += '<div class="muted" style="font-size:12px">' + esc(summaryTxt || "暂无小队简介") + "</div>";
+        h += '<div class="row-gap">';
+        tm.members.forEach(function (mb) {
+          var ag = getAgent(mb.agentId);
+          h += '<span class="badge">' + esc(mb.name) + " · " + esc(ag.abbr) + "</span>";
+        });
+        if (!tm.members.length) h += '<span class="subtle">暂无成员</span>';
+        h += '</div><div class="team-card__foot"><span>' + tm.members.length + " 名成员 · " + (tm.useLeader ? "已启用 Leader" : "无 Leader") + "</span><span>绑定 " + wfCount + " 条工作流</span></div></div>";
+      });
+      h += "</div>";
+    } else {
+      var curTeam = getTeam(state.selectedTeamId);
+      var curMember = curTeam.members.find(function (m) { return m.id === state.selectedTeamMemberId; }) || curTeam.members[0] || null;
+      var boundWfs = state.data.workflows.filter(function (w) { return w.teamId === curTeam.id; });
+      h += '<div class="section-header"><div class="row-gap"><button type="button" class="btn btn-sm" data-action="back-team-list">' + icon("chevronLeft", "ico-sm") + " 小队</button><h3>" + esc(curTeam.name) + "</h3>" + (curTeam.isDefault ? '<span class="badge badge--review">默认</span>' : "") + "</div>";
+      h += '<div class="row-gap">';
+      if (!curTeam.isDefault) h += '<button type="button" class="btn btn-sm" data-action="set-default-team" data-team-id="' + esc(curTeam.id) + '">设为默认</button>';
+      h += '<button type="button" class="btn btn-sm" data-action="clone-team" data-team-id="' + esc(curTeam.id) + '">' + icon("copy", "ico-sm") + ' 复制</button><button type="button" class="btn btn-sm btn-ghost" data-action="open-delete-team-modal" data-team-id="' + esc(curTeam.id) + '">删除</button></div></div>';
+
+      h += '<div class="studio-subtabs">';
+      [["members", "成员配置 (" + curTeam.members.length + ")"], ["overview", "小队规范与调度"]].forEach(function (tb) {
+        h += '<button type="button" class="subtab-btn" data-action="set-team-tab" data-tab="' + tb[0] + '" aria-selected="' + (state.teamDetailTab === tb[0] ? "true" : "false") + '">' + tb[1] + "</button>";
+      });
+      h += "</div>";
+
+      if (state.teamDetailTab === "members") {
+        h += '<div class="team-member-ws">';
+        h += '<div class="master-col"><button type="button" class="btn btn-sm btn-primary" data-action="add-team-member" data-team-id="' + esc(curTeam.id) + '">' + icon("plus", "ico-sm") + ' 添加成员</button><div class="master-list">';
+        curTeam.members.forEach(function (m, idx) {
+          var ag = getAgent(m.agentId), isLeader = curTeam.useLeader && curTeam.leaderMemberId === m.id;
+          h += '<div class="member-nav-item" aria-current="' + (curMember && curMember.id === m.id ? "true" : "false") + '" data-action="select-team-member" data-member-id="' + esc(m.id) + '">';
+          h += '<div style="min-width:0;flex:1"><div class="row-gap"><strong class="truncate">' + esc(m.name) + "</strong>" + (isLeader ? '<span class="badge badge--running">Leader</span>' : "") + '</div><div class="subtle truncate">' + esc(ag.name) + " · " + esc(m.model) + "</div></div>";
+          h += '<div class="row-gap" data-stop-card="1" style="flex-shrink:0">';
+          if (idx > 0) h += '<button type="button" class="btn btn-xs btn-ghost" data-action="move-team-member" data-team-id="' + esc(curTeam.id) + '" data-idx="' + idx + '" data-dir="-1">' + icon("arrowUp", "ico-sm") + "</button>";
+          if (idx < curTeam.members.length - 1) h += '<button type="button" class="btn btn-xs btn-ghost" data-action="move-team-member" data-team-id="' + esc(curTeam.id) + '" data-idx="' + idx + '" data-dir="1">' + icon("arrowDown", "ico-sm") + "</button>";
+          h += "</div></div>";
+        });
+        if (!curTeam.members.length) h += '<div class="subtle" style="padding:8px">暂无成员</div>';
+        h += "</div></div>";
+
+        h += '<div class="stack-md">';
+        if (!curMember) {
+          h += '<div class="card"><div class="card__body muted">请点击左侧「添加成员」创建角色配置。</div></div>';
+        } else {
+          var mAg = getAgent(curMember.agentId), mIsLeader = curTeam.useLeader && curTeam.leaderMemberId === curMember.id;
+          h += '<div class="card"><div class="card__head"><div class="row-gap"><strong>' + esc(curMember.name) + "</strong>" + (mIsLeader ? '<span class="badge badge--running">Leader</span>' : "") + '</div><div class="row-gap"><button type="button" class="btn btn-xs" data-action="clone-team-member" data-team-id="' + esc(curTeam.id) + '" data-member-id="' + esc(curMember.id) + '">' + icon("copy", "ico-sm") + ' 复制成员</button><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-member-modal" data-team-id="' + esc(curTeam.id) + '" data-member-id="' + esc(curMember.id) + '">移除</button></div></div>';
+          h += '<div class="card__body stack-md">';
+          h += '<div style="display:grid;grid-template-columns:200px 1fr;gap:10px">';
+          h += '<div><div class="subtle" style="margin-bottom:3px">成员名称</div><input class="input" data-action="edit-member-name" data-team-id="' + esc(curTeam.id) + '" data-member-id="' + esc(curMember.id) + '" value="' + esc(curMember.name) + '" /></div>';
+          h += '<div><div class="subtle" style="margin-bottom:3px">一句话摘要（花名册与卡片）</div><input class="input" data-action="edit-member-summary" data-team-id="' + esc(curTeam.id) + '" data-member-id="' + esc(curMember.id) + '" value="' + esc(curMember.summary) + '" /></div></div>';
+          h += '<div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end">';
+          h += '<div><div class="subtle" style="margin-bottom:3px">智能体</div>' + renderDropdown("tm-m-agent-" + curMember.id, curMember.agentId, state.data.agents.map(function (a) { return { value: a.id, label: a.name }; }), "dd-wrap--full") + "</div>";
+          h += '<div><div class="subtle" style="margin-bottom:3px">默认模型</div>' + (mAg.modelSwitchable ? renderDropdown("tm-m-model-" + curMember.id, curMember.model, mAg.models.map(function (md) { return { value: md, label: md }; }), "dd-wrap--full") : '<input class="input" value="' + esc(mAg.models[0]) + '" disabled />') + "</div>";
+          h += '<div><div class="subtle" style="margin-bottom:3px">工具权限</div><div class="seg-ctrl"><button type="button" class="seg-ctrl__btn" data-action="set-member-perm" data-team-id="' + esc(curTeam.id) + '" data-member-id="' + esc(curMember.id) + '" data-perm="只读" aria-pressed="' + (curMember.permission === "只读" ? "true" : "false") + '">只读</button><button type="button" class="seg-ctrl__btn" data-action="set-member-perm" data-team-id="' + esc(curTeam.id) + '" data-member-id="' + esc(curMember.id) + '" data-perm="读写" aria-pressed="' + (curMember.permission === "读写" ? "true" : "false") + '">读写</button></div></div></div>';
+          h += "</div></div>";
+
+          h += '<div class="card"><div class="card__head"><span>挂载技能</span><span class="subtle">点击循环切换：未选 → 必选 → 可用</span></div><div class="card__body row-gap">';
+          state.data.skills.forEach(function (sk) {
+            var req = (curMember.requiredSkillIds || []).indexOf(sk.id) >= 0, avail = (curMember.availableSkillIds || []).indexOf(sk.id) >= 0;
+            var lbl = req ? ("✓ 必选: " + sk.name) : (avail ? ("○ 可用: " + sk.name) : ("+ " + sk.name));
+            h += '<button type="button" class="chip" data-action="cycle-member-skill" data-team-id="' + esc(curTeam.id) + '" data-member-id="' + esc(curMember.id) + '" data-skill-id="' + esc(sk.id) + '" aria-pressed="' + ((req || avail) ? "true" : "false") + '">' + esc(lbl) + "</button>";
+          });
+          h += "</div></div>";
+
+          h += '<div class="card"><div class="card__head"><span>角色常驻指令（Markdown）</span></div><div class="card__body">';
+          h += renderMdEditor("member-inst-" + curMember.id, curMember.instructions || "", "edit-member-instructions", 9, 'data-team-id="' + esc(curTeam.id) + '" data-member-id="' + esc(curMember.id) + '"', "作为常驻系统前缀注入到该成员的每次会话…");
+          h += "</div></div>";
+        }
+        h += "</div></div>";
+      } else {
+        h += '<div class="stack-md">';
+        h += '<div class="card"><div class="card__head"><span>基本信息与协作规范</span></div><div class="card__body stack-md">';
+        h += '<div><div class="subtle" style="margin-bottom:3px">小队名称</div><input class="input" style="max-width:340px" data-action="edit-team-name" data-team-id="' + esc(curTeam.id) + '" value="' + esc(curTeam.name) + '" /></div>';
+        h += '<div><div class="subtle" style="margin-bottom:4px">小队简介与规范（Markdown）</div>' + renderMdEditor("team-desc-" + curTeam.id, curTeam.description, "edit-team-desc", 9, 'data-team-id="' + esc(curTeam.id) + '"', "描述小队适用场景、协作规范与交付红线…") + "</div>";
+        h += "</div></div>";
+
+        h += '<div class="card"><div class="card__head"><span>调度与可选 Leader</span></div><div class="card__body stack-md">';
+        h += '<label class="row-gap" style="cursor:pointer"><input type="checkbox" data-action="toggle-team-leader" data-team-id="' + esc(curTeam.id) + '" ' + (curTeam.useLeader ? "checked" : "") + " /><span>启用可选 Leader（仅在澄清裁剪、人工 @ 指令与异常时仲裁，不驱动主干）</span></label>";
+        if (curTeam.useLeader) {
+          h += '<div style="display:grid;grid-template-columns:1fr 180px;gap:10px">';
+          h += '<div><div class="subtle" style="margin-bottom:3px">指定 Leader 成员</div>' + renderDropdown("tm-leader-" + curTeam.id, curTeam.leaderMemberId, [{ value: "", label: "未指定" }].concat(curTeam.members.map(function (m) { return { value: m.id, label: m.name }; })), "dd-wrap--full") + "</div>";
+          h += '<div><div class="subtle" style="margin-bottom:3px">单次 @ 熔断上限</div><input class="input mono" data-action="edit-team-rounds" data-team-id="' + esc(curTeam.id) + '" value="' + esc(curTeam.maxDispatchRounds || 6) + '" /></div></div>';
+        }
+        h += "</div></div>";
+
+        h += '<div class="card"><div class="card__head"><span>关联的工作流 (' + boundWfs.length + ')</span></div><div class="card__body">';
+        if (!boundWfs.length) h += '<div class="subtle">暂无工作流绑定此小队。</div>';
+        else {
+          h += '<div class="row-gap">';
+          boundWfs.forEach(function (w) {
+            h += '<button type="button" class="chip" data-action="jump-workflow-detail" data-wf-id="' + esc(w.id) + '">' + esc(w.name) + " →</button>";
+          });
+          h += "</div>";
+        }
+        h += "</div></div></div>";
+      }
+    }
   } else if (state.studioSection === "workflows") {
     if (state.workflowViewMode === "list") {
       h += '<div class="section-header"><h3>工作流</h3><button type="button" class="btn btn-primary" data-action="open-new-workflow-modal">' + icon("plus", "ico-sm") + " 新建工作流</button></div>";

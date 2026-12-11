@@ -162,11 +162,15 @@ document.getElementById("app").addEventListener("click", function (e) {
     else if (ddId.indexOf("issue-team-") === 0) { getIssue(ddId.slice(11)).teamId = val; }
     else if (ddId === "am-type" && state.agentModal) { state.agentModal.type = val; state.agentModal.command = val; }
     else if (ddId === "am-display" && state.agentModal) state.agentModal.displayMode = val;
-    else if (ddId === "md-agent" && state.memberDrawer) {
-      state.memberDrawer.agentId = val;
-      state.memberDrawer.model = getAgent(val).models[0];
-    } else if (ddId === "md-model" && state.memberDrawer) state.memberDrawer.model = val;
-    else if (ddId === "md-perm" && state.memberDrawer) state.memberDrawer.permission = val;
+    else if (ddId.indexOf("tm-m-agent-") === 0) {
+      var tmA = getTeam(state.selectedTeamId), mbA = getTeamMember(tmA, ddId.slice(11));
+      if (mbA) { mbA.agentId = val; mbA.model = getAgent(val).models[0]; }
+    } else if (ddId.indexOf("tm-m-model-") === 0) {
+      var tmM = getTeam(state.selectedTeamId), mbM = getTeamMember(tmM, ddId.slice(11));
+      if (mbM) mbM.model = val;
+    } else if (ddId.indexOf("tm-leader-") === 0) {
+      getTeam(ddId.slice(10)).leaderMemberId = val;
+    }
     else if (ddId === "nwm-tpl" && state.newWorkflowModal) state.newWorkflowModal.templateId = val;
     else if (ddId === "nwm-team" && state.newWorkflowModal) state.newWorkflowModal.teamId = val;
     else if (ddId === "nlm-wf" && state.newLabelModal) state.newLabelModal.workflowId = val;
@@ -199,7 +203,7 @@ document.getElementById("app").addEventListener("click", function (e) {
       else { state.activeView = "issues"; state.issuesTopTab = "inbox"; }
     } else if (tg === "sessions") { state.activeView = "sessions"; state.selectedSessionId = "s-standalone-1"; }
     else if (tg === "st-agents") { state.activeView = "studio"; state.studioSection = "agents"; }
-    else if (tg === "st-teams") { state.activeView = "studio"; state.studioSection = "teams"; }
+    else if (tg === "st-teams") { state.activeView = "studio"; state.studioSection = "teams"; state.teamViewMode = "list"; }
     else if (tg === "st-workflows") { state.activeView = "studio"; state.studioSection = "workflows"; state.workflowViewMode = "detail"; }
     else if (tg === "settings") { state.activeView = "settings"; state.settingsSection = "board"; }
     render(); return;
@@ -343,27 +347,36 @@ document.getElementById("app").addEventListener("click", function (e) {
 
   // 技能与标签
   if (act === "set-label-scope") { state.labelScopeFilter = target.getAttribute("data-val"); render(); return; }
+  if (act === "set-skill-origin") { state.skillOriginFilter = target.getAttribute("data-val"); render(); return; }
+  if (act === "select-skill") { state.selectedSkillId = target.getAttribute("data-skill-id"); render(); return; }
+  if (act === "update-managed-skill") { toast("已是最新托管版本"); render(); return; }
+  if (act === "jump-team-member") {
+    state.studioSection = "teams"; state.teamViewMode = "detail"; state.teamDetailTab = "members";
+    state.selectedTeamId = target.getAttribute("data-team-id");
+    state.selectedTeamMemberId = target.getAttribute("data-member-id");
+    render(); return;
+  }
   if (act === "scan-local-skills") { toast("已重新扫描 ~/.agents/skills、~/.claude/skills 与 ~/.codex/skills"); render(); return; }
   if (act === "open-skill-modal") { state.newSkillModal = { mode: "git", url: "", zipFileName: "", localDir: "~/.claude/skills", localName: "", conflict: "overwrite" }; render(); return; }
   if (act === "set-skill-modal-mode" && state.newSkillModal) { state.newSkillModal.mode = target.getAttribute("data-mode"); render(); return; }
   if (act === "pick-mock-zip" && state.newSkillModal) { state.newSkillModal.zipFileName = "api-contract-check.skill.zip"; render(); return; }
   if (act === "save-skill-modal" && state.newSkillModal) {
-    var sm = state.newSkillModal, newName = "";
+    var sm = state.newSkillModal, newName = "", newSkId = "sk-" + Date.now();
     if (sm.mode === "git") {
       if (!sm.url.trim()) { toast("请输入仓库或技能地址"); return; }
       newName = sm.url.trim().replace(/\/+$/, "").split("/").pop().replace(/\.git$/, "") || "remote-skill";
-      state.data.skills.push({ id: "sk-" + Date.now(), name: newName, origin: "managed", sourceLabel: "仓库地址", location: "~/.redwhisk/skills/" + newName, agents: ["全部类型"] });
+      state.data.skills.push({ id: newSkId, name: newName, origin: "managed", sourceLabel: "仓库地址", location: "~/.redwhisk/skills/" + newName, hash: "sha256:new8a12f", agents: ["全部类型"], summary: "从仓库地址拉取的托管技能。", content: "# " + newName + "\n\n来自 `" + sm.url.trim() + "`。" });
     } else if (sm.mode === "zip") {
       if (!sm.zipFileName) { toast("请先选择 .zip 或 .skill 文件"); return; }
       newName = sm.zipFileName.replace(/\.(skill\.zip|zip|skill)$/i, "");
-      state.data.skills.push({ id: "sk-" + Date.now(), name: newName, origin: "managed", sourceLabel: "ZIP 上传", location: "~/.redwhisk/skills/" + newName, agents: ["全部类型"] });
+      state.data.skills.push({ id: newSkId, name: newName, origin: "managed", sourceLabel: "ZIP 上传", location: "~/.redwhisk/skills/" + newName, hash: "sha256:zip4c910", agents: ["全部类型"], summary: "从压缩包上传解压的托管技能。", content: "# " + newName + "\n\n解压自 `" + sm.zipFileName + "`。" });
     } else {
       if (!sm.localName.trim()) { toast("请输入技能目录名称"); return; }
       newName = sm.localName.trim();
       var localAgents = sm.localDir === "~/.claude/skills" ? ["claude"] : (sm.localDir === "~/.codex/skills" ? ["codex"] : ["claude", "codex"]);
-      state.data.skills.push({ id: "sk-" + Date.now(), name: newName, origin: "local", sourceLabel: "本机引用", location: sm.localDir + "/" + newName, agents: localAgents });
+      state.data.skills.push({ id: newSkId, name: newName, origin: "local", sourceLabel: "本机引用", location: sm.localDir + "/" + newName, hash: "-", agents: localAgents, summary: "本机全局目录引用。", content: "# " + newName + "\n\n本地目录 `" + sm.localDir + "/" + newName + "`。" });
     }
-    state.newSkillModal = null; toast("已添加技能「" + newName + "」"); render(); return;
+    state.selectedSkillId = newSkId; state.newSkillModal = null; toast("已添加技能「" + newName + "」"); render(); return;
   }
   if (act === "open-delete-skill-modal") {
     var skId = target.getAttribute("data-skill-id"), skRefs = [];
@@ -385,55 +398,114 @@ document.getElementById("app").addEventListener("click", function (e) {
         mb.availableSkillIds = (mb.availableSkillIds || []).filter(function (id) { return id !== dSkId; });
       });
     });
+    if (state.selectedSkillId === dSkId) state.selectedSkillId = state.data.skills[0] ? state.data.skills[0].id : "";
     state.deleteSkillModal = null; toast("已删除技能"); render(); return;
   }
   if (act === "open-label-modal") { state.newLabelModal = { name: "", workflowId: "" }; render(); return; }
   if (act === "save-label-modal" && state.newLabelModal) { if (state.newLabelModal.name.trim()) state.data.labels.push({ id: "lbl-" + Date.now(), name: state.newLabelModal.name.trim(), color: "#2563eb", scope: "global", workflowId: state.newLabelModal.workflowId }); state.newLabelModal = null; render(); return; }
   if (act === "delete-label") { state.data.labels = state.data.labels.filter(function (l) { return l.id !== target.getAttribute("data-label-id"); }); render(); return; }
 
-  // 小队
-  if (act === "select-team") { state.selectedTeamId = target.getAttribute("data-team-id"); render(); return; }
+  // 小队（先全宽列表 → 点进全宽详情工作区）
+  if (act === "open-team-detail") {
+    if (e.target.closest("[data-stop-card]") && target.classList.contains("team-card")) return;
+    var otid = target.getAttribute("data-team-id"), otm = getTeam(otid);
+    state.selectedTeamId = otid; state.teamViewMode = "detail"; state.teamDetailTab = "members";
+    state.selectedTeamMemberId = otm.members[0] ? otm.members[0].id : "";
+    render(); return;
+  }
+  if (act === "back-team-list") { state.teamViewMode = "list"; render(); return; }
+  if (act === "set-team-tab") { state.teamDetailTab = target.getAttribute("data-tab"); render(); return; }
+  if (act === "select-team-member") { if (!e.target.closest("[data-stop-card]")) { state.selectedTeamMemberId = target.getAttribute("data-member-id"); render(); } return; }
   if (act === "set-default-team") { state.data.teams.forEach(function (t) { t.isDefault = t.id === target.getAttribute("data-team-id"); }); render(); return; }
-  if (act === "clone-team") { var stT = getTeam(target.getAttribute("data-team-id")), ctT = JSON.parse(JSON.stringify(stT)); ctT.id = "team-" + Date.now(); ctT.name = stT.name + " 副本"; ctT.isDefault = false; state.data.teams.push(ctT); state.selectedTeamId = ctT.id; toast("已复制小队"); render(); return; }
-  if (act === "delete-team") { if (state.data.teams.length > 1) { state.data.teams = state.data.teams.filter(function (t) { return t.id !== target.getAttribute("data-team-id"); }); state.selectedTeamId = state.data.teams[0].id; } render(); return; }
+  if (act === "clone-team") {
+    var stT = getTeam(target.getAttribute("data-team-id")), ctT = JSON.parse(JSON.stringify(stT));
+    ctT.id = "team-" + Date.now(); ctT.name = stT.name + " 副本"; ctT.isDefault = false;
+    state.data.teams.push(ctT); state.selectedTeamId = ctT.id; state.teamViewMode = "detail"; state.teamDetailTab = "members";
+    state.selectedTeamMemberId = ctT.members[0] ? ctT.members[0].id : "";
+    toast("已复制小队"); render(); return;
+  }
   if (act === "open-new-team-modal") { state.newTeamModal = { name: "", description: "" }; render(); return; }
   if (act === "save-new-team-modal" && state.newTeamModal) {
     if (!state.newTeamModal.name.trim()) { toast("请输入小队名称"); return; }
     var ntid = "team-" + Date.now();
-    state.data.teams.push({ id: ntid, name: state.newTeamModal.name.trim(), isDefault: false, useLeader: false, description: state.newTeamModal.description, members: [] });
-    state.selectedTeamId = ntid; state.newTeamModal = null; render(); return;
+    state.data.teams.push({ id: ntid, name: state.newTeamModal.name.trim(), isDefault: false, useLeader: false, leaderMemberId: "", maxDispatchRounds: 6, description: state.newTeamModal.description, members: [] });
+    state.selectedTeamId = ntid; state.teamViewMode = "detail"; state.teamDetailTab = "members"; state.selectedTeamMemberId = ""; state.newTeamModal = null;
+    render(); return;
   }
-  if (act === "open-member-drawer") {
-    var tid = target.getAttribute("data-team-id"), mid = target.getAttribute("data-member-id"), tm = getTeam(tid);
-    if (mid) {
-      var em = getTeamMember(tm, mid);
-      state.memberDrawer = { teamId: tid, memberId: mid, name: em.name, summary: em.summary, agentId: em.agentId, model: em.model, permission: em.permission, requiredSkillIds: (em.requiredSkillIds || []).slice(), availableSkillIds: (em.availableSkillIds || []).slice(), instructions: em.instructions || "" };
-    } else {
-      var dag = state.data.agents[0];
-      state.memberDrawer = { teamId: tid, memberId: null, name: "", summary: "", agentId: dag.id, model: dag.models[0], permission: "读写", requiredSkillIds: [], availableSkillIds: [], instructions: "" };
+  if (act === "open-delete-team-modal") {
+    var dtId = target.getAttribute("data-team-id");
+    var boundWfs = state.data.workflows.filter(function (w) { return w.teamId === dtId; });
+    state.deleteTeamModal = { teamId: dtId, isLast: state.data.teams.length <= 1, workflows: boundWfs };
+    render(); return;
+  }
+  if (act === "confirm-delete-team" && state.deleteTeamModal) {
+    var dtId2 = state.deleteTeamModal.teamId;
+    if (state.data.teams.length > 1) {
+      state.data.teams = state.data.teams.filter(function (t) { return t.id !== dtId2; });
+      var fallbackTm = state.data.teams.find(function (t) { return t.isDefault; }) || state.data.teams[0];
+      state.data.workflows.forEach(function (w) { if (w.teamId === dtId2) w.teamId = fallbackTm.id; });
+      state.selectedTeamId = fallbackTm.id; state.teamViewMode = "list";
+      toast("已删除小队");
+    }
+    state.deleteTeamModal = null; render(); return;
+  }
+  if (act === "add-team-member") {
+    var atm = getTeam(target.getAttribute("data-team-id")), dag = state.data.agents[0], nmid = "m-" + Date.now();
+    atm.members.push({ id: nmid, name: "新成员", summary: "", agentId: dag.id, model: dag.models[0], permission: "读写", requiredSkillIds: [], availableSkillIds: [], instructions: "" });
+    state.selectedTeamMemberId = nmid; render(); return;
+  }
+  if (act === "clone-team-member") {
+    var ctm = getTeam(target.getAttribute("data-team-id")), srcM = getTeamMember(ctm, target.getAttribute("data-member-id"));
+    if (srcM) {
+      var cm = JSON.parse(JSON.stringify(srcM)); cm.id = "m-" + Date.now(); cm.name = srcM.name + " 副本";
+      ctm.members.push(cm); state.selectedTeamMemberId = cm.id; toast("已复制成员");
     }
     render(); return;
   }
-  if (act === "cycle-md-skill" && state.memberDrawer) {
-    var skid = target.getAttribute("data-skill-id"), mdw = state.memberDrawer;
-    var ri = mdw.requiredSkillIds.indexOf(skid), ai2 = mdw.availableSkillIds.indexOf(skid);
-    if (ri >= 0) { mdw.requiredSkillIds.splice(ri, 1); mdw.availableSkillIds.push(skid); }
-    else if (ai2 >= 0) { mdw.availableSkillIds.splice(ai2, 1); }
-    else { mdw.requiredSkillIds.push(skid); }
+  if (act === "move-team-member") {
+    var mtm = getTeam(target.getAttribute("data-team-id")), idxMb = Number(target.getAttribute("data-idx")), dirMb = Number(target.getAttribute("data-dir"));
+    if (idxMb + dirMb >= 0 && idxMb + dirMb < mtm.members.length) {
+      var tmpMb = mtm.members[idxMb]; mtm.members[idxMb] = mtm.members[idxMb + dirMb]; mtm.members[idxMb + dirMb] = tmpMb;
+    }
     render(); return;
   }
-  if (act === "save-member-drawer" && state.memberDrawer) {
-    var mm = state.memberDrawer, tm2 = getTeam(mm.teamId);
-    if (!mm.name.trim()) { toast("请输入成员名称"); return; }
-    if (mm.memberId) {
-      var em2 = getTeamMember(tm2, mm.memberId);
-      em2.name = mm.name.trim(); em2.summary = mm.summary; em2.agentId = mm.agentId; em2.model = mm.model; em2.permission = mm.permission; em2.requiredSkillIds = mm.requiredSkillIds; em2.availableSkillIds = mm.availableSkillIds; em2.instructions = mm.instructions;
-    } else {
-      tm2.members.push({ id: "m-" + Date.now(), name: mm.name.trim(), summary: mm.summary, agentId: mm.agentId, model: mm.model, permission: mm.permission, requiredSkillIds: mm.requiredSkillIds, availableSkillIds: mm.availableSkillIds, instructions: mm.instructions });
-    }
-    state.memberDrawer = null; toast("已保存小队成员"); render(); return;
+  if (act === "set-member-perm") {
+    var ptm = getTeam(target.getAttribute("data-team-id")), pmb = getTeamMember(ptm, target.getAttribute("data-member-id"));
+    if (pmb) pmb.permission = target.getAttribute("data-perm");
+    render(); return;
   }
-  if (act === "delete-team-member") { var tm3 = getTeam(target.getAttribute("data-team-id")); tm3.members = tm3.members.filter(function (m) { return m.id !== target.getAttribute("data-member-id"); }); render(); return; }
+  if (act === "cycle-member-skill") {
+    var stm = getTeam(target.getAttribute("data-team-id")), smb = getTeamMember(stm, target.getAttribute("data-member-id")), cSkId = target.getAttribute("data-skill-id");
+    if (smb) {
+      smb.requiredSkillIds = smb.requiredSkillIds || []; smb.availableSkillIds = smb.availableSkillIds || [];
+      var ri = smb.requiredSkillIds.indexOf(cSkId), ai2 = smb.availableSkillIds.indexOf(cSkId);
+      if (ri >= 0) { smb.requiredSkillIds.splice(ri, 1); smb.availableSkillIds.push(cSkId); }
+      else if (ai2 >= 0) { smb.availableSkillIds.splice(ai2, 1); }
+      else { smb.requiredSkillIds.push(cSkId); }
+    }
+    render(); return;
+  }
+  if (act === "open-delete-member-modal") {
+    var dmtId = target.getAttribute("data-team-id"), dmId = target.getAttribute("data-member-id"), nRefs = [];
+    state.data.workflows.forEach(function (w) {
+      if (w.teamId === dmtId) w.steps.forEach(function (st) { if (st.teamMemberId === dmId) nRefs.push({ wfName: w.name, stepName: st.name }); });
+    });
+    state.deleteMemberModal = { teamId: dmtId, memberId: dmId, nodeRefs: nRefs };
+    render(); return;
+  }
+  if (act === "confirm-delete-member" && state.deleteMemberModal) {
+    var dmm2 = state.deleteMemberModal, tmDel = getTeam(dmm2.teamId);
+    tmDel.members = tmDel.members.filter(function (m) { return m.id !== dmm2.memberId; });
+    if (tmDel.leaderMemberId === dmm2.memberId) tmDel.leaderMemberId = "";
+    state.data.workflows.forEach(function (w) { if (w.teamId === dmm2.teamId) w.steps.forEach(function (st) { if (st.teamMemberId === dmm2.memberId) st.teamMemberId = ""; }); });
+    state.selectedTeamMemberId = tmDel.members[0] ? tmDel.members[0].id : "";
+    state.deleteMemberModal = null; toast("已移除成员"); render(); return;
+  }
+  if (act === "jump-workflow-detail") {
+    var jwid = target.getAttribute("data-wf-id"), jwf = getWorkflow(jwid);
+    state.studioSection = "workflows"; state.workflowViewMode = "detail"; state.selectedWorkflowId = jwid; state.selectedWorkflowStepId = jwf.steps[0].id;
+    render(); return;
+  }
 
   // 工作流（仅进行中流水线）
   if (act === "open-workflow-detail") { var wid = target.getAttribute("data-wf-id"), wf = getWorkflow(wid); state.selectedWorkflowId = wid; state.selectedWorkflowStepId = wf.steps[0].id; state.workflowViewMode = "detail"; render(); return; }
@@ -522,7 +594,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     i3.links.push({ id: "l-" + Date.now(), kind: state.publishModal.trackerKind, key: k3, role: "published", syncStatus: "synced" });
     state.publishModal = null; toast("已推送 " + k3); render(); return;
   }
-  if (act === "close-modals") { state.agentModal = state.deleteAgentModal = state.memberDrawer = state.newTeamModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null; render(); return; }
+  if (act === "close-modals") { state.agentModal = state.deleteAgentModal = state.newTeamModal = state.deleteTeamModal = state.deleteMemberModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null; render(); return; }
 });
 
 document.getElementById("app").addEventListener("change", function (e) {
@@ -545,9 +617,12 @@ document.getElementById("app").addEventListener("input", function (e) {
   else if (act === "edit-step-checklist") getWorkflowStep(getWorkflow(t.getAttribute("data-wf-id")), t.getAttribute("data-step-id")).approvalChecklist = t.value;
   else if (act === "edit-step-reworks") getWorkflowStep(getWorkflow(t.getAttribute("data-wf-id")), t.getAttribute("data-step-id")).maxReworks = Number(t.value) || 3;
   else if (act === "edit-step-inst") getWorkflowStep(getWorkflow(t.getAttribute("data-wf-id")), t.getAttribute("data-step-id")).instruction = t.value;
-  else if (act === "edit-md-name" && state.memberDrawer) state.memberDrawer.name = t.value;
-  else if (act === "edit-md-summary" && state.memberDrawer) state.memberDrawer.summary = t.value;
-  else if (act === "edit-md-instructions" && state.memberDrawer) state.memberDrawer.instructions = t.value;
+  else if (act === "search-skills") { state.skillSearch = t.value; render(); }
+  else if (act === "edit-skill-content") { var skE = state.data.skills.find(function (s) { return s.id === t.getAttribute("data-skill-id"); }); if (skE) skE.content = t.value; }
+  else if (act === "edit-team-rounds") getTeam(t.getAttribute("data-team-id")).maxDispatchRounds = Number(t.value) || 6;
+  else if (act === "edit-member-name") { var mbN = getTeamMember(getTeam(t.getAttribute("data-team-id")), t.getAttribute("data-member-id")); if (mbN) mbN.name = t.value; }
+  else if (act === "edit-member-summary") { var mbS = getTeamMember(getTeam(t.getAttribute("data-team-id")), t.getAttribute("data-member-id")); if (mbS) mbS.summary = t.value; }
+  else if (act === "edit-member-instructions") { var mbI = getTeamMember(getTeam(t.getAttribute("data-team-id")), t.getAttribute("data-member-id")); if (mbI) mbI.instructions = t.value; }
   else if (act === "edit-am-name" && state.agentModal) state.agentModal.name = t.value;
   else if (act === "edit-am-cmd" && state.agentModal) state.agentModal.command = t.value;
   else if (act === "edit-nt-name" && state.newTeamModal) state.newTeamModal.name = t.value;
@@ -584,7 +659,7 @@ document.getElementById("app").addEventListener("submit", function (e) {
 window.addEventListener("keydown", function (e) {
   if (e.key === "Escape") {
     state.openDropdownId = state.splitLaunchOpenFor = state.agentArgsPopoverId = null;
-    state.agentModal = state.deleteAgentModal = state.memberDrawer = state.newTeamModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null;
+    state.agentModal = state.deleteAgentModal = state.newTeamModal = state.deleteTeamModal = state.deleteMemberModal = state.newWorkflowModal = state.newLabelModal = state.newSkillModal = state.deleteSkillModal = state.planningDisableModal = state.launchModal = state.promoteModal = state.publishModal = state.rerunModal = null;
     state.inboxDrawerOpen = false; render();
   }
 });
