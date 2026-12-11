@@ -117,7 +117,6 @@ export interface AgentsFeatureMessages {
   tuiArchiveLoading: string;
   tuiArchiveEmpty: string;
   tuiArchiveLoadFailed: string;
-  readOnlyCompletedIssue: string;
   permissionCard: string;
   sessionListControls: string;
   sessionListView: string;

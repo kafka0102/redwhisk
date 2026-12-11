@@ -1,8 +1,8 @@
 //! TUI 会话 Provider session id 异步捕获与缺失单次补查编排。
 //!
-//! 统一调度 Codex / Grok TUI / Antigravity TUI 的后台捕获与按需单次补查回写。
+//! 统一调度 Codex / Grok TUI / Antigravity TUI / OpenCode TUI 的后台捕获与按需单次补查回写。
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 
 use crate::db::agent_session_repository::AgentSessionRepository;
@@ -14,6 +14,8 @@ use crate::types::agent_session::AgentSessionRecord;
 use super::antigravity_session_id_capture;
 use super::codex_session_id_capture::{self, should_attempt_codex_session_capture};
 use super::grok_session_id_capture;
+use super::grok_tui_archive::TuiArchiveSource;
+use super::opencode_session_id_capture;
 use super::service::{preferred_session_cwd, AgentSessionService};
 
 /// Provider 会话标识的捕获来源。
@@ -25,6 +27,8 @@ enum ProviderSessionIdSource {
     GrokTui,
     /// Antigravity TUI：扫本机 `conversation_summaries.db`（见 `antigravity_session_id_capture`）。
     AntigravityTui,
+    /// OpenCode TUI：扫本机 `opencode.db`（见 `opencode_session_id_capture`）。
+    OpenCodeTui,
 }
 
 /// TUI 启动后尽力捕获 Provider 会话标识；失败不阻断启动。
@@ -70,6 +74,9 @@ fn provider_session_id_source(
     if antigravity_session_id_capture::should_attempt(agent_type, display_mode) {
         return Some(ProviderSessionIdSource::AntigravityTui);
     }
+    if opencode_session_id_capture::should_attempt(agent_type, display_mode) {
+        return Some(ProviderSessionIdSource::OpenCodeTui);
+    }
     None
 }
 
@@ -92,10 +99,14 @@ fn detect_provider_session_id(
             let db_path = antigravity_session_id_capture::resolve_summaries_db_path(data_dir)?;
             antigravity_session_id_capture::resolve(&db_path, working_dir, started_at)
         }
+        ProviderSessionIdSource::OpenCodeTui => {
+            let db_path = opencode_session_id_capture::resolve_db_path(data_dir)?;
+            opencode_session_id_capture::resolve(&db_path, working_dir, started_at)
+        }
     }
 }
 
-/// 库内 `provider_session_id` 为空时，按本次启动的 cwd 单次补查 Grok / Antigravity 本机会话记录并回写。
+/// 库内 `provider_session_id` 为空时，按本次启动的 cwd 单次补查 Grok / Antigravity / OpenCode 本机会话记录并回写。
 ///
 /// 已有非空标识原样返回，不覆盖。
 pub(super) fn backfill_missing_tui_provider_session_id(
@@ -104,34 +115,124 @@ pub(super) fn backfill_missing_tui_provider_session_id(
     session: &AgentSessionRecord,
     agent_type: &AgentType,
 ) -> Option<String> {
-    let stored = session
-        .provider_session_id
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-        .map(str::to_string);
+    let user_home = crate::local_data_path::user_home_from_data_dir(data_dir);
+    backfill_tui_provider_session_id_with_repo(
+        &service.agent_session_repository,
+        user_home.as_deref(),
+        session,
+        agent_type,
+        None,
+    )
+}
+
+/// TUI `provider_session_id` 单次补查定位到的本机存储目标。
+pub(super) enum BackfillStoreTarget {
+    Grok(PathBuf),
+    Antigravity(PathBuf),
+    OpenCode(PathBuf),
+}
+
+/// 解析单次补查所需的本机存储路径；`user_home` 缺失或为空时不回退读取宿主 `$HOME`。
+pub(super) fn resolve_backfill_store_target(
+    user_home: Option<&Path>,
+    agent_type: &AgentType,
+    display_mode: &str,
+    grok_sessions_root_override: Option<&Path>,
+) -> Option<BackfillStoreTarget> {
+    let home = user_home.filter(|path| !path.as_os_str().is_empty());
+    if grok_session_id_capture::should_attempt(agent_type, display_mode) {
+        let sessions_root = grok_sessions_root_override
+            .map(Path::to_path_buf)
+            .or_else(|| home.map(grok_session_id_capture::sessions_root_from_home))?;
+        Some(BackfillStoreTarget::Grok(sessions_root))
+    } else if antigravity_session_id_capture::should_attempt(agent_type, display_mode) {
+        let db_path = home.map(antigravity_session_id_capture::summaries_db_path_from_home)?;
+        Some(BackfillStoreTarget::Antigravity(db_path))
+    } else if opencode_session_id_capture::should_attempt(agent_type, display_mode) {
+        let db_path = home.map(super::grok_tui_archive::default_opencode_db_path)?;
+        Some(BackfillStoreTarget::OpenCode(db_path))
+    } else {
+        None
+    }
+}
+
+/// 归档与续接共享的单次补查核心；`repo` 可绑定普通连接或活动事务。
+pub(super) fn backfill_tui_provider_session_id_with_repo(
+    repo: &AgentSessionRepository<'_>,
+    user_home: Option<&Path>,
+    session: &AgentSessionRecord,
+    agent_type: &AgentType,
+    grok_sessions_root_override: Option<&Path>,
+) -> Option<String> {
+    let stored = non_empty_provider_session_id(session.provider_session_id.as_deref());
     if stored.is_some() {
         return stored;
     }
 
+    let target = resolve_backfill_store_target(
+        user_home,
+        agent_type,
+        &session.display_mode,
+        grok_sessions_root_override,
+    )?;
     let cwd = preferred_session_cwd(session);
-    let detected = if grok_session_id_capture::should_attempt(agent_type, &session.display_mode) {
-        let sessions_root = grok_session_id_capture::resolve_sessions_root(data_dir)?;
-        grok_session_id_capture::resolve_once(&sessions_root, &cwd, session.started_at)?
-    } else if antigravity_session_id_capture::should_attempt(agent_type, &session.display_mode) {
-        let db_path = antigravity_session_id_capture::resolve_summaries_db_path(data_dir)?;
-        antigravity_session_id_capture::resolve_once(&db_path, &cwd, session.started_at)?
-    } else {
-        return None;
+    let detected = match target {
+        BackfillStoreTarget::Grok(sessions_root) => {
+            grok_session_id_capture::resolve_once(&sessions_root, &cwd, session.started_at)?
+        }
+        BackfillStoreTarget::Antigravity(db_path) => {
+            antigravity_session_id_capture::resolve_once(&db_path, &cwd, session.started_at)?
+        }
+        BackfillStoreTarget::OpenCode(db_path) => {
+            opencode_session_id_capture::resolve_once(&db_path, &cwd, session.started_at)?
+        }
     };
 
-    service
-        .agent_session_repository
-        .update_provider_session_id(session.id, &detected)
+    repo.update_provider_session_id(session.id, &detected)
         .ok()
         .flatten()
-        .and_then(|updated| updated.provider_session_id)
-        .filter(|value| !value.trim().is_empty())
+        .and_then(|updated| non_empty_provider_session_id(updated.provider_session_id.as_deref()))
         .or(Some(detected))
+}
+
+/// 归档前统一补查缺失 `provider_session_id` 并组装 `TuiArchiveSource`。
+///
+/// 已有非空标识保留原值；原为空/空白且补查未命中时传 `None`。
+pub(crate) fn prepare_tui_archive_source_with_backfill(
+    repo: &AgentSessionRepository<'_>,
+    session: &AgentSessionRecord,
+    agent_type: Option<AgentType>,
+    codex_home: Option<PathBuf>,
+    user_home: Option<&Path>,
+    grok_sessions_root_override: Option<PathBuf>,
+) -> TuiArchiveSource {
+    let resolved = agent_type
+        .as_ref()
+        .and_then(|kind| {
+            backfill_tui_provider_session_id_with_repo(
+                repo,
+                user_home,
+                session,
+                kind,
+                grok_sessions_root_override.as_deref(),
+            )
+        })
+        .or_else(|| non_empty_provider_session_id(session.provider_session_id.as_deref()));
+
+    TuiArchiveSource::new(
+        agent_type,
+        session,
+        codex_home,
+        user_home,
+        grok_sessions_root_override,
+    )
+    .with_provider_session_id(resolved)
+}
+
+fn non_empty_provider_session_id(value: Option<&str>) -> Option<String> {
+    value
+        .filter(|value| !value.trim().is_empty())
+        .map(str::to_string)
 }
 
 /// 兼容既有 Grok 测试调用入口。

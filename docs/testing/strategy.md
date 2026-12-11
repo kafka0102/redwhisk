@@ -28,7 +28,9 @@
 
 - 每个新 command 至少覆盖一个成功和一个失败路径。失败路径用 `scripts/check-rust-command-failure-tests.sh` 检查：新增命令要有一个 `#[test]`，函数体里同时出现命令名和 `expect_err`。
 - 新增可选 prop 的默认值与每个独立布尔门控（不得仅在与另一同时为真的门控重叠的路径下顺带覆盖），均须有单独的省略或隔离反例测试（改默认值或删单个子条件即红）。本规则及下列复合门控/回退边界隔离要求**同时适用于前端 TypeScript 与后端 Rust**；交卷前须逐项核对本次 `git diff` 新增的每个默认值、每个 `&&` / `||` 子条件、回退/安全边界分支与新增导出符号，确认各自都有一条省略或反例测试：
+  - **单门控真源（零叠层门控）**：同一布尔门控只在唯一真源处拦截，禁止在上下游或同组件内多层重复叠写同一条件（即使 V8 分支覆盖报 `0` 条未覆盖，叠层也会让单删其中一层测试仍全绿）；
   - **复合 `&&` / `||` 门控与分支覆盖**：禁止只用同时满足两边的夹具（如同时聚焦目标元素测 `isInside(target) || isInside(activeElement)`），必须固定一边为假、另一边为真分别构造反例；无修饰键的快捷键也须有纯按键反例锁定修饰键条件。前端 `bash scripts/check-frontend-gates.sh` 会在全量 `pnpm test` 之前前置校验改动前端生产文件的分支覆盖率与未覆盖行（也可随时单独跑 `pnpm test:coverage-changed`），后端同样须逐分支核查并补全删掉即红的反例测试后再交审；
+  - **宿主外部存储与空父路径隔离**：涉及 `src-tauri/src/local_data_path.rs` 的 `user_home_from_data_dir`、`$HOME` 或 `$XDG_DATA_HOME` 的测试，须先设置伪环境变量证明存储可命中，再分别覆盖 `None` 与空父目录 `Some("")` 均不泄漏宿主目录；且测试不得在工作区遗留 `.redwhisk` 或 `src-tauri/.redwhisk`（`run-cargo-filter.sh` 与 `check-rust-gates.sh` 会自动拦截失败）；
   - **静态资源与同值 i18n 键锁定**：锁定静态资源绑定（如 `<img>` `src`）时断言具体文件名（`expect(img).toHaveAttribute("src", expect.stringContaining("<filename>"))`），不用 `toBeTruthy()`；锁定单值或中英同值 i18n 键（如 `globalSettings.productName`）时，在 `try/finally` 内用 `i18n.addResource(...)` 临时覆写该键并断言渲染随覆写变化，确保源码退回硬编码即红；
   - **多级排序比较器**：每一级排序键的测试夹具必须让下一级键刻意反向（如次级比较 `created_at` 更大者故意取更大的 `project_id`），确保删掉当前级键后排序必然翻转。
   - **多级优先级匹配 / 回退链**（前后端通用）：每一级匹配夹具须让低优先级候选指向**不同结果**（构造同名/同键碰撞），且上级未命中或出错后的回落测试须携带本应走上级的入参（验证不会提前 `return`），确保删掉任一级或对调相邻两级即红。
@@ -42,11 +44,8 @@
 - 每个新状态或分支至少覆盖合法迁移、非法迁移和持久化回读。
 - event 测试覆盖乱序/重复、`epoch` 变化或 provider 不支持语义的安全降级。
 - migration 测试不能只验证空库；涉及变更/回填时必须验证历史数据。
-- 暂存 `src-tauri/migrations/*.sql` 或 migration 注册文件时，pre-commit 自动运行 `bash scripts/check-migration-schema.sh --cached`，执行 project、issue、agent session、settings 与 local-data 的 schema integration tests。该检查防止新增列后旧 schema 列清单继续漂移。
-- 前端跨 feature 测试文件同样受 [check-frontend-feature-boundaries.mjs](../../scripts/check-frontend-feature-boundaries.mjs) 静态 `import` / `export` / `import()` 棘轮约束，mock 存量跨 feature 模块须使用 `vi.hoisted()` + `vi.mock("<path>")`（禁止新增静态导入）；构造 `AgentSessionListItem` 测试数据时统一复用 [agent-session-fixture.ts](../../src/test/agent-session-fixture.ts) 的 `makeAgentSession(overrides)`，构造 `IssueBoardRecord` 测试数据时优先复用 [issue-fixture.ts](../../src/test/issue-fixture.ts) 的 `makeIssueBoardRecord(overrides)`（默认含 `source: "local"`，避免 `toBoardRecord` 将缺失 `source` 置空导致待办卡静默进只读详情），jsdom 驱动 `RichTextEditor` / `IssueDescriptionEditor`（Quill）输入统一复用 [rich-text-editor-helpers.ts](../../src/test/rich-text-editor-helpers.ts) 的 `setRichTextEditorValue`，断言 `AlertDialog`（底层为 `role="dialog"` + `[data-slot="alert-dialog-icon"]`，非 `role="alertdialog"`）统一复用 [alert-dialog-helpers.ts](../../src/test/alert-dialog-helpers.ts) 的 `expectAlertDialog` / `expectNoAlertDialog`。
-- **Rust `git merge --no-edit` 锁定**：`Command::output()` 子进程为非 TTY，Git 默认不启动编辑器；锁定 `--no-edit` 时在 `#[cfg(test)]` 中配合 `core.editor = false` 使用 `src-tauri/src/git/command.rs` 的 `with_git_merge_autoedit("yes", ...)` 守卫，避免删掉 `--no-edit` 仍绿。
-- **真实浏览器 CSS 测量（`*.browser.test.tsx`）**：手写静态 HTML 夹具中，凡对应 JSX 紧邻渲染的内联元素须无缝拼接（去掉标签间换行与缩进空白），避免空白文本节点掩盖 CSS `gap` 规则；锁定扩展占满类样式（如 `flex: 1 1 auto`）须配短内容夹具，锁定单行省略/防溢出须配超长内容夹具；断言 flex item 的 `display: inline-flex` 时按 CSS Flexbox 规范块化后的计算值 `"flex"` 断言（删掉声明回落 `"block"`）。
-- **超长测试文件拆分落位**：既有测试文件超过 1,000 行（如 `issue-mirror-board.test.tsx`、`issues-activity.test.tsx`）时，新特性或独立场景的集成测试优先新建同目录聚焦 `*.test.tsx` 文件，避免继续追加导致维护与评审成本膨胀。
+- **超长测试文件拆分落位**：前端测试文件由 `scripts/check-frontend-file-size.sh` 按 **1,500 行**上限执行（存量超限见 `scripts/frontend-test-file-size-allowlist.txt` 棘轮，只缩不涨）；新增特性或独立场景测试应新建同目录聚焦 `*.test.ts(x)` 文件，禁止继续向既有超长测试文件追加。
+- 编写测试时的跨 feature mock、共享夹具字典、Rust `git merge --no-edit` 守卫、真实浏览器测量夹具规则、文件树右键菜单测试入口与基线复现脚本见 [测试夹具与基线排查](./test-helpers.md)。
 
 ## 正式构建与测试构建
 
@@ -54,53 +53,24 @@
 
 改动 Rust 后用 [scripts/check-rust-gates.sh](../../scripts/check-rust-gates.sh)。其中的编译检查依次做增量 `cargo check --offline --lib --bins`、`cargo test --offline --lib --no-run` 与 `cargo check --offline --all-targets`。不要用全量测试或 `tauri build` / `pnpm build:macos` 代替正式编译检查。
 
-Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/run-cargo-filter.sh`，禁止用裸过滤零命中当作通过）：
+Rust 行为测试按影响范围分级执行（过滤一律通过 `bash scripts/run-cargo-filter.sh`，禁止用裸过滤零命中当作通过；`run-cargo-filter.sh` 与 `check-rust-gates.sh` 均会在收尾拦截工作区 `.redwhisk` / `src-tauri/.redwhisk` 残留）：
 
-- **单票 / 局部改动**：跑 `bash scripts/check-rust-gates.sh` + `bash scripts/run-cargo-filter.sh --lib <模块或用例过滤>`（如仅改特定 provider 或单模块命令）。
-- **系列收尾或改动跨模块公共层**（如 `db`、共享运行时、通用事件分发或状态机）：在门禁与定向测试之外，补跑全量 `bash scripts/run-cargo-filter.sh --lib-all`（涉及集成测试目标时按目标补跑 `--test <target>` 或 `cargo test`）。
+- **单票 / 局部改动**：跑 `bash scripts/check-rust-gates.sh` + `bash scripts/run-cargo-filter.sh --changed`（自动推导并串行执行全部受影响模块与集成测试，防止跨模块修改漏跑；指定单个过滤时用 `--lib <filter>`）。
+- **系列收尾或改动跨模块公共层**（如 `db`、共享运行时、通用事件分发或状态机）：直接跑一次 `bash scripts/check-rust-gates.sh && bash scripts/run-cargo-filter.sh --lib-all`（不再同树态下先串联跑单模块 `--lib` 子集重复耗时；涉及集成测试目标时按目标补跑 `--test <target>` 或 `cargo test`）。
 
 ## 完成前
 
-按 [AGENTS.md](../../AGENTS.md) 的门禁执行。依赖变更或切换含依赖 diff 的提交后先 `pnpm install`。运行 `pnpm format`、lint、typecheck、test、（按需）build 后都要复查 `git status --short`；文档改动至少核对内部相对链接、索引和引用。测试命令可能改写快照或生成文件时，同样复查工作区。注意：`vi.mock` 通过不代表真实依赖已安装，`typecheck`/`build` 仍会检查模块解析。Rust 改动还要通过 `scripts/check-rust-gates.sh`，不能只跑 `cargo test`。实现与调试期同仓 `cargo` 命令必须串行执行（避免 target 目录锁争用），且不将 Rust PTY/模块测试与 `bash scripts/check-frontend-gates.sh`（全量 Vitest）并发跑在同一台机器上争抢 CPU，防止 PTY 稳定性窗口假红；前端改动先跑 `pnpm typecheck`、`bash scripts/check-frontend-gates.sh --static-only` 与聚焦单测（含新增单个 `*.browser.test.tsx`），改动生产分支先用 `pnpm test:coverage-changed` 确认归零，全部通过后再运行完整 `bash scripts/check-frontend-gates.sh` 一次收口。向超长既有测试文件追加用例或做纯测试审查返工时，仅按需读取文件顶部 helper/fixture、目标区间与被测分支行号，不通读未改动生产文件与无关规范；生产代码与共享测试夹具（`src/test/`、`*-test-fixtures.*`）自上次全量 `pnpm test` 通过后未再改动时，纯测试返工可用 `bash scripts/check-frontend-gates.sh --changed-tests-only` 复验（脚本校验非单元测试指纹，不匹配自动回落全量）。
+按 [AGENTS.md](../../AGENTS.md) 的门禁执行。依赖变更或切换含依赖 diff 的提交后先 `pnpm install`。运行 `pnpm format`、lint、typecheck、test、（按需）build 后都要复查 `git status --short`；文档改动至少核对内部相对链接、索引和引用。测试命令可能改写快照或生成文件时，同样复查工作区。注意：`vi.mock` 通过不代表真实依赖已安装，`typecheck`/`build` 仍会检查模块解析。Rust 改动还要通过 `scripts/check-rust-gates.sh`，不能只跑 `cargo test`。实现与调试期同仓 `cargo` 命令必须串行执行（避免 target 目录锁争用），且不将 Rust PTY/模块测试与 `bash scripts/check-frontend-gates.sh`（全量 Vitest）并发跑在同一台机器上争抢 CPU，防止 PTY 稳定性窗口假红；前端改动先跑 `pnpm typecheck`、`bash scripts/check-frontend-gates.sh --static-only` 与聚焦单测（含新增单个 `*.browser.test.tsx`），改动生产分支先用 `pnpm test:coverage-changed` 确认归零，全部通过后再运行完整 `bash scripts/check-frontend-gates.sh` 一次收口。向既有大测试文件返工或做纯测试审查返工时，仅按需读取文件顶部 helper/fixture、目标区间与被测分支行号，不通读未改动生产文件与无关规范；生产代码与共享测试夹具（`src/test/`、`*-test-fixtures.*`）自上次全量 `pnpm test` 通过后未再改动时，纯测试返工可用 `bash scripts/check-frontend-gates.sh --changed-tests-only` 复验（脚本校验非单元测试指纹，不匹配自动回落全量）。
 
-## 基线复现：区分「既有失败」与「本次引入」
+注意：过滤运行可能受单文件懒加载或并行调度时序影响；门禁口径是**默认全量单测** `pnpm test`（真实浏览器测量另跑 `pnpm test:browser`），过滤运行只用于定位，不作为通过依据。遇到异步界面状态导致的偶发竞态时，应直接补齐 `await findBy*` / `waitFor` 根治而非绕过；需排查是否基线已有失败时见 [测试夹具与基线排查](./test-helpers.md)。
 
-筛选运行（`vitest run <file> -t <name>`、只跑单个文件）出现失败时，先确认它在本次改动之前的基线上是否同样失败，再决定要不要修。做法是临时检出基线提交，不动当前工作区：
-
-```bash
-base=<基线提交 sha，如本次改动开始前的 HEAD>
-tmp="$(mktemp -d)"
-git worktree add --detach "$tmp/base" "$base"
-ln -s "$PWD/node_modules" "$tmp/base/node_modules"   # 前端 vitest 与 Rust cargo test（tauri-build 编译期校验 ../node_modules）均必需
-cd "$tmp/base" && CI=true pnpm vitest run --reporter=dot --bail=1 <失败的文件> -t "<用例名>"
-
-cd - && git worktree remove --force "$tmp/base" && rmdir "$tmp"   # 清理用 worktree remove，不要 rm -rf
-```
-
-判据：基线同样失败 → 既有问题，写进回报但不纳入本次改动；基线通过 → 本次引入，必须在本次修掉。
-
-注意：过滤运行可能受单文件懒加载或并行调度时序影响；门禁口径是**默认全量单测** `pnpm test`（真实浏览器测量另跑 `pnpm test:browser`），过滤运行只用于定位，不作为通过依据。遇到异步界面状态导致的偶发竞态时，应直接补齐 `await findBy*` / `waitFor` 根治而非绕过。
-
-Rust 定向与受控并发测试必须使用包装器：
+Rust 定向、改动联动与受控并发测试必须使用包装器：
 
 ```bash
+bash scripts/run-cargo-filter.sh --changed [--from <ref>] [cargo-args...] [-- <test-args...>]
 bash scripts/run-cargo-filter.sh --lib <filter> [cargo-args...] [-- <test-args...>]
 bash scripts/run-cargo-filter.sh --lib-all [cargo-args...]
 bash scripts/run-cargo-filter.sh --test <test-target> [filter] [cargo-args...] [-- <test-args...>]
 ```
 
-包装器会剥离宿主 `REDWHISK_*` 环境变量，并在聚焦模式下先用 `--list` 确认至少命中一个测试后再执行真实测试（过滤零命中直接失败）。直接使用 `cargo test <filter>` 只适合全量或你已独立确认命中时。
-
-多 worktree 并行或高负载下，`--lib-all` 以及聚焦命中用例数超过 `${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}` 且未显式传 `--test-threads` 时，包装器会自动附加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 限制并发，以规避 `agent::*` PTY / 子进程偶发超时；复核仍失败时再按「基线复现」定责。
-
-有效红测必须进入目标行为并因预期缺陷失败。测试过滤零命中、无关 import/编译错误、模块路径写错或 fixture 路径错误都不是红；这些状态不能作为 TDD 的红测证据。
-
-## 文件树右键菜单
-
-改文件树右键菜单或行内新建草稿时，行为测试在这三处：
-
-- [file-tree-panel.test.tsx](../../src/shared/workspace/file-tree-panel.test.tsx)
-- [workspace-path-context-menu.test.tsx](../../src/shared/workspace/workspace-path-context-menu.test.tsx)
-- [file-tree-draft-typing.test.tsx](../../src/shared/workspace/file-tree-draft-typing.test.tsx)
-
-通过口径仍是全量 `pnpm test`。
+包装器会剥离宿主 `REDWHISK_*` 环境变量并在测试后校验工作区无 `.redwhisk` 残留；聚焦模式下先用 `--list` 确认至少命中一个测试后再执行真实测试（过滤零命中直接失败），多 worktree 并行或高负载下，`--lib-all` 以及聚焦命中用例数超过 `${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}` 且未显式传 `--test-threads` 时，自动附加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 限制并发；有效红测必须进入目标行为并因预期缺陷失败，过滤零命中、编译错误或路径写错均不算红测。

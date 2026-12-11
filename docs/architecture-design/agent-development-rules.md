@@ -288,21 +288,26 @@ RedWhisk 是本地桌面开发工具，不是 SaaS 管理后台或营销页面�
 | --- | --- | --- |
 | Activity | `src/features/agents/single-window/single-window-sessions-pane.tsx` | `useSessionWorkspaceCache` 持有右侧栏与「打开文件」能力（`openFilePathForSession`），并配合 `src/features/agents/single-window/use-single-window-session-actions.tsx` 构造每个缓存 session 的 `SessionWorkspaceEntry` |
 | 实例池 | `session-pane/agents-session-pane.tsx` | 常驻渲染所有已缓存 session 的 `SessionWorkspacePane`，非当前 session 用 `hidden` 切换（不得卸载） |
-| 每 session 外壳 | `session-pane/session-workspace-pane.tsx` | 按 `displayMode` 分流 json / tui；把 `workspacePath` 与打开文件回调交给 `AgentSessionView` |
-| Session 视图 | `session-pane/agent-session-view.tsx` | **唯一**订阅 `useAgentMessageStream` 的地方；组装 `SessionFileLinks` 并渲染消息流 + 权限卡 + composer |
-| 消息流渲染 | `message-stream/agent-message-stream.tsx` → `agent-message-cards.tsx` | 纯渲染 `state`（滚动 / 空态 / 运行指示），按 entry kind 分发卡片；工具卡正文在 `tool-call-detail.tsx` |
-| 文本渲染 | `message-stream/agent-markdown.tsx` | react-markdown：链接三态（外链 / 工作区文件 / 原文）、行内代码路径、围栏代码交 `message-code-block.tsx` |
+| 每 session 外壳 | `src/features/agents/session-pane/session-workspace-pane.tsx` | 按 `displayMode` 分流：`displayMode !== "tui"` 一律走本文件内部未导出宿主组件 `JsonSessionWorkspaceHost`——由其调用 `useAgentMessageStream`（传 `readOnly: completed`），把 `stream` 与 `readOnly`、`isCompletedSession` 等 props 传给 `AgentSessionView`（`AgentSessionViewProps` 不含 `verifyFileLinks`），并按 `verifyFileLinks: completed` 自行组装 `SessionFileLinks` 连同 `stream.state` 传给 `SessionSubagentTabView`、同步 `subagents`；仅 `displayMode === "tui"` 完成态渲染 `AgentTuiArchiveMarkdownView` 并清空 `subagents` |
+| Session 视图 | `src/features/agents/session-pane/agent-session-view.tsx` | 主工作台链路直接复用外层下传的 `props.stream`（跳过内部 hook）；仅在未传入 `props.stream` 的独立调用场景才内部调用 `useAgentMessageStream`（与直接自包含调用的 `AgentMessageStream` 并存；`src/features/agents/message-stream/use-agent-message-stream.ts` 在 `readOnly` 为 `true` 时停订实时流，运行态切为只读完成态时清除旧缓存及 `logOffset` 并无游标全量重调 `readAgentTimeline`）。内部按 `isReadOnly` 为主消息流组装 `SessionFileLinks`（置 `verifyFileLinks: isReadOnly`）传给 `AgentMessageStreamView`，只读态隐藏权限卡与 `AgentComposer`（零冗余横幅） |
+| 消息流渲染 | `src/features/agents/message-stream/agent-message-stream.tsx` → `src/features/agents/message-stream/agent-message-cards.tsx` | `AgentMessageStreamView` 纯渲染 `state`（滚动 / 空态 / 运行指示），`AgentMessageStream` 为独立/测试用的自包含包装（内部调用 `useAgentMessageStream`）；卡片层按 entry kind 分发，工具卡正文在 `src/features/agents/message-stream/tool-call-detail.tsx`，文件路径渲染由 `src/features/agents/message-stream/tool-path.tsx` 的 `ToolPath` 承接并在 `verifyFileLinks` 开启时按存在性降级 |
+| 文本渲染 | `src/features/agents/message-stream/agent-markdown.tsx` | react-markdown：链接三态（外链 / 工作区文件 / 原文；启用 `verifyFileLinks` 时本地链接同样经存在性探测降级文本）、行内代码路径、围栏代码交 `src/features/agents/message-stream/message-code-block.tsx` |
 
 必须遵守：
 
-- **跨层能力用单一稳定对象透传**：`SessionFileLinks` 由 `AgentSessionView` 用 `useMemo` / `useCallback` 一次组装后下传。这条链上的 `AgentSessionView` / `AgentMessageStreamView` / `AgentMessageCards` 都是 `memo` 且常驻实例池，每次渲染新建对象会让流式消息整体重渲染。
-- **每 session 绑定只做一次**：`workspaceCache.openFilePathForSession` 与会话无关、身份稳定；绑定 `sessionId` 的位置固定在 `AgentSessionView`。
-- **文本里的路径分类是纯函数**：`message-stream/session-file-links.ts`（链接三态与相对化）、`inline-code-kind.ts`（行内代码语法判定）、`use-workspace-file-existence.ts`（存在性探测，只在 effect 发 IPC）。文件可点一律走工作区 Tab `SessionFileViewer`，不走浏览器新标签或编辑器 URI。
+- **跨层能力用单一稳定对象透传**：`SessionFileLinks` 分别由 `src/features/agents/session-pane/session-workspace-pane.tsx` 内部宿主组件 `JsonSessionWorkspaceHost`（以 `verifyFileLinks: completed` 供 `SessionSubagentTabView`）与 `AgentSessionView`（以 `verifyFileLinks: isReadOnly` 供主消息流 `AgentMessageStreamView`）用 `useMemo` / `useCallback` 一次组装后下传；`AgentSessionViewProps` 本身不接收 `verifyFileLinks`。这条链上的 `SessionWorkspacePane` / `AgentSessionView` / `AgentMessageStreamView` / `AgentMessageCards` 都是 `memo` 且常驻实例池，每次渲染新建对象会让流式消息整体重渲染。
+- **每 session 绑定只做一次**：`workspaceCache.openFilePathForSession` 与会话无关、身份稳定；绑定 `sessionId` 的位置固定在上述两处组装点（`src/features/agents/session-pane/session-workspace-pane.tsx` 内部宿主与 `AgentSessionView`），不在更下游包新回调。
+- **文本里的路径分类是纯函数**：`src/features/agents/message-stream/session-file-links.ts`（链接三态与相对化，`verifyFileLinks` 默认缺省/`false`，仅完成态置 `true` 触发本地 Markdown 链接与 `ToolPath` 探测并在 worktree 已删时静默降级为纯文本）、`src/features/agents/message-stream/inline-code-kind.ts`（行内代码语法判定）、`src/features/agents/message-stream/use-workspace-file-existence.ts`（存在性探测，只在 effect 发 IPC）。文件可点一律走工作区 Tab `SessionFileViewer`，不走浏览器新标签或编辑器 URI；`agent-attachments/{sessionId}` 附件图片读取不依赖 `workspacePath`。
 - 消息文本是不可信 Markdown：无法解析的链接渲染原文、不透出原始指令；不在前端解析符号链接。
 
 ## 完成回看
 
-Issue 已完成时的主区直接且始终展示归档视图 `src/features/agents/session-pane/agent-tui-archive-markdown-view.tsx`（由 `.completed-session-review__surface` 撑满高度并保持滚动位置）。JSON 归档和带逐行 `›` 的 TUI 归档都在这个视图里画成用户卡与助手卡，规则见 [ADR-0055](../adr/0055-tui-archive-user-prompt-marker-for-review-cards.md)。主区标签栏不再提供切入只读终端的切换按钮；用户可在右侧「会话信息」卡片查看/复制 `Agent 会话 ID`，并通过标题栏「打开原始会话」按钮（`open_original_agent_session`）在中间工作区新开可关闭的临时交互终端 Tab（见 [ADR-0070](../adr/0070-open-original-agent-session-tab.md)），同时保留 Issue 详情页「查看回看」（`viewReplay`）跳转入口。运行中的 `AgentSessionView` / `AgentTuiSessionView` 只服务未完成的 Session。
+完成态（已完成 Issue 关联 Session 与 `isCompletedStandaloneSession` 独立 Session）按 `displayMode` 分流主区渲染：
+
+- **JSON 完成态**（`displayMode !== "tui"`）：主区由 `src/features/agents/session-pane/session-workspace-pane.tsx` 的内部未导出宿主组件 `JsonSessionWorkspaceHost` 调用只读模式 `useAgentMessageStream`（传 `readOnly: completed`，完成态为 `true` 时停订 `subscribeAgentSessionStream`，运行态切为只读完成态时清除旧缓存及 `logOffset` 并无游标全量重调 `readAgentTimeline`，同时兼容历史 3 类纯文本 JSON 归档），向 `AgentSessionView` 下传 `stream` 与 `readOnly` / `isCompletedSession` 等 props（`AgentSessionViewProps` 不含 `verifyFileLinks`），并自行按 `verifyFileLinks: completed` 构造 `SessionFileLinks` 连同 `stream.state` 下传给中区只读 `SessionSubagentTabView`；主消息流由 `AgentSessionView` 直接复用 `props.stream` 并按 `isReadOnly` 构造 `SessionFileLinks`（置 `verifyFileLinks: isReadOnly`）交 `AgentMessageStreamView` 渲染结构化 `.jsonl` 归档，同时自动隐藏 `AgentComposer` 与 `.agents-session-view__permissions` 权限审批卡（不设冗余只读提示横幅），保留 `WorklogGroupCard` 折叠与按 `logOffset` 懒展开、已结算思考块、`UserMessageBubble` 复制、内联图片与 `agent-attachments/{sessionId}` Lightbox、右侧「子代理」及中区只读 `SessionSubagentTabView`，并在 `verifyFileLinks` 开启时于 worktree 已删场景将本地文件链接、行内代码路径与 `ToolPath` 静默降级为纯文本。
+- **TUI 完成态**（`displayMode === "tui"`）：主区直接展示归档视图 `src/features/agents/session-pane/agent-tui-archive-markdown-view.tsx`（由 `.completed-session-review__surface` 撑满高度并保持滚动位置），将带逐行 `›` 的 TUI 归档画成用户卡与助手卡（规则见 [ADR-0055](../adr/0055-tui-archive-user-prompt-marker-for-review-cards.md)），并清空 `subagents`。
+
+主区标签栏不再提供切入只读终端的切换按钮；用户可在右侧「会话信息」卡片查看/复制 `Agent 会话 ID`，并通过标题栏「打开原始会话」按钮（`open_original_agent_session`）在中间工作区新开可关闭的临时交互终端 Tab（见 [ADR-0070](../adr/0070-open-original-agent-session-tab.md)），同时保留 Issue 详情页「查看回看」（`viewReplay`）跳转入口。未完成 Session 继续使用运行态 `AgentSessionView` / `AgentTuiSessionView`。
 
 ## Agent provider 接入边界
 

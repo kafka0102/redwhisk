@@ -22,7 +22,6 @@ use crate::types::agent_session::{
 use crate::types::errors::CommandError;
 use crate::types::session_event::SessionEventType;
 
-use super::attachment_storage::prepare_tui_prompt_with_attachments;
 use super::command_snapshot::build_tui_command_snapshot_for_profile;
 use super::launch::{
     persist_started_session_thread_id, start_provider_session, OwnedWorktreeCleanupGuard,
@@ -41,7 +40,7 @@ use super::service::{
     AgentSessionService, SessionLaunchContext, SessionSpawnParams, STARTUP_CHECK_INTERVAL_MS,
     STARTUP_CHECK_TOTAL_MS,
 };
-use super::standalone_prepare::{plan_standalone_tui_launch, StandaloneSessionStartProgressSink};
+use super::standalone_prepare::StandaloneSessionStartProgressSink;
 use super::startup_model::user_home_for_startup_model;
 use super::tui_hook_env::build_tui_spawn_env;
 
@@ -176,34 +175,22 @@ impl AgentSessionService<'_> {
             false,
             None,
         )?;
-        let effective_prompt = match prepare_tui_prompt_with_attachments(
+        let tui_plan = self.prepare_standalone_tui_spawn(
             data_dir,
-            self.issue_repository.connection(),
             session.id,
+            launch,
             initial_prompt,
             input.initial_attachments.as_deref(),
-        ) {
-            Ok(prompt) => prompt,
-            Err(error) => {
-                let _ = self.rollback_standalone_session(data_dir, session.id);
-                return Err(error);
-            }
-        };
-        let (spawn_command, trailing_prompt, stdin_prompt) = plan_standalone_tui_launch(
-            &launch.profile.agent_type,
-            &launch.command_snapshot,
-            &launch.working_dir,
-            effective_prompt.as_deref(),
-        );
+        )?;
         agent_registry.mark_starting(session.id);
 
         let pending_pty = match pty_sessions.spawn_pending(&PtySpawnRequest {
             mode: PtyCommandMode::ExecReplace,
-            command: spawn_command,
+            command: tui_plan.spawn_command,
             working_dir: launch.working_dir.clone(),
             log_path: launch.log_path.clone(),
             discard_log: false,
-            initial_prompt: trailing_prompt,
+            initial_prompt: tui_plan.trailing_prompt,
             rows: 32,
             cols: 120,
             startup_check_total_ms: STARTUP_CHECK_TOTAL_MS,
@@ -249,7 +236,7 @@ impl AgentSessionService<'_> {
         }
 
         agent_registry.unmark_starting(session_id);
-        if let Some(normalized_prompt) = stdin_prompt {
+        if let Some(normalized_prompt) = tui_plan.stdin_prompt {
             if let Err(error) = pty_sessions.write_input(session_id, &normalized_prompt) {
                 let _ = pty_sessions.kill(session_id);
                 let _ = AgentSessionService::record_session_termination_in_data_dir(
@@ -445,7 +432,7 @@ impl AgentSessionService<'_> {
         Ok(session)
     }
 
-    fn rollback_standalone_session(
+    pub(super) fn rollback_standalone_session(
         &self,
         data_dir: &Path,
         session_id: i64,

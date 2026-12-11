@@ -267,7 +267,7 @@ fn detail_needs_truncation(detail: &ToolCallDetail) -> bool {
     }
 }
 
-fn truncate_oversize_tool_payload(
+pub(crate) fn truncate_oversize_tool_payload(
     envelope: &AgentStreamEventEnvelope,
 ) -> Cow<'_, AgentStreamEventEnvelope> {
     let AgentStreamEvent::Timeline {

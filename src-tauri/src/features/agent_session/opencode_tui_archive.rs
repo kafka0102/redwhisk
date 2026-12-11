@@ -14,6 +14,7 @@ use crate::types::agent_profile::AgentType;
 use super::codex_tui_archive::{
     normalize_archive_block, push_user_archive_block, TuiSessionLogSource,
 };
+use super::opencode_session_id_capture::session_directories_match;
 
 pub(super) fn opencode_session_archive_text(source: TuiSessionLogSource<'_>) -> Option<String> {
     let turns = opencode_session_turns(source)?;
@@ -83,7 +84,11 @@ fn session_directory_matches(
             |row| row.get(0),
         )
         .ok()?;
-    Some(directory.as_deref() == Some(cwd))
+    Some(
+        directory
+            .as_deref()
+            .is_some_and(|dir| session_directories_match(dir, cwd)),
+    )
 }
 
 fn load_messages(

@@ -11,6 +11,7 @@ import { I18nProvider } from "../../../shared/i18n/i18n";
 import type { AgentStreamEventEnvelope } from "../agent-stream-types";
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import { clearAgentMessageStreamCacheForTest } from "../message-stream/use-agent-message-stream";
+import { clearWorkspaceFileExistenceCacheForTest } from "../message-stream/use-workspace-file-existence";
 import {
   SessionWorkspacePane,
   type SessionWorkspaceEntry,
@@ -23,9 +24,13 @@ const streamMocks = vi.hoisted(() => ({
   }>,
   unlisten: vi.fn(),
   readAgentTimeline: vi.fn(),
+  readTimelineItemAtOffset: vi.fn(),
   listAgentModels: vi.fn(),
   listAgentProfileModels: vi.fn(),
   listAgentModes: vi.fn(),
+  statProjectWorktreeFile: vi.fn(),
+  readSessionImagePreview: vi.fn(),
+  readProjectWorktreeFile: vi.fn(),
 }));
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -53,6 +58,7 @@ vi.mock("@tauri-apps/api/path", () => ({
 
 vi.mock("../agent-session-commands", () => ({
   readAgentTimeline: streamMocks.readAgentTimeline,
+  readTimelineItemAtOffset: streamMocks.readTimelineItemAtOffset,
   readAgentTimelineEntry: vi.fn(),
   listAgentModels: streamMocks.listAgentModels,
   listAgentProfileModels: streamMocks.listAgentProfileModels,
@@ -83,6 +89,12 @@ vi.mock("./agent-tui-archive-markdown-view", () => ({
   AgentTuiArchiveMarkdownView: ({ sessionId }: { sessionId: number }) => (
     <div data-testid={`agent-archive-view:${sessionId}`} />
   ),
+}));
+
+vi.mock("../../../shared/workspace/workspace-commands", () => ({
+  statProjectWorktreeFile: streamMocks.statProjectWorktreeFile,
+  readSessionImagePreview: streamMocks.readSessionImagePreview,
+  readProjectWorktreeFile: streamMocks.readProjectWorktreeFile,
 }));
 
 vi.mock("../agent-visuals", () => ({
@@ -123,11 +135,25 @@ function buildWorkspace(
 describe("SessionWorkspacePane Subagent 集成", () => {
   beforeEach(() => {
     clearAgentMessageStreamCacheForTest();
+    clearWorkspaceFileExistenceCacheForTest();
     streamMocks.listeners = [];
     streamMocks.readAgentTimeline.mockReset();
+    streamMocks.readTimelineItemAtOffset.mockReset();
     streamMocks.listAgentModels.mockReset();
     streamMocks.listAgentProfileModels.mockReset();
     streamMocks.listAgentModes.mockReset();
+    streamMocks.statProjectWorktreeFile.mockReset();
+    streamMocks.statProjectWorktreeFile.mockImplementation(() =>
+      Promise.reject(new Error("not found")),
+    );
+    streamMocks.readSessionImagePreview.mockReset();
+    streamMocks.readSessionImagePreview.mockImplementation(() =>
+      Promise.reject(new Error("not found")),
+    );
+    streamMocks.readProjectWorktreeFile.mockReset();
+    streamMocks.readProjectWorktreeFile.mockImplementation(() =>
+      Promise.reject(new Error("not found")),
+    );
 
     streamMocks.listAgentModels.mockResolvedValue({
       capabilities: {
@@ -327,7 +353,7 @@ describe("SessionWorkspacePane Subagent 集成", () => {
     expect(onSelectWorkspaceTab).toHaveBeenCalledWith(10, "session");
   });
 
-  it("在 TUI 模式或已完成态非 JSON 激活会话下调用 onSessionSubagentsChange 清空花名册", async () => {
+  it("在 TUI 模式（运行中与已完成）下调用 onSessionSubagentsChange 清空花名册", async () => {
     const onSessionSubagentsChange = vi.fn();
 
     const { rerender, unmount } = render(
@@ -395,8 +421,9 @@ describe("SessionWorkspacePane Subagent 集成", () => {
           isCurrent={true}
           projectId={1}
           workspace={buildWorkspace({
-            displayMode: "json",
+            displayMode: "tui",
             issueStatus: "completed",
+            sessionStatus: "closed",
           })}
           onAcknowledgeSessionAttention={vi.fn()}
           onCloseWorkspaceTab={vi.fn()}
@@ -413,6 +440,360 @@ describe("SessionWorkspacePane Subagent 集成", () => {
       expect(onCompletedSubagentsChange).toHaveBeenCalledWith(10, []);
     });
     expect(screen.getByTestId("agent-archive-view:10")).toBeInTheDocument();
+  });
+
+  it("在 JSON 完成态（绑定 Issue completed 与已完成独立会话）下保留只读消息流、不清空 subagents 且支持打开只读 Subagent Tab 与懒展开", async () => {
+    streamMocks.readAgentTimeline.mockResolvedValue({
+      items: [
+        {
+          item: {
+            type: "assistant_message",
+            text: "归档主 Agent 回复",
+            messageId: "arch-main-1",
+          },
+          logOffset: 10,
+        },
+        {
+          item: {
+            type: "tool_call",
+            callId: "call-1",
+            name: "spawn_agent",
+            status: "completed",
+            detail: {
+              type: "collab_agent",
+              prompt: "Sub One",
+              receiverThreadIds: ["sub-1"],
+            },
+          },
+          logOffset: 20,
+        },
+        {
+          item: {
+            type: "subagent_roster",
+            subagentId: "sub-1",
+            status: "ended",
+          },
+          logOffset: 30,
+        },
+        {
+          item: {
+            type: "tool_call",
+            callId: "sub-read-1",
+            name: "read",
+            status: "completed",
+            detail: { type: "read", path: "src/archived.ts" },
+            subagentId: "sub-1",
+          },
+          logOffset: 45,
+        },
+      ],
+      effort: null,
+      model: null,
+      pendingPermissions: [
+        {
+          id: "perm-ignored",
+          kind: "tool",
+          title: "Should stay hidden",
+          actions: [{ id: "accept", label: "允许", behavior: "allow" }],
+        },
+      ],
+    });
+    streamMocks.readTimelineItemAtOffset.mockResolvedValue({
+      type: "tool_call",
+      callId: "sub-read-1",
+      name: "read",
+      status: "completed",
+      detail: {
+        type: "read",
+        path: "src/archived.ts",
+        content: "lazy archive body",
+      },
+      subagentId: "sub-1",
+    });
+
+    const cases = [
+      {
+        label: "绑定 Issue completed",
+        workspace: buildWorkspace({
+          sessionId: 10,
+          displayMode: "json",
+          issueId: 7,
+          issueStatus: "completed",
+          sessionStatus: "closed",
+          isTurnRunning: true,
+        }),
+      },
+      {
+        label: "已完成独立归档会话",
+        workspace: buildWorkspace({
+          sessionId: 11,
+          displayMode: "json",
+          issueId: null,
+          issueStatus: null,
+          sessionStatus: "closed",
+          isTurnRunning: true,
+          logPath:
+            "/tmp/data/session-logs/archive/project-1/archive-project-1-standalone-session-11.jsonl",
+        }),
+      },
+    ];
+
+    for (const item of cases) {
+      clearAgentMessageStreamCacheForTest();
+      streamMocks.listeners = [];
+      const onSessionSubagentsChange = vi.fn();
+      const onOpenSubagentTab = vi.fn();
+
+      const { rerender, unmount } = render(
+        <I18nProvider initialLocale="zh">
+          <SessionWorkspacePane
+            isCurrent={true}
+            projectId={1}
+            workspace={item.workspace}
+            onAcknowledgeSessionAttention={vi.fn()}
+            onCloseWorkspaceTab={vi.fn()}
+            onCreateBrowserTab={vi.fn()}
+            onCreateTerminalTab={vi.fn()}
+            onOpenFilePath={vi.fn()}
+            onOpenSubagentTab={onOpenSubagentTab}
+            onSelectWorkspaceTab={vi.fn()}
+            onSessionSubagentsChange={onSessionSubagentsChange}
+          />
+        </I18nProvider>,
+      );
+
+      await screen.findByText("归档主 Agent 回复");
+      expect(
+        screen.queryByTestId(`agent-archive-view:${item.workspace.sessionId}`),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(screen.queryByText("Should stay hidden")).not.toBeInTheDocument();
+      expect(
+        streamMocks.listeners.filter(
+          (listener) => listener.eventName === "agent-session-stream-event",
+        ),
+      ).toHaveLength(0);
+
+      await waitFor(() => {
+        const calls = onSessionSubagentsChange.mock.calls;
+        const latest = calls[calls.length - 1];
+        expect(latest?.[0]).toBe(item.workspace.sessionId);
+        expect(latest?.[1]).toHaveLength(1);
+        expect(latest?.[1]?.[0]).toMatchObject({
+          subagentId: "sub-1",
+          status: "ended",
+          isRunning: false,
+        });
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /Sub One/ }));
+      expect(onOpenSubagentTab).toHaveBeenCalledWith(
+        item.workspace.sessionId,
+        "sub-1",
+      );
+
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionWorkspacePane
+            isCurrent={true}
+            projectId={1}
+            workspace={{
+              ...item.workspace,
+              activeWorkspaceTab: "subagent:sub-1",
+              openSubagentIds: ["sub-1"],
+            }}
+            onAcknowledgeSessionAttention={vi.fn()}
+            onCloseWorkspaceTab={vi.fn()}
+            onCreateBrowserTab={vi.fn()}
+            onCreateTerminalTab={vi.fn()}
+            onOpenFilePath={vi.fn()}
+            onOpenSubagentTab={onOpenSubagentTab}
+            onSelectWorkspaceTab={vi.fn()}
+            onSessionSubagentsChange={onSessionSubagentsChange}
+          />
+        </I18nProvider>,
+      );
+
+      expect(screen.getByRole("tab", { name: "Sub One" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      fireEvent.click(screen.getByText("src/archived.ts"));
+      expect(await screen.findByText("lazy archive body")).toBeInTheDocument();
+      expect(streamMocks.readTimelineItemAtOffset).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: item.workspace.sessionId,
+        logOffset: 45,
+      });
+
+      unmount();
+    }
+  });
+
+  it("JSON 完成态遇到脏外部态 sessionStatus=running 且 isTurnRunning=true 时将未闭合 sub-orphan 收口为 ended 且无运行中 spinner", async () => {
+    streamMocks.readAgentTimeline.mockResolvedValue({
+      items: [
+        {
+          type: "assistant_message",
+          text: "归档主 Agent 完成输出",
+          messageId: "arch-orphan-main",
+        },
+        {
+          type: "tool_call",
+          callId: "call-orphan",
+          name: "spawn_agent",
+          status: "completed",
+          detail: {
+            type: "collab_agent",
+            prompt: "Sub Orphan",
+            receiverThreadIds: ["sub-orphan"],
+          },
+        },
+        {
+          type: "assistant_message",
+          text: "Sub Orphan 归档输出",
+          messageId: "arch-orphan-sub",
+          subagentId: "sub-orphan",
+        },
+      ],
+      effort: null,
+      model: null,
+    });
+
+    const onSessionSubagentsChange = vi.fn();
+    const { container } = render(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspacePane
+          isCurrent={true}
+          projectId={1}
+          workspace={buildWorkspace({
+            sessionId: 12,
+            displayMode: "json",
+            issueId: 7,
+            issueStatus: "completed",
+            sessionStatus: "running",
+            isTurnRunning: true,
+            activeWorkspaceTab: "subagent:sub-orphan",
+            openSubagentIds: ["sub-orphan"],
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={vi.fn()}
+          onOpenSubagentTab={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+          onSessionSubagentsChange={onSessionSubagentsChange}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("归档主 Agent 完成输出");
+    expect(screen.getByRole("tab", { name: "Sub Orphan" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getAllByText("Sub Orphan 归档输出").length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      const calls = onSessionSubagentsChange.mock.calls;
+      const latest = calls[calls.length - 1];
+      expect(latest?.[0]).toBe(12);
+      expect(latest?.[1]).toHaveLength(1);
+      expect(latest?.[1]?.[0]).toMatchObject({
+        subagentId: "sub-orphan",
+        status: "ended",
+        isRunning: false,
+      });
+    });
+
+    expect(container.querySelector(".agents-message__spinner")).toBeNull();
+    expect(container.querySelector(".agents-subagent-dot--running")).toBeNull();
+  });
+
+  it("JSON 未完成态且 sessionStatus=closed、isTurnRunning=true 时不采信外部 running，将未闭合子代理收口为 ended 且无运行中 spinner", async () => {
+    streamMocks.readAgentTimeline.mockResolvedValue({
+      items: [
+        {
+          type: "assistant_message",
+          text: "未完成但已关闭会话输出",
+          messageId: "closed-orphan-main",
+        },
+        {
+          type: "tool_call",
+          callId: "call-closed-orphan",
+          name: "spawn_agent",
+          status: "completed",
+          detail: {
+            type: "collab_agent",
+            prompt: "Sub Closed Orphan",
+            receiverThreadIds: ["sub-closed-orphan"],
+          },
+        },
+        {
+          type: "assistant_message",
+          text: "Sub Closed Orphan 输出",
+          messageId: "closed-orphan-sub",
+          subagentId: "sub-closed-orphan",
+        },
+      ],
+      effort: null,
+      model: null,
+    });
+
+    const onSessionSubagentsChange = vi.fn();
+    const { container } = render(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspacePane
+          isCurrent={true}
+          projectId={1}
+          workspace={buildWorkspace({
+            sessionId: 13,
+            displayMode: "json",
+            issueId: 7,
+            issueStatus: "running",
+            sessionStatus: "closed",
+            isTurnRunning: true,
+            activeWorkspaceTab: "subagent:sub-closed-orphan",
+            openSubagentIds: ["sub-closed-orphan"],
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={vi.fn()}
+          onOpenSubagentTab={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+          onSessionSubagentsChange={onSessionSubagentsChange}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("未完成但已关闭会话输出");
+    expect(
+      screen.getByRole("tab", { name: "Sub Closed Orphan" }),
+    ).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.getAllByText("Sub Closed Orphan 输出").length,
+    ).toBeGreaterThan(0);
+
+    await waitFor(() => {
+      const calls = onSessionSubagentsChange.mock.calls;
+      const latest = calls[calls.length - 1];
+      expect(latest?.[0]).toBe(13);
+      expect(latest?.[1]).toHaveLength(1);
+      expect(latest?.[1]?.[0]).toMatchObject({
+        subagentId: "sub-closed-orphan",
+        status: "ended",
+        isRunning: false,
+      });
+    });
+
+    expect(container.querySelector(".agents-message__spinner")).toBeNull();
+    expect(container.querySelector(".agents-subagent-dot--running")).toBeNull();
   });
 
   it("省略 openSubagentIds、onOpenSubagentTab、onSessionSubagentsChange 时安全渲染且点击 Subagent 卡片不崩溃", async () => {
@@ -477,5 +858,229 @@ describe("SessionWorkspacePane Subagent 集成", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "返回主会话" }));
     expect(onSelectWorkspaceTab).toHaveBeenCalledWith(10, "session");
+  });
+
+  it("完成态下打开中区 SessionSubagentTabView 时，子代理消息流的文件链接、行内路径与 ToolPath 遵守 verifyFileLinks 降级与可点双分支；未完成态不拦截链接", async () => {
+    const subagentTimeline = {
+      items: [
+        {
+          type: "assistant_message",
+          text: "主 Agent 分配任务",
+          messageId: "m-main",
+        },
+        {
+          type: "tool_call",
+          callId: "call-sub",
+          name: "spawn_agent",
+          status: "completed",
+          detail: {
+            type: "collab_agent",
+            prompt: "Sub Link Check",
+            receiverThreadIds: ["sub-link"],
+          },
+        },
+        {
+          type: "subagent_roster",
+          subagentId: "sub-link",
+          status: "ended",
+        },
+        {
+          type: "tool_call",
+          callId: "sub-edit-1",
+          name: "edit",
+          status: "completed",
+          detail: {
+            type: "edit",
+            path: "/repo/src/sub-tool.ts",
+            diff: "@@ -1,1 +1,1 @@\n-a\n+b",
+          },
+          subagentId: "sub-link",
+        },
+        {
+          type: "assistant_message",
+          text: "子代理改动见 [sub-doc](src/sub-link.ts) 与 `src/sub-inline.ts`。",
+          messageId: "sub-a1",
+          subagentId: "sub-link",
+        },
+      ],
+      effort: null,
+      model: null,
+    };
+
+    // 1) 完成态 + worktree 已删（statProjectWorktreeFile 拒绝）→ 全部降级为纯文本
+    streamMocks.readAgentTimeline.mockResolvedValue(subagentTimeline);
+    const onOpenFilePath = vi.fn();
+    const firstRender = render(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspacePane
+          isCurrent={true}
+          projectId={1}
+          workspace={buildWorkspace({
+            sessionId: 21,
+            displayMode: "json",
+            issueId: 8,
+            issueStatus: "completed",
+            sessionStatus: "closed",
+            isTurnRunning: false,
+            activeWorkspaceTab: "subagent:sub-link",
+            openSubagentIds: ["sub-link"],
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={onOpenFilePath}
+          onOpenSubagentTab={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("sub-doc");
+    fireEvent.click(screen.getByText("/repo/src/sub-tool.ts"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 21,
+      filePath: "src/sub-tool.ts",
+    });
+    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 21,
+      filePath: "src/sub-link.ts",
+    });
+    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 21,
+      filePath: "src/sub-inline.ts",
+    });
+    expect(
+      screen.queryByRole("button", { name: /^打开文件 / }),
+    ).not.toBeInTheDocument();
+    expect(
+      firstRender.container.querySelectorAll(".agents-message__path--button"),
+    ).toHaveLength(0);
+    expect(screen.getByText("sub-doc").tagName).toBe("SPAN");
+    expect(screen.getByText("src/sub-inline.ts").tagName).toBe("CODE");
+    expect(
+      firstRender.container.querySelector(".agents-message__path--details")
+        ?.tagName,
+    ).toBe("CODE");
+
+    firstRender.unmount();
+
+    // 2) 完成态 + worktree 仍在（statProjectWorktreeFile 成功）→ 全部保持可点击
+    clearAgentMessageStreamCacheForTest();
+    clearWorkspaceFileExistenceCacheForTest();
+    streamMocks.statProjectWorktreeFile.mockImplementation(async (input) => ({
+      filePath: input.filePath,
+      sizeBytes: 10,
+      modifiedAt: null,
+    }));
+
+    const secondRender = render(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspacePane
+          isCurrent={true}
+          projectId={1}
+          workspace={buildWorkspace({
+            sessionId: 22,
+            displayMode: "json",
+            issueId: 8,
+            issueStatus: "completed",
+            sessionStatus: "closed",
+            isTurnRunning: false,
+            activeWorkspaceTab: "subagent:sub-link",
+            openSubagentIds: ["sub-link"],
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={onOpenFilePath}
+          onOpenSubagentTab={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("sub-doc");
+    fireEvent.click(screen.getByText("/repo/src/sub-tool.ts"));
+
+    for (const expectedPath of [
+      "src/sub-tool.ts",
+      "src/sub-link.ts",
+      "src/sub-inline.ts",
+    ]) {
+      const btn = await screen.findByRole("button", {
+        name: `打开文件 ${expectedPath}`,
+      });
+      fireEvent.click(btn);
+      expect(onOpenFilePath).toHaveBeenCalledWith(22, expectedPath);
+    }
+
+    secondRender.unmount();
+
+    // 3) 未完成态（verifyFileLinks: false）→ 工具路径与 Markdown 链接不走 stat 且保持可点
+    clearAgentMessageStreamCacheForTest();
+    clearWorkspaceFileExistenceCacheForTest();
+    streamMocks.statProjectWorktreeFile.mockReset();
+    streamMocks.statProjectWorktreeFile.mockImplementation(() =>
+      Promise.reject(new Error("not found")),
+    );
+    onOpenFilePath.mockClear();
+
+    render(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspacePane
+          isCurrent={true}
+          projectId={1}
+          workspace={buildWorkspace({
+            sessionId: 23,
+            displayMode: "json",
+            issueId: 8,
+            issueStatus: "running",
+            sessionStatus: "running",
+            isTurnRunning: true,
+            activeWorkspaceTab: "subagent:sub-link",
+            openSubagentIds: ["sub-link"],
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={onOpenFilePath}
+          onOpenSubagentTab={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("sub-doc");
+    fireEvent.click(screen.getByText("/repo/src/sub-tool.ts"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledTimes(1);
+    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 23,
+      filePath: "src/sub-inline.ts",
+    });
+
+    const runningToolBtn = screen.getByRole("button", {
+      name: "打开文件 src/sub-tool.ts",
+    });
+    const runningLinkBtn = screen.getByRole("button", {
+      name: "打开文件 src/sub-link.ts",
+    });
+    fireEvent.click(runningToolBtn);
+    fireEvent.click(runningLinkBtn);
+    expect(onOpenFilePath).toHaveBeenNthCalledWith(1, 23, "src/sub-tool.ts");
+    expect(onOpenFilePath).toHaveBeenNthCalledWith(2, 23, "src/sub-link.ts");
   });
 });

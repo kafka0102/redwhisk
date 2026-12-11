@@ -100,10 +100,11 @@ fn build_issue_session_archive_keeps_subagent_source_without_roster_bookkeeping(
         codex_source(Some(PROVIDER_SESSION_ID), None),
     )
     .expect("build archive");
+    assert!(archive.archive_path.ends_with(".jsonl"));
     let archived = fs::read_to_string(&archive.archive_path).expect("read archive");
     assert!(archived.contains("子路结论"));
     assert!(archived.contains("thr_child"));
-    assert!(!archived.contains("检查日志"));
-    assert!(!archived.contains("subagent_roster"));
-    assert!(!archived.contains("tool_call"));
+    assert!(archived.contains("检查日志"));
+    assert!(archived.contains("subagent_roster"));
+    assert!(archived.contains("tool_call"));
 }

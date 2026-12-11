@@ -72,13 +72,13 @@ pub(super) fn split_shell_tokens_preserving_quotes(command: &str) -> Vec<String>
     tokens
 }
 
-pub(super) fn command_has_arg(command: &str, arg: &str) -> bool {
+pub(crate) fn command_has_arg(command: &str, arg: &str) -> bool {
     split_shell_tokens_preserving_quotes(command)
         .iter()
         .any(|part| part == arg)
 }
 
-pub(super) fn command_has_arg_or_equals(command: &str, arg: &str) -> bool {
+pub(crate) fn command_has_arg_or_equals(command: &str, arg: &str) -> bool {
     split_shell_tokens_preserving_quotes(command)
         .iter()
         .any(|part| {

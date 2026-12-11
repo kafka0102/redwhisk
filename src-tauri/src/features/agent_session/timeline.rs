@@ -11,7 +11,9 @@ use crate::types::errors::CommandError;
 #[path = "timeline_orphan_subagents.rs"]
 mod timeline_orphan_subagents;
 
-pub(crate) use timeline_orphan_subagents::close_running_subagents_in_log;
+pub(crate) use timeline_orphan_subagents::{
+    close_running_subagents_in_log, close_running_subagents_in_memory,
+};
 
 use super::service::{agent_session_start_error, strip_terminal_control_sequences};
 #[path = "timeline_replay.rs"]
@@ -76,7 +78,9 @@ pub(crate) fn read_timeline_from_log_path_since(
     }
 
     let path = Path::new(log_path);
-    if let Some(mut history) = read_structured_timeline_log(path, since_log_offset)? {
+    let is_archive_log = super::log_path::is_archive_session_log_path_segment(log_path);
+    if let Some(mut history) = read_structured_timeline_log(path, since_log_offset, is_archive_log)?
+    {
         let reset_required = cursor_needs_full_replace(path, since_log_offset);
         if reset_required {
             history.items.clear();
@@ -249,7 +253,7 @@ fn push_compacted_timeline_item(
     &mut items[last_index]
 }
 
-fn merge_reasoning_timeline_item(
+pub(super) fn merge_reasoning_timeline_item(
     previous: AgentTimelineItem,
     incoming: AgentTimelineItem,
 ) -> AgentTimelineItem {
@@ -329,7 +333,10 @@ fn latest_history_from_session_log(
     session: &crate::types::agent_session::AgentSessionRecord,
 ) -> Option<StructuredTimelineHistory> {
     let path = Path::new(&session.log_path);
-    read_structured_timeline_log(path, None).ok().flatten()
+    let is_archive_log = super::log_path::is_archive_session_log_path_segment(&session.log_path);
+    read_structured_timeline_log(path, None, is_archive_log)
+        .ok()
+        .flatten()
 }
 
 pub(crate) fn is_empty_standalone_thread_timeline_error(message: &str) -> bool {
@@ -371,7 +378,8 @@ pub(super) fn latest_output_from_session_log(log_path: &str) -> Option<String> {
     }
 
     let path = Path::new(log_path);
-    if let Ok(Some(history)) = read_structured_timeline_log(path, None) {
+    let is_archive_log = super::log_path::is_archive_session_log_path_segment(log_path);
+    if let Ok(Some(history)) = read_structured_timeline_log(path, None, is_archive_log) {
         for item in history.items.iter().rev() {
             if let Some(output) = latest_output_from_timeline_item(&item.item) {
                 return Some(output);

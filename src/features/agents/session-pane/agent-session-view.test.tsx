@@ -71,6 +71,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 
 vi.mock("../agent-session-commands", () => ({
   readAgentTimeline: vi.fn(),
+  readTimelineItemAtOffset: vi.fn(),
   resumeAgentSession: vi.fn(),
   sendAgentMessage: vi.fn(),
   steerAgentTurn: vi.fn(),
@@ -134,6 +135,7 @@ vi.mock("../../../shared/workspace/workspace-commands", () => ({
 
 const {
   readAgentTimeline,
+  readTimelineItemAtOffset,
   resumeAgentSession,
   sendAgentMessage,
   steerAgentTurn,
@@ -143,6 +145,7 @@ const {
   listAgentProfileModels,
 } = await import("../agent-session-commands");
 const readAgentTimelineMock = vi.mocked(readAgentTimeline);
+const readTimelineItemAtOffsetMock = vi.mocked(readTimelineItemAtOffset);
 const resumeAgentSessionMock = vi.mocked(resumeAgentSession);
 const sendAgentMessageMock = vi.mocked(sendAgentMessage);
 const steerAgentTurnMock = vi.mocked(steerAgentTurn);
@@ -159,6 +162,7 @@ function setupTimeline(items: AgentStreamEventEnvelope["event"][]) {
     effort: null,
     model: null,
   });
+  readTimelineItemAtOffsetMock.mockReset();
   resumeAgentSessionMock.mockReset();
   resumeAgentSessionMock.mockResolvedValue({
     sessionId: 10,
@@ -3129,6 +3133,146 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
     expect(resumeAgentSessionMock).not.toHaveBeenCalled();
   });
 
+  it("独立渲染只读完成态 AgentSessionView 时自动开启 verifyFileLinks，worktree 文件缺失降级为纯文本、存在保持可点；非只读态不拦截链接", async () => {
+    const timelineItems = [
+      {
+        type: "assistant_message",
+        text: "见 [done-link](src/app/done.ts)。",
+        messageId: "a-done",
+      } as never,
+      {
+        type: "tool_call",
+        callId: "t-done-read",
+        name: "read",
+        status: "completed",
+        detail: {
+          type: "read",
+          path: "/Users/tester/repo/src/app/done-read.ts",
+          content: "export const ok = true;",
+        },
+      } as never,
+    ];
+    setupTimeline(timelineItems);
+    const onOpenFilePath = vi.fn();
+
+    // 1) isCompletedSession={true} + stat 拒绝 → 链接与 Read 路径均降级为纯文本
+    const first = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={41}
+        agentType="codex"
+        sessionStatus="closed"
+        issueStatus={null}
+        isCompletedSession
+        workspacePath="/Users/tester/repo"
+        onOpenFilePath={onOpenFilePath}
+      />,
+    );
+
+    await screen.findByText("done-link");
+    fireEvent.click(screen.getByText("Read"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(workspaceMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 41,
+      filePath: "src/app/done.ts",
+    });
+    expect(workspaceMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 41,
+      filePath: "src/app/done-read.ts",
+    });
+    expect(
+      screen.queryByRole("button", { name: /^Open file / }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("done-link").tagName).toBe("SPAN");
+    first.unmount();
+
+    // 2) readOnly={true} + stat 成功 → 均恢复可点击并回传 openFilePath
+    clearAgentMessageStreamCacheForTest();
+    clearWorkspaceFileExistenceCacheForTest();
+    workspaceMocks.statProjectWorktreeFile.mockImplementation(
+      async (input) => ({
+        filePath: input.filePath,
+        sizeBytes: 8,
+        modifiedAt: null,
+      }),
+    );
+
+    const second = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={42}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus={null}
+        readOnly
+        workspacePath="/Users/tester/repo"
+        onOpenFilePath={onOpenFilePath}
+      />,
+    );
+
+    await screen.findByText("done-link");
+    fireEvent.click(screen.getByText("Read"));
+
+    const linkBtn = await screen.findByRole("button", {
+      name: "Open file src/app/done.ts",
+    });
+    const toolBtn = await screen.findByRole("button", {
+      name: "Open file src/app/done-read.ts",
+    });
+    fireEvent.click(linkBtn);
+    fireEvent.click(toolBtn);
+    expect(onOpenFilePath).toHaveBeenNthCalledWith(1, 42, "src/app/done.ts");
+    expect(onOpenFilePath).toHaveBeenNthCalledWith(
+      2,
+      42,
+      "src/app/done-read.ts",
+    );
+    second.unmount();
+
+    // 3) 非只读运行态（默认 isReadOnly=false）→ 不触发 statProjectWorktreeFile 且直接可点
+    clearAgentMessageStreamCacheForTest();
+    clearWorkspaceFileExistenceCacheForTest();
+    workspaceMocks.statProjectWorktreeFile.mockReset();
+    workspaceMocks.statProjectWorktreeFile.mockImplementation(() =>
+      Promise.reject(new Error("not found")),
+    );
+    onOpenFilePath.mockClear();
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={43}
+        agentType="codex"
+        sessionStatus="running"
+        issueStatus={null}
+        workspacePath="/Users/tester/repo"
+        onOpenFilePath={onOpenFilePath}
+      />,
+    );
+
+    await screen.findByText("done-link");
+    fireEvent.click(screen.getByText("Read"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open file src/app/done.ts" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open file src/app/done-read.ts" }),
+    );
+
+    expect(workspaceMocks.statProjectWorktreeFile).not.toHaveBeenCalled();
+    expect(onOpenFilePath).toHaveBeenNthCalledWith(1, 43, "src/app/done.ts");
+    expect(onOpenFilePath).toHaveBeenNthCalledWith(
+      2,
+      43,
+      "src/app/done-read.ts",
+    );
+  });
+
   it("主会话等待子代理时将其输出纳入 5 分钟停滞计时且不在主区渲染子代理条目", () => {
     vi.useFakeTimers();
     try {
@@ -3231,5 +3375,312 @@ describe("AgentSessionView 已完成独立 Session 只读与 resumeBeforeSend �
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("AgentSessionView 只读门控隔离、审批卡隐藏与历史 3 类 JSON 归档回放", () => {
+  function setupPendingPermissionSnapshot() {
+    setupTimeline([
+      {
+        type: "assistant_message",
+        text: "等待审批中的消息",
+        messageId: "perm-msg-1",
+      } as never,
+    ]);
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          type: "assistant_message",
+          text: "等待审批中的消息",
+          messageId: "perm-msg-1",
+        } as never,
+      ],
+      effort: null,
+      model: null,
+      pendingPermissions: [
+        {
+          id: "perm-stale-1",
+          kind: "tool",
+          title: "Run command: git status",
+          actions: [{ id: "accept", label: "允许", behavior: "allow" }],
+        },
+      ],
+    });
+  }
+
+  it.each([
+    { label: "省略 readOnly / isCompletedSession / issueStatus", props: {} },
+    {
+      label: "显式 issueStatus='open' 且省略 readOnly / isCompletedSession",
+      props: { issueStatus: "open" as const },
+    },
+  ])("默认非完成态（$label）显示输入框、审批卡且订阅流", async ({ props }) => {
+    setupPendingPermissionSnapshot();
+
+    const { container } = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="running"
+        {...props}
+      />,
+    );
+
+    expect(
+      await screen.findByLabelText("Agent permission approval card"),
+    ).toBeInTheDocument();
+    expect(
+      container.querySelector(".agents-session-view__permissions"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Message input" }),
+    ).toBeInTheDocument();
+    expect(mocks.listeners.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    {
+      label: "仅传 readOnly={true}",
+      props: { readOnly: true, issueStatus: null },
+    },
+    {
+      label: "仅传 isCompletedSession={true}",
+      props: { isCompletedSession: true, issueStatus: null },
+    },
+    {
+      label: "仅传 issueStatus='completed'",
+      props: { issueStatus: "completed" as const },
+    },
+  ])(
+    "只读单条件隔离（$label）：隐藏审批卡与输入框、不订阅流、压制思考指示且零只读横幅",
+    async ({ props }) => {
+      setupPendingPermissionSnapshot();
+
+      const { container } = render(
+        <AgentSessionView
+          projectId={1}
+          sessionId={10}
+          agentType="codex"
+          sessionStatus="running"
+          isTurnRunning
+          {...props}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByText("等待审批中的消息")).toBeInTheDocument();
+      });
+      expect(
+        screen.queryByLabelText("Agent permission approval card"),
+      ).not.toBeInTheDocument();
+      expect(
+        container.querySelector(".agents-session-view__permissions"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("textbox", { name: "Message input" }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText("Thinking...")).not.toBeInTheDocument();
+      expect(screen.queryByText(/只读|read[- ]?only/i)).not.toBeInTheDocument();
+      expect(mocks.listeners).toHaveLength(0);
+    },
+  );
+
+  it("兼容历史 3 类旧版 JSON 归档（user_message / assistant_message / error）并保留用户气泡复制", async () => {
+    setupTimeline([
+      {
+        type: "user_message",
+        text: "历史用户问题",
+        messageId: "legacy-u1",
+      } as never,
+      {
+        type: "assistant_message",
+        text: "历史助手结论",
+        messageId: "legacy-a1",
+      } as never,
+      {
+        type: "error",
+        message: "历史归档错误记录",
+      } as never,
+    ]);
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus="completed"
+        readOnly
+        isCompletedSession
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("历史用户问题")).toBeInTheDocument();
+    });
+    expect(screen.getByText("历史助手结论")).toBeInTheDocument();
+    expect(screen.getByText("历史归档错误记录")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy user message" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Message input" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Agent permission approval card"),
+    ).not.toBeInTheDocument();
+    expect(mocks.listeners).toHaveLength(0);
+  });
+
+  it("只读完成态遇到空归档条目时渲染空态且不显示输入框", async () => {
+    setupTimeline([]);
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus="completed"
+        readOnly
+        isCompletedSession
+      />,
+    );
+
+    expect(
+      await screen.findByText("Send a message to start the conversation."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Message input" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("只读完成态读取归档拒绝时展示明确错误态", async () => {
+    setupTimeline([]);
+    readAgentTimelineMock.mockRejectedValueOnce(
+      new Error("archive read rejected"),
+    );
+
+    render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="stopped"
+        issueStatus="completed"
+        readOnly
+        isCompletedSession
+      />,
+    );
+
+    expect(
+      await screen.findByText("archive read rejected"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Message input" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("只读完成态保留 WorkLog 折叠与按 logOffset 懒展开详情、思考块展开及 Subagent 点击跳转", async () => {
+    const user = userEvent.setup();
+    const onOpenSubagentTab = vi.fn();
+    setupTimeline([]);
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          item: {
+            type: "reasoning",
+            text: "详细归档推理步骤",
+            durationMs: 2000,
+          },
+          logOffset: 10,
+        },
+        {
+          item: {
+            type: "tool_call",
+            callId: "arch-w1",
+            name: "read",
+            status: "completed",
+            detail: { type: "read", path: "src/arch-a.ts" },
+          },
+          logOffset: 25,
+        },
+        {
+          item: {
+            type: "tool_call",
+            callId: "arch-w2",
+            name: "shell",
+            status: "completed",
+            detail: { type: "shell", command: "pnpm lint", output: "ok" },
+          },
+          logOffset: 40,
+        },
+        {
+          item: {
+            type: "tool_call",
+            callId: "arch-sub-call",
+            name: "spawn_agent",
+            status: "completed",
+            detail: {
+              type: "collab_agent",
+              prompt: "Archived Sub",
+              receiverThreadIds: ["sub-arch-1"],
+            },
+          },
+          logOffset: 60,
+        },
+      ],
+      effort: null,
+      model: null,
+    });
+    readTimelineItemAtOffsetMock.mockResolvedValueOnce({
+      type: "tool_call",
+      callId: "arch-w1",
+      name: "read",
+      status: "completed",
+      detail: {
+        type: "read",
+        path: "src/arch-a.ts",
+        content: "archive tool content",
+      },
+    });
+
+    const { container } = render(
+      <AgentSessionView
+        projectId={1}
+        sessionId={10}
+        agentType="codex"
+        sessionStatus="closed"
+        issueStatus="completed"
+        readOnly
+        isCompletedSession
+        onOpenSubagentTab={onOpenSubagentTab}
+      />,
+    );
+
+    const worklogToggle = await screen.findByRole("button", {
+      name: /2 tool calls/,
+    });
+    expect(worklogToggle).toHaveAttribute("aria-expanded", "false");
+
+    const reasoningSummary = container.querySelector(
+      ".agents-message__reasoning-summary",
+    ) as HTMLElement;
+    await user.click(reasoningSummary);
+    expect(screen.getByText("详细归档推理步骤")).toBeInTheDocument();
+
+    await user.click(worklogToggle);
+    expect(worklogToggle).toHaveAttribute("aria-expanded", "true");
+    await user.click(screen.getByText("src/arch-a.ts"));
+    expect(await screen.findByText("archive tool content")).toBeInTheDocument();
+    expect(readTimelineItemAtOffsetMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 10,
+      logOffset: 25,
+    });
+
+    await user.click(screen.getByRole("button", { name: /Archived Sub/ }));
+    expect(onOpenSubagentTab).toHaveBeenCalledWith("sub-arch-1");
   });
 });

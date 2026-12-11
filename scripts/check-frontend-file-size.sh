@@ -10,10 +10,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${FFS_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 SRC_ROOT="$REPO_ROOT/src"
 ALLOWLIST="${FFS_ALLOWLIST:-$SCRIPT_DIR/frontend-file-size-allowlist.txt}"
+TEST_ALLOWLIST="${FFS_TEST_ALLOWLIST:-$SCRIPT_DIR/frontend-test-file-size-allowlist.txt}"
 
 LIMIT_REGULAR=500
 LIMIT_ORCHESTRATION=800
 LIMIT_HARD=1000
+LIMIT_TEST=1500
 NEAR_LIMIT_MARGIN=20
 
 # 相对仓库根的路径（用于显示与通配判定）
@@ -46,32 +48,42 @@ is_counted_source() {
   return 0
 }
 
+# 是否计入门禁的测试文件：*.test.ts(x) / *.spec.ts(x)，排除 src/test/ 基础设施
+is_counted_test() {
+  local rel="$1"
+  [[ "$rel" == *.test.ts || "$rel" == *.test.tsx || "$rel" == *.spec.ts || "$rel" == *.spec.tsx ]] || return 1
+  [[ "$rel" == src/test/* ]] && return 1
+  return 0
+}
+
 # 打印白名单条目（原文，仅去首尾空白、去 \r），跳过注释与空行。
 # 保留 `#` 之后的部分，供解析登记行数使用。
 allowlist_entries() {
-  [[ -f "$ALLOWLIST" ]] || return 0
+  local target="${1:-$ALLOWLIST}"
+  [[ -f "$target" ]] || return 0
   awk '{
     sub(/\r$/,"");
     line=$0;
     gsub(/^[ \t]+|[ \t]+$/,"",line);
     if (line=="" || line ~ /^#/) next;
     print line
-  }' "$ALLOWLIST"
+  }' "$target"
 }
 
 # 打印白名单相对路径（去掉注释与首尾空白），忽略空行
 allowlist_paths() {
+  local target="${1:-$ALLOWLIST}"
   local line path_part
   while IFS= read -r line; do
     path_part="${line%%#*}"
     printf '%s\n' "$(printf '%s' "$path_part" | tr -d '[:space:]')"
-  done < <(allowlist_entries)
+  done < <(allowlist_entries "$target")
 }
 
 # 读取某条目登记的基线行数（`<path> # <N> lines, ...` 里的 N）；
 # 解析不出时非零退出，避免格式漂移让棘轮静默失效。
 allowlist_registered_count() {
-  local rel="$1" line path_part count
+  local rel="$1" target="${2:-$ALLOWLIST}" line path_part count
   while IFS= read -r line; do
     path_part="$(printf '%s' "${line%%#*}" | tr -d '[:space:]')"
     [[ "$path_part" == "$rel" ]] || continue
@@ -79,15 +91,15 @@ allowlist_registered_count() {
     [[ -n "$count" ]] || return 1
     printf '%s\n' "$count"
     return 0
-  done < <(allowlist_entries)
+  done < <(allowlist_entries "$target")
   return 1
 }
 
 is_allowlisted() {
-  local rel="$1" p
+  local rel="$1" target="${2:-$ALLOWLIST}" p
   while IFS= read -r p; do
     [[ "$p" == "$rel" ]] && return 0
-  done < <(allowlist_paths)
+  done < <(allowlist_paths "$target")
   return 1
 }
 
@@ -96,48 +108,55 @@ is_allowlisted() {
 classify() {
   local f="$1" rel lines thr
   rel="$(relpath "$f")"
-  is_counted_source "$rel" || return 0
   [[ -f "$f" ]] || return 0
-  lines="$(wc -l < "$f" | tr -d '[:space:]')"
-  thr="$(threshold_for "$rel")"
-  if (( lines > LIMIT_HARD )); then
-    printf 'hard|%s\n' "$LIMIT_HARD"
-  elif (( lines > thr )); then
-    printf 'over|%s\n' "$thr"
+  if is_counted_source "$rel"; then
+    lines="$(wc -l < "$f" | tr -d '[:space:]')"
+    thr="$(threshold_for "$rel")"
+    if (( lines > LIMIT_HARD )); then
+      printf 'hard|%s\n' "$LIMIT_HARD"
+    elif (( lines > thr )); then
+      printf 'over|%s\n' "$thr"
+    fi
+  elif is_counted_test "$rel"; then
+    lines="$(wc -l < "$f" | tr -d '[:space:]')"
+    if (( lines > LIMIT_TEST )); then
+      printf 'test|%s\n' "$LIMIT_TEST"
+    fi
   fi
   return 0
 }
 
 VIOL=0
 
-# 检查单个文件并打印报告；违规则 VIOL++
-report_file() {
-  local f="$1" rel lines cls registered thr
-  rel="$(relpath "$f")"
-  is_counted_source "$rel" || return 0
-  [[ -f "$f" ]] || return 0
+report_with_allowlist() {
+  local f="$1" rel="$2" target_allowlist="$3" thr="$4" hard_limit="$5" file_kind="$6"
+  local lines cls registered remaining
   lines="$(wc -l < "$f" | tr -d '[:space:]')"
-  if is_allowlisted "$rel"; then
+  if is_allowlisted "$rel" "$target_allowlist"; then
     # 白名单是棘轮：登记行数只允许下调。已登记文件长过登记值 → 违规，
     # 迫使「本次增长」显式出现在 diff 里（调登记值或先拆分），而不是静默漂移。
-    if ! registered="$(allowlist_registered_count "$rel")"; then
+    if ! registered="$(allowlist_registered_count "$rel" "$target_allowlist")"; then
       printf '  [VIOLATION] %s: 白名单条目缺少可解析的登记行数（格式应为 `<path> # <N> lines, ...`）\n' "$rel"
       VIOL=$((VIOL+1))
       return 0
     fi
     if (( lines > registered )); then
-      printf '  [VIOLATION] %s: %s lines > 登记行数 %s（白名单只允许缩小；先拆分或先下调登记值）\n' \
-        "$rel" "$lines" "$registered"
+      if [[ "$file_kind" == test ]]; then
+        printf '  [VIOLATION] %s: %s lines > 登记行数 %s（白名单只允许缩小；新增测试请新建同目录聚焦 *.test.ts(x) 或先拆分原文件）\n' \
+          "$rel" "$lines" "$registered"
+      else
+        printf '  [VIOLATION] %s: %s lines > 登记行数 %s（白名单只允许缩小；先拆分或先下调登记值）\n' \
+          "$rel" "$lines" "$registered"
+      fi
       VIOL=$((VIOL+1))
       return 0
     fi
-    thr="$(threshold_for "$rel")"
     if (( lines <= thr )); then
       printf '  [VIOLATION] %s: %s lines 已回到阈值 %s 以内，请删除白名单条目\n' "$rel" "$lines" "$thr"
       VIOL=$((VIOL+1))
       return 0
     fi
-    local remaining=$((registered - lines))
+    remaining=$((registered - lines))
     if (( remaining <= NEAR_LIMIT_MARGIN )); then
       printf '  [allowlisted][near-limit] %s (%s lines ≤ 登记 %s，距棘轮仅剩 %s 行，下次改动前建议拆分)\n' \
         "$rel" "$lines" "$registered" "$remaining"
@@ -148,16 +167,17 @@ report_file() {
   fi
   cls="$(classify "$f")"
   if [[ -n "$cls" ]]; then
-    local kind="${cls%%|*}" thr="${cls##*|}"
+    local kind="${cls%%|*}" cls_thr="${cls##*|}"
     if [[ "$kind" == hard ]]; then
-      printf '  [VIOLATION] %s: %s lines > 硬上限 %s\n' "$rel" "$lines" "$thr"
+      printf '  [VIOLATION] %s: %s lines > 硬上限 %s\n' "$rel" "$lines" "$cls_thr"
+    elif [[ "$kind" == test ]]; then
+      printf '  [VIOLATION] %s: %s lines > 测试文件阈值 %s（请拆分为聚焦 *.test.ts(x)）\n' "$rel" "$lines" "$cls_thr"
     else
-      printf '  [VIOLATION] %s: %s lines > 阈值 %s\n' "$rel" "$lines" "$thr"
+      printf '  [VIOLATION] %s: %s lines > 阈值 %s\n' "$rel" "$lines" "$cls_thr"
     fi
     VIOL=$((VIOL+1))
   else
-    thr="$(threshold_for "$rel")"
-    local remaining=$((thr - lines))
+    remaining=$((thr - lines))
     if (( remaining <= NEAR_LIMIT_MARGIN )); then
       printf '  [near-limit] %s (%s/%s lines，距阈值仅剩 %s 行，建议提前拆分)\n' \
         "$rel" "$lines" "$thr" "$remaining"
@@ -165,10 +185,23 @@ report_file() {
   fi
 }
 
+# 检查单个文件并打印报告；违规则 VIOL++
+report_file() {
+  local f="$1" rel
+  [[ -f "$f" ]] || return 0
+  rel="$(relpath "$f")"
+  if is_counted_source "$rel"; then
+    report_with_allowlist "$f" "$rel" "$ALLOWLIST" "$(threshold_for "$rel")" "$LIMIT_HARD" "source"
+  elif is_counted_test "$rel"; then
+    report_with_allowlist "$f" "$rel" "$TEST_ALLOWLIST" "$LIMIT_TEST" 0 "test"
+  fi
+}
+
 # 白名单护栏：白名单内文件不得是仓库内「无 git 历史」的新建文件
 # --files 模式下跳过显式入参的条目；git 模式下校验全部白名单条目，避免漏过新建文件。
-check_allowlist_no_new_files() {
-  [[ -f "$ALLOWLIST" ]] || return 0
+check_single_allowlist_no_new_files() {
+  local target_allowlist="$1"
+  [[ -f "$target_allowlist" ]] || return 0
   local p f skip
   while IFS= read -r p; do
     [[ -n "$p" ]] || continue
@@ -187,7 +220,12 @@ check_allowlist_no_new_files() {
       printf '  [VIOLATION] 白名单包含新建文件 %s（白名单仅登记存量，禁止放入新建文件）\n' "$p"
       VIOL=$((VIOL+1))
     fi
-  done < <(allowlist_paths)
+  done < <(allowlist_paths "$target_allowlist")
+}
+
+check_allowlist_no_new_files() {
+  check_single_allowlist_no_new_files "$ALLOWLIST"
+  check_single_allowlist_no_new_files "$TEST_ALLOWLIST"
 }
 
 collect_changed_frontend_files() {
@@ -245,17 +283,20 @@ warn_gate_noop() {
 usage() {
   cat <<'USAGE'
 用法:
-  check-frontend-file-size.sh                     检查本次 git 改动触及的 .ts/.tsx 源码文件（门禁默认）
-  check-frontend-file-size.sh --from <ref>        检查 <ref>..HEAD 之间改动触及的 .ts/.tsx 源码文件
+  check-frontend-file-size.sh                     检查本次 git 改动触及的前端源码与测试文件（门禁默认）
+  check-frontend-file-size.sh --from <ref>        检查 <ref>..HEAD 之间改动触及的前端源码与测试文件
   check-frontend-file-size.sh --files f1 f2 ..    检查指定文件（测试用）
   check-frontend-file-size.sh --all               扫描全仓，打印报告（不阻断）
   check-frontend-file-size.sh --all --names-only  仅打印超阈值路径（维护白名单用）
-白名单棘轮:
+阈值与白名单棘轮:
+  源码阈值: 常规 500 / 编排容器(*-activity.tsx, app/app.tsx) 800 / 硬上限 1000（scripts/frontend-file-size-allowlist.txt）。
+  测试阈值: 1500（*.test.ts(x) / *.spec.ts(x)，排除 src/test/；scripts/frontend-test-file-size-allowlist.txt）。
   条目格式 `<path> # <N> lines, registered <date>`；实际行数 > N 视为违规。
   文件回到阈值以内时须删除条目；维护时用 `--all` 复核登记行数。
 环境变量:
-  FFS_ROOT       仓库根路径（默认脚本上级目录）
-  FFS_ALLOWLIST  白名单路径（默认 scripts/frontend-file-size-allowlist.txt）
+  FFS_ROOT            仓库根路径（默认脚本上级目录）
+  FFS_ALLOWLIST       源码白名单路径（默认 scripts/frontend-file-size-allowlist.txt）
+  FFS_TEST_ALLOWLIST  测试白名单路径（默认 scripts/frontend-test-file-size-allowlist.txt）
 USAGE
 }
 
@@ -284,13 +325,19 @@ case "$mode" in
     if [[ "$names_only" == 1 ]]; then
       while IFS= read -r f; do
         rel="$(relpath "$f")"
-        is_allowlisted "$rel" && continue
+        if is_counted_source "$rel"; then
+          is_allowlisted "$rel" "$ALLOWLIST" && continue
+        elif is_counted_test "$rel"; then
+          is_allowlisted "$rel" "$TEST_ALLOWLIST" && continue
+        else
+          continue
+        fi
         cls="$(classify "$f")"
         [[ -n "$cls" ]] && printf '%s\n' "$rel"
       done < <(find "$SRC_ROOT" -type f \( -name '*.ts' -o -name '*.tsx' \) | sort)
       exit 0
     fi
-    echo "扫描全仓前端源码文件 (--all):"
+    echo "扫描全仓前端源码与测试文件 (--all):"
     while IFS= read -r f; do
       report_file "$f"
     done < <(find "$SRC_ROOT" -type f \( -name '*.ts' -o -name '*.tsx' \) | sort)

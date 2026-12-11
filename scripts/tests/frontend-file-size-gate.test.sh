@@ -139,4 +139,73 @@ out_ffs_dirty="$(
 [[ "${out_ffs_dirty}" == *"未检查未提交改动"* ]] || fail "缺少空转说明：${out_ffs_dirty}"
 [[ "${out_ffs_dirty}" == *"bash scripts/check-frontend-file-size.sh"* ]] || fail "缺少无 --from 指引：${out_ffs_dirty}"
 
+echo "==> 前端测试文件大小 1500 行棘轮"
+test_gate_repo="${tmp_dir}/test-gate-repo"
+mkdir -p "${test_gate_repo}/src/features/demo"
+printf 'export const demo = 1;\n' >"${test_gate_repo}/src/features/demo/demo.ts"
+write_lines_file "${test_gate_repo}/src/features/demo/allowlisted-large.test.tsx" 1520
+git -C "${test_gate_repo}" init -q
+git -C "${test_gate_repo}" config user.email "redwhisk@example.test"
+git -C "${test_gate_repo}" config user.name "RedWhisk Test"
+git -C "${test_gate_repo}" add .
+git -C "${test_gate_repo}" -c commit.gpgsign=false commit -q -m "init test allowlist baseline"
+
+empty_src_allow="${tmp_dir}/test-gate-empty-src.txt"
+test_allow="${tmp_dir}/test-gate-allowlist.txt"
+: >"${empty_src_allow}"
+
+write_lines_file "${test_gate_repo}/src/features/demo/near-test.test.tsx" 1485
+printf 'src/features/demo/allowlisted-large.test.tsx # 1520 lines, registered 2026-12-11\n' >"${test_allow}"
+
+out_test_near="$(
+  FFS_ROOT="${test_gate_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${test_allow}" \
+    bash "${gate}" --files "${test_gate_repo}/src/features/demo/near-test.test.tsx" 2>&1
+)" || fail "1485 行测试文件应通过并触发 [near-limit]：${out_test_near}"
+[[ "${out_test_near}" == *"[near-limit]"* ]] || fail "1485 行测试文件缺少 [near-limit]：${out_test_near}"
+
+write_lines_file "${test_gate_repo}/src/features/demo/unlisted-over.test.tsx" 1501
+if out_test_over="$(
+  FFS_ROOT="${test_gate_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${test_allow}" \
+    bash "${gate}" --files "${test_gate_repo}/src/features/demo/unlisted-over.test.tsx" 2>&1
+)"; then
+  fail "1501 行未登记测试文件应失败：${out_test_over}"
+fi
+[[ "${out_test_over}" == *"测试文件阈值 1500"* ]] || fail "缺少测试文件阈值 1500 提示：${out_test_over}"
+rm -f "${test_gate_repo}/src/features/demo/unlisted-over.test.tsx"
+
+out_test_allow_ok="$(
+  FFS_ROOT="${test_gate_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${test_allow}" \
+    bash "${gate}" --files "${test_gate_repo}/src/features/demo/allowlisted-large.test.tsx" 2>&1
+)" || fail "白名单登记值足够时测试文件应通过：${out_test_allow_ok}"
+[[ "${out_test_allow_ok}" == *"[allowlisted]"* ]] || fail "缺少测试文件 [allowlisted]：${out_test_allow_ok}"
+
+printf 'src/features/demo/allowlisted-large.test.tsx # 1519 lines, registered 2026-12-11\n' >"${test_allow}"
+if out_test_allow_grown="$(
+  FFS_ROOT="${test_gate_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${test_allow}" \
+    bash "${gate}" --files "${test_gate_repo}/src/features/demo/allowlisted-large.test.tsx" 2>&1
+)"; then
+  fail "测试文件超过登记行数时应失败：${out_test_allow_grown}"
+fi
+[[ "${out_test_allow_grown}" == *"登记行数"* ]] || fail "缺少测试文件登记行数棘轮提示：${out_test_allow_grown}"
+
+write_lines_file "${test_gate_repo}/src/features/demo/shrunk.test.ts" 1490
+printf 'src/features/demo/shrunk.test.ts # 1510 lines, registered 2026-12-11\n' >"${test_allow}"
+if out_test_shrunk="$(
+  FFS_ROOT="${test_gate_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${test_allow}" \
+    bash "${gate}" --files "${test_gate_repo}/src/features/demo/shrunk.test.ts" 2>&1
+)"; then
+  fail "测试文件缩回 1500 以内时应要求删白名单：${out_test_shrunk}"
+fi
+[[ "${out_test_shrunk}" == *"删除白名单条目"* ]] || fail "缺少测试文件删白名单提示：${out_test_shrunk}"
+
+write_lines_file "${test_gate_repo}/src/features/demo/brand-new.test.tsx" 1550
+printf 'src/features/demo/brand-new.test.tsx # 1550 lines, registered 2026-12-11\n' >"${test_allow}"
+if out_test_new="$(
+  FFS_ROOT="${test_gate_repo}" FFS_ALLOWLIST="${empty_src_allow}" FFS_TEST_ALLOWLIST="${test_allow}" \
+    bash "${gate}" 2>&1
+)"; then
+  fail "新建未提交测试文件放入白名单应失败：${out_test_new}"
+fi
+[[ "${out_test_new}" == *"白名单包含新建文件"* ]] || fail "缺少新建测试文件入白名单报错：${out_test_new}"
+
 echo "PASS: 前端文件大小白名单棘轮行为符合预期"

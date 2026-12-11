@@ -42,24 +42,7 @@ fn is_archive_snapshot_path(data_dir: Option<&Path>, path: &str) -> bool {
     if let Some(dir) = data_dir {
         return super::log_path::is_archived_issue_log_path(dir, path);
     }
-    if path.trim().is_empty() {
-        return false;
-    }
-    let target = Path::new(path);
-    if target
-        .components()
-        .any(|component| matches!(component, std::path::Component::ParentDir))
-        || path.split(['/', '\\']).any(|segment| segment == "..")
-    {
-        return false;
-    }
-    let segments: Vec<&str> = path
-        .split(['/', '\\'])
-        .filter(|segment| !segment.is_empty())
-        .collect();
-    segments
-        .windows(2)
-        .any(|pair| pair[0] == "session-logs" && pair[1] == "archive")
+    super::log_path::is_archive_session_log_path_segment(path)
 }
 
 impl AgentSessionService<'_> {

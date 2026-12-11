@@ -9,6 +9,7 @@ mod antigravity_tui_archive;
 mod attachment_storage;
 mod cancel_turn;
 mod claude_tui_archive;
+mod claude_tui_session_id;
 mod codex_session_id_capture;
 mod codex_session_log;
 mod codex_tui_archive;
@@ -28,6 +29,7 @@ mod launch_preference;
 pub mod launch_preference_commands;
 mod lifecycle;
 mod log_path;
+mod opencode_session_id_capture;
 mod opencode_tui_archive;
 mod original_session;
 pub mod original_session_commands;
@@ -103,9 +105,10 @@ mod worktree_setup;
 
 pub(crate) use codex_session_id_capture::resolve_codex_home;
 pub use codex_tui_archive::TuiSessionLogSource;
+#[cfg(test)]
 pub(crate) use grok_tui_archive::TuiArchiveSource;
 #[cfg(test)]
-pub(crate) use log_path::build_issue_archive_log_path;
+pub(crate) use log_path::{build_issue_archive_log_path, build_issue_archive_path};
 pub(crate) use log_path::{
     build_issue_session_archive, is_archived_issue_log_path, remove_project_storage_dirs,
     remove_session_attachments_dir, remove_session_log_file,
@@ -124,7 +127,14 @@ pub(crate) use storage_cleanup::{
     cleanup_backlog_session_storage, cleanup_completed_session_storage,
     remove_managed_session_log_file,
 };
+pub(crate) use tui_provider_session_capture::prepare_tui_archive_source_with_backfill;
 
+#[cfg(test)]
+mod claude_tui_archive_tests;
+#[cfg(test)]
+mod claude_tui_launch_tests;
+#[cfg(test)]
+mod claude_tui_session_id_tests;
 #[cfg(test)]
 mod cross_project_list_tests;
 #[cfg(test)]
@@ -132,11 +142,21 @@ mod issue_activity_skill_tests;
 #[cfg(test)]
 mod issue_activity_tests;
 #[cfg(test)]
+mod opencode_session_id_capture_tests;
+#[cfg(test)]
 mod original_session_list_fields_tests;
 #[cfg(test)]
 mod original_session_standalone_tests;
 #[cfg(test)]
 mod original_session_tests;
+#[cfg(test)]
+mod session_log_archive_branch_tests;
+#[cfg(test)]
+mod session_log_archive_coalesce_tests;
+#[cfg(test)]
+mod session_log_archive_lossless_tests;
+#[cfg(test)]
+mod session_log_archive_replay_tests;
 #[cfg(test)]
 mod slash_command_commands_edge_tests;
 #[cfg(test)]
@@ -174,6 +194,12 @@ mod timeline_roster_window_tests;
 mod timeline_tests;
 #[cfg(test)]
 mod tui_antigravity_turn_sync_tests;
+#[cfg(test)]
+mod tui_archive_backfill_tests;
+#[cfg(test)]
+mod tui_archive_isolation_tests;
+#[cfg(test)]
+mod tui_archive_jsonl_tolerance_tests;
 #[cfg(test)]
 mod tui_hook_antigravity_tests;
 #[cfg(test)]

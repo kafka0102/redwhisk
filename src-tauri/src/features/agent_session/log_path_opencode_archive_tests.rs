@@ -4,6 +4,7 @@ use crate::types::agent_profile::AgentType;
 use rusqlite::Connection;
 use serde_json::json;
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 
 const OPENCODE_SESSION_ID: &str = "ses_native_archive_fixture";
@@ -281,4 +282,115 @@ fn build_tui_archive_opencode_corrupt_db_falls_back_without_failing_completion()
     let content = fs::read_to_string(&archive.archive_path).expect("read archive");
     assert!(content.contains("$ ls"), "{content:?}");
     assert!(content.contains("Done with archive."), "{content:?}");
+}
+
+#[test]
+fn build_tui_archive_opencode_matches_symlink_cwd_and_canonical_db_directory() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let real_cwd = temp_dir.path().join("real-work");
+    let link_cwd = temp_dir.path().join("link-work");
+    let other_cwd = temp_dir.path().join("other-work");
+    fs::create_dir_all(&real_cwd).expect("real cwd");
+    fs::create_dir_all(&other_cwd).expect("other cwd");
+    symlink(&real_cwd, &link_cwd).expect("symlink");
+    let canonical_cwd = fs::canonicalize(&real_cwd).expect("canonicalize");
+
+    let db_real = temp_dir.path().join("opencode-real.db");
+    write_opencode_db(&db_real, &canonical_cwd);
+    let runtime_log_path = temp_dir.path().join("runtime.log");
+    fs::write(&runtime_log_path, terminal_fallback_runtime()).expect("write runtime");
+
+    let archive_from_link = build_issue_session_archive(
+        temp_dir.path(),
+        3,
+        21,
+        1,
+        40,
+        runtime_log_path.to_string_lossy().as_ref(),
+        "tui",
+        opencode_source(
+            Some(OPENCODE_SESSION_ID),
+            Some(link_cwd.as_path()),
+            Some(db_real.as_path()),
+        ),
+    )
+    .expect("archive from symlink cwd");
+    let link_content = fs::read_to_string(&archive_from_link.archive_path).expect("read archive");
+    assert!(
+        archive_from_link.latest_output.is_some() && !link_content.contains("$ ls"),
+        "expected native opencode archive for symlink cwd, got: {link_content:?}"
+    );
+
+    let db_link = temp_dir.path().join("opencode-link.db");
+    write_opencode_db(&db_link, &link_cwd);
+    let archive_from_canonical = build_issue_session_archive(
+        temp_dir.path(),
+        3,
+        21,
+        2,
+        41,
+        runtime_log_path.to_string_lossy().as_ref(),
+        "tui",
+        opencode_source(
+            Some(OPENCODE_SESSION_ID),
+            Some(canonical_cwd.as_path()),
+            Some(db_link.as_path()),
+        ),
+    )
+    .expect("archive from canonical cwd");
+    let canonical_content =
+        fs::read_to_string(&archive_from_canonical.archive_path).expect("read archive");
+    assert!(
+        archive_from_canonical.latest_output.is_some() && !canonical_content.contains("$ ls"),
+        "expected native opencode archive for canonical cwd, got: {canonical_content:?}"
+    );
+
+    let fallback_archive = build_issue_session_archive(
+        temp_dir.path(),
+        3,
+        21,
+        3,
+        42,
+        runtime_log_path.to_string_lossy().as_ref(),
+        "tui",
+        opencode_source(
+            Some(OPENCODE_SESSION_ID),
+            Some(other_cwd.as_path()),
+            Some(db_real.as_path()),
+        ),
+    )
+    .expect("fallback archive");
+    let fallback_content = fs::read_to_string(&fallback_archive.archive_path).expect("read");
+    assert!(fallback_content.contains("$ ls"), "{fallback_content:?}");
+    assert!(
+        fallback_content.contains("Done with archive."),
+        "{fallback_content:?}"
+    );
+
+    let db_null_dir = temp_dir.path().join("opencode-null-dir.db");
+    write_opencode_db(&db_null_dir, &canonical_cwd);
+    Connection::open(&db_null_dir)
+        .expect("reopen")
+        .execute(
+            "UPDATE session SET directory = NULL WHERE id = ?1",
+            [OPENCODE_SESSION_ID],
+        )
+        .expect("null directory");
+    let null_dir_archive = build_issue_session_archive(
+        temp_dir.path(),
+        3,
+        21,
+        4,
+        43,
+        runtime_log_path.to_string_lossy().as_ref(),
+        "tui",
+        opencode_source(
+            Some(OPENCODE_SESSION_ID),
+            Some(canonical_cwd.as_path()),
+            Some(db_null_dir.as_path()),
+        ),
+    )
+    .expect("null dir fallback archive");
+    let null_dir_content = fs::read_to_string(&null_dir_archive.archive_path).expect("read");
+    assert!(null_dir_content.contains("$ ls"), "{null_dir_content:?}");
 }

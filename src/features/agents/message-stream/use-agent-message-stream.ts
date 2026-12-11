@@ -16,6 +16,15 @@ import type { AgentStreamEvent } from "../agent-stream-types";
 import { readAgentTimeline } from "../agent-session-commands";
 import { subscribeAgentSessionStream } from "./agent-stream-events";
 import {
+  clearSubscriptionStale,
+  coveredLogOffset,
+  deleteCachedSessionState,
+  getCachedSessionState,
+  markSubscriptionStale,
+  rememberLogOffset,
+  updateCachedSessionState,
+} from "./message-stream-cache";
+import {
   createInitialState,
   messageStreamReducer,
 } from "./message-stream-reducer";
@@ -26,131 +35,15 @@ import type {
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
 
+export {
+  clearAgentMessageStreamCacheForTest,
+  isAgentMessageStreamSubscriptionStaleForTest,
+} from "./message-stream-cache";
+
 interface UseAgentMessageStreamArgs {
   projectId: number;
   sessionId: number;
-}
-
-interface CachedSessionState {
-  state: MessageStreamState;
-  lastAccessTime: number;
-  /** 这份消息流已经覆盖到的会话日志字节。没有则切回时不补读。 */
-  logOffset?: number;
-  /** 上次订阅失败，下次进入必须再补齐。 */
-  subscriptionStale?: boolean;
-}
-
-// 最大缓存的 session 数量（LRU 策略）
-const MAX_CACHED_SESSIONS = 5;
-
-// 全局的 session 状态缓存。键含 projectId，避免不同项目的同号会话串缓存。
-const sessionStateCache = new Map<string, CachedSessionState>();
-const staleSubscriptions = new Set<string>();
-
-function markSubscriptionStale(projectId: number, sessionId: number): void {
-  const key = cacheKey(projectId, sessionId);
-  staleSubscriptions.add(key);
-  const cached = sessionStateCache.get(key);
-  if (cached) {
-    cached.subscriptionStale = true;
-  }
-}
-
-function clearSubscriptionStale(projectId: number, sessionId: number): void {
-  const key = cacheKey(projectId, sessionId);
-  staleSubscriptions.delete(key);
-  const cached = sessionStateCache.get(key);
-  if (cached) {
-    cached.subscriptionStale = false;
-  }
-}
-
-function coveredLogOffset(state: MessageStreamState): number | undefined {
-  let max: number | undefined;
-  for (const entry of state.entries) {
-    if (entry.logOffset == null) {
-      continue;
-    }
-    max = max == null ? entry.logOffset : Math.max(max, entry.logOffset);
-  }
-  return max;
-}
-
-function cacheKey(projectId: number, sessionId: number): string {
-  return `${projectId}:${sessionId}`;
-}
-
-export function clearAgentMessageStreamCacheForTest(): void {
-  sessionStateCache.clear();
-  staleSubscriptions.clear();
-}
-
-export function isAgentMessageStreamSubscriptionStaleForTest(
-  projectId: number,
-  sessionId: number,
-): boolean {
-  const key = cacheKey(projectId, sessionId);
-  return (
-    staleSubscriptions.has(key) ||
-    sessionStateCache.get(key)?.subscriptionStale === true
-  );
-}
-
-// 更新 session 缓存
-function rememberLogOffset(
-  projectId: number,
-  sessionId: number,
-  logOffset: number | undefined,
-) {
-  const key = cacheKey(projectId, sessionId);
-  const cached = sessionStateCache.get(key);
-  if (!cached || logOffset == null) {
-    return;
-  }
-  cached.logOffset =
-    cached.logOffset == null
-      ? logOffset
-      : Math.max(cached.logOffset, logOffset);
-}
-
-function updateCachedSessionState(
-  projectId: number,
-  sessionId: number,
-  state: MessageStreamState,
-) {
-  const key = cacheKey(projectId, sessionId);
-  // LRU 清理：如果超过最大数量，删除最久未使用的
-  if (
-    !sessionStateCache.has(key) &&
-    sessionStateCache.size >= MAX_CACHED_SESSIONS
-  ) {
-    let oldestKey: string | null = null;
-    let oldestTime = Infinity;
-    for (const [id, cached] of sessionStateCache.entries()) {
-      if (cached.lastAccessTime < oldestTime) {
-        oldestTime = cached.lastAccessTime;
-        oldestKey = id;
-      }
-    }
-    if (oldestKey !== null) {
-      sessionStateCache.delete(oldestKey);
-    }
-  }
-  const previous = sessionStateCache.get(key);
-  const fromState = coveredLogOffset(state);
-  const logOffset =
-    fromState == null
-      ? previous?.logOffset
-      : previous?.logOffset == null
-        ? fromState
-        : Math.max(previous.logOffset, fromState);
-  sessionStateCache.set(key, {
-    state,
-    lastAccessTime: Date.now(),
-    logOffset,
-    subscriptionStale:
-      previous?.subscriptionStale === true || staleSubscriptions.has(key),
-  });
+  readOnly?: boolean;
 }
 
 /**
@@ -164,6 +57,7 @@ function updateCachedSessionState(
 export function useAgentMessageStream({
   projectId,
   sessionId,
+  readOnly = false,
 }: UseAgentMessageStreamArgs): {
   state: MessageStreamState;
   dispatch: Dispatch<MessageStreamAction>;
@@ -178,26 +72,33 @@ export function useAgentMessageStream({
   );
   const stateSessionIdRef = useRef(sessionId);
   const stateProjectIdRef = useRef(projectId);
+  const stateReadOnlyRef = useRef(readOnly);
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
 
-  // 监听 state 变化，更新缓存
+  // 监听 state 变化，更新缓存；用 stateReadOnlyRef 防范 readOnly: false -> true
+  // 瞬间在第二个 effect 重置前把旧 state 标成 readOnly: true 写回缓存。
   useEffect(() => {
-    if (stateSessionIdRef.current !== sessionId) {
+    if (
+      stateSessionIdRef.current !== sessionId ||
+      stateProjectIdRef.current !== projectId ||
+      stateReadOnlyRef.current !== readOnly
+    ) {
       return;
     }
     if (!state.isInitialized) {
       return;
     }
-    updateCachedSessionState(projectId, sessionId, state);
-  }, [projectId, sessionId, state]);
+    updateCachedSessionState(projectId, sessionId, state, readOnly);
+  }, [projectId, readOnly, sessionId, state]);
 
   useEffect(() => {
     let isDisposed = false;
     const previousSessionId = stateSessionIdRef.current;
     const previousProjectId = stateProjectIdRef.current;
+    const previousReadOnly = stateReadOnlyRef.current;
     if (
       (previousSessionId !== sessionId || previousProjectId !== projectId) &&
       stateRef.current.isInitialized
@@ -206,11 +107,20 @@ export function useAgentMessageStream({
         previousProjectId,
         previousSessionId,
         stateRef.current,
+        previousReadOnly,
       );
     }
-    const cachedState = sessionStateCache.get(cacheKey(projectId, sessionId));
+    const rawCachedState = getCachedSessionState(projectId, sessionId);
+    const transitionedToReadOnly =
+      readOnly &&
+      rawCachedState !== undefined &&
+      rawCachedState.readOnly !== true;
+    if (transitionedToReadOnly) {
+      deleteCachedSessionState(projectId, sessionId);
+    }
+    const cachedState = transitionedToReadOnly ? undefined : rawCachedState;
     const hasCachedInitialized = cachedState?.state.isInitialized ?? false;
-    // 进程内第一次进入才清空。同一次运行里切回直接沿用缓存，避免先闪空再盖掉。
+    // 进程内第一次进入（或从运行态切入只读归档）才清空并全量读。
     if (!hasCachedInitialized) {
       dispatch({ type: "RESET" });
     } else {
@@ -267,6 +177,7 @@ export function useAgentMessageStream({
 
     stateSessionIdRef.current = sessionId;
     stateProjectIdRef.current = projectId;
+    stateReadOnlyRef.current = readOnly;
 
     // 所有事件走同一有序队列再按帧 flush。
     // 旧实现把 turn_completed 等非 timeline 事件立刻 dispatch，会越过尚未
@@ -282,10 +193,36 @@ export function useAgentMessageStream({
       scheduleFlush();
     };
 
+    const subscribe = async () => {
+      try {
+        unlisten = await subscribeAgentSessionStream((envelope) => {
+          if (
+            envelope.projectId !== projectId ||
+            envelope.sessionId !== sessionId
+          ) {
+            return;
+          }
+          dispatchStreamEvent(envelope.event, envelope.logOffset);
+        });
+        if (isDisposed) {
+          unlisten?.();
+          unlisten = null;
+        } else {
+          clearSubscriptionStale(projectId, sessionId);
+        }
+      } catch {
+        markSubscriptionStale(projectId, sessionId);
+      }
+    };
+
     async function initialize() {
-      // 同一次运行里再次进入：沿用内存中的消息流，不重读打开回放。
+      // 同一次运行里再次进入：沿用内存中的消息流；只读归档不再补读也不订阅实时流。
       if (hasCachedInitialized && cachedState) {
         cachedState.lastAccessTime = Date.now();
+        cachedState.readOnly = readOnly;
+        if (readOnly) {
+          return;
+        }
         const sinceLogOffset = cachedState.logOffset;
         if (sinceLogOffset != null) {
           try {
@@ -356,26 +293,7 @@ export function useAgentMessageStream({
         if (isDisposed) {
           return;
         }
-
-        try {
-          unlisten = await subscribeAgentSessionStream((envelope) => {
-            if (
-              envelope.projectId !== projectId ||
-              envelope.sessionId !== sessionId
-            ) {
-              return;
-            }
-            dispatchStreamEvent(envelope.event, envelope.logOffset);
-          });
-          if (isDisposed) {
-            unlisten?.();
-            unlisten = null;
-          } else {
-            clearSubscriptionStale(projectId, sessionId);
-          }
-        } catch {
-          markSubscriptionStale(projectId, sessionId);
-        }
+        await subscribe();
         return;
       }
 
@@ -407,23 +325,10 @@ export function useAgentMessageStream({
         });
       }
 
-      try {
-        unlisten = await subscribeAgentSessionStream((envelope) => {
-          if (
-            envelope.projectId !== projectId ||
-            envelope.sessionId !== sessionId
-          ) {
-            return;
-          }
-          dispatchStreamEvent(envelope.event, envelope.logOffset);
-        });
-        if (isDisposed) {
-          unlisten?.();
-          unlisten = null;
-        }
-      } catch {
-        markSubscriptionStale(projectId, sessionId);
+      if (readOnly || isDisposed) {
+        return;
       }
+      await subscribe();
     }
 
     void initialize();
@@ -434,7 +339,7 @@ export function useAgentMessageStream({
       pendingEvents = [];
       unlisten?.();
     };
-  }, [projectId, sessionId, t]);
+  }, [projectId, readOnly, sessionId, t]);
 
   return { state, dispatch };
 }

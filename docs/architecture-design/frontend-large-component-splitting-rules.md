@@ -23,11 +23,11 @@
 - 编排容器 ≤ **800 行**：相对仓库根路径匹配 `src/features/*/*-activity.tsx` 或 `src/app/app.tsx`。
 - 硬上限 ≤ **1000 行**：任何文件不得超过，含编排容器。
 
-阈值由 `scripts/check-frontend-file-size.sh` 强制执行，`AGENTS.md` §5 质量门禁在每次改动前端源码后调用。测试文件（`*.test.ts(x)`、`*.spec.*`）与 `src/test/` 基础设施不计入。
+阈值由 `scripts/check-frontend-file-size.sh` 强制执行，`AGENTS.md` §5 质量门禁在每次改动前端源码或测试后调用。`src/test/` 基础设施不计入；前端测试文件（`*.test.ts(x)`、`*.spec.ts(x)`）受 **1500 行**上限与 `scripts/frontend-test-file-size-allowlist.txt` 白名单棘轮约束。
 
 ## 门禁触发模型
 
-- 门禁默认只检查本次 git 改动触及的 `.ts` / `.tsx` 源码文件（已跟踪改动 + 未跟踪新文件），不扫全仓。
+- 门禁默认只检查本次 git 改动触及的前端 `.ts` / `.tsx` 源码与测试文件（已跟踪改动 + 未跟踪新文件），不扫全仓。
 - 越界文件若在 `scripts/frontend-file-size-allowlist.txt` 中登记 → 跳过并提示「存量待拆分」。
 - 白名单是**棘轮**：条目里的登记行数是该文件的上限，实际行数超过登记值即违规；允许缩小，不允许静默增长。要增长就先拆分，或在同一次改动里显式下调/上调登记值（上调会出现在 diff 里，供 review 判断）。
 - 文件已回到阈值以内时，必须从白名单删除条目，脚本同样报违规。

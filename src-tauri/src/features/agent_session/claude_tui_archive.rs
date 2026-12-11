@@ -45,10 +45,22 @@ pub(super) fn claude_session_turns(source: TuiSessionLogSource<'_>) -> Option<Ve
         return None;
     }
     let root = source.claude_projects_root?;
-    let path = claude_transcript_path(root, cwd, provider_session_id);
-    let raw = fs::read_to_string(path).ok()?;
+    let raw = read_claude_transcript(root, cwd, provider_session_id)?;
     let records = parse_claude_records(&raw)?;
     Some(claude_turns(&records))
+}
+
+fn read_claude_transcript(root: &Path, cwd: &Path, provider_session_id: &str) -> Option<String> {
+    let literal_path = claude_transcript_path(root, cwd, provider_session_id);
+    if let Ok(raw) = fs::read_to_string(literal_path) {
+        return Some(raw);
+    }
+    let canonical_cwd = fs::canonicalize(cwd).ok()?;
+    if canonical_cwd == cwd {
+        return None;
+    }
+    let canonical_path = claude_transcript_path(root, &canonical_cwd, provider_session_id);
+    fs::read_to_string(canonical_path).ok()
 }
 
 fn claude_transcript_path(root: &Path, cwd: &Path, provider_session_id: &str) -> PathBuf {
@@ -86,19 +98,21 @@ enum ClaudeRecordKind {
 
 fn parse_claude_records(raw: &str) -> Option<Vec<ClaudeRecord>> {
     let mut records = Vec::new();
-    let mut saw_line = false;
+    let mut saw_valid_json = false;
     for line in raw.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
-        saw_line = true;
-        let value: Value = serde_json::from_str(trimmed).ok()?;
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        saw_valid_json = true;
         if let Some(record) = record_from_value(&value) {
             records.push(record);
         }
     }
-    saw_line.then_some(records)
+    saw_valid_json.then_some(records)
 }
 
 fn record_from_value(value: &Value) -> Option<ClaudeRecord> {

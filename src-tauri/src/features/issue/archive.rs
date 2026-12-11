@@ -80,12 +80,22 @@ fn remove_issue_log_file(path: &str) {
     }
 }
 
+#[cfg(not(test))]
+fn fallback_in_memory_data_dir() -> PathBuf {
+    PathBuf::from(".redwhisk")
+}
+
+#[cfg(test)]
+fn fallback_in_memory_data_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("redwhisk-test-in-memory-{}", std::process::id()))
+}
+
 pub(super) fn infer_data_dir_from_connection(connection: &rusqlite::Connection) -> PathBuf {
     connection
         .path()
         .filter(|path| !path.is_empty())
         .and_then(|path| Path::new(path).parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from(".redwhisk"))
+        .unwrap_or_else(fallback_in_memory_data_dir)
 }
 
 pub(super) fn open_issue_database(
@@ -107,9 +117,11 @@ pub(super) fn open_issue_database(
 
 #[cfg(test)]
 mod tests {
-    use super::rollback_issue_archive;
+    use super::{infer_data_dir_from_connection, rollback_issue_archive};
     use crate::features::agent_session::IssueSessionArchive;
+    use std::ffi::OsStr;
     use std::fs;
+    use std::path::Path;
 
     #[test]
     fn rollback_issue_archive_removes_temp_archive_and_preserves_landed_archive() {
@@ -145,5 +157,19 @@ mod tests {
             landed_path.is_file(),
             "pre-existing landed archive must not be deleted on rollback"
         );
+    }
+
+    #[test]
+    fn infer_data_dir_from_in_memory_connection_uses_isolated_temp_dir() {
+        let connection = rusqlite::Connection::open_in_memory().expect("open in-memory sqlite");
+        let resolved = infer_data_dir_from_connection(&connection);
+
+        assert!(
+            resolved.starts_with(std::env::temp_dir()),
+            "expected in-memory fallback under temp dir, got {}",
+            resolved.display()
+        );
+        assert_ne!(resolved, Path::new(".redwhisk"));
+        assert_ne!(resolved.file_name(), Some(OsStr::new(".redwhisk")));
     }
 }

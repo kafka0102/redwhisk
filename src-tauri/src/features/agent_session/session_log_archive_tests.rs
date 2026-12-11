@@ -1,4 +1,7 @@
-use super::build_issue_session_archive;
+use super::{
+    build_issue_session_archive, build_standalone_session_archive, is_archived_issue_log_path,
+};
+use crate::features::agent_session::timeline::read_timeline_from_log_path;
 use crate::features::agent_session::TuiSessionLogSource;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session_stream::{
@@ -53,17 +56,25 @@ fn json_archive_scans_every_turn_and_keeps_the_last_assistant_text() {
         codex_source(Some(PROVIDER_SESSION_ID)),
     )
     .expect("build archive");
+    assert!(archive.archive_path.ends_with(".jsonl"));
     let archived = fs::read_to_string(&archive.archive_path).expect("read archive");
     assert!(archived.contains("问-0"));
     assert!(archived.contains("问-59"));
     assert!(archived.contains("最终正文"));
-    assert!(!archived.contains("草稿-"));
-    assert!(!archived.contains("工具输出"));
-    assert!(!archived.contains("tool_call"));
-    assert_eq!(
-        archived.matches("\"type\":\"assistant_message\"").count(),
-        1
-    );
+    assert!(archived.contains("call-0"));
+    assert!(archived.contains("call-59"));
+    assert_eq!(archived.matches("\"type\":\"tool_call\"").count(), 60);
+    assert_eq!(archived.matches("\"type\":\"turn_started\"").count(), 60);
+    let replayed = read_timeline_from_log_path(&archive.archive_path).expect("replay archive");
+    let last_assistant = replayed
+        .items
+        .iter()
+        .rev()
+        .find_map(|entry| match &entry.item {
+            AgentTimelineItem::AssistantMessage { text, .. } => Some(text.as_str()),
+            _ => None,
+        });
+    assert_eq!(last_assistant, Some("最终正文"));
 }
 
 #[test]
@@ -112,10 +123,161 @@ fn json_archive_keeps_distinct_message_ids_and_errors() {
         codex_source(None),
     )
     .expect("archive");
+    assert!(archive.archive_path.ends_with(".jsonl"));
     let archived = fs::read_to_string(&archive.archive_path).expect("read");
     assert!(archived.contains("甲"));
     assert!(archived.contains("乙"));
     assert!(archived.contains("出错"));
+    let parsed: Vec<AgentStreamEventEnvelope> = archived
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("parse archive envelope"))
+        .collect();
+    assert_eq!(parsed.len(), 3);
+    for (idx, envelope) in parsed.iter().enumerate() {
+        match &envelope.event {
+            AgentStreamEvent::Timeline {
+                turn_id, timestamp, ..
+            } => {
+                assert_eq!(turn_id.as_deref(), Some("t"));
+                assert_eq!(*timestamp, (idx + 1) as i64);
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn json_archive_uses_jsonl_extension_and_keeps_tui_as_log() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let json_runtime = temp_dir.path().join("json-runtime.jsonl");
+    fs::write(
+        &json_runtime,
+        format!(
+            "{}\n",
+            serde_json::to_string(&timeline(
+                1,
+                AgentTimelineItem::UserMessage {
+                    text: "hello".to_string(),
+                    message_id: Some("u1".to_string()),
+                },
+            ))
+            .expect("serialize")
+        ),
+    )
+    .expect("write json runtime");
+    let tui_runtime = temp_dir.path().join("tui-runtime.log");
+    fs::write(&tui_runtime, "Done.\n").expect("write tui runtime");
+
+    let issue_json = build_issue_session_archive(
+        temp_dir.path(),
+        2,
+        14,
+        3,
+        10,
+        json_runtime.to_string_lossy().as_ref(),
+        "json",
+        codex_source(None),
+    )
+    .expect("issue json archive");
+    let expected_issue_json = temp_dir
+        .path()
+        .join("session-logs/archive/project-2/archive-project-2-issue-14-session-3.jsonl");
+    assert_eq!(
+        issue_json.archive_path,
+        expected_issue_json.to_string_lossy()
+    );
+    assert!(is_archived_issue_log_path(
+        temp_dir.path(),
+        &issue_json.archive_path
+    ));
+
+    let standalone_json = build_standalone_session_archive(
+        temp_dir.path(),
+        2,
+        4,
+        11,
+        json_runtime.to_string_lossy().as_ref(),
+        "json",
+        codex_source(None),
+    )
+    .expect("standalone json archive");
+    let expected_standalone_json = temp_dir
+        .path()
+        .join("session-logs/archive/project-2/archive-project-2-standalone-session-4.jsonl");
+    assert_eq!(
+        standalone_json.archive_path,
+        expected_standalone_json.to_string_lossy()
+    );
+    assert!(is_archived_issue_log_path(
+        temp_dir.path(),
+        &standalone_json.archive_path
+    ));
+
+    let issue_tui = build_issue_session_archive(
+        temp_dir.path(),
+        2,
+        14,
+        5,
+        12,
+        tui_runtime.to_string_lossy().as_ref(),
+        "tui",
+        codex_source(None),
+    )
+    .expect("issue tui archive");
+    assert!(issue_tui.archive_path.ends_with(".log"));
+
+    let standalone_tui = build_standalone_session_archive(
+        temp_dir.path(),
+        2,
+        6,
+        13,
+        tui_runtime.to_string_lossy().as_ref(),
+        "tui",
+        codex_source(None),
+    )
+    .expect("standalone tui archive");
+    assert!(standalone_tui.archive_path.ends_with(".log"));
+}
+
+#[test]
+fn json_archive_empty_or_missing_runtime_writes_empty_file_and_none_latest_output() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let missing_path = temp_dir.path().join("missing.jsonl");
+    let missing_archive = build_issue_session_archive(
+        temp_dir.path(),
+        1,
+        16,
+        12,
+        30,
+        missing_path.to_string_lossy().as_ref(),
+        "json",
+        codex_source(None),
+    )
+    .expect("missing runtime archive");
+    assert_eq!(missing_archive.latest_output, None);
+    assert_eq!(
+        fs::read_to_string(&missing_archive.archive_path).expect("read"),
+        ""
+    );
+
+    let corrupt_only = temp_dir.path().join("corrupt.jsonl");
+    fs::write(&corrupt_only, "\nnot-json\n{\"bad\":\n").expect("write corrupt");
+    let corrupt_archive = build_issue_session_archive(
+        temp_dir.path(),
+        1,
+        16,
+        13,
+        31,
+        corrupt_only.to_string_lossy().as_ref(),
+        "json",
+        codex_source(None),
+    )
+    .expect("corrupt runtime archive");
+    assert_eq!(corrupt_archive.latest_output, None);
+    assert_eq!(
+        fs::read_to_string(&corrupt_archive.archive_path).expect("read"),
+        ""
+    );
 }
 
 fn timeline(seq: u64, item: AgentTimelineItem) -> AgentStreamEventEnvelope {

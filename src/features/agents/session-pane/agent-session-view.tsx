@@ -96,12 +96,25 @@ export const AgentSessionView = memo(function AgentSessionView(
   return <ConnectedAgentSessionView {...props} />;
 });
 
+function isAgentSessionReadOnly({
+  readOnly,
+  isCompletedSession,
+  issueStatus,
+}: Pick<
+  AgentSessionViewProps,
+  "readOnly" | "isCompletedSession" | "issueStatus"
+>): boolean {
+  return Boolean(readOnly || isCompletedSession || issueStatus === "completed");
+}
+
 function ConnectedAgentSessionView(
   props: Omit<AgentSessionViewProps, "stream">,
 ) {
+  const isReadOnly = isAgentSessionReadOnly(props);
   const stream = useAgentMessageStream({
     projectId: props.projectId,
     sessionId: props.sessionId,
+    readOnly: isReadOnly,
   });
   return <AgentSessionViewInner {...props} stream={stream} />;
 }
@@ -140,8 +153,12 @@ function AgentSessionViewInner({
     state,
     dispatch,
   );
-  const isCompleted = isCompletedSession || issueStatus === "completed";
-  const canUseExternalTurnRunning = sessionStatus === "running" && !isCompleted;
+  const isReadOnly = isAgentSessionReadOnly({
+    readOnly,
+    isCompletedSession,
+    issueStatus,
+  });
+  const canUseExternalTurnRunning = sessionStatus === "running" && !isReadOnly;
 
   // 使用 useMemo 避免不必要的重新计算
   const effectiveTurnStatus = useMemo(
@@ -170,10 +187,6 @@ function AgentSessionViewInner({
   const agentLabel =
     agentProfileName?.trim() || formatAgentTypeLabel(agentType);
 
-  const isReadOnly = readOnly || isCompleted;
-  const readOnlyReason = isReadOnly
-    ? messages.agentsFeature.readOnlyCompletedIssue
-    : undefined;
   const shouldResumeBeforeSend = sessionStatus !== "running" && !isReadOnly;
   const resumeBeforeSend = useCallback(async () => {
     if (!shouldResumeBeforeSend) {
@@ -194,9 +207,17 @@ function AgentSessionViewInner({
     () =>
       onOpenFilePath === undefined
         ? undefined
-        : { projectId, sessionId, workspacePath, homePath, openFilePath },
+        : {
+            projectId,
+            sessionId,
+            workspacePath,
+            homePath,
+            verifyFileLinks: isReadOnly,
+            openFilePath,
+          },
     [
       homePath,
+      isReadOnly,
       onOpenFilePath,
       openFilePath,
       projectId,
@@ -232,42 +253,43 @@ function AgentSessionViewInner({
         onOpenSubagentTab={onOpenSubagentTab}
       />
 
-      <div className="agents-session-view__permissions">
-        {state.pendingPermissions.map((request) => (
-          <PermissionCard
-            key={request.id}
-            request={request}
+      {isReadOnly ? null : (
+        <>
+          <div className="agents-session-view__permissions">
+            {state.pendingPermissions.map((request) => (
+              <PermissionCard
+                key={request.id}
+                request={request}
+                projectId={projectId}
+                sessionId={sessionId}
+              />
+            ))}
+          </div>
+          <AgentComposer
+            key={sessionId}
             projectId={projectId}
             sessionId={sessionId}
+            agentProfileId={agentProfileId}
+            agentProfileName={agentProfileName}
+            agentType={agentType}
+            workspacePath={workspacePath}
+            canSteerRunningTurn={canSteerRunningTurnForAgent(agentType)}
+            turnStatus={turnStatusForComposer(
+              effectiveTurnStatus,
+              state.subagents,
+            )}
+            usage={state.usage}
+            currentModelId={state.model}
+            currentEffort={state.effort}
+            isReadOnly={false}
+            onBeforeSend={resumeBeforeSend}
+            onBeforeSelectModel={resumeBeforeSend}
+            onBeforeSetEffort={resumeBeforeSend}
+            onMessageSent={(message) => {
+              dispatch({ type: "OPTIMISTIC_USER_MESSAGE", text: message });
+            }}
           />
-        ))}
-      </div>
-      {readOnlyReason ? null : (
-        <AgentComposer
-          key={sessionId}
-          projectId={projectId}
-          sessionId={sessionId}
-          agentProfileId={agentProfileId}
-          agentProfileName={agentProfileName}
-          agentType={agentType}
-          workspacePath={workspacePath}
-          canSteerRunningTurn={canSteerRunningTurnForAgent(agentType)}
-          turnStatus={turnStatusForComposer(
-            effectiveTurnStatus,
-            state.subagents ?? [],
-          )}
-          usage={state.usage}
-          currentModelId={state.model}
-          currentEffort={state.effort}
-          isReadOnly={isReadOnly}
-          readOnlyReason={readOnlyReason}
-          onBeforeSend={resumeBeforeSend}
-          onBeforeSelectModel={resumeBeforeSend}
-          onBeforeSetEffort={resumeBeforeSend}
-          onMessageSent={(message) => {
-            dispatch({ type: "OPTIMISTIC_USER_MESSAGE", text: message });
-          }}
-        />
+        </>
       )}
     </div>
   );

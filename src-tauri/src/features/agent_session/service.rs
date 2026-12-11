@@ -50,6 +50,7 @@ use crate::types::issue_action::{IssueActionActor, IssueActionType};
 use crate::types::project::{ProjectSummary, ProjectWorktreeLocation};
 use crate::types::session_event::SessionEventType;
 
+use super::claude_tui_session_id::prepare_issue_tui_launch_plan;
 use super::codex_session_id_capture::should_attempt_codex_session_capture;
 use super::command_snapshot::build_tui_command_snapshot_for_profile;
 use super::launch::{start_provider_session, OwnedWorktreeCleanupGuard};
@@ -71,7 +72,6 @@ use super::validation::{
 };
 use super::worktree_setup::run_worktree_setup_command;
 use crate::agent::descriptor_for;
-use crate::agent::provider_descriptor::plan_tui_initial_prompt;
 
 pub(super) const STARTUP_CHECK_TOTAL_MS: u64 = 500;
 pub(super) const STARTUP_CHECK_INTERVAL_MS: u64 = 25;
@@ -520,29 +520,23 @@ impl<'connection> AgentSessionService<'connection> {
 
         // ADR-0022：能作 CLI 参数则注入参数；否则 register 后再写 stdin。
         // codex/claude/grok → trailing argv；opencode → --prompt；其它 → stdin+CR。
-        let tui_spawn_base = descriptor_for(&launch.profile.agent_type)
-            .prepare_tui_spawn_command(&launch.command_snapshot, &launch.working_dir);
-        let prompt_plan = plan_tui_initial_prompt(
+        let (prompt_plan, claude_session_id) = prepare_issue_tui_launch_plan(
             &launch.profile.agent_type,
-            &tui_spawn_base,
+            &launch.command_snapshot,
+            &launch.working_dir,
             &prompt_snapshot,
         );
 
         let normalized_prompt = normalize_submitted_prompt(&prompt_snapshot);
         // session id 在事务提交后才存在。hook 环境要这个 id，所以 PTY 在提交后再拉起。
         let mut child = if pty_sessions.is_none() {
-            let mut child = match spawn_agent_process(
+            let mut child = spawn_agent_process(
                 &launch.profile,
                 &launch.working_dir,
                 &launch.log_path,
                 prompt_plan.trailing_prompt.as_deref(),
-            ) {
-                Ok(child) => child,
-                Err(error) => return Err(error),
-            };
-            if let Err(error) = ensure_process_started(&mut child, &launch.command_snapshot) {
-                return Err(error);
-            }
+            )?;
+            ensure_process_started(&mut child, &launch.command_snapshot)?;
             Some(child)
         } else {
             None
@@ -649,6 +643,14 @@ impl<'connection> AgentSessionService<'connection> {
 
         match transaction_result {
             Ok(result) => {
+                self.persist_issue_claude_tui_session_id(
+                    &input,
+                    result.session_id,
+                    claude_session_id.as_deref(),
+                    agent_registry,
+                    child.as_mut(),
+                )?;
+
                 spawn_launch_provider_session_id_capture(
                     data_dir.as_ref(),
                     result.session_id,
@@ -681,13 +683,10 @@ impl<'connection> AgentSessionService<'connection> {
                     }) {
                         Ok(pending) => pending,
                         Err(error) => {
-                            if let Some(registry) = agent_registry {
-                                registry.unmark_starting(result.session_id);
-                            }
-                            let _ = self.rollback_failed_structured_issue_session(
-                                input.project_id,
-                                input.issue_id,
+                            self.rollback_issue_tui_start(
+                                &input,
                                 result.session_id,
+                                agent_registry,
                             );
                             return Err(agent_session_start_error(error));
                         }
@@ -706,20 +705,13 @@ impl<'connection> AgentSessionService<'connection> {
                             );
                         },
                     ) {
-                        if let Some(registry) = agent_registry {
-                            registry.unmark_starting(result.session_id);
-                        }
                         error.pending.terminate();
                         let _ = AgentSessionService::record_session_termination_in_data_dir(
                             &data_dir,
                             result.session_id,
                             PtyExitStatus { exit_code: None },
                         );
-                        let _ = self.rollback_failed_structured_issue_session(
-                            input.project_id,
-                            input.issue_id,
-                            result.session_id,
-                        );
+                        self.rollback_issue_tui_start(&input, result.session_id, agent_registry);
                         return Err(agent_session_start_error(error.message));
                     }
                     if let Some(registry) = agent_registry {
@@ -3257,8 +3249,8 @@ mod tests {
     use crate::db::migrations::MigrationRunner;
     use crate::db::project_repository::ProjectRepository;
     use crate::features::agent_session::log_path::{
-        build_issue_archive_log_path, build_issue_runtime_structured_log_path,
-        build_issue_session_archive,
+        build_issue_archive_log_path, build_issue_archive_path,
+        build_issue_runtime_structured_log_path, build_issue_session_archive,
     };
     use crate::features::agent_session::timeline::{
         latest_output_from_session_log, read_timeline_from_log_path,
@@ -3447,16 +3439,16 @@ mod tests {
 
     #[test]
     fn structured_issue_log_paths_use_project_issue_session_segments() {
-        let temp_dir = tempfile::tempdir().expect("temp dir");
-        let runtime_path = build_issue_runtime_structured_log_path(temp_dir.path(), 3, 16, 48)
-            .expect("runtime path");
-        let archive_path =
-            build_issue_archive_log_path(temp_dir.path(), 3, 16, 48).expect("archive path");
-
-        assert!(runtime_path
-            .ends_with("session-logs/runtime/project-3/project-3-issue-16-session-48.jsonl"));
-        assert!(archive_path
+        let dir = tempfile::tempdir().expect("temp dir");
+        let rt = build_issue_runtime_structured_log_path(dir.path(), 3, 16, 48).expect("rt");
+        let tui = build_issue_archive_log_path(dir.path(), 3, 16, 48).expect("tui archive");
+        let json = build_issue_archive_path(dir.path(), 3, 16, 48, "json").expect("json archive");
+        assert!(rt.ends_with("session-logs/runtime/project-3/project-3-issue-16-session-48.jsonl"));
+        assert!(tui
             .ends_with("session-logs/archive/project-3/archive-project-3-issue-16-session-48.log"));
+        assert!(json.ends_with(
+            "session-logs/archive/project-3/archive-project-3-issue-16-session-48.jsonl"
+        ));
     }
 
     #[test]
@@ -3578,9 +3570,10 @@ mod tests {
         );
         assert_eq!(archive.latest_output.as_deref(), Some("收尾失败"));
 
+        assert!(archive.archive_path.ends_with(".jsonl"));
         let archived_lines = fs::read_to_string(&archive.archive_path).expect("read archive log");
-        assert!(!archived_lines.contains("tool_call"));
-        assert!(!archived_lines.contains("reasoning"));
+        assert!(archived_lines.contains("tool_call"));
+        assert!(archived_lines.contains("reasoning"));
         assert!(archived_lines.contains("user_message"));
         assert!(archived_lines.contains("assistant_message"));
         assert!(archived_lines.contains("error"));

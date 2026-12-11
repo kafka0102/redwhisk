@@ -38,6 +38,7 @@
 - [领域状态机](./domain/state-machine.md)
 - [数据模型与 Migration](./domain/data-model.md)
 - [测试与验证策略](./testing/strategy.md)
+- [测试夹具与基线排查](./testing/test-helpers.md)
 - [架构决策记录](./adr/README.md)
 
 ## Agent 技能与开发流程

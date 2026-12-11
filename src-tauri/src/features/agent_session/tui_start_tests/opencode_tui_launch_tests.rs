@@ -1,9 +1,56 @@
 //! OpenCode TUI 启动与续接的模型透传及 `OPENCODE_CONFIG_CONTENT` 环境注入测试。
 
-use std::time::Duration;
+use std::ffi::OsString;
+use std::time::{Duration, Instant};
 
 use super::*;
+use crate::agent::test_support::pty_test_lock;
+use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::ResumeAgentSessionInput;
+
+struct XdgDataHomeGuard(Option<OsString>);
+
+impl XdgDataHomeGuard {
+    fn clear() -> Self {
+        let prev = std::env::var_os("XDG_DATA_HOME");
+        std::env::remove_var("XDG_DATA_HOME");
+        Self(prev)
+    }
+}
+
+impl Drop for XdgDataHomeGuard {
+    fn drop(&mut self) {
+        match self.0.take() {
+            Some(prev) => std::env::set_var("XDG_DATA_HOME", prev),
+            None => std::env::remove_var("XDG_DATA_HOME"),
+        }
+    }
+}
+
+fn write_opencode_capture_db(home_dir: &Path, session_id: &str, cwd: &Path, time_created: i64) {
+    let db_path = home_dir
+        .join(".local")
+        .join("share")
+        .join("opencode")
+        .join("opencode.db");
+    fs::create_dir_all(db_path.parent().expect("db parent")).expect("create db dir");
+    let conn = Connection::open(&db_path).expect("open opencode db");
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS session (
+            id TEXT PRIMARY KEY,
+            parent_id TEXT,
+            directory TEXT,
+            time_created INTEGER
+        );",
+    )
+    .expect("create table");
+    conn.execute(
+        "INSERT OR REPLACE INTO session (id, parent_id, directory, time_created)
+         VALUES (?1, NULL, ?2, ?3)",
+        params![session_id, cwd.to_string_lossy().as_ref(), time_created],
+    )
+    .expect("insert session");
+}
 
 fn write_opencode_probe_script(path: &Path, probe_out: &Path) {
     let tmp_out = probe_out.with_extension("tmp");
@@ -210,4 +257,191 @@ fn resume_opencode_tui_session_injects_standalone_and_config_env_without_m_flag(
     );
 
     let _ = pty.kill(40);
+}
+
+#[test]
+fn backfill_missing_tui_provider_session_id_populates_opencode_and_preserves_existing() {
+    let _pty_guard = pty_test_lock();
+    let _xdg_guard = XdgDataHomeGuard::clear();
+    let temp_dir = tempdir().expect("temp");
+    let home_dir = temp_dir.path();
+    let data_dir = home_dir.join(".redwhisk");
+    fs::create_dir_all(&data_dir).expect("create data dir");
+    let repo_dir = home_dir.join("repo");
+    create_git_repo(&repo_dir);
+    let script = home_dir.join("fake-opencode.sh");
+    write_sleep_script(&script);
+
+    let database = open_db(&data_dir);
+    seed_opencode_profile(
+        &database.connection,
+        &repo_dir.to_string_lossy(),
+        &script.to_string_lossy(),
+    );
+    database
+        .connection
+        .execute("UPDATE issues SET status = 'running' WHERE id = 11", [])
+        .expect("mark running");
+
+    let started_ms = 1_776_420_000_000_i64;
+    let expected_id = "ses_opencode_backfill_1";
+    write_opencode_capture_db(home_dir, expected_id, &repo_dir, started_ms + 150);
+
+    for (session_id, issue_id, existing_id, display_mode) in [
+        (41_i64, 11_i64, None::<&str>, "tui"),
+        (42_i64, 12_i64, Some("   "), "tui"),
+        (43_i64, 13_i64, Some("ses_existing_keep"), "tui"),
+        (44_i64, 14_i64, None::<&str>, "json"),
+    ] {
+        if issue_id != 11 {
+            database
+                .connection
+                .execute(
+                    "INSERT INTO issues (
+                       id, project_id, number, title, description, status, created_at, updated_at, del
+                     ) VALUES (?1, 1, ?1, 'Issue Extra', 'desc', 'running', 1, 1, 0)",
+                    params![issue_id],
+                )
+                .expect("insert extra issue");
+        }
+        let log_path = repo_dir.join(format!("session-tui-{session_id}.log"));
+        database
+            .connection
+            .execute(
+                "INSERT INTO agent_sessions (
+                   id, project_id, number, issue_id, title, agent_profile_id, provider_session_id,
+                   status, attention, working_dir, command_snapshot, prompt_snapshot,
+                   log_path, last_active_at, started_at, display_mode, del
+                 ) VALUES (
+                   ?1, 1, ?1, ?2, NULL, 101, ?3,
+                   'stopped', 'none', ?4, ?5, '',
+                   ?6, ?7, ?7, ?8, 0
+                 )",
+                params![
+                    session_id,
+                    issue_id,
+                    existing_id,
+                    repo_dir.to_string_lossy().as_ref(),
+                    script.to_string_lossy().as_ref(),
+                    log_path.to_string_lossy().as_ref(),
+                    started_ms,
+                    display_mode,
+                ],
+            )
+            .expect("insert opencode session");
+    }
+
+    let svc = service(&database.connection);
+    let repo = AgentSessionRepository::new(&database.connection);
+
+    for session_id in [41_i64, 42_i64] {
+        let session = repo.find_by_id(session_id).expect("find").expect("session");
+        let backfilled =
+            crate::features::agent_session::service::backfill_missing_tui_provider_session_id(
+                &svc,
+                &data_dir,
+                &session,
+                &AgentType::OpenCode,
+            )
+            .expect("backfill opencode provider session id");
+        assert_eq!(backfilled, expected_id);
+        let persisted = repo.find_by_id(session_id).expect("find").expect("session");
+        assert_eq!(persisted.provider_session_id.as_deref(), Some(expected_id));
+    }
+
+    let json_session = repo.find_by_id(44).expect("find").expect("session");
+    assert_eq!(
+        crate::features::agent_session::service::backfill_missing_tui_provider_session_id(
+            &svc,
+            &data_dir,
+            &json_session,
+            &AgentType::OpenCode,
+        ),
+        None
+    );
+
+    let db_file = home_dir
+        .join(".local")
+        .join("share")
+        .join("opencode")
+        .join("opencode.db");
+    fs::remove_file(&db_file).expect("remove opencode db");
+
+    let existing_session = repo.find_by_id(43).expect("find").expect("session");
+    let kept = crate::features::agent_session::service::backfill_missing_tui_provider_session_id(
+        &svc,
+        &data_dir,
+        &existing_session,
+        &AgentType::OpenCode,
+    )
+    .expect("keep existing provider session id");
+    assert_eq!(kept, "ses_existing_keep");
+    let persisted_existing = repo.find_by_id(43).expect("find").expect("session");
+    assert_eq!(
+        persisted_existing.provider_session_id.as_deref(),
+        Some("ses_existing_keep")
+    );
+}
+
+#[test]
+fn start_runtime_tui_opencode_captures_provider_session_id_in_background() {
+    let (_pty_guard, pty) = test_pty();
+    let _xdg_guard = XdgDataHomeGuard::clear();
+    let temp_dir = tempdir().expect("temp");
+    let home_dir = temp_dir.path();
+    let data_dir = home_dir.join(".redwhisk");
+    fs::create_dir_all(&data_dir).expect("create data dir");
+    let repo_dir = home_dir.join("repo");
+    create_git_repo(&repo_dir);
+    let script = home_dir.join("fake-opencode.sh");
+    let probe_out = home_dir.join("capture-probe.txt");
+    write_opencode_probe_script(&script, &probe_out);
+
+    let database = open_db(&data_dir);
+    seed_opencode_profile(
+        &database.connection,
+        &repo_dir.to_string_lossy(),
+        &script.to_string_lossy(),
+    );
+
+    let svc = service(&database.connection);
+    let started = svc
+        .start_agent_session_with_runtime(
+            &data_dir,
+            StartAgentSessionInput {
+                model: None,
+                project_id: 1,
+                issue_id: 11,
+                agent_profile_id: 101,
+                prompt_snapshot: "capture opencode session".to_string(),
+                workflow_skill_name: None,
+                workspace_mode: Some(WorkspaceMode::CurrentBranch),
+                target_branch: None,
+                worktree_setup_command: None,
+            },
+            &pty,
+            &AgentSessionRegistry::new(),
+            &AgentEventBroadcaster::new(),
+        )
+        .expect("start opencode tui");
+
+    let expected_id = "ses_opencode_bg_capture";
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    write_opencode_capture_db(home_dir, expected_id, &repo_dir, now_ms);
+
+    let repo = AgentSessionRepository::new(&database.connection);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut persisted = None;
+    while Instant::now() < deadline {
+        persisted = repo
+            .find_by_id(started.session_id)
+            .expect("find")
+            .and_then(|record| record.provider_session_id);
+        if persisted.as_deref() == Some(expected_id) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = pty.kill(started.session_id);
+    assert_eq!(persisted.as_deref(), Some(expected_id));
 }

@@ -11,10 +11,8 @@ import { useI18n } from "../../../shared/i18n/i18n";
 import { toast } from "../../../shared/toast";
 import type { ToolCallDetail } from "../agent-stream-types";
 import { HighlightedDiffBlock } from "./highlighted-diff-block";
-import {
-  resolveWorkspaceRelativePath,
-  type SessionFileLinks,
-} from "./session-file-links";
+import type { SessionFileLinks } from "./session-file-links";
+import { ToolPath } from "./tool-path";
 import {
   formatSearchMode,
   truncateToolDetailText,
@@ -199,49 +197,6 @@ export function ToolCallDetailView({
       );
     }
   }
-}
-
-/**
- * 工具卡里的文件路径：能收成工作区相对路径时渲染成按钮（点击交给侧栏
- * `SessionFileViewer`），收不干净时回落纯文本（与 `AgentMarkdown` 同口径）。
- */
-function ToolPath({
-  path,
-  sessionFileLinks,
-}: {
-  path: string;
-  sessionFileLinks: SessionFileLinks | undefined;
-}) {
-  const { t } = useI18n();
-  const filePath =
-    sessionFileLinks === undefined
-      ? null
-      : resolveWorkspaceRelativePath(
-          path,
-          sessionFileLinks.workspacePath,
-          sessionFileLinks.homePath,
-        );
-  // 中间的 undefined 判定只为让 TS 收窄出 sessionFileLinks：
-  // filePath 返回非 null 时它必然已定义。
-  if (filePath === null || sessionFileLinks === undefined) {
-    return (
-      <code className="agents-message__path agents-message__path--details">
-        {path}
-      </code>
-    );
-  }
-
-  const openFilePath = sessionFileLinks.openFilePath;
-  return (
-    <button
-      type="button"
-      className="agents-message__path agents-message__path--details agents-message__path--button"
-      aria-label={t("agentsFeature.openWorkspaceFileLink", { path: filePath })}
-      onClick={() => openFilePath(filePath)}
-    >
-      {path}
-    </button>
-  );
 }
 
 /**

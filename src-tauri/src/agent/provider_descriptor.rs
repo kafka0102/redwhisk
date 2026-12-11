@@ -39,7 +39,7 @@ use command::{
     ensure_claude_bypass_permission_args, resolve_codex_runtime_config, CLAUDE_FALLBACK_BINARY,
     CODEX_BYPASS_APPROVALS_AND_SANDBOX_ARG, CODEX_FALLBACK_BINARY,
 };
-pub(crate) use shell::shell_single_quote;
+pub(crate) use shell::{command_has_arg, command_has_arg_or_equals, shell_single_quote};
 
 /// 启动期 runtime 配置（model / effort），由 descriptor 按 provider 规则解析后填入
 /// [`crate::agent::provider_factory::AgentSessionStartRequest`]。

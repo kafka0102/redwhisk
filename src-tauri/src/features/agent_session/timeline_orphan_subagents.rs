@@ -8,6 +8,7 @@ use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 
+use crate::types::agent_session::TimelineHistoryItem;
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem, SubagentRosterStatus,
 };
@@ -112,6 +113,36 @@ pub(crate) fn close_running_subagents_in_log(
         writeln!(output, "{line}").map_err(session_log_write_error)?;
     }
     Ok(running)
+}
+
+pub(crate) fn close_running_subagents_in_memory(items: &mut Vec<TimelineHistoryItem>) {
+    let mut latest: Vec<(String, SubagentRosterStatus)> = Vec::new();
+    for entry in items.iter() {
+        let AgentTimelineItem::SubagentRoster {
+            subagent_id,
+            status,
+        } = &entry.item
+        else {
+            continue;
+        };
+        if let Some(existing) = latest.iter_mut().find(|(id, _)| id == subagent_id) {
+            existing.1 = *status;
+        } else {
+            latest.push((subagent_id.clone(), *status));
+        }
+    }
+    for (subagent_id, status) in latest {
+        if status == SubagentRosterStatus::Running {
+            items.push(TimelineHistoryItem {
+                item: AgentTimelineItem::SubagentRoster {
+                    subagent_id,
+                    status: SubagentRosterStatus::Ended,
+                },
+                log_offset: None,
+                turn_id: None,
+            });
+        }
+    }
 }
 
 fn session_log_write_error(error: impl std::fmt::Display) -> CommandError {

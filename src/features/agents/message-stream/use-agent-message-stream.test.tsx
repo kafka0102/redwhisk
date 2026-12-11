@@ -77,11 +77,16 @@ afterEach(() => {
 interface ProbeProps {
   projectId: number;
   sessionId: number;
+  readOnly?: boolean;
   onState: (state: ReturnType<typeof useAgentMessageStream>) => void;
 }
 
-function Probe({ projectId, sessionId, onState }: ProbeProps) {
-  const result = useAgentMessageStream({ projectId, sessionId });
+function Probe({ projectId, sessionId, readOnly, onState }: ProbeProps) {
+  const result = useAgentMessageStream(
+    readOnly === undefined
+      ? { projectId, sessionId }
+      : { projectId, sessionId, readOnly },
+  );
   onState(result);
   return <div data-testid="probe" />;
 }
@@ -99,6 +104,7 @@ async function renderProbe(props: ProbeProps) {
     <Probe
       projectId={props.projectId}
       sessionId={props.sessionId}
+      readOnly={props.readOnly}
       onState={captureState}
     />,
   );
@@ -116,11 +122,16 @@ async function renderProbe(props: ProbeProps) {
       });
     },
     /** rerender 时复用同一份 state 捕获器，保证 getState 始终读到最新值。 */
-    rerenderWith: (next: { projectId: number; sessionId: number }) => {
+    rerenderWith: (next: {
+      projectId: number;
+      sessionId: number;
+      readOnly?: boolean;
+    }) => {
       result.rerender(
         <Probe
           projectId={next.projectId}
           sessionId={next.sessionId}
+          readOnly={next.readOnly}
           onState={captureState}
         />,
       );
@@ -128,14 +139,14 @@ async function renderProbe(props: ProbeProps) {
   };
 }
 
-describe("useAgentMessageStream", () => {
-  function dispatchFrame() {
-    act(() => {
-      vi.advanceTimersByTime(16);
-      vi.advanceTimersByTime(1);
-    });
-  }
+function dispatchFrame() {
+  act(() => {
+    vi.advanceTimersByTime(16);
+    vi.advanceTimersByTime(1);
+  });
+}
 
+describe("useAgentMessageStream", () => {
   it("readAgentTimeline 完成后用历史 timeline 种子 state", async () => {
     readAgentTimelineMock.mockReset();
     readAgentTimelineMock.mockResolvedValue({
@@ -1138,5 +1149,471 @@ describe("useAgentMessageStream", () => {
       "perm-waiting",
     ]);
     vi.useRealTimers();
+  });
+});
+
+describe("useAgentMessageStream readOnly 门控与完成态重水合", () => {
+  it("省略 readOnly 时缺省订阅实时事件流", async () => {
+    vi.useFakeTimers();
+    readAgentTimelineMock.mockReset();
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: historyItems([]),
+      effort: null,
+      model: null,
+    });
+    mocks.listeners.length = 0;
+
+    const { getState } = await renderProbe({
+      projectId: 1,
+      sessionId: 50,
+      onState: () => {},
+    });
+
+    expect(mocks.listeners).toHaveLength(1);
+    expect(mocks.listeners[0]?.eventName).toBe("agent-session-stream-event");
+
+    act(() => {
+      mocks.listeners[0].callback({
+        payload: {
+          projectId: 1,
+          sessionId: 50,
+          seq: 1,
+          epoch: "epoch-1",
+          event: { type: "turn_started", turnId: "t1" },
+        },
+      });
+    });
+    dispatchFrame();
+
+    expect(getState()!.turnStatus).toBe("running");
+  });
+
+  it("显式传 readOnly={false} 时订阅实时事件流", async () => {
+    readAgentTimelineMock.mockReset();
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: historyItems([]),
+      effort: null,
+      model: null,
+    });
+    mocks.listeners.length = 0;
+
+    await renderProbe({
+      projectId: 1,
+      sessionId: 51,
+      readOnly: false,
+      onState: () => {},
+    });
+
+    expect(mocks.listeners).toHaveLength(1);
+    expect(mocks.listeners[0]?.eventName).toBe("agent-session-stream-event");
+  });
+
+  it("readOnly={true} 时不订阅实时流且切离后切回只读缓存仍不订阅", async () => {
+    readAgentTimelineMock.mockReset();
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          item: {
+            type: "assistant_message",
+            text: "归档结论",
+            messageId: "archive-a1",
+          },
+          logOffset: 120,
+        },
+      ],
+      effort: null,
+      model: null,
+      windowEndOffset: 120,
+    });
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: historyItems([
+        { type: "user_message", text: "其他运行会话", messageId: "other-u1" },
+      ]),
+      effort: null,
+      model: null,
+    });
+    mocks.listeners.length = 0;
+
+    const { getState, rerenderWith } = await renderProbe({
+      projectId: 1,
+      sessionId: 52,
+      readOnly: true,
+      onState: () => {},
+    });
+
+    expect(mocks.listeners).toHaveLength(0);
+    expect(readAgentTimelineMock).toHaveBeenCalledTimes(1);
+    expect(readAgentTimelineMock).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 52,
+    });
+    expect(getState()!.entries.map((entry) => entry.id)).toEqual([
+      "archive-a1",
+    ]);
+
+    rerenderWith({ projectId: 1, sessionId: 53, readOnly: false });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mocks.listeners).toHaveLength(1);
+
+    mocks.listeners.length = 0;
+    const callsBeforeReturn = readAgentTimelineMock.mock.calls.length;
+    rerenderWith({ projectId: 1, sessionId: 52, readOnly: true });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mocks.listeners).toHaveLength(0);
+    expect(readAgentTimelineMock.mock.calls.length).toBe(callsBeforeReturn);
+    expect(getState()!.entries.map((entry) => entry.id)).toEqual([
+      "archive-a1",
+    ]);
+  });
+
+  it("同一会话从 readOnly=false 切到 readOnly=true 时重置旧 logOffset 并全量重调 readAgentTimeline", async () => {
+    readAgentTimelineMock.mockReset();
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          item: {
+            type: "assistant_message",
+            text: "运行态尾窗消息",
+            messageId: "tail-a1",
+          },
+          logOffset: 320,
+        },
+      ],
+      effort: null,
+      model: null,
+      windowEndOffset: 320,
+    });
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          item: {
+            type: "user_message",
+            text: "早期工具之前的提问",
+            messageId: "early-u1",
+          },
+          logOffset: 10,
+        },
+        {
+          item: {
+            type: "assistant_message",
+            text: "归档全量回答",
+            messageId: "full-a2",
+          },
+          logOffset: 480,
+        },
+      ],
+      effort: null,
+      model: null,
+      windowEndOffset: 480,
+    });
+    mocks.listeners.length = 0;
+    mocks.unlisten.mockClear();
+
+    const { getState, rerenderWith } = await renderProbe({
+      projectId: 1,
+      sessionId: 54,
+      readOnly: false,
+      onState: () => {},
+    });
+
+    expect(mocks.listeners).toHaveLength(1);
+    expect(getState()!.entries.map((entry) => entry.id)).toEqual(["tail-a1"]);
+
+    mocks.listeners.length = 0;
+    rerenderWith({ projectId: 1, sessionId: 54, readOnly: true });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mocks.unlisten).toHaveBeenCalled();
+    expect(mocks.listeners).toHaveLength(0);
+    expect(readAgentTimelineMock).toHaveBeenCalledTimes(2);
+    expect(readAgentTimelineMock).toHaveBeenNthCalledWith(2, {
+      projectId: 1,
+      sessionId: 54,
+    });
+    expect(getState()!.entries.map((entry) => entry.id)).toEqual([
+      "early-u1",
+      "full-a2",
+    ]);
+  });
+
+  it("缓存会话切离期间完成归档后，以 readOnly=true 切回时同样忽略旧 logOffset 全量重水合且不订阅", async () => {
+    readAgentTimelineMock.mockReset();
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          item: {
+            type: "assistant_message",
+            text: "运行态旧缓存",
+            messageId: "cached-tail",
+          },
+          logOffset: 240,
+        },
+      ],
+      effort: null,
+      model: null,
+      windowEndOffset: 240,
+    });
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: historyItems([
+        { type: "user_message", text: "中间会话", messageId: "mid-u1" },
+      ]),
+      effort: null,
+      model: null,
+    });
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          item: {
+            type: "user_message",
+            text: "完整归档首条",
+            messageId: "archive-u1",
+          },
+          logOffset: 8,
+        },
+        {
+          item: {
+            type: "assistant_message",
+            text: "完整归档末条",
+            messageId: "archive-a2",
+          },
+          logOffset: 512,
+        },
+      ],
+      effort: null,
+      model: null,
+      windowEndOffset: 512,
+    });
+    mocks.listeners.length = 0;
+
+    const { getState, rerenderWith } = await renderProbe({
+      projectId: 1,
+      sessionId: 55,
+      readOnly: false,
+      onState: () => {},
+    });
+    expect(getState()!.entries.map((entry) => entry.id)).toEqual([
+      "cached-tail",
+    ]);
+
+    rerenderWith({ projectId: 1, sessionId: 56, readOnly: false });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    mocks.listeners.length = 0;
+    rerenderWith({ projectId: 1, sessionId: 55, readOnly: true });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mocks.listeners).toHaveLength(0);
+    expect(readAgentTimelineMock).toHaveBeenLastCalledWith({
+      projectId: 1,
+      sessionId: 55,
+    });
+    expect(getState()!.entries.map((entry) => entry.id)).toEqual([
+      "archive-u1",
+      "archive-a2",
+    ]);
+  });
+
+  it("切回已缓存会话时若订阅失败会在缓存条目上标脏，再次切回成功后清除并补上正文", async () => {
+    vi.useFakeTimers();
+    readAgentTimelineMock.mockReset();
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          item: {
+            type: "assistant_message",
+            text: "初始缓存消息",
+            messageId: "cached-init",
+          },
+          logOffset: 100,
+        },
+      ],
+      effort: null,
+      model: null,
+      windowEndOffset: 100,
+    });
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: historyItems([
+        { type: "user_message", text: "垫场会话", messageId: "pad-other" },
+      ]),
+      effort: null,
+      model: null,
+    });
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [],
+      effort: null,
+      model: null,
+      windowEndOffset: 100,
+      resetRequired: false,
+    });
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          item: {
+            type: "assistant_message",
+            text: "补读恢复后消息",
+            messageId: "cached-recovered",
+          },
+          logOffset: 180,
+        },
+      ],
+      effort: null,
+      model: null,
+      windowEndOffset: 180,
+      resetRequired: false,
+    });
+    mocks.listeners.length = 0;
+
+    const { getState, rerenderWith } = await renderProbe({
+      projectId: 1,
+      sessionId: 57,
+      readOnly: false,
+      onState: () => {},
+    });
+    expect(isAgentMessageStreamSubscriptionStaleForTest(1, 57)).toBe(false);
+
+    rerenderWith({ projectId: 1, sessionId: 58, readOnly: false });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    mocks.listenError = new Error("listen failed on return");
+    rerenderWith({ projectId: 1, sessionId: 57, readOnly: false });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(isAgentMessageStreamSubscriptionStaleForTest(1, 57)).toBe(true);
+
+    mocks.listenError = null;
+    rerenderWith({ projectId: 1, sessionId: 58, readOnly: false });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    rerenderWith({ projectId: 1, sessionId: 57, readOnly: false });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    dispatchFrame();
+
+    expect(isAgentMessageStreamSubscriptionStaleForTest(1, 57)).toBe(false);
+    expect(getState()!.entries.map((entry) => entry.id)).toEqual([
+      "cached-init",
+      "cached-recovered",
+    ]);
+  });
+});
+
+describe("useAgentMessageStream 跨项目缓存隔离", () => {
+  it("同 sessionId 跨 projectId 切换时隔离缓存，不把旧项目状态写入新项目缓存", async () => {
+    readAgentTimelineMock.mockReset();
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          item: {
+            type: "assistant_message",
+            text: "项目1消息",
+            messageId: "project-1-entry",
+          },
+          logOffset: 100,
+        },
+      ],
+      effort: null,
+      model: null,
+      windowEndOffset: 100,
+    });
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [
+        {
+          item: {
+            type: "assistant_message",
+            text: "项目2消息",
+            messageId: "project-2-entry",
+          },
+          logOffset: 200,
+        },
+      ],
+      effort: null,
+      model: null,
+      windowEndOffset: 200,
+    });
+    mocks.listeners.length = 0;
+
+    const { getState, rerenderWith } = await renderProbe({
+      projectId: 1,
+      sessionId: 10,
+      onState: () => {},
+    });
+    expect(getState()!.entries.map((entry) => entry.id)).toEqual([
+      "project-1-entry",
+    ]);
+
+    rerenderWith({ projectId: 2, sessionId: 10 });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(readAgentTimelineMock).toHaveBeenNthCalledWith(2, {
+      projectId: 2,
+      sessionId: 10,
+    });
+    expect(getState()!.entries.map((entry) => entry.id)).toEqual([
+      "project-2-entry",
+    ]);
+
+    // 切离后再切回 projectId: 2 / sessionId: 10，确认缓存命中的也是项目 2 而非项目 1 条目。
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: historyItems([
+        { type: "user_message", text: "其他会话", messageId: "other-u1" },
+      ]),
+      effort: null,
+      model: null,
+    });
+    rerenderWith({ projectId: 2, sessionId: 99 });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    readAgentTimelineMock.mockResolvedValueOnce({
+      items: [],
+      effort: null,
+      model: null,
+      windowEndOffset: 200,
+      resetRequired: false,
+    });
+    rerenderWith({ projectId: 2, sessionId: 10 });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(readAgentTimelineMock).toHaveBeenLastCalledWith({
+      projectId: 2,
+      sessionId: 10,
+      sinceLogOffset: 200,
+    });
+    expect(getState()!.entries.map((entry) => entry.id)).toEqual([
+      "project-2-entry",
+    ]);
   });
 });

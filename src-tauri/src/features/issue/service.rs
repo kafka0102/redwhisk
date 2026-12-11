@@ -16,8 +16,8 @@ use crate::db::issue_repository::IssueRepository;
 use crate::db::project_label_repository::ProjectLabelRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::features::agent_session::{
-    build_issue_session_archive, is_archived_issue_log_path, resolve_codex_home,
-    IssueSessionArchive, TuiArchiveSource,
+    build_issue_session_archive, is_archived_issue_log_path,
+    prepare_tui_archive_source_with_backfill, resolve_codex_home, IssueSessionArchive,
 };
 use crate::git::operation_state::{
     format_git_operation_state, git_operation_blocking_message, GitOperationBlockContext,
@@ -2031,9 +2031,10 @@ impl<'connection> IssueService<'connection> {
             .map(|profile| profile.agent_type);
 
         let user_home = production_grok_user_home(&self.data_dir);
-        let source = TuiArchiveSource::new(
-            agent_type,
+        let source = prepare_tui_archive_source_with_backfill(
+            &AgentSessionRepository::new(transaction),
             session,
+            agent_type,
             resolve_codex_home(),
             user_home.as_deref(),
             self.grok_sessions_root_override.clone(),
@@ -2118,7 +2119,7 @@ mod tests {
     use crate::db::issue_repository::IssueRepository;
     use crate::db::migrations::MigrationRunner;
     use crate::db::project_repository::ProjectRepository;
-    use crate::features::agent_session::build_issue_archive_log_path;
+    use crate::features::agent_session::{build_issue_archive_log_path, build_issue_archive_path};
     use crate::types::agent_session_stream::{
         AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem, ToolCallDetail,
         ToolCallStatus,
@@ -2852,7 +2853,7 @@ mod tests {
             )
             .expect("query latest output");
         let expected_archive_path =
-            build_issue_archive_log_path(&data_dir, 1, 4, 7).expect("archive path");
+            build_issue_archive_path(&data_dir, 1, 4, 7, "json").expect("archive path");
 
         assert_eq!(
             fs::canonicalize(&archived_log_path).expect("canonical archived log path"),
@@ -2867,7 +2868,7 @@ mod tests {
 
         let archived_content =
             fs::read_to_string(&archived_log_path).expect("read archived session log");
-        assert!(!archived_content.contains("tool_call"));
+        assert!(archived_content.contains("tool_call"));
         assert!(archived_content.contains("user_message"));
         assert!(archived_content.contains("assistant_message"));
     }

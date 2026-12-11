@@ -161,8 +161,10 @@ beforeEach(() => {
 // 解析成确定值；若退回成裸 div 包裹，滚动容器会退化为内容高度，其 `overflow: auto`
 // 永不触发，超出一屏的部分被 pane 的 `overflow: hidden` 直接裁掉。
 describe("SessionWorkspacePane", () => {
-  it("完成态默认在 .completed-session-review__surface 中渲染归档视图且无只读切换按钮", async () => {
-    const { container } = renderPane();
+  it("完成态默认在 .completed-session-review__surface 中渲染 TUI 归档视图，JSON 完成态渲染只读 AgentSessionView 且均无只读切换按钮", async () => {
+    const { container, rerender } = renderPane({
+      workspace: { displayMode: "tui" },
+    });
     const archiveSurface = container.querySelector(`.${SURFACE_CLASS}`);
 
     expect(archiveSurface).not.toBeNull();
@@ -185,6 +187,26 @@ describe("SessionWorkspacePane", () => {
     expect(
       screen.queryByRole("button", { name: "Back to archive" }),
     ).not.toBeInTheDocument();
+
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        workspace={buildWorkspace({ sessionId: 10, displayMode: "json" })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+
+    expect(container.querySelector(`.${SURFACE_CLASS}`)).toBeNull();
+    expect(screen.queryByTestId("agent-markdown")).not.toBeInTheDocument();
+    const jsonView = screen.getByTestId("agent-session-view:10");
+    expect(jsonView).toHaveAttribute("data-read-only", "true");
+    expect(jsonView).toHaveAttribute("data-completed-session", "true");
   });
 
   it("高度约束定义在 session-shell.css：撑满 pane 而不是内容高度", () => {
@@ -203,7 +225,10 @@ describe("SessionWorkspacePane", () => {
   });
 
   it("完成态 isCurrent 切离再切回后恢复归档滚动容器位置", async () => {
-    const { container, rerender } = renderPane({ isCurrent: true });
+    const { container, rerender } = renderPane({
+      isCurrent: true,
+      workspace: { displayMode: "tui" },
+    });
     await screen.findByTestId("agent-markdown");
 
     const scroller = container.querySelector(
@@ -220,7 +245,7 @@ describe("SessionWorkspacePane", () => {
       <SessionWorkspacePane
         isCurrent={false}
         projectId={1}
-        workspace={buildWorkspace()}
+        workspace={buildWorkspace({ displayMode: "tui" })}
         onAcknowledgeSessionAttention={vi.fn()}
         onCloseWorkspaceTab={vi.fn()}
         onCreateBrowserTab={vi.fn()}
@@ -237,7 +262,7 @@ describe("SessionWorkspacePane", () => {
       <SessionWorkspacePane
         isCurrent
         projectId={1}
-        workspace={buildWorkspace()}
+        workspace={buildWorkspace({ displayMode: "tui" })}
         onAcknowledgeSessionAttention={vi.fn()}
         onCloseWorkspaceTab={vi.fn()}
         onCreateBrowserTab={vi.fn()}
@@ -400,7 +425,7 @@ describe("SessionWorkspacePane", () => {
           sessionId: 33,
           issueStatus: "completed",
           sessionStatus: "closed",
-          displayMode: "json",
+          displayMode: "tui",
         })}
         onAcknowledgeSessionAttention={vi.fn()}
         onCloseWorkspaceTab={vi.fn()}
@@ -425,9 +450,50 @@ describe("SessionWorkspacePane", () => {
     expect(
       screen.getByTestId("topbar-right-action-completed"),
     ).toBeInTheDocument();
+
+    const jsonCompletedActions = (
+      <button data-testid="topbar-right-action-json-completed" type="button">
+        JSON 归档操作
+      </button>
+    );
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        singleRowTopbar
+        topbarRightActions={jsonCompletedActions}
+        workspace={buildWorkspace({
+          sessionId: 34,
+          issueStatus: "completed",
+          sessionStatus: "closed",
+          displayMode: "json",
+        })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("agent-session-view:34")).toHaveAttribute(
+      "data-read-only",
+      "true",
+    );
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 34,
+        singleRowTopbar: true,
+        rightActions: jsonCompletedActions,
+      }),
+    );
+    expect(
+      screen.getByTestId("topbar-right-action-json-completed"),
+    ).toBeInTheDocument();
   });
 
-  it("已完成归档的独立 Session（JSON 与 TUI）均走只读归档视图，未归档 closed / stopped / crashed 或带 issueId 的未完成会话保持交互视图", async () => {
+  it("已完成归档的独立 Session 按模式分流：JSON 走只读 AgentSessionView、TUI 走归档 Markdown 视图，未归档 closed / stopped / crashed 或带 issueId 的未完成会话保持交互视图", async () => {
     const archivePath =
       "/tmp/data/session-logs/archive/project-1/archive-project-1-standalone-session-51.log";
     const runtimePath =
@@ -443,11 +509,12 @@ describe("SessionWorkspacePane", () => {
         logPath: archivePath,
       },
     });
-    expect(container.querySelector(`.${SURFACE_CLASS}`)).not.toBeNull();
-    expect(await screen.findByTestId("agent-markdown")).toBeInTheDocument();
-    expect(
-      screen.queryByTestId("agent-session-view:51"),
-    ).not.toBeInTheDocument();
+    expect(container.querySelector(`.${SURFACE_CLASS}`)).toBeNull();
+    expect(screen.queryByTestId("agent-markdown")).not.toBeInTheDocument();
+    const archivedJsonView = screen.getByTestId("agent-session-view:51");
+    expect(archivedJsonView).toBeInTheDocument();
+    expect(archivedJsonView).toHaveAttribute("data-read-only", "true");
+    expect(archivedJsonView).toHaveAttribute("data-completed-session", "true");
 
     rerender(
       <SessionWorkspacePane
