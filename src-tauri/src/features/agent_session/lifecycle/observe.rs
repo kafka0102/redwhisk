@@ -40,7 +40,9 @@ fn read_json_timeline(
     handle: Option<Arc<dyn AgentSessionHandle>>,
     since_log_offset: Option<u64>,
 ) -> Result<ReadAgentTimelineResult, CommandError> {
-    if session.status != AgentSessionStatus::Running {
+    let is_archive_log =
+        super::super::log_path::is_archive_session_log_path_segment(&session.log_path);
+    if session.status != AgentSessionStatus::Running && !is_archive_log {
         crate::features::agent_session::timeline::close_running_subagents_in_log(
             &session.log_path,
             session.provider_session_id.as_deref(),
@@ -55,6 +57,11 @@ fn read_json_timeline(
         )?;
     history.items =
         without_session_thread_roster(history.items, session.provider_session_id.as_deref());
+    if session.status != AgentSessionStatus::Running {
+        crate::features::agent_session::timeline::close_running_subagents_in_memory(
+            &mut history.items,
+        );
+    }
     if reset_required {
         return Ok(timeline_result(history, true));
     }

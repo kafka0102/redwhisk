@@ -105,7 +105,7 @@ pub(crate) use codex_session_id_capture::resolve_codex_home;
 pub use codex_tui_archive::TuiSessionLogSource;
 pub(crate) use grok_tui_archive::TuiArchiveSource;
 #[cfg(test)]
-pub(crate) use log_path::build_issue_archive_log_path;
+pub(crate) use log_path::{build_issue_archive_log_path, build_issue_archive_path};
 pub(crate) use log_path::{
     build_issue_session_archive, is_archived_issue_log_path, remove_project_storage_dirs,
     remove_session_attachments_dir, remove_session_log_file,
@@ -137,6 +137,14 @@ mod original_session_list_fields_tests;
 mod original_session_standalone_tests;
 #[cfg(test)]
 mod original_session_tests;
+#[cfg(test)]
+mod session_log_archive_branch_tests;
+#[cfg(test)]
+mod session_log_archive_coalesce_tests;
+#[cfg(test)]
+mod session_log_archive_lossless_tests;
+#[cfg(test)]
+mod session_log_archive_replay_tests;
 #[cfg(test)]
 mod slash_command_commands_edge_tests;
 #[cfg(test)]

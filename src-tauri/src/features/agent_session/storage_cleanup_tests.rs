@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, Connection};
 use tempfile::tempdir;
 
-use super::super::log_path::build_standalone_archive_log_path;
+use super::super::log_path::{build_standalone_archive_log_path, build_standalone_archive_path};
 use super::super::standalone_complete_test_support::{
     default_complete_input, seed_standalone_session,
 };
@@ -315,7 +315,8 @@ fn complete_standalone_session_removes_tui_attachments_and_keeps_json_attachment
         )
         .expect("complete json standalone");
     assert_eq!(res_json.action, CompleteIssueFlowAction::Completed);
-    let json_archive = build_standalone_archive_log_path(&data_dir, 1, 2).expect("json archive");
+    let json_archive =
+        build_standalone_archive_path(&data_dir, 1, 2, "json").expect("json archive");
     assert!(Path::new(&json_archive).is_file() && !json_rt.exists());
     assert!(json_att.is_file(), "json attachments must be preserved");
 

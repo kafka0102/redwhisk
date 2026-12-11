@@ -109,10 +109,11 @@ fn build_standalone_session_archive_supports_json_and_tui_modes() {
         temp_dir.path(),
         &json_archive.archive_path
     ));
+    assert!(json_archive.archive_path.ends_with(".jsonl"));
     let json_body = fs::read_to_string(&json_archive.archive_path).expect("read json archive");
     assert!(json_body.contains("check the log"));
     assert!(json_body.contains("check finished"));
-    assert!(!json_body.contains("call-1"));
+    assert!(json_body.contains("call-1"));
     assert_eq!(
         json_archive.latest_output.as_deref(),
         Some("check finished")

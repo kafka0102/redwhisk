@@ -15,7 +15,8 @@ use super::super::service::agent_session_start_error;
 use super::super::session_log_assistant::assistant_snapshot_meta;
 use super::super::session_log_line::read_session_log_line_at;
 use super::super::session_log_tail::{
-    for_each_session_log_line_in_tool_call_window, OPEN_REPLAY_TOOL_CALL_LIMIT,
+    for_each_session_log_line_full, for_each_session_log_line_in_tool_call_window,
+    OPEN_REPLAY_TOOL_CALL_LIMIT,
 };
 use super::{
     finalize_pending_reasoning_duration, push_compacted_timeline_item,
@@ -25,26 +26,37 @@ use super::{
 pub(super) fn read_structured_timeline_log(
     path: &Path,
     since_log_offset: Option<u64>,
+    is_archive_log: bool,
 ) -> Result<Option<StructuredTimelineHistory>, CommandError> {
     let mut replay = OpenReplay::default();
     let mut window_start = None;
-    match for_each_session_log_line_in_tool_call_window(
-        path,
-        OPEN_REPLAY_TOOL_CALL_LIMIT,
-        |offset, line| {
+    let scan_result = if is_archive_log && since_log_offset.is_none() {
+        for_each_session_log_line_full(path, |offset, line| {
             if window_start.is_none() {
                 window_start = Some(offset);
             }
             replay.apply_line(offset, line)
-        },
-    ) {
+        })
+    } else {
+        for_each_session_log_line_in_tool_call_window(
+            path,
+            OPEN_REPLAY_TOOL_CALL_LIMIT,
+            |offset, line| {
+                if window_start.is_none() {
+                    window_start = Some(offset);
+                }
+                replay.apply_line(offset, line)
+            },
+        )
+    };
+    match scan_result {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(Some(StructuredTimelineHistory::default()));
         }
         Err(error) => return Err(agent_session_start_error(error)),
     }
-    if replay.not_structured || !replay.saw_structured_line {
+    if !replay.saw_structured_line {
         return Ok(None);
     }
     hydrate_assistant_snapshots(path, &mut replay.history.items)
@@ -166,7 +178,6 @@ fn prepend_missing_roster(items: &mut Vec<TimelineHistoryItem>, latest: Vec<Agen
 #[derive(Default)]
 struct OpenReplay {
     saw_structured_line: bool,
-    not_structured: bool,
     history: StructuredTimelineHistory,
     pending_reasoning_started_at: Option<i64>,
     current_turn_id: Option<String>,
@@ -174,7 +185,7 @@ struct OpenReplay {
 
 impl OpenReplay {
     fn apply_line(&mut self, offset: u64, line: &[u8]) -> io::Result<()> {
-        if self.not_structured || line.iter().all(u8::is_ascii_whitespace) {
+        if line.iter().all(u8::is_ascii_whitespace) {
             return Ok(());
         }
         if let Some(meta) = assistant_snapshot_meta(line) {
@@ -194,13 +205,10 @@ impl OpenReplay {
             );
             return Ok(());
         }
-        let text = std::str::from_utf8(line)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let Ok(text) = std::str::from_utf8(line) else {
+            return Ok(());
+        };
         let Some(events) = structured_events_from_log_line(text.trim()) else {
-            if self.saw_structured_line {
-                return Ok(());
-            }
-            self.not_structured = true;
             return Ok(());
         };
         self.saw_structured_line = true;
@@ -298,7 +306,11 @@ fn hydrate_assistant_snapshots(path: &Path, items: &mut [TimelineHistoryItem]) -
         let Some(offset) = entry.log_offset else {
             continue;
         };
-        let line = read_session_log_line_at(path, offset)?;
+        let line = match read_session_log_line_at(path, offset) {
+            Ok(line) => line,
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => continue,
+            Err(error) => return Err(error),
+        };
         let Some(events) = structured_events_from_log_line(line.trim()) else {
             continue;
         };

@@ -3257,8 +3257,8 @@ mod tests {
     use crate::db::migrations::MigrationRunner;
     use crate::db::project_repository::ProjectRepository;
     use crate::features::agent_session::log_path::{
-        build_issue_archive_log_path, build_issue_runtime_structured_log_path,
-        build_issue_session_archive,
+        build_issue_archive_log_path, build_issue_archive_path,
+        build_issue_runtime_structured_log_path, build_issue_session_archive,
     };
     use crate::features::agent_session::timeline::{
         latest_output_from_session_log, read_timeline_from_log_path,
@@ -3447,16 +3447,16 @@ mod tests {
 
     #[test]
     fn structured_issue_log_paths_use_project_issue_session_segments() {
-        let temp_dir = tempfile::tempdir().expect("temp dir");
-        let runtime_path = build_issue_runtime_structured_log_path(temp_dir.path(), 3, 16, 48)
-            .expect("runtime path");
-        let archive_path =
-            build_issue_archive_log_path(temp_dir.path(), 3, 16, 48).expect("archive path");
-
-        assert!(runtime_path
-            .ends_with("session-logs/runtime/project-3/project-3-issue-16-session-48.jsonl"));
-        assert!(archive_path
+        let dir = tempfile::tempdir().expect("temp dir");
+        let rt = build_issue_runtime_structured_log_path(dir.path(), 3, 16, 48).expect("rt");
+        let tui = build_issue_archive_log_path(dir.path(), 3, 16, 48).expect("tui archive");
+        let json = build_issue_archive_path(dir.path(), 3, 16, 48, "json").expect("json archive");
+        assert!(rt.ends_with("session-logs/runtime/project-3/project-3-issue-16-session-48.jsonl"));
+        assert!(tui
             .ends_with("session-logs/archive/project-3/archive-project-3-issue-16-session-48.log"));
+        assert!(json.ends_with(
+            "session-logs/archive/project-3/archive-project-3-issue-16-session-48.jsonl"
+        ));
     }
 
     #[test]
@@ -3578,9 +3578,10 @@ mod tests {
         );
         assert_eq!(archive.latest_output.as_deref(), Some("收尾失败"));
 
+        assert!(archive.archive_path.ends_with(".jsonl"));
         let archived_lines = fs::read_to_string(&archive.archive_path).expect("read archive log");
-        assert!(!archived_lines.contains("tool_call"));
-        assert!(!archived_lines.contains("reasoning"));
+        assert!(archived_lines.contains("tool_call"));
+        assert!(archived_lines.contains("reasoning"));
         assert!(archived_lines.contains("user_message"));
         assert!(archived_lines.contains("assistant_message"));
         assert!(archived_lines.contains("error"));

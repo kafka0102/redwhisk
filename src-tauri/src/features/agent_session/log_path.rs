@@ -4,7 +4,6 @@ use std::path::PathBuf;
 
 use crate::agent::pty_session_manager::read_terminal_snapshot;
 use crate::types::agent_session::AgentSessionStatus;
-use crate::types::agent_session_stream::{AgentStreamEvent, AgentStreamEventEnvelope};
 use crate::types::errors::CommandError;
 
 use super::antigravity_tui_archive::antigravity_session_archive_text;
@@ -13,12 +12,11 @@ use super::codex_tui_archive::{codex_session_archive_text, TuiSessionLogSource};
 use super::grok_tui_archive::grok_session_archive_text;
 use super::opencode_tui_archive::opencode_session_archive_text;
 use super::service::{agent_session_start_error, strip_terminal_control_sequences};
-use super::session_log_archive::read_json_archive_items;
+use super::session_log_archive::build_lossless_json_archive;
 use super::terminal_archive_clean::{
     extract_tui_archive_conclusion_text, latest_output_from_archive_text,
 };
 use super::terminal_archive_render::render_terminal_snapshot_text;
-use super::timeline::latest_output_from_timeline_item;
 
 const TUI_ARCHIVE_SNAPSHOT_MAX_BYTES: usize = 262_144;
 
@@ -112,15 +110,49 @@ pub(super) fn build_standalone_runtime_structured_log_path(
     Ok(path.to_string_lossy().to_string())
 }
 
+fn archive_extension_for_display_mode(display_mode: &str) -> &'static str {
+    if display_mode == "tui" {
+        "log"
+    } else {
+        "jsonl"
+    }
+}
+
+pub(crate) fn build_issue_archive_path(
+    data_dir: &Path,
+    project_id: i64,
+    issue_number: i64,
+    session_number: i64,
+    display_mode: &str,
+) -> Result<String, CommandError> {
+    let logs_dir = archive_session_log_project_dir(data_dir, project_id)?;
+    let ext = archive_extension_for_display_mode(display_mode);
+    let path = logs_dir.join(format!(
+        "archive-project-{project_id}-issue-{issue_number}-session-{session_number}.{ext}"
+    ));
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
 pub(crate) fn build_issue_archive_log_path(
     data_dir: &Path,
     project_id: i64,
     issue_number: i64,
     session_number: i64,
 ) -> Result<String, CommandError> {
+    build_issue_archive_path(data_dir, project_id, issue_number, session_number, "tui")
+}
+
+pub(crate) fn build_standalone_archive_path(
+    data_dir: &Path,
+    project_id: i64,
+    session_number: i64,
+    display_mode: &str,
+) -> Result<String, CommandError> {
     let logs_dir = archive_session_log_project_dir(data_dir, project_id)?;
+    let ext = archive_extension_for_display_mode(display_mode);
     let path = logs_dir.join(format!(
-        "archive-project-{project_id}-issue-{issue_number}-session-{session_number}.log"
+        "archive-project-{project_id}-standalone-session-{session_number}.{ext}"
     ));
     Ok(path.to_string_lossy().to_string())
 }
@@ -130,11 +162,28 @@ pub fn build_standalone_archive_log_path(
     project_id: i64,
     session_number: i64,
 ) -> Result<String, CommandError> {
-    let logs_dir = archive_session_log_project_dir(data_dir, project_id)?;
-    let path = logs_dir.join(format!(
-        "archive-project-{project_id}-standalone-session-{session_number}.log"
-    ));
-    Ok(path.to_string_lossy().to_string())
+    build_standalone_archive_path(data_dir, project_id, session_number, "tui")
+}
+
+pub(crate) fn is_archive_session_log_path_segment(log_path: &str) -> bool {
+    if log_path.trim().is_empty() {
+        return false;
+    }
+    let target = Path::new(log_path);
+    if target
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+        || log_path.split(['/', '\\']).any(|segment| segment == "..")
+    {
+        return false;
+    }
+    let segments: Vec<&str> = log_path
+        .split(['/', '\\'])
+        .filter(|segment| !segment.is_empty())
+        .collect();
+    segments
+        .windows(2)
+        .any(|pair| pair[0] == SESSION_LOG_DIR_NAME && pair[1] == SESSION_ARCHIVE_LOG_DIR_NAME)
 }
 
 pub(crate) fn is_archived_issue_log_path(data_dir: &Path, log_path: &str) -> bool {
@@ -184,8 +233,13 @@ pub(crate) fn build_issue_session_archive(
     display_mode: &str,
     source: TuiSessionLogSource<'_>,
 ) -> Result<IssueSessionArchive, CommandError> {
-    let archive_path =
-        build_issue_archive_log_path(data_dir, project_id, issue_number, session_number)?;
+    let archive_path = build_issue_archive_path(
+        data_dir,
+        project_id,
+        issue_number,
+        session_number,
+        display_mode,
+    )?;
     build_session_archive_at(
         archive_path,
         project_id,
@@ -205,7 +259,8 @@ pub fn build_standalone_session_archive(
     display_mode: &str,
     source: TuiSessionLogSource<'_>,
 ) -> Result<IssueSessionArchive, CommandError> {
-    let archive_path = build_standalone_archive_log_path(data_dir, project_id, session_number)?;
+    let archive_path =
+        build_standalone_archive_path(data_dir, project_id, session_number, display_mode)?;
     build_session_archive_at(
         archive_path,
         project_id,
@@ -228,12 +283,13 @@ fn build_session_archive_at(
         return build_tui_session_archive(session_id, archive_path, runtime_log_path, source);
     }
 
-    build_json_session_archive(
+    build_lossless_json_archive(
         archive_path,
         project_id,
         session_id,
         display_mode,
         runtime_log_path,
+        source.provider_session_id,
     )
 }
 
@@ -314,54 +370,6 @@ fn archive_text_looks_usable(text: &str) -> bool {
         return false;
     }
     true
-}
-
-fn build_json_session_archive(
-    archive_path: String,
-    project_id: i64,
-    session_id: i64,
-    display_mode: &str,
-    runtime_log_path: &str,
-) -> Result<IssueSessionArchive, CommandError> {
-    let items = read_json_archive_items(runtime_log_path)?;
-    let payload = items
-        .iter()
-        .enumerate()
-        .map(|(index, item)| {
-            serde_json::to_string(&AgentStreamEventEnvelope {
-                project_id,
-                session_id,
-                seq: (index + 1) as u64,
-                epoch: "archive".to_string(),
-                event: AgentStreamEvent::Timeline {
-                    item: item.clone(),
-                    turn_id: None,
-                    seq: (index + 1) as u64,
-                    timestamp: 0,
-                },
-                log_offset: None,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| agent_session_start_error(std::io::Error::other(error.to_string())))?
-        .join("\n");
-    let file_content = if payload.is_empty() {
-        String::new()
-    } else {
-        format!("{payload}\n")
-    };
-    fs::write(&archive_path, file_content).map_err(agent_session_start_error)?;
-
-    Ok(IssueSessionArchive {
-        session_id,
-        display_mode: display_mode.to_string(),
-        archive_path,
-        runtime_path: runtime_log_path.to_string(),
-        latest_output: items
-            .iter()
-            .rev()
-            .find_map(latest_output_from_timeline_item),
-    })
 }
 
 fn read_terminal_snapshot_for_archive(runtime_log_path: &str) -> Result<String, CommandError> {

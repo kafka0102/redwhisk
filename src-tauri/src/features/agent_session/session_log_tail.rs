@@ -90,6 +90,15 @@ pub(super) fn for_each_session_log_line_in_turn_window(
     for_each_session_log_line_in_turn_window_chunked(path, turn_limit, TAIL_CHUNK_START, visit)
 }
 
+/// 逐行访问整份会话日志（从字节 0 到 EOF，保留单行 32 MiB 上限防爆）。用于只读归档全量回放。
+pub(super) fn for_each_session_log_line_full(
+    path: &Path,
+    mut visit: impl FnMut(u64, &[u8]) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut file = File::open(path)?;
+    read_lines_forward(&mut file, 0, &mut visit)
+}
+
 /// 逐行访问打开回放窗口：从文件末尾凑满 `tool_call_limit` 次主智能体的独立工具调用。
 /// 子智能体的工具调用不计入配额。窗口起点是这第 N 次调用的最新一帧；更早的快照帧不会被读入。
 pub(super) fn for_each_session_log_line_in_tool_call_window(
