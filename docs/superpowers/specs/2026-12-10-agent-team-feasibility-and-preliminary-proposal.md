@@ -4,6 +4,25 @@
 > 定位：面向架构拍板与后续 GitHub Issue 拆解的**初步方案**，不是最终设计；偏差在开发中回写本文与 ADR。
 > 配套调研：[Agent Team 调研](../../survey/2026-12-10-agent-team-skill-workflow-space-and-mira-research.md)；前置基线：[Multica/Orca 多 Agent 调研](../../survey/2026-12-08-multica-orca-agent-team-and-handoff-research.md)、[Multica 流程集成与调度调研](../../survey/2026-12-10-multica-workflow-integration-dispatch-and-multi-agent-research.md)。
 > 工作量估算均为**粗估**，仅用于排序与拍板，不作承诺。
+>
+> **2026-12-11 修订（已合并三份后续调研的已确认结论）**：[LoopForge 深度调研](../../survey/2026-12-11-loopforge-deep-dive-research.md)、[Multica × LoopForge 对比与融合设计](../../survey/2026-12-11-multica-vs-loopforge-comparison-and-hybrid-design.md)、[统一 Issue 来源与进度同步设计](./2026-12-11-unified-issue-source-and-progress-sync-design.md)。**冲突时以修订后的正文为准**；原稿中被取代的设计在对应小节以「修订」标出。要点见下节 §0。
+
+---
+
+## 0、修订总览（2026-12-11）
+
+| # | 原稿 | 修订后（已确认） | 影响章节 |
+| --- | --- | --- | --- |
+| 1 | 一切走 Run，Issue 启动即进入工作流 | **Session 为原子、Issue 为锚点、Run 为可选**：`execution_mode = direct`（默认，单 Agent 会话，等同现状）`| workflow`；两个方向的桥（会话→SOP、SOP→会话）都要有验收 | §3.0、§3.3、§四 |
+| 2 | 模板 + 槽位 + Team 三层间接 | MVP **不做 Team/槽位层**：节点直接绑定 Role Agent，项目级模板复制后裁剪；Team 作为后续把「一组绑定」打包复用的可选层 | §3.3、§3.5 |
+| 3 | 组合节点（节点内子节点链） | 改为 **子工作流节点** + **交互节点**（真实 Session，人说「完成本阶段」才流转） | §3.3、§3.4 |
+| 4 | 运行中改计划（插入/改绑/重排） | 降级：Run 启动时**冻结快照**；显式「更新到最新模板」；从某节点重跑；`@` 指令改未执行节点仍须人工确认 | §3.3、§3.6 |
+| 5 | 按 Provider 写原生发现目录物化 Skill | **指针式优先**（Claude `--system-prompt-file` / `--plugin-dir` / `--setting-sources user` / `--strict-mcp-config`；Codex `-c developer_instructions` / `skills.config` / `mcp_servers`），写原生目录仅作兜底；私有控制目录；仅 worktree 模式 | §3.1 |
+| 6 | 节点结论靠解析最后一条消息 | 节点终态通道：**每次调用独立的 stdio MCP `submit_gate_result`**（decision = pass / rework / fail / human）+ 结果文件；平台写操作（建子 Issue 等）走 hook socket / 薄 CLI，MCP 化后评 | §3.3、§3.6 |
+| 7 | Retro 仅「用户触发聚合复盘」 | 拆两层：**流程级**（RunEval 式多维打分、一键应用建议）+ **环境级**（`retro`，用户显式触发）；内置评审节点必须带 `rejectTo` 自动返工（LoopForge 缺口） | §3.3、§3.8 |
+| 8 | Issue 4 态由 Run 推导 | 维持 4 态；增加「需介入」聚合标记（等人工门禁、失败、同步异常），不新增状态值 | §3.3 |
+| 9 | Multica 联动靠 Run 阶段钩子 | **统一 Issue 来源**：GitHub / GitLab / Multica / 本地 同为 Issue（`source` 不同）；`IssueLink` 多链接（`origin` / `published` / `mirror`）；进度经 Outbox 回写（进度卡 + 里程碑）；Multica **仅作同步面**，RedWhisk 不注册为其 Runtime | §3.10、§四 |
+| 10 | 路线图 Phase 0–4 串行 | 新增 **T0–T4** 轨道（统一来源/进度）与 Role+Skill 并行；Run 引擎 MVP = 线性 + 人工门禁 + 返工 + skip，条件路由与汇合规则后置 | §四 |
 
 ---
 
@@ -89,12 +108,16 @@ flowchart TB
     RUN -->|"阶段回写"| MUL["Multica 适配器 (可选)"]
 ```
 
+> **修订（§0 #1）**：上图的 Run 是**可选层**。默认 `direct` 模式下 Issue 直接挂单 Agent Session（与现状一致）；用户给 Issue 选定工作流模板后才进入 `workflow` 模式。会话内可「提升为工作流」，工作流节点可「下钻成真实会话」。图中「Agent Team 槽位绑定」在 MVP 简化为节点直接绑定 Role Agent。
+
 外层是**确定性的节点状态机**，内层是**真实 CLI Agent 会话**。Leader（一个 Role Agent）只在少数点上参与：澄清结束时给出「保留哪些可选节点」的计划建议、异常仲裁、处理人工 `@` 指令，**不逐步驱动主干**，避免每步都花一次 LLM 调用且结果不可复现。
 
 ### 3.1 Skill：本地加载 + 安装并存，零污染物化
 
 - **双轨**：保留现有本地扫描；新增「托管安装」——来源支持 URL（GitHub 目录/仓库）、`.zip` / `.skill` 压缩包；校验路径穿越、大小与文件数上限，冲突策略 `fail / overwrite / rename / skip`（对齐 Multica）；落盘到 `~/.redwhisk/` 下的技能库目录并在 SQLite 记录元数据与内容哈希。
-- **运行时物化**（回答「AI 去哪找 Skill」）：启动角色会话前，按该角色挂载的 Skill，生成**任务级物化**：
+- **运行时物化**（回答「AI 去哪找 Skill」）：启动角色会话前，按该角色挂载的 Skill，生成**任务级物化**。
+
+> **修订（§0 #5）**：下表为原稿方案，现调整为「**指针式优先**」——把 Skill 与角色指令放在 RedWhisk 私有控制目录，用各 CLI 原生的「指针」参数指向它（Claude：`--system-prompt-file`、`--plugin-dir`、`--setting-sources user`、`--strict-mcp-config`；Codex：`-c developer_instructions` / `skills.config` / `mcp_servers`，配合任务级 `CODEX_HOME`），不往仓库写 `.claude/skills` 之类目录；无指针能力的 Provider 才退回下表的写原生目录并配合防污染四件套。依据见 [LoopForge 深度调研](../../survey/2026-12-11-loopforge-deep-dive-research.md)。
 
 | Provider | 物化方式 | 是否碰仓库 |
 | --- | --- | --- |
@@ -124,7 +147,9 @@ flowchart TB
 
 ### 3.3 工作流引擎：模板、槽位、团队绑定、裁剪
 
-**三层间接**：
+> **修订（§0 #2、#3、#4）**：MVP 不做第 2 层 Team。节点直接绑定 Role Agent；项目级模板「复制后裁剪」（跳过 / 改绑 / 改门禁）。`composite` 节点改为 **子工作流节点**（引用另一模板，整体复用）与 **交互节点**（开真实 Session，用户确认「完成本阶段」后流转）。Run 启动时冻结快照，之后仅允许显式「更新到最新模板」或「从某节点重跑」。Run 引擎 MVP 能力：线性主干 + 人工门禁三动作 + 返工（`rejectTo` 必须是严格祖先）+ `skipped`；条件路由、汇合规则 `none_failed_min_one_success` 后置。节点终态通过 `submit_gate_result`（pass / rework / fail / human）上报。
+
+原稿三层间接（保留作后续演进参考）：
 
 1. **Workflow 模板**：节点 + 边。节点只写**槽位名**，不写具体 Agent。
 2. **Agent Team**：槽位 → Role Agent 的绑定；节点级覆盖（启用/跳过、改绑）；指定 Leader 与默认引擎。
@@ -157,9 +182,11 @@ flowchart LR
 - **暂停与恢复必须落 SQLite**（等待人工、等待子 Issue 都是持久状态），重启后可恢复；节点恢复可能重执行，故副作用（建单、推送）需幂等键。
 - 返工环路设上限（默认 3 轮），超限升级到人工。
 
-**Issue 状态**：保持现有 4 态作为**基础生命周期**（兼容全局看板、GitHub/GitLab 同步与完成写回流程），由 Run 推导——任一节点在跑→`running`，停在最终验收门禁→`review`，Run 结束→`completed`。Run 的阶段视图（Stepper）作为**另一层**展示，不替代 4 态。这样不必一次性重写所有依赖 `IssueStatus` 的代码。
+**Issue 状态**（修订 §0 #8：保持 4 态，另加「需介入」聚合标记，不新增状态值）：保持现有 4 态作为**基础生命周期**（兼容全局看板、GitHub/GitLab 同步与完成写回流程），由 Run 推导——任一节点在跑→`running`，停在最终验收门禁→`review`，Run 结束→`completed`。Run 的阶段视图（Stepper）作为**另一层**展示，不替代 4 态。这样不必一次性重写所有依赖 `IssueStatus` 的代码。
 
 ### 3.4 同一节点内多 Agent 协作
+
+> **修订（§0 #3）**：下表「组合节点」由 **子工作流节点 / 交互节点** 取代；其余两种模式不变。
 
 三种模式，按场景选：
 
@@ -192,7 +219,7 @@ flowchart LR
 | 提议计划修订 | 在**未执行**节点上插入 / 跳过 / 改绑槽位 / 重排 | 不得修改已完成或进行中的节点（需走「退回」）；每次修订产生新版本号；默认要过人工确认，用户可对特定团队放开 |
 | 查询 Run 状态 | 只读 | — |
 
-- **工具通道**：优先复用本机已有的 hook socket 与薄 CLI 思路（见 [2026-12-04 调研](../../survey/2026-12-04-agent-issue-update-and-comment-workflow-research.md)），由 Rust 后端执行写入，令牌与权限不经过 Agent；是否改为 MCP 服务在 Phase 3 评估。
+- **工具通道**（修订 §0 #6：节点终态走每次调用独立的 stdio MCP，平台写操作仍走下述通道）：优先复用本机已有的 hook socket 与薄 CLI 思路（见 [2026-12-04 调研](../../survey/2026-12-04-agent-issue-update-and-comment-workflow-research.md)），由 Rust 后端执行写入，令牌与权限不经过 Agent；是否改为 MCP 服务在 Phase 3 评估。
 - 子 Issue 并行需要 **worktree 引用计数与互斥**，这是 Phase 0 的前置改造。
 
 ### 3.7 交互：Team 聊天室 + 真实 Session 下钻
@@ -205,6 +232,8 @@ flowchart LR
 - 对应 Mira「聊天不等于派活，每件活背后是真实会话」的做法；与 Multica 把一切挂评论流不同，满足「不要挂在评论里，也不想牺牲 Session 交互顺畅度」。
 
 ### 3.8 多 Session 复盘（Retro）
+
+> **修订（§0 #7）**：复盘分两层——**流程级**（每个 Run 结束自动出多维评分与「一键应用」的流程改进建议，借鉴 LoopForge RunEval）与**环境级**（本节下述的 `retro` 聚合，仍由用户显式触发）。
 
 - 平台为每个 Run 自动沉淀 Telemetry：各 Session 耗时、Token、打回次数与原因、失败形态、工具调用统计，并与 Run 关联。
 - 验收后，由**用户显式触发**一次聚合复盘（尊重 `retro` 的 `disable-model-invocation`）：仅对高摩擦或返工的 Session 读取日志取证，汇总为去重的环境改进建议（导航、自动化检查、规范、AGENTS.md、工具经济性等 7 个维度），交用户确认。
@@ -219,6 +248,8 @@ flowchart LR
 
 ### 3.10 与团队 Multica 联动
 
+> **修订（§0 #9）**：本节被 [统一 Issue 来源与进度同步设计](./2026-12-11-unified-issue-source-and-progress-sync-design.md) 取代并扩展为一般化抽象（`IssueLink` / `TrackerPort` / Outbox / 看板多来源投影）。下列条目作为 Multica 适配器的约束保留。
+
 - **两级绑定**：项目 ↔ Multica 项目（首次自动探测，歧义时让用户选一次并缓存）；本地 Issue ↔ Multica Issue。
 - 扩展外部引用以支持 `multica` provider，并持久化 Multica Issue ID、标识符、**进度卡评论 ID** 与最后同步 revision（现有 [0061](../../../src-tauri/migrations/0061_issue_external_refs.sql) 的 CHECK 只允许 github/gitlab，需迁移）。
 - **时机**：需求澄清并经人工确认后，由 Rust 后端建单并置顶一张「进度卡」；之后每个阶段原地刷新同一张卡、关键结论追加楼中楼、结束时发结论评论并改状态。PAT 不暴露给 Agent。
@@ -229,13 +260,15 @@ flowchart LR
 
 ## 四、分阶段路线图
 
+> **修订（§0 #10）**：路线图并行化——T0（来源抽象重构）、T1（GitHub/GitLab 进度回写）与 Phase 1（Role + Skill）可同时起步，不等待 Run 引擎；Phase 2 的 Run 引擎按 §3.3 修订的 MVP 范围交付；T2（发布/关联）、T3（Multica 适配器）在 Phase 2 后接入；Phase 4 含 RunEval 与 Space。各轨道工期见统一来源设计 §十二。另需新增两项验收：**会话→SOP**（单会话提升为工作流）与 **SOP→会话**（节点下钻真实会话并返回）。
+
 | 阶段 | 目标 | 核心交付 | 粗估 | 独立价值 |
 | --- | --- | --- | --- | --- |
 | **0 地基** | 松绑 Issue 1:1 Session | 会话与 Run 节点关联；worktree 引用计数；兼容旧数据（先扩展、后收缩迁移） | 2 周 | 一个 Issue 可有多个 Session |
 | **1 Skill + Role** | 安装、物化、角色 | Skill 安装与哈希库；任务级物化与回滚；Role Agent 实体与设置页；交付回执 | 3 周 | 单角色即可用，Skill 可安装且不污染仓库 |
-| **2 工作流 + Team MVP** | 固定模板跑通接力 | 模板/槽位/Team 绑定与裁剪；Run 状态机与持久暂停；人工门禁三动作；Team 聊天室与下钻；Issue 状态推导 | 5 周 | 标准研发流程端到端 |
-| **3 协作增强** | 组合节点、子 Issue、`@` 指令 | 组合节点；子 Issue + stage 屏障；Directive 与受控工具；计划修订版本化；熔断 | 4 周 | 拆分任务与动态调整流程 |
-| **4 复盘 + Multica + Space** | 闭环 | Run Telemetry 与聚合复盘；Multica 适配器；Space 最小实现 | 3–4 周 | 团队联动与空间分层 |
+| **2 工作流 + Team MVP** | 固定模板跑通接力 | 模板（节点绑定 Role Agent，复制后裁剪）；Run 状态机与持久暂停；人工门禁三动作 + 返工 `rejectTo`；`submit_gate_result`；Team 聊天室与下钻；Issue 状态推导 + 需介入标记；会话↔SOP 双向桥 | 5 周 | 标准研发流程端到端 |
+| **3 协作增强** | 子工作流/交互节点、子 Issue、`@` 指令 | 子工作流与交互节点；子 Issue + stage 屏障；Directive 与受控工具；计划修订版本化；熔断 | 4 周 | 拆分任务与动态调整流程 |
+| **4 复盘 + Multica + Space** | 闭环 | Run Telemetry、RunEval 与环境级复盘；Multica 适配器（T3）；Space 最小实现 | 3–4 周 | 团队联动与空间分层 |
 
 衔接约定的后续流程：**你确认本方案 → 创建总纲 GitHub Issue（引用已合入 base 分支的两份文档）→ 先产出交互原型 → 按阶段拆成多个子 Issue → 逐个走 `matt-dev-workflow` 实施**；实施中如与本文有偏差，同步回写本文与 ADR。
 
@@ -257,7 +290,9 @@ flowchart LR
 
 ---
 
-## 六、待你确认的决策
+## 六、决策（2026-12-11 全部确认）
+
+> 下列 8 项均已按推荐项确认；后续补充确认见 [对比文档 §七](../../survey/2026-12-11-multica-vs-loopforge-comparison-and-hybrid-design.md) 与 [统一来源设计 §十五](./2026-12-11-unified-issue-source-and-progress-sync-design.md)。其中第 3 项（组合节点）已被 §0 #3 修订取代，第 5 项（工具通道）按 §0 #6 细化。
 
 1. **自研薄引擎、不引入编排框架**（借鉴 LoopForge/Multica/LangGraph 语义）——是否同意？（推荐：同意）
 2. **Issue 状态**：保持现有 4 态为基础层，工作流阶段作为另一层视图——是否同意？（推荐：同意；备选：直接改为可自定义状态，改动面大得多）
