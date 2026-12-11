@@ -131,17 +131,19 @@ fn antigravity_transcript_path(cli_root: &Path, provider_session_id: &str) -> Op
 
 fn parse_antigravity_records(raw: &str) -> Option<Vec<AntigravityRecord>> {
     let mut records = Vec::new();
-    let mut saw_line = false;
+    let mut saw_valid_json = false;
     for line in raw.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
-        saw_line = true;
-        let value: Value = serde_json::from_str(trimmed).ok()?;
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        saw_valid_json = true;
         records.push(record_from_value(&value));
     }
-    saw_line.then_some(records)
+    saw_valid_json.then_some(records)
 }
 
 fn record_from_value(value: &Value) -> AntigravityRecord {

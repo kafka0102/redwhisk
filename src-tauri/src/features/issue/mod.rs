@@ -53,6 +53,10 @@ mod issue_activity_negative_tests;
 
 #[cfg(test)]
 mod issue_activity_tests;
+#[cfg(test)]
+mod tui_archive_backfill_tests;
+#[cfg(test)]
+mod tui_archive_provider_backfill_tests;
 
 pub(crate) use attachment::{analyze_attachment, sanitize_attachment_file_name};
 #[cfg(test)]

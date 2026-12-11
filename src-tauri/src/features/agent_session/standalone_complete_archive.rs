@@ -14,13 +14,13 @@ use crate::types::issue_completion::CompleteIssueFlowAction;
 use crate::types::session_event::SessionEventType;
 
 use super::codex_session_id_capture::resolve_codex_home;
-use super::grok_tui_archive::TuiArchiveSource;
 use super::log_path::{
     build_standalone_session_archive, is_archived_issue_log_path, remove_session_log_file,
     IssueSessionArchive,
 };
 use super::service::{agent_session_database_error, current_epoch_millis, AgentSessionService};
 use super::standalone_complete::{project_standalone_result, StandaloneCompleteCtx};
+use super::tui_provider_session_capture::prepare_tui_archive_source_with_backfill;
 
 impl AgentSessionService<'_> {
     pub(super) fn finish_standalone_completion(
@@ -130,9 +130,10 @@ impl AgentSessionService<'_> {
             .map_err(agent_session_database_error)?
             .map(|profile| profile.agent_type);
         let user_home = production_grok_user_home(data_dir);
-        let source = TuiArchiveSource::new(
-            agent_type,
+        let source = prepare_tui_archive_source_with_backfill(
+            &self.agent_session_repository,
             session,
+            agent_type,
             resolve_codex_home(),
             user_home.as_deref(),
             None,

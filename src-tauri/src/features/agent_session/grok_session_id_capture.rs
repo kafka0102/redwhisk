@@ -38,10 +38,14 @@ pub(super) fn should_attempt(agent_type: &AgentType, display_mode: &str) -> bool
     *agent_type == AgentType::Grok && display_mode == "tui"
 }
 
+/// 从 user home 解析 grok 本机会话存储根：`<home>/.grok/sessions`。
+pub(super) fn sessions_root_from_home(home: &Path) -> PathBuf {
+    home.join(GROK_HOME_DIR_NAME).join(GROK_SESSIONS_DIR_NAME)
+}
+
 /// 解析 grok 本机会话存储根：`<user home>/.grok/sessions`。
 pub(super) fn resolve_sessions_root(data_dir: &Path) -> Option<PathBuf> {
-    user_home_from_data_dir(data_dir)
-        .map(|home| home.join(GROK_HOME_DIR_NAME).join(GROK_SESSIONS_DIR_NAME))
+    user_home_from_data_dir(data_dir).map(|home| sessions_root_from_home(&home))
 }
 
 /// 单次匹配本次会话的 grok session id。续接与展示形式切换在库内标识为空时用它补查，

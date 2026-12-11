@@ -431,7 +431,7 @@ fn build_tui_archive_antigravity_fallback_and_strips_shortcuts_footer() {
         &cli,
         broken_id,
         true,
-        &[explicit_user("Valid first line"), "{not-json".into()],
+        &["{not-json".into(), "still-broken".into()],
     );
     let empty_path = cli
         .join("brain")

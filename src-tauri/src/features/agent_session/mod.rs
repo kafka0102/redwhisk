@@ -105,6 +105,7 @@ mod worktree_setup;
 
 pub(crate) use codex_session_id_capture::resolve_codex_home;
 pub use codex_tui_archive::TuiSessionLogSource;
+#[cfg(test)]
 pub(crate) use grok_tui_archive::TuiArchiveSource;
 #[cfg(test)]
 pub(crate) use log_path::{build_issue_archive_log_path, build_issue_archive_path};
@@ -126,6 +127,7 @@ pub(crate) use storage_cleanup::{
     cleanup_backlog_session_storage, cleanup_completed_session_storage,
     remove_managed_session_log_file,
 };
+pub(crate) use tui_provider_session_capture::prepare_tui_archive_source_with_backfill;
 
 #[cfg(test)]
 mod claude_tui_archive_tests;
@@ -192,6 +194,12 @@ mod timeline_roster_window_tests;
 mod timeline_tests;
 #[cfg(test)]
 mod tui_antigravity_turn_sync_tests;
+#[cfg(test)]
+mod tui_archive_backfill_tests;
+#[cfg(test)]
+mod tui_archive_isolation_tests;
+#[cfg(test)]
+mod tui_archive_jsonl_tolerance_tests;
 #[cfg(test)]
 mod tui_hook_antigravity_tests;
 #[cfg(test)]

@@ -184,15 +184,19 @@ enum GrokRecordKind {
 
 fn parse_grok_records(raw: &str) -> Option<Vec<GrokRecord>> {
     let mut records = Vec::new();
+    let mut saw_valid_json = false;
     for line in raw.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
         }
-        let value: Value = serde_json::from_str(trimmed).ok()?;
+        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        saw_valid_json = true;
         records.push(record_from_value(&value));
     }
-    Some(records)
+    saw_valid_json.then_some(records)
 }
 
 fn record_from_value(value: &Value) -> GrokRecord {
@@ -228,10 +232,17 @@ fn content_text(content: Option<&Value>) -> String {
 }
 
 fn grok_turns(records: &[GrokRecord]) -> Vec<GrokTurn> {
+    let has_tagged_user_query = records.iter().any(is_submitted_user);
     let user_indexes: Vec<usize> = records
         .iter()
         .enumerate()
-        .filter(|(_, record)| is_submitted_user(record))
+        .filter(|(_, record)| {
+            if has_tagged_user_query {
+                is_submitted_user(record)
+            } else {
+                is_plain_user(record)
+            }
+        })
         .map(|(index, _)| index)
         .collect();
     user_indexes
@@ -242,13 +253,17 @@ fn grok_turns(records: &[GrokRecord]) -> Vec<GrokTurn> {
                 .get(turn_index + 1)
                 .copied()
                 .unwrap_or(records.len());
-            let user_text = user_query_body(&records[start].text);
-            let conclusion_end = records[start + 1..end]
+            let user_text = if has_tagged_user_query {
+                user_query_body(&records[start].text)
+            } else {
+                records[start].text.trim().to_string()
+            };
+            let turn_slice = &records[start + 1..end];
+            let pre_internal = turn_slice
                 .iter()
-                .position(|record| is_internal_user(record))
-                .map(|offset| start + 1 + offset)
-                .unwrap_or(end);
-            let conclusion = last_finished_assistant(&records[start + 1..conclusion_end]);
+                .position(is_internal_user)
+                .and_then(|offset| last_finished_assistant(&turn_slice[..offset]));
+            let conclusion = pre_internal.or_else(|| last_finished_assistant(turn_slice));
             GrokTurn {
                 user_text,
                 conclusion,
@@ -284,6 +299,12 @@ fn is_submitted_user(record: &GrokRecord) -> bool {
     matches!(record.kind, GrokRecordKind::User)
         && !record.synthetic
         && !user_query_body(&record.text).is_empty()
+}
+
+fn is_plain_user(record: &GrokRecord) -> bool {
+    matches!(record.kind, GrokRecordKind::User)
+        && !record.synthetic
+        && !record.text.trim().is_empty()
 }
 
 fn user_query_body(content: &str) -> String {

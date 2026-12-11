@@ -27,13 +27,16 @@ pub(super) fn should_attempt(agent_type: &AgentType, display_mode: &str) -> bool
     *agent_type == AgentType::Antigravity && display_mode == "tui"
 }
 
+/// 从 user home 解析 Antigravity 本机 summary DB 路径：`<home>/.gemini/antigravity-cli/conversation_summaries.db`。
+pub(super) fn summaries_db_path_from_home(home: &Path) -> PathBuf {
+    home.join(".gemini")
+        .join("antigravity-cli")
+        .join("conversation_summaries.db")
+}
+
 /// 解析 Antigravity 本机 summary DB 路径：`<user home>/.gemini/antigravity-cli/conversation_summaries.db`。
 pub(super) fn resolve_summaries_db_path(data_dir: &Path) -> Option<PathBuf> {
-    user_home_from_data_dir(data_dir).map(|home| {
-        home.join(".gemini")
-            .join("antigravity-cli")
-            .join("conversation_summaries.db")
-    })
+    user_home_from_data_dir(data_dir).map(|home| summaries_db_path_from_home(&home))
 }
 
 /// 单次匹配本次会话的 Antigravity conversation_id。续接与展示形式切换在库内标识为空时用它补查。

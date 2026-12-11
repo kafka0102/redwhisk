@@ -16,8 +16,8 @@ use crate::db::issue_repository::IssueRepository;
 use crate::db::project_label_repository::ProjectLabelRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::features::agent_session::{
-    build_issue_session_archive, is_archived_issue_log_path, resolve_codex_home,
-    IssueSessionArchive, TuiArchiveSource,
+    build_issue_session_archive, is_archived_issue_log_path,
+    prepare_tui_archive_source_with_backfill, resolve_codex_home, IssueSessionArchive,
 };
 use crate::git::operation_state::{
     format_git_operation_state, git_operation_blocking_message, GitOperationBlockContext,
@@ -2031,9 +2031,10 @@ impl<'connection> IssueService<'connection> {
             .map(|profile| profile.agent_type);
 
         let user_home = production_grok_user_home(&self.data_dir);
-        let source = TuiArchiveSource::new(
-            agent_type,
+        let source = prepare_tui_archive_source_with_backfill(
+            &AgentSessionRepository::new(transaction),
             session,
+            agent_type,
             resolve_codex_home(),
             user_home.as_deref(),
             self.grok_sessions_root_override.clone(),
