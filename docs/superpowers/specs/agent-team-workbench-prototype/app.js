@@ -211,6 +211,30 @@ document.getElementById("app").addEventListener("click", function (e) {
     else if (ddId === "promote-team" && state.promoteModal) state.promoteModal.teamId = val;
     else if (ddId === "pub-tracker" && state.publishModal) state.publishModal.trackerKind = val;
     else if (ddId === "rerun-target" && state.rerunModal) state.rerunModal.targetNodeId = val;
+    else if (ddId.indexOf("composer-model-") === 0) {
+      var ck = ddId.slice(15), parts = val.split("::"), agNew = parts[0], mdNew = parts[1];
+      if (ck.indexOf("team-") === 0) {
+        var issC = getIssue(ck.slice(5)), runC = issC ? getActiveRun(issC) : null;
+        var stEvC = getStreamingRoomEvent(issC);
+        var ndC = runC ? runC.nodes.find(function (n) { return (stEvC && n.id === stEvC.nodeId) || n.status === "waiting_approval" || n.status === "running"; }) : null;
+        if (ndC) { ndC.agentId = agNew; ndC.model = mdNew; }
+        if (stEvC) stEvC.agentId = agNew;
+      } else if (ck.indexOf("sess-") === 0) {
+        var sObj = getSession(ck.slice(5));
+        if (sObj) { sObj.agentId = agNew; sObj.model = mdNew; }
+      }
+      toast("已切换至 " + getAgent(agNew).name + " · " + mdNew);
+    } else if (ddId.indexOf("composer-effort-") === 0) {
+      var ckE = ddId.slice(16);
+      if (ckE.indexOf("team-") === 0) {
+        var issE = getIssue(ckE.slice(5)), exE = issE && issE.linkedExecId ? getExecution(issE.linkedExecId) : null;
+        if (exE) exE.effort = val;
+      } else if (ckE.indexOf("sess-") === 0) {
+        var sObjE = getSession(ckE.slice(5));
+        if (sObjE) sObjE.effort = val;
+      }
+      toast("推理等级：" + getEffortMeta(val).label);
+    }
     render(); return;
   }
 
@@ -222,7 +246,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     else if (tg === "executions") { state.activeView = "executions"; }
     else if (tg === "st-agents") { state.activeView = "studio"; state.studioSection = "agents"; }
     else if (tg === "st-teams") { state.activeView = "studio"; state.studioSection = "teams"; state.teamViewMode = "list"; }
-    else if (tg === "st-workflows") { state.activeView = "studio"; state.studioSection = "workflows"; state.workflowViewMode = "detail"; }
+    else if (tg === "st-workflows") { state.activeView = "studio"; state.studioSection = "workflows"; state.workflowViewMode = "list"; }
     else if (tg === "settings") { state.activeView = "settings"; state.settingsSection = "board"; }
     render(); return;
   }
@@ -460,7 +484,11 @@ document.getElementById("app").addEventListener("click", function (e) {
   }
 
   // 工作室 & Markdown
-  if (act === "set-studio-sec") { state.studioSection = target.getAttribute("data-sec"); render(); return; }
+  if (act === "set-studio-sec") {
+    state.studioSection = target.getAttribute("data-sec");
+    if (state.studioSection === "workflows") state.workflowViewMode = "list";
+    render(); return;
+  }
   if (act === "set-settings-sec") { state.settingsSection = target.getAttribute("data-sec"); render(); return; }
   if (act === "set-md-mode") { state.mdModes[target.getAttribute("data-md-key")] = target.getAttribute("data-mode"); render(); return; }
   if (act === "md-insert") {
@@ -544,6 +572,7 @@ document.getElementById("app").addEventListener("click", function (e) {
   if (act === "open-label-modal") {
     var lidE = target.getAttribute("data-label-id");
     var exLbl = lidE ? state.data.labels.find(function (l) { return l.id === lidE; }) : null;
+    state.labelPickerSearch = { wf: "", skill: "" };
     state.labelModal = exLbl ? {
       id: exLbl.id,
       name: exLbl.name,
@@ -877,6 +906,20 @@ document.getElementById("app").addEventListener("click", function (e) {
     i3.comments.push({ id: "c-" + Date.now(), kind: "event", author: "RedWhisk", sourceLabel: "推送", time: "刚刚", body: "已推送关联 " + k3 + "。" });
     state.publishModal = null; toast("已推送 " + k3); render(); return;
   }
+  if (act === "composer-add-attachment") {
+    var cKey = target.getAttribute("data-composer-key");
+    state.composerAttachments[cKey] = state.composerAttachments[cKey] || [];
+    var samples = ["ui-contrast-audit.png", "outbox-trace.log", "migration-0065.sql"];
+    var nextName = samples[state.composerAttachments[cKey].length % samples.length];
+    state.composerAttachments[cKey].push({ name: nextName });
+    toast("已添加附件 " + nextName);
+    render(); return;
+  }
+  if (act === "composer-remove-attachment") {
+    var rKey = target.getAttribute("data-composer-key"), rIdx = Number(target.getAttribute("data-idx"));
+    if (state.composerAttachments[rKey]) state.composerAttachments[rKey].splice(rIdx, 1);
+    render(); return;
+  }
   if (act === "close-modals") { closeAllModals(); render(); return; }
 });
 
@@ -931,6 +974,31 @@ document.getElementById("app").addEventListener("input", function (e) {
       });
     }
   }
+  else if (act === "search-lbl-wf-picker" && state.labelModal) {
+    state.labelPickerSearch.wf = t.value;
+    var qWf = t.value.trim().toLowerCase(), menuWf = t.closest(".dd-menu");
+    if (menuWf) {
+      menuWf.querySelectorAll("[data-lbl-wf-opt]").forEach(function (btn) {
+        var lb = (btn.getAttribute("data-label") || "").toLowerCase();
+        btn.style.display = (!qWf || lb.indexOf(qWf) >= 0) ? "" : "none";
+      });
+    }
+  }
+  else if (act === "search-lbl-skill-picker" && state.labelModal) {
+    state.labelPickerSearch.skill = t.value;
+    var qSkP = t.value.trim().toLowerCase(), menuSkP = t.closest(".dd-menu");
+    if (menuSkP) {
+      menuSkP.querySelectorAll("[data-lbl-skill-opt]").forEach(function (btn) {
+        var lb = (btn.getAttribute("data-label") || "").toLowerCase();
+        btn.style.display = (!qSkP || lb.indexOf(qSkP) >= 0) ? "" : "none";
+      });
+    }
+  }
+  else if (act === "composer-input") {
+    var cMode = t.getAttribute("data-composer-mode"), ckIn = t.getAttribute("data-composer-key");
+    if (cMode === "team") state.directiveDraft = t.value;
+    else state.composerDrafts[ckIn] = t.value;
+  }
   else if (act === "edit-promote-title" && state.promoteModal) state.promoteModal.title = t.value;
   else if (act === "edit-profile-name") state.data.profile.name = t.value;
   else if (act === "edit-profile-handle") state.data.profile.remoteHandle = t.value;
@@ -941,7 +1009,31 @@ document.getElementById("app").addEventListener("submit", function (e) {
   var form = e.target, act = form.getAttribute("data-action");
   if (!act) return;
   e.preventDefault();
-  if (act === "send-session-msg") {
+  if (act === "submit-unified-composer") {
+    var cModeS = form.getAttribute("data-composer-mode"), cKeyS = form.getAttribute("data-composer-key");
+    var taEl = form.querySelector("textarea[name='composerText']");
+    var rawVal = ((taEl && taEl.value) || (cModeS === "team" ? state.directiveDraft : state.composerDrafts[cKeyS]) || "").trim();
+    var atts = (state.composerAttachments[cKeyS] || []).slice();
+    if (!rawVal && !atts.length) return;
+    var bodyWithAtt = rawVal + (atts.length ? (" [" + atts.map(function (a) { return a.name; }).join(", ") + "]") : "");
+    state.composerAttachments[cKeyS] = [];
+    if (cModeS === "team") {
+      var issIdS = form.getAttribute("data-issue-id");
+      state.directiveDraft = "";
+      submitTeamDirective(issIdS, bodyWithAtt);
+      render();
+    } else {
+      var sessS = getSession(form.getAttribute("data-session-id"));
+      var exIdS = form.getAttribute("data-exec-id");
+      if (!sessS) return;
+      if (exIdS) acknowledgeExecAttention(exIdS);
+      state.composerDrafts[cKeyS] = "";
+      sessS.messages = sessS.messages || [];
+      sessS.messages.push({ who: "user", text: bodyWithAtt });
+      sessS.messages.push({ who: "agent", text: "收到（" + getEffortMeta(sessS.effort || "high").label + "推理）：" + bodyWithAtt });
+      render();
+    }
+  } else if (act === "send-session-msg") {
     var sess = getSession(form.getAttribute("data-session-id")), inp = form.querySelector("input[name='msg']"), txt = (inp && inp.value.trim()) || "";
     var exIdMsg = form.getAttribute("data-exec-id");
     if (!txt || !sess) return;

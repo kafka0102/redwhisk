@@ -23,6 +23,7 @@ var ICONS = {
   chevronRight: '<polyline points="9 18 15 12 9 6"/>',
   chevronLeft: '<polyline points="15 18 9 12 15 6"/>',
   arrowUp: '<polyline points="18 15 12 9 6 15"/>',
+  sendUp: '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>',
   arrowDown: '<polyline points="6 9 12 15 18 9"/>',
   arrowRight: '<line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/>',
   check: '<polyline points="20 6 9 17 4 12"/>',
@@ -57,6 +58,33 @@ var ICONS = {
 
 function icon(name, cls) {
   return '<span class="ico ' + (cls || "") + '" aria-hidden="true"><svg viewBox="0 0 24 24">' + (ICONS[name] || ICONS.info) + "</svg></span>";
+}
+
+var AGENT_BRAND_SVGS = {
+  claude: '<svg viewBox="0 0 1024 1024"><path d="M240 659.52l176-98.56 3.2-8.64-3.2-4.8h-8.64l-29.44-1.92c-90.88-1.92-181.632-5.632-272.32-10.88l-21.44-4.48-19.84-26.24 1.92-13.12 17.92-12.16 25.6 2.24c98.56 6.4 196.8 12.8 294.72 23.04h14.72l1.92-6.08-5.12-3.2-3.84-3.84-87.68-59.52C259.2 389.76 210.88 353.6 152.32 313.6l-13.76-17.28-5.76-37.76 24.32-26.88 32.96 2.24 8.32 2.24c64.96 51.2 131.2 100.48 197.44 149.12l13.76 11.52 5.44-3.84 0.64-2.88-6.4-10.24c-45.76-83.2-81.6-147.84-128-222.72l-6.4-23.04a100.224 100.224 0 0 1-4.16-27.2l27.84-37.76L314.24 64l37.12 5.12 15.68 13.44c44.8 105.92 88.32 189.76 135.36 282.56l9.28 31.04 3.2 9.6h6.08v-5.44c20.8-109.44 0-210.24 39.04-304.96l27.84-18.24 21.76 10.56 17.92 25.6-2.56 16.32c-11.84 83.84-29.44 167.04-44.8 250.24h7.68l9.28-9.28a2207.808 2207.808 0 0 1 157.12-190.08l20.48-16h38.4l28.48 42.24-12.8 43.52a1711.552 1711.552 0 0 0-149.12 207.04l2.88 4.16 7.04-0.64c76.8-18.24 154.88-31.68 232.64-44.8l31.04 14.4 3.2 14.72-11.84 30.08c-96 23.04-192 42.88-288 65.6l-1.6 1.28 1.92 2.24c86.4 8.32 179.84 9.6 255.68 15.04l29.44 19.52 17.6 24-3.2 17.92-44.8 23.36c-93.76-22.4-166.08-39.04-253.12-60.8h-7.04v4.16c69.76 67.84 147.2 136.64 209.28 194.24l4.8 21.76-12.16 16.96-12.8-1.92c-65.28-45.76-124.8-98.88-185.6-150.4h-4.8v6.4l16.64 24.32c36.48 57.28 84.48 104 91.84 171.84l-6.4 13.12-22.4 8-24.96-4.48a2335.36 2335.36 0 0 1-146.56-225.28l-5.44 2.88-24.96 270.72-11.84 13.76L488.96 960l-22.72-17.28-12.16-27.84c19.328-84.416 35.648-169.472 48.96-255.04l6.4-23.36-0.32-1.6-5.12 0.64a2464 2464 0 0 1-199.36 252.16l-15.36 6.4-26.88-14.08 2.56-24.64 15.04-22.08c66.24-82.24 113.28-149.12 177.28-224v-6.08H455.04l-236.8 153.6-41.92 5.44-18.24-16.96 2.24-27.84 8.64-8.96 71.36-48.96H240z" fill="#D97757"/></svg>',
+  codex: '<svg viewBox="0 0 250 250"><defs><linearGradient id="cxG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b1a7ff"/><stop offset=".5" stop-color="#7a9dff"/><stop offset="1" stop-color="#3941ff"/></linearGradient></defs><path fill="url(#cxG)" d="m84.3 5.1q3.7-1.5 7.7-2.6 3.9-1 7.9-1.6 4-0.5 8.1-0.6 4 0 8 0.5 20.7 2.4 37.1 17.7 0.1 0.1 0.4 0.3 0.1 0 0.2 0 0 0 0.2 0 0 0 0.1 0 0 0 0.1 0 5.2-1.4 10.7-1.9 5.4-0.4 10.7 0.1 5.5 0.4 10.7 1.9 5.2 1.3 10.1 3.6l0.6 0.4 1.6 0.8q5.2 2.5 9.7 6.1 4.7 3.4 8.6 7.7 3.8 4.3 6.9 9.2 3 4.8 5.2 10.2 4.3 10.5 4.3 22.1 0.2 2.1 0 4.2-0.1 2.2-0.2 4.3-0.3 2.1-0.7 4.3-0.4 2.1-0.9 4.1 0 0.2 0 0.4 0 0.2 0 0.5 0 0.1 0.1 0.4 0.1 0.1 0.3 0.3 12.3 12.6 16.3 30 6 29.7-12.2 53.5l-1.9 2.2q-3 3.5-6.5 6.4-3.4 3.1-7.3 5.5-3.8 2.4-8.1 4.2-4.1 1.9-8.5 3.2-0.3 0-0.4 0.2-0.3 0-0.4 0.1-0.1 0.1-0.3 0.4 0 0.1-0.1 0.3c-2.7 7.7-5.3 14.2-10.2 20.7-12.5 16.5-30.8 25.5-51.5 25.5q-24.6-0.1-43.6-18.1-0.2-0.1-0.4-0.2-0.2-0.1-0.4-0.1-0.2 0-0.3 0-0.3 0-0.4 0c-5.4 1.7-10.9 1.9-16.7 1.9q-3.5 0-7-0.5-3.4-0.4-6.9-1.2-3.3-0.8-6.6-2-3.3-1.2-6.4-2.8-3.3-1.6-6.4-3.6-3-2-5.8-4.3-3-2.3-5.5-5-2.5-2.6-4.6-5.6c-2.2-2.7-4.3-5.4-5.8-8.5q-0.8-1.6-1.6-3.2-0.6-1.7-1.3-3.3-0.7-1.7-1.2-3.4-0.5-1.6-1-3.4-1.1-4-1.6-7.9-0.6-4-0.6-8 0-4 0.6-8 0.4-4 1.4-8 0 0 0-0.1 0-0.1 0-0.1 0.2-0.2 0.2-0.3 0-0.1-0.2-0.1 0-0.2 0-0.3 0-0.1-0.1-0.1 0-0.2 0-0.2-0.1-0.1-0.1-0.1-2.4-2.5-4.6-5.2-2.1-2.7-4-5.4-1.7-3-3.2-6-1.5-3.1-2.6-6.3-0.8-2-1.3-4.1-0.7-2-1.1-4-0.4-2.1-0.7-4.2-0.2-2.2-0.4-4.3-0.2-2.8-0.1-5.6 0-2.8 0.3-5.4 0.1-2.8 0.6-5.6 0.4-2.8 1.1-5.5 7-23.1 26.9-36.3 4.3-2.9 8.2-4.5 4.5-1.9 9-3.2 0.2 0 0.3-0.1 0.1-0.2 0.3-0.3 0.1 0 0.1-0.3 0.1-0.1 0.1-0.2 1-3.1 2.2-6 1-2.9 2.5-5.7 1.5-3 3.2-5.6 1.7-2.7 3.7-5.1 2.5-3.2 5.3-5.9 3-2.8 6.1-5.4 3.2-2.4 6.8-4.4 3.5-2 7.2-3.5zm48.3 146.4c-2.3 0.1-4.4 1-6 2.8-1.5 1.6-2.4 3.7-2.4 5.9 0 2.3 0.9 4.4 2.4 6.2 1.6 1.6 3.7 2.5 6 2.6h50.4c2.4 0.1 4.8-0.6 6.5-2.4 1.7-1.6 2.8-4 2.8-6.4 0-2.4-1.1-4.7-2.8-6.3-1.7-1.8-4.1-2.6-6.5-2.4zm-56.7-64.9c-1.2-1.9-3-3.4-5.3-3.9-2.2-0.5-4.5-0.3-6.5 0.9-2 1.1-3.5 3-4.1 5.2-0.7 2.2-0.4 4.6 0.6 6.5l17.7 30.9-17.5 29.5c-1.2 2-1.6 4.5-1.1 6.8 0.7 2.3 2.1 4.1 4.1 5.3 2 1.2 4.4 1.6 6.7 0.9 2.2-0.5 4.2-1.9 5.4-3.9l20.1-34.1q0.7-0.9 0.9-2.1 0.3-1.1 0.3-2.3 0-1.2-0.3-2.2-0.2-1.2-0.8-2.2z"/></svg>',
+  opencode: '<svg viewBox="0 0 1024 1024"><path d="M716.8 819.2H307.2V409.6h409.6v409.6z" fill="#CFCECD"/><path d="M716.8 204.8H307.2v614.4h409.6V204.8z m204.8 819.2H102.4V0h819.2v1024z" fill="currentColor"/></svg>',
+  grok: '<svg viewBox="0 0 256 256"><rect width="256" height="256" rx="48" ry="48" fill="#1f2937"/><circle cx="128" cy="128" r="84" fill="none" stroke="#9ca3af" stroke-width="14"/><text x="128" y="132" text-anchor="middle" dominant-baseline="central" font-size="118" font-weight="700" fill="#e5e7eb">G</text></svg>'
+};
+
+var EFFORT_LEVELS = [
+  { value: "low", label: "低", desc: "快速响应", bars: 1, tone: "low" },
+  { value: "medium", label: "中", desc: "均衡推理", bars: 2, tone: "medium" },
+  { value: "high", label: "高", desc: "深度分析", bars: 3, tone: "high" },
+  { value: "xhigh", label: "极高", desc: "最大推理", bars: 4, tone: "xhigh" }
+];
+
+function getEffortMeta(val) {
+  return EFFORT_LEVELS.find(function (e) { return e.value === val; }) || EFFORT_LEVELS[2];
+}
+
+function renderEffortIcon(val) {
+  var meta = getEffortMeta(val);
+  var h = '<span class="effort-ico effort-ico--' + meta.tone + '" aria-hidden="true">';
+  for (var i = 1; i <= 4; i++) {
+    h += '<span class="effort-ico__bar effort-ico__bar--' + i + (i <= meta.bars ? " is-on" : "") + '"></span>';
+  }
+  return h + "</span>";
 }
 
 function esc(val) {
@@ -526,7 +554,7 @@ function createInitialData() {
     executions: [
       {
         id: "ex-128", kind: "team", execStatus: "waiting_confirm", needsAttention: true,
-        projectId: "p-redwhisk", issueId: "iss-128", teamId: "team-fullstack",
+        projectId: "p-redwhisk", issueId: "iss-128", teamId: "team-fullstack", effort: "high", contextUsagePct: 42,
         title: "统一 IssueLink 与 Outbox 进展回写管道",
         updated: "6 分钟前", startedAt: "14:40", duration: "44m", worktree: "wt/issue-128",
         confirmReason: "Code Review 等待确认",
@@ -545,7 +573,7 @@ function createInitialData() {
       {
         id: "ex-204", kind: "agent", execStatus: "waiting_confirm", needsAttention: true,
         projectId: "p-redwhisk", issueId: "iss-204",
-        agentId: "ag-codex", model: "gpt-5.3-codex", skillId: "sk-tdd",
+        agentId: "ag-codex", model: "gpt-5.3-codex", skillId: "sk-tdd", effort: "high", contextUsagePct: 31,
         title: "外部贡献者 Fork 仓库只读权限兼容",
         updated: "32 分钟前", startedAt: "14:12", duration: "18m", worktree: "wt/issue-204",
         confirmReason: "已完成改动，待确认收尾",
@@ -579,7 +607,7 @@ function createInitialData() {
       },
       {
         id: "ex-131", kind: "team", execStatus: "running", needsAttention: false,
-        projectId: "p-redwhisk", issueId: "iss-131", teamId: "team-fullstack",
+        projectId: "p-redwhisk", issueId: "iss-131", teamId: "team-fullstack", effort: "medium", contextUsagePct: 24,
         title: "暗色主题下看板标签对比度优化",
         updated: "刚刚", startedAt: "15:10", duration: "21m", worktree: "wt/issue-131",
         confirmReason: "",
@@ -594,7 +622,7 @@ function createInitialData() {
       {
         id: "ex-chat-1", kind: "chat", execStatus: "running", needsAttention: false,
         projectId: "p-redwhisk", issueId: null,
-        agentId: "ag-claude", model: "claude-opus-4-6",
+        agentId: "ag-claude", model: "claude-opus-4-6", effort: "xhigh", contextUsagePct: 58,
         title: "重构日志脱敏管线与正则规则",
         updated: "2 分钟前", startedAt: "15:22", duration: "9m", worktree: "wt/log-redact",
         confirmReason: "",
@@ -697,7 +725,7 @@ var state = {
   teamDetailTab: "overview",  // overview | members
   selectedTeamId: "team-fullstack",
   selectedTeamMemberId: "m-dev",
-  workflowViewMode: "detail", // list | detail
+  workflowViewMode: "list",   // list | detail
   selectedWorkflowId: "wf-fullstack",
   selectedWorkflowStepId: "nd-cr",
   dragWfStepIdx: null,
@@ -705,6 +733,9 @@ var state = {
   expandedTraces: {},
   liveDemoTimers: [],
   liveDemoActive: false,
+  composerDrafts: {},
+  composerAttachments: {},
+  labelPickerSearch: { wf: "", skill: "" },
 
   openDropdownId: null,
   agentModal: null,

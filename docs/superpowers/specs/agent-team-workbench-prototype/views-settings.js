@@ -182,6 +182,11 @@ function renderModalsAndDrawers() {
     var lmLbl = state.labelModal;
     var wSelIds = lmLbl.workflowIds || [];
     var sSelIds = lmLbl.skillIds || [];
+    var wfPickerOpen = state.openDropdownId === "nlm-wf-picker";
+    var skPickerOpen = state.openDropdownId === "nlm-skill-picker";
+    var wfQ = ((state.labelPickerSearch && state.labelPickerSearch.wf) || "").trim().toLowerCase();
+    var skQ = ((state.labelPickerSearch && state.labelPickerSearch.skill) || "").trim().toLowerCase();
+
     h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>' + (lmLbl.id ? "编辑标签" : "新建标签") + '</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body">';
     h += '<div><div class="subtle" style="margin-bottom:3px">标签名称</div><input class="input" data-action="edit-lbl-name" value="' + esc(lmLbl.name) + '" placeholder="例如：feature / bug / refactor" /></div>';
     h += '<div><div class="subtle" style="margin-bottom:4px">标识颜色</div><div class="row-gap">';
@@ -189,18 +194,51 @@ function renderModalsAndDrawers() {
       h += '<button type="button" class="color-swatch" style="background:' + clr + '" data-action="pick-lbl-color" data-color="' + clr + '" aria-pressed="' + (lmLbl.color === clr ? "true" : "false") + '" aria-label="选择颜色"></button>';
     });
     h += '</div></div>';
-    h += '<div><div class="row-between" style="margin-bottom:4px"><span class="subtle">关联工作流（可多选，小队执行优先排序并默认选中第 1 项）</span><span class="subtle">已选 ' + wSelIds.length + ' 项</span></div><div class="row-gap">';
-    state.data.workflows.forEach(function (w) {
-      var ord = wSelIds.indexOf(w.id);
-      h += '<button type="button" class="chip" data-action="toggle-lbl-wf" data-wf-id="' + esc(w.id) + '" aria-pressed="' + (ord >= 0 ? "true" : "false") + '">' + (ord >= 0 ? ((ord + 1) + ". ") : "+ ") + esc(w.name) + "</button>";
+
+    // 关联工作流：左侧已选有序标签 + 末尾 + 号多选搜索下拉
+    h += '<div><div class="row-between" style="margin-bottom:4px"><span class="subtle">关联工作流（按添加顺序排前并默认选中首项）</span><span class="subtle">已选 ' + wSelIds.length + ' 项</span></div>';
+    h += '<div class="tag-picker-box">';
+    wSelIds.forEach(function (wid, idx) {
+      var wObj = state.data.workflows.find(function (w) { return w.id === wid; });
+      if (!wObj) return;
+      h += '<span class="tag-pill"><span>' + (idx + 1) + ". " + esc(wObj.name) + '</span><button type="button" class="tag-pill__x" data-action="toggle-lbl-wf" data-wf-id="' + esc(wid) + '" title="移除">' + icon("x", "ico-xs") + "</button></span>";
     });
-    h += '</div></div>';
-    h += '<div><div class="row-between" style="margin-bottom:4px"><span class="subtle">关联技能（可多选，单 Agent 执行优先排序并默认选中第 1 项）</span><span class="subtle">已选 ' + sSelIds.length + ' 项</span></div><div class="row-gap">';
-    state.data.skills.forEach(function (sk) {
-      var ordS = sSelIds.indexOf(sk.id);
-      h += '<button type="button" class="chip" data-action="toggle-lbl-skill" data-skill-id="' + esc(sk.id) + '" aria-pressed="' + (ordS >= 0 ? "true" : "false") + '">' + (ordS >= 0 ? ((ordS + 1) + ". ") : "+ ") + esc(sk.name) + "</button>";
+    h += '<div class="dd-wrap" data-dd-root="nlm-wf-picker"><button type="button" class="tag-picker-add dd-trigger" data-action="toggle-dd" data-dd-id="nlm-wf-picker" aria-expanded="' + (wfPickerOpen ? "true" : "false") + '">' + icon("plus", "ico-xs") + " 添加工作流</button>";
+    if (wfPickerOpen) {
+      h += '<div class="dd-menu" data-stop-backdrop="1" style="min-width:250px">';
+      h += '<div class="dd-search-box"><input class="input dd-search-input" data-action="search-lbl-wf-picker" value="' + esc((state.labelPickerSearch && state.labelPickerSearch.wf) || "") + '" placeholder="搜索工作流名称…" /></div>';
+      state.data.workflows.forEach(function (w) {
+        var picked = wSelIds.indexOf(w.id) >= 0;
+        var vis = !wfQ || w.name.toLowerCase().indexOf(wfQ) >= 0;
+        h += '<button type="button" class="dd-item" data-lbl-wf-opt="1" data-label="' + esc(w.name) + '" style="' + (vis ? "" : "display:none") + '" data-action="toggle-lbl-wf" data-wf-id="' + esc(w.id) + '" aria-selected="' + (picked ? "true" : "false") + '">';
+        h += '<span class="truncate">' + esc(w.name) + '</span>' + (picked ? icon("check", "ico-xs") : "") + "</button>";
+      });
+      h += "</div>";
+    }
+    h += "</div></div></div>";
+
+    // 关联技能：左侧已选有序标签 + 末尾 + 号多选搜索下拉
+    h += '<div><div class="row-between" style="margin-bottom:4px"><span class="subtle">关联技能（按添加顺序排前并默认选中首项）</span><span class="subtle">已选 ' + sSelIds.length + ' 项</span></div>';
+    h += '<div class="tag-picker-box">';
+    sSelIds.forEach(function (sid, idx) {
+      var skObj = getSkill(sid);
+      if (!skObj) return;
+      h += '<span class="tag-pill"><span>' + (idx + 1) + ". " + esc(skObj.name) + '</span><button type="button" class="tag-pill__x" data-action="toggle-lbl-skill" data-skill-id="' + esc(sid) + '" title="移除">' + icon("x", "ico-xs") + "</button></span>";
     });
-    h += '</div></div>';
+    h += '<div class="dd-wrap" data-dd-root="nlm-skill-picker"><button type="button" class="tag-picker-add dd-trigger" data-action="toggle-dd" data-dd-id="nlm-skill-picker" aria-expanded="' + (skPickerOpen ? "true" : "false") + '">' + icon("plus", "ico-xs") + " 添加技能</button>";
+    if (skPickerOpen) {
+      h += '<div class="dd-menu" data-stop-backdrop="1" style="min-width:260px">';
+      h += '<div class="dd-search-box"><input class="input dd-search-input" data-action="search-lbl-skill-picker" value="' + esc((state.labelPickerSearch && state.labelPickerSearch.skill) || "") + '" placeholder="搜索技能名称或说明…" /></div>';
+      state.data.skills.forEach(function (sk) {
+        var pickedS = sSelIds.indexOf(sk.id) >= 0;
+        var visS = !skQ || sk.name.toLowerCase().indexOf(skQ) >= 0 || (sk.summary || "").toLowerCase().indexOf(skQ) >= 0;
+        h += '<button type="button" class="dd-item" data-lbl-skill-opt="1" data-label="' + esc(sk.name + " " + (sk.summary || "")) + '" style="' + (visS ? "" : "display:none") + '" data-action="toggle-lbl-skill" data-skill-id="' + esc(sk.id) + '" aria-selected="' + (pickedS ? "true" : "false") + '">';
+        h += '<span class="truncate">' + esc(sk.name) + '</span>' + (pickedS ? icon("check", "ico-xs") : "") + "</button>";
+      });
+      h += "</div>";
+    }
+    h += "</div></div></div>";
+
     h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-label-modal">' + (lmLbl.id ? "保存" : "创建") + '</button></div></div></div>';
   }
 

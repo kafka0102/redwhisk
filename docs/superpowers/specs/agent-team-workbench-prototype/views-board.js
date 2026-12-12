@@ -50,9 +50,98 @@ function renderSourceIcon(iss) {
   return '<span class="' + cls + '" title="' + esc(kind) + '">' + txt + "</span>";
 }
 
-function renderAgentMiniLogo(agentId) {
+function renderAgentLogo(agentId, sizeCls) {
   var ag = getAgent(agentId);
+  var svg = AGENT_BRAND_SVGS[ag && ag.type] || "";
+  if (svg) {
+    return '<span class="agent-brand-ico ' + (sizeCls || "") + '" title="' + esc(ag.name) + '">' + svg + "</span>";
+  }
   return '<span class="agent-mini-ico" title="' + esc(ag.name) + '">' + esc(ag.abbr || "AG") + "</span>";
+}
+
+function renderAgentMiniLogo(agentId) {
+  return renderAgentLogo(agentId, "");
+}
+
+function renderUnifiedComposer(opts) {
+  var key = opts.composerKey;
+  var draft = (opts.mode === "team" ? state.directiveDraft : (state.composerDrafts[key] || ""));
+  var attachments = state.composerAttachments[key] || [];
+  var ag = getAgent(opts.agentId || "ag-claude");
+  var model = opts.model || (ag.models && ag.models[0]) || "";
+  var effort = opts.effort || "high";
+  var effortMeta = getEffortMeta(effort);
+  var streamingEv = opts.streamingEv || null;
+  var isSending = !!opts.isSending || !!streamingEv;
+  var usagePct = opts.usagePct != null ? opts.usagePct : 32;
+
+  var modelDdId = "composer-model-" + key;
+  var modelDdOpen = state.openDropdownId === modelDdId;
+  var effortDdId = "composer-effort-" + key;
+  var effortDdOpen = state.openDropdownId === effortDdId;
+
+  var h = '<form class="rw-composer" data-action="submit-unified-composer" data-composer-key="' + esc(key) + '" data-composer-mode="' + esc(opts.mode) + '" data-issue-id="' + esc(opts.issueId || "") + '" data-session-id="' + esc(opts.sessionId || "") + '" data-exec-id="' + esc(opts.execId || "") + '">';
+  if (streamingEv) {
+    h += '<div class="composer-steer-bar"><span class="tf-steer-tag">' + icon("cornerDownRight", "ico-xs") + " 插话给 " + esc(streamingEv.author) + '</span><span class="subtle">发送后将在当前成员下一步思考/工具返回后自动读取</span></div>';
+  }
+  if (attachments.length) {
+    h += '<div class="rw-composer__chips">';
+    attachments.forEach(function (att, idx) {
+      h += '<span class="rw-composer__chip">' + icon("fileText", "ico-xs") + '<span class="truncate">' + esc(att.name) + '</span><button type="button" class="rw-composer__chip-x" data-action="composer-remove-attachment" data-composer-key="' + esc(key) + '" data-idx="' + idx + '" title="移除附件">' + icon("x", "ico-xs") + "</button></span>";
+    });
+    h += "</div>";
+  }
+  h += '<textarea class="rw-composer__textarea" rows="2" name="composerText" data-action="composer-input" data-composer-key="' + esc(key) + '" data-composer-mode="' + esc(opts.mode) + '" placeholder="' + esc(opts.placeholder || "输入消息，或使用 @ 引用上下文…") + '">' + esc(draft) + "</textarea>";
+
+  h += '<div class="rw-composer__controls"><div class="rw-composer__tools">';
+  // + 号附件按钮（替代原回形针图标）
+  h += '<button type="button" class="rw-composer__plus" data-action="composer-add-attachment" data-composer-key="' + esc(key) + '" title="添加附件（图片或文件）">' + icon("plus", "ico-sm") + "</button>";
+
+  // Agent + 模型切换选择器（附真实 Agent 品牌 SVG 图标）
+  h += '<div class="dd-wrap" data-dd-root="' + esc(modelDdId) + '">';
+  h += '<button type="button" class="rw-composer__pill" data-action="toggle-dd" data-dd-id="' + esc(modelDdId) + '" aria-expanded="' + (modelDdOpen ? "true" : "false") + '" title="切换智能体与模型">';
+  h += renderAgentLogo(ag.id, "agent-brand-ico--sm") + '<span class="truncate">' + esc(model || ag.name) + "</span>" + icon("chevronDown", "ico-xs");
+  h += "</button>";
+  if (modelDdOpen) {
+    h += '<div class="dd-menu" style="min-width:250px">';
+    state.data.agents.filter(function (a) { return a.enabled; }).forEach(function (aOpt) {
+      h += '<div class="dd-group-title">' + renderAgentLogo(aOpt.id, "agent-brand-ico--sm") + "<span>" + esc(aOpt.name) + "</span></div>";
+      (aOpt.models || []).forEach(function (mOpt) {
+        var sel = (aOpt.id === ag.id && mOpt === model);
+        h += '<button type="button" class="dd-item" data-action="pick-dd" data-dd-id="' + esc(modelDdId) + '" data-value="' + esc(aOpt.id + "::" + mOpt) + '" aria-selected="' + (sel ? "true" : "false") + '"><span class="mono truncate">' + esc(mOpt) + '</span>' + (sel ? icon("check", "ico-xs") : "") + "</button>";
+      });
+    });
+    h += "</div>";
+  }
+  h += "</div>";
+
+  // 推理等级（Effort）带阶梯图标选择器
+  h += '<div class="dd-wrap" data-dd-root="' + esc(effortDdId) + '">';
+  h += '<button type="button" class="rw-composer__pill" data-action="toggle-dd" data-dd-id="' + esc(effortDdId) + '" aria-expanded="' + (effortDdOpen ? "true" : "false") + '" title="切换推理等级">';
+  h += renderEffortIcon(effort) + "<span>" + esc(effortMeta.label) + "</span>" + icon("chevronDown", "ico-xs");
+  h += "</button>";
+  if (effortDdOpen) {
+    h += '<div class="dd-menu" style="min-width:190px">';
+    EFFORT_LEVELS.forEach(function (ef) {
+      var selE = ef.value === effort;
+      h += '<button type="button" class="dd-item" data-action="pick-dd" data-dd-id="' + esc(effortDdId) + '" data-value="' + esc(ef.value) + '" aria-selected="' + (selE ? "true" : "false") + '">';
+      h += '<span class="row-gap">' + renderEffortIcon(ef.value) + '<span>' + esc(ef.label) + '</span></span><span class="dd-item__sub">' + esc(ef.desc) + "</span></button>";
+    });
+    h += "</div>";
+  }
+  h += "</div>";
+  h += "</div>";
+
+  // 右侧：上下文用量指示 + 停止/发送按钮
+  h += '<div class="rw-composer__actions">';
+  h += '<span class="rw-composer__meter" title="当前上下文窗口用量"><span class="rw-composer__meter-ring" style="--meter-pct:' + usagePct + '%"></span><span>' + usagePct + "%</span></span>";
+  if (isSending) {
+    var stopAct = streamingEv ? ('data-action="stop-streaming-event" data-issue-id="' + esc(opts.issueId || "") + '" data-event-id="' + esc(streamingEv.id) + '"') : 'data-action="noop-stop"';
+    h += '<button type="button" class="rw-composer__stop" ' + stopAct + ' title="停止当前输出">' + icon("square", "ico-xs") + "</button>";
+  }
+  h += '<button type="submit" class="rw-composer__send" title="' + esc(streamingEv ? "发送插话" : "发送消息") + '">' + icon("sendUp", "ico-sm") + "</button>";
+  h += "</div></div></form>";
+  return h;
 }
 
 function stripMdPreview(md) {
@@ -333,28 +422,45 @@ function renderIssueDetailView() {
 function renderExecCard(ex, isSelected) {
   var proj = getProject(ex.projectId);
   var iss = ex.issueId ? getIssue(ex.issueId) : null;
+  var run = iss ? getActiveRun(iss) : null;
   var typeIco = ex.kind === "team" ? "users" : (ex.kind === "agent" ? "bot" : "message");
   var typeLabel = ex.kind === "team" ? "小队执行" : (ex.kind === "agent" ? "单 Agent" : "自由对话");
+  var typeCls = ex.kind === "team" ? "exec-kind-ico--team" : (ex.kind === "agent" ? "exec-kind-ico--agent" : "exec-kind-ico--chat");
   var dotCls = ex.execStatus === "waiting_confirm" ? "exec-dot--confirm" : (ex.execStatus === "running" ? "exec-dot--running" : "exec-dot--done");
   var cardCls = "exec-item" + (ex.needsAttention ? " exec-item--attention" : "");
 
+  var curAgentId = ex.agentId || "ag-claude";
+  if (ex.kind === "team" && run && run.nodes && run.nodes.length) {
+    var activeNd = run.nodes.find(function (n) { return n.status === "waiting_approval" || n.status === "running"; });
+    if (!activeNd) {
+      for (var ni = run.nodes.length - 1; ni >= 0; ni--) {
+        if (run.nodes[ni].agentId) { activeNd = run.nodes[ni]; break; }
+      }
+    }
+    if (activeNd && activeNd.agentId) curAgentId = activeNd.agentId;
+  }
+  var hasWorktree = ex.worktree && ex.worktree !== "main";
+
   var h = '<button type="button" class="' + cardCls + '" aria-current="' + (isSelected ? "true" : "false") + '" data-action="select-exec" data-exec-id="' + esc(ex.id) + '">';
-  // 第 1 行：点 + 项目名 | 右侧：时间 + 小尺寸无框任务类型图标
+  // 第 1 行：去点，最左展示任务类型彩色图标 + 项目名 | 右侧仅时间
   h += '<div class="exec-item__row1">';
-  h += '<span class="proj-dot" style="background:' + esc(proj.color) + '"></span>';
+  h += '<span class="exec-kind-ico ' + typeCls + '" title="' + typeLabel + '">' + icon(typeIco, "ico-xs") + "</span>";
   h += '<span class="exec-item__proj truncate">' + esc(proj.name) + "</span>";
-  h += '<span class="exec-item__time-group"><span class="exec-item__time">' + esc(ex.updated) + "</span>";
-  h += '<span class="exec-kind-ico" title="' + typeLabel + '">' + icon(typeIco, "ico-xs") + "</span></span>";
+  h += '<span class="exec-item__time">' + esc(ex.updated) + "</span>";
   h += "</div>";
-  // 第 2 行：状态点 + 纯实际标题（不带 ID 前缀）
+  // 第 2 行：状态点 + 纯实际标题
   h += '<div class="exec-item__row2"><span class="exec-dot-slot"><span class="exec-dot ' + dotCls + '"></span></span>';
   h += '<span class="exec-item__title truncate">' + esc(ex.title) + "</span></div>";
-  // 第 3 行：小队展示阶段 / Agent 仅展示小图标 | 右侧只展示 Issue ID（不展示 worktree）
+  // 第 3 行：当前 Agent 真实图标 + (小队: 阶段 · 短 worktree | 单Agent/对话: worktree) | 右侧只展示 #ID
   h += '<div class="exec-item__row3"><span class="exec-item__left-meta">';
+  h += renderAgentLogo(curAgentId);
   if (ex.kind === "team") {
     h += '<span class="exec-item__stage truncate">' + esc(getExecStageLabel(ex)) + "</span>";
-  } else {
-    h += renderAgentMiniLogo(ex.agentId);
+    if (hasWorktree) {
+      h += '<span class="exec-item__sep">·</span><span class="exec-item__wt truncate" title="' + esc(ex.worktree) + '">' + icon("git", "ico-xs") + "<span>" + esc(ex.worktree) + "</span></span>";
+    }
+  } else if (hasWorktree) {
+    h += '<span class="exec-item__wt truncate" title="' + esc(ex.worktree) + '">' + icon("git", "ico-xs") + "<span>" + esc(ex.worktree) + "</span></span>";
   }
   h += "</span>";
   if (iss) h += '<span class="exec-item__issue-id">#' + esc(iss.localNumber) + "</span>";
@@ -527,13 +633,21 @@ function renderTeamRoomStream(iss) {
 
   h += "</div>";
   if (iss.status !== "completed" && iss.status !== "cancelled") {
-    h += '<div class="room-composer">';
-    if (streamingEv) {
-      h += '<div class="composer-steer-bar"><span class="tf-steer-tag">' + icon("cornerDownRight", "ico-xs") + " 插话给 " + esc(streamingEv.author) + '</span><span class="subtle">发送后将在当前成员下一步思考/工具返回后自动读取</span></div>';
-    }
-    h += '<form class="room-composer__row" data-action="submit-directive" data-issue-id="' + esc(iss.id) + '">';
-    h += '<input class="input" name="directive" value="' + esc(state.directiveDraft) + '" placeholder="' + esc(streamingEv ? ("向 " + streamingEv.author + " 插话纠偏（下一轮立即读取）…") : "回复当前结论，或 @小队成员 发送协作指令…") + '" />';
-    h += '<button type="submit" class="btn btn-primary">' + icon("send", "ico-sm") + (streamingEv ? " 插话" : " 发送") + "</button></form></div>";
+    var teamEx = iss.linkedExecId ? getExecution(iss.linkedExecId) : null;
+    var activeNodeAgId = (streamingEv && streamingEv.agentId) || (run && run.nodes[0] && run.nodes[0].agentId) || "ag-claude";
+    var activeNodeObj = (streamingEv && run) ? run.nodes.find(function (n) { return n.id === streamingEv.nodeId; }) : null;
+    h += renderUnifiedComposer({
+      composerKey: "team-" + iss.id,
+      mode: "team",
+      issueId: iss.id,
+      execId: (teamEx && teamEx.id) || state.selectedExecId,
+      agentId: activeNodeAgId,
+      model: (activeNodeObj && activeNodeObj.model) || (getAgent(activeNodeAgId).models && getAgent(activeNodeAgId).models[0]) || "",
+      effort: (teamEx && teamEx.effort) || "high",
+      usagePct: (teamEx && teamEx.contextUsagePct) || 42,
+      streamingEv: streamingEv,
+      placeholder: streamingEv ? ("向 " + streamingEv.author + " 插话纠偏（下一轮立即读取）…") : "回复当前结论，或 @小队成员 发送协作指令…"
+    });
   }
   return h + "</div>";
 }
@@ -626,7 +740,19 @@ function renderSessionStreamBody(sessObj, iss, activeNode) {
     });
     h += "</div>";
   }
-  h += '<form class="session-input-bar" data-action="send-session-msg" data-session-id="' + esc(sessObj.id) + '" data-exec-id="' + esc(state.selectedExecId) + '"><input class="input" name="msg" placeholder="发送消息或补充上下文…" /><button type="submit" class="btn btn-primary">' + icon("send", "ico-sm") + " 发送</button></form></div>";
+  h += renderUnifiedComposer({
+    composerKey: "sess-" + sessObj.id,
+    mode: "session",
+    issueId: iss ? iss.id : "",
+    sessionId: sessObj.id,
+    execId: state.selectedExecId,
+    agentId: sessObj.agentId,
+    model: sessObj.model || (ag.models && ag.models[0]) || "",
+    effort: sessObj.effort || "high",
+    usagePct: sessObj.contextUsagePct != null ? sessObj.contextUsagePct : 30,
+    isSending: sessObj.execStatus === "running" || sessObj.status === "running",
+    placeholder: "发送消息或补充上下文（支持 + 上传附件，@ 引用文件/技能）…"
+  }) + "</div>";
   return h;
 }
 

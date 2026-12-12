@@ -84,10 +84,9 @@ function renderStudioView() {
       return true;
     });
     var curSk = state.data.skills.find(function (s) { return s.id === state.selectedSkillId; }) || visSkills[0] || state.data.skills[0] || null;
-    h += '<div class="section-header"><h3>技能</h3><button type="button" class="btn btn-primary" data-action="open-skill-modal">' + icon("plus", "ico-sm") + " 添加技能</button></div>";
+    h += '<div class="section-header"><h3>技能</h3><div class="row-gap"><div class="search-mini">' + icon("search", "ico-sm") + '<input class="search-mini__input" data-action="search-skills" value="' + esc(state.skillSearch) + '" placeholder="筛选技能名称或说明…" /></div><button type="button" class="btn btn-primary" data-action="open-skill-modal">' + icon("plus", "ico-sm") + " 添加技能</button></div></div>";
     h += '<div class="master-detail">';
     h += '<div class="master-col">';
-    h += '<input class="input" data-action="search-skills" value="' + esc(state.skillSearch) + '" placeholder="筛选技能名称或说明…" />';
     h += '<div class="seg-ctrl" style="align-self:flex-start">';
     [["all", "全部"], ["managed", "托管"], ["local", "本机"]].forEach(function (p) {
       h += '<button type="button" class="seg-ctrl__btn" data-action="set-skill-origin" data-val="' + p[0] + '" aria-pressed="' + (state.skillOriginFilter === p[0] ? "true" : "false") + '">' + p[1] + "</button>";
