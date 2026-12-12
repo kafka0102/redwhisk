@@ -480,7 +480,7 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
 
   const settingsAgentsMarkup = renderMarkup(
     <UnifiedSettingsActivity
-      activeSection="agents"
+      activeSection="general"
       activeProject={PROJECTS[0]}
       projects={PROJECTS}
     />,
@@ -729,7 +729,7 @@ const settingsMenuFirstItemTargetIsBtn = !!(firstBtnTarget && firstSettingsMenuB
 const settingsSplitterTop = probeRect(document.querySelector(".settings-splitter"), undefined, 16);
 const settingsContent = document.querySelector(".settings-content");
 const settingsContentTopArea = probeRect(settingsContent, 120, 18);
-const settingsSectionHeaderActionBtn = probeRect(document.querySelector(".settings-section__header button"));
+const settingsSectionHeaderActionBtn = probeRect(document.querySelector(".settings-section__body button"));
 
 slot.innerHTML = views.settingsAbout;
 const aboutPane = document.querySelector(".settings-content--global-about");

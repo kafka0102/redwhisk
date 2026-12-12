@@ -12,11 +12,6 @@ import type { ProjectSummary } from "../../app/app";
 import { invokeCommand } from "../../shared/commands/command-client";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { selectShadcnOption } from "../../test/select-helpers";
-import type {
-  AgentProfileRecord,
-  ProjectLabelRecord,
-  SavedAgentSkillRecord,
-} from "./settings-commands";
 import { UnifiedSettingsActivity } from "./unified-settings-activity";
 import type { UnifiedSettingsSection } from "./unified-settings-types";
 
@@ -69,153 +64,12 @@ const GAMMA_PROJECT: ProjectSummary = {
   status: "available",
 };
 
-function makeProfile(
-  overrides: Partial<AgentProfileRecord>,
-): AgentProfileRecord {
-  return {
-    id: 1,
-    name: "Codex",
-    agentType: "codex",
-    command: "codex",
-    scope: "global",
-    projectId: null,
-    mode: "full-access",
-    dangerous: true,
-    defaultSkill: "",
-    promptTemplate: "",
-    del: 0,
-    displayMode: "json",
-    enabled: true,
-    displayOrder: 0,
-    ...overrides,
-  };
-}
-
-function makeLabel(overrides: Partial<ProjectLabelRecord>): ProjectLabelRecord {
-  return {
-    id: 1,
-    name: "bug",
-    scope: "global",
-    projectId: null,
-    color: "#E11D48",
-    workflowSkill: null,
-    del: 0,
-    ...overrides,
-  };
-}
-
-function makeSkill(
-  overrides: Partial<SavedAgentSkillRecord>,
-): SavedAgentSkillRecord {
-  return {
-    id: 1,
-    name: "research",
-    scope: "global",
-    projectId: null,
-    skillPaths: [],
-    sourceKind: "local",
-    sourceOrigin: "local_scan",
-    sourceUrl: null,
-    managedPath: null,
-    contentSha256: null,
-    summary: "",
-    ...overrides,
-  };
-}
-
 interface MockBackendState {
-  globalProfiles: AgentProfileRecord[];
-  projectProfilesByProjectId: Record<number, AgentProfileRecord[]>;
-  globalLabels: ProjectLabelRecord[];
-  projectLabelsByProjectId: Record<number, ProjectLabelRecord[]>;
-  globalSkills: SavedAgentSkillRecord[];
-  projectSkillsByProjectId: Record<number, SavedAgentSkillRecord[]>;
   issueModeByProjectId: Record<number, "local" | "remote" | "mixed">;
 }
 
 function createDefaultBackendState(): MockBackendState {
   return {
-    globalProfiles: [
-      makeProfile({
-        id: 101,
-        name: "Global Codex",
-        scope: "global",
-        displayOrder: 0,
-      }),
-      makeProfile({
-        id: 102,
-        name: "Hidden DeepSeek",
-        agentType: "deepseek",
-        scope: "global",
-        displayOrder: 1,
-      }),
-    ],
-    projectProfilesByProjectId: {
-      1: [
-        makeProfile({
-          id: 201,
-          name: "Alpha Claude",
-          agentType: "claude",
-          command: "claude",
-          scope: "project",
-          projectId: 1,
-          displayOrder: 2,
-        }),
-      ],
-      2: [
-        makeProfile({
-          id: 202,
-          name: "Beta OpenCode",
-          agentType: "opencode",
-          command: "opencode",
-          scope: "project",
-          projectId: 2,
-          displayOrder: 2,
-        }),
-      ],
-    },
-    globalLabels: [makeLabel({ id: 301, name: "global-bug", scope: "global" })],
-    projectLabelsByProjectId: {
-      1: [
-        makeLabel({
-          id: 401,
-          name: "alpha-feat",
-          scope: "project",
-          projectId: 1,
-          color: "#3B82F6",
-        }),
-      ],
-      2: [
-        makeLabel({
-          id: 402,
-          name: "beta-ops",
-          scope: "project",
-          projectId: 2,
-          color: "#10B981",
-        }),
-      ],
-    },
-    globalSkills: [
-      makeSkill({ id: 501, name: "global-research", scope: "global" }),
-    ],
-    projectSkillsByProjectId: {
-      1: [
-        makeSkill({
-          id: 601,
-          name: "alpha-deploy",
-          scope: "project",
-          projectId: 1,
-        }),
-      ],
-      2: [
-        makeSkill({
-          id: 602,
-          name: "beta-release",
-          scope: "project",
-          projectId: 2,
-        }),
-      ],
-    },
     issueModeByProjectId: {
       1: "local",
       2: "mixed",
@@ -250,79 +104,6 @@ function setupInvokeCommandMock(state: MockBackendState) {
           snoozeUntil: null,
           checkedAt: null,
           errorCode: null,
-        };
-      case "list_agent_profiles": {
-        if (input.scope === "global") {
-          return { profiles: state.globalProfiles };
-        }
-        const projectId = input.projectId as number;
-        return {
-          profiles: state.projectProfilesByProjectId[projectId] ?? [],
-        };
-      }
-      case "save_agent_profile": {
-        const saved = makeProfile({
-          id: (input.id as number | undefined) ?? 999,
-          name: input.name as string,
-          agentType: input.agentType as AgentProfileRecord["agentType"],
-          command: input.command as string,
-          scope: input.scope as AgentProfileRecord["scope"],
-          projectId: (input.projectId as number | null) ?? null,
-          displayMode: input.displayMode as AgentProfileRecord["displayMode"],
-          enabled: input.enabled as boolean,
-        });
-        return saved;
-      }
-      case "delete_agent_profile":
-      case "save_agent_display_order":
-      case "delete_project_label":
-      case "delete_saved_agent_skill":
-        return undefined;
-      case "preview_agent_command_args":
-        return [];
-      case "detect_tui_hook_registration":
-        return {
-          codexRegistered: false,
-          grokRegistered: false,
-          antigravityRegistered: false,
-          codexHooksOutdated: false,
-          grokHooksOutdated: false,
-          antigravityHooksOutdated: false,
-          codexHooksFeatureEnabled: true,
-          channelAvailable: true,
-          registrationAllowed: true,
-        };
-      case "list_project_labels": {
-        if (input.scope === "global") {
-          return { labels: state.globalLabels };
-        }
-        const projectId = input.projectId as number;
-        return { labels: state.projectLabelsByProjectId[projectId] ?? [] };
-      }
-      case "save_project_label":
-        return makeLabel({
-          id: (input.id as number | undefined) ?? 888,
-          name: input.name as string,
-          scope: input.scope as ProjectLabelRecord["scope"],
-          projectId: (input.projectId as number | null) ?? null,
-          color: input.color as string,
-        });
-      case "list_saved_agent_skills": {
-        if (input.scope === "global") {
-          return { skills: state.globalSkills };
-        }
-        const projectId = input.projectId as number;
-        return { skills: state.projectSkillsByProjectId[projectId] ?? [] };
-      }
-      case "reconcile_saved_agent_skills":
-      case "refresh_agent_skills":
-        return { changedCount: 0 };
-      case "list_agent_skills":
-        return {
-          skills: [],
-          globalStatus: "ready",
-          projectStatus: "ready",
-          lastError: null,
         };
       case "update_project_settings":
         return {
@@ -464,7 +245,7 @@ describe("UnifiedSettingsActivity", () => {
     setupInvokeCommandMock(createDefaultBackendState());
   });
 
-  it("默认选中通用设置，可切换全部分组并显示对应标题与内容，且支持分割线宽度调节", async () => {
+  it("默认选中通用设置，可切换全部 7 个分组、不再预加载或渲染智能体/技能/标签，且支持分割线宽度调节", async () => {
     const user = userEvent.setup();
     renderUnifiedSettings();
 
@@ -475,6 +256,15 @@ describe("UnifiedSettingsActivity", () => {
     expect(
       screen.getByRole("heading", { name: "通用设置" }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "智能体" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "技能" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "标签" })).toBeNull();
+
+    const preloadedCommands = invokeCommandMock.mock.calls.map(([cmd]) => cmd);
+    expect(preloadedCommands).not.toContain("list_agent_profiles");
+    expect(preloadedCommands).not.toContain("list_project_labels");
+    expect(preloadedCommands).not.toContain("list_saved_agent_skills");
+    expect(preloadedCommands).not.toContain("reconcile_saved_agent_skills");
 
     const splitter = screen.getByRole("separator", {
       name: "调整设置菜单宽度",
@@ -503,33 +293,6 @@ describe("UnifiedSettingsActivity", () => {
     expect(
       within(screen.getByRole("table")).getByText("Alpha Repo"),
     ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "智能体" }));
-    expect(screen.getByRole("heading", { name: "智能体" })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByText("Global Codex")).toBeInTheDocument();
-      expect(screen.getByText("Alpha Claude")).toBeInTheDocument();
-    });
-    // DeepSeek 隐藏
-    expect(screen.queryByText("Hidden DeepSeek")).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "技能" }));
-    expect(screen.getByRole("heading", { name: "技能" })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByText("global-research")).toBeInTheDocument();
-      expect(screen.getByText("alpha-deploy")).toBeInTheDocument();
-    });
-    expect(invokeCommandMock).toHaveBeenCalledWith(
-      "reconcile_saved_agent_skills",
-      expect.anything(),
-    );
-
-    await user.click(screen.getByRole("button", { name: "标签" }));
-    expect(screen.getByRole("heading", { name: "标签" })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByText("global-bug")).toBeInTheDocument();
-      expect(screen.getByText("alpha-feat")).toBeInTheDocument();
-    });
 
     await user.click(screen.getByRole("button", { name: "项目常规" }));
     expect(
@@ -564,7 +327,6 @@ describe("UnifiedSettingsActivity", () => {
     ).toHaveTextContent("Alpha Repo");
     expect(screen.getByDisplayValue("Alpha Repo")).toBeInTheDocument();
 
-    // 手动选中 Beta 后，即使 activeProject 仍为 Alpha，仍以 singleModeProjectId 优先
     await selectShadcnOption(user, screen, "选择项目", "Beta Repo");
     await waitFor(() => {
       expect(screen.getByDisplayValue("Beta Repo")).toBeInTheDocument();
@@ -581,7 +343,6 @@ describe("UnifiedSettingsActivity", () => {
     );
     expect(screen.getByDisplayValue("Beta Repo")).toBeInTheDocument();
 
-    // 当原手选项目 Beta 不在新 projects 中时，回落到 activeProject（Gamma），而非 availableProjects[0]（Alpha）
     rerender(
       <I18nProvider fixedLocale="zh">
         <UnifiedSettingsActivity
@@ -628,7 +389,7 @@ describe("UnifiedSettingsActivity", () => {
     });
   });
 
-  it("完全省略 activeProject 与 projects 时默认回落无项目空态且仅查询 global 资源", async () => {
+  it("完全省略 activeProject 与 projects 时默认回落无项目空态且不预加载工作室资源", async () => {
     const user = userEvent.setup();
     render(
       <I18nProvider fixedLocale="zh">
@@ -644,21 +405,6 @@ describe("UnifiedSettingsActivity", () => {
     await user.click(screen.getByRole("button", { name: "Issue 与完成" }));
     expect(screen.getByText("暂无项目")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "智能体" }));
-    await waitFor(() => {
-      expect(screen.getByText("Global Codex")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "技能" }));
-    await waitFor(() => {
-      expect(screen.getByText("global-research")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "标签" }));
-    await waitFor(() => {
-      expect(screen.getByText("global-bug")).toBeInTheDocument();
-    });
-
     const resourceCommands = new Set([
       "list_agent_profiles",
       "list_project_labels",
@@ -668,17 +414,10 @@ describe("UnifiedSettingsActivity", () => {
     const resourceCalls = invokeCommandMock.mock.calls.filter(([cmd]) =>
       resourceCommands.has(cmd),
     );
-    expect(resourceCalls.length).toBeGreaterThanOrEqual(4);
-    for (const [, args] of resourceCalls) {
-      const input = (
-        args as { input?: { scope?: string; projectId?: unknown } }
-      )?.input;
-      expect(input?.scope).toBe("global");
-      expect(input?.projectId).toBeNull();
-    }
+    expect(resourceCalls).toHaveLength(0);
   });
 
-  it("切换项目后，项目常规、Issue 与完成及当前项目 Scope 数据同步刷新", async () => {
+  it("切换项目后，项目常规与 Issue 与完成同步刷新", async () => {
     const user = userEvent.setup();
     renderUnifiedSettings({
       activeSection: "project-general",
@@ -697,87 +436,31 @@ describe("UnifiedSettingsActivity", () => {
       expect(screen.getByRole("radio", { name: "混合" })).toBeChecked();
       expect(screen.getByDisplayValue("acme/beta")).toBeInTheDocument();
     });
-
-    await user.click(screen.getByRole("button", { name: "智能体" }));
-    await waitFor(() => {
-      expect(screen.getByText("Beta OpenCode")).toBeInTheDocument();
-    });
   });
 
-  it("无项目空态下项目常规与 Issue 与完成展示引导空态，全局智能体/技能/标签可正常加载与新建（锁定 global scope）", async () => {
+  it("支持受控 activeSection 与 onSectionChange", async () => {
     const user = userEvent.setup();
-    renderUnifiedSettings({
-      activeProject: null,
-      projects: [],
-    });
+    const onSectionChange = vi.fn();
 
-    expect(screen.queryByRole("combobox", { name: "选择项目" })).toBeNull();
+    render(
+      <I18nProvider fixedLocale="zh">
+        <UnifiedSettingsActivity
+          activeSection="general"
+          onSectionChange={onSectionChange}
+          activeProject={ALPHA_PROJECT}
+        />
+      </I18nProvider>,
+    );
 
-    await user.click(screen.getByRole("button", { name: "项目常规" }));
-    expect(screen.getByText("暂无项目")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Issue 与完成" }));
-    expect(screen.getByText("暂无项目")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "智能体" }));
-    await waitFor(() => {
-      expect(screen.getByText("Global Codex")).toBeInTheDocument();
-    });
-    expect(screen.queryByRole("button", { name: "当前项目" })).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "新建智能体" }));
-    expect(
-      screen.getByRole("dialog", { name: "新建智能体" }),
-    ).toBeInTheDocument();
-    const scopeInput = screen.getByRole("combobox", { name: "范围" });
-    await user.click(scopeInput);
-    expect(screen.getByRole("option", { name: "全局" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "项目" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Issue 看板" }));
+    expect(onSectionChange).toHaveBeenCalledWith("board");
   });
 
-  it("智能体、技能、标签支持「全部 / 全局 / 当前项目」Scope 筛选", async () => {
-    const user = userEvent.setup();
-    renderUnifiedSettings({ activeSection: "agents" });
-
-    await waitFor(() => {
-      expect(screen.getByText("Global Codex")).toBeInTheDocument();
-      expect(screen.getByText("Alpha Claude")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "全局" }));
-    expect(screen.getByText("Global Codex")).toBeInTheDocument();
-    expect(screen.queryByText("Alpha Claude")).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "当前项目" }));
-    expect(screen.queryByText("Global Codex")).toBeNull();
-    expect(screen.getByText("Alpha Claude")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "全部" }));
-    expect(screen.getByText("Global Codex")).toBeInTheDocument();
-    expect(screen.getByText("Alpha Claude")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "标签" }));
-    await waitFor(() => {
-      expect(screen.getByText("global-bug")).toBeInTheDocument();
-      expect(screen.getByText("alpha-feat")).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole("button", { name: "当前项目" }));
-    expect(screen.queryByText("global-bug")).toBeNull();
-    expect(screen.getByText("alpha-feat")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "技能" }));
-    await waitFor(() => {
-      expect(screen.getByText("alpha-deploy")).toBeInTheDocument();
-      expect(screen.queryByText("global-research")).toBeNull();
-    });
-  });
-
-  it("保真核心回归：项目常规保存、Issue 来源模式切换确认框、新建全局标签与刷新技能", async () => {
+  it("保真核心回归：项目常规保存与 Issue 来源模式切换确认框", async () => {
     const user = userEvent.setup();
     const onProjectUpdated = vi.fn();
     renderUnifiedSettings({ onProjectUpdated });
 
-    // 1. 项目常规修改保存
     await user.click(screen.getByRole("button", { name: "项目常规" }));
     const projectNameInput = screen.getByLabelText("项目名称");
     await user.clear(projectNameInput);
@@ -796,7 +479,6 @@ describe("UnifiedSettingsActivity", () => {
       expect(onProjectUpdated).toHaveBeenCalled();
     });
 
-    // 3. Issue 来源模式切换弹出非破坏确认框
     await user.click(screen.getByRole("button", { name: "Issue 与完成" }));
     await waitFor(() => {
       expect(screen.getByRole("radio", { name: "仅本地" })).toBeChecked();
@@ -817,255 +499,6 @@ describe("UnifiedSettingsActivity", () => {
         }),
       );
     });
-
-    // 4. 技能刷新按钮触发 refresh_agent_skills
-    await user.click(screen.getByRole("button", { name: "技能" }));
-    await waitFor(() => {
-      expect(screen.getByText("global-research")).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole("button", { name: "刷新技能" }));
-    await waitFor(() => {
-      expect(invokeCommandMock).toHaveBeenCalledWith("refresh_agent_skills", {
-        input: { projectId: 1 },
-      });
-    });
-
-    // 5. 新建标签并保存
-    await user.click(screen.getByRole("button", { name: "标签" }));
-    await user.click(screen.getByRole("button", { name: "新建标签" }));
-    const labelDialog = screen.getByRole("dialog", { name: "新建标签" });
-    expect(labelDialog).toBeInTheDocument();
-    await user.type(screen.getByRole("textbox", { name: "名称" }), "urgent");
-    await user.click(screen.getByRole("button", { name: "保存" }));
-    await waitFor(() => {
-      expect(invokeCommandMock).toHaveBeenCalledWith(
-        "save_project_label",
-        expect.objectContaining({
-          input: expect.objectContaining({ name: "urgent" }),
-        }),
-      );
-    });
-  });
-
-  it("智能体在每 scope 达到 30 上限时禁用新建按钮", async () => {
-    const state = createDefaultBackendState();
-    state.globalProfiles = Array.from({ length: 30 }, (_, index) =>
-      makeProfile({ id: 1000 + index, name: `G${index}`, scope: "global" }),
-    );
-    state.projectProfilesByProjectId[1] = Array.from(
-      { length: 30 },
-      (_, index) =>
-        makeProfile({
-          id: 2000 + index,
-          name: `P${index}`,
-          scope: "project",
-          projectId: 1,
-        }),
-    );
-    setupInvokeCommandMock(state);
-
-    renderUnifiedSettings({ activeSection: "agents" });
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "新建智能体" })).toBeDisabled();
-    });
-  });
-
-  it("无项目且全局智能体达到 30 上限时禁用新建按钮", async () => {
-    const state = createDefaultBackendState();
-    state.globalProfiles = Array.from({ length: 30 }, (_, index) =>
-      makeProfile({ id: 1000 + index, name: `G${index}`, scope: "global" }),
-    );
-    setupInvokeCommandMock(state);
-
-    renderUnifiedSettings({
-      activeSection: "agents",
-      activeProject: null,
-      projects: [],
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText("G0")).toBeInTheDocument();
-    });
-    expect(screen.getByRole("button", { name: "新建智能体" })).toBeDisabled();
-  });
-
-  it("标签切至「全局」Scope 筛选时，与当前项目同名的全局标签仍保留覆盖态", async () => {
-    const user = userEvent.setup();
-    const state = createDefaultBackendState();
-    state.globalLabels = [
-      makeLabel({ id: 301, name: "bug", scope: "global" }),
-      makeLabel({ id: 302, name: "global-only", scope: "global" }),
-    ];
-    state.projectLabelsByProjectId[1] = [
-      makeLabel({
-        id: 401,
-        name: "bug",
-        scope: "project",
-        projectId: 1,
-        color: "#3B82F6",
-      }),
-    ];
-    setupInvokeCommandMock(state);
-
-    renderUnifiedSettings({ activeSection: "labels" });
-
-    await waitFor(() => {
-      expect(screen.getByText("global-only")).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole("button", { name: "全局" }));
-
-    const rows = screen.getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(2);
-    const globalBugRow = rows.find((row) => row.textContent?.includes("bug"));
-    const globalOnlyRow = rows.find((row) =>
-      row.textContent?.includes("global-only"),
-    );
-    expect(globalBugRow).toBeDefined();
-    expect(globalBugRow).toHaveClass("bg-muted/50");
-    expect(globalOnlyRow).toBeDefined();
-    expect(globalOnlyRow).not.toHaveClass("bg-muted/50");
-
-    const globalBugButton = globalBugRow?.querySelector("button");
-    expect(globalBugButton).not.toBeNull();
-    await user.hover(globalBugButton ?? document.body);
-    expect(
-      await screen.findByText(
-        "该标签被项目级同名标签覆盖，在本项目中不会被使用。",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("智能体分组支持新建 Agent 提交保存与编辑已有 Agent 提交保存", async () => {
-    const user = userEvent.setup();
-    renderUnifiedSettings({ activeSection: "agents" });
-
-    await waitFor(() => {
-      expect(screen.getByText("Global Codex")).toBeInTheDocument();
-    });
-
-    // 新建 Agent 提交保存
-    await user.click(screen.getByRole("button", { name: "新建智能体" }));
-    expect(
-      screen.getByRole("dialog", { name: "新建智能体" }),
-    ).toBeInTheDocument();
-    await user.type(screen.getByLabelText("智能体配置名称"), "Fresh Codex");
-    await user.click(screen.getByRole("button", { name: "保存" }));
-
-    await waitFor(() => {
-      expect(invokeCommandMock).toHaveBeenCalledWith(
-        "save_agent_profile",
-        expect.objectContaining({
-          input: expect.objectContaining({
-            name: "Fresh Codex",
-            agentType: "codex",
-            command: "codex",
-          }),
-        }),
-      );
-      expect(screen.queryByRole("dialog", { name: "新建智能体" })).toBeNull();
-      expect(screen.getByText("Fresh Codex")).toBeInTheDocument();
-    });
-
-    // 编辑已有 Agent 提交保存
-    await user.click(screen.getByRole("button", { name: "编辑 Global Codex" }));
-    expect(
-      screen.getByRole("dialog", { name: "编辑智能体" }),
-    ).toBeInTheDocument();
-    const editNameInput = screen.getByLabelText("智能体配置名称");
-    await user.clear(editNameInput);
-    await user.type(editNameInput, "Global Codex V2");
-    await user.click(screen.getByRole("button", { name: "保存" }));
-
-    await waitFor(() => {
-      expect(invokeCommandMock).toHaveBeenCalledWith(
-        "save_agent_profile",
-        expect.objectContaining({
-          input: expect.objectContaining({
-            id: 101,
-            name: "Global Codex V2",
-          }),
-        }),
-      );
-      expect(screen.queryByRole("dialog", { name: "编辑智能体" })).toBeNull();
-      expect(screen.getByText("Global Codex V2")).toBeInTheDocument();
-    });
-  });
-
-  it("支持受控 activeSection 与 onSectionChange，并支持 Agent 与 Label 删除确认", async () => {
-    const user = userEvent.setup();
-    const onSectionChange = vi.fn();
-
-    const { rerender } = render(
-      <I18nProvider fixedLocale="zh">
-        <UnifiedSettingsActivity
-          activeSection="agents"
-          onSectionChange={onSectionChange}
-          activeProject={ALPHA_PROJECT}
-        />
-      </I18nProvider>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("Global Codex")).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole("button", { name: "删除 Global Codex" }));
-    await user.click(screen.getByRole("button", { name: "确认" }));
-    await waitFor(() => {
-      expect(invokeCommandMock).toHaveBeenCalledWith("delete_agent_profile", {
-        input: { id: 101 },
-      });
-    });
-
-    await user.click(screen.getByRole("button", { name: "标签" }));
-    expect(onSectionChange).toHaveBeenCalledWith("labels");
-
-    rerender(
-      <I18nProvider fixedLocale="zh">
-        <UnifiedSettingsActivity
-          activeSection="labels"
-          onSectionChange={onSectionChange}
-          activeProject={ALPHA_PROJECT}
-        />
-      </I18nProvider>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("global-bug")).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole("button", { name: "删除 global-bug" }));
-    await user.click(screen.getByRole("button", { name: "确认" }));
-    await waitFor(() => {
-      expect(invokeCommandMock).toHaveBeenCalledWith("delete_project_label", {
-        input: { id: 301 },
-      });
-    });
-  });
-
-  it("无项目模式下新建技能与新建标签均锁定 global scope", async () => {
-    const user = userEvent.setup();
-    renderUnifiedSettings({
-      activeSection: "skills",
-      activeProject: null,
-      projects: [],
-    });
-
-    await user.click(screen.getByRole("button", { name: "添加技能" }));
-    expect(screen.getByRole("combobox", { name: "范围" })).toHaveTextContent(
-      "全局",
-    );
-    await user.click(screen.getByRole("combobox", { name: "范围" }));
-    expect(screen.queryByRole("option", { name: "项目" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "取消" }));
-
-    await user.click(screen.getByRole("button", { name: "标签" }));
-    await user.click(screen.getByRole("button", { name: "新建标签" }));
-    expect(screen.getByRole("combobox", { name: "范围" })).toHaveTextContent(
-      "全局",
-    );
-    await user.click(screen.getByRole("combobox", { name: "范围" }));
-    expect(screen.queryByRole("option", { name: "项目" })).toBeNull();
   });
 
   it("在项目管理面板点击常规设置可自动切换至 project-general 并聚焦目标项目，且支持透传 onProjectRemoved", async () => {

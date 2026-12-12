@@ -62,12 +62,14 @@
     overflow: auto hidden;
   }
 
-  .settings-layout {
+  .settings-layout,
+  .studio-layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
 
-  .settings-menu {
+  .settings-menu,
+  .studio-menu {
     grid-auto-flow: column;
     grid-auto-columns: max-content;
     gap: 16px;
@@ -75,7 +77,8 @@
     overflow-x: auto;
   }
 
-  .settings-splitter {
+  .settings-splitter,
+  .studio-splitter {
     display: none;
   }
 
@@ -83,7 +86,8 @@
     display: none;
   }
 
-  .settings-content {
+  .settings-content,
+  .studio-content {
     padding-top: 20px;
     border-top: 1px solid var(--color-border);
   }
@@ -93,7 +97,9 @@
   }
 
   .settings-section__header,
-  .settings-section__body {
+  .settings-section__body,
+  .studio-section__header,
+  .studio-section__body {
     width: 100%;
   }
 

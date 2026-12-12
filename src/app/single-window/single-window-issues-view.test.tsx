@@ -191,6 +191,11 @@ vi.mock("../../features/settings/unified-settings-activity", () => ({
     <div data-testid="mock-unified-settings" data-section={activeSection} />
   ),
 }));
+vi.mock("../../features/studio/studio-activity", () => ({
+  StudioActivity: ({ activeSection }: { activeSection?: string }) => (
+    <div data-testid="mock-studio-activity" data-section={activeSection} />
+  ),
+}));
 
 function makeIssue(
   overrides: Partial<IssueBoardRecord> = {},
@@ -894,7 +899,6 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
     expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
-
     // 切离到 代码（引导页选中项目后挂载 CodeActivity），再点回侧栏 Issues
     await user.click(within(nav).getByRole("button", { name: "代码" }));
     await user.click(
@@ -904,11 +908,9 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     );
     expect(await screen.findByTestId("mock-code-activity")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
-
     expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
     expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
-
     // 切离到 设置，再点回侧栏 Issues
     await user.click(within(nav).getByRole("button", { name: "设置" }));
     expect(await screen.findByTestId("mock-unified-settings")).toHaveAttribute(
@@ -916,7 +918,6 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       "general",
     );
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
-
     expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
     expect(await screen.findByLabelText("标题")).toHaveValue("未提交草稿标题");
     expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
@@ -927,7 +928,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.click(
       within(labelListbox).getByRole("button", { name: "添加标签" }),
     );
-    expect(await screen.findByTestId("mock-unified-settings")).toHaveAttribute(
+    expect(await screen.findByTestId("mock-studio-activity")).toHaveAttribute(
       "data-section",
       "labels",
     );

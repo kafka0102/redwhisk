@@ -79,7 +79,6 @@ export interface I18nMessages {
   };
   settings: {
     actions: string;
-    agents: string;
     cancel: string;
     close: string;
     closeMessage: string;
@@ -157,8 +156,6 @@ export interface I18nMessages {
     manageSkills: string;
     skillPaths: string;
     supportedAgents: string;
-    refreshSkills: string;
-    scanningSkills: string;
     skillsRefreshed: string;
     skillsRefreshedWithChanges: (count: number) => string;
     notDetected: string;

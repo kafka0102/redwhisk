@@ -150,6 +150,23 @@ export function getSavedAgentSkillDeleteImpact(
   );
 }
 
+export interface ListSavedAgentSkillsInput {
+  scope?: AgentSkillScope;
+  projectId?: number | null;
+}
+
+export interface SavedAgentSkillListResponse {
+  skills: SavedAgentSkillRecord[];
+}
+
+export function listSavedAgentSkills(
+  input: ListSavedAgentSkillsInput,
+): Promise<SavedAgentSkillListResponse> {
+  return invokeCommand<SavedAgentSkillListResponse>("list_saved_agent_skills", {
+    input,
+  });
+}
+
 export type SkillDeliveryMode =
   | "pointer_cli"
   | "codex_home"

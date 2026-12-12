@@ -17,6 +17,7 @@ import {
   type SingleWindowSessionStatusTab,
 } from "../../features/agents/single-window/single-window-session-grouping";
 import type { UnifiedSettingsSection } from "../../features/settings/unified-settings-types";
+import type { StudioSection } from "../../features/studio/studio-types";
 import {
   getDefaultProjectTerminalsActivityState,
   type ProjectTerminalsActivityState,
@@ -53,6 +54,8 @@ export function useSingleWindowWorkbench() {
     useState<SingleWindowDraftSession | null>(null);
   const [activeSettingsSection, setActiveSettingsSection] =
     useState<UnifiedSettingsSection>("general");
+  const [activeStudioSection, setActiveStudioSection] =
+    useState<StudioSection>("agents");
   const [
     projectTerminalsStateByProjectId,
     setProjectTerminalsStateByProjectId,
@@ -333,6 +336,11 @@ export function useSingleWindowWorkbench() {
     setActiveView("settings");
   }, []);
 
+  const openStudioSection = useCallback((section: StudioSection) => {
+    setActiveStudioSection(section);
+    setActiveView("studio");
+  }, []);
+
   const handleProjectTerminalsStateChange = useCallback(
     (
       projectId: number,
@@ -400,6 +408,8 @@ export function useSingleWindowWorkbench() {
     draftProject,
     activeSettingsSection,
     setActiveSettingsSection,
+    activeStudioSection,
+    setActiveStudioSection,
     ...issueNavigation,
     handleLinkedIssueReturnedToBacklog,
     projectTerminalsStateByProjectId,
@@ -420,6 +430,7 @@ export function useSingleWindowWorkbench() {
     handleSelectPrimaryView,
     jumpToProjectView,
     openSettingsSection,
+    openStudioSection,
     handleProjectUpdated,
     handleProjectRemoved,
     handleRequestAddProject,

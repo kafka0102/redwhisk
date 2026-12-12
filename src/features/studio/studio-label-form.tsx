@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
@@ -10,15 +11,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../../components/ui/select";
-import { useI18n } from "../../shared/i18n/i18n";
-import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import {
   listSavedAgentSkills,
+  type SavedAgentSkillRecord,
+} from "../../shared/agent-skills/managed-skill-commands";
+import { getCommandErrorMessage } from "../../shared/commands/command-error";
+import {
   saveProjectLabel,
   type ProjectLabelRecord,
   type ProjectLabelScope,
-  type SavedAgentSkillRecord,
-} from "./settings-commands";
+} from "../../shared/commands/label-commands";
+import { useI18n } from "../../shared/i18n/i18n";
 
 const PRESET_COLORS = [
   "#E11D48",
@@ -35,7 +38,7 @@ const PRESET_COLORS = [
 
 const MANAGE_SKILLS_OPTION_VALUE = "__manage-skills__";
 
-interface ProjectLabelFormProps {
+interface StudioLabelFormProps {
   label?: ProjectLabelRecord;
   mode: "create" | "edit";
   onCancel: () => void;
@@ -44,14 +47,14 @@ interface ProjectLabelFormProps {
   projectId: number | null;
 }
 
-export function ProjectLabelForm({
+export function StudioLabelForm({
   label,
   mode,
   onCancel,
   onOpenSkillsMenu,
   onSaved,
   projectId,
-}: ProjectLabelFormProps) {
+}: StudioLabelFormProps) {
   const { messages, t } = useI18n();
   const [name, setName] = useState(label?.name ?? "");
   const [scope, setScope] = useState<ProjectLabelScope>(
@@ -171,7 +174,7 @@ export function ProjectLabelForm({
     setWorkflowSkill(value);
   }
 
-  return (
+  return createPortal(
     <div
       className="issue-dialog-overlay"
       onMouseDown={(event) => {
@@ -359,6 +362,7 @@ export function ProjectLabelForm({
           </button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -29,11 +29,11 @@ const SAMPLE_PROJECTS: ProjectSummary[] = [
 ];
 
 describe("UnifiedSettingsMenu", () => {
-  it("渲染全局 / 项目 / 其他三组共 10 个菜单项，并支持切换与 aria-pressed", async () => {
+  it("渲染全局 / 项目 / 其他三组共 7 个菜单项与组间分割线，不含智能体/技能/标签，并支持切换与 aria-pressed", async () => {
     const user = userEvent.setup();
     const onSelectSection = vi.fn();
 
-    render(
+    const { container } = render(
       <I18nProvider fixedLocale="zh">
         <UnifiedSettingsMenu
           activeSection="general"
@@ -48,15 +48,15 @@ describe("UnifiedSettingsMenu", () => {
     expect(screen.getByText("全局")).toBeInTheDocument();
     expect(screen.getByText("项目")).toBeInTheDocument();
     expect(screen.getByText("其他")).toBeInTheDocument();
+    expect(container.querySelectorAll(".settings-menu__divider")).toHaveLength(
+      2,
+    );
 
     const expectedLabels = [
       "通用设置",
       "个人资料",
       "Issue 看板",
       "项目管理",
-      "智能体",
-      "技能",
-      "标签",
       "项目常规",
       "Issue 与完成",
       "关于",
@@ -64,6 +64,9 @@ describe("UnifiedSettingsMenu", () => {
     expect(
       screen.getAllByRole("button").map((button) => button.textContent?.trim()),
     ).toEqual(expectedLabels);
+    expect(screen.queryByRole("button", { name: "智能体" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "技能" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "标签" })).toBeNull();
     expect(screen.getByRole("button", { name: "通用设置" })).toHaveAttribute(
       "aria-pressed",
       "true",

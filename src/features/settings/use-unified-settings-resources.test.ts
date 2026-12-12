@@ -3,13 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   listAgentProfiles,
-  listProjectLabels,
   listSavedAgentSkills,
   reconcileSavedAgentSkills,
   refreshAgentSkills,
   saveAgentDisplayOrder,
   type AgentProfileRecord,
-  type ProjectLabelRecord,
   type SavedAgentSkillRecord,
 } from "./settings-commands";
 import { useUnifiedSettingsResources } from "./use-unified-settings-resources";
@@ -21,13 +19,11 @@ vi.mock("./settings-commands", async () => {
   return {
     ...actual,
     listAgentProfiles: vi.fn(),
-    listProjectLabels: vi.fn(),
     listSavedAgentSkills: vi.fn(),
     reconcileSavedAgentSkills: vi.fn(),
     refreshAgentSkills: vi.fn(),
     saveAgentDisplayOrder: vi.fn(),
     deleteAgentProfile: vi.fn(),
-    deleteProjectLabel: vi.fn(),
     deleteSavedAgentSkill: vi.fn(),
   };
 });
@@ -50,19 +46,6 @@ function makeProfile(
     displayMode: "json",
     enabled: true,
     displayOrder: 0,
-    ...overrides,
-  };
-}
-
-function makeLabel(overrides: Partial<ProjectLabelRecord>): ProjectLabelRecord {
-  return {
-    id: 1,
-    name: "bug",
-    scope: "global",
-    projectId: null,
-    color: "#E11D48",
-    workflowSkill: null,
-    del: 0,
     ...overrides,
   };
 }
@@ -100,9 +83,6 @@ describe("useUnifiedSettingsResources", () => {
         makeProfile({ id: 10, name: "Global Codex", scope: "global" }),
       ],
     });
-    vi.mocked(listProjectLabels).mockResolvedValue({
-      labels: [makeLabel({ id: 20, name: "global-bug", scope: "global" })],
-    });
     vi.mocked(listSavedAgentSkills).mockResolvedValue({
       skills: [makeSkill({ id: 30, name: "global-skill", scope: "global" })],
     });
@@ -118,18 +98,12 @@ describe("useUnifiedSettingsResources", () => {
 
     await waitFor(() => {
       expect(result.current.profilesLoadState).toBe("ready");
-      expect(result.current.labelsLoadState).toBe("ready");
       expect(result.current.skillsLoadState).toBe("ready");
     });
 
     expect(result.current.effectiveScopeFilter).toBe("global");
     expect(listAgentProfiles).toHaveBeenCalledTimes(1);
     expect(listAgentProfiles).toHaveBeenCalledWith({
-      scope: "global",
-      projectId: null,
-    });
-    expect(listProjectLabels).toHaveBeenCalledTimes(1);
-    expect(listProjectLabels).toHaveBeenCalledWith({
       scope: "global",
       projectId: null,
     });
@@ -181,7 +155,6 @@ describe("useUnifiedSettingsResources", () => {
         ],
       };
     });
-    vi.mocked(listProjectLabels).mockResolvedValue({ labels: [] });
     vi.mocked(listSavedAgentSkills).mockResolvedValue({ skills: [] });
 
     const { result } = renderHook(() =>

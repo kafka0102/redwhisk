@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import { Empty, EmptyTitle } from "@/components/ui";
 import { useI18n } from "../../shared/i18n/i18n";
-import type { SettingsScopeFilter } from "./unified-settings-types";
 
 export function SettingsContentFrame({
   children,
@@ -26,49 +25,6 @@ export function SettingsContentFrame({
       </div>
       <div className="settings-section__body">{children}</div>
     </section>
-  );
-}
-
-export function ScopeFilterBar({
-  hasProject,
-  value,
-  onChange,
-}: {
-  hasProject: boolean;
-  value: SettingsScopeFilter;
-  onChange: (next: SettingsScopeFilter) => void;
-}) {
-  const { t } = useI18n();
-  const options: ReadonlyArray<{ value: SettingsScopeFilter; label: string }> =
-    hasProject
-      ? [
-          { value: "all", label: t("settings.unified.scopeAll") },
-          { value: "global", label: t("settings.unified.scopeGlobal") },
-          {
-            value: "project",
-            label: t("settings.unified.scopeCurrentProject"),
-          },
-        ]
-      : [{ value: "global", label: t("settings.unified.scopeGlobal") }];
-
-  return (
-    <div
-      className="settings-scope-filter"
-      role="group"
-      aria-label={t("settings.unified.scopeFilterLabel")}
-    >
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          className="settings-scope-filter__button"
-          aria-pressed={value === option.value}
-          onClick={() => onChange(option.value)}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
   );
 }
 

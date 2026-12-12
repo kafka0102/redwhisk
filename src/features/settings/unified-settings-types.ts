@@ -5,9 +5,6 @@ export type UnifiedSettingsSection =
   | "profile"
   | "board"
   | "projects"
-  | "agents"
-  | "skills"
-  | "labels"
   | "project-general"
   | "project-issues"
   | "about";

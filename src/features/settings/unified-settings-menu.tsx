@@ -1,12 +1,9 @@
 import {
-  Bot,
   FolderKanban,
   Info,
   Kanban,
   SlidersHorizontal,
-  Tag,
   UserRound,
-  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
@@ -66,21 +63,6 @@ export function UnifiedSettingsMenu({
       icon: FolderKanban,
       label: t("settings.unified.projects"),
     },
-    {
-      key: "agents",
-      icon: Bot,
-      label: messages.settings.agents,
-    },
-    {
-      key: "skills",
-      icon: Wrench,
-      label: messages.settings.skills,
-    },
-    {
-      key: "labels",
-      icon: Tag,
-      label: messages.settings.labels,
-    },
   ];
 
   const projectItems: MenuItemDescriptor[] = [
@@ -125,7 +107,8 @@ export function UnifiedSettingsMenu({
         />
       ))}
 
-      <div className="settings-menu__group-label settings-menu__group-label--spaced">
+      <div className="settings-menu__divider" aria-hidden="true" />
+      <div className="settings-menu__group-label">
         {t("settings.unified.groupProject")}
       </div>
       {showProjectSelector && selectedProject ? (
@@ -186,7 +169,8 @@ export function UnifiedSettingsMenu({
         />
       ))}
 
-      <div className="settings-menu__group-label settings-menu__group-label--spaced">
+      <div className="settings-menu__divider" aria-hidden="true" />
+      <div className="settings-menu__group-label">
         {t("settings.unified.groupOther")}
       </div>
       {otherItems.map((item) => (

@@ -1,26 +1,32 @@
+import { useState, type ReactElement } from "react";
+
 import {
   Button,
   Empty,
   EmptyTitle,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui";
-import {
   Table,
   TableBody,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from "@/components/ui";
+import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import { cn } from "@/lib/utils";
 import {
   isGlobalLabelOverridden,
   type ProjectLabelRecord,
-} from "./settings-commands";
-import { ProjectLabelForm } from "./project-label-form";
+} from "../../shared/commands/label-commands";
 import { useI18n } from "../../shared/i18n/i18n";
+import {
+  ScopeFilterBar,
+  type ScopeFilterValue,
+} from "../../shared/layout/scope-filter-bar";
+import { StudioLabelForm } from "./studio-label-form";
+import { useStudioLabels } from "./use-studio-labels";
 
 interface AddLabelFormState<TProjectId extends number | null = number | null> {
   projectId: TProjectId;
@@ -31,7 +37,7 @@ interface EditingLabelState<TProjectId extends number | null = number | null> {
   label: ProjectLabelRecord;
 }
 
-interface LabelsSettingsPanelProps<
+export interface StudioLabelsPanelProps<
   TProjectId extends number | null = number | null,
 > {
   addForm: AddLabelFormState<TProjectId> | null;
@@ -49,7 +55,80 @@ interface LabelsSettingsPanelProps<
   onOpenSkillsMenu: () => void;
 }
 
-export function LabelsSettingsPanel<
+export function StudioLabelsSection({
+  projectId,
+  onOpenSkills,
+}: {
+  projectId: number | null;
+  onOpenSkills: () => void;
+}): ReactElement {
+  const { messages, t } = useI18n();
+  const { confirm, confirmationDialog } = useConfirmDialog();
+  const [scopeFilter, setScopeFilter] = useState<ScopeFilterValue>("all");
+  const effectiveScopeFilter: ScopeFilterValue =
+    projectId === null ? "global" : scopeFilter;
+
+  const labelsState = useStudioLabels({
+    selectedProjectId: projectId,
+    effectiveScopeFilter,
+    confirm,
+  });
+
+  const headingLabel = t("studio.menu.labels");
+
+  return (
+    <>
+      <section
+        className="studio-section studio-section--labels"
+        aria-label={headingLabel}
+      >
+        <div className="studio-section__header">
+          <h3>{headingLabel}</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <ScopeFilterBar
+              hasProject={projectId !== null}
+              value={effectiveScopeFilter}
+              onChange={setScopeFilter}
+            />
+            <Button
+              variant="outline"
+              type="button"
+              aria-label={messages.settings.newLabel}
+              onClick={() => {
+                labelsState.setAddLabelForm({ projectId });
+                labelsState.setEditingLabel(null);
+              }}
+            >
+              <span>{messages.settings.newLabel}</span>
+            </Button>
+          </div>
+        </div>
+        <div className="studio-section__body">
+          <StudioLabelsPanel
+            addForm={labelsState.currentAddLabelForm}
+            allProjectLabels={labelsState.currentProjectLabels}
+            deletingLabelId={labelsState.deletingLabelId}
+            editingLabel={labelsState.currentEditingLabel}
+            errorMessage={labelsState.labelsErrorMessage}
+            labels={labelsState.filteredLabels}
+            loadState={labelsState.labelsLoadState}
+            projectId={projectId}
+            onAddFormChange={labelsState.setAddLabelForm}
+            onDeleteLabel={(label) => {
+              void labelsState.handleDeleteLabel(label);
+            }}
+            onEditingLabelChange={labelsState.setEditingLabel}
+            onLabelSaved={labelsState.handleLabelSaved}
+            onOpenSkillsMenu={onOpenSkills}
+          />
+        </div>
+      </section>
+      {confirmationDialog}
+    </>
+  );
+}
+
+export function StudioLabelsPanel<
   TProjectId extends number | null = number | null,
 >({
   addForm,
@@ -65,7 +144,7 @@ export function LabelsSettingsPanel<
   onEditingLabelChange,
   onLabelSaved,
   onOpenSkillsMenu,
-}: LabelsSettingsPanelProps<TProjectId>) {
+}: StudioLabelsPanelProps<TProjectId>) {
   const { messages } = useI18n();
   const projectLabels =
     allProjectLabels ?? labels.filter((label) => label.scope === "project");
@@ -162,7 +241,7 @@ export function LabelsSettingsPanel<
                       </span>
                     </TableCell>
                     <TableCell
-                      data-slot="settings-labels-skill-cell"
+                      data-slot="studio-labels-skill-cell"
                       className="overflow-hidden"
                     >
                       <span className="block truncate">
@@ -205,7 +284,7 @@ export function LabelsSettingsPanel<
       )}
 
       {addForm ? (
-        <ProjectLabelForm
+        <StudioLabelForm
           key={`create-label-${addForm.projectId}`}
           mode="create"
           projectId={addForm.projectId}
@@ -216,7 +295,7 @@ export function LabelsSettingsPanel<
       ) : null}
 
       {editingLabel ? (
-        <ProjectLabelForm
+        <StudioLabelForm
           key={`edit-label-${editingLabel.label.id}`}
           label={editingLabel.label}
           mode="edit"

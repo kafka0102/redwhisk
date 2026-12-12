@@ -42,7 +42,19 @@ export {
   type RefreshAgentSkillsInput,
   type RefreshAgentSkillsResult,
 } from "../../shared/agent-skills/agent-skill-commands";
-export type ProjectLabelScope = "project" | "global";
+export {
+  isGlobalLabelOverridden,
+  listProjectLabels,
+  type ListProjectLabelsInput,
+  type ProjectLabelListResponse,
+  type ProjectLabelRecord,
+  type ProjectLabelScope,
+} from "../../shared/commands/label-commands";
+export {
+  listSavedAgentSkills,
+  type ListSavedAgentSkillsInput,
+  type SavedAgentSkillListResponse,
+} from "../../shared/agent-skills/managed-skill-commands";
 
 export const AGENT_PROFILE_LIMIT_PER_SCOPE = 30;
 
@@ -77,20 +89,6 @@ export interface SaveAgentDisplayOrderInput {
   profileIds: number[];
 }
 
-export interface ProjectLabelRecord {
-  id: number;
-  name: string;
-  scope: ProjectLabelScope;
-  projectId: number | null;
-  color: string;
-  workflowSkill: string | null;
-  // Rust ProjectLabelRecord.del: i64（始终序列化）；前端不直接消费，
-  // 但需声明字段以维持 Rust→TS 契约对齐（parity gate）。
-  del: number;
-}
-
-export type { SavedAgentSkillPath, SavedAgentSkillRecord, SkillSourceKind };
-
 export interface SaveSavedAgentSkillInput {
   id?: number;
   name: string;
@@ -99,57 +97,11 @@ export interface SaveSavedAgentSkillInput {
   skillPaths: SavedAgentSkillPath[];
 }
 
-export interface ListSavedAgentSkillsInput {
-  scope?: AgentSkillScope;
-  projectId?: number | null;
-}
-
-export interface SavedAgentSkillListResponse {
-  skills: SavedAgentSkillRecord[];
-}
-
 export interface DeleteSavedAgentSkillInput {
   id: number;
 }
 
-export interface ListProjectLabelsInput {
-  scope: ProjectLabelScope;
-  projectId?: number | null;
-}
-
-// 全局 Label 与项目级 Label 同名（大小写不敏感，与后端 find_duplicate_name 的 lower() 一致）
-// 时，项目级覆盖全局级：本项目内该全局 Label 不再可用。该判定在设置面板（覆盖行提示）
-// 与 Issue 标签下拉（隐藏被覆盖的全局 Label）共用。
-export function isGlobalLabelOverridden(
-  label: ProjectLabelRecord,
-  projectLabels: ProjectLabelRecord[],
-): boolean {
-  if (label.scope !== "global") {
-    return false;
-  }
-
-  const name = label.name.toLowerCase();
-  return projectLabels.some(
-    (projectLabel) => projectLabel.name.toLowerCase() === name,
-  );
-}
-
-export interface ProjectLabelListResponse {
-  labels: ProjectLabelRecord[];
-}
-
-export interface SaveProjectLabelInput {
-  id?: number;
-  name: string;
-  scope: ProjectLabelScope;
-  projectId?: number | null;
-  color: string;
-  workflowSkill?: string | null;
-}
-
-export interface DeleteProjectLabelInput {
-  id: number;
-}
+export type { SavedAgentSkillPath, SavedAgentSkillRecord, SkillSourceKind };
 
 export interface AgentCommandCheckResult {
   command: string;
@@ -213,38 +165,6 @@ export function deleteAgentProfile(
   input: DeleteAgentProfileInput,
 ): Promise<void> {
   return invokeCommand("delete_agent_profile", {
-    input,
-  });
-}
-
-export function listProjectLabels(
-  input: ListProjectLabelsInput,
-): Promise<ProjectLabelListResponse> {
-  return invokeCommand<ProjectLabelListResponse>("list_project_labels", {
-    input,
-  });
-}
-
-export function saveProjectLabel(
-  input: SaveProjectLabelInput,
-): Promise<ProjectLabelRecord> {
-  return invokeCommand<ProjectLabelRecord>("save_project_label", {
-    input,
-  });
-}
-
-export function deleteProjectLabel(
-  input: DeleteProjectLabelInput,
-): Promise<void> {
-  return invokeCommand("delete_project_label", {
-    input,
-  });
-}
-
-export function listSavedAgentSkills(
-  input: ListSavedAgentSkillsInput,
-): Promise<SavedAgentSkillListResponse> {
-  return invokeCommand("list_saved_agent_skills", {
     input,
   });
 }

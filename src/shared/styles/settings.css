@@ -11,11 +11,19 @@
   position: relative;
   display: grid;
   align-content: start;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
   min-height: 0;
-  padding: 14px 0 12px;
+  padding: 10px 8px 24px;
+  border-right: 1px solid var(--color-border);
   background: var(--color-surface);
+  overflow: auto;
+}
+
+.settings-menu__divider {
+  height: 1px;
+  background: var(--color-border);
+  margin: 8px 6px 4px;
 }
 
 .settings-menu__item {
@@ -24,16 +32,19 @@
   gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 0;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
   text-align: left;
-  transition: color 160ms ease-out;
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out,
+    color 120ms ease-out;
 }
 
 .settings-menu__item span {
@@ -44,24 +55,25 @@
 }
 
 .settings-menu__item:hover {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border);
   color: var(--color-text);
 }
 
 .settings-menu__item[aria-pressed="true"] {
-  background: var(--color-surface-muted);
+  background: var(--color-accent-muted);
+  border-color: var(--color-border-strong);
   color: var(--color-text);
+  font-weight: 650;
+  box-shadow: inset 2.5px 0 0 var(--color-accent);
 }
 
 .settings-menu__group-label {
-  padding: 6px 10px 2px;
+  padding: 6px 10px 3px;
   color: var(--color-text-subtle);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.35;
-}
-
-.settings-menu__group-label--spaced {
-  margin-top: 8px;
 }
 
 .settings-menu__project-picker {
@@ -114,7 +126,7 @@
   position: relative;
   min-height: 0;
   cursor: col-resize;
-  background: var(--color-surface);
+  background: transparent;
 }
 
 .settings-splitter::before {
@@ -122,10 +134,9 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 50%;
+  left: 0;
   width: 1px;
-  transform: translateX(-50%);
-  background: var(--color-border);
+  background: transparent;
 }
 
 .settings-splitter:hover::before,

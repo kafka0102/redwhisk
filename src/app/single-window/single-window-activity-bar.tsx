@@ -4,6 +4,7 @@ import {
   Code2,
   GitBranch,
   Kanban,
+  LayoutGrid,
   Terminal,
   type LucideIcon,
 } from "lucide-react";
@@ -27,9 +28,10 @@ const PRIMARY_ITEMS: ReadonlyArray<{
   { key: "code", Icon: Code2, labelKey: "agentsFeature.codeTab" },
   { key: "changes", Icon: GitBranch, labelKey: "app.changes" },
   { key: "terminals", Icon: Terminal, labelKey: "app.terminals" },
+  { key: "studio", Icon: LayoutGrid, labelKey: "app.studio" },
 ];
 
-/** 单窗口最左 48px 竖向主导航栏：5 大功能图标 + 分割线 + 紧跟终端下方的设置按钮。 */
+/** 单窗口最左 48px 竖向主导航栏：6 大功能图标 + 弹性空白 + 分割线 + 沉底设置按钮。 */
 export function SingleWindowActivityBar({
   activeView,
   onSelectPrimaryView,
@@ -58,6 +60,7 @@ export function SingleWindowActivityBar({
             </button>
           );
         })}
+        <div className="activity-bar__spacer" aria-hidden="true" />
         <div className="activity-bar__divider" aria-hidden="true" />
         <button
           type="button"

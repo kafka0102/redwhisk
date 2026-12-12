@@ -3,12 +3,13 @@ import type {
   ProjectRecord,
 } from "../../features/project/project-commands";
 import type { SingleWindowProjectScope } from "../../features/agents/single-window/single-window-session-grouping";
+import type { StudioSection } from "../../features/studio/studio-types";
 import type { ProjectSummary } from "../app";
 import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-width";
 import { mergeProjectPreservingOrder } from "../../shared/project/project-order";
 import { formatRelativeTime } from "../../shared/time/relative-time";
 
-export type { SingleWindowProjectScope };
+export type { SingleWindowProjectScope, StudioSection };
 
 export type SingleWindowPrimaryView =
   | "issues"
@@ -16,6 +17,7 @@ export type SingleWindowPrimaryView =
   | "code"
   | "changes"
   | "terminals"
+  | "studio"
   | "settings";
 
 export type SingleWindowQuickJumpTarget = "code" | "changes" | "terminals";

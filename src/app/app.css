@@ -5,6 +5,7 @@
 @import "../shared/styles/third-party-overrides.css";
 @import "../shared/styles/workbench-shell.css";
 @import "../shared/styles/settings.css";
+@import "../shared/styles/studio.css";
 @import "../shared/styles/issues-board.css";
 @import "../shared/styles/change-request-detail.css";
 @import "../shared/styles/issue-detail.css";

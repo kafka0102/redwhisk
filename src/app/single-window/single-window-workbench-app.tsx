@@ -41,6 +41,11 @@ const UnifiedSettingsActivity = lazy(async () => {
   return { default: module.UnifiedSettingsActivity };
 });
 
+const StudioActivity = lazy(async () => {
+  const module = await import("../../features/studio/studio-activity");
+  return { default: module.StudioActivity };
+});
+
 export function SingleWindowWorkbenchApp(): ReactElement {
   const { messages, t } = useI18n();
   const workbench = useSingleWindowWorkbench();
@@ -179,7 +184,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
                 onSessionCreated={workbench.handleDraftSessionCreated}
                 onSubmitError={workbench.handleDraftSubmitError}
                 onOpenSettings={() => {
-                  workbench.openSettingsSection("agents");
+                  workbench.openStudioSection("agents");
                 }}
               />
             ) : null}
@@ -237,7 +242,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
                 onCreateIssueInProject={workbench.openCreateIssueInProject}
                 onExitIssuesDrill={workbench.exitIssuesDrill}
                 onOpenProjectSettingsLabels={() => {
-                  workbench.openSettingsSection("labels");
+                  workbench.openStudioSection("labels");
                 }}
                 onOpenProjectSettings={() => {
                   workbench.openSettingsSection("project-issues");
@@ -291,6 +296,16 @@ export function SingleWindowWorkbenchApp(): ReactElement {
                 workbench.handleProjectTerminalsStateChange
               }
             />
+
+            {workbench.activeView === "studio" ? (
+              <Suspense fallback={loadingFallback}>
+                <StudioActivity
+                  activeSection={workbench.activeStudioSection}
+                  onSectionChange={workbench.setActiveStudioSection}
+                  activeProject={workbench.effectiveWorkspaceProject}
+                />
+              </Suspense>
+            ) : null}
 
             {workbench.activeView === "settings" ? (
               <Suspense fallback={loadingFallback}>

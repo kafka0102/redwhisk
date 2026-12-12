@@ -248,16 +248,35 @@ describe("SingleWindowSidebar", () => {
     const navButtons = within(activitiesGroup as HTMLElement).getAllByRole(
       "button",
     );
-    expect(navButtons).toHaveLength(6);
+    expect(navButtons).toHaveLength(7);
     expect(
       navButtons.map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Issues", "会话", "代码", "变更", "终端", "设置"]);
+    ).toEqual(["Issues", "会话", "代码", "变更", "终端", "工作室", "设置"]);
     expect(
       nav.querySelectorAll(":scope > button.activity-bar__button"),
     ).toHaveLength(0);
     expect(
       activitiesGroup?.querySelector(".activity-bar__divider"),
     ).not.toBeNull();
+
+    const studioBtn = within(nav).getByRole("button", { name: "工作室" });
+    expect(studioBtn).toHaveAttribute("title", "工作室");
+    expect(
+      studioBtn.querySelector("svg.lucide-layout-grid"),
+    ).toBeInTheDocument();
+    const activityChildren = Array.from(
+      (activitiesGroup as HTMLElement).children,
+    );
+    const studioIndex = activityChildren.indexOf(studioBtn);
+    const dividerEl = activitiesGroup?.querySelector(".activity-bar__divider");
+    const settingsEl = within(nav).getByRole("button", { name: "设置" });
+    expect(studioIndex).toBe(5);
+    expect(activityChildren.indexOf(dividerEl as Element)).toBeGreaterThan(
+      studioIndex,
+    );
+    expect(activityChildren.indexOf(settingsEl)).toBeGreaterThan(
+      activityChildren.indexOf(dividerEl as Element),
+    );
 
     const settingsBtn = within(nav).getByRole("button", { name: "设置" });
     expect(settingsBtn).toHaveAttribute("title", "设置");
@@ -283,6 +302,8 @@ describe("SingleWindowSidebar", () => {
 
     await user.click(screen.getByRole("button", { name: "代码" }));
     expect(props.onSelectPrimaryView).toHaveBeenCalledWith("code");
+    await user.click(screen.getByRole("button", { name: "工作室" }));
+    expect(props.onSelectPrimaryView).toHaveBeenCalledWith("studio");
     await user.click(settingsBtn);
     expect(props.onSelectPrimaryView).toHaveBeenCalledWith("settings");
   });

@@ -227,6 +227,14 @@ vi.mock("../../features/settings/unified-settings-activity", () => ({
   },
 }));
 
+vi.mock("../../features/studio/studio-activity", () => ({
+  StudioActivity: (props: Record<string, unknown>) => (
+    <div data-testid="mock-studio-activity">
+      Studio:{String(props.activeSection ?? "agents")}
+    </div>
+  ),
+}));
+
 vi.mock("../../features/issues/issues-activity", () => ({
   IssuesActivity: (props: {
     projectId: number;
@@ -748,54 +756,47 @@ describe("SingleWindowWorkbenchApp", () => {
     });
   });
 
-  it("从 Draft、Issues 与 PRs 触发设置深链直达对应分区，底部设置按钮打开 general", async () => {
+  it("从 Draft、Issues 与 PRs 触发深链直达工作室或设置对应分区，主导航工作室直达 Studio，底部设置打开 general", async () => {
     const user = userEvent.setup();
     renderWorkbench();
 
     await openSessionsView(user);
 
-    // Draft -> agents
+    // Draft -> Studio agents
     await user.click(screen.getByRole("button", { name: "新建 Session" }));
     await user.click(screen.getByRole("option", { name: "redwhisk" }));
     await user.click(screen.getByRole("button", { name: "打开 Agents 设置" }));
-
-    await waitFor(() => {
-      expect(screen.queryByTestId("mock-draft-view")).not.toBeInTheDocument();
-      expect(screen.getByTestId("mock-unified-settings")).toBeInTheDocument();
-      expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
-        activeSection: "agents",
-      });
-    });
-
+    expect(await screen.findByTestId("mock-studio-activity")).toHaveTextContent(
+      "Studio:agents",
+    );
+    expect(screen.queryByTestId("mock-draft-view")).not.toBeInTheDocument();
     // 底部设置按钮回到 general
     await user.click(screen.getByRole("button", { name: "设置" }));
-    await waitFor(() => {
-      expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
-        activeSection: "general",
-      });
-    });
-
-    // 切换单项目范围 redwhisk 后触发 Issues -> labels
+    expect(
+      await screen.findByTestId("mock-unified-settings"),
+    ).toHaveTextContent("UnifiedSettings:general");
+    // 主导航点击工作室切换至 StudioActivity
+    await user.click(screen.getByRole("button", { name: "工作室" }));
+    expect(
+      await screen.findByTestId("mock-studio-activity"),
+    ).toBeInTheDocument();
+    // 切换单项目范围 redwhisk 后触发 Issues -> Studio labels
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await user.click(screen.getByRole("button", { name: "Issues" }));
     await user.click(screen.getByRole("button", { name: "打开标签设置" }));
-    await waitFor(() => {
-      expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
-        activeSection: "labels",
-      });
-    });
+    expect(await screen.findByTestId("mock-studio-activity")).toHaveTextContent(
+      "Studio:labels",
+    );
 
     // Issues -> project-issues
     await user.click(screen.getByRole("button", { name: "Issues" }));
     await user.click(
       screen.getByRole("button", { name: "打开项目 Issues 设置" }),
     );
-    await waitFor(() => {
-      expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
-        activeSection: "project-issues",
-      });
-    });
+    expect(
+      await screen.findByTestId("mock-unified-settings"),
+    ).toHaveTextContent("UnifiedSettings:project-issues");
 
     // All 态 Pull requests Tab -> project-issues
     await user.click(
@@ -804,15 +805,11 @@ describe("SingleWindowWorkbenchApp", () => {
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "Issues" }));
     await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
-    await waitFor(() => {
-      expect(screen.getByTestId("mock-pr-panel")).toBeInTheDocument();
-    });
+    expect(await screen.findByTestId("mock-pr-panel")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "打开 PR 项目设置" }));
-    await waitFor(() => {
-      expect(childPropsCapture.unifiedSettingsProps).toMatchObject({
-        activeSection: "project-issues",
-      });
-    });
+    expect(
+      await screen.findByTestId("mock-unified-settings"),
+    ).toHaveTextContent("UnifiedSettings:project-issues");
   });
 
   it("冷启动经 All 选中单项目同步 workspaceProjectId，并支持添加项目复用 CreateProjectDialog", async () => {
@@ -2536,13 +2533,14 @@ describe("SingleWindowWorkbenchApp", () => {
     const railButtons = within(activitiesGroup as HTMLElement).getAllByRole(
       "button",
     );
-    expect(railButtons).toHaveLength(6);
+    expect(railButtons).toHaveLength(7);
     expect(railButtons.map((btn) => btn.getAttribute("aria-label"))).toEqual([
       "Issues",
       "会话",
       "代码",
       "变更",
       "终端",
+      "工作室",
       "设置",
     ]);
     expect(

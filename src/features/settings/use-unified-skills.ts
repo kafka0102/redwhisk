@@ -11,10 +11,7 @@ import {
   refreshAgentSkills,
   type SavedAgentSkillRecord,
 } from "./settings-commands";
-import type {
-  SettingsScopeFilter,
-  UnifiedSettingsSection,
-} from "./unified-settings-types";
+import type { SettingsScopeFilter } from "./unified-settings-types";
 import type { UnifiedConfirmFn } from "./use-unified-agent-profiles";
 
 export function useUnifiedSkills({
@@ -24,7 +21,7 @@ export function useUnifiedSkills({
   confirm,
 }: {
   selectedProjectId: number | null;
-  activeSection: UnifiedSettingsSection;
+  activeSection: string;
   effectiveScopeFilter: SettingsScopeFilter;
   confirm: UnifiedConfirmFn;
 }) {

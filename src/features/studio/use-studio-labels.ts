@@ -1,29 +1,46 @@
 import { useEffect, useMemo, useState } from "react";
 
+import type { ConfirmDialogOptions } from "@/components/ui/confirm-dialog";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
-import { useI18n } from "../../shared/i18n/i18n";
-import { toast } from "../../shared/toast";
-import {
-  compareLabelsByScopeAndRecency,
-  mergeLabel,
-  removeLabel,
-} from "./project-settings-list-helpers";
 import {
   deleteProjectLabel,
   listProjectLabels,
   type ProjectLabelRecord,
-} from "./settings-commands";
-import type { SettingsScopeFilter } from "./unified-settings-types";
-import type { UnifiedConfirmFn } from "./use-unified-agent-profiles";
+} from "../../shared/commands/label-commands";
+import { useI18n } from "../../shared/i18n/i18n";
+import type { ScopeFilterValue } from "../../shared/layout/scope-filter-bar";
+import { toast } from "../../shared/toast";
 
-export function useUnifiedLabels({
+function compareLabelsByRecency(
+  left: ProjectLabelRecord,
+  right: ProjectLabelRecord,
+): number {
+  return right.id - left.id;
+}
+
+function removeLabel(
+  currentLabels: ProjectLabelRecord[],
+  labelId: number,
+): ProjectLabelRecord[] {
+  return currentLabels.filter((label) => label.id !== labelId);
+}
+
+function mergeLabel(
+  currentLabels: ProjectLabelRecord[],
+  savedLabel: ProjectLabelRecord,
+): ProjectLabelRecord[] {
+  const remaining = removeLabel(currentLabels, savedLabel.id);
+  return [...remaining, savedLabel].sort(compareLabelsByRecency);
+}
+
+export function useStudioLabels({
   selectedProjectId,
   effectiveScopeFilter,
   confirm,
 }: {
   selectedProjectId: number | null;
-  effectiveScopeFilter: SettingsScopeFilter;
-  confirm: UnifiedConfirmFn;
+  effectiveScopeFilter: ScopeFilterValue;
+  confirm: (options: ConfirmDialogOptions) => Promise<boolean>;
 }) {
   const { messages, t } = useI18n();
   const [projectLabels, setProjectLabels] = useState<ProjectLabelRecord[]>([]);
@@ -87,9 +104,10 @@ export function useUnifiedLabels({
     [isCurrent, globalLabels],
   );
   const filteredLabels = useMemo(() => {
-    const merged = [...currentProjectLabels, ...currentGlobalLabels].sort(
-      compareLabelsByScopeAndRecency,
-    );
+    const merged = [
+      ...[...currentProjectLabels].sort(compareLabelsByRecency),
+      ...[...currentGlobalLabels].sort(compareLabelsByRecency),
+    ];
     return effectiveScopeFilter === "all"
       ? merged
       : merged.filter((item) => item.scope === effectiveScopeFilter);

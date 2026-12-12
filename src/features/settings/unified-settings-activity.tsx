@@ -7,9 +7,6 @@ import {
   type CSSProperties,
 } from "react";
 
-import { Button } from "@/components/ui";
-import { LoadingDialog } from "@/components/ui/loading-dialog";
-import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import type { ProjectSummary } from "../../app/app";
 import { useI18n } from "../../shared/i18n/i18n";
 import {
@@ -17,26 +14,20 @@ import {
   SIDEBAR_RESIZE_STEP,
 } from "../../shared/layout/sidebar-width";
 import { AboutPanel } from "./about-panel";
-import { AgentsSettingsPanel } from "./settings-agents-panel";
 import { GeneralSettingsPanel } from "./settings-general-panel";
 import { IssuesSettingsPanel } from "./settings-issues-panel";
 import { SettingsIssueBoardPanel } from "./settings-issue-board-panel";
-import { LabelsSettingsPanel } from "./settings-labels-panel";
 import { SettingsProjectsPanel } from "./settings-projects-panel";
-import { SkillsSettingsPanel } from "./settings-skills-panel";
 import {
   NoProjectEmptyState,
-  ScopeFilterBar,
   SettingsContentFrame,
 } from "./unified-settings-chrome";
 import { UnifiedSettingsGeneralPanel } from "./unified-settings-general-panel";
 import { UnifiedSettingsMenu } from "./unified-settings-menu";
 import type {
-  SettingsScopeFilter,
   UnifiedSettingsActivityProps,
   UnifiedSettingsSection,
 } from "./unified-settings-types";
-import { useUnifiedSettingsResources } from "./use-unified-settings-resources";
 import { UserProfilePanel } from "./user-profile-panel";
 
 const SETTINGS_MENU_DEFAULT_WIDTH = DEFAULT_ACTIVITY_SIDEBAR_WIDTH;
@@ -53,13 +44,11 @@ export function UnifiedSettingsActivity({
 }: UnifiedSettingsActivityProps) {
   const { messages, t } = useI18n();
 
-  const { confirm, confirmationDialog } = useConfirmDialog();
   const [internalActiveSection, setInternalActiveSection] =
     useState<UnifiedSettingsSection>(requestedSection);
   const [settingsMenuWidth, setSettingsMenuWidth] = useState(
     SETTINGS_MENU_DEFAULT_WIDTH,
   );
-  const [scopeFilter, setScopeFilter] = useState<SettingsScopeFilter>("all");
   const dragStateRef = useRef<{
     startWidth: number;
     startX: number;
@@ -106,13 +95,6 @@ export function UnifiedSettingsActivity({
   }, [activeProject, availableProjects, singleModeProjectId]);
 
   const selectedProjectId = selectedProject?.id ?? null;
-
-  const resources = useUnifiedSettingsResources({
-    selectedProjectId,
-    activeSection,
-    scopeFilter,
-    confirm,
-  });
 
   const clearDragState = useCallback(() => {
     if (!dragStateRef.current) {
@@ -242,156 +224,6 @@ export function UnifiedSettingsActivity({
               </SettingsContentFrame>
             ) : activeSection === "about" ? (
               <AboutPanel />
-            ) : activeSection === "agents" ? (
-              <SettingsContentFrame
-                sectionClassKey="agents"
-                label={messages.settings.agents}
-                headerAction={
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ScopeFilterBar
-                      hasProject={selectedProjectId !== null}
-                      value={resources.effectiveScopeFilter}
-                      onChange={setScopeFilter}
-                    />
-                    <Button
-                      variant="outline"
-                      type="button"
-                      aria-label={messages.settings.newAgent}
-                      disabled={!resources.hasAgentProfileCapacity}
-                      title={
-                        resources.hasAgentProfileCapacity
-                          ? undefined
-                          : t("settings.agentProfileLimitReached")
-                      }
-                      onClick={() => {
-                        resources.setAddForm({ projectId: selectedProjectId });
-                        resources.setEditingProfile(null);
-                      }}
-                    >
-                      <span>{messages.settings.newAgent}</span>
-                    </Button>
-                  </div>
-                }
-              >
-                <AgentsSettingsPanel
-                  addForm={resources.currentAddForm}
-                  deletingProfileId={resources.deletingProfileId}
-                  editingProfile={resources.currentEditingProfile}
-                  errorMessage={resources.profilesErrorMessage}
-                  loadState={resources.profilesLoadState}
-                  profiles={resources.filteredProfiles}
-                  projectId={selectedProjectId}
-                  scopeProfileCounts={resources.scopeProfileCounts}
-                  onAddFormChange={resources.setAddForm}
-                  onDeleteProfile={(profile) => {
-                    void resources.handleDeleteProfile(profile);
-                  }}
-                  onEditingProfileChange={resources.setEditingProfile}
-                  onProfileSaved={resources.handleProfileSaved}
-                  onReorderProfiles={(orderedIds) => {
-                    void resources.handleReorderProfiles(orderedIds);
-                  }}
-                />
-              </SettingsContentFrame>
-            ) : activeSection === "skills" ? (
-              <SettingsContentFrame
-                sectionClassKey="skills"
-                label={messages.settings.skills}
-                headerAction={
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ScopeFilterBar
-                      hasProject={selectedProjectId !== null}
-                      value={resources.effectiveScopeFilter}
-                      onChange={setScopeFilter}
-                    />
-                    <Button
-                      variant="outline"
-                      type="button"
-                      aria-label={messages.settings.refreshSkills}
-                      disabled={resources.isRefreshingSkills}
-                      onClick={() => {
-                        void resources.handleRefreshSkills();
-                      }}
-                    >
-                      <span>{messages.settings.refreshSkills}</span>
-                    </Button>
-                    <Button
-                      variant="outline"
-                      type="button"
-                      aria-label={messages.settings.newSkill}
-                      onClick={() => {
-                        resources.setAddSkillForm({
-                          projectId: selectedProjectId,
-                        });
-                        resources.setEditingSkill(null);
-                      }}
-                    >
-                      <span>{messages.settings.newSkill}</span>
-                    </Button>
-                  </div>
-                }
-              >
-                <SkillsSettingsPanel
-                  addForm={resources.currentAddSkillForm}
-                  deletingSkillId={resources.deletingSkillId}
-                  editingSkill={resources.currentEditingSkill}
-                  errorMessage={resources.skillsErrorMessage}
-                  skills={resources.filteredSkills}
-                  loadState={resources.skillsLoadState}
-                  projectId={selectedProjectId}
-                  onAddFormChange={resources.setAddSkillForm}
-                  onDeleteSkill={(skill) => {
-                    void resources.handleDeleteSkill(skill);
-                  }}
-                  onEditingSkillChange={resources.setEditingSkill}
-                  onSkillSaved={resources.handleSkillSaved}
-                />
-              </SettingsContentFrame>
-            ) : activeSection === "labels" ? (
-              <SettingsContentFrame
-                sectionClassKey="labels"
-                label={messages.settings.labels}
-                headerAction={
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ScopeFilterBar
-                      hasProject={selectedProjectId !== null}
-                      value={resources.effectiveScopeFilter}
-                      onChange={setScopeFilter}
-                    />
-                    <Button
-                      variant="outline"
-                      type="button"
-                      aria-label={messages.settings.newLabel}
-                      onClick={() => {
-                        resources.setAddLabelForm({
-                          projectId: selectedProjectId,
-                        });
-                        resources.setEditingLabel(null);
-                      }}
-                    >
-                      <span>{messages.settings.newLabel}</span>
-                    </Button>
-                  </div>
-                }
-              >
-                <LabelsSettingsPanel
-                  addForm={resources.currentAddLabelForm}
-                  allProjectLabels={resources.currentProjectLabels}
-                  deletingLabelId={resources.deletingLabelId}
-                  editingLabel={resources.currentEditingLabel}
-                  errorMessage={resources.labelsErrorMessage}
-                  labels={resources.filteredLabels}
-                  loadState={resources.labelsLoadState}
-                  projectId={selectedProjectId}
-                  onAddFormChange={resources.setAddLabelForm}
-                  onDeleteLabel={(label) => {
-                    void resources.handleDeleteLabel(label);
-                  }}
-                  onEditingLabelChange={resources.setEditingLabel}
-                  onLabelSaved={resources.handleLabelSaved}
-                  onOpenSkillsMenu={() => handleSelectSection("skills")}
-                />
-              </SettingsContentFrame>
             ) : activeSection === "project-general" ? (
               <SettingsContentFrame
                 sectionClassKey="general"
@@ -432,13 +264,6 @@ export function UnifiedSettingsActivity({
           </div>
         </div>
       </div>
-
-      <LoadingDialog
-        dismissible={false}
-        message={messages.settings.scanningSkills}
-        open={resources.isRefreshingSkills}
-      />
-      {confirmationDialog}
     </main>
   );
 }
@@ -449,9 +274,6 @@ function getContentClassName(section: UnifiedSettingsSection): string {
   }
   if (section === "general" || section === "profile") {
     return "settings-content settings-content--global-preferences";
-  }
-  if (section === "agents") {
-    return "settings-content settings-content--agents";
   }
   return `settings-content settings-content--${section}`;
 }

@@ -22,5 +22,4 @@ src/features/issues/change-request-detail.test.tsx # 2090 lines, registered 2026
 src/features/issues/issue-detail/issue-detail-by-status-source.test.tsx # 2125 lines, registered 2026-12-11
 src/features/issues/issue-mirror-board.test.tsx # 3075 lines, registered 2026-12-11
 src/features/issues/issues-activity.test.tsx # 7575 lines, registered 2026-12-11
-src/features/settings/unified-settings-panels-regression.test.tsx # 1654 lines, registered 2026-12-11
 src/shared/workspace/file-tree-panel.test.tsx # 1951 lines, registered 2026-12-11

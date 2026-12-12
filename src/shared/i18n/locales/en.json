@@ -6,6 +6,7 @@
     "issues": "Issues",
     "projectSettings": "Project Settings",
     "settings": "Settings",
+    "studio": "Studio",
     "terminals": "Terminals"
   },
   "updatePrompt": {
@@ -96,7 +97,6 @@
   },
   "settings": {
     "actions": "Actions",
-    "agents": "Agents",
     "agentProfileLimitReached": "Up to 30 agent profiles can be saved in each scope.",
     "cancel": "Cancel",
     "close": "Close",
@@ -248,8 +248,6 @@
     "manageSkills": "Manage skills",
     "skillPaths": "Skill paths",
     "supportedAgents": "Supported agents",
-    "refreshSkills": "Refresh skills",
-    "scanningSkills": "Scanning skills…",
     "skillsRefreshed": "Skills refreshed",
     "skillsRefreshedWithChanges": "Skills refreshed. Support info updated for {{count}} skill(s).",
     "notDetected": "Not detected",
@@ -1867,5 +1865,35 @@
     "promptPullGeneric": "Pulling upstream updates hit conflicts and was aborted to keep the worktree clean. Please pull upstream changes and resolve all merge conflicts. Keep the result local and do not run git push.",
     "promptMergeWithBranch": "Merging {{sourceBranch}} into current branch {{currentBranch}} hit conflicts and was aborted to keep the worktree clean. Please merge {{sourceBranch}} again and resolve all conflicts. Keep the result local and do not run git push.",
     "promptMergeGeneric": "Merging {{sourceBranch}} into the current branch hit conflicts and was aborted to keep the worktree clean. Please merge {{sourceBranch}} again and resolve all conflicts. Keep the result local and do not run git push."
+  },
+  "studio": {
+    "menuLabel": "Studio navigation",
+    "splitterLabel": "Resize studio navigation width",
+    "menu": {
+      "agents": "Agents",
+      "skills": "Skills",
+      "teams": "Teams",
+      "workflows": "Workflows",
+      "labels": "Labels"
+    },
+    "placeholders": {
+      "comingSoon": "Coming soon",
+      "agents": {
+        "title": "Agents",
+        "description": "Global agent profile configuration and CLI discovery will be mounted here."
+      },
+      "skills": {
+        "title": "Skills",
+        "description": "Global dual-track managed and local skill management will be mounted here."
+      },
+      "teams": {
+        "title": "Teams",
+        "description": "Agent team orchestration and member role setup will be available in a future update."
+      },
+      "workflows": {
+        "title": "Workflows",
+        "description": "Deterministic multi-stage workflow pipeline authoring will be available in a future update."
+      }
+    }
   }
 }

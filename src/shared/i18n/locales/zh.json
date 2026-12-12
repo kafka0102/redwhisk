@@ -6,6 +6,7 @@
     "issues": "Issues",
     "projectSettings": "项目设置",
     "settings": "设置",
+    "studio": "工作室",
     "terminals": "终端"
   },
   "updatePrompt": {
@@ -96,7 +97,6 @@
   },
   "settings": {
     "actions": "操作",
-    "agents": "智能体",
     "agentProfileLimitReached": "每个范围最多可保存 30 个智能体配置。",
     "cancel": "取消",
     "close": "关闭",
@@ -248,8 +248,6 @@
     "manageSkills": "管理技能",
     "skillPaths": "技能路径",
     "supportedAgents": "支持的智能体",
-    "refreshSkills": "刷新技能",
-    "scanningSkills": "正在扫描技能…",
     "skillsRefreshed": "已刷新",
     "skillsRefreshedWithChanges": "已刷新，有 {{count}} 个技能的支持信息已更新",
     "notDetected": "未检测到",
@@ -1867,5 +1865,35 @@
     "promptPullGeneric": "拉取上游更新时存在冲突，已中止拉取以保持工作区干净。请拉取上游更新并解决所有合并冲突，完成后保留在本地，不要执行 git push。",
     "promptMergeWithBranch": "将分支 {{sourceBranch}} 合并到当前分支 {{currentBranch}} 时存在冲突，已中止合并以保持工作区干净。请重新合并 {{sourceBranch}} 并解决所有冲突，完成后保留在本地，不要执行 git push。",
     "promptMergeGeneric": "将分支 {{sourceBranch}} 合并到当前分支时存在冲突，已中止合并以保持工作区干净。请重新合并 {{sourceBranch}} 并解决所有冲突，完成后保留在本地，不要执行 git push。"
+  },
+  "studio": {
+    "menuLabel": "工作室导航",
+    "splitterLabel": "调整工作室导航宽度",
+    "menu": {
+      "agents": "智能体",
+      "skills": "技能",
+      "teams": "小队",
+      "workflows": "工作流",
+      "labels": "标签"
+    },
+    "placeholders": {
+      "comingSoon": "即将上线",
+      "agents": {
+        "title": "智能体",
+        "description": "纯全局智能体配置与 CLI 探测页面将在后续票据中接入此工作室分区。"
+      },
+      "skills": {
+        "title": "技能",
+        "description": "纯全局双轨技能托管与引用管理页面将在后续票据中接入此工作室分区。"
+      },
+      "teams": {
+        "title": "小队",
+        "description": "智能体小队编排与成员角色配置将在后续版本中提供。"
+      },
+      "workflows": {
+        "title": "工作流",
+        "description": "确定性多阶段工作流流水线编排将在后续版本中提供。"
+      }
+    }
   }
 }

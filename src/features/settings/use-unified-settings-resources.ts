@@ -1,17 +1,13 @@
-import type {
-  SettingsScopeFilter,
-  UnifiedSettingsSection,
-} from "./unified-settings-types";
+import type { SettingsScopeFilter } from "./unified-settings-types";
 import {
   useUnifiedAgentProfiles,
   type UnifiedConfirmFn,
 } from "./use-unified-agent-profiles";
-import { useUnifiedLabels } from "./use-unified-labels";
 import { useUnifiedSkills } from "./use-unified-skills";
 
 export interface UseUnifiedSettingsResourcesOptions {
   selectedProjectId: number | null;
-  activeSection: UnifiedSettingsSection;
+  activeSection: string;
   scopeFilter: SettingsScopeFilter;
   confirm: UnifiedConfirmFn;
 }
@@ -30,11 +26,6 @@ export function useUnifiedSettingsResources({
     effectiveScopeFilter,
     confirm,
   });
-  const labels = useUnifiedLabels({
-    selectedProjectId,
-    effectiveScopeFilter,
-    confirm,
-  });
   const skills = useUnifiedSkills({
     selectedProjectId,
     activeSection,
@@ -45,7 +36,6 @@ export function useUnifiedSettingsResources({
   return {
     effectiveScopeFilter,
     ...agents,
-    ...labels,
     ...skills,
   };
 }
