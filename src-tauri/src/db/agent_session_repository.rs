@@ -97,6 +97,18 @@ impl<'connection> AgentSessionRepository<'connection> {
             .optional()
     }
 
+    pub fn count_running_sessions_by_profile_id(
+        &self,
+        agent_profile_id: i64,
+    ) -> rusqlite::Result<i64> {
+        self.connection.query_row(
+            "SELECT COUNT(*) FROM agent_sessions
+             WHERE agent_profile_id = ?1 AND del = 0 AND status = 'running'",
+            params![agent_profile_id],
+            |row| row.get(0),
+        )
+    }
+
     /// 读取启动期模型快照；续接 / 切形态重建 provider 进程时恢复运行参数用。
     ///
     /// `AgentSessionRecord` 是宽 DTO（8 处查询共用同一个行映射），这里只取需要的

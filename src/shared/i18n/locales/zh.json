@@ -1361,6 +1361,7 @@
       "pathNotFile": "路径不是文件。",
       "profileNotFound": "Agent Session 关联的 Agent Profile 不存在。",
       "profileNotInProject": "项目级 Agent Profile 不属于当前 Project。",
+      "profileScopeMismatch": "未指定项目时不能查询项目级 Agent Profile。",
       "projectPathInvalid": "Project 路径无效。",
       "pullAbortedDueToConflict": "拉取存在冲突，已中止拉取，工作区保持干净。",
       "pushRequiresManualSync": "推送前需要手动同步：本地分支与上游已分叉或无法快进。",

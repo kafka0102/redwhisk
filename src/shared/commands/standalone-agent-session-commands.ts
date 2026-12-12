@@ -121,9 +121,9 @@ export interface StartStandaloneAgentSessionResult {
   sessionId: number;
 }
 
-/** 按「项目 + Agent Profile」查模型目录的入参（Run Dialog 启动前使用，不依赖 session）。 */
+/** 按「项目（可选）+ Agent Profile」查模型目录的入参（Run Dialog 启动前或工作室详情使用，不依赖 session）。 */
 export interface ListAgentProfileModelsInput {
-  projectId: number;
+  projectId?: number | null;
   agentProfileId: number;
   forceRefresh?: boolean;
 }

@@ -351,6 +351,8 @@ pub fn run() {
             features::settings::commands::save_agent_display_order,
             features::settings::commands::delete_agent_profile,
             features::settings::commands::preview_agent_command_args,
+            features::settings::studio_agent_commands::discover_local_agent_clis,
+            features::settings::studio_agent_commands::get_agent_profile_delete_impact,
             features::settings::commands::list_project_labels,
             features::settings::commands::save_project_label,
             features::settings::commands::delete_project_label,

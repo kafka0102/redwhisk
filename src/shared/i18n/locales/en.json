@@ -1361,6 +1361,7 @@
       "pathNotFile": "Path is not a file.",
       "profileNotFound": "The Agent Profile linked to this Agent Session does not exist.",
       "profileNotInProject": "The project-level Agent Profile does not belong to the current Project.",
+      "profileScopeMismatch": "Project-level Agent Profile cannot be queried without a projectId.",
       "projectPathInvalid": "Project path is invalid.",
       "pullAbortedDueToConflict": "Pull had conflicts and was aborted. The worktree is clean.",
       "pushRequiresManualSync": "Push requires manual sync: the branch has diverged from its upstream or cannot fast-forward.",

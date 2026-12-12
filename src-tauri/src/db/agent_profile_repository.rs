@@ -59,6 +59,20 @@ impl<'connection> AgentProfileRepository<'connection> {
             .optional()
     }
 
+    /// 只读查询全部未删除的智能体配置（按显示顺序与 id 升序），不触发 `display_order` 回填写入。
+    pub fn list_active_profiles(&self) -> rusqlite::Result<Vec<AgentProfileRow>> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, name, agent_type, command, scope, project_id, mode, dangerous, default_skill, prompt_template, del, display_mode, enabled, display_order
+             FROM agent_profiles
+             WHERE del = 0
+             ORDER BY COALESCE(display_order, 2147483647) ASC, id ASC",
+        )?;
+        let rows = statement
+            .query_map([], agent_profile_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     pub fn count_active_profiles_by_scope(
         &self,
         scope: &AgentScope,

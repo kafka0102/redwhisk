@@ -33,7 +33,7 @@ use crate::git::worktree::{
     cleanup_worktree, list_local_branches, recreate_issue_worktree_from_base,
     restore_worktree_for_branch, GitBranchInfo,
 };
-use crate::types::agent_profile::AgentType;
+use crate::types::agent_profile::{AgentScope, AgentType};
 use crate::types::agent_session::{
     AgentSessionAttention, AgentSessionListItem, AgentSessionListResponse, AgentSessionPromptKind,
     AgentSessionStatus, DeleteAgentSessionInput, InjectAgentSessionPromptInput,
@@ -1414,14 +1414,15 @@ impl<'connection> AgentSessionService<'connection> {
         Ok((profile.agent_type, command))
     }
 
-    /// 按「项目 + Agent Profile」查模型目录用的 Profile 校验与取数。
+    /// 按「项目（可选）+ Agent Profile」查模型目录用的 Profile 校验与取数。
     ///
-    /// 供 `list_agent_profile_models`（Run Dialog 启动前查模型）与
-    /// `list_agent_models`（会话内查询）共用同一份 Profile 校验语义；
-    /// 与 `prepare_issue_session_launch` 的 Profile 校验一致。
+    /// 供 `list_agent_profile_models`（Run Dialog 启动前与工作室详情查模型）与
+    /// `list_agent_slash_commands` 共用同一份 Profile 校验语义：
+    /// `project_id` 为 `Some(pid)` 时与 `prepare_issue_session_launch` 一致；
+    /// `project_id` 为 `None` 时仅放行 `AgentScope::Global`，拒绝 `AgentScope::Project`。
     pub fn find_profile_for_models_query(
         &self,
-        project_id: i64,
+        project_id: Option<i64>,
         agent_profile_id: i64,
     ) -> Result<crate::db::agent_profile_repository::AgentProfileRow, CommandError> {
         let profile = self
@@ -1439,7 +1440,21 @@ impl<'connection> AgentSessionService<'connection> {
                 )
             })?;
         validate_profile_not_deleted(&profile)?;
-        validate_profile_scope(&profile, project_id)?;
+        match project_id {
+            Some(pid) => validate_profile_scope(&profile, pid)?,
+            None => {
+                if profile.scope != AgentScope::Global {
+                    return Err(CommandError::new(
+                        CommandErrorCode::AgentSessionValidationFailed,
+                        "Project-level Agent Profile cannot be queried without a projectId.",
+                    )
+                    .with_reason("profileScopeMismatch")
+                    .with_detail(
+                        ErrorDetail::new("AgentProfile").with_value("agentProfileId", profile.id),
+                    ));
+                }
+            }
+        }
         Ok(profile)
     }
 
@@ -6277,7 +6292,7 @@ mod tests {
         let service = test_agent_session_service(&connection);
 
         let error = service
-            .find_profile_for_models_query(1, 999)
+            .find_profile_for_models_query(Some(1), 999)
             .expect_err("profile 不存在应返回命令错误");
 
         assert_eq!(error.code, CommandErrorCode::AgentProfileValidationFailed);
@@ -6297,7 +6312,7 @@ mod tests {
         let service = test_agent_session_service(&connection);
 
         let error = service
-            .find_profile_for_models_query(1, 202)
+            .find_profile_for_models_query(Some(1), 202)
             .expect_err("已删除 profile 应返回命令错误");
 
         assert_eq!(error.code, CommandErrorCode::AgentProfileValidationFailed);
@@ -6317,11 +6332,78 @@ mod tests {
         let service = test_agent_session_service(&connection);
 
         let error = service
-            .find_profile_for_models_query(1, 203)
+            .find_profile_for_models_query(Some(1), 203)
             .expect_err("其他项目 profile 应返回命令错误");
 
         assert_eq!(error.code, CommandErrorCode::AgentSessionValidationFailed);
         assert_eq!(error.reason.as_deref(), Some("profileNotInProject"));
+    }
+
+    #[test]
+    fn profile_models_query_allows_global_and_rejects_project_when_project_id_is_none() {
+        let connection = setup_session_list_database();
+        connection
+            .execute(
+                "INSERT INTO agent_profiles (id, name, agent_type, command, scope, project_id, mode, dangerous, default_skill, prompt_template, del)
+                 VALUES (206, 'Global Codex', 'codex', 'codex', 'global', NULL, 'auto', 0, '', '', 0)",
+                [],
+            )
+            .expect("insert global profile");
+        let service = test_agent_session_service(&connection);
+
+        let global = service
+            .find_profile_for_models_query(None, 206)
+            .expect("project_id=None should allow global profile");
+        assert_eq!(global.id, 206);
+
+        let scope_err = service
+            .find_profile_for_models_query(None, 101)
+            .expect_err("project_id=None must reject project-scoped profile");
+        assert_eq!(
+            scope_err.code,
+            CommandErrorCode::AgentSessionValidationFailed
+        );
+        assert_eq!(scope_err.reason.as_deref(), Some("profileScopeMismatch"));
+    }
+
+    #[test]
+    fn list_agent_profile_models_supports_null_project_for_global_and_rejects_invalid_scope() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let connection = setup_session_list_database();
+        connection
+            .execute(
+                "INSERT INTO agent_profiles (id, name, agent_type, command, scope, project_id, mode, dangerous, default_skill, prompt_template, del)
+                 VALUES (207, 'Global Grok', 'grok', 'grok', 'global', NULL, 'auto', 0, '', '', 0)",
+                [],
+            )
+            .expect("insert global grok");
+
+        let ok_result = super::super::commands::list_agent_profile_models_with_home(
+            &connection,
+            crate::types::agent_session::ListAgentProfileModelsInput {
+                project_id: None,
+                agent_profile_id: 207,
+                force_refresh: false,
+            },
+            |_| Ok(temp.path().to_path_buf()),
+        )
+        .expect("list_agent_profile_models should succeed for global profile without projectId");
+        assert_eq!(ok_result.capabilities.model_type_label, "Grok");
+
+        let err = super::super::commands::list_agent_profile_models_with_home(
+            &connection,
+            crate::types::agent_session::ListAgentProfileModelsInput {
+                project_id: None,
+                agent_profile_id: 101,
+                force_refresh: false,
+            },
+            |_| Ok(temp.path().to_path_buf()),
+        )
+        .expect_err(
+            "list_agent_profile_models must fail for project-scoped profile without projectId",
+        );
+        assert_eq!(err.code, CommandErrorCode::AgentSessionValidationFailed);
+        assert_eq!(err.reason.as_deref(), Some("profileScopeMismatch"));
     }
 
     #[test]
@@ -6350,7 +6432,7 @@ mod tests {
         let service = test_agent_session_service(&connection);
 
         let profile = service
-            .find_profile_for_models_query(1, 101)
+            .find_profile_for_models_query(Some(1), 101)
             .expect("profile");
         let models = crate::agent::descriptor_for(&profile.agent_type)
             .list_models(temp.path(), &profile.command);
@@ -6379,7 +6461,7 @@ mod tests {
         let service = test_agent_session_service(&connection);
 
         let profile = service
-            .find_profile_for_models_query(1, 204)
+            .find_profile_for_models_query(Some(1), 204)
             .expect("profile");
         let models = crate::agent::descriptor_for(&profile.agent_type)
             .list_models(temp.path(), &profile.command);
@@ -6409,7 +6491,7 @@ mod tests {
         let service = test_agent_session_service(&connection);
 
         let profile = service
-            .find_profile_for_models_query(1, 205)
+            .find_profile_for_models_query(Some(1), 205)
             .expect("profile");
         let descriptor = crate::agent::descriptor_for(&profile.agent_type);
         let models = descriptor.list_models(temp.path(), &profile.command);

@@ -73,9 +73,25 @@
         "turnId": "optional"
       }
     },
+    "AgentProfileDeleteImpact": {
+      "fields": {
+        "activeSessionCount": "required",
+        "isLastProfile": "required",
+        "profileId": "required",
+        "teamMemberRefs": "required"
+      }
+    },
     "AgentProfileListResponse": {
       "fields": {
         "profiles": "required"
+      }
+    },
+    "AgentProfileProbeStatus": {
+      "fields": {
+        "available": "required",
+        "errorMessage": "required",
+        "profileId": "required",
+        "version": "required"
       }
     },
     "AgentProfileRecord": {
@@ -94,6 +110,14 @@
         "projectId": "required",
         "promptTemplate": "required",
         "scope": "required"
+      }
+    },
+    "AgentProfileTeamMemberRef": {
+      "fields": {
+        "memberId": "required",
+        "memberName": "required",
+        "teamId": "required",
+        "teamName": "required"
       }
     },
     "AgentSessionListItem": {
@@ -801,6 +825,20 @@
         "outcome": "required"
       }
     },
+    "DiscoverLocalAgentClisResponse": {
+      "fields": {
+        "profileStatuses": "required",
+        "unconfiguredClis": "required"
+      }
+    },
+    "DiscoveredLocalAgentCli": {
+      "fields": {
+        "agentType": "required",
+        "command": "required",
+        "displayName": "required",
+        "version": "required"
+      }
+    },
     "DismissUpdatePromptInput": {
       "fields": {
         "action": "required"
@@ -838,6 +876,11 @@
         "projectId": "required",
         "sourcePath": "optional",
         "targetPath": "required"
+      }
+    },
+    "GetAgentProfileDeleteImpactInput": {
+      "fields": {
+        "id": "required"
       }
     },
     "GetIssueDetailInput": {
@@ -1233,7 +1276,7 @@
       "fields": {
         "agentProfileId": "required",
         "forceRefresh": "optional",
-        "projectId": "required"
+        "projectId": "optional"
       }
     },
     "ListAgentProfilesInput": {

@@ -79,7 +79,8 @@ pub fn list_agent_slash_commands_in_connection(
 
     if let Some(agent_profile_id) = input.agent_profile_id {
         let project = service.project_by_id(input.project_id)?;
-        let profile = service.find_profile_for_models_query(input.project_id, agent_profile_id)?;
+        let profile =
+            service.find_profile_for_models_query(Some(input.project_id), agent_profile_id)?;
         let workspace_path =
             resolve_workspace_path(input.workspace_path.as_deref(), None, &project.repo_path);
         return Ok(discover_slash_commands(

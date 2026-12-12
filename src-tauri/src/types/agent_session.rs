@@ -414,11 +414,12 @@ pub struct ListAgentModelsInput {
     pub session_id: i64,
 }
 
-/// 按「项目 + Agent Profile」查模型目录的入参（启动前查询，不依赖 session）。
+/// 按「项目（可选）+ Agent Profile」查模型目录的入参（启动前查询或工作室详情查询，不依赖 session）。
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListAgentProfileModelsInput {
-    pub project_id: i64,
+    #[serde(default)]
+    pub project_id: Option<i64>,
     pub agent_profile_id: i64,
     #[serde(default)]
     pub force_refresh: bool,

@@ -786,7 +786,28 @@ fn agent_home_dir(
         .map_err(|error| agent_config_read_error(&descriptor.agent_type(), error))
 }
 
-/// 按「项目 + Agent Profile」查模型目录（Run Dialog 启动前使用，不依赖 session）。
+pub(super) fn list_agent_profile_models_with_home<F>(
+    connection: &rusqlite::Connection,
+    input: ListAgentProfileModelsInput,
+    resolve_home: F,
+) -> Result<ListAgentModelsResult, CommandError>
+where
+    F: FnOnce(&dyn AgentProviderDescriptor) -> Result<PathBuf, CommandError>,
+{
+    let service = build_agent_session_service(connection);
+    let profile =
+        service.find_profile_for_models_query(input.project_id, input.agent_profile_id)?;
+    let descriptor = descriptor_for(&profile.agent_type);
+    let home_dir = resolve_home(descriptor)?;
+    Ok(build_models_result_with_refresh(
+        descriptor,
+        &home_dir,
+        &profile.command,
+        input.force_refresh,
+    ))
+}
+
+/// 按「项目（可选）+ Agent Profile」查模型目录（Run Dialog 启动前或工作室详情使用，不依赖 session）。
 #[tauri::command]
 pub async fn list_agent_profile_models(
     app: tauri::AppHandle,
@@ -794,17 +815,9 @@ pub async fn list_agent_profile_models(
 ) -> Result<ListAgentModelsResult, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let database = open_agent_session_database(&app)?;
-        let service = build_agent_session_service(&database.connection);
-        let profile =
-            service.find_profile_for_models_query(input.project_id, input.agent_profile_id)?;
-        let descriptor = descriptor_for(&profile.agent_type);
-        let home_dir = agent_home_dir(&app, descriptor)?;
-        Ok(build_models_result_with_refresh(
-            descriptor,
-            &home_dir,
-            &profile.command,
-            input.force_refresh,
-        ))
+        list_agent_profile_models_with_home(&database.connection, input, |descriptor| {
+            agent_home_dir(&app, descriptor)
+        })
     })
     .await
     .map_err(|error| {

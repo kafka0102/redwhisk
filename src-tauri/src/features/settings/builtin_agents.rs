@@ -21,18 +21,27 @@ pub(super) fn builtin_seed_command_name(agent_type: &AgentType) -> &'static str 
     }
 }
 
+/// 内置 agent 的展示名称。
+pub(super) fn builtin_agent_display_name(agent_type: &AgentType) -> &'static str {
+    match agent_type {
+        AgentType::Codex => "Codex",
+        AgentType::Claude => "Claude Code",
+        AgentType::OpenCode => "OpenCode",
+        AgentType::Grok => "Grok",
+        AgentType::DeepSeek => "DeepSeek",
+        AgentType::Antigravity => "Antigravity",
+    }
+}
+
 /// 按 spec 默认值表构造内置 agent 的 global profile；command 用探测解析后的命令字符串。
 pub(super) fn default_builtin_profile_input(
     agent_type: AgentType,
     detected_command: &str,
 ) -> SaveAgentProfileInput {
-    let (name, display_mode) = match agent_type {
-        AgentType::Codex => ("Codex", "json"),
-        AgentType::Claude => ("Claude Code", "json"),
-        AgentType::OpenCode => ("OpenCode", "json"),
-        AgentType::Grok => ("Grok", "tui"),
-        AgentType::DeepSeek => ("DeepSeek", "json"),
-        AgentType::Antigravity => ("Antigravity", "json"),
+    let name = builtin_agent_display_name(&agent_type);
+    let display_mode = match agent_type {
+        AgentType::Grok => "tui",
+        _ => "json",
     };
     SaveAgentProfileInput {
         id: None,

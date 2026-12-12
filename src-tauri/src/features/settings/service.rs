@@ -773,7 +773,7 @@ impl SettingsService<'_, ShellAgentCommandDetector> {
     }
 }
 
-fn open_settings_database(
+pub(super) fn open_settings_database(
     data_dir: impl AsRef<Path>,
 ) -> Result<crate::db::connection::Database, CommandError> {
     let database = DatabaseConfig::new(data_dir)
