@@ -1242,9 +1242,16 @@
       "projectAgentRequiresProjectId": "项目级 Agent 必须指定 project_id。",
       "projectLabelRequiresProjectId": "项目级 Label 必须指定 project_id。",
       "projectSkillRequiresProjectId": "项目级 Skill 必须指定 project_id。",
+      "skillArchiveInvalid": "技能压缩包格式无效或已损坏。",
+      "skillArchiveMissingSkillMd": "技能根目录缺少 SKILL.md 文件。",
+      "skillArchivePathTraversal": "技能压缩包包含不安全的越界路径。",
+      "skillArchiveSymlinkNotAllowed": "技能仓库或压缩包不允许包含符号链接或特殊设备文件。",
+      "skillArchiveTooLarge": "技能内容超过 20 MiB 或 500 个文件上限。",
+      "skillGitUrlInvalid": "Git 仓库地址无效或不安全。",
       "skillNameNotUnique": "全局 Skill 名称必须唯一。",
       "skillNameRequired": "Skill 名称不能为空。",
-      "skillNotFound": "Skill 不存在或已删除。"
+      "skillNotFound": "Skill 不存在或已删除。",
+      "skillNotManaged": "仅托管技能支持此操作。"
     },
     "AGENT_SESSION_ALREADY_EXISTS": {
       "default": "当前 Issue 已存在关联 Agent Session。"
@@ -1586,7 +1593,9 @@
     "SETTINGS_PERSISTENCE_FAILED": {
       "channelUnavailable": "本机状态通道不可用",
       "default": "设置保存失败。",
-      "homeUnavailable": "找不到本机用户目录，无法更新 TUI hook 注册。"
+      "homeUnavailable": "找不到本机用户目录，无法更新 TUI hook 注册。",
+      "skillContentReadFailed": "读取技能 SKILL.md 内容失败。",
+      "skillGitFetchFailed": "从 Git 仓库拉取技能失败。"
     },
     "SETTINGS_VALIDATION_FAILED": {
       "default": "看板阶段设置校验失败。",

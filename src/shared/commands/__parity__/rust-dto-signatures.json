@@ -912,6 +912,11 @@
         "projectId": "required"
       }
     },
+    "GetSavedAgentSkillDeleteImpactInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
     "GetUpdateStatusInput": {
       "fields": {
         "forceRefresh": "optional"
@@ -929,6 +934,25 @@
       "fields": {
         "providerSessionId": "required",
         "sessionId": "required"
+      }
+    },
+    "InstallSkillFromGitInput": {
+      "fields": {
+        "conflictPolicy": "optional",
+        "sourceUrl": "required"
+      }
+    },
+    "InstallSkillFromZipInput": {
+      "fields": {
+        "conflictPolicy": "optional",
+        "zipPath": "required"
+      }
+    },
+    "InstallSkillResult": {
+      "fields": {
+        "message": "required",
+        "outcome": "required",
+        "skill": "required"
       }
     },
     "IssueActionRecord": {
@@ -1753,6 +1777,11 @@
         "snapshot": "required"
       }
     },
+    "ReadSavedAgentSkillContentInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
     "ReadSessionImagePreviewInput": {
       "fields": {
         "path": "required",
@@ -1955,6 +1984,24 @@
         "skillPaths": "required"
       }
     },
+    "SavedAgentSkillContentResponse": {
+      "fields": {
+        "content": "required",
+        "contentSha256": "required",
+        "editable": "required",
+        "resolvedPath": "required",
+        "skillId": "required"
+      }
+    },
+    "SavedAgentSkillDeleteImpact": {
+      "fields": {
+        "labelRefs": "required",
+        "location": "required",
+        "skillId": "required",
+        "sourceKind": "required",
+        "teamMemberRefs": "required"
+      }
+    },
     "SavedAgentSkillListResponse": {
       "fields": {
         "skills": "required"
@@ -1979,6 +2026,14 @@
         "sourceOrigin": "required",
         "sourceUrl": "required",
         "summary": "required"
+      }
+    },
+    "SavedAgentSkillTeamMemberRef": {
+      "fields": {
+        "memberId": "required",
+        "memberName": "required",
+        "teamId": "required",
+        "teamName": "required"
       }
     },
     "SendAgentCommitPromptInput": {
@@ -2211,6 +2266,31 @@
         "labelIds": "required",
         "projectId": "required",
         "title": "required"
+      }
+    },
+    "UpdateManagedSkillContentInput": {
+      "fields": {
+        "content": "required",
+        "id": "required"
+      }
+    },
+    "UpdateManagedSkillContentResult": {
+      "fields": {
+        "content": "required",
+        "skill": "required"
+      }
+    },
+    "UpdateManagedSkillInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
+    "UpdateManagedSkillResult": {
+      "fields": {
+        "currentSha256": "required",
+        "previousSha256": "required",
+        "skill": "required",
+        "updated": "required"
       }
     },
     "UpdateProjectIssueSourceSettingsInput": {
@@ -2791,6 +2871,15 @@
         "network_error"
       ]
     },
+    "InstallSkillOutcome": {
+      "rename": "snake_case",
+      "variants": [
+        "installed",
+        "overwritten",
+        "renamed",
+        "skipped"
+      ]
+    },
     "IssueActionType": {
       "rename": "snake_case",
       "variants": [
@@ -3012,6 +3101,14 @@
         "session_prompt_injected",
         "session_attention_requested",
         "session_attention_cleared"
+      ]
+    },
+    "SkillInstallConflictPolicy": {
+      "rename": "snake_case",
+      "variants": [
+        "overwrite",
+        "rename",
+        "skip"
       ]
     },
     "SkillSourceKind": {

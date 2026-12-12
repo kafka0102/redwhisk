@@ -28,6 +28,7 @@ pub mod issue_completion;
 pub mod issue_detail;
 pub mod issue_mirror;
 pub mod local_data;
+pub mod managed_skill;
 pub mod project;
 pub mod project_issue_source;
 pub mod project_label;

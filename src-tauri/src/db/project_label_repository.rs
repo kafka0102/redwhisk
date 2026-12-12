@@ -182,6 +182,36 @@ impl<'connection> ProjectLabelRepository<'connection> {
         )?;
         Ok(affected > 0)
     }
+
+    pub fn list_label_names_referencing_skill(
+        &self,
+        skill_name: &str,
+    ) -> rusqlite::Result<Vec<String>> {
+        let mut statement = self.connection.prepare(
+            "SELECT name
+             FROM project_labels
+             WHERE del = 0
+               AND workflow_skill IS NOT NULL
+               AND lower(workflow_skill) = lower(?1)
+             ORDER BY id ASC",
+        )?;
+        let rows = statement
+            .query_map(params![skill_name], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn clear_workflow_skill_references(&self, skill_name: &str) -> rusqlite::Result<usize> {
+        self.connection.execute(
+            "UPDATE project_labels
+             SET workflow_skill = NULL,
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE del = 0
+               AND workflow_skill IS NOT NULL
+               AND lower(workflow_skill) = lower(?1)",
+            params![skill_name],
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

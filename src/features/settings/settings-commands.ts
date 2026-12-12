@@ -8,6 +8,11 @@ import {
   type ListAgentProfilesInput,
 } from "../../shared/commands/standalone-agent-session-commands";
 import type { AgentSkillScope } from "../../shared/agent-skills/agent-skill-commands";
+import type {
+  SavedAgentSkillPath,
+  SavedAgentSkillRecord,
+  SkillSourceKind,
+} from "../../shared/agent-skills/managed-skill-commands";
 
 // AgentType 统一定义在中性共享模块，避免多处定义冲突与 cross-feature 类型依赖。
 // 后端 AgentType 枚举（Codex/Claude）序列化为 "codex"/"claude"；
@@ -84,26 +89,7 @@ export interface ProjectLabelRecord {
   del: number;
 }
 
-export interface SavedAgentSkillPath {
-  agentType: AgentType;
-  path: string;
-}
-
-export type SkillSourceKind = "managed" | "local";
-
-export interface SavedAgentSkillRecord {
-  id: number;
-  name: string;
-  scope: AgentSkillScope;
-  projectId: number | null;
-  skillPaths: SavedAgentSkillPath[];
-  sourceKind: SkillSourceKind;
-  sourceOrigin: string;
-  sourceUrl: string | null;
-  managedPath: string | null;
-  contentSha256: string | null;
-  summary: string;
-}
+export type { SavedAgentSkillPath, SavedAgentSkillRecord, SkillSourceKind };
 
 export interface SaveSavedAgentSkillInput {
   id?: number;

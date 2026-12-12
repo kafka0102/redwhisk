@@ -1,0 +1,151 @@
+import type { AgentType } from "../agents/agent-type";
+import { invokeCommand } from "../commands/command-client";
+import type { AgentSkillScope } from "./agent-skill-commands";
+
+export interface SavedAgentSkillPath {
+  agentType: AgentType;
+  path: string;
+}
+
+export type SkillSourceKind = "managed" | "local";
+
+export interface SavedAgentSkillRecord {
+  id: number;
+  name: string;
+  scope: AgentSkillScope;
+  projectId: number | null;
+  skillPaths: SavedAgentSkillPath[];
+  sourceKind: SkillSourceKind;
+  sourceOrigin: string;
+  sourceUrl: string | null;
+  managedPath: string | null;
+  contentSha256: string | null;
+  summary: string;
+}
+
+export type SkillInstallConflictPolicy = "overwrite" | "rename" | "skip";
+
+export type InstallSkillOutcome =
+  | "installed"
+  | "overwritten"
+  | "renamed"
+  | "skipped";
+
+export interface InstallSkillFromGitInput {
+  sourceUrl: string;
+  conflictPolicy?: SkillInstallConflictPolicy | null;
+}
+
+export interface InstallSkillFromZipInput {
+  zipPath: string;
+  conflictPolicy?: SkillInstallConflictPolicy | null;
+}
+
+export interface InstallSkillResult {
+  outcome: InstallSkillOutcome;
+  skill: SavedAgentSkillRecord | null;
+  message: string | null;
+}
+
+export interface UpdateManagedSkillInput {
+  id: number;
+}
+
+export interface UpdateManagedSkillResult {
+  updated: boolean;
+  previousSha256: string | null;
+  currentSha256: string | null;
+  skill: SavedAgentSkillRecord;
+}
+
+export interface ReadSavedAgentSkillContentInput {
+  id: number;
+}
+
+export interface SavedAgentSkillContentResponse {
+  skillId: number;
+  content: string;
+  editable: boolean;
+  resolvedPath: string | null;
+  contentSha256: string | null;
+}
+
+export interface UpdateManagedSkillContentInput {
+  id: number;
+  content: string;
+}
+
+export interface UpdateManagedSkillContentResult {
+  skill: SavedAgentSkillRecord;
+  content: string;
+}
+
+export interface GetSavedAgentSkillDeleteImpactInput {
+  id: number;
+}
+
+export interface SavedAgentSkillTeamMemberRef {
+  teamId: number;
+  teamName: string;
+  memberId: number;
+  memberName: string;
+}
+
+export interface SavedAgentSkillDeleteImpact {
+  skillId: number;
+  sourceKind: SkillSourceKind;
+  location: string | null;
+  labelRefs: string[];
+  teamMemberRefs: SavedAgentSkillTeamMemberRef[];
+}
+
+export function installSkillFromGit(
+  input: InstallSkillFromGitInput,
+): Promise<InstallSkillResult> {
+  return invokeCommand<InstallSkillResult>("install_skill_from_git", {
+    input,
+  });
+}
+
+export function installSkillFromZip(
+  input: InstallSkillFromZipInput,
+): Promise<InstallSkillResult> {
+  return invokeCommand<InstallSkillResult>("install_skill_from_zip", {
+    input,
+  });
+}
+
+export function updateManagedSkill(
+  input: UpdateManagedSkillInput,
+): Promise<UpdateManagedSkillResult> {
+  return invokeCommand<UpdateManagedSkillResult>("update_managed_skill", {
+    input,
+  });
+}
+
+export function readSavedAgentSkillContent(
+  input: ReadSavedAgentSkillContentInput,
+): Promise<SavedAgentSkillContentResponse> {
+  return invokeCommand<SavedAgentSkillContentResponse>(
+    "read_saved_agent_skill_content",
+    { input },
+  );
+}
+
+export function updateManagedSkillContent(
+  input: UpdateManagedSkillContentInput,
+): Promise<UpdateManagedSkillContentResult> {
+  return invokeCommand<UpdateManagedSkillContentResult>(
+    "update_managed_skill_content",
+    { input },
+  );
+}
+
+export function getSavedAgentSkillDeleteImpact(
+  input: GetSavedAgentSkillDeleteImpactInput,
+): Promise<SavedAgentSkillDeleteImpact> {
+  return invokeCommand<SavedAgentSkillDeleteImpact>(
+    "get_saved_agent_skill_delete_impact",
+    { input },
+  );
+}

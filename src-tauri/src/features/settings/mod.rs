@@ -2,6 +2,7 @@ pub mod agent_skill_commands;
 mod agent_skill_swr;
 pub mod commands;
 pub mod issue_board_stage_settings;
+pub mod managed_skill_commands;
 pub mod studio_agent_commands;
 mod studio_agent_service;
 pub mod tui_hook_commands;

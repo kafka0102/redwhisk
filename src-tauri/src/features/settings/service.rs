@@ -15,7 +15,6 @@ use crate::types::agent_profile::{
     DeleteAgentProfileInput, ListAgentProfilesInput, PreviewAgentCommandArgsInput,
     SaveAgentDisplayOrderInput, SaveAgentProfileInput, TestAgentCommandInput,
 };
-use crate::types::agent_skill::AgentSkillScope;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project_label::{
     DeleteProjectLabelInput, ListProjectLabelsInput, ProjectLabelListResponse, ProjectLabelRecord,
@@ -388,54 +387,23 @@ where
         &self,
         input: SaveSavedAgentSkillInput,
     ) -> Result<SavedAgentSkillRecord, CommandError> {
-        let name = validate_saved_agent_skill_name(&input.name)?;
-
-        if input.scope == AgentSkillScope::Project {
-            let project_id = input.project_id.ok_or_else(|| {
-                CommandError::new(
-                    CommandErrorCode::AgentProfileValidationFailed,
-                    "项目级 Skill 必须指定 project_id。",
-                )
-                .with_reason("projectSkillRequiresProjectId")
-            })?;
-            self.ensure_project_exists(project_id)?;
-        }
-
-        self.ensure_saved_agent_skill_name_unique(&name, &input.scope, input.project_id, input.id)?;
-
-        let row = self
-            .saved_agent_skill_repository
-            .save_skill(
-                input.id,
-                &name,
-                &input.scope,
-                input.project_id,
-                &input.skill_paths,
-            )
-            .map_err(settings_database_error)?;
-
-        Ok(saved_agent_skill_record_from_row(row))
+        crate::agent_skill::managed::lifecycle::save_local_saved_agent_skill(
+            &self.saved_agent_skill_repository,
+            &self.project_repository,
+            input,
+        )
     }
 
     pub fn delete_saved_agent_skill(
         &self,
         input: DeleteSavedAgentSkillInput,
     ) -> Result<(), CommandError> {
-        let deleted = self
-            .saved_agent_skill_repository
-            .soft_delete_skill(input.id)
-            .map_err(settings_database_error)?;
-
-        if deleted {
-            return Ok(());
-        }
-
-        Err(CommandError::new(
-            CommandErrorCode::AgentProfileValidationFailed,
-            "Skill 不存在或已删除。",
+        crate::agent_skill::managed::lifecycle::delete_saved_agent_skill_in_repos(
+            &self.saved_agent_skill_repository,
+            &self.project_label_repository,
+            None,
+            input,
         )
-        .with_reason("skillNotFound")
-        .with_detail(ErrorDetail::new("SavedAgentSkill").with_value("savedAgentSkillId", input.id)))
     }
 
     fn ensure_project_exists(&self, project_id: i64) -> Result<(), CommandError> {
@@ -473,34 +441,6 @@ where
         Err(
             CommandError::new(CommandErrorCode::AgentProfileValidationFailed, message)
                 .with_reason("labelNameNotUnique")
-                .with_detail(ErrorDetail::new("Field").with_value("name", "name")),
-        )
-    }
-
-    fn ensure_saved_agent_skill_name_unique(
-        &self,
-        name: &str,
-        scope: &AgentSkillScope,
-        project_id: Option<i64>,
-        excluding_id: Option<i64>,
-    ) -> Result<(), CommandError> {
-        let duplicate = self
-            .saved_agent_skill_repository
-            .find_duplicate_name(name, scope, project_id, excluding_id)
-            .map_err(settings_database_error)?;
-
-        if duplicate.is_none() {
-            return Ok(());
-        }
-
-        let message = match scope {
-            AgentSkillScope::Project => "同一项目内的 Skill 名称必须唯一。",
-            AgentSkillScope::Global => "全局 Skill 名称必须唯一。",
-        };
-
-        Err(
-            CommandError::new(CommandErrorCode::AgentProfileValidationFailed, message)
-                .with_reason("skillNameNotUnique")
                 .with_detail(ErrorDetail::new("Field").with_value("name", "name")),
         )
     }
@@ -719,19 +659,9 @@ impl SettingsService<'_, ShellAgentCommandDetector> {
         data_dir: impl AsRef<Path>,
         input: DeleteSavedAgentSkillInput,
     ) -> Result<(), CommandError> {
-        let database = open_settings_database(data_dir)?;
-        let repository = AgentProfileRepository::new(&database.connection);
-        let project_label_repository = ProjectLabelRepository::new(&database.connection);
-        let saved_agent_skill_repository = SavedAgentSkillRepository::new(&database.connection);
-        let project_repository = ProjectRepository::new(&database.connection);
-        SettingsService::new(
-            repository,
-            project_label_repository,
-            saved_agent_skill_repository,
-            project_repository,
-            ShellAgentCommandDetector::new(),
+        crate::agent_skill::managed::lifecycle::delete_saved_agent_skill_with_cleanup_in_data_dir(
+            data_dir, input,
         )
-        .delete_saved_agent_skill(input)
     }
 
     /// 启动时播种内置 agent（ADR-0020）；开库 + 迁移 + 构造 service 后调用。
@@ -912,20 +842,6 @@ fn validate_project_label_color(color: &str) -> Result<String, CommandError> {
     }
 
     Ok(trimmed.to_uppercase())
-}
-
-fn validate_saved_agent_skill_name(name: &str) -> Result<String, CommandError> {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return Err(CommandError::new(
-            CommandErrorCode::AgentProfileValidationFailed,
-            "Skill 名称不能为空。",
-        )
-        .with_reason("skillNameRequired")
-        .with_detail(ErrorDetail::new("Field").with_value("name", "name")));
-    }
-
-    Ok(trimmed.to_string())
 }
 
 fn normalize_optional_string(value: Option<&str>) -> Option<String> {
