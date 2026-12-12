@@ -103,6 +103,7 @@ mod workspace_path_ops;
 mod workspace_path_transfer;
 mod workspace_preview;
 mod workspace_remote_ops;
+pub(crate) mod worktree_cleanup_gate;
 mod worktree_setup;
 
 pub(crate) use codex_session_id_capture::resolve_codex_home;
@@ -232,3 +233,5 @@ mod workspace_commit_avatars_github_tests;
 mod workspace_commit_avatars_gitlab_tests;
 #[cfg(test)]
 mod workspace_commit_avatars_tests;
+#[cfg(test)]
+mod worktree_refcount_cleanup_tests;

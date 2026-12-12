@@ -94,6 +94,12 @@ impl<'connection> SessionWorkspaceService<'connection> {
             ));
         }
 
+        super::worktree_cleanup_gate::ensure_worktree_unreferenced(
+            self.project_repository.connection(),
+            workspace_path,
+            &[],
+        )?;
+
         cleanup_worktree(&project.repo_path, workspace_path, &target.branch).map_err(|error| {
             CommandError::new(
                 CommandErrorCode::AgentSessionValidationFailed,
@@ -102,6 +108,10 @@ impl<'connection> SessionWorkspaceService<'connection> {
             .with_reason("worktreeDeleteFailed")
             .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
         })?;
+        super::worktree_cleanup_gate::mark_worktree_cleaned(
+            self.project_repository.connection(),
+            workspace_path,
+        )?;
 
         Ok(())
     }

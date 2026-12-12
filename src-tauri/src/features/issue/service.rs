@@ -7,6 +7,7 @@ use serde_json::json;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_profile_repository::AgentProfileRepository;
+use crate::db::agent_session_multi_repository::AgentSessionMultiRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::completion_attempt_repository::CompletionAttemptRepository;
 use crate::db::event_repository::EventRepository;
@@ -15,6 +16,7 @@ use crate::db::issue_comment_repository::IssueCommentRepository;
 use crate::db::issue_repository::IssueRepository;
 use crate::db::project_label_repository::ProjectLabelRepository;
 use crate::db::project_repository::ProjectRepository;
+use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
 use crate::features::agent_session::{
     build_issue_session_archive, is_archived_issue_log_path,
     prepare_tui_archive_source_with_backfill, resolve_codex_home, IssueSessionArchive,
@@ -637,22 +639,26 @@ impl<'connection> IssueService<'connection> {
                 input.issue_id,
             )
             .map_err(issue_database_error)?;
+        let active_sessions =
+            AgentSessionMultiRepository::list_non_deleted_by_issue_id_in_transaction(
+                &transaction,
+                input.issue_id,
+            )
+            .map_err(issue_database_error)?;
 
-        if let Some(session_id) = issue.linked_session_id {
-            if let Ok(Some(session)) =
-                AgentSessionRepository::find_by_id_in_transaction(&transaction, session_id)
-            {
-                if linked_session_log_path.is_none() && !session.log_path.is_empty() {
-                    linked_session_log_path = Some(session.log_path.clone());
-                }
+        for session in active_sessions {
+            if linked_session_log_path.is_none() && !session.log_path.is_empty() {
+                linked_session_log_path = Some(session.log_path.clone());
+            }
+            if worktree_cleanup.is_none() {
                 worktree_cleanup =
                     redwhisk_worktree_cleanup_from_session(&project.repo_path, &session);
             }
 
-            if issue.linked_session_status == Some(AgentSessionStatus::Running) {
+            if session.status == AgentSessionStatus::Running {
                 let closed = AgentSessionRepository::mark_terminated_without_fetch_in_transaction(
                     &transaction,
-                    session_id,
+                    session.id,
                     AgentSessionStatus::Closed,
                     deleted_at,
                 )
@@ -664,21 +670,21 @@ impl<'connection> IssueService<'connection> {
                     )
                     .with_reason("deleteCloseSessionFailed")
                     .with_detail(
-                        ErrorDetail::new("AgentSession").with_value("sessionId", session_id),
+                        ErrorDetail::new("AgentSession").with_value("sessionId", session.id),
                     ));
                 }
 
                 let session_event_payload = json!({
-                    "sessionId": session_id,
+                    "sessionId": session.id,
                     "issueId": issue.id,
                     "status": "closed",
                     "reason": "issue_deleted",
-                    "logPath": linked_session_log_path,
+                    "logPath": (!session.log_path.is_empty()).then_some(session.log_path.as_str()),
                 })
                 .to_string();
                 EventRepository::insert_session_event_in_transaction(
                     &transaction,
-                    session_id,
+                    session.id,
                     SessionEventType::SessionClosed,
                     &session_event_payload,
                     deleted_at,
@@ -688,7 +694,7 @@ impl<'connection> IssueService<'connection> {
 
             AgentSessionRepository::soft_delete_in_transaction(
                 &transaction,
-                session_id,
+                session.id,
                 deleted_at,
             )
             .map_err(issue_database_error)?;
@@ -698,6 +704,14 @@ impl<'connection> IssueService<'connection> {
             if let Some(session) = latest_worktree_session.as_ref() {
                 worktree_cleanup =
                     redwhisk_worktree_cleanup_from_session(&project.repo_path, session);
+            }
+        }
+        if let Some(cleanup) = worktree_cleanup.as_ref() {
+            let remaining_refs = WorktreeRefcountRepository::new(&transaction)
+                .count_active_refs_by_workspace_path(&cleanup.workspace_path)
+                .map_err(issue_database_error)?;
+            if remaining_refs > 0 {
+                worktree_cleanup = None;
             }
         }
 

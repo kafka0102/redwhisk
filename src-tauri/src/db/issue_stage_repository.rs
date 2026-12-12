@@ -1,9 +1,11 @@
 use rusqlite::{params, params_from_iter, types::Value, Connection, Transaction};
 use serde_json::json;
 
+use super::agent_session_multi_repository::AgentSessionMultiRepository;
 use super::agent_session_repository::AgentSessionRepository;
 use super::event_repository::EventRepository;
 use super::issue_repository::IssueRepository;
+use super::worktree_refcount_repository::WorktreeRefcountRepository;
 use crate::types::agent_session::{AgentSessionRecord, AgentSessionStatus};
 use crate::types::issue::{issue_status_from_str, issue_status_to_str, IssueRecord, IssueStatus};
 use crate::types::issue_action::{IssueActionActor, IssueActionType};
@@ -128,6 +130,11 @@ impl IssueStageRepository {
         if changed == 0 {
             return Ok(None);
         }
+        WorktreeRefcountRepository::release_lease_for_session_in_transaction(
+            transaction,
+            session_id,
+            closed_at,
+        )?;
         AgentSessionRepository::find_by_id_in_transaction(transaction, session_id)
     }
 
@@ -211,14 +218,19 @@ impl IssueStageRepository {
                 outcome.affected_project_ids.push(project_id);
             }
 
-            if let Some(linked_session_id) = updated_issue.linked_session_id {
-                let was_running =
-                    updated_issue.linked_session_status == Some(AgentSessionStatus::Running);
+            let primary_session_id = updated_issue.linked_session_id;
+            let sessions =
+                AgentSessionMultiRepository::list_non_deleted_by_issue_id_in_transaction(
+                    transaction,
+                    issue_id,
+                )?;
+            for session in sessions {
+                let was_running = session.status == AgentSessionStatus::Running;
                 if was_running {
                     if let Some(closed_session) =
                         AgentSessionRepository::mark_terminated_in_transaction(
                             transaction,
-                            linked_session_id,
+                            session.id,
                             AgentSessionStatus::Closed,
                             updated_issue.updated_at,
                         )?
@@ -243,14 +255,14 @@ impl IssueStageRepository {
 
                 AgentSessionRepository::soft_delete_in_transaction(
                     transaction,
-                    linked_session_id,
+                    session.id,
                     updated_issue.updated_at,
                 )?;
 
                 outcome.cleaned_sessions.push(MigratedDisabledStageSession {
                     project_id,
-                    session_id: linked_session_id,
-                    log_path: updated_issue.linked_session_log_path.clone(),
+                    session_id: session.id,
+                    log_path: (!session.log_path.is_empty()).then_some(session.log_path),
                     was_running,
                 });
             }
@@ -258,7 +270,7 @@ impl IssueStageRepository {
             let action_payload = json!({
                 "fromStatus": issue_status_to_str(&from_status),
                 "toStatus": "backlog",
-                "linkedSessionId": updated_issue.linked_session_id,
+                "linkedSessionId": primary_session_id,
                 "reason": "stage_disabled_migration",
             })
             .to_string();

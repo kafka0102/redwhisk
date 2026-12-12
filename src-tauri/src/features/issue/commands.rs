@@ -9,7 +9,8 @@ use super::github_issue_mirror::{sync_connected_issues, IssueBoardListResponse};
 use super::service::IssueService;
 use super::session_runtime_cleanup::{
     cleanup_deleted_issue_runtime, emit_agent_session_list_changed_from_issue,
-    shutdown_closed_issue_session, shutdown_issue_session_after_status_change,
+    list_issue_session_snapshots_in_data_dir, shutdown_closed_issue_sessions_in_data_dir,
+    shutdown_issue_sessions_after_status_change_in_data_dir,
 };
 use crate::app_state::AppState;
 use crate::features::agent_session::AgentSessionService;
@@ -344,14 +345,17 @@ pub async fn advance_issue_status(
             .issues
             .into_iter()
             .find(|issue| issue.id == input.issue_id);
-        let issue = IssueService::advance_issue_status_in_data_dir(data_dir, input)?;
+        let previous_sessions = list_issue_session_snapshots_in_data_dir(&data_dir, input.issue_id);
+        let issue = IssueService::advance_issue_status_in_data_dir(data_dir.clone(), input)?;
 
         let status_changed =
             previous_issue.as_ref().map(|prev| &prev.status) != Some(&issue.status);
-        if let Some((session_id, reason)) = shutdown_issue_session_after_status_change(
+        for (session_id, reason) in shutdown_issue_sessions_after_status_change_in_data_dir(
+            &data_dir,
             &pty_sessions,
             &agent_sessions,
             &project_terminals,
+            &previous_sessions,
             previous_issue.as_ref(),
             &issue,
         ) {
@@ -391,12 +395,13 @@ pub async fn complete_issue_manual(
     let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let issue = AgentSessionService::complete_issue_manual_in_data_dir(
-            data_dir,
+            &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
         )?;
-        if let Some(session_id) = shutdown_closed_issue_session(
+        for session_id in shutdown_closed_issue_sessions_in_data_dir(
+            &data_dir,
             &pty_sessions,
             &agent_sessions,
             &project_terminals,
@@ -432,12 +437,13 @@ pub async fn complete_issue_clean(
     let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let issue = AgentSessionService::complete_issue_clean_in_data_dir(
-            data_dir,
+            &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
         )?;
-        if let Some(session_id) = shutdown_closed_issue_session(
+        for session_id in shutdown_closed_issue_sessions_in_data_dir(
+            &data_dir,
             &pty_sessions,
             &agent_sessions,
             &project_terminals,
@@ -473,13 +479,14 @@ pub async fn complete_issue_flow(
     let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = IssueService::complete_issue_flow_in_data_dir(
-            data_dir,
+            &data_dir,
             input,
             &pty_sessions,
             &agent_sessions,
         )?;
         if result.action == crate::types::issue_completion::CompleteIssueFlowAction::Completed {
-            if let Some(session_id) = shutdown_closed_issue_session(
+            for session_id in shutdown_closed_issue_sessions_in_data_dir(
+                &data_dir,
                 &pty_sessions,
                 &agent_sessions,
                 &project_terminals,

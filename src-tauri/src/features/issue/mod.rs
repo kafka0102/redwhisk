@@ -17,6 +17,7 @@ mod service;
 mod session_runtime_cleanup;
 mod stage_transition;
 mod stage_transition_execution;
+mod stage_transition_sessions;
 mod sync_delete_host;
 mod time;
 pub mod unavailable_recovery;
@@ -55,6 +56,10 @@ mod issue_activity_negative_tests;
 
 #[cfg(test)]
 mod issue_activity_tests;
+#[cfg(test)]
+mod multi_session_completion_cleanup_tests;
+#[cfg(test)]
+mod multi_session_stage_cleanup_tests;
 #[cfg(test)]
 mod seven_stage_board_and_sync_tests;
 #[cfg(test)]

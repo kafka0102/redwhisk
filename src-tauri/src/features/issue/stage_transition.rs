@@ -1,20 +1,19 @@
-use serde_json::{json, Value};
+use serde_json::json;
 
-use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::app_preferences_repository::AppPreferencesRepository;
 use crate::db::event_repository::EventRepository;
 use crate::db::issue_repository::IssueRepository;
-use crate::db::issue_stage_repository::IssueStageRepository;
 use crate::logging::info_kv;
-use crate::types::agent_session::AgentSessionStatus;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{issue_status_to_str, AdvanceIssueStatusInput, IssueRecord, IssueStatus};
 use crate::types::issue_action::{IssueActionActor, IssueActionType};
-use crate::types::session_event::SessionEventType;
 
-use super::archive::cleanup_backlog_session_after_commit;
 use super::service::IssueService;
 use super::stage_transition_execution::advance_to_execution_or_done;
+use super::stage_transition_sessions::{
+    cleanup_issue_sessions_for_return_in_transaction, cleanup_returned_sessions_after_commit,
+    close_sessions_for_cancelled_in_transaction, pause_running_sessions_for_blocked_in_transaction,
+};
 use super::validation::{issue_database_error, issue_not_found};
 
 pub(super) fn resolve_initial_issue_status(
@@ -193,57 +192,14 @@ fn return_issue_with_session_cleanup(
     .map_err(issue_database_error)?
     .ok_or_else(|| issue_not_found(input.issue_id))?;
 
-    if let Some(linked_session_id) = issue.linked_session_id {
-        if issue.linked_session_status == Some(AgentSessionStatus::Running) {
-            let closed_session = AgentSessionRepository::mark_terminated_in_transaction(
-                &transaction,
-                linked_session_id,
-                AgentSessionStatus::Closed,
-                updated_issue.updated_at,
-            )
-            .map_err(issue_database_error)?
-            .ok_or_else(|| {
-                CommandError::new(CommandErrorCode::IssueValidationFailed, close_err.1)
-                    .with_reason(close_err.0)
-                    .with_detail(
-                        ErrorDetail::new("AgentSession").with_value("sessionId", linked_session_id),
-                    )
-            })?;
-
-            let session_event_payload = json!({
-                "sessionId": closed_session.id,
-                "issueId": closed_session.issue_id,
-                "status": "closed",
-                "reason": session_close_reason,
-                "logPath": closed_session.log_path,
-            })
-            .to_string();
-            EventRepository::insert_session_event_in_transaction(
-                &transaction,
-                closed_session.id,
-                SessionEventType::SessionClosed,
-                &session_event_payload,
-                updated_issue.updated_at,
-            )
-            .map_err(issue_database_error)?;
-        }
-
-        let deleted = AgentSessionRepository::soft_delete_in_transaction(
-            &transaction,
-            linked_session_id,
-            updated_issue.updated_at,
-        )
-        .map_err(issue_database_error)?;
-        if !deleted {
-            return Err(
-                CommandError::new(CommandErrorCode::IssueValidationFailed, remove_err.1)
-                    .with_reason(remove_err.0)
-                    .with_detail(
-                        ErrorDetail::new("AgentSession").with_value("sessionId", linked_session_id),
-                    ),
-            );
-        }
-    }
+    let session_cleanups = cleanup_issue_sessions_for_return_in_transaction(
+        &transaction,
+        input.issue_id,
+        updated_issue.updated_at,
+        session_close_reason,
+        close_err,
+        remove_err,
+    )?;
 
     insert_status_changed_action(
         &transaction,
@@ -260,14 +216,11 @@ fn return_issue_with_session_cleanup(
 
     transaction.commit().map_err(issue_database_error)?;
 
-    if let Some(linked_session_id) = issue.linked_session_id {
-        cleanup_backlog_session_after_commit(
-            &service.data_dir,
-            service.issue_repository.connection(),
-            linked_session_id,
-            issue.linked_session_log_path.as_deref(),
-        );
-    }
+    cleanup_returned_sessions_after_commit(
+        &service.data_dir,
+        service.issue_repository.connection(),
+        &session_cleanups,
+    );
 
     service.hydrate_issue(saved_issue)
 }
@@ -292,56 +245,11 @@ fn transition_to_blocked(
     .map_err(issue_database_error)?
     .ok_or_else(|| issue_not_found(input.issue_id))?;
 
-    if let Some(linked_session_id) = IssueRepository::find_linked_session_id_in_transaction(
+    pause_running_sessions_for_blocked_in_transaction(
         &transaction,
-        input.project_id,
         input.issue_id,
-    )
-    .map_err(issue_database_error)?
-    {
-        if let Some(session) =
-            AgentSessionRepository::find_by_id_in_transaction(&transaction, linked_session_id)
-                .map_err(issue_database_error)?
-        {
-            if session.status == AgentSessionStatus::Running {
-                let stopped_session = AgentSessionRepository::mark_terminated_in_transaction(
-                    &transaction,
-                    linked_session_id,
-                    AgentSessionStatus::Stopped,
-                    updated_issue.updated_at,
-                )
-                .map_err(issue_database_error)?
-                .ok_or_else(|| {
-                    CommandError::new(
-                        CommandErrorCode::IssueValidationFailed,
-                        "Failed to pause linked agent session when marking issue blocked.",
-                    )
-                    .with_reason("blockedPauseSessionFailed")
-                    .with_detail(
-                        ErrorDetail::new("AgentSession").with_value("sessionId", linked_session_id),
-                    )
-                })?;
-
-                let session_event_payload = json!({
-                    "sessionId": stopped_session.id,
-                    "issueId": stopped_session.issue_id,
-                    "status": "stopped",
-                    "exitCode": Value::Null,
-                    "reason": "status_menu_blocked",
-                    "logPath": stopped_session.log_path,
-                })
-                .to_string();
-                EventRepository::insert_session_event_in_transaction(
-                    &transaction,
-                    stopped_session.id,
-                    SessionEventType::SessionExited,
-                    &session_event_payload,
-                    updated_issue.updated_at,
-                )
-                .map_err(issue_database_error)?;
-            }
-        }
-    }
+        updated_issue.updated_at,
+    )?;
 
     insert_status_changed_action(
         &transaction,
@@ -379,66 +287,11 @@ fn transition_to_cancelled(
     .map_err(issue_database_error)?
     .ok_or_else(|| issue_not_found(input.issue_id))?;
 
-    if let Some(linked_session_id) = IssueRepository::find_linked_session_id_in_transaction(
+    close_sessions_for_cancelled_in_transaction(
         &transaction,
-        input.project_id,
         input.issue_id,
-    )
-    .map_err(issue_database_error)?
-    {
-        if let Some(session) =
-            AgentSessionRepository::find_by_id_in_transaction(&transaction, linked_session_id)
-                .map_err(issue_database_error)?
-        {
-            if session.status != AgentSessionStatus::Closed {
-                let closed_session = if session.status == AgentSessionStatus::Running
-                    && session.closed_at.is_none()
-                {
-                    AgentSessionRepository::mark_terminated_in_transaction(
-                        &transaction,
-                        linked_session_id,
-                        AgentSessionStatus::Closed,
-                        updated_issue.updated_at,
-                    )
-                    .map_err(issue_database_error)?
-                } else {
-                    IssueStageRepository::close_non_closed_session_in_transaction(
-                        &transaction,
-                        linked_session_id,
-                        updated_issue.updated_at,
-                    )
-                    .map_err(issue_database_error)?
-                }
-                .ok_or_else(|| {
-                    CommandError::new(
-                        CommandErrorCode::IssueValidationFailed,
-                        "Failed to close linked agent session when cancelling issue.",
-                    )
-                    .with_reason("cancelledCloseSessionFailed")
-                    .with_detail(
-                        ErrorDetail::new("AgentSession").with_value("sessionId", linked_session_id),
-                    )
-                })?;
-
-                let session_event_payload = json!({
-                    "sessionId": closed_session.id,
-                    "issueId": closed_session.issue_id,
-                    "status": "closed",
-                    "reason": "status_menu_cancelled",
-                    "logPath": closed_session.log_path,
-                })
-                .to_string();
-                EventRepository::insert_session_event_in_transaction(
-                    &transaction,
-                    closed_session.id,
-                    SessionEventType::SessionClosed,
-                    &session_event_payload,
-                    updated_issue.updated_at,
-                )
-                .map_err(issue_database_error)?;
-            }
-        }
-    }
+        updated_issue.updated_at,
+    )?;
 
     insert_status_changed_action(
         &transaction,

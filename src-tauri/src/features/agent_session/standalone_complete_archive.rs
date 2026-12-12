@@ -86,6 +86,19 @@ impl AgentSessionService<'_> {
             return Err(agent_session_database_error(error));
         }
 
+        if worktree_cleaned {
+            if let Err(error) =
+                super::standalone_complete_git::mark_standalone_worktree_cleaned_in_transaction(
+                    &transaction,
+                    ctx.session.workspace_path.as_deref(),
+                    completed_at,
+                )
+            {
+                rollback_standalone_temp_archive(&archive);
+                return Err(agent_session_database_error(error));
+            }
+        }
+
         if let Err(error) = transaction.commit() {
             rollback_standalone_temp_archive(&archive);
             return Err(agent_session_database_error(error));

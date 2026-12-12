@@ -203,12 +203,14 @@ impl AgentSessionService<'_> {
         match effective_owner {
             WorktreeOwner::Redwhisk => {
                 if let Err(block) = reconcile_standalone_worktree(
+                    self.issue_repository.connection(),
+                    session.id,
                     &project.repo_path,
                     reconcile_path,
                     ctx.workspace_branch.as_deref(),
                     ctx.target_branch.as_deref(),
                     dirty_skipped,
-                ) {
+                )? {
                     return Ok(blocked_from_merge(&ctx, block));
                 }
                 self.finish_standalone_completion(
@@ -238,12 +240,14 @@ impl AgentSessionService<'_> {
                 ),
                 Some(true) => {
                     if let Err(block) = reconcile_standalone_worktree(
+                        self.issue_repository.connection(),
+                        session.id,
                         &project.repo_path,
                         reconcile_path,
                         ctx.workspace_branch.as_deref(),
                         ctx.target_branch.as_deref(),
                         dirty_skipped,
-                    ) {
+                    )? {
                         return Ok(blocked_from_merge(&ctx, block));
                     }
                     self.finish_standalone_completion(

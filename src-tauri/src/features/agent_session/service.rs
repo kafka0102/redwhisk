@@ -360,7 +360,19 @@ impl<'connection> AgentSessionService<'connection> {
             .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id)));
         };
 
+        super::worktree_cleanup_gate::can_physically_cleanup_managed_worktree(
+            self.issue_repository.connection(),
+            input.project_id,
+            workspace_path,
+            &[],
+            "worktreeHasRunningTurn",
+        )?;
+
         if !Path::new(workspace_path).exists() {
+            let _ = super::worktree_cleanup_gate::mark_worktree_cleaned(
+                self.issue_repository.connection(),
+                workspace_path,
+            );
             return Ok(DeleteIssueWorktreeResult {
                 issue_id: input.issue_id,
                 deleted: false,
@@ -386,6 +398,10 @@ impl<'connection> AgentSessionService<'connection> {
                 .with_reason("worktreeDeleteFailed")
                 .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
             },
+        )?;
+        super::worktree_cleanup_gate::mark_worktree_cleaned(
+            self.issue_repository.connection(),
+            workspace_path,
         )?;
 
         Ok(DeleteIssueWorktreeResult {

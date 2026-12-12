@@ -1,14 +1,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::{
     reclaim_incremental_pages, DatabaseConfig, DEFAULT_INCREMENTAL_VACUUM_PAGES,
 };
 use crate::db::migrations::MigrationRunner;
 use crate::features::agent_session::{
-    cleanup_backlog_session_storage, cleanup_completed_session_storage,
-    remove_managed_session_log_file, remove_session_attachments_dir, IssueSessionArchive,
+    cleanup_completed_session_storage, remove_managed_session_log_file,
+    remove_session_attachments_dir, IssueSessionArchive,
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
@@ -32,20 +31,6 @@ pub(super) fn cleanup_runtime_issue_log(data_dir: &Path, archive: Option<&IssueS
         &archive.runtime_path,
         &archive.archive_path,
     );
-}
-
-pub(super) fn cleanup_backlog_session_after_commit(
-    data_dir: &Path,
-    connection: &rusqlite::Connection,
-    session_id: i64,
-    log_path: Option<&str>,
-) {
-    let runtime_log_path = AgentSessionRepository::new(connection)
-        .find_runtime_log_path_for_cleanup(session_id)
-        .ok()
-        .flatten();
-    cleanup_backlog_session_storage(data_dir, session_id, log_path, runtime_log_path.as_deref());
-    reclaim_incremental_pages(connection, DEFAULT_INCREMENTAL_VACUUM_PAGES);
 }
 
 pub(super) fn cleanup_deleted_issue_disk_and_reclaim(

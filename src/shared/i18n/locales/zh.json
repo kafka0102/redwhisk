@@ -1386,6 +1386,7 @@
       "originalSessionProjectDirMissing": "原工作区目录和项目主目录均不存在，无法打开原始会话。",
       "worktreeDeleteFailed": "删除 worktree 失败。",
       "worktreeHasRunningTurn": "该工作区仍有进行中的智能体任务，无法删除。",
+      "worktreeInUse": "该工作区仍被其他活跃 Agent 会话占用，无法删除。",
       "worktreePathRequired": "删除 worktree 需要提供工作区路径。"
     },
     "ISSUE_NOT_FOUND": {

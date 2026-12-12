@@ -17,7 +17,7 @@ use crate::db::completion_attempt_repository::CompletionAttemptRepository;
 use crate::features::agent_session::agent_session_error_to_command_error;
 use crate::features::issue::completion::formatting::build_agent_commit_completion_prompt;
 use crate::features::issue::completion::git_reconcile::{
-    discard_session_workspace_changes, merge_block_from_worktree_error, reconcile_session_worktree,
+    merge_block_from_worktree_error, reconcile_session_worktree_with_gate,
     WorktreeMergeBlockDescription,
 };
 use crate::features::issue::completion::state_machine::{
@@ -68,6 +68,7 @@ impl<'connection> CompletionFlow<'_, 'connection> {
         let mut new_state = transition.new_state;
         let mut completed_issue: Option<IssueRecord> = None;
         let mut merge_block: Option<WorktreeMergeBlockDescription> = None;
+        let mut worktree_reconciled = false;
 
         for effect in &transition.effects {
             match effect {
@@ -193,14 +194,10 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                     }
                 }
                 Effect::AttemptRebaseAndCleanup { on_failure } => {
-                    // Skip / ignore_dirty：对账前先丢弃 Agent worktree 未提交改动（ADR-0026）。
-                    let reconcile_result = if new_state.dirty_already_skipped() {
-                        discard_session_workspace_changes(ctx.session)
-                            .and_then(|_| reconcile_session_worktree(ctx.repo_path, ctx.session))
-                    } else {
-                        reconcile_session_worktree(ctx.repo_path, ctx.session)
-                    };
-                    if let Err(error) = reconcile_result {
+                    let conn = self.service.issue_repository.connection();
+                    let skip_dirty = new_state.dirty_already_skipped();
+                    if let Err(error) = reconcile_session_worktree_with_gate(conn, ctx, skip_dirty)?
+                    {
                         match on_failure {
                             FailurePolicy::Block => {
                                 merge_block = Some(merge_block_from_worktree_error(&error));
@@ -208,7 +205,6 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                                 new_state.failure_reason = Some(error.to_string());
                                 break;
                             }
-                            // 状态机当前只为该 effect 产 Block；HardError 保留为硬错误。
                             FailurePolicy::HardError => {
                                 return Err(CommandError::new(
                                     CommandErrorCode::IssueValidationFailed,
@@ -222,6 +218,7 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                             }
                         }
                     }
+                    worktree_reconciled = true;
                 }
                 Effect::CommitCompletion { snapshot, option } => {
                     let completed = self.complete_issue_flow_transaction(
@@ -232,6 +229,7 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                         None,
                         None,
                         new_state.dirty_already_skipped(),
+                        worktree_reconciled,
                     )?;
                     completed_issue = Some(completed);
                     self.write_back_completion(ctx, &new_state)?;

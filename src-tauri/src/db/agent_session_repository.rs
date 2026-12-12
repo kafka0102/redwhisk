@@ -1,6 +1,7 @@
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 use crate::db::issue_session_query::PRIMARY_SESSION_ORDER_SQL;
+use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{
     workspace_mode_to_str, AgentSessionAttention, AgentSessionKind, AgentSessionRecord,
@@ -704,6 +705,13 @@ impl<'connection> AgentSessionRepository<'connection> {
         if changed == 0 {
             return Ok(None);
         }
+        if status == AgentSessionStatus::Closed {
+            WorktreeRefcountRepository::release_lease_for_session_in_transaction(
+                transaction,
+                session_id,
+                terminated_at,
+            )?;
+        }
 
         find_by_id_on_connection(transaction, session_id)
     }
@@ -729,6 +737,14 @@ impl<'connection> AgentSessionRepository<'connection> {
                 session_id
             ],
         )?;
+
+        if changed > 0 && status == AgentSessionStatus::Closed {
+            WorktreeRefcountRepository::release_lease_for_session_in_transaction(
+                transaction,
+                session_id,
+                terminated_at,
+            )?;
+        }
 
         Ok(changed > 0)
     }
@@ -757,6 +773,11 @@ impl<'connection> AgentSessionRepository<'connection> {
         if changed == 0 {
             return Ok(None);
         }
+        WorktreeRefcountRepository::release_lease_for_session_in_transaction(
+            transaction,
+            session_id,
+            completed_at,
+        )?;
 
         find_by_id_on_connection(transaction, session_id)
     }
@@ -1094,6 +1115,14 @@ impl<'connection> AgentSessionRepository<'connection> {
              WHERE id = ?2 AND del = 0",
             params![deleted_at, session_id],
         )?;
+
+        if changed > 0 {
+            WorktreeRefcountRepository::release_lease_for_session_in_transaction(
+                transaction,
+                session_id,
+                deleted_at,
+            )?;
+        }
 
         Ok(changed > 0)
     }

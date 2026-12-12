@@ -1,5 +1,9 @@
 use std::path::Path;
 
+use rusqlite::Connection;
+
+use super::effect_interpreter::EffectContext;
+use crate::db::agent_session_multi_repository::AgentSessionMultiRepository;
 use crate::git::operation_state::GitOperationState;
 use crate::git::status::GitSnapshot;
 use crate::git::worktree::{
@@ -7,7 +11,7 @@ use crate::git::worktree::{
     reconcile_worktree, GitWorktreeError, MergeBlockClassification, MissingWorktreeAssessment,
     WorktreeReconcileRequest,
 };
-use crate::types::agent_session::AgentSessionRecord;
+use crate::types::agent_session::{AgentSessionRecord, WorkspaceMode};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 pub(crate) fn discard_session_workspace_changes(
@@ -17,6 +21,50 @@ pub(crate) fn discard_session_workspace_changes(
         return Ok(());
     };
     discard_worktree_changes(Path::new(workspace_path))
+}
+
+pub(crate) fn reconcile_session_worktree_with_gate(
+    connection: &Connection,
+    ctx: &EffectContext<'_>,
+    skip_dirty: bool,
+) -> Result<Result<(), GitWorktreeError>, CommandError> {
+    ensure_completion_worktree_unreferenced(connection, ctx.issue.id, ctx.session)?;
+    Ok(if skip_dirty {
+        discard_session_workspace_changes(ctx.session)
+            .and_then(|_| reconcile_session_worktree(ctx.repo_path, ctx.session))
+    } else {
+        reconcile_session_worktree(ctx.repo_path, ctx.session)
+    })
+}
+
+pub(crate) fn ensure_completion_worktree_unreferenced(
+    connection: &Connection,
+    issue_id: i64,
+    session: &AgentSessionRecord,
+) -> Result<(), CommandError> {
+    if session.workspace_mode != WorkspaceMode::Worktree {
+        return Ok(());
+    }
+    let Some(workspace_path) = session
+        .workspace_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+    else {
+        return Ok(());
+    };
+    let mut excluded_session_ids: Vec<i64> = AgentSessionMultiRepository::new(connection)
+        .list_non_deleted_by_issue_id(issue_id)
+        .map(|sessions| sessions.into_iter().map(|s| s.id).collect())
+        .unwrap_or_default();
+    if !excluded_session_ids.contains(&session.id) {
+        excluded_session_ids.push(session.id);
+    }
+    crate::features::agent_session::worktree_cleanup_gate::ensure_worktree_unreferenced(
+        connection,
+        workspace_path,
+        &excluded_session_ids,
+    )
 }
 
 pub(crate) fn reconcile_session_worktree(

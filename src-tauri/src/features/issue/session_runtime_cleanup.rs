@@ -5,9 +5,14 @@ use tauri::Emitter;
 
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
+use crate::db::agent_session_multi_repository::AgentSessionMultiRepository;
+use crate::db::connection::{DatabaseConfig, DATABASE_FILE_NAME};
+use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
 use crate::features::project_terminal::{ProjectTerminalRegistry, ProjectTerminalService};
 use crate::types::agent_session::AgentSessionStatus;
 use crate::types::issue::{DeleteIssueResult, IssueRecord};
+
+use super::time::current_epoch_millis_for_db;
 
 const AGENT_SESSION_LIST_CHANGED_EVENT: &str = "agent-session-list-changed";
 
@@ -68,6 +73,124 @@ pub(super) fn shutdown_issue_session_after_status_change(
     }
 
     None
+}
+
+pub(super) fn list_issue_session_snapshots_in_data_dir(
+    data_dir: &Path,
+    issue_id: i64,
+) -> Vec<(i64, AgentSessionStatus)> {
+    if !data_dir.join(DATABASE_FILE_NAME).exists() {
+        return Vec::new();
+    }
+    let Ok(database) = DatabaseConfig::new(data_dir).open() else {
+        return Vec::new();
+    };
+    AgentSessionMultiRepository::new(&database.connection)
+        .list_non_deleted_by_issue_id(issue_id)
+        .map(|sessions| {
+            sessions
+                .into_iter()
+                .map(|session| (session.id, session.status))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(super) fn shutdown_issue_sessions_after_status_change_in_data_dir(
+    data_dir: &Path,
+    pty_sessions: &PtySessionManager,
+    agent_sessions: &AgentSessionRegistry,
+    project_terminals: &ProjectTerminalRegistry,
+    previous_sessions: &[(i64, AgentSessionStatus)],
+    previous_issue: Option<&IssueRecord>,
+    issue: &IssueRecord,
+) -> Vec<(i64, &'static str)> {
+    let current_sessions = list_issue_session_snapshots_in_data_dir(data_dir, issue.id);
+    if previous_sessions.is_empty() && current_sessions.is_empty() {
+        return shutdown_issue_session_after_status_change(
+            pty_sessions,
+            agent_sessions,
+            project_terminals,
+            previous_issue,
+            issue,
+        )
+        .into_iter()
+        .collect();
+    }
+
+    let mut events = Vec::new();
+    for (session_id, prev_status) in previous_sessions {
+        let current_status = current_sessions
+            .iter()
+            .find(|(id, _)| id == session_id)
+            .map(|(_, status)| status);
+        match (prev_status, current_status) {
+            (_, None) => {
+                shutdown_runtime_session(
+                    pty_sessions,
+                    agent_sessions,
+                    project_terminals,
+                    *session_id,
+                );
+                events.push((*session_id, "session_updated"));
+            }
+            (prev, Some(AgentSessionStatus::Closed)) if *prev != AgentSessionStatus::Closed => {
+                shutdown_runtime_session(
+                    pty_sessions,
+                    agent_sessions,
+                    project_terminals,
+                    *session_id,
+                );
+                events.push((*session_id, "session_closed"));
+            }
+            (AgentSessionStatus::Running, Some(AgentSessionStatus::Stopped)) => {
+                shutdown_runtime_session(
+                    pty_sessions,
+                    agent_sessions,
+                    project_terminals,
+                    *session_id,
+                );
+                events.push((*session_id, "session_updated"));
+            }
+            _ => {}
+        }
+    }
+    for (session_id, status) in &current_sessions {
+        if *status == AgentSessionStatus::Closed && !events.iter().any(|(id, _)| id == session_id) {
+            shutdown_runtime_session(pty_sessions, agent_sessions, project_terminals, *session_id);
+            events.push((*session_id, "session_closed"));
+        }
+    }
+    events
+}
+
+pub(super) fn shutdown_closed_issue_sessions_in_data_dir(
+    data_dir: &Path,
+    pty_sessions: &PtySessionManager,
+    agent_sessions: &AgentSessionRegistry,
+    project_terminals: &ProjectTerminalRegistry,
+    issue: &IssueRecord,
+) -> Vec<i64> {
+    let current_sessions = list_issue_session_snapshots_in_data_dir(data_dir, issue.id);
+    if current_sessions.is_empty() {
+        return shutdown_closed_issue_session(
+            pty_sessions,
+            agent_sessions,
+            project_terminals,
+            issue,
+        )
+        .into_iter()
+        .collect();
+    }
+
+    let mut closed_ids = Vec::new();
+    for (session_id, status) in current_sessions {
+        if status == AgentSessionStatus::Closed {
+            shutdown_runtime_session(pty_sessions, agent_sessions, project_terminals, session_id);
+            closed_ids.push(session_id);
+        }
+    }
+    closed_ids
 }
 
 pub(super) fn shutdown_closed_issue_session(
@@ -183,11 +306,9 @@ pub(super) fn cleanup_deleted_issue_runtime_core(
     }
 
     for &session_id in &result.cleanup_session_ids {
-        ProjectTerminalService::close_temporary_terminals_for_agent_session(
-            project_terminals,
-            pty_sessions,
-            session_id,
-        );
+        if result.linked_session_id != Some(session_id) {
+            shutdown_runtime_session(pty_sessions, agent_sessions, project_terminals, session_id);
+        }
     }
 
     crate::features::agent_session::remove_session_log_file(
@@ -209,7 +330,27 @@ pub(super) fn cleanup_deleted_issue_runtime_core(
                 &cleanup.workspace_branch,
             );
         }
-        worktree_cleaned = true;
+        if !Path::new(&cleanup.workspace_path).exists() {
+            worktree_cleaned = true;
+            if data_dir.join(DATABASE_FILE_NAME).exists() {
+                if let (Ok(database), Ok(now_ms)) = (
+                    DatabaseConfig::new(data_dir).open(),
+                    current_epoch_millis_for_db(),
+                ) {
+                    if let Ok(tx) = database.connection.unchecked_transaction() {
+                        if WorktreeRefcountRepository::mark_cleaned_by_workspace_path_in_transaction(
+                            &tx,
+                            &cleanup.workspace_path,
+                            now_ms,
+                        )
+                        .is_ok()
+                        {
+                            let _ = tx.commit();
+                        }
+                    }
+                }
+            }
+        }
     }
 
     CleanupDeletedIssueRuntimeOutcome {

@@ -242,54 +242,83 @@ pub(super) fn assess_missing_standalone_worktree(
 }
 
 pub(super) fn reconcile_standalone_worktree(
+    connection: &rusqlite::Connection,
+    session_id: i64,
     repo_path: &str,
     workspace_path: Option<&str>,
     workspace_branch: Option<&str>,
     target_branch: Option<&str>,
     discard_dirty: bool,
-) -> Result<(), StandaloneMergeBlock> {
+) -> Result<Result<(), StandaloneMergeBlock>, CommandError> {
     let Some(workspace_path) = workspace_path
         .map(str::trim)
         .filter(|path| !path.is_empty())
     else {
-        return Err(StandaloneMergeBlock {
+        return Ok(Err(StandaloneMergeBlock {
             reason: "git_command_failed".to_string(),
             message: "Missing agent worktree path metadata; cannot merge into target branch."
                 .to_string(),
-        });
+        }));
     };
     let Some(workspace_branch) = workspace_branch
         .map(str::trim)
         .filter(|branch| !branch.is_empty())
     else {
-        return Err(StandaloneMergeBlock {
+        return Ok(Err(StandaloneMergeBlock {
             reason: "git_command_failed".to_string(),
             message: "Missing agent worktree branch metadata; cannot merge into target branch."
                 .to_string(),
-        });
+        }));
     };
     let Some(target_branch) = target_branch
         .map(str::trim)
         .filter(|branch| !branch.is_empty())
     else {
-        return Err(StandaloneMergeBlock {
+        return Ok(Err(StandaloneMergeBlock {
             reason: "git_command_failed".to_string(),
             message: "Missing target branch metadata; cannot merge into target branch.".to_string(),
-        });
+        }));
     };
 
+    super::worktree_cleanup_gate::ensure_worktree_unreferenced(
+        connection,
+        workspace_path,
+        &[session_id],
+    )?;
+
     if discard_dirty {
-        discard_worktree_changes(workspace_path)
-            .map_err(|error| merge_block_from_worktree_error(&error))?;
+        if let Err(error) = discard_worktree_changes(workspace_path) {
+            return Ok(Err(merge_block_from_worktree_error(&error)));
+        }
     }
 
-    reconcile_worktree(WorktreeReconcileRequest {
+    Ok(reconcile_worktree(WorktreeReconcileRequest {
         repo_path: Path::new(repo_path),
         workspace_path: Path::new(workspace_path),
         workspace_branch,
         target_branch,
     })
-    .map_err(|error| merge_block_from_worktree_error(&error))
+    .map_err(|error| merge_block_from_worktree_error(&error)))
+}
+
+pub(super) fn mark_standalone_worktree_cleaned_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    workspace_path: Option<&str>,
+    cleaned_at: i64,
+) -> rusqlite::Result<()> {
+    if let Some(path) = workspace_path
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+    {
+        if !Path::new(path).exists() {
+            super::worktree_cleanup_gate::mark_worktree_cleaned_in_transaction(
+                transaction,
+                path,
+                cleaned_at,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn merge_block_from_worktree_error(error: &GitWorktreeError) -> StandaloneMergeBlock {
