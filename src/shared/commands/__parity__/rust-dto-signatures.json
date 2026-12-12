@@ -972,6 +972,23 @@
         "updatedAt": "required"
       }
     },
+    "IssueBoardStageSettingsChangedEvent": {
+      "fields": {
+        "affectedProjectIds": "required",
+        "migratedIssueCount": "required",
+        "settings": "required"
+      }
+    },
+    "IssueBoardStageSettingsRecord": {
+      "fields": {
+        "blockedCount": "required",
+        "cancelledCount": "required",
+        "enableBlockedStage": "required",
+        "enableCancelledStage": "required",
+        "enablePlanningStage": "required",
+        "planningCount": "required"
+      }
+    },
     "IssueCompletionFlowRecord": {
       "fields": {
         "actualPath": "required",
@@ -2094,6 +2111,14 @@
         "title": "required"
       }
     },
+    "UpdateIssueBoardStageSettingsInput": {
+      "fields": {
+        "confirmMigrateToBacklog": "required",
+        "enableBlockedStage": "required",
+        "enableCancelledStage": "required",
+        "enablePlanningStage": "required"
+      }
+    },
     "UpdateIssueInput": {
       "fields": {
         "attachments": "required",
@@ -2575,6 +2600,7 @@
         "PROJECT_TERMINAL_VALIDATION_FAILED",
         "PROJECT_TERMINAL_START_FAILED",
         "SETTINGS_PERSISTENCE_FAILED",
+        "SETTINGS_VALIDATION_FAILED",
         "AGENT_PROFILE_VALIDATION_FAILED",
         "AGENT_COMMAND_UNAVAILABLE",
         "USER_PROFILE_PERSISTENCE_FAILED",

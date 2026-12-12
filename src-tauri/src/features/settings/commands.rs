@@ -1,3 +1,4 @@
+use serde::Serialize;
 use tauri::{Emitter, State};
 
 use super::service::SettingsService;
@@ -8,6 +9,10 @@ use crate::types::agent_profile::{
     SaveAgentProfileInput, TestAgentCommandInput,
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
+use crate::types::issue_board_stage::{
+    IssueBoardStageSettingsRecord, UpdateIssueBoardStageSettingsInput,
+    ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT,
+};
 use crate::types::project_label::{
     DeleteProjectLabelInput, ListProjectLabelsInput, ProjectLabelListResponse, ProjectLabelRecord,
     SaveProjectLabelInput,
@@ -215,6 +220,119 @@ pub fn update_user_profile(
 fn emit_user_profile_changed(app: &tauri::AppHandle, profile: &UserProfileRecord) {
     let event = super::user_profile::build_user_profile_changed_event(profile);
     let _ = app.emit(USER_PROFILE_CHANGED_EVENT, event);
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct IssueBoardStageAgentSessionListChangedPayload {
+    project_id: i64,
+    session_id: Option<i64>,
+    reason: &'static str,
+}
+
+#[tauri::command]
+pub async fn get_issue_board_stage_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<IssueBoardStageSettingsRecord, CommandError> {
+    let data_dir = prepare_settings_data_dir(&app, &state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        super::issue_board_stage_settings::get_issue_board_stage_settings_in_data_dir(data_dir)
+    })
+    .await
+    .map_err(|error| {
+        CommandError::new(
+            CommandErrorCode::SettingsPersistenceFailed,
+            "Failed to load issue board stage settings.",
+        )
+        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
+    })?
+}
+
+#[tauri::command]
+pub async fn update_issue_board_stage_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: UpdateIssueBoardStageSettingsInput,
+) -> Result<IssueBoardStageSettingsRecord, CommandError> {
+    let data_dir = prepare_settings_data_dir(&app, &state)?;
+    let pty_sessions = state.pty_sessions.clone();
+    let agent_sessions = state.agent_sessions.clone();
+    let project_terminals = state.project_terminals.clone();
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let outcome =
+            super::issue_board_stage_settings::update_issue_board_stage_settings_with_outcome_in_data_dir(
+                data_dir, input,
+            )?;
+
+        for session in &outcome.cleaned_sessions {
+            crate::features::issue::shutdown_runtime_session(
+                &pty_sessions,
+                &agent_sessions,
+                &project_terminals,
+                session.session_id,
+            );
+            let reason = if session.was_running {
+                "session_closed"
+            } else {
+                "session_updated"
+            };
+            emit_issue_board_stage_agent_session_list_changed(
+                &app_handle,
+                session.project_id,
+                session.session_id,
+                reason,
+            );
+        }
+
+        for &project_id in &outcome.affected_project_ids {
+            crate::features::project::commands::emit_project_list_changed(
+                &app_handle,
+                project_id,
+                "issue_activity",
+            );
+        }
+
+        let event =
+            super::issue_board_stage_settings::build_issue_board_stage_settings_changed_event(
+                &outcome,
+            );
+        emit_issue_board_stage_settings_changed(&app_handle, &event);
+
+        Ok(outcome.settings)
+    })
+    .await
+    .map_err(|error| {
+        CommandError::new(
+            CommandErrorCode::SettingsPersistenceFailed,
+            "Failed to save issue board stage settings.",
+        )
+        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
+    })?
+}
+
+fn emit_issue_board_stage_agent_session_list_changed(
+    app: &tauri::AppHandle,
+    project_id: i64,
+    session_id: i64,
+    reason: &'static str,
+) {
+    let _ = app.emit(
+        "agent-session-list-changed",
+        IssueBoardStageAgentSessionListChangedPayload {
+            project_id,
+            session_id: Some(session_id),
+            reason,
+        },
+    );
+}
+
+fn emit_issue_board_stage_settings_changed(
+    app: &tauri::AppHandle,
+    event: &crate::types::issue_board_stage::IssueBoardStageSettingsChangedEvent,
+) {
+    let _ = app.emit(ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT, event);
 }
 
 pub(crate) fn prepare_settings_data_dir_for_hooks(

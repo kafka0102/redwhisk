@@ -1,5 +1,5 @@
 use chrono::Utc;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
 pub const LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY: &str = "last_used_agent_launch";
 pub const ENABLE_PLANNING_STAGE_PREFERENCE_KEY: &str = "enable_planning_stage";
@@ -43,15 +43,29 @@ impl<'connection> AppPreferencesRepository<'connection> {
     }
 
     pub fn set(&self, key: &str, value: &str) -> rusqlite::Result<()> {
-        let updated_at = Utc::now().to_rfc3339();
-        self.connection.execute(
-            "INSERT INTO app_preferences (key, value, updated_at)
-             VALUES (?1, ?2, ?3)
-             ON CONFLICT(key) DO UPDATE
-             SET value = excluded.value,
-                 updated_at = excluded.updated_at",
-            params![key, value, updated_at],
-        )?;
+        set_preference_on_connection(self.connection, key, value)
+    }
+
+    pub fn set_issue_board_stage_flags_in_transaction(
+        transaction: &Transaction<'_>,
+        flags: IssueBoardStageFlags,
+    ) -> rusqlite::Result<()> {
+        for (key, enabled) in [
+            (
+                ENABLE_PLANNING_STAGE_PREFERENCE_KEY,
+                flags.enable_planning_stage,
+            ),
+            (
+                ENABLE_BLOCKED_STAGE_PREFERENCE_KEY,
+                flags.enable_blocked_stage,
+            ),
+            (
+                ENABLE_CANCELLED_STAGE_PREFERENCE_KEY,
+                flags.enable_cancelled_stage,
+            ),
+        ] {
+            set_preference_on_connection(transaction, key, if enabled { "true" } else { "false" })?;
+        }
         Ok(())
     }
 
@@ -73,6 +87,23 @@ impl<'connection> AppPreferencesRepository<'connection> {
                 != Some("false"),
         })
     }
+}
+
+fn set_preference_on_connection(
+    connection: &Connection,
+    key: &str,
+    value: &str,
+) -> rusqlite::Result<()> {
+    let updated_at = Utc::now().to_rfc3339();
+    connection.execute(
+        "INSERT INTO app_preferences (key, value, updated_at)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE
+         SET value = excluded.value,
+             updated_at = excluded.updated_at",
+        params![key, value, updated_at],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -220,6 +251,52 @@ mod tests {
                 enable_blocked_stage: true,
                 enable_cancelled_stage: true,
             }
+        );
+    }
+
+    #[test]
+    fn set_issue_board_stage_flags_in_transaction_persists_booleans_and_overwrites() {
+        let (_dir, mut conn) = open_migrated_connection();
+        {
+            let tx = conn.transaction().expect("begin transaction");
+            AppPreferencesRepository::set_issue_board_stage_flags_in_transaction(
+                &tx,
+                IssueBoardStageFlags {
+                    enable_planning_stage: false,
+                    enable_blocked_stage: false,
+                    enable_cancelled_stage: true,
+                },
+            )
+            .expect("write flags in transaction");
+            tx.commit().expect("commit");
+        }
+
+        let repo = AppPreferencesRepository::new(&conn);
+        assert_eq!(
+            repo.get_issue_board_stage_flags().expect("read flags"),
+            IssueBoardStageFlags {
+                enable_planning_stage: false,
+                enable_blocked_stage: false,
+                enable_cancelled_stage: true,
+            }
+        );
+        assert_eq!(
+            repo.get(ENABLE_PLANNING_STAGE_PREFERENCE_KEY)
+                .expect("raw planning")
+                .as_deref(),
+            Some("false")
+        );
+        assert_eq!(
+            repo.get(ENABLE_BLOCKED_STAGE_PREFERENCE_KEY)
+                .expect("raw blocked")
+                .as_deref(),
+            Some("false")
+        );
+        assert_eq!(
+            repo.get(ENABLE_CANCELLED_STAGE_PREFERENCE_KEY)
+                .expect("raw cancelled")
+                .as_deref(),
+            Some("true")
         );
     }
 }

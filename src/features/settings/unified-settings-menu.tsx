@@ -57,6 +57,11 @@ export function UnifiedSettingsMenu({
       label: t("globalSettings.profile"),
     },
     {
+      key: "board",
+      icon: Kanban,
+      label: t("settings.unified.issueBoard"),
+    },
+    {
       key: "projects",
       icon: FolderKanban,
       label: t("settings.unified.projects"),

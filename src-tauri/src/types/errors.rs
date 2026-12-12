@@ -32,6 +32,7 @@ pub enum CommandErrorCode {
     ProjectTerminalValidationFailed,
     ProjectTerminalStartFailed,
     SettingsPersistenceFailed,
+    SettingsValidationFailed,
     AgentProfileValidationFailed,
     AgentCommandUnavailable,
     UserProfilePersistenceFailed,

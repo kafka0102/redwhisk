@@ -1,12 +1,17 @@
 pub mod agent_skill_commands;
 mod agent_skill_swr;
 pub mod commands;
+pub mod issue_board_stage_settings;
 pub mod tui_hook_commands;
 
 mod agent_command_check;
 mod agent_profile_capacity;
 mod builtin_agents;
 
+#[cfg(test)]
+mod issue_board_stage_migration_tests;
+#[cfg(test)]
+mod issue_board_stage_settings_tests;
 mod service;
 #[cfg(test)]
 mod tui_hook_commands_tests;

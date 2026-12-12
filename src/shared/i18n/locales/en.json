@@ -289,6 +289,7 @@
       "groupProject": "Project",
       "groupOther": "Other",
       "generalSettings": "General",
+      "issueBoard": "Issue Board",
       "projects": "Projects",
       "projectGeneral": "Project general",
       "projectIssues": "Issues & completion",
@@ -328,6 +329,21 @@
       "emptyDescription": "Add a local Git repository to manage global visibility, pinning, and removal here.",
       "noMatchTitle": "No matching projects",
       "noMatchDescription": "Try adjusting your filter or search query."
+    },
+    "issueBoard": {
+      "stageOrderTitle": "Stage order & global visibility",
+      "enabledColumnsBadge": "{{count}} columns enabled",
+      "previewLabel": "Enabled board stage order",
+      "enablePlanningTitle": "Enable Planning stage",
+      "enablePlanningDescription": "Placed before Backlog for triage; {{count}} active Planning issues (moved to Backlog if disabled)",
+      "enableBlockedTitle": "Enable Blocked stage",
+      "enableBlockedDescription": "Placed before Done for tasks waiting on external unblocking; {{count}} active Blocked issues (moved to Backlog if disabled)",
+      "enableCancelledTitle": "Enable Cancelled stage",
+      "enableCancelledDescription": "Placed at the end for discarded work; disabling only hides the column and keeps {{count}} historical records",
+      "disableDialogTitle": "Disable \"{{stage}}\" stage",
+      "disableDialogDescription": "There are {{count}} active issues in \"{{stage}}\". Disabling this stage will move them to Backlog.",
+      "disableDialogCancel": "Cancel",
+      "disableDialogConfirm": "Move to Backlog & Disable"
     }
   },
   "projectRemoveDialog": {
@@ -361,6 +377,8 @@
     "attachments": "Attachments",
     "attachmentPreview": "Attachment Preview",
     "backlog": "Backlog",
+    "blocked": "Blocked",
+    "cancelled": "Cancelled",
     "back": "Back",
     "backReadonly": "Back",
     "backEditable": "Back",
@@ -409,6 +427,7 @@
     "noSessionLinked": "No session linked.",
     "openLinkedSession": "Open linked session #{{sessionId}}",
     "openStatusOptions": "Open status options",
+    "planning": "Planning",
     "reopenResumeUnavailable": "The current agent cannot resume this session",
     "previewAttachment": "Preview {{displayName}}",
     "prompt": "Prompt",
@@ -1559,6 +1578,10 @@
       "channelUnavailable": "The local status channel is unavailable",
       "default": "Failed to save settings.",
       "homeUnavailable": "The home directory is unavailable, so the TUI hook registration was not updated."
+    },
+    "SETTINGS_VALIDATION_FAILED": {
+      "default": "Issue board stage settings validation failed.",
+      "stageMigrationConfirmationRequired": "Active issues exist in Planning or Blocked. Confirm moving them to Backlog before disabling the stage."
     },
     "USER_PROFILE_PERSISTENCE_FAILED": {
       "default": "Failed to save profile."

@@ -217,7 +217,9 @@
 }
 
 .settings-section--global-preferences .settings-section__header,
-.settings-section--global-preferences .settings-section__body {
+.settings-section--global-preferences .settings-section__body,
+.settings-section--board .settings-section__header,
+.settings-section--board .settings-section__body {
   width: min(100%, clamp(760px, 84%, 980px));
 }
 
@@ -890,4 +892,120 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.settings-board-card {
+  width: 100%;
+}
+
+.settings-board-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.settings-board-card__title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.settings-board-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-board-preview__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-board-preview__arrow {
+  color: var(--color-text-subtle);
+  font-size: 12px;
+  line-height: 1;
+}
+
+.settings-board-stage-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-board-stage-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.settings-board-stage-dot--planning {
+  background: var(--color-lane-planning-marker);
+}
+
+.settings-board-stage-dot--backlog {
+  background: var(--color-lane-backlog-marker);
+}
+
+.settings-board-stage-dot--running {
+  background: var(--color-lane-running-marker);
+}
+
+.settings-board-stage-dot--review {
+  background: var(--color-lane-review-marker);
+}
+
+.settings-board-stage-dot--blocked {
+  background: var(--color-lane-blocked-marker);
+}
+
+.settings-board-stage-dot--completed {
+  background: var(--color-lane-completed-marker);
+}
+
+.settings-board-stage-dot--cancelled {
+  background: var(--color-lane-cancelled-marker);
+}
+
+.settings-board-stages {
+  display: grid;
+  gap: 12px;
+}
+
+.settings-board-stage-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-board-stage-row__info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.settings-board-stage-row__title {
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.settings-board-stage-row__description {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
 }

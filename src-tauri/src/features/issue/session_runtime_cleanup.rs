@@ -85,7 +85,7 @@ pub(super) fn shutdown_closed_issue_session(
     None
 }
 
-pub(super) fn shutdown_runtime_session(
+pub(crate) fn shutdown_runtime_session(
     pty_sessions: &PtySessionManager,
     agent_sessions: &AgentSessionRegistry,
     project_terminals: &ProjectTerminalRegistry,

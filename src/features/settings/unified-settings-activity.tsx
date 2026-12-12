@@ -20,6 +20,7 @@ import { AboutPanel } from "./about-panel";
 import { AgentsSettingsPanel } from "./settings-agents-panel";
 import { GeneralSettingsPanel } from "./settings-general-panel";
 import { IssuesSettingsPanel } from "./settings-issues-panel";
+import { SettingsIssueBoardPanel } from "./settings-issue-board-panel";
 import { LabelsSettingsPanel } from "./settings-labels-panel";
 import { SettingsProjectsPanel } from "./settings-projects-panel";
 import { SkillsSettingsPanel } from "./settings-skills-panel";
@@ -217,6 +218,13 @@ export function UnifiedSettingsActivity({
               <UnifiedSettingsGeneralPanel />
             ) : activeSection === "profile" ? (
               <UserProfilePanel />
+            ) : activeSection === "board" ? (
+              <SettingsContentFrame
+                sectionClassKey="board"
+                label={t("settings.unified.issueBoard")}
+              >
+                <SettingsIssueBoardPanel />
+              </SettingsContentFrame>
             ) : activeSection === "projects" ? (
               <SettingsContentFrame
                 sectionClassKey="projects"

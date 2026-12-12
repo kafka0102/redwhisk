@@ -1,9 +1,35 @@
-use rusqlite::{params, Transaction};
+use rusqlite::{params, params_from_iter, types::Value, Connection, Transaction};
+use serde_json::json;
 
 use super::agent_session_repository::AgentSessionRepository;
+use super::event_repository::EventRepository;
 use super::issue_repository::IssueRepository;
-use crate::types::agent_session::AgentSessionRecord;
-use crate::types::issue::{issue_status_to_str, IssueRecord, IssueStatus};
+use crate::types::agent_session::{AgentSessionRecord, AgentSessionStatus};
+use crate::types::issue::{issue_status_from_str, issue_status_to_str, IssueRecord, IssueStatus};
+use crate::types::issue_action::{IssueActionActor, IssueActionType};
+use crate::types::session_event::SessionEventType;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OptionalIssueStageCounts {
+    pub planning_count: i64,
+    pub blocked_count: i64,
+    pub cancelled_count: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MigratedDisabledStageSession {
+    pub project_id: i64,
+    pub session_id: i64,
+    pub log_path: Option<String>,
+    pub was_running: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DisabledStageMigrationOutcome {
+    pub migrated_issue_count: i64,
+    pub affected_project_ids: Vec<i64>,
+    pub cleaned_sessions: Vec<MigratedDisabledStageSession>,
+}
 
 pub struct IssueStageRepository;
 
@@ -103,5 +129,149 @@ impl IssueStageRepository {
             return Ok(None);
         }
         AgentSessionRepository::find_by_id_in_transaction(transaction, session_id)
+    }
+
+    /// 统计未移除项目中未删除（`del = 0`）的可裁剪阶段活跃 Issue 数。
+    pub fn count_optional_stage_issues(
+        connection: &Connection,
+    ) -> rusqlite::Result<OptionalIssueStageCounts> {
+        let mut statement = connection.prepare(
+            "SELECT issues.status, COUNT(*)
+             FROM issues
+             INNER JOIN projects ON projects.id = issues.project_id
+             WHERE projects.removed_at IS NULL
+               AND issues.del = 0
+               AND issues.status IN ('planning', 'blocked', 'cancelled')
+             GROUP BY issues.status",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?;
+        let mut counts = OptionalIssueStageCounts::default();
+        for row in rows {
+            let (status, count) = row?;
+            match status.as_str() {
+                "planning" => counts.planning_count = count,
+                "blocked" => counts.blocked_count = count,
+                "cancelled" => counts.cancelled_count = count,
+                _ => {}
+            }
+        }
+        Ok(counts)
+    }
+
+    /// 在单事务内将已关闭的可选阶段（`planning` / `blocked`）活跃 Issue 批量迁入 `backlog`，
+    /// 写 `issue_actions` 并按退回待办同等规则终止（若运行中）且软删除关联 Session。
+    pub fn migrate_disabled_stages_to_backlog_in_transaction(
+        transaction: &Transaction<'_>,
+        disabled_statuses: &[IssueStatus],
+    ) -> rusqlite::Result<DisabledStageMigrationOutcome> {
+        if disabled_statuses.is_empty() {
+            return Ok(DisabledStageMigrationOutcome::default());
+        }
+
+        let placeholders = vec!["?"; disabled_statuses.len()].join(", ");
+        let sql = format!(
+            "SELECT issues.id, issues.project_id, issues.status
+             FROM issues
+             INNER JOIN projects ON projects.id = issues.project_id
+             WHERE projects.removed_at IS NULL
+               AND issues.del = 0
+               AND issues.status IN ({placeholders})
+             ORDER BY issues.project_id ASC, issues.id ASC"
+        );
+        let candidates = {
+            let mut statement = transaction.prepare(&sql)?;
+            let params_iter = disabled_statuses
+                .iter()
+                .map(|status| Value::Text(issue_status_to_str(status).to_string()));
+            let rows = statement.query_map(params_from_iter(params_iter), |row| {
+                let id: i64 = row.get(0)?;
+                let project_id: i64 = row.get(1)?;
+                let status = issue_status_from_str(&row.get::<_, String>(2)?)?;
+                Ok((id, project_id, status))
+            })?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+
+        let mut outcome = DisabledStageMigrationOutcome::default();
+        for (issue_id, project_id, from_status) in candidates {
+            let Some(updated_issue) = IssueRepository::update_status_in_transaction(
+                transaction,
+                project_id,
+                issue_id,
+                IssueStatus::Backlog,
+            )?
+            else {
+                continue;
+            };
+
+            outcome.migrated_issue_count += 1;
+            if outcome.affected_project_ids.last().copied() != Some(project_id) {
+                outcome.affected_project_ids.push(project_id);
+            }
+
+            if let Some(linked_session_id) = updated_issue.linked_session_id {
+                let was_running =
+                    updated_issue.linked_session_status == Some(AgentSessionStatus::Running);
+                if was_running {
+                    if let Some(closed_session) =
+                        AgentSessionRepository::mark_terminated_in_transaction(
+                            transaction,
+                            linked_session_id,
+                            AgentSessionStatus::Closed,
+                            updated_issue.updated_at,
+                        )?
+                    {
+                        let session_event_payload = json!({
+                            "sessionId": closed_session.id,
+                            "issueId": closed_session.issue_id,
+                            "status": "closed",
+                            "reason": "stage_disabled_migration",
+                            "logPath": closed_session.log_path,
+                        })
+                        .to_string();
+                        EventRepository::insert_session_event_in_transaction(
+                            transaction,
+                            closed_session.id,
+                            SessionEventType::SessionClosed,
+                            &session_event_payload,
+                            updated_issue.updated_at,
+                        )?;
+                    }
+                }
+
+                AgentSessionRepository::soft_delete_in_transaction(
+                    transaction,
+                    linked_session_id,
+                    updated_issue.updated_at,
+                )?;
+
+                outcome.cleaned_sessions.push(MigratedDisabledStageSession {
+                    project_id,
+                    session_id: linked_session_id,
+                    log_path: updated_issue.linked_session_log_path.clone(),
+                    was_running,
+                });
+            }
+
+            let action_payload = json!({
+                "fromStatus": issue_status_to_str(&from_status),
+                "toStatus": "backlog",
+                "linkedSessionId": updated_issue.linked_session_id,
+                "reason": "stage_disabled_migration",
+            })
+            .to_string();
+            EventRepository::insert_issue_action_in_transaction(
+                transaction,
+                updated_issue.id,
+                IssueActionType::IssueStatusChanged,
+                &action_payload,
+                updated_issue.updated_at,
+                IssueActionActor::User { profile_id: 1 },
+            )?;
+        }
+
+        Ok(outcome)
     }
 }

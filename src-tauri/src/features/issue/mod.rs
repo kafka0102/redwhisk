@@ -72,6 +72,7 @@ pub(crate) use attachment::{analyze_attachment, sanitize_attachment_file_name};
 #[cfg(test)]
 pub(crate) use remote_create::create_in_data_dir_with_forge;
 pub use service::IssueService;
+pub(crate) use session_runtime_cleanup::shutdown_runtime_session;
 
 pub(crate) use github_issue_mirror::capture_forge_output;
 pub(crate) use github_issue_mirror::capture_forge_stdout;

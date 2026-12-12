@@ -21,6 +21,7 @@ Settings 菜单项由图标和文字组成，按三个固定分组组织：
 - **全局**：
   - `general`（通用设置）：`UnifiedSettingsGeneralPanel`（`src/features/settings/unified-settings-general-panel.tsx`），包含主题、语言、正文内容字号与通知提醒（不含「窗口模式」选择器及待重启横幅）。
   - `profile`（个人资料）
+  - `board`（Issue 看板）：`SettingsIssueBoardPanel`（`src/features/settings/settings-issue-board-panel.tsx`），展示全局阶段顺序预览条及「待规划 / 已阻塞 / 已取消」裁剪开关与存量迁移确认。
   - `projects`（项目管理）
   - `agents`（智能体）：右侧头部集成 `ScopeFilterBar`（全部 / 全局 / 当前项目）。
   - `skills`（技能）：右侧头部集成 `ScopeFilterBar` 与刷新/新建入口。

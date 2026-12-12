@@ -403,6 +403,24 @@ function setupInvokeCommandMock(state: MockBackendState) {
           prDraft: false,
           confirmCompletionAction: true,
         };
+      case "get_issue_board_stage_settings":
+        return {
+          enablePlanningStage: true,
+          enableBlockedStage: true,
+          enableCancelledStage: true,
+          planningCount: 0,
+          blockedCount: 0,
+          cancelledCount: 0,
+        };
+      case "update_issue_board_stage_settings":
+        return {
+          enablePlanningStage: Boolean(input.enablePlanningStage),
+          enableBlockedStage: Boolean(input.enableBlockedStage),
+          enableCancelledStage: Boolean(input.enableCancelledStage),
+          planningCount: 0,
+          blockedCount: 0,
+          cancelledCount: 0,
+        };
       default:
         return undefined;
     }
@@ -440,7 +458,7 @@ describe("UnifiedSettingsActivity", () => {
     setupInvokeCommandMock(createDefaultBackendState());
   });
 
-  it("默认选中通用设置，可切换全部 9 个分组并显示对应标题与内容，且支持分割线宽度调节", async () => {
+  it("默认选中通用设置，可切换全部分组并显示对应标题与内容，且支持分割线宽度调节", async () => {
     const user = userEvent.setup();
     renderUnifiedSettings();
 
@@ -465,6 +483,12 @@ describe("UnifiedSettingsActivity", () => {
     expect(
       screen.getByRole("heading", { name: "个人资料" }),
     ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Issue 看板" }));
+    expect(
+      screen.getByRole("heading", { name: "Issue 看板" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("7 列启用")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "项目管理" }));
     expect(

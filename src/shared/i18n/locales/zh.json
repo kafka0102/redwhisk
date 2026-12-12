@@ -289,6 +289,7 @@
       "groupProject": "项目",
       "groupOther": "其他",
       "generalSettings": "通用设置",
+      "issueBoard": "Issue 看板",
       "projects": "项目管理",
       "projectGeneral": "项目常规",
       "projectIssues": "Issue 与完成",
@@ -328,6 +329,21 @@
       "emptyDescription": "添加本地 Git 仓库后，可在此管理全局展示、置顶与移除。",
       "noMatchTitle": "没有匹配的项目",
       "noMatchDescription": "请尝试调整筛选条件或搜索关键词。"
+    },
+    "issueBoard": {
+      "stageOrderTitle": "阶段顺序与全局裁剪",
+      "enabledColumnsBadge": "{{count}} 列启用",
+      "previewLabel": "当前启用的看板阶段顺序",
+      "enablePlanningTitle": "启用「待规划」阶段",
+      "enablePlanningDescription": "置于「待办」之前，用于需求初筛；当前存在 {{count}} 条「待规划」Issue（关闭时将迁入待办）",
+      "enableBlockedTitle": "启用「已阻塞」阶段",
+      "enableBlockedDescription": "置于「已完成」之前，用于挂起待外部解阻任务；当前存在 {{count}} 条「已阻塞」Issue（关闭时将迁入待办）",
+      "enableCancelledTitle": "启用「已取消」阶段",
+      "enableCancelledDescription": "位于末端，用于终止废弃任务；关闭仅隐藏看板列，历史记录（{{count}} 条）保留",
+      "disableDialogTitle": "关闭「{{stage}}」阶段",
+      "disableDialogDescription": "当前有 {{count}} 条处于「{{stage}}」的 Issue。关闭该阶段后，这些 Issue 将批量移入「待办」。",
+      "disableDialogCancel": "取消",
+      "disableDialogConfirm": "迁移至待办并关闭"
     }
   },
   "projectRemoveDialog": {
@@ -361,6 +377,8 @@
     "attachments": "附件",
     "attachmentPreview": "附件预览",
     "backlog": "待办",
+    "blocked": "已阻塞",
+    "cancelled": "已取消",
     "back": "返回",
     "backReadonly": "返回",
     "backEditable": "返回",
@@ -409,6 +427,7 @@
     "noSessionLinked": "暂无关联会话。",
     "openLinkedSession": "打开关联会话 #{{sessionId}}",
     "openStatusOptions": "打开状态选项",
+    "planning": "待规划",
     "reopenResumeUnavailable": "当前 Agent 不能续接这个 Session",
     "previewAttachment": "查看 {{displayName}}",
     "prompt": "提示词",
@@ -1559,6 +1578,10 @@
       "channelUnavailable": "本机状态通道不可用",
       "default": "设置保存失败。",
       "homeUnavailable": "找不到本机用户目录，无法更新 TUI hook 注册。"
+    },
+    "SETTINGS_VALIDATION_FAILED": {
+      "default": "看板阶段设置校验失败。",
+      "stageMigrationConfirmationRequired": "存在处于「待规划」或「已阻塞」的活跃 Issue，请确认迁入待办后再关闭该阶段。"
     },
     "USER_PROFILE_PERSISTENCE_FAILED": {
       "default": "个人资料保存失败。"

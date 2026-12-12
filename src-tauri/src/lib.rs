@@ -358,6 +358,8 @@ pub fn run() {
             features::settings::commands::delete_saved_agent_skill,
             features::settings::commands::get_user_profile,
             features::settings::commands::update_user_profile,
+            features::settings::commands::get_issue_board_stage_settings,
+            features::settings::commands::update_issue_board_stage_settings,
             features::settings::tui_hook_commands::detect_tui_hook_registration,
             features::settings::tui_hook_commands::install_tui_hook,
             features::settings::tui_hook_commands::uninstall_tui_hook,

@@ -3,6 +3,7 @@ import type { ProjectSummary } from "../../app/app";
 export type UnifiedSettingsSection =
   | "general"
   | "profile"
+  | "board"
   | "projects"
   | "agents"
   | "skills"

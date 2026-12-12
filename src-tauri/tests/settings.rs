@@ -10,6 +10,10 @@ use redwhisk_lib::db::migrations::MigrationRunner;
 use redwhisk_lib::db::project_label_repository::ProjectLabelRepository;
 use redwhisk_lib::db::project_repository::ProjectRepository;
 use redwhisk_lib::db::saved_agent_skill_repository::SavedAgentSkillRepository;
+use redwhisk_lib::features::settings::issue_board_stage_settings::{
+    get_issue_board_stage_settings_in_data_dir as get_issue_board_stage_settings,
+    update_issue_board_stage_settings_in_data_dir as update_issue_board_stage_settings,
+};
 use redwhisk_lib::features::settings::SettingsService;
 use redwhisk_lib::features::settings::UserProfileService;
 use redwhisk_lib::types::agent_profile::{
@@ -17,6 +21,9 @@ use redwhisk_lib::types::agent_profile::{
 };
 use redwhisk_lib::types::agent_skill::AgentSkillScope;
 use redwhisk_lib::types::errors::CommandErrorCode;
+use redwhisk_lib::types::issue_board_stage::{
+    IssueBoardStageSettingsRecord, UpdateIssueBoardStageSettingsInput,
+};
 use redwhisk_lib::types::project_label::{ProjectLabelScope, SaveProjectLabelInput};
 use redwhisk_lib::types::saved_agent_skill::{
     ListSavedAgentSkillsInput, SaveSavedAgentSkillInput, SavedAgentSkillPath,
@@ -1136,4 +1143,92 @@ fn migration_drops_label_agent_profile_id_and_nulls_workflow_skill() {
         )
         .expect("select skill");
     assert_eq!(skill.as_deref(), Some("triage"));
+}
+
+#[test]
+fn get_issue_board_stage_settings_defaults_and_fails_when_data_dir_is_a_file() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let defaults = get_issue_board_stage_settings(temp_dir.path()).expect("default settings");
+    assert_eq!(
+        defaults,
+        IssueBoardStageSettingsRecord {
+            enable_planning_stage: true,
+            enable_blocked_stage: true,
+            enable_cancelled_stage: true,
+            planning_count: 0,
+            blocked_count: 0,
+            cancelled_count: 0,
+        }
+    );
+
+    let file_path = temp_dir.path().join("not-a-directory");
+    fs::write(&file_path, b"not a directory").expect("write file");
+    let error = get_issue_board_stage_settings(&file_path)
+        .expect_err("file data_dir must fail to open sqlite");
+    assert_eq!(error.code, CommandErrorCode::LocalDataInitializationFailed);
+}
+
+#[test]
+fn update_issue_board_stage_settings_rejects_unconfirmed_migration_and_persists_confirmed() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let database = migrated_database(temp_dir.path());
+    let project_id = insert_project(&database.connection, "board-stage-test");
+    database
+        .connection
+        .execute(
+            "INSERT INTO issues (
+                project_id, number, title, description, label_ids, status,
+                created_at, updated_at, status_changed_at
+             ) VALUES (?1, 1, 'Need planning', '', '[]', 'planning', 100, 100, 100)",
+            [project_id],
+        )
+        .expect("insert planning issue");
+
+    let error = update_issue_board_stage_settings(
+        temp_dir.path(),
+        UpdateIssueBoardStageSettingsInput {
+            enable_planning_stage: false,
+            enable_blocked_stage: true,
+            enable_cancelled_stage: true,
+            confirm_migrate_to_backlog: false,
+        },
+    )
+    .expect_err("disabling non-empty planning stage without confirmation must fail");
+    assert_eq!(error.code, CommandErrorCode::SettingsValidationFailed);
+    assert_eq!(
+        error.reason.as_deref(),
+        Some("stageMigrationConfirmationRequired")
+    );
+
+    let saved = update_issue_board_stage_settings(
+        temp_dir.path(),
+        UpdateIssueBoardStageSettingsInput {
+            enable_planning_stage: false,
+            enable_blocked_stage: true,
+            enable_cancelled_stage: false,
+            confirm_migrate_to_backlog: true,
+        },
+    )
+    .expect("confirmed stage settings update succeeds");
+    assert_eq!(
+        saved,
+        IssueBoardStageSettingsRecord {
+            enable_planning_stage: false,
+            enable_blocked_stage: true,
+            enable_cancelled_stage: false,
+            planning_count: 0,
+            blocked_count: 0,
+            cancelled_count: 0,
+        }
+    );
+
+    let status: String = database
+        .connection
+        .query_row(
+            "SELECT status FROM issues WHERE project_id = ?1 AND number = 1",
+            [project_id],
+            |row| row.get(0),
+        )
+        .expect("read migrated issue");
+    assert_eq!(status, "backlog");
 }
