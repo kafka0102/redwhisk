@@ -360,8 +360,26 @@ code, .mono { font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; 
 .scroll-body { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 24px; }
 .two-col-detail { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 14px; align-items: start; }
 .comment-list { display: flex; flex-direction: column; gap: 8px; }
-.comment-card { border: 1px solid var(--color-border); border-radius: var(--radius-card); padding: 9px 11px; background: var(--color-surface); display: flex; flex-direction: column; gap: 4px; }
+.comment-card {
+  border: 1px solid var(--color-border); border-radius: var(--radius-card); padding: 9px 11px; background: var(--color-surface);
+  display: flex; align-items: flex-start; gap: 9px;
+}
 .comment-card--progress { background: var(--color-surface-subtle); border-left: 3px solid var(--color-lane-running-marker); }
+.comment-card__aside { flex-shrink: 0; padding-top: 1px; }
+.comment-card__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.comment-card__body p { margin: 0 0 4px; }
+.comment-card__body p:last-child { margin-bottom: 0; }
+.comment-card__body code {
+  padding: 1px 4px; border-radius: 3px; background: var(--color-surface-muted);
+  border: 1px solid var(--color-border); font-family: "SF Mono", ui-monospace, monospace; font-size: 11.5px;
+}
+.comment-avatar {
+  width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; border: 1px solid var(--color-border); flex-shrink: 0;
+}
+.comment-avatar--user { background: var(--color-surface-muted); color: var(--color-text); border-color: var(--color-border-strong); }
+.comment-avatar--agent { background: var(--ca-bg, #0f766e); color: #ffffff; border-color: rgba(255,255,255,0.12); }
+.comment-avatar--system { background: var(--color-surface-subtle); color: var(--color-text-muted); }
 
 .stepper-strip { padding: 7px 14px; border-bottom: 1px solid var(--color-border); background: var(--color-surface-subtle); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; }
 .stepper-strip__nodes { display: flex; align-items: center; gap: 6px; overflow-x: auto; min-width: 0; flex: 1; }

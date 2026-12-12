@@ -152,7 +152,6 @@ document.getElementById("app").addEventListener("click", function (e) {
     else if (ddId === "settings-proj") state.settingsProjectId = val;
     else if (ddId === "ni-proj" && state.newIssueModal) state.newIssueModal.projectId = val;
     else if (ddId === "ni-status" && state.newIssueModal) state.newIssueModal.status = val;
-    else if (ddId.indexOf("lbl-wf-") === 0) { state.data.labels.find(function (l) { return l.id === ddId.slice(7); }).workflowId = val; }
     else if (ddId.indexOf("ag-type-") === 0) {
       var ag = getAgent(ddId.slice(8));
       ag.type = val;
@@ -183,7 +182,6 @@ document.getElementById("app").addEventListener("click", function (e) {
     }
     else if (ddId === "nwm-tpl" && state.newWorkflowModal) state.newWorkflowModal.templateId = val;
     else if (ddId === "nwm-team" && state.newWorkflowModal) state.newWorkflowModal.teamId = val;
-    else if (ddId === "nlm-wf" && state.labelModal) state.labelModal.workflowId = val;
     else if (ddId === "nsm-conflict" && state.newSkillModal) state.newSkillModal.conflict = val;
     else if (ddId === "nsm-local-skill" && state.newSkillModal) state.newSkillModal.localSelectedName = val;
     else if (ddId === "launch-wf" && state.launchModal) {
@@ -199,6 +197,8 @@ document.getElementById("app").addEventListener("click", function (e) {
       state.launchModal.directModel = (nagDirect.models && nagDirect.models[0]) || "";
     } else if (ddId === "launch-direct-md" && state.launchModal) {
       state.launchModal.directModel = val;
+    } else if (ddId === "launch-direct-skill" && state.launchModal) {
+      state.launchModal.directSkillId = val;
     }
     else if (ddId.indexOf("lov-ag-") === 0 && state.launchModal) {
       var stid = ddId.slice(7), nag2 = getAgent(val);
@@ -544,19 +544,37 @@ document.getElementById("app").addEventListener("click", function (e) {
   if (act === "open-label-modal") {
     var lidE = target.getAttribute("data-label-id");
     var exLbl = lidE ? state.data.labels.find(function (l) { return l.id === lidE; }) : null;
-    state.labelModal = exLbl ? { id: exLbl.id, name: exLbl.name, color: exLbl.color, workflowId: exLbl.workflowId || "" } : { id: null, name: "", color: "#2563eb", workflowId: "" };
+    state.labelModal = exLbl ? {
+      id: exLbl.id,
+      name: exLbl.name,
+      color: exLbl.color,
+      workflowIds: (Array.isArray(exLbl.workflowIds) ? exLbl.workflowIds : (exLbl.workflowId ? [exLbl.workflowId] : [])).slice(),
+      skillIds: (Array.isArray(exLbl.skillIds) ? exLbl.skillIds : []).slice()
+    } : { id: null, name: "", color: "#2563eb", workflowIds: [], skillIds: [] };
     render(); return;
   }
   if (act === "pick-lbl-color" && state.labelModal) { state.labelModal.color = target.getAttribute("data-color"); render(); return; }
+  if (act === "toggle-lbl-wf" && state.labelModal) {
+    var widTog = target.getAttribute("data-wf-id"), wArr = state.labelModal.workflowIds;
+    var wIdx = wArr.indexOf(widTog);
+    if (wIdx >= 0) wArr.splice(wIdx, 1); else wArr.push(widTog);
+    render(); return;
+  }
+  if (act === "toggle-lbl-skill" && state.labelModal) {
+    var sidTog = target.getAttribute("data-skill-id"), sArr = state.labelModal.skillIds;
+    var sIdx = sArr.indexOf(sidTog);
+    if (sIdx >= 0) sArr.splice(sIdx, 1); else sArr.push(sidTog);
+    render(); return;
+  }
   if (act === "save-label-modal" && state.labelModal) {
     var lbm = state.labelModal;
     if (!lbm.name.trim()) { toast("请输入标签名称"); return; }
     if (lbm.id) {
       var exL = state.data.labels.find(function (l) { return l.id === lbm.id; });
-      if (exL) { exL.name = lbm.name.trim(); exL.color = lbm.color; exL.workflowId = lbm.workflowId; }
+      if (exL) { exL.name = lbm.name.trim(); exL.color = lbm.color; exL.workflowIds = lbm.workflowIds.slice(); exL.skillIds = lbm.skillIds.slice(); }
       toast("已更新标签");
     } else {
-      state.data.labels.push({ id: "lbl-" + Date.now(), name: lbm.name.trim(), color: lbm.color, workflowId: lbm.workflowId });
+      state.data.labels.push({ id: "lbl-" + Date.now(), name: lbm.name.trim(), color: lbm.color, workflowIds: lbm.workflowIds.slice(), skillIds: lbm.skillIds.slice() });
       toast("已新建标签");
     }
     state.labelModal = null; render(); return;
@@ -612,7 +630,8 @@ document.getElementById("app").addEventListener("click", function (e) {
         else if ((mb.availableSkillIds || []).indexOf(skId) >= 0) skRefs.push({ teamName: tm.name, memberName: mb.name, kind: "可用" });
       });
     });
-    state.deleteSkillModal = { skillId: skId, refs: skRefs }; render(); return;
+    var skLblRefs = state.data.labels.filter(function (l) { return (l.skillIds || []).indexOf(skId) >= 0; });
+    state.deleteSkillModal = { skillId: skId, refs: skRefs, labelRefs: skLblRefs }; render(); return;
   }
   if (act === "confirm-delete-skill" && state.deleteSkillModal) {
     var dSkId = state.deleteSkillModal.skillId;
@@ -622,6 +641,9 @@ document.getElementById("app").addEventListener("click", function (e) {
         mb.requiredSkillIds = (mb.requiredSkillIds || []).filter(function (id) { return id !== dSkId; });
         mb.availableSkillIds = (mb.availableSkillIds || []).filter(function (id) { return id !== dSkId; });
       });
+    });
+    state.data.labels.forEach(function (l) {
+      if (Array.isArray(l.skillIds)) l.skillIds = l.skillIds.filter(function (id) { return id !== dSkId; });
     });
     if (state.selectedSkillId === dSkId) state.selectedSkillId = state.data.skills[0] ? state.data.skills[0].id : "";
     state.deleteSkillModal = null; toast("已删除技能"); render(); return;
@@ -747,7 +769,9 @@ document.getElementById("app").addEventListener("click", function (e) {
   if (act === "open-delete-workflow-modal") {
     var dwfId = target.getAttribute("data-wf-id");
     var refProjs = state.data.projects.filter(function (p) { return p.workflowId === dwfId; });
-    var refLbls = state.data.labels.filter(function (l) { return l.workflowId === dwfId; });
+    var refLbls = state.data.labels.filter(function (l) {
+      return (Array.isArray(l.workflowIds) ? l.workflowIds.indexOf(dwfId) >= 0 : l.workflowId === dwfId);
+    });
     state.deleteWorkflowModal = { wfId: dwfId, isLast: state.data.workflows.length <= 1, projects: refProjs, labels: refLbls };
     render(); return;
   }
@@ -756,7 +780,10 @@ document.getElementById("app").addEventListener("click", function (e) {
     if (state.data.workflows.length > 1) {
       state.data.workflows = state.data.workflows.filter(function (w) { return w.id !== dwfId2; });
       state.data.projects.forEach(function (p) { if (p.workflowId === dwfId2) p.workflowId = ""; });
-      state.data.labels.forEach(function (l) { if (l.workflowId === dwfId2) l.workflowId = ""; });
+      state.data.labels.forEach(function (l) {
+        if (Array.isArray(l.workflowIds)) l.workflowIds = l.workflowIds.filter(function (id) { return id !== dwfId2; });
+        if (l.workflowId === dwfId2) l.workflowId = "";
+      });
       if (state.selectedWorkflowId === dwfId2) { state.selectedWorkflowId = state.data.workflows[0].id; state.workflowViewMode = "list"; }
       toast("已删除工作流");
     }
@@ -809,7 +836,9 @@ document.getElementById("app").addEventListener("click", function (e) {
   // 启动 & 桥 & 远端
   if (act === "open-launch-modal") {
     var li = getIssue(target.getAttribute("data-issue-id")), lp = getProject(li.projectId);
-    var wfDefId = lp.workflowId || state.data.workflows[0].id;
+    var wfOrdInit = getOrderedWorkflowsForIssue(li);
+    var skOrdInit = getOrderedSkillsForIssue(li);
+    var wfDefId = wfOrdInit.matchedIds[0] || lp.workflowId || state.data.workflows[0].id;
     var enabledAgents = state.data.agents.filter(function (a) { return a.enabled; });
     var defAg = enabledAgents.find(function (a) { return a.id === "ag-codex"; }) || enabledAgents[0] || state.data.agents[0];
     state.launchModal = {
@@ -819,6 +848,7 @@ document.getElementById("app").addEventListener("click", function (e) {
       teamId: getWorkflow(wfDefId).teamId,
       directAgentId: defAg.id,
       directModel: (defAg.models && defAg.models[0]) || "",
+      directSkillId: skOrdInit.matchedIds[0] || "",
       showAdvanced: false,
       overrides: {}
     };
@@ -830,7 +860,7 @@ document.getElementById("app").addEventListener("click", function (e) {
   if (act === "confirm-launch-modal" && state.launchModal) {
     var lm2 = state.launchModal; state.launchModal = null;
     if (lm2.mode === "workflow") launchWorkflowForIssue(lm2.issueId, lm2.workflowId, lm2.teamId, lm2.overrides);
-    else launchDirectForIssue(lm2.issueId, lm2.directAgentId, lm2.directModel);
+    else launchDirectForIssue(lm2.issueId, lm2.directAgentId, lm2.directModel, lm2.directSkillId);
     render(); return;
   }
   if (act === "confirm-promote-modal" && state.promoteModal) {

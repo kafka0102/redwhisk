@@ -248,10 +248,10 @@ function createInitialData() {
     ],
     workflows: [],
     labels: [
-      { id: "lbl-feature", name: "feature", color: "#2563eb", workflowId: "wf-fullstack" },
-      { id: "lbl-bug", name: "bug", color: "#b42318", workflowId: "wf-bugfix" },
-      { id: "lbl-ui", name: "ui-polish", color: "#16a34a", workflowId: "wf-fullstack" },
-      { id: "lbl-docs", name: "docs", color: "#757b86", workflowId: "" }
+      { id: "lbl-feature", name: "feature", color: "#2563eb", workflowIds: ["wf-fullstack", "wf-single"], skillIds: ["sk-tdd", "sk-grill"] },
+      { id: "lbl-bug", name: "bug", color: "#b42318", workflowIds: ["wf-bugfix"], skillIds: ["sk-tdd", "sk-cr"] },
+      { id: "lbl-ui", name: "ui-polish", color: "#16a34a", workflowIds: ["wf-fullstack"], skillIds: ["sk-view", "sk-proto"] },
+      { id: "lbl-docs", name: "docs", color: "#757b86", workflowIds: [], skillIds: [] }
     ],
     projects: [
       { id: "p-redwhisk", name: "redwhisk", color: "#2563eb", path: "~/workspace/kafka/redwhisk", worktreeLocation: ".worktrees", setupCmd: "pnpm install", workflowId: "wf-fullstack", sources: [{ id: "src-gh", kind: "github", scope: "kafka0102/redwhisk" }, { id: "src-mul", kind: "multica", scope: "ws-core / redwhisk" }] },
@@ -545,7 +545,7 @@ function createInitialData() {
       {
         id: "ex-204", kind: "agent", execStatus: "waiting_confirm", needsAttention: true,
         projectId: "p-redwhisk", issueId: "iss-204",
-        agentId: "ag-codex", model: "gpt-5.3-codex",
+        agentId: "ag-codex", model: "gpt-5.3-codex", skillId: "sk-tdd",
         title: "外部贡献者 Fork 仓库只读权限兼容",
         updated: "32 分钟前", startedAt: "14:12", duration: "18m", worktree: "wt/issue-204",
         confirmReason: "已完成改动，待确认收尾",

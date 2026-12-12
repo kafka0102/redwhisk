@@ -70,6 +70,25 @@ function renderIssueLabels(labelIds) {
   return h + "</div>";
 }
 
+function renderCommentAvatar(c) {
+  var author = String((c && c.author) || "R");
+  if (author === "RedWhisk" || author === "工作流引擎") {
+    return '<div class="comment-avatar comment-avatar--system" title="' + esc(author) + '">' + icon(author === "工作流引擎" ? "workflow" : "kanban", "ico-xs") + "</div>";
+  }
+  for (var i = 0; i < state.data.teams.length; i++) {
+    var mb = state.data.teams[i].members.find(function (m) { return m.name === author; });
+    if (mb) {
+      return '<div class="comment-avatar comment-avatar--agent" style="--ca-bg:' + esc(mb.avatarColor || "#4b5563") + '" title="' + esc(author) + '">' + esc(mb.abbr || author.slice(0, 1)) + "</div>";
+    }
+  }
+  var agHit = state.data.agents.find(function (a) { return a.name === author; });
+  if (agHit) {
+    return '<div class="comment-avatar comment-avatar--agent" style="--ca-bg:#0f766e" title="' + esc(author) + '">' + esc(agHit.abbr || author.slice(0, 2)) + "</div>";
+  }
+  var ch = author.slice(0, 1).toUpperCase();
+  return '<div class="comment-avatar comment-avatar--user" title="' + esc(author) + '">' + esc(ch) + "</div>";
+}
+
 /* ==================== Issues 视图（看板 / 列表 / PR 子页 / 详情页） ==================== */
 function renderIssuesSurface() {
   if (state.issuesSubPage === "detail") return renderIssueDetailView();
@@ -231,13 +250,7 @@ function renderIssueDetailView() {
   h += renderSourceIcon(iss) + '<span class="issue-key">' + esc(iss.displayKey) + '</span><span class="detail-title truncate">' + esc(iss.title) + "</span>";
   h += renderStatusBadge(iss.status);
   h += '</div><div class="row-gap">';
-  if (iss.status !== "cancelled" && iss.status !== "completed") {
-    h += renderDropdown("move-status-" + iss.id, iss.status, stages.map(function (s) { return { value: s.key, label: s.title }; }), "", true);
-  }
-  h += '<button type="button" class="btn btn-sm" data-action="open-publish-modal" data-issue-id="' + esc(iss.id) + '">' + icon("upload", "ico-sm") + " 推送/关联</button>";
-  if (state.data.boardStages.cancelled && iss.status !== "cancelled" && iss.status !== "completed") {
-    h += '<button type="button" class="btn btn-sm btn-danger" data-action="cancel-issue" data-issue-id="' + esc(iss.id) + '">' + icon("ban", "ico-sm") + " 取消</button>";
-  }
+  h += renderDropdown("move-status-" + iss.id, iss.status, stages.map(function (s) { return { value: s.key, label: s.title }; }), "", true);
   h += "</div></div>";
 
   h += '<div class="scroll-body"><div class="two-col-detail"><div class="stack-md">';
@@ -253,8 +266,10 @@ function renderIssueDetailView() {
     h += '<div class="comment-list">';
     iss.comments.forEach(function (c) {
       h += '<div class="comment-card ' + (c.kind === "progress" ? "comment-card--progress" : "") + '">';
+      h += '<div class="comment-card__aside">' + renderCommentAvatar(c) + '</div>';
+      h += '<div class="comment-card__main">';
       h += '<div class="row-between"><span class="row-gap"><strong>' + esc(c.author) + '</strong><span class="badge">' + esc(c.sourceLabel) + '</span></span><span class="subtle">' + esc(c.time) + "</span></div>";
-      h += '<div class="muted">' + esc(c.body) + "</div></div>";
+      h += '<div class="comment-card__body muted">' + renderMd(c.body) + "</div></div></div>";
     });
     h += "</div>";
   }
@@ -276,6 +291,10 @@ function renderIssueDetailView() {
     } else {
       var ag = getAgent(ex.agentId);
       h += '<div class="row-between"><span class="subtle">智能体</span><span>' + esc(ag.name) + "</span></div>";
+      if (ex.skillId) {
+        var exSk = getSkill(ex.skillId);
+        if (exSk) h += '<div class="row-between"><span class="subtle">执行技能</span><span class="badge">' + esc(exSk.name) + "</span></div>";
+      }
     }
     h += '<div class="row-between"><span class="subtle">Worktree</span><span class="mono subtle">' + esc(ex.worktree) + "</span></div>";
     h += '<button type="button" class="btn btn-primary" style="width:100%" data-action="open-issue-exec" data-issue-id="' + esc(iss.id) + '">前往执行页处理 ' + icon("arrowRight", "ico-sm") + "</button>";
@@ -287,7 +306,7 @@ function renderIssueDetailView() {
   }
   h += "</div></div>";
 
-  h += '<div class="card"><div class="card__head"><span>项目与关联</span></div><div class="card__body stack-sm">';
+  h += '<div class="card"><div class="card__head"><span>项目与关联</span><button type="button" class="btn btn-xs" data-action="open-publish-modal" data-issue-id="' + esc(iss.id) + '">' + icon("plus", "ico-xs") + ' 关联远端</button></div><div class="card__body stack-sm">';
   h += '<div class="row-between"><span class="subtle">所属项目</span><span class="row-gap"><span class="proj-dot" style="background:' + esc(proj.color) + '"></span>' + esc(proj.name) + "</span></div>";
   if (iss.links && iss.links.length) {
     iss.links.forEach(function (l) {
@@ -663,6 +682,10 @@ function renderExecRightDrawer(ex, iss) {
       if (iss.labels && iss.labels.length) h += renderIssueLabels(iss.labels);
       h += '<div class="divider"></div>';
       h += '<div class="row-between"><span class="subtle">所属项目</span><span>' + esc(proj.name) + "</span></div>";
+      if (ex.kind === "agent" && ex.skillId) {
+        var rSk = getSkill(ex.skillId);
+        if (rSk) h += '<div class="row-between"><span class="subtle">执行技能</span><span class="badge">' + esc(rSk.name) + "</span></div>";
+      }
       h += '<div class="row-between"><span class="subtle">开始时间</span><span>' + esc(ex.startedAt) + "</span></div>";
       h += '<div class="row-between"><span class="subtle">运行时长</span><span>' + esc(ex.duration) + "</span></div>";
       h += '<div class="row-between"><span class="subtle">Worktree</span><span class="mono subtle">' + esc(ex.worktree) + "</span></div>";

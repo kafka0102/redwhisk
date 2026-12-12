@@ -331,10 +331,32 @@ function renderStudioView() {
     }
   } else if (state.studioSection === "labels") {
     h += '<div class="section-header"><h3>标签</h3><button type="button" class="btn btn-primary" data-action="open-label-modal">' + icon("plus", "ico-sm") + " 新建标签</button></div>";
-    h += '<div class="card"><table class="tbl"><thead><tr><th>标签</th><th>关联工作流（可选）</th><th>操作</th></tr></thead><tbody>';
+    h += '<div class="card"><table class="tbl"><thead><tr><th>标签</th><th>关联工作流（优先排序）</th><th>关联技能（优先排序）</th><th>操作</th></tr></thead><tbody>';
     state.data.labels.forEach(function (lbl) {
+      var wIds = Array.isArray(lbl.workflowIds) ? lbl.workflowIds : (lbl.workflowId ? [lbl.workflowId] : []);
+      var sIds = Array.isArray(lbl.skillIds) ? lbl.skillIds : [];
       h += '<tr><td><span class="row-gap"><span class="proj-dot" style="background:' + esc(lbl.color) + '"></span><strong>' + esc(lbl.name) + "</strong></span></td>";
-      h += "<td>" + renderDropdown("lbl-wf-" + lbl.id, lbl.workflowId, [{ value: "", label: "不关联" }].concat(state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; }))) + "</td>";
+      h += "<td>";
+      if (!wIds.length) h += '<span class="subtle">-</span>';
+      else {
+        h += '<div class="row-gap">';
+        wIds.forEach(function (wid, idx) {
+          var wObj = state.data.workflows.find(function (w) { return w.id === wid; });
+          if (wObj) h += '<span class="badge ' + (idx === 0 ? "badge--running" : "") + '">' + (wIds.length > 1 ? (idx + 1) + ". " : "") + esc(wObj.name) + "</span>";
+        });
+        h += "</div>";
+      }
+      h += "</td><td>";
+      if (!sIds.length) h += '<span class="subtle">-</span>';
+      else {
+        h += '<div class="row-gap">';
+        sIds.forEach(function (sid, idx) {
+          var skObj = getSkill(sid);
+          if (skObj) h += '<span class="badge ' + (idx === 0 ? "badge--review" : "") + '">' + (sIds.length > 1 ? (idx + 1) + ". " : "") + esc(skObj.name) + "</span>";
+        });
+        h += "</div>";
+      }
+      h += "</td>";
       h += '<td><div class="row-gap"><button type="button" class="btn btn-xs" data-action="open-label-modal" data-label-id="' + esc(lbl.id) + '">编辑</button><button type="button" class="btn btn-xs btn-ghost" data-action="open-delete-label-modal" data-label-id="' + esc(lbl.id) + '">删除</button></div></td></tr>';
     });
     h += "</tbody></table></div>";

@@ -178,6 +178,8 @@ function renderModalsAndDrawers() {
 
   if (state.labelModal) {
     var lmLbl = state.labelModal;
+    var wSelIds = lmLbl.workflowIds || [];
+    var sSelIds = lmLbl.skillIds || [];
     h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>' + (lmLbl.id ? "编辑标签" : "新建标签") + '</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + '</button></div><div class="modal-panel__body">';
     h += '<div><div class="subtle" style="margin-bottom:3px">标签名称</div><input class="input" data-action="edit-lbl-name" value="' + esc(lmLbl.name) + '" placeholder="例如：feature / bug / refactor" /></div>';
     h += '<div><div class="subtle" style="margin-bottom:4px">标识颜色</div><div class="row-gap">';
@@ -185,17 +187,30 @@ function renderModalsAndDrawers() {
       h += '<button type="button" class="color-swatch" style="background:' + clr + '" data-action="pick-lbl-color" data-color="' + clr + '" aria-pressed="' + (lmLbl.color === clr ? "true" : "false") + '" aria-label="选择颜色"></button>';
     });
     h += '</div></div>';
-    h += '<div><div class="subtle" style="margin-bottom:3px">关联工作流（可选）</div>' + renderDropdown("nlm-wf", lmLbl.workflowId, [{ value: "", label: "不关联工作流" }].concat(state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; })), "dd-wrap--full") + '</div>';
+    h += '<div><div class="row-between" style="margin-bottom:4px"><span class="subtle">关联工作流（可多选，小队执行优先排序并默认选中第 1 项）</span><span class="subtle">已选 ' + wSelIds.length + ' 项</span></div><div class="row-gap">';
+    state.data.workflows.forEach(function (w) {
+      var ord = wSelIds.indexOf(w.id);
+      h += '<button type="button" class="chip" data-action="toggle-lbl-wf" data-wf-id="' + esc(w.id) + '" aria-pressed="' + (ord >= 0 ? "true" : "false") + '">' + (ord >= 0 ? ((ord + 1) + ". ") : "+ ") + esc(w.name) + "</button>";
+    });
+    h += '</div></div>';
+    h += '<div><div class="row-between" style="margin-bottom:4px"><span class="subtle">关联技能（可多选，单 Agent 执行优先排序并默认选中第 1 项）</span><span class="subtle">已选 ' + sSelIds.length + ' 项</span></div><div class="row-gap">';
+    state.data.skills.forEach(function (sk) {
+      var ordS = sSelIds.indexOf(sk.id);
+      h += '<button type="button" class="chip" data-action="toggle-lbl-skill" data-skill-id="' + esc(sk.id) + '" aria-pressed="' + (ordS >= 0 ? "true" : "false") + '">' + (ordS >= 0 ? ((ordS + 1) + ". ") : "+ ") + esc(sk.name) + "</button>";
+    });
+    h += '</div></div>';
     h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="save-label-modal">' + (lmLbl.id ? "保存" : "创建") + '</button></div></div></div>';
   }
 
   if (state.deleteLabelModal) {
     var dlm = state.deleteLabelModal, dLbl = state.data.labels.find(function (l) { return l.id === dlm.labelId; });
     if (dLbl) {
-      var relWf = dLbl.workflowId ? getWorkflow(dLbl.workflowId) : null;
+      var relWfs = (Array.isArray(dLbl.workflowIds) ? dLbl.workflowIds : (dLbl.workflowId ? [dLbl.workflowId] : [])).map(function (wid) { return state.data.workflows.find(function (w) { return w.id === wid; }); }).filter(Boolean);
+      var relSks = (Array.isArray(dLbl.skillIds) ? dLbl.skillIds : []).map(function (sid) { return getSkill(sid); }).filter(Boolean);
       h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>删除标签</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
       h += '<div class="modal-panel__body"><div>确定要删除标签 <span class="row-gap" style="display:inline-flex;vertical-align:middle"><span class="proj-dot" style="background:' + esc(dLbl.color) + '"></span><strong>' + esc(dLbl.name) + '</strong></span> 吗？</div>';
-      if (relWf) h += '<div class="subtle">该标签当前关联了工作流「' + esc(relWf.name) + '」，删除后将自动解除关联。</div>';
+      if (relWfs.length) h += '<div class="subtle">已关联工作流：' + esc(relWfs.map(function (w) { return w.name; }).join("、")) + "（删除后自动解除）。</div>";
+      if (relSks.length) h += '<div class="subtle">已关联技能：' + esc(relSks.map(function (s) { return s.name; }).join("、")) + "（删除后自动解除）。</div>";
       h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-danger" data-action="confirm-delete-label">确认删除</button></div></div></div>';
     }
   }
@@ -296,9 +311,10 @@ function renderModalsAndDrawers() {
       h += '<div class="modal-panel__body">';
       h += '<div>确定要移除技能「<strong>' + esc(dSk.name) + '</strong>」吗？</div>';
       h += '<div class="subtle">' + (dSk.origin === "managed" ? ('将同时删除托管目录 <span class="mono">' + esc(dSk.location) + "</span> 中的副本。") : ('仅移除列表引用，不会删除本机磁盘 <span class="mono">' + esc(dSk.location) + "</span> 中的原文件。")) + "</div>";
-      if (dsm.refs.length) {
-        h += '<div style="border:1px solid var(--color-border);border-radius:var(--radius-card);padding:9px 11px;background:var(--color-surface-subtle)"><div style="font-weight:600;margin-bottom:5px">以下小队成员正挂载此技能，确认后将自动解除挂载：</div><div class="row-gap">';
+      if (dsm.refs.length || (dsm.labelRefs && dsm.labelRefs.length)) {
+        h += '<div style="border:1px solid var(--color-border);border-radius:var(--radius-card);padding:9px 11px;background:var(--color-surface-subtle)"><div style="font-weight:600;margin-bottom:5px">以下小队成员或标签正引用此技能，确认后将自动解除引用：</div><div class="row-gap">';
         dsm.refs.forEach(function (r) { h += '<span class="badge">' + esc(r.teamName + " · " + r.memberName + "（" + r.kind + "）") + "</span>"; });
+        (dsm.labelRefs || []).forEach(function (l) { h += '<span class="badge">标签 · ' + esc(l.name) + "</span>"; });
         h += "</div></div>";
       }
       h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-danger" data-action="confirm-delete-skill" data-skill-id="' + esc(dSk.id) + '">确认删除</button></div></div></div>';
@@ -307,6 +323,10 @@ function renderModalsAndDrawers() {
 
   if (state.launchModal) {
     var lm = state.launchModal, iss = getIssue(lm.issueId), wf = getWorkflow(lm.workflowId), team = getTeam(lm.teamId);
+    var wfOrd = getOrderedWorkflowsForIssue(iss), wfMatchedMap = {};
+    wfOrd.matchedIds.forEach(function (id) { wfMatchedMap[id] = true; });
+    var skOrd = getOrderedSkillsForIssue(iss), skMatchedMap = {};
+    skOrd.matchedIds.forEach(function (id) { skMatchedMap[id] = true; });
     var enabledSteps = wf.steps.filter(function (s) { return s.enabled; });
     var aiSteps = enabledSteps.filter(function (s) { return s.nodeType === "interactive" || s.nodeType === "agent"; });
     var overrideCount = Object.keys(lm.overrides || {}).length;
@@ -319,8 +339,9 @@ function renderModalsAndDrawers() {
     h += '<button type="button" class="launch-mode-tab" data-action="set-launch-mode" data-mode="direct" aria-pressed="' + (lm.mode === "direct" ? "true" : "false") + '">' + icon("bot", "ico-sm") + " 单 Agent</button>";
     h += "</div>";
     if (lm.mode === "workflow") {
+      var wfOpts = wfOrd.list.map(function (w) { return { value: w.id, label: w.name, sub: wfMatchedMap[w.id] ? "标签推荐" : "" }; });
       h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">';
-      h += '<div><div class="subtle" style="margin-bottom:4px">工作流</div>' + renderDropdown("launch-wf", lm.workflowId, state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; }), "dd-wrap--full") + "</div>";
+      h += '<div><div class="subtle" style="margin-bottom:4px">工作流' + (wfOrd.matchedIds.length ? ' <span class="subtle">（已按标签优先排序）</span>' : "") + '</div>' + renderDropdown("launch-wf", lm.workflowId, wfOpts, "dd-wrap--full") + "</div>";
       h += '<div><div class="subtle" style="margin-bottom:4px">执行小队</div>' + renderDropdown("launch-team", lm.teamId, state.data.teams.map(function (t) { return { value: t.id, label: t.name }; }), "dd-wrap--full") + "</div>";
       h += "</div>";
       h += '<div class="launch-flow-preview"><span class="subtle" style="flex-shrink:0">流程</span><span class="truncate">' + esc(enabledSteps.map(function (s) { return s.name; }).join(" → ")) + "</span></div>";
@@ -350,12 +371,20 @@ function renderModalsAndDrawers() {
       var enabledAgs = state.data.agents.filter(function (a) { return a.enabled; });
       var dAg = getAgent(lm.directAgentId || (enabledAgs[0] && enabledAgs[0].id));
       var dMd = lm.directModel || (dAg.models && dAg.models[0]) || "";
+      var skOpts = skOrd.list.map(function (s) { return { value: s.id, label: s.name, sub: skMatchedMap[s.id] ? "标签推荐" : (s.origin === "local" ? "本机" : "托管") }; });
+      skOpts.push({ value: "", label: "不使用技能" });
+      var pickedSkill = lm.directSkillId ? getSkill(lm.directSkillId) : null;
       h += '<div style="display:grid;grid-template-columns:' + (dAg.modelSwitchable ? "1fr 1fr" : "1fr") + ';gap:10px">';
       h += '<div><div class="subtle" style="margin-bottom:4px">智能体</div>' + renderDropdown("launch-direct-ag", dAg.id, enabledAgs.map(function (a) { return { value: a.id, label: a.name }; }), "dd-wrap--full") + "</div>";
       if (dAg.modelSwitchable) {
         h += '<div><div class="subtle" style="margin-bottom:4px">模型</div>' + renderDropdown("launch-direct-md", dMd, dAg.models.map(function (m) { return { value: m, label: m }; }), "dd-wrap--full", true) + "</div>";
       }
       h += "</div>";
+      h += '<div><div class="subtle" style="margin-bottom:4px">执行技能（可选' + (skOrd.matchedIds.length ? " · 已按标签优先排序并默认首项" : "") + '）</div>';
+      h += renderDropdown("launch-direct-skill", lm.directSkillId || "", skOpts, "dd-wrap--full") + "</div>";
+      if (pickedSkill) {
+        h += '<div class="launch-flow-preview"><span class="badge">' + esc(pickedSkill.name) + '</span><span class="truncate">' + esc(pickedSkill.summary) + "</span></div>";
+      }
     }
     h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="confirm-launch-modal">开始执行</button></div></div></div>';
   }
