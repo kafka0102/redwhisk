@@ -404,9 +404,11 @@ function launchWorkflowForIssue(issueId, workflowId, teamId, overrides) {
   toast("已启动小队工作流 · " + iss.displayKey);
 }
 
-function launchDirectForIssue(issueId) {
+function launchDirectForIssue(issueId, agentId, model) {
   var iss = getIssue(issueId);
   if (!iss) return;
+  var ag = getAgent(agentId || "ag-codex") || getAgent("ag-codex");
+  var chosenModel = model || (ag.models && ag.models[0]) || "";
   iss.executionMode = "direct";
   iss.status = "running";
   iss.updatedAt = "刚刚";
@@ -414,15 +416,15 @@ function launchDirectForIssue(issueId) {
   iss.linkedExecId = exId;
   state.data.executions.unshift({
     id: exId, kind: "agent", execStatus: "running", needsAttention: false,
-    projectId: iss.projectId, issueId: iss.id, agentId: "ag-codex", model: "gpt-5.3-codex",
+    projectId: iss.projectId, issueId: iss.id, agentId: ag.id, model: chosenModel,
     title: iss.title, updated: "刚刚", startedAt: "刚刚", duration: "0m 05s", worktree: "wt/issue-" + iss.localNumber,
-    confirmReason: "", displayMode: "json",
-    messages: [{ who: "agent", text: "单 Agent 任务已就绪，开始分析并推进 " + iss.displayKey + "。" }],
-    tuiLines: ["codex ready"],
+    confirmReason: "", displayMode: ag.displayMode || "json",
+    messages: [{ who: "agent", text: "单 Agent 任务已就绪（" + ag.name + (chosenModel ? " · " + chosenModel : "") + "），开始分析并推进 " + iss.displayKey + "。" }],
+    tuiLines: [ag.command + " ready"],
     files: [{ path: "src/main.ts", name: "main.ts", dir: "src", changeKind: "none", content: "// worktree ready" }],
     changes: [], subagents: []
   });
-  iss.comments.push({ id: "c-" + Date.now(), kind: "progress", author: "Codex", sourceLabel: "单 Agent", time: "刚刚", body: "已启动单 Agent 会话处理本任务。" });
+  iss.comments.push({ id: "c-" + Date.now(), kind: "progress", author: ag.name, sourceLabel: "单 Agent", time: "刚刚", body: "已启动单 Agent 会话处理本任务。" });
   state.selectedIssueId = iss.id;
   state.activeView = "executions";
   state.execPanelFocus = "active";

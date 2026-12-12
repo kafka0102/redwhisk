@@ -307,22 +307,57 @@ function renderModalsAndDrawers() {
 
   if (state.launchModal) {
     var lm = state.launchModal, iss = getIssue(lm.issueId), wf = getWorkflow(lm.workflowId), team = getTeam(lm.teamId);
-    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1"><div class="modal-panel__head"><span>启动 ' + esc(iss.displayKey) + '</span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div><div class='modal-panel__body'>";
-    h += '<div class="row-gap"><button type="button" class="chip" data-action="set-launch-mode" data-mode="workflow" aria-pressed="' + (lm.mode === "workflow" ? "true" : "false") + '">小队工作流</button><button type="button" class="chip" data-action="set-launch-mode" data-mode="direct" aria-pressed="' + (lm.mode === "direct" ? "true" : "false") + '">单 Agent 会话</button></div>';
+    var enabledSteps = wf.steps.filter(function (s) { return s.enabled; });
+    var aiSteps = enabledSteps.filter(function (s) { return s.nodeType === "interactive" || s.nodeType === "agent"; });
+    var overrideCount = Object.keys(lm.overrides || {}).length;
+    h += '<div class="modal-backdrop" data-action="close-modals"><div class="modal-panel" data-stop-backdrop="1">';
+    h += '<div class="modal-panel__head"><span class="row-gap"><span>启动执行</span><span class="badge mono">' + esc(iss.displayKey) + '</span></span><button type="button" class="btn btn-xs" data-action="close-modals">' + icon("x", "ico-sm") + "</button></div>";
+    h += '<div class="modal-panel__body">';
+    h += '<div class="launch-issue-strip">' + renderSourceIcon(iss) + '<span class="truncate" style="font-weight:600">' + esc(iss.title) + "</span></div>";
+    h += '<div class="launch-mode-tabs">';
+    h += '<button type="button" class="launch-mode-tab" data-action="set-launch-mode" data-mode="workflow" aria-pressed="' + (lm.mode === "workflow" ? "true" : "false") + '">' + icon("users", "ico-sm") + " 小队工作流</button>";
+    h += '<button type="button" class="launch-mode-tab" data-action="set-launch-mode" data-mode="direct" aria-pressed="' + (lm.mode === "direct" ? "true" : "false") + '">' + icon("bot", "ico-sm") + " 单 Agent</button>";
+    h += "</div>";
     if (lm.mode === "workflow") {
-      h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><div><div class="subtle" style="margin-bottom:3px">工作流</div>' + renderDropdown("launch-wf", lm.workflowId, state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; }), "dd-wrap--full") + '</div><div><div class="subtle" style="margin-bottom:3px">小队</div>' + renderDropdown("launch-team", lm.teamId, state.data.teams.map(function (t) { return { value: t.id, label: t.name }; }), "dd-wrap--full") + "</div></div>";
-      h += '<div class="stack-sm">';
-      wf.steps.filter(function (s) { return s.enabled && (s.nodeType === "interactive" || s.nodeType === "agent"); }).forEach(function (stStep) {
-        var mem = getTeamMember(team, stStep.teamMemberId), ov = lm.overrides[stStep.id] || {};
-        var agId = ov.agentId || (mem ? mem.agentId : "ag-claude"), ag = getAgent(agId), md = ov.model || stStep.modelOverride || (mem ? mem.model : ag.models[0]);
-        h += '<div class="row-between" style="border:1px solid var(--color-border);border-radius:3px;padding:6px 8px;gap:6px"><strong>' + esc(stStep.name) + '</strong><div class="row-gap">';
-        h += renderDropdown("lov-ag-" + stStep.id, agId, state.data.agents.map(function (a) { return { value: a.id, label: a.name }; }), "", true);
-        if (ag.modelSwitchable) h += renderDropdown("lov-md-" + stStep.id, md, ag.models.map(function (m) { return { value: m, label: m }; }), "", true);
-        h += "</div></div>";
-      });
+      h += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">';
+      h += '<div><div class="subtle" style="margin-bottom:4px">工作流</div>' + renderDropdown("launch-wf", lm.workflowId, state.data.workflows.map(function (w) { return { value: w.id, label: w.name }; }), "dd-wrap--full") + "</div>";
+      h += '<div><div class="subtle" style="margin-bottom:4px">执行小队</div>' + renderDropdown("launch-team", lm.teamId, state.data.teams.map(function (t) { return { value: t.id, label: t.name }; }), "dd-wrap--full") + "</div>";
+      h += "</div>";
+      h += '<div class="launch-flow-preview"><span class="subtle" style="flex-shrink:0">流程</span><span class="truncate">' + esc(enabledSteps.map(function (s) { return s.name; }).join(" → ")) + "</span></div>";
+      if (aiSteps.length) {
+        h += '<div class="launch-adv-wrap">';
+        h += '<button type="button" class="launch-adv-toggle" data-action="toggle-launch-advanced" aria-expanded="' + (lm.showAdvanced ? "true" : "false") + '">';
+        h += '<span class="row-gap">' + icon(lm.showAdvanced ? "chevronDown" : "chevronRight", "ico-sm") + "<span>高级配置 · 分阶段智能体与模型</span></span>";
+        h += '<span class="subtle">' + (overrideCount > 0 ? ("已自定义 " + overrideCount + " 项") : "默认继承小队") + "</span></button>";
+        if (lm.showAdvanced) {
+          h += '<div class="launch-adv-box">';
+          if (overrideCount > 0) {
+            h += '<div class="row-between"><span class="subtle">按本次执行临时覆盖阶段配置</span><button type="button" class="btn btn-xs" data-action="reset-launch-overrides">恢复默认</button></div>';
+          }
+          aiSteps.forEach(function (stStep) {
+            var mem = getTeamMember(team, stStep.teamMemberId), ov = lm.overrides[stStep.id] || {};
+            var agId = ov.agentId || (mem ? mem.agentId : "ag-claude"), ag = getAgent(agId), md = ov.model || stStep.modelOverride || (mem ? mem.model : ag.models[0]);
+            h += '<div class="launch-adv-row"><strong class="truncate">' + esc(stStep.name) + '</strong><div class="row-gap" style="flex-shrink:0">';
+            h += renderDropdown("lov-ag-" + stStep.id, agId, state.data.agents.map(function (a) { return { value: a.id, label: a.name }; }), "", true);
+            if (ag.modelSwitchable) h += renderDropdown("lov-md-" + stStep.id, md, ag.models.map(function (m) { return { value: m, label: m }; }), "", true);
+            h += "</div></div>";
+          });
+          h += "</div>";
+        }
+        h += "</div>";
+      }
+    } else {
+      var enabledAgs = state.data.agents.filter(function (a) { return a.enabled; });
+      var dAg = getAgent(lm.directAgentId || (enabledAgs[0] && enabledAgs[0].id));
+      var dMd = lm.directModel || (dAg.models && dAg.models[0]) || "";
+      h += '<div style="display:grid;grid-template-columns:' + (dAg.modelSwitchable ? "1fr 1fr" : "1fr") + ';gap:10px">';
+      h += '<div><div class="subtle" style="margin-bottom:4px">智能体</div>' + renderDropdown("launch-direct-ag", dAg.id, enabledAgs.map(function (a) { return { value: a.id, label: a.name }; }), "dd-wrap--full") + "</div>";
+      if (dAg.modelSwitchable) {
+        h += '<div><div class="subtle" style="margin-bottom:4px">模型</div>' + renderDropdown("launch-direct-md", dMd, dAg.models.map(function (m) { return { value: m, label: m }; }), "dd-wrap--full", true) + "</div>";
+      }
       h += "</div>";
     }
-    h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="confirm-launch-modal">启动并进入「进行中」</button></div></div></div>';
+    h += '</div><div class="modal-panel__foot"><button type="button" class="btn" data-action="close-modals">取消</button><button type="button" class="btn btn-primary" data-action="confirm-launch-modal">开始执行</button></div></div></div>';
   }
 
   if (state.promoteModal) {

@@ -232,12 +232,7 @@ function renderIssueDetailView() {
   h += renderStatusBadge(iss.status);
   h += '</div><div class="row-gap">';
   if (iss.status !== "cancelled" && iss.status !== "completed") {
-    h += renderDropdown("move-status-" + iss.id, iss.status, stages.map(function (s) { return { value: s.key, label: "移至：" + s.title }; }), "", true);
-  }
-  if (iss.status === "backlog") {
-    h += '<button type="button" class="btn btn-sm btn-primary" data-action="open-launch-modal" data-issue-id="' + esc(iss.id) + '">' + icon("play", "ico-sm") + " 启动</button>";
-  } else if (ex) {
-    h += '<button type="button" class="btn btn-sm btn-primary" data-action="open-issue-exec" data-issue-id="' + esc(iss.id) + '">' + icon(ex.kind === "team" ? "users" : "bot", "ico-sm") + " 打开执行页 →</button>";
+    h += renderDropdown("move-status-" + iss.id, iss.status, stages.map(function (s) { return { value: s.key, label: s.title }; }), "", true);
   }
   h += '<button type="button" class="btn btn-sm" data-action="open-publish-modal" data-issue-id="' + esc(iss.id) + '">' + icon("upload", "ico-sm") + " 推送/关联</button>";
   if (state.data.boardStages.cancelled && iss.status !== "cancelled" && iss.status !== "completed") {

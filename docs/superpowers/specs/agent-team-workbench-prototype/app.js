@@ -186,8 +186,20 @@ document.getElementById("app").addEventListener("click", function (e) {
     else if (ddId === "nlm-wf" && state.labelModal) state.labelModal.workflowId = val;
     else if (ddId === "nsm-conflict" && state.newSkillModal) state.newSkillModal.conflict = val;
     else if (ddId === "nsm-local-skill" && state.newSkillModal) state.newSkillModal.localSelectedName = val;
-    else if (ddId === "launch-wf" && state.launchModal) state.launchModal.workflowId = val;
-    else if (ddId === "launch-team" && state.launchModal) state.launchModal.teamId = val;
+    else if (ddId === "launch-wf" && state.launchModal) {
+      state.launchModal.workflowId = val;
+      state.launchModal.teamId = getWorkflow(val).teamId;
+      state.launchModal.overrides = {};
+    } else if (ddId === "launch-team" && state.launchModal) {
+      state.launchModal.teamId = val;
+      state.launchModal.overrides = {};
+    } else if (ddId === "launch-direct-ag" && state.launchModal) {
+      var nagDirect = getAgent(val);
+      state.launchModal.directAgentId = val;
+      state.launchModal.directModel = (nagDirect.models && nagDirect.models[0]) || "";
+    } else if (ddId === "launch-direct-md" && state.launchModal) {
+      state.launchModal.directModel = val;
+    }
     else if (ddId.indexOf("lov-ag-") === 0 && state.launchModal) {
       var stid = ddId.slice(7), nag2 = getAgent(val);
       state.launchModal.overrides[stid] = { agentId: val, model: nag2.models[0] };
@@ -798,14 +810,27 @@ document.getElementById("app").addEventListener("click", function (e) {
   if (act === "open-launch-modal") {
     var li = getIssue(target.getAttribute("data-issue-id")), lp = getProject(li.projectId);
     var wfDefId = lp.workflowId || state.data.workflows[0].id;
-    state.launchModal = { issueId: li.id, mode: "workflow", workflowId: wfDefId, teamId: getWorkflow(wfDefId).teamId, overrides: {} };
+    var enabledAgents = state.data.agents.filter(function (a) { return a.enabled; });
+    var defAg = enabledAgents.find(function (a) { return a.id === "ag-codex"; }) || enabledAgents[0] || state.data.agents[0];
+    state.launchModal = {
+      issueId: li.id,
+      mode: "workflow",
+      workflowId: wfDefId,
+      teamId: getWorkflow(wfDefId).teamId,
+      directAgentId: defAg.id,
+      directModel: (defAg.models && defAg.models[0]) || "",
+      showAdvanced: false,
+      overrides: {}
+    };
     render(); return;
   }
   if (act === "set-launch-mode" && state.launchModal) { state.launchModal.mode = target.getAttribute("data-mode"); render(); return; }
+  if (act === "toggle-launch-advanced" && state.launchModal) { state.launchModal.showAdvanced = !state.launchModal.showAdvanced; render(); return; }
+  if (act === "reset-launch-overrides" && state.launchModal) { state.launchModal.overrides = {}; toast("已恢复小队默认配置"); render(); return; }
   if (act === "confirm-launch-modal" && state.launchModal) {
     var lm2 = state.launchModal; state.launchModal = null;
     if (lm2.mode === "workflow") launchWorkflowForIssue(lm2.issueId, lm2.workflowId, lm2.teamId, lm2.overrides);
-    else launchDirectForIssue(lm2.issueId);
+    else launchDirectForIssue(lm2.issueId, lm2.directAgentId, lm2.directModel);
     render(); return;
   }
   if (act === "confirm-promote-modal" && state.promoteModal) {
