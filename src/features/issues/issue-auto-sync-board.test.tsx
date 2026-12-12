@@ -481,7 +481,7 @@ describe("issue auto sync gate", () => {
 
     // 滚动待办甬道加载第二页的 #55
     const backlogCards = container.querySelector(
-      ".issue-lane__cards",
+      ".issue-lane--backlog .issue-lane__cards",
     ) as HTMLElement;
     Object.defineProperty(backlogCards, "scrollHeight", {
       value: 400,

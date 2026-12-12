@@ -9,6 +9,7 @@ import type { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import type { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import type { useI18n } from "../../shared/i18n/i18n";
 import type { DirtyWorkspaceOption } from "../../shared/issues/completion-flow-shared";
+import { isTerminalIssueStatus } from "../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "./agent-session-commands";
 import { isSessionCompleted } from "./agent-session-completed";
 import type { LinkedSessionIssue } from "./session-pane/agents-session-pane";
@@ -113,8 +114,11 @@ export function useSessionLifecycleActions({
   onLinkedIssueDeleted,
   onLinkedIssueReturnedToBacklog,
 }: UseSessionLifecycleActionsOptions) {
-  // 切换会话或同一 sessionId 经异步刷新变为已完成态时，立即同步收起受控顶栏菜单。
-  const menuResetKey = `${currentSessionId ?? ""}:${isSessionCompleted(selectedSession)}`;
+  // 切换会话或同一 sessionId 经异步刷新变为终态（completed/cancelled 或独立归档）时，立即同步收起受控顶栏菜单。
+  const menuResetKey = `${currentSessionId ?? ""}:${
+    isSessionCompleted(selectedSession) ||
+    isTerminalIssueStatus(selectedSession?.issueStatus)
+  }`;
   const [prevMenuResetKey, setPrevMenuResetKey] = useState(menuResetKey);
   if (menuResetKey !== prevMenuResetKey) {
     setPrevMenuResetKey(menuResetKey);

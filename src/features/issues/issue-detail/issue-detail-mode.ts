@@ -7,7 +7,11 @@ import {
 } from "../issue-mirror-fields";
 
 export function isDirectEditableBacklog(issue: IssueRecord | null): boolean {
-  if (issue == null || issue.status !== "backlog") {
+  if (
+    issue == null ||
+    issue.linkedSessionId != null ||
+    (issue.status !== "backlog" && issue.status !== "planning")
+  ) {
     return false;
   }
   const source = (issue as { source?: string | null }).source;

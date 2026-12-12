@@ -10,6 +10,18 @@ import {
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import type { useI18n } from "../../shared/i18n/i18n";
 import {
+  ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT,
+  type IssueBoardStageSettingsRecord,
+} from "../../shared/issues/issue-board-stage-commands";
+import {
+  DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
+  getEnabledStages,
+  getIssueStageLabel,
+} from "../../shared/issues/issue-stages";
+import { isIssueBoardStageSettingsChangedEvent } from "../../shared/issues/use-issue-board-stage-settings";
+import { useTauriEvent } from "../../shared/tauri-event/use-tauri-event";
+import { reloadIssueBoard } from "./issue-board-reload";
+import {
   EMPTY_FORM,
   ISSUE_PAGE_SIZE,
   type DialogMode,
@@ -69,6 +81,10 @@ interface UseIssueBoardDataOptions {
   setIsReadOnlyEditRequested: Dispatch<SetStateAction<boolean>>;
   setForm: Dispatch<SetStateAction<IssueFormState>>;
   onOpenRunIntent: (issue: RunDialogIssue) => void;
+  stageSettings?: Pick<
+    IssueBoardStageSettingsRecord,
+    "enablePlanningStage" | "enableBlockedStage" | "enableCancelledStage"
+  >;
   messages: Messages;
   t: Translate;
 }
@@ -105,7 +121,7 @@ export function useIssueBoardData({
   setIsReadOnlyEditRequested,
   setForm,
   onOpenRunIntent,
-  messages,
+  stageSettings = DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   t,
 }: UseIssueBoardDataOptions) {
   const onOpenRunIntentRef = useRef(onOpenRunIntent);
@@ -239,38 +255,44 @@ export function useIssueBoardData({
     t,
   ]);
 
+  useTauriEvent<unknown>(
+    ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT,
+    (payload) => {
+      if (
+        isIssueBoardStageSettingsChangedEvent(payload) &&
+        payload.migratedIssueCount > 0 &&
+        payload.affectedProjectIds.includes(projectId)
+      ) {
+        reloadIssueBoard(
+          projectId,
+          sourceFilter,
+          setIssues,
+          setLaneTotals,
+          activeProjectIdRef,
+        );
+      }
+    },
+  );
+
+  const enabledStages = useMemo(
+    () => getEnabledStages(stageSettings),
+    [stageSettings],
+  );
+
   const lanes = useMemo(
     () =>
-      [
-        {
-          status: "backlog" as const,
-          label: messages.issues.backlog,
-        },
-        {
-          status: "running" as const,
-          label: messages.issues.inProgress,
-        },
-        {
-          status: "review" as const,
-          label: messages.issues.review,
-        },
-        {
-          status: "completed" as const,
-          label: messages.issues.done,
-        },
-      ].map((lane) => ({
-        ...lane,
-        issues: issues.filter((issue) => issue.status === lane.status),
-        total: laneTotals[lane.status],
+      enabledStages.map((stage) => ({
+        status: stage.key,
+        label: getIssueStageLabel(stage.key, t),
+        issues: issues.filter((issue) => issue.status === stage.key),
+        total: laneTotals[stage.key],
       })),
-    [
-      issues,
-      laneTotals,
-      messages.issues.backlog,
-      messages.issues.done,
-      messages.issues.inProgress,
-      messages.issues.review,
-    ],
+    [enabledStages, issues, laneTotals, t],
+  );
+
+  const issueCount = useMemo(
+    () => lanes.reduce((sum, lane) => sum + lane.total, 0),
+    [lanes],
   );
 
   async function loadMoreIssues(status: IssueStatus) {
@@ -322,6 +344,7 @@ export function useIssueBoardData({
 
   return {
     lanes,
+    issueCount,
     loadMoreIssues,
   };
 }

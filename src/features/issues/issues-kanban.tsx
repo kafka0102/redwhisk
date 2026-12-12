@@ -1,5 +1,5 @@
 import { LoaderCircle, Play } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 
 import type { IssueRecord, IssueStatus } from "./issue-commands";
 import {
@@ -69,6 +69,8 @@ export function IssuesKanban({
     <section
       className="issues-kanban"
       aria-label={messages.issues.issuesKanban}
+      data-lane-count={lanes.length}
+      style={{ "--issue-lane-count": lanes.length } as CSSProperties}
     >
       {isLoading ? (
         <p className="issues-loading" role="status">

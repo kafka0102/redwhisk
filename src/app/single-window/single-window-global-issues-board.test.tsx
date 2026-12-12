@@ -19,6 +19,13 @@ import {
   ISSUE_SYNC_CHANGED_EVENT,
   type IssueBoardRecord,
 } from "../../features/issues/issue-mirror-commands";
+import { DEFAULT_ISSUE_BOARD_STAGE_SETTINGS } from "../../shared/issues/issue-stages";
+import {
+  getIssueBoardStageSettings,
+  ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT,
+  type IssueBoardStageSettingsChangedEvent,
+  type IssueBoardStageSettingsRecord,
+} from "../../shared/issues/issue-board-stage-commands";
 import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { makeIssueBoardRecord } from "../../test/issue-fixture";
@@ -50,6 +57,26 @@ vi.mock("@tauri-apps/api/event", () => ({
     },
   ),
 }));
+vi.mock(
+  "../../shared/issues/issue-board-stage-commands",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../shared/issues/issue-board-stage-commands")
+      >();
+    return {
+      ...actual,
+      getIssueBoardStageSettings: vi.fn(async () => ({
+        enablePlanningStage: true,
+        enableBlockedStage: true,
+        enableCancelledStage: true,
+        planningCount: 0,
+        blockedCount: 0,
+        cancelledCount: 0,
+      })),
+    };
+  },
+);
 vi.mock("../../features/issues/issue-commands", async (importOriginal) => {
   const actual =
     await importOriginal<
@@ -166,6 +193,9 @@ describe("SingleWindowGlobalIssuesBoard 翻页稳定性", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     tauriEventMocks.listeners.length = 0;
+    vi.mocked(getIssueBoardStageSettings).mockResolvedValue(
+      DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
+    );
   });
 
   it("翻到第二页后收到刷新事件，已加载的卡片不应被截回第一页", async () => {
@@ -464,5 +494,202 @@ describe("SingleWindowGlobalIssuesCreateButton hiddenInAll 过滤", () => {
       within(emptyListbox).getByRole("button", { name: "添加项目…" }),
     );
     expect(onRequestAddProject).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SingleWindowGlobalIssuesBoard 7 阶段动态列与迁移刷新", () => {
+  beforeEach(() => {
+    vi.mocked(listIssues).mockReset();
+    vi.mocked(getIssueBoardStageSettings).mockReset();
+    vi.mocked(getIssueBoardStageSettings).mockResolvedValue(
+      DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
+    );
+    tauriEventMocks.listeners.length = 0;
+  });
+
+  it("按 stageSettings 动态渲染 7/6/4 列且关闭 cancelled 后总计数排除已取消条数", async () => {
+    const totals = {
+      planning: 1,
+      backlog: 2,
+      running: 1,
+      review: 1,
+      blocked: 2,
+      completed: 3,
+      cancelled: 5,
+    };
+    vi.mocked(listIssues).mockResolvedValue({
+      issues: [
+        makeIssueBoardRecord({ id: 1, status: "planning", title: "Plan" }),
+        makeIssueBoardRecord({ id: 2, status: "blocked", title: "Block" }),
+        makeIssueBoardRecord({ id: 3, status: "cancelled", title: "Cancel" }),
+      ],
+      statusTotals: totals,
+    });
+
+    const sevenStages: IssueBoardStageSettingsRecord = {
+      enablePlanningStage: true,
+      enableBlockedStage: true,
+      enableCancelledStage: true,
+      planningCount: 1,
+      blockedCount: 2,
+      cancelledCount: 5,
+    };
+
+    vi.mocked(getIssueBoardStageSettings).mockResolvedValueOnce(sevenStages);
+    const onCount7 = vi.fn();
+    const view7 = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowGlobalIssuesBoard
+          projects={[]}
+          hideHeader
+          onIssueCountChange={onCount7}
+          onOpenIssue={vi.fn()}
+          onCreateIssueInProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Cancel" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "已取消" })).toBeInTheDocument();
+    expect(onCount7).toHaveBeenLastCalledWith(15);
+    view7.unmount();
+
+    vi.mocked(getIssueBoardStageSettings).mockResolvedValueOnce({
+      ...sevenStages,
+      enableCancelledStage: false,
+    });
+    const onCount6 = vi.fn();
+    const view6 = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowGlobalIssuesBoard
+          projects={[]}
+          hideHeader
+          onIssueCountChange={onCount6}
+          onOpenIssue={vi.fn()}
+          onCreateIssueInProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Block" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "已取消" })).toBeNull();
+    });
+    expect(onCount6).toHaveBeenLastCalledWith(10);
+    view6.unmount();
+
+    vi.mocked(getIssueBoardStageSettings).mockResolvedValueOnce({
+      ...sevenStages,
+      enablePlanningStage: false,
+      enableBlockedStage: false,
+      enableCancelledStage: false,
+    });
+    const onCount4 = vi.fn();
+    render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowGlobalIssuesBoard
+          projects={[]}
+          hideHeader
+          onIssueCountChange={onCount4}
+          onOpenIssue={vi.fn()}
+          onCreateIssueInProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    const kanban4 = await screen.findByRole("region", { name: "Issues 看板" });
+    await waitFor(() => {
+      expect(kanban4).toHaveAttribute("data-lane-count", "4");
+    });
+    await waitFor(() => {
+      expect(onCount4).toHaveBeenLastCalledWith(7);
+    });
+  });
+
+  it("仅在收到 migratedIssueCount > 0 的 stage settings 事件时静默重载", async () => {
+    const baseSettings: IssueBoardStageSettingsRecord = {
+      enablePlanningStage: true,
+      enableBlockedStage: true,
+      enableCancelledStage: true,
+      planningCount: 1,
+      blockedCount: 0,
+      cancelledCount: 0,
+    };
+    vi.mocked(getIssueBoardStageSettings).mockResolvedValue(baseSettings);
+    vi.mocked(listIssues)
+      .mockResolvedValueOnce({
+        issues: [
+          makeIssueBoardRecord({
+            id: 10,
+            status: "planning",
+            title: "AllPlanOld",
+          }),
+        ],
+        statusTotals: {
+          planning: 1,
+          backlog: 0,
+          running: 0,
+          review: 0,
+          blocked: 0,
+          completed: 0,
+          cancelled: 0,
+        },
+      })
+      .mockResolvedValueOnce({
+        issues: [
+          makeIssueBoardRecord({
+            id: 10,
+            status: "backlog",
+            title: "AllMigratedNew",
+          }),
+        ],
+        statusTotals: {
+          planning: 0,
+          backlog: 1,
+          running: 0,
+          review: 0,
+          blocked: 0,
+          completed: 0,
+          cancelled: 0,
+        },
+      });
+
+    renderBoard();
+    expect(
+      await screen.findByRole("button", { name: "AllPlanOld" }),
+    ).toBeInTheDocument();
+    expect(listIssues).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      emitTauriEvent(ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT, {
+        settings: { ...baseSettings, enableCancelledStage: false },
+        migratedIssueCount: 0,
+        affectedProjectIds: [],
+      } satisfies IssueBoardStageSettingsChangedEvent);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(listIssues).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      emitTauriEvent(ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT, {
+        settings: {
+          ...baseSettings,
+          enablePlanningStage: false,
+          planningCount: 0,
+        },
+        migratedIssueCount: 1,
+        affectedProjectIds: [1],
+      } satisfies IssueBoardStageSettingsChangedEvent);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+
+    expect(
+      await screen.findByRole("button", { name: "AllMigratedNew" }),
+    ).toBeInTheDocument();
+    expect(listIssues).toHaveBeenCalledTimes(2);
   });
 });

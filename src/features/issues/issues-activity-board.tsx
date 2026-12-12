@@ -13,6 +13,8 @@ import type { ForgeProvider } from "../settings/issue-source-commands";
 import { IssueBoardList } from "./issue-board-list";
 import { IssueBoardModeBar } from "./issue-board-mode-bar";
 import { IssueSyncToolbar } from "./issue-sync-toolbar";
+import type { IssueBoardStageSettingsRecord } from "../../shared/issues/issue-board-stage-commands";
+import { DEFAULT_ISSUE_BOARD_STAGE_SETTINGS } from "../../shared/issues/issue-stages";
 import type { ChangeRequestData } from "./use-change-request-data";
 import type { DialogMode } from "./issue-activity-types";
 import {
@@ -104,6 +106,7 @@ export function IssuesActivityBoard({
   showCreate = false,
   onCreateIssue,
   dragRegion = false,
+  stageSettings = DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   ...kanban
 }: {
   pane: IssueBoardPane;
@@ -127,6 +130,7 @@ export function IssuesActivityBoard({
   showCreate?: boolean;
   onCreateIssue: (trigger: HTMLElement | null) => void;
   dragRegion?: boolean;
+  stageSettings?: Pick<IssueBoardStageSettingsRecord, "enableCancelledStage">;
 } & ComponentProps<typeof IssuesKanban>): JSX.Element {
   const [titleQuery, setTitleQuery] = useState("");
   const filteredLanes = kanban.lanes.map((lane) => ({
@@ -134,10 +138,13 @@ export function IssuesActivityBoard({
     issues: filterIssuesByTitle(lane.issues, titleQuery),
   }));
   const titleMatches = filteredLanes.flatMap((lane) => lane.issues);
-  const openCount = titleMatches.filter(
+  const listMatches = stageSettings.enableCancelledStage
+    ? titleMatches
+    : titleMatches.filter((issue) => issue.status !== "cancelled");
+  const openCount = listMatches.filter(
     (issue) => issueListBucket(issue) === "open",
   ).length;
-  const visibleIssues = titleMatches.filter(
+  const visibleIssues = listMatches.filter(
     (issue) => issueListBucket(issue) === issueBoard.bucket,
   );
   return (
@@ -145,7 +152,7 @@ export function IssuesActivityBoard({
       {pane === "issues" ? (
         <IssueBoardModeBar
           bucket={issueBoard.bucket}
-          closedCount={titleMatches.length - openCount}
+          closedCount={listMatches.length - openCount}
           openCount={openCount}
           titleQuery={titleQuery}
           view={issueBoard.view}

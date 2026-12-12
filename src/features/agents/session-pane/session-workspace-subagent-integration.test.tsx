@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import type { AgentStreamEventEnvelope } from "../agent-stream-types";
+import { AGENT_SESSION_STREAM_EVENT } from "../message-stream/agent-stream-events";
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import { clearAgentMessageStreamCacheForTest } from "../message-stream/use-agent-message-stream";
 import { clearWorkspaceFileExistenceCacheForTest } from "../message-stream/use-workspace-file-existence";
@@ -1082,5 +1083,129 @@ describe("SessionWorkspacePane Subagent 集成", () => {
     fireEvent.click(runningLinkBtn);
     expect(onOpenFilePath).toHaveBeenNthCalledWith(1, 23, "src/sub-tool.ts");
     expect(onOpenFilePath).toHaveBeenNthCalledWith(2, 23, "src/sub-link.ts");
+  });
+
+  it("cancelled Issue 的 JSON 宿主跳过实时流订阅且子代理启用 verifyFileLinks，blocked 保持实时订阅与未校验可点链接", async () => {
+    const subagentTimeline = {
+      items: [
+        {
+          type: "tool_call",
+          callId: "call-sub",
+          name: "spawn_agent",
+          status: "completed",
+          detail: {
+            type: "collab_agent",
+            prompt: "Sub Cancel Check",
+            receiverThreadIds: ["sub-cancel"],
+          },
+        },
+        {
+          type: "assistant_message",
+          text: "见 [cancel-doc](src/cancel-link.ts)",
+          messageId: "sub-cancel-msg",
+          subagentId: "sub-cancel",
+        },
+      ],
+      effort: null,
+      model: null,
+    };
+
+    streamMocks.readAgentTimeline.mockResolvedValue(subagentTimeline);
+    streamMocks.statProjectWorktreeFile.mockRejectedValue(
+      new Error("not found"),
+    );
+
+    const cancelledView = render(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspacePane
+          isCurrent={true}
+          projectId={1}
+          workspace={buildWorkspace({
+            sessionId: 24,
+            displayMode: "json",
+            issueId: 8,
+            issueStatus: "cancelled",
+            sessionStatus: "running",
+            isTurnRunning: true,
+            activeWorkspaceTab: "subagent:sub-cancel",
+            openSubagentIds: ["sub-cancel"],
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={vi.fn()}
+          onOpenSubagentTab={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("cancel-doc");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(
+      streamMocks.listeners.filter(
+        (listener) => listener.eventName === AGENT_SESSION_STREAM_EVENT,
+      ),
+    ).toHaveLength(0);
+    expect(
+      cancelledView.container.querySelector(".session-subagent-tab__status"),
+    ).toHaveTextContent("已结束");
+    expect(streamMocks.statProjectWorktreeFile).toHaveBeenCalledWith({
+      projectId: 1,
+      sessionId: 24,
+      filePath: "src/cancel-link.ts",
+    });
+    expect(screen.getByText("cancel-doc").tagName).toBe("SPAN");
+    cancelledView.unmount();
+
+    streamMocks.listeners.length = 0;
+    streamMocks.statProjectWorktreeFile.mockClear();
+    clearAgentMessageStreamCacheForTest();
+    clearWorkspaceFileExistenceCacheForTest();
+
+    render(
+      <I18nProvider initialLocale="zh">
+        <SessionWorkspacePane
+          isCurrent={true}
+          projectId={1}
+          workspace={buildWorkspace({
+            sessionId: 25,
+            displayMode: "json",
+            issueId: 8,
+            issueStatus: "blocked",
+            sessionStatus: "stopped",
+            isTurnRunning: false,
+            activeWorkspaceTab: "subagent:sub-cancel",
+            openSubagentIds: ["sub-cancel"],
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={vi.fn()}
+          onOpenSubagentTab={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("cancel-doc");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(
+      streamMocks.listeners.filter(
+        (listener) => listener.eventName === AGENT_SESSION_STREAM_EVENT,
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(streamMocks.statProjectWorktreeFile).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "打开文件 src/cancel-link.ts" }),
+    ).toBeInTheDocument();
   });
 });

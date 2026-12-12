@@ -1,6 +1,6 @@
 import type { IssueBoardStageSettingsRecord } from "./issue-board-stage-commands";
 
-type IssueStageKey =
+export type IssueStageKey =
   | "planning"
   | "backlog"
   | "running"
@@ -24,6 +24,30 @@ export const ISSUE_STAGES: readonly IssueStageMeta[] = [
   { key: "completed", optional: false, labelKey: "issues.done" },
   { key: "cancelled", optional: true, labelKey: "issues.cancelled" },
 ];
+
+export const ISSUE_STAGE_ORDER: readonly IssueStageKey[] = ISSUE_STAGES.map(
+  (stage) => stage.key,
+);
+
+export const ISSUE_STAGE_RANK: Record<IssueStageKey, number> = {
+  planning: 0,
+  backlog: 1,
+  running: 2,
+  review: 3,
+  blocked: 4,
+  completed: 5,
+  cancelled: 6,
+};
+
+const ISSUE_STAGE_LABEL_KEYS: Record<IssueStageKey, string> = {
+  planning: "issues.planning",
+  backlog: "issues.backlog",
+  running: "issues.inProgress",
+  review: "issues.review",
+  blocked: "issues.blocked",
+  completed: "issues.done",
+  cancelled: "issues.cancelled",
+};
 
 export const DEFAULT_ISSUE_BOARD_STAGE_SETTINGS: IssueBoardStageSettingsRecord =
   {
@@ -53,4 +77,17 @@ export function getEnabledStages(
     }
     return true;
   });
+}
+
+export function getIssueStageLabel(
+  status: IssueStageKey,
+  t: (key: string) => string,
+): string {
+  return t(ISSUE_STAGE_LABEL_KEYS[status]);
+}
+
+export function isTerminalIssueStatus(
+  status: IssueStageKey | string | null | undefined,
+): boolean {
+  return status === "completed" || status === "cancelled";
 }

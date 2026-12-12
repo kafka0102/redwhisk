@@ -31,6 +31,7 @@ import {
 } from "../message-stream/output-source";
 import { buildSortedSubagentItems } from "../message-stream/subagent-roster";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import {
   resumeAgentSession,
   type AgentSessionStatus,
@@ -104,7 +105,9 @@ function isAgentSessionReadOnly({
   AgentSessionViewProps,
   "readOnly" | "isCompletedSession" | "issueStatus"
 >): boolean {
-  return Boolean(readOnly || isCompletedSession || issueStatus === "completed");
+  return Boolean(
+    readOnly || isCompletedSession || isTerminalIssueStatus(issueStatus),
+  );
 }
 
 function ConnectedAgentSessionView(

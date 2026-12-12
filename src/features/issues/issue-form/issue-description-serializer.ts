@@ -5,7 +5,6 @@ import {
   type IssueAttachmentPreviewRecord,
   type IssueAttachmentRecord,
   type IssueRecord,
-  type IssueStatus,
   saveIssueAttachmentDraft,
 } from "../issue-commands";
 import {
@@ -13,17 +12,12 @@ import {
   type IssueFormState,
 } from "../issue-activity-types";
 import type { IssueAttachmentDraft } from "./issue-description-editor";
-import {
-  getIssueStatusFallbackLabel,
-  ISSUE_STATUS_RANK,
-  sortIssuesByStatusChangedAtDesc,
-} from "../issue-lane-helpers";
+import { sortIssuesByStatusChangedAtDesc } from "../issue-lane-helpers";
 import type { IssueBoardRecord } from "../issue-mirror-commands";
 import {
   retainIssueMirrorFields,
   toCreatedBoardRecord,
 } from "../issue-mirror-fields";
-import type { useI18n } from "../../../shared/i18n/i18n";
 
 function issueToForm(issue: IssueRecord): IssueFormState {
   const parsed = parseIssueDescription(
@@ -209,17 +203,6 @@ function canRunIssueFor(
   return issue.status === "backlog" && issue.linkedSessionId == null;
 }
 
-function issueStatusRank(status: IssueStatus): number {
-  return ISSUE_STATUS_RANK[status];
-}
-
-function getIssueStatusLabel(
-  status: IssueStatus,
-  messages: ReturnType<typeof useI18n>["messages"],
-): string {
-  return getIssueStatusFallbackLabel(status, messages);
-}
-
 function toAttachmentPreviewState(
   preview: IssueAttachmentPreviewRecord,
 ): AttachmentPreviewState {
@@ -242,7 +225,5 @@ export {
   serializeAttachments,
   buildDraftAttachment,
   canRunIssueFor,
-  issueStatusRank,
-  getIssueStatusLabel,
   toAttachmentPreviewState,
 };

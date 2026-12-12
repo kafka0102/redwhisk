@@ -1,3 +1,4 @@
+import { isTerminalIssueStatus } from "../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "./agent-session-commands";
 import type { I18nMessages } from "../../shared/i18n/messages";
 
@@ -92,6 +93,10 @@ export function formatSessionStatusLabel(
     return messages.agentsFeature.done;
   }
 
+  if (session.issueStatus === "cancelled") {
+    return messages.agentsFeature.sessionClosed;
+  }
+
   if (session.issueStatus === "review") {
     return messages.agentsFeature.review;
   }
@@ -130,12 +135,19 @@ export function getSessionStatusTone(session: AgentSessionListItem): string {
     return "running";
   }
 
-  if (session.issueStatus === "completed") {
+  if (
+    isTerminalIssueStatus(session.issueStatus) ||
+    session.issueStatus === "planning"
+  ) {
     return "done";
   }
 
   if (session.issueStatus === "review") {
     return "review";
+  }
+
+  if (session.issueStatus === "blocked") {
+    return "in-progress";
   }
 
   // 独立会话（issueStatus 为 null）与关联 running issue 一致：turn 空闲时展示进行中蓝点，不误标为运行中绿点。
@@ -163,7 +175,10 @@ export function shouldShowRunningSpinner(
   }
 
   return (
-    session.issueStatus !== "review" && session.issueStatus !== "completed"
+    session.issueStatus !== "review" &&
+    !isTerminalIssueStatus(session.issueStatus) &&
+    session.issueStatus !== "blocked" &&
+    session.issueStatus !== "planning"
   );
 }
 

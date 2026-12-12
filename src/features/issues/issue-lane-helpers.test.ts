@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  getIssueStageLabel,
+  ISSUE_STAGE_RANK,
+} from "../../shared/issues/issue-stages";
 import type { IssueRecord, IssueStatus } from "./issue-commands";
 import { toBoardRecord } from "./issue-mirror-fields";
 import {
-  getIssueStatusLabel,
-  issueStatusRank,
-} from "./issue-form/issue-description-serializer";
-import {
   deriveLaneTotals,
-  getIssueStatusFallbackLabel,
   mergeIssues,
   sortIssuesByStatusChangedAtDesc,
 } from "./issue-lane-helpers";
@@ -105,7 +104,7 @@ describe("mergeIssues", () => {
 });
 
 describe("7 阶段辅助映射", () => {
-  it("issueStatusRank 按 planning -> cancelled 顺序递增", () => {
+  it("ISSUE_STAGE_RANK 按 planning -> cancelled 顺序递增", () => {
     const ordered: IssueStatus[] = [
       "planning",
       "backlog",
@@ -115,28 +114,30 @@ describe("7 阶段辅助映射", () => {
       "completed",
       "cancelled",
     ];
-    expect(ordered.map((status) => issueStatusRank(status))).toEqual([
+    expect(ordered.map((status) => ISSUE_STAGE_RANK[status])).toEqual([
       0, 1, 2, 3, 4, 5, 6,
     ]);
   });
 
-  it("getIssueStatusFallbackLabel 与 getIssueStatusLabel 保留已有文案并为扩展阶段回退 status key", () => {
-    const messages = {
-      issues: {
-        backlog: "待办",
-        inProgress: "进行中",
-        review: "待验收",
-        done: "已完成",
-      },
-    } as Parameters<typeof getIssueStatusLabel>[1];
+  it("getIssueStageLabel 映射全部 7 个阶段的 i18n 键", () => {
+    const labels: Record<string, string> = {
+      "issues.planning": "待规划",
+      "issues.backlog": "待办",
+      "issues.inProgress": "进行中",
+      "issues.review": "待验收",
+      "issues.blocked": "已阻塞",
+      "issues.done": "已完成",
+      "issues.cancelled": "已取消",
+    };
+    const t = (key: string) => labels[key] ?? key;
 
-    expect(getIssueStatusFallbackLabel("backlog", messages)).toBe("待办");
-    expect(getIssueStatusFallbackLabel("running", messages)).toBe("进行中");
-    expect(getIssueStatusFallbackLabel("review", messages)).toBe("待验收");
-    expect(getIssueStatusFallbackLabel("completed", messages)).toBe("已完成");
-    expect(getIssueStatusLabel("planning", messages)).toBe("planning");
-    expect(getIssueStatusLabel("blocked", messages)).toBe("blocked");
-    expect(getIssueStatusLabel("cancelled", messages)).toBe("cancelled");
+    expect(getIssueStageLabel("planning", t)).toBe("待规划");
+    expect(getIssueStageLabel("backlog", t)).toBe("待办");
+    expect(getIssueStageLabel("running", t)).toBe("进行中");
+    expect(getIssueStageLabel("review", t)).toBe("待验收");
+    expect(getIssueStageLabel("blocked", t)).toBe("已阻塞");
+    expect(getIssueStageLabel("completed", t)).toBe("已完成");
+    expect(getIssueStageLabel("cancelled", t)).toBe("已取消");
   });
 
   it("deriveLaneTotals 支持 7 阶段后端计数及前端缺省回落", () => {

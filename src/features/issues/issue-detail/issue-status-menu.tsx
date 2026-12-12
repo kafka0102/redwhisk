@@ -3,34 +3,47 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
-import type { IssueRecord, IssueStatus } from "../issue-commands";
-import { getIssueStatusFallbackLabel } from "../issue-lane-helpers";
 import { useI18n } from "../../../shared/i18n/i18n";
+import type { IssueBoardStageSettingsRecord } from "../../../shared/issues/issue-board-stage-commands";
+import {
+  DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
+  getEnabledStages,
+  getIssueStageLabel,
+  ISSUE_STAGE_RANK,
+} from "../../../shared/issues/issue-stages";
+import type { IssueRecord, IssueStatus } from "../issue-commands";
 import { canReopenCompletedIssue } from "./can-reopen-completed-issue";
-
-const ISSUE_STATUS_ORDER: IssueStatus[] = [
-  "backlog",
-  "running",
-  "review",
-  "completed",
-];
+import { isIssueStatusOptionDisabled } from "./issue-status-transition-helpers";
 
 export function IssueStatusMenu({
   selectedIssue,
   isSaving,
+  stageSettings = DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   onAdvanceStatus,
 }: {
   selectedIssue: IssueRecord | null;
   isSaving: boolean;
+  stageSettings?: Pick<
+    IssueBoardStageSettingsRecord,
+    "enablePlanningStage" | "enableBlockedStage" | "enableCancelledStage"
+  >;
   onAdvanceStatus: (targetStatus: IssueStatus) => void;
 }) {
-  const { messages } = useI18n();
+  const { messages, t } = useI18n();
   const [isStatusMenuOpen, setIsStatusMenuOpen] = useState(false);
   const statusMenuRef = useRef<HTMLDivElement | null>(null);
   const currentStatus = selectedIssue?.status ?? "backlog";
   const canReopenRunning = selectedIssue
     ? canReopenCompletedIssue(selectedIssue)
     : false;
+  const enabledStatuses = getEnabledStages(stageSettings).map(
+    (stage) => stage.key,
+  );
+  const availableStatuses = enabledStatuses.includes(currentStatus)
+    ? enabledStatuses
+    : [...enabledStatuses, currentStatus].sort(
+        (left, right) => ISSUE_STAGE_RANK[left] - ISSUE_STAGE_RANK[right],
+      );
 
   useEffect(() => {
     if (!isStatusMenuOpen) {
@@ -60,18 +73,18 @@ export function IssueStatusMenu({
         variant="outline"
         onClick={() => setIsStatusMenuOpen((currentValue) => !currentValue)}
       >
-        <span>{getIssueStatusFallbackLabel(currentStatus, messages)}</span>
+        <span>{getIssueStageLabel(currentStatus, t)}</span>
         <ChevronDown aria-hidden="true" size={14} strokeWidth={1.9} />
       </Button>
       {isStatusMenuOpen ? (
         <div className="issue-dialog__status-popup" role="menu">
-          {ISSUE_STATUS_ORDER.map((status) => {
+          {availableStatuses.map((status) => {
             const isCurrent = status === currentStatus;
-            // 已完成不能直接进入 Review。运行中仅在当前 Agent 能续接时可选。
-            const isBlockedFromCompleted =
-              currentStatus === "completed" &&
-              (status === "review" ||
-                (status === "running" && !canReopenRunning));
+            const isOptionDisabled = isIssueStatusOptionDisabled({
+              currentStatus,
+              targetStatus: status,
+              canReopenRunning,
+            });
 
             const resumeUnavailableHint =
               status === "running" &&
@@ -84,18 +97,18 @@ export function IssueStatusMenu({
               <button
                 key={status}
                 className="issue-dialog__status-option"
-                disabled={isSaving || isCurrent || isBlockedFromCompleted}
+                disabled={isSaving || isOptionDisabled}
                 role="menuitem"
                 title={resumeUnavailableHint ?? undefined}
                 type="button"
                 onClick={() => {
                   setIsStatusMenuOpen(false);
-                  if (!isCurrent && !isBlockedFromCompleted) {
+                  if (!isOptionDisabled) {
                     onAdvanceStatus(status);
                   }
                 }}
               >
-                <span>{getIssueStatusFallbackLabel(status, messages)}</span>
+                <span>{getIssueStageLabel(status, t)}</span>
                 {isCurrent ? (
                   <Check aria-hidden="true" size={14} strokeWidth={2} />
                 ) : null}

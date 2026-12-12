@@ -8,7 +8,6 @@ import {
   advanceIssueStatus,
   deleteIssue,
   deleteIssueWorktree,
-  getIssueWorktreeStatus,
   markIssueReview,
   type IssueRecord,
   type IssueStatus,
@@ -22,13 +21,16 @@ import {
 } from "./issue-activity-types";
 import { type LaneTotalsMap, shiftLaneTotals } from "./issue-lane-helpers";
 import {
-  getIssueStatusLabel,
-  issueStatusRank,
   issueToForm,
   mergeIssue,
 } from "./issue-form/issue-description-serializer";
 import type { RunDialogIssue } from "./use-issue-run-dialog";
 import { canReopenCompletedIssue } from "./issue-detail/can-reopen-completed-issue";
+import {
+  confirmIssueStatusTransition,
+  isIssueStatusOptionDisabled,
+  type IssueStatusTransitionConfirmResult,
+} from "./issue-detail/issue-status-transition-helpers";
 import {
   CompletionCancelledError,
   WorktreeMergeConflictError,
@@ -37,7 +39,6 @@ import {
   useIssueCompletionResolution,
 } from "./use-issue-completion-resolution";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
-import { confirmReturnToBacklogPrompts } from "../../shared/issues/issue-backlog-commands";
 import type { useI18n } from "../../shared/i18n/i18n";
 import type { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import type { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
@@ -173,62 +174,40 @@ export function useIssueCompletionFlow({
       return;
     }
 
-    // 已完成不能直接进入 Review。运行中只在当前 Session 能续接时打开运行对话框。
-    if (selectedIssue.status === "completed" && targetStatus === "review") {
+    if (
+      isIssueStatusOptionDisabled({
+        currentStatus: selectedIssue.status,
+        targetStatus,
+        canReopenRunning: canReopenCompletedIssue(selectedIssue),
+      })
+    ) {
       return;
     }
+
     if (selectedIssue.status === "completed" && targetStatus === "running") {
-      if (!canReopenCompletedIssue(selectedIssue)) {
-        return;
-      }
       setRunDialogIssue(selectedIssue);
       return;
     }
 
     const currentIssue = selectedIssue;
-    const isBackwardTransition =
-      issueStatusRank(targetStatus) < issueStatusRank(currentIssue.status);
-
-    let shouldDeleteWorktree = false;
-    if (
-      targetStatus === "completed" &&
-      currentIssue.linkedSessionStatus === "running"
-    ) {
-      const isConfirmed = await confirm({
-        message: messages.issues.confirmCompleteWhileRunning,
+    let promptResult: IssueStatusTransitionConfirmResult;
+    try {
+      promptResult = await confirmIssueStatusTransition({
+        projectId,
+        currentIssue,
+        targetStatus,
+        messages,
+        t,
+        confirm,
       });
-      if (!isConfirmed) {
-        return;
-      }
-    } else if (targetStatus === "backlog") {
-      try {
-        const promptResult = await confirmReturnToBacklogPrompts({
-          projectId,
-          issueId: currentIssue.id,
-          isLinkedSessionRunning:
-            currentIssue.linkedSessionStatus === "running",
-          messages,
-          confirm,
-          getWorktreeStatus: getIssueWorktreeStatus,
-        });
-        if (!promptResult.confirmed) {
-          return;
-        }
-        shouldDeleteWorktree = promptResult.shouldDeleteWorktree;
-      } catch (error) {
-        setDialogErrorMessage(getCommandErrorMessage(error, t));
-        return;
-      }
-    } else if (isBackwardTransition) {
-      const isConfirmed = await confirm({
-        message: messages.issues.confirmMoveBackToStatus(
-          getIssueStatusLabel(targetStatus, messages),
-        ),
-      });
-      if (!isConfirmed) {
-        return;
-      }
+    } catch (error) {
+      setDialogErrorMessage(getCommandErrorMessage(error, t));
+      return;
     }
+    if (!promptResult.confirmed) {
+      return;
+    }
+    const shouldDeleteWorktree = promptResult.shouldDeleteWorktree;
 
     setDialogErrorMessage(null);
     setTitleError(null);
@@ -320,8 +299,8 @@ export function useIssueCompletionFlow({
       setSelectedIssueId(updatedIssue.id);
       hideCompletionLoadingDialog();
 
-      if (targetStatus === "backlog") {
-        // 退回待办后直接回到看板：避免 status 变为 backlog 时只读页翻转为编辑页。
+      if (targetStatus === "backlog" || targetStatus === "planning") {
+        // 退回待办或待规划后直接回到看板：避免只读页翻转为编辑页。
         setDialogMode(null);
         setIsReadOnlyEditRequested(false);
         setForm(EMPTY_FORM);

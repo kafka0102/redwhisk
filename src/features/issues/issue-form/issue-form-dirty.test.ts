@@ -100,4 +100,20 @@ describe("isIssueFormDirty", () => {
     const baseline = form({ labelIds: [1, 2] });
     expect(isIssueFormDirty(form({ labelIds: [1, 2] }), baseline)).toBe(false);
   });
+
+  it("treats omitted initialStatus as backlog and detects changes to planning", () => {
+    const omittedBaseline = form();
+    expect(
+      isIssueFormDirty(form({ initialStatus: "backlog" }), omittedBaseline),
+    ).toBe(false);
+    expect(
+      isIssueFormDirty(form({ initialStatus: "planning" }), omittedBaseline),
+    ).toBe(true);
+    expect(
+      isIssueFormDirty(
+        form({ initialStatus: "planning" }),
+        form({ initialStatus: "planning" }),
+      ),
+    ).toBe(false);
+  });
 });

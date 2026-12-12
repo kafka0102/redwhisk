@@ -438,4 +438,63 @@ describe("single-window-session-grouping", () => {
       ),
     ).toBe("running");
   });
+
+  it("显式处理 planning / cancelled / blocked 三类扩展阶段映射", () => {
+    expect(
+      getSingleWindowSessionStatusTab(
+        makeAgentSession({
+          issueId: 10,
+          issueStatus: "planning",
+          status: "stopped",
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      getSingleWindowSessionStatusTab(
+        makeAgentSession({
+          issueId: 11,
+          issueStatus: "planning",
+          status: "running",
+        }),
+      ),
+    ).toBeNull();
+
+    expect(
+      getSingleWindowSessionStatusTab(
+        makeAgentSession({
+          issueId: 12,
+          issueStatus: "cancelled",
+          status: "closed",
+        }),
+      ),
+    ).toBe("completed");
+    expect(
+      getSingleWindowSessionStatusTab(
+        makeAgentSession({
+          issueId: 13,
+          issueStatus: "cancelled",
+          status: "running",
+        }),
+      ),
+    ).toBe("completed");
+
+    expect(
+      getSingleWindowSessionStatusTab(
+        makeAgentSession({
+          issueId: 14,
+          issueStatus: "blocked",
+          status: "stopped",
+        }),
+      ),
+    ).toBe("completed");
+    expect(
+      getSingleWindowSessionStatusTab(
+        makeAgentSession({
+          issueId: 15,
+          issueStatus: "blocked",
+          status: "running",
+        }),
+      ),
+    ).toBe("running");
+  });
 });

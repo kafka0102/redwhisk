@@ -565,3 +565,85 @@ describe("resolveSessionBranchName", () => {
     ).toBeNull();
   });
 });
+
+describe("7-stage formatter projection for planning / blocked / cancelled", () => {
+  const zhMessages = createMessagesProxy(i18n.getFixedT("zh"));
+
+  it("maps cancelled and planning to done tone and stops spinner on planning/blocked/cancelled when idle", () => {
+    const cancelledIdle = makeSession({
+      status: "running",
+      issueId: 1,
+      issueStatus: "cancelled",
+      isTurnRunning: false,
+    });
+    expect(formatSessionStatusLabel(zhMessages, cancelledIdle)).toBe(
+      zhMessages.agentsFeature.sessionClosed,
+    );
+    expect(getSessionStatusTone(cancelledIdle)).toBe("done");
+    expect(shouldShowRunningSpinner(cancelledIdle)).toBe(false);
+
+    const planningIdle = makeSession({
+      status: "running",
+      issueId: 2,
+      issueStatus: "planning",
+      isTurnRunning: false,
+    });
+    expect(getSessionStatusTone(planningIdle)).toBe("done");
+    expect(shouldShowRunningSpinner(planningIdle)).toBe(false);
+
+    const blockedStopped = makeSession({
+      status: "stopped",
+      issueId: 3,
+      issueStatus: "blocked",
+      isTurnRunning: false,
+    });
+    expect(formatSessionStatusLabel(zhMessages, blockedStopped)).toBe(
+      zhMessages.agentsFeature.sessionStopped,
+    );
+    expect(getSessionStatusTone(blockedStopped)).toBe("done");
+    expect(shouldShowRunningSpinner(blockedStopped)).toBe(false);
+
+    const blockedIdleRunning = makeSession({
+      status: "running",
+      issueId: 4,
+      issueStatus: "blocked",
+      isTurnRunning: false,
+    });
+    expect(getSessionStatusTone(blockedIdleRunning)).toBe("in-progress");
+    expect(shouldShowRunningSpinner(blockedIdleRunning)).toBe(false);
+
+    // 遗留会话（omit isTurnRunning）按 issueStatus 抑制 review/blocked/planning/cancelled 转圈，仅放行 running
+    const legacyRunningBase = makeSession({
+      status: "running",
+      issueId: 5,
+    });
+    Reflect.deleteProperty(legacyRunningBase, "isTurnRunning");
+    expect(
+      shouldShowRunningSpinner({
+        ...legacyRunningBase,
+        issueStatus: "running",
+      }),
+    ).toBe(true);
+    expect(
+      shouldShowRunningSpinner({ ...legacyRunningBase, issueStatus: "review" }),
+    ).toBe(false);
+    expect(
+      shouldShowRunningSpinner({
+        ...legacyRunningBase,
+        issueStatus: "blocked",
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowRunningSpinner({
+        ...legacyRunningBase,
+        issueStatus: "planning",
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowRunningSpinner({
+        ...legacyRunningBase,
+        issueStatus: "cancelled",
+      }),
+    ).toBe(false);
+  });
+});

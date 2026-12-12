@@ -1,3 +1,4 @@
+import { ISSUE_STAGE_ORDER } from "../../shared/issues/issue-stages";
 import {
   type IssueRecord,
   type IssueStatus,
@@ -6,16 +7,6 @@ import {
 import type { IssueBoardRecord } from "./issue-mirror-commands";
 import { toBoardRecord } from "./issue-mirror-fields";
 import { ISSUE_PAGE_SIZE } from "./issue-activity-types";
-
-const ISSUE_STATUSES: readonly IssueStatus[] = [
-  "planning",
-  "backlog",
-  "running",
-  "review",
-  "blocked",
-  "completed",
-  "cancelled",
-];
 
 interface LaneLoadState {
   /** 已为该甬道加载的条数，作为下一页的 offset。 */
@@ -28,37 +19,7 @@ type LaneLoadStateMap = Record<IssueStatus, LaneLoadState>;
 
 type LaneTotalsMap = Record<IssueStatus, number>;
 
-const ISSUE_STATUS_RANK: Record<IssueStatus, number> = {
-  planning: 0,
-  backlog: 1,
-  running: 2,
-  review: 3,
-  blocked: 4,
-  completed: 5,
-  cancelled: 6,
-};
-
-function getIssueStatusFallbackLabel(
-  status: IssueStatus,
-  messages: {
-    issues: {
-      backlog: string;
-      inProgress: string;
-      review: string;
-      done: string;
-    };
-  },
-): string {
-  const coreLabels: Partial<Record<IssueStatus, string>> = {
-    backlog: messages.issues.backlog,
-    running: messages.issues.inProgress,
-    review: messages.issues.review,
-    completed: messages.issues.done,
-  };
-  return coreLabels[status] ?? status;
-}
-
-const INITIAL_LANE_TOTALS: LaneTotalsMap = ISSUE_STATUSES.reduce(
+const INITIAL_LANE_TOTALS: LaneTotalsMap = ISSUE_STAGE_ORDER.reduce(
   (acc, status) => {
     acc[status] = 0;
     return acc;
@@ -66,7 +27,7 @@ const INITIAL_LANE_TOTALS: LaneTotalsMap = ISSUE_STATUSES.reduce(
   {} as LaneTotalsMap,
 );
 
-const INITIAL_LANE_LOAD_STATE: LaneLoadStateMap = ISSUE_STATUSES.reduce(
+const INITIAL_LANE_LOAD_STATE: LaneLoadStateMap = ISSUE_STAGE_ORDER.reduce(
   (acc, status) => {
     acc[status] = { loadedCount: 0, hasMore: false, isLoadingMore: false };
     return acc;
@@ -90,7 +51,7 @@ function deriveLaneTotals(
       cancelled: statusTotals.cancelled,
     };
   }
-  return ISSUE_STATUSES.reduce((acc, status) => {
+  return ISSUE_STAGE_ORDER.reduce((acc, status) => {
     acc[status] = issues.filter((issue) => issue.status === status).length;
     return acc;
   }, {} as LaneTotalsMap);
@@ -123,7 +84,7 @@ function computeLaneLoadState(
   issues: IssueRecord[],
   pageLimit: number = ISSUE_PAGE_SIZE,
 ): LaneLoadStateMap {
-  return ISSUE_STATUSES.reduce((acc, status) => {
+  return ISSUE_STAGE_ORDER.reduce((acc, status) => {
     const count = issues.filter((issue) => issue.status === status).length;
     acc[status] = {
       loadedCount: count,
@@ -173,10 +134,8 @@ export {
   type LaneLoadState,
   type LaneLoadStateMap,
   type LaneTotalsMap,
-  ISSUE_STATUS_RANK,
   INITIAL_LANE_TOTALS,
   INITIAL_LANE_LOAD_STATE,
-  getIssueStatusFallbackLabel,
   deriveLaneTotals,
   shiftLaneTotals,
   computeLaneLoadState,

@@ -53,8 +53,12 @@
     border-left: 0;
   }
 
-  .issues-kanban {
-    grid-template-columns: repeat(4, minmax(200px, 1fr));
+  .issues-kanban,
+  .issues-kanban[data-lane-count] {
+    grid-template-columns: repeat(
+      var(--issue-lane-count, 4),
+      minmax(200px, 1fr)
+    );
     overflow: auto hidden;
   }
 

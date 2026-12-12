@@ -1,3 +1,4 @@
+import { isTerminalIssueStatus } from "../../shared/issues/issue-stages";
 import type { IssueRecord } from "./issue-commands";
 import {
   readIssueMirror,
@@ -11,9 +12,7 @@ export type IssueListBucket = "open" | "closed";
 export function issueListBucket(issue: IssueRecord): IssueListBucket {
   const record = toBoardRecord(issue);
   if (record.source !== "remote") {
-    return issue.status === "completed" || issue.status === "cancelled"
-      ? "closed"
-      : "open";
+    return isTerminalIssueStatus(issue.status) ? "closed" : "open";
   }
   return record.remoteState === "open" ? "open" : "closed";
 }

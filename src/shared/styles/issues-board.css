@@ -80,6 +80,15 @@
   padding-bottom: 0;
 }
 
+.issues-kanban:is(
+  [data-lane-count="5"],
+  [data-lane-count="6"],
+  [data-lane-count="7"]
+) {
+  grid-template-columns: repeat(var(--issue-lane-count), minmax(215px, 1fr));
+  overflow: auto hidden;
+}
+
 .issues-loading {
   position: absolute;
   top: 10px;
@@ -101,6 +110,10 @@
   background: var(--color-lane-backlog);
 }
 
+.issue-lane--planning {
+  background: var(--color-lane-planning);
+}
+
 .issue-lane--running {
   background: var(--color-lane-running);
 }
@@ -109,8 +122,16 @@
   background: var(--color-lane-review);
 }
 
+.issue-lane--blocked {
+  background: var(--color-lane-blocked);
+}
+
 .issue-lane--completed {
   background: var(--color-lane-completed);
+}
+
+.issue-lane--cancelled {
+  background: var(--color-lane-cancelled);
 }
 
 .issue-lane__header {
@@ -140,6 +161,10 @@
   border-radius: 50%;
 }
 
+.issue-lane--planning .issue-lane__status-dot {
+  border-color: var(--color-lane-planning-marker);
+}
+
 .issue-lane--running .issue-lane__status-dot {
   border-color: var(--color-lane-running-marker);
 }
@@ -148,9 +173,19 @@
   border-color: var(--color-lane-review-marker);
 }
 
+.issue-lane--blocked .issue-lane__status-dot {
+  border-color: var(--color-lane-blocked-marker);
+  background: var(--color-lane-blocked-marker);
+}
+
 .issue-lane--completed .issue-lane__status-dot {
   border-color: var(--color-lane-completed-marker);
   background: var(--color-lane-completed-marker);
+}
+
+.issue-lane--cancelled .issue-lane__status-dot {
+  border-color: var(--color-lane-cancelled-marker);
+  background: var(--color-lane-cancelled-marker);
 }
 
 .issue-lane__count {
@@ -1265,6 +1300,58 @@
   flex: 0 0 auto;
   color: var(--color-text-muted);
   font-size: 11px;
+}
+
+.issue-list-row__stage-badge {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.issue-list-row__stage-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+
+.issue-list-row__stage-dot--planning {
+  background: var(--color-lane-planning-marker);
+}
+
+.issue-list-row__stage-dot--backlog {
+  background: var(--color-lane-backlog-marker);
+}
+
+.issue-list-row__stage-dot--running {
+  background: var(--color-lane-running-marker);
+}
+
+.issue-list-row__stage-dot--review {
+  background: var(--color-lane-review-marker);
+}
+
+.issue-list-row__stage-dot--blocked {
+  background: var(--color-lane-blocked-marker);
+}
+
+.issue-list-row__stage-dot--completed {
+  background: var(--color-lane-completed-marker);
+}
+
+.issue-list-row__stage-dot--cancelled {
+  background: var(--color-lane-cancelled-marker);
 }
 
 .issue-list-row__id {

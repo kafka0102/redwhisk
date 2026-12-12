@@ -78,9 +78,19 @@ vi.mock("./agent-session-view", () => ({
 }));
 
 vi.mock("./agent-tui-session-view", () => ({
-  AgentTuiSessionView: ({ sessionId }: { sessionId: number }) =>
+  AgentTuiSessionView: ({
+    sessionId,
+    issueStatus,
+    readOnly,
+  }: {
+    sessionId: number;
+    issueStatus?: string | null;
+    readOnly?: boolean;
+  }) =>
     createElement("div", {
       "data-testid": `agent-tui-session-view:${sessionId}`,
+      "data-issue-status": issueStatus ?? "",
+      "data-read-only": String(readOnly ?? false),
     }),
 }));
 
@@ -659,5 +669,72 @@ describe("SessionWorkspacePane", () => {
     );
     expect(container.querySelector(`.${SURFACE_CLASS}`)).toBeNull();
     expect(screen.getByTestId("agent-tui-session-view:57")).toBeInTheDocument();
+  });
+
+  it("cancelled Issue 的 JSON 与 TUI 会话透传只读门控，blocked Issue 保持可交互", () => {
+    const { container, rerender } = renderPane({
+      workspace: {
+        sessionId: 58,
+        issueId: 8,
+        issueStatus: "cancelled",
+        sessionStatus: "closed",
+        displayMode: "json",
+      },
+    });
+
+    expect(container.querySelector(`.${SURFACE_CLASS}`)).toBeNull();
+    const cancelledJsonView = screen.getByTestId("agent-session-view:58");
+    expect(cancelledJsonView).toHaveAttribute("data-read-only", "true");
+    expect(cancelledJsonView).toHaveAttribute(
+      "data-completed-session",
+      "false",
+    );
+
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        workspace={buildWorkspace({
+          sessionId: 59,
+          issueId: 8,
+          issueStatus: "blocked",
+          sessionStatus: "stopped",
+          displayMode: "json",
+        })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+    const blockedJsonView = screen.getByTestId("agent-session-view:59");
+    expect(blockedJsonView).toHaveAttribute("data-read-only", "false");
+    expect(blockedJsonView).toHaveAttribute("data-completed-session", "false");
+
+    rerender(
+      <SessionWorkspacePane
+        isCurrent
+        projectId={1}
+        workspace={buildWorkspace({
+          sessionId: 60,
+          issueId: 8,
+          issueStatus: "cancelled",
+          sessionStatus: "closed",
+          displayMode: "tui",
+        })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+    expect(container.querySelector(`.${SURFACE_CLASS}`)).toBeNull();
+    const cancelledTuiView = screen.getByTestId("agent-tui-session-view:60");
+    expect(cancelledTuiView).toHaveAttribute("data-issue-status", "cancelled");
+    expect(cancelledTuiView).toHaveAttribute("data-read-only", "false");
   });
 });

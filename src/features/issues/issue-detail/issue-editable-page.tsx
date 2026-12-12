@@ -1,7 +1,4 @@
-import { Check, Tag } from "lucide-react";
 import {
-  useEffect,
-  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -12,6 +9,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "../../../shared/i18n/i18n";
+import type { IssueBoardStageSettingsRecord } from "../../../shared/issues/issue-board-stage-commands";
+import { DEFAULT_ISSUE_BOARD_STAGE_SETTINGS } from "../../../shared/issues/issue-stages";
 import {
   updateProjectIssueSourceSettings,
   type IssueCreateSource as IssueCreateSourceChoice,
@@ -21,6 +20,7 @@ import type {
   IssueAttachmentRecord,
   IssueLabelRecord,
   IssueRecord,
+  IssueStatus,
 } from "../issue-commands";
 import type { DialogMode, IssueFormState } from "../issue-activity-types";
 import type { IssueAttachmentDraft } from "../issue-form/issue-description-editor";
@@ -29,6 +29,9 @@ import { IssueSurfaceHeader } from "../issue-surface-header";
 import { IssueDetailHeading } from "./issue-detail-heading";
 import { issueDetailTitleParts } from "./issue-detail-mode";
 import { IssueCreateSource } from "./issue-create-source";
+import { IssueInitialStageField } from "./issue-initial-stage-field";
+import { IssueLabelsPicker } from "./issue-labels-picker";
+import { IssueStatusMenu } from "./issue-status-menu";
 import { IssueDeleteConfirmDialog } from "./sync-delete-host-confirm";
 
 interface IssueEditablePageProps {
@@ -60,6 +63,11 @@ interface IssueEditablePageProps {
   onOpenProjectSettings?: () => void;
   projectId: number;
   onRunIssue?: (trigger: HTMLElement | null) => void;
+  onAdvanceStatus?: (targetStatus: IssueStatus) => void;
+  stageSettings?: Pick<
+    IssueBoardStageSettingsRecord,
+    "enablePlanningStage" | "enableBlockedStage" | "enableCancelledStage"
+  >;
   dragRegion?: boolean;
 }
 
@@ -86,6 +94,8 @@ export function IssueEditablePage({
   onOpenProjectSettings = () => {},
   projectId,
   onRunIssue,
+  onAdvanceStatus,
+  stageSettings = DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   dragRegion = false,
 }: IssueEditablePageProps) {
   const { messages } = useI18n();
@@ -98,7 +108,14 @@ export function IssueEditablePage({
     mode === "edit" && selectedIssue != null
       ? issueDetailTitleParts(selectedIssue)
       : null;
-  const canDelete = mode === "edit" && selectedIssue?.status === "backlog";
+  const canDelete =
+    mode === "edit" &&
+    (selectedIssue?.status === "backlog" ||
+      selectedIssue?.status === "planning");
+  const canShowPlanningStatusMenu =
+    mode === "edit" &&
+    selectedIssue?.status === "planning" &&
+    onAdvanceStatus != null;
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
 
   function submitForm(event: FormEvent<HTMLFormElement>): void {
@@ -138,6 +155,26 @@ export function IssueEditablePage({
           dragRegion={dragRegion}
           actions={
             <>
+              {mode === "create" && stageSettings.enablePlanningStage ? (
+                <IssueInitialStageField
+                  disabled={isSaving}
+                  value={form.initialStatus ?? "backlog"}
+                  onChange={(initialStatus) =>
+                    onFormChange((current) => ({
+                      ...current,
+                      initialStatus,
+                    }))
+                  }
+                />
+              ) : null}
+              {canShowPlanningStatusMenu ? (
+                <IssueStatusMenu
+                  isSaving={isSaving}
+                  selectedIssue={selectedIssue}
+                  stageSettings={stageSettings}
+                  onAdvanceStatus={onAdvanceStatus}
+                />
+              ) : null}
               {mode === "edit" && onRunIssue ? (
                 <Button
                   className="issues-button"
@@ -322,166 +359,6 @@ function IssueEditableFields({
             />
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-function IssueLabelsPicker({
-  availableLabels,
-  isLoading,
-  labelIds,
-  labelsErrorMessage,
-  onChange,
-  onOpenProjectLabelsSettings,
-}: {
-  availableLabels: IssueLabelRecord[];
-  isLoading: boolean;
-  labelIds: number[];
-  labelsErrorMessage: string | null;
-  onChange: (labelIds: number[]) => void;
-  onOpenProjectLabelsSettings: () => void;
-}) {
-  const { messages } = useI18n();
-  const [isOpen, setIsOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const selectedLabels = labelIds
-    .map((labelId) =>
-      availableLabels.find((labelOption) => labelOption.id === labelId),
-    )
-    .filter((label): label is IssueLabelRecord => label !== undefined);
-  const hasAvailableLabels = availableLabels.length > 0;
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    function handlePointerDown(event: MouseEvent) {
-      if (!rootRef.current?.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-
-    window.addEventListener("mousedown", handlePointerDown);
-    return () => window.removeEventListener("mousedown", handlePointerDown);
-  }, [isOpen]);
-
-  function toggleLabel(labelId: number) {
-    onChange(
-      labelIds.includes(labelId)
-        ? labelIds.filter((value) => value !== labelId)
-        : [...labelIds, labelId],
-    );
-  }
-
-  function openLabelsSettings() {
-    setIsOpen(false);
-    onOpenProjectLabelsSettings();
-  }
-
-  return (
-    <div
-      className="issue-label-picker issue-label-picker--toolbar"
-      ref={rootRef}
-    >
-      <button
-        aria-expanded={isOpen}
-        aria-haspopup="listbox"
-        aria-label={messages.issues.addLabel}
-        className="issue-editor-toolbar__icon-button"
-        type="button"
-        onClick={() => setIsOpen((current) => !current)}
-      >
-        <Tag aria-hidden="true" size={15} strokeWidth={1.9} />
-      </button>
-      <div className="issue-label-picker__inline">
-        <div className="issue-label-picker__trigger-area">
-          <div className="issue-label-picker__selected">
-            {selectedLabels.map((label) => (
-              <span
-                key={label.id}
-                className="issue-label-chip"
-                style={{ backgroundColor: label.color }}
-              >
-                <span>{label.name}</span>
-              </span>
-            ))}
-          </div>
-        </div>
-        {isOpen ? (
-          <div
-            className="issue-label-picker__menu issue-label-picker__menu--dropdown"
-            role="listbox"
-          >
-            {labelsErrorMessage ? (
-              <p className="issue-label-picker__state">{labelsErrorMessage}</p>
-            ) : isLoading ? (
-              <p className="issue-label-picker__state">
-                {messages.issues.labelsLoading}
-              </p>
-            ) : hasAvailableLabels ? (
-              <>
-                <div className="issue-label-picker__options">
-                  {availableLabels.map((label) => {
-                    const isSelected = labelIds.includes(label.id);
-
-                    return (
-                      <button
-                        key={label.id}
-                        aria-selected={isSelected}
-                        className="issue-label-picker__option issue-label-picker__option--simple"
-                        role="option"
-                        tabIndex={-1}
-                        type="button"
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => toggleLabel(label.id)}
-                      >
-                        <span
-                          className="issue-label-picker__option-color-dot"
-                          style={{ backgroundColor: label.color }}
-                          aria-hidden="true"
-                        />
-                        <span className="issue-label-picker__option-name">
-                          {label.name}
-                        </span>
-                        {isSelected ? (
-                          <Check
-                            className="issue-label-picker__option-check-simple"
-                            aria-hidden="true"
-                            size={14}
-                            strokeWidth={2}
-                          />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div
-                  className="issue-label-picker__divider"
-                  aria-hidden="true"
-                />
-                <button
-                  className="issue-label-picker__action"
-                  type="button"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={openLabelsSettings}
-                >
-                  {messages.issues.editLabels}
-                </button>
-              </>
-            ) : (
-              <button
-                className="issue-label-picker__action"
-                type="button"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={openLabelsSettings}
-              >
-                {messages.issues.addLabel}
-              </button>
-            )}
-          </div>
-        ) : null}
       </div>
     </div>
   );

@@ -4183,7 +4183,7 @@ describe("IssuesActivity", () => {
     });
   });
 
-  it("keeps a stopped backlog linked session in the backlog edit form", async () => {
+  it("opens a backlog issue with a linked session in readonly detail instead of the edit form", async () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({
       issues: [
@@ -4207,14 +4207,14 @@ describe("IssuesActivity", () => {
       await screen.findByRole("button", { name: "Linked session issue" }),
     );
 
-    const dialog = screen.getByRole("form", { name: "Edit Issue" });
+    const detailRegion = screen.getByRole("region", { name: "Issue Detail" });
+    expect(detailRegion).toBeInTheDocument();
     expect(
-      within(dialog).queryByRole("button", { name: "Open Session" }),
+      screen.queryByRole("form", { name: "Edit Issue" }),
     ).not.toBeInTheDocument();
     expect(
-      within(dialog).queryByRole("button", { name: /Run/i }),
+      within(detailRegion).queryByRole("button", { name: /Run/i }),
     ).not.toBeInTheDocument();
-    expect(within(dialog).queryByText("#301")).not.toBeInTheDocument();
   });
 
   it("clears the cached read-only page when opening the linked session so the kanban shows on return", async () => {

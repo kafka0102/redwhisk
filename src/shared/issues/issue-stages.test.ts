@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   getEnabledStages,
+  getIssueStageLabel,
+  ISSUE_STAGE_ORDER,
+  ISSUE_STAGE_RANK,
   ISSUE_STAGES,
+  isTerminalIssueStatus,
 } from "./issue-stages";
 
 describe("issue-stages", () => {
@@ -16,6 +20,18 @@ describe("issue-stages", () => {
       "blocked",
       "completed",
       "cancelled",
+    ]);
+    expect(ISSUE_STAGE_ORDER).toEqual([
+      "planning",
+      "backlog",
+      "running",
+      "review",
+      "blocked",
+      "completed",
+      "cancelled",
+    ]);
+    expect(ISSUE_STAGE_ORDER.map((stage) => ISSUE_STAGE_RANK[stage])).toEqual([
+      0, 1, 2, 3, 4, 5, 6,
     ]);
     expect(
       ISSUE_STAGES.filter((stage) => stage.optional).map((stage) => stage.key),
@@ -93,5 +109,40 @@ describe("issue-stages", () => {
       "blocked",
       "completed",
     ]);
+  });
+
+  it("getIssueStageLabel 映射全部 7 阶段，isTerminalIssueStatus 仅匹配 completed 与 cancelled", () => {
+    const dict: Record<string, string> = {
+      "issues.planning": "Planning",
+      "issues.backlog": "Backlog",
+      "issues.inProgress": "In Progress",
+      "issues.review": "Review",
+      "issues.blocked": "Blocked",
+      "issues.done": "Done",
+      "issues.cancelled": "Cancelled",
+    };
+    const t = (key: string) => dict[key] ?? key;
+
+    expect(
+      ISSUE_STAGE_ORDER.map((stage) => getIssueStageLabel(stage, t)),
+    ).toEqual([
+      "Planning",
+      "Backlog",
+      "In Progress",
+      "Review",
+      "Blocked",
+      "Done",
+      "Cancelled",
+    ]);
+
+    expect(isTerminalIssueStatus("completed")).toBe(true);
+    expect(isTerminalIssueStatus("cancelled")).toBe(true);
+    expect(isTerminalIssueStatus("planning")).toBe(false);
+    expect(isTerminalIssueStatus("backlog")).toBe(false);
+    expect(isTerminalIssueStatus("running")).toBe(false);
+    expect(isTerminalIssueStatus("review")).toBe(false);
+    expect(isTerminalIssueStatus("blocked")).toBe(false);
+    expect(isTerminalIssueStatus(null)).toBe(false);
+    expect(isTerminalIssueStatus(undefined)).toBe(false);
   });
 });

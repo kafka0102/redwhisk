@@ -39,6 +39,15 @@ import {
   type ProjectListChangedEvent,
 } from "../../shared/commands/project-management-commands";
 import { useI18n } from "../../shared/i18n/i18n";
+import { ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT } from "../../shared/issues/issue-board-stage-commands";
+import {
+  getEnabledStages,
+  getIssueStageLabel,
+} from "../../shared/issues/issue-stages";
+import {
+  isIssueBoardStageSettingsChangedEvent,
+  useIssueBoardStageSettings,
+} from "../../shared/issues/use-issue-board-stage-settings";
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import { subscribeTauriEvent } from "../../shared/tauri-event/use-tauri-event";
 import type { ProjectSummary } from "../app";
@@ -97,6 +106,7 @@ export function SingleWindowGlobalIssuesBoard({
   onRequestAddProject,
 }: SingleWindowGlobalIssuesBoardProps): ReactElement {
   const { messages, t } = useI18n();
+  const { settings: stageSettings } = useIssueBoardStageSettings();
   const [issues, setIssues] = useState<IssueBoardRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -228,6 +238,17 @@ export function SingleWindowGlobalIssuesBoard({
         scheduleReload();
       },
     );
+    const unsubscribeStageSettings = subscribeTauriEvent<unknown>(
+      ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT,
+      (payload) => {
+        if (
+          isIssueBoardStageSettingsChangedEvent(payload) &&
+          payload.migratedIssueCount > 0
+        ) {
+          scheduleReload();
+        }
+      },
+    );
 
     return () => {
       isMountedRef.current = false;
@@ -237,36 +258,30 @@ export function SingleWindowGlobalIssuesBoard({
       unsubscribeSession();
       unsubscribeSync();
       unsubscribeProjectList();
+      unsubscribeStageSettings();
     };
   }, []);
 
-  const lanes = useMemo(
-    () =>
-      [
-        { status: "backlog" as const, label: messages.issues.backlog },
-        { status: "running" as const, label: messages.issues.inProgress },
-        { status: "review" as const, label: messages.issues.review },
-        { status: "completed" as const, label: messages.issues.done },
-      ].map((lane) => ({
-        ...lane,
-        issues: issues.filter((issue) => issue.status === lane.status),
-        total: laneTotals[lane.status],
-      })),
-    [
-      issues,
-      laneTotals,
-      messages.issues.backlog,
-      messages.issues.done,
-      messages.issues.inProgress,
-      messages.issues.review,
-    ],
+  const enabledStages = useMemo(
+    () => getEnabledStages(stageSettings),
+    [stageSettings],
   );
 
-  const totalIssueCount =
-    laneTotals.backlog +
-    laneTotals.running +
-    laneTotals.review +
-    laneTotals.completed;
+  const lanes = useMemo(
+    () =>
+      enabledStages.map((stage) => ({
+        status: stage.key,
+        label: getIssueStageLabel(stage.key, t),
+        issues: issues.filter((issue) => issue.status === stage.key),
+        total: laneTotals[stage.key],
+      })),
+    [enabledStages, issues, laneTotals, t],
+  );
+
+  const totalIssueCount = useMemo(
+    () => lanes.reduce((sum, lane) => sum + lane.total, 0),
+    [lanes],
+  );
 
   useEffect(() => {
     onIssueCountChange?.(totalIssueCount);

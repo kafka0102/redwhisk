@@ -67,6 +67,7 @@ import {
   shouldApplyIssueCreateRequest,
 } from "./issues-activity-cache";
 import { useI18n } from "../../shared/i18n/i18n";
+import { useIssueBoardStageSettings } from "../../shared/issues/use-issue-board-stage-settings";
 import { type IssueOpenRequest } from "./issue-open-request";
 import { useIssueBoardData } from "./use-issue-board-data";
 
@@ -119,6 +120,7 @@ export function IssuesActivity({
   dragRegion = false,
 }: IssuesActivityProps) {
   const { locale, messages, t } = useI18n();
+  const { settings: stageSettings } = useIssueBoardStageSettings();
   const initialPageState = readInitialIssuePageState({
     projectId,
     requestedIssue,
@@ -292,7 +294,11 @@ export function IssuesActivity({
       return;
     }
 
-    if (dialogMode === "create" || selectedIssue?.status === "backlog") {
+    if (
+      dialogMode === "create" ||
+      selectedIssue?.status === "backlog" ||
+      selectedIssue?.status === "planning"
+    ) {
       titleInputRef.current?.focus();
     }
   }, [dialogMode, selectedIssue?.status]);
@@ -391,9 +397,10 @@ export function IssuesActivity({
     externalPaneRequest,
     onExternalPaneApplied,
     requestedChangeRequest,
+    enablePlanningStage: stageSettings.enablePlanningStage,
   });
 
-  const { lanes, loadMoreIssues } = useIssueBoardData({
+  const { lanes, issueCount, loadMoreIssues } = useIssueBoardData({
     projectId,
     sourceFilter,
     openRequestToken,
@@ -424,6 +431,7 @@ export function IssuesActivity({
     setIsReadOnlyEditRequested,
     setForm,
     onOpenRunIntent: (issue) => openRunDialog(issue, null),
+    stageSettings,
     messages,
     t,
   });
@@ -565,12 +573,7 @@ export function IssuesActivity({
         hasExternalChangeRequestHandler={hasExternalChangeRequestHandler}
         sourceMode={sourceMode}
         provider={provider}
-        issueCount={
-          laneTotals.backlog +
-          laneTotals.running +
-          laneTotals.review +
-          laneTotals.completed
-        }
+        issueCount={issueCount}
         issueSyncToolbar={issueSyncToolbar}
         changeRequestData={changeRequestData}
         dragRegion={dragRegion}
@@ -615,6 +618,7 @@ export function IssuesActivity({
             onOpenIssue={openIssueDialog}
             onRunIssue={openRunDialog}
             onLoadMore={loadMoreIssues}
+            stageSettings={stageSettings}
           />
           {errorMessage ? (
             <p
@@ -667,6 +671,10 @@ export function IssuesActivity({
             onOpenProjectLabelsSettings={onOpenProjectSettingsLabels}
             onOpenProjectSettings={onOpenProjectSettings}
             projectId={projectId}
+            onAdvanceStatus={(targetStatus) =>
+              void handleAdvanceStatus(targetStatus)
+            }
+            stageSettings={stageSettings}
             dragRegion={dragRegion}
           />
         </Suspense>
@@ -676,6 +684,7 @@ export function IssuesActivity({
         <IssuesActivityReadonlySlot
           form={form}
           selectedIssue={selectedIssue}
+          stageSettings={stageSettings}
           isSaving={isSaving}
           errorMessage={dialogErrorMessage}
           hasLinkedSession={hasLinkedSession}

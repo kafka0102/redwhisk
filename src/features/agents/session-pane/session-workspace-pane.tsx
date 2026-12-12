@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, type ReactNode } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
+import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import { useHomePath } from "../../../shared/paths/use-home-path";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import { isCompletedStandaloneSession } from "../agent-session-completed";
@@ -211,10 +212,12 @@ function JsonSessionWorkspaceHost({
 }: JsonSessionWorkspaceHostProps) {
   const { t } = useI18n();
   const homePath = useHomePath();
+  const isReadOnlySession =
+    completed || isTerminalIssueStatus(workspace.issueStatus);
   const stream = useAgentMessageStream({
     projectId,
     sessionId: workspace.sessionId,
-    readOnly: completed,
+    readOnly: isReadOnlySession,
   });
   const onEntryExpandedChange = useExpandTimelineEntry(
     projectId,
@@ -223,7 +226,7 @@ function JsonSessionWorkspaceHost({
     stream.dispatch,
   );
   const canUseExternalTurnRunning =
-    !completed && workspace.sessionStatus === "running";
+    !isReadOnlySession && workspace.sessionStatus === "running";
   const effectiveTurnStatus = useMemo(
     () =>
       computeEffectiveTurnStatus(
@@ -263,12 +266,12 @@ function JsonSessionWorkspaceHost({
       sessionId: workspace.sessionId,
       workspacePath: workspace.workspacePath,
       homePath,
-      verifyFileLinks: completed,
+      verifyFileLinks: isReadOnlySession,
       openFilePath,
     }),
     [
-      completed,
       homePath,
+      isReadOnlySession,
       openFilePath,
       projectId,
       workspace.sessionId,
@@ -350,7 +353,7 @@ function JsonSessionWorkspaceHost({
       onOpenFilePath={onOpenFilePath}
       onOpenSubagentTab={handleOpenSubagentTab}
       projectId={projectId}
-      readOnly={completed}
+      readOnly={isReadOnlySession}
       sessionId={workspace.sessionId}
       sessionStatus={workspace.sessionStatus}
       stream={stream}

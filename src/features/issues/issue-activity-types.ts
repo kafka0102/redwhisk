@@ -6,6 +6,7 @@ export interface IssueFormState {
   description: string;
   attachments: Array<IssueAttachmentRecord | IssueAttachmentDraft>;
   labelIds: number[];
+  initialStatus?: "planning" | "backlog";
 }
 
 export interface AttachmentPreviewState {
@@ -25,4 +26,5 @@ export const EMPTY_FORM: IssueFormState = {
   description: "",
   attachments: [],
   labelIds: [],
+  initialStatus: "backlog",
 };

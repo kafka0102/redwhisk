@@ -139,6 +139,30 @@ describe("shouldAutoResumeTuiSession", () => {
       }),
     ).toBe(true);
   });
+
+  it("allows blocked issues while blocking planning and cancelled issues", () => {
+    expect(
+      shouldAutoResumeTuiSession({
+        ...base,
+        issueStatus: "blocked",
+        sessionStatus: "stopped",
+      }),
+    ).toBe(true);
+    expect(
+      shouldAutoResumeTuiSession({
+        ...base,
+        issueStatus: "planning",
+        sessionStatus: "stopped",
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoResumeTuiSession({
+        ...base,
+        issueStatus: "cancelled",
+        sessionStatus: "closed",
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("isTuiResumeRetryableReason", () => {

@@ -92,6 +92,7 @@ interface UseIssueDialogLifecycleOptions {
   externalPaneRequest?: { pane: IssueBoardPane; token: number } | null;
   onExternalPaneApplied?: (pane: IssueBoardPane) => void;
   requestedChangeRequest?: ChangeRequestRef | null;
+  enablePlanningStage?: boolean;
 }
 
 export function useIssueDialogLifecycle({
@@ -138,6 +139,7 @@ export function useIssueDialogLifecycle({
   externalPaneRequest = null,
   onExternalPaneApplied,
   requestedChangeRequest = null,
+  enablePlanningStage = true,
 }: UseIssueDialogLifecycleOptions) {
   publishIssueDialogMode(dialogMode === "create" ? "create" : "edit");
 
@@ -363,6 +365,9 @@ export function useIssueDialogLifecycle({
           ),
           attachments: serializeAttachments(form.attachments),
           labelIds: form.labelIds,
+          ...(enablePlanningStage && form.initialStatus === "planning"
+            ? { status: "planning" as const }
+            : {}),
         });
         if (activeProjectIdRef.current !== requestProjectId) {
           return;

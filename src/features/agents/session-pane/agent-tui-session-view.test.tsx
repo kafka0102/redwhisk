@@ -10,6 +10,7 @@ const terminalSurfaceMock = vi.hoisted(() => ({
   lastTransport: null as TerminalTransport | null,
   lastTransportKey: null as string | number | null,
   lastViewStateKey: null as string | null | undefined,
+  lastDisableInput: null as boolean | null | undefined,
   lastIsActive: null as boolean | null | undefined,
   lastAriaLabel: null as string | null,
   lastScrollToBottomOnReturn: null as boolean | null | undefined,
@@ -43,6 +44,7 @@ const eventMocks = vi.hoisted(() => ({
 vi.mock("../../terminals/terminal-surface", () => ({
   TerminalSurface: ({
     ariaLabel,
+    disableInput,
     transport,
     transportKey,
     viewStateKey,
@@ -51,6 +53,7 @@ vi.mock("../../terminals/terminal-surface", () => ({
     showScrollNav,
   }: {
     ariaLabel: string;
+    disableInput?: boolean;
     transport: TerminalTransport;
     transportKey: string | number;
     viewStateKey?: string;
@@ -59,6 +62,7 @@ vi.mock("../../terminals/terminal-surface", () => ({
     showScrollNav?: boolean;
   }) => {
     terminalSurfaceMock.lastAriaLabel = ariaLabel;
+    terminalSurfaceMock.lastDisableInput = disableInput;
     terminalSurfaceMock.lastTransport = transport;
     terminalSurfaceMock.lastTransportKey = transportKey;
     terminalSurfaceMock.lastViewStateKey = viewStateKey;
@@ -134,6 +138,7 @@ describe("AgentTuiSessionView", () => {
     terminalSurfaceMock.lastTransport = null;
     terminalSurfaceMock.lastTransportKey = null;
     terminalSurfaceMock.lastViewStateKey = null;
+    terminalSurfaceMock.lastDisableInput = null;
     terminalSurfaceMock.lastIsActive = null;
     terminalSurfaceMock.lastAriaLabel = null;
     terminalSurfaceMock.lastScrollToBottomOnReturn = null;
@@ -272,6 +277,7 @@ describe("AgentTuiSessionView", () => {
       />,
     );
     const transport = terminalSurfaceMock.lastTransport!;
+    expect(terminalSurfaceMock.lastDisableInput).toBe(true);
     await transport!.readSnapshot(1024);
     expect(commandMocks.readAgentSessionTerminal).toHaveBeenCalledWith({
       projectId: 3,
@@ -720,6 +726,49 @@ describe("AgentTuiSessionView", () => {
         projectId: 2,
         sessionId: 46,
       });
+    });
+  });
+
+  it("issueStatus=cancelled 时禁用输入与写入但不按 runtimeReplay 拉快照，blocked 时保持可写", async () => {
+    const { rerender } = render(
+      <AgentTuiSessionView
+        projectId={3}
+        sessionId={47}
+        sessionStatus="closed"
+        issueStatus="cancelled"
+        readOnly={false}
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastDisableInput).toBe(true);
+    const cancelledTransport = terminalSurfaceMock.lastTransport!;
+    await cancelledTransport.write("blocked-input");
+    expect(commandMocks.writeAgentSessionTerminal).not.toHaveBeenCalled();
+
+    await cancelledTransport.readSnapshot(1024);
+    expect(commandMocks.readAgentSessionTerminal).toHaveBeenCalledWith({
+      projectId: 3,
+      sessionId: 47,
+      maxBytes: 1024,
+    });
+
+    rerender(
+      <AgentTuiSessionView
+        projectId={3}
+        sessionId={47}
+        sessionStatus="stopped"
+        issueStatus="blocked"
+        readOnly={false}
+      />,
+    );
+
+    expect(terminalSurfaceMock.lastDisableInput).toBe(false);
+    const blockedTransport = terminalSurfaceMock.lastTransport!;
+    await blockedTransport.write("allowed-input");
+    expect(commandMocks.writeAgentSessionTerminal).toHaveBeenCalledWith({
+      projectId: 3,
+      sessionId: 47,
+      data: "allowed-input",
     });
   });
 });

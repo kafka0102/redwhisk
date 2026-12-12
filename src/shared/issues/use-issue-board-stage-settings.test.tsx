@@ -308,4 +308,18 @@ describe("useIssueBoardStageSettings", () => {
       expect(await lateFailSavePromise).toBeNull();
     });
   });
+
+  it("初始加载返回非对象或字段缺失时保留默认 7 阶段配置而不覆写为 undefined", async () => {
+    getSettingsMock.mockResolvedValueOnce(
+      undefined as unknown as IssueBoardStageSettingsRecord,
+    );
+
+    const { result } = renderHook(() => useIssueBoardStageSettings());
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+
+    expect(result.current.settings).toEqual(DEFAULT_ISSUE_BOARD_STAGE_SETTINGS);
+    expect(result.current.error).toBeNull();
+  });
 });

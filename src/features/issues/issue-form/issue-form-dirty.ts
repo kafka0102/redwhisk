@@ -18,6 +18,12 @@ export function isIssueFormDirty(
   if (current.description.trim() !== baseline.description.trim()) {
     return true;
   }
+  if (
+    (current.initialStatus ?? "backlog") !==
+    (baseline.initialStatus ?? "backlog")
+  ) {
+    return true;
+  }
   if (!areAttachmentsEqual(current.attachments, baseline.attachments)) {
     return true;
   }

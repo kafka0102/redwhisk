@@ -68,7 +68,7 @@ export function applySessionOverlays(
 }
 
 /**
- * 侧栏 transition 菜单的 session 相位：仅 running / review / completed 三态有意义。
+ * 侧栏 transition 菜单的 session 相位：仅 running / review / completed（含 cancelled 终态）三态有意义。
  */
 export function getSessionTransitionPhase(
   session: AgentSessionListItem | null,
@@ -80,9 +80,13 @@ export function getSessionTransitionPhase(
   switch (session.issueStatus) {
     case "running":
     case "review":
-    case "completed":
       return session.issueStatus;
-    default:
+    case "completed":
+    case "cancelled":
+      return "completed";
+    case "planning":
+    case "backlog":
+    case "blocked":
       return null;
   }
 }

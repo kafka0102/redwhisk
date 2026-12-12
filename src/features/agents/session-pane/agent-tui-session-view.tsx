@@ -15,6 +15,7 @@ import {
 } from "../agent-session-commands";
 import { subscribeAgentSessionTerminalOutput } from "../agent-terminal-events";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import { agentTuiTerminalViewKey } from "../../../shared/terminal/terminal-view-state";
 import { AgentTuiArchiveMarkdownView } from "./agent-tui-archive-markdown-view";
 import { isTuiArchiveLogPath } from "./agent-tui-archive-path";
@@ -61,6 +62,7 @@ export function AgentTuiSessionView({
 }: AgentTuiSessionViewProps) {
   const { messages } = useI18n();
   const isArchiveReplay = isTuiArchiveLogPath(logPath);
+  const isTerminalReadOnly = readOnly || isTerminalIssueStatus(issueStatus);
   const scrollToBottomOnReturn = agentType
     ? resolveTuiScrollToBottomOnReturn({
         agentType,
@@ -122,13 +124,13 @@ export function AgentTuiSessionView({
           });
         }),
       write: (data: string) => {
-        if (readOnly) {
+        if (isTerminalReadOnly) {
           return Promise.resolve();
         }
         return writeAgentSessionTerminal({ projectId, sessionId, data });
       },
     }),
-    [projectId, readOnly, sessionId],
+    [isTerminalReadOnly, projectId, readOnly, sessionId],
   );
 
   if (isArchiveReplay) {
@@ -161,7 +163,7 @@ export function AgentTuiSessionView({
       ) : null}
       <TerminalSurface
         ariaLabel={messages.agentsFeature.tuiSessionView}
-        disableInput={readOnly}
+        disableInput={isTerminalReadOnly}
         isActive={isActive}
         scrollToBottomOnReturn={scrollToBottomOnReturn}
         showScrollNav

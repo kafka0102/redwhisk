@@ -1,6 +1,7 @@
 import { useState, type JSX } from "react";
 
 import { useI18n } from "../../shared/i18n/i18n";
+import { getIssueStageLabel } from "../../shared/issues/issue-stages";
 import { IssueAssigneeAvatar } from "./issue-assignee-avatar";
 import {
   issueBoardNumberLabel,
@@ -91,6 +92,15 @@ function IssueListRow({
           <span className="issue-list-row__name">{issue.title}</span>
         </span>
         <span className="issue-list-row__aside">
+          <span
+            className={`issue-list-row__stage-badge issue-list-row__stage-badge--${issue.status}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`issue-list-row__stage-dot issue-list-row__stage-dot--${issue.status}`}
+            />
+            <span>{getIssueStageLabel(issue.status, t)}</span>
+          </span>
           <span>
             {formatIssueAge(issue.updatedAt, now, {
               justNow: t("issues.timelineJustNow"),

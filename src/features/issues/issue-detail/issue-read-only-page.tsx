@@ -21,6 +21,8 @@ import { IssueSurfaceHeader } from "../issue-surface-header";
 import { IssueTimeline } from "./issue-timeline";
 import { IssueDescriptionMarkdown } from "./issue-detail-description";
 import { useI18n } from "../../../shared/i18n/i18n";
+import type { IssueBoardStageSettingsRecord } from "../../../shared/issues/issue-board-stage-commands";
+import { DEFAULT_ISSUE_BOARD_STAGE_SETTINGS } from "../../../shared/issues/issue-stages";
 import {
   applyIssueRecovery,
   getIssueDetail,
@@ -61,6 +63,10 @@ interface IssueReadOnlyPageProps {
   onOpenLinkedSession: () => void;
   onRunIssue?: (trigger: HTMLElement | null) => void;
   onOpenChangeRequest?: (request: { provider: string; number: number }) => void;
+  stageSettings?: Pick<
+    IssueBoardStageSettingsRecord,
+    "enablePlanningStage" | "enableBlockedStage" | "enableCancelledStage"
+  >;
   dragRegion?: boolean;
 }
 
@@ -81,6 +87,7 @@ export function IssueReadOnlyPage({
   onOpenLinkedSession,
   onRunIssue,
   onOpenChangeRequest,
+  stageSettings = DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   dragRegion = false,
 }: IssueReadOnlyPageProps) {
   const { messages, t } = useI18n();
@@ -203,6 +210,7 @@ export function IssueReadOnlyPage({
             <IssueStatusMenu
               isSaving={isSaving}
               selectedIssue={selectedIssue}
+              stageSettings={stageSettings}
               onAdvanceStatus={onAdvanceStatus}
             />
             {selectedIssue?.status === "backlog" && onRunIssue ? (

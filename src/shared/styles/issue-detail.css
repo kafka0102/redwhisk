@@ -1192,3 +1192,9 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+.issue-initial-stage__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

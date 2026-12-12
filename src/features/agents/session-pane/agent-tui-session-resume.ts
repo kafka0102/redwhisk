@@ -47,7 +47,8 @@ export function shouldAutoResumeTuiSession(input: {
   if (
     input.issueStatus != null &&
     input.issueStatus !== "running" &&
-    input.issueStatus !== "review"
+    input.issueStatus !== "review" &&
+    input.issueStatus !== "blocked"
   ) {
     return false;
   }

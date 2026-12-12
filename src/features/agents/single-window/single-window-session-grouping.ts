@@ -1,3 +1,4 @@
+import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "../agent-session-commands";
 
 export type SingleWindowSessionStatusTab = "running" | "review" | "completed";
@@ -25,10 +26,7 @@ export function getSingleWindowSessionStatusTab(
     if (session.issueStatus === "review") {
       return "review";
     }
-    if (
-      session.issueStatus === "completed" ||
-      session.issueStatus === "cancelled"
-    ) {
+    if (isTerminalIssueStatus(session.issueStatus)) {
       return "completed";
     }
     if (
@@ -36,6 +34,9 @@ export function getSingleWindowSessionStatusTab(
       session.issueStatus === "planning"
     ) {
       return null;
+    }
+    if (session.issueStatus === "blocked") {
+      return session.status === "running" ? "running" : "completed";
     }
     return session.status === "running" ? "running" : "completed";
   }

@@ -32,7 +32,7 @@ function isIssueBoardStageSettingsRecord(
   );
 }
 
-function isIssueBoardStageSettingsChangedEvent(
+export function isIssueBoardStageSettingsChangedEvent(
   payload: unknown,
 ): payload is IssueBoardStageSettingsChangedEvent {
   if (!isRecord(payload)) {
@@ -77,7 +77,10 @@ export function useIssueBoardStageSettings() {
         if (!isMountedRef.current) {
           return;
         }
-        if (requestRevision === settingsRevisionRef.current) {
+        if (
+          isIssueBoardStageSettingsRecord(loaded) &&
+          requestRevision === settingsRevisionRef.current
+        ) {
           settingsRevisionRef.current += 1;
           setSettings(loaded);
         }
