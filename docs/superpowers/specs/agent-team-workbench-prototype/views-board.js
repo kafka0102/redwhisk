@@ -291,36 +291,66 @@ function renderIssuesList(list) {
 
 function renderPullRequestsView() {
   var prs = getScopedPullRequests();
-  var cur = prs.find(function (p) { return p.id === state.selectedPrId; }) || prs[0] || null;
+  if (state.prViewMode === "detail") {
+    var cur = prs.find(function (p) { return p.id === state.selectedPrId; }) || getPullRequest(state.selectedPrId) || prs[0] || null;
+    var hDet = '<div class="detail-shell">';
+    hDet += '<div class="detail-topbar"><div class="detail-topbar__left">';
+    hDet += '<button type="button" class="btn btn-sm" data-action="back-to-pr-list">' + icon("chevronLeft", "ico-sm") + " 返回</button>";
+    if (cur) {
+      hDet += '<span class="issue-key">PR #' + cur.number + '</span><span class="detail-title truncate">' + esc(cur.title) + "</span>";
+      hDet += renderStatusBadge(cur.state === "merged" ? "completed" : (cur.state === "draft" ? "backlog" : "review"), cur.state.toUpperCase());
+    }
+    hDet += "</div></div>";
+    hDet += '<div class="scroll-body">';
+    if (!cur) {
+      hDet += '<div class="card"><div class="card__body muted">未找到 Pull Request 详情</div></div>';
+    } else {
+      var projDet = getProject(cur.projectId);
+      var li = cur.linkedIssueId ? getIssue(cur.linkedIssueId) : null;
+      hDet += '<div class="two-col-detail"><div class="stack-md">';
+      hDet += '<div class="card"><div class="card__head"><span>变更摘要与检查状态</span><span class="badge">' + esc(cur.checks) + '</span></div><div class="card__body stack-sm">';
+      hDet += '<div class="row-gap"><span class="badge mono">' + esc(cur.branch) + " → " + esc(cur.base) + '</span><span class="subtle">更新于 ' + esc(cur.updatedAt) + "</span></div>";
+      hDet += '<div class="md-preview" style="padding:0;min-height:0">' + renderMd(cur.summary) + "</div></div></div>";
+      hDet += '</div><aside class="stack-md">';
+      hDet += '<div class="card"><div class="card__head"><span>PR 信息</span></div><div class="card__body stack-sm">';
+      hDet += '<div class="row-between"><span class="subtle">所属项目</span><span class="row-gap"><span class="proj-dot" style="background:' + esc(projDet.color) + '"></span>' + esc(projDet.name) + "</span></div>";
+      hDet += '<div class="row-between"><span class="subtle">来源</span><span class="mono">' + esc(cur.provider.toUpperCase()) + "</span></div>";
+      hDet += '<div class="row-between"><span class="subtle">合并分支</span><span class="mono subtle">' + esc(cur.branch) + "</span></div>";
+      if (li) {
+        hDet += '<div class="divider"></div><div class="row-between"><span class="subtle">关联 Issue</span><span class="issue-key">' + esc(li.displayKey) + "</span></div>";
+        hDet += '<button type="button" class="btn btn-primary" style="width:100%" data-action="open-issue" data-issue-id="' + esc(li.id) + '">打开 ' + esc(li.displayKey) + " →</button>";
+      }
+      hDet += "</div></div></aside></div>";
+    }
+    return hDet + "</div></div>";
+  }
+
   var h = '<header class="surface-header"><div class="row-gap">';
-  h += '<button type="button" class="btn btn-sm" data-action="back-to-issues-board">' + icon("chevronLeft", "ico-sm") + " 返回 Issues</button>";
+  h += '<button type="button" class="btn btn-sm" data-action="back-to-issues-board">' + icon("chevronLeft", "ico-sm") + " 返回</button>";
   h += '<strong style="font-size:14px">Pull Requests</strong><span class="tab-count">' + prs.length + "</span></div>";
   h += '<div class="sync-status"><span class="status-dot status-dot--ok"></span><span>' + esc(state.data.syncStatus.lastText) + '</span><button type="button" class="icon-tool-btn" data-action="sync-issues" title="刷新 PR">' + icon("refresh", "ico-sm") + "</button></div></header>";
 
-  h += '<div class="scroll-body"><div class="content-inner">';
+  h += '<div class="scroll-body"><div class="issue-list-wrap">';
   if (!prs.length) {
-    h += '<div class="card"><div class="card__body muted">当前项目暂无 Pull Request</div></div>';
+    h += '<div class="card"><div class="card__body muted" style="text-align:center">当前项目暂无 Pull Request</div></div>';
   } else {
-    h += '<div class="master-detail"><div class="master-col"><div class="master-list">';
     prs.forEach(function (pr) {
       var proj = getProject(pr.projectId);
-      h += '<button type="button" class="skill-row" aria-current="' + (cur && cur.id === pr.id ? "true" : "false") + '" data-action="select-pr" data-pr-id="' + esc(pr.id) + '">';
-      h += '<div class="row-between"><span class="mono" style="font-weight:650">#' + pr.number + "</span>" + renderStatusBadge(pr.state === "merged" ? "completed" : (pr.state === "draft" ? "backlog" : "review"), pr.state.toUpperCase()) + "</div>";
-      h += '<div class="truncate" style="font-weight:600">' + esc(pr.title) + "</div>";
-      h += '<div class="row-between subtle"><span>' + esc(proj.name) + " · " + esc(pr.branch) + "</span><span>" + esc(pr.updatedAt) + "</span></div>";
-      h += "</button>";
+      var liRow = pr.linkedIssueId ? getIssue(pr.linkedIssueId) : null;
+      h += '<div class="issue-list-row" data-action="open-pr-detail" data-pr-id="' + esc(pr.id) + '" tabindex="0">';
+      h += '<div class="row-between">';
+      h += '<div class="row-gap" style="min-width:0;flex:1"><span class="mono" style="font-weight:650">#' + pr.number + '</span><strong class="truncate">' + esc(pr.title) + "</strong>";
+      if (state.projectScope === "all") h += '<span class="row-gap subtle"><span class="proj-dot" style="background:' + esc(proj.color) + '"></span>' + esc(proj.name) + "</span>";
+      h += "</div>";
+      h += '<div class="row-gap" style="flex-shrink:0">';
+      if (liRow) h += '<span class="badge mono">' + esc(liRow.displayKey) + "</span>";
+      h += '<span class="badge mono">' + esc(pr.branch) + " → " + esc(pr.base) + "</span>";
+      h += '<span class="badge">' + esc(pr.checks) + "</span>";
+      h += renderStatusBadge(pr.state === "merged" ? "completed" : (pr.state === "draft" ? "backlog" : "review"), pr.state.toUpperCase());
+      h += '<span class="subtle">' + esc(pr.updatedAt) + "</span></div></div>";
+      if (pr.summary) h += '<div class="subtle truncate">' + esc(pr.summary) + "</div>";
+      h += "</div>";
     });
-    h += '</div></div><div class="stack-md">';
-    if (cur) {
-      var li = cur.linkedIssueId ? getIssue(cur.linkedIssueId) : null;
-      h += '<div class="card"><div class="card__head"><span>PR #' + cur.number + " · " + esc(cur.title) + "</span>";
-      if (li) h += '<button type="button" class="btn btn-sm" data-action="open-issue" data-issue-id="' + esc(li.id) + '">关联 ' + esc(li.displayKey) + " →</button>";
-      h += '</div><div class="card__body stack-sm">';
-      h += '<div class="row-gap"><span class="badge mono">' + esc(cur.branch) + " → " + esc(cur.base) + '</span><span class="badge">' + esc(cur.checks) + '</span><span class="subtle">更新于 ' + esc(cur.updatedAt) + "</span></div>";
-      h += "<div>" + esc(cur.summary) + "</div>";
-      h += "</div></div>";
-    }
-    h += "</div></div>";
   }
   return h + "</div></div>";
 }
@@ -929,7 +959,21 @@ function renderExecutionsView() {
     h += '<button type="button" class="exec-tab" data-action="set-exec-tab" data-tab="' + tab[0] + '" aria-selected="' + (sel ? "true" : "false") + '">';
     h += "<span>" + tab[1] + '</span><span class="tab-count ' + (tab[0] === "confirm" && tab[2] > 0 ? "tab-count--danger" : "") + '">' + tab[2] + "</span></button>";
   });
-  h += '</div><button type="button" class="icon-tool-btn" data-action="create-chat-exec" title="新建对话">' + icon("plus", "ico-sm") + "</button></div>";
+  if (state.projectScope === "all") {
+    var newChatDdOpen = state.openDropdownId === "new-chat-proj";
+    h += '</div><div class="dd-wrap" data-dd-root="new-chat-proj">';
+    h += '<button type="button" class="icon-tool-btn dd-trigger" style="min-width:0;width:26px;height:26px;padding:0;border:0;justify-content:center" data-action="toggle-dd" data-dd-id="new-chat-proj" aria-expanded="' + (newChatDdOpen ? "true" : "false") + '" title="选择项目新建对话">' + icon("plus", "ico-sm") + "</button>";
+    if (newChatDdOpen) {
+      h += '<div class="dd-menu dd-menu--right" style="min-width:168px"><div class="dd-group-title">选择项目新建对话</div>';
+      state.data.projects.forEach(function (pOpt) {
+        h += '<button type="button" class="dd-item" data-action="create-chat-for-proj" data-project-id="' + esc(pOpt.id) + '"><span class="row-gap"><span class="proj-dot" style="background:' + esc(pOpt.color) + '"></span><span class="truncate">' + esc(pOpt.name) + "</span></span></button>";
+      });
+      h += "</div>";
+    }
+    h += "</div></div>";
+  } else {
+    h += '</div><button type="button" class="icon-tool-btn" data-action="create-chat-exec" title="新建对话">' + icon("plus", "ico-sm") + "</button></div>";
+  }
   if (activeExpanded) {
     h += '<div class="exec-panel__list">';
     if (!activeShown.length) h += '<div class="subtle" style="padding:20px 10px;text-align:center">暂无活跃任务</div>';

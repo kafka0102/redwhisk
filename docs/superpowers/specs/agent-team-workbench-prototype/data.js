@@ -702,6 +702,7 @@ var state = {
 
   projectScope: "p-redwhisk",
   issuesSubPage: "board",     // board | prs | detail
+  prViewMode: "list",         // list | detail
   issuesViewMode: "kanban",   // kanban | list
   issuesListBucket: "open",   // open | closed
   issueSearchQuery: "",

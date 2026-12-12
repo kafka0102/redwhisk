@@ -242,7 +242,7 @@ document.getElementById("app").addEventListener("click", function (e) {
     var tg = target.getAttribute("data-target");
     if (tg === "board") { state.activeView = "issues"; state.issuesSubPage = "board"; }
     else if (tg === "detail") { state.activeView = "issues"; state.issuesSubPage = "detail"; state.selectedIssueId = "iss-128"; }
-    else if (tg === "prs") { state.activeView = "issues"; state.issuesSubPage = "prs"; }
+    else if (tg === "prs") { state.activeView = "issues"; state.issuesSubPage = "prs"; state.prViewMode = "list"; }
     else if (tg === "executions") { state.activeView = "executions"; }
     else if (tg === "st-agents") { state.activeView = "studio"; state.studioSection = "agents"; }
     else if (tg === "st-teams") { state.activeView = "studio"; state.studioSection = "teams"; state.teamViewMode = "list"; }
@@ -293,11 +293,13 @@ document.getElementById("app").addEventListener("click", function (e) {
   if (act === "open-prs-page") {
     state.activeView = "issues"; state.issuesSubPage = "prs";
     var prId = target.getAttribute("data-pr-id");
-    if (prId) state.selectedPrId = prId;
+    if (prId) { state.selectedPrId = prId; state.prViewMode = "detail"; }
+    else state.prViewMode = "list";
     render(); return;
   }
   if (act === "back-to-issues-board" || act === "back-to-board") { state.issuesSubPage = "board"; render(); return; }
-  if (act === "select-pr") { state.selectedPrId = target.getAttribute("data-pr-id"); render(); return; }
+  if (act === "open-pr-detail" || act === "select-pr") { state.selectedPrId = target.getAttribute("data-pr-id"); state.prViewMode = "detail"; render(); return; }
+  if (act === "back-to-pr-list") { state.prViewMode = "list"; render(); return; }
   if (act === "sync-issues") { state.data.syncStatus.lastText = "刚刚已同步"; toast("已完成本地与远端状态同步"); render(); return; }
   if (act === "open-new-issue-modal") {
     var defProj = state.projectScope === "all" ? state.data.projects[0].id : state.projectScope;
@@ -341,7 +343,7 @@ document.getElementById("app").addEventListener("click", function (e) {
 
   // 执行页：左列表 + 多 Tab 工作区 + 统一拆分动作菜单 + 右侧固定栏与抽屉
   if (act === "focus-active-panel") {
-    if (e.target.closest("[data-action='create-chat-exec']") || e.target.closest("[data-action='set-exec-tab']")) return;
+    if (e.target.closest("[data-action='create-chat-exec']") || e.target.closest("[data-dd-root='new-chat-proj']") || e.target.closest("[data-action='set-exec-tab']")) return;
     state.execPanelFocus = "active"; render(); return;
   }
   if (act === "set-exec-tab") { state.execPanelFocus = "active"; state.execActiveTab = target.getAttribute("data-tab"); render(); return; }
@@ -352,19 +354,22 @@ document.getElementById("app").addEventListener("click", function (e) {
     acknowledgeExecAttention(exSelId);
     render(); return;
   }
-  if (act === "create-chat-exec") {
-    var defP = state.projectScope === "all" ? state.data.projects[0].id : state.projectScope;
+  if (act === "create-chat-exec" || act === "create-chat-for-proj") {
+    var defP = act === "create-chat-for-proj" ? target.getAttribute("data-project-id") : state.projectScope;
+    if (!defP || defP === "all") defP = state.data.projects[0].id;
+    state.openDropdownId = null;
     var exChatId = "ex-chat-" + Date.now();
     var agDef = state.data.agents[0];
     state.data.executions.unshift({
       id: exChatId, kind: "chat", execStatus: "running", needsAttention: false, projectId: defP, issueId: null,
-      agentId: agDef.id, model: agDef.models[0], title: "新自由对话 #" + (state.data.executions.length + 1),
+      agentId: agDef.id, model: agDef.models[0], effort: "high", contextUsagePct: 0,
+      title: "新自由对话 #" + (state.data.executions.length + 1),
       updated: "刚刚", startedAt: "刚刚", duration: "0m 01s", worktree: "main", confirmReason: "", displayMode: "json",
       messages: [{ who: "agent", text: "你好，请描述你要调研或改造的问题；需要走流水线时可从右上角菜单「转为工作流」。" }],
       tuiLines: [agDef.command + " ready"], files: [], changes: [], subagents: []
     });
     state.execPanelFocus = "active"; state.execActiveTab = "all"; state.selectedExecId = exChatId;
-    toast("已新建对话"); render(); return;
+    toast("已新建对话（" + getProject(defP).name + "）"); render(); return;
   }
   if (act === "toggle-right-rail") {
     var rTab = target.getAttribute("data-tab");

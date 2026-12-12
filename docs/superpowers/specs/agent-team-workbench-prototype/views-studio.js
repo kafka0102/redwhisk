@@ -164,7 +164,7 @@ function renderStudioView() {
       var curTeam = getTeam(state.selectedTeamId);
       var curMember = curTeam.members.find(function (m) { return m.id === state.selectedTeamMemberId; }) || curTeam.members[0] || null;
       var boundWfs = state.data.workflows.filter(function (w) { return w.teamId === curTeam.id; });
-      h += '<div class="section-header"><div class="row-gap"><button type="button" class="btn btn-sm" data-action="back-team-list">' + icon("chevronLeft", "ico-sm") + " 小队</button><h3>" + esc(curTeam.name) + "</h3>" + (curTeam.isDefault ? '<span class="badge badge--review">默认</span>' : "") + "</div>";
+      h += '<div class="section-header"><div class="row-gap"><button type="button" class="btn btn-sm" data-action="back-team-list">' + icon("chevronLeft", "ico-sm") + " 返回</button><h3>" + esc(curTeam.name) + "</h3>" + (curTeam.isDefault ? '<span class="badge badge--review">默认</span>' : "") + "</div>";
       h += '<div class="row-gap">';
       if (!curTeam.isDefault) h += '<button type="button" class="btn btn-sm" data-action="set-default-team" data-team-id="' + esc(curTeam.id) + '">设为默认</button>';
       h += '<button type="button" class="btn btn-sm" data-action="clone-team" data-team-id="' + esc(curTeam.id) + '">' + icon("copy", "ico-sm") + ' 复制</button><button type="button" class="btn btn-sm btn-ghost" data-action="open-delete-team-modal" data-team-id="' + esc(curTeam.id) + '">删除</button></div></div>';
@@ -264,7 +264,7 @@ function renderStudioView() {
       var wf = getWorkflow(state.selectedWorkflowId), team = getTeam(wf.teamId), selStep = getWorkflowStep(wf, state.selectedWorkflowStepId);
       var selIdx = wf.steps.findIndex(function (s) { return s.id === selStep.id; });
       var upstreamOpts = [{ value: "", label: "不打回（失败直接挂起或重试）" }].concat(wf.steps.slice(0, Math.max(0, selIdx)).map(function (s) { return { value: s.id, label: "打回至：" + s.name }; }));
-      h += '<div class="section-header"><div class="row-gap"><button type="button" class="btn btn-sm" data-action="back-workflow-list">' + icon("chevronLeft", "ico-sm") + " 工作流</button><h3>" + esc(wf.name) + "</h3></div>";
+      h += '<div class="section-header"><div class="row-gap"><button type="button" class="btn btn-sm" data-action="back-workflow-list">' + icon("chevronLeft", "ico-sm") + " 返回</button><h3>" + esc(wf.name) + "</h3></div>";
       h += '<div class="row-gap"><span class="subtle">默认小队：</span>' + renderDropdown("wf-team", wf.teamId, state.data.teams.map(function (t) { return { value: t.id, label: t.name }; })) + '<button type="button" class="btn btn-sm" data-action="clone-workflow" data-wf-id="' + esc(wf.id) + '">' + icon("copy", "ico-sm") + ' 复制</button><button type="button" class="btn btn-sm btn-primary" data-action="save-workflow" data-wf-id="' + esc(wf.id) + '">保存</button></div></div>';
 
       h += '<div class="wf-designer"><div class="pipeline-rail">';
