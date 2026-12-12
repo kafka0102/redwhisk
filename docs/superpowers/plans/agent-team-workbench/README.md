@@ -11,7 +11,7 @@
 | 主设计文档 2 | [统一 Issue 来源与进度同步设计](../../specs/2026-12-11-unified-issue-source-and-progress-sync-design.md) |
 | 最终交互原型 | [Agent Team 工作台交互原型](../../specs/agent-team-workbench-prototype/index.html) |
 | 基线分支 | 以合入后的仓库 `base` 分支为准（每个任务均基于最新 `base` 分支开启并校准） |
-| 状态 | 进行中（已完成任务 1 / `#14`，待启动任务 2 / `#15`） |
+| 状态 | 进行中（已完成任务 2 / `#15`，待启动任务 3 / `#16`） |
 
 ---
 
@@ -20,8 +20,8 @@
 | 编号 | 任务文档 | GitHub Issue | 状态 | 前置依赖 | 直接后续 | 核心交付 |
 | --- | --- | --- | --- | --- | --- | --- |
 | T01 | [任务 01：All 看板远端可见性修复与 Issue 7 阶段模型](./task-01-global-all-issue-bugfix-and-7-stage-model.md) | [#14](https://github.com/kafka0102/redwhisk/issues/14) | 已完成 | 无（总纲 `#13`） | T02（`#15`）、T05（`#18`）、T09（`#22`） | 修复 `All` 项目看不到新建远端 Issue 缺陷；扩展 Issue 7 阶段（4 必选 + 3 全局裁剪）及全局设置开关 |
-| T02 | [任务 02：松绑 Issue 1:1 Session 与 Worktree 引用计数](./task-02-loosen-issue-session-1to1-and-worktree-refcount.md) | [#15](https://github.com/kafka0102/redwhisk/issues/15) | 可开始 | T01（`#14`） | T03（`#16`）、T06（`#19`）、T07（`#20`） | 解除单 Issue 单活 Session 限制，落盘 Worktree 引用计数与跨会话安全清理 |
-| T03 | [任务 03：「工作室」导航、纯全局智能体与双轨技能](./task-03-studio-nav-global-agents-and-dual-track-skills.md) | [#16](https://github.com/kafka0102/redwhisk/issues/16) | 待开始 | T02（`#15`） | T04（`#17`）、T05（`#18`）、T06（`#19`）、T07（`#20`） | 左侧新增「工作室」与沉底「设置」浅色分层；纯全局智能体探测重构；Git/ZIP 托管与本机引用双轨技能及指针式物化 |
+| T02 | [任务 02：松绑 Issue 1:1 Session 与 Worktree 引用计数](./task-02-loosen-issue-session-1to1-and-worktree-refcount.md) | [#15](https://github.com/kafka0102/redwhisk/issues/15) | 已完成 | T01（`#14`） | T03（`#16`）、T06（`#19`）、T07（`#20`） | 解除单 Issue 单活 Session 限制，落盘 Worktree 引用计数与跨会话安全清理 |
+| T03 | [任务 03：「工作室」导航、纯全局智能体与双轨技能](./task-03-studio-nav-global-agents-and-dual-track-skills.md) | [#16](https://github.com/kafka0102/redwhisk/issues/16) | 可开始 | T02（`#15`） | T04（`#17`）、T05（`#18`）、T06（`#19`）、T07（`#20`） | 左侧新增「工作室」与沉底「设置」浅色分层；纯全局智能体探测重构；Git/ZIP 托管与本机引用双轨技能及指针式物化 |
 | T04 | [任务 04：纯全局「小队」「工作流」与「多关联标签」](./task-04-global-teams-workflows-and-multi-link-labels.md) | [#17](https://github.com/kafka0102/redwhisk/issues/17) | 待开始 | T03（`#16`） | T05（`#18`）、T07（`#20`） | 小队列表+双 Tab 详情+成员配置；工作流列表→编排画布（仅编排进行中，返工默认 1 轮）；标签多关联工作流与技能 |
 | T05 | [任务 05：Issues 双模式看板、全宽 PR 详情流与智能启动](./task-05-issues-board-pr-flow-detail-and-smart-launch.md) | [#18](https://github.com/kafka0102/redwhisk/issues/18) | 待开始 | T01（`#14`）、T04（`#17`） | T06（`#19`）、T07（`#20`）、T09（`#22`） | 看板/列表双模式与 PR 全宽列表→详情；精简 Issue 详情与评论头像；精简启动弹窗（折叠覆盖 + 单 Agent 技能与标签推荐排序） |
 | T06 | [任务 06：「执行」工作区、对齐卡片、多 Tab 与统一输入框](./task-06-execution-workbench-tabs-rail-and-unified-composer.md) | [#19](https://github.com/kafka0102/redwhisk/issues/19) | 待开始 | T02（`#15`）、T03（`#16`）、T05（`#18`） | T07（`#20`）、T08（`#21`） | 「执行」角标与银白扫光提醒；3 行左对齐卡片；多 Tab 与右固定 38px 工具栏；全场景统一 Composer（+附件、切模型、信号柱等级） |

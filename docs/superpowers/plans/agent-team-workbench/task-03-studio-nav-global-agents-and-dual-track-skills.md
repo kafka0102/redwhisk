@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 待开始 |
+| 状态 | 可开始 |
 | GitHub Issue | [#16](https://github.com/kafka0102/redwhisk/issues/16) |
 | 前置依赖 | [任务 02（`#15`）](./task-02-loosen-issue-session-1to1-and-worktree-refcount.md) |
 | 直接后续 | [任务 04（`#17`）](./task-04-global-teams-workflows-and-multi-link-labels.md)、[任务 05（`#18`）](./task-05-issues-board-pr-flow-detail-and-smart-launch.md)、[任务 06（`#19`）](./task-06-execution-workbench-tabs-rail-and-unified-composer.md)、[任务 07（`#20`）](./task-07-deterministic-workflow-engine-mvp-and-bridges.md) |
@@ -23,7 +23,10 @@
 ## 上游承接
 
 - 开工时基于最新 `base` 分支，以 `base` 分支已合入代码与任务 02（`#15`）完成记录为唯一基准。
-- **承接任务 02（`#15`）**：以独立 Worktree 与多 Session 生命周期底座为前提，确保指针式/兜底物化只在 Worktree 任务控制目录下生效，绝不污染用户仓库工作区。
+- **承接任务 02（`#15`）**：
+  - 持久化 Worktree 与租约模型已通过 `0074_multi_session_and_worktree_refcount`（`src-tauri/migrations/0074_multi_session_and_worktree_refcount.sql`）落盘 `managed_worktrees`（`status` 为 `active` / `released` / `cleaned`，`worktree_owner` 为 `redwhisk` / `external`）与 `worktree_session_refs`（`PRIMARY KEY (worktree_id, session_id)`），由 `src-tauri/src/db/worktree_refcount_repository.rs`（`WorktreeRefcountRepository`）维护。
+  - 清理门禁由 `src-tauri/src/features/agent_session/worktree_cleanup_gate.rs` 统一守护：`ref_count` 归零仅标 `'released'` 而**不自动删盘**；所有显式清理（`delete_agent_session(deleteWorktree = true)`、`delete_issue_worktree`、`delete_code_workspace_worktree`、`delete_issue`、`complete_issue_flow`）均校验剩余租约归零且无 running turn（否则单删跳过删盘或返回 `worktreeInUse`）。
+  - 多会话启动（`StartAgentSessionInput.reuseExistingWorktree` 等）可安全复用同一 `workspace_path`（仅创建期由 `OwnedWorktreeCleanupGuard` 守护，复用或仍有活跃租约时绝不误删），因此 T03 的任务级指针式 Skill 物化、兜底物化与 `GIT_CONFIG` excludes 防污染必须绑定独立会话/控制目录或保持同 Worktree 幂等，严禁污染主仓库工作区，且不得在单会话退出时误删其他共享会话仍在使用的物化上下文。
 - 参考既有 [0029 技能表迁移](../../../../src-tauri/migrations/0029_saved_agent_skills.sql) 与 [Agent Profile 定义](../../../../src-tauri/src/types/agent_profile.rs)，遵循 [Agent Team 方案 §3.1/§3.2](../../specs/2026-12-10-agent-team-feasibility-and-preliminary-proposal.md)。
 
 ---

@@ -21,7 +21,10 @@
 ## 上游承接
 
 - 开工时基于最新 `base` 分支，以 `base` 分支已合入代码与前序任务完成记录为唯一基准。
-- **承接任务 02（`#15`）**：同一执行项下挂载多成员/Subagent Session 列表与共享 Worktree 上下文。
+- **承接任务 02（`#15`）**：
+  - 单 Issue 多会话只读查询命令 `list_issue_agent_sessions` 已在 `src-tauri/src/features/agent_session/issue_sessions_commands.rs` 注册并在前端 `src/features/agents/agent-session-commands.ts` 提供 `listIssueAgentSessions`（入参 `ListIssueAgentSessionsInput { projectId, issueId, includeClosed?, includeDeleted? }`，出参 `ListIssueAgentSessionsResponse { sessions, sharedWorktree }`）。
+  - `AgentSessionListItem`（`src-tauri/src/types/agent_session.rs` ↔ `src/features/agents/agent-session-commands.ts`）已新增 `sessionKind`（`"single_execution" | "standalone" | "workflow_node" | "subagent"`）、`parentSessionId`、`workflowRunNodeId`；`IssueSharedWorktreeInfo`（`src-tauri/src/types/agent_session_multi.rs`）提供 `workspacePath`、`workspaceBranch`、`targetBranch`、`worktreeOwner`、`refCount`、`status`（`"active" | "released" | "cleaned"`）与按 `session_id ASC` 排列的 `activeSessionIds`。
+  - 主会话兼容查询已统一为确定性排序（非 `subagent` > `subagent` → `running > stopped > crashed > closed` → `started_at DESC` → `id DESC`）；`delete_agent_session` 已放行 `standalone` / `subagent` / `workflow_node` / `closed` 与同 Issue 存在兄弟未删会话时的单条删除（仅独活 `SingleExecution` 且非 `closed` 时仍拦截为 `linkedSessionCannotDelete`），且在仍有其他活跃租约时跳过物理删盘、不波及兄弟会话与 Issue 状态。
 - **承接任务 03（`#16`）**：智能体完整品牌 SVG 图标资源与运行时可用模型探测列表。
 - **承接任务 05（`#18`）**：Issue 详情/看板点击「前往执行页」及单 Agent 携带技能启动后带入执行工作区的上下文展示。
 - 忠实复用并扩展现有 [Composer 主组件](../../../../src/features/agents/composer/agent-composer.tsx) 与 [Composer 控制行](../../../../src/features/agents/composer/composer-controls.tsx) 全部既有能力，绝不丢失已有功能。

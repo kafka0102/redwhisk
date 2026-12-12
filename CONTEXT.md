@@ -9,7 +9,7 @@ RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用
 > 用 `rg -n "^\*\*<术语名称>" CONTEXT.md` 局部读取定义与 `_Avoid_` 边界，避免整篇通读。
 
 - **Issue 实体、编号与来源/远端镜像**：`Issue 项目内编号`、`Issue 时间轴`、`Issue 评论`、`用户档案`、`Issue 动作`、`状态进入时间`、`Issue 七阶段生命周期`、`全局看板阶段裁剪`、`动作渲染注册表`、`Issue 来源模式`、`远程 Issue`、`同步删除宿主 Issue`、`宿主附件`、`Issue 外部身份`、`远端状态`、`Issue 新建来源`、`项目标签`、`宿主标签`、`Issue 完成写回`、`远端不可用`、`项目 Forge 连接`
-- **Issue 完成流程与 Worktree**：`完成流程`、`完成后是否确认合并方式`、`同类项目`、`完成流程 dirty 三选 · 不提交（Skip）`、`Worktree 所有权`、`Issue Worktree 名`、`Session Worktree 名`、`Worktree 初始化命令`、`Issue 启动准备进度`、`实际执行路径`、`Worktree 漂移`、`Worktree 对账`
+- **Issue 完成流程与 Worktree**：`完成流程`、`完成后是否确认合并方式`、`同类项目`、`完成流程 dirty 三选 · 不提交（Skip）`、`Worktree 所有权`、`Worktree 引用计数`、`Issue Worktree 名`、`Session Worktree 名`、`Worktree 初始化命令`、`Issue 启动准备进度`、`实际执行路径`、`Worktree 漂移`、`Worktree 对账`
 - **变更请求（PR/MR）**：`变更请求`、`宿主合并方式`、`变更请求合并成立`、`源分支删除`、`变更请求合并写回`
 - **代码工作区与变更 Activity**：`代码工作区`、`可视文件预览`、`代码文件可编辑态`、`TS/JS 语言智能`、`文件 Tab 未保存圆点`、`变更 Activity`、`变更刷新`、`安全推送`、`同步更改`、`创建分支`、`合并分支`、`分支签出`、`提交上下文菜单`、`工作区路径上下文菜单`、`打开变更源文件`、`工作区路径重命名`、`工作区路径剪贴板`、`在浏览器中打开`、`Session Markdown 渲染预览`、`工作区路径就地新建`、`工作区路径删除`、`提交全部更改视图`、`提交变更摘要视图`、`工作区内容搜索`、`代码搜索侧栏`、`文件后缀统计`
 - **Agent 会话、消息流与运行时**：`Agent 分配`、`Issue 交付摘要`、`Session 输入草稿`、`Agent 输入指令与 Skill 补全`、`Turn`、`会话日志行`、`时间轴项`、`可折叠时间轴项`、`常驻正文`、`快照替换`、`打开回放`、`折叠项热区`、`展开中的折叠项`、`折叠项占位`、`折叠项回读位置`、`子智能体`、`主智能体`、`输出来源`、`执行时长`、`活跃时长`、`Turn 插入`、`排队追问`、`DeepSeek Harness`、`Agent Profile 页面可见性`、`Antigravity`、`内置智能体自动播种`、`Agent 展示形式`、`Agent Session`、`独立 Agent Session`、`历史独立 Session`、`Session 标题来源`、`Session 展示形式快照`、`展示形式切换`、`Issue Session 归档`、`Agent TUI 会话视图`、`完成回看`、`打开原始会话`、`消息流选择端点`、`消息流返回位置`、`TUI 终端返回位置`、`Provider 会话标识`、`Agent Session 续接`、`Agent 启用状态`、`智能体显示顺序`、`模型目录`、`内置模型回退列表`、`启动期模型选择`、`运行参数模型`、`Session Token 消耗`
@@ -58,8 +58,12 @@ _Avoid_: 同一仓库、同一组织、已移除项目
 _Avoid_: 跳过合入、stash 保留、忽略 ensure_clean、清扫目标主工作区
 
 **Worktree 所有权**：
-某一 Agent worktree 由谁负责自动清理：RedWhisk 托管，或外部 / 用户提供。仅 RedWhisk 托管的 worktree 在完成流程中可被自动对账清理；外部 worktree 需用户确认。
+某一 Agent worktree 由谁负责自动清理：RedWhisk 托管，或外部 / 用户提供。仅 RedWhisk 托管的 worktree 在完成流程中可被自动对账清理（且须通过「Worktree 引用计数」归零门禁）；外部 worktree 需用户确认。
 _Avoid_: workspace mode、session 工作目录归属
+
+**Worktree 引用计数**：
+自 `0074_multi_session_and_worktree_refcount` 起持久化在 `managed_worktrees`（`status IN ('active', 'released', 'cleaned')`）与 `worktree_session_refs`（复合主键 `(worktree_id, session_id)`）中的共享 Worktree 租约机制。仅 `del = 0 AND status IN ('running', 'stopped', 'crashed')` 的 `worktree` 模式会话持有租约；Issue 切入 `blocked` 将会话标为 `stopped` 时保留租约；会话进入 `closed`（含 `cancelled`、完成收尾或工作流节点结束）或 `del = 1` 软删时在事务内释放租约并同步重算 `ref_count`。`ref_count` 归零仅将记录标记为 `'released'` 并解除清理门禁，**不自动删除磁盘目录**（保护节点交接、待验收与返工复用）；所有显式删盘或完成对账入口（`delete_agent_session(deleteWorktree = true)`、`delete_issue_worktree`、`delete_code_workspace_worktree`、`delete_issue`、`complete_issue_flow` 与 `OwnedWorktreeCleanupGuard`）均须确认剩余租约归零且无 running turn 才可执行物理删除并标记为 `'cleaned'`，否则单删跳过删盘或显式清理返回 `worktreeInUse`。
+_Avoid_: ref_count 归零即自动物理删盘、仅靠内存计数器管理共享租约、未检查引用计数强删兄弟会话共享的 Worktree
 
 **Issue Worktree 名**：
 为 Issue 创建 RedWhisk 托管 worktree 时使用的工作分支名与目录主名；形态为 `issue-{项目内编号}-{仓库名 slug}`，仓库名取自仓库路径最后一级目录，经小写、中文按字转拼音（无声调）、非 `[a-z0-9]` 剔除后按 `-` 连接，且不超过 20 字符（截断优先保留完整词）；仓库名 slug 为空时退回 `issue-{项目内编号}`。历史 session 已记录的路径与分支不改写。
@@ -98,8 +102,8 @@ _Avoid_: 无结构动态、纯日志
 _Avoid_: updated_at、最近活动时间
 
 **Issue 七阶段生命周期**：
-Issue 自 `0073_issues_seven_stage_status` 起支持的固定顺序 7 阶段状态模型：`planning`（待规划，可选）→ `backlog`（待办，必选，唯一可执行 `start_agent_session` 的入口阶段，经 `onlyBacklogCanStart` 校验后启动并迁入 `running`）→ `running`（进行中，必选，唯一 AI 执行阶段）→ `review`（待验收，必选）→ `blocked`（已阻塞，可选）→ `completed`（已完成，必选）/ `cancelled`（已取消，可选）。其中：`planning` 退回清理关联 Session 与日志，无 Session 时支持直接编辑、删除与切换状态；`blocked` 允许从非终态切入并**保留关联 Session**（运行中先标 `stopped` 写 `SessionExited` 并停活运行时、保留记录与运行日志不软删），解阻后可直接 `resume_agent_session` 续接或切回 `running` / `review`；`cancelled` 为终态（仅可重开退回 `backlog` 或全局开启时的 `planning`），将非 `closed` 关联 Session 置为 `closed` 并停活运行时（保留记录不软删、不走合并流）、释放托管 worktree 分支占用、跳过远端同步状态覆写且拒绝直接执行完成流。前端共享元数据与判定集中在 `src/shared/issues/issue-stages.ts`（`ISSUE_STAGES`、`getEnabledStages`、`isTerminalIssueStatus`）。
-_Avoid_: 仅 4 态阶段模型、把 blocked 等同软删 Session、对 cancelled 走完成合并流或允许远端同步覆写、在各 feature 重复硬编码阶段顺序与终态判断
+Issue 自 `0073_issues_seven_stage_status` 起支持的固定顺序 7 阶段状态模型：`planning`（待规划，可选）→ `backlog`（待办，必选，传统单执行 `start_agent_session` 的唯一入口阶段，经 `onlyBacklogCanStart` 校验后启动并迁入 `running`；多会话扩展另放行 `running` 与 `review` 并在启动后迁回/维持 `running`）→ `running`（进行中，必选，唯一 AI 执行阶段）→ `review`（待验收，必选）→ `blocked`（已阻塞，可选）→ `completed`（已完成，必选）/ `cancelled`（已取消，可选）。其中：`planning` / `backlog` 退回（及全局阶段裁剪批量迁移）会遍历关闭该 Issue 下全部运行中 Session、软删全部未删 Session、释放全部 Worktree 租约并清理日志与附件，无 Session 时支持直接编辑、删除与切换状态；`blocked` 允许从非终态切入并**保留全部关联 Session 与 Worktree 租约**（运行中先标 `stopped` 写 `SessionExited` 并停活运行时、保留记录与运行日志不软删），解阻后可直接 `resume_agent_session` 续接或切回 `running` / `review`；`cancelled` 为终态（仅可重开退回 `backlog` 或全局开启时的 `planning`），将全部非 `closed` 关联 Session 置为 `closed` 并停活运行时（保留记录不软删、不走合并流、释放全部 Worktree 租约但不自动删盘）、释放托管 worktree 分支占用、跳过远端同步状态覆写且拒绝直接执行完成流。前端共享元数据与判定集中在 `src/shared/issues/issue-stages.ts`（`ISSUE_STAGES`、`getEnabledStages`、`isTerminalIssueStatus`）。
+_Avoid_: 仅 4 态阶段模型、把 blocked 等同软删 Session、对 cancelled 走完成合并流或允许远端同步覆写、仅处理单条关联会话而遗漏兄弟会话或 Worktree 租约、在各 feature 重复硬编码阶段顺序与终态判断
 
 **全局看板阶段裁剪**：
 通过 SQLite `app_preferences` 键 `enable_planning_stage`、`enable_blocked_stage` 与 `enable_cancelled_stage`（默认全 `true`）控制全应用全局生效的可选看板列显隐与可达性配置，入口位于「设置 → 全局 → Issue 看板」（`SettingsIssueBoardPanel`，`src/features/settings/settings-issue-board-panel.tsx`）。经 `get_issue_board_stage_settings` 与 `update_issue_board_stage_settings` 读写并广播 `issue-board-stage-settings-changed`：关闭带存量活跃 Issue 的 `planning` 或 `blocked` 时先返回 `stageMigrationConfirmationRequired` 并弹出 `SettingsIssueBoardDisableDialog`（`src/features/settings/settings-issue-board-disable-dialog.tsx`）确认，确认后单事务批量迁入 `backlog`（写入 `issue_actions` `reason="stage_disabled_migration"` 并按退回待办清理关联 Session 与日志）；关闭 `cancelled` 仅隐藏看板列与列表项并保留历史记录；新建页仅在 `enablePlanningStage` 开启时提供 `planning` / `backlog` 初始阶段选择（`IssueInitialStageField`，`src/features/issues/issue-detail/issue-initial-stage-field.tsx`）。
@@ -359,8 +363,8 @@ _Avoid_: 强制每次出现的播种、盲插未安装项、手动检测按钮
 _Avoid_: 纯 UI 别名、按 CLI 能力判定、不终止进程的热切换、DeepSeek SDK 会话
 
 **Agent Session**：
-在项目中运行 Agent 的执行会话；新建分两类入口：从某一 Issue 启动并绑定该 Issue（一个 Issue 最多关联一个有效 Session），或从 Sessions 栏 `+` 创建无关联 Issue 的独立 Agent Session。
-_Avoid_: 一个 Issue 绑定多个有效 Session、仅限单一入口创建
+在项目中运行 Agent 的执行会话；新建分两类入口：从某一 Issue 启动并绑定该 Issue（自 `0074_multi_session_and_worktree_refcount` 起支持按 `session_kind`：`single_execution` / `workflow_node` / `subagent` 与可选 `parent_session_id` / `workflow_run_node_id` 将多条并发或历史 Session 关联到同一 Issue，同时保持默认单执行调用 1:1 排重与基于非 `subagent` 优先、状态 `running > stopped > crashed > closed`、`started_at DESC`、`id DESC` 的主会话确定性排序向后兼容；经 `list_issue_agent_sessions` 可查询单 Issue 多会话列表与 `sharedWorktree` 引用元数据），或从 Sessions 栏 `+` 创建无关联 Issue 的独立 Agent Session（`session_kind = 'standalone'`）。
+_Avoid_: 用单会话唯一索引阻断多节点/子代理扩展、单删兄弟会话时误删共享 Worktree 或波及同 Issue 其他会话、仅限单一入口创建
 
 **独立 Agent Session**：
 不关联任何 Issue（`issue_id IS NULL`）的一等 Agent Session，从 Sessions 列表右上角 `+` 或单窗口草稿页创建。支持选择启用 Agent Profile、启动期模型、工作目录（`current_branch` 或 RedWhisk 托管 `session-{number}-{repo_slug}` Worktree）与基分支；按 `displayMode` 分流启动：`tui` 默认空启动或由草稿页携带首条 `initialPrompt` 与 `initialAttachments`（后端落盘至 `agent-attachments/{session_id}/` 并按 `[Attachment] {displayName}: {path}` 拼入首条指令，自动标题摘要仍仅基于用户原始正文）；`json` 注册空对话结构化句柄（`status = 'running'`、`is_turn_running = 0`），草稿页创建后按需落盘附件并发送首条消息（任一失败回滚会话与托管 Worktree）。支持列表点击标题内联改名并锁定、右侧 `Session | 变更 | 文件` 抽屉（无 Issue 信息卡）、展示形式切换、续接与删除时默认清理托管 Worktree。在 Session 顶栏操作形态上，关联 Issue 会话按状态呈现 `[移至待验收 / 待验收 | ▾]`、`[标记完成 / 完成 | ▾]` 或已完成态 `⋯`（下拉末尾提供红色「删除」以同步删除 Issue、关联 Session 与托管 Worktree）；进行中独立 Session 则在 `SessionTopbarActions` 呈现 `[完成 | ▾]` 分体按钮（菜单含「完成」「修改会话名称」、按能力显示的「切换到 TUI / 切换到消息」及红色「删除」独立会话）。点击「完成」走 `complete_standalone_agent_session` 完成流：无 Worktree（`current_branch`）时不弹窗直接关停运行时并归档关闭；有 Worktree（`worktree`）时先弹窗（`StandaloneWorktreeCompleteDialog`）提示工作分支与 base 分支，确认后仅走合并到 base 分支链路（不提供创建 PR/MR），经 dirty 三选（自动提交由 `detect_standalone_agent_commit_completion` 轮询并确认继续）→ 按 `target_branch ?? origin_branch` 合并清理 Worktree（外部或漂移 worktree 需 `confirm_worktree_cleanup` 二次确认）→ 归档关闭，合并冲突或目标分支 dirty 时复用 `AgentMergePromptDialog` 注入自动合并提示。完成后 `status = 'closed'` 且 `log_path` 写入 `session-logs/archive/`（`is_completed_standalone_session` / `isCompletedStandaloneSession`），主区变为只读归档回看（按 `displayMode` 分流：`json` 复用只读 `AgentSessionView` 呈现完整结构化消息流并隐藏输入框与权限审批卡，`tui` 展示 `AgentTuiArchiveMarkdownView`，同时禁止 TUI 自动续接与展示形式切换），右侧栏「会话信息」支持「打开原始会话」，右上角收敛为 `⋯`（含「修改会话名称」与红色「删除」）；与之相对，重启、异常或 `/exit` 退出且保留 `session-logs/runtime/` 运行日志的 `stopped` / `crashed` / 未归档 `closed` 态仍可续接、切模式并触发完成流。
