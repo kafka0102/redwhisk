@@ -190,6 +190,8 @@ pass_out="$(
 )" || fail "补齐全部新增分支后应通过退出 0，实际失败：${pass_out}"
 grep -Fq '0 条未覆盖分支' <<<"${pass_out}" ||
   fail "补齐测试后输出缺少 0 条未覆盖分支确认：${pass_out}"
+grep -Fq 'V8 0 未覆盖分支不验证' <<<"${pass_out}" ||
+  fail "通过输出缺少 V8 隔离反例核对提示：${pass_out}"
 
 git -C "${vitest_repo}" add src/demo/calc.ts src/demo/calc.test.ts
 git -C "${vitest_repo}" commit -q -m "add calc"

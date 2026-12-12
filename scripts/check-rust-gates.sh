@@ -8,12 +8,14 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
 
 from_ref=""
+static_only=0
 
 usage() {
   cat <<'USAGE'
 用法:
-  check-rust-gates.sh              检查未提交改动
-  check-rust-gates.sh --from <ref> 已提交后按 <ref>..HEAD 复查 diff 类门禁
+  check-rust-gates.sh                      检查未提交改动
+  check-rust-gates.sh --from <ref>         已提交后按 <ref>..HEAD 复查 diff 类门禁
+  check-rust-gates.sh --static-only        仅跑第 1–9 与第 13–14 项静态/契约检查（跳过需要 target/ 锁的 cargo 校验，适用于纯文档或只读沙盒；可与 --from <ref> 联用）
 
 顺序:
   1. check-rustfmt.sh
@@ -55,6 +57,10 @@ while [[ $# -gt 0 ]]; do
       fi
       shift
       ;;
+    --static-only)
+      static_only=1
+      shift
+      ;;
     -h|--help) usage; exit 0;;
     *) echo "未知参数：$1" >&2; usage >&2; exit 2;;
   esac
@@ -80,21 +86,25 @@ run_diff check-rust-command-reasons.sh
 run_diff check-rust-reason-locales.sh
 run_diff check-rust-command-dto.sh
 
-printf '\n==> %s\n' "check-rust-compile.sh"
-bash "${SCRIPT_DIR}/check-rust-compile.sh"
-
-printf '\n==> %s\n' "check-migration-schema.sh"
-if [[ -n "${from_ref}" ]]; then
-  bash "${SCRIPT_DIR}/check-migration-schema.sh" --from "${from_ref}"
+if (( static_only )); then
+  printf '\n==> 跳过第 10–12 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
 else
-  bash "${SCRIPT_DIR}/check-migration-schema.sh" --working-tree
-fi
+  printf '\n==> %s\n' "check-rust-compile.sh"
+  bash "${SCRIPT_DIR}/check-rust-compile.sh"
 
-printf '\n==> %s\n' "check-rust-dto-parity.sh"
-if [[ -n "${from_ref}" ]]; then
-  bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --from "${from_ref}"
-else
-  bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --working-tree
+  printf '\n==> %s\n' "check-migration-schema.sh"
+  if [[ -n "${from_ref}" ]]; then
+    bash "${SCRIPT_DIR}/check-migration-schema.sh" --from "${from_ref}"
+  else
+    bash "${SCRIPT_DIR}/check-migration-schema.sh" --working-tree
+  fi
+
+  printf '\n==> %s\n' "check-rust-dto-parity.sh"
+  if [[ -n "${from_ref}" ]]; then
+    bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --from "${from_ref}"
+  else
+    bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --working-tree
+  fi
 fi
 
 deleted_or_renamed_rust=""
@@ -129,4 +139,8 @@ if (( redwhisk_residue )); then
   exit 1
 fi
 
-printf '\nRust 门禁通过\n'
+if (( static_only )); then
+  printf '\nRust 静态门禁通过（已加 --static-only，跳过 cargo 编译/迁移/DTO 快照门禁）\n'
+else
+  printf '\nRust 门禁通过\n'
+fi

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  assertNever,
   DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   getEnabledStages,
   getIssueStageLabel,
@@ -144,5 +145,9 @@ describe("issue-stages", () => {
     expect(isTerminalIssueStatus("blocked")).toBe(false);
     expect(isTerminalIssueStatus(null)).toBe(false);
     expect(isTerminalIssueStatus(undefined)).toBe(false);
+
+    expect(() => assertNever("unexpected_stage" as never)).toThrow(
+      "Unhandled issue stage: unexpected_stage",
+    );
   });
 });

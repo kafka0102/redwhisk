@@ -1,3 +1,4 @@
+import { assertNever } from "../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "./agent-session-commands";
 
 /**
@@ -88,5 +89,7 @@ export function getSessionTransitionPhase(
     case "backlog":
     case "blocked":
       return null;
+    default:
+      return assertNever(session.issueStatus);
   }
 }

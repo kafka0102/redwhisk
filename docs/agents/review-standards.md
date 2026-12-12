@@ -14,11 +14,11 @@
 
 ## 先核对已有门禁
 
-- Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据（命令、结果、`HEAD` 与 `git status --short`）。证据完整且覆盖本票 diff、且 `HEAD` 与工作区状态一致时，**直接信任并复用**该门禁结果，把审查轮次集中在 diff、直接调用方与判断类条款上，不再重复跑 `pnpm lint`、`pnpm typecheck`、`prettier --check`、`scripts/check-*`（含文件大小 checks）、`check-frontend-suppressions.mjs` 或全量 `pnpm test`，也不手写 `rg` 复查 `@ts-ignore` / `eslint-disable` / `.skip` / `.only`、未使用 i18n/导出项或手动 `wc -l` 数文件行数，也不另选测试命令，同时跳过静态门禁已覆核的 `engineering-spec.md`、`coding-style.md` 与 `frontend-large-component-splitting-rules.md` 全文通读。
+- Standards 写成通过之前，先核对实现回报里同一 tree state 的项目门禁证据（命令、结果、`HEAD` 与 `git status --short`）。证据完整且覆盖本票 diff、且 `HEAD` 与工作区状态一致时，**直接信任并复用**该门禁结果，把审查集中在 diff 语义、直接调用方与下方判断类条款上，并跳过静态门禁已覆核的 `engineering-spec.md`、`coding-style.md` 与 `frontend-large-component-splitting-rules.md` 全文通读。
 - 禁止通读 `scripts/check-*.{sh,mjs}` 源码（除非本票改动了门禁脚本本身）；只需确认选项时跑 `--help`。
 - **仅当门禁证据缺失或 tree state（`HEAD` / `git status --short`）发生变化时**，才按项目门禁补跑对应检查：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`。这条和 pre-commit 的 `bash scripts/check-rustfmt.sh --cached` 是同一个脚本。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁，其中包含 `check-rustfmt.sh --from`。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。任一失败，Standards 不通过。格式化 `mod.rs` 时带上 `skip_children=true`，避免改写子模块。
 
-若审查运行在不可写 `node_modules/` 的只读沙盒中，禁止直接执行 `vitest`（启动会尝试写入 `node_modules/.vite-temp/` 并报 `EPERM`）；缺失门禁证据时仅跑只读静态、格式与契约检查。
+若审查运行在只读或离线沙盒（`node_modules/`、`src-tauri/target/` 不可写锁且无外网/`gh` 凭据）中，缺失门禁证据时仅运行 `bash scripts/check-frontend-gates.sh --static-only`、`bash scripts/check-rust-gates.sh --static-only` 与 `node scripts/check-doc-links.mjs`，不直接运行 `vitest`、`cargo` 编译测试或 `gh`；远端状态依据编排者提交的校验事实核对。
 
 行数看 `scripts/check-rust-file-size.sh` 的结果。它数的是 `rustfmt --edition 2021` 之后的行。
 
@@ -38,7 +38,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 ## 缺省值与门控隔离
 
-新增可选 prop 的默认值与每个独立布尔门控，按 [测试策略](../testing/strategy.md#验收重点) 必须具备单独的省略或隔离反例测试；缺失「删掉就红」测试时 Spec 不通过。检出一处同源叠层冗余门控时，须在当轮通扫本票 diff 全部文件同类叠层并一次性列出，避免同一类问题分多轮打回。异步/受控菜单或浮层自动关闭类测试，须前置断言目标处于打开态，且触发状态切换的动作不得顺带触发外部 `mousedown`/`blur` 等伴随关闭监听器，确保删掉目标复位代码后测试必红。
+新增可选 prop 的默认值与每个独立布尔门控，按 [测试策略](../testing/strategy.md#验收重点) 必须具备单独的省略或隔离反例测试；缺失「删掉就红」测试时 Spec 不通过。检出一处同源叠层冗余门控时，须在当轮通扫本票 diff 全部文件同类叠层并一次性列出，避免同一类问题分多轮打回。异步/受控菜单或浮层自动关闭类测试，须前置断言目标处于打开态，且触发状态切换的动作不得顺带触发外部 `mousedown`/`blur` 等伴随关闭监听器，确保删掉目标复位代码后测试必红。多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`；孤立的 `completed` 终态比较已由 `eslint-rules/no-raw-terminal-issue-status.js`（`local/no-raw-terminal-issue-status`）拦截。
 
 ## 多语相邻文案拼接
 
@@ -46,7 +46,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 ## 文档路径与符号核对
 
-现行文档（`AGENTS.md`、`CONTEXT.md`、`docs/{README.md,architecture-design,standards,testing,agents}`）中的反引号代码路径存在性、新增裸文件名、显式路径+符号定义存在性及新增行未导出符号（缺「内部」/「未导出」定语）已由 `node scripts/check-doc-links.mjs` 确定性拦截（复用同树态门禁）；人工审查集中于：组件职责、调用边界与语义表述是否与定义文件一致，不沿用原计划草案命名或错配归属文件。纯文档增量复审仅重读上一轮被打回并发生修改的文档及其所涉定义文件，不再重读已通过的其他文档与无关源码。
+现行文档（`AGENTS.md`、`CONTEXT.md`、`docs/{README.md,architecture-design,domain,standards,testing,agents}`）中的反引号代码路径存在性、新增裸文件名、显式路径+符号定义存在性、新增行未导出符号（缺「内部」/「未导出」定语）、`app_preferences` 键值以及触及 `docs/superpowers/plans/` 目录下的 `README.md` 与任务状态一致性已由 `node scripts/check-doc-links.mjs` 确定性拦截（复用同树态门禁）；人工审查集中于：组件职责、调用边界与语义表述是否与定义文件一致，不沿用原计划草案命名或错配归属文件。纯文档增量复审仅重读上一轮被打回并发生修改的文档及其所涉定义文件，不再重读已通过的其他文档与无关源码。
 
 ## CSS 布局与作用域
 

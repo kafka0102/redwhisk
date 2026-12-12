@@ -12,6 +12,7 @@ fail() {
 }
 
 help_text="$(bash "${wrapper}" --help)"
+[[ "${help_text}" == *"--static-only"* ]] || fail "--help 缺少 --static-only"
 expected=(
   check-rustfmt.sh
   check-rust-file-size.sh
@@ -149,4 +150,21 @@ fi
 [[ "${out_leak_root}" == *".redwhisk"* ]] || fail "缺少 .redwhisk 残留提示：${out_leak_root}"
 rm -rf "${sample}/.redwhisk"
 
-echo "PASS: Rust 门禁入口覆盖 14 项且 PR 工作流调用它"
+echo "==> --static-only 跳过 cargo 编译/迁移/DTO 且支持 --from 联动"
+: >"${calls_file}"
+static_out="$(
+  RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" --static-only --from HEAD~1
+)" || fail "--static-only --from HEAD~1 应通过"
+[[ "${static_out}" == *"Rust 静态门禁通过"* ]] ||
+  fail "--static-only 应输出 Rust 静态门禁通过：${static_out}"
+grep -Fxq -- 'check-rustfmt.sh --from HEAD~1' "${calls_file}" ||
+  fail "--static-only --from HEAD~1 应透传给静态子脚本：$(cat "${calls_file}")"
+grep -Fxq -- 'check-doc-links.mjs --from HEAD~1' "${calls_file}" ||
+  fail "--static-only --from HEAD~1 在删除 Rust 文件时仍应触发 check-doc-links.mjs：$(cat "${calls_file}")"
+for skipped in check-rust-compile.sh check-migration-schema.sh check-rust-dto-parity.sh; do
+  if grep -Fq -- "${skipped}" "${calls_file}"; then
+    fail "--static-only 不应调用 ${skipped}：$(cat "${calls_file}")"
+  fi
+done
+
+echo "PASS: Rust 门禁入口覆盖 14 项且支持 --static-only，PR 工作流调用它"

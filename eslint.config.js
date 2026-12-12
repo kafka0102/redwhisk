@@ -5,6 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 import noRawFormPrimitives from "./eslint-rules/no-raw-form-primitives.js";
+import noRawTerminalIssueStatus from "./eslint-rules/no-raw-terminal-issue-status.js";
 import noWaitforMockCallOnly from "./eslint-rules/no-waitfor-mock-call-only.js";
 import openHtmlInBrowserResult from "./eslint-rules/open-html-in-browser-result.js";
 import requireDialogPortal from "./eslint-rules/require-dialog-portal.js";
@@ -30,6 +31,7 @@ export default tseslint.config(
       local: {
         rules: {
           "no-raw-form-primitives": noRawFormPrimitives,
+          "no-raw-terminal-issue-status": noRawTerminalIssueStatus,
           "no-waitfor-mock-call-only": noWaitforMockCallOnly,
           "open-html-in-browser-result": openHtmlInBrowserResult,
           "require-dialog-portal": requireDialogPortal,
@@ -42,6 +44,7 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       "react-refresh/only-export-components": "error",
       "local/no-raw-form-primitives": "error",
+      "local/no-raw-terminal-issue-status": "error",
       "local/open-html-in-browser-result": "error",
       "local/require-dialog-portal": "error",
       "local/require-use-sync-external-store-server-snapshot": "error",
@@ -61,6 +64,7 @@ export default tseslint.config(
     files: ["**/*.test.ts", "**/*.test.tsx"],
     rules: {
       "local/no-raw-form-primitives": "off",
+      "local/no-raw-terminal-issue-status": "off",
       "local/open-html-in-browser-result": "off",
       "local/require-dialog-portal": "off",
       "local/require-use-sync-external-store-server-snapshot": "off",
@@ -130,6 +134,18 @@ export default tseslint.config(
     ],
     rules: {
       "local/require-dialog-portal": "off",
+    },
+  },
+  {
+    // 终态 helper 定义源与确属 completed 独占（独立归档/TUI 归档正文/PR 合并提醒）的 4 处文件显式豁免；其余业务代码须覆盖 cancelled 或改用 isTerminalIssueStatus。
+    files: [
+      "src/shared/issues/issue-stages.ts",
+      "src/features/agents/agent-session-completed.ts",
+      "src/features/agents/session-pane/session-workspace-pane.tsx",
+      "src/features/issues/issue-detail/issue-detail-side-cards.tsx",
+    ],
+    rules: {
+      "local/no-raw-terminal-issue-status": "off",
     },
   },
   {

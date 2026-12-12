@@ -397,6 +397,9 @@ uncovered.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 
 if (uncovered.length === 0) {
   console.log("diff 新增/改动行分支覆盖校验通过（0 条未覆盖分支）");
+  console.log(
+    "提示：V8 0 未覆盖分支不验证可选 prop 省略默认值、复合 &&/|| 单子条件隔离或异步 cleanup（如 enabled: true→false→true），交审前请对照 diff 逐项核对删掉即红反例。",
+  );
   process.exit(0);
 }
 

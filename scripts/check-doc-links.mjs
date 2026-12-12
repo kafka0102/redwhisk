@@ -69,10 +69,15 @@ const IGNORED_DOC_SYMBOL_TOKENS = new Set([
 
 const PRIVATE_SYMBOL_CONTEXT_RE =
   /(内部|未导出|私有|非导出|\binternal\b|\bprivate\b|\bunexported\b|反例)/i;
+const APP_PREFERENCES_REPO_REL = "src-tauri/src/db/app_preferences_repository.rs";
+const RETIRED_APP_PREFERENCE_KEYS = new Set(["window_mode"]);
+const APP_PREFERENCES_COLUMNS = new Set(["key", "value", "updated_at"]);
+const STAGE_PREF_DRAFT_RE =
+  /^(issue_board_enable_[a-z0-9_]+|enable_[a-z0-9_]+_stage)$/;
 
 function printUsage() {
   console.log(`用法:
-  check-doc-links.mjs              扫描 AGENTS.md、CONTEXT.md 与 docs/**/*.md 的相对链接、现行文档代码路径、显式路径+符号归属及未提交新增裸文件名/未导出符号
+  check-doc-links.mjs              扫描 AGENTS.md、CONTEXT.md 与 docs/**/*.md 的相对链接、现行文档代码路径、显式路径+符号归属及未提交新增裸文件名/未导出符号（含 docs/domain/、计划状态与偏好键）
   check-doc-links.mjs --cached     仅检查 git 暂存区中的 *.md（跳过 .scratch/）
   check-doc-links.mjs --from <ref> 扫描全量文档并按 <ref>..HEAD 校验现行文档新增裸文件名与未导出符号
   check-doc-links.mjs --files ...  仅检查指定相对/绝对路径（测试用）`);
@@ -165,7 +170,9 @@ function isLiveDoc(relPath) {
     relPath === "AGENTS.md" ||
     relPath === "CONTEXT.md" ||
     relPath === "docs/README.md" ||
-    /^docs\/(architecture-design|standards|testing|agents)\//.test(relPath)
+    /^docs\/(architecture-design|domain|standards|testing|agents)\//.test(
+      relPath,
+    )
   );
 }
 
@@ -555,7 +562,200 @@ function isSymbolExportedInSource(filePath, sourceText, symbol) {
   );
 }
 
-function checkFile(relInput, addedLines, sourceCache) {
+function loadAllowedAppPreferenceKeys() {
+  const absPath = path.join(repoRoot, APP_PREFERENCES_REPO_REL);
+  if (!existsSync(absPath) || !statSync(absPath).isFile()) {
+    return null;
+  }
+  const source = readFileSync(absPath, "utf8");
+  const keys = new Set();
+  for (const match of source.matchAll(
+    /\bpub\s+const\s+[A-Z0-9_]+_PREFERENCE_KEY\s*:\s*&str\s*=\s*"([^"]+)"/g,
+  )) {
+    keys.add(match[1]);
+  }
+  return keys.size > 0 ? keys : null;
+}
+
+function readPlanDocText(relPath, mode) {
+  if (mode === "cached") {
+    const staged = tryExecGit(["show", `:${relPath}`]);
+    if (staged !== null) {
+      return staged;
+    }
+  } else if (mode === "from") {
+    const committed = tryExecGit(["show", `HEAD:${relPath}`]);
+    if (committed !== null) {
+      return committed;
+    }
+  }
+  const absPath = path.join(repoRoot, relPath);
+  if (!existsSync(absPath) || !statSync(absPath).isFile()) {
+    return null;
+  }
+  return readFileSync(absPath, "utf8");
+}
+
+function collectTouchedPlanDirs(mode, fromRef, files, targetFiles) {
+  const planDirs = new Set();
+  const addIfPlanDoc = (relPath) => {
+    const normalized = relPath.trim().replace(/\\/g, "/");
+    const match = /^(docs\/superpowers\/plans\/[^/]+)\//.exec(normalized);
+    if (match) {
+      planDirs.add(match[1]);
+    }
+  };
+
+  if (mode === "files") {
+    for (const file of files) {
+      addIfPlanDoc(toRepoRelative(file));
+    }
+    return [...planDirs].sort();
+  }
+
+  if (mode === "cached") {
+    for (const rel of targetFiles) {
+      addIfPlanDoc(rel);
+    }
+    return [...planDirs].sort();
+  }
+
+  if (mode === "from") {
+    const raw =
+      tryExecGit([
+        "diff",
+        "--name-only",
+        `${fromRef}..HEAD`,
+        "--",
+        "docs/superpowers/plans",
+      ]) ?? "";
+    for (const line of raw.split(/\r?\n/)) {
+      addIfPlanDoc(line);
+    }
+    return [...planDirs].sort();
+  }
+
+  const hasHead = tryExecGit(["rev-parse", "--verify", "HEAD"]) !== null;
+  const diffRaw = hasHead
+    ? (tryExecGit([
+        "diff",
+        "--name-only",
+        "HEAD",
+        "--",
+        "docs/superpowers/plans",
+      ]) ?? "")
+    : (tryExecGit([
+        "diff",
+        "--cached",
+        "--name-only",
+        "--",
+        "docs/superpowers/plans",
+      ]) ?? "");
+  for (const line of diffRaw.split(/\r?\n/)) {
+    addIfPlanDoc(line);
+  }
+  const untrackedRaw =
+    tryExecGit([
+      "ls-files",
+      "--others",
+      "--exclude-standard",
+      "--",
+      "docs/superpowers/plans",
+    ]) ?? "";
+  for (const line of untrackedRaw.split(/\r?\n/)) {
+    addIfPlanDoc(line);
+  }
+  return [...planDirs].sort();
+}
+
+function splitMarkdownTableRow(line) {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith("|")) {
+    return null;
+  }
+  return trimmed
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((cell) => cell.trim());
+}
+
+function checkPlanReadmeStatuses(mode, fromRef, files, targetFiles) {
+  const mismatches = [];
+  const planDirs = collectTouchedPlanDirs(mode, fromRef, files, targetFiles);
+
+  for (const planDir of planDirs) {
+    const readmeRel = `${planDir}/README.md`;
+    const readmeText = readPlanDocText(readmeRel, mode);
+    if (!readmeText) {
+      continue;
+    }
+
+    const lines = readmeText.split(/\r?\n/);
+    let pendingHeader = null;
+    let statusColIndex = -1;
+
+    for (const line of lines) {
+      const cells = splitMarkdownTableRow(line);
+      if (!cells) {
+        pendingHeader = null;
+        statusColIndex = -1;
+        continue;
+      }
+
+      const isSeparator = cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+      if (isSeparator && pendingHeader) {
+        statusColIndex = pendingHeader.findIndex((cell) => cell === "状态");
+        pendingHeader = null;
+        continue;
+      }
+
+      if (statusColIndex < 0) {
+        pendingHeader = cells;
+        continue;
+      }
+
+      if (statusColIndex >= cells.length) {
+        continue;
+      }
+
+      const readmeStatus = cells[statusColIndex].replace(/`/g, "").trim();
+      let taskLinkRel = null;
+      for (const cell of cells) {
+        const linkMatch = /\[[^\]]+\]\(\.?\/?(task-[^)#?\s]+\.md)\)/.exec(cell);
+        if (linkMatch) {
+          taskLinkRel = linkMatch[1];
+          break;
+        }
+      }
+      if (!taskLinkRel || !readmeStatus) {
+        continue;
+      }
+
+      const taskRel = path.posix.join(planDir, taskLinkRel);
+      const taskText = readPlanDocText(taskRel, mode);
+      if (!taskText) {
+        continue;
+      }
+      const taskStatusMatch = /^\|\s*状态\s*\|\s*([^|\n]+?)\s*\|/m.exec(
+        taskText,
+      );
+      if (!taskStatusMatch) {
+        continue;
+      }
+      const taskStatus = taskStatusMatch[1].replace(/`/g, "").trim();
+      if (readmeStatus !== taskStatus) {
+        mismatches.push(
+          `${readmeRel} -> \`${taskLinkRel}\` 总览表状态为「${readmeStatus}」，但任务文件 \`${taskRel}\` 元数据状态为「${taskStatus}」`,
+        );
+      }
+    }
+  }
+
+  return mismatches;
+}
+
+function checkFile(relInput, addedLines, sourceCache, allowedPreferenceKeys) {
   const absPath = path.isAbsolute(relInput)
     ? relInput
     : path.join(repoRoot, relInput);
@@ -566,6 +766,7 @@ function checkFile(relInput, addedLines, sourceCache) {
       bareFilenames: [],
       missingSymbols: [],
       unexportedSymbols: [],
+      unknownPreferenceKeys: [],
     };
   }
 
@@ -579,6 +780,7 @@ function checkFile(relInput, addedLines, sourceCache) {
   const bareFilenames = [];
   const missingSymbols = [];
   const unexportedSymbols = [];
+  const unknownPreferenceKeys = [];
   let activeFence = null;
 
   for (let index = 0; index < lines.length; index += 1) {
@@ -676,6 +878,35 @@ function checkFile(relInput, addedLines, sourceCache) {
         );
       }
     }
+
+    if (allowedPreferenceKeys) {
+      for (const match of line.matchAll(
+        /\bapp_preferences\.([a-z][a-z0-9_]*)\b/g,
+      )) {
+        const prefKey = match[1];
+        if (
+          !APP_PREFERENCES_COLUMNS.has(prefKey) &&
+          !RETIRED_APP_PREFERENCE_KEYS.has(prefKey) &&
+          !allowedPreferenceKeys.has(prefKey)
+        ) {
+          unknownPreferenceKeys.push(
+            `${relPath}:${lineNo} -> \`app_preferences.${prefKey}\` 未在 ${APP_PREFERENCES_REPO_REL} 中定义`,
+          );
+        }
+      }
+
+      for (const match of line.matchAll(/`([^`]+)`/g)) {
+        const token = match[1].trim();
+        if (
+          STAGE_PREF_DRAFT_RE.test(token) &&
+          !allowedPreferenceKeys.has(token)
+        ) {
+          unknownPreferenceKeys.push(
+            `${relPath}:${lineNo} -> 偏好键 \`${token}\` 未在 ${APP_PREFERENCES_REPO_REL} 中定义（疑似旧草案命名）`,
+          );
+        }
+      }
+    }
   }
 
   return {
@@ -684,6 +915,7 @@ function checkFile(relInput, addedLines, sourceCache) {
     bareFilenames,
     missingSymbols,
     unexportedSymbols,
+    unknownPreferenceKeys,
   };
 }
 
@@ -701,12 +933,14 @@ if (targetFiles.length === 0) {
 }
 
 const addedLinesByFile = collectAddedLiveDocLines(mode, fromRef);
+const allowedPreferenceKeys = loadAllowedAppPreferenceKeys();
 const sourceCache = new Map();
 const allBrokenLinks = [];
 const allMissingCodePaths = [];
 const allBareFilenames = [];
 const allMissingSymbols = [];
 const allUnexportedSymbols = [];
+const allUnknownPreferenceKeys = [];
 
 for (const file of targetFiles) {
   const rel = toRepoRelative(file);
@@ -716,20 +950,36 @@ for (const file of targetFiles) {
     bareFilenames,
     missingSymbols,
     unexportedSymbols,
-  } = checkFile(file, addedLinesByFile.get(rel), sourceCache);
+    unknownPreferenceKeys,
+  } = checkFile(
+    file,
+    addedLinesByFile.get(rel),
+    sourceCache,
+    allowedPreferenceKeys,
+  );
   allBrokenLinks.push(...brokenLinks);
   allMissingCodePaths.push(...missingCodePaths);
   allBareFilenames.push(...bareFilenames);
   allMissingSymbols.push(...missingSymbols);
   allUnexportedSymbols.push(...unexportedSymbols);
+  allUnknownPreferenceKeys.push(...unknownPreferenceKeys);
 }
+
+const allPlanStatusMismatches = checkPlanReadmeStatuses(
+  mode,
+  fromRef,
+  files,
+  targetFiles,
+);
 
 if (
   allBrokenLinks.length > 0 ||
   allMissingCodePaths.length > 0 ||
   allBareFilenames.length > 0 ||
   allMissingSymbols.length > 0 ||
-  allUnexportedSymbols.length > 0
+  allUnexportedSymbols.length > 0 ||
+  allUnknownPreferenceKeys.length > 0 ||
+  allPlanStatusMismatches.length > 0
 ) {
   if (allBrokenLinks.length > 0) {
     console.error("发现失效 Markdown 相对链接:");
@@ -758,6 +1008,18 @@ if (
   if (allUnexportedSymbols.length > 0) {
     console.error("发现现行文档新增/改动行中引用了未导出符号（缺少内部/未导出定语）:");
     for (const item of allUnexportedSymbols) {
+      console.error(`  ${item}`);
+    }
+  }
+  if (allUnknownPreferenceKeys.length > 0) {
+    console.error("发现现行文档引用了未在 app_preferences_repository.rs 中定义的偏好键:");
+    for (const item of allUnknownPreferenceKeys) {
+      console.error(`  ${item}`);
+    }
+  }
+  if (allPlanStatusMismatches.length > 0) {
+    console.error("发现计划 README.md 与任务文件状态不一致:");
+    for (const item of allPlanStatusMismatches) {
       console.error(`  ${item}`);
     }
   }

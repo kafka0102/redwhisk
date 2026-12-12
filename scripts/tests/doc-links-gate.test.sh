@@ -224,4 +224,99 @@ MD
 DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
   fail "带内部/未导出定语引用私有符号应通过"
 
+echo "==> docs/domain/ 纳入现行文档检查"
+mkdir -p "${sample}/docs/domain"
+cat >"${sample}/docs/domain/state-machine.md" <<'MD'
+失效路径 `src/app/removed-domain.tsx`
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "docs/domain/ 中的失效代码路径应被拦截"
+fi
+cat >"${sample}/docs/domain/state-machine.md" <<'MD'
+合法路径 `src/app/demo.tsx`
+MD
+DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "docs/domain/ 中的合法路径应通过"
+
+echo "==> 触及计划目录时校验 README 与任务元数据状态一致性，不误伤未改动历史计划"
+mkdir -p "${sample}/docs/superpowers/plans/legacy-plan" "${sample}/docs/superpowers/plans/active-plan"
+cat >"${sample}/docs/superpowers/plans/legacy-plan/README.md" <<'MD'
+| 编号 | 任务 | 状态 |
+| --- | --- | --- |
+| 1 | [历史任务](./task-01-old.md) | 已完成 |
+MD
+cat >"${sample}/docs/superpowers/plans/legacy-plan/task-01-old.md" <<'MD'
+| 项目 | 内容 |
+| --- | --- |
+| 状态 | 可开始 |
+MD
+cat >"${sample}/docs/superpowers/plans/active-plan/README.md" <<'MD'
+| 编号 | 任务文档 | GitHub Issue | 状态 |
+| --- | --- | --- | --- |
+| T01 | [任务 1](./task-01-first.md) | #1 | 待开始 |
+MD
+cat >"${sample}/docs/superpowers/plans/active-plan/task-01-first.md" <<'MD'
+| 项目 | 内容 |
+| --- | --- |
+| 状态 | 待开始 |
+MD
+git -C "${sample}" add docs/domain docs/superpowers/plans
+git -C "${sample}" commit -q -m "add domain and plans baseline"
+
+DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "未触及不一致历史计划目录时不应误报"
+
+cat >"${sample}/docs/superpowers/plans/active-plan/README.md" <<'MD'
+| 编号 | 任务文档 | GitHub Issue | 状态 |
+| --- | --- | --- | --- |
+| T01 | [任务 1](./task-01-first.md) | #1 | 可开始 |
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "默认模式 README 状态与 task-01 不一致应失败"
+fi
+git -C "${sample}" add docs/superpowers/plans/active-plan/README.md
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --cached >/dev/null 2>&1; then
+  fail "--cached 模式 README 状态与 task-01 不一致应失败"
+fi
+git -C "${sample}" commit -q -m "readme mismatched status"
+if DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~1 >/dev/null 2>&1; then
+  fail "--from HEAD~1 应拦截 README 与 task-01 状态不一致"
+fi
+
+cat >"${sample}/docs/superpowers/plans/active-plan/task-01-first.md" <<'MD'
+| 项目 | 内容 |
+| --- | --- |
+| 状态 | 可开始 |
+MD
+git -C "${sample}" add docs/superpowers/plans/active-plan/task-01-first.md
+git -C "${sample}" commit -q -m "align task-01 status"
+DOC_LINKS_ROOT="${sample}" node "${gate}" --from HEAD~2 >/dev/null ||
+  fail "README 与 task-01 状态对齐后 --from 应通过"
+
+echo "==> app_preferences 偏好键漂移校验"
+mkdir -p "${sample}/src-tauri/src/db"
+cat >"${sample}/src-tauri/src/db/app_preferences_repository.rs" <<'RS'
+pub const ENABLE_PLANNING_STAGE_PREFERENCE_KEY: &str = "enable_planning_stage";
+pub const LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY: &str = "last_used_agent_launch";
+RS
+cat >"${sample}/docs/domain/data-model.md" <<'MD'
+合法键 `app_preferences.enable_planning_stage`、表列 `app_preferences.key`、`app_preferences.last_used_agent_launch` 与退役键 `app_preferences.window_mode`。
+MD
+DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null ||
+  fail "合法与退役 app_preferences 键及表列名应通过"
+
+cat >"${sample}/docs/domain/data-model.md" <<'MD'
+错误草案键 `issue_board_enable_planning`。
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "旧草案偏好键 issue_board_enable_planning 应被拦截"
+fi
+
+cat >"${sample}/docs/domain/data-model.md" <<'MD'
+未知偏好键 `app_preferences.bogus_stage_key`。
+MD
+if DOC_LINKS_ROOT="${sample}" node "${gate}" >/dev/null 2>&1; then
+  fail "未定义 app_preferences.bogus_stage_key 应被拦截"
+fi
+
 echo "PASS: doc links gate"

@@ -91,3 +91,7 @@ export function isTerminalIssueStatus(
 ): boolean {
   return status === "completed" || status === "cancelled";
 }
+
+export function assertNever(value: never): never {
+  throw new Error(`Unhandled issue stage: ${String(value)}`);
+}

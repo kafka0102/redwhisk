@@ -63,7 +63,7 @@ src-tauri/src/
 
 查询非常用门禁选项、执行顺序或自动触发细则时跑对应脚本 `--help`，不读取 `scripts/check-*.{sh,mjs}` 源码（除非本次任务在修改这些脚本）。
 
-- **前端改动**：跑 `bash scripts/check-frontend-gates.sh`（选项与自动触发细则见 `--help`）。凡改动 `src/` 源码、测试或 locale（非纯 `rust-dto-signatures.json` 快照），交审前必须跑完整 `bash scripts/check-frontend-gates.sh`，不可用 `--static-only` 代替全量 `pnpm test`；`--static-only` 仅用于快检或纯文档 `--from <ref>` 复查，`--skip-browser` 仅限 CSS/DOM/浏览器测试未变且已有同状态浏览器通过证据的纯单测返工，`--changed-tests-only` 仅限纯测试返工（脚本校验非单元测试指纹与上次全量 `pnpm test` 一致，不匹配自动回落全量）；`pnpm lint` 同时检查跨 feature 与 `src/shared -> src/features` 边界棘轮（含 `*.test.ts(x)`，跨 feature 测试 mock 使用 `vi.mock`）。
+- **前端改动**：跑 `bash scripts/check-frontend-gates.sh`（选项、自动触发细则与 `--static-only`/`--skip-browser`/`--changed-tests-only` 适用条件见 `--help`）。凡改动 `src/` 源码、测试或 locale（非纯 `rust-dto-signatures.json` 快照），交审前必须跑完整 `bash scripts/check-frontend-gates.sh`，不可用 `--static-only` 代替全量 `pnpm test`；`pnpm lint` 同时检查跨 feature 与 `src/shared -> src/features` 边界棘轮（含 `*.test.ts(x)`，跨 feature 测试 mock 使用 `vi.mock`）。
 - **Rust 改动**：跑 `bash scripts/check-rust-gates.sh`（单票定向 + 系列收尾全量按 `docs/testing/strategy.md` 分级走 `scripts/run-cargo-filter.sh`）。改交互式 `PATH` / 子进程环境注入后补跑 `bash scripts/run-cargo-filter.sh --lib agent::command_detector`。格式化未提交改动用 `bash scripts/check-rustfmt.sh --write`（指定文件可加 `--files`）。
 - **依赖 / 构建 / 契约 / 文档**：依赖变动后先 `pnpm install`（`pnpm add/remove` 同步 lockfile）再验证构建；改 Tauri command / event / reason / 错误码时同步核查 `docs/architecture-design/tauri-contract.md`；纯文档改动豁免测试构建，但须过 `node scripts/check-doc-links.mjs` 并核查索引引用。
 

@@ -51,6 +51,15 @@ describe("getSessionTransitionPhase 与终态菜单复位", () => {
         ),
       ).toBe(expectedPhase);
     }
+
+    expect(() =>
+      getSessionTransitionPhase(
+        makeAgentSession({
+          issueId: 8,
+          issueStatus: "unexpected" as IssueStatus,
+        }),
+      ),
+    ).toThrow("Unhandled issue stage: unexpected");
   });
 
   it("useSessionLifecycleActions 在关联 Issue 切入 cancelled 或独立会话归档完成时均触发 menuResetKey 收起菜单", () => {
