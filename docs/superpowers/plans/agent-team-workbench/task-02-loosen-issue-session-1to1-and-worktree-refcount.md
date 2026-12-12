@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 待开始 |
+| 状态 | 可开始 |
 | GitHub Issue | [#15](https://github.com/kafka0102/redwhisk/issues/15) |
 | 前置依赖 | [任务 01（`#14`）](./task-01-global-all-issue-bugfix-and-7-stage-model.md) |
 | 直接后续 | [任务 03（`#16`）](./task-03-studio-nav-global-agents-and-dual-track-skills.md)、[任务 06（`#19`）](./task-06-execution-workbench-tabs-rail-and-unified-composer.md)、[任务 07（`#20`）](./task-07-deterministic-workflow-engine-mvp-and-bridges.md) |
@@ -21,7 +21,10 @@
 ## 上游承接
 
 - 开工时基于最新 `base` 分支，以 `base` 分支已合入代码与任务 01（`#14`）完成记录为唯一基准。
-- **承接任务 01（`#14`）**：稳定的 7 阶段 Issue 状态基线与 `planning / backlog / running / review / blocked / completed / cancelled` 流转语义，确保释放约束时不误破坏新状态机校验。
+- **承接任务 01（`#14`）**：
+  - 7 阶段 SQLite 基线已通过 `0073_issues_seven_stage_status`（`src-tauri/migrations/0073_issues_seven_stage_status.sql`，原地改写 `sqlite_schema` 更新 `issues.status` CHECK 至 `planning / backlog / running / review / blocked / completed / cancelled`，登记于 `src-tauri/src/db/migration_list_tail.rs`）落盘，共享状态解析与枚举定义位于 `src-tauri/src/types/issue.rs`（`IssueStatus`、`IssueStatusTotals`、`issue_status_from_str`）。
+  - 7 阶段流转与 Session 联动已由 `src-tauri/src/features/issue/stage_transition.rs`、`src-tauri/src/features/issue/stage_transition_execution.rs`、`src-tauri/src/features/issue/session_runtime_cleanup.rs` 与 `src-tauri/src/features/agent_session/seven_stage_resume.rs` 固化：仅 `backlog` 允许 `start_agent_session`（`onlyBacklogCanStart`）；切入 `blocked` 将运行中 Session 标为 `stopped` 并停活运行时但**保留 Session 记录与运行日志不软删**（`resume_agent_session` 与 `src-tauri/src/features/agent_session/display_mode_switch.rs` 均放行 `blocked` 并支持续接恢复 `running`）；切入 `cancelled` 将非 `closed` Session 置为 `closed` 并保留记录不走合并流；`src-tauri/src/features/agent_session/workspace_checkout_filter.rs` 已按 `Completed | Cancelled` 释放 RedWhisk 托管 worktree 分支占用。
+  - 全局设置 `update_issue_board_stage_settings`（`src-tauri/src/features/settings/issue_board_stage_settings.rs`、`src-tauri/src/features/settings/commands.rs`）在关闭非空 `planning` / `blocked` 时会通过 `IssueStageRepository::migrate_disabled_stages_to_backlog_in_transaction`（`src-tauri/src/db/issue_stage_repository.rs`）批量迁入 `backlog` 并清理关联 Session；T02 松绑 1:1 约束与引入 Worktree 引用计数时，需同步兼容该批量迁移多 Session 清理路径并守护 `blocked` 不误删日志、`cancelled` 不走合并且正确递减引用计数。
 - 针对既有阻断点展开重构（核对 [会话服务](../../../../src-tauri/src/features/agent_session/service.rs)、[会话启动](../../../../src-tauri/src/features/agent_session/launch.rs)、[仓库查询](../../../../src-tauri/src/db/issue_repository.rs) 及 [0026 唯一索引迁移](../../../../src-tauri/migrations/0026_agent_sessions_active_issue_unique_index.sql) 与 [Worktree 生命周期文档](../../../architecture-design/worktree-git-lifecycle.md)）。
 
 ---
@@ -68,7 +71,7 @@
 
 ## 计划校准
 
-（待开工校准）
+（待开工校准；已同步任务 01 `#14` 实际交付的 `0073_issues_seven_stage_status`、`blocked` 保留 `stopped` Session 与 `cancelled` 释放 worktree 分支基线，见「上游承接」）
 
 ## 完成记录
 

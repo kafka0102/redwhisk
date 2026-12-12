@@ -21,7 +21,10 @@
 ## 上游承接
 
 - 开工时基于最新 `base` 分支，以 `base` 分支已合入代码与前序任务完成记录为唯一基准。
-- **承接任务 01（`#14`）**：基于已修复的全局 `All` 看板与 7 阶段模型（确保多源关联后的 `remote_lifecycle` 与本地 7 阶段始终正交不互覆盖）。
+- **承接任务 01（`#14`）**：
+  - 7 阶段 SQLite 约束已通过 `0073_issues_seven_stage_status`（`src-tauri/migrations/0073_issues_seven_stage_status.sql`）落地，共享状态解析与枚举位于 `src-tauri/src/types/issue.rs`（`IssueStatus`、`issue_status_from_str`），远端镜像初次同步建单事务入口位于 `src-tauri/src/db/issue_stage_repository.rs`（`IssueStageRepository::insert_remote_mirror_in_transaction`，以 `remote.updated_at > 0` 回落 `now_ms` 写入 `created_at` / `updated_at` / `status_changed_at`）。
+  - `src-tauri/src/features/issue/github_issue_mirror/sync.rs` 已固化 7 阶段与远端开/关轴正交规则：`cancelled` 本地状态不被远端 `open` / `closed` 覆盖；`planning` / `blocked` 收到远端 `closed` 时迁入 `completed` 并写 `issue_status_changed`（`running` 收到远端关闭保持 `running` 并标记 `remoteClosedWhileRunning`）。
+  - 来源设置修改广播 `project-list-changed`（`reason = "issue_source_settings"`，定义于 `src-tauri/src/features/project/issue_source_commands.rs`）与 `All` 视图跨项目同步钩子（`src/features/issues/use-all-projects-issue-sync.ts`）已落盘；T09 将 `issue_external_refs` 泛化为 `issue_links` 与 `TrackerPort` 时须继承上述 `cancelled` 不被远端覆写、`planning` / `blocked` 远端关闭映射及导入时间戳语义。
 - **承接任务 05（`#18`）**：接通 Issue 详情右侧「项目与关联」卡片中的「+ 关联远端 / 推送」与只读/失联恢复按钮，以及详情页带头像的统一评论动态流。
 - **承接任务 07（`#20`）**：订阅工作流引擎与直接会话 `TurnCompleted` 产出的标准化进展事实，自动生成本地进展卡并扇出至 Outbox。
 - 基于现有 [0061 外部引用迁移](../../../../src-tauri/migrations/0061_issue_external_refs.sql)、[完成写回](../../../../src-tauri/src/features/issue/completion/writeback.rs)、[远程时间轴 sync](../../../../src-tauri/src/features/issue/remote_timeline_sync.rs) 与 [ForgeIssuePort](../../../../src-tauri/src/features/issue/github_issue_mirror/port.rs) 展开 expand → contract 演进。
@@ -72,7 +75,7 @@
 
 ## 计划校准
 
-（待开工校准）
+（待开工校准；已同步任务 01 `#14` 实际交付的 `0073_issues_seven_stage_status`、远端镜像三时间戳导入与 `cancelled` 正交不覆写同步规则基线，见「上游承接」）
 
 ## 完成记录
 

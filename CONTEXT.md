@@ -8,7 +8,7 @@ RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用
 
 > 用 `rg -n "^\*\*<术语名称>" CONTEXT.md` 局部读取定义与 `_Avoid_` 边界，避免整篇通读。
 
-- **Issue 实体、编号与来源/远端镜像**：`Issue 项目内编号`、`Issue 时间轴`、`Issue 评论`、`用户档案`、`Issue 动作`、`状态进入时间`、`动作渲染注册表`、`Issue 来源模式`、`远程 Issue`、`同步删除宿主 Issue`、`宿主附件`、`Issue 外部身份`、`远端状态`、`Issue 新建来源`、`项目标签`、`宿主标签`、`Issue 完成写回`、`远端不可用`、`项目 Forge 连接`
+- **Issue 实体、编号与来源/远端镜像**：`Issue 项目内编号`、`Issue 时间轴`、`Issue 评论`、`用户档案`、`Issue 动作`、`状态进入时间`、`Issue 七阶段生命周期`、`全局看板阶段裁剪`、`动作渲染注册表`、`Issue 来源模式`、`远程 Issue`、`同步删除宿主 Issue`、`宿主附件`、`Issue 外部身份`、`远端状态`、`Issue 新建来源`、`项目标签`、`宿主标签`、`Issue 完成写回`、`远端不可用`、`项目 Forge 连接`
 - **Issue 完成流程与 Worktree**：`完成流程`、`完成后是否确认合并方式`、`同类项目`、`完成流程 dirty 三选 · 不提交（Skip）`、`Worktree 所有权`、`Issue Worktree 名`、`Session Worktree 名`、`Worktree 初始化命令`、`Issue 启动准备进度`、`实际执行路径`、`Worktree 漂移`、`Worktree 对账`
 - **变更请求（PR/MR）**：`变更请求`、`宿主合并方式`、`变更请求合并成立`、`源分支删除`、`变更请求合并写回`
 - **代码工作区与变更 Activity**：`代码工作区`、`可视文件预览`、`代码文件可编辑态`、`TS/JS 语言智能`、`文件 Tab 未保存圆点`、`变更 Activity`、`变更刷新`、`安全推送`、`同步更改`、`创建分支`、`合并分支`、`分支签出`、`提交上下文菜单`、`工作区路径上下文菜单`、`打开变更源文件`、`工作区路径重命名`、`工作区路径剪贴板`、`在浏览器中打开`、`Session Markdown 渲染预览`、`工作区路径就地新建`、`工作区路径删除`、`提交全部更改视图`、`提交变更摘要视图`、`工作区内容搜索`、`代码搜索侧栏`、`文件后缀统计`
@@ -94,8 +94,16 @@ _Avoid_: 仅 rebase、仅 delete worktree、merge policy
 _Avoid_: 无结构动态、纯日志
 
 **状态进入时间**：
-某一 Issue 进入其当前 `status`（`backlog` / `running` / `review` / `completed`）的时刻，持久化为 `issues.status_changed_at`；仅在状态迁移时刷新，与任意字段更新都会刷新的 `updated_at` 职责分离。看板四个甬道统一以它为降序排序键，分别表达完成 / 开始运行 / 开始 review / 进入 backlog 的语义。
+某一 Issue 进入其当前 `status`（`planning` / `backlog` / `running` / `review` / `blocked` / `completed` / `cancelled`）的时刻，持久化为 `issues.status_changed_at`；仅在状态迁移时刷新，与任意字段更新都会刷新的 `updated_at` 职责分离。看板各启用甬道（4～7 列）统一以它为降序排序键，表达进入当前阶段的时刻。
 _Avoid_: updated_at、最近活动时间
+
+**Issue 七阶段生命周期**：
+Issue 自 `0073_issues_seven_stage_status` 起支持的固定顺序 7 阶段状态模型：`planning`（待规划，可选）→ `backlog`（待办，必选，唯一可执行 `start_agent_session` 的入口阶段，经 `onlyBacklogCanStart` 校验后启动并迁入 `running`）→ `running`（进行中，必选，唯一 AI 执行阶段）→ `review`（待验收，必选）→ `blocked`（已阻塞，可选）→ `completed`（已完成，必选）/ `cancelled`（已取消，可选）。其中：`planning` 退回清理关联 Session 与日志，无 Session 时支持直接编辑、删除与切换状态；`blocked` 允许从非终态切入并**保留关联 Session**（运行中先标 `stopped` 写 `SessionExited` 并停活运行时、保留记录与运行日志不软删），解阻后可直接 `resume_agent_session` 续接或切回 `running` / `review`；`cancelled` 为终态（仅可重开退回 `backlog` 或全局开启时的 `planning`），将非 `closed` 关联 Session 置为 `closed` 并停活运行时（保留记录不软删、不走合并流）、释放托管 worktree 分支占用、跳过远端同步状态覆写且拒绝直接执行完成流。前端共享元数据与判定集中在 `src/shared/issues/issue-stages.ts`（`ISSUE_STAGES`、`getEnabledStages`、`isTerminalIssueStatus`）。
+_Avoid_: 仅 4 态阶段模型、把 blocked 等同软删 Session、对 cancelled 走完成合并流或允许远端同步覆写、在各 feature 重复硬编码阶段顺序与终态判断
+
+**全局看板阶段裁剪**：
+通过 SQLite `app_preferences` 键 `enable_planning_stage`、`enable_blocked_stage` 与 `enable_cancelled_stage`（默认全 `true`）控制全应用全局生效的可选看板列显隐与可达性配置，入口位于「设置 → 全局 → Issue 看板」（`SettingsIssueBoardPanel`，`src/features/settings/settings-issue-board-panel.tsx`）。经 `get_issue_board_stage_settings` 与 `update_issue_board_stage_settings` 读写并广播 `issue-board-stage-settings-changed`：关闭带存量活跃 Issue 的 `planning` 或 `blocked` 时先返回 `stageMigrationConfirmationRequired` 并弹出 `SettingsIssueBoardDisableDialog`（`src/features/settings/settings-issue-board-disable-dialog.tsx`）确认，确认后单事务批量迁入 `backlog`（写入 `issue_actions` `reason="stage_disabled_migration"` 并按退回待办清理关联 Session 与日志）；关闭 `cancelled` 仅隐藏看板列与列表项并保留历史记录；新建页仅在 `enablePlanningStage` 开启时提供 `planning` / `backlog` 初始阶段选择（`IssueInitialStageField`，`src/features/issues/issue-detail/issue-initial-stage-field.tsx`）。
+_Avoid_: 项目级阶段裁剪配置、静默忽略存量 planning/blocked 直接隐藏列、关闭 cancelled 时删除历史数据
 
 **动作渲染注册表**：
 将稳定的 Issue 动作类型映射为国际化文案模板与展示组件的集中定义；模板不作为业务数据存储。
@@ -517,7 +525,7 @@ _Avoid_: 项目内编号、Pull Request 编号
 
 **远端状态**：
 宿主 Issue 的 open 或 closed。它不是本地工作流状态；除约定的关闭与重开之外，同步只更新远端状态本身。
-_Avoid_: 待办、进行中、待审核、已完成
+_Avoid_: 待规划、待办、进行中、待审核、已阻塞、已完成、已取消
 
 **Issue 新建来源**：
 项目记住的下一次新建期望，只取本地或远程；仅本地记成本地，仅远程记成远程，混合沿用上次选择。新建页只在混合模式、标题行左侧给出一个下拉：本地，以及当前 Forge 连接对应的那一个宿主。连接未就绪时仍显示该宿主但不可选，混合模式新建页不提供前往项目设置的入口。

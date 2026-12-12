@@ -24,7 +24,10 @@
 ## 上游承接
 
 - 开工时基于最新 `base` 分支，以 `base` 分支已合入代码与前序任务完成记录为唯一基准。
-- **承接任务 01（`#14`）**：读取全局启用的 4～7 阶段序列、`All` 项目修复后的统一 Issue 查询结果与状态迁移命令。
+- **承接任务 01（`#14`）**：
+  - 全局看板阶段裁剪配置契约已由 `get_issue_board_stage_settings`、`update_issue_board_stage_settings` 与事件 `issue-board-stage-settings-changed`（DTO 定义于 `src-tauri/src/types/issue_board_stage.rs`）落地，偏好键为 `enable_planning_stage` / `enable_blocked_stage` / `enable_cancelled_stage`（默认全 `true`）。
+  - 前端跨 feature 共享层已落于 `src/shared/issues/issue-stages.ts`（导出 `ISSUE_STAGES`、`ISSUE_STAGE_ORDER`、`ISSUE_STAGE_RANK`、`DEFAULT_ISSUE_BOARD_STAGE_SETTINGS`、`getEnabledStages`、`getIssueStageLabel`、`isTerminalIssueStatus`）、`src/shared/issues/issue-board-stage-commands.ts`（`getIssueBoardStageSettings`、`updateIssueBoardStageSettings`、`ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT`）与 `src/shared/issues/use-issue-board-stage-settings.ts`（`useIssueBoardStageSettings`）；配套 4–7 列横向自适应样式已落在 `src/shared/styles/issues-board.css` 与 `src/shared/styles/global-responsive.css`，状态流转校验/确认辅助位于 `src/features/issues/issue-detail/issue-status-transition-helpers.ts`（`isIssueStatusOptionDisabled`、`confirmIssueStatusTransition`），新建可选初始阶段组件为 `src/features/issues/issue-detail/issue-initial-stage-field.tsx`（`IssueInitialStageField`）。
+  - `All` 看板远端可见性修复与跨项目同步工具栏已由 `src/app/single-window/single-window-global-issues-board.tsx`（`SingleWindowGlobalIssuesCreateButton`、`SingleWindowGlobalIssuesBoard`）、`src/features/issues/use-all-projects-issue-sync.ts`（`useAllProjectsIssueSync`）及 `src/app/single-window/single-window-issues-view.tsx`（`SingleWindowIssuesView`）交付；T05 改造双模式看板/列表、全宽 PR 列表→详情与精简 Issue 详情时，直接复用上述共享 `getEnabledStages`、`useIssueBoardStageSettings`、`useAllProjectsIssueSync` 与 7 态受控流转语义（含 `blocked` 保留 `stopped` Session 可续接、`cancelled` 只读终态与隐藏列表过滤规则），避免在 feature 内重复造轮子。
 - **承接任务 04（`#17`）**：读取全局工作流、小队配置以及标签有序关联的 `workflowIds` / `skillIds`，驱动启动弹窗的推荐排序与默认首项匹配。
 - 遵循 [远程 Issue 与 PR 工作台设计](../../specs/2026-10-31-remote-issue-and-pr-workbench-design.md) 与 [统一来源设计 §七](../../specs/2026-12-11-unified-issue-source-and-progress-sync-design.md) 关于单人本地工作台的精简边界。
 
@@ -80,7 +83,7 @@
 
 ## 计划校准
 
-（待开工校准）
+（待开工校准；已同步任务 01 `#14` 实际交付的 `src/shared/issues/` 共享 7 阶段模型、`get_issue_board_stage_settings` / `update_issue_board_stage_settings` / `issue-board-stage-settings-changed` 契约与 `useAllProjectsIssueSync` 基线，见「上游承接」）
 
 ## 完成记录
 

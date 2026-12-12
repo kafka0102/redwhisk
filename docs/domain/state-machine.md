@@ -6,29 +6,32 @@
 
 | 实体          | 状态                             | 允许的核心迁移                                                               | 不变量                                                    |
 | ------------- | -------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Issue         | `backlog`                        | 创建；成功启动关联会话后进入 `running`                                       | 启动失败仍保持 `backlog`                                  |
-| Issue         | `running`                        | `mark_issue_review` → `review`                                               | 同一活动 Issue 最多一个未软删除的关联 session             |
-| Issue         | `review`                         | 经统一 completion flow → `completed`                                         | 继续给 Agent 发消息不退回 `running`，不创建第二个 session |
-| Issue         | `completed`                      | 仅可回退到 `backlog`                                                         | 不可进入 `running`/`review`；不提供 Run/再次完成主路径；可 summary、日志、诊断与退回待办 |
-| Agent Session | `running`                        | provider 正常关闭 → `closed`；异常退出 → `crashed`；重启无法恢复 → `stopped`；独立完成归档 → `closed`（`archive/`） | session 状态不等同 Issue `review`                         |
-| Agent Session | 未归档 `closed` / `crashed` / `stopped` | 进程退出后仍保留 `session-logs/runtime/` 运行日志；关联 `running`/`review` Issue（或显式重开 `completed` Issue）与独立会话均可经 `resume_agent_session` → `running` | 不自动完成关联 Issue；未归档独立会话可续接、可切展示形式、可触发独立完成，不可「打开原始会话」 |
+| Issue         | `planning`                       | 全局启用时可作新建初始态或由非终态退回；`advance_issue_status` → `backlog` / `running` / `review` / `blocked` / `cancelled` / 无 Session 时 `completed` | 仅 `enable_planning_stage = true` 可达；不可 `start_agent_session`（`onlyBacklogCanStart`）；带关联 Session 切入 `planning` 时关闭运行中 Session（`reason: "status_menu_planning_return"`）并软删除 Session 与日志；无 Session 时支持直接编辑、删除与切状态 |
+| Issue         | `backlog`                        | 创建默认态；`start_agent_session` → `running`；或经 `advance_issue_status` 切至已启用阶段 | 仅 `backlog` 可启动关联会话（启动失败仍保持 `backlog`）；带关联 Session 退回 `backlog` 时关闭运行中 Session 并软删清理日志 |
+| Issue         | `running`                        | `mark_issue_review` → `review`；`advance_issue_status` → `blocked` / `backlog` / `planning` / `cancelled`；或经完成流 → `completed` | 同一活动 Issue 最多一个未软删除的关联 session；切入 `blocked` 保留 Session；切入 `cancelled` 标 `closed` 保留记录 |
+| Issue         | `review`                         | 经统一 completion flow → `completed`；或经 `advance_issue_status` → `blocked` / `backlog` / `planning` / `cancelled` / `running` | 继续给 Agent 发消息不退回 `running`，不创建第二个 session |
+| Issue         | `blocked`                        | 全局启用时可由非终态切入；解阻后经 `advance_issue_status` → `running` / `review` / `backlog` / `planning` / `cancelled`，或经 `resume_agent_session` 续接并推进 `running` | 切入 `blocked` 时若关联 Session 为 `running` 则标 `stopped`（写 `SessionExited` `reason: "status_menu_blocked"`）并停活运行时，**保留 Session 与运行日志不软删**；退回 `backlog`/`planning` 或全局关闭 `blocked` 迁移时再软删清理；不可直接 `start_agent_session` |
+| Issue         | `completed`                      | 仅可回退到 `backlog`（或持可续接 Session 经 `resume_agent_session(reopenCompleted: true)` 重开为 `running`） | 不可直接切至 `planning`/`review`/`blocked`/`cancelled`（`completedCanOnlyReturnToBacklog`）；不可直接 Run/再次完成；可 summary、日志、诊断、打开原始会话与退回待办 |
+| Issue         | `cancelled`                      | 全局启用时可由非终态切入；仅可重开退回 `backlog`（或开启时的 `planning`） | 终态；切入时将非 `closed` 关联 Session 标为 `closed`（写 `SessionClosed` `reason: "status_menu_cancelled"`）并停活运行时，保留记录不走合并流；释放 RedWhisk 托管 worktree 分支占用；禁止直接切入 `running`/`review`/`blocked`/`completed`（`cancelledCanOnlyReturnToBacklog`）及触发完成流（`alreadyCancelled`） |
+| Agent Session | `running`                        | provider 正常关闭 → `closed`；异常退出 → `crashed`；重启无法恢复或关联 Issue 切入 `blocked` → `stopped`；独立完成归档 → `closed`（`archive/`） | session 状态不等同 Issue `review`                         |
+| Agent Session | 未归档 `closed` / `crashed` / `stopped` | 进程退出后仍保留 `session-logs/runtime/` 运行日志；关联 `running` / `review` / `blocked` Issue（`blocked` 续接同步推回 `running`；或显式 `reopenCompleted` 重开 `completed` Issue）与独立会话均可经 `resume_agent_session` → `running` | 不自动完成关联 Issue；`planning` / `backlog` / `cancelled` Issue 拒绝续接；`switch_agent_session_display_mode` 仅放行 `running` / `review` / `blocked` 与未归档独立会话；未归档独立会话不可「打开原始会话」 |
 | Agent Session | 已完成归档独立会话（`closed` + `archive/`） | `complete_standalone_agent_session` 写入终态，不可回退或重开 | 须同时满足 `issue_id IS NULL`、`status = 'closed'` 与 `log_path` 位于 `session-logs/archive/`（`is_completed_standalone_session` / `isCompletedStandaloneSession`）；只读归档回看，禁止自动或手动续接（`completedStandaloneSessionCannotRun`）、禁止切换展示形式（`standaloneSessionNotSwitchable`）与重复完成（`standaloneSessionAlreadyCompleted`），支持「打开原始会话」 |
 | Attention     | `none` / `requested`             | `set_agent_session_attention`                                                | 仅会话提示状态，不是 Issue 状态                           |
 
 Issue 状态变化由 Rust 后端 编排；前端不得直接写 SQLite 或伪造状态。新增状态变更必须同时写入 `issue_actions`、`session_events` 或完成记录中的适当审计事实。
 
-GitHub Issue 镜像另有一条远端开/关轴，不替代本地工作流状态。同步规则：
+GitHub / GitLab Issue 镜像另有一条远端开/关轴，不替代本地工作流状态（初次导入优先以 `remote.updated_at > 0` 否则 `now_ms` 写入 `created_at` / `updated_at` / `status_changed_at`）。同步规则：
 
 | 远端事实 | 本地状态 | 结果 |
 | --- | --- | --- |
 | 首次 open | 无 | 新建 `source=remote`，状态 `backlog` |
 | 首次 closed | 无 | 新建 `source=remote`，状态 `completed`，不创建 Session |
-| 远端关闭 | `backlog` / `review` | 改为 `completed`，新增一条 `actor_kind=remote` 的 `issue_status_changed` |
+| 远端关闭 | `planning` / `backlog` / `review` / `blocked` | 改为 `completed`，新增一条 `actor_kind=remote` 的 `issue_status_changed` |
 | 远端关闭 | `running` | 状态不变，不写完成动作，列表标记远端已关闭 |
-| 远端关闭 | `completed` | 不新增状态动作 |
-| 远端重开 | `completed` 且无关联 Session | 改为 `backlog`，新增一条状态动作 |
+| 远端关闭 | `completed` / `cancelled` | 状态不变（`cancelled` 不被远端覆盖），不新增状态动作 |
+| 远端重开 | `completed` 且无关联 Session（且此前 `remote_state = 'closed'`） | 改为 `backlog`，新增一条状态动作 |
 | 远端重开 | `completed` 且有关联 Session | 保持 `completed`，列表标记远端已重开 |
-| 远端仍 open 或变为 open | `backlog` / `running` / `review` | 本地状态不变 |
+| 远端仍 open 或变为 open | `planning` / `backlog` / `running` / `review` / `blocked` / `cancelled` | 本地状态不变（`cancelled` 不被远端覆盖） |
 | `del=1` | 任意 | 不清除删除标记，不更新可见内容，看板不显示 |
 
 pull request 不导入。仅本地模式跳过同步。凭据过期、命令失败或无法解析时保留已有 Issue。
