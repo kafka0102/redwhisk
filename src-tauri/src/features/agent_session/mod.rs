@@ -24,6 +24,8 @@ mod cross_project_list;
 mod grok_session_id_capture;
 mod grok_tui_archive;
 mod issue_activity;
+mod issue_sessions;
+pub mod issue_sessions_commands;
 mod launch;
 mod launch_preference;
 pub mod launch_preference_commands;
@@ -144,6 +146,10 @@ mod cross_project_list_tests;
 mod issue_activity_skill_tests;
 #[cfg(test)]
 mod issue_activity_tests;
+#[cfg(test)]
+mod issue_sessions_edge_tests;
+#[cfg(test)]
+mod issue_sessions_tests;
 #[cfg(test)]
 mod multi_session_launch_tests;
 #[cfg(test)]

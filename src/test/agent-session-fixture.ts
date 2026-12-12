@@ -52,6 +52,9 @@ export function makeAgentSession(
     tokenCache: null,
     providerSessionId: null,
     originalSessionUnavailableReason: null,
+    sessionKind: "single_execution",
+    parentSessionId: null,
+    workflowRunNodeId: null,
     ...overrides,
   };
 }

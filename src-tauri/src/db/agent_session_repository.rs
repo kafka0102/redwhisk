@@ -1,6 +1,6 @@
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
-use crate::db::issue_session_query::PRIMARY_SESSION_ORDER_SQL;
+use crate::db::issue_session_query::{AGENT_SESSION_LIST_SELECT_SQL, PRIMARY_SESSION_ORDER_SQL};
 use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{
@@ -237,63 +237,12 @@ impl<'connection> AgentSessionRepository<'connection> {
         &self,
         project_id: i64,
     ) -> rusqlite::Result<Vec<AgentSessionListRow>> {
-        let mut statement = self.connection.prepare(
-            "SELECT
-                agent_sessions.id,
-                agent_sessions.number,
-                agent_sessions.project_id,
-                agent_sessions.issue_id,
-                issues.number AS issue_number,
-                issues.title,
-                issues.status,
-                agent_sessions.agent_profile_id,
-                agent_profiles.name,
-                agent_sessions.title,
-                agent_profiles.agent_type,
-                agent_sessions.status,
-                agent_sessions.attention,
-                agent_sessions.is_turn_running,
-                agent_sessions.workspace_mode,
-                agent_sessions.working_dir,
-                agent_sessions.workspace_path,
-                agent_sessions.origin_branch,
-                agent_sessions.workspace_branch,
-                agent_sessions.worktree_owner,
-                agent_sessions.log_path,
-                agent_sessions.latest_output,
-                agent_sessions.workflow_skill_name,
-                COALESCE(agent_sessions.list_inserted_at, agent_sessions.started_at),
-                agent_sessions.last_active_at,
-                agent_sessions.started_at,
-                agent_sessions.closed_at,
-                agent_sessions.turn_ended_at,
-                agent_sessions.turn_started_at,
-                agent_sessions.processing_ms,
-                agent_sessions.last_output_at,
-                agent_sessions.display_mode,
-                agent_sessions.startup_model,
-                agent_sessions.token_input,
-                agent_sessions.token_output,
-                agent_sessions.token_cache,
-                agent_sessions.runtime_log_path,
-                agent_sessions.provider_session_id,
-                issues.source AS issue_source,
-                refs.provider AS issue_external_provider,
-                agent_sessions.target_branch AS target_branch,
-                agent_sessions.session_kind,
-                agent_sessions.parent_session_id,
-                agent_sessions.workflow_run_node_id
-             FROM agent_sessions
-             LEFT JOIN issues
-               ON issues.id = agent_sessions.issue_id
-              AND issues.project_id = agent_sessions.project_id
-              AND issues.del = 0
-             LEFT JOIN issue_external_refs AS refs
-               ON refs.issue_id = issues.id
-             INNER JOIN agent_profiles ON agent_profiles.id = agent_sessions.agent_profile_id
+        let sql = format!(
+            "{AGENT_SESSION_LIST_SELECT_SQL}
              WHERE agent_sessions.project_id = ?1
-               AND agent_sessions.del = 0",
-        )?;
+               AND agent_sessions.del = 0"
+        );
+        let mut statement = self.connection.prepare(&sql)?;
 
         let sessions = statement
             .query_map(params![project_id], agent_session_list_row_from_row)?
@@ -1204,7 +1153,7 @@ pub(super) fn agent_session_from_row(
     })
 }
 
-fn agent_session_list_row_from_row(
+pub(crate) fn agent_session_list_row_from_row(
     row: &rusqlite::Row<'_>,
 ) -> rusqlite::Result<AgentSessionListRow> {
     Ok(AgentSessionListRow {

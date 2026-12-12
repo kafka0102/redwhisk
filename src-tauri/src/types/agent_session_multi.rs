@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::types::agent_session::{AgentSessionListItem, WorktreeOwner};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AgentSessionKind {
@@ -55,4 +57,38 @@ impl ManagedWorktreeStatus {
             _ => None,
         }
     }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListIssueAgentSessionsInput {
+    pub project_id: i64,
+    pub issue_id: i64,
+    #[serde(default = "default_true")]
+    pub include_closed: bool,
+    #[serde(default)]
+    pub include_deleted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueSharedWorktreeInfo {
+    pub workspace_path: String,
+    pub workspace_branch: String,
+    pub target_branch: Option<String>,
+    pub worktree_owner: WorktreeOwner,
+    pub ref_count: i64,
+    pub status: ManagedWorktreeStatus,
+    pub active_session_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListIssueAgentSessionsResponse {
+    pub sessions: Vec<AgentSessionListItem>,
+    pub shared_worktree: Option<IssueSharedWorktreeInfo>,
 }

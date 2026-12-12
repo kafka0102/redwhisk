@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::types::agent_profile::AgentType;
-pub use crate::types::agent_session_multi::{AgentSessionKind, ManagedWorktreeStatus};
+pub use crate::types::agent_session_multi::{
+    AgentSessionKind, IssueSharedWorktreeInfo, ListIssueAgentSessionsInput,
+    ListIssueAgentSessionsResponse, ManagedWorktreeStatus,
+};
 use crate::types::agent_session_stream::{AgentMode, AgentModel};
 use crate::types::issue::IssueStatus;
 
@@ -201,6 +204,9 @@ pub struct AgentSessionListItem {
     pub provider_session_id: Option<String>,
     /// 完成态不可打开原始会话的原因；可打开或非完成态为 None。
     pub original_session_unavailable_reason: Option<OriginalSessionUnavailableReason>,
+    pub session_kind: AgentSessionKind,
+    pub parent_session_id: Option<i64>,
+    pub workflow_run_node_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

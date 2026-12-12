@@ -65,7 +65,6 @@ use super::multi_session_launch::{
     acquire_session_worktree_lease_in_transaction, validate_issue_session_launch_policy,
     LaunchPolicyRejection,
 };
-use super::timeline::latest_output_from_session_log;
 use super::tui_hook_env::build_tui_spawn_env;
 #[cfg(test)]
 pub(super) use super::tui_provider_session_capture::backfill_missing_grok_provider_session_id;
@@ -1055,86 +1054,21 @@ impl<'connection> AgentSessionService<'connection> {
 
         let now = current_epoch_millis()?;
 
+        let projection_ctx = super::issue_sessions::ListItemProjectionContext {
+            project_name: &project.name,
+            repo_path: &project.repo_path,
+            effective_data_dir,
+            can_complete_clean_for_project,
+            can_complete_agent_commit_for_project,
+            now_ms: now,
+        };
+
         let sessions = rows
             .into_iter()
             .map(|row| {
-                let is_session_running =
-                    row.status == crate::types::agent_session::AgentSessionStatus::Running;
-                let latest_output = row
-                    .latest_output
-                    .or_else(|| latest_output_from_session_log(&row.log_path));
-                let can_complete_clean = can_complete_clean_for_project
-                    && is_session_running
-                    && row.issue_status == Some(IssueStatus::Review);
-                let can_complete_agent_commit = can_complete_agent_commit_for_project
-                    && is_session_running
-                    && row.issue_status == Some(IssueStatus::Review);
-                let is_completed_standalone = effective_data_dir.is_some_and(|dir| {
-                    is_completed_standalone_session(
-                        dir,
-                        row.status.clone(),
-                        row.issue_id,
-                        &row.log_path,
-                    )
-                });
-                let original_session_unavailable_reason =
-                    super::original_session::compute_original_session_unavailable_reason(
-                        row.issue_status.as_ref(),
-                        is_completed_standalone,
-                        &row.agent_type,
-                        row.provider_session_id.as_deref(),
-                        row.workspace_path.as_deref(),
-                        &row.working_dir,
-                        &project.repo_path,
-                    );
-
                 let list_inserted_at = row.list_inserted_at;
-                let item = AgentSessionListItem {
-                    session_id: row.session_id,
-                    number: row.number,
-                    project_id: row.project_id,
-                    project_name: project.name.clone(),
-                    issue_id: row.issue_id,
-                    issue_number: row.issue_number,
-                    issue_title: row.issue_title,
-                    issue_status: row.issue_status,
-                    issue_source: row.issue_source,
-                    issue_external_provider: row.issue_external_provider,
-                    agent_profile_id: row.agent_profile_id,
-                    agent_profile_name: row.agent_profile_name,
-                    can_complete_clean,
-                    can_complete_agent_commit,
-                    title: row.title,
-                    agent_type: row.agent_type,
-                    display_mode: row.display_mode,
-                    status: row.status,
-                    attention: row.attention,
-                    is_turn_running: is_session_running
-                        && row.is_turn_running
-                        && turn_still_running_by_grace(row.turn_ended_at, now),
-                    workspace_mode: row.workspace_mode,
-                    working_dir: row.working_dir,
-                    workspace_path: row.workspace_path,
-                    origin_branch: row.origin_branch,
-                    target_branch: row.target_branch,
-                    workspace_branch: row.workspace_branch,
-                    worktree_owner: row.worktree_owner,
-                    log_path: row.log_path,
-                    runtime_log_path: row.runtime_log_path,
-                    latest_output,
-                    workflow_skill_name: row.workflow_skill_name,
-                    last_active_at: row.last_active_at,
-                    started_at: row.started_at,
-                    closed_at: row.closed_at,
-                    processing_ms: row.processing_ms,
-                    last_output_at: row.last_output_at,
-                    startup_model: row.startup_model,
-                    token_input: row.token_input,
-                    token_output: row.token_output,
-                    token_cache: row.token_cache,
-                    provider_session_id: row.provider_session_id,
-                    original_session_unavailable_reason,
-                };
+                let item =
+                    super::issue_sessions::project_agent_session_list_item(row, &projection_ctx);
                 (list_inserted_at, item)
             })
             .collect();
@@ -1590,7 +1524,7 @@ impl<'connection> AgentSessionService<'connection> {
     }
 }
 
-fn project_completion_capabilities(_repo_path: &str) -> (bool, bool) {
+pub(super) fn project_completion_capabilities(_repo_path: &str) -> (bool, bool) {
     // TODO(Impl-D): 重写为统一检测+弹框流程；当前 completion_policy 已移除，
     // completion 流程行为待重写，暂时返回全部不可用。
     (false, false)
@@ -3015,7 +2949,7 @@ pub(super) fn current_epoch_millis() -> Result<i64, CommandError> {
     Ok(duration.as_millis() as i64)
 }
 
-fn turn_still_running_by_grace(turn_ended_at: Option<i64>, now: i64) -> bool {
+pub(super) fn turn_still_running_by_grace(turn_ended_at: Option<i64>, now: i64) -> bool {
     match turn_ended_at {
         None => true,
         Some(ended) => now - ended < TURN_GRACE_MS,

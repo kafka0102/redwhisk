@@ -120,12 +120,14 @@
         "number": "required",
         "originBranch": "required",
         "originalSessionUnavailableReason": "required",
+        "parentSessionId": "required",
         "processingMs": "required",
         "projectId": "required",
         "projectName": "required",
         "providerSessionId": "required",
         "runtimeLogPath": "required",
         "sessionId": "required",
+        "sessionKind": "required",
         "startedAt": "required",
         "startupModel": "required",
         "status": "required",
@@ -134,6 +136,7 @@
         "tokenCache": "required",
         "tokenInput": "required",
         "tokenOutput": "required",
+        "workflowRunNodeId": "required",
         "workflowSkillName": "required",
         "workingDir": "required",
         "workspaceBranch": "required",
@@ -1083,6 +1086,17 @@
         "projectId": "required"
       }
     },
+    "IssueSharedWorktreeInfo": {
+      "fields": {
+        "activeSessionIds": "required",
+        "refCount": "required",
+        "status": "required",
+        "targetBranch": "required",
+        "workspaceBranch": "required",
+        "workspacePath": "required",
+        "worktreeOwner": "required"
+      }
+    },
     "IssueStatusTotals": {
       "fields": {
         "backlog": "required",
@@ -1247,6 +1261,20 @@
       "fields": {
         "availability": "required",
         "commands": "required"
+      }
+    },
+    "ListIssueAgentSessionsInput": {
+      "fields": {
+        "includeClosed": "optional",
+        "includeDeleted": "optional",
+        "issueId": "required",
+        "projectId": "required"
+      }
+    },
+    "ListIssueAgentSessionsResponse": {
+      "fields": {
+        "sessions": "required",
+        "sharedWorktree": "required"
       }
     },
     "ListProjectLabelsInput": {

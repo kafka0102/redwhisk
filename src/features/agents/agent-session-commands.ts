@@ -120,10 +120,35 @@ export interface AgentSessionListItem {
   providerSessionId: string | null;
   /** 完成态不可打开原始会话的原因；可打开或非完成态为 null。 */
   originalSessionUnavailableReason: OriginalSessionUnavailableReason | null;
+  sessionKind: AgentSessionKind;
+  parentSessionId: number | null;
+  workflowRunNodeId: string | null;
 }
 
 export interface AgentSessionListResponse {
   sessions: AgentSessionListItem[];
+}
+
+export interface IssueSharedWorktreeInfo {
+  workspacePath: string;
+  workspaceBranch: string;
+  targetBranch: string | null;
+  worktreeOwner: WorktreeOwner;
+  refCount: number;
+  status: ManagedWorktreeStatus;
+  activeSessionIds: number[];
+}
+
+export interface ListIssueAgentSessionsInput {
+  projectId: number;
+  issueId: number;
+  includeClosed?: boolean;
+  includeDeleted?: boolean;
+}
+
+export interface ListIssueAgentSessionsResponse {
+  sessions: AgentSessionListItem[];
+  sharedWorktree: IssueSharedWorktreeInfo | null;
 }
 
 export interface SetAgentSessionAttentionInput {
@@ -189,6 +214,15 @@ export function listAgentSessions(
     projectId,
     status: options?.status,
   });
+}
+
+export function listIssueAgentSessions(
+  input: ListIssueAgentSessionsInput,
+): Promise<ListIssueAgentSessionsResponse> {
+  return invokeCommand<ListIssueAgentSessionsResponse>(
+    "list_issue_agent_sessions",
+    { input },
+  );
 }
 
 export function setAgentSessionAttention(
