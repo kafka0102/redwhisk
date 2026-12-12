@@ -132,6 +132,7 @@ impl AgentSessionService<'_> {
                     worktree_owner: WorktreeOwner::External,
                     worktree_root_path: None,
                     worktree_setup_command,
+                    reused_existing_worktree: false,
                 })
             }
             WorkspaceMode::Worktree => {
@@ -200,6 +201,7 @@ impl AgentSessionService<'_> {
                     worktree_owner: WorktreeOwner::Redwhisk,
                     worktree_root_path: Some(created.worktree_root_path),
                     worktree_setup_command,
+                    reused_existing_worktree: false,
                 })
             }
         }

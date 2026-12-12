@@ -9,7 +9,6 @@ use crate::agent::session_handle::AgentSessionError;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::issue_attachment_repository::IssueAttachmentRepository;
-use crate::db::issue_repository::IssueRepository;
 use crate::git::worktree::{cleanup_worktree, create_worktree_for_issue, list_local_branches};
 use crate::git::worktree_name::issue_worktree_base_name;
 use crate::types::agent_session::{
@@ -20,6 +19,10 @@ use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::IssueStatus;
 
 use super::log_path::{build_log_path, remove_session_log_file};
+use super::multi_session_launch::{
+    cleanup_owned_worktree_if_unreferenced, rollback_failed_issue_session_in_transaction,
+    try_resolve_reusable_issue_worktree,
+};
 use super::service::{
     agent_session_database_error, agent_session_error_to_command_error, agent_session_start_error,
     current_epoch_millis, resolve_target_branch, resolve_worktree_root_path, worktree_create_error,
@@ -47,6 +50,7 @@ impl AgentSessionService<'_> {
         project_id: i64,
         issue_id: i64,
         session_id: i64,
+        previous_issue_status: IssueStatus,
         previous_archive_path: Option<&str>,
     ) -> Result<(), CommandError> {
         // DB 事务已 commit（session 为 running），后续 handle 启动 + send_message
@@ -57,8 +61,12 @@ impl AgentSessionService<'_> {
             Ok(started) => started,
             Err(error) => {
                 agent_registry.unmark_starting(session_id);
-                let _ =
-                    self.rollback_failed_structured_issue_session(project_id, issue_id, session_id);
+                let _ = self.rollback_failed_structured_issue_session(
+                    project_id,
+                    issue_id,
+                    session_id,
+                    previous_issue_status,
+                );
                 return Err(error);
             }
         };
@@ -67,7 +75,12 @@ impl AgentSessionService<'_> {
         {
             agent_registry.unmark_starting(session_id);
             started.handle.shutdown();
-            let _ = self.rollback_failed_structured_issue_session(project_id, issue_id, session_id);
+            let _ = self.rollback_failed_structured_issue_session(
+                project_id,
+                issue_id,
+                session_id,
+                previous_issue_status,
+            );
             return Err(error);
         }
 
@@ -82,7 +95,12 @@ impl AgentSessionService<'_> {
         if let Err(error) = handle.send_message(prompt_snapshot.to_string(), attachments) {
             agent_registry.unmark_starting(session_id);
             handle.shutdown();
-            let _ = self.rollback_failed_structured_issue_session(project_id, issue_id, session_id);
+            let _ = self.rollback_failed_structured_issue_session(
+                project_id,
+                issue_id,
+                session_id,
+                previous_issue_status,
+            );
             return Err(agent_session_error_to_command_error(error));
         }
         agent_registry.register(project_id, session_id, handle);
@@ -95,23 +113,20 @@ impl AgentSessionService<'_> {
         project_id: i64,
         issue_id: i64,
         session_id: i64,
+        previous_issue_status: IssueStatus,
     ) -> Result<(), CommandError> {
         let transaction = self
             .issue_repository
             .connection()
             .unchecked_transaction()
             .map_err(agent_session_database_error)?;
-        AgentSessionRepository::soft_delete_in_transaction(
-            &transaction,
-            session_id,
-            current_epoch_millis()?,
-        )
-        .map_err(agent_session_database_error)?;
-        IssueRepository::update_status_in_transaction(
+        rollback_failed_issue_session_in_transaction(
             &transaction,
             project_id,
             issue_id,
-            IssueStatus::Backlog,
+            session_id,
+            previous_issue_status,
+            current_epoch_millis()?,
         )
         .map_err(agent_session_database_error)?;
         transaction.commit().map_err(agent_session_database_error)?;
@@ -195,8 +210,28 @@ impl AgentSessionService<'_> {
                 worktree_owner: WorktreeOwner::External,
                 worktree_root_path: None,
                 worktree_setup_command: worktree_setup_command.clone(),
+                reused_existing_worktree: false,
             }),
             WorkspaceMode::Worktree => {
+                if let Some(reusable) =
+                    try_resolve_reusable_issue_worktree(self, &project, input, &branch_info)?
+                {
+                    notify_issue_session_start_progress(
+                        progress,
+                        input.project_id,
+                        input.issue_id,
+                        IssueSessionStartProgressPhase::StartingSession,
+                    );
+                    return Ok(reusable.into_launch_context(
+                        profile,
+                        log_path,
+                        command_snapshot,
+                        started_at,
+                        branch_info.current_branch,
+                        worktree_setup_command,
+                    ));
+                }
+
                 if let Some(existing) = self
                     .agent_session_repository
                     .find_latest_worktree_session_by_issue_id(input.issue_id)
@@ -234,10 +269,6 @@ impl AgentSessionService<'_> {
                             )
                     })?
                     .number;
-                // 检测磁盘上残留的同名 worktree（如上次启动失败后未清理）。
-                // session 行检查（上方）覆盖有 session 记录的情况；此处补 disk 检测，
-                // 覆盖回滚后无 session 但 worktree 目录仍在的情况，给出清晰「占用」错误，
-                // 避免走到 create_worktree_for_issue 因分支已检出被误标成「进程启动失败」。
                 let workspace_base_name =
                     issue_worktree_base_name(issue_number, Path::new(&project.repo_path));
                 let primary_worktree_path =
@@ -309,6 +340,7 @@ impl AgentSessionService<'_> {
                     worktree_owner: WorktreeOwner::Redwhisk,
                     worktree_root_path: Some(created.worktree_root_path),
                     worktree_setup_command,
+                    reused_existing_worktree: false,
                 })
             }
         }
@@ -327,6 +359,7 @@ pub(super) struct OwnedWorktreeCleanupGuard<'a, 'connection> {
     service: &'a AgentSessionService<'connection>,
     project_id: i64,
     worktree_owner: WorktreeOwner,
+    reused_existing_worktree: bool,
     workspace_path: Option<String>,
     workspace_branch: Option<String>,
     armed: bool,
@@ -342,6 +375,7 @@ impl<'a, 'connection> OwnedWorktreeCleanupGuard<'a, 'connection> {
             service,
             project_id,
             worktree_owner: launch.worktree_owner,
+            reused_existing_worktree: launch.reused_existing_worktree,
             workspace_path: launch.workspace_path.clone(),
             workspace_branch: launch.workspace_branch.clone(),
             armed: true,
@@ -353,19 +387,14 @@ impl<'a, 'connection> OwnedWorktreeCleanupGuard<'a, 'connection> {
     }
 
     fn cleanup(&self) {
-        if self.worktree_owner != WorktreeOwner::Redwhisk {
-            return;
-        }
-        let (Some(workspace_path), Some(workspace_branch)) = (
+        cleanup_owned_worktree_if_unreferenced(
+            self.service,
+            self.project_id,
+            self.worktree_owner,
+            self.reused_existing_worktree,
             self.workspace_path.as_deref(),
             self.workspace_branch.as_deref(),
-        ) else {
-            return;
-        };
-        let Ok(project) = self.service.project_by_id(self.project_id) else {
-            return;
-        };
-        let _ = cleanup_worktree(&project.repo_path, workspace_path, workspace_branch);
+        );
     }
 }
 

@@ -144,6 +144,7 @@ fn start_runtime_tui_spawns_pty_persists_snapshot_and_lists_display_mode() {
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -225,6 +226,7 @@ fn start_runtime_json_does_not_register_pty() {
             workspace_mode: Some(WorkspaceMode::CurrentBranch),
             target_branch: None,
             worktree_setup_command: None,
+            ..Default::default()
         },
         &pty,
         &registry,
@@ -326,6 +328,7 @@ fn start_tui_with_stdin_prompt_returns_after_register() {
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -374,6 +377,7 @@ fn start_runtime_tui_with_model_injects_model_arg_without_touching_profile() {
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -444,6 +448,7 @@ fn start_runtime_tui_without_model_lists_catalog_default_startup_model() {
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,

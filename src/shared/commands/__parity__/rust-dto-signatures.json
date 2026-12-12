@@ -2018,9 +2018,13 @@
         "agentProfileId": "required",
         "issueId": "required",
         "model": "optional",
+        "parentSessionId": "optional",
         "projectId": "required",
         "promptSnapshot": "required",
+        "reuseExistingWorktree": "optional",
+        "sessionKind": "optional",
         "targetBranch": "optional",
+        "workflowRunNodeId": "optional",
         "workflowSkillName": "optional",
         "workspaceMode": "optional",
         "worktreeSetupCommand": "optional"

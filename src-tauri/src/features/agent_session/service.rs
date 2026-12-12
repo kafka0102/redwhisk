@@ -18,6 +18,9 @@ use crate::agent::pty_session_manager::{
 use crate::agent::session_handle::{AgentSessionError, AgentSessionHandle};
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_profile_repository::{AgentProfileRepository, AgentProfileRow};
+use crate::db::agent_session_multi_repository::{
+    AgentSessionMultiRepository, IssueSessionWithMetaInsert,
+};
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::agent_session_standalone_repository::AgentSessionStandaloneRepository;
 use crate::db::connection::DatabaseConfig;
@@ -42,9 +45,9 @@ use crate::types::agent_session::{
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{
-    CompleteIssueCleanInput, CompleteIssueManualInput, DeleteIssueWorktreeInput,
-    DeleteIssueWorktreeResult, GetIssueWorktreeStatusInput, IssueRecord, IssueStatus,
-    IssueWorktreeStatusResult,
+    issue_status_to_str, CompleteIssueCleanInput, CompleteIssueManualInput,
+    DeleteIssueWorktreeInput, DeleteIssueWorktreeResult, GetIssueWorktreeStatusInput, IssueRecord,
+    IssueStatus, IssueWorktreeStatusResult,
 };
 use crate::types::issue_action::{IssueActionActor, IssueActionType};
 use crate::types::project::{ProjectSummary, ProjectWorktreeLocation};
@@ -57,6 +60,10 @@ use super::launch::{start_provider_session, OwnedWorktreeCleanupGuard};
 use super::log_path::{
     build_issue_runtime_structured_log_path, build_pending_structured_log_path,
     is_archived_issue_log_path, is_completed_standalone_session,
+};
+use super::multi_session_launch::{
+    acquire_session_worktree_lease_in_transaction, validate_issue_session_launch_policy,
+    LaunchPolicyRejection,
 };
 use super::timeline::latest_output_from_session_log;
 use super::tui_hook_env::build_tui_spawn_env;
@@ -92,6 +99,7 @@ pub(super) struct SessionLaunchContext {
     pub(super) worktree_owner: WorktreeOwner,
     pub(super) worktree_root_path: Option<String>,
     pub(super) worktree_setup_command: Option<String>,
+    pub(super) reused_existing_worktree: bool,
 }
 
 /// `session_started` 事件里记下的 provider 面向启动参数。
@@ -456,6 +464,37 @@ impl<'connection> AgentSessionService<'connection> {
         }
     }
 
+    pub(super) fn map_launch_policy_rejection(
+        issue_id: i64,
+        rejection: LaunchPolicyRejection,
+    ) -> CommandError {
+        match rejection {
+            LaunchPolicyRejection::AlreadyExists(existing_session) => CommandError::new(
+                CommandErrorCode::AgentSessionAlreadyExists,
+                "当前 Issue 已存在关联 Agent Session。",
+            )
+            .with_detail(ErrorDetail::new("Issue").with_value("issueId", issue_id))
+            .with_detail(
+                ErrorDetail::new("AgentSession")
+                    .with_value("sessionId", existing_session.id)
+                    .with_value(
+                        "status",
+                        format!("{:?}", existing_session.status).to_lowercase(),
+                    ),
+            ),
+            LaunchPolicyRejection::OnlyBacklogCanStart(status) => CommandError::new(
+                CommandErrorCode::AgentSessionValidationFailed,
+                "只有 backlog Issue 可以启动 Agent Session。",
+            )
+            .with_reason("onlyBacklogCanStart")
+            .with_detail(ErrorDetail::new("Issue").with_value("issueId", issue_id))
+            .with_detail(
+                ErrorDetail::new("IssueStatus")
+                    .with_value("status", format!("{status:?}").to_lowercase()),
+            ),
+        }
+    }
+
     fn start_agent_session_internal_with_launch(
         &self,
         data_dir: impl AsRef<Path>,
@@ -465,58 +504,10 @@ impl<'connection> AgentSessionService<'connection> {
         agent_registry: Option<&AgentSessionRegistry>,
     ) -> Result<StartAgentSessionResult, CommandError> {
         let prompt_snapshot = validate_prompt_snapshot(&input.prompt_snapshot)?;
-        let issue = self
-            .issue_repository
-            .find_by_id(input.issue_id)
-            .map_err(agent_session_database_error)?
-            .ok_or_else(|| {
-                CommandError::new(CommandErrorCode::IssueNotFound, "Issue 不存在。")
-                    .with_reason("issueNotFound")
-                    .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id))
-            })?;
-
-        if issue.project_id != input.project_id {
-            return Err(CommandError::new(
-                CommandErrorCode::AgentSessionValidationFailed,
-                "Issue 不属于当前 Project。",
-            )
-            .with_reason("issueNotInProject")
-            .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id))
-            .with_detail(ErrorDetail::new("Project").with_value("projectId", input.project_id)));
-        }
-
-        if let Some(existing_session) = self
-            .agent_session_repository
-            .find_by_issue_id(input.issue_id)
-            .map_err(agent_session_database_error)?
-        {
-            return Err(CommandError::new(
-                CommandErrorCode::AgentSessionAlreadyExists,
-                "当前 Issue 已存在关联 Agent Session。",
-            )
-            .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id))
-            .with_detail(
-                ErrorDetail::new("AgentSession")
-                    .with_value("sessionId", existing_session.id)
-                    .with_value(
-                        "status",
-                        format!("{:?}", existing_session.status).to_lowercase(),
-                    ),
-            ));
-        }
-
-        if issue.status != IssueStatus::Backlog {
-            return Err(CommandError::new(
-                CommandErrorCode::AgentSessionValidationFailed,
-                "只有 backlog Issue 可以启动 Agent Session。",
-            )
-            .with_reason("onlyBacklogCanStart")
-            .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id))
-            .with_detail(
-                ErrorDetail::new("IssueStatus")
-                    .with_value("status", format!("{:?}", issue.status).to_lowercase()),
-            ));
-        }
+        let validated = validate_issue_session_launch_policy(self, &input)?;
+        let issue = validated.issue;
+        let previous_issue_status = validated.previous_issue_status;
+        let from_status = issue_status_to_str(&previous_issue_status);
 
         // ADR-0022：能作 CLI 参数则注入参数；否则 register 后再写 stdin。
         // codex/claude/grok → trailing argv；opencode → --prompt；其它 → stdin+CR。
@@ -560,25 +551,36 @@ impl<'connection> AgentSessionService<'connection> {
         let mut marked_starting_session_id: Option<i64> = None;
 
         let transaction_result: Result<StartAgentSessionResult, rusqlite::Error> = (|| {
-            let session = AgentSessionRepository::insert_in_transaction(
+            let session =
+                AgentSessionMultiRepository::insert_issue_session_with_meta_in_transaction(
+                    &transaction,
+                    IssueSessionWithMetaInsert {
+                        project_id: input.project_id,
+                        issue_id: issue.id,
+                        agent_profile_id: input.agent_profile_id,
+                        workflow_skill_name: input.workflow_skill_name.as_deref(),
+                        working_dir: &launch.working_dir,
+                        command_snapshot: &launch.command_snapshot,
+                        prompt_snapshot: &prompt_snapshot,
+                        workspace_mode: &launch.workspace_mode,
+                        target_branch: launch.target_branch.as_deref(),
+                        workspace_branch: launch.workspace_branch.as_deref(),
+                        workspace_path: launch.workspace_path.as_deref(),
+                        origin_branch: launch.origin_branch.as_deref(),
+                        worktree_owner: launch.worktree_owner,
+                        worktree_root_path: launch.worktree_root_path.as_deref(),
+                        worktree_setup_command: launch.worktree_setup_command.as_deref(),
+                        log_path: &launch.log_path,
+                        display_mode: launch.profile.display_mode.as_str(),
+                        started_at: launch.started_at,
+                        session_kind: validated.session_kind,
+                        parent_session_id: validated.parent_session_id,
+                        workflow_run_node_id: validated.workflow_run_node_id,
+                    },
+                )?;
+            acquire_session_worktree_lease_in_transaction(
                 &transaction,
-                input.project_id,
-                issue.id,
-                input.agent_profile_id,
-                input.workflow_skill_name.as_deref(),
-                &launch.working_dir,
-                &launch.command_snapshot,
-                &prompt_snapshot,
-                &launch.workspace_mode,
-                launch.target_branch.as_deref(),
-                launch.workspace_branch.as_deref(),
-                launch.workspace_path.as_deref(),
-                launch.origin_branch.as_deref(),
-                launch.worktree_owner,
-                launch.worktree_root_path.as_deref(),
-                launch.worktree_setup_command.as_deref(),
-                &launch.log_path,
-                launch.profile.display_mode.as_str(),
+                &session,
                 launch.started_at,
             )?;
             if pty_sessions.is_some() {
@@ -619,7 +621,7 @@ impl<'connection> AgentSessionService<'connection> {
 
             let issue_action_payload = json!({
                 "sessionId": session.id,
-                "fromStatus": "backlog",
+                "fromStatus": from_status,
                 "toStatus": "running",
                 "agentProfileId": input.agent_profile_id,
             })
@@ -646,6 +648,7 @@ impl<'connection> AgentSessionService<'connection> {
                 self.persist_issue_claude_tui_session_id(
                     &input,
                     result.session_id,
+                    previous_issue_status.clone(),
                     claude_session_id.as_deref(),
                     agent_registry,
                     child.as_mut(),
@@ -686,6 +689,7 @@ impl<'connection> AgentSessionService<'connection> {
                             self.rollback_issue_tui_start(
                                 &input,
                                 result.session_id,
+                                previous_issue_status.clone(),
                                 agent_registry,
                             );
                             return Err(agent_session_start_error(error));
@@ -711,7 +715,12 @@ impl<'connection> AgentSessionService<'connection> {
                             result.session_id,
                             PtyExitStatus { exit_code: None },
                         );
-                        self.rollback_issue_tui_start(&input, result.session_id, agent_registry);
+                        self.rollback_issue_tui_start(
+                            &input,
+                            result.session_id,
+                            previous_issue_status.clone(),
+                            agent_registry,
+                        );
                         return Err(agent_session_start_error(error.message));
                     }
                     if let Some(registry) = agent_registry {
@@ -733,6 +742,7 @@ impl<'connection> AgentSessionService<'connection> {
                                 input.project_id,
                                 input.issue_id,
                                 result.session_id,
+                                previous_issue_status,
                             );
                             return Err(agent_session_start_error(error));
                         }
@@ -777,7 +787,7 @@ impl<'connection> AgentSessionService<'connection> {
         }
     }
 
-    fn start_structured_issue_agent_session(
+    pub(super) fn start_structured_issue_agent_session(
         &self,
         data_dir: &Path,
         input: StartAgentSessionInput,
@@ -787,58 +797,10 @@ impl<'connection> AgentSessionService<'connection> {
         factory: &dyn AgentSessionProviderFactory,
     ) -> Result<StartAgentSessionResult, CommandError> {
         let prompt_snapshot = validate_prompt_snapshot(&input.prompt_snapshot)?;
-        let issue = self
-            .issue_repository
-            .find_by_id(input.issue_id)
-            .map_err(agent_session_database_error)?
-            .ok_or_else(|| {
-                CommandError::new(CommandErrorCode::IssueNotFound, "Issue 不存在。")
-                    .with_reason("issueNotFound")
-                    .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id))
-            })?;
-
-        if issue.project_id != input.project_id {
-            return Err(CommandError::new(
-                CommandErrorCode::AgentSessionValidationFailed,
-                "Issue 不属于当前 Project。",
-            )
-            .with_reason("issueNotInProject")
-            .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id))
-            .with_detail(ErrorDetail::new("Project").with_value("projectId", input.project_id)));
-        }
-
-        if let Some(existing_session) = self
-            .agent_session_repository
-            .find_by_issue_id(input.issue_id)
-            .map_err(agent_session_database_error)?
-        {
-            return Err(CommandError::new(
-                CommandErrorCode::AgentSessionAlreadyExists,
-                "当前 Issue 已存在关联 Agent Session。",
-            )
-            .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id))
-            .with_detail(
-                ErrorDetail::new("AgentSession")
-                    .with_value("sessionId", existing_session.id)
-                    .with_value(
-                        "status",
-                        format!("{:?}", existing_session.status).to_lowercase(),
-                    ),
-            ));
-        }
-
-        if issue.status != IssueStatus::Backlog {
-            return Err(CommandError::new(
-                CommandErrorCode::AgentSessionValidationFailed,
-                "只有 backlog Issue 可以启动 Agent Session。",
-            )
-            .with_reason("onlyBacklogCanStart")
-            .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id))
-            .with_detail(
-                ErrorDetail::new("IssueStatus")
-                    .with_value("status", format!("{:?}", issue.status).to_lowercase()),
-            ));
-        }
+        let validated = validate_issue_session_launch_policy(self, &input)?;
+        let issue = validated.issue;
+        let previous_issue_status = validated.previous_issue_status;
+        let from_status = issue_status_to_str(&previous_issue_status);
 
         let previous_archive_path =
             self.previous_issue_archive_log_path(data_dir, input.issue_id)?;
@@ -857,25 +819,36 @@ impl<'connection> AgentSessionService<'connection> {
             .map_err(agent_session_database_error)?;
 
         let transaction_result: Result<StartAgentSessionResult, rusqlite::Error> = (|| {
-            let session = AgentSessionRepository::insert_in_transaction(
+            let session =
+                AgentSessionMultiRepository::insert_issue_session_with_meta_in_transaction(
+                    &transaction,
+                    IssueSessionWithMetaInsert {
+                        project_id: input.project_id,
+                        issue_id: issue.id,
+                        agent_profile_id: input.agent_profile_id,
+                        workflow_skill_name: input.workflow_skill_name.as_deref(),
+                        working_dir: &launch.working_dir,
+                        command_snapshot: &launch.command_snapshot,
+                        prompt_snapshot: &prompt_snapshot,
+                        workspace_mode: &launch.workspace_mode,
+                        target_branch: launch.target_branch.as_deref(),
+                        workspace_branch: launch.workspace_branch.as_deref(),
+                        workspace_path: launch.workspace_path.as_deref(),
+                        origin_branch: launch.origin_branch.as_deref(),
+                        worktree_owner: launch.worktree_owner,
+                        worktree_root_path: launch.worktree_root_path.as_deref(),
+                        worktree_setup_command: launch.worktree_setup_command.as_deref(),
+                        log_path: &pending_log_path,
+                        display_mode: "json",
+                        started_at: launch.started_at,
+                        session_kind: validated.session_kind,
+                        parent_session_id: validated.parent_session_id,
+                        workflow_run_node_id: validated.workflow_run_node_id,
+                    },
+                )?;
+            acquire_session_worktree_lease_in_transaction(
                 &transaction,
-                input.project_id,
-                issue.id,
-                input.agent_profile_id,
-                input.workflow_skill_name.as_deref(),
-                &launch.working_dir,
-                &launch.command_snapshot,
-                &prompt_snapshot,
-                &launch.workspace_mode,
-                launch.target_branch.as_deref(),
-                launch.workspace_branch.as_deref(),
-                launch.workspace_path.as_deref(),
-                launch.origin_branch.as_deref(),
-                launch.worktree_owner,
-                launch.worktree_root_path.as_deref(),
-                launch.worktree_setup_command.as_deref(),
-                &pending_log_path,
-                "json",
+                &session,
                 launch.started_at,
             )?;
             AgentSessionRepository::set_startup_model_in_transaction(
@@ -932,7 +905,7 @@ impl<'connection> AgentSessionService<'connection> {
 
             let issue_action_payload = json!({
                 "sessionId": session.id,
-                "fromStatus": "backlog",
+                "fromStatus": from_status,
                 "toStatus": "running",
                 "agentProfileId": input.agent_profile_id,
             })
@@ -994,6 +967,7 @@ impl<'connection> AgentSessionService<'connection> {
             input.project_id,
             input.issue_id,
             result.session_id,
+            previous_issue_status,
             previous_archive_path.as_deref(),
         )?;
         Ok(result)
@@ -2408,6 +2382,8 @@ impl AgentSessionService<'_> {
             resumed_at,
         )
         .map_err(agent_session_database_error)?;
+        acquire_session_worktree_lease_in_transaction(&transaction, session, resumed_at)
+            .map_err(agent_session_database_error)?;
         transaction.commit().map_err(agent_session_database_error)?;
         Ok(())
     }
@@ -5890,6 +5866,7 @@ mod tests {
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("devlop".to_string()),
                 worktree_setup_command: None,
+                ..Default::default()
             },
             None,
         );
@@ -6097,6 +6074,7 @@ mod tests {
             target_branch: None,
             worktree_setup_command: None,
             model: model.map(str::to_string),
+            ..Default::default()
         }
     }
 
@@ -6505,6 +6483,7 @@ mod tests {
             worktree_owner: WorktreeOwner::External,
             worktree_root_path: None,
             worktree_setup_command: None,
+            reused_existing_worktree: false,
         }
     }
 
@@ -6563,6 +6542,7 @@ mod tests {
                 1,
                 50,
                 500,
+                crate::types::issue::IssueStatus::Backlog,
                 None,
             )
             .expect_err("factory failure should surface");
@@ -6611,6 +6591,7 @@ mod tests {
                 1,
                 51,
                 501,
+                crate::types::issue::IssueStatus::Backlog,
                 None,
             )
             .expect_err("missing thread id should fail");
@@ -6655,6 +6636,7 @@ mod tests {
                 1,
                 52,
                 502,
+                crate::types::issue::IssueStatus::Backlog,
                 None,
             )
             .expect_err("send failure should fail");
@@ -6698,6 +6680,7 @@ mod tests {
                 1,
                 53,
                 503,
+                crate::types::issue::IssueStatus::Backlog,
                 None,
             )
             .expect("success");

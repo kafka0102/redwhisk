@@ -34,6 +34,9 @@ use super::log_path::{
     build_pending_structured_log_path, build_standalone_runtime_structured_log_path,
     remove_session_attachments_dir,
 };
+use super::multi_session_launch::{
+    acquire_session_worktree_lease_in_transaction, release_session_worktree_lease_in_transaction,
+};
 use super::service::{
     agent_session_database_error, agent_session_start_error, command_error_to_sqlite,
     current_epoch_millis, merge_spawn_params, spawn_launch_provider_session_id_capture,
@@ -425,6 +428,11 @@ impl AgentSessionService<'_> {
                 &payload,
                 launch.started_at,
             )?;
+            acquire_session_worktree_lease_in_transaction(
+                &transaction,
+                &session,
+                launch.started_at,
+            )?;
             transaction.commit()?;
             Ok(session)
         })()
@@ -443,12 +451,11 @@ impl AgentSessionService<'_> {
             .connection()
             .unchecked_transaction()
             .map_err(agent_session_database_error)?;
-        AgentSessionRepository::soft_delete_in_transaction(
-            &transaction,
-            session_id,
-            current_epoch_millis()?,
-        )
-        .map_err(agent_session_database_error)?;
+        let now_ms = current_epoch_millis()?;
+        AgentSessionRepository::soft_delete_in_transaction(&transaction, session_id, now_ms)
+            .map_err(agent_session_database_error)?;
+        release_session_worktree_lease_in_transaction(&transaction, session_id, now_ms)
+            .map_err(agent_session_database_error)?;
         transaction.commit().map_err(agent_session_database_error)?;
         Ok(())
     }

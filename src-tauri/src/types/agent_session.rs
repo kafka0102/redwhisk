@@ -35,7 +35,7 @@ impl WorktreeOwner {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartAgentSessionInput {
     pub project_id: i64,
@@ -49,6 +49,14 @@ pub struct StartAgentSessionInput {
     /// 启动期模型选择：仅作用于本次启动，优先于 Agent 本机配置的当前模型；
     /// 不写回全局配置、不记入 Profile。认定后的运行参数模型写入 Session 记录（ADR-0038）。
     pub model: Option<String>,
+    #[serde(default)]
+    pub session_kind: Option<AgentSessionKind>,
+    #[serde(default)]
+    pub parent_session_id: Option<i64>,
+    #[serde(default)]
+    pub workflow_run_node_id: Option<String>,
+    #[serde(default)]
+    pub reuse_existing_worktree: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

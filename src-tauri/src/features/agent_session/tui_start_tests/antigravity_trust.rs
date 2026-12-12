@@ -120,6 +120,7 @@ fn issue_tui_start_and_resume_pass_trusted_workspaces_without_polluting_snapshot
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,

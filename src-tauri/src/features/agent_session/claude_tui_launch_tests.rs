@@ -277,6 +277,7 @@ fn issue_input(prompt: &str) -> StartAgentSessionInput {
         workspace_mode: Some(WorkspaceMode::CurrentBranch),
         target_branch: None,
         worktree_setup_command: None,
+        ..Default::default()
     }
 }
 

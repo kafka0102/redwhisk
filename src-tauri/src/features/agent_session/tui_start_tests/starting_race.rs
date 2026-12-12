@@ -64,6 +64,7 @@ fn tui_start_protects_running_session_from_concurrent_reconcile_and_unmarks_afte
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -115,6 +116,7 @@ fn tui_start_unmarks_starting_when_spawn_pending_fails() {
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,

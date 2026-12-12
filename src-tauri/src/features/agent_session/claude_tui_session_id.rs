@@ -14,6 +14,7 @@ use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::StartAgentSessionInput;
 use crate::types::errors::CommandError;
+use crate::types::issue::IssueStatus;
 
 use super::service::{agent_session_database_error, AgentSessionService};
 
@@ -161,6 +162,7 @@ impl AgentSessionService<'_> {
         &self,
         input: &StartAgentSessionInput,
         session_id: i64,
+        previous_issue_status: IssueStatus,
         claude_session_id: Option<&str>,
         agent_registry: Option<&AgentSessionRegistry>,
         child: Option<&mut std::process::Child>,
@@ -170,7 +172,7 @@ impl AgentSessionService<'_> {
             session_id,
             claude_session_id,
         ) {
-            self.rollback_issue_tui_start(input, session_id, agent_registry);
+            self.rollback_issue_tui_start(input, session_id, previous_issue_status, agent_registry);
             if let Some(child) = child {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -184,6 +186,7 @@ impl AgentSessionService<'_> {
         &self,
         input: &StartAgentSessionInput,
         session_id: i64,
+        previous_issue_status: IssueStatus,
         agent_registry: Option<&AgentSessionRegistry>,
     ) {
         if let Some(registry) = agent_registry {
@@ -193,6 +196,7 @@ impl AgentSessionService<'_> {
             input.project_id,
             input.issue_id,
             session_id,
+            previous_issue_status,
         );
     }
 }

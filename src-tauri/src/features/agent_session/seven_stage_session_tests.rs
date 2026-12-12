@@ -207,6 +207,7 @@ fn start_agent_session_rejects_planning_blocked_and_cancelled_in_tui_and_json_pa
                         target_branch: None,
                         worktree_setup_command: None,
                         model: None,
+                        ..Default::default()
                     },
                     &pty,
                     &registry,

@@ -1346,6 +1346,8 @@
       "noSteerableTurn": "没有可插入的 Turn。",
       "noActiveTerminal": "当前 Session 没有活跃终端。",
       "onlyBacklogCanStart": "只有 backlog Issue 可以启动 Agent Session。",
+      "parentSessionMismatch": "指定的父 Agent Session 不属于当前 Issue。",
+      "parentSessionNotFound": "指定的父 Agent Session 不存在。",
       "pathAlreadyExists": "目标已存在。",
       "pathCannotBeSymlink": "路径不能是符号链接。",
       "pathCreateFailed": "新建路径失败。",

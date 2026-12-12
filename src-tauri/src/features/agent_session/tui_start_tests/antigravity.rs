@@ -100,6 +100,7 @@ impl AntigravityEnv {
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             pty,
             &AgentSessionRegistry::new(),

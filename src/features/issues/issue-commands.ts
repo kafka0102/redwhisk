@@ -1,5 +1,8 @@
 import { invokeCommand } from "../../shared/commands/command-client";
-import type { AgentType } from "../agents/agent-session-commands";
+import type {
+  AgentSessionKind,
+  AgentType,
+} from "../agents/agent-session-commands";
 import type {
   GetIssueTimelineInput,
   IssueTimelineResponse,
@@ -372,6 +375,10 @@ export interface StartAgentSessionInput {
   worktreeSetupCommand?: string | null;
   /** 启动期模型选择：仅作用本次启动，不写回 Agent 全局配置。 */
   model?: string | null;
+  sessionKind?: AgentSessionKind | null;
+  parentSessionId?: number | null;
+  workflowRunNodeId?: string | null;
+  reuseExistingWorktree?: boolean;
 }
 
 export interface StartAgentSessionResult {

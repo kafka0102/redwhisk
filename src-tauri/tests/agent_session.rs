@@ -312,6 +312,7 @@ fn start_agent_session_rejects_blank_prompt_snapshot() {
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect_err("blank prompt should be rejected");
@@ -348,6 +349,7 @@ fn start_agent_session_rejects_non_backlog_issue() {
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect_err("review issue should be rejected");
@@ -388,6 +390,7 @@ fn start_agent_session_rejects_project_profile_from_another_project() {
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect_err("project profile should be bound to the same project");
@@ -427,6 +430,7 @@ fn start_agent_session_rejects_deleted_agent_profile() {
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect_err("deleted profile should be rejected");
@@ -467,6 +471,7 @@ fn start_agent_session_creates_session_updates_issue_and_records_events() {
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect("start should succeed");
@@ -637,6 +642,7 @@ fn start_agent_session_rejects_second_session_for_same_issue() {
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect("first start should succeed");
@@ -654,6 +660,7 @@ fn start_agent_session_rejects_second_session_for_same_issue() {
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect_err("second start should be rejected");
@@ -722,6 +729,7 @@ fn start_agent_session_returns_start_failed_and_rolls_back_when_command_cannot_s
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect_err("start should fail when command cannot start");
@@ -832,6 +840,7 @@ fn start_structured_claude_issue_session_log_path_uses_number_segments() {
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &manager,
             &registry,
@@ -949,6 +958,7 @@ fn start_agent_session_maps_insert_time_unique_violation_to_existing_session_err
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect_err("insert-time unique violation should map to existing-session error");
@@ -1037,6 +1047,7 @@ fn start_agent_session_ignores_soft_deleted_session_for_same_issue() {
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect("soft-deleted session should not block a new run");
@@ -1101,6 +1112,7 @@ fn start_agent_session_with_pty_submits_initial_prompt_to_terminal() {
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &manager,
         )
@@ -1265,6 +1277,7 @@ fn start_agent_session_in_worktree_mode_creates_worktree_and_persists_context() 
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: Some("printf run-setup > run-setup.txt".to_string()),
+                ..Default::default()
             },
         )
         .expect("start worktree session");
@@ -1379,6 +1392,7 @@ fn start_agent_session_in_worktree_mode_removes_worktree_when_agent_process_fail
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect_err("missing agent binary must fail start");
@@ -1463,6 +1477,7 @@ fn start_agent_session_in_worktree_mode_removes_worktree_when_prompt_validation_
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect_err("empty prompt must fail start");
@@ -1551,6 +1566,7 @@ fn start_agent_session_runtime_in_worktree_mode_removes_worktree_when_structured
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -1614,6 +1630,7 @@ fn start_agent_session_in_worktree_mode_with_empty_setup_emits_creating_then_sta
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: Some("   ".to_string()),
+                ..Default::default()
             },
             &|event| recorded.lock().expect("lock progress").push(event),
         )
@@ -1670,6 +1687,7 @@ fn start_agent_session_in_current_branch_mode_does_not_emit_worktree_progress() 
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &|event| recorded.lock().expect("lock progress").push(event.phase),
         )
@@ -1722,6 +1740,7 @@ fn start_agent_session_in_worktree_mode_with_setup_command_emits_creating_setup_
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: Some("printf run-setup > run-setup.txt".to_string()),
+                ..Default::default()
             },
             &|event| recorded.lock().expect("lock progress").push(event),
         )
@@ -1824,6 +1843,7 @@ fn start_agent_session_in_worktree_mode_rejects_leftover_worktree_on_disk() {
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: Some("printf run-setup > run-setup.txt".to_string()),
+                ..Default::default()
             },
         )
         .expect_err("start should reject leftover worktree");
@@ -1919,6 +1939,7 @@ fn start_agent_session_in_worktree_mode_allows_orphan_legacy_issue_dir() {
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: Some("printf run-setup > run-setup.txt".to_string()),
+                ..Default::default()
             },
         )
         .expect("start should allow orphan legacy dir");
@@ -1992,6 +2013,7 @@ fn start_agent_session_in_worktree_mode_runs_setup_command_before_agent_start() 
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect("start worktree session");
@@ -2059,6 +2081,7 @@ fn start_agent_session_in_worktree_mode_rejects_failed_setup_command_without_ses
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect_err("setup failure should block launch");
@@ -2140,6 +2163,7 @@ fn start_agent_session_uses_project_worktree_location_when_input_omits_setup_ove
                 workspace_mode: Some(WorkspaceMode::Worktree),
                 target_branch: Some("main".to_string()),
                 worktree_setup_command: None,
+                ..Default::default()
             },
         )
         .expect("start worktree session");
@@ -2204,6 +2228,7 @@ fn complete_issue_manual_with_pty_terminates_tracked_session() {
                 workspace_mode: None,
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &manager,
         )

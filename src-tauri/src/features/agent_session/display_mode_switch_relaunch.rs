@@ -21,6 +21,7 @@ use crate::types::session_event::SessionEventType;
 
 use super::display_mode_switch::display_mode_switch_rejected;
 use super::launch::start_provider_session;
+use super::multi_session_launch::acquire_session_worktree_lease_in_transaction;
 use super::service::{
     agent_session_database_error, current_epoch_millis, merge_spawn_params, preferred_session_cwd,
     AgentSessionService, SessionSpawnParams,
@@ -271,6 +272,8 @@ fn mark_switched_session_running(
         resumed_at,
     )
     .map_err(agent_session_database_error)?;
+    acquire_session_worktree_lease_in_transaction(&transaction, session, resumed_at)
+        .map_err(agent_session_database_error)?;
     transaction.commit().map_err(agent_session_database_error)?;
     Ok(())
 }

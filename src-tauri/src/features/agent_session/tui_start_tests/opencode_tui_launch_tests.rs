@@ -153,6 +153,7 @@ fn start_issue_opencode_tui_with_model_injects_standalone_and_config_env_without
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -418,6 +419,7 @@ fn start_runtime_tui_opencode_captures_provider_session_id_in_background() {
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &AgentSessionRegistry::new(),

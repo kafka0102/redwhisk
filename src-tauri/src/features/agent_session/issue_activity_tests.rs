@@ -334,6 +334,7 @@ fn agent_session_issue_activity_touches_issue_operations_and_ignores_standalone(
                     workspace_mode: Some(WorkspaceMode::CurrentBranch),
                     target_branch: None,
                     worktree_setup_command: None,
+                    ..Default::default()
                 },
                 &pty,
                 &registry,

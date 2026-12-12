@@ -186,6 +186,7 @@ fn start_issue_session_records_and_failed_starts_preserve_last_used_agent_launch
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -256,6 +257,7 @@ fn start_issue_session_records_and_failed_starts_preserve_last_used_agent_launch
             workspace_mode: Some(WorkspaceMode::CurrentBranch),
             target_branch: None,
             worktree_setup_command: None,
+            ..Default::default()
         },
         &pty,
         &registry,

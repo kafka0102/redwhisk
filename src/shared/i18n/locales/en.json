@@ -1346,6 +1346,8 @@
       "noSteerableTurn": "There is no Turn to append to.",
       "noActiveTerminal": "The current Session has no active terminal.",
       "onlyBacklogCanStart": "Only backlog Issues can start an Agent Session.",
+      "parentSessionMismatch": "The specified parent Agent Session does not belong to this Issue.",
+      "parentSessionNotFound": "The specified parent Agent Session does not exist.",
       "pathAlreadyExists": "Target already exists.",
       "pathCannotBeSymlink": "Path cannot be a symbolic link.",
       "pathCreateFailed": "Failed to create path.",

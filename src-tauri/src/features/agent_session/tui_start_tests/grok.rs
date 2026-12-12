@@ -81,6 +81,7 @@ fn restart_reopens_grok_tui_session_with_backfilled_provider_session_id() {
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -211,6 +212,7 @@ fn start_runtime_tui_grok_appends_always_approve_and_runs() {
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -281,6 +283,7 @@ fn start_runtime_tui_grok_safe_does_not_add_always_approve() {
                 workspace_mode: Some(WorkspaceMode::CurrentBranch),
                 target_branch: None,
                 worktree_setup_command: None,
+                ..Default::default()
             },
             &pty,
             &registry,
