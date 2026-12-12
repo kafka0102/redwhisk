@@ -30,6 +30,7 @@
 | 改动覆盖率 / 浏览器 / 构建 | `pnpm test:coverage-changed` / `pnpm test:browser`（默认 `pnpm test` 不包含）/ `pnpm build` |
 | Rust 门禁与测试 | `bash scripts/check-rust-gates.sh` / `bash scripts/run-cargo-filter.sh --changed` / `--lib-all` |
 | 纯文档检查 | `node scripts/check-doc-links.mjs`（校验相对链接、现行文档代码路径、显式路径+符号归属及新增裸文件名/未导出符号；提交后复查加 `--from <ref>`） |
+| 审查 diff 索引 | `bash scripts/export-review-diff.sh --base <ref> --index-only`（只读审查获取大 diff 索引与直接调用方位置） |
 | 复查工作区 | `git status --short`（每次执行 `format` / `lint` / `typecheck` / `test` 后必复查） |
 
 ## 3. 目录地图（详见 `docs/architecture-design/agent-development-rules.md`）
@@ -51,7 +52,7 @@ src-tauri/src/
 先读 `docs/README.md` 与本文件，再按改动类型叠加：
 
 - TypeScript / TSX：`docs/standards/{engineering-spec,coding-style}.md`；仅在新增前端源码文件、拆分组件或改动文件接近/超过 400 行时再读 `docs/architecture-design/frontend-large-component-splitting-rules.md`；新增可选 prop、复合布尔门控或条件路由参数时，交审前按 `docs/testing/strategy.md` 补齐删掉即红的隔离测试。调试期先用聚焦单测与 `--static-only` 排雷，补齐分支测试可用 `pnpm test:coverage-changed` 确认归零后再跑一次完整 `bash scripts/check-frontend-gates.sh` 收口（纯测试返工直接跑 `--changed-tests-only`）。
-- Rust（`src-tauri/src/**/*.rs`）：`docs/architecture-design/backend-large-file-splitting-rules.md`、`agent-development-rules.md`「后端 Rust 文件复杂度」；新增命令、多分支 / 多级匹配或回退链逻辑时，按 `docs/testing/strategy.md`「验收重点」补齐失败路径与删掉即红的隔离/碰撞测试；改动 `issue` / `agent_session` 时先查 `docs/architecture-design/project-map.md`「存量超大模块命令入口索引」。
+- Rust（`src-tauri/src/**/*.rs`）：`docs/architecture-design/backend-large-file-splitting-rules.md`、`agent-development-rules.md`「后端 Rust 文件复杂度」；新增命令、多分支 / 多级匹配或回退链逻辑时，按 `docs/testing/strategy.md`「验收重点」补齐失败路径与删掉即红的隔离/碰撞测试；改动 `issue` / `agent_session` 时先查 `docs/architecture-design/project-map.md`「存量超大模块命令入口索引」。新增 `CommandError` message 统一用英文（旧文件存量中文不作范本），新增 `.with_reason(...)` 同步 `src/shared/i18n/locales/{zh,en}.json` 与 `docs/architecture-design/tauri-contract.md`，新增命令或 DTO 同步 `docs/architecture-design/tauri-contract.md` 与 `pnpm parity:update`；单份新 `*_tests.rs` 按场景拆至 ≤ 350 行并先跑 `bash scripts/check-rust-file-size.sh --files <file>`，调试期先跑 `bash scripts/check-rust-gates.sh --static-only` 一次排清静态契约再跑完整门禁。
 - 子进程环境注入（`PATH` / PTY / Git spawn）：`docs/architecture-design/agent-development-rules.md`「交互式 PATH 三条不变量」。
 - UI / 页面 / 组件：`docs/architecture-design/design-guide.md`；涉及 Settings 加读 `settings-page-layout.md`。
 - Tauri 边界 / 状态机 / Provider 协议：`docs/architecture-design/{agent-development-rules,agent-provider-protocol}.md`。

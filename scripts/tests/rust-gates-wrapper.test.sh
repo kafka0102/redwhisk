@@ -23,6 +23,7 @@ expected=(
   check-rust-command-reasons.sh
   check-rust-reason-locales.sh
   check-rust-command-dto.sh
+  check-rust-session-lease-bypass.sh
   check-rust-compile.sh
   check-migration-schema.sh
   check-rust-dto-parity.sh
@@ -76,6 +77,7 @@ for sh_script in \
   check-rust-command-reasons.sh \
   check-rust-reason-locales.sh \
   check-rust-command-dto.sh \
+  check-rust-session-lease-bypass.sh \
   check-migration-schema.sh \
   check-rust-dto-parity.sh; do
   cat >"${sample}/scripts/${sh_script}" <<SH
@@ -167,4 +169,28 @@ for skipped in check-rust-compile.sh check-migration-schema.sh check-rust-dto-pa
   fi
 done
 
-echo "PASS: Rust 门禁入口覆盖 14 项且支持 --static-only，PR 工作流调用它"
+echo "==> 静态段多项失败时聚合上报并跳过 cargo 校验"
+cat >"${sample}/scripts/check-rust-user-strings.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s %s\n' "check-rust-user-strings.sh" "$*" >>"${RUST_GATES_CALLS}"
+exit 1
+SH
+cat >"${sample}/scripts/check-rust-command-reasons.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s %s\n' "check-rust-command-reasons.sh" "$*" >>"${RUST_GATES_CALLS}"
+exit 1
+SH
+chmod +x "${sample}/scripts/check-rust-user-strings.sh" "${sample}/scripts/check-rust-command-reasons.sh"
+: >"${calls_file}"
+if agg_out="$(RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" 2>&1)"; then
+  fail "静态段失败时 check-rust-gates.sh 应返回非零退出码：${agg_out}"
+fi
+[[ "${agg_out}" == *"check-rust-user-strings.sh"* && "${agg_out}" == *"check-rust-command-reasons.sh"* ]] ||
+  fail "聚合输出应同时列出两项失败脚本：${agg_out}"
+grep -Fq -- 'check-rust-session-lease-bypass.sh' "${calls_file}" ||
+  fail "第 3/7 项失败后仍应继续执行到第 10 项静态检查：$(cat "${calls_file}")"
+if grep -Fq -- 'check-rust-compile.sh' "${calls_file}"; then
+  fail "静态段失败时不应继续调用 check-rust-compile.sh：$(cat "${calls_file}")"
+fi
+
+echo "PASS: Rust 门禁入口覆盖 15 项（静态段聚合报错）且支持 --static-only，PR 工作流调用它"

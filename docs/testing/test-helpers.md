@@ -30,6 +30,11 @@
 
 通过口径仍是全量 `pnpm test`。
 
+## Rust `tui_start_tests` 并发 I/O 抖动复验
+
+- 执行 `bash scripts/run-cargo-filter.sh --lib-all` 或触及 `src-tauri/src/features/agent_session/` 的 `--changed` 全量 `--lib` 套件时，高并发下 `src-tauri/src/features/agent_session/tui_start_tests/` 偶发 `SqliteFailure(SystemIoFailure, 3850, "disk I/O error")` 等临时目录/SQLite 并发抖动。
+- 若仅上述用例失败，先用 `bash scripts/run-cargo-filter.sh --lib <用例名>` 定向复跑：定向复跑立即通过且与本次改动无语义关联时判定为已知并发 I/O 抖动（须在回报中如实写明并发失败名与定向复跑结果）；若定向复跑仍失败或命中当前改动模块，则按真实回归处理。
+
 ## 基线复现：区分「既有失败」与「本次引入」
 
 筛选运行（`vitest run <file> -t <name>`、只跑单个文件）出现失败时，先用临时 worktree 检出基线提交复核（不动当前工作区）：

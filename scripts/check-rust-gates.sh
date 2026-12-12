@@ -15,7 +15,7 @@ usage() {
 用法:
   check-rust-gates.sh                      检查未提交改动
   check-rust-gates.sh --from <ref>         已提交后按 <ref>..HEAD 复查 diff 类门禁
-  check-rust-gates.sh --static-only        仅跑第 1–9 与第 13–14 项静态/契约检查（跳过需要 target/ 锁的 cargo 校验，适用于纯文档或只读沙盒；可与 --from <ref> 联用）
+  check-rust-gates.sh --static-only        仅跑第 1–10 与第 14–15 项静态/契约检查（跳过需要 target/ 锁的 cargo 校验，适用于纯文档或只读沙盒；可与 --from <ref> 联用）
 
 顺序:
   1. check-rustfmt.sh
@@ -27,11 +27,12 @@ usage() {
   7. check-rust-command-reasons.sh
   8. check-rust-reason-locales.sh
   9. check-rust-command-dto.sh
-  10. check-rust-compile.sh
-  11. check-migration-schema.sh
-  12. check-rust-dto-parity.sh
-  13. check-doc-links.mjs（仅当 src-tauri/ 存在删除或重命名文件时触发）
-  14. 工作区 .redwhisk 残留检查
+  10. check-rust-session-lease-bypass.sh
+  11. check-rust-compile.sh
+  12. check-migration-schema.sh
+  13. check-rust-dto-parity.sh
+  14. check-doc-links.mjs（仅当 src-tauri/ 存在删除或重命名文件时触发）
+  15. 工作区 .redwhisk 残留检查
 
 check-rust-compile.sh 不看 diff，也不接受 --from。其余 cargo test（--lib / 其他集成测试）不在此入口里。
 USAGE
@@ -66,28 +67,40 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-run_diff() {
+failed_static_checks=()
+
+run_static_diff() {
   local script="$1"
+  local rc=0
   printf '\n==> %s\n' "${script}"
   if [[ -n "${from_ref}" ]]; then
-    bash "${SCRIPT_DIR}/${script}" --from "${from_ref}"
+    bash "${SCRIPT_DIR}/${script}" --from "${from_ref}" || rc=$?
   else
-    bash "${SCRIPT_DIR}/${script}"
+    bash "${SCRIPT_DIR}/${script}" || rc=$?
+  fi
+  if (( rc != 0 )); then
+    failed_static_checks+=("${script}")
   fi
 }
 
-run_diff check-rustfmt.sh
-run_diff check-rust-file-size.sh
-run_diff check-rust-user-strings.sh
-run_diff check-rust-warning-allows.sh
-run_diff check-rust-command-failure-tests.sh
-run_diff check-rust-event-emit.sh
-run_diff check-rust-command-reasons.sh
-run_diff check-rust-reason-locales.sh
-run_diff check-rust-command-dto.sh
+run_static_diff check-rustfmt.sh
+run_static_diff check-rust-file-size.sh
+run_static_diff check-rust-user-strings.sh
+run_static_diff check-rust-warning-allows.sh
+run_static_diff check-rust-command-failure-tests.sh
+run_static_diff check-rust-event-emit.sh
+run_static_diff check-rust-command-reasons.sh
+run_static_diff check-rust-reason-locales.sh
+run_static_diff check-rust-command-dto.sh
+run_static_diff check-rust-session-lease-bypass.sh
+
+if (( ${#failed_static_checks[@]} > 0 )); then
+  printf '\nRust 静态门禁失败（共 %d 项）：%s\n' "${#failed_static_checks[@]}" "${failed_static_checks[*]}" >&2
+  exit 1
+fi
 
 if (( static_only )); then
-  printf '\n==> 跳过第 10–12 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
+  printf '\n==> 跳过第 11–13 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
 else
   printf '\n==> %s\n' "check-rust-compile.sh"
   bash "${SCRIPT_DIR}/check-rust-compile.sh"
