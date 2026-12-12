@@ -26,6 +26,12 @@ import type {
 // 保持既有导入路径，同时让 AgentType 与跨 feature 共享会话命令由中性共享模块承载。
 export type { AgentType } from "../../shared/agents/agent-type";
 export type AgentSessionStatus = "running" | "closed" | "crashed" | "stopped";
+export type AgentSessionKind =
+  | "single_execution"
+  | "standalone"
+  | "workflow_node"
+  | "subagent";
+export type ManagedWorktreeStatus = "active" | "released" | "cleaned";
 export type AgentSessionAttention = "none" | "requested";
 export type IssueStatus =
   | "planning"

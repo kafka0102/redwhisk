@@ -41,6 +41,9 @@ fn sample_session(log_path: &Path, status: AgentSessionStatus) -> AgentSessionRe
         last_active_at: 1,
         started_at: 1,
         closed_at: Some(2),
+        session_kind: crate::types::agent_session::AgentSessionKind::SingleExecution,
+        parent_session_id: None,
+        workflow_run_node_id: None,
     }
 }
 

@@ -244,6 +244,9 @@ fn open_original_agent_session_backfills_grok_id_and_builds_clean_specs() {
         last_active_at: 1,
         started_at: 1,
         closed_at: Some(2),
+        session_kind: crate::types::agent_session::AgentSessionKind::SingleExecution,
+        parent_session_id: None,
+        workflow_run_node_id: None,
     };
     let dummy_profile = |agent_type: AgentType, command: &str| AgentProfileRow {
         id: 101,

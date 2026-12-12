@@ -148,6 +148,9 @@ fn agent_session_migration_creates_agent_sessions_and_session_events_schema() {
             "token_cache",
             "runtime_log_path",
             "title_source",
+            "session_kind",
+            "parent_session_id",
+            "workflow_run_node_id",
         ]
     );
 

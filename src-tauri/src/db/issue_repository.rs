@@ -2,88 +2,12 @@ use rusqlite::{
     params, params_from_iter, types::Value, Connection, OptionalExtension, Transaction,
 };
 
+use crate::db::issue_session_query::{ISSUE_SELECT_SQL, PRIMARY_SESSION_ORDER_SQL};
 use crate::types::agent_session::{AgentSessionAttention, AgentSessionStatus};
 use crate::types::issue::{
     issue_status_from_str, issue_status_to_str, IssueRecord, IssueStatus, IssueStatusTotals,
 };
 
-const ISSUE_SELECT_COLUMNS: &str = "SELECT
-    issues.id,
-    issues.project_id,
-    issues.title,
-    issues.description,
-    issues.status,
-    (
-        SELECT agent_sessions.id
-        FROM agent_sessions
-        WHERE agent_sessions.issue_id = issues.id
-          AND agent_sessions.del = 0
-        LIMIT 1
-    ) AS linked_session_id,
-    (
-        SELECT agent_sessions.status
-        FROM agent_sessions
-        WHERE agent_sessions.issue_id = issues.id
-          AND agent_sessions.del = 0
-        LIMIT 1
-    ) AS linked_session_status,
-    (
-        SELECT agent_sessions.attention
-        FROM agent_sessions
-        WHERE agent_sessions.issue_id = issues.id
-          AND agent_sessions.del = 0
-        LIMIT 1
-    ) AS linked_session_attention,
-    (
-        SELECT agent_sessions.log_path
-        FROM agent_sessions
-        WHERE agent_sessions.issue_id = issues.id
-          AND agent_sessions.del = 0
-        LIMIT 1
-    ) AS linked_session_log_path,
-    (
-        SELECT agent_sessions.latest_output
-        FROM agent_sessions
-        WHERE agent_sessions.issue_id = issues.id
-          AND agent_sessions.del = 0
-        LIMIT 1
-    ) AS linked_session_latest_output,
-    (
-        SELECT agent_sessions.agent_profile_id
-        FROM agent_sessions
-        WHERE agent_sessions.issue_id = issues.id
-          AND agent_sessions.del = 0
-        LIMIT 1
-    ) AS linked_session_agent_profile_id,
-    (
-        SELECT agent_sessions.display_mode
-        FROM agent_sessions
-        WHERE agent_sessions.issue_id = issues.id
-          AND agent_sessions.del = 0
-        LIMIT 1
-    ) AS linked_session_display_mode,
-    (
-        SELECT NULLIF(TRIM(agent_sessions.provider_session_id), '')
-        FROM agent_sessions
-        WHERE agent_sessions.issue_id = issues.id
-          AND agent_sessions.del = 0
-        LIMIT 1
-    ) AS linked_session_provider_session_id,
-    (
-        SELECT agent_profiles.agent_type
-        FROM agent_sessions
-        INNER JOIN agent_profiles
-          ON agent_profiles.id = agent_sessions.agent_profile_id
-        WHERE agent_sessions.issue_id = issues.id
-          AND agent_sessions.del = 0
-        LIMIT 1
-    ) AS linked_session_agent_type,
-    issues.label_ids,
-    issues.created_at,
-    issues.updated_at,
-    issues.number,
-    issues.status_changed_at
- FROM issues";
 const ISSUE_SOURCE_VISIBILITY: &str = " AND (SELECT issue_source_mode FROM projects WHERE id = issues.project_id) IN ('mixed', issues.source)";
 
 pub struct IssueRepository<'connection> {
@@ -101,7 +25,7 @@ impl<'connection> IssueRepository<'connection> {
 
     pub fn list_by_project_id(&self, project_id: i64) -> rusqlite::Result<Vec<IssueRecord>> {
         let mut statement = self.connection.prepare(&format!(
-            "{ISSUE_SELECT_COLUMNS}
+            "{ISSUE_SELECT_SQL}
              WHERE issues.project_id = ?1
                AND issues.del = 0{ISSUE_SOURCE_VISIBILITY}
              ORDER BY issues.status_changed_at DESC, issues.created_at DESC, issues.id DESC"
@@ -124,7 +48,7 @@ impl<'connection> IssueRepository<'connection> {
         offset: Option<i64>,
     ) -> rusqlite::Result<Vec<IssueRecord>> {
         let mut sql = format!(
-            "{ISSUE_SELECT_COLUMNS}
+            "{ISSUE_SELECT_SQL}
              WHERE issues.project_id = ?1
                AND issues.del = 0{ISSUE_SOURCE_VISIBILITY}"
         );
@@ -223,7 +147,7 @@ impl<'connection> IssueRepository<'connection> {
     pub fn find_by_id(&self, id: i64) -> rusqlite::Result<Option<IssueRecord>> {
         self.connection
             .query_row(
-                &format!("{ISSUE_SELECT_COLUMNS} WHERE issues.id = ?1"),
+                &format!("{ISSUE_SELECT_SQL} WHERE issues.id = ?1"),
                 params![id],
                 issue_from_row,
             )
@@ -356,21 +280,21 @@ impl<'connection> IssueRepository<'connection> {
         project_id: i64,
         issue_id: i64,
     ) -> rusqlite::Result<Option<i64>> {
+        let sql = format!(
+            "SELECT agent_sessions.id
+             FROM agent_sessions
+             INNER JOIN issues ON issues.id = agent_sessions.issue_id
+             WHERE issues.id = ?1
+               AND issues.project_id = ?2
+               AND issues.del = 0
+               AND agent_sessions.project_id = ?2
+               AND agent_sessions.del = 0
+               AND agent_sessions.status = 'running'
+             ORDER BY {PRIMARY_SESSION_ORDER_SQL}
+             LIMIT 1"
+        );
         self.connection
-            .query_row(
-                "SELECT agent_sessions.id
-                 FROM agent_sessions
-                 INNER JOIN issues ON issues.id = agent_sessions.issue_id
-                 WHERE issues.id = ?1
-                   AND issues.project_id = ?2
-                   AND issues.del = 0
-                   AND agent_sessions.project_id = ?2
-                   AND agent_sessions.del = 0
-                   AND agent_sessions.status = 'running'
-                 LIMIT 1",
-                params![issue_id, project_id],
-                |row| row.get(0),
-            )
+            .query_row(&sql, params![issue_id, project_id], |row| row.get(0))
             .optional()
     }
 
@@ -379,20 +303,20 @@ impl<'connection> IssueRepository<'connection> {
         project_id: i64,
         issue_id: i64,
     ) -> rusqlite::Result<Option<i64>> {
+        let sql = format!(
+            "SELECT agent_sessions.id
+             FROM agent_sessions
+             INNER JOIN issues ON issues.id = agent_sessions.issue_id
+             WHERE issues.id = ?1
+               AND issues.project_id = ?2
+               AND issues.del = 0
+               AND agent_sessions.project_id = ?2
+               AND agent_sessions.del = 0
+             ORDER BY {PRIMARY_SESSION_ORDER_SQL}
+             LIMIT 1"
+        );
         self.connection
-            .query_row(
-                "SELECT agent_sessions.id
-                 FROM agent_sessions
-                 INNER JOIN issues ON issues.id = agent_sessions.issue_id
-                 WHERE issues.id = ?1
-                   AND issues.project_id = ?2
-                   AND issues.del = 0
-                   AND agent_sessions.project_id = ?2
-                   AND agent_sessions.del = 0
-                 LIMIT 1",
-                params![issue_id, project_id],
-                |row| row.get(0),
-            )
+            .query_row(&sql, params![issue_id, project_id], |row| row.get(0))
             .optional()
     }
 
@@ -408,20 +332,20 @@ impl<'connection> IssueRepository<'connection> {
         project_id: i64,
         issue_id: i64,
     ) -> rusqlite::Result<Option<i64>> {
+        let sql = format!(
+            "SELECT agent_sessions.id
+             FROM agent_sessions
+             INNER JOIN issues ON issues.id = agent_sessions.issue_id
+             WHERE issues.id = ?1
+               AND issues.project_id = ?2
+               AND issues.del = 0
+               AND agent_sessions.project_id = ?2
+               AND agent_sessions.del = 0
+             ORDER BY {PRIMARY_SESSION_ORDER_SQL}
+             LIMIT 1"
+        );
         transaction
-            .query_row(
-                "SELECT agent_sessions.id
-                 FROM agent_sessions
-                 INNER JOIN issues ON issues.id = agent_sessions.issue_id
-                 WHERE issues.id = ?1
-                   AND issues.project_id = ?2
-            AND issues.del = 0
-            AND agent_sessions.project_id = ?2
-            AND agent_sessions.del = 0
-            LIMIT 1",
-                params![issue_id, project_id],
-                |row| row.get(0),
-            )
+            .query_row(&sql, params![issue_id, project_id], |row| row.get(0))
             .optional()
     }
 
@@ -569,7 +493,7 @@ fn find_by_id_on_connection(
 ) -> rusqlite::Result<Option<IssueRecord>> {
     connection
         .query_row(
-            &format!("{ISSUE_SELECT_COLUMNS} WHERE issues.id = ?1 AND issues.del = 0"),
+            &format!("{ISSUE_SELECT_SQL} WHERE issues.id = ?1 AND issues.del = 0"),
             params![id],
             issue_from_row,
         )

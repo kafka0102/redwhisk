@@ -386,6 +386,9 @@ fn sample_switch_session(log_path: String) -> AgentSessionRecord {
         last_active_at: 1,
         started_at: 1,
         closed_at: None,
+        session_kind: crate::types::agent_session::AgentSessionKind::Standalone,
+        parent_session_id: None,
+        workflow_run_node_id: None,
     }
 }
 

@@ -3805,6 +3805,9 @@ mod tests {
             last_active_at: 0,
             started_at: 0,
             closed_at: None,
+            session_kind: crate::types::agent_session::AgentSessionKind::Standalone,
+            parent_session_id: None,
+            workflow_run_node_id: None,
         }
     }
 

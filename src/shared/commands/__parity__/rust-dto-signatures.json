@@ -161,14 +161,17 @@
         "logPath": "required",
         "number": "required",
         "originBranch": "required",
+        "parentSessionId": "required",
         "projectId": "required",
         "promptSnapshot": "required",
         "providerSessionId": "required",
         "runtimeLogPath": "required",
+        "sessionKind": "required",
         "startedAt": "required",
         "status": "required",
         "targetBranch": "required",
         "title": "required",
+        "workflowRunNodeId": "required",
         "workflowSkillName": "required",
         "workingDir": "required",
         "workspaceBranch": "required",
@@ -2431,6 +2434,15 @@
         "requested"
       ]
     },
+    "AgentSessionKind": {
+      "rename": "snake_case",
+      "variants": [
+        "single_execution",
+        "standalone",
+        "workflow_node",
+        "subagent"
+      ]
+    },
     "AgentSessionPromptKind": {
       "rename": "snake_case",
       "variants": [
@@ -2815,6 +2827,14 @@
       "variants": [
         "local",
         "remote"
+      ]
+    },
+    "ManagedWorktreeStatus": {
+      "rename": "snake_case",
+      "variants": [
+        "active",
+        "released",
+        "cleaned"
       ]
     },
     "ModelCostTier": {

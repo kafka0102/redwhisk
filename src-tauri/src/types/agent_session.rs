@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::types::agent_profile::AgentType;
+pub use crate::types::agent_session_multi::{AgentSessionKind, ManagedWorktreeStatus};
 use crate::types::agent_session_stream::{AgentMode, AgentModel};
 use crate::types::issue::IssueStatus;
 
@@ -226,6 +227,9 @@ pub struct AgentSessionRecord {
     pub last_active_at: i64,
     pub started_at: i64,
     pub closed_at: Option<i64>,
+    pub session_kind: AgentSessionKind,
+    pub parent_session_id: Option<i64>,
+    pub workflow_run_node_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

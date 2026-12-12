@@ -349,6 +349,9 @@ fn build_tui_archive_resolves_missing_provider_session_id_via_summaries_db() {
         last_active_at: STARTED_MS,
         started_at: STARTED_MS,
         closed_at: None,
+        session_kind: crate::types::agent_session::AgentSessionKind::SingleExecution,
+        parent_session_id: None,
+        workflow_run_node_id: None,
     };
     let archive_src = TuiArchiveSource::new(
         Some(AgentType::Antigravity),

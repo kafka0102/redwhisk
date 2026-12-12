@@ -1,11 +1,14 @@
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
+use crate::db::issue_session_query::PRIMARY_SESSION_ORDER_SQL;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{
-    workspace_mode_to_str, AgentSessionAttention, AgentSessionRecord, AgentSessionStatus,
-    WorkspaceMode, WorktreeOwner,
+    workspace_mode_to_str, AgentSessionAttention, AgentSessionKind, AgentSessionRecord,
+    AgentSessionStatus, WorkspaceMode, WorktreeOwner,
 };
 use crate::types::issue::{issue_status_from_str, IssueStatus};
+
+pub(super) const AGENT_SESSION_RECORD_COLUMNS: &str = "id, project_id, issue_id, title, agent_profile_id, workflow_skill_name, provider_session_id, status, attention, working_dir, command_snapshot, prompt_snapshot, workspace_mode, target_branch, workspace_branch, workspace_path, origin_branch, worktree_owner, worktree_root_path, worktree_setup_command, log_path, latest_output, last_active_at, started_at, closed_at, number, display_mode, runtime_log_path, session_kind, parent_session_id, workflow_run_node_id";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentSessionListRow {
@@ -50,6 +53,9 @@ pub struct AgentSessionListRow {
     pub token_output: Option<i64>,
     pub token_cache: Option<i64>,
     pub provider_session_id: Option<String>,
+    pub session_kind: AgentSessionKind,
+    pub parent_session_id: Option<i64>,
+    pub workflow_run_node_id: Option<String>,
 }
 
 /// 运行中 TUI 会话及其 session log 用量同步所需的最小元信息。
@@ -80,14 +86,13 @@ impl<'connection> AgentSessionRepository<'connection> {
     }
 
     pub fn find_by_id(&self, id: i64) -> rusqlite::Result<Option<AgentSessionRecord>> {
+        let sql = format!(
+            "SELECT {AGENT_SESSION_RECORD_COLUMNS}
+             FROM agent_sessions
+             WHERE id = ?1 AND del = 0"
+        );
         self.connection
-            .query_row(
-                "SELECT id, project_id, issue_id, title, agent_profile_id, workflow_skill_name, provider_session_id, status, attention, working_dir, command_snapshot, prompt_snapshot, workspace_mode, target_branch, workspace_branch, workspace_path, origin_branch, worktree_owner, worktree_root_path, worktree_setup_command, log_path, latest_output, last_active_at, started_at, closed_at, number, display_mode, runtime_log_path
-                 FROM agent_sessions
-                 WHERE id = ?1 AND del = 0",
-                params![id],
-                agent_session_from_row,
-            )
+            .query_row(&sql, params![id], agent_session_from_row)
             .optional()
     }
 
@@ -150,14 +155,15 @@ impl<'connection> AgentSessionRepository<'connection> {
     }
 
     pub fn find_by_issue_id(&self, issue_id: i64) -> rusqlite::Result<Option<AgentSessionRecord>> {
+        let sql = format!(
+            "SELECT {AGENT_SESSION_RECORD_COLUMNS}
+             FROM agent_sessions
+             WHERE issue_id = ?1 AND del = 0
+             ORDER BY {PRIMARY_SESSION_ORDER_SQL}
+             LIMIT 1"
+        );
         self.connection
-            .query_row(
-                "SELECT id, project_id, issue_id, title, agent_profile_id, workflow_skill_name, provider_session_id, status, attention, working_dir, command_snapshot, prompt_snapshot, workspace_mode, target_branch, workspace_branch, workspace_path, origin_branch, worktree_owner, worktree_root_path, worktree_setup_command, log_path, latest_output, last_active_at, started_at, closed_at, number, display_mode, runtime_log_path
-                 FROM agent_sessions
-                 WHERE issue_id = ?1 AND del = 0",
-                params![issue_id],
-                agent_session_from_row,
-            )
+            .query_row(&sql, params![issue_id], agent_session_from_row)
             .optional()
     }
 
@@ -165,16 +171,15 @@ impl<'connection> AgentSessionRepository<'connection> {
         &self,
         issue_id: i64,
     ) -> rusqlite::Result<Option<AgentSessionRecord>> {
+        let sql = format!(
+            "SELECT {AGENT_SESSION_RECORD_COLUMNS}
+             FROM agent_sessions
+             WHERE issue_id = ?1
+             ORDER BY id DESC
+             LIMIT 1"
+        );
         self.connection
-            .query_row(
-                "SELECT id, project_id, issue_id, title, agent_profile_id, workflow_skill_name, provider_session_id, status, attention, working_dir, command_snapshot, prompt_snapshot, workspace_mode, target_branch, workspace_branch, workspace_path, origin_branch, worktree_owner, worktree_root_path, worktree_setup_command, log_path, latest_output, last_active_at, started_at, closed_at, number, display_mode, runtime_log_path
-                 FROM agent_sessions
-                 WHERE issue_id = ?1
-                 ORDER BY id DESC
-                 LIMIT 1",
-                params![issue_id],
-                agent_session_from_row,
-            )
+            .query_row(&sql, params![issue_id], agent_session_from_row)
             .optional()
     }
 
@@ -187,16 +192,15 @@ impl<'connection> AgentSessionRepository<'connection> {
         &self,
         issue_id: i64,
     ) -> rusqlite::Result<Option<AgentSessionRecord>> {
+        let sql = format!(
+            "SELECT {AGENT_SESSION_RECORD_COLUMNS}
+             FROM agent_sessions
+             WHERE issue_id = ?1 AND workspace_mode = 'worktree'
+             ORDER BY id DESC
+             LIMIT 1"
+        );
         self.connection
-            .query_row(
-                "SELECT id, project_id, issue_id, title, agent_profile_id, workflow_skill_name, provider_session_id, status, attention, working_dir, command_snapshot, prompt_snapshot, workspace_mode, target_branch, workspace_branch, workspace_path, origin_branch, worktree_owner, worktree_root_path, worktree_setup_command, log_path, latest_output, last_active_at, started_at, closed_at, number, display_mode, runtime_log_path
-                 FROM agent_sessions
-                 WHERE issue_id = ?1 AND workspace_mode = 'worktree'
-                 ORDER BY id DESC
-                 LIMIT 1",
-                params![issue_id],
-                agent_session_from_row,
-            )
+            .query_row(&sql, params![issue_id], agent_session_from_row)
             .optional()
     }
 
@@ -212,13 +216,16 @@ impl<'connection> AgentSessionRepository<'connection> {
         project_id: i64,
         workspace_path: &str,
     ) -> rusqlite::Result<Option<AgentSessionRecord>> {
+        let sql = format!(
+            "SELECT {AGENT_SESSION_RECORD_COLUMNS}
+             FROM agent_sessions
+             WHERE project_id = ?1 AND workspace_path = ?2 AND del = 0
+             ORDER BY started_at DESC, id DESC
+             LIMIT 1"
+        );
         self.connection
             .query_row(
-                "SELECT id, project_id, issue_id, title, agent_profile_id, workflow_skill_name, provider_session_id, status, attention, working_dir, command_snapshot, prompt_snapshot, workspace_mode, target_branch, workspace_branch, workspace_path, origin_branch, worktree_owner, worktree_root_path, worktree_setup_command, log_path, latest_output, last_active_at, started_at, closed_at, number, display_mode, runtime_log_path
-                 FROM agent_sessions
-                 WHERE project_id = ?1 AND workspace_path = ?2 AND del = 0
-                 ORDER BY started_at DESC, id DESC
-                 LIMIT 1",
+                &sql,
                 params![project_id, workspace_path],
                 agent_session_from_row,
             )
@@ -271,7 +278,10 @@ impl<'connection> AgentSessionRepository<'connection> {
                 agent_sessions.provider_session_id,
                 issues.source AS issue_source,
                 refs.provider AS issue_external_provider,
-                agent_sessions.target_branch AS target_branch
+                agent_sessions.target_branch AS target_branch,
+                agent_sessions.session_kind,
+                agent_sessions.parent_session_id,
+                agent_sessions.workflow_run_node_id
              FROM agent_sessions
              LEFT JOIN issues
                ON issues.id = agent_sessions.issue_id
@@ -414,12 +424,13 @@ impl<'connection> AgentSessionRepository<'connection> {
         &self,
         project_id: i64,
     ) -> rusqlite::Result<Vec<AgentSessionRecord>> {
-        let mut statement = self.connection.prepare(
-            "SELECT id, project_id, issue_id, title, agent_profile_id, workflow_skill_name, provider_session_id, status, attention, working_dir, command_snapshot, prompt_snapshot, workspace_mode, target_branch, workspace_branch, workspace_path, origin_branch, worktree_owner, worktree_root_path, worktree_setup_command, log_path, latest_output, last_active_at, started_at, closed_at, number, display_mode, runtime_log_path
+        let sql = format!(
+            "SELECT {AGENT_SESSION_RECORD_COLUMNS}
              FROM agent_sessions
              WHERE project_id = ?1 AND status = 'running' AND del = 0
-             ORDER BY last_active_at DESC, started_at DESC, id DESC",
-        )?;
+             ORDER BY last_active_at DESC, started_at DESC, id DESC"
+        );
+        let mut statement = self.connection.prepare(&sql)?;
 
         let sessions = statement
             .query_map(params![project_id], agent_session_from_row)?
@@ -636,10 +647,11 @@ impl<'connection> AgentSessionRepository<'connection> {
                worktree_setup_command,
                log_path,
                display_mode,
+               session_kind,
                list_inserted_at,
                last_active_at,
                started_at
-             ) VALUES (?1, ?2, NULL, ?3, ?4, 'running', 'none', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?19)",
+             ) VALUES (?1, ?2, NULL, ?3, ?4, 'running', 'none', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 'standalone', ?18, ?19, ?19)",
             params![
                 project_id,
                 number,
@@ -1114,18 +1126,19 @@ fn find_by_id_on_connection(
     connection: &Connection,
     id: i64,
 ) -> rusqlite::Result<Option<AgentSessionRecord>> {
+    let sql = format!(
+        "SELECT {AGENT_SESSION_RECORD_COLUMNS}
+         FROM agent_sessions
+         WHERE id = ?1 AND del = 0"
+    );
     connection
-        .query_row(
-            "SELECT id, project_id, issue_id, title, agent_profile_id, workflow_skill_name, provider_session_id, status, attention, working_dir, command_snapshot, prompt_snapshot, workspace_mode, target_branch, workspace_branch, workspace_path, origin_branch, worktree_owner, worktree_root_path, worktree_setup_command, log_path, latest_output, last_active_at, started_at, closed_at, number, display_mode, runtime_log_path
-             FROM agent_sessions
-             WHERE id = ?1 AND del = 0",
-            params![id],
-            agent_session_from_row,
-        )
+        .query_row(&sql, params![id], agent_session_from_row)
         .optional()
 }
 
-fn agent_session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentSessionRecord> {
+pub(super) fn agent_session_from_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<AgentSessionRecord> {
     Ok(AgentSessionRecord {
         id: row.get(0)?,
         project_id: row.get(1)?,
@@ -1155,6 +1168,10 @@ fn agent_session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AgentSess
         started_at: row.get(23)?,
         closed_at: row.get(24)?,
         number: row.get(25)?,
+        session_kind: AgentSessionKind::from_db_str(&row.get::<_, String>(28)?)
+            .ok_or(rusqlite::Error::InvalidQuery)?,
+        parent_session_id: row.get(29)?,
+        workflow_run_node_id: row.get(30)?,
     })
 }
 
@@ -1210,6 +1227,10 @@ fn agent_session_list_row_from_row(
             .get::<_, Option<String>>(37)?
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty()),
+        session_kind: AgentSessionKind::from_db_str(&row.get::<_, String>(41)?)
+            .ok_or(rusqlite::Error::InvalidQuery)?,
+        parent_session_id: row.get(42)?,
+        workflow_run_node_id: row.get(43)?,
     })
 }
 

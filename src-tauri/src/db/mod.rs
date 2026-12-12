@@ -1,4 +1,5 @@
 pub mod agent_profile_repository;
+pub mod agent_session_multi_repository;
 pub mod agent_session_repository;
 pub mod agent_session_standalone_repository;
 pub mod app_preferences_repository;
@@ -14,6 +15,7 @@ mod issue_external_ref_recovery_migration;
 pub mod issue_external_ref_repository;
 mod issue_remote_comments_migration;
 pub mod issue_repository;
+pub mod issue_session_query;
 pub mod issue_stage_repository;
 mod migration_list_tail;
 pub mod migrations;
@@ -24,3 +26,4 @@ pub mod project_terminal_shortcut_command_repository;
 pub mod saved_agent_skill_repository;
 pub mod tui_hook_preference_repository;
 pub mod user_profile_repository;
+pub mod worktree_refcount_repository;

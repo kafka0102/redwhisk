@@ -76,6 +76,7 @@ impl<'connection> AgentSessionStandaloneRepository<'connection> {
                worktree_setup_command,
                log_path,
                display_mode,
+               session_kind,
                startup_model,
                is_turn_running,
                list_inserted_at,
@@ -83,7 +84,7 @@ impl<'connection> AgentSessionStandaloneRepository<'connection> {
                started_at
              ) VALUES (
                ?1, ?2, NULL, ?3, ?4, ?5, 'running', 'none', ?6, ?7, ?8, ?9,
-               ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, 0, ?20, ?20, ?20
+               ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, 'standalone', ?19, 0, ?20, ?20, ?20
              )",
             params![
                 input.project_id,

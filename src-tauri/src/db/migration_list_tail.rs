@@ -39,6 +39,10 @@ pub(super) const ISSUES_SEVEN_STAGE_STATUS_MIGRATION_VERSION: &str =
     "0073_issues_seven_stage_status";
 const ISSUES_SEVEN_STAGE_STATUS_MIGRATION_SQL: &str =
     include_str!("../../migrations/0073_issues_seven_stage_status.sql");
+pub(super) const MULTI_SESSION_AND_WORKTREE_REFCOUNT_MIGRATION_VERSION: &str =
+    "0074_multi_session_and_worktree_refcount";
+const MULTI_SESSION_AND_WORKTREE_REFCOUNT_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0074_multi_session_and_worktree_refcount.sql");
 
 pub(super) fn migrations() -> Vec<Migration> {
     vec![
@@ -101,6 +105,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: ISSUES_SEVEN_STAGE_STATUS_MIGRATION_VERSION,
             sql: ISSUES_SEVEN_STAGE_STATUS_MIGRATION_SQL,
+        },
+        Migration {
+            version: MULTI_SESSION_AND_WORKTREE_REFCOUNT_MIGRATION_VERSION,
+            sql: MULTI_SESSION_AND_WORKTREE_REFCOUNT_MIGRATION_SQL,
         },
     ]
 }
@@ -308,3 +316,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "migration_0074_tests.rs"]
+mod migration_0074_tests;
