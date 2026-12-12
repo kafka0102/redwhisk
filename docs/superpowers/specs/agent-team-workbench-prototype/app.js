@@ -794,7 +794,7 @@ document.getElementById("app").addEventListener("click", function (e) {
   if (act === "append-wf-step") {
     var wfA = getWorkflow(target.getAttribute("data-wf-id")), nsId = "nd-" + Date.now();
     var tmA = getTeam(wfA.teamId);
-    wfA.steps.push({ id: nsId, name: "新节点", nodeType: "agent", enabled: true, optional: true, teamMemberId: tmA.members[0] ? tmA.members[0].id : "", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "", maxReworks: 3, reportMode: "card", instruction: "" });
+    wfA.steps.push({ id: nsId, name: "新节点", nodeType: "agent", enabled: true, optional: true, teamMemberId: tmA.members[0] ? tmA.members[0].id : "", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "", maxReworks: 1, reportMode: "card", instruction: "" });
     state.selectedWorkflowStepId = nsId; toast("已添加到末尾，可拖拽调整顺序"); render(); return;
   }
   if (act === "open-delete-wf-step-modal") {
@@ -902,7 +902,10 @@ document.getElementById("app").addEventListener("input", function (e) {
   else if (act === "edit-step-cmd") getWorkflowStep(getWorkflow(t.getAttribute("data-wf-id")), t.getAttribute("data-step-id")).command = t.value;
   else if (act === "edit-step-timeout") getWorkflowStep(getWorkflow(t.getAttribute("data-wf-id")), t.getAttribute("data-step-id")).timeoutSec = Number(t.value) || 300;
   else if (act === "edit-step-checklist") getWorkflowStep(getWorkflow(t.getAttribute("data-wf-id")), t.getAttribute("data-step-id")).approvalChecklist = t.value;
-  else if (act === "edit-step-reworks") getWorkflowStep(getWorkflow(t.getAttribute("data-wf-id")), t.getAttribute("data-step-id")).maxReworks = Number(t.value) || 3;
+  else if (act === "edit-step-reworks") {
+    var parsedRw = parseInt(t.value, 10);
+    getWorkflowStep(getWorkflow(t.getAttribute("data-wf-id")), t.getAttribute("data-step-id")).maxReworks = (!isNaN(parsedRw) && parsedRw >= 0) ? parsedRw : 1;
+  }
   else if (act === "edit-step-inst") getWorkflowStep(getWorkflow(t.getAttribute("data-wf-id")), t.getAttribute("data-step-id")).instruction = t.value;
   else if (act === "search-skills") { state.skillSearch = t.value; render(); }
   else if (act === "edit-skill-content") { var skE = state.data.skills.find(function (s) { return s.id === t.getAttribute("data-skill-id"); }); if (skE) skE.content = t.value; }

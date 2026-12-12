@@ -3,7 +3,6 @@
 /* ==================== 工作室（独立一级入口：智能体 / 技能 / 小队 / 工作流 / 标签） ==================== */
 function renderStudioView() {
   var h = '<div class="two-col-shell"><aside class="side-nav">';
-  h += '<div class="side-nav__group-title">工作室</div>';
   [
     ["agents", "bot", "智能体"],
     ["skills", "wrench", "技能"],
@@ -287,7 +286,7 @@ function renderStudioView() {
           h += '<div class="row-gap">';
           if (step.nodeType === "interactive") h += '<span class="badge">⏸ 需人工点「完成本阶段」</span>';
           else if (step.requireConfirmAfter) h += '<span class="badge">⏸ 完成后人工确认</span>';
-          if (rejTarget) h += '<span class="badge badge--running">↺ 不通过 → ' + esc(rejTarget.name) + " (≤" + (step.maxReworks || 3) + ")</span>";
+          if (rejTarget) h += '<span class="badge badge--running">↺ 不通过 → ' + esc(rejTarget.name) + " (≤" + (step.maxReworks != null ? step.maxReworks : 1) + ")</span>";
           h += "</div>";
         }
         h += "</div>";
@@ -322,7 +321,7 @@ function renderStudioView() {
 
       h += '<div style="display:grid;grid-template-columns:1fr 110px 140px;gap:10px">';
       h += '<div><div class="subtle" style="margin-bottom:3px">不通过打回（仅限严格上游）</div>' + renderDropdown("wf-step-reject", selStep.rejectToNodeId, upstreamOpts, "dd-wrap--full") + "</div>";
-      h += '<div><div class="subtle" style="margin-bottom:3px">返工上限</div><input class="input mono" data-action="edit-step-reworks" data-wf-id="' + esc(wf.id) + '" data-step-id="' + esc(selStep.id) + '" value="' + esc(selStep.maxReworks || 3) + '" /></div>';
+      h += '<div><div class="subtle" style="margin-bottom:3px">返工上限</div><input class="input mono" data-action="edit-step-reworks" data-wf-id="' + esc(wf.id) + '" data-step-id="' + esc(selStep.id) + '" value="' + esc(selStep.maxReworks != null ? selStep.maxReworks : 1) + '" /></div>';
       h += '<div><div class="subtle" style="margin-bottom:3px">进展汇报</div>' + renderDropdown("wf-step-report", selStep.reportMode || "card", [{ value: "card", label: "更新进度卡" }, { value: "comment", label: "另发结论评论" }, { value: "none", label: "不汇报" }], "dd-wrap--full") + "</div></div>";
 
       h += '<div><div class="subtle" style="margin-bottom:4px">节点任务指令（Markdown）</div>';

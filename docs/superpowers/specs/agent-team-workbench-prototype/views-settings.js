@@ -7,12 +7,14 @@ function renderSettingsView() {
   [["general", "sliders", "通用设置"], ["profile", "user", "个人资料"], ["board", "kanban", "Issue 看板"], ["projects", "folder", "项目管理"]].forEach(function (it) {
     h += '<button type="button" class="side-nav__item" data-action="set-settings-sec" data-sec="' + it[0] + '" aria-pressed="' + (state.settingsSection === it[0] ? "true" : "false") + '">' + icon(it[1]) + "<span>" + it[2] + "</span></button>";
   });
+  h += '<div class="side-nav__divider"></div>';
   h += '<div class="side-nav__group-title">项目</div>';
   var selProj = getProject(state.settingsProjectId);
   h += '<div class="side-nav__picker">' + renderDropdown("settings-proj", selProj.id, state.data.projects.map(function (p) { return { value: p.id, label: p.name }; }), "dd-wrap--full") + "</div>";
   [["proj-general", "info", "项目常规"], ["proj-issues", "kanban", "Issue 与完成"]].forEach(function (it) {
     h += '<button type="button" class="side-nav__item" data-action="set-settings-sec" data-sec="' + it[0] + '" aria-pressed="' + (state.settingsSection === it[0] ? "true" : "false") + '">' + icon(it[1]) + "<span>" + it[2] + "</span></button>";
   });
+  h += '<div class="side-nav__divider"></div>';
   h += '<div class="side-nav__group-title">其他</div>';
   h += '<button type="button" class="side-nav__item" data-action="set-settings-sec" data-sec="about" aria-pressed="' + (state.settingsSection === "about" ? "true" : "false") + '">' + icon("info") + "<span>关于</span></button>";
   h += '</aside><div class="content-pane"><div class="content-inner">';

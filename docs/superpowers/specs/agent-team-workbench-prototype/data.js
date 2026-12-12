@@ -192,7 +192,7 @@ function createInitialData() {
         useLeader: true,
         leaderMemberId: "m-clarify",
         maxDispatchRounds: 6,
-        description: "## 适用场景\n面向个人本地中大型功能交付，覆盖需求澄清、交互原型、TDD 编码与双轴评审。\n\n## 协作约定\n- 涉及 UI/布局调整时启用 `原型设计` 与 `View 走查`\n- 评审打回上限默认 **3 轮**，超限挂起待人工仲裁\n- 代码提交前必须跑通前端与 Rust 门禁",
+        description: "## 适用场景\n面向个人本地中大型功能交付，覆盖需求澄清、交互原型、TDD 编码与双轴评审。\n\n## 协作约定\n- 涉及 UI/布局调整时启用 `原型设计` 与 `View 走查`\n- 评审打回上限默认 **1 轮**，超限挂起待人工仲裁\n- 代码提交前必须跑通前端与 Rust 门禁",
         members: [
           { id: "m-clarify", name: "需求澄清", abbr: "澄", avatarColor: "#2563eb", summary: "多轮交互对齐需求边界与待决项", agentId: "ag-claude", model: "claude-sonnet-4-6", permission: "只读", requiredSkillIds: ["sk-grill"], availableSkillIds: [], instructions: "扮演需求架构师，逐条收敛模糊假设：\n- 明确成功标准与非目标\n- 输出结构化规格摘要供下游编码使用" },
           { id: "m-proto", name: "原型设计", abbr: "原", avatarColor: "#7c3aed", summary: "产出可交互单文件 HTML 原型", agentId: "ag-claude", model: "claude-opus-4-6", permission: "读写", requiredSkillIds: ["sk-proto"], availableSkillIds: ["sk-view"], instructions: "严格遵循 `docs/architecture-design/design-guide.md` 产出黑白灰、紧凑、零冗余文案的可交互 HTML 原型。" },
@@ -221,28 +221,28 @@ function createInitialData() {
         id: "tpl-fullstack",
         name: "标准研发交付流水线",
         steps: [
-          { id: "nd-clarify", name: "需求澄清", nodeType: "interactive", enabled: true, optional: false, teamMemberId: "m-clarify", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "", maxReworks: 0, reportMode: "comment", instruction: "与我多轮对话对齐范围与边界，完成后点击「完成本阶段」自动推进。" },
-          { id: "nd-proto", name: "原型设计", nodeType: "agent", enabled: true, optional: true, teamMemberId: "m-proto", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: true, rejectToNodeId: "nd-clarify", maxReworks: 2, reportMode: "card", instruction: "生成交互原型供确认，纯后端任务可在启动时跳过。" },
-          { id: "nd-dev", name: "开发实现", nodeType: "agent", enabled: true, optional: false, teamMemberId: "m-dev", modelOverride: "", command: "", timeoutSec: 600, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "nd-clarify", maxReworks: 3, reportMode: "card", instruction: "在独立 worktree 中按 TDD 完成实现并自跑单测，通过 `submit_gate_result` 交卷。" },
-          { id: "nd-cr", name: "Code Review", nodeType: "agent", enabled: true, optional: false, teamMemberId: "m-cr", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "nd-dev", maxReworks: 3, reportMode: "comment", instruction: "对照 `docs/agents/review-standards.md` 双轴审计变更；不通过提交 `rework` 自动打回「开发实现」。" },
-          { id: "nd-view", name: "View 走查", nodeType: "agent", enabled: true, optional: true, teamMemberId: "m-view", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "nd-dev", maxReworks: 2, reportMode: "card", instruction: "核对暗亮主题渲染、信息密度与交互边界。" },
-          { id: "nd-test", name: "集成测试", nodeType: "script", enabled: true, optional: false, teamMemberId: "", modelOverride: "", command: "bash scripts/check-frontend-gates.sh", timeoutSec: 600, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "nd-dev", maxReworks: 3, reportMode: "card", instruction: "退出码非 0 时自动将错误摘要回传「开发实现」修复；全部通过则流转至 Issue「待验收」。" }
+          { id: "nd-clarify", name: "需求澄清", nodeType: "interactive", enabled: true, optional: false, teamMemberId: "m-clarify", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "", maxReworks: 1, reportMode: "comment", instruction: "与我多轮对话对齐范围与边界，完成后点击「完成本阶段」自动推进。" },
+          { id: "nd-proto", name: "原型设计", nodeType: "agent", enabled: true, optional: true, teamMemberId: "m-proto", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: true, rejectToNodeId: "nd-clarify", maxReworks: 1, reportMode: "card", instruction: "生成交互原型供确认，纯后端任务可在启动时跳过。" },
+          { id: "nd-dev", name: "开发实现", nodeType: "agent", enabled: true, optional: false, teamMemberId: "m-dev", modelOverride: "", command: "", timeoutSec: 600, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "nd-clarify", maxReworks: 1, reportMode: "card", instruction: "在独立 worktree 中按 TDD 完成实现并自跑单测，通过 `submit_gate_result` 交卷。" },
+          { id: "nd-cr", name: "Code Review", nodeType: "agent", enabled: true, optional: false, teamMemberId: "m-cr", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "nd-dev", maxReworks: 1, reportMode: "comment", instruction: "对照 `docs/agents/review-standards.md` 双轴审计变更；不通过提交 `rework` 自动打回「开发实现」。" },
+          { id: "nd-view", name: "View 走查", nodeType: "agent", enabled: true, optional: true, teamMemberId: "m-view", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "nd-dev", maxReworks: 1, reportMode: "card", instruction: "核对暗亮主题渲染、信息密度与交互边界。" },
+          { id: "nd-test", name: "集成测试", nodeType: "script", enabled: true, optional: false, teamMemberId: "", modelOverride: "", command: "bash scripts/check-frontend-gates.sh", timeoutSec: 600, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "nd-dev", maxReworks: 1, reportMode: "card", instruction: "退出码非 0 时自动将错误摘要回传「开发实现」修复；全部通过则流转至 Issue「待验收」。" }
         ]
       },
       {
         id: "tpl-bugfix",
         name: "Bug 快速修复流水线",
         steps: [
-          { id: "bf-fix", name: "定位修复", nodeType: "agent", enabled: true, optional: false, teamMemberId: "mb-fix", modelOverride: "", command: "", timeoutSec: 450, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "", maxReworks: 2, reportMode: "card", instruction: "先落复现红测，再修复。" },
-          { id: "bf-cr", name: "回归评审", nodeType: "agent", enabled: true, optional: false, teamMemberId: "mb-cr", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "bf-fix", maxReworks: 3, reportMode: "comment", instruction: "核查修复边界，不通过打回「定位修复」。" },
-          { id: "bf-test", name: "门禁验证", nodeType: "script", enabled: true, optional: false, teamMemberId: "", modelOverride: "", command: "pnpm test", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "bf-fix", maxReworks: 2, reportMode: "card", instruction: "退出码 0 通过后流转至「待验收」。" }
+          { id: "bf-fix", name: "定位修复", nodeType: "agent", enabled: true, optional: false, teamMemberId: "mb-fix", modelOverride: "", command: "", timeoutSec: 450, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "", maxReworks: 1, reportMode: "card", instruction: "先落复现红测，再修复。" },
+          { id: "bf-cr", name: "回归评审", nodeType: "agent", enabled: true, optional: false, teamMemberId: "mb-cr", modelOverride: "", command: "", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "bf-fix", maxReworks: 1, reportMode: "comment", instruction: "核查修复边界，不通过打回「定位修复」。" },
+          { id: "bf-test", name: "门禁验证", nodeType: "script", enabled: true, optional: false, teamMemberId: "", modelOverride: "", command: "pnpm test", timeoutSec: 300, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "bf-fix", maxReworks: 1, reportMode: "card", instruction: "退出码 0 通过后流转至「待验收」。" }
         ]
       },
       {
         id: "tpl-single",
         name: "单步直出流水线",
         steps: [
-          { id: "sg-dev", name: "实现与自测", nodeType: "agent", enabled: true, optional: false, teamMemberId: "m-dev", modelOverride: "", command: "", timeoutSec: 600, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "", maxReworks: 2, reportMode: "card", instruction: "直接完成改动并验证后流转至「待验收」。" }
+          { id: "sg-dev", name: "实现与自测", nodeType: "agent", enabled: true, optional: false, teamMemberId: "m-dev", modelOverride: "", command: "", timeoutSec: 600, approvalChecklist: "", requireConfirmAfter: false, rejectToNodeId: "", maxReworks: 1, reportMode: "card", instruction: "直接完成改动并验证后流转至「待验收」。" }
         ]
       }
     ],
