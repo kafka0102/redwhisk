@@ -1,0 +1,88 @@
+# 任务 07：Rust 确定性工作流引擎 MVP、持久暂停、`submit_gate_result` 与双向桥
+
+## 元数据
+
+| 项目 | 内容 |
+| --- | --- |
+| 状态 | 待开始 |
+| GitHub Issue | [#20](https://github.com/kafka0102/redwhisk/issues/20) |
+| 前置依赖 | [任务 02（`#15`）](./task-02-loosen-issue-session-1to1-and-worktree-refcount.md)、[任务 03（`#16`）](./task-03-studio-nav-global-agents-and-dual-track-skills.md)、[任务 04（`#17`）](./task-04-global-teams-workflows-and-multi-link-labels.md)、[任务 05（`#18`）](./task-05-issues-board-pr-flow-detail-and-smart-launch.md)、[任务 06（`#19`）](./task-06-execution-workbench-tabs-rail-and-unified-composer.md) |
+| 直接后续 | [任务 08（`#21`）](./task-08-team-collab-streaming-steer-and-auto-fold.md)、[任务 09（`#22`）](./task-09-unified-issue-links-tracker-port-and-outbox-sync.md) |
+| 总计划 | [README](./README.md) |
+
+---
+
+## 目标
+
+自研落地 Rust 确定性工作流状态机 MVP（仅编排 Issue「进行中」内部阶段）：启动时冻结「工作流 + 小队 + 临时覆盖」快照，按 4 类原语与 DAG 边、`rejectTo` 严格上游返工（默认上限 `1` 轮）自动调度节点会话或脚本门禁，实现持久暂停与重启恢复、一次一会话独立 stdio MCP `submit_gate_result`，以及「自由对话 → 工作流」和「节点 → 真实 Session」双向桥。
+
+---
+
+## 上游承接
+
+- 开工时基于最新 `base` 分支，以 `base` 分支已合入代码与前序任务完成记录为唯一基准。
+- **承接任务 02（`#15`）**：依赖多 Session 绑定与 Worktree 引用计数，为各节点顺次启动和返工重开 Session。
+- **承接任务 03（`#16`）**：调用任务级指针式 Skill/常驻角色指令物化与交付回执校验器，在节点开启 Session 时准确注入角色上下文。
+- **承接任务 04（`#17`）**：消费 `agent_teams`、`team_members`、`workflow_definitions`（含 `interactive / agent / script / approval` 四类原语及 `max_reworks = 1` 默认值）。
+- **承接任务 05/06（`#18`/`#19`）**：响应来自「启动执行」弹窗的 `workflow` 启动请求，向「执行」工作区推送运行状态、待人工确认通知（触发任务 06 的角标与银白扫光）和成员会话映射。
+
+---
+
+## 范围与设计要求
+
+### 1. Run 快照表与确定性状态机
+- 新增 SQLite 迁移落盘 `workflow_runs` 与 `workflow_run_nodes`（含冻结的 JSON 快照、版本、`status` 含 `pending / running / waiting_approval / succeeded / skipped / stale / failed`、当前返工计数、开始与完成时间、关联 `session_id`）。
+- 严格遵循设计约束：启动即冻结快照，编辑全局工作流或小队不影响在途 Run；所有等待态（`waiting_approval`、`interactive` 等待人点击完成）持久化落库，应用重启后可原样恢复等待。
+- 全部启用节点成功后自动将 Issue 状态推进至 `review`（待验收）并通知执行列表状态流转；人工在待验收阶段打回时可回到指定节点重跑。
+
+### 2. 四类原语执行与 `submit_gate_result` 通道
+- **`interactive`（交互会话）**：开启真实 Session 与用户多轮对齐，仅当用户显式点击「完成本阶段」按钮才推进下游。
+- **`agent`（AI 自动）**：订阅现有事件广播（参考 [事件广播器](../../../../src-tauri/src/agent/agent_event_broadcaster.rs)），并向该会话独立注入受控的一次性 stdio MCP 工具 `submit_gate_result(decision = pass | rework | fail | human, summary, artifacts)`：
+  - `pass`：标记成功并自动启动下一启用节点（或等待 `require_confirm_after`）；
+  - `rework`：若未超节点 `max_reworks`（默认 `1`），自动将中间下游节点标 `stale` 并打回 `reject_to_node_id` 重开新会话附带打回理由；超限则转 `waiting_approval` 升至人工仲裁；
+  - `human` / `fail`：停泊等待人工决策，触发待确认通知。
+- **`script`（脚本门禁）**：继承交互式 `PATH` 在 Worktree 中执行校验命令，退出码 `0` 自动推进，非 `0` 按返工设置打回对应上游节点附带截断错误摘要，超限停泊人工。
+- **`approval`（人工关口）**：直接进入 `waiting_approval` 并支持「批准继续 / 补充重跑 / 退回上游」。
+
+### 3. 双向桥接与进度事实事件
+- **会话 → SOP（提升为工作流）**：自由对话或单 Agent 执行顶部菜单「转为工作流」可一键创建或关联本地 Issue 并带上当前摘要启动 `workflow_runs`。
+- **节点 ↔ 真实 Session**：工作区右栏小队成员小卡片可直接打开对应节点 Session 进行实操或继续对话，TUI 与结构化双模式完整可用。
+- 向内部总线广播标准化领域事件（节点启动、节点完成、需人工介入、流程完成），供任务 08 实时渲染和任务 09 异步 Outbox 回写消费。
+
+### 不做项（边界）
+- 本任务 MVP 先聚焦线性顺序 + `skipped` + `approval` + 单次/可配 `rejectTo` 返工，**不做**复杂条件表达式分支或跨节点并行屏障（子工作流/子 Issue 留待任务 10）。
+- 本任务**不做**小队协作的流式评论折叠界面与 `↳ 插话` UI（留待任务 08）。
+
+---
+
+## 原型对照
+
+以 [Agent Team 工作台交互原型](../../specs/agent-team-workbench-prototype/index.html) 以下交互为准：
+- 启动小队工作流后步骤条节点状态流转、`approval` 停泊、批准推进与「退回上游」弹窗选择严格祖先并附原因；
+- 自由对话/单 Agent 「转为工作流」弹窗；右侧「小队成员」卡片展示每个阶段开始时间、耗时与一键在中间 Tab 打开会话。
+
+---
+
+## 下游衔接
+
+- **交付给任务 08**：实时的节点步骤事件流（thinking/tool/output 原始结构化流）、Run 阶段完成/门禁暂停信号及成员独立 Session 跳转 ID。
+- **交付给任务 09**：标准化的领域进度事件（解耦 Tracker，仅表达本地节点/Run 阶段事实），供 Outbox 订阅写回远端。
+
+---
+
+## 验收标准
+
+- [ ] 启动工作流后在 SQLite 冻结快照；修改原模板或小队不影响在途 Run；应用重启后 `waiting_approval` / `interactive` 等待态完好恢复。
+- [ ] 四类原语端到端跑通：`submit_gate_result(pass / rework / human)` 与脚本非 0 退出码均按预期流转或单次返工，返工超上限后准确升级至人工确认并联动左栏角标与扫光。
+- [ ] 「自由对话/单 Agent 转为工作流」与「点击小队成员在 Tab 打开真实 Session」双向桥打通。
+- [ ] Rust 引擎单元测试、重启恢复测试与全量前后端门禁全部通过。
+
+---
+
+## 计划校准
+
+（待开工校准）
+
+## 完成记录
+
+（尚未开始）

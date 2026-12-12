@@ -1,0 +1,79 @@
+# 任务 09：统一 Issue 来源抽象（`issue_links`、`TrackerPort`、Outbox 进展回写与远程评论拉取）
+
+## 元数据
+
+| 项目 | 内容 |
+| --- | --- |
+| 状态 | 待开始 |
+| GitHub Issue | [#22](https://github.com/kafka0102/redwhisk/issues/22) |
+| 前置依赖 | [任务 01（`#14`）](./task-01-global-all-issue-bugfix-and-7-stage-model.md)、[任务 05（`#18`）](./task-05-issues-board-pr-flow-detail-and-smart-launch.md)、[任务 07（`#20`）](./task-07-deterministic-workflow-engine-mvp-and-bridges.md) |
+| 直接后续 | [任务 10（`#23`）](./task-10-multica-adapter-directives-and-retro-loop.md) |
+| 总计划 | [README](./README.md) |
+
+---
+
+## 目标
+
+将现有单一外键 `issue_external_refs` 泛化为多角色 **`issue_links`**（`origin / published / mirror`），扩展 **`TrackerPort`** 为统一能力适配器与能力探测声明，补齐生产路径长期缺失的**远程评论/事件增量拉取**，并落地**「先本地落库、后异步 Outbox 原地更新进展卡」**机制与「本地 Issue 推送到远程 / 关联已有远端」闭环，彻底解决历史评论写回空转与离线/只读阻塞问题。
+
+---
+
+## 上游承接
+
+- 开工时基于最新 `base` 分支，以 `base` 分支已合入代码与前序任务完成记录为唯一基准。
+- **承接任务 01（`#14`）**：基于已修复的全局 `All` 看板与 7 阶段模型（确保多源关联后的 `remote_lifecycle` 与本地 7 阶段始终正交不互覆盖）。
+- **承接任务 05（`#18`）**：接通 Issue 详情右侧「项目与关联」卡片中的「+ 关联远端 / 推送」与只读/失联恢复按钮，以及详情页带头像的统一评论动态流。
+- **承接任务 07（`#20`）**：订阅工作流引擎与直接会话 `TurnCompleted` 产出的标准化进展事实，自动生成本地进展卡并扇出至 Outbox。
+- 基于现有 [0061 外部引用迁移](../../../../src-tauri/migrations/0061_issue_external_refs.sql)、[完成写回](../../../../src-tauri/src/features/issue/completion/writeback.rs)、[远程时间轴 sync](../../../../src-tauri/src/features/issue/remote_timeline_sync.rs) 与 [ForgeIssuePort](../../../../src-tauri/src/features/issue/github_issue_mirror/port.rs) 展开 expand → contract 演进。
+
+---
+
+## 范围与设计要求
+
+### 1. `issue_links` 与 `project_issue_sources` 数据模型及迁移
+- 新建 `issue_links`（支持 `github / gitlab / multica`、`role = origin | published | mirror`、`remote_lifecycle`、`remote_revision`、`text_sync`、`progress_mode`、`capabilities_snapshot`、`sync_status` 含 `read_only`）；从旧表安全回填 `origin` 记录，迁移过渡期双写兼容。
+- 新建 `project_issue_sources` 以支持单项目挂接多来源配置（兼顾「项目设置 → Issue 与完成」旧配置兼容）。
+
+### 2. `TrackerPort` 能力探测、改评论与拉取生产评论
+- 扩展端口支持 `capabilities()` 能力声明（缺写权限平滑降级为 `read_only` 只落本地并前端提示，不抛阻塞异常）。
+- 实测固化 GitHub/GitLab 评论编辑方式（`gh api` / `glab api` PATCH/PUT）为 fixture 测试，补全 `post_comment` 与 `edit_comment`（原地更新进度卡）。
+- 打通生产同步管道中缺失的**远程评论与事件增量拉取**，并通过隐藏标记识别过滤我方推送的进展卡避免重复回流成人工评论。
+
+### 3. `issue_sync_outbox` 与进展回写管道
+- 新建 `issue_sync_outbox` 与 `issue_comment_remote_posts` 映射表，严格执行「本地先写、Outbox 异步退避投递」与防重复提交幂等键。
+- 支持节点进展 `card_plus_milestones`（同一张进度卡原地编辑刷新 + 关键里程碑节点及交付总结追加评论，同时修复现有交付评论空转问题），支持离线入队、恢复后按版本合并补发。
+- 支持从详情「项目与关联」发起「本地 Issue 推送到远端（带 `client_token` 崩溃查重与预览确认）」或「关联已有远端条目（明确以远端为准或以本地为准）」。
+
+### 不做项（边界）
+- 本任务完成通用端口、Outbox 与 GitHub/GitLab 双适配；**Multica 具体 REST 适配器与 PAT 钥匙串存储**拆入任务 10。
+
+---
+
+## 原型对照
+
+以 [Agent Team 工作台交互原型](../../specs/agent-team-workbench-prototype/index.html) **Issue 详情右侧「项目与关联」卡片（多 Link 角色显示、`read_only` 只读刷新提醒、`+ 关联远端` 弹窗）** 与 **评论动态流** 为准；业务协议严格依据 [统一 Issue 来源与进度同步设计 §三～§十一](../../specs/2026-12-11-unified-issue-source-and-progress-sync-design.md)。
+
+---
+
+## 下游衔接
+
+- **交付给任务 10**：完整的 `TrackerPort` Trait、`issue_links`、`issue_sync_outbox` 与能力降级/幂等框架，让任务 10 只需专注实现 Multica 适配器而不必重复造轮子。
+
+---
+
+## 验收标准
+
+- [ ] `issue_links` 成功从存量 `issue_external_refs` 回填，UI 支持查看主关联 + 镜像关联、`read_only` 降级提醒、推送到远端与关联已有条目。
+- [ ] 本地工作流节点运行或单 Agent 回合结束后，本地时间轴立刻追加/刷新，Outbox 异步原地刷新远端同一张进展卡；断网或权限只读时不阻塞本地执行，恢复后不发重帖。
+- [ ] 远程他人评论/状态变更能够正常拉取并带发送者头像展示在 Issue 详情动态中；推送本地 Issue 中途模拟失败重试不产生远端重复单。
+- [ ] 全量 Rust CLI fixture 集成测试与前后端门禁通过（测试不依赖外网和真实 token）。
+
+---
+
+## 计划校准
+
+（待开工校准）
+
+## 完成记录
+
+（尚未开始）
