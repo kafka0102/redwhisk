@@ -29,7 +29,7 @@ import {
   type AgentProfileRecord,
   type SavedAgentSkillRecord,
 } from "../../settings/settings-commands";
-import { mergeAgentProfilesByDisplayOrder } from "../../settings/merge-agent-profiles-by-display-order";
+import { mergeAgentProfilesByDisplayOrder } from "../../../shared/agents/agent-profile-order";
 import {
   listAgentSessions,
   resumeAgentSession,

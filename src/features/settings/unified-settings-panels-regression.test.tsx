@@ -6,7 +6,6 @@ import type { ProjectSummary } from "../../app/app";
 import { invokeCommand } from "../../shared/commands/command-client";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { selectShadcnOption } from "../../test/select-helpers";
-import { AgentsSettingsPanel } from "./settings-agents-panel";
 import { SkillsSettingsPanel } from "./settings-skills-panel";
 import { getUserProfile, updateUserProfile } from "./settings-commands";
 import { UnifiedSettingsActivity } from "./unified-settings-activity";
@@ -612,29 +611,7 @@ describe("UnifiedSettingsActivity project panels regression", () => {
     );
   });
 
-  it("keeps legacy AgentsSettingsPanel and SkillsSettingsPanel renderable until studio migration tickets land", () => {
-    const { unmount } = render(
-      <I18nProvider fixedLocale="zh">
-        <AgentsSettingsPanel
-          addForm={null}
-          deletingProfileId={null}
-          editingProfile={null}
-          errorMessage={null}
-          loadState="ready"
-          profiles={[]}
-          projectId={1}
-          scopeProfileCounts={{ global: 0, project: 0 }}
-          onAddFormChange={vi.fn()}
-          onDeleteProfile={vi.fn()}
-          onEditingProfileChange={vi.fn()}
-          onProfileSaved={vi.fn()}
-          onReorderProfiles={vi.fn()}
-        />
-      </I18nProvider>,
-    );
-    expect(screen.getByText("暂无智能体")).toBeInTheDocument();
-    unmount();
-
+  it("keeps legacy SkillsSettingsPanel renderable until studio migration ticket lands", () => {
     render(
       <I18nProvider fixedLocale="zh">
         <SkillsSettingsPanel

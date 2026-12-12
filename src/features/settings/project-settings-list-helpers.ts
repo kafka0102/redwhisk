@@ -1,14 +1,4 @@
-import type {
-  AgentProfileRecord,
-  SavedAgentSkillRecord,
-} from "./settings-commands";
-
-export function removeProfile(
-  currentProfiles: AgentProfileRecord[],
-  profileId: number,
-): AgentProfileRecord[] {
-  return currentProfiles.filter((profile) => profile.id !== profileId);
-}
+import type { SavedAgentSkillRecord } from "./settings-commands";
 
 export function mergeSkill(
   currentSkills: SavedAgentSkillRecord[],

@@ -1,4 +1,4 @@
-import type { AgentProfileRecord } from "../../settings/settings-commands";
+import type { AgentProfileRecord } from "../../../shared/commands/agent-profile-commands";
 import type { IssueRecord } from "../issue-commands";
 
 export interface RunPromptSource {

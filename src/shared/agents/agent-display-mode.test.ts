@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import type { AgentType } from "./agent-type";
 import {
   getDisplayModeDefaults,
   resolveDisplayModeOnAgentTypeChange,
 } from "./agent-display-mode";
-import type { AgentType } from "../../shared/agents/agent-type";
 
 describe("getDisplayModeDefaults", () => {
   it.each(["codex", "claude", "opencode", "grok", "antigravity"] as const)(

@@ -313,7 +313,6 @@ export interface AgentsFeatureMessages {
   effortMedium: string;
   effortHigh: string;
   effortXhigh: string;
-  agentTypeAlt: string;
   taskStatusLabelCompleted: string;
   taskStatusLabelInProgress: string;
   taskStatusLabelUpdated: string;

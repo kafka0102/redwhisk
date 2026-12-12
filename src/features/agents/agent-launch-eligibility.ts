@@ -1,4 +1,4 @@
-import type { AgentProfileRecord } from "../settings/settings-commands";
+import type { AgentProfileRecord } from "../../shared/commands/agent-profile-commands";
 import { isAgentProfileTypeVisible } from "../../shared/agents/agent-profile-visibility";
 
 // 会话入口（Issue Run 等）选择列表的可见性与可选择性判定。

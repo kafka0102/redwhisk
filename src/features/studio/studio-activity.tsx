@@ -12,6 +12,7 @@ import {
   DEFAULT_ACTIVITY_SIDEBAR_WIDTH,
   SIDEBAR_RESIZE_STEP,
 } from "../../shared/layout/sidebar-width";
+import { StudioAgentsPanel } from "./agents/studio-agents-panel";
 import { StudioLabelsSection } from "./studio-labels-panel";
 import { StudioMenu } from "./studio-menu";
 import { StudioPlaceholderPanel } from "./studio-placeholder-panel";
@@ -150,7 +151,9 @@ export function StudioActivity({
 
         <div className="studio-content-pane">
           <div className={`studio-content studio-content--${activeSection}`}>
-            {activeSection === "labels" ? (
+            {activeSection === "agents" ? (
+              <StudioAgentsPanel />
+            ) : activeSection === "labels" ? (
               <StudioLabelsSection
                 projectId={selectedProjectId}
                 onOpenSkills={() => handleSelectSection("skills")}

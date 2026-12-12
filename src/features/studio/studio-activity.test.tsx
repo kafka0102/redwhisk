@@ -192,6 +192,22 @@ function setupStudioInvokeMock(state: MockStudioBackendState) {
               : [...state.globalSkills],
         };
       }
+      case "list_agent_profiles":
+        return { profiles: [] };
+      case "discover_local_agent_clis":
+        return { profileStatuses: [], unconfiguredClis: [] };
+      case "detect_tui_hook_registration":
+        return {
+          codexRegistered: false,
+          grokRegistered: false,
+          antigravityRegistered: false,
+          codexHooksOutdated: false,
+          grokHooksOutdated: false,
+          antigravityHooksOutdated: false,
+          codexHooksFeatureEnabled: true,
+          channelAvailable: true,
+          registrationAllowed: true,
+        };
       default:
         return undefined;
     }
@@ -225,7 +241,7 @@ describe("StudioActivity", () => {
     setupStudioInvokeMock(createDefaultState());
   });
 
-  it("默认选中智能体占位并可切换小队/工作流占位与标签页，且支持键盘和拖拽调节分割线宽度", async () => {
+  it("默认选中智能体并可切换技能/小队/工作流占位与标签页，且支持键盘和拖拽调节分割线宽度", async () => {
     const user = userEvent.setup();
     renderStudio();
 
@@ -234,7 +250,9 @@ describe("StudioActivity", () => {
       "true",
     );
     expect(screen.getByRole("heading", { name: "智能体" })).toBeInTheDocument();
-    expect(screen.getByText("即将上线")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "刷新探测" }),
+    ).toBeInTheDocument();
     expect(invokeCommandMock).not.toHaveBeenCalledWith(
       "list_project_labels",
       expect.anything(),
@@ -268,6 +286,10 @@ describe("StudioActivity", () => {
     expect(Number(splitter.getAttribute("aria-valuenow"))).toBe(240);
     fireEvent.mouseUp(window);
     fireEvent.blur(window);
+
+    await user.click(screen.getByRole("button", { name: "技能" }));
+    expect(screen.getByRole("heading", { name: "技能" })).toBeInTheDocument();
+    expect(screen.getByText("即将上线")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "小队" }));
     expect(screen.getByRole("heading", { name: "小队" })).toBeInTheDocument();

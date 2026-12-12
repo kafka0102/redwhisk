@@ -85,16 +85,10 @@ export interface I18nMessages {
     closeTerminalDialog: string;
     color: string;
     command: string;
-    commandArgsTooltip: string;
-    commandAvailable: (commandName: string) => string;
-    commandTesting: string;
-    commandTest: string;
-    configuredAgents: string;
     delete: string;
     deleteConfirm: (profileName: string) => string;
     deleteTerminal: (terminalName: string) => string;
     edit: string;
-    editAgent: string;
     editLabel: string;
     editTerminal: (terminalName: string) => string;
     general: string;
@@ -110,10 +104,8 @@ export interface I18nMessages {
     loadingTerminals: string;
     menuLabel: string;
     name: string;
-    newAgent: string;
     newLabel: string;
     newTerminal: string;
-    noAgents: string;
     noLabels: string;
     noTerminals: string;
     none: string;
@@ -123,17 +115,6 @@ export interface I18nMessages {
     save: string;
     saving: string;
     scope: string;
-    agentProfileName: string;
-    agentTypeLabel: string;
-    agentCommand: string;
-    // ADR-0020：表单展示形式 / 启用状态 / 名称校验。ticket 05 使用。
-    agentNameTooLong: string;
-    displayMode: string;
-    displayModeJson: string;
-    displayModeTui: string;
-    enabled: string;
-    enabledYes: string;
-    enabledNo: string;
     skillLoadFailed: string;
     splitterLabel: string;
     status: string;
@@ -142,7 +123,6 @@ export interface I18nMessages {
     terminals: string;
     projectTerminals: string;
     terminalsStatus: string;
-    type: string;
     workflowSkill: string;
     workflowSkillSingle: string;
     worktreePath: string;

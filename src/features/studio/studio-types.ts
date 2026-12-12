@@ -7,7 +7,10 @@ export type StudioSection =
   | "workflows"
   | "labels";
 
-export type StudioPlaceholderSection = Exclude<StudioSection, "labels">;
+export type StudioPlaceholderSection = Exclude<
+  StudioSection,
+  "agents" | "labels"
+>;
 
 export interface StudioActivityProps {
   activeSection?: StudioSection;

@@ -1,12 +1,4 @@
 import { invokeCommand } from "../../shared/commands/command-client";
-import {
-  listAgentProfiles,
-  type AgentDisplayMode,
-  type AgentProfileListResponse,
-  type AgentProfileRecord,
-  type AgentScope,
-  type ListAgentProfilesInput,
-} from "../../shared/commands/standalone-agent-session-commands";
 import type { AgentSkillScope } from "../../shared/agent-skills/agent-skill-commands";
 import type {
   SavedAgentSkillPath,
@@ -18,16 +10,27 @@ import type {
 // 后端 AgentType 枚举（Codex/Claude）序列化为 "codex"/"claude"；
 // "claude_code" 为前端 UI 别名（agent-visuals 视作 Claude）。
 export type { AgentType } from "../../shared/agents/agent-type";
-import type { AgentType } from "../../shared/agents/agent-type";
 
-export type {
-  AgentDisplayMode,
-  AgentProfileListResponse,
-  AgentProfileRecord,
-  AgentScope,
-  ListAgentProfilesInput,
-};
-export { listAgentProfiles };
+export {
+  deleteAgentProfile,
+  detectCodexCommand,
+  listAgentProfiles,
+  previewAgentCommandArgs,
+  saveAgentDisplayOrder,
+  saveAgentProfile,
+  testAgentCommand,
+  type AgentCommandCheckResult,
+  type AgentDisplayMode,
+  type AgentProfileListResponse,
+  type AgentProfileRecord,
+  type AgentScope,
+  type DeleteAgentProfileInput,
+  type ListAgentProfilesInput,
+  type PreviewAgentCommandArgsInput,
+  type SaveAgentDisplayOrderInput,
+  type SaveAgentProfileInput,
+  type TestAgentCommandInput,
+} from "../../shared/commands/agent-profile-commands";
 
 export {
   listAgentSkills,
@@ -56,39 +59,6 @@ export {
   type SavedAgentSkillListResponse,
 } from "../../shared/agent-skills/managed-skill-commands";
 
-export const AGENT_PROFILE_LIMIT_PER_SCOPE = 30;
-
-export interface SaveAgentProfileInput {
-  id?: number;
-  name: string;
-  agentType: AgentType;
-  command: string;
-  scope: AgentScope;
-  projectId?: number | null;
-  mode: string;
-  dangerous: boolean;
-  defaultSkill: string;
-  promptTemplate: string;
-  displayMode: AgentDisplayMode;
-  enabled: boolean;
-}
-
-// ADR-0020：参数预览入参。与 Rust `PreviewAgentCommandArgsInput` 一一对应（camelCase）。
-export interface PreviewAgentCommandArgsInput {
-  agentType: AgentType;
-  command: string;
-  mode: string;
-  dangerous: boolean;
-}
-
-export interface DeleteAgentProfileInput {
-  id: number;
-}
-
-export interface SaveAgentDisplayOrderInput {
-  profileIds: number[];
-}
-
 export interface SaveSavedAgentSkillInput {
   id?: number;
   name: string;
@@ -103,12 +73,6 @@ export interface DeleteSavedAgentSkillInput {
 
 export type { SavedAgentSkillPath, SavedAgentSkillRecord, SkillSourceKind };
 
-export interface AgentCommandCheckResult {
-  command: string;
-  detectedAgentType?: AgentType;
-  versionOutput?: string;
-}
-
 export {
   USER_PROFILE_CHANGED_EVENT,
   getUserProfile,
@@ -117,57 +81,6 @@ export {
   type UserProfileChangedEvent,
   type UserProfileRecord,
 } from "../../shared/commands/user-profile-commands";
-
-export interface TestAgentCommandInput {
-  agentType: AgentType;
-  command: string;
-}
-
-export function detectCodexCommand(): Promise<AgentCommandCheckResult> {
-  return invokeCommand<AgentCommandCheckResult>("detect_codex_command");
-}
-
-export function testAgentCommand(
-  input: TestAgentCommandInput,
-): Promise<AgentCommandCheckResult> {
-  return invokeCommand<AgentCommandCheckResult>("test_agent_command", {
-    input,
-  });
-}
-
-export function saveAgentProfile(
-  input: SaveAgentProfileInput,
-): Promise<AgentProfileRecord> {
-  return invokeCommand<AgentProfileRecord>("save_agent_profile", {
-    input,
-  });
-}
-
-// ADR-0020：预览某 profile 启动时附带的命令行参数（不含命令本身）。
-// codex/claude 在 dangerous 下返回非空参数；opencode/grok 当前为空（占位 descriptor）。
-export function previewAgentCommandArgs(
-  input: PreviewAgentCommandArgsInput,
-): Promise<string[]> {
-  return invokeCommand<string[]>("preview_agent_command_args", {
-    input,
-  });
-}
-
-export function saveAgentDisplayOrder(
-  input: SaveAgentDisplayOrderInput,
-): Promise<void> {
-  return invokeCommand("save_agent_display_order", {
-    input,
-  });
-}
-
-export function deleteAgentProfile(
-  input: DeleteAgentProfileInput,
-): Promise<void> {
-  return invokeCommand("delete_agent_profile", {
-    input,
-  });
-}
 
 export function saveSavedAgentSkill(
   input: SaveSavedAgentSkillInput,
@@ -183,48 +96,4 @@ export function deleteSavedAgentSkill(
   return invokeCommand("delete_saved_agent_skill", {
     input,
   });
-}
-
-export type TuiHookAgentKind = "codex" | "grok" | "antigravity";
-
-export interface TuiHookRegistrationStatus {
-  codexRegistered: boolean;
-  grokRegistered: boolean;
-  antigravityRegistered: boolean;
-  codexHooksOutdated: boolean;
-  grokHooksOutdated: boolean;
-  antigravityHooksOutdated: boolean;
-  codexHooksFeatureEnabled: boolean;
-  channelAvailable: boolean;
-  registrationAllowed: boolean;
-}
-
-export interface TuiHookAgentInput {
-  agent: TuiHookAgentKind;
-}
-
-export function detectTuiHookRegistration(): Promise<TuiHookRegistrationStatus> {
-  return invokeCommand<TuiHookRegistrationStatus>(
-    "detect_tui_hook_registration",
-  );
-}
-
-export function installTuiHook(
-  input: TuiHookAgentInput,
-): Promise<TuiHookRegistrationStatus> {
-  return invokeCommand<TuiHookRegistrationStatus>("install_tui_hook", {
-    input,
-  });
-}
-
-export function uninstallTuiHook(
-  input: TuiHookAgentInput,
-): Promise<TuiHookRegistrationStatus> {
-  return invokeCommand<TuiHookRegistrationStatus>("uninstall_tui_hook", {
-    input,
-  });
-}
-
-export function enableCodexHooksFeature(): Promise<TuiHookRegistrationStatus> {
-  return invokeCommand<TuiHookRegistrationStatus>("enable_codex_hooks_feature");
 }

@@ -1,13 +1,10 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  listAgentProfiles,
   listSavedAgentSkills,
   reconcileSavedAgentSkills,
   refreshAgentSkills,
-  saveAgentDisplayOrder,
-  type AgentProfileRecord,
   type SavedAgentSkillRecord,
 } from "./settings-commands";
 import { useUnifiedSettingsResources } from "./use-unified-settings-resources";
@@ -18,37 +15,12 @@ vi.mock("./settings-commands", async () => {
   );
   return {
     ...actual,
-    listAgentProfiles: vi.fn(),
     listSavedAgentSkills: vi.fn(),
     reconcileSavedAgentSkills: vi.fn(),
     refreshAgentSkills: vi.fn(),
-    saveAgentDisplayOrder: vi.fn(),
-    deleteAgentProfile: vi.fn(),
     deleteSavedAgentSkill: vi.fn(),
   };
 });
-
-function makeProfile(
-  overrides: Partial<AgentProfileRecord>,
-): AgentProfileRecord {
-  return {
-    id: 1,
-    name: "Codex",
-    agentType: "codex",
-    command: "codex",
-    scope: "global",
-    projectId: null,
-    mode: "full-access",
-    dangerous: true,
-    defaultSkill: "",
-    promptTemplate: "",
-    del: 0,
-    displayMode: "json",
-    enabled: true,
-    displayOrder: 0,
-    ...overrides,
-  };
-}
 
 function makeSkill(
   overrides: Partial<SavedAgentSkillRecord>,
@@ -74,15 +46,9 @@ describe("useUnifiedSettingsResources", () => {
     vi.clearAllMocks();
     vi.mocked(reconcileSavedAgentSkills).mockResolvedValue({ changedCount: 0 });
     vi.mocked(refreshAgentSkills).mockResolvedValue({ changedCount: 0 });
-    vi.mocked(saveAgentDisplayOrder).mockResolvedValue(undefined);
   });
 
   it("无项目（selectedProjectId=null）时仅查询 global scope，且 effectiveScopeFilter 锁定为 global", async () => {
-    vi.mocked(listAgentProfiles).mockResolvedValue({
-      profiles: [
-        makeProfile({ id: 10, name: "Global Codex", scope: "global" }),
-      ],
-    });
     vi.mocked(listSavedAgentSkills).mockResolvedValue({
       skills: [makeSkill({ id: 30, name: "global-skill", scope: "global" })],
     });
@@ -97,89 +63,15 @@ describe("useUnifiedSettingsResources", () => {
     );
 
     await waitFor(() => {
-      expect(result.current.profilesLoadState).toBe("ready");
       expect(result.current.skillsLoadState).toBe("ready");
     });
 
     expect(result.current.effectiveScopeFilter).toBe("global");
-    expect(listAgentProfiles).toHaveBeenCalledTimes(1);
-    expect(listAgentProfiles).toHaveBeenCalledWith({
-      scope: "global",
-      projectId: null,
-    });
     expect(reconcileSavedAgentSkills).toHaveBeenCalledTimes(1);
     expect(reconcileSavedAgentSkills).toHaveBeenCalledWith({
       scope: "global",
       projectId: null,
     });
-    expect(result.current.filteredProfiles).toHaveLength(1);
-  });
-
-  it("过滤态下（scopeFilter=global）拖拽排序不丢失 project scope 与隐藏行顺序", async () => {
-    vi.mocked(listAgentProfiles).mockImplementation(async ({ scope }) => {
-      if (scope === "project") {
-        return {
-          profiles: [
-            makeProfile({
-              id: 1,
-              name: "Proj Agent",
-              scope: "project",
-              projectId: 7,
-              displayOrder: 0,
-            }),
-            makeProfile({
-              id: 3,
-              name: "Proj DeepSeek",
-              agentType: "deepseek",
-              scope: "project",
-              projectId: 7,
-              displayOrder: 2,
-            }),
-          ],
-        };
-      }
-      return {
-        profiles: [
-          makeProfile({
-            id: 2,
-            name: "Global A",
-            scope: "global",
-            displayOrder: 1,
-          }),
-          makeProfile({
-            id: 4,
-            name: "Global B",
-            scope: "global",
-            displayOrder: 3,
-          }),
-        ],
-      };
-    });
-    vi.mocked(listSavedAgentSkills).mockResolvedValue({ skills: [] });
-
-    const { result } = renderHook(() =>
-      useUnifiedSettingsResources({
-        selectedProjectId: 7,
-        activeSection: "agents",
-        scopeFilter: "global",
-        confirm: vi.fn().mockResolvedValue(true),
-      }),
-    );
-
-    await waitFor(() => {
-      expect(result.current.profilesLoadState).toBe("ready");
-    });
-
-    expect(result.current.filteredProfiles.map((item) => item.id)).toEqual([
-      2, 4,
-    ]);
-
-    await act(async () => {
-      await result.current.handleReorderProfiles([4, 2]);
-    });
-
-    expect(saveAgentDisplayOrder).toHaveBeenCalledWith({
-      profileIds: [1, 4, 3, 2],
-    });
+    expect(result.current.filteredSkills).toHaveLength(1);
   });
 });

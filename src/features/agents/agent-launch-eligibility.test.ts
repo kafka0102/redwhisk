@@ -5,7 +5,7 @@ import {
   pickDefaultLaunchSelectableProfile,
   resolveAgentProfileLaunchEligibility,
 } from "./agent-launch-eligibility";
-import type { AgentProfileRecord } from "../settings/settings-commands";
+import type { AgentProfileRecord } from "../../shared/commands/agent-profile-commands";
 
 function makeProfile(
   overrides: Partial<AgentProfileRecord>,

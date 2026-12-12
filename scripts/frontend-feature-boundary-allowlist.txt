@@ -1,7 +1,5 @@
 # 跨 feature 与 shared->feature import 存量棘轮：只允许删除条目，新增依赖必须下沉到 src/shared。
 # 格式：source path -> import specifier
-src/features/agents/agent-launch-eligibility.test.ts -> ../settings/settings-commands
-src/features/agents/agent-launch-eligibility.ts -> ../settings/settings-commands
 src/features/agents/session-pane/agent-tui-session-view.test.tsx -> ../../terminals/terminal-types
 src/features/agents/session-pane/agent-tui-session-view.tsx -> ../../terminals/terminal-surface
 src/features/agents/session-side-panel/session-issue-drawer.tsx -> ../../issues/issue-commands
@@ -60,10 +58,8 @@ src/features/issues/issue-mirror-board.test.tsx -> ../settings/issue-source-comm
 src/features/issues/issue-open-request.ts -> ../agents/session-workspace/session-workspace-types
 src/features/issues/issue-run/issue-run-dialog.tsx -> ../../agents/agent-launch-eligibility
 src/features/issues/issue-run/issue-run-dialog.tsx -> ../../agents/agent-session-commands
-src/features/issues/issue-run/issue-run-dialog.tsx -> ../../settings/merge-agent-profiles-by-display-order
 src/features/issues/issue-run/issue-run-dialog.tsx -> ../../settings/settings-commands
 src/features/issues/issue-run/run-model-select.tsx -> ../../agents/agent-stream-types
-src/features/issues/issue-run/run-prompt-builder.ts -> ../../settings/settings-commands
 src/features/issues/issue-run/use-run-agent-model.ts -> ../../agents/agent-session-commands
 src/features/issues/issue-run/use-run-agent-model.ts -> ../../agents/agent-stream-types
 src/features/issues/issue-source-filter.tsx -> ../settings/issue-source-commands
@@ -85,7 +81,6 @@ src/features/project/project-commands.ts -> ../settings/issue-source-commands
 src/features/settings/about-panel.tsx -> ../app-update/open-release-page
 src/features/settings/about-panel.tsx -> ../app-update/use-update-status
 src/features/settings/saved-agent-skill-form.tsx -> ../agents/agent-visuals
-src/features/settings/settings-agents-panel.tsx -> ../agents/agent-visuals
 src/features/settings/settings-general-panel.test.tsx -> ../project/project-commands
 src/features/settings/settings-general-panel.test.tsx -> ../project/project-forge-commands
 src/features/settings/settings-general-panel.tsx -> ../project/project-commands
@@ -97,7 +92,6 @@ src/features/settings/settings-issues-panel.test.tsx -> ../project/project-forge
 src/features/settings/settings-issues-panel.tsx -> ../project/project-commands
 src/features/settings/settings-issues-panel.tsx -> ../project/project-forge-commands
 src/features/settings/settings-skills-panel.tsx -> ../agents/agent-visuals
-src/features/settings/tui-hook-registration-card.tsx -> ../agents/agent-visuals
 src/features/terminals/project-terminal.tsx -> ../agents/agent-terminal-events
 src/shared/commands/command-client.test.ts -> ../../features/agents/agent-session-commands
 src/shared/commands/command-client.test.ts -> ../../features/issues/issue-commands

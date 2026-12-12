@@ -57,7 +57,6 @@ describe("locale resources", () => {
 
   it("tui hook card copy exists in zh and en without claiming trust", () => {
     const keys = [
-      "settings.tuiHookTitle",
       "settings.tuiHookScopeNotice",
       "settings.tuiHookTrustNotice",
       "settings.tuiHookKeepOthersNotice",
@@ -74,12 +73,8 @@ describe("locale resources", () => {
       "settings.tuiHookHelpLabel",
       "settings.tuiHookEnableFeature",
       "settings.tuiHookEnableFeatureShort",
-      "settings.tuiHookInstall",
       "settings.tuiHookUninstall",
       "settings.tuiHookRecheck",
-      "settings.tuiHookCodex",
-      "settings.tuiHookGrok",
-      "settings.tuiHookAntigravity",
     ];
     for (const key of keys) {
       expect(zhFlat[key], key).toBeTruthy();

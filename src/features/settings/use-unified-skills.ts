@@ -12,7 +12,13 @@ import {
   type SavedAgentSkillRecord,
 } from "./settings-commands";
 import type { SettingsScopeFilter } from "./unified-settings-types";
-import type { UnifiedConfirmFn } from "./use-unified-agent-profiles";
+
+export interface UnifiedConfirmFn {
+  (options: {
+    message: string;
+    confirmVariant?: "default" | "destructive";
+  }): Promise<boolean>;
+}
 
 export function useUnifiedSkills({
   selectedProjectId,

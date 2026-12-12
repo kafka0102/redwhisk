@@ -1,8 +1,16 @@
-import {
-  saveAgentDisplayOrder,
-  type AgentProfileRecord,
-} from "./settings-commands";
-import { isAgentProfileTypeVisible } from "../../shared/agents/agent-profile-visibility";
+import type { AgentProfileRecord } from "../commands/agent-profile-commands";
+import { isAgentProfileTypeVisible } from "./agent-profile-visibility";
+
+// ADR-0051：列表接口已按智能体显示顺序返回。项目级与全局级按该顺序穿插，
+// 不再按启用状态或 id 重排。
+export function mergeAgentProfilesByDisplayOrder(
+  projectProfiles: readonly AgentProfileRecord[],
+  globalProfiles: readonly AgentProfileRecord[],
+): AgentProfileRecord[] {
+  return [...projectProfiles, ...globalProfiles].sort(
+    (left, right) => left.displayOrder - right.displayOrder,
+  );
+}
 
 // 编辑已有行时保留原显示顺序；新出现的行接在当前 scope 列表最后。
 export function placeSavedAgentProfile(
@@ -27,31 +35,6 @@ export function placeSavedAgentProfile(
       0,
     ) + 1;
   return [...remaining, { ...savedProfile, displayOrder: nextOrder }];
-}
-
-export async function persistAgentDisplayOrder(
-  projectProfiles: readonly AgentProfileRecord[],
-  globalProfiles: readonly AgentProfileRecord[],
-  orderedIds: readonly number[],
-  onChange: (next: {
-    projectProfiles: AgentProfileRecord[];
-    globalProfiles: AgentProfileRecord[];
-  }) => void,
-): Promise<void> {
-  const previous = {
-    projectProfiles: [...projectProfiles],
-    globalProfiles: [...globalProfiles],
-  };
-  onChange({
-    projectProfiles: applyAgentDisplayOrder(projectProfiles, orderedIds),
-    globalProfiles: applyAgentDisplayOrder(globalProfiles, orderedIds),
-  });
-  try {
-    await saveAgentDisplayOrder({ profileIds: [...orderedIds] });
-  } catch (error) {
-    onChange(previous);
-    throw error;
-  }
 }
 
 export function applyAgentDisplayOrder(
@@ -86,24 +69,6 @@ export function mergeVisibleAgentOrderIntoAllProfiles(
     }
     const nextId = nextVisibleIds[visibleIndex];
     visibleIndex += 1;
-    return nextId ?? profile.id;
-  });
-}
-
-// 过滤态下子集重排：仅在子集占用的槽位内替换顺序，其他 scope 与隐藏行保持原槽位不变。
-export function mergeSubsetAgentOrderIntoAllProfiles(
-  allProfiles: readonly AgentProfileRecord[],
-  orderedSubsetIds: readonly number[],
-): number[] {
-  const subsetIdSet = new Set(orderedSubsetIds);
-  let subsetIndex = 0;
-
-  return allProfiles.map((profile) => {
-    if (!subsetIdSet.has(profile.id)) {
-      return profile.id;
-    }
-    const nextId = orderedSubsetIds[subsetIndex];
-    subsetIndex += 1;
     return nextId ?? profile.id;
   });
 }
