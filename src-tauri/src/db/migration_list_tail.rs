@@ -43,6 +43,10 @@ pub(super) const MULTI_SESSION_AND_WORKTREE_REFCOUNT_MIGRATION_VERSION: &str =
     "0074_multi_session_and_worktree_refcount";
 const MULTI_SESSION_AND_WORKTREE_REFCOUNT_MIGRATION_SQL: &str =
     include_str!("../../migrations/0074_multi_session_and_worktree_refcount.sql");
+pub(super) const DUAL_TRACK_SKILLS_AND_RECEIPTS_MIGRATION_VERSION: &str =
+    "0075_dual_track_skills_and_delivery_receipts";
+const DUAL_TRACK_SKILLS_AND_RECEIPTS_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0075_dual_track_skills_and_delivery_receipts.sql");
 
 pub(super) fn migrations() -> Vec<Migration> {
     vec![
@@ -109,6 +113,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: MULTI_SESSION_AND_WORKTREE_REFCOUNT_MIGRATION_VERSION,
             sql: MULTI_SESSION_AND_WORKTREE_REFCOUNT_MIGRATION_SQL,
+        },
+        Migration {
+            version: DUAL_TRACK_SKILLS_AND_RECEIPTS_MIGRATION_VERSION,
+            sql: DUAL_TRACK_SKILLS_AND_RECEIPTS_MIGRATION_SQL,
         },
     ]
 }
@@ -320,3 +328,7 @@ mod tests {
 #[cfg(test)]
 #[path = "migration_0074_tests.rs"]
 mod migration_0074_tests;
+
+#[cfg(test)]
+#[path = "migration_0075_tests.rs"]
+mod migration_0075_tests;

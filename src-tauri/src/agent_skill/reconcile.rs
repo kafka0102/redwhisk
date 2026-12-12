@@ -6,7 +6,7 @@ use crate::db::saved_agent_skill_repository::{SavedAgentSkillRepository, SavedAg
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_skill::{AgentSkillRecord, AgentSkillScope};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
-use crate::types::saved_agent_skill::SavedAgentSkillPath;
+use crate::types::saved_agent_skill::{SavedAgentSkillPath, SkillSourceKind};
 
 /// 按 Codex → Claude → OpenCode → Grok，再按 path 字典序规范化 skill_paths，便于稳定比较与写回。
 pub fn normalize_skill_paths(paths: &[SavedAgentSkillPath]) -> Vec<SavedAgentSkillPath> {
@@ -61,13 +61,17 @@ pub fn scanned_skills_for_reconcile(
 }
 
 /// 规划需要对账写回的已添加技能：返回 (id, 规范化后的新 paths)。
-/// 仅包含 skill_paths 相对当前扫描有变化的行。
+/// 仅包含 `source_kind == Local` 且 skill_paths 相对当前扫描有变化的行；
+/// `Managed` 托管技能绝不参与本地扫描对账。
 pub fn plan_saved_skill_path_updates(
     saved: &[SavedAgentSkillRow],
     scanned: &[AgentSkillRecord],
 ) -> Vec<(i64, Vec<SavedAgentSkillPath>)> {
     let mut updates = Vec::new();
     for row in saved {
+        if row.source_kind != SkillSourceKind::Local {
+            continue;
+        }
         let next_paths = skill_paths_from_scanned(scanned, &row.name);
         if !skill_paths_equivalent(&row.skill_paths, &next_paths) {
             updates.push((row.id, next_paths));
@@ -94,6 +98,9 @@ pub fn reconcile_saved_skills_in_data_dir(
         let Some(existing) = repository.find_skill_by_id(*id).map_err(database_error)? else {
             continue;
         };
+        if existing.source_kind != SkillSourceKind::Local {
+            continue;
+        }
         repository
             .save_skill(
                 Some(existing.id),

@@ -181,6 +181,74 @@ fn reconcile_writes_empty_paths_and_returns_changed_count() {
 }
 
 #[test]
+fn reconcile_skips_managed_skills_while_updating_local_skills() {
+    use crate::db::saved_agent_skill_repository::SaveDualTrackSkillInput;
+    use crate::types::saved_agent_skill::SkillSourceKind;
+
+    let temp = tempfile::tempdir().expect("temp");
+    let database = DatabaseConfig::new(temp.path()).open().expect("db");
+    MigrationRunner::default()
+        .run(&database.connection)
+        .expect("migrate");
+    let repository = SavedAgentSkillRepository::new(&database.connection);
+    let managed = repository
+        .save_dual_track_skill(SaveDualTrackSkillInput {
+            id: None,
+            name: "shared-name",
+            scope: &AgentSkillScope::Global,
+            project_id: None,
+            skill_paths: &[path(AgentType::Claude, "/managed/original/SKILL.md")],
+            source_kind: SkillSourceKind::Managed,
+            source_origin: "zip",
+            source_url: None,
+            managed_path: Some("/data/skills/shared-name"),
+            content_sha256: Some("sha256"),
+            summary: "managed",
+        })
+        .expect("save managed");
+    let local = repository
+        .save_skill(
+            None,
+            "local-name",
+            &AgentSkillScope::Global,
+            None,
+            &[path(AgentType::Codex, "/old/local/SKILL.md")],
+        )
+        .expect("save local");
+    drop(repository);
+    drop(database);
+
+    let scanned = vec![
+        scanned("shared-name", AgentType::Codex, "/local-scan/shared-name"),
+        scanned("local-name", AgentType::Codex, "/new/local/SKILL.md"),
+    ];
+    let changed =
+        reconcile_saved_skills_in_data_dir(temp.path(), &scanned, &AgentSkillScope::Global, None)
+            .expect("reconcile");
+
+    assert_eq!(changed, 1);
+
+    let database = DatabaseConfig::new(temp.path()).open().expect("db");
+    let repository = SavedAgentSkillRepository::new(&database.connection);
+    let managed_after = repository
+        .find_skill_by_id(managed.id)
+        .expect("read managed")
+        .unwrap();
+    let local_after = repository
+        .find_skill_by_id(local.id)
+        .expect("read local")
+        .unwrap();
+    assert_eq!(
+        managed_after.skill_paths,
+        vec![path(AgentType::Claude, "/managed/original/SKILL.md")]
+    );
+    assert_eq!(
+        local_after.skill_paths,
+        vec![path(AgentType::Codex, "/new/local/SKILL.md")]
+    );
+}
+
+#[test]
 fn scanned_skills_for_reconcile_global_scope_uses_only_global() {
     let global = vec![scanned("demo", AgentType::Codex, "/global/demo")];
     let project = vec![scanned_project(
@@ -339,5 +407,11 @@ fn row(id: i64, name: &str, skill_paths: Vec<SavedAgentSkillPath>) -> SavedAgent
         project_id: None,
         skill_paths,
         del: 0,
+        source_kind: crate::types::saved_agent_skill::SkillSourceKind::Local,
+        source_origin: "local_scan".to_string(),
+        source_url: None,
+        managed_path: None,
+        content_sha256: None,
+        summary: String::new(),
     }
 }

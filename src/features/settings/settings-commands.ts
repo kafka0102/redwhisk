@@ -89,12 +89,20 @@ export interface SavedAgentSkillPath {
   path: string;
 }
 
+export type SkillSourceKind = "managed" | "local";
+
 export interface SavedAgentSkillRecord {
   id: number;
   name: string;
   scope: AgentSkillScope;
   projectId: number | null;
   skillPaths: SavedAgentSkillPath[];
+  sourceKind: SkillSourceKind;
+  sourceOrigin: string;
+  sourceUrl: string | null;
+  managedPath: string | null;
+  contentSha256: string | null;
+  summary: string;
 }
 
 export interface SaveSavedAgentSkillInput {

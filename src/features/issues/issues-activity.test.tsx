@@ -263,6 +263,22 @@ const getProjectGitBranchesMock = vi.mocked(getProjectGitBranches);
 const injectAgentSessionPromptMock = vi.mocked(injectAgentSessionPrompt);
 const resumeAgentSessionMock = vi.mocked(resumeAgentSession);
 const listAgentSessionsMock = vi.mocked(listAgentSessions);
+
+function makeLocalSkillRecord(id: number, name: string, path: string) {
+  return {
+    id,
+    name,
+    scope: "global" as const,
+    projectId: null,
+    skillPaths: [{ agentType: "codex" as const, path }],
+    sourceKind: "local" as const,
+    sourceOrigin: "local_scan",
+    sourceUrl: null,
+    managedPath: null,
+    contentSha256: null,
+    summary: "",
+  };
+}
 const listAgentProfileModelsMock = vi.mocked(listAgentProfileModels);
 const listIssuesMock = vi.mocked(listIssues);
 const markIssueReviewMock = vi.mocked(markIssueReview);
@@ -694,18 +710,11 @@ describe("IssuesActivity", () => {
       skills:
         scope === "global"
           ? [
-              {
-                id: 1,
-                name: "bmad-dev-story",
-                scope: "global",
-                projectId: null,
-                skillPaths: [
-                  {
-                    agentType: "codex",
-                    path: "/home/me/.agents/skills/bmad-dev-story/SKILL.md",
-                  },
-                ],
-              },
+              makeLocalSkillRecord(
+                1,
+                "bmad-dev-story",
+                "/home/me/.agents/skills/bmad-dev-story/SKILL.md",
+              ),
             ]
           : [],
     }));
@@ -3858,30 +3867,16 @@ describe("IssuesActivity", () => {
     });
     listSavedAgentSkillsMock.mockResolvedValue({
       skills: [
-        {
-          id: 1,
-          name: "skill-a",
-          scope: "global",
-          projectId: null,
-          skillPaths: [
-            {
-              agentType: "codex",
-              path: "/home/me/.agents/skills/skill-a/SKILL.md",
-            },
-          ],
-        },
-        {
-          id: 2,
-          name: "skill-b",
-          scope: "global",
-          projectId: null,
-          skillPaths: [
-            {
-              agentType: "codex",
-              path: "/home/me/.agents/skills/skill-b/SKILL.md",
-            },
-          ],
-        },
+        makeLocalSkillRecord(
+          1,
+          "skill-a",
+          "/home/me/.agents/skills/skill-a/SKILL.md",
+        ),
+        makeLocalSkillRecord(
+          2,
+          "skill-b",
+          "/home/me/.agents/skills/skill-b/SKILL.md",
+        ),
       ],
     });
 

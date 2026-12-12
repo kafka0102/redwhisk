@@ -113,6 +113,12 @@ function makeSkill(
     scope: "global",
     projectId: null,
     skillPaths: [],
+    sourceKind: "local",
+    sourceOrigin: "local_scan",
+    sourceUrl: null,
+    managedPath: null,
+    contentSha256: null,
+    summary: "",
     ...overrides,
   };
 }

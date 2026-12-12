@@ -182,6 +182,12 @@ describe("SavedAgentSkillForm", () => {
           path: "/old/path/SKILL.md",
         },
       ],
+      sourceKind: "local",
+      sourceOrigin: "local_scan",
+      sourceUrl: null,
+      managedPath: null,
+      contentSha256: null,
+      summary: "",
     };
 
     render(
@@ -231,6 +237,12 @@ describe("SavedAgentSkillForm", () => {
           path: "/old/path/SKILL.md",
         },
       ],
+      sourceKind: "local",
+      sourceOrigin: "local_scan",
+      sourceUrl: null,
+      managedPath: null,
+      contentSha256: null,
+      summary: "",
     };
 
     render(
@@ -281,6 +293,12 @@ describe("SavedAgentSkillForm", () => {
           path: "/home/me/.agents/skills/demo-skill/SKILL.md",
         },
       ],
+      sourceKind: "local",
+      sourceOrigin: "local_scan",
+      sourceUrl: null,
+      managedPath: null,
+      contentSha256: null,
+      summary: "",
     };
     saveSavedAgentSkillMock.mockResolvedValue(saved);
 
@@ -295,6 +313,12 @@ describe("SavedAgentSkillForm", () => {
           path: "/old/path/SKILL.md",
         },
       ],
+      sourceKind: "local",
+      sourceOrigin: "local_scan",
+      sourceUrl: null,
+      managedPath: null,
+      contentSha256: null,
+      summary: "",
     };
 
     render(
@@ -364,6 +388,12 @@ describe("SavedAgentSkillForm", () => {
           path: "/old/path/SKILL.md",
         },
       ],
+      sourceKind: "local",
+      sourceOrigin: "local_scan",
+      sourceUrl: null,
+      managedPath: null,
+      contentSha256: null,
+      summary: "",
     };
 
     render(

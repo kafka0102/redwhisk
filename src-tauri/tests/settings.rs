@@ -102,6 +102,12 @@ fn settings_migration_creates_saved_agent_skills_table() {
             "del",
             "created_at",
             "updated_at",
+            "source_kind",
+            "source_origin",
+            "source_url",
+            "managed_path",
+            "content_sha256",
+            "summary",
         ],
     );
 }

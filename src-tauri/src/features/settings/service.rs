@@ -836,6 +836,12 @@ fn saved_agent_skill_record_from_row(
         scope: row.scope,
         project_id: row.project_id,
         skill_paths: row.skill_paths,
+        source_kind: row.source_kind,
+        source_origin: row.source_origin,
+        source_url: row.source_url,
+        managed_path: row.managed_path,
+        content_sha256: row.content_sha256,
+        summary: row.summary,
     }
 }
 

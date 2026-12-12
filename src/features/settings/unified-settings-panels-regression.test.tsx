@@ -322,6 +322,26 @@ function setupDefaultInvokeCommandMock(overrides?: {
   });
 }
 
+function makeLocalSkillRecord(
+  id: number,
+  name: string,
+  skillPaths: Array<{ agentType: "codex" | "opencode"; path: string }>,
+) {
+  return {
+    id,
+    name,
+    scope: "global" as const,
+    projectId: null,
+    skillPaths,
+    sourceKind: "local" as const,
+    sourceOrigin: "local_scan",
+    sourceUrl: null,
+    managedPath: null,
+    contentSha256: null,
+    summary: "",
+  };
+}
+
 function setupDefaultSettingsMocks() {
   vi.useRealTimers();
   window.localStorage.clear();
@@ -415,18 +435,12 @@ function setupDefaultSettingsMocks() {
       scope === "project"
         ? []
         : [
-            {
-              id: 1,
-              name: "codex-global",
-              scope: "global",
-              projectId: null,
-              skillPaths: [
-                {
-                  agentType: "codex",
-                  path: "/home/me/.agents/skills/codex-global/SKILL.md",
-                },
-              ],
-            },
+            makeLocalSkillRecord(1, "codex-global", [
+              {
+                agentType: "codex",
+                path: "/home/me/.agents/skills/codex-global/SKILL.md",
+              },
+            ]),
           ],
   }));
   reconcileSavedAgentSkillsMock.mockResolvedValue({ changedCount: 0 });
@@ -738,30 +752,18 @@ describe("UnifiedSettingsActivity project panels regression", () => {
       if (scope === "project") return { skills: [] };
       return {
         skills: [
-          {
-            id: 1,
-            name: "label-skill-a",
-            scope: "global",
-            projectId: null,
-            skillPaths: [
-              {
-                agentType: "codex",
-                path: "/home/me/.agents/skills/label-skill-a/SKILL.md",
-              },
-            ],
-          },
-          {
-            id: 2,
-            name: "label-skill-b",
-            scope: "global",
-            projectId: null,
-            skillPaths: [
-              {
-                agentType: "codex",
-                path: "/home/me/.agents/skills/label-skill-b/SKILL.md",
-              },
-            ],
-          },
+          makeLocalSkillRecord(1, "label-skill-a", [
+            {
+              agentType: "codex",
+              path: "/home/me/.agents/skills/label-skill-a/SKILL.md",
+            },
+          ]),
+          makeLocalSkillRecord(2, "label-skill-b", [
+            {
+              agentType: "codex",
+              path: "/home/me/.agents/skills/label-skill-b/SKILL.md",
+            },
+          ]),
         ],
       };
     });
@@ -1011,22 +1013,16 @@ describe("UnifiedSettingsActivity project panels regression", () => {
         scope === "project"
           ? []
           : [
-              {
-                id: 1,
-                name: "codex-global",
-                scope: "global",
-                projectId: null,
-                skillPaths: [
-                  {
-                    agentType: "codex",
-                    path: "/home/me/.agents/skills/codex-global/SKILL.md",
-                  },
-                  {
-                    agentType: "opencode",
-                    path: "/home/me/.agents/skills/codex-global/SKILL.md",
-                  },
-                ],
-              },
+              makeLocalSkillRecord(1, "codex-global", [
+                {
+                  agentType: "codex",
+                  path: "/home/me/.agents/skills/codex-global/SKILL.md",
+                },
+                {
+                  agentType: "opencode",
+                  path: "/home/me/.agents/skills/codex-global/SKILL.md",
+                },
+              ]),
             ],
     }));
 
@@ -1061,15 +1057,7 @@ describe("UnifiedSettingsActivity project panels regression", () => {
       skills:
         scope === "project"
           ? []
-          : [
-              {
-                id: 2,
-                name: "missing-skill",
-                scope: "global",
-                projectId: null,
-                skillPaths: [],
-              },
-            ],
+          : [makeLocalSkillRecord(2, "missing-skill", [])],
     }));
 
     renderUnifiedInEnglish({ activeSection: "skills" });

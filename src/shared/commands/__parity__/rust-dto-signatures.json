@@ -1925,11 +1925,17 @@
     },
     "SavedAgentSkillRecord": {
       "fields": {
+        "contentSha256": "required",
         "id": "required",
+        "managedPath": "required",
         "name": "required",
         "projectId": "required",
         "scope": "required",
-        "skillPaths": "required"
+        "skillPaths": "required",
+        "sourceKind": "required",
+        "sourceOrigin": "required",
+        "sourceUrl": "required",
+        "summary": "required"
       }
     },
     "SendAgentCommitPromptInput": {
@@ -2963,6 +2969,13 @@
         "session_prompt_injected",
         "session_attention_requested",
         "session_attention_cleared"
+      ]
+    },
+    "SkillSourceKind": {
+      "rename": "snake_case",
+      "variants": [
+        "managed",
+        "local"
       ]
     },
     "SubagentRosterStatus": {
