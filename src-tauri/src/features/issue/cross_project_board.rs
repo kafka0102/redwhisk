@@ -197,3 +197,7 @@ fn project_query_error(error: rusqlite::Error) -> CommandError {
     .with_reason("queryFailed")
     .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
 }
+
+#[cfg(test)]
+#[path = "cross_project_board_remote_tests.rs"]
+mod cross_project_board_remote_tests;

@@ -65,9 +65,14 @@ export function SingleWindowGlobalIssuesCreateButton({
   onRequestAddProject: () => void;
 }): ReactElement {
   const { t } = useI18n();
+  // 全局看板新建入口统一过滤隐藏项目，避免各调用方重复叠写门控。
+  const visibleProjects = useMemo(
+    () => projects.filter((project) => !project.hiddenInAll),
+    [projects],
+  );
   return (
     <SingleWindowProjectPickerPopover
-      projects={projects}
+      projects={visibleProjects}
       align="end"
       listAriaLabel={t("singleWindow.newIssueProjectListAriaLabel")}
       renderTrigger={() => (
@@ -173,14 +178,14 @@ export function SingleWindowGlobalIssuesBoard({
       return false;
     }
 
-    async function runReload() {
+    async function runLoad(options?: { silent?: boolean }) {
       if (isRefreshInFlight) {
         hasPendingRefresh = true;
         return;
       }
       isRefreshInFlight = true;
       try {
-        if (await loadBoard({ silent: true })) {
+        if (await loadBoard(options)) {
           hasPendingRefresh = true;
         }
       } finally {
@@ -198,11 +203,11 @@ export function SingleWindowGlobalIssuesBoard({
       }
       refreshTimer = window.setTimeout(() => {
         refreshTimer = null;
-        void runReload();
+        void runLoad({ silent: true });
       }, GLOBAL_ISSUES_REFRESH_DEBOUNCE_MS);
     }
 
-    void loadBoard();
+    void runLoad();
 
     const unsubscribeSession =
       subscribeTauriEvent<AgentSessionListChangedEvent>(

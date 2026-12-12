@@ -4,6 +4,7 @@ use crate::db::issue_external_ref_repository::{
     normalize_forge_host, IssueExternalRefRepository, NewIssueExternalRef,
 };
 use crate::db::issue_repository::IssueRepository;
+use crate::db::issue_stage_repository::IssueStageRepository;
 use crate::db::project_issue_source_repository::ProjectIssueSourceRepository;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{issue_status_to_str, IssueStatus};
@@ -233,33 +234,34 @@ fn insert_new(
     remote: &RemoteIssue,
     now_ms: i64,
 ) -> Result<(), CommandError> {
-    let tx = connection.unchecked_transaction().map_err(persistence)?;
-    let created = IssueRepository::insert_in_transaction(
-        &tx,
-        project_id,
-        remote.title.trim(),
-        &remote.body,
-        "[]",
-    )
-    .map_err(persistence)?;
-    let refs = IssueExternalRefRepository::new(connection);
-    refs.set_source_remote(created.id).map_err(persistence)?;
     let decision = decide(
         IssueStatus::Backlog,
         remote.state == RemoteIssueState::Open,
         false,
         false,
     );
-    if decision.next != IssueStatus::Backlog {
-        IssueRepository::update_status_in_transaction(&tx, project_id, created.id, decision.next)
-            .map_err(persistence)?;
-    }
+    let imported_at = if remote.updated_at > 0 {
+        remote.updated_at
+    } else {
+        now_ms
+    };
+    let tx = connection.unchecked_transaction().map_err(persistence)?;
+    let issue_id = IssueStageRepository::insert_remote_mirror_in_transaction(
+        &tx,
+        project_id,
+        remote.title.trim(),
+        &remote.body,
+        decision.next,
+        imported_at,
+    )
+    .map_err(persistence)?;
+    let refs = IssueExternalRefRepository::new(connection);
     let labels_json = json_list(&remote.labels);
     let (scheme, resolved_host) =
         crate::features::issue::remote_avatar_url::scheme_and_host(&remote.url, host);
     let assignees_json = super::assignee::assignees_json(remote, &scheme, &resolved_host);
     refs.insert_ref(&ref_row(
-        created.id,
+        issue_id,
         project_id,
         provider,
         host,

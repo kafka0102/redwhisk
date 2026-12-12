@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
@@ -14,10 +15,19 @@ import {
   listIssues,
   type ListIssuesInput,
 } from "../../features/issues/issue-commands";
-import type { IssueBoardRecord } from "../../features/issues/issue-mirror-commands";
+import {
+  ISSUE_SYNC_CHANGED_EVENT,
+  type IssueBoardRecord,
+} from "../../features/issues/issue-mirror-commands";
+import { PROJECT_LIST_CHANGED_EVENT } from "../../shared/commands/project-management-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { makeIssueBoardRecord } from "../../test/issue-fixture";
-import { SingleWindowGlobalIssuesBoard } from "./single-window-global-issues-board";
+import {
+  SingleWindowGlobalIssuesBoard,
+  SingleWindowGlobalIssuesCreateButton,
+} from "./single-window-global-issues-board";
+import { makeSingleWindowProjectItem } from "./single-window-test-fixtures";
+import { toSingleWindowProjectSummary } from "./single-window-types";
 
 const tauriEventMocks = vi.hoisted(() => ({
   listeners: [] as Array<{
@@ -276,5 +286,161 @@ describe("SingleWindowGlobalIssuesBoard 翻页稳定性", () => {
       expect(cardTitles()).toHaveLength(ISSUE_PAGE_SIZE * 2);
     });
     expect(new Set(cardTitles()).size).toBe(ISSUE_PAGE_SIZE * 2);
+  });
+
+  it("首屏加载在途期间收到同步或项目变更事件不并发发请求，首屏落地后补刷一次并展示最新列表", async () => {
+    let resolveInitial: (value: {
+      issues: IssueBoardRecord[];
+      statusTotals: {
+        backlog: number;
+        running: number;
+        review: number;
+        completed: number;
+      };
+    }) => void = () => undefined;
+    const staleInitial = makeIssueBoardRecord({
+      id: 1,
+      number: 1,
+      projectId: 1,
+      title: "Issue-InitialStale",
+      statusChangedAt: 1_700_000_000_000,
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_000_000,
+    });
+    const freshRemote = makeIssueBoardRecord({
+      id: 2,
+      number: 2,
+      projectId: 1,
+      title: "Issue-FreshRemote",
+      source: "remote",
+      provider: "github",
+      externalNumber: 101,
+      statusChangedAt: 1_700_000_100_000,
+      createdAt: 1_700_000_100_000,
+      updatedAt: 1_700_000_100_000,
+    });
+
+    vi.mocked(listIssues)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveInitial = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        issues: [freshRemote, staleInitial],
+        statusTotals: { backlog: 2, running: 0, review: 0, completed: 0 },
+      });
+
+    renderBoard();
+    await waitFor(() => {
+      expect(listIssues).toHaveBeenCalledTimes(1);
+    });
+
+    // 首屏未落地期间先后触发 ISSUE_SYNC_CHANGED_EVENT 与 PROJECT_LIST_CHANGED_EVENT，并跨过 120ms 防抖窗口
+    await act(async () => {
+      emitTauriEvent(ISSUE_SYNC_CHANGED_EVENT, {
+        projectId: 1,
+        outcome: "synced",
+      });
+      emitTauriEvent(PROJECT_LIST_CHANGED_EVENT, {
+        projectId: 1,
+        reason: "issue_source_settings",
+      });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+
+    // 串行保护生效：首屏未落地前不得并发发出第二次 listIssues
+    expect(listIssues).toHaveBeenCalledTimes(1);
+
+    // 首屏落地后自动调度补刷并展示最新列表
+    await act(async () => {
+      resolveInitial({
+        issues: [staleInitial],
+        statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Issue-InitialStale")).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Issue-FreshRemote")).toBeInTheDocument();
+    });
+    expect(listIssues).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("SingleWindowGlobalIssuesCreateButton hiddenInAll 过滤", () => {
+  it("仅展示未隐藏项目；全部隐藏时呈现空态且保留添加项目入口", async () => {
+    const user = userEvent.setup();
+    const onCreateIssueInProject = vi.fn();
+    const onRequestAddProject = vi.fn();
+    const mixedProjects = [
+      toSingleWindowProjectSummary({
+        ...makeSingleWindowProjectItem(1, "HiddenAlpha"),
+        hiddenInAll: true,
+      }),
+      toSingleWindowProjectSummary({
+        ...makeSingleWindowProjectItem(2, "VisibleBeta"),
+        hiddenInAll: false,
+      }),
+    ];
+
+    const { rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowGlobalIssuesCreateButton
+          projects={mixedProjects}
+          onCreateIssueInProject={onCreateIssueInProject}
+          onRequestAddProject={onRequestAddProject}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "新建" }));
+    const listbox = await screen.findByRole("listbox", {
+      name: "选择新建 Issue 的项目",
+    });
+    expect(
+      within(listbox).queryByRole("option", { name: "HiddenAlpha" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(listbox).getByRole("option", { name: "VisibleBeta" }),
+    ).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    const allHiddenProjects = [
+      toSingleWindowProjectSummary({
+        ...makeSingleWindowProjectItem(1, "HiddenAlpha"),
+        hiddenInAll: true,
+      }),
+    ];
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowGlobalIssuesCreateButton
+          projects={allHiddenProjects}
+          onCreateIssueInProject={onCreateIssueInProject}
+          onRequestAddProject={onRequestAddProject}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "新建" }));
+    const emptyListbox = await screen.findByRole("listbox", {
+      name: "选择新建 Issue 的项目",
+    });
+    expect(within(emptyListbox).queryByRole("option")).not.toBeInTheDocument();
+    expect(within(emptyListbox).getByText("暂无可用项目")).toBeInTheDocument();
+    await user.click(
+      within(emptyListbox).getByRole("button", { name: "添加项目…" }),
+    );
+    expect(onRequestAddProject).toHaveBeenCalledTimes(1);
   });
 });

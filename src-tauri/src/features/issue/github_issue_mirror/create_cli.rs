@@ -24,7 +24,7 @@ pub(super) fn github_issue_view_args(number: i64) -> Vec<String> {
         "view".to_string(),
         number.to_string(),
         "--json".to_string(),
-        "id,number,title,body,state,url,author,assignees,labels".to_string(),
+        "id,number,title,body,state,url,author,assignees,labels,updatedAt".to_string(),
     ]
 }
 
@@ -247,6 +247,27 @@ mod tests {
         assert_eq!(issue.labels, vec!["sync".to_string()]);
         assert_eq!(issue.assignees, vec!["yujianjia".to_string()]);
         assert_eq!(issue.state, RemoteIssueState::Open);
+        assert_eq!(issue.updated_at, 0);
+    }
+
+    #[test]
+    fn github_issue_view_args_includes_updated_at_and_parses_timestamp() {
+        let args = super::github_issue_view_args(128);
+        let fields_index = args
+            .iter()
+            .position(|arg| arg == "--json")
+            .expect("--json flag");
+        let fields: Vec<&str> = args[fields_index + 1].split(',').collect();
+        assert!(
+            fields.contains(&"updatedAt"),
+            "github_issue_view_args --json fields must include updatedAt, got: {fields:?}"
+        );
+
+        let issue = parse_github_issue_view(
+            r#"{"id":"ISSUE_128","number":128,"title":"Mirror","body":"body","state":"OPEN","url":"https://github.com/acme/redwhisk/issues/128","author":{"login":"lin"},"assignees":[{"login":"yujianjia"}],"labels":[{"name":"sync"}],"updatedAt":"2026-01-02T03:04:05Z"}"#,
+        )
+        .expect("view with updatedAt");
+        assert_eq!(issue.updated_at, 1_767_323_045_000);
     }
 
     #[test]

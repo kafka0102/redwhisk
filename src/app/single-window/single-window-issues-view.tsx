@@ -8,8 +8,10 @@ import {
 import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
 import { IssueSyncToolbar } from "../../features/issues/issue-sync-toolbar";
 import { IssuesActivity } from "../../features/issues/issues-activity";
+import { useAllProjectsIssueSync } from "../../features/issues/use-all-projects-issue-sync";
 import { useChangeRequestData } from "../../features/issues/use-change-request-data";
 import type { ChangeRequestRef } from "../../features/issues/use-change-request-navigation";
+import { getProjectIssueSourceSettings } from "../../features/settings/issue-source-commands";
 import {
   PROJECT_LIST_CHANGED_EVENT,
   type ProjectListChangedEvent,
@@ -171,6 +173,14 @@ export function SingleWindowIssuesView({
     sourceMode: "mixed",
   });
   const reloadAllChangeRequests = allChangeRequestData.reload;
+  const isAllIssuesActive =
+    isAllScope && allBoardPane === "issues" && !drillProject;
+  const allIssuesSync = useAllProjectsIssueSync({
+    enabled: isAllIssuesActive,
+    autoSyncEnabled: isAllIssuesActive,
+    projectIds: visibleAllProjectIds,
+    loadProjectIssueSourceSettings: getProjectIssueSourceSettings,
+  });
 
   useEffect(() => {
     if (!isAllScope || projects.length === 0) {
@@ -257,11 +267,21 @@ export function SingleWindowIssuesView({
     allBoardPane === "issues" ? !drillProject : !allPrDetailOpen;
   const headerActions = !isBoardListHeaderVisible ? undefined : allBoardPane ===
     "issues" ? (
-    <SingleWindowGlobalIssuesCreateButton
-      projects={projects}
-      onCreateIssueInProject={onCreateIssueInProject}
-      onRequestAddProject={onRequestAddProject}
-    />
+    <>
+      {allIssuesSync.hasSyncableProjects ? (
+        <IssueSyncToolbar
+          provider={allIssuesSync.provider}
+          status={allIssuesSync.status}
+          syncing={allIssuesSync.syncing}
+          onRefresh={allIssuesSync.refresh}
+        />
+      ) : null}
+      <SingleWindowGlobalIssuesCreateButton
+        projects={projects}
+        onCreateIssueInProject={onCreateIssueInProject}
+        onRequestAddProject={onRequestAddProject}
+      />
+    </>
   ) : (
     <IssueSyncToolbar
       provider={null}
