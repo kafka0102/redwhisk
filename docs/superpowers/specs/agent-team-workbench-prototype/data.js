@@ -46,6 +46,9 @@ var ICONS = {
   external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
   fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
   fileCode: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="10 13 8 15 10 17"/><polyline points="14 13 16 15 14 17"/>',
+  scrollText: '<path d="M19 17V5a2 2 0 0 0-2-2H4"/><path d="M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3"/>',
+  cornerDownRight: '<polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/>',
+  square: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
   layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
   globe: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
   moreHoriz: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
@@ -191,12 +194,12 @@ function createInitialData() {
         maxDispatchRounds: 6,
         description: "## 适用场景\n面向个人本地中大型功能交付，覆盖需求澄清、交互原型、TDD 编码与双轴评审。\n\n## 协作约定\n- 涉及 UI/布局调整时启用 `原型设计` 与 `View 走查`\n- 评审打回上限默认 **3 轮**，超限挂起待人工仲裁\n- 代码提交前必须跑通前端与 Rust 门禁",
         members: [
-          { id: "m-clarify", name: "需求澄清", summary: "多轮交互对齐需求边界与待决项", agentId: "ag-claude", model: "claude-sonnet-4-6", permission: "只读", requiredSkillIds: ["sk-grill"], availableSkillIds: [], instructions: "扮演需求架构师，逐条收敛模糊假设：\n- 明确成功标准与非目标\n- 输出结构化规格摘要供下游编码使用" },
-          { id: "m-proto", name: "原型设计", summary: "产出可交互单文件 HTML 原型", agentId: "ag-claude", model: "claude-opus-4-6", permission: "读写", requiredSkillIds: ["sk-proto"], availableSkillIds: ["sk-view"], instructions: "严格遵循 `docs/architecture-design/design-guide.md` 产出黑白灰、紧凑、零冗余文案的可交互 HTML 原型。" },
-          { id: "m-dev", name: "开发实现", summary: "在独立 worktree 中按 TDD 完成编码", agentId: "ag-codex", model: "gpt-5.3-codex", permission: "读写", requiredSkillIds: ["sk-tdd"], availableSkillIds: ["sk-e2e"], instructions: "## 开发规范\n- 先写失败红测，再做最小实现\n- 不得引入未经确认的外部依赖\n- 完成后调用 `submit_gate_result(decision=\"pass\")`" },
-          { id: "m-cr", name: "Code Review", summary: "对照规范与 Spec 双轴只读审计", agentId: "ag-claude", model: "claude-sonnet-4-6", permission: "只读", requiredSkillIds: ["sk-cr"], availableSkillIds: [], instructions: "仅读取变更 diff 与 `docs/agents/review-standards.md`，发现阻塞缺陷时提交 `rework` 并附具体文件路径与行号证据。" },
-          { id: "m-view", name: "View 走查", summary: "核对暗亮主题、边界态与交互一致性", agentId: "ag-claude", model: "claude-sonnet-4-6", permission: "只读", requiredSkillIds: ["sk-view"], availableSkillIds: [], instructions: "核对暗色与亮色对比度、长文本截断、零原生 `<select>` 与可访问性。" },
-          { id: "m-test", name: "集成测试", summary: "执行全量前后端门禁与浏览器验证", agentId: "ag-codex", model: "gpt-5.3-codex", permission: "读写", requiredSkillIds: ["sk-e2e"], availableSkillIds: [], instructions: "执行全量静态与测试门禁，记录实测输出。" }
+          { id: "m-clarify", name: "需求澄清", abbr: "澄", avatarColor: "#2563eb", summary: "多轮交互对齐需求边界与待决项", agentId: "ag-claude", model: "claude-sonnet-4-6", permission: "只读", requiredSkillIds: ["sk-grill"], availableSkillIds: [], instructions: "扮演需求架构师，逐条收敛模糊假设：\n- 明确成功标准与非目标\n- 输出结构化规格摘要供下游编码使用" },
+          { id: "m-proto", name: "原型设计", abbr: "原", avatarColor: "#7c3aed", summary: "产出可交互单文件 HTML 原型", agentId: "ag-claude", model: "claude-opus-4-6", permission: "读写", requiredSkillIds: ["sk-proto"], availableSkillIds: ["sk-view"], instructions: "严格遵循 `docs/architecture-design/design-guide.md` 产出黑白灰、紧凑、零冗余文案的可交互 HTML 原型。" },
+          { id: "m-dev", name: "开发实现", abbr: "开", avatarColor: "#0f766e", summary: "在独立 worktree 中按 TDD 完成编码", agentId: "ag-codex", model: "gpt-5.3-codex", permission: "读写", requiredSkillIds: ["sk-tdd"], availableSkillIds: ["sk-e2e"], instructions: "## 开发规范\n- 先写失败红测，再做最小实现\n- 不得引入未经确认的外部依赖\n- 完成后调用 `submit_gate_result(decision=\"pass\")`" },
+          { id: "m-cr", name: "Code Review", abbr: "审", avatarColor: "#b45309", summary: "对照规范与 Spec 双轴只读审计", agentId: "ag-claude", model: "claude-sonnet-4-6", permission: "只读", requiredSkillIds: ["sk-cr"], availableSkillIds: [], instructions: "仅读取变更 diff 与 `docs/agents/review-standards.md`，发现阻塞缺陷时提交 `rework` 并附具体文件路径与行号证据。" },
+          { id: "m-view", name: "View 走查", abbr: "走", avatarColor: "#1681d9", summary: "核对暗亮主题、边界态与交互一致性", agentId: "ag-claude", model: "claude-sonnet-4-6", permission: "只读", requiredSkillIds: ["sk-view"], availableSkillIds: [], instructions: "核对暗色与亮色对比度、长文本截断、零原生 `<select>` 与可访问性。" },
+          { id: "m-test", name: "集成测试", abbr: "测", avatarColor: "#4b5563", summary: "执行全量前后端门禁与浏览器验证", agentId: "ag-codex", model: "gpt-5.3-codex", permission: "读写", requiredSkillIds: ["sk-e2e"], availableSkillIds: [], instructions: "执行全量静态与测试门禁，记录实测输出。" }
         ]
       },
       {
@@ -208,8 +211,8 @@ function createInitialData() {
         maxDispatchRounds: 4,
         description: "## 适用场景\n面向缺陷定位与最小化回归修复，跳过原型与走查环节。",
         members: [
-          { id: "mb-fix", name: "定位修复", summary: "先补复现红测再做最小修复", agentId: "ag-codex", model: "gpt-5.3-codex", permission: "读写", requiredSkillIds: ["sk-tdd"], availableSkillIds: [], instructions: "先写最小复现测试并确认失败，再定位根因并修复。" },
-          { id: "mb-cr", name: "回归评审", summary: "核查边界条件与副作用", agentId: "ag-claude", model: "claude-sonnet-4-6", permission: "只读", requiredSkillIds: ["sk-cr"], availableSkillIds: [], instructions: "检查是否存在回归风险及未覆盖分支。" }
+          { id: "mb-fix", name: "定位修复", abbr: "修", avatarColor: "#0f766e", summary: "先补复现红测再做最小修复", agentId: "ag-codex", model: "gpt-5.3-codex", permission: "读写", requiredSkillIds: ["sk-tdd"], availableSkillIds: [], instructions: "先写最小复现测试并确认失败，再定位根因并修复。" },
+          { id: "mb-cr", name: "回归评审", abbr: "审", avatarColor: "#b45309", summary: "核查边界条件与副作用", agentId: "ag-claude", model: "claude-sonnet-4-6", permission: "只读", requiredSkillIds: ["sk-cr"], availableSkillIds: [], instructions: "检查是否存在回归风险及未覆盖分支。" }
         ]
       }
     ],
@@ -302,8 +305,67 @@ function createInitialData() {
           }
         ],
         roomEvents: [
-          { id: "ev1", time: "15:18", kind: "engine", author: "确定性引擎", sessionId: "s-128-dev", title: "开发实现 → Code Review", body: "「开发实现」提交 submit_gate_result(pass)，自动启动「Code Review」。" },
-          { id: "ev2", time: "15:24", kind: "gate", nodeId: "nd-cr", author: "Code Review", sessionId: "s-128-cr", title: "提交 decision=human，等待确认", body: "请确认 0065 迁移锁方案；批准后自动推进「View 走查」。" }
+          {
+            id: "ev128-u1", kind: "user", time: "14:40", author: "yujianjia",
+            body: "请按 `全栈研发标准小队` 推进 GH #128，注意兼容 `issue_external_refs` 存量数据与只读仓库降级。"
+          },
+          {
+            id: "ev128-clarify", kind: "agent", nodeId: "nd-clarify", memberId: "m-clarify", agentId: "ag-claude",
+            sessionId: "s-128-clarify", author: "需求澄清", stageLabel: "需求澄清", time: "14:51",
+            phase: "settled", elapsed: "11m 20s",
+            steps: [
+              { kind: "thinking", label: "梳理远端关联表迁移边界与多角色链接约束", time: "14:41" },
+              { kind: "tool", label: "读取 src-tauri/migrations/0042_issue_external_refs.sql", time: "14:43" },
+              { kind: "tool", label: "检索 IssueLink 引用点 (14 处匹配)", time: "14:46" },
+              { kind: "thinking", label: "确认网络失败与无权限时只写 outbox_pending 队列", time: "14:49" }
+            ],
+            conclusion: "已对齐范围与非目标：\n- `issue_links` 支持 `origin / published / mirror` 三角色并保留外键追溯\n- 同步统一经 SQLite Outbox 异步冲刷，网络离线绝不阻塞工作流切换\n- 纯后端链路不涉及布局变更，跳过「原型设计」直接进入「开发实现」"
+          },
+          {
+            id: "ev128-eng1", kind: "engine", time: "14:52",
+            title: "开发实现启动 · 跳过「原型设计」并接手规格摘要"
+          },
+          {
+            id: "ev128-dev", kind: "agent", nodeId: "nd-dev", memberId: "m-dev", agentId: "ag-codex",
+            sessionId: "s-128-dev", author: "开发实现", stageLabel: "开发实现", time: "15:16",
+            phase: "settled", elapsed: "24m 15s",
+            steps: [
+              { kind: "thinking", label: "按 TDD 先补充 issue_links 约束与 Outbox 幂等单测", time: "14:53" },
+              { kind: "tool", label: "写入 src-tauri/migrations/0065_issue_links.sql", time: "14:57" },
+              { kind: "tool", label: "编辑 src-tauri/src/features/issue/outbox.rs", time: "15:04" },
+              { kind: "tool", label: "编辑 src/features/issues/issue-detail/issue-detail-side-cards.tsx", time: "15:09" },
+              { kind: "tool", label: "运行 cargo test issue::outbox --lib (12 passed)", time: "15:13" },
+              { kind: "tool", label: "运行 bash scripts/check-frontend-gates.sh (全部通过)", time: "15:15" }
+            ],
+            conclusion: "第 2 次尝试交付完毕，已通过前后门禁与回归测试：\n- 新增迁移 `0065_issue_links.sql` 完成 `issue_external_refs` 幂等回填\n- Outbox 冲刷失败自动退避重试并更新统一进度评论，不刷屏\n- 已提交草稿 PR #45 等待下游双轴评审",
+            artifacts: [
+              { kind: "diff", label: "outbox.rs (+64 / -12)", meta: "变更 Diff", targetId: "src-tauri/src/features/issue/outbox.rs" },
+              { kind: "pr", label: "PR #45 · Draft", meta: "3/4 Checks", targetId: "pr-45" }
+            ]
+          },
+          {
+            id: "ev128-u2", kind: "user", time: "15:21", author: "yujianjia",
+            steerTo: "Code Review", steerMemberId: "m-cr",
+            receiptStatus: "delivered", receiptText: "Code Review 已读取",
+            body: "重点核查 `0065` 回填迁移在超大存量库下的 WAL 锁表窗口，必要时拆成显式事务。"
+          },
+          {
+            id: "ev128-cr", kind: "agent", nodeId: "nd-cr", memberId: "m-cr", agentId: "ag-claude",
+            sessionId: "s-128-cr", author: "Code Review", stageLabel: "Code Review", time: "15:24",
+            phase: "gate", elapsed: "6m 12s",
+            steps: [
+              { kind: "thinking", label: "按 Standards + Spec 双轴审计 PR #45 全部变更", time: "15:18" },
+              { kind: "tool", label: "检查 src-tauri/migrations/0065_issue_links.sql", time: "15:19" },
+              { kind: "tool", label: "检查 src-tauri/src/features/issue/outbox.rs", time: "15:20" },
+              { kind: "steer", label: "已读取用户插话 · 转入核查 0065 迁移 WAL 锁表窗口", detail: "重点核查 0065 回填迁移在超大存量库下的 WAL 锁表窗口，必要时拆成显式事务。", time: "15:21" },
+              { kind: "tool", label: "复核 src-tauri/src/db/mod.rs 事务边界与 busy_timeout=5000", time: "15:22" },
+              { kind: "thinking", label: "规范项全部通过；迁移锁窗口需由人工确认是否拆批", time: "15:23" }
+            ],
+            conclusion: "双轴审查结论（已针对你的插话补充核查）：\n- **Standards / Spec**：结构与单测覆盖符合 `docs/agents/review-standards.md`，未发现越权写回或回归\n- **0065 锁表窗口复核**：当前单事务回填在万级以内耗时 `< 30ms`；若需保守降险可在此关口打回「开发实现」拆批，否则可批准推进「View 走查」",
+            artifacts: [
+              { kind: "file", label: "0065_issue_links.sql", meta: "迁移脚本", targetId: "src-tauri/migrations/0065_issue_links.sql" }
+            ]
+          }
         ],
         comments: [
           { id: "c128-1", kind: "comment", author: "kafka0102", sourceLabel: "GitHub", time: "1 小时前", body: "远端背景补充：`issue_external_refs` 已有存量数据需要无缝升级到 `issue_links`。" },
@@ -329,7 +391,57 @@ function createInitialData() {
             ]
           }
         ],
-        roomEvents: [{ id: "ev31", time: "15:30", kind: "engine", author: "确定性引擎", sessionId: "s-131-view", title: "Code Review → View 走查", body: "已交接给「View 走查」。" }],
+        roomEvents: [
+          {
+            id: "ev131-clarify", kind: "agent", nodeId: "nd-clarify", memberId: "m-clarify", agentId: "ag-claude",
+            sessionId: "s-131-clarify", author: "需求澄清", stageLabel: "需求澄清", time: "15:14",
+            phase: "settled", elapsed: "4m 30s",
+            steps: [
+              { kind: "thinking", label: "对齐暗色背景下标签与边框的最低 WCAG AA 对比度", time: "15:11" },
+              { kind: "tool", label: "读取 src/shared/styles/tokens.css", time: "15:13" }
+            ],
+            conclusion: "已确定暗色模式次级文字对比度提升至 >= 4.5:1，分隔线维持柔和中性灰。"
+          },
+          {
+            id: "ev131-dev", kind: "agent", nodeId: "nd-dev", memberId: "m-dev", agentId: "ag-codex",
+            sessionId: "s-131-dev", author: "开发实现", stageLabel: "开发实现", time: "15:24",
+            phase: "settled", elapsed: "9m 10s",
+            steps: [
+              { kind: "tool", label: "编辑 src/shared/styles/tokens.css (--color-text-muted / --color-border)", time: "15:18" },
+              { kind: "tool", label: "运行 pnpm test:browser 通过", time: "15:23" }
+            ],
+            conclusion: "已更新暗色主题对比度 token，全量前端门禁与组件测试通过。",
+            artifacts: [
+              { kind: "diff", label: "tokens.css (+14 / -6)", meta: "变更 Diff", targetId: "src/shared/styles/tokens.css" }
+            ]
+          },
+          {
+            id: "ev131-cr", kind: "agent", nodeId: "nd-cr", memberId: "m-cr", agentId: "ag-claude",
+            sessionId: "s-131-cr", author: "Code Review", stageLabel: "Code Review", time: "15:29",
+            phase: "settled", elapsed: "3m 45s",
+            steps: [
+              { kind: "tool", label: "审计 tokens.css 变更 diff", time: "15:27" }
+            ],
+            conclusion: "双轴审计通过，未破坏亮色模式变量继承，已自动推进至「View 走查」。"
+          },
+          {
+            id: "ev131-eng", kind: "engine", time: "15:30",
+            title: "Code Review → View 走查 · 自动派发"
+          },
+          {
+            id: "ev131-view", kind: "agent", nodeId: "nd-view", memberId: "m-view", agentId: "ag-claude",
+            sessionId: "s-131-view", author: "View 走查", stageLabel: "View 走查", time: "刚刚",
+            phase: "streaming", elapsed: "2m 08s",
+            liveStatus: "正在对比暗亮双主题看板卡片标签渲染与焦点环…",
+            steps: [
+              { kind: "thinking", label: "对照 design-guide 核对暗色模式小标签与细分割线对比度", time: "15:30" },
+              { kind: "tool", label: "读取 src/shared/styles/tokens.css (校验 --color-text-muted)", time: "15:31" },
+              { kind: "tool", label: "截取 Dark/Light 看板与执行列表快照对比", time: "15:32" },
+              { kind: "output", label: "初步核查：`--color-text-muted` 提升后标签正文对比度达 5.2:1，正在继续核对右侧栏图标态…", time: "刚刚" }
+            ],
+            streamDraft: "初步核查：`--color-text-muted` 提升后看板小标签在 `#1e2024` 背景下达到 `5.2:1`，正在校验交互悬浮与激活态…"
+          }
+        ],
         comments: [
           { id: "c131-1", kind: "progress", author: "工作流引擎", sourceLabel: "自动进度", time: "刚刚", body: "已进入「View 走查」(4/5)，正在检查暗亮双主题渲染截图。" }
         ]
@@ -373,7 +485,32 @@ function createInitialData() {
             ]
           }
         ],
-        roomEvents: [{ id: "ev115", time: "昨天", kind: "engine", author: "确定性引擎", sessionId: "s-115-dev", title: "工作流完成", body: "全部启用节点执行完毕并已完成 PR #42 合并。" }],
+        roomEvents: [
+          {
+            id: "ev115-clarify", kind: "agent", nodeId: "nd-clarify", memberId: "m-clarify", agentId: "ag-claude",
+            sessionId: "s-115-clarify", author: "需求澄清", stageLabel: "需求澄清", time: "昨天 10:11",
+            phase: "settled", elapsed: "6m 40s",
+            steps: [{ kind: "thinking", label: "确认多 Session 绑定不破坏单会话兼容入口", time: "昨天 10:07" }],
+            conclusion: "已确定保留兼容视图并引入节点独立 Session 映射。"
+          },
+          {
+            id: "ev115-dev", kind: "agent", nodeId: "nd-dev", memberId: "m-dev", agentId: "ag-codex",
+            sessionId: "s-115-dev", author: "开发实现", stageLabel: "开发实现", time: "昨天 10:31",
+            phase: "settled", elapsed: "19m 50s",
+            steps: [
+              { kind: "tool", label: "移除 active_issue 唯一索引约束", time: "昨天 10:18" },
+              { kind: "tool", label: "运行全量 Rust & 前端门禁通过", time: "昨天 10:29" }
+            ],
+            conclusion: "已完成唯一索引迁移并提交 PR #42（已合并）。"
+          },
+          {
+            id: "ev115-cr", kind: "agent", nodeId: "nd-cr", memberId: "m-cr", agentId: "ag-claude",
+            sessionId: "s-115-cr", author: "Code Review", stageLabel: "Code Review", time: "昨天 10:38",
+            phase: "settled", elapsed: "5m 10s",
+            steps: [{ kind: "tool", label: "完成迁移回滚与引用计数评审", time: "昨天 10:35" }],
+            conclusion: "双轴评审通过，全部节点已交付并合入 `main`。"
+          }
+        ],
         comments: [
           { id: "c115-1", kind: "progress", author: "工作流引擎", sourceLabel: "已交付", time: "昨天", body: "PR #42 已合并至 main，Issue 自动关闭。" }
         ]
@@ -565,6 +702,9 @@ var state = {
   selectedWorkflowStepId: "nd-cr",
   dragWfStepIdx: null,
   mdModes: {},
+  expandedTraces: {},
+  liveDemoTimers: [],
+  liveDemoActive: false,
 
   openDropdownId: null,
   agentModal: null,

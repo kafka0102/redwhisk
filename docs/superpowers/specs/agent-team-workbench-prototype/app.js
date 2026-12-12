@@ -35,7 +35,7 @@ function render() {
       || (nav[0] === "settings" && state.activeView === "settings");
     h += '<button type="button" class="proto-btn" data-action="proto-nav" data-target="' + nav[0] + '" aria-current="' + (cur ? "true" : "false") + '">' + nav[1] + "</button>";
   });
-  h += '</div><div class="proto-bar__group"><button type="button" class="proto-btn" data-action="simulate-confirm" title="演示运行中转为需用户确认的角标与闪动效果">模拟待确认</button><button type="button" class="proto-btn" data-action="toggle-theme">' + (state.theme === "dark" ? "亮色" : "暗色") + '</button><button type="button" class="proto-btn" data-action="reset-all">重置</button></div></div>';
+  h += '</div><div class="proto-bar__group"><button type="button" class="proto-btn" data-action="start-stream-demo" title="一键演示：流式输出 → 运行中插话已读取 → 阶段完成自动重排折叠为结论">演示流式→重排</button><button type="button" class="proto-btn" data-action="simulate-confirm" title="演示运行中转为需用户确认的角标与闪动效果">模拟待确认</button><button type="button" class="proto-btn" data-action="toggle-theme">' + (state.theme === "dark" ? "亮色" : "暗色") + '</button><button type="button" class="proto-btn" data-action="reset-all">重置</button></div></div>';
 
   // 主窗口通栏顶栏：项目选择器在左，最右保持干净（待处理数字已迁移至左栏「执行」图标）
   h += '<header class="sw-header"><div class="sw-header__left"><div class="brand-mark">RW</div>';
@@ -65,6 +65,10 @@ function render() {
   document.getElementById("app").innerHTML = h;
   positionOpenDropdowns();
   bindDragHandlers();
+  if (state.liveDemoActive) {
+    var rsEl = document.querySelector(".room-stream");
+    if (rsEl) rsEl.scrollTop = rsEl.scrollHeight;
+  }
 }
 
 function positionOpenDropdowns() {
@@ -210,9 +214,37 @@ document.getElementById("app").addEventListener("click", function (e) {
     else if (tg === "settings") { state.activeView = "settings"; state.settingsSection = "board"; }
     render(); return;
   }
+  if (act === "start-stream-demo") { startTeamStreamDemo(); return; }
+  if (act === "toggle-trace-fold") {
+    var evFId = target.getAttribute("data-event-id");
+    state.expandedTraces[evFId] = !state.expandedTraces[evFId];
+    render(); return;
+  }
+  if (act === "settle-streaming-now") {
+    clearLiveDemoTimers();
+    var stIss = getIssue(target.getAttribute("data-issue-id")), stEvId = target.getAttribute("data-event-id");
+    var stEv = stIss && stIss.roomEvents ? stIss.roomEvents.find(function (ev) { return ev.id === stEvId; }) : null;
+    if (stIss && stEv) {
+      settleStreamingRoomEvent(stIss, stEv, {
+        conclusion: stEv.streamDraft || (stEv.author + " 已完成当前阶段全部校验与核对，详细思考与工具日志已折叠归档。")
+      });
+    }
+    render(); return;
+  }
+  if (act === "stop-streaming-event") {
+    clearLiveDemoTimers();
+    var spIss = getIssue(target.getAttribute("data-issue-id")), spEvId = target.getAttribute("data-event-id");
+    var spEv = spIss && spIss.roomEvents ? spIss.roomEvents.find(function (ev) { return ev.id === spEvId; }) : null;
+    if (spIss && spEv) {
+      settleStreamingRoomEvent(spIss, spEv, {
+        conclusion: "已手动停止当前轮次输出，已有步骤记录已折叠保留，可通过底部输入框补充指示后继续。"
+      });
+    }
+    render(); return;
+  }
   if (act === "simulate-confirm") { simulateTurnToConfirm(); render(); return; }
   if (act === "toggle-theme") { state.theme = state.theme === "dark" ? "light" : "dark"; render(); return; }
-  if (act === "reset-all") { state.data = createInitialData(); hydrateWorkflows(state.data); state.execTabsByExecId = {}; toast("已重置"); render(); return; }
+  if (act === "reset-all") { clearLiveDemoTimers(); state.data = createInitialData(); hydrateWorkflows(state.data); state.execTabsByExecId = {}; state.expandedTraces = {}; toast("已重置"); render(); return; }
   if (act === "nav-view") {
     state.activeView = target.getAttribute("data-view");
     if (state.activeView === "issues" && state.issuesSubPage === "detail") state.issuesSubPage = "board";
@@ -862,9 +894,8 @@ document.getElementById("app").addEventListener("submit", function (e) {
   } else if (act === "submit-directive") {
     var iss = getIssue(form.getAttribute("data-issue-id")), txt2 = state.directiveDraft.trim();
     if (!txt2 || !iss) return;
-    if (iss.linkedExecId) acknowledgeExecAttention(iss.linkedExecId);
     state.directiveDraft = "";
-    iss.roomEvents.push({ id: "ev-" + Date.now(), time: "刚刚", kind: "engine", author: "你", sessionId: null, title: "发送指令", body: txt2 });
+    submitTeamDirective(iss.id, txt2);
     render();
   } else if (act === "submit-issue-comment") {
     var cIss = getIssue(form.getAttribute("data-issue-id")), cInp = form.querySelector("input[name='comment']"), cTxt = (cInp && cInp.value.trim()) || "";

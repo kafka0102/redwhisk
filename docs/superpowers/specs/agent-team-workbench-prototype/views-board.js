@@ -351,7 +351,7 @@ function renderExecCard(ex, isSelected) {
 function renderRunStepper(iss) {
   var run = getActiveRun(iss);
   if (!run) return "";
-  var h = '<div class="stepper-strip">';
+  var h = '<div class="stepper-strip"><div class="stepper-strip__nodes">';
   run.nodes.forEach(function (n, idx) {
     if (idx > 0) h += '<span class="step-arrow">→</span>';
     var cls = "step-pill" + (n.status === "waiting_approval" ? " step-pill--wait" : "") + ((n.status === "skipped" || n.status === "stale") ? " step-pill--skip" : "");
@@ -359,31 +359,167 @@ function renderRunStepper(iss) {
     h += '<span class="exec-dot ' + (n.status === "waiting_approval" ? "exec-dot--confirm" : (n.status === "running" ? "exec-dot--running" : "exec-dot--done")) + '"></span>';
     h += "<span>" + esc(n.name) + "</span></button>";
   });
-  return h + "</div>";
+  h += '</div><button type="button" class="btn btn-xs" data-action="start-stream-demo" title="从头演示：流式输出 → 运行中插话已读取 → 阶段完成自动重排折叠为结论">' + icon("play", "ico-xs") + " 演示流式重排</button></div>";
+  return h;
 }
 
 function renderGateActionBar(iss, n) {
-  var h = '<div class="row-gap" style="margin-top:6px"><button type="button" class="btn btn-sm btn-primary" data-action="approve-gate" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(n.id) + '">' + icon("check", "ico-sm") + " 批准继续</button>";
+  var h = '<div class="row-gap" style="margin-top:8px"><button type="button" class="btn btn-sm btn-primary" data-action="approve-gate" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(n.id) + '">' + icon("check", "ico-sm") + " 批准继续</button>";
   h += '<button type="button" class="btn btn-sm btn-danger" data-action="open-rerun-modal" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(n.id) + '">退回上游</button>';
   if (n.sessionId) h += '<button type="button" class="btn btn-sm btn-ghost" data-action="open-member-tab" data-issue-id="' + esc(iss.id) + '" data-node-id="' + esc(n.id) + '">在 Tab 打开会话 →</button>';
   return h + "</div>";
 }
 
-function renderTeamRoomStream(iss) {
-  var run = getActiveRun(iss), h = '<div class="room-layout"><div class="room-stream">';
-  iss.roomEvents.forEach(function (ev) {
-    h += '<div class="room-msg ' + (ev.kind === "gate" ? "room-msg--gate" : "") + '"><div class="room-msg__head"><span class="room-msg__author">' + esc(ev.author) + ' <span class="subtle">' + esc(ev.time) + "</span></span>";
-    if (ev.sessionId) h += '<button type="button" class="btn btn-xs" data-action="open-member-tab-by-session" data-issue-id="' + esc(iss.id) + '" data-session-id="' + esc(ev.sessionId) + '">查看会话 Tab</button>';
-    h += '</div><div style="font-weight:600">' + esc(ev.title) + '</div><div class="muted">' + esc(ev.body) + "</div>";
-    if (ev.nodeId && run) {
-      var n = run.nodes.find(function (x) { return x.id === ev.nodeId; });
-      if (n && n.status === "waiting_approval") h += renderGateActionBar(iss, n);
-    }
+function renderMemberAvatar(iss, ev) {
+  var mb = getTeamMemberById(iss.teamId, ev.memberId);
+  var abbr = (mb && mb.abbr) || String(ev.author || "A").slice(0, 1);
+  var bg = (mb && mb.avatarColor) || "#4b5563";
+  var dotCls = ev.phase === "streaming" ? "tf-avatar__dot--live" : (ev.phase === "gate" ? "tf-avatar__dot--gate" : "tf-avatar__dot--done");
+  return '<div class="tf-avatar" style="--tf-avatar-bg:' + esc(bg) + '" title="' + esc(ev.author || "") + '"><span>' + esc(abbr) + '</span><span class="tf-avatar__dot ' + dotCls + '"></span></div>';
+}
+
+function renderUserAvatar(author) {
+  var ch = String(author || "你").slice(0, 1).toUpperCase();
+  return '<div class="tf-avatar tf-avatar--user" title="' + esc(author || "你") + '"><span>' + esc(ch) + "</span></div>";
+}
+
+function renderTraceStepsList(steps) {
+  if (!steps || !steps.length) return "";
+  var h = '<div class="tf-steps">';
+  steps.forEach(function (st) {
+    var icoName = st.kind === "thinking" ? "info" : (st.kind === "steer" ? "cornerDownRight" : (st.kind === "output" ? "message" : "terminal"));
+    h += '<div class="tf-step tf-step--' + esc(st.kind || "tool") + '">';
+    h += '<span class="tf-step__ico">' + icon(icoName, "ico-xs") + "</span>";
+    h += '<div class="tf-step__content"><span class="tf-step__label">' + esc(st.label) + "</span>";
+    if (st.detail) h += '<div class="tf-step__detail">' + esc(st.detail) + "</div>";
+    h += "</div>";
+    if (st.time) h += '<span class="tf-step__time">' + esc(st.time) + "</span>";
     h += "</div>";
   });
+  return h + "</div>";
+}
+
+function renderArtifactChips(execId, artifacts) {
+  if (!artifacts || !artifacts.length) return "";
+  var h = '<div class="tf-artifacts">';
+  artifacts.forEach(function (art) {
+    if (art.kind === "pr") {
+      h += '<button type="button" class="tf-artifact-chip" data-action="open-prs-page" data-pr-id="' + esc(art.targetId) + '">' + icon("pr", "ico-xs") + '<span>' + esc(art.label) + '</span><span class="subtle">' + esc(art.meta || "") + "</span></button>";
+    } else if (art.kind === "diff") {
+      h += '<button type="button" class="tf-artifact-chip" data-action="open-diff-tab" data-exec-id="' + esc(execId || "") + '" data-path="' + esc(art.targetId) + '">' + icon("git", "ico-xs") + '<span>' + esc(art.label) + '</span><span class="subtle">' + esc(art.meta || "") + "</span></button>";
+    } else {
+      h += '<button type="button" class="tf-artifact-chip" data-action="open-file-tab" data-exec-id="' + esc(execId || "") + '" data-path="' + esc(art.targetId) + '">' + icon("fileCode", "ico-xs") + '<span>' + esc(art.label) + '</span><span class="subtle">' + esc(art.meta || "") + "</span></button>";
+    }
+  });
+  return h + "</div>";
+}
+
+function renderTeamRoomStream(iss) {
+  var run = getActiveRun(iss);
+  var streamingEv = getStreamingRoomEvent(iss);
+  var h = '<div class="room-layout"><div class="room-stream team-feed">';
+
+  (iss.roomEvents || []).forEach(function (ev) {
+    // 1) 极简 1 行确定性引擎交接分隔条
+    if (ev.kind === "engine") {
+      h += '<div class="tf-engine-row"><span class="tf-engine-row__line"></span><span class="tf-engine-row__text">' + esc(ev.title || ev.body || "") + (ev.time ? " · " + esc(ev.time) : "") + '</span><span class="tf-engine-row__line"></span></div>';
+      return;
+    }
+
+    // 2) 用户发言 / 运行中插话（Multica 风格：↳ 插话给 <成员> + ✓ 已读取回执）
+    if (ev.kind === "user") {
+      h += '<article class="tf-row tf-row--user">';
+      h += '<div class="tf-row__aside">' + renderUserAvatar(ev.author) + "</div>";
+      h += '<div class="tf-row__main">';
+      h += '<div class="tf-head"><div class="tf-head__left"><strong class="tf-author">' + esc(ev.author || "你") + '</strong><span class="tf-time">' + esc(ev.time || "刚刚") + "</span>";
+      if (ev.steerTo) {
+        h += '<span class="tf-steer-tag">' + icon("cornerDownRight", "ico-xs") + " 插话给 " + esc(ev.steerTo) + "</span>";
+      }
+      h += "</div></div>";
+      h += '<div class="tf-user-body">' + renderMd(ev.body || "") + "</div>";
+      if (ev.receiptText) {
+        var rCls = ev.receiptStatus === "delivered" ? "tf-receipt--delivered" : "tf-receipt--delivering";
+        h += '<div class="tf-receipt ' + rCls + '">' + icon(ev.receiptStatus === "delivered" ? "check" : "clock", "ico-xs") + "<span>" + esc(ev.receiptText) + "</span></div>";
+      }
+      h += "</div></article>";
+      return;
+    }
+
+    // 3) Agent 小队成员消息槽位（running 流式输出态 / settled & gate 完成重排折叠态）
+    var isStreaming = ev.phase === "streaming";
+    var steps = ev.steps || [];
+    var rowCls = "tf-row tf-row--agent" + (isStreaming ? " tf-row--streaming" : "") + (ev.phase === "gate" ? " tf-row--gate" : "") + (ev.justSettled ? " tf-row--just-settled" : "");
+    h += '<article class="' + rowCls + '" data-room-event-id="' + esc(ev.id) + '">';
+    h += '<div class="tf-row__aside">' + renderMemberAvatar(iss, ev) + "</div>";
+    h += '<div class="tf-row__main">';
+
+    // 头部：成员名称 + 阶段/状态 + 时间 + 右侧操作（完成重排 / 📄 完整会话 Tab / 停止）
+    h += '<div class="tf-head"><div class="tf-head__left">';
+    h += '<strong class="tf-author">' + esc(ev.author || "Agent") + "</strong>";
+    if (ev.stageLabel && ev.stageLabel !== ev.author) h += '<span class="badge">' + esc(ev.stageLabel) + "</span>";
+    if (isStreaming) {
+      h += '<span class="tf-live-pill"><span class="tf-live-pill__dot"></span>正在输出 · ' + esc(ev.elapsed || "0m 01s") + "</span>";
+    } else {
+      h += '<span class="tf-time">' + esc(ev.time || "") + "</span>";
+      if (ev.phase === "gate") h += '<span class="badge badge--danger">待人工确认</span>';
+    }
+    h += '</div><div class="tf-head__actions">';
+    if (isStreaming) {
+      h += '<button type="button" class="btn btn-xs" data-action="settle-streaming-now" data-issue-id="' + esc(iss.id) + '" data-event-id="' + esc(ev.id) + '" title="模拟当前阶段执行完毕，观察自动折叠过程并重排为结论">' + icon("check", "ico-xs") + " 完成并重排</button>";
+    }
+    if (ev.sessionId) {
+      h += '<button type="button" class="tf-log-btn" data-action="open-member-tab-by-session" data-issue-id="' + esc(iss.id) + '" data-session-id="' + esc(ev.sessionId) + '" title="在 Tab 中查看完整实时/历史会话">' + icon("scrollText", "ico-sm") + "</button>";
+    }
+    if (isStreaming) {
+      h += '<button type="button" class="tf-log-btn" data-action="stop-streaming-event" data-issue-id="' + esc(iss.id) + '" data-event-id="' + esc(ev.id) + '" title="停止输出">' + icon("square", "ico-xs") + "</button>";
+    }
+    h += "</div></div>";
+
+    if (isStreaming) {
+      // LoopForge 实时展开风格 + Multica 实时流摘要
+      h += '<div class="tf-live-trace">';
+      h += '<div class="tf-live-trace__head"><span>' + icon("terminal", "ico-xs") + ' 正在处理 ' + esc(ev.elapsed || "0m 01s") + '</span><span class="subtle truncate">' + esc(ev.liveStatus || "流式接收 JSON 事件中…") + "</span></div>";
+      h += '<div class="tf-fold-line"></div>';
+      h += renderTraceStepsList(steps);
+      if (ev.streamDraft) {
+        h += '<div class="tf-stream-draft">' + renderMd(ev.streamDraft) + '<span class="tf-cursor" aria-hidden="true"></span></div>';
+      }
+      h += "</div>";
+    } else {
+      // 阶段完成原地重排：LoopForge 1 行可展开折叠条 + 下方只留干净结论与产物快捷卡
+      var isExp = !!state.expandedTraces[ev.id];
+      var stepCountText = steps.length ? (" · " + steps.length + " 步") : "";
+      h += '<div class="tf-settled-trace">';
+      h += '<button type="button" class="tf-fold-bar" data-action="toggle-trace-fold" data-event-id="' + esc(ev.id) + '" aria-expanded="' + (isExp ? "true" : "false") + '">';
+      h += '<span class="tf-fold-bar__summary"><strong>已完成</strong> · 已处理 ' + esc(ev.elapsed || "1m") + esc(stepCountText) + "</span>";
+      h += icon(isExp ? "chevronDown" : "chevronRight", "ico-xs");
+      h += '<span class="tf-fold-line"></span></button>';
+      if (isExp) {
+        h += '<div class="tf-folded-body">' + (steps.length ? renderTraceStepsList(steps) : '<div class="subtle">无详细步骤记录</div>') + "</div>";
+      }
+      h += "</div>";
+
+      var bodyText = ev.conclusion || ev.body || "";
+      if (bodyText) h += '<div class="tf-conclusion">' + renderMd(bodyText) + "</div>";
+      h += renderArtifactChips(iss.linkedExecId, ev.artifacts);
+
+      if (ev.nodeId && run) {
+        var n = run.nodes.find(function (x) { return x.id === ev.nodeId; });
+        if (n && n.status === "waiting_approval") h += renderGateActionBar(iss, n);
+      }
+    }
+    h += "</div></article>";
+  });
+
   h += "</div>";
   if (iss.status !== "completed" && iss.status !== "cancelled") {
-    h += '<div class="room-composer"><form class="room-composer__row" data-action="submit-directive" data-issue-id="' + esc(iss.id) + '"><input class="input" name="directive" value="' + esc(state.directiveDraft) + '" placeholder="@小队成员 发送协作指令…" /><button type="submit" class="btn btn-primary">' + icon("send", "ico-sm") + " 发送</button></form></div>";
+    h += '<div class="room-composer">';
+    if (streamingEv) {
+      h += '<div class="composer-steer-bar"><span class="tf-steer-tag">' + icon("cornerDownRight", "ico-xs") + " 插话给 " + esc(streamingEv.author) + '</span><span class="subtle">发送后将在当前成员下一步思考/工具返回后自动读取</span></div>';
+    }
+    h += '<form class="room-composer__row" data-action="submit-directive" data-issue-id="' + esc(iss.id) + '">';
+    h += '<input class="input" name="directive" value="' + esc(state.directiveDraft) + '" placeholder="' + esc(streamingEv ? ("向 " + streamingEv.author + " 插话纠偏（下一轮立即读取）…") : "回复当前结论，或 @小队成员 发送协作指令…") + '" />';
+    h += '<button type="submit" class="btn btn-primary">' + icon("send", "ico-sm") + (streamingEv ? " 插话" : " 发送") + "</button></form></div>";
   }
   return h + "</div>";
 }
