@@ -6,11 +6,12 @@ use serde_json::json;
 use crate::db::event_repository::EventRepository;
 use crate::db::issue_external_ref_repository::normalize_forge_host;
 use crate::db::issue_repository::IssueRepository;
+use crate::db::issue_stage_repository::IssueStageRepository;
 use crate::db::project_issue_source_repository::ProjectIssueSourceRepository;
 #[cfg(test)]
 use crate::db::project_repository::ProjectRepository;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
-use crate::types::issue::{CreateIssueInput, IssueRecord};
+use crate::types::issue::{issue_status_to_str, CreateIssueInput, IssueRecord, IssueStatus};
 use crate::types::issue_action::{IssueActionActor, IssueActionType};
 use crate::types::project_issue_source::{
     ForgeAuthStatus, ForgeProvider, IssueCreateSource, IssueSourceMode, ProjectIssueSourceSettings,
@@ -91,9 +92,15 @@ fn dispatch(
     forge: Option<&dyn ForgeIssuePort>,
     refresh: impl FnOnce(i64) -> Result<(), CommandError>,
 ) -> Result<IssueRecord, CommandError> {
+    let initial_status = super::stage_transition::resolve_initial_issue_status(
+        service.issue_repository.connection(),
+        input.status,
+    )?;
     let created = match decide(service, input.project_id)? {
-        Decision::Local => insert_created_issue(service, &input, None, None),
-        Decision::Remote(target) => create_remote(service, input, target, forge, refresh),
+        Decision::Local => insert_created_issue(service, &input, initial_status, None, None),
+        Decision::Remote(target) => {
+            create_remote(service, input, initial_status, target, forge, refresh)
+        }
     }?;
     service.touch_project_issue_activity(created.project_id)?;
     Ok(created)
@@ -102,6 +109,7 @@ fn dispatch(
 fn create_remote(
     service: &IssueService<'_>,
     input: CreateIssueInput,
+    initial_status: IssueStatus,
     target: RemoteTarget,
     forge: Option<&dyn ForgeIssuePort>,
     refresh: impl FnOnce(i64) -> Result<(), CommandError>,
@@ -138,6 +146,7 @@ fn create_remote(
     let saved = insert_created_issue(
         service,
         &input,
+        initial_status,
         Some(&mirror),
         super::host_attachment_body::saved_host_body(&input, target.provider, &body),
     )
@@ -223,6 +232,7 @@ fn mirror_fields(remote: &RemoteIssue, target: &RemoteTarget, synced_at: i64) ->
 fn insert_created_issue(
     service: &IssueService<'_>,
     input: &CreateIssueInput,
+    initial_status: IssueStatus,
     mirror: Option<&MirrorFields>,
     host_body: Option<&str>,
 ) -> Result<IssueRecord, CommandError> {
@@ -236,12 +246,13 @@ fn insert_created_issue(
         .connection()
         .unchecked_transaction()
         .map_err(issue_database_error)?;
-    let issue = IssueRepository::insert_in_transaction(
+    let issue = IssueStageRepository::insert_issue_with_status_in_transaction(
         &transaction,
         input.project_id,
         &title,
         &description,
         &label_ids_json,
+        initial_status,
     )
     .map_err(issue_database_error)?;
     let (created_files, saved_issue) = match persist_new_attachments(
@@ -284,7 +295,7 @@ fn insert_created_issue(
         "title": saved_issue.title,
         "description": saved_issue.description,
         "labelIds": label_ids,
-        "status": "backlog",
+        "status": issue_status_to_str(&saved_issue.status),
     })
     .to_string();
     EventRepository::insert_issue_action_in_transaction(
@@ -399,99 +410,5 @@ fn attach_remote_url(error: CommandError, url: &str) -> CommandError {
 }
 
 #[cfg(test)]
-mod tests {
-    use rusqlite::params;
-
-    use super::super::github_issue_mirror::board::list_board_issues;
-    use super::super::github_issue_mirror::{
-        open_issue, ready_github_project, FixedForge, RemoteIssue,
-    };
-    use super::super::service::IssueService;
-    use super::create_issue_with_forge;
-    use crate::db::issue_repository::IssueRepository;
-    use crate::db::project_repository::ProjectRepository;
-    use crate::types::issue::CreateIssueInput;
-
-    fn mirror_issue() -> RemoteIssue {
-        let mut issue = open_issue(128, "Mirror the remote issue");
-        issue.external_id = "issue-128".to_string();
-        issue.body = "Created on the forge, stored once locally.".to_string();
-        issue.author_login = Some("lin".to_string());
-        issue.assignees = vec!["yujianjia".to_string()];
-        issue.labels = vec!["sync".to_string()];
-        issue.updated_at = 1_700_000_000_000;
-        issue
-    }
-
-    #[test]
-    fn remote_create_persists_one_mirror() {
-        let harness = ready_github_project("all_open", None);
-        harness
-            .connection
-            .execute(
-                "UPDATE projects SET issue_create_source = 'remote' WHERE id = ?1",
-                params![harness.project_id],
-            )
-            .expect("choose remote");
-        let service = IssueService::new(
-            IssueRepository::new(&harness.connection),
-            ProjectRepository::new(&harness.connection),
-        );
-        let forge = FixedForge::new(vec![mirror_issue()]).with_created(mirror_issue());
-        let created = create_issue_with_forge(
-            &service,
-            CreateIssueInput {
-                project_id: harness.project_id,
-                title: "Mirror the remote issue".to_string(),
-                description: "Created on the forge, stored once locally.".to_string(),
-                attachments: Vec::new(),
-                label_ids: Vec::new(),
-            },
-            &forge,
-            |_| Ok(()),
-        )
-        .expect("remote create should succeed");
-
-        let issues: i64 = harness
-            .connection
-            .query_row("SELECT COUNT(*) FROM issues", [], |row| row.get(0))
-            .expect("issues");
-        let refs: i64 = harness
-            .connection
-            .query_row("SELECT COUNT(*) FROM issue_external_refs", [], |row| {
-                row.get(0)
-            })
-            .expect("refs");
-        assert_eq!(issues, 1);
-        assert_eq!(refs, 1);
-        let row: (String, String, String, String, i64, String) = harness
-            .connection
-            .query_row(
-                "SELECT remote_author_login, remote_labels_json, remote_assignees_json,
-                        remote_state, external_number, external_url
-                 FROM issue_external_refs",
-                [],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                    ))
-                },
-            )
-            .expect("external ref");
-        assert_eq!(row.4, 128);
-        assert_eq!(row.5, "https://github.com/acme/redwhisk/issues/128");
-        assert_eq!(row.0, "lin");
-        assert_eq!(row.1, "[\"sync\"]");
-        assert_eq!(row.2, "[\"yujianjia\"]");
-        assert_eq!(row.3, "open");
-        let listed = list_board_issues(&harness.connection, harness.project_id).expect("board");
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].id, created.id);
-        assert_eq!(listed[0].external_number, Some(128));
-    }
-}
+#[path = "remote_create_mirror_tests.rs"]
+mod tests;

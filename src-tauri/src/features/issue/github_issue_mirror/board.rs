@@ -179,10 +179,13 @@ fn filtered_board(
             continue;
         }
         match issue.status {
+            IssueStatus::Planning => totals.planning += 1,
             IssueStatus::Backlog => totals.backlog += 1,
             IssueStatus::Running => totals.running += 1,
             IssueStatus::Review => totals.review += 1,
+            IssueStatus::Blocked => totals.blocked += 1,
             IssueStatus::Completed => totals.completed += 1,
+            IssueStatus::Cancelled => totals.cancelled += 1,
         }
         let pull_request_url = pull_request_urls.get(&issue.id).cloned();
         issues.push(board_record(issue, &view, projection, pull_request_url));
@@ -208,10 +211,13 @@ fn apply_board_page(
         let cap = per_status_limit.max(0);
         let mut paged = Vec::new();
         for lane in [
+            IssueStatus::Planning,
             IssueStatus::Backlog,
             IssueStatus::Running,
             IssueStatus::Review,
+            IssueStatus::Blocked,
             IssueStatus::Completed,
+            IssueStatus::Cancelled,
         ] {
             let mut taken = 0i64;
             for issue in issues.iter().filter(|issue| issue.issue.status == lane) {

@@ -120,6 +120,7 @@ fn same_millisecond_same_display_name_keeps_distinct_bytes() {
                 },
             ],
             label_ids: Vec::new(),
+            status: None,
         },
     )
     .expect("create issue");

@@ -148,6 +148,7 @@ fn issue_activity_touches_on_create_local_and_remote_and_lifts_project() {
             description: String::new(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         },
     )
     .expect("local create");
@@ -188,6 +189,7 @@ fn issue_activity_touches_on_create_local_and_remote_and_lifts_project() {
             description: "body".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         },
         &forge,
     )
@@ -216,6 +218,7 @@ fn issue_activity_touches_on_update_review_status_and_completions_and_ignores_no
             description: String::new(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         },
     )
     .expect("create a");
@@ -227,6 +230,7 @@ fn issue_activity_touches_on_update_review_status_and_completions_and_ignores_no
             description: String::new(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         },
     )
     .expect("create b");
@@ -393,6 +397,7 @@ fn issue_activity_touches_on_update_review_status_and_completions_and_ignores_no
             description: String::new(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         },
     )
     .expect("create b2");

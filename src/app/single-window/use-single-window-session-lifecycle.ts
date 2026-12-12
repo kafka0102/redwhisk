@@ -91,10 +91,14 @@ export function useSingleWindowSessionLifecycle({
       nextById.set(session.sessionId, session);
       const prev = prevById.get(session.sessionId);
       const wasClosedOrCompleted = prev
-        ? prev.status === "closed" || prev.issueStatus === "completed"
+        ? prev.status === "closed" ||
+          prev.issueStatus === "completed" ||
+          prev.issueStatus === "cancelled"
         : false;
       const isClosedOrCompleted =
-        session.status === "closed" || session.issueStatus === "completed";
+        session.status === "closed" ||
+        session.issueStatus === "completed" ||
+        session.issueStatus === "cancelled";
       if (prev && !wasClosedOrCompleted && isClosedOrCompleted) {
         clearShellTerminalsForSession(session.sessionId);
       }

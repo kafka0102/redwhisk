@@ -36,6 +36,7 @@ fn input(project_id: i64, title: &str) -> CreateIssueInput {
         description: "body".to_string(),
         attachments: Vec::new(),
         label_ids: Vec::new(),
+        status: None,
     }
 }
 

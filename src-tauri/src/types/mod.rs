@@ -21,6 +21,7 @@ pub mod errors;
 pub mod host_attachment;
 pub mod issue;
 pub mod issue_action;
+pub mod issue_attachment;
 pub mod issue_completion;
 pub mod issue_detail;
 pub mod issue_mirror;

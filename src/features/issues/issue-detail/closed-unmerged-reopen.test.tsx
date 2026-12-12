@@ -296,7 +296,15 @@ describe("closed unmerged reopen", () => {
     const issue = completedIssue();
     listIssuesMock.mockResolvedValue({
       issues: [issue],
-      statusTotals: { backlog: 0, running: 0, review: 0, completed: 1 },
+      statusTotals: {
+        planning: 0,
+        backlog: 0,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 1,
+        cancelled: 0,
+      },
     });
     getIssueDetailMock.mockResolvedValue({
       projection: projection(),

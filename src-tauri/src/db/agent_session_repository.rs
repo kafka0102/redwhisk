@@ -5,7 +5,7 @@ use crate::types::agent_session::{
     workspace_mode_to_str, AgentSessionAttention, AgentSessionRecord, AgentSessionStatus,
     WorkspaceMode, WorktreeOwner,
 };
-use crate::types::issue::IssueStatus;
+use crate::types::issue::{issue_status_from_str, IssueStatus};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentSessionListRow {
@@ -1229,16 +1229,6 @@ fn agent_session_status_from_str(value: &str) -> rusqlite::Result<AgentSessionSt
         "closed" => Ok(AgentSessionStatus::Closed),
         "crashed" => Ok(AgentSessionStatus::Crashed),
         "stopped" => Ok(AgentSessionStatus::Stopped),
-        _ => Err(rusqlite::Error::InvalidQuery),
-    }
-}
-
-fn issue_status_from_str(value: &str) -> rusqlite::Result<IssueStatus> {
-    match value {
-        "backlog" => Ok(IssueStatus::Backlog),
-        "running" => Ok(IssueStatus::Running),
-        "review" => Ok(IssueStatus::Review),
-        "completed" => Ok(IssueStatus::Completed),
         _ => Err(rusqlite::Error::InvalidQuery),
     }
 }

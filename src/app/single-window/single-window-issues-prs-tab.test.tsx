@@ -320,7 +320,15 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
           pullRequestUrl: "https://github.com/acme/beta/pull/42",
         }),
       ],
-      statusTotals: { backlog: 0, running: 1, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 0,
+        running: 1,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     getIssueDetailMock.mockReset().mockResolvedValue({
       projection: null,
@@ -1169,7 +1177,15 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
           source: "local",
         }),
       ],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     let resolveUpdate!: (issue: IssueBoardRecord) => void;
     updateIssueMock.mockImplementation(
@@ -1264,7 +1280,15 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
           status: "running",
         }),
       ],
-      statusTotals: { backlog: 2, running: 3, review: 1, completed: 4 },
+      statusTotals: {
+        planning: 0,
+        backlog: 2,
+        running: 3,
+        review: 1,
+        blocked: 0,
+        completed: 4,
+        cancelled: 0,
+      },
     });
 
     // 1. SingleWindowGlobalIssuesBoard 省略 onIssueCountChange 正常渲染；传入时回调 statusTotals 累加总计 10（不等于 issues.length=2）

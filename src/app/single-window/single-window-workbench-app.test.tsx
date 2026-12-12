@@ -43,6 +43,7 @@ import {
   syncProjectChangeRequests,
 } from "../../features/issues/change-request-commands";
 import { listIssues } from "../../features/issues/issue-commands";
+import { INITIAL_LANE_TOTALS } from "../../features/issues/issue-lane-helpers";
 import {
   createProject,
   getProjectIcon,
@@ -529,10 +530,9 @@ describe("SingleWindowWorkbenchApp", () => {
     getProjectIssueSourceSettingsMock
       .mockReset()
       .mockResolvedValue(DEFAULT_SINGLE_WINDOW_ISSUE_SOURCE_SETTINGS);
-    listIssuesMock.mockReset().mockResolvedValue({
-      issues: [],
-      statusTotals: { backlog: 0, running: 0, review: 0, completed: 0 },
-    });
+    listIssuesMock
+      .mockReset()
+      .mockResolvedValue({ issues: [], statusTotals: INITIAL_LANE_TOTALS });
     listProjectChangeRequestsMock
       .mockReset()
       .mockResolvedValue(makeEmptyChangeRequestListResponse());

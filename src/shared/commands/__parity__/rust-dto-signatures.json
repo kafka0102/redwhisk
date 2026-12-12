@@ -619,6 +619,7 @@
         "description": "required",
         "labelIds": "required",
         "projectId": "required",
+        "status": "optional",
         "title": "required"
       }
     },
@@ -1065,7 +1066,10 @@
     "IssueStatusTotals": {
       "fields": {
         "backlog": "required",
+        "blocked": "required",
+        "cancelled": "required",
         "completed": "required",
+        "planning": "required",
         "review": "required",
         "running": "required"
       }
@@ -2738,10 +2742,13 @@
     "IssueStatus": {
       "rename": "camelCase",
       "variants": [
+        "planning",
         "backlog",
         "running",
         "review",
-        "completed"
+        "blocked",
+        "completed",
+        "cancelled"
       ]
     },
     "IssueSyncOutcome": {

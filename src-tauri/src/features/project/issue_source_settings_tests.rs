@@ -336,6 +336,7 @@ fn list_issues_hides_local_rows_in_remote_mode_without_deleting_them() {
             description: "body".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         },
     )
     .expect("create issue");
@@ -414,6 +415,7 @@ fn create_issue_rejects_remote_create_source_until_mode_returns_local() {
             description: String::new(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         },
     )
     .expect_err("remote create");
@@ -448,6 +450,7 @@ fn create_issue_rejects_remote_create_source_until_mode_returns_local() {
             description: String::new(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         },
         &forge,
     )

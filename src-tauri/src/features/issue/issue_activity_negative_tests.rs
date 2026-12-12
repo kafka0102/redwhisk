@@ -34,6 +34,7 @@ fn issue_activity_touches_on_user_comment_only_and_ignores_agent_comment() {
             description: String::new(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         },
     )
     .expect("create a");
@@ -45,6 +46,7 @@ fn issue_activity_touches_on_user_comment_only_and_ignores_agent_comment() {
             description: String::new(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         },
     )
     .expect("create b");

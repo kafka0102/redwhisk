@@ -240,7 +240,15 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     );
     vi.mocked(listIssues).mockResolvedValue({
       issues: [],
-      statusTotals: { backlog: 0, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 0,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     vi.mocked(listProjectChangeRequests).mockResolvedValue(
       makeEmptyChangeRequestListResponse(),

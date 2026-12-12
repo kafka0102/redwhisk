@@ -86,10 +86,13 @@ const DEFAULT_LANE_LOAD_STATE: Record<
   IssueStatus,
   { hasMore: boolean; isLoadingMore: boolean }
 > = {
+  planning: { hasMore: false, isLoadingMore: false },
   backlog: { hasMore: false, isLoadingMore: false },
   running: { hasMore: false, isLoadingMore: false },
   review: { hasMore: false, isLoadingMore: false },
+  blocked: { hasMore: false, isLoadingMore: false },
   completed: { hasMore: false, isLoadingMore: false },
+  cancelled: { hasMore: false, isLoadingMore: false },
 };
 
 describe("IssueAssigneeAvatar", () => {

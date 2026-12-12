@@ -11,11 +11,14 @@ use crate::types::issue_mirror::IssueBoardRecord;
 use super::archive::open_issue_database;
 use super::github_issue_mirror::{load_issue_board, IssueBoardListResponse};
 
-const BOARD_LANES: [IssueStatus; 4] = [
+const BOARD_LANES: [IssueStatus; 7] = [
+    IssueStatus::Planning,
     IssueStatus::Backlog,
     IssueStatus::Running,
     IssueStatus::Review,
+    IssueStatus::Blocked,
     IssueStatus::Completed,
+    IssueStatus::Cancelled,
 ];
 
 /// `list_issues` 的查询参数（与单项目看板路径一致）。
@@ -166,10 +169,13 @@ fn compare_board_records(left: &IssueBoardRecord, right: &IssueBoardRecord) -> O
 
 fn add_totals(left: IssueStatusTotals, right: IssueStatusTotals) -> IssueStatusTotals {
     IssueStatusTotals {
+        planning: left.planning + right.planning,
         backlog: left.backlog + right.backlog,
         running: left.running + right.running,
         review: left.review + right.review,
+        blocked: left.blocked + right.blocked,
         completed: left.completed + right.completed,
+        cancelled: left.cancelled + right.cancelled,
     }
 }
 

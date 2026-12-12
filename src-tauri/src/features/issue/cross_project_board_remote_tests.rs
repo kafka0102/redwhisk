@@ -69,6 +69,7 @@ fn remote_created_issue_stays_first_in_all_board_after_syncing_older_backlog() {
             description: "created from RedWhisk".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         },
         &create_forge,
     )

@@ -5,7 +5,14 @@ import type {
   IssueTimelineResponse,
 } from "./issue-timeline-commands";
 
-export type IssueStatus = "backlog" | "running" | "review" | "completed";
+export type IssueStatus =
+  | "planning"
+  | "backlog"
+  | "running"
+  | "review"
+  | "blocked"
+  | "completed"
+  | "cancelled";
 export type AgentSessionStatus = "running" | "closed" | "crashed" | "stopped";
 export type AgentSessionAttention = "none" | "requested";
 export type IssueLabelScope = "project" | "global";
@@ -87,10 +94,13 @@ export interface IssueRecord {
 }
 
 export interface IssueStatusTotals {
+  planning: number;
   backlog: number;
   running: number;
   review: number;
+  blocked: number;
   completed: number;
+  cancelled: number;
 }
 
 export interface IssueListResponse {
@@ -125,6 +135,7 @@ export interface CreateIssueInput {
   description: string;
   attachments: IssueAttachmentDraftInput[];
   labelIds: number[];
+  status?: IssueStatus;
 }
 
 export interface UpdateIssueInput {

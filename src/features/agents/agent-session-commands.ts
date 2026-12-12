@@ -27,7 +27,14 @@ import type {
 export type { AgentType } from "../../shared/agents/agent-type";
 export type AgentSessionStatus = "running" | "closed" | "crashed" | "stopped";
 export type AgentSessionAttention = "none" | "requested";
-export type IssueStatus = "backlog" | "running" | "review" | "completed";
+export type IssueStatus =
+  | "planning"
+  | "backlog"
+  | "running"
+  | "review"
+  | "blocked"
+  | "completed"
+  | "cancelled";
 export type {
   AgentMessageAttachment,
   DeleteAgentSessionInput,

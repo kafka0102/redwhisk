@@ -11,7 +11,9 @@ export type IssueListBucket = "open" | "closed";
 export function issueListBucket(issue: IssueRecord): IssueListBucket {
   const record = toBoardRecord(issue);
   if (record.source !== "remote") {
-    return issue.status === "completed" ? "closed" : "open";
+    return issue.status === "completed" || issue.status === "cancelled"
+      ? "closed"
+      : "open";
   }
   return record.remoteState === "open" ? "open" : "closed";
 }

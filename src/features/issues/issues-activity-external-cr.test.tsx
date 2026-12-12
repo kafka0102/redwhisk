@@ -225,7 +225,15 @@ describe("IssueBoardHeader / ChangeRequestList / ChangeRequestPanel / IssuesActi
     getCrDetailMock.mockReset().mockResolvedValue(makeCrDetail());
     listIssuesMock.mockReset().mockResolvedValue({
       issues: [makeRunningIssue()],
-      statusTotals: { backlog: 0, running: 1, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 0,
+        running: 1,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     getSettingsMock.mockReset().mockResolvedValue({
       projectId: 1,

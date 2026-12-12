@@ -259,7 +259,15 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     resetIssuePageStateCacheForTests();
     listIssuesMock.mockReset().mockResolvedValue({
       issues: [backlogIssue, runningIssue],
-      statusTotals: { backlog: 1, running: 1, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 1,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     updateIssueMock.mockReset();
     listCrMock.mockReset().mockResolvedValue(makeCrListResponse());

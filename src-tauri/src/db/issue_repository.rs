@@ -3,7 +3,9 @@ use rusqlite::{
 };
 
 use crate::types::agent_session::{AgentSessionAttention, AgentSessionStatus};
-use crate::types::issue::{issue_status_to_str, IssueRecord, IssueStatus, IssueStatusTotals};
+use crate::types::issue::{
+    issue_status_from_str, issue_status_to_str, IssueRecord, IssueStatus, IssueStatusTotals,
+};
 
 const ISSUE_SELECT_COLUMNS: &str = "SELECT
     issues.id,
@@ -167,10 +169,13 @@ impl<'connection> IssueRepository<'connection> {
         per_status_limit: i64,
     ) -> rusqlite::Result<Vec<IssueRecord>> {
         let statuses = [
+            IssueStatus::Planning,
             IssueStatus::Backlog,
             IssueStatus::Running,
             IssueStatus::Review,
+            IssueStatus::Blocked,
             IssueStatus::Completed,
+            IssueStatus::Cancelled,
         ];
         let mut all = Vec::new();
         for status in statuses {
@@ -203,10 +208,13 @@ impl<'connection> IssueRepository<'connection> {
         for result in counts {
             let (status, count) = result?;
             match issue_status_from_str(&status)? {
+                IssueStatus::Planning => totals.planning = count,
                 IssueStatus::Backlog => totals.backlog = count,
                 IssueStatus::Running => totals.running = count,
                 IssueStatus::Review => totals.review = count,
+                IssueStatus::Blocked => totals.blocked = count,
                 IssueStatus::Completed => totals.completed = count,
+                IssueStatus::Cancelled => totals.cancelled = count,
             }
         }
         Ok(totals)
@@ -620,16 +628,6 @@ fn agent_session_attention_from_str(value: &str) -> rusqlite::Result<AgentSessio
     match value {
         "none" => Ok(AgentSessionAttention::None),
         "requested" => Ok(AgentSessionAttention::Requested),
-        _ => Err(rusqlite::Error::InvalidQuery),
-    }
-}
-
-fn issue_status_from_str(value: &str) -> rusqlite::Result<IssueStatus> {
-    match value {
-        "backlog" => Ok(IssueStatus::Backlog),
-        "running" => Ok(IssueStatus::Running),
-        "review" => Ok(IssueStatus::Review),
-        "completed" => Ok(IssueStatus::Completed),
         _ => Err(rusqlite::Error::InvalidQuery),
     }
 }

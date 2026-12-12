@@ -2,6 +2,26 @@ use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 
 pub const LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY: &str = "last_used_agent_launch";
+pub const ENABLE_PLANNING_STAGE_PREFERENCE_KEY: &str = "enable_planning_stage";
+pub const ENABLE_BLOCKED_STAGE_PREFERENCE_KEY: &str = "enable_blocked_stage";
+pub const ENABLE_CANCELLED_STAGE_PREFERENCE_KEY: &str = "enable_cancelled_stage";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IssueBoardStageFlags {
+    pub enable_planning_stage: bool,
+    pub enable_blocked_stage: bool,
+    pub enable_cancelled_stage: bool,
+}
+
+impl Default for IssueBoardStageFlags {
+    fn default() -> Self {
+        Self {
+            enable_planning_stage: true,
+            enable_blocked_stage: true,
+            enable_cancelled_stage: true,
+        }
+    }
+}
 
 pub struct AppPreferencesRepository<'connection> {
     connection: &'connection Connection,
@@ -42,13 +62,28 @@ impl<'connection> AppPreferencesRepository<'connection> {
     pub fn set_last_used_agent_launch_raw(&self, value: &str) -> rusqlite::Result<()> {
         self.set(LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY, value)
     }
+
+    pub fn get_issue_board_stage_flags(&self) -> rusqlite::Result<IssueBoardStageFlags> {
+        Ok(IssueBoardStageFlags {
+            enable_planning_stage: self.get(ENABLE_PLANNING_STAGE_PREFERENCE_KEY)?.as_deref()
+                != Some("false"),
+            enable_blocked_stage: self.get(ENABLE_BLOCKED_STAGE_PREFERENCE_KEY)?.as_deref()
+                != Some("false"),
+            enable_cancelled_stage: self.get(ENABLE_CANCELLED_STAGE_PREFERENCE_KEY)?.as_deref()
+                != Some("false"),
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use rusqlite::Connection;
 
-    use super::{AppPreferencesRepository, LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY};
+    use super::{
+        AppPreferencesRepository, IssueBoardStageFlags, ENABLE_BLOCKED_STAGE_PREFERENCE_KEY,
+        ENABLE_CANCELLED_STAGE_PREFERENCE_KEY, ENABLE_PLANNING_STAGE_PREFERENCE_KEY,
+        LAST_USED_AGENT_LAUNCH_PREFERENCE_KEY,
+    };
     use crate::db::connection::DatabaseConfig;
     use crate::db::migrations::MigrationRunner;
 
@@ -160,6 +195,31 @@ mod tests {
         assert_eq!(
             repo.get_last_used_agent_launch_raw().expect("read raw"),
             Some(payload.to_string())
+        );
+    }
+
+    #[test]
+    fn issue_board_stage_flags_default_to_true_and_only_false_disables() {
+        let (_dir, conn) = open_migrated_connection();
+        let repo = AppPreferencesRepository::new(&conn);
+        assert_eq!(
+            repo.get_issue_board_stage_flags().expect("defaults"),
+            IssueBoardStageFlags::default()
+        );
+
+        repo.set(ENABLE_PLANNING_STAGE_PREFERENCE_KEY, "false")
+            .expect("disable planning");
+        repo.set(ENABLE_BLOCKED_STAGE_PREFERENCE_KEY, "true")
+            .expect("enable blocked");
+        repo.set(ENABLE_CANCELLED_STAGE_PREFERENCE_KEY, "unexpected")
+            .expect("non-false stays true");
+        assert_eq!(
+            repo.get_issue_board_stage_flags().expect("flags"),
+            IssueBoardStageFlags {
+                enable_planning_stage: false,
+                enable_blocked_stage: true,
+                enable_cancelled_stage: true,
+            }
         );
     }
 }

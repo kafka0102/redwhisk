@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 import type { IssueRecord, IssueStatus } from "../issue-commands";
+import { getIssueStatusFallbackLabel } from "../issue-lane-helpers";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { canReopenCompletedIssue } from "./can-reopen-completed-issue";
 
@@ -13,22 +14,6 @@ const ISSUE_STATUS_ORDER: IssueStatus[] = [
   "review",
   "completed",
 ];
-
-function statusLabelFor(
-  status: IssueStatus,
-  messages: ReturnType<typeof useI18n>["messages"],
-): string {
-  switch (status) {
-    case "backlog":
-      return messages.issues.backlog;
-    case "running":
-      return messages.issues.inProgress;
-    case "review":
-      return messages.issues.review;
-    case "completed":
-      return messages.issues.done;
-  }
-}
 
 export function IssueStatusMenu({
   selectedIssue,
@@ -75,7 +60,7 @@ export function IssueStatusMenu({
         variant="outline"
         onClick={() => setIsStatusMenuOpen((currentValue) => !currentValue)}
       >
-        <span>{statusLabelFor(currentStatus, messages)}</span>
+        <span>{getIssueStatusFallbackLabel(currentStatus, messages)}</span>
         <ChevronDown aria-hidden="true" size={14} strokeWidth={1.9} />
       </Button>
       {isStatusMenuOpen ? (
@@ -110,7 +95,7 @@ export function IssueStatusMenu({
                   }
                 }}
               >
-                <span>{statusLabelFor(status, messages)}</span>
+                <span>{getIssueStatusFallbackLabel(status, messages)}</span>
                 {isCurrent ? (
                   <Check aria-hidden="true" size={14} strokeWidth={2} />
                 ) : null}

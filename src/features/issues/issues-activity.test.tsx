@@ -15,6 +15,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { IssuesActivity } from "./issues-activity";
 import { resetIssuePageStateCacheForTests } from "./issues-activity-cache";
 import { ISSUE_PAGE_SIZE } from "./issue-activity-types";
+import { INITIAL_LANE_TOTALS } from "./issue-lane-helpers";
 import {
   getProjectGitBranches,
   advanceIssueStatus,
@@ -781,12 +782,7 @@ describe("IssuesActivity", () => {
     // 仅加载 1 条 backlog，但后端总数为 7：甬道计数应显示总数而非已加载条数。
     listIssuesMock.mockResolvedValue({
       issues: [existingIssue],
-      statusTotals: {
-        backlog: 7,
-        running: 2,
-        review: 0,
-        completed: 0,
-      },
+      statusTotals: { ...INITIAL_LANE_TOTALS, backlog: 7, running: 2 },
     });
 
     renderIssuesActivity();
@@ -804,12 +800,7 @@ describe("IssuesActivity", () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({
       issues: [existingIssue],
-      statusTotals: {
-        backlog: 7,
-        running: 0,
-        review: 0,
-        completed: 0,
-      },
+      statusTotals: { ...INITIAL_LANE_TOTALS, backlog: 7 },
     });
     createIssueMock.mockResolvedValue({
       id: 25,

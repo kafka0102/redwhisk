@@ -275,7 +275,15 @@ function resetAllMocks() {
   resetIssuePageStateCacheForTests();
   listIssuesMock.mockReset().mockResolvedValue({
     issues: [backlogIssue, runningIssue],
-    statusTotals: { backlog: 1, running: 1, review: 0, completed: 0 },
+    statusTotals: {
+      planning: 0,
+      backlog: 1,
+      running: 1,
+      review: 0,
+      blocked: 0,
+      completed: 0,
+      cancelled: 0,
+    },
   });
   updateIssueMock.mockReset();
   listCrMock.mockReset().mockResolvedValue(makeCrListResponse());
@@ -877,10 +885,13 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
     let resolveList!: (value: {
       issues: IssueBoardRecord[];
       statusTotals: {
+        planning: number;
         backlog: number;
         running: number;
         review: number;
+        blocked: number;
         completed: number;
+        cancelled: number;
       };
     }) => void;
     listIssuesMock.mockImplementation(
@@ -921,7 +932,15 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
     await act(async () => {
       resolveList({
         issues: [backlogIssue, runningIssue],
-        statusTotals: { backlog: 1, running: 1, review: 0, completed: 0 },
+        statusTotals: {
+          planning: 0,
+          backlog: 1,
+          running: 1,
+          review: 0,
+          blocked: 0,
+          completed: 0,
+          cancelled: 0,
+        },
       });
     });
     expect(

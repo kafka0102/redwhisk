@@ -51,6 +51,15 @@ pub(super) fn shutdown_issue_session_after_status_change(
     }
 
     let previous_issue = previous_issue?;
+    if previous_issue.linked_session_status == Some(AgentSessionStatus::Running)
+        && issue.linked_session_status == Some(AgentSessionStatus::Stopped)
+    {
+        if let Some(session_id) = issue.linked_session_id {
+            shutdown_runtime_session(pty_sessions, agent_sessions, project_terminals, session_id);
+            return Some((session_id, "session_updated"));
+        }
+    }
+
     if issue.linked_session_id.is_none() {
         if let Some(session_id) = previous_issue.linked_session_id {
             shutdown_runtime_session(pty_sessions, agent_sessions, project_terminals, session_id);

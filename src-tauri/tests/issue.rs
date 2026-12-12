@@ -277,6 +277,7 @@ fn create_issue_defaults_to_backlog_and_saves_timestamps() {
             description: "  Keep the shape small.  ".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
 
@@ -326,6 +327,7 @@ fn issue_timeline_returns_created_entries_in_ascending_order_without_payload_jso
             description: String::new(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -392,6 +394,7 @@ fn issue_timeline_returns_all_known_action_types_not_only_created() {
             description: String::new(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
 
@@ -473,6 +476,7 @@ fn create_issue_rolls_back_issue_when_issue_action_insert_fails() {
             description: "Do not persist".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect_err("issue action insert should fail");
 
@@ -507,6 +511,7 @@ fn update_issue_trims_fields_and_advances_updated_at() {
             description: "First description".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -552,6 +557,7 @@ fn update_issue_is_scoped_to_project() {
             description: "Do not leak".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
 
@@ -656,6 +662,7 @@ fn create_issue_persists_attachment_metadata_and_rewrites_tokens() {
                 mime_type: Some("text/markdown".to_string()),
             }],
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
 
@@ -721,6 +728,7 @@ fn create_issue_persists_attachment_under_project_scoped_number_path() {
             description: String::new(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("create padding issue");
     // 在目标项目前两条 issue 占用 number=1/2，使带附件的目标 issue number=3。
@@ -732,6 +740,7 @@ fn create_issue_persists_attachment_under_project_scoped_number_path() {
                 description: String::new(),
                 attachments: Vec::new(),
                 label_ids: Vec::new(),
+                status: None,
             })
             .expect("create seed issue");
     }
@@ -751,6 +760,7 @@ fn create_issue_persists_attachment_under_project_scoped_number_path() {
                 mime_type: Some("text/markdown".to_string()),
             }],
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
 
@@ -827,6 +837,7 @@ fn update_issue_removes_deleted_attachments_and_keeps_referenced_ones() {
                 },
             ],
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("create issue");
     let removed_attachment = created.attachments[0].clone();
@@ -885,6 +896,7 @@ fn preview_issue_attachment_returns_text_for_saved_and_draft_files() {
                 mime_type: Some("text/markdown".to_string()),
             }],
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("create issue");
 
@@ -971,6 +983,7 @@ fn export_issue_attachment_supports_saved_and_draft_files() {
                 mime_type: Some("text/plain".to_string()),
             }],
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("create issue");
     let saved_target = temp_dir.path().join("saved-copy.txt");
@@ -1021,6 +1034,7 @@ fn mark_issue_review_updates_running_issue_and_records_action_without_closing_se
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -1090,6 +1104,7 @@ fn mark_issue_review_allows_closed_linked_session() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -1154,6 +1169,7 @@ fn mark_issue_review_rejects_non_running_issue_without_action() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -1208,6 +1224,7 @@ fn mark_issue_review_rejects_issue_without_linked_session() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -1254,6 +1271,7 @@ fn mark_issue_review_rejects_cross_project_issue_without_action() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -1316,6 +1334,7 @@ fn complete_issue_manual_closes_running_session_and_records_audit() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -1407,6 +1426,7 @@ fn complete_issue_manual_allows_running_issue_without_review_gate() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -1527,6 +1547,7 @@ fn complete_issue_manual_merges_and_cleans_up_worktree_session() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -1621,6 +1642,7 @@ fn complete_issue_manual_rejects_issue_without_session_without_partial_write() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
 
@@ -1672,6 +1694,7 @@ fn get_issue_summary_falls_back_to_issue_completed_action_for_manual_completion(
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -1758,6 +1781,7 @@ fn complete_issue_clean_closes_running_session_and_records_audit() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -1935,6 +1959,7 @@ fn complete_issue_clean_rejects_dirty_worktree_without_partial_write() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -2039,6 +2064,7 @@ fn complete_issue_clean_records_blocked_attempt_when_git_operation_is_in_progres
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -2132,6 +2158,7 @@ fn prepare_agent_commit_completion_returns_preview_for_dirty_review_issue() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -2196,6 +2223,7 @@ fn prepare_agent_commit_completion_rejects_clean_repo() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -2481,6 +2509,7 @@ fn complete_issue_flow_allows_running_issue_before_review() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -2575,6 +2604,7 @@ fn complete_issue_flow_allows_running_issue_even_when_session_is_inactive() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -3722,6 +3752,7 @@ fn get_issue_summary_reports_completed_session_state_mismatch() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -3780,6 +3811,7 @@ fn update_issue_advances_timestamp_monotonically_from_future_timestamp() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -3820,6 +3852,7 @@ fn deleting_project_cascades_to_issues() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
 
@@ -3858,6 +3891,7 @@ fn create_issue_rejects_empty_title_without_insert() {
             description: "Description may exist".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect_err("empty title should fail");
 
@@ -3896,6 +3930,7 @@ fn create_issue_persists_label_ids_and_hydrates_labels() {
             description: "Label me".to_string(),
             attachments: Vec::new(),
             label_ids: vec![project_label_id, global_label_id],
+            status: None,
         })
         .expect("create issue");
 
@@ -3950,6 +3985,7 @@ fn update_issue_rejects_label_from_another_project() {
             description: "Description".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("create issue");
 
@@ -3984,6 +4020,7 @@ fn list_issues_is_scoped_to_project_and_sorted_by_updated_at() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("older issue");
     let newer_issue = service
@@ -3993,6 +4030,7 @@ fn list_issues_is_scoped_to_project_and_sorted_by_updated_at() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("newer issue");
     service
@@ -4002,6 +4040,7 @@ fn list_issues_is_scoped_to_project_and_sorted_by_updated_at() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("other project issue");
     database
@@ -4063,6 +4102,7 @@ fn list_issues_per_status_caps_each_status_at_limit() {
                 description: String::new(),
                 attachments: Vec::new(),
                 label_ids: Vec::new(),
+                status: None,
             })
             .expect("create backlog issue");
         created.push(issue);
@@ -4092,10 +4132,13 @@ fn list_issues_per_status_caps_each_status_at_limit() {
     assert_eq!(
         response.status_totals,
         Some(IssueStatusTotals {
+            planning: 0,
             backlog: 25,
             running: 0,
             review: 0,
+            blocked: 0,
             completed: 0,
+            cancelled: 0,
         }),
     );
     // 返回的是最新的 20 条（index 5..24），最旧的 5 条被截断。
@@ -4123,10 +4166,13 @@ fn list_issues_per_status_caps_each_status_at_limit() {
     assert_eq!(
         small.status_totals,
         Some(IssueStatusTotals {
+            planning: 0,
             backlog: 25,
             running: 0,
             review: 0,
+            blocked: 0,
             completed: 0,
+            cancelled: 0,
         }),
     );
 }
@@ -4150,6 +4196,7 @@ fn list_issues_page_paginates_by_status_with_offset() {
                 description: String::new(),
                 attachments: Vec::new(),
                 label_ids: Vec::new(),
+                status: None,
             })
             .expect("create backlog issue");
         created.push(issue);
@@ -4206,6 +4253,7 @@ fn list_issues_includes_linked_session_facts() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     let profile_id = insert_agent_profile(&database.connection);
@@ -4273,6 +4321,7 @@ fn advance_issue_status_completes_running_issue_and_closes_linked_session() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -4335,6 +4384,7 @@ fn advance_issue_status_allows_backward_transition_to_running() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -4372,6 +4422,7 @@ fn advance_issue_status_rejects_completed_to_running_or_review() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -4435,6 +4486,7 @@ fn advance_issue_status_allows_completed_to_backlog() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -4473,6 +4525,7 @@ fn advance_issue_status_returns_running_issue_to_backlog_and_soft_deletes_sessio
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     database
@@ -4552,6 +4605,7 @@ fn delete_issue_soft_deletes_issue_and_linked_session() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     let profile_id = insert_agent_profile(&database.connection);
@@ -4618,6 +4672,7 @@ fn list_issues_ignores_standalone_sessions_in_same_project() {
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     let profile_id = insert_agent_profile(&database.connection);
@@ -4805,6 +4860,7 @@ fn create_review_issue_with_session(
             description: "".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("created issue");
     connection

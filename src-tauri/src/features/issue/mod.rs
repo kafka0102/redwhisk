@@ -15,6 +15,8 @@ mod remote_timeline;
 mod remote_timeline_sync;
 mod service;
 mod session_runtime_cleanup;
+mod stage_transition;
+mod stage_transition_execution;
 mod sync_delete_host;
 mod time;
 pub mod unavailable_recovery;
@@ -53,6 +55,14 @@ mod issue_activity_negative_tests;
 
 #[cfg(test)]
 mod issue_activity_tests;
+#[cfg(test)]
+mod seven_stage_board_and_sync_tests;
+#[cfg(test)]
+mod seven_stage_cancelled_tests;
+#[cfg(test)]
+mod seven_stage_create_tests;
+#[cfg(test)]
+mod seven_stage_transition_tests;
 #[cfg(test)]
 mod tui_archive_backfill_tests;
 #[cfg(test)]

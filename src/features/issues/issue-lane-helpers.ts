@@ -8,10 +8,13 @@ import { toBoardRecord } from "./issue-mirror-fields";
 import { ISSUE_PAGE_SIZE } from "./issue-activity-types";
 
 const ISSUE_STATUSES: readonly IssueStatus[] = [
+  "planning",
   "backlog",
   "running",
   "review",
+  "blocked",
   "completed",
+  "cancelled",
 ];
 
 interface LaneLoadState {
@@ -24,6 +27,36 @@ interface LaneLoadState {
 type LaneLoadStateMap = Record<IssueStatus, LaneLoadState>;
 
 type LaneTotalsMap = Record<IssueStatus, number>;
+
+const ISSUE_STATUS_RANK: Record<IssueStatus, number> = {
+  planning: 0,
+  backlog: 1,
+  running: 2,
+  review: 3,
+  blocked: 4,
+  completed: 5,
+  cancelled: 6,
+};
+
+function getIssueStatusFallbackLabel(
+  status: IssueStatus,
+  messages: {
+    issues: {
+      backlog: string;
+      inProgress: string;
+      review: string;
+      done: string;
+    };
+  },
+): string {
+  const coreLabels: Partial<Record<IssueStatus, string>> = {
+    backlog: messages.issues.backlog,
+    running: messages.issues.inProgress,
+    review: messages.issues.review,
+    completed: messages.issues.done,
+  };
+  return coreLabels[status] ?? status;
+}
 
 const INITIAL_LANE_TOTALS: LaneTotalsMap = ISSUE_STATUSES.reduce(
   (acc, status) => {
@@ -48,10 +81,13 @@ function deriveLaneTotals(
 ): LaneTotalsMap {
   if (statusTotals) {
     return {
+      planning: statusTotals.planning,
       backlog: statusTotals.backlog,
       running: statusTotals.running,
       review: statusTotals.review,
+      blocked: statusTotals.blocked,
       completed: statusTotals.completed,
+      cancelled: statusTotals.cancelled,
     };
   }
   return ISSUE_STATUSES.reduce((acc, status) => {
@@ -137,8 +173,10 @@ export {
   type LaneLoadState,
   type LaneLoadStateMap,
   type LaneTotalsMap,
+  ISSUE_STATUS_RANK,
   INITIAL_LANE_TOTALS,
   INITIAL_LANE_LOAD_STATE,
+  getIssueStatusFallbackLabel,
   deriveLaneTotals,
   shiftLaneTotals,
   computeLaneLoadState,

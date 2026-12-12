@@ -28,6 +28,7 @@ fn input(
         description: description.to_string(),
         attachments,
         label_ids: Vec::new(),
+        status: None,
     }
 }
 

@@ -158,10 +158,13 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
     vi.mocked(listIssues).mockResolvedValue({
       issues: [makeIssue({ source: "local" } as Partial<IssueRecord>)],
       statusTotals: {
+        planning: 0,
         backlog: 1,
         running: 0,
         review: 0,
+        blocked: 0,
         completed: 0,
+        cancelled: 0,
       },
     });
     vi.mocked(updateIssue).mockResolvedValue(
@@ -497,10 +500,13 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
     vi.mocked(listIssues).mockResolvedValueOnce({
       issues: [makeIssue({ id: 202, status: "running", linkedSessionId: 55 })],
       statusTotals: {
+        planning: 0,
         backlog: 0,
         running: 1,
         review: 0,
+        blocked: 0,
         completed: 0,
+        cancelled: 0,
       },
     });
 
@@ -772,10 +778,13 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
     resolveList({
       issues: [makeIssue()],
       statusTotals: {
+        planning: 0,
         backlog: 1,
         running: 0,
         review: 0,
+        blocked: 0,
         completed: 0,
+        cancelled: 0,
       },
     });
 
@@ -928,10 +937,13 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
         } as Partial<IssueRecord>),
       ],
       statusTotals: {
+        planning: 0,
         backlog: 0,
         running: 1,
         review: 0,
+        blocked: 0,
         completed: 0,
+        cancelled: 0,
       },
     });
     const readonlyRequestedIssue = { issueId: 202 };
@@ -1137,10 +1149,13 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
         } as Partial<IssueRecord>),
       ],
       statusTotals: {
+        planning: 0,
         backlog: 0,
         running: 1,
         review: 0,
+        blocked: 0,
         completed: 0,
+        cancelled: 0,
       },
     });
 
@@ -1300,10 +1315,13 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
           } as Partial<IssueRecord>),
         ],
         statusTotals: {
+          planning: 0,
           backlog: 0,
           running: 1,
           review: 0,
+          blocked: 0,
           completed: 0,
+          cancelled: 0,
         },
       });
 

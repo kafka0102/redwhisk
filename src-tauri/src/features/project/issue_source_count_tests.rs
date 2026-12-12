@@ -37,6 +37,7 @@ fn issue_source_counts_ignore_deleted_rows_and_the_current_mode() {
                 description: String::new(),
                 attachments: Vec::new(),
                 label_ids: Vec::new(),
+                status: None,
             },
         )
         .expect("issue");

@@ -50,9 +50,7 @@ use crate::types::issue_completion::{
 use crate::types::session_event::SessionEventType;
 
 use super::archive::{
-    cleanup_backlog_session_after_commit, cleanup_deleted_issue_disk_and_reclaim,
-    cleanup_runtime_issue_log, infer_data_dir_from_connection, open_issue_database,
-    rollback_issue_archive,
+    cleanup_deleted_issue_disk_and_reclaim, infer_data_dir_from_connection, open_issue_database,
 };
 use super::attachment::{
     analyze_attachment, cleanup_created_files, delete_attachment_files, infer_display_name,
@@ -565,57 +563,7 @@ impl<'connection> IssueService<'connection> {
         &self,
         input: AdvanceIssueStatusInput,
     ) -> Result<IssueRecord, CommandError> {
-        info_kv(
-            "advance_issue_status",
-            "issue status change requested",
-            &[
-                ("projectId", &input.project_id.to_string()),
-                ("issueId", &input.issue_id.to_string()),
-                ("targetStatus", issue_status_to_str(&input.target_status)),
-            ],
-        );
-        self.ensure_project_exists(input.project_id)?;
-        let issue = self
-            .issue_repository
-            .find_by_id(input.issue_id)
-            .map_err(issue_database_error)?
-            .filter(|issue| issue.project_id == input.project_id)
-            .ok_or_else(|| issue_not_found(input.issue_id))?;
-
-        if issue.status == input.target_status {
-            return self.hydrate_issue(issue);
-        }
-
-        // 已完成 Issue 只允许回退到 backlog，禁止直接改到 running/review。
-        if issue.status == IssueStatus::Completed
-            && matches!(
-                input.target_status,
-                IssueStatus::Running | IssueStatus::Review
-            )
-        {
-            return Err(CommandError::new(
-                CommandErrorCode::IssueValidationFailed,
-                "已完成的 Issue 只能回退到待办，不能标记为进行中或待审核。",
-            )
-            .with_reason("completedCanOnlyReturnToBacklog")
-            .with_detail(
-                ErrorDetail::new("IssueStatus")
-                    .with_value("issueId", input.issue_id)
-                    .with_value("status", issue_status_to_str(&issue.status))
-                    .with_value("targetStatus", issue_status_to_str(&input.target_status)),
-            ));
-        }
-
-        let updated = match input.target_status {
-            IssueStatus::Backlog => {
-                self.rollback_issue_to_backlog_with_transaction(input.clone(), issue)
-            }
-            IssueStatus::Running | IssueStatus::Review | IssueStatus::Completed => {
-                self.advance_issue_status_with_transaction(input.clone(), issue)
-            }
-        }?;
-        self.touch_project_issue_activity(input.project_id)?;
-        Ok(updated)
+        super::stage_transition::advance_issue_status(self, input)
     }
 
     pub fn complete_issue_manual(
@@ -957,6 +905,18 @@ impl<'connection> IssueService<'connection> {
                     .with_value("status", issue_status_to_str(&issue.status)),
             ));
         }
+        if issue.status == IssueStatus::Cancelled {
+            return Err(CommandError::new(
+                CommandErrorCode::IssueValidationFailed,
+                "Cancelled issue cannot run the completion flow.",
+            )
+            .with_reason("alreadyCancelled")
+            .with_detail(
+                ErrorDetail::new("IssueStatus")
+                    .with_value("issueId", issue.id)
+                    .with_value("status", issue_status_to_str(&issue.status)),
+            ));
+        }
 
         let session = AgentSessionRepository::new(self.issue_repository.connection())
             .find_by_issue_id(issue.id)
@@ -1219,7 +1179,7 @@ impl<'connection> IssueService<'connection> {
         IssueService::new(issue_repository, project_repository).delete_issue(input)
     }
 
-    fn ensure_project_exists(&self, project_id: i64) -> Result<(), CommandError> {
+    pub(super) fn ensure_project_exists(&self, project_id: i64) -> Result<(), CommandError> {
         self.project_repository
             .find_by_id(project_id)
             .map_err(issue_database_error)?
@@ -1483,217 +1443,16 @@ impl<'connection> IssueService<'connection> {
 }
 
 impl<'connection> IssueService<'connection> {
+    #[cfg(test)]
     pub(super) fn advance_issue_status_with_transaction(
         &self,
         input: AdvanceIssueStatusInput,
         issue: IssueRecord,
     ) -> Result<IssueRecord, CommandError> {
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(issue_database_error)?;
-        let mut issue_archive = None;
-
-        let updated_issue = match input.target_status {
-            IssueStatus::Running => self.update_issue_status_with_audit_in_transaction(
-                &transaction,
-                input.project_id,
-                input.issue_id,
-                issue.status.clone(),
-                IssueStatus::Running,
-                IssueActionType::IssueStatusChanged,
-                None,
-            )?,
-            IssueStatus::Review => {
-                let linked_session_id = IssueRepository::find_linked_session_id_in_transaction(
-                    &transaction,
-                    input.project_id,
-                    input.issue_id,
-                )
-                .map_err(issue_database_error)?;
-
-                if issue.status == IssueStatus::Running {
-                    if let Some(linked_session_id) = linked_session_id {
-                        let reviewed_issue =
-                            IssueRepository::mark_running_issue_review_in_transaction(
-                                &transaction,
-                                input.project_id,
-                                input.issue_id,
-                                linked_session_id,
-                            )
-                            .map_err(issue_database_error)?
-                            .ok_or_else(|| {
-                                CommandError::new(
-                                    CommandErrorCode::IssueValidationFailed,
-                                    "只有运行中的 Issue 可以标记待验收。",
-                                )
-                                .with_reason("mustBeRunningToAccept")
-                                .with_detail(
-                                    ErrorDetail::new("IssueStatus")
-                                        .with_value("issueId", input.issue_id)
-                                        .with_value("status", issue_status_to_str(&issue.status)),
-                                )
-                            })?;
-
-                        let payload_json = json!({
-                            "fromStatus": "running",
-                            "toStatus": "review",
-                            "linkedSessionId": linked_session_id,
-                        })
-                        .to_string();
-                        EventRepository::insert_issue_action_in_transaction(
-                            &transaction,
-                            reviewed_issue.id,
-                            IssueActionType::IssueReviewMarked,
-                            &payload_json,
-                            reviewed_issue.updated_at,
-                            IssueActionActor::User { profile_id: 1 },
-                        )
-                        .map_err(issue_database_error)?;
-
-                        reviewed_issue
-                    } else {
-                        self.update_issue_status_with_audit_in_transaction(
-                            &transaction,
-                            input.project_id,
-                            input.issue_id,
-                            issue.status.clone(),
-                            IssueStatus::Review,
-                            IssueActionType::IssueStatusChanged,
-                            None,
-                        )?
-                    }
-                } else {
-                    self.update_issue_status_with_audit_in_transaction(
-                        &transaction,
-                        input.project_id,
-                        input.issue_id,
-                        issue.status.clone(),
-                        IssueStatus::Review,
-                        IssueActionType::IssueStatusChanged,
-                        None,
-                    )?
-                }
-            }
-            IssueStatus::Completed => {
-                if issue.linked_session_id.is_some() {
-                    return Err(CommandError::new(
-                        CommandErrorCode::IssueValidationFailed,
-                        "Issue 完成必须通过 complete_issue_flow 执行。",
-                    )
-                    .with_reason("mustUseCompletionFlow")
-                    .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id)));
-                }
-                let linked_session_id = IssueRepository::find_linked_session_id_in_transaction(
-                    &transaction,
-                    input.project_id,
-                    input.issue_id,
-                )
-                .map_err(issue_database_error)?;
-
-                match (issue.status.clone(), linked_session_id) {
-                    (IssueStatus::Running, Some(linked_session_id)) => {
-                        let reviewed_issue =
-                            IssueRepository::mark_running_issue_review_in_transaction(
-                                &transaction,
-                                input.project_id,
-                                input.issue_id,
-                                linked_session_id,
-                            )
-                            .map_err(issue_database_error)?
-                            .ok_or_else(|| {
-                                CommandError::new(
-                                    CommandErrorCode::IssueValidationFailed,
-                                    "只有运行中的 Issue 可以标记待验收。",
-                                )
-                                .with_reason("mustBeRunningToAccept")
-                                .with_detail(
-                                    ErrorDetail::new("IssueStatus")
-                                        .with_value("issueId", input.issue_id)
-                                        .with_value("status", issue_status_to_str(&issue.status)),
-                                )
-                            })?;
-                        let review_payload = json!({
-                            "fromStatus": "running",
-                            "toStatus": "review",
-                            "linkedSessionId": linked_session_id,
-                        })
-                        .to_string();
-                        EventRepository::insert_issue_action_in_transaction(
-                            &transaction,
-                            reviewed_issue.id,
-                            IssueActionType::IssueReviewMarked,
-                            &review_payload,
-                            reviewed_issue.updated_at,
-                            IssueActionActor::User { profile_id: 1 },
-                        )
-                        .map_err(issue_database_error)?;
-
-                        let (completed_issue, archive) = self
-                            .complete_issue_from_review_in_transaction(
-                                &transaction,
-                                input.project_id,
-                                input.issue_id,
-                                linked_session_id,
-                            )?;
-                        issue_archive = archive;
-                        completed_issue
-                    }
-                    (IssueStatus::Review, Some(linked_session_id)) => {
-                        let (completed_issue, archive) = self
-                            .complete_issue_from_review_in_transaction(
-                                &transaction,
-                                input.project_id,
-                                input.issue_id,
-                                linked_session_id,
-                            )?;
-                        issue_archive = archive;
-                        completed_issue
-                    }
-                    (_, Some(linked_session_id)) => {
-                        let (completed_issue, archive) = self
-                            .complete_issue_without_review_in_transaction(
-                                &transaction,
-                                input.project_id,
-                                input.issue_id,
-                                issue.status.clone(),
-                                Some(linked_session_id),
-                            )?;
-                        issue_archive = archive;
-                        completed_issue
-                    }
-                    (_, None) => {
-                        let (completed_issue, archive) = self
-                            .complete_issue_without_review_in_transaction(
-                                &transaction,
-                                input.project_id,
-                                input.issue_id,
-                                issue.status.clone(),
-                                None,
-                            )?;
-                        issue_archive = archive;
-                        completed_issue
-                    }
-                }
-            }
-            IssueStatus::Backlog => issue,
-        };
-
-        if let Err(error) = transaction.commit() {
-            rollback_issue_archive(issue_archive.as_ref());
-            return Err(issue_database_error(error));
-        }
-        cleanup_runtime_issue_log(&self.data_dir, issue_archive.as_ref());
-        let updated_issue = self
-            .issue_repository
-            .find_by_id(updated_issue.id)
-            .map_err(issue_database_error)?
-            .ok_or_else(|| issue_not_found(updated_issue.id))?;
-        self.hydrate_issue(updated_issue)
+        super::stage_transition_execution::advance_to_execution_or_done(self, input, issue)
     }
 
-    fn update_issue_status_with_audit_in_transaction(
+    pub(super) fn update_issue_status_with_audit_in_transaction(
         &self,
         transaction: &rusqlite::Transaction<'_>,
         project_id: i64,
@@ -1731,118 +1490,7 @@ impl<'connection> IssueService<'connection> {
         Ok(updated_issue)
     }
 
-    fn rollback_issue_to_backlog_with_transaction(
-        &self,
-        input: AdvanceIssueStatusInput,
-        issue: IssueRecord,
-    ) -> Result<IssueRecord, CommandError> {
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(issue_database_error)?;
-
-        let updated_issue = IssueRepository::update_status_in_transaction(
-            &transaction,
-            input.project_id,
-            input.issue_id,
-            IssueStatus::Backlog,
-        )
-        .map_err(issue_database_error)?
-        .ok_or_else(|| issue_not_found(input.issue_id))?;
-
-        if let Some(linked_session_id) = issue.linked_session_id {
-            if issue.linked_session_status == Some(AgentSessionStatus::Running) {
-                let closed_session = AgentSessionRepository::mark_terminated_in_transaction(
-                    &transaction,
-                    linked_session_id,
-                    AgentSessionStatus::Closed,
-                    updated_issue.updated_at,
-                )
-                .map_err(issue_database_error)?
-                .ok_or_else(|| {
-                    CommandError::new(
-                        CommandErrorCode::IssueValidationFailed,
-                        "退回 Backlog 时关闭关联 Agent Session 失败。",
-                    )
-                    .with_reason("backlogCloseSessionFailed")
-                    .with_detail(
-                        ErrorDetail::new("AgentSession").with_value("sessionId", linked_session_id),
-                    )
-                })?;
-
-                let session_event_payload = json!({
-                    "sessionId": closed_session.id,
-                    "issueId": closed_session.issue_id,
-                    "status": "closed",
-                    "reason": "status_menu_backlog_return",
-                    "logPath": closed_session.log_path,
-                })
-                .to_string();
-                EventRepository::insert_session_event_in_transaction(
-                    &transaction,
-                    closed_session.id,
-                    SessionEventType::SessionClosed,
-                    &session_event_payload,
-                    updated_issue.updated_at,
-                )
-                .map_err(issue_database_error)?;
-            }
-
-            let deleted = AgentSessionRepository::soft_delete_in_transaction(
-                &transaction,
-                linked_session_id,
-                updated_issue.updated_at,
-            )
-            .map_err(issue_database_error)?;
-            if !deleted {
-                return Err(CommandError::new(
-                    CommandErrorCode::IssueValidationFailed,
-                    "退回 Backlog 时移除关联 Agent Session 失败。",
-                )
-                .with_reason("backlogRemoveSessionFailed")
-                .with_detail(
-                    ErrorDetail::new("AgentSession").with_value("sessionId", linked_session_id),
-                ));
-            }
-        }
-
-        let payload_json = json!({
-            "fromStatus": issue_status_to_str(&issue.status),
-            "toStatus": "backlog",
-            "linkedSessionId": issue.linked_session_id,
-        })
-        .to_string();
-        EventRepository::insert_issue_action_in_transaction(
-            &transaction,
-            updated_issue.id,
-            IssueActionType::IssueStatusChanged,
-            &payload_json,
-            updated_issue.updated_at,
-            IssueActionActor::User { profile_id: 1 },
-        )
-        .map_err(issue_database_error)?;
-
-        let backlog_issue =
-            IssueRepository::find_by_id_in_transaction(&transaction, input.issue_id)
-                .map_err(issue_database_error)?
-                .ok_or_else(|| issue_not_found(input.issue_id))?;
-
-        transaction.commit().map_err(issue_database_error)?;
-
-        if let Some(linked_session_id) = issue.linked_session_id {
-            cleanup_backlog_session_after_commit(
-                &self.data_dir,
-                self.issue_repository.connection(),
-                linked_session_id,
-                issue.linked_session_log_path.as_deref(),
-            );
-        }
-
-        self.hydrate_issue(backlog_issue)
-    }
-
-    fn complete_issue_from_review_in_transaction(
+    pub(super) fn complete_issue_from_review_in_transaction(
         &self,
         transaction: &rusqlite::Transaction<'_>,
         project_id: i64,
@@ -1921,7 +1569,7 @@ impl<'connection> IssueService<'connection> {
         Ok((completed_issue, issue_archive))
     }
 
-    fn complete_issue_without_review_in_transaction(
+    pub(super) fn complete_issue_without_review_in_transaction(
         &self,
         transaction: &rusqlite::Transaction<'_>,
         project_id: i64,

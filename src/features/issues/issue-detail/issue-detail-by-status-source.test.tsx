@@ -19,6 +19,7 @@ import { getProjectIssueSourceSettings } from "../../settings/issue-source-comma
 import { listProjectLabels } from "../../settings/settings-commands";
 import { IssuesActivity } from "../issues-activity";
 import { resetIssuePageStateCacheForTests } from "../issues-activity-cache";
+import { INITIAL_LANE_TOTALS } from "../issue-lane-helpers";
 import {
   advanceIssueStatus,
   completeIssueFlow,
@@ -28,8 +29,8 @@ import {
   getIssueWorktreeStatus,
   listIssues,
   updateIssue,
+  type IssueRecord,
 } from "../issue-commands";
-import type { IssueRecord } from "../issue-commands";
 import {
   getIssueDetail,
   retryIssueCompletionWriteback,
@@ -38,8 +39,8 @@ import {
 import {
   getIssueSyncStatus,
   syncProjectIssues,
+  type IssueBoardRecord,
 } from "../issue-mirror-commands";
-import type { IssueBoardRecord } from "../issue-mirror-commands";
 
 const invokeMock = vi.mocked(invoke);
 const openUrlMock = vi.mocked(openUrl);
@@ -357,10 +358,8 @@ function expectNoHostMutation(pattern: RegExp): void {
 }
 
 function renderBoard(issue: IssueBoardRecord, detail: DetailResponse): void {
-  listIssuesMock.mockResolvedValue({
-    issues: [issue],
-    statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
-  });
+  const statusTotals = { ...INITIAL_LANE_TOTALS, backlog: 1 };
+  listIssuesMock.mockResolvedValue({ issues: [issue], statusTotals });
   listAgentSessionsMock.mockResolvedValue({
     sessions:
       issue.linkedSessionId == null

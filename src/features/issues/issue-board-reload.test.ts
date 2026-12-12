@@ -54,10 +54,13 @@ function makeBoardIssue(
 function createStateHarness(initialIssues: IssueBoardRecord[] = []) {
   let issues = initialIssues;
   let laneTotals: LaneTotalsMap = {
+    planning: 0,
     backlog: 0,
     running: 0,
     review: 0,
+    blocked: 0,
     completed: 0,
+    cancelled: 0,
   };
   const setIssues = vi.fn<Dispatch<SetStateAction<IssueBoardRecord[]>>>(
     (updater) => {
@@ -94,7 +97,15 @@ describe("reloadIssueBoard", () => {
     const serverIssue = makeBoardIssue(1, { title: "首屏任务" });
     vi.mocked(listIssues).mockResolvedValue({
       issues: [serverIssue],
-      statusTotals: { backlog: 1, running: 2, review: 0, completed: 3 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 2,
+        review: 0,
+        blocked: 0,
+        completed: 3,
+        cancelled: 0,
+      },
     });
     const harness = createStateHarness([]);
 
@@ -104,10 +115,13 @@ describe("reloadIssueBoard", () => {
     expect(harness.setIssues).toHaveBeenCalledTimes(1);
     expect(harness.getIssues().map((item) => item.id)).toEqual([1]);
     expect(harness.getLaneTotals()).toEqual({
+      planning: 0,
       backlog: 1,
       running: 2,
       review: 0,
+      blocked: 0,
       completed: 3,
+      cancelled: 0,
     });
   });
 
@@ -115,7 +129,15 @@ describe("reloadIssueBoard", () => {
     const serverIssue = makeBoardIssue(2, { title: "匹配项目任务" });
     vi.mocked(listIssues).mockResolvedValue({
       issues: [serverIssue],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     const harness = createStateHarness([]);
     const activeProjectIdRef = { current: 1 };
@@ -136,7 +158,15 @@ describe("reloadIssueBoard", () => {
   it("传入不匹配的 activeProjectIdRef 时跳过更新（防项目切换竞态）", async () => {
     vi.mocked(listIssues).mockResolvedValue({
       issues: [makeBoardIssue(3)],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     const initialIssue = makeBoardIssue(99);
     const harness = createStateHarness([initialIssue]);
@@ -161,7 +191,15 @@ describe("reloadIssueBoard", () => {
     const serverIssue = makeBoardIssue(1);
     vi.mocked(listIssues).mockResolvedValue({
       issues: [serverIssue],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     const harness = createStateHarness([oldOnly]);
 
@@ -184,7 +222,15 @@ describe("reloadIssueBoard", () => {
     });
     vi.mocked(listIssues).mockResolvedValue({
       issues: [serverIssue],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     const harness = createStateHarness([staleInList]);
 
@@ -207,7 +253,15 @@ describe("reloadIssueBoard", () => {
     });
     vi.mocked(listIssues).mockResolvedValue({
       issues: [serverIssue],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     const harness = createStateHarness([snapshot]);
 
@@ -231,7 +285,15 @@ describe("reloadIssueBoard", () => {
     });
     vi.mocked(listIssues).mockResolvedValue({
       issues: [serverLatest],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     const harness = createStateHarness([oldCurrent]);
 
@@ -256,7 +318,15 @@ describe("reloadIssueBoard", () => {
     });
     vi.mocked(listIssues).mockResolvedValue({
       issues: [serverFirstPage],
-      statusTotals: { backlog: 2, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 2,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     const harness = createStateHarness([currentVersion]);
 
@@ -281,7 +351,15 @@ describe("reloadIssueBoard", () => {
     });
     vi.mocked(listIssues).mockResolvedValue({
       issues: [serverFirstPage],
-      statusTotals: { backlog: 2, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 2,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     const harness = createStateHarness([]);
 
@@ -306,7 +384,15 @@ describe("reloadIssueBoard", () => {
     });
     vi.mocked(listIssues).mockResolvedValue({
       issues: [serverFirstPage],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     const harness = createStateHarness([]);
 
@@ -328,7 +414,15 @@ describe("reloadIssueBoard", () => {
     });
     vi.mocked(listIssues).mockResolvedValue({
       issues: [serverFirstPage],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     const harness = createStateHarness([]);
 

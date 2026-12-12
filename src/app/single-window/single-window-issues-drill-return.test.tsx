@@ -398,7 +398,15 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
               linkedSessionStatus: "running",
             }),
           ],
-          statusTotals: { backlog: 1, running: 1, review: 0, completed: 0 },
+          statusTotals: {
+            planning: 0,
+            backlog: 1,
+            running: 1,
+            review: 0,
+            blocked: 0,
+            completed: 0,
+            cancelled: 0,
+          },
         };
       }
       if (input.projectId === 1) {
@@ -413,7 +421,15 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
               status: "backlog",
             }),
           ],
-          statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+          statusTotals: {
+            planning: 0,
+            backlog: 1,
+            running: 0,
+            review: 0,
+            blocked: 0,
+            completed: 0,
+            cancelled: 0,
+          },
         };
       }
       return {
@@ -428,7 +444,15 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
             linkedSessionStatus: "running",
           }),
         ],
-        statusTotals: { backlog: 0, running: 1, review: 0, completed: 0 },
+        statusTotals: {
+          planning: 0,
+          backlog: 0,
+          running: 1,
+          review: 0,
+          blocked: 0,
+          completed: 0,
+          cancelled: 0,
+        },
       };
     });
   });
@@ -548,7 +572,15 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
               status: "completed",
             }),
           ],
-          statusTotals: { backlog: 0, running: 1, review: 0, completed: 1 },
+          statusTotals: {
+            planning: 0,
+            backlog: 0,
+            running: 1,
+            review: 0,
+            blocked: 0,
+            completed: 1,
+            cancelled: 0,
+          },
         };
       }
       return {
@@ -570,7 +602,15 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
             status: "completed",
           }),
         ],
-        statusTotals: { backlog: 0, running: 1, review: 0, completed: 1 },
+        statusTotals: {
+          planning: 0,
+          backlog: 0,
+          running: 1,
+          review: 0,
+          blocked: 0,
+          completed: 1,
+          cancelled: 0,
+        },
       };
     });
     vi.mocked(getIssueDetail).mockImplementation(async ({ issueId }) => ({

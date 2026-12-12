@@ -3,41 +3,11 @@ use serde::{Deserialize, Serialize};
 use crate::types::agent_session::{AgentSessionAttention, AgentSessionStatus};
 use crate::types::project_label::ProjectLabelScope;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum IssueAttachmentKind {
-    Image,
-    Pdf,
-    Word,
-    Text,
-    Generic,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IssueAttachmentRecord {
-    pub id: i64,
-    pub issue_id: i64,
-    pub display_name: String,
-    pub stored_name: String,
-    pub relative_path: String,
-    pub absolute_path: String,
-    pub mime_type: Option<String>,
-    pub file_size: i64,
-    pub kind: IssueAttachmentKind,
-    pub is_previewable: bool,
-    pub created_at: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IssueAttachmentInput {
-    pub attachment_id: Option<i64>,
-    pub temp_token: Option<String>,
-    pub source_path: Option<String>,
-    pub display_name: String,
-    pub mime_type: Option<String>,
-}
+pub use super::issue_attachment::{
+    ExportIssueAttachmentInput, IssueAttachmentInput, IssueAttachmentKind, IssueAttachmentPreview,
+    IssueAttachmentRecord, PreviewIssueAttachmentInput, SaveIssueAttachmentDraftInput,
+    SaveIssueAttachmentDraftResult,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,6 +30,8 @@ pub struct CreateIssueInput {
     pub attachments: Vec<IssueAttachmentInput>,
     #[serde(default)]
     pub label_ids: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<IssueStatus>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -380,14 +352,17 @@ pub struct IssueTimelineActor {
     pub agent_type: Option<String>,
 }
 
-/// 看板四个甬道的 Issue 总数（按状态分组、仅统计未删除 Issue）。
+/// 看板七个泳道的 Issue 总数（按状态分组、仅统计未删除 Issue）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct IssueStatusTotals {
+    pub planning: i64,
     pub backlog: i64,
     pub running: i64,
     pub review: i64,
+    pub blocked: i64,
     pub completed: i64,
+    pub cancelled: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -428,63 +403,36 @@ pub struct IssueRecord {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IssueStatus {
+    Planning,
     Backlog,
     Running,
     Review,
+    Blocked,
     Completed,
+    Cancelled,
 }
 
 pub fn issue_status_to_str(value: &IssueStatus) -> &'static str {
     match value {
+        IssueStatus::Planning => "planning",
         IssueStatus::Backlog => "backlog",
         IssueStatus::Running => "running",
         IssueStatus::Review => "review",
+        IssueStatus::Blocked => "blocked",
         IssueStatus::Completed => "completed",
+        IssueStatus::Cancelled => "cancelled",
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PreviewIssueAttachmentInput {
-    pub project_id: i64,
-    pub attachment_id: Option<i64>,
-    pub source_path: Option<String>,
-    pub display_name: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExportIssueAttachmentInput {
-    pub project_id: i64,
-    pub attachment_id: Option<i64>,
-    pub source_path: Option<String>,
-    pub display_name: Option<String>,
-    pub target_path: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SaveIssueAttachmentDraftInput {
-    pub source_path: String,
-    pub display_name: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SaveIssueAttachmentDraftResult {
-    pub path: String,
-    pub display_name: String,
-    pub kind: IssueAttachmentKind,
-    pub is_previewable: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IssueAttachmentPreview {
-    pub attachment_id: Option<i64>,
-    pub display_name: String,
-    pub kind: IssueAttachmentKind,
-    pub is_previewable: bool,
-    pub text_content: Option<String>,
-    pub absolute_path: Option<String>,
+pub fn issue_status_from_str(value: &str) -> rusqlite::Result<IssueStatus> {
+    match value {
+        "planning" => Ok(IssueStatus::Planning),
+        "backlog" => Ok(IssueStatus::Backlog),
+        "running" => Ok(IssueStatus::Running),
+        "review" => Ok(IssueStatus::Review),
+        "blocked" => Ok(IssueStatus::Blocked),
+        "completed" => Ok(IssueStatus::Completed),
+        "cancelled" => Ok(IssueStatus::Cancelled),
+        _ => Err(rusqlite::Error::InvalidQuery),
+    }
 }

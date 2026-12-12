@@ -27,8 +27,8 @@ import {
 import { IssuesActivity } from "./issues-activity";
 import { resetIssuePageStateCacheForTests } from "./issues-activity-cache";
 import { ISSUE_PAGE_SIZE } from "./issue-activity-types";
+import { INITIAL_LANE_TOTALS } from "./issue-lane-helpers";
 import { getIssueTimeline, listIssues } from "./issue-commands";
-import { type IssueBoardRecord } from "./issue-mirror-commands";
 import {
   CHANGE_REQUEST_SYNC_CHANGED_EVENT,
   listProjectChangeRequests,
@@ -40,8 +40,12 @@ import {
   getIssueSyncStatus,
   ISSUE_SYNC_CHANGED_EVENT,
   syncProjectIssues,
+  type IssueBoardRecord,
   type IssueSyncChangedEvent,
 } from "./issue-mirror-commands";
+
+type TotalsOverride = Partial<typeof INITIAL_LANE_TOTALS>;
+const totals = (p: TotalsOverride = {}) => ({ ...INITIAL_LANE_TOTALS, ...p });
 
 import "../../shared/styles/issues-board.css";
 import "../../shared/styles/workbench-shell.css";
@@ -359,7 +363,7 @@ describe("GitHub issue mirror board", () => {
           remoteReopened: true,
         }),
       ],
-      statusTotals: { backlog: 2, running: 1, review: 0, completed: 1 },
+      statusTotals: totals({ backlog: 2, running: 1, completed: 1 }),
     });
   });
 
@@ -406,7 +410,7 @@ describe("GitHub issue mirror board", () => {
           updatedAt: Date.now() - 400 * 86_400_000,
         }),
       ],
-      statusTotals: { backlog: 2, running: 0, review: 0, completed: 0 },
+      statusTotals: totals({ backlog: 2 }),
     });
 
     renderBoard();
@@ -451,7 +455,7 @@ describe("GitHub issue mirror board", () => {
           remoteLabels: ["Bug"],
         }),
       ],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: totals({ backlog: 1 }),
     });
 
     renderBoard();
@@ -483,7 +487,7 @@ describe("GitHub issue mirror board", () => {
           remoteLabels: [],
         }),
       ],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: totals({ backlog: 1 }),
     });
 
     renderBoard();
@@ -516,7 +520,7 @@ describe("GitHub issue mirror board", () => {
           remoteLabels: [],
         }),
       ],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: totals({ backlog: 1 }),
     });
 
     renderBoard();
@@ -547,7 +551,7 @@ describe("GitHub issue mirror board", () => {
           remoteLabels: ["bug"],
         }),
       ],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: totals({ backlog: 1 }),
     });
 
     renderBoard();
@@ -636,7 +640,7 @@ describe("GitHub issue mirror board", () => {
         }),
         boardIssue({ id: 3, number: 9, title: "Still fine", source: "local" }),
       ],
-      statusTotals: { backlog: 2, running: 0, review: 0, completed: 0 },
+      statusTotals: totals({ backlog: 2 }),
     });
     renderBoard();
     const failed = await screen.findByRole("button", { name: "Broken mirror" });
@@ -733,18 +737,18 @@ describe("GitHub issue mirror board", () => {
       if (input.sourceFilter === "local") {
         return {
           issues: [local],
-          statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+          statusTotals: totals({ backlog: 1 }),
         };
       }
       if (input.sourceFilter === "remote") {
         return {
           issues: [githubBacklog, githubRunning],
-          statusTotals: { backlog: 1, running: 1, review: 0, completed: 0 },
+          statusTotals: totals({ backlog: 1, running: 1 }),
         };
       }
       return {
         issues: [local, githubBacklog, githubRunning],
-        statusTotals: { backlog: 2, running: 1, review: 0, completed: 0 },
+        statusTotals: totals({ backlog: 2, running: 1 }),
       };
     });
 
@@ -843,7 +847,7 @@ describe("GitHub issue mirror board", () => {
           status: "backlog",
         }),
       ),
-      statusTotals: { backlog: 6, running: 0, review: 0, completed: 0 },
+      statusTotals: totals({ backlog: 6 }),
     });
     renderBoard();
     const backlog = await screen.findByRole("region", { name: "待办" });
@@ -1431,12 +1435,7 @@ describe("GitHub issue mirror board", () => {
           : [local, github, gitlab, plain];
       return {
         issues,
-        statusTotals: {
-          backlog: issues.length,
-          running: 0,
-          review: 0,
-          completed: 0,
-        },
+        statusTotals: totals({ backlog: issues.length }),
       };
     });
 
@@ -1874,7 +1873,7 @@ describe("GitHub issue mirror board", () => {
           description: "alpha lives in the summary",
         }),
       ],
-      statusTotals: { backlog: 1, running: 1, review: 1, completed: 2 },
+      statusTotals: totals({ backlog: 1, running: 1, review: 1, completed: 2 }),
     });
 
     renderBoard();
@@ -1995,7 +1994,7 @@ describe("GitHub issue mirror board", () => {
           source: "local",
         }),
       ],
-      statusTotals: { backlog: 2, running: 1, review: 1, completed: 1 },
+      statusTotals: totals({ backlog: 2, running: 1, review: 1, completed: 1 }),
     });
 
     renderBoard();
@@ -2093,7 +2092,7 @@ describe("GitHub issue mirror board", () => {
           remoteState: null,
         }),
       ],
-      statusTotals: { backlog: 2, running: 2, review: 1, completed: 2 },
+      statusTotals: totals({ backlog: 2, running: 2, review: 1, completed: 2 }),
     });
 
     renderBoard();
@@ -2175,7 +2174,7 @@ describe("GitHub issue mirror board", () => {
           },
         }),
       ],
-      statusTotals: { backlog: 2, running: 1, review: 1, completed: 0 },
+      statusTotals: totals({ backlog: 2, running: 1, review: 1 }),
     });
 
     renderBoard();
@@ -2231,7 +2230,7 @@ describe("GitHub issue mirror board", () => {
           source: "local",
         }),
       ],
-      statusTotals: { backlog: 0, running: 0, review: 0, completed: 1 },
+      statusTotals: totals({ completed: 1 }),
     });
     const view = renderBoard();
     await user.click(await screen.findByRole("button", { name: "列表模式" }));
@@ -2289,7 +2288,7 @@ describe("GitHub issue mirror board", () => {
           source: "local",
         }),
       ],
-      statusTotals: { backlog: 2, running: 1, review: 1, completed: 0 },
+      statusTotals: totals({ backlog: 2, running: 1, review: 1 }),
     });
 
     renderBoard();
@@ -2357,7 +2356,7 @@ describe("GitHub issue mirror board", () => {
           source: "local",
         }),
       ],
-      statusTotals: { backlog: 2, running: 0, review: 1, completed: 1 },
+      statusTotals: totals({ backlog: 2, review: 1, completed: 1 }),
     });
 
     renderBoard();
@@ -2492,7 +2491,7 @@ describe("GitHub issue mirror board", () => {
           source: "local",
         }),
       ],
-      statusTotals: { backlog: 1, running: 1, review: 0, completed: 0 },
+      statusTotals: totals({ backlog: 1, running: 1 }),
     });
 
     renderBoard();
@@ -2667,7 +2666,7 @@ describe("GitHub issue mirror board", () => {
           },
         }),
       ],
-      statusTotals: { backlog: 1, running: 1, review: 0, completed: 0 },
+      statusTotals: totals({ backlog: 1, running: 1 }),
     });
 
     renderBoard();
@@ -2756,7 +2755,7 @@ describe("GitHub issue mirror board", () => {
           },
         }),
       ],
-      statusTotals: { backlog: 2, running: 1, review: 1, completed: 0 },
+      statusTotals: totals({ backlog: 2, running: 1, review: 1 }),
     });
 
     renderBoard();
@@ -2853,7 +2852,7 @@ describe("GitHub issue mirror board", () => {
           },
         }),
       ],
-      statusTotals: { backlog: 1, running: 1, review: 0, completed: 0 },
+      statusTotals: totals({ backlog: 1, running: 1 }),
     });
 
     renderBoard();

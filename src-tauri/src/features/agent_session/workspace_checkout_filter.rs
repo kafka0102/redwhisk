@@ -21,7 +21,8 @@ pub(super) fn reserved_worktree_branch<'a>(
         return None;
     }
     let session_open = *session_status != AgentSessionStatus::Closed;
-    let issue_open = issue_status.is_some_and(|status| *status != IssueStatus::Completed);
+    let issue_open = issue_status
+        .is_some_and(|status| !matches!(*status, IssueStatus::Completed | IssueStatus::Cancelled));
     (session_open || issue_open).then_some(branch)
 }
 

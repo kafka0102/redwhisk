@@ -25,10 +25,16 @@ export function getSingleWindowSessionStatusTab(
     if (session.issueStatus === "review") {
       return "review";
     }
-    if (session.issueStatus === "completed") {
+    if (
+      session.issueStatus === "completed" ||
+      session.issueStatus === "cancelled"
+    ) {
       return "completed";
     }
-    if (session.issueStatus === "backlog") {
+    if (
+      session.issueStatus === "backlog" ||
+      session.issueStatus === "planning"
+    ) {
       return null;
     }
     return session.status === "running" ? "running" : "completed";

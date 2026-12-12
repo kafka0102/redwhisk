@@ -42,6 +42,7 @@ mod session_log_line;
 mod session_log_lookup;
 mod session_log_tail;
 pub mod session_monitor_commands;
+mod seven_stage_resume;
 pub mod slash_command_commands;
 pub mod standalone_commands;
 mod standalone_complete;
@@ -157,6 +158,8 @@ mod session_log_archive_coalesce_tests;
 mod session_log_archive_lossless_tests;
 #[cfg(test)]
 mod session_log_archive_replay_tests;
+#[cfg(test)]
+mod seven_stage_session_tests;
 #[cfg(test)]
 mod slash_command_commands_edge_tests;
 #[cfg(test)]

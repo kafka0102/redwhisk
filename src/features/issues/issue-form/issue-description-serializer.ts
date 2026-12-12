@@ -13,7 +13,11 @@ import {
   type IssueFormState,
 } from "../issue-activity-types";
 import type { IssueAttachmentDraft } from "./issue-description-editor";
-import { sortIssuesByStatusChangedAtDesc } from "../issue-lane-helpers";
+import {
+  getIssueStatusFallbackLabel,
+  ISSUE_STATUS_RANK,
+  sortIssuesByStatusChangedAtDesc,
+} from "../issue-lane-helpers";
 import type { IssueBoardRecord } from "../issue-mirror-commands";
 import {
   retainIssueMirrorFields,
@@ -206,32 +210,14 @@ function canRunIssueFor(
 }
 
 function issueStatusRank(status: IssueStatus): number {
-  switch (status) {
-    case "backlog":
-      return 0;
-    case "running":
-      return 1;
-    case "review":
-      return 2;
-    case "completed":
-      return 3;
-  }
+  return ISSUE_STATUS_RANK[status];
 }
 
 function getIssueStatusLabel(
   status: IssueStatus,
   messages: ReturnType<typeof useI18n>["messages"],
 ): string {
-  switch (status) {
-    case "backlog":
-      return messages.issues.backlog;
-    case "running":
-      return messages.issues.inProgress;
-    case "review":
-      return messages.issues.review;
-    case "completed":
-      return messages.issues.done;
-  }
+  return getIssueStatusFallbackLabel(status, messages);
 }
 
 function toAttachmentPreviewState(

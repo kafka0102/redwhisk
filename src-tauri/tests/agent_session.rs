@@ -3161,7 +3161,10 @@ fn resume_agent_session_rejects_completed_issue() {
         .expect_err("completed issue session should not resume");
 
     assert_eq!(error.code, CommandErrorCode::AgentSessionValidationFailed);
-    assert_eq!(error.message, "已完成 Issue 的 Session 不能继续运行。");
+    assert_eq!(
+        error.message,
+        "Cannot resume a session on a completed issue."
+    );
     assert_eq!(
         error.reason.as_deref(),
         Some("completedIssueSessionCannotRun")
@@ -3993,6 +3996,7 @@ fn insert_issue_with_title(
             description: "Issue description".to_string(),
             attachments: Vec::new(),
             label_ids: Vec::new(),
+            status: None,
         })
         .expect("create issue");
 

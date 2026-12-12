@@ -183,8 +183,11 @@ impl<'connection> AgentSessionService<'connection> {
                     .with_detail(ErrorDetail::new("Issue").with_value("issueId", issue_id))
             })?;
         match issue.status {
-            IssueStatus::Running | IssueStatus::Review => Ok(Some(issue)),
-            IssueStatus::Completed | IssueStatus::Backlog => Err(display_mode_switch_rejected(
+            IssueStatus::Running | IssueStatus::Review | IssueStatus::Blocked => Ok(Some(issue)),
+            IssueStatus::Planning
+            | IssueStatus::Backlog
+            | IssueStatus::Completed
+            | IssueStatus::Cancelled => Err(display_mode_switch_rejected(
                 session.id,
                 "issueNotSwitchable",
             )),

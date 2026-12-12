@@ -13,7 +13,11 @@ export interface BuildProjectSessionTerminalEntriesParams {
 export function isSessionEligibleForWorkspaceTerminals(
   session: Pick<AgentSessionListItem, "status" | "issueStatus">,
 ): boolean {
-  return session.status !== "closed" && session.issueStatus !== "completed";
+  return (
+    session.status !== "closed" &&
+    session.issueStatus !== "completed" &&
+    session.issueStatus !== "cancelled"
+  );
 }
 
 /**

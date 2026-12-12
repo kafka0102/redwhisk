@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { IssueRecord } from "./issue-commands";
+import type { IssueRecord, IssueStatus } from "./issue-commands";
 import { toBoardRecord } from "./issue-mirror-fields";
 import {
+  getIssueStatusLabel,
+  issueStatusRank,
+} from "./issue-form/issue-description-serializer";
+import {
+  deriveLaneTotals,
+  getIssueStatusFallbackLabel,
   mergeIssues,
   sortIssuesByStatusChangedAtDesc,
 } from "./issue-lane-helpers";
@@ -95,5 +101,82 @@ describe("mergeIssues", () => {
     const next = [makeIssue({ id: 3, statusChangedAt: 200 })];
     const merged = mergeIssues(current, next);
     expect(merged.map((issue) => issue.id)).toEqual([3, 1, 2]);
+  });
+});
+
+describe("7 阶段辅助映射", () => {
+  it("issueStatusRank 按 planning -> cancelled 顺序递增", () => {
+    const ordered: IssueStatus[] = [
+      "planning",
+      "backlog",
+      "running",
+      "review",
+      "blocked",
+      "completed",
+      "cancelled",
+    ];
+    expect(ordered.map((status) => issueStatusRank(status))).toEqual([
+      0, 1, 2, 3, 4, 5, 6,
+    ]);
+  });
+
+  it("getIssueStatusFallbackLabel 与 getIssueStatusLabel 保留已有文案并为扩展阶段回退 status key", () => {
+    const messages = {
+      issues: {
+        backlog: "待办",
+        inProgress: "进行中",
+        review: "待验收",
+        done: "已完成",
+      },
+    } as Parameters<typeof getIssueStatusLabel>[1];
+
+    expect(getIssueStatusFallbackLabel("backlog", messages)).toBe("待办");
+    expect(getIssueStatusFallbackLabel("running", messages)).toBe("进行中");
+    expect(getIssueStatusFallbackLabel("review", messages)).toBe("待验收");
+    expect(getIssueStatusFallbackLabel("completed", messages)).toBe("已完成");
+    expect(getIssueStatusLabel("planning", messages)).toBe("planning");
+    expect(getIssueStatusLabel("blocked", messages)).toBe("blocked");
+    expect(getIssueStatusLabel("cancelled", messages)).toBe("cancelled");
+  });
+
+  it("deriveLaneTotals 支持 7 阶段后端计数及前端缺省回落", () => {
+    expect(
+      deriveLaneTotals(
+        {
+          planning: 2,
+          backlog: 3,
+          running: 1,
+          review: 4,
+          blocked: 5,
+          completed: 6,
+          cancelled: 7,
+        },
+        [],
+      ),
+    ).toEqual({
+      planning: 2,
+      backlog: 3,
+      running: 1,
+      review: 4,
+      blocked: 5,
+      completed: 6,
+      cancelled: 7,
+    });
+
+    expect(
+      deriveLaneTotals(undefined, [
+        makeIssue({ id: 1, status: "planning" }),
+        makeIssue({ id: 2, status: "blocked" }),
+        makeIssue({ id: 3, status: "cancelled" }),
+      ]),
+    ).toEqual({
+      planning: 1,
+      backlog: 0,
+      running: 0,
+      review: 0,
+      blocked: 1,
+      completed: 0,
+      cancelled: 1,
+    });
   });
 });

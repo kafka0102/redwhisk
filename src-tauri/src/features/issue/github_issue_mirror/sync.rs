@@ -7,7 +7,7 @@ use crate::db::issue_repository::IssueRepository;
 use crate::db::issue_stage_repository::IssueStageRepository;
 use crate::db::project_issue_source_repository::ProjectIssueSourceRepository;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
-use crate::types::issue::{issue_status_to_str, IssueStatus};
+use crate::types::issue::{issue_status_from_str, issue_status_to_str, IssueStatus};
 use crate::types::issue_mirror::{IssueSyncOutcome, IssueSyncResult};
 use crate::types::project_issue_source::{
     ForgeAuthStatus, ForgeProvider, IssueSourceMode, IssueSyncScope, ProjectIssueSourceSettings,
@@ -295,7 +295,7 @@ fn update_existing(
     if identity.deleted {
         return Ok(());
     }
-    let local = parse_status(&identity.status);
+    let local = issue_status_from_str(&identity.status).map_err(persistence)?;
     let has_session = refs
         .linked_session_count(project_id, issue_id)
         .map_err(persistence)?
@@ -395,7 +395,10 @@ fn decide(
         };
     }
     match local {
-        IssueStatus::Backlog | IssueStatus::Review => StatusDecision {
+        IssueStatus::Planning
+        | IssueStatus::Backlog
+        | IssueStatus::Review
+        | IssueStatus::Blocked => StatusDecision {
             next: IssueStatus::Completed,
             write_action: true,
             remote_closed_while_running: false,
@@ -407,8 +410,8 @@ fn decide(
             remote_closed_while_running: true,
             remote_reopened: false,
         },
-        IssueStatus::Completed => StatusDecision {
-            next: IssueStatus::Completed,
+        IssueStatus::Completed | IssueStatus::Cancelled => StatusDecision {
+            next: local,
             write_action: false,
             remote_closed_while_running: false,
             remote_reopened: false,
@@ -452,15 +455,6 @@ fn ref_row<'value>(
 
 fn json_list(values: &[String]) -> String {
     serde_json::to_string(values).unwrap_or_else(|_| "[]".to_string())
-}
-
-fn parse_status(value: &str) -> IssueStatus {
-    match value {
-        "running" => IssueStatus::Running,
-        "review" => IssueStatus::Review,
-        "completed" => IssueStatus::Completed,
-        _ => IssueStatus::Backlog,
-    }
 }
 
 fn project_not_found(project_id: i64) -> CommandError {

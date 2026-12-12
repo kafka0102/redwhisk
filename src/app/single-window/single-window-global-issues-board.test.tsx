@@ -81,10 +81,13 @@ function installFakeBackend(all: IssueBoardRecord[]) {
   const sorted = [...all].sort(backendOrder);
   vi.mocked(listIssues).mockImplementation(async (input: ListIssuesInput) => {
     const totals = {
+      planning: 0,
       backlog: sorted.filter((issue) => issue.status === "backlog").length,
       running: 0,
       review: 0,
+      blocked: 0,
       completed: 0,
+      cancelled: 0,
     };
     if (input.perStatusLimit !== undefined) {
       return {
@@ -292,10 +295,13 @@ describe("SingleWindowGlobalIssuesBoard 翻页稳定性", () => {
     let resolveInitial: (value: {
       issues: IssueBoardRecord[];
       statusTotals: {
+        planning: 0;
         backlog: number;
         running: number;
         review: number;
+        blocked: 0;
         completed: number;
+        cancelled: 0;
       };
     }) => void = () => undefined;
     const staleInitial = makeIssueBoardRecord({
@@ -329,7 +335,15 @@ describe("SingleWindowGlobalIssuesBoard 翻页稳定性", () => {
       )
       .mockResolvedValueOnce({
         issues: [freshRemote, staleInitial],
-        statusTotals: { backlog: 2, running: 0, review: 0, completed: 0 },
+        statusTotals: {
+          planning: 0,
+          backlog: 2,
+          running: 0,
+          review: 0,
+          blocked: 0,
+          completed: 0,
+          cancelled: 0,
+        },
       });
 
     renderBoard();
@@ -357,7 +371,15 @@ describe("SingleWindowGlobalIssuesBoard 翻页稳定性", () => {
     await act(async () => {
       resolveInitial({
         issues: [staleInitial],
-        statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+        statusTotals: {
+          planning: 0,
+          backlog: 1,
+          running: 0,
+          review: 0,
+          blocked: 0,
+          completed: 0,
+          cancelled: 0,
+        },
       });
       await Promise.resolve();
     });

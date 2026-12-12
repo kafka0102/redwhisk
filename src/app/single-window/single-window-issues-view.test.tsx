@@ -16,6 +16,7 @@ import {
   syncProjectChangeRequests,
 } from "../../features/issues/change-request-commands";
 import { ISSUE_PAGE_SIZE } from "../../features/issues/issue-activity-types";
+import { INITIAL_LANE_TOTALS } from "../../features/issues/issue-lane-helpers";
 import {
   getIssueWorktreeStatus,
   getProjectGitBranches,
@@ -302,7 +303,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
               linkedSessionId: 500,
             }),
           ],
-          statusTotals: { backlog: 1, running: 1, review: 0, completed: 0 },
+          statusTotals: { ...INITIAL_LANE_TOTALS, backlog: 1, running: 1 },
         };
       }
       if (input.projectId === 1) {
@@ -315,7 +316,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
               title: "Alpha 待办任务",
             }),
           ],
-          statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+          statusTotals: { ...INITIAL_LANE_TOTALS, backlog: 1 },
         };
       }
       return {
@@ -329,7 +330,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
             linkedSessionId: 500,
           }),
         ],
-        statusTotals: { backlog: 0, running: 1, review: 0, completed: 0 },
+        statusTotals: { ...INITIAL_LANE_TOTALS, running: 1 },
       };
     });
   });
@@ -473,12 +474,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       }
       return {
         issues: firstPage,
-        statusTotals: {
-          backlog: ISSUE_PAGE_SIZE + 1,
-          running: 0,
-          review: 0,
-          completed: 0,
-        },
+        statusTotals: { ...INITIAL_LANE_TOTALS, backlog: ISSUE_PAGE_SIZE + 1 },
       };
     });
 
@@ -716,7 +712,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
           status: "running",
         }),
       ],
-      statusTotals: { backlog: 0, running: 1, review: 0, completed: 0 },
+      statusTotals: { ...INITIAL_LANE_TOTALS, running: 1 },
     });
 
     const { container, unmount } = renderWorkbench();

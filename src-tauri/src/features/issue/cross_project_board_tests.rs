@@ -192,10 +192,13 @@ fn per_status_limit_truncates_each_lane_globally_and_sums_totals() {
     assert_eq!(
         response.status_totals,
         Some(IssueStatusTotals {
+            planning: 0,
             backlog: 6,
             running: 2,
             review: 0,
+            blocked: 0,
             completed: 1,
+            cancelled: 0,
         })
     );
 }
@@ -427,10 +430,13 @@ fn none_excludes_hidden_projects_from_issues_and_totals_and_some_keeps_hidden_pr
     assert_eq!(
         partial.status_totals,
         Some(IssueStatusTotals {
+            planning: 0,
             backlog: 1,
             running: 1,
             review: 0,
+            blocked: 0,
             completed: 0,
+            cancelled: 0,
         })
     );
 

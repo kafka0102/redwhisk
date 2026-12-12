@@ -1742,32 +1742,12 @@ impl AgentSessionService<'_> {
                     .with_detail(ErrorDetail::new("Issue").with_value("issueId", issue_id))
             })?;
         let issue_status = issue.status.clone();
-        match issue_status {
-            IssueStatus::Running | IssueStatus::Review => {}
-            IssueStatus::Backlog => {
-                return Err(CommandError::new(
-                    CommandErrorCode::AgentSessionValidationFailed,
-                    "Backlog Issue 的 Session 不能续接。",
-                )
-                .with_reason("backlogIssueSessionCannotRun")
-                .with_detail(ErrorDetail::new("Issue").with_value("issueId", issue_id))
-                .with_detail(
-                    ErrorDetail::new("AgentSession").with_value("sessionId", session.id),
-                ));
-            }
-            IssueStatus::Completed if input.reopen_completed => {}
-            IssueStatus::Completed => {
-                return Err(CommandError::new(
-                    CommandErrorCode::AgentSessionValidationFailed,
-                    "已完成 Issue 的 Session 不能继续运行。",
-                )
-                .with_reason("completedIssueSessionCannotRun")
-                .with_detail(ErrorDetail::new("Issue").with_value("issueId", issue_id))
-                .with_detail(
-                    ErrorDetail::new("AgentSession").with_value("sessionId", session.id),
-                ));
-            }
-        }
+        super::seven_stage_resume::validate_resume_issue_status(
+            issue_id,
+            session.id,
+            issue_status.clone(),
+            input.reopen_completed,
+        )?;
 
         let reopen_completed = input.reopen_completed && issue_status == IssueStatus::Completed;
         let result = self.resume_agent_session_body(
@@ -1781,7 +1761,23 @@ impl AgentSessionService<'_> {
             pty_sessions,
         )?;
         if reopen_completed {
-            self.mark_reopened_issue_running(input.project_id, issue_id, session.id)?;
+            super::seven_stage_resume::mark_resumed_issue_running(
+                self,
+                input.project_id,
+                issue_id,
+                session.id,
+                "completed",
+                true,
+            )?;
+        } else if issue_status == IssueStatus::Blocked {
+            super::seven_stage_resume::mark_resumed_issue_running(
+                self,
+                input.project_id,
+                issue_id,
+                session.id,
+                "blocked",
+                false,
+            )?;
         }
         self.touch_project_issue_activity(input.project_id)?;
         Ok((result, true))
@@ -1874,49 +1870,6 @@ impl AgentSessionService<'_> {
             command,
             startup_model.as_deref(),
         ))
-    }
-
-    fn mark_reopened_issue_running(
-        &self,
-        project_id: i64,
-        issue_id: i64,
-        session_id: i64,
-    ) -> Result<(), CommandError> {
-        let transaction = self
-            .issue_repository
-            .connection()
-            .unchecked_transaction()
-            .map_err(agent_session_database_error)?;
-        let updated = IssueRepository::update_status_in_transaction(
-            &transaction,
-            project_id,
-            issue_id,
-            IssueStatus::Running,
-        )
-        .map_err(agent_session_database_error)?
-        .ok_or_else(|| {
-            CommandError::new(CommandErrorCode::IssueNotFound, "Issue 不存在。")
-                .with_reason("issueNotFound")
-                .with_detail(ErrorDetail::new("Issue").with_value("issueId", issue_id))
-        })?;
-        let payload = json!({
-            "fromStatus": "completed",
-            "toStatus": "running",
-            "linkedSessionId": session_id,
-            "reopenCompleted": true,
-        })
-        .to_string();
-        EventRepository::insert_issue_action_in_transaction(
-            &transaction,
-            updated.id,
-            IssueActionType::IssueStatusChanged,
-            &payload,
-            updated.updated_at,
-            IssueActionActor::User { profile_id: 1 },
-        )
-        .map_err(agent_session_database_error)?;
-        transaction.commit().map_err(agent_session_database_error)?;
-        Ok(())
     }
 
     fn resume_structured_agent_session(

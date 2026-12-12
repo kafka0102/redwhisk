@@ -186,7 +186,15 @@ describe("SingleWindowWorkbenchApp 退回待办自动跳转 Issues 看板", () =
     });
     listIssuesMock.mockReset().mockResolvedValue({
       issues: [],
-      statusTotals: { backlog: 0, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 0,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     listProjectChangeRequestsMock
       .mockReset()

@@ -166,7 +166,15 @@ describe("issue auto sync gate", () => {
     getProjectIssueSourceSettingsMock.mockReset();
     listIssuesMock.mockResolvedValue({
       issues: [boardIssue(12)],
-      statusTotals: { backlog: 1, running: 0, review: 0, completed: 0 },
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
     });
     getIssueSyncStatusMock.mockResolvedValue({
       lastSyncedAt: null,
@@ -437,12 +445,28 @@ describe("issue auto sync gate", () => {
       if (offset === 20) {
         return {
           issues: [secondPageIssue],
-          statusTotals: { backlog: 21, running: 0, review: 0, completed: 0 },
+          statusTotals: {
+            planning: 0,
+            backlog: 21,
+            running: 0,
+            review: 0,
+            blocked: 0,
+            completed: 0,
+            cancelled: 0,
+          },
         };
       }
       return {
         issues: firstPage,
-        statusTotals: { backlog: 21, running: 0, review: 0, completed: 0 },
+        statusTotals: {
+          planning: 0,
+          backlog: 21,
+          running: 0,
+          review: 0,
+          blocked: 0,
+          completed: 0,
+          cancelled: 0,
+        },
       };
     });
     syncProjectIssuesMock.mockResolvedValue({ outcome: "synced" });
