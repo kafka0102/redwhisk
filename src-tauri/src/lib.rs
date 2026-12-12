@@ -280,6 +280,7 @@ pub fn run() {
             features::issue::commands::delete_issue_worktree,
             features::agent_session::commands::list_agent_sessions,
             features::agent_session::issue_sessions_commands::list_issue_agent_sessions,
+            features::agent_session::skill_materialization_commands::list_session_skill_receipts,
             features::agent_session::commands::start_agent_session,
             features::agent_session::standalone_commands::start_standalone_agent_session,
             features::agent_session::launch_preference_commands::get_last_used_agent_launch,

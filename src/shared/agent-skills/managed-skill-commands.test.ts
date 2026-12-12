@@ -10,6 +10,7 @@ import {
   getSavedAgentSkillDeleteImpact,
   installSkillFromGit,
   installSkillFromZip,
+  listSessionSkillReceipts,
   readSavedAgentSkillContent,
   updateManagedSkill,
   updateManagedSkillContent,
@@ -122,6 +123,19 @@ describe("managed-skill-commands", () => {
       4,
       "get_saved_agent_skill_delete_impact",
       { input: { id: 3 } },
+    );
+  });
+
+  it("listSessionSkillReceipts forwards sessionId to list_session_skill_receipts", async () => {
+    const receiptsRes = { receipts: [] };
+    invokeCommandMock.mockResolvedValueOnce(receiptsRes);
+
+    await expect(listSessionSkillReceipts({ sessionId: 42 })).resolves.toBe(
+      receiptsRes,
+    );
+    expect(invokeCommandMock).toHaveBeenCalledWith(
+      "list_session_skill_receipts",
+      { input: { sessionId: 42 } },
     );
   });
 });

@@ -253,6 +253,7 @@ fn agent_session_issue_activity_touches_issue_operations_and_ignores_standalone(
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,

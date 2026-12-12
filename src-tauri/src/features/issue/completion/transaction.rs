@@ -133,7 +133,7 @@ impl<'connection> CompletionFlow<'_, 'connection> {
             )?
         };
 
-        close_extra_issue_sessions_and_mark_worktree_cleaned(
+        let extra_closed_ids = close_extra_issue_sessions_and_mark_worktree_cleaned(
             &transaction,
             issue.id,
             session,
@@ -228,6 +228,16 @@ impl<'connection> CompletionFlow<'_, 'connection> {
         );
 
         cleanup_runtime_issue_log(&self.service.data_dir, issue_archive.as_ref());
+        let _ = crate::features::agent_session::rollback_session_materialization(
+            &self.service.data_dir,
+            session.id,
+        );
+        for extra_id in extra_closed_ids {
+            let _ = crate::features::agent_session::rollback_session_materialization(
+                &self.service.data_dir,
+                extra_id,
+            );
+        }
         let completed_issue = self
             .service
             .issue_repository
@@ -289,13 +299,14 @@ fn close_extra_issue_sessions_and_mark_worktree_cleaned(
     updated_at: i64,
     worktree_reconciled: bool,
     issue_archive: Option<&crate::features::agent_session::IssueSessionArchive>,
-) -> Result<(), CommandError> {
+) -> Result<Vec<i64>, CommandError> {
     let all_issue_sessions =
         AgentSessionMultiRepository::list_non_deleted_by_issue_id_in_transaction(
             transaction,
             issue_id,
         )
         .map_err(issue_database_error)?;
+    let mut closed_ids = Vec::new();
     for extra_session in all_issue_sessions {
         if extra_session.id == primary_session.id
             || extra_session.status == AgentSessionStatus::Closed
@@ -338,6 +349,7 @@ fn close_extra_issue_sessions_and_mark_worktree_cleaned(
                 updated_at,
             )
             .map_err(issue_database_error)?;
+            closed_ids.push(closed_session.id);
         }
     }
 
@@ -362,5 +374,5 @@ fn close_extra_issue_sessions_and_mark_worktree_cleaned(
             }
         }
     }
-    Ok(())
+    Ok(closed_ids)
 }

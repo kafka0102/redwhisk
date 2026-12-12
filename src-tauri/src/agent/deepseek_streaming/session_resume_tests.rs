@@ -118,6 +118,8 @@ fn factory_forwards_the_saved_id_into_session_resume() {
             resume_thread_id: Some(SAVED_SESSION_ID.to_string()),
             broadcaster: AgentEventBroadcaster::new(),
             config_home: None,
+            extra_args: Vec::new(),
+            extra_env: Vec::new(),
         })
         .expect("factory resume");
 
@@ -193,6 +195,8 @@ fn config(
         mode_id: None,
         resume_session_id: resume_session_id.map(str::to_string),
         broadcaster: AgentEventBroadcaster::new(),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
         event_log,
     }
 }

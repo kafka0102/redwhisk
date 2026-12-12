@@ -379,6 +379,7 @@ export interface StartAgentSessionInput {
   parentSessionId?: number | null;
   workflowRunNodeId?: string | null;
   reuseExistingWorktree?: boolean;
+  skillIds?: number[];
 }
 
 export interface StartAgentSessionResult {

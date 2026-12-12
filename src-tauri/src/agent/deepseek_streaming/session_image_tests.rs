@@ -276,6 +276,8 @@ fn start_session_with_log(
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
         event_log,
     })
     .expect("start deepseek session")

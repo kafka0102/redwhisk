@@ -130,6 +130,11 @@ impl AgentSessionService<'_> {
         )
         .map_err(agent_session_database_error)?;
         transaction.commit().map_err(agent_session_database_error)?;
+        super::skill_materialization::rollback_session_materialization_with_receipts(
+            self.issue_repository.connection(),
+            None,
+            session_id,
+        );
         Ok(())
     }
 

@@ -22,7 +22,7 @@ use std::thread;
 
 use serde_json::Value;
 
-use crate::agent::provider_spawn::{build_provider_command, split_command_line};
+use crate::agent::provider_spawn::{apply_extra_env, build_provider_command, split_command_line};
 
 /// stderr 缓冲上限，避免内存膨胀；保留尾部用于诊断。
 const STDERR_BUFFER_LIMIT: usize = 8192;
@@ -87,6 +87,15 @@ impl ClaudeTransport {
         args: &[String],
         cwd: Option<&str>,
     ) -> Result<Self, ClaudeStreamingError> {
+        Self::spawn_with_env(binary, args, cwd, &[])
+    }
+
+    pub fn spawn_with_env(
+        binary: &str,
+        args: &[String],
+        cwd: Option<&str>,
+        extra_env: &[(String, String)],
+    ) -> Result<Self, ClaudeStreamingError> {
         let (program, preset_args) = split_command_line(binary);
         if program.is_empty() {
             return Err(ClaudeStreamingError::SpawnFailed(
@@ -102,6 +111,7 @@ impl ClaudeTransport {
         // 放开 claude 后台子代理 10 分钟等待 cap，避免长任务子代理被静默
         // 中断（见 CLAUDE_PRINT_BG_WAIT_CEILING_ENV 注释）。
         command.env(CLAUDE_PRINT_BG_WAIT_CEILING_ENV, "0");
+        apply_extra_env(&mut command, extra_env);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

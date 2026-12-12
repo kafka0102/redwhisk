@@ -198,6 +198,7 @@ fn standalone_delete_worktree_guards_running_turn_and_switch_allows_standalone()
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -320,6 +321,7 @@ fn standalone_delete_worktree_guards_running_turn_and_switch_allows_standalone()
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -402,6 +404,7 @@ fn standalone_switch_tui_to_json_uses_standalone_structured_log_path() {
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,

@@ -219,6 +219,8 @@ fn assert_auto_allow(dangerous: bool, mode_id: Option<String>) {
         mode_id,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
         event_log: Arc::clone(&event_log),
     })
     .expect("start");
@@ -249,6 +251,8 @@ fn start_session(
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
         event_log: Arc::clone(event_log),
     })
     .expect("start")

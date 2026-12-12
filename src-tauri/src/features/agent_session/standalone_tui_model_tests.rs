@@ -224,6 +224,7 @@ fn standalone_antigravity_tui_quotes_model_with_spaces_and_parens() {
                 initial_prompt: Some("Check link bug".to_string()),
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,

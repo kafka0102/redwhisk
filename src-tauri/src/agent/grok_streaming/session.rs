@@ -66,6 +66,8 @@ pub struct GrokSessionConfig {
     #[cfg(test)]
     pub event_log: Arc<Mutex<Vec<AgentStreamEvent>>>,
     pub resume_session_id: Option<String>,
+    pub extra_args: Vec<String>,
+    pub extra_env: Vec<(String, String)>,
 }
 
 pub(super) struct SessionState {
@@ -90,13 +92,15 @@ impl GrokSessionHandle {
     pub fn start(config: GrokSessionConfig) -> Result<Self, GrokStreamingError> {
         let program = program_from_command_snapshot(&config.binary);
         let program = if program.is_empty() { "grok" } else { program };
-        let args = build_grok_agent_args(
+        let mut args = build_grok_agent_args(
             config.mode_id.as_deref(),
             config.dangerous,
             config.model.as_deref(),
         );
+        args.extend(config.extra_args.iter().cloned());
         let cwd = canonical_cwd(&config.cwd);
-        let transport = GrokStreamingTransport::spawn(&program, &args, Some(&cwd))?;
+        let transport =
+            GrokStreamingTransport::spawn_with_env(&program, &args, Some(&cwd), &config.extra_env)?;
         config
             .broadcaster
             .register_session_agent_type(config.session_id, AgentType::Grok);

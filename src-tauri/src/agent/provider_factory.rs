@@ -59,6 +59,8 @@ pub struct AgentSessionStartRequest {
     pub broadcaster: AgentEventBroadcaster,
     /// RedWhisk home / config 根路径，供后续 adapter 配置持久化（票 04）。
     pub config_home: Option<PathBuf>,
+    pub extra_args: Vec<String>,
+    pub extra_env: Vec<(String, String)>,
 }
 
 /// factory 启动成功后的产物。
@@ -255,6 +257,8 @@ fn start_codex_session(
         model: request.model,
         effort: request.effort,
         config_home: request.config_home,
+        extra_args: request.extra_args,
+        extra_env: request.extra_env,
     };
 
     let handle = CodexSessionHandle::start(config).map_err(AgentSessionError::from)?;
@@ -279,6 +283,8 @@ fn start_claude_session(
         broadcaster: request.broadcaster,
         resume_session_id: request.resume_thread_id,
         config_home: request.config_home,
+        extra_args: request.extra_args,
+        extra_env: request.extra_env,
     };
     let _ = request.effort;
     let _ = request.mode_id;
@@ -307,6 +313,8 @@ fn start_opencode_session(
         mode_id: request.mode_id,
         broadcaster: request.broadcaster,
         resume_session_id: request.resume_thread_id,
+        extra_args: request.extra_args,
+        extra_env: request.extra_env,
     };
     let _ = request.effort;
     let _ = request.config_home;
@@ -336,6 +344,8 @@ fn start_grok_session(
         #[cfg(test)]
         event_log: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
         resume_session_id: request.resume_thread_id,
+        extra_args: request.extra_args,
+        extra_env: request.extra_env,
     };
     let _ = request.effort;
     let _ = request.config_home;
@@ -365,6 +375,8 @@ fn start_deepseek_session(
         mode_id: request.mode_id,
         resume_session_id: request.resume_thread_id,
         broadcaster: request.broadcaster,
+        extra_args: request.extra_args,
+        extra_env: request.extra_env,
         #[cfg(test)]
         event_log: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
     };
@@ -393,6 +405,8 @@ fn start_antigravity_session(
         resume_session_id: request.resume_thread_id,
         config_home: request.config_home,
         broadcaster: request.broadcaster,
+        extra_args: request.extra_args,
+        extra_env: request.extra_env,
         #[cfg(test)]
         event_log: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
         #[cfg(test)]

@@ -149,3 +149,39 @@ export function getSavedAgentSkillDeleteImpact(
     { input },
   );
 }
+
+export type SkillDeliveryMode =
+  | "pointer_cli"
+  | "codex_home"
+  | "worktree_native_fallback";
+
+export interface ListSessionSkillReceiptsInput {
+  sessionId: number;
+}
+
+export interface SkillDeliveryReceiptRecord {
+  id: number;
+  sessionId: number;
+  skillId: number | null;
+  sourceKind: SkillSourceKind;
+  skillName: string;
+  deliveryMode: SkillDeliveryMode;
+  materializedPath: string | null;
+  byteSize: number;
+  contentSha256: string;
+  verified: boolean;
+  createdAt: number;
+}
+
+export interface SessionSkillReceiptsResponse {
+  receipts: SkillDeliveryReceiptRecord[];
+}
+
+export function listSessionSkillReceipts(
+  input: ListSessionSkillReceiptsInput,
+): Promise<SessionSkillReceiptsResponse> {
+  return invokeCommand<SessionSkillReceiptsResponse>(
+    "list_session_skill_receipts",
+    { input },
+  );
+}

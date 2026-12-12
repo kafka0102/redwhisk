@@ -293,6 +293,7 @@ fn standalone_input(prompt: &str) -> StartStandaloneAgentSessionInput {
         initial_prompt: Some(prompt.to_string()),
         initial_attachments: None,
         request_id: None,
+        ..Default::default()
     }
 }
 

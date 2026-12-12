@@ -69,6 +69,8 @@ pub struct ClaudeSessionConfig {
     pub resume_session_id: Option<String>,
     /// 用户 home，用于 set_model 写 provider 配置；None 时回退 `$HOME`。
     pub config_home: Option<std::path::PathBuf>,
+    pub extra_args: Vec<String>,
+    pub extra_env: Vec<(String, String)>,
 }
 
 /// 会话级共享状态（Arc + Mutex，供 message handler 线程访问）。
@@ -2549,6 +2551,8 @@ pub(super) mod tests {
             broadcaster: AgentEventBroadcaster::new(),
             resume_session_id: None,
             config_home: None,
+            extra_args: Vec::new(),
+            extra_env: Vec::new(),
         }
     }
 

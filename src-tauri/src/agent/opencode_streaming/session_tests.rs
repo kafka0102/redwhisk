@@ -23,6 +23,8 @@ fn start_with_resume_exposes_thread_id() {
         mode_id: None,
         broadcaster: AgentEventBroadcaster::new(),
         resume_session_id: Some("ses_resume".into()),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
     })
     .expect("start");
     assert_eq!(handle.thread_id().as_deref(), Some("ses_resume"));
@@ -40,6 +42,8 @@ fn start_without_resume_has_no_thread_id_yet() {
         mode_id: Some("full-access".into()),
         broadcaster: AgentEventBroadcaster::new(),
         resume_session_id: None,
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
     })
     .expect("start");
     assert!(handle.thread_id().is_none());
@@ -57,6 +61,8 @@ fn handle_rejects_permission_and_modes() {
         mode_id: None,
         broadcaster: AgentEventBroadcaster::new(),
         resume_session_id: None,
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
     })
     .expect("start");
     let as_trait: &dyn AgentSessionHandle = &handle;
@@ -104,6 +110,8 @@ printf '%s\n' '{{"type":"step_finish","part":{{"reason":"stop"}}}}'
         mode_id: None,
         broadcaster: AgentEventBroadcaster::new(),
         resume_session_id: None,
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
     })
     .expect("start");
     let h: &dyn AgentSessionHandle = &handle;

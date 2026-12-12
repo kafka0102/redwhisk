@@ -367,6 +367,7 @@ fn standalone_complete_reconcile_marks_managed_worktree_cleaned() {
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,

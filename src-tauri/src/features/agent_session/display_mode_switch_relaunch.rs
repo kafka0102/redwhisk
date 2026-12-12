@@ -54,6 +54,13 @@ pub(super) fn relaunch_structured(
     let resume_model = service.resume_model_arg(profile, data_dir, &binary, session.id)?;
     let runtime =
         descriptor.resolve_runtime_config(data_dir, &binary, resume_model.as_deref(), None);
+    let (extra_args, extra_env) =
+        super::skill_materialization::resolve_resume_skill_materialization(
+            service.issue_repository.connection(),
+            data_dir,
+            session,
+            agent_type,
+        );
     let started = match start_provider_session(
         factory,
         AgentSessionStartRequest {
@@ -71,6 +78,8 @@ pub(super) fn relaunch_structured(
             resume_thread_id: Some(provider_session_id.to_string()),
             broadcaster: broadcaster.clone(),
             config_home: runtime.config_home,
+            extra_args,
+            extra_env,
         },
     ) {
         Ok(started) => started,

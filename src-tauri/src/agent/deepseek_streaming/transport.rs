@@ -13,7 +13,7 @@ use std::thread;
 use serde_json::{json, Value};
 
 use crate::agent::acp_permission::AcpPermissionError;
-use crate::agent::provider_spawn::build_provider_command;
+use crate::agent::provider_spawn::{apply_extra_env, build_provider_command};
 
 const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 14 * 24 * 60 * 60 * 1000;
 const STDERR_BUFFER_LIMIT: usize = 8192;
@@ -77,12 +77,22 @@ impl DeepSeekStreamingTransport {
         args: &[String],
         cwd: Option<&str>,
     ) -> Result<Self, DeepSeekStreamingError> {
+        Self::spawn_with_env(program, args, cwd, &[])
+    }
+
+    pub fn spawn_with_env(
+        program: &str,
+        args: &[String],
+        cwd: Option<&str>,
+        extra_env: &[(String, String)],
+    ) -> Result<Self, DeepSeekStreamingError> {
         if program.is_empty() {
             return Err(DeepSeekStreamingError::SpawnFailed(
                 "dsh binary 不能为空".into(),
             ));
         }
         let mut command = build_provider_command(program, args);
+        apply_extra_env(&mut command, extra_env);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

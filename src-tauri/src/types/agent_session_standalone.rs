@@ -44,6 +44,8 @@ pub struct StartStandaloneAgentSessionInput {
     pub initial_attachments: Option<Vec<StandaloneInitialAttachmentInput>>,
     #[serde(default)]
     pub request_id: Option<String>,
+    #[serde(default)]
+    pub skill_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

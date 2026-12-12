@@ -151,13 +151,19 @@ pub(super) fn send_message_with_context(
 
     let payload = build_claude_wire_payload(&text, &attachments, resolved_skills)
         .map_err(ClaudeStreamingError::Protocol)?;
-    let args = build_claude_args(
+    let mut args = handle.config.extra_args.clone();
+    args.extend(build_claude_args(
         &payload.cli_prompt,
         session_id.as_deref(),
         model.as_deref(),
         payload.use_stream_json_input,
-    );
-    let transport = ClaudeTransport::spawn(&handle.config.binary, &args, Some(&handle.config.cwd))?;
+    ));
+    let transport = ClaudeTransport::spawn_with_env(
+        &handle.config.binary,
+        &args,
+        Some(&handle.config.cwd),
+        &handle.config.extra_env,
+    )?;
     if let Some(event) = payload.stream_json_event {
         transport.write_line(&event)?;
         transport.close_stdin();

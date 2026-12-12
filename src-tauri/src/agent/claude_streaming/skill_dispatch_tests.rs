@@ -45,6 +45,8 @@ printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"session_i
         broadcaster: AgentEventBroadcaster::new(),
         resume_session_id: None,
         config_home: Some(temp.path().to_path_buf()),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
     })
     .expect("start claude handle");
 

@@ -68,6 +68,7 @@ fn start_standalone_json_and_tui_record_last_used_agent_launch() {
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -98,6 +99,7 @@ fn start_standalone_json_and_tui_record_last_used_agent_launch() {
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -129,6 +131,7 @@ fn start_standalone_json_and_tui_record_last_used_agent_launch() {
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -218,6 +221,7 @@ fn start_issue_session_records_and_failed_starts_preserve_last_used_agent_launch
             initial_prompt: None,
             initial_attachments: None,
             request_id: None,
+            ..Default::default()
         },
         &pty,
         &registry,
@@ -238,6 +242,7 @@ fn start_issue_session_records_and_failed_starts_preserve_last_used_agent_launch
             initial_prompt: None,
             initial_attachments: None,
             request_id: None,
+            ..Default::default()
         },
         &pty,
         &registry,

@@ -1,36 +1,9 @@
 use rusqlite::{params, Connection, Transaction};
-use serde::{Deserialize, Serialize};
 
+pub use crate::types::managed_skill::SkillDeliveryMode;
 use crate::types::saved_agent_skill::SkillSourceKind;
 
 const RECEIPT_COLUMNS: &str = "id, session_id, skill_id, source_kind, skill_name, delivery_mode, materialized_path, byte_size, content_sha256, verified, created_at";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SkillDeliveryMode {
-    PointerCli,
-    CodexHome,
-    WorktreeNativeFallback,
-}
-
-impl SkillDeliveryMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::PointerCli => "pointer_cli",
-            Self::CodexHome => "codex_home",
-            Self::WorktreeNativeFallback => "worktree_native_fallback",
-        }
-    }
-
-    pub fn from_db_str(value: &str) -> Option<Self> {
-        match value {
-            "pointer_cli" => Some(Self::PointerCli),
-            "codex_home" => Some(Self::CodexHome),
-            "worktree_native_fallback" => Some(Self::WorktreeNativeFallback),
-            _ => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillDeliveryReceiptRow {

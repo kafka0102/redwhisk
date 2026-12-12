@@ -14,7 +14,7 @@ use std::thread;
 
 use serde_json::Value;
 
-use crate::agent::provider_spawn::{build_provider_command, split_command_line};
+use crate::agent::provider_spawn::{apply_extra_env, build_provider_command, split_command_line};
 
 const STDERR_BUFFER_LIMIT: usize = 8192;
 
@@ -63,6 +63,15 @@ impl OpenCodeTransport {
         args: &[String],
         cwd: Option<&str>,
     ) -> Result<Self, OpenCodeStreamingError> {
+        Self::spawn_with_env(binary, args, cwd, &[])
+    }
+
+    pub fn spawn_with_env(
+        binary: &str,
+        args: &[String],
+        cwd: Option<&str>,
+        extra_env: &[(String, String)],
+    ) -> Result<Self, OpenCodeStreamingError> {
         let (program, preset_args) = split_command_line(binary);
         if program.is_empty() {
             return Err(OpenCodeStreamingError::SpawnFailed(
@@ -75,6 +84,7 @@ impl OpenCodeTransport {
             .collect::<Vec<_>>();
         all_args.extend(args.iter().cloned());
         let mut command = build_provider_command(program, &all_args);
+        apply_extra_env(&mut command, extra_env);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

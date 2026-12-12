@@ -208,6 +208,7 @@ fn start_standalone_agent_session_validates_profile_and_branch_and_rolls_back_wo
         initial_prompt: None,
         initial_attachments: None,
         request_id: None,
+        ..Default::default()
     };
     let err = service
         .start_standalone_agent_session(
@@ -345,6 +346,7 @@ fn standalone_tui_launch_starts_pty_without_initial_prompt_and_preserves_global_
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -443,6 +445,7 @@ fn start_standalone_opencode_tui_with_model_injects_standalone_and_config_env_wi
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,

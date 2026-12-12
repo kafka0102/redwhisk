@@ -46,6 +46,9 @@ mod session_log_lookup;
 mod session_log_tail;
 pub mod session_monitor_commands;
 mod seven_stage_resume;
+mod skill_materialization;
+pub mod skill_materialization_commands;
+mod skill_materialization_launch;
 pub mod slash_command_commands;
 pub mod standalone_commands;
 mod standalone_complete;
@@ -108,6 +111,7 @@ mod workspace_remote_ops;
 pub(crate) mod worktree_cleanup_gate;
 mod worktree_setup;
 
+pub(crate) use crate::agent_skill::materialization::rollback_session_materialization;
 pub(crate) use codex_session_id_capture::resolve_codex_home;
 pub use codex_tui_archive::TuiSessionLogSource;
 #[cfg(test)]
@@ -174,6 +178,10 @@ mod session_log_archive_lossless_tests;
 mod session_log_archive_replay_tests;
 #[cfg(test)]
 mod seven_stage_session_tests;
+#[cfg(test)]
+mod skill_materialization_lifecycle_tests;
+#[cfg(test)]
+mod skill_materialization_tests;
 #[cfg(test)]
 mod slash_command_commands_edge_tests;
 #[cfg(test)]

@@ -7,7 +7,7 @@ use crate::db::connection::{
 use crate::db::migrations::MigrationRunner;
 use crate::features::agent_session::{
     cleanup_completed_session_storage, remove_managed_session_log_file,
-    remove_session_attachments_dir, IssueSessionArchive,
+    remove_session_attachments_dir, rollback_session_materialization, IssueSessionArchive,
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
@@ -52,6 +52,7 @@ pub(super) fn cleanup_deleted_issue_disk_and_reclaim(
         }
         for &session_id in cleanup_session_ids {
             remove_session_attachments_dir(disk_data_dir, session_id);
+            let _ = rollback_session_materialization(disk_data_dir, session_id);
         }
     }
     reclaim_incremental_pages(connection, DEFAULT_INCREMENTAL_VACUUM_PAGES);

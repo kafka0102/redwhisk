@@ -185,6 +185,7 @@ fn run_launch_and_capture(
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: request_id.map(str::to_string),
+                ..Default::default()
             },
             &pty,
             &registry,

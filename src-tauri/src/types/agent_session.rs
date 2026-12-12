@@ -60,6 +60,8 @@ pub struct StartAgentSessionInput {
     pub workflow_run_node_id: Option<String>,
     #[serde(default)]
     pub reuse_existing_worktree: bool,
+    #[serde(default)]
+    pub skill_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

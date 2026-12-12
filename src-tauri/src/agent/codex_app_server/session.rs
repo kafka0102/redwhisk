@@ -132,6 +132,8 @@ pub struct CodexSessionConfig {
     /// Codex 配置根目录（`CODEX_HOME`），用于 set_model/set_effort 写盘；
     /// None 时回退 `$HOME/.codex`。
     pub config_home: Option<std::path::PathBuf>,
+    pub extra_args: Vec<String>,
+    pub extra_env: Vec<(String, String)>,
 }
 
 /// 会话级共享状态（Arc + Mutex，供 notification handler 线程访问）。
@@ -196,7 +198,12 @@ impl CodexSessionHandle {
     /// 流程：spawn codex → initialize 握手 → thread/start 或 thread/resume
     /// → 注册 notification / request handler。返回可操作的句柄。
     pub fn start(config: CodexSessionConfig) -> Result<Self, CodexAppServerError> {
-        let transport = CodexTransport::spawn(&config.binary, Some(&config.cwd))?;
+        let transport = CodexTransport::spawn_with_options(
+            &config.binary,
+            Some(&config.cwd),
+            &config.extra_args,
+            &config.extra_env,
+        )?;
         let client = CodexAppServerClient::new(transport);
 
         // 握手
@@ -2547,6 +2554,8 @@ done
             model: None,
             effort: None,
             config_home: Some(config_home),
+            extra_args: Vec::new(),
+            extra_env: Vec::new(),
         })
         .expect("start mock codex handle")
     }

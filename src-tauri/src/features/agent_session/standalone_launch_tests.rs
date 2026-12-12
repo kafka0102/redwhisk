@@ -190,6 +190,7 @@ fn start_standalone_agent_session_rejects_missing_project() {
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -235,6 +236,7 @@ fn standalone_session_json_and_worktree_lifecycle() {
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -323,6 +325,7 @@ fn first_prompt_updates_placeholder_standalone_title_and_ignores_non_placeholder
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,
@@ -380,6 +383,7 @@ fn first_prompt_updates_placeholder_standalone_title_and_ignores_non_placeholder
                 initial_prompt: None,
                 initial_attachments: None,
                 request_id: None,
+                ..Default::default()
             },
             &pty,
             &registry,

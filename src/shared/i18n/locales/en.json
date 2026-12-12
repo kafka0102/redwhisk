@@ -1298,6 +1298,7 @@
       "commandRequired": "Agent command is required.",
       "processStartFailed": "Failed to start Agent process.",
       "projectWorkdirInaccessible": "Project working directory is inaccessible.",
+      "skillContentReadFailed": "Failed to read Skill content.",
       "tuiResumeSpawnFailed": "Failed to start TUI session resume.",
       "originalSessionSpawnFailed": "Failed to start the original Agent session.",
       "worktreeDeleteFailed": "Failed to delete worktree.",

@@ -66,6 +66,8 @@ pub struct DeepSeekSessionConfig {
     /// 已保存的 provider 会话标识。有值时续接，而不是再 `session/new`。
     pub resume_session_id: Option<String>,
     pub broadcaster: AgentEventBroadcaster,
+    pub extra_args: Vec<String>,
+    pub extra_env: Vec<(String, String)>,
     #[cfg(test)]
     pub event_log: Arc<Mutex<Vec<AgentStreamEvent>>>,
 }
@@ -94,8 +96,14 @@ impl DeepSeekSessionHandle {
             program
         };
         let cwd = canonical_cwd(&config.cwd);
-        let transport =
-            DeepSeekStreamingTransport::spawn(program, &build_deepseek_acp_args(), Some(&cwd))?;
+        let mut args = build_deepseek_acp_args();
+        args.extend(config.extra_args.iter().cloned());
+        let transport = DeepSeekStreamingTransport::spawn_with_env(
+            program,
+            &args,
+            Some(&cwd),
+            &config.extra_env,
+        )?;
         config
             .broadcaster
             .register_session_agent_type(config.session_id, AgentType::DeepSeek);

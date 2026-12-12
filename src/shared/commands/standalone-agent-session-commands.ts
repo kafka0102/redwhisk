@@ -115,6 +115,7 @@ export interface StartStandaloneAgentSessionInput {
   initialPrompt?: string | null;
   initialAttachments?: StandaloneInitialAttachmentInput[] | null;
   requestId?: string | null;
+  skillIds?: number[];
 }
 
 export interface StartStandaloneAgentSessionResult {

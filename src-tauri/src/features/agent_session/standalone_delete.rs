@@ -173,6 +173,10 @@ impl AgentSessionService<'_> {
         remove_session_log_file(session.runtime_log_path.as_deref());
         if let Some(data_dir) = infer_disk_data_dir(self.issue_repository.connection()) {
             remove_session_attachments_dir(data_dir, input.session_id);
+            let _ = crate::agent_skill::materialization::rollback_session_materialization(
+                data_dir,
+                input.session_id,
+            );
         }
         crate::db::connection::reclaim_incremental_pages(
             self.issue_repository.connection(),

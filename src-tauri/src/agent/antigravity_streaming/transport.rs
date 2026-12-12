@@ -15,7 +15,7 @@ use std::thread;
 use serde_json::{json, Value};
 
 use crate::agent::acp_permission::AcpPermissionError;
-use crate::agent::provider_spawn::{build_provider_command, split_command_line};
+use crate::agent::provider_spawn::{apply_extra_env, build_provider_command, split_command_line};
 
 const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 14 * 24 * 60 * 60 * 1000;
 const STDERR_BUFFER_LIMIT: usize = 8192;
@@ -141,6 +141,15 @@ impl AntigravityStreamingTransport {
         args: &[String],
         cwd: Option<&str>,
     ) -> Result<Self, AntigravityStreamingError> {
+        Self::spawn_with_env(program, args, cwd, &[])
+    }
+
+    pub fn spawn_with_env(
+        program: &str,
+        args: &[String],
+        cwd: Option<&str>,
+        extra_env: &[(String, String)],
+    ) -> Result<Self, AntigravityStreamingError> {
         let (program, preset) = split_command_line(program);
         if program.is_empty() {
             return Err(AntigravityStreamingError::SpawnFailed(
@@ -151,6 +160,7 @@ impl AntigravityStreamingTransport {
         all_args.extend(args.iter().cloned());
 
         let mut command = build_provider_command(program, &all_args);
+        apply_extra_env(&mut command, extra_env);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

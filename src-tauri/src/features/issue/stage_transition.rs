@@ -287,7 +287,7 @@ fn transition_to_cancelled(
     .map_err(issue_database_error)?
     .ok_or_else(|| issue_not_found(input.issue_id))?;
 
-    close_sessions_for_cancelled_in_transaction(
+    let cancelled_session_ids = close_sessions_for_cancelled_in_transaction(
         &transaction,
         input.issue_id,
         updated_issue.updated_at,
@@ -306,6 +306,12 @@ fn transition_to_cancelled(
         .map_err(issue_database_error)?
         .ok_or_else(|| issue_not_found(input.issue_id))?;
     transaction.commit().map_err(issue_database_error)?;
+    for session_id in cancelled_session_ids {
+        let _ = crate::features::agent_session::rollback_session_materialization(
+            &service.data_dir,
+            session_id,
+        );
+    }
     service.hydrate_issue(cancelled_issue)
 }
 

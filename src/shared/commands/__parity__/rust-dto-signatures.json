@@ -1377,6 +1377,11 @@
         "scope": "optional"
       }
     },
+    "ListSessionSkillReceiptsInput": {
+      "fields": {
+        "sessionId": "required"
+      }
+    },
     "LocalDataStatus": {
       "fields": {
         "appliedVersions": "required",
@@ -2077,6 +2082,11 @@
         "width": "required"
       }
     },
+    "SessionSkillReceiptsResponse": {
+      "fields": {
+        "receipts": "required"
+      }
+    },
     "SetAgentModeInput": {
       "fields": {
         "modeId": "required",
@@ -2129,6 +2139,21 @@
         "projectId": "required"
       }
     },
+    "SkillDeliveryReceiptRecord": {
+      "fields": {
+        "byteSize": "required",
+        "contentSha256": "required",
+        "createdAt": "required",
+        "deliveryMode": "required",
+        "id": "required",
+        "materializedPath": "required",
+        "sessionId": "required",
+        "skillId": "required",
+        "skillName": "required",
+        "sourceKind": "required",
+        "verified": "required"
+      }
+    },
     "SnapshotText": {
       "fields": {}
     },
@@ -2155,6 +2180,7 @@
         "promptSnapshot": "required",
         "reuseExistingWorktree": "optional",
         "sessionKind": "optional",
+        "skillIds": "optional",
         "targetBranch": "optional",
         "workflowRunNodeId": "optional",
         "workflowSkillName": "optional",
@@ -2176,6 +2202,7 @@
         "model": "optional",
         "projectId": "required",
         "requestId": "optional",
+        "skillIds": "optional",
         "targetBranch": "optional",
         "title": "optional",
         "workspaceMode": "optional",
@@ -3101,6 +3128,14 @@
         "session_prompt_injected",
         "session_attention_requested",
         "session_attention_cleared"
+      ]
+    },
+    "SkillDeliveryMode": {
+      "rename": "snake_case",
+      "variants": [
+        "pointer_cli",
+        "codex_home",
+        "worktree_native_fallback"
       ]
     },
     "SkillInstallConflictPolicy": {

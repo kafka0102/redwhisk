@@ -21,7 +21,7 @@ use std::thread;
 
 use serde_json::Value;
 
-use crate::agent::provider_spawn::{build_provider_command, split_command_line};
+use crate::agent::provider_spawn::{apply_extra_env, build_provider_command, split_command_line};
 
 /// 默认请求超时（14 天，等价于不超时，仅兜底死循环）。
 const DEFAULT_REQUEST_TIMEOUT_MS: u64 = 14 * 24 * 60 * 60 * 1000;
@@ -91,6 +91,15 @@ impl CodexTransport {
     /// `binary` 为 codex 可执行路径（通常 `codex`）；`cwd` 透传给子进程。
     /// 失败返回 `BinaryNotFound` / `SpawnFailed`。
     pub fn spawn(binary: &str, cwd: Option<&str>) -> Result<Self, CodexAppServerError> {
+        Self::spawn_with_options(binary, cwd, &[], &[])
+    }
+
+    pub fn spawn_with_options(
+        binary: &str,
+        cwd: Option<&str>,
+        extra_args: &[String],
+        extra_env: &[(String, String)],
+    ) -> Result<Self, CodexAppServerError> {
         let (program, preset_args) = split_command_line(binary);
         if program.is_empty() {
             return Err(CodexAppServerError::SpawnFailed(
@@ -102,7 +111,9 @@ impl CodexTransport {
             .map(str::to_string)
             .collect::<Vec<_>>();
         args.push("app-server".to_string());
+        args.extend(extra_args.iter().cloned());
         let mut command = build_provider_command(program, &args);
+        apply_extra_env(&mut command, extra_env);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

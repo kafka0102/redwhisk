@@ -51,6 +51,8 @@ fn codex_handle_available_slash_commands_returns_compact_and_review() {
         model: None,
         effort: None,
         config_home: Some(home.path().to_path_buf()),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
     })
     .expect("start mock codex handle");
 

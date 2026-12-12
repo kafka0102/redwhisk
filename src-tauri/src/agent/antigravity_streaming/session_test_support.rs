@@ -26,6 +26,8 @@ pub(super) fn base_config(
         resume_session_id: None,
         config_home: Some(cwd.to_path_buf()),
         broadcaster: AgentEventBroadcaster::new(),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
         event_log,
         subagent_poll_interval_ms: Some(25),
         transient_retry_delays_ms: None,

@@ -53,6 +53,8 @@ fn tool_updates_become_generic_cards_with_readable_results() {
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
         event_log: Arc::clone(&event_log),
     })
     .expect("start deepseek session");

@@ -21,7 +21,7 @@ use std::thread;
 use serde_json::{json, Value};
 
 use crate::agent::acp_permission::AcpPermissionError;
-use crate::agent::provider_spawn::{build_provider_command, split_command_line};
+use crate::agent::provider_spawn::{apply_extra_env, build_provider_command, split_command_line};
 
 /// 默认请求超时（14 天）：ACP 的 `session/prompt` 可能长时间不返回，
 /// 该值仅兜底死循环，不用于业务超时。
@@ -100,6 +100,15 @@ impl GrokStreamingTransport {
         args: &[String],
         cwd: Option<&str>,
     ) -> Result<Self, GrokStreamingError> {
+        Self::spawn_with_env(program, args, cwd, &[])
+    }
+
+    pub fn spawn_with_env(
+        program: &str,
+        args: &[String],
+        cwd: Option<&str>,
+        extra_env: &[(String, String)],
+    ) -> Result<Self, GrokStreamingError> {
         let (program, preset) = split_command_line(program);
         if program.is_empty() {
             return Err(GrokStreamingError::SpawnFailed(
@@ -110,6 +119,7 @@ impl GrokStreamingTransport {
         all_args.extend(args.iter().cloned());
 
         let mut command = build_provider_command(program, &all_args);
+        apply_extra_env(&mut command, extra_env);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

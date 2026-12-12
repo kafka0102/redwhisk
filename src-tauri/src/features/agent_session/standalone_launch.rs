@@ -3,8 +3,7 @@ use std::path::Path;
 use serde_json::json;
 
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
-use crate::agent::descriptor_for;
-use crate::agent::provider_factory::{AgentSessionProviderFactory, AgentSessionStartRequest};
+use crate::agent::provider_factory::AgentSessionProviderFactory;
 use crate::agent::pty_session_manager::{
     PtyCommandMode, PtyExitStatus, PtySessionManager, PtySpawnRequest,
 };
@@ -45,7 +44,6 @@ use super::service::{
 };
 use super::standalone_prepare::StandaloneSessionStartProgressSink;
 use super::startup_model::user_home_for_startup_model;
-use super::tui_hook_env::build_tui_spawn_env;
 
 impl AgentSessionService<'_> {
     pub fn start_standalone_agent_session(
@@ -185,11 +183,18 @@ impl AgentSessionService<'_> {
             initial_prompt,
             input.initial_attachments.as_deref(),
         )?;
+        let (spawn_cmd, extra_env) = self.prepare_standalone_tui_launch_with_skills(
+            data_dir,
+            session.id,
+            &launch,
+            &input,
+            tui_plan.spawn_command,
+        )?;
         agent_registry.mark_starting(session.id);
 
         let pending_pty = match pty_sessions.spawn_pending(&PtySpawnRequest {
             mode: PtyCommandMode::ExecReplace,
-            command: tui_plan.spawn_command,
+            command: spawn_cmd,
             working_dir: launch.working_dir.clone(),
             log_path: launch.log_path.clone(),
             discard_log: false,
@@ -198,12 +203,7 @@ impl AgentSessionService<'_> {
             cols: 120,
             startup_check_total_ms: STARTUP_CHECK_TOTAL_MS,
             startup_check_interval_ms: STARTUP_CHECK_INTERVAL_MS,
-            extra_env: build_tui_spawn_env(
-                &launch.profile.agent_type,
-                session.id,
-                &launch.command_snapshot,
-                input.model.as_deref(),
-            ),
+            extra_env,
         }) {
             Ok(pending) => pending,
             Err(error) => {
@@ -296,30 +296,15 @@ impl AgentSessionService<'_> {
             Some(spawn_params),
         )?;
 
-        let runtime = descriptor_for(&launch.profile.agent_type).resolve_runtime_config(
+        let start_request = self.build_standalone_structured_start_request(
             data_dir,
-            &launch.command_snapshot,
-            input.model.as_deref(),
-            None,
-        );
+            session.id,
+            &launch,
+            &input,
+            broadcaster,
+        )?;
         agent_registry.mark_starting(session.id);
-        let started = match start_provider_session(
-            factory,
-            AgentSessionStartRequest {
-                agent_type: launch.profile.agent_type.clone(),
-                project_id: input.project_id,
-                session_id: session.id,
-                binary: launch.command_snapshot.clone(),
-                cwd: launch.working_dir.clone(),
-                mode_id: Some(launch.profile.mode.clone()),
-                dangerous: launch.profile.dangerous,
-                model: runtime.model,
-                effort: runtime.effort,
-                resume_thread_id: None,
-                broadcaster: broadcaster.clone(),
-                config_home: runtime.config_home,
-            },
-        ) {
+        let started = match start_provider_session(factory, start_request) {
             Ok(started) => started,
             Err(error) => {
                 agent_registry.unmark_starting(session.id);
@@ -446,6 +431,11 @@ impl AgentSessionService<'_> {
         session_id: i64,
     ) -> Result<(), CommandError> {
         remove_session_attachments_dir(data_dir, session_id);
+        super::skill_materialization::rollback_session_materialization_with_receipts(
+            self.issue_repository.connection(),
+            Some(data_dir),
+            session_id,
+        );
         let transaction = self
             .issue_repository
             .connection()

@@ -56,6 +56,8 @@ done
         model: None,
         effort: None,
         config_home: Some(home),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
     })
     .expect("start mock handle");
     (handle, log_path)

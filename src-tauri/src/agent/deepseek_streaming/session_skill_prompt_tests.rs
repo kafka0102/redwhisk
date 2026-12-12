@@ -59,6 +59,8 @@ fn send_message_with_context_appends_skill_instructions_while_keeping_raw_user_m
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
         event_log: Arc::clone(&event_log),
     })
     .expect("start deepseek");

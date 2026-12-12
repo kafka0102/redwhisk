@@ -86,6 +86,8 @@ mod tests {
             mode_id: None,
             broadcaster: AgentEventBroadcaster::new(),
             resume_session_id: None,
+            extra_args: Vec::new(),
+            extra_env: Vec::new(),
         })
         .expect("start");
         let as_trait: &dyn AgentSessionHandle = &handle;

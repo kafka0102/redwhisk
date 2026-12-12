@@ -1298,6 +1298,7 @@
       "commandRequired": "Agent command 不能为空。",
       "processStartFailed": "Agent 进程启动失败。",
       "projectWorkdirInaccessible": "Project 工作目录不可访问。",
+      "skillContentReadFailed": "读取 Skill 内容失败。",
       "tuiResumeSpawnFailed": "TUI Session 续接启动失败。",
       "originalSessionSpawnFailed": "原始 Agent 会话启动失败。",
       "worktreeDeleteFailed": "删除 worktree 失败。",

@@ -56,6 +56,14 @@ pub(crate) fn build_provider_command_from_lookup(
     build_command_from_resolved(program, &resolved, args)
 }
 
+pub(crate) fn apply_extra_env(command: &mut Command, extra_env: &[(String, String)]) {
+    for (key, value) in extra_env {
+        if !key.trim().is_empty() {
+            command.env(key, value);
+        }
+    }
+}
+
 fn build_command_from_resolved(
     program: &str,
     resolved: &ResolvedSpawnProgram,
@@ -373,5 +381,30 @@ mod tests {
                 && value.as_ref() == Some(&OsString::from("/tmp/redwhisk-gvm"))
         }));
         assert!(!envs.iter().any(|(key, _)| key == &OsString::from("PWD")));
+    }
+
+    #[test]
+    fn apply_extra_env_sets_non_empty_keys_and_skips_blank_keys() {
+        let mut command = Command::new("/usr/bin/env");
+        apply_extra_env(
+            &mut command,
+            &[
+                ("CODEX_HOME".to_string(), "/tmp/codex-home".to_string()),
+                ("   ".to_string(), "ignored".to_string()),
+            ],
+        );
+        let envs: Vec<_> = command
+            .get_envs()
+            .map(|(k, v)| {
+                (
+                    k.to_string_lossy().into_owned(),
+                    v.map(|x| x.to_string_lossy().into_owned()),
+                )
+            })
+            .collect();
+        assert!(envs
+            .iter()
+            .any(|(k, v)| k == "CODEX_HOME" && v.as_deref() == Some("/tmp/codex-home")));
+        assert!(!envs.iter().any(|(k, _)| k.trim().is_empty()));
     }
 }

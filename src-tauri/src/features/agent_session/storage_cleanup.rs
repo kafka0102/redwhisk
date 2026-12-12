@@ -158,6 +158,10 @@ pub(crate) fn cleanup_pruned_sessions_disk_storage(
             ALL_SESSION_LOG_BUCKETS,
         );
         remove_session_attachments_dir(data_dir, target.session_id);
+        let _ = crate::agent_skill::materialization::rollback_session_materialization(
+            data_dir,
+            target.session_id,
+        );
     }
 }
 
@@ -194,6 +198,8 @@ pub(crate) fn cleanup_completed_session_storage(
     if display_mode == "tui" {
         remove_session_attachments_dir(data_dir, session_id);
     }
+    let _ =
+        crate::agent_skill::materialization::rollback_session_materialization(data_dir, session_id);
 }
 
 pub(crate) fn cleanup_backlog_session_storage(
@@ -205,6 +211,8 @@ pub(crate) fn cleanup_backlog_session_storage(
     remove_safe_session_log_file(data_dir, log_path);
     remove_safe_session_log_file(data_dir, runtime_log_path);
     remove_session_attachments_dir(data_dir, session_id);
+    let _ =
+        crate::agent_skill::materialization::rollback_session_materialization(data_dir, session_id);
 }
 
 pub fn cleanup_replaced_runtime_log(data_dir: &Path, old_log_path: &str, new_log_path: &str) {

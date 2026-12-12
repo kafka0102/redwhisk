@@ -180,12 +180,13 @@ pub(super) fn close_sessions_for_cancelled_in_transaction(
     transaction: &Transaction<'_>,
     issue_id: i64,
     updated_at: i64,
-) -> Result<(), CommandError> {
+) -> Result<Vec<i64>, CommandError> {
     let sessions = AgentSessionMultiRepository::list_non_deleted_by_issue_id_in_transaction(
         transaction,
         issue_id,
     )
     .map_err(issue_database_error)?;
+    let mut closed_ids = Vec::new();
 
     for session in sessions {
         if session.status == AgentSessionStatus::Closed {
@@ -233,7 +234,8 @@ pub(super) fn close_sessions_for_cancelled_in_transaction(
             updated_at,
         )
         .map_err(issue_database_error)?;
+        closed_ids.push(closed_session.id);
     }
 
-    Ok(())
+    Ok(closed_ids)
 }

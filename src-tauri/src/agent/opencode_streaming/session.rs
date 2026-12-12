@@ -34,6 +34,8 @@ pub struct OpenCodeSessionConfig {
     pub mode_id: Option<String>,
     pub broadcaster: AgentEventBroadcaster,
     pub resume_session_id: Option<String>,
+    pub extra_args: Vec<String>,
+    pub extra_env: Vec<(String, String)>,
 }
 
 struct SessionState {
@@ -113,12 +115,13 @@ impl OpenCodeSessionHandle {
         };
 
         // OpenCode 仅文本 prompt：附件附成路径说明。
-        let args = build_opencode_run_args(
+        let mut args = build_opencode_run_args(
             &append_attachment_paths(&wire_text, &attachments),
             session_id.as_deref(),
             model.as_deref(),
             should_use_auto(self.config.mode_id.as_deref(), self.config.dangerous),
         );
+        args.extend(self.config.extra_args.iter().cloned());
         debug_assert!(
             !args.iter().any(|a| a == "--command"),
             "opencode json 路径禁止 --command"
@@ -131,7 +134,12 @@ impl OpenCodeSessionHandle {
         } else {
             program
         };
-        let transport = OpenCodeTransport::spawn(&program, &args, Some(&self.config.cwd))?;
+        let transport = OpenCodeTransport::spawn_with_env(
+            &program,
+            &args,
+            Some(&self.config.cwd),
+            &self.config.extra_env,
+        )?;
 
         let turn_id = {
             let mut state = self

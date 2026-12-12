@@ -79,6 +79,7 @@ fn standalone_worktree_input(title: &str) -> StartStandaloneAgentSessionInput {
         initial_prompt: None,
         initial_attachments: None,
         request_id: None,
+        ..Default::default()
     }
 }
 

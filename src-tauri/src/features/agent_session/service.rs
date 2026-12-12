@@ -680,15 +680,18 @@ impl<'connection> AgentSessionService<'connection> {
                 );
 
                 if let Some(pty_sessions) = pty_sessions {
-                    let extra_env = build_tui_spawn_env(
-                        &launch.profile.agent_type,
+                    let (spawn_cmd, extra_env) = self.prepare_issue_tui_skill_launch(
+                        data_dir.as_ref(),
+                        &input,
+                        &launch,
                         result.session_id,
-                        &launch.command_snapshot,
-                        input.model.as_deref(),
-                    );
+                        &previous_issue_status,
+                        agent_registry,
+                        prompt_plan.spawn_command.clone(),
+                    )?;
                     let pending_pty = match pty_sessions.spawn_pending(&PtySpawnRequest {
                         mode: PtyCommandMode::ExecReplace,
-                        command: prompt_plan.spawn_command.clone(),
+                        command: spawn_cmd,
                         working_dir: launch.working_dir.clone(),
                         log_path: launch.log_path.clone(),
                         discard_log: false,
@@ -954,36 +957,17 @@ impl<'connection> AgentSessionService<'connection> {
         // 把"running 但不在 registry"的 session 误判为重启遗留并标记 stopped。
         // mark_starting 让 contains 返回 true，reconcile 据此跳过；register 真实
         // handle 时自动清除该标记，失败路径需显式 unmark。
-        let runtime = descriptor_for(&launch.profile.agent_type).resolve_runtime_config(
+        self.finish_issue_structured_with_skills(
             data_dir,
-            &launch.command_snapshot,
-            input.model.as_deref(),
-            None,
-        );
-        self.finish_structured_issue_provider_start(
-            factory,
-            AgentSessionStartRequest {
-                agent_type: launch.profile.agent_type.clone(),
-                project_id: input.project_id,
-                session_id: result.session_id,
-                binary: launch.command_snapshot.clone(),
-                cwd: launch.working_dir.clone(),
-                mode_id: Some(launch.profile.mode.clone()),
-                dangerous: launch.profile.dangerous,
-                model: runtime.model,
-                effort: runtime.effort,
-                resume_thread_id: None,
-                broadcaster: broadcaster.clone(),
-                config_home: runtime.config_home,
-            },
-            agent_registry,
-            broadcaster,
+            &input,
+            &launch,
             &prompt_snapshot,
-            input.project_id,
-            input.issue_id,
             result.session_id,
             previous_issue_status,
             previous_archive_path.as_deref(),
+            agent_registry,
+            broadcaster,
+            factory,
         )?;
         Ok(result)
     }
@@ -1864,6 +1848,13 @@ impl AgentSessionService<'_> {
         let resume_model = self.resume_model_arg(&profile, data_dir, &binary, session.id)?;
         let runtime =
             descriptor.resolve_runtime_config(data_dir, &binary, resume_model.as_deref(), None);
+        let (extra_args, extra_env) =
+            super::skill_materialization::resolve_resume_skill_materialization(
+                self.issue_repository.connection(),
+                data_dir,
+                &session,
+                &profile.agent_type,
+            );
         let started = match start_provider_session(
             factory,
             AgentSessionStartRequest {
@@ -1882,6 +1873,8 @@ impl AgentSessionService<'_> {
                 resume_thread_id: Some(thread_id.clone()),
                 broadcaster: broadcaster.clone(),
                 config_home: runtime.config_home,
+                extra_args,
+                extra_env,
             },
         ) {
             Ok(started) => started,
@@ -2565,7 +2558,7 @@ impl AgentSessionService<'_> {
         session_id: i64,
         exit_status: PtyExitStatus,
     ) -> Result<(), CommandError> {
-        let database = DatabaseConfig::new(data_dir)
+        let database = DatabaseConfig::new(&data_dir)
             .open()
             .map_err(CommandError::from)?;
         MigrationRunner::default()
@@ -2630,6 +2623,10 @@ impl AgentSessionService<'_> {
         .map_err(agent_session_database_error)?;
 
         transaction.commit().map_err(agent_session_database_error)?;
+        let _ = crate::agent_skill::materialization::rollback_session_materialization(
+            data_dir.as_ref(),
+            session_id,
+        );
         Ok(())
     }
 
@@ -6549,6 +6546,8 @@ mod tests {
             resume_thread_id: None,
             broadcaster: broadcaster.clone(),
             config_home: None,
+            extra_args: Vec::new(),
+            extra_env: Vec::new(),
         }
     }
 

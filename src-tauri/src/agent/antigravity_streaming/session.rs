@@ -68,6 +68,8 @@ pub struct AntigravitySessionConfig {
     /// 用户主目录覆盖（测试/注入点，定位 `.gemini/antigravity-cli`）。
     pub config_home: Option<PathBuf>,
     pub broadcaster: AgentEventBroadcaster,
+    pub extra_args: Vec<String>,
+    pub extra_env: Vec<(String, String)>,
     #[cfg(test)]
     pub event_log: Arc<Mutex<Vec<AgentStreamEvent>>>,
     #[cfg(test)]
@@ -97,9 +99,15 @@ impl AntigravitySessionHandle {
         } else {
             program
         };
-        let args = build_antigravity_acp_args(config.dangerous, config.mode_id.as_deref());
+        let mut args = build_antigravity_acp_args(config.dangerous, config.mode_id.as_deref());
+        args.extend(config.extra_args.iter().cloned());
         let cwd = canonical_cwd(&config.cwd);
-        let transport = AntigravityStreamingTransport::spawn(program, &args, Some(&cwd))?;
+        let transport = AntigravityStreamingTransport::spawn_with_env(
+            program,
+            &args,
+            Some(&cwd),
+            &config.extra_env,
+        )?;
         config
             .broadcaster
             .register_session_agent_type(config.session_id, AgentType::Antigravity);

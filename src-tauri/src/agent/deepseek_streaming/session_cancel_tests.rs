@@ -69,6 +69,8 @@ fn canceling_the_running_turn_notifies_acp_and_stops_as_canceled() {
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
         event_log: Arc::clone(&event_log),
     })
     .expect("start");
@@ -177,6 +179,8 @@ fn failed_prompt_surfaces_the_reason_and_stops_the_turn() {
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
         event_log: Arc::clone(&event_log),
     })
     .expect("start");
@@ -240,6 +244,8 @@ fn cancel_without_a_running_turn_does_not_fail_the_session() {
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
+        extra_args: Vec::new(),
+        extra_env: Vec::new(),
         event_log: Arc::clone(&event_log),
     })
     .expect("start");
