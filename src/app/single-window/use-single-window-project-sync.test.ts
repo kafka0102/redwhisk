@@ -296,6 +296,7 @@ describe("useSingleWindowProjectSync", () => {
       hiddenInAll: false,
       pinnedAt: null,
       lastIssueActivityAt: null,
+      defaultWorkflowId: null,
       codeWorkspaces: [],
     };
     const createInput = {

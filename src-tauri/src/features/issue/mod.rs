@@ -1,6 +1,7 @@
 mod archive;
 mod attachment;
 pub mod commands;
+pub mod comment_commands;
 pub mod completion;
 mod completion_comment;
 mod cross_project_board;
@@ -74,6 +75,8 @@ mod seven_stage_transition_tests;
 mod tui_archive_backfill_tests;
 #[cfg(test)]
 mod tui_archive_provider_backfill_tests;
+#[cfg(test)]
+mod user_comment_tests;
 
 pub(crate) use attachment::{analyze_attachment, sanitize_attachment_file_name};
 #[cfg(test)]

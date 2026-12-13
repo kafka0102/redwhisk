@@ -17,6 +17,7 @@ use crate::db::issue_repository::IssueRepository;
 use crate::db::project_label_links_repository::ProjectLabelLinksRepository;
 use crate::db::project_label_repository::ProjectLabelRepository;
 use crate::db::project_repository::ProjectRepository;
+use crate::db::user_profile_repository::UserProfileRepository;
 use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
 use crate::features::agent_session::{
     build_issue_session_archive, is_archived_issue_log_path,
@@ -35,16 +36,16 @@ use crate::types::agent_session::{
 use crate::types::completion_attempt::CompletionAttemptOption;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{
-    issue_status_to_str, AdvanceIssueStatusInput, AgentCommitChangedFileSummary,
-    AgentCommitCompletionPreview, CompleteIssueCleanInput, CompleteIssueManualInput,
-    CreateIssueInput, DeleteIssueInput, DeleteIssueResult, DeleteIssueWorktreeCleanup,
-    DetectAgentCommitCompletionInput, DetectAgentCommitCompletionResult,
-    ExportIssueAttachmentInput, GetIssueSummaryInput, GetIssueTimelineInput, IssueAttachmentKind,
-    IssueAttachmentPreview, IssueLabelRecord, IssueListResponse, IssueRecord, IssueStatus,
-    IssueSummaryRecord, IssueTimelineResponse, MarkIssueReviewInput,
-    PrepareAgentCommitCompletionInput, PreviewIssueAttachmentInput, SaveIssueAttachmentDraftInput,
-    SaveIssueAttachmentDraftResult, SendAgentCommitPromptInput, SendAgentCommitPromptResult,
-    UpdateIssueInput,
+    issue_status_to_str, AddIssueCommentInput, AdvanceIssueStatusInput,
+    AgentCommitChangedFileSummary, AgentCommitCompletionPreview, CompleteIssueCleanInput,
+    CompleteIssueManualInput, CreateIssueInput, DeleteIssueInput, DeleteIssueResult,
+    DeleteIssueWorktreeCleanup, DetectAgentCommitCompletionInput,
+    DetectAgentCommitCompletionResult, ExportIssueAttachmentInput, GetIssueSummaryInput,
+    GetIssueTimelineInput, IssueAttachmentKind, IssueAttachmentPreview, IssueLabelRecord,
+    IssueListResponse, IssueRecord, IssueStatus, IssueSummaryRecord, IssueTimelineResponse,
+    MarkIssueReviewInput, PrepareAgentCommitCompletionInput, PreviewIssueAttachmentInput,
+    SaveIssueAttachmentDraftInput, SaveIssueAttachmentDraftResult, SendAgentCommitPromptInput,
+    SendAgentCommitPromptResult, UpdateIssueInput,
 };
 use crate::types::issue_action::{IssueActionActor, IssueActionType};
 use crate::types::issue_completion::{
@@ -330,6 +331,53 @@ impl<'connection> IssueService<'connection> {
             }
         }
         Ok(())
+    }
+
+    /// 用户在本地 Issue 详情页发表一条评论。
+    pub fn add_user_issue_comment(&self, input: AddIssueCommentInput) -> Result<(), CommandError> {
+        let trimmed_body = input.body.trim();
+        if trimmed_body.is_empty() {
+            return Err(CommandError::new(
+                CommandErrorCode::IssueValidationFailed,
+                "Comment body cannot be empty.",
+            )
+            .with_reason("commentBodyEmpty")
+            .with_detail(ErrorDetail::new("Field").with_value("name", "body")));
+        }
+
+        let issue = self
+            .issue_repository
+            .find_by_id(input.issue_id)
+            .map_err(issue_database_error)?
+            .ok_or_else(|| {
+                CommandError::new(CommandErrorCode::IssueNotFound, "Issue not found.")
+                    .with_reason("issueNotFound")
+                    .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id))
+            })?;
+
+        if issue.project_id != input.project_id {
+            return Err(CommandError::new(
+                CommandErrorCode::IssueValidationFailed,
+                "Issue does not belong to this project.",
+            )
+            .with_reason("issueNotInProject")
+            .with_detail(ErrorDetail::new("Issue").with_value("issueId", input.issue_id))
+            .with_detail(ErrorDetail::new("Project").with_value("projectId", input.project_id)));
+        }
+
+        let profile = UserProfileRepository::new(self.issue_repository.connection())
+            .get_profile()
+            .map_err(issue_database_error)?;
+
+        self.add_issue_comment(
+            input.issue_id,
+            trimmed_body,
+            IssueActionActor::User {
+                profile_id: profile.id,
+            },
+            None,
+            None,
+        )
     }
 
     pub(crate) fn touch_project_issue_activity(&self, project_id: i64) -> Result<(), CommandError> {
@@ -1182,6 +1230,16 @@ impl<'connection> IssueService<'connection> {
         let issue_repository = IssueRepository::new(&database.connection);
         let project_repository = ProjectRepository::new(&database.connection);
         IssueService::new(issue_repository, project_repository).get_issue_timeline(input)
+    }
+
+    pub fn add_issue_comment_in_data_dir(
+        data_dir: impl AsRef<Path>,
+        input: AddIssueCommentInput,
+    ) -> Result<(), CommandError> {
+        let database = open_issue_database(data_dir)?;
+        let issue_repository = IssueRepository::new(&database.connection);
+        let project_repository = ProjectRepository::new(&database.connection);
+        IssueService::new(issue_repository, project_repository).add_user_issue_comment(input)
     }
 
     pub fn delete_issue_in_data_dir(

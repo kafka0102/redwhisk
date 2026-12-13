@@ -270,6 +270,14 @@ pub struct GetIssueTimelineInput {
     pub issue_id: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddIssueCommentInput {
+    pub project_id: i64,
+    pub issue_id: i64,
+    pub body: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IssueTimelineResponse {

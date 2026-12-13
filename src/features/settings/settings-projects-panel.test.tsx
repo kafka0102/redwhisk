@@ -62,6 +62,7 @@ function makeProjectRecord(
     hiddenInAll: false,
     pinnedAt: null,
     lastIssueActivityAt: null,
+    defaultWorkflowId: null,
     codeWorkspaces: [],
     ...overrides,
   };

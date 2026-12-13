@@ -499,7 +499,7 @@ impl<'connection> AgentSessionService<'connection> {
             ),
             LaunchPolicyRejection::OnlyBacklogCanStart(status) => CommandError::new(
                 CommandErrorCode::AgentSessionValidationFailed,
-                "只有 backlog Issue 可以启动 Agent Session。",
+                "Only planning or backlog Issues can start an Agent Session.",
             )
             .with_reason("onlyBacklogCanStart")
             .with_detail(ErrorDetail::new("Issue").with_value("issueId", issue_id))

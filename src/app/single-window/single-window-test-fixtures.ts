@@ -32,6 +32,7 @@ export function makeSingleWindowProjectItem(
     hiddenInAll: false,
     pinnedAt: null,
     lastIssueActivityAt: null,
+    defaultWorkflowId: null,
     pathStatus: "available",
   };
 }

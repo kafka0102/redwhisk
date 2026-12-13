@@ -1,3 +1,5 @@
+import { invokeCommand } from "../../shared/commands/command-client";
+
 /** Issue 时间轴变更事件名（与 Rust `ISSUE_TIMELINE_CHANGED_EVENT` 同步）。 */
 export const ISSUE_TIMELINE_CHANGED_EVENT = "issue-timeline-changed";
 
@@ -47,4 +49,14 @@ export interface IssueTimelineResponse {
 export interface GetIssueTimelineInput {
   projectId: number;
   issueId: number;
+}
+
+export interface AddIssueCommentInput {
+  projectId: number;
+  issueId: number;
+  body: string;
+}
+
+export function addIssueComment(input: AddIssueCommentInput): Promise<void> {
+  return invokeCommand<void>("add_issue_comment", { input });
 }

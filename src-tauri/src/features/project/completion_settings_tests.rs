@@ -89,6 +89,7 @@ fn create_restore_and_update_keep_completion_choices() {
             pr_target: None,
             pr_draft: None,
             confirm_completion_action: Some(true),
+            default_workflow_id: None,
         },
     )
     .expect("update confirm only");
@@ -112,6 +113,7 @@ fn create_restore_and_update_keep_completion_choices() {
             pr_target: None,
             pr_draft: None,
             confirm_completion_action: None,
+            default_workflow_id: None,
         },
     )
     .expect("update without confirm");

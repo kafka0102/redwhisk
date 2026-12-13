@@ -552,6 +552,7 @@ describe("UnifiedSettingsActivity project panels regression", () => {
         repoPath: "/tmp/redwhisk",
         worktreeLocation: "repo_internal",
         worktreeSetupCommand: "",
+        defaultWorkflowId: null,
       }),
     );
     expect(onProjectUpdated).toHaveBeenCalledWith(

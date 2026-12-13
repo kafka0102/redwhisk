@@ -55,6 +55,7 @@ function toUpdatedProjectSummary(
     hiddenInAll: Boolean(record.hiddenInAll),
     pinnedAt: record.pinnedAt ?? null,
     lastIssueActivityAt: record.lastIssueActivityAt ?? null,
+    defaultWorkflowId: record.defaultWorkflowId ?? null,
     createdAt: record.createdAt ?? previous.createdAt,
     codeWorkspaces: record.codeWorkspaces ?? previous.codeWorkspaces,
   };

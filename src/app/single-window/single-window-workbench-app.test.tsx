@@ -71,6 +71,27 @@ import {
 } from "./single-window-test-fixtures";
 import { SingleWindowWorkbenchApp } from "./single-window-workbench-app";
 
+function makeGammaProjectRecord() {
+  return {
+    id: 3,
+    name: "gamma-repo",
+    repoPath: "/tmp/gamma-repo",
+    worktreeLocation: "repo_sibling" as const,
+    worktreeSetupCommand: "",
+    completionAction: "merge_to_base" as const,
+    prTarget: "issue_base" as const,
+    prDraft: false,
+    confirmCompletionAction: false,
+    createdAt: 1_700_000_000_000,
+    lastOpenedAt: 1_700_000_000_000,
+    hiddenInAll: false,
+    pinnedAt: null,
+    lastIssueActivityAt: null,
+    defaultWorkflowId: null,
+    codeWorkspaces: [],
+  };
+}
+
 const tauriEventMocks = vi.hoisted(() => ({
   listeners: [] as Array<{
     eventName: string;
@@ -840,23 +861,7 @@ describe("SingleWindowWorkbenchApp", () => {
       completionAction: "merge_to_base",
       confirmCompletionAction: false,
     });
-    createProjectMock.mockResolvedValueOnce({
-      id: 3,
-      name: "gamma-repo",
-      repoPath: "/tmp/gamma-repo",
-      worktreeLocation: "repo_sibling",
-      worktreeSetupCommand: "",
-      completionAction: "merge_to_base",
-      prTarget: "issue_base",
-      prDraft: false,
-      confirmCompletionAction: false,
-      createdAt: 1_700_000_000_000,
-      lastOpenedAt: 1_700_000_000_000,
-      hiddenInAll: false,
-      pinnedAt: null,
-      lastIssueActivityAt: null,
-      codeWorkspaces: [],
-    });
+    createProjectMock.mockResolvedValueOnce(makeGammaProjectRecord());
 
     await user.click(screen.getByRole("button", { name: /acme-api/ }));
     await user.click(screen.getByRole("button", { name: "添加项目…" }));
@@ -2340,23 +2345,7 @@ describe("SingleWindowWorkbenchApp", () => {
       completionAction: "merge_to_base",
       confirmCompletionAction: false,
     });
-    createProjectMock.mockResolvedValueOnce({
-      id: 3,
-      name: "gamma-repo",
-      repoPath: "/tmp/gamma-repo",
-      worktreeLocation: "repo_sibling",
-      worktreeSetupCommand: "",
-      completionAction: "merge_to_base",
-      prTarget: "issue_base",
-      prDraft: false,
-      confirmCompletionAction: false,
-      createdAt: 1_700_000_000_000,
-      lastOpenedAt: 1_700_000_000_000,
-      hiddenInAll: false,
-      pinnedAt: null,
-      lastIssueActivityAt: null,
-      codeWorkspaces: [],
-    });
+    createProjectMock.mockResolvedValueOnce(makeGammaProjectRecord());
 
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "添加项目…" }));
@@ -2413,23 +2402,7 @@ describe("SingleWindowWorkbenchApp", () => {
       completionAction: "merge_to_base",
       confirmCompletionAction: false,
     });
-    createProjectMock.mockResolvedValueOnce({
-      id: 3,
-      name: "gamma-repo",
-      repoPath: "/tmp/gamma-repo",
-      worktreeLocation: "repo_sibling",
-      worktreeSetupCommand: "",
-      completionAction: "merge_to_base",
-      prTarget: "issue_base",
-      prDraft: false,
-      confirmCompletionAction: false,
-      createdAt: 1_700_000_000_000,
-      lastOpenedAt: 1_700_000_000_000,
-      hiddenInAll: false,
-      pinnedAt: null,
-      lastIssueActivityAt: null,
-      codeWorkspaces: [],
-    });
+    createProjectMock.mockResolvedValueOnce(makeGammaProjectRecord());
 
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "添加项目…" }));

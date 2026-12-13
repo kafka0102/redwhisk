@@ -4,6 +4,7 @@ use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
 use crate::db::migrations::MigrationRunner;
 use crate::db::project_repository::ProjectRepository;
+use crate::db::workflow_repository::WorkflowRepository;
 use crate::git::forge::repo_default_branch;
 use crate::git::forge::{detect_forge_host, ForgeHost};
 use crate::git::repository::is_git_repository;
@@ -180,6 +181,21 @@ impl<'connection> ProjectService<'connection> {
 
         self.project_by_id(input.project_id)?;
 
+        if let Some(Some(workflow_id)) = input.default_workflow_id {
+            let exists = WorkflowRepository::new(self.repository.connection())
+                .find_workflow_by_id(workflow_id)
+                .map_err(project_database_error)?
+                .is_some();
+            if !exists {
+                return Err(CommandError::new(
+                    CommandErrorCode::ProjectValidationFailed,
+                    "The selected workflow definition does not exist.",
+                )
+                .with_reason("workflowNotFound")
+                .with_detail(ErrorDetail::new("Workflow").with_value("workflowId", workflow_id)));
+            }
+        }
+
         let project = self
             .repository
             .update_settings(
@@ -193,6 +209,7 @@ impl<'connection> ProjectService<'connection> {
                 input.pr_draft,
                 input.confirm_completion_action,
                 detect_forge_host(&validated_repo.repo_path).stored_class(),
+                input.default_workflow_id,
             )
             .map_err(project_database_error)?;
         Ok(populate_code_workspaces(project))
@@ -661,6 +678,7 @@ fn project_list_item(project: ProjectSummary) -> ProjectListItem {
         hidden_in_all: project.hidden_in_all,
         pinned_at: project.pinned_at,
         last_issue_activity_at: project.last_issue_activity_at,
+        default_workflow_id: project.default_workflow_id,
         path_status,
     }
 }

@@ -275,6 +275,7 @@ pub fn run() {
             features::issue::unavailable_recovery::apply_issue_recovery,
             features::issue::commands::retry_issue_completion_writeback,
             features::issue::commands::get_issue_timeline,
+            features::issue::comment_commands::add_issue_comment,
             features::issue::commands::delete_issue,
             features::issue::commands::get_issue_worktree_status,
             features::issue::commands::delete_issue_worktree,

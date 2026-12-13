@@ -127,4 +127,55 @@ describe("ProjectDetailsForm", () => {
       "Enter initialization steps to run after creating the worktree",
     );
   });
+
+  it("renders afterWorktreeLocation slot when provided and omits cleanly by default", () => {
+    const { rerender } = render(
+      <ProjectDetailsForm
+        ariaStatusLabel="Status"
+        chooseFolderLabel="Choose folder"
+        errorMessage={null}
+        isChoosingRepoPath={false}
+        isSubmitting={false}
+        onChooseRepoPath={vi.fn()}
+        onNameChange={vi.fn()}
+        onSubmit={vi.fn()}
+        projectName="RedWhisk"
+        projectNameLabel="Project Name"
+        repoPath="/tmp/redwhisk"
+        repoPathLabel="Repository path"
+        submitDisabled={false}
+        submitLabel="Save"
+        submittingLabel="Saving..."
+      />,
+    );
+
+    expect(screen.queryByTestId("after-worktree-slot")).not.toBeInTheDocument();
+
+    rerender(
+      <ProjectDetailsForm
+        ariaStatusLabel="Status"
+        chooseFolderLabel="Choose folder"
+        errorMessage={null}
+        isChoosingRepoPath={false}
+        isSubmitting={false}
+        onChooseRepoPath={vi.fn()}
+        onNameChange={vi.fn()}
+        onSubmit={vi.fn()}
+        projectName="RedWhisk"
+        projectNameLabel="Project Name"
+        repoPath="/tmp/redwhisk"
+        repoPathLabel="Repository path"
+        submitDisabled={false}
+        submitLabel="Save"
+        submittingLabel="Saving..."
+        afterWorktreeLocation={
+          <div data-testid="after-worktree-slot">Default workflow slot</div>
+        }
+      />,
+    );
+
+    expect(screen.getByTestId("after-worktree-slot")).toHaveTextContent(
+      "Default workflow slot",
+    );
+  });
 });

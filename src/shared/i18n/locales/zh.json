@@ -204,6 +204,8 @@
     "projectTerminals": "项目终端",
     "terminalsStatus": "终端状态",
     "worktreePath": "工作树路径",
+    "defaultWorkflow": "默认工作流",
+    "defaultWorkflowUnbound": "不绑定（使用全局默认）",
     "worktreeSetupAfterCreation": "创建工作树后的初始化命令",
     "colorPresets": "颜色预设",
     "agentActionsColumn": "操作",
@@ -1312,7 +1314,7 @@
       "noInterruptibleTurn": "没有可中断的 Turn。",
       "noSteerableTurn": "没有可插入的 Turn。",
       "noActiveTerminal": "当前 Session 没有活跃终端。",
-      "onlyBacklogCanStart": "只有 backlog Issue 可以启动 Agent Session。",
+      "onlyBacklogCanStart": "只有 planning 或 backlog Issue 可以启动 Agent Session。",
       "parentSessionMismatch": "指定的父 Agent Session 不属于当前 Issue。",
       "parentSessionNotFound": "指定的父 Agent Session 不存在。",
       "pathAlreadyExists": "目标已存在。",
@@ -1396,8 +1398,10 @@
       "cancelledCanOnlyReturnToBacklog": "已取消的 Issue 只能退回到待办或待规划。",
       "cancelledCloseSessionFailed": "取消 Issue 时关闭关联 Agent Session 失败。",
       "changeRequestNumberMissing": "无法读取 Pull Request 或 Merge Request 的编号。",
+      "commentBodyEmpty": "评论内容不能为空。",
       "completedCanOnlyReturnToBacklog": "已完成的 Issue 只能回退到待办，不能标记为进行中或待审核。",
       "initialStatusNotAllowed": "新建 Issue 仅支持待规划或待办作为初始阶段。",
+      "issueNotInProject": "Issue 不属于当前 Project。",
       "planningCloseSessionFailed": "退回待规划时关闭关联 Agent Session 失败。",
       "planningRemoveSessionFailed": "退回待规划时移除关联 Agent Session 失败。",
       "stageDisabled": "该阶段已在全局设置中关闭。",
@@ -1503,7 +1507,8 @@
       "issueSyncScopeInvalid": "Issue 同步范围不合法。",
       "issueSyncIntervalInvalid": "同步间隔必须是不小于 60 秒的整数。",
       "issueSyncLabelRequired": "指定标签时必须填写标签。",
-      "issueSourceSettingsInvalid": "Issue 来源设置不合法。"
+      "issueSourceSettingsInvalid": "Issue 来源设置不合法。",
+      "workflowNotFound": "所选工作流定义不存在。"
     },
     "PROJECT_PERSISTENCE_FAILED": {
       "loadFailed": "Project 读取失败。",

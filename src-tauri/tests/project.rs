@@ -381,6 +381,10 @@ fn project_integer_id_migration_converts_existing_text_schema() {
             "0071_project_management_settings",
             include_str!("../migrations/0071_project_management_settings.sql"),
         ),
+        (
+            "0076_projects_default_workflow_id",
+            "ALTER TABLE projects ADD COLUMN default_workflow_id INTEGER;",
+        ),
     ]);
 
     runner.run(&database.connection).expect("migrations");
@@ -484,6 +488,10 @@ fn project_integer_id_migration_keeps_existing_integer_ids() {
         (
             "0071_project_management_settings",
             include_str!("../migrations/0071_project_management_settings.sql"),
+        ),
+        (
+            "0076_projects_default_workflow_id",
+            "ALTER TABLE projects ADD COLUMN default_workflow_id INTEGER;",
         ),
     ]);
 
@@ -1327,6 +1335,7 @@ fn update_project_settings_persists_project_name_and_repo_path() {
             pr_draft: Some(true),
 
             confirm_completion_action: None,
+            default_workflow_id: None,
         })
         .expect("update project settings");
 
@@ -1352,6 +1361,7 @@ fn update_project_settings_persists_project_name_and_repo_path() {
             pr_draft: None,
 
             confirm_completion_action: None,
+            default_workflow_id: None,
         })
         .expect("set completion action");
     assert_eq!(
@@ -1373,6 +1383,7 @@ fn update_project_settings_persists_project_name_and_repo_path() {
             pr_draft: None,
 
             confirm_completion_action: None,
+            default_workflow_id: None,
         })
         .expect("rename without completion fields");
     assert_eq!(preserved.name, "Renamed");
@@ -1412,6 +1423,7 @@ fn update_project_settings_rejects_blank_name() {
             pr_draft: Some(true),
 
             confirm_completion_action: None,
+            default_workflow_id: None,
         })
         .expect_err("blank name should fail");
 
@@ -1464,6 +1476,7 @@ fn update_project_settings_updates_repo_path_when_new_path_is_git_repository() {
             pr_draft: Some(true),
 
             confirm_completion_action: None,
+            default_workflow_id: None,
         })
         .expect("updated project");
 
@@ -1525,6 +1538,7 @@ fn update_project_settings_rejects_repo_internal_worktrees_without_gitignore_ent
             pr_draft: Some(true),
 
             confirm_completion_action: None,
+            default_workflow_id: None,
         })
         .expect_err("repo internal worktrees should require .gitignore entry");
 
@@ -1572,6 +1586,7 @@ fn update_project_settings_rejects_non_git_repo_path() {
             pr_draft: Some(true),
 
             confirm_completion_action: None,
+            default_workflow_id: None,
         })
         .expect_err("non git repo should be rejected");
 

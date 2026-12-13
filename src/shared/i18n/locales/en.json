@@ -204,6 +204,8 @@
     "projectTerminals": "Project terminals",
     "terminalsStatus": "Terminals status",
     "worktreePath": "Worktree path",
+    "defaultWorkflow": "Default workflow",
+    "defaultWorkflowUnbound": "Unbound (use global default)",
     "worktreeSetupAfterCreation": "Worktree setup after creation",
     "colorPresets": "Color presets",
     "agentActionsColumn": "Actions",
@@ -1312,7 +1314,7 @@
       "noInterruptibleTurn": "There is no interruptible Turn.",
       "noSteerableTurn": "There is no Turn to append to.",
       "noActiveTerminal": "The current Session has no active terminal.",
-      "onlyBacklogCanStart": "Only backlog Issues can start an Agent Session.",
+      "onlyBacklogCanStart": "Only planning or backlog Issues can start an Agent Session.",
       "parentSessionMismatch": "The specified parent Agent Session does not belong to this Issue.",
       "parentSessionNotFound": "The specified parent Agent Session does not exist.",
       "pathAlreadyExists": "Target already exists.",
@@ -1396,8 +1398,10 @@
       "cancelledCanOnlyReturnToBacklog": "Cancelled Issues can only return to Backlog or Planning.",
       "cancelledCloseSessionFailed": "Failed to close linked Agent Session when cancelling Issue.",
       "changeRequestNumberMissing": "The pull request or merge request number could not be read.",
+      "commentBodyEmpty": "Comment body cannot be empty.",
       "completedCanOnlyReturnToBacklog": "Completed Issues can only return to Backlog, not In Progress or Review.",
       "initialStatusNotAllowed": "New Issues only support planning or backlog as their initial status.",
+      "issueNotInProject": "Issue does not belong to the current Project.",
       "planningCloseSessionFailed": "Failed to close linked Agent Session when moving to Planning.",
       "planningRemoveSessionFailed": "Failed to remove linked Agent Session when moving to Planning.",
       "stageDisabled": "This stage is disabled in global settings.",
@@ -1503,7 +1507,8 @@
       "issueSyncScopeInvalid": "Issue sync scope is invalid.",
       "issueSyncIntervalInvalid": "Issue sync interval must be an integer of at least 60 seconds.",
       "issueSyncLabelRequired": "Issue sync label is required.",
-      "issueSourceSettingsInvalid": "Issue source settings are invalid."
+      "issueSourceSettingsInvalid": "Issue source settings are invalid.",
+      "workflowNotFound": "The selected workflow definition does not exist."
     },
     "PROJECT_PERSISTENCE_FAILED": {
       "loadFailed": "Failed to load Project.",

@@ -165,6 +165,7 @@ fn updating_repo_path_rewrites_saved_host_class() {
             pr_target: Some(ProjectPrTarget::RepoDefault),
             pr_draft: Some(true),
             confirm_completion_action: Some(true),
+            default_workflow_id: None,
         },
     )
     .expect("update repo path");

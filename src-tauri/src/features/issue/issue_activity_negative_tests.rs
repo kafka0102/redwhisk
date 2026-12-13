@@ -145,6 +145,7 @@ fn issue_activity_ignores_open_settings_issue_source_and_sync_operations() {
             pr_target: None,
             pr_draft: None,
             confirm_completion_action: Some(false),
+            default_workflow_id: None,
         },
     )
     .expect("update settings");

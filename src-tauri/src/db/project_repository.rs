@@ -27,7 +27,7 @@ impl<'connection> ProjectRepository<'connection> {
     pub fn find_by_repo_path(&self, repo_path: &str) -> rusqlite::Result<Option<ProjectSummary>> {
         self.connection
             .query_row(
-                "SELECT id, name, repo_path, worktree_location, worktree_setup_command, created_at, last_opened_at, removed_at, completion_action, pr_target, pr_draft, confirm_completion_action, hidden_in_all, pinned_at, last_issue_activity_at
+                "SELECT id, name, repo_path, worktree_location, worktree_setup_command, created_at, last_opened_at, removed_at, completion_action, pr_target, pr_draft, confirm_completion_action, hidden_in_all, pinned_at, last_issue_activity_at, default_workflow_id
                  FROM projects
                  WHERE repo_path = ?1
                    AND removed_at IS NULL",
@@ -43,7 +43,7 @@ impl<'connection> ProjectRepository<'connection> {
     ) -> rusqlite::Result<Option<ProjectSummary>> {
         self.connection
             .query_row(
-                "SELECT id, name, repo_path, worktree_location, worktree_setup_command, created_at, last_opened_at, removed_at, completion_action, pr_target, pr_draft, confirm_completion_action, hidden_in_all, pinned_at, last_issue_activity_at
+                "SELECT id, name, repo_path, worktree_location, worktree_setup_command, created_at, last_opened_at, removed_at, completion_action, pr_target, pr_draft, confirm_completion_action, hidden_in_all, pinned_at, last_issue_activity_at, default_workflow_id
                  FROM projects
                  WHERE repo_path = ?1",
                 params![repo_path],
@@ -55,7 +55,7 @@ impl<'connection> ProjectRepository<'connection> {
     pub fn find_by_id(&self, id: i64) -> rusqlite::Result<Option<ProjectSummary>> {
         self.connection
             .query_row(
-                "SELECT id, name, repo_path, worktree_location, worktree_setup_command, created_at, last_opened_at, removed_at, completion_action, pr_target, pr_draft, confirm_completion_action, hidden_in_all, pinned_at, last_issue_activity_at
+                "SELECT id, name, repo_path, worktree_location, worktree_setup_command, created_at, last_opened_at, removed_at, completion_action, pr_target, pr_draft, confirm_completion_action, hidden_in_all, pinned_at, last_issue_activity_at, default_workflow_id
                  FROM projects
                  WHERE id = ?1
                    AND removed_at IS NULL",
@@ -67,7 +67,7 @@ impl<'connection> ProjectRepository<'connection> {
 
     pub fn list_recent(&self) -> rusqlite::Result<Vec<ProjectSummary>> {
         let mut statement = self.connection.prepare(
-            "SELECT id, name, repo_path, worktree_location, worktree_setup_command, created_at, last_opened_at, removed_at, completion_action, pr_target, pr_draft, confirm_completion_action, hidden_in_all, pinned_at, last_issue_activity_at
+            "SELECT id, name, repo_path, worktree_location, worktree_setup_command, created_at, last_opened_at, removed_at, completion_action, pr_target, pr_draft, confirm_completion_action, hidden_in_all, pinned_at, last_issue_activity_at, default_workflow_id
              FROM projects
              WHERE removed_at IS NULL
              ORDER BY CASE WHEN pinned_at IS NOT NULL THEN 0 ELSE 1 END ASC, pinned_at DESC, COALESCE(last_issue_activity_at, created_at) DESC, created_at DESC, name ASC",
@@ -120,7 +120,7 @@ impl<'connection> ProjectRepository<'connection> {
     ) -> rusqlite::Result<Option<ProjectSummary>> {
         self.connection
             .query_row(
-                "SELECT id, name, repo_path, worktree_location, worktree_setup_command, created_at, last_opened_at, removed_at, completion_action, pr_target, pr_draft, confirm_completion_action, hidden_in_all, pinned_at, last_issue_activity_at
+                "SELECT id, name, repo_path, worktree_location, worktree_setup_command, created_at, last_opened_at, removed_at, completion_action, pr_target, pr_draft, confirm_completion_action, hidden_in_all, pinned_at, last_issue_activity_at, default_workflow_id
                  FROM projects
                  WHERE id = ?1",
                 params![id],
@@ -312,12 +312,15 @@ impl<'connection> ProjectRepository<'connection> {
         pr_draft: Option<bool>,
         confirm_completion_action: Option<bool>,
         forge_host: &str,
+        default_workflow_id: Option<Option<i64>>,
     ) -> rusqlite::Result<ProjectSummary> {
         let completion_action = completion_action.map(project_completion_action_to_str);
         let pr_target = pr_target.map(project_pr_target_to_str);
         let pr_draft = pr_draft.map(|value| if value { 1 } else { 0 });
         let confirm_completion_action =
             confirm_completion_action.map(|value| if value { 1 } else { 0 });
+        let update_default_workflow = i64::from(default_workflow_id.is_some());
+        let next_default_workflow_id = default_workflow_id.flatten();
         self.connection.execute(
             "UPDATE projects
              SET name = ?1,
@@ -329,8 +332,9 @@ impl<'connection> ProjectRepository<'connection> {
                  pr_draft = COALESCE(?7, pr_draft),
                  confirm_completion_action = COALESCE(?8, confirm_completion_action),
                  forge_host = ?9,
+                 default_workflow_id = CASE WHEN ?10 = 1 THEN ?11 ELSE default_workflow_id END,
                  removed_at = NULL
-             WHERE id = ?10",
+             WHERE id = ?12",
             params![
                 name,
                 repo_path,
@@ -341,6 +345,8 @@ impl<'connection> ProjectRepository<'connection> {
                 pr_draft,
                 confirm_completion_action,
                 forge_host,
+                update_default_workflow,
+                next_default_workflow_id,
                 id
             ],
         )?;
@@ -393,6 +399,7 @@ fn project_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ProjectSummary>
         hidden_in_all: row.get::<_, i64>(12)? != 0,
         pinned_at: row.get(13)?,
         last_issue_activity_at: row.get(14)?,
+        default_workflow_id: row.get(15)?,
         code_workspaces: Vec::new(),
     })
 }

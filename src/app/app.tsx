@@ -21,6 +21,7 @@ export interface ProjectSummary {
   hiddenInAll?: boolean;
   pinnedAt?: number | null;
   lastIssueActivityAt?: number | null;
+  defaultWorkflowId?: number | null;
   createdAt?: number;
   codeWorkspaces?: CodeWorkspaceRoot[];
 }

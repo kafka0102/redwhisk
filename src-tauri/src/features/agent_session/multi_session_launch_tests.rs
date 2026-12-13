@@ -282,7 +282,7 @@ fn multi_session_launch_allows_running_and_review_and_rejects_other_non_backlog_
     let svc = make_service(&conn);
     let (registry, broadcaster) = (AgentSessionRegistry::new(), AgentEventBroadcaster::new());
 
-    for (idx, status) in ["planning", "blocked", "cancelled", "completed"]
+    for (idx, status) in ["blocked", "cancelled", "completed"]
         .into_iter()
         .enumerate()
     {

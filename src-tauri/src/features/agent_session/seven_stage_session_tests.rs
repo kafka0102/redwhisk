@@ -144,7 +144,7 @@ fn seed_issue_and_session(
 }
 
 #[test]
-fn start_agent_session_rejects_planning_blocked_and_cancelled_in_tui_and_json_paths() {
+fn start_agent_session_rejects_blocked_and_cancelled_in_tui_and_json_paths() {
     let temp = tempfile::tempdir().expect("temp");
     let repo_dir = temp.path().join("repo");
     std::fs::create_dir_all(&repo_dir).expect("repo dir");
@@ -184,7 +184,7 @@ fn start_agent_session_rejects_planning_blocked_and_cancelled_in_tui_and_json_pa
     let broadcaster = AgentEventBroadcaster::new();
     let svc = session_service(&conn);
 
-    for (idx, status) in ["planning", "blocked", "cancelled"].iter().enumerate() {
+    for (idx, status) in ["blocked", "cancelled"].iter().enumerate() {
         let issue_id = 300 + idx as i64;
         conn.execute(
             "INSERT INTO issues (id, project_id, number, title, description, status, created_at, updated_at, del)
@@ -217,6 +217,44 @@ fn start_agent_session_rejects_planning_blocked_and_cancelled_in_tui_and_json_pa
             assert_eq!(err.code, CommandErrorCode::AgentSessionValidationFailed);
             assert_eq!(err.reason.as_deref(), Some("onlyBacklogCanStart"));
         }
+    }
+}
+
+#[test]
+fn start_agent_session_allows_planning_issue_in_tui_and_json_paths() {
+    let conn = setup_session_db();
+    conn.execute(
+        "INSERT INTO agent_profiles (
+            id, name, agent_type, command, scope, project_id, mode, dangerous,
+            default_skill, prompt_template, del, display_mode, enabled
+         ) VALUES (
+            102, 'Codex TUI', 'codex', 'codex', 'project', 1, 'full-auto', 1,
+            '', '', 0, 'tui', 1
+         )",
+        [],
+    )
+    .expect("tui profile");
+    conn.execute(
+        "INSERT INTO issues (id, project_id, number, title, description, status, created_at, updated_at, del)
+         VALUES (350, 1, 50, 'Planning Issue', '', 'planning', 1, 1, 0)",
+        [],
+    )
+    .expect("insert planning issue");
+
+    let svc = session_service(&conn);
+    for profile_id in [101_i64, 102] {
+        let input = StartAgentSessionInput {
+            project_id: 1,
+            issue_id: 350,
+            agent_profile_id: profile_id,
+            prompt_snapshot: "do work".to_string(),
+            workspace_mode: Some(WorkspaceMode::CurrentBranch),
+            ..Default::default()
+        };
+        let validated =
+            super::multi_session_launch::validate_issue_session_launch_policy(&svc, &input)
+                .expect("planning issue must pass launch policy for both TUI and JSON");
+        assert_eq!(validated.previous_issue_status, IssueStatus::Planning);
     }
 }
 

@@ -134,6 +134,16 @@ pub struct UpdateProjectSettingsInput {
     /// 缺省表示不改已保存的是否确认，避免旧客户端把值写回否。
     #[serde(default)]
     pub confirm_completion_action: Option<bool>,
+    /// 缺省保留原值，`null` 置空，正整数绑定对应工作流。
+    #[serde(default, deserialize_with = "deserialize_optional_nullable")]
+    pub default_workflow_id: Option<Option<i64>>,
+}
+
+fn deserialize_optional_nullable<'de, D>(deserializer: D) -> Result<Option<Option<i64>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<i64>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -200,6 +210,7 @@ pub struct ProjectSummary {
     pub hidden_in_all: bool,
     pub pinned_at: Option<i64>,
     pub last_issue_activity_at: Option<i64>,
+    pub default_workflow_id: Option<i64>,
     #[serde(skip)]
     pub removed_at: Option<i64>,
     #[serde(default)]
@@ -254,6 +265,7 @@ pub struct ProjectListItem {
     pub hidden_in_all: bool,
     pub pinned_at: Option<i64>,
     pub last_issue_activity_at: Option<i64>,
+    pub default_workflow_id: Option<i64>,
     pub path_status: ProjectPathStatus,
 }
 

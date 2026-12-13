@@ -169,6 +169,8 @@ mod original_session_standalone_tests;
 #[cfg(test)]
 mod original_session_tests;
 #[cfg(test)]
+mod planning_launch_tests;
+#[cfg(test)]
 mod session_log_archive_branch_tests;
 #[cfg(test)]
 mod session_log_archive_coalesce_tests;

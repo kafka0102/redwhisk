@@ -133,13 +133,16 @@ pub(super) fn validate_issue_session_launch_policy<'a>(
         {
             return reject(LaunchPolicyRejection::AlreadyExists(existing));
         }
-        if issue.status != IssueStatus::Backlog {
+        if !matches!(issue.status, IssueStatus::Planning | IssueStatus::Backlog) {
             return reject(LaunchPolicyRejection::OnlyBacklogCanStart(issue.status));
         }
     } else {
         if !matches!(
             issue.status,
-            IssueStatus::Backlog | IssueStatus::Running | IssueStatus::Review
+            IssueStatus::Planning
+                | IssueStatus::Backlog
+                | IssueStatus::Running
+                | IssueStatus::Review
         ) {
             return reject(LaunchPolicyRejection::OnlyBacklogCanStart(issue.status));
         }

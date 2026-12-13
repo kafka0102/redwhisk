@@ -1,5 +1,12 @@
 {
   "structs": {
+    "AddIssueCommentInput": {
+      "fields": {
+        "body": "required",
+        "issueId": "required",
+        "projectId": "required"
+      }
+    },
     "AdvanceIssueStatusInput": {
       "fields": {
         "issueId": "required",
@@ -1683,6 +1690,7 @@
         "completionAction": "required",
         "confirmCompletionAction": "required",
         "createdAt": "required",
+        "defaultWorkflowId": "required",
         "hiddenInAll": "required",
         "id": "required",
         "lastIssueActivityAt": "required",
@@ -1723,6 +1731,7 @@
         "completionAction": "required",
         "confirmCompletionAction": "required",
         "createdAt": "required",
+        "defaultWorkflowId": "required",
         "hiddenInAll": "required",
         "id": "required",
         "lastIssueActivityAt": "required",
@@ -2516,6 +2525,7 @@
       "fields": {
         "completionAction": "optional",
         "confirmCompletionAction": "optional",
+        "defaultWorkflowId": "optional",
         "name": "required",
         "prDraft": "optional",
         "prTarget": "optional",

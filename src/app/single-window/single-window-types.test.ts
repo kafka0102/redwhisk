@@ -13,6 +13,7 @@ describe("single-window-types", () => {
       hiddenInAll: true,
       pinnedAt: 1_700_000_500_000,
       lastIssueActivityAt: 1_700_000_200_000,
+      defaultWorkflowId: 12,
       createdAt: 1_700_000_100_000,
     };
 
@@ -21,6 +22,7 @@ describe("single-window-types", () => {
     expect(summary.hiddenInAll).toBe(true);
     expect(summary.pinnedAt).toBe(1_700_000_500_000);
     expect(summary.lastIssueActivityAt).toBe(1_700_000_200_000);
+    expect(summary.defaultWorkflowId).toBe(12);
     expect(summary.createdAt).toBe(1_700_000_100_000);
   });
 

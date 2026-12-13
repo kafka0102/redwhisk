@@ -64,6 +64,7 @@ export function toSingleWindowProjectSummary(
     hiddenInAll: Boolean(project.hiddenInAll),
     pinnedAt: project.pinnedAt ?? null,
     lastIssueActivityAt: project.lastIssueActivityAt ?? null,
+    defaultWorkflowId: project.defaultWorkflowId ?? null,
     createdAt: project.createdAt,
     codeWorkspaces,
   };

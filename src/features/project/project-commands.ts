@@ -101,6 +101,7 @@ export interface UpdateProjectSettingsInput {
   prTarget?: "issue_base" | "repo_default";
   prDraft?: boolean;
   confirmCompletionAction?: boolean;
+  defaultWorkflowId?: number | null;
 }
 
 export interface ProjectListItem extends Omit<ProjectRecord, "codeWorkspaces"> {

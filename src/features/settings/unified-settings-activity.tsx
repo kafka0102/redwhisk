@@ -236,6 +236,9 @@ export function UnifiedSettingsActivity({
                     projectPath={selectedProject.path}
                     worktreeLocation={selectedProject.worktreeLocation}
                     worktreeSetupCommand={selectedProject.worktreeSetupCommand}
+                    defaultWorkflowId={
+                      selectedProject.defaultWorkflowId ?? null
+                    }
                     onProjectUpdated={onProjectUpdated}
                   />
                 ) : (

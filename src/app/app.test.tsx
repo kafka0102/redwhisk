@@ -189,6 +189,7 @@ const SAMPLE_PROJECTS: ProjectListResponse = {
       hiddenInAll: false,
       pinnedAt: null,
       lastIssueActivityAt: null,
+      defaultWorkflowId: null,
       pathStatus: "available",
     },
   ],

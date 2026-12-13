@@ -1229,6 +1229,9 @@ describe("Issues settings panel", () => {
           confirmCompletionAction: true,
         }),
       );
+      expect(updateProjectMock.mock.calls[0]?.[0]).not.toHaveProperty(
+        "defaultWorkflowId",
+      );
     });
   });
 
