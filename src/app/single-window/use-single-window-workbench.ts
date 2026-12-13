@@ -13,7 +13,6 @@ import {
 } from "../../features/agents/agent-session-commands";
 import {
   isSessionInProjectScope,
-  resolveFallbackStatusTabForScope,
   type SingleWindowSessionStatusTab,
 } from "../../features/agents/single-window/single-window-session-grouping";
 import type { UnifiedSettingsSection } from "../../features/settings/unified-settings-types";
@@ -30,12 +29,19 @@ import type {
   SingleWindowProjectScope,
   SingleWindowQuickJumpTarget,
 } from "./single-window-types";
+import { useExecutionAttention } from "./use-execution-attention";
 import { useSingleWindowIssueNavigation } from "./use-single-window-issue-navigation";
 import { useSingleWindowProjectMru } from "./use-single-window-project-mru";
 import { useSingleWindowProjectSync } from "./use-single-window-project-sync";
 import { useSingleWindowSessionLifecycle } from "./use-single-window-session-lifecycle";
 
-export function useSingleWindowWorkbench() {
+export interface UseSingleWindowWorkbenchOptions {
+  externalWaitingConfirmSessionIds?: ReadonlySet<number>;
+}
+
+export function useSingleWindowWorkbench(
+  options?: UseSingleWindowWorkbenchOptions,
+) {
   const { t } = useI18n();
   const [allSessions, setAllSessions] = useState<AgentSessionListItem[]>([]);
   const [projectScope, setProjectScope] =
@@ -45,8 +51,6 @@ export function useSingleWindowWorkbench() {
   );
   const [activeView, setActiveView] =
     useState<SingleWindowPrimaryView>("issues");
-  const [statusTab, setStatusTab] =
-    useState<SingleWindowSessionStatusTab>("running");
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(
     null,
   );
@@ -116,6 +120,39 @@ export function useSingleWindowWorkbench() {
     setDraftSession,
   });
 
+  const hiddenProjectIds = useMemo(
+    () =>
+      new Set(
+        projects.filter((project) => project.hiddenInAll).map((p) => p.id),
+      ),
+    [projects],
+  );
+
+  const {
+    attentionContext,
+    attentionBadgeCount,
+    execPanelFocus,
+    setExecPanelFocus,
+    execActiveFilter,
+    setExecActiveFilter,
+    markSessionAttentionRead,
+    applyOpenedSessionFocus,
+    reconcileScopeFilter,
+    resetToActiveAll,
+  } = useExecutionAttention({
+    sessions: allSessions,
+    activeView,
+    selectedSessionId,
+    isDraftActive: draftSession !== null,
+    projectScope,
+    hiddenProjectIds,
+    externalWaitingConfirmSessionIds: options?.externalWaitingConfirmSessionIds,
+  });
+
+  const noopSetLegacyStatusTab = useCallback<
+    (value: SetStateAction<SingleWindowSessionStatusTab>) => void
+  >(() => {}, []);
+
   const { openSessionById } = useSingleWindowSessionLifecycle({
     allSessions,
     setAllSessions,
@@ -127,10 +164,11 @@ export function useSingleWindowWorkbench() {
     setProjectScope,
     setActiveView,
     setDraftSession,
-    setStatusTab,
+    setStatusTab: noopSetLegacyStatusTab,
     setSelectedSessionId,
     setNoticeError,
     onTouchProjectMru: touchProjectMru,
+    onSessionOpened: applyOpenedSessionFocus,
   });
 
   const issueNavigation = useSingleWindowIssueNavigation({
@@ -158,35 +196,32 @@ export function useSingleWindowWorkbench() {
     [navigateToIssuesAfterBacklogReturn],
   );
 
-  const reconcileSessionScope = useCallback((targetProjectId: number) => {
-    setSelectedSessionId((currentSessionId) => {
-      if (currentSessionId === null) {
-        return null;
-      }
-      const currentSession = allSessionsRef.current.find(
-        (session) => session.sessionId === currentSessionId,
+  const reconcileSessionScope = useCallback(
+    (targetProjectId: number) => {
+      setSelectedSessionId((currentSessionId) => {
+        if (currentSessionId === null) {
+          return null;
+        }
+        const currentSession = allSessionsRef.current.find(
+          (session) => session.sessionId === currentSessionId,
+        );
+        if (
+          currentSession &&
+          !isSessionInProjectScope(currentSession, targetProjectId)
+        ) {
+          return null;
+        }
+        return currentSessionId;
+      });
+      setDraftSession((currentDraft) =>
+        currentDraft !== null && currentDraft.projectId !== targetProjectId
+          ? null
+          : currentDraft,
       );
-      if (
-        currentSession &&
-        !isSessionInProjectScope(currentSession, targetProjectId)
-      ) {
-        return null;
-      }
-      return currentSessionId;
-    });
-    setDraftSession((currentDraft) =>
-      currentDraft !== null && currentDraft.projectId !== targetProjectId
-        ? null
-        : currentDraft,
-    );
-    setStatusTab((currentTab) =>
-      resolveFallbackStatusTabForScope(
-        allSessionsRef.current,
-        targetProjectId,
-        currentTab,
-      ),
-    );
-  }, []);
+      reconcileScopeFilter(allSessionsRef.current, targetProjectId);
+    },
+    [reconcileScopeFilter],
+  );
 
   const handleSelectProjectScope = useCallback(
     (scope: SingleWindowProjectScope) => {
@@ -229,16 +264,17 @@ export function useSingleWindowWorkbench() {
       setDraftSession(null);
       setSelectedSessionId(session.sessionId);
       setActiveView("sessions");
+      markSessionAttentionRead(session.sessionId);
       touchProjectMru(session.projectId);
       setNoticeError(null);
     },
-    [touchProjectMru],
+    [markSessionAttentionRead, touchProjectMru],
   );
 
   const handleDraftSessionCreated = useCallback(
     async (sessionId: number, projectId: number) => {
       setDraftSession(null);
-      setStatusTab("running");
+      resetToActiveAll();
       setActiveView("sessions");
       touchProjectMru(projectId);
       setProjectScope((current) => {
@@ -254,7 +290,7 @@ export function useSingleWindowWorkbench() {
         setNoticeError(getCommandErrorMessage(error, t));
       }
     },
-    [refreshSessions, t, touchProjectMru],
+    [refreshSessions, resetToActiveAll, t, touchProjectMru],
   );
 
   const handleDraftSubmitError = useCallback((message: string) => {
@@ -400,8 +436,12 @@ export function useSingleWindowWorkbench() {
     markTerminalProjectOpened,
     syncTerminalProjectActiveState,
     activeView,
-    statusTab,
-    setStatusTab,
+    execPanelFocus,
+    setExecPanelFocus,
+    execActiveFilter,
+    setExecActiveFilter,
+    attentionContext,
+    attentionBadgeCount,
     selectedSessionId: selectedSession?.sessionId ?? null,
     setSelectedSessionId,
     selectedSession,

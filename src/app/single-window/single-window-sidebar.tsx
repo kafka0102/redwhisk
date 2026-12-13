@@ -1,4 +1,9 @@
-import { CheckCircle2, Eye, PanelLeftClose, PlayCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  PanelLeftClose,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -7,15 +12,20 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactElement,
 } from "react";
 
 import type { AgentSessionListItem } from "../../features/agents/agent-session-commands";
 import {
-  countSessionsByStatusTab,
-  filterSessionsForTab,
-  type SingleWindowSessionStatusTab,
-} from "../../features/agents/single-window/single-window-session-grouping";
+  countExecutionSessions,
+  EMPTY_EXECUTION_ATTENTION_CONTEXT,
+  filterExecutionSessions,
+  type ExecutionActiveFilter,
+  type ExecutionAttentionContext,
+  type ExecutionPanelFocus,
+} from "../../features/agents/single-window/execution-attention";
+import type { SingleWindowSessionStatusTab } from "../../features/agents/single-window/single-window-session-grouping";
 import { useI18n } from "../../shared/i18n/i18n";
 import { SIDEBAR_RESIZE_STEP } from "../../shared/layout/sidebar-width";
 import type { ProjectSummary } from "../app";
@@ -37,13 +47,18 @@ export interface SingleWindowSidebarProps {
   projectIconsById?: Readonly<Record<number, string | null>>;
   allSessions: AgentSessionListItem[];
   projectScope: SingleWindowProjectScope;
-  statusTab: SingleWindowSessionStatusTab;
+  statusTab?: SingleWindowSessionStatusTab;
+  execPanelFocus?: ExecutionPanelFocus;
+  execActiveFilter?: ExecutionActiveFilter;
+  attentionContext?: ExecutionAttentionContext;
   selectedSessionId: number | null;
   isDraftActive: boolean;
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
   onStartDraft: (projectId: number) => void;
-  onSelectStatusTab: (tab: SingleWindowSessionStatusTab) => void;
+  onSelectStatusTab?: (tab: SingleWindowSessionStatusTab) => void;
+  onChangePanelFocus?: (focus: ExecutionPanelFocus) => void;
+  onSelectActiveFilter?: (filter: ExecutionActiveFilter) => void;
   onSelectSession: (session: AgentSessionListItem) => void;
   onRenameSession?: (sessionId: number, title: string) => Promise<void>;
   onRequestAddProject: () => void;
@@ -51,27 +66,26 @@ export interface SingleWindowSidebarProps {
 
 const EMPTY_PROJECT_ICONS: Readonly<Record<number, string | null>> = {};
 
-const STATUS_TABS: ReadonlyArray<{
-  key: SingleWindowSessionStatusTab;
+const ACTIVE_FILTERS: ReadonlyArray<{
+  key: ExecutionActiveFilter;
   labelKey: string;
-  Icon: typeof PlayCircle;
 }> = [
-  {
-    key: "running",
-    labelKey: "agentsFeature.singleWindowTabRunning",
-    Icon: PlayCircle,
-  },
-  {
-    key: "review",
-    labelKey: "agentsFeature.singleWindowTabReview",
-    Icon: Eye,
-  },
-  {
-    key: "completed",
-    labelKey: "agentsFeature.singleWindowTabCompleted",
-    Icon: CheckCircle2,
-  },
+  { key: "all", labelKey: "agentsFeature.singleWindowTabAll" },
+  { key: "confirm", labelKey: "agentsFeature.singleWindowTabConfirm" },
+  { key: "running", labelKey: "agentsFeature.singleWindowTabRunning" },
 ];
+
+function resolveInitialFilter(
+  statusTab?: SingleWindowSessionStatusTab,
+): ExecutionActiveFilter {
+  if (statusTab === "confirm" || statusTab === "review") {
+    return "confirm";
+  }
+  if (statusTab === "running") {
+    return "running";
+  }
+  return "all";
+}
 
 export function SingleWindowSidebar({
   projects,
@@ -79,12 +93,17 @@ export function SingleWindowSidebar({
   allSessions,
   projectScope,
   statusTab,
+  execPanelFocus: controlledPanelFocus,
+  execActiveFilter: controlledActiveFilter,
+  attentionContext = EMPTY_EXECUTION_ATTENTION_CONTEXT,
   selectedSessionId,
   isDraftActive,
   isCollapsed = false,
   onToggleCollapse,
   onStartDraft,
   onSelectStatusTab,
+  onChangePanelFocus,
+  onSelectActiveFilter,
   onSelectSession,
   onRenameSession,
   onRequestAddProject,
@@ -93,9 +112,32 @@ export function SingleWindowSidebar({
   const [sidebarWidth, setSidebarWidth] = useState(
     SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH,
   );
+  const [internalPanelFocus, setInternalPanelFocus] =
+    useState<ExecutionPanelFocus>(() =>
+      statusTab === "completed" ? "completed" : "active",
+    );
+  const [internalActiveFilter, setInternalActiveFilter] =
+    useState<ExecutionActiveFilter>(() => resolveInitialFilter(statusTab));
+  const [lastSyncedStatusTab, setLastSyncedStatusTab] = useState(statusTab);
+
+  if (lastSyncedStatusTab !== statusTab) {
+    setLastSyncedStatusTab(statusTab);
+    if (controlledPanelFocus === undefined) {
+      setInternalPanelFocus(statusTab === "completed" ? "completed" : "active");
+    }
+    if (controlledActiveFilter === undefined && statusTab !== "completed") {
+      setInternalActiveFilter(resolveInitialFilter(statusTab));
+    }
+  }
+
   const dragStateRef = useRef<{ startWidth: number; startX: number } | null>(
     null,
   );
+
+  const panelFocus = controlledPanelFocus ?? internalPanelFocus;
+  const activeFilter = controlledActiveFilter ?? internalActiveFilter;
+  const activeExpanded = panelFocus === "active";
+  const completedExpanded = panelFocus === "completed";
 
   const clearDragState = useCallback(() => {
     if (!dragStateRef.current) {
@@ -147,20 +189,84 @@ export function SingleWindowSidebar({
     return set;
   }, [projects]);
 
-  const statusCounts = useMemo(
-    () => countSessionsByStatusTab(allSessions, projectScope, hiddenProjectIds),
-    [allSessions, hiddenProjectIds, projectScope],
-  );
-  const visibleSessions = useMemo(
+  const counts = useMemo(
     () =>
-      filterSessionsForTab(
+      countExecutionSessions(
         allSessions,
         projectScope,
-        statusTab,
+        attentionContext,
         hiddenProjectIds,
       ),
-    [allSessions, hiddenProjectIds, projectScope, statusTab],
+    [allSessions, attentionContext, hiddenProjectIds, projectScope],
   );
+
+  const activeSessions = useMemo(
+    () =>
+      filterExecutionSessions(
+        allSessions,
+        projectScope,
+        activeFilter,
+        attentionContext,
+        hiddenProjectIds,
+      ),
+    [
+      activeFilter,
+      allSessions,
+      attentionContext,
+      hiddenProjectIds,
+      projectScope,
+    ],
+  );
+
+  const completedSessions = useMemo(
+    () =>
+      filterExecutionSessions(
+        allSessions,
+        projectScope,
+        "completed",
+        attentionContext,
+        hiddenProjectIds,
+      ),
+    [allSessions, attentionContext, hiddenProjectIds, projectScope],
+  );
+
+  function setPanelFocus(nextFocus: ExecutionPanelFocus) {
+    if (controlledPanelFocus === undefined) {
+      setInternalPanelFocus(nextFocus);
+    }
+    onChangePanelFocus?.(nextFocus);
+  }
+
+  function handleSelectActiveFilter(nextFilter: ExecutionActiveFilter) {
+    if (controlledActiveFilter === undefined) {
+      setInternalActiveFilter(nextFilter);
+    }
+    setPanelFocus("active");
+    onSelectActiveFilter?.(nextFilter);
+    onSelectStatusTab?.(nextFilter);
+  }
+
+  function handleToggleCompletedPanel() {
+    const nextFocus: ExecutionPanelFocus = completedExpanded
+      ? "active"
+      : "completed";
+    setPanelFocus(nextFocus);
+    onSelectStatusTab?.(nextFocus === "completed" ? "completed" : activeFilter);
+  }
+
+  function handleActiveHeadClick(event: ReactMouseEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement | null;
+    if (
+      target?.closest(".sw-sidebar-head__actions") ||
+      target?.closest(".sw-status-tabs")
+    ) {
+      return;
+    }
+    if (!activeExpanded) {
+      setPanelFocus("active");
+      onSelectStatusTab?.(activeFilter);
+    }
+  }
 
   function handleSplitterKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "ArrowLeft") {
@@ -176,6 +282,41 @@ export function SingleWindowSidebar({
     }
   }
 
+  function renderSessionList(
+    sessions: AgentSessionListItem[],
+    emptyText: string,
+    ariaLabel: string,
+  ): ReactElement {
+    return (
+      <div
+        role="list"
+        aria-label={ariaLabel}
+        className="sw-session-list exec-panel__list"
+      >
+        {sessions.length > 0 ? (
+          sessions.map((session) => {
+            const isActive =
+              !isDraftActive && selectedSessionId === session.sessionId;
+
+            return (
+              <SingleWindowSidebarSessionRow
+                key={session.sessionId}
+                session={session}
+                project={projectsById.get(session.projectId)}
+                projectIconDataUri={projectIconsById[session.projectId] ?? null}
+                isActive={isActive}
+                onSelectSession={onSelectSession}
+                onRenameSession={onRenameSession}
+              />
+            );
+          })
+        ) : (
+          <div className="sw-empty-box">{emptyText}</div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       className={`sw-sidebar-container${
@@ -184,97 +325,124 @@ export function SingleWindowSidebar({
       hidden={isCollapsed}
       style={{ "--sw-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
-      <aside className="sw-sidebar">
-        <div className="sw-sidebar-head">
-          <div
-            role="tablist"
-            aria-label={t("singleWindow.statusTabsAriaLabel")}
-            className="sw-status-tabs"
-          >
-            {STATUS_TABS.map(({ key, labelKey, Icon }) => {
-              const isSelected = statusTab === key;
-              const exactCount = statusCounts[key];
-              const tabAccessibleLabel = `${t(labelKey)} (${exactCount})`;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  aria-label={tabAccessibleLabel}
-                  title={tabAccessibleLabel}
-                  className={`sw-status-tab${isSelected ? " is-active" : ""}`}
-                  onClick={() => onSelectStatusTab(key)}
-                >
-                  <Icon
-                    aria-hidden="true"
-                    size={13}
-                    strokeWidth={1.9}
-                    className={`sw-status-tab-icon sw-status-tab-icon--${key}`}
-                  />
-                  <span className="sw-status-tab__count">
-                    {formatStatusTabCount(exactCount)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="sw-sidebar-head__actions">
-            <NewSessionTrigger
-              projects={projects}
-              projectScope={projectScope}
-              isDraftActive={isDraftActive}
-              onStartDraft={onStartDraft}
-              onRequestAddProject={onRequestAddProject}
-            />
-            {onToggleCollapse ? (
-              <button
-                type="button"
-                className="sw-icon-btn sw-sidebar-collapse-btn"
-                aria-label={t("singleWindow.collapseSidebarButton")}
-                title={t("singleWindow.collapseSidebarButton")}
-                onClick={onToggleCollapse}
-              >
-                <PanelLeftClose
-                  aria-hidden="true"
-                  size={15}
-                  strokeWidth={1.8}
-                />
-              </button>
-            ) : null}
-          </div>
-        </div>
-
-        <div
-          role="list"
-          aria-label={t("singleWindow.sessionListAriaLabel")}
-          className="sw-session-list"
+      <aside className="sw-sidebar exec-sidebar">
+        <section
+          className={`exec-panel ${
+            activeExpanded ? "exec-panel--expanded" : "exec-panel--collapsed"
+          }`}
         >
-          {visibleSessions.length > 0 ? (
-            visibleSessions.map((session) => {
-              const isActive =
-                !isDraftActive && selectedSessionId === session.sessionId;
-
-              return (
-                <SingleWindowSidebarSessionRow
-                  key={session.sessionId}
-                  session={session}
-                  project={projectsById.get(session.projectId)}
-                  projectIconDataUri={
-                    projectIconsById[session.projectId] ?? null
-                  }
-                  isActive={isActive}
-                  onSelectSession={onSelectSession}
-                  onRenameSession={onRenameSession}
-                />
-              );
-            })
-          ) : (
-            <div className="sw-empty-box">
-              {t("singleWindow.noSessionsInTab")}
+          <div
+            className="sw-sidebar-head exec-panel__head"
+            onClick={handleActiveHeadClick}
+          >
+            <div
+              role="tablist"
+              aria-label={t("singleWindow.statusTabsAriaLabel")}
+              className="sw-status-tabs exec-tabs"
+            >
+              {ACTIVE_FILTERS.map(({ key, labelKey }) => {
+                const isSelected = activeExpanded && activeFilter === key;
+                const exactCount = counts[key];
+                const label = t(labelKey);
+                const tabAccessibleLabel = `${label} (${exactCount})`;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-label={tabAccessibleLabel}
+                    title={tabAccessibleLabel}
+                    className={`sw-status-tab exec-tab${isSelected ? " is-active" : ""}`}
+                    onClick={() => handleSelectActiveFilter(key)}
+                  >
+                    <span className="exec-tab__label">{label}</span>
+                    <span
+                      className={`sw-status-tab__count tab-count${
+                        key === "confirm" && exactCount > 0
+                          ? " tab-count--danger"
+                          : ""
+                      }`}
+                    >
+                      {formatStatusTabCount(exactCount)}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          )}
-        </div>
+            <div className="sw-sidebar-head__actions">
+              <NewSessionTrigger
+                projects={projects}
+                projectScope={projectScope}
+                isDraftActive={isDraftActive}
+                onStartDraft={onStartDraft}
+                onRequestAddProject={onRequestAddProject}
+              />
+              {onToggleCollapse ? (
+                <button
+                  type="button"
+                  className="sw-icon-btn sw-sidebar-collapse-btn"
+                  aria-label={t("singleWindow.collapseSidebarButton")}
+                  title={t("singleWindow.collapseSidebarButton")}
+                  onClick={onToggleCollapse}
+                >
+                  <PanelLeftClose
+                    aria-hidden="true"
+                    size={15}
+                    strokeWidth={1.8}
+                  />
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          {activeExpanded
+            ? renderSessionList(
+                activeSessions,
+                t("singleWindow.noSessionsInTab"),
+                t("singleWindow.sessionListAriaLabel"),
+              )
+            : null}
+        </section>
+
+        <section
+          className={`exec-panel exec-panel--bottom ${
+            completedExpanded ? "exec-panel--expanded" : "exec-panel--collapsed"
+          }`}
+        >
+          <button
+            type="button"
+            className="exec-panel__head exec-panel__head--bottom"
+            aria-expanded={completedExpanded}
+            onClick={handleToggleCompletedPanel}
+          >
+            <span className="exec-panel__bottom-title">
+              {completedExpanded ? (
+                <ChevronDown aria-hidden="true" size={13} strokeWidth={2} />
+              ) : (
+                <ChevronRight aria-hidden="true" size={13} strokeWidth={2} />
+              )}
+              <CheckCircle2 aria-hidden="true" size={13} strokeWidth={1.9} />
+              <strong>{t("agentsFeature.singleWindowTabCompleted")}</strong>
+              <span className="tab-count">
+                {formatStatusTabCount(counts.completed)}
+              </span>
+            </span>
+            <span className="exec-panel__toggle-hint">
+              {completedExpanded
+                ? t("singleWindow.collapseCompletedPanel")
+                : t("singleWindow.expandCompletedPanel")}
+            </span>
+          </button>
+
+          {completedExpanded
+            ? renderSessionList(
+                completedSessions,
+                t("singleWindow.noCompletedSessions"),
+                t("singleWindow.completedListAriaLabel"),
+              )
+            : null}
+        </section>
       </aside>
 
       {isCollapsed ? null : (

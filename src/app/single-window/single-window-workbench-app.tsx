@@ -133,6 +133,7 @@ export function SingleWindowWorkbenchApp(): ReactElement {
 
       <SingleWindowActivityBar
         activeView={workbench.activeView}
+        executionAttentionCount={workbench.attentionBadgeCount}
         onSelectPrimaryView={workbench.handleSelectPrimaryView}
       />
 
@@ -143,13 +144,16 @@ export function SingleWindowWorkbenchApp(): ReactElement {
             projectIconsById={projectIconsById}
             allSessions={workbench.allSessions}
             projectScope={workbench.projectScope}
-            statusTab={workbench.statusTab}
+            execPanelFocus={workbench.execPanelFocus}
+            execActiveFilter={workbench.execActiveFilter}
+            attentionContext={workbench.attentionContext}
             selectedSessionId={workbench.selectedSessionId}
             isDraftActive={isDraftActive}
             isCollapsed={isSidebarCollapsed}
             onToggleCollapse={handleToggleSidebarCollapse}
             onStartDraft={workbench.handleStartDraft}
-            onSelectStatusTab={workbench.setStatusTab}
+            onChangePanelFocus={workbench.setExecPanelFocus}
+            onSelectActiveFilter={workbench.setExecActiveFilter}
             onSelectSession={workbench.handleSelectSession}
             onRenameSession={handleRenameSession}
             onRequestAddProject={() => {

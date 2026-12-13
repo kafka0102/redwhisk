@@ -116,11 +116,12 @@ describe("SingleWindowSidebarSessionRow", () => {
     expect(sessionRowBtn.querySelector(".sw-project-dot")).toBeNull();
     expect(sessionRowBtn.querySelector(".sw-session-agent")).toBeNull();
 
-    await user.click(screen.getByRole("tab", { name: /Review/ }));
-    expect(props.onSelectStatusTab).toHaveBeenCalledWith("review");
-
     await user.click(sessionRowBtn);
     expect(props.onSelectSession).toHaveBeenCalledWith(props.allSessions[0]);
+
+    await user.click(screen.getByRole("tab", { name: /待确认/ }));
+    expect(props.onSelectStatusTab).toHaveBeenCalledWith("confirm");
+    await user.click(screen.getByRole("tab", { name: /运行中/ }));
 
     rerender(
       <I18nProvider initialLocale="zh">
@@ -306,7 +307,7 @@ describe("SingleWindowSidebarSessionRow", () => {
     const { rerender, props } = renderSidebar({
       allSessions: sessions,
       projectScope: 1,
-      statusTab: "running",
+      statusTab: "all",
     });
 
     // 1) 运行中卡片（issueNumber=42 + worktree branch，无转圈也无 latestOutput）

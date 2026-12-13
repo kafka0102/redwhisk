@@ -651,7 +651,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     // 先过滤到 Alpha (projectId=1)，并进入会话视图激活 SessionsPane
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "Alpha" }));
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
 
     // 在 SessionsPane 触发打开 Beta (projectId=2) 的 Issue 201
     await user.click(
@@ -899,7 +899,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(screen.getByLabelText("描述")).toHaveTextContent("未提交草稿描述");
 
     // 切离到 Session，再点回侧栏 Issues
-    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(within(nav).getByRole("button", { name: "执行" }));
     await user.click(await screen.findByText("Beta 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
@@ -961,7 +961,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await setRichTextEditorValue("Alpha 已编辑描述");
 
     // 切到 Session 再回 Issues
-    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(within(nav).getByRole("button", { name: "执行" }));
     await user.click(await screen.findByText("Beta 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
@@ -998,7 +998,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     ).toBeInTheDocument();
 
     // 1. 停留只读详情切到 Session 再回 Issues -> 保留只读详情
-    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(within(nav).getByRole("button", { name: "执行" }));
     await user.click(await screen.findByText("Beta 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
@@ -1022,7 +1022,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.type(titleInput, "Beta 只读转编辑标题");
     await setRichTextEditorValue("Beta 只读转编辑描述");
 
-    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(within(nav).getByRole("button", { name: "执行" }));
     await user.click(await screen.findByText("Beta 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
@@ -1262,7 +1262,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.type(createTitle, "单项目新建标题");
     await setRichTextEditorValue("单项目新建描述");
 
-    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(within(nav).getByRole("button", { name: "执行" }));
     await user.click(await screen.findByText("Alpha 会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));

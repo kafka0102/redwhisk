@@ -16,6 +16,7 @@ import type { SingleWindowPrimaryView } from "./single-window-types";
 export interface SingleWindowActivityBarProps {
   activeView: SingleWindowPrimaryView;
   onSelectPrimaryView: (view: SingleWindowPrimaryView) => void;
+  executionAttentionCount?: number;
 }
 
 const PRIMARY_ITEMS: ReadonlyArray<{
@@ -35,8 +36,15 @@ const PRIMARY_ITEMS: ReadonlyArray<{
 export function SingleWindowActivityBar({
   activeView,
   onSelectPrimaryView,
+  executionAttentionCount = 0,
 }: SingleWindowActivityBarProps): ReactElement {
   const { t } = useI18n();
+  const normalizedAttentionCount =
+    Number.isFinite(executionAttentionCount) && executionAttentionCount > 0
+      ? Math.floor(executionAttentionCount)
+      : 0;
+  const attentionBadgeText =
+    normalizedAttentionCount > 99 ? "99+" : String(normalizedAttentionCount);
 
   return (
     <nav
@@ -46,6 +54,8 @@ export function SingleWindowActivityBar({
       <div className="activity-bar__activities">
         {PRIMARY_ITEMS.map(({ key, Icon, labelKey }) => {
           const label = t(labelKey);
+          const showAttentionBadge =
+            key === "sessions" && normalizedAttentionCount > 0;
           return (
             <button
               key={key}
@@ -57,6 +67,11 @@ export function SingleWindowActivityBar({
               onClick={() => onSelectPrimaryView(key)}
             >
               <Icon aria-hidden="true" size={18} strokeWidth={1.8} />
+              {showAttentionBadge ? (
+                <span className="activity-bar__badge">
+                  {attentionBadgeText}
+                </span>
+              ) : null}
             </button>
           );
         })}

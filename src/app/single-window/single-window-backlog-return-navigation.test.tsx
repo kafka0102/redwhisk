@@ -209,7 +209,7 @@ describe("SingleWindowWorkbenchApp 退回待办自动跳转 Issues 看板", () =
     renderWorkbench();
 
     await screen.findByRole("region", { name: "全局 Issues 看板" });
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
     await waitFor(() => {
       expect(childPropsCapture.sessionsPaneProps).not.toBeNull();
     });
@@ -226,7 +226,7 @@ describe("SingleWindowWorkbenchApp 退回待办自动跳转 Issues 看板", () =
     );
 
     // 切回会话并设置缓存，模拟从 Session 退回待办
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
     issuePageStateCache.set(2, {
       dialogMode: "edit",
       form: { title: "Cached", description: "", attachments: [], labelIds: [] },
@@ -262,7 +262,7 @@ describe("SingleWindowWorkbenchApp 退回待办自动跳转 Issues 看板", () =
       "Issues:2:none",
     );
 
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
     await waitFor(() => {
       expect(childPropsCapture.sessionsPaneProps).not.toBeNull();
     });

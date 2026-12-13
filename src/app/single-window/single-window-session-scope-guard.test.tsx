@@ -274,7 +274,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     renderWorkbench();
 
     await screen.findByRole("region", { name: "全局 Issues 看板" });
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
     await user.click(await screen.findByText("项目一运行中会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:101:项目一运行中会话",
@@ -288,7 +288,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     );
 
     // 返回会话窗口
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
 
     expect(screen.getByText("暂无 Session")).toBeInTheDocument();
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
@@ -301,7 +301,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     renderWorkbench();
 
     await screen.findByRole("region", { name: "全局 Issues 看板" });
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
     await user.click(await screen.findByText("项目一运行中会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:101:项目一运行中会话",
@@ -313,7 +313,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:empty",
     );
-    expect(screen.getByRole("tab", { name: /Review/ })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: /全部/ })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -330,7 +330,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     renderWorkbench();
 
     await screen.findByRole("region", { name: "全局 Issues 看板" });
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
     await user.click(await screen.findByText("项目一运行中会话"));
 
     // 切到所属的项目 1 -> 保留会话 101
@@ -363,7 +363,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     await screen.findByRole("region", { name: "全局 Issues 看板" });
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
     await user.click(await screen.findByText("项目一运行中会话"));
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:101:项目一运行中会话",
@@ -381,11 +381,11 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
       );
     });
 
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:empty",
     );
-    expect(screen.getByRole("tab", { name: /Review/ })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: /全部/ })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -394,7 +394,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     await user.click(screen.getByRole("tab", { name: /运行中/ }));
     expect(screen.getByText("暂无 Session")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Issues" }));
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
     expect(screen.getByRole("tab", { name: /运行中/ })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -411,8 +411,8 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
     // 未选中任何会话时直接从 All 切到 acme-api 再进入会话视图 -> 自动定位到 Review Tab
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "acme-api" }));
-    await user.click(screen.getByRole("button", { name: "会话" }));
-    expect(screen.getByRole("tab", { name: /Review/ })).toHaveAttribute(
+    await user.click(screen.getByRole("button", { name: "执行" }));
+    expect(screen.getByRole("tab", { name: /全部/ })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -544,7 +544,7 @@ describe("SingleWindow 单项目 Session 归属检测与切换同步", () => {
       });
     });
 
-    await user.click(screen.getByRole("button", { name: "会话" }));
+    await user.click(screen.getByRole("button", { name: "执行" }));
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:empty",
     );

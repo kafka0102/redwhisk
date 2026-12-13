@@ -214,30 +214,20 @@ describe("SingleWindowSidebar", () => {
     expect(screen.queryByRole("button", { name: /^所有项目$/ })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "主导航" })).toBeNull();
 
+    const allTab = screen.getByRole("tab", { name: "全部 (2)" });
+    const confirmTab = screen.getByRole("tab", { name: "待确认 (1)" });
     const runningTab = screen.getByRole("tab", { name: "运行中 (1)" });
-    const reviewTab = screen.getByRole("tab", { name: "Review (1)" });
-    const completedTab = screen.getByRole("tab", { name: "已完成 (1)" });
+    const completedPanelBtn = screen.getByRole("button", { name: /已完成/ });
 
+    expect(allTab).toHaveAttribute("title", "全部 (2)");
+    expect(confirmTab).toHaveAttribute("title", "待确认 (1)");
     expect(runningTab).toHaveAttribute("title", "运行中 (1)");
-    expect(reviewTab).toHaveAttribute("title", "Review (1)");
-    expect(completedTab).toHaveAttribute("title", "已完成 (1)");
 
-    expect(runningTab).toHaveTextContent("1");
-    expect(reviewTab).toHaveTextContent("1");
-    expect(completedTab).toHaveTextContent("1");
-    expect(runningTab.textContent?.trim()).toBe("1");
-    expect(reviewTab.textContent?.trim()).toBe("1");
-    expect(completedTab.textContent?.trim()).toBe("1");
-
-    expect(
-      runningTab.querySelector(".sw-status-tab-icon--running"),
-    ).toBeInTheDocument();
-    expect(
-      reviewTab.querySelector(".sw-status-tab-icon--review"),
-    ).toBeInTheDocument();
-    expect(
-      completedTab.querySelector(".sw-status-tab-icon--completed"),
-    ).toBeInTheDocument();
+    expect(allTab).toHaveTextContent("全部2");
+    expect(confirmTab).toHaveTextContent("待确认1");
+    expect(runningTab).toHaveTextContent("运行中1");
+    expect(completedPanelBtn).toHaveTextContent("已完成1");
+    expect(completedPanelBtn).toHaveAttribute("aria-expanded", "false");
 
     const { container } = renderActivityBar();
     const nav = screen.getByRole("navigation", { name: "主导航" });
@@ -251,7 +241,7 @@ describe("SingleWindowSidebar", () => {
     expect(navButtons).toHaveLength(7);
     expect(
       navButtons.map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Issues", "会话", "代码", "变更", "终端", "工作室", "设置"]);
+    ).toEqual(["Issues", "执行", "代码", "变更", "终端", "工作室", "设置"]);
     expect(
       nav.querySelectorAll(":scope > button.activity-bar__button"),
     ).toHaveLength(0);
@@ -479,11 +469,15 @@ describe("SingleWindowSidebar", () => {
 
     const runningTab = screen.getByRole("tab", { name: "运行中 (100)" });
     expect(runningTab).toHaveAttribute("title", "运行中 (100)");
-    expect(runningTab.textContent?.trim()).toBe("100");
+    expect(runningTab.querySelector(".sw-status-tab__count")).toHaveTextContent(
+      "100",
+    );
 
-    const reviewTab = screen.getByRole("tab", { name: "Review (101)" });
-    expect(reviewTab).toHaveAttribute("title", "Review (101)");
-    expect(reviewTab.textContent?.trim()).toBe("100+");
+    const confirmTab = screen.getByRole("tab", { name: "待确认 (101)" });
+    expect(confirmTab).toHaveAttribute("title", "待确认 (101)");
+    expect(confirmTab.querySelector(".sw-status-tab__count")).toHaveTextContent(
+      "100+",
+    );
   });
 
   it("侧边栏分隔条支持键盘 ArrowRight/ArrowLeft 调宽并夹紧边界", () => {
@@ -917,9 +911,10 @@ describe("SingleWindowSidebar", () => {
     });
 
     // All 视角下：排除项目 1 与 3 的会话，仅统计项目 2 的 1 条运行中会话
+    expect(screen.getByRole("tab", { name: "全部 (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "待确认 (0)" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "运行中 (1)" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Review (0)" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "已完成 (0)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /已完成0/ })).toBeInTheDocument();
     expect(screen.getByText("可见项目运行任务")).toBeInTheDocument();
     expect(screen.queryByText("隐藏项目运行任务")).not.toBeInTheDocument();
 
@@ -1041,9 +1036,10 @@ describe("SingleWindowSidebar", () => {
         <SingleWindowSidebar {...props} projectScope={1} statusTab="running" />
       </I18nProvider>,
     );
+    expect(screen.getByRole("tab", { name: "全部 (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "待确认 (0)" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "运行中 (1)" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Review (0)" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "已完成 (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /已完成1/ })).toBeInTheDocument();
     expect(screen.getByText("隐藏项目运行任务")).toBeInTheDocument();
 
     // 英文 locale 下验证隐藏图标无障碍标签与提示、置顶图标提示

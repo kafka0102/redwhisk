@@ -1,7 +1,16 @@
 import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
 import type { AgentSessionListItem } from "../agent-session-commands";
 
-export type SingleWindowSessionStatusTab = "running" | "review" | "completed";
+export type LegacySingleWindowSessionStatusTab =
+  | "running"
+  | "review"
+  | "completed";
+export type SingleWindowSessionStatusTab =
+  | "all"
+  | "confirm"
+  | "running"
+  | "completed"
+  | "review";
 export type SingleWindowProjectScope = "all" | number;
 
 export interface SingleWindowSessionStatusCounts {
@@ -18,7 +27,7 @@ export interface SingleWindowSessionStatusCounts {
  */
 export function getSingleWindowSessionStatusTab(
   session: AgentSessionListItem,
-): SingleWindowSessionStatusTab | null {
+): LegacySingleWindowSessionStatusTab | null {
   if (session.issueId != null) {
     if (session.issueStatus === "running") {
       return "running";
@@ -89,7 +98,7 @@ export function countSessionsByStatusTab(
 export function filterSessionsForTab(
   sessions: readonly AgentSessionListItem[],
   scope: SingleWindowProjectScope,
-  tab: SingleWindowSessionStatusTab,
+  tab: LegacySingleWindowSessionStatusTab,
   hiddenProjectIds?: ReadonlySet<number>,
 ): AgentSessionListItem[] {
   return filterSessionsByProjectScope(sessions, scope, hiddenProjectIds).filter(
@@ -97,11 +106,8 @@ export function filterSessionsForTab(
   );
 }
 
-const STATUS_TAB_FALLBACK_ORDER: readonly SingleWindowSessionStatusTab[] = [
-  "running",
-  "review",
-  "completed",
-];
+const STATUS_TAB_FALLBACK_ORDER: readonly LegacySingleWindowSessionStatusTab[] =
+  ["running", "review", "completed"];
 
 export function isSessionInProjectScope(
   session: Pick<AgentSessionListItem, "projectId">,
@@ -113,9 +119,9 @@ export function isSessionInProjectScope(
 export function resolveFallbackStatusTabForScope(
   sessions: readonly AgentSessionListItem[],
   scope: SingleWindowProjectScope,
-  currentTab: SingleWindowSessionStatusTab,
+  currentTab: LegacySingleWindowSessionStatusTab,
   hiddenProjectIds?: ReadonlySet<number>,
-): SingleWindowSessionStatusTab {
+): LegacySingleWindowSessionStatusTab {
   const counts = countSessionsByStatusTab(sessions, scope, hiddenProjectIds);
   if (counts[currentTab] > 0) {
     return currentTab;

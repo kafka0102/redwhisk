@@ -544,7 +544,7 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
     expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
 
     // 切去会话再返回 Issues
-    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(within(nav).getByRole("button", { name: "执行" }));
     expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
@@ -902,7 +902,7 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
     ).toBeInTheDocument();
 
     // 4. 从会话打开 Issue 再点左上角返回回会话，再切回 Issues 应回到全局看板
-    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(within(nav).getByRole("button", { name: "执行" }));
     await user.click(
       screen.getByRole("button", { name: "从会话打开 Beta Issue" }),
     );
@@ -923,7 +923,7 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
     expect(
       await screen.findByRole("region", { name: "Issue 详情" }),
     ).toBeInTheDocument();
-    await user.click(within(nav).getByRole("button", { name: "会话" }));
+    await user.click(within(nav).getByRole("button", { name: "执行" }));
     await user.click(
       screen.getByRole("button", { name: "删除会话关联 Issue 201" }),
     );

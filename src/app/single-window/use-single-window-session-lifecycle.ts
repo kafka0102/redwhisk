@@ -60,6 +60,7 @@ export interface UseSingleWindowSessionLifecycleOptions {
   setSelectedSessionId: Dispatch<SetStateAction<number | null>>;
   setNoticeError: Dispatch<SetStateAction<string | null>>;
   onTouchProjectMru: (projectId: number) => void;
+  onSessionOpened?: (session: AgentSessionListItem) => void;
 }
 
 /** 管理单窗口工作台初始化数据加载、会话事件同步、终端清理与跨窗口会话直达。 */
@@ -78,6 +79,7 @@ export function useSingleWindowSessionLifecycle({
   setSelectedSessionId,
   setNoticeError,
   onTouchProjectMru,
+  onSessionOpened,
 }: UseSingleWindowSessionLifecycleOptions) {
   const { t } = useI18n();
   const prevSessionsByIdRef = useRef<Map<number, AgentSessionListItem>>(
@@ -230,9 +232,11 @@ export function useSingleWindowSessionLifecycle({
       }
       setSelectedSessionId(target.sessionId);
       onTouchProjectMru(target.projectId);
+      onSessionOpened?.(target);
     },
     [
       allSessionsRef,
+      onSessionOpened,
       onTouchProjectMru,
       projectScopeRef,
       refreshSessions,
