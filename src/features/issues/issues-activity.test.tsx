@@ -4256,7 +4256,9 @@ describe("IssuesActivity", () => {
       name: "Session info",
     });
     await user.click(
-      await within(sessionPanel).findByRole("button", { name: "View Session" }),
+      await within(sessionPanel).findByRole("button", {
+        name: "Go to Execution Page →",
+      }),
     );
 
     expect(onOpenAgentsActivity).toHaveBeenCalledWith(401);
@@ -6815,7 +6817,9 @@ describe("IssuesActivity", () => {
     ).toBeInTheDocument();
     expect(within(sessionPanel).getByText("Project Codex")).toBeInTheDocument();
     expect(
-      within(sessionPanel).getByText("bmad-dev-story"),
+      within(
+        within(sessionPanel).getByRole("region", { name: "Execution Status" }),
+      ).getByText("bmad-dev-story"),
     ).toBeInTheDocument();
     expect(
       within(sessionPanel).getByText("Worktree (issue-25)"),
@@ -6825,7 +6829,9 @@ describe("IssuesActivity", () => {
     ).toBeInTheDocument();
 
     await user.click(
-      within(sessionPanel).getByRole("button", { name: "View Session" }),
+      within(sessionPanel).getByRole("button", {
+        name: "Go to Execution Page →",
+      }),
     );
     expect(onOpenAgentsActivity).toHaveBeenCalledWith(401);
   });

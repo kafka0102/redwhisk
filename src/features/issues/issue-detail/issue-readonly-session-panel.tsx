@@ -15,6 +15,7 @@ import {
   AGENT_SESSION_LIST_CHANGED_EVENT,
   type AgentSessionListChangedEvent,
 } from "../../agents/agent-session-events";
+import { formatAgentTypeLabel } from "../../../shared/agents/agent-visuals";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { subscribeTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
@@ -162,23 +163,63 @@ export function IssueReadonlySessionPanel({
     );
   }
 
+  const skillSummary = session.workflowSkillName?.trim() || null;
+  const agentLabel = formatAgentTypeLabel(session.agentType);
+  const modelLabel = session.startupModel?.trim() || "-";
+
   return (
     <div className="session-issue-panel issue-readonly-session-panel">
+      <section
+        aria-label={t("issues.executionStatusTitle")}
+        className="session-issue-panel__card"
+      >
+        <div className="session-issue-panel__header">
+          <h3 className="issue-detail__title">
+            {t("issues.executionStatusTitle")}
+          </h3>
+          <span className="issue-detail-side-card__badge">
+            {t("issues.executionModeSingleAgent")}
+          </span>
+        </div>
+        <div className="issue-detail__divider" aria-hidden="true" />
+        <dl className="session-issue-panel__meta-list">
+          <div className="session-issue-panel__meta-row">
+            <dt>{t("issues.status")}</dt>
+            <dd>{formatSessionStatus(session.status, messages)}</dd>
+          </div>
+          <div className="session-issue-panel__meta-row">
+            <dt>{t("issues.executionAgentModel")}</dt>
+            <dd>{`${agentLabel} · ${modelLabel}`}</dd>
+          </div>
+          <div className="session-issue-panel__meta-row">
+            <dt>{t("issues.executionWorktree")}</dt>
+            <dd className="issue-detail-side-card__mono">
+              {formatWorktreeSummary(session)}
+            </dd>
+          </div>
+          {skillSummary ? (
+            <div className="session-issue-panel__meta-row">
+              <dt>{t("issues.executionSkill")}</dt>
+              <dd>{skillSummary}</dd>
+            </div>
+          ) : null}
+        </dl>
+        <Button
+          className="w-full"
+          disabled={!canOpenSession}
+          size="sm"
+          type="button"
+          onClick={onOpenSession}
+        >
+          {t("issues.goToExecutionPage")}
+        </Button>
+      </section>
+
       <section className="session-issue-panel__card">
         <div className="session-issue-panel__header">
           <h3 className="issue-detail__title">
             {messages.agentsFeature.sessionInfo}
           </h3>
-          <Button
-            className="session-issue-panel__action"
-            disabled={!canOpenSession}
-            size="sm"
-            type="button"
-            variant="secondary"
-            onClick={onOpenSession}
-          >
-            {messages.issues.viewSession}
-          </Button>
         </div>
         <div className="issue-detail__divider" aria-hidden="true" />
         <dl className="session-issue-panel__meta-list">
@@ -211,6 +252,16 @@ export function IssueReadonlySessionPanel({
       </section>
     </div>
   );
+}
+
+function formatWorktreeSummary(session: AgentSessionListItem): string {
+  const branch =
+    session.workspaceBranch?.trim() || session.originBranch?.trim();
+  if (branch) {
+    return branch;
+  }
+  const path = session.workspacePath?.trim() || session.workingDir?.trim();
+  return path || "-";
 }
 
 function formatTimestamp(value: number | null, locale: string): string {

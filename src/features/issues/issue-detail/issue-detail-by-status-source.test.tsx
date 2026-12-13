@@ -745,12 +745,15 @@ describe("Issue 详情按状态与来源", () => {
       }
 
       if (cards.includes("session")) {
-        const sessionHeading = within(root).getByRole("heading", {
-          name: "会话信息",
-        });
         expect(
-          sessionHeading.parentElement?.textContent?.replace(/\s+/g, ""),
-        ).toBe("会话信息查看会话");
+          within(root).getByRole("heading", { name: "执行状态" }),
+        ).toBeInTheDocument();
+        expect(
+          within(root).getByRole("button", { name: "前往执行页处理 →" }),
+        ).toBeInTheDocument();
+        expect(
+          within(root).getByRole("heading", { name: "会话信息" }),
+        ).toBeInTheDocument();
         expect(
           within(root).getByRole("heading", { name: "运行参数" }),
         ).toBeInTheDocument();
@@ -1939,7 +1942,7 @@ describe("Issue 详情按状态与来源", () => {
     expect(within(root).queryByRole("button", { name: "查看回看" })).toBeNull();
     expect(screen.queryByRole("dialog", { name: "Issue 总结" })).toBeNull();
     expect(
-      within(root).getByRole("button", { name: "查看会话" }),
+      within(root).getByRole("button", { name: "前往执行页处理 →" }),
     ).toBeInTheDocument();
     cleanupRenderedBoard();
 

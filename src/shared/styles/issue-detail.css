@@ -89,6 +89,36 @@
   min-width: 0;
 }
 
+.issue-detail-heading__status-badge {
+  flex-shrink: 0;
+}
+
+.issue-detail-side-card__hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.issue-detail-side-card__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.issue-detail-side-card__mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
 .issue-detail__readonly-labels {
   display: flex;
   flex-wrap: wrap;
@@ -269,6 +299,7 @@
 
 .issue-page__main--readonly {
   align-content: start;
+  min-width: 0;
 }
 
 /* 只读详情页的标题与描述跟随全局内容字号，与会话消息、代码正文保持一致 */
@@ -540,6 +571,7 @@
 }
 
 .issue-page__main--readonly .issue-detail__description {
+  min-width: 0;
   white-space: normal;
 }
 
@@ -565,7 +597,9 @@
 }
 
 .issue-page__main--readonly .issue-detail__description pre {
-  white-space: pre-wrap;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: pre;
 }
 
 .issue-detail__description img,
@@ -616,8 +650,18 @@
 .issue-timeline {
   display: grid;
   gap: 12px;
+  min-width: 0;
 }
 
+.issue-timeline__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.issue-timeline__header > h2,
 .issue-timeline__title {
   margin: 0;
   color: var(--color-text);
@@ -626,41 +670,58 @@
   line-height: 1.4;
 }
 
+.issue-timeline__hint {
+  color: var(--color-text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.issue-timeline__empty {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-card);
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
 .issue-timeline__entries {
-  display: grid;
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .issue-timeline__entry {
-  position: relative;
-  display: grid;
-  gap: 6px;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
   min-width: 0;
-  padding-left: 18px;
-}
-
-.issue-timeline__entry:not(:last-child)::before {
-  position: absolute;
-  top: 16px;
-  bottom: -14px;
-  left: 4px;
-  width: 1px;
-  background: var(--color-border);
-  content: "";
-}
-
-.issue-timeline__node {
-  position: absolute;
-  left: 0;
-  top: 6px;
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--color-border);
-  border-radius: 999px;
+  padding: 9px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
   background: var(--color-surface);
+}
+
+.issue-timeline__entry--progress {
+  background: var(--color-surface-panel);
+  border-left: 3px solid var(--color-lane-running-marker);
+}
+
+.issue-timeline__aside {
+  flex-shrink: 0;
+  padding-top: 1px;
+}
+
+.issue-timeline__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .issue-timeline__meta {
@@ -668,18 +729,61 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex-wrap: wrap;
+}
+
+.issue-timeline__avatar-box {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid var(--color-border);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.issue-timeline__avatar-box--system {
+  background: var(--color-surface-panel);
+  color: var(--color-text-muted);
+}
+
+.issue-timeline__avatar-box--agent {
+  background: #0f766e;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.issue-timeline__avatar-box--user {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
 }
 
 .issue-timeline__avatar {
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
+  display: block;
+}
+
+.issue-timeline__avatar--agent {
+  padding: 2px;
+  object-fit: contain;
+}
+
+.issue-timeline__avatar-abbr,
+.issue-timeline__avatar-initial {
+  line-height: 1;
+  user-select: none;
 }
 
 .issue-timeline__actor,
 .issue-timeline__action,
+.issue-timeline__source,
 .issue-timeline__time {
   font-size: 12px;
   line-height: 1.4;
@@ -690,7 +794,7 @@
   overflow: hidden;
   max-width: 40%;
   color: var(--color-text);
-  font-weight: 500;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -703,6 +807,15 @@
   white-space: nowrap;
 }
 
+.issue-timeline__source {
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
 .issue-timeline__time {
   flex-shrink: 0;
   margin-left: auto;
@@ -710,10 +823,8 @@
   white-space: nowrap;
 }
 
-/* 评论正文独占下一行，避免与头像/时间挤在同一 flex 行导致 Markdown 排版错乱 */
 .issue-timeline__comment {
   min-width: 0;
-  padding-left: 30px; /* avatar(22) + gap(8) */
   color: var(--color-text);
   font-size: 13px;
   line-height: 1.55;
@@ -747,6 +858,52 @@
 .issue-timeline__comment .agents-message__markdown pre,
 .issue-timeline__comment .agents-message__code-block {
   max-width: 100%;
+  overflow-x: auto;
+}
+
+.issue-comment-composer {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.issue-comment-composer__row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.issue-comment-composer__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 54px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.issue-comment-composer__input:focus {
+  outline: none;
+  border-color: var(--color-border-strong);
+  box-shadow: 0 0 0 2px var(--color-focus-ring);
+}
+
+.issue-comment-composer__submit {
+  flex-shrink: 0;
+}
+
+.issue-comment-composer__error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .issue-dialog__panel {

@@ -153,4 +153,49 @@ describe("IssueSurfaceHeader", () => {
     );
     expect(screen.queryByRole("button", { name: "返回" })).toBeNull();
   });
+
+  it("IssueDetailHeading 省略 sourceMirror/status 时不渲染来源标与状态徽标，传入时渲染", () => {
+    const onBack = vi.fn();
+    const { container, rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailHeading
+          numberLabel="#12"
+          title="默认标题"
+          onBack={onBack}
+        />
+      </I18nProvider>,
+    );
+    expect(container.querySelector(".issue-source-mark")).toBeNull();
+    expect(
+      container.querySelector(".issue-detail-heading__status-badge"),
+    ).toBeNull();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailHeading
+          numberLabel="#12"
+          sourceMirror={{
+            source: "remote",
+            externalNumber: 12,
+            provider: "github",
+            pullRequestUrl: null,
+            remoteLabels: [],
+            syncStatus: null,
+            remoteClosedWhileRunning: false,
+            remoteReopened: false,
+          }}
+          status="planning"
+          title="默认标题"
+          onBack={onBack}
+        />
+      </I18nProvider>,
+    );
+    expect(container.querySelector(".issue-source-mark")).toHaveAttribute(
+      "data-kind",
+      "github",
+    );
+    expect(
+      container.querySelector(".issue-detail-heading__status-badge"),
+    ).toHaveTextContent("待规划");
+  });
 });

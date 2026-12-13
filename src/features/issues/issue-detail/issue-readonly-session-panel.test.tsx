@@ -1,4 +1,5 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentSessionListChangedEvent } from "../../agents/agent-session-events";
 
@@ -278,5 +279,97 @@ describe("IssueReadonlySessionPanel Session Token 消耗", () => {
     });
     expect(sessionInfoValue("输出")).toBe("0K");
     expect(sessionInfoValue("缓存命中率")).toBe("25%");
+  });
+});
+
+describe("IssueReadonlySessionPanel 执行状态卡片与主按钮", () => {
+  it("渲染执行状态卡片、技能回执与底部通栏「前往执行页处理 →」主按钮，且无重复查看会话按钮", async () => {
+    const user = userEvent.setup();
+    const onOpenSession = vi.fn();
+    listAgentSessionsMock.mockResolvedValue({
+      sessions: [
+        makeAgentSession({
+          sessionId: 77,
+          status: "running",
+          agentType: "claude",
+          startupModel: "claude-sonnet-4-6",
+          workspaceMode: "worktree",
+          workspaceBranch: "issue-77-redwhisk",
+          workflowSkillName: "tdd",
+        }),
+      ],
+    });
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueReadonlySessionPanel
+          linkedSessionId={77}
+          projectId={1}
+          canOpenSession
+          onOpenSession={onOpenSession}
+        />
+      </I18nProvider>,
+    );
+
+    const execCard = await screen.findByRole("region", { name: "执行状态" });
+    expect(within(execCard).getByText("会话正在运行")).toBeInTheDocument();
+    expect(
+      within(execCard).getByText("Claude · claude-sonnet-4-6"),
+    ).toBeInTheDocument();
+    expect(within(execCard).getByText("issue-77-redwhisk")).toBeInTheDocument();
+    expect(within(execCard).getByText("tdd")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "查看会话" })).toBeNull();
+
+    const goBtn = within(execCard).getByRole("button", {
+      name: /前往执行页处理/,
+    });
+    expect(goBtn).toBeEnabled();
+    await user.click(goBtn);
+    expect(onOpenSession).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueReadonlySessionPanel
+          linkedSessionId={77}
+          projectId={1}
+          canOpenSession={false}
+          onOpenSession={onOpenSession}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      screen.getByRole("button", { name: /前往执行页处理/ }),
+    ).toBeDisabled();
+  });
+
+  it("当分支与目录均为空时执行状态 Worktree 回退为破折号", async () => {
+    listAgentSessionsMock.mockResolvedValue({
+      sessions: [
+        makeAgentSession({
+          sessionId: 78,
+          workspaceBranch: null,
+          originBranch: null,
+          workspacePath: null,
+          workingDir: "",
+        }),
+      ],
+    });
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueReadonlySessionPanel
+          linkedSessionId={78}
+          projectId={1}
+          canOpenSession
+          onOpenSession={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const execCard = await screen.findByRole("region", { name: "执行状态" });
+    const worktreeRow = Array.from(execCard.querySelectorAll("div")).find(
+      (item) => item.querySelector("dt")?.textContent === "Worktree",
+    );
+    expect(worktreeRow?.querySelector("dd")).toHaveTextContent("-");
   });
 });

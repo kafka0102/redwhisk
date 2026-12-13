@@ -79,6 +79,7 @@ const IssueEditablePage = lazy(async () => {
 
 interface IssuesActivityProps {
   projectId: number;
+  projectName?: string | null;
   onOpenAgentsActivity?: (sessionId: number) => void;
   onOpenChangeRequest?: (ref: ChangeRequestRef) => void;
   onOpenProjectSettingsLabels?: () => void;
@@ -100,6 +101,7 @@ interface IssuesActivityProps {
 
 export function IssuesActivity({
   projectId,
+  projectName = null,
   onOpenAgentsActivity,
   onOpenChangeRequest,
   onOpenProjectSettingsLabels,
@@ -692,6 +694,7 @@ export function IssuesActivity({
 
       {dialogMode && !isEditablePageOpen ? (
         <IssuesActivityReadonlySlot
+          key={`${selectedIssue?.projectId ?? projectId}:${selectedIssue?.id ?? selectedIssueId}`}
           form={form}
           selectedIssue={selectedIssue}
           stageSettings={stageSettings}
@@ -701,7 +704,9 @@ export function IssuesActivity({
           canOpenAgentsActivity={canOpenLinkedSession}
           loadingLabel={messages.settings.loading}
           dragRegion={dragRegion}
+          projectName={projectName}
           onBack={handleBackFromReadOnlyIssue}
+          onOpenProjectSettings={onOpenProjectSettings}
           onPreviewAttachment={(attachment) =>
             void handlePreviewAttachment(attachment)
           }

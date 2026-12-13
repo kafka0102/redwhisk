@@ -595,3 +595,235 @@ describe("Issue 详情标签与远程侧栏", () => {
     expect(draftPill).toHaveClass("issue-linked-pr-card__state-pill--draft");
   });
 });
+
+describe("IssueDetailSideCards 常驻卡片与可选 prop 隔离", () => {
+  it("纯本地无远端无会话时仍常驻渲染执行状态与项目与关联卡片", () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="review"
+          linkedChangeRequests={[]}
+          linkedSessionId={null}
+          projectId={7}
+          projection={null}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const execCard = screen.getByRole("region", { name: "执行状态" });
+    expect(
+      within(execCard).getByText("当前尚未启动 AI 执行任务。"),
+    ).toBeInTheDocument();
+    expect(
+      within(execCard).queryByRole("button", { name: "启动执行" }),
+    ).toBeNull();
+
+    const projectCard = screen.getByRole("region", { name: "项目与关联" });
+    expect(within(projectCard).getByText("#7")).toBeInTheDocument();
+    expect(
+      within(projectCard).getByText("仅本地追踪（尚未关联远端）"),
+    ).toBeInTheDocument();
+  });
+
+  it("onRunIssue 可选 prop 与状态门控：planning/backlog 传参时渲染唯一启动执行按钮，省略或终态不渲染", async () => {
+    const user = userEvent.setup();
+    const onRunIssue = vi.fn();
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="planning"
+          linkedChangeRequests={[]}
+          linkedSessionId={null}
+          projectId={1}
+          projection={null}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "启动执行" })).toBeNull();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="planning"
+          linkedChangeRequests={[]}
+          linkedSessionId={null}
+          projectId={1}
+          projection={null}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+          onRunIssue={onRunIssue}
+        />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "启动执行" }));
+    expect(onRunIssue).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="backlog"
+          linkedChangeRequests={[]}
+          linkedSessionId={null}
+          projectId={1}
+          projection={null}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+          onRunIssue={onRunIssue}
+        />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "启动执行" }));
+    expect(onRunIssue).toHaveBeenCalledTimes(2);
+
+    for (const status of [
+      "completed",
+      "cancelled",
+      "blocked",
+      "review",
+      "running",
+    ]) {
+      rerender(
+        <I18nProvider fixedLocale="zh">
+          <IssueDetailSideCards
+            canOpenSession={false}
+            issueStatus={status}
+            linkedChangeRequests={[]}
+            linkedSessionId={null}
+            projectId={1}
+            projection={null}
+            writebackError={null}
+            writebackPending={false}
+            onOpenSession={vi.fn()}
+            onRetryWriteback={vi.fn()}
+            onRunIssue={onRunIssue}
+          />
+        </I18nProvider>,
+      );
+      expect(screen.queryByRole("button", { name: "启动执行" })).toBeNull();
+    }
+  });
+
+  it("projectName 与 onOpenProjectSettings 可选 prop 隔离，且 + 关联远端 打开 Portal 弹窗", async () => {
+    const user = userEvent.setup();
+    const onOpenProjectSettings = vi.fn();
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="backlog"
+          linkedChangeRequests={[]}
+          linkedSessionId={null}
+          projectId={9}
+          projection={null}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const sideRoot = document.querySelector(".issue-page__side");
+    expect(
+      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+        "#9",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "关联远端" }));
+    const defaultDialog = await screen.findByRole("dialog");
+    expect(sideRoot?.contains(defaultDialog)).toBe(false);
+    expect(
+      within(defaultDialog).queryByRole("button", {
+        name: "前往项目 Issue 设置",
+      }),
+    ).toBeNull();
+    await user.click(
+      within(defaultDialog).getByRole("button", { name: "关闭" }),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="backlog"
+          linkedChangeRequests={[]}
+          linkedSessionId={null}
+          projectId={9}
+          projectName="RedWhisk"
+          projection={null}
+          writebackError={null}
+          writebackPending={false}
+          onOpenProjectSettings={onOpenProjectSettings}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+        "RedWhisk",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "关联远端" }));
+    const customDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(customDialog).getByRole("button", {
+        name: "前往项目 Issue 设置",
+      }),
+    );
+    expect(onOpenProjectSettings).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("带 projection 打开 + 关联远端弹窗时渲染当前已关联宿主与仓库提示", async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="backlog"
+          linkedChangeRequests={[]}
+          linkedSessionId={null}
+          projectId={9}
+          projection={projection()}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const projectCard = screen.getByRole("region", { name: "项目与关联" });
+    expect(
+      within(projectCard).queryByText("仅本地追踪（尚未关联远端）"),
+    ).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "关联远端" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText("当前已关联：GitHub · kafka0102/rumengling"),
+    ).toBeInTheDocument();
+  });
+});

@@ -1,7 +1,6 @@
 import { Ellipsis, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,6 +33,7 @@ import {
 import { IssueUnavailableBanner } from "./issue-unavailable-banner";
 import { IssueDetailHeading } from "./issue-detail-heading";
 import { issueDetailTitleParts } from "./issue-detail-mode";
+import { readIssueMirror, toBoardRecord } from "../issue-mirror-fields";
 import { IssueDeleteConfirmDialog } from "./sync-delete-host-confirm";
 import { readOnlyDetailLabels } from "./issue-readonly-labels";
 import { useIssueLabelCatalog } from "../use-issue-label-catalog";
@@ -63,6 +63,8 @@ interface IssueReadOnlyPageProps {
   onOpenLinkedSession: () => void;
   onRunIssue?: (trigger: HTMLElement | null) => void;
   onOpenChangeRequest?: (request: { provider: string; number: number }) => void;
+  onOpenProjectSettings?: () => void;
+  projectName?: string | null;
   stageSettings?: Pick<
     IssueBoardStageSettingsRecord,
     "enablePlanningStage" | "enableBlockedStage" | "enableCancelledStage"
@@ -87,6 +89,8 @@ export function IssueReadOnlyPage({
   onOpenLinkedSession,
   onRunIssue,
   onOpenChangeRequest,
+  onOpenProjectSettings,
+  projectName,
   stageSettings = DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   dragRegion = false,
 }: IssueReadOnlyPageProps) {
@@ -95,9 +99,19 @@ export function IssueReadOnlyPage({
   const [detail, setDetail] = useState<IssueDetailRecord | null>(null);
   const [detailIssueId, setDetailIssueId] = useState<number | null>(null);
   const detailEpochRef = useRef(0);
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
   const titleParts = selectedIssue
     ? issueDetailTitleParts(selectedIssue)
     : null;
+  const sourceMirror = selectedIssue
+    ? readIssueMirror(toBoardRecord(selectedIssue))
+    : undefined;
   const rawDescription = selectedIssue?.description ?? form.description;
   const linkedSessionId = selectedIssue?.linkedSessionId ?? null;
   const projectId = selectedIssue?.projectId ?? 0;
@@ -125,11 +139,15 @@ export function IssueReadOnlyPage({
     }
     const issueId = selectedIssue.id;
     const requestProjectId = selectedIssue.projectId;
+    const epoch = detailEpochRef.current;
     void applyIssueRecovery({
       action,
       issueId,
       projectId: requestProjectId,
     }).then((next) => {
+      if (!isMountedRef.current || detailEpochRef.current !== epoch) {
+        return;
+      }
       commitDetail(issueId, next);
     });
   }
@@ -184,6 +202,7 @@ export function IssueReadOnlyPage({
       });
     return () => {
       cancelled = true;
+      detailEpochRef.current += 1;
     };
   }, [selectedIssue]);
 
@@ -198,6 +217,8 @@ export function IssueReadOnlyPage({
             backLabel={messages.issues.back}
             disabled={isSaving}
             numberLabel={titleParts?.numberLabel}
+            sourceMirror={sourceMirror}
+            status={selectedIssue?.status}
             title={titleParts?.title ?? messages.issues.detailFallbackTitle}
             onBack={onBack}
           />
@@ -213,16 +234,6 @@ export function IssueReadOnlyPage({
               stageSettings={stageSettings}
               onAdvanceStatus={onAdvanceStatus}
             />
-            {selectedIssue?.status === "backlog" && onRunIssue ? (
-              <Button
-                className="issues-button issues-button--primary"
-                disabled={isSaving}
-                type="button"
-                onClick={(event) => onRunIssue(event.currentTarget)}
-              >
-                {messages.issues.run}
-              </Button>
-            ) : null}
             <IssueMoreMenu
               isSaving={isSaving}
               onDeleteIssue={() => setIsDeleteDialogOpen(true)}
@@ -252,33 +263,45 @@ export function IssueReadOnlyPage({
           />
         </div>
         <IssueDetailSideCards
+          key={`${projectId}:${selectedIssue?.id ?? "none"}`}
           canOpenSession={hasLinkedSession && canOpenAgentsActivity}
           issueStatus={selectedIssue?.status ?? null}
           linkedChangeRequests={activeDetail?.linkedChangeRequests ?? []}
           linkedSessionId={linkedSessionId}
           projectId={projectId}
+          projectName={projectName}
           projection={activeDetail?.projection ?? null}
           writebackError={activeDetail?.writebackError ?? null}
           writebackPending={activeDetail?.writebackPending ?? false}
           onOpenSession={onOpenLinkedSession}
           onOpenChangeRequest={onOpenChangeRequest}
+          onOpenProjectSettings={onOpenProjectSettings}
           onReopenIssue={onReopenIssue}
+          onRunIssue={onRunIssue}
           onRetryWriteback={() => {
             if (selectedIssue == null) {
               return;
             }
             const issueId = selectedIssue.id;
             const requestProjectId = selectedIssue.projectId;
+            const epoch = detailEpochRef.current;
             void retryIssueCompletionWriteback({
               issueId,
               projectId: requestProjectId,
-            }).then(() =>
-              getIssueDetail({ issueId, projectId: requestProjectId }).then(
-                (next) => {
-                  commitDetail(issueId, next);
-                },
-              ),
-            );
+            }).then(() => {
+              if (!isMountedRef.current || detailEpochRef.current !== epoch) {
+                return;
+              }
+              return getIssueDetail({
+                issueId,
+                projectId: requestProjectId,
+              }).then((next) => {
+                if (!isMountedRef.current || detailEpochRef.current !== epoch) {
+                  return;
+                }
+                commitDetail(issueId, next);
+              });
+            });
           }}
         />
       </div>
@@ -336,7 +359,11 @@ function IssueReadOnlyDetails({
         />
       </div>
       {projectId !== null && issueId !== null ? (
-        <IssueTimeline projectId={projectId} issueId={issueId} />
+        <IssueTimeline
+          key={`${projectId}:${issueId}`}
+          projectId={projectId}
+          issueId={issueId}
+        />
       ) : null}
     </article>
   );

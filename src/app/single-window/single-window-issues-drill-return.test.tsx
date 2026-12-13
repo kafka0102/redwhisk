@@ -822,12 +822,14 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
     await screen.findByRole("region", { name: "全局 Issues 看板" });
     await screen.findByText("Beta 运行中任务");
 
-    // 3. 只读详情点「查看会话」跳至 Session，再切回 Issues 应回到全局看板
+    // 3. 只读详情点「前往执行页处理 →」跳至 Session，再切回 Issues 应回到全局看板
     await user.click(screen.getByRole("button", { name: "Beta 运行中任务" }));
     expect(
       await screen.findByRole("region", { name: "Issue 详情" }),
     ).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "查看会话" }));
+    await user.click(
+      await screen.findByRole("button", { name: "前往执行页处理 →" }),
+    );
     await waitFor(() => {
       expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
         "SessionPane:500",

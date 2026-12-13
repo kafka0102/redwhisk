@@ -133,7 +133,9 @@ ${markup}
 <script>
 const expectExpandedMenu = ${JSON.stringify(expandMenu)};
 const sidebar = document.getElementById("sidebar");
-const card = sidebar.querySelector(".issue-detail-side-card");
+const card =
+  sidebar.querySelector("section[aria-label^='关联 PR']") ??
+  sidebar.querySelector(".issue-detail-side-card");
 const header = card?.querySelector(".session-issue-panel__header");
 const heading = header?.querySelector(".issue-detail__title");
 const splitAction = card?.querySelector(".issue-linked-pr-card__split-action");

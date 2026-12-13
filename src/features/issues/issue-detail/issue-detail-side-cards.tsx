@@ -1,15 +1,24 @@
-import type { JSX } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { Play, Plus } from "lucide-react";
+import { useState, type JSX } from "react";
 
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useI18n } from "../../../shared/i18n/i18n";
-import { IssueLinkedChangeRequestCard } from "./issue-linked-change-request-card";
-import { IssueReadonlySessionPanel } from "./issue-readonly-session-panel";
 import type {
   IssueDetailProjection,
   LinkedChangeRequestSummary,
 } from "./issue-detail-commands";
+import { IssueLinkedChangeRequestCard } from "./issue-linked-change-request-card";
 import type { ReadOnlyDetailLabel } from "./issue-readonly-labels";
+import { IssueReadonlySessionPanel } from "./issue-readonly-session-panel";
 
 export function IssueReadOnlyLabelRow({
   labels,
@@ -50,8 +59,11 @@ export function IssueDetailSideCards({
   linkedChangeRequests,
   linkedSessionId,
   projectId,
+  projectName,
   canOpenSession,
   onOpenSession,
+  onRunIssue,
+  onOpenProjectSettings,
   issueStatus,
   writebackPending,
   writebackError,
@@ -63,20 +75,25 @@ export function IssueDetailSideCards({
   linkedChangeRequests: LinkedChangeRequestSummary[];
   linkedSessionId: number | null;
   projectId: number;
+  projectName?: string | null;
   canOpenSession: boolean;
   onOpenSession: () => void;
+  onRunIssue?: (trigger: HTMLElement | null) => void;
+  onOpenProjectSettings?: () => void;
   issueStatus: string | null;
   writebackPending: boolean;
   writebackError: string | null;
   onRetryWriteback: () => void;
   onOpenChangeRequest?: (request: { provider: string; number: number }) => void;
   onReopenIssue?: () => void;
-}): JSX.Element | null {
-  const { messages } = useI18n();
+}): JSX.Element {
+  const { messages, t } = useI18n();
+  const [isLinkRemoteOpen, setIsLinkRemoteOpen] = useState(false);
   const hasSession = linkedSessionId != null;
-  if (projection == null && linkedChangeRequests.length === 0 && !hasSession) {
-    return null;
-  }
+  const canLaunch =
+    !hasSession &&
+    (issueStatus === "backlog" || issueStatus === "planning") &&
+    onRunIssue != null;
   const pendingMerge =
     issueStatus === "completed" &&
     projection != null &&
@@ -85,8 +102,56 @@ export function IssueDetailSideCards({
       (request) =>
         request.state == null || request.state.toLowerCase() === "open",
     );
+  const resolvedProjectName = projectName?.trim() || `#${projectId}`;
+
   return (
     <div className="issue-page__side issue-page__side--readonly">
+      {hasSession ? (
+        <aside
+          aria-label={messages.agentsFeature.sessionInfo}
+          className="issue-detail-side-card"
+        >
+          <IssueReadonlySessionPanel
+            canOpenSession={canOpenSession}
+            linkedSessionId={linkedSessionId}
+            projectId={projectId}
+            onOpenSession={onOpenSession}
+          />
+        </aside>
+      ) : (
+        <section
+          aria-label={t("issues.executionStatusTitle")}
+          className="issue-detail-side-card session-issue-panel__card"
+        >
+          <div className="session-issue-panel__header">
+            <h3 className="issue-detail__title">
+              {t("issues.executionStatusTitle")}
+            </h3>
+          </div>
+          <div aria-hidden="true" className="issue-detail__divider" />
+          <p className="issue-detail-side-card__hint">
+            {t("issues.noExecutionStarted")}
+          </p>
+          {canLaunch ? (
+            <Button
+              className="w-full"
+              size="sm"
+              type="button"
+              onClick={(event) => onRunIssue(event.currentTarget)}
+            >
+              <Play aria-hidden="true" size={13} strokeWidth={2} />
+              <span>{t("issues.launchExecution")}</span>
+            </Button>
+          ) : null}
+        </section>
+      )}
+
+      <IssueProjectAndLinksCard
+        projectName={resolvedProjectName}
+        projection={projection}
+        onOpenLinkRemote={() => setIsLinkRemoteOpen(true)}
+      />
+
       {projection != null ? (
         <IssueHostCard
           pendingMerge={pendingMerge}
@@ -96,6 +161,7 @@ export function IssueDetailSideCards({
           onRetryWriteback={onRetryWriteback}
         />
       ) : null}
+
       {linkedChangeRequests.map((request) => (
         <IssueLinkedChangeRequestCard
           key={`${request.provider}:${request.number ?? request.url}`}
@@ -107,17 +173,125 @@ export function IssueDetailSideCards({
           onReopenIssue={onReopenIssue}
         />
       ))}
-      {hasSession ? (
-        <aside aria-label={messages.agentsFeature.sessionInfo}>
-          <IssueReadonlySessionPanel
-            canOpenSession={canOpenSession}
-            linkedSessionId={linkedSessionId}
-            projectId={projectId}
-            onOpenSession={onOpenSession}
-          />
-        </aside>
-      ) : null}
+
+      <IssueLinkRemoteDialog
+        open={isLinkRemoteOpen}
+        projection={projection}
+        onOpenChange={setIsLinkRemoteOpen}
+        onOpenProjectSettings={onOpenProjectSettings}
+      />
     </div>
+  );
+}
+
+function IssueProjectAndLinksCard({
+  projectName,
+  projection,
+  onOpenLinkRemote,
+}: {
+  projectName: string;
+  projection: IssueDetailProjection | null;
+  onOpenLinkRemote: () => void;
+}): JSX.Element {
+  const { t } = useI18n();
+
+  return (
+    <section
+      aria-label={t("issues.projectAndLinksTitle")}
+      className="issue-detail-side-card session-issue-panel__card"
+    >
+      <div className="session-issue-panel__header">
+        <h3 className="issue-detail__title">
+          {t("issues.projectAndLinksTitle")}
+        </h3>
+        <Button
+          className="session-issue-panel__action"
+          size="xs"
+          type="button"
+          variant="outline"
+          onClick={onOpenLinkRemote}
+        >
+          <Plus aria-hidden="true" size={12} strokeWidth={2} />
+          <span>{t("issues.linkRemoteAction")}</span>
+        </Button>
+      </div>
+      <div aria-hidden="true" className="issue-detail__divider" />
+      <dl className="session-issue-panel__meta-list">
+        <div className="session-issue-panel__meta-row">
+          <dt>{t("issues.linkedProject")}</dt>
+          <dd>{projectName}</dd>
+        </div>
+      </dl>
+      {projection == null ? (
+        <p className="issue-detail-side-card__hint">
+          {t("issues.localTrackingOnly")}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function IssueLinkRemoteDialog({
+  open,
+  projection,
+  onOpenChange,
+  onOpenProjectSettings,
+}: {
+  open: boolean;
+  projection: IssueDetailProjection | null;
+  onOpenChange: (open: boolean) => void;
+  onOpenProjectSettings?: () => void;
+}): JSX.Element {
+  const { t } = useI18n();
+  const hostName =
+    projection == null
+      ? null
+      : projection.provider === "gitlab"
+        ? "GitLab"
+        : "GitHub";
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("issues.linkRemoteDialogTitle")}</DialogTitle>
+          <DialogDescription>
+            {t("issues.linkRemoteDialogDescription")}
+          </DialogDescription>
+        </DialogHeader>
+        {projection != null && hostName != null ? (
+          <p className="issue-detail-side-card__hint">
+            {t("issues.linkRemoteCurrentHost", {
+              host: hostName,
+              repo: projection.repo,
+            })}
+          </p>
+        ) : null}
+        <DialogFooter>
+          {onOpenProjectSettings ? (
+            <Button
+              size="sm"
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                onOpenChange(false);
+                onOpenProjectSettings();
+              }}
+            >
+              {t("issues.openProjectIssueSettings")}
+            </Button>
+          ) : null}
+          <Button
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+          >
+            {t("issues.closeDialog")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

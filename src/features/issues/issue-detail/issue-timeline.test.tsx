@@ -4,7 +4,9 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { USER_PROFILE_CHANGED_EVENT } from "../../../shared/commands/user-profile-commands";
@@ -13,7 +15,10 @@ import {
   getIssueTimeline,
   type IssueTimelineResponse,
 } from "../issue-commands";
-import { ISSUE_TIMELINE_CHANGED_EVENT } from "../issue-timeline-commands";
+import {
+  addIssueComment,
+  ISSUE_TIMELINE_CHANGED_EVENT,
+} from "../issue-timeline-commands";
 import { IssueTimeline } from "./issue-timeline";
 
 const eventState = vi.hoisted(() => ({
@@ -25,13 +30,29 @@ vi.mock("../issue-commands", () => ({
   getIssueTimeline: vi.fn(),
 }));
 
+vi.mock("../issue-timeline-commands", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../issue-timeline-commands")>();
+  return {
+    ...actual,
+    addIssueComment: vi.fn(),
+  };
+});
+
 vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: vi.fn((path: string) => `asset://${path}`),
 }));
 
-vi.mock("../../agents/agent-visuals", () => ({
-  getAgentLogoSrc: vi.fn((agentType: string) => `agent-logo:${agentType}`),
-}));
+vi.mock("../../../shared/agents/agent-visuals", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../shared/agents/agent-visuals")
+    >();
+  return {
+    ...actual,
+    getAgentLogoSrc: vi.fn((agentType: string) => `agent-logo:${agentType}`),
+  };
+});
 
 vi.mock("../../agents/message-stream/agent-markdown", () => ({
   AgentMarkdown: (props: { children: string }) => (
@@ -44,6 +65,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 const getIssueTimelineMock = vi.mocked(getIssueTimeline);
+const addIssueCommentMock = vi.mocked(addIssueComment);
 
 function emitTauriEvent(name: string, payload: unknown): void {
   const handlers = eventState.listeners.get(name);
@@ -78,6 +100,8 @@ describe("IssueTimeline", () => {
     eventState.listeners.clear();
     eventState.listenMock.mockReset();
     getIssueTimelineMock.mockReset();
+    addIssueCommentMock.mockReset();
+    addIssueCommentMock.mockResolvedValue(undefined);
     eventState.listenMock.mockImplementation(
       (eventName: string, handler: (event: { payload: unknown }) => void) => {
         const set =
@@ -92,7 +116,7 @@ describe("IssueTimeline", () => {
     );
   });
 
-  it("does not render the activity module when no entries exist", async () => {
+  it("renders empty state and composer when no entries exist instead of hiding", async () => {
     getIssueTimelineMock.mockResolvedValue({ entries: [] });
 
     renderTimeline();
@@ -103,11 +127,21 @@ describe("IssueTimeline", () => {
         projectId: 1,
       });
     });
-    expect(screen.queryByRole("region", { name: "Activity" })).toBeNull();
-    expect(screen.queryByText("Activity")).toBeNull();
+    const region = screen.getByRole("region", { name: "Comments & Activity" });
+    expect(region).toBeVisible();
+    expect(
+      within(region).getByRole("heading", { name: "Comments & Activity (0)" }),
+    ).toBeVisible();
+    expect(
+      within(region).getByText("Append in chronological order"),
+    ).toBeVisible();
+    expect(
+      within(region).getByText("No comments or activity yet"),
+    ).toBeVisible();
+    expect(within(region).getByPlaceholderText("Add a comment…")).toBeVisible();
   });
 
-  it("renders the created entry with a fallback avatar and relative time", async () => {
+  it("renders the created entry with a user initial fallback avatar and relative time", async () => {
     getIssueTimelineMock.mockResolvedValue({
       entries: [
         {
@@ -122,15 +156,16 @@ describe("IssueTimeline", () => {
     renderTimeline();
 
     expect(
-      await screen.findByRole("region", { name: "Activity" }),
+      await screen.findByRole("region", { name: "Comments & Activity" }),
     ).toBeVisible();
     expect(screen.getByText("Alice")).toBeVisible();
     expect(screen.getByText("created this Issue")).toBeVisible();
     expect(screen.getByText("2m ago")).toBeVisible();
-    expect(document.querySelector(".issue-timeline__avatar")).toHaveAttribute(
-      "src",
-      expect.stringContaining("default_user_profile"),
+    const avatarBox = document.querySelector(
+      '.issue-timeline__avatar-box[data-avatar-kind="user"]',
     );
+    expect(avatarBox).not.toBeNull();
+    expect(avatarBox).toHaveTextContent("A");
   });
 
   it("renders month and year relative times", async () => {
@@ -308,7 +343,7 @@ describe("IssueTimeline", () => {
     expect(screen.queryByText("added a comment")).toBeNull();
   });
 
-  it("renders remote avatarUrl and falls back to default avatar on error without using local avatar", async () => {
+  it("renders remote avatarUrl and falls back to initial avatar on error without using local avatar", async () => {
     getIssueTimelineMock.mockResolvedValue({
       entries: [
         {
@@ -372,42 +407,28 @@ describe("IssueTimeline", () => {
     const { container } = renderTimeline();
     await screen.findByText("maya");
 
-    const avatars = Array.from(
-      container.querySelectorAll<HTMLImageElement>(".issue-timeline__avatar"),
+    const avatarBoxes = Array.from(
+      container.querySelectorAll<HTMLElement>(".issue-timeline__avatar-box"),
     );
-    expect(avatars).toHaveLength(5);
-    expect(avatars[0]).toHaveAttribute(
-      "src",
-      "asset:///Users/alice/avatars/local-1.png",
-    );
-    expect(avatars[1]).toHaveAttribute(
+    expect(avatarBoxes).toHaveLength(5);
+    expect(
+      avatarBoxes[0].querySelector(".issue-timeline__avatar"),
+    ).toHaveAttribute("src", "asset:///Users/alice/avatars/local-1.png");
+    const mayaImg = avatarBoxes[1].querySelector(".issue-timeline__avatar")!;
+    expect(mayaImg).toHaveAttribute(
       "src",
       "https://avatars.githubusercontent.com/u/42",
     );
-    expect(avatars[2]).toHaveAttribute(
-      "src",
-      expect.stringContaining("default_user_profile"),
-    );
-    expect(avatars[3]).toHaveAttribute(
-      "src",
-      expect.stringContaining("default_user_profile"),
-    );
-    expect(avatars[4]).toHaveAttribute(
-      "src",
-      expect.stringContaining("default_user_profile"),
-    );
+    expect(avatarBoxes[2]).toHaveTextContent("G");
+    expect(avatarBoxes[3]).toHaveTextContent("L");
+    expect(avatarBoxes[4]).toHaveTextContent("N");
 
-    fireEvent.error(avatars[1]);
-    expect(avatars[1]).toHaveAttribute(
-      "src",
-      expect.stringContaining("default_user_profile"),
-    );
-    expect(avatars[1].getAttribute("src")).not.toContain("local-1.png");
-    expect(avatars[3].getAttribute("src")).not.toContain("local-1.png");
-    expect(avatars[4].getAttribute("src")).not.toContain("local-1.png");
+    fireEvent.error(mayaImg);
+    expect(avatarBoxes[1].querySelector(".issue-timeline__avatar")).toBeNull();
+    expect(avatarBoxes[1]).toHaveTextContent("M");
   });
 
-  it("falls back local user avatar on error without looping on default fallback and defaults missing agentType to codex", async () => {
+  it("falls back local user avatar to initial on error and defaults missing agentType to codex", async () => {
     getIssueTimelineMock.mockResolvedValue({
       entries: [
         {
@@ -447,29 +468,22 @@ describe("IssueTimeline", () => {
     const { container } = renderTimeline();
     await screen.findByText("Alice");
 
-    const avatars = Array.from(
-      container.querySelectorAll<HTMLImageElement>(".issue-timeline__avatar"),
+    const avatarBoxes = Array.from(
+      container.querySelectorAll<HTMLElement>(".issue-timeline__avatar-box"),
     );
-    expect(avatars[0]).toHaveAttribute(
+    const aliceImg = avatarBoxes[0].querySelector(".issue-timeline__avatar")!;
+    expect(aliceImg).toHaveAttribute(
       "src",
       "asset:///Users/alice/avatars/broken.png",
     );
-    expect(avatars[1]).toHaveAttribute(
-      "src",
-      expect.stringContaining("default_user_profile"),
-    );
-    expect(avatars[2]).toHaveAttribute("src", "agent-logo:codex");
+    expect(avatarBoxes[1]).toHaveTextContent("B");
+    expect(
+      avatarBoxes[2].querySelector(".issue-timeline__avatar"),
+    ).toHaveAttribute("src", "agent-logo:codex");
 
-    fireEvent.error(avatars[0]);
-    expect(avatars[0]).toHaveAttribute(
-      "src",
-      expect.stringContaining("default_user_profile"),
-    );
-    fireEvent.error(avatars[0]);
-    expect(avatars[0]).toHaveAttribute(
-      "src",
-      expect.stringContaining("default_user_profile"),
-    );
+    fireEvent.error(aliceImg);
+    expect(avatarBoxes[0].querySelector(".issue-timeline__avatar")).toBeNull();
+    expect(avatarBoxes[0]).toHaveTextContent("A");
   });
 
   it("reloads on valid user-profile-changed and issue-timeline-changed events and recovers from failedSrc", async () => {
@@ -584,14 +598,16 @@ describe("IssueTimeline", () => {
 
     const { container } = renderTimeline(2, 1);
     await screen.findByText("Alice");
-    const avatar = container.querySelector<HTMLImageElement>(
+    const avatarBoxes = container.querySelectorAll<HTMLElement>(
+      ".issue-timeline__avatar-box",
+    );
+    const aliceBox = avatarBoxes[0];
+    const aliceInitialImg = aliceBox.querySelector<HTMLImageElement>(
       ".issue-timeline__avatar",
     )!;
-    fireEvent.error(avatar);
-    expect(avatar).toHaveAttribute(
-      "src",
-      expect.stringContaining("default_user_profile"),
-    );
+    fireEvent.error(aliceInitialImg);
+    expect(aliceBox.querySelector(".issue-timeline__avatar")).toBeNull();
+    expect(aliceBox).toHaveTextContent("A");
 
     await act(async () => {
       emitTauriEvent(USER_PROFILE_CHANGED_EVENT, null);
@@ -611,7 +627,7 @@ describe("IssueTimeline", () => {
       await Promise.resolve();
     });
     await waitFor(() => {
-      expect(avatar).toHaveAttribute(
+      expect(aliceBox.querySelector(".issue-timeline__avatar")).toHaveAttribute(
         "src",
         "asset:///Users/alice/avatars/profile-2.png",
       );
@@ -623,25 +639,26 @@ describe("IssueTimeline", () => {
       await Promise.resolve();
     });
     await waitFor(() => {
-      expect(avatar).toHaveAttribute(
+      expect(aliceBox.querySelector(".issue-timeline__avatar")).toHaveAttribute(
         "src",
         "asset:///Users/alice/avatars/profile-3.png",
       );
     });
     expect(getIssueTimelineMock).toHaveBeenCalledTimes(3);
 
-    const avatarsAfterNullReload = container.querySelectorAll<HTMLImageElement>(
-      ".issue-timeline__avatar",
+    const boxesAfterNullReload = container.querySelectorAll<HTMLElement>(
+      ".issue-timeline__avatar-box",
     );
-    expect(avatarsAfterNullReload[1]).toHaveAttribute(
+    const mayaFirstImg =
+      boxesAfterNullReload[1].querySelector<HTMLImageElement>(
+        ".issue-timeline__avatar",
+      )!;
+    expect(mayaFirstImg).toHaveAttribute(
       "src",
       "https://avatars.githubusercontent.com/u/10",
     );
-    fireEvent.error(avatarsAfterNullReload[1]);
-    expect(avatarsAfterNullReload[1]).toHaveAttribute(
-      "src",
-      expect.stringContaining("default_user_profile"),
-    );
+    fireEvent.error(mayaFirstImg);
+    expect(boxesAfterNullReload[1]).toHaveTextContent("M");
 
     await act(async () => {
       emitTauriEvent(ISSUE_TIMELINE_CHANGED_EVENT, {
@@ -651,13 +668,12 @@ describe("IssueTimeline", () => {
       await Promise.resolve();
     });
     await waitFor(() => {
-      const updatedAvatars = container.querySelectorAll<HTMLImageElement>(
-        ".issue-timeline__avatar",
+      const updatedBoxes = container.querySelectorAll<HTMLElement>(
+        ".issue-timeline__avatar-box",
       );
-      expect(updatedAvatars[1]).toHaveAttribute(
-        "src",
-        "https://avatars.githubusercontent.com/u/11",
-      );
+      expect(
+        updatedBoxes[1].querySelector(".issue-timeline__avatar"),
+      ).toHaveAttribute("src", "https://avatars.githubusercontent.com/u/11");
     });
     expect(getIssueTimelineMock).toHaveBeenCalledTimes(4);
 
@@ -666,13 +682,12 @@ describe("IssueTimeline", () => {
       await Promise.resolve();
     });
     await waitFor(() => {
-      const latestAvatars = container.querySelectorAll<HTMLImageElement>(
-        ".issue-timeline__avatar",
+      const latestBoxes = container.querySelectorAll<HTMLElement>(
+        ".issue-timeline__avatar-box",
       );
-      expect(latestAvatars[1]).toHaveAttribute(
-        "src",
-        "https://avatars.githubusercontent.com/u/12",
-      );
+      expect(
+        latestBoxes[1].querySelector(".issue-timeline__avatar"),
+      ).toHaveAttribute("src", "https://avatars.githubusercontent.com/u/12");
     });
     expect(getIssueTimelineMock).toHaveBeenCalledTimes(5);
   });
@@ -742,7 +757,10 @@ describe("IssueTimeline", () => {
       nextIssue.reject(new Error("boom"));
       await Promise.resolve();
     });
-    expect(screen.queryByRole("region", { name: "Activity" })).toBeNull();
+    expect(screen.queryByText("FreshUser")).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Comments & Activity (0)" }),
+    ).toBeVisible();
 
     const lateUnmount = deferred<IssueTimelineResponse>();
     getIssueTimelineMock.mockReturnValueOnce(lateUnmount.promise);
@@ -753,5 +771,159 @@ describe("IssueTimeline", () => {
       lateUnmount.resolve({ entries: [] });
       await Promise.resolve();
     });
+  });
+
+  it("renders system (RedWhisk & Workflow Engine), agent (logo & abbr fallback), and user (with blank-name U fallback) avatars distinctly", async () => {
+    getIssueTimelineMock.mockResolvedValue({
+      entries: [
+        {
+          actionType: "issue_status_changed",
+          actor: { name: "RedWhisk", avatarPath: null, actorKind: "system" },
+          createdAt: Date.now() - 240_000,
+          source: "local",
+        },
+        {
+          actionType: "remote_origin",
+          actor: {
+            name: "工作流引擎",
+            avatarPath: null,
+            actorKind: "system",
+          },
+          commentBody: "#42",
+          createdAt: Date.now() - 180_000,
+          source: "local",
+        },
+        {
+          actionType: "agent_session_started",
+          actor: {
+            name: "架构师",
+            avatarPath: null,
+            actorKind: "agent",
+            agentType: "claude",
+          },
+          createdAt: Date.now() - 120_000,
+          source: "local",
+        },
+        {
+          actionType: "issue_comment_added",
+          actor: {
+            name: "Alice",
+            avatarPath: null,
+            actorKind: "user",
+          },
+          commentBody: "看起来不错",
+          createdAt: Date.now() - 60_000,
+          source: "local",
+        },
+        {
+          actionType: "issue_comment_added",
+          actor: {
+            name: "   ",
+            avatarPath: null,
+            actorKind: "user",
+          },
+          commentBody: "匿名评论",
+          createdAt: Date.now() - 30_000,
+          source: "local",
+        },
+      ],
+    });
+
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueTimeline issueId={2} projectId={1} />
+      </I18nProvider>,
+    );
+    await screen.findByText("RedWhisk");
+    expect(screen.getByText(/曾是远程 Issue #42/)).toBeInTheDocument();
+
+    const sysBoxes = container.querySelectorAll(
+      '.issue-timeline__avatar-box[data-avatar-kind="system"]',
+    );
+    expect(sysBoxes).toHaveLength(2);
+    expect(sysBoxes[0]?.querySelector("svg")).not.toBeNull();
+    expect(sysBoxes[1]?.querySelector("svg")).not.toBeNull();
+
+    const agentBox = container.querySelector(
+      '.issue-timeline__avatar-box[data-avatar-kind="agent"]',
+    );
+    expect(agentBox).not.toBeNull();
+    const agentImg = agentBox?.querySelector("img.issue-timeline__avatar");
+    expect(agentImg).toHaveAttribute("src", "agent-logo:claude");
+    fireEvent.error(agentImg!);
+    expect(agentBox?.querySelector("img")).toBeNull();
+    expect(agentBox).toHaveTextContent("CC");
+
+    const userBoxes = container.querySelectorAll(
+      '.issue-timeline__avatar-box[data-avatar-kind="user"]',
+    );
+    expect(userBoxes).toHaveLength(2);
+    expect(userBoxes[0]).toHaveTextContent("A");
+    expect(userBoxes[1]).toHaveTextContent("U");
+  });
+
+  it("supports comment submission, Cmd/Ctrl+Enter, blank guard, error preservation, and resets draft on issueId switch", async () => {
+    const user = userEvent.setup();
+    getIssueTimelineMock.mockResolvedValue({ entries: [] });
+    const pendingSubmit = deferred<void>();
+    addIssueCommentMock
+      .mockReturnValueOnce(pendingSubmit.promise)
+      .mockRejectedValueOnce(new Error("comment failed"))
+      .mockResolvedValueOnce(undefined);
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueTimeline issueId={2} projectId={1} />
+      </I18nProvider>,
+    );
+
+    const input = await screen.findByPlaceholderText("追加评论…");
+    const submitBtn = screen.getByRole("button", { name: "评论" });
+    expect(submitBtn).toBeDisabled();
+
+    // 空白输入拦截
+    await user.type(input, "   ");
+    expect(submitBtn).toBeDisabled();
+    fireEvent.submit(submitBtn.closest("form")!);
+    expect(addIssueCommentMock).not.toHaveBeenCalled();
+
+    // 正常提交期间防重，成功后清空草稿
+    await user.clear(input);
+    await user.type(input, "第一条本地评论");
+    expect(submitBtn).toBeEnabled();
+    await user.click(submitBtn);
+    expect(addIssueCommentMock).toHaveBeenCalledTimes(1);
+    expect(addIssueCommentMock).toHaveBeenCalledWith({
+      projectId: 1,
+      issueId: 2,
+      body: "第一条本地评论",
+    });
+    expect(submitBtn).toBeDisabled();
+
+    await act(async () => {
+      pendingSubmit.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(input).toHaveValue("");
+    });
+
+    // 提交失败保留输入并内联提示
+    await user.type(input, "失败后需保留");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(addIssueCommentMock).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "comment failed",
+    );
+    expect(input).toHaveValue("失败后需保留");
+
+    // 切换 issueId 重置草稿与错误态
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueTimeline issueId={3} projectId={1} />
+      </I18nProvider>,
+    );
+    expect(screen.getByPlaceholderText("追加评论…")).toHaveValue("");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

@@ -222,6 +222,7 @@ export function SingleWindowIssuesView({
       <IssuesActivity
         key={projectScope}
         projectId={projectScope}
+        projectName={scopedProject?.name ?? null}
         dragRegion
         requestedIssue={requestedIssue}
         requestedChangeRequest={matchedSingleProjectPrDetail}
@@ -375,6 +376,7 @@ export function SingleWindowIssuesView({
         <IssuesActivity
           key={drillProject.id}
           projectId={drillProject.id}
+          projectName={drillProject.name}
           dragRegion
           hideBoardHeader
           onCloseToParent={onExitIssuesDrill}

@@ -1,23 +1,17 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import defaultUserProfile from "@/assets/images/default_user_profile.png";
-
 import { AgentMarkdown } from "../../agents/message-stream/agent-markdown";
-import { getAgentLogoSrc } from "../../agents/agent-visuals";
 import { USER_PROFILE_CHANGED_EVENT } from "../../../shared/commands/user-profile-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { formatRelativeTime } from "../../../shared/time/relative-time";
 import { useTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
-import {
-  getIssueTimeline,
-  type IssueTimelineActor,
-  type IssueTimelineEntry,
-} from "../issue-commands";
+import { getIssueTimeline, type IssueTimelineEntry } from "../issue-commands";
 import {
   ISSUE_TIMELINE_CHANGED_EVENT,
   type IssueTimelineChangedEvent,
 } from "../issue-timeline-commands";
+import { IssueCommentComposer } from "./issue-comment-composer";
+import { IssueTimelineAvatar } from "./issue-timeline-avatar";
 
 interface IssueTimelineProps {
   projectId: number;
@@ -25,7 +19,7 @@ interface IssueTimelineProps {
 }
 
 export function IssueTimeline({ projectId, issueId }: IssueTimelineProps) {
-  const { messages } = useI18n();
+  const { messages, t } = useI18n();
   const timelineKey = `${projectId}:${issueId}`;
   const [timeline, setTimeline] = useState({
     key: timelineKey,
@@ -45,7 +39,7 @@ export function IssueTimeline({ projectId, issueId }: IssueTimelineProps) {
         }
       })
       .catch(() => {
-        // 时间轴读取失败时保持详情可用，并安全降级为不显示模块。
+        // 时间轴读取失败时保持评论输入与详情页可用，安全降级为空列表。
       });
   }, [issueId, projectId, timelineKey]);
 
@@ -59,8 +53,8 @@ export function IssueTimeline({ projectId, issueId }: IssueTimelineProps) {
     };
   }, [reload]);
 
-  // 评论自动发表或远程时间轴同步后后端广播 issue-timeline-changed，据此刷新当前 Issue 的时间轴
-  //（payload 为空或未带 issueId 时也刷新，作为兜底）。
+  // 评论自动发表、本地手动评论或远程时间轴同步后后端广播 issue-timeline-changed，
+  // 据此刷新当前 Issue 的时间轴（payload 为空或未带 issueId 时也刷新，作为兜底）。
   useTauriEvent<IssueTimelineChangedEvent | null | undefined>(
     ISSUE_TIMELINE_CHANGED_EVENT,
     (payload) => {
@@ -79,33 +73,50 @@ export function IssueTimeline({ projectId, issueId }: IssueTimelineProps) {
     reload();
   });
 
-  if (timeline.key !== timelineKey || timeline.entries.length === 0) {
-    return null;
-  }
+  const visibleEntries = timeline.key === timelineKey ? timeline.entries : [];
+  const sectionTitle = t("issues.timelineCommentsTitle");
 
   return (
-    <section
-      aria-label={messages.issues.timelineTitle}
-      className="issue-timeline"
-    >
+    <section aria-label={sectionTitle} className="issue-timeline">
       <div className="issue-detail__divider" />
-      <h2 className="issue-timeline__title">{messages.issues.timelineTitle}</h2>
-      <ol className="issue-timeline__entries">
-        {timeline.entries.map((entry, index) => (
-          <IssueTimelineEntryRow
-            key={`${entry.actionType}-${entry.createdAt}-${index}`}
-            entry={entry}
-          />
-        ))}
-      </ol>
+      <div className="issue-timeline__header">
+        <h2 className="issue-timeline__title">
+          {`${sectionTitle} (${visibleEntries.length})`}
+        </h2>
+        <span className="issue-timeline__hint">
+          {t("issues.timelineChronologicalHint")}
+        </span>
+      </div>
+      {visibleEntries.length === 0 ? (
+        <p className="issue-timeline__empty">{t("issues.timelineEmpty")}</p>
+      ) : (
+        <ol className="issue-timeline__entries">
+          {visibleEntries.map((entry, index) => (
+            <IssueTimelineEntryRow
+              key={`${entry.actionType}-${entry.createdAt}-${index}`}
+              entry={entry}
+              messages={messages}
+            />
+          ))}
+        </ol>
+      )}
+      <IssueCommentComposer
+        key={timelineKey}
+        issueId={issueId}
+        projectId={projectId}
+        onSubmitted={reload}
+      />
     </section>
   );
 }
 
-function IssueTimelineEntryRow({ entry }: { entry: IssueTimelineEntry }) {
-  const { messages } = useI18n();
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const avatarSrc = resolveActorAvatar(entry.actor, failedSrc);
+function IssueTimelineEntryRow({
+  entry,
+  messages,
+}: {
+  entry: IssueTimelineEntry;
+  messages: ReturnType<typeof useI18n>["messages"];
+}) {
   const actionText: Record<IssueTimelineEntry["actionType"], string> = {
     issue_created: messages.issues.timelineCreated,
     agent_session_started: messages.issues.timelineAgentSessionStarted,
@@ -122,60 +133,61 @@ function IssueTimelineEntryRow({ entry }: { entry: IssueTimelineEntry }) {
     (entry.actionType === "issue_comment_added" ||
       entry.actionType === "remote_comment") &&
     Boolean(entry.commentBody);
+  const isProgress =
+    entry.actionType === "agent_session_started" ||
+    entry.actionType === "issue_status_changed" ||
+    entry.actionType === "issue_review_marked" ||
+    entry.actionType === "issue_completed";
   const sourceLabel =
     entry.source === "remote"
       ? messages.issues.timelineSourceRemote
       : messages.issues.timelineSourceLocal;
 
+  const entryClassName = [
+    "issue-timeline__entry",
+    isComment ? "issue-timeline__entry--comment" : "",
+    isProgress ? "issue-timeline__entry--progress" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
-    <li
-      className={
-        isComment
-          ? "issue-timeline__entry issue-timeline__entry--comment"
-          : "issue-timeline__entry"
-      }
-    >
-      <span aria-hidden="true" className="issue-timeline__node" />
-      <div className="issue-timeline__meta">
-        <img
-          alt=""
-          className="issue-timeline__avatar"
-          src={avatarSrc}
-          onError={() => {
-            if (avatarSrc !== defaultUserProfile) {
-              setFailedSrc(avatarSrc);
-            }
-          }}
-        />
-        <span className="issue-timeline__actor">{entry.actor.name}</span>
-        {!isComment ? (
-          <span className="issue-timeline__action">
-            {actionText[entry.actionType]}
-            {entry.actionType === "remote_origin" && entry.commentBody
-              ? ` ${entry.commentBody}`
-              : ""}
-          </span>
-        ) : null}
-        <time
-          className="issue-timeline__time"
-          dateTime={new Date(entry.createdAt).toISOString()}
-        >
-          {formatRelativeTime(entry.createdAt, {
-            justNow: messages.issues.timelineJustNow,
-            minutesAgo: messages.issues.timelineMinutesAgo,
-            hoursAgo: messages.issues.timelineHoursAgo,
-            daysAgo: messages.issues.timelineDaysAgo,
-            monthsAgo: messages.issues.timelineMonthsAgo,
-            yearsAgo: messages.issues.timelineYearsAgo,
-          })}
-        </time>
-        <span className="issue-timeline__source">{sourceLabel}</span>
+    <li className={entryClassName}>
+      <div className="issue-timeline__aside">
+        <IssueTimelineAvatar actor={entry.actor} />
       </div>
-      {isComment && entry.commentBody ? (
-        <div className="issue-timeline__comment">
-          <AgentMarkdown>{entry.commentBody}</AgentMarkdown>
+      <div className="issue-timeline__main">
+        <div className="issue-timeline__meta">
+          <span className="issue-timeline__actor">{entry.actor.name}</span>
+          {!isComment ? (
+            <span className="issue-timeline__action">
+              {actionText[entry.actionType]}
+              {entry.actionType === "remote_origin" && entry.commentBody
+                ? ` ${entry.commentBody}`
+                : ""}
+            </span>
+          ) : null}
+          <span className="issue-timeline__source">{sourceLabel}</span>
+          <time
+            className="issue-timeline__time"
+            dateTime={new Date(entry.createdAt).toISOString()}
+          >
+            {formatRelativeTime(entry.createdAt, {
+              justNow: messages.issues.timelineJustNow,
+              minutesAgo: messages.issues.timelineMinutesAgo,
+              hoursAgo: messages.issues.timelineHoursAgo,
+              daysAgo: messages.issues.timelineDaysAgo,
+              monthsAgo: messages.issues.timelineMonthsAgo,
+              yearsAgo: messages.issues.timelineYearsAgo,
+            })}
+          </time>
         </div>
-      ) : null}
+        {isComment && entry.commentBody ? (
+          <div className="issue-timeline__comment">
+            <AgentMarkdown>{entry.commentBody}</AgentMarkdown>
+          </div>
+        ) : null}
+      </div>
     </li>
   );
 }
@@ -184,27 +196,4 @@ function isObjectPayload(payload: unknown): payload is Record<string, unknown> {
   return (
     typeof payload === "object" && payload !== null && !Array.isArray(payload)
   );
-}
-
-function resolveActorAvatar(
-  actor: IssueTimelineActor,
-  failedSrc: string | null,
-): string {
-  if (actor.actorKind === "agent") {
-    return getAgentLogoSrc(actor.agentType ?? "codex");
-  }
-  const candidate = resolveCandidateAvatarSrc(actor);
-  if (candidate !== null && failedSrc !== candidate) {
-    return candidate;
-  }
-  return defaultUserProfile;
-}
-
-function resolveCandidateAvatarSrc(actor: IssueTimelineActor): string | null {
-  if (actor.actorKind === "remote") {
-    const url = actor.avatarUrl?.trim();
-    return url ? url : null;
-  }
-  const path = actor.avatarPath?.trim();
-  return path ? convertFileSrc(path) : null;
 }
