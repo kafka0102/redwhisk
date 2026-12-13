@@ -256,6 +256,33 @@
         "sessionId": "required"
       }
     },
+    "AgentTeamDeleteImpact": {
+      "fields": {
+        "boundWorkflowNames": "required",
+        "isDefault": "required",
+        "isLastTeam": "required",
+        "teamId": "required"
+      }
+    },
+    "AgentTeamListResponse": {
+      "fields": {
+        "teams": "required"
+      }
+    },
+    "AgentTeamRecord": {
+      "fields": {
+        "createdAt": "required",
+        "description": "required",
+        "enableLeader": "required",
+        "id": "required",
+        "isDefault": "required",
+        "leaderMemberId": "required",
+        "maxDispatchRounds": "required",
+        "members": "required",
+        "name": "required",
+        "updatedAt": "required"
+      }
+    },
     "AgentUiCapabilities": {
       "fields": {
         "canShowModel": "required",
@@ -730,6 +757,11 @@
         "sessionId": "required"
       }
     },
+    "DeleteAgentTeamInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
     "DeleteIssueInput": {
       "fields": {
         "issueId": "required",
@@ -844,6 +876,11 @@
         "action": "required"
       }
     },
+    "DuplicateAgentTeamInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
     "EnsureProjectTerminalFailure": {
       "fields": {
         "configId": "required",
@@ -883,6 +920,16 @@
         "id": "required"
       }
     },
+    "GetAgentTeamDeleteImpactInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
+    "GetAgentTeamInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
     "GetIssueDetailInput": {
       "fields": {
         "issueId": "required",
@@ -915,6 +962,12 @@
     "GetSavedAgentSkillDeleteImpactInput": {
       "fields": {
         "id": "required"
+      }
+    },
+    "GetTeamMemberDeleteImpactInput": {
+      "fields": {
+        "memberId": "required",
+        "teamId": "optional"
       }
     },
     "GetUpdateStatusInput": {
@@ -1948,6 +2001,18 @@
         "scope": "required"
       }
     },
+    "SaveAgentTeamInput": {
+      "fields": {
+        "description": "optional",
+        "enableLeader": "optional",
+        "id": "optional",
+        "leaderClientKey": "optional",
+        "leaderMemberId": "optional",
+        "maxDispatchRounds": "optional",
+        "members": "optional",
+        "name": "required"
+      }
+    },
     "SaveIssueAttachmentDraftInput": {
       "fields": {
         "displayName": "required",
@@ -1987,6 +2052,22 @@
         "projectId": "optional",
         "scope": "required",
         "skillPaths": "required"
+      }
+    },
+    "SaveTeamMemberInput": {
+      "fields": {
+        "abbr": "optional",
+        "agentProfileId": "optional",
+        "availableSkillIds": "optional",
+        "avatarColor": "optional",
+        "clientKey": "optional",
+        "defaultModel": "optional",
+        "id": "optional",
+        "instructions": "optional",
+        "name": "required",
+        "requiredSkillIds": "optional",
+        "summary": "optional",
+        "toolPermission": "optional"
       }
     },
     "SavedAgentSkillContentResponse": {
@@ -2127,6 +2208,11 @@
         "themePreference": "required"
       }
     },
+    "SetDefaultAgentTeamInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
     "SetProjectGlobalVisibilityInput": {
       "fields": {
         "hiddenInAll": "required",
@@ -2237,6 +2323,33 @@
         "displayMode": "required",
         "providerSessionId": "required",
         "sessionId": "required"
+      }
+    },
+    "TeamMemberDeleteImpact": {
+      "fields": {
+        "isLeader": "required",
+        "memberId": "required",
+        "teamId": "required",
+        "workflowNodeRefs": "required"
+      }
+    },
+    "TeamMemberRecord": {
+      "fields": {
+        "abbr": "required",
+        "agentProfileId": "required",
+        "availableSkillIds": "required",
+        "avatarColor": "required",
+        "createdAt": "required",
+        "defaultModel": "required",
+        "id": "required",
+        "instructions": "required",
+        "name": "required",
+        "requiredSkillIds": "required",
+        "sortOrder": "required",
+        "summary": "required",
+        "teamId": "required",
+        "toolPermission": "required",
+        "updatedAt": "required"
       }
     },
     "TestAgentCommandInput": {
@@ -2445,6 +2558,14 @@
         "removed": "required",
         "worktreeLocation": "required",
         "worktreeSetupCommand": "required"
+      }
+    },
+    "WorkflowNodeMemberRef": {
+      "fields": {
+        "nodeId": "required",
+        "nodeName": "required",
+        "workflowId": "required",
+        "workflowName": "required"
       }
     },
     "WorkspaceChangedFile": {
@@ -3196,6 +3317,13 @@
         "completed",
         "failed",
         "canceled"
+      ]
+    },
+    "ToolPermission": {
+      "rename": "snake_case",
+      "variants": [
+        "read_only",
+        "read_write"
       ]
     },
     "UpdateCheckErrorCode": {

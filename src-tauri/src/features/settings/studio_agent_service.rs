@@ -11,6 +11,7 @@ use super::service::open_settings_database;
 use crate::agent::command_detector::{AgentCommandDetector, ShellAgentCommandDetector};
 use crate::db::agent_profile_repository::AgentProfileRepository;
 use crate::db::agent_session_repository::AgentSessionRepository;
+use crate::db::agent_team_repository::AgentTeamRepository;
 use crate::types::agent_profile::AgentType;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::studio_agent::{
@@ -127,13 +128,43 @@ pub fn get_agent_profile_delete_impact_in_connection(
     let active_session_count = AgentSessionRepository::new(connection)
         .count_running_sessions_by_profile_id(input.id)
         .map_err(studio_agent_database_error)?;
+    let team_member_refs = AgentTeamRepository::new(connection)
+        .list_active_member_refs_for_agent_profile(input.id)
+        .map_err(studio_agent_database_error)?;
 
     Ok(AgentProfileDeleteImpact {
         profile_id: input.id,
         is_last_profile,
         active_session_count,
-        team_member_refs: Vec::new(),
+        team_member_refs,
     })
+}
+
+pub(crate) fn delete_agent_profile_and_clear_team_refs(
+    connection: &Connection,
+    profile_id: i64,
+) -> Result<bool, rusqlite::Error> {
+    connection.execute_batch("SAVEPOINT delete_agent_profile_and_clear_team_refs;")?;
+    let result = (|| {
+        let deleted = AgentProfileRepository::new(connection).soft_delete_profile(profile_id)?;
+        if deleted {
+            AgentTeamRepository::new(connection).clear_agent_profile_references(profile_id)?;
+        }
+        Ok(deleted)
+    })();
+    match result {
+        Ok(deleted) => {
+            connection
+                .execute_batch("RELEASE SAVEPOINT delete_agent_profile_and_clear_team_refs;")?;
+            Ok(deleted)
+        }
+        Err(error) => {
+            let _ = connection.execute_batch(
+                "ROLLBACK TO SAVEPOINT delete_agent_profile_and_clear_team_refs; RELEASE SAVEPOINT delete_agent_profile_and_clear_team_refs;",
+            );
+            Err(error)
+        }
+    }
 }
 
 pub fn get_agent_profile_delete_impact_in_data_dir(

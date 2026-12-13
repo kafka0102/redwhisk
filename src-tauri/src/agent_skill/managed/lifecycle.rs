@@ -7,6 +7,8 @@ use super::staging::{
     settings_db_error, skill_not_found, write_file_atomically,
 };
 use crate::agent_skill::scanner::frontmatter::parse_skill_frontmatter;
+use crate::db::agent_team_repository::AgentTeamRepository;
+use crate::db::project_label_links_repository::ProjectLabelLinksRepository;
 use crate::db::project_label_repository::ProjectLabelRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::db::saved_agent_skill_repository::{SaveDualTrackSkillInput, SavedAgentSkillRepository};
@@ -121,10 +123,14 @@ pub fn get_saved_agent_skill_delete_impact_in_data_dir(
 ) -> Result<SavedAgentSkillDeleteImpact, CommandError> {
     let database = open_managed_database(data_dir)?;
     let skill_repo = SavedAgentSkillRepository::new(&database.connection);
-    let label_repo = ProjectLabelRepository::new(&database.connection);
+    let label_links_repo = ProjectLabelLinksRepository::new(&database.connection);
+    let team_repo = AgentTeamRepository::new(&database.connection);
     let skill = find_active_skill(&skill_repo, input.id)?;
-    let label_refs = label_repo
-        .list_label_names_referencing_skill(&skill.name)
+    let label_refs = label_links_repo
+        .list_label_names_for_skill(skill.id, &skill.name)
+        .map_err(settings_db_error)?;
+    let team_member_refs = team_repo
+        .list_active_member_refs_for_skill(skill.id)
         .map_err(settings_db_error)?;
     let location = match skill.source_kind {
         SkillSourceKind::Managed => skill.managed_path.clone(),
@@ -136,7 +142,7 @@ pub fn get_saved_agent_skill_delete_impact_in_data_dir(
         source_kind: skill.source_kind,
         location,
         label_refs,
-        team_member_refs: Vec::new(),
+        team_member_refs,
     })
 }
 
@@ -153,7 +159,7 @@ pub fn delete_saved_agent_skill_with_cleanup_in_data_dir(
 
 pub fn delete_saved_agent_skill_in_repos(
     skill_repo: &SavedAgentSkillRepository<'_>,
-    label_repo: &ProjectLabelRepository<'_>,
+    _label_repo: &ProjectLabelRepository<'_>,
     data_dir: Option<&Path>,
     input: DeleteSavedAgentSkillInput,
 ) -> Result<(), CommandError> {
@@ -169,16 +175,39 @@ pub fn delete_saved_agent_skill_in_repos(
         }
     }
 
-    label_repo
-        .clear_workflow_skill_references(&skill.name)
+    let connection = skill_repo.connection();
+    connection
+        .execute_batch("SAVEPOINT delete_saved_agent_skill_tx;")
         .map_err(settings_db_error)?;
-    if !skill_repo
-        .soft_delete_skill(skill.id)
-        .map_err(settings_db_error)?
-    {
-        return Err(skill_not_found(skill.id));
+    let tx_result = (|| {
+        AgentTeamRepository::new(connection)
+            .delete_skill_references(skill.id)
+            .map_err(settings_db_error)?;
+        ProjectLabelLinksRepository::new(connection)
+            .remove_skill_links_and_recompute_workflow_skill(skill.id, &skill.name)
+            .map_err(settings_db_error)?;
+        if !skill_repo
+            .soft_delete_skill(skill.id)
+            .map_err(settings_db_error)?
+        {
+            return Err(skill_not_found(skill.id));
+        }
+        Ok(())
+    })();
+    match tx_result {
+        Ok(()) => {
+            connection
+                .execute_batch("RELEASE SAVEPOINT delete_saved_agent_skill_tx;")
+                .map_err(settings_db_error)?;
+            Ok(())
+        }
+        Err(error) => {
+            let _ = connection.execute_batch(
+                "ROLLBACK TO SAVEPOINT delete_saved_agent_skill_tx; RELEASE SAVEPOINT delete_saved_agent_skill_tx;",
+            );
+            Err(error)
+        }
     }
-    Ok(())
 }
 
 pub fn save_local_saved_agent_skill(

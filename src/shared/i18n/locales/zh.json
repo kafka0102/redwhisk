@@ -1180,12 +1180,15 @@
     },
     "AGENT_PROFILE_VALIDATION_FAILED": {
       "agentProfileLimitExceeded": "全局和项目范围分别最多可保存 30 个智能体配置。",
+      "agentProfileNotFound": "绑定的智能体配置不存在或已删除。",
+      "agentTeamNotFound": "小队不存在或已删除。",
       "commandRequired": "Agent command 不能为空。",
       "labelColorInvalid": "Label 颜色必须是 #RRGGBB 格式。",
       "labelNameNotUnique": "全局 Label 名称必须唯一。",
       "labelNameRequired": "Label 名称不能为空。",
       "labelNameTooLong": "Label 名称最多 15 个字符。",
       "labelNotFound": "Label 不存在或已删除。",
+      "lastAgentTeamCannotDelete": "至少需保留 1 支小队，无法删除最后 1 支小队。",
       "nameRequired": "Agent Profile 名称不能为空。",
       "noProfileForAgentType": "未找到可用于当前 Agent 类型的 Agent Profile。",
       "profileDeleted": "Agent Profile 已删除。",
@@ -1202,7 +1205,13 @@
       "skillNameNotUnique": "全局 Skill 名称必须唯一。",
       "skillNameRequired": "Skill 名称不能为空。",
       "skillNotFound": "Skill 不存在或已删除。",
-      "skillNotManaged": "仅托管技能支持此操作。"
+      "skillNotManaged": "仅托管技能支持此操作。",
+      "teamAvatarColorInvalid": "成员头像色值必须是 #RRGGBB 格式。",
+      "teamLeaderMemberInvalid": "Leader 成员必须属于当前小队的成员列表。",
+      "teamMaxDispatchRoundsInvalid": "单次 @ 调度轮数上限必须大于等于 1。",
+      "teamMemberNameRequired": "小队成员名称不能为空。",
+      "teamMemberNotFound": "小队成员不存在或已删除。",
+      "teamNameRequired": "小队名称不能为空。"
     },
     "AGENT_SESSION_ALREADY_EXISTS": {
       "default": "当前 Issue 已存在关联 Agent Session。"

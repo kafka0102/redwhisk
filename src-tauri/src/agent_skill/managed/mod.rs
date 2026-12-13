@@ -11,6 +11,8 @@ mod content_and_delete_tests;
 #[cfg(test)]
 mod git_and_lifecycle_tests;
 #[cfg(test)]
+mod skill_team_impact_tests;
+#[cfg(test)]
 mod zip_security_tests;
 
 pub const MAX_SKILL_ARCHIVE_BYTES: usize = 20 * 1024 * 1024;

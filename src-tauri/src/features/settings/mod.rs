@@ -19,6 +19,8 @@ mod service;
 #[cfg(test)]
 mod studio_agent_service_tests;
 #[cfg(test)]
+mod studio_agent_team_impact_tests;
+#[cfg(test)]
 mod tui_hook_commands_tests;
 mod user_profile;
 

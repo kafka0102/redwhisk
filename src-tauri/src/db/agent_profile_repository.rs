@@ -13,6 +13,10 @@ impl<'connection> AgentProfileRepository<'connection> {
         Self { connection }
     }
 
+    pub fn connection(&self) -> &'connection Connection {
+        self.connection
+    }
+
     pub fn list_profiles_by_scope(
         &self,
         scope: &AgentScope,

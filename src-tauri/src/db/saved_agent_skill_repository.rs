@@ -29,6 +29,10 @@ impl<'connection> SavedAgentSkillRepository<'connection> {
         Self { connection }
     }
 
+    pub fn connection(&self) -> &'connection Connection {
+        self.connection
+    }
+
     pub fn list_skills(
         &self,
         scope_filter: Option<&AgentSkillScope>,

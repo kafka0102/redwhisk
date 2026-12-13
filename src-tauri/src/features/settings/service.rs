@@ -333,10 +333,11 @@ where
     }
 
     pub fn delete_agent_profile(&self, input: DeleteAgentProfileInput) -> Result<(), CommandError> {
-        let deleted = self
-            .repository
-            .soft_delete_profile(input.id)
-            .map_err(settings_database_error)?;
+        let deleted = super::studio_agent_service::delete_agent_profile_and_clear_team_refs(
+            self.repository.connection(),
+            input.id,
+        )
+        .map_err(settings_database_error)?;
 
         if deleted {
             return Ok(());

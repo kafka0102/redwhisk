@@ -1180,12 +1180,15 @@
     },
     "AGENT_PROFILE_VALIDATION_FAILED": {
       "agentProfileLimitExceeded": "Up to 30 agent profiles can be saved in each scope.",
+      "agentProfileNotFound": "Bound agent profile was not found or has been deleted.",
+      "agentTeamNotFound": "Agent team was not found or has been deleted.",
       "commandRequired": "Agent command is required.",
       "labelColorInvalid": "Label color must be in #RRGGBB format.",
       "labelNameNotUnique": "Global Label name must be unique.",
       "labelNameRequired": "Label name is required.",
       "labelNameTooLong": "Label name is limited to 15 characters.",
       "labelNotFound": "Label not found or already deleted.",
+      "lastAgentTeamCannotDelete": "At least one agent team must remain; the last team cannot be deleted.",
       "nameRequired": "Agent Profile name is required.",
       "noProfileForAgentType": "No Agent Profile available for the current Agent type.",
       "profileDeleted": "Agent Profile has been deleted.",
@@ -1202,7 +1205,13 @@
       "skillNameNotUnique": "Global Skill name must be unique.",
       "skillNameRequired": "Skill name is required.",
       "skillNotFound": "Skill not found or already deleted.",
-      "skillNotManaged": "Only managed skills support this operation."
+      "skillNotManaged": "Only managed skills support this operation.",
+      "teamAvatarColorInvalid": "Team member avatar color must be in #RRGGBB format.",
+      "teamLeaderMemberInvalid": "Leader member must belong to the current team's member list.",
+      "teamMaxDispatchRoundsInvalid": "Max dispatch rounds must be at least 1.",
+      "teamMemberNameRequired": "Team member name is required.",
+      "teamMemberNotFound": "Team member was not found or has been deleted.",
+      "teamNameRequired": "Team name is required."
     },
     "AGENT_SESSION_ALREADY_EXISTS": {
       "default": "An Agent Session is already linked to this Issue."

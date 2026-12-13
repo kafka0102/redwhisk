@@ -2,6 +2,7 @@
 // 详见 docs/architecture-design/backend-feature-first-refactor.md 与 ADR-0013。
 
 pub mod agent_session;
+pub mod agent_team;
 pub mod app_update;
 pub mod change_request;
 pub mod code_language;
