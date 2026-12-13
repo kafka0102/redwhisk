@@ -52,6 +52,15 @@ blocks: list[dict[str, object]] = []
 current: dict[str, object] | None = None
 diff_header_re = re.compile(r"^diff --git a/(.+?) b/(.+)$")
 hunk_header_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+ts_prod_path_re = re.compile(r"^src/.*\.(ts|tsx|js|jsx)$")
+ts_test_path_re = re.compile(r"\.(test|spec|browser\.test)\.(ts|tsx|js|jsx)$")
+opt_prop_re = re.compile(r"^(?:readonly\s+)?[A-Za-z_$][\w$]*\?:")
+default_assign_re = re.compile(r"\b[A-Za-z_$][\w$]*\s*=\s*(?![=>])")
+non_param_prefix_re = re.compile(
+    r"^(?:const|let|var|return|if|else|for|while|switch|case|type|interface|import|export|class|//|\*|<)"
+)
+added_opt_props: list[str] = []
+curr_new_line = 0
 
 
 def finalize_block(block: dict[str, object] | None, end_line: int) -> None:
@@ -65,6 +74,7 @@ for idx, line in enumerate(body_lines, start=1):
         finalize_block(current, idx - 1)
         m = diff_header_re.match(line.rstrip("\r\n"))
         guess_path = m.group(2) if m else ""
+        curr_new_line = 0
         current = {
             "path": guess_path,
             "a_path": m.group(1) if m else "",
@@ -91,6 +101,7 @@ for idx, line in enumerate(body_lines, start=1):
         if hm:
             start = int(hm.group(1))
             count = int(hm.group(2)) if hm.group(2) is not None else 1
+            curr_new_line = start
             src_ranges = current["src_ranges"]
             assert isinstance(src_ranges, list)
             if count == 0:
@@ -100,8 +111,33 @@ for idx, line in enumerate(body_lines, start=1):
                 src_ranges.append(f"L{start}" if start == end else f"L{start}-L{end}")
     elif line.startswith("+") and not line.startswith("+++"):
         current["adds"] = int(current["adds"]) + 1  # type: ignore[arg-type]
+        cur_path = str(current["path"])
+        if (
+            curr_new_line > 0
+            and ts_prod_path_re.match(cur_path)
+            and not ts_test_path_re.search(cur_path)
+        ):
+            stripped_add = line[1:].strip()
+            is_opt_prop = bool(opt_prop_re.match(stripped_add))
+            is_default_param = (
+                bool(default_assign_re.search(stripped_add))
+                and not non_param_prefix_re.match(stripped_add)
+                and (
+                    stripped_add.endswith(",")
+                    or stripped_add.endswith(")")
+                    or stripped_add.endswith("= {")
+                    or stripped_add.endswith("= [")
+                    or "}: {" in stripped_add
+                    or ") {" in stripped_add
+                )
+            )
+            if is_opt_prop or is_default_param:
+                added_opt_props.append(f"{cur_path}:{curr_new_line}: {stripped_add[:90]}")
+        curr_new_line += 1
     elif line.startswith("-") and not line.startswith("---"):
         current["dels"] = int(current["dels"]) + 1  # type: ignore[arg-type]
+    elif line.startswith(" "):
+        curr_new_line += 1
 
 finalize_block(current, len(body_lines))
 
@@ -364,9 +400,23 @@ elif max_callers > 0 and len(ordered_callers) > max_callers:
 else:
     caller_output_lines = [f"#   - {c}\n" for c in ordered_callers]
 
+opt_prop_output_lines: list[str] = []
+if added_opt_props:
+    opt_prop_output_lines.append(
+        "# Added optional props / defaults (check delete-to-fail tests):\n"
+    )
+    max_opt_props = 20
+    for item in added_opt_props[:max_opt_props]:
+        opt_prop_output_lines.append(f"#   - {item}\n")
+    if len(added_opt_props) > max_opt_props:
+        opt_prop_output_lines.append(
+            f"#   ... (omitted {len(added_opt_props) - max_opt_props} more optional props/defaults)\n"
+        )
+
 # 4. 计算精确 header 行数并输出头部 + 正文
 num_changed_lines = len(changed_files) if changed_files else 1
 num_caller_lines = len(caller_output_lines)
+num_opt_prop_lines = len(opt_prop_output_lines)
 # header 行结构:
 #   1: # Review Index
 #   1: # (diff L* 为导出文件行号，src L* 为真实源码行号)
@@ -374,8 +424,11 @@ num_caller_lines = len(caller_output_lines)
 #   N:   changed lines (or (none))
 #   1: # Direct callers:
 #   M:   caller lines (or (none) / omitted summary)
+#   K: optional props/defaults section (when non-empty)
 #   1: blank line
-header_lines = 1 + 1 + 1 + num_changed_lines + 1 + num_caller_lines + 1
+header_lines = (
+    1 + 1 + 1 + num_changed_lines + 1 + num_caller_lines + num_opt_prop_lines + 1
+)
 
 sys.stdout.write("# Review Index\n")
 sys.stdout.write("# (diff L* 为导出文件行号，src L* 为真实源码行号)\n")
@@ -410,6 +463,8 @@ else:
 
 sys.stdout.write("# Direct callers:\n")
 sys.stdout.writelines(caller_output_lines)
+if opt_prop_output_lines:
+    sys.stdout.writelines(opt_prop_output_lines)
 if not index_only:
     sys.stdout.write("\n")
     sys.stdout.writelines(body_lines)

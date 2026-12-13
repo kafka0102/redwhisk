@@ -260,6 +260,7 @@ if [[ ( "${mode}" == "worktree" || "${mode}" == "from" ) && -f "${cov_json}" ]];
     CBC_COV_JSON="${cov_json}" \
     CBC_WARN_ONLY="${warn_only}" \
     CBC_PROD_FILES="$(printf '%s\n' "${prod_files[@]}")" \
+    CBC_TEST_FILES="$(printf '%s\n' "${deduped_tests[@]}")" \
     node - <<'NODE'
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
@@ -272,6 +273,10 @@ const covJsonPath = process.env.CBC_COV_JSON;
 const warnOnly = process.env.CBC_WARN_ONLY === "1";
 const allowEnv = process.env.ALLOW_UNCOVERED_BRANCHES === "1";
 const prodFiles = (process.env.CBC_PROD_FILES || "")
+  .split(/\r?\n/)
+  .map((line) => line.trim())
+  .filter(Boolean);
+const testFiles = (process.env.CBC_TEST_FILES || "")
   .split(/\r?\n/)
   .map((line) => line.trim())
   .filter(Boolean);
@@ -413,11 +418,17 @@ if (allowEnv || warnOnly) {
   process.exit(0);
 }
 
+const firstFile = uncovered[0].file;
+const stem = path.basename(firstFile).replace(/\.[^.]+$/, "");
+const suggestedTest =
+  testFiles.find((tf) => path.basename(tf).startsWith(`${stem}.test.`)) ||
+  testFiles.find((tf) => path.dirname(tf) === path.dirname(firstFile)) ||
+  "<matching-test>";
 console.error(
-  "请为上述新增/改动分支补齐删掉即红的隔离测试或删除不可达死分支（确为不可测环境兜底可设 ALLOW_UNCOVERED_BRANCHES=1 放行）。",
+  `请为上述新增/改动分支补齐删掉即红的隔离测试或删除不可达死分支（确为不可测环境兜底可设 ALLOW_UNCOVERED_BRANCHES=1 放行）。`,
 );
 console.error(
-  "提示：首次收口补齐隔离测试期间可先跑 pnpm test:coverage-changed 确认 0 未覆盖分支，再跑一次 bash scripts/check-frontend-gates.sh；若此前已通过同生产代码的全量单测，补测后可直接运行 bash scripts/check-frontend-gates.sh --changed-tests-only 复验。",
+  `提示：补测收敛期间可用单文件窄口径快检：bash scripts/check-changed-branch-coverage.sh --files ${firstFile} --tests ${suggestedTest}；确认 0 未覆盖分支后再跑 bash scripts/check-frontend-gates.sh（同生产代码仅补测试可加 --changed-tests-only）。`,
 );
 process.exit(1);
 NODE

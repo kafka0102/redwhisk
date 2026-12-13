@@ -84,6 +84,20 @@ describe("chrome-measurement", () => {
         "no output",
       ),
     ).toBe(false);
+    // 存在空 <pre id="out"></pre> 且无致命 JS 报错 → true（渲染未刷出瞬态）
+    expect(
+      isTransientChromeEmptyMeasurement(
+        '<html><body><pre id="out"></pre></body></html>',
+        "",
+      ),
+    ).toBe(true);
+    // 存在空 <pre id="out"></pre> 但伴随致命 JS 报错 → false（直接暴露真实脚本错误）
+    expect(
+      isTransientChromeEmptyMeasurement(
+        '<html><body><pre id="out"></pre></body></html>',
+        "Uncaught TypeError: boom",
+      ),
+    ).toBe(false);
   });
 
   it("遇到瞬态空测量输出（CVDisplayLink 或空白 stdout）时重试 1 次，耗尽后抛错", () => {
@@ -398,6 +412,47 @@ describe("chrome-measurement", () => {
       }),
     ).toThrow(/did not return measurements/);
     expect(missingOutSpawn).toHaveBeenCalledTimes(1);
+
+    // 空 <pre id="out"></pre> 且无致命 JS 错误时允许自动重试 1 次恢复
+    const emptyOutRetrySpawn = vi
+      .fn()
+      .mockReturnValueOnce(
+        makeSpawnResult({
+          stdout: '<html><body><pre id="out"></pre></body></html>',
+          stderr: "",
+        }),
+      )
+      .mockReturnValueOnce(
+        makeSpawnResult({
+          stdout: '<pre id="out">{"retried":"empty-out"}</pre>',
+        }),
+      );
+    expect(
+      runChromeMeasurement<{ retried: string }>({
+        html: "<p>empty-out</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        spawn: emptyOutRetrySpawn as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toEqual({ retried: "empty-out" });
+    expect(emptyOutRetrySpawn).toHaveBeenCalledTimes(2);
+
+    // 空 <pre id="out"></pre> 伴随 Uncaught TypeError 时不重试，直接抛错
+    const fatalJsSpawn = vi.fn(() =>
+      makeSpawnResult({
+        stdout: '<html><body><pre id="out"></pre></body></html>',
+        stderr: "Uncaught TypeError: cannot read properties of null",
+      }),
+    );
+    expect(() =>
+      runChromeMeasurement({
+        html: "<p>fatal-js</p>",
+        tempPrefix: "redwhisk-test-chrome-",
+        spawn: fatalJsSpawn as never,
+        resolveBinary: () => "/mock/chrome",
+      }),
+    ).toThrow(/did not return measurements[\s\S]*Uncaught TypeError/);
+    expect(fatalJsSpawn).toHaveBeenCalledTimes(1);
   });
 
   it("chromeBinary 优先采用存在的 CHROME_PATH，无效路径时回退候选路径", () => {

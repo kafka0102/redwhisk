@@ -291,4 +291,37 @@ grep -Fq '#   - src/a_first.test.ts' "${uncapped_out}" ||
 if grep -Fq 'omitted ' "${uncapped_out}"; then
   fail "REVIEW_MAX_CALLERS=0 不应出现折叠摘要"
 fi
+if grep -Fq 'Added optional props / defaults' "${uncapped_out}"; then
+  fail "无新增可选 prop 或默认值时不应输出该区块: $(cat "${uncapped_out}")"
+fi
+
+echo "==> 新增 TS/TSX 可选 prop 与参数默认值进入清单，且 --with-callers 行号不偏移"
+cat >"${drepo}/src/mod-a/widget.tsx" <<'TSX'
+export function Widget({
+  title,
+  subtitle,
+  compact = false,
+}: {
+  title: string;
+  subtitle?: string;
+  compact?: boolean;
+}) {
+  return `${title}${subtitle ?? ""}${String(compact)}`;
+}
+TSX
+opt_diff_out="${tmp_dir}/out/opt-props.diff"
+REVIEW_DIFF_ROOT="${drepo}" bash "${script}" --with-callers "${opt_diff_out}"
+grep -Fq '# Added optional props / defaults (check delete-to-fail tests):' "${opt_diff_out}" ||
+  fail "缺少新增可选 prop/默认值索引标题: $(head -n 30 "${opt_diff_out}")"
+grep -Fq '#   - src/mod-a/widget.tsx:4: compact = false,' "${opt_diff_out}" ||
+  fail "缺少参数默认值 compact = false 条目: $(head -n 30 "${opt_diff_out}")"
+grep -Fq '#   - src/mod-a/widget.tsx:7: subtitle?: string;' "${opt_diff_out}" ||
+  fail "缺少可选 prop subtitle?: string 条目: $(head -n 30 "${opt_diff_out}")"
+widget_line_info="$(grep -E '^#   - src/mod-a/widget\.tsx \(diff L[0-9]+-L[0-9]+,' "${opt_diff_out}" || true)"
+[[ -n "${widget_line_info}" ]] ||
+  fail "缺少 widget.tsx diff 行号索引: $(head -n 30 "${opt_diff_out}")"
+widget_start="$(printf '%s\n' "${widget_line_info}" | sed -E 's/.*\(diff L([0-9]+)-L[0-9]+,.*/\1/')"
+widget_actual="$(sed -n "${widget_start}p" "${opt_diff_out}")"
+[[ "${widget_actual}" == "diff --git a/src/mod-a/widget.tsx b/src/mod-a/widget.tsx" ]] ||
+  fail "新增可选 prop 区块后第 ${widget_start} 行偏移，实际为: ${widget_actual}"
 echo "PASS: export review diff"

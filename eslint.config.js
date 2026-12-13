@@ -51,6 +51,7 @@ export default tseslint.config(
       "local/open-html-in-browser-result": "error",
       "local/require-dialog-portal": "error",
       "local/require-use-sync-external-store-server-snapshot": "error",
+      "@typescript-eslint/no-non-null-assertion": "error",
       // 未使用变量交由 @typescript-eslint 版本统一处理，避免与基础规则重复报错
       "no-unused-vars": "off",
       "@typescript-eslint/no-unused-vars": [
@@ -72,6 +73,7 @@ export default tseslint.config(
       "local/open-html-in-browser-result": "off",
       "local/require-dialog-portal": "off",
       "local/require-use-sync-external-store-server-snapshot": "off",
+      "@typescript-eslint/no-non-null-assertion": "off",
       "local/no-waitfor-mock-call-only": "error",
     },
   },
@@ -155,6 +157,33 @@ export default tseslint.config(
     ],
     rules: {
       "local/no-unbounded-grid-fr": "off",
+    },
+  },
+  {
+    // 19 处既有存量非空断言棘轮豁免；新增与未豁免生产文件禁止使用 `!` 非空断言。
+    files: [
+      "src/app/single-window/single-window-terminals-host-model.ts",
+      "src/features/agents/message-stream/use-agent-message-stream.ts",
+      "src/features/issues/issue-run/issue-run-dialog.tsx",
+      "src/features/issues/issue-run/issue-run-submit.ts",
+      "src/features/issues/issue-run/launch-workflow-panel.tsx",
+      "src/features/issues/issue-run/smart-launch-model.ts",
+      "src/features/issues/issue-run/use-issue-run-dialog-state.ts",
+      "src/features/settings/about-panel.tsx",
+      "src/features/studio/agents/studio-agent-delete-dialog.tsx",
+      "src/features/studio/teams/studio-team-delete-dialog.tsx",
+      "src/features/studio/teams/studio-team-member-editor.tsx",
+      "src/features/studio/teams/studio-teams-panel.tsx",
+      "src/features/studio/teams/use-studio-teams.ts",
+      "src/features/studio/teams/use-team-member-draft.ts",
+      "src/features/studio/workflows/studio-workflow-node-primitive-fields.tsx",
+      "src/features/studio/workflows/studio-workflows-panel.tsx",
+      "src/features/studio/workflows/use-studio-workflows.ts",
+      "src/features/studio/workflows/use-workflow-node-draft.ts",
+      "src/shared/agent-skills/saved-agent-skill-display.ts",
+    ],
+    rules: {
+      "@typescript-eslint/no-non-null-assertion": "off",
     },
   },
   {

@@ -163,6 +163,8 @@ set -e
   fail "新增含未覆盖分支应退出 1，实际为 ${uncovered_rc}：${uncovered_out}"
 grep -Fq 'src/demo/calc.ts:' <<<"${uncovered_out}" ||
   fail "阻断输出缺少精确文件路径与行号：${uncovered_out}"
+grep -Fq 'bash scripts/check-changed-branch-coverage.sh --files src/demo/calc.ts --tests src/demo/calc.test.ts' <<<"${uncovered_out}" ||
+  fail "阻断输出缺少单文件窄口径快检示例：${uncovered_out}"
 
 allow_uncov_out="$(
   PATH="${vitest_repo}/bin:${PATH}" ALLOW_UNCOVERED_BRANCHES=1 CBC_ROOT="${vitest_repo}" \

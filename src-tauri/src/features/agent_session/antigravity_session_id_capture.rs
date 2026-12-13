@@ -216,8 +216,12 @@ mod tests {
 
     fn create_db(db_path: &Path) -> Connection {
         let conn = Connection::open(db_path).expect("open sqlite db");
+        // 测试写线程与轮询只读线程并发访问同一库，开启 WAL 与忙等超时防止锁竞态触发 disk I/O error。
+        conn.busy_timeout(Duration::from_secs(2))
+            .expect("set busy timeout");
         conn.execute_batch(
-            "CREATE TABLE conversation_summaries (
+            "PRAGMA journal_mode = WAL;
+            CREATE TABLE conversation_summaries (
                 conversation_id TEXT PRIMARY KEY,
                 summary TEXT NOT NULL,
                 workspace_uris TEXT NOT NULL,
