@@ -13,14 +13,15 @@ projects
  │     ├─ issue_remote_events
  │     └─ issue_completion_flows
  ├─ project_forge_connections
- ├─ agent_profiles（project / global scope）
+ ├─ agent_profiles（自 0075 起存量活跃 project 提升为 global）
  ├─ agent_sessions ── session_events
+ │                 └─ skill_delivery_receipts（ON DELETE CASCADE）
  ├─ managed_worktrees ── worktree_session_refs
  ├─ project_terminal_configs
  ├─ project_terminal_shortcut_commands
  └─ project_labels
 
-saved_agent_skills 可为 global 或 project scope；issues.label_ids 保存标签 ID JSON。
+saved_agent_skills 自 0075 起为纯全局双轨技能表（source_kind: managed/local；存量 project 提升为 global）；issues.label_ids 保存标签 ID JSON。
 completion_attempts 保留历史完成尝试审计。
 ```
 
@@ -41,9 +42,11 @@ completion_attempts 保留历史完成尝试审计。
 | `issue_remote_events`                   | 远程系统事件             | `(issue_id, remote_event_id)` 唯一；`0072_issue_remote_event_avatar` 新增可空 `actor_avatar_url`（与 `issue_remote_comments.author_avatar_url` 均仅存安全 `http(s)` URL，重复同步仅在传入非空安全 URL 且既有值为空或变更时回填，不改写既有 `event_type`、`actor_login`、`payload_json` 与 `remote_created_at`）。不写入 `issue_actions`，也不进入本地评论唯一键 |
 | `issue_completion_flows`                | 完成流程状态             | 每 Issue 最多一条；phase 见状态机                                                            |
 | `issue_completion_writebacks`           | 完成写回幂等与待写回     | 每 Issue 一条。`completion_method` 为 `merge_to_base` 或 `open_pull_request`。失败把 `error_code` 留下，不改 `issues.status`。成功关闭或评论后不重复执行 |
-| `agent_profiles`                        | provider 配置            | `agent_type` 为 `codex` 或 `claude`；scope 为 `project` 或 `global`；软删除                  |
+| `agent_profiles`                        | provider 配置            | `agent_type` 支持 `codex` / `claude` / `opencode` / `grok` / `deepseek` / `antigravity`；自 `0075` 起存量活跃 `project` 配置提升为 `global`（`project_id = NULL`），界面仅管理全局配置；保留兼容列与软删除 |
 | `issue_attachments`                     | Issue 落盘附件元数据     | 路径、种类、大小和 preview 能力；Issue 删除级联                                              |
-| `project_labels` / `saved_agent_skills` | 设置域                   | scope + 可选 `project_id`；label 不再关联 agent profile                                      |
+| `project_labels`                        | 标签配置域               | scope + 可选 `project_id`；label 不再关联 agent profile                                      |
+| `saved_agent_skills`                    | 双轨全局技能库           | 自 `0075_dual_track_skills_and_delivery_receipts` 起扩展 `source_kind`（`'managed'` / `'local'`）、`source_origin`（`'git'` / `'zip'` / `'local_scan'` / `'local_manual'`）、`source_url`、`managed_path`、`content_sha256`、`summary`；存量活跃 `project` 行按 `lower(name)` 去重并提升为 `global`（保留 `scope`/`project_id` 兼容列） |
+| `skill_delivery_receipts`               | 会话技能物化交付回执     | `0075_dual_track_skills_and_delivery_receipts` 新增；`session_id` 外键关联 `agent_sessions(id) ON DELETE CASCADE`；记录 `skill_id`、`source_kind`（`'managed'` / `'local'`）、`skill_name`、`delivery_mode`（`'pointer_cli'` / `'codex_home'` / `'worktree_native_fallback'`）、`materialized_path`、`byte_size`、`content_sha256`、`verified`（`0/1`）与 `created_at`；索引 `idx_skill_delivery_receipts_session_id (session_id, id)` |
 | 终端配置两表                            | 项目终端声明与快捷命令   | 项目删除级联                                                                                 |
 | `change_requests`                       | PR/MR 列表快照           | `0065_change_requests` 新增。`state` 为 `open` / `draft` / `merged` / `closed`。唯一键是项目、provider、host、repo、number，另有 `(provider, host, external_id)`。`host` 小写。检查计数可空，三者都空表示未知。`remote_updated_at` 是 epoch milliseconds |
 | `change_request_issue_links`            | PR/MR 与 Issue 多对多    | 主键是 `(change_request_id, issue_id)`。`link_kind` 为 `closing` / `mentioned` / `branch` / `manual` |
@@ -80,5 +83,6 @@ completion_attempts 保留历史完成尝试审计。
 16. `0072_issue_remote_event_avatar` 给 `issue_remote_events` 增加可空 `actor_avatar_url TEXT`（登记在 `db/migration_list_tail.rs`），存量记录保持 `NULL`；重复同步时，`issue_remote_events` 仅在传入非空安全 URL 且既有 `actor_avatar_url` 为空或变更时回填，不改写既有 `event_type`、`actor_login`、`payload_json` 与 `remote_created_at`；`issue_remote_comments` 仅在传入非空安全 URL 且既有 `author_avatar_url` 为空或变更时回填 `author_avatar_url`，不改写既有 `body`、`remote_created_at` 与 `remote_updated_at`。不修改已发布 migration。
 17. `0073_issues_seven_stage_status` 沿用 `0068_agent_profiles_antigravity` 与 SQLite `PRAGMA writable_schema` 豁免机制（由 `src-tauri/src/db/migrations.rs` 执行，登记在 `src-tauri/src/db/migration_list_tail.rs`），原地改写 `sqlite_schema` 将 `issues.status` CHECK 约束从 4 态（`backlog` / `running` / `review` / `completed`）扩展为 7 态（`planning` / `backlog` / `running` / `review` / `blocked` / `completed` / `cancelled`）并将 `PRAGMA schema_version` 设为 `730000`，不重建表、不改写存量行与外键关联。不修改已发布 migration。
 18. `0074_multi_session_and_worktree_refcount`（登记在 `src-tauri/src/db/migration_list_tail.rs`）执行：`DROP INDEX IF EXISTS uidx_agent_sessions_issue_id`；为 `agent_sessions` 增加 `session_kind`（默认 `'single_execution'`，CHECK 约束为 `'single_execution'` / `'standalone'` / `'workflow_node'` / `'subagent'`）、`parent_session_id`（可空自引用外键 `ON DELETE SET NULL`）与 `workflow_run_node_id`（可空 TEXT）；将 `issue_id IS NULL` 存量行回填为 `session_kind = 'standalone'`；新建非唯一部分索引 `idx_agent_sessions_issue_active`、`idx_agent_sessions_parent_session_id` 与 `idx_agent_sessions_workflow_run_node`；新建 `managed_worktrees` 与 `worktree_session_refs`，将存量 `del = 0 AND workspace_mode = 'worktree'` 会话按 `workspace_path` 去重（取最新 `id`）登记到 `managed_worktrees`，仅为其中 `status IN ('running', 'stopped', 'crashed')` 会话插入 `worktree_session_refs` 租约，并同步重算 `ref_count` 与 `status`（`ref_count > 0` 为 `'active'`，否则 `'released'`）。不修改已发布 migration。
+19. `0075_dual_track_skills_and_delivery_receipts`（登记在 `src-tauri/src/db/migration_list_tail.rs`）执行：为 `saved_agent_skills` 新增 `source_kind`（`NOT NULL DEFAULT 'local'`，CHECK `'managed'` / `'local'`）、`source_origin`（`NOT NULL DEFAULT 'local_scan'`）、`source_url`、`managed_path`、`content_sha256`、`summary`（`NOT NULL DEFAULT ''`）6 列；按 `lower(name)` 对与现存活跃 `global` 重名或同 `lower(name)` 且 `id` 非最小的活跃 `project` 技能置 `del = 1` 后，将剩余 `scope = 'project' AND del = 0` 的 `saved_agent_skills` 与 `agent_profiles` 平滑提升为 `scope = 'global', project_id = NULL`；新建 `skill_delivery_receipts` 表（`session_id` 外键 `ON DELETE CASCADE` 到 `agent_sessions`，`delivery_mode` CHECK `'pointer_cli'` / `'codex_home'` / `'worktree_native_fallback'`）及索引 `idx_skill_delivery_receipts_session_id`。不修改已发布 migration。
 
 不得从 React 直接读写 SQLite，也不得用前端缓存替代状态事实源。

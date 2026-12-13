@@ -13,7 +13,7 @@ RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用
 - **变更请求（PR/MR）**：`变更请求`、`宿主合并方式`、`变更请求合并成立`、`源分支删除`、`变更请求合并写回`
 - **代码工作区与变更 Activity**：`代码工作区`、`可视文件预览`、`代码文件可编辑态`、`TS/JS 语言智能`、`文件 Tab 未保存圆点`、`变更 Activity`、`变更刷新`、`安全推送`、`同步更改`、`创建分支`、`合并分支`、`分支签出`、`提交上下文菜单`、`工作区路径上下文菜单`、`打开变更源文件`、`工作区路径重命名`、`工作区路径剪贴板`、`在浏览器中打开`、`Session Markdown 渲染预览`、`工作区路径就地新建`、`工作区路径删除`、`提交全部更改视图`、`提交变更摘要视图`、`工作区内容搜索`、`代码搜索侧栏`、`文件后缀统计`
 - **Agent 会话、消息流与运行时**：`Agent 分配`、`Issue 交付摘要`、`Session 输入草稿`、`Agent 输入指令与 Skill 补全`、`Turn`、`会话日志行`、`时间轴项`、`可折叠时间轴项`、`常驻正文`、`快照替换`、`打开回放`、`折叠项热区`、`展开中的折叠项`、`折叠项占位`、`折叠项回读位置`、`子智能体`、`主智能体`、`输出来源`、`执行时长`、`活跃时长`、`Turn 插入`、`排队追问`、`DeepSeek Harness`、`Agent Profile 页面可见性`、`Antigravity`、`内置智能体自动播种`、`Agent 展示形式`、`Agent Session`、`独立 Agent Session`、`历史独立 Session`、`Session 标题来源`、`Session 展示形式快照`、`展示形式切换`、`Issue Session 归档`、`Agent TUI 会话视图`、`完成回看`、`打开原始会话`、`消息流选择端点`、`消息流返回位置`、`TUI 终端返回位置`、`Provider 会话标识`、`Agent Session 续接`、`Agent 启用状态`、`智能体显示顺序`、`模型目录`、`内置模型回退列表`、`启动期模型选择`、`运行参数模型`、`Session Token 消耗`
-- **项目终端、项目管理与桌面窗口/更新**：`项目终端`、`Shell 类项目终端`、`命令型项目终端`、`终端 live 输出`、`终端可见订阅`、`终端会话日志`、`可用更新`、`版本提醒`、`版本提醒冷却`、`忽略版本`、`项目列表移除`、`删除项目`、`项目全局展示`、`项目置顶`、`项目 Issue 活动排序`、`单窗口工作台`、`应用主题偏好`、`已解析应用主题`、`已添加技能`、`技能路径条目`、`支持的智能体`、`技能刷新同步`
+- **项目终端、项目管理与桌面窗口/更新**：`项目终端`、`Shell 类项目终端`、`命令型项目终端`、`终端 live 输出`、`终端可见订阅`、`终端会话日志`、`可用更新`、`版本提醒`、`版本提醒冷却`、`忽略版本`、`项目列表移除`、`删除项目`、`项目全局展示`、`项目置顶`、`项目 Issue 活动排序`、`单窗口工作台`、`工作室`、`应用主题偏好`、`已解析应用主题`、`已添加技能`、`双轨技能`、`任务级指针式物化`、`技能交付回执`、`技能路径条目`、`支持的智能体`、`技能刷新同步`
 
 ## Language
 
@@ -347,7 +347,7 @@ DeepSeek 提供的本机智能体运行时，在 RedWhisk 中作为一种 Agent 
 _Avoid_: DeepSeek SDK、DeepSeek 模型接口、Codex App Server
 
 **Agent Profile 页面可见性**：
-Agent Profile 的设置列表、新建类型与任务运行选择是否向用户开放。DeepSeek Harness 的底层 provider、AgentType、存量 Profile/Session 与续接能力保留，但当前暂时隐藏其 Profile 管理入口并停止 `dsh` 自动播种；恢复时只调整集中式页面可见性判定。
+Agent Profile 的工作室列表、新建类型与任务运行选择是否向用户开放。DeepSeek Harness 的底层 provider、AgentType、存量 Profile/Session 与续接能力保留，但当前暂时隐藏其 Profile 管理入口并停止 `dsh` 自动播种（`discover_local_agent_clis` 与 `get_agent_profile_delete_impact` 亦排除 `DeepSeek`）；恢复时只调整集中式页面可见性判定（`src/shared/agents/agent-profile-visibility.ts`）。
 _Avoid_: 删除 DeepSeek 类型、关闭 DeepSeek provider、迁移存量数据
 
 **Antigravity**：
@@ -423,12 +423,12 @@ _Avoid_: 仅 Codex 语义的 id、前端伪造 id、与 RedWhisk session 主键�
 _Avoid_: 冷启动全新对话冒充续接、只读归档面板续接、无 providerSessionId 时静默新开会话、一刀切拒绝未归档独立 Session 续接
 
 **Agent 启用状态**（enabled）：
-某 Agent profile 是否处于可用状态的布尔标记，默认启用；禁用的 profile 在 Agent 表中以浅灰行底区分，且在「启动 Agent 会话」的选择列表中隐藏。启用状态不决定列表顺序。本期启用状态仅前端过滤、后端不做启动校验。
+某 Agent profile 是否处于可用状态的布尔标记，默认启用；禁用的 profile 在「工作室 → 智能体」左窄列表通过行内 `Switch` 区分（即时调用 `save_agent_profile` 落库），且在「启动 Agent 会话」的选择列表中隐藏。启用状态不决定列表顺序。本期启用状态仅前端过滤、后端不做启动校验。
 _Avoid_: 软删标记 del、dangerous 模式标记、用启用状态把行固定排到表尾
 
 **智能体显示顺序**：
-全应用一份、由用户拖拽决定的智能体配置先后；项目级与全局级混排，禁用行可以出现在任意位置，任一项目里的拖拽对所有项目生效。设置页表格与「启动 Agent 会话」的选择列表使用这份顺序，选择列表仍只显示启用项。
-_Avoid_: 按项目各存一份顺序、启用在前且同组按 id、项目级固定排在全局级之前、仅设置页本地排序
+全应用一份、由用户决定且全局共享的智能体配置先后；自 `0075_dual_track_skills_and_delivery_receipts` 将存量活跃项目级配置提升为全局后，在「工作室 → 智能体」左窄列表通过上移/下移按钮调整顺序并调用 `save_agent_display_order` 即时落库，禁用行可出现在任意位置。工作室列表与「启动 Agent 会话」的选择列表共用这份顺序，选择列表仍只显示启用项。
+_Avoid_: 按项目各存一份顺序、启用在前且同组按 id、维护项目级与全局级混排顺序、仅界面本地排序
 
 **项目列表移除**（从列表中移除）：
 将项目从工作台项目列表与顶栏项目选择器中隐藏，但不删除业务数据；以 `removed_at` 逻辑标记实现。执行前在对失活会话对账（`reconcile_unrecoverable_running_sessions_in_data_dir`）后校验是否存在有效 running turn（存在则返回 `ProjectValidationFailed`，`reason = "projectRunningTurnActive"`），放行后先调用 `terminate_project_runtime` 终止该项目空闲运行态。同一仓库路径再次创建项目时恢复原记录（保留 id、历史 `last_issue_activity_at` 与 Issue/Session 记录，同时重置 `hidden_in_all = false` 与 `pinned_at = NULL`），创建表单可覆盖名称与 worktree 设置。来源模式、同步与完成后动作先显示已保存的值，提交时按表单覆盖。统一移除确认弹窗通过「同时彻底删除该项目的所有历史数据」勾选框在「项目列表移除」（默认不勾选）与「删除项目」（勾选后二次警示并走硬删）间切换。
@@ -452,7 +452,7 @@ _Avoid_: 打开项目或修改设置就把项目顶到列表首位、独立 Sess
 
 **单窗口工作台**：
 `SingleWindowWorkbenchApp`（`src/app/single-window/single-window-workbench-app.tsx`）承载的主工作台壳层（经 `src/app/app-surface.ts` 的 `resolveAppSurface` 与独立浮窗 `SessionMonitorSurface` 分流），由 `src/app/single-window/use-single-window-workbench.ts` 的 `useSingleWindowWorkbench` 编排状态（初始 `projectScope = "all"`、`activeView = "issues"`），并在顶层挂载跨项目通知 `useAgentSessionNotifications`（`src/features/agents/session-notifications/use-agent-session-notifications.ts`）监听全项目 Turn 完成/失败/权限请求与会话状态迁移并受设置页「通知提醒」控制提示音：
-- **40px 通栏顶栏与 48px 左侧 6 图标栏**：`SingleWindowHeader`（`.workbench__header.sw-header`）左侧避让 macOS 红绿灯（非全屏 `92px`、全屏 `12px`），依次渲染应用 Logo（`20×20`）、`268px` 宽度项目下拉 `ProjectScopePopover` 与右侧 `UpdatePromptBadge`；`SingleWindowActivityBar`（`.activity-bar`）自上而下放置 `issues`（`Kanban`）、`sessions`（`Bot`）、`code`（`Code2`）、`changes`（`GitBranch`）、`terminals`（`Terminal`），分隔线后紧跟唯一设置入口 `settings`（`Bolt`），左下角不设独立设置按钮。
+- **40px 通栏顶栏与 48px 左侧 7 图标栏**：`SingleWindowHeader`（`.workbench__header.sw-header`）左侧避让 macOS 红绿灯（非全屏 `92px`、全屏 `12px`），依次渲染应用 Logo（`20×20`）、`268px` 宽度项目下拉 `ProjectScopePopover` 与右侧 `UpdatePromptBadge`；`SingleWindowActivityBar`（`.activity-bar`）自上而下放置 6 大业务入口：`issues`（`Kanban`）、`sessions`（`Bot`）、`code`（`Code2`）、`changes`（`GitBranch`）、`terminals`（`Terminal`）、`studio`（`LayoutGrid`），弹性空白与分隔线后紧跟沉底唯一设置入口 `settings`（`Bolt`），左下角不设独立设置按钮。
 - **统一 Issue & PR 常驻 Tab**：`IssueBoardHeader`（`src/features/issues/issue-board-header.tsx`）提供 `Issues | Pull Requests`（GitLab 下为 `Merge Requests`）双 Tab，并在共享 `IssuesActivity`（含只读/编辑/新建及 `ChangeRequestPanel` 详情态，配合 `useIssuePaneNavigation` 与正常流 `.issue-page--fullscreen`）中保持挂载可见；未保存脏表单切 Tab 或重点击当前 Tab 弹出确认对话框，保存中忽略切换。`SingleWindowIssuesView`（`src/app/single-window/single-window-issues-view.tsx`，已合入原 PR 视图）在 `"all"` 态顶部渲染常驻 `IssueBoardHeader`：未下钻显示 `SingleWindowGlobalIssuesBoard(hideHeader)`，下钻渲染无顶栏 `IssuesActivity(hideBoardHeader, onCloseToParent)`，取消旧「← 全部 Issues」双层返回栏；PR Tab 直接渲染跨项目 `ChangeRequestPanel` 并支持 Issue ↔ PR 同容器跨 Tab 跳转；单项目态直接挂载启用内部双 Tab 的 `IssuesActivity`。
 - **Session 保留风格与独立工作区视图**：可拖拽（`200–380px`，默认 `230px`）且支持 `Cmd/Ctrl+B` 折叠的 `SingleWindowSidebar`（`src/app/single-window/single-window-sidebar.tsx`）仅在 `activeView === "sessions"` 时显示，保留三态 Tab、`+` 草稿入口与三行 Session 卡片，右侧由 `SingleWindowDraftView`（`src/features/agents/single-window/single-window-draft-view.tsx`）或保活 `SingleWindowSessionsPane`（`src/features/agents/single-window/single-window-sessions-pane.tsx`）承接；「代码」「变更」「终端」拆为独立一级视图（`SingleWindowWorkspaceProjectView` 定义于 `src/app/single-window/single-window-workspace-project-view.tsx`，`SingleWindowTerminalsHost` 定义于 `src/app/single-window/single-window-terminals-host.tsx`），由 `useSingleWindowWorkbench`（`src/app/single-window/use-single-window-workbench.ts`）维护代码/变更共用局部记忆 `workspaceProjectId`（顶栏选项目 `X` 同步更新 `workspaceProjectId` 与 MRU，切回 `"all"` 保留当前 `workspaceProjectId`），并由 `useSingleWindowProjectMru`（`src/app/single-window/use-single-window-project-mru.ts`）独立维护纯内存态 `mruProjectIds` 与 `openedTerminalProjectIds`。
 _Avoid_: 底部重复设置按钮、左侧栏内重复项目选择器、双层「← 全部 Issues」返回条、独立的一级 PR 导航视图、三合一工作区混合视图
@@ -465,21 +465,39 @@ _Avoid_: 项目主题、终端独立配色表、强调色 / accent
 将应用主题偏好解析为 light 或 dark 后的结果（System 跟随操作系统）；驱动 `data-theme`、xterm 主题，以及 PTY 的 `COLORFGBG` 与 OSC 10/11/12 颜色应答。
 _Avoid_: 未解析的 System 字面量、项目级覆盖
 
+**工作室**（`StudioActivity`）：
+`src/features/studio/studio-activity.tsx` 承载的纯全局配置工作区，由左侧主导航第 6 位 `studio` 进入。左侧 `StudioMenu`（`src/features/studio/studio-menu.tsx`）无分组小标题、无分割线，直排 5 项：`agents`（智能体）、`skills`（技能）、`teams`（小队，占位）、`workflows`（工作流，占位）与 `labels`（标签）。其中「智能体」左窄列表支持上下排序、行内开关与折叠式本机发现 CLI 一键添加，右宽详情（`StudioAgentDetail`）采用类型左置、名称右置、显式保存、`ⓘ` 参数 Popover 复制、只读运行时模型能力探测（`projectId: null`）与条件 TUI Hook 卡片；「设置」页仅保留系统偏好与项目级配置（7 项菜单 + 浅色纯白侧栏），不再承载智能体、技能与标签。
+_Avoid_: 在设置页保留智能体/技能/标签入口、给工作室左侧菜单加分组小标题、在智能体配置页固定绑定默认模型
+
 **已添加技能**（Saved Agent Skill）：
-用户在项目设置「技能」中按名称与范围（全局 / 当前项目）显式添加的一条技能配置；唯一键为 `name + scope`（项目范围另绑 `project_id`）。配置持久化在 SQLite，供 Issue 工作流等按 agentType 选用；不等于磁盘上所有可扫描到的本地 skill 目录条目。
-_Avoid_: 本地 skill 索引条目、Agent profile、临时扫描结果
+用户在「工作室 → 技能」中按名称显式添加的纯全局双轨技能配置；自 `0075_dual_track_skills_and_delivery_receipts` 起存量活跃 `project` 技能平滑提升为 `global`（重名按 `lower(name)` 软删重复项目行），数据库保留 `scope` / `project_id` 兼容列，工作室界面彻底去除项目作用域筛选并按 `source_kind` 区分「托管（`managed`）」与「本机（`local`）」。配置持久化在 SQLite，供会话启动物化与 Issue 工作流选用，不等于磁盘上所有可扫描到的本地 skill 目录条目。
+_Avoid_: 在工作室技能页暴露项目作用域筛选、把本地扫描索引条目标记成已添加技能、临时扫描结果
+
+**双轨技能**（Dual-Track Skills）：
+在 `saved_agent_skills` 上通过 `source_kind`（`'managed'` | `'local'`）、`source_origin`（`'git'` | `'zip'` | `'local_scan'` | `'local_manual'`）、`source_url`、`managed_path`、`content_sha256` 与 `summary` 区分的两类纯全局技能资产：
+- **托管（`managed`）技能**：通过 Git 浅克隆（`install_skill_from_git`）或纯 Rust 安全 ZIP 解压（`install_skill_from_zip`，校验防路径穿越、禁 UNIX symlink、≤ 20 MiB / 500 文件、根含 `SKILL.md` 并剥离单层外壳）按 `overwrite` / `rename` / `skip` 冲突策略落盘至 `<data_dir>/skills/`；支持在线编辑 `SKILL.md` 并重算 SHA-256 与 `summary`（`update_managed_skill_content`）、Git 检查更新（`update_managed_skill`）以及严格限定在 `<data_dir>/skills/` 内的安全删盘；
+- **本机（`local`）技能**：引用 `AgentSkillIndex` 扫描到的本机目录（添加弹窗「本地目录」内置「刷新扫描」与 Base UI `Popover` Portal 防遮挡下拉），支持只读预览 `SKILL.md`（`read_saved_agent_skill_content` 返回 `editable: false`）、受 `reconcile` 对账维护且删除记录时绝不删除磁盘原文件。
+_Avoid_: 把托管副本放到用户工作区、允许 ZIP 含软链或路径穿越、删本机技能时误删磁盘原文件、用 `reconcile` 覆盖托管技能路径
+
+**任务级指针式物化**（Session Skill Materialization）：
+在启动 `WorkspaceMode::Worktree` 会话（`start_agent_session` 与 `start_standalone_agent_session`）前，由 `src-tauri/src/agent_skill/materialization/` 将本次勾选技能（`skillIds`）与工作流技能按 Provider 原生能力优先注入而不污染仓库：`Claude` 物化到 `<data_dir>/runtime/sessions/session-<id>/claude-plugin/` 并传入 `--plugin-dir`（`pointer_cli`）；`Codex` 物化到 `<data_dir>/runtime/sessions/session-<id>/codex-home/` 并注入隔离 `CODEX_HOME`（`codex_home`）；其余 Provider（`OpenCode` / `Grok` / `Antigravity` / `DeepSeek`）兜底写入 Worktree 发现目录（撞名重命名 `<name>-rw-<id>`、不覆盖非托管文件），同时生成 `<control_dir>/git-excludes` 并注入进程级 `GIT_CONFIG_COUNT=1` / `core.excludesFile` 保持 `.gitignore` 与 `.git/info/exclude` 零改动（`worktree_native_fallback`），并以 `runtime/worktree-materializations/<hash>.json` 维护 Worktree 级共享引用防止单会话退出误删兄弟共享会话路径。`WorkspaceMode::CurrentBranch` 跳过物化且零回执；会话启动失败、关闭或删除时由 `rollback_session_materialization` 幂等清理。
+_Avoid_: 修改仓库 `.gitignore` 或 `.git/info/exclude`、`CurrentBranch` 模式向仓库写入技能文件、单会话退出时误删兄弟共享会话仍在使用的 Worktree 兜底路径
+
+**技能交付回执**（Skill Delivery Receipt）：
+持久化在 `skill_delivery_receipts`（外键 `session_id REFERENCES agent_sessions(id) ON DELETE CASCADE`）的会话级技能物化审计记录，含 `skill_id`、`source_kind`、`skill_name`、`delivery_mode`（`pointer_cli` | `codex_home` | `worktree_native_fallback`）、`materialized_path`、`byte_size`、`content_sha256`、`verified` 与 `created_at`，通过 `list_session_skill_receipts` 查询（`src-tauri/src/features/agent_session/skill_materialization_commands.rs`）。
+_Avoid_: 仅靠启动参数推断已交付技能、未校验 `SKILL.md` 可读性与目录 SHA-256 即标记 `verified = 1`
 
 **技能路径条目**（skill path）：
-已添加技能上、某一 `agentType` 对应的一条本地 `SKILL.md` 路径记录；同一技能可含多条（多 Agent、或同 Agent 多根目录）。由添加时的本地扫描或技能刷新对账写入，不由用户手工编辑路径文本。
+已添加本机技能上、某一 `agentType` 对应的一条本地 `SKILL.md` 路径记录；同一技能可含多条（多 Agent、或同 Agent 多根目录）。由添加时的本地扫描或技能刷新对账写入，不由用户手工编辑路径文本。
 _Avoid_: 用户手填路径、仅展示用假路径
 
 **支持的智能体**：
-已添加技能当前 `skill_paths` 所覆盖的 Agent 类型集合（Codex / Claude / OpenCode / Grok）；设置列表以图标 + 名称展示，悬停 Tooltip / 表单只读区对每个 Agent **只展示一条 preferred 路径**（优先级：专属根 → `.agents/skills` → 其他共享根 → 其余；同级字典序）。存储仍可含同 Agent 多路径；同一物理目录可归属多个 Agent（见 [ADR-0025 多 Agent 技能根归属](docs/adr/0025-multi-agent-skill-root-ownership.md)）。
-_Avoid_: 当前技能路径列、Tooltip 罗列该 Agent 全部路径、单一 Agent 独占路径列
+「工作室 → 技能」中托管技能固定展示「托管」+「全部类型」；本机技能展示其 `skill_paths` 覆盖的 Agent 类型集合（Codex / Claude / OpenCode / Grok / Antigravity），详情区对每个 Agent **只展示一条 preferred 路径**（优先级：专属根 → `.agents/skills` → 其他共享根 → 其余；同级字典序）。存储仍可含同 Agent 多路径；同一物理目录可归属多个 Agent（见 [ADR-0025 多 Agent 技能根归属](docs/adr/0025-multi-agent-skill-root-ownership.md)）。
+_Avoid_: 当前技能路径列、罗列该 Agent 全部重复路径、单一 Agent 独占路径列
 
 **技能刷新同步**：
-对本地 skill 目录重扫并更新 `AgentSkillIndex` 内存索引后，按 `name + scope` 重算已添加技能的 `skill_paths` 写回数据库的过程。扫描器解析 `SKILL.md` YAML frontmatter 元数据（`name`、单行与 `|`/`>` 折叠 `description`、`user-invocable` 默认 `true`、`disable-model-invocation` 默认 `false`），Antigravity 全局根补齐 `~/.gemini/antigravity-cli/skills`、项目根补齐 `.gemini/skills` 与 `.agent/skills`（保留 `.agents/skills` 多 Agent 归属）；`merge_global_with_project` 按 `(name.to_ascii_lowercase(), agent_type)` 去重并在项目覆盖全局时置 `overrides_global = true`。`AgentSkillIndex` 按全局 + `project_id` + `(project_id, workspace_path)`（规范化 worktree 路径）分桶缓存，默认 `DEFAULT_SKILL_CACHE_TTL = 60s` 并配 `SkillRefreshKey` singleflight 防并发重入：`list_agent_skills` 0ms 同步返回缓存（冷 worktree 同步回落全局 + 主项目缓存）并在过期或冷 worktree 时后台静默 SWR 刷新，仅内容签名变化（`skills_signature_changed`）才广播 `agent-skills-updated`（含可选 `workspacePath`）；前端经共享 `src/shared/agent-skills/use-agent-skills.ts` 按作用域静默同步。项目 scope 对账源为项目扫描 ∪ 全局扫描（同 `name + agentType` 项目优先）；全局 scope 仅用全局扫描。手动 `refresh_agent_skills` 重扫全局 + 当前项目并对账 `saved_agent_skills`（传入 `workspacePath` 时同步刷新该 worktree 桶但不覆盖数据库）；启动静默只处理全局；进入项目技能页静默处理当前项目。对账源中找不到同名 skill 时保留配置并将 `skill_paths` 置空，不软删。
-_Avoid_: 仅刷新内存索引不对账 DB、项目对账只看项目目录、刷新即删除配置、把扫描 loading 当成列表行内骨架、跳过 worktree 隔离把 worktree 技能写进主项目或覆盖 `saved_agent_skills`、内容签名未变仍重复广播 `agent-skills-updated`、阻塞 `list_agent_skills` 等待同步扫盘
+对本地 skill 目录重扫并更新 `AgentSkillIndex` 内存索引后，按 `name + scope` 重算已添加**本机（`local`）**技能的 `skill_paths` 写回数据库的过程（`reconcile` 跳过 `source_kind = 'managed'` 行，避免改写托管路径）。扫描器解析 `SKILL.md` YAML frontmatter 元数据（`name`、单行与 `|`/`>` 折叠 `description`、`user-invocable` 默认 `true`、`disable-model-invocation` 默认 `false`），Antigravity 全局根补齐 `~/.gemini/antigravity-cli/skills`、项目根补齐 `.gemini/skills` 与 `.agent/skills`（保留 `.agents/skills` 多 Agent 归属）；`merge_global_with_project` 按 `(name.to_ascii_lowercase(), agent_type)` 去重并在项目覆盖全局时置 `overrides_global = true`。`AgentSkillIndex` 按全局 + `project_id` + `(project_id, workspace_path)`（规范化 worktree 路径）分桶缓存，默认 `DEFAULT_SKILL_CACHE_TTL = 60s` 并配 `SkillRefreshKey` singleflight 防并发重入：`list_agent_skills` 0ms 同步返回缓存（冷 worktree 同步回落全局 + 主项目缓存）并在过期或冷 worktree 时后台静默 SWR 刷新，仅内容签名变化（`skills_signature_changed`）才广播 `agent-skills-updated`（含可选 `workspacePath`）；前端经共享 `src/shared/agent-skills/use-agent-skills.ts` 按作用域静默同步。项目 scope 对账源为项目扫描 ∪ 全局扫描（同 `name + agentType` 项目优先）；全局 scope 仅用全局扫描。手动 `refresh_agent_skills` 重扫全局（传 `projectId` 时同步重扫项目）并对账 `saved_agent_skills`（传入 `workspacePath` 时同步刷新该 worktree 桶但不覆盖数据库）；启动静默只处理全局；进入「工作室 → 技能」或添加弹窗「本地目录」点击「刷新扫描」触发全局扫描与对账。对账源中找不到同名 skill 时保留配置并将 `skill_paths` 置空，不软删。
+_Avoid_: 仅刷新内存索引不对账 DB、让 `reconcile` 覆盖托管技能的 `skill_paths`、刷新即删除配置、把扫描 loading 当成列表行内骨架、跳过 worktree 隔离把 worktree 技能写进主项目或覆盖 `saved_agent_skills`、内容签名未变仍重复广播 `agent-skills-updated`、阻塞 `list_agent_skills` 等待同步扫盘
 
 **模型目录**（Model Catalog）：
 某一 Agent 在本机配置与受控 CLI 探测中声明的可选模型集合，是 RedWhisk 展示模型选项的来源（见 [ADR-0036](docs/adr/0036-agent-model-list-from-local-config.md) 与 [ADR-0065](docs/adr/0065-opencode-grok-cli-model-discovery-and-switching.md)）：

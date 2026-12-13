@@ -26,7 +26,10 @@
   - `src-tauri/src/features/agent_session/multi_session_launch.rs` 已内置父会话同项目同 Issue 校验（`parentSessionNotFound` / `parentSessionMismatch`）、同 `(issue_id, workflow_run_node_id)` 仅对 `del = 0 AND status != 'closed'` 的活跃排重（节点结束置为 `closed` 后返工重跑可重开），以及 `WorkspaceMode::Worktree` 优先复用同 Issue 已登记有效 RedWhisk 托管 Worktree（跳过重建与 `setup_command` 并递增租约引用计数，未知残留目录仍报 `IssueWorktreeOccupied`）。
   - Worktree 租约（`managed_worktrees` + `worktree_session_refs`）在 `ref_count` 归零时仅标记 `'released'` 而**不自动删盘**（保护节点交接、待验收与打回返工复用），仅显式清理或 `complete_issue_flow` 对账清盘前校验无其他活跃租约（否则返回 `worktreeInUse`）。
   - `list_issue_agent_sessions`（`ListIssueAgentSessionsResponse`）提供节点会话列表与 `IssueSharedWorktreeInfo`（含 `activeSessionIds` 与 `refCount`），可直接用于节点 ↔ 真实 Session 映射与工作流运行态关联。
-- **承接任务 03（`#16`）**：调用任务级指针式 Skill/常驻角色指令物化与交付回执校验器，在节点开启 Session 时准确注入角色上下文。
+- **承接任务 03（`#16`）**：
+  - 任务级指针式/兜底物化与回滚核心位于 `src-tauri/src/agent_skill/materialization/mod.rs`（`materialize_session_skills`、`rollback_session_materialization`）及服务层衔接 `src-tauri/src/features/agent_session/skill_materialization.rs`（与 `skill_materialization_launch.rs`），按 Claude `--plugin-dir`（`pointer_cli`）、Codex 隔离 `CODEX_HOME`（`codex_home`）及兜底发现目录 + 进程级 `GIT_CONFIG_COUNT=1` / `core.excludesFile` 防污染 + Worktree 级引用清单安全回滚注入 `skillIds`。
+  - 每次物化经 `SkillDeliveryReceiptRepository`（`src-tauri/src/db/skill_delivery_receipt_repository.rs`）持久化至 `skill_delivery_receipts`（外键 `ON DELETE CASCADE` 到 `agent_sessions`），并暴露 `list_session_skill_receipts`（`src-tauri/src/features/agent_session/skill_materialization_commands.rs`）供节点/回执校验。
+  - **审查交接关注点**：① `resume_tui_agent_session` 与 `relaunch_tui` 暂未对称重建技能注入（及结构化续接/重拉失败控制目录清理），工作流节点续接/重拉如携带技能需同步补齐；② 结构化兜底会话 `running` 期间触发完成流程时 `read_git_snapshot` 暂未携带 `core.excludesFile`。
 - **承接任务 04（`#17`）**：消费 `agent_teams`、`team_members`、`workflow_definitions`（含 `interactive / agent / script / approval` 四类原语及 `max_reworks = 1` 默认值）。
 - **承接任务 05/06（`#18`/`#19`）**：响应来自「启动执行」弹窗的 `workflow` 启动请求，向「执行」工作区推送运行状态、待人工确认通知（触发任务 06 的角标与银白扫光）和成员会话映射。
 
