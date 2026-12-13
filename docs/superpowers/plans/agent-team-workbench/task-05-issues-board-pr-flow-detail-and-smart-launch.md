@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 可开始 |
+| 状态 | 已完成 |
 | GitHub Issue | [#18](https://github.com/kafka0102/redwhisk/issues/18) |
 | 前置依赖 | [任务 01（`#14`）](./task-01-global-all-issue-bugfix-and-7-stage-model.md)、[任务 04（`#17`）](./task-04-global-teams-workflows-and-multi-link-labels.md) |
 | 直接后续 | [任务 06（`#19`）](./task-06-execution-workbench-tabs-rail-and-unified-composer.md)、[任务 07（`#20`）](./task-07-deterministic-workflow-engine-mvp-and-bridges.md)、[任务 09（`#22`）](./task-09-unified-issue-links-tracker-port-and-outbox-sync.md) |
@@ -87,17 +87,65 @@
 
 ## 验收标准
 
-- [ ] 看板/列表双模式、PR 全宽列表→详情流与全站纯「返回」按钮均与原型一致，无废弃筛选芯片或列头角色文案。
-- [ ] Issue 详情顶栏只留常驻纯状态下拉（不含「移至：」，含「已取消」且无重复启动/取消按钮）；评论与动态每条均有清晰左置头像。
-- [ ] 启动弹窗支持单 Agent 选择技能与默认折叠小队分步覆写；带标签 Issue 启动时按关联顺序排前并默认命中首个工作流/技能，单测全覆盖。
-- [ ] 全量前端与 Rust 门禁（含浏览器测试如涉及导航/交互）全部通过。
+- [x] 看板/列表双模式、PR 全宽列表→详情流与全站纯「返回」按钮均与原型一致，无废弃筛选芯片或列头角色文案。
+- [x] Issue 详情顶栏只留常驻纯状态下拉（不含「移至：」，含「已取消」且无重复启动/取消按钮）；评论与动态每条均有清晰左置头像。
+- [x] 启动弹窗支持单 Agent 选择技能与默认折叠小队分步覆写；带标签 Issue 启动时按关联顺序排前并默认命中首个工作流/技能，单测全覆盖。
+- [x] 全量前端与 Rust 门禁（含浏览器测试如涉及导航/交互）全部通过。
 
 ---
 
 ## 计划校准
 
-（待开工校准；已同步任务 01 `#14` 与任务 04 `#17` 实际交付契约：包括 `src/shared/issues/` 7 阶段模型、`src-tauri/migrations/0076_agent_teams_workflows_and_multi_link_labels.sql` 表结构、`src/shared/commands/{agent-team,workflow,label}-commands.ts`、改造 `src/features/issues/issue-run/issue-run-dialog.tsx` 消费 `skillIds`/`workflowIds` 以及补齐 `projects.default_workflow_id` 项目设置选择器，见「上游承接」）
+1. **无关联会话 `backlog` / `planning` Issue 保留编辑页路径（`IssueEditablePage`）与只读详情分离**：
+   - 原计划：Issue 详情顶栏仅保留常驻纯状态下拉与更多菜单，全页仅在右侧边栏「执行状态」保留唯一启动按钮。
+   - 实际调整：通过 `isDirectEditableBacklog`（`src/features/issues/issue-detail/issue-detail-mode.ts`）识别无关联会话的 `backlog` / `planning`（含 `local` 与 `remote`）Issue，保持直进编辑页 `IssueEditablePage`（`src/features/issues/issue-detail/issue-editable-page.tsx`，无右侧边栏），仍保留编辑态运行按钮；已有会话或非直接编辑态则进入只读详情页 `IssueReadOnlyPage`（`src/features/issues/issue-detail/issue-read-only-page.tsx`），顶栏仅留常驻纯状态下拉 `IssueStatusMenu` + `IssueMoreMenu`，全页唯一执行主按钮（`▶ 启动执行` 或 `前往执行页处理 →`）与 `+ 关联远端` 均收口至常驻右侧边栏 `IssueDetailSideCards`。
+   - 原因与下游影响：保留 `backlog` / `planning` 新建后直接改稿并启动的连贯体验，同时不破坏只读详情页与原型布局；任务 06 与任务 09 承接只读详情页时间轴与右侧「项目与关联」挂点即可。
+2. **小队工作流模式的 T07 前过渡启动解析（`resolveWorkflowTransitionLaunch`）**：
+   - 原计划：弹窗提交「小队工作流」在任务 07 确定性工作流引擎落地前可先占位或复用单次执行入口。
+   - 实际调整：在 `src/features/issues/issue-run/smart-launch-model.ts` 正式落地 `WorkflowNodeOverride`、`WorkflowLaunchPayload`、`DirectLaunchPayload`、`SmartLaunchPayload` 与 `resolveWorkflowTransitionLaunch`，并在 `src/features/issues/issue-run/issue-run-submit.ts`（`submitIssueRunLaunch`）中取工作流首个启用 AI 节点（优先 `overrides[nodeId]`，否则回退小队成员或已启用智能体），组装工作流上下文提示词并调用 `startAgentSession`（透传 `model` 与 `skillIds`）启动真实会话及跳转执行页；同步放行后端 `validate_issue_session_launch_policy`（`src-tauri/src/features/agent_session/multi_session_launch.rs`）对 `IssueStatus::Planning` 的单/多会话启动。
+   - 原因与下游影响：T05 即可端到端跑通小队选择、分阶段覆写与带技能启动并跳转执行页；任务 07 落地确定性工作流引擎时只需替换 `submitIssueRunLaunch` 中的 `resolveWorkflowTransitionLaunch` 过渡分支。
+3. **双模式启动弹窗子模块拆分、Allowlist 收敛与浏览器布局溢出修复**：
+   - 原计划：在 `src/features/issues/issue-run/issue-run-dialog.tsx` 内改造双模式与标签推荐排序。
+   - 实际调整：拆出 `launch-workflow-panel.tsx`、`launch-direct-panel.tsx`、`use-issue-run-dialog-state.ts`、`use-launch-profile-models-cache.ts`、`issue-run-context-loader.ts`、`issue-run-submit.ts` 与 `issues-activity-run-slot.tsx`，使 `issue-run-dialog.tsx` 降至 379 行并清除 `scripts/frontend-file-size-allowlist.txt` 中的对应条目，同时从 `scripts/frontend-feature-boundary-allowlist.txt` 移除 `-> ../../settings/settings-commands` 条目；但出于兼容既定会话资格与重开启动链，仍保留 `-> ../../agents/agent-launch-eligibility` 与 `-> ../../agents/agent-session-commands` 两条既有跨边界豁免。在 Ticket 06 真实浏览器布局实测中修复 `.issue-dialog__status-popup` 右对齐（`right: 0; left: auto;`）、`SelectTrigger`（`src/components/ui/select.tsx`）收缩链与技能摘要 Badge 长文本截断溢出。
+   - 原因与下游影响：消除 `issue-run-dialog.tsx` 体积超限与部分跨边界历史债务，将剩余 `-> ../../agents/agent-launch-eligibility` 与 `-> ../../agents/agent-session-commands` 两条既有跨边界豁免记为后续迁移至 `src/shared/` 的遗留差异；确保窄视口与 `.activity-keep-alive-host[hidden]` 跨宿主 Portal 场景无遮挡或横向溢出。
 
 ## 完成记录
 
-（尚未开始）
+### 分票交付与 Commit 清单（分支 `issue-513-redwhisk`，基线 `494bf099`）
+
+1. **Ticket 01（Commit `c6172746797cd927f364e810b734c1b8a1f8dad3`）**：放行 `planning` 启动并新增用户评论命令与默认工作流设置
+   - 后端放行 `IssueStatus::Planning` 启动：`src-tauri/src/features/agent_session/multi_session_launch.rs`（`validate_issue_session_launch_policy` 单会话放行 `Planning | Backlog`，多会话放行 `Planning | Backlog | Running | Review`）及 `planning_launch_tests.rs` 等；
+   - 新增本地评论命令：`src-tauri/src/types/issue.rs` 新增 `AddIssueCommentInput`，`src-tauri/src/features/issue/service.rs` 新增 `add_user_issue_comment` / `add_issue_comment_in_data_dir`，`src-tauri/src/features/issue/comment_commands.rs` 暴露 `add_issue_comment`（于 `src-tauri/src/lib.rs` 注册），成功后广播 `issue-timeline-changed`（`IssueTimelineChangedEvent`）与 `project-list-changed`（`reason = "issue_activity"`）；前端 `src/features/issues/issue-timeline-commands.ts` 导出 `AddIssueCommentInput` 与 `addIssueComment`；
+   - 补齐项目默认工作流读写：`src-tauri/src/types/project.rs`（`ProjectSummary`、`ProjectListItem` 新增 `default_workflow_id`，`UpdateProjectSettingsInput` 新增三态 `default_workflow_id` 校验 `workflowNotFound`）及 `src-tauri/src/db/project_repository.rs`、`src-tauri/src/features/project/service.rs`；前端 `ProjectRecord` / `ProjectSummary`、`src/features/project/project-details-form.tsx`（`ProjectDetailsForm` `afterWorktreeLocation` 插槽）与 `src/features/settings/settings-general-panel.tsx`（`GeneralSettingsPanel`）接入选择器；同步 `docs/architecture-design/tauri-contract.md` 与 `src/shared/commands/__parity__/rust-dto-signatures.json`。
+2. **Ticket 02（Commit `8e3b8e07d9386c2670d8c62faa24018e712d61f1`）**：收敛全站纯「返回」按钮并改造全宽 PR 列表详情流
+   - 新增 `src/shared/layout/back-button.tsx`（`BackButton`，`ChevronLeft` + 纯「返回」/「Back」），统一收敛 Issue 详情、PR 列表、PR 详情、Studio 小队/工作流详情、All 态代码/变更返回项目列表、Subagent 返回主会话（保留向导「上一步」）；
+   - 修改 `src/features/issues/issue-board-header.tsx`、`src/features/issues/issues-activity-board.tsx`、`src/app/single-window/single-window-issues-view.tsx`、`src/features/issues/change-request-list.tsx` 与 `src/features/issues/change-request-detail-header.tsx`，移除 `Issues | Pull requests` 双 Tab，改由顶栏最右侧 PR 图标按钮进入全宽 `ChangeRequestList` → 独立 `ChangeRequestDetailPage`。
+3. **Ticket 03（Commit `15965020b7242774d7cb9490009f13b8c80dd730`）**：统一 Issues 双模式看板列表顶栏并清理来源筛选与需介入标记
+   - 统一单项目与 `All` 态顶栏排布（同步+刷新 → 标题/`#number`/`externalNumber` 检索 → 看板/列表切换 → `+ 新建 Issue` → PR 图标），新增 `src/app/single-window/use-global-issues-board-data.ts` 补齐 `All` 态列表模式与 `开放中` / `已关闭` 分桶（遵循 `isTerminalIssueStatus` 与 `enableCancelledStage`），卡片/列表仅无会话 `backlog` 显示快捷 `▶ 启动`；
+   - 删除废弃 `src/features/issues/issue-source-filter.tsx` 及看板卡片 `.issue-card__attention` 标记并清理相关 i18n 键与 allowlist 条目。
+4. **Ticket 04（Commit `562b742019cc5b32c5f998c09061e4c9efb11a69`）**：精简 Issue 详情顶栏并重构右侧执行卡片与评论区头像
+   - 精简 `IssueReadOnlyPage`（`src/features/issues/issue-detail/issue-read-only-page.tsx`）顶栏，右侧仅留常驻纯状态下拉 `IssueStatusMenu`（`src/features/issues/issue-detail/issue-status-menu.tsx`）+ `IssueMoreMenu`；
+   - 重构 `IssueDetailSideCards`（`src/features/issues/issue-detail/issue-detail-side-cards.tsx`）对所有只读 Issue 常驻：「执行状态」提供全页唯一启动/跳转按钮（`IssueReadonlySessionPanel` 底部「前往执行页处理 →」调用 `onOpenLinkedSession`），「项目与关联」右上角收口 `+ 关联远端` 入口与内部 Portal 弹窗，「关联 PR」支持跳转 PR 详情；
+   - 拆出 `src/features/issues/issue-detail/issue-timeline-avatar.tsx`（`IssueTimelineAvatar`，区分 `system` / `agent` / `user` 3 类 `24×24` 头像）与 `src/features/issues/issue-detail/issue-comment-composer.tsx`（`IssueCommentComposer`，接入 `addIssueComment`、`Cmd/Ctrl+Enter` 快捷提交与空态提示），`IssueReadOnlyPage` 与 `IssueTimeline` 均带 `key` 与异步代际保护。
+5. **Ticket 05（Commit `2c24ba087324e3205bd01c27a53cd958ce8c0146`）**：重构双模式智能启动执行弹窗并接入标签推荐排序
+   - 新增 `src/features/issues/issue-run/smart-launch-model.ts`（导出 `WorkflowNodeOverride`、`WorkflowLaunchPayload`、`DirectLaunchPayload`、`SmartLaunchPayload`、`rankWorkflowsByLabels`、`rankSkillsByLabels`、`resolveInitialWorkflowId`、`resolveInitialSkillId`、`resolveWorkflowTransitionLaunch`）；
+   - 拆分 `launch-workflow-panel.tsx`、`launch-direct-panel.tsx`、`use-issue-run-dialog-state.ts`、`use-launch-profile-models-cache.ts`、`issue-run-context-loader.ts`、`issue-run-submit.ts` 与 `issues-activity-run-slot.tsx`，`src/features/issues/issue-run/issue-run-dialog.tsx` 降至 379 行并清除 `scripts/frontend-file-size-allowlist.txt` 对应条目、从 `scripts/frontend-feature-boundary-allowlist.txt` 移除 `-> ../../settings/settings-commands` 条目（出于兼容既定会话资格与重开启动链，仍保留 `-> ../../agents/agent-launch-eligibility` 与 `-> ../../agents/agent-session-commands` 两条既有跨边界豁免）；单 Agent 与过渡小队模式均支持透传 `skillIds` 至 `startAgentSession` 写入 `skill_delivery_receipts`。
+6. **Ticket 06（Commit `dc78f517d3f5acdb6ccded9fcfa1f10994714a08`）**：补充 T05 工作台与启动弹窗真实浏览器布局验证并修复溢出现象
+   - 新增 `src/features/issues/issues-t05-workbench.browser.test.tsx`、`src/features/issues/issues-t05-detail.browser.test.tsx` 与 `src/features/issues/issues-t05-launch-dialog.browser.test.tsx`；
+   - 修复 `.issue-dialog__status-popup`（`src/shared/styles/issue-detail.css`）右对齐越界、`SelectTrigger`（`src/components/ui/select.tsx`）与 `run-model-select.tsx` / `launch-workflow-panel.tsx` / `launch-direct-panel.tsx` 长文本截断溢出。
+7. **Ticket 07（纯文档校准与下游交接）**：
+   - 核实 Ticket 01–06 真实提交与符号边界，同步更新本任务文档、`docs/superpowers/plans/agent-team-workbench/README.md` 及下游 `task-06` / `task-07` / `task-09` 计划文档，核对 `docs/architecture-design/tauri-contract.md` 契约一致，运行 `node scripts/check-doc-links.mjs` 通过。
+
+### 与原型对照
+
+对照 [Agent Team 工作台交互原型](../../specs/agent-team-workbench-prototype/index.html) 四大区块核验结果如下：
+
+- **已落地实现**：
+  1. **Issues 看板 / 列表双模式与顶栏收敛**：单项目与 `All` 态统一收口为「标题与数量 + 同步状态与刷新 + 检索框 + 看板/列表切换 + `+ 新建 Issue` + 最右侧 PR 图标」，移除来源筛选、列头角色文案与「需介入」标记，看板同步 4–7 阶段全局配置并补齐 `All` 态列表视图。
+  2. **全宽 PR 列表 → 详情流与全站纯「返回」**：移除 `Issues | Pull requests` 双 Tab，经顶栏 PR 图标进入全宽 `ChangeRequestList` 并跳转独立 `ChangeRequestDetailPage`；全站详情与子视图返回按钮统一收敛为 `BackButton`（纯「返回」/「Back」）。
+  3. **精简 Issue 只读详情、3 类头像、右侧唯一按钮与本地评论**：`IssueReadOnlyPage` 顶栏仅保留常驻纯状态下拉 `IssueStatusMenu`（含「已取消」，无「移至：」）与 `IssueMoreMenu`；`IssueTimelineAvatar` 区分 `system` / `agent` / `user` 3 类 `24×24` 头像；右侧 `IssueDetailSideCards` 对齐「执行状态」唯一启动/跳转按钮、「项目与关联」收口 `+ 关联远端` 及「关联 PR」跳转；`IssueCommentComposer` 接入 `addIssueComment` 支持本地评论提交。
+  4. **双模式智能启动弹窗与标签推荐排序**：支持 `小队工作流`（默认折叠分步智能体与模型覆写）与 `单 Agent`（恢复可选技能与选中摘要）切换，并通过 `rankWorkflowsByLabels` / `rankSkillsByLabels` 按 Issue 标签关联顺序优先排前并默认命中首项（无命中时工作流回退项目默认或全局默认）。
+- **实际架构差异（已登记校准）**：
+  1. **编辑态保留顶栏运行入口**：无关联会话的 `backlog` / `planning` Issue 仍走 `IssueEditablePage`（无右侧边栏），保留编辑态顶栏运行按钮；其余状态或已关联会话进入 `IssueReadOnlyPage` 对齐原型布局。
+  2. **「小队工作流」T07 前过渡执行**：在任务 07 确定性工作流引擎落地前，由 `resolveWorkflowTransitionLaunch` 解析首个启用 AI 节点并走单会话启动链，待任务 07 替换为完整多节点编排引擎。
+  3. **`+ 关联远端` 先落地 Portal 说明挂点**：右侧卡片已收口 `+ 关联远端` 入口并弹出项目/托管设置说明弹窗，真实多关联 `issue_links` 绑定与 Outbox 同步留待任务 09 接通。

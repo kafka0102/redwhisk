@@ -25,7 +25,10 @@
   - 7 阶段 SQLite 约束已通过 `0073_issues_seven_stage_status`（`src-tauri/migrations/0073_issues_seven_stage_status.sql`）落地，共享状态解析与枚举位于 `src-tauri/src/types/issue.rs`（`IssueStatus`、`issue_status_from_str`），远端镜像初次同步建单事务入口位于 `src-tauri/src/db/issue_stage_repository.rs`（`IssueStageRepository::insert_remote_mirror_in_transaction`，以 `remote.updated_at > 0` 回落 `now_ms` 写入 `created_at` / `updated_at` / `status_changed_at`）。
   - `src-tauri/src/features/issue/github_issue_mirror/sync.rs` 已固化 7 阶段与远端开/关轴正交规则：`cancelled` 本地状态不被远端 `open` / `closed` 覆盖；`planning` / `blocked` 收到远端 `closed` 时迁入 `completed` 并写 `issue_status_changed`（`running` 收到远端关闭保持 `running` 并标记 `remoteClosedWhileRunning`）。
   - 来源设置修改广播 `project-list-changed`（`reason = "issue_source_settings"`，定义于 `src-tauri/src/features/project/issue_source_commands.rs`）与 `All` 视图跨项目同步钩子（`src/features/issues/use-all-projects-issue-sync.ts`）已落盘；T09 将 `issue_external_refs` 泛化为 `issue_links` 与 `TrackerPort` 时须继承上述 `cancelled` 不被远端覆写、`planning` / `blocked` 远端关闭映射及导入时间戳语义。
-- **承接任务 05（`#18`）**：接通 Issue 详情右侧「项目与关联」卡片中的「+ 关联远端 / 推送」与只读/失联恢复按钮，以及详情页带头像的统一评论动态流。
+- **承接任务 05（`#18`）**：
+  - **本地评论命令与前端包装**：后端 `src-tauri/src/features/issue/comment_commands.rs` 已注册 `add_issue_comment`（`AddIssueCommentInput { projectId, issueId, body }` 定义于 `src-tauri/src/types/issue.rs`；校验 `commentBodyEmpty` / `issueNotInProject` / `issueNotFound`，写入 `issue_comments` 与 `IssueCommentAdded` 并广播 `issue-timeline-changed` 与 `project-list-changed` `reason = "issue_activity"`）；前端 `src/features/issues/issue-timeline-commands.ts` 导出 `AddIssueCommentInput` 与 `addIssueComment`。
+  - **3 类左置头像与评论输入框**：`IssueTimeline`（`src/features/issues/issue-detail/issue-timeline.tsx`，带 `key` + `epoch` 隔离）已拆出 `IssueTimelineAvatar`（`src/features/issues/issue-detail/issue-timeline-avatar.tsx`，区分 `system` / `agent` / `user` 3 类 `24×24` 圆角左置头像并支持远端 `avatarUrl` 失败回退首字母，供 T09 远程评论与进展卡直接复用）及 `IssueCommentComposer`（`src/features/issues/issue-detail/issue-comment-composer.tsx`）。
+  - **右侧「项目与关联」卡片与 `+ 关联远端` 挂点**：`IssueReadOnlyPage`（`src/features/issues/issue-detail/issue-read-only-page.tsx`）对所有只读 Issue 常驻渲染 `IssueDetailSideCards`（`src/features/issues/issue-detail/issue-detail-side-cards.tsx`），其中「项目与关联」卡片右上角已收口 `+ 关联远端` 入口与内部 Portal 弹窗（当前提供前置引导与前往项目 Issue 设置快捷入口，T09 可直接接入推送到远端 / 关联已有远端表单与多 `issue_links` 角色展示）。
 - **承接任务 07（`#20`）**：订阅工作流引擎与直接会话 `TurnCompleted` 产出的标准化进展事实，自动生成本地进展卡并扇出至 Outbox。
 - 基于现有 [0061 外部引用迁移](../../../../src-tauri/migrations/0061_issue_external_refs.sql)、[完成写回](../../../../src-tauri/src/features/issue/completion/writeback.rs)、[远程时间轴 sync](../../../../src-tauri/src/features/issue/remote_timeline_sync.rs) 与 [ForgeIssuePort](../../../../src-tauri/src/features/issue/github_issue_mirror/port.rs) 展开 expand → contract 演进。
 
@@ -75,7 +78,7 @@
 
 ## 计划校准
 
-（待开工校准；已同步任务 01 `#14` 实际交付的 `0073_issues_seven_stage_status`、远端镜像三时间戳导入与 `cancelled` 正交不覆写同步规则基线，见「上游承接」）
+（待开工校准；已同步任务 01 `#14` 实际交付的 `0073_issues_seven_stage_status`、远端镜像三时间戳导入与 `cancelled` 正交不覆写同步规则基线，以及任务 05 `#18` 交付的 `add_issue_comment`、`IssueTimelineAvatar`、`IssueCommentComposer` 与 `IssueDetailSideCards`「项目与关联」`+ 关联远端` 挂点，见「上游承接」）
 
 ## 完成记录
 

@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 待开始 |
+| 状态 | 可开始 |
 | GitHub Issue | [#19](https://github.com/kafka0102/redwhisk/issues/19) |
 | 前置依赖 | [任务 02（`#15`）](./task-02-loosen-issue-session-1to1-and-worktree-refcount.md)、[任务 03（`#16`）](./task-03-studio-nav-global-agents-and-dual-track-skills.md)、[任务 05（`#18`）](./task-05-issues-board-pr-flow-detail-and-smart-launch.md) |
 | 直接后续 | [任务 07（`#20`）](./task-07-deterministic-workflow-engine-mvp-and-bridges.md)、[任务 08（`#21`）](./task-08-team-collab-streaming-steer-and-auto-fold.md) |
@@ -28,7 +28,10 @@
 - **承接任务 03（`#16`）**：
   - 纯全局智能体列表与 CLI 状态探测接口位于 `src/shared/commands/agent-profile-commands.ts`（`listAgentProfiles`）与 `src/shared/commands/studio-agent-commands.ts`（`discoverLocalAgentClis`）；`list_agent_profile_models`（`src/shared/commands/standalone-agent-session-commands.ts`）已支持可空 `projectId` 查询全局智能体运行时可用模型列表。
   - 品牌 SVG 图标、展示顺序、可见性与展示形式判断已下沉至 `src/shared/agents/`（`agent-visuals.ts`、`agent-profile-order.ts`、`agent-profile-visibility.ts`、`agent-display-mode.ts`）；单 Agent 启动与任务信息抽屉可通过 `listSessionSkillReceipts`（`src/shared/agent-skills/managed-skill-commands.ts`，查询 `skill_delivery_receipts` 返回 `SessionSkillReceiptsResponse`）核查本次会话实际物化与校验的技能回执。
-- **承接任务 05（`#18`）**：Issue 详情/看板点击「前往执行页」及单 Agent 携带技能启动后带入执行工作区的上下文展示。
+- **承接任务 05（`#18`）**：
+  - **执行页直达跳转协议**：看板/列表快捷启动与只读详情页 `IssueReadonlySessionPanel`（「前往执行页处理 →」）经 `useIssueRunDialog`（`src/features/issues/use-issue-run-dialog.ts`）的 `openLinkedSession`，以及 `IssueRunDialog` 提交成功后经 `handleRunStarted`，统一调用 `onOpenAgentsActivity(sessionId)`（`src/features/issues/issues-activity.tsx`）→ `SingleWindowIssuesView`（`src/app/single-window/single-window-issues-view.tsx`）→ `SingleWindowWorkbenchApp`（`src/app/single-window/single-window-workbench-app.tsx`）透传至 `workbench.openSessionById(sessionId)`（`src/app/single-window/use-single-window-session-lifecycle.ts`）定位并切入目标会话；
+  - **技能透传与物化回执**：`submitIssueRunLaunch`（`src/features/issues/issue-run/issue-run-submit.ts`）在单 Agent 模式与小队工作流过渡模式启动 `startAgentSession` 时均已透传 `skillIds`（落盘 `skill_delivery_receipts`），T06 可在右侧「当前执行任务信息」抽屉中直接调用 `listSessionSkillReceipts` 展示实际物化与校验回执；
+  - **全站纯「返回」**：共享 `BackButton`（`src/shared/layout/back-button.tsx`）已落地，`SessionSubagentTabView`（`src/features/agents/session-workspace/session-subagent-tab-view.tsx`）返回主会话按钮已统一收敛为纯「返回」。
 - 忠实复用并扩展现有 [Composer 主组件](../../../../src/features/agents/composer/agent-composer.tsx) 与 [Composer 控制行](../../../../src/features/agents/composer/composer-controls.tsx) 全部既有能力，绝不丢失已有功能。
 
 ---
@@ -92,7 +95,7 @@
 
 ## 计划校准
 
-（待开工校准）
+（待开工校准；已同步任务 05 `#18` 实际交付的 `openLinkedSession` / `handleRunStarted` → `onOpenAgentsActivity(sessionId)` → `workbench.openSessionById(sessionId)` 跳转链、`submitIssueRunLaunch` `skillIds` 透传回执与共享 `BackButton`，见「上游承接」）
 
 ## 完成记录
 

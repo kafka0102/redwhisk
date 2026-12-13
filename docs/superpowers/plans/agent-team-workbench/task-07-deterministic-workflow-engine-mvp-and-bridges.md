@@ -34,7 +34,11 @@
   - **已落盘 Schema（`src-tauri/migrations/0076_agent_teams_workflows_and_multi_link_labels.sql`）**：`agent_teams`（含 `is_default` 全局单默认偏索引、`enable_leader`、`leader_member_id`、`max_dispatch_rounds >= 1`）、`team_members`（含 `agent_profile_id`、`default_model`、`tool_permission`、`instructions`、`sort_order`）、`team_member_skills`（`requirement_kind`: `'required' | 'available'`）、`workflow_definitions`（含 `default_team_id`、`template_key`、`is_default` 全局单默认偏索引、`nodes_json`）、`label_workflows`、`label_skills` 及 `projects.default_workflow_id`（`ON DELETE SET NULL`）。
   - **只读冻结快照接口（`get_workflow_execution_snapshot`）**：Rust 命令位于 `src-tauri/src/features/workflow/commands.rs`（仓储查询位于 `src-tauri/src/db/workflow_snapshot_query.rs`），TS wrapper 为 `src/shared/commands/workflow-commands.ts` 的 `getWorkflowExecutionSnapshot`。入参可选 `GetWorkflowExecutionSnapshotInput { workflowId?: number }`（`None` 时自动取全局默认 `is_default = 1` 工作流），返回 `WorkflowExecutionSnapshot { workflow, team, members }`，其中每项 `WorkflowSnapshotMember`（`src-tauri/src/types/workflow.rs`）已聚合 `member: TeamMemberRecord`、`agentProfile: WorkflowSnapshotAgentProfile | null`、`requiredSkills: WorkflowSnapshotSkill[]` 与 `availableSkills: WorkflowSnapshotSkill[]`（含 `sourceKind`、`summary`、`managedPath`），供 T07 创建 `workflow_runs` 时一次性冻结快照。
   - **原语与删除引用不变量**：`WorkflowNodeConfig` 仅含 4 类原语（`interactive` / `agent` / `script` / `approval`），`maxReworks` 默认 `1`、`timeoutSec` 默认 `300`；`save_workflow_definition` 已严格校验 `rejectToNodeId` 必须指向严格上游节点（`j < i`）且 `teamMemberId` 属于 `defaultTeamId` 活跃成员；小队/成员/工作流/技能删除均已接入删前影响查询与级联清理（不会在未确认时保留悬空成员引用）。
-- **承接任务 05/06（`#18`/`#19`）**：响应来自「启动执行」弹窗的 `workflow` 启动请求，向「执行」工作区推送运行状态、待人工确认通知（触发任务 06 的角标与银白扫光）和成员会话映射。
+- **承接任务 05（`#18`）**：
+  - **标准化启动载荷与 T07 替换点**：`src/features/issues/issue-run/smart-launch-model.ts` 已正式导出 `WorkflowNodeOverride`、`WorkflowLaunchPayload`（`{ mode: "workflow", workflowId, teamId, overrides }`）、`DirectLaunchPayload`（`{ mode: "direct", agentProfileId, model, skillId }`）与 `SmartLaunchPayload`；当前 `submitIssueRunLaunch`（`src/features/issues/issue-run/issue-run-submit.ts`）通过 `resolveWorkflowTransitionLaunch` 过渡调用 `startAgentSession` 启动首个启用 AI 节点会话，T07 可直接替换为确定性工作流引擎启动入口。
+  - **后端 `planning` 启动放行**：`validate_issue_session_launch_policy`（`src-tauri/src/features/agent_session/multi_session_launch.rs`）已放行 `IssueStatus::Planning` 与 `IssueStatus::Backlog` 的单会话及多会话启动，T07 调度工作流首节点或直接会话时无需重复放宽 `planning` 策略。
+  - **项目默认工作流与本地评论基础设施**：`ProjectSummary`、`ProjectListItem`（`src-tauri/src/types/project.rs`）与 `ProjectRecord` 已包含 `defaultWorkflowId`，`UpdateProjectSettingsInput` 支持三态 `default_workflow_id`；`add_issue_comment`（`src-tauri/src/features/issue/comment_commands.rs`）与 `issue-timeline-changed` 已提供标准本地评论写入与广播范式。
+- **承接任务 06（`#19`）**：向「执行」工作区推送运行状态、待人工确认通知（触发任务 06 的角标与银白扫光）和成员会话映射，接通双向桥入口。
 
 ---
 
@@ -91,7 +95,7 @@
 
 ## 计划校准
 
-（待开工校准；已同步任务 04 `#17` 实际落盘的 `0076` 六张配置表、`WorkflowNodeConfig` 四原语与 `get_workflow_execution_snapshot` 冻结快照契约，见「上游承接」）
+（待开工校准；已同步任务 04 `#17` 实际落盘的 `0076` 六张配置表、`WorkflowNodeConfig` 四原语与 `get_workflow_execution_snapshot` 冻结快照契约，以及任务 05 `#18` 交付的 `SmartLaunchPayload`、`resolveWorkflowTransitionLaunch` 替换点与 `planning` 启动放行，见「上游承接」）
 
 ## 完成记录
 
