@@ -57,6 +57,8 @@ mod issue_activity_negative_tests;
 #[cfg(test)]
 mod issue_activity_tests;
 #[cfg(test)]
+mod issue_label_links_tests;
+#[cfg(test)]
 mod multi_session_completion_cleanup_tests;
 #[cfg(test)]
 mod multi_session_stage_cleanup_tests;

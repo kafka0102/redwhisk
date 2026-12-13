@@ -1189,6 +1189,7 @@
       "labelNameTooLong": "Label name is limited to 15 characters.",
       "labelNotFound": "Label not found or already deleted.",
       "lastAgentTeamCannotDelete": "At least one agent team must remain; the last team cannot be deleted.",
+      "lastWorkflowCannotDelete": "At least one workflow definition must remain; the last workflow cannot be deleted.",
       "nameRequired": "Agent Profile name is required.",
       "noProfileForAgentType": "No Agent Profile available for the current Agent type.",
       "profileDeleted": "Agent Profile has been deleted.",
@@ -1211,7 +1212,18 @@
       "teamMaxDispatchRoundsInvalid": "Max dispatch rounds must be at least 1.",
       "teamMemberNameRequired": "Team member name is required.",
       "teamMemberNotFound": "Team member was not found or has been deleted.",
-      "teamNameRequired": "Team name is required."
+      "teamNameRequired": "Team name is required.",
+      "workflowDefinitionNotFound": "Workflow definition was not found or has been deleted.",
+      "workflowMaxReworksInvalid": "Workflow node max reworks must be at least 0.",
+      "workflowNameRequired": "Workflow name is required.",
+      "workflowNodeIdInvalid": "Each workflow node must have a unique non-empty id.",
+      "workflowNodeNameRequired": "Workflow node name is required.",
+      "workflowNodesRequired": "Workflow must contain at least one node.",
+      "workflowRejectTargetNotUpstream": "Reject target node must be a strictly upstream node.",
+      "workflowScriptCommandRequired": "Enabled script node requires a non-empty command.",
+      "workflowTeamMemberNotFound": "Assigned team member does not belong to the workflow's default team.",
+      "workflowTemplateNotFound": "Workflow template was not found.",
+      "workflowTimeoutSecInvalid": "Workflow node timeout must be at least 1 second."
     },
     "AGENT_SESSION_ALREADY_EXISTS": {
       "default": "An Agent Session is already linked to this Issue."

@@ -46,6 +46,16 @@ import {
 
 type TotalsOverride = Partial<typeof INITIAL_LANE_TOTALS>;
 const totals = (p: TotalsOverride = {}) => ({ ...INITIAL_LANE_TOTALS, ...p });
+const issueLabel = (id: number, name: string, color: string) => ({
+  id,
+  name,
+  scope: "project" as const,
+  projectId: 1,
+  color,
+  workflowSkill: null,
+  workflowIds: [] as number[],
+  skillIds: [] as number[],
+});
 
 import "../../shared/styles/issues-board.css";
 import "../../shared/styles/workbench-shell.css";
@@ -321,16 +331,7 @@ describe("GitHub issue mirror board", () => {
           id: 1,
           number: 12,
           title: "Local issue",
-          labels: [
-            {
-              id: 7,
-              name: "local-bug",
-              scope: "project",
-              projectId: 1,
-              color: "#E11D48",
-              workflowSkill: null,
-            },
-          ],
+          labels: [issueLabel(7, "local-bug", "#E11D48")],
           source: "local",
         }),
         boardIssue({
@@ -435,22 +436,8 @@ describe("GitHub issue mirror board", () => {
           source: "remote",
           provider: "github",
           labels: [
-            {
-              id: 1,
-              name: "bug",
-              scope: "project",
-              projectId: 1,
-              color: "#2563EB",
-              workflowSkill: null,
-            },
-            {
-              id: 2,
-              name: "absent",
-              scope: "project",
-              projectId: 1,
-              color: "#16A34A",
-              workflowSkill: null,
-            },
+            issueLabel(1, "bug", "#2563EB"),
+            issueLabel(2, "absent", "#16A34A"),
           ],
           remoteLabels: ["Bug"],
         }),
@@ -507,16 +494,7 @@ describe("GitHub issue mirror board", () => {
           number: 20,
           title: "Local labeled",
           source: "local",
-          labels: [
-            {
-              id: 3,
-              name: "local-bug",
-              scope: "project",
-              projectId: 1,
-              color: "#E11D48",
-              workflowSkill: null,
-            },
-          ],
+          labels: [issueLabel(3, "local-bug", "#E11D48")],
           remoteLabels: [],
         }),
       ],
@@ -1953,16 +1931,7 @@ describe("GitHub issue mirror board", () => {
           description: "摘要没有关键词",
           status: "backlog",
           source: "local",
-          labels: [
-            {
-              id: 1,
-              name: "Intent",
-              scope: "project",
-              projectId: 1,
-              color: "#2563EB",
-              workflowSkill: null,
-            },
-          ],
+          labels: [issueLabel(1, "Intent", "#2563EB")],
         }),
         boardIssue({
           id: 2,

@@ -58,6 +58,8 @@ function makeLabel(overrides: Partial<ProjectLabelRecord>): ProjectLabelRecord {
     projectId: null,
     color: "#E11D48",
     workflowSkill: null,
+    workflowIds: [],
+    skillIds: [],
     del: 0,
     ...overrides,
   };
@@ -151,6 +153,8 @@ function setupStudioInvokeMock(state: MockStudioBackendState) {
               : null,
           color: String(input.color ?? "#E11D48"),
           workflowSkill: (input.workflowSkill as string | null) ?? null,
+          workflowIds: (input.workflowIds as number[] | undefined) ?? [],
+          skillIds: (input.skillIds as number[] | undefined) ?? [],
           del: 0,
         };
         if (record.scope === "global") {

@@ -740,6 +740,13 @@
         "workingDir": "required"
       }
     },
+    "CreateWorkflowFromTemplateInput": {
+      "fields": {
+        "defaultTeamId": "optional",
+        "name": "optional",
+        "templateKey": "required"
+      }
+    },
     "DeleteAgentProfileInput": {
       "fields": {
         "id": "required"
@@ -829,6 +836,11 @@
         "id": "required"
       }
     },
+    "DeleteWorkflowDefinitionInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
     "DetectAgentCommitCompletionInput": {
       "fields": {
         "issueId": "required",
@@ -877,6 +889,11 @@
       }
     },
     "DuplicateAgentTeamInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
+    "DuplicateWorkflowDefinitionInput": {
       "fields": {
         "id": "required"
       }
@@ -959,6 +976,11 @@
         "projectId": "required"
       }
     },
+    "GetProjectLabelDeleteImpactInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
     "GetSavedAgentSkillDeleteImpactInput": {
       "fields": {
         "id": "required"
@@ -973,6 +995,21 @@
     "GetUpdateStatusInput": {
       "fields": {
         "forceRefresh": "optional"
+      }
+    },
+    "GetWorkflowDefinitionInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
+    "GetWorkflowDeleteImpactInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
+    "GetWorkflowExecutionSnapshotInput": {
+      "fields": {
+        "workflowId": "optional"
       }
     },
     "InjectAgentSessionPromptInput": {
@@ -1160,6 +1197,8 @@
         "name": "required",
         "projectId": "required",
         "scope": "required",
+        "skillIds": "required",
+        "workflowIds": "required",
         "workflowSkill": "required"
       }
     },
@@ -1400,7 +1439,7 @@
     "ListProjectLabelsInput": {
       "fields": {
         "projectId": "optional",
-        "scope": "required"
+        "scope": "optional"
       }
     },
     "ListProjectTerminalShortcutCommandsInput": {
@@ -1608,6 +1647,13 @@
         "remoteIssueCount": "required"
       }
     },
+    "ProjectLabelDeleteImpact": {
+      "fields": {
+        "labelId": "required",
+        "skillNames": "required",
+        "workflowNames": "required"
+      }
+    },
     "ProjectLabelListResponse": {
       "fields": {
         "labels": "required"
@@ -1621,6 +1667,8 @@
         "name": "required",
         "projectId": "required",
         "scope": "required",
+        "skillIds": "required",
+        "workflowIds": "required",
         "workflowSkill": "required"
       }
     },
@@ -2033,7 +2081,9 @@
         "id": "optional",
         "name": "required",
         "projectId": "optional",
-        "scope": "required",
+        "scope": "optional",
+        "skillIds": "optional",
+        "workflowIds": "optional",
         "workflowSkill": "optional"
       }
     },
@@ -2068,6 +2118,15 @@
         "requiredSkillIds": "optional",
         "summary": "optional",
         "toolPermission": "optional"
+      }
+    },
+    "SaveWorkflowDefinitionInput": {
+      "fields": {
+        "defaultTeamId": "required",
+        "id": "optional",
+        "name": "required",
+        "nodes": "optional",
+        "templateKey": "optional"
       }
     },
     "SavedAgentSkillContentResponse": {
@@ -2209,6 +2268,11 @@
       }
     },
     "SetDefaultAgentTeamInput": {
+      "fields": {
+        "id": "required"
+      }
+    },
+    "SetDefaultWorkflowDefinitionInput": {
       "fields": {
         "id": "required"
       }
@@ -2560,12 +2624,106 @@
         "worktreeSetupCommand": "required"
       }
     },
+    "WorkflowDefinitionListResponse": {
+      "fields": {
+        "workflows": "required"
+      }
+    },
+    "WorkflowDefinitionRecord": {
+      "fields": {
+        "boundProjectNames": "required",
+        "createdAt": "required",
+        "defaultTeamId": "required",
+        "id": "required",
+        "isDefault": "required",
+        "name": "required",
+        "nodes": "required",
+        "templateKey": "required",
+        "updatedAt": "required"
+      }
+    },
+    "WorkflowDeleteImpact": {
+      "fields": {
+        "boundLabelNames": "required",
+        "boundProjectNames": "required",
+        "isDefault": "required",
+        "isLastWorkflow": "required",
+        "workflowId": "required"
+      }
+    },
+    "WorkflowExecutionSnapshot": {
+      "fields": {
+        "members": "required",
+        "team": "required",
+        "workflow": "required"
+      }
+    },
+    "WorkflowNodeConfig": {
+      "fields": {
+        "approvalChecklist": "required",
+        "command": "required",
+        "enabled": "required",
+        "id": "required",
+        "instruction": "required",
+        "maxReworks": "required",
+        "modelOverride": "required",
+        "name": "required",
+        "nodeType": "required",
+        "optional": "required",
+        "rejectToNodeId": "required",
+        "reportMode": "required",
+        "requireConfirmAfter": "required",
+        "teamMemberId": "required",
+        "timeoutSec": "required"
+      }
+    },
     "WorkflowNodeMemberRef": {
       "fields": {
         "nodeId": "required",
         "nodeName": "required",
         "workflowId": "required",
         "workflowName": "required"
+      }
+    },
+    "WorkflowSnapshotAgentProfile": {
+      "fields": {
+        "agentType": "required",
+        "command": "required",
+        "dangerous": "required",
+        "enabled": "required",
+        "id": "required",
+        "mode": "required",
+        "name": "required"
+      }
+    },
+    "WorkflowSnapshotMember": {
+      "fields": {
+        "agentProfile": "required",
+        "availableSkills": "required",
+        "member": "required",
+        "requiredSkills": "required"
+      }
+    },
+    "WorkflowSnapshotSkill": {
+      "fields": {
+        "id": "required",
+        "managedPath": "required",
+        "name": "required",
+        "sourceKind": "required",
+        "summary": "required"
+      }
+    },
+    "WorkflowTemplateDescriptor": {
+      "fields": {
+        "description": "required",
+        "key": "required",
+        "name": "required",
+        "nodes": "required"
+      }
+    },
+    "WorkflowTemplateListResponse": {
+      "fields": {
+        "templates": "required"
       }
     },
     "WorkspaceChangedFile": {
@@ -3332,6 +3490,23 @@
         "network",
         "invalidResponse",
         "unknown"
+      ]
+    },
+    "WorkflowNodeType": {
+      "rename": "snake_case",
+      "variants": [
+        "interactive",
+        "agent",
+        "script",
+        "approval"
+      ]
+    },
+    "WorkflowReportMode": {
+      "rename": "snake_case",
+      "variants": [
+        "card",
+        "comment",
+        "none"
       ]
     },
     "WorkspaceChangeKind": {

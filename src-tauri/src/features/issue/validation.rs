@@ -1,3 +1,4 @@
+use crate::db::project_label_links_repository::LabelLinkIds;
 use crate::db::project_label_repository::ProjectLabelRow;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::IssueLabelRecord;
@@ -35,6 +36,9 @@ pub(super) fn invalid_issue_label(label_id: i64, project_id: i64) -> CommandErro
 }
 
 pub(super) fn is_issue_label_accessible(project_id: i64, label: &ProjectLabelRow) -> bool {
+    if label.del != 0 {
+        return false;
+    }
     match label.scope {
         crate::types::project_label::ProjectLabelScope::Global => true,
         crate::types::project_label::ProjectLabelScope::Project => {
@@ -43,7 +47,10 @@ pub(super) fn is_issue_label_accessible(project_id: i64, label: &ProjectLabelRow
     }
 }
 
-pub(super) fn to_issue_label_record(label: ProjectLabelRow) -> IssueLabelRecord {
+pub(super) fn to_issue_label_record(
+    label: ProjectLabelRow,
+    links: LabelLinkIds,
+) -> IssueLabelRecord {
     IssueLabelRecord {
         id: label.id,
         name: label.name,
@@ -51,6 +58,8 @@ pub(super) fn to_issue_label_record(label: ProjectLabelRow) -> IssueLabelRecord 
         project_id: label.project_id,
         color: label.color,
         workflow_skill: label.workflow_skill,
+        workflow_ids: links.workflow_ids,
+        skill_ids: links.skill_ids,
     }
 }
 

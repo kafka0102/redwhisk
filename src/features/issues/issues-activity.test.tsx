@@ -322,6 +322,8 @@ const existingIssue: IssueRecord & { source: "local" } = {
       projectId: 1,
       color: "#E11D48",
       workflowSkill: "bmad-dev-story",
+      workflowIds: [],
+      skillIds: [],
     },
   ],
   linkedSessionId: null,
@@ -524,6 +526,8 @@ const projectLabel = {
   projectId: 1,
   color: "#E11D48",
   workflowSkill: null,
+  workflowIds: [],
+  skillIds: [],
   del: 0,
 };
 
@@ -534,6 +538,8 @@ const globalLabel = {
   projectId: null,
   color: "#3B82F6",
   workflowSkill: null,
+  workflowIds: [],
+  skillIds: [],
   del: 0,
 };
 
@@ -700,8 +706,8 @@ describe("IssuesActivity", () => {
         supportsTuiResume: false,
       },
     });
-    listProjectLabelsMock.mockImplementation(async ({ scope }) => {
-      if (scope === "project") {
+    listProjectLabelsMock.mockImplementation(async (input) => {
+      if (input?.scope === "project") {
         return { labels: [] };
       }
       return { labels: [] };
@@ -2125,8 +2131,8 @@ describe("IssuesActivity", () => {
   it("submits selected project and global label ids from the backlog dialog", async () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({ issues: [] });
-    listProjectLabelsMock.mockImplementation(async ({ scope }) => {
-      if (scope === "project") {
+    listProjectLabelsMock.mockImplementation(async (input) => {
+      if (input?.scope === "project") {
         return { labels: [projectLabel] };
       }
       return { labels: [globalLabel] };
@@ -2184,8 +2190,8 @@ describe("IssuesActivity", () => {
   it("hides global labels shadowed by a project-level label in the label dropdown", async () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({ issues: [] });
-    listProjectLabelsMock.mockImplementation(async ({ scope }) => {
-      if (scope === "project") {
+    listProjectLabelsMock.mockImplementation(async (input) => {
+      if (input?.scope === "project") {
         return {
           labels: [
             {
@@ -2195,6 +2201,8 @@ describe("IssuesActivity", () => {
               projectId: 1,
               color: "#E11D48",
               workflowSkill: null,
+              workflowIds: [],
+              skillIds: [],
               del: 0,
             },
           ],
@@ -2210,6 +2218,8 @@ describe("IssuesActivity", () => {
             projectId: null,
             color: "#3B82F6",
             workflowSkill: null,
+            workflowIds: [],
+            skillIds: [],
             del: 0,
           },
           {
@@ -2219,6 +2229,8 @@ describe("IssuesActivity", () => {
             projectId: null,
             color: "#3B82F6",
             workflowSkill: null,
+            workflowIds: [],
+            skillIds: [],
             del: 0,
           },
         ],

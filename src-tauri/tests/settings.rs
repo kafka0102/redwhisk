@@ -852,10 +852,12 @@ fn save_global_project_label_rejects_same_name_from_project_scope() {
         .save_project_label(SaveProjectLabelInput {
             id: None,
             name: "ops".to_string(),
-            scope: ProjectLabelScope::Project,
+            scope: Some(ProjectLabelScope::Project),
             project_id: Some(project_id),
             color: "#112233".to_string(),
             workflow_skill: None,
+            workflow_ids: None,
+            skill_ids: None,
         })
         .expect("project label");
 
@@ -863,10 +865,12 @@ fn save_global_project_label_rejects_same_name_from_project_scope() {
         .save_project_label(SaveProjectLabelInput {
             id: None,
             name: "ops".to_string(),
-            scope: ProjectLabelScope::Global,
+            scope: Some(ProjectLabelScope::Global),
             project_id: None,
             color: "#445566".to_string(),
             workflow_skill: None,
+            workflow_ids: None,
+            skill_ids: None,
         })
         .expect_err("global label must reject duplicate name from project scope");
 
@@ -889,10 +893,12 @@ fn save_project_label_rejects_same_name_in_other_project() {
         .save_project_label(SaveProjectLabelInput {
             id: None,
             name: "ops".to_string(),
-            scope: ProjectLabelScope::Project,
+            scope: Some(ProjectLabelScope::Project),
             project_id: Some(project_a),
             color: "#112233".to_string(),
             workflow_skill: None,
+            workflow_ids: None,
+            skill_ids: None,
         })
         .expect("project a label");
 
@@ -900,10 +906,12 @@ fn save_project_label_rejects_same_name_in_other_project() {
         .save_project_label(SaveProjectLabelInput {
             id: None,
             name: "ops".to_string(),
-            scope: ProjectLabelScope::Project,
+            scope: Some(ProjectLabelScope::Project),
             project_id: Some(project_b),
             color: "#445566".to_string(),
             workflow_skill: None,
+            workflow_ids: None,
+            skill_ids: None,
         })
         .expect_err("project b label must reject globally duplicate name");
 
@@ -925,10 +933,12 @@ fn save_project_label_allows_workflow_skill_without_agent() {
         .save_project_label(SaveProjectLabelInput {
             id: None,
             name: "ops".to_string(),
-            scope: ProjectLabelScope::Project,
+            scope: Some(ProjectLabelScope::Project),
             project_id: Some(project_id),
             color: "#112233".to_string(),
             workflow_skill: Some("triage".to_string()),
+            workflow_ids: None,
+            skill_ids: None,
         })
         .expect("workflow skill without agent should succeed");
 

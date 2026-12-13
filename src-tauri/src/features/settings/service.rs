@@ -17,8 +17,8 @@ use crate::types::agent_profile::{
 };
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project_label::{
-    DeleteProjectLabelInput, ListProjectLabelsInput, ProjectLabelListResponse, ProjectLabelRecord,
-    ProjectLabelScope, SaveProjectLabelInput,
+    DeleteProjectLabelInput, GetProjectLabelDeleteImpactInput, ListProjectLabelsInput,
+    ProjectLabelDeleteImpact, ProjectLabelListResponse, ProjectLabelRecord, SaveProjectLabelInput,
 };
 use crate::types::saved_agent_skill::{
     DeleteSavedAgentSkillInput, ListSavedAgentSkillsInput, SaveSavedAgentSkillInput,
@@ -190,28 +190,12 @@ where
 
     pub fn list_project_labels(
         &self,
-        input: ListProjectLabelsInput,
+        _input: Option<ListProjectLabelsInput>,
     ) -> Result<ProjectLabelListResponse, CommandError> {
-        if input.scope == ProjectLabelScope::Project {
-            let project_id = input.project_id.ok_or_else(|| {
-                CommandError::new(
-                    CommandErrorCode::AgentProfileValidationFailed,
-                    "项目级 Label 必须指定 project_id。",
-                )
-                .with_reason("projectLabelRequiresProjectId")
-            })?;
-            self.ensure_project_exists(project_id)?;
-        }
-
-        let labels = self
-            .project_label_repository
-            .list_labels_by_scope(&input.scope, input.project_id)
-            .map_err(settings_database_error)?
-            .into_iter()
-            .map(project_label_record_from_row)
-            .collect();
-
-        Ok(ProjectLabelListResponse { labels })
+        super::label_links::list_global_project_labels(
+            self.repository.connection(),
+            &self.project_label_repository,
+        )
     }
 
     pub fn save_agent_profile(
@@ -277,40 +261,11 @@ where
         &self,
         input: SaveProjectLabelInput,
     ) -> Result<ProjectLabelRecord, CommandError> {
-        let name = validate_project_label_name(&input.name)?;
-        let color = validate_project_label_color(&input.color)?;
-        let workflow_skill = normalize_optional_string(input.workflow_skill.as_deref());
-        let project_id = match input.scope {
-            ProjectLabelScope::Project => Some(input.project_id.ok_or_else(|| {
-                CommandError::new(
-                    CommandErrorCode::AgentProfileValidationFailed,
-                    "项目级 Label 必须指定 project_id。",
-                )
-                .with_reason("projectLabelRequiresProjectId")
-                .with_detail(ErrorDetail::new("Field").with_value("name", "projectId"))
-            })?),
-            ProjectLabelScope::Global => None,
-        };
-
-        if let Some(project_id) = project_id {
-            self.ensure_project_exists(project_id)?;
-        }
-
-        self.ensure_label_name_unique(&name, &input.scope, project_id, input.id)?;
-
-        let row = self
-            .project_label_repository
-            .save_label(
-                input.id,
-                &name,
-                &input.scope,
-                project_id,
-                &color,
-                workflow_skill.as_deref(),
-            )
-            .map_err(settings_database_error)?;
-
-        Ok(project_label_record_from_row(row))
+        super::label_links::save_global_project_label(
+            self.repository.connection(),
+            &self.project_label_repository,
+            input,
+        )
     }
 
     pub fn save_agent_display_order(
@@ -351,22 +306,23 @@ where
         .with_detail(ErrorDetail::new("AgentProfile").with_value("agentProfileId", input.id)))
     }
 
-    pub fn delete_project_label(&self, input: DeleteProjectLabelInput) -> Result<(), CommandError> {
-        let deleted = self
-            .project_label_repository
-            .soft_delete_label(input.id)
-            .map_err(settings_database_error)?;
-
-        if deleted {
-            return Ok(());
-        }
-
-        Err(CommandError::new(
-            CommandErrorCode::AgentProfileValidationFailed,
-            "Label 不存在或已删除。",
+    pub fn get_project_label_delete_impact(
+        &self,
+        input: GetProjectLabelDeleteImpactInput,
+    ) -> Result<ProjectLabelDeleteImpact, CommandError> {
+        super::label_links::get_project_label_delete_impact(
+            self.repository.connection(),
+            &self.project_label_repository,
+            input.id,
         )
-        .with_reason("labelNotFound")
-        .with_detail(ErrorDetail::new("ProjectLabel").with_value("labelId", input.id)))
+    }
+
+    pub fn delete_project_label(&self, input: DeleteProjectLabelInput) -> Result<(), CommandError> {
+        super::label_links::delete_project_label_and_links(
+            self.repository.connection(),
+            &self.project_label_repository,
+            input.id,
+        )
     }
 
     pub fn list_saved_agent_skills(
@@ -416,30 +372,6 @@ where
                 CommandError::new(CommandErrorCode::ProjectNotFound, "Project 不存在。")
                     .with_detail(ErrorDetail::new("Project").with_value("projectId", project_id))
             })
-    }
-
-    fn ensure_label_name_unique(
-        &self,
-        name: &str,
-        _scope: &ProjectLabelScope,
-        _project_id: Option<i64>,
-        excluding_id: Option<i64>,
-    ) -> Result<(), CommandError> {
-        let duplicate = self
-            .project_label_repository
-            .find_active_duplicate_name_global(name, excluding_id)
-            .map_err(settings_database_error)?;
-
-        if duplicate.is_none() {
-            return Ok(());
-        }
-
-        Err(CommandError::new(
-            CommandErrorCode::AgentProfileValidationFailed,
-            "Global label name must be unique.",
-        )
-        .with_reason("labelNameNotUnique")
-        .with_detail(ErrorDetail::new("Field").with_value("name", "name")))
     }
 }
 
@@ -559,7 +491,7 @@ impl SettingsService<'_, ShellAgentCommandDetector> {
 
     pub fn list_project_labels_in_data_dir(
         data_dir: impl AsRef<Path>,
-        input: ListProjectLabelsInput,
+        input: Option<ListProjectLabelsInput>,
     ) -> Result<ProjectLabelListResponse, CommandError> {
         let database = open_settings_database(data_dir)?;
         let repository = AgentProfileRepository::new(&database.connection);
@@ -593,6 +525,25 @@ impl SettingsService<'_, ShellAgentCommandDetector> {
             ShellAgentCommandDetector::new(),
         )
         .save_project_label(input)
+    }
+
+    pub fn get_project_label_delete_impact_in_data_dir(
+        data_dir: impl AsRef<Path>,
+        input: GetProjectLabelDeleteImpactInput,
+    ) -> Result<ProjectLabelDeleteImpact, CommandError> {
+        let database = open_settings_database(data_dir)?;
+        let repository = AgentProfileRepository::new(&database.connection);
+        let project_label_repository = ProjectLabelRepository::new(&database.connection);
+        let saved_agent_skill_repository = SavedAgentSkillRepository::new(&database.connection);
+        let project_repository = ProjectRepository::new(&database.connection);
+        SettingsService::new(
+            repository,
+            project_label_repository,
+            saved_agent_skill_repository,
+            project_repository,
+            ShellAgentCommandDetector::new(),
+        )
+        .get_project_label_delete_impact(input)
     }
 
     pub fn delete_project_label_in_data_dir(
@@ -740,20 +691,6 @@ fn agent_profile_record_from_row(
     }
 }
 
-fn project_label_record_from_row(
-    row: crate::db::project_label_repository::ProjectLabelRow,
-) -> ProjectLabelRecord {
-    ProjectLabelRecord {
-        id: row.id,
-        name: row.name,
-        scope: row.scope,
-        project_id: row.project_id,
-        color: row.color,
-        workflow_skill: row.workflow_skill,
-        del: row.del,
-    }
-}
-
 fn saved_agent_skill_record_from_row(
     row: crate::db::saved_agent_skill_repository::SavedAgentSkillRow,
 ) -> SavedAgentSkillRecord {
@@ -798,58 +735,6 @@ fn validate_command(command: &str) -> Result<String, CommandError> {
     }
 
     Ok(trimmed.to_string())
-}
-
-fn validate_project_label_name(name: &str) -> Result<String, CommandError> {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return Err(CommandError::new(
-            CommandErrorCode::AgentProfileValidationFailed,
-            "Label 名称不能为空。",
-        )
-        .with_reason("labelNameRequired")
-        .with_detail(ErrorDetail::new("Field").with_value("name", "name")));
-    }
-
-    if trimmed.chars().count() > 15 {
-        return Err(CommandError::new(
-            CommandErrorCode::AgentProfileValidationFailed,
-            "Label 名称最多 15 个字符。",
-        )
-        .with_reason("labelNameTooLong")
-        .with_detail(ErrorDetail::new("Field").with_value("name", "name")));
-    }
-
-    Ok(trimmed.to_string())
-}
-
-fn validate_project_label_color(color: &str) -> Result<String, CommandError> {
-    let trimmed = color.trim();
-    let is_hex = trimmed.len() == 7
-        && trimmed.starts_with('#')
-        && trimmed.chars().skip(1).all(|char| char.is_ascii_hexdigit());
-
-    if !is_hex {
-        return Err(CommandError::new(
-            CommandErrorCode::AgentProfileValidationFailed,
-            "Label 颜色必须是 #RRGGBB 格式。",
-        )
-        .with_reason("labelColorInvalid")
-        .with_detail(ErrorDetail::new("Field").with_value("name", "color")));
-    }
-
-    Ok(trimmed.to_uppercase())
-}
-
-fn normalize_optional_string(value: Option<&str>) -> Option<String> {
-    value.and_then(|value| {
-        let trimmed = value.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    })
 }
 
 fn agent_command_error(message: String) -> CommandError {

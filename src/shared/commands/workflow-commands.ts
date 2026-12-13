@@ -1,0 +1,206 @@
+import { invokeCommand } from "./command-client";
+import type { AgentType } from "../agents/agent-type";
+import type { SkillSourceKind } from "../agent-skills/managed-skill-commands";
+import type { AgentTeamRecord, TeamMemberRecord } from "./agent-team-commands";
+
+export type WorkflowNodeType = "interactive" | "agent" | "script" | "approval";
+
+export type WorkflowReportMode = "card" | "comment" | "none";
+
+export interface WorkflowNodeConfig {
+  id: string;
+  name: string;
+  nodeType: WorkflowNodeType;
+  enabled: boolean;
+  optional: boolean;
+  rejectToNodeId: string | null;
+  maxReworks: number;
+  reportMode: WorkflowReportMode;
+  instruction: string;
+  teamMemberId: number | null;
+  modelOverride: string | null;
+  requireConfirmAfter: boolean;
+  command: string;
+  timeoutSec: number;
+  approvalChecklist: string;
+}
+
+export interface WorkflowDefinitionRecord {
+  id: number;
+  name: string;
+  defaultTeamId: number;
+  templateKey: string | null;
+  isDefault: boolean;
+  nodes: WorkflowNodeConfig[];
+  boundProjectNames: string[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface WorkflowTemplateDescriptor {
+  key: string;
+  name: string;
+  description: string;
+  nodes: WorkflowNodeConfig[];
+}
+
+export interface WorkflowTemplateListResponse {
+  templates: WorkflowTemplateDescriptor[];
+}
+
+export interface WorkflowDefinitionListResponse {
+  workflows: WorkflowDefinitionRecord[];
+}
+
+export interface GetWorkflowDefinitionInput {
+  id: number;
+}
+
+export interface CreateWorkflowFromTemplateInput {
+  templateKey: string;
+  name?: string | null;
+  defaultTeamId?: number | null;
+}
+
+export interface SaveWorkflowDefinitionInput {
+  id?: number | null;
+  name: string;
+  defaultTeamId: number;
+  templateKey?: string | null;
+  nodes?: WorkflowNodeConfig[];
+}
+
+export interface DuplicateWorkflowDefinitionInput {
+  id: number;
+}
+
+export interface SetDefaultWorkflowDefinitionInput {
+  id: number;
+}
+
+export interface GetWorkflowDeleteImpactInput {
+  id: number;
+}
+
+export interface WorkflowDeleteImpact {
+  workflowId: number;
+  isLastWorkflow: boolean;
+  isDefault: boolean;
+  boundProjectNames: string[];
+  boundLabelNames: string[];
+}
+
+export interface DeleteWorkflowDefinitionInput {
+  id: number;
+}
+
+export interface GetWorkflowExecutionSnapshotInput {
+  workflowId?: number | null;
+}
+
+export interface WorkflowSnapshotAgentProfile {
+  id: number;
+  name: string;
+  agentType: AgentType;
+  command: string;
+  mode: string;
+  dangerous: boolean;
+  enabled: boolean;
+}
+
+export interface WorkflowSnapshotSkill {
+  id: number;
+  name: string;
+  sourceKind: SkillSourceKind;
+  summary: string;
+  managedPath: string | null;
+}
+
+export interface WorkflowSnapshotMember {
+  member: TeamMemberRecord;
+  agentProfile: WorkflowSnapshotAgentProfile | null;
+  requiredSkills: WorkflowSnapshotSkill[];
+  availableSkills: WorkflowSnapshotSkill[];
+}
+
+export interface WorkflowExecutionSnapshot {
+  workflow: WorkflowDefinitionRecord;
+  team: AgentTeamRecord;
+  members: WorkflowSnapshotMember[];
+}
+
+export function listWorkflowTemplates(): Promise<WorkflowTemplateListResponse> {
+  return invokeCommand<WorkflowTemplateListResponse>("list_workflow_templates");
+}
+
+export function listWorkflowDefinitions(): Promise<WorkflowDefinitionListResponse> {
+  return invokeCommand<WorkflowDefinitionListResponse>(
+    "list_workflow_definitions",
+  );
+}
+
+export function getWorkflowDefinition(
+  input: GetWorkflowDefinitionInput,
+): Promise<WorkflowDefinitionRecord> {
+  return invokeCommand<WorkflowDefinitionRecord>("get_workflow_definition", {
+    input,
+  });
+}
+
+export function createWorkflowFromTemplate(
+  input: CreateWorkflowFromTemplateInput,
+): Promise<WorkflowDefinitionRecord> {
+  return invokeCommand<WorkflowDefinitionRecord>(
+    "create_workflow_from_template",
+    { input },
+  );
+}
+
+export function saveWorkflowDefinition(
+  input: SaveWorkflowDefinitionInput,
+): Promise<WorkflowDefinitionRecord> {
+  return invokeCommand<WorkflowDefinitionRecord>("save_workflow_definition", {
+    input,
+  });
+}
+
+export function duplicateWorkflowDefinition(
+  input: DuplicateWorkflowDefinitionInput,
+): Promise<WorkflowDefinitionRecord> {
+  return invokeCommand<WorkflowDefinitionRecord>(
+    "duplicate_workflow_definition",
+    { input },
+  );
+}
+
+export function setDefaultWorkflowDefinition(
+  input: SetDefaultWorkflowDefinitionInput,
+): Promise<WorkflowDefinitionRecord> {
+  return invokeCommand<WorkflowDefinitionRecord>(
+    "set_default_workflow_definition",
+    { input },
+  );
+}
+
+export function getWorkflowDeleteImpact(
+  input: GetWorkflowDeleteImpactInput,
+): Promise<WorkflowDeleteImpact> {
+  return invokeCommand<WorkflowDeleteImpact>("get_workflow_delete_impact", {
+    input,
+  });
+}
+
+export function deleteWorkflowDefinition(
+  input: DeleteWorkflowDefinitionInput,
+): Promise<void> {
+  return invokeCommand<void>("delete_workflow_definition", { input });
+}
+
+export function getWorkflowExecutionSnapshot(
+  input: GetWorkflowExecutionSnapshotInput = {},
+): Promise<WorkflowExecutionSnapshot> {
+  return invokeCommand<WorkflowExecutionSnapshot>(
+    "get_workflow_execution_snapshot",
+    { input },
+  );
+}

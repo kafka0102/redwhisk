@@ -14,8 +14,8 @@ use crate::types::issue_board_stage::{
     ISSUE_BOARD_STAGE_SETTINGS_CHANGED_EVENT,
 };
 use crate::types::project_label::{
-    DeleteProjectLabelInput, ListProjectLabelsInput, ProjectLabelListResponse, ProjectLabelRecord,
-    SaveProjectLabelInput,
+    DeleteProjectLabelInput, GetProjectLabelDeleteImpactInput, ListProjectLabelsInput,
+    ProjectLabelDeleteImpact, ProjectLabelListResponse, ProjectLabelRecord, SaveProjectLabelInput,
 };
 use crate::types::saved_agent_skill::{
     DeleteSavedAgentSkillInput, ListSavedAgentSkillsInput, SaveSavedAgentSkillInput,
@@ -122,7 +122,7 @@ pub fn preview_agent_command_args(
 #[tauri::command]
 pub async fn list_project_labels(
     app: tauri::AppHandle,
-    input: ListProjectLabelsInput,
+    input: Option<ListProjectLabelsInput>,
 ) -> Result<ProjectLabelListResponse, CommandError> {
     let data_dir = crate::local_data_path::redwhisk_data_dir(&app).map_err(|error| {
         CommandError::new(
@@ -153,6 +153,16 @@ pub fn save_project_label(
 ) -> Result<ProjectLabelRecord, CommandError> {
     let data_dir = prepare_settings_data_dir(&app, &state)?;
     SettingsService::save_project_label_in_data_dir(data_dir, input)
+}
+
+#[tauri::command]
+pub fn get_project_label_delete_impact(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: GetProjectLabelDeleteImpactInput,
+) -> Result<ProjectLabelDeleteImpact, CommandError> {
+    let data_dir = prepare_settings_data_dir(&app, &state)?;
+    SettingsService::get_project_label_delete_impact_in_data_dir(data_dir, input)
 }
 
 #[tauri::command]

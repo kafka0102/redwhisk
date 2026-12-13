@@ -18,6 +18,8 @@ pub struct IssueLabelRecord {
     pub project_id: Option<i64>,
     pub color: String,
     pub workflow_skill: Option<String>,
+    pub workflow_ids: Vec<i64>,
+    pub skill_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

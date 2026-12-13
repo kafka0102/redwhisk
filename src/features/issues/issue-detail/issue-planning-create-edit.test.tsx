@@ -518,6 +518,8 @@ describe("isDirectEditableBacklog 与规划态新建/编辑", () => {
       projectId: 1,
       color: "#d93025",
       workflowSkill: null,
+      workflowIds: [],
+      skillIds: [],
     };
 
     const errorView = render(

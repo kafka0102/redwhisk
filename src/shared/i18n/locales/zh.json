@@ -1189,6 +1189,7 @@
       "labelNameTooLong": "Label 名称最多 15 个字符。",
       "labelNotFound": "Label 不存在或已删除。",
       "lastAgentTeamCannotDelete": "至少需保留 1 支小队，无法删除最后 1 支小队。",
+      "lastWorkflowCannotDelete": "至少需保留 1 条工作流，无法删除最后 1 条工作流。",
       "nameRequired": "Agent Profile 名称不能为空。",
       "noProfileForAgentType": "未找到可用于当前 Agent 类型的 Agent Profile。",
       "profileDeleted": "Agent Profile 已删除。",
@@ -1211,7 +1212,18 @@
       "teamMaxDispatchRoundsInvalid": "单次 @ 调度轮数上限必须大于等于 1。",
       "teamMemberNameRequired": "小队成员名称不能为空。",
       "teamMemberNotFound": "小队成员不存在或已删除。",
-      "teamNameRequired": "小队名称不能为空。"
+      "teamNameRequired": "小队名称不能为空。",
+      "workflowDefinitionNotFound": "工作流定义不存在或已删除。",
+      "workflowMaxReworksInvalid": "节点最大返工次数必须大于等于 0。",
+      "workflowNameRequired": "工作流名称不能为空。",
+      "workflowNodeIdInvalid": "工作流节点 ID 必须非空且唯一。",
+      "workflowNodeNameRequired": "工作流节点名称不能为空。",
+      "workflowNodesRequired": "工作流至少需要包含 1 个节点。",
+      "workflowRejectTargetNotUpstream": "打回目标节点必须是当前节点之前的严格上游节点。",
+      "workflowScriptCommandRequired": "已启用的脚本节点必须填写执行命令。",
+      "workflowTeamMemberNotFound": "节点指定的成员不属于当前工作流默认小队。",
+      "workflowTemplateNotFound": "工作流模板不存在。",
+      "workflowTimeoutSecInvalid": "节点超时时间必须大于等于 1 秒。"
     },
     "AGENT_SESSION_ALREADY_EXISTS": {
       "default": "当前 Issue 已存在关联 Agent Session。"

@@ -1,0 +1,196 @@
+[
+  {
+    "key": "fullstack",
+    "name": "标准研发交付",
+    "description": "覆盖需求澄清、开发实现、Code Review 与集成测试的标准研发交付流水线。",
+    "preferredMembers": {
+      "nd-clarify": ["需求澄清"],
+      "nd-dev": ["开发实现"],
+      "nd-cr": ["Code Review"]
+    },
+    "nodes": [
+      {
+        "id": "nd-clarify",
+        "name": "需求澄清",
+        "nodeType": "interactive",
+        "enabled": true,
+        "optional": false,
+        "rejectToNodeId": null,
+        "maxReworks": 1,
+        "reportMode": "comment",
+        "instruction": "多轮对话对齐范围与边界，确认后自动推进下游开发。",
+        "teamMemberId": null,
+        "modelOverride": null,
+        "requireConfirmAfter": false,
+        "command": "",
+        "timeoutSec": 300,
+        "approvalChecklist": ""
+      },
+      {
+        "id": "nd-dev",
+        "name": "开发实现",
+        "nodeType": "agent",
+        "enabled": true,
+        "optional": false,
+        "rejectToNodeId": "nd-clarify",
+        "maxReworks": 1,
+        "reportMode": "card",
+        "instruction": "按测试驱动方式完成实现并自跑单测后交付评审。",
+        "teamMemberId": null,
+        "modelOverride": null,
+        "requireConfirmAfter": false,
+        "command": "",
+        "timeoutSec": 600,
+        "approvalChecklist": ""
+      },
+      {
+        "id": "nd-cr",
+        "name": "Code Review",
+        "nodeType": "agent",
+        "enabled": true,
+        "optional": false,
+        "rejectToNodeId": "nd-dev",
+        "maxReworks": 1,
+        "reportMode": "comment",
+        "instruction": "对照规范与需求双轴审计；未通过则打回开发实现。",
+        "teamMemberId": null,
+        "modelOverride": null,
+        "requireConfirmAfter": false,
+        "command": "",
+        "timeoutSec": 300,
+        "approvalChecklist": ""
+      },
+      {
+        "id": "nd-test",
+        "name": "集成测试",
+        "nodeType": "script",
+        "enabled": true,
+        "optional": false,
+        "rejectToNodeId": "nd-dev",
+        "maxReworks": 1,
+        "reportMode": "card",
+        "instruction": "执行验证脚本，非零退出码回传开发实现修复。",
+        "teamMemberId": null,
+        "modelOverride": null,
+        "requireConfirmAfter": false,
+        "command": "pnpm test",
+        "timeoutSec": 600,
+        "approvalChecklist": ""
+      }
+    ]
+  },
+  {
+    "key": "bugfix",
+    "name": "Bug 快速修复",
+    "description": "聚焦定位修复、回归评审与门禁验证的轻量缺陷修复流水线。",
+    "preferredMembers": {
+      "bf-fix": ["定位修复", "开发实现"],
+      "bf-cr": ["回归评审", "Code Review"]
+    },
+    "nodes": [
+      {
+        "id": "bf-fix",
+        "name": "定位修复",
+        "nodeType": "agent",
+        "enabled": true,
+        "optional": false,
+        "rejectToNodeId": null,
+        "maxReworks": 1,
+        "reportMode": "card",
+        "instruction": "先落复现红测，再做最小化修复。",
+        "teamMemberId": null,
+        "modelOverride": null,
+        "requireConfirmAfter": false,
+        "command": "",
+        "timeoutSec": 450,
+        "approvalChecklist": ""
+      },
+      {
+        "id": "bf-cr",
+        "name": "回归评审",
+        "nodeType": "agent",
+        "enabled": true,
+        "optional": false,
+        "rejectToNodeId": "bf-fix",
+        "maxReworks": 1,
+        "reportMode": "comment",
+        "instruction": "核查修复边界与潜在回归，不通过打回定位修复。",
+        "teamMemberId": null,
+        "modelOverride": null,
+        "requireConfirmAfter": false,
+        "command": "",
+        "timeoutSec": 300,
+        "approvalChecklist": ""
+      },
+      {
+        "id": "bf-test",
+        "name": "门禁验证",
+        "nodeType": "script",
+        "enabled": true,
+        "optional": false,
+        "rejectToNodeId": "bf-fix",
+        "maxReworks": 1,
+        "reportMode": "card",
+        "instruction": "运行回归测试门禁。",
+        "teamMemberId": null,
+        "modelOverride": null,
+        "requireConfirmAfter": false,
+        "command": "pnpm test",
+        "timeoutSec": 300,
+        "approvalChecklist": ""
+      }
+    ]
+  },
+  {
+    "key": "single",
+    "name": "单步直出",
+    "description": "单名执行成员直接完成改动与验证的极简流水线。",
+    "preferredMembers": {
+      "sg-dev": ["实现与自测", "开发实现"]
+    },
+    "nodes": [
+      {
+        "id": "sg-dev",
+        "name": "实现与自测",
+        "nodeType": "agent",
+        "enabled": true,
+        "optional": false,
+        "rejectToNodeId": null,
+        "maxReworks": 1,
+        "reportMode": "card",
+        "instruction": "直接完成改动并验证。",
+        "teamMemberId": null,
+        "modelOverride": null,
+        "requireConfirmAfter": false,
+        "command": "",
+        "timeoutSec": 600,
+        "approvalChecklist": ""
+      }
+    ]
+  },
+  {
+    "key": "blank",
+    "name": "空白流水线",
+    "description": "从单步基础节点开始自由编排的空白流水线。",
+    "preferredMembers": {},
+    "nodes": [
+      {
+        "id": "step-1",
+        "name": "步骤 1",
+        "nodeType": "agent",
+        "enabled": true,
+        "optional": false,
+        "rejectToNodeId": null,
+        "maxReworks": 1,
+        "reportMode": "card",
+        "instruction": "",
+        "teamMemberId": null,
+        "modelOverride": null,
+        "requireConfirmAfter": false,
+        "command": "",
+        "timeoutSec": 300,
+        "approvalChecklist": ""
+      }
+    ]
+  }
+]

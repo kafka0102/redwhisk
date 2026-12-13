@@ -16,13 +16,17 @@ pub struct ProjectLabelRecord {
     pub project_id: Option<i64>,
     pub color: String,
     pub workflow_skill: Option<String>,
+    pub workflow_ids: Vec<i64>,
+    pub skill_ids: Vec<i64>,
     pub del: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ListProjectLabelsInput {
-    pub scope: ProjectLabelScope,
+    #[serde(default)]
+    pub scope: Option<ProjectLabelScope>,
+    #[serde(default)]
     pub project_id: Option<i64>,
 }
 
@@ -35,16 +39,38 @@ pub struct ProjectLabelListResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveProjectLabelInput {
+    #[serde(default)]
     pub id: Option<i64>,
     pub name: String,
-    pub scope: ProjectLabelScope,
+    #[serde(default)]
+    pub scope: Option<ProjectLabelScope>,
+    #[serde(default)]
     pub project_id: Option<i64>,
     pub color: String,
+    #[serde(default)]
     pub workflow_skill: Option<String>,
+    #[serde(default)]
+    pub workflow_ids: Option<Vec<i64>>,
+    #[serde(default)]
+    pub skill_ids: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeleteProjectLabelInput {
     pub id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetProjectLabelDeleteImpactInput {
+    pub id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectLabelDeleteImpact {
+    pub label_id: i64,
+    pub workflow_names: Vec<String>,
+    pub skill_names: Vec<String>,
 }

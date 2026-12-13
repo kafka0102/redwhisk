@@ -180,6 +180,10 @@ interface DetailResponse {
   unavailableBanner?: IssueDetailRecord["unavailableBanner"];
 }
 
+const EMPTY_LABEL_LINKS = {
+  workflowIds: [] as number[],
+  skillIds: [] as number[],
+};
 const bugLabel = {
   id: 7,
   name: "bug",
@@ -187,6 +191,7 @@ const bugLabel = {
   projectId: 1,
   color: "#E11D48",
   workflowSkill: null,
+  ...EMPTY_LABEL_LINKS,
   del: 0,
 };
 
@@ -1040,7 +1045,7 @@ describe("Issue 详情按状态与来源", () => {
 
   it("只读详情先显示 Issue 自己的彩色标签，再追加对不上目录的宿主标签", async () => {
     listProjectLabelsMock.mockImplementation(async (input) => {
-      if (input.scope === "global") {
+      if (input?.scope === "global") {
         return { labels: [] };
       }
       return {
@@ -1055,22 +1060,8 @@ describe("Issue 详情按状态与来源", () => {
       externalNumber: 82,
       description: "正文还在",
       labels: [
-        {
-          id: 1,
-          name: "bug",
-          scope: "project",
-          projectId: 1,
-          color: "#E11D48",
-          workflowSkill: null,
-        },
-        {
-          id: 2,
-          name: "feature",
-          scope: "project",
-          projectId: 1,
-          color: "#2563EB",
-          workflowSkill: null,
-        },
+        { ...bugLabel, id: 1 },
+        { ...bugLabel, id: 2, name: "feature", color: "#2563EB" },
       ],
     });
     const root = await openFromBoard(issue, {
@@ -1130,7 +1121,7 @@ describe("Issue 详情按状态与来源", () => {
       labels: Array<typeof bugLabel>;
     }) => void = () => undefined;
     listProjectLabelsMock.mockImplementation((input) => {
-      if (input.scope === "global") {
+      if (input?.scope === "global") {
         return Promise.resolve({ labels: [] });
       }
       return new Promise((resolve) => {
@@ -1177,7 +1168,7 @@ describe("Issue 详情按状态与来源", () => {
 
   it("项目标签颜色覆盖同名全局标签", async () => {
     listProjectLabelsMock.mockImplementation(async (input) => {
-      if (input.scope === "global") {
+      if (input?.scope === "global") {
         return {
           labels: [
             {
@@ -1220,7 +1211,7 @@ describe("Issue 详情按状态与来源", () => {
 
   it("宿主标签按忽略大小写对上目录，空颜色不设置行内背景", async () => {
     listProjectLabelsMock.mockImplementation(async (input) => {
-      if (input.scope === "global") {
+      if (input?.scope === "global") {
         return { labels: [] };
       }
       return {

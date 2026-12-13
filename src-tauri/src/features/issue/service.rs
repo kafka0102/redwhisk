@@ -14,6 +14,7 @@ use crate::db::event_repository::EventRepository;
 use crate::db::issue_attachment_repository::IssueAttachmentRepository;
 use crate::db::issue_comment_repository::IssueCommentRepository;
 use crate::db::issue_repository::IssueRepository;
+use crate::db::project_label_links_repository::ProjectLabelLinksRepository;
 use crate::db::project_label_repository::ProjectLabelRepository;
 use crate::db::project_repository::ProjectRepository;
 use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
@@ -1234,7 +1235,11 @@ impl<'connection> IssueService<'connection> {
         project_id: i64,
         label_ids: &[i64],
     ) -> Result<Vec<IssueLabelRecord>, CommandError> {
-        let repository = ProjectLabelRepository::new(self.issue_repository.connection());
+        let connection = self.issue_repository.connection();
+        let repository = ProjectLabelRepository::new(connection);
+        let mut links_by_label = ProjectLabelLinksRepository::new(connection)
+            .get_links_for_labels(label_ids)
+            .map_err(issue_database_error)?;
         let mut labels = Vec::with_capacity(label_ids.len());
 
         for label_id in label_ids {
@@ -1245,11 +1250,12 @@ impl<'connection> IssueService<'connection> {
                 continue;
             };
 
-            if label.del != 0 || !is_issue_label_accessible(project_id, &label) {
+            if !is_issue_label_accessible(project_id, &label) {
                 continue;
             }
 
-            labels.push(to_issue_label_record(label));
+            let links = links_by_label.remove(&label.id).unwrap_or_default();
+            labels.push(to_issue_label_record(label, links));
         }
 
         Ok(labels)

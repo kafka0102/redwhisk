@@ -28,6 +28,8 @@ export interface IssueLabelRecord {
   projectId: number | null;
   color: string;
   workflowSkill: string | null;
+  workflowIds: number[];
+  skillIds: number[];
 }
 
 export interface IssueAttachmentRecord {
