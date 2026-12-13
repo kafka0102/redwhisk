@@ -1090,6 +1090,10 @@
     "effortXhigh": "X-High",
     "effortMax": "Max",
     "effortUltra": "Ultra",
+    "effortLowDesc": "Fast response",
+    "effortMediumDesc": "Balanced reasoning",
+    "effortHighDesc": "Deep analysis",
+    "effortXhighDesc": "Maximum reasoning",
     "permissionKindTool": "Tool call",
     "permissionKindPlan": "Plan approval",
     "permissionKindQuestion": "User input",
@@ -1243,7 +1247,9 @@
     "teamMemberStatusSucceeded": "Completed",
     "teamMemberStatusSkipped": "Skipped",
     "teamMemberStatusStale": "Stale",
-    "teamMemberStatusPending": "Pending"
+    "teamMemberStatusPending": "Pending",
+    "composerSteerTarget": "Steer {{target}}",
+    "composerSteerHint": "Read after the current member's next thinking step or tool return"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {

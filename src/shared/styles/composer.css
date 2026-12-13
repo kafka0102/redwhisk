@@ -965,3 +965,124 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ===========================================================================
+   统一 Composer 增强样式（插话提示条 + 4 格渐进推理信号柱）
+   =========================================================================== */
+
+.rw-composer {
+  gap: 6px;
+}
+
+.composer-steer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.composer-steer-bar__tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.composer-steer-bar__hint {
+  color: var(--color-text-subtle);
+  min-width: 0;
+}
+
+.agents-composer__effort-value,
+.agents-composer__effort-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agents-composer__effort-menu {
+  min-width: 210px;
+}
+
+.agents-composer__effort-label {
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.agents-composer__effort-desc {
+  margin-left: auto;
+  color: var(--color-text-subtle);
+  font-size: 11px;
+}
+
+.effort-ico {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
+.effort-ico__bar {
+  width: 2.5px;
+  border-radius: 1px;
+  background: var(--color-border-strong);
+}
+
+.effort-ico__bar--1 {
+  height: 4px;
+}
+
+.effort-ico__bar--2 {
+  height: 6.5px;
+}
+
+.effort-ico__bar--3 {
+  height: 9px;
+}
+
+.effort-ico__bar--4 {
+  height: 11.5px;
+}
+
+.effort-ico--low .effort-ico__bar.is-active {
+  background: #64748b;
+}
+
+.effort-ico--medium .effort-ico__bar.is-active {
+  background: #1681d9;
+}
+
+.effort-ico--high .effort-ico__bar.is-active {
+  background: #16a34a;
+}
+
+.effort-ico--xhigh .effort-ico__bar.is-active {
+  background: #7c3aed;
+}
+
+:root[data-theme="dark"] .effort-ico--low .effort-ico__bar.is-active {
+  background: #94a3b8;
+}
+
+:root[data-theme="dark"] .effort-ico--medium .effort-ico__bar.is-active {
+  background: #60a5fa;
+}
+
+:root[data-theme="dark"] .effort-ico--high .effort-ico__bar.is-active {
+  background: #4ade80;
+}
+
+:root[data-theme="dark"] .effort-ico--xhigh .effort-ico__bar.is-active {
+  background: #a78bfa;
+}

@@ -81,4 +81,11 @@ export interface AgentComposerProps {
   allowCustomModelInput?: boolean;
   /** 可选：当前会话工作区绝对路径（用于隔离 worktree Skill 缓存与命令发现）。 */
   workspacePath?: string | null;
+  /** 可选：插话目标名称；传入非空字符串时顶部渲染 `.composer-steer-bar` 插话提示条。 */
+  steerTargetName?: string | null;
+  /** 可选：自定义提交回调；传入时替代默认会话发送链，适用于小队指令/成员插话槽位。 */
+  onCustomSubmit?: (payload: {
+    message: string;
+    attachments: ComposerAttachment[];
+  }) => Promise<void> | void;
 }

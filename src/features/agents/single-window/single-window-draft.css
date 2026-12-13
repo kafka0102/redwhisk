@@ -135,21 +135,6 @@
   line-height: 1.5;
 }
 
-.single-window-draft__composer-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.single-window-draft__composer-tools {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
 .single-window-draft__empty-state {
   position: relative;
   display: flex;

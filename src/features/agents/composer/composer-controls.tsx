@@ -1,6 +1,6 @@
 // composer 控制行（纯展示）：附件图标 + 双栏 Agent/模型选择器或只读模型信息 + Think 菜单 + 发送/终止按钮 + 用量。
 
-import { ArrowUp, LoaderCircle, Paperclip, Square } from "lucide-react";
+import { ArrowUp, LoaderCircle, Plus, Square } from "lucide-react";
 
 import {
   Select,
@@ -16,6 +16,8 @@ import type { AgentUsage, AgentModel } from "../agent-stream-types";
 import { AgentModelPicker } from "./agent-model-picker";
 import type { AgentModelPickerAgentOption } from "./agent-model-picker-types";
 import type { ComposerEffort } from "./composer-types";
+import { EffortSignalIcon } from "./effort-level-icon";
+import { getEffortLevelMeta } from "./effort-level-meta";
 
 interface ComposerControlsProps {
   capabilities: AgentUiCapabilities;
@@ -116,7 +118,7 @@ export function ComposerControls({
           disabled={isReadOnly}
           onClick={onAddAttachment}
         >
-          <Paperclip aria-hidden="true" size={16} strokeWidth={1.9} />
+          <Plus aria-hidden="true" size={16} strokeWidth={2} />
         </button>
 
         <div className="agents-composer__selects">
@@ -169,14 +171,38 @@ export function ComposerControls({
                 className="agents-composer__select"
                 size="sm"
               >
-                <span data-slot="select-value">{effortLabel(effortValue)}</span>
+                <span
+                  data-slot="select-value"
+                  className="agents-composer__effort-value"
+                >
+                  <EffortSignalIcon level={effortValue} />
+                  <span>{effortLabel(effortValue)}</span>
+                </span>
               </SelectTrigger>
-              <SelectContent align="start" className="agents-composer__menu">
-                {thinkOptions.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {effortLabel(option)}
-                  </SelectItem>
-                ))}
+              <SelectContent
+                align="start"
+                className="agents-composer__menu agents-composer__effort-menu"
+              >
+                {thinkOptions.map((option) => {
+                  const meta = getEffortLevelMeta(option);
+                  const desc = t(meta.descriptionI18nKey);
+                  return (
+                    <SelectItem key={option} value={option} title={desc}>
+                      <span className="agents-composer__effort-item">
+                        <EffortSignalIcon level={option} />
+                        <span className="agents-composer__effort-label">
+                          {effortLabel(option)}
+                        </span>
+                      </span>
+                      <span
+                        className="agents-composer__effort-desc"
+                        aria-hidden="true"
+                      >
+                        {desc}
+                      </span>
+                    </SelectItem>
+                  );
+                })}
               </SelectContent>
             </Select>
           )}

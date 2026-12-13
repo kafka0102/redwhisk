@@ -1,5 +1,5 @@
 import { useMemo, useRef, type KeyboardEvent, type ReactElement } from "react";
-import { GitBranch, Paperclip } from "lucide-react";
+import { GitBranch, Plus } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { LoadingDialog } from "@/components/ui/loading-dialog";
@@ -10,12 +10,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { getProjectIconColor } from "../../../shared/project/project-icon-color";
 import { AgentModelPicker } from "../composer/agent-model-picker";
-import { ComposerAttachments } from "../composer/composer-attachments";
-import { ComposerTriggerMenu } from "../composer/composer-trigger-menu";
+import { UnifiedComposerShell } from "../composer/unified-composer-shell";
 import { useComposerTriggerMenu } from "../composer/use-composer-trigger-menu";
 import type { LaunchAgentProfile } from "../session-create/standalone-session-commands";
 import {
@@ -23,8 +21,6 @@ import {
   type SingleWindowDraftProject,
 } from "./use-single-window-draft";
 import "./single-window-draft.css";
-
-const TEXTAREA_MAX_HEIGHT_PX = 160;
 
 export type { SingleWindowDraftProject };
 
@@ -225,98 +221,83 @@ export function SingleWindowDraftView({
           ) : null}
         </div>
 
-        <form
-          className="agents-composer"
-          aria-label={t("agentsFeature.messageInputForm")}
-          onSubmit={(event) => {
-            event.preventDefault();
-          }}
-        >
-          <ComposerTriggerMenu {...triggerMenu.menuProps} />
+        <UnifiedComposerShell
+          triggerMenuProps={triggerMenu.menuProps}
+          attachments={draft.attachments}
+          onRemoveAttachment={draft.handleRemoveAttachment}
+          showSavedAttachmentHint={false}
+          textareaRef={textareaRef}
+          text={draft.draftText}
+          placeholder={t("agentsFeature.draftMessagePlaceholder")}
+          onTextareaChange={triggerMenu.handleTextareaChange}
+          onSyncCursor={triggerMenu.syncCursorFromTextarea}
+          onCompositionStart={triggerMenu.handleCompositionStart}
+          onCompositionEnd={triggerMenu.handleCompositionEnd}
+          onTextareaKeyDown={handleTextareaKeyDown}
+          isReadOnly={draft.isSubmitting}
+          errors={
+            draft.submitError
+              ? [
+                  {
+                    id: "draft-submit-error",
+                    text: draft.submitError,
+                    role: "alert",
+                  },
+                ]
+              : undefined
+          }
+          controls={
+            <div className="agents-composer__controls">
+              <div className="agents-composer__tools">
+                <button
+                  type="button"
+                  className="agents-composer__attach"
+                  disabled={draft.isSubmitting}
+                  onClick={() => void draft.handleAddAttachment()}
+                  aria-label={t("agentsFeature.addAttachment")}
+                >
+                  <Plus aria-hidden="true" size={16} strokeWidth={2} />
+                </button>
+                <AgentModelPicker
+                  mode="draft"
+                  ariaLabel={t("agentsFeature.selectModel")}
+                  agents={draft.pickerAgents}
+                  activeAgentId={draft.effectiveBrowsingAgentId ?? undefined}
+                  selectedAgentId={draft.selectedProfileId ?? -1}
+                  selectedModelId={draft.selectedModelId}
+                  models={draft.browsingModelsEntry.models}
+                  isLoading={draft.browsingModelsEntry.isLoading}
+                  errorMessage={draft.browsingModelsEntry.error}
+                  isReadOnly={draft.browsingModelsEntry.isReadOnly}
+                  disabled={
+                    draft.isSubmitting ||
+                    draft.isLoadingProfiles ||
+                    draft.profiles.length === 0
+                  }
+                  onActiveAgentChange={draft.handleActiveAgentChange}
+                  onSelect={draft.handleSelectAgentAndModel}
+                  onRefresh={draft.handleRefreshModels}
+                  onOpenChange={draft.handlePickerOpenChange}
+                />
+              </div>
 
-          <ComposerAttachments
-            attachments={draft.attachments}
-            onRemove={draft.handleRemoveAttachment}
-            showSavedHint={false}
-          />
-
-          <Textarea
-            ref={textareaRef}
-            className="agents-composer__textarea"
-            aria-label={t("agentsFeature.messageInput")}
-            placeholder={t("agentsFeature.draftMessagePlaceholder")}
-            value={draft.draftText}
-            onChange={(event) =>
-              triggerMenu.handleTextareaChange(
-                event.target.value,
-                event.target.selectionStart,
-              )
-            }
-            onClick={triggerMenu.syncCursorFromTextarea}
-            onKeyUp={triggerMenu.syncCursorFromTextarea}
-            onSelect={triggerMenu.syncCursorFromTextarea}
-            onCompositionStart={triggerMenu.handleCompositionStart}
-            onCompositionEnd={triggerMenu.handleCompositionEnd}
-            onKeyDown={handleTextareaKeyDown}
-            disabled={draft.isSubmitting}
-            rows={3}
-            style={{ maxHeight: TEXTAREA_MAX_HEIGHT_PX }}
-          />
-
-          {draft.submitError ? (
-            <p className="agents-composer__error" role="alert">
-              {draft.submitError}
-            </p>
-          ) : null}
-
-          <div className="single-window-draft__composer-foot">
-            <div className="single-window-draft__composer-tools">
-              <button
-                type="button"
-                className="agents-composer__attach"
-                disabled={draft.isSubmitting}
-                onClick={() => void draft.handleAddAttachment()}
-                aria-label={t("agentsFeature.addAttachment")}
-              >
-                <Paperclip aria-hidden="true" size={14} strokeWidth={2} />
-              </button>
-              <AgentModelPicker
-                mode="draft"
-                ariaLabel={t("agentsFeature.selectModel")}
-                agents={draft.pickerAgents}
-                activeAgentId={draft.effectiveBrowsingAgentId ?? undefined}
-                selectedAgentId={draft.selectedProfileId ?? -1}
-                selectedModelId={draft.selectedModelId}
-                models={draft.browsingModelsEntry.models}
-                isLoading={draft.browsingModelsEntry.isLoading}
-                errorMessage={draft.browsingModelsEntry.error}
-                isReadOnly={draft.browsingModelsEntry.isReadOnly}
-                disabled={
-                  draft.isSubmitting ||
-                  draft.isLoadingProfiles ||
-                  draft.profiles.length === 0
-                }
-                onActiveAgentChange={draft.handleActiveAgentChange}
-                onSelect={draft.handleSelectAgentAndModel}
-                onRefresh={draft.handleRefreshModels}
-                onOpenChange={draft.handlePickerOpenChange}
-              />
+              <div className="agents-composer__actions">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!draft.canSend}
+                  onClick={() => {
+                    void draft.handleSubmit();
+                  }}
+                >
+                  {draft.isSubmitting
+                    ? t("agentsFeature.draftSending")
+                    : t("agentsFeature.draftSend")}
+                </Button>
+              </div>
             </div>
-
-            <Button
-              type="button"
-              size="sm"
-              disabled={!draft.canSend}
-              onClick={() => {
-                void draft.handleSubmit();
-              }}
-            >
-              {draft.isSubmitting
-                ? t("agentsFeature.draftSending")
-                : t("agentsFeature.draftSend")}
-            </Button>
-          </div>
-        </form>
+          }
+        />
       </div>
       <LoadingDialog
         open={draft.isSubmitting}

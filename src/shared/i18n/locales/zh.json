@@ -1087,9 +1087,13 @@
     "effortLow": "低",
     "effortMedium": "中",
     "effortHigh": "高",
-    "effortXhigh": "超高",
+    "effortXhigh": "极高",
     "effortMax": "最大",
     "effortUltra": "极致",
+    "effortLowDesc": "快速响应",
+    "effortMediumDesc": "均衡推理",
+    "effortHighDesc": "深度分析",
+    "effortXhighDesc": "最大推理",
     "permissionKindTool": "工具调用",
     "permissionKindPlan": "计划确认",
     "permissionKindQuestion": "用户输入",
@@ -1243,7 +1247,9 @@
     "teamMemberStatusSucceeded": "已完成",
     "teamMemberStatusSkipped": "已跳过",
     "teamMemberStatusStale": "已过期",
-    "teamMemberStatusPending": "等待"
+    "teamMemberStatusPending": "等待",
+    "composerSteerTarget": "插话给 {{target}}",
+    "composerSteerHint": "发送后将在当前成员下一步思考/工具返回后自动读取"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {

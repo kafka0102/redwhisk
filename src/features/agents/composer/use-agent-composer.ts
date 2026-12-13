@@ -48,6 +48,10 @@ interface UseAgentComposerArgs {
   onBeforeSend?: () => Promise<void>;
   onBeforeSetEffort?: () => Promise<void>;
   onMessageSent?: (message: string) => void;
+  onCustomSubmit?: (payload: {
+    message: string;
+    attachments: ComposerAttachment[];
+  }) => Promise<void> | void;
 }
 
 export interface UseAgentComposerResult {
@@ -136,6 +140,7 @@ export function useAgentComposer({
   onBeforeSend,
   onBeforeSetEffort,
   onMessageSent,
+  onCustomSubmit,
 }: UseAgentComposerArgs): UseAgentComposerResult {
   const { t } = useI18n();
   // 文本初始值从草稿缓存读取（切页面/切 Session 再切回时保留未发送输入，详见 ADR 0006）。
@@ -194,9 +199,6 @@ export function useAgentComposer({
 
   const handleSubmit = useCallback(async () => {
     const message = text.trim();
-    if (message === "") {
-      return;
-    }
     // 附件仍在落盘时阻止提交，避免发出不完整附件集。
     if (attachments.some((attachment) => attachment.status === "saving")) {
       setSubmitError(t("agentsFeature.attachmentsUploading"));
@@ -205,6 +207,30 @@ export function useAgentComposer({
     const savedAttachments = attachments.filter(
       (attachment) => attachment.status === "saved",
     );
+    if (message === "" && !(onCustomSubmit && savedAttachments.length > 0)) {
+      return;
+    }
+    if (onCustomSubmit) {
+      if (isReadOnly || submitLockRef.current) {
+        return;
+      }
+      setSubmitError(null);
+      submitLockRef.current = true;
+      setIsSubmitting(true);
+      try {
+        await onCustomSubmit({ message, attachments: savedAttachments });
+        setText("");
+        clearComposerDraft(sessionId);
+        setAttachments([]);
+        onMessageSent?.(message);
+      } catch (error) {
+        setSubmitError(getCommandErrorMessage(error, t));
+      } finally {
+        submitLockRef.current = false;
+        setIsSubmitting(false);
+      }
+      return;
+    }
     const payloadAttachments = toPayloadAttachments(savedAttachments);
     if (isSending && canSteerRunningTurn && !isReadOnly) {
       setSubmitError(null);
@@ -281,6 +307,7 @@ export function useAgentComposer({
     text,
     attachments,
     onBeforeSend,
+    onCustomSubmit,
     projectId,
     sessionId,
     setText,
