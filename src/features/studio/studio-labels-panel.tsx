@@ -1,6 +1,7 @@
-import { useState, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 
 import {
+  Badge,
   Button,
   Empty,
   EmptyTitle,
@@ -10,69 +11,41 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from "@/components/ui";
-import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import { cn } from "@/lib/utils";
-import {
-  isGlobalLabelOverridden,
-  type ProjectLabelRecord,
-} from "../../shared/commands/label-commands";
+import type { SavedAgentSkillRecord } from "../../shared/agent-skills/managed-skill-commands";
+import type { ProjectLabelRecord } from "../../shared/commands/label-commands";
+import type { WorkflowDefinitionRecord } from "../../shared/commands/workflow-commands";
 import { useI18n } from "../../shared/i18n/i18n";
-import {
-  ScopeFilterBar,
-  type ScopeFilterValue,
-} from "../../shared/layout/scope-filter-bar";
+import { StudioLabelDeleteDialog } from "./studio-label-delete-dialog";
 import { StudioLabelForm } from "./studio-label-form";
 import { useStudioLabels } from "./use-studio-labels";
 
-interface AddLabelFormState<TProjectId extends number | null = number | null> {
-  projectId: TProjectId;
-}
+const PRIMARY_WORKFLOW_BADGE_CLASS =
+  "border-[var(--color-lane-running-marker)]/35 bg-[var(--color-lane-running)] text-[var(--color-lane-running-marker)]";
+const PRIMARY_SKILL_BADGE_CLASS =
+  "border-[var(--color-lane-review-marker)]/35 bg-[var(--color-lane-review)] text-[var(--color-lane-review-marker)]";
 
-interface EditingLabelState<TProjectId extends number | null = number | null> {
-  contextProjectId: TProjectId;
-  label: ProjectLabelRecord;
-}
-
-export interface StudioLabelsPanelProps<
-  TProjectId extends number | null = number | null,
-> {
-  addForm: AddLabelFormState<TProjectId> | null;
-  allProjectLabels?: ProjectLabelRecord[];
-  deletingLabelId: number | null;
-  editingLabel: EditingLabelState<TProjectId> | null;
+export interface StudioLabelsPanelProps {
+  addFormOpen: boolean;
+  editingLabel: ProjectLabelRecord | null;
   errorMessage: string | null;
   labels: ProjectLabelRecord[];
+  workflows: readonly WorkflowDefinitionRecord[];
+  skills: readonly SavedAgentSkillRecord[];
   loadState: "loading" | "ready" | "error";
-  projectId: TProjectId;
-  onAddFormChange: (form: AddLabelFormState<TProjectId> | null) => void;
-  onDeleteLabel: (label: ProjectLabelRecord) => void;
-  onEditingLabelChange: (state: EditingLabelState<TProjectId> | null) => void;
+  onAddFormOpenChange: (open: boolean) => void;
+  onRequestDeleteLabel: (label: ProjectLabelRecord) => void;
+  onEditingLabelChange: (label: ProjectLabelRecord | null) => void;
   onLabelSaved: (label: ProjectLabelRecord) => void;
-  onOpenSkillsMenu: () => void;
 }
 
-export function StudioLabelsSection({
-  projectId,
-  onOpenSkills,
-}: {
-  projectId: number | null;
-  onOpenSkills: () => void;
-}): ReactElement {
+export function StudioLabelsSection(): ReactElement {
   const { messages, t } = useI18n();
-  const { confirm, confirmationDialog } = useConfirmDialog();
-  const [scopeFilter, setScopeFilter] = useState<ScopeFilterValue>("all");
-  const effectiveScopeFilter: ScopeFilterValue =
-    projectId === null ? "global" : scopeFilter;
-
-  const labelsState = useStudioLabels({
-    selectedProjectId: projectId,
-    effectiveScopeFilter,
-    confirm,
-  });
+  const labelsState = useStudioLabels();
+  const [deleteTarget, setDeleteTarget] = useState<ProjectLabelRecord | null>(
+    null,
+  );
 
   const headingLabel = t("studio.menu.labels");
 
@@ -85,17 +58,12 @@ export function StudioLabelsSection({
         <div className="studio-section__header">
           <h3>{headingLabel}</h3>
           <div className="flex flex-wrap items-center gap-2">
-            <ScopeFilterBar
-              hasProject={projectId !== null}
-              value={effectiveScopeFilter}
-              onChange={setScopeFilter}
-            />
             <Button
               variant="outline"
               type="button"
               aria-label={messages.settings.newLabel}
               onClick={() => {
-                labelsState.setAddLabelForm({ projectId });
+                labelsState.setAddLabelOpen(true);
                 labelsState.setEditingLabel(null);
               }}
             >
@@ -105,49 +73,99 @@ export function StudioLabelsSection({
         </div>
         <div className="studio-section__body">
           <StudioLabelsPanel
-            addForm={labelsState.currentAddLabelForm}
-            allProjectLabels={labelsState.currentProjectLabels}
-            deletingLabelId={labelsState.deletingLabelId}
-            editingLabel={labelsState.currentEditingLabel}
+            addFormOpen={labelsState.addLabelOpen}
+            editingLabel={labelsState.editingLabel}
             errorMessage={labelsState.labelsErrorMessage}
-            labels={labelsState.filteredLabels}
+            labels={labelsState.labels}
+            workflows={labelsState.workflows}
+            skills={labelsState.skills}
             loadState={labelsState.labelsLoadState}
-            projectId={projectId}
-            onAddFormChange={labelsState.setAddLabelForm}
-            onDeleteLabel={(label) => {
-              void labelsState.handleDeleteLabel(label);
-            }}
+            onAddFormOpenChange={labelsState.setAddLabelOpen}
+            onRequestDeleteLabel={setDeleteTarget}
             onEditingLabelChange={labelsState.setEditingLabel}
             onLabelSaved={labelsState.handleLabelSaved}
-            onOpenSkillsMenu={onOpenSkills}
           />
         </div>
       </section>
-      {confirmationDialog}
+
+      <StudioLabelDeleteDialog
+        key={deleteTarget?.id ?? "none"}
+        label={deleteTarget}
+        open={deleteTarget !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setDeleteTarget(null);
+          }
+        }}
+        onDeleted={labelsState.handleLabelDeleted}
+      />
     </>
   );
 }
 
-export function StudioLabelsPanel<
-  TProjectId extends number | null = number | null,
->({
-  addForm,
-  allProjectLabels,
-  deletingLabelId,
+interface OrderedBadgeListProps {
+  ids: readonly number[];
+  nameById: ReadonlyMap<number, string>;
+  primaryClassName: string;
+  emptyText: string;
+}
+
+function OrderedBadgeList({
+  ids,
+  nameById,
+  primaryClassName,
+  emptyText,
+}: OrderedBadgeListProps): ReactElement {
+  const items = ids.flatMap((id) => {
+    const name = nameById.get(id);
+    return name ? [{ id, name }] : [];
+  });
+
+  if (items.length === 0) {
+    return <span className="text-muted-foreground">{emptyText}</span>;
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {items.map((item, index) => (
+        <Badge
+          key={item.id}
+          variant={index === 0 ? "outline" : "secondary"}
+          className={index === 0 ? primaryClassName : undefined}
+        >
+          {items.length > 1 ? `${index + 1}. ${item.name}` : item.name}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
+export function StudioLabelsPanel({
+  addFormOpen,
   editingLabel,
   errorMessage,
   labels,
+  workflows,
+  skills,
   loadState,
-  projectId,
-  onAddFormChange,
-  onDeleteLabel,
+  onAddFormOpenChange,
+  onRequestDeleteLabel,
   onEditingLabelChange,
   onLabelSaved,
-  onOpenSkillsMenu,
-}: StudioLabelsPanelProps<TProjectId>) {
-  const { messages } = useI18n();
-  const projectLabels =
-    allProjectLabels ?? labels.filter((label) => label.scope === "project");
+}: StudioLabelsPanelProps): ReactElement {
+  const { messages, t } = useI18n();
+
+  const workflowNameById = useMemo(
+    () => new Map(workflows.map((wf) => [wf.id, wf.name])),
+    [workflows],
+  );
+
+  const skillNameById = useMemo(
+    () => new Map(skills.map((skill) => [skill.id, skill.name])),
+    [skills],
+  );
+
+  const emptyDash = t("studio.labels.emptyDash");
 
   return (
     <>
@@ -177,76 +195,54 @@ export function StudioLabelsPanel<
           >
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                <TableHead>{messages.settings.name}</TableHead>
-                <TableHead className="w-24">
-                  {messages.settings.scope}
-                </TableHead>
-                <TableHead>{messages.settings.color}</TableHead>
-                <TableHead>{messages.settings.workflowSkill}</TableHead>
-                <TableHead className="w-40">
-                  {messages.settings.actions}
+                <TableHead>{t("studio.labels.colLabel")}</TableHead>
+                <TableHead>{t("studio.labels.colWorkflows")}</TableHead>
+                <TableHead>{t("studio.labels.colSkills")}</TableHead>
+                <TableHead className="w-36">
+                  {t("studio.labels.colActions")}
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {labels.map((label) => {
                 const handleEdit = () => {
-                  onEditingLabelChange({ contextProjectId: projectId, label });
-                  onAddFormChange(null);
+                  onEditingLabelChange(label);
+                  onAddFormOpenChange(false);
                 };
-                const overridden = isGlobalLabelOverridden(
-                  label,
-                  projectLabels,
-                );
-                const nameButton = (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    aria-label={label.name}
-                    className="grid h-auto w-full max-w-full justify-start gap-1 px-0 text-left font-semibold hover:bg-transparent"
-                    onClick={handleEdit}
-                  >
-                    <span className="min-w-0 truncate">{label.name}</span>
-                  </Button>
-                );
 
                 return (
-                  <TableRow
-                    key={label.id}
-                    className={overridden ? "bg-muted/50" : undefined}
-                  >
+                  <TableRow key={label.id}>
                     <TableCell>
-                      {overridden ? (
-                        <Tooltip>
-                          <TooltipTrigger render={nameButton} />
-                          <TooltipContent>
-                            {messages.settings.labelOverriddenByProject}
-                          </TooltipContent>
-                        </Tooltip>
-                      ) : (
-                        nameButton
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {label.scope === "global"
-                        ? messages.settings.globalScope
-                        : messages.settings.projectScope}
-                    </TableCell>
-                    <TableCell>
-                      <span
-                        className="inline-block font-mono font-semibold"
-                        style={{ color: label.color }}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        aria-label={label.name}
+                        className="inline-flex h-auto max-w-full items-center justify-start gap-2 px-0 text-left font-semibold hover:bg-transparent"
+                        onClick={handleEdit}
                       >
-                        {label.color}
-                      </span>
+                        <span
+                          className="inline-block size-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: label.color }}
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 truncate">{label.name}</span>
+                      </Button>
                     </TableCell>
-                    <TableCell
-                      data-slot="studio-labels-skill-cell"
-                      className="overflow-hidden"
-                    >
-                      <span className="block truncate">
-                        {label.workflowSkill ?? "—"}
-                      </span>
+                    <TableCell>
+                      <OrderedBadgeList
+                        ids={label.workflowIds}
+                        nameById={workflowNameById}
+                        primaryClassName={PRIMARY_WORKFLOW_BADGE_CLASS}
+                        emptyText={emptyDash}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <OrderedBadgeList
+                        ids={label.skillIds}
+                        nameById={skillNameById}
+                        primaryClassName={PRIMARY_SKILL_BADGE_CLASS}
+                        emptyText={emptyDash}
+                      />
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-3">
@@ -263,13 +259,10 @@ export function StudioLabelsPanel<
                           type="button"
                           variant="link"
                           aria-label={`${messages.settings.delete} ${label.name}`}
-                          disabled={deletingLabelId === label.id}
                           className={cn(
                             "h-auto p-0 font-semibold text-destructive hover:no-underline",
                           )}
-                          onClick={() => {
-                            onDeleteLabel(label);
-                          }}
+                          onClick={() => onRequestDeleteLabel(label)}
                         >
                           {messages.settings.delete}
                         </Button>
@@ -283,25 +276,25 @@ export function StudioLabelsPanel<
         </div>
       )}
 
-      {addForm ? (
+      {addFormOpen ? (
         <StudioLabelForm
-          key={`create-label-${addForm.projectId}`}
+          key="new"
           mode="create"
-          projectId={addForm.projectId}
-          onCancel={() => onAddFormChange(null)}
-          onOpenSkillsMenu={onOpenSkillsMenu}
+          workflows={workflows}
+          skills={skills}
+          onCancel={() => onAddFormOpenChange(false)}
           onSaved={onLabelSaved}
         />
       ) : null}
 
       {editingLabel ? (
         <StudioLabelForm
-          key={`edit-label-${editingLabel.label.id}`}
-          label={editingLabel.label}
+          key={editingLabel.id}
+          label={editingLabel}
           mode="edit"
-          projectId={projectId}
+          workflows={workflows}
+          skills={skills}
           onCancel={() => onEditingLabelChange(null)}
-          onOpenSkillsMenu={onOpenSkillsMenu}
           onSaved={onLabelSaved}
         />
       ) : null}

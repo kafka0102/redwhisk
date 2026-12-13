@@ -9,7 +9,6 @@ vi.mock("./command-client", () => ({
 import {
   deleteProjectLabel,
   getProjectLabelDeleteImpact,
-  isGlobalLabelOverridden,
   listProjectLabels,
   saveProjectLabel,
   type ProjectLabelRecord,
@@ -98,8 +97,5 @@ describe("label-commands", () => {
     expect(invokeCommandMock).toHaveBeenCalledWith("delete_project_label", {
       input: { id: 999 },
     });
-
-    expect(isGlobalLabelOverridden(saved, [])).toBe(false);
-    expect(isGlobalLabelOverridden(saved, [saved])).toBe(true);
   });
 });

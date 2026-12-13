@@ -104,8 +104,8 @@ export function StudioWorkflowNodeInspector({
       </div>
 
       <div className="studio-card__body">
-        <div className="grid gap-3 sm:grid-cols-[1fr_170px]">
-          <div className="grid gap-1.5">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_170px]">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="studio-wf-node-name">
               {t("studio.workflows.nodeNameLabel")}
             </Label>
@@ -116,7 +116,7 @@ export function StudioWorkflowNodeInspector({
             />
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="studio-wf-node-type">
               {t("studio.workflows.nodeTypeLabel")}
             </Label>
@@ -169,8 +169,8 @@ export function StudioWorkflowNodeInspector({
           onRefreshModels={onRefreshModels}
         />
 
-        <div className="grid gap-3 sm:grid-cols-[1fr_110px_145px]">
-          <div className="grid gap-1.5">
+        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_100px_140px]">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="studio-wf-node-reject">
               {t("studio.workflows.rejectToLabel")}
             </Label>
@@ -186,9 +186,9 @@ export function StudioWorkflowNodeInspector({
               <SelectTrigger
                 id="studio-wf-node-reject"
                 aria-label={t("studio.workflows.rejectToLabel")}
-                className="w-full"
+                className="w-full min-w-0"
               >
-                <SelectValue>{rejectLabel}</SelectValue>
+                <SelectValue className="truncate">{rejectLabel}</SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={UNASSIGNED_VALUE}>
@@ -205,7 +205,7 @@ export function StudioWorkflowNodeInspector({
             </Select>
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="studio-wf-node-reworks">
               {t("studio.workflows.maxReworksLabel")}
             </Label>
@@ -224,7 +224,7 @@ export function StudioWorkflowNodeInspector({
             />
           </div>
 
-          <div className="grid gap-1.5">
+          <div className="grid min-w-0 gap-1.5">
             <Label htmlFor="studio-wf-node-report">
               {t("studio.workflows.reportModeLabel")}
             </Label>

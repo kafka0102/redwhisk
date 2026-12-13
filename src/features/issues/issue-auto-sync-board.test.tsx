@@ -75,7 +75,6 @@ vi.mock("../settings/issue-source-commands", () => ({
 }));
 
 vi.mock("../settings/settings-commands", () => ({
-  isGlobalLabelOverridden: () => false,
   listProjectLabels: vi.fn(async () => ({ labels: [] })),
   listSavedAgentSkills: vi.fn(async () => ({ skills: [] })),
 }));

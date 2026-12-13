@@ -134,7 +134,6 @@ vi.mock("../../features/settings/issue-source-commands", () => ({
 }));
 
 vi.mock("../../features/settings/settings-commands", () => ({
-  isGlobalLabelOverridden: () => false,
   listAgentProfiles: vi.fn(async () => makeEmptyAgentProfileListResponse()),
   listProjectLabels: vi.fn(async () => makeEmptyProjectLabelListResponse()),
   listSavedAgentSkills: vi.fn(async () =>

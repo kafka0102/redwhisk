@@ -32,7 +32,6 @@ export {
 } from "../../shared/commands/agent-profile-commands";
 
 export {
-  isGlobalLabelOverridden,
   listProjectLabels,
   type ListProjectLabelsInput,
   type ProjectLabelListResponse,

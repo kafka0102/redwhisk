@@ -38,8 +38,8 @@ export function StudioWorkflowNodePrimitiveFields({
 
   if (node.nodeType === "script") {
     return (
-      <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
-        <div className="grid gap-1.5">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_120px]">
+        <div className="grid min-w-0 gap-1.5">
           <Label htmlFor="studio-wf-node-command">
             {t("studio.workflows.scriptCommandLabel")}
           </Label>
@@ -52,7 +52,7 @@ export function StudioWorkflowNodePrimitiveFields({
           />
         </div>
 
-        <div className="grid gap-1.5">
+        <div className="grid min-w-0 gap-1.5">
           <Label htmlFor="studio-wf-node-timeout">
             {t("studio.workflows.timeoutSecLabel")}
           </Label>
@@ -110,7 +110,7 @@ export function StudioWorkflowNodePrimitiveFields({
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="grid gap-1.5">
+        <div className="grid min-w-0 gap-1.5">
           <Label htmlFor="studio-wf-node-member">
             {t("studio.workflows.teamMemberLabel")}
           </Label>
@@ -145,7 +145,7 @@ export function StudioWorkflowNodePrimitiveFields({
           </Select>
         </div>
 
-        <div className="grid gap-1.5">
+        <div className="grid min-w-0 gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor="studio-wf-node-model">
               {t("studio.workflows.modelOverrideLabel")}

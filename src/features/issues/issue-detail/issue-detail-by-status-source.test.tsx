@@ -1044,13 +1044,8 @@ describe("Issue 详情按状态与来源", () => {
   });
 
   it("只读详情先显示 Issue 自己的彩色标签，再追加对不上目录的宿主标签", async () => {
-    listProjectLabelsMock.mockImplementation(async (input) => {
-      if (input?.scope === "global") {
-        return { labels: [] };
-      }
-      return {
-        labels: [{ ...bugLabel, id: 8, color: "#111111" }],
-      };
+    listProjectLabelsMock.mockResolvedValue({
+      labels: [{ ...bugLabel, id: 8, color: "#111111" }],
     });
     const issue = boardIssue({
       id: 82,
@@ -1120,14 +1115,12 @@ describe("Issue 详情按状态与来源", () => {
     let resolveProjectLabels: (value: {
       labels: Array<typeof bugLabel>;
     }) => void = () => undefined;
-    listProjectLabelsMock.mockImplementation((input) => {
-      if (input?.scope === "global") {
-        return Promise.resolve({ labels: [] });
-      }
-      return new Promise((resolve) => {
-        resolveProjectLabels = resolve;
-      });
-    });
+    listProjectLabelsMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveProjectLabels = resolve;
+        }),
+    );
     const issue = boardIssue({
       id: 84,
       status: "running",
@@ -1166,24 +1159,17 @@ describe("Issue 详情按状态与来源", () => {
     });
   });
 
-  it("项目标签颜色覆盖同名全局标签", async () => {
-    listProjectLabelsMock.mockImplementation(async (input) => {
-      if (input?.scope === "global") {
-        return {
-          labels: [
-            {
-              ...bugLabel,
-              id: 3,
-              scope: "global" as const,
-              projectId: null,
-              color: "#00FF00",
-            },
-          ],
-        };
-      }
-      return {
-        labels: [{ ...bugLabel, color: "#E11D48" }],
-      };
+  it("单次全局目录加载解析同名宿主标签颜色", async () => {
+    listProjectLabelsMock.mockResolvedValue({
+      labels: [
+        {
+          ...bugLabel,
+          id: 3,
+          scope: "global" as const,
+          projectId: null,
+          color: "#E11D48",
+        },
+      ],
     });
     const issue = boardIssue({
       id: 85,
@@ -1204,22 +1190,16 @@ describe("Issue 详情按状态与来源", () => {
       ];
       expect(chips.map((chip) => chip.textContent)).toEqual(["bug", "sync"]);
       expect(chips[0]).toHaveStyle({ backgroundColor: "#E11D48" });
-      expect(chips[0]).not.toHaveStyle({ backgroundColor: "#00FF00" });
       expect(chips[1]?.getAttribute("style") ?? "").not.toMatch(/background/i);
     });
   });
 
   it("宿主标签按忽略大小写对上目录，空颜色不设置行内背景", async () => {
-    listProjectLabelsMock.mockImplementation(async (input) => {
-      if (input?.scope === "global") {
-        return { labels: [] };
-      }
-      return {
-        labels: [
-          { ...bugLabel, name: "bug", color: "#E11D48" },
-          { ...bugLabel, id: 10, name: "blank", color: "   " },
-        ],
-      };
+    listProjectLabelsMock.mockResolvedValue({
+      labels: [
+        { ...bugLabel, name: "bug", color: "#E11D48" },
+        { ...bugLabel, id: 10, name: "blank", color: "   " },
+      ],
     });
     const matched = boardIssue({
       id: 86,

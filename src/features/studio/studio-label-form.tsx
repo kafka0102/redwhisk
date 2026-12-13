@@ -1,27 +1,25 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactElement,
+} from "react";
 import { createPortal } from "react-dom";
 
+import { Button } from "@/components/ui";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-} from "../../components/ui/select";
-import {
-  listSavedAgentSkills,
-  type SavedAgentSkillRecord,
-} from "../../shared/agent-skills/managed-skill-commands";
+import type { SavedAgentSkillRecord } from "../../shared/agent-skills/managed-skill-commands";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import {
   saveProjectLabel,
   type ProjectLabelRecord,
-  type ProjectLabelScope,
 } from "../../shared/commands/label-commands";
+import type { WorkflowDefinitionRecord } from "../../shared/commands/workflow-commands";
 import { useI18n } from "../../shared/i18n/i18n";
+import { OrderedMultiSelectChips } from "./components/ordered-multi-select-chips";
 
 const PRESET_COLORS = [
   "#E11D48",
@@ -36,88 +34,55 @@ const PRESET_COLORS = [
   "#EC4899",
 ];
 
-const MANAGE_SKILLS_OPTION_VALUE = "__manage-skills__";
-
 interface StudioLabelFormProps {
   label?: ProjectLabelRecord;
   mode: "create" | "edit";
+  workflows?: readonly WorkflowDefinitionRecord[];
+  skills?: readonly SavedAgentSkillRecord[];
   onCancel: () => void;
-  onOpenSkillsMenu: () => void;
   onSaved: (label: ProjectLabelRecord) => void;
-  projectId: number | null;
 }
 
 export function StudioLabelForm({
   label,
   mode,
+  workflows = [],
+  skills = [],
   onCancel,
-  onOpenSkillsMenu,
   onSaved,
-  projectId,
-}: StudioLabelFormProps) {
+}: StudioLabelFormProps): ReactElement {
   const { messages, t } = useI18n();
   const [name, setName] = useState(label?.name ?? "");
-  const [scope, setScope] = useState<ProjectLabelScope>(
-    projectId === null ? "global" : (label?.scope ?? "global"),
-  );
   const [color, setColor] = useState(label?.color ?? PRESET_COLORS[0]);
-  const [workflowSkill, setWorkflowSkill] = useState(
-    label?.workflowSkill ?? "",
+  const [workflowIds, setWorkflowIds] = useState<number[]>(
+    label?.workflowIds ?? [],
   );
+  const [skillIds, setSkillIds] = useState<number[]>(label?.skillIds ?? []);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
-  const [savedSkills, setSavedSkills] = useState<SavedAgentSkillRecord[]>([]);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
-    let mounted = true;
-    const projectSkillsPromise =
-      projectId === null
-        ? Promise.resolve({ skills: [] as SavedAgentSkillRecord[] })
-        : listSavedAgentSkills({ scope: "project", projectId });
-    void Promise.all([
-      projectSkillsPromise,
-      listSavedAgentSkills({ scope: "global", projectId: null }),
-    ])
-      .then(([projectRes, globalRes]) => {
-        if (!mounted) return;
-        setSavedSkills([...projectRes.skills, ...globalRes.skills]);
-      })
-      .catch(() => {
-        if (!mounted) return;
-        setSavedSkills([]);
-      });
+    isMountedRef.current = true;
     return () => {
-      mounted = false;
+      isMountedRef.current = false;
     };
-  }, [projectId]);
+  }, []);
 
-  const workflowSkillOptions = useMemo(() => {
-    const seen = new Set<string>();
-    return savedSkills.filter((skill) => {
-      if (seen.has(skill.name)) return false;
-      seen.add(skill.name);
-      return true;
-    });
-  }, [savedSkills]);
+  const workflowItems = useMemo(
+    () => workflows.map((wf) => ({ id: wf.id, label: wf.name })),
+    [workflows],
+  );
 
-  const workflowSkillSelectItems = useMemo(
-    () => [
-      { value: "", label: messages.settings.none },
-      ...workflowSkillOptions.map((skill) => ({
-        value: skill.name,
+  const skillItems = useMemo(
+    () =>
+      skills.map((skill) => ({
+        id: skill.id,
         label: skill.name,
+        subLabel: skill.summary || undefined,
       })),
-      {
-        value: MANAGE_SKILLS_OPTION_VALUE,
-        label: messages.settings.manageSkills,
-      },
-    ],
-    [
-      messages.settings.manageSkills,
-      messages.settings.none,
-      workflowSkillOptions,
-    ],
+    [skills],
   );
 
   function validateName(nextName: string) {
@@ -146,16 +111,21 @@ export function StudioLabelForm({
       const saved = await saveProjectLabel({
         id: label?.id,
         name: name.trim(),
-        scope,
-        projectId: scope === "project" ? projectId : null,
+        scope: "global",
+        projectId: null,
         color,
-        workflowSkill: workflowSkill.trim().length > 0 ? workflowSkill : null,
+        workflowIds,
+        skillIds,
       });
+      if (!isMountedRef.current) return;
       onSaved(saved);
     } catch (error: unknown) {
+      if (!isMountedRef.current) return;
       setStatusMessage(getCommandErrorMessage(error, t));
     } finally {
-      setIsSaving(false);
+      if (isMountedRef.current) {
+        setIsSaving(false);
+      }
     }
   }
 
@@ -164,21 +134,11 @@ export function StudioLabelForm({
       ? messages.settings.newLabel
       : messages.settings.editLabel;
 
-  function handleWorkflowSkillChange(value: string) {
-    if (value === MANAGE_SKILLS_OPTION_VALUE) {
-      onOpenSkillsMenu();
-      onCancel();
-      return;
-    }
-
-    setWorkflowSkill(value);
-  }
-
   return createPortal(
     <div
       className="issue-dialog-overlay"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
+        if (!isSaving && event.target === event.currentTarget) {
           onCancel();
         }
       }}
@@ -190,11 +150,12 @@ export function StudioLabelForm({
         role="dialog"
         onSubmit={handleSubmit}
       >
-        <div className="issue-dialog__header">
+        <div className="issue-dialog__header shrink-0">
           <h3>{dialogTitle}</h3>
           <button
             aria-label={messages.settings.close}
             className="issue-dialog__close"
+            disabled={isSaving}
             type="button"
             onClick={onCancel}
           >
@@ -202,7 +163,7 @@ export function StudioLabelForm({
           </button>
         </div>
 
-        <div className="agent-dialog__body">
+        <div className="agent-dialog__body min-h-0 flex-1 overflow-y-auto">
           <div className="grid gap-1.5">
             <Label
               htmlFor="label-name"
@@ -214,6 +175,7 @@ export function StudioLabelForm({
               id="label-name"
               aria-label={messages.settings.name}
               autoCapitalize="none"
+              placeholder={t("studio.labels.namePlaceholder")}
               value={name}
               onChange={(event) => {
                 setName(event.target.value);
@@ -227,50 +189,6 @@ export function StudioLabelForm({
                 {nameError}
               </span>
             ) : null}
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label
-              htmlFor="label-scope"
-              className="text-xs text-muted-foreground"
-            >
-              {messages.settings.scope}
-            </Label>
-            <Select
-              items={
-                projectId === null
-                  ? [{ value: "global", label: messages.settings.globalScope }]
-                  : [
-                      {
-                        value: "project",
-                        label: messages.settings.projectScope,
-                      },
-                      { value: "global", label: messages.settings.globalScope },
-                    ]
-              }
-              value={scope}
-              onValueChange={(value) => {
-                setScope(value as ProjectLabelScope);
-              }}
-            >
-              <SelectTrigger
-                id="label-scope"
-                aria-label={messages.settings.scope}
-                className="w-full"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {projectId !== null ? (
-                  <SelectItem value="project">
-                    {messages.settings.projectScope}
-                  </SelectItem>
-                ) : null}
-                <SelectItem value="global">
-                  {messages.settings.globalScope}
-                </SelectItem>
-              </SelectContent>
-            </Select>
           </div>
 
           <div className="grid gap-1.5">
@@ -298,6 +216,7 @@ export function StudioLabelForm({
                   type="button"
                   className="settings-label-form__preset"
                   aria-label={presetColor}
+                  aria-pressed={color.toUpperCase() === presetColor}
                   style={{ backgroundColor: presetColor }}
                   onClick={() => setColor(presetColor)}
                 />
@@ -306,45 +225,53 @@ export function StudioLabelForm({
           </div>
 
           <div className="grid gap-1.5">
-            <Label
-              htmlFor="label-workflow-skill"
-              className="text-xs text-muted-foreground"
-            >
-              {messages.settings.workflowSkillSingle}
-            </Label>
-            <Select
-              items={workflowSkillSelectItems}
-              value={workflowSkill}
-              onValueChange={(value) =>
-                handleWorkflowSkillChange(value as string)
-              }
-            >
-              <SelectTrigger
-                id="label-workflow-skill"
-                aria-label={messages.settings.workflowSkillSingle}
-                className="w-full"
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">{messages.settings.none}</SelectItem>
-                {workflowSkillOptions.map((skill) => (
-                  <SelectItem key={skill.name} value={skill.name}>
-                    {skill.name}
-                  </SelectItem>
-                ))}
-                <SelectSeparator />
-                <SelectItem value={MANAGE_SKILLS_OPTION_VALUE}>
-                  {messages.settings.manageSkills}
-                </SelectItem>
-              </SelectContent>
-            </Select>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>{t("studio.labels.workflowsLabel")}</span>
+              <span>
+                {t("studio.labels.selectedCount", {
+                  count: workflowIds.length,
+                })}
+              </span>
+            </div>
+            <div className="rounded-[var(--radius-card)] border border-border bg-card p-2.5">
+              <OrderedMultiSelectChips
+                items={workflowItems}
+                selectedIds={workflowIds}
+                onChange={setWorkflowIds}
+                addButtonLabel={t("studio.labels.addWorkflow")}
+                searchPlaceholder={t(
+                  "studio.labels.searchWorkflowsPlaceholder",
+                )}
+                emptyText={t("studio.labels.noWorkflowsAvailable")}
+                primaryBadgeVariant="running"
+              />
+            </div>
+          </div>
+
+          <div className="grid gap-1.5">
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>{t("studio.labels.skillsLabel")}</span>
+              <span>
+                {t("studio.labels.selectedCount", { count: skillIds.length })}
+              </span>
+            </div>
+            <div className="rounded-[var(--radius-card)] border border-border bg-card p-2.5">
+              <OrderedMultiSelectChips
+                items={skillItems}
+                selectedIds={skillIds}
+                onChange={setSkillIds}
+                addButtonLabel={t("studio.labels.addSkill")}
+                searchPlaceholder={t("studio.labels.searchSkillsPlaceholder")}
+                emptyText={t("studio.labels.noSkillsAvailable")}
+                primaryBadgeVariant="review"
+              />
+            </div>
           </div>
         </div>
 
         {statusMessage ? (
           <p
-            className="issue-dialog__status"
+            className="issue-dialog__status shrink-0"
             role="status"
             aria-label={messages.settings.labelStatus}
           >
@@ -352,7 +279,19 @@ export function StudioLabelForm({
           </p>
         ) : null}
 
-        <div className="issue-dialog__footer issue-dialog__footer--end">
+        <div
+          data-slot="dialog-footer"
+          className="issue-dialog__footer issue-dialog__footer--end shrink-0"
+        >
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isSaving}
+            onClick={onCancel}
+          >
+            {messages.settings.cancel}
+          </Button>
           <button
             className="issues-button issues-button--primary"
             type="submit"

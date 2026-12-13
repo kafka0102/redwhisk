@@ -128,7 +128,6 @@ vi.mock("../settings/issue-source-commands", () => ({
 }));
 
 vi.mock("../settings/settings-commands", () => ({
-  isGlobalLabelOverridden: () => false,
   listAgentProfiles: crossFeatureMocks.listAgentProfiles,
   listProjectLabels: crossFeatureMocks.listProjectLabels,
   listSavedAgentSkills: crossFeatureMocks.listSavedAgentSkills,

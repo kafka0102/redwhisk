@@ -3,7 +3,6 @@ import type { TFunction } from "i18next";
 
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import {
-  isGlobalLabelOverridden,
   listProjectLabels,
   type ProjectLabelRecord,
 } from "../settings/settings-commands";
@@ -31,28 +30,15 @@ export function useIssueLabelCatalog(
   useEffect(() => {
     let isMounted = true;
 
-    void Promise.all([
-      listProjectLabels({ scope: "project", projectId }),
-      listProjectLabels({ scope: "global", projectId: null }),
-    ])
-      .then(([projectResponse, globalResponse]) => {
+    void listProjectLabels()
+      .then((response) => {
         if (!isMounted || activeProjectIdRef.current !== projectId) {
           return;
         }
 
-        const projectLabels = projectResponse.labels;
-        const visibleLabels = [
-          ...projectLabels,
-          ...globalResponse.labels.filter(
-            (label) => !isGlobalLabelOverridden(label, projectLabels),
-          ),
-        ].sort((left, right) => {
-          if (left.scope !== right.scope) {
-            return left.scope === "project" ? -1 : 1;
-          }
-
-          return left.name.localeCompare(right.name);
-        });
+        const visibleLabels = [...response.labels].sort((left, right) =>
+          left.name.localeCompare(right.name),
+        );
         setAvailableLabels(visibleLabels);
         setLabelsProjectId(projectId);
         setLabelsErrorMessage(null);

@@ -78,7 +78,6 @@ export interface I18nMessages {
     turnFailedFallbackBody: string;
   };
   settings: {
-    actions: string;
     cancel: string;
     close: string;
     closeMessage: string;
@@ -86,16 +85,13 @@ export interface I18nMessages {
     color: string;
     command: string;
     delete: string;
-    deleteConfirm: (profileName: string) => string;
     deleteTerminal: (terminalName: string) => string;
     edit: string;
     editLabel: string;
     editTerminal: (terminalName: string) => string;
     general: string;
-    globalScope: string;
     labelNameRequired: string;
     labelNameTooLong: string;
-    labelOverriddenByProject: string;
     labels: string;
     labelStatus: string;
     loading: string;
@@ -109,11 +105,9 @@ export interface I18nMessages {
     noTerminals: string;
     none: string;
     projectName: string;
-    projectScope: string;
     repositoryPath: string;
     save: string;
     saving: string;
-    scope: string;
     splitterLabel: string;
     status: string;
     terminalPath: string;
@@ -121,12 +115,9 @@ export interface I18nMessages {
     terminals: string;
     projectTerminals: string;
     terminalsStatus: string;
-    workflowSkill: string;
-    workflowSkillSingle: string;
     worktreePath: string;
     worktreeSetupAfterCreation: string;
     colorPresets: string;
-    manageSkills: string;
   };
   projectHome: {
     chooseFolder: string;

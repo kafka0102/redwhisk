@@ -130,7 +130,7 @@ export function AgentModelCombobox({
   const isTriggerDisabled = disabled || (isReadOnly && !allowCustomInput);
 
   return (
-    <div className="grid gap-1.5">
+    <div className="grid min-w-0 gap-1.5">
       <Popover
         open={open}
         onOpenChange={(nextOpen) => {
@@ -147,7 +147,7 @@ export function AgentModelCombobox({
           aria-label={ariaLabel ?? t("agentModels.selectModel")}
           disabled={isTriggerDisabled}
           className={cn(
-            "flex h-8 w-full items-center justify-between gap-2 rounded-[var(--radius-control)] border border-input bg-transparent px-2.5 text-left text-[13px] transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
+            "flex h-8 w-full min-w-0 items-center justify-between gap-2 overflow-hidden rounded-[var(--radius-control)] border border-input bg-transparent px-2.5 text-left text-[13px] transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50",
           )}
         >
           <span className="flex min-w-0 flex-1 items-center gap-1.5">

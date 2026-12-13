@@ -32,7 +32,6 @@ const STUDIO_MENU_MAX_WIDTH = 420;
 export function StudioActivity({
   activeSection: requestedSection = "agents",
   onSectionChange,
-  activeProject = null,
 }: StudioActivityProps): ReactElement {
   const { t } = useI18n();
   const [internalActiveSection, setInternalActiveSection] =
@@ -146,8 +145,6 @@ export function StudioActivity({
     };
   }, [clearDragState]);
 
-  const selectedProjectId = activeProject?.id ?? null;
-
   return (
     <main
       className="activity-surface activity-surface--studio"
@@ -221,10 +218,7 @@ export function StudioActivity({
                 onOpenWorkflow={handleOpenWorkflow}
               />
             ) : activeSection === "labels" ? (
-              <StudioLabelsSection
-                projectId={selectedProjectId}
-                onOpenSkills={() => handleSelectSection("skills")}
-              />
+              <StudioLabelsSection />
             ) : (
               <StudioWorkflowsPanel
                 pendingTarget={pendingWorkflowTarget}

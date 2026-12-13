@@ -11,15 +11,12 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ProjectSummary } from "../../app/app";
+import type { SavedAgentSkillRecord } from "../../shared/agent-skills/managed-skill-commands";
 import { invokeCommand } from "../../shared/commands/command-client";
 import type { ProjectLabelRecord } from "../../shared/commands/label-commands";
-import type { SavedAgentSkillRecord } from "../../shared/agent-skills/managed-skill-commands";
+import type { WorkflowDefinitionRecord } from "../../shared/commands/workflow-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { toast } from "../../shared/toast";
-import {
-  openShadcnSelect,
-  selectShadcnOption,
-} from "../../test/select-helpers";
 import { StudioActivity } from "./studio-activity";
 import { StudioLabelForm } from "./studio-label-form";
 import { StudioLabelsPanel } from "./studio-labels-panel";
@@ -84,43 +81,51 @@ function makeSkill(
   };
 }
 
+function makeWorkflow(
+  overrides: Partial<WorkflowDefinitionRecord>,
+): WorkflowDefinitionRecord {
+  return {
+    id: 1,
+    name: "标准研发交付",
+    defaultTeamId: 1,
+    templateKey: "fullstack",
+    isDefault: true,
+    nodes: [],
+    boundProjectNames: [],
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
+}
+
 interface MockStudioBackendState {
-  globalLabels: ProjectLabelRecord[];
-  projectLabelsByProjectId: Record<number, ProjectLabelRecord[]>;
+  labels: ProjectLabelRecord[];
+  workflows: WorkflowDefinitionRecord[];
   globalSkills: SavedAgentSkillRecord[];
-  projectSkillsByProjectId: Record<number, SavedAgentSkillRecord[]>;
 }
 
 function createDefaultState(): MockStudioBackendState {
   return {
-    globalLabels: [makeLabel({ id: 301, name: "global-bug", scope: "global" })],
-    projectLabelsByProjectId: {
-      1: [
-        makeLabel({
-          id: 401,
-          name: "alpha-feat",
-          scope: "project",
-          projectId: 1,
-          color: "#3B82F6",
-          workflowSkill: "label-skill-a",
-        }),
-      ],
-    },
+    labels: [
+      makeLabel({ id: 301, name: "global-bug", scope: "global" }),
+      makeLabel({
+        id: 401,
+        name: "alpha-feat",
+        scope: "global",
+        color: "#3B82F6",
+        workflowSkill: "label-skill-a",
+        workflowIds: [10],
+        skillIds: [1],
+      }),
+    ],
+    workflows: [
+      makeWorkflow({ id: 10, name: "标准研发交付" }),
+      makeWorkflow({ id: 11, name: "Bug 快速修复", isDefault: false }),
+    ],
     globalSkills: [
       makeSkill({ id: 1, name: "label-skill-a" }),
-      makeSkill({ id: 2, name: "label-skill-a" }),
       makeSkill({ id: 3, name: "label-skill-b" }),
     ],
-    projectSkillsByProjectId: {
-      1: [
-        makeSkill({
-          id: 4,
-          name: "project-skill",
-          scope: "project",
-          projectId: 1,
-        }),
-      ],
-    },
   };
 }
 
@@ -132,69 +137,55 @@ function setupStudioInvokeMock(state: MockStudioBackendState) {
 
     switch (command) {
       case "list_project_labels": {
-        const scope = input.scope as "global" | "project";
-        const projectId = input.projectId as number | null | undefined;
-        return {
-          labels:
-            scope === "global"
-              ? [...state.globalLabels]
-              : [...(state.projectLabelsByProjectId[projectId ?? 0] ?? [])],
-        };
+        return { labels: [...state.labels] };
       }
       case "save_project_label": {
         const existingId = input.id as number | undefined;
+        const skillIds = (input.skillIds as number[] | undefined) ?? [];
+        const firstSkillName =
+          state.globalSkills.find((item) => item.id === skillIds[0])?.name ??
+          null;
         const record: ProjectLabelRecord = {
           id: existingId ?? nextLabelId++,
           name: String(input.name ?? ""),
-          scope: input.scope as "global" | "project",
-          projectId:
-            input.scope === "project"
-              ? ((input.projectId as number) ?? null)
-              : null,
+          scope: "global",
+          projectId: null,
           color: String(input.color ?? "#E11D48"),
-          workflowSkill: (input.workflowSkill as string | null) ?? null,
+          workflowSkill: firstSkillName,
           workflowIds: (input.workflowIds as number[] | undefined) ?? [],
-          skillIds: (input.skillIds as number[] | undefined) ?? [],
+          skillIds,
           del: 0,
         };
-        if (record.scope === "global") {
-          state.globalLabels = [
-            ...state.globalLabels.filter((item) => item.id !== record.id),
-            record,
-          ];
-        } else if (record.projectId !== null) {
-          const current =
-            state.projectLabelsByProjectId[record.projectId] ?? [];
-          state.projectLabelsByProjectId[record.projectId] = [
-            ...current.filter((item) => item.id !== record.id),
-            record,
-          ];
-        }
+        state.labels = [
+          ...state.labels.filter((item) => item.id !== record.id),
+          record,
+        ];
         return record;
+      }
+      case "get_project_label_delete_impact": {
+        const id = input.id as number;
+        const target = state.labels.find((item) => item.id === id);
+        return {
+          labelId: id,
+          workflowNames: (target?.workflowIds ?? []).flatMap((wfId) => {
+            const found = state.workflows.find((item) => item.id === wfId);
+            return found ? [found.name] : [];
+          }),
+          skillNames: (target?.skillIds ?? []).flatMap((skillId) => {
+            const found = state.globalSkills.find(
+              (item) => item.id === skillId,
+            );
+            return found ? [found.name] : [];
+          }),
+        };
       }
       case "delete_project_label": {
         const id = input.id as number;
-        state.globalLabels = state.globalLabels.filter(
-          (item) => item.id !== id,
-        );
-        for (const [pid, list] of Object.entries(
-          state.projectLabelsByProjectId,
-        )) {
-          state.projectLabelsByProjectId[Number(pid)] = list.filter(
-            (item) => item.id !== id,
-          );
-        }
+        state.labels = state.labels.filter((item) => item.id !== id);
         return undefined;
       }
       case "list_saved_agent_skills": {
-        const scope = input.scope as "global" | "project" | undefined;
-        const projectId = input.projectId as number | null | undefined;
-        return {
-          skills:
-            scope === "project"
-              ? [...(state.projectSkillsByProjectId[projectId ?? 0] ?? [])]
-              : [...state.globalSkills],
-        };
+        return { skills: [...state.globalSkills] };
       }
       case "reconcile_saved_agent_skills":
         return { changedCount: 0 };
@@ -236,7 +227,7 @@ function setupStudioInvokeMock(state: MockStudioBackendState) {
           ],
         };
       case "list_workflow_definitions":
-        return { workflows: [] };
+        return { workflows: [...state.workflows] };
       case "list_workflow_templates":
         return { templates: [] };
       case "discover_local_agent_clis":
@@ -350,7 +341,7 @@ describe("StudioActivity", () => {
     expect(
       await screen.findByRole("button", { name: "新建工作流" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("暂无工作流")).toBeInTheDocument();
+    expect(screen.getByText("标准研发交付")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "标签" }));
     expect(screen.getByRole("heading", { name: "标签" })).toBeInTheDocument();
@@ -360,7 +351,7 @@ describe("StudioActivity", () => {
     });
   });
 
-  it("支持受控 activeSection 与 onSectionChange，并支持标签列表 Scope 筛选与新建/编辑/删除及跳转技能", async () => {
+  it("支持受控 activeSection 与 onSectionChange，并支持纯全局多关联标签新建/编辑/删除确认", async () => {
     const user = userEvent.setup();
     const onSectionChange = vi.fn();
 
@@ -378,21 +369,10 @@ describe("StudioActivity", () => {
       expect(screen.getByText("alpha-feat")).toBeInTheDocument();
       expect(screen.getByText("global-bug")).toBeInTheDocument();
     });
+    expect(screen.queryByRole("button", { name: "全部" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "当前项目" })).toBeNull();
 
-    // Scope 筛选：全局 / 当前项目 / 全部
-    await user.click(screen.getByRole("button", { name: "全局" }));
-    expect(screen.getByText("global-bug")).toBeInTheDocument();
-    expect(screen.queryByText("alpha-feat")).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "当前项目" }));
-    expect(screen.queryByText("global-bug")).toBeNull();
-    expect(screen.getByText("alpha-feat")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "全部" }));
-    expect(screen.getByText("global-bug")).toBeInTheDocument();
-    expect(screen.getByText("alpha-feat")).toBeInTheDocument();
-
-    // 新建标签：校验空名称和超长名称，选择颜色、Scope 与技能后保存
+    // 新建标签：校验空名称和超长名称，选择颜色、多选工作流与技能后保存
     await user.click(screen.getByRole("button", { name: "新建标签" }));
     const dialog = screen.getByRole("dialog", { name: "新建标签" });
     expect(dialog).toBeInTheDocument();
@@ -411,19 +391,30 @@ describe("StudioActivity", () => {
 
     await user.clear(nameInput);
     await user.type(nameInput, "urgent");
-    await selectShadcnOption(user, screen, "范围", "项目");
     await user.click(within(dialog).getByRole("button", { name: "#3B82F6" }));
     fireEvent.change(within(dialog).getByLabelText("颜色"), {
       target: { value: "#10b981" },
     });
-    await openShadcnSelect(user, screen, "工作流技能");
-    expect(
-      await screen.findByRole("option", { name: "project-skill" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getAllByRole("option", { name: "label-skill-a" }),
-    ).toHaveLength(1);
-    await user.click(screen.getByRole("option", { name: "label-skill-a" }));
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "添加工作流" }),
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "标准研发交付" }),
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Bug 快速修复" }),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "添加工作流" }),
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "添加技能" }));
+    await user.click(
+      await screen.findByRole("option", { name: "label-skill-a" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "添加技能" }));
+
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
 
     await waitFor(() => {
@@ -431,21 +422,15 @@ describe("StudioActivity", () => {
         input: {
           id: undefined,
           name: "urgent",
-          scope: "project",
-          projectId: 1,
+          scope: "global",
+          projectId: null,
           color: "#10B981",
-          workflowSkill: "label-skill-a",
+          workflowIds: [10, 11],
+          skillIds: [1],
         },
       });
     });
     expect(screen.getByText("urgent")).toBeInTheDocument();
-
-    // 工作流技能下拉点击「管理技能」回调跳转 skills
-    await user.click(screen.getByRole("button", { name: "新建标签" }));
-    await openShadcnSelect(user, screen, "工作流技能");
-    await user.click(await screen.findByRole("option", { name: "管理技能" }));
-    expect(onSectionChange).toHaveBeenCalledWith("skills");
-    expect(screen.queryByRole("dialog", { name: "新建标签" })).toBeNull();
 
     // 编辑已有标签（点击名称 + 关闭遮罩）与保存
     await user.click(screen.getByRole("button", { name: "global-bug" }));
@@ -460,7 +445,7 @@ describe("StudioActivity", () => {
       expect(screen.getByText("global-fix")).toBeInTheDocument();
     });
 
-    // 点编辑按钮打开，点遮罩关闭；再次打开后删除当前正在编辑的标签
+    // 点编辑按钮打开，点遮罩关闭；删除弹窗取消后再确认删除
     await user.click(screen.getByRole("button", { name: "编辑 global-fix" }));
     expect(
       screen.getByRole("dialog", { name: "编辑标签" }),
@@ -470,11 +455,16 @@ describe("StudioActivity", () => {
     expect(screen.queryByRole("dialog", { name: "编辑标签" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "删除 global-fix" }));
-    await user.click(screen.getByRole("button", { name: "取消" }));
+    const cancelDeleteBtn = await screen.findByRole("button", { name: "取消" });
+    await user.click(cancelDeleteBtn);
     expect(screen.getByText("global-fix")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "删除 global-fix" }));
-    await user.click(screen.getByRole("button", { name: "确认" }));
+    const confirmDeleteBtn = await screen.findByRole("button", {
+      name: "确认删除",
+    });
+    await waitFor(() => expect(confirmDeleteBtn).not.toBeDisabled());
+    await user.click(confirmDeleteBtn);
     await waitFor(() => {
       expect(screen.queryByText("global-fix")).toBeNull();
     });
@@ -499,7 +489,7 @@ describe("StudioActivity", () => {
     ).toBeInTheDocument();
   });
 
-  it("无项目模式下标签页锁定 global scope，新建标签禁用项目范围", async () => {
+  it("无项目模式下标签页仍正常展示全部全局标签并支持新建关闭", async () => {
     const user = userEvent.setup();
     renderStudio({ activeSection: "labels", activeProject: null });
 
@@ -509,39 +499,26 @@ describe("StudioActivity", () => {
     expect(screen.queryByRole("button", { name: "当前项目" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "新建标签" }));
-    const scopeCombobox = screen.getByRole("combobox", { name: "范围" });
-    expect(scopeCombobox).toHaveTextContent("全局");
-    await user.click(scopeCombobox);
-    expect(
-      await screen.findByRole("option", { name: "全局" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "项目" })).toBeNull();
-    await user.click(screen.getByRole("option", { name: "全局" }));
-    await user.click(screen.getByRole("button", { name: "关闭" }));
+    const dialog = screen.getByRole("dialog", { name: "新建标签" });
+    expect(within(dialog).queryByLabelText("范围")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "关闭" }));
     expect(screen.queryByRole("dialog", { name: "新建标签" })).toBeNull();
   });
 
-  it("标签切至「全局」Scope 筛选时，与当前项目同名的全局标签仍保留覆盖态与排序", async () => {
-    const user = userEvent.setup();
+  it("标签列表按名称排序渲染并过滤已删除的工作流/技能引用", async () => {
     const state = createDefaultState();
-    state.globalLabels = [
-      makeLabel({ id: 301, name: "bug", scope: "global" }),
-      makeLabel({ id: 302, name: "global-only", scope: "global" }),
-    ];
-    state.projectLabelsByProjectId[1] = [
+    state.labels = [
       makeLabel({
-        id: 401,
-        name: "bug",
-        scope: "project",
-        projectId: 1,
-        color: "#3B82F6",
+        id: 302,
+        name: "zeta",
+        workflowIds: [10, 999],
+        skillIds: [],
       }),
       makeLabel({
-        id: 402,
-        name: "Urgent",
-        scope: "project",
-        projectId: 1,
-        color: "#E11D48",
+        id: 301,
+        name: "alpha",
+        workflowIds: [11, 10],
+        skillIds: [1, 3],
       }),
     ];
     setupStudioInvokeMock(state);
@@ -549,35 +526,22 @@ describe("StudioActivity", () => {
     renderStudio({ activeSection: "labels" });
 
     await waitFor(() => {
-      expect(screen.getByText("global-only")).toBeInTheDocument();
+      expect(screen.getByText("alpha")).toBeInTheDocument();
     });
 
-    const allRows = screen.getAllByRole("row").slice(1);
-    expect(
-      allRows.map((row) => row.querySelectorAll("td")[0]?.textContent?.trim()),
-    ).toEqual(["Urgent", "bug", "global-only", "bug"]);
-
-    await user.click(screen.getByRole("button", { name: "全局" }));
     const rows = screen.getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(2);
-    const globalBugRow = rows.find((row) => row.textContent?.includes("bug"));
-    const globalOnlyRow = rows.find((row) =>
-      row.textContent?.includes("global-only"),
-    );
-    expect(globalBugRow).toHaveClass("bg-muted/50");
-    expect(globalOnlyRow).not.toHaveClass("bg-muted/50");
-
-    const globalBugButton = globalBugRow?.querySelector("button");
-    expect(globalBugButton).not.toBeNull();
-    await user.hover(globalBugButton ?? document.body);
     expect(
-      await screen.findByText(
-        "该标签被项目级同名标签覆盖，在本项目中不会被使用。",
-      ),
-    ).toBeInTheDocument();
+      rows.map((row) => row.querySelectorAll("td")[0]?.textContent?.trim()),
+    ).toEqual(["alpha", "zeta"]);
+    expect(within(rows[0]).getByText("1. Bug 快速修复")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("2. 标准研发交付")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("1. label-skill-a")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("2. label-skill-b")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("标准研发交付")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("-")).toBeInTheDocument();
   });
 
-  it("处理标签加载失败、保存失败、删除失败、技能加载失败与空态，及非受控跳转技能", async () => {
+  it("处理标签加载失败、保存失败、删除失败、技能加载失败与空态", async () => {
     const user = userEvent.setup();
     invokeCommandMock.mockRejectedValue(new Error("labels backend down"));
     const failedRender = renderStudio({ activeSection: "labels" });
@@ -594,19 +558,23 @@ describe("StudioActivity", () => {
       const payload = (args ?? {}) as Record<string, unknown>;
       const input = (payload.input ?? {}) as Record<string, unknown>;
       if (command === "list_project_labels") {
-        const scope = input.scope as "global" | "project";
-        return {
-          labels:
-            scope === "global"
-              ? [...state.globalLabels]
-              : [...(state.projectLabelsByProjectId[1] ?? [])],
-        };
+        return { labels: [...state.labels] };
+      }
+      if (command === "list_workflow_definitions") {
+        return { workflows: [...state.workflows] };
       }
       if (command === "list_saved_agent_skills") {
         throw new Error("skills down");
       }
       if (command === "save_project_label") {
         throw new Error("save failed");
+      }
+      if (command === "get_project_label_delete_impact") {
+        return {
+          labelId: Number(input.id ?? 301),
+          workflowNames: [],
+          skillNames: [],
+        };
       }
       if (command === "delete_project_label") {
         throw new Error("delete failed");
@@ -630,51 +598,43 @@ describe("StudioActivity", () => {
     expect(
       await screen.findByRole("status", { name: "标签状态" }),
     ).toHaveTextContent("save failed");
+    await user.click(screen.getByRole("button", { name: "关闭" }));
 
-    // 非受控状态下从下拉跳到 skills
-    await openShadcnSelect(user, screen, "工作流技能");
-    await user.click(await screen.findByRole("option", { name: "管理技能" }));
-    expect(screen.getByRole("heading", { name: "技能" })).toBeInTheDocument();
-
-    // 切回 labels 并验证删除失败
-    await user.click(screen.getByRole("button", { name: "标签" }));
-    await waitFor(() => {
-      expect(screen.getByText("global-bug")).toBeInTheDocument();
-    });
     await user.click(screen.getByRole("button", { name: "删除 global-bug" }));
-    await user.click(screen.getByRole("button", { name: "确认" }));
-    expect(
-      await screen.findByRole("status", { name: "设置状态" }),
-    ).toHaveTextContent("delete failed");
+    const confirmDeleteBtn = await screen.findByRole("button", {
+      name: "确认删除",
+    });
+    await waitFor(() => expect(confirmDeleteBtn).not.toBeDisabled());
+    await user.click(confirmDeleteBtn);
+    expect(await screen.findByRole("alert")).toHaveTextContent("delete failed");
 
     single.unmount();
   });
 
-  it("StudioLabelsPanel 省略 allProjectLabels 时仍识别同名覆盖态，且支持 loading 状态", () => {
-    const projectBug = makeLabel({
+  it("StudioLabelsPanel 支持 loading 状态及多关联优先徽标展示", () => {
+    const bugLabel = makeLabel({
       id: 201,
       name: "bug",
-      scope: "project",
-      projectId: 1,
       color: "#3B82F6",
+      workflowIds: [11, 10],
+      skillIds: [1],
     });
-    const globalBug = makeLabel({ id: 101, name: "bug", scope: "global" });
+    const plainLabel = makeLabel({ id: 101, name: "plain" });
 
     const { rerender } = render(
       <I18nProvider fixedLocale="zh">
         <StudioLabelsPanel
-          addForm={null}
-          deletingLabelId={101}
+          addFormOpen={false}
           editingLabel={null}
           errorMessage={null}
           labels={[]}
+          workflows={[]}
+          skills={[]}
           loadState="loading"
-          projectId={1}
-          onAddFormChange={vi.fn()}
-          onDeleteLabel={vi.fn()}
+          onAddFormOpenChange={vi.fn()}
+          onRequestDeleteLabel={vi.fn()}
           onEditingLabelChange={vi.fn()}
           onLabelSaved={vi.fn()}
-          onOpenSkillsMenu={vi.fn()}
         />
       </I18nProvider>,
     );
@@ -683,80 +643,68 @@ describe("StudioActivity", () => {
     rerender(
       <I18nProvider fixedLocale="zh">
         <StudioLabelsPanel
-          addForm={null}
-          deletingLabelId={101}
+          addFormOpen={false}
           editingLabel={null}
           errorMessage={null}
-          labels={[projectBug, globalBug]}
+          labels={[bugLabel, plainLabel]}
+          workflows={[
+            makeWorkflow({ id: 10, name: "标准研发交付" }),
+            makeWorkflow({ id: 11, name: "Bug 快速修复", isDefault: false }),
+          ]}
+          skills={[makeSkill({ id: 1, name: "label-skill-a" })]}
           loadState="ready"
-          projectId={1}
-          onAddFormChange={vi.fn()}
-          onDeleteLabel={vi.fn()}
+          onAddFormOpenChange={vi.fn()}
+          onRequestDeleteLabel={vi.fn()}
           onEditingLabelChange={vi.fn()}
           onLabelSaved={vi.fn()}
-          onOpenSkillsMenu={vi.fn()}
         />
       </I18nProvider>,
     );
     const rows = screen.getAllByRole("row").slice(1);
-    expect(rows[0]).not.toHaveClass("bg-muted/50");
-    expect(rows[1]).toHaveClass("bg-muted/50");
-    expect(
-      within(rows[0]).getByRole("button", { name: "删除 bug" }),
-    ).not.toBeDisabled();
-    // id 101 对应第二行 globalBug 的删除按钮被禁用
-    expect(
-      within(rows[1]).getByRole("button", { name: "删除 bug" }),
-    ).toBeDisabled();
+    expect(within(rows[0]).getByText("1. Bug 快速修复")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("2. 标准研发交付")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("label-skill-a")).toBeInTheDocument();
+    expect(within(rows[1]).getAllByText("-")).toHaveLength(2);
   });
 
-  it("useStudioLabels 与 StudioLabelForm 在卸载竞态、项目切换挂起与编辑态删除时安全处理状态", async () => {
-    let resolveSkills!: (value: { skills: SavedAgentSkillRecord[] }) => void;
-    let rejectSkills!: (reason: Error) => void;
+  it("useStudioLabels 与 StudioLabelForm 在卸载竞态与编辑态删除时安全处理状态", async () => {
+    const user = userEvent.setup();
+    let resolveSave!: (value: ProjectLabelRecord) => void;
+    let rejectSave!: (reason: Error) => void;
     invokeCommandMock.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          resolveSkills = resolve as (value: {
-            skills: SavedAgentSkillRecord[];
-          }) => void;
+          resolveSave = resolve as (value: ProjectLabelRecord) => void;
         }),
     );
     const formResolveRender = render(
       <I18nProvider fixedLocale="zh">
-        <StudioLabelForm
-          mode="create"
-          projectId={null}
-          onCancel={vi.fn()}
-          onOpenSkillsMenu={vi.fn()}
-          onSaved={vi.fn()}
-        />
+        <StudioLabelForm mode="create" onCancel={vi.fn()} onSaved={vi.fn()} />
       </I18nProvider>,
     );
+    await user.type(screen.getByRole("textbox", { name: "名称" }), "race");
+    await user.click(screen.getByRole("button", { name: "保存" }));
     formResolveRender.unmount();
     await act(async () => {
-      resolveSkills({ skills: [] });
+      resolveSave(makeLabel({ id: 500, name: "race" }));
     });
 
     invokeCommandMock.mockImplementationOnce(
       () =>
         new Promise((_resolve, reject) => {
-          rejectSkills = reject as (reason: Error) => void;
+          rejectSave = reject as (reason: Error) => void;
         }),
     );
     const formRejectRender = render(
       <I18nProvider fixedLocale="zh">
-        <StudioLabelForm
-          mode="create"
-          projectId={null}
-          onCancel={vi.fn()}
-          onOpenSkillsMenu={vi.fn()}
-          onSaved={vi.fn()}
-        />
+        <StudioLabelForm mode="create" onCancel={vi.fn()} onSaved={vi.fn()} />
       </I18nProvider>,
     );
+    await user.type(screen.getByRole("textbox", { name: "名称" }), "race2");
+    await user.click(screen.getByRole("button", { name: "保存" }));
     formRejectRender.unmount();
     await act(async () => {
-      rejectSkills(new Error("late fail"));
+      rejectSave(new Error("late fail"));
     });
 
     let resolveLabels!: (value: { labels: ProjectLabelRecord[] }) => void;
@@ -769,13 +717,7 @@ describe("StudioActivity", () => {
           }) => void;
         }),
     );
-    const hookResolve = renderHook(() =>
-      useStudioLabels({
-        selectedProjectId: null,
-        effectiveScopeFilter: "global",
-        confirm: vi.fn().mockResolvedValue(true),
-      }),
-    );
+    const hookResolve = renderHook(() => useStudioLabels());
     hookResolve.unmount();
     await act(async () => {
       resolveLabels({ labels: [] });
@@ -787,80 +729,44 @@ describe("StudioActivity", () => {
           rejectLabels = reject as (reason: Error) => void;
         }),
     );
-    const hookReject = renderHook(() =>
-      useStudioLabels({
-        selectedProjectId: null,
-        effectiveScopeFilter: "global",
-        confirm: vi.fn().mockResolvedValue(true),
-      }),
-    );
+    const hookReject = renderHook(() => useStudioLabels());
     hookReject.unmount();
     await act(async () => {
       rejectLabels(new Error("late error"));
     });
 
-    const projLabel = makeLabel({
-      id: 11,
-      name: "p1",
-      scope: "project",
-      projectId: 1,
-    });
-    const globLabel = makeLabel({ id: 12, name: "g1", scope: "global" });
-    let resolveProject2!: (value: { labels: ProjectLabelRecord[] }) => void;
-    invokeCommandMock.mockImplementation(async (_cmd, args) => {
-      const input = ((args as Record<string, unknown>)?.input ?? {}) as Record<
-        string,
-        unknown
-      >;
-      if (input.scope === "project" && input.projectId === 2) {
-        return new Promise((resolve) => {
-          resolveProject2 = resolve as (value: {
-            labels: ProjectLabelRecord[];
-          }) => void;
-        });
+    const labelA = makeLabel({ id: 11, name: "p1" });
+    const labelB = makeLabel({ id: 12, name: "g1" });
+    invokeCommandMock.mockImplementation(async (command) => {
+      if (command === "list_project_labels") {
+        return { labels: [labelA, labelB] };
       }
-      if (input.scope === "project") return { labels: [projLabel] };
-      if (input.scope === "global") return { labels: [globLabel] };
+      if (command === "list_workflow_definitions") {
+        return { workflows: [] };
+      }
+      if (command === "list_saved_agent_skills") {
+        return { skills: [] };
+      }
       return undefined;
     });
 
-    const { result, rerender } = renderHook(
-      ({ projectId }: { projectId: number }) =>
-        useStudioLabels({
-          selectedProjectId: projectId,
-          effectiveScopeFilter: "all",
-          confirm: vi.fn().mockResolvedValue(true),
-        }),
-      { initialProps: { projectId: 1 } },
-    );
+    const { result } = renderHook(() => useStudioLabels());
 
     await waitFor(() => {
       expect(result.current.labelsLoadState).toBe("ready");
     });
 
     act(() => {
-      result.current.setEditingLabel({ contextProjectId: 1, label: projLabel });
+      result.current.setEditingLabel(labelA);
     });
-    await act(async () => {
-      await result.current.handleDeleteLabel(globLabel);
+    act(() => {
+      result.current.handleLabelDeleted(labelB.id);
     });
-    expect(result.current.currentEditingLabel?.label.id).toBe(11);
+    expect(result.current.editingLabel?.id).toBe(11);
 
-    await act(async () => {
-      await result.current.handleDeleteLabel(projLabel);
+    act(() => {
+      result.current.handleLabelDeleted(labelA.id);
     });
-    expect(result.current.currentEditingLabel).toBeNull();
-
-    rerender({ projectId: 2 });
-    expect(result.current.labelsLoadState).toBe("loading");
-    expect(result.current.labelsErrorMessage).toBeNull();
-    expect(result.current.filteredLabels).toEqual([]);
-
-    await act(async () => {
-      resolveProject2({ labels: [] });
-    });
-    await waitFor(() => {
-      expect(result.current.labelsLoadState).toBe("ready");
-    });
+    expect(result.current.editingLabel).toBeNull();
   });
 });

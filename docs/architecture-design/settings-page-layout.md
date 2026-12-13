@@ -30,7 +30,7 @@ Settings 菜单项由图标和文字组成，按三个固定分组组织（组�
 - **其他**：
   - `about`（关于：产品标识、版本与检查更新；`AboutPanel`，`src/features/settings/about-panel.tsx`，`.about-panel` 内容区居中展示，不强制套用常规表单 card 模板）。
 
-> **与「工作室」的功能边界**：原分散在设置页的智能体（`agents`）、技能（`skills`）与标签（`labels`）已全部迁入左侧主导航第 6 位的一级视图「工作室」（`StudioActivity`，`src/features/studio/studio-activity.tsx`）。设置页仅保留应用级系统偏好与项目级配置，不再包含智能体、技能、标签入口或对应 `ScopeFilterBar`。
+> **与「工作室」的功能边界**：原分散在设置页的智能体（`agents`）、技能（`skills`）与标签（`labels`）已全部迁入左侧主导航第 6 位的一级视图「工作室」（`StudioActivity`，`src/features/studio/studio-activity.tsx`）。设置页仅保留应用级系统偏好与项目级配置，不再包含智能体、技能或标签入口。
 
 图标优先使用项目已依赖的 `lucide-react`。如后续改用外部图标资源，必须保存为本地资产，并确认 license 允许随应用分发。
 

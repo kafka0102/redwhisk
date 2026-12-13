@@ -706,12 +706,7 @@ describe("IssuesActivity", () => {
         supportsTuiResume: false,
       },
     });
-    listProjectLabelsMock.mockImplementation(async (input) => {
-      if (input?.scope === "project") {
-        return { labels: [] };
-      }
-      return { labels: [] };
-    });
+    listProjectLabelsMock.mockResolvedValue({ labels: [] });
     listSavedAgentSkillsMock.mockImplementation(async ({ scope }) => ({
       skills:
         scope === "global"
@@ -2128,14 +2123,11 @@ describe("IssuesActivity", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("submits selected project and global label ids from the backlog dialog", async () => {
+  it("submits selected global label ids from the backlog dialog", async () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({ issues: [] });
-    listProjectLabelsMock.mockImplementation(async (input) => {
-      if (input?.scope === "project") {
-        return { labels: [projectLabel] };
-      }
-      return { labels: [globalLabel] };
+    listProjectLabelsMock.mockResolvedValue({
+      labels: [projectLabel, globalLabel],
     });
     createIssueMock.mockResolvedValue({
       id: 24,
@@ -2187,54 +2179,34 @@ describe("IssuesActivity", () => {
     );
   });
 
-  it("hides global labels shadowed by a project-level label in the label dropdown", async () => {
+  it("loads all global labels in a single listProjectLabels call sorted by name", async () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({ issues: [] });
-    listProjectLabelsMock.mockImplementation(async (input) => {
-      if (input?.scope === "project") {
-        return {
-          labels: [
-            {
-              id: 301,
-              name: "bug",
-              scope: "project",
-              projectId: 1,
-              color: "#E11D48",
-              workflowSkill: null,
-              workflowIds: [],
-              skillIds: [],
-              del: 0,
-            },
-          ],
-        };
-      }
-
-      return {
-        labels: [
-          {
-            id: 302,
-            name: "bug",
-            scope: "global",
-            projectId: null,
-            color: "#3B82F6",
-            workflowSkill: null,
-            workflowIds: [],
-            skillIds: [],
-            del: 0,
-          },
-          {
-            id: 303,
-            name: "release",
-            scope: "global",
-            projectId: null,
-            color: "#3B82F6",
-            workflowSkill: null,
-            workflowIds: [],
-            skillIds: [],
-            del: 0,
-          },
-        ],
-      };
+    listProjectLabelsMock.mockResolvedValue({
+      labels: [
+        {
+          id: 303,
+          name: "release",
+          scope: "global",
+          projectId: null,
+          color: "#3B82F6",
+          workflowSkill: null,
+          workflowIds: [],
+          skillIds: [],
+          del: 0,
+        },
+        {
+          id: 302,
+          name: "bug",
+          scope: "global",
+          projectId: null,
+          color: "#E11D48",
+          workflowSkill: null,
+          workflowIds: [],
+          skillIds: [],
+          del: 0,
+        },
+      ],
     });
 
     renderIssuesActivity();
@@ -2244,9 +2216,13 @@ describe("IssuesActivity", () => {
     );
     await user.click(screen.getByRole("button", { name: "Add label" }));
 
-    // 项目级同名 bug 覆盖全局 bug：下拉只剩一个 bug（项目级），release 不受影响。
-    expect(screen.getAllByRole("option", { name: "bug" })).toHaveLength(1);
-    expect(screen.getByRole("option", { name: "release" })).toBeInTheDocument();
+    const options = screen.getAllByRole("option");
+    expect(options.map((opt) => opt.textContent?.trim())).toEqual([
+      "bug",
+      "release",
+    ]);
+    expect(listProjectLabelsMock).toHaveBeenCalledTimes(1);
+    expect(listProjectLabelsMock).toHaveBeenCalledWith();
   });
 
   it("opens project settings labels when the picker is empty", async () => {
