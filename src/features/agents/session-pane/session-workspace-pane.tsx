@@ -17,9 +17,11 @@ import { useExpandTimelineEntry } from "../message-stream/use-expand-timeline-en
 import { SessionSubagentTabView } from "../session-workspace/session-subagent-tab-view";
 import {
   SessionWorkspaceTabs,
+  type SessionWorkspaceMemberTab,
   type SessionWorkspaceSubagentTab,
   type SessionWorkspaceToolTab,
 } from "../session-workspace/session-workspace-tabs";
+import type { ExecutionKind } from "../single-window/execution-card-model";
 import {
   getSubagentIdFromWorkspaceTab,
   toSubagentWorkspaceTab,
@@ -51,6 +53,9 @@ export interface SessionWorkspaceEntry {
   changeTab: SessionWorkspaceChangeTab | null;
   fileTab: SessionWorkspaceFileTab | null;
   openSubagentIds?: string[];
+  memberTabs?: SessionWorkspaceMemberTab[];
+  executionKind?: ExecutionKind;
+  teamCollabContent?: ReactNode;
   toolTabs: SessionWorkspaceToolTab[];
   /** 本 session 工作区根绝对路径；消息流把绝对路径 / `~/` 收成相对路径时用。 */
   workspacePath: string | null;
@@ -60,6 +65,9 @@ interface SessionWorkspacePaneProps {
   isCurrent: boolean;
   singleRowTopbar?: boolean;
   topbarRightActions?: ReactNode;
+  executionKind?: ExecutionKind;
+  teamCollabContent?: ReactNode;
+  memberTabs?: SessionWorkspaceMemberTab[];
   onCloseWorkspaceTab: (
     sessionId: number,
     tab: Exclude<SessionWorkspaceTabKind, "session">,
@@ -90,6 +98,9 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
   isCurrent,
   singleRowTopbar = false,
   topbarRightActions,
+  executionKind,
+  teamCollabContent,
+  memberTabs,
   onCloseWorkspaceTab,
   onCreateBrowserTab,
   onCreateTerminalTab,
@@ -121,8 +132,11 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
     return (
       <JsonSessionWorkspaceHost
         completed={completed}
+        executionKind={executionKind}
         isCurrent={isCurrent}
+        memberTabs={memberTabs}
         singleRowTopbar={singleRowTopbar}
+        teamCollabContent={teamCollabContent}
         topbarRightActions={topbarRightActions}
         onAcknowledgeSessionAttention={onAcknowledgeSessionAttention}
         onCloseWorkspaceTab={onCloseWorkspaceTab}
@@ -171,7 +185,9 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
       <SessionWorkspaceTabs
         activeTab={workspace.activeWorkspaceTab}
         changeTab={workspace.changeTab}
+        executionKind={executionKind ?? workspace.executionKind}
         fileTab={workspace.fileTab}
+        memberTabs={memberTabs ?? workspace.memberTabs}
         projectId={projectId}
         rightActions={topbarRightActions}
         sessionAgentType={workspace.agentType}
@@ -179,6 +195,7 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
         sessionId={workspace.sessionId}
         singleRowTopbar={singleRowTopbar}
         subagentTabs={[]}
+        teamCollabContent={teamCollabContent ?? workspace.teamCollabContent}
         toolTabs={workspace.toolTabs}
         workspacePath={workspace.workspacePath}
         onCloseTab={(tab) => onCloseWorkspaceTab(workspace.sessionId, tab)}
@@ -196,8 +213,11 @@ interface JsonSessionWorkspaceHostProps extends SessionWorkspacePaneProps {
 
 function JsonSessionWorkspaceHost({
   completed,
+  executionKind,
   isCurrent,
+  memberTabs,
   singleRowTopbar = false,
+  teamCollabContent,
   topbarRightActions,
   onAcknowledgeSessionAttention,
   onCloseWorkspaceTab,
@@ -370,7 +390,9 @@ function JsonSessionWorkspaceHost({
       <SessionWorkspaceTabs
         activeTab={workspace.activeWorkspaceTab}
         changeTab={workspace.changeTab}
+        executionKind={executionKind ?? workspace.executionKind}
         fileTab={workspace.fileTab}
+        memberTabs={memberTabs ?? workspace.memberTabs}
         projectId={projectId}
         rightActions={topbarRightActions}
         sessionAgentType={workspace.agentType}
@@ -378,6 +400,7 @@ function JsonSessionWorkspaceHost({
         sessionId={workspace.sessionId}
         singleRowTopbar={singleRowTopbar}
         subagentTabs={subagentTabs}
+        teamCollabContent={teamCollabContent ?? workspace.teamCollabContent}
         toolTabs={workspace.toolTabs}
         workspacePath={workspace.workspacePath}
         onCloseTab={(tab) => onCloseWorkspaceTab(workspace.sessionId, tab)}

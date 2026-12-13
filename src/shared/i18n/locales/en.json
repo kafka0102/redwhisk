@@ -1207,7 +1207,14 @@
     "triggerMenuCommandsPending": "Available commands will sync after the session connects",
     "triggerMenuNoCommands": "No native commands available for this agent",
     "triggerMenuNoMatchingCommands": "No matching commands",
-    "triggerMenuKeyboardHint": "↑↓ Select · Enter/Tab Insert · Esc Close"
+    "triggerMenuKeyboardHint": "↑↓ Select · Enter/Tab Insert · Esc Close",
+    "viewIssueDetail": "View issue details",
+    "approveTeamGate": "Approve & continue",
+    "rerunTeamUpstream": "Return upstream…",
+    "promoteAgentToWorkflow": "Upgrade to team workflow…",
+    "promoteChatToWorkflow": "Convert to workflow…",
+    "mainSessionTab": "Main session",
+    "teamCollabTab": "Team collab"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {

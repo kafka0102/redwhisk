@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Check, Pencil, X } from "lucide-react";
 
 import { Input } from "../../../components/ui/input";
@@ -7,7 +7,13 @@ import type { AgentSessionListItem } from "../agent-session-commands";
 import { isCompletedStandaloneSession } from "../agent-session-completed";
 import { formatSessionTitle } from "../agent-session-formatters";
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
+import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
 import type { SessionWorkspaceTabKind } from "../session-workspace/session-workspace-types";
+import {
+  resolveExecutionKind,
+  type ExecutionKind,
+} from "../single-window/execution-card-model";
+import { ExecutionTitlebar } from "./execution-titlebar";
 import {
   SessionTopbarActions,
   StandaloneSessionRenameDialog,
@@ -33,6 +39,13 @@ export type { SessionWorkspaceEntry };
 
 interface AgentsSessionPaneProps {
   layoutMode?: "legacy" | "single-row";
+  executionKind?: ExecutionKind;
+  teamName?: string | null;
+  hasWaitingApprovalGate?: boolean;
+  canPromoteToWorkflow?: boolean;
+  activeMemberTabSwitchLabel?: string | null;
+  teamCollabContent?: ReactNode;
+  memberTabs?: SessionWorkspaceMemberTab[];
   canRenderTransitionButton: boolean;
   canRenderTransitionMenu: boolean;
   isTransitionMenuOpen?: boolean;
@@ -67,6 +80,11 @@ interface AgentsSessionPaneProps {
     subagents: SubagentDisplayItem[],
   ) => void;
   onToggleSidePanel: () => void;
+  onOpenIssue?: (issueId: number) => void;
+  onPromoteToWorkflow?: () => void;
+  onApproveTeamGate?: () => void;
+  onRerunTeamUpstream?: () => void;
+  onToggleActiveMemberTabDisplayMode?: () => void;
   onToggleTransitionMenu?: () => void;
   onCloseTransitionMenu?: () => void;
   onTransitionAction: (action: SessionIssueTransition) => void;
@@ -88,6 +106,13 @@ interface AgentsSessionPaneProps {
 
 export function AgentsSessionPane({
   layoutMode = "legacy",
+  executionKind,
+  teamName = null,
+  hasWaitingApprovalGate = false,
+  canPromoteToWorkflow,
+  activeMemberTabSwitchLabel = null,
+  teamCollabContent,
+  memberTabs,
   canRenderTransitionButton,
   canRenderTransitionMenu,
   isTransitionMenuOpen,
@@ -112,6 +137,11 @@ export function AgentsSessionPane({
   onSelectWorkspaceTab,
   onSessionSubagentsChange,
   onToggleSidePanel,
+  onOpenIssue,
+  onPromoteToWorkflow,
+  onApproveTeamGate,
+  onRerunTeamUpstream,
+  onToggleActiveMemberTabDisplayMode,
   onToggleTransitionMenu,
   onCloseTransitionMenu,
   onTransitionAction,
@@ -148,6 +178,9 @@ export function AgentsSessionPane({
   // AgentsActivity 的 useSessionPaneCache 产出并下发，此处仅用于判断哪个 cached
   // session 是当前可见的（hidden 切换）。
   const currentSessionId = selectedSession?.sessionId ?? null;
+  const resolvedExecutionKind: ExecutionKind = selectedSession
+    ? (executionKind ?? resolveExecutionKind(selectedSession))
+    : "chat";
 
   function beginTitleEdit() {
     if (!selectedSession) {
@@ -176,11 +209,16 @@ export function AgentsSessionPane({
 
   const topbarActionsNode = selectedSession ? (
     <SessionTopbarActions
+      activeMemberTabSwitchLabel={activeMemberTabSwitchLabel}
       agentType={selectedSession.agentType}
+      canPromoteToWorkflow={canPromoteToWorkflow}
       canRenderSidePanelToggle
       canRenderTransitionButton={canRenderTransitionButton}
       canRenderTransitionMenu={canRenderTransitionMenu}
       displayMode={selectedSession.displayMode}
+      executionKind={resolvedExecutionKind}
+      hasViewIssue={linkedIssue !== null}
+      hasWaitingApprovalGate={hasWaitingApprovalGate}
       isCompletedStandalone={isCompletedStandaloneSession(selectedSession)}
       isCompletingStandalone={isCompletingStandalone}
       isDeletingSession={isDeletingSession}
@@ -196,12 +234,21 @@ export function AgentsSessionPane({
       transitionMenuOptions={transitionMenuOptions}
       transitionPhase={transitionPhase}
       variant={isSingleRow ? "single-row" : "toolbar"}
+      onApproveTeamGate={onApproveTeamGate}
       onCloseTransitionMenu={onCloseTransitionMenu}
       onCompleteStandaloneSession={onCompleteStandaloneSession}
       onDeleteLinkedIssue={onDeleteLinkedIssue}
       onDeleteSession={onDeleteSession}
       onDisplayModeSwitchError={onDisplayModeSwitchError}
+      onOpenIssue={
+        linkedIssue && onOpenIssue
+          ? () => onOpenIssue(linkedIssue.issueId)
+          : undefined
+      }
+      onPromoteToWorkflow={onPromoteToWorkflow}
       onRequestRenameSession={beginTitleEdit}
+      onRerunTeamUpstream={onRerunTeamUpstream}
+      onToggleActiveMemberTabDisplayMode={onToggleActiveMemberTabDisplayMode}
       onToggleSidePanel={onToggleSidePanel}
       onToggleTransitionMenu={onToggleTransitionMenu}
       onTransitionAction={onTransitionAction}
@@ -217,6 +264,28 @@ export function AgentsSessionPane({
           : "agents-terminal-pane"
       }
     >
+      {selectedSession && isSingleRow ? (
+        <ExecutionTitlebar
+          actions={topbarActionsNode}
+          canRename={isStandaloneSession}
+          dragRegion
+          executionKind={resolvedExecutionKind}
+          isRenaming={isRenamingSessionTitle}
+          linkedIssue={
+            linkedIssue
+              ? {
+                  issueId: linkedIssue.issueId,
+                  issueNumber: linkedIssue.issueNumber,
+                }
+              : null
+          }
+          teamName={teamName}
+          title={formatSessionTitle(selectedSession)}
+          onOpenIssue={onOpenIssue}
+          onRequestRename={beginTitleEdit}
+        />
+      ) : null}
+
       {selectedSession && !isSingleRow ? (
         <div className="agents-session-toolbar">
           <div className="agents-session-toolbar__copy">
@@ -312,13 +381,24 @@ export function AgentsSessionPane({
             return (
               <SessionWorkspacePane
                 key={`${workspace.sessionId}:${workspace.displayMode}`}
-                isCurrent={isCurrent}
-                singleRowTopbar={isSingleRow}
-                topbarRightActions={
+                executionKind={
                   workspace.sessionId === currentSessionId
-                    ? topbarActionsNode
+                    ? resolvedExecutionKind
                     : undefined
                 }
+                isCurrent={isCurrent}
+                memberTabs={
+                  workspace.sessionId === currentSessionId
+                    ? memberTabs
+                    : undefined
+                }
+                singleRowTopbar={isSingleRow}
+                teamCollabContent={
+                  workspace.sessionId === currentSessionId
+                    ? teamCollabContent
+                    : undefined
+                }
+                topbarRightActions={undefined}
                 onCloseWorkspaceTab={onCloseWorkspaceTab}
                 onCreateBrowserTab={onCreateBrowserTab}
                 onCreateTerminalTab={onCreateTerminalTab}

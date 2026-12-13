@@ -21,16 +21,14 @@ import {
 } from "../session-pane/agents-session-pane";
 import { SessionActionDialogs } from "../session-pane/session-action-dialogs";
 import { useSessionSubagentsState } from "../session-pane/use-session-subagents-state";
-import { SessionSidePanel } from "../session-side-panel/session-side-panel";
+import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
 import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
 import { useSessionWorkspaceCache } from "../session-workspace/use-session-workspace-cache";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
 import { useSessionToolTabs } from "../use-session-tool-tabs";
-import {
-  SESSION_SIDE_PANEL_MAX_WIDTH,
-  SESSION_SIDE_PANEL_MIN_WIDTH,
-  useSplitterDrag,
-} from "../use-splitter-drag";
+import { useSplitterDrag } from "../use-splitter-drag";
+import type { ExecutionDisplayMeta } from "./execution-card-model";
+import { SingleWindowSessionSidePanelDock } from "./single-window-session-side-panel-dock";
 import { useSingleWindowSessionActions } from "./use-single-window-session-actions";
 import "./single-window-draft.css";
 
@@ -69,6 +67,12 @@ export interface SingleWindowSessionsPaneProps {
     props: SingleWindowCompletionPromptsRenderProps,
   ) => ReactNode;
   emptyStateMessage?: string;
+  executionMetaBySessionId?: Readonly<Record<number, ExecutionDisplayMeta>>;
+  teamCollabContent?: ReactNode;
+  memberTabsBySessionId?: Readonly<Record<number, SessionWorkspaceMemberTab[]>>;
+  onPromoteToWorkflow?: (sessionId: number) => void;
+  onApproveTeamGate?: (sessionId: number) => void;
+  onRerunTeamUpstream?: (sessionId: number) => void;
 }
 
 /**
@@ -89,6 +93,12 @@ export function SingleWindowSessionsPane({
   onLinkedIssueReturnedToBacklog,
   renderCompletionPrompts,
   emptyStateMessage,
+  executionMetaBySessionId,
+  teamCollabContent,
+  memberTabsBySessionId,
+  onPromoteToWorkflow,
+  onApproveTeamGate,
+  onRerunTeamUpstream,
 }: SingleWindowSessionsPaneProps): ReactElement {
   const { locale, messages, t } = useI18n();
   const { confirm, confirmationDialog } = useConfirmDialog();
@@ -268,6 +278,31 @@ export function SingleWindowSessionsPane({
     setIsSessionSidePanelOpen((current) => !current);
   }
 
+  const selectedExecutionMeta =
+    selectedSession !== null
+      ? executionMetaBySessionId?.[selectedSession.sessionId]
+      : undefined;
+  const handleOpenIssueForSelectedSession = useMemo(() => {
+    if (!selectedSession || !onOpenIssue) {
+      return undefined;
+    }
+    const { projectId, sessionId } = selectedSession;
+    return (issueId: number) => {
+      onOpenIssue({
+        issueId,
+        projectId,
+        sessionId,
+        restoreSidePanel: isSessionSidePanelOpen,
+        sidePanelTab: effectiveSidePanelTab,
+      });
+    };
+  }, [
+    effectiveSidePanelTab,
+    isSessionSidePanelOpen,
+    onOpenIssue,
+    selectedSession,
+  ]);
+
   if (selectedSession === null) {
     return (
       <section
@@ -303,6 +338,13 @@ export function SingleWindowSessionsPane({
     >
       <AgentsSessionPane
         layoutMode="single-row"
+        executionKind={selectedExecutionMeta?.kind}
+        teamName={selectedExecutionMeta?.teamName}
+        hasWaitingApprovalGate={
+          selectedExecutionMeta?.activeNodeStatus === "waiting_approval"
+        }
+        teamCollabContent={teamCollabContent}
+        memberTabs={memberTabsBySessionId?.[selectedSession.sessionId]}
         canRenderTransitionButton={lifecycle.canRenderTransitionButton}
         canRenderTransitionMenu={lifecycle.canRenderTransitionMenu}
         isActivityVisible={isActivityVisible}
@@ -330,6 +372,22 @@ export function SingleWindowSessionsPane({
         onOpenSubagentTab={handleOpenSubagentTab}
         onSessionSubagentsChange={handleSessionSubagentsChange}
         onToggleSidePanel={handleToggleSessionSidePanel}
+        onOpenIssue={handleOpenIssueForSelectedSession}
+        onPromoteToWorkflow={
+          onPromoteToWorkflow
+            ? () => onPromoteToWorkflow(selectedSession.sessionId)
+            : undefined
+        }
+        onApproveTeamGate={
+          onApproveTeamGate
+            ? () => onApproveTeamGate(selectedSession.sessionId)
+            : undefined
+        }
+        onRerunTeamUpstream={
+          onRerunTeamUpstream
+            ? () => onRerunTeamUpstream(selectedSession.sessionId)
+            : undefined
+        }
         onCloseTransitionMenu={() => setIsTransitionMenuOpen(false)}
         onToggleTransitionMenu={() =>
           setIsTransitionMenuOpen((current) => !current)
@@ -348,95 +406,27 @@ export function SingleWindowSessionsPane({
         transitionPhase={lifecycle.sessionTransitionPhase}
       />
 
-      {isSessionSidePanelOpen ? (
-        <>
-          <div
-            aria-label={messages.agentsFeature.resizeSessionSidePanel}
-            aria-orientation="vertical"
-            aria-valuemax={SESSION_SIDE_PANEL_MAX_WIDTH}
-            aria-valuemin={SESSION_SIDE_PANEL_MIN_WIDTH}
-            aria-valuenow={sessionSidePanelWidth}
-            className="session-side-panel-splitter"
-            role="separator"
-            tabIndex={0}
-            onMouseDown={handleSidePanelSplitterMouseDown}
-            onKeyDown={handleSidePanelSplitterKeyDown}
-          />
-          <SessionSidePanel
-            activeTab={effectiveSidePanelTab}
-            activeSubagentId={activeSubagentId}
-            dragRegion
-            changes={workspaceCache.changes}
-            changedFileKinds={workspaceCache.changedFileKinds}
-            directoryKinds={workspaceCache.directoryKinds}
-            changesErrorMessage={workspaceCache.changesErrorMessage}
-            commitHistory={workspaceCache.commitHistory}
-            isCommitFromWorktree={workspaceCache.isCommitFromWorktree}
-            baseBranch={workspaceCache.baseBranch}
-            commitHistoryErrorMessage={workspaceCache.commitHistoryErrorMessage}
-            fileTree={workspaceCache.fileTree}
-            fileTreeErrorMessage={workspaceCache.fileTreeErrorMessage}
-            isCommitHistoryLoading={workspaceCache.isCommitHistoryLoading}
-            isChangesLoading={workspaceCache.isChangesLoading}
-            isFileTreeLoading={workspaceCache.isFileTreeLoading}
-            linkedIssue={linkedIssue}
-            session={selectedSession}
-            onActiveTabChange={workspaceCache.setSidePanelTab}
-            onOpenChangedFile={workspaceCache.openChange}
-            onOpenSourceFile={(relativePath) => {
-              workspaceCache.openFilePathForSession(
-                selectedSession.sessionId,
-                relativePath,
-              );
-            }}
-            onOpenCommittedChangedFile={workspaceCache.openCommittedChange}
-            onOpenCommitChanges={workspaceCache.openCommitChanges}
-            onOpenIssue={(issueId) => {
-              onOpenIssue?.({
-                issueId,
-                projectId: selectedSession.projectId,
-                sessionId: selectedSession.sessionId,
-                restoreSidePanel: isSessionSidePanelOpen,
-                sidePanelTab: effectiveSidePanelTab,
-              });
-            }}
-            onOpenSubagentTab={(subagentId) =>
-              handleOpenSubagentTab(selectedSession.sessionId, subagentId)
-            }
-            onOpenFile={workspaceCache.openFile}
-            onDirectoryOpen={workspaceCache.loadDirectory}
-            onToggleCommittedChangesExpanded={
-              workspaceCache.toggleCommittedChangesExpanded
-            }
-            onToggleUncommittedChangesExpanded={
-              workspaceCache.toggleUncommittedChangesExpanded
-            }
-            isCommittedChangesExpanded={workspaceCache.committedChangesExpanded}
-            isUncommittedChangesExpanded={
-              workspaceCache.uncommittedChangesExpanded
-            }
-            expandedCommitHashes={workspaceCache.expandedCommitHashes}
-            onToggleCommit={workspaceCache.toggleCommitExpanded}
-            fileTreeOpenFolders={workspaceCache.fileTreeOpenFolders}
-            onFileTreeOpenFoldersChange={workspaceCache.setFileTreeOpenFolders}
-            isOpeningOriginalSession={openingOriginalSessionSessionIds.includes(
-              selectedSession.sessionId,
-            )}
-            onOpenOriginalSession={handleOpenOriginalSession}
-            hasMoreCommitHistory={workspaceCache.hasMoreCommitHistory}
-            isLoadingMoreCommitHistory={
-              workspaceCache.isLoadingMoreCommitHistory
-            }
-            loadMoreCommitHistoryErrorMessage={
-              workspaceCache.loadMoreCommitHistoryErrorMessage
-            }
-            onLoadMoreCommitHistory={workspaceCache.loadMoreCommitHistory}
-            projectId={selectedSession.projectId}
-            subagents={activeSubagents}
-            workspacePath={selectedSession.workspacePath}
-          />
-        </>
-      ) : null}
+      <SingleWindowSessionSidePanelDock
+        activeSubagentId={activeSubagentId}
+        activeSubagents={activeSubagents}
+        effectiveSidePanelTab={effectiveSidePanelTab}
+        isOpen={isSessionSidePanelOpen}
+        isOpeningOriginalSession={openingOriginalSessionSessionIds.includes(
+          selectedSession.sessionId,
+        )}
+        linkedIssue={linkedIssue}
+        resizeAriaLabel={messages.agentsFeature.resizeSessionSidePanel}
+        selectedSession={selectedSession}
+        sidePanelWidth={sessionSidePanelWidth}
+        workspaceCache={workspaceCache}
+        onOpenIssue={handleOpenIssueForSelectedSession}
+        onOpenOriginalSession={handleOpenOriginalSession}
+        onOpenSubagentTab={(subagentId) =>
+          handleOpenSubagentTab(selectedSession.sessionId, subagentId)
+        }
+        onSplitterKeyDown={handleSidePanelSplitterKeyDown}
+        onSplitterMouseDown={handleSidePanelSplitterMouseDown}
+      />
 
       <SessionActionDialogs
         messages={messages}

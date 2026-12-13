@@ -40,15 +40,44 @@ export type SessionWorkspaceToolTabKind =
   | `terminal:${number}`
   | `browser:${number}`;
 export type SessionWorkspaceSubagentTabKind = `subagent:${string}`;
+export type SessionWorkspaceMemberTabKind = `member:${number}`;
 export type SessionWorkspaceTabKind =
   | "session"
   | "file"
   | "changes"
   | SessionWorkspaceToolTabKind
-  | SessionWorkspaceSubagentTabKind;
+  | SessionWorkspaceSubagentTabKind
+  | SessionWorkspaceMemberTabKind;
 export type SessionSidePanelTab = "issue" | "changes" | "files" | "subagent";
 
 const SUBAGENT_TAB_PREFIX = "subagent:";
+const MEMBER_TAB_PREFIX = "member:";
+
+export function makeMemberWorkspaceTab(
+  sessionId: number,
+): SessionWorkspaceMemberTabKind {
+  return `${MEMBER_TAB_PREFIX}${sessionId}`;
+}
+
+export function isMemberWorkspaceTab(
+  tab: SessionWorkspaceTabKind | null | undefined,
+): tab is SessionWorkspaceMemberTabKind {
+  if (typeof tab !== "string" || !tab.startsWith(MEMBER_TAB_PREFIX)) {
+    return false;
+  }
+  const rawId = tab.slice(MEMBER_TAB_PREFIX.length);
+  return rawId === "0" || /^[1-9]\d*$/.test(rawId);
+}
+
+export function parseMemberTabSessionId(
+  tab: SessionWorkspaceTabKind | null | undefined,
+): number | null {
+  if (!isMemberWorkspaceTab(tab)) {
+    return null;
+  }
+  const parsed = Number(tab.slice(MEMBER_TAB_PREFIX.length));
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
 
 export function toSubagentWorkspaceTab(
   subagentId: string,

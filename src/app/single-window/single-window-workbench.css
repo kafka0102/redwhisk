@@ -926,11 +926,23 @@
   padding-left: 42px;
 }
 
+.sw-workbench--sidebar-collapsed .exec-titlebar {
+  padding-left: 42px;
+}
+
+.sw-workbench--sidebar-collapsed
+  .agents-terminal-pane--single-row:has(.exec-titlebar)
+  .session-workspace-tabs__topbar {
+  padding-left: 12px;
+}
+
 .sw-header button,
 .sw-header a,
 .sw-header input,
 .sw-header select,
 .sw-header [role="combobox"],
+.exec-titlebar button,
+.exec-titlebar__right,
 .single-window-draft__topbar button,
 .single-window-draft__topbar [role="combobox"],
 .single-window-draft__topbar .single-window-draft__segmented,

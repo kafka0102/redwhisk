@@ -1207,7 +1207,14 @@
     "triggerMenuCommandsPending": "会话连接建立后自动同步可用命令",
     "triggerMenuNoCommands": "当前 Agent 无可用原生命令",
     "triggerMenuNoMatchingCommands": "无匹配命令",
-    "triggerMenuKeyboardHint": "↑↓ 选择 · Enter/Tab 插入 · Esc 关闭"
+    "triggerMenuKeyboardHint": "↑↓ 选择 · Enter/Tab 插入 · Esc 关闭",
+    "viewIssueDetail": "查看 Issue 详情",
+    "approveTeamGate": "批准继续",
+    "rerunTeamUpstream": "退回上游…",
+    "promoteAgentToWorkflow": "升级为小队工作流…",
+    "promoteChatToWorkflow": "转为工作流…",
+    "mainSessionTab": "主会话",
+    "teamCollabTab": "小队协作"
   },
   "errors": {
     "AGENT_COMMAND_UNAVAILABLE": {

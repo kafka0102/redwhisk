@@ -615,11 +615,174 @@
 }
 
 .agents-terminal-pane--single-row {
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 .agents-terminal-pane--single-row .agents-session-main-stack {
+  grid-row: 2;
+}
+
+.exec-titlebar {
   grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 38px;
+  min-width: 0;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.exec-titlebar__left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.exec-titlebar__title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 5px;
+  margin-left: -5px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.exec-titlebar__title-btn:hover,
+.exec-titlebar__title-btn:focus-visible {
+  background: var(--color-surface-muted);
+  outline: none;
+}
+
+.exec-titlebar__title-btn:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.exec-titlebar__title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exec-titlebar__rename-ico {
+  flex: 0 0 auto;
+  color: var(--color-text-subtle);
+  opacity: 0.65;
+}
+
+.exec-titlebar__title-btn:hover .exec-titlebar__rename-ico,
+.exec-titlebar__title-btn:focus-visible .exec-titlebar__rename-ico {
+  color: var(--color-text);
+  opacity: 1;
+}
+
+.exec-titlebar__badge {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-subtle, var(--color-surface-muted));
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.exec-titlebar__issue-link {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-subtle, var(--color-surface-muted));
+  color: var(--color-text-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.exec-titlebar__issue-link:hover,
+.exec-titlebar__issue-link:focus-visible {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  outline: none;
+}
+
+.exec-titlebar__right {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.exec-kind-ico {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+}
+
+.exec-kind-ico--team {
+  color: var(--color-merged);
+}
+
+.exec-kind-ico--agent {
+  color: var(--color-success);
+}
+
+.exec-kind-ico--chat {
+  color: var(--color-lane-completed-marker);
+}
+
+.exec-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+
+.exec-dot--confirm {
+  background: var(--color-danger);
+}
+
+.exec-dot--running {
+  background: var(--color-lane-review-marker);
+}
+
+.exec-dot--done {
+  background: var(--color-lane-completed-marker);
+}
+
+.exec-dot--stopped {
+  background: var(--color-text-subtle);
+}
+
+.session-workspace-tabs__team-icon {
+  flex: 0 0 auto;
+  color: var(--color-merged);
 }
 
 .session-workspace-tabs--single-row {

@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { I18nProvider } from "../../../shared/i18n/i18n";
 import { resetArchiveReviewScrollStateForTests } from "./archive-review-scroll-state";
 import {
   SessionWorkspacePane,
@@ -36,6 +37,9 @@ vi.mock(
           sessionId: props.sessionId,
           singleRowTopbar: props.singleRowTopbar,
           rightActions: props.rightActions,
+          executionKind: props.executionKind,
+          teamCollabContent: props.teamCollabContent,
+          memberTabs: props.memberTabs,
         });
         return createElement(RealSessionWorkspaceTabs, props);
       },
@@ -736,5 +740,224 @@ describe("SessionWorkspacePane", () => {
     const cancelledTuiView = screen.getByTestId("agent-tui-session-view:60");
     expect(cancelledTuiView).toHaveAttribute("data-issue-status", "cancelled");
     expect(cancelledTuiView).toHaveAttribute("data-read-only", "false");
+  });
+
+  it("透传 executionKind、teamCollabContent 与 memberTabs 给 SessionWorkspaceTabs，并在省略时保持 undefined", () => {
+    const teamCollabContent = <div data-testid="pane-team-collab">Team</div>;
+    const memberTabs = [
+      {
+        id: "member:201" as const,
+        sessionId: 201,
+        label: "架构师",
+        status: "running" as const,
+        content: <div data-testid="pane-member-201">Arch</div>,
+      },
+    ];
+
+    const { rerender } = renderPane({
+      workspace: {
+        sessionId: 61,
+        displayMode: "json",
+      },
+    });
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 61,
+        executionKind: undefined,
+        teamCollabContent: undefined,
+        memberTabs: undefined,
+      }),
+    );
+
+    rerender(
+      <SessionWorkspacePane
+        executionKind="team"
+        isCurrent
+        memberTabs={memberTabs}
+        projectId={1}
+        singleRowTopbar
+        teamCollabContent={teamCollabContent}
+        workspace={buildWorkspace({
+          sessionId: 62,
+          displayMode: "tui",
+        })}
+        onAcknowledgeSessionAttention={vi.fn()}
+        onCloseWorkspaceTab={vi.fn()}
+        onCreateBrowserTab={vi.fn()}
+        onCreateTerminalTab={vi.fn()}
+        onOpenFilePath={vi.fn()}
+        onSelectWorkspaceTab={vi.fn()}
+      />,
+    );
+
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 62,
+        executionKind: "team",
+        teamCollabContent,
+        memberTabs,
+      }),
+    );
+    expect(screen.getByTestId("pane-team-collab")).toBeInTheDocument();
+    expect(screen.getByTestId("pane-member-201")).toBeInTheDocument();
+  });
+
+  it("JSON 与 TUI 双模式下分别覆盖省略与传入 executionKind、teamCollabContent 与 memberTabs 的默认与透传渲染", () => {
+    const teamCollabContent = (
+      <div data-testid="pane-team-collab-dual">Team</div>
+    );
+    const memberTabs = [
+      {
+        id: "member:202" as const,
+        sessionId: 202,
+        label: "架构师",
+        status: "running" as const,
+        content: <div data-testid="pane-member-202">Arch</div>,
+      },
+    ];
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <SessionWorkspacePane
+          isCurrent
+          projectId={1}
+          singleRowTopbar
+          workspace={buildWorkspace({
+            sessionId: 63,
+            issueStatus: "running",
+            sessionStatus: "running",
+            displayMode: "json",
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 63,
+        executionKind: undefined,
+        teamCollabContent: undefined,
+        memberTabs: undefined,
+      }),
+    );
+    expect(screen.getByRole("tab", { name: "主会话" })).toBeInTheDocument();
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(screen.getByTestId("agent-session-view:63")).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionWorkspacePane
+          executionKind="team"
+          isCurrent
+          memberTabs={memberTabs}
+          projectId={1}
+          singleRowTopbar
+          teamCollabContent={teamCollabContent}
+          workspace={buildWorkspace({
+            sessionId: 64,
+            issueStatus: "running",
+            sessionStatus: "running",
+            displayMode: "json",
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 64,
+        executionKind: "team",
+        teamCollabContent,
+        memberTabs,
+      }),
+    );
+    expect(screen.getByRole("tab", { name: "小队协作" })).toBeInTheDocument();
+    expect(screen.getByTestId("pane-team-collab-dual")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "架构师" })).toBeInTheDocument();
+    expect(screen.getByTestId("pane-member-202")).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionWorkspacePane
+          isCurrent
+          projectId={1}
+          singleRowTopbar
+          workspace={buildWorkspace({
+            sessionId: 65,
+            issueStatus: "running",
+            sessionStatus: "running",
+            displayMode: "tui",
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 65,
+        executionKind: undefined,
+        teamCollabContent: undefined,
+        memberTabs: undefined,
+      }),
+    );
+    expect(screen.getByRole("tab", { name: "主会话" })).toBeInTheDocument();
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(screen.getByTestId("agent-tui-session-view:65")).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <SessionWorkspacePane
+          executionKind="team"
+          isCurrent
+          memberTabs={memberTabs}
+          projectId={1}
+          singleRowTopbar
+          teamCollabContent={teamCollabContent}
+          workspace={buildWorkspace({
+            sessionId: 66,
+            issueStatus: "running",
+            sessionStatus: "running",
+            displayMode: "tui",
+          })}
+          onAcknowledgeSessionAttention={vi.fn()}
+          onCloseWorkspaceTab={vi.fn()}
+          onCreateBrowserTab={vi.fn()}
+          onCreateTerminalTab={vi.fn()}
+          onOpenFilePath={vi.fn()}
+          onSelectWorkspaceTab={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(tabsSpyMocks.onRender).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 66,
+        executionKind: "team",
+        teamCollabContent,
+        memberTabs,
+      }),
+    );
+    expect(screen.getByRole("tab", { name: "小队协作" })).toBeInTheDocument();
+    expect(screen.getByTestId("pane-team-collab-dual")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "架构师" })).toBeInTheDocument();
+    expect(screen.getByTestId("pane-member-202")).toBeInTheDocument();
   });
 });

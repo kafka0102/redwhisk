@@ -14,6 +14,7 @@ import type { AgentDisplayMode } from "../../../shared/agents/agent-display-mode
 import type { AgentType } from "../../../shared/agents/agent-type";
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentSessionStatus } from "../agent-session-commands";
+import type { ExecutionKind } from "../single-window/execution-card-model";
 import {
   buildSessionTopbarMenuItems,
   type SessionIssueTransitionAction,
@@ -52,6 +53,11 @@ export interface SessionTopbarActionsProps {
   isSidePanelOpen: boolean;
   canRenderSidePanelToggle?: boolean;
   variant?: "toolbar" | "single-row";
+  executionKind?: ExecutionKind;
+  hasWaitingApprovalGate?: boolean;
+  hasViewIssue?: boolean;
+  canPromoteToWorkflow?: boolean;
+  activeMemberTabSwitchLabel?: string | null;
   onToggleTransitionMenu?: () => void;
   onCloseTransitionMenu?: () => void;
   onTransitionAction: (action: SessionIssueTransitionAction) => void;
@@ -62,6 +68,11 @@ export interface SessionTopbarActionsProps {
   onDeleteLinkedIssue?: () => void;
   onDisplayModeSwitchError?: (error: unknown) => void;
   onToggleSidePanel: () => void;
+  onOpenIssue?: () => void;
+  onPromoteToWorkflow?: () => void;
+  onApproveTeamGate?: () => void;
+  onRerunTeamUpstream?: () => void;
+  onToggleActiveMemberTabDisplayMode?: () => void;
 }
 
 export function SessionTopbarActions({
@@ -85,6 +96,11 @@ export function SessionTopbarActions({
   isSidePanelOpen,
   canRenderSidePanelToggle = true,
   variant = "toolbar",
+  executionKind,
+  hasWaitingApprovalGate = false,
+  hasViewIssue = false,
+  canPromoteToWorkflow,
+  activeMemberTabSwitchLabel = null,
   onToggleTransitionMenu,
   onCloseTransitionMenu,
   onTransitionAction,
@@ -95,6 +111,11 @@ export function SessionTopbarActions({
   onDeleteLinkedIssue,
   onDisplayModeSwitchError,
   onToggleSidePanel,
+  onOpenIssue,
+  onPromoteToWorkflow,
+  onApproveTeamGate,
+  onRerunTeamUpstream,
+  onToggleActiveMemberTabDisplayMode,
 }: SessionTopbarActionsProps): ReactElement {
   const { messages, t } = useI18n();
   const { alertDialog, showAlert } = useAlertDialog();
@@ -180,16 +201,37 @@ export function SessionTopbarActions({
     };
   }, [closeMenu, isMenuOpen]);
 
+  const effectiveCanPromoteToWorkflow =
+    (canPromoteToWorkflow ?? Boolean(onPromoteToWorkflow)) &&
+    Boolean(onPromoteToWorkflow);
+  const effectiveHasViewIssue = hasViewIssue && Boolean(onOpenIssue);
+  const effectiveActiveMemberTabSwitchLabel =
+    activeMemberTabSwitchLabel && onToggleActiveMemberTabDisplayMode
+      ? activeMemberTabSwitchLabel
+      : null;
+
   const menuItems = buildSessionTopbarMenuItems({
     isStandaloneSession,
     isCompletedStandalone,
     transitionPhase,
     transitionMenuOptions,
     switchModeLabel,
+    executionKind,
+    hasWaitingApprovalGate,
+    canRerunUpstream: Boolean(onRerunTeamUpstream),
+    hasViewIssue: effectiveHasViewIssue,
+    canPromoteToWorkflow: effectiveCanPromoteToWorkflow,
+    activeMemberTabSwitchLabel: effectiveActiveMemberTabSwitchLabel,
     labels: {
       completeStandalone: messages.agentsFeature.markDone,
       renameSession: messages.agentsFeature.renameSessionTitle,
       deleteSession: messages.agentsFeature.deleteSession,
+      promoteToWorkflow:
+        isStandaloneSession || executionKind === "chat"
+          ? t("agentsFeature.promoteChatToWorkflow")
+          : t("agentsFeature.promoteAgentToWorkflow"),
+      viewIssue: t("agentsFeature.viewIssueDetail"),
+      rerunUpstream: t("agentsFeature.rerunTeamUpstream"),
     },
   });
 
@@ -204,8 +246,17 @@ export function SessionTopbarActions({
   ) {
     closeMenu();
     switch (item.kind) {
+      case "toggle-active-tab-display-mode":
+        onToggleActiveMemberTabDisplayMode?.();
+        return;
+      case "rerun-upstream":
+        onRerunTeamUpstream?.();
+        return;
       case "transition":
         onTransitionAction(item.action);
+        return;
+      case "promote-to-workflow":
+        onPromoteToWorkflow?.();
         return;
       case "complete-standalone":
         onCompleteStandaloneSession?.();
@@ -215,6 +266,9 @@ export function SessionTopbarActions({
         return;
       case "switch-display-mode":
         handleRequestDisplayModeSwitch();
+        return;
+      case "view-issue":
+        onOpenIssue?.();
         return;
       case "delete":
         if (isStandaloneSession) {
@@ -265,34 +319,45 @@ export function SessionTopbarActions({
     </div>
   ) : null;
 
+  const isLinkedActive =
+    !isStandaloneSession && transitionPhase !== "completed";
+  const isTeamGateApprovalMain =
+    isLinkedActive && executionKind === "team" && hasWaitingApprovalGate;
+  const linkedMainLabel = isTeamGateApprovalMain
+    ? t("agentsFeature.approveTeamGate")
+    : transitionButtonLabel;
   const showLinkedSplitButton =
-    !isStandaloneSession &&
-    canRenderTransitionButton &&
-    transitionButtonLabel !== null &&
-    transitionPhase !== "completed";
+    isLinkedActive &&
+    linkedMainLabel !== null &&
+    (isTeamGateApprovalMain || canRenderTransitionButton);
   const showStandaloneSplitButton =
     isStandaloneSession && !isCompletedStandalone;
-  const splitMainConfig = showLinkedSplitButton
-    ? {
-        label: transitionButtonLabel,
-        showToggle: canRenderTransitionMenu,
-        onMainClick: () => {
-          closeMenu();
-          onTransitionMainAction(
-            transitionPhase === "running" ? "review" : "done",
-          );
-        },
-      }
-    : showStandaloneSplitButton
+  const splitMainConfig =
+    showLinkedSplitButton && linkedMainLabel !== null
       ? {
-          label: messages.agentsFeature.markDone,
-          showToggle: true,
+          label: linkedMainLabel,
+          showToggle: canRenderTransitionMenu,
           onMainClick: () => {
             closeMenu();
-            onCompleteStandaloneSession?.();
+            if (isTeamGateApprovalMain) {
+              onApproveTeamGate?.();
+              return;
+            }
+            onTransitionMainAction(
+              transitionPhase === "running" ? "review" : "done",
+            );
           },
         }
-      : null;
+      : showStandaloneSplitButton
+        ? {
+            label: messages.agentsFeature.markDone,
+            showToggle: true,
+            onMainClick: () => {
+              closeMenu();
+              onCompleteStandaloneSession?.();
+            },
+          }
+        : null;
   const showOverflowMenuButton =
     (isStandaloneSession && isCompletedStandalone) ||
     (!isStandaloneSession && transitionPhase === "completed");

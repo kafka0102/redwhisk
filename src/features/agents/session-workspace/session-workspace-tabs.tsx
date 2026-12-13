@@ -1,4 +1,4 @@
-import { GitBranch, Globe, Plus, Terminal, X } from "lucide-react";
+import { GitBranch, Globe, Plus, Terminal, Users, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
@@ -19,15 +19,18 @@ import { getAgentLogoSrc } from "../agent-visuals";
 import { MultiDiffViewer } from "../../../shared/workspace/multi-diff-viewer";
 import type { SubagentStatus } from "../message-stream/message-stream-types";
 import { getSubagentStatusDotClass } from "../message-stream/subagent-roster";
+import type { ExecutionKind } from "../single-window/execution-card-model";
 import type {
   SessionWorkspaceChangeTab,
   SessionWorkspaceFileTab,
+  SessionWorkspaceMemberTabKind,
   SessionWorkspaceSubagentTabKind,
   SessionWorkspaceTabKind,
   SessionWorkspaceToolTabKind,
 } from "./session-workspace-types";
 import {
   getChangeTabLabel,
+  isMemberWorkspaceTab,
   isSubagentWorkspaceTab,
 } from "./session-workspace-types";
 
@@ -47,6 +50,20 @@ export interface SessionWorkspaceSubagentTab {
   content: ReactNode;
 }
 
+export type SessionWorkspaceMemberTabStatus =
+  | "running"
+  | "waiting_approval"
+  | "completed"
+  | "stopped";
+
+export interface SessionWorkspaceMemberTab {
+  id: SessionWorkspaceMemberTabKind;
+  sessionId: number;
+  label: string;
+  status: SessionWorkspaceMemberTabStatus;
+  content: ReactNode;
+}
+
 interface SessionWorkspaceTabsProps {
   activeTab: SessionWorkspaceTabKind;
   changeTab: SessionWorkspaceChangeTab | null;
@@ -55,7 +72,10 @@ interface SessionWorkspaceTabsProps {
   sessionId: number;
   workspacePath?: string | null;
   sessionAgentType: AgentType;
+  executionKind?: ExecutionKind;
   sessionContent: ReactNode;
+  teamCollabContent?: ReactNode;
+  memberTabs?: SessionWorkspaceMemberTab[];
   subagentTabs?: SessionWorkspaceSubagentTab[];
   toolTabs: SessionWorkspaceToolTab[];
   singleRowTopbar?: boolean;
@@ -74,7 +94,10 @@ export function SessionWorkspaceTabs({
   sessionId,
   workspacePath = null,
   sessionAgentType,
+  executionKind,
   sessionContent,
+  teamCollabContent,
+  memberTabs = [],
   subagentTabs = [],
   toolTabs,
   singleRowTopbar = false,
@@ -84,14 +107,24 @@ export function SessionWorkspaceTabs({
   onCreateTerminalTab,
   onSelectTab,
 }: SessionWorkspaceTabsProps) {
-  const { messages } = useI18n();
+  const { messages, t } = useI18n();
   const selectedTab = getSelectedTab(
     activeTab,
     fileTab,
     changeTab,
     toolTabs,
     subagentTabs,
+    memberTabs,
   );
+  const isTeamExecution = executionKind === "team";
+  const primaryTabLabel = isTeamExecution
+    ? t("agentsFeature.teamCollabTab")
+    : singleRowTopbar || executionKind !== undefined
+      ? t("agentsFeature.mainSessionTab")
+      : messages.agentsFeature.sessionTab;
+  const primarySessionContent = isTeamExecution
+    ? (teamCollabContent ?? sessionContent)
+    : sessionContent;
   useSessionFileReadingPositionCleanup(
     projectId,
     sessionId,
@@ -117,14 +150,41 @@ export function SessionWorkspaceTabs({
         type="button"
         onClick={() => onSelectTab("session")}
       >
-        <img
-          alt=""
-          aria-hidden="true"
-          className="session-workspace-tabs__agent-icon"
-          src={getAgentLogoSrc(sessionAgentType)}
-        />
-        {messages.agentsFeature.sessionTab}
+        {isTeamExecution ? (
+          <Users
+            aria-hidden="true"
+            className="session-workspace-tabs__team-icon"
+            size={14}
+            strokeWidth={1.9}
+          />
+        ) : (
+          <img
+            alt=""
+            aria-hidden="true"
+            className="session-workspace-tabs__agent-icon"
+            src={getAgentLogoSrc(sessionAgentType)}
+          />
+        )}
+        {primaryTabLabel}
       </button>
+      {memberTabs.map((tab) => (
+        <ClosableWorkspaceTab
+          key={tab.id}
+          closeLabel={messages.agentsFeature.closeTab(tab.label)}
+          disableDragRegion={singleRowTopbar}
+          icon={
+            <span
+              aria-hidden="true"
+              className={getMemberStatusDotClass(tab.status)}
+            />
+          }
+          label={tab.label}
+          selected={selectedTab === tab.id}
+          tab={tab.id}
+          onCloseTab={onCloseTab}
+          onSelectTab={onSelectTab}
+        />
+      ))}
       {subagentTabs.map((tab) => (
         <ClosableWorkspaceTab
           key={tab.id}
@@ -227,12 +287,14 @@ export function SessionWorkspaceTabs({
           data-tauri-drag-region="deep"
         >
           {tabListNode}
-          <div
-            className="session-workspace-tabs__right-actions"
-            data-tauri-drag-region="false"
-          >
-            {rightActions}
-          </div>
+          {rightActions ? (
+            <div
+              className="session-workspace-tabs__right-actions"
+              data-tauri-drag-region="false"
+            >
+              {rightActions}
+            </div>
+          ) : null}
         </div>
       ) : (
         tabListNode
@@ -242,14 +304,23 @@ export function SessionWorkspaceTabs({
             避免条件渲染导致切 tab 时 AgentSessionView / xterm / iframe 卸载重挂载，
             这是切 tab 主线程卡顿的根因（违反 agent-development-rules.md L153/L225
             「不得卸载结构化消息流」）。 */}
-        {sessionContent ? (
+        {primarySessionContent ? (
           <div
             className="session-workspace-tabs__pane"
             hidden={selectedTab !== "session"}
           >
-            {sessionContent}
+            {primarySessionContent}
           </div>
         ) : null}
+        {memberTabs.map((tab) => (
+          <div
+            key={tab.id}
+            className="session-workspace-tabs__pane"
+            hidden={selectedTab !== tab.id}
+          >
+            {tab.content}
+          </div>
+        ))}
         {subagentTabs.map((tab) => (
           <div
             key={tab.id}
@@ -357,12 +428,28 @@ function ClosableWorkspaceTab({
   );
 }
 
+function getMemberStatusDotClass(
+  status: SessionWorkspaceMemberTabStatus,
+): string {
+  switch (status) {
+    case "waiting_approval":
+      return "exec-dot exec-dot--confirm";
+    case "running":
+      return "exec-dot exec-dot--running";
+    case "completed":
+      return "exec-dot exec-dot--done";
+    case "stopped":
+      return "exec-dot exec-dot--stopped";
+  }
+}
+
 function getSelectedTab(
   activeTab: SessionWorkspaceTabKind,
   fileTab: SessionWorkspaceFileTab | null,
   changeTab: SessionWorkspaceChangeTab | null,
   toolTabs: SessionWorkspaceToolTab[],
   subagentTabs: SessionWorkspaceSubagentTab[],
+  memberTabs: SessionWorkspaceMemberTab[],
 ): SessionWorkspaceTabKind {
   if (activeTab === "file" && fileTab) {
     return "file";
@@ -370,6 +457,13 @@ function getSelectedTab(
 
   if (activeTab === "changes" && changeTab) {
     return "changes";
+  }
+
+  if (
+    isMemberWorkspaceTab(activeTab) &&
+    memberTabs.some((tab) => tab.id === activeTab)
+  ) {
+    return activeTab;
   }
 
   if (
