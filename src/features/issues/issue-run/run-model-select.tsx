@@ -72,7 +72,7 @@ export function RunModelSelect({
   }
 
   return (
-    <div className="grid gap-1.5">
+    <div className="grid min-w-0 gap-1.5">
       <Label
         htmlFor="run-agent-model"
         className="text-xs text-muted-foreground"

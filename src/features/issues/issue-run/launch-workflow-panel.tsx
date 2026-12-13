@@ -238,7 +238,7 @@ export function LaunchWorkflowPanel({
   }));
 
   return (
-    <div className="grid gap-3">
+    <div className="grid min-w-0 gap-3">
       <div className="grid grid-cols-2 gap-2.5">
         <div className="grid min-w-0 gap-1.5">
           <Label

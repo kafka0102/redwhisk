@@ -92,8 +92,8 @@ export function LaunchDirectPanel({
     selectedSkillId != null ? String(selectedSkillId) : NO_DIRECT_SKILL_VALUE;
 
   return (
-    <div className="grid gap-3">
-      <div className="grid gap-1.5">
+    <div className="grid min-w-0 gap-3">
+      <div className="grid min-w-0 gap-1.5">
         <Label
           htmlFor="run-agent-profile"
           className="text-xs text-muted-foreground"
@@ -144,7 +144,7 @@ export function LaunchDirectPanel({
         onRefresh={onRefreshModels}
       />
 
-      <div className="grid gap-1.5">
+      <div className="grid min-w-0 gap-1.5">
         <Label
           htmlFor="run-direct-skill"
           className="gap-0 text-xs text-muted-foreground"
@@ -205,10 +205,13 @@ export function LaunchDirectPanel({
           className="launch-flow-preview"
           data-testid="launch-direct-skill-summary"
         >
-          <Badge variant="secondary" className="shrink-0">
-            {selectedSkill.name}
+          <Badge
+            variant="secondary"
+            className="max-w-[45%] shrink-0 overflow-hidden"
+          >
+            <span className="min-w-0 truncate">{selectedSkill.name}</span>
           </Badge>
-          <span className="truncate">
+          <span className="min-w-0 flex-1 truncate">
             {selectedSkill.summary.trim() || selectedSkill.name}
           </span>
         </div>
