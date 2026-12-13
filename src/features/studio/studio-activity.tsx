@@ -17,7 +17,7 @@ import { StudioSkillsPanel } from "./skills/studio-skills-panel";
 import { StudioTeamsPanel } from "./teams/studio-teams-panel";
 import { StudioLabelsSection } from "./studio-labels-panel";
 import { StudioMenu } from "./studio-menu";
-import { StudioPlaceholderPanel } from "./studio-placeholder-panel";
+import { StudioWorkflowsPanel } from "./workflows/studio-workflows-panel";
 import type {
   StudioActivityProps,
   StudioSection,
@@ -105,6 +105,10 @@ export function StudioActivity({
 
   const handleConsumePendingTeamTarget = useCallback(() => {
     setPendingTeamTarget(null);
+  }, []);
+
+  const handleConsumePendingWorkflowTarget = useCallback(() => {
+    setPendingWorkflowTarget(null);
   }, []);
 
   const clearDragState = useCallback(() => {
@@ -222,9 +226,9 @@ export function StudioActivity({
                 onOpenSkills={() => handleSelectSection("skills")}
               />
             ) : (
-              <StudioPlaceholderPanel
-                section={activeSection}
-                pendingWorkflowTarget={pendingWorkflowTarget}
+              <StudioWorkflowsPanel
+                pendingTarget={pendingWorkflowTarget}
+                onConsumePendingTarget={handleConsumePendingWorkflowTarget}
               />
             )}
           </div>

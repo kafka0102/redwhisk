@@ -237,6 +237,8 @@ function setupStudioInvokeMock(state: MockStudioBackendState) {
         };
       case "list_workflow_definitions":
         return { workflows: [] };
+      case "list_workflow_templates":
+        return { templates: [] };
       case "discover_local_agent_clis":
         return { profileStatuses: [], unconfiguredClis: [] };
       case "detect_tui_hook_registration":
@@ -345,7 +347,10 @@ describe("StudioActivity", () => {
 
     await user.click(screen.getByRole("button", { name: "工作流" }));
     expect(screen.getByRole("heading", { name: "工作流" })).toBeInTheDocument();
-    expect(screen.getByText(/确定性多阶段工作流/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "新建工作流" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("暂无工作流")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "标签" }));
     expect(screen.getByRole("heading", { name: "标签" })).toBeInTheDocument();

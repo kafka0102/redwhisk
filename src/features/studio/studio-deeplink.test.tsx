@@ -7,8 +7,9 @@ import { invokeCommand } from "../../shared/commands/command-client";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { StudioSkillsPanel } from "./skills/studio-skills-panel";
 import { StudioActivity } from "./studio-activity";
-import { StudioPlaceholderPanel } from "./studio-placeholder-panel";
+import { StudioTeamsPanel } from "./teams/studio-teams-panel";
 import type { StudioSection } from "./studio-types";
+import { StudioWorkflowsPanel } from "./workflows/studio-workflows-panel";
 
 vi.mock("../../shared/commands/command-client", () => ({
   invokeCommand: vi.fn(),
@@ -119,13 +120,33 @@ function setupDeeplinkMocks() {
               defaultTeamId: 10,
               templateKey: "fullstack",
               isDefault: true,
-              nodes: [],
+              nodes: [
+                {
+                  id: "nd-dev",
+                  name: "开发实现",
+                  nodeType: "agent",
+                  enabled: true,
+                  optional: false,
+                  rejectToNodeId: null,
+                  maxReworks: 1,
+                  reportMode: "card",
+                  instruction: "实现功能",
+                  teamMemberId: 20,
+                  modelOverride: null,
+                  requireConfirmAfter: false,
+                  command: "",
+                  timeoutSec: 300,
+                  approvalChecklist: "",
+                },
+              ],
               boundProjectNames: [],
               createdAt: 1,
               updatedAt: 1,
             },
           ],
         };
+      case "list_workflow_templates":
+        return { templates: [] };
       case "list_agent_profile_models":
         return {
           models: [],
@@ -263,7 +284,10 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
     const workflowsRegion = await screen.findByRole("region", {
       name: "工作流",
     });
-    expect(workflowsRegion).not.toHaveAttribute("data-pending-team-id");
+    expect(workflowsRegion).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "新建工作流" }),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "小队" }));
     expect(
@@ -272,7 +296,7 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
     expect(screen.queryByRole("tab", { name: /成员配置/ })).toBeNull();
   });
 
-  it("StudioActivity 中在小队详情点击关联工作流芯片可跳转 workflows 并传递 workflowId", async () => {
+  it("StudioActivity 中在小队详情点击关联工作流芯片可跳转 workflows 并自动打开工作流详情", async () => {
     const user = userEvent.setup();
     const uncontrolled = render(
       <I18nProvider fixedLocale="zh">
@@ -284,8 +308,10 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
       await screen.findByRole("button", { name: "编辑 交付小队" }),
     );
     await user.click(screen.getByRole("button", { name: "标准研发交付 →" }));
-    const wfRegion = await screen.findByRole("region", { name: "工作流" });
-    expect(wfRegion).toHaveAttribute("data-pending-workflow-id", "99");
+    expect(
+      await screen.findByRole("textbox", { name: "工作流名称" }),
+    ).toHaveValue("标准研发交付");
+    expect(screen.getByRole("button", { name: "返回" })).toBeInTheDocument();
     uncontrolled.unmount();
 
     const onSectionChangeSpy = vi.fn();
@@ -311,41 +337,72 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
     await user.click(screen.getByRole("button", { name: "标准研发交付 →" }));
     expect(onSectionChangeSpy).toHaveBeenCalledWith("workflows");
     expect(
-      await screen.findByRole("region", { name: "工作流" }),
-    ).toHaveAttribute("data-pending-workflow-id", "99");
+      await screen.findByRole("textbox", { name: "工作流名称" }),
+    ).toHaveValue("标准研发交付");
   });
 
-  it("StudioPlaceholderPanel 在 section=teams 时仅消费 pendingTeamTarget，忽略 pendingWorkflowTarget", () => {
+  it("在 StudioActivity 中跳转工作流详情后切至其他子区再切回，不重复打开工作流详情", async () => {
+    const user = userEvent.setup();
+
     render(
       <I18nProvider fixedLocale="zh">
-        <StudioPlaceholderPanel
-          section="teams"
-          pendingTeamTarget={{ teamId: 10, memberId: 20, nonce: 1 }}
-          pendingWorkflowTarget={{ workflowId: 99, nonce: 2 }}
-        />
+        <StudioActivity activeSection="teams" />
       </I18nProvider>,
     );
 
-    const teamsRegion = screen.getByRole("region", { name: "小队" });
-    expect(teamsRegion).toHaveAttribute("data-pending-team-id", "10");
-    expect(teamsRegion).toHaveAttribute("data-pending-team-member-id", "20");
-    expect(teamsRegion).not.toHaveAttribute("data-pending-workflow-id");
+    await user.click(
+      await screen.findByRole("button", { name: "编辑 交付小队" }),
+    );
+    await user.click(screen.getByRole("button", { name: "标准研发交付 →" }));
+    expect(
+      await screen.findByRole("textbox", { name: "工作流名称" }),
+    ).toHaveValue("标准研发交付");
+
+    await user.click(screen.getByRole("button", { name: "智能体" }));
+    expect(
+      await screen.findByRole("region", { name: "智能体" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "工作流" }));
+    expect(
+      await screen.findByRole("button", { name: "新建工作流" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "工作流名称" })).toBeNull();
   });
 
-  it("StudioPlaceholderPanel 在 section=workflows 时仅消费 pendingWorkflowTarget，忽略 pendingTeamTarget", () => {
-    render(
+  it("StudioTeamsPanel 与 StudioWorkflowsPanel 分别消费各自 pendingTarget 并触发消费回调", async () => {
+    const onConsumeTeam = vi.fn();
+    const onConsumeWorkflow = vi.fn();
+
+    const teamView = render(
       <I18nProvider fixedLocale="zh">
-        <StudioPlaceholderPanel
-          section="workflows"
-          pendingTeamTarget={{ teamId: 10, memberId: 20, nonce: 1 }}
-          pendingWorkflowTarget={{ workflowId: 99, nonce: 2 }}
+        <StudioTeamsPanel
+          pendingTarget={{ teamId: 10, memberId: 20, nonce: 1 }}
+          onConsumePendingTarget={onConsumeTeam}
         />
       </I18nProvider>,
     );
+    expect(
+      await screen.findByRole("heading", { name: "交付小队" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(onConsumeTeam).toHaveBeenCalledTimes(1);
+    });
+    teamView.unmount();
 
-    const workflowsRegion = screen.getByRole("region", { name: "工作流" });
-    expect(workflowsRegion).toHaveAttribute("data-pending-workflow-id", "99");
-    expect(workflowsRegion).not.toHaveAttribute("data-pending-team-id");
-    expect(workflowsRegion).not.toHaveAttribute("data-pending-team-member-id");
+    render(
+      <I18nProvider fixedLocale="zh">
+        <StudioWorkflowsPanel
+          pendingTarget={{ workflowId: 99, nonce: 2 }}
+          onConsumePendingTarget={onConsumeWorkflow}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      await screen.findByRole("textbox", { name: "工作流名称" }),
+    ).toHaveValue("标准研发交付");
+    await waitFor(() => {
+      expect(onConsumeWorkflow).toHaveBeenCalledTimes(1);
+    });
   });
 });

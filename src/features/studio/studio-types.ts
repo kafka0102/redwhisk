@@ -7,11 +7,6 @@ export type StudioSection =
   | "workflows"
   | "labels";
 
-export type StudioPlaceholderSection = Exclude<
-  StudioSection,
-  "agents" | "skills" | "teams" | "labels"
->;
-
 export interface StudioTeamTarget {
   teamId: number;
   memberId?: number;
