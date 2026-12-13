@@ -28,7 +28,7 @@ use crate::agent::deepseek_streaming::prompt::{build_prompt_blocks, declares_ima
 use crate::agent::deepseek_streaming::transport::{
     DeepSeekStreamingError, DeepSeekStreamingTransport,
 };
-use crate::agent::provider_spawn::program_from_command_snapshot;
+use crate::agent::provider_spawn::{program_from_command_snapshot, ProviderSpawnOverrides};
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
 };
@@ -66,8 +66,7 @@ pub struct DeepSeekSessionConfig {
     /// 已保存的 provider 会话标识。有值时续接，而不是再 `session/new`。
     pub resume_session_id: Option<String>,
     pub broadcaster: AgentEventBroadcaster,
-    pub extra_args: Vec<String>,
-    pub extra_env: Vec<(String, String)>,
+    pub spawn_overrides: ProviderSpawnOverrides,
     #[cfg(test)]
     pub event_log: Arc<Mutex<Vec<AgentStreamEvent>>>,
 }
@@ -97,12 +96,12 @@ impl DeepSeekSessionHandle {
         };
         let cwd = canonical_cwd(&config.cwd);
         let mut args = build_deepseek_acp_args();
-        args.extend(config.extra_args.iter().cloned());
+        args.extend(config.spawn_overrides.extra_args.iter().cloned());
         let transport = DeepSeekStreamingTransport::spawn_with_env(
             program,
             &args,
             Some(&cwd),
-            &config.extra_env,
+            &config.spawn_overrides.extra_env,
         )?;
         config
             .broadcaster

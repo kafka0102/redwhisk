@@ -11,6 +11,7 @@ use crate::agent::provider_factory::{
     AgentSessionProviderFactory, AgentSessionStartRequest, DefaultAgentSessionProviderFactory,
     ThreadIdBackfill,
 };
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
@@ -118,8 +119,7 @@ fn factory_forwards_the_saved_id_into_session_resume() {
             resume_thread_id: Some(SAVED_SESSION_ID.to_string()),
             broadcaster: AgentEventBroadcaster::new(),
             config_home: None,
-            extra_args: Vec::new(),
-            extra_env: Vec::new(),
+            spawn_overrides: ProviderSpawnOverrides::default(),
         })
         .expect("factory resume");
 
@@ -195,8 +195,7 @@ fn config(
         mode_id: None,
         resume_session_id: resume_session_id.map(str::to_string),
         broadcaster: AgentEventBroadcaster::new(),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
         event_log,
     }
 }

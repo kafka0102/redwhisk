@@ -33,7 +33,7 @@ use crate::agent::antigravity_streaming::transient_retry::{
 use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
-use crate::agent::provider_spawn::program_from_command_snapshot;
+use crate::agent::provider_spawn::{program_from_command_snapshot, ProviderSpawnOverrides};
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
 };
@@ -68,8 +68,7 @@ pub struct AntigravitySessionConfig {
     /// 用户主目录覆盖（测试/注入点，定位 `.gemini/antigravity-cli`）。
     pub config_home: Option<PathBuf>,
     pub broadcaster: AgentEventBroadcaster,
-    pub extra_args: Vec<String>,
-    pub extra_env: Vec<(String, String)>,
+    pub spawn_overrides: ProviderSpawnOverrides,
     #[cfg(test)]
     pub event_log: Arc<Mutex<Vec<AgentStreamEvent>>>,
     #[cfg(test)]
@@ -100,13 +99,13 @@ impl AntigravitySessionHandle {
             program
         };
         let mut args = build_antigravity_acp_args(config.dangerous, config.mode_id.as_deref());
-        args.extend(config.extra_args.iter().cloned());
+        args.extend(config.spawn_overrides.extra_args.iter().cloned());
         let cwd = canonical_cwd(&config.cwd);
         let transport = AntigravityStreamingTransport::spawn_with_env(
             program,
             &args,
             Some(&cwd),
-            &config.extra_env,
+            &config.spawn_overrides.extra_env,
         )?;
         config
             .broadcaster

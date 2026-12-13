@@ -17,8 +17,7 @@ fn base_request(agent_type: AgentType) -> AgentSessionStartRequest {
         resume_thread_id: None,
         broadcaster: AgentEventBroadcaster::new(),
         config_home: None,
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
     }
 }
 

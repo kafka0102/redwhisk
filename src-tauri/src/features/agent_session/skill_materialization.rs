@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use super::service::{
     agent_session_database_error, current_epoch_millis, AgentSessionService, SessionLaunchContext,
 };
+use crate::agent::ProviderSpawnOverrides;
 use crate::agent_skill::materialization::{
     materialize_session_skills, rollback_session_materialization, MaterializeSessionSkillsRequest,
     MaterializedSessionSkills, SkillMaterializationSource,
@@ -172,14 +173,14 @@ pub(super) fn resolve_resume_skill_materialization(
     data_dir: &Path,
     session: &AgentSessionRecord,
     agent_type: &AgentType,
-) -> (Vec<String>, Vec<(String, String)>) {
+) -> ProviderSpawnOverrides {
     let Ok(receipts) =
         SkillDeliveryReceiptRepository::new(connection).list_by_session_id(session.id)
     else {
-        return (Vec::new(), Vec::new());
+        return ProviderSpawnOverrides::default();
     };
     if receipts.is_empty() {
-        return (Vec::new(), Vec::new());
+        return ProviderSpawnOverrides::default();
     }
     let skill_ids: Vec<i64> = receipts.into_iter().filter_map(|r| r.skill_id).collect();
     let Ok(skills) = resolve_active_skills(
@@ -188,7 +189,7 @@ pub(super) fn resolve_resume_skill_materialization(
         session.workflow_skill_name.as_deref(),
         agent_type,
     ) else {
-        return (Vec::new(), Vec::new());
+        return ProviderSpawnOverrides::default();
     };
     match materialize_session_skills(&MaterializeSessionSkillsRequest {
         data_dir: data_dir.to_path_buf(),
@@ -199,8 +200,11 @@ pub(super) fn resolve_resume_skill_materialization(
         skills,
         base_codex_home: None,
     }) {
-        Ok(mat) => (mat.extra_args, mat.extra_env),
-        Err(_) => (Vec::new(), Vec::new()),
+        Ok(mat) => ProviderSpawnOverrides {
+            extra_args: mat.extra_args,
+            extra_env: mat.extra_env,
+        },
+        Err(_) => ProviderSpawnOverrides::default(),
     }
 }
 

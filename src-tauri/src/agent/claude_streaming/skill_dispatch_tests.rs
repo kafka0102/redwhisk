@@ -7,6 +7,7 @@ use tempfile::tempdir;
 
 use super::super::session::{ClaudeSessionConfig, ClaudeSessionHandle};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionHandle, ResolvedSkillMention,
 };
@@ -45,8 +46,7 @@ printf '%s\n' '{{"type":"result","subtype":"success","is_error":false,"session_i
         broadcaster: AgentEventBroadcaster::new(),
         resume_session_id: None,
         config_home: Some(temp.path().to_path_buf()),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
     })
     .expect("start claude handle");
 

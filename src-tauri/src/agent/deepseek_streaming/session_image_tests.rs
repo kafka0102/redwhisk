@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::session::{DeepSeekSessionConfig, DeepSeekSessionHandle};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::AgentSessionHandle;
 use crate::types::agent_session::{AgentAttachmentKind, AgentMessageAttachment};
 use crate::types::agent_session_stream::AgentStreamEvent;
@@ -276,8 +277,7 @@ fn start_session_with_log(
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
         event_log,
     })
     .expect("start deepseek session")

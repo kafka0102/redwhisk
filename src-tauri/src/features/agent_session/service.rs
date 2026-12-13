@@ -1848,13 +1848,12 @@ impl AgentSessionService<'_> {
         let resume_model = self.resume_model_arg(&profile, data_dir, &binary, session.id)?;
         let runtime =
             descriptor.resolve_runtime_config(data_dir, &binary, resume_model.as_deref(), None);
-        let (extra_args, extra_env) =
-            super::skill_materialization::resolve_resume_skill_materialization(
-                self.issue_repository.connection(),
-                data_dir,
-                &session,
-                &profile.agent_type,
-            );
+        let spawn_overrides = super::skill_materialization::resolve_resume_skill_materialization(
+            self.issue_repository.connection(),
+            data_dir,
+            &session,
+            &profile.agent_type,
+        );
         let started = match start_provider_session(
             factory,
             AgentSessionStartRequest {
@@ -1873,8 +1872,7 @@ impl AgentSessionService<'_> {
                 resume_thread_id: Some(thread_id.clone()),
                 broadcaster: broadcaster.clone(),
                 config_home: runtime.config_home,
-                extra_args,
-                extra_env,
+                spawn_overrides,
             },
         ) {
             Ok(started) => started,
@@ -6546,8 +6544,7 @@ mod tests {
             resume_thread_id: None,
             broadcaster: broadcaster.clone(),
             config_home: None,
-            extra_args: Vec::new(),
-            extra_env: Vec::new(),
+            spawn_overrides: crate::agent::ProviderSpawnOverrides::default(),
         }
     }
 

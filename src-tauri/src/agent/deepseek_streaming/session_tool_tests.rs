@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::session::{DeepSeekSessionConfig, DeepSeekSessionHandle};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
 };
@@ -53,8 +54,7 @@ fn tool_updates_become_generic_cards_with_readable_results() {
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
         event_log: Arc::clone(&event_log),
     })
     .expect("start deepseek session");

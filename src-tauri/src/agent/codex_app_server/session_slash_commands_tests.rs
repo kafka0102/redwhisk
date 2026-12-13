@@ -5,6 +5,7 @@ use tempfile::tempdir;
 
 use super::session::{CodexMode, CodexSessionConfig, CodexSessionHandle};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::AgentSessionHandle;
 
 fn mock_codex_binary(temp_dir: &tempfile::TempDir) -> String {
@@ -51,8 +52,7 @@ fn codex_handle_available_slash_commands_returns_compact_and_review() {
         model: None,
         effort: None,
         config_home: Some(home.path().to_path_buf()),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
     })
     .expect("start mock codex handle");
 

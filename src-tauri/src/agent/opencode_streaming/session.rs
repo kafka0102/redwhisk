@@ -11,7 +11,7 @@ use crate::agent::opencode_streaming::argv::{
 };
 use crate::agent::opencode_streaming::event_mapper::{map_ndjson_value, MapContext};
 use crate::agent::opencode_streaming::transport::{OpenCodeStreamingError, OpenCodeTransport};
-use crate::agent::provider_spawn::program_from_command_snapshot;
+use crate::agent::provider_spawn::{program_from_command_snapshot, ProviderSpawnOverrides};
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
 };
@@ -34,8 +34,7 @@ pub struct OpenCodeSessionConfig {
     pub mode_id: Option<String>,
     pub broadcaster: AgentEventBroadcaster,
     pub resume_session_id: Option<String>,
-    pub extra_args: Vec<String>,
-    pub extra_env: Vec<(String, String)>,
+    pub spawn_overrides: ProviderSpawnOverrides,
 }
 
 struct SessionState {
@@ -121,7 +120,7 @@ impl OpenCodeSessionHandle {
             model.as_deref(),
             should_use_auto(self.config.mode_id.as_deref(), self.config.dangerous),
         );
-        args.extend(self.config.extra_args.iter().cloned());
+        args.extend(self.config.spawn_overrides.extra_args.iter().cloned());
         debug_assert!(
             !args.iter().any(|a| a == "--command"),
             "opencode json 路径禁止 --command"
@@ -138,7 +137,7 @@ impl OpenCodeSessionHandle {
             &program,
             &args,
             Some(&self.config.cwd),
-            &self.config.extra_env,
+            &self.config.spawn_overrides.extra_env,
         )?;
 
         let turn_id = {

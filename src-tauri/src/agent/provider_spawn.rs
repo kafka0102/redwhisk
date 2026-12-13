@@ -14,6 +14,13 @@ use crate::agent::command_detector::{
     resolve_interactive_shell_path, run_command_lookup_with_path, CommandLookupResult,
 };
 
+/// 会话启动时向子进程透传的附加 CLI 参数与环境变量覆盖。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProviderSpawnOverrides {
+    pub extra_args: Vec<String>,
+    pub extra_env: Vec<(String, String)>,
+}
+
 /// 按空白拆分命令行（首个 token 为 program，其余为预设参数）。
 ///
 /// 空命令行返回 `("", [])`，由调用方决定兜底 program。

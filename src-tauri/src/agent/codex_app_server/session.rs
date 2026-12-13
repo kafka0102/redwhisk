@@ -30,6 +30,7 @@ use super::thread_item::{extract_usage, map_thread_item};
 use super::transport::{CodexAppServerError, CodexTransport, RequestHandler};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::codex_model_catalog;
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
 };
@@ -132,8 +133,7 @@ pub struct CodexSessionConfig {
     /// Codex 配置根目录（`CODEX_HOME`），用于 set_model/set_effort 写盘；
     /// None 时回退 `$HOME/.codex`。
     pub config_home: Option<std::path::PathBuf>,
-    pub extra_args: Vec<String>,
-    pub extra_env: Vec<(String, String)>,
+    pub spawn_overrides: ProviderSpawnOverrides,
 }
 
 /// 会话级共享状态（Arc + Mutex，供 notification handler 线程访问）。
@@ -201,8 +201,8 @@ impl CodexSessionHandle {
         let transport = CodexTransport::spawn_with_options(
             &config.binary,
             Some(&config.cwd),
-            &config.extra_args,
-            &config.extra_env,
+            &config.spawn_overrides.extra_args,
+            &config.spawn_overrides.extra_env,
         )?;
         let client = CodexAppServerClient::new(transport);
 
@@ -2554,8 +2554,7 @@ done
             model: None,
             effort: None,
             config_home: Some(config_home),
-            extra_args: Vec::new(),
-            extra_env: Vec::new(),
+            spawn_overrides: ProviderSpawnOverrides::default(),
         })
         .expect("start mock codex handle")
     }

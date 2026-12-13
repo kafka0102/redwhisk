@@ -29,7 +29,7 @@ use crate::agent::grok_streaming::steer::{
 use crate::agent::grok_streaming::transport::{
     GrokStreamingError, GrokStreamingTransport, CLIENT_INITIATED_CLOSE_REASON,
 };
-use crate::agent::provider_spawn::program_from_command_snapshot;
+use crate::agent::provider_spawn::{program_from_command_snapshot, ProviderSpawnOverrides};
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
 };
@@ -66,8 +66,7 @@ pub struct GrokSessionConfig {
     #[cfg(test)]
     pub event_log: Arc<Mutex<Vec<AgentStreamEvent>>>,
     pub resume_session_id: Option<String>,
-    pub extra_args: Vec<String>,
-    pub extra_env: Vec<(String, String)>,
+    pub spawn_overrides: ProviderSpawnOverrides,
 }
 
 pub(super) struct SessionState {
@@ -97,10 +96,14 @@ impl GrokSessionHandle {
             config.dangerous,
             config.model.as_deref(),
         );
-        args.extend(config.extra_args.iter().cloned());
+        args.extend(config.spawn_overrides.extra_args.iter().cloned());
         let cwd = canonical_cwd(&config.cwd);
-        let transport =
-            GrokStreamingTransport::spawn_with_env(&program, &args, Some(&cwd), &config.extra_env)?;
+        let transport = GrokStreamingTransport::spawn_with_env(
+            &program,
+            &args,
+            Some(&cwd),
+            &config.spawn_overrides.extra_env,
+        )?;
         config
             .broadcaster
             .register_session_agent_type(config.session_id, AgentType::Grok);

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::session::{DeepSeekSessionConfig, DeepSeekSessionHandle};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 const FAKE_ACP: &str = r#"#!/usr/bin/env bash
@@ -52,8 +53,7 @@ fn committed_chunks_merge_into_one_assistant_message_and_end_the_turn() {
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
         event_log: Arc::clone(&event_log),
     })
     .expect("start deepseek session");
@@ -166,8 +166,7 @@ done
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
         event_log: Arc::new(Mutex::new(Vec::new())),
     })
     .expect("start");
@@ -309,8 +308,7 @@ done
         mode_id: None,
         resume_session_id: None,
         broadcaster,
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
         event_log: Arc::clone(&event_log),
     })
     .expect("start deepseek");
@@ -349,8 +347,7 @@ fn deepseek_backfill_early_commands_preserves_live_update_and_backfills_when_abs
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
         event_log: Arc::new(Mutex::new(Vec::new())),
     };
     let make_state = |sid: &str| {

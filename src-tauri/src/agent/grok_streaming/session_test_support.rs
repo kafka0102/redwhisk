@@ -114,8 +114,7 @@ pub(super) fn grok_session_config_with_mode(
         broadcaster: AgentEventBroadcaster::new(),
         event_log: Arc::new(Mutex::new(Vec::new())),
         resume_session_id: resume_session_id.map(str::to_string),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: crate::agent::provider_spawn::ProviderSpawnOverrides::default(),
     }
 }
 

@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::session::{DeepSeekSessionConfig, DeepSeekSessionHandle};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::AgentSessionHandle;
 use crate::types::agent_session::AgentPermissionDecision;
 use crate::types::agent_session_stream::{
@@ -219,8 +220,7 @@ fn assert_auto_allow(dangerous: bool, mode_id: Option<String>) {
         mode_id,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
         event_log: Arc::clone(&event_log),
     })
     .expect("start");
@@ -251,8 +251,7 @@ fn start_session(
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
         event_log: Arc::clone(event_log),
     })
     .expect("start")

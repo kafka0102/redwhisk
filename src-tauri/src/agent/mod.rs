@@ -49,5 +49,6 @@ pub use provider_factory::{
     AgentSessionProviderFactory, AgentSessionStartRequest, DefaultAgentSessionProviderFactory,
     StartedSession, ThreadIdBackfill,
 };
+pub use provider_spawn::ProviderSpawnOverrides;
 pub use session_handle::{AgentSessionError, AgentSessionHandle};
 pub use session_registry::AgentSessionRegistry;

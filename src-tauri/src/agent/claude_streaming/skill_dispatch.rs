@@ -151,7 +151,7 @@ pub(super) fn send_message_with_context(
 
     let payload = build_claude_wire_payload(&text, &attachments, resolved_skills)
         .map_err(ClaudeStreamingError::Protocol)?;
-    let mut args = handle.config.extra_args.clone();
+    let mut args = handle.config.spawn_overrides.extra_args.clone();
     args.extend(build_claude_args(
         &payload.cli_prompt,
         session_id.as_deref(),
@@ -162,7 +162,7 @@ pub(super) fn send_message_with_context(
         &handle.config.binary,
         &args,
         Some(&handle.config.cwd),
-        &handle.config.extra_env,
+        &handle.config.spawn_overrides.extra_env,
     )?;
     if let Some(event) = payload.stream_json_event {
         transport.write_line(&event)?;

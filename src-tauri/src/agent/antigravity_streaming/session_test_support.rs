@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use super::session::AntigravitySessionConfig;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentTimelineItem};
 
 pub(super) fn base_config(
@@ -26,8 +27,7 @@ pub(super) fn base_config(
         resume_session_id: None,
         config_home: Some(cwd.to_path_buf()),
         broadcaster: AgentEventBroadcaster::new(),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
         event_log,
         subagent_poll_interval_ms: Some(25),
         transient_retry_delays_ms: None,

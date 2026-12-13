@@ -15,6 +15,7 @@ use crate::agent::provider_factory::{
     AgentSessionProviderFactory, AgentSessionStartRequest, DefaultAgentSessionProviderFactory,
     ThreadIdBackfill,
 };
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session_stream::AgentStreamEvent;
 
@@ -193,8 +194,7 @@ fn factory_starts_new_and_resumed_antigravity_sessions() {
             resume_thread_id: None,
             broadcaster: AgentEventBroadcaster::new(),
             config_home: Some(temp.path().to_path_buf()),
-            extra_args: Vec::new(),
-            extra_env: Vec::new(),
+            spawn_overrides: ProviderSpawnOverrides::default(),
         })
         .expect("factory start new");
     assert_eq!(started_new.backfill, ThreadIdBackfill::DeferToStream);
@@ -221,8 +221,7 @@ fn factory_starts_new_and_resumed_antigravity_sessions() {
             resume_thread_id: Some(SAVED_SESSION_ID.to_string()),
             broadcaster: AgentEventBroadcaster::new(),
             config_home: Some(temp.path().to_path_buf()),
-            extra_args: Vec::new(),
-            extra_env: Vec::new(),
+            spawn_overrides: ProviderSpawnOverrides::default(),
         })
         .expect("factory resume");
     assert_eq!(started_resume.backfill, ThreadIdBackfill::WhenPresent);

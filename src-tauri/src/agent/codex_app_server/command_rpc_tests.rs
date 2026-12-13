@@ -7,6 +7,7 @@ use tempfile::tempdir;
 
 use super::super::session::{CodexMode, CodexSessionConfig, CodexSessionHandle};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle, ResolvedSkillMention,
 };
@@ -56,8 +57,7 @@ done
         model: None,
         effort: None,
         config_home: Some(home),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
     })
     .expect("start mock handle");
     (handle, log_path)

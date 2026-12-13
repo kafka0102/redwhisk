@@ -33,6 +33,7 @@ mod tests {
     use super::*;
     use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
     use crate::agent::opencode_streaming::session::{OpenCodeSessionConfig, OpenCodeSessionHandle};
+    use crate::agent::provider_spawn::ProviderSpawnOverrides;
     use crate::agent::session_handle::AgentSessionHandle;
     use std::fs;
     use std::time::{Duration, Instant};
@@ -86,8 +87,7 @@ mod tests {
             mode_id: None,
             broadcaster: AgentEventBroadcaster::new(),
             resume_session_id: None,
-            extra_args: Vec::new(),
-            extra_env: Vec::new(),
+            spawn_overrides: ProviderSpawnOverrides::default(),
         })
         .expect("start");
         let as_trait: &dyn AgentSessionHandle = &handle;

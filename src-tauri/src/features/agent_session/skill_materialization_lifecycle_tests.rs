@@ -58,7 +58,10 @@ fn current_branch_claude_codex_and_launch_failure_rollback_work_end_to_end() {
             &f_cb,
         )
         .expect("current branch");
-    assert!(f_cb.captured.lock().unwrap()[0].extra_args.is_empty());
+    assert!(f_cb.captured.lock().unwrap()[0]
+        .spawn_overrides
+        .extra_args
+        .is_empty());
     assert!(svc
         .list_session_skill_receipts(cb.session_id)
         .unwrap()
@@ -88,8 +91,8 @@ fn current_branch_claude_codex_and_launch_failure_rollback_work_end_to_end() {
         )
         .expect("claude worktree");
     let cl_req = &f_cl.captured.lock().unwrap()[0];
-    assert_eq!(cl_req.extra_args[0], "--plugin-dir");
-    assert!(Path::new(&cl_req.extra_args[1])
+    assert_eq!(cl_req.spawn_overrides.extra_args[0], "--plugin-dir");
+    assert!(Path::new(&cl_req.spawn_overrides.extra_args[1])
         .join(".claude-plugin/plugin.json")
         .is_file());
     assert!(
@@ -125,11 +128,11 @@ fn current_branch_claude_codex_and_launch_failure_rollback_work_end_to_end() {
         )
         .expect("codex worktree");
     let cx_req = &f_cx.captured.lock().unwrap()[0];
-    assert_eq!(cx_req.extra_env[0].0, "CODEX_HOME");
-    assert!(Path::new(&cx_req.extra_env[0].1)
+    assert_eq!(cx_req.spawn_overrides.extra_env[0].0, "CODEX_HOME");
+    assert!(Path::new(&cx_req.spawn_overrides.extra_env[0].1)
         .join("config.toml")
         .is_file());
-    assert!(Path::new(&cx_req.extra_env[0].1)
+    assert!(Path::new(&cx_req.spawn_overrides.extra_env[0].1)
         .join("skills/managed-a/SKILL.md")
         .is_file());
     assert_eq!(

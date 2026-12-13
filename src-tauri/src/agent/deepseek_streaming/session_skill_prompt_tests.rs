@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::session::{DeepSeekSessionConfig, DeepSeekSessionHandle};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionHandle, ResolvedSkillMention,
 };
@@ -59,8 +60,7 @@ fn send_message_with_context_appends_skill_instructions_while_keeping_raw_user_m
         mode_id: None,
         resume_session_id: None,
         broadcaster: AgentEventBroadcaster::new(),
-        extra_args: Vec::new(),
-        extra_env: Vec::new(),
+        spawn_overrides: ProviderSpawnOverrides::default(),
         event_log: Arc::clone(&event_log),
     })
     .expect("start deepseek");

@@ -10,6 +10,7 @@ use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::descriptor_for;
 use crate::agent::provider_factory::{AgentSessionProviderFactory, AgentSessionStartRequest};
 use crate::agent::session_registry::AgentSessionRegistry;
+use crate::agent::ProviderSpawnOverrides;
 use crate::types::agent_session::{StartAgentSessionInput, StartStandaloneAgentSessionInput};
 use crate::types::errors::CommandError;
 use crate::types::issue::IssueStatus;
@@ -119,8 +120,10 @@ impl AgentSessionService<'_> {
             resume_thread_id: None,
             broadcaster: broadcaster.clone(),
             config_home: runtime.config_home,
-            extra_args: mat.extra_args,
-            extra_env: mat.extra_env,
+            spawn_overrides: ProviderSpawnOverrides {
+                extra_args: mat.extra_args,
+                extra_env: mat.extra_env,
+            },
         };
         if let Err(error) = self.finish_structured_issue_provider_start(
             factory,
@@ -201,8 +204,10 @@ impl AgentSessionService<'_> {
             resume_thread_id: None,
             broadcaster: broadcaster.clone(),
             config_home: runtime.config_home,
-            extra_args: mat.extra_args,
-            extra_env: mat.extra_env,
+            spawn_overrides: ProviderSpawnOverrides {
+                extra_args: mat.extra_args,
+                extra_env: mat.extra_env,
+            },
         })
     }
 }

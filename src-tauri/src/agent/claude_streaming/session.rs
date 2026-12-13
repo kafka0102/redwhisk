@@ -30,6 +30,7 @@ use super::message::{
 use super::slash_commands::{apply_system_init, resolve_config_home};
 use super::transport::{ClaudeStreamingError, ClaudeTransport};
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::provider_spawn::ProviderSpawnOverrides;
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
 };
@@ -69,8 +70,7 @@ pub struct ClaudeSessionConfig {
     pub resume_session_id: Option<String>,
     /// 用户 home，用于 set_model 写 provider 配置；None 时回退 `$HOME`。
     pub config_home: Option<std::path::PathBuf>,
-    pub extra_args: Vec<String>,
-    pub extra_env: Vec<(String, String)>,
+    pub spawn_overrides: ProviderSpawnOverrides,
 }
 
 /// 会话级共享状态（Arc + Mutex，供 message handler 线程访问）。
@@ -2551,8 +2551,7 @@ pub(super) mod tests {
             broadcaster: AgentEventBroadcaster::new(),
             resume_session_id: None,
             config_home: None,
-            extra_args: Vec::new(),
-            extra_env: Vec::new(),
+            spawn_overrides: ProviderSpawnOverrides::default(),
         }
     }
 
