@@ -1741,37 +1741,33 @@ describe("SingleWindowWorkbenchApp", () => {
     );
   });
 
-  it("工作台加载项目后调用 getProjectIcon 并将命中的仓库图标与回退 Monogram 渲染到侧栏 SessionCard", async () => {
+  it("工作台侧栏渲染三行执行卡片（类型图标、状态点与 Agent 品牌 SVG）并去除项目圆点与 Monogram", async () => {
     const user = userEvent.setup();
-    const iconUri = "data:image/png;base64,WORKBENCH_ICON";
-    getProjectIconMock.mockImplementation(async ({ projectId }) => ({
-      projectId,
-      dataUri: projectId === 1 ? iconUri : null,
-    }));
-
     renderWorkbench();
 
     await openSessionsView(user);
     const runningCard = await screen.findByRole("button", {
       name: /单窗口运行会话/,
     });
-    await waitFor(() => {
-      const iconWrapper = within(runningCard).getByTestId(
-        "session-project-icon",
-      );
-      expect(iconWrapper.querySelector("img")).toHaveAttribute("src", iconUri);
-    });
-
-    expect(getProjectIconMock).toHaveBeenCalledWith({ projectId: 1 });
-    expect(getProjectIconMock).toHaveBeenCalledWith({ projectId: 2 });
+    expect(runningCard.querySelector(".exec-kind-ico--agent")).not.toBeNull();
+    expect(runningCard.querySelector(".exec-dot--running")).not.toBeNull();
+    expect(runningCard.querySelector(".agent-brand-ico img")).not.toBeNull();
+    expect(
+      within(runningCard).queryByTestId("session-project-icon"),
+    ).toBeNull();
+    expect(
+      within(runningCard).queryByTestId("session-project-monogram"),
+    ).toBeNull();
 
     await user.click(screen.getByRole("tab", { name: /待确认/ }));
     const reviewCard = await screen.findByRole("button", {
       name: /评审 API 变更/,
     });
+    expect(reviewCard.querySelector(".exec-kind-ico--agent")).not.toBeNull();
+    expect(reviewCard.querySelector(".exec-dot--confirm")).not.toBeNull();
     expect(
-      within(reviewCard).getByTestId("session-project-monogram"),
-    ).toHaveTextContent("AA");
+      within(reviewCard).getByTestId("session-project-name"),
+    ).toHaveTextContent("acme-api");
   });
 
   it("onLinkedIssueDeleted 仅在 issuePageStateCache 命中同一 issueId 时清理缓存，避免切回 Issues 后从缓存复活", async () => {

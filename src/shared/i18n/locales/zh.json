@@ -1846,7 +1846,10 @@
     "quickJumpEmpty": "暂无项目",
     "quickJumpProjectListAriaLabel": "快速跳转项目列表",
     "quickJumpActionAriaLabel": "{{projectName}} · {{tab}}",
-    "hiddenInAllBadge": "全局隐藏"
+    "hiddenInAllBadge": "全局隐藏",
+    "executionKindTeam": "小队执行",
+    "executionKindAgent": "单 Agent",
+    "executionKindChat": "自由对话"
   },
   "terminalsWorkspace": {
     "projectTerminalsSection": "项目终端",

@@ -1846,7 +1846,10 @@
     "quickJumpEmpty": "No projects",
     "quickJumpProjectListAriaLabel": "Quick jump project list",
     "quickJumpActionAriaLabel": "{{projectName}} · {{tab}}",
-    "hiddenInAllBadge": "Hidden in All"
+    "hiddenInAllBadge": "Hidden in All",
+    "executionKindTeam": "Team execution",
+    "executionKindAgent": "Single agent",
+    "executionKindChat": "Free chat"
   },
   "terminalsWorkspace": {
     "projectTerminalsSection": "Project terminals",

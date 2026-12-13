@@ -129,6 +129,7 @@ export function useSingleWindowWorkbench(
   );
 
   const {
+    unreadAttentionSessionIds,
     attentionContext,
     attentionBadgeCount,
     execPanelFocus,
@@ -440,6 +441,7 @@ export function useSingleWindowWorkbench(
     setExecPanelFocus,
     execActiveFilter,
     setExecActiveFilter,
+    unreadAttentionSessionIds,
     attentionContext,
     attentionBadgeCount,
     selectedSessionId: selectedSession?.sessionId ?? null,

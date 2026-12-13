@@ -1,0 +1,253 @@
+import { describe, expect, it } from "vitest";
+import { makeAgentSession } from "../../../test/agent-session-fixture";
+import {
+  resolveExecutionCardViewModel,
+  resolveExecutionKind,
+} from "./execution-card-model";
+
+describe("resolveExecutionCardViewModel", () => {
+  it("resolves explicit team mode with stageLabel, non-main truncated worktree, and activeMemberAgentType icon", () => {
+    const viewModel = resolveExecutionCardViewModel({
+      session: makeAgentSession({
+        sessionId: 101,
+        projectId: 1,
+        projectName: "fallback-proj",
+        issueId: 12,
+        issueNumber: 516,
+        issueTitle: "实现执行工作台三行卡片对齐",
+        issueStatus: "running",
+        agentType: "claude",
+        agentProfileName: "Claude Opus",
+        startupModel: "claude-opus-4-6",
+        sessionKind: "workflow_node",
+        status: "running",
+        isTurnRunning: true,
+        workspaceMode: "worktree",
+        workspaceBranch:
+          "feat/very-long-worktree-branch-name-for-team-execution",
+      }),
+      projectName: "RedWhisk",
+      executionMeta: {
+        kind: "team",
+        stageLabel: "评审中",
+        teamName: "核心研发小队",
+        activeMemberAgentType: "codex",
+      },
+    });
+
+    expect(viewModel.kind).toBe("team");
+    expect(viewModel.projectName).toBe("RedWhisk");
+    expect(viewModel.title).toBe("实现执行工作台三行卡片对齐");
+    expect(viewModel.statusTone).toBe("running");
+    expect(viewModel.issueBadge).toBe("#516");
+    expect(viewModel.agentType).toBe("codex");
+    expect(viewModel.stageLabel).toBe("评审中");
+    expect(viewModel.fullWorktreeBranch).toBe(
+      "feat/very-long-worktree-branch-name-for-team-execution",
+    );
+    expect(viewModel.worktreeLabel).toBe("feat/very-long-worktree…");
+    expect(viewModel.worktreeLabel?.length).toBeLessThanOrEqual(24);
+    expect(viewModel.metaText).toBe("评审中 · feat/very-long-worktree…");
+    expect(viewModel.metaText).not.toContain("claude-opus-4-6");
+    expect(viewModel.metaText).not.toContain("Claude Opus");
+  });
+
+  it("suppresses main or empty branch in team mode and falls back to session.agentType when activeMemberAgentType is omitted", () => {
+    const mainTeam = resolveExecutionCardViewModel({
+      session: makeAgentSession({
+        sessionId: 102,
+        issueId: null,
+        issueNumber: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "主分支小队任务",
+        agentType: "claude",
+        sessionKind: "standalone",
+        status: "closed",
+        workspaceMode: "current_branch",
+        originBranch: "main",
+        workspaceBranch: "main",
+      }),
+      executionMeta: {
+        kind: "team",
+        stageLabel: "已完工",
+      },
+    });
+
+    expect(mainTeam.kind).toBe("team");
+    expect(mainTeam.projectName).toBe("Demo Project");
+    expect(mainTeam.agentType).toBe("claude");
+    expect(mainTeam.statusTone).toBe("done");
+    expect(mainTeam.worktreeLabel).toBeNull();
+    expect(mainTeam.fullWorktreeBranch).toBeUndefined();
+    expect(mainTeam.metaText).toBe("已完工");
+    expect(mainTeam.issueBadge).toBeNull();
+
+    const emptyTeam = resolveExecutionCardViewModel({
+      session: makeAgentSession({
+        sessionId: 103,
+        issueId: null,
+        issueNumber: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "无阶段无分支小队",
+        agentType: "grok",
+        status: "running",
+        workspaceMode: "current_branch",
+        originBranch: "",
+        workspaceBranch: "",
+      }),
+      executionMeta: {
+        kind: "team",
+        activeNodeStatus: "waiting_approval",
+      },
+    });
+
+    expect(emptyTeam.statusTone).toBe("confirm");
+    expect(emptyTeam.stageLabel).toBeNull();
+    expect(emptyTeam.worktreeLabel).toBeNull();
+    expect(emptyTeam.metaText).toBe("");
+  });
+
+  it("infers agent kind when executionMeta is omitted for issueId, single_execution, or workflow_node", () => {
+    const byIssue = resolveExecutionCardViewModel({
+      session: makeAgentSession({
+        sessionId: 201,
+        issueId: 42,
+        issueNumber: 42,
+        issueTitle: "修复登录态",
+        issueStatus: "running",
+        agentType: "codex",
+        sessionKind: "standalone",
+        status: "running",
+        workspaceMode: "worktree",
+        workspaceBranch: "fix/auth-token-refresh",
+      }),
+      projectName: "RedWhisk",
+    });
+
+    const bySingleExec = resolveExecutionCardViewModel({
+      session: makeAgentSession({
+        sessionId: 202,
+        issueId: null,
+        issueNumber: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "独立执行任务",
+        agentType: "opencode",
+        sessionKind: "single_execution",
+        status: "closed",
+        workspaceMode: "current_branch",
+        originBranch: "main",
+        workspaceBranch: "main",
+      }),
+      projectName: "RedWhisk",
+    });
+
+    const byWorkflowNode = resolveExecutionCardViewModel({
+      session: makeAgentSession({
+        sessionId: 203,
+        issueId: null,
+        issueNumber: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "工作流节点",
+        agentType: "claude",
+        sessionKind: "workflow_node",
+        status: "running",
+        attention: "requested",
+        workspaceMode: "current_branch",
+        originBranch: null,
+        workspaceBranch: null,
+      }),
+      projectName: "RedWhisk",
+    });
+
+    expect(byIssue.kind).toBe("agent");
+    expect(byIssue.worktreeLabel).toBe("fix/auth-token-refresh");
+    expect(byIssue.metaText).toBe("fix/auth-token-refresh");
+    expect(byIssue.issueBadge).toBe("#42");
+
+    expect(bySingleExec.kind).toBe("agent");
+    expect(bySingleExec.statusTone).toBe("done");
+    expect(bySingleExec.worktreeLabel).toBeNull();
+    expect(bySingleExec.metaText).toBe("");
+    expect(bySingleExec.issueBadge).toBeNull();
+
+    expect(byWorkflowNode.kind).toBe("agent");
+    expect(byWorkflowNode.statusTone).toBe("confirm");
+  });
+
+  it("infers chat kind for standalone sessions and respects explicit executionMeta kinds agent/chat", () => {
+    const inferredChat = resolveExecutionCardViewModel({
+      session: makeAgentSession({
+        sessionId: 301,
+        issueId: null,
+        issueNumber: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "随便聊聊架构",
+        agentType: "claude",
+        sessionKind: "standalone",
+        status: "closed",
+        startupModel: "claude-sonnet-4-6",
+        workspaceMode: "worktree",
+        workspaceBranch: "feat/architecture-notes",
+      }),
+      projectName: "RedWhisk",
+    });
+
+    expect(inferredChat.kind).toBe("chat");
+    expect(inferredChat.statusTone).toBe("done");
+    expect(inferredChat.worktreeLabel).toBe("feat/architecture-notes");
+    expect(inferredChat.metaText).toBe("feat/architecture-notes");
+    expect(inferredChat.metaText).not.toContain("claude-sonnet-4-6");
+    expect(inferredChat.issueBadge).toBeNull();
+
+    const explicitAgent = resolveExecutionKind(
+      makeAgentSession({ issueId: null, sessionKind: "standalone" }),
+      { kind: "agent" },
+    );
+    const explicitChat = resolveExecutionKind(
+      makeAgentSession({ issueId: 10, sessionKind: "single_execution" }),
+      { kind: "chat" },
+    );
+    expect(explicitAgent).toBe("agent");
+    expect(explicitChat).toBe("chat");
+  });
+
+  it("handles backlog/planning fallback tones and pendingPermissionSessionIds", () => {
+    const backlogStopped = resolveExecutionCardViewModel({
+      session: makeAgentSession({
+        sessionId: 401,
+        issueId: 9,
+        issueStatus: "backlog",
+        status: "stopped",
+      }),
+    });
+    expect(backlogStopped.statusTone).toBe("done");
+
+    const planningRunning = resolveExecutionCardViewModel({
+      session: makeAgentSession({
+        sessionId: 402,
+        issueId: 10,
+        issueStatus: "planning",
+        status: "running",
+      }),
+    });
+    expect(planningRunning.statusTone).toBe("running");
+
+    const planningWaitingPerm = resolveExecutionCardViewModel({
+      session: makeAgentSession({
+        sessionId: 403,
+        issueId: 11,
+        issueStatus: "planning",
+        status: "running",
+      }),
+      attentionContext: {
+        pendingPermissionSessionIds: new Set([403]),
+      },
+    });
+    expect(planningWaitingPerm.statusTone).toBe("confirm");
+  });
+});

@@ -25,6 +25,7 @@ import {
   type ExecutionAttentionContext,
   type ExecutionPanelFocus,
 } from "../../features/agents/single-window/execution-attention";
+import type { ExecutionDisplayMeta } from "../../features/agents/single-window/execution-card-model";
 import type { SingleWindowSessionStatusTab } from "../../features/agents/single-window/single-window-session-grouping";
 import { useI18n } from "../../shared/i18n/i18n";
 import { SIDEBAR_RESIZE_STEP } from "../../shared/layout/sidebar-width";
@@ -44,13 +45,14 @@ export type { SingleWindowProjectScope };
 
 export interface SingleWindowSidebarProps {
   projects: ProjectSummary[];
-  projectIconsById?: Readonly<Record<number, string | null>>;
   allSessions: AgentSessionListItem[];
   projectScope: SingleWindowProjectScope;
   statusTab?: SingleWindowSessionStatusTab;
   execPanelFocus?: ExecutionPanelFocus;
   execActiveFilter?: ExecutionActiveFilter;
   attentionContext?: ExecutionAttentionContext;
+  unreadAttentionSessionIds?: ReadonlySet<number>;
+  executionMetaBySessionId?: Readonly<Record<number, ExecutionDisplayMeta>>;
   selectedSessionId: number | null;
   isDraftActive: boolean;
   isCollapsed?: boolean;
@@ -63,8 +65,6 @@ export interface SingleWindowSidebarProps {
   onRenameSession?: (sessionId: number, title: string) => Promise<void>;
   onRequestAddProject: () => void;
 }
-
-const EMPTY_PROJECT_ICONS: Readonly<Record<number, string | null>> = {};
 
 const ACTIVE_FILTERS: ReadonlyArray<{
   key: ExecutionActiveFilter;
@@ -89,13 +89,14 @@ function resolveInitialFilter(
 
 export function SingleWindowSidebar({
   projects,
-  projectIconsById = EMPTY_PROJECT_ICONS,
   allSessions,
   projectScope,
   statusTab,
   execPanelFocus: controlledPanelFocus,
   execActiveFilter: controlledActiveFilter,
   attentionContext = EMPTY_EXECUTION_ATTENTION_CONTEXT,
+  unreadAttentionSessionIds,
+  executionMetaBySessionId,
   selectedSessionId,
   isDraftActive,
   isCollapsed = false,
@@ -303,7 +304,11 @@ export function SingleWindowSidebar({
                 key={session.sessionId}
                 session={session}
                 project={projectsById.get(session.projectId)}
-                projectIconDataUri={projectIconsById[session.projectId] ?? null}
+                executionMeta={executionMetaBySessionId?.[session.sessionId]}
+                attentionContext={attentionContext}
+                hasUnreadAttention={
+                  unreadAttentionSessionIds?.has(session.sessionId) ?? false
+                }
                 isActive={isActive}
                 onSelectSession={onSelectSession}
                 onRenameSession={onRenameSession}

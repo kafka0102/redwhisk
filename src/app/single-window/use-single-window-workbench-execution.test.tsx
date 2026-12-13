@@ -473,4 +473,65 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
     });
     expect(result.current.execActiveFilter).toBe("all");
   });
+
+  it("SingleWindowWorkbenchApp 透传 executionMetaBySessionId 与 unreadAttentionSessionIds 到左侧执行卡片并在点击后清除扫光", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowWorkbenchApp />
+      </I18nProvider>,
+    );
+
+    await screen.findByRole("region", { name: "全局 Issues 看板" });
+    await waitFor(() => {
+      expect(
+        tauriEventMocks.listeners.some(
+          (item) => item.eventName === AGENT_SESSION_STREAM_EVENT,
+        ),
+      ).toBe(true);
+    });
+
+    act(() => {
+      emitPermissionRequested(102, 1);
+    });
+
+    await user.click(screen.getByRole("button", { name: "执行" }));
+    const targetCardDefault = screen.getByRole("button", {
+      name: /待审批目标会话/,
+    });
+    expect(targetCardDefault).toHaveClass("exec-item--attention");
+    expect(
+      targetCardDefault.querySelector(".exec-kind-ico--agent"),
+    ).not.toBeNull();
+
+    // 传入 executionMetaBySessionId：透传到 Sidebar 切换为 team 形态
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowWorkbenchApp
+          executionMetaBySessionId={{
+            102: {
+              kind: "team",
+              stageLabel: "门禁审批",
+              activeMemberAgentType: "claude",
+            },
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    const targetCardTeam = screen.getByRole("button", {
+      name: /待审批目标会话/,
+    });
+    expect(targetCardTeam).toHaveClass("exec-item--attention");
+    expect(targetCardTeam.querySelector(".exec-kind-ico--team")).not.toBeNull();
+    expect(targetCardTeam.querySelector(".exec-item__stage")).toHaveTextContent(
+      "门禁审批",
+    );
+
+    // 点击卡片触发 handleSelectSession -> markSessionAttentionRead -> 扫光立即消除
+    await user.click(targetCardTeam);
+    expect(
+      screen.getByRole("button", { name: /待审批目标会话/ }),
+    ).not.toHaveClass("exec-item--attention");
+  });
 });

@@ -457,6 +457,8 @@
 }
 
 .sw-session-item {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   text-align: left;
   padding: 8px 10px;
@@ -487,6 +489,49 @@
 :root[data-theme="dark"] .sw-session-item.is-active,
 :root[data-theme="dark"] .sw-session-item.is-active:hover {
   background: #161719;
+}
+
+@keyframes execShimmerSweep {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(130%);
+  }
+}
+
+.exec-item--attention::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(148 163 184 / 14%) 48%,
+    rgb(255 255 255 / 22%) 50%,
+    rgb(148 163 184 / 14%) 52%,
+    transparent 100%
+  );
+  animation: execShimmerSweep 2.4s ease-in-out infinite;
+}
+
+:root[data-theme="dark"] .exec-item--attention::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(203 213 225 / 8%) 48%,
+    rgb(248 250 252 / 14%) 50%,
+    rgb(203 213 225 / 8%) 52%,
+    transparent 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .exec-item--attention::after {
+    animation: none;
+    background: rgb(203 213 225 / 6%);
+  }
 }
 
 .sw-session-item--editing {
@@ -538,12 +583,33 @@
   cursor: wait;
 }
 
-/* 第 1 行：仓库 icon / Monogram + 项目名 + 右侧相对时间 */
+/* 第 1 行：类型图标 + 项目名 + 右侧相对时间 */
 .sw-session-row-project {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.exec-kind-ico {
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.exec-kind-ico--team {
+  color: var(--color-merged);
+}
+
+.exec-kind-ico--agent {
+  color: var(--color-success);
+}
+
+.exec-kind-ico--chat {
+  color: var(--color-lane-completed-marker);
 }
 
 .sw-session-project-icon {
@@ -689,6 +755,18 @@
   background: #9aa1ad;
 }
 
+.exec-dot--confirm {
+  background: var(--color-danger);
+}
+
+.exec-dot--running {
+  background: var(--color-lane-review-marker);
+}
+
+.exec-dot--done {
+  background: var(--color-lane-completed-marker);
+}
+
 .sw-session-title {
   flex: 1;
   min-width: 0;
@@ -706,15 +784,25 @@
   color: var(--color-accent);
 }
 
-/* 第 3 行：Agent icon + #id + 分支名称 */
+/* 第 3 行：Agent icon + 阶段/Worktree + 右置 #ID */
 .sw-session-meta {
   display: flex;
   align-items: center;
-  gap: 5px;
+  justify-content: space-between;
+  gap: 6px;
   font-size: 11px;
   line-height: 1.35;
   color: var(--color-text-subtle);
   min-width: 0;
+}
+
+.exec-item__left-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
 }
 
 .sw-session-item.is-active .sw-session-meta {
@@ -725,16 +813,59 @@
   color: #8f96a2;
 }
 
+.agent-brand-ico {
+  width: 15px;
+  height: 15px;
+  border-radius: var(--radius-control);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .sw-session-agent-logo {
   display: block;
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   object-fit: contain;
 }
 
+.agent-mini-ico {
+  width: 15px;
+  height: 15px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.exec-item__stage {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exec-item__sep {
+  font-size: 11px;
+  color: var(--color-text-subtle);
+  flex-shrink: 0;
+}
+
 .sw-session-meta-issue {
+  margin-left: auto;
   flex: 0 0 auto;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -743,6 +874,12 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+.exec-item__wt {
+  max-width: 110px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
 }
 
 .sw-session-meta-branch-icon {

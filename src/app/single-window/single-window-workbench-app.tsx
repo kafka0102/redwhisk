@@ -11,6 +11,7 @@ import {
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Toaster } from "../../components/ui/sonner";
 import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
+import type { ExecutionDisplayMeta } from "../../features/agents/single-window/execution-card-model";
 import { SingleWindowSessionsPane } from "../../features/agents/single-window/single-window-sessions-pane";
 import { useAgentSessionNotifications } from "../../features/agents/session-notifications/use-agent-session-notifications";
 import type { ChangedSourceFileOpenRequest } from "../../features/changes/changes-activity";
@@ -28,7 +29,6 @@ import { SingleWindowSidebar } from "./single-window-sidebar";
 import { SingleWindowTerminalsHost } from "./single-window-terminals-host";
 import type { SingleWindowQuickJumpTarget } from "./single-window-types";
 import { SingleWindowWorkspaceProjectView } from "./single-window-workspace-project-view";
-import { useSingleWindowProjectIcons } from "./use-single-window-project-icons";
 import { useSingleWindowQuickJumpShortcut } from "./use-single-window-quick-jump-shortcut";
 import { useSingleWindowSessionRename } from "./use-single-window-session-rename";
 import { useSingleWindowSidebarCollapseShortcut } from "./use-single-window-sidebar-collapse-shortcut";
@@ -46,14 +46,19 @@ const StudioActivity = lazy(async () => {
   return { default: module.StudioActivity };
 });
 
-export function SingleWindowWorkbenchApp(): ReactElement {
+export interface SingleWindowWorkbenchAppProps {
+  executionMetaBySessionId?: Readonly<Record<number, ExecutionDisplayMeta>>;
+}
+
+export function SingleWindowWorkbenchApp({
+  executionMetaBySessionId,
+}: SingleWindowWorkbenchAppProps = {}): ReactElement {
   const { messages, t } = useI18n();
   const workbench = useSingleWindowWorkbench();
   useAgentSessionNotifications({
     projects: workbench.projects,
     sessions: workbench.allSessions,
   });
-  const projectIconsById = useSingleWindowProjectIcons(workbench.projects);
   const handleRenameSession = useSingleWindowSessionRename({
     allSessions: workbench.allSessions,
     setAllSessions: workbench.setAllSessions,
@@ -141,12 +146,13 @@ export function SingleWindowWorkbenchApp(): ReactElement {
         {isSessionsView ? (
           <SingleWindowSidebar
             projects={workbench.projects}
-            projectIconsById={projectIconsById}
             allSessions={workbench.allSessions}
             projectScope={workbench.projectScope}
             execPanelFocus={workbench.execPanelFocus}
             execActiveFilter={workbench.execActiveFilter}
             attentionContext={workbench.attentionContext}
+            unreadAttentionSessionIds={workbench.unreadAttentionSessionIds}
+            executionMetaBySessionId={executionMetaBySessionId}
             selectedSessionId={workbench.selectedSessionId}
             isDraftActive={isDraftActive}
             isCollapsed={isSidebarCollapsed}
