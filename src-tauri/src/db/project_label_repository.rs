@@ -212,6 +212,50 @@ impl<'connection> ProjectLabelRepository<'connection> {
             params![skill_name],
         )
     }
+
+    pub fn list_all_active_labels(&self) -> rusqlite::Result<Vec<ProjectLabelRow>> {
+        let mut statement = self.connection.prepare(
+            "SELECT project_labels.id,
+                    project_labels.name,
+                    project_labels.scope,
+                    project_labels.project_id,
+                    project_labels.color,
+                    project_labels.workflow_skill,
+                    project_labels.del
+             FROM project_labels
+             WHERE project_labels.del = 0
+             ORDER BY project_labels.id ASC",
+        )?;
+        let rows = statement
+            .query_map([], project_label_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn find_active_duplicate_name_global(
+        &self,
+        name: &str,
+        excluding_id: Option<i64>,
+    ) -> rusqlite::Result<Option<ProjectLabelRow>> {
+        self.connection
+            .query_row(
+                "SELECT project_labels.id,
+                        project_labels.name,
+                        project_labels.scope,
+                        project_labels.project_id,
+                        project_labels.color,
+                        project_labels.workflow_skill,
+                        project_labels.del
+                 FROM project_labels
+                 WHERE project_labels.del = 0
+                   AND lower(project_labels.name) = lower(?1)
+                   AND (?2 IS NULL OR project_labels.id != ?2)
+                 LIMIT 1",
+                params![name, excluding_id],
+                project_label_from_row,
+            )
+            .optional()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

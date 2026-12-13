@@ -82,6 +82,7 @@ fn project_migration_creates_projects_schema_with_unique_repo_path() {
             "hidden_in_all",
             "pinned_at",
             "last_issue_activity_at",
+            "default_workflow_id",
         ],
     );
     assert_eq!(

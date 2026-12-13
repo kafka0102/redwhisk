@@ -420,29 +420,25 @@ where
     fn ensure_label_name_unique(
         &self,
         name: &str,
-        scope: &ProjectLabelScope,
-        project_id: Option<i64>,
+        _scope: &ProjectLabelScope,
+        _project_id: Option<i64>,
         excluding_id: Option<i64>,
     ) -> Result<(), CommandError> {
         let duplicate = self
             .project_label_repository
-            .find_duplicate_name(name, scope, project_id, excluding_id)
+            .find_active_duplicate_name_global(name, excluding_id)
             .map_err(settings_database_error)?;
 
         if duplicate.is_none() {
             return Ok(());
         }
 
-        let message = match scope {
-            ProjectLabelScope::Project => "同一项目内的 Label 名称必须唯一。",
-            ProjectLabelScope::Global => "全局 Label 名称必须唯一。",
-        };
-
-        Err(
-            CommandError::new(CommandErrorCode::AgentProfileValidationFailed, message)
-                .with_reason("labelNameNotUnique")
-                .with_detail(ErrorDetail::new("Field").with_value("name", "name")),
+        Err(CommandError::new(
+            CommandErrorCode::AgentProfileValidationFailed,
+            "Global label name must be unique.",
         )
+        .with_reason("labelNameNotUnique")
+        .with_detail(ErrorDetail::new("Field").with_value("name", "name")))
     }
 }
 

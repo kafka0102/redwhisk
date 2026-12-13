@@ -1,0 +1,123 @@
+use serde::{Deserialize, Serialize};
+
+use crate::types::workflow::{WorkflowNodeConfig, WorkflowNodeType, WorkflowReportMode};
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StoredNodeType {
+    Interactive,
+    Agent,
+    Script,
+    Approval,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+enum StoredReportMode {
+    #[default]
+    Card,
+    Comment,
+    None,
+}
+
+fn default_max_reworks() -> i64 {
+    1
+}
+
+fn default_timeout_sec() -> i64 {
+    300
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredWorkflowNode {
+    id: String,
+    name: String,
+    node_type: StoredNodeType,
+    enabled: bool,
+    optional: bool,
+    reject_to_node_id: Option<String>,
+    #[serde(default = "default_max_reworks")]
+    max_reworks: i64,
+    #[serde(default)]
+    report_mode: StoredReportMode,
+    #[serde(default)]
+    instruction: String,
+    team_member_id: Option<i64>,
+    model_override: Option<String>,
+    #[serde(default)]
+    require_confirm_after: bool,
+    #[serde(default)]
+    command: String,
+    #[serde(default = "default_timeout_sec")]
+    timeout_sec: i64,
+    #[serde(default)]
+    approval_checklist: String,
+}
+
+pub(super) fn encode_workflow_nodes(nodes: &[WorkflowNodeConfig]) -> rusqlite::Result<String> {
+    let stored: Vec<StoredWorkflowNode> = nodes
+        .iter()
+        .map(|node| StoredWorkflowNode {
+            id: node.id.clone(),
+            name: node.name.clone(),
+            node_type: match node.node_type {
+                WorkflowNodeType::Interactive => StoredNodeType::Interactive,
+                WorkflowNodeType::Agent => StoredNodeType::Agent,
+                WorkflowNodeType::Script => StoredNodeType::Script,
+                WorkflowNodeType::Approval => StoredNodeType::Approval,
+            },
+            enabled: node.enabled,
+            optional: node.optional,
+            reject_to_node_id: node.reject_to_node_id.clone(),
+            max_reworks: node.max_reworks,
+            report_mode: match node.report_mode {
+                WorkflowReportMode::Card => StoredReportMode::Card,
+                WorkflowReportMode::Comment => StoredReportMode::Comment,
+                WorkflowReportMode::None => StoredReportMode::None,
+            },
+            instruction: node.instruction.clone(),
+            team_member_id: node.team_member_id,
+            model_override: node.model_override.clone(),
+            require_confirm_after: node.require_confirm_after,
+            command: node.command.clone(),
+            timeout_sec: node.timeout_sec,
+            approval_checklist: node.approval_checklist.clone(),
+        })
+        .collect();
+    serde_json::to_string(&stored).map_err(|_| rusqlite::Error::InvalidQuery)
+}
+
+pub(super) fn decode_workflow_nodes(nodes_json: &str) -> rusqlite::Result<Vec<WorkflowNodeConfig>> {
+    let stored: Vec<StoredWorkflowNode> =
+        serde_json::from_str(nodes_json).map_err(|_| rusqlite::Error::InvalidQuery)?;
+    Ok(stored
+        .into_iter()
+        .map(|node| WorkflowNodeConfig {
+            id: node.id,
+            name: node.name,
+            node_type: match node.node_type {
+                StoredNodeType::Interactive => WorkflowNodeType::Interactive,
+                StoredNodeType::Agent => WorkflowNodeType::Agent,
+                StoredNodeType::Script => WorkflowNodeType::Script,
+                StoredNodeType::Approval => WorkflowNodeType::Approval,
+            },
+            enabled: node.enabled,
+            optional: node.optional,
+            reject_to_node_id: node.reject_to_node_id,
+            max_reworks: node.max_reworks,
+            report_mode: match node.report_mode {
+                StoredReportMode::Card => WorkflowReportMode::Card,
+                StoredReportMode::Comment => WorkflowReportMode::Comment,
+                StoredReportMode::None => WorkflowReportMode::None,
+            },
+            instruction: node.instruction,
+            team_member_id: node.team_member_id,
+            model_override: node.model_override,
+            require_confirm_after: node.require_confirm_after,
+            command: node.command,
+            timeout_sec: node.timeout_sec,
+            approval_checklist: node.approval_checklist,
+        })
+        .collect())
+}

@@ -386,13 +386,12 @@ fn create_attaches_one_host_label_when_project_names_match_it_twice() {
     let harness = ready_github_project("all_open", None);
     choose_remote(&harness.connection, harness.project_id);
     let bug = project_label(&harness.connection, harness.project_id, "bug");
-    let upper = project_label(&harness.connection, harness.project_id, "BUG");
     let remote = blank_remote(128, "https://github.com/acme/redwhisk/issues/128");
     let forge = FixedForge::new(Vec::new())
         .with_created(remote)
-        .with_host_labels(["Bug"]);
+        .with_host_labels(["Bug", "BUG"]);
     let mut create = input(harness.project_id, "duplicate match");
-    create.label_ids = vec![bug, upper];
+    create.label_ids = vec![bug, bug];
     create_issue_with_forge(&service(&harness.connection), create, &forge, |_| Ok(()))
         .expect("create");
     assert_eq!(created_draft(&forge).labels, vec!["Bug".to_string()]);

@@ -839,7 +839,7 @@ fn project_scope_agent_only_visible_to_target_project() {
 }
 
 #[test]
-fn save_global_project_label_allows_same_name_from_project_scope() {
+fn save_global_project_label_rejects_same_name_from_project_scope() {
     let temp_dir = tempfile::tempdir().expect("temp dir");
     let database = migrated_database(temp_dir.path());
     let service = settings_service(
@@ -859,7 +859,7 @@ fn save_global_project_label_allows_same_name_from_project_scope() {
         })
         .expect("project label");
 
-    let global_label = service
+    let error = service
         .save_project_label(SaveProjectLabelInput {
             id: None,
             name: "ops".to_string(),
@@ -868,14 +868,14 @@ fn save_global_project_label_allows_same_name_from_project_scope() {
             color: "#445566".to_string(),
             workflow_skill: None,
         })
-        .expect("global label should coexist with project label");
+        .expect_err("global label must reject duplicate name from project scope");
 
-    assert_eq!(global_label.scope, ProjectLabelScope::Global);
-    assert_eq!(global_label.name, "ops");
+    assert_eq!(error.code, CommandErrorCode::AgentProfileValidationFailed);
+    assert_eq!(error.reason.as_deref(), Some("labelNameNotUnique"));
 }
 
 #[test]
-fn save_project_label_allows_same_name_in_other_project() {
+fn save_project_label_rejects_same_name_in_other_project() {
     let temp_dir = tempfile::tempdir().expect("temp dir");
     let database = migrated_database(temp_dir.path());
     let service = settings_service(
@@ -896,7 +896,7 @@ fn save_project_label_allows_same_name_in_other_project() {
         })
         .expect("project a label");
 
-    let saved = service
+    let error = service
         .save_project_label(SaveProjectLabelInput {
             id: None,
             name: "ops".to_string(),
@@ -905,10 +905,10 @@ fn save_project_label_allows_same_name_in_other_project() {
             color: "#445566".to_string(),
             workflow_skill: None,
         })
-        .expect("project b label");
+        .expect_err("project b label must reject globally duplicate name");
 
-    assert_eq!(saved.name, "ops");
-    assert_eq!(saved.project_id, Some(project_b));
+    assert_eq!(error.code, CommandErrorCode::AgentProfileValidationFailed);
+    assert_eq!(error.reason.as_deref(), Some("labelNameNotUnique"));
 }
 
 #[test]

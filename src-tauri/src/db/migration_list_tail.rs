@@ -47,6 +47,10 @@ pub(super) const DUAL_TRACK_SKILLS_AND_RECEIPTS_MIGRATION_VERSION: &str =
     "0075_dual_track_skills_and_delivery_receipts";
 const DUAL_TRACK_SKILLS_AND_RECEIPTS_MIGRATION_SQL: &str =
     include_str!("../../migrations/0075_dual_track_skills_and_delivery_receipts.sql");
+pub(super) const AGENT_TEAMS_WORKFLOWS_LABELS_MIGRATION_VERSION: &str =
+    "0076_agent_teams_workflows_and_multi_link_labels";
+const AGENT_TEAMS_WORKFLOWS_LABELS_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0076_agent_teams_workflows_and_multi_link_labels.sql");
 
 pub(super) fn migrations() -> Vec<Migration> {
     vec![
@@ -117,6 +121,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: DUAL_TRACK_SKILLS_AND_RECEIPTS_MIGRATION_VERSION,
             sql: DUAL_TRACK_SKILLS_AND_RECEIPTS_MIGRATION_SQL,
+        },
+        Migration {
+            version: AGENT_TEAMS_WORKFLOWS_LABELS_MIGRATION_VERSION,
+            sql: AGENT_TEAMS_WORKFLOWS_LABELS_MIGRATION_SQL,
         },
     ]
 }
@@ -332,3 +340,7 @@ mod migration_0074_tests;
 #[cfg(test)]
 #[path = "migration_0075_tests.rs"]
 mod migration_0075_tests;
+
+#[cfg(test)]
+#[path = "migration_0076_tests.rs"]
+mod migration_0076_tests;
