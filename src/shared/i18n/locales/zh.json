@@ -1843,6 +1843,7 @@
   "studio": {
     "menuLabel": "工作室导航",
     "splitterLabel": "调整工作室导航宽度",
+    "removeChip": "移除 {{label}}",
     "menu": {
       "agents": "智能体",
       "skills": "技能",

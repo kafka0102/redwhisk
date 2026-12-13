@@ -1843,6 +1843,7 @@
   "studio": {
     "menuLabel": "Studio navigation",
     "splitterLabel": "Resize studio navigation width",
+    "removeChip": "Remove {{label}}",
     "menu": {
       "agents": "Agents",
       "skills": "Skills",

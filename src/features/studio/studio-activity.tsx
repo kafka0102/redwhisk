@@ -17,7 +17,12 @@ import { StudioSkillsPanel } from "./skills/studio-skills-panel";
 import { StudioLabelsSection } from "./studio-labels-panel";
 import { StudioMenu } from "./studio-menu";
 import { StudioPlaceholderPanel } from "./studio-placeholder-panel";
-import type { StudioActivityProps, StudioSection } from "./studio-types";
+import type {
+  StudioActivityProps,
+  StudioSection,
+  StudioTeamTarget,
+  StudioWorkflowTarget,
+} from "./studio-types";
 
 const STUDIO_MENU_DEFAULT_WIDTH = DEFAULT_ACTIVITY_SIDEBAR_WIDTH;
 const STUDIO_MENU_MIN_WIDTH = 180;
@@ -31,6 +36,11 @@ export function StudioActivity({
   const { t } = useI18n();
   const [internalActiveSection, setInternalActiveSection] =
     useState<StudioSection>(requestedSection);
+  const [pendingTeamTarget, setPendingTeamTarget] =
+    useState<StudioTeamTarget | null>(null);
+  const [pendingWorkflowTarget, setPendingWorkflowTarget] =
+    useState<StudioWorkflowTarget | null>(null);
+  const deeplinkNonceRef = useRef(0);
   const [studioMenuWidth, setStudioMenuWidth] = useState(
     STUDIO_MENU_DEFAULT_WIDTH,
   );
@@ -45,10 +55,33 @@ export function StudioActivity({
 
   const handleSelectSection = useCallback(
     (nextSection: StudioSection) => {
+      if (nextSection !== "teams") {
+        setPendingTeamTarget(null);
+      }
+      if (nextSection !== "workflows") {
+        setPendingWorkflowTarget(null);
+      }
       if (!onSectionChange) {
         setInternalActiveSection(nextSection);
       }
       onSectionChange?.(nextSection);
+    },
+    [onSectionChange],
+  );
+
+  const handleOpenTeamMember = useCallback(
+    (teamId: number, memberId: number) => {
+      deeplinkNonceRef.current += 1;
+      setPendingTeamTarget({
+        teamId,
+        memberId,
+        nonce: deeplinkNonceRef.current,
+      });
+      setPendingWorkflowTarget(null);
+      if (!onSectionChange) {
+        setInternalActiveSection("teams");
+      }
+      onSectionChange?.("teams");
     },
     [onSectionChange],
   );
@@ -155,14 +188,18 @@ export function StudioActivity({
             {activeSection === "agents" ? (
               <StudioAgentsPanel />
             ) : activeSection === "skills" ? (
-              <StudioSkillsPanel />
+              <StudioSkillsPanel onOpenTeamMember={handleOpenTeamMember} />
             ) : activeSection === "labels" ? (
               <StudioLabelsSection
                 projectId={selectedProjectId}
                 onOpenSkills={() => handleSelectSection("skills")}
               />
             ) : (
-              <StudioPlaceholderPanel section={activeSection} />
+              <StudioPlaceholderPanel
+                section={activeSection}
+                pendingTeamTarget={pendingTeamTarget}
+                pendingWorkflowTarget={pendingWorkflowTarget}
+              />
             )}
           </div>
         </div>

@@ -10,7 +10,13 @@ import { StudioSkillDetail } from "./studio-skill-detail";
 import { StudioSkillList } from "./studio-skill-list";
 import { useStudioSkills } from "./use-studio-skills";
 
-export function StudioSkillsPanel(): ReactElement {
+interface StudioSkillsPanelProps {
+  onOpenTeamMember?: (teamId: number, memberId: number) => void;
+}
+
+export function StudioSkillsPanel({
+  onOpenTeamMember,
+}: StudioSkillsPanelProps): ReactElement {
   const { t } = useI18n();
   const state = useStudioSkills();
   const [addOpen, setAddOpen] = useState(false);
@@ -75,6 +81,7 @@ export function StudioSkillsPanel(): ReactElement {
                 onSaveContent={state.saveSkillContent}
                 onCheckUpdate={state.checkManagedSkillUpdate}
                 onRequestDelete={setDeleteTarget}
+                onOpenTeamMember={onOpenTeamMember}
               />
             ) : (
               <div className="studio-card">

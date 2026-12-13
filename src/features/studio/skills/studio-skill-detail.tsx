@@ -26,6 +26,7 @@ interface StudioSkillDetailProps {
   onSaveContent: (skillId: number, content: string) => Promise<unknown>;
   onCheckUpdate: (skill: SavedAgentSkillRecord) => Promise<unknown>;
   onRequestDelete: (skill: SavedAgentSkillRecord) => void;
+  onOpenTeamMember?: (teamId: number, memberId: number) => void;
 }
 
 export function StudioSkillDetail({
@@ -35,6 +36,7 @@ export function StudioSkillDetail({
   onSaveContent,
   onCheckUpdate,
   onRequestDelete,
+  onOpenTeamMember,
 }: StudioSkillDetailProps): ReactElement {
   const { t } = useI18n();
   const [draftState, setDraftState] = useState<{
@@ -215,17 +217,36 @@ export function StudioSkillDetail({
                   {t("studio.skills.labelRefBadge", { name: labelName })}
                 </Badge>
               ))}
-              {teamMemberRefs.map((ref) => (
-                <Badge
-                  key={`member-${ref.teamId}-${ref.memberId}`}
-                  variant="outline"
-                >
-                  {t("studio.skills.teamMemberRefBadge", {
-                    teamName: ref.teamName,
-                    memberName: ref.memberName,
-                  })}
-                </Badge>
-              ))}
+              {teamMemberRefs.map((ref) => {
+                const refLabel = t("studio.skills.teamMemberRefBadge", {
+                  teamName: ref.teamName,
+                  memberName: ref.memberName,
+                });
+                return onOpenTeamMember ? (
+                  <Badge
+                    key={`member-${ref.teamId}-${ref.memberId}`}
+                    variant="outline"
+                    className="cursor-pointer hover:bg-muted hover:text-foreground"
+                    render={
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenTeamMember(ref.teamId, ref.memberId)
+                        }
+                      />
+                    }
+                  >
+                    {refLabel}
+                  </Badge>
+                ) : (
+                  <Badge
+                    key={`member-${ref.teamId}-${ref.memberId}`}
+                    variant="outline"
+                  >
+                    {refLabel}
+                  </Badge>
+                );
+              })}
             </div>
           )}
         </div>
