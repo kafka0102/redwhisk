@@ -46,6 +46,7 @@ interface AgentsSessionPaneProps {
   activeMemberTabSwitchLabel?: string | null;
   teamCollabContent?: ReactNode;
   memberTabs?: SessionWorkspaceMemberTab[];
+  canRenderSidePanelToggle?: boolean;
   canRenderTransitionButton: boolean;
   canRenderTransitionMenu: boolean;
   isTransitionMenuOpen?: boolean;
@@ -113,6 +114,7 @@ export function AgentsSessionPane({
   activeMemberTabSwitchLabel = null,
   teamCollabContent,
   memberTabs,
+  canRenderSidePanelToggle = true,
   canRenderTransitionButton,
   canRenderTransitionMenu,
   isTransitionMenuOpen,
@@ -212,7 +214,7 @@ export function AgentsSessionPane({
       activeMemberTabSwitchLabel={activeMemberTabSwitchLabel}
       agentType={selectedSession.agentType}
       canPromoteToWorkflow={canPromoteToWorkflow}
-      canRenderSidePanelToggle
+      canRenderSidePanelToggle={canRenderSidePanelToggle}
       canRenderTransitionButton={canRenderTransitionButton}
       canRenderTransitionMenu={canRenderTransitionMenu}
       displayMode={selectedSession.displayMode}

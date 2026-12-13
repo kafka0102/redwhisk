@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import { I18nProvider } from "../../../shared/i18n/i18n";
-import { SessionSubagentPanel } from "./session-subagent-panel";
+import {
+  SessionSubagentPanel,
+  type TeamMemberCardItem,
+} from "./session-subagent-panel";
 
 function makeSubagentItem(
   overrides: Partial<SubagentDisplayItem> & { subagentId: string },
@@ -26,6 +29,9 @@ function renderSubagentPanel(props: {
   subagents: readonly SubagentDisplayItem[];
   activeSubagentId?: string | null;
   onOpenSubagentTab?: (subagentId: string) => void;
+  teamMembers?: readonly TeamMemberCardItem[];
+  activeMemberSessionId?: number | null;
+  onOpenMemberTab?: (member: TeamMemberCardItem) => void;
 }) {
   return render(
     <I18nProvider initialLocale="zh">
@@ -154,5 +160,202 @@ describe("SessionSubagentPanel", () => {
 
     expect(screen.getByText("暂无 Subagent")).toBeTruthy();
     expect(screen.queryAllByRole("button")).toHaveLength(0);
+  });
+
+  it("groups subagents into running and completed sections with counts, start time, and duration", () => {
+    const subagents: SubagentDisplayItem[] = [
+      makeSubagentItem({
+        subagentId: "sub-run",
+        title: "Runner",
+        status: "running",
+        isRunning: true,
+        startedAtMs: 1_700_000_000_000,
+        endedAtMs: 1_700_000_012_000,
+        latestSummary: "执行中摘要",
+      }),
+      makeSubagentItem({
+        subagentId: "sub-no-elapsed",
+        title: "StartOnly",
+        status: "completed",
+        isRunning: false,
+        startedAtMs: 1_700_000_000_000,
+        endedAtMs: 500,
+      }),
+      makeSubagentItem({
+        subagentId: "sub-done",
+        title: "Finisher",
+        status: "completed",
+        isRunning: false,
+        startedAtMs: null,
+        endedAtMs: null,
+      }),
+    ];
+
+    renderSubagentPanel({ subagents });
+
+    expect(screen.getByText("正在运行 (1)")).toBeInTheDocument();
+    expect(screen.getByText("已完成 (2)")).toBeInTheDocument();
+    expect(screen.getAllByText(/开始 /)).toHaveLength(2);
+    expect(screen.getByText("12s")).toBeInTheDocument();
+  });
+
+  it("renders empty group hints when either running or completed subagents group is empty", () => {
+    const { rerender } = renderSubagentPanel({
+      subagents: [
+        makeSubagentItem({
+          subagentId: "sub-only-done",
+          title: "Done Only",
+          status: "completed",
+          isRunning: false,
+        }),
+      ],
+    });
+
+    expect(screen.getByText("正在运行 (0)")).toBeInTheDocument();
+    expect(screen.getByText("暂无运行中 Subagent")).toBeInTheDocument();
+    expect(screen.getByText("已完成 (1)")).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSubagentPanel
+          subagents={[
+            makeSubagentItem({
+              subagentId: "sub-only-run",
+              title: "Run Only",
+              status: "running",
+              isRunning: true,
+            }),
+          ]}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText("正在运行 (1)")).toBeInTheDocument();
+    expect(screen.getByText("已完成 (0)")).toBeInTheDocument();
+    expect(screen.getByText("暂无已完成 Subagent")).toBeInTheDocument();
+  });
+
+  it("renders teamMembers in three layers, shows startedAt/duration, highlights activeMemberSessionId, and disables cards without sessionId", () => {
+    const onOpenMemberTab = vi.fn();
+    const members: TeamMemberCardItem[] = [
+      {
+        nodeId: "n-run",
+        name: "架构师",
+        status: "running",
+        sessionId: 501,
+        startedAtLabel: "14:10",
+        durationLabel: "2m 15s",
+        summary: "拆解模块边界",
+      },
+      {
+        nodeId: "n-wait",
+        name: "审批门禁",
+        status: "waiting_approval",
+        sessionId: 502,
+        durationLabel: "45s",
+      },
+      {
+        nodeId: "n-done",
+        name: "调研员",
+        status: "succeeded",
+        sessionId: 503,
+        startedAtLabel: "14:00",
+      },
+      {
+        nodeId: "n-pending",
+        name: "测试员",
+        status: "pending",
+        sessionId: null,
+      },
+      {
+        nodeId: "n-skipped",
+        name: "兜底审校",
+        status: "skipped",
+        sessionId: null,
+      },
+      {
+        nodeId: "n-stale",
+        name: "过期节点",
+        status: "stale",
+        sessionId: null,
+      },
+    ];
+
+    renderSubagentPanel({
+      subagents: [],
+      teamMembers: members,
+      activeMemberSessionId: 501,
+      onOpenMemberTab,
+    });
+
+    expect(screen.getByText("正在运行 (2)")).toBeInTheDocument();
+    expect(screen.getByText("已完成 (1)")).toBeInTheDocument();
+    expect(screen.getByText("未开始 / 已跳过 (3)")).toBeInTheDocument();
+    expect(screen.getByText("开始 14:10")).toBeInTheDocument();
+    expect(screen.getByText("2m 15s")).toBeInTheDocument();
+    expect(screen.getByText("45s")).toBeInTheDocument();
+    expect(screen.getByText("开始 14:00")).toBeInTheDocument();
+    expect(screen.getByText("拆解模块边界")).toBeInTheDocument();
+    expect(screen.getByText("待确认")).toBeInTheDocument();
+    expect(screen.getByText("已跳过")).toBeInTheDocument();
+    expect(screen.getByText("已过期")).toBeInTheDocument();
+
+    const activeBtn = screen.getByRole("button", { name: /架构师/ });
+    expect(activeBtn).toHaveAttribute("aria-pressed", "true");
+    expect(activeBtn.className).toContain("is-active");
+    expect(activeBtn).toBeEnabled();
+
+    const doneBtn = screen.getByRole("button", { name: /调研员/ });
+    expect(doneBtn).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(doneBtn);
+    expect(onOpenMemberTab).toHaveBeenCalledWith(members[2]);
+
+    const pendingBtn = screen.getByRole("button", { name: /测试员/ });
+    expect(pendingBtn).toBeDisabled();
+    expect(pendingBtn.className).toContain("sub-card--dim");
+    fireEvent.click(pendingBtn);
+    expect(onOpenMemberTab).toHaveBeenCalledTimes(1);
+  });
+
+  it("handles empty active/completed teamMembers groups and omits pending section when none exist", () => {
+    renderSubagentPanel({
+      subagents: [],
+      teamMembers: [],
+    });
+
+    expect(screen.getByText("正在运行 (0)")).toBeInTheDocument();
+    expect(screen.getByText("当前无运行中成员")).toBeInTheDocument();
+    expect(screen.getByText("已完成 (0)")).toBeInTheDocument();
+    expect(screen.getByText("暂无已完成成员")).toBeInTheDocument();
+    expect(screen.queryByText(/未开始 \/ 已跳过/)).toBeNull();
+  });
+
+  it("defaults activeMemberSessionId to null so no team member card is highlighted when omitted", () => {
+    const members: TeamMemberCardItem[] = [
+      {
+        nodeId: "n-run",
+        name: "架构师",
+        status: "running",
+        sessionId: 501,
+      },
+      {
+        nodeId: "n-done",
+        name: "调研员",
+        status: "succeeded",
+        sessionId: 502,
+      },
+    ];
+
+    renderSubagentPanel({
+      subagents: [],
+      teamMembers: members,
+    });
+
+    const memberButtons = screen.getAllByRole("button");
+    expect(memberButtons).toHaveLength(2);
+    for (const button of memberButtons) {
+      expect(button).toHaveAttribute("aria-pressed", "false");
+      expect(button.className).not.toContain("is-active");
+    }
   });
 });

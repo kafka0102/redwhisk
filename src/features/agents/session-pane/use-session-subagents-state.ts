@@ -15,6 +15,7 @@ interface UseSessionSubagentsStateOptions {
   activeWorkspaceTab: SessionWorkspaceTabKind;
   sidePanelTab: SessionSidePanelTab;
   openSubagentTabForSession: (sessionId: number, subagentId: string) => void;
+  hasTeamAgentsPanel?: boolean;
 }
 
 const EMPTY_SUBAGENTS: SubagentDisplayItem[] = [];
@@ -58,6 +59,7 @@ export function useSessionSubagentsState({
   activeWorkspaceTab,
   sidePanelTab,
   openSubagentTabForSession,
+  hasTeamAgentsPanel = false,
 }: UseSessionSubagentsStateOptions) {
   const [subagentsBySessionId, setSubagentsBySessionId] = useState<
     Record<number, SubagentDisplayItem[]>
@@ -113,6 +115,7 @@ export function useSessionSubagentsState({
   const activeSubagentId = getSubagentIdFromWorkspaceTab(activeWorkspaceTab);
   const effectiveSidePanelTab: SessionSidePanelTab =
     sidePanelTab === "subagent" &&
+    !hasTeamAgentsPanel &&
     !shouldShowSubagentSidePanelTab(activeSubagents)
       ? "issue"
       : sidePanelTab;

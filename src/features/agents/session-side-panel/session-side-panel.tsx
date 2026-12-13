@@ -1,9 +1,15 @@
+import { X } from "lucide-react";
+
 import { SessionChangesPanel } from "../session-workspace/session-changes-panel";
 import { SessionFileTreePanel } from "../session-workspace/session-file-tree-panel";
 import { SessionIssuePanel } from "./session-issue-panel";
-import { SessionSubagentPanel } from "./session-subagent-panel";
+import {
+  SessionSubagentPanel,
+  type TeamMemberCardItem,
+} from "./session-subagent-panel";
 import type { LinkedSessionIssue } from "../session-pane/agents-session-pane";
 import type { AgentSessionListItem } from "../agent-session-commands";
+import type { ExecutionKind } from "../single-window/execution-card-model";
 import {
   shouldShowSubagentSidePanelTab,
   type SubagentDisplayItem,
@@ -73,7 +79,14 @@ interface SessionSidePanelProps {
   subagents?: readonly SubagentDisplayItem[];
   activeSubagentId?: string | null;
   dragRegion?: boolean;
+  variant?: "tabs" | "drawer";
+  executionKind?: ExecutionKind;
+  teamMembers?: readonly TeamMemberCardItem[];
+  activeMemberSessionId?: number | null;
   onOpenSubagentTab?: (subagentId: string) => void;
+  onOpenMemberTab?: (member: TeamMemberCardItem) => void;
+  onPromoteToWorkflow?: () => void;
+  onClose?: () => void;
 }
 
 export function SessionSidePanel({
@@ -120,72 +133,116 @@ export function SessionSidePanel({
   subagents = [],
   activeSubagentId = null,
   dragRegion = false,
+  variant = "tabs",
+  executionKind,
+  teamMembers,
+  activeMemberSessionId = null,
   onOpenSubagentTab,
+  onOpenMemberTab,
+  onPromoteToWorkflow,
+  onClose,
 }: SessionSidePanelProps) {
   const { messages, t } = useI18n();
-  const showSubagentTab = shouldShowSubagentSidePanelTab(subagents);
+  const isTeamExecution = executionKind === "team";
+  const showSubagentTab =
+    isTeamExecution ||
+    shouldShowSubagentSidePanelTab(subagents) ||
+    (teamMembers?.length ?? 0) > 0;
   const effectiveActiveTab: SessionSidePanelTab =
     activeTab === "subagent" && !showSubagentTab ? "issue" : activeTab;
   const runningSubagentCount = subagents.filter(
     (item) => item.status === "running",
   ).length;
 
+  const drawerTitle =
+    effectiveActiveTab === "issue"
+      ? linkedIssue
+        ? t("agentsFeature.railIssueInfo")
+        : t("agentsFeature.railExecutionInfo")
+      : effectiveActiveTab === "files"
+        ? t("agentsFeature.railFiles")
+        : effectiveActiveTab === "changes"
+          ? t("agentsFeature.railChanges")
+          : isTeamExecution
+            ? t("agentsFeature.railTeamMembers")
+            : t("agentsFeature.railSubagents");
+
   return (
     <aside
-      className="session-side-panel"
+      className={`session-side-panel${
+        variant === "drawer" ? " session-side-panel--drawer" : ""
+      }`}
       aria-label={messages.agentsFeature.sessionSidePanel}
     >
-      <div
-        className="session-side-panel__tabs"
-        role="tablist"
-        data-tauri-drag-region={dragRegion ? "deep" : undefined}
-      >
-        <button
-          aria-selected={effectiveActiveTab === "issue"}
-          className="session-side-panel__tab"
-          role="tab"
-          type="button"
-          onClick={() => onActiveTabChange("issue")}
+      {variant === "drawer" ? (
+        <div
+          className="exec-right-drawer__head"
+          data-tauri-drag-region={dragRegion ? "deep" : undefined}
         >
-          {linkedIssue
-            ? messages.agentsFeature.issueTab
-            : t("agentsFeature.sidePanelSessionTab")}
-        </button>
-        <button
-          aria-selected={effectiveActiveTab === "changes"}
-          className="session-side-panel__tab"
-          role="tab"
-          type="button"
-          onClick={() => onActiveTabChange("changes")}
-        >
-          {messages.agentsFeature.changes}
-        </button>
-        <button
-          aria-selected={effectiveActiveTab === "files"}
-          className="session-side-panel__tab"
-          role="tab"
-          type="button"
-          onClick={() => onActiveTabChange("files")}
-        >
-          {messages.agentsFeature.files}
-        </button>
-        {showSubagentTab ? (
+          <strong className="exec-right-drawer__title">{drawerTitle}</strong>
           <button
-            aria-selected={effectiveActiveTab === "subagent"}
+            aria-label={t("agentsFeature.drawerClose")}
+            className="exec-right-drawer__close"
+            title={t("agentsFeature.drawerClose")}
+            type="button"
+            onClick={onClose}
+          >
+            <X aria-hidden="true" size={14} strokeWidth={1.8} />
+          </button>
+        </div>
+      ) : (
+        <div
+          className="session-side-panel__tabs"
+          role="tablist"
+          data-tauri-drag-region={dragRegion ? "deep" : undefined}
+        >
+          <button
+            aria-selected={effectiveActiveTab === "issue"}
             className="session-side-panel__tab"
             role="tab"
             type="button"
-            onClick={() => onActiveTabChange("subagent")}
+            onClick={() => onActiveTabChange("issue")}
           >
-            <span>{t("agentsFeature.subagentTab")}</span>
-            {runningSubagentCount > 0 ? (
-              <span className="session-side-panel__tab-badge">
-                {runningSubagentCount}
-              </span>
-            ) : null}
+            {linkedIssue
+              ? messages.agentsFeature.issueTab
+              : t("agentsFeature.sidePanelSessionTab")}
           </button>
-        ) : null}
-      </div>
+          <button
+            aria-selected={effectiveActiveTab === "changes"}
+            className="session-side-panel__tab"
+            role="tab"
+            type="button"
+            onClick={() => onActiveTabChange("changes")}
+          >
+            {messages.agentsFeature.changes}
+          </button>
+          <button
+            aria-selected={effectiveActiveTab === "files"}
+            className="session-side-panel__tab"
+            role="tab"
+            type="button"
+            onClick={() => onActiveTabChange("files")}
+          >
+            {messages.agentsFeature.files}
+          </button>
+          {showSubagentTab ? (
+            <button
+              aria-selected={effectiveActiveTab === "subagent"}
+              className="session-side-panel__tab"
+              role="tab"
+              type="button"
+              onClick={() => onActiveTabChange("subagent")}
+            >
+              <span>{t("agentsFeature.subagentTab")}</span>
+              {runningSubagentCount > 0 ? (
+                <span className="session-side-panel__tab-badge">
+                  {runningSubagentCount}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
+        </div>
+      )}
       <div className="session-side-panel__content" role="tabpanel">
         {effectiveActiveTab === "issue" ? (
           <SessionIssuePanel
@@ -196,6 +253,7 @@ export function SessionSidePanel({
             isOpeningOriginalSession={isOpeningOriginalSession}
             onOpenIssue={onOpenIssue}
             onOpenOriginalSession={onOpenOriginalSession}
+            onPromoteToWorkflow={onPromoteToWorkflow}
           />
         ) : effectiveActiveTab === "changes" ? (
           <SessionChangesPanel
@@ -231,8 +289,11 @@ export function SessionSidePanel({
           />
         ) : effectiveActiveTab === "subagent" ? (
           <SessionSubagentPanel
+            activeMemberSessionId={activeMemberSessionId}
             activeSubagentId={activeSubagentId}
             subagents={subagents}
+            teamMembers={teamMembers}
+            onOpenMemberTab={onOpenMemberTab}
             onOpenSubagentTab={onOpenSubagentTab}
           />
         ) : (

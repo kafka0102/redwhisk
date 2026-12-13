@@ -40,7 +40,9 @@
       8px minmax(0, 1fr);
   }
 
-  .agents-workspace--with-side-panel {
+  .agents-workspace--with-side-panel,
+  .agents-workspace--with-right-rail,
+  .agents-workspace--with-right-rail.agents-workspace--with-side-panel {
     grid-template-columns: minmax(0, 1fr);
   }
 

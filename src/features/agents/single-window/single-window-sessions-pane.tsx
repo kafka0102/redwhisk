@@ -22,13 +22,18 @@ import {
 import { SessionActionDialogs } from "../session-pane/session-action-dialogs";
 import { useSessionSubagentsState } from "../session-pane/use-session-subagents-state";
 import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
-import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
+import {
+  makeMemberWorkspaceTab,
+  parseMemberTabSessionId,
+  type SessionSidePanelTab,
+} from "../session-workspace/session-workspace-types";
+import { ExecutionRightDock } from "../session-side-panel/execution-right-dock";
+import type { TeamMemberCardItem } from "../session-side-panel/session-subagent-panel";
 import { useSessionWorkspaceCache } from "../session-workspace/use-session-workspace-cache";
 import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
 import { useSessionToolTabs } from "../use-session-tool-tabs";
 import { useSplitterDrag } from "../use-splitter-drag";
 import type { ExecutionDisplayMeta } from "./execution-card-model";
-import { SingleWindowSessionSidePanelDock } from "./single-window-session-side-panel-dock";
 import { useSingleWindowSessionActions } from "./use-single-window-session-actions";
 import "./single-window-draft.css";
 
@@ -70,6 +75,7 @@ export interface SingleWindowSessionsPaneProps {
   executionMetaBySessionId?: Readonly<Record<number, ExecutionDisplayMeta>>;
   teamCollabContent?: ReactNode;
   memberTabsBySessionId?: Readonly<Record<number, SessionWorkspaceMemberTab[]>>;
+  teamMembersBySessionId?: Readonly<Record<number, TeamMemberCardItem[]>>;
   onPromoteToWorkflow?: (sessionId: number) => void;
   onApproveTeamGate?: (sessionId: number) => void;
   onRerunTeamUpstream?: (sessionId: number) => void;
@@ -96,6 +102,7 @@ export function SingleWindowSessionsPane({
   executionMetaBySessionId,
   teamCollabContent,
   memberTabsBySessionId,
+  teamMembersBySessionId,
   onPromoteToWorkflow,
   onApproveTeamGate,
   onRerunTeamUpstream,
@@ -142,6 +149,17 @@ export function SingleWindowSessionsPane({
 
   const activeProjectId = selectedSession?.projectId ?? 0;
   const currentSessionId = selectedSession?.sessionId ?? null;
+  const selectedExecutionMeta =
+    selectedSession !== null
+      ? executionMetaBySessionId?.[selectedSession.sessionId]
+      : undefined;
+  const selectedTeamMembers =
+    selectedSession !== null
+      ? teamMembersBySessionId?.[selectedSession.sessionId]
+      : undefined;
+  const hasTeamAgentsPanel =
+    selectedExecutionMeta?.kind === "team" ||
+    (selectedTeamMembers?.length ?? 0) > 0;
 
   const linkedIssue: LinkedSessionIssue | null = useMemo(
     () =>
@@ -164,7 +182,7 @@ export function SingleWindowSessionsPane({
     isWorkspaceVisible: isActivityVisible && selectedSession !== null,
     resolveProjectIdForSession,
   });
-  const { setSidePanelTab, sidePanelTab } = workspaceCache;
+  const { sidePanelTab } = workspaceCache;
 
   const {
     terminalPanelStateBySessionId,
@@ -197,6 +215,7 @@ export function SingleWindowSessionsPane({
     activeWorkspaceTab: workspaceCache.activeWorkspaceTab,
     sidePanelTab,
     openSubagentTabForSession: workspaceCache.openSubagentTabForSession,
+    hasTeamAgentsPanel,
   });
 
   const handleOpenOriginalSession = useCallback(
@@ -271,17 +290,9 @@ export function SingleWindowSessionsPane({
         ? messages.agentsFeature.completionMarkDone
         : null;
 
-  function handleToggleSessionSidePanel() {
-    if (!isSessionSidePanelOpen) {
-      setSidePanelTab("issue");
-    }
-    setIsSessionSidePanelOpen((current) => !current);
-  }
-
-  const selectedExecutionMeta =
-    selectedSession !== null
-      ? executionMetaBySessionId?.[selectedSession.sessionId]
-      : undefined;
+  const activeMemberSessionId = parseMemberTabSessionId(
+    workspaceCache.activeWorkspaceTab,
+  );
   const handleOpenIssueForSelectedSession = useMemo(() => {
     if (!selectedSession || !onOpenIssue) {
       return undefined;
@@ -326,7 +337,7 @@ export function SingleWindowSessionsPane({
 
   return (
     <section
-      className={`agents-workspace${
+      className={`agents-workspace agents-workspace--with-right-rail${
         isSessionSidePanelOpen ? " agents-workspace--with-side-panel" : ""
       }`}
       aria-label={messages.agentsFeature.sessionWorkspace}
@@ -345,6 +356,7 @@ export function SingleWindowSessionsPane({
         }
         teamCollabContent={teamCollabContent}
         memberTabs={memberTabsBySessionId?.[selectedSession.sessionId]}
+        canRenderSidePanelToggle={false}
         canRenderTransitionButton={lifecycle.canRenderTransitionButton}
         canRenderTransitionMenu={lifecycle.canRenderTransitionMenu}
         isActivityVisible={isActivityVisible}
@@ -371,7 +383,7 @@ export function SingleWindowSessionsPane({
         onOpenFilePath={workspaceCache.openFilePathForSession}
         onOpenSubagentTab={handleOpenSubagentTab}
         onSessionSubagentsChange={handleSessionSubagentsChange}
-        onToggleSidePanel={handleToggleSessionSidePanel}
+        onToggleSidePanel={() => setIsSessionSidePanelOpen((c) => !c)}
         onOpenIssue={handleOpenIssueForSelectedSession}
         onPromoteToWorkflow={
           onPromoteToWorkflow
@@ -406,10 +418,12 @@ export function SingleWindowSessionsPane({
         transitionPhase={lifecycle.sessionTransitionPhase}
       />
 
-      <SingleWindowSessionSidePanelDock
+      <ExecutionRightDock
+        activeMemberSessionId={activeMemberSessionId}
         activeSubagentId={activeSubagentId}
         activeSubagents={activeSubagents}
         effectiveSidePanelTab={effectiveSidePanelTab}
+        executionKind={selectedExecutionMeta?.kind}
         isOpen={isSessionSidePanelOpen}
         isOpeningOriginalSession={openingOriginalSessionSessionIds.includes(
           selectedSession.sessionId,
@@ -418,11 +432,27 @@ export function SingleWindowSessionsPane({
         resizeAriaLabel={messages.agentsFeature.resizeSessionSidePanel}
         selectedSession={selectedSession}
         sidePanelWidth={sessionSidePanelWidth}
+        teamMembers={selectedTeamMembers}
         workspaceCache={workspaceCache}
+        onClose={() => setIsSessionSidePanelOpen(false)}
+        onOpenChange={setIsSessionSidePanelOpen}
         onOpenIssue={handleOpenIssueForSelectedSession}
+        onOpenMemberTab={(member) => {
+          if (member.sessionId != null) {
+            workspaceCache.selectWorkspaceTabForSession(
+              selectedSession.sessionId,
+              makeMemberWorkspaceTab(member.sessionId),
+            );
+          }
+        }}
         onOpenOriginalSession={handleOpenOriginalSession}
         onOpenSubagentTab={(subagentId) =>
           handleOpenSubagentTab(selectedSession.sessionId, subagentId)
+        }
+        onPromoteToWorkflow={
+          onPromoteToWorkflow
+            ? () => onPromoteToWorkflow(selectedSession.sessionId)
+            : undefined
         }
         onSplitterKeyDown={handleSidePanelSplitterKeyDown}
         onSplitterMouseDown={handleSidePanelSplitterMouseDown}

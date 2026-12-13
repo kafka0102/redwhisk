@@ -952,6 +952,8 @@
 .session-workspace-tabs__topbar .session-workspace-tabs__right-actions,
 .session-workspace-tabs__topbar button,
 .session-side-panel__tabs[data-tauri-drag-region] button,
+.exec-right-drawer__head[data-tauri-drag-region] button,
+.exec-right-rail button,
 .issue-surface-header[data-tauri-drag-region] .issue-surface-header__actions,
 .issue-surface-header[data-tauri-drag-region] button,
 .issue-surface-header[data-tauri-drag-region] input,

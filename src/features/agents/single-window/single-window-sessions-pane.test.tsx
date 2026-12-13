@@ -702,7 +702,7 @@ describe("SingleWindowSessionsPane", () => {
       screen.queryByTestId("mock-session-side-panel"),
     ).not.toBeInTheDocument();
 
-    const toggleButton = screen.getByRole("button", { name: "打开会话侧边栏" });
+    const toggleButton = screen.getByRole("button", { name: "当前执行任务" });
     await user.click(toggleButton);
 
     const sidePanel = screen.getByTestId("mock-session-side-panel");
@@ -725,8 +725,8 @@ describe("SingleWindowSessionsPane", () => {
       "20",
     );
 
-    // 再次点击收起
-    await user.click(screen.getByRole("button", { name: "打开会话侧边栏" }));
+    // 再次点击当前激活的变更图标收起
+    await user.click(screen.getByRole("button", { name: "变更" }));
     expect(
       screen.queryByTestId("mock-session-side-panel"),
     ).not.toBeInTheDocument();
@@ -1035,7 +1035,7 @@ describe("SingleWindowSessionsPane", () => {
 
     // 即使打开侧栏并切到 changes tab，isActivityVisible=false 下也不应触发变更拉取
     await user.click(
-      screen.getByRole("button", { name: "打开会话侧边栏", hidden: true }),
+      screen.getByRole("button", { name: "执行信息", hidden: true }),
     );
     await user.click(
       screen.getByRole("button", { name: "side-panel-tab-changes" }),
@@ -1108,7 +1108,7 @@ describe("SingleWindowSessionsPane", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "打开会话侧边栏" }));
+    await user.click(screen.getByRole("button", { name: "当前执行任务" }));
     await user.click(
       screen.getByRole("button", { name: "emit-subagents-101" }),
     );
@@ -1262,8 +1262,8 @@ describe("SingleWindowSessionsPane", () => {
       screen.getByRole("button", { name: "更多会话操作" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "打开会话侧边栏" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "打开会话侧边栏" }),
+    ).not.toBeInTheDocument();
   });
 
   it("openChange 立即驱动 sessionWorkspaces 更新，且跨 isActivityVisible 切页保持 changeTab 与侧栏展开态", async () => {
@@ -1305,7 +1305,7 @@ describe("SingleWindowSessionsPane", () => {
     expect(pane).toHaveAttribute("data-change-file-path", "");
 
     // 打开侧栏并验证 4 个展开态 props 透传
-    await user.click(screen.getByRole("button", { name: "打开会话侧边栏" }));
+    await user.click(screen.getByRole("button", { name: "执行信息" }));
     const sidePanel = screen.getByTestId("mock-session-side-panel");
     expect(sidePanel).toHaveAttribute("data-has-on-toggle-commit", "true");
     expect(sidePanel).toHaveAttribute(
@@ -1413,7 +1413,7 @@ describe("SingleWindowSessionsPane", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "打开会话侧边栏" }));
+    await user.click(screen.getByRole("button", { name: "执行信息" }));
     expect(screen.getByTestId("mock-session-side-panel")).toHaveAttribute(
       "data-drag-region",
       "true",

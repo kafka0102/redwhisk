@@ -10,6 +10,7 @@ import {
 } from "../agent-session-formatters";
 import { isSessionCompleted } from "../agent-session-completed";
 import { ExpandableText } from "../expandable-text";
+import { SessionSkillReceiptsSection } from "./session-skill-receipts-section";
 import type {
   AgentSessionListItem,
   OriginalSessionUnavailableReason,
@@ -44,6 +45,7 @@ interface SessionIssuePanelProps {
   isOpeningOriginalSession?: boolean;
   onOpenIssue: (issueId: number) => void;
   onOpenOriginalSession?: (session: AgentSessionListItem) => void;
+  onPromoteToWorkflow?: () => void;
 }
 
 export function SessionIssuePanel({
@@ -54,6 +56,7 @@ export function SessionIssuePanel({
   isOpeningOriginalSession = false,
   onOpenIssue,
   onOpenOriginalSession,
+  onPromoteToWorkflow,
 }: SessionIssuePanelProps) {
   const { locale, messages, t } = useI18n();
   const issueRequestKey = issueId != null ? `${projectId}:${issueId}` : null;
@@ -394,6 +397,20 @@ export function SessionIssuePanel({
           <p className="session-issue-panel__resume-hint">{unavailableHint}</p>
         ) : null}
       </section>
+
+      <SessionSkillReceiptsSection sessionId={session?.sessionId ?? null} />
+
+      {issueId == null && onPromoteToWorkflow ? (
+        <Button
+          className="session-issue-panel__promote-button"
+          size="sm"
+          type="button"
+          variant="default"
+          onClick={onPromoteToWorkflow}
+        >
+          {t("agentsFeature.promoteToWorkflowAndCreateIssue")}
+        </Button>
+      ) : null}
     </div>
   );
 }

@@ -13,6 +13,16 @@
     );
 }
 
+.agents-workspace--with-right-rail {
+  grid-template-columns: minmax(0, 1fr) 38px;
+}
+
+.agents-workspace--with-right-rail.agents-workspace--with-side-panel {
+  grid-template-columns:
+    minmax(0, 1fr) 8px var(--session-side-panel-width, 400px)
+    38px;
+}
+
 .session-side-panel-splitter {
   position: relative;
   min-height: 0;
