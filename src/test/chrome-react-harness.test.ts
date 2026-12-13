@@ -6,6 +6,7 @@ import {
   buildChromeReactAssets,
   CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   CHROME_REACT_BUILD_TIMEOUT_MS,
+  CHROME_REACT_DIAGNOSTIC_HELPERS,
   runChromeReactMeasurement,
 } from "./chrome-react-harness";
 
@@ -139,5 +140,14 @@ describe("chrome-react-harness", () => {
         runMeasurement: runMeasurement as never,
       }),
     ).rejects.toThrow(/requires either/i);
+  });
+
+  it("CHROME_REACT_DIAGNOSTIC_HELPERS 提供 react-crash 优先报错与超时可见按钮快照", () => {
+    expect(CHROME_REACT_DIAGNOSTIC_HELPERS).toContain("waitForWithDiagnostics");
+    expect(CHROME_REACT_DIAGNOSTIC_HELPERS).toContain(
+      '[data-testid="react-crash"]',
+    );
+    expect(CHROME_REACT_DIAGNOSTIC_HELPERS).toContain("visibleButtons=");
+    expect(CHROME_REACT_DIAGNOSTIC_HELPERS).toContain("runtimeErrors");
   });
 });

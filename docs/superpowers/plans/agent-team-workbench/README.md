@@ -9,7 +9,7 @@
 | 总纲 GitHub Issue | `#13`（`https://github.com/kafka0102/redwhisk/issues/13`） |
 | 主设计文档 1 | [Agent Team 可行性评估与初步方案](../../specs/2026-12-10-agent-team-feasibility-and-preliminary-proposal.md) |
 | 主设计文档 2 | [统一 Issue 来源与进度同步设计](../../specs/2026-12-11-unified-issue-source-and-progress-sync-design.md) |
-| 最终交互原型 | [Agent Team 工作台交互原型](../../specs/agent-team-workbench-prototype/index.html) |
+| 最终交互原型 | [Agent Team 工作台交互原型](../../specs/agent-team-workbench-prototype/index.html)（仅入口壳；源码分布于同目录 `app.js` 壳与路由 / `views-board.js` 看板与执行 / `views-studio.js` 工作室 / `views-settings.js` 设置 / `data.js` / `actions.js` / `styles.css`） |
 | 基线分支 | 以合入后的仓库 `base` 分支为准（每个任务均基于最新 `base` 分支开启并校准） |
 | 状态 | 进行中（已完成任务 6 / `#19`，待启动任务 7 / `#20`） |
 

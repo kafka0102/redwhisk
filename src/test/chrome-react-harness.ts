@@ -248,3 +248,36 @@ ${safeJs}
     html,
   });
 }
+
+/**
+ * 供交互式浏览器 harness 嵌入使用的标准诊断等待片段：
+ * 优先捕捉 `[data-testid="react-crash"]`，超时时转储可见按钮摘要与运行时错误。
+ */
+export const CHROME_REACT_DIAGNOSTIC_HELPERS = `
+async function waitForWithDiagnostics(read, label, options) {
+  const maxAttempts = (options && options.maxAttempts) || 60;
+  const intervalMs = (options && options.intervalMs) || 25;
+  const runtimeErrors = (options && options.runtimeErrors) || [];
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const crash = document.querySelector('[data-testid="react-crash"]');
+    if (crash) {
+      throw new Error("React crashed before " + label + ": " + crash.textContent);
+    }
+    const value = read();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+  const visibleButtons = Array.from(document.querySelectorAll("button"))
+    .filter((btn) => btn.offsetParent !== null)
+    .slice(0, 12)
+    .map((btn) => btn.getAttribute("aria-label") || btn.textContent?.trim() || "(unnamed)");
+  throw new Error(
+    "timeout waiting for " +
+      label +
+      " | errors=" +
+      runtimeErrors.join("; ") +
+      " | visibleButtons=" +
+      JSON.stringify(visibleButtons),
+  );
+}
+`.trim();

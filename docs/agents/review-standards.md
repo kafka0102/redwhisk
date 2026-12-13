@@ -38,7 +38,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 ## 缺省值与门控隔离
 
-新增可选 prop 的默认值与每个独立布尔门控，按 [测试策略](../testing/strategy.md#验收重点) 必须具备单独的省略或隔离反例测试；缺失「删掉就红」测试时 Spec 不通过。检出一处同源叠层冗余门控时，须在当轮通扫本票 diff 全部文件同类叠层并一次性列出，避免同一类问题分多轮打回。异步/受控菜单或浮层自动关闭类测试，须前置断言目标处于打开态，且触发状态切换的动作不得顺带触发外部 `mousedown`/`blur` 等伴随关闭监听器，确保删掉目标复位代码后测试必红。外层调用与内层实现同用正向或否定布尔变量做门控时，逐层核对取反语义是否一致，防止内外反转导致静默跳过。多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`；孤立的 `completed` 终态比较已由 `eslint-rules/no-raw-terminal-issue-status.js`（`local/no-raw-terminal-issue-status`）拦截。
+新增可选 prop 的默认值与每个独立 `&&` / `||` 布尔门控（固定一边为真、翻转另一边为假），按 [测试策略](../testing/strategy.md#验收重点) 与 `scripts/check-diff-gate-checklist.mjs` 输出清单核验：每项均须具备单独的「删掉即红」省略或反例隔离测试，缺失时 Spec 不通过。检出一处同源叠层冗余门控时，须在当轮通扫本票 diff 全部文件同类叠层并一次性列出，避免同一类问题分多轮打回。异步/受控浮层自动关闭测试须先断言处于打开态，且触发动作不得顺带触发外部 `mousedown`/`blur` 监听器；外层调用与内层实现复用正向/否定布尔门控时逐层核对取反语义一致；多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`（孤立 `completed` 比较由 `local/no-raw-terminal-issue-status` 拦截）。
 
 ## 主从切换与异步代际隔离
 

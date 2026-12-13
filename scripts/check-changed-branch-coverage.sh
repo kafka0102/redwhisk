@@ -432,4 +432,13 @@ console.error(
 );
 process.exit(1);
 NODE
+  if [[ -f "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" ]]; then
+    if [[ "${mode}" == "from" ]]; then
+      DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --from "${from_ref}" || true
+    elif [[ "${mode}" == "files" ]]; then
+      DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --files "${prod_files[@]}" || true
+    else
+      DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" || true
+    fi
+  fi
 fi

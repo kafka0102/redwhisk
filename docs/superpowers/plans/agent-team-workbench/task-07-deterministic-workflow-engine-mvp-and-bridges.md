@@ -98,7 +98,7 @@
 
 ## 计划校准
 
-（待开工校准；已同步任务 04 `#17` 实际落盘的 `0076` 六张配置表、`WorkflowNodeConfig` 四原语与 `get_workflow_execution_snapshot` 冻结快照契约，任务 05 `#18` 交付的 `SmartLaunchPayload`、`resolveWorkflowTransitionLaunch` 替换点与 `planning` 启动放行，以及任务 06 `#19` 交付的 `externalWaitingConfirmSessionIds`、`ExecutionDisplayMeta`、`SingleWindowSessionsPaneProps` 门禁/工作流回调与 `member:${number}` 保活 Tab 契约，见「上游承接」）
+（待开工校准；已同步任务 04 `#17` 实际落盘的 `0076` 六张配置表、`WorkflowNodeConfig` 四原语与 `get_workflow_execution_snapshot` 冻结快照契约，任务 05 `#18` 交付的 `SmartLaunchPayload`、`resolveWorkflowTransitionLaunch` 替换点与 `planning` 启动放行，以及任务 06 `#19` 交付的 `externalWaitingConfirmSessionIds`、`ExecutionDisplayMeta`、`SingleWindowSessionsPaneProps` 门禁/工作流回调与 `member:${number}` 保活 Tab 契约，见「上游承接」。注意前端 500 行近阈值热点文件：`src/features/agents/composer/use-agent-composer.ts`（494）、`src/features/agents/composer/agent-model-picker.tsx`（492）、`src/features/agents/single-window/use-single-window-draft.ts`（488）、`src/features/agents/single-window/single-window-sessions-pane.tsx`（487）、`src/app/single-window/use-single-window-workbench.ts`（482）、`src/features/agents/session-workspace/session-workspace-tabs.tsx`（481）、`src/app/single-window/single-window-sidebar.tsx`（477），开工涉及这些宿主时先抽离独立工作流编排 hook 再接入）
 
 ## 完成记录
 
