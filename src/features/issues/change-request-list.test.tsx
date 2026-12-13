@@ -198,10 +198,18 @@ describe("change request list", () => {
       ...document.querySelectorAll<HTMLElement>(".change-request-row"),
     ];
     expect(rows).toHaveLength(6);
-    expect(rows[0]).toHaveTextContent(
-      "#132 · feat/remote-issue → main · yujianjia · 2 分钟前 · 3/4 通过",
-    );
+    expect(rows[0]).toHaveTextContent("#132");
+    expect(rows[0]).toHaveTextContent("Remote issue sync");
+    expect(rows[0]).toHaveTextContent("#12");
+    expect(rows[0]).toHaveTextContent("#128");
+    expect(rows[0]).toHaveTextContent("feat/remote-issue → main");
+    expect(rows[0]).toHaveTextContent("3/4 通过");
+    expect(rows[0]).toHaveTextContent("OPEN");
+    expect(rows[0]).toHaveTextContent("2 分钟前");
+    expect(rows[0]).toHaveTextContent("yujianjia");
     expect(rows[0]).not.toHaveTextContent("#12 · 本地标题");
+    expect(rows[1]).toHaveTextContent("DRAFT");
+    expect(rows[5]).toHaveTextContent("MERGED");
     expect(rows[2]).toHaveTextContent("0/0 通过");
     expect(rows[3]).not.toHaveTextContent("未知");
     expect(
@@ -334,10 +342,11 @@ describe("change request list", () => {
     const meta = document.querySelector(".change-request-meta");
     expect(row).not.toBeNull();
     expect(title).not.toBeNull();
-    expect(meta).toHaveTextContent(
-      "#132 · feat/remote-issue → main · yujianjia · 2 分钟前 · 3/4 通过",
-    );
-    expect(row!.children).toHaveLength(2);
+    expect(row).toHaveTextContent("#132");
+    expect(row).toHaveTextContent("feat/remote-issue → main");
+    expect(row).toHaveTextContent("3/4 通过");
+    expect(row).toHaveTextContent("OPEN");
+    expect(meta).toHaveTextContent("yujianjia");
     fireEvent.click(screen.getByRole("button", { name: "Remote issue sync" }));
     expect(onOpenDetail).toHaveBeenCalledWith(
       expect.objectContaining({ number: 132, provider: "github" }),
@@ -493,37 +502,39 @@ describe("change request list", () => {
     ).toBeInTheDocument();
   });
 
-  it("hides a zero tab count until the source mode is known", async () => {
+  it("IssueBoardHeader 不再渲染双 Tab，最右侧 PR 图标按钮在 pullRequestCount > 0 时显示数字，为 0 或 null 时隐藏", () => {
+    const onPaneChange = vi.fn();
     const { rerender } = renderList(
       "en",
       <IssueBoardHeader
         issueCount={4}
         pane="issues"
         sourceMode={null}
-        onPaneChange={vi.fn()}
+        onPaneChange={onPaneChange}
       />,
     );
-    expect(
-      screen
-        .getByRole("tab", { name: "Pull requests" })
-        .querySelector(".issue-board-tab__count"),
-    ).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Issues" })).toBeInTheDocument();
+    expect(screen.getByText("4")).toBeInTheDocument();
+    const prBtnNull = screen.getByRole("button", { name: /Pull requests/i });
+    expect(prBtnNull.querySelector(".issue-board-pr-btn__count")).toBeNull();
+    expect(prBtnNull).not.toHaveTextContent("0");
 
     rerender(
       <I18nProvider initialLocale="en">
         <IssueBoardHeader
           issueCount={4}
           pane="issues"
+          pullRequestCount={0}
           sourceMode="local"
-          onPaneChange={vi.fn()}
+          onPaneChange={onPaneChange}
         />
       </I18nProvider>,
     );
-    expect(
-      screen
-        .getByRole("tab", { name: "Pull requests" })
-        .querySelector(".issue-board-tab__count")?.textContent,
-    ).toBe("0");
+    const prBtnZero = screen.getByRole("button", { name: /Pull requests/i });
+    expect(prBtnZero.querySelector(".issue-board-pr-btn__count")).toBeNull();
+    expect(prBtnZero).not.toHaveTextContent("0");
 
     rerender(
       <I18nProvider initialLocale="en">
@@ -532,57 +543,60 @@ describe("change request list", () => {
           pane="issues"
           pullRequestCount={8}
           sourceMode="remote"
-          onPaneChange={vi.fn()}
+          onPaneChange={onPaneChange}
         />
       </I18nProvider>,
     );
-    expect(await screen.findByText("8")).toBeInTheDocument();
+    const prBtnWithCount = screen.getByRole("button", {
+      name: /Pull requests/i,
+    });
+    expect(
+      prBtnWithCount.querySelector(".issue-board-pr-btn__count"),
+    ).toHaveTextContent("8");
+    fireEvent.click(prBtnWithCount);
+    expect(onPaneChange).toHaveBeenCalledWith("pullRequests");
   });
 
-  it("uses Merge requests for GitLab tabs and keeps Pull requests otherwise", () => {
+  it("PR 列表顶栏左侧展示纯「返回」、Pull Requests / Merge Requests 标题与数量，点击返回触发 issues", () => {
+    const onPaneChange = vi.fn();
     const { rerender } = renderList(
       "zh",
       <IssueBoardHeader
         issueCount={4}
-        pane="issues"
+        pane="pullRequests"
         provider="gitlab"
+        pullRequestCount={3}
         sourceMode="remote"
-        onPaneChange={vi.fn()}
+        onPaneChange={onPaneChange}
       />,
     );
+    expect(screen.queryByRole("tab")).toBeNull();
+    const backBtn = screen.getByRole("button", { name: "返回" });
+    expect(backBtn).toHaveTextContent("返回");
+    expect(backBtn.querySelector("svg")).not.toBeNull();
     expect(
-      screen.getByRole("tab", { name: "Merge requests" }),
+      screen.getByRole("heading", { name: "Merge Requests" }),
     ).toBeInTheDocument();
-
-    rerender(
-      <I18nProvider initialLocale="en">
-        <IssueBoardHeader
-          issueCount={4}
-          pane="issues"
-          provider="gitlab"
-          sourceMode="local"
-          onPaneChange={vi.fn()}
-        />
-      </I18nProvider>,
-    );
-    expect(
-      screen.getByRole("tab", { name: "Merge requests" }),
-    ).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
+    fireEvent.click(backBtn);
+    expect(onPaneChange).toHaveBeenCalledWith("issues");
 
     rerender(
       <I18nProvider initialLocale="zh">
         <IssueBoardHeader
           issueCount={4}
-          pane="issues"
+          pane="pullRequests"
           provider="github"
+          pullRequestCount={5}
           sourceMode="remote"
-          onPaneChange={vi.fn()}
+          onPaneChange={onPaneChange}
         />
       </I18nProvider>,
     );
     expect(
-      screen.getByRole("tab", { name: "Pull requests" }),
+      screen.getByRole("heading", { name: "Pull Requests" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
 
     rerender(
       <I18nProvider initialLocale="zh">
@@ -592,7 +606,7 @@ describe("change request list", () => {
             pane="pullRequests"
             provider={null}
             sourceMode={null}
-            onPaneChange={vi.fn()}
+            onPaneChange={onPaneChange}
           />
           <ChangeRequestList
             now={NOW}
@@ -604,11 +618,63 @@ describe("change request list", () => {
         </>
       </I18nProvider>,
     );
-    const tab = screen.getByRole("tab", { name: "Pull requests" });
-    expect(tab.querySelector(".issue-board-tab__count")).toBeNull();
-    expect(screen.queryByText("0")).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByRole("button", { name: "去设置连接" })).toBeNull();
     expect(screen.queryByText("Pull requests 还没有连接")).toBeNull();
+  });
+
+  it("IssueBoardHeader pullRequestListCount 在 remote 时覆盖 pullRequestCount、local 时隐藏、省略时回退", () => {
+    const onPaneChange = vi.fn();
+    const { container, rerender } = renderList(
+      "zh",
+      <IssueBoardHeader
+        issueCount={4}
+        pane="pullRequests"
+        provider="github"
+        pullRequestCount={2}
+        pullRequestListCount={8}
+        sourceMode="remote"
+        onPaneChange={onPaneChange}
+      />,
+    );
+    expect(
+      container.querySelector(".issue-board-tab__count"),
+    ).toHaveTextContent("8");
+    expect(screen.queryByText("2")).toBeNull();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <IssueBoardHeader
+          issueCount={4}
+          pane="pullRequests"
+          provider="github"
+          pullRequestCount={2}
+          pullRequestListCount={8}
+          sourceMode="local"
+          onPaneChange={onPaneChange}
+        />
+      </I18nProvider>,
+    );
+    expect(container.querySelector(".issue-board-tab__count")).toBeNull();
+    expect(screen.queryByText("8")).toBeNull();
+    expect(screen.queryByText("2")).toBeNull();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <IssueBoardHeader
+          issueCount={4}
+          pane="pullRequests"
+          provider="github"
+          pullRequestCount={2}
+          sourceMode="remote"
+          onPaneChange={onPaneChange}
+        />
+      </I18nProvider>,
+    );
+    expect(
+      container.querySelector(".issue-board-tab__count"),
+    ).toHaveTextContent("2");
+    expect(screen.queryByText("8")).toBeNull();
   });
 
   it("shows GitLab empty copy and region names in Chinese", () => {
@@ -778,12 +844,12 @@ describe("change request list", () => {
     );
     expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
     expect(isTauriDragRegionTarget(header)).toBe(true);
-    const tabs = header.querySelector(".issue-board-tabs")!;
     const actions = header.querySelector(".issue-surface-header__actions")!;
-    expect(tabs).toHaveAttribute("data-tauri-drag-region", "false");
     expect(actions).toHaveAttribute("data-tauri-drag-region", "false");
-    expect(isTauriDragRegionTarget(tabs)).toBe(false);
     expect(isTauriDragRegionTarget(actions)).toBe(false);
+    expect(
+      isTauriDragRegionTarget(header.querySelector(".issue-board-pr-btn")!),
+    ).toBe(false);
 
     rerender(
       <I18nProvider initialLocale="zh">
@@ -801,5 +867,39 @@ describe("change request list", () => {
         header.querySelector(".issue-surface-header__title")!,
       ),
     ).toBe(true);
+    expect(header.querySelector(".issue-board-pr-btn")).toBeNull();
+  });
+
+  it("作者与审阅为空时隐藏摘要行，linkedIssue 无 #前缀时回退 #issueId", () => {
+    const { container } = renderList(
+      "zh",
+      <ChangeRequestList
+        filter="open"
+        now={NOW}
+        response={{
+          ...emptyResponse(),
+          rows: [
+            row({
+              id: 301,
+              number: 301,
+              title: "No summary PR",
+              authorLogin: null,
+              reviewDecision: "pending",
+              checksOk: null,
+              checksFailed: null,
+              checksPending: null,
+              linkedIssues: [
+                { issueId: 88, label: "Plain title", linkKind: "branch" },
+              ],
+            }),
+          ],
+        }}
+        sourceMode="remote"
+      />,
+    );
+
+    const rowEl = container.querySelector(".change-request-row")!;
+    expect(rowEl).toHaveTextContent("#88");
+    expect(rowEl.querySelector(".change-request-meta")).toBeNull();
   });
 });

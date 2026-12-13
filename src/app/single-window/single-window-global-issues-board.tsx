@@ -284,8 +284,10 @@ export function SingleWindowGlobalIssuesBoard({
   );
 
   useEffect(() => {
-    onIssueCountChange?.(totalIssueCount);
-  }, [onIssueCountChange, totalIssueCount]);
+    if (!isLoading) {
+      onIssueCountChange?.(totalIssueCount);
+    }
+  }, [isLoading, onIssueCountChange, totalIssueCount]);
 
   async function handleLoadMore(status: IssueStatus) {
     if (loadingMoreRef.current.has(status)) {

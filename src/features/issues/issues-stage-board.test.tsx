@@ -225,7 +225,9 @@ describe("IssuesActivity 7 阶段看板自适应与迁移刷新", () => {
       "已完成",
       "已取消",
     ]);
-    expect(screen.getByRole("tab", { name: /Issues/ })).toHaveTextContent("13");
+    expect(
+      screen.getByRole("heading", { name: "Issues" }).parentElement,
+    ).toHaveTextContent("13");
     view7.unmount();
 
     // 6 列：关闭 cancelled，顶栏总数应排除 cancelled 的 4 条 -> 9
@@ -243,7 +245,9 @@ describe("IssuesActivity 7 阶段看板自适应与迁移刷新", () => {
     expect(
       within(kanban6).queryByRole("region", { name: "已取消" }),
     ).toBeNull();
-    expect(screen.getByRole("tab", { name: /Issues/ })).toHaveTextContent("9");
+    expect(
+      screen.getByRole("heading", { name: "Issues" }).parentElement,
+    ).toHaveTextContent("9");
     view6.unmount();
 
     // 5 列：仅开 planning
@@ -259,7 +263,9 @@ describe("IssuesActivity 7 阶段看板自适应与迁移刷新", () => {
     );
     const kanban5 = await screen.findByRole("region", { name: "Issues 看板" });
     expect(kanban5).toHaveAttribute("data-lane-count", "5");
-    expect(screen.getByRole("tab", { name: /Issues/ })).toHaveTextContent("8");
+    expect(
+      screen.getByRole("heading", { name: "Issues" }).parentElement,
+    ).toHaveTextContent("8");
     view5.unmount();
 
     // 4 列：可选阶段全关
@@ -281,7 +287,9 @@ describe("IssuesActivity 7 阶段看板自适应与迁移刷新", () => {
         .getAllByRole("heading", { level: 3 })
         .map((heading) => heading.textContent),
     ).toEqual(["待办", "进行中", "待验收", "已完成"]);
-    expect(screen.getByRole("tab", { name: /Issues/ })).toHaveTextContent("7");
+    expect(
+      screen.getByRole("heading", { name: "Issues" }).parentElement,
+    ).toHaveTextContent("7");
   });
 
   it("收到 migratedIssueCount > 0 且包含当前 projectId 的阶段变更事件时静默重载，否则不重刷", async () => {

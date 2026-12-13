@@ -53,7 +53,7 @@ export interface SingleWindowIssuesViewProps {
   onOpenProjectSettings: () => void;
 }
 
-/** 单窗口统一 Issues & PR 视图：单项目态直挂双 Tab IssuesActivity，All 态常驻顶部双 Tab 栏。 */
+/** 单窗口统一 Issues & PR 视图：单项目态直挂 IssuesActivity，All 态展示全局看板与全宽 PR 列表/详情流。 */
 export function SingleWindowIssuesView({
   projects,
   projectScope,
@@ -263,9 +263,12 @@ export function SingleWindowIssuesView({
     }
   }
 
-  const isBoardListHeaderVisible =
-    allBoardPane === "issues" ? !drillProject : !allPrDetailOpen;
-  const headerActions = !isBoardListHeaderVisible ? undefined : allBoardPane ===
+  const isPrDetailVisible =
+    allBoardPane === "pullRequests" &&
+    (allPrDetailOpen || allOpenPrDetail != null);
+  const showOuterBoardHeader =
+    allBoardPane === "issues" ? !drillProject : !isPrDetailVisible;
+  const headerActions = !showOuterBoardHeader ? undefined : allBoardPane ===
     "issues" ? (
     <>
       {allIssuesSync.hasSyncableProjects ? (
@@ -297,26 +300,31 @@ export function SingleWindowIssuesView({
 
   return (
     <div className="sw-global-issues-shell">
-      <IssueBoardHeader
-        actions={headerActions}
-        dragRegion
-        issueCount={resolvedGlobalIssueCount}
-        pane={allBoardPane}
-        pullRequestCount={allChangeRequestData.response?.tabCount ?? null}
-        sourceMode="mixed"
-        onPaneChange={handleAllPaneChange}
-      />
+      {showOuterBoardHeader ? (
+        <IssueBoardHeader
+          actions={headerActions}
+          dragRegion
+          issueCount={resolvedGlobalIssueCount}
+          pane={allBoardPane}
+          pullRequestCount={allChangeRequestData.response?.counts.open ?? null}
+          pullRequestListCount={allChangeRequestData.response?.tabCount ?? null}
+          sourceMode="mixed"
+          onPaneChange={handleAllPaneChange}
+        />
+      ) : null}
       {allBoardPane === "pullRequests" ? (
         <ChangeRequestPanel
           key="all"
           projectId={null}
           sourceMode="mixed"
           provider={null}
+          dragRegion
           data={allChangeRequestData}
           openDetail={allOpenPrDetail}
           resetDetailSignal={allPrResetSignal}
           onOpenDetailConsumed={() => {
             setAllOpenPrDetail(null);
+            setAllPrDetailOpen(false);
             onPrOpenDetailConsumed?.();
           }}
           onDetailOpenChange={setAllPrDetailOpen}
@@ -350,6 +358,7 @@ export function SingleWindowIssuesView({
         <IssuesActivity
           key={drillProject.id}
           projectId={drillProject.id}
+          dragRegion
           hideBoardHeader
           onCloseToParent={onExitIssuesDrill}
           externalPaneRequest={externalPaneRequest}

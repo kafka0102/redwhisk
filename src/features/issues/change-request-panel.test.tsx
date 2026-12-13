@@ -827,4 +827,71 @@ describe("change request auto sync", () => {
     ).toBeInTheDocument();
     expect(initialNonZeroConsumed).not.toHaveBeenCalled();
   });
+
+  it("列表进详情渲染带可见「返回」文案按钮并支持返回列表，openDetail 跨项目切换时隔离重挂", async () => {
+    listMock.mockResolvedValue(response());
+    getDetailMock.mockImplementation(() => new Promise(() => undefined));
+    const onOpenDetailConsumed = vi.fn();
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={1}
+          sourceMode="remote"
+          provider="github"
+          onOpenDetailConsumed={onOpenDetailConsumed}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+
+    fireEvent.click(screen.getByRole("button", { name: "Kept" }));
+    await flush();
+
+    const backBtn = screen.getByRole("button", { name: "返回" });
+    expect(backBtn).toHaveTextContent("返回");
+    expect(backBtn).not.toHaveTextContent("返回列表");
+    expect(backBtn.querySelector("svg")).not.toBeNull();
+
+    fireEvent.click(backBtn);
+    await flush();
+    expect(screen.getByRole("heading", { name: "Kept" })).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={null}
+          sourceMode="mixed"
+          openDetail={{ projectId: 1, provider: "github", number: 10 }}
+          onOpenDetailConsumed={onOpenDetailConsumed}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    expect(getDetailMock).toHaveBeenCalledWith({
+      projectId: 1,
+      provider: "github",
+      number: 10,
+    });
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestPanel
+          projectId={null}
+          sourceMode="mixed"
+          openDetail={{ projectId: 2, provider: "github", number: 10 }}
+          onOpenDetailConsumed={onOpenDetailConsumed}
+        />
+      </I18nProvider>,
+    );
+    await flush();
+    expect(getDetailMock).toHaveBeenCalledWith({
+      projectId: 2,
+      provider: "github",
+      number: 10,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "返回" }));
+    expect(onOpenDetailConsumed).toHaveBeenCalled();
+  });
 });

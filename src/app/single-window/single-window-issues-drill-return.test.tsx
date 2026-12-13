@@ -474,9 +474,9 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
     await screen.findByRole("region", { name: "全局 Issues 看板" });
     await screen.findByText("Alpha 待办任务");
     await waitFor(() => {
-      expect(screen.getByRole("tab", { name: /^Issues/ })).toHaveTextContent(
-        "Issues2",
-      );
+      expect(
+        screen.getByRole("heading", { name: "Issues" }).parentElement,
+      ).toHaveTextContent("Issues2");
     });
 
     await user.click(screen.getByRole("button", { name: "Alpha 待办任务" }));
@@ -488,9 +488,9 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
     expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
-    expect(screen.getByRole("tab", { name: /^Issues/ })).toHaveTextContent(
-      "Issues2",
-    );
+    expect(
+      screen.queryByRole("heading", { name: "Issues" }),
+    ).not.toBeInTheDocument();
 
     const titleInput = (await screen.findByLabelText(
       "标题",
@@ -958,9 +958,9 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
 
     await screen.findByRole("region", { name: "全局 Issues 看板" });
     await waitFor(() => {
-      expect(screen.getByRole("tab", { name: /^Issues/ })).toHaveTextContent(
-        "Issues2",
-      );
+      expect(
+        screen.getByRole("heading", { name: "Issues" }).parentElement,
+      ).toHaveTextContent("Issues2");
     });
   });
 });

@@ -694,11 +694,14 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
       screen.queryByRole("heading", { name: /#77 ·/ }),
     ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     expect(
       await screen.findByRole("heading", { name: "Persistent tab PR" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /^Issues/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     ).toBeInTheDocument();
@@ -731,10 +734,9 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
         name: "#77 · Persistent tab PR 77",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Pull requests/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(
+      screen.queryByRole("tab", { name: /^Issues|Pull requests/i }),
+    ).toBeNull();
     expect(
       screen.queryByRole("textbox", { name: "标题" }),
     ).not.toBeInTheDocument();
@@ -742,11 +744,12 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
       screen.queryByRole("region", { name: "Issue 详情" }),
     ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: /^Issues/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(onConsumedPassed).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     ).toBeInTheDocument();
-    expect(onConsumedPassed).toHaveBeenCalledTimes(1);
     second.unmount();
 
     // 3. 碰撞夹具（只读 running issue）+ requestedChangeRequest -> 直达 PR 详情不被只读详情遮挡
@@ -1019,8 +1022,8 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
     );
     expect(onExternalPaneApplied).toHaveBeenCalledTimes(2);
 
-    // 2d. 当前在内部 PR Tab（即使传了 onExternalPaneApplied，内部点击 PR Tab 仍正常回列表；externalPaneRequest={pane:"issues", token:3} 切回 Issues 并触发）
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    // 2d. 当前在内部 PR 列表（即使传了 onExternalPaneApplied，详情返回仍正常回列表；externalPaneRequest={pane:"issues", token:3} 切回 Issues 并触发）
+    await user.click(screen.getByRole("button", { name: /Pull requests/i }));
     await user.click(
       await screen.findByRole("button", { name: "Persistent tab PR" }),
     );
@@ -1029,8 +1032,8 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
         name: "#77 · Persistent tab PR 77",
       }),
     ).toBeInTheDocument();
-    // 内部再点 PR Tab 应走内部重置回列表（不误调用 onExternalPaneApplied）
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    // 详情返回走内部退回列表（不误调用 onExternalPaneApplied）
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("heading", { name: "Persistent tab PR" }),
     ).toBeInTheDocument();

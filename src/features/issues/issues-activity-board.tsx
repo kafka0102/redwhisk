@@ -51,36 +51,39 @@ export function IssuesActivityHeader({
   dragRegion: boolean;
   onPaneChange: (pane: IssueBoardPane) => void;
 }): JSX.Element | null {
-  if (hideBoardHeader) {
+  if (
+    hideBoardHeader ||
+    dialogMode != null ||
+    (activePane === "pullRequests" && prDetailOpen)
+  ) {
     return null;
   }
-  const isBoardListVisible =
-    dialogMode == null && (activePane === "issues" || !prDetailOpen);
   const canSyncChangeRequests =
     sourceMode === "remote" || sourceMode === "mixed";
-  const actions = !isBoardListVisible ? undefined : activePane === "issues" ? (
-    issueSyncToolbar
-  ) : canSyncChangeRequests ? (
-    <IssueSyncToolbar
-      provider={provider}
-      status={changeRequestData.status}
-      syncing={changeRequestData.syncing}
-      onRefresh={() => {
-        void changeRequestData
-          .runSync()
-          .then(changeRequestData.noteManualResult);
-      }}
-    />
-  ) : undefined;
-  const headerPane: IssueBoardPane = dialogMode != null ? "issues" : activePane;
+  const actions =
+    activePane === "issues" ? (
+      issueSyncToolbar
+    ) : canSyncChangeRequests ? (
+      <IssueSyncToolbar
+        provider={provider}
+        status={changeRequestData.status}
+        syncing={changeRequestData.syncing}
+        onRefresh={() => {
+          void changeRequestData
+            .runSync()
+            .then(changeRequestData.noteManualResult);
+        }}
+      />
+    ) : undefined;
 
   return (
     <IssueBoardHeader
       actions={actions}
       dragRegion={dragRegion}
       issueCount={issueCount}
-      pane={headerPane}
-      pullRequestCount={changeRequestData.response?.tabCount ?? null}
+      pane={activePane}
+      pullRequestCount={changeRequestData.response?.counts.open ?? null}
+      pullRequestListCount={changeRequestData.response?.tabCount ?? null}
       showPaneTabs={!hasExternalChangeRequestHandler}
       sourceMode={sourceMode}
       provider={provider}

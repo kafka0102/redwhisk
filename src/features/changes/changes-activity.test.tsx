@@ -319,8 +319,10 @@ describe("ChangesActivity", () => {
     expect(dot).toHaveStyle({ backgroundColor: "rgb(22, 163, 74)" });
 
     const backButton = screen.getByRole("button", {
-      name: "Back to project list",
+      name: "Back",
     });
+    expect(backButton).toHaveTextContent("Back");
+    expect(backButton).not.toHaveTextContent("Back to project list");
     await user.click(backButton);
     expect(onBackToProjectList).toHaveBeenCalledTimes(1);
     unmount();

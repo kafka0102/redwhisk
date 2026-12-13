@@ -349,8 +349,8 @@ describe("SessionWorkspacePane Subagent 集成", () => {
     expect(onSelectWorkspaceTab).not.toHaveBeenCalled();
     expect(onCloseWorkspaceTab).not.toHaveBeenCalled();
 
-    // 点击「返回主会话」切回主会话 Tab
-    fireEvent.click(screen.getByRole("button", { name: "返回主会话" }));
+    // 点击「返回」切回主会话 Tab
+    fireEvent.click(screen.getByRole("button", { name: "返回" }));
     expect(onSelectWorkspaceTab).toHaveBeenCalledWith(10, "session");
   });
 
@@ -857,7 +857,7 @@ describe("SessionWorkspacePane Subagent 集成", () => {
     expect(missingTab).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("未找到该 Subagent")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "返回主会话" }));
+    fireEvent.click(screen.getByRole("button", { name: "返回" }));
     expect(onSelectWorkspaceTab).toHaveBeenCalledWith(10, "session");
   });
 

@@ -949,7 +949,7 @@ describe("IssuesActivity", () => {
     renderIssuesActivity();
 
     expect(
-      await screen.findByRole("tab", { name: "Issues" }),
+      await screen.findByRole("heading", { name: "Issues" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "议题" }),
@@ -2433,7 +2433,7 @@ describe("IssuesActivity", () => {
     renderIssuesActivity();
 
     const header = screen
-      .getByRole("tab", { name: "Issues" })
+      .getByRole("heading", { name: "Issues" })
       .closest("header");
     const backlogLane = await screen.findByRole("region", { name: "Backlog" });
 
@@ -5564,7 +5564,9 @@ describe("IssuesActivity", () => {
         name: "Also delete the GitLab Issue",
       }),
     ).not.toBeInTheDocument();
-    await user.click(within(editDialog).getByRole("button", { name: "Back" }));
+    await user.click(
+      within(editDialog).getByRole("button", { name: "Cancel" }),
+    );
     await user.click(screen.getByRole("button", { name: "Back" }));
 
     await user.click(
@@ -5629,7 +5631,9 @@ describe("IssuesActivity", () => {
         name: "Also delete the GitLab Issue",
       }),
     ).not.toBeInTheDocument();
-    await user.click(within(editDialog).getByRole("button", { name: "Back" }));
+    await user.click(
+      within(editDialog).getByRole("button", { name: "Cancel" }),
+    );
     await user.click(screen.getByRole("button", { name: "Back" }));
 
     await user.click(
@@ -5686,7 +5690,7 @@ describe("IssuesActivity", () => {
       }),
     );
     await user.click(
-      within(deleteDialog).getByRole("button", { name: "Back" }),
+      within(deleteDialog).getByRole("button", { name: "Cancel" }),
     );
 
     await user.click(within(form).getByRole("button", { name: "Delete" }));
@@ -5782,7 +5786,7 @@ describe("IssuesActivity", () => {
         await screen.findByRole("dialog", {
           name: "This cannot be undone. Delete the current Issue?",
         }),
-      ).getByRole("button", { name: "Back" }),
+      ).getByRole("button", { name: "Cancel" }),
     );
     expect(deleteIssueMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Back" }));
@@ -6706,7 +6710,7 @@ describe("IssuesActivity", () => {
         screen.getByRole("dialog", {
           name: "This cannot be undone. Delete the current Issue?",
         }),
-      ).getByRole("button", { name: "Back" }),
+      ).getByRole("button", { name: "Cancel" }),
     );
 
     expect(deleteIssueMock).not.toHaveBeenCalled();

@@ -373,7 +373,7 @@ vi.mock("../../features/code/code-activity", () => ({
       ) : null}
       {onBackToProjectList ? (
         <button type="button" onClick={onBackToProjectList}>
-          返回项目列表
+          返回
         </button>
       ) : null}
     </div>
@@ -410,7 +410,7 @@ vi.mock("../../features/changes/changes-activity", () => ({
       ) : null}
       {onBackToProjectList ? (
         <button type="button" onClick={onBackToProjectList}>
-          返回项目列表
+          返回
         </button>
       ) : null}
       <button
@@ -819,13 +819,13 @@ describe("SingleWindowWorkbenchApp", () => {
       await screen.findByTestId("mock-unified-settings"),
     ).toHaveTextContent("UnifiedSettings:project-issues");
 
-    // All 态 Pull requests Tab -> project-issues
+    // All 态 PR 图标入口 -> project-issues
     await user.click(
       screen.getByRole("button", { name: /redwhisk \(切换项目范围\)/ }),
     );
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "Issues" }));
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    await user.click(screen.getByRole("button", { name: /Pull requests/i }));
     expect(await screen.findByTestId("mock-pr-panel")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "打开 PR 项目设置" }));
     expect(
@@ -941,8 +941,8 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(screen.queryByText("选择一个项目以继续")).not.toBeInTheDocument();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
-    // All 态冷启动在 Issues 内切 Pull requests Tab 直接渲染跨项目 PR 列表，不展示项目引导也不加载终端
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    // All 态冷启动在 Issues 内点击 PR 图标入口直接渲染跨项目 PR 列表，不展示项目引导也不加载终端
+    await user.click(screen.getByRole("button", { name: /Pull requests/i }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-pr-panel")).toHaveTextContent(
         "PRs:null:mixed",
@@ -1215,12 +1215,12 @@ describe("SingleWindowWorkbenchApp", () => {
       childPropsCapture.issuesActivityProps?.onOpenChangeRequest,
     ).toBeUndefined();
 
-    // 切回 All 态并打开 Pull requests Tab，点击项目 2 关联 Issue 99，同容器切到 Issues Tab 并打开 Issues:2:99（无双层返回栏）
+    // 切回 All 态并打开 PR 列表，点击项目 2 关联 Issue 99，切到 Issues:2:99（无双层返回栏）
     await user.click(
       screen.getByRole("button", { name: /redwhisk \(切换项目范围\)/ }),
     );
     await user.click(screen.getByRole("button", { name: /^所有项目/ }));
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    await user.click(screen.getByRole("button", { name: /Pull requests/i }));
     await user.click(screen.getByRole("button", { name: "打开关联 Issue 99" }));
 
     await waitFor(() => {
@@ -1232,22 +1232,16 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(
       screen.queryByRole("button", { name: "← 全部 Issues" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Issues/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(screen.queryByRole("tab", { name: /^Issues/ })).toBeNull();
 
-    // 在 All 态下钻 IssuesActivity 中点关联 PR 88，同容器切回 Pull requests Tab 并打开 PR 详情
+    // 在 All 态下钻 IssuesActivity 中点关联 PR 88，切回 PR 详情
     await user.click(screen.getByRole("button", { name: "打开关联 PR 88" }));
     await waitFor(() => {
       expect(screen.getByTestId("mock-pr-panel")).toHaveTextContent(
         "PRDetail:2:github:88",
       );
     });
-    expect(screen.getByRole("tab", { name: /Pull requests/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(screen.queryByRole("tab", { name: /Pull requests/ })).toBeNull();
 
     // 返回列表时消费并清除 prsOpenDetail
     await user.click(screen.getByRole("button", { name: "返回 PR 列表" }));
@@ -2195,7 +2189,7 @@ describe("SingleWindowWorkbenchApp", () => {
     );
 
     // 点 ← 返回引导页，重新选择 redwhisk 后顶栏仍保持所有项目
-    await user.click(screen.getByRole("button", { name: "返回项目列表" }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(screen.getByText("选择项目以查看代码")).toBeInTheDocument();
     await user.click(
       within(
@@ -2558,7 +2552,7 @@ describe("SingleWindowWorkbenchApp", () => {
     ).toBeInTheDocument();
 
     // 点 ← 返回项目列表清空记忆
-    await user.click(screen.getByRole("button", { name: "返回项目列表" }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       screen.getByRole("region", { name: "选择项目以查看代码" }),
     ).toBeInTheDocument();
@@ -2577,7 +2571,7 @@ describe("SingleWindowWorkbenchApp", () => {
     });
     expect(screen.queryByTestId("mock-changes-branch-prefix")).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "返回项目列表" }),
+      screen.queryByRole("button", { name: "返回" }),
     ).not.toBeInTheDocument();
 
     // 切回 All 保持同步记忆 B (acme-api)，恢复 branchPrefix 与返回按钮
@@ -2593,9 +2587,7 @@ describe("SingleWindowWorkbenchApp", () => {
     expect(screen.getByTestId("mock-changes-branch-prefix")).toHaveTextContent(
       "acme-api",
     );
-    expect(
-      screen.getByRole("button", { name: "返回项目列表" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "返回" })).toBeInTheDocument();
 
     // 从变更点击打开源文件直接切到独立 code 视图并传递 sourceFileOpenRequest
     await user.click(screen.getByRole("button", { name: "打开变更源文件" }));

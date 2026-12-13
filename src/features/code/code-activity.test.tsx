@@ -3314,9 +3314,8 @@ describe("CodeActivity", () => {
     expect(dot).toBeInTheDocument();
     expect(dot).toHaveStyle({ backgroundColor: "rgb(37, 99, 235)" });
 
-    const backButton = screen.getByRole("button", {
-      name: "Back to project list",
-    });
+    const backButton = screen.getByRole("button", { name: "Back" });
+    expect(backButton).toHaveTextContent("Back");
     await user.click(backButton);
     expect(onBackToProjectList).toHaveBeenCalledTimes(1);
     unmount();

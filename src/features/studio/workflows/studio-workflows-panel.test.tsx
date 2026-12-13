@@ -378,5 +378,9 @@ describe("StudioWorkflowsPanel 列表、创建、轨道与删除流", () => {
     expect(
       await screen.findByRole("textbox", { name: "工作流名称" }),
     ).toHaveValue("Bug 快速修复 副本");
+
+    const backBtn = screen.getByRole("button", { name: "返回" });
+    expect(backBtn.textContent?.trim()).toBe("返回");
+    expect(backBtn.querySelector("svg")).not.toBeNull();
   });
 });

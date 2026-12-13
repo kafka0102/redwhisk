@@ -63,6 +63,9 @@
     "cancel": "Cancel",
     "confirm": "Confirm"
   },
+  "common": {
+    "back": "Back"
+  },
   "toast": {
     "deleteSuccess": "Deleted successfully",
     "issueMarkedDone": "Issue marked as done"
@@ -321,8 +324,6 @@
     "blocked": "Blocked",
     "cancelled": "Cancelled",
     "back": "Back",
-    "backReadonly": "Back",
-    "backEditable": "Back",
     "closeAttachmentPreview": "Close attachment preview",
     "create": "Create Issue",
     "createSourceGithub": "GitHub",
@@ -444,7 +445,6 @@
     "sourceGitHub": "GitHub",
     "sourceGitLab": "GitLab",
     "issueList": "Issue list",
-    "boardTabs": "Issue tabs",
     "githubCredentialExpired": "GitHub credentials expired",
     "credentialExpired": "{{provider}} credentials expired",
     "forgeOffline": "{{provider}} is offline",
@@ -453,6 +453,10 @@
     "pullRequestsEmptyTitle": "No pull requests yet",
     "pullRequestsTab": "Pull requests",
     "mergeRequestsTab": "Merge requests",
+    "pullRequestsTitle": "Pull Requests",
+    "mergeRequestsTitle": "Merge Requests",
+    "viewPullRequests": "View Pull Requests",
+    "viewMergeRequests": "View Merge Requests",
     "changeRequests": {
       "allOpen": "All open",
       "approved": "Approved",
@@ -504,8 +508,6 @@
       "yesterday": "yesterday",
       "additionsDeletions": "+{{additions}} −{{deletions}}",
       "author": "Author:",
-      "back": "Back",
-      "backToList": "Back to list",
       "binaryFile": "This file is binary.",
       "blocked": "Blocked",
       "branches": "Branches:",
@@ -848,7 +850,6 @@
     "subagentStatusStopped": "Stopped",
     "subagentStatusEnded": "Ended",
     "openSubagentTab": "Open Subagent {{name}} in tab",
-    "subagentBackToMain": "Back to main session",
     "subagentNotFound": "Subagent not found",
     "subagentRunningCount": "{{count}} running",
     "subagentDefaultName": "Subagent {{ordinal}}",
@@ -950,7 +951,6 @@
     "sessionTab": "Session",
     "codeTab": "Code",
     "loadingCode": "Loading code workspace...",
-    "backToProjectList": "Back to project list",
     "addSessionTool": "Add session tool",
     "switchToTerminal": "Switch to TUI",
     "switchToMessages": "Switch to messages",
@@ -2038,7 +2038,6 @@
       "createSubmit": "Create",
       "creating": "Creating...",
       "createSuccess": "Team created.",
-      "back": "Back",
       "untitled": "Untitled Team",
       "setDefault": "Set as Default",
       "setDefaultSuccess": "Set as default team.",
@@ -2149,7 +2148,6 @@
       "templateSingleDesc": "Minimalist pipeline where a single member implements and verifies changes directly.",
       "templateBlankName": "Blank Pipeline",
       "templateBlankDesc": "Blank pipeline starting from a single default step.",
-      "back": "Back",
       "workflowNameAria": "Workflow Name",
       "untitled": "Untitled Workflow",
       "defaultTeamLabel": "Default Team",

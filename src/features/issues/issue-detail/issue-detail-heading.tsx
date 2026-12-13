@@ -1,7 +1,6 @@
 import type { JSX } from "react";
-import { ArrowLeft } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { BackButton } from "../../../shared/layout/back-button";
 
 export function IssueDetailHeading({
   title,
@@ -12,22 +11,18 @@ export function IssueDetailHeading({
 }: {
   title: string;
   numberLabel?: string;
-  backLabel: string;
+  backLabel?: string;
   disabled?: boolean;
   onBack: () => void;
 }): JSX.Element {
   return (
     <div className="issue-detail-heading">
-      <Button
-        aria-label={backLabel}
+      <BackButton
         className="issues-button"
         disabled={disabled}
-        type="button"
-        variant="secondary"
+        label={backLabel}
         onClick={onBack}
-      >
-        <ArrowLeft aria-hidden="true" size={16} strokeWidth={1.9} />
-      </Button>
+      />
       <h2 className="issue-surface-header__title">
         {numberLabel ? (
           <>

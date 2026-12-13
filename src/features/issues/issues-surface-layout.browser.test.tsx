@@ -900,21 +900,36 @@ html, body { width: 900px; height: 500px; margin: 0; }
   <article class="change-request-row">
     <button class="change-request-row__hit" type="button"></button>
     <div class="change-request-title">
-      <span class="change-request-state change-request-state--open"></span>
-      <div class="change-request-title__text">
-        <h3 id="first-title">First pull request</h3>
-        <p id="first-meta" class="change-request-meta">#1 · main · author · 2 minutes ago · 3/4 passed</p>
+      <div class="change-request-row__top">
+        <div class="change-request-row__main">
+          <span class="change-request-row__number">#1</span>
+          <h3 id="first-title">First pull request</h3>
+        </div>
+        <div class="change-request-row__badges">
+          <span class="change-request-badge change-request-badge--mono">feat/one → main</span>
+          <span class="change-request-badge change-request-check change-request-check--success">3/4 passed</span>
+          <span class="change-request-badge change-request-state-badge change-request-state-badge--open"><span class="change-request-state change-request-state--open"></span>OPEN</span>
+          <span class="change-request-row__time">2 minutes ago</span>
+        </div>
       </div>
+      <p id="first-meta" class="change-request-meta">author</p>
     </div>
   </article>
   <article class="change-request-row">
     <button class="change-request-row__hit" type="button"></button>
     <div class="change-request-title">
-      <span class="change-request-state change-request-state--draft"></span>
-      <div class="change-request-title__text">
-        <h3>Second pull request</h3>
-        <p class="change-request-meta">#2 · main · author · 3 minutes ago</p>
+      <div class="change-request-row__top">
+        <div class="change-request-row__main">
+          <span class="change-request-row__number">#2</span>
+          <h3>Second pull request</h3>
+        </div>
+        <div class="change-request-row__badges">
+          <span class="change-request-badge change-request-badge--mono">main → main</span>
+          <span class="change-request-badge change-request-state-badge change-request-state-badge--draft"><span class="change-request-state change-request-state--draft"></span>DRAFT</span>
+          <span class="change-request-row__time">3 minutes ago</span>
+        </div>
       </div>
+      <p class="change-request-meta">author</p>
     </div>
   </article>
 </section>

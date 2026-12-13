@@ -1,4 +1,4 @@
-import { ChevronLeft, Copy } from "lucide-react";
+import { Copy } from "lucide-react";
 import type { ReactElement } from "react";
 
 import {
@@ -14,6 +14,7 @@ import type { AgentProfileRecord } from "../../../shared/commands/agent-profile-
 import type { ToolPermission } from "../../../shared/commands/agent-team-commands";
 import type { WorkflowDefinitionRecord } from "../../../shared/commands/workflow-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { BackButton } from "../../../shared/layout/back-button";
 import { StudioTeamMembersTab } from "./studio-team-members-tab";
 import { StudioTeamOverviewTab } from "./studio-team-overview-tab";
 import {
@@ -99,10 +100,7 @@ export function StudioTeamDetail({
     <>
       <div className="studio-section__header">
         <div className="flex min-w-0 items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={onBack}>
-            <ChevronLeft className="mr-1 size-3.5" aria-hidden="true" />
-            {t("studio.teams.back")}
-          </Button>
+          <BackButton onClick={onBack} />
           <h3 className="truncate">
             {draft.name || t("studio.teams.untitled")}
           </h3>

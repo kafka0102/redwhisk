@@ -1,6 +1,8 @@
+import { GitPullRequest } from "lucide-react";
 import type { JSX, ReactNode } from "react";
 
 import { useI18n } from "../../shared/i18n/i18n";
+import { BackButton } from "../../shared/layout/back-button";
 import type { ForgeProvider } from "../settings/issue-source-commands";
 
 export type IssueBoardPane = "issues" | "pullRequests";
@@ -13,6 +15,7 @@ export function IssueBoardHeader({
   sourceMode = null,
   provider = null,
   pullRequestCount = null,
+  pullRequestListCount = null,
   showPaneTabs = true,
   dragRegion = false,
 }: {
@@ -23,69 +26,90 @@ export function IssueBoardHeader({
   sourceMode?: "local" | "remote" | "mixed" | null;
   provider?: ForgeProvider | null;
   pullRequestCount?: number | null;
+  pullRequestListCount?: number | null;
   showPaneTabs?: boolean;
   dragRegion?: boolean;
 }): JSX.Element {
   const { t } = useI18n();
-  const visiblePullRequestCount =
-    sourceMode === "local"
+  const openPrCount =
+    sourceMode === "local" || pullRequestCount == null
       ? 0
-      : sourceMode === "remote" || sourceMode === "mixed"
-        ? pullRequestCount
-        : null;
-  const tabLabel = t(
+      : Math.max(0, pullRequestCount);
+  const prEntryLabel = t(
     provider === "gitlab"
-      ? "issues.mergeRequestsTab"
-      : "issues.pullRequestsTab",
+      ? "issues.viewMergeRequests"
+      : "issues.viewPullRequests",
   );
+  const prListTitle = t(
+    provider === "gitlab"
+      ? "issues.mergeRequestsTitle"
+      : "issues.pullRequestsTitle",
+  );
+  const resolvedListCount =
+    sourceMode === "local" ? null : (pullRequestListCount ?? pullRequestCount);
+
+  if (pane === "pullRequests") {
+    return (
+      <header
+        className="issue-surface-header issue-surface-header--activity"
+        data-tauri-drag-region={dragRegion ? "deep" : undefined}
+      >
+        <div className="issue-board-title-group">
+          <BackButton
+            className="issues-button"
+            onClick={() => onPaneChange("issues")}
+          />
+          <h2 className="issue-surface-header__title">{prListTitle}</h2>
+          {resolvedListCount == null ? null : (
+            <span aria-hidden="true" className="issue-board-tab__count">
+              {resolvedListCount}
+            </span>
+          )}
+        </div>
+        {actions ? (
+          <div
+            className="issue-surface-header__actions"
+            data-tauri-drag-region={dragRegion ? "false" : undefined}
+          >
+            {actions}
+          </div>
+        ) : null}
+      </header>
+    );
+  }
+
+  const hasActions = Boolean(actions) || showPaneTabs;
   return (
     <header
       className="issue-surface-header issue-surface-header--activity"
       data-tauri-drag-region={dragRegion ? "deep" : undefined}
     >
-      {showPaneTabs ? (
-        <div
-          aria-label={t("issues.boardTabs")}
-          className="issue-board-tabs"
-          data-tauri-drag-region={dragRegion ? "false" : undefined}
-          role="tablist"
-        >
-          <button
-            aria-selected={pane === "issues"}
-            className="issue-board-tab"
-            role="tab"
-            type="button"
-            onClick={() => onPaneChange("issues")}
-          >
-            {t("issues.title")}
-            <span aria-hidden="true" className="issue-board-tab__count">
-              {issueCount}
-            </span>
-          </button>
-          <button
-            aria-selected={pane === "pullRequests"}
-            className="issue-board-tab"
-            role="tab"
-            type="button"
-            onClick={() => onPaneChange("pullRequests")}
-          >
-            {tabLabel}
-            {visiblePullRequestCount == null ? null : (
-              <span aria-hidden="true" className="issue-board-tab__count">
-                {visiblePullRequestCount}
-              </span>
-            )}
-          </button>
-        </div>
-      ) : (
+      <div className="issue-board-title-group">
         <h2 className="issue-surface-header__title">{t("issues.title")}</h2>
-      )}
-      {actions ? (
+        <span aria-hidden="true" className="issue-board-tab__count">
+          {issueCount}
+        </span>
+      </div>
+      {hasActions ? (
         <div
           className="issue-surface-header__actions"
           data-tauri-drag-region={dragRegion ? "false" : undefined}
         >
           {actions}
+          {showPaneTabs ? (
+            <button
+              aria-label={prEntryLabel}
+              className="issue-board-pr-btn"
+              title={prEntryLabel}
+              type="button"
+              onClick={() => onPaneChange("pullRequests")}
+            >
+              <GitPullRequest aria-hidden="true" size={14} strokeWidth={1.9} />
+              {openPrCount > 0 ? (
+                <span className="issue-board-pr-btn__count">{openPrCount}</span>
+              ) : null}
+            </button>
+          ) : null}
         </div>
       ) : null}
     </header>

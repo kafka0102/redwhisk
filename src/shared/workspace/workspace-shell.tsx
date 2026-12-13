@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronDown } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type {
   CSSProperties,
   MouseEvent as ReactMouseEvent,
@@ -11,7 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../components/ui";
-import { useI18n } from "../i18n/i18n";
+import { BackButton } from "../layout/back-button";
 import type { CodeWorkspaceRoot } from "./workspace-commands";
 
 interface WorkspaceShellProps {
@@ -61,7 +61,6 @@ export function WorkspaceShell({
   branchPrefixDotColor,
   onBackToProjectList,
 }: WorkspaceShellProps) {
-  const { t } = useI18n();
   const branchName = selectedRoot?.branch;
   const branchText = branchPrefix
     ? branchName
@@ -78,15 +77,10 @@ export function WorkspaceShell({
       <aside className="code-workspace__sidebar">
         <div className="code-workspace__branch-bar">
           {onBackToProjectList ? (
-            <button
-              type="button"
+            <BackButton
               className="code-workspace__back-project"
-              aria-label={t("agentsFeature.backToProjectList")}
-              title={t("agentsFeature.backToProjectList")}
               onClick={onBackToProjectList}
-            >
-              <ArrowLeft aria-hidden="true" size={14} strokeWidth={1.8} />
-            </button>
+            />
           ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger className="code-workspace__branch">

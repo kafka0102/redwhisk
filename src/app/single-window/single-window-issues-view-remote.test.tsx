@@ -349,8 +349,8 @@ describe("SingleWindowIssuesView All 视图远端入口与跨项目同步", () =
       expect(screen.getByText("已同步 刚刚")).toBeInTheDocument();
     });
 
-    // 切到 Pull requests Tab：All Issues 跨项目同步停用，再触发 ISSUE_SYNC_CHANGED_EVENT 不再回读 Issue 同步状态
-    await user.click(screen.getByRole("tab", { name: /Pull requests/i }));
+    // 切到 PR 列表：All Issues 跨项目同步停用，再触发 ISSUE_SYNC_CHANGED_EVENT 不再回读 Issue 同步状态
+    await user.click(screen.getByRole("button", { name: /Pull requests/i }));
     vi.mocked(getIssueSyncStatus).mockClear();
 
     await act(async () => {
@@ -362,8 +362,8 @@ describe("SingleWindowIssuesView All 视图远端入口与跨项目同步", () =
     });
     expect(getIssueSyncStatus).not.toHaveBeenCalled();
 
-    // 切回 Issues Tab 后重新拉取配置与同步状态
-    await user.click(screen.getByRole("tab", { name: /^Issues/i }));
+    // 返回 Issues 看板后重新拉取配置与同步状态
+    await user.click(screen.getByRole("button", { name: "返回" }));
     await waitFor(() => {
       expect(screen.getByText("已同步 刚刚")).toBeInTheDocument();
     });

@@ -30,16 +30,18 @@
 }
 
 .code-workspace__back-project {
-  display: inline-grid;
+  display: inline-flex;
   flex-shrink: 0;
-  width: 28px;
-  height: 28px;
+  align-items: center;
+  width: auto;
+  height: 26px;
   margin-left: 4px;
-  place-items: center;
-  border: 0;
+  padding: 0 7px;
+  border-color: transparent;
   border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-text-muted);
+  font-size: 12px;
   cursor: pointer;
 }
 

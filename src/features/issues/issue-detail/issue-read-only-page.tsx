@@ -195,7 +195,7 @@ export function IssueReadOnlyPage({
       <IssueSurfaceHeader
         title={
           <IssueDetailHeading
-            backLabel={messages.issues.backReadonly}
+            backLabel={messages.issues.back}
             disabled={isSaving}
             numberLabel={titleParts?.numberLabel}
             title={titleParts?.title ?? messages.issues.detailFallbackTitle}

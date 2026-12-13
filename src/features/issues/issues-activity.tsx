@@ -569,7 +569,7 @@ export function IssuesActivity({
         hideBoardHeader={hideBoardHeader}
         dialogMode={dialogMode}
         activePane={activePane}
-        prDetailOpen={prDetailOpen}
+        prDetailOpen={prDetailOpen || changeRequestNav.openDetail != null}
         hasExternalChangeRequestHandler={hasExternalChangeRequestHandler}
         sourceMode={sourceMode}
         provider={provider}

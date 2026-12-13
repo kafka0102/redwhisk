@@ -139,8 +139,6 @@ export interface I18nMessages {
     attachmentPreview: string;
     backlog: string;
     back: string;
-    backReadonly: string;
-    backEditable: string;
     closeAttachmentPreview: string;
     create: string;
     delete: string;

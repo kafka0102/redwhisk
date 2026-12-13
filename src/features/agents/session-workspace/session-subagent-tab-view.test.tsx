@@ -114,7 +114,10 @@ describe("SessionSubagentTabView", () => {
     );
 
     expect(screen.getByText("未找到该 Subagent")).toBeInTheDocument();
-    const backBtn = screen.getByRole("button", { name: "返回主会话" });
+    const backBtn = screen.getByRole("button", { name: "返回" });
+    expect(backBtn).toHaveTextContent("返回");
+    expect(backBtn).not.toHaveTextContent("返回主会话");
+    expect(backBtn.querySelector("svg")).not.toBeNull();
     fireEvent.click(backBtn);
     expect(onBackToMain).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("textbox")).toBeNull();
@@ -160,7 +163,11 @@ describe("SessionSubagentTabView", () => {
       ),
     ).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "返回主会话" }));
+    const topBackBtn = screen.getByRole("button", { name: "返回" });
+    expect(topBackBtn).toHaveTextContent("返回");
+    expect(topBackBtn).not.toHaveTextContent("返回主会话");
+    expect(topBackBtn.querySelector("svg")).not.toBeNull();
+    fireEvent.click(topBackBtn);
     expect(onBackToMain).toHaveBeenCalledTimes(1);
   });
 

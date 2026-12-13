@@ -143,7 +143,7 @@ export function IssueEditablePage({
         <IssueSurfaceHeader
           title={
             <IssueDetailHeading
-              backLabel={messages.issues.backEditable}
+              backLabel={messages.issues.back}
               disabled={isSaving}
               numberLabel={titleParts?.numberLabel}
               title={titleParts?.title ?? pageTitle}
@@ -248,7 +248,7 @@ export function IssueEditablePage({
         </div>
       </form>
       <IssueDeleteConfirmDialog
-        cancelLabel={messages.issues.backEditable}
+        cancelLabel={messages.confirmDialog.cancel}
         confirmLabel={messages.issues.deleteEditable}
         issue={selectedIssue}
         message={messages.issues.deleteConfirmMessage}

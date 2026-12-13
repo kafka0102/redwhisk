@@ -205,8 +205,11 @@ describe("WorkspaceShell", () => {
       </I18nProvider>,
     );
 
-    const backButton = screen.getByRole("button", { name: "返回项目列表" });
+    const backButton = screen.getByRole("button", { name: "返回" });
+    expect(backButton).toHaveTextContent("返回");
+    expect(backButton).not.toHaveTextContent("返回项目列表");
     expect(backButton).toHaveClass("code-workspace__back-project");
+    expect(backButton.querySelector("svg")).not.toBeNull();
     await user.click(backButton);
     expect(onBackToProjectList).toHaveBeenCalledTimes(1);
   });

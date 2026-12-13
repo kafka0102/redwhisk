@@ -1,9 +1,9 @@
 import type { JSX, ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowLeft } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useI18n } from "../../shared/i18n/i18n";
+import { BackButton } from "../../shared/layout/back-button";
 import { hostLabel, isMerged } from "./change-request-detail-model";
 import { IssueSurfaceHeader } from "./issue-surface-header";
 
@@ -115,15 +115,7 @@ export function ChangeRequestDetailHeader({
       dragRegion={dragRegion}
       title={
         <div className="issue-detail-heading change-request-detail__heading">
-          <Button
-            type="button"
-            variant="secondary"
-            className="issues-button"
-            aria-label={t("issues.changeRequests.back")}
-            onClick={onBack}
-          >
-            <ArrowLeft aria-hidden="true" size={16} strokeWidth={1.9} />
-          </Button>
+          <BackButton className="issues-button" onClick={onBack} />
           {number == null || title == null ? null : (
             <h2 className="issue-surface-header__title">{`#${number} · ${title}`}</h2>
           )}

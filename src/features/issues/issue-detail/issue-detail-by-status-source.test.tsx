@@ -676,10 +676,7 @@ describe("Issue 详情按状态与来源", () => {
           name: "打开状态选项",
         }),
       ).toBeNull();
-      expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
-      expect(
-        screen.getByRole("tab", { name: /Pull requests/ }),
-      ).toBeInTheDocument();
+      expect(screen.queryByRole("tab")).toBeNull();
       expect(screen.queryByRole("button", { name: "刷新" })).toBeNull();
       expect(screen.queryByText(/已同步/)).toBeNull();
 

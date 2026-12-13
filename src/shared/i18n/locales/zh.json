@@ -63,6 +63,9 @@
     "cancel": "取消",
     "confirm": "确认"
   },
+  "common": {
+    "back": "返回"
+  },
   "toast": {
     "deleteSuccess": "删除成功",
     "issueMarkedDone": "该 Issue 已标记完成"
@@ -321,8 +324,6 @@
     "blocked": "已阻塞",
     "cancelled": "已取消",
     "back": "返回",
-    "backReadonly": "返回",
-    "backEditable": "返回",
     "closeAttachmentPreview": "关闭附件预览",
     "create": "创建 Issue",
     "createSourceGithub": "GitHub",
@@ -444,7 +445,6 @@
     "sourceGitHub": "GitHub",
     "sourceGitLab": "GitLab",
     "issueList": "Issue 列表",
-    "boardTabs": "Issue 页签",
     "githubCredentialExpired": "GitHub 凭据已过期",
     "credentialExpired": "{{provider}} 凭据已过期",
     "forgeOffline": "{{provider}} 当前离线",
@@ -453,6 +453,10 @@
     "pullRequestsEmptyTitle": "还没有 Pull request",
     "pullRequestsTab": "Pull requests",
     "mergeRequestsTab": "Merge requests",
+    "pullRequestsTitle": "Pull Requests",
+    "mergeRequestsTitle": "Merge Requests",
+    "viewPullRequests": "查看 Pull Requests",
+    "viewMergeRequests": "查看 Merge Requests",
     "changeRequests": {
       "allOpen": "全部打开",
       "approved": "已批准",
@@ -504,8 +508,6 @@
       "yesterday": "昨天",
       "additionsDeletions": "+{{additions}} −{{deletions}}",
       "author": "提交人：",
-      "back": "返回",
-      "backToList": "返回列表",
       "binaryFile": "这是二进制文件。",
       "blocked": "被阻塞",
       "branches": "分支：",
@@ -848,7 +850,6 @@
     "subagentStatusStopped": "已停止",
     "subagentStatusEnded": "已结束",
     "openSubagentTab": "在独立 Tab 打开 Subagent {{name}}",
-    "subagentBackToMain": "返回主会话",
     "subagentNotFound": "未找到该 Subagent",
     "subagentRunningCount": "{{count}} 运行中",
     "subagentDefaultName": "Subagent {{ordinal}}",
@@ -950,7 +951,6 @@
     "sessionTab": "会话",
     "codeTab": "代码",
     "loadingCode": "正在加载代码工作区...",
-    "backToProjectList": "返回项目列表",
     "addSessionTool": "添加会话工具",
     "switchToTerminal": "切换到 TUI",
     "switchToMessages": "切换到消息",
@@ -2038,7 +2038,6 @@
       "createSubmit": "创建",
       "creating": "创建中...",
       "createSuccess": "已创建小队。",
-      "back": "返回",
       "untitled": "未命名小队",
       "setDefault": "设为默认",
       "setDefaultSuccess": "已设为默认小队。",
@@ -2149,7 +2148,6 @@
       "templateSingleDesc": "单名执行成员直接完成改动与验证的极简流水线。",
       "templateBlankName": "空白流水线",
       "templateBlankDesc": "从单步基础节点开始自由编排的空白流水线。",
-      "back": "返回",
       "workflowNameAria": "工作流名称",
       "untitled": "未命名工作流",
       "defaultTeamLabel": "默认小队",

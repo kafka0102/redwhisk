@@ -281,8 +281,8 @@ describe("IssueBoardHeader / ChangeRequestList / ChangeRequestPanel / IssuesActi
     });
   });
 
-  it("IssueBoardHeader 省略 showPaneTabs 时默认显示页签，传 false 时隐藏页签仅保留标题与 actions", () => {
-    const { rerender } = render(
+  it("IssueBoardHeader 省略 showPaneTabs 时默认显示 PR 图标按钮，传 false 时隐藏 PR 入口仅保留标题与 actions", () => {
+    const { container, rerender } = render(
       <I18nProvider fixedLocale="zh">
         <IssueBoardHeader
           issueCount={3}
@@ -293,9 +293,9 @@ describe("IssueBoardHeader / ChangeRequestList / ChangeRequestPanel / IssuesActi
       </I18nProvider>,
     );
 
-    expect(screen.getByRole("tablist")).toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).toBeNull();
     expect(
-      screen.getByRole("tab", { name: /Pull requests/i }),
+      screen.getByRole("button", { name: /Pull requests/i }),
     ).toBeInTheDocument();
 
     rerender(
@@ -311,11 +311,12 @@ describe("IssueBoardHeader / ChangeRequestList / ChangeRequestPanel / IssuesActi
     );
 
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(container.querySelector(".issue-board-pr-btn")).toBeNull();
     expect(screen.getByRole("heading", { name: "Issues" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sync" })).toBeInTheDocument();
   });
 
-  it("ChangeRequestList 省略 renderRowProject 时无项目芯片，传入时渲染在行首编号前，且 mixed+null 空态正常", () => {
+  it("ChangeRequestList 省略 renderRowProject 时无项目芯片，传入时渲染在标题行内，且 mixed+null 空态正常", () => {
     const { rerender } = render(
       <I18nProvider fixedLocale="zh">
         <ChangeRequestList
@@ -327,9 +328,10 @@ describe("IssueBoardHeader / ChangeRequestList / ChangeRequestPanel / IssuesActi
       </I18nProvider>,
     );
 
-    expect(document.querySelector(".change-request-meta")?.textContent).toMatch(
-      /^#17 ·/,
-    );
+    expect(
+      document.querySelector(".change-request-row__main")?.textContent,
+    ).toMatch(/^#17/);
+    expect(screen.queryByTestId("row-project")).toBeNull();
 
     rerender(
       <I18nProvider fixedLocale="zh">
@@ -346,9 +348,9 @@ describe("IssueBoardHeader / ChangeRequestList / ChangeRequestPanel / IssuesActi
     );
 
     expect(screen.getByTestId("row-project")).toHaveTextContent("proj-2");
-    expect(document.querySelector(".change-request-meta")?.textContent).toMatch(
-      /^proj-2 · #17 ·/,
-    );
+    expect(
+      document.querySelector(".change-request-row__main"),
+    ).toContainElement(screen.getByTestId("row-project"));
 
     rerender(
       <I18nProvider fixedLocale="zh">
@@ -469,7 +471,7 @@ describe("IssueBoardHeader / ChangeRequestList / ChangeRequestPanel / IssuesActi
         filter: "open",
       });
       expect(
-        screen.getByRole("tab", { name: /Pull requests/i }),
+        screen.getByRole("button", { name: /Pull requests/i }),
       ).toBeInTheDocument();
     });
   });

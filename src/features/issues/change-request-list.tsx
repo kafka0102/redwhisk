@@ -5,11 +5,13 @@ import { useI18n } from "../../shared/i18n/i18n";
 
 import type {
   ChangeRequestFilter,
+  ChangeRequestLinkedIssue,
   ChangeRequestListResponse,
   ChangeRequestListRow,
 } from "./change-request-commands";
 import {
   changeRequestCheck,
+  changeRequestReview,
   changeRequestTime,
 } from "./change-request-list-text";
 import type { ForgeProvider } from "../settings/issue-source-commands";
@@ -125,6 +127,15 @@ function ChangeRequestRow({
   const check = changeRequestCheck(row, t);
   const author = row.authorLogin ?? "";
   const projectBadge = renderRowProject?.(row) ?? null;
+  const reviewSummary =
+    row.reviewDecision === "approved" ||
+    row.reviewDecision === "changes_requested" ||
+    row.reviewDecision === "review_required" ||
+    (row.reviewDecision === "pending" && (row.checksPending ?? 0) > 0)
+      ? changeRequestReview(row, t).text
+      : null;
+  const summaryText = [author, reviewSummary].filter(Boolean).join(" · ");
+
   return (
     <article className="change-request-row">
       <button
@@ -134,37 +145,57 @@ function ChangeRequestRow({
         onClick={() => onOpenDetail?.(row)}
       />
       <div className="change-request-title">
-        <span
-          className={`change-request-state change-request-state--${row.state}`}
-          role="img"
-          aria-label={stateLabel(row.state, t)}
-        />
-        <div className="change-request-title__text">
-          <h3>{row.title}</h3>
-          <p className="change-request-meta">
-            {projectBadge != null ? (
-              <>
-                {projectBadge}
-                {" · "}
-              </>
-            ) : null}
-            #{row.number} · {row.sourceBranch} → {row.targetBranch} · {author} ·{" "}
-            {changeRequestTime(row.remoteUpdatedAt, now, t)}
+        <div className="change-request-row__top">
+          <div className="change-request-row__main">
+            <span className="change-request-row__number">#{row.number}</span>
+            <h3>{row.title}</h3>
+            {projectBadge}
+          </div>
+          <div className="change-request-row__badges">
+            {row.linkedIssues.map((issue) => (
+              <span
+                key={issue.issueId}
+                className="change-request-badge change-request-badge--mono"
+              >
+                {extractLinkedIssueKey(issue)}
+              </span>
+            ))}
+            <span className="change-request-badge change-request-badge--mono">
+              {row.sourceBranch} → {row.targetBranch}
+            </span>
             {check === null ? null : (
-              <>
-                {" · "}
-                <span
-                  className={`change-request-check change-request-check--${check.tone}`}
-                >
-                  {check.text}
-                </span>
-              </>
+              <span
+                className={`change-request-badge change-request-check change-request-check--${check.tone}`}
+              >
+                {check.text}
+              </span>
             )}
-          </p>
+            <span
+              className={`change-request-badge change-request-state-badge change-request-state-badge--${row.state}`}
+              aria-label={stateLabel(row.state, t)}
+            >
+              <span
+                aria-hidden="true"
+                className={`change-request-state change-request-state--${row.state}`}
+              />
+              {row.state.toUpperCase()}
+            </span>
+            <span className="change-request-row__time">
+              {changeRequestTime(row.remoteUpdatedAt, now, t)}
+            </span>
+          </div>
         </div>
+        {summaryText ? (
+          <p className="change-request-meta">{summaryText}</p>
+        ) : null}
       </div>
     </article>
   );
+}
+
+function extractLinkedIssueKey(issue: ChangeRequestLinkedIssue): string {
+  const match = /^#\d+/.exec(issue.label.trim());
+  return match ? match[0] : `#${issue.issueId}`;
 }
 
 function filterLabel(filter: ChangeRequestFilter): string {

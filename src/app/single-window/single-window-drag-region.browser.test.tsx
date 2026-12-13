@@ -73,8 +73,8 @@ interface DragRegionBrowserMeasurement {
   globalIssuesActionsGap: DragProbePoint;
   globalIssuesActionBtn: DragProbePoint;
   singleProjectIssuesHeaderBlank: DragProbePoint;
-  singleProjectIssuesTabBtn: DragProbePoint;
-  singleProjectIssuesTabsGap: DragProbePoint;
+  singleProjectIssuesTitle: DragProbePoint;
+  singleProjectIssuesPrBtn: DragProbePoint;
   singleProjectIssuesActionBtn: DragProbePoint;
   singleProjectIssueEditBlank: DragProbePoint;
   singleProjectIssueEditTitle: DragProbePoint;
@@ -82,13 +82,11 @@ interface DragRegionBrowserMeasurement {
   singleProjectIssueReadonlyBlank: DragProbePoint;
   singleProjectIssueReadonlyTitle: DragProbePoint;
   singleProjectIssueReadonlyBackBtn: DragProbePoint;
-  issuesDrillHeaderBlank: DragProbePoint;
-  issuesDrillTabBtn: DragProbePoint;
+  issuesDrillOuterHeaderAbsent: boolean;
   issuesDrillBarAbsent: boolean;
   issuesDrillInnerBoardHeaderAbsent: boolean;
   issuesDrillEditHeaderBlank: DragProbePoint;
-  allPrsDetailHeaderBlank: DragProbePoint;
-  allPrsDetailTabBtn: DragProbePoint;
+  allPrsOuterHeaderAbsent: boolean;
   allPrsDetailInnerHeaderBlank: DragProbePoint;
   prsDetailHeaderBlank: DragProbePoint;
   prsDetailHeaderTitle: DragProbePoint;
@@ -666,13 +664,8 @@ const globalIssuesActionBtn = probeRect(globalActions.querySelector("button"));
 slot.innerHTML = views.singleProjectIssues;
 const singleIssuesHeader = document.querySelector(".issue-surface-header--activity");
 const singleProjectIssuesHeaderBlank = probeRect(singleIssuesHeader);
-const singleIssueTabs = singleIssuesHeader.querySelector(".issue-board-tabs");
-const singleIssueTabBtns = singleIssueTabs.querySelectorAll("button");
-const singleProjectIssuesTabBtn = probeRect(singleIssueTabBtns[0]);
-const singleProjectIssuesTabsGap = probePoint(
-  Math.round((singleIssueTabBtns[0].getBoundingClientRect().right + singleIssueTabBtns[1].getBoundingClientRect().left) / 2),
-  Math.round(singleIssueTabs.getBoundingClientRect().top + 14),
-);
+const singleProjectIssuesTitle = probeRect(singleIssuesHeader.querySelector(".issue-surface-header__title"));
+const singleProjectIssuesPrBtn = probeRect(singleIssuesHeader.querySelector(".issue-board-pr-btn"));
 slot.innerHTML = views.singleProjectIssuesWithActions;
 const singleProjectIssuesActionBtn = probeRect(document.querySelector(".issue-surface-header__actions button"));
 
@@ -689,18 +682,14 @@ const singleProjectIssueReadonlyTitle = probeRect(readonlyHeader.querySelector("
 const singleProjectIssueReadonlyBackBtn = probeRect(readonlyHeader.querySelector(".issue-detail-heading button"));
 
 slot.innerHTML = views.issuesDrill;
-const drillOuterHeader = document.querySelector(".sw-global-issues-shell > .issue-surface-header");
-const issuesDrillHeaderBlank = probeRect(drillOuterHeader);
-const issuesDrillTabBtn = probeRect(drillOuterHeader.querySelector('[role="tab"]'));
+const issuesDrillOuterHeaderAbsent = document.querySelector(".sw-global-issues-shell > .issue-surface-header") === null;
 const issuesDrillBarAbsent = document.querySelector(".sw-issues-drill-bar") === null;
-const issuesDrillInnerBoardHeaderAbsent = document.querySelector(".activity-surface--issues .issue-surface-header") === null;
+const issuesDrillInnerBoardHeaderAbsent = document.querySelector(".activity-surface--issues > .issue-surface-header--activity") === null;
 slot.innerHTML = views.allIssueEditHeader;
 const issuesDrillEditHeaderBlank = probeRect(document.querySelector(".issue-surface-header--fullscreen"));
 
 slot.innerHTML = views.allPrsDetail;
-const allPrsOuterHeader = document.querySelector(".sw-global-issues-shell > .issue-surface-header");
-const allPrsDetailHeaderBlank = probeRect(allPrsOuterHeader);
-const allPrsDetailTabBtn = probeRect(allPrsOuterHeader.querySelector('[role="tab"]'));
+const allPrsOuterHeaderAbsent = document.querySelector(".sw-global-issues-shell > .issue-surface-header") === null;
 const allPrsInnerHeader = document.querySelector(".sw-global-issues-shell > .issue-page--fullscreen .issue-surface-header--fullscreen");
 const allPrsDetailInnerHeaderBlank = probeRect(allPrsInnerHeader);
 
@@ -798,8 +787,8 @@ document.getElementById("out").textContent = JSON.stringify({
   globalIssuesActionsGap,
   globalIssuesActionBtn,
   singleProjectIssuesHeaderBlank,
-  singleProjectIssuesTabBtn,
-  singleProjectIssuesTabsGap,
+  singleProjectIssuesTitle,
+  singleProjectIssuesPrBtn,
   singleProjectIssuesActionBtn,
   singleProjectIssueEditBlank,
   singleProjectIssueEditTitle,
@@ -807,13 +796,11 @@ document.getElementById("out").textContent = JSON.stringify({
   singleProjectIssueReadonlyBlank,
   singleProjectIssueReadonlyTitle,
   singleProjectIssueReadonlyBackBtn,
-  issuesDrillHeaderBlank,
-  issuesDrillTabBtn,
+  issuesDrillOuterHeaderAbsent,
   issuesDrillBarAbsent,
   issuesDrillInnerBoardHeaderAbsent,
   issuesDrillEditHeaderBlank,
-  allPrsDetailHeaderBlank,
-  allPrsDetailTabBtn,
+  allPrsOuterHeaderAbsent,
   allPrsDetailInnerHeaderBlank,
   prsDetailHeaderBlank,
   prsDetailHeaderTitle,
@@ -899,8 +886,8 @@ describe("single-window drag region browser measurements", () => {
       expect(m.globalIssuesActionBtn.dragged).toBe(false);
 
       expect(m.singleProjectIssuesHeaderBlank.dragged).toBe(true);
-      expect(m.singleProjectIssuesTabBtn.dragged).toBe(false);
-      expect(m.singleProjectIssuesTabsGap.dragged).toBe(false);
+      expect(m.singleProjectIssuesTitle.dragged).toBe(true);
+      expect(m.singleProjectIssuesPrBtn.dragged).toBe(false);
       expect(m.singleProjectIssuesActionBtn.dragged).toBe(false);
 
       expect(m.singleProjectIssueEditBlank.dragged).toBe(true);
@@ -911,15 +898,13 @@ describe("single-window drag region browser measurements", () => {
       expect(m.singleProjectIssueReadonlyTitle.dragged).toBe(true);
       expect(m.singleProjectIssueReadonlyBackBtn.dragged).toBe(false);
 
-      expect(m.issuesDrillHeaderBlank.dragged).toBe(true);
-      expect(m.issuesDrillTabBtn.dragged).toBe(false);
+      expect(m.issuesDrillOuterHeaderAbsent).toBe(true);
       expect(m.issuesDrillBarAbsent).toBe(true);
       expect(m.issuesDrillInnerBoardHeaderAbsent).toBe(true);
       expect(m.issuesDrillEditHeaderBlank.dragged).toBe(false);
 
-      expect(m.allPrsDetailHeaderBlank.dragged).toBe(true);
-      expect(m.allPrsDetailTabBtn.dragged).toBe(false);
-      expect(m.allPrsDetailInnerHeaderBlank.dragged).toBe(false);
+      expect(m.allPrsOuterHeaderAbsent).toBe(true);
+      expect(m.allPrsDetailInnerHeaderBlank.dragged).toBe(true);
 
       expect(m.prsDetailHeaderBlank.dragged).toBe(true);
       expect(m.prsDetailHeaderTitle.dragged).toBe(true);

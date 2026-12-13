@@ -731,7 +731,7 @@ describe("GitHub issue mirror board", () => {
 
     renderBoard();
     expect(
-      await screen.findByRole("tab", { name: "Issues" }),
+      (await screen.findByRole("heading", { name: "Issues" })).parentElement,
     ).toHaveTextContent("3");
     expect(screen.getByText("#12")).toBeInTheDocument();
     expect(screen.getByText("#128")).toBeInTheDocument();
@@ -756,7 +756,7 @@ describe("GitHub issue mirror board", () => {
     ).not.toBeInTheDocument();
     await user.click(screen.getByRole("option", { name: "仅本地" }));
     expect(
-      await screen.findByRole("tab", { name: "Issues" }),
+      (await screen.findByRole("heading", { name: "Issues" })).parentElement,
     ).toHaveTextContent("1");
     expect(screen.getByText("#12")).toBeInTheDocument();
     expect(screen.queryByText("#128")).not.toBeInTheDocument();
@@ -779,7 +779,7 @@ describe("GitHub issue mirror board", () => {
 
     await selectShadcnOption(user, screen, "来源", "GitHub");
     expect(
-      await screen.findByRole("tab", { name: "Issues" }),
+      (await screen.findByRole("heading", { name: "Issues" })).parentElement,
     ).toHaveTextContent("2");
     expect(screen.queryByText("#12")).not.toBeInTheDocument();
     expect(screen.getByText("#128")).toBeInTheDocument();
@@ -830,7 +830,9 @@ describe("GitHub issue mirror board", () => {
     const backlog = await screen.findByRole("region", { name: "待办" });
     expect(backlog.querySelector(".issue-lane__count")).toHaveTextContent("6");
     expect(backlog.querySelectorAll(".issue-card")).toHaveLength(5);
-    expect(screen.getByRole("tab", { name: "Issues" })).toHaveTextContent("6");
+    expect(
+      screen.getByRole("heading", { name: "Issues" }).parentElement,
+    ).toHaveTextContent("6");
   });
 
   it("hides source chrome until the source mode is known", async () => {
@@ -1016,9 +1018,9 @@ describe("GitHub issue mirror board", () => {
   it("keeps the pull request tab empty", async () => {
     const user = userEvent.setup();
     renderBoard();
-    const tab = await screen.findByRole("tab", { name: /Pull requests/ });
-    await waitFor(() => expect(tab).toHaveTextContent("0"));
-    await user.click(tab);
+    const prBtn = await screen.findByRole("button", { name: /Pull requests/i });
+    expect(prBtn.querySelector(".issue-board-pr-btn__count")).toBeNull();
+    await user.click(prBtn);
     expect(screen.getByText("没有打开的 Pull request")).toBeInTheDocument();
   });
 
@@ -1048,7 +1050,7 @@ describe("GitHub issue mirror board", () => {
       await screen.findByText("Sync failed. Cached issues kept."),
     ).toBeInTheDocument();
     const user = userEvent.setup();
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    await user.click(screen.getByRole("button", { name: /Pull requests/i }));
     expect(screen.getByText("No open pull requests")).toBeInTheDocument();
   });
 
@@ -1147,8 +1149,8 @@ describe("GitHub issue mirror board", () => {
         : changeRequestResponse({ open: 1, titles: ["Open request"] }),
     );
     renderBoard();
-    const tab = await screen.findByRole("tab", { name: /Pull requests/ });
-    await user.click(tab);
+    const prBtn = await screen.findByRole("button", { name: /Pull requests/i });
+    await user.click(prBtn);
     await waitFor(() =>
       expect(syncProjectChangeRequestsMock).toHaveBeenCalledTimes(1),
     );
@@ -1175,7 +1177,7 @@ describe("GitHub issue mirror board", () => {
     );
     expect(screen.getByRole("button", { name: /Open/ })).toHaveTextContent("1");
     expect(
-      screen.getByRole("tab", { name: /Pull requests/ }),
+      screen.getByRole("heading", { name: "Pull Requests" }).parentElement,
     ).toHaveTextContent("3");
   });
 
@@ -1189,17 +1191,17 @@ describe("GitHub issue mirror board", () => {
     listProjectChangeRequestsMock.mockResolvedValue(persistedResponse);
 
     renderBoard();
-    const pullRequestsTab = await screen.findByRole("tab", {
-      name: /Pull requests/,
+    const prBtn = await screen.findByRole("button", {
+      name: /Pull requests/i,
     });
-    await user.click(pullRequestsTab);
+    await user.click(prBtn);
     await waitFor(() =>
       expect(syncProjectChangeRequestsMock).toHaveBeenCalledTimes(1),
     );
     expect(await screen.findByText("Open request")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: /^Issues/ }));
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await user.click(screen.getByRole("button", { name: /Pull requests/i }));
     await waitFor(() =>
       expect(syncProjectChangeRequestsMock).toHaveBeenCalledTimes(2),
     );
@@ -1220,14 +1222,14 @@ describe("GitHub issue mirror board", () => {
         lastSyncedAt: Date.now() - 120_000,
         syncError: "credential_expired",
       });
-      const pullRequestsTab = await screen.findByRole("tab", {
-        name: /Pull requests/,
+      const prBtn = await screen.findByRole("button", {
+        name: /Pull requests/i,
       });
-      await user.click(pullRequestsTab);
+      await user.click(prBtn);
       await screen.findByText("Open request");
 
-      await user.click(screen.getByRole("tab", { name: /^Issues/ }));
-      await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+      await user.click(screen.getByRole("button", { name: "返回" }));
+      await user.click(screen.getByRole("button", { name: /Pull requests/i }));
 
       await expectSyncToolbar("GitHub 凭据已过期", "error");
       expect(syncProjectChangeRequestsMock).not.toHaveBeenCalled();
@@ -1247,7 +1249,9 @@ describe("GitHub issue mirror board", () => {
     listProjectChangeRequestsMock.mockResolvedValue(initialResponse);
 
     renderBoard();
-    await user.click(await screen.findByRole("tab", { name: /Pull requests/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     await waitFor(() =>
       expect(syncProjectChangeRequestsMock).toHaveBeenCalledTimes(1),
     );
@@ -1293,7 +1297,9 @@ describe("GitHub issue mirror board", () => {
     listProjectChangeRequestsMock.mockResolvedValue(initialResponse);
 
     renderBoard();
-    await user.click(await screen.findByRole("tab", { name: /Pull requests/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     await waitFor(() =>
       expect(syncProjectChangeRequestsMock).toHaveBeenCalledTimes(1),
     );
@@ -1358,14 +1364,14 @@ describe("GitHub issue mirror board", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("tab", { name: /Pull requests/ }),
+        screen.getByRole("button", { name: /Pull requests/i }),
       ).toHaveTextContent("4"),
     );
 
     resolveRefresh(changeRequestResponse({ open: 5 }));
     await waitFor(() =>
       expect(
-        screen.getByRole("tab", { name: /Pull requests/ }),
+        screen.getByRole("button", { name: /Pull requests/i }),
       ).toHaveTextContent("5"),
     );
   });
@@ -1716,10 +1722,13 @@ describe("GitHub issue mirror board", () => {
       connection: { ...gitlabSettings.connection, provider: "gitlab" },
     });
     const view = renderBoard();
-    const gitlabTab = await screen.findByRole("tab", {
-      name: "Merge requests",
+    const gitlabBtn = await screen.findByRole("button", {
+      name: /Merge requests/i,
     });
-    await user.click(gitlabTab);
+    await user.click(gitlabBtn);
+    expect(
+      screen.getByRole("heading", { name: "Merge Requests" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("没有打开的 Merge request")).toBeInTheDocument();
     expect(
       screen.getByRole("region", { name: "Merge requests" }),
@@ -1729,15 +1738,19 @@ describe("GitHub issue mirror board", () => {
     getProjectIssueSourceSettingsMock.mockResolvedValue(
       sourceSettings("mixed"),
     );
+    await user.click(screen.getByRole("button", { name: "返回" }));
     view.rerender(
       <I18nProvider fixedLocale="zh">
         <IssuesActivity projectId={2} />
       </I18nProvider>,
     );
-    const githubTab = await screen.findByRole("tab", {
-      name: "Pull requests",
+    const githubBtn = await screen.findByRole("button", {
+      name: /Pull requests/i,
     });
-    await user.click(githubTab);
+    await user.click(githubBtn);
+    expect(
+      screen.getByRole("heading", { name: "Pull Requests" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("没有打开的 Pull request")).toBeInTheDocument();
   });
 
@@ -1747,7 +1760,9 @@ describe("GitHub issue mirror board", () => {
       sourceSettings("local"),
     );
     renderBoard();
-    await user.click(await screen.findByRole("tab", { name: "Pull requests" }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     expect(screen.queryByText("Pull requests 还没有连接")).toBeNull();
     const empty = screen
       .getByRole("button", { name: "去设置连接" })
@@ -1763,9 +1778,11 @@ describe("GitHub issue mirror board", () => {
       () => new Promise(() => undefined),
     );
     renderBoard();
-    const tab = await screen.findByRole("tab", { name: "Pull requests" });
-    expect(tab.querySelector(".issue-board-tab__count")).toBeNull();
-    await user.click(tab);
+    const prBtn = await screen.findByRole("button", {
+      name: /Pull requests/i,
+    });
+    expect(prBtn.querySelector(".issue-board-pr-btn__count")).toBeNull();
+    await user.click(prBtn);
     expect(screen.queryByRole("button", { name: "去设置连接" })).toBeNull();
     expect(screen.queryByText("Pull requests 还没有连接")).toBeNull();
   });
@@ -2516,7 +2533,9 @@ describe("GitHub issue mirror board", () => {
   it("drops the issue search row from the pull request tab", async () => {
     const user = userEvent.setup();
     renderBoard();
-    await user.click(await screen.findByRole("tab", { name: /Pull requests/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     const surface = document.querySelector(".activity-surface--issues");
     expect(surface).not.toBeNull();
     const areas = window.getComputedStyle(surface!).gridTemplateAreas;
@@ -2538,7 +2557,7 @@ describe("GitHub issue mirror board", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByText("没有打开的 Pull request")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Issues" }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       screen.getByRole("textbox", { name: "按标题搜索" }),
     ).toBeInTheDocument();

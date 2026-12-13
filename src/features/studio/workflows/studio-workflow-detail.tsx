@@ -1,4 +1,4 @@
-import { ChevronLeft, Copy } from "lucide-react";
+import { Copy } from "lucide-react";
 import type { ReactElement } from "react";
 
 import {
@@ -15,6 +15,7 @@ import type { AgentProfileRecord } from "../../../shared/commands/agent-profile-
 import type { AgentTeamRecord } from "../../../shared/commands/agent-team-commands";
 import type { WorkflowNodeConfig } from "../../../shared/commands/workflow-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { BackButton } from "../../../shared/layout/back-button";
 import type { ProfileModelsCacheEntry } from "../../../shared/agent-models/use-agent-profile-models-cache";
 import { StudioWorkflowNodeInspector } from "./studio-workflow-node-inspector";
 import { StudioWorkflowPipelineTrack } from "./studio-workflow-pipeline-track";
@@ -88,10 +89,7 @@ export function StudioWorkflowDetail({
     <>
       <div className="studio-section__header">
         <div className="flex min-w-0 items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={onBack}>
-            <ChevronLeft className="mr-1 size-3.5" aria-hidden="true" />
-            {t("studio.workflows.back")}
-          </Button>
+          <BackButton onClick={onBack} />
           <Input
             aria-label={t("studio.workflows.workflowNameAria")}
             value={draft.name}

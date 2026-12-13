@@ -1,6 +1,9 @@
-import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "../../shared/i18n/i18n";
 import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
+import { ChangeRequestDetailHeader } from "./change-request-detail-header";
+import { IssueDetailHeading } from "./issue-detail/issue-detail-heading";
 import { IssueSurfaceHeader } from "./issue-surface-header";
 
 describe("IssueSurfaceHeader", () => {
@@ -49,5 +52,105 @@ describe("IssueSurfaceHeader", () => {
     expect(isTauriDragRegionTarget(actions.querySelector("button")!)).toBe(
       false,
     );
+  });
+
+  it("IssueDetailHeading 与 ChangeRequestDetailHeader 均渲染带 ChevronLeft 与可见纯「返回」/「Back」文案的按钮", () => {
+    const onIssueBack = vi.fn();
+    const onPrBack = vi.fn();
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailHeading
+          backLabel="返回"
+          numberLabel="#12"
+          title="Issue 标题"
+          onBack={onIssueBack}
+        />
+      </I18nProvider>,
+    );
+
+    const issueBackBtn = screen.getByRole("button", { name: "返回" });
+    expect(issueBackBtn).toHaveTextContent("返回");
+    expect(issueBackBtn.querySelector("svg")).not.toBeNull();
+    fireEvent.click(issueBackBtn);
+    expect(onIssueBack).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <I18nProvider fixedLocale="en">
+        <IssueDetailHeading
+          backLabel="Back"
+          numberLabel="#12"
+          title="Issue title"
+          onBack={onIssueBack}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Back" })).toHaveTextContent(
+      "Back",
+    );
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <ChangeRequestDetailHeader
+          number={42}
+          title="PR 标题"
+          provider="github"
+          state="open"
+          showActions={false}
+          onBack={onPrBack}
+        />
+      </I18nProvider>,
+    );
+
+    const prBackBtn = screen.getByRole("button", { name: "返回" });
+    expect(prBackBtn).toHaveTextContent("返回");
+    expect(prBackBtn).not.toHaveTextContent("返回列表");
+    expect(prBackBtn.querySelector("svg")).not.toBeNull();
+    fireEvent.click(prBackBtn);
+    expect(onPrBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("IssueDetailHeading 省略 backLabel 时回退默认「返回」/「Back」，传入自定义文案时渲染该文案", () => {
+    const onBack = vi.fn();
+    const { rerender } = render(
+      <I18nProvider key="zh" fixedLocale="zh">
+        <IssueDetailHeading
+          numberLabel="#12"
+          title="Issue 标题"
+          onBack={onBack}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "返回" })).toHaveTextContent(
+      "返回",
+    );
+
+    rerender(
+      <I18nProvider key="en" fixedLocale="en">
+        <IssueDetailHeading
+          numberLabel="#12"
+          title="Issue title"
+          onBack={onBack}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Back" })).toHaveTextContent(
+      "Back",
+    );
+
+    rerender(
+      <I18nProvider key="zh" fixedLocale="zh">
+        <IssueDetailHeading
+          backLabel="返回看板"
+          numberLabel="#12"
+          title="Issue 标题"
+          onBack={onBack}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: "返回看板" })).toHaveTextContent(
+      "返回看板",
+    );
+    expect(screen.queryByRole("button", { name: "返回" })).toBeNull();
   });
 });

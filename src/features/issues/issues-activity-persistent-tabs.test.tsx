@@ -302,8 +302,9 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     expect(
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Issues" })).toBeInTheDocument();
     expect(
-      screen.getByRole("tablist", { name: "Issue 页签" }),
+      screen.getByRole("button", { name: /Pull requests/i }),
     ).toBeInTheDocument();
 
     rerender(
@@ -313,11 +314,14 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     );
 
     expect(
-      screen.queryByRole("tablist", { name: "Issue 页签" }),
+      screen.queryByRole("heading", { name: "Issues" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Pull requests/i }),
     ).not.toBeInTheDocument();
   });
 
-  it("在新建、编辑、只读详情与 PR 详情打开时顶部双 Tab 始终可见，且隐藏右侧同步操作栏", async () => {
+  it("在新建、编辑、只读详情与 PR 详情打开时隐藏外层顶栏与同步栏，返回后恢复；local 模式无刷新按钮", async () => {
     const user = userEvent.setup();
     const first = render(
       <I18nProvider fixedLocale="zh">
@@ -328,20 +332,21 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     expect(
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     ).toBeInTheDocument();
-    // 看板列表态：显示顶部双 Tab 且显示同步刷新按钮
+    // 看板列表态：显示 Issues 顶栏、PR 入口图标且显示同步刷新按钮
+    expect(screen.getByRole("heading", { name: "Issues" })).toBeInTheDocument();
     expect(
-      screen.getByRole("tablist", { name: "Issue 页签" }),
+      screen.getByRole("button", { name: /Pull requests/i }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
 
-    // 1. 新建表单打开：双 Tab 仍在且隐藏刷新按钮
+    // 1. 新建表单打开：隐藏外层看板顶栏与刷新按钮，独立顶栏显示「返回」
     await user.click(screen.getByRole("button", { name: "新建 Issue" }));
     expect(
       await screen.findByRole("form", { name: "新建 Issue" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("tablist", { name: "Issue 页签" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Issues" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "刷新" }),
     ).not.toBeInTheDocument();
@@ -353,7 +358,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
 
-    // 2. 编辑表单打开：双 Tab 仍在且隐藏刷新按钮
+    // 2. 编辑表单打开：隐藏外层顶栏与刷新按钮
     await user.click(
       screen.getByRole("button", { name: "Editable backlog issue" }),
     );
@@ -361,8 +366,8 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       await screen.findByRole("textbox", { name: "标题" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("tablist", { name: "Issue 页签" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Issues" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "刷新" }),
     ).not.toBeInTheDocument();
@@ -373,7 +378,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       await screen.findByRole("button", { name: "Readonly running issue" }),
     ).toBeInTheDocument();
 
-    // 3. 只读详情打开：双 Tab 仍在且隐藏刷新按钮；直接点 Issues Tab 不弹窗回到看板
+    // 3. 只读详情打开：隐藏外层顶栏与刷新按钮，点「返回」回看板
     await user.click(
       screen.getByRole("button", { name: "Readonly running issue" }),
     );
@@ -381,28 +386,25 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       await screen.findByRole("region", { name: "Issue 详情" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("tablist", { name: "Issue 页签" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Issues" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "刷新" }),
     ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: /Issues/i }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
       await screen.findByRole("button", { name: "Readonly running issue" }),
     ).toBeInTheDocument();
 
-    // 再次进入只读详情后直接点击 Pull requests Tab 切到 PR 列表，再点 PR 进入详情：双 Tab 仍在且 PR 详情隐藏刷新按钮
-    await user.click(
-      screen.getByRole("button", { name: "Readonly running issue" }),
-    );
-    expect(
-      await screen.findByRole("region", { name: "Issue 详情" }),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /Pull requests/i }));
+    // 4. 点右上角 PR 图标切至全宽 PR 列表，再点 PR 行进入独立详情（隐藏列表顶栏与刷新按钮），点「返回」回 PR 列表
+    await user.click(screen.getByRole("button", { name: /Pull requests/i }));
     expect(
       await screen.findByRole("heading", { name: "Persistent tab PR" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Pull Requests" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
 
@@ -411,14 +413,14 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       await screen.findByRole("heading", { name: "#77 · Persistent tab PR" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("tablist", { name: "Issue 页签" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Pull Requests" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "刷新" }),
     ).not.toBeInTheDocument();
 
-    // 5. 在 PR 详情态再次点击已激活的 Pull requests Tab：直接退出 PR 详情回到 PR 列表
-    await user.click(screen.getByRole("tab", { name: /Pull requests/i }));
+    // 5. 在 PR 详情态点击「返回」：退回 PR 列表并恢复列表顶栏与刷新按钮
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       screen.queryByRole("heading", { name: "#77 · Persistent tab PR" }),
     ).not.toBeInTheDocument();
@@ -429,7 +431,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     first.unmount();
     resetIssuePageStateCacheForTests();
 
-    // 6. 传入 onOpenChangeRequest（单窗口外部 handler 态）：不展示页签但保留 Issues 标题，打开详情时隐藏刷新栏
+    // 6. 传入 onOpenChangeRequest（单窗口外部 handler 态）：不展示 PR 入口按钮但保留 Issues 标题，打开详情时隐藏外层顶栏与刷新栏
     const external = render(
       <I18nProvider fixedLocale="zh">
         <IssuesActivity projectId={1} onOpenChangeRequest={vi.fn()} />
@@ -439,14 +441,18 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       await screen.findByRole("button", { name: "刷新" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Issues" })).toBeInTheDocument();
-    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Pull requests/i }),
+    ).not.toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: "Readonly running issue" }),
     );
     expect(
       await screen.findByRole("region", { name: "Issue 详情" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Issues" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Issues" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "刷新" }),
     ).not.toBeInTheDocument();
@@ -474,7 +480,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       </I18nProvider>,
     );
     await user.click(
-      await screen.findByRole("tab", { name: /Pull requests/i }),
+      await screen.findByRole("button", { name: /Pull requests/i }),
     );
     expect(
       await screen.findByRole("button", { name: "去设置连接" }),
@@ -484,35 +490,49 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("无改动编辑直接切 Tab 或重点击 Issues 不弹窗；脏编辑切 Tab 与重点击 Issues 弹出确认框，保存中忽略点击", async () => {
+  it("无改动编辑直接切页不弹窗；脏编辑外部切页弹出确认框，保存中忽略切页", async () => {
     const user = userEvent.setup();
-    render(
+    const { rerender } = render(
       <I18nProvider fixedLocale="zh">
-        <IssuesActivity projectId={1} />
+        <IssuesActivity projectId={1} externalPaneRequest={null} />
       </I18nProvider>,
     );
 
-    // 无改动编辑 -> 重点击 Issues Tab 直接回看板且无弹窗
+    // 无改动编辑 -> externalPaneRequest 回 issues 直接回看板且无弹窗
     await user.click(
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     );
     expect(
       await screen.findByRole("textbox", { name: "标题" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /Issues/i }));
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity
+          projectId={1}
+          externalPaneRequest={{ pane: "issues", token: 1 }}
+        />
+      </I18nProvider>,
+    );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     ).toBeInTheDocument();
 
-    // 脏编辑（改标题）-> 点击 Pull requests Tab 弹出确认框：取消留在表单且保留输入；确认切至 PR 列表
+    // 脏编辑（改标题）-> externalPaneRequest 切 pullRequests 弹出确认框：取消留在表单且保留输入；确认切至 PR 列表
     await user.click(
       screen.getByRole("button", { name: "Editable backlog issue" }),
     );
     const titleInput = await screen.findByRole("textbox", { name: "标题" });
     await user.clear(titleInput);
     await user.type(titleInput, "Dirty title draft");
-    await user.click(screen.getByRole("tab", { name: /Pull requests/i }));
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity
+          projectId={1}
+          externalPaneRequest={{ pane: "pullRequests", token: 2 }}
+        />
+      </I18nProvider>,
+    );
 
     const cancelDialog = await screen.findByRole("dialog");
     await user.click(
@@ -522,7 +542,14 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       "Dirty title draft",
     );
 
-    await user.click(screen.getByRole("tab", { name: /Pull requests/i }));
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity
+          projectId={1}
+          externalPaneRequest={{ pane: "pullRequests", token: 3 }}
+        />
+      </I18nProvider>,
+    );
     const confirmDialog = await screen.findByRole("dialog");
     await user.click(
       within(confirmDialog).getByRole("button", { name: /放弃|确认|确定/ }),
@@ -531,21 +558,35 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       await screen.findByRole("heading", { name: "Persistent tab PR" }),
     ).toBeInTheDocument();
 
-    // 切回 Issues，修改富文本描述 -> 重点击 Issues Tab 弹出确认框，取消保留编辑，确认返回看板
-    await user.click(screen.getByRole("tab", { name: /Issues/i }));
+    // 返回 Issues，修改富文本描述 -> externalPaneRequest 回 issues 弹出确认框，取消保留编辑，确认返回看板
+    await user.click(screen.getByRole("button", { name: "返回" }));
     await user.click(
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     );
     await setRichTextEditorValue("Edited description body");
 
-    await user.click(screen.getByRole("tab", { name: /Issues/i }));
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity
+          projectId={1}
+          externalPaneRequest={{ pane: "issues", token: 4 }}
+        />
+      </I18nProvider>,
+    );
     const cancelReturnDialog = await screen.findByRole("dialog");
     await user.click(
       within(cancelReturnDialog).getByRole("button", { name: "取消" }),
     );
     expect(screen.getByRole("textbox", { name: "标题" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: /Issues/i }));
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity
+          projectId={1}
+          externalPaneRequest={{ pane: "issues", token: 5 }}
+        />
+      </I18nProvider>,
+    );
     const confirmReturnDialog = await screen.findByRole("dialog");
     await user.click(
       within(confirmReturnDialog).getByRole("button", {
@@ -556,7 +597,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     ).toBeInTheDocument();
 
-    // 保存中（isSaving === true）忽略点击 Pull requests Tab 与重点击 Issues Tab
+    // 保存中（isSaving === true）忽略 externalPaneRequest
     let resolveSave!: (value: IssueBoardRecord) => void;
     updateIssueMock.mockImplementation(
       () =>
@@ -574,8 +615,14 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     await user.type(savingTitleInput, "Saving title");
     await user.click(screen.getByRole("button", { name: "保存" }));
 
-    await user.click(screen.getByRole("tab", { name: /Pull requests/i }));
-    await user.click(screen.getByRole("tab", { name: /Issues/i }));
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity
+          projectId={1}
+          externalPaneRequest={{ pane: "pullRequests", token: 6 }}
+        />
+      </I18nProvider>,
+    );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "标题" })).toBeInTheDocument();
 
@@ -594,26 +641,34 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     expect(
       await screen.findByRole("form", { name: "新建 Issue" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /Pull requests/i }));
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity
+          projectId={1}
+          externalPaneRequest={{ pane: "pullRequests", token: 7 }}
+        />
+      </I18nProvider>,
+    );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
       await screen.findByRole("heading", { name: "Persistent tab PR" }),
     ).toBeInTheDocument();
 
-    // PR 列表态重点击 Pull requests Tab 保持在列表态不报错
-    await user.click(screen.getByRole("tab", { name: /Pull requests/i }));
-    expect(
-      screen.getByRole("heading", { name: "Persistent tab PR" }),
-    ).toBeInTheDocument();
-
-    // 切回 Issues，新建页输入标题后点击 Pull requests Tab 弹确认框
-    await user.click(screen.getByRole("tab", { name: /Issues/i }));
+    // 返回 Issues，新建页输入标题后 externalPaneRequest 弹确认框
+    await user.click(screen.getByRole("button", { name: "返回" }));
     await user.click(await screen.findByRole("button", { name: "新建 Issue" }));
     const createTitleInput = await screen.findByRole("textbox", {
       name: "标题",
     });
     await user.type(createTitleInput, "Unsaved new issue");
-    await user.click(screen.getByRole("tab", { name: /Pull requests/i }));
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity
+          projectId={1}
+          externalPaneRequest={{ pane: "pullRequests", token: 8 }}
+        />
+      </I18nProvider>,
+    );
     const createCancelDialog = await screen.findByRole("dialog");
     await user.click(
       within(createCancelDialog).getByRole("button", { name: "取消" }),
@@ -622,7 +677,14 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       "Unsaved new issue",
     );
 
-    await user.click(screen.getByRole("tab", { name: /Pull requests/i }));
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity
+          projectId={1}
+          externalPaneRequest={{ pane: "pullRequests", token: 9 }}
+        />
+      </I18nProvider>,
+    );
     const createConfirmDialog = await screen.findByRole("dialog");
     await user.click(
       within(createConfirmDialog).getByRole("button", { name: "放弃更改" }),
@@ -704,20 +766,30 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     third.unmount();
     resetIssuePageStateCacheForTests();
 
-    // 4. 传入 onCloseToParent 时，看板直开 backlog 编辑点返回触发 onCloseToParent；脏编辑切 PR 不触发 onCloseToParent；脏编辑点 Issues Tab 确认后触发 onCloseToParent
+    // 4. 传入 onCloseToParent 时，脏编辑切 PR 不触发 onCloseToParent；脏编辑切回 issues 确认后触发 onCloseToParent
     onCloseToParent.mockClear();
     const fourth = render(
       <I18nProvider fixedLocale="zh">
         <IssuesActivity
           projectId={1}
           requestedIssue={{ issueId: backlogIssue.id }}
+          externalPaneRequest={null}
           onCloseToParent={onCloseToParent}
         />
       </I18nProvider>,
     );
     const editTitle = await screen.findByRole("textbox", { name: "标题" });
     await user.type(editTitle, " modified");
-    await user.click(screen.getByRole("tab", { name: /Pull requests/i }));
+    fourth.rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity
+          projectId={1}
+          requestedIssue={{ issueId: backlogIssue.id }}
+          externalPaneRequest={{ pane: "pullRequests", token: 1 }}
+          onCloseToParent={onCloseToParent}
+        />
+      </I18nProvider>,
+    );
     const switchDialog = await screen.findByRole("dialog");
     await user.click(
       within(switchDialog).getByRole("button", { name: "放弃更改" }),
@@ -727,7 +799,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     ).toBeInTheDocument();
     expect(onCloseToParent).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("tab", { name: /Issues/i }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     await user.click(
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     );
@@ -735,7 +807,16 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       name: "标题",
     });
     await user.type(dirtyTitleAgain, " dirty again");
-    await user.click(screen.getByRole("tab", { name: /Issues/i }));
+    fourth.rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssuesActivity
+          projectId={1}
+          requestedIssue={{ issueId: backlogIssue.id }}
+          externalPaneRequest={{ pane: "issues", token: 2 }}
+          onCloseToParent={onCloseToParent}
+        />
+      </I18nProvider>,
+    );
     const exitDialog = await screen.findByRole("dialog");
     await user.click(
       within(exitDialog).getByRole("button", { name: "放弃更改" }),

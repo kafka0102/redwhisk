@@ -1,7 +1,7 @@
-import { ArrowLeft } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
+import { BackButton } from "../../../shared/layout/back-button";
 import type { AgentType } from "../agent-session-commands";
 import { AgentMessageStreamView } from "../message-stream/agent-message-stream";
 import type { MessageStreamState } from "../message-stream/message-stream-types";
@@ -79,14 +79,10 @@ export function SessionSubagentTabView({
           <p className="session-subagent-tab__not-found-text">
             {t("agentsFeature.subagentNotFound")}
           </p>
-          <button
+          <BackButton
             className="session-subagent-tab__back"
-            type="button"
             onClick={onBackToMain}
-          >
-            <ArrowLeft aria-hidden="true" size={13} strokeWidth={1.8} />
-            <span>{t("agentsFeature.subagentBackToMain")}</span>
-          </button>
+          />
         </div>
       </div>
     );
@@ -117,14 +113,10 @@ export function SessionSubagentTabView({
             <span className="session-subagent-tab__elapsed">{elapsed}</span>
           ) : null}
         </div>
-        <button
+        <BackButton
           className="session-subagent-tab__back"
-          type="button"
           onClick={onBackToMain}
-        >
-          <ArrowLeft aria-hidden="true" size={13} strokeWidth={1.8} />
-          <span>{t("agentsFeature.subagentBackToMain")}</span>
-        </button>
+        />
       </div>
       <div className="session-subagent-tab__stream">
         <AgentMessageStreamView

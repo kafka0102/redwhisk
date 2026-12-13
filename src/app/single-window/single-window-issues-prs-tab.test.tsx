@@ -274,7 +274,7 @@ function renderUnifiedView(
   );
 }
 
-describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合迁移", () => {
+describe("SingleWindowIssuesView PR 图标入口与全宽 PR 列表→独立详情流", () => {
   beforeAll(async () => {
     await import("../../features/issues/issue-detail/issue-editable-page");
     await import("../../features/issues/issue-detail/issue-read-only-page");
@@ -361,21 +361,28 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     expect(listCrMock).not.toHaveBeenCalled();
   });
 
-  it("All 态在 Pull requests Tab 渲染跨项目聚合列表与项目 chip，空态在 sourceMode=mixed 且 provider=null 时正确展示", async () => {
+  it("All 态不再渲染双 Tab，最右侧 PR 图标按钮展示开放计数并进入全宽 PR 列表（含项目 chip 与空态）", async () => {
     const user = userEvent.setup();
     renderUnifiedView({ projectScope: "all" });
 
-    expect(await screen.findByRole("tab", { name: /^Issues/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    const prTab = await screen.findByRole("tab", { name: /Pull requests/ });
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Issues" })).toBeInTheDocument();
+    const prEntryBtn = await screen.findByRole("button", {
+      name: /Pull requests/i,
+    });
     await waitFor(() => {
-      expect(prTab).toHaveTextContent("1");
+      expect(
+        prEntryBtn.querySelector(".issue-board-pr-btn__count"),
+      ).toHaveTextContent("1");
     });
 
-    await user.click(prTab);
-    expect(prTab).toHaveAttribute("aria-selected", "true");
+    await user.click(prEntryBtn);
+    expect(
+      screen.getByRole("heading", { name: "Pull Requests" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "返回" })).toHaveTextContent(
+      "返回",
+    );
     expect(
       await screen.findByRole("heading", { name: "Beta PR feature" }),
     ).toBeInTheDocument();
@@ -387,6 +394,10 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     const row = document.querySelector(".change-request-row") as HTMLElement;
     expect(within(row).getByText("beta")).toBeInTheDocument();
     expect(row.querySelector(".sw-project-dot")).not.toBeNull();
+    expect(row).toHaveTextContent("#42");
+    expect(row).toHaveTextContent("#305");
+    expect(row).toHaveTextContent("feat/beta → main");
+    expect(row).toHaveTextContent("OPEN");
 
     listCrMock.mockResolvedValueOnce({
       rows: [],
@@ -401,14 +412,21 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     expect(
       await screen.findByText("没有关闭的 Pull request"),
     ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
   });
 
-  it("All 态点击 PR 行保留顶部双 Tab 栏并隐藏刷新栏，再点 Pull requests Tab 回列表，点关联 Issue 切回 Issues Tab", async () => {
+  it("All 态点击 PR 行进入独立 PR 详情页（无外层列表顶栏），点返回回 PR 列表，再点返回回 Issues，点关联 Issue 切回 Issues", async () => {
     const user = userEvent.setup();
     const onOpenIssueInProject = vi.fn();
     renderUnifiedView({ projectScope: "all", onOpenIssueInProject });
 
-    await user.click(await screen.findByRole("tab", { name: /Pull requests/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     await user.click(
       await screen.findByRole("button", { name: "Beta PR feature" }),
     );
@@ -422,38 +440,38 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
       number: 42,
     });
 
-    // 常驻双 Tab 保留可见，PR 详情下隐藏刷新工具栏
-    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Pull requests/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(
+      screen.queryByRole("tab", { name: /^Issues|Pull requests/i }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "Pull Requests" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "刷新" }),
     ).not.toBeInTheDocument();
 
-    // 再次点击当前已选中的 Pull requests Tab：退回 PR 列表并恢复刷新按钮
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    // 详情页点「返回」：退回 PR 列表并恢复列表顶栏与刷新按钮
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
-      await screen.findByRole("button", { name: "刷新" }),
+      await screen.findByRole("heading", { name: "Pull Requests" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "#42 · Beta PR feature" }),
     ).not.toBeInTheDocument();
 
-    // 重新进入详情，点击关联 Issue 回跳对应项目并触发切回 Issues Tab
+    // 重新进入详情，点击关联 Issue 回跳对应项目并退出 PR 视图
     await user.click(screen.getByRole("button", { name: "Beta PR feature" }));
     await user.click(
       await screen.findByRole("button", { name: "#305 · Linked" }),
     );
     expect(onOpenIssueInProject).toHaveBeenCalledWith(2, { issueId: 305 });
-    expect(screen.getByRole("tab", { name: /^Issues/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
+    ).toBeInTheDocument();
   });
 
-  it("All 态 PR Tab 点击刷新按可见项目列表顺序调用 syncProjectChangeRequests", async () => {
+  it("All 态 PR 列表点击刷新按可见项目列表顺序调用 syncProjectChangeRequests", async () => {
     const user = userEvent.setup();
     const order: number[] = [];
     syncCrMock.mockImplementation(async (id) => {
@@ -462,7 +480,9 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     });
 
     renderUnifiedView({ projectScope: "all" });
-    await user.click(await screen.findByRole("tab", { name: /Pull requests/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     const refreshButton = await screen.findByRole("button", { name: "刷新" });
     await user.click(refreshButton);
 
@@ -471,7 +491,7 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     });
   });
 
-  it("单项目范围直接挂载 IssuesActivity 双 Tab，请求对应 projectId 且无项目 chip，PR 详情隐藏刷新栏", async () => {
+  it("单项目范围使用右上角 PR 图标进入全宽 PR 列表（无项目 chip），点行进独立 PR 详情，两级返回回到看板", async () => {
     const user = userEvent.setup();
     listCrMock.mockResolvedValue({
       ...makeAggregatedResponse(),
@@ -489,9 +509,22 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     });
     renderUnifiedView({ projectScope: 1 });
 
-    await user.click(await screen.findByRole("tab", { name: /Pull requests/ }));
+    expect(screen.queryByRole("tab")).toBeNull();
+    const prEntryBtn = await screen.findByRole("button", {
+      name: /Pull requests/i,
+    });
+    await waitFor(() => {
+      expect(
+        prEntryBtn.querySelector(".issue-board-pr-btn__count"),
+      ).toHaveTextContent("1");
+    });
+
+    await user.click(prEntryBtn);
     expect(
       await screen.findByRole("heading", { name: "Alpha PR feature" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Pull Requests" }),
     ).toBeInTheDocument();
     expect(getSettingsMock).toHaveBeenCalledWith(1);
     expect(listCrMock).toHaveBeenCalledWith({
@@ -507,7 +540,9 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     expect(
       await screen.findByRole("heading", { name: "#42 · Alpha PR feature" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Issues/ })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Pull Requests" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "刷新" }),
     ).not.toBeInTheDocument();
@@ -517,9 +552,14 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
       await screen.findByRole("button", { name: "Alpha PR feature" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(
+      await screen.findByRole("region", { name: "Issues 看板" }),
+    ).toBeInTheDocument();
   });
 
-  it("单项目本地模式不展示刷新按钮，外部传入 prsOpenDetail 命中项目时切入 PR Tab 并返回触发 onPrOpenDetailConsumed", async () => {
+  it("单项目本地模式隐藏 PR 计数与刷新按钮，外部传入 prsOpenDetail 命中项目时直达详情并返回触发 onPrOpenDetailConsumed", async () => {
     const user = userEvent.setup();
     const onPrOpenDetailConsumed = vi.fn();
     getSettingsMock.mockResolvedValueOnce({
@@ -536,7 +576,7 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
       },
     });
 
-    const { rerender } = renderUnifiedView({
+    const { rerender, unmount } = renderUnifiedView({
       projectScope: 1,
       prsOpenDetail: { projectId: 1, provider: "github", number: 42 },
       onPrOpenDetailConsumed,
@@ -550,10 +590,9 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
       provider: "github",
       number: 42,
     });
-    expect(screen.getByRole("tab", { name: /Pull requests/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(
+      screen.queryByRole("tab", { name: /^Issues|Pull requests/i }),
+    ).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "返回" }));
     expect(onPrOpenDetailConsumed).toHaveBeenCalledTimes(1);
@@ -583,6 +622,13 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     expect(
       screen.queryByRole("button", { name: "刷新" }),
     ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    const localPrBtn = await screen.findByRole("button", {
+      name: /Pull requests/i,
+    });
+    expect(localPrBtn.querySelector(".issue-board-pr-btn__count")).toBeNull();
+    expect(localPrBtn).not.toHaveTextContent("0");
+    unmount();
 
     // 隔离反例：prsOpenDetail 指向项目 2 时，单项目 1 不打开项目 2 的 PR 详情
     resetIssuePageStateCacheForTests();
@@ -598,11 +644,13 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     expect(getCrDetailMock).not.toHaveBeenCalled();
   });
 
-  it("All 态顶部统一 IssueBoardHeader 具备 data-tauri-drag-region='deep'，而 PR 详情二级顶栏不再标拖拽区", async () => {
+  it("All 态顶部统一 IssueBoardHeader 具备 data-tauri-drag-region='deep'，PR 详情页顶栏独立承载拖拽区且无双顶栏", async () => {
     const user = userEvent.setup();
     const { container } = renderUnifiedView({ projectScope: "all" });
 
-    await user.click(await screen.findByRole("tab", { name: /Pull requests/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     expect(
       await screen.findByRole("heading", { name: "Beta PR feature" }),
     ).toBeInTheDocument();
@@ -613,21 +661,25 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     expect(header).not.toBeNull();
     expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
     expect(isTauriDragRegionTarget(header)).toBe(true);
-    expect(isTauriDragRegionTarget(header.querySelector('[role="tab"]')!)).toBe(
-      false,
-    );
+    expect(
+      isTauriDragRegionTarget(screen.getByRole("button", { name: "返回" })),
+    ).toBe(false);
 
     await user.click(screen.getByRole("button", { name: "Beta PR feature" }));
     expect(
       await screen.findByRole("heading", { name: "#42 · Beta PR feature" }),
     ).toBeInTheDocument();
 
-    expect(header).toHaveAttribute("data-tauri-drag-region", "deep");
+    expect(
+      container.querySelector(
+        ".sw-global-issues-shell > .issue-surface-header--activity",
+      ),
+    ).toBeNull();
     const detailHeader = container.querySelector(
       ".sw-global-issues-shell > .issue-page--fullscreen .issue-surface-header--fullscreen",
     )!;
     expect(detailHeader).not.toBeNull();
-    expect(detailHeader).not.toHaveAttribute("data-tauri-drag-region");
+    expect(detailHeader).toHaveAttribute("data-tauri-drag-region", "deep");
   });
 
   it("All 态过滤 hiddenInAll 项目的 sync 目标，全隐藏时仍展示空态而非添加引导；收到 project-list-changed 时重载且卸载清理", async () => {
@@ -648,7 +700,9 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
       projectScope: "all",
     });
 
-    await user.click(await screen.findByRole("tab", { name: /Pull requests/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     await user.click(await screen.findByRole("button", { name: "刷新" }));
     await waitFor(() => {
       expect(syncCrMock).toHaveBeenCalledTimes(1);
@@ -682,7 +736,9 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     }));
     renderUnifiedView({ projects: allHidden, projectScope: "all" });
 
-    await user.click(await screen.findByRole("tab", { name: /Pull requests/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     expect(
       screen.queryByRole("region", { name: "选择一个项目以继续" }),
     ).not.toBeInTheDocument();
@@ -707,7 +763,9 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
       projects: hiddenProjects,
       projectScope: 2,
     });
-    await user.click(await screen.findByRole("tab", { name: /Pull requests/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     expect(
       await screen.findByRole("heading", { name: "Beta PR feature" }),
     ).toBeInTheDocument();
@@ -750,12 +808,12 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     expect(listCrMock).not.toHaveBeenCalled();
   });
 
-  it("All 态 Issue 只读详情跳转关联 PR 同容器切到 PR Tab 直达详情，点击关联 Issue 同容器切回 Issue 详情", async () => {
+  it("All 态 Issue 只读详情跳转关联 PR 同容器直达 PR 详情，点击关联 Issue 切回 Issue 详情", async () => {
     const user = userEvent.setup();
     const onOpenChangeRequest = vi.fn();
     const onOpenIssueInProject = vi.fn();
 
-    // 1. 若未传外部 onOpenChangeRequest，SingleWindowIssuesView 自行切到 Pull requests Tab 并打开 PR 详情
+    // 1. 若未传外部 onOpenChangeRequest，SingleWindowIssuesView 自行切到 PR 详情
     const { rerender } = renderUnifiedView({
       projectScope: "all",
       issuesDrill: { projectId: 2 },
@@ -767,22 +825,17 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     expect(
       await screen.findByRole("heading", { name: "#42 · Beta PR feature" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Pull requests/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
 
-    // 2. 从 PR 详情点关联 Issue，再切回 Issues Tab 并触发目标 Issue 打开
+    // 2. 从 PR 详情点关联 Issue，退出 PR 视图回到 Issue 详情并触发目标 Issue 打开
     await user.click(
       await screen.findByRole("button", { name: "#305 · Linked" }),
     );
     expect(onOpenIssueInProject).toHaveBeenCalledWith(2, { issueId: 305 });
-    expect(screen.getByRole("tab", { name: /^Issues/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
 
-    // 3. 传入外部 onOpenChangeRequest 与 prsOpenDetail（工作台路径）：跳 PR 回调并直达详情，外部再点 PR Tab 关闭详情
+    // 3. 传入外部 onOpenChangeRequest（工作台路径）：跳 PR 回调并直达详情
     rerender(
       <I18nProvider fixedLocale="zh">
         <SingleWindowIssuesView
@@ -811,7 +864,7 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     });
   });
 
-  it("All 态已存在外部 prsOpenDetail 时再次点击 Pull requests Tab 消费并回退 PR 列表", async () => {
+  it("All 态已存在外部 prsOpenDetail 时点击详情「返回」消费并回退 PR 列表", async () => {
     const user = userEvent.setup();
     const onPrOpenDetailConsumed = vi.fn();
 
@@ -825,14 +878,14 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
       await screen.findByRole("heading", { name: "#42 · Beta PR feature" }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("button", { name: "Beta PR feature" }),
     ).toBeInTheDocument();
     expect(onPrOpenDetailConsumed).toHaveBeenCalled();
   });
 
-  it("All 态同 Tab 重点击、外部 prop 增量更新、projectScope 切换及缺省项目行渲染保持稳定", async () => {
+  it("All 态外部 prop 增量更新、projectScope 切换及缺省项目行渲染保持稳定", async () => {
     const user = userEvent.setup();
     const onPrOpenDetailConsumed = vi.fn();
 
@@ -849,6 +902,7 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
         },
       ],
       tabCount: 2,
+      counts: { open: 2, closed: 0 },
     });
 
     const baseProps = {
@@ -878,22 +932,18 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     expect(
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
     ).toBeInTheDocument();
-    // 在全局 Issues 看板点击 Issues Tab 与在 PR 列表点击 Pull requests Tab 均稳定不崩溃
-    await user.click(screen.getByRole("tab", { name: /^Issues/ }));
-    expect(
-      screen.getByRole("region", { name: "全局 Issues 看板" }),
-    ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     expect(
       await screen.findByRole("heading", { name: "Orphan project PR" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
     expect(
       screen.getByRole("heading", { name: "Beta PR feature" }),
     ).toBeInTheDocument();
 
-    // 挂载后从 null 传入 prsOpenDetail -> 自动打开详情；切回 Issues Tab 消费外部意图
+    // 挂载后从 null 传入 prsOpenDetail -> 自动打开详情；点返回回 PR 列表并消费，再点返回回全局 Issues 看板
     rerender(
       <I18nProvider fixedLocale="zh">
         <SingleWindowIssuesView
@@ -906,19 +956,26 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
       await screen.findByRole("heading", { name: "#42 · Beta PR feature" }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: /^Issues/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(onPrOpenDetailConsumed).toHaveBeenCalledTimes(1);
+    expect(
+      await screen.findByRole("heading", { name: "Pull Requests" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
     ).toBeInTheDocument();
 
-    // 停留在 Pull requests Tab 时外部传入 issuesDrill -> 自动切回 Issues Tab 并进入项目详情
+    // 停留在 PR 列表时外部传入 issuesDrill -> 自动切回 Issues 视图并进入项目详情
     rerender(
       <I18nProvider fixedLocale="zh">
         <SingleWindowIssuesView {...baseProps} prsOpenDetail={null} />
       </I18nProvider>,
     );
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Pull requests/i }),
+    );
     expect(
       await screen.findByRole("heading", { name: "Beta PR feature" }),
     ).toBeInTheDocument();
@@ -935,12 +992,8 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     expect(
       await screen.findByRole("region", { name: "Issue 详情" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Issues/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
 
-    // scope 切到单项目再切回 All 时复位回 Issues Tab；若切回 All 同时携带 prsOpenDetail 则直达 PR 详情
+    // scope 切到单项目再切回 All 时复位回 Issues；若切回 All 同时携带 prsOpenDetail 则直达 PR 详情
     rerender(
       <I18nProvider fixedLocale="zh">
         <SingleWindowIssuesView {...baseProps} projectScope={1} />
@@ -1005,7 +1058,7 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     ).toBeInTheDocument();
   });
 
-  it("单项目态挂起后更新 requestedChangeRequest、重点击 PR Tab 消费关闭、切回 Issues Tab 消费；useSingleWindowIssueNavigation 路由与清缓存正确", async () => {
+  it("单项目态挂起后更新 requestedChangeRequest、点返回消费回列表再返回看板；useSingleWindowIssueNavigation 路由与清缓存正确", async () => {
     const user = userEvent.setup();
     const onPrOpenDetailConsumed = vi.fn();
     const singleProps = {
@@ -1051,14 +1104,14 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
       await screen.findByRole("heading", { name: "#42 · Beta PR feature" }),
     ).toBeInTheDocument();
 
-    // 再次点击当前已激活 Pull requests Tab -> 关闭 PR 详情回列表并消费
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    // PR 详情点「返回」 -> 关闭 PR 详情回 PR 列表并消费
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("button", { name: "Beta PR feature" }),
     ).toBeInTheDocument();
     expect(onPrOpenDetailConsumed).toHaveBeenCalledTimes(1);
 
-    // 再打开新 PR 详情后点击 Issues Tab -> 切回 Issues 看板并消费
+    // 再打开新 PR 详情后，连续点两次「返回」回到 Issues 看板并消费
     getCrDetailMock.mockResolvedValueOnce(makeDetail(43));
     rerender(
       <I18nProvider fixedLocale="zh">
@@ -1071,11 +1124,12 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     expect(
       await screen.findByRole("heading", { name: "#43 · Beta PR feature" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /^Issues/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(onPrOpenDetailConsumed).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("region", { name: "Issues 看板" }),
     ).toBeInTheDocument();
-    expect(onPrOpenDetailConsumed).toHaveBeenCalledTimes(2);
 
     // renderHook 锁定 useSingleWindowIssueNavigation.openChangeRequestInProject
     const projectScopeRef = { current: 1 as SingleWindowProjectScope };
@@ -1145,21 +1199,21 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
     });
   });
 
-  it("All 态下钻单项目看板无 dialog 时点击 Issues Tab 直接回全局看板；保存中忽略外层 Tab 请求", async () => {
+  it("All 态下钻单项目详情点返回直接回全局看板；保存中忽略外层切页请求", async () => {
     const user = userEvent.setup();
     const onExitIssuesDrill = vi.fn();
 
     const first = renderUnifiedView({
       projectScope: "all",
       issuesDrill: { projectId: 2 },
-      requestedIssue: null,
+      requestedIssue: { issueId: 305 },
       onExitIssuesDrill,
     });
 
     expect(
-      await screen.findByRole("region", { name: "Issues 看板" }),
+      await screen.findByRole("region", { name: "Issue 详情" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: /^Issues/ }));
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(onExitIssuesDrill).toHaveBeenCalledTimes(1);
     first.unmount();
 
@@ -1318,28 +1372,36 @@ describe("SingleWindowIssuesView 统一 Issues | Pull requests Tab 与 PR 聚合
         />
       </I18nProvider>,
     );
-    await waitFor(() => {
-      expect(onIssueCountChange).toHaveBeenLastCalledWith(10);
-    });
+    expect(
+      await screen.findByRole("button", { name: "Alpha 待办" }),
+    ).toBeInTheDocument();
+    expect(onIssueCountChange).toHaveBeenLastCalledWith(10);
     boardView.unmount();
 
-    // 2. SingleWindowIssuesView All 态顶部 Issues Tab 渲染真实聚合总数 10，切至 PR Tab 仍保留该计数
+    // 2. SingleWindowIssuesView All 态顶部 Issues 标题渲染真实聚合总数 10，切至 PR 列表后再返回仍保留该计数
     renderUnifiedView({ projectScope: "all" });
-    const issuesTab = screen.getByRole("tab", { name: /^Issues/ });
+    expect(screen.queryByRole("tab")).toBeNull();
+    const header = document.querySelector(
+      ".sw-global-issues-shell > .issue-surface-header",
+    ) as HTMLElement;
     await waitFor(() => {
-      expect(
-        issuesTab.querySelector(".issue-board-tab__count"),
-      ).toHaveTextContent("10");
+      expect(header.querySelector(".issue-board-tab__count")).toHaveTextContent(
+        "10",
+      );
     });
 
-    await user.click(screen.getByRole("tab", { name: /Pull requests/ }));
+    await user.click(screen.getByRole("button", { name: /Pull requests/i }));
     expect(
       await screen.findByRole("heading", { name: "Beta PR feature" }),
     ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
-      screen
-        .getByRole("tab", { name: /^Issues/ })
-        .querySelector(".issue-board-tab__count"),
+      await screen.findByRole("button", { name: "Alpha 待办" }),
+    ).toBeInTheDocument();
+    expect(
+      document
+        .querySelector(".sw-global-issues-shell > .issue-surface-header")
+        ?.querySelector(".issue-board-tab__count"),
     ).toHaveTextContent("10");
   });
 });
