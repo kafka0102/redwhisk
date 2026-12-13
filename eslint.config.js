@@ -72,11 +72,10 @@ export default tseslint.config(
     },
   },
   {
-    // 26 处既有测试文件存量 mock-call-only waitFor 紧邻负向断言棘轮豁免；新增测试文件严格拦截。
+    // 25 处既有测试文件存量 mock-call-only waitFor 紧邻负向断言棘轮豁免；新增测试文件严格拦截。
     files: [
       "src/app/app.test.tsx",
       "src/app/single-window/single-window-issues-view.test.tsx",
-      "src/app/single-window/single-window-prs-view.test.tsx",
       "src/features/agents/composer/agent-composer.test.tsx",
       "src/features/agents/composer/use-agent-composer.test.tsx",
       "src/features/agents/message-stream/agent-markdown.test.tsx",
@@ -106,19 +105,18 @@ export default tseslint.config(
     },
   },
   {
-    // UI primitive 实现层与 3 处既有存量自由文本 <input> 棘轮豁免；新增业务文件禁止绕过 @/components/ui。
+    // UI primitive 实现层与 2 处既有存量自由文本 <input> 棘轮豁免；新增业务文件禁止绕过 @/components/ui。
     files: [
       "src/components/ui/**/*.{ts,tsx}",
       "src/features/code/code-search-filter-tags.tsx",
       "src/features/issues/issue-board-mode-bar.tsx",
-      "src/features/settings/searchable-select.tsx",
     ],
     rules: {
       "local/no-raw-form-primitives": "off",
     },
   },
   {
-    // Base UI 封装组件与 10 处存量未迁移 Portal 的自定义弹窗棘轮豁免；新增或已迁入 createPortal 的业务弹窗须严格受检。
+    // Base UI 封装组件与 7 处存量未迁移 Portal 的自定义弹窗棘轮豁免；新增或已迁入 createPortal 的业务弹窗须严格受检。
     files: [
       "src/components/ui/**/*.{ts,tsx}",
       "src/features/agents/message-stream/html-prototype-card.tsx",
@@ -127,9 +125,6 @@ export default tseslint.config(
       "src/features/issues/issue-form/issue-attachment-preview-dialog.tsx",
       "src/features/issues/issue-run/issue-run-dialog.tsx",
       "src/features/project/create-project-dialog.tsx",
-      "src/features/settings/agent-profile-form.tsx",
-      "src/features/settings/project-label-form.tsx",
-      "src/features/settings/settings-skills-panel.tsx",
       "src/features/terminals/terminal-shortcut-commands-dialog.tsx",
     ],
     rules: {

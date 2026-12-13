@@ -1,27 +1,22 @@
-import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { promisify } from "node:util";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { loadAppStylesheets } from "../../../test/browser-stylesheets";
 import {
+  buildChromeReactAssets,
   CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
-  runChromeMeasurement,
-} from "../../../test/chrome-measurement";
+  CHROME_REACT_BUILD_TIMEOUT_MS,
+  runChromeReactMeasurement,
+  type ChromeReactAssets,
+} from "../../../test/chrome-react-harness";
 
 /**
- * 真实 Chromium 布局测试：用 Vite（含 Tailwind）把真实组件与 `app.css` 打成单文件 IIFE，
+ * 真实 Chromium 布局测试：复用 `chrome-react-harness` 把真实组件与 `app.css` 打成单文件 IIFE，
  * 注入到无头 Chrome 中执行并在页面内测量，避免 jsdom 无布局引擎导致的假通过。
  * Tauri 命令层以 `window.__invoke` 桩替换，其余组件、样式与 Tailwind 工具类均为真实产物。
  */
 
 const ROOT = process.cwd();
-const HARNESS_FILE = resolve(ROOT, "src/__studio-skills-layout-harness__.jsx");
-const COMMAND_STUB_FILE = resolve(ROOT, "src/__studio-command-stub__.js");
-const DIALOG_STUB_FILE = resolve(ROOT, "src/__studio-dialog-stub__.js");
-const EVENT_STUB_FILE = resolve(ROOT, "src/__studio-event-stub__.js");
 
 function src(path: string): string {
   return JSON.stringify(resolve(ROOT, "src", path));
@@ -305,146 +300,17 @@ void main().then(() => {
 });
 `;
 
-/**
- * esbuild 在 jsdom 测试环境中会因 `TextEncoder` 实例检查失败而无法运行，
- * 因此在独立的 Node 子进程中调用 Vite 构建，再把产物读回测试进程。
- */
-const BUILD_SCRIPT = `
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import tailwindcss from "@tailwindcss/vite";
-import react from "@vitejs/plugin-react";
-import { build } from "vite";
-
-const files = new Map(JSON.parse(process.env.HARNESS_FILES));
-const harnessFile = process.env.HARNESS_FILE;
-const outDir = process.env.HARNESS_OUT_DIR;
-const root = process.cwd();
-
-const plugin = {
-  name: "studio-skills-layout-harness",
-  enforce: "pre",
-  resolveId(source) {
-    if (files.has(source)) return source;
-    if (source.endsWith("/command-client")) return process.env.COMMAND_STUB_FILE;
-    if (source === "@tauri-apps/plugin-dialog") return process.env.DIALOG_STUB_FILE;
-    if (source === "@tauri-apps/api/event") return process.env.EVENT_STUB_FILE;
-    return null;
-  },
-  load(id) {
-    return files.get(id) ?? null;
-  },
-};
-
-const result = await build({
-  configFile: false,
-  root,
-  mode: "production",
-  logLevel: "silent",
-  plugins: [react(), tailwindcss(), plugin],
-  resolve: { alias: { "@": join(root, "src") } },
-  build: {
-    write: false,
-    minify: false,
-    cssCodeSplit: false,
-    reportCompressedSize: false,
-    rollupOptions: {
-      input: harnessFile,
-      output: { format: "iife", inlineDynamicImports: true },
-    },
-  },
-});
-const outputs = (Array.isArray(result) ? result : [result]).flatMap((item) =>
-  "output" in item ? item.output : [],
-);
-let js = "";
-let css = "";
-for (const item of outputs) {
-  if (item.type === "chunk") js += item.code;
-  else if (item.fileName.endsWith(".css")) css += String(item.source);
-}
-mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, "harness.js"), js);
-writeFileSync(join(outDir, "harness.css"), css);
-`;
-
-const execFileAsync = promisify(execFile);
-const BUILD_TIMEOUT_MS = 150_000;
-
-/** 异步子进程构建：避免同步阻塞 vitest worker 事件循环而触发 worker 心跳超时。 */
-async function buildHarnessAssets(): Promise<{ js: string; css: string }> {
-  const outDir = mkdtempSync(join(tmpdir(), "redwhisk-studio-skills-build-"));
-  try {
-    const files: Array<[string, string]> = [
-      [HARNESS_FILE, HARNESS_SOURCE],
-      [
-        COMMAND_STUB_FILE,
-        "export async function invokeCommand(command, args) { return window.__invoke(command, args); }",
-      ],
-      [DIALOG_STUB_FILE, "export async function open() { return null; }"],
-      [
-        EVENT_STUB_FILE,
-        "export async function listen() { return () => undefined; }",
-      ],
-    ];
-    await execFileAsync(
-      process.execPath,
-      ["--input-type=module", "-e", BUILD_SCRIPT],
-      {
-        cwd: ROOT,
-        encoding: "utf8",
-        timeout: BUILD_TIMEOUT_MS,
-        env: {
-          ...process.env,
-          HARNESS_FILES: JSON.stringify(files),
-          HARNESS_FILE,
-          HARNESS_OUT_DIR: outDir,
-          COMMAND_STUB_FILE,
-          DIALOG_STUB_FILE,
-          EVENT_STUB_FILE,
-        },
-      },
-    );
-    const js = readFileSync(join(outDir, "harness.js"), "utf8");
-    const css = readFileSync(join(outDir, "harness.css"), "utf8");
-    if (js === "" || css === "") {
-      throw new Error("studio skills layout harness build produced no assets");
-    }
-    return { js, css };
-  } finally {
-    rmSync(outDir, { recursive: true, force: true });
-  }
-}
-
 interface LayoutMeasurement {
   failures: string[];
 }
 
 function measure(
-  assets: { js: string; css: string },
+  assets: ChromeReactAssets,
   scenario: "detail" | "popover",
-): LayoutMeasurement {
-  const script = assets.js.replace(/<\/script/gi, "<\\/script");
-  const html = `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<style>
-${assets.css}
-*, *::before, *::after { animation: none !important; transition: none !important; }
-</style>
-</head>
-<body>
-<div id="root"></div>
-<pre id="out"></pre>
-<script>window.__SCENARIO__ = ${JSON.stringify(scenario)};</script>
-<script>
-${script}
-</script>
-</body>
-</html>`;
-  return runChromeMeasurement<LayoutMeasurement>({
-    html,
+): Promise<LayoutMeasurement> {
+  return runChromeReactMeasurement<LayoutMeasurement>({
+    assets,
+    beforeScript: `window.__SCENARIO__ = ${JSON.stringify(scenario)};`,
     tempPrefix: "redwhisk-studio-skills-layout-",
     windowSize: "1280,800",
     label: `studio skills ${scenario}`,
@@ -452,11 +318,23 @@ ${script}
 }
 
 describe("Studio 技能页真实浏览器布局", () => {
-  let assets: { js: string; css: string };
+  let assets: ChromeReactAssets;
 
   beforeAll(async () => {
-    assets = await buildHarnessAssets();
-  }, BUILD_TIMEOUT_MS + 10_000);
+    assets = await buildChromeReactAssets({
+      entryPath: "src/__studio-skills-layout-harness__.jsx",
+      entrySource: HARNESS_SOURCE,
+      tempPrefix: "redwhisk-studio-skills-build-",
+      moduleStubs: {
+        "/command-client":
+          "export async function invokeCommand(command, args) { return window.__invoke(command, args); }",
+        "@tauri-apps/plugin-dialog":
+          "export async function open() { return null; }",
+        "@tauri-apps/api/event":
+          "export async function listen() { return () => undefined; }",
+      },
+    });
+  }, CHROME_REACT_BUILD_TIMEOUT_MS + 10_000);
 
   it("harness 产物的 CSS 级联包含 app.css 导入的 studio.css", () => {
     const studioCss = loadAppStylesheets(["src/shared/styles/studio.css"]);
@@ -467,16 +345,16 @@ describe("Studio 技能页真实浏览器布局", () => {
 
   it(
     "本机只读预览与托管预览注入超长无空格代码块时不撑破卡片，`<pre>` 局部横向滚动",
-    () => {
-      expect(measure(assets, "detail").failures).toEqual([]);
+    async () => {
+      expect((await measure(assets, "detail")).failures).toEqual([]);
     },
     CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );
 
   it(
     "添加技能弹窗本地目录下拉浮层挂 body、位于视口内、不被底栏遮挡、不窄于触发器且长名省略",
-    () => {
-      expect(measure(assets, "popover").failures).toEqual([]);
+    async () => {
+      expect((await measure(assets, "popover")).failures).toEqual([]);
     },
     CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
   );

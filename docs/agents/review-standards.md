@@ -40,6 +40,12 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 新增可选 prop 的默认值与每个独立布尔门控，按 [测试策略](../testing/strategy.md#验收重点) 必须具备单独的省略或隔离反例测试；缺失「删掉就红」测试时 Spec 不通过。检出一处同源叠层冗余门控时，须在当轮通扫本票 diff 全部文件同类叠层并一次性列出，避免同一类问题分多轮打回。异步/受控菜单或浮层自动关闭类测试，须前置断言目标处于打开态，且触发状态切换的动作不得顺带触发外部 `mousedown`/`blur` 等伴随关闭监听器，确保删掉目标复位代码后测试必红。多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`；孤立的 `completed` 终态比较已由 `eslint-rules/no-raw-terminal-issue-status.js`（`local/no-raw-terminal-issue-status`）拦截。
 
+## 主从切换与异步代际隔离
+
+- 主从详情组件须传 `key={selectedId}` 隔离草稿与错态，并在卸载清理中失效挂起写/测请求，防止 `A -> B -> A` 回魂与跨项串台；
+- 异步详情加载 hook 须按递增选中代际（`epoch`）判定命中而非仅比对 `id`，防止 `A -> B(pending) -> A` 回显旧态；
+- 同 `id` 原地覆盖/更新后须同步重拉最新正文并递增版本。
+
 ## 多语相邻文案拼接
 
 同一句用户可见文案由多个相邻 i18n 键拼出时（如加粗前缀 + 正文），核对英文半角标点（如 `:`）后的空格与中文全角标点不产生多余空格；优先合并为单键插值，或在测试中断言英文实际渲染文本。

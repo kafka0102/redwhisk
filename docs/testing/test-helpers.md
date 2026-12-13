@@ -16,6 +16,8 @@
 
 ## 真实浏览器 CSS 测量（`*.browser.test.tsx`）
 
+- 静态布局与样式级联测试优先使用 `renderToStaticMarkup` 配合 `src/test/chrome-measurement.ts` 的 `runChromeMeasurement`（加载样式复用 `src/test/browser-stylesheets.ts`）。
+- 交互式 Base UI Portal（`Popover` / `Dialog` / `Select`）或需真实挂载 React 组件的测量统一复用 `src/test/chrome-react-harness.ts`（`runChromeReactMeasurement`）。
 - 手写静态 HTML 夹具中，凡对应 JSX 紧邻渲染的内联元素须无缝拼接（去掉标签间换行与缩进空白），避免空白文本节点掩盖 CSS `gap` 规则。
 - 锁定扩展占满类样式（如 `flex: 1 1 auto`）须配短内容夹具；锁定单行省略/防溢出须配超长内容夹具。
 - 断言 flex item 的 `display: inline-flex` 时按 CSS Flexbox 规范块化后的计算值 `"flex"` 断言（删掉声明回落 `"block"`）。

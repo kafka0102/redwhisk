@@ -99,4 +99,39 @@ if SUPPRESSION_GATE_REPO_ROOT="${repo5}" node "${checker}" >/dev/null 2>&1; then
   exit 1
 fi
 
+echo "测试 6：eslint.config.js 具体 src 路径校验（无 TS diff 时也校验，放行通配符与存在文件）"
+repo6="${tmp}/repo6"
+setup_repo "${repo6}"
+cat > "${repo6}/eslint.config.js" <<'JS'
+export default [
+  {
+    files: [
+      "src/components/ui/**/*.{ts,tsx}",
+      "src/features/demo/legacy.ts",
+    ],
+  },
+];
+JS
+git -C "${repo6}" add eslint.config.js
+git -C "${repo6}" commit -q -m "add valid eslint config"
+SUPPRESSION_GATE_REPO_ROOT="${repo6}" node "${checker}" >/dev/null
+SUPPRESSION_GATE_REPO_ROOT="${repo6}" node "${checker}" --cached >/dev/null
+
+echo "测试 7：eslint.config.js 含死路径或文件被删时，worktree / --cached / --from 均立即阻断"
+stale_base="$(git -C "${repo6}" rev-parse HEAD)"
+git -C "${repo6}" rm -q src/features/demo/legacy.ts
+if SUPPRESSION_GATE_REPO_ROOT="${repo6}" node "${checker}" >/dev/null 2>&1; then
+  echo "失败：worktree 删除被 eslint.config.js 引用的文件后应立即阻断" >&2
+  exit 1
+fi
+if SUPPRESSION_GATE_REPO_ROOT="${repo6}" node "${checker}" --cached >/dev/null 2>&1; then
+  echo "失败：--cached 暂存删除被 eslint.config.js 引用的文件后应立即阻断" >&2
+  exit 1
+fi
+git -C "${repo6}" commit -q -m "delete legacy without updating eslint config"
+if SUPPRESSION_GATE_REPO_ROOT="${repo6}" node "${checker}" --from "${stale_base}" >/dev/null 2>&1; then
+  echo "失败：--from 模式下 HEAD eslint.config.js 含死路径应阻断" >&2
+  exit 1
+fi
+
 echo "全部 frontend-suppressions 门禁测试通过"

@@ -388,8 +388,13 @@ function main() {
       }
     }
     console.error(
-      "若确为合理删除或重命名，请在核实测试覆盖后设置 ALLOW_TEST_DELETIONS=1（本地暂存/工作区），或在提交正文追加 Allow-Test-Deletions: <测试文件相对路径> (<删减或迁移原因>)（同步通过 --from / PR CI）。",
+      "若确为合理删除或重命名，请在核实测试覆盖后设置 ALLOW_TEST_DELETIONS=1（本地暂存/工作区），或在提交正文追加下列逐文件放行 trailer（同步通过 --from / PR CI）：",
     );
+    for (const item of blockingViolations) {
+      console.error(
+        `  Allow-Test-Deletions: ${item.file} <说明删减或迁移原因>`,
+      );
+    }
     process.exit(1);
   }
 

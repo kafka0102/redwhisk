@@ -1,0 +1,250 @@
+import { execFile } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+
+import {
+  CHROME_MEASUREMENT_TEST_TIMEOUT_MS,
+  runChromeMeasurement,
+  type ChromeMeasurementOptions,
+} from "./chrome-measurement";
+
+export { CHROME_MEASUREMENT_TEST_TIMEOUT_MS };
+export const CHROME_REACT_BUILD_TIMEOUT_MS = 150_000;
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * esbuild 在 jsdom 测试环境中会因 `TextEncoder` 实例检查失败而无法运行，
+ * 因此在独立 Node 子进程中调用 Vite + `@vitejs/plugin-react` + `@tailwindcss/vite` 打包成单文件 IIFE。
+ */
+const VITE_BUILD_SCRIPT = `
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { build } from "vite";
+
+const files = new Map(JSON.parse(process.env.HARNESS_FILES));
+const exactStubs = new Map(JSON.parse(process.env.HARNESS_EXACT_STUBS));
+const suffixStubs = JSON.parse(process.env.HARNESS_SUFFIX_STUBS);
+const harnessEntry = process.env.HARNESS_ENTRY;
+const outDir = process.env.HARNESS_OUT_DIR;
+const root = process.cwd();
+
+const plugin = {
+  name: "chrome-react-harness",
+  enforce: "pre",
+  resolveId(source) {
+    if (files.has(source)) return source;
+    if (exactStubs.has(source)) return exactStubs.get(source);
+    for (const [suffix, target] of suffixStubs) {
+      if (source.endsWith(suffix)) return target;
+    }
+    return null;
+  },
+  load(id) {
+    return files.get(id) ?? null;
+  },
+};
+
+const result = await build({
+  configFile: false,
+  root,
+  mode: "production",
+  logLevel: "silent",
+  plugins: [react(), tailwindcss(), plugin],
+  resolve: { alias: { "@": join(root, "src") } },
+  build: {
+    write: false,
+    minify: false,
+    cssCodeSplit: false,
+    reportCompressedSize: false,
+    rollupOptions: {
+      input: harnessEntry,
+      output: { format: "iife", inlineDynamicImports: true },
+    },
+  },
+});
+
+const outputs = (Array.isArray(result) ? result : [result]).flatMap((item) =>
+  "output" in item ? item.output : [],
+);
+let js = "";
+let css = "";
+for (const item of outputs) {
+  if (item.type === "chunk") js += item.code;
+  else if (item.fileName.endsWith(".css")) css += String(item.source);
+}
+mkdirSync(outDir, { recursive: true });
+writeFileSync(join(outDir, "harness.js"), js);
+writeFileSync(join(outDir, "harness.css"), css);
+`;
+
+export interface ChromeReactAssets {
+  js: string;
+  css: string;
+}
+
+export interface BuildChromeReactAssetsOptions {
+  /** 虚拟入口模块源码。 */
+  entrySource: string;
+  /** 虚拟入口路径（相对仓库根或绝对路径），默认 `src/__chrome-react-harness__.jsx`。 */
+  entryPath?: string;
+  /** 模块桩：精确模块名或以 `/` 开头的路径后缀 -> 桩模块源码。 */
+  moduleStubs?: Record<string, string>;
+  /** 仓库根目录，默认 `process.cwd()`。 */
+  rootDir?: string;
+  /** 临时构建输出目录前缀。 */
+  tempPrefix?: string;
+  /** 子进程 Vite 构建超时（毫秒）。 */
+  buildTimeoutMs?: number;
+  /** 可选注入命令执行器（单测替身用）。 */
+  execBuild?: (
+    command: string,
+    args: readonly string[],
+    options: {
+      cwd: string;
+      encoding: "utf8";
+      timeout: number;
+      env: NodeJS.ProcessEnv;
+    },
+  ) => Promise<unknown>;
+}
+
+export interface RunChromeReactMeasurementOptions extends Omit<
+  ChromeMeasurementOptions,
+  "html"
+> {
+  /** 预构建产物（适合多场景共享同份 bundle）。 */
+  assets?: ChromeReactAssets;
+  /** 未传 `assets` 时现场构建 React + Tailwind 虚拟入口。 */
+  build?: BuildChromeReactAssetsOptions;
+  /** 挂载入口前执行的初始化脚本（如注入 `window.__SCENARIO__`）。 */
+  beforeScript?: string;
+  /** 追加在打包 CSS 之后的样式。 */
+  extraCss?: string;
+  /** 可选注入 Chrome 测量函数（单测替身用）。 */
+  runMeasurement?: typeof runChromeMeasurement;
+}
+
+/**
+ * 异步子进程调用 Vite 打包虚拟 React 入口与 Tailwind CSS，结束后清理临时目录。
+ */
+export async function buildChromeReactAssets(
+  options: BuildChromeReactAssetsOptions,
+): Promise<ChromeReactAssets> {
+  const {
+    entrySource,
+    entryPath = "src/__chrome-react-harness__.jsx",
+    moduleStubs = {},
+    rootDir = process.cwd(),
+    tempPrefix = "redwhisk-chrome-react-build-",
+    buildTimeoutMs = CHROME_REACT_BUILD_TIMEOUT_MS,
+    execBuild = execFileAsync,
+  } = options;
+
+  const entryFile = resolve(rootDir, entryPath);
+  const files: Array<[string, string]> = [[entryFile, entrySource]];
+  const exactStubs: Array<[string, string]> = [];
+  const suffixStubs: Array<[string, string]> = [];
+
+  Object.entries(moduleStubs).forEach(([matcher, code], index) => {
+    const stubId = resolve(
+      rootDir,
+      `src/__chrome-react-stub-${String(index)}__.js`,
+    );
+    files.push([stubId, code]);
+    if (matcher.startsWith("/")) {
+      suffixStubs.push([matcher, stubId]);
+    } else {
+      exactStubs.push([matcher, stubId]);
+    }
+  });
+
+  const outDir = mkdtempSync(join(tmpdir(), tempPrefix));
+  try {
+    await execBuild(
+      process.execPath,
+      ["--input-type=module", "-e", VITE_BUILD_SCRIPT],
+      {
+        cwd: rootDir,
+        encoding: "utf8",
+        timeout: buildTimeoutMs,
+        env: {
+          ...process.env,
+          HARNESS_FILES: JSON.stringify(files),
+          HARNESS_EXACT_STUBS: JSON.stringify(exactStubs),
+          HARNESS_SUFFIX_STUBS: JSON.stringify(suffixStubs),
+          HARNESS_ENTRY: entryFile,
+          HARNESS_OUT_DIR: outDir,
+        },
+      },
+    );
+    const js = readFileSync(join(outDir, "harness.js"), "utf8");
+    const css = readFileSync(join(outDir, "harness.css"), "utf8");
+    if (js === "" || css === "") {
+      throw new Error("Chrome React harness build produced empty assets");
+    }
+    return { js, css };
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * 在无头 Chrome 中挂载真实 React + Portal + Tailwind 产物并读取 `#out` 测量 JSON。
+ */
+export async function runChromeReactMeasurement<T>(
+  options: RunChromeReactMeasurementOptions,
+): Promise<T> {
+  const {
+    assets: providedAssets,
+    build,
+    beforeScript,
+    extraCss = "",
+    runMeasurement = runChromeMeasurement,
+    ...chromeOptions
+  } = options;
+
+  const assets =
+    providedAssets ??
+    (build !== undefined ? await buildChromeReactAssets(build) : undefined);
+  if (assets === undefined) {
+    throw new Error(
+      "runChromeReactMeasurement requires either `assets` or `build`",
+    );
+  }
+
+  const safeCss = assets.css.replace(/<\/style/gi, "<\\/style");
+  const safeJs = assets.js.replace(/<\/script/gi, "<\\/script");
+  const preScriptTag =
+    beforeScript !== undefined && beforeScript !== ""
+      ? `<script>${beforeScript.replace(/<\/script/gi, "<\\/script")}</script>\n`
+      : "";
+
+  const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+${safeCss}
+*, *::before, *::after { animation: none !important; transition: none !important; }
+${extraCss}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<pre id="out"></pre>
+${preScriptTag}<script>
+${safeJs}
+</script>
+</body>
+</html>`;
+
+  return runMeasurement<T>({
+    ...chromeOptions,
+    html,
+  });
+}

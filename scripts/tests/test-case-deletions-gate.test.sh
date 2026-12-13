@@ -61,6 +61,9 @@ fi
 if [[ "${err_out}" != *"case-03"* || "${err_out}" != *"case-10"* ]]; then
   fail "失败输出应列出被删用例名，实际输出: ${err_out}"
 fi
+if [[ "${err_out}" != *"Allow-Test-Deletions: src/features/demo/sample.test.ts <说明删减或迁移原因>"* ]]; then
+  fail "失败输出应包含可直接复制的 Allow-Test-Deletions 逐文件行，实际输出: ${err_out}"
+fi
 
 echo "==> 4. --cached 模式：未暂存通过，暂存后失败"
 git -C "${sample}" reset -q

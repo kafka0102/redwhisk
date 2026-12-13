@@ -139,6 +139,23 @@ fix: 修复详情页状态回填错误
 Refs: #12
 ```
 
+### 5.2 测试重构删减审计放行
+
+前端测试文件净删测试用例超过阈值时，`scripts/check-test-case-deletions.mjs` 会阻断提交或合并；确认测试覆盖已等价迁移后，可按场景显式放行：
+
+- **本地工作区/暂存区临时放行**：设置环境变量 `ALLOW_TEST_DELETIONS=1` 执行门禁或提交（仅作用于本地命令）。
+- **提交 / `--from <ref>` / PR CI 逐文件审计放行**：在 commit 正文尾部追加精确路径 trailer（一个文件一行，禁止使用 `*` 通配符或留空原因，必须为 `src/` 下测试文件相对路径）：
+
+```text
+Allow-Test-Deletions: <relative-test-path> <reason>
+```
+
+示例：
+
+```text
+Allow-Test-Deletions: src/features/demo/sample.test.ts 行为已迁移至组件集成测试
+```
+
 ### 6. Agent 提交附加要求
 
 Agent 或子 Agent 自动提交时，必须额外遵守：

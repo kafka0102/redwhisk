@@ -148,13 +148,121 @@ function collectCandidates(mode, fromRef) {
   return diffByFile;
 }
 
+function stripJsCommentsPreservingLines(source) {
+  let out = "";
+  let quote = null;
+  let inLineComment = false;
+  let inBlockComment = false;
+  let escaped = false;
+
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    const next = source[i + 1] ?? "";
+
+    if (inLineComment) {
+      if (ch === "\n") {
+        inLineComment = false;
+        out += "\n";
+      }
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === "*" && next === "/") {
+        inBlockComment = false;
+        i += 1;
+      } else if (ch === "\n") {
+        out += "\n";
+      }
+      continue;
+    }
+    if (quote !== null) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      inLineComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      inBlockComment = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      quote = ch;
+    }
+    out += ch;
+  }
+
+  return out;
+}
+
+function readEslintConfigContent(mode) {
+  const diskPath = path.join(REPO_ROOT, "eslint.config.js");
+  if (mode === "cached") {
+    try {
+      return runGit(["show", ":eslint.config.js"]);
+    } catch {
+      return fs.existsSync(diskPath) ? fs.readFileSync(diskPath, "utf8") : "";
+    }
+  }
+  if (mode === "from") {
+    try {
+      return runGit(["show", "HEAD:eslint.config.js"]);
+    } catch {
+      return "";
+    }
+  }
+  return fs.existsSync(diskPath) ? fs.readFileSync(diskPath, "utf8") : "";
+}
+
+function createPathExistsChecker(mode) {
+  if (mode === "cached") {
+    const files = new Set(
+      runGit(["ls-files", "-z"]).split("\0").filter(Boolean),
+    );
+    return (relPath) => files.has(relPath);
+  }
+  if (mode === "from") {
+    const files = new Set(
+      runGit(["ls-tree", "-r", "--name-only", "-z", "HEAD"])
+        .split("\0")
+        .filter(Boolean),
+    );
+    return (relPath) => files.has(relPath);
+  }
+  return (relPath) => fs.existsSync(path.join(REPO_ROOT, relPath));
+}
+
+function checkStaleEslintConfigPaths(mode) {
+  const configSource = readEslintConfigContent(mode);
+  if (!configSource) {
+    return [];
+  }
+  const cleaned = stripJsCommentsPreservingLines(configSource);
+  const existsInTarget = createPathExistsChecker(mode);
+  const stale = [];
+  const pattern = /(["'])(src\/[^"'\n*?{}[\]]+\.tsx?)\1/g;
+
+  for (const match of cleaned.matchAll(pattern)) {
+    const relPath = match[2];
+    if (existsInTarget(relPath)) {
+      continue;
+    }
+    const lineNumber = cleaned.slice(0, match.index).split("\n").length;
+    stale.push({ lineNumber, relPath });
+  }
+
+  return stale;
+}
+
 const { mode, fromRef } = parseArgs(process.argv.slice(2));
 const diffByFile = collectCandidates(mode, fromRef);
-
-if (diffByFile.size === 0) {
-  console.log("前端抑制注解与跳过测试检查通过（无新增 TS/TSX 行）。");
-  process.exit(0);
-}
+const staleEslintPaths = checkStaleEslintConfigPaths(mode);
 
 const violations = [];
 for (const [relPath, { added, removed }] of [...diffByFile.entries()].sort()) {
@@ -178,16 +286,31 @@ for (const [relPath, { added, removed }] of [...diffByFile.entries()].sort()) {
   }
 }
 
-if (violations.length > 0) {
-  console.error(
-    "前端抑制注解与跳过测试检查失败（AGENTS.md §5 禁止新增 eslint-disable / @ts-ignore / @ts-nocheck / 跳过测试）：",
-  );
-  for (const item of violations) {
+if (violations.length > 0 || staleEslintPaths.length > 0) {
+  if (violations.length > 0) {
     console.error(
-      `  - ${item.relPath}:${item.lineNumber} [${item.label}] ${item.text}`,
+      "前端抑制注解与跳过测试检查失败（AGENTS.md §5 禁止新增 eslint-disable / @ts-ignore / @ts-nocheck / 跳过测试）：",
     );
+    for (const item of violations) {
+      console.error(
+        `  - ${item.relPath}:${item.lineNumber} [${item.label}] ${item.text}`,
+      );
+    }
+  }
+  if (staleEslintPaths.length > 0) {
+    console.error(
+      "eslint.config.js 死路径检查失败（以下具体路径已不存在，请同步清理 eslint.config.js）：",
+    );
+    for (const item of staleEslintPaths) {
+      console.error(`  - eslint.config.js:${item.lineNumber} -> ${item.relPath}`);
+    }
   }
   process.exit(1);
+}
+
+if (diffByFile.size === 0) {
+  console.log("前端抑制注解、跳过测试与 eslint.config.js 路径检查通过（无新增 TS/TSX 行）。");
+  process.exit(0);
 }
 
 console.log(

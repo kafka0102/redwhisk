@@ -416,7 +416,7 @@ describe("chrome-measurement", () => {
     }
   });
 
-  it("浏览器测试配置文件启用串行执行，且所有 *.browser.test.tsx 统一复用 runChromeMeasurement", () => {
+  it("浏览器测试配置文件启用串行执行，且所有 *.browser.test.tsx 统一复用 runChromeMeasurement 或 runChromeReactMeasurement", () => {
     const browserConfig = readFileSync(
       resolve(process.cwd(), "vitest.browser.config.ts"),
       "utf8",
@@ -432,7 +432,7 @@ describe("chrome-measurement", () => {
     expect(files.length).toBeGreaterThanOrEqual(8);
     for (const filePath of files) {
       const source = readFileSync(filePath, "utf8");
-      expect(source, filePath).toContain("runChromeMeasurement");
+      expect(source, filePath).toMatch(/\brunChrome(?:React)?Measurement\b/);
       expect(source, filePath).toContain("CHROME_MEASUREMENT_TEST_TIMEOUT_MS");
       expect(source, filePath).not.toMatch(/20_000/);
       expect(source, filePath).not.toMatch(/\bspawnSync\b/);

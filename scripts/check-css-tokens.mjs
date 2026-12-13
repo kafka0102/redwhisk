@@ -67,6 +67,122 @@ function stripCssComments(css) {
   return css.replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
+function stripCssCommentsPreservingLines(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, (block) =>
+    block.replace(/[^\n]/g, " "),
+  );
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function splitCssSelectors(prelude) {
+  const selectors = [];
+  let start = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let quote = null;
+  let escaped = false;
+
+  for (let i = 0; i < prelude.length; i += 1) {
+    const ch = prelude[i];
+    if (quote !== null) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === "(") {
+      parenDepth += 1;
+    } else if (ch === ")" && parenDepth > 0) {
+      parenDepth -= 1;
+    } else if (ch === "[") {
+      bracketDepth += 1;
+    } else if (ch === "]" && bracketDepth > 0) {
+      bracketDepth -= 1;
+    } else if (ch === "," && parenDepth === 0 && bracketDepth === 0) {
+      const item = prelude.slice(start, i).trim();
+      if (item) selectors.push(item);
+      start = i + 1;
+    }
+  }
+  const tail = prelude.slice(start).trim();
+  if (tail) selectors.push(tail);
+  return selectors;
+}
+
+function parseCssRules(css) {
+  const cleaned = stripCssCommentsPreservingLines(css);
+  const rules = [];
+  const stack = [];
+  let quote = null;
+  let escaped = false;
+  let lineNumber = 1;
+  let segmentStart = 0;
+  let segmentStartLine = 1;
+
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i];
+    if (ch === "\n") {
+      lineNumber += 1;
+    }
+    if (quote !== null) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "{") {
+      const prelude = cleaned.slice(segmentStart, i).trim();
+      const insideStyleRule = stack.some((item) => item.kind === "style");
+      if (prelude.startsWith("@") && !insideStyleRule) {
+        stack.push({ kind: "at" });
+      } else if (!insideStyleRule) {
+        stack.push({
+          kind: "style",
+          selectors: splitCssSelectors(prelude),
+          startLine: segmentStartLine,
+          bodyStart: i + 1,
+        });
+      } else {
+        stack.push({ kind: "nested" });
+      }
+      segmentStart = i + 1;
+      segmentStartLine = lineNumber;
+      continue;
+    }
+    if (ch === "}") {
+      const frame = stack.pop();
+      if (frame?.kind === "style") {
+        rules.push({
+          selectors: frame.selectors,
+          startLine: frame.startLine,
+          endLine: lineNumber,
+          body: cleaned.slice(frame.bodyStart, i),
+        });
+      }
+      if (!stack.some((item) => item.kind === "style")) {
+        segmentStart = i + 1;
+        segmentStartLine = lineNumber;
+      }
+      continue;
+    }
+    if (ch === ";" && stack.every((item) => item.kind === "at")) {
+      segmentStart = i + 1;
+      segmentStartLine = lineNumber;
+    }
+  }
+
+  return rules;
+}
+
 function extractDeclaredVars(css) {
   const cleaned = stripCssComments(css);
   const declared = new Set();
@@ -105,8 +221,19 @@ function isStyleSelectorTarget(relPath) {
 function collectAddedLinesFromDiff(diffText) {
   const addedCssByFile = new Map();
   const addedSelectorTargets = new Map();
+  const touchedCssLinesByFile = new Map();
   let currentFile = null;
   let currentLine = 0;
+
+  const markTouchedCssLine = (file, lineNum) => {
+    if (!file.endsWith(".css")) return;
+    let set = touchedCssLinesByFile.get(file);
+    if (!set) {
+      set = new Set();
+      touchedCssLinesByFile.set(file, set);
+    }
+    set.add(Math.max(1, lineNum));
+  };
 
   for (const line of diffText.split(/\r?\n/)) {
     if (line.startsWith("+++ b/")) {
@@ -117,9 +244,12 @@ function collectAddedLinesFromDiff(diffText) {
       currentFile = null;
       continue;
     }
-    const hunkMatch = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    const hunkMatch = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
     if (hunkMatch) {
       currentLine = Number(hunkMatch[1]);
+      if (currentFile && isStyleSelectorTarget(currentFile) && hunkMatch[2] === "0") {
+        markTouchedCssLine(currentFile, currentLine);
+      }
       continue;
     }
     if (!currentFile || !isStyleSelectorTarget(currentFile)) {
@@ -134,14 +264,17 @@ function collectAddedLinesFromDiff(diffText) {
         const cssList = addedCssByFile.get(currentFile) ?? [];
         cssList.push(entry);
         addedCssByFile.set(currentFile, cssList);
+        markTouchedCssLine(currentFile, currentLine);
       }
       currentLine += 1;
-    } else if (!line.startsWith("-") && !line.startsWith("\\")) {
+    } else if (line.startsWith("-") && !line.startsWith("---")) {
+      markTouchedCssLine(currentFile, currentLine);
+    } else if (!line.startsWith("\\")) {
       currentLine += 1;
     }
   }
 
-  return { addedCssByFile, addedSelectorTargets };
+  return { addedCssByFile, addedSelectorTargets, touchedCssLinesByFile };
 }
 
 function collectCandidates(mode, fromRef) {
@@ -152,9 +285,8 @@ function collectCandidates(mode, fromRef) {
         ? ["diff", "-U0", "--diff-filter=ACMR", `${fromRef}..HEAD`, "--", "src"]
         : ["diff", "-U0", "--diff-filter=ACMR", "HEAD", "--", "src"];
 
-  const { addedCssByFile, addedSelectorTargets } = collectAddedLinesFromDiff(
-    runGit(diffArgs),
-  );
+  const { addedCssByFile, addedSelectorTargets, touchedCssLinesByFile } =
+    collectAddedLinesFromDiff(runGit(diffArgs));
 
   if (mode === "worktree") {
     const untracked = runGit([
@@ -177,20 +309,86 @@ function collectCandidates(mode, fromRef) {
       addedSelectorTargets.set(trimmed, lines);
       if (trimmed.endsWith(".css")) {
         addedCssByFile.set(trimmed, lines);
+        touchedCssLinesByFile.set(
+          trimmed,
+          new Set(lines.map((entry) => entry.lineNumber)),
+        );
       }
     }
   }
 
-  return { addedCssByFile, addedSelectorTargets };
+  return { addedCssByFile, addedSelectorTargets, touchedCssLinesByFile };
+}
+
+const MARKDOWN_MAIN_CONTAINER_RE = /^(\.[\w-]*(?:markdown|md-preview))$/;
+const MIN_WIDTH_ZERO_RE =
+  /(?:^|[;\s])min-width\s*:\s*0(?:px|rem|em|%)?(?=\s*(?:!important)?\s*(?:;|$))/i;
+const PRE_OVERFLOW_X_RE =
+  /(?:^|[;\s])(?:overflow-x\s*:\s*(?:auto|scroll)|overflow\s*:\s*auto)(?=\s*(?:!important)?\s*(?:;|$))/i;
+
+function checkMarkdownPreContainers(mode, touchedCssLinesByFile) {
+  const markdownViolations = [];
+  for (const [relPath, touchedLines] of [...touchedCssLinesByFile.entries()].sort()) {
+    const content = readContent(mode, relPath);
+    if (!content) continue;
+    const rules = parseCssRules(content);
+    const touchedContainers = new Set();
+
+    for (const rule of rules) {
+      let ruleTouched = false;
+      for (const lineNum of touchedLines) {
+        if (lineNum >= rule.startLine && lineNum <= rule.endLine) {
+          ruleTouched = true;
+          break;
+        }
+      }
+      if (!ruleTouched) continue;
+      for (const sel of rule.selectors) {
+        const match = sel.match(MARKDOWN_MAIN_CONTAINER_RE);
+        if (match) {
+          touchedContainers.add(match[1]);
+        }
+      }
+    }
+
+    for (const containerClass of [...touchedContainers].sort()) {
+      const hasMinWidthZero = rules.some(
+        (rule) =>
+          rule.selectors.includes(containerClass) &&
+          MIN_WIDTH_ZERO_RE.test(rule.body),
+      );
+      const preSelectorRe = new RegExp(
+        `(?:^|\\s|>)${escapeRegExp(containerClass)}(?:\\s+|\\s*>\\s*)pre$`,
+      );
+      const hasPreOverflow = rules.some(
+        (rule) =>
+          rule.selectors.some((sel) =>
+            preSelectorRe.test(sel.replace(/\s+/g, " ")),
+          ) && PRE_OVERFLOW_X_RE.test(rule.body),
+      );
+
+      if (!hasMinWidthZero || !hasPreOverflow) {
+        markdownViolations.push({
+          relPath,
+          containerClass,
+          missingMinWidth: !hasMinWidthZero,
+          missingPreOverflow: !hasPreOverflow,
+        });
+      }
+    }
+  }
+  return markdownViolations;
 }
 
 const { mode, fromRef } = parseArgs(process.argv.slice(2));
-const { addedCssByFile, addedSelectorTargets } = collectCandidates(
-  mode,
-  fromRef,
-);
+const { addedCssByFile, addedSelectorTargets, touchedCssLinesByFile } =
+  collectCandidates(mode, fromRef);
 
-if (addedCssByFile.size === 0 && addedSelectorTargets.size === 0) {
+if (
+  addedCssByFile.size === 0 &&
+  addedSelectorTargets.size === 0 &&
+  touchedCssLinesByFile.size === 0
+) {
   console.log("CSS Token 存在性检查通过（无新增 CSS 行）。");
   process.exit(0);
 }
@@ -225,7 +423,16 @@ for (const [relPath, addedLines] of [...addedSelectorTargets.entries()].sort()) 
   }
 }
 
-if (violations.length > 0 || invalidSelectors.length > 0) {
+const markdownViolations = checkMarkdownPreContainers(
+  mode,
+  touchedCssLinesByFile,
+);
+
+if (
+  violations.length > 0 ||
+  invalidSelectors.length > 0 ||
+  markdownViolations.length > 0
+) {
   if (violations.length > 0) {
     console.error(
       `CSS Token 存在性检查失败：以下新增 CSS 引用了未在 ${TOKENS_REL_PATH} 或同文件中声明的变量：`,
@@ -240,6 +447,22 @@ if (violations.length > 0 || invalidSelectors.length > 0) {
     );
     for (const item of invalidSelectors) {
       console.error(`  - ${item.relPath}:${item.lineNumber} -> ${item.text}`);
+    }
+  }
+  if (markdownViolations.length > 0) {
+    console.error(
+      "Markdown 容器防撑破检查失败：触及/新增的主容器类须在同文件声明 `min-width: 0` 且配对 `<容器类> pre` 横向滚动（`overflow-x: auto/scroll` 或 `overflow: auto`）：",
+    );
+    for (const item of markdownViolations) {
+      const missing = [
+        item.missingMinWidth ? "min-width: 0" : "",
+        item.missingPreOverflow
+          ? `${item.containerClass} pre { overflow-x: auto }`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("、");
+      console.error(`  - ${item.relPath} (${item.containerClass}) 缺少: ${missing}`);
     }
   }
   process.exit(1);

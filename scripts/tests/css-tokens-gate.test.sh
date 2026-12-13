@@ -124,4 +124,112 @@ if CSS_TOKEN_GATE_REPO_ROOT="${repo5}" node "${checker}" >/dev/null 2>&1; then
   exit 1
 fi
 
+echo "测试 6：Markdown / md-preview 主容器须声明 min-width: 0 且含 <容器类> pre 滚动规则（含 worktree / --cached / --from）"
+repo6="${tmp}/repo6"
+setup_repo "${repo6}"
+cat > "${repo6}/src/shared/styles/md-ok.css" <<'CSS'
+.demo-markdown {
+  padding: 8px;
+  min-width: 0;
+}
+.demo-markdown pre {
+  overflow-x: auto;
+}
+.panel-md-preview {
+  min-width: 0;
+}
+.panel-md-preview pre {
+  overflow-x: scroll;
+}
+.alt-md-preview {
+  min-width: 0;
+}
+.alt-md-preview > pre {
+  overflow: auto;
+}
+CSS
+CSS_TOKEN_GATE_REPO_ROOT="${repo6}" node "${checker}" >/dev/null
+git -C "${repo6}" add src/shared/styles/md-ok.css
+git -C "${repo6}" commit -q -m "add valid markdown styles"
+
+# 仅触及后代或修饰类规则时不误报
+cat >> "${repo6}/src/shared/styles/md-ok.css" <<'CSS'
+.legacy-markdown p {
+  margin: 0;
+}
+.legacy-markdown:hover {
+  opacity: 0.9;
+}
+.legacy-markdown-body {
+  padding: 4px;
+}
+CSS
+CSS_TOKEN_GATE_REPO_ROOT="${repo6}" node "${checker}" >/dev/null
+git -C "${repo6}" add src/shared/styles/md-ok.css
+git -C "${repo6}" commit -q -m "add descendant and modifier rules"
+
+# 反例 6a：缺少 min-width: 0（worktree）
+cat > "${repo6}/src/shared/styles/md-no-minwidth.css" <<'CSS'
+.no-minwidth-markdown {
+  padding: 8px;
+}
+.no-minwidth-markdown pre {
+  overflow-x: auto;
+}
+CSS
+if CSS_TOKEN_GATE_REPO_ROOT="${repo6}" node "${checker}" >/dev/null 2>&1; then
+  echo "失败：应拦截缺少 min-width: 0 的 markdown 主容器" >&2
+  exit 1
+fi
+rm -f "${repo6}/src/shared/styles/md-no-minwidth.css"
+
+# 反例 6b：缺少 <容器类> pre 滚动声明（--cached 与 --from）
+md_base_sha="$(git -C "${repo6}" rev-parse HEAD)"
+cat > "${repo6}/src/shared/styles/md-no-pre.css" <<'CSS'
+.no-pre-md-preview {
+  min-width: 0;
+}
+.no-pre-md-preview pre {
+  max-width: 100%;
+}
+CSS
+git -C "${repo6}" add src/shared/styles/md-no-pre.css
+if CSS_TOKEN_GATE_REPO_ROOT="${repo6}" node "${checker}" --cached >/dev/null 2>&1; then
+  echo "失败：--cached 应拦截缺少 pre 横向滚动规则的 md-preview 主容器" >&2
+  exit 1
+fi
+git -C "${repo6}" commit -q -m "add md-no-pre"
+if CSS_TOKEN_GATE_REPO_ROOT="${repo6}" node "${checker}" --from "${md_base_sha}" >/dev/null 2>&1; then
+  echo "失败：--from 应拦截缺少 pre 横向滚动规则的 md-preview 主容器" >&2
+  exit 1
+fi
+
+echo "测试 7：修改既有主容器规则（删除 min-width: 0 或编辑其中属性）时同步触发检查"
+repo7="${tmp}/repo7"
+setup_repo "${repo7}"
+cat > "${repo7}/src/shared/styles/existing-md.css" <<'CSS'
+.existing-markdown {
+  padding: 8px;
+  min-width: 0;
+}
+.existing-markdown pre {
+  overflow-x: auto;
+}
+CSS
+git -C "${repo7}" add src/shared/styles/existing-md.css
+git -C "${repo7}" commit -q -m "add existing markdown"
+
+cat > "${repo7}/src/shared/styles/existing-md.css" <<'CSS'
+.existing-markdown {
+  padding: 12px;
+}
+.existing-markdown pre {
+  overflow-x: auto;
+}
+CSS
+if CSS_TOKEN_GATE_REPO_ROOT="${repo7}" node "${checker}" >/dev/null 2>&1; then
+  echo "失败：触及并删掉既有 markdown 容器 min-width: 0 时应阻断" >&2
+  exit 1
+fi
+
 echo "全部 css-tokens 门禁测试通过"
