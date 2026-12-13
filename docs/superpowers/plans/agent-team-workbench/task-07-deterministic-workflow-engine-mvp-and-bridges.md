@@ -30,7 +30,10 @@
   - 任务级指针式/兜底物化与回滚核心位于 `src-tauri/src/agent_skill/materialization/mod.rs`（`materialize_session_skills`、`rollback_session_materialization`）及服务层衔接 `src-tauri/src/features/agent_session/skill_materialization.rs`（与 `skill_materialization_launch.rs`），按 Claude `--plugin-dir`（`pointer_cli`）、Codex 隔离 `CODEX_HOME`（`codex_home`）及兜底发现目录 + 进程级 `GIT_CONFIG_COUNT=1` / `core.excludesFile` 防污染 + Worktree 级引用清单安全回滚注入 `skillIds`。
   - 每次物化经 `SkillDeliveryReceiptRepository`（`src-tauri/src/db/skill_delivery_receipt_repository.rs`）持久化至 `skill_delivery_receipts`（外键 `ON DELETE CASCADE` 到 `agent_sessions`），并暴露 `list_session_skill_receipts`（`src-tauri/src/features/agent_session/skill_materialization_commands.rs`）供节点/回执校验。
   - **审查交接关注点**：① `resume_tui_agent_session` 与 `relaunch_tui` 暂未对称重建技能注入（及结构化续接/重拉失败控制目录清理），工作流节点续接/重拉如携带技能需同步补齐；② 结构化兜底会话 `running` 期间触发完成流程时 `read_git_snapshot` 暂未携带 `core.excludesFile`。
-- **承接任务 04（`#17`）**：消费 `agent_teams`、`team_members`、`workflow_definitions`（含 `interactive / agent / script / approval` 四类原语及 `max_reworks = 1` 默认值）。
+- **承接任务 04（`#17`）**：
+  - **已落盘 Schema（`src-tauri/migrations/0076_agent_teams_workflows_and_multi_link_labels.sql`）**：`agent_teams`（含 `is_default` 全局单默认偏索引、`enable_leader`、`leader_member_id`、`max_dispatch_rounds >= 1`）、`team_members`（含 `agent_profile_id`、`default_model`、`tool_permission`、`instructions`、`sort_order`）、`team_member_skills`（`requirement_kind`: `'required' | 'available'`）、`workflow_definitions`（含 `default_team_id`、`template_key`、`is_default` 全局单默认偏索引、`nodes_json`）、`label_workflows`、`label_skills` 及 `projects.default_workflow_id`（`ON DELETE SET NULL`）。
+  - **只读冻结快照接口（`get_workflow_execution_snapshot`）**：Rust 命令位于 `src-tauri/src/features/workflow/commands.rs`（仓储查询位于 `src-tauri/src/db/workflow_snapshot_query.rs`），TS wrapper 为 `src/shared/commands/workflow-commands.ts` 的 `getWorkflowExecutionSnapshot`。入参可选 `GetWorkflowExecutionSnapshotInput { workflowId?: number }`（`None` 时自动取全局默认 `is_default = 1` 工作流），返回 `WorkflowExecutionSnapshot { workflow, team, members }`，其中每项 `WorkflowSnapshotMember`（`src-tauri/src/types/workflow.rs`）已聚合 `member: TeamMemberRecord`、`agentProfile: WorkflowSnapshotAgentProfile | null`、`requiredSkills: WorkflowSnapshotSkill[]` 与 `availableSkills: WorkflowSnapshotSkill[]`（含 `sourceKind`、`summary`、`managedPath`），供 T07 创建 `workflow_runs` 时一次性冻结快照。
+  - **原语与删除引用不变量**：`WorkflowNodeConfig` 仅含 4 类原语（`interactive` / `agent` / `script` / `approval`），`maxReworks` 默认 `1`、`timeoutSec` 默认 `300`；`save_workflow_definition` 已严格校验 `rejectToNodeId` 必须指向严格上游节点（`j < i`）且 `teamMemberId` 属于 `defaultTeamId` 活跃成员；小队/成员/工作流/技能删除均已接入删前影响查询与级联清理（不会在未确认时保留悬空成员引用）。
 - **承接任务 05/06（`#18`/`#19`）**：响应来自「启动执行」弹窗的 `workflow` 启动请求，向「执行」工作区推送运行状态、待人工确认通知（触发任务 06 的角标与银白扫光）和成员会话映射。
 
 ---
@@ -88,7 +91,7 @@
 
 ## 计划校准
 
-（待开工校准）
+（待开工校准；已同步任务 04 `#17` 实际落盘的 `0076` 六张配置表、`WorkflowNodeConfig` 四原语与 `get_workflow_execution_snapshot` 冻结快照契约，见「上游承接」）
 
 ## 完成记录
 

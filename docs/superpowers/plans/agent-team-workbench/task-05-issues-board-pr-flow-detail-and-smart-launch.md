@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 待开始 |
+| 状态 | 可开始 |
 | GitHub Issue | [#18](https://github.com/kafka0102/redwhisk/issues/18) |
 | 前置依赖 | [任务 01（`#14`）](./task-01-global-all-issue-bugfix-and-7-stage-model.md)、[任务 04（`#17`）](./task-04-global-teams-workflows-and-multi-link-labels.md) |
 | 直接后续 | [任务 06（`#19`）](./task-06-execution-workbench-tabs-rail-and-unified-composer.md)、[任务 07（`#20`）](./task-07-deterministic-workflow-engine-mvp-and-bridges.md)、[任务 09（`#22`）](./task-09-unified-issue-links-tracker-port-and-outbox-sync.md) |
@@ -32,7 +32,16 @@
   - `StartAgentSessionInput`（`src-tauri/src/types/agent_session.rs` ↔ `src/features/issues/issue-commands.ts`）与 `StartStandaloneAgentSessionInput`（`src-tauri/src/types/agent_session_standalone.rs` ↔ `src/shared/commands/standalone-agent-session-commands.ts`）已新增可选 `skillIds?: number[]`，启动 `WorkspaceMode::Worktree` 会话时自动执行指针式优先物化并写入 `skill_delivery_receipts`。
   - `list_agent_profile_models`（`ListAgentProfileModelsInput`）已支持 `projectId?: number | null`（`None + Global` 放行、`None + Project` 拒绝为 `profileScopeMismatch`），前端共享命令位于 `src/shared/commands/studio-agent-commands.ts`（`discoverLocalAgentClis`、`getAgentProfileDeleteImpact`）、`src/shared/commands/agent-profile-commands.ts`（`listAgentProfiles` 等）与 `src/shared/agent-skills/managed-skill-commands.ts`（`listSavedAgentSkills`、`SavedAgentSkillRecord` 含 `sourceKind` 与 `summary`）。
   - **T04/T03 审查交接关注点**：① `resume_tui_agent_session` 与 `relaunch_tui` 暂未对称重建技能注入（及结构化续接/重拉 `start_provider_session` 失败暂未清理新建控制目录）；② 结构化兜底会话 `running` 期间触发完成流程时 `read_git_snapshot` 暂未携带 `core.excludesFile`。
-- **承接任务 04（`#17`）**：读取全局工作流、小队配置以及标签有序关联的 `workflowIds` / `skillIds`，驱动启动弹窗的推荐排序与默认首项匹配。
+- **承接任务 04（`#17`）**：
+  - **纯全局数据层与内置播种（`src-tauri/migrations/0076_agent_teams_workflows_and_multi_link_labels.sql`）**：已落盘 `agent_teams`、`team_members`、`team_member_skills`、`workflow_definitions`、`label_workflows`、`label_skills` 6 张表及 `projects.default_workflow_id INTEGER REFERENCES workflow_definitions(id) ON DELETE SET NULL`；空库首次升级默认播种「默认研发小队」（含 4 名成员）与 3 套内置工作流（「标准研发交付」[默认]、「Bug 快速修复」、「单步直出」，节点 `maxReworks = 1` 且仅含 `interactive` / `agent` / `script` / `approval` 四类原语），另提供 4 套新建模板（`fullstack` / `bugfix` / `single` / `blank`）。
+  - **小队、工作流与多关联标签后端命令与共享 TS Wrapper**：
+    - 小队命令入口位于 `src-tauri/src/features/agent_team/commands.rs`，前端 wrapper 位于 `src/shared/commands/agent-team-commands.ts`（`listAgentTeams`、`getAgentTeam` 等，DTO `AgentTeamRecord`、`TeamMemberRecord`）。
+    - 工作流命令入口位于 `src-tauri/src/features/workflow/commands.rs`，前端 wrapper 位于 `src/shared/commands/workflow-commands.ts`（`listWorkflowDefinitions`、`listWorkflowTemplates`、`getWorkflowDefinition`、`getWorkflowExecutionSnapshot` 等，DTO `WorkflowDefinitionRecord`、`WorkflowNodeConfig`）。
+    - 标签命令 `list_project_labels`（`src/shared/commands/label-commands.ts` 的 `listProjectLabels`）已忽略 `scope`/`projectId` 统一返回全部全局标签；`ProjectLabelRecord`（`src-tauri/src/types/project_label.rs`）与 `IssueLabelRecord`（`src-tauri/src/types/issue.rs` ↔ `src/features/issues/issue-commands.ts`）均返回必选有序数组 `workflowIds: number[]` 与 `skillIds: number[]`，并保留兼容派生字段 `workflowSkill: string | null`。
+  - **下游衔接必做提醒**：
+    - ① **`issue-run-dialog` 过渡改造**：当前 `src/features/issues/issue-run/issue-run-dialog.tsx` 仍消费 `workflowSkill` 匹配单技能；T05 重构启动弹窗时须改为消费 Issue 标签的有序 `workflowIds` 与 `skillIds`（按多关联排序优先排前并默认命中首项），不再依赖单技能 `workflowSkill` 作为唯一来源。
+    - ② **`projects.default_workflow_id` 项目设置 UI**：`0076` 已预置数据库列及删除工作流自动置空逻辑，但 `ProjectSummary` 与项目设置界面尚未暴露该选择器；T05 须同步补齐项目默认工作流读写入口，启动弹窗在 Issue 标签未命中工作流时优先回退项目默认工作流（仍为空时回退全局 `isDefault` 工作流）。
+    - ③ **废弃全局/项目覆盖符号清理完毕**：原 `ScopeFilterBar`（`src/shared/layout/scope-filter-bar.tsx`）与 `isGlobalLabelOverridden` 已移除，`src/features/issues/use-issue-label-catalog.ts` 已收口为单次 `listProjectLabels()` 全局读取。
 - 遵循 [远程 Issue 与 PR 工作台设计](../../specs/2026-10-31-remote-issue-and-pr-workbench-design.md) 与 [统一来源设计 §七](../../specs/2026-12-11-unified-issue-source-and-progress-sync-design.md) 关于单人本地工作台的精简边界。
 
 ---
@@ -87,7 +96,7 @@
 
 ## 计划校准
 
-（待开工校准；已同步任务 01 `#14` 实际交付的 `src/shared/issues/` 共享 7 阶段模型、`get_issue_board_stage_settings` / `update_issue_board_stage_settings` / `issue-board-stage-settings-changed` 契约与 `useAllProjectsIssueSync` 基线，见「上游承接」）
+（待开工校准；已同步任务 01 `#14` 与任务 04 `#17` 实际交付契约：包括 `src/shared/issues/` 7 阶段模型、`src-tauri/migrations/0076_agent_teams_workflows_and_multi_link_labels.sql` 表结构、`src/shared/commands/{agent-team,workflow,label}-commands.ts`、改造 `src/features/issues/issue-run/issue-run-dialog.tsx` 消费 `skillIds`/`workflowIds` 以及补齐 `projects.default_workflow_id` 项目设置选择器，见「上游承接」）
 
 ## 完成记录
 

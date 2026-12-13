@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 可开始 |
+| 状态 | 已完成 |
 | GitHub Issue | [#17](https://github.com/kafka0102/redwhisk/issues/17) |
 | 前置依赖 | [任务 03（`#16`）](./task-03-studio-nav-global-agents-and-dual-track-skills.md) |
 | 直接后续 | [任务 05（`#18`）](./task-05-issues-board-pr-flow-detail-and-smart-launch.md)、[任务 07（`#20`）](./task-07-deterministic-workflow-engine-mvp-and-bridges.md) |
@@ -72,17 +72,49 @@
 
 ## 验收标准
 
-- [ ] 「小队」默认表格列表、复制仅在详情、详情页「小队规范与调度」在第一 Tab、「成员配置」在第二 Tab，全部返回按钮纯「返回」。
-- [ ] 「工作流」菜单点击默认展示列表；流水线轨道无节点间插入与竖线、底部追加并支持拖拽重排；默认返工上限为 `1`；仅包含 4 类原语，无 Issue 状态映射字段。
-- [ ] 「标签」支持关联多个工作流与多个技能，编辑器采用 `+` 号可搜索多选下拉，列表按序清晰展示；删除存在级联清理与二次确认。
-- [ ] 全量 Rust / 前端静态检查与单测门禁通过。
+- [x] 「小队」默认表格列表、复制仅在详情、详情页「小队规范与调度」在第一 Tab、「成员配置」在第二 Tab，全部返回按钮纯「返回」。
+- [x] 「工作流」菜单点击默认展示列表；流水线轨道无节点间插入与竖线、底部追加并支持拖拽重排；默认返工上限为 `1`；仅包含 4 类原语，无 Issue 状态映射字段。
+- [x] 「标签」支持关联多个工作流与多个技能，编辑器采用 `+` 号可搜索多选下拉，列表按序清晰展示；删除存在级联清理与二次确认。
+- [x] 全量 Rust / 前端静态检查与单测门禁通过。
 
 ---
 
 ## 计划校准
 
-（待开工校准）
+1. **提前预置 `projects.default_workflow_id` 与扩展 4 套工作流模板**：
+   - 原计划：新建 `agent_teams`、`team_members`、`workflow_definitions` 及 3 套内置模板；项目级默认工作流字段留待下游建设。
+   - 实际调整：在 `src-tauri/migrations/0076_agent_teams_workflows_and_multi_link_labels.sql` 提前为 `projects` 增加可空外键 `default_workflow_id INTEGER REFERENCES workflow_definitions(id) ON DELETE SET NULL`，支撑删除工作流时清理引用及 `boundProjectNames` 统计（项目设置 UI 选择入口与 `ProjectSummary` 暴露留待任务 05 `#18` 补齐）；`src-tauri/src/features/workflow/templates.json` 扩展为 4 套内置模板（`fullstack` / `bugfix` / `single` / `blank`「空白流水线」），首次迁移 Seed 仍只落盘前 3 套（`标准研发交付` 为默认）。
+   - 原因与下游影响：提前建立外键完整性，避免工作流删除残留悬空项目引用，并为任务 05 与任务 07 提供统一数据基线。
+2. **存量重名标签平滑合并、`issues.label_ids` 重映射与 `workflowSkill` 过渡派生**：
+   - 原计划：标签改纯全局后去掉作用域列与单技能模型，改为关联多工作流与多技能。
+   - 实际调整：`0076` 按 `lower(name)` 合并存量活跃标签（`global` 优先、次小 `id` 胜出），重映射并保序去重 `issues.label_ids`，将原 `workflow_skill` 回填至 `label_skills` 并统一把保留活跃行改为 `scope = 'global', project_id = NULL`（建 `idx_project_labels_global_unique_name`）；后端 `ProjectLabelRecord`（`src-tauri/src/types/project_label.rs`）与 `IssueLabelRecord`（`src-tauri/src/types/issue.rs`）保留 `scope`、`projectId` 与 `workflowSkill` 兼容字段（`workflowSkill` 随 `label_skills` 变更自动重算为首个活跃技能名），`list_project_labels` 统一忽略传入作用域返回全部全局标签。
+   - 原因与下游影响：保证历史数据库平滑升级零丢失，同时为仍读取 `workflowSkill` 的 `src/features/issues/issue-run/issue-run-dialog.tsx` 保留过渡期零中断兼容，待任务 05 改造启动弹窗时统一切换消费 `skillIds` 与 `workflowIds`。
+3. **`settings/service.rs` 拆瘦退出白名单与浏览器实测修复检查器横向溢出**：
+   - 原计划：在设置服务中扩展标签关联接口并落地前端配置页与布局测试。
+   - 实际调整：将多关联标签校验与事务逻辑拆入 `src-tauri/src/features/settings/label_links.rs` 与 `src-tauri/src/features/settings/label_links_helpers.rs`，使 `src-tauri/src/features/settings/service.rs` 降至 778 行并从 `scripts/rust-file-size-allowlist.txt` 移除；在 Ticket 07 落地 `src/features/studio/studio-t04-layout.browser.test.tsx` 真实浏览器布局实测期间捕获到节点检查器横向溢出，随手为 `src/features/studio/workflows/studio-workflow-node-inspector.tsx`、`src/features/studio/workflows/studio-workflow-node-primitive-fields.tsx` 与 `src/shared/agent-models/agent-model-combobox.tsx` 补齐 `minmax(0, 1fr)` / `min-w-0` / `overflow-hidden` 截断约束；并彻底删除失去引用的 `src/shared/layout/scope-filter-bar.tsx` 与 `isGlobalLabelOverridden`。
+   - 原因与下游影响：消除 `settings/service.rs` 历史文件体积债并确保窄视口下工作流编排检查器不发生横向溢出。
 
 ## 完成记录
 
-（尚未开始）
+### 分票交付与 Commit 清单（分支 `issue-515-redwhisk`，基线 `ee53558219acece3bae58257da23305314b523e4`）
+
+1. **Ticket 01（Commit `47b012d23904e24b2d85c50c424f17ca25bfb332`）**：新增小队与工作流数据库迁移及仓储层
+   - 新增 `src-tauri/migrations/0076_agent_teams_workflows_and_multi_link_labels.sql`（登记于 `src-tauri/src/db/migration_list_tail.rs`）与 `src-tauri/src/db/migration_0076_tests.rs`，新建 6 张表与 `projects.default_workflow_id`，实现重名标签合并与 `issues.label_ids` 重映射、默认研发小队与 3 套内置工作流幂等播种；
+   - 新增 `src-tauri/src/types/{agent_team,workflow}.rs`、仓储 `src-tauri/src/db/{agent_team_repository,agent_team_repository_helpers,agent_team_ref_queries,workflow_repository,workflow_node_codec,workflow_ref_queries,workflow_snapshot_query,project_label_links_repository}.rs` 及对应单元测试，改造 `src-tauri/src/db/project_label_repository.rs`。
+2. **Ticket 02（Commit `8a13a7a0dabaa1bda6c8f668a14b653c889e37ed`）**：新增小队后端命令并接通智能体与技能删除影响
+   - 新增 `src-tauri/src/features/agent_team/{mod,commands,service,validation,helpers}.rs` 及 `service_tests.rs`、`service_impact_tests.rs`、`service_validation_tests.rs`，注册 8 个命令（`list_agent_teams`、`get_agent_team`、`save_agent_team`、`duplicate_agent_team`、`set_default_agent_team`、`get_agent_team_delete_impact`、`delete_agent_team`、`get_team_member_delete_impact`）；
+   - 接通 `src-tauri/src/features/settings/studio_agent_service.rs` 与 `src-tauri/src/agent_skill/managed/lifecycle.rs` 的 `teamMemberRefs` / `labelRefs` 影响统计与删后清理，新增前端 `src/shared/commands/agent-team-commands.ts` 及单测，同步 `src/shared/commands/__parity__/rust-dto-signatures.json`、`docs/architecture-design/tauri-contract.md` 与 i18n。
+3. **Ticket 03（Commit `5efc7b2c21f0d29bff4437cbb72eebe8e160aa92`）**：新增工作流后端命令与多关联标签后端接口
+   - 新增 `src-tauri/src/features/workflow/{mod,commands,service,validation,templates}.rs`、`templates.json` 及 `service_tests.rs`、`snapshot_tests.rs`、`validation_tests.rs`，注册 10 个命令（`list_workflow_templates`、`list_workflow_definitions`、`get_workflow_definition`、`create_workflow_from_template`、`save_workflow_definition`、`duplicate_workflow_definition`、`set_default_workflow_definition`、`get_workflow_delete_impact`、`delete_workflow_definition`、`get_workflow_execution_snapshot`）；
+   - 新增 `src-tauri/src/features/settings/{label_links,label_links_helpers}.rs`，改造 `src-tauri/src/features/settings/commands.rs`（新增 `get_project_label_delete_impact`、`list_project_labels` 忽略作用域、派生兼容 `workflowSkill`）与 `src-tauri/src/features/issue/{service,validation}.rs` 填充 `IssueLabelRecord`，`src-tauri/src/features/settings/service.rs` 降至 778 行并从 `scripts/rust-file-size-allowlist.txt` 移除；新增前端 `src/shared/commands/workflow-commands.ts` 与更新 `src/shared/commands/label-commands.ts`。
+4. **Ticket 04（Commit `c2ef50a0989714d8db6a29d91696d3df09ef31c1`）**：新增工作室共享编辑器、有序多选组件与技能深链
+   - 新增 `src/features/studio/components/{studio-markdown-editor,ordered-multi-select-chips}.tsx` 及单测，抽离并复用技能 Markdown 预览逻辑，打通 `src/features/studio/skills/{studio-skill-detail,studio-skills-panel}.tsx` 与 `src/features/studio/studio-activity.tsx` 的小队成员跨区深链跳转。
+5. **Ticket 05（Commit `c5b93142c0825e18abd65903a1855a3819774dc4`）**：新增工作室小队列表与双标签详情配置界面
+   - 新增 `src/features/studio/teams/`（11 个生产文件：`use-studio-teams.ts`、`use-team-member-draft.ts`、`use-team-profile-models.ts`、`team-draft-utils.ts`、`studio-teams-list.tsx`、`studio-team-detail.tsx`、`studio-team-overview-tab.tsx`、`studio-team-members-tab.tsx`、`studio-team-member-editor.tsx`、`studio-team-delete-dialog.tsx`、`studio-teams-panel.tsx` 及 8 个单测）并接入 `src/features/studio/studio-activity.tsx`。
+6. **Ticket 06（Commit `c6aa1ee6e7affa24189ab10ef01396fd4d85e061`）**：新增工作室工作流列表与进行中流水线编排界面
+   - 新增 `src/features/studio/workflows/`（11 个生产文件：`use-studio-workflows.ts`、`use-workflow-node-draft.ts`、`workflow-draft-utils.ts`、`studio-workflows-list.tsx`、`studio-workflow-create-dialog.tsx`、`studio-workflow-detail.tsx`、`studio-workflow-pipeline-track.tsx`、`studio-workflow-node-inspector.tsx`、`studio-workflow-node-primitive-fields.tsx`、`studio-workflow-delete-dialog.tsx`、`studio-workflows-panel.tsx` 及 8 个单测）并接入 `src/features/studio/studio-activity.tsx`，删除 `src/features/studio/studio-placeholder-panel.tsx` 并更新 `docs/architecture-design/project-map.md`。
+7. **Ticket 07（Commit `d2047f2a1daeb79142a646ad3b0e9cc45d9c6083`）**：重构工作室纯全局多关联标签并补充浏览器布局测试
+   - 重构 `src/features/studio/{use-studio-labels,studio-labels-panel,studio-label-form}.tsx` 并新建 `src/features/studio/studio-label-delete-dialog.tsx`，收口 `src/features/issues/use-issue-label-catalog.ts` 为单次 `listProjectLabels()` 读取，彻底删除 `src/shared/layout/scope-filter-bar.tsx` 与 `isGlobalLabelOverridden`；新增 `src/features/studio/studio-t04-layout.browser.test.tsx` 并修复节点检查器与 `AgentModelCombobox` 横向溢出。
+8. **Ticket 08（纯文档校准与下游交接）**：
+   - 核实 Ticket 01–07 提交文件与对外契约，同步更新 `CONTEXT.md`、`docs/domain/data-model.md`、`docs/architecture-design/project-map.md`、`docs/architecture-design/tauri-contract.md`、本任务文档、`docs/superpowers/plans/agent-team-workbench/README.md` 及下游 `task-05` / `task-07` 计划文档与 GitHub Issue `#18` / `#20` 契约交接评论。
+   - 门禁记录：Ticket 01–03 逐票通过 `bash scripts/check-rust-gates.sh` 与 `bash scripts/run-cargo-filter.sh --changed`，Ticket 02–07 逐票通过 `bash scripts/check-frontend-gates.sh`（Ticket 07 自动触发并包含 `pnpm test:browser`）；Ticket 08 复核 `node scripts/check-doc-links.mjs` 与 `node scripts/check-doc-links.mjs --from ee53558219acece3bae58257da23305314b523e4` 均 0 断链 0 违规通过（共检查 186 个文件）。

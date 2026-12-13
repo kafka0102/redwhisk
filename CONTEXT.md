@@ -8,12 +8,12 @@ RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用
 
 > 用 `rg -n "^\*\*<术语名称>" CONTEXT.md` 局部读取定义与 `_Avoid_` 边界，避免整篇通读。
 
-- **Issue 实体、编号与来源/远端镜像**：`Issue 项目内编号`、`Issue 时间轴`、`Issue 评论`、`用户档案`、`Issue 动作`、`状态进入时间`、`Issue 七阶段生命周期`、`全局看板阶段裁剪`、`动作渲染注册表`、`Issue 来源模式`、`远程 Issue`、`同步删除宿主 Issue`、`宿主附件`、`Issue 外部身份`、`远端状态`、`Issue 新建来源`、`项目标签`、`宿主标签`、`Issue 完成写回`、`远端不可用`、`项目 Forge 连接`
+- **Issue 实体、编号与来源/远端镜像**：`Issue 项目内编号`、`Issue 时间轴`、`Issue 评论`、`用户档案`、`Issue 动作`、`状态进入时间`、`Issue 七阶段生命周期`、`全局看板阶段裁剪`、`动作渲染注册表`、`Issue 来源模式`、`远程 Issue`、`同步删除宿主 Issue`、`宿主附件`、`Issue 外部身份`、`远端状态`、`Issue 新建来源`、`项目标签`、`多关联标签`、`宿主标签`、`Issue 完成写回`、`远端不可用`、`项目 Forge 连接`
 - **Issue 完成流程与 Worktree**：`完成流程`、`完成后是否确认合并方式`、`同类项目`、`完成流程 dirty 三选 · 不提交（Skip）`、`Worktree 所有权`、`Worktree 引用计数`、`Issue Worktree 名`、`Session Worktree 名`、`Worktree 初始化命令`、`Issue 启动准备进度`、`实际执行路径`、`Worktree 漂移`、`Worktree 对账`
 - **变更请求（PR/MR）**：`变更请求`、`宿主合并方式`、`变更请求合并成立`、`源分支删除`、`变更请求合并写回`
 - **代码工作区与变更 Activity**：`代码工作区`、`可视文件预览`、`代码文件可编辑态`、`TS/JS 语言智能`、`文件 Tab 未保存圆点`、`变更 Activity`、`变更刷新`、`安全推送`、`同步更改`、`创建分支`、`合并分支`、`分支签出`、`提交上下文菜单`、`工作区路径上下文菜单`、`打开变更源文件`、`工作区路径重命名`、`工作区路径剪贴板`、`在浏览器中打开`、`Session Markdown 渲染预览`、`工作区路径就地新建`、`工作区路径删除`、`提交全部更改视图`、`提交变更摘要视图`、`工作区内容搜索`、`代码搜索侧栏`、`文件后缀统计`
 - **Agent 会话、消息流与运行时**：`Agent 分配`、`Issue 交付摘要`、`Session 输入草稿`、`Agent 输入指令与 Skill 补全`、`Turn`、`会话日志行`、`时间轴项`、`可折叠时间轴项`、`常驻正文`、`快照替换`、`打开回放`、`折叠项热区`、`展开中的折叠项`、`折叠项占位`、`折叠项回读位置`、`子智能体`、`主智能体`、`输出来源`、`执行时长`、`活跃时长`、`Turn 插入`、`排队追问`、`DeepSeek Harness`、`Agent Profile 页面可见性`、`Antigravity`、`内置智能体自动播种`、`Agent 展示形式`、`Agent Session`、`独立 Agent Session`、`历史独立 Session`、`Session 标题来源`、`Session 展示形式快照`、`展示形式切换`、`Issue Session 归档`、`Agent TUI 会话视图`、`完成回看`、`打开原始会话`、`消息流选择端点`、`消息流返回位置`、`TUI 终端返回位置`、`Provider 会话标识`、`Agent Session 续接`、`Agent 启用状态`、`智能体显示顺序`、`模型目录`、`内置模型回退列表`、`启动期模型选择`、`运行参数模型`、`Session Token 消耗`
-- **项目终端、项目管理与桌面窗口/更新**：`项目终端`、`Shell 类项目终端`、`命令型项目终端`、`终端 live 输出`、`终端可见订阅`、`终端会话日志`、`可用更新`、`版本提醒`、`版本提醒冷却`、`忽略版本`、`项目列表移除`、`删除项目`、`项目全局展示`、`项目置顶`、`项目 Issue 活动排序`、`单窗口工作台`、`工作室`、`应用主题偏好`、`已解析应用主题`、`已添加技能`、`双轨技能`、`任务级指针式物化`、`技能交付回执`、`技能路径条目`、`支持的智能体`、`技能刷新同步`
+- **项目终端、项目管理与桌面窗口/更新**：`项目终端`、`Shell 类项目终端`、`命令型项目终端`、`终端 live 输出`、`终端可见订阅`、`终端会话日志`、`可用更新`、`版本提醒`、`版本提醒冷却`、`忽略版本`、`项目列表移除`、`删除项目`、`项目全局展示`、`项目置顶`、`项目 Issue 活动排序`、`单窗口工作台`、`工作室`、`小队`、`工作流`、`工作流执行快照`、`应用主题偏好`、`已解析应用主题`、`已添加技能`、`双轨技能`、`任务级指针式物化`、`技能交付回执`、`技能路径条目`、`支持的智能体`、`技能刷新同步`
 
 ## Language
 
@@ -466,8 +466,20 @@ _Avoid_: 项目主题、终端独立配色表、强调色 / accent
 _Avoid_: 未解析的 System 字面量、项目级覆盖
 
 **工作室**（`StudioActivity`）：
-`src/features/studio/studio-activity.tsx` 承载的纯全局配置工作区，由左侧主导航第 6 位 `studio` 进入。左侧 `StudioMenu`（`src/features/studio/studio-menu.tsx`）无分组小标题、无分割线，直排 5 项：`agents`（智能体）、`skills`（技能）、`teams`（小队，占位）、`workflows`（工作流，占位）与 `labels`（标签）。其中「智能体」左窄列表支持上下排序、行内开关与折叠式本机发现 CLI 一键添加，右宽详情（`StudioAgentDetail`）采用类型左置、名称右置、显式保存、`ⓘ` 参数 Popover 复制、只读运行时模型能力探测（`projectId: null`）与条件 TUI Hook 卡片；「设置」页仅保留系统偏好与项目级配置（7 项菜单 + 浅色纯白侧栏），不再承载智能体、技能与标签。
-_Avoid_: 在设置页保留智能体/技能/标签入口、给工作室左侧菜单加分组小标题、在智能体配置页固定绑定默认模型
+`src/features/studio/studio-activity.tsx` 承载的纯全局配置工作区，由左侧主导航第 6 位 `studio` 进入。左侧 `StudioMenu`（`src/features/studio/studio-menu.tsx`）无分组小标题、无分割线，直排 5 项：`agents`（智能体）、`skills`（技能）、`teams`（小队）、`workflows`（工作流）与 `labels`（标签），五项均已正式落地且无任何项目作用域筛选。其中「智能体」左窄列表支持上下排序、行内开关与折叠式本机发现 CLI 一键添加，右宽详情（`StudioAgentDetail`）采用类型左置、名称右置、显式保存、`ⓘ` 参数 Popover 复制、只读运行时模型能力探测（`projectId: null`）与条件 TUI Hook 卡片；「技能」页详情中的小队成员引用徽标支持跨区深链跳转到「小队 → 成员配置」并自动锁定目标小队与成员；「设置」页仅保留系统偏好与项目级配置（7 项菜单 + 浅色纯白侧栏），不再承载智能体、技能与标签。
+_Avoid_: 在设置页保留智能体/技能/标签入口、在工作室引入项目作用域筛选、给工作室左侧菜单加分组小标题、在智能体配置页固定绑定默认模型
+
+**小队**（Agent Team）：
+连接纯全局「智能体」与「工作流」的纯全局角色编制层，持久化于 `agent_teams`、`team_members` 与 `team_member_skills`（首次 `0076` 迁移空库自动播种「默认研发小队」含 4 名成员）。小队包含名称、Markdown 规范简介（`StudioMarkdownEditor`）、默认标记（`is_default`，全局唯一）、可选 Leader 开关与成员（`enable_leader` / `leader_member_id`）及成员调度轮数熔断上限（`max_dispatch_rounds >= 1`，默认 `6`）；成员包含名称、单字徽标 `abbr`、头像色值 `#RRGGBB`、一句话摘要、绑定全局智能体（可空）、默认模型、工具权限（`read_only` / `read_write`）、Markdown 常驻职责指令及有序必选/可用技能（`requiredSkillIds` / `availableSkillIds`）。「工作室 → 小队」默认进入紧凑表格列表（仅编辑/删除，不放复制），详情页顶部提供「返回」「复制」「设为默认」「删除」「保存」，下方第一 Tab 为「小队规范与调度」、第二 Tab 为「成员配置」（左花名册排序与增删复制 + 右成员直接编辑）。系统禁止删除最后 1 支活跃小队；删除默认小队时自动晋升剩余最小 `id` 为默认并将绑定工作流切回剩余默认小队；保存移除成员时同步置空引用该成员的工作流节点 `team_member_id`。
+_Avoid_: 在列表行平铺卡片或放置复制按钮、把「成员配置」放在第一 Tab、允许删除最后 1 支活跃小队、把小队绑定到特定项目
+
+**工作流**（Workflow Definition）：
+与 Issue 状态彻底解耦、**仅编排 Issue「进行中（`running`）」阶段内部步骤**的纯全局流水线定义，持久化于 `workflow_definitions`（内置 4 套模板 `fullstack` / `bugfix` / `single` / `blank`，首次 `0076` 迁移自动播种「标准研发交付」[默认]、「Bug 快速修复」、「单步直出」）。固定只读入口锚点「Issue 进入进行中」与出口锚点「流转至待验收」，节点仅限 4 类原语（`interactive` 交互会话 / `agent` AI 自动 / `script` 脚本门禁 / `approval` 人工关口）与公共编排字段（`enabled`、`optional`、`rejectToNodeId`、`maxReworks` 默认 `1`、`reportMode`: `card` / `comment` / `none`）。「工作室 → 工作流」默认先进入列表表格（含名称、默认小队、节点链概览、绑定项目），点进详情后左上仅保留纯「返回」，中左为紧凑串联拖拽轨道（无节点间间隙加号与竖线，底部「添加节点」追加至末尾，重排后自动清空不再严格上游的 `rejectToNodeId`），右侧为随原语动态切换的节点检查器。系统禁止删除最后 1 条活跃工作流；删除工作流时清理 `projects.default_workflow_id` 与 `label_workflows`（删默认时晋升剩余最小 `id` 为默认）。
+_Avoid_: 在工作流节点中映射 `planning` / `backlog` / `review` / `completed` / `cancelled` 等 Issue 状态、在轨道节点间插入加号或竖线、跳过默认列表直接进编排画布、默认 `maxReworks` 非 `1`
+
+**工作流执行快照**（Workflow Execution Snapshot）：
+工作流启动或校验前由 `get_workflow_execution_snapshot` 只读聚合生成的完整执行快照 DTO（`WorkflowExecutionSnapshot`），包含目标工作流定义（未传 `workflowId` 时取全局默认工作流）、其绑定的 `defaultTeamId` 完整小队配置，以及每名成员关联的全局智能体配置与必选/可用技能元信息。供任务 07 工作流引擎在创建 `workflow_runs` 时一次性冻结快照，确保后续编辑全局工作流或小队不影响在途 Run。
+_Avoid_: 运行期动态回查可变全局模板、忽略未启用成员绑定技能元信息
 
 **已添加技能**（Saved Agent Skill）：
 用户在「工作室 → 技能」中按名称显式添加的纯全局双轨技能配置；自 `0075_dual_track_skills_and_delivery_receipts` 起存量活跃 `project` 技能平滑提升为 `global`（重名按 `lower(name)` 软删重复项目行），数据库保留 `scope` / `project_id` 兼容列，工作室界面彻底去除项目作用域筛选并按 `source_kind` 区分「托管（`managed`）」与「本机（`local`）」。配置持久化在 SQLite，供会话启动物化与 Issue 工作流选用，不等于磁盘上所有可扫描到的本地 skill 目录条目。
@@ -554,8 +566,12 @@ _Avoid_: 待规划、待办、进行中、待审核、已阻塞、已完成、�
 _Avoid_: 本地、GitHub、GitLab 三张卡并列、来源分段卡片、标题上方单独的来源区、混合模式新建页里的项目设置入口、与 Git remote 不符的手选宿主、仅远程时改走本地新建
 
 **项目标签**：
-配置在项目或全局、并指定到某条 Issue 上的标签。它属于这条本地 Issue。创建远程 Issue 时，只把宿主上已经存在的同名标签挂到远端；同名忽略大小写，挂上时用宿主上的既有写法。宿主没有的不新建、也不因此取消创建。看板始终展示已指定的项目标签，并用项目标签自己的名称和颜色；与宿主标签同名时只显示一次。之后改标签不写回宿主。
-_Avoid_: 同步范围标签、在宿主上新建标签、远程 Issue 不展示已指定的项目标签
+自 `0076_agent_teams_workflows_and_multi_link_labels` 起收口为**纯全局配置**的标签实体（`project_labels` 统一 `scope = 'global'`、`project_id = NULL`，按 `lower(name)` 全局唯一；数据库保留 `scope`/`project_id` 兼容列），可指定到某条 Issue（`issues.label_ids` 存标签 ID JSON）。创建远程 Issue 时，只把宿主上已经存在的同名标签挂到远端；同名忽略大小写，挂上时用宿主上的既有写法。宿主没有的不新建、也不因此取消创建。看板始终展示已指定的项目标签，并用项目标签自己的名称和颜色；与宿主标签同名时只显示一次。之后改标签不写回宿主。
+_Avoid_: 保留项目级/全局级标签覆盖语义、同步范围标签、在宿主上新建标签、远程 Issue 不展示已指定的项目标签
+
+**多关联标签**（Multi-Link Label）：
+标签与工作流（`label_workflows`）、双轨技能（`label_skills`）之间的有序多对多关联模型。每个全局标签可按优先级顺序关联 `0..N` 个工作流（`workflowIds`）与 `0..N` 个技能（`skillIds`），其中 `workflowSkill` 保留为首个关联活跃技能名的兼容派生字段（由 `label_skills` 变更时自动重算）；「工作室 → 标签」列表以双列有序徽标展示关联工作流与技能（多于 1 项带 `1. ` 编号且首项高亮），新建/编辑弹窗采用 `OrderedMultiSelectChips`（左侧有序芯片支持点 `×` 移除 + 末尾 `+` 号打开 Base UI `Popover` Portal 防遮挡搜索下拉），删除标签、工作流或技能时执行删前影响统计与级联关联清理。
+_Avoid_: 在标签表单中使用单选技能下拉、暴露作用域筛选条、删除标签时残留 `label_workflows` / `label_skills` 孤立记录
 
 **宿主标签**：
 GitHub 或 GitLab 仓库上已经存在的标签。创建远程 Issue 时只能挂上同名的宿主标签。
