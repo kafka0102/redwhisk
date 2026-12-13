@@ -8,7 +8,8 @@ import type {
 } from "./studio-types";
 
 export interface StudioPlaceholderPanelProps {
-  section: StudioPlaceholderSection;
+  // `"teams"` 仅保留至工作流接通时整体移除占位面板。
+  section: StudioPlaceholderSection | "teams";
   pendingTeamTarget?: StudioTeamTarget | null;
   pendingWorkflowTarget?: StudioWorkflowTarget | null;
 }

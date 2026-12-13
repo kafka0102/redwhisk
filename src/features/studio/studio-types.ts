@@ -9,7 +9,7 @@ export type StudioSection =
 
 export type StudioPlaceholderSection = Exclude<
   StudioSection,
-  "agents" | "skills" | "labels"
+  "agents" | "skills" | "teams" | "labels"
 >;
 
 export interface StudioTeamTarget {

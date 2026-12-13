@@ -218,6 +218,25 @@ function setupStudioInvokeMock(state: MockStudioBackendState) {
         };
       case "list_agent_profiles":
         return { profiles: [] };
+      case "list_agent_teams":
+        return {
+          teams: [
+            {
+              id: 1,
+              name: "默认研发小队",
+              description: "",
+              isDefault: true,
+              enableLeader: false,
+              leaderMemberId: null,
+              maxDispatchRounds: 6,
+              members: [],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        };
+      case "list_workflow_definitions":
+        return { workflows: [] };
       case "discover_local_agent_clis":
         return { profileStatuses: [], unconfiguredClis: [] };
       case "detect_tui_hook_registration":
@@ -319,7 +338,10 @@ describe("StudioActivity", () => {
 
     await user.click(screen.getByRole("button", { name: "小队" }));
     expect(screen.getByRole("heading", { name: "小队" })).toBeInTheDocument();
-    expect(screen.getByText(/智能体小队编排/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "新建小队" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("默认研发小队")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "工作流" }));
     expect(screen.getByRole("heading", { name: "工作流" })).toBeInTheDocument();

@@ -14,6 +14,7 @@ import {
 } from "../../shared/layout/sidebar-width";
 import { StudioAgentsPanel } from "./agents/studio-agents-panel";
 import { StudioSkillsPanel } from "./skills/studio-skills-panel";
+import { StudioTeamsPanel } from "./teams/studio-teams-panel";
 import { StudioLabelsSection } from "./studio-labels-panel";
 import { StudioMenu } from "./studio-menu";
 import { StudioPlaceholderPanel } from "./studio-placeholder-panel";
@@ -85,6 +86,26 @@ export function StudioActivity({
     },
     [onSectionChange],
   );
+
+  const handleOpenWorkflow = useCallback(
+    (workflowId: number) => {
+      deeplinkNonceRef.current += 1;
+      setPendingWorkflowTarget({
+        workflowId,
+        nonce: deeplinkNonceRef.current,
+      });
+      setPendingTeamTarget(null);
+      if (!onSectionChange) {
+        setInternalActiveSection("workflows");
+      }
+      onSectionChange?.("workflows");
+    },
+    [onSectionChange],
+  );
+
+  const handleConsumePendingTeamTarget = useCallback(() => {
+    setPendingTeamTarget(null);
+  }, []);
 
   const clearDragState = useCallback(() => {
     if (!dragStateRef.current) {
@@ -189,6 +210,12 @@ export function StudioActivity({
               <StudioAgentsPanel />
             ) : activeSection === "skills" ? (
               <StudioSkillsPanel onOpenTeamMember={handleOpenTeamMember} />
+            ) : activeSection === "teams" ? (
+              <StudioTeamsPanel
+                pendingTarget={pendingTeamTarget}
+                onConsumePendingTarget={handleConsumePendingTeamTarget}
+                onOpenWorkflow={handleOpenWorkflow}
+              />
             ) : activeSection === "labels" ? (
               <StudioLabelsSection
                 projectId={selectedProjectId}
@@ -197,7 +224,6 @@ export function StudioActivity({
             ) : (
               <StudioPlaceholderPanel
                 section={activeSection}
-                pendingTeamTarget={pendingTeamTarget}
                 pendingWorkflowTarget={pendingWorkflowTarget}
               />
             )}

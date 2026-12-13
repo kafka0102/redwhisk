@@ -75,6 +75,70 @@ function setupDeeplinkMocks() {
         };
       case "list_agent_profiles":
         return { profiles: [] };
+      case "list_agent_teams":
+        return {
+          teams: [
+            {
+              id: 10,
+              name: "交付小队",
+              description: "",
+              isDefault: true,
+              enableLeader: false,
+              leaderMemberId: null,
+              maxDispatchRounds: 6,
+              members: [
+                {
+                  id: 20,
+                  teamId: 10,
+                  name: "发布工程师",
+                  abbr: "发",
+                  avatarColor: "#2563eb",
+                  summary: "",
+                  agentProfileId: null,
+                  defaultModel: null,
+                  toolPermission: "read_write",
+                  instructions: "",
+                  sortOrder: 0,
+                  requiredSkillIds: [1],
+                  availableSkillIds: [],
+                  createdAt: 1,
+                  updatedAt: 1,
+                },
+              ],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        };
+      case "list_workflow_definitions":
+        return {
+          workflows: [
+            {
+              id: 99,
+              name: "标准研发交付",
+              defaultTeamId: 10,
+              templateKey: "fullstack",
+              isDefault: true,
+              nodes: [],
+              boundProjectNames: [],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        };
+      case "list_agent_profile_models":
+        return {
+          models: [],
+          isReadOnly: false,
+          capabilities: {
+            modelTypeLabel: "Model",
+            canShowModel: true,
+            supportsModelSwitching: true,
+            supportsReasoningEffort: false,
+            supportsModes: false,
+            supportsTuiResume: false,
+          },
+        };
       case "discover_local_agent_clis":
         return { profileStatuses: [], unconfiguredClis: [] };
       default:
@@ -121,7 +185,7 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
     expect(onOpenTeamMember).toHaveBeenCalledWith(10, 20);
   });
 
-  it("在非受控 StudioActivity 中点击技能小队引用可切换至 teams 记录目标并在切走后清理", async () => {
+  it("在非受控 StudioActivity 中点击技能小队引用可切换至 teams 并选中目标成员，切走后再切回不重复进入详情", async () => {
     const user = userEvent.setup();
 
     render(
@@ -135,9 +199,14 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
     });
     await user.click(refButton);
 
-    const teamsRegion = await screen.findByRole("region", { name: "小队" });
-    expect(teamsRegion).toHaveAttribute("data-pending-team-id", "10");
-    expect(teamsRegion).toHaveAttribute("data-pending-team-member-id", "20");
+    expect(
+      await screen.findByRole("heading", { name: "交付小队" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "成员配置 (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByLabelText("成员名称")).toHaveValue("发布工程师");
 
     await user.click(screen.getByRole("button", { name: "智能体" }));
     await waitFor(() => {
@@ -147,16 +216,13 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "小队" }));
-    const clearedTeamsRegion = await screen.findByRole("region", {
-      name: "小队",
-    });
-    expect(clearedTeamsRegion).not.toHaveAttribute("data-pending-team-id");
-    expect(clearedTeamsRegion).not.toHaveAttribute(
-      "data-pending-team-member-id",
-    );
+    expect(
+      await screen.findByRole("button", { name: "新建小队" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /成员配置/ })).toBeNull();
   });
 
-  it("在受控 StudioActivity 中点击技能小队引用调用 onSectionChange 并同步 pendingTeamTarget，切至 workflows 时清理", async () => {
+  it("在受控 StudioActivity 中点击技能小队引用调用 onSectionChange 并跳转对应成员，切至 workflows 后切回不保留目标", async () => {
     const user = userEvent.setup();
     const onSectionChangeSpy = vi.fn();
 
@@ -183,9 +249,14 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
     await user.click(refButton);
 
     expect(onSectionChangeSpy).toHaveBeenCalledWith("teams");
-    const teamsRegion = await screen.findByRole("region", { name: "小队" });
-    expect(teamsRegion).toHaveAttribute("data-pending-team-id", "10");
-    expect(teamsRegion).toHaveAttribute("data-pending-team-member-id", "20");
+    expect(
+      await screen.findByRole("heading", { name: "交付小队" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "成员配置 (1)" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByLabelText("成员名称")).toHaveValue("发布工程师");
 
     await user.click(screen.getByRole("button", { name: "工作流" }));
     expect(onSectionChangeSpy).toHaveBeenCalledWith("workflows");
@@ -195,8 +266,53 @@ describe("Studio 跨子区深链与技能小队引用跳转", () => {
     expect(workflowsRegion).not.toHaveAttribute("data-pending-team-id");
 
     await user.click(screen.getByRole("button", { name: "小队" }));
-    const reenteredTeams = await screen.findByRole("region", { name: "小队" });
-    expect(reenteredTeams).not.toHaveAttribute("data-pending-team-id");
+    expect(
+      await screen.findByRole("button", { name: "新建小队" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /成员配置/ })).toBeNull();
+  });
+
+  it("StudioActivity 中在小队详情点击关联工作流芯片可跳转 workflows 并传递 workflowId", async () => {
+    const user = userEvent.setup();
+    const uncontrolled = render(
+      <I18nProvider fixedLocale="zh">
+        <StudioActivity activeSection="teams" />
+      </I18nProvider>,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "编辑 交付小队" }),
+    );
+    await user.click(screen.getByRole("button", { name: "标准研发交付 →" }));
+    const wfRegion = await screen.findByRole("region", { name: "工作流" });
+    expect(wfRegion).toHaveAttribute("data-pending-workflow-id", "99");
+    uncontrolled.unmount();
+
+    const onSectionChangeSpy = vi.fn();
+    function ControlledWorkflowJump() {
+      const [section, setSection] = useState<StudioSection>("teams");
+      return (
+        <I18nProvider fixedLocale="zh">
+          <StudioActivity
+            activeSection={section}
+            onSectionChange={(next) => {
+              onSectionChangeSpy(next);
+              setSection(next);
+            }}
+          />
+        </I18nProvider>
+      );
+    }
+
+    render(<ControlledWorkflowJump />);
+    await user.click(
+      await screen.findByRole("button", { name: "编辑 交付小队" }),
+    );
+    await user.click(screen.getByRole("button", { name: "标准研发交付 →" }));
+    expect(onSectionChangeSpy).toHaveBeenCalledWith("workflows");
+    expect(
+      await screen.findByRole("region", { name: "工作流" }),
+    ).toHaveAttribute("data-pending-workflow-id", "99");
   });
 
   it("StudioPlaceholderPanel 在 section=teams 时仅消费 pendingTeamTarget，忽略 pendingWorkflowTarget", () => {
