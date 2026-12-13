@@ -15,7 +15,7 @@ import type { AgentProfileRecord } from "../../../shared/commands/agent-profile-
 import type { AgentTeamRecord } from "../../../shared/commands/agent-team-commands";
 import type { WorkflowNodeConfig } from "../../../shared/commands/workflow-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
-import type { ProfileModelsCacheEntry } from "../teams/use-team-profile-models";
+import type { ProfileModelsCacheEntry } from "../../../shared/agent-models/use-agent-profile-models-cache";
 import { StudioWorkflowNodeInspector } from "./studio-workflow-node-inspector";
 import { StudioWorkflowPipelineTrack } from "./studio-workflow-pipeline-track";
 import type { WorkflowDraft } from "./workflow-draft-utils";

@@ -19,10 +19,11 @@ import {
   type WorkflowDefinitionRecord,
   type WorkflowTemplateDescriptor,
 } from "../../../shared/commands/workflow-commands";
+import { useAgentProfileModelsCache } from "../../../shared/agent-models/use-agent-profile-models-cache";
+import { useGuardedDetailSession } from "../../../shared/hooks/use-guarded-detail-session";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { toast } from "../../../shared/toast";
 import type { StudioWorkflowTarget } from "../studio-types";
-import { useTeamProfileModels } from "../teams/use-team-profile-models";
 import { useWorkflowNodeDraft } from "./use-workflow-node-draft";
 import {
   serializeWorkflowDraft,
@@ -85,17 +86,14 @@ export function useStudioWorkflows({
   const [isMutating, setIsMutating] = useState(false);
 
   const lastConsumedNonceRef = useRef<number | null>(null);
-  const detailSessionEpochRef = useRef(0);
-  const isMountedRef = useRef(true);
-  const { modelsByProfileId, ensureProfileModels } = useTeamProfileModels();
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-      detailSessionEpochRef.current += 1;
-    };
-  }, []);
+  const {
+    isMountedRef,
+    invalidateSession,
+    isCurrentSession,
+    runGuardedPendingAction,
+  } = useGuardedDetailSession();
+  const { modelsByProfileId, ensureProfileModels } =
+    useAgentProfileModelsCache();
 
   const nodeDraft = useWorkflowNodeDraft({ draft, setDraft, teams });
   const {
@@ -108,7 +106,7 @@ export function useStudioWorkflows({
 
   const enterWorkflowDetail = useCallback(
     (workflow: WorkflowDefinitionRecord) => {
-      detailSessionEpochRef.current += 1;
+      invalidateSession();
       const nextDraft = workflowRecordToDraft(workflow);
       setSelectedWorkflowId(workflow.id);
       setDraft(nextDraft);
@@ -116,7 +114,7 @@ export function useStudioWorkflows({
       setViewMode("detail");
       setActionErrorMessage(null);
     },
-    [setSelectedNodeId],
+    [invalidateSession, setSelectedNodeId],
   );
 
   const applyLoadedCatalog = useCallback(
@@ -143,7 +141,7 @@ export function useStudioWorkflows({
       setLoadErrorMessage(getCommandErrorMessage(error, t));
       setLoadState("error");
     }
-  }, [applyLoadedCatalog, t]);
+  }, [applyLoadedCatalog, isMountedRef, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -216,12 +214,12 @@ export function useStudioWorkflows({
   );
 
   const backToList = useCallback(() => {
-    detailSessionEpochRef.current += 1;
+    invalidateSession();
     setViewMode("list");
     setDraft(null);
     setSelectedNodeId(null);
     setActionErrorMessage(null);
-  }, [setSelectedNodeId]);
+  }, [invalidateSession, setSelectedNodeId]);
 
   const createWorkflow = useCallback(
     async (input: {
@@ -240,33 +238,15 @@ export function useStudioWorkflows({
       toast.success(t("studio.workflows.createSuccess"));
       return created;
     },
-    [enterWorkflowDetail, t],
+    [enterWorkflowDetail, isMountedRef, t],
   );
 
   const runGuardedAction = useCallback(
-    async (
+    (
       setPending: (pending: boolean) => void,
       action: (requestEpoch: number) => Promise<void>,
-    ) => {
-      const requestEpoch = detailSessionEpochRef.current;
-      setPending(true);
-      setActionErrorMessage(null);
-      try {
-        await action(requestEpoch);
-      } catch (error: unknown) {
-        if (
-          isMountedRef.current &&
-          detailSessionEpochRef.current === requestEpoch
-        ) {
-          setActionErrorMessage(getCommandErrorMessage(error, t));
-        }
-      } finally {
-        if (isMountedRef.current) {
-          setPending(false);
-        }
-      }
-    },
-    [t],
+    ) => runGuardedPendingAction(setPending, setActionErrorMessage, action),
+    [runGuardedPendingAction],
   );
 
   const saveCurrentWorkflow = useCallback(async () => {
@@ -287,7 +267,7 @@ export function useStudioWorkflows({
       setWorkflows((prev) =>
         prev.map((workflow) => (workflow.id === saved.id ? saved : workflow)),
       );
-      if (detailSessionEpochRef.current !== requestEpoch) return;
+      if (!isCurrentSession(requestEpoch)) return;
       const nextDraft = workflowRecordToDraft(saved);
       setDraft(nextDraft);
       const preserved = nextDraft.nodes.find(
@@ -296,7 +276,15 @@ export function useStudioWorkflows({
       setSelectedNodeId((preserved ?? nextDraft.nodes[0]).id);
       toast.success(t("studio.workflows.saveSuccess"));
     });
-  }, [draft, runGuardedAction, selectedNode, setSelectedNodeId, t]);
+  }, [
+    draft,
+    isCurrentSession,
+    isMountedRef,
+    runGuardedAction,
+    selectedNode,
+    setSelectedNodeId,
+    t,
+  ]);
 
   const duplicateWorkflow = useCallback(
     (workflowId: number) =>
@@ -306,11 +294,11 @@ export function useStudioWorkflows({
         });
         if (!isMountedRef.current) return;
         setWorkflows((prev) => [...prev, duplicated]);
-        if (detailSessionEpochRef.current !== requestEpoch) return;
+        if (!isCurrentSession(requestEpoch)) return;
         enterWorkflowDetail(duplicated);
         toast.success(t("studio.workflows.duplicateSuccess"));
       }),
-    [enterWorkflowDetail, runGuardedAction, t],
+    [enterWorkflowDetail, isCurrentSession, isMountedRef, runGuardedAction, t],
   );
 
   const setDefaultWorkflow = useCallback(
@@ -325,11 +313,11 @@ export function useStudioWorkflows({
               : { ...workflow, isDefault: false },
           ),
         );
-        if (detailSessionEpochRef.current !== requestEpoch) return;
+        if (!isCurrentSession(requestEpoch)) return;
         updateDraftField((curr) => ({ ...curr, isDefault: true }));
         toast.success(t("studio.workflows.setDefaultSuccess"));
       }),
-    [runGuardedAction, t, updateDraftField],
+    [isCurrentSession, isMountedRef, runGuardedAction, t, updateDraftField],
   );
 
   const confirmDeleteWorkflow = useCallback(
@@ -337,7 +325,7 @@ export function useStudioWorkflows({
       await deleteWorkflowDefinition({ id: workflowId });
       toast.success(t("studio.workflows.deleteSuccess"));
       if (selectedWorkflowId === workflowId) {
-        detailSessionEpochRef.current += 1;
+        invalidateSession();
         setViewMode("list");
         setDraft(null);
         setSelectedNodeId(null);
@@ -345,7 +333,7 @@ export function useStudioWorkflows({
       }
       await loadData();
     },
-    [loadData, selectedWorkflowId, setSelectedNodeId, t],
+    [invalidateSession, loadData, selectedWorkflowId, setSelectedNodeId, t],
   );
 
   return {

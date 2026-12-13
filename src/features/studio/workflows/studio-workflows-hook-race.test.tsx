@@ -259,6 +259,23 @@ describe("StudioWorkflows Hook 异步卸载与代际竞态防护", () => {
       }
     });
 
+    // save 挂起期间 backToList 触发代际失效，不回写草稿与节点选中状态
+    const hookSaveEpoch = renderHook(() => useStudioWorkflows());
+    await waitFor(() =>
+      expect(hookSaveEpoch.result.current.loadState).toBe("ready"),
+    );
+    act(() => hookSaveEpoch.result.current.openWorkflowDetail(10));
+    act(() => {
+      void hookSaveEpoch.result.current.saveCurrentWorkflow();
+      hookSaveEpoch.result.current.backToList();
+    });
+    await act(async () => {
+      resolveSave(wfWithNode);
+    });
+    expect(hookSaveEpoch.result.current.viewMode).toBe("list");
+    expect(hookSaveEpoch.result.current.draft).toBeNull();
+    hookSaveEpoch.unmount();
+
     const hookSave = renderHook(() => useStudioWorkflows());
     await waitFor(() =>
       expect(hookSave.result.current.loadState).toBe("ready"),

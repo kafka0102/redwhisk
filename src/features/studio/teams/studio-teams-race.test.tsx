@@ -296,6 +296,10 @@ describe("StudioTeams 详情代际隔离与空草稿防护", () => {
       </I18nProvider>,
     );
     await user.click(await screen.findByRole("button", { name: "编辑 小队A" }));
+    await user.click(screen.getByRole("checkbox", { name: /启用可选 Leader/ }));
+    expect(
+      screen.getByRole("combobox", { name: "指定 Leader 成员" }),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "设为默认" }));
     await user.click(screen.getByRole("button", { name: "返回" }));
     await act(async () => {

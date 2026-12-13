@@ -177,7 +177,7 @@ export function StudioSkillDetail({
             </p>
           ) : null}
 
-          <div className="grid grid-cols-1 gap-2 border-t border-border pt-2.5 text-xs sm:grid-cols-[1fr_auto]">
+          <div className="grid grid-cols-1 gap-2 border-t border-border pt-2.5 text-xs sm:grid-cols-[minmax(0,1fr)_auto]">
             <div className="min-w-0 break-all">
               <span className="text-muted-foreground">
                 {t("studio.skills.pathLabel")}

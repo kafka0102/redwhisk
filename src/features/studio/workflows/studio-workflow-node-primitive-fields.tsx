@@ -15,7 +15,7 @@ import { AgentModelCombobox } from "../../../shared/agent-models/agent-model-com
 import type { TeamMemberRecord } from "../../../shared/commands/agent-team-commands";
 import type { WorkflowNodeConfig } from "../../../shared/commands/workflow-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
-import type { ProfileModelsCacheEntry } from "../teams/use-team-profile-models";
+import type { ProfileModelsCacheEntry } from "../../../shared/agent-models/use-agent-profile-models-cache";
 
 const UNASSIGNED_VALUE = "__none__";
 

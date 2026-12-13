@@ -25,7 +25,7 @@ import {
   resolveSafeAvatarColor,
   type TeamDraftMember,
 } from "./team-draft-utils";
-import type { ProfileModelsCacheEntry } from "./use-team-profile-models";
+import type { ProfileModelsCacheEntry } from "../../../shared/agent-models/use-agent-profile-models-cache";
 
 const UNASSIGNED_AGENT_VALUE = "__none__";
 
@@ -129,7 +129,7 @@ export function StudioTeamMemberEditor({
         </div>
 
         <div className="studio-card__body">
-          <div className="grid gap-3 sm:grid-cols-[200px_1fr]">
+          <div className="grid gap-3 sm:grid-cols-[200px_minmax(0,1fr)]">
             <div className="grid gap-1.5">
               <Label htmlFor="studio-team-member-name">
                 {t("studio.teams.memberNameLabel")}
@@ -157,7 +157,7 @@ export function StudioTeamMemberEditor({
             </div>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
+          <div className="grid gap-3 sm:grid-cols-[120px_minmax(0,1fr)]">
             <div className="grid gap-1.5">
               <Label htmlFor="studio-team-member-abbr">
                 {t("studio.teams.memberAbbrLabel")}
@@ -218,7 +218,7 @@ export function StudioTeamMemberEditor({
             </div>
           </div>
 
-          <div className="grid items-start gap-3 sm:grid-cols-[1fr_1fr_auto]">
+          <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
             <div className="grid gap-1.5">
               <Label htmlFor="studio-team-member-agent">
                 {t("studio.teams.memberAgentLabel")}

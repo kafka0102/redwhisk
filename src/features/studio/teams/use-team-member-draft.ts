@@ -20,7 +20,7 @@ import {
   type TeamDraft,
   type TeamDraftMember,
 } from "./team-draft-utils";
-import type { ProfileModelsCacheEntry } from "./use-team-profile-models";
+import type { ProfileModelsCacheEntry } from "../../../shared/agent-models/use-agent-profile-models-cache";
 
 interface UseTeamMemberDraftOptions {
   draft: TeamDraft | null;

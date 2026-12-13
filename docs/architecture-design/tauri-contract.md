@@ -217,7 +217,7 @@
 
 ## 错误码边界
 
-错误码定义在 `src-tauri/src/types/errors.rs`。现有分类是 Local Data、Project、Issue（含 IssueWorktree 子类）、Agent Profile/Command/Session（含 `AgentSessionStartNotReady`、`AgentSessionUsesStructuredStream`、`AgentSessionModelUnavailable` 等细化码）、Project Terminal、Settings（`SettingsPersistenceFailed`、`SettingsValidationFailed`）、UserProfile（`UserProfilePersistenceFailed`、`UserProfileValidationFailed`）、AppUpdate（`AppUpdatePersistenceFailed`、`AppUpdateValidationFailed`）的验证、持久化或启动错误。新增可预期失败优先归入现有领域；新增错误码时同步添加前端 locale 映射和 command client 测试。
+错误码定义在 `src-tauri/src/types/errors.rs`（`CommandErrorCode` 无通用 `Internal` 变体）。现有分类是 Local Data、Project、Issue（含 IssueWorktree 子类）、Agent Profile/Command/Session（含 `AgentSessionStartNotReady`、`AgentSessionUsesStructuredStream`、`AgentSessionModelUnavailable` 等细化码）、Project Terminal、Settings（`SettingsPersistenceFailed`、`SettingsValidationFailed`）、UserProfile（`UserProfilePersistenceFailed`、`UserProfileValidationFailed`）、AppUpdate（`AppUpdatePersistenceFailed`、`AppUpdateValidationFailed`）的验证、持久化或启动错误。新增可预期失败优先归入现有领域；新增错误码时同步添加前端 locale 映射和 command client 测试。
 
 错误码与领域归属精简表（详见 `src-tauri/src/types/errors.rs`）：
 

@@ -21,7 +21,7 @@ import type {
 } from "../../../shared/commands/workflow-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { StudioMarkdownEditor } from "../components/studio-markdown-editor";
-import type { ProfileModelsCacheEntry } from "../teams/use-team-profile-models";
+import type { ProfileModelsCacheEntry } from "../../../shared/agent-models/use-agent-profile-models-cache";
 import { StudioWorkflowNodePrimitiveFields } from "./studio-workflow-node-primitive-fields";
 import {
   getWorkflowNodeTypeLabel,

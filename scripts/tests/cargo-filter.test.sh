@@ -300,6 +300,74 @@ grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
   fail "改 lib.rs 未执行 --lib-all：$(cat "${changed_calls}")"
 git -C "${changed_repo}" checkout -q -- src-tauri/src/
 
+echo "==> --changed: lib.rs 与 features/mod.rs 纯注册/导出变更不升级为 --lib-all"
+cat >"${changed_repo}/src-tauri/src/lib.rs" <<'RS'
+pub fn root() {}
+
+pub fn router() {
+    let _ = tauri::generate_handler![
+        features::issue::cmd_a,
+    ];
+}
+RS
+cat >"${changed_repo}/src-tauri/src/features/mod.rs" <<'RS'
+pub mod issue;
+RS
+git -C "${changed_repo}" add src-tauri/src/lib.rs src-tauri/src/features/mod.rs
+git -C "${changed_repo}" -c commit.gpgsign=false commit -q -m "add registration scaffold"
+
+cat >"${changed_repo}/src-tauri/src/lib.rs" <<'RS'
+use crate::features::workflow;
+
+pub fn root() {}
+
+pub fn router() {
+    let _ = tauri::generate_handler![
+        features::issue::cmd_a,
+        features::workflow::cmd_b,
+    ];
+}
+RS
+cat >"${changed_repo}/src-tauri/src/features/mod.rs" <<'RS'
+pub mod issue;
+pub mod workflow;
+RS
+mkdir -p "${changed_repo}/src-tauri/src/features/workflow"
+printf 'pub fn cmd_b() {}\n' >"${changed_repo}/src-tauri/src/features/workflow/commands.rs"
+
+: >"${changed_calls}"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed >/dev/null ||
+  fail "--changed 纯注册变更应通过"
+grep -Fq -- 'test --lib features::workflow::' "${changed_calls}" ||
+  fail "纯注册变更未执行受影响 feature 过滤测试：$(cat "${changed_calls}")"
+if grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}"; then
+  fail "lib.rs/features/mod.rs 纯注册与导出变更不应升级为 --lib-all：$(cat "${changed_calls}")"
+fi
+
+cat >"${changed_repo}/src-tauri/src/features/mod.rs" <<'RS'
+pub mod issue;
+pub mod workflow;
+pub fn helper_should_escalate() {}
+RS
+: >"${changed_calls}"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed >/dev/null ||
+  fail "--changed features/mod.rs 非纯导出变更应通过"
+grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+  fail "features/mod.rs 新增函数时必须回落 --lib-all：$(cat "${changed_calls}")"
+
+rm -rf "${changed_repo}/src-tauri/src/features/workflow"
+git -C "${changed_repo}" checkout -q -- src-tauri/src/
+
 : >"${changed_calls}"
 printf -- '-- sql 2\n' >"${changed_repo}/src-tauri/migrations/001.sql"
 printf '#[test] fn t2() {}\n' >"${changed_repo}/src-tauri/tests/issue.rs"

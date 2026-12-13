@@ -6,6 +6,7 @@ import tseslint from "typescript-eslint";
 
 import noRawFormPrimitives from "./eslint-rules/no-raw-form-primitives.js";
 import noRawTerminalIssueStatus from "./eslint-rules/no-raw-terminal-issue-status.js";
+import noUnboundedGridFr from "./eslint-rules/no-unbounded-grid-fr.js";
 import noWaitforMockCallOnly from "./eslint-rules/no-waitfor-mock-call-only.js";
 import openHtmlInBrowserResult from "./eslint-rules/open-html-in-browser-result.js";
 import requireDialogPortal from "./eslint-rules/require-dialog-portal.js";
@@ -32,6 +33,7 @@ export default tseslint.config(
         rules: {
           "no-raw-form-primitives": noRawFormPrimitives,
           "no-raw-terminal-issue-status": noRawTerminalIssueStatus,
+          "no-unbounded-grid-fr": noUnboundedGridFr,
           "no-waitfor-mock-call-only": noWaitforMockCallOnly,
           "open-html-in-browser-result": openHtmlInBrowserResult,
           "require-dialog-portal": requireDialogPortal,
@@ -45,6 +47,7 @@ export default tseslint.config(
       "react-refresh/only-export-components": "error",
       "local/no-raw-form-primitives": "error",
       "local/no-raw-terminal-issue-status": "error",
+      "local/no-unbounded-grid-fr": "error",
       "local/open-html-in-browser-result": "error",
       "local/require-dialog-portal": "error",
       "local/require-use-sync-external-store-server-snapshot": "error",
@@ -65,6 +68,7 @@ export default tseslint.config(
     rules: {
       "local/no-raw-form-primitives": "off",
       "local/no-raw-terminal-issue-status": "off",
+      "local/no-unbounded-grid-fr": "off",
       "local/open-html-in-browser-result": "off",
       "local/require-dialog-portal": "off",
       "local/require-use-sync-external-store-server-snapshot": "off",
@@ -141,6 +145,16 @@ export default tseslint.config(
     ],
     rules: {
       "local/no-raw-terminal-issue-status": "off",
+    },
+  },
+  {
+    // 2 处既有存量 grid-cols-[auto_1fr] 棘轮豁免；新增业务文件禁止在 grid-cols-[...] 裸写 *fr。
+    files: [
+      "src/features/agents/session-pane/standalone-worktree-complete-dialog.tsx",
+      "src/features/issues/issue-completion/issue-completion-closeout-dialog.tsx",
+    ],
+    rules: {
+      "local/no-unbounded-grid-fr": "off",
     },
   },
   {

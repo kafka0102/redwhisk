@@ -9,11 +9,11 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useAgentProfileModelsCache } from "@/shared/agent-models/use-agent-profile-models-cache";
 import { invokeCommand } from "@/shared/commands/command-client";
 import { I18nProvider } from "@/shared/i18n/i18n";
 import { selectShadcnOption } from "@/test/select-helpers";
 import { StudioTeamsPanel } from "./studio-teams-panel";
-import { useTeamProfileModels } from "./use-team-profile-models";
 
 vi.mock("@/shared/commands/command-client", () => ({
   invokeCommand: vi.fn(),
@@ -51,7 +51,7 @@ describe("useTeamProfileModels 并发复用与卸载防护", () => {
       return Promise.resolve(undefined);
     });
 
-    const m1 = renderHook(() => useTeamProfileModels(), { wrapper });
+    const m1 = renderHook(() => useAgentProfileModelsCache(), { wrapper });
     let mp1!: Promise<unknown>;
     act(() => {
       mp1 = m1.result.current.ensureProfileModels(11);
@@ -63,7 +63,7 @@ describe("useTeamProfileModels 并发复用与卸载防护", () => {
       await mp1;
     });
 
-    const m2 = renderHook(() => useTeamProfileModels(), { wrapper });
+    const m2 = renderHook(() => useAgentProfileModelsCache(), { wrapper });
     let mp2!: Promise<unknown>;
     act(() => {
       mp2 = m2.result.current.ensureProfileModels(11);
@@ -90,7 +90,7 @@ describe("useTeamProfileModels 并发复用与卸载防护", () => {
       return Promise.resolve(undefined);
     });
 
-    const m3 = renderHook(() => useTeamProfileModels(), { wrapper });
+    const m3 = renderHook(() => useAgentProfileModelsCache(), { wrapper });
     let staleRes!: Promise<unknown>;
     let freshRes!: Promise<unknown>;
     act(() => {

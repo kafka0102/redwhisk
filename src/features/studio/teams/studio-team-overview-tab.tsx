@@ -99,7 +99,7 @@ export function StudioTeamOverviewTab({
           </label>
 
           {draft.enableLeader ? (
-            <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
               <div className="grid gap-1.5">
                 <Label htmlFor="studio-team-leader-select">
                   {t("studio.teams.leaderMemberLabel")}

@@ -52,6 +52,9 @@ fi
 if [[ "${1:-}" == "typecheck" && "${FAKE_TYPECHECK_FAIL:-0}" == "1" ]]; then
   exit 2
 fi
+if [[ "${1:-}" == "exec" && "${2:-}" == "vitest" && "${FAKE_CHANGED_VITEST_FAIL:-0}" == "1" ]]; then
+  exit 1
+fi
 SH
 chmod +x "${bin_dir}/pnpm"
 
@@ -437,6 +440,28 @@ output="$(
 )" || fail "文档 --from HEAD~1 静态门禁应通过: ${output}"
 grep -Fqx -- 'check-doc-links.mjs --from HEAD~1' "${calls_file}" ||
   fail "改动文档且传 --from HEAD~1 时应透传给 check-doc-links.mjs：$(cat "${calls_file}")"
+
+echo "==> 默认模式下存在变更单元测试时先快检，失败时不触发全量 pnpm test"
+printf '%s\n' "it('fast fail target', () => {});" >"${sample}/src/demo.test.ts"
+: >"${calls_file}"
+output="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "默认模式前置增量快检应通过: ${output}"
+fast_line="$(grep -n -F 'pnpm exec vitest run --reporter=dot src/demo.test.ts' "${calls_file}" | cut -d: -f1)"
+full_line="$(grep -n -F 'pnpm test --reporter=dot' "${calls_file}" | cut -d: -f1)"
+[[ -n "${fast_line}" && -n "${full_line}" && "${fast_line}" -lt "${full_line}" ]] ||
+  fail "默认模式应先跑增量 vitest 再跑全量 pnpm test：$(cat "${calls_file}")"
+
+: >"${calls_file}"
+if PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_CHANGED_VITEST_FAIL=1 \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1; then
+  fail "前置增量 vitest 失败时应立即退出非 0"
+fi
+if grep -Fq -- 'pnpm test --reporter=dot' "${calls_file}"; then
+  fail "前置增量 vitest 失败后不应再跑全量 pnpm test：$(cat "${calls_file}")"
+fi
+git -C "${sample}" checkout -- src/demo.test.ts
 
 echo "==> --help 输出包含核心子门禁脚本路径与测试删减放行参数"
 help_output="$(bash "${sample}/scripts/check-frontend-gates.sh" --help)"

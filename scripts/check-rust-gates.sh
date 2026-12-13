@@ -28,11 +28,12 @@ usage() {
   8. check-rust-reason-locales.sh
   9. check-rust-command-dto.sh
   10. check-rust-session-lease-bypass.sh
-  11. check-rust-compile.sh
-  12. check-migration-schema.sh
-  13. check-rust-dto-parity.sh
-  14. check-doc-links.mjs（仅当 src-tauri/ 存在删除或重命名文件时触发）
-  15. 工作区 .redwhisk 残留检查
+  11. check-rust-db-query-guards.sh
+  12. check-rust-compile.sh
+  13. check-migration-schema.sh
+  14. check-rust-dto-parity.sh
+  15. check-doc-links.mjs（仅当 src-tauri/ 存在删除或重命名文件时触发）
+  16. 工作区 .redwhisk 残留检查
 
 check-rust-compile.sh 不看 diff，也不接受 --from。其余 cargo test（--lib / 其他集成测试）不在此入口里。
 USAGE
@@ -93,6 +94,7 @@ run_static_diff check-rust-command-reasons.sh
 run_static_diff check-rust-reason-locales.sh
 run_static_diff check-rust-command-dto.sh
 run_static_diff check-rust-session-lease-bypass.sh
+run_static_diff check-rust-db-query-guards.sh
 
 if (( ${#failed_static_checks[@]} > 0 )); then
   printf '\nRust 静态门禁失败（共 %d 项）：%s\n' "${#failed_static_checks[@]}" "${failed_static_checks[*]}" >&2
@@ -100,7 +102,7 @@ if (( ${#failed_static_checks[@]} > 0 )); then
 fi
 
 if (( static_only )); then
-  printf '\n==> 跳过第 11–13 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
+  printf '\n==> 跳过第 12–14 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
 else
   printf '\n==> %s\n' "check-rust-compile.sh"
   bash "${SCRIPT_DIR}/check-rust-compile.sh"

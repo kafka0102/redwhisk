@@ -19,7 +19,7 @@ usage() {
 命中用例数超过 `${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}` 且未显式传入 `--test-threads` 时，自动追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 防止高并发 PTY/子进程超时。
 全量模式（`--lib-all`）剥离宿主 `REDWHISK_*` 环境变量后执行全量 `cargo test --lib`；
 未显式传入 `--test-threads` 时，默认追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 防止高并发 PTY/子进程超时。
-`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试并串行执行（若改到根配置/migration/`lib.rs`/`main.rs` 则升级为单次 `--lib-all`）。
+`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试并串行执行（若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。
 所有模式在执行后均拦截仓库根与 `src-tauri/` 下的未隔离 `.redwhisk/` 残留目录。
 USAGE
 }
@@ -263,6 +263,137 @@ run_filtered_cargo() {
   run_and_verify_clean "${exec_args[@]}"
 }
 
+is_pure_rust_registration_diff() {
+  local rel="$1"
+  command -v python3 >/dev/null 2>&1 || return 1
+
+  local before_rev="" after_mode=""
+  local -a diff_args=()
+  if [[ -n "${from_ref}" ]]; then
+    before_rev="${from_ref}"
+    after_mode="ref:HEAD"
+    diff_args=("${from_ref}..HEAD")
+  elif git -C "${REPO_ROOT}" rev-parse --verify HEAD >/dev/null 2>&1; then
+    before_rev="HEAD"
+    after_mode="worktree"
+    diff_args=("HEAD")
+  else
+    return 1
+  fi
+
+  git -C "${REPO_ROOT}" cat-file -e "${before_rev}:${rel}" >/dev/null 2>&1 || return 1
+  if [[ "${after_mode}" == "ref:HEAD" ]]; then
+    git -C "${REPO_ROOT}" cat-file -e "HEAD:${rel}" >/dev/null 2>&1 || return 1
+  elif [[ ! -f "${REPO_ROOT}/${rel}" ]]; then
+    return 1
+  fi
+
+  python3 - "${REPO_ROOT}" "${rel}" "${before_rev}" "${after_mode}" "${diff_args[@]}" <<'PY'
+import re
+import subprocess
+import sys
+
+repo_root, rel, before_rev, after_mode, diff_range = sys.argv[1:6]
+
+def git_show(rev: str) -> str:
+    return subprocess.check_output(
+        ["git", "-C", repo_root, "show", f"{rev}:{rel}"],
+        text=True,
+    )
+
+before_text = git_show(before_rev)
+if after_mode == "ref:HEAD":
+    after_text = git_show("HEAD")
+else:
+    with open(f"{repo_root}/{rel}", "r", encoding="utf-8") as fh:
+        after_text = fh.read()
+
+diff_text = subprocess.check_output(
+    ["git", "-C", repo_root, "diff", "-U0", diff_range, "--", rel],
+    text=True,
+)
+if not diff_text.strip():
+    sys.exit(1)
+
+mod_re = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?mod\s+[A-Za-z_][A-Za-z0-9_]*;$")
+lib_stmt_re = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:mod|use)\s+[^;]+;$")
+handler_item_re = re.compile(r"^[A-Za-z_][A-Za-z0-9_:]*,?$")
+
+def handler_inner_lines(text: str) -> set[int]:
+    inner: set[int] = set()
+    in_handler = False
+    depth = 0
+    for idx, raw in enumerate(text.splitlines(), start=1):
+        stripped = raw.strip()
+        if not in_handler:
+            if "tauri::generate_handler![" in stripped:
+                open_delta = stripped.count("[") - stripped.count("]")
+                if open_delta > 0:
+                    in_handler = True
+                    depth = open_delta
+            continue
+        inner.add(idx)
+        depth += stripped.count("[") - stripped.count("]")
+        if depth <= 0:
+            inner.discard(idx)
+            in_handler = False
+            depth = 0
+    return inner
+
+def is_ignorable_comment_or_blank(s: str) -> bool:
+    return s == "" or s.startswith("//") or (s.startswith("/*") and s.endswith("*/"))
+
+before_handler = handler_inner_lines(before_text) if rel == "src-tauri/src/lib.rs" else set()
+after_handler = handler_inner_lines(after_text) if rel == "src-tauri/src/lib.rs" else set()
+
+hunk_re = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+old_ln = 0
+new_ln = 0
+saw_change = False
+
+for raw_line in diff_text.splitlines():
+    m = hunk_re.match(raw_line)
+    if m:
+        old_ln = int(m.group(1))
+        new_ln = int(m.group(3))
+        continue
+    if raw_line.startswith(("--- ", "+++ ", "diff ", "index ", "new file ", "deleted file ")):
+        continue
+    if raw_line.startswith("\\"):
+        continue
+    if raw_line.startswith("-"):
+        saw_change = True
+        s = raw_line[1:].strip()
+        cur_ln = old_ln
+        old_ln += 1
+        handler_set = before_handler
+    elif raw_line.startswith("+"):
+        saw_change = True
+        s = raw_line[1:].strip()
+        cur_ln = new_ln
+        new_ln += 1
+        handler_set = after_handler
+    else:
+        continue
+
+    if is_ignorable_comment_or_blank(s):
+        continue
+    if rel == "src-tauri/src/features/mod.rs":
+        if not mod_re.match(s):
+            sys.exit(1)
+    elif rel == "src-tauri/src/lib.rs":
+        if lib_stmt_re.match(s):
+            continue
+        if cur_ln in handler_set and handler_item_re.match(s):
+            continue
+        sys.exit(1)
+    else:
+        sys.exit(1)
+
+sys.exit(0 if saw_change else 1)
+PY
+}
+
 run_changed_targets() {
   local raw_changed=""
   if [[ -n "${from_ref}" ]]; then
@@ -295,8 +426,13 @@ run_changed_targets() {
   while IFS= read -r rel; do
     [[ -n "${rel}" ]] || continue
     case "${rel}" in
-      src-tauri/Cargo.toml | src-tauri/Cargo.lock | src-tauri/build.rs | src-tauri/src/lib.rs | src-tauri/src/main.rs | src-tauri/src/features/mod.rs | src-tauri/migrations/*)
+      src-tauri/Cargo.toml | src-tauri/Cargo.lock | src-tauri/build.rs | src-tauri/src/main.rs | src-tauri/migrations/*)
         needs_all_lib=1
+        ;;
+      src-tauri/src/lib.rs | src-tauri/src/features/mod.rs)
+        if ! is_pure_rust_registration_diff "${rel}"; then
+          needs_all_lib=1
+        fi
         ;;
       src-tauri/tests/*.rs)
         stem="${rel#src-tauri/tests/}"

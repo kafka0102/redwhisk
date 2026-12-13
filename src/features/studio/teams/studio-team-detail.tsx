@@ -22,7 +22,7 @@ import {
   type TeamDraftMember,
 } from "./team-draft-utils";
 import type { TeamDetailTab } from "./use-studio-teams";
-import type { ProfileModelsCacheEntry } from "./use-team-profile-models";
+import type { ProfileModelsCacheEntry } from "../../../shared/agent-models/use-agent-profile-models-cache";
 
 interface StudioTeamDetailProps {
   draft: TeamDraft;

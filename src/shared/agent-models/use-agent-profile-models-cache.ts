@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { getCommandErrorMessage } from "../../../shared/commands/command-error";
+import { getCommandErrorMessage } from "../commands/command-error";
 import {
   listAgentProfileModels,
   type ListAgentModelsResult,
-} from "../../../shared/commands/standalone-agent-session-commands";
-import { useI18n } from "../../../shared/i18n/i18n";
+} from "../commands/standalone-agent-session-commands";
+import { useI18n } from "../i18n/i18n";
 
 export interface ProfileModelsCacheEntry {
   status: "loading" | "ready" | "error";
@@ -13,7 +13,7 @@ export interface ProfileModelsCacheEntry {
   errorMessage: string | null;
 }
 
-export function useTeamProfileModels() {
+export function useAgentProfileModelsCache() {
   const { t } = useI18n();
   const [modelsByProfileId, setModelsByProfileId] = useState<
     Record<number, ProfileModelsCacheEntry>

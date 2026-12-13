@@ -20,6 +20,8 @@ import {
   listWorkflowDefinitions,
   type WorkflowDefinitionRecord,
 } from "../../../shared/commands/workflow-commands";
+import { useAgentProfileModelsCache } from "../../../shared/agent-models/use-agent-profile-models-cache";
+import { useGuardedDetailSession } from "../../../shared/hooks/use-guarded-detail-session";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { toast } from "../../../shared/toast";
 import type { StudioTeamTarget } from "../studio-types";
@@ -31,7 +33,6 @@ import {
   type TeamDraft,
 } from "./team-draft-utils";
 import { useTeamMemberDraft } from "./use-team-member-draft";
-import { useTeamProfileModels } from "./use-team-profile-models";
 
 export type TeamViewMode = "list" | "detail";
 export type TeamDetailTab = "overview" | "members";
@@ -88,18 +89,15 @@ export function useStudioTeams({
   const [isMutating, setIsMutating] = useState(false);
 
   const lastConsumedNonceRef = useRef<number | null>(null);
-  const detailSessionEpochRef = useRef(0);
-  const isMountedRef = useRef(true);
+  const {
+    detailSessionEpochRef,
+    isMountedRef,
+    invalidateSession,
+    isCurrentSession,
+    runGuardedPendingAction,
+  } = useGuardedDetailSession();
   const { modelsByProfileId, ensureProfileModels, getCachedEntry } =
-    useTeamProfileModels();
-
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-      detailSessionEpochRef.current += 1;
-    };
-  }, []);
+    useAgentProfileModelsCache();
 
   const memberDraft = useTeamMemberDraft({
     draft,
@@ -115,7 +113,7 @@ export function useStudioTeams({
 
   const enterTeamDetail = useCallback(
     (team: AgentTeamRecord, targetTab: TeamDetailTab, memberId?: number) => {
-      detailSessionEpochRef.current += 1;
+      invalidateSession();
       const nextDraft = teamRecordToDraft(team);
       setSelectedTeamId(team.id);
       setDraft(nextDraft);
@@ -128,7 +126,7 @@ export function useStudioTeams({
           : undefined) ?? nextDraft.members[0];
       setSelectedMemberKey(targetMember ? targetMember.clientKey : null);
     },
-    [setSelectedMemberKey],
+    [invalidateSession, setSelectedMemberKey],
   );
 
   const applyLoadedCatalog = useCallback(
@@ -234,11 +232,11 @@ export function useStudioTeams({
   );
 
   const backToList = useCallback(() => {
-    detailSessionEpochRef.current += 1;
+    invalidateSession();
     setViewMode("list");
     setDraft(null);
     setActionErrorMessage(null);
-  }, []);
+  }, [invalidateSession]);
 
   const createTeam = useCallback(
     async (name: string, description: string): Promise<AgentTeamRecord> => {
@@ -258,29 +256,11 @@ export function useStudioTeams({
   );
 
   const runGuardedAction = useCallback(
-    async (
+    (
       setPending: (pending: boolean) => void,
       action: (requestEpoch: number) => Promise<void>,
-    ) => {
-      const requestEpoch = detailSessionEpochRef.current;
-      setPending(true);
-      setActionErrorMessage(null);
-      try {
-        await action(requestEpoch);
-      } catch (error: unknown) {
-        if (
-          isMountedRef.current &&
-          detailSessionEpochRef.current === requestEpoch
-        ) {
-          setActionErrorMessage(getCommandErrorMessage(error, t));
-        }
-      } finally {
-        if (isMountedRef.current) {
-          setPending(false);
-        }
-      }
-    },
-    [t],
+    ) => runGuardedPendingAction(setPending, setActionErrorMessage, action),
+    [runGuardedPendingAction],
   );
 
   const saveCurrentTeam = useCallback(async () => {
@@ -303,7 +283,7 @@ export function useStudioTeams({
       setTeams((prev) =>
         prev.map((team) => (team.id === saved.id ? saved : team)),
       );
-      if (detailSessionEpochRef.current !== requestEpoch) return;
+      if (!isCurrentSession(requestEpoch)) return;
       const nextDraft = teamRecordToDraft(saved);
       setDraft(nextDraft);
       const preserved =
@@ -313,7 +293,15 @@ export function useStudioTeams({
       setSelectedMemberKey(preserved ? preserved.clientKey : null);
       toast.success(t("studio.teams.saveSuccess"));
     });
-  }, [draft, runGuardedAction, selectedMember, setSelectedMemberKey, t]);
+  }, [
+    draft,
+    isCurrentSession,
+    isMountedRef,
+    runGuardedAction,
+    selectedMember,
+    setSelectedMemberKey,
+    t,
+  ]);
 
   const duplicateTeam = useCallback(
     (teamId: number) =>
@@ -321,11 +309,11 @@ export function useStudioTeams({
         const duplicated = await duplicateAgentTeam({ id: teamId });
         if (!isMountedRef.current) return;
         setTeams((prev) => [...prev, duplicated]);
-        if (detailSessionEpochRef.current !== requestEpoch) return;
+        if (!isCurrentSession(requestEpoch)) return;
         enterTeamDetail(duplicated, "overview");
         toast.success(t("studio.teams.duplicateSuccess"));
       }),
-    [enterTeamDetail, runGuardedAction, t],
+    [enterTeamDetail, isCurrentSession, isMountedRef, runGuardedAction, t],
   );
 
   const setDefaultTeam = useCallback(
@@ -338,11 +326,11 @@ export function useStudioTeams({
             team.id === updated.id ? updated : { ...team, isDefault: false },
           ),
         );
-        if (detailSessionEpochRef.current !== requestEpoch) return;
+        if (!isCurrentSession(requestEpoch)) return;
         setDraft((prev) => (prev ? { ...prev, isDefault: true } : null));
         toast.success(t("studio.teams.setDefaultSuccess"));
       }),
-    [runGuardedAction, t],
+    [isCurrentSession, isMountedRef, runGuardedAction, t],
   );
 
   const confirmDeleteTeam = useCallback(
@@ -350,14 +338,14 @@ export function useStudioTeams({
       await deleteAgentTeam({ id: teamId });
       toast.success(t("studio.teams.deleteSuccess"));
       if (selectedTeamId === teamId) {
-        detailSessionEpochRef.current += 1;
+        invalidateSession();
         setViewMode("list");
         setDraft(null);
         setSelectedTeamId(null);
       }
       await loadData();
     },
-    [loadData, selectedTeamId, t],
+    [invalidateSession, loadData, selectedTeamId, t],
   );
 
   const updateDraftField = useCallback(

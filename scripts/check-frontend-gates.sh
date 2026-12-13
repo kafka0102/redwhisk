@@ -368,6 +368,10 @@ if (( changed_tests_only )); then
     fi
   fi
 else
+  if (( ${#changed_unit_tests[@]} > 0 )); then
+    step "第 5 前置快检：增量单元测试（${#changed_unit_tests[@]} 个变更测试文件，快失败）"
+    CI=true pnpm exec vitest run --reporter=dot "${changed_unit_tests[@]}"
+  fi
   step "第 5 项：pnpm test（全量单测）"
   CI=true pnpm test --reporter=dot
   write_full_test_stamp
