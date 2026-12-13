@@ -223,6 +223,7 @@ export function SingleWindowIssuesView({
         key={projectScope}
         projectId={projectScope}
         projectName={scopedProject?.name ?? null}
+        projectDefaultWorkflowId={scopedProject?.defaultWorkflowId ?? null}
         dragRegion
         requestedIssue={requestedIssue}
         requestedChangeRequest={matchedSingleProjectPrDetail}
@@ -377,6 +378,7 @@ export function SingleWindowIssuesView({
           key={drillProject.id}
           projectId={drillProject.id}
           projectName={drillProject.name}
+          projectDefaultWorkflowId={drillProject.defaultWorkflowId ?? null}
           dragRegion
           hideBoardHeader
           onCloseToParent={onExitIssuesDrill}

@@ -319,4 +319,59 @@ describe("buildRunPromptPreview", () => {
       ISSUE_DELIVERY_SUMMARY_INSTRUCTION,
     );
   });
+
+  it("appends workflowContext header and nodeInstruction in English and Chinese, and handles empty optional fields", () => {
+    const enFull = buildRunPromptPreview({
+      issue: {
+        title: "Fix login",
+        description: "Auth fails on retry.",
+        attachments: [],
+      },
+      profile: { promptTemplate: "" },
+      workflowContext: {
+        workflowName: "Bugfix",
+        teamName: "Core",
+        nodeName: "Diagnose",
+        nodeInstruction: "Inspect auth logs first",
+      },
+    });
+    expect(enFull.finalPrompt).toBe(
+      [
+        "Workflow context: Bugfix · Core · Diagnose\nInspect auth logs first",
+        "Auth fails on retry.",
+      ].join("\n\n"),
+    );
+
+    const zhMinimal = buildRunPromptPreview({
+      issue: {
+        title: "修复登录",
+        description: "",
+        attachments: [],
+      },
+      profile: { promptTemplate: "" },
+      workflowContext: {
+        workflowName: "标准流",
+        teamName: null,
+        nodeName: null,
+        nodeInstruction: "   ",
+      },
+    });
+    expect(zhMinimal.finalPrompt).toBe("当前工作流上下文：标准流");
+
+    const emptyWorkflow = buildRunPromptPreview({
+      issue: {
+        title: "Noop",
+        description: "Body",
+        attachments: [],
+      },
+      profile: { promptTemplate: "" },
+      workflowContext: {
+        workflowName: "   ",
+        teamName: "",
+        nodeName: "",
+        nodeInstruction: "",
+      },
+    });
+    expect(emptyWorkflow.finalPrompt).toBe("Body");
+  });
 });

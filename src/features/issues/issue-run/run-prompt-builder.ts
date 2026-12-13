@@ -17,11 +17,19 @@ export interface RunPromptPreview {
   sources: RunPromptSource[];
 }
 
+export interface WorkflowPromptContext {
+  workflowName: string;
+  teamName?: string | null;
+  nodeName?: string | null;
+  nodeInstruction?: string | null;
+}
+
 interface BuildRunPromptPreviewInput {
   issue: Pick<IssueRecord, "title" | "description" | "attachments">;
   profile: Pick<AgentProfileRecord, "promptTemplate">;
   selectedWorkflowSkill?: string | null;
   remoteIssueUrl?: string | null;
+  workflowContext?: WorkflowPromptContext | null;
 }
 
 const APP_INSTRUCTIONS =
@@ -120,6 +128,15 @@ export function buildRunPromptPreview(
     if (remoteIssueHint !== null) {
       finalPromptSections.push(remoteIssueHint);
     }
+  }
+
+  const workflowContextSection = buildWorkflowContextSection(
+    input.workflowContext,
+    issueTitle,
+    issueDescription,
+  );
+  if (workflowContextSection !== null) {
+    finalPromptSections.push(workflowContextSection);
   }
 
   if (issueDescription.length > 0) {
@@ -221,6 +238,37 @@ function buildRemoteIssueHint(
         url,
         "If the selected skill does not handle remote issues, ignore this address. If it creates or updates a remote issue, use this one and do not create another.",
       ].join("\n");
+}
+
+function buildWorkflowContextSection(
+  workflowContext: WorkflowPromptContext | null | undefined,
+  title: string,
+  description: string,
+): string | null {
+  if (!workflowContext) {
+    return null;
+  }
+  const parts: string[] = [];
+  const headerParts = [workflowContext.workflowName.trim()];
+  if (workflowContext.teamName?.trim()) {
+    headerParts.push(workflowContext.teamName.trim());
+  }
+  if (workflowContext.nodeName?.trim()) {
+    headerParts.push(workflowContext.nodeName.trim());
+  }
+  const headerText = headerParts.filter(Boolean).join(" · ");
+  if (headerText.length > 0) {
+    parts.push(
+      containsChinese(`${title}\n${description}\n${headerText}`)
+        ? `当前工作流上下文：${headerText}`
+        : `Workflow context: ${headerText}`,
+    );
+  }
+  const instruction = workflowContext.nodeInstruction?.trim() ?? "";
+  if (instruction.length > 0) {
+    parts.push(instruction);
+  }
+  return parts.length > 0 ? parts.join("\n") : null;
 }
 
 function containsChinese(value: string): boolean {

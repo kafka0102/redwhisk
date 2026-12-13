@@ -14,7 +14,6 @@ import {
   type IssueRecord,
   type IssueStatus,
 } from "./issue-commands";
-import { IssueAttachmentPreviewDialog } from "./issue-form/issue-attachment-preview-dialog";
 import { IssueCompletionPrompts } from "./issue-completion/issue-completion-prompts";
 import {
   EMPTY_FORM,
@@ -53,10 +52,10 @@ import {
   type ChangeRequestRef,
 } from "./use-change-request-navigation";
 import { IssuesActivityReadonlySlot } from "./issues-activity-readonly-slot";
+import { IssuesActivityRunSlot } from "./issues-activity-run-slot";
 import type { IssueBoardRecord } from "./issue-mirror-commands";
 import { useIssueSyncChrome } from "./use-issue-sync-chrome";
 import { useIssueLabelCatalog } from "./use-issue-label-catalog";
-import { IssueRunDialog } from "./issue-run/issue-run-dialog";
 import { LoadingDialog } from "@/components/ui/loading-dialog";
 import { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
@@ -80,6 +79,7 @@ const IssueEditablePage = lazy(async () => {
 interface IssuesActivityProps {
   projectId: number;
   projectName?: string | null;
+  projectDefaultWorkflowId?: number | null;
   onOpenAgentsActivity?: (sessionId: number) => void;
   onOpenChangeRequest?: (ref: ChangeRequestRef) => void;
   onOpenProjectSettingsLabels?: () => void;
@@ -102,6 +102,7 @@ interface IssuesActivityProps {
 export function IssuesActivity({
   projectId,
   projectName = null,
+  projectDefaultWorkflowId = null,
   onOpenAgentsActivity,
   onOpenChangeRequest,
   onOpenProjectSettingsLabels,
@@ -305,6 +306,7 @@ export function IssuesActivity({
   }, [dialogMode, selectedIssue?.status]);
 
   const {
+    projectDefaultWorkflowId: resolvedProjectDefaultWorkflowId,
     isStartingSession,
     sessionStartingMessage,
     setIsStartingSession,
@@ -315,6 +317,7 @@ export function IssuesActivity({
     handleRunStarted,
   } = useIssueRunDialog({
     projectId,
+    projectDefaultWorkflowId,
     selectedIssue,
     isSaving,
     activeProjectIdRef,
@@ -737,45 +740,24 @@ export function IssuesActivity({
         />
       ) : null}
 
-      {runDialogIssue ? (
-        <IssueRunDialog
-          issue={runDialogIssue}
-          projectId={projectId}
-          worktreeSetupCommand={worktreeSetupCommand}
-          hidden={isStartingSession}
-          onClose={closeRunDialog}
-          onStartAttempt={() => setIsStartingSession(true)}
-          onStartError={() => setIsStartingSession(false)}
-          onStarted={handleRunStarted}
-        />
-      ) : null}
-      {isStartingSession ? (
-        <LoadingDialog
-          open
-          dismissible={false}
-          message={sessionStartingMessage}
-        />
-      ) : null}
-      {isDeletingIssue ? (
-        <LoadingDialog
-          open
-          dismissible={false}
-          message={messages.issues.deletingIssue}
-        />
-      ) : null}
-      {isAdvancingStatus ? (
-        <LoadingDialog
-          open
-          dismissible={false}
-          message={messages.issues.updatingStatus}
-        />
-      ) : null}
-      {attachmentPreview ? (
-        <IssueAttachmentPreviewDialog
-          preview={attachmentPreview}
-          onClose={() => setAttachmentPreview(null)}
-        />
-      ) : null}
+      <IssuesActivityRunSlot
+        attachmentPreview={attachmentPreview}
+        deletingIssueMessage={messages.issues.deletingIssue}
+        isAdvancingStatus={isAdvancingStatus}
+        isDeletingIssue={isDeletingIssue}
+        isStartingSession={isStartingSession}
+        projectDefaultWorkflowId={resolvedProjectDefaultWorkflowId}
+        projectId={projectId}
+        runDialogIssue={runDialogIssue}
+        sessionStartingMessage={sessionStartingMessage}
+        updatingStatusMessage={messages.issues.updatingStatus}
+        worktreeSetupCommand={worktreeSetupCommand}
+        onCloseAttachmentPreview={() => setAttachmentPreview(null)}
+        onCloseRunDialog={closeRunDialog}
+        onStartAttempt={() => setIsStartingSession(true)}
+        onStartError={() => setIsStartingSession(false)}
+        onStarted={handleRunStarted}
+      />
       <LoadingDialog
         closeLabel={messages.issues.closeCompletionLoading}
         message={messages.issues.completionSubmitting}

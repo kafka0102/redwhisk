@@ -200,7 +200,10 @@ async function buildDraftAttachment(
 function canRunIssueFor(
   issue: Pick<IssueRecord, "status" | "linkedSessionId">,
 ): boolean {
-  return issue.status === "backlog" && issue.linkedSessionId == null;
+  return (
+    (issue.status === "backlog" || issue.status === "planning") &&
+    issue.linkedSessionId == null
+  );
 }
 
 function toAttachmentPreviewState(

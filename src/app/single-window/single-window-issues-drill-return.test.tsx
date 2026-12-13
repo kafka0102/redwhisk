@@ -40,13 +40,13 @@ import {
   getProjectIssueSourceSettings,
   updateProjectIssueSourceSettings,
 } from "../../features/settings/issue-source-commands";
-import {
-  listAgentProfiles,
-  listProjectLabels,
-  listSavedAgentSkills,
-} from "../../features/settings/settings-commands";
+import { listProjectLabels } from "../../features/settings/settings-commands";
 import { ensureProjectTerminals } from "../../features/terminals/project-terminal-commands";
 import { getLastUsedAgentLaunch } from "../../shared/commands/agent-launch-preference-commands";
+import { listAgentProfiles } from "../../shared/commands/agent-profile-commands";
+import { listAgentTeams } from "../../shared/commands/agent-team-commands";
+import { listWorkflowDefinitions } from "../../shared/commands/workflow-commands";
+import { listSavedAgentSkills } from "../../shared/agent-skills/managed-skill-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import { makeIssueBoardRecord } from "../../test/issue-fixture";
@@ -162,6 +162,18 @@ vi.mock(
 vi.mock("../../features/settings/issue-source-commands", () => ({
   getProjectIssueSourceSettings: vi.fn(),
   updateProjectIssueSourceSettings: vi.fn(),
+}));
+vi.mock("../../shared/commands/agent-profile-commands", () => ({
+  listAgentProfiles: vi.fn(),
+}));
+vi.mock("../../shared/agent-skills/managed-skill-commands", () => ({
+  listSavedAgentSkills: vi.fn(),
+}));
+vi.mock("../../shared/commands/workflow-commands", () => ({
+  listWorkflowDefinitions: vi.fn(),
+}));
+vi.mock("../../shared/commands/agent-team-commands", () => ({
+  listAgentTeams: vi.fn(),
 }));
 vi.mock("../../features/settings/settings-commands", () => ({
   listAgentProfiles: vi.fn(),
@@ -353,6 +365,55 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
     vi.mocked(listSavedAgentSkills).mockResolvedValue(
       makeEmptySavedAgentSkillListResponse(),
     );
+    vi.mocked(listAgentTeams).mockResolvedValue({
+      teams: [
+        {
+          id: 1,
+          name: "默认小队",
+          description: "",
+          isDefault: true,
+          enableLeader: false,
+          leaderMemberId: null,
+          maxDispatchRounds: 1,
+          members: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    });
+    vi.mocked(listWorkflowDefinitions).mockResolvedValue({
+      workflows: [
+        {
+          id: 1,
+          name: "标准研发交付",
+          defaultTeamId: 1,
+          templateKey: "fullstack",
+          isDefault: true,
+          nodes: [
+            {
+              id: "impl",
+              name: "实施",
+              nodeType: "interactive",
+              enabled: true,
+              optional: false,
+              rejectToNodeId: null,
+              maxReworks: 1,
+              reportMode: "card",
+              instruction: "",
+              teamMemberId: null,
+              modelOverride: null,
+              requireConfirmAfter: false,
+              command: "",
+              timeoutSec: 60,
+              approvalChecklist: "",
+            },
+          ],
+          boundProjectNames: [],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    });
     vi.mocked(ensureProjectTerminals).mockResolvedValue(
       makeEmptyEnsureProjectTerminalsResult(),
     );

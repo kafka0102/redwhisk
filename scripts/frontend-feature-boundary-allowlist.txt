@@ -57,7 +57,6 @@ src/features/issues/issue-mirror-board.test.tsx -> ../settings/issue-source-comm
 src/features/issues/issue-open-request.ts -> ../agents/session-workspace/session-workspace-types
 src/features/issues/issue-run/issue-run-dialog.tsx -> ../../agents/agent-launch-eligibility
 src/features/issues/issue-run/issue-run-dialog.tsx -> ../../agents/agent-session-commands
-src/features/issues/issue-run/issue-run-dialog.tsx -> ../../settings/settings-commands
 src/features/issues/issue-run/run-model-select.tsx -> ../../agents/agent-stream-types
 src/features/issues/issue-run/use-run-agent-model.ts -> ../../agents/agent-session-commands
 src/features/issues/issue-run/use-run-agent-model.ts -> ../../agents/agent-stream-types

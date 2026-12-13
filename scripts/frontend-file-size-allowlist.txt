@@ -5,7 +5,6 @@
 # 棘轮：登记行数是上限，文件只能缩小；涨过登记值即违规（须先拆分或显式下调）。
 # 文件回到阈值以内时必须删除条目（脚本同样报违规）。
 src/features/agents/session-workspace/use-session-workspace-cache.ts # 1368 lines, registered 2026-10-24
-src/features/issues/issue-run/issue-run-dialog.tsx # 819 lines, registered 2026-10-24
 src/features/agents/message-stream/message-stream-reducer.ts # 988 lines, registered 2026-10-24
 src/components/ui/rich-text-editor.tsx # 739 lines, registered 2026-10-24
 src/features/issues/issue-commands.ts # 588 lines, registered 2026-10-24

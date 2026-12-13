@@ -53,10 +53,12 @@ export type RunDialogIssue = Pick<
   | "linkedSessionAgentProfileId"
   | "linkedSessionDisplayMode"
   | "linkedSessionProviderSessionId"
->;
+> &
+  Partial<Pick<IssueBoardRecord, "source" | "provider" | "externalNumber">>;
 
 interface UseIssueRunDialogOptions {
   projectId: number;
+  projectDefaultWorkflowId?: number | null;
   selectedIssue: IssueRecord | null;
   isSaving: boolean;
   activeProjectIdRef: MutableRefObject<number>;
@@ -88,6 +90,7 @@ interface UseIssueRunDialogOptions {
 
 export function useIssueRunDialog({
   projectId,
+  projectDefaultWorkflowId = null,
   selectedIssue,
   isSaving,
   activeProjectIdRef,
@@ -257,6 +260,7 @@ export function useIssueRunDialog({
   }
 
   return {
+    projectDefaultWorkflowId,
     isStartingSession,
     sessionStartingMessage,
     setIsStartingSession,
