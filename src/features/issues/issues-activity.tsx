@@ -54,7 +54,6 @@ import {
 } from "./use-change-request-navigation";
 import { IssuesActivityReadonlySlot } from "./issues-activity-readonly-slot";
 import type { IssueBoardRecord } from "./issue-mirror-commands";
-import type { IssueSourceFilter } from "./issue-source-filter";
 import { useIssueSyncChrome } from "./use-issue-sync-chrome";
 import { useIssueLabelCatalog } from "./use-issue-label-catalog";
 import { IssueRunDialog } from "./issue-run/issue-run-dialog";
@@ -143,6 +142,7 @@ export function IssuesActivity({
   // 删除 Issue / 切换状态期间显示阻塞式 LoadingDialog，避免用户误以为提交无响应。
   const [isDeletingIssue, setIsDeletingIssue] = useState(false);
   const [isAdvancingStatus, setIsAdvancingStatus] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [attachmentPreview, setAttachmentPreview] =
     useState<AttachmentPreviewState | null>(null);
   const [runDialogIssue, setRunDialogIssue] = useState<RunDialogIssue | null>(
@@ -175,10 +175,10 @@ export function IssuesActivity({
     isLoadingLabels,
   } = useIssueLabelCatalog(projectId, activeProjectIdRef, t);
   const reloadMirroredIssues = useCallback(
-    (sourceFilter: IssueSourceFilter) =>
+    () =>
       reloadIssueBoard(
         projectId,
-        sourceFilter,
+        "all",
         setIssues,
         setLaneTotals,
         activeProjectIdRef,
@@ -187,7 +187,6 @@ export function IssuesActivity({
   );
   const {
     sourceMode,
-    sourceFilter,
     provider,
     showCreate,
     issueBoard,
@@ -337,7 +336,7 @@ export function IssuesActivity({
     dialogMode,
     onCloseToParent,
     startingIssueId: runDialogIssue?.id ?? null,
-    sourceFilter,
+    sourceFilter: "all",
   });
   const {
     isEditablePageOpen,
@@ -402,7 +401,7 @@ export function IssuesActivity({
 
   const { lanes, issueCount, loadMoreIssues } = useIssueBoardData({
     projectId,
-    sourceFilter,
+    sourceFilter: "all",
     openRequestToken,
     hasRequestedIssue,
     requestedIssueId,
@@ -519,6 +518,7 @@ export function IssuesActivity({
   });
 
   const {
+    handleAdvanceIssueStatus,
     handleAdvanceStatus,
     handleReopenClosedUnmergedIssue,
     handleDeleteIssue,
@@ -577,6 +577,15 @@ export function IssuesActivity({
         issueSyncToolbar={issueSyncToolbar}
         changeRequestData={changeRequestData}
         dragRegion={dragRegion}
+        boardView={issueBoard.view}
+        onBoardViewChange={(nextView) => {
+          void issueBoard.onViewChange(nextView);
+        }}
+        searchQuery={searchQuery}
+        onSearchQueryChange={setSearchQuery}
+        showCreate={showCreate}
+        createButtonRef={createButtonRef}
+        onCreateIssue={openCreateDialog}
         onPaneChange={(nextPane) => {
           void handleBoardPaneChange(nextPane);
         }}
@@ -594,6 +603,7 @@ export function IssuesActivity({
             onDetailOpenChange={setPrDetailOpen}
             onOpenProjectSettings={onOpenProjectSettings}
             issueBoard={issueBoard}
+            searchQuery={searchQuery}
             openChangeRequest={changeRequestNav.openDetail}
             onOpenChangeRequestConsumed={changeRequestNav.consumeOpenDetail}
             onOpenLinkedIssue={(issueId) => {
@@ -609,15 +619,15 @@ export function IssuesActivity({
             lanes={lanes}
             selectedIssueId={selectedIssueId}
             cardRefs={cardRefs}
-            createButtonRef={createButtonRef}
             laneLoadState={laneLoadState}
             canRunIssue={canRunIssueFor}
             toDescriptionExcerpt={markdownToExcerpt}
-            showCreate={showCreate}
-            onCreateIssue={openCreateDialog}
             onOpenIssue={openIssueDialog}
             onRunIssue={openRunDialog}
             onLoadMore={loadMoreIssues}
+            onMoveIssueStatus={(issue, targetStatus) => {
+              void handleAdvanceIssueStatus(issue, targetStatus);
+            }}
             stageSettings={stageSettings}
           />
           {errorMessage ? (

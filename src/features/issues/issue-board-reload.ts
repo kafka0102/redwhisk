@@ -6,12 +6,14 @@ import {
   mergeIssues,
 } from "./issue-lane-helpers";
 import { ISSUE_PAGE_SIZE } from "./issue-activity-types";
-import { issueBoardListInput } from "./issue-board-query";
+import {
+  issueBoardListInput,
+  type IssueSourceFilter,
+} from "./issue-board-query";
 import { listIssues } from "./issue-commands";
 import type { IssueBoardRecord } from "./issue-mirror-commands";
 import { toBoardIssues } from "./issue-mirror-fields";
 import { issuePageStateCache } from "./issues-activity-cache";
-import type { IssueSourceFilter } from "./issue-source-filter";
 
 export function reloadIssueBoard(
   projectId: number,

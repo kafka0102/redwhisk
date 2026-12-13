@@ -23,10 +23,6 @@ import {
   type IssueSyncStatus,
 } from "./issue-mirror-commands";
 import { canCreateIssueFromBoard } from "./issue-connection";
-import {
-  IssueSourceFilter,
-  type IssueSourceFilter as SourceFilter,
-} from "./issue-source-filter";
 import { IssueSyncToolbar } from "./issue-sync-toolbar";
 import type { IssueBoardView, IssueListBucket } from "./issue-board-list-model";
 import {
@@ -45,11 +41,10 @@ interface IssueDisplayModeSaveQueue {
 
 export function useIssueSyncChrome(
   projectId: number,
-  onReload: (sourceFilter: SourceFilter) => void,
+  onReload: () => void,
   onIssueDisplayModeSaveFailed: () => void,
 ): {
   sourceMode: IssueSourceMode | null;
-  sourceFilter: SourceFilter;
   provider: ForgeProvider | null;
   showCreate: boolean;
   issueBoard: {
@@ -64,7 +59,6 @@ export function useIssueSyncChrome(
   const [settings, setSettings] = useState<ProjectIssueSourceSettings | null>(
     null,
   );
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [status, setStatus] = useState<IssueSyncStatus | null>(null);
   const [issueDisplayMode, setIssueDisplayMode] =
     useState<IssueBoardView>("board");
@@ -81,7 +75,6 @@ export function useIssueSyncChrome(
   const onReloadRef = useRef(onReload);
   const onIssueDisplayModeSaveFailedRef = useRef(onIssueDisplayModeSaveFailed);
   const projectIdRef = useRef(projectId);
-  const sourceFilterRef = useRef(sourceFilter);
   const issueDisplayModeTouchedRef = useRef(false);
   const issueDisplayModeSaveSequenceRef = useRef(new Map<number, number>());
   const issueDisplayModeSaveQueuesRef = useRef(
@@ -89,7 +82,6 @@ export function useIssueSyncChrome(
   );
   if (seenProjectId !== projectId) {
     setSeenProjectId(projectId);
-    setSourceFilter("all");
     setSourceMode(null);
     setSettings(null);
     setIssueDisplayMode("board");
@@ -104,7 +96,6 @@ export function useIssueSyncChrome(
     onReloadRef.current = onReload;
     onIssueDisplayModeSaveFailedRef.current = onIssueDisplayModeSaveFailed;
     projectIdRef.current = projectId;
-    sourceFilterRef.current = sourceFilter;
   });
 
   useEffect(() => {
@@ -231,7 +222,7 @@ export function useIssueSyncChrome(
         if (payload.projectId !== projectId) {
           return;
         }
-        onReloadRef.current(sourceFilterRef.current);
+        onReloadRef.current();
         const statusReadSequence = ++statusReadSequenceRef.current;
         void getIssueSyncStatus(projectId)
           .then((next) => {
@@ -289,7 +280,7 @@ export function useIssueSyncChrome(
         result.outcome === "cache_failed" &&
           nextStatus.syncError === "cli_missing",
       );
-      onReloadRef.current(sourceFilterRef.current);
+      onReloadRef.current();
       if (
         result.outcome === "credential_expired" ||
         result.outcome === "cache_failed"
@@ -324,35 +315,22 @@ export function useIssueSyncChrome(
     void runSync().then(noteManualResult);
   }, [noteManualResult, runSync]);
 
-  const showFilter = sourceMode === "mixed";
   const showSync = sourceMode === "remote" || sourceMode === "mixed";
   const syncing = syncingProjectIds.has(projectId);
-  const toolbar =
-    showFilter || showSync ? (
-      <>
-        {showFilter ? (
-          <IssueSourceFilter
-            provider={settings?.connection.provider ?? null}
-            value={sourceFilter}
-            onChange={setSourceFilter}
-          />
-        ) : null}
-        {showSync ? (
-          <IssueSyncToolbar
-            status={status}
-            syncing={syncing}
-            cliMissingConfirmed={cliMissingConfirmed}
-            provider={settings?.connection.provider ?? null}
-            onRefresh={refresh}
-          />
-        ) : null}
-      </>
-    ) : null;
+  const provider = settings?.connection.provider ?? null;
+  const toolbar = showSync ? (
+    <IssueSyncToolbar
+      status={status}
+      syncing={syncing}
+      cliMissingConfirmed={cliMissingConfirmed}
+      provider={provider}
+      onRefresh={refresh}
+    />
+  ) : null;
 
   return {
     sourceMode,
-    sourceFilter,
-    provider: settings?.connection.provider ?? null,
+    provider,
     showCreate: canCreateIssueFromBoard(settings),
     issueBoard: {
       view: issueDisplayMode,

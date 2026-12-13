@@ -27,7 +27,10 @@ import {
   type DialogMode,
   type IssueFormState,
 } from "./issue-activity-types";
-import { issueBoardListInput } from "./issue-board-query";
+import {
+  issueBoardListInput,
+  type IssueSourceFilter,
+} from "./issue-board-query";
 import { listIssues, type IssueStatus } from "./issue-commands";
 import {
   INITIAL_LANE_LOAD_STATE,
@@ -39,7 +42,6 @@ import {
 import type { IssueBoardRecord } from "./issue-mirror-commands";
 import type { IssueOpenIntent } from "./issue-open-request";
 import { resolveLoadedIssuePage } from "./issue-page-restore";
-import type { IssueSourceFilter } from "./issue-source-filter";
 import {
   issuePageStateCache,
   markIssueOpenRequestApplied,

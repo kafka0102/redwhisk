@@ -17,19 +17,43 @@ export function issueListBucket(issue: IssueRecord): IssueListBucket {
   return record.remoteState === "open" ? "open" : "closed";
 }
 
-export function issueTitleMatches(title: string, query: string): boolean {
+export interface IssueSearchTarget {
+  title: string;
+  number: number;
+  externalNumber?: number | null;
+}
+
+export function issueTitleMatches(
+  target: string | IssueSearchTarget,
+  query: string,
+): boolean {
   const needle = query.trim().toLowerCase();
   if (needle.length === 0) {
     return true;
   }
-  return title.toLowerCase().includes(needle);
+  if (typeof target === "string") {
+    return target.toLowerCase().includes(needle);
+  }
+  if (target.title.toLowerCase().includes(needle)) {
+    return true;
+  }
+  if (`#${target.number}`.includes(needle)) {
+    return true;
+  }
+  if (
+    target.externalNumber != null &&
+    `#${target.externalNumber}`.includes(needle)
+  ) {
+    return true;
+  }
+  return false;
 }
 
-export function filterIssuesByTitle(
-  issues: readonly IssueRecord[],
+export function filterIssuesByTitle<T extends IssueSearchTarget>(
+  issues: readonly T[],
   query: string,
-): IssueRecord[] {
-  return issues.filter((issue) => issueTitleMatches(issue.title, query));
+): T[] {
+  return issues.filter((issue) => issueTitleMatches(issue, query));
 }
 
 export function issueBoardNumberLabel(
@@ -44,4 +68,29 @@ export function issueBoardNumberLabel(
 
 export function readIssueMirrorView(issue: IssueRecord): IssueMirrorView {
   return readIssueMirror(toBoardRecord(issue));
+}
+
+export function issueExecutionBadgeLabel(
+  issue: Pick<
+    IssueRecord,
+    "linkedSessionId" | "linkedSessionStatus" | "linkedSessionAttention"
+  >,
+  t: (key: string) => string,
+): string | null {
+  if (issue.linkedSessionId == null) {
+    return null;
+  }
+  if (issue.linkedSessionAttention === "requested") {
+    return t("issues.executionWaitingConfirm");
+  }
+  switch (issue.linkedSessionStatus) {
+    case "running":
+      return t("issues.executionRunning");
+    case "stopped":
+      return t("issues.executionStopped");
+    case "crashed":
+      return t("issues.executionFailed");
+    default:
+      return t("issues.executionCompleted");
+  }
 }

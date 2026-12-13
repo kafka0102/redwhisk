@@ -54,7 +54,6 @@ export interface AgentsFeatureMessages {
   resizeSessionSidePanel: string;
   review: string;
   running: string;
-  attentionRequested: string;
   attentionOutputComplete: string;
   sessionInlineMaximize: string;
   sessionInlineRestore: string;

@@ -1,5 +1,6 @@
 import type { ListIssuesInput } from "./issue-commands";
-import type { IssueSourceFilter } from "./issue-source-filter";
+
+export type IssueSourceFilter = "all" | "local" | "remote";
 
 export function issueBoardListInput(
   projectId: number,

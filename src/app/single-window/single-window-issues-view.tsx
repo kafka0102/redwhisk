@@ -5,6 +5,10 @@ import {
   IssueBoardHeader,
   type IssueBoardPane,
 } from "../../features/issues/issue-board-header";
+import type {
+  IssueBoardView,
+  IssueListBucket,
+} from "../../features/issues/issue-board-list-model";
 import type { IssueOpenRequest } from "../../features/issues/issue-open-request";
 import { IssueSyncToolbar } from "../../features/issues/issue-sync-toolbar";
 import { IssuesActivity } from "../../features/issues/issues-activity";
@@ -83,6 +87,9 @@ export function SingleWindowIssuesView({
   const [allBoardPane, setAllBoardPane] = useState<IssueBoardPane>(() =>
     isAllScope && prsOpenDetail ? "pullRequests" : "issues",
   );
+  const [allBoardView, setAllBoardView] = useState<IssueBoardView>("board");
+  const [allListBucket, setAllListBucket] = useState<IssueListBucket>("open");
+  const [allSearchQuery, setAllSearchQuery] = useState("");
   const [allOpenPrDetail, setAllOpenPrDetail] =
     useState<SingleWindowPrOpenRequest | null>(() =>
       isAllScope ? prsOpenDetail : null,
@@ -270,21 +277,14 @@ export function SingleWindowIssuesView({
     allBoardPane === "issues" ? !drillProject : !isPrDetailVisible;
   const headerActions = !showOuterBoardHeader ? undefined : allBoardPane ===
     "issues" ? (
-    <>
-      {allIssuesSync.hasSyncableProjects ? (
-        <IssueSyncToolbar
-          provider={allIssuesSync.provider}
-          status={allIssuesSync.status}
-          syncing={allIssuesSync.syncing}
-          onRefresh={allIssuesSync.refresh}
-        />
-      ) : null}
-      <SingleWindowGlobalIssuesCreateButton
-        projects={projects}
-        onCreateIssueInProject={onCreateIssueInProject}
-        onRequestAddProject={onRequestAddProject}
+    allIssuesSync.hasSyncableProjects ? (
+      <IssueSyncToolbar
+        provider={allIssuesSync.provider}
+        status={allIssuesSync.status}
+        syncing={allIssuesSync.syncing}
+        onRefresh={allIssuesSync.refresh}
       />
-    </>
+    ) : undefined
   ) : (
     <IssueSyncToolbar
       provider={null}
@@ -303,13 +303,30 @@ export function SingleWindowIssuesView({
       {showOuterBoardHeader ? (
         <IssueBoardHeader
           actions={headerActions}
+          boardView={allBoardView}
+          createAction={
+            allBoardPane === "issues" ? (
+              <SingleWindowGlobalIssuesCreateButton
+                projects={projects}
+                onCreateIssueInProject={onCreateIssueInProject}
+                onRequestAddProject={onRequestAddProject}
+              />
+            ) : undefined
+          }
           dragRegion
           issueCount={resolvedGlobalIssueCount}
           pane={allBoardPane}
           pullRequestCount={allChangeRequestData.response?.counts.open ?? null}
           pullRequestListCount={allChangeRequestData.response?.tabCount ?? null}
+          searchQuery={allSearchQuery}
           sourceMode="mixed"
+          onBoardViewChange={
+            allBoardPane === "issues" ? setAllBoardView : undefined
+          }
           onPaneChange={handleAllPaneChange}
+          onSearchQueryChange={
+            allBoardPane === "issues" ? setAllSearchQuery : undefined
+          }
         />
       ) : null}
       {allBoardPane === "pullRequests" ? (
@@ -406,6 +423,12 @@ export function SingleWindowIssuesView({
         <SingleWindowGlobalIssuesBoard
           projects={projects}
           hideHeader
+          view={allBoardView}
+          onViewChange={setAllBoardView}
+          bucket={allListBucket}
+          onBucketChange={setAllListBucket}
+          searchQuery={allSearchQuery}
+          onSearchQueryChange={setAllSearchQuery}
           onIssueCountChange={handleGlobalIssueCountChange}
           onOpenIssue={onOpenIssueInProject}
           onCreateIssueInProject={onCreateIssueInProject}

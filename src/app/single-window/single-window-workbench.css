@@ -885,6 +885,11 @@
   flex-shrink: 0;
 }
 
+.sw-global-issues-shell > .issue-board-mode {
+  flex-shrink: 0;
+  padding: 6px 18px 4px;
+}
+
 .sw-global-issues-shell > .activity-surface--issues,
 .sw-global-issues-shell > .change-request-list,
 .sw-global-issues-shell > .issue-page--fullscreen {

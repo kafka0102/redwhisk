@@ -33,25 +33,29 @@ function wrapper({ children }: { children: ReactNode }) {
   return <I18nProvider fixedLocale="zh">{children}</I18nProvider>;
 }
 
-function renderCompletionFlow(selectedIssue: IssueRecord) {
+function renderCompletionFlow(
+  selectedIssue: IssueRecord | null,
+  isSaving = false,
+) {
   const confirm = vi.fn();
   const setDialogErrorMessage = vi.fn();
   const setIsSaving = vi.fn();
   const setIsAdvancingStatus = vi.fn();
   const setDialogMode = vi.fn();
   const setRunDialogIssue = vi.fn();
-  const activeProjectIdRef = { current: selectedIssue.projectId };
+  const projectId = selectedIssue?.projectId ?? 1;
+  const activeProjectIdRef = { current: projectId };
   const dirtyWorkspaceDecisionRef = { current: null };
 
   const rendered = renderHook(
     () => {
       const { locale, messages, t } = useI18n();
       return useIssueCompletionFlow({
-        projectId: selectedIssue.projectId,
+        projectId,
         locale,
         selectedIssue,
-        isSaving: false,
-        issues: [makeIssueBoardRecord(selectedIssue)],
+        isSaving,
+        issues: selectedIssue ? [makeIssueBoardRecord(selectedIssue)] : [],
         isEditablePageOpen: false,
         activeProjectIdRef,
         dirtyWorkspaceDecisionRef,
@@ -117,6 +121,27 @@ describe("useIssueCompletionFlow 回退确认取消与异常边界", () => {
     expect(getIssueWorktreeStatusMock).not.toHaveBeenCalled();
     expect(advanceIssueStatusMock).not.toHaveBeenCalled();
     expect(setIsSaving).not.toHaveBeenCalled();
+  });
+
+  it("selectedIssue 为空、isSaving 为 true 或目标状态与当前相同时直接早退", async () => {
+    const nullFlow = renderCompletionFlow(null);
+    await act(async () => {
+      await nullFlow.result.current.handleAdvanceStatus("review");
+    });
+    expect(advanceIssueStatusMock).not.toHaveBeenCalled();
+
+    const issue = makeIssueBoardRecord({ id: 29, status: "backlog" });
+    const savingFlow = renderCompletionFlow(issue, true);
+    await act(async () => {
+      await savingFlow.result.current.handleAdvanceStatus("review");
+    });
+    expect(advanceIssueStatusMock).not.toHaveBeenCalled();
+
+    const sameStatusFlow = renderCompletionFlow(issue, false);
+    await act(async () => {
+      await sameStatusFlow.result.current.handleAdvanceStatus("backlog");
+    });
+    expect(advanceIssueStatusMock).not.toHaveBeenCalled();
   });
 
   it("退回待办查询 worktree 状态失败时写入 dialogErrorMessage 并中止状态推进", async () => {

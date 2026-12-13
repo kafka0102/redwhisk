@@ -165,31 +165,34 @@ export function useIssueCompletionFlow({
     }
   }
 
-  async function handleAdvanceStatus(targetStatus: IssueStatus) {
-    if (!selectedIssue || isSaving) {
+  async function handleAdvanceIssueStatus(
+    currentIssue: IssueRecord,
+    targetStatus: IssueStatus,
+  ) {
+    if (isSaving) {
       return;
     }
 
-    if (targetStatus === selectedIssue.status) {
+    if (targetStatus === currentIssue.status) {
       return;
     }
 
     if (
       isIssueStatusOptionDisabled({
-        currentStatus: selectedIssue.status,
+        currentStatus: currentIssue.status,
         targetStatus,
-        canReopenRunning: canReopenCompletedIssue(selectedIssue),
+        canReopenRunning: canReopenCompletedIssue(currentIssue),
       })
     ) {
       return;
     }
 
-    if (selectedIssue.status === "completed" && targetStatus === "running") {
-      setRunDialogIssue(selectedIssue);
+    if (currentIssue.status === "completed" && targetStatus === "running") {
+      setRunDialogIssue(currentIssue);
       return;
     }
 
-    const currentIssue = selectedIssue;
+    const isSelectedTarget = selectedIssue?.id === currentIssue.id;
     let promptResult: IssueStatusTransitionConfirmResult;
     try {
       promptResult = await confirmIssueStatusTransition({
@@ -201,7 +204,11 @@ export function useIssueCompletionFlow({
         confirm,
       });
     } catch (error) {
-      setDialogErrorMessage(getCommandErrorMessage(error, t));
+      if (isSelectedTarget) {
+        setDialogErrorMessage(getCommandErrorMessage(error, t));
+      } else {
+        showCommandErrorAlert(error);
+      }
       return;
     }
     if (!promptResult.confirmed) {
@@ -247,8 +254,10 @@ export function useIssueCompletionFlow({
           return;
         }
         setIssues((currentIssues) => mergeIssue(currentIssues, reviewedIssue));
-        setSelectedIssueId(reviewedIssue.id);
-        setForm(issueToForm(reviewedIssue));
+        if (isSelectedTarget) {
+          setSelectedIssueId(reviewedIssue.id);
+          setForm(issueToForm(reviewedIssue));
+        }
         // markIssueReview 已把状态从 running 改为 review，先平移到 review；
         // 若随后完成流程被取消或失败，总数停留在 review，与实际状态一致。
         setLaneTotals((prev) =>
@@ -296,17 +305,19 @@ export function useIssueCompletionFlow({
       setLaneTotals((prev) =>
         shiftLaneTotals(prev, totalsAnchor, updatedIssue),
       );
-      setSelectedIssueId(updatedIssue.id);
       hideCompletionLoadingDialog();
 
-      if (targetStatus === "backlog" || targetStatus === "planning") {
-        // 退回待办或待规划后直接回到看板：避免只读页翻转为编辑页。
-        setDialogMode(null);
-        setIsReadOnlyEditRequested(false);
-        setForm(EMPTY_FORM);
-        finishClosingDetail(requestProjectId, updatedIssue);
-      } else {
-        setForm(issueToForm(updatedIssue));
+      if (isSelectedTarget) {
+        setSelectedIssueId(updatedIssue.id);
+        if (targetStatus === "backlog" || targetStatus === "planning") {
+          // 退回待办或待规划后直接回到看板：避免只读页翻转为编辑页。
+          setDialogMode(null);
+          setIsReadOnlyEditRequested(false);
+          setForm(EMPTY_FORM);
+          finishClosingDetail(requestProjectId, updatedIssue);
+        } else {
+          setForm(issueToForm(updatedIssue));
+        }
       }
     } catch (error) {
       if (activeProjectIdRef.current === requestProjectId) {
@@ -330,6 +341,13 @@ export function useIssueCompletionFlow({
       }
       setIsAdvancingStatus(false);
     }
+  }
+
+  async function handleAdvanceStatus(targetStatus: IssueStatus) {
+    if (!selectedIssue) {
+      return;
+    }
+    await handleAdvanceIssueStatus(selectedIssue, targetStatus);
   }
 
   async function handleReopenClosedUnmergedIssue(): Promise<void> {
@@ -425,6 +443,7 @@ export function useIssueCompletionFlow({
   }
 
   return {
+    handleAdvanceIssueStatus,
     handleAdvanceStatus,
     handleReopenClosedUnmergedIssue,
     handleDeleteIssue,

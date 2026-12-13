@@ -17,16 +17,11 @@ import { USER_PROFILE_CHANGED_EVENT } from "../../shared/commands/user-profile-c
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { resetUserProfileAvatarStoreForTests } from "../../shared/user-profile/use-user-profile-avatar";
 import {
-  openShadcnSelect,
-  selectShadcnOption,
-} from "../../test/select-helpers";
-import {
   getProjectIssueSourceSettings,
   updateProjectIssueSourceSettings,
 } from "../settings/issue-source-commands";
 import { IssuesActivity } from "./issues-activity";
 import { resetIssuePageStateCacheForTests } from "./issues-activity-cache";
-import { ISSUE_PAGE_SIZE } from "./issue-activity-types";
 import { INITIAL_LANE_TOTALS } from "./issue-lane-helpers";
 import { getIssueTimeline, listIssues } from "./issue-commands";
 import {
@@ -685,8 +680,7 @@ describe("GitHub issue mirror board", () => {
     expect(eventUnlisten).toHaveBeenCalled();
   });
 
-  it("filters mixed issues from the backend and updates counts", async () => {
-    const user = userEvent.setup();
+  it("renders mixed local and remote issues together without the deprecated source filter", async () => {
     const local = boardIssue({
       id: 12,
       number: 12,
@@ -710,23 +704,9 @@ describe("GitHub issue mirror board", () => {
       source: "remote",
       status: "running",
     });
-    listIssuesMock.mockImplementation(async (input) => {
-      if (input.sourceFilter === "local") {
-        return {
-          issues: [local],
-          statusTotals: totals({ backlog: 1 }),
-        };
-      }
-      if (input.sourceFilter === "remote") {
-        return {
-          issues: [githubBacklog, githubRunning],
-          statusTotals: totals({ backlog: 1, running: 1 }),
-        };
-      }
-      return {
-        issues: [local, githubBacklog, githubRunning],
-        statusTotals: totals({ backlog: 2, running: 1 }),
-      };
+    listIssuesMock.mockResolvedValue({
+      issues: [local, githubBacklog, githubRunning],
+      statusTotals: totals({ backlog: 2, running: 1 }),
     });
 
     renderBoard();
@@ -746,52 +726,13 @@ describe("GitHub issue mirror board", () => {
         .getByRole("region", { name: "进行中" })
         .querySelector(".issue-lane__count"),
     ).toHaveTextContent("1");
-
-    await openShadcnSelect(user, screen, "来源");
     expect(
-      await screen.findByRole("option", { name: "GitHub" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("option", { name: "GitHub 或 GitLab" }),
+      screen.queryByRole("combobox", { name: "来源" }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("option", { name: "仅本地" }));
-    expect(
-      (await screen.findByRole("heading", { name: "Issues" })).parentElement,
-    ).toHaveTextContent("1");
-    expect(screen.getByText("#12")).toBeInTheDocument();
-    expect(screen.queryByText("#128")).not.toBeInTheDocument();
-    expect(screen.queryByText("#130")).not.toBeInTheDocument();
-    expect(
-      screen
-        .getByRole("region", { name: "待办" })
-        .querySelector(".issue-lane__count"),
-    ).toHaveTextContent("1");
-    expect(
-      screen
-        .getByRole("region", { name: "进行中" })
-        .querySelector(".issue-lane__count"),
-    ).toHaveTextContent("0");
-    expect(listIssuesMock).toHaveBeenCalledWith({
-      projectId: 1,
-      perStatusLimit: ISSUE_PAGE_SIZE,
-      sourceFilter: "local",
-    });
-
-    await selectShadcnOption(user, screen, "来源", "GitHub");
-    expect(
-      (await screen.findByRole("heading", { name: "Issues" })).parentElement,
-    ).toHaveTextContent("2");
-    expect(screen.queryByText("#12")).not.toBeInTheDocument();
-    expect(screen.getByText("#128")).toBeInTheDocument();
-    expect(screen.getByText("#130")).toBeInTheDocument();
-    expect(listIssuesMock).toHaveBeenCalledWith({
-      projectId: 1,
-      perStatusLimit: ISSUE_PAGE_SIZE,
-      sourceFilter: "remote",
-    });
+    expect(screen.queryByText("仅本地")).not.toBeInTheDocument();
   });
 
-  it("names the remote filter after the connected forge", async () => {
+  it("omits source filter even when connected to GitLab", async () => {
     const gitlabSettings = sourceSettings("mixed");
     getProjectIssueSourceSettingsMock.mockResolvedValue({
       ...gitlabSettings,
@@ -801,16 +742,12 @@ describe("GitHub issue mirror board", () => {
         hostUrl: "https://gitlab.com",
       },
     });
-    const user = userEvent.setup();
     renderBoard();
-    await screen.findByRole("combobox", { name: "来源" });
-    await openShadcnSelect(user, screen, "来源");
+    await screen.findByRole("region", { name: "待办" });
     expect(
-      await screen.findByRole("option", { name: "GitLab" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("option", { name: "GitHub" }),
+      screen.queryByRole("combobox", { name: "来源" }),
     ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
   });
 
   it("keeps the backlog column total when the page is shorter", async () => {
@@ -910,9 +847,11 @@ describe("GitHub issue mirror board", () => {
       </I18nProvider>,
     );
     expect(
-      await screen.findByRole("combobox", { name: "来源" }),
+      screen.queryByRole("combobox", { name: "来源" }),
+    ).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "刷新" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
     expect(
       await screen.findByText(/已同步/, {
         selector: ".issue-sync-status__text",
@@ -968,9 +907,11 @@ describe("GitHub issue mirror board", () => {
       </I18nProvider>,
     );
     expect(
-      await screen.findByRole("combobox", { name: "来源" }),
+      screen.queryByRole("combobox", { name: "来源" }),
+    ).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "刷新" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "新建 Issue" }));
     expect(
       await screen.findByPlaceholderText("Issue 标题"),
@@ -1377,7 +1318,6 @@ describe("GitHub issue mirror board", () => {
   });
 
   it("shows GitHub, GitLab, and local badges on one mixed board", async () => {
-    const user = userEvent.setup();
     const local = boardIssue({
       id: 1,
       number: 12,
@@ -1446,16 +1386,9 @@ describe("GitHub issue mirror board", () => {
       githubId?.innerHTML.indexOf("#128") ?? -1,
     );
     expect(screen.queryByText(/GH #|GL #/)).not.toBeInTheDocument();
-
-    await selectShadcnOption(user, screen, "来源", "GitHub");
-    await waitFor(() => {
-      expect(screen.queryByText("Local card")).not.toBeInTheDocument();
-    });
-    expect(screen.getByText("#128")).toBeInTheDocument();
-    expect(screen.getByText("#7")).toBeInTheDocument();
-    expect(listIssuesMock).toHaveBeenCalledWith(
-      expect.objectContaining({ sourceFilter: "remote" }),
-    );
+    expect(
+      screen.queryByRole("combobox", { name: "来源" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows a GitLab credential error without dropping cached cards", async () => {
@@ -1787,28 +1720,27 @@ describe("GitHub issue mirror board", () => {
     expect(screen.queryByText("Pull requests 还没有连接")).toBeNull();
   });
 
-  it("centers the backlog run button beside the title, summary, and labels", async () => {
+  it("renders the backlog launch button in the card footer without opening the card", async () => {
     const user = userEvent.setup();
     renderBoard();
     const run = await screen.findByRole("button", {
       name: "运行 Local issue",
     });
     const shell = run.closest(".issue-card__shell");
-    const bodyRow = shell?.querySelector(".issue-card__body-row");
+    const foot = shell?.querySelector(".issue-card__foot");
     const body = shell?.querySelector(".issue-card__body");
     const metaRow = shell?.querySelector(".issue-card__meta-row");
     const labels = shell?.querySelector(".issue-card__labels");
     const icon = run.querySelector("svg");
     expect(shell).not.toBeNull();
-    expect(bodyRow).not.toBeNull();
+    expect(foot).not.toBeNull();
     expect(body).not.toBeNull();
     expect(metaRow).not.toBeNull();
     expect(metaRow?.contains(run)).toBe(false);
     expect(body?.contains(run)).toBe(false);
     expect(labels?.contains(run)).toBe(false);
-    expect(bodyRow?.contains(run)).toBe(true);
-    expect(bodyRow?.contains(body ?? null)).toBe(true);
-    expect(window.getComputedStyle(bodyRow!).alignItems).toBe("center");
+    expect(foot?.contains(run)).toBe(true);
+    expect(run).toHaveTextContent("启动");
     expect(window.getComputedStyle(run).position).not.toBe("absolute");
     expect(icon?.getAttribute("fill")).toBe("none");
     expect(window.getComputedStyle(icon!).fill).toBe("rgba(0, 0, 0, 0)");
@@ -1875,10 +1807,10 @@ describe("GitHub issue mirror board", () => {
       await screen.findByRole("region", { name: "待办" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("textbox", { name: "按标题搜索" }),
+      screen.getByRole("textbox", { name: "搜索标题或编号…" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /^Open \d+$/ }),
+      screen.queryByRole("button", { name: /^开放中 \(\d+\)$/ }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "看板模式" })).toHaveAttribute(
       "aria-pressed",
@@ -1890,16 +1822,17 @@ describe("GitHub issue mirror board", () => {
     expect(
       screen.queryByRole("region", { name: "待办" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Open \d+$/ })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.getByRole("textbox", { name: "按标题搜索" })).toHaveStyle({
+    expect(
+      screen.getByRole("button", { name: /^开放中 \(\d+\)$/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("textbox", { name: "搜索标题或编号…" }),
+    ).toHaveStyle({
       width: "240px",
     });
     expect(
-      screen.queryByRole("button", { name: "运行 Open local alpha" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "运行 Open local alpha" }),
+    ).toHaveTextContent("启动");
     expect(screen.getByText("#12")).toBeInTheDocument();
     expect(screen.getByText("#128")).toBeInTheDocument();
     expect(screen.queryByText(/GH #|GL #/)).not.toBeInTheDocument();
@@ -1911,10 +1844,10 @@ describe("GitHub issue mirror board", () => {
 
     await user.click(screen.getByRole("button", { name: "看板模式" }));
     expect(
-      screen.getByRole("textbox", { name: "按标题搜索" }),
+      screen.getByRole("textbox", { name: "搜索标题或编号…" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /^Open \d+$/ }),
+      screen.queryByRole("button", { name: /^开放中 \(\d+\)$/ }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "列表模式" })).toHaveAttribute(
       "aria-pressed",
@@ -1925,7 +1858,7 @@ describe("GitHub issue mirror board", () => {
     await user.click(screen.getByRole("button", { name: "列表模式" }));
 
     await user.type(
-      screen.getByRole("textbox", { name: "按标题搜索" }),
+      screen.getByRole("textbox", { name: "搜索标题或编号…" }),
       "alpha",
     );
 
@@ -1985,15 +1918,15 @@ describe("GitHub issue mirror board", () => {
     renderBoard();
     await user.click(await screen.findByRole("button", { name: "列表模式" }));
     await user.type(
-      screen.getByRole("textbox", { name: "按标题搜索" }),
+      screen.getByRole("textbox", { name: "搜索标题或编号…" }),
       "列表",
     );
 
-    expect(screen.getByRole("button", { name: "Open 3" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "开放中 (3)" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(screen.getByRole("button", { name: "Closed 1" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "已关闭 (1)" })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
@@ -2006,10 +1939,10 @@ describe("GitHub issue mirror board", () => {
     expect(screen.queryByText("摘要命中")).not.toBeInTheDocument();
     expect(screen.queryByText("这里有列表两个字")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "运行 列表模式" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "运行 列表模式" }),
+    ).toHaveTextContent("启动");
 
-    await user.click(screen.getByRole("button", { name: "Closed 1" }));
+    await user.click(screen.getByRole("button", { name: "已关闭 (1)" }));
     expect(screen.getByText("已完成列表")).toBeInTheDocument();
     expect(screen.queryByText("列表模式")).not.toBeInTheDocument();
   });
@@ -2091,7 +2024,7 @@ describe("GitHub issue mirror board", () => {
     expect(screen.queryByText("远程已关闭")).not.toBeInTheDocument();
     expect(screen.queryByText("远程状态空")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^Closed/ }));
+    await user.click(screen.getByRole("button", { name: /^已关闭/ }));
     expect(screen.getByText("本地完成")).toBeInTheDocument();
     expect(screen.getByText("远程已关闭")).toBeInTheDocument();
     expect(screen.getByText("远程状态空")).toBeInTheDocument();
@@ -2235,7 +2168,7 @@ describe("GitHub issue mirror board", () => {
       screen.getByRole("button", { name: "Board view" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("textbox", { name: "Search by title" }),
+      screen.getByRole("textbox", { name: "Search title or #..." }),
     ).toBeInTheDocument();
   });
 
@@ -2277,7 +2210,9 @@ describe("GitHub issue mirror board", () => {
     });
 
     renderBoard();
-    const search = await screen.findByRole("textbox", { name: "按标题搜索" });
+    const search = await screen.findByRole("textbox", {
+      name: "搜索标题或编号…",
+    });
     expect(screen.getByRole("button", { name: "看板模式" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -2346,14 +2281,14 @@ describe("GitHub issue mirror board", () => {
 
     renderBoard();
     await user.click(await screen.findByRole("button", { name: "列表模式" }));
-    const search = screen.getByRole("textbox", { name: "按标题搜索" });
+    const search = screen.getByRole("textbox", { name: "搜索标题或编号…" });
     await user.type(search, "残句");
 
-    expect(screen.getByRole("button", { name: "Open 2" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "开放中 (2)" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(screen.getByRole("button", { name: "Closed 1" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "已关闭 (1)" })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
@@ -2363,7 +2298,7 @@ describe("GitHub issue mirror board", () => {
     expect(screen.queryByText("正文里的残句不算")).not.toBeInTheDocument();
     expect(screen.queryByText("已完成残句")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Closed 1" }));
+    await user.click(screen.getByRole("button", { name: "已关闭 (1)" }));
     expect(screen.getByText("已完成残句")).toBeInTheDocument();
     expect(screen.queryByText("待办残句")).not.toBeInTheDocument();
 
@@ -2386,11 +2321,13 @@ describe("GitHub issue mirror board", () => {
     );
     await user.click(screen.getByRole("button", { name: "列表模式" }));
     expect(search).toHaveValue("   ");
-    expect(screen.getByRole("button", { name: "Open 3" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Closed 1" }),
+      screen.getByRole("button", { name: "开放中 (3)" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Open 3" }));
+    expect(
+      screen.getByRole("button", { name: "已关闭 (1)" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "开放中 (3)" }));
     expect(screen.getByText("待办其它")).toBeInTheDocument();
     expect(screen.getByText("正文里的残句不算")).toBeInTheDocument();
   });
@@ -2507,10 +2444,12 @@ describe("GitHub issue mirror board", () => {
       within(backlog).queryByRole("button", { name: "新建 Issue" }),
     ).not.toBeInTheDocument();
     expect(modeToolLabels()).toEqual([
-      "按标题搜索",
+      "刷新",
+      "搜索标题或编号…",
       "看板模式",
       "列表模式",
       "新建 Issue",
+      "查看 Pull Requests",
     ]);
 
     await user.click(screen.getByRole("button", { name: "列表模式" }));
@@ -2518,10 +2457,12 @@ describe("GitHub issue mirror board", () => {
       screen.queryByRole("region", { name: "待办" }),
     ).not.toBeInTheDocument();
     expect(modeToolLabels()).toEqual([
-      "按标题搜索",
+      "刷新",
+      "搜索标题或编号…",
       "看板模式",
       "列表模式",
       "新建 Issue",
+      "查看 Pull Requests",
     ]);
 
     await user.click(screen.getByRole("button", { name: "新建 Issue" }));
@@ -2544,7 +2485,7 @@ describe("GitHub issue mirror board", () => {
     expect(areas).toContain("header");
     expect(areas).toContain("kanban");
     expect(
-      screen.queryByRole("textbox", { name: "按标题搜索" }),
+      screen.queryByRole("textbox", { name: "搜索标题或编号…" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "看板模式" }),
@@ -2559,7 +2500,7 @@ describe("GitHub issue mirror board", () => {
 
     await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
-      screen.getByRole("textbox", { name: "按标题搜索" }),
+      screen.getByRole("textbox", { name: "搜索标题或编号…" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "看板模式" }),
@@ -2567,7 +2508,7 @@ describe("GitHub issue mirror board", () => {
     expect(
       screen.getByRole("button", { name: "列表模式" }),
     ).toBeInTheDocument();
-    expect(window.getComputedStyle(surface!).gridTemplateAreas).toContain(
+    expect(window.getComputedStyle(surface!).gridTemplateAreas).not.toContain(
       "mode",
     );
   });
@@ -3026,7 +2967,7 @@ function svgPathPoints(path: string): Array<{ x: number; y: number }> {
 }
 
 function modeToolLabels(): string[] {
-  const tools = document.querySelector(".issue-board-mode__tools");
+  const tools = document.querySelector(".issue-surface-header__actions");
   return [...(tools?.querySelectorAll("button, input") ?? [])].map(
     (node) => node.getAttribute("aria-label") ?? "",
   );

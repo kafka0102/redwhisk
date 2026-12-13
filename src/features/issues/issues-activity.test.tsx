@@ -1055,7 +1055,7 @@ describe("IssuesActivity", () => {
     expect(screen.getAllByText("release")).toHaveLength(2);
   });
 
-  it("shows a needs-attention marker on issue cards when linked session attention is requested", async () => {
+  it("omits the deprecated needs-attention marker on issue cards even when linked session attention is requested", async () => {
     listIssuesMock.mockResolvedValue({
       issues: [attentionIssue, linkedSessionIssue],
     });
@@ -1069,7 +1069,12 @@ describe("IssuesActivity", () => {
       name: "Linked session issue",
     });
 
-    expect(attentionCard.closest(".issue-card__shell")).toHaveTextContent(
+    expect(
+      attentionCard
+        .closest(".issue-card__shell")
+        ?.querySelector(".issue-card__attention"),
+    ).toBeNull();
+    expect(attentionCard.closest(".issue-card__shell")).not.toHaveTextContent(
       "Codex needs confirmation",
     );
     expect(normalCard.closest(".issue-card__shell")).not.toHaveTextContent(
@@ -1191,7 +1196,7 @@ describe("IssuesActivity", () => {
         issueDisplayMode: "list",
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Closed 1" }));
+    await user.click(screen.getByRole("button", { name: "Closed (1)" }));
     await user.click(screen.getByRole("button", { name: "Completed issue" }));
     await screen.findByRole("region", { name: "Issue Detail" });
     await user.click(screen.getByRole("button", { name: "Back" }));
@@ -1203,7 +1208,7 @@ describe("IssuesActivity", () => {
     expect(
       screen.getByRole("region", { name: "Issue list" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Closed 1" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Closed (1)" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -2437,13 +2442,18 @@ describe("IssuesActivity", () => {
       .closest("header");
     const backlogLane = await screen.findByRole("region", { name: "Backlog" });
 
-    expect(header).not.toHaveTextContent("New Issue");
+    expect(header).toHaveTextContent("New Issue");
     expect(
       within(backlogLane).queryByRole("button", { name: "New Issue" }),
     ).not.toBeInTheDocument();
+    const listViewBtn = screen.getByRole("button", { name: "List view" });
+    const newIssueBtn = screen.getByRole("button", { name: "New Issue" });
     expect(
-      screen.getByRole("button", { name: "New Issue" }),
-    ).toBeInTheDocument();
+      Boolean(
+        listViewBtn.compareDocumentPosition(newIssueBtn) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
   });
 
   it("lists enabled launch profiles in settings display order and hides disabled ones", async () => {

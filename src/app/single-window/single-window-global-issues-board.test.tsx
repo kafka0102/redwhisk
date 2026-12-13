@@ -2,6 +2,7 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -12,7 +13,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AGENT_SESSION_LIST_CHANGED_EVENT } from "../../features/agents/agent-session-events";
 import { ISSUE_PAGE_SIZE } from "../../features/issues/issue-activity-types";
 import {
+  advanceIssueStatus,
   listIssues,
+  markIssueReview,
   type ListIssuesInput,
 } from "../../features/issues/issue-commands";
 import {
@@ -33,6 +36,7 @@ import {
   SingleWindowGlobalIssuesBoard,
   SingleWindowGlobalIssuesCreateButton,
 } from "./single-window-global-issues-board";
+import { useGlobalIssuesBoardData } from "./use-global-issues-board-data";
 import { makeSingleWindowProjectItem } from "./single-window-test-fixtures";
 import { toSingleWindowProjectSummary } from "./single-window-types";
 
@@ -82,7 +86,12 @@ vi.mock("../../features/issues/issue-commands", async (importOriginal) => {
     await importOriginal<
       typeof import("../../features/issues/issue-commands")
     >();
-  return { ...actual, listIssues: vi.fn() };
+  return {
+    ...actual,
+    advanceIssueStatus: vi.fn(),
+    listIssues: vi.fn(),
+    markIssueReview: vi.fn(),
+  };
 });
 
 function emitTauriEvent(eventName: string, payload: unknown) {
@@ -691,5 +700,414 @@ describe("SingleWindowGlobalIssuesBoard 7 阶段动态列与迁移刷新", () =>
       await screen.findByRole("button", { name: "AllMigratedNew" }),
     ).toBeInTheDocument();
     expect(listIssues).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("SingleWindowGlobalIssuesBoard 双模式检索与列表分桶", () => {
+  beforeEach(() => {
+    vi.mocked(advanceIssueStatus).mockReset();
+    vi.mocked(markIssueReview).mockReset();
+    vi.mocked(listIssues).mockReset();
+    vi.mocked(getIssueBoardStageSettings).mockReset();
+    vi.mocked(getIssueBoardStageSettings).mockResolvedValue(
+      DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
+    );
+  });
+
+  it("省略可选模式参数时默认看板态，支持标题/#编号检索、切换列表分桶与 backlog 快捷启动", async () => {
+    const user = userEvent.setup();
+    const onOpenIssue = vi.fn();
+    const projects = [
+      toSingleWindowProjectSummary(makeSingleWindowProjectItem(1, "Alpha")),
+    ];
+    const backlogIssue = makeIssueBoardRecord({
+      id: 1,
+      number: 12,
+      projectId: 1,
+      status: "backlog",
+      title: "Global Backlog Task",
+    });
+    const runningRemote = makeIssueBoardRecord({
+      id: 2,
+      number: 2,
+      projectId: 1,
+      status: "running",
+      source: "remote",
+      provider: "github",
+      externalNumber: 777,
+      remoteState: "open",
+      linkedSessionId: 50,
+      linkedSessionStatus: "running",
+      linkedSessionAttention: "requested",
+      title: "Global Remote Task",
+    });
+    const cancelledIssue = makeIssueBoardRecord({
+      id: 3,
+      number: 3,
+      projectId: 1,
+      status: "cancelled",
+      title: "Global Cancelled Task",
+    });
+
+    vi.mocked(listIssues).mockResolvedValue({
+      issues: [backlogIssue, runningRemote, cancelledIssue],
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 1,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 1,
+      },
+    });
+    vi.mocked(getIssueBoardStageSettings).mockResolvedValue({
+      ...DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
+      enableCancelledStage: false,
+    });
+
+    const { container } = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowGlobalIssuesBoard
+          projects={projects}
+          onOpenIssue={onOpenIssue}
+          onCreateIssueInProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Global Backlog Task" }),
+    ).toBeInTheDocument();
+    expect(container.querySelector(".issue-card__attention")).toBeNull();
+    expect(screen.queryByText(/需要确认|需介入/)).toBeNull();
+
+    const searchInput = screen.getByPlaceholderText("搜索标题或编号…");
+    await user.type(searchInput, "#777");
+    expect(
+      screen.queryByRole("button", { name: "Global Backlog Task" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Global Remote Task" }),
+    ).toBeInTheDocument();
+
+    await user.clear(searchInput);
+    await user.click(screen.getByRole("button", { name: "列表模式" }));
+    expect(screen.getByText("点击任意一行进入 Issue 详情")).toBeInTheDocument();
+
+    const filters = within(screen.getByRole("group", { name: "Issue 开关" }));
+    expect(filters.getByRole("button", { name: /开放中/ })).toHaveTextContent(
+      "2",
+    );
+    expect(filters.getByRole("button", { name: /已关闭/ })).toHaveTextContent(
+      "0",
+    );
+
+    const backlogRow = screen
+      .getByRole("button", { name: "Global Backlog Task" })
+      .closest(".issue-list-row")!;
+    expect(backlogRow).toHaveTextContent("Alpha");
+    const launchBtn = backlogRow.querySelector(".issue-list-row__run")!;
+    expect(launchBtn).not.toBeNull();
+    await user.click(launchBtn);
+    expect(onOpenIssue).toHaveBeenCalledWith(1, {
+      issueId: 1,
+      intent: "run",
+    });
+  });
+
+  it("supports cross-lane drag status transitions, confirmation cancel, completion delegation, and error alert", async () => {
+    const user = userEvent.setup();
+    const onOpenIssue = vi.fn();
+    const backlogIssue = makeIssueBoardRecord({
+      id: 1,
+      number: 1,
+      projectId: 1,
+      status: "backlog",
+      title: "All Drag Backlog",
+    });
+    const runningSessionIssue = makeIssueBoardRecord({
+      id: 2,
+      number: 2,
+      projectId: 1,
+      status: "running",
+      linkedSessionId: 88,
+      linkedSessionStatus: "running",
+      title: "All Drag Running",
+    });
+    const completedIssue = makeIssueBoardRecord({
+      id: 3,
+      number: 3,
+      projectId: 1,
+      status: "completed",
+      linkedSessionId: 99,
+      linkedSessionDisplayMode: "json",
+      linkedSessionProviderSessionId: "prov-99",
+      title: "All Drag Completed",
+    });
+    const reviewIssue = makeIssueBoardRecord({
+      id: 4,
+      number: 4,
+      projectId: 1,
+      status: "review",
+      title: "All Drag Review",
+    });
+
+    vi.mocked(listIssues).mockResolvedValue({
+      issues: [backlogIssue, runningSessionIssue, completedIssue, reviewIssue],
+      statusTotals: {
+        planning: 0,
+        backlog: 1,
+        running: 1,
+        review: 1,
+        blocked: 0,
+        completed: 1,
+        cancelled: 0,
+      },
+    });
+    vi.mocked(advanceIssueStatus).mockResolvedValueOnce({
+      ...backlogIssue,
+      status: "review",
+      statusChangedAt: 2_000_000_000_000,
+    });
+    vi.mocked(markIssueReview).mockResolvedValueOnce({
+      ...runningSessionIssue,
+      status: "review",
+      statusChangedAt: 2_000_000_000_001,
+    });
+
+    render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowGlobalIssuesBoard
+          projects={[
+            toSingleWindowProjectSummary(
+              makeSingleWindowProjectItem(1, "Alpha"),
+            ),
+          ]}
+          onOpenIssue={onOpenIssue}
+          onCreateIssueInProject={vi.fn()}
+          onRequestAddProject={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await screen.findByRole("button", { name: "All Drag Backlog" });
+    const reviewLane = screen.getByRole("region", { name: "待验收" });
+    const runningLane = screen.getByRole("region", { name: "进行中" });
+    const completedLane = screen.getByRole("region", { name: "已完成" });
+
+    // 1. 禁止流转（completed -> review）直接忽略
+    fireEvent.drop(reviewLane, {
+      dataTransfer: { getData: () => "3" },
+    });
+    expect(advanceIssueStatus).not.toHaveBeenCalled();
+
+    // 2. completed -> running 或带会话切 completed 委托给 onOpenIssue
+    fireEvent.drop(runningLane, {
+      dataTransfer: { getData: () => "3" },
+    });
+    expect(onOpenIssue).toHaveBeenCalledWith(1, { issueId: 3 });
+
+    fireEvent.drop(completedLane, {
+      dataTransfer: { getData: () => "2" },
+    });
+    expect(onOpenIssue).toHaveBeenCalledWith(1, { issueId: 2 });
+
+    // 3. running (linkedSessionStatus=running) -> review 调用 markIssueReview
+    fireEvent.drop(reviewLane, {
+      dataTransfer: { getData: () => "2" },
+    });
+    await waitFor(() => {
+      expect(markIssueReview).toHaveBeenCalledWith({
+        projectId: 1,
+        issueId: 2,
+      });
+    });
+
+    // 4. backlog -> review 调用 advanceIssueStatus
+    fireEvent.drop(reviewLane, {
+      dataTransfer: { getData: () => "1" },
+    });
+    await waitFor(() => {
+      expect(advanceIssueStatus).toHaveBeenCalledWith({
+        projectId: 1,
+        issueId: 1,
+        targetStatus: "review",
+      });
+    });
+
+    // 5. 向后流转（review -> running）弹确认框，取消不调用 advanceIssueStatus
+    fireEvent.drop(runningLane, {
+      dataTransfer: { getData: () => "4" },
+    });
+    const confirmDialog = await screen.findByRole("dialog");
+    await user.click(
+      within(confirmDialog).getByRole("button", { name: "取消" }),
+    );
+    expect(advanceIssueStatus).toHaveBeenCalledTimes(1);
+
+    // 6. advanceIssueStatus 异常展示错误弹窗
+    vi.mocked(advanceIssueStatus).mockRejectedValueOnce(
+      new Error("all move failed"),
+    );
+    fireEvent.drop(completedLane, {
+      dataTransfer: { getData: () => "4" },
+    });
+    expect(await screen.findByText("all move failed")).toBeInTheDocument();
+  });
+
+  it("useGlobalIssuesBoardData 覆盖重复翻页拦截、无更多/失败保护、同状态早退与卸载防并发", async () => {
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <I18nProvider initialLocale="zh">{children}</I18nProvider>
+    );
+    const onOpenIssue = vi.fn();
+
+    // 1. 首屏未落地前卸载：resolve 与 reject 均不得更新已卸载组件状态
+    let rejectInitial: (err: Error) => void = () => undefined;
+    vi.mocked(listIssues).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectInitial = reject;
+        }),
+    );
+    const unmountedReject = renderHook(
+      () => useGlobalIssuesBoardData(onOpenIssue),
+      { wrapper },
+    );
+    unmountedReject.unmount();
+    await act(async () => {
+      rejectInitial(new Error("late failure"));
+      await Promise.resolve();
+    });
+
+    let resolveInitial: (value: {
+      issues: IssueBoardRecord[];
+      statusTotals: {
+        planning: 0;
+        backlog: number;
+        running: 0;
+        review: 0;
+        blocked: 0;
+        completed: 0;
+        cancelled: 0;
+      };
+    }) => void = () => undefined;
+    vi.mocked(listIssues).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveInitial = resolve;
+        }),
+    );
+    const unmountedSuccess = renderHook(
+      () => useGlobalIssuesBoardData(onOpenIssue),
+      { wrapper },
+    );
+    unmountedSuccess.unmount();
+    await act(async () => {
+      resolveInitial({
+        issues: [],
+        statusTotals: {
+          planning: 0,
+          backlog: 0,
+          running: 0,
+          review: 0,
+          blocked: 0,
+          completed: 0,
+          cancelled: 0,
+        },
+      });
+      await Promise.resolve();
+    });
+
+    // 首屏挂载中失败写入 errorMessage
+    vi.mocked(listIssues).mockRejectedValueOnce(
+      new Error("initial load failed"),
+    );
+    const mountedError = renderHook(
+      () => useGlobalIssuesBoardData(onOpenIssue),
+      {
+        wrapper,
+      },
+    );
+    await waitFor(() => {
+      expect(mountedError.result.current.isLoading).toBe(false);
+    });
+    expect(mountedError.result.current.errorMessage).toBe(
+      "initial load failed",
+    );
+    mountedError.unmount();
+
+    // 2. 正常加载满页后覆盖 handleLoadMore（并发重入、失败与无更多）及卸载中 handleMoveIssueStatus
+    const fullBacklog = makeBacklog(ISSUE_PAGE_SIZE, false);
+    vi.mocked(listIssues).mockResolvedValueOnce({
+      issues: fullBacklog,
+      statusTotals: {
+        planning: 0,
+        backlog: ISSUE_PAGE_SIZE + 5,
+        running: 0,
+        review: 0,
+        blocked: 0,
+        completed: 0,
+        cancelled: 0,
+      },
+    });
+    const hook = renderHook(() => useGlobalIssuesBoardData(onOpenIssue), {
+      wrapper,
+    });
+    await waitFor(() => {
+      expect(hook.result.current.isLoading).toBe(false);
+    });
+
+    // 同状态流转早退
+    await act(async () => {
+      await hook.result.current.handleMoveIssueStatus(
+        fullBacklog[0]!,
+        "backlog",
+      );
+    });
+    expect(advanceIssueStatus).not.toHaveBeenCalled();
+
+    // 并发重入 handleLoadMore + 失败分支
+    let rejectLoadMore: (err: Error) => void = () => undefined;
+    vi.mocked(listIssues).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectLoadMore = reject;
+        }),
+    );
+    await act(async () => {
+      const first = hook.result.current.handleLoadMore("backlog");
+      const duplicate = hook.result.current.handleLoadMore("backlog");
+      rejectLoadMore(new Error("load more error"));
+      await Promise.all([first, duplicate]);
+    });
+    expect(hook.result.current.errorMessage).toBe("load more error");
+
+    // hasMore === false 的列调用 handleLoadMore 早退
+    await act(async () => {
+      await hook.result.current.handleLoadMore("review");
+    });
+
+    // move 在途期间卸载
+    let resolveMove: (val: IssueBoardRecord) => void = () => undefined;
+    vi.mocked(advanceIssueStatus).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveMove = resolve;
+        }),
+    );
+    const movePromise = hook.result.current.handleMoveIssueStatus(
+      fullBacklog[0]!,
+      "review",
+    );
+    await waitFor(() => {
+      expect(advanceIssueStatus).toHaveBeenCalledTimes(1);
+    });
+    hook.unmount();
+    await act(async () => {
+      resolveMove({ ...fullBacklog[0]!, status: "review" });
+      await movePromise;
+    });
   });
 });

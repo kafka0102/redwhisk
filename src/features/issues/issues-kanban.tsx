@@ -1,4 +1,4 @@
-import { LoaderCircle, Play } from "lucide-react";
+import { Bot, GitPullRequest, LoaderCircle, Play } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
 
 import type { IssueRecord, IssueStatus } from "./issue-commands";
@@ -9,11 +9,13 @@ import {
   toBoardRecord,
 } from "./issue-mirror-fields";
 import { IssueAssigneeAvatar } from "./issue-assignee-avatar";
-import { issueBoardNumberLabel } from "./issue-board-list-model";
+import {
+  issueBoardNumberLabel,
+  issueExecutionBadgeLabel,
+} from "./issue-board-list-model";
 import { issueHasVisibleLabels } from "./issue-label-partition";
 import { IssueLabelRow } from "./issue-label-row";
 import { IssueSourceMark } from "./issue-source-mark";
-import type { RunDialogIssue } from "./use-issue-run-dialog";
 import { useI18n } from "../../shared/i18n/i18n";
 
 /** 滚动到距底部多少像素时触发加载下一页。 */
@@ -40,12 +42,13 @@ interface IssuesKanbanProps {
   cardRefs: React.RefObject<Map<number, HTMLButtonElement>>;
   laneLoadState: Record<IssueStatus, LaneLoadStateView>;
   onOpenIssue: (issue: IssueRecord, trigger: HTMLElement | null) => void;
-  onRunIssue: (issue: RunDialogIssue, trigger: HTMLElement | null) => void;
+  onRunIssue: (issue: IssueRecord, trigger: HTMLElement | null) => void;
   canRunIssue: (
     issue: Pick<IssueRecord, "status" | "linkedSessionId">,
   ) => boolean;
   toDescriptionExcerpt: (markdown: string) => string;
   onLoadMore: (status: IssueStatus) => void;
+  onMoveIssueStatus?: (issue: IssueRecord, targetStatus: IssueStatus) => void;
   sourceMode?: "local" | "remote" | "mixed" | null;
   renderIssueProjectBadge?: (issue: IssueRecord) => ReactNode;
 }
@@ -61,10 +64,14 @@ export function IssuesKanban({
   canRunIssue,
   toDescriptionExcerpt,
   onLoadMore,
+  onMoveIssueStatus,
   sourceMode = null,
   renderIssueProjectBadge,
 }: IssuesKanbanProps) {
   const { messages } = useI18n();
+  const [draggingIssueId, setDraggingIssueId] = useState<number | null>(null);
+  const allIssues = lanes.flatMap((lane) => lane.issues);
+
   return (
     <section
       className="issues-kanban"
@@ -84,6 +91,40 @@ export function IssuesKanban({
             key={lane.status}
             aria-label={lane.label}
             className={`issue-lane issue-lane--${lane.status}`}
+            onDragOver={
+              onMoveIssueStatus
+                ? (event) => {
+                    event.preventDefault();
+                    if (event.dataTransfer) {
+                      event.dataTransfer.dropEffect = "move";
+                    }
+                  }
+                : undefined
+            }
+            onDrop={
+              onMoveIssueStatus
+                ? (event) => {
+                    event.preventDefault();
+                    const rawId =
+                      event.dataTransfer?.getData("text/plain")?.trim() ?? "";
+                    const parsedId = rawId.length > 0 ? Number(rawId) : NaN;
+                    const targetId = Number.isFinite(parsedId)
+                      ? parsedId
+                      : draggingIssueId;
+                    setDraggingIssueId(null);
+                    if (targetId == null) {
+                      return;
+                    }
+                    const draggedIssue = allIssues.find(
+                      (item) => item.id === targetId,
+                    );
+                    if (!draggedIssue || draggedIssue.status === lane.status) {
+                      return;
+                    }
+                    onMoveIssueStatus(draggedIssue, lane.status);
+                  }
+                : undefined
+            }
           >
             <div className="issue-lane__header">
               <div className="issue-lane__title-row">
@@ -121,8 +162,11 @@ export function IssuesKanban({
                   isSelected={issue.id === selectedIssueId}
                   cardRefs={cardRefs}
                   canRunIssue={canRunIssue}
+                  draggable={Boolean(onMoveIssueStatus)}
                   toDescriptionExcerpt={toDescriptionExcerpt}
                   sourceMode={sourceMode}
+                  onDragStartIssue={() => setDraggingIssueId(issue.id)}
+                  onDragEndIssue={() => setDraggingIssueId(null)}
                   onOpenIssue={onOpenIssue}
                   onRunIssue={onRunIssue}
                   renderIssueProjectBadge={renderIssueProjectBadge}
@@ -155,8 +199,11 @@ function IssueCard({
   isSelected,
   cardRefs,
   canRunIssue,
+  draggable,
   toDescriptionExcerpt,
   sourceMode,
+  onDragStartIssue,
+  onDragEndIssue,
   onOpenIssue,
   onRunIssue,
   renderIssueProjectBadge,
@@ -167,10 +214,13 @@ function IssueCard({
   canRunIssue: (
     issue: Pick<IssueRecord, "status" | "linkedSessionId">,
   ) => boolean;
+  draggable: boolean;
   toDescriptionExcerpt: (markdown: string) => string;
   sourceMode: "local" | "remote" | "mixed" | null;
+  onDragStartIssue: () => void;
+  onDragEndIssue: () => void;
   onOpenIssue: (issue: IssueRecord, trigger: HTMLElement | null) => void;
-  onRunIssue: (issue: RunDialogIssue, trigger: HTMLElement | null) => void;
+  onRunIssue: (issue: IssueRecord, trigger: HTMLElement | null) => void;
   renderIssueProjectBadge?: (issue: IssueRecord) => ReactNode;
 }) {
   const { messages, t } = useI18n();
@@ -178,7 +228,6 @@ function IssueCard({
   const mirror = readIssueMirror(toBoardRecord(issue));
   const metaId = `issue-card-meta-${issue.id}`;
   const titleIdentityId = `issue-card-identity-${issue.id}`;
-  const attentionId = `issue-card-attention-${issue.id}`;
   const descriptionId = `issue-card-description-${issue.id}`;
   const labelsId = `issue-card-labels-${issue.id}`;
   const hasLabels = issueHasVisibleLabels(issue);
@@ -193,6 +242,9 @@ function IssueCard({
         : undefined;
   const issueNumber = issueBoardNumberLabel(issue.number, mirror);
   const requestLabel = linkedRequestLabel(mirror);
+  const execLabel = issueExecutionBadgeLabel(issue, t);
+  const showLaunch = issue.status === "backlog" && isRunnable;
+  const hasFoot = showLaunch || execLabel != null || requestLabel != null;
   const issueIdentity = (
     <>
       <IssueSourceMark mirror={mirror} />
@@ -202,7 +254,6 @@ function IssueCard({
   const describedBy = [
     metaId,
     hasProjectBadge ? titleIdentityId : null,
-    issue.linkedSessionAttention === "requested" ? attentionId : null,
     issue.description ? descriptionId : null,
     hasLabels ? labelsId : null,
   ]
@@ -211,7 +262,23 @@ function IssueCard({
 
   return (
     <div role="listitem">
-      <div className="issue-card__shell" data-tone={tone}>
+      <div
+        className="issue-card__shell"
+        data-tone={tone}
+        draggable={draggable}
+        onDragStart={
+          draggable
+            ? (event) => {
+                if (event.dataTransfer) {
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("text/plain", String(issue.id));
+                }
+                onDragStartIssue();
+              }
+            : undefined
+        }
+        onDragEnd={draggable ? onDragEndIssue : undefined}
+      >
         <button
           ref={(element) => {
             if (element) {
@@ -262,9 +329,6 @@ function IssueCard({
             ) : (
               <span className="issue-card__title">{issue.title}</span>
             )}
-            {requestLabel ? (
-              <span className="issue-card__remote-note">{requestLabel}</span>
-            ) : null}
             {mirror.remoteClosedWhileRunning ? (
               <span className="issue-card__remote-note">
                 {t("issues.remoteClosed")}
@@ -280,17 +344,6 @@ function IssueCard({
                 {t("issues.syncFailed")}
               </span>
             ) : null}
-            {issue.linkedSessionAttention === "requested" ? (
-              <span
-                className="attention-marker issue-card__attention"
-                id={attentionId}
-              >
-                <span aria-hidden="true" className="attention-marker__dot" />
-                <span className="attention-marker__text">
-                  {messages.agentsFeature.attentionRequested}
-                </span>
-              </span>
-            ) : null}
             {issue.description ? (
               <span className="issue-card__description" id={descriptionId}>
                 {toDescriptionExcerpt(issue.description)}
@@ -298,25 +351,55 @@ function IssueCard({
             ) : null}
             <IssueLabelRow id={labelsId} issue={issue} />
           </div>
-          {isRunnable ? (
-            <button
-              aria-label={`${messages.issues.run} ${issue.title}`}
-              className="issue-card__run"
-              type="button"
-              onClick={(event) => {
-                onRunIssue(issue, event.currentTarget);
-              }}
-            >
-              <Play
-                aria-hidden="true"
-                fill="none"
-                size={14}
-                stroke="currentColor"
-                strokeWidth={2}
-              />
-            </button>
-          ) : null}
         </div>
+        {hasFoot ? (
+          <div
+            className="issue-card__foot"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <span className="issue-card__foot-badges">
+              {execLabel ? (
+                <span
+                  className="issue-card__foot-badge"
+                  data-exec-status={issue.linkedSessionStatus ?? undefined}
+                >
+                  <Bot aria-hidden="true" size={11} strokeWidth={2} />
+                  <span>{execLabel}</span>
+                </span>
+              ) : null}
+              {requestLabel ? (
+                <span className="issue-card__foot-badge">
+                  <GitPullRequest
+                    aria-hidden="true"
+                    size={11}
+                    strokeWidth={2}
+                  />
+                  <span>{requestLabel}</span>
+                </span>
+              ) : null}
+            </span>
+            {showLaunch ? (
+              <button
+                aria-label={`${messages.issues.run} ${issue.title}`}
+                className="issue-card__run"
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onRunIssue(issue, event.currentTarget);
+                }}
+              >
+                <Play
+                  aria-hidden="true"
+                  fill="none"
+                  size={12}
+                  stroke="currentColor"
+                  strokeWidth={2}
+                />
+                <span>{t("issues.launch")}</span>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </div>
   );

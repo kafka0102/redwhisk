@@ -1,11 +1,7 @@
-import {
-  useState,
-  type ComponentProps,
-  type JSX,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { Plus } from "lucide-react";
+import { type ComponentProps, type JSX, type ReactNode, type Ref } from "react";
 
+import { useI18n } from "../../shared/i18n/i18n";
 import { IssueBoardHeader, type IssueBoardPane } from "./issue-board-header";
 import { ChangeRequestPanel } from "./change-request-panel";
 import { IssuesKanban } from "./issues-kanban";
@@ -36,6 +32,13 @@ export function IssuesActivityHeader({
   issueSyncToolbar,
   changeRequestData,
   dragRegion,
+  boardView,
+  onBoardViewChange,
+  searchQuery,
+  onSearchQueryChange,
+  showCreate,
+  createButtonRef,
+  onCreateIssue,
   onPaneChange,
 }: {
   hideBoardHeader: boolean;
@@ -49,8 +52,16 @@ export function IssuesActivityHeader({
   issueSyncToolbar: ReactNode;
   changeRequestData: ChangeRequestData;
   dragRegion: boolean;
+  boardView: IssueBoardView;
+  onBoardViewChange: (view: IssueBoardView) => void;
+  searchQuery: string;
+  onSearchQueryChange: (query: string) => void;
+  showCreate: boolean;
+  createButtonRef: Ref<HTMLButtonElement | null>;
+  onCreateIssue: (trigger: HTMLElement | null) => void;
   onPaneChange: (pane: IssueBoardPane) => void;
 }): JSX.Element | null {
+  const { t } = useI18n();
   if (
     hideBoardHeader ||
     dialogMode != null ||
@@ -76,18 +87,38 @@ export function IssuesActivityHeader({
       />
     ) : undefined;
 
+  const createAction =
+    activePane === "issues" && showCreate ? (
+      <button
+        ref={createButtonRef}
+        aria-label={t("issues.newIssue")}
+        className="issue-board-mode__create"
+        title={t("issues.newIssue")}
+        type="button"
+        onClick={(event) => onCreateIssue(event.currentTarget)}
+      >
+        <Plus aria-hidden="true" size={14} strokeWidth={2} />
+        <span>{t("issues.newIssue")}</span>
+      </button>
+    ) : undefined;
+
   return (
     <IssueBoardHeader
       actions={actions}
+      boardView={boardView}
+      createAction={createAction}
       dragRegion={dragRegion}
       issueCount={issueCount}
       pane={activePane}
-      pullRequestCount={changeRequestData.response?.counts.open ?? null}
+      provider={provider}
+      pullRequestCount={changeRequestData.response?.counts?.open ?? null}
       pullRequestListCount={changeRequestData.response?.tabCount ?? null}
+      searchQuery={searchQuery}
       showPaneTabs={!hasExternalChangeRequestHandler}
       sourceMode={sourceMode}
-      provider={provider}
+      onBoardViewChange={onBoardViewChange}
       onPaneChange={onPaneChange}
+      onSearchQueryChange={onSearchQueryChange}
     />
   );
 }
@@ -105,9 +136,7 @@ export function IssuesActivityBoard({
   openChangeRequest,
   onOpenChangeRequestConsumed,
   onOpenLinkedIssue,
-  createButtonRef,
-  showCreate = false,
-  onCreateIssue,
+  searchQuery = "",
   dragRegion = false,
   stageSettings = DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   ...kanban
@@ -129,17 +158,18 @@ export function IssuesActivityBoard({
   openChangeRequest?: { provider: string; number: number } | null;
   onOpenChangeRequestConsumed?: () => void;
   onOpenLinkedIssue?: (issueId: number) => void;
-  createButtonRef: Ref<HTMLButtonElement | null>;
-  showCreate?: boolean;
-  onCreateIssue: (trigger: HTMLElement | null) => void;
+  searchQuery?: string;
   dragRegion?: boolean;
   stageSettings?: Pick<IssueBoardStageSettingsRecord, "enableCancelledStage">;
 } & ComponentProps<typeof IssuesKanban>): JSX.Element {
-  const [titleQuery, setTitleQuery] = useState("");
-  const filteredLanes = kanban.lanes.map((lane) => ({
-    ...lane,
-    issues: filterIssuesByTitle(lane.issues, titleQuery),
-  }));
+  const filteredLanes = kanban.lanes.map((lane) => {
+    const matched = filterIssuesByTitle(lane.issues, searchQuery);
+    return {
+      ...lane,
+      issues: matched,
+      total: searchQuery.trim().length > 0 ? matched.length : lane.total,
+    };
+  });
   const titleMatches = filteredLanes.flatMap((lane) => lane.issues);
   const listMatches = stageSettings.enableCancelledStage
     ? titleMatches
@@ -152,19 +182,12 @@ export function IssuesActivityBoard({
   );
   return (
     <>
-      {pane === "issues" ? (
+      {pane === "issues" && issueBoard.view === "list" ? (
         <IssueBoardModeBar
           bucket={issueBoard.bucket}
           closedCount={listMatches.length - openCount}
           openCount={openCount}
-          titleQuery={titleQuery}
-          view={issueBoard.view}
           onBucketChange={issueBoard.onBucketChange}
-          onTitleQueryChange={setTitleQuery}
-          onViewChange={issueBoard.onViewChange}
-          createButtonRef={createButtonRef}
-          showCreate={showCreate}
-          onCreateIssue={onCreateIssue}
         />
       ) : null}
       {pane === "pullRequests" ? (
@@ -189,6 +212,7 @@ export function IssuesActivityBoard({
           selectedIssueId={kanban.selectedIssueId}
           toDescriptionExcerpt={kanban.toDescriptionExcerpt}
           onOpenIssue={kanban.onOpenIssue}
+          onRunIssue={kanban.onRunIssue}
         />
       ) : (
         <IssuesKanban

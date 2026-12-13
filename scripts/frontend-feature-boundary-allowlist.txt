@@ -62,7 +62,6 @@ src/features/issues/issue-run/issue-run-dialog.tsx -> ../../settings/settings-co
 src/features/issues/issue-run/run-model-select.tsx -> ../../agents/agent-stream-types
 src/features/issues/issue-run/use-run-agent-model.ts -> ../../agents/agent-session-commands
 src/features/issues/issue-run/use-run-agent-model.ts -> ../../agents/agent-stream-types
-src/features/issues/issue-source-filter.tsx -> ../settings/issue-source-commands
 src/features/issues/issue-sync-toolbar.tsx -> ../settings/issue-source-commands
 src/features/issues/issues-activity-board.tsx -> ../settings/issue-source-commands
 src/features/issues/issues-activity.test.tsx -> ../agents/agent-session-commands

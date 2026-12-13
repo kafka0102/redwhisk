@@ -9,8 +9,10 @@ import {
 import { listIssues, type IssueRecord } from "./issue-commands";
 import type { IssueBoardRecord } from "./issue-mirror-commands";
 import { toBoardIssues } from "./issue-mirror-fields";
-import { issueBoardListInput } from "./issue-board-query";
-import type { IssueSourceFilter } from "./issue-source-filter";
+import {
+  issueBoardListInput,
+  type IssueSourceFilter,
+} from "./issue-board-query";
 import {
   EMPTY_FORM,
   ISSUE_PAGE_SIZE,
