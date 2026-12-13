@@ -13,6 +13,7 @@ import {
   SIDEBAR_RESIZE_STEP,
 } from "../../shared/layout/sidebar-width";
 import { StudioAgentsPanel } from "./agents/studio-agents-panel";
+import { StudioSkillsPanel } from "./skills/studio-skills-panel";
 import { StudioLabelsSection } from "./studio-labels-panel";
 import { StudioMenu } from "./studio-menu";
 import { StudioPlaceholderPanel } from "./studio-placeholder-panel";
@@ -153,6 +154,8 @@ export function StudioActivity({
           <div className={`studio-content studio-content--${activeSection}`}>
             {activeSection === "agents" ? (
               <StudioAgentsPanel />
+            ) : activeSection === "skills" ? (
+              <StudioSkillsPanel />
             ) : activeSection === "labels" ? (
               <StudioLabelsSection
                 projectId={selectedProjectId}

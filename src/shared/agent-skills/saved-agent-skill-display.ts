@@ -1,16 +1,14 @@
-import type { AgentType, SavedAgentSkillPath } from "./settings-commands";
+import type { AgentType } from "../agents/agent-type";
+import type { SavedAgentSkillPath } from "./managed-skill-commands";
 
 /** 列表与表单中 Agent 的固定展示顺序（ADR-0025 / ADR-0063）。 */
-export const SUPPORTED_AGENT_DISPLAY_ORDER = [
+const SUPPORTED_AGENT_DISPLAY_ORDER = [
   "codex",
   "claude",
   "opencode",
   "grok",
   "antigravity",
 ] as const;
-
-export type SupportedAgentDisplayType =
-  (typeof SUPPORTED_AGENT_DISPLAY_ORDER)[number];
 
 export interface SkillPathEntry {
   agentType: string;
@@ -38,7 +36,7 @@ function agentDisplayRank(agentType: string): number {
 }
 
 /**
- * 将 skill_paths 按 Agent 去重分组，固定顺序 Codex→Claude→OpenCode→Grok；
+ * 将 skill_paths 按 Agent 去重分组，固定顺序 Codex→Claude→OpenCode→Grok→Antigravity；
  * 未知 agentType 排在已知之后并按名称排序。同一 Agent 多路径全部保留在 paths。
  */
 export function groupSupportedAgents(
@@ -69,10 +67,7 @@ export function groupSupportedAgents(
     left.localeCompare(right),
   );
   for (const agentType of remaining) {
-    const agentPaths = grouped.get(agentType);
-    if (!agentPaths || agentPaths.length === 0) {
-      continue;
-    }
+    const agentPaths = grouped.get(agentType)!;
     ordered.push({ agentType, paths: agentPaths });
   }
 
@@ -133,9 +128,6 @@ function pathMatchesSkillRoot(path: string, rootFragment: string): boolean {
     /^\/+|\/+$/g,
     "",
   );
-  if (fragment.length === 0) {
-    return false;
-  }
   return (
     normalized === fragment ||
     normalized.startsWith(`${fragment}/`) ||
@@ -186,7 +178,7 @@ export function selectPreferredSkillPath(
     }
     return left.localeCompare(right);
   });
-  return uniquePaths[0] ?? null;
+  return uniquePaths[0];
 }
 
 /**
@@ -196,16 +188,8 @@ export function selectPreferredSkillPath(
 export function preferredSkillPathEntries(
   paths: readonly SkillPathEntry[],
 ): SavedAgentSkillPath[] {
-  return groupSupportedAgents(paths).flatMap((group) => {
-    const preferred = selectPreferredSkillPath(group.agentType, group.paths);
-    if (!preferred) {
-      return [];
-    }
-    return [
-      {
-        agentType: group.agentType as AgentType,
-        path: preferred,
-      },
-    ];
-  });
+  return groupSupportedAgents(paths).map((group) => ({
+    agentType: group.agentType as AgentType,
+    path: selectPreferredSkillPath(group.agentType, group.paths)!,
+  }));
 }

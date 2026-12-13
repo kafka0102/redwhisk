@@ -6,7 +6,6 @@ import type { ProjectSummary } from "../../app/app";
 import { invokeCommand } from "../../shared/commands/command-client";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { selectShadcnOption } from "../../test/select-helpers";
-import { SkillsSettingsPanel } from "./settings-skills-panel";
 import { getUserProfile, updateUserProfile } from "./settings-commands";
 import { UnifiedSettingsActivity } from "./unified-settings-activity";
 import type { UnifiedSettingsSection } from "./unified-settings-types";
@@ -609,27 +608,6 @@ describe("UnifiedSettingsActivity project panels regression", () => {
     expect(screen.getByLabelText("Worktree setup after creation")).toHaveValue(
       "go mod download",
     );
-  });
-
-  it("keeps legacy SkillsSettingsPanel renderable until studio migration ticket lands", () => {
-    render(
-      <I18nProvider fixedLocale="zh">
-        <SkillsSettingsPanel
-          addForm={null}
-          deletingSkillId={null}
-          editingSkill={null}
-          errorMessage={null}
-          loadState="ready"
-          skills={[]}
-          projectId={1}
-          onAddFormChange={vi.fn()}
-          onDeleteSkill={vi.fn()}
-          onEditingSkillChange={vi.fn()}
-          onSkillSaved={vi.fn()}
-        />
-      </I18nProvider>,
-    );
-    expect(screen.getByText("暂无技能配置")).toBeInTheDocument();
   });
 });
 

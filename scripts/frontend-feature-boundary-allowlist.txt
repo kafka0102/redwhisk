@@ -80,7 +80,6 @@ src/features/project/create-project-issues-step.tsx -> ../settings/settings-issu
 src/features/project/project-commands.ts -> ../settings/issue-source-commands
 src/features/settings/about-panel.tsx -> ../app-update/open-release-page
 src/features/settings/about-panel.tsx -> ../app-update/use-update-status
-src/features/settings/saved-agent-skill-form.tsx -> ../agents/agent-visuals
 src/features/settings/settings-general-panel.test.tsx -> ../project/project-commands
 src/features/settings/settings-general-panel.test.tsx -> ../project/project-forge-commands
 src/features/settings/settings-general-panel.tsx -> ../project/project-commands
@@ -91,7 +90,6 @@ src/features/settings/settings-issues-panel.test.tsx -> ../project/project-comma
 src/features/settings/settings-issues-panel.test.tsx -> ../project/project-forge-commands
 src/features/settings/settings-issues-panel.tsx -> ../project/project-commands
 src/features/settings/settings-issues-panel.tsx -> ../project/project-forge-commands
-src/features/settings/settings-skills-panel.tsx -> ../agents/agent-visuals
 src/features/terminals/project-terminal.tsx -> ../agents/agent-terminal-events
 src/shared/commands/command-client.test.ts -> ../../features/agents/agent-session-commands
 src/shared/commands/command-client.test.ts -> ../../features/issues/issue-commands

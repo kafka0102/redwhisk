@@ -99,6 +99,34 @@ export interface SavedAgentSkillDeleteImpact {
   teamMemberRefs: SavedAgentSkillTeamMemberRef[];
 }
 
+export interface SaveSavedAgentSkillInput {
+  id?: number;
+  name: string;
+  scope: AgentSkillScope;
+  projectId?: number | null;
+  skillPaths: SavedAgentSkillPath[];
+}
+
+export interface DeleteSavedAgentSkillInput {
+  id: number;
+}
+
+export function saveSavedAgentSkill(
+  input: SaveSavedAgentSkillInput,
+): Promise<SavedAgentSkillRecord> {
+  return invokeCommand<SavedAgentSkillRecord>("save_saved_agent_skill", {
+    input,
+  });
+}
+
+export function deleteSavedAgentSkill(
+  input: DeleteSavedAgentSkillInput,
+): Promise<void> {
+  return invokeCommand<void>("delete_saved_agent_skill", {
+    input,
+  });
+}
+
 export function installSkillFromGit(
   input: InstallSkillFromGitInput,
 ): Promise<InstallSkillResult> {

@@ -1,4 +1,3 @@
-import { invokeCommand } from "../../shared/commands/command-client";
 import type { AgentSkillScope } from "../../shared/agent-skills/agent-skill-commands";
 import type {
   SavedAgentSkillPath,
@@ -33,19 +32,6 @@ export {
 } from "../../shared/commands/agent-profile-commands";
 
 export {
-  listAgentSkills,
-  reconcileSavedAgentSkills,
-  refreshAgentSkills,
-  type AgentSkillListResponse,
-  type AgentSkillRecord,
-  type AgentSkillRefreshStatus,
-  type AgentSkillScope,
-  type ListAgentSkillsInput,
-  type ReconcileSavedAgentSkillsInput,
-  type RefreshAgentSkillsInput,
-  type RefreshAgentSkillsResult,
-} from "../../shared/agent-skills/agent-skill-commands";
-export {
   isGlobalLabelOverridden,
   listProjectLabels,
   type ListProjectLabelsInput,
@@ -59,19 +45,12 @@ export {
   type SavedAgentSkillListResponse,
 } from "../../shared/agent-skills/managed-skill-commands";
 
-export interface SaveSavedAgentSkillInput {
-  id?: number;
-  name: string;
-  scope: AgentSkillScope;
-  projectId?: number | null;
-  skillPaths: SavedAgentSkillPath[];
-}
-
-export interface DeleteSavedAgentSkillInput {
-  id: number;
-}
-
-export type { SavedAgentSkillPath, SavedAgentSkillRecord, SkillSourceKind };
+export type {
+  AgentSkillScope,
+  SavedAgentSkillPath,
+  SavedAgentSkillRecord,
+  SkillSourceKind,
+};
 
 export {
   USER_PROFILE_CHANGED_EVENT,
@@ -81,19 +60,3 @@ export {
   type UserProfileChangedEvent,
   type UserProfileRecord,
 } from "../../shared/commands/user-profile-commands";
-
-export function saveSavedAgentSkill(
-  input: SaveSavedAgentSkillInput,
-): Promise<SavedAgentSkillRecord> {
-  return invokeCommand("save_saved_agent_skill", {
-    input,
-  });
-}
-
-export function deleteSavedAgentSkill(
-  input: DeleteSavedAgentSkillInput,
-): Promise<void> {
-  return invokeCommand("delete_saved_agent_skill", {
-    input,
-  });
-}

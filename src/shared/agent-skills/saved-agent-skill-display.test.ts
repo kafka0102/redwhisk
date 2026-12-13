@@ -88,6 +88,15 @@ describe("orderSkillPathEntries", () => {
       "grok:/g-a",
       "grok:/g-b",
     ]);
+
+    const unknownOrdered = orderSkillPathEntries([
+      { agentType: "zeta", path: "/z" },
+      { agentType: "alpha", path: "/a" },
+    ]);
+    expect(unknownOrdered.map((entry) => entry.agentType)).toEqual([
+      "alpha",
+      "zeta",
+    ]);
   });
 });
 
@@ -199,6 +208,9 @@ describe("selectPreferredSkillPath", () => {
     expect(selectPreferredSkillPath("codex", ["/only/path/SKILL.md"])).toBe(
       "/only/path/SKILL.md",
     );
+    expect(
+      selectPreferredSkillPath("custom-agent", ["/z/SKILL.md", "/a/SKILL.md"]),
+    ).toBe("/a/SKILL.md");
   });
 });
 

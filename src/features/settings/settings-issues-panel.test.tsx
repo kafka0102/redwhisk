@@ -41,7 +41,6 @@ const toastErrorMock = vi.mocked(toast.error);
 vi.mock("./settings-commands", () => ({
   deleteAgentProfile: vi.fn(),
   deleteProjectLabel: vi.fn(),
-  deleteSavedAgentSkill: vi.fn(),
   detectCodexCommand: vi.fn(async () => ({ command: "codex" })),
   listAgentProfiles: vi.fn(async () => ({ profiles: [] })),
   listAgentSkills: vi.fn(async () => ({ skills: [] })),

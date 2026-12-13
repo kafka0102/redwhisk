@@ -100,7 +100,6 @@ export interface I18nMessages {
     labelStatus: string;
     loading: string;
     loadingLabels: string;
-    loadingSkills: string;
     loadingTerminals: string;
     menuLabel: string;
     name: string;
@@ -115,7 +114,6 @@ export interface I18nMessages {
     save: string;
     saving: string;
     scope: string;
-    skillLoadFailed: string;
     splitterLabel: string;
     status: string;
     terminalPath: string;
@@ -128,22 +126,7 @@ export interface I18nMessages {
     worktreePath: string;
     worktreeSetupAfterCreation: string;
     colorPresets: string;
-    noMatches: string;
-    skills: string;
-    newSkill: string;
-    noSkillsSaved: string;
-    editSkill: string;
     manageSkills: string;
-    skillPaths: string;
-    supportedAgents: string;
-    skillsRefreshed: string;
-    skillsRefreshedWithChanges: (count: number) => string;
-    notDetected: string;
-    notDetectedTooltip: string;
-    selectSkillName: string;
-    searchSkillName: string;
-    skillNameDuplicate: string;
-    skillNameRequired: string;
   };
   projectHome: {
     chooseFolder: string;

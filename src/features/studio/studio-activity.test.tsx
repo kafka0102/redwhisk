@@ -192,6 +192,26 @@ function setupStudioInvokeMock(state: MockStudioBackendState) {
               : [...state.globalSkills],
         };
       }
+      case "reconcile_saved_agent_skills":
+        return { changedCount: 0 };
+      case "read_saved_agent_skill_content": {
+        const id = Number(input.id ?? 1);
+        return {
+          skillId: id,
+          content: "# Skill",
+          editable: false,
+          resolvedPath: null,
+          contentSha256: null,
+        };
+      }
+      case "get_saved_agent_skill_delete_impact":
+        return {
+          skillId: Number(input.id ?? 1),
+          sourceKind: "local",
+          location: null,
+          labelRefs: [],
+          teamMemberRefs: [],
+        };
       case "list_agent_profiles":
         return { profiles: [] };
       case "discover_local_agent_clis":
@@ -289,7 +309,9 @@ describe("StudioActivity", () => {
 
     await user.click(screen.getByRole("button", { name: "技能" }));
     expect(screen.getByRole("heading", { name: "技能" })).toBeInTheDocument();
-    expect(screen.getByText("即将上线")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "添加技能" }),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "小队" }));
     expect(screen.getByRole("heading", { name: "小队" })).toBeInTheDocument();
@@ -430,7 +452,7 @@ describe("StudioActivity", () => {
     });
     expect(toastSuccessMock).toHaveBeenCalled();
 
-    // 切换回 skills 占位（受控 rerender）
+    // 切换回 skills（受控 rerender）
     rerender(
       <I18nProvider fixedLocale="zh">
         <StudioActivity
@@ -441,6 +463,9 @@ describe("StudioActivity", () => {
       </I18nProvider>,
     );
     expect(screen.getByRole("heading", { name: "技能" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: /label-skill-b/ }),
+    ).toBeInTheDocument();
   });
 
   it("无项目模式下标签页锁定 global scope，新建标签禁用项目范围", async () => {
@@ -456,7 +481,9 @@ describe("StudioActivity", () => {
     const scopeCombobox = screen.getByRole("combobox", { name: "范围" });
     expect(scopeCombobox).toHaveTextContent("全局");
     await user.click(scopeCombobox);
-    expect(screen.getByRole("option", { name: "全局" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("option", { name: "全局" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "项目" })).toBeNull();
     await user.click(screen.getByRole("option", { name: "全局" }));
     await user.click(screen.getByRole("button", { name: "关闭" }));

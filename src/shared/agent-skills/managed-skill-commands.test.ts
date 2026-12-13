@@ -7,11 +7,13 @@ vi.mock("../commands/command-client", () => ({
 }));
 
 import {
+  deleteSavedAgentSkill,
   getSavedAgentSkillDeleteImpact,
   installSkillFromGit,
   installSkillFromZip,
   listSessionSkillReceipts,
   readSavedAgentSkillContent,
+  saveSavedAgentSkill,
   updateManagedSkill,
   updateManagedSkillContent,
 } from "./managed-skill-commands";
@@ -136,6 +138,41 @@ describe("managed-skill-commands", () => {
     expect(invokeCommandMock).toHaveBeenCalledWith(
       "list_session_skill_receipts",
       { input: { sessionId: 42 } },
+    );
+  });
+
+  it("saveSavedAgentSkill and deleteSavedAgentSkill forward inputs to Tauri commands", async () => {
+    const saved = { id: 9, name: "demo" };
+    invokeCommandMock
+      .mockResolvedValueOnce(saved)
+      .mockResolvedValueOnce(undefined);
+
+    await expect(
+      saveSavedAgentSkill({
+        name: "demo",
+        scope: "global",
+        projectId: null,
+        skillPaths: [{ agentType: "codex", path: "/tmp/demo" }],
+      }),
+    ).resolves.toBe(saved);
+    await expect(deleteSavedAgentSkill({ id: 9 })).resolves.toBeUndefined();
+
+    expect(invokeCommandMock).toHaveBeenNthCalledWith(
+      1,
+      "save_saved_agent_skill",
+      {
+        input: {
+          name: "demo",
+          scope: "global",
+          projectId: null,
+          skillPaths: [{ agentType: "codex", path: "/tmp/demo" }],
+        },
+      },
+    );
+    expect(invokeCommandMock).toHaveBeenNthCalledWith(
+      2,
+      "delete_saved_agent_skill",
+      { input: { id: 9 } },
     );
   });
 });

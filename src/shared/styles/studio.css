@@ -306,6 +306,7 @@
   flex-direction: column;
   gap: 12px;
   padding: 12px;
+  min-width: 0;
 }
 
 .studio-seg-ctrl {
@@ -365,8 +366,148 @@
   word-break: break-all;
 }
 
+/* 工作室 → 技能（筛选、双轨列表、Markdown 编辑/预览与添加弹窗） */
+.studio-search-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  width: 210px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-panel);
+  color: var(--color-text-muted);
+}
+
+.studio-search-mini:focus-within {
+  border-color: var(--color-focus-ring);
+}
+
+.studio-search-mini__input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  color: var(--color-text);
+  outline: none;
+}
+
+.studio-skill-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out;
+}
+
+.studio-skill-row:hover {
+  background: var(--color-surface-panel);
+}
+
+.studio-skill-row[aria-current="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-surface-panel);
+}
+
+.studio-md-editor {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.studio-md-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-panel);
+}
+
+.studio-md-toolbar__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.studio-md-toolbar__btn:hover {
+  background: var(--color-surface-muted);
+}
+
+.studio-md-textarea {
+  width: 100%;
+  min-height: 200px;
+  padding: 10px 12px;
+  border: 0;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  resize: vertical;
+  outline: none;
+}
+
+.studio-md-preview {
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-panel);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.studio-md-preview pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.studio-md-preview--embedded {
+  border: 0;
+  border-radius: 0;
+  background: var(--color-surface);
+}
+
+.studio-zip-dropcard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-panel);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .studio-agent-row {
+  .studio-agent-row,
+  .studio-skill-row {
     transition: none;
   }
 }
