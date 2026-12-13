@@ -21,7 +21,9 @@
 ## 上游承接
 
 - 开工时基于最新 `base` 分支，以 `base` 分支已合入代码与前序任务完成记录为唯一基准。
-- **承接任务 06（`#19`）**：复用「执行」工作区「小队协作」Tab 容器、多 Tab 管理器以及全场景统一 Composer 组件。
+- **承接任务 06（`#19`）**：
+  - **「小队协作」Tab 与 `member:${number}` 保活宿主**：`SessionWorkspaceTabs`（`src/features/agents/session-workspace/session-workspace-tabs.tsx`）、`AgentsSessionPane`（`src/features/agents/session-pane/agents-session-pane.tsx`）与 `SingleWindowSessionsPane`（`src/features/agents/single-window/single-window-sessions-pane.tsx`）已支持 `executionKind="team"` 时首 Tab 展示为「小队协作」并渲染 `teamCollabContent` 槽位（注意当前 `SingleWindowSessionsPaneProps` 接收单槽位 `teamCollabContent?: ReactNode`，T08 可按 `selectedSession` 动态生成传入或扩展按 `sessionId` 映射），同时支持 `memberTabs` / `memberTabsBySessionId` 渲染 `member:${number}` 保活成员 Tab；右侧 `ExecutionRightDock` / `SessionSidePanel` / `SessionSubagentPanel`（`src/features/agents/session-side-panel/session-subagent-panel.tsx`）已提供 `TeamMemberCardItem` 三段分层卡片与 `onOpenMemberTab` 点击直接打开/聚焦对应成员 Tab（小队协作成员日志 `📄` 按钮可直接复用 `makeMemberWorkspaceTab(memberSessionId)` 与同一跳转链）。
+  - **全场景统一 Composer 与运行中插话接口**：`UnifiedComposerShell`（`src/features/agents/composer/unified-composer-shell.tsx`）与 `AgentComposer`（`src/features/agents/composer/agent-composer.tsx`，`AgentComposerProps` 定义于 `src/features/agents/composer/composer-types.ts`）已提供 `steerTargetName?: string | null`（非空时顶部渲染 `.composer-steer-bar` 插话提示条）与 `onCustomSubmit?: (payload: { message: string; attachments: ComposerAttachment[] }) => Promise<void> | void`（拦截默认会话发送链供小队协作流或成员插话自定义发送），并内置 `EffortSignalIcon`（`src/features/agents/composer/effort-level-icon.tsx`）4 格渐进信号柱推理等级、多附件与模型切换能力。
 - **承接任务 07（`#20`）**：订阅确定性引擎广播的节点启动、阶段完成、人工门禁停泊与底层节点 Session 的实时流式事件流（参考 [消息流归约器](../../../../src/features/agents/message-stream/message-stream-reducer.ts) 与 [运行中插话机制](../../../../src/features/agents/composer/steer-running-turn.ts)）。
 
 ---
@@ -69,7 +71,7 @@
 
 ## 计划校准
 
-（待开工校准）
+（待开工校准；已同步任务 06 `#19` 实际交付的 `SessionWorkspaceTabs` `executionKind="team"` / `teamCollabContent` / `member:${number}` 槽位、`TeamMemberCardItem` / `onOpenMemberTab` 与 `UnifiedComposerShell` / `AgentComposer` `steerTargetName` + `onCustomSubmit` 契约，见「上游承接」）
 
 ## 完成记录
 

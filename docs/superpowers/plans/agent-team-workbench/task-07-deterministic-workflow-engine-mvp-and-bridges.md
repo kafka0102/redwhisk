@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 待开始 |
+| 状态 | 可开始 |
 | GitHub Issue | [#20](https://github.com/kafka0102/redwhisk/issues/20) |
 | 前置依赖 | [任务 02（`#15`）](./task-02-loosen-issue-session-1to1-and-worktree-refcount.md)、[任务 03（`#16`）](./task-03-studio-nav-global-agents-and-dual-track-skills.md)、[任务 04（`#17`）](./task-04-global-teams-workflows-and-multi-link-labels.md)、[任务 05（`#18`）](./task-05-issues-board-pr-flow-detail-and-smart-launch.md)、[任务 06（`#19`）](./task-06-execution-workbench-tabs-rail-and-unified-composer.md) |
 | 直接后续 | [任务 08（`#21`）](./task-08-team-collab-streaming-steer-and-auto-fold.md)、[任务 09（`#22`）](./task-09-unified-issue-links-tracker-port-and-outbox-sync.md) |
@@ -38,7 +38,10 @@
   - **标准化启动载荷与 T07 替换点**：`src/features/issues/issue-run/smart-launch-model.ts` 已正式导出 `WorkflowNodeOverride`、`WorkflowLaunchPayload`（`{ mode: "workflow", workflowId, teamId, overrides }`）、`DirectLaunchPayload`（`{ mode: "direct", agentProfileId, model, skillId }`）与 `SmartLaunchPayload`；当前 `submitIssueRunLaunch`（`src/features/issues/issue-run/issue-run-submit.ts`）通过 `resolveWorkflowTransitionLaunch` 过渡调用 `startAgentSession` 启动首个启用 AI 节点会话，T07 可直接替换为确定性工作流引擎启动入口。
   - **后端 `planning` 启动放行**：`validate_issue_session_launch_policy`（`src-tauri/src/features/agent_session/multi_session_launch.rs`）已放行 `IssueStatus::Planning` 与 `IssueStatus::Backlog` 的单会话及多会话启动，T07 调度工作流首节点或直接会话时无需重复放宽 `planning` 策略。
   - **项目默认工作流与本地评论基础设施**：`ProjectSummary`、`ProjectListItem`（`src-tauri/src/types/project.rs`）与 `ProjectRecord` 已包含 `defaultWorkflowId`，`UpdateProjectSettingsInput` 支持三态 `default_workflow_id`；`add_issue_comment`（`src-tauri/src/features/issue/comment_commands.rs`）与 `issue-timeline-changed` 已提供标准本地评论写入与广播范式。
-- **承接任务 06（`#19`）**：向「执行」工作区推送运行状态、待人工确认通知（触发任务 06 的角标与银白扫光）和成员会话映射，接通双向桥入口。
+- **承接任务 06（`#19`）**：
+  - **工作台壳层与待确认/卡片元信息注入点**：`UseSingleWindowWorkbenchOptions`（`src/app/single-window/use-single-window-workbench.ts`）已提供 `externalWaitingConfirmSessionIds?: ReadonlySet<number>` 透传至 `useExecutionAttention`（`src/app/single-window/use-execution-attention.ts`）与 `execution-attention.ts`（`isSessionWaitingConfirmation`、`reconcileAttentionSnapshot`），T07 只需在 `SingleWindowWorkbenchApp`（`src/app/single-window/single-window-workbench-app.tsx`，已支持 `executionMetaBySessionId?: Readonly<Record<number, ExecutionDisplayMeta>>`）补充透传等待确认会话集合，即可驱动左导航「执行」角标与 `.exec-item--attention` 银白扫光；`ExecutionDisplayMeta`（`src/features/agents/single-window/execution-card-model.ts`）支持 `kind`（`"team" | "agent" | "chat"`）、`stageLabel`、`teamName`、`activeMemberAgentType`、`activeNodeStatus`（为 `"waiting_approval"` 时自动映射卡片确认红点与顶栏门禁主动作）。
+  - **双向桥与右栏/多 Tab 宿主契约**：`SingleWindowSessionsPaneProps`（`src/features/agents/single-window/single-window-sessions-pane.tsx`）已定义 `executionMetaBySessionId`、`teamCollabContent`、`memberTabsBySessionId`（`SessionWorkspaceMemberTab[]`）、`teamMembersBySessionId`（`TeamMemberCardItem[]`）、`onOpenIssue`、`onPromoteToWorkflow`、`onApproveTeamGate`、`onRerunTeamUpstream`（注意当前 `SingleWindowWorkbenchApp` 尚未向上透传这组 `team*` / `onPromoteToWorkflow` / `onApproveTeamGate` / `onRerunTeamUpstream` props，T07 需在 `SingleWindowWorkbenchApp` 接入工作流态并透传）；未传 `onPromoteToWorkflow` 时拆分菜单与右抽屉默认条件隐去空壳按钮，传入后即时启用「转为工作流 / 升级为小队工作流」入口。
+  - **右抽屉成员卡直开保活 Tab**：`ExecutionRightDock`（`src/features/agents/session-side-panel/execution-right-dock.tsx`）、`SessionSidePanel`（`src/features/agents/session-side-panel/session-side-panel.tsx`）与 `SessionSubagentPanel`（`src/features/agents/session-side-panel/session-subagent-panel.tsx`）均暴露 `onOpenMemberTab?: (member: TeamMemberCardItem) => void`，其中 `SingleWindowSessionsPane` 已将其桥接至 `workspaceCache.selectWorkspaceTabForSession(selectedSession.sessionId, makeMemberWorkspaceTab(member.sessionId))`（`makeMemberWorkspaceTab` 生成 `SessionWorkspaceTabs` 的 `member:${number}` 保活 Tab）；右栏「当前执行任务信息」抽屉已通过 `SessionSkillReceiptsSection`（`src/features/agents/session-side-panel/session-skill-receipts-section.tsx`）调用 `listSessionSkillReceipts` 展示技能物化回执。
 
 ---
 
@@ -95,7 +98,7 @@
 
 ## 计划校准
 
-（待开工校准；已同步任务 04 `#17` 实际落盘的 `0076` 六张配置表、`WorkflowNodeConfig` 四原语与 `get_workflow_execution_snapshot` 冻结快照契约，以及任务 05 `#18` 交付的 `SmartLaunchPayload`、`resolveWorkflowTransitionLaunch` 替换点与 `planning` 启动放行，见「上游承接」）
+（待开工校准；已同步任务 04 `#17` 实际落盘的 `0076` 六张配置表、`WorkflowNodeConfig` 四原语与 `get_workflow_execution_snapshot` 冻结快照契约，任务 05 `#18` 交付的 `SmartLaunchPayload`、`resolveWorkflowTransitionLaunch` 替换点与 `planning` 启动放行，以及任务 06 `#19` 交付的 `externalWaitingConfirmSessionIds`、`ExecutionDisplayMeta`、`SingleWindowSessionsPaneProps` 门禁/工作流回调与 `member:${number}` 保活 Tab 契约，见「上游承接」）
 
 ## 完成记录
 

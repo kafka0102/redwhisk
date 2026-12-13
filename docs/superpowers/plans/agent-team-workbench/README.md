@@ -11,7 +11,7 @@
 | 主设计文档 2 | [统一 Issue 来源与进度同步设计](../../specs/2026-12-11-unified-issue-source-and-progress-sync-design.md) |
 | 最终交互原型 | [Agent Team 工作台交互原型](../../specs/agent-team-workbench-prototype/index.html) |
 | 基线分支 | 以合入后的仓库 `base` 分支为准（每个任务均基于最新 `base` 分支开启并校准） |
-| 状态 | 进行中（已完成任务 5 / `#18`，待启动任务 6 / `#19`） |
+| 状态 | 进行中（已完成任务 6 / `#19`，待启动任务 7 / `#20`） |
 
 ---
 
@@ -24,8 +24,8 @@
 | T03 | [任务 03：「工作室」导航、纯全局智能体与双轨技能](./task-03-studio-nav-global-agents-and-dual-track-skills.md) | [#16](https://github.com/kafka0102/redwhisk/issues/16) | 已完成 | T02（`#15`） | T04（`#17`）、T05（`#18`）、T06（`#19`）、T07（`#20`） | 左侧新增「工作室」与沉底「设置」浅色分层；纯全局智能体探测重构；Git/ZIP 托管与本机引用双轨技能及指针式物化 |
 | T04 | [任务 04：纯全局「小队」「工作流」与「多关联标签」](./task-04-global-teams-workflows-and-multi-link-labels.md) | [#17](https://github.com/kafka0102/redwhisk/issues/17) | 已完成 | T03（`#16`） | T05（`#18`）、T07（`#20`） | 小队列表+双 Tab 详情+成员配置；工作流列表→编排画布（仅编排进行中，返工默认 1 轮）；标签多关联工作流与技能 |
 | T05 | [任务 05：Issues 双模式看板、全宽 PR 详情流与智能启动](./task-05-issues-board-pr-flow-detail-and-smart-launch.md) | [#18](https://github.com/kafka0102/redwhisk/issues/18) | 已完成 | T01（`#14`）、T04（`#17`） | T06（`#19`）、T07（`#20`）、T09（`#22`） | 单项目/`All` 双模式看板列表与全宽 PR 列表→详情；纯「返回」`BackButton`；精简详情与 3 类头像+`add_issue_comment`；双模式启动弹窗与项目默认工作流设置 |
-| T06 | [任务 06：「执行」工作区、对齐卡片、多 Tab 与统一输入框](./task-06-execution-workbench-tabs-rail-and-unified-composer.md) | [#19](https://github.com/kafka0102/redwhisk/issues/19) | 可开始 | T02（`#15`）、T03（`#16`）、T05（`#18`） | T07（`#20`）、T08（`#21`） | 「执行」角标与银白扫光提醒；3 行左对齐卡片；多 Tab 与右固定 38px 工具栏；全场景统一 Composer（+附件、切模型、信号柱等级） |
-| T07 | [任务 07：Rust 确定性工作流引擎 MVP 与双向桥](./task-07-deterministic-workflow-engine-mvp-and-bridges.md) | [#20](https://github.com/kafka0102/redwhisk/issues/20) | 待开始 | T02（`#15`）、T03（`#16`）、T04（`#17`）、T06（`#19`） | T08（`#21`）、T09（`#22`） | 冻结快照 Run 状态机、4 类节点原语、持久暂停、`submit_gate_result` MCP、单次返工 `rejectTo`、单会话↔工作流双向桥 |
+| T06 | [任务 06：「执行」工作区、对齐卡片、多 Tab 与统一输入框](./task-06-execution-workbench-tabs-rail-and-unified-composer.md) | [#19](https://github.com/kafka0102/redwhisk/issues/19) | 已完成 | T02（`#15`）、T03（`#16`）、T05（`#18`） | T07（`#20`）、T08（`#21`） | 「执行」角标与银白扫光提醒；3 行左对齐卡片；多 Tab 与右固定 38px 工具栏；全场景统一 Composer（+附件、切模型、信号柱等级） |
+| T07 | [任务 07：Rust 确定性工作流引擎 MVP 与双向桥](./task-07-deterministic-workflow-engine-mvp-and-bridges.md) | [#20](https://github.com/kafka0102/redwhisk/issues/20) | 可开始 | T02（`#15`）、T03（`#16`）、T04（`#17`）、T06（`#19`） | T08（`#21`）、T09（`#22`） | 冻结快照 Run 状态机、4 类节点原语、持久暂停、`submit_gate_result` MCP、单次返工 `rejectTo`、单会话↔工作流双向桥 |
 | T08 | [任务 08：小队协作流式交互、插话回执与完成重排](./task-08-team-collab-streaming-steer-and-auto-fold.md) | [#21](https://github.com/kafka0102/redwhisk/issues/21) | 待开始 | T06（`#19`）、T07（`#20`） | T10（`#23`） | 多 Agent 评论式统一流、运行中 `↳ 插话 / ✓ 已读取` 嵌回步骤流、阶段完成原地折成 1 行分隔条+结论+`📄`开 Tab |
 | T09 | [任务 09：统一 `issue_links`、`TrackerPort` 与 Outbox 回写](./task-09-unified-issue-links-tracker-port-and-outbox-sync.md) | [#22](https://github.com/kafka0102/redwhisk/issues/22) | 待开始 | T01（`#14`）、T05（`#18`）、T07（`#20`） | T10（`#23`） | 泛化 `issue_links` 多关联与扩缩迁移；Outbox 异步原地进度卡；GitHub/GitLab 改评论与拉取远程评论时间轴；本地推送关联 |
 | T10 | [任务 10：Multica 适配器、`@` 协作指令与 Retro 闭环](./task-10-multica-adapter-directives-and-retro-loop.md) | [#23](https://github.com/kafka0102/redwhisk/issues/23) | 待开始 | T08（`#21`）、T09（`#22`） | 无（收官 `#13`） | Multica PAT 钥匙串存储与四条防误触红线；子工作流/子 Issue/`@` 修订指令；RunEval 与 `retro` 聚合复盘；收官 `#13` |
