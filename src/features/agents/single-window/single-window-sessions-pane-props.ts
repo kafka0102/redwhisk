@@ -84,6 +84,105 @@ export function resolveMemberTabSwitchMeta(a: {
   };
 }
 
+export interface TeamCollabWorkspaceActions {
+  onOpenFilePath: (filePath: string, sourceSessionId?: number | null) => void;
+  onOpenDiffPath: (filePath: string, sourceSessionId?: number | null) => void;
+  onOpenChangesDrawer: () => void;
+}
+
+export interface MemberTabRenderContext {
+  isActive: boolean;
+  onOpenFilePath: (sessionId: number, filePath: string) => void;
+}
+
+function openSessionWorkspacePath(
+  openFn: (
+    targetSessionId: number,
+    filePath: string,
+    readSessionId?: number | null,
+  ) => void,
+  selectedSessionId: number,
+  filePath: string,
+  sourceSessionId?: number | null,
+): void {
+  const readId =
+    sourceSessionId != null && sourceSessionId > 0
+      ? sourceSessionId
+      : selectedSessionId;
+  openFn(selectedSessionId, filePath, readId);
+}
+
+function buildTeamCollabWorkspaceActions(input: {
+  selectedSessionId: number;
+  workspaceCache: Pick<
+    WorkspaceCache,
+    "openFilePathForSession" | "openChangePathForSession" | "setSidePanelTab"
+  >;
+  setIsSidePanelOpen: Dispatch<SetStateAction<boolean>>;
+}): TeamCollabWorkspaceActions {
+  const { selectedSessionId, workspaceCache, setIsSidePanelOpen } = input;
+  return {
+    onOpenFilePath: (filePath, sourceSessionId) =>
+      openSessionWorkspacePath(
+        workspaceCache.openFilePathForSession,
+        selectedSessionId,
+        filePath,
+        sourceSessionId,
+      ),
+    onOpenDiffPath: (filePath, sourceSessionId) =>
+      openSessionWorkspacePath(
+        workspaceCache.openChangePathForSession,
+        selectedSessionId,
+        filePath,
+        sourceSessionId,
+      ),
+    onOpenChangesDrawer: () => {
+      if (selectedSessionId <= 0) {
+        return;
+      }
+      workspaceCache.setSidePanelTab("changes");
+      setIsSidePanelOpen(true);
+    },
+  };
+}
+
+function resolveMemberTabsForPane(input: {
+  selectedSessionId: number;
+  memberTabs: SessionWorkspaceMemberTab[] | undefined;
+  activeMemberSessionId: number | null;
+  isActivityVisible: boolean;
+  renderMemberTabContent?: (
+    memberSessionId: number,
+    context: MemberTabRenderContext,
+  ) => ReactNode;
+  openFilePathForSession: (
+    targetSessionId: number,
+    filePath: string,
+    readSessionId?: number | null,
+  ) => void;
+}): SessionWorkspaceMemberTab[] | undefined {
+  const { memberTabs, renderMemberTabContent } = input;
+  if (!memberTabs || !renderMemberTabContent) {
+    return memberTabs;
+  }
+  const onOpenFilePath = (memberSessionId: number, filePath: string) => {
+    input.openFilePathForSession(
+      input.selectedSessionId,
+      filePath,
+      memberSessionId,
+    );
+  };
+  return memberTabs.map((tab) => ({
+    ...tab,
+    content: renderMemberTabContent(tab.sessionId, {
+      isActive:
+        input.isActivityVisible &&
+        input.activeMemberSessionId === tab.sessionId,
+      onOpenFilePath,
+    }),
+  }));
+}
+
 interface BuildPanePropsInput {
   selectedSession: AgentSessionListItem;
   executionMeta: ExecutionDisplayMeta | undefined;
@@ -94,7 +193,13 @@ interface BuildPanePropsInput {
   isTransitionMenuOpen: boolean;
   setIsTransitionMenuOpen: Dispatch<SetStateAction<boolean>>;
   teamCollabContent: ReactNode;
+  renderTeamCollabContent?: (actions: TeamCollabWorkspaceActions) => ReactNode;
   memberTabs: SessionWorkspaceMemberTab[] | undefined;
+  activeMemberSessionId: number | null;
+  renderMemberTabContent?: (
+    memberSessionId: number,
+    context: MemberTabRenderContext,
+  ) => ReactNode;
   activeMemberTabSwitchLabel: string | null;
   transitionButtonLabel: string | null;
   subagents: Subagents;
@@ -115,6 +220,23 @@ interface BuildPanePropsInput {
 export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
   const sid = a.selectedSession.sessionId;
   const wrap = (fn?: (id: number) => void) => (fn ? () => fn(sid) : undefined);
+  const teamCollabContent = a.renderTeamCollabContent
+    ? a.renderTeamCollabContent(
+        buildTeamCollabWorkspaceActions({
+          selectedSessionId: sid,
+          workspaceCache: a.workspaceCache,
+          setIsSidePanelOpen: a.setIsSidePanelOpen,
+        }),
+      )
+    : a.teamCollabContent;
+  const memberTabs = resolveMemberTabsForPane({
+    selectedSessionId: sid,
+    memberTabs: a.memberTabs,
+    activeMemberSessionId: a.activeMemberSessionId,
+    isActivityVisible: a.isActivityVisible,
+    renderMemberTabContent: a.renderMemberTabContent,
+    openFilePathForSession: a.workspaceCache.openFilePathForSession,
+  });
   return {
     layoutMode: "single-row",
     executionKind: a.executionMeta?.kind,
@@ -123,8 +245,8 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
       a.executionMeta?.activeNodeStatus === "waiting_approval",
     canRerunReviewWorkflow: a.canRerunReviewWorkflow,
     activeMemberTabSwitchLabel: a.activeMemberTabSwitchLabel,
-    teamCollabContent: a.teamCollabContent,
-    memberTabs: a.memberTabs,
+    teamCollabContent,
+    memberTabs,
     canRenderSidePanelToggle: false,
     canRenderTransitionButton: a.lifecycle.canRenderTransitionButton,
     canRenderTransitionMenu: a.lifecycle.canRenderTransitionMenu,

@@ -41,15 +41,19 @@ import type { ExecutionDisplayMeta } from "./execution-card-model";
 import {
   buildAgentsSessionPaneProps,
   resolveMemberTabSwitchMeta,
+  type MemberTabRenderContext,
   type SingleWindowCompletionPromptsRenderProps,
   type SingleWindowOpenIssueRequest,
+  type TeamCollabWorkspaceActions,
 } from "./single-window-sessions-pane-props";
 import { useSingleWindowSessionActions } from "./use-single-window-session-actions";
 import "./single-window-draft.css";
 
 export type {
+  MemberTabRenderContext,
   SingleWindowCompletionPromptsRenderProps,
   SingleWindowOpenIssueRequest,
+  TeamCollabWorkspaceActions,
 };
 
 export interface SingleWindowSessionsPaneProps {
@@ -72,7 +76,12 @@ export interface SingleWindowSessionsPaneProps {
   emptyStateMessage?: string;
   executionMetaBySessionId?: Readonly<Record<number, ExecutionDisplayMeta>>;
   teamCollabContent?: ReactNode;
+  renderTeamCollabContent?: (actions: TeamCollabWorkspaceActions) => ReactNode;
   memberTabsBySessionId?: Readonly<Record<number, SessionWorkspaceMemberTab[]>>;
+  renderMemberTabContent?: (
+    memberSessionId: number,
+    context: MemberTabRenderContext,
+  ) => ReactNode;
   teamMembersBySessionId?: Readonly<Record<number, TeamMemberCardItem[]>>;
   activeMemberTabSwitchLabel?: string | null;
   onPromoteToWorkflow?: (sessionId: number) => void;
@@ -366,7 +375,10 @@ export function SingleWindowSessionsPane(
     isTransitionMenuOpen,
     setIsTransitionMenuOpen,
     teamCollabContent: props.teamCollabContent,
+    renderTeamCollabContent: props.renderTeamCollabContent,
     memberTabs: props.memberTabsBySessionId?.[selectedSession.sessionId],
+    activeMemberSessionId,
+    renderMemberTabContent: props.renderMemberTabContent,
     activeMemberTabSwitchLabel: memberSwitchMeta.label,
     transitionButtonLabel: singleWindowTransitionButtonLabel,
     subagents,

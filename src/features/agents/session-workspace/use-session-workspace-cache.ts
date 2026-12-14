@@ -44,6 +44,7 @@ import {
   useSessionActiveFileRefresh,
 } from "./session-workspace-file-tab";
 import {
+  createWorkspacePathOpeners,
   resetSessionChangeRefreshStateForTests,
   useSessionActiveChangeRefresh,
   type SessionChangePresence,
@@ -1095,22 +1096,14 @@ export function useSessionWorkspaceCache({
     [projectId, sessionId, translateError, updateSessionCache],
   );
 
-  // 打开任意 sessionId 工作区内的一个文件。供消息流 / 工具卡里的路径点击调用：
-  // 与文件树（`openFile`）走同一条写入 + 读取路径，失败同样落在侧栏既有
-  // `fileTab.errorMessage`。身份稳定：不依赖当前 `sessionId` 闭包，
-  // 避免透传到 memo 化组件后因回调换引用而重渲染（同 `selectWorkspaceTabForSession`）。
-  const openFilePathForSession = useCallback(
-    (targetSessionId: number, filePath: string): void => {
-      const targetProjectId =
-        resolveProjectIdForSessionRef.current?.(targetSessionId) ?? projectId;
-      void openWorkspaceFileTab({
-        projectId: targetProjectId,
-        sessionId: targetSessionId,
-        filePath,
+  const { openFilePathForSession, openChangePathForSession } = useMemo(
+    () =>
+      createWorkspacePathOpeners({
+        resolveProjectId: (sid) =>
+          resolveProjectIdForSessionRef.current?.(sid) ?? projectId,
         updateSessionCache,
         translateError,
-      });
-    },
+      }),
     [projectId, translateError, updateSessionCache],
   );
 
@@ -1308,6 +1301,7 @@ export function useSessionWorkspaceCache({
     isCommitHistoryLoading: currentCache.isCommitHistoryLoading,
     isFileTreeLoading: currentCache.isFileTreeLoading,
     openChange,
+    openChangePathForSession,
     openCommittedChange,
     openCommitChanges,
     openFile,

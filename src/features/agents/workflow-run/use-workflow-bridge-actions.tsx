@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import {
@@ -15,6 +15,10 @@ import type {
   SessionWorkspaceMemberTabStatus,
 } from "../session-workspace/session-workspace-tabs";
 import { makeMemberWorkspaceTab } from "../session-workspace/session-workspace-types";
+import type {
+  MemberTabRenderContext,
+  TeamCollabWorkspaceActions,
+} from "../single-window/single-window-sessions-pane-props";
 import {
   PromoteToWorkflowDialog,
   type PromoteTargetIssueOption,
@@ -125,51 +129,65 @@ export function useWorkflowBridgeActions({
       : null;
   const canRerunReviewWorkflow = reviewAnchorNode !== null;
 
-  const teamCollabContent: ReactNode =
-    selectedRun && selectedDisplaySessionId !== null ? (
-      <TeamCollabOverviewPanel
-        detail={selectedRun}
-        pendingNodeId={pendingNodeId}
-        onApproveGate={(node) => {
-          void runNodeMutation(node.nodeId, () =>
-            decideWorkflowGate({
-              runId: selectedRun.run.id,
-              nodeId: node.nodeId,
-              action: "approve",
-            }),
-          );
-        }}
-        onCompleteInteractiveNode={(node) => {
-          void runNodeMutation(node.nodeId, () =>
-            completeWorkflowInteractiveNode({
-              runId: selectedRun.run.id,
-              nodeId: node.nodeId,
-            }),
-          );
-        }}
-        onOpenMemberTab={(memberId) => {
-          onOpenMemberTab(selectedDisplaySessionId, memberId);
-        }}
-        onRejectToUpstream={(node) => {
-          setGateError(null);
-          setGateDialog({
-            detail: selectedRun,
-            kind: "reject_to",
-            targetNode: node,
-            reviewMode: false,
-          });
-        }}
-        onRerunNode={(node) => {
-          setGateError(null);
-          setGateDialog({
-            detail: selectedRun,
-            kind: "rerun",
-            targetNode: node,
-            reviewMode: false,
-          });
-        }}
-      />
-    ) : undefined;
+  const renderTeamCollabContent = useMemo(
+    () =>
+      selectedRun && selectedDisplaySessionId !== null
+        ? (actions: TeamCollabWorkspaceActions) => (
+            <TeamCollabOverviewPanel
+              detail={selectedRun}
+              pendingNodeId={pendingNodeId}
+              onApproveGate={(node) => {
+                void runNodeMutation(node.nodeId, () =>
+                  decideWorkflowGate({
+                    runId: selectedRun.run.id,
+                    nodeId: node.nodeId,
+                    action: "approve",
+                  }),
+                );
+              }}
+              onCompleteInteractiveNode={(node) => {
+                void runNodeMutation(node.nodeId, () =>
+                  completeWorkflowInteractiveNode({
+                    runId: selectedRun.run.id,
+                    nodeId: node.nodeId,
+                  }),
+                );
+              }}
+              onOpenChangesDrawer={actions.onOpenChangesDrawer}
+              onOpenDiffPath={actions.onOpenDiffPath}
+              onOpenFilePath={actions.onOpenFilePath}
+              onOpenMemberTab={(memberId) => {
+                onOpenMemberTab(selectedDisplaySessionId, memberId);
+              }}
+              onRejectToUpstream={(node) => {
+                setGateError(null);
+                setGateDialog({
+                  detail: selectedRun,
+                  kind: "reject_to",
+                  targetNode: node,
+                  reviewMode: false,
+                });
+              }}
+              onRerunNode={(node) => {
+                setGateError(null);
+                setGateDialog({
+                  detail: selectedRun,
+                  kind: "rerun",
+                  targetNode: node,
+                  reviewMode: false,
+                });
+              }}
+            />
+          )
+        : undefined,
+    [
+      onOpenMemberTab,
+      pendingNodeId,
+      runNodeMutation,
+      selectedDisplaySessionId,
+      selectedRun,
+    ],
+  );
 
   const handleApproveTeamGate = useMemo(
     () =>
@@ -321,9 +339,21 @@ export function useWorkflowBridgeActions({
     return result;
   }, [openMemberSessionIdsByRunId, runsByDisplaySessionId, sessionsById]);
 
+  const renderMemberTabContent = useCallback(
+    (memberSessionId: number, context: MemberTabRenderContext) => (
+      <WorkflowMemberTabHost
+        isActive={context.isActive}
+        session={sessionsById.get(memberSessionId) ?? null}
+        onOpenFilePath={context.onOpenFilePath}
+      />
+    ),
+    [sessionsById],
+  );
+
   return {
     canRerunReviewWorkflow,
-    teamCollabContent,
+    renderTeamCollabContent,
+    renderMemberTabContent,
     memberTabsBySessionId,
     handleApproveTeamGate,
     handleRerunTeamUpstream,

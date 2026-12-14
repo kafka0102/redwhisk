@@ -354,3 +354,9 @@ export function useSessionActiveChangeRefresh({
     stateKey,
   ]);
 }
+
+export {
+  createWorkspacePathOpeners,
+  openWorkspaceChangePathTab,
+  type OpenWorkspaceChangePathTabOptions,
+} from "./session-workspace-change-path-tab";

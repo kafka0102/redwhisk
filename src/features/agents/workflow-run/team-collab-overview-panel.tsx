@@ -29,6 +29,9 @@ export interface TeamCollabOverviewPanelProps {
   onApproveGate?: (node: WorkflowRunNodeRecord) => void;
   onRerunNode?: (node: WorkflowRunNodeRecord) => void;
   onRejectToUpstream?: (node: WorkflowRunNodeRecord) => void;
+  onOpenFilePath?: (filePath: string, sourceSessionId?: number | null) => void;
+  onOpenDiffPath?: (filePath: string, sourceSessionId?: number | null) => void;
+  onOpenChangesDrawer?: () => void;
 }
 
 /**

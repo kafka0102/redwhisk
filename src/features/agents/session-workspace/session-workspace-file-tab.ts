@@ -26,16 +26,23 @@ function fileNameFromWorkspacePath(filePath: string): string {
 export async function openWorkspaceFileTab({
   projectId,
   sessionId,
+  readSessionId,
   filePath,
   updateSessionCache,
   translateError,
 }: {
   projectId: number;
   sessionId: number;
+  readSessionId?: number | null;
   filePath: string;
   updateSessionCache: SessionCacheUpdater;
   translateError: (error: unknown) => string;
 }): Promise<void> {
+  const effectiveReadSessionId = readSessionId ?? sessionId;
+  if (effectiveReadSessionId <= 0) {
+    return;
+  }
+
   // 与 CodeWorkspace 对齐：已打开且仍在加载 / 已有内容时不重复读盘，
   // 避免连点同一文件触发二次 IO 与全量 cache 刷新。
   let shouldFetch = true;
@@ -78,7 +85,7 @@ export async function openWorkspaceFileTab({
   try {
     const content = await readProjectWorktreeFile({
       projectId,
-      sessionId,
+      sessionId: effectiveReadSessionId,
       filePath,
     });
 
