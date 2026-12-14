@@ -1,3 +1,6 @@
+import type { AgentProfileRecord } from "../../../shared/commands/agent-profile-commands";
+import { startWorkflowRun } from "../../../shared/commands/workflow-run-commands";
+import type { SavedAgentSkillRecord } from "../../../shared/agent-skills/managed-skill-commands";
 import {
   getIssueWorktreeStatus,
   startAgentSession,
@@ -5,16 +8,15 @@ import {
   type StartAgentSessionResult,
   type WorkspaceMode,
 } from "../issue-commands";
-import type { AgentProfileRecord } from "../../../shared/commands/agent-profile-commands";
-import type { SavedAgentSkillRecord } from "../../../shared/agent-skills/managed-skill-commands";
-import { buildRunPromptPreview } from "./run-prompt-builder";
 import type {
   DirectLaunchPayload,
   LaunchMode,
-  WorkflowLaunchPayload,
   WorkflowNodeOverride,
-  WorkflowTransitionLaunchResolution,
 } from "./smart-launch-model";
+
+export interface IssueRunLaunchResult extends StartAgentSessionResult {
+  runId?: number;
+}
 
 export interface SubmitIssueRunLaunchInput {
   projectId: number;
@@ -26,13 +28,10 @@ export interface SubmitIssueRunLaunchInput {
   effectiveTargetBranch: string;
   worktreeSetupCommand: string;
   worktreeOccupiedMessage: string;
-  remoteIssueUrl: string | null;
   selectedWorkflowId: number | null;
   selectedTeamId: number | null;
   overrides: Record<string, WorkflowNodeOverride>;
-  workflowLaunchResolution: WorkflowTransitionLaunchResolution | null;
-  profiles: readonly AgentProfileRecord[];
-  savedSkills: readonly SavedAgentSkillRecord[];
+  skippedNodeIds?: readonly string[];
   selectedProfile: AgentProfileRecord | null;
   selectedSkill: SavedAgentSkillRecord | null;
   selectedSkillId: number | null;
@@ -49,7 +48,7 @@ export interface SubmitIssueRunLaunchInput {
 
 export async function submitIssueRunLaunch(
   input: SubmitIssueRunLaunchInput,
-): Promise<StartAgentSessionResult> {
+): Promise<IssueRunLaunchResult> {
   if (!input.isReopen && input.workspaceMode === "worktree") {
     const worktreeStatus = await getIssueWorktreeStatus({
       projectId: input.projectId,
@@ -75,57 +74,32 @@ export async function submitIssueRunLaunch(
   }
 
   const effectiveSetupCommand = input.worktreeSetupCommand.trim();
-  if (
-    input.launchMode === "workflow" &&
-    input.selectedWorkflowId != null &&
-    input.selectedTeamId != null &&
-    input.workflowLaunchResolution
-  ) {
-    const payload: WorkflowLaunchPayload = {
-      mode: "workflow",
-      workflowId: input.selectedWorkflowId,
-      teamId: input.selectedTeamId,
-      overrides: input.overrides,
-    };
-    void payload;
-    const resolvedProfile = input.profiles.find(
-      (profile) =>
-        profile.id === input.workflowLaunchResolution!.agentProfileId,
-    )!;
-    const firstSkill =
-      input.workflowLaunchResolution.skillIds.length > 0
-        ? input.savedSkills.find(
-            (skill) => skill.id === input.workflowLaunchResolution!.skillIds[0],
-          )
-        : null;
-    const workflowPrompt = buildRunPromptPreview({
-      issue: input.issue,
-      profile: resolvedProfile,
-      selectedWorkflowSkill: firstSkill?.name ?? null,
-      remoteIssueUrl: input.remoteIssueUrl,
-      workflowContext: {
-        workflowName: input.workflowLaunchResolution.workflowName,
-        teamName: input.workflowLaunchResolution.teamName,
-        nodeName: input.workflowLaunchResolution.nodeName,
-        nodeInstruction: input.workflowLaunchResolution.nodeInstruction,
-      },
-    });
-    return startAgentSession({
+  if (input.launchMode === "workflow") {
+    const overrides = Object.entries(input.overrides).map(
+      ([nodeId, override]) => ({
+        nodeId,
+        agentProfileId: override.agentProfileId,
+        model: override.model,
+      }),
+    );
+    const detail = await startWorkflowRun({
       projectId: input.projectId,
       issueId: input.issue.id,
-      agentProfileId: input.workflowLaunchResolution.agentProfileId,
-      promptSnapshot: workflowPrompt.finalPrompt,
-      workflowSkillName: firstSkill?.name ?? null,
+      workflowId: input.selectedWorkflowId,
+      teamId: input.selectedTeamId,
+      overrides,
+      ...(input.skippedNodeIds && input.skippedNodeIds.length > 0
+        ? { skippedNodeIds: [...input.skippedNodeIds] }
+        : {}),
       workspaceMode: input.workspaceMode,
       targetBranch: input.effectiveTargetBranch,
       worktreeSetupCommand: effectiveSetupCommand,
-      ...(input.workflowLaunchResolution.model
-        ? { model: input.workflowLaunchResolution.model }
-        : {}),
-      ...(input.workflowLaunchResolution.skillIds.length > 0
-        ? { skillIds: input.workflowLaunchResolution.skillIds }
-        : {}),
     });
+    return {
+      issueId: detail.run.issueId,
+      sessionId: detail.run.anchorSessionId,
+      runId: detail.run.id,
+    };
   }
 
   const directPayload: DirectLaunchPayload = {

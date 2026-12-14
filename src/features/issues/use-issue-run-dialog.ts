@@ -209,6 +209,7 @@ export function useIssueRunDialog({
   async function handleRunStarted(result: {
     issueId: number;
     sessionId?: number | null;
+    runId?: number | null;
   }) {
     // 成功路径：关闭阻塞式 LoadingDialog 并卸载 Run Dialog。
     setIsStartingSession(false);
@@ -245,16 +246,14 @@ export function useIssueRunDialog({
         setErrorMessage(getCommandErrorMessage(error, t));
       }
     } finally {
-      if (
-        activeProjectIdRef.current === projectId &&
-        resolvedSessionId != null
-      ) {
-        onOpenAgentsActivity?.(resolvedSessionId);
-      } else if (
-        activeProjectIdRef.current === projectId &&
-        result.sessionId == null
-      ) {
-        setErrorMessage(t("issues.agentSessionOpenMissing"));
+      if (activeProjectIdRef.current === projectId) {
+        const targetSessionId =
+          resolvedSessionId ?? (result.runId != null ? -result.runId : null);
+        if (targetSessionId != null) {
+          onOpenAgentsActivity?.(targetSessionId);
+        } else {
+          setErrorMessage(t("issues.agentSessionOpenMissing"));
+        }
       }
     }
   }

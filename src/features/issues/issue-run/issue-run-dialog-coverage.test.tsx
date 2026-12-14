@@ -10,6 +10,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { startWorkflowRun } from "../../../shared/commands/workflow-run-commands";
 import { getLastUsedAgentLaunch } from "../../../shared/commands/agent-launch-preference-commands";
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { selectShadcnOption } from "../../../test/select-helpers";
@@ -41,6 +42,9 @@ const {
   listAgentProfileModelsMock: vi.fn(),
 }));
 
+vi.mock("../../../shared/commands/workflow-run-commands", () => ({
+  startWorkflowRun: vi.fn(),
+}));
 vi.mock("../../../shared/commands/agent-launch-preference-commands", () => ({
   getLastUsedAgentLaunch: vi.fn(),
 }));
@@ -282,11 +286,11 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
       currentBranch: "main",
       localBranches: ["main"],
     });
-    let resolveStart!: (value: { issueId: number; sessionId: number }) => void;
-    vi.mocked(startAgentSession).mockImplementationOnce(
+    let resolveStart!: (value: never) => void;
+    vi.mocked(startWorkflowRun).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          resolveStart = resolve;
+          resolveStart = resolve as (value: never) => void;
         }),
     );
 
@@ -314,13 +318,16 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     });
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
-    await waitFor(() => expect(startAgentSession).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(startWorkflowRun).toHaveBeenCalledTimes(1));
 
-    resolveStart({ issueId: BASE_ISSUE.id, sessionId: 901 });
+    resolveStart({
+      run: { id: 77, issueId: BASE_ISSUE.id, anchorSessionId: 901 },
+      nodes: [],
+    } as never);
     await waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1));
 
     // Second launch: AGENT_SESSION_ALREADY_EXISTS with non-numeric sessionId
-    vi.mocked(startAgentSession).mockRejectedValueOnce({
+    vi.mocked(startWorkflowRun).mockRejectedValueOnce({
       code: "AGENT_SESSION_ALREADY_EXISTS",
       message: "exists",
       details: [{ "@type": "Other" }],

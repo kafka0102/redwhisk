@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { startWorkflowRun } from "../../../shared/commands/workflow-run-commands";
 import { getLastUsedAgentLaunch } from "../../../shared/commands/agent-launch-preference-commands";
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import {
@@ -33,6 +34,10 @@ const {
   listAgentSessionsMock: vi.fn(),
   resumeAgentSessionMock: vi.fn(),
   listAgentProfileModelsMock: vi.fn(),
+}));
+
+vi.mock("../../../shared/commands/workflow-run-commands", () => ({
+  startWorkflowRun: vi.fn(),
 }));
 
 vi.mock("../../../shared/commands/agent-launch-preference-commands", () => ({
@@ -76,6 +81,7 @@ vi.mock("../../agents/agent-session-commands", () => ({
 }));
 
 const getLastUsedLaunchMock = vi.mocked(getLastUsedAgentLaunch);
+const startWorkflowRunMock = vi.mocked(startWorkflowRun);
 const getBranchesMock = vi.mocked(getProjectGitBranches);
 const getWorktreeStatusMock = vi.mocked(getIssueWorktreeStatus);
 const startAgentSessionMock = vi.mocked(startAgentSession);
@@ -336,6 +342,7 @@ beforeEach(() => {
   getBranchesMock.mockReset();
   getWorktreeStatusMock.mockReset();
   startAgentSessionMock.mockReset();
+  startWorkflowRunMock.mockReset();
   getIssueDetailMock.mockReset();
   listAgentProfilesMock.mockReset();
   listSavedAgentSkillsMock.mockReset();
@@ -392,6 +399,10 @@ beforeEach(() => {
     issueId: BASE_ISSUE.id,
     sessionId: 901,
   });
+  startWorkflowRunMock.mockResolvedValue({
+    run: { id: 77, issueId: BASE_ISSUE.id, anchorSessionId: 901 },
+    nodes: [],
+  } as never);
 });
 
 describe("IssueRunDialog AC-8", () => {
@@ -813,19 +824,27 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "开始" }));
     await waitFor(() => {
-      expect(startAgentSessionMock).toHaveBeenCalledWith(
+      expect(startWorkflowRunMock).toHaveBeenCalledWith(
         expect.objectContaining({
           projectId: 1,
           issueId: BASE_ISSUE.id,
-          agentProfileId: CODEX_PROFILE.id,
-          model: "codex-alt",
-          skillIds: [2],
+          workflowId: 10,
+          teamId: 1,
+          overrides: [
+            {
+              nodeId: "n-plan",
+              agentProfileId: CODEX_PROFILE.id,
+              model: "codex-alt",
+            },
+          ],
+          workspaceMode: "worktree",
         }),
       );
     });
     expect(onStarted).toHaveBeenCalledWith({
       issueId: BASE_ISSUE.id,
       sessionId: 901,
+      runId: 77,
     });
   });
 
@@ -877,6 +896,65 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
       expect(
         within(nextDialog).getByRole("combobox", { name: "工作流" }),
       ).toHaveTextContent("Bug 快速修复");
+    });
+  });
+
+  it("纯非 AI 工作流在无可用智能体配置时仍可启动并直接调用 startWorkflowRun 返回 runId", async () => {
+    const user = userEvent.setup();
+    const onStarted = vi.fn();
+    listAgentProfilesMock.mockResolvedValue({ profiles: [] });
+    startWorkflowRunMock.mockResolvedValueOnce({
+      run: { id: 55, issueId: BASE_ISSUE.id, anchorSessionId: null },
+      nodes: [],
+    } as never);
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueRunDialog
+          issue={{
+            ...BASE_ISSUE,
+            labels: [
+              {
+                id: 1,
+                name: "quality",
+                scope: "global",
+                projectId: null,
+                color: "#3b82f6",
+                workflowSkill: null,
+                workflowIds: [30],
+                skillIds: [],
+              },
+            ],
+          }}
+          projectId={1}
+          onClose={vi.fn()}
+          onStarted={onStarted}
+        />
+      </I18nProvider>,
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "启动执行 #7" });
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "开始" }),
+      ).toBeEnabled(),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "开始" }));
+
+    await waitFor(() =>
+      expect(startWorkflowRunMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 1,
+          issueId: BASE_ISSUE.id,
+          workflowId: 30,
+          teamId: 1,
+        }),
+      ),
+    );
+    expect(onStarted).toHaveBeenCalledWith({
+      issueId: BASE_ISSUE.id,
+      sessionId: null,
+      runId: 55,
     });
   });
 

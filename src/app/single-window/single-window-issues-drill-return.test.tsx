@@ -46,6 +46,7 @@ import { getLastUsedAgentLaunch } from "../../shared/commands/agent-launch-prefe
 import { listAgentProfiles } from "../../shared/commands/agent-profile-commands";
 import { listAgentTeams } from "../../shared/commands/agent-team-commands";
 import { listWorkflowDefinitions } from "../../shared/commands/workflow-commands";
+import { startWorkflowRun } from "../../shared/commands/workflow-run-commands";
 import { listSavedAgentSkills } from "../../shared/agent-skills/managed-skill-commands";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { makeAgentSession } from "../../test/agent-session-fixture";
@@ -171,6 +172,9 @@ vi.mock("../../shared/agent-skills/managed-skill-commands", () => ({
 }));
 vi.mock("../../shared/commands/workflow-commands", () => ({
   listWorkflowDefinitions: vi.fn(),
+}));
+vi.mock("../../shared/commands/workflow-run-commands", () => ({
+  startWorkflowRun: vi.fn(),
 }));
 vi.mock("../../shared/commands/agent-team-commands", () => ({
   listAgentTeams: vi.fn(),
@@ -777,6 +781,10 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
       issueId: 101,
       sessionId: 501,
     });
+    vi.mocked(startWorkflowRun).mockResolvedValue({
+      run: { id: 1, issueId: 101, anchorSessionId: 501 },
+      nodes: [],
+    } as never);
     vi.mocked(listAgentSessions).mockResolvedValue({
       sessions: [
         makeStandaloneSession({

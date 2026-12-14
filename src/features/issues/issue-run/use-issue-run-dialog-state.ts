@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   IssueRecord,
   ProjectGitBranchListResult,
-  StartAgentSessionResult,
   WorkspaceMode,
 } from "../issue-commands";
 import type { IssueBoardRecord } from "../issue-mirror-commands";
@@ -24,10 +23,14 @@ import {
   type IssueSessionHistoryCandidate,
 } from "./issue-run-defaults";
 import { loadIssueRunContext } from "./issue-run-context-loader";
-import { submitIssueRunLaunch } from "./issue-run-submit";
+import {
+  submitIssueRunLaunch,
+  type IssueRunLaunchResult,
+} from "./issue-run-submit";
 import { useLaunchProfileModelsCache } from "./use-launch-profile-models-cache";
 import { buildRunPromptPreview } from "./run-prompt-builder";
 import {
+  isAiWorkflowNode,
   rankSkillsByLabels,
   rankWorkflowsByLabels,
   resolveWorkflowDefaultTeamId,
@@ -83,7 +86,7 @@ interface UseIssueRunDialogStateArgs {
   deps: IssueRunDialogAgentDeps;
   onStartAttempt?: () => void;
   onStartError?: (error: CommandError) => void;
-  onStarted: (result: StartAgentSessionResult) => void | Promise<void>;
+  onStarted: (result: IssueRunLaunchResult) => void | Promise<void>;
 }
 
 export function useIssueRunDialogState({
@@ -298,12 +301,15 @@ export function useIssueRunDialogState({
       ? branchState.currentBranch
       : targetBranch.trim();
 
+  const hasEnabledAiNode =
+    selectedWorkflow?.nodes.some((node) => isAiWorkflowNode(node)) ?? false;
+
   const isWorkflowReady =
     launchMode === "workflow" &&
     !workflowError &&
     selectedWorkflow != null &&
     selectedTeam != null &&
-    workflowLaunchResolution != null;
+    (!hasEnabledAiNode || workflowLaunchResolution != null);
 
   const isDirectReady =
     launchMode === "direct" &&
@@ -339,13 +345,9 @@ export function useIssueRunDialogState({
         effectiveTargetBranch,
         worktreeSetupCommand,
         worktreeOccupiedMessage: messages.issues.worktreeOccupiedMessage,
-        remoteIssueUrl,
         selectedWorkflowId,
         selectedTeamId,
         overrides,
-        workflowLaunchResolution,
-        profiles,
-        savedSkills,
         selectedProfile,
         selectedSkill: selectedSkill ?? null,
         selectedSkillId,
