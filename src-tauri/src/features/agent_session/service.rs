@@ -55,7 +55,6 @@ use crate::types::session_event::SessionEventType;
 
 use super::claude_tui_session_id::prepare_issue_tui_launch_plan;
 use super::codex_session_id_capture::should_attempt_codex_session_capture;
-use super::command_snapshot::build_tui_command_snapshot_for_profile;
 use super::launch::{start_provider_session, OwnedWorktreeCleanupGuard};
 use super::log_path::{
     build_issue_runtime_structured_log_path, build_pending_structured_log_path,
@@ -229,51 +228,16 @@ impl<'connection> AgentSessionService<'connection> {
         broadcaster: &AgentEventBroadcaster,
         progress: Option<&IssueSessionStartProgressSink<'_>>,
     ) -> Result<StartAgentSessionResult, CommandError> {
-        let data_dir = data_dir.as_ref();
-        let project_id = input.project_id;
-        let mut launch = self.prepare_issue_session_launch(data_dir, &input, progress)?;
-        // worktree 创建后、会话成功启动前，任何失败都必须自动删除该 worktree。
-        // 成功返回前 disarm；失败路径由守卫 Drop 统一 best-effort 清理。
-        let mut worktree_cleanup = OwnedWorktreeCleanupGuard::new(self, project_id, &launch);
-        let transport = super::lifecycle::runtime_transport_from_raw(&launch.profile.display_mode)?;
-        let pending_launch_pref = super::launch_preference::prepare_last_used_launch(
+        self.start_agent_session_with_runtime_and_extras(
             data_dir,
-            &launch.profile,
-            input.model.as_deref(),
-        );
-        let result = match transport {
-            super::lifecycle::RuntimeTransport::InteractiveTui => {
-                launch.command_snapshot =
-                    build_tui_command_snapshot_for_profile(&launch.profile, input.model.as_deref());
-                self.start_agent_session_internal_with_launch(
-                    data_dir,
-                    input,
-                    launch,
-                    Some(pty_sessions),
-                    Some(agent_registry),
-                )
-            }
-            super::lifecycle::RuntimeTransport::StructuredJson => {
-                let _ = pty_sessions;
-                self.start_structured_issue_agent_session(
-                    data_dir,
-                    input,
-                    launch,
-                    agent_registry,
-                    broadcaster,
-                    &DefaultAgentSessionProviderFactory,
-                )
-            }
-        };
-        match result {
-            Ok(success) => {
-                worktree_cleanup.disarm();
-                self.touch_project_issue_activity(project_id)?;
-                pending_launch_pref.record(self.project_repository.connection());
-                Ok(success)
-            }
-            Err(error) => Err(error),
-        }
+            input,
+            pty_sessions,
+            agent_registry,
+            broadcaster,
+            progress,
+            &super::workflow_launch::InternalSessionLaunchExtras::default(),
+            &DefaultAgentSessionProviderFactory,
+        )
     }
 
     /// 查询 Issue 最近一次 worktree 模式 session 的残留状态。
@@ -510,7 +474,7 @@ impl<'connection> AgentSessionService<'connection> {
         }
     }
 
-    fn start_agent_session_internal_with_launch(
+    pub(super) fn start_agent_session_internal_with_launch(
         &self,
         data_dir: impl AsRef<Path>,
         input: StartAgentSessionInput,
@@ -805,6 +769,7 @@ impl<'connection> AgentSessionService<'connection> {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn start_structured_issue_agent_session(
         &self,
         data_dir: &Path,
@@ -813,6 +778,28 @@ impl<'connection> AgentSessionService<'connection> {
         agent_registry: &AgentSessionRegistry,
         broadcaster: &AgentEventBroadcaster,
         factory: &dyn AgentSessionProviderFactory,
+    ) -> Result<StartAgentSessionResult, CommandError> {
+        self.start_structured_issue_agent_session_with_extras(
+            data_dir,
+            input,
+            launch,
+            agent_registry,
+            broadcaster,
+            factory,
+            &super::workflow_launch::InternalSessionLaunchExtras::default(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn start_structured_issue_agent_session_with_extras(
+        &self,
+        data_dir: &Path,
+        input: StartAgentSessionInput,
+        launch: SessionLaunchContext,
+        agent_registry: &AgentSessionRegistry,
+        broadcaster: &AgentEventBroadcaster,
+        factory: &dyn AgentSessionProviderFactory,
+        extras: &super::workflow_launch::InternalSessionLaunchExtras,
     ) -> Result<StartAgentSessionResult, CommandError> {
         let prompt_snapshot = validate_prompt_snapshot(&input.prompt_snapshot)?;
         let validated = validate_issue_session_launch_policy(self, &input)?;
@@ -957,7 +944,7 @@ impl<'connection> AgentSessionService<'connection> {
         // 把"running 但不在 registry"的 session 误判为重启遗留并标记 stopped。
         // mark_starting 让 contains 返回 true，reconcile 据此跳过；register 真实
         // handle 时自动清除该标记，失败路径需显式 unmark。
-        self.finish_issue_structured_with_skills(
+        self.finish_issue_structured_with_skills_and_extras(
             data_dir,
             &input,
             &launch,
@@ -968,6 +955,7 @@ impl<'connection> AgentSessionService<'connection> {
             agent_registry,
             broadcaster,
             factory,
+            extras,
         )?;
         Ok(result)
     }
@@ -1981,11 +1969,22 @@ impl AgentSessionService<'_> {
                 .command;
         }
         resume_command = descriptor.prepare_tui_spawn_command(&resume_command, &cwd);
-        let extra_env = build_tui_spawn_env(
+        let mut extra_env = build_tui_spawn_env(
             &profile.agent_type,
             session.id,
             &resume_command,
             resume_model.as_deref(),
+        );
+        let skill_overrides = super::skill_materialization::resolve_resume_skill_materialization(
+            self.issue_repository.connection(),
+            data_dir,
+            &session,
+            &profile.agent_type,
+        );
+        super::skill_materialization::merge_tui_overrides(
+            &mut resume_command,
+            &mut extra_env,
+            &skill_overrides,
         );
 
         agent_registry.mark_starting(session.id);

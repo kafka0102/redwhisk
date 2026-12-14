@@ -18,6 +18,7 @@ use features::settings::agent_skill_commands::trigger_global_skill_refresh;
 use local_data_path::redwhisk_data_dir;
 
 pub use features::agent_session::run_tui_hook_command_from_process;
+pub use features::workflow::gate_mcp::run_gate_mcp_command_from_process;
 use local_data_service::LocalDataService;
 use logging::Logger;
 use serde::Serialize;

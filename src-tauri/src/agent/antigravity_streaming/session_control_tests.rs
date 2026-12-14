@@ -348,3 +348,55 @@ fn apply_catalog_notification_ignores_child_session_updates_and_allows_parent_or
         [AgentStreamEvent::ModeChanged { current_mode_id, .. }] if current_mode_id == "default"
     ));
 }
+
+#[test]
+fn open_session_serializes_empty_and_non_empty_mcp_servers_for_new_and_resume() {
+    use crate::agent::provider_spawn::StdioMcpServerSpec;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let log = dir.path().join("ag-mcp.log");
+    let script_src = CONTROL_ACP
+        .replace("__LOG__", &log.to_string_lossy())
+        .replace(
+            "session/new)",
+            "session/load)\n      printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"sessionId\":\"ag-resumed\"}}\\n' \"$id\"\n      ;;\n    session/new)",
+        );
+    let binary = write_script(dir.path(), "fake-ag-mcp.sh", &script_src);
+
+    let cfg_empty = base_config(&binary, dir.path(), Arc::new(Mutex::new(Vec::new())));
+    let h1 = AntigravitySessionHandle::start(cfg_empty.clone()).expect("start empty");
+    h1.shutdown();
+
+    let mut cfg_with_mcp = cfg_empty.clone();
+    cfg_with_mcp.resume_session_id = Some("ag-resumed".to_string());
+    cfg_with_mcp.spawn_overrides.mcp_servers = vec![StdioMcpServerSpec {
+        name: "redwhisk_gate".to_string(),
+        command: "/bin/redwhisk".to_string(),
+        args: vec!["gate-mcp".to_string()],
+        env: vec![("REDWHISK_GATE_TOKEN".to_string(), "tok-1".to_string())],
+    }];
+    let h2 = AntigravitySessionHandle::start(cfg_with_mcp).expect("start resume with mcp");
+    h2.shutdown();
+
+    let logged = fs::read_to_string(&log).expect("read log");
+    let new_line = logged
+        .lines()
+        .find(|l| l.contains(r#""method":"session/new""#))
+        .expect("session/new");
+    let new_json: serde_json::Value = serde_json::from_str(new_line).expect("json");
+    assert_eq!(new_json["params"]["mcpServers"], json!([]));
+
+    let load_line = logged
+        .lines()
+        .find(|l| l.contains(r#""method":"session/load""#))
+        .expect("session/load");
+    let load_json: serde_json::Value = serde_json::from_str(load_line).expect("json");
+    assert_eq!(
+        load_json["params"]["mcpServers"],
+        json!([{
+            "name": "redwhisk_gate",
+            "command": "/bin/redwhisk",
+            "args": ["gate-mcp"],
+            "env": [{ "name": "REDWHISK_GATE_TOKEN", "value": "tok-1" }]
+        }])
+    );
+}

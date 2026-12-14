@@ -121,7 +121,12 @@ impl AntigravitySessionHandle {
         };
         let images_supported = declares_image_input(&initialize);
 
-        let mut opened = match open_session(&transport, &cwd, config.resume_session_id.as_deref()) {
+        let mut opened = match open_session(
+            &transport,
+            &cwd,
+            config.resume_session_id.as_deref(),
+            &config.spawn_overrides.mcp_servers,
+        ) {
             Ok(opened) => opened,
             Err(error) => {
                 if resume_session_id_from(config.resume_session_id.as_deref()).is_some() {

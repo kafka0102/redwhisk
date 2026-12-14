@@ -109,7 +109,12 @@ impl DeepSeekSessionHandle {
         let early_commands = attach_early_commands_collector(&transport);
         let initialize = transport.request(INITIALIZE_METHOD, initialize_params())?;
         let images_supported = declares_image_input(&initialize);
-        let session_id = match open_session(&transport, &cwd, config.resume_session_id.as_deref()) {
+        let session_id = match open_session(
+            &transport,
+            &cwd,
+            config.resume_session_id.as_deref(),
+            &config.spawn_overrides.mcp_servers,
+        ) {
             Ok(session_id) => session_id,
             Err(error) => {
                 if resume_session_id_from(config.resume_session_id.as_deref()).is_some() {

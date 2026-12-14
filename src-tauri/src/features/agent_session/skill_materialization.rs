@@ -154,12 +154,39 @@ pub(super) fn merge_tui_skill_launch(
     extra_env: &mut Vec<(String, String)>,
     materialized: &MaterializedSessionSkills,
 ) {
-    for arg in &materialized.extra_args {
+    merge_tui_args_and_env(
+        spawn_command,
+        extra_env,
+        &materialized.extra_args,
+        &materialized.extra_env,
+    );
+}
+
+pub(super) fn merge_tui_overrides(
+    spawn_command: &mut String,
+    extra_env: &mut Vec<(String, String)>,
+    overrides: &ProviderSpawnOverrides,
+) {
+    merge_tui_args_and_env(
+        spawn_command,
+        extra_env,
+        &overrides.extra_args,
+        &overrides.extra_env,
+    );
+}
+
+fn merge_tui_args_and_env(
+    spawn_command: &mut String,
+    extra_env: &mut Vec<(String, String)>,
+    extra_args: &[String],
+    override_env: &[(String, String)],
+) {
+    for arg in extra_args {
         let quoted = format!("'{}'", arg.replace('\'', "'\"'\"'"));
         spawn_command.push(' ');
         spawn_command.push_str(&quoted);
     }
-    for (key, value) in &materialized.extra_env {
+    for (key, value) in override_env {
         if let Some(existing) = extra_env.iter_mut().find(|(k, _)| k == key) {
             existing.1 = value.clone();
         } else {
@@ -203,6 +230,7 @@ pub(super) fn resolve_resume_skill_materialization(
         Ok(mat) => ProviderSpawnOverrides {
             extra_args: mat.extra_args,
             extra_env: mat.extra_env,
+            mcp_servers: Vec::new(),
         },
         Err(_) => ProviderSpawnOverrides::default(),
     }

@@ -110,7 +110,12 @@ impl GrokSessionHandle {
         let early_commands = attach_early_commands_collector(&transport);
 
         transport.request(INITIALIZE_METHOD, initialize_params())?;
-        let opened = open_grok_session(&transport, &cwd, config.resume_session_id.as_deref())?;
+        let opened = open_grok_session(
+            &transport,
+            &cwd,
+            config.resume_session_id.as_deref(),
+            &config.spawn_overrides.mcp_servers,
+        )?;
         let session_id = opened.session_id;
         let state = Arc::new(Mutex::new(SessionState {
             session_id: Some(session_id.clone()),

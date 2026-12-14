@@ -9,6 +9,7 @@ use crate::agent::grok_streaming::session::{
     GrokSessionConfig, SessionState, SESSION_LOAD_METHOD, SESSION_NEW_METHOD,
 };
 use crate::agent::grok_streaming::transport::{GrokStreamingError, GrokStreamingTransport};
+use crate::agent::provider_spawn::{acp_mcp_servers_json, StdioMcpServerSpec};
 use crate::types::agent_session_stream::{AgentModel, AgentStreamEvent};
 
 pub const SESSION_SET_MODEL_METHOD: &str = "session/set_model";
@@ -47,11 +48,13 @@ pub(super) fn open_grok_session(
     transport: &GrokStreamingTransport,
     cwd: &str,
     resume_session_id: Option<&str>,
+    mcp_servers: &[StdioMcpServerSpec],
 ) -> Result<OpenedGrokSession, GrokStreamingError> {
+    let serialized_mcp = acp_mcp_servers_json(mcp_servers);
     if let Some(session_id) = resume_session_id {
         if let Ok(loaded) = transport.request(
             SESSION_LOAD_METHOD,
-            json!({ "sessionId": session_id, "cwd": cwd, "mcpServers": [] }),
+            json!({ "sessionId": session_id, "cwd": cwd, "mcpServers": serialized_mcp }),
         ) {
             return Ok(OpenedGrokSession {
                 session_id: session_id.to_string(),
@@ -59,7 +62,10 @@ pub(super) fn open_grok_session(
             });
         }
     }
-    let result = transport.request(SESSION_NEW_METHOD, json!({ "cwd": cwd, "mcpServers": [] }))?;
+    let result = transport.request(
+        SESSION_NEW_METHOD,
+        json!({ "cwd": cwd, "mcpServers": serialized_mcp }),
+    )?;
     let session_id = result
         .get("sessionId")
         .and_then(Value::as_str)
@@ -268,5 +274,70 @@ done
             .any(|e| matches!(e, AgentStreamEvent::ModelChanged { .. })));
 
         handle.shutdown();
+    }
+
+    #[test]
+    fn open_grok_session_serializes_empty_and_non_empty_mcp_servers_for_new_and_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let (script, log) = write_fake_template(
+            dir.path(),
+            "grok-mcp.log",
+            r#"#!/usr/bin/env bash
+log="__LOG__"
+while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$log"
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  method=$(printf '%s' "$line" | sed -n 's/.*"method":"\([^"]*\)".*/\1/p')
+  case "$method" in
+    initialize)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1}}\n' "$id"
+      ;;
+    session/new)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"grok-mcp-1"}}\n' "$id"
+      ;;
+    session/load)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"grok-mcp-load"}}\n' "$id"
+      ;;
+  esac
+done
+"#,
+        );
+        let h1 = GrokSessionHandle::start(grok_session_config(&script, dir.path(), None))
+            .expect("start empty");
+        h1.shutdown();
+
+        let mut cfg = grok_session_config(&script, dir.path(), None);
+        cfg.resume_session_id = Some("grok-mcp-load".to_string());
+        cfg.spawn_overrides.mcp_servers = vec![StdioMcpServerSpec {
+            name: "redwhisk_gate".to_string(),
+            command: "/bin/redwhisk".to_string(),
+            args: vec!["gate-mcp".to_string()],
+            env: vec![("REDWHISK_GATE_TOKEN".to_string(), "tok-3".to_string())],
+        }];
+        let h2 = GrokSessionHandle::start(cfg).expect("start load with mcp");
+        h2.shutdown();
+
+        let logged = std::fs::read_to_string(&log).unwrap();
+        let new_line = logged
+            .lines()
+            .find(|l| l.contains(r#""method":"session/new""#))
+            .expect("session/new");
+        let new_json: Value = serde_json::from_str(new_line).unwrap();
+        assert_eq!(new_json["params"]["mcpServers"], json!([]));
+
+        let load_line = logged
+            .lines()
+            .find(|l| l.contains(r#""method":"session/load""#))
+            .expect("session/load");
+        let load_json: Value = serde_json::from_str(load_line).unwrap();
+        assert_eq!(
+            load_json["params"]["mcpServers"],
+            json!([{
+                "name": "redwhisk_gate",
+                "command": "/bin/redwhisk",
+                "args": ["gate-mcp"],
+                "env": [{ "name": "REDWHISK_GATE_TOKEN", "value": "tok-3" }]
+            }])
+        );
     }
 }

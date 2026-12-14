@@ -6,13 +6,18 @@ use super::skill_materialization::{
     rollback_session_materialization_with_receipts,
 };
 use super::tui_hook_env::build_tui_spawn_env;
+use super::workflow_launch::InternalSessionLaunchExtras;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::descriptor_for;
 use crate::agent::provider_factory::{AgentSessionProviderFactory, AgentSessionStartRequest};
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::agent::ProviderSpawnOverrides;
+use crate::features::workflow::gate_mcp::provider_injection::{
+    cleanup_session_control_dir, inject_gate_mcp_with_context,
+};
+use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{StartAgentSessionInput, StartStandaloneAgentSessionInput};
-use crate::types::errors::CommandError;
+use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::IssueStatus;
 
 impl AgentSessionService<'_> {
@@ -64,7 +69,7 @@ impl AgentSessionService<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn finish_issue_structured_with_skills(
+    pub(super) fn finish_issue_structured_with_skills_and_extras(
         &self,
         data_dir: &Path,
         input: &StartAgentSessionInput,
@@ -76,6 +81,7 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
         broadcaster: &AgentEventBroadcaster,
         factory: &dyn AgentSessionProviderFactory,
+        extras: &InternalSessionLaunchExtras,
     ) -> Result<(), CommandError> {
         let mat = match materialize_and_persist_session_skills(
             self.issue_repository.connection(),
@@ -107,6 +113,62 @@ impl AgentSessionService<'_> {
             input.model.as_deref(),
             None,
         );
+        let mut spawn_overrides = ProviderSpawnOverrides {
+            extra_args: mat.extra_args,
+            extra_env: mat.extra_env,
+            mcp_servers: Vec::new(),
+        };
+        spawn_overrides.merge_from(extras.extra_spawn_overrides.clone());
+        if let Some(mcp_spec) = extras.gate_mcp_spec.as_ref() {
+            let base_codex_home = extras
+                .base_codex_home_override
+                .as_deref()
+                .or(runtime.config_home.as_deref());
+            let host_opencode = extras
+                .base_opencode_config_content
+                .clone()
+                .or_else(|| std::env::var("OPENCODE_CONFIG_CONTENT").ok());
+            spawn_overrides = match inject_gate_mcp_with_context(
+                &launch.profile.agent_type,
+                data_dir,
+                session_id,
+                spawn_overrides,
+                mcp_spec,
+                base_codex_home,
+                host_opencode.as_deref(),
+            ) {
+                Ok(injected) => injected,
+                Err(message) => {
+                    let _ = self.rollback_failed_structured_issue_session(
+                        input.project_id,
+                        input.issue_id,
+                        session_id,
+                        previous_issue_status,
+                    );
+                    rollback_session_materialization_with_receipts(
+                        self.issue_repository.connection(),
+                        Some(data_dir),
+                        session_id,
+                    );
+                    cleanup_session_control_dir(data_dir, session_id);
+                    return Err(CommandError::new(
+                        CommandErrorCode::AgentSessionStartFailed,
+                        "Failed to prepare workflow gate MCP configuration.",
+                    )
+                    .with_detail(ErrorDetail::new("Cause").with_value("message", message)));
+                }
+            };
+        }
+        let config_home = if launch.profile.agent_type == AgentType::Codex {
+            spawn_overrides
+                .extra_env
+                .iter()
+                .find(|(k, v)| k == "CODEX_HOME" && !v.trim().is_empty())
+                .map(|(_, v)| std::path::PathBuf::from(v))
+                .or(runtime.config_home)
+        } else {
+            runtime.config_home
+        };
         let request = AgentSessionStartRequest {
             agent_type: launch.profile.agent_type.clone(),
             project_id: input.project_id,
@@ -119,11 +181,8 @@ impl AgentSessionService<'_> {
             effort: runtime.effort,
             resume_thread_id: None,
             broadcaster: broadcaster.clone(),
-            config_home: runtime.config_home,
-            spawn_overrides: ProviderSpawnOverrides {
-                extra_args: mat.extra_args,
-                extra_env: mat.extra_env,
-            },
+            config_home,
+            spawn_overrides,
         };
         if let Err(error) = self.finish_structured_issue_provider_start(
             factory,
@@ -142,6 +201,7 @@ impl AgentSessionService<'_> {
                 Some(data_dir),
                 session_id,
             );
+            cleanup_session_control_dir(data_dir, session_id);
             return Err(error);
         }
         Ok(())
@@ -207,6 +267,7 @@ impl AgentSessionService<'_> {
             spawn_overrides: ProviderSpawnOverrides {
                 extra_args: mat.extra_args,
                 extra_env: mat.extra_env,
+                mcp_servers: Vec::new(),
             },
         })
     }

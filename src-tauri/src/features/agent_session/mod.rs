@@ -91,6 +91,7 @@ mod tui_session_metrics_sync;
 mod tui_terminal;
 pub mod tui_terminal_commands;
 mod validation;
+pub(crate) mod workflow_launch;
 mod workspace;
 mod workspace_checkout_filter;
 mod workspace_checkout_ops;
@@ -242,7 +243,13 @@ mod tui_hook_turn_fallback_tests;
 #[cfg(test)]
 pub(crate) mod tui_hook_turn_tests;
 #[cfg(test)]
+mod tui_resume_skill_rebuild_tests;
+#[cfg(test)]
 mod tui_start_tests;
+#[cfg(test)]
+mod workflow_launch_edge_tests;
+#[cfg(test)]
+mod workflow_launch_tests;
 #[cfg(test)]
 mod workspace_commit_avatars_github_tests;
 #[cfg(test)]

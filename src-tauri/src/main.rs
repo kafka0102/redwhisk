@@ -4,8 +4,9 @@
 fn main() {
     let mut args = std::env::args();
     let _bin = args.next();
-    if args.next().as_deref() == Some("hook") {
-        std::process::exit(redwhisk_lib::run_tui_hook_command_from_process());
+    match args.next().as_deref() {
+        Some("hook") => std::process::exit(redwhisk_lib::run_tui_hook_command_from_process()),
+        Some("gate-mcp") => std::process::exit(redwhisk_lib::run_gate_mcp_command_from_process()),
+        _ => redwhisk_lib::run(),
     }
-    redwhisk_lib::run()
 }

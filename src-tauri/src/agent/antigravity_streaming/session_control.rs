@@ -14,6 +14,7 @@ use crate::agent::antigravity_streaming::session_runtime::SessionState;
 use crate::agent::antigravity_streaming::transport::{
     AntigravityStreamingError, AntigravityStreamingTransport,
 };
+use crate::agent::provider_spawn::{acp_mcp_servers_json, StdioMcpServerSpec};
 use crate::agent::session_handle::AgentSessionError;
 use crate::types::agent_session_stream::{AgentMode, AgentStreamEvent};
 
@@ -60,12 +61,14 @@ pub(super) fn open_session(
     transport: &AntigravityStreamingTransport,
     cwd: &str,
     resume_session_id: Option<&str>,
+    mcp_servers: &[StdioMcpServerSpec],
 ) -> Result<OpenedSession, AntigravityStreamingError> {
+    let serialized_mcp = acp_mcp_servers_json(mcp_servers);
     if let Some(resume_id) = resume_session_id_from(resume_session_id) {
         let params = json!({
             "sessionId": resume_id,
             "cwd": cwd,
-            "mcpServers": [],
+            "mcpServers": serialized_mcp,
         });
         let result = match transport.request(SESSION_LOAD_METHOD, params.clone()) {
             Ok(value) => value,
@@ -85,7 +88,10 @@ pub(super) fn open_session(
         });
     }
 
-    let result = transport.request(SESSION_NEW_METHOD, json!({ "cwd": cwd, "mcpServers": [] }))?;
+    let result = transport.request(
+        SESSION_NEW_METHOD,
+        json!({ "cwd": cwd, "mcpServers": serialized_mcp }),
+    )?;
     let session_id = result
         .get("sessionId")
         .and_then(Value::as_str)

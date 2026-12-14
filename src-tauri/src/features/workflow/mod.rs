@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod engine;
+pub mod gate_mcp;
 pub mod service;
 pub mod templates;
 mod validation;

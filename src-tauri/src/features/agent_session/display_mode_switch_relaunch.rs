@@ -143,11 +143,22 @@ pub(super) fn relaunch_tui(
             .command;
     }
     resume_command = descriptor.prepare_tui_spawn_command(&resume_command, &cwd);
-    let extra_env = build_tui_spawn_env(
+    let mut extra_env = build_tui_spawn_env(
         agent_type,
         session.id,
         &resume_command,
         resume_model.as_deref(),
+    );
+    let skill_overrides = super::skill_materialization::resolve_resume_skill_materialization(
+        service.issue_repository.connection(),
+        data_dir,
+        session,
+        agent_type,
+    );
+    super::skill_materialization::merge_tui_overrides(
+        &mut resume_command,
+        &mut extra_env,
+        &skill_overrides,
     );
     // 外层 `exec` 只作用于第一条命令，登录 shell 又会改写 cwd。
     // 用 `sh -c` 先进入仓库再 exec resume，argv 才会落在仓库里。

@@ -14,11 +14,70 @@ use crate::agent::command_detector::{
     resolve_interactive_shell_path, run_command_lookup_with_path, CommandLookupResult,
 };
 
+/// Stdio MCP server definition injected into structured provider sessions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StdioMcpServerSpec {
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
 /// 会话启动时向子进程透传的附加 CLI 参数与环境变量覆盖。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProviderSpawnOverrides {
     pub extra_args: Vec<String>,
     pub extra_env: Vec<(String, String)>,
+    pub mcp_servers: Vec<StdioMcpServerSpec>,
+}
+
+impl ProviderSpawnOverrides {
+    pub fn upsert_env(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        let key = key.into();
+        let value = value.into();
+        if let Some(existing) = self.extra_env.iter_mut().find(|(k, _)| k == &key) {
+            existing.1 = value;
+        } else {
+            self.extra_env.push((key, value));
+        }
+    }
+
+    pub fn upsert_mcp_server(&mut self, spec: StdioMcpServerSpec) {
+        if let Some(existing) = self.mcp_servers.iter_mut().find(|s| s.name == spec.name) {
+            *existing = spec;
+        } else {
+            self.mcp_servers.push(spec);
+        }
+    }
+
+    pub fn merge_from(&mut self, other: ProviderSpawnOverrides) {
+        self.extra_args.extend(other.extra_args);
+        for (key, value) in other.extra_env {
+            self.upsert_env(key, value);
+        }
+        for spec in other.mcp_servers {
+            self.upsert_mcp_server(spec);
+        }
+    }
+}
+
+pub(crate) fn acp_mcp_servers_json(servers: &[StdioMcpServerSpec]) -> Vec<serde_json::Value> {
+    servers
+        .iter()
+        .map(|server| {
+            let env: Vec<serde_json::Value> = server
+                .env
+                .iter()
+                .map(|(name, value)| serde_json::json!({ "name": name, "value": value }))
+                .collect();
+            serde_json::json!({
+                "name": server.name,
+                "command": server.command,
+                "args": server.args,
+                "env": env,
+            })
+        })
+        .collect()
 }
 
 /// 按空白拆分命令行（首个 token 为 program，其余为预设参数）。
