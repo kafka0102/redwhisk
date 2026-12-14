@@ -15,7 +15,7 @@ usage() {
 用法:
   check-rust-gates.sh                      检查未提交改动
   check-rust-gates.sh --from <ref>         已提交后按 <ref>..HEAD 复查 diff 类门禁
-  check-rust-gates.sh --static-only        仅跑第 1–10 与第 14–15 项静态/契约检查（跳过需要 target/ 锁的 cargo 校验，适用于纯文档或只读沙盒；可与 --from <ref> 联用）
+  check-rust-gates.sh --static-only        仅跑第 1–12 与第 16–17 项静态/契约检查（跳过需要 target/ 锁的 cargo 校验，适用于纯文档或只读沙盒；可与 --from <ref> 联用）
 
 顺序:
   1. check-rustfmt.sh
@@ -29,11 +29,12 @@ usage() {
   9. check-rust-command-dto.sh
   10. check-rust-session-lease-bypass.sh
   11. check-rust-db-query-guards.sh
-  12. check-rust-compile.sh
-  13. check-migration-schema.sh
-  14. check-rust-dto-parity.sh
-  15. check-doc-links.mjs（仅当 src-tauri/ 存在删除或重命名文件时触发）
-  16. 工作区 .redwhisk 残留检查
+  12. check-diff-gate-checklist.mjs
+  13. check-rust-compile.sh
+  14. check-migration-schema.sh
+  15. check-rust-dto-parity.sh
+  16. check-doc-links.mjs（仅当 src-tauri/ 存在删除或重命名文件时触发）
+  17. 工作区 .redwhisk 残留检查
 
 check-rust-compile.sh 不看 diff，也不接受 --from。其余 cargo test（--lib / 其他集成测试）不在此入口里。
 USAGE
@@ -96,13 +97,24 @@ run_static_diff check-rust-command-dto.sh
 run_static_diff check-rust-session-lease-bypass.sh
 run_static_diff check-rust-db-query-guards.sh
 
+rc=0
+printf '\n==> %s\n' "check-diff-gate-checklist.mjs"
+if [[ -n "${from_ref}" ]]; then
+  DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking --from "${from_ref}" || rc=$?
+else
+  DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking || rc=$?
+fi
+if (( rc != 0 )); then
+  failed_static_checks+=("check-diff-gate-checklist.mjs")
+fi
+
 if (( ${#failed_static_checks[@]} > 0 )); then
   printf '\nRust 静态门禁失败（共 %d 项）：%s\n' "${#failed_static_checks[@]}" "${failed_static_checks[*]}" >&2
   exit 1
 fi
 
 if (( static_only )); then
-  printf '\n==> 跳过第 12–14 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
+  printf '\n==> 跳过第 13–15 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
 else
   printf '\n==> %s\n' "check-rust-compile.sh"
   bash "${SCRIPT_DIR}/check-rust-compile.sh"

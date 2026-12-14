@@ -45,7 +45,7 @@ SQLite、Git worktree、子进程、~/.redwhisk
 
 ## 存量超大模块命令入口索引（issue / agent_session）
 
-改动 `issue` 或 `agent_session` 的跨入口规则时，先查下表直达命令与编排入口，避免在超长服务文件中盲目检索；查阅 `src-tauri/src/features/issue/service.rs` 或 `src-tauri/src/features/agent_session/service.rs`（存量超大文件）前先用 `rg -n "fn <关键字>"` 定位行号再局部读取，避免通读全文。修改已登记在 `scripts/rust-file-size-allowlist.txt`、`scripts/frontend-file-size-allowlist.txt`、`scripts/frontend-test-file-size-allowlist.txt` 的文件或 400+/500+ 行临界大文件前，先核对剩余行数余量，优先新建兄弟模块或独立聚焦测试文件。
+改动 `issue` 或 `agent_session` 的跨入口规则时，先查下表直达命令与编排入口，避免在超长服务文件中盲目检索；查阅 `src-tauri/src/features/issue/service.rs` 或 `src-tauri/src/features/agent_session/service.rs`（存量超大文件）前先用 `rg -n "fn <关键字>"` 定位行号再局部读取，避免通读全文。修改已登记在 `scripts/rust-file-size-allowlist.txt`、`scripts/frontend-file-size-allowlist.txt`、`scripts/frontend-test-file-size-allowlist.txt` 的文件或 400+/500+ 行临界大文件前，先用 `wc -l` 核对距上限（500 或 allowlist）的剩余行数；不足 40 行时在任务/拆票文件清单中预先列出配套拆分文件，再动手编辑。
 
 | 模块 | 命令 / 子模块入口 | 职责范围 |
 | --- | --- | --- |

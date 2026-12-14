@@ -18,7 +18,7 @@
 - 禁止通读 `scripts/check-*.{sh,mjs}` 源码（除非本票改动了门禁脚本本身）；只需确认选项时跑 `--help`。
 - **仅当门禁证据缺失或 tree state（`HEAD` / `git status --short`）发生变化时**，才按项目门禁补跑对应检查：对 diff 里的前端文件跑 `pnpm lint`，对 diff 里的 Rust 文件跑 `bash scripts/check-rustfmt.sh --files <那些文件>`。这条和 pre-commit 的 `bash scripts/check-rustfmt.sh --cached` 是同一个脚本。CI 用 `bash scripts/check-rust-gates.sh --from <base>` 跑完整 Rust 门禁，其中包含 `check-rustfmt.sh --from`。`scripts/check-rust-file-size.sh` 只在临时副本上跑 rustfmt 来数行，不能代替格式检查。任一失败，Standards 不通过。格式化 `mod.rs` 时带上 `skip_children=true`，避免改写子模块。
 
-若审查运行在只读或离线沙盒（`node_modules/`、`src-tauri/target/` 不可写锁且无外网/`gh` 凭据）中，缺失门禁证据时仅运行 `bash scripts/check-frontend-gates.sh --static-only`、`bash scripts/check-rust-gates.sh --static-only` 与 `node scripts/check-doc-links.mjs`，不直接运行 `vitest`、`cargo` 编译测试或 `gh`；远端状态依据编排者提交的校验事实核对。
+若审查运行在只读或离线沙盒（`node_modules/`、`src-tauri/target/` 不可写锁且无外网/`gh` 凭据）中，若编排者已附同树态（`HEAD` + `git status --short`）门禁实测证据则直接复用，不再判缺漏；缺失门禁证据时仅运行 `bash scripts/check-frontend-gates.sh --static-only`、`bash scripts/check-rust-gates.sh --static-only` 与 `node scripts/check-doc-links.mjs`，不直接运行 `vitest`、`cargo` 编译测试或 `gh`；远端状态依据编排者提交的校验事实核对。
 
 行数看 `scripts/check-rust-file-size.sh` 的结果。它数的是 `rustfmt --edition 2021` 之后的行。
 
@@ -38,7 +38,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 ## 缺省值与门控隔离
 
-新增可选 prop 的默认值与每个独立 `&&` / `||` 布尔门控（固定一边为真、翻转另一边为假），按 [测试策略](../testing/strategy.md#验收重点) 与 `scripts/check-diff-gate-checklist.mjs` 输出清单核验：每项均须具备单独的「删掉即红」省略或反例隔离测试，缺失时 Spec 不通过。检出一处同源叠层冗余门控时，须在当轮通扫本票 diff 全部文件同类叠层并一次性列出，避免同一类问题分多轮打回。异步/受控浮层自动关闭测试须先断言处于打开态，且触发动作不得顺带触发外部 `mousedown`/`blur` 监听器；外层调用与内层实现复用正向/否定布尔门控时逐层核对取反语义一致；多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`（孤立 `completed` 比较由 `local/no-raw-terminal-issue-status` 拦截）。
+新增可选 prop 的默认值与每个独立 `&&` / `||` 布尔门控（固定一边为真、翻转另一边为假）及 Rust 回退链（`.unwrap_or*` / `.or_else`），按 [测试策略](../testing/strategy.md#验收重点) 与 `scripts/check-diff-gate-checklist.mjs`（覆盖前端 TS/TSX 与后端 Rust；`check-frontend-gates.sh`、`check-rust-gates.sh` 与 `pre-commit` 已以 `--fail-on-stacking` 拦截同作用域叠层门控）输出清单核验：每项均须具备单独的「删掉即红」省略或反例隔离测试，缺失时 Spec 不通过。首轮审查须一次性通扫本票全 diff 列出全部缺失隔离测试与同源叠层，二轮增量复审仅验首轮清单及修复新引入分支，避免跨轮扩面。异步/受控浮层自动关闭测试须先断言处于打开态，且触发动作不得顺带触发外部 `mousedown`/`blur` 监听器；外层调用与内层实现复用正向/否定布尔门控时逐层核对取反语义一致；多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`（孤立 `completed` 比较由 `local/no-raw-terminal-issue-status` 拦截）。
 
 ## 主从切换与异步代际隔离
 

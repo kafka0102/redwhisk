@@ -284,7 +284,13 @@ grep -Fq -- 'test --lib features::agent_session::' "${changed_calls}" ||
   fail "--changed 未运行 features::agent_session::：$(cat "${changed_calls}")"
 grep -Fq -- 'test --lib features::issue::' "${changed_calls}" ||
   fail "--changed 未运行 features::issue::：$(cat "${changed_calls}")"
+grep -Fq -- 'test --test issue' "${changed_calls}" ||
+  fail "--changed 改 features/issue 且存在 tests/issue.rs 时未联动执行 --test issue：$(cat "${changed_calls}")"
+if grep -Fq -- 'test --test agent_session' "${changed_calls}"; then
+  fail "--changed 在不存在 tests/agent_session.rs 时不应执行 --test agent_session：$(cat "${changed_calls}")"
+fi
 
+git -C "${changed_repo}" checkout -q -- src-tauri/src/
 : >"${changed_calls}"
 printf 'pub fn root() { /* 1 */ }\n' >"${changed_repo}/src-tauri/src/lib.rs"
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
@@ -298,6 +304,22 @@ CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   fail "改 lib.rs 应合并为单次 --lib-all：$(cat "${changed_calls}")"
 grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
   fail "改 lib.rs 未执行 --lib-all：$(cat "${changed_calls}")"
+git -C "${changed_repo}" checkout -q -- src-tauri/src/
+
+: >"${changed_calls}"
+printf 'pub fn root() { /* 2 */ }\n' >"${changed_repo}/src-tauri/src/lib.rs"
+printf 'pub fn b() { /* 2 */ }\n' >"${changed_repo}/src-tauri/src/features/issue/b.rs"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed >/dev/null ||
+  fail "--changed 改 lib.rs + features/issue 应通过"
+grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+  fail "改 lib.rs + features/issue 未执行 --lib-all：$(cat "${changed_calls}")"
+grep -Fq -- 'test --test issue' "${changed_calls}" ||
+  fail "改 lib.rs + features/issue 未联动执行 --test issue：$(cat "${changed_calls}")"
 git -C "${changed_repo}" checkout -q -- src-tauri/src/
 
 echo "==> --changed: lib.rs 与 features/mod.rs 纯注册/导出变更不升级为 --lib-all"

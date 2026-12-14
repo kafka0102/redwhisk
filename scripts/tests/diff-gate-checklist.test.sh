@@ -97,4 +97,95 @@ git -C "${sample}" commit -q -m "feat: add widget and stacked"
 from_out="$(run_check --from HEAD~1)" || fail "--from 模式应通过：${from_out}"
 grep -Fq 'src/demo/widget.tsx' <<<"${from_out}" || fail "--from 输出缺少 widget.tsx：${from_out}"
 
+echo "==> 5. Rust：忽略未改动行、#[cfg(test)] 块、*_tests.rs 与零参闭包 ||"
+mkdir -p "${sample}/src-tauri/src/features/demo"
+cat >"${sample}/src-tauri/src/features/demo/legacy.rs" <<'RS'
+pub fn untouched(a: bool, b: bool, val: Option<i32>) -> i32 {
+    if a && b {
+        if a {
+            return val.unwrap_or(1);
+        }
+    }
+    0
+}
+RS
+git -C "${sample}" add src-tauri
+git -C "${sample}" commit -q -m "feat: add legacy rust"
+
+cat >"${sample}/src-tauri/src/features/demo/legacy.rs" <<'RS'
+// modified comment only
+pub fn untouched(a: bool, b: bool, val: Option<i32>) -> i32 {
+    if a && b {
+        if a {
+            return val.unwrap_or(1);
+        }
+    }
+    0
+}
+RS
+cat >"${sample}/src-tauri/src/features/demo/service_tests.rs" <<'RS'
+pub fn helper_in_test(a: bool, b: bool, x: Option<i32>) -> i32 {
+    if a && b {
+        if a {
+            return x.unwrap_or(0);
+        }
+    }
+    0
+}
+RS
+cat >"${sample}/src-tauri/src/features/demo/service.rs" <<'RS'
+pub fn safe_fallback(val: Option<i32>) -> i32 {
+    std::thread::spawn(move || 1).join().unwrap_or(val.unwrap_or_else(|| 42))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ignored_test_block(a: bool, b: bool) {
+        if a && b {
+            if a {
+                assert!(true);
+            }
+        }
+    }
+}
+RS
+out="$(run_check --scope rust)" || fail "未命中叠层时 --scope rust 应退出 0：${out}"
+grep -Fq 'src-tauri/src/features/demo/service.rs:2 -> [fallback-chain] std::thread::spawn(move || 1).join().unwrap_or(val.unwrap_or_else(|| 42))' <<<"${out}" ||
+  fail "缺少 Rust fallback-chain 检出：${out}"
+if grep -Fq '[compound-gate]' <<<"${out}"; then
+  fail "零参闭包 || 不应误报为 compound-gate，也不应扫描 #[cfg(test)]/未改动/测试文件：${out}"
+fi
+if grep -Eq 'legacy\.rs|service_tests\.rs|ignored_test_block' <<<"${out}"; then
+  fail "不应扫描未改动行、*_tests.rs 或 #[cfg(test)] 块：${out}"
+fi
+
+echo "==> 6. Rust：检出 compound-gate、fallback-chain、stacked-gate 且 --scope 隔离生效"
+cat >"${sample}/src-tauri/src/features/demo/gates.rs" <<'RS'
+pub fn eval_gate(is_ready: bool, has_item: bool, is_open: bool, ref_str: &&str) -> bool {
+    if is_ready && (has_item || is_open) && !ref_str.is_empty() {
+        if is_ready {
+            return true;
+        }
+    }
+    false
+}
+RS
+out="$(run_check --scope rust)" || fail "未加 --fail-on-stacking 时应退出 0：${out}"
+grep -Fq 'src-tauri/src/features/demo/gates.rs:2 -> [compound-gate]' <<<"${out}" ||
+  fail "缺少 Rust compound-gate 检出：${out}"
+grep -Fq 'src-tauri/src/features/demo/gates.rs:3 -> [stacked-gate]' <<<"${out}" ||
+  fail "缺少 Rust stacked-gate 检出：${out}"
+
+front_only="$(run_check --scope frontend)" || fail "--scope frontend 应忽略 Rust 文件：${front_only}"
+if grep -Fq 'src-tauri/' <<<"${front_only}"; then
+  fail "--scope frontend 不应输出 Rust 文件：${front_only}"
+fi
+
+set +e
+rust_fail_out="$(run_check --scope rust --fail-on-stacking)"
+rust_fail_rc=$?
+set -e
+[[ "${rust_fail_rc}" == "1" ]] || fail "Rust 存在 stacked-gate 时 --fail-on-stacking 应退出 1，实际 ${rust_fail_rc}：${rust_fail_out}"
+
 echo "PASS: diff 静态核对清单脚本符合预期"

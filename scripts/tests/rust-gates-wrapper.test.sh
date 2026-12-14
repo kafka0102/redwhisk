@@ -25,6 +25,7 @@ expected=(
   check-rust-command-dto.sh
   check-rust-session-lease-bypass.sh
   check-rust-db-query-guards.sh
+  check-diff-gate-checklist.mjs
   check-rust-compile.sh
   check-migration-schema.sh
   check-rust-dto-parity.sh
@@ -89,6 +90,13 @@ SH
   chmod +x "${sample}/scripts/${sh_script}"
 done
 
+cat >"${sample}/scripts/check-diff-gate-checklist.mjs" <<'JS'
+import fs from "node:fs";
+fs.appendFileSync(
+  process.env.RUST_GATES_CALLS,
+  "check-diff-gate-checklist.mjs " + process.argv.slice(2).join(" ") + "\n",
+);
+JS
 cat >"${sample}/scripts/check-doc-links.mjs" <<'JS'
 import fs from "node:fs";
 fs.appendFileSync(
@@ -115,12 +123,15 @@ line_of_call() {
 }
 user_strings_line="$(line_of_call "check-rust-user-strings.sh")"
 command_dto_line="$(line_of_call "check-rust-command-dto.sh")"
+checklist_line="$(line_of_call "check-diff-gate-checklist.mjs")"
 compile_line="$(line_of_call "check-rust-compile.sh")"
-[[ -n "${user_strings_line}" && -n "${command_dto_line}" && -n "${compile_line}" ]] ||
+[[ -n "${user_strings_line}" && -n "${command_dto_line}" && -n "${checklist_line}" && -n "${compile_line}" ]] ||
   fail "缺少实际执行顺序记录：$(cat "${calls_file}")"
-if (( user_strings_line >= compile_line || command_dto_line >= compile_line )); then
+if (( user_strings_line >= compile_line || command_dto_line >= compile_line || checklist_line >= compile_line )); then
   fail "静态门禁未在 check-rust-compile.sh 之前执行：$(cat "${calls_file}")"
 fi
+grep -Fxq -- 'check-diff-gate-checklist.mjs --scope rust --fail-on-stacking' "${calls_file}" ||
+  fail "未调用 check-diff-gate-checklist.mjs --scope rust --fail-on-stacking：$(cat "${calls_file}")"
 if grep -Fq -- 'check-doc-links.mjs' "${calls_file}"; then
   fail "无删除或重命名时不应调用 check-doc-links.mjs"
 fi
@@ -163,6 +174,8 @@ static_out="$(
   fail "--static-only 应输出 Rust 静态门禁通过：${static_out}"
 grep -Fxq -- 'check-rustfmt.sh --from HEAD~1' "${calls_file}" ||
   fail "--static-only --from HEAD~1 应透传给静态子脚本：$(cat "${calls_file}")"
+grep -Fxq -- 'check-diff-gate-checklist.mjs --scope rust --fail-on-stacking --from HEAD~1' "${calls_file}" ||
+  fail "--static-only --from HEAD~1 应透传给 check-diff-gate-checklist.mjs：$(cat "${calls_file}")"
 grep -Fxq -- 'check-doc-links.mjs --from HEAD~1' "${calls_file}" ||
   fail "--static-only --from HEAD~1 在删除 Rust 文件时仍应触发 check-doc-links.mjs：$(cat "${calls_file}")"
 for skipped in check-rust-compile.sh check-migration-schema.sh check-rust-dto-parity.sh; do
@@ -195,4 +208,4 @@ if grep -Fq -- 'check-rust-compile.sh' "${calls_file}"; then
   fail "静态段失败时不应继续调用 check-rust-compile.sh：$(cat "${calls_file}")"
 fi
 
-echo "PASS: Rust 门禁入口覆盖 16 项（静态段聚合报错）且支持 --static-only，PR 工作流调用它"
+echo "PASS: Rust 门禁入口覆盖 17 项（静态段聚合报错）且支持 --static-only，PR 工作流调用它"

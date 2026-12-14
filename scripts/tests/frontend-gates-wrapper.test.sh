@@ -31,7 +31,7 @@ fi
 SH
 chmod +x "${sample}/scripts/check-changed-branch-coverage.sh"
 
-for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-doc-links.mjs check-frontend-feature-boundaries.mjs; do
+for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-diff-gate-checklist.mjs check-doc-links.mjs check-frontend-feature-boundaries.mjs; do
   cat >"${sample}/scripts/${mjs}" <<JS
 import fs from "node:fs";
 fs.appendFileSync(process.env.GATES_CALLS, "${mjs} " + process.argv.slice(2).join(" ") + "\\n");
@@ -83,6 +83,8 @@ grep -Fq -- 'check-frontend-file-size' "${calls_file}" || fail "缺少 file-size
 grep -Fq -- 'check-frontend-suppressions.mjs' "${calls_file}" || fail "缺少 suppressions 检查"
 grep -Fq -- 'check-unused-i18n-keys.mjs' "${calls_file}" || fail "缺少 unused-i18n-keys 检查"
 grep -Fq -- 'check-unused-exports.mjs' "${calls_file}" || fail "缺少 unused-exports 检查"
+grep -Fqx -- 'check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking' "${calls_file}" ||
+  fail "缺少 check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking"
 if grep -Fq -- 'pnpm test' "${calls_file}"; then
   fail "--static-only 不应执行 pnpm test"
 fi
@@ -440,6 +442,8 @@ output="$(
 )" || fail "文档 --from HEAD~1 静态门禁应通过: ${output}"
 grep -Fqx -- 'check-doc-links.mjs --from HEAD~1' "${calls_file}" ||
   fail "改动文档且传 --from HEAD~1 时应透传给 check-doc-links.mjs：$(cat "${calls_file}")"
+grep -Fqx -- 'check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking --from HEAD~1' "${calls_file}" ||
+  fail "--from HEAD~1 应透传给 check-diff-gate-checklist.mjs：$(cat "${calls_file}")"
 
 echo "==> 默认模式下存在变更单元测试时先快检，失败时不触发全量 pnpm test"
 printf '%s\n' "it('fast fail target', () => {});" >"${sample}/src/demo.test.ts"
@@ -469,6 +473,7 @@ for expected_token in \
   'scripts/check-test-case-deletions.mjs' \
   'scripts/check-unused-i18n-keys.mjs' \
   'scripts/check-unused-exports.mjs' \
+  'scripts/check-diff-gate-checklist.mjs' \
   'src/shared/styles/*.css' \
   'src/app/app.css' \
   'ALLOW_TEST_DELETIONS=1' \

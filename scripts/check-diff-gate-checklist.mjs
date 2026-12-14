@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Diff 级静态核对清单：扫描本次 diff 改动/新增前端生产文件（src/**/*.{ts,tsx}）中的
+// Diff 级静态核对清单：扫描本次 diff 改动/新增生产文件（TS/TSX 与 Rust）中的
 //   1) 可选 prop / 参数默认值（optional-default）
 //   2) >= 2 个子条件的复合 && / || 门控链（compound-gate）
-//   3) 同函数作用域内嵌套重复的冗余子条件（stacked-gate）
+//   3) Rust 回退链 unwrap_or* / or_else（fallback-chain）
+//   4) 同函数作用域内嵌套重复的冗余子条件（stacked-gate）
 // 辅助开发者与审查者在交审前逐项核对「删掉即红」正反例隔离测试。
 //
 // 用法:
@@ -10,6 +11,7 @@
 //   node scripts/check-diff-gate-checklist.mjs --cached        仅检查暂存区改动
 //   node scripts/check-diff-gate-checklist.mjs --from <ref>    检查 <ref>..HEAD 改动
 //   node scripts/check-diff-gate-checklist.mjs --files f1 ...  显式指定相对路径列表
+//   node scripts/check-diff-gate-checklist.mjs --scope <all|frontend|rust> 限制检查范围（默认 all）
 //   node scripts/check-diff-gate-checklist.mjs --fail-on-stacking 发现 stacked-gate 时返回非 0
 
 import { execFileSync } from "node:child_process";
@@ -21,14 +23,16 @@ const REPO_ROOT = process.env.DIFF_GATE_CHECKLIST_REPO_ROOT
   ? path.resolve(process.env.DIFF_GATE_CHECKLIST_REPO_ROOT)
   : path.resolve(import.meta.dirname, "..");
 
+const VALID_SCOPES = new Set(["all", "frontend", "rust"]);
+
 function printHelp() {
   console.log(
     [
       "用法:",
-      "  node scripts/check-diff-gate-checklist.mjs [--cached | --from <ref> | --files f1 ...] [--fail-on-stacking]",
+      "  node scripts/check-diff-gate-checklist.mjs [--cached | --from <ref> | --files f1 ...] [--scope <all|frontend|rust>] [--fail-on-stacking]",
       "",
       "说明:",
-      "  扫描 diff 新增/改动行中的可选默认值、复合 &&/|| 门控与同作用域叠层重复门控，输出逐行核对清单。",
+      "  扫描 diff 新增/改动行中的可选默认值、复合 &&/|| 门控、Rust 回退链与同作用域叠层重复门控，输出逐行核对清单。",
     ].join("\n"),
   );
 }
@@ -37,6 +41,7 @@ function parseArgs(argv) {
   let mode = "worktree";
   let fromRef = "";
   let failOnStacking = false;
+  let scope = "all";
   const files = [];
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -50,6 +55,11 @@ function parseArgs(argv) {
     } else if (arg.startsWith("--from=")) {
       mode = "from";
       fromRef = arg.slice("--from=".length);
+    } else if (arg === "--scope") {
+      scope = argv[i + 1] ?? "";
+      i += 1;
+    } else if (arg.startsWith("--scope=")) {
+      scope = arg.slice("--scope=".length);
     } else if (arg === "--files") {
       mode = "files";
       for (let j = i + 1; j < argv.length; j += 1) {
@@ -78,8 +88,12 @@ function parseArgs(argv) {
     console.error("错误: --files 至少需要一个路径");
     process.exit(2);
   }
+  if (!VALID_SCOPES.has(scope)) {
+    console.error(`错误: --scope 必须为 all / frontend / rust，收到: ${scope}`);
+    process.exit(2);
+  }
 
-  return { mode, fromRef, failOnStacking, files };
+  return { mode, fromRef, failOnStacking, scope, files };
 }
 
 function runGit(args, { allowFailure = false } = {}) {
@@ -111,6 +125,36 @@ function isProdTsFile(relPath) {
   return fs.existsSync(path.join(REPO_ROOT, relPath));
 }
 
+function isProdRustFile(relPath) {
+  if (!relPath.startsWith("src-tauri/src/") || !relPath.endsWith(".rs")) {
+    return false;
+  }
+  if (
+    /(?:_tests|_test_fixtures|_test_helpers)\.rs$/.test(relPath) ||
+    relPath.endsWith("/tests.rs") ||
+    /\/[^/]*_tests\//.test(relPath)
+  ) {
+    return false;
+  }
+  return fs.existsSync(path.join(REPO_ROOT, relPath));
+}
+
+function classifyTargetKind(relPath, scope) {
+  if ((scope === "all" || scope === "frontend") && isProdTsFile(relPath)) {
+    return "frontend";
+  }
+  if ((scope === "all" || scope === "rust") && isProdRustFile(relPath)) {
+    return "rust";
+  }
+  return null;
+}
+
+function scopeRoots(scope) {
+  if (scope === "frontend") return ["src"];
+  if (scope === "rust") return ["src-tauri/src"];
+  return ["src", "src-tauri/src"];
+}
+
 function parseHunkChangedLines(diffOutput) {
   const lines = new Set();
   for (const rawLine of diffOutput.split(/\r?\n/)) {
@@ -126,13 +170,15 @@ function parseHunkChangedLines(diffOutput) {
 }
 
 function resolveTargets(opts) {
-  const targets = new Map(); // relPath -> Set<number> | null (null = all lines)
+  const targets = new Map(); // relPath -> { kind, changedLines: Set<number> | null }
+  const roots = scopeRoots(opts.scope);
 
   if (opts.mode === "files") {
     for (const raw of opts.files) {
       const rel = raw.replace(/^\.\//, "");
-      if (!isProdTsFile(rel)) continue;
-      targets.set(rel, null);
+      const kind = classifyTargetKind(rel, opts.scope);
+      if (!kind) continue;
+      targets.set(rel, { kind, changedLines: null });
     }
     return targets;
   }
@@ -140,7 +186,7 @@ function resolveTargets(opts) {
   if (opts.mode === "from") {
     const added = new Set(
       runGit(
-        ["diff", "--name-only", "--diff-filter=A", `${opts.fromRef}..HEAD`, "--", "src"],
+        ["diff", "--name-only", "--diff-filter=A", `${opts.fromRef}..HEAD`, "--", ...roots],
         { allowFailure: true },
       )
         .split(/\r?\n/)
@@ -148,7 +194,7 @@ function resolveTargets(opts) {
         .filter(Boolean),
     );
     const changed = runGit(
-      ["diff", "--name-only", `${opts.fromRef}..HEAD`, "--", "src"],
+      ["diff", "--name-only", `${opts.fromRef}..HEAD`, "--", ...roots],
       { allowFailure: true },
     )
       .split(/\r?\n/)
@@ -156,16 +202,17 @@ function resolveTargets(opts) {
       .filter(Boolean);
 
     for (const rel of changed) {
-      if (!isProdTsFile(rel)) continue;
+      const kind = classifyTargetKind(rel, opts.scope);
+      if (!kind) continue;
       if (added.has(rel)) {
-        targets.set(rel, null);
+        targets.set(rel, { kind, changedLines: null });
       } else {
         const diffOut = runGit(
           ["diff", "-U0", `${opts.fromRef}..HEAD`, "--", rel],
           { allowFailure: true },
         );
         const lines = parseHunkChangedLines(diffOut);
-        if (lines.size > 0) targets.set(rel, lines);
+        if (lines.size > 0) targets.set(rel, { kind, changedLines: lines });
       }
     }
     return targets;
@@ -173,7 +220,7 @@ function resolveTargets(opts) {
 
   const untracked =
     opts.mode === "worktree"
-      ? runGit(["ls-files", "--others", "--exclude-standard", "--", "src"], {
+      ? runGit(["ls-files", "--others", "--exclude-standard", "--", ...roots], {
           allowFailure: true,
         })
           .split(/\r?\n/)
@@ -183,8 +230,8 @@ function resolveTargets(opts) {
 
   const diffArgs =
     opts.mode === "cached"
-      ? ["diff", "--cached", "--name-only", "--", "src"]
-      : ["diff", "--name-only", "HEAD", "--", "src"];
+      ? ["diff", "--cached", "--name-only", "--", ...roots]
+      : ["diff", "--name-only", "HEAD", "--", ...roots];
 
   const trackedChanged = runGit(diffArgs, { allowFailure: true })
     .split(/\r?\n/)
@@ -193,8 +240,8 @@ function resolveTargets(opts) {
 
   const addedArgs =
     opts.mode === "cached"
-      ? ["diff", "--cached", "--name-only", "--diff-filter=A", "--", "src"]
-      : ["diff", "--name-only", "--diff-filter=A", "HEAD", "--", "src"];
+      ? ["diff", "--cached", "--name-only", "--diff-filter=A", "--", ...roots]
+      : ["diff", "--name-only", "--diff-filter=A", "HEAD", "--", ...roots];
 
   const trackedAdded = new Set(
     runGit(addedArgs, { allowFailure: true })
@@ -204,13 +251,15 @@ function resolveTargets(opts) {
   );
 
   for (const rel of untracked) {
-    if (isProdTsFile(rel)) targets.set(rel, null);
+    const kind = classifyTargetKind(rel, opts.scope);
+    if (kind) targets.set(rel, { kind, changedLines: null });
   }
 
   for (const rel of trackedChanged) {
-    if (!isProdTsFile(rel)) continue;
+    const kind = classifyTargetKind(rel, opts.scope);
+    if (!kind) continue;
     if (trackedAdded.has(rel)) {
-      targets.set(rel, null);
+      targets.set(rel, { kind, changedLines: null });
       continue;
     }
     const perFileArgs =
@@ -219,7 +268,7 @@ function resolveTargets(opts) {
         : ["diff", "-U0", "HEAD", "--", rel];
     const diffOut = runGit(perFileArgs, { allowFailure: true });
     const lines = parseHunkChangedLines(diffOut);
-    if (lines.size > 0) targets.set(rel, lines);
+    if (lines.size > 0) targets.set(rel, { kind, changedLines: lines });
   }
 
   return targets;
@@ -374,6 +423,391 @@ function inspectFile(relPath, changedLines) {
   return findings;
 }
 
+function maskRustNonCode(source) {
+  const out = [];
+  const len = source.length;
+  let i = 0;
+
+  while (i < len) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    // 行注释
+    if (ch === "/" && next === "/") {
+      out.push("  ");
+      i += 2;
+      while (i < len && source[i] !== "\n") {
+        out.push(" ");
+        i += 1;
+      }
+      continue;
+    }
+
+    // 可嵌套块注释
+    if (ch === "/" && next === "*") {
+      let depth = 1;
+      out.push("  ");
+      i += 2;
+      while (i < len && depth > 0) {
+        if (source[i] === "/" && source[i + 1] === "*") {
+          depth += 1;
+          out.push("  ");
+          i += 2;
+        } else if (source[i] === "*" && source[i + 1] === "/") {
+          depth -= 1;
+          out.push("  ");
+          i += 2;
+        } else {
+          out.push(source[i] === "\n" ? "\n" : " ");
+          i += 1;
+        }
+      }
+      continue;
+    }
+
+    // 原始字符串 r#"..."# / br#"..."# / cr#"..."#
+    const prev = i > 0 ? source[i - 1] : "";
+    const isRawStart =
+      (ch === "r" || ((ch === "b" || ch === "c") && next === "r")) &&
+      !/[A-Za-z0-9_]/.test(prev);
+    if (isRawStart) {
+      let j = ch === "r" ? i + 1 : i + 2;
+      let hashes = 0;
+      while (j < len && source[j] === "#") {
+        hashes += 1;
+        j += 1;
+      }
+      if (j < len && source[j] === '"') {
+        while (i <= j) {
+          out.push(" ");
+          i += 1;
+        }
+        while (i < len) {
+          if (source[i] === '"') {
+            let matchHashes = 0;
+            while (
+              matchHashes < hashes &&
+              source[i + 1 + matchHashes] === "#"
+            ) {
+              matchHashes += 1;
+            }
+            if (matchHashes === hashes) {
+              out.push(" ");
+              for (let k = 0; k < hashes; k += 1) out.push(" ");
+              i += 1 + hashes;
+              break;
+            }
+          }
+          out.push(source[i] === "\n" ? "\n" : " ");
+          i += 1;
+        }
+        continue;
+      }
+    }
+
+    // 普通/字节字符串
+    if (
+      ch === '"' ||
+      ((ch === "b" || ch === "c") &&
+        next === '"' &&
+        !/[A-Za-z0-9_]/.test(prev))
+    ) {
+      if (ch !== '"') {
+        out.push("  ");
+        i += 2;
+      } else {
+        out.push(" ");
+        i += 1;
+      }
+      while (i < len) {
+        if (source[i] === "\\" && i + 1 < len) {
+          out.push(" ", source[i + 1] === "\n" ? "\n" : " ");
+          i += 2;
+          continue;
+        }
+        const cur = source[i];
+        out.push(cur === "\n" ? "\n" : " ");
+        i += 1;
+        if (cur === '"') break;
+      }
+      continue;
+    }
+
+    // 字符字面量（跳过生命周期 'a / 'static）
+    if (ch === "'") {
+      if (next === "\\") {
+        let j = i + 2;
+        while (j < len && j <= i + 10 && source[j] !== "'" && source[j] !== "\n") {
+          j += 1;
+        }
+        if (j < len && source[j] === "'") {
+          while (i <= j) {
+            out.push(" ");
+            i += 1;
+          }
+          continue;
+        }
+      } else if (next !== undefined && next !== "'" && next !== "\n" && source[i + 2] === "'") {
+        out.push("   ");
+        i += 3;
+        continue;
+      }
+    }
+
+    out.push(ch);
+    i += 1;
+  }
+
+  return out.join("");
+}
+
+function buildLineOffsets(text) {
+  const offsets = [0];
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "\n") offsets.push(i + 1);
+  }
+  return offsets;
+}
+
+function lineAtOffset(offsets, offset) {
+  let lo = 0;
+  let hi = offsets.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (offsets[mid] <= offset) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return hi + 1;
+}
+
+function findRustCfgTestLines(masked) {
+  const maskedLines = masked.split("\n");
+  const testLines = new Set();
+  const cfgTestRe = /^\s*#\s*\[\s*cfg\s*\(.*\btest\b.*\)\s*\]/;
+
+  for (let i = 0; i < maskedLines.length; i += 1) {
+    if (!cfgTestRe.test(maskedLines[i])) continue;
+    testLines.add(i + 1);
+    let depth = 0;
+    let enteredBlock = false;
+    for (let j = i + 1; j < maskedLines.length; j += 1) {
+      const lineText = maskedLines[j];
+      testLines.add(j + 1);
+      for (const ch of lineText) {
+        if (ch === "{") {
+          depth += 1;
+          enteredBlock = true;
+        } else if (ch === "}" && enteredBlock) {
+          depth -= 1;
+          if (depth === 0) break;
+        }
+      }
+      if (!enteredBlock && lineText.includes(";") && !/^\s*#/.test(lineText)) {
+        break;
+      }
+      if (enteredBlock && depth === 0) {
+        i = j;
+        break;
+      }
+    }
+  }
+  return testLines;
+}
+
+const RUST_PREFIX_KEYWORDS = new Set([
+  "return",
+  "yield",
+  "break",
+  "else",
+  "in",
+  "match",
+  "move",
+  "async",
+]);
+
+function isRustBinaryLogicalOp(masked, opPos) {
+  let p = opPos - 1;
+  while (p >= 0 && /\s/.test(masked[p])) p -= 1;
+  if (p < 0) return false;
+  const ch = masked[p];
+  if (!/[A-Za-z0-9_)\]?]/.test(ch)) return false;
+  if (/[A-Za-z0-9_]/.test(ch)) {
+    let start = p;
+    while (start > 0 && /[A-Za-z0-9_]/.test(masked[start - 1])) start -= 1;
+    if (RUST_PREFIX_KEYWORDS.has(masked.slice(start, p + 1))) return false;
+  }
+  return true;
+}
+
+function splitTopLevelRustAndClauses(expr) {
+  const clauses = [];
+  let parens = 0;
+  let brackets = 0;
+  let braces = 0;
+  let start = 0;
+  for (let i = 0; i < expr.length - 1; i += 1) {
+    const ch = expr[i];
+    if (ch === "(") parens += 1;
+    else if (ch === ")" && parens > 0) parens -= 1;
+    else if (ch === "[") brackets += 1;
+    else if (ch === "]" && brackets > 0) brackets -= 1;
+    else if (ch === "{") braces += 1;
+    else if (ch === "}" && braces > 0) braces -= 1;
+    else if (
+      parens === 0 &&
+      brackets === 0 &&
+      braces === 0 &&
+      ch === "&" &&
+      expr[i + 1] === "&" &&
+      isRustBinaryLogicalOp(expr, i)
+    ) {
+      const piece = expr.slice(start, i).replace(/\s+/g, " ").trim();
+      if (piece) clauses.push(piece);
+      start = i + 2;
+      i += 1;
+    }
+  }
+  const tail = expr.slice(start).replace(/\s+/g, " ").trim();
+  if (tail) clauses.push(tail);
+  return clauses;
+}
+
+function inspectRustFile(relPath, changedLines) {
+  const fullPath = path.join(REPO_ROOT, relPath);
+  const rawSource = fs.readFileSync(fullPath, "utf8");
+  const masked = maskRustNonCode(rawSource);
+  const rawLines = rawSource.split("\n");
+  const maskedLines = masked.split("\n");
+  const lineOffsets = buildLineOffsets(masked);
+  const cfgTestLines = findRustCfgTestLines(masked);
+
+  const findings = [];
+  const seenKeys = new Set();
+  function addFinding(kind, line, snippet) {
+    if (cfgTestLines.has(line)) return;
+    const key = `${kind}:${line}`;
+    if (seenKeys.has(key)) return;
+    seenKeys.add(key);
+    findings.push({ kind, line, snippet });
+  }
+
+  // 1. 回退链与表达式级二元 && / || 门控扫描
+  const fallbackRe =
+    /\.(?:unwrap_or|unwrap_or_else|or_else|unwrap_or_default)\s*\(/;
+  for (let ln = 1; ln <= maskedLines.length; ln += 1) {
+    if (cfgTestLines.has(ln) || !isLineTouched(changedLines, ln, ln)) continue;
+    const lineMasked = maskedLines[ln - 1];
+    if (fallbackRe.test(lineMasked)) {
+      addFinding("fallback-chain", ln, compactSnippet(rawLines[ln - 1]));
+    }
+    const lineStart = lineOffsets[ln - 1];
+    for (let col = 0; col < lineMasked.length - 1; col += 1) {
+      const pair = lineMasked.slice(col, col + 2);
+      if ((pair === "&&" || pair === "||") && isRustBinaryLogicalOp(masked, lineStart + col)) {
+        addFinding("compound-gate", ln, compactSnippet(rawLines[ln - 1]));
+        col += 1;
+      }
+    }
+  }
+
+  // 2. 同函数作用域内的嵌套重复 if 子条件（stacked-gate）
+  let depth = 0;
+  const scopeStack = [{ depth: 0, ifAncestors: [] }];
+  const ifRe = /\b(?:else\s+)?if\b(?!\s+let\b)/g;
+
+  for (let idx = 0; idx < masked.length; idx += 1) {
+    const ch = masked[idx];
+    if (ch === "{") {
+      depth += 1;
+      continue;
+    }
+    if (ch === "}") {
+      depth = Math.max(0, depth - 1);
+      while (scopeStack.length > 1 && scopeStack[scopeStack.length - 1].depth > depth) {
+        scopeStack.pop();
+      }
+      const cur = scopeStack[scopeStack.length - 1];
+      while (
+        cur.ifAncestors.length > 0 &&
+        cur.ifAncestors[cur.ifAncestors.length - 1].endDepth > depth
+      ) {
+        cur.ifAncestors.pop();
+      }
+      continue;
+    }
+
+    if (masked.startsWith("fn", idx)) {
+      const prev = idx > 0 ? masked[idx - 1] : " ";
+      const next = masked[idx + 2] ?? " ";
+      if (!/[A-Za-z0-9_]/.test(prev) && !/[A-Za-z0-9_]/.test(next)) {
+        const braceIdx = masked.indexOf("{", idx + 2);
+        const semiIdx = masked.indexOf(";", idx + 2);
+        if (braceIdx !== -1 && (semiIdx === -1 || braceIdx < semiIdx)) {
+          scopeStack.push({ depth: depth + 1, ifAncestors: [] });
+        }
+      }
+    }
+
+    if (ch === "i" && masked.startsWith("if", idx)) {
+      ifRe.lastIndex = idx;
+      const m = ifRe.exec(masked);
+      if (m && m.index === idx) {
+        const prev = idx > 0 ? masked[idx - 1] : " ";
+        if (!/[A-Za-z0-9_]/.test(prev)) {
+          const condStart = idx + m[0].length;
+          let paren = 0;
+          let bracket = 0;
+          let condEnd = -1;
+          for (let j = condStart; j < masked.length; j += 1) {
+            const c = masked[j];
+            if (c === "(") paren += 1;
+            else if (c === ")" && paren > 0) paren -= 1;
+            else if (c === "[") bracket += 1;
+            else if (c === "]" && bracket > 0) bracket -= 1;
+            else if (c === "{" && paren === 0 && bracket === 0) {
+              condEnd = j;
+              break;
+            } else if (c === ";" && paren === 0 && bracket === 0) {
+              break;
+            }
+          }
+          if (condEnd !== -1) {
+            const condText = masked.slice(condStart, condEnd);
+            const clauses = splitTopLevelRustAndClauses(condText);
+            const startLine = lineAtOffset(lineOffsets, idx);
+            const curScope = scopeStack[scopeStack.length - 1];
+            const ancestorSet = new Set();
+            for (const item of curScope.ifAncestors) {
+              for (const clause of item.clauses) ancestorSet.add(clause);
+            }
+            const repeated = clauses.filter((clause) => ancestorSet.has(clause));
+            if (
+              repeated.length > 0 &&
+              isLineTouched(changedLines, startLine, startLine)
+            ) {
+              addFinding(
+                "stacked-gate",
+                startLine,
+                `重复外层条件 "${compactSnippet(repeated[0], 48)}"`,
+              );
+            }
+            curScope.ifAncestors.push({
+              endDepth: depth + 1,
+              clauses,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  findings.sort((a, b) => a.line - b.line);
+  return findings;
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const targets = resolveTargets(opts);
@@ -385,10 +819,13 @@ function main() {
   let stackedCount = 0;
   const grouped = [];
 
-  for (const [relPath, changedLines] of [...targets.entries()].sort((a, b) =>
+  for (const [relPath, target] of [...targets.entries()].sort((a, b) =>
     a[0].localeCompare(b[0]),
   )) {
-    const findings = inspectFile(relPath, changedLines);
+    const findings =
+      target.kind === "rust"
+        ? inspectRustFile(relPath, target.changedLines)
+        : inspectFile(relPath, target.changedLines);
     if (findings.length === 0) continue;
     totalFindings += findings.length;
     stackedCount += findings.filter((f) => f.kind === "stacked-gate").length;
