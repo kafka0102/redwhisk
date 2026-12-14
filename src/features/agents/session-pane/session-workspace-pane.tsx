@@ -121,12 +121,49 @@ export const SessionWorkspacePane = memo(function SessionWorkspacePane({
       logPath: workspace.logPath,
     });
   const isTuiSession = workspace.displayMode === "tui";
+  const isSyntheticHost = workspace.sessionId <= 0;
 
   useEffect(() => {
-    if (isTuiSession) {
+    if (isTuiSession || isSyntheticHost) {
       onSessionSubagentsChange?.(workspace.sessionId, []);
     }
-  }, [isTuiSession, onSessionSubagentsChange, workspace.sessionId]);
+  }, [
+    isSyntheticHost,
+    isTuiSession,
+    onSessionSubagentsChange,
+    workspace.sessionId,
+  ]);
+
+  if (isSyntheticHost) {
+    return (
+      <div
+        className="agents-terminal-host session-workspace-host"
+        hidden={!isCurrent}
+      >
+        <SessionWorkspaceTabs
+          activeTab={workspace.activeWorkspaceTab}
+          changeTab={workspace.changeTab}
+          executionKind="team"
+          fileTab={workspace.fileTab}
+          memberTabs={memberTabs}
+          projectId={projectId}
+          rightActions={topbarRightActions}
+          sessionAgentType={workspace.agentType}
+          sessionContent={null}
+          sessionId={workspace.sessionId}
+          singleRowTopbar={singleRowTopbar}
+          subagentTabs={[]}
+          teamCollabContent={teamCollabContent}
+          toolTabs={workspace.toolTabs}
+          workspacePath={workspace.workspacePath}
+          onCloseTab={(tab) => onCloseWorkspaceTab(workspace.sessionId, tab)}
+          onCreateBrowserTab={() => onCreateBrowserTab(workspace.sessionId)}
+          onCreateTerminalTab={() => onCreateTerminalTab(workspace.sessionId)}
+          onSelectTab={(tab) => onSelectWorkspaceTab(workspace.sessionId, tab)}
+        />
+      </div>
+    );
+  }
 
   if (!isTuiSession) {
     return (

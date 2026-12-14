@@ -88,6 +88,40 @@ describe("SessionSkillReceiptsSection", () => {
     ).toBeInTheDocument();
   });
 
+  it("does not request receipts and renders empty state for sessionId <= 0 (0 and -30), including after a positive session", async () => {
+    const spy = vi
+      .spyOn(managedSkillCommands, "listSessionSkillReceipts")
+      .mockResolvedValue({
+        receipts: [makeReceipt({ id: 1, sessionId: 101, skillName: "tdd" })],
+      });
+
+    for (const nonPositiveId of [0, -30]) {
+      const { unmount } = renderSection(nonPositiveId);
+      expect(spy).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("session-skill-receipts-loading")).toBeNull();
+      expect(
+        screen.getByTestId("session-skill-receipts-empty"),
+      ).toBeInTheDocument();
+      unmount();
+    }
+
+    const { rerender } = renderSection(101);
+    expect(await screen.findByText("tdd")).toBeInTheDocument();
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SessionSkillReceiptsSection sessionId={-30} />
+      </I18nProvider>,
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("session-skill-receipts-loading")).toBeNull();
+    expect(screen.queryByText("tdd")).toBeNull();
+    expect(
+      screen.getByTestId("session-skill-receipts-empty"),
+    ).toBeInTheDocument();
+  });
+
   it("renders empty state safely when receipts list is empty", async () => {
     vi.spyOn(
       managedSkillCommands,

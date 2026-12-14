@@ -17,26 +17,97 @@ import {
 } from "../../agents/agent-session-events";
 import { formatAgentTypeLabel } from "../../../shared/agents/agent-visuals";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
+import {
+  WORKFLOW_RUN_UPDATED_EVENT,
+  listWorkflowRuns,
+  type WorkflowRunDetail,
+  type WorkflowRunUpdatedEvent,
+} from "../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { subscribeTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
+import { IssueWorkflowRerunDialog } from "./issue-workflow-rerun-dialog";
 
 interface IssueReadonlySessionPanelProps {
   linkedSessionId: number | null;
   projectId: number;
+  issueId?: number | null;
+  issueStatus?: string | null;
   canOpenSession: boolean;
   onOpenSession: () => void;
+  onWorkflowRerun?: () => void;
+}
+
+async function fetchIssueWorkflowRuns(
+  projectId: number,
+  issueId: number,
+): Promise<WorkflowRunDetail[]> {
+  try {
+    const response = await listWorkflowRuns({ projectId, issueId });
+    return Array.isArray(response?.runs) ? response.runs : [];
+  } catch {
+    return [];
+  }
 }
 
 export function IssueReadonlySessionPanel({
   linkedSessionId,
   projectId,
+  issueId = null,
+  issueStatus = null,
   canOpenSession,
   onOpenSession,
+  onWorkflowRerun,
 }: IssueReadonlySessionPanelProps) {
   const { locale, messages, t } = useI18n();
   const [session, setSession] = useState<AgentSessionListItem | null>(null);
   const [isLoading, setIsLoading] = useState(linkedSessionId != null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [workflowRuns, setWorkflowRuns] = useState<WorkflowRunDetail[]>([]);
+  const [isRerunDialogOpen, setIsRerunDialogOpen] = useState(false);
+
+  const resolvedIssueId = issueId ?? session?.issueId ?? null;
+  const resolvedIssueStatus = issueStatus ?? session?.issueStatus ?? null;
+
+  useEffect(() => {
+    if (resolvedIssueId == null) {
+      return;
+    }
+    let isMounted = true;
+    const targetIssueId = resolvedIssueId;
+    const syncRuns = () => {
+      void fetchIssueWorkflowRuns(projectId, targetIssueId).then((runs) => {
+        if (isMounted) setWorkflowRuns(runs);
+      });
+    };
+    syncRuns();
+    const unsubscribe = subscribeTauriEvent<WorkflowRunUpdatedEvent>(
+      WORKFLOW_RUN_UPDATED_EVENT,
+      (event) => {
+        if (event.projectId === projectId && event.issueId === targetIssueId) {
+          syncRuns();
+        }
+      },
+    );
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
+  }, [projectId, resolvedIssueId]);
+
+  const sortedRuns = useMemo(
+    () =>
+      resolvedIssueId == null
+        ? []
+        : [...workflowRuns].sort(
+            (a, b) => b.run.updatedAt - a.run.updatedAt || b.run.id - a.run.id,
+          ),
+    [resolvedIssueId, workflowRuns],
+  );
+  const latestRun = sortedRuns[0] ?? null;
+  const latestCompletedRun =
+    sortedRuns.find((item) => item.run.status === "completed") ?? null;
+  const canRerunReviewWorkflow =
+    resolvedIssueStatus === "review" && latestCompletedRun !== null;
 
   useEffect(() => {
     let isMounted = true;
@@ -178,11 +249,21 @@ export function IssueReadonlySessionPanel({
             {t("issues.executionStatusTitle")}
           </h3>
           <span className="issue-detail-side-card__badge">
-            {t("issues.executionModeSingleAgent")}
+            {latestRun
+              ? t("issues.executionModeWorkflow", {
+                  team: latestRun.run.teamNameSnapshot,
+                })
+              : t("issues.executionModeSingleAgent")}
           </span>
         </div>
         <div className="issue-detail__divider" aria-hidden="true" />
         <dl className="session-issue-panel__meta-list">
+          {latestRun ? (
+            <div className="session-issue-panel__meta-row">
+              <dt>{t("issues.workflowNameLabel")}</dt>
+              <dd>{latestRun.run.workflowNameSnapshot}</dd>
+            </div>
+          ) : null}
           <div className="session-issue-panel__meta-row">
             <dt>{t("issues.status")}</dt>
             <dd>{formatSessionStatus(session.status, messages)}</dd>
@@ -213,6 +294,17 @@ export function IssueReadonlySessionPanel({
         >
           {t("issues.goToExecutionPage")}
         </Button>
+        {canRerunReviewWorkflow ? (
+          <Button
+            className="w-full"
+            size="sm"
+            type="button"
+            variant="outline"
+            onClick={() => setIsRerunDialogOpen(true)}
+          >
+            {t("issues.rerunReviewWorkflowAction")}
+          </Button>
+        ) : null}
       </section>
 
       <section className="session-issue-panel__card">
@@ -250,6 +342,17 @@ export function IssueReadonlySessionPanel({
           ))}
         </dl>
       </section>
+      <IssueWorkflowRerunDialog
+        open={isRerunDialogOpen}
+        runDetail={latestCompletedRun}
+        onConfirmed={(confirmedIssueId) => {
+          void fetchIssueWorkflowRuns(projectId, confirmedIssueId).then(
+            setWorkflowRuns,
+          );
+          onWorkflowRerun?.();
+        }}
+        onOpenChange={setIsRerunDialogOpen}
+      />
     </div>
   );
 }

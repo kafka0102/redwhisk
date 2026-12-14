@@ -173,9 +173,16 @@ vi.mock("../../shared/agent-skills/managed-skill-commands", () => ({
 vi.mock("../../shared/commands/workflow-commands", () => ({
   listWorkflowDefinitions: vi.fn(),
 }));
-vi.mock("../../shared/commands/workflow-run-commands", () => ({
-  startWorkflowRun: vi.fn(),
-}));
+vi.mock(
+  "../../shared/commands/workflow-run-commands",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("../../shared/commands/workflow-run-commands")
+    >()),
+    listWorkflowRuns: vi.fn().mockResolvedValue({ runs: [] }),
+    startWorkflowRun: vi.fn(),
+  }),
+);
 vi.mock("../../shared/commands/agent-team-commands", () => ({
   listAgentTeams: vi.fn(),
 }));

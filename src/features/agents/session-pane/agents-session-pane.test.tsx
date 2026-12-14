@@ -1274,4 +1274,74 @@ describe("AgentsSessionPane 独立 Session 标题栏与内联编辑", () => {
     await user.click(screen.getByRole("menuitem", { name: "Delete" }));
     expect(onDeleteLinkedIssue).toHaveBeenCalledTimes(1);
   });
+
+  it("默认 canRerunReviewWorkflow=false 即使传入 onRerunReviewWorkflow 也不渲染退回重跑项，传 true 才渲染并触发", async () => {
+    const user = userEvent.setup();
+    const onRerunReviewWorkflow = vi.fn();
+    const reviewSession = buildSession({
+      sessionId: 94,
+      projectId: 7,
+      issueId: 20,
+      issueNumber: 20,
+      issueTitle: "Review Item",
+      issueStatus: "review",
+      status: "stopped",
+      displayMode: "json",
+    });
+    const baseProps = {
+      layoutMode: "single-row" as const,
+      canRenderTransitionButton: true,
+      canRenderTransitionMenu: true,
+      isTransitionMenuOpen: true,
+      isTransitionPending: false,
+      linkedIssue: {
+        issueId: 20,
+        issueNumber: 20,
+        issueStatus: "review" as const,
+        issueTitle: "Review Item",
+      },
+      isDeletingSession: false,
+      isRenamingSessionTitle: false,
+      isSidePanelOpen: false,
+      onAcknowledgeSessionAttention: vi.fn(),
+      onCloseWorkspaceTab: vi.fn(),
+      onCreateBrowserTab: vi.fn(),
+      onCreateTerminalTab: vi.fn(),
+      onDeleteSession: vi.fn(),
+      onRenameSessionTitle: vi.fn(),
+      onOpenFilePath: vi.fn(),
+      onRerunReviewWorkflow,
+      onSelectWorkspaceTab: vi.fn(),
+      onToggleSidePanel: vi.fn(),
+      onTransitionAction: vi.fn(),
+      onTransitionMainAction: vi.fn(),
+      projectId: 1,
+      selectedSession: reviewSession,
+      cachedSessionIds: [94],
+      sessionWorkspaces: [
+        buildWorkspace({
+          sessionId: 94,
+          projectId: 7,
+          issueId: 20,
+          issueStatus: "review",
+          sessionStatus: "stopped",
+        }),
+      ],
+      transitionButtonLabel: "Mark done",
+      transitionMenuOptions: [],
+      transitionPhase: "review" as const,
+    };
+
+    const { rerender } = render(<AgentsSessionPane {...baseProps} />);
+    expect(
+      screen.queryByRole("menuitem", { name: "Rerun from node…" }),
+    ).toBeNull();
+
+    rerender(
+      <AgentsSessionPane {...baseProps} canRerunReviewWorkflow={true} />,
+    );
+    const item = screen.getByRole("menuitem", { name: "Rerun from node…" });
+    await user.click(item);
+    expect(onRerunReviewWorkflow).toHaveBeenCalledTimes(1);
+  });
 });

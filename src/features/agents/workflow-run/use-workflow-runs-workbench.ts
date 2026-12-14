@@ -75,11 +75,12 @@ async function fetchWorkflowRunsSnapshot({
     const response = await listWorkflowRuns(
       projectId != null ? { projectId } : {},
     );
+    const nextRuns = Array.isArray(response?.runs) ? response.runs : [];
     if (isMountedRef.current && requestSeqRef.current === seq) {
-      setRuns(response.runs);
+      setRuns(nextRuns);
       setRunsError(null);
     }
-    return response.runs;
+    return nextRuns;
   } catch (error: unknown) {
     if (isMountedRef.current && requestSeqRef.current === seq) {
       setRunsError(getCommandErrorMessage(error, tRef.current));

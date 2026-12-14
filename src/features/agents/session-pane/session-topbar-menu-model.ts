@@ -17,6 +17,10 @@ export type SessionTopbarMenuItem =
       label: string;
     }
   | {
+      kind: "rerun-review-workflow";
+      label: string;
+    }
+  | {
       kind: "transition";
       action: SessionIssueTransitionAction;
       label: string;
@@ -59,6 +63,7 @@ export interface BuildSessionTopbarMenuItemsInput {
   executionKind?: ExecutionKind;
   hasWaitingApprovalGate?: boolean;
   canRerunUpstream?: boolean;
+  canRerunReviewWorkflow?: boolean;
   hasViewIssue?: boolean;
   canPromoteToWorkflow?: boolean;
   activeMemberTabSwitchLabel?: string | null;
@@ -69,6 +74,7 @@ export interface BuildSessionTopbarMenuItemsInput {
     promoteToWorkflow?: string;
     viewIssue?: string;
     rerunUpstream?: string;
+    rerunReviewWorkflow?: string;
   };
 }
 
@@ -103,6 +109,7 @@ export function buildSessionTopbarMenuItems({
   executionKind,
   hasWaitingApprovalGate = false,
   canRerunUpstream = true,
+  canRerunReviewWorkflow = false,
   hasViewIssue = false,
   canPromoteToWorkflow = false,
   activeMemberTabSwitchLabel = null,
@@ -117,6 +124,8 @@ export function buildSessionTopbarMenuItems({
       : "升级为小队工作流…");
   const viewIssueLabel = labels.viewIssue ?? "查看 Issue 详情";
   const rerunUpstreamLabel = labels.rerunUpstream ?? "退回上游…";
+  const rerunReviewWorkflowLabel =
+    labels.rerunReviewWorkflow ?? "退回节点重跑…";
 
   if (!isStandaloneSession) {
     if (transitionPhase === "running" || transitionPhase === "review") {
@@ -127,6 +136,12 @@ export function buildSessionTopbarMenuItems({
         canRerunUpstream
       ) {
         items.push({ kind: "rerun-upstream", label: rerunUpstreamLabel });
+      }
+      if (transitionPhase === "review" && canRerunReviewWorkflow) {
+        items.push({
+          kind: "rerun-review-workflow",
+          label: rerunReviewWorkflowLabel,
+        });
       }
       for (const option of transitionMenuOptions) {
         items.push({

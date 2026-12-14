@@ -42,6 +42,7 @@ interface AgentsSessionPaneProps {
   executionKind?: ExecutionKind;
   teamName?: string | null;
   hasWaitingApprovalGate?: boolean;
+  canRerunReviewWorkflow?: boolean;
   canPromoteToWorkflow?: boolean;
   activeMemberTabSwitchLabel?: string | null;
   teamCollabContent?: ReactNode;
@@ -85,6 +86,7 @@ interface AgentsSessionPaneProps {
   onPromoteToWorkflow?: () => void;
   onApproveTeamGate?: () => void;
   onRerunTeamUpstream?: () => void;
+  onRerunReviewWorkflow?: () => void;
   onToggleActiveMemberTabDisplayMode?: () => void;
   onToggleTransitionMenu?: () => void;
   onCloseTransitionMenu?: () => void;
@@ -110,6 +112,7 @@ export function AgentsSessionPane({
   executionKind,
   teamName = null,
   hasWaitingApprovalGate = false,
+  canRerunReviewWorkflow = false,
   canPromoteToWorkflow,
   activeMemberTabSwitchLabel = null,
   teamCollabContent,
@@ -143,6 +146,7 @@ export function AgentsSessionPane({
   onPromoteToWorkflow,
   onApproveTeamGate,
   onRerunTeamUpstream,
+  onRerunReviewWorkflow,
   onToggleActiveMemberTabDisplayMode,
   onToggleTransitionMenu,
   onCloseTransitionMenu,
@@ -214,6 +218,7 @@ export function AgentsSessionPane({
       activeMemberTabSwitchLabel={activeMemberTabSwitchLabel}
       agentType={selectedSession.agentType}
       canPromoteToWorkflow={canPromoteToWorkflow}
+      canRerunReviewWorkflow={canRerunReviewWorkflow}
       canRenderSidePanelToggle={canRenderSidePanelToggle}
       canRenderTransitionButton={canRenderTransitionButton}
       canRenderTransitionMenu={canRenderTransitionMenu}
@@ -230,7 +235,9 @@ export function AgentsSessionPane({
       isTransitionMenuOpen={isTransitionMenuOpen}
       isTransitionPending={isTransitionPending}
       projectId={selectedSession.projectId}
-      sessionId={selectedSession.sessionId}
+      sessionId={
+        selectedSession.sessionId > 0 ? selectedSession.sessionId : null
+      }
       sessionStatus={selectedSession.status}
       transitionButtonLabel={transitionButtonLabel}
       transitionMenuOptions={transitionMenuOptions}
@@ -249,6 +256,7 @@ export function AgentsSessionPane({
       }
       onPromoteToWorkflow={onPromoteToWorkflow}
       onRequestRenameSession={beginTitleEdit}
+      onRerunReviewWorkflow={onRerunReviewWorkflow}
       onRerunTeamUpstream={onRerunTeamUpstream}
       onToggleActiveMemberTabDisplayMode={onToggleActiveMemberTabDisplayMode}
       onToggleSidePanel={onToggleSidePanel}
@@ -408,7 +416,11 @@ export function AgentsSessionPane({
                 onOpenSubagentTab={onOpenSubagentTab}
                 onSelectWorkspaceTab={onSelectWorkspaceTab}
                 onSessionSubagentsChange={onSessionSubagentsChange}
-                onAcknowledgeSessionAttention={onAcknowledgeSessionAttention}
+                onAcknowledgeSessionAttention={(id) => {
+                  if (id > 0) {
+                    onAcknowledgeSessionAttention(id);
+                  }
+                }}
                 projectId={workspace.projectId ?? projectId}
                 workspace={workspace}
               />

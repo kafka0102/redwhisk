@@ -55,6 +55,7 @@ export interface SessionTopbarActionsProps {
   variant?: "toolbar" | "single-row";
   executionKind?: ExecutionKind;
   hasWaitingApprovalGate?: boolean;
+  canRerunReviewWorkflow?: boolean;
   hasViewIssue?: boolean;
   canPromoteToWorkflow?: boolean;
   activeMemberTabSwitchLabel?: string | null;
@@ -72,6 +73,7 @@ export interface SessionTopbarActionsProps {
   onPromoteToWorkflow?: () => void;
   onApproveTeamGate?: () => void;
   onRerunTeamUpstream?: () => void;
+  onRerunReviewWorkflow?: () => void;
   onToggleActiveMemberTabDisplayMode?: () => void;
 }
 
@@ -98,6 +100,7 @@ export function SessionTopbarActions({
   variant = "toolbar",
   executionKind,
   hasWaitingApprovalGate = false,
+  canRerunReviewWorkflow = false,
   hasViewIssue = false,
   canPromoteToWorkflow,
   activeMemberTabSwitchLabel = null,
@@ -115,6 +118,7 @@ export function SessionTopbarActions({
   onPromoteToWorkflow,
   onApproveTeamGate,
   onRerunTeamUpstream,
+  onRerunReviewWorkflow,
   onToggleActiveMemberTabDisplayMode,
 }: SessionTopbarActionsProps): ReactElement {
   const { messages, t } = useI18n();
@@ -219,6 +223,9 @@ export function SessionTopbarActions({
     executionKind,
     hasWaitingApprovalGate,
     canRerunUpstream: Boolean(onRerunTeamUpstream),
+    canRerunReviewWorkflow: Boolean(
+      canRerunReviewWorkflow && onRerunReviewWorkflow,
+    ),
     hasViewIssue: effectiveHasViewIssue,
     canPromoteToWorkflow: effectiveCanPromoteToWorkflow,
     activeMemberTabSwitchLabel: effectiveActiveMemberTabSwitchLabel,
@@ -232,6 +239,9 @@ export function SessionTopbarActions({
           : t("agentsFeature.promoteAgentToWorkflow"),
       viewIssue: t("agentsFeature.viewIssueDetail"),
       rerunUpstream: t("agentsFeature.rerunTeamUpstream"),
+      rerunReviewWorkflow: t(
+        "agentsFeature.workflowRun.rerunReviewWorkflowMenu",
+      ),
     },
   });
 
@@ -251,6 +261,9 @@ export function SessionTopbarActions({
         return;
       case "rerun-upstream":
         onRerunTeamUpstream?.();
+        return;
+      case "rerun-review-workflow":
+        onRerunReviewWorkflow?.();
         return;
       case "transition":
         onTransitionAction(item.action);

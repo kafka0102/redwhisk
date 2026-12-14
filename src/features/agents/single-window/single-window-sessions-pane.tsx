@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -77,8 +78,16 @@ export interface SingleWindowSessionsPaneProps {
   onPromoteToWorkflow?: (sessionId: number) => void;
   onApproveTeamGate?: (sessionId: number) => void;
   onRerunTeamUpstream?: (sessionId: number) => void;
+  canRerunReviewWorkflow?: boolean;
+  onRerunReviewWorkflow?: (sessionId: number) => void;
   onToggleActiveMemberTabDisplayMode?: (memberSessionId: number) => void;
+  onOpenMemberTab?: (displayId: number, memberId: number) => void;
   onCloseMemberTab?: (displayId: number, memberId: number) => void;
+  requestedMemberTab?: {
+    displaySessionId: number;
+    memberSessionId: number;
+    seq: number;
+  } | null;
 }
 
 /**
@@ -104,7 +113,9 @@ export function SingleWindowSessionsPane(
     emptyStateMessage,
     executionMetaBySessionId,
     teamMembersBySessionId,
+    onOpenMemberTab,
     onCloseMemberTab,
+    requestedMemberTab,
   } = props;
   const { locale, messages, t } = useI18n();
   const { confirm, confirmationDialog } = useConfirmDialog();
@@ -142,6 +153,7 @@ export function SingleWindowSessionsPane(
 
   const activeProjectId = selectedSession?.projectId ?? 0;
   const currentSessionId = selectedSession?.sessionId ?? null;
+  const isSyntheticSession = currentSessionId !== null && currentSessionId <= 0;
   const selectedExecutionMeta =
     selectedSession !== null
       ? executionMetaBySessionId?.[selectedSession.sessionId]
@@ -171,11 +183,25 @@ export function SingleWindowSessionsPane(
     projectId: activeProjectId,
     sessionId: currentSessionId,
     isSidePanelOpen:
-      isActivityVisible && isSessionSidePanelOpen && selectedSession !== null,
-    isWorkspaceVisible: isActivityVisible && selectedSession !== null,
+      !isSyntheticSession &&
+      isActivityVisible &&
+      isSessionSidePanelOpen &&
+      selectedSession !== null,
+    isWorkspaceVisible:
+      !isSyntheticSession && isActivityVisible && selectedSession !== null,
     resolveProjectIdForSession,
   });
-  const { sidePanelTab } = workspaceCache;
+  const { sidePanelTab, selectWorkspaceTabForSession } = workspaceCache;
+
+  useEffect(() => {
+    if (!requestedMemberTab) {
+      return;
+    }
+    selectWorkspaceTabForSession(
+      requestedMemberTab.displaySessionId,
+      makeMemberWorkspaceTab(requestedMemberTab.memberSessionId),
+    );
+  }, [requestedMemberTab, selectWorkspaceTabForSession]);
 
   const toolTabs = useSessionToolTabs({
     projectId: activeProjectId,
@@ -270,7 +296,9 @@ export function SingleWindowSessionsPane(
   );
   const handleAutoSwitchMemberDisplayMode = useCallback(
     async (memberSession: AgentSessionListItem) => {
-      if (switchingMemberModeRef.current) return;
+      if (switchingMemberModeRef.current || memberSession.sessionId <= 0) {
+        return;
+      }
       switchingMemberModeRef.current = true;
       try {
         await switchAgentSessionDisplayMode({
@@ -352,6 +380,8 @@ export function SingleWindowSessionsPane(
     onPromoteToWorkflow: props.onPromoteToWorkflow,
     onApproveTeamGate: props.onApproveTeamGate,
     onRerunTeamUpstream: props.onRerunTeamUpstream,
+    canRerunReviewWorkflow: props.canRerunReviewWorkflow,
+    onRerunReviewWorkflow: props.onRerunReviewWorkflow,
   });
 
   const { activeMemberId, memberSession: targetMember } = memberSwitchMeta;
@@ -402,6 +432,7 @@ export function SingleWindowSessionsPane(
         onOpenIssue={handleOpenIssueForSelectedSession}
         onOpenMemberTab={(member) => {
           if (member.sessionId != null) {
+            onOpenMemberTab?.(selectedSession.sessionId, member.sessionId);
             workspaceCache.selectWorkspaceTabForSession(
               selectedSession.sessionId,
               makeMemberWorkspaceTab(member.sessionId),

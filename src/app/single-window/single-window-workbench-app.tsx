@@ -14,8 +14,11 @@ import { SingleWindowDraftView } from "../../features/agents/single-window/singl
 import type { ExecutionDisplayMeta } from "../../features/agents/single-window/execution-card-model";
 import { SingleWindowSessionsPane } from "../../features/agents/single-window/single-window-sessions-pane";
 import { useAgentSessionNotifications } from "../../features/agents/session-notifications/use-agent-session-notifications";
+import { useSingleWindowWorkflowBridge } from "../../features/agents/workflow-run/use-single-window-workflow-bridge";
 import type { ChangedSourceFileOpenRequest } from "../../features/changes/changes-activity";
 import type { SourceFileOpenRequest } from "../../features/code/use-consume-source-file-open-request";
+import { readIssueMirrorView } from "../../features/issues/issue-board-list-model";
+import { listIssues } from "../../features/issues/issue-commands";
 import { IssueCompletionPrompts } from "../../features/issues/issue-completion/issue-completion-prompts";
 import { CreateProjectDialog } from "../../features/project/create-project-dialog";
 import { useI18n } from "../../shared/i18n/i18n";
@@ -46,6 +49,13 @@ const StudioActivity = lazy(async () => {
   return { default: module.StudioActivity };
 });
 
+function areIdSetsEqual(
+  a: ReadonlySet<number>,
+  b: ReadonlySet<number>,
+): boolean {
+  return a.size === b.size && [...a].every((id) => b.has(id));
+}
+
 export interface SingleWindowWorkbenchAppProps {
   executionMetaBySessionId?: Readonly<Record<number, ExecutionDisplayMeta>>;
 }
@@ -54,7 +64,12 @@ export function SingleWindowWorkbenchApp({
   executionMetaBySessionId,
 }: SingleWindowWorkbenchAppProps = {}): ReactElement {
   const { messages, t } = useI18n();
-  const workbench = useSingleWindowWorkbench();
+  const [externalWaitingIds, setExternalWaitingIds] = useState<
+    ReadonlySet<number>
+  >(() => new Set());
+  const workbench = useSingleWindowWorkbench({
+    externalWaitingConfirmSessionIds: externalWaitingIds,
+  });
   useAgentSessionNotifications({
     projects: workbench.projects,
     sessions: workbench.allSessions,
@@ -71,6 +86,51 @@ export function SingleWindowWorkbenchApp({
     useState<SourceFileOpenRequest | null>(null);
   const isWindowFullscreen = useWindowFullscreen();
   const isSessionsView = workbench.activeView === "sessions";
+  const isDraftActive = isSessionsView && workbench.draftProject !== null;
+
+  const { handleSelectPrimaryView, jumpToProjectView } = workbench;
+  const loadLocalIssuesForPromote = useCallback(async (projectId: number) => {
+    const response = await listIssues({ projectId });
+    return response.issues.map((issue) => ({
+      id: issue.id,
+      number: issue.number,
+      title: issue.title,
+      status: issue.status,
+      source: readIssueMirrorView(issue).source,
+    }));
+  }, []);
+  const activateSessionsView = useCallback(() => {
+    handleSelectPrimaryView("sessions");
+  }, [handleSelectPrimaryView]);
+
+  const workflowBridge = useSingleWindowWorkflowBridge({
+    projects: workbench.projects,
+    allSessions: workbench.allSessions,
+    selectedSessionId: workbench.selectedSessionId,
+    activeView: workbench.activeView,
+    isDraftActive,
+    projectScope: workbench.projectScope,
+    unreadAttentionSessionIds: workbench.unreadAttentionSessionIds,
+    attentionBadgeCount: workbench.attentionBadgeCount,
+    externalExecutionMetaBySessionId: executionMetaBySessionId,
+    setSelectedSessionId: workbench.setSelectedSessionId,
+    onSelectRealSession: workbench.handleSelectSession,
+    onOpenRealSessionById: workbench.openSessionById,
+    onActivateSessionsView: activateSessionsView,
+    onTouchProjectMru: workbench.touchProjectMru,
+    refreshSessions: workbench.refreshSessions,
+    loadLocalIssues: loadLocalIssuesForPromote,
+    onNoticeError: workbench.handleDraftSubmitError,
+  });
+
+  if (
+    !areIdSetsEqual(
+      externalWaitingIds,
+      workflowBridge.externalWaitingConfirmSessionIds,
+    )
+  ) {
+    setExternalWaitingIds(workflowBridge.externalWaitingConfirmSessionIds);
+  }
 
   const handleToggleQuickJump = useCallback(() => {
     setQuickJumpOpen((current) => !current);
@@ -87,7 +147,6 @@ export function SingleWindowWorkbenchApp({
     enabled: isSessionsView,
   });
 
-  const { handleSelectPrimaryView, jumpToProjectView } = workbench;
   const handleQuickJumpSelect = useCallback(
     (projectId: number, target: SingleWindowQuickJumpTarget) => {
       jumpToProjectView(projectId, target);
@@ -109,10 +168,9 @@ export function SingleWindowWorkbenchApp({
     [handleSelectPrimaryView],
   );
 
-  const isDraftActive = isSessionsView && workbench.draftProject !== null;
   const isSessionsPaneVisible = isSessionsView && !isDraftActive;
   const shouldKeepSessionsPaneMounted =
-    isSessionsPaneVisible || workbench.selectedSession !== null;
+    isSessionsPaneVisible || workflowBridge.effectiveSelectedSession !== null;
 
   const loadingFallback = (
     <p className="activity-surface__loading" role="status">
@@ -138,7 +196,7 @@ export function SingleWindowWorkbenchApp({
 
       <SingleWindowActivityBar
         activeView={workbench.activeView}
-        executionAttentionCount={workbench.attentionBadgeCount}
+        executionAttentionCount={workflowBridge.attentionBadgeCount}
         onSelectPrimaryView={workbench.handleSelectPrimaryView}
       />
 
@@ -146,21 +204,21 @@ export function SingleWindowWorkbenchApp({
         {isSessionsView ? (
           <SingleWindowSidebar
             projects={workbench.projects}
-            allSessions={workbench.allSessions}
+            allSessions={workflowBridge.projectedSessions}
             projectScope={workbench.projectScope}
             execPanelFocus={workbench.execPanelFocus}
             execActiveFilter={workbench.execActiveFilter}
             attentionContext={workbench.attentionContext}
-            unreadAttentionSessionIds={workbench.unreadAttentionSessionIds}
-            executionMetaBySessionId={executionMetaBySessionId}
-            selectedSessionId={workbench.selectedSessionId}
+            unreadAttentionSessionIds={workflowBridge.unreadAttentionSessionIds}
+            executionMetaBySessionId={workflowBridge.executionMetaBySessionId}
+            selectedSessionId={workflowBridge.effectiveSelectedSessionId}
             isDraftActive={isDraftActive}
             isCollapsed={isSidebarCollapsed}
             onToggleCollapse={handleToggleSidebarCollapse}
             onStartDraft={workbench.handleStartDraft}
             onChangePanelFocus={workbench.setExecPanelFocus}
             onSelectActiveFilter={workbench.setExecActiveFilter}
-            onSelectSession={workbench.handleSelectSession}
+            onSelectSession={workflowBridge.handleSelectSession}
             onRenameSession={handleRenameSession}
             onRequestAddProject={() => {
               void workbench.handleRequestAddProject();
@@ -205,12 +263,10 @@ export function SingleWindowWorkbenchApp({
                 hidden={!isSessionsPaneVisible}
               >
                 <SingleWindowSessionsPane
-                  allSessions={workbench.allSessions}
+                  {...workflowBridge.sessionsPaneProps}
                   setAllSessions={workbench.setAllSessions}
-                  selectedSession={workbench.selectedSession}
                   isActivityVisible={isSessionsPaneVisible}
                   refreshSessions={workbench.refreshSessions}
-                  onSelectSession={workbench.setSelectedSessionId}
                   onOpenIssue={workbench.handleOpenIssueFromSession}
                   onLinkedIssueDeleted={workbench.handleLinkedIssueDeleted}
                   onLinkedIssueReturnedToBacklog={
@@ -245,7 +301,7 @@ export function SingleWindowWorkbenchApp({
                   void workbench.handleRequestAddProject();
                 }}
                 onOpenAgentSession={(sessionId) => {
-                  void workbench.openSessionById(sessionId);
+                  void workflowBridge.handleOpenSessionById(sessionId);
                 }}
                 onOpenChangeRequest={workbench.openChangeRequestInProject}
                 onOpenIssueInProject={workbench.openIssueInProject}
@@ -278,7 +334,7 @@ export function SingleWindowWorkbenchApp({
                   void workbench.handleRequestAddProject();
                 }}
                 onOpenAgentSession={(sessionId) => {
-                  void workbench.openSessionById(sessionId);
+                  void workflowBridge.handleOpenSessionById(sessionId);
                 }}
                 onOpenChangedSourceFile={handleOpenChangedSourceFile}
               />
@@ -365,6 +421,8 @@ export function SingleWindowWorkbenchApp({
         projects={workbench.projects}
         onSelectProjectTab={handleQuickJumpSelect}
       />
+
+      {workflowBridge.dialogsNode}
     </div>
   );
 }

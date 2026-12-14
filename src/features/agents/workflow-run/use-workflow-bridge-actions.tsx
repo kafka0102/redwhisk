@@ -1,0 +1,334 @@
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+
+import { getCommandErrorMessage } from "../../../shared/commands/command-error";
+import {
+  completeWorkflowInteractiveNode,
+  decideWorkflowGate,
+  type WorkflowRunDetail,
+  type WorkflowRunNodeRecord,
+  type WorkflowRunNodeStatus,
+} from "../../../shared/commands/workflow-run-commands";
+import { useI18n } from "../../../shared/i18n/i18n";
+import type { AgentSessionListItem } from "../agent-session-commands";
+import type {
+  SessionWorkspaceMemberTab,
+  SessionWorkspaceMemberTabStatus,
+} from "../session-workspace/session-workspace-tabs";
+import { makeMemberWorkspaceTab } from "../session-workspace/session-workspace-types";
+import {
+  PromoteToWorkflowDialog,
+  type PromoteTargetIssueOption,
+} from "./promote-to-workflow-dialog";
+import { TeamCollabOverviewPanel } from "./team-collab-overview-panel";
+import {
+  WorkflowGateDialogs,
+  type WorkflowGateDialogKind,
+} from "./workflow-gate-dialogs";
+import { WorkflowMemberTabHost } from "./workflow-member-tab-host";
+
+function mapMemberTabStatus(
+  status: WorkflowRunNodeStatus | undefined,
+): SessionWorkspaceMemberTabStatus {
+  if (status === "waiting_approval" || status === "running") return status;
+  return status === "succeeded" ? "completed" : "stopped";
+}
+
+interface GateDialogState {
+  detail: WorkflowRunDetail;
+  kind: WorkflowGateDialogKind;
+  targetNode: WorkflowRunNodeRecord;
+  reviewMode: boolean;
+}
+
+function findWaitingNode(
+  detail: WorkflowRunDetail,
+): WorkflowRunNodeRecord | null {
+  return (
+    detail.nodes.find(
+      (n) => n.status === "waiting_approval" || n.status === "failed",
+    ) ?? null
+  );
+}
+
+function findReviewAnchorNode(
+  detail: WorkflowRunDetail,
+): WorkflowRunNodeRecord | null {
+  const ordered = [...detail.nodes].sort((a, b) => a.nodeOrder - b.nodeOrder);
+  for (let i = ordered.length - 1; i >= 0; i -= 1) {
+    if (ordered[i].status !== "skipped") return ordered[i];
+  }
+  return null;
+}
+
+export interface UseWorkflowBridgeActionsOptions {
+  runsByDisplaySessionId: Readonly<Record<number, WorkflowRunDetail>>;
+  openMemberSessionIdsByRunId: Readonly<Record<number, number[]>>;
+  sessionsById: ReadonlyMap<number, AgentSessionListItem>;
+  selectedDisplaySessionId: number | null;
+  onOpenMemberTab: (displaySessionId: number, memberSessionId: number) => void;
+  onSelectSessionId: (sessionId: number | null) => void;
+  onActivateSessionsView: () => void;
+  refreshRuns: () => Promise<WorkflowRunDetail[]>;
+  refreshSessions: () => Promise<AgentSessionListItem[]>;
+  loadLocalIssues: (projectId: number) => Promise<PromoteTargetIssueOption[]>;
+  onNoticeError: (message: string) => void;
+}
+
+/**
+ * 封装工作台工作流操作与弹窗：小队协作主 Tab 面板、门禁三动作、review 打回与「转为工作流」弹窗。
+ */
+export function useWorkflowBridgeActions({
+  runsByDisplaySessionId,
+  openMemberSessionIdsByRunId,
+  sessionsById,
+  selectedDisplaySessionId,
+  onOpenMemberTab,
+  onSelectSessionId,
+  onActivateSessionsView,
+  refreshRuns,
+  refreshSessions,
+  loadLocalIssues,
+  onNoticeError,
+}: UseWorkflowBridgeActionsOptions) {
+  const { t } = useI18n();
+  const [pendingNodeId, setPendingNodeId] = useState<string | null>(null);
+  const [gateDialog, setGateDialog] = useState<GateDialogState | null>(null);
+  const [gateSubmitting, setGateSubmitting] = useState(false);
+  const [gateError, setGateError] = useState<string | null>(null);
+  const [promoteSession, setPromoteSession] =
+    useState<AgentSessionListItem | null>(null);
+
+  const runNodeMutation = useCallback(
+    async (nodeId: string, task: () => Promise<unknown>) => {
+      setPendingNodeId(nodeId);
+      try {
+        await task();
+        await refreshRuns();
+        await refreshSessions();
+      } catch (error: unknown) {
+        onNoticeError(getCommandErrorMessage(error, t));
+      } finally {
+        setPendingNodeId(null);
+      }
+    },
+    [onNoticeError, refreshRuns, refreshSessions, t],
+  );
+
+  const selectedRun =
+    selectedDisplaySessionId !== null
+      ? (runsByDisplaySessionId[selectedDisplaySessionId] ?? null)
+      : null;
+  const waitingNode = selectedRun ? findWaitingNode(selectedRun) : null;
+  const reviewAnchorNode =
+    selectedRun?.run.status === "completed"
+      ? findReviewAnchorNode(selectedRun)
+      : null;
+  const canRerunReviewWorkflow = reviewAnchorNode !== null;
+
+  const teamCollabContent: ReactNode =
+    selectedRun && selectedDisplaySessionId !== null ? (
+      <TeamCollabOverviewPanel
+        detail={selectedRun}
+        pendingNodeId={pendingNodeId}
+        onApproveGate={(node) => {
+          void runNodeMutation(node.nodeId, () =>
+            decideWorkflowGate({
+              runId: selectedRun.run.id,
+              nodeId: node.nodeId,
+              action: "approve",
+            }),
+          );
+        }}
+        onCompleteInteractiveNode={(node) => {
+          void runNodeMutation(node.nodeId, () =>
+            completeWorkflowInteractiveNode({
+              runId: selectedRun.run.id,
+              nodeId: node.nodeId,
+            }),
+          );
+        }}
+        onOpenMemberTab={(memberId) => {
+          onOpenMemberTab(selectedDisplaySessionId, memberId);
+        }}
+        onRejectToUpstream={(node) => {
+          setGateError(null);
+          setGateDialog({
+            detail: selectedRun,
+            kind: "reject_to",
+            targetNode: node,
+            reviewMode: false,
+          });
+        }}
+        onRerunNode={(node) => {
+          setGateError(null);
+          setGateDialog({
+            detail: selectedRun,
+            kind: "rerun",
+            targetNode: node,
+            reviewMode: false,
+          });
+        }}
+      />
+    ) : undefined;
+
+  const handleApproveTeamGate = useMemo(
+    () =>
+      selectedRun && waitingNode
+        ? () => {
+            void runNodeMutation(waitingNode.nodeId, () =>
+              decideWorkflowGate({
+                runId: selectedRun.run.id,
+                nodeId: waitingNode.nodeId,
+                action: "approve",
+              }),
+            );
+          }
+        : undefined,
+    [runNodeMutation, selectedRun, waitingNode],
+  );
+
+  const handleRerunTeamUpstream = useMemo(
+    () =>
+      selectedRun && waitingNode
+        ? () => {
+            setGateError(null);
+            setGateDialog({
+              detail: selectedRun,
+              kind: "reject_to",
+              targetNode: waitingNode,
+              reviewMode: false,
+            });
+          }
+        : undefined,
+    [selectedRun, waitingNode],
+  );
+
+  const handleRerunReviewWorkflow = useMemo(
+    () =>
+      selectedRun && reviewAnchorNode
+        ? () => {
+            setGateError(null);
+            setGateDialog({
+              detail: selectedRun,
+              kind: "reject_to",
+              targetNode: reviewAnchorNode,
+              reviewMode: true,
+            });
+          }
+        : undefined,
+    [reviewAnchorNode, selectedRun],
+  );
+
+  const handlePromoteToWorkflow = useCallback(
+    (sessionId: number) => {
+      const target = sessionsById.get(sessionId);
+      if (target) setPromoteSession(target);
+    },
+    [sessionsById],
+  );
+
+  const submitGate = useCallback(
+    async (input: Parameters<typeof decideWorkflowGate>[0]) => {
+      setGateSubmitting(true);
+      setGateError(null);
+      try {
+        await decideWorkflowGate(input);
+        await refreshRuns();
+        await refreshSessions();
+      } catch (error: unknown) {
+        setGateError(getCommandErrorMessage(error, t));
+        throw error;
+      } finally {
+        setGateSubmitting(false);
+      }
+    },
+    [refreshRuns, refreshSessions, t],
+  );
+
+  const dialogsNode = (
+    <>
+      <WorkflowGateDialogs
+        errorMessage={gateError}
+        isSubmitting={gateSubmitting}
+        kind={gateDialog?.kind ?? null}
+        nodes={gateDialog?.detail.nodes ?? []}
+        open={gateDialog !== null}
+        reviewMode={gateDialog?.reviewMode ?? false}
+        targetNode={gateDialog?.targetNode ?? null}
+        onConfirmRejectTo={async (node, targetNodeId, reason) => {
+          await submitGate({
+            runId: node.runId,
+            nodeId: node.nodeId,
+            action: "reject_to",
+            targetNodeId,
+            reason,
+          });
+        }}
+        onConfirmRerun={async (node, reason) => {
+          await submitGate({
+            runId: node.runId,
+            nodeId: node.nodeId,
+            action: "rerun",
+            reason,
+          });
+        }}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setGateDialog(null);
+            setGateError(null);
+          }
+        }}
+      />
+      <PromoteToWorkflowDialog
+        loadLocalIssues={loadLocalIssues}
+        open={promoteSession !== null}
+        session={promoteSession}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPromoteSession(null);
+        }}
+        onPromoted={(detail) => {
+          onSelectSessionId(detail.run.anchorSessionId ?? -detail.run.id);
+          onActivateSessionsView();
+          void refreshRuns();
+          void refreshSessions();
+        }}
+      />
+    </>
+  );
+
+  const memberTabsBySessionId = useMemo<
+    Record<number, SessionWorkspaceMemberTab[]>
+  >(() => {
+    const result: Record<number, SessionWorkspaceMemberTab[]> = {};
+    for (const [key, detail] of Object.entries(runsByDisplaySessionId)) {
+      const openIds = openMemberSessionIdsByRunId[detail.run.id];
+      if (!openIds || openIds.length === 0) continue;
+      result[Number(key)] = openIds.map((memberId) => {
+        const node = detail.nodes.find((n) => n.sessionId === memberId);
+        return {
+          id: makeMemberWorkspaceTab(memberId),
+          sessionId: memberId,
+          label: node?.memberNameSnapshot ?? `#${memberId}`,
+          status: mapMemberTabStatus(node?.status),
+          content: (
+            <WorkflowMemberTabHost
+              session={sessionsById.get(memberId) ?? null}
+            />
+          ),
+        };
+      });
+    }
+    return result;
+  }, [openMemberSessionIdsByRunId, runsByDisplaySessionId, sessionsById]);
+
+  return {
+    canRerunReviewWorkflow,
+    teamCollabContent,
+    memberTabsBySessionId,
+    handleApproveTeamGate,
+    handleRerunTeamUpstream,
+    handleRerunReviewWorkflow,
+    handlePromoteToWorkflow,
+    dialogsNode,
+  };
+}

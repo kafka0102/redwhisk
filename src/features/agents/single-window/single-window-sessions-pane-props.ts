@@ -108,6 +108,8 @@ interface BuildPanePropsInput {
   onPromoteToWorkflow?: (sessionId: number) => void;
   onApproveTeamGate?: (sessionId: number) => void;
   onRerunTeamUpstream?: (sessionId: number) => void;
+  canRerunReviewWorkflow?: boolean;
+  onRerunReviewWorkflow?: (sessionId: number) => void;
 }
 
 export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
@@ -119,6 +121,7 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
     teamName: a.executionMeta?.teamName,
     hasWaitingApprovalGate:
       a.executionMeta?.activeNodeStatus === "waiting_approval",
+    canRerunReviewWorkflow: a.canRerunReviewWorkflow,
     activeMemberTabSwitchLabel: a.activeMemberTabSwitchLabel,
     teamCollabContent: a.teamCollabContent,
     memberTabs: a.memberTabs,
@@ -154,6 +157,7 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
     onPromoteToWorkflow: wrap(a.onPromoteToWorkflow),
     onApproveTeamGate: wrap(a.onApproveTeamGate),
     onRerunTeamUpstream: wrap(a.onRerunTeamUpstream),
+    onRerunReviewWorkflow: wrap(a.onRerunReviewWorkflow),
     onCloseTransitionMenu: () => a.setIsTransitionMenuOpen(false),
     onToggleTransitionMenu: () => a.setIsTransitionMenuOpen((c) => !c),
     onTransitionAction: (act) => {

@@ -336,5 +336,14 @@ describe("useWorkflowRunsWorkbench", () => {
       rejectLate(new Error("late fail"));
       await Promise.resolve();
     });
+
+    // 非法/缺省响应体（如未 stub 的测试环境返回 {}）安全回落空数组
+    listWorkflowRunsMock.mockResolvedValueOnce(
+      {} as unknown as { runs: WorkflowRunDetail[] },
+    );
+    await act(async () => {
+      expect(await result.current.refreshRuns()).toEqual([]);
+    });
+    expect(result.current.runs).toEqual([]);
   });
 });

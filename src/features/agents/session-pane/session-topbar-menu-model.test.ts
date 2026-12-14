@@ -510,5 +510,42 @@ describe("buildSessionTopbarMenuItems", () => {
       kind: "view-issue",
       label: "查看 Issue 详情",
     });
+
+    const reviewRerun = buildSessionTopbarMenuItems({
+      isStandaloneSession: false,
+      isCompletedStandalone: false,
+      transitionPhase: "review",
+      transitionMenuOptions: [],
+      switchModeLabel: null,
+      canRerunReviewWorkflow: true,
+      labels,
+    });
+    expect(reviewRerun).toContainEqual({
+      kind: "rerun-review-workflow",
+      label: "退回节点重跑…",
+    });
+    const completedNoRerun = buildSessionTopbarMenuItems({
+      isStandaloneSession: false,
+      isCompletedStandalone: false,
+      transitionPhase: "completed",
+      transitionMenuOptions: [],
+      switchModeLabel: null,
+      canRerunReviewWorkflow: true,
+      labels,
+    });
+    expect(
+      completedNoRerun.some((i) => i.kind === "rerun-review-workflow"),
+    ).toBe(false);
+    const defaultNoRerun = buildSessionTopbarMenuItems({
+      isStandaloneSession: false,
+      isCompletedStandalone: false,
+      transitionPhase: "review",
+      transitionMenuOptions: [],
+      switchModeLabel: null,
+      labels,
+    });
+    expect(defaultNoRerun.some((i) => i.kind === "rerun-review-workflow")).toBe(
+      false,
+    );
   });
 });

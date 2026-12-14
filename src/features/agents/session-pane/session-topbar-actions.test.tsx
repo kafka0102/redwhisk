@@ -1047,4 +1047,65 @@ describe("SessionTopbarActions unified menu (v2)", () => {
     expect(onTransitionAction).toHaveBeenCalledTimes(2);
     expect(onTransitionAction).toHaveBeenLastCalledWith("backlog");
   });
+
+  it("transitionPhase=review 下四组合隔离退回节点重跑菜单项：仅 (true, fn) 渲染并触发回调", () => {
+    const onRerunReviewWorkflow = vi.fn();
+    const baseProps = (extra: Partial<SessionTopbarActionsProps> = {}) => (
+      <I18nProvider fixedLocale="zh">
+        <SessionTopbarActions
+          projectId={1}
+          sessionId={10}
+          agentType="codex"
+          displayMode="json"
+          sessionStatus="stopped"
+          canRenderTransitionButton
+          canRenderTransitionMenu
+          isTransitionMenuOpen={true}
+          isTransitionPending={false}
+          transitionButtonLabel="标记完成"
+          transitionMenuOptions={[{ action: "backlog", label: "待办" }]}
+          transitionPhase="review"
+          isStandaloneSession={false}
+          isDeletingSession={false}
+          isRenamingSessionTitle={false}
+          isSidePanelOpen={false}
+          onTransitionAction={vi.fn()}
+          onTransitionMainAction={vi.fn()}
+          onRequestRenameSession={vi.fn()}
+          onDeleteSession={vi.fn()}
+          onToggleSidePanel={vi.fn()}
+          {...extra}
+        />
+      </I18nProvider>
+    );
+
+    // (true, undefined) -> 不渲染
+    const { rerender } = render(baseProps({ canRerunReviewWorkflow: true }));
+    expect(
+      screen.queryByRole("menuitem", { name: "退回节点重跑…" }),
+    ).toBeNull();
+
+    // (省略默认 false, fn) -> 不渲染
+    rerender(baseProps({ onRerunReviewWorkflow }));
+    expect(
+      screen.queryByRole("menuitem", { name: "退回节点重跑…" }),
+    ).toBeNull();
+
+    // (false, fn) -> 不渲染
+    rerender(
+      baseProps({ canRerunReviewWorkflow: false, onRerunReviewWorkflow }),
+    );
+    expect(
+      screen.queryByRole("menuitem", { name: "退回节点重跑…" }),
+    ).toBeNull();
+
+    // (true, fn) -> 渲染并点击触发 1 次
+    rerender(
+      baseProps({ canRerunReviewWorkflow: true, onRerunReviewWorkflow }),
+    );
+    const rerunItem = screen.getByRole("menuitem", { name: "退回节点重跑…" });
+    expect(rerunItem).toBeInTheDocument();
+    fireEvent.click(rerunItem);
+    expect(onRerunReviewWorkflow).toHaveBeenCalledTimes(1);
+  });
 });

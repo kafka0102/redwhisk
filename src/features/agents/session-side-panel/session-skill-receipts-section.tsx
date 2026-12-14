@@ -28,8 +28,10 @@ export function SessionSkillReceiptsSection({
   const [requestState, setRequestState] =
     useState<SkillReceiptsRequestState | null>(null);
 
+  const hasValidSessionId = sessionId !== null && sessionId > 0;
+
   useEffect(() => {
-    if (sessionId === null) {
+    if (sessionId === null || sessionId <= 0) {
       return;
     }
 
@@ -63,13 +65,13 @@ export function SessionSkillReceiptsSection({
     };
   }, [sessionId, t]);
 
-  const isLoading = sessionId !== null && requestState?.sessionId !== sessionId;
+  const isLoading = hasValidSessionId && requestState?.sessionId !== sessionId;
   const receipts =
-    sessionId !== null && requestState?.sessionId === sessionId
+    hasValidSessionId && requestState?.sessionId === sessionId
       ? requestState.receipts
       : [];
   const errorMessage =
-    sessionId !== null && requestState?.sessionId === sessionId
+    hasValidSessionId && requestState?.sessionId === sessionId
       ? requestState.errorMessage
       : null;
 

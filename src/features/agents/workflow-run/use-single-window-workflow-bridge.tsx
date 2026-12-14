@@ -1,0 +1,335 @@
+import { useCallback, useMemo, useRef, useState } from "react";
+
+import type { AgentSessionListItem } from "../agent-session-commands";
+import type { ExecutionDisplayMeta } from "../single-window/execution-card-model";
+import {
+  isSessionInProjectScope,
+  type SingleWindowProjectScope,
+} from "../single-window/single-window-session-grouping";
+import type { PromoteTargetIssueOption } from "./promote-to-workflow-dialog";
+import { useWorkflowBridgeActions } from "./use-workflow-bridge-actions";
+import { useWorkflowRunsWorkbench } from "./use-workflow-runs-workbench";
+import { isSyntheticWorkflowSessionId } from "./workflow-run-projection";
+
+export interface UseSingleWindowWorkflowBridgeOptions {
+  projects: readonly { id: number; hiddenInAll?: boolean }[];
+  allSessions: AgentSessionListItem[];
+  selectedSessionId: number | null;
+  activeView: string;
+  isDraftActive: boolean;
+  projectScope: SingleWindowProjectScope;
+  unreadAttentionSessionIds: ReadonlySet<number>;
+  attentionBadgeCount: number;
+  externalExecutionMetaBySessionId?: Readonly<
+    Record<number, ExecutionDisplayMeta>
+  >;
+  setSelectedSessionId: (sessionId: number | null) => void;
+  onSelectRealSession: (session: AgentSessionListItem) => void;
+  onOpenRealSessionById: (sessionId: number) => Promise<void>;
+  onActivateSessionsView: () => void;
+  onTouchProjectMru: (projectId: number) => void;
+  refreshSessions: () => Promise<AgentSessionListItem[]>;
+  loadLocalIssues: (projectId: number) => Promise<PromoteTargetIssueOption[]>;
+  onNoticeError: (message: string) => void;
+}
+
+/**
+ * 封装单窗口工作台与工作流运行态总桥接：单卡归并、非 AI 首节点 `-run.id`
+ * 选中与迁移、待确认角标同步、成员保活 Tab 与工作流动作/弹窗拼装。
+ */
+export function useSingleWindowWorkflowBridge({
+  projects,
+  allSessions,
+  selectedSessionId,
+  activeView,
+  isDraftActive,
+  projectScope,
+  unreadAttentionSessionIds,
+  attentionBadgeCount,
+  externalExecutionMetaBySessionId,
+  setSelectedSessionId,
+  onSelectRealSession,
+  onOpenRealSessionById,
+  onActivateSessionsView,
+  onTouchProjectMru,
+  refreshSessions,
+  loadLocalIssues,
+  onNoticeError,
+}: UseSingleWindowWorkflowBridgeOptions) {
+  const hiddenProjectIds = useMemo(
+    () => new Set(projects.filter((p) => p.hiddenInAll).map((p) => p.id)),
+    [projects],
+  );
+  const [syntheticSelectedId, setSyntheticSelectedId] = useState<number | null>(
+    null,
+  );
+  const [readSyntheticIds, setReadSyntheticIds] = useState(
+    () => new Set<number>(),
+  );
+  const memberTabSeqRef = useRef(0);
+  const [requestedMemberTab, setRequestedMemberTab] = useState<{
+    displaySessionId: number;
+    memberSessionId: number;
+    seq: number;
+  } | null>(null);
+  const effectiveSelectedSessionId = isDraftActive
+    ? null
+    : (syntheticSelectedId ?? selectedSessionId);
+  const handleSelectSessionId = useCallback(
+    (nextId: number | null) => {
+      const syn = isSyntheticWorkflowSessionId(nextId);
+      setSyntheticSelectedId(syn ? nextId : null);
+      setSelectedSessionId(syn ? null : nextId);
+    },
+    [setSelectedSessionId],
+  );
+
+  const wf = useWorkflowRunsWorkbench({
+    sessions: allSessions,
+    selectedSessionId: effectiveSelectedSessionId,
+    onSelectSessionId: handleSelectSessionId,
+  });
+
+  const {
+    externalWaitingConfirmSessionIds,
+    projectedSessions,
+    runsByDisplaySessionId,
+    openMemberSessionIdsByRunId,
+    openMemberTab,
+    closeMemberTab,
+    refreshRuns,
+    resolveDisplaySessionId,
+  } = wf;
+  const focusedSyntheticId =
+    activeView === "sessions" &&
+    !isDraftActive &&
+    isSyntheticWorkflowSessionId(effectiveSelectedSessionId)
+      ? effectiveSelectedSessionId
+      : null;
+
+  const [syncKey, setSyncKey] = useState({
+    waiting: externalWaitingConfirmSessionIds,
+    focused: focusedSyntheticId,
+  });
+  if (
+    syncKey.waiting !== externalWaitingConfirmSessionIds ||
+    syncKey.focused !== focusedSyntheticId
+  ) {
+    setSyncKey({
+      waiting: externalWaitingConfirmSessionIds,
+      focused: focusedSyntheticId,
+    });
+    const next = new Set(
+      [...readSyntheticIds].filter((id) =>
+        externalWaitingConfirmSessionIds.has(id),
+      ),
+    );
+    if (
+      focusedSyntheticId !== null &&
+      externalWaitingConfirmSessionIds.has(focusedSyntheticId)
+    ) {
+      next.add(focusedSyntheticId);
+    }
+    if (
+      next.size !== readSyntheticIds.size ||
+      [...next].some((id) => !readSyntheticIds.has(id))
+    ) {
+      setReadSyntheticIds(next);
+    }
+  }
+
+  const unreadSyntheticSessions = useMemo(
+    () =>
+      projectedSessions.filter(
+        (s) =>
+          isSyntheticWorkflowSessionId(s.sessionId) &&
+          externalWaitingConfirmSessionIds.has(s.sessionId) &&
+          !readSyntheticIds.has(s.sessionId) &&
+          s.sessionId !== focusedSyntheticId,
+      ),
+    [
+      externalWaitingConfirmSessionIds,
+      focusedSyntheticId,
+      projectedSessions,
+      readSyntheticIds,
+    ],
+  );
+
+  const mergedUnreadAttentionSessionIds = useMemo(() => {
+    if (unreadSyntheticSessions.length === 0) return unreadAttentionSessionIds;
+    return new Set([
+      ...unreadAttentionSessionIds,
+      ...unreadSyntheticSessions.map((s) => s.sessionId),
+    ]);
+  }, [unreadAttentionSessionIds, unreadSyntheticSessions]);
+
+  const mergedAttentionBadgeCount = useMemo(
+    () =>
+      attentionBadgeCount +
+      unreadSyntheticSessions.filter(
+        (s) =>
+          isSessionInProjectScope(s, projectScope) &&
+          !(projectScope === "all" && hiddenProjectIds.has(s.projectId)),
+      ).length,
+    [
+      attentionBadgeCount,
+      hiddenProjectIds,
+      projectScope,
+      unreadSyntheticSessions,
+    ],
+  );
+
+  const executionMetaBySessionId = useMemo(
+    () => ({
+      ...wf.executionMetaBySessionId,
+      ...externalExecutionMetaBySessionId,
+    }),
+    [externalExecutionMetaBySessionId, wf.executionMetaBySessionId],
+  );
+  const sessionsById = useMemo(
+    () => new Map(allSessions.map((s) => [s.sessionId, s])),
+    [allSessions],
+  );
+  const effectiveSelectedSession = useMemo(() => {
+    const matched =
+      effectiveSelectedSessionId === null
+        ? null
+        : (projectedSessions.find(
+            (s) => s.sessionId === effectiveSelectedSessionId,
+          ) ?? null);
+    return matched && isSessionInProjectScope(matched, projectScope)
+      ? matched
+      : null;
+  }, [effectiveSelectedSessionId, projectScope, projectedSessions]);
+
+  const requestActivateMemberTab = useCallback(
+    (displaySessionId: number, memberSessionId: number) => {
+      memberTabSeqRef.current += 1;
+      setRequestedMemberTab({
+        displaySessionId,
+        memberSessionId,
+        seq: memberTabSeqRef.current,
+      });
+    },
+    [],
+  );
+
+  const handleOpenMemberTab = useCallback(
+    (displaySessionId: number, memberSessionId: number) => {
+      const detail = runsByDisplaySessionId[displaySessionId];
+      if (!detail) return;
+      openMemberTab(detail.run.id, memberSessionId);
+      requestActivateMemberTab(displaySessionId, memberSessionId);
+    },
+    [openMemberTab, requestActivateMemberTab, runsByDisplaySessionId],
+  );
+
+  const handleCloseMemberTab = useCallback(
+    (displaySessionId: number, memberSessionId: number) => {
+      const detail = runsByDisplaySessionId[displaySessionId];
+      if (detail) closeMemberTab(detail.run.id, memberSessionId);
+    },
+    [closeMemberTab, runsByDisplaySessionId],
+  );
+
+  const handleSelectSession = useCallback(
+    (session: AgentSessionListItem) => {
+      if (!isSyntheticWorkflowSessionId(session.sessionId)) {
+        setSyntheticSelectedId(null);
+        onSelectRealSession(session);
+        return;
+      }
+      setSyntheticSelectedId(session.sessionId);
+      setSelectedSessionId(null);
+      setReadSyntheticIds((prev) => new Set(prev).add(session.sessionId));
+      onTouchProjectMru(session.projectId);
+      onActivateSessionsView();
+    },
+    [
+      onActivateSessionsView,
+      onSelectRealSession,
+      onTouchProjectMru,
+      setSelectedSessionId,
+    ],
+  );
+
+  const handleOpenSessionById = useCallback(
+    async (targetSessionId: number) => {
+      const { displaySessionId, runId, memberSessionIdToOpen } =
+        resolveDisplaySessionId(targetSessionId);
+      if (runId !== null && memberSessionIdToOpen !== null) {
+        openMemberTab(runId, memberSessionIdToOpen);
+        requestActivateMemberTab(displaySessionId, memberSessionIdToOpen);
+      }
+      if (isSyntheticWorkflowSessionId(displaySessionId)) {
+        setSyntheticSelectedId(displaySessionId);
+        setSelectedSessionId(null);
+        onActivateSessionsView();
+        void refreshRuns();
+        return;
+      }
+      setSyntheticSelectedId(null);
+      await onOpenRealSessionById(displaySessionId);
+    },
+    [
+      onActivateSessionsView,
+      onOpenRealSessionById,
+      openMemberTab,
+      refreshRuns,
+      requestActivateMemberTab,
+      resolveDisplaySessionId,
+      setSelectedSessionId,
+    ],
+  );
+
+  const paneSessions = useMemo(() => {
+    const syn = projectedSessions.filter((s) =>
+      isSyntheticWorkflowSessionId(s.sessionId),
+    );
+    return syn.length > 0 ? [...syn, ...allSessions] : allSessions;
+  }, [allSessions, projectedSessions]);
+
+  const actions = useWorkflowBridgeActions({
+    runsByDisplaySessionId,
+    openMemberSessionIdsByRunId,
+    sessionsById,
+    selectedDisplaySessionId: effectiveSelectedSession?.sessionId ?? null,
+    onOpenMemberTab: handleOpenMemberTab,
+    onSelectSessionId: handleSelectSessionId,
+    onActivateSessionsView,
+    refreshRuns,
+    refreshSessions,
+    loadLocalIssues,
+    onNoticeError,
+  });
+
+  return {
+    projectedSessions,
+    executionMetaBySessionId,
+    externalWaitingConfirmSessionIds,
+    unreadAttentionSessionIds: mergedUnreadAttentionSessionIds,
+    attentionBadgeCount: mergedAttentionBadgeCount,
+    effectiveSelectedSessionId,
+    effectiveSelectedSession,
+    handleSelectSession,
+    handleOpenSessionById,
+    sessionsPaneProps: {
+      allSessions: paneSessions,
+      selectedSession: effectiveSelectedSession,
+      executionMetaBySessionId,
+      teamCollabContent: actions.teamCollabContent,
+      memberTabsBySessionId: actions.memberTabsBySessionId,
+      teamMembersBySessionId: wf.teamMembersBySessionId,
+      canRerunReviewWorkflow: actions.canRerunReviewWorkflow,
+      requestedMemberTab,
+      onSelectSession: handleSelectSessionId,
+      onPromoteToWorkflow: actions.handlePromoteToWorkflow,
+      onApproveTeamGate: actions.handleApproveTeamGate,
+      onRerunTeamUpstream: actions.handleRerunTeamUpstream,
+      onRerunReviewWorkflow: actions.handleRerunReviewWorkflow,
+      onOpenMemberTab: handleOpenMemberTab,
+      onCloseMemberTab: handleCloseMemberTab,
+    },
+    dialogsNode: actions.dialogsNode,
+  };
+}
