@@ -63,6 +63,7 @@ pub(crate) mod steer_command;
 mod storage_cleanup;
 mod terminal_archive_clean;
 mod terminal_archive_render;
+pub mod termination_hooks;
 mod timeline;
 mod tui_antigravity_turn_sync;
 mod tui_hook_dispatch;

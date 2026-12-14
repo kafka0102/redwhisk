@@ -10,6 +10,7 @@ use crate::features::agent_session::TuiHookSocketIdentity;
 use crate::features::code_language::CodeLanguageHostRegistry;
 use crate::features::project::repo_icon::ProjectIconCache;
 use crate::features::project_terminal::ProjectTerminalRegistry;
+use crate::features::workflow::engine::runtime_manager::WorkflowRuntimeManager;
 use crate::local_data_service::LocalDataService;
 
 pub struct AppState {
@@ -23,6 +24,7 @@ pub struct AppState {
     pub agent_event_broadcaster: AgentEventBroadcaster,
     /// 运中的结构化 agent 会话句柄注册表（Codex / 未来 Claude 等共用）。
     pub agent_sessions: AgentSessionRegistry,
+    pub workflow_runtime: WorkflowRuntimeManager,
     pub project_icons: Arc<ProjectIconCache>,
     /// listener 绑定失败时为 false：本机状态通道不可用。
     tui_hook_channel_available: AtomicBool,
@@ -41,6 +43,7 @@ impl AppState {
             code_language_hosts: CodeLanguageHostRegistry::new(),
             agent_event_broadcaster: AgentEventBroadcaster::new(),
             agent_sessions: AgentSessionRegistry::new(),
+            workflow_runtime: WorkflowRuntimeManager::new(),
             project_icons: Arc::new(ProjectIconCache::new()),
             tui_hook_channel_available: AtomicBool::new(false),
             tui_hook_socket_identity: Mutex::new(None),
@@ -75,6 +78,7 @@ impl AppState {
         if window_label != "main" {
             return Vec::new();
         }
+        self.workflow_runtime.cancel_all_scripts();
         self.terminate_all_project_runtimes_with_counts()
     }
 

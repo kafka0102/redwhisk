@@ -100,7 +100,10 @@ pub(crate) use github_issue_mirror::{
     ForgeIssuePort, RemoteChangeRequest, RemoteChangeRequestDetails,
 };
 
+pub(crate) use completion_comment::emit_issue_timeline_changed;
 pub use completion_comment::handle_turn_completed;
 pub use remote_timeline::{
     upsert_remote_comments, upsert_remote_events, RemoteCommentWrite, RemoteEventWrite,
 };
+#[cfg(test)]
+pub(crate) use stage_transition_sessions::advance_issue_status_with_runtime_cleanup;

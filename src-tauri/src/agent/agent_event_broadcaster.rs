@@ -12,6 +12,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter};
 
+use crate::agent::broadcaster_lifecycle::{
+    turn_running_from_stream_event, AgentTurnLifecycleEvent, AgentTurnLifecycleRegistry,
+    TurnRunningDecision,
+};
 use crate::agent::reasoning_duration::ReasoningDurationTracker;
 use crate::agent::session_log_coalesce::SnapshotLogState;
 use crate::agent::session_title_persist::{
@@ -25,9 +29,7 @@ use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
 use crate::local_data_path::redwhisk_data_dir;
 use crate::types::agent_profile::AgentType;
-use crate::types::agent_session_stream::{
-    AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
-};
+use crate::types::agent_session_stream::{AgentStreamEvent, AgentStreamEventEnvelope};
 use crate::types::agent_slash_command::AgentSlashCommand;
 
 /// 结构化 Agent 事件流的 Tauri event 名。
@@ -84,6 +86,7 @@ pub struct AgentEventBroadcaster {
     log_write_lock: std::sync::Arc<Mutex<()>>,
     turn_completed_handler: std::sync::Arc<OnceLock<TurnCompletedHandler>>,
     available_commands_handler: std::sync::Arc<OnceLock<AvailableCommandsHandler>>,
+    turn_lifecycle_hooks: AgentTurnLifecycleRegistry,
 }
 
 impl AgentEventBroadcaster {
@@ -118,6 +121,14 @@ impl AgentEventBroadcaster {
         let _ = self
             .available_commands_handler
             .set(std::sync::Arc::new(handler));
+    }
+
+    /// 注册多订阅 Turn 生命周期钩子（无 `AppHandle` 时亦会触发）。
+    pub fn register_turn_lifecycle_hook<F>(&self, handler: F)
+    where
+        F: Fn(&AgentTurnLifecycleEvent) + Send + Sync + 'static,
+    {
+        self.turn_lifecycle_hooks.register(handler);
     }
 
     /// 记录会话对应的 AgentType，供 `AvailableCommandsUpdated` 写入按 `(AgentType, project_id)` 隔离的缓存。
@@ -197,6 +208,8 @@ impl AgentEventBroadcaster {
                 handler(agent_type, project_id, commands);
             }
         }
+        self.turn_lifecycle_hooks
+            .dispatch_stream_event(project_id, session_id, &event);
         if self.app_handle.get().is_none() {
             return;
         }
@@ -541,85 +554,6 @@ fn latest_output_from_stream_event(event: &AgentStreamEvent) -> Option<String> {
     truncate_latest_output(text)
 }
 
-/// turn 运行态决策，供 `persist_stream_event` 决定如何写 DB。
-///
-/// - `Running`：turn 开始，置 `is_turn_running=1` 并清 `turn_ended_at`。
-/// - `EndedWithGrace`：turn 正常结束或 codex 瞬态空错误，进入 grace period：
-///   只写 `turn_ended_at`，不置 `is_turn_running=0`，由后续 grace 扫描收尾。
-/// - `EndedImmediately`：turn 真失败或被取消，立即置 `is_turn_running=0` 并清
-///   `turn_ended_at`。
-/// - `ContinueRunning`：收到「有产出」的 timeline 事件（reasoning /
-///   assistant_message / status=running 的 tool_call）。某些 provider（如经代理桥接的 claude
-///   流）会发 spurious `turn_completed`，但随后继续产出 reasoning/tool_call
-///   却不再发 `turn_started`；若不处理，grace 收尾会把 `is_turn_running` 置 0，
-///   导致「明明还在跑」却显示空闲（蓝点）。此时按需恢复运行态。
-/// - `None`：非 turn 事件，不动 turn 相关字段。
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum TurnRunningDecision {
-    Running,
-    EndedWithGrace,
-    EndedImmediately,
-    ContinueRunning,
-    None,
-}
-
-/// 判断 timeline item 是否代表当前用户 Turn 仍在产出。
-///
-/// reasoning / assistant_message / 仍 running 的 tool_call 视为产出。
-/// 子智能体那一路的输出、以及拉起记录本身，都不算用户 Turn：父 Turn 结束后
-/// 子线程还会继续写消息，不能据此把 `is_turn_running` 拉回去。
-fn timeline_item_indicates_active_work(item: &AgentTimelineItem) -> bool {
-    if timeline_item_belongs_to_subagent(item) {
-        return false;
-    }
-    match item {
-        AgentTimelineItem::AssistantMessage { .. } | AgentTimelineItem::Reasoning { .. } => true,
-        AgentTimelineItem::ToolCall {
-            status: ToolCallStatus::Running,
-            detail,
-            ..
-        } => !matches!(detail, ToolCallDetail::CollabAgent { .. }),
-        _ => false,
-    }
-}
-
-fn timeline_item_belongs_to_subagent(item: &AgentTimelineItem) -> bool {
-    match item {
-        AgentTimelineItem::AssistantMessage { subagent_id, .. }
-        | AgentTimelineItem::Reasoning { subagent_id, .. }
-        | AgentTimelineItem::ToolCall { subagent_id, .. }
-        | AgentTimelineItem::Compaction { subagent_id, .. } => subagent_id.is_some(),
-        _ => false,
-    }
-}
-
-fn turn_running_from_stream_event(event: &AgentStreamEvent) -> TurnRunningDecision {
-    match event {
-        AgentStreamEvent::TurnStarted { .. } => TurnRunningDecision::Running,
-        AgentStreamEvent::TurnCompleted { .. } => TurnRunningDecision::EndedWithGrace,
-        AgentStreamEvent::TurnFailed { error, .. } => {
-            if error.trim().is_empty() {
-                TurnRunningDecision::EndedWithGrace
-            } else {
-                TurnRunningDecision::EndedImmediately
-            }
-        }
-        AgentStreamEvent::TurnCanceled { .. } => TurnRunningDecision::EndedImmediately,
-        AgentStreamEvent::Timeline { item, .. } => {
-            if timeline_item_indicates_active_work(item) {
-                TurnRunningDecision::ContinueRunning
-            } else {
-                TurnRunningDecision::None
-            }
-        }
-        _ => TurnRunningDecision::None,
-    }
-}
-
-/// 从 `ThreadStarted` 事件提取 agent 会话标识（Codex threadId / Claude session_id）。
-///
-/// 用于在事件回流时回填 DB 的 `provider_session_id` 列。空字符串视为缺失返回 None，
-/// 避免把无效值写入。
 fn session_id_from_thread_started(event: &AgentStreamEvent) -> Option<&str> {
     match event {
         AgentStreamEvent::ThreadStarted { thread_id } if !thread_id.is_empty() => {
@@ -679,7 +613,7 @@ mod extra_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::agent_session_stream::ToolCallDetail;
+    use crate::types::agent_session_stream::{AgentTimelineItem, ToolCallDetail, ToolCallStatus};
 
     #[test]
     fn turn_running_state_is_derived_from_turn_events() {

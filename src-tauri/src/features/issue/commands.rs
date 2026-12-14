@@ -9,9 +9,9 @@ use super::github_issue_mirror::{sync_connected_issues, IssueBoardListResponse};
 use super::service::IssueService;
 use super::session_runtime_cleanup::{
     cleanup_deleted_issue_runtime, emit_agent_session_list_changed_from_issue,
-    list_issue_session_snapshots_in_data_dir, shutdown_closed_issue_sessions_in_data_dir,
-    shutdown_issue_sessions_after_status_change_in_data_dir,
+    shutdown_closed_issue_sessions_in_data_dir,
 };
+use super::stage_transition_sessions::advance_issue_status_with_runtime_cleanup;
 use crate::app_state::AppState;
 use crate::features::agent_session::AgentSessionService;
 use crate::features::project::commands::emit_project_list_changed;
@@ -340,37 +340,17 @@ pub async fn advance_issue_status(
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
     let project_terminals = state.project_terminals.clone();
+    let workflow_runtime = state.workflow_runtime.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let previous_issue = IssueService::list_issues_in_data_dir(&data_dir, input.project_id)?
-            .issues
-            .into_iter()
-            .find(|issue| issue.id == input.issue_id);
-        let previous_sessions = list_issue_session_snapshots_in_data_dir(&data_dir, input.issue_id);
-        let issue = IssueService::advance_issue_status_in_data_dir(data_dir.clone(), input)?;
-
-        let status_changed =
-            previous_issue.as_ref().map(|prev| &prev.status) != Some(&issue.status);
-        for (session_id, reason) in shutdown_issue_sessions_after_status_change_in_data_dir(
+        advance_issue_status_with_runtime_cleanup(
+            Some(&app),
             &data_dir,
             &pty_sessions,
             &agent_sessions,
             &project_terminals,
-            &previous_sessions,
-            previous_issue.as_ref(),
-            &issue,
-        ) {
-            emit_agent_session_list_changed_from_issue(
-                &app,
-                issue.project_id,
-                Some(session_id),
-                reason,
-            );
-        }
-        if status_changed {
-            emit_project_list_changed(&app, issue.project_id, "issue_activity");
-        }
-
-        Ok(issue)
+            &workflow_runtime,
+            input,
+        )
     })
     .await
     .map_err(|error| {

@@ -336,6 +336,12 @@
         "sessionId": "required"
       }
     },
+    "CancelWorkflowRunInput": {
+      "fields": {
+        "reason": "optional",
+        "runId": "required"
+      }
+    },
     "ChangeRequestCheckRun": {
       "fields": {
         "durationMs": "required",
@@ -662,6 +668,13 @@
         "worktreeCleaned": "required"
       }
     },
+    "CompleteWorkflowInteractiveNodeInput": {
+      "fields": {
+        "nodeId": "required",
+        "runId": "required",
+        "summary": "optional"
+      }
+    },
     "CompletionAttemptRecord": {
       "fields": {
         "changedFilesJson": "required",
@@ -752,6 +765,15 @@
         "defaultTeamId": "optional",
         "name": "optional",
         "templateKey": "required"
+      }
+    },
+    "DecideWorkflowGateInput": {
+      "fields": {
+        "action": "required",
+        "nodeId": "optional",
+        "reason": "optional",
+        "runId": "required",
+        "targetNodeId": "optional"
       }
     },
     "DeleteAgentProfileInput": {
@@ -1017,6 +1039,11 @@
     "GetWorkflowExecutionSnapshotInput": {
       "fields": {
         "workflowId": "optional"
+      }
+    },
+    "GetWorkflowRunInput": {
+      "fields": {
+        "runId": "required"
       }
     },
     "InjectAgentSessionPromptInput": {
@@ -1481,6 +1508,20 @@
         "sessionId": "required"
       }
     },
+    "ListWorkflowRunEventsInput": {
+      "fields": {
+        "afterSeq": "optional",
+        "limit": "optional",
+        "runId": "required"
+      }
+    },
+    "ListWorkflowRunsInput": {
+      "fields": {
+        "issueId": "optional",
+        "projectId": "optional",
+        "statuses": "optional"
+      }
+    },
     "LocalDataStatus": {
       "fields": {
         "appliedVersions": "required",
@@ -1830,6 +1871,23 @@
       "fields": {
         "nodes": "required",
         "signature": "required"
+      }
+    },
+    "PromoteSessionToWorkflowInput": {
+      "fields": {
+        "newIssueDescription": "optional",
+        "newIssueTitle": "optional",
+        "overrides": "optional",
+        "projectId": "required",
+        "skippedNodeIds": "optional",
+        "sourceContextSummary": "optional",
+        "sourceSessionId": "required",
+        "targetBranch": "optional",
+        "targetIssueId": "optional",
+        "teamId": "optional",
+        "workflowId": "optional",
+        "workspaceMode": "optional",
+        "worktreeSetupCommand": "optional"
       }
     },
     "ReadAgentSessionTerminalInput": {
@@ -2373,6 +2431,21 @@
         "sessionId": "required"
       }
     },
+    "StartWorkflowRunInput": {
+      "fields": {
+        "issueId": "required",
+        "overrides": "optional",
+        "projectId": "required",
+        "skippedNodeIds": "optional",
+        "sourceContextSummary": "optional",
+        "sourceSessionId": "optional",
+        "targetBranch": "optional",
+        "teamId": "optional",
+        "workflowId": "optional",
+        "workspaceMode": "required",
+        "worktreeSetupCommand": "optional"
+      }
+    },
     "SubscribeAgentSessionTerminalOutputInput": {
       "fields": {
         "projectId": "required",
@@ -2695,6 +2768,131 @@
         "workflowName": "required"
       }
     },
+    "WorkflowNodeOverride": {
+      "fields": {
+        "agentProfileId": "required",
+        "model": "required",
+        "nodeId": "required"
+      }
+    },
+    "WorkflowNodeUpdatedEvent": {
+      "fields": {
+        "attempt": "required",
+        "issueId": "required",
+        "nodeId": "required",
+        "projectId": "required",
+        "runId": "required",
+        "sessionId": "required",
+        "status": "required"
+      }
+    },
+    "WorkflowProgressEvent": {
+      "fields": {
+        "attempt": "required",
+        "createdAt": "required",
+        "eventType": "required",
+        "issueId": "required",
+        "nodeId": "required",
+        "payload": "required",
+        "projectId": "required",
+        "reworkCount": "required",
+        "runId": "required",
+        "seq": "required"
+      }
+    },
+    "WorkflowRunDetail": {
+      "fields": {
+        "nodes": "required",
+        "run": "required"
+      }
+    },
+    "WorkflowRunEventListResponse": {
+      "fields": {
+        "events": "required"
+      }
+    },
+    "WorkflowRunEventRecord": {
+      "fields": {
+        "attempt": "required",
+        "createdAt": "required",
+        "eventType": "required",
+        "issueId": "required",
+        "nodeId": "required",
+        "payload": "required",
+        "projectId": "required",
+        "reworkCount": "required",
+        "runId": "required",
+        "seq": "required"
+      }
+    },
+    "WorkflowRunListResponse": {
+      "fields": {
+        "runs": "required"
+      }
+    },
+    "WorkflowRunNodeRecord": {
+      "fields": {
+        "agentTypeSnapshot": "required",
+        "attempt": "required",
+        "finishedAt": "required",
+        "gateDecision": "required",
+        "gateReason": "required",
+        "gateResult": "required",
+        "id": "required",
+        "maxReworks": "required",
+        "memberNameSnapshot": "required",
+        "name": "required",
+        "nodeId": "required",
+        "nodeOrder": "required",
+        "nodeType": "required",
+        "rejectToNodeId": "required",
+        "reportMode": "required",
+        "requireConfirmAfter": "required",
+        "reworkCount": "required",
+        "runId": "required",
+        "sessionId": "required",
+        "skipReason": "required",
+        "startedAt": "required",
+        "status": "required",
+        "summary": "required",
+        "teamMemberId": "required",
+        "updatedAt": "required",
+        "waitingReason": "required"
+      }
+    },
+    "WorkflowRunRecord": {
+      "fields": {
+        "activeNodeId": "required",
+        "anchorSessionId": "required",
+        "finishedAt": "required",
+        "id": "required",
+        "issueId": "required",
+        "projectId": "required",
+        "revision": "required",
+        "snapshot": "required",
+        "sourceSessionId": "required",
+        "startedAt": "required",
+        "status": "required",
+        "targetBranch": "required",
+        "teamId": "required",
+        "teamNameSnapshot": "required",
+        "updatedAt": "required",
+        "workflowDefinitionId": "required",
+        "workflowNameSnapshot": "required",
+        "workspaceMode": "required",
+        "workspacePath": "required"
+      }
+    },
+    "WorkflowRunUpdatedEvent": {
+      "fields": {
+        "activeNodeId": "required",
+        "anchorSessionId": "required",
+        "issueId": "required",
+        "projectId": "required",
+        "runId": "required",
+        "status": "required"
+      }
+    },
     "WorkflowSnapshotAgentProfile": {
       "fields": {
         "agentType": "required",
@@ -2712,6 +2910,17 @@
         "availableSkills": "required",
         "member": "required",
         "requiredSkills": "required"
+      }
+    },
+    "WorkflowSnapshotPayload": {
+      "fields": {
+        "execution": "required",
+        "overrides": "required",
+        "skippedNodeIds": "required",
+        "sourceContextSummary": "required",
+        "targetBranch": "required",
+        "workspaceMode": "required",
+        "worktreeSetupCommand": "required"
       }
     },
     "WorkflowSnapshotSkill": {
@@ -3185,6 +3394,14 @@
         "exists",
         "not_found",
         "network_error"
+      ]
+    },
+    "HumanGateAction": {
+      "rename": "snake_case",
+      "variants": [
+        "approve",
+        "rerun",
+        "reject_to"
       ]
     },
     "InstallSkillOutcome": {

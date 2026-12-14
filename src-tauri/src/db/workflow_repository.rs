@@ -303,6 +303,14 @@ impl<'connection> WorkflowRepository<'connection> {
         };
         load_execution_snapshot(self.connection, self, team, workflow_id)
     }
+
+    pub fn get_execution_snapshot_with_team(
+        &self,
+        workflow_id: Option<i64>,
+        team: crate::types::agent_team::AgentTeamRecord,
+    ) -> rusqlite::Result<Option<WorkflowExecutionSnapshot>> {
+        load_execution_snapshot(self.connection, self, team, workflow_id)
+    }
 }
 
 struct WorkflowRow {

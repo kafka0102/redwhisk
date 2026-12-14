@@ -5,7 +5,16 @@ mod human_gate;
 mod init;
 pub mod recovery;
 mod rework;
+mod runtime_callbacks;
+mod runtime_effects;
+pub mod runtime_events;
+mod runtime_launch;
+pub mod runtime_manager;
+mod runtime_promote;
+pub mod runtime_service;
+mod runtime_support;
 mod sanitize;
+pub mod script_runner;
 pub mod state_machine;
 
 #[cfg(test)]
@@ -23,6 +32,20 @@ pub use state_machine::{
     ScriptFinishedInput, ScriptOutcome,
 };
 
+#[cfg(test)]
+mod runtime_command_and_event_tests;
+#[cfg(test)]
+mod runtime_failure_and_bridge_tests;
+#[cfg(test)]
+mod runtime_integration_tests;
+#[cfg(test)]
+mod runtime_isolation_and_rollback_tests;
+#[cfg(test)]
+mod runtime_promote_isolation_tests;
+#[cfg(test)]
+mod runtime_script_and_hooks_tests;
+#[cfg(test)]
+mod runtime_test_fixtures;
 #[cfg(test)]
 mod state_machine_boundary_tests;
 #[cfg(test)]

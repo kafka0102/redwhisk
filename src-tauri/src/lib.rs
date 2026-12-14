@@ -174,6 +174,11 @@ pub fn run() {
             // 命令是否安装，对已装且库中无任何记录者插入默认 global profile。不阻塞启动；
             // 失败仅记日志，不影响应用可用性。
             let seed_data_dir = data_dir.clone();
+            features::workflow::run_commands::bootstrap_workflow_runtime(
+                app.handle().clone(),
+                &state,
+                data_dir,
+            );
             tauri::async_runtime::spawn_blocking(move || {
                 if let Err(error) =
                     features::settings::SettingsService::seed_builtin_agents_in_data_dir(seed_data_dir)
@@ -374,6 +379,14 @@ pub fn run() {
             features::workflow::commands::get_workflow_delete_impact,
             features::workflow::commands::delete_workflow_definition,
             features::workflow::commands::get_workflow_execution_snapshot,
+            features::workflow::run_commands::start_workflow_run,
+            features::workflow::run_commands::list_workflow_runs,
+            features::workflow::run_commands::get_workflow_run,
+            features::workflow::run_commands::list_workflow_run_events,
+            features::workflow::run_commands::complete_workflow_interactive_node,
+            features::workflow::run_commands::decide_workflow_gate,
+            features::workflow::run_commands::cancel_workflow_run,
+            features::workflow::run_commands::promote_session_to_workflow,
             features::settings::commands::list_project_labels,
             features::settings::commands::save_project_label,
             features::settings::commands::get_project_label_delete_impact,
@@ -410,6 +423,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
             if let Some(state) = app_handle.try_state::<AppState>() {
+                state.workflow_runtime.shutdown_all();
                 for project_id in state.terminate_all_project_runtimes() {
                     logging::info_kv(
                         "terminate_project_runtime_on_exit",

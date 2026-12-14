@@ -240,15 +240,11 @@ impl<'connection> WorkflowRunRepository<'connection> {
         Ok(rows)
     }
 
-    pub fn find_active_runs_for_recovery(&self) -> rusqlite::Result<Vec<WorkflowRunDetail>> {
-        let runs = self.list_runs(&WorkflowRunListFilter {
-            statuses: Some(vec![
-                WorkflowRunStatus::Running,
-                WorkflowRunStatus::WaitingApproval,
-                WorkflowRunStatus::Failed,
-            ]),
-            ..Default::default()
-        })?;
+    pub fn list_run_details(
+        &self,
+        filter: &WorkflowRunListFilter,
+    ) -> rusqlite::Result<Vec<WorkflowRunDetail>> {
+        let runs = self.list_runs(filter)?;
         let run_ids: Vec<i64> = runs.iter().map(|r| r.id).collect();
         let mut nodes_by_run = load_nodes_for_runs(self.connection, &run_ids)?;
         Ok(runs
@@ -258,6 +254,17 @@ impl<'connection> WorkflowRunRepository<'connection> {
                 WorkflowRunDetail { run, nodes }
             })
             .collect())
+    }
+
+    pub fn find_active_runs_for_recovery(&self) -> rusqlite::Result<Vec<WorkflowRunDetail>> {
+        self.list_run_details(&WorkflowRunListFilter {
+            statuses: Some(vec![
+                WorkflowRunStatus::Running,
+                WorkflowRunStatus::WaitingApproval,
+                WorkflowRunStatus::Failed,
+            ]),
+            ..Default::default()
+        })
     }
 
     pub fn find_run_by_node_session_id(

@@ -1,0 +1,394 @@
+use std::path::Path;
+
+use rusqlite::{params, Connection};
+
+use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
+use crate::agent::pty_session_manager::PtySessionManager;
+use crate::agent::session_registry::AgentSessionRegistry;
+use crate::db::issue_repository::IssueRepository;
+use crate::db::workflow_run_repository::WorkflowRunRepository;
+use crate::db::worktree_refcount_repository::WorktreeRefcountRepository;
+use crate::types::errors::{CommandError, CommandErrorCode};
+use crate::types::issue::IssueStatus;
+use crate::types::workflow_run::{
+    CreateWorkflowRunRecord, DecideWorkflowGateInput, HumanGateAction as ApiHumanGateAction,
+    NewWorkflowRunNodeRecord, StartWorkflowRunInput, WorkflowRunDetail, WorkflowRunListFilter,
+    WorkflowRunStatus, WorkflowSnapshotPayload, WorkflowWorkspaceMode,
+};
+
+use super::effects::{
+    EngineError, EngineErrorKind, EngineState, EngineTransition, HumanGateAction,
+};
+use super::runtime_events::{emit_transition_events, emit_workflow_project_list_changed};
+use super::runtime_manager::WorkflowRuntimeManager;
+use super::runtime_support::{
+    collect_sessions_to_close, current_epoch_millis, load_run_detail, map_engine_error, open_db,
+    persistence_err, require_issue, require_non_empty_id, require_project,
+    resolve_execution_snapshot, rewrite_effects_run_id, to_new_node, validation_err,
+};
+use super::state_machine::{
+    apply_human_gate_decision, cancel_run, complete_interactive_node, initialize_run,
+    CancelRunInput, CompleteInteractiveNodeInput, InitializeRunInput,
+};
+
+pub struct WorkflowEngineService<'a> {
+    pub(super) data_dir: &'a Path,
+    pub(super) pty_sessions: &'a PtySessionManager,
+    pub(super) agent_registry: &'a AgentSessionRegistry,
+    pub(super) broadcaster: &'a AgentEventBroadcaster,
+    pub(super) runtime: &'a WorkflowRuntimeManager,
+}
+
+impl<'a> WorkflowEngineService<'a> {
+    pub fn new(
+        data_dir: &'a Path,
+        pty_sessions: &'a PtySessionManager,
+        agent_registry: &'a AgentSessionRegistry,
+        broadcaster: &'a AgentEventBroadcaster,
+        runtime: &'a WorkflowRuntimeManager,
+    ) -> Self {
+        Self {
+            data_dir,
+            pty_sessions,
+            agent_registry,
+            broadcaster,
+            runtime,
+        }
+    }
+
+    pub fn start_workflow_run(
+        &self,
+        input: StartWorkflowRunInput,
+    ) -> Result<WorkflowRunDetail, CommandError> {
+        let issue_lock = self.runtime.issue_lock(input.issue_id);
+        let _issue_guard = issue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let db = open_db(self.data_dir)?;
+        let project = require_project(&db.connection, input.project_id)?;
+        let issue = require_issue(&db.connection, input.project_id, input.issue_id)?;
+        if !matches!(
+            issue.status,
+            IssueStatus::Planning
+                | IssueStatus::Backlog
+                | IssueStatus::Running
+                | IssueStatus::Review
+        ) {
+            return Err(CommandError::new(
+                CommandErrorCode::AgentSessionValidationFailed,
+                "Issue cannot start a workflow run in its current status.",
+            )
+            .with_reason("onlyBacklogCanStart"));
+        }
+        let repo = WorkflowRunRepository::new(&db.connection);
+        let active = repo
+            .list_runs(&WorkflowRunListFilter {
+                issue_id: Some(issue.id),
+                statuses: Some(vec![
+                    WorkflowRunStatus::Running,
+                    WorkflowRunStatus::WaitingApproval,
+                    WorkflowRunStatus::Failed,
+                ]),
+                ..Default::default()
+            })
+            .map_err(persistence_err)?;
+        if !active.is_empty() {
+            return Err(CommandError::new(
+                CommandErrorCode::AgentSessionAlreadyExists,
+                "This Issue already has an active workflow run.",
+            )
+            .with_reason("workflowActiveRunExists"));
+        }
+
+        let execution =
+            resolve_execution_snapshot(&db.connection, input.workflow_id, input.team_id)?;
+
+        let reusable_ws = if input.workspace_mode == WorkflowWorkspaceMode::Worktree {
+            WorktreeRefcountRepository::new(&db.connection)
+                .find_latest_reusable_by_issue_id(input.project_id, input.issue_id)
+                .map_err(persistence_err)?
+                .filter(|r| Path::new(&r.workspace_path).is_dir())
+                .map(|r| r.workspace_path)
+        } else {
+            Some(project.repo_path.clone())
+        };
+        let now_ms = current_epoch_millis()?;
+        let snapshot = WorkflowSnapshotPayload {
+            execution,
+            overrides: input.overrides,
+            skipped_node_ids: input.skipped_node_ids,
+            workspace_mode: input.workspace_mode,
+            target_branch: input.target_branch.filter(|s| !s.trim().is_empty()),
+            worktree_setup_command: input
+                .worktree_setup_command
+                .filter(|s| !s.trim().is_empty()),
+            source_context_summary: input
+                .source_context_summary
+                .filter(|s| !s.trim().is_empty()),
+        };
+        let transition = initialize_run(InitializeRunInput {
+            run_id: 0,
+            project_id: input.project_id,
+            issue_id: input.issue_id,
+            workflow_definition_id: Some(snapshot.execution.workflow.id),
+            team_id: Some(snapshot.execution.team.id),
+            snapshot,
+            source_session_id: input.source_session_id,
+            workspace_path: reusable_ws,
+            now_ms,
+        })
+        .map_err(map_engine_error)?;
+
+        let prev_issue_status = issue.status.clone();
+        let mut status_changed_on_start = false;
+        let (created_run_id, persisted_events) = {
+            let tx = db
+                .connection
+                .unchecked_transaction()
+                .map_err(persistence_err)?;
+            if prev_issue_status != IssueStatus::Running {
+                IssueRepository::update_status_in_transaction(
+                    &tx,
+                    input.project_id,
+                    input.issue_id,
+                    IssueStatus::Running,
+                )
+                .map_err(persistence_err)?;
+                status_changed_on_start = true;
+            }
+            tx.commit().map_err(persistence_err)?;
+            let run_state = &transition.state.run;
+            let new_nodes: Vec<NewWorkflowRunNodeRecord> =
+                transition.state.nodes.iter().map(to_new_node).collect();
+            let detail = repo
+                .create_run(
+                    CreateWorkflowRunRecord {
+                        project_id: run_state.project_id,
+                        issue_id: run_state.issue_id,
+                        workflow_definition_id: run_state.workflow_definition_id,
+                        team_id: run_state.team_id,
+                        workflow_name_snapshot: run_state.workflow_name_snapshot.clone(),
+                        team_name_snapshot: run_state.team_name_snapshot.clone(),
+                        snapshot: run_state.snapshot.clone(),
+                        status: run_state.status,
+                        revision: run_state.revision,
+                        active_node_id: run_state.active_node_id.clone(),
+                        anchor_session_id: run_state.anchor_session_id,
+                        source_session_id: run_state.source_session_id,
+                        workspace_mode: run_state.workspace_mode,
+                        workspace_path: run_state.workspace_path.clone(),
+                        target_branch: run_state.target_branch.clone(),
+                        started_at: run_state.started_at,
+                        finished_at: run_state.finished_at,
+                        updated_at: run_state.updated_at,
+                    },
+                    &new_nodes,
+                    &[],
+                )
+                .map_err(persistence_err)?;
+            let mut events = Vec::with_capacity(transition.events.len());
+            for draft in &transition.events {
+                let mut rec = draft.to_new_record();
+                rec.run_id = detail.run.id;
+                events.push(repo.append_event(&rec).map_err(persistence_err)?);
+            }
+            (detail.run.id, events)
+        };
+
+        let run_lock = self.runtime.run_lock(created_run_id);
+        let _run_guard = run_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let detail = load_run_detail(&db.connection, created_run_id)?;
+        let rewritten_effects = rewrite_effects_run_id(transition.effects, created_run_id);
+        if let Err(err) =
+            self.execute_post_commit_effects(&db.connection, &detail.run, rewritten_effects, false)
+        {
+            let _ = db.connection.execute(
+                "DELETE FROM workflow_runs WHERE id = ?1",
+                params![created_run_id],
+            );
+            if status_changed_on_start {
+                if let Ok(tx) = db.connection.unchecked_transaction() {
+                    let _ = IssueRepository::update_status_in_transaction(
+                        &tx,
+                        input.project_id,
+                        input.issue_id,
+                        prev_issue_status,
+                    );
+                    let _ = tx.commit();
+                }
+            }
+            return Err(err);
+        }
+        let final_detail = load_run_detail(&db.connection, created_run_id)?;
+        if status_changed_on_start {
+            emit_workflow_project_list_changed(
+                self.runtime.app_handle(),
+                input.project_id,
+                "issue_activity",
+            );
+        }
+        emit_transition_events(
+            self.runtime.app_handle(),
+            Some(self.runtime),
+            &final_detail.run,
+            &[],
+            &final_detail.nodes,
+            &persisted_events,
+        );
+        Ok(final_detail)
+    }
+
+    pub fn complete_interactive_node(
+        &self,
+        run_id: i64,
+        node_id: &str,
+        summary: Option<String>,
+    ) -> Result<WorkflowRunDetail, CommandError> {
+        if node_id.trim().is_empty() {
+            return Err(validation_err(
+                "workflowNodeIdInvalid",
+                "Workflow node id must not be empty.",
+            ));
+        }
+        self.apply_transition_on_run(run_id, |state, now_ms| {
+            complete_interactive_node(
+                state,
+                CompleteInteractiveNodeInput {
+                    node_id: node_id.to_string(),
+                    summary,
+                    now_ms,
+                },
+            )
+        })
+    }
+
+    pub fn decide_workflow_gate(
+        &self,
+        input: DecideWorkflowGateInput,
+    ) -> Result<WorkflowRunDetail, CommandError> {
+        let action = match input.action {
+            ApiHumanGateAction::Approve => HumanGateAction::Approve {
+                node_id: require_non_empty_id(input.node_id.as_deref())?,
+                reason: input.reason,
+            },
+            ApiHumanGateAction::Rerun => HumanGateAction::Rerun {
+                node_id: require_non_empty_id(input.node_id.as_deref())?,
+                reason: input.reason,
+            },
+            ApiHumanGateAction::RejectTo => HumanGateAction::RejectTo {
+                target_node_id: require_non_empty_id(input.target_node_id.as_deref())?,
+                reason: input.reason,
+            },
+        };
+        let is_reject_to = matches!(action, HumanGateAction::RejectTo { .. });
+        self.apply_transition_with_precheck(
+            input.run_id,
+            |conn, prev| {
+                if is_reject_to && prev.run.status == WorkflowRunStatus::Completed {
+                    let issue = require_issue(conn, prev.run.project_id, prev.run.issue_id)?;
+                    if !matches!(issue.status, IssueStatus::Review | IssueStatus::Running) {
+                        return Err(validation_err(
+                            "workflowIssueNotReopenable",
+                            "Completed workflow run can only be rejected while its issue is in review or running.",
+                        ));
+                    }
+                }
+                Ok(())
+            },
+            |state, now_ms| apply_human_gate_decision(state, action, now_ms),
+        )
+        .map_err(|(_, err)| err)
+    }
+
+    pub fn cancel_workflow_run(
+        &self,
+        run_id: i64,
+        reason: Option<String>,
+    ) -> Result<WorkflowRunDetail, CommandError> {
+        self.apply_transition_on_run(run_id, |state, now_ms| {
+            cancel_run(state, CancelRunInput { reason, now_ms })
+        })
+    }
+
+    pub(super) fn apply_transition_on_run<F>(
+        &self,
+        run_id: i64,
+        op: F,
+    ) -> Result<WorkflowRunDetail, CommandError>
+    where
+        F: FnOnce(EngineState, i64) -> Result<EngineTransition, EngineError>,
+    {
+        self.apply_transition_with_kind(run_id, op)
+            .map_err(|(_, err)| err)
+    }
+
+    pub(super) fn apply_transition_with_kind<F>(
+        &self,
+        run_id: i64,
+        op: F,
+    ) -> Result<WorkflowRunDetail, (Option<EngineErrorKind>, CommandError)>
+    where
+        F: FnOnce(EngineState, i64) -> Result<EngineTransition, EngineError>,
+    {
+        self.apply_transition_with_precheck(run_id, |_, _| Ok(()), op)
+    }
+
+    fn apply_transition_with_precheck<P, F>(
+        &self,
+        run_id: i64,
+        precheck: P,
+        op: F,
+    ) -> Result<WorkflowRunDetail, (Option<EngineErrorKind>, CommandError)>
+    where
+        P: FnOnce(&Connection, &WorkflowRunDetail) -> Result<(), CommandError>,
+        F: FnOnce(EngineState, i64) -> Result<EngineTransition, EngineError>,
+    {
+        let lock = self.runtime.run_lock(run_id);
+        let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+        let db = open_db(self.data_dir).map_err(|e| (None, e))?;
+        let prev = load_run_detail(&db.connection, run_id).map_err(|e| (None, e))?;
+        precheck(&db.connection, &prev).map_err(|e| (None, e))?;
+        let prev_updated_at = prev.run.updated_at;
+        let prev_nodes = prev.nodes.clone();
+        let now_ms = current_epoch_millis().map_err(|e| (None, e))?;
+        let transition = op(
+            EngineState {
+                run: prev.run,
+                nodes: prev.nodes,
+            },
+            now_ms,
+        )
+        .map_err(|err| (Some(err.kind), map_engine_error(err)))?;
+        if transition.effects.is_empty()
+            && transition.events.is_empty()
+            && transition.state.run.updated_at == prev_updated_at
+        {
+            return load_run_detail(&db.connection, run_id).map_err(|e| (None, e));
+        }
+        let sessions_to_close = collect_sessions_to_close(&prev_nodes, &transition);
+        let persisted_events = self
+            .commit_transition_db(&db.connection, &transition, &sessions_to_close, now_ms)
+            .map_err(|e| (None, e))?;
+        self.shutdown_closed_sessions(&transition.state.run, &sessions_to_close);
+        self.post_comments_for_transition(
+            &db.connection,
+            &prev_nodes,
+            &transition.state.run,
+            &transition.state.nodes,
+        );
+        emit_transition_events(
+            self.runtime.app_handle(),
+            Some(self.runtime),
+            &transition.state.run,
+            &prev_nodes,
+            &transition.state.nodes,
+            &persisted_events,
+        );
+        self.execute_post_commit_effects(
+            &db.connection,
+            &transition.state.run,
+            transition.effects,
+            true,
+        )
+        .map_err(|e| (None, e))?;
+        load_run_detail(&db.connection, run_id).map_err(|e| (None, e))
+    }
+}

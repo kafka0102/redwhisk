@@ -1,0 +1,247 @@
+use rusqlite::Connection;
+
+use crate::db::event_repository::EventRepository;
+use crate::db::issue_repository::IssueRepository;
+use crate::db::issue_stage_repository::IssueStageRepository;
+use crate::db::project_repository::ProjectRepository;
+use crate::db::workflow_run_repository::WorkflowRunRepository;
+use crate::features::agent_session::rollback_session_materialization;
+use crate::features::issue::IssueService;
+use crate::types::errors::CommandError;
+use crate::types::issue::{AdvanceIssueStatusInput, IssueStatus};
+use crate::types::session_event::SessionEventType;
+use crate::types::workflow::WorkflowReportMode;
+use crate::types::workflow_run::{
+    WorkflowRunEventRecord, WorkflowRunNodeRecord, WorkflowRunNodeStatus, WorkflowRunNodeUpdate,
+    WorkflowRunRecord,
+};
+
+use super::effects::{EngineEffect, EngineTransition};
+use super::runtime_events::{
+    emit_workflow_project_list_changed, emit_workflow_session_list_changed,
+};
+use super::runtime_service::WorkflowEngineService;
+use super::runtime_support::{persistence_err, post_node_comment, LaunchNodeArgs};
+
+impl WorkflowEngineService<'_> {
+    pub(super) fn commit_transition_db(
+        &self,
+        conn: &Connection,
+        tr: &EngineTransition,
+        sessions_to_close: &[i64],
+        now_ms: i64,
+    ) -> Result<Vec<WorkflowRunEventRecord>, CommandError> {
+        let tx = conn.unchecked_transaction().map_err(persistence_err)?;
+        let repo = WorkflowRunRepository::new(&tx);
+        repo.update_run_state(
+            tr.state.run.id,
+            tr.state.run.status,
+            tr.state.run.active_node_id.as_deref(),
+            tr.state.run.revision,
+            tr.state.run.finished_at,
+            tr.state.run.updated_at,
+        )
+        .map_err(persistence_err)?;
+        for node in &tr.state.nodes {
+            repo.update_node(&WorkflowRunNodeUpdate::from_node(node, now_ms))
+                .map_err(persistence_err)?;
+        }
+        let mut persisted_events = Vec::with_capacity(tr.events.len());
+        for draft in &tr.events {
+            persisted_events.push(
+                repo.append_event(&draft.to_new_record())
+                    .map_err(persistence_err)?,
+            );
+        }
+        for &sid in sessions_to_close {
+            if let Some(closed) =
+                IssueStageRepository::close_non_closed_session_in_transaction(&tx, sid, now_ms)
+                    .map_err(persistence_err)?
+            {
+                let payload = serde_json::json!({
+                    "sessionId": closed.id,
+                    "issueId": closed.issue_id,
+                    "status": "closed",
+                    "reason": "workflow_node_finished",
+                    "logPath": closed.log_path,
+                })
+                .to_string();
+                EventRepository::insert_session_event_in_transaction(
+                    &tx,
+                    closed.id,
+                    SessionEventType::SessionClosed,
+                    &payload,
+                    now_ms,
+                )
+                .map_err(persistence_err)?;
+            }
+        }
+        tx.commit().map_err(persistence_err)?;
+        Ok(persisted_events)
+    }
+
+    pub(super) fn shutdown_closed_sessions(
+        &self,
+        run: &WorkflowRunRecord,
+        sessions_to_close: &[i64],
+    ) {
+        for &sid in sessions_to_close {
+            if self.pty_sessions.contains(sid) {
+                let _ = self.pty_sessions.kill(sid);
+            }
+            if let Some(handle) = self.agent_registry.unregister(sid) {
+                handle.shutdown();
+            }
+            let _ = rollback_session_materialization(self.data_dir, sid);
+            emit_workflow_session_list_changed(
+                self.runtime.app_handle(),
+                Some(self.runtime),
+                run.project_id,
+                Some(sid),
+                "session_closed",
+            );
+        }
+    }
+
+    pub(super) fn post_comments_for_transition(
+        &self,
+        conn: &Connection,
+        prev_nodes: &[WorkflowRunNodeRecord],
+        run: &WorkflowRunRecord,
+        next_nodes: &[WorkflowRunNodeRecord],
+    ) {
+        for next in next_nodes {
+            if next.report_mode != WorkflowReportMode::Comment {
+                continue;
+            }
+            let entered_target = matches!(
+                next.status,
+                WorkflowRunNodeStatus::Succeeded
+                    | WorkflowRunNodeStatus::Failed
+                    | WorkflowRunNodeStatus::WaitingApproval
+            );
+            let prev_status = prev_nodes
+                .iter()
+                .find(|p| p.node_id == next.node_id)
+                .map(|p| p.status);
+            let changed = prev_status != Some(next.status)
+                && !(prev_status == Some(WorkflowRunNodeStatus::WaitingApproval)
+                    && next.status == WorkflowRunNodeStatus::Succeeded);
+            if entered_target && changed {
+                post_node_comment(conn, self.runtime, run, next);
+            }
+        }
+    }
+
+    pub(super) fn execute_post_commit_effects(
+        &self,
+        conn: &Connection,
+        run: &WorkflowRunRecord,
+        effects: Vec<EngineEffect>,
+        mark_failed_on_launch_err: bool,
+    ) -> Result<(), CommandError> {
+        for effect in effects {
+            match effect {
+                EngineEffect::CloseNodeSession { .. } => {}
+                EngineEffect::CancelActiveWork { run_id, .. } => {
+                    self.runtime.cancel_run_scripts(run_id);
+                }
+                EngineEffect::AdvanceIssueToReview { issue_id, .. } => {
+                    let issue_svc =
+                        IssueService::new(IssueRepository::new(conn), ProjectRepository::new(conn));
+                    let _ = issue_svc.advance_issue_status(AdvanceIssueStatusInput {
+                        project_id: run.project_id,
+                        issue_id,
+                        target_status: IssueStatus::Review,
+                    })?;
+                    emit_workflow_project_list_changed(
+                        self.runtime.app_handle(),
+                        run.project_id,
+                        "issue_activity",
+                    );
+                }
+                EngineEffect::ReopenIssueToRunning { issue_id, .. } => {
+                    let issue_svc =
+                        IssueService::new(IssueRepository::new(conn), ProjectRepository::new(conn));
+                    let _ = issue_svc.advance_issue_status(AdvanceIssueStatusInput {
+                        project_id: run.project_id,
+                        issue_id,
+                        target_status: IssueStatus::Running,
+                    })?;
+                    emit_workflow_project_list_changed(
+                        self.runtime.app_handle(),
+                        run.project_id,
+                        "issue_activity",
+                    );
+                }
+                EngineEffect::LaunchNodeSession {
+                    run_id,
+                    node_id,
+                    attempt,
+                    force_structured,
+                    enable_gate_mcp,
+                    workflow_run_node_id,
+                    team_member_id,
+                    agent_profile_id,
+                    model,
+                    instruction,
+                    gate_reason,
+                    rework_source_summary,
+                    ..
+                } => {
+                    let res = self.launch_node_session(
+                        conn,
+                        run,
+                        LaunchNodeArgs {
+                            run_id,
+                            node_id: &node_id,
+                            attempt,
+                            force_structured,
+                            enable_gate_mcp,
+                            workflow_run_node_id,
+                            team_member_id,
+                            agent_profile_id,
+                            model,
+                            instruction,
+                            gate_reason,
+                            rework_source_summary,
+                        },
+                    );
+                    if let Err(err) = res {
+                        if mark_failed_on_launch_err {
+                            self.record_node_launch_failure(conn, run_id, &node_id, &err.message);
+                        }
+                        return Err(err);
+                    }
+                }
+                EngineEffect::ExecuteScript {
+                    run_id,
+                    node_id,
+                    attempt,
+                    command,
+                    timeout_sec,
+                    workspace_path,
+                } => {
+                    let dir = workspace_path
+                        .or_else(|| run.workspace_path.clone())
+                        .or_else(|| {
+                            ProjectRepository::new(conn)
+                                .find_by_id(run.project_id)
+                                .ok()
+                                .flatten()
+                                .map(|p| p.repo_path)
+                        });
+                    self.spawn_script_execution(
+                        run_id,
+                        node_id,
+                        attempt,
+                        command,
+                        timeout_sec,
+                        dir,
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+}

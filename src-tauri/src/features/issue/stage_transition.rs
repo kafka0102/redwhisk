@@ -11,6 +11,7 @@ use crate::types::issue_action::{IssueActionActor, IssueActionType};
 use super::service::IssueService;
 use super::stage_transition_execution::advance_to_execution_or_done;
 use super::stage_transition_sessions::{
+    cancel_active_workflow_runs_for_issue_in_transaction,
     cleanup_issue_sessions_for_return_in_transaction, cleanup_returned_sessions_after_commit,
     close_sessions_for_cancelled_in_transaction, pause_running_sessions_for_blocked_in_transaction,
 };
@@ -201,6 +202,13 @@ fn return_issue_with_session_cleanup(
         remove_err,
     )?;
 
+    cancel_active_workflow_runs_for_issue_in_transaction(
+        &transaction,
+        input.issue_id,
+        session_close_reason,
+        updated_issue.updated_at,
+    )?;
+
     insert_status_changed_action(
         &transaction,
         updated_issue.id,
@@ -290,6 +298,13 @@ fn transition_to_cancelled(
     let cancelled_session_ids = close_sessions_for_cancelled_in_transaction(
         &transaction,
         input.issue_id,
+        updated_issue.updated_at,
+    )?;
+
+    cancel_active_workflow_runs_for_issue_in_transaction(
+        &transaction,
+        input.issue_id,
+        "issue_cancelled",
         updated_issue.updated_at,
     )?;
 

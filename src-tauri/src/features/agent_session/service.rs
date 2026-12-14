@@ -2624,6 +2624,7 @@ impl AgentSessionService<'_> {
             data_dir.as_ref(),
             session_id,
         );
+        super::termination_hooks::notify(data_dir.as_ref(), session_id, exit_status);
         Ok(())
     }
 

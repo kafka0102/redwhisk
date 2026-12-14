@@ -1,9 +1,16 @@
+use serde::{Deserialize, Serialize};
+
 use crate::types::agent_profile::AgentType;
 use crate::types::workflow::{WorkflowExecutionSnapshot, WorkflowNodeType, WorkflowReportMode};
 
+pub const WORKFLOW_RUN_UPDATED_EVENT: &str = "workflow-run-updated";
+pub const WORKFLOW_NODE_UPDATED_EVENT: &str = "workflow-node-updated";
+pub const WORKFLOW_PROGRESS_EVENT: &str = "workflow-progress-event";
+
 macro_rules! define_db_enum {
     ($name:ident { $($variant:ident => $lit:literal),+ $(,)? }) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
         pub enum $name {
             $($variant,)+
         }
@@ -77,14 +84,26 @@ define_db_enum!(WorkflowWorkspaceMode {
     Worktree => "worktree",
 });
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HumanGateAction {
+    Approve,
+    Rerun,
+    RejectTo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkflowNodeOverride {
     pub node_id: String,
+    #[serde(default)]
     pub agent_profile_id: Option<i64>,
+    #[serde(default)]
     pub model: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkflowSnapshotPayload {
     pub execution: WorkflowExecutionSnapshot,
     pub overrides: Vec<WorkflowNodeOverride>,
@@ -95,7 +114,8 @@ pub struct WorkflowSnapshotPayload {
     pub source_context_summary: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkflowRunRecord {
     pub id: i64,
     pub project_id: i64,
@@ -118,7 +138,8 @@ pub struct WorkflowRunRecord {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkflowRunNodeRecord {
     pub id: i64,
     pub run_id: i64,
@@ -148,14 +169,176 @@ pub struct WorkflowRunNodeRecord {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkflowRunDetail {
     pub run: WorkflowRunRecord,
     pub nodes: Vec<WorkflowRunNodeRecord>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WorkflowRunEventRecord {
+    pub seq: i64,
+    pub run_id: i64,
+    pub issue_id: i64,
+    pub project_id: i64,
+    pub node_id: Option<String>,
+    pub event_type: WorkflowRunEventType,
+    pub attempt: i64,
+    pub rework_count: i64,
+    pub payload: serde_json::Value,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartWorkflowRunInput {
+    pub project_id: i64,
+    pub issue_id: i64,
+    #[serde(default)]
+    pub workflow_id: Option<i64>,
+    #[serde(default)]
+    pub team_id: Option<i64>,
+    #[serde(default)]
+    pub overrides: Vec<WorkflowNodeOverride>,
+    #[serde(default)]
+    pub skipped_node_ids: Vec<String>,
+    pub workspace_mode: WorkflowWorkspaceMode,
+    #[serde(default)]
+    pub target_branch: Option<String>,
+    #[serde(default)]
+    pub worktree_setup_command: Option<String>,
+    #[serde(default)]
+    pub source_session_id: Option<i64>,
+    #[serde(default)]
+    pub source_context_summary: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListWorkflowRunsInput {
+    #[serde(default)]
+    pub project_id: Option<i64>,
+    #[serde(default)]
+    pub issue_id: Option<i64>,
+    #[serde(default)]
+    pub statuses: Option<Vec<WorkflowRunStatus>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRunListResponse {
+    pub runs: Vec<WorkflowRunDetail>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetWorkflowRunInput {
+    pub run_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListWorkflowRunEventsInput {
+    pub run_id: i64,
+    #[serde(default)]
+    pub after_seq: Option<i64>,
+    #[serde(default)]
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRunEventListResponse {
+    pub events: Vec<WorkflowRunEventRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompleteWorkflowInteractiveNodeInput {
+    pub run_id: i64,
+    pub node_id: String,
+    #[serde(default)]
+    pub summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecideWorkflowGateInput {
+    pub run_id: i64,
+    pub action: HumanGateAction,
+    #[serde(default)]
+    pub node_id: Option<String>,
+    #[serde(default)]
+    pub target_node_id: Option<String>,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelWorkflowRunInput {
+    pub run_id: i64,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromoteSessionToWorkflowInput {
+    pub project_id: i64,
+    pub source_session_id: i64,
+    #[serde(default)]
+    pub workflow_id: Option<i64>,
+    #[serde(default)]
+    pub team_id: Option<i64>,
+    #[serde(default)]
+    pub overrides: Vec<WorkflowNodeOverride>,
+    #[serde(default)]
+    pub skipped_node_ids: Vec<String>,
+    #[serde(default)]
+    pub target_issue_id: Option<i64>,
+    #[serde(default)]
+    pub new_issue_title: Option<String>,
+    #[serde(default)]
+    pub new_issue_description: Option<String>,
+    #[serde(default)]
+    pub source_context_summary: Option<String>,
+    #[serde(default)]
+    pub workspace_mode: Option<WorkflowWorkspaceMode>,
+    #[serde(default)]
+    pub target_branch: Option<String>,
+    #[serde(default)]
+    pub worktree_setup_command: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRunUpdatedEvent {
+    pub project_id: i64,
+    pub issue_id: i64,
+    pub run_id: i64,
+    pub status: WorkflowRunStatus,
+    pub active_node_id: Option<String>,
+    pub anchor_session_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowNodeUpdatedEvent {
+    pub project_id: i64,
+    pub issue_id: i64,
+    pub run_id: i64,
+    pub node_id: String,
+    pub status: WorkflowRunNodeStatus,
+    pub attempt: i64,
+    pub session_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowProgressEvent {
     pub seq: i64,
     pub run_id: i64,
     pub issue_id: i64,
