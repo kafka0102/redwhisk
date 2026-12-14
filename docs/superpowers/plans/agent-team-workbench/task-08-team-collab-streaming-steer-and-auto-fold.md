@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 待开始 |
+| 状态 | 可开始 |
 | GitHub Issue | [#21](https://github.com/kafka0102/redwhisk/issues/21) |
 | 前置依赖 | [任务 06（`#19`）](./task-06-execution-workbench-tabs-rail-and-unified-composer.md)、[任务 07（`#20`）](./task-07-deterministic-workflow-engine-mvp-and-bridges.md) |
 | 直接后续 | [任务 10（`#23`）](./task-10-multica-adapter-directives-and-retro-loop.md) |
@@ -24,7 +24,15 @@
 - **承接任务 06（`#19`）**：
   - **「小队协作」Tab 与 `member:${number}` 保活宿主**：`SessionWorkspaceTabs`（`src/features/agents/session-workspace/session-workspace-tabs.tsx`）、`AgentsSessionPane`（`src/features/agents/session-pane/agents-session-pane.tsx`）与 `SingleWindowSessionsPane`（`src/features/agents/single-window/single-window-sessions-pane.tsx`）已支持 `executionKind="team"` 时首 Tab 展示为「小队协作」并渲染 `teamCollabContent` 槽位（注意当前 `SingleWindowSessionsPaneProps` 接收单槽位 `teamCollabContent?: ReactNode`，T08 可按 `selectedSession` 动态生成传入或扩展按 `sessionId` 映射），同时支持 `memberTabs` / `memberTabsBySessionId` 渲染 `member:${number}` 保活成员 Tab；右侧 `ExecutionRightDock` / `SessionSidePanel` / `SessionSubagentPanel`（`src/features/agents/session-side-panel/session-subagent-panel.tsx`）已提供 `TeamMemberCardItem` 三段分层卡片与 `onOpenMemberTab` 点击直接打开/聚焦对应成员 Tab（小队协作成员日志 `📄` 按钮可直接复用 `makeMemberWorkspaceTab(memberSessionId)` 与同一跳转链）。
   - **全场景统一 Composer 与运行中插话接口**：`UnifiedComposerShell`（`src/features/agents/composer/unified-composer-shell.tsx`）与 `AgentComposer`（`src/features/agents/composer/agent-composer.tsx`，`AgentComposerProps` 定义于 `src/features/agents/composer/composer-types.ts`）已提供 `steerTargetName?: string | null`（非空时顶部渲染 `.composer-steer-bar` 插话提示条）与 `onCustomSubmit?: (payload: { message: string; attachments: ComposerAttachment[] }) => Promise<void> | void`（拦截默认会话发送链供小队协作流或成员插话自定义发送），并内置 `EffortSignalIcon`（`src/features/agents/composer/effort-level-icon.tsx`）4 格渐进信号柱推理等级、多附件与模型切换能力。
-- **承接任务 07（`#20`）**：订阅确定性引擎广播的节点启动、阶段完成、人工门禁停泊与底层节点 Session 的实时流式事件流（参考 [消息流归约器](../../../../src/features/agents/message-stream/message-stream-reducer.ts) 与 [运行中插话机制](../../../../src/features/agents/composer/steer-running-turn.ts)）。
+- **承接任务 07（`#20`）**：
+  - **已落盘 Run / Event 通道与增量拉取契约**：跨边界 DTO 与事件常量定义于 `src-tauri/src/types/workflow_run.rs` 与 `src/shared/commands/workflow-run-commands.ts`，包括 `WORKFLOW_RUN_UPDATED_EVENT`（`WorkflowRunUpdatedEvent`: `{ projectId, issueId, runId, status, activeNodeId, anchorSessionId }`）、`WORKFLOW_NODE_UPDATED_EVENT`（`WorkflowNodeUpdatedEvent`: `{ projectId, issueId, runId, nodeId, status, attempt, sessionId }`）、`WORKFLOW_PROGRESS_EVENT`（`WorkflowProgressEvent`: `{ seq, runId, issueId, projectId, nodeId, eventType, attempt, reworkCount, payload, createdAt }`）及 `listWorkflowRunEvents`（`list_workflow_run_events`）。注意 `src/features/agents/workflow-run/workflow-run-events.ts` 当前仅重导出 `WORKFLOW_RUN_UPDATED_EVENT`、`WORKFLOW_NODE_UPDATED_EVENT` 与 `isWorkflowRunEventForProject`；T08 订阅 `WORKFLOW_PROGRESS_EVENT` 时须从 `src/shared/commands/workflow-run-commands.ts` 导入或在该文件中补充重导出。
+  - **单卡投影、`-run.id` 合成卡与成员 Tab 锚定**：`projectWorkflowRuns`（`src/features/agents/workflow-run/workflow-run-projection.ts`）以 `displaySessionId = run.anchorSessionId ?? -run.id` 投影小队卡（`isSyntheticWorkflowSessionId` 判定 `sessionId <= 0`），首节点为 `approval` / `script` 时注入 `-run.id` 合成会话，待首个 AI 节点就绪产生 `anchorSessionId` 后由 `useWorkflowRunsWorkbench`（`src/features/agents/workflow-run/use-workflow-runs-workbench.ts`）自动无缝迁移选中态；`useWorkflowRunsWorkbench` 同时暴露 `runs`、`openMemberSessionIdsByRunId`、`openMemberTab(runId, sessionId)`、`closeMemberTab(runId, sessionId)` 与 `refreshRuns`。任何 `sessionId <= 0` 的合成卡严禁发起真实 `agent_sessions` Tauri 命令调用。
+  - **工作流总桥与「小队协作」MVP 组件接口**：`useSingleWindowWorkflowBridge`（`src/features/agents/workflow-run/use-single-window-workflow-bridge.tsx`）与 `useWorkflowBridgeActions`（`src/features/agents/workflow-run/use-workflow-bridge-actions.tsx`）已组装 `teamCollabContent`、`memberTabsBySessionId` 与 `dialogsNode`。其中：
+    - `TeamCollabOverviewPanel`（`src/features/agents/workflow-run/team-collab-overview-panel.tsx`，`TeamCollabOverviewPanelProps`）接收 `detail: WorkflowRunDetail`、`activeMemberSessionId?`、`pendingNodeId?` 及回调 `onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void`、`onCompleteInteractiveNode?: (node: WorkflowRunNodeRecord) => void`、`onApproveGate?: (node: WorkflowRunNodeRecord) => void`、`onRerunNode?: (node: WorkflowRunNodeRecord) => void`、`onRejectToUpstream?: (node: WorkflowRunNodeRecord) => void`；
+    - `WorkflowRunStepper`（`src/features/agents/workflow-run/workflow-run-stepper.tsx`，`WorkflowRunStepperProps`）接收 `{ nodes, activeNodeId?, onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void }`；
+    - `WorkflowGateDialogs`（`src/features/agents/workflow-run/workflow-gate-dialogs.tsx`，`WorkflowGateDialogsProps`）精确签名为 `onConfirmRerun: (node: WorkflowRunNodeRecord, reason: string) => Promise<void> | void` 与 `onConfirmRejectTo: (node: WorkflowRunNodeRecord, targetNodeId: string, reason: string | null) => Promise<void> | void`（附 `reviewMode?`、`isSubmitting?`、`errorMessage?`、`onOpenChange`）；
+    - `WorkflowMemberTabHost`（`src/features/agents/workflow-run/workflow-member-tab-host.tsx`）承载 `member:${number}` 保活 Tab；`SessionSubagentPanel`（`src/features/agents/session-side-panel/session-subagent-panel.tsx`）已将 `"failed"` 纳入小队成员确认态分组。
+  - 实时流与插话基础机制参考 [消息流归约器](../../../../src/features/agents/message-stream/message-stream-reducer.ts) 与 [运行中插话机制](../../../../src/features/agents/composer/steer-running-turn.ts)。
 
 ---
 
@@ -71,7 +79,7 @@
 
 ## 计划校准
 
-（待开工校准；已同步任务 06 `#19` 实际交付的 `SessionWorkspaceTabs` `executionKind="team"` / `teamCollabContent` / `member:${number}` 槽位、`TeamMemberCardItem` / `onOpenMemberTab` 与 `UnifiedComposerShell` / `AgentComposer` `steerTargetName` + `onCustomSubmit` 契约，见「上游承接」）
+（待开工校准；已同步任务 06 `#19` 实际交付的 `SessionWorkspaceTabs` `executionKind="team"` / `teamCollabContent` / `member:${number}` 槽位、`TeamMemberCardItem` / `onOpenMemberTab` 与 `UnifiedComposerShell` / `AgentComposer` `steerTargetName` + `onCustomSubmit` 契约，以及任务 07 `#20` 实际交付的 `workflow-run-commands.ts`（`WORKFLOW_RUN_UPDATED_EVENT` / `WORKFLOW_NODE_UPDATED_EVENT` / `WORKFLOW_PROGRESS_EVENT` / `listWorkflowRunEvents`）、`projectWorkflowRuns`（`displaySessionId = run.anchorSessionId ?? -run.id` 与 `isSyntheticWorkflowSessionId` 负 ID 保护）、`useWorkflowRunsWorkbench`（`openMemberTab` / `closeMemberTab`）、`useSingleWindowWorkflowBridge` / `useWorkflowBridgeActions`、`TeamCollabOverviewPanel`、`WorkflowRunStepper`、`WorkflowGateDialogs` 与 `WorkflowMemberTabHost` 精确签名，见「上游承接」。注意：`waiting_approval` 与 `failed` 两种停泊态均内嵌三动作门禁，T08 演进为评论流式折叠面板时须保留对两者的对称支持及对 `sessionId <= 0` 合成卡的 IPC 拦截）
 
 ## 完成记录
 

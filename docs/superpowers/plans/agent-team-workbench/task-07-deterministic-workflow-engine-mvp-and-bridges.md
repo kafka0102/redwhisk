@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 可开始 |
+| 状态 | 已完成 |
 | GitHub Issue | [#20](https://github.com/kafka0102/redwhisk/issues/20) |
 | 前置依赖 | [任务 02（`#15`）](./task-02-loosen-issue-session-1to1-and-worktree-refcount.md)、[任务 03（`#16`）](./task-03-studio-nav-global-agents-and-dual-track-skills.md)、[任务 04（`#17`）](./task-04-global-teams-workflows-and-multi-link-labels.md)、[任务 05（`#18`）](./task-05-issues-board-pr-flow-detail-and-smart-launch.md)、[任务 06（`#19`）](./task-06-execution-workbench-tabs-rail-and-unified-composer.md) |
 | 直接后续 | [任务 08（`#21`）](./task-08-team-collab-streaming-steer-and-auto-fold.md)、[任务 09（`#22`）](./task-09-unified-issue-links-tracker-port-and-outbox-sync.md) |
@@ -89,17 +89,38 @@
 
 ## 验收标准
 
-- [ ] 启动工作流后在 SQLite 冻结快照；修改原模板或小队不影响在途 Run；应用重启后 `waiting_approval` / `interactive` 等待态完好恢复。
-- [ ] 四类原语端到端跑通：`submit_gate_result(pass / rework / human)` 与脚本非 0 退出码均按预期流转或单次返工，返工超上限后准确升级至人工确认并联动左栏角标与扫光。
-- [ ] 「自由对话/单 Agent 转为工作流」与「点击小队成员在 Tab 打开真实 Session」双向桥打通。
-- [ ] Rust 引擎单元测试、重启恢复测试与全量前后端门禁全部通过。
+- [x] 启动工作流后在 SQLite 冻结快照；修改原模板或小队不影响在途 Run；应用重启后 `waiting_approval` / `interactive` 等待态完好恢复。
+- [x] 四类原语端到端跑通：`submit_gate_result(pass / rework / human)` 与脚本非 0 退出码均按预期流转或单次返工，返工超上限后准确升级至人工确认并联动左栏角标与扫光。
+- [x] 「自由对话/单 Agent 转为工作流」与「点击小队成员在 Tab 打开真实 Session」双向桥打通。
+- [x] Rust 引擎单元测试、重启恢复测试与全量前后端门禁全部通过。
 
 ---
 
 ## 计划校准
 
-（待开工校准；已同步任务 04 `#17` 实际落盘的 `0076` 六张配置表、`WorkflowNodeConfig` 四原语与 `get_workflow_execution_snapshot` 冻结快照契约，任务 05 `#18` 交付的 `SmartLaunchPayload`、`resolveWorkflowTransitionLaunch` 替换点与 `planning` 启动放行，以及任务 06 `#19` 交付的 `externalWaitingConfirmSessionIds`、`ExecutionDisplayMeta`、`SingleWindowSessionsPaneProps` 门禁/工作流回调与 `member:${number}` 保活 Tab 契约，见「上游承接」。注意前端 500 行近阈值热点文件：`src/features/agents/composer/use-agent-composer.ts`（494）、`src/features/agents/composer/agent-model-picker.tsx`（492）、`src/features/agents/single-window/use-single-window-draft.ts`（488）、`src/features/agents/single-window/single-window-sessions-pane.tsx`（487）、`src/app/single-window/use-single-window-workbench.ts`（482）、`src/features/agents/session-workspace/session-workspace-tabs.tsx`（481）、`src/app/single-window/single-window-sidebar.tsx`（477），开工涉及这些宿主时先抽离独立工作流编排 hook 再接入）
+- **原计划**：T07 仅落盘 `workflow_runs` 与 `workflow_run_nodes` 并发送内存进度信号；**实际调整**：迁移 `src-tauri/migrations/0077_workflow_runs_and_nodes.sql` 同步落地 `workflow_run_events`（自增主键 `seq`、9 种 `WorkflowRunEventType` 与脱敏 `payload_json`），并新增 `list_workflow_run_events` 与事件 `workflow-progress-event`；**原因**：同时支撑 T08 增量时间轴装配与 T09 Outbox 断网幂等游标；**对下游影响**：T08 与 T09 可直接基于单调 `seq` 与脱敏载荷构建，无需额外加表。
+- **原计划**：由状态事件统一重导出供前端工作台模块消费；**实际调整**：`WORKFLOW_RUN_UPDATED_EVENT`、`WORKFLOW_NODE_UPDATED_EVENT` 与 `WORKFLOW_PROGRESS_EVENT` 均定义于 `src/shared/commands/workflow-run-commands.ts`，而 `src/features/agents/workflow-run/workflow-run-events.ts` 仅重导出前两个监听事件及 `isWorkflowRunEventForProject`；**原因**：T07 前端工作台暂只需重拉 Run/Node 快照；**对下游影响**：T08 订阅实时流进度时需从 `src/shared/commands/workflow-run-commands.ts` 导入 `WORKFLOW_PROGRESS_EVENT`（或在 `workflow-run-events.ts` 补充重导出）。
+- **原计划**：每个活跃 Run 始终对应一个锚定 `agent_sessions.id`；**实际调整**：当首节点为 `approval` 或 `script` 且尚未启动任何 AI 会话时，`anchorSessionId` 为 `null`，前端 `projectWorkflowRuns`（`src/features/agents/workflow-run/workflow-run-projection.ts`）以 `-run.id` 合成代表卡并经 `isSyntheticWorkflowSessionId` 拦截 `sessionId <= 0` 对真实 `agent_sessions` 命令的 IPC 调用，首个 AI 节点就绪后由 `useWorkflowRunsWorkbench` 自动无缝迁至 `anchorSessionId`；**对下游影响**：T08 在渲染小队协作或处理选中态时须继续遵守 `sessionId <= 0` 合成宿主保护。
+- **原计划**：仅 `waiting_approval` 触发左栏待确认提醒；**实际调整**：`waiting_approval` 与 `failed`（`agent` 未交卷/崩溃、脚本失败/超时、重启中断 `app_restarted` 等）均允许三动作人工决策，因此 `projectWorkflowRuns` 将两类停泊（及待处理权限请求）统一纳入 `externalWaitingConfirmSessionIds` 并将 `ExecutionDisplayMeta.activeNodeStatus` 映射为 `"waiting_approval"`，同时在 `src/features/agents/session-side-panel/session-subagent-panel.tsx` 加入 `"failed"` 状态分组；**对下游影响**：T08 协作流与门禁操作条需对称支持 `waiting_approval` 与 `failed` 两种停泊态。
+- **原计划**：仅说明门禁 MCP 概念；**实际调整**：零新增 Cargo crate，以 `src-tauri/src/main.rs` 识别 `gate-mcp` 子命令 + 本机 Unix Domain Socket（`<data_dir>/workflow-gate.sock`）贯通全部 6 家结构化 Provider（Claude `--mcp-config`、Codex 隔离 `CODEX_HOME/config.toml`、OpenCode `OPENCODE_CONFIG_CONTENT` 合并、Antigravity/DeepSeek/Grok ACP `mcpServers` 注入），并同步补齐 T03 遗留的 `resume_tui_agent_session` 与 `relaunch_tui` 技能重建。
 
 ## 完成记录
 
-（尚未开始）
+### 真实提交清单与核心改动模块（基线 `f8d8b725` 起）
+- `b6c2630a`（`b6c2630ac35dab0b7ce86cf414fb112ae39a35e7`）：基线测试修复（`src-tauri/tests/agent_session.rs`）。
+- `549a0016`（`549a001603d51250eaffa00847eba53023754b70`）：数据层与纯本地建单入口：新增 `src-tauri/migrations/0077_workflow_runs_and_nodes.sql`、`src-tauri/src/db/migration_list_tail.rs`、`src-tauri/src/db/workflow_run_codec.rs`、`src-tauri/src/db/workflow_run_queries.rs`、`src-tauri/src/db/workflow_run_repository.rs`、`src-tauri/src/types/workflow_run.rs` 与 `IssueService::create_local_issue`（`src-tauri/src/features/issue/remote_create.rs`）。
+- `28603c2d`（`28603c2d0c5506f2dcbc58cad73ff4e41952ff0f`）：确定性纯状态机：新增 `src-tauri/src/features/workflow/engine/state_machine.rs`、`src-tauri/src/features/workflow/engine/init.rs`、`src-tauri/src/features/workflow/engine/dispatch.rs`、`src-tauri/src/features/workflow/engine/gate_submit.rs`、`src-tauri/src/features/workflow/engine/human_gate.rs`、`src-tauri/src/features/workflow/engine/rework.rs`、`src-tauri/src/features/workflow/engine/recovery.rs`、`src-tauri/src/features/workflow/engine/effects.rs`、`src-tauri/src/features/workflow/engine/sanitize.rs`。
+- `26f99e1f`（`26f99e1f091c094c252f0fe8ef445fd3c0e1d16e`）：`redwhisk gate-mcp` 与 6 家结构化注入及 TUI 技能重建：改动 `src-tauri/src/main.rs`、`src-tauri/src/features/workflow/gate_mcp/protocol.rs`、`src-tauri/src/features/workflow/gate_mcp/socket.rs`、`src-tauri/src/features/workflow/gate_mcp/server.rs`、`src-tauri/src/features/workflow/gate_mcp/provider_injection.rs`、`src-tauri/src/features/agent_session/workflow_launch.rs`、`src-tauri/src/features/agent_session/service.rs`、`src-tauri/src/features/agent_session/display_mode_switch_relaunch.rs`、`src-tauri/src/features/agent_session/skill_materialization_launch.rs` 与 ACP 注入适配。
+- `a830aeb5`（`a830aeb59a3bbaff5f5b5319e1b7a916df447d54`）：运行时编排、脚本执行器、8 个 Command 与 3 个 Event：新增 `src-tauri/src/features/workflow/engine/script_runner.rs`、`src-tauri/src/agent/broadcaster_lifecycle.rs`、`src-tauri/src/features/agent_session/termination_hooks.rs`、`src-tauri/src/features/workflow/engine/runtime_manager.rs`、`src-tauri/src/features/workflow/engine/runtime_service.rs`、`src-tauri/src/features/workflow/engine/runtime_effects.rs`、`src-tauri/src/features/workflow/engine/runtime_launch.rs`、`src-tauri/src/features/workflow/engine/runtime_callbacks.rs`、`src-tauri/src/features/workflow/engine/runtime_promote.rs`、`src-tauri/src/features/workflow/engine/runtime_events.rs`、`src-tauri/src/features/workflow/engine/runtime_support.rs`、`src-tauri/src/features/workflow/run_commands.rs` 与 `src/shared/commands/workflow-run-commands.ts`。
+- `cc23cd67`（`cc23cd672dcf0ef8f53f416cfd5774090d93253a`）：前端投影与启动替换：新增 `src/features/agents/workflow-run/workflow-run-events.ts`、`src/features/agents/workflow-run/workflow-run-projection.ts`、`src/features/agents/workflow-run/use-workflow-runs-workbench.ts`，改造 `src/features/issues/issue-run/issue-run-submit.ts`、`src/features/issues/use-issue-run-dialog.ts`。
+- `6c760d45`（`6c760d4529d7b85f291c48b14f68745581832d5e`）：小队协作主 Tab MVP、门禁弹窗与成员宿主：新增 `src/features/agents/workflow-run/workflow-run-stepper.tsx`、`src/features/agents/workflow-run/team-collab-overview-panel.tsx`、`src/features/agents/workflow-run/workflow-gate-dialogs.tsx`、`src/features/agents/workflow-run/workflow-member-tab-host.tsx`、`src/features/agents/workflow-run/workflow-run-node-labels.ts`、`src/features/agents/workflow-run/workflow-run.css`，更新 `src/features/agents/session-side-panel/session-subagent-panel.tsx`（`"failed"` 分组）与 `src/features/agents/single-window/single-window-sessions-pane-props.ts`。
+- `5241d4fb`（`5241d4fbf261260e9155f086c66f750b8166b42e`）：工作台双向桥与 `review` 打回入口：新增 `src/features/agents/workflow-run/promote-to-workflow-dialog.tsx`、`src/features/agents/workflow-run/use-promote-to-workflow-state.ts`、`src/features/agents/workflow-run/use-single-window-workflow-bridge.tsx`、`src/features/agents/workflow-run/use-workflow-bridge-actions.tsx`、`src/features/issues/issue-detail/issue-workflow-rerun-dialog.tsx`，接线 `src/app/single-window/single-window-workbench-app.tsx`、`src/features/agents/session-pane/agents-session-pane.tsx`、`src/features/agents/session-pane/session-topbar-actions.tsx`、`src/features/agents/session-pane/session-topbar-menu-model.ts`、`src/features/agents/session-pane/session-workspace-pane.tsx`、`src/features/agents/session-side-panel/session-skill-receipts-section.tsx` 与 `src/features/issues/issue-detail/issue-readonly-session-panel.tsx`。
+
+### 门禁实测数据
+- `549a0016`：`bash scripts/check-rust-gates.sh` 16/16 passed，`--lib` 2571/2571 passed。
+- `28603c2d`：`bash scripts/check-rust-gates.sh` 通过，`features::workflow` 66 passed。
+- `26f99e1f`：`bash scripts/check-rust-gates.sh` 通过，`--lib` 2659 passed。
+- `a830aeb5`：`bash scripts/check-rust-gates.sh` 16/16 passed、`features::workflow` 111 passed、`features::issue` 329 passed、`features::agent_session` 779 passed、`agent::command_detector` 17 passed；`bash scripts/check-frontend-gates.sh` 409/4018 passed。
+- `cc23cd67`：`bash scripts/check-frontend-gates.sh` 413/4033 passed。
+- `6c760d45`：`bash scripts/check-frontend-gates.sh` 419/4056 passed + `pnpm test:browser` 17/47 passed。
+- `5241d4fb`：`bash scripts/check-frontend-gates.sh` 427/4081 passed + `single-window-execution-workbench.browser.test.tsx` 1/3 passed（定向浏览器实测；17/47 完整浏览器回归见 `6c760d45`）。

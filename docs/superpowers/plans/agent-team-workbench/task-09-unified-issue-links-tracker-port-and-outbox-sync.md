@@ -4,7 +4,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 待开始 |
+| 状态 | 可开始 |
 | GitHub Issue | [#22](https://github.com/kafka0102/redwhisk/issues/22) |
 | 前置依赖 | [任务 01（`#14`）](./task-01-global-all-issue-bugfix-and-7-stage-model.md)、[任务 05（`#18`）](./task-05-issues-board-pr-flow-detail-and-smart-launch.md)、[任务 07（`#20`）](./task-07-deterministic-workflow-engine-mvp-and-bridges.md) |
 | 直接后续 | [任务 10（`#23`）](./task-10-multica-adapter-directives-and-retro-loop.md) |
@@ -29,7 +29,22 @@
   - **本地评论命令与前端包装**：后端 `src-tauri/src/features/issue/comment_commands.rs` 已注册 `add_issue_comment`（`AddIssueCommentInput { projectId, issueId, body }` 定义于 `src-tauri/src/types/issue.rs`；校验 `commentBodyEmpty` / `issueNotInProject` / `issueNotFound`，写入 `issue_comments` 与 `IssueCommentAdded` 并广播 `issue-timeline-changed` 与 `project-list-changed` `reason = "issue_activity"`）；前端 `src/features/issues/issue-timeline-commands.ts` 导出 `AddIssueCommentInput` 与 `addIssueComment`。
   - **3 类左置头像与评论输入框**：`IssueTimeline`（`src/features/issues/issue-detail/issue-timeline.tsx`，带 `key` + `epoch` 隔离）已拆出 `IssueTimelineAvatar`（`src/features/issues/issue-detail/issue-timeline-avatar.tsx`，区分 `system` / `agent` / `user` 3 类 `24×24` 圆角左置头像并支持远端 `avatarUrl` 失败回退首字母，供 T09 远程评论与进展卡直接复用）及 `IssueCommentComposer`（`src/features/issues/issue-detail/issue-comment-composer.tsx`）。
   - **右侧「项目与关联」卡片与 `+ 关联远端` 挂点**：`IssueReadOnlyPage`（`src/features/issues/issue-detail/issue-read-only-page.tsx`）对所有只读 Issue 常驻渲染 `IssueDetailSideCards`（`src/features/issues/issue-detail/issue-detail-side-cards.tsx`），其中「项目与关联」卡片右上角已收口 `+ 关联远端` 入口与内部 Portal 弹窗（当前提供前置引导与前往项目 Issue 设置快捷入口，T09 可直接接入推送到远端 / 关联已有远端表单与多 `issue_links` 角色展示）。
-- **承接任务 07（`#20`）**：订阅工作流引擎与直接会话 `TurnCompleted` 产出的标准化进展事实，自动生成本地进展卡并扇出至 Outbox。
+- **承接任务 07（`#20`）**：
+  - **已落盘 `workflow_run_events` 表与单调 `seq` 幂等游标（`src-tauri/migrations/0077_workflow_runs_and_nodes.sql`）**：
+    - 表结构：`seq INTEGER PRIMARY KEY AUTOINCREMENT`、`run_id INTEGER NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE`、`issue_id INTEGER NOT NULL`、`project_id INTEGER NOT NULL`、`node_id TEXT`（Run 级事件为 `NULL`）、`event_type TEXT NOT NULL`、`attempt INTEGER NOT NULL DEFAULT 0`、`rework_count INTEGER NOT NULL DEFAULT 0`、`payload_json TEXT NOT NULL`、`created_at INTEGER NOT NULL`；索引 `idx_workflow_run_events_run_seq (run_id, seq ASC)` 与 `idx_workflow_run_events_issue_seq (issue_id, seq ASC)`。
+    - Outbox 可直接以 `(run_id, seq)` 作为全局唯一幂等序号，并通过 `WorkflowRunRepository` / `list_workflow_run_events`（`afterSeq`, `limit`）断点补拉漏收事件，无需自建第二套事件源。
+  - **脱敏载荷格式（`src-tauri/src/features/workflow/engine/sanitize.rs`）**：所有事件在入库前经 `RunEventDraft::sanitized` 调用 `sanitize_event_payload` 递归清洗，将敏感键（`token` / `secret` / `password` / `passwd` / `api_key` / `apikey` / `credential` / `authorization`）、`Bearer ...` 及 `sk-` / `ghp_` / `gho_` / `github_pat_` / `xoxb-` / `xoxp-` / `AKIA` 令牌替换为 `[REDACTED_SECRET]`，并将本机绝对路径替换为 `[REDACTED_PATH]`；T09 Outbox 投递至远端前仍应保留不可外泄路径/凭证的断言验证。
+  - **9 种标准化 `WorkflowRunEventType` 枚举（`src-tauri/src/types/workflow_run.rs`）及实测 `payload` 形状**：
+    - `run_started`（`{ revision, workflowName, teamName }`）
+    - `run_finished`（`{ status: "completed", revision }` 或 `{ status: "cancelled", reason }`）
+    - `node_started`（`{ nodeType, attempt }`）
+    - `node_succeeded`（`interactive` 为 `{ nodeType: "interactive", decision: "complete", summary }`；`script` 为 `{ nodeType: "script", exitCode: 0, summary }`；`agent` 为 `submit_gate_result` 脱敏 JSON `{ decision, summary, actionRequired, artifacts, findings }`）
+    - `node_failed`（`script` 为 `{ nodeType: "script", waitingReason, summary, exitCode? }`；`agent` 经 `submit_gate_result(fail)` 主动失败时载荷为 `gate_json`（`{ decision: "fail", summary, actionRequired, artifacts, findings }`，不含 `nodeType` 与 `waitingReason`）；`agent` 进程/回合异常结束为 `{ nodeType: "agent", waitingReason, summary }`；`agent` 启动失败（`record_node_launch_failure`）为 `{ waitingReason: "agent_process_exited", summary }`（不含 `nodeType`）；应用重启中断恢复为 `{ nodeType, waitingReason: "app_restarted" }`）
+    - `node_skipped`（`{ skipReason: "disabled_in_template" | "skipped_at_launch" }`）
+    - `gate_waiting`（`approval` 为 `{ nodeType: "approval", waitingReason: "approval_gate" }`；`agent` `require_confirm_after`/`human` 为 `submit_gate_result` 脱敏 JSON；返工目标无效/超限为 `{ decision: "rework", waitingReason: "invalid_reject_target" | "rework_limit_exceeded", ... }`）
+    - `gate_decided`（`{ action: "approve" | "rerun" | "reject_to", reason, targetNodeId?, fromReview? }`）
+    - `rework`（自动返工为 `{ sourceNodeId, targetNodeId, reason, trigger, exitCode }`；人工打回为 `{ targetNodeId, reason, trigger: "human_reject", revision }`）
+  - **事件广播与纯本地建单保护**：`src-tauri/src/features/workflow/engine/runtime_events.rs` 在事务落库后经 `emit_workflow_progress_event` 推送 `workflow-progress-event`（`WorkflowProgressEvent`）；`IssueService::create_local_issue`（`src-tauri/src/features/issue/remote_create.rs`）与 `promote_session_to_workflow`（`src-tauri/src/features/workflow/engine/runtime_promote.rs`）保证自由对话升级新建 Issue 时仅纯本地写库（`source = 'local'`），T09 泛化 `issue_links` 时须保持该纯本地建单与显式推送远端边界。
 - 基于现有 [0061 外部引用迁移](../../../../src-tauri/migrations/0061_issue_external_refs.sql)、[完成写回](../../../../src-tauri/src/features/issue/completion/writeback.rs)、[远程时间轴 sync](../../../../src-tauri/src/features/issue/remote_timeline_sync.rs) 与 [ForgeIssuePort](../../../../src-tauri/src/features/issue/github_issue_mirror/port.rs) 展开 expand → contract 演进。
 
 ---
@@ -78,7 +93,7 @@
 
 ## 计划校准
 
-（待开工校准；已同步任务 01 `#14` 实际交付的 `0073_issues_seven_stage_status`、远端镜像三时间戳导入与 `cancelled` 正交不覆写同步规则基线，以及任务 05 `#18` 交付的 `add_issue_comment`、`IssueTimelineAvatar`、`IssueCommentComposer` 与 `IssueDetailSideCards`「项目与关联」`+ 关联远端` 挂点，见「上游承接」）
+（待开工校准；已同步任务 01 `#14` 实际交付的 `0073_issues_seven_stage_status`、远端镜像三时间戳导入与 `cancelled` 正交不覆写同步规则基线，任务 05 `#18` 交付的 `add_issue_comment`、`IssueTimelineAvatar`、`IssueCommentComposer` 与 `IssueDetailSideCards`「项目与关联」`+ 关联远端` 挂点，以及任务 07 `#20` 实际交付的 `0077_workflow_runs_and_nodes.sql` 中 `workflow_run_events` 表、`seq` 自增幂等键、脱敏 `payload_json`（`sanitize_event_payload`）、9 种 `WorkflowRunEventType` 枚举、`workflow-progress-event` 与 `IssueService::create_local_issue` 纯本地建单边界，见「上游承接」）
 
 ## 完成记录
 

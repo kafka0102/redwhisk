@@ -14,6 +14,7 @@ RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用
 - **代码工作区与变更 Activity**：`代码工作区`、`可视文件预览`、`代码文件可编辑态`、`TS/JS 语言智能`、`文件 Tab 未保存圆点`、`变更 Activity`、`变更刷新`、`安全推送`、`同步更改`、`创建分支`、`合并分支`、`分支签出`、`提交上下文菜单`、`工作区路径上下文菜单`、`打开变更源文件`、`工作区路径重命名`、`工作区路径剪贴板`、`在浏览器中打开`、`Session Markdown 渲染预览`、`工作区路径就地新建`、`工作区路径删除`、`提交全部更改视图`、`提交变更摘要视图`、`工作区内容搜索`、`代码搜索侧栏`、`文件后缀统计`
 - **Agent 会话、消息流与运行时**：`Agent 分配`、`Issue 交付摘要`、`Session 输入草稿`、`Agent 输入指令与 Skill 补全`、`Turn`、`会话日志行`、`时间轴项`、`可折叠时间轴项`、`常驻正文`、`快照替换`、`打开回放`、`折叠项热区`、`展开中的折叠项`、`折叠项占位`、`折叠项回读位置`、`子智能体`、`主智能体`、`输出来源`、`执行时长`、`活跃时长`、`Turn 插入`、`排队追问`、`DeepSeek Harness`、`Agent Profile 页面可见性`、`Antigravity`、`内置智能体自动播种`、`Agent 展示形式`、`Agent Session`、`独立 Agent Session`、`历史独立 Session`、`Session 标题来源`、`Session 展示形式快照`、`展示形式切换`、`Issue Session 归档`、`Agent TUI 会话视图`、`完成回看`、`打开原始会话`、`消息流选择端点`、`消息流返回位置`、`TUI 终端返回位置`、`Provider 会话标识`、`Agent Session 续接`、`Agent 启用状态`、`智能体显示顺序`、`模型目录`、`内置模型回退列表`、`启动期模型选择`、`运行参数模型`、`Session Token 消耗`
 - **项目终端、项目管理与桌面窗口/更新**：`项目终端`、`Shell 类项目终端`、`命令型项目终端`、`终端 live 输出`、`终端可见订阅`、`终端会话日志`、`可用更新`、`版本提醒`、`版本提醒冷却`、`忽略版本`、`项目列表移除`、`删除项目`、`项目全局展示`、`项目置顶`、`项目 Issue 活动排序`、`单窗口工作台`、`工作室`、`小队`、`工作流`、`工作流执行快照`、`应用主题偏好`、`已解析应用主题`、`已添加技能`、`双轨技能`、`任务级指针式物化`、`技能交付回执`、`技能路径条目`、`支持的智能体`、`技能刷新同步`
+- **工作流运行实例与门禁**：`工作流运行实例`、`工作流节点门禁`、`MCP 门禁上报`、`单卡归并投影`、`工作流双向桥`
 
 ## Language
 
@@ -608,3 +609,23 @@ _Avoid_: 删除本地分支、删除 worktree、源分支还在则合并失败
 **变更请求合并写回**：
 关联的变更请求在宿主上变成已合并之后，按项目开关关闭仍打开的远程 Issue，并最多回写一次交付摘要。提交或关闭未合并的变更请求不做这件事。某一条失败可以单独重试，不撤销其它已成功的写回，也不撤销本地完成。
 _Avoid_: 完成写回、创建 PR 时关闭远端、同步时自动把本地 Issue 改回进行中
+
+**工作流运行实例**（Workflow Run）：
+在 SQLite（`workflow_runs`、`workflow_run_nodes`、`workflow_run_events`，迁移 `0077_workflow_runs_and_nodes`）中持久化执行的确定性工作流实例，仅编排 Issue「进行中（`running`）」内部阶段。启动时冻结「工作流 + 小队 + 临时覆盖（`overrides` / `skippedNodeIds`）」快照至 `snapshot_json`，修改全局工作流或小队不影响在途实例。实例状态取 `running` / `waiting_approval` / `failed` / `completed` / `cancelled`；全部启用节点成功后引擎自动将所属 Issue 迁入 `review`；从 `review`（或兼容期 `running`）经人工打回重开时递增 `revision` 并重置下游 `rework_count`。应用启动时由 `recover_runs_on_startup` 保留 `waiting_approval`、`failed` 与 `running` 的 `interactive` 节点，并将重启前中断的 `running` `agent` / `script` 节点标记为 `failed`（`waiting_reason = "app_restarted"`）。
+_Avoid_: 用内存态维护运行快照、编辑全局模板改写在途 Run、重启后静默丢弃运行中 AI 或脚本节点、在状态机内绕过 `review` 直接将 Issue 置为 `completed`
+
+**工作流节点门禁**（Workflow Node Gate）：
+驱动 `workflow_run_nodes` 四类原语（`interactive` / `agent` / `script` / `approval`）流转与人工仲裁的确定性状态机规则。`interactive` 仅经 `complete_workflow_interactive_node` 推进；`agent` 依赖 `submit_gate_result` 的四分支（`pass` / `rework` / `fail` / `human`）推进，其中 `pass` 受 `require_confirm_after` 控制是否停泊 `waiting_approval`，`rework` 归属发起打回的源节点递增 `rework_count`、将 `(target.node_order ..= source.node_order]` 中非 `skipped` 节点置为 `stale` 并立即重派 `reject_to_node_id`，超出 `max_reworks` 或目标无效时升级至 `waiting_approval`；`script` 继承交互式 `PATH` 在独立进程组执行，非 `0` 退出且配置合法严格上游 `reject_to_node_id` 时按同规则自动返工，否则落 `failed`；`waiting_approval` 与 `failed` 停泊节点统一经 `decide_workflow_gate` 执行 `approve` / `rerun` / `reject_to`。
+_Avoid_: 把 `rework_count` 计入打回目标节点、自动返工超限直接丢弃任务、让 `interactive` 节点随单个 Turn 结束自动推进
+
+**MCP 门禁上报**（`redwhisk gate-mcp`）：
+由单二进制子命令 `redwhisk gate-mcp` 与本机 Unix Domain Socket（`<data_dir>/workflow-gate.sock`，带 `REDWHISK_GATE_TOKEN` 校验）组成的受控结构化门禁上报通道。桌面端派发 `agent` 节点会话时强制开启结构化模式并注入 `submit_gate_result` MCP 工具（覆盖 Claude `--mcp-config`、Codex 隔离 `CODEX_HOME/config.toml`、OpenCode `OPENCODE_CONFIG_CONTENT` JSON 对象合并，以及 Antigravity / DeepSeek / Grok 的 ACP `mcpServers` 注入），并通过 `(run_id, node_id, attempt)` 单次幂等锁拦截重复提交（`alreadySubmitted`）。
+_Avoid_: 改写宿主全局 `~/.codex/config.toml` 或 `~/.config/opencode/opencode.json`、允许同一 `(node_id, attempt)` 二次覆盖门禁结果、在 `interactive` 节点强制注入 `gate-mcp`
+
+**单卡归并投影**（Workflow Run Projection）：
+前端 `projectWorkflowRuns`（`src/features/agents/workflow-run/workflow-run-projection.ts`）将同一 `WorkflowRunDetail` 下全部 `workflow_node` 会话归并为左侧执行列表中的单张 `kind: "team"` 小队卡，并以 `displaySessionId = run.anchorSessionId ?? -run.id` 锚定主宿主：存在 `anchorSessionId` 时复用首个启动的节点会话，首节点为 `approval` / `script` 且尚未启动真实会话时注入 `-run.id` 合成代表卡（`isSyntheticWorkflowSessionId` 判定 `sessionId <= 0`），待首个 AI 节点启动并产生 `anchorSessionId` 后由 `useWorkflowRunsWorkbench` 自动无缝迁回正数会话 ID；`openSessionById` 命中从属节点会话时重映射至所属 Run 的 `displaySessionId` 并打开 `member:${number}` 保活 Tab；任何 `sessionId <= 0` 的合成卡严禁调用真实 `agent_sessions` Tauri 命令。Run 处于 `waiting_approval` / `failed` 或成员存在待处理权限请求时，将 `displaySessionId` 纳入 `externalWaitingConfirmSessionIds` 驱动左导航角标与 `.exec-item--attention` 银白扫光。
+_Avoid_: 把同一小队 Run 的多个节点会话平铺成多张左栏执行卡、对 `-run.id` 合成 ID 发起后端会话 IPC 请求、直接隐藏从属节点 ID 导致无法直达 `member:${number}` Tab
+
+**工作流双向桥**（Workflow Bidirectional Bridge）：
+「自由对话 / 单 Agent ↔ 小队工作流」的双向流转能力：正向经 `promote_session_to_workflow`（前端 `PromoteToWorkflowDialog`，位于 `src/features/agents/workflow-run/promote-to-workflow-dialog.tsx`）将已绑 Issue 的单 Agent 会话按原 Issue 与既有 Worktree 升级，或将无 Issue 自由对话通过纯本地新建 Issue（`IssueService::create_local_issue`）或关联已有本地 Issue 升级为 `WorkflowRunDetail`，并保留 `source_session_id` 与 `source_context_summary`；反向经执行工作区「小队协作」Tab（`WorkflowRunStepper`、`TeamCollabOverviewPanel`）与右侧小队成员面板点击打开 `WorkflowMemberTabHost` 保活 `member:${number}` 真实会话 Tab（支持结构化与 TUI 切换）；当 Run 完成（`completed`）且所属 Issue 处于 `review` 态时，执行页顶部拆分菜单与 Issue 详情右侧 `IssueReadonlySessionPanel` 同步提供「退回节点重跑…」入口（`WorkflowGateDialogs` / `IssueWorkflowRerunDialog`；后端 `decide_workflow_gate` 同步兼容所属 Issue 处于 `review` 或 `running` 态重开）。
+_Avoid_: 自由对话升级时误按项目远程模式触发远端 Forge 建单、单 Agent 升级重复创建第二条 Issue、切出 `member:${number}` Tab 时销毁运行中终端或流式挂载状态
