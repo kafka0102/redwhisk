@@ -51,6 +51,9 @@ pub(super) const AGENT_TEAMS_WORKFLOWS_LABELS_MIGRATION_VERSION: &str =
     "0076_agent_teams_workflows_and_multi_link_labels";
 const AGENT_TEAMS_WORKFLOWS_LABELS_MIGRATION_SQL: &str =
     include_str!("../../migrations/0076_agent_teams_workflows_and_multi_link_labels.sql");
+pub(super) const WORKFLOW_RUNS_AND_NODES_MIGRATION_VERSION: &str = "0077_workflow_runs_and_nodes";
+pub(super) const WORKFLOW_RUNS_AND_NODES_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0077_workflow_runs_and_nodes.sql");
 
 pub(super) fn migrations() -> Vec<Migration> {
     vec![
@@ -125,6 +128,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: AGENT_TEAMS_WORKFLOWS_LABELS_MIGRATION_VERSION,
             sql: AGENT_TEAMS_WORKFLOWS_LABELS_MIGRATION_SQL,
+        },
+        Migration {
+            version: WORKFLOW_RUNS_AND_NODES_MIGRATION_VERSION,
+            sql: WORKFLOW_RUNS_AND_NODES_MIGRATION_SQL,
         },
     ]
 }
@@ -344,3 +351,7 @@ mod migration_0075_tests;
 #[cfg(test)]
 #[path = "migration_0076_tests.rs"]
 mod migration_0076_tests;
+
+#[cfg(test)]
+#[path = "migration_0077_tests.rs"]
+mod migration_0077_tests;

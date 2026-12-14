@@ -34,5 +34,8 @@ pub mod user_profile_repository;
 mod workflow_node_codec;
 mod workflow_ref_queries;
 pub mod workflow_repository;
+mod workflow_run_codec;
+mod workflow_run_queries;
+pub mod workflow_run_repository;
 mod workflow_snapshot_query;
 pub mod worktree_refcount_repository;

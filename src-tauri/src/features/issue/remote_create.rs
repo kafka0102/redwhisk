@@ -62,6 +62,20 @@ pub(crate) fn create_issue(
     dispatch(service, input, None, |_| Ok(()))
 }
 
+pub(crate) fn create_local_issue(
+    service: &IssueService<'_>,
+    input: CreateIssueInput,
+) -> Result<IssueRecord, CommandError> {
+    service.require_project(input.project_id)?;
+    let initial_status = super::stage_transition::resolve_initial_issue_status(
+        service.issue_repository.connection(),
+        input.status,
+    )?;
+    let created = insert_created_issue(service, &input, initial_status, None, None)?;
+    service.touch_project_issue_activity(created.project_id)?;
+    Ok(created)
+}
+
 #[cfg(test)]
 pub(crate) fn create_issue_with_forge(
     service: &IssueService<'_>,

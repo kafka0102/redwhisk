@@ -1,0 +1,232 @@
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::types::agent_profile::AgentType;
+use crate::types::agent_team::{AgentTeamRecord, TeamMemberRecord, ToolPermission};
+use crate::types::saved_agent_skill::SkillSourceKind;
+use crate::types::workflow::{
+    WorkflowDefinitionRecord, WorkflowExecutionSnapshot, WorkflowNodeConfig,
+    WorkflowSnapshotAgentProfile, WorkflowSnapshotMember, WorkflowSnapshotSkill,
+};
+use crate::types::workflow_run::{
+    WorkflowNodeOverride, WorkflowSnapshotPayload, WorkflowWorkspaceMode,
+};
+
+macro_rules! remote_vec_with {
+    ($mod_name:ident, $helper:literal, $item:ty) => {
+        mod $mod_name {
+            use super::*;
+            #[derive(Serialize)]
+            struct Wrap<'a>(#[serde(with = $helper)] &'a $item);
+            #[derive(Deserialize)]
+            struct Unwrap(#[serde(with = $helper)] $item);
+
+            pub fn serialize<S: Serializer>(v: &[$item], s: S) -> Result<S::Ok, S::Error> {
+                v.iter().map(Wrap).collect::<Vec<_>>().serialize(s)
+            }
+            pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<$item>, D::Error> {
+                Ok(Vec::<Unwrap>::deserialize(d)?
+                    .into_iter()
+                    .map(|u| u.0)
+                    .collect())
+            }
+        }
+    };
+}
+
+mod option_agent_profile_serde {
+    use super::*;
+    #[derive(Serialize)]
+    struct Wrap<'a>(#[serde(with = "StoredSnapshotAgentProfile")] &'a WorkflowSnapshotAgentProfile);
+    #[derive(Deserialize)]
+    struct Unwrap(#[serde(with = "StoredSnapshotAgentProfile")] WorkflowSnapshotAgentProfile);
+
+    pub fn serialize<S: Serializer>(
+        v: &Option<WorkflowSnapshotAgentProfile>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        v.as_ref().map(Wrap).serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<WorkflowSnapshotAgentProfile>, D::Error> {
+        Ok(Option::<Unwrap>::deserialize(d)?.map(|u| u.0))
+    }
+}
+
+remote_vec_with!(vec_member_serde, "StoredTeamMember", TeamMemberRecord);
+remote_vec_with!(
+    vec_skill_serde,
+    "StoredSnapshotSkill",
+    WorkflowSnapshotSkill
+);
+remote_vec_with!(
+    vec_snapshot_member_serde,
+    "StoredSnapshotMember",
+    WorkflowSnapshotMember
+);
+remote_vec_with!(
+    vec_override_serde,
+    "StoredNodeOverride",
+    WorkflowNodeOverride
+);
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "WorkflowWorkspaceMode", rename_all = "snake_case")]
+enum StoredWorkspaceMode {
+    CurrentBranch,
+    Worktree,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "WorkflowNodeOverride", rename_all = "camelCase")]
+struct StoredNodeOverride {
+    node_id: String,
+    agent_profile_id: Option<i64>,
+    model: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "WorkflowDefinitionRecord", rename_all = "camelCase")]
+struct StoredWorkflowDefinition {
+    id: i64,
+    name: String,
+    default_team_id: i64,
+    template_key: Option<String>,
+    is_default: bool,
+    nodes: Vec<WorkflowNodeConfig>,
+    #[serde(default)]
+    bound_project_names: Vec<String>,
+    created_at: i64,
+    updated_at: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "TeamMemberRecord", rename_all = "camelCase")]
+struct StoredTeamMember {
+    id: i64,
+    team_id: i64,
+    name: String,
+    abbr: String,
+    avatar_color: String,
+    summary: String,
+    agent_profile_id: Option<i64>,
+    default_model: Option<String>,
+    tool_permission: ToolPermission,
+    instructions: String,
+    sort_order: i64,
+    #[serde(default)]
+    required_skill_ids: Vec<i64>,
+    #[serde(default)]
+    available_skill_ids: Vec<i64>,
+    created_at: i64,
+    updated_at: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "AgentTeamRecord", rename_all = "camelCase")]
+struct StoredAgentTeam {
+    id: i64,
+    name: String,
+    description: String,
+    is_default: bool,
+    enable_leader: bool,
+    leader_member_id: Option<i64>,
+    max_dispatch_rounds: i64,
+    #[serde(with = "vec_member_serde")]
+    members: Vec<TeamMemberRecord>,
+    created_at: i64,
+    updated_at: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "WorkflowSnapshotAgentProfile", rename_all = "camelCase")]
+struct StoredSnapshotAgentProfile {
+    id: i64,
+    name: String,
+    agent_type: AgentType,
+    command: String,
+    mode: String,
+    dangerous: bool,
+    enabled: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "WorkflowSnapshotSkill", rename_all = "camelCase")]
+struct StoredSnapshotSkill {
+    id: i64,
+    name: String,
+    source_kind: SkillSourceKind,
+    summary: String,
+    managed_path: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "WorkflowSnapshotMember", rename_all = "camelCase")]
+struct StoredSnapshotMember {
+    #[serde(with = "StoredTeamMember")]
+    member: TeamMemberRecord,
+    #[serde(with = "option_agent_profile_serde")]
+    agent_profile: Option<WorkflowSnapshotAgentProfile>,
+    #[serde(default, with = "vec_skill_serde")]
+    required_skills: Vec<WorkflowSnapshotSkill>,
+    #[serde(default, with = "vec_skill_serde")]
+    available_skills: Vec<WorkflowSnapshotSkill>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "WorkflowExecutionSnapshot", rename_all = "camelCase")]
+struct StoredExecutionSnapshot {
+    #[serde(with = "StoredWorkflowDefinition")]
+    workflow: WorkflowDefinitionRecord,
+    #[serde(with = "StoredAgentTeam")]
+    team: AgentTeamRecord,
+    #[serde(with = "vec_snapshot_member_serde")]
+    members: Vec<WorkflowSnapshotMember>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "WorkflowSnapshotPayload", rename_all = "camelCase")]
+struct StoredSnapshotPayload {
+    #[serde(with = "StoredExecutionSnapshot")]
+    execution: WorkflowExecutionSnapshot,
+    #[serde(default, with = "vec_override_serde")]
+    overrides: Vec<WorkflowNodeOverride>,
+    #[serde(default)]
+    skipped_node_ids: Vec<String>,
+    #[serde(with = "StoredWorkspaceMode")]
+    workspace_mode: WorkflowWorkspaceMode,
+    target_branch: Option<String>,
+    worktree_setup_command: Option<String>,
+    source_context_summary: Option<String>,
+}
+
+#[derive(Serialize)]
+struct SnapshotSerializeWrap<'a>(
+    #[serde(with = "StoredSnapshotPayload")] &'a WorkflowSnapshotPayload,
+);
+
+#[derive(Deserialize)]
+struct SnapshotDeserializeWrap(#[serde(with = "StoredSnapshotPayload")] WorkflowSnapshotPayload);
+
+pub(super) fn encode_snapshot_payload(
+    snapshot: &WorkflowSnapshotPayload,
+) -> rusqlite::Result<String> {
+    serde_json::to_string(&SnapshotSerializeWrap(snapshot))
+        .map_err(|_| rusqlite::Error::InvalidQuery)
+}
+
+pub(super) fn decode_snapshot_payload(
+    snapshot_json: &str,
+) -> rusqlite::Result<WorkflowSnapshotPayload> {
+    serde_json::from_str::<SnapshotDeserializeWrap>(snapshot_json)
+        .map(|w| w.0)
+        .map_err(|_| rusqlite::Error::InvalidQuery)
+}
+
+pub(super) fn encode_json_value(value: &serde_json::Value) -> rusqlite::Result<String> {
+    serde_json::to_string(value).map_err(|_| rusqlite::Error::InvalidQuery)
+}
+
+pub(super) fn decode_json_value(json_str: &str) -> rusqlite::Result<serde_json::Value> {
+    serde_json::from_str(json_str).map_err(|_| rusqlite::Error::InvalidQuery)
+}

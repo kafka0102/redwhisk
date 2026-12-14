@@ -42,3 +42,4 @@ pub mod session_workspace;
 pub mod studio_agent;
 pub mod user_profile;
 pub mod workflow;
+pub mod workflow_run;

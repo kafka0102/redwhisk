@@ -391,6 +391,10 @@ impl<'connection> IssueService<'connection> {
         super::remote_create::create_issue(self, input)
     }
 
+    pub fn create_local_issue(&self, input: CreateIssueInput) -> Result<IssueRecord, CommandError> {
+        super::remote_create::create_local_issue(self, input)
+    }
+
     pub(crate) fn data_dir(&self) -> &Path {
         &self.data_dir
     }
