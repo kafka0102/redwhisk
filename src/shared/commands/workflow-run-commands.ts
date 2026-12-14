@@ -1,4 +1,5 @@
 import { invokeCommand } from "./command-client";
+import type { AgentMessageAttachment } from "./standalone-agent-session-commands";
 import type { AgentType } from "../agents/agent-type";
 import type {
   WorkflowExecutionSnapshot,
@@ -45,7 +46,10 @@ export type WorkflowRunEventType =
   | "node_skipped"
   | "gate_waiting"
   | "gate_decided"
-  | "rework";
+  | "rework"
+  | "user_steer";
+
+export type WorkflowSteerDeliveryMode = "steered" | "sent";
 
 export type WorkflowWorkspaceMode = "current_branch" | "worktree";
 
@@ -209,6 +213,18 @@ export interface PromoteSessionToWorkflowInput {
   worktreeSetupCommand?: string | null;
 }
 
+export interface SteerWorkflowRunNodeInput {
+  runId: number;
+  nodeId: string;
+  message: string;
+  attachments?: AgentMessageAttachment[];
+}
+
+export interface SteerWorkflowRunNodeResponse {
+  event: WorkflowRunEventRecord;
+  deliveryMode: WorkflowSteerDeliveryMode;
+}
+
 export interface WorkflowRunUpdatedEvent {
   projectId: number;
   issueId: number;
@@ -297,4 +313,20 @@ export function promoteSessionToWorkflow(
   return invokeCommand<WorkflowRunDetail>("promote_session_to_workflow", {
     input,
   });
+}
+
+export function steerWorkflowRunNode(
+  input: SteerWorkflowRunNodeInput,
+): Promise<SteerWorkflowRunNodeResponse> {
+  return invokeCommand<SteerWorkflowRunNodeResponse>(
+    "steer_workflow_run_node",
+    {
+      input: {
+        runId: input.runId,
+        nodeId: input.nodeId,
+        message: input.message,
+        attachments: input.attachments ?? [],
+      },
+    },
+  );
 }

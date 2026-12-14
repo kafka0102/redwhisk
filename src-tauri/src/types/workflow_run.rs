@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::types::agent_profile::AgentType;
+use crate::types::agent_session::AgentMessageAttachment;
 use crate::types::workflow::{WorkflowExecutionSnapshot, WorkflowNodeType, WorkflowReportMode};
 
 pub const WORKFLOW_RUN_UPDATED_EVENT: &str = "workflow-run-updated";
@@ -77,7 +78,15 @@ define_db_enum!(WorkflowRunEventType {
     GateWaiting => "gate_waiting",
     GateDecided => "gate_decided",
     Rework => "rework",
+    UserSteer => "user_steer",
 });
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkflowSteerDeliveryMode {
+    Steered,
+    Sent,
+}
 
 define_db_enum!(WorkflowWorkspaceMode {
     CurrentBranch => "current_branch",
@@ -311,6 +320,23 @@ pub struct PromoteSessionToWorkflowInput {
     pub target_branch: Option<String>,
     #[serde(default)]
     pub worktree_setup_command: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteerWorkflowRunNodeInput {
+    pub run_id: i64,
+    pub node_id: String,
+    pub message: String,
+    #[serde(default)]
+    pub attachments: Vec<AgentMessageAttachment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteerWorkflowRunNodeResponse {
+    pub event: WorkflowRunEventRecord,
+    pub delivery_mode: WorkflowSteerDeliveryMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -2446,6 +2446,20 @@
         "worktreeSetupCommand": "optional"
       }
     },
+    "SteerWorkflowRunNodeInput": {
+      "fields": {
+        "attachments": "optional",
+        "message": "required",
+        "nodeId": "required",
+        "runId": "required"
+      }
+    },
+    "SteerWorkflowRunNodeResponse": {
+      "fields": {
+        "deliveryMode": "required",
+        "event": "required"
+      }
+    },
     "SubscribeAgentSessionTerminalOutputInput": {
       "fields": {
         "projectId": "required",
@@ -3734,6 +3748,13 @@
         "card",
         "comment",
         "none"
+      ]
+    },
+    "WorkflowSteerDeliveryMode": {
+      "rename": "snake_case",
+      "variants": [
+        "steered",
+        "sent"
       ]
     },
     "WorkspaceChangeKind": {

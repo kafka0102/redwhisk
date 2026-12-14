@@ -12,6 +12,7 @@ mod runtime_launch;
 pub mod runtime_manager;
 mod runtime_promote;
 pub mod runtime_service;
+mod runtime_steer;
 mod runtime_support;
 mod sanitize;
 pub mod script_runner;
@@ -44,6 +45,10 @@ mod runtime_isolation_and_rollback_tests;
 mod runtime_promote_isolation_tests;
 #[cfg(test)]
 mod runtime_script_and_hooks_tests;
+#[cfg(test)]
+mod runtime_steer_fallback_tests;
+#[cfg(test)]
+mod runtime_steer_tests;
 #[cfg(test)]
 mod runtime_test_fixtures;
 #[cfg(test)]

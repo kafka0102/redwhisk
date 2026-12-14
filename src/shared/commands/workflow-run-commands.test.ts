@@ -18,6 +18,7 @@ import {
   listWorkflowRuns,
   promoteSessionToWorkflow,
   startWorkflowRun,
+  steerWorkflowRunNode,
 } from "./workflow-run-commands";
 
 describe("workflow-run-commands", () => {
@@ -131,6 +132,66 @@ describe("workflow-run-commands", () => {
         },
       },
     );
+  });
+
+  it("invokes steerWorkflowRunNode with default and explicit attachments", async () => {
+    const steerResp = {
+      event: {
+        seq: 9,
+        runId: 12,
+        issueId: 10,
+        projectId: 1,
+        nodeId: "n0",
+        eventType: "user_steer" as const,
+        attempt: 1,
+        reworkCount: 0,
+        payload: { message: "Check tests", deliveryMode: "steered" },
+        createdAt: 123456,
+      },
+      deliveryMode: "steered" as const,
+    };
+    invokeCommandMock.mockResolvedValueOnce(steerResp);
+    expect(
+      await steerWorkflowRunNode({
+        runId: 12,
+        nodeId: "n0",
+        message: "Check tests",
+      }),
+    ).toEqual(steerResp);
+    expect(invokeCommandMock).toHaveBeenCalledWith("steer_workflow_run_node", {
+      input: {
+        runId: 12,
+        nodeId: "n0",
+        message: "Check tests",
+        attachments: [],
+      },
+    });
+
+    const attachments = [
+      {
+        path: "/tmp/img.png",
+        displayName: "img.png",
+        kind: "image" as const,
+      },
+    ];
+    invokeCommandMock.mockResolvedValueOnce({
+      ...steerResp,
+      deliveryMode: "sent",
+    });
+    await steerWorkflowRunNode({
+      runId: 12,
+      nodeId: "n0",
+      message: "Attach file",
+      attachments,
+    });
+    expect(invokeCommandMock).toHaveBeenCalledWith("steer_workflow_run_node", {
+      input: {
+        runId: 12,
+        nodeId: "n0",
+        message: "Attach file",
+        attachments,
+      },
+    });
   });
 
   it("exports stable workflow event name constants matching Rust contract", () => {

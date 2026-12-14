@@ -387,6 +387,7 @@ pub fn run() {
             features::workflow::run_commands::decide_workflow_gate,
             features::workflow::run_commands::cancel_workflow_run,
             features::workflow::run_commands::promote_session_to_workflow,
+            features::workflow::run_commands::steer_workflow_run_node,
             features::settings::commands::list_project_labels,
             features::settings::commands::save_project_label,
             features::settings::commands::get_project_label_delete_impact,

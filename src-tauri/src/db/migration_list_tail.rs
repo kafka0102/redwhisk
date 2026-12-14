@@ -54,6 +54,10 @@ const AGENT_TEAMS_WORKFLOWS_LABELS_MIGRATION_SQL: &str =
 pub(super) const WORKFLOW_RUNS_AND_NODES_MIGRATION_VERSION: &str = "0077_workflow_runs_and_nodes";
 pub(super) const WORKFLOW_RUNS_AND_NODES_MIGRATION_SQL: &str =
     include_str!("../../migrations/0077_workflow_runs_and_nodes.sql");
+pub(super) const WORKFLOW_RUN_EVENTS_USER_STEER_MIGRATION_VERSION: &str =
+    "0078_workflow_run_events_user_steer";
+pub(super) const WORKFLOW_RUN_EVENTS_USER_STEER_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0078_workflow_run_events_user_steer.sql");
 
 pub(super) fn migrations() -> Vec<Migration> {
     vec![
@@ -132,6 +136,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: WORKFLOW_RUNS_AND_NODES_MIGRATION_VERSION,
             sql: WORKFLOW_RUNS_AND_NODES_MIGRATION_SQL,
+        },
+        Migration {
+            version: WORKFLOW_RUN_EVENTS_USER_STEER_MIGRATION_VERSION,
+            sql: WORKFLOW_RUN_EVENTS_USER_STEER_MIGRATION_SQL,
         },
     ]
 }
@@ -355,3 +363,7 @@ mod migration_0076_tests;
 #[cfg(test)]
 #[path = "migration_0077_tests.rs"]
 mod migration_0077_tests;
+
+#[cfg(test)]
+#[path = "migration_0078_tests.rs"]
+mod migration_0078_tests;

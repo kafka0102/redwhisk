@@ -10,13 +10,15 @@ use super::gate_mcp::socket::{
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
+use crate::agent_skill::index::AgentSkillIndex;
 use crate::app_state::AppState;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::workflow_run::{
     CancelWorkflowRunInput, CompleteWorkflowInteractiveNodeInput, DecideWorkflowGateInput,
     GetWorkflowRunInput, ListWorkflowRunEventsInput, ListWorkflowRunsInput,
-    PromoteSessionToWorkflowInput, StartWorkflowRunInput, WorkflowRunDetail,
-    WorkflowRunEventListResponse, WorkflowRunListResponse,
+    PromoteSessionToWorkflowInput, StartWorkflowRunInput, SteerWorkflowRunNodeInput,
+    SteerWorkflowRunNodeResponse, WorkflowRunDetail, WorkflowRunEventListResponse,
+    WorkflowRunListResponse,
 };
 
 #[tauri::command]
@@ -122,12 +124,27 @@ pub async fn promote_session_to_workflow(
         .map_err(|e| join_error("Failed to promote session to workflow.", e))?
 }
 
+#[tauri::command]
+pub async fn steer_workflow_run_node(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: SteerWorkflowRunNodeInput,
+) -> Result<SteerWorkflowRunNodeResponse, CommandError> {
+    let ctx = prepare_ctx(&app, &state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        ctx.service().steer_run_node(input, &ctx.agent_skills)
+    })
+    .await
+    .map_err(|e| join_error("Failed to steer workflow run node.", e))?
+}
+
 struct RuntimeCommandContext {
     data_dir: PathBuf,
     pty_sessions: PtySessionManager,
     agent_registry: AgentSessionRegistry,
     broadcaster: AgentEventBroadcaster,
     runtime: WorkflowRuntimeManager,
+    agent_skills: AgentSkillIndex,
 }
 
 impl RuntimeCommandContext {
@@ -162,6 +179,7 @@ fn prepare_ctx(
         agent_registry: state.agent_sessions.clone(),
         broadcaster: state.agent_event_broadcaster.clone(),
         runtime: state.workflow_runtime.clone(),
+        agent_skills: state.agent_skills.clone(),
     })
 }
 
