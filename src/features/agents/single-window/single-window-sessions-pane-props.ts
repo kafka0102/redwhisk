@@ -1,0 +1,172 @@
+import type {
+  ComponentProps,
+  Dispatch,
+  ReactNode,
+  SetStateAction,
+} from "react";
+
+import { getDisplayModeDefaults } from "../../../shared/agents/agent-display-mode";
+import type { useI18n } from "../../../shared/i18n/i18n";
+import { isTerminalIssueStatus } from "../../../shared/issues/issue-stages";
+import type { AgentSessionListItem } from "../agent-session-commands";
+import type { AgentsSessionPane } from "../session-pane/agents-session-pane";
+import type { useSessionSubagentsState } from "../session-pane/use-session-subagents-state";
+import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
+import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
+import type { useSessionWorkspaceCache } from "../session-workspace/use-session-workspace-cache";
+import type { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
+import type { useSessionToolTabs } from "../use-session-tool-tabs";
+import type { ExecutionDisplayMeta } from "./execution-card-model";
+import type { useSingleWindowSessionActions } from "./use-single-window-session-actions";
+
+type Lifecycle = ReturnType<typeof useSessionLifecycleActions>;
+type ToolTabs = ReturnType<typeof useSessionToolTabs>;
+type Actions = ReturnType<typeof useSingleWindowSessionActions>;
+type WorkspaceCache = ReturnType<typeof useSessionWorkspaceCache>;
+type Subagents = ReturnType<typeof useSessionSubagentsState>;
+type PaneProps = ComponentProps<typeof AgentsSessionPane>;
+type Translate = ReturnType<typeof useI18n>["t"];
+
+export interface SingleWindowOpenIssueRequest {
+  issueId: number;
+  projectId: number;
+  sessionId?: number;
+  restoreSidePanel?: boolean;
+  sidePanelTab?: SessionSidePanelTab;
+}
+
+export interface SingleWindowCompletionPromptsRenderProps {
+  dirty: Lifecycle["dirtyWorkspaceDialog"];
+  closeout: Lifecycle["closeoutDialog"];
+  onDirtyDecision: Lifecycle["resolveDirtyWorkspaceDecision"];
+  onCloseoutDecision: Lifecycle["resolveCloseoutDecision"];
+}
+
+export function resolveMemberTabSwitchMeta(a: {
+  activeMemberSessionId: number | null;
+  explicitLabel: string | null | undefined;
+  memberTabs: readonly SessionWorkspaceMemberTab[] | undefined;
+  sessionsById: ReadonlyMap<number, AgentSessionListItem>;
+  t: Translate;
+}): {
+  label: string | null;
+  memberSession: AgentSessionListItem | null;
+  activeMemberId: number | null;
+} {
+  const { activeMemberSessionId: id, explicitLabel } = a;
+  if (explicitLabel !== undefined) {
+    return {
+      label: explicitLabel,
+      memberSession: null,
+      activeMemberId: explicitLabel && id !== null ? id : null,
+    };
+  }
+  const m =
+    id !== null && a.memberTabs?.some((tab) => tab.sessionId === id)
+      ? a.sessionsById.get(id)
+      : undefined;
+  if (
+    !m ||
+    m.status === "closed" ||
+    isTerminalIssueStatus(m.issueStatus) ||
+    !getDisplayModeDefaults(m.agentType).canSwitch
+  ) {
+    return { label: null, memberSession: null, activeMemberId: null };
+  }
+  return {
+    label: a.t(
+      m.displayMode === "json"
+        ? "agentsFeature.workflowRun.switchActiveMemberTabToTui"
+        : "agentsFeature.workflowRun.switchActiveMemberTabToJson",
+    ),
+    memberSession: m,
+    activeMemberId: m.sessionId,
+  };
+}
+
+interface BuildPanePropsInput {
+  selectedSession: AgentSessionListItem;
+  executionMeta: ExecutionDisplayMeta | undefined;
+  linkedIssue: PaneProps["linkedIssue"];
+  isActivityVisible: boolean;
+  isSidePanelOpen: boolean;
+  setIsSidePanelOpen: Dispatch<SetStateAction<boolean>>;
+  isTransitionMenuOpen: boolean;
+  setIsTransitionMenuOpen: Dispatch<SetStateAction<boolean>>;
+  teamCollabContent: ReactNode;
+  memberTabs: SessionWorkspaceMemberTab[] | undefined;
+  activeMemberTabSwitchLabel: string | null;
+  transitionButtonLabel: string | null;
+  subagents: Subagents;
+  workspaceCache: WorkspaceCache;
+  toolTabs: ToolTabs;
+  actions: Actions;
+  lifecycle: Lifecycle;
+  onCloseWorkspaceTab: PaneProps["onCloseWorkspaceTab"];
+  onDisplayModeSwitchError: (error: unknown) => void;
+  onOpenIssue?: (issueId: number) => void;
+  onPromoteToWorkflow?: (sessionId: number) => void;
+  onApproveTeamGate?: (sessionId: number) => void;
+  onRerunTeamUpstream?: (sessionId: number) => void;
+}
+
+export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
+  const sid = a.selectedSession.sessionId;
+  const wrap = (fn?: (id: number) => void) => (fn ? () => fn(sid) : undefined);
+  return {
+    layoutMode: "single-row",
+    executionKind: a.executionMeta?.kind,
+    teamName: a.executionMeta?.teamName,
+    hasWaitingApprovalGate:
+      a.executionMeta?.activeNodeStatus === "waiting_approval",
+    activeMemberTabSwitchLabel: a.activeMemberTabSwitchLabel,
+    teamCollabContent: a.teamCollabContent,
+    memberTabs: a.memberTabs,
+    canRenderSidePanelToggle: false,
+    canRenderTransitionButton: a.lifecycle.canRenderTransitionButton,
+    canRenderTransitionMenu: a.lifecycle.canRenderTransitionMenu,
+    isActivityVisible: a.isActivityVisible,
+    isTransitionMenuOpen: a.isTransitionMenuOpen,
+    isTransitionPending: a.lifecycle.isTransitionPending,
+    isCompletingStandalone: a.lifecycle.isCompletingStandalone,
+    isDeletingSession: a.lifecycle.isDeletingAnySession,
+    isRenamingSessionTitle: a.actions.isRenamingSessionTitle,
+    isSidePanelOpen: a.isSidePanelOpen,
+    linkedIssue: a.linkedIssue,
+    cachedSessionIds: a.actions.cachedSessionIds,
+    onAcknowledgeSessionAttention: (id) => {
+      void a.lifecycle.acknowledgeSessionAttention(id);
+    },
+    onCloseWorkspaceTab: a.onCloseWorkspaceTab,
+    onCreateBrowserTab: a.toolTabs.handleCreateBrowserTabForSession,
+    onCreateTerminalTab: a.toolTabs.handleOpenTerminalPanelForSession,
+    onCompleteStandaloneSession: a.lifecycle.handleCompleteStandaloneSession,
+    onDeleteLinkedIssue: a.lifecycle.handleRequestDeleteLinkedIssue,
+    onDeleteSession: a.actions.handleDeleteSession,
+    onDisplayModeSwitchError: a.onDisplayModeSwitchError,
+    onRenameSessionTitle: a.actions.handleRenameSessionTitle,
+    onSelectWorkspaceTab: a.workspaceCache.selectWorkspaceTabForSession,
+    onOpenFilePath: a.workspaceCache.openFilePathForSession,
+    onOpenSubagentTab: a.subagents.handleOpenSubagentTab,
+    onSessionSubagentsChange: a.subagents.handleSessionSubagentsChange,
+    onToggleSidePanel: () => a.setIsSidePanelOpen((c) => !c),
+    onOpenIssue: a.onOpenIssue,
+    onPromoteToWorkflow: wrap(a.onPromoteToWorkflow),
+    onApproveTeamGate: wrap(a.onApproveTeamGate),
+    onRerunTeamUpstream: wrap(a.onRerunTeamUpstream),
+    onCloseTransitionMenu: () => a.setIsTransitionMenuOpen(false),
+    onToggleTransitionMenu: () => a.setIsTransitionMenuOpen((c) => !c),
+    onTransitionAction: (act) => {
+      void a.lifecycle.handleTransitionAction(act);
+    },
+    onTransitionMainAction: (act) => {
+      void a.lifecycle.handleTransitionMainAction(act);
+    },
+    projectId: a.selectedSession.projectId,
+    selectedSession: a.selectedSession,
+    sessionWorkspaces: a.actions.sessionWorkspaces,
+    transitionButtonLabel: a.transitionButtonLabel,
+    transitionMenuOptions: a.lifecycle.transitionMenuOptions,
+    transitionPhase: a.lifecycle.sessionTransitionPhase,
+  };
+}

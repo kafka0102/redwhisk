@@ -12,6 +12,7 @@ import {
 export type TeamMemberCardStatus =
   | "running"
   | "waiting_approval"
+  | "failed"
   | "succeeded"
   | "pending"
   | "skipped"
@@ -37,7 +38,7 @@ interface SessionSubagentPanelProps {
 }
 
 function getTeamMemberStatusDotClass(status: TeamMemberCardStatus): string {
-  if (status === "waiting_approval") {
+  if (status === "waiting_approval" || status === "failed") {
     return "exec-dot exec-dot--confirm";
   }
   if (status === "running") {
@@ -53,6 +54,8 @@ function getTeamMemberStatusKey(status: TeamMemberCardStatus): string {
   switch (status) {
     case "waiting_approval":
       return "agentsFeature.teamMemberStatusWaitingApproval";
+    case "failed":
+      return "agentsFeature.teamMemberStatusFailed";
     case "running":
       return "agentsFeature.teamMemberStatusRunning";
     case "succeeded":
@@ -120,6 +123,9 @@ export function SessionSubagentPanel({
       (member) =>
         member.status === "running" || member.status === "waiting_approval",
     );
+    const failedMembers = teamMembers.filter(
+      (member) => member.status === "failed",
+    );
     const completedMembers = teamMembers.filter(
       (member) => member.status === "succeeded",
     );
@@ -127,6 +133,7 @@ export function SessionSubagentPanel({
       (member) =>
         member.status !== "running" &&
         member.status !== "waiting_approval" &&
+        member.status !== "failed" &&
         member.status !== "succeeded",
     );
 
@@ -208,6 +215,19 @@ export function SessionSubagentPanel({
             {activeMembers.map(renderMemberCard)}
           </div>
         )}
+
+        {failedMembers.length > 0 ? (
+          <>
+            <div className="drawer-sec-title">
+              {t("agentsFeature.drawerGroupFailed", {
+                count: failedMembers.length,
+              })}
+            </div>
+            <div className="session-subagent-panel__list">
+              {failedMembers.map(renderMemberCard)}
+            </div>
+          </>
+        ) : null}
 
         <div className="drawer-sec-title">
           {t("agentsFeature.drawerGroupCompleted", {

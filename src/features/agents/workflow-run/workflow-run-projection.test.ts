@@ -326,9 +326,7 @@ describe("workflow-run-projection", () => {
         activeSt,
       );
       if (rSt === "failed") {
-        expect(res.teamMembersBySessionId[displayId][0].status).toBe(
-          "waiting_approval",
-        );
+        expect(res.teamMembersBySessionId[displayId][0].status).toBe("failed");
       }
     };
     check(

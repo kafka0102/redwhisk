@@ -10,10 +10,7 @@ import type {
   IssueStatus,
 } from "../agent-session-commands";
 import { formatSubagentElapsed } from "../message-stream/subagent-roster";
-import type {
-  TeamMemberCardItem,
-  TeamMemberCardStatus,
-} from "../session-side-panel/session-subagent-panel";
+import type { TeamMemberCardItem } from "../session-side-panel/session-subagent-panel";
 import type { ExecutionDisplayMeta } from "../single-window/execution-card-model";
 
 export interface ResolvedWorkflowDisplaySession {
@@ -267,23 +264,19 @@ export function projectWorkflowRuns({
     };
     teamMembersBySessionId[displayId] = [...detail.nodes]
       .sort((a, b) => a.nodeOrder - b.nodeOrder)
-      .map((node) => {
-        const status: TeamMemberCardStatus =
-          node.status === "failed" ? "waiting_approval" : node.status;
-        return {
-          nodeId: node.nodeId,
-          name: node.name,
-          status,
-          sessionId: node.sessionId,
-          startedAtLabel: formatStartedAt(node.startedAt),
-          durationLabel: formatSubagentElapsed(
-            node.startedAt,
-            node.finishedAt,
-            nowMs,
-          ),
-          summary: node.summary ?? node.gateReason ?? null,
-        };
-      });
+      .map((node) => ({
+        nodeId: node.nodeId,
+        name: node.name,
+        status: node.status,
+        sessionId: node.sessionId,
+        startedAtLabel: formatStartedAt(node.startedAt),
+        durationLabel: formatSubagentElapsed(
+          node.startedAt,
+          node.finishedAt,
+          nowMs,
+        ),
+        summary: node.summary ?? node.gateReason ?? null,
+      }));
     if (detail.run.anchorSessionId == null) {
       synthetics.push(buildSyntheticSession(detail, activeNode, sessions));
     }

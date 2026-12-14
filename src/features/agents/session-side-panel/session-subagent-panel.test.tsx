@@ -327,7 +327,28 @@ describe("SessionSubagentPanel", () => {
     expect(screen.getByText("当前无运行中成员")).toBeInTheDocument();
     expect(screen.getByText("已完成 (0)")).toBeInTheDocument();
     expect(screen.getByText("暂无已完成成员")).toBeInTheDocument();
+    expect(screen.queryByText(/待处理 \/ 失败/)).toBeNull();
     expect(screen.queryByText(/未开始 \/ 已跳过/)).toBeNull();
+  });
+
+  it("renders failed teamMembers in 待处理 / 失败 group with confirm status dot", () => {
+    const failedMember: TeamMemberCardItem = {
+      nodeId: "n-fail",
+      name: "脚本检查",
+      status: "failed",
+      sessionId: 509,
+      summary: "测试失败退出码 1",
+    };
+
+    renderSubagentPanel({
+      subagents: [],
+      teamMembers: [failedMember],
+    });
+
+    expect(screen.getByText("待处理 / 失败 (1)")).toBeInTheDocument();
+    expect(screen.getByText("失败")).toBeInTheDocument();
+    const card = screen.getByRole("button", { name: /脚本检查/ });
+    expect(card.querySelector(".exec-dot--confirm")).not.toBeNull();
   });
 
   it("defaults activeMemberSessionId to null so no team member card is highlighted when omitted", () => {

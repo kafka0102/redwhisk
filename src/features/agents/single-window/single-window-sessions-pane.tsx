@@ -14,7 +14,10 @@ import { useAlertDialog } from "@/components/ui/use-alert-dialog";
 import { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
-import type { AgentSessionListItem } from "../agent-session-commands";
+import {
+  switchAgentSessionDisplayMode,
+  type AgentSessionListItem,
+} from "../agent-session-commands";
 import {
   AgentsSessionPane,
   type LinkedSessionIssue,
@@ -25,7 +28,7 @@ import type { SessionWorkspaceMemberTab } from "../session-workspace/session-wor
 import {
   makeMemberWorkspaceTab,
   parseMemberTabSessionId,
-  type SessionSidePanelTab,
+  type SessionWorkspaceTabKind,
 } from "../session-workspace/session-workspace-types";
 import { ExecutionRightDock } from "../session-side-panel/execution-right-dock";
 import type { TeamMemberCardItem } from "../session-side-panel/session-subagent-panel";
@@ -34,25 +37,19 @@ import { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
 import { useSessionToolTabs } from "../use-session-tool-tabs";
 import { useSplitterDrag } from "../use-splitter-drag";
 import type { ExecutionDisplayMeta } from "./execution-card-model";
+import {
+  buildAgentsSessionPaneProps,
+  resolveMemberTabSwitchMeta,
+  type SingleWindowCompletionPromptsRenderProps,
+  type SingleWindowOpenIssueRequest,
+} from "./single-window-sessions-pane-props";
 import { useSingleWindowSessionActions } from "./use-single-window-session-actions";
 import "./single-window-draft.css";
 
-export interface SingleWindowOpenIssueRequest {
-  issueId: number;
-  projectId: number;
-  sessionId?: number;
-  restoreSidePanel?: boolean;
-  sidePanelTab?: SessionSidePanelTab;
-}
-
-type LifecycleActionsResult = ReturnType<typeof useSessionLifecycleActions>;
-
-export interface SingleWindowCompletionPromptsRenderProps {
-  dirty: LifecycleActionsResult["dirtyWorkspaceDialog"];
-  closeout: LifecycleActionsResult["closeoutDialog"];
-  onDirtyDecision: LifecycleActionsResult["resolveDirtyWorkspaceDecision"];
-  onCloseoutDecision: LifecycleActionsResult["resolveCloseoutDecision"];
-}
+export type {
+  SingleWindowCompletionPromptsRenderProps,
+  SingleWindowOpenIssueRequest,
+};
 
 export interface SingleWindowSessionsPaneProps {
   allSessions: AgentSessionListItem[];
@@ -76,9 +73,12 @@ export interface SingleWindowSessionsPaneProps {
   teamCollabContent?: ReactNode;
   memberTabsBySessionId?: Readonly<Record<number, SessionWorkspaceMemberTab[]>>;
   teamMembersBySessionId?: Readonly<Record<number, TeamMemberCardItem[]>>;
+  activeMemberTabSwitchLabel?: string | null;
   onPromoteToWorkflow?: (sessionId: number) => void;
   onApproveTeamGate?: (sessionId: number) => void;
   onRerunTeamUpstream?: (sessionId: number) => void;
+  onToggleActiveMemberTabDisplayMode?: (memberSessionId: number) => void;
+  onCloseMemberTab?: (displayId: number, memberId: number) => void;
 }
 
 /**
@@ -87,26 +87,25 @@ export interface SingleWindowSessionsPaneProps {
  * 工作区多 Tab、内联改名、删除确认框与完成流；所有命令与缓存均按每条 Session 自身的
  * session.projectId 路由。
  */
-export function SingleWindowSessionsPane({
-  allSessions,
-  setAllSessions,
-  selectedSession,
-  isActivityVisible = true,
-  refreshSessions,
-  onSelectSession,
-  onOpenIssue,
-  onLinkedIssueDeleted,
-  onLinkedIssueReturnedToBacklog,
-  renderCompletionPrompts,
-  emptyStateMessage,
-  executionMetaBySessionId,
-  teamCollabContent,
-  memberTabsBySessionId,
-  teamMembersBySessionId,
-  onPromoteToWorkflow,
-  onApproveTeamGate,
-  onRerunTeamUpstream,
-}: SingleWindowSessionsPaneProps): ReactElement {
+export function SingleWindowSessionsPane(
+  props: SingleWindowSessionsPaneProps,
+): ReactElement {
+  const {
+    allSessions,
+    setAllSessions,
+    selectedSession,
+    isActivityVisible = true,
+    refreshSessions,
+    onSelectSession,
+    onOpenIssue,
+    onLinkedIssueDeleted,
+    onLinkedIssueReturnedToBacklog,
+    renderCompletionPrompts,
+    emptyStateMessage,
+    executionMetaBySessionId,
+    teamMembersBySessionId,
+    onCloseMemberTab,
+  } = props;
   const { locale, messages, t } = useI18n();
   const { confirm, confirmationDialog } = useConfirmDialog();
   const { alertDialog, showAlert } = useAlertDialog();
@@ -123,18 +122,12 @@ export function SingleWindowSessionsPane({
   const reviewedIssueIdsRef = useRef<Set<number>>(new Set());
   const completedIssueIdsRef = useRef<Set<number>>(new Set());
   const closedSessionIdsRef = useRef<Set<number>>(new Set());
+  const switchingMemberModeRef = useRef(false);
 
-  const {
-    sessionSidePanelWidth,
-    handleSidePanelSplitterMouseDown,
-    handleSidePanelSplitterKeyDown,
-  } = useSplitterDrag();
+  const splitter = useSplitterDrag();
 
   const sessionsById = useMemo(() => {
-    const map = new Map<number, AgentSessionListItem>();
-    for (const session of allSessions) {
-      map.set(session.sessionId, session);
-    }
+    const map = new Map(allSessions.map((s) => [s.sessionId, s]));
     if (selectedSession && !map.has(selectedSession.sessionId)) {
       map.set(selectedSession.sessionId, selectedSession);
     }
@@ -184,17 +177,7 @@ export function SingleWindowSessionsPane({
   });
   const { sidePanelTab } = workspaceCache;
 
-  const {
-    terminalPanelStateBySessionId,
-    browserTabsBySessionId,
-    openingOriginalSessionSessionIds,
-    handleOpenTerminalPanelForSession,
-    openOriginalSessionTab,
-    handleCreateBrowserTabForSession,
-    handleCloseWorkspaceTab,
-    clearShellTerminalsForSession,
-    clearToolTabsForSession,
-  } = useSessionToolTabs({
+  const toolTabs = useSessionToolTabs({
     projectId: activeProjectId,
     messages,
     t,
@@ -203,14 +186,7 @@ export function SingleWindowSessionsPane({
     resolveProjectIdForSession,
   });
 
-  const {
-    activeSubagents,
-    activeSubagentId,
-    effectiveSidePanelTab,
-    handleSessionSubagentsChange,
-    handleOpenSubagentTab,
-    clearSubagentsForSession,
-  } = useSessionSubagentsState({
+  const subagents = useSessionSubagentsState({
     currentSessionId,
     activeWorkspaceTab: workspaceCache.activeWorkspaceTab,
     sidePanelTab,
@@ -220,23 +196,12 @@ export function SingleWindowSessionsPane({
 
   const handleOpenOriginalSession = useCallback(
     (session: AgentSessionListItem) => {
-      void openOriginalSessionTab(session);
+      void toolTabs.openOriginalSessionTab(session);
     },
-    [openOriginalSessionTab],
+    [toolTabs],
   );
 
-  const {
-    cachedSessionIds,
-    sessionWorkspaces,
-    removeCachedSession,
-    isDeletingSession,
-    deleteTargetSession,
-    setDeleteTargetSession,
-    isRenamingSessionTitle,
-    handleRenameSessionTitle,
-    handleDeleteSession,
-    executeDeleteSession,
-  } = useSingleWindowSessionActions({
+  const actions = useSingleWindowSessionActions({
     sessionsById,
     selectedSession,
     setAllSessions,
@@ -247,10 +212,10 @@ export function SingleWindowSessionsPane({
     messages,
     workspaceCacheVersion: workspaceCache.cacheVersion,
     getWorkspaceTabState: workspaceCache.getWorkspaceTabState,
-    terminalPanelStateBySessionId,
-    browserTabsBySessionId,
-    clearToolTabsForSession,
-    clearSubagentsForSession,
+    terminalPanelStateBySessionId: toolTabs.terminalPanelStateBySessionId,
+    browserTabsBySessionId: toolTabs.browserTabsBySessionId,
+    clearToolTabsForSession: toolTabs.clearToolTabsForSession,
+    clearSubagentsForSession: subagents.clearSubagentsForSession,
   });
 
   const lifecycle = useSessionLifecycleActions({
@@ -268,14 +233,14 @@ export function SingleWindowSessionsPane({
     showAlert,
     showCommandErrorAlert,
     setIsTransitionMenuOpen,
-    isDeletingStandaloneSession: isDeletingSession,
+    isDeletingStandaloneSession: actions.isDeletingSession,
     reviewedIssueIdsRef,
     completedIssueIdsRef,
     closedSessionIdsRef,
-    clearShellTerminalsForSession,
-    clearToolTabsForSession,
-    clearSubagentsForSession,
-    removeCachedSession,
+    clearShellTerminalsForSession: toolTabs.clearShellTerminalsForSession,
+    clearToolTabsForSession: toolTabs.clearToolTabsForSession,
+    clearSubagentsForSession: subagents.clearSubagentsForSession,
+    removeCachedSession: actions.removeCachedSession,
     resolveProjectIdForSession,
     useRefreshSessionsOnAttention: true,
     onSelectSessionAfterLinkedDelete: onSelectSession,
@@ -293,26 +258,46 @@ export function SingleWindowSessionsPane({
   const activeMemberSessionId = parseMemberTabSessionId(
     workspaceCache.activeWorkspaceTab,
   );
+  const handleClosePaneWorkspaceTab = useCallback(
+    (sessionId: number, tab: Exclude<SessionWorkspaceTabKind, "session">) => {
+      toolTabs.handleCloseWorkspaceTab(sessionId, tab);
+      const closedMemberId = parseMemberTabSessionId(tab);
+      if (closedMemberId !== null) {
+        onCloseMemberTab?.(sessionId, closedMemberId);
+      }
+    },
+    [onCloseMemberTab, toolTabs],
+  );
+  const handleAutoSwitchMemberDisplayMode = useCallback(
+    async (memberSession: AgentSessionListItem) => {
+      if (switchingMemberModeRef.current) return;
+      switchingMemberModeRef.current = true;
+      try {
+        await switchAgentSessionDisplayMode({
+          projectId: memberSession.projectId,
+          sessionId: memberSession.sessionId,
+        });
+        await refreshSessions();
+      } catch (error) {
+        showCommandErrorAlert(error);
+      } finally {
+        switchingMemberModeRef.current = false;
+      }
+    },
+    [refreshSessions, showCommandErrorAlert],
+  );
   const handleOpenIssueForSelectedSession = useMemo(() => {
-    if (!selectedSession || !onOpenIssue) {
-      return undefined;
-    }
+    if (!selectedSession || !onOpenIssue) return undefined;
     const { projectId, sessionId } = selectedSession;
-    return (issueId: number) => {
+    return (issueId: number) =>
       onOpenIssue({
         issueId,
         projectId,
         sessionId,
         restoreSidePanel: isSessionSidePanelOpen,
-        sidePanelTab: effectiveSidePanelTab,
+        sidePanelTab: subagents.effectiveSidePanelTab,
       });
-    };
-  }, [
-    effectiveSidePanelTab,
-    isSessionSidePanelOpen,
-    onOpenIssue,
-    selectedSession,
-  ]);
+  }, [isSessionSidePanelOpen, onOpenIssue, selectedSession, subagents]);
 
   if (selectedSession === null) {
     return (
@@ -335,6 +320,43 @@ export function SingleWindowSessionsPane({
     );
   }
 
+  const memberSwitchMeta = resolveMemberTabSwitchMeta({
+    activeMemberSessionId,
+    explicitLabel: props.activeMemberTabSwitchLabel,
+    memberTabs: props.memberTabsBySessionId?.[selectedSession.sessionId],
+    sessionsById,
+    t,
+  });
+
+  const paneProps = buildAgentsSessionPaneProps({
+    selectedSession,
+    executionMeta: selectedExecutionMeta,
+    linkedIssue,
+    isActivityVisible,
+    isSidePanelOpen: isSessionSidePanelOpen,
+    setIsSidePanelOpen: setIsSessionSidePanelOpen,
+    isTransitionMenuOpen,
+    setIsTransitionMenuOpen,
+    teamCollabContent: props.teamCollabContent,
+    memberTabs: props.memberTabsBySessionId?.[selectedSession.sessionId],
+    activeMemberTabSwitchLabel: memberSwitchMeta.label,
+    transitionButtonLabel: singleWindowTransitionButtonLabel,
+    subagents,
+    workspaceCache,
+    toolTabs,
+    actions,
+    lifecycle,
+    onCloseWorkspaceTab: handleClosePaneWorkspaceTab,
+    onDisplayModeSwitchError: showCommandErrorAlert,
+    onOpenIssue: handleOpenIssueForSelectedSession,
+    onPromoteToWorkflow: props.onPromoteToWorkflow,
+    onApproveTeamGate: props.onApproveTeamGate,
+    onRerunTeamUpstream: props.onRerunTeamUpstream,
+  });
+
+  const { activeMemberId, memberSession: targetMember } = memberSwitchMeta;
+  const explicitToggle = props.onToggleActiveMemberTabDisplayMode;
+
   return (
     <section
       className={`agents-workspace agents-workspace--with-right-rail${
@@ -343,95 +365,36 @@ export function SingleWindowSessionsPane({
       aria-label={messages.agentsFeature.sessionWorkspace}
       style={
         {
-          "--session-side-panel-width": `${sessionSidePanelWidth}px`,
+          "--session-side-panel-width": `${splitter.sessionSidePanelWidth}px`,
         } as CSSProperties
       }
     >
       <AgentsSessionPane
-        layoutMode="single-row"
-        executionKind={selectedExecutionMeta?.kind}
-        teamName={selectedExecutionMeta?.teamName}
-        hasWaitingApprovalGate={
-          selectedExecutionMeta?.activeNodeStatus === "waiting_approval"
+        {...paneProps}
+        onToggleActiveMemberTabDisplayMode={
+          activeMemberId !== null && explicitToggle
+            ? () => explicitToggle(activeMemberId)
+            : targetMember
+              ? () => {
+                  void handleAutoSwitchMemberDisplayMode(targetMember);
+                }
+              : undefined
         }
-        teamCollabContent={teamCollabContent}
-        memberTabs={memberTabsBySessionId?.[selectedSession.sessionId]}
-        canRenderSidePanelToggle={false}
-        canRenderTransitionButton={lifecycle.canRenderTransitionButton}
-        canRenderTransitionMenu={lifecycle.canRenderTransitionMenu}
-        isActivityVisible={isActivityVisible}
-        isTransitionMenuOpen={isTransitionMenuOpen}
-        isTransitionPending={lifecycle.isTransitionPending}
-        isCompletingStandalone={lifecycle.isCompletingStandalone}
-        isDeletingSession={lifecycle.isDeletingAnySession}
-        isRenamingSessionTitle={isRenamingSessionTitle}
-        isSidePanelOpen={isSessionSidePanelOpen}
-        linkedIssue={linkedIssue}
-        cachedSessionIds={cachedSessionIds}
-        onAcknowledgeSessionAttention={(sessionId) => {
-          void lifecycle.acknowledgeSessionAttention(sessionId);
-        }}
-        onCloseWorkspaceTab={handleCloseWorkspaceTab}
-        onCreateBrowserTab={handleCreateBrowserTabForSession}
-        onCreateTerminalTab={handleOpenTerminalPanelForSession}
-        onCompleteStandaloneSession={lifecycle.handleCompleteStandaloneSession}
-        onDeleteLinkedIssue={lifecycle.handleRequestDeleteLinkedIssue}
-        onDeleteSession={handleDeleteSession}
-        onDisplayModeSwitchError={showCommandErrorAlert}
-        onRenameSessionTitle={handleRenameSessionTitle}
-        onSelectWorkspaceTab={workspaceCache.selectWorkspaceTabForSession}
-        onOpenFilePath={workspaceCache.openFilePathForSession}
-        onOpenSubagentTab={handleOpenSubagentTab}
-        onSessionSubagentsChange={handleSessionSubagentsChange}
-        onToggleSidePanel={() => setIsSessionSidePanelOpen((c) => !c)}
-        onOpenIssue={handleOpenIssueForSelectedSession}
-        onPromoteToWorkflow={
-          onPromoteToWorkflow
-            ? () => onPromoteToWorkflow(selectedSession.sessionId)
-            : undefined
-        }
-        onApproveTeamGate={
-          onApproveTeamGate
-            ? () => onApproveTeamGate(selectedSession.sessionId)
-            : undefined
-        }
-        onRerunTeamUpstream={
-          onRerunTeamUpstream
-            ? () => onRerunTeamUpstream(selectedSession.sessionId)
-            : undefined
-        }
-        onCloseTransitionMenu={() => setIsTransitionMenuOpen(false)}
-        onToggleTransitionMenu={() =>
-          setIsTransitionMenuOpen((current) => !current)
-        }
-        onTransitionAction={(action) => {
-          void lifecycle.handleTransitionAction(action);
-        }}
-        onTransitionMainAction={(action) => {
-          void lifecycle.handleTransitionMainAction(action);
-        }}
-        projectId={selectedSession.projectId}
-        selectedSession={selectedSession}
-        sessionWorkspaces={sessionWorkspaces}
-        transitionButtonLabel={singleWindowTransitionButtonLabel}
-        transitionMenuOptions={lifecycle.transitionMenuOptions}
-        transitionPhase={lifecycle.sessionTransitionPhase}
       />
-
       <ExecutionRightDock
         activeMemberSessionId={activeMemberSessionId}
-        activeSubagentId={activeSubagentId}
-        activeSubagents={activeSubagents}
-        effectiveSidePanelTab={effectiveSidePanelTab}
+        activeSubagentId={subagents.activeSubagentId}
+        activeSubagents={subagents.activeSubagents}
+        effectiveSidePanelTab={subagents.effectiveSidePanelTab}
         executionKind={selectedExecutionMeta?.kind}
         isOpen={isSessionSidePanelOpen}
-        isOpeningOriginalSession={openingOriginalSessionSessionIds.includes(
+        isOpeningOriginalSession={toolTabs.openingOriginalSessionSessionIds.includes(
           selectedSession.sessionId,
         )}
         linkedIssue={linkedIssue}
         resizeAriaLabel={messages.agentsFeature.resizeSessionSidePanel}
         selectedSession={selectedSession}
-        sidePanelWidth={sessionSidePanelWidth}
+        sidePanelWidth={splitter.sessionSidePanelWidth}
         teamMembers={selectedTeamMembers}
         workspaceCache={workspaceCache}
         onClose={() => setIsSessionSidePanelOpen(false)}
@@ -447,15 +410,11 @@ export function SingleWindowSessionsPane({
         }}
         onOpenOriginalSession={handleOpenOriginalSession}
         onOpenSubagentTab={(subagentId) =>
-          handleOpenSubagentTab(selectedSession.sessionId, subagentId)
+          subagents.handleOpenSubagentTab(selectedSession.sessionId, subagentId)
         }
-        onPromoteToWorkflow={
-          onPromoteToWorkflow
-            ? () => onPromoteToWorkflow(selectedSession.sessionId)
-            : undefined
-        }
-        onSplitterKeyDown={handleSidePanelSplitterKeyDown}
-        onSplitterMouseDown={handleSidePanelSplitterMouseDown}
+        onPromoteToWorkflow={paneProps.onPromoteToWorkflow}
+        onSplitterKeyDown={splitter.handleSidePanelSplitterKeyDown}
+        onSplitterMouseDown={splitter.handleSidePanelSplitterMouseDown}
       />
 
       <SessionActionDialogs
@@ -467,17 +426,14 @@ export function SingleWindowSessionsPane({
           onCloseoutDecision: lifecycle.resolveCloseoutDecision,
         })}
         lifecycleDialogs={lifecycle.dialogProps}
-        deleteTargetStandaloneSession={deleteTargetSession}
+        deleteTargetStandaloneSession={actions.deleteTargetSession}
         onDeleteStandaloneOpenChange={(nextOpen) => {
-          if (!nextOpen) {
-            setDeleteTargetSession(null);
-          }
+          if (!nextOpen) actions.setDeleteTargetSession(null);
         }}
         onConfirmDeleteStandalone={(deleteWorktree) => {
-          if (deleteTargetSession) {
-            void executeDeleteSession(deleteTargetSession, deleteWorktree);
-          }
-          setDeleteTargetSession(null);
+          const target = actions.deleteTargetSession;
+          if (target) void actions.executeDeleteSession(target, deleteWorktree);
+          actions.setDeleteTargetSession(null);
         }}
         alertDialog={alertDialog}
         confirmationDialog={confirmationDialog}
