@@ -355,7 +355,11 @@ fn start_agent_session_rejects_non_backlog_issue() {
         .expect_err("review issue should be rejected");
 
     assert_eq!(error.code, CommandErrorCode::AgentSessionValidationFailed);
-    assert_eq!(error.message, "只有 backlog Issue 可以启动 Agent Session。");
+    assert_eq!(
+        error.message,
+        "Only planning or backlog Issues can start an Agent Session."
+    );
+    assert_eq!(error.reason.as_deref(), Some("onlyBacklogCanStart"));
 }
 
 #[test]
