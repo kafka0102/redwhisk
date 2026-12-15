@@ -74,6 +74,12 @@ mod seven_stage_create_tests;
 #[cfg(test)]
 mod seven_stage_transition_tests;
 #[cfg(test)]
+mod tracker_port_sync_tests;
+#[cfg(test)]
+mod tracker_port_tests;
+#[cfg(test)]
+mod tracker_timeline_retry_tests;
+#[cfg(test)]
 mod tui_archive_backfill_tests;
 #[cfg(test)]
 mod tui_archive_provider_backfill_tests;
@@ -90,12 +96,15 @@ pub(crate) use github_issue_mirror::capture_forge_output;
 pub(crate) use github_issue_mirror::capture_forge_stdout;
 pub(crate) use github_issue_mirror::classify_host_stderr;
 pub(crate) use github_issue_mirror::ChangeRequestWriteError;
-pub(crate) use github_issue_mirror::ForgeIssueError;
-pub(crate) use github_issue_mirror::ProjectIssueForge;
 #[cfg(test)]
 pub(crate) use github_issue_mirror::{open_issue, FixedForge};
 #[cfg(test)]
 pub(crate) use github_issue_mirror::{with_captured_forge_invocations, ForgeInvocation};
+pub use github_issue_mirror::{
+    ForgeIssueError, GithubCliForge, GitlabCliForge, ProjectIssueForge, RemoteCommentPage,
+    RemoteEventPage, RemotePostedComment, RemoteTargetState, RemoteTimelineComment,
+    RemoteTimelineEvent, TrackerCapabilities, TrackerPort,
+};
 pub(crate) use github_issue_mirror::{
     ForgeIssuePort, RemoteChangeRequest, RemoteChangeRequestDetails,
 };

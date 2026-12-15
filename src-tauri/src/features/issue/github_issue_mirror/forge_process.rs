@@ -105,7 +105,8 @@ pub(crate) fn classify_host_stderr(stderr: &str) -> ForgeIssueError {
     }
     if text.contains("404")
         || text.contains("could not find")
-        || (text.contains("not found") && text.contains("issue"))
+        || (text.contains("not found")
+            && (text.contains("issue") || text.contains("comment") || text.contains("note")))
     {
         return ForgeIssueError::NotFound;
     }

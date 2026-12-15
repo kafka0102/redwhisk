@@ -1,8 +1,6 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::db::issue_external_ref_repository::{
-    normalize_forge_host, IssueExternalRefRepository, NewIssueExternalRef,
-};
+use crate::db::issue_external_ref_repository::{normalize_forge_host, IssueExternalRefRepository};
 use crate::db::issue_repository::IssueRepository;
 use crate::db::issue_stage_repository::IssueStageRepository;
 use crate::db::project_issue_source_repository::ProjectIssueSourceRepository;
@@ -15,7 +13,12 @@ use crate::types::project_issue_source::{
 
 use super::port::{
     ForgeIssueError, ForgeIssueListQuery, ForgeIssuePort, RemoteIssue, RemoteIssueState,
+    TrackerPort,
 };
+use super::sync_decision::{
+    decide, json_list, pending_watermark, previously_remote_closed, ref_row,
+};
+use super::tracker_port::ConnectedProjectForge;
 
 pub(crate) fn sync_connected_issues(
     connection: &Connection,
@@ -23,18 +26,40 @@ pub(crate) fn sync_connected_issues(
     repo_dir: std::path::PathBuf,
     now_ms: i64,
 ) -> Result<IssueSyncResult, CommandError> {
-    let provider = ProjectIssueSourceRepository::new(connection)
+    let settings = ProjectIssueSourceRepository::new(connection)
         .get(project_id)
-        .map_err(persistence)?
-        .and_then(|settings| settings.connection.provider);
-    let forge = super::cli::ProjectIssueForge::new(provider, repo_dir);
+        .map_err(persistence)?;
+    let provider = settings.as_ref().and_then(|s| s.connection.provider);
+    let default_host = match provider {
+        Some(ForgeProvider::Gitlab) => "gitlab.com",
+        _ => "github.com",
+    };
+    let host_url = settings
+        .as_ref()
+        .and_then(|s| s.connection.host_url.as_deref())
+        .unwrap_or("");
+    let normalized = normalize_forge_host(host_url);
+    let fallback_host = if normalized.is_empty() {
+        default_host
+    } else {
+        normalized.as_str()
+    };
+    let (scheme, resolved_host) =
+        crate::features::issue::remote_avatar_url::scheme_and_host(host_url, fallback_host);
+    let repo_slug = settings
+        .as_ref()
+        .and_then(|s| s.connection.repo_path.as_deref())
+        .map(str::trim)
+        .filter(|repo| !repo.is_empty())
+        .map(str::to_string);
+    let forge = ConnectedProjectForge::new(provider, repo_dir, repo_slug, scheme, resolved_host);
     sync_project_issues(connection, project_id, &forge, now_ms)
 }
 
 pub fn sync_project_issues(
     connection: &Connection,
     project_id: i64,
-    forge: &impl ForgeIssuePort,
+    forge: &(impl ForgeIssuePort + TrackerPort),
     now_ms: i64,
 ) -> Result<IssueSyncResult, CommandError> {
     let settings = ProjectIssueSourceRepository::new(connection)
@@ -129,29 +154,46 @@ pub fn sync_project_issues(
     };
     let listed = match forge.list_issues(&query) {
         Ok(issues) => issues,
-        Err(error) => {
-            let outcome = match &error {
-                ForgeIssueError::Unauthenticated => IssueSyncOutcome::CredentialExpired,
-                _ => IssueSyncOutcome::CacheFailed,
-            };
-            refs.mark_sync_error(project_id, list_sync_error(&error))
-                .map_err(persistence)?;
-            return Ok(IssueSyncResult { outcome });
-        }
+        Err(error) => return fail_sync(&refs, project_id, &error),
     };
+    let mut timeline_targets: Vec<(i64, i64, i64)> = Vec::new();
     for remote in listed {
         if remote.is_pull_request {
             continue;
         }
-        apply_remote(
+        if let Some(issue_id) = apply_remote(
             connection, project_id, provider, &host, &repo, &remote, now_ms,
-        )?;
+        )? {
+            timeline_targets.push((issue_id, remote.number, remote.updated_at));
+        }
+    }
+    if let Err(error) = crate::features::issue::remote_timeline_sync::sync_project_issue_timelines(
+        connection,
+        provider,
+        &timeline_targets,
+        forge,
+    ) {
+        return fail_sync(&refs, project_id, &error);
     }
     refs.mark_sync_success(project_id, now_ms)
         .map_err(persistence)?;
     Ok(IssueSyncResult {
         outcome: IssueSyncOutcome::Synced,
     })
+}
+
+fn fail_sync(
+    refs: &IssueExternalRefRepository<'_>,
+    project_id: i64,
+    error: &ForgeIssueError,
+) -> Result<IssueSyncResult, CommandError> {
+    let outcome = match error {
+        ForgeIssueError::Unauthenticated => IssueSyncOutcome::CredentialExpired,
+        _ => IssueSyncOutcome::CacheFailed,
+    };
+    refs.mark_sync_error(project_id, list_sync_error(error))
+        .map_err(persistence)?;
+    Ok(IssueSyncResult { outcome })
 }
 
 fn list_sync_error(error: &ForgeIssueError) -> &'static str {
@@ -195,7 +237,7 @@ fn apply_remote(
     repo: &str,
     remote: &RemoteIssue,
     now_ms: i64,
-) -> Result<(), CommandError> {
+) -> Result<Option<i64>, CommandError> {
     let refs = IssueExternalRefRepository::new(connection);
     let existing = refs
         .find_by_external_id(provider, host, &remote.external_id)
@@ -207,21 +249,45 @@ fn apply_remote(
         if super::super::unavailable_recovery::sync_skips_issue(connection, issue_id)
             .map_err(persistence)?
         {
-            return Ok(());
+            return Ok(None);
         }
     }
     if remote.title.trim().is_empty() {
         if let Some(issue_id) = existing {
             refs.mark_ref_error(issue_id).map_err(persistence)?;
         }
-        return Ok(());
+        return Ok(None);
     }
     if let Some(issue_id) = existing {
-        update_existing(
-            connection, project_id, provider, host, repo, issue_id, remote, now_ms,
-        )
+        let prev_updated_at: Option<i64> = connection
+            .query_row(
+                "SELECT remote_updated_at FROM issue_external_refs WHERE issue_id = ?1",
+                params![issue_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(persistence)?;
+        let needs_timeline = prev_updated_at != Some(remote.updated_at);
+        let staged_updated_at = if needs_timeline {
+            pending_watermark(prev_updated_at, remote.updated_at)
+        } else {
+            remote.updated_at
+        };
+        let applied = update_existing(
+            connection,
+            project_id,
+            provider,
+            host,
+            repo,
+            issue_id,
+            remote,
+            staged_updated_at,
+            now_ms,
+        )?;
+        Ok((applied && needs_timeline).then_some(issue_id))
     } else {
-        insert_new(connection, project_id, provider, host, repo, remote, now_ms)
+        let issue_id = insert_new(connection, project_id, provider, host, repo, remote, now_ms)?;
+        Ok(Some(issue_id))
     }
 }
 
@@ -233,7 +299,7 @@ fn insert_new(
     repo: &str,
     remote: &RemoteIssue,
     now_ms: i64,
-) -> Result<(), CommandError> {
+) -> Result<i64, CommandError> {
     let decision = decide(
         IssueStatus::Backlog,
         remote.state == RemoteIssueState::Open,
@@ -245,6 +311,7 @@ fn insert_new(
     } else {
         now_ms
     };
+    let staged_updated_at = pending_watermark(None, remote.updated_at);
     let tx = connection.unchecked_transaction().map_err(persistence)?;
     let issue_id = IssueStageRepository::insert_remote_mirror_in_transaction(
         &tx,
@@ -267,6 +334,7 @@ fn insert_new(
         host,
         repo,
         remote,
+        staged_updated_at,
         now_ms,
         "synced",
         &decision,
@@ -275,9 +343,10 @@ fn insert_new(
     ))
     .map_err(persistence)?;
     tx.commit().map_err(persistence)?;
-    Ok(())
+    Ok(issue_id)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn update_existing(
     connection: &Connection,
     project_id: i64,
@@ -286,21 +355,22 @@ fn update_existing(
     repo: &str,
     issue_id: i64,
     remote: &RemoteIssue,
+    staged_updated_at: i64,
     now_ms: i64,
-) -> Result<(), CommandError> {
+) -> Result<bool, CommandError> {
     let refs = IssueExternalRefRepository::new(connection);
     let Some(identity) = refs.issue_identity(issue_id).map_err(persistence)? else {
-        return Ok(());
+        return Ok(false);
     };
     if identity.deleted {
-        return Ok(());
+        return Ok(false);
     }
     let local = issue_status_from_str(&identity.status).map_err(persistence)?;
     let has_session = refs
         .linked_session_count(project_id, issue_id)
         .map_err(persistence)?
         > 0;
-    let previously_closed = previously_remote_closed(connection, issue_id)?;
+    let previously_closed = previously_remote_closed(connection, issue_id).map_err(persistence)?;
     let decision = decide(
         local,
         remote.state == RemoteIssueState::Open,
@@ -334,6 +404,7 @@ fn update_existing(
         host,
         repo,
         remote,
+        staged_updated_at,
         now_ms,
         "synced",
         &decision,
@@ -342,119 +413,7 @@ fn update_existing(
     ))
     .map_err(persistence)?;
     tx.commit().map_err(persistence)?;
-    Ok(())
-}
-
-struct StatusDecision {
-    next: IssueStatus,
-    write_action: bool,
-    remote_closed_while_running: bool,
-    remote_reopened: bool,
-}
-
-fn previously_remote_closed(connection: &Connection, issue_id: i64) -> Result<bool, CommandError> {
-    let state = connection
-        .query_row(
-            "SELECT remote_state FROM issue_external_refs WHERE issue_id = ?1",
-            params![issue_id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(persistence)?;
-    Ok(state.as_deref() == Some("closed"))
-}
-
-fn decide(
-    local: IssueStatus,
-    remote_open: bool,
-    has_session: bool,
-    previously_closed: bool,
-) -> StatusDecision {
-    if remote_open {
-        if local == IssueStatus::Completed && !has_session && previously_closed {
-            return StatusDecision {
-                next: IssueStatus::Backlog,
-                write_action: true,
-                remote_closed_while_running: false,
-                remote_reopened: false,
-            };
-        }
-        if local == IssueStatus::Completed && has_session {
-            return StatusDecision {
-                next: IssueStatus::Completed,
-                write_action: false,
-                remote_closed_while_running: false,
-                remote_reopened: true,
-            };
-        }
-        return StatusDecision {
-            next: local,
-            write_action: false,
-            remote_closed_while_running: false,
-            remote_reopened: false,
-        };
-    }
-    match local {
-        IssueStatus::Planning
-        | IssueStatus::Backlog
-        | IssueStatus::Review
-        | IssueStatus::Blocked => StatusDecision {
-            next: IssueStatus::Completed,
-            write_action: true,
-            remote_closed_while_running: false,
-            remote_reopened: false,
-        },
-        IssueStatus::Running => StatusDecision {
-            next: IssueStatus::Running,
-            write_action: false,
-            remote_closed_while_running: true,
-            remote_reopened: false,
-        },
-        IssueStatus::Completed | IssueStatus::Cancelled => StatusDecision {
-            next: local,
-            write_action: false,
-            remote_closed_while_running: false,
-            remote_reopened: false,
-        },
-    }
-}
-
-fn ref_row<'value>(
-    issue_id: i64,
-    project_id: i64,
-    provider: &'value str,
-    host: &'value str,
-    repo: &'value str,
-    remote: &'value RemoteIssue,
-    now_ms: i64,
-    sync_status: &'value str,
-    decision: &StatusDecision,
-    assignees_json: &'value str,
-    labels_json: &'value str,
-) -> NewIssueExternalRef<'value> {
-    NewIssueExternalRef {
-        issue_id,
-        project_id,
-        provider,
-        host,
-        repo,
-        external_id: &remote.external_id,
-        external_number: remote.number,
-        external_url: &remote.url,
-        remote_state: remote.state.as_str(),
-        author_login: remote.author_login.as_deref(),
-        assignees_json,
-        labels_json,
-        remote_updated_at: remote.updated_at,
-        synced_at: now_ms,
-        sync_status,
-        remote_closed_while_running: decision.remote_closed_while_running,
-        remote_reopened: decision.remote_reopened,
-    }
-}
-
-fn json_list(values: &[String]) -> String {
-    serde_json::to_string(values).unwrap_or_else(|_| "[]".to_string())
+    Ok(true)
 }
 
 fn project_not_found(project_id: i64) -> CommandError {

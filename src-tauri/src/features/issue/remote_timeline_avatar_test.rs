@@ -7,7 +7,7 @@ use super::{
 };
 
 #[test]
-fn repeat_upsert_backfills_missing_avatars_without_overwriting_body_and_reports_exact_counts() {
+fn repeat_upsert_backfills_missing_avatars_and_updates_edited_body_with_exact_counts() {
     let connection = Connection::open_in_memory().expect("open database");
     prepare_issue(&connection);
     let first_at = epoch_millis("2026-11-05T10:00:00Z");
@@ -20,6 +20,7 @@ fn repeat_upsert_backfills_missing_avatars_without_overwriting_body_and_reports_
         author_avatar_url: None,
         body: "original body".to_string(),
         remote_created_at: first_at,
+        remote_updated_at: first_at,
     };
     assert_eq!(
         upsert_remote_comments_on_connection(&connection, 16, &[initial_comment.clone()])
@@ -28,7 +29,6 @@ fn repeat_upsert_backfills_missing_avatars_without_overwriting_body_and_reports_
     );
     let mut backfill_comment = initial_comment.clone();
     backfill_comment.author_avatar_url = Some("https://avatars.githubusercontent.com/u/7".into());
-    backfill_comment.body = "changed body".to_string();
     backfill_comment.remote_created_at = later_at;
     assert_eq!(
         upsert_remote_comments_on_connection(&connection, 16, &[backfill_comment.clone()])
@@ -52,6 +52,7 @@ fn repeat_upsert_backfills_missing_avatars_without_overwriting_body_and_reports_
         event_type: "labeled".to_string(),
         actor_login: Some("lin".to_string()),
         actor_avatar_url: None,
+        payload_json: None,
         remote_created_at: first_at + 1,
     };
     assert_eq!(
@@ -80,10 +81,11 @@ fn repeat_upsert_backfills_missing_avatars_without_overwriting_body_and_reports_
 
     let mut updated_comment = backfill_comment;
     updated_comment.author_avatar_url = Some("https://avatars.githubusercontent.com/u/70".into());
-    updated_comment.body = "should still stay original".to_string();
+    updated_comment.body = "edited body".to_string();
+    updated_comment.remote_updated_at = later_at;
     assert_eq!(
         upsert_remote_comments_on_connection(&connection, 16, &[updated_comment])
-            .expect("update existing comment avatar"),
+            .expect("update existing comment avatar and body"),
         1
     );
     let mut updated_event = backfill_event;
@@ -99,7 +101,7 @@ fn repeat_upsert_backfills_missing_avatars_without_overwriting_body_and_reports_
     assert_eq!(timeline.entries[0].created_at, first_at);
     assert_eq!(
         timeline.entries[0].comment_body.as_deref(),
-        Some("original body")
+        Some("edited body")
     );
     assert_eq!(
         timeline.entries[0].actor.avatar_url.as_deref(),
@@ -143,6 +145,7 @@ fn unsafe_remote_avatar_urls_are_stripped_on_write_and_read_while_local_keeps_av
             author_avatar_url: Some("javascript:alert(1)".to_string()),
             body: "x".to_string(),
             remote_created_at: local_at + 1,
+            remote_updated_at: local_at + 1,
         }],
     )
     .expect("write unsafe comment avatar");
@@ -155,6 +158,7 @@ fn unsafe_remote_avatar_urls_are_stripped_on_write_and_read_while_local_keeps_av
             event_type: "labeled".to_string(),
             actor_login: Some("lin".to_string()),
             actor_avatar_url: Some("javascript:alert(2)".to_string()),
+            payload_json: None,
             remote_created_at: local_at + 2,
         }],
     )
@@ -231,6 +235,7 @@ fn timeline_actor_json_serializes_avatar_url_only_when_present() {
                 author_avatar_url: Some("https://avatars.githubusercontent.com/u/1".to_string()),
                 body: "with avatar".to_string(),
                 remote_created_at: local_at + 1,
+                remote_updated_at: local_at + 1,
             },
             RemoteCommentWrite {
                 provider: "github".to_string(),
@@ -239,6 +244,7 @@ fn timeline_actor_json_serializes_avatar_url_only_when_present() {
                 author_avatar_url: None,
                 body: "without avatar".to_string(),
                 remote_created_at: local_at + 2,
+                remote_updated_at: local_at + 2,
             },
         ],
     )

@@ -390,6 +390,8 @@ impl ForgeIssuePort for WatermarkForge {
     }
 }
 
+super::super::fixed_forge_tracker::impl_noop_tracker_port!(WatermarkForge);
+
 fn utc_millis(value: &str) -> i64 {
     chrono::DateTime::parse_from_rfc3339(value)
         .expect("rfc3339")

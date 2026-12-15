@@ -67,6 +67,7 @@ fn local_action_sorts_before_later_remote_comment_and_remote_is_not_local_commen
             author_avatar_url: None,
             body: "remote comment body".to_string(),
             remote_created_at: remote_at,
+            remote_updated_at: remote_at,
         }],
     )
     .expect("write remote comment");
@@ -111,10 +112,12 @@ fn repeating_a_remote_comment_id_keeps_one_entry_and_the_first_created_at() {
         author_avatar_url: None,
         body: "first body".to_string(),
         remote_created_at: first_at,
+        remote_updated_at: first_at,
     };
     let mut repeat = first.clone();
     repeat.body = "second body".to_string();
     repeat.remote_created_at = second_at;
+    repeat.remote_updated_at = second_at;
     upsert_remote_comments(&service, 16, &[first]).expect("write remote comment");
     upsert_remote_comments(&service, 16, &[repeat]).expect("repeat remote comment");
 
@@ -153,6 +156,7 @@ fn repeating_a_remote_event_id_keeps_one_sourced_entry_and_the_first_created_at(
         event_type: "closed".to_string(),
         actor_login: Some("lin".to_string()),
         actor_avatar_url: None,
+        payload_json: None,
         remote_created_at: first_at,
     };
     let mut repeat = first.clone();
@@ -196,6 +200,7 @@ fn failed_remote_comment_write_keeps_existing_comment() {
             author_avatar_url: None,
             body: "keep me".to_string(),
             remote_created_at: first_at,
+            remote_updated_at: first_at,
         }],
     )
     .expect("write c1");
@@ -209,6 +214,7 @@ fn failed_remote_comment_write_keeps_existing_comment() {
             author_avatar_url: None,
             body: "should not land".to_string(),
             remote_created_at: epoch_millis("2026-11-05T13:00:00Z"),
+            remote_updated_at: epoch_millis("2026-11-05T13:00:00Z"),
         }],
     );
     assert!(failed.is_err(), "invalid remote comment write fails");
@@ -263,6 +269,7 @@ fn local_comment_keeps_its_row_when_remote_comment_reuses_the_same_id() {
         author_avatar_url: None,
         body: "remote body".to_string(),
         remote_created_at: epoch_millis("2026-11-05T12:00:00Z"),
+        remote_updated_at: epoch_millis("2026-11-05T12:00:00Z"),
     };
     upsert_remote_comments(&service, 16, &[remote.clone()]).expect("write remote comment");
     upsert_remote_comments(&service, 16, &[remote]).expect("repeat remote comment");
@@ -323,6 +330,7 @@ fn remote_comment_and_event_return_sanitized_actor_avatar_urls_in_timeline() {
             author_avatar_url: Some("https://avatars.githubusercontent.com/u/1".to_string()),
             body: "hello".to_string(),
             remote_created_at: epoch_millis("2026-11-05T10:00:00Z"),
+            remote_updated_at: epoch_millis("2026-11-05T10:00:00Z"),
         }],
     )
     .expect("write remote comment with avatar");
@@ -335,6 +343,7 @@ fn remote_comment_and_event_return_sanitized_actor_avatar_urls_in_timeline() {
             event_type: "closed".to_string(),
             actor_login: Some("lin".to_string()),
             actor_avatar_url: Some("https://gitlab.example.com/uploads/lin.png".to_string()),
+            payload_json: None,
             remote_created_at: epoch_millis("2026-11-05T11:00:00Z"),
         }],
     )
@@ -372,6 +381,7 @@ fn get_issue_timeline_performs_zero_forge_cli_invocations() {
             author_avatar_url: Some("https://avatars.githubusercontent.com/u/1".to_string()),
             body: "cached locally".to_string(),
             remote_created_at: epoch_millis("2026-11-05T10:00:00Z"),
+            remote_updated_at: epoch_millis("2026-11-05T10:00:00Z"),
         }],
     )
     .expect("seed remote comment");

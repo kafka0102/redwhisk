@@ -352,6 +352,8 @@ impl ForgeIssuePort for SearchWindowForge {
     }
 }
 
+super::super::fixed_forge_tracker::impl_noop_tracker_port!(SearchWindowForge);
+
 fn issues_matching_github_args(args: &[String], issues: &[RemoteIssue]) -> Vec<RemoteIssue> {
     let limit = arg_value(args, "--limit")
         .unwrap_or("0")

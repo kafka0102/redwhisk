@@ -184,3 +184,117 @@ pub enum ChangeRequestWriteError {
     Failed(ForgeIssueError),
     Command { kind: ForgeIssueError, text: String },
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackerCapabilities {
+    pub can_write: bool,
+    pub can_edit_comment: bool,
+    pub can_pin_comment: bool,
+    pub supports_custom_status: bool,
+    pub supports_parent_child: bool,
+    pub max_comment_chars: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteTargetState {
+    Open,
+    Closed { reason: Option<String> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemotePostedComment {
+    pub remote_comment_id: String,
+    pub remote_rev: Option<String>,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteTimelineComment {
+    pub remote_comment_id: String,
+    pub author_login: String,
+    pub author_avatar_url: Option<String>,
+    pub body: String,
+    pub remote_created_at: i64,
+    pub remote_updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RemoteCommentPage {
+    pub items: Vec<RemoteTimelineComment>,
+    pub inline_events: Vec<RemoteTimelineEvent>,
+    pub has_next: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteTimelineEvent {
+    pub remote_event_id: String,
+    pub event_type: String,
+    pub actor_login: Option<String>,
+    pub actor_avatar_url: Option<String>,
+    pub payload_json: String,
+    pub remote_created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RemoteEventPage {
+    pub items: Vec<RemoteTimelineEvent>,
+    pub has_next: bool,
+}
+
+pub trait TrackerPort {
+    fn capabilities(&self) -> Result<TrackerCapabilities, ForgeIssueError>;
+
+    fn get_issue(&self, key_or_number: &str) -> Result<RemoteIssue, ForgeIssueError>;
+
+    fn find_issue_by_token(
+        &self,
+        client_token: &str,
+    ) -> Result<Option<RemoteIssue>, ForgeIssueError>;
+
+    fn create_issue_with_token(
+        &self,
+        draft: &ForgeIssueDraft,
+    ) -> Result<RemoteIssue, ForgeIssueError>;
+
+    fn set_state(
+        &self,
+        number: i64,
+        target_state: RemoteTargetState,
+    ) -> Result<(), ForgeIssueError>;
+
+    fn update_fields(
+        &self,
+        number: i64,
+        title: Option<&str>,
+        body: Option<&str>,
+        expected_rev: Option<&str>,
+    ) -> Result<RemoteIssue, ForgeIssueError>;
+
+    fn post_comment(
+        &self,
+        number: i64,
+        body: &str,
+        idempotency_key: Option<&str>,
+    ) -> Result<RemotePostedComment, ForgeIssueError>;
+
+    fn edit_comment(
+        &self,
+        number: i64,
+        remote_comment_id: &str,
+        body: &str,
+        expected_rev: Option<&str>,
+    ) -> Result<RemotePostedComment, ForgeIssueError>;
+
+    fn list_comments(
+        &self,
+        number: i64,
+        since: Option<&str>,
+        page: u32,
+    ) -> Result<RemoteCommentPage, ForgeIssueError>;
+
+    fn list_events(&self, number: i64, page: u32) -> Result<RemoteEventPage, ForgeIssueError>;
+
+    fn has_separate_events_endpoint(&self) -> bool {
+        true
+    }
+}

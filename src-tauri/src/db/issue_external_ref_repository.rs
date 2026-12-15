@@ -283,6 +283,33 @@ impl<'connection> IssueExternalRefRepository<'connection> {
         )
     }
 
+    pub fn advance_remote_updated_at(
+        &self,
+        issue_id: i64,
+        remote_updated_at: i64,
+    ) -> rusqlite::Result<()> {
+        with_savepoint(
+            self.connection,
+            "advance_remote_updated_at_dual_write",
+            || {
+                self.connection.execute(
+                    "UPDATE issue_external_refs SET remote_updated_at = ?1 WHERE issue_id = ?2",
+                    params![remote_updated_at, issue_id],
+                )?;
+                let revision = remote_updated_at.to_string();
+                self.connection.execute(
+                    "UPDATE issue_links
+                     SET remote_updated_at = ?1, remote_revision = ?2
+                     WHERE issue_id = ?3
+                       AND tracker_kind IN ('github', 'gitlab')
+                       AND role IN ('origin', 'published')",
+                    params![remote_updated_at, revision, issue_id],
+                )?;
+                Ok(())
+            },
+        )
+    }
+
     pub fn insert_remote_status_action(
         &self,
         issue_id: i64,

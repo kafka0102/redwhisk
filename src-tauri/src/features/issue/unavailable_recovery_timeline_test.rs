@@ -289,7 +289,10 @@ fn available_probe_reports_updated_when_missing_avatar_is_backfilled() {
     let database = open_issue_database(temp.path()).expect("reopen database");
     let timeline = load_issue_timeline(&database.connection, issue_id).expect("load timeline");
     assert_eq!(timeline.entries.len(), 1);
-    assert_eq!(timeline.entries[0].comment_body.as_deref(), Some("first"));
+    assert_eq!(
+        timeline.entries[0].comment_body.as_deref(),
+        Some("edited remotely")
+    );
     assert_eq!(
         timeline.entries[0].actor.avatar_url.as_deref(),
         Some("https://avatars.githubusercontent.com/u/99")

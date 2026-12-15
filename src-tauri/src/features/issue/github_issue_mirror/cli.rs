@@ -12,7 +12,7 @@ pub struct GithubCliForge {
     pub repo_dir: std::path::PathBuf,
 }
 
-pub(crate) enum ProjectIssueForge {
+pub enum ProjectIssueForge {
     Github(GithubCliForge),
     Gitlab(GitlabCliForge),
 }

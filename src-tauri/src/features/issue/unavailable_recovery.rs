@@ -129,14 +129,17 @@ pub(crate) fn refresh_remote_availability_with_timeline_status(
     if !remote_available {
         return Ok(false);
     }
-    Ok(super::remote_timeline_sync::sync_remote_issue_timeline(
+    match super::remote_timeline_sync::sync_remote_issue_timeline(
         connection,
         project_id,
         issue_id,
         &provider,
         Path::new(&repo_path),
         number,
-    ))
+    ) {
+        Ok(stats) => Ok(stats.has_changes()),
+        Err(_) => Ok(false),
+    }
 }
 
 pub(crate) fn refresh_issue_remote_availability_in_data_dir_with_status(

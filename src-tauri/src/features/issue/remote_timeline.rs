@@ -19,6 +19,7 @@ pub struct RemoteCommentWrite {
     pub author_avatar_url: Option<String>,
     pub body: String,
     pub remote_created_at: i64,
+    pub remote_updated_at: i64,
 }
 
 pub fn upsert_remote_comments(
@@ -42,16 +43,28 @@ pub(crate) fn upsert_remote_comments_on_connection(
             .author_avatar_url
             .as_deref()
             .and_then(sanitize_stored_remote_avatar_url);
+        let updated_at = if comment.remote_updated_at > 0 {
+            comment.remote_updated_at
+        } else {
+            comment.remote_created_at
+        };
         changed += connection
             .execute(
                 "INSERT INTO issue_remote_comments (
                     issue_id, provider, remote_comment_id, author_login, author_avatar_url, body,
                     remote_created_at, remote_updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT(issue_id, remote_comment_id) DO UPDATE SET
-                    author_avatar_url = excluded.author_avatar_url
-                 WHERE excluded.author_avatar_url IS NOT NULL
-                   AND issue_remote_comments.author_avatar_url IS NOT excluded.author_avatar_url",
+                    author_avatar_url = COALESCE(
+                        excluded.author_avatar_url,
+                        issue_remote_comments.author_avatar_url
+                    ),
+                    body = excluded.body,
+                    remote_updated_at = excluded.remote_updated_at
+                 WHERE (excluded.author_avatar_url IS NOT NULL
+                        AND issue_remote_comments.author_avatar_url IS NOT excluded.author_avatar_url)
+                    OR issue_remote_comments.body IS NOT excluded.body
+                    OR issue_remote_comments.remote_updated_at IS NOT excluded.remote_updated_at",
                 params![
                     issue_id,
                     comment.provider,
@@ -60,6 +73,7 @@ pub(crate) fn upsert_remote_comments_on_connection(
                     sanitized_avatar,
                     comment.body,
                     comment.remote_created_at,
+                    updated_at,
                 ],
             )
             .map_err(issue_database_error)?;
@@ -68,7 +82,7 @@ pub(crate) fn upsert_remote_comments_on_connection(
 }
 
 fn reject_unknown_provider(provider: &str) -> Result<(), CommandError> {
-    if provider == "github" || provider == "gitlab" {
+    if matches!(provider, "github" | "gitlab" | "multica") {
         return Ok(());
     }
     Err(CommandError::new(
@@ -85,6 +99,7 @@ pub struct RemoteEventWrite {
     pub event_type: String,
     pub actor_login: Option<String>,
     pub actor_avatar_url: Option<String>,
+    pub payload_json: Option<String>,
     pub remote_created_at: i64,
 }
 
@@ -104,20 +119,28 @@ pub(crate) fn upsert_remote_events_on_connection(
 ) -> Result<usize, CommandError> {
     let mut changed = 0usize;
     for event in events {
+        reject_unknown_provider(&event.provider)?;
         let sanitized_avatar = event
             .actor_avatar_url
             .as_deref()
             .and_then(sanitize_stored_remote_avatar_url);
+        let payload_json = event.payload_json.as_deref().unwrap_or("{}");
         changed += connection
             .execute(
                 "INSERT INTO issue_remote_events (
                     issue_id, provider, remote_event_id, event_type, actor_login,
-                    actor_avatar_url, remote_created_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                    actor_avatar_url, payload_json, remote_created_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                  ON CONFLICT(issue_id, remote_event_id) DO UPDATE SET
-                    actor_avatar_url = excluded.actor_avatar_url
-                 WHERE excluded.actor_avatar_url IS NOT NULL
-                   AND issue_remote_events.actor_avatar_url IS NOT excluded.actor_avatar_url",
+                    actor_avatar_url = COALESCE(
+                        excluded.actor_avatar_url,
+                        issue_remote_events.actor_avatar_url
+                    ),
+                    payload_json = excluded.payload_json
+                 WHERE (excluded.actor_avatar_url IS NOT NULL
+                        AND issue_remote_events.actor_avatar_url IS NOT excluded.actor_avatar_url)
+                    OR (excluded.payload_json != '{}'
+                        AND issue_remote_events.payload_json IS NOT excluded.payload_json)",
                 params![
                     issue_id,
                     event.provider,
@@ -125,6 +148,7 @@ pub(crate) fn upsert_remote_events_on_connection(
                     event.event_type,
                     event.actor_login,
                     sanitized_avatar,
+                    payload_json,
                     event.remote_created_at,
                 ],
             )

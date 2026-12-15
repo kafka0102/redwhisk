@@ -7,21 +7,32 @@ mod gitlab;
 mod parse;
 mod port;
 mod sync;
+mod sync_decision;
+mod tracker_github;
+mod tracker_gitlab;
+mod tracker_port;
 
 #[cfg(test)]
 mod fixed_forge;
+#[cfg(test)]
+mod fixed_forge_tracker;
 
 pub(crate) use cli::view_remote_issue;
-pub(crate) use cli::ProjectIssueForge;
 pub(crate) use cli::{close_remote_issue, comment_remote_issue};
+pub use cli::{GithubCliForge, ProjectIssueForge};
 pub(crate) use forge_process::capture_forge_output;
 pub(crate) use forge_process::capture_forge_stdout;
 pub(crate) use forge_process::classify_host_stderr;
-pub(crate) use port::RemoteIssueState;
-pub(crate) use port::{
+pub use gitlab::GitlabCliForge;
+pub use port::RemoteIssueState;
+pub use port::{
     ChangeRequestWriteError, ForgeIssueDraft, ForgeIssueError, ForgeIssuePort, RemoteChangeRequest,
-    RemoteChangeRequestDetails, RemoteIssue,
+    RemoteChangeRequestDetails, RemoteCommentPage, RemoteEventPage, RemoteIssue,
+    RemotePostedComment, RemoteTargetState, RemoteTimelineComment, RemoteTimelineEvent,
+    TrackerCapabilities, TrackerPort,
 };
+pub(crate) use tracker_github::GithubTrackerClient;
+pub(crate) use tracker_gitlab::GitlabTrackerClient;
 
 #[cfg(test)]
 pub(crate) use behavior::support::{ready_github_project, seed_remote_issue, set_auth, set_mode};

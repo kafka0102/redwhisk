@@ -72,11 +72,11 @@ fn github_sync_persists_comments_and_events_with_ghost_fallback_and_idempotency(
         }
     ]"#;
 
-    let (changed, invocations) = with_scripted_forge_output(
+    let (stats, invocations) = with_scripted_forge_output(
         vec![Ok(comments_json.to_string()), Ok(events_json.to_string())],
         || sync_remote_issue_timeline(&connection, 1, 16, "github", Path::new("/tmp/repo"), 128),
     );
-    assert!(changed);
+    assert!(stats.expect("sync stats").has_changes());
     assert_eq!(invocations.len(), 2);
     assert_eq!(invocations[0].program, "gh");
     assert_eq!(
@@ -115,13 +115,13 @@ fn github_sync_persists_comments_and_events_with_ghost_fallback_and_idempotency(
     );
     assert_eq!(timeline.entries[2].source, IssueTimelineSource::Remote);
 
-    let (repeat_changed, _) = with_scripted_forge_output(
+    let (repeat_stats, _) = with_scripted_forge_output(
         vec![Ok(comments_json.to_string()), Ok(events_json.to_string())],
         || sync_remote_issue_timeline(&connection, 1, 16, "github", Path::new("/tmp/repo"), 128),
     );
     assert!(
-        !repeat_changed,
-        "re-syncing identical data should report false"
+        !repeat_stats.expect("repeat stats").has_changes(),
+        "re-syncing identical data should report no changes"
     );
 }
 
@@ -140,15 +140,23 @@ fn github_comments_and_events_are_isolated_and_preserve_existing_rows_on_failure
         "actor": { "login": "lin", "avatar_url": "https://avatars.githubusercontent.com/u/3" }
     }]"#;
 
-    let (changed_events, _) = with_scripted_forge_output(
+    let (events_res, _) = with_scripted_forge_output(
         vec![
             Err(ForgeIssueError::CommandFailed),
             Ok(events_json.to_string()),
         ],
         || sync_remote_issue_timeline(&connection, 1, 16, "github", Path::new("/tmp/repo"), 128),
     );
-    assert!(
-        changed_events,
+    assert_eq!(
+        events_res.expect_err("comments failure must propagate"),
+        ForgeIssueError::CommandFailed
+    );
+    assert_eq!(
+        load_issue_timeline(&connection, 16)
+            .expect("load timeline")
+            .entries
+            .len(),
+        1,
         "events still land when comments CLI call fails"
     );
 
@@ -158,12 +166,20 @@ fn github_comments_and_events_are_isolated_and_preserve_existing_rows_on_failure
         "created_at": "2026-11-05T10:00:00Z",
         "user": { "login": "maya", "avatar_url": "https://avatars.githubusercontent.com/u/4" }
     }]"#;
-    let (changed_comments, _) = with_scripted_forge_output(
+    let (comments_res, _) = with_scripted_forge_output(
         vec![Ok(comments_json.to_string()), Ok("not-json".to_string())],
         || sync_remote_issue_timeline(&connection, 1, 16, "github", Path::new("/tmp/repo"), 128),
     );
-    assert!(
-        changed_comments,
+    assert_eq!(
+        comments_res.expect_err("events parse error must propagate"),
+        ForgeIssueError::Unparseable
+    );
+    assert_eq!(
+        load_issue_timeline(&connection, 16)
+            .expect("load timeline")
+            .entries
+            .len(),
+        2,
         "comments still land when events JSON is invalid"
     );
 
@@ -174,7 +190,7 @@ fn github_comments_and_events_are_isolated_and_preserve_existing_rows_on_failure
         ],
         || sync_remote_issue_timeline(&connection, 1, 16, "github", Path::new("/tmp/repo"), 128),
     );
-    assert!(!double_fail);
+    assert!(double_fail.is_err());
 
     let timeline = load_issue_timeline(&connection, 16).expect("load timeline");
     assert_eq!(
@@ -200,10 +216,10 @@ fn invalid_repo_identifier_skips_sync_without_running_cli() {
             bad_repo,
             "https://github.com/acme/redwhisk/issues/128",
         );
-        let (changed, invocations) = with_scripted_forge_output(vec![], || {
+        let (stats, invocations) = with_scripted_forge_output(vec![], || {
             sync_remote_issue_timeline(&connection, 1, 16, "github", Path::new("/tmp/repo"), 128)
         });
-        assert!(!changed);
+        assert!(!stats.expect("skipped stats").has_changes());
         assert!(
             invocations.is_empty(),
             "repo `{bad_repo}` must not invoke CLI, got {invocations:?}"
@@ -242,11 +258,10 @@ fn gitlab_sync_splits_notes_and_normalizes_relative_avatar_urls_while_preserving
         }
     ]"#;
 
-    let (changed, invocations) =
-        with_scripted_forge_output(vec![Ok(notes_json.to_string())], || {
-            sync_remote_issue_timeline(&connection, 1, 16, "gitlab", Path::new("/tmp/repo"), 128)
-        });
-    assert!(changed);
+    let (stats, invocations) = with_scripted_forge_output(vec![Ok(notes_json.to_string())], || {
+        sync_remote_issue_timeline(&connection, 1, 16, "gitlab", Path::new("/tmp/repo"), 128)
+    });
+    assert!(stats.expect("gitlab stats").has_changes());
     assert_eq!(invocations.len(), 1);
     assert_eq!(invocations[0].program, "glab");
     assert_eq!(
@@ -279,24 +294,28 @@ fn gitlab_sync_splits_notes_and_normalizes_relative_avatar_urls_while_preserving
         timeline.entries[1].actor.avatar_url.as_deref(),
         Some("http://cdn.example.com/lin.png")
     );
-    let event_type: String = connection
+    let (event_type, payload_json): (String, String) = connection
         .query_row(
-            "SELECT event_type FROM issue_remote_events WHERE issue_id = 16 AND remote_event_id = '502'",
+            "SELECT event_type, payload_json FROM issue_remote_events WHERE issue_id = 16 AND remote_event_id = '502'",
             [],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .expect("query gitlab event_type");
     assert_eq!(event_type, "system_note");
+    assert!(payload_json.contains("closed"));
 
-    let (fail_changed, _) = with_scripted_forge_output(vec![Err(ForgeIssueError::Offline)], || {
+    let (fail_res, _) = with_scripted_forge_output(vec![Err(ForgeIssueError::Offline)], || {
         sync_remote_issue_timeline(&connection, 1, 16, "gitlab", Path::new("/tmp/repo"), 128)
     });
-    assert!(!fail_changed);
-    let (bad_json_changed, _) =
+    assert_eq!(fail_res.expect_err("offline err"), ForgeIssueError::Offline);
+    let (bad_json_res, _) =
         with_scripted_forge_output(vec![Ok("{\"error\":\"bad\"}".to_string())], || {
             sync_remote_issue_timeline(&connection, 1, 16, "gitlab", Path::new("/tmp/repo"), 128)
         });
-    assert!(!bad_json_changed);
+    assert_eq!(
+        bad_json_res.expect_err("bad json err"),
+        ForgeIssueError::Unparseable
+    );
     assert_eq!(
         load_issue_timeline(&connection, 16)
             .expect("load timeline")
@@ -305,12 +324,12 @@ fn gitlab_sync_splits_notes_and_normalizes_relative_avatar_urls_while_preserving
         2
     );
 
-    let (repeat_changed, _) = with_scripted_forge_output(vec![Ok(notes_json.to_string())], || {
+    let (repeat_stats, _) = with_scripted_forge_output(vec![Ok(notes_json.to_string())], || {
         sync_remote_issue_timeline(&connection, 1, 16, "gitlab", Path::new("/tmp/repo"), 128)
     });
     assert!(
-        !repeat_changed,
-        "re-syncing identical gitlab notes should return false"
+        !repeat_stats.expect("repeat gitlab").has_changes(),
+        "re-syncing identical gitlab notes should report no changes"
     );
 }
 
@@ -344,7 +363,7 @@ fn sync_strips_unsafe_avatars_handles_missing_actors_and_skips_invalid_issue_ref
             "actor": { "login": "lin", "avatar_url": "data:image/png;base64,AAA" }
         }
     ]"#;
-    let (gh_changed, _) = with_scripted_forge_output(
+    let (gh_stats, _) = with_scripted_forge_output(
         vec![
             Ok(github_comments.to_string()),
             Ok(github_events.to_string()),
@@ -360,7 +379,7 @@ fn sync_strips_unsafe_avatars_handles_missing_actors_and_skips_invalid_issue_ref
             )
         },
     );
-    assert!(gh_changed);
+    assert!(gh_stats.expect("gh stats").has_changes());
     let gh_timeline = load_issue_timeline(&github_connection, 16).expect("load github timeline");
     assert_eq!(gh_timeline.entries.len(), 3);
     assert_eq!(gh_timeline.entries[0].actor.name, "ghost");
@@ -385,7 +404,7 @@ fn sync_strips_unsafe_avatars_handles_missing_actors_and_skips_invalid_issue_ref
             "author": { "username": "", "avatar_url": "javascript:alert(2)" }
         }
     ]"#;
-    let (gl_changed, _) = with_scripted_forge_output(vec![Ok(gitlab_notes.to_string())], || {
+    let (gl_stats, _) = with_scripted_forge_output(vec![Ok(gitlab_notes.to_string())], || {
         sync_remote_issue_timeline(
             &gitlab_connection,
             1,
@@ -395,7 +414,7 @@ fn sync_strips_unsafe_avatars_handles_missing_actors_and_skips_invalid_issue_ref
             128,
         )
     });
-    assert!(gl_changed);
+    assert!(gl_stats.expect("gl stats").has_changes());
     let gl_timeline = load_issue_timeline(&gitlab_connection, 16).expect("load gitlab timeline");
     assert_eq!(gl_timeline.entries.len(), 1);
     assert_eq!(gl_timeline.entries[0].actor.name, "ghost");
@@ -411,7 +430,7 @@ fn sync_strips_unsafe_avatars_handles_missing_actors_and_skips_invalid_issue_ref
             0,
         )
     });
-    assert!(!non_positive);
+    assert!(!non_positive.expect("non-positive stats").has_changes());
     assert!(inv_non_positive.is_empty());
 
     let (missing_ref, inv_missing_ref) = with_scripted_forge_output(vec![], || {
@@ -424,6 +443,6 @@ fn sync_strips_unsafe_avatars_handles_missing_actors_and_skips_invalid_issue_ref
             128,
         )
     });
-    assert!(!missing_ref);
+    assert!(!missing_ref.expect("missing ref stats").has_changes());
     assert!(inv_missing_ref.is_empty());
 }

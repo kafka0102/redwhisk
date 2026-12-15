@@ -2,7 +2,8 @@ use std::sync::Mutex;
 
 use super::port::{
     ChangeRequestWriteError, ForgeIssueDraft, ForgeIssueError, ForgeIssueListQuery, ForgeIssuePort,
-    RemoteChangeRequest, RemoteChangeRequestDetails, RemoteIssue, RemoteIssueState,
+    RemoteChangeRequest, RemoteChangeRequestDetails, RemoteCommentPage, RemoteEventPage,
+    RemoteIssue, RemoteIssueState,
 };
 
 #[derive(Debug)]
@@ -31,6 +32,11 @@ pub struct FixedForge {
     pub host_labels: Vec<String>,
     pub label_list_calls: Mutex<usize>,
     label_error: Mutex<Option<ForgeIssueError>>,
+    pub comment_list_calls: Mutex<Vec<(i64, Option<String>, u32)>>,
+    pub event_list_calls: Mutex<Vec<(i64, u32)>>,
+    pub comment_pages: Mutex<Vec<RemoteCommentPage>>,
+    pub event_pages: Mutex<Vec<RemoteEventPage>>,
+    pub timeline_error: Mutex<Option<ForgeIssueError>>,
 }
 
 impl FixedForge {
@@ -67,6 +73,11 @@ impl FixedForge {
             host_labels: Vec::new(),
             label_list_calls: Mutex::new(0),
             label_error: Mutex::new(None),
+            comment_list_calls: Mutex::new(Vec::new()),
+            event_list_calls: Mutex::new(Vec::new()),
+            comment_pages: Mutex::new(Vec::new()),
+            event_pages: Mutex::new(Vec::new()),
+            timeline_error: Mutex::new(None),
         }
     }
 
