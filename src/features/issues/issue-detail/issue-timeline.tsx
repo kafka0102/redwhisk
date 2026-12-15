@@ -96,6 +96,7 @@ export function IssueTimeline({ projectId, issueId }: IssueTimelineProps) {
               key={`${entry.actionType}-${entry.createdAt}-${index}`}
               entry={entry}
               messages={messages}
+              t={t}
             />
           ))}
         </ol>
@@ -113,9 +114,11 @@ export function IssueTimeline({ projectId, issueId }: IssueTimelineProps) {
 function IssueTimelineEntryRow({
   entry,
   messages,
+  t,
 }: {
   entry: IssueTimelineEntry;
   messages: ReturnType<typeof useI18n>["messages"];
+  t: ReturnType<typeof useI18n>["t"];
 }) {
   const actionText: Record<IssueTimelineEntry["actionType"], string> = {
     issue_created: messages.issues.timelineCreated,
@@ -129,19 +132,20 @@ function IssueTimelineEntryRow({
     remote_origin: messages.issues.timelineRemoteOrigin,
   };
 
+  const isProgressKind =
+    entry.commentKind === "progress" || entry.commentKind === "delivery";
   const isComment =
     (entry.actionType === "issue_comment_added" ||
-      entry.actionType === "remote_comment") &&
+      entry.actionType === "remote_comment" ||
+      isProgressKind) &&
     Boolean(entry.commentBody);
   const isProgress =
+    isProgressKind ||
     entry.actionType === "agent_session_started" ||
     entry.actionType === "issue_status_changed" ||
     entry.actionType === "issue_review_marked" ||
     entry.actionType === "issue_completed";
-  const sourceLabel =
-    entry.source === "remote"
-      ? messages.issues.timelineSourceRemote
-      : messages.issues.timelineSourceLocal;
+  const sourceLabel = resolveTimelineSourceLabel(entry, messages.issues, t);
 
   const entryClassName = [
     "issue-timeline__entry",
@@ -190,6 +194,29 @@ function IssueTimelineEntryRow({
       </div>
     </li>
   );
+}
+
+function resolveTimelineSourceLabel(
+  entry: IssueTimelineEntry,
+  issuesMessages: ReturnType<typeof useI18n>["messages"]["issues"],
+  t: ReturnType<typeof useI18n>["t"],
+): string {
+  const rawLabel = entry.sourceLabel?.trim();
+  if (rawLabel) {
+    switch (rawLabel) {
+      case "progress":
+        return t("issues.timelineSourceProgress");
+      case "delivery":
+        return t("issues.timelineSourceDelivery");
+      case "local":
+        return issuesMessages.timelineSourceLocal;
+      default:
+        return rawLabel;
+    }
+  }
+  return entry.source === "remote"
+    ? issuesMessages.timelineSourceRemote
+    : issuesMessages.timelineSourceLocal;
 }
 
 function isObjectPayload(payload: unknown): payload is Record<string, unknown> {

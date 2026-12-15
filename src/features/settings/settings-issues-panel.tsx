@@ -18,6 +18,7 @@ import {
   getProjectIssueSourceSettings,
   inspectProjectIssueConnection,
   updateProjectIssueSourceSettings,
+  type IssueProgressMode,
   type IssueSourceMode,
   type IssueSyncScope,
   type ProjectIssueConnection,
@@ -59,6 +60,9 @@ export function IssuesSettingsPanel({
   const [closeOnComplete, setCloseOnComplete] = useState(true);
   const [closeOnMerge, setCloseOnMerge] = useState(true);
   const [writebackComment, setWritebackComment] = useState(true);
+  const [progressMode, setProgressMode] = useState<IssueProgressMode>(
+    "card_plus_milestones",
+  );
   const [connection, setConnection] = useState<ProjectIssueConnection | null>(
     null,
   );
@@ -100,6 +104,7 @@ export function IssuesSettingsPanel({
           setCloseOnComplete,
           setCloseOnMerge,
           setWritebackComment,
+          setProgressMode,
           setConnection,
         });
         setSourceBaseline(settings);
@@ -211,6 +216,7 @@ export function IssuesSettingsPanel({
         ...saved,
         issueSourceMode: refreshed.issueSourceMode,
         issueCreateSource: refreshed.issueCreateSource,
+        issueProgressMode: refreshed.issueProgressMode,
         connection: refreshed.connection,
       });
       setPendingMode(null);
@@ -238,6 +244,7 @@ export function IssuesSettingsPanel({
         issueWritebackCloseOnComplete: closeOnComplete,
         issueWritebackCloseOnPrMerge: closeOnMerge,
         issueWritebackComment: writebackComment,
+        issueProgressMode: progressMode,
         ...(scope === "label" ? { issueSyncLabel: label.trim() } : {}),
       });
       applySettings(refreshed, {
@@ -249,6 +256,7 @@ export function IssuesSettingsPanel({
         setCloseOnComplete,
         setCloseOnMerge,
         setWritebackComment,
+        setProgressMode,
         setConnection,
       });
       setSourceBaseline(refreshed);
@@ -309,6 +317,7 @@ export function IssuesSettingsPanel({
           isInspecting={isInspecting}
           isLoading={isLoading}
           label={label}
+          progressMode={progressMode}
           scope={scope}
           syncEnabled={syncEnabled}
           writebackComment={writebackComment}
@@ -316,6 +325,7 @@ export function IssuesSettingsPanel({
           onCloseOnMergeChange={setCloseOnMerge}
           onIntervalChange={setIntervalSeconds}
           onLabelChange={setLabel}
+          onProgressModeChange={setProgressMode}
           onRelogin={() => {
             void handleRelogin();
           }}
@@ -358,6 +368,7 @@ export function IssuesSettingsPanel({
                 setCloseOnComplete,
                 setCloseOnMerge,
                 setWritebackComment,
+                setProgressMode,
                 setConnection,
               });
             }
@@ -392,6 +403,7 @@ interface SettingsSetters {
   setCloseOnComplete: (value: boolean) => void;
   setCloseOnMerge: (value: boolean) => void;
   setWritebackComment: (value: boolean) => void;
+  setProgressMode: (value: IssueProgressMode) => void;
   setConnection: (value: ProjectIssueConnection) => void;
 }
 
@@ -407,5 +419,6 @@ function applySettings(
   setters.setCloseOnComplete(settings.issueWritebackCloseOnComplete);
   setters.setCloseOnMerge(settings.issueWritebackCloseOnPrMerge);
   setters.setWritebackComment(settings.issueWritebackComment);
+  setters.setProgressMode(settings.issueProgressMode);
   setters.setConnection(settings.connection);
 }

@@ -178,7 +178,14 @@
       "writebackClose": "Close the remote issue when local work is complete and merged into base",
       "writebackPr": "Close the linked remote issue after the pull request merges",
       "writebackMr": "Close the linked remote issue after the merge request merges",
-      "writebackComment": "Comment the delivery summary back to the remote issue after completion"
+      "writebackComment": "Comment the delivery summary back to the remote issue after completion",
+      "progressMode": "Default progress write-back mode",
+      "progressModeValue": {
+        "card_plus_milestones": "Progress card + key milestones (default)",
+        "card": "In-place progress card only",
+        "append": "Append comments sequentially",
+        "off": "Off"
+      }
     },
     "labelNameRequired": "Label name is required.",
     "labelNameTooLong": "Label name must be 15 characters or fewer.",
@@ -427,6 +434,8 @@
     "timelineRemoteOrigin": "was previously a remote issue",
     "timelineSourceLocal": "Local",
     "timelineSourceRemote": "Remote",
+    "timelineSourceProgress": "Auto progress",
+    "timelineSourceDelivery": "Session delivery",
     "githubBadge": "GitHub",
     "gitlabBadge": "GitLab",
     "localBadge": "Local",

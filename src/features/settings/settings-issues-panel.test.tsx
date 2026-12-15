@@ -1055,6 +1055,12 @@ describe("Issues settings panel", () => {
         name: "Comment the delivery summary back to the remote issue after completion",
       }),
     );
+    await selectShadcnOption(
+      user,
+      screen,
+      "Default progress write-back mode",
+      "Append comments sequentially",
+    );
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
@@ -1067,6 +1073,7 @@ describe("Issues settings panel", () => {
         issueWritebackCloseOnComplete: false,
         issueWritebackCloseOnPrMerge: true,
         issueWritebackComment: false,
+        issueProgressMode: "append",
       });
     });
     expect(getSettingsMock).toHaveBeenCalledTimes(1);
@@ -1438,6 +1445,36 @@ describe("Issues settings panel", () => {
     await user.click(screen.getByRole("button", { name: "取消" }));
     expect(checkbox).not.toBeChecked();
     expect(updateProjectMock).not.toHaveBeenCalled();
+  });
+
+  it("switches progress mode to off, saves it, and restores baseline on cancel", async () => {
+    const user = userEvent.setup();
+    renderWith("zh", {
+      issueSourceMode: "remote",
+      issueProgressMode: "card",
+    });
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "默认进展回写模式",
+    });
+    expect(trigger).toHaveTextContent("仅原地进度卡");
+
+    await selectShadcnOption(user, screen, "默认进展回写模式", "关闭回写");
+    expect(trigger).toHaveTextContent("关闭回写");
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(trigger).toHaveTextContent("仅原地进度卡");
+
+    await selectShadcnOption(user, screen, "默认进展回写模式", "关闭回写");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() => {
+      expect(updateSettingsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: 7,
+          issueProgressMode: "off",
+        }),
+      );
+    });
   });
 
   it("keeps the issue source locale key trees aligned", () => {

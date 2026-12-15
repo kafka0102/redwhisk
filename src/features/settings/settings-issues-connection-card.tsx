@@ -16,6 +16,7 @@ import { useI18n } from "../../shared/i18n/i18n";
 import {
   type ForgeAuthStatus,
   type ForgeProvider,
+  type IssueProgressMode,
   type IssueSyncScope,
   type ProjectIssueConnection,
 } from "./issue-source-commands";
@@ -25,6 +26,12 @@ const SCOPE_OPTIONS: IssueSyncScope[] = [
   "all_open",
   "label",
   "all",
+];
+const PROGRESS_MODE_OPTIONS: IssueProgressMode[] = [
+  "card_plus_milestones",
+  "card",
+  "append",
+  "off",
 ];
 const HOST_OPTIONS: ForgeProvider[] = ["github", "gitlab"];
 const STANDARD_INTERVALS = [60, 90, 300];
@@ -41,10 +48,12 @@ interface IssueSourceConnectionCardProps {
   onCloseOnMergeChange: (checked: boolean) => void;
   onIntervalChange: (seconds: number) => void;
   onLabelChange: (label: string) => void;
+  onProgressModeChange?: (mode: IssueProgressMode) => void;
   onRelogin: () => void;
   onScopeChange: (scope: IssueSyncScope) => void;
   onSyncEnabledChange: (enabled: boolean) => void;
   onWritebackCommentChange: (checked: boolean) => void;
+  progressMode?: IssueProgressMode;
   scope: IssueSyncScope;
   syncEnabled: boolean;
   writebackComment: boolean;
@@ -63,10 +72,12 @@ export function IssueSourceConnectionCard({
   onCloseOnMergeChange,
   onIntervalChange,
   onLabelChange,
+  onProgressModeChange,
   onRelogin,
   onScopeChange,
   onSyncEnabledChange,
   onWritebackCommentChange,
+  progressMode = "card_plus_milestones",
   scope,
   syncEnabled,
   writebackComment,
@@ -81,6 +92,9 @@ export function IssueSourceConnectionCard({
   );
   const scopeItems = labeledItems(SCOPE_OPTIONS, (option) =>
     t(`settings.issueSource.scopeValue.${option}`),
+  );
+  const progressModeItems = labeledItems(PROGRESS_MODE_OPTIONS, (option) =>
+    t(`settings.issueSource.progressModeValue.${option}`),
   );
   const intervalOptions = intervalChoices(intervalSeconds);
   const intervalItems = labeledItems(intervalOptions.map(String), (option) =>
@@ -299,6 +313,33 @@ export function IssueSourceConnectionCard({
             {t("settings.issueSource.writebackComment")}
           </Label>
         </div>
+        <div className="grid min-w-0 gap-1.5 pt-1">
+          <Label>{t("settings.issueSource.progressMode")}</Label>
+          <Select
+            items={progressModeItems}
+            value={progressMode}
+            onValueChange={(value) => {
+              if (isIssueProgressMode(value)) {
+                onProgressModeChange?.(value);
+              }
+            }}
+          >
+            <SelectTrigger
+              aria-label={t("settings.issueSource.progressMode")}
+              className="w-full"
+              disabled={disabled}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PROGRESS_MODE_OPTIONS.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {progressModeItems[option]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
     </section>
   );
@@ -317,6 +358,15 @@ function isIssueSyncScope(value: unknown): value is IssueSyncScope {
     value === "all_open" ||
     value === "label" ||
     value === "all"
+  );
+}
+
+function isIssueProgressMode(value: unknown): value is IssueProgressMode {
+  return (
+    value === "card_plus_milestones" ||
+    value === "card" ||
+    value === "append" ||
+    value === "off"
   );
 }
 

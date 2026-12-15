@@ -926,4 +926,180 @@ describe("IssueTimeline", () => {
     expect(screen.getByPlaceholderText("追加评论…")).toHaveValue("");
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("renders progress and delivery commentKind markdown bodies with progress style and skips empty body container", async () => {
+    getIssueTimelineMock.mockResolvedValue({
+      entries: [
+        {
+          actionType: "issue_comment_added",
+          actor: {
+            name: "Codex",
+            avatarPath: null,
+            actorKind: "agent",
+            agentType: "codex",
+          },
+          commentBody: "### 阶段进展\n- 完成单测",
+          commentKind: "progress",
+          sourceLabel: "progress",
+          runId: 11,
+          createdAt: Date.now() - 180_000,
+          source: "local",
+        },
+        {
+          actionType: "issue_comment_added",
+          actor: {
+            name: "Claude",
+            avatarPath: null,
+            actorKind: "agent",
+            agentType: "claude",
+          },
+          commentBody: "**交付摘要**：已通过全部门禁",
+          commentKind: "delivery",
+          sourceLabel: "delivery",
+          runId: 12,
+          createdAt: Date.now() - 120_000,
+          source: "local",
+        },
+        {
+          actionType: "issue_comment_added",
+          actor: {
+            name: "Codex",
+            avatarPath: null,
+            actorKind: "agent",
+            agentType: "codex",
+          },
+          commentKind: "progress",
+          sourceLabel: "progress",
+          createdAt: Date.now() - 60_000,
+          source: "local",
+        },
+      ],
+    });
+
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueTimeline issueId={2} projectId={1} />
+      </I18nProvider>,
+    );
+
+    await screen.findByText(/阶段进展/);
+    const entries = container.querySelectorAll("li.issue-timeline__entry");
+    expect(entries).toHaveLength(3);
+
+    expect(entries[0]).toHaveClass("issue-timeline__entry--progress");
+    expect(
+      within(entries[0] as HTMLElement).getByTestId("agent-markdown"),
+    ).toHaveTextContent("### 阶段进展");
+
+    expect(entries[1]).toHaveClass("issue-timeline__entry--progress");
+    expect(
+      within(entries[1] as HTMLElement).getByTestId("agent-markdown"),
+    ).toHaveTextContent("**交付摘要**：已通过全部门禁");
+
+    expect(entries[2]).toHaveClass("issue-timeline__entry--progress");
+    expect(entries[2]?.querySelector(".issue-timeline__comment")).toBeNull();
+  });
+
+  it("maps sourceLabel for GitHub, GitLab, Multica, progress, delivery, local and falls back to source", async () => {
+    getIssueTimelineMock.mockResolvedValue({
+      entries: [
+        {
+          actionType: "remote_comment",
+          actor: { name: "Octocat", avatarPath: null, actorKind: "remote" },
+          commentBody: "from github",
+          sourceLabel: "GitHub",
+          createdAt: Date.now() - 80_000,
+          source: "remote",
+        },
+        {
+          actionType: "remote_comment",
+          actor: { name: "Tanuki", avatarPath: null, actorKind: "remote" },
+          commentBody: "from gitlab",
+          sourceLabel: "GitLab",
+          createdAt: Date.now() - 70_000,
+          source: "remote",
+        },
+        {
+          actionType: "remote_comment",
+          actor: { name: "Multi", avatarPath: null, actorKind: "remote" },
+          commentBody: "from multica",
+          sourceLabel: "Multica",
+          createdAt: Date.now() - 60_000,
+          source: "remote",
+        },
+        {
+          actionType: "issue_comment_added",
+          actor: {
+            name: "Codex",
+            avatarPath: null,
+            actorKind: "agent",
+            agentType: "codex",
+          },
+          commentBody: "progress note",
+          commentKind: "progress",
+          sourceLabel: "progress",
+          createdAt: Date.now() - 50_000,
+          source: "local",
+        },
+        {
+          actionType: "issue_comment_added",
+          actor: {
+            name: "Codex",
+            avatarPath: null,
+            actorKind: "agent",
+            agentType: "codex",
+          },
+          commentBody: "delivery note",
+          commentKind: "delivery",
+          sourceLabel: "delivery",
+          createdAt: Date.now() - 40_000,
+          source: "local",
+        },
+        {
+          actionType: "issue_comment_added",
+          actor: { name: "Alice", avatarPath: null, actorKind: "user" },
+          commentBody: "local explicit",
+          sourceLabel: "local",
+          createdAt: Date.now() - 30_000,
+          source: "local",
+        },
+        {
+          actionType: "remote_comment",
+          actor: { name: "Bob", avatarPath: null, actorKind: "remote" },
+          commentBody: "remote fallback",
+          createdAt: Date.now() - 20_000,
+          source: "remote",
+        },
+        {
+          actionType: "issue_comment_added",
+          actor: { name: "Carol", avatarPath: null, actorKind: "user" },
+          commentBody: "local fallback",
+          createdAt: Date.now() - 10_000,
+          source: "local",
+        },
+      ],
+    });
+
+    const { container } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueTimeline issueId={2} projectId={1} />
+      </I18nProvider>,
+    );
+
+    await screen.findByText("from github");
+    const sources = Array.from(
+      container.querySelectorAll(".issue-timeline__source"),
+    ).map((node) => node.textContent);
+
+    expect(sources).toEqual([
+      "GitHub",
+      "GitLab",
+      "Multica",
+      "自动进度",
+      "单会话完成",
+      "本地",
+      "远程",
+      "本地",
+    ]);
+  });
 });

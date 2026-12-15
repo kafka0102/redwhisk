@@ -178,7 +178,14 @@
       "writebackClose": "本地完成且合并到 base 时，关闭远程 Issue",
       "writebackPr": "PR 合并后关闭关联的远程 Issue",
       "writebackMr": "MR 合并后关闭关联的远程 Issue",
-      "writebackComment": "完成后把交付摘要评论回写远程"
+      "writebackComment": "完成后把交付摘要评论回写远程",
+      "progressMode": "默认进展回写模式",
+      "progressModeValue": {
+        "card_plus_milestones": "进度卡 + 关键里程碑（默认）",
+        "card": "仅原地进度卡",
+        "append": "逐条追加评论",
+        "off": "关闭回写"
+      }
     },
     "labelNameRequired": "标签名不能为空。",
     "labelNameTooLong": "标签名不能超过 15 个字符。",
@@ -427,6 +434,8 @@
     "timelineRemoteOrigin": "曾是远程 Issue",
     "timelineSourceLocal": "本地",
     "timelineSourceRemote": "远程",
+    "timelineSourceProgress": "自动进度",
+    "timelineSourceDelivery": "单会话完成",
     "githubBadge": "GitHub",
     "gitlabBadge": "GitLab",
     "localBadge": "本地",

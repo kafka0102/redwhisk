@@ -33,6 +33,12 @@ export interface IssueTimelineActor {
   agentType?: string;
 }
 
+export type IssueTimelineCommentKind =
+  | "user"
+  | "agent"
+  | "progress"
+  | "delivery";
+
 export interface IssueTimelineEntry {
   actionType: IssueTimelineActionType;
   actor: IssueTimelineActor;
@@ -40,9 +46,9 @@ export interface IssueTimelineEntry {
   /** 评论正文。本地评论与远程评论都放这里，其余动作为 `undefined`。 */
   commentBody?: string;
   source: IssueTimelineSource;
-  commentKind?: string;
-  sourceLabel?: string;
-  runId?: number;
+  commentKind?: IssueTimelineCommentKind | (string & {}) | null;
+  sourceLabel?: string | null;
+  runId?: number | null;
 }
 
 export interface IssueTimelineResponse {
