@@ -131,7 +131,7 @@ describe("外部 Issue 宿主卡片", () => {
 
     renderPage();
 
-    const host = await screen.findByRole("region", { name: "GitHub" });
+    const host = await screen.findByRole("region", { name: "项目与关联" });
     expect(
       await screen.findByRole("heading", { name: "会话信息" }),
     ).toBeInTheDocument();
@@ -164,7 +164,7 @@ describe("外部 Issue 宿主卡片", () => {
       await screen.findByRole("button", { name: "保留为本地" }),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole("region", { name: "GitHub" })).getByText(
+      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
         "不可用",
       ),
     ).toBeInTheDocument();
@@ -181,7 +181,11 @@ describe("外部 Issue 宿主卡片", () => {
     ).toBeInTheDocument();
     await waitFor(() => expect(getIssueDetailMock).toHaveBeenCalled());
     expect(refreshMock).not.toHaveBeenCalled();
-    expect(screen.queryByRole("region", { name: "GitHub" })).toBeNull();
+    expect(
+      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+        "仅本地追踪（尚未关联远端）",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("探测失败时保留已经显示的宿主卡片", async () => {
@@ -190,10 +194,14 @@ describe("外部 Issue 宿主卡片", () => {
 
     renderPage();
 
-    const host = await screen.findByRole("region", { name: "GitHub" });
+    const host = await screen.findByRole("region", { name: "项目与关联" });
     await waitFor(() => expect(refreshMock).toHaveBeenCalled());
     expect(within(host).getByText("open")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "GitHub" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+        "acme/redwhisk",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("dragRegion 省略或为 false 时顶栏不标拖拽属性，为 true 时标为 deep 且返回与动作区阻断拖拽", () => {

@@ -77,7 +77,7 @@ function renderHostCard(): void {
 }
 
 function rowFor(label: string): HTMLElement {
-  const host = screen.getByRole("region", { name: "GitHub" });
+  const host = screen.getByRole("region", { name: "项目与关联" });
   const row = withinHostRow(host, label);
   if (row == null) {
     throw new Error(`${label} 没有和值放在同一行`);
@@ -87,7 +87,9 @@ function rowFor(label: string): HTMLElement {
 
 function withinHostRow(host: HTMLElement, label: string): HTMLElement | null {
   const match = Array.from(host.querySelectorAll("div")).find(
-    (item) => item.querySelector("dt")?.textContent === label,
+    (item) =>
+      item.firstElementChild?.tagName === "DT" &&
+      item.firstElementChild.textContent === label,
   );
   return match ?? null;
 }
@@ -155,7 +157,7 @@ describe("Issue 详情标签与远程侧栏", () => {
       </I18nProvider>,
     );
 
-    const github = screen.getByRole("region", { name: "GitHub" });
+    const github = screen.getByRole("region", { name: "项目与关联" });
     const sessionHeading = await screen.findByRole("heading", {
       name: "会话信息",
     });
@@ -202,7 +204,7 @@ describe("Issue 详情标签与远程侧栏", () => {
     );
 
     const card = screen.getByRole("region", { name: "关联 PR #12" });
-    const hostCard = screen.getByRole("region", { name: "GitHub" });
+    const hostCard = screen.getByRole("region", { name: "项目与关联" });
     const cardStyle = window.getComputedStyle(card);
     const hostCardStyle = window.getComputedStyle(hostCard);
     expect(card).toHaveClass("session-issue-panel__card");
@@ -796,7 +798,7 @@ describe("IssueDetailSideCards 常驻卡片与可选 prop 隔离", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("带 projection 打开 + 关联远端弹窗时渲染当前已关联宿主与仓库提示", async () => {
+  it("带 projection 打开 + 关联远端弹窗时单卡展示宿主投影且弹窗渲染来源引导", async () => {
     const user = userEvent.setup();
     render(
       <I18nProvider fixedLocale="zh">
@@ -819,11 +821,156 @@ describe("IssueDetailSideCards 常驻卡片与可选 prop 隔离", () => {
     expect(
       within(projectCard).queryByText("仅本地追踪（尚未关联远端）"),
     ).toBeNull();
+    expect(
+      within(projectCard).getByText("kafka0102/rumengling"),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "关联远端" }));
     const dialog = await screen.findByRole("dialog");
     expect(
-      within(dialog).getByText("当前已关联：GitHub · kafka0102/rumengling"),
+      within(dialog).getByText(
+        "当前项目尚未配置可用的远端 Issue 来源，请先在项目 Issue 设置中启用 GitHub 或 GitLab。",
+      ),
     ).toBeInTheDocument();
+  });
+
+  it("传入多条 links 且存在 open PR 时显示 PR 待合并", () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="completed"
+          linkedChangeRequests={[
+            {
+              ...linkedRequest(),
+              state: "open",
+            },
+          ]}
+          linkedSessionId={null}
+          links={[
+            {
+              id: 1,
+              trackerKind: "github",
+              trackerInstance: "github.com",
+              scope: "acme/redwhisk",
+              externalId: "1",
+              externalNumber: 1,
+              externalKey: "GH #1",
+              externalUrl: "https://github.com/acme/redwhisk/issues/1",
+              role: "origin",
+              remoteLifecycle: "started",
+              remoteStatusRaw: "open",
+              remoteRevision: null,
+              authorLogin: "lin",
+              assignees: [],
+              labels: [],
+              textSync: "pull",
+              progressMode: "off",
+              syncStatus: "healthy",
+              canWrite: true,
+              canEditComment: true,
+              pendingOutboxCount: 0,
+              failedOutboxCount: 0,
+              lastOutboxError: null,
+              syncedAt: 1,
+            },
+          ]}
+          projectId={9}
+          projection={null}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      within(screen.getByRole("region", { name: "项目与关联" })).getByText(
+        "PR 待合并",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("completed 且存在 open PR 但 projection 为空且所有 links 均已关闭时不显示 PR 待合并", () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueDetailSideCards
+          canOpenSession={false}
+          issueStatus="completed"
+          linkedChangeRequests={[
+            {
+              ...linkedRequest(),
+              state: "open",
+            },
+          ]}
+          linkedSessionId={null}
+          links={[
+            {
+              id: 1,
+              trackerKind: "github",
+              trackerInstance: "github.com",
+              scope: "acme/redwhisk",
+              externalId: "1",
+              externalNumber: 1,
+              externalKey: "GH #1",
+              externalUrl: "https://github.com/acme/redwhisk/issues/1",
+              role: "origin",
+              remoteLifecycle: "closed",
+              remoteStatusRaw: "closed",
+              remoteRevision: null,
+              authorLogin: "lin",
+              assignees: [],
+              labels: [],
+              textSync: "pull",
+              progressMode: "off",
+              syncStatus: "healthy",
+              canWrite: true,
+              canEditComment: true,
+              pendingOutboxCount: 0,
+              failedOutboxCount: 0,
+              lastOutboxError: null,
+              syncedAt: 1,
+            },
+            {
+              id: 2,
+              trackerKind: "gitlab",
+              trackerInstance: "gitlab.com",
+              scope: "acme/mirror",
+              externalId: "2",
+              externalNumber: 2,
+              externalKey: "GL #2",
+              externalUrl: "https://gitlab.com/acme/mirror/-/issues/2",
+              role: "mirror",
+              remoteLifecycle: "closed",
+              remoteStatusRaw: "closed",
+              remoteRevision: null,
+              authorLogin: "lin",
+              assignees: [],
+              labels: [],
+              textSync: "manual_push",
+              progressMode: "off",
+              syncStatus: "healthy",
+              canWrite: true,
+              canEditComment: true,
+              pendingOutboxCount: 0,
+              failedOutboxCount: 0,
+              lastOutboxError: null,
+              syncedAt: 1,
+            },
+          ]}
+          projectId={9}
+          projection={null}
+          writebackError={null}
+          writebackPending={false}
+          onOpenSession={vi.fn()}
+          onRetryWriteback={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const projectCard = screen.getByRole("region", { name: "项目与关联" });
+    expect(within(projectCard).queryByText("PR 待合并")).toBeNull();
+    expect(within(projectCard).getAllByText("closed")).toHaveLength(2);
   });
 });

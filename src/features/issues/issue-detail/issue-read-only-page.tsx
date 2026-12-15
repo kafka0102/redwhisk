@@ -20,6 +20,7 @@ import { IssueSurfaceHeader } from "../issue-surface-header";
 import { IssueTimeline } from "./issue-timeline";
 import { IssueDescriptionMarkdown } from "./issue-detail-description";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { useTauriEvent } from "../../../shared/tauri-event/use-tauri-event";
 import type { IssueBoardStageSettingsRecord } from "../../../shared/issues/issue-board-stage-commands";
 import { DEFAULT_ISSUE_BOARD_STAGE_SETTINGS } from "../../../shared/issues/issue-stages";
 import {
@@ -30,6 +31,8 @@ import {
   type IssueDetailRecord,
   type RecoveryAction,
 } from "./issue-detail-commands";
+
+const ISSUE_DETAIL_CHANGED_EVENT = "issue-detail-changed";
 import { IssueUnavailableBanner } from "./issue-unavailable-banner";
 import { IssueDetailHeading } from "./issue-detail-heading";
 import { issueDetailTitleParts } from "./issue-detail-mode";
@@ -158,6 +161,36 @@ export function IssueReadOnlyPage({
     setDetailIssueId(issueId);
   }
 
+  async function refreshCurrentDetail(
+    issueId: number,
+    requestProjectId: number,
+  ): Promise<void> {
+    const epoch = detailEpochRef.current;
+    const next = await getIssueDetail({
+      issueId,
+      projectId: requestProjectId,
+    });
+    if (!isMountedRef.current || detailEpochRef.current !== epoch) {
+      return;
+    }
+    commitDetail(issueId, next);
+  }
+
+  useTauriEvent<{ issueId?: number } | null | undefined>(
+    ISSUE_DETAIL_CHANGED_EVENT,
+    (payload) => {
+      if (selectedIssue == null || payload?.issueId !== selectedIssue.id) {
+        return;
+      }
+      void refreshCurrentDetail(
+        selectedIssue.id,
+        selectedIssue.projectId,
+      ).catch(() => {
+        // 后台刷新失败时保留当前已渲染详情。
+      });
+    },
+  );
+
   useEffect(() => {
     if (selectedIssue == null) {
       return;
@@ -264,10 +297,13 @@ export function IssueReadOnlyPage({
         </div>
         <IssueDetailSideCards
           key={`${projectId}:${selectedIssue?.id ?? "none"}`}
+          availableSources={activeDetail?.availableSources ?? []}
           canOpenSession={hasLinkedSession && canOpenAgentsActivity}
+          issueId={selectedIssue?.id}
           issueStatus={selectedIssue?.status ?? null}
           linkedChangeRequests={activeDetail?.linkedChangeRequests ?? []}
           linkedSessionId={linkedSessionId}
+          links={activeDetail?.links ?? []}
           projectId={projectId}
           projectName={projectName}
           projection={activeDetail?.projection ?? null}
@@ -276,6 +312,15 @@ export function IssueReadOnlyPage({
           onOpenSession={onOpenLinkedSession}
           onOpenChangeRequest={onOpenChangeRequest}
           onOpenProjectSettings={onOpenProjectSettings}
+          onRefreshDetail={
+            selectedIssue == null
+              ? undefined
+              : () =>
+                  refreshCurrentDetail(
+                    selectedIssue.id,
+                    selectedIssue.projectId,
+                  )
+          }
           onReopenIssue={onReopenIssue}
           onRunIssue={onRunIssue}
           onRetryWriteback={() => {

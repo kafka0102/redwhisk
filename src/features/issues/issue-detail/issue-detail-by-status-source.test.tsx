@@ -711,7 +711,7 @@ describe("Issue 详情按状态与来源", () => {
       }
 
       if (cards.includes("host")) {
-        const host = within(root).getByRole("region", { name: "GitHub" });
+        const host = within(root).getByRole("region", { name: "项目与关联" });
         expect(
           within(host).getByRole("button", { name: "打开 GitHub" }),
         ).toBeInTheDocument();
@@ -723,9 +723,17 @@ describe("Issue 详情按状态与来源", () => {
           }),
         ).toBeNull();
       } else {
-        expect(
-          within(root).queryByRole("region", { name: "GitHub" }),
-        ).toBeNull();
+        if (opensBacklogEditor(issue)) {
+          expect(
+            within(root).queryByRole("region", { name: "项目与关联" }),
+          ).toBeNull();
+        } else {
+          expect(
+            within(
+              within(root).getByRole("region", { name: "项目与关联" }),
+            ).getByText("仅本地追踪（尚未关联远端）"),
+          ).toBeInTheDocument();
+        }
         expect(
           within(root).queryByRole("button", { name: "打开 GitHub" }),
         ).toBeNull();
@@ -830,7 +838,7 @@ describe("Issue 详情按状态与来源", () => {
           within(form).getByRole("button", { name: "保存" }),
         ).toBeInTheDocument();
         expect(
-          within(form).queryByRole("region", { name: "GitHub" }),
+          within(form).queryByRole("region", { name: "项目与关联" }),
         ).toBeNull();
         cleanupRenderedBoard();
       }
@@ -896,7 +904,7 @@ describe("Issue 详情按状态与来源", () => {
     expect(
       within(root).getByRole("heading", { level: 2, name: "#7 · 完成流程" }),
     ).not.toHaveTextContent(/\bGL\b/);
-    const host = within(root).getByRole("region", { name: "GitLab" });
+    const host = within(root).getByRole("region", { name: "项目与关联" });
     await userEvent.click(
       within(host).getByRole("button", { name: "打开 GitLab" }),
     );
@@ -1429,7 +1437,14 @@ describe("Issue 详情按状态与来源", () => {
     });
     await waitFor(() => expect(getIssueDetailMock).toHaveBeenCalled());
     expect(within(root).getByText("正文还在")).toBeInTheDocument();
-    expect(within(root).queryByRole("region", { name: "GitHub" })).toBeNull();
+    expect(
+      within(
+        within(root).getByRole("region", { name: "项目与关联" }),
+      ).getByText("仅本地追踪（尚未关联远端）"),
+    ).toBeInTheDocument();
+    expect(
+      within(root).queryByRole("button", { name: "打开 GitHub" }),
+    ).toBeNull();
     expect(within(root).queryByRole("region", { name: /关联 PR/ })).toBeNull();
   });
 
@@ -1454,7 +1469,14 @@ describe("Issue 详情按状态与来源", () => {
       }),
     ).not.toHaveTextContent(/\bGH\b/);
     expect(within(root).getByText("正文还在")).toBeInTheDocument();
-    expect(within(root).queryByRole("region", { name: "GitHub" })).toBeNull();
+    expect(
+      within(
+        within(root).getByRole("region", { name: "项目与关联" }),
+      ).getByText("仅本地追踪（尚未关联远端）"),
+    ).toBeInTheDocument();
+    expect(
+      within(root).queryByRole("button", { name: "打开 GitHub" }),
+    ).toBeNull();
   });
 
   it("时间轴查询失败时标题和正文仍在", async () => {
@@ -1498,7 +1520,7 @@ describe("Issue 详情按状态与来源", () => {
         }),
         linkedChangeRequests: [],
       });
-      const host = within(root).getByRole("region", { name: "GitHub" });
+      const host = within(root).getByRole("region", { name: "项目与关联" });
       expect(within(host).getByText("不可用")).toBeInTheDocument();
       expect(within(host).queryByText("open")).toBeNull();
       expect(within(host).getByText("lin")).toBeInTheDocument();
@@ -2044,7 +2066,7 @@ describe("Issue 详情按状态与来源", () => {
       projection: hostProjection({ remoteState: "open" }),
       linkedChangeRequests: [changeRequest({ state: "open" })],
     });
-    const host = within(root).getByRole("region", { name: "GitHub" });
+    const host = within(root).getByRole("region", { name: "项目与关联" });
     expect(within(host).getByText("PR 待合并")).toBeInTheDocument();
     expect(within(host).queryByText("closed")).toBeNull();
   });
@@ -2061,7 +2083,7 @@ describe("Issue 详情按状态与来源", () => {
       projection: hostProjection({ remoteState: "closed" }),
       linkedChangeRequests: [changeRequest({ state: "open" })],
     });
-    const host = within(root).getByRole("region", { name: "GitHub" });
+    const host = within(root).getByRole("region", { name: "项目与关联" });
     expect(within(host).queryByText("PR 待合并")).toBeNull();
   });
 
@@ -2082,7 +2104,7 @@ describe("Issue 详情按状态与来源", () => {
       writebackPending: true,
       writebackError: "writebackOffline",
     });
-    const host = within(root).getByRole("region", { name: "GitHub" });
+    const host = within(root).getByRole("region", { name: "项目与关联" });
     expect(within(host).getByText("待写回")).toBeInTheDocument();
     expect(
       within(host).getByText("网络不可用，完成写回失败。"),

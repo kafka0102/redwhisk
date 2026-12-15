@@ -1,22 +1,17 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { Play, Plus } from "lucide-react";
+import { Play } from "lucide-react";
 import { useState, type JSX } from "react";
 
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { useI18n } from "../../../shared/i18n/i18n";
 import type {
   IssueDetailProjection,
+  IssueLinkRecord,
   LinkedChangeRequestSummary,
+  ProjectIssueSourceSummary,
 } from "./issue-detail-commands";
+import { IssueLinkRemoteDialog } from "./issue-link-remote-dialog";
 import { IssueLinkedChangeRequestCard } from "./issue-linked-change-request-card";
+import { IssueProjectLinksCard } from "./issue-project-links-card";
 import type { ReadOnlyDetailLabel } from "./issue-readonly-labels";
 import { IssueReadonlySessionPanel } from "./issue-readonly-session-panel";
 
@@ -56,14 +51,18 @@ export function IssueReadOnlyLabelRow({
 
 export function IssueDetailSideCards({
   projection,
+  links = [],
+  availableSources = [],
   linkedChangeRequests,
   linkedSessionId,
   projectId,
+  issueId = 0,
   projectName,
   canOpenSession,
   onOpenSession,
   onRunIssue,
   onOpenProjectSettings,
+  onRefreshDetail,
   issueStatus,
   writebackPending,
   writebackError,
@@ -72,14 +71,18 @@ export function IssueDetailSideCards({
   onReopenIssue,
 }: {
   projection: IssueDetailProjection | null;
+  links?: IssueLinkRecord[];
+  availableSources?: ProjectIssueSourceSummary[];
   linkedChangeRequests: LinkedChangeRequestSummary[];
   linkedSessionId: number | null;
   projectId: number;
+  issueId?: number;
   projectName?: string | null;
   canOpenSession: boolean;
   onOpenSession: () => void;
   onRunIssue?: (trigger: HTMLElement | null) => void;
   onOpenProjectSettings?: () => void;
+  onRefreshDetail?: () => Promise<void> | void;
   issueStatus: string | null;
   writebackPending: boolean;
   writebackError: string | null;
@@ -94,14 +97,15 @@ export function IssueDetailSideCards({
     !hasSession &&
     (issueStatus === "backlog" || issueStatus === "planning") &&
     onRunIssue != null;
+  const hasOpenChangeRequest = linkedChangeRequests.some(
+    (request) =>
+      request.state == null || request.state.toLowerCase() === "open",
+  );
   const pendingMerge =
     issueStatus === "completed" &&
-    projection != null &&
-    projection.remoteState !== "closed" &&
-    linkedChangeRequests.some(
-      (request) =>
-        request.state == null || request.state.toLowerCase() === "open",
-    );
+    hasOpenChangeRequest &&
+    (links.some((link) => link.remoteLifecycle !== "closed") ||
+      (projection != null && projection.remoteState !== "closed"));
   const resolvedProjectName = projectName?.trim() || `#${projectId}`;
 
   return (
@@ -146,21 +150,19 @@ export function IssueDetailSideCards({
         </section>
       )}
 
-      <IssueProjectAndLinksCard
+      <IssueProjectLinksCard
+        issueId={issueId}
+        links={links}
+        pendingMerge={pendingMerge}
+        projectId={projectId}
         projectName={resolvedProjectName}
         projection={projection}
+        writebackError={writebackError}
+        writebackPending={writebackPending}
         onOpenLinkRemote={() => setIsLinkRemoteOpen(true)}
+        onRefreshDetail={onRefreshDetail}
+        onRetryWriteback={onRetryWriteback}
       />
-
-      {projection != null ? (
-        <IssueHostCard
-          pendingMerge={pendingMerge}
-          projection={projection}
-          writebackError={writebackError}
-          writebackPending={writebackPending}
-          onRetryWriteback={onRetryWriteback}
-        />
-      ) : null}
 
       {linkedChangeRequests.map((request) => (
         <IssueLinkedChangeRequestCard
@@ -175,225 +177,16 @@ export function IssueDetailSideCards({
       ))}
 
       <IssueLinkRemoteDialog
+        availableSources={availableSources}
+        issueId={issueId}
         open={isLinkRemoteOpen}
-        projection={projection}
+        projectId={projectId}
+        onLinked={onRefreshDetail}
         onOpenChange={setIsLinkRemoteOpen}
         onOpenProjectSettings={onOpenProjectSettings}
       />
     </div>
   );
-}
-
-function IssueProjectAndLinksCard({
-  projectName,
-  projection,
-  onOpenLinkRemote,
-}: {
-  projectName: string;
-  projection: IssueDetailProjection | null;
-  onOpenLinkRemote: () => void;
-}): JSX.Element {
-  const { t } = useI18n();
-
-  return (
-    <section
-      aria-label={t("issues.projectAndLinksTitle")}
-      className="issue-detail-side-card session-issue-panel__card"
-    >
-      <div className="session-issue-panel__header">
-        <h3 className="issue-detail__title">
-          {t("issues.projectAndLinksTitle")}
-        </h3>
-        <Button
-          className="session-issue-panel__action"
-          size="xs"
-          type="button"
-          variant="outline"
-          onClick={onOpenLinkRemote}
-        >
-          <Plus aria-hidden="true" size={12} strokeWidth={2} />
-          <span>{t("issues.linkRemoteAction")}</span>
-        </Button>
-      </div>
-      <div aria-hidden="true" className="issue-detail__divider" />
-      <dl className="session-issue-panel__meta-list">
-        <div className="session-issue-panel__meta-row">
-          <dt>{t("issues.linkedProject")}</dt>
-          <dd>{projectName}</dd>
-        </div>
-      </dl>
-      {projection == null ? (
-        <p className="issue-detail-side-card__hint">
-          {t("issues.localTrackingOnly")}
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
-function IssueLinkRemoteDialog({
-  open,
-  projection,
-  onOpenChange,
-  onOpenProjectSettings,
-}: {
-  open: boolean;
-  projection: IssueDetailProjection | null;
-  onOpenChange: (open: boolean) => void;
-  onOpenProjectSettings?: () => void;
-}): JSX.Element {
-  const { t } = useI18n();
-  const hostName =
-    projection == null
-      ? null
-      : projection.provider === "gitlab"
-        ? "GitLab"
-        : "GitHub";
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t("issues.linkRemoteDialogTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("issues.linkRemoteDialogDescription")}
-          </DialogDescription>
-        </DialogHeader>
-        {projection != null && hostName != null ? (
-          <p className="issue-detail-side-card__hint">
-            {t("issues.linkRemoteCurrentHost", {
-              host: hostName,
-              repo: projection.repo,
-            })}
-          </p>
-        ) : null}
-        <DialogFooter>
-          {onOpenProjectSettings ? (
-            <Button
-              size="sm"
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                onOpenChange(false);
-                onOpenProjectSettings();
-              }}
-            >
-              {t("issues.openProjectIssueSettings")}
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            type="button"
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-          >
-            {t("issues.closeDialog")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function IssueHostCard({
-  projection,
-  pendingMerge,
-  writebackPending,
-  writebackError,
-  onRetryWriteback,
-}: {
-  projection: IssueDetailProjection;
-  pendingMerge: boolean;
-  writebackPending: boolean;
-  writebackError: string | null;
-  onRetryWriteback: () => void;
-}): JSX.Element {
-  const { t } = useI18n();
-  const hostName = projection.provider === "gitlab" ? "GitLab" : "GitHub";
-  const openLabel =
-    projection.provider === "gitlab"
-      ? t("issues.openGitlab")
-      : t("issues.openGithub");
-  return (
-    <section
-      aria-label={hostName}
-      className="issue-detail-side-card session-issue-panel__card"
-    >
-      <div className="session-issue-panel__header">
-        <h3 className="issue-detail__title">{hostName}</h3>
-        <Button
-          className="session-issue-panel__action"
-          size="sm"
-          type="button"
-          variant="secondary"
-          onClick={() => {
-            void openUrl(projection.externalUrl);
-          }}
-        >
-          {openLabel}
-        </Button>
-      </div>
-      <div aria-hidden="true" className="issue-detail__divider" />
-      <dl className="session-issue-panel__meta-list">
-        <div className="session-issue-panel__meta-row">
-          <dt>{t("issues.detailRepo")}</dt>
-          <dd>{projection.repo}</dd>
-        </div>
-        <div className="session-issue-panel__meta-row">
-          <dt>{t("issues.detailRemoteState")}</dt>
-          <dd>
-            {pendingMerge
-              ? t("issues.pullRequestPendingMerge")
-              : remoteStateLabel(
-                  projection.remoteState,
-                  t("issues.remoteStateUnavailable"),
-                )}
-          </dd>
-        </div>
-        {writebackPending ? (
-          <div className="session-issue-panel__meta-row">
-            <dt>{t("issues.writebackPending")}</dt>
-            <dd>
-              <span>
-                {writebackError == null
-                  ? t("issues.writebackPending")
-                  : t(`errors.FORGE_UNAVAILABLE.${writebackError}`)}
-              </span>
-              <div>
-                <Button
-                  size="sm"
-                  type="button"
-                  variant="secondary"
-                  onClick={onRetryWriteback}
-                >
-                  {t("issues.retryWriteback")}
-                </Button>
-              </div>
-            </dd>
-          </div>
-        ) : null}
-        <div className="session-issue-panel__meta-row">
-          <dt>{t("issues.detailAuthor")}</dt>
-          <dd>{projection.authorLogin ?? t("issues.assigneeEmpty")}</dd>
-        </div>
-        <div className="session-issue-panel__meta-row">
-          <dt>{t("issues.detailAssignees")}</dt>
-          <dd>
-            {projection.assignees.length === 0
-              ? t("issues.assigneeEmpty")
-              : projection.assignees.join(", ")}
-          </dd>
-        </div>
-      </dl>
-    </section>
-  );
-}
-
-function remoteStateLabel(state: string, unavailable: string): string {
-  if (state === "open" || state === "closed") {
-    return state;
-  }
-  return unavailable;
 }
 
 function isClosedWithoutMerge(state: string | null): boolean {
