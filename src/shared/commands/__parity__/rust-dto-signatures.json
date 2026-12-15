@@ -1682,6 +1682,7 @@
         "connection": "required",
         "issueCreateSource": "required",
         "issueDisplayMode": "required",
+        "issueProgressMode": "required",
         "issueSourceMode": "required",
         "issueSyncEnabled": "required",
         "issueSyncIntervalSeconds": "required",
@@ -2597,6 +2598,7 @@
       "fields": {
         "issueCreateSource": "optional",
         "issueDisplayMode": "optional",
+        "issueProgressMode": "optional",
         "issueSourceMode": "optional",
         "issueSyncEnabled": "optional",
         "issueSyncIntervalSeconds": "optional",
@@ -3476,6 +3478,15 @@
       "variants": [
         "board",
         "list"
+      ]
+    },
+    "IssueProgressMode": {
+      "rename": "snake_case",
+      "variants": [
+        "card",
+        "card_plus_milestones",
+        "append",
+        "off"
       ]
     },
     "IssueSessionStartProgressPhase": {

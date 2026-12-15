@@ -45,9 +45,12 @@ fn insert_legacy_project(connection: &Connection) -> i64 {
 #[test]
 fn migrated_project_defaults_to_local_issue_source_mode() {
     let connection = open_database();
-    MigrationRunner::runner_skipping(&[ISSUE_SOURCE_SETTINGS_MIGRATION])
-        .run(&connection)
-        .expect("migrations before issue source settings");
+    MigrationRunner::runner_skipping(&[
+        ISSUE_SOURCE_SETTINGS_MIGRATION,
+        "0079_unified_issue_links_sources_and_outbox",
+    ])
+    .run(&connection)
+    .expect("migrations before issue source settings");
     let project_id = insert_legacy_project(&connection);
     connection
         .execute(
@@ -206,6 +209,7 @@ fn saved_issue_source_settings_survive_reopening_the_database() {
                 issue_writeback_close_on_pr_merge: Some(true),
                 issue_writeback_comment: Some(false),
                 issue_create_source: Some(IssueCreateSource::Local),
+                issue_progress_mode: None,
             })
             .expect("save settings")
     };
@@ -256,6 +260,7 @@ fn full_update(project_id: i64) -> UpdateProjectIssueSourceSettings {
         issue_writeback_close_on_pr_merge: Some(true),
         issue_writeback_comment: Some(true),
         issue_create_source: Some(IssueCreateSource::Local),
+        issue_progress_mode: None,
     }
 }
 

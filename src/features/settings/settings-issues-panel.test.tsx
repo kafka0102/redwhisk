@@ -154,6 +154,7 @@ function settings(
     issueWritebackCloseOnPrMerge: true,
     issueWritebackComment: true,
     issueCreateSource: "local",
+    issueProgressMode: "card_plus_milestones",
     localIssueCount: 0,
     remoteIssueCount: 0,
     connection: {

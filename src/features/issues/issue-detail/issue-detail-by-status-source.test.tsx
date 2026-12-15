@@ -478,6 +478,7 @@ describe("Issue 详情按状态与来源", () => {
       issueWritebackCloseOnPrMerge: false,
       issueWritebackComment: false,
       issueCreateSource: "local",
+      issueProgressMode: "card_plus_milestones",
       localIssueCount: 1,
       remoteIssueCount: 1,
       connection: {

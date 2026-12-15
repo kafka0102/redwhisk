@@ -302,6 +302,7 @@ describe("GitHub issue mirror board", () => {
       issueWritebackCloseOnPrMerge: false,
       issueWritebackComment: false,
       issueCreateSource: "local",
+      issueProgressMode: "card_plus_milestones",
       localIssueCount: 0,
       remoteIssueCount: 0,
       connection: {
@@ -2986,6 +2987,7 @@ function sourceSettings(mode: "local" | "remote" | "mixed") {
     issueWritebackCloseOnPrMerge: false,
     issueWritebackComment: false,
     issueCreateSource: "local" as const,
+    issueProgressMode: "card_plus_milestones" as const,
     localIssueCount: 0,
     remoteIssueCount: 0,
     connection: {

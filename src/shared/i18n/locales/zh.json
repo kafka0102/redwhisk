@@ -1768,6 +1768,7 @@
       "changeRequestLinkInvalid": "关联方式无效。",
       "changeRequestNumberMissing": "无法读取 Pull Request 或 Merge Request 的编号。",
       "issueDisplayModeInvalid": "Issue 展示模式只能选择看板或列表。",
+      "issueProgressModeInvalid": "Issue 进展回写模式不合法。",
       "issueSourceModeInvalid": "Issue 来源模式不合法。",
       "issueSyncScopeInvalid": "Issue 同步范围不合法。",
       "issueSyncIntervalInvalid": "同步间隔必须是不小于 60 秒的整数。",

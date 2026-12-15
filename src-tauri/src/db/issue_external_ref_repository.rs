@@ -1,5 +1,8 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
+use super::agent_team_repository_helpers::with_savepoint;
+use super::issue_link_repository::IssueLinkRepository;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IssueMirrorProjection {
     pub source: String,
@@ -187,79 +190,97 @@ impl<'connection> IssueExternalRefRepository<'connection> {
     }
 
     pub fn insert_ref(&self, row: &NewIssueExternalRef<'_>) -> rusqlite::Result<()> {
-        self.connection.execute(
-            "INSERT INTO issue_external_refs (
-                issue_id, project_id, provider, host, repo, external_id, external_number,
-                external_url, remote_state, remote_author_login, remote_assignees_json,
-                remote_labels_json, remote_updated_at, synced_at, sync_status,
-                remote_closed_while_running, remote_reopened
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
-            params![
-                row.issue_id,
-                row.project_id,
-                row.provider,
-                row.host,
-                row.repo,
-                row.external_id,
-                row.external_number,
-                row.external_url,
-                row.remote_state,
-                row.author_login,
-                row.assignees_json,
-                row.labels_json,
-                row.remote_updated_at,
-                row.synced_at,
-                row.sync_status,
-                bool_to_int(row.remote_closed_while_running),
-                bool_to_int(row.remote_reopened),
-            ],
-        )?;
-        Ok(())
+        with_savepoint(self.connection, "insert_external_ref_dual_write", || {
+            self.connection.execute(
+                "INSERT INTO issue_external_refs (
+                    issue_id, project_id, provider, host, repo, external_id, external_number,
+                    external_url, remote_state, remote_author_login, remote_assignees_json,
+                    remote_labels_json, remote_updated_at, synced_at, sync_status,
+                    remote_closed_while_running, remote_reopened
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                params![
+                    row.issue_id,
+                    row.project_id,
+                    row.provider,
+                    row.host,
+                    row.repo,
+                    row.external_id,
+                    row.external_number,
+                    row.external_url,
+                    row.remote_state,
+                    row.author_login,
+                    row.assignees_json,
+                    row.labels_json,
+                    row.remote_updated_at,
+                    row.synced_at,
+                    row.sync_status,
+                    bool_to_int(row.remote_closed_while_running),
+                    bool_to_int(row.remote_reopened),
+                ],
+            )?;
+            IssueLinkRepository::upsert_from_external_ref(self.connection, row, "origin")?;
+            Ok(())
+        })
     }
 
     pub fn update_ref(&self, row: &NewIssueExternalRef<'_>) -> rusqlite::Result<()> {
-        self.connection.execute(
-            "UPDATE issue_external_refs
-             SET external_id = ?1,
-                 external_number = ?2,
-                 repo = ?3,
-                 external_url = ?4,
-                 remote_state = ?5,
-                 remote_author_login = ?6,
-                 remote_assignees_json = ?7,
-                 remote_labels_json = ?8,
-                 remote_updated_at = ?9,
-                 synced_at = ?10,
-                 sync_status = ?11,
-                 remote_closed_while_running = ?12,
-                 remote_reopened = ?13
-             WHERE issue_id = ?14",
-            params![
-                row.external_id,
-                row.external_number,
-                row.repo,
-                row.external_url,
-                row.remote_state,
-                row.author_login,
-                row.assignees_json,
-                row.labels_json,
-                row.remote_updated_at,
-                row.synced_at,
-                row.sync_status,
-                bool_to_int(row.remote_closed_while_running),
-                bool_to_int(row.remote_reopened),
-                row.issue_id,
-            ],
-        )?;
-        Ok(())
+        with_savepoint(self.connection, "update_external_ref_dual_write", || {
+            self.connection.execute(
+                "UPDATE issue_external_refs
+                 SET external_id = ?1,
+                     external_number = ?2,
+                     repo = ?3,
+                     external_url = ?4,
+                     remote_state = ?5,
+                     remote_author_login = ?6,
+                     remote_assignees_json = ?7,
+                     remote_labels_json = ?8,
+                     remote_updated_at = ?9,
+                     synced_at = ?10,
+                     sync_status = ?11,
+                     remote_closed_while_running = ?12,
+                     remote_reopened = ?13
+                 WHERE issue_id = ?14",
+                params![
+                    row.external_id,
+                    row.external_number,
+                    row.repo,
+                    row.external_url,
+                    row.remote_state,
+                    row.author_login,
+                    row.assignees_json,
+                    row.labels_json,
+                    row.remote_updated_at,
+                    row.synced_at,
+                    row.sync_status,
+                    bool_to_int(row.remote_closed_while_running),
+                    bool_to_int(row.remote_reopened),
+                    row.issue_id,
+                ],
+            )?;
+            IssueLinkRepository::upsert_from_external_ref(self.connection, row, "origin")?;
+            Ok(())
+        })
     }
 
     pub fn mark_ref_error(&self, issue_id: i64) -> rusqlite::Result<()> {
-        self.connection.execute(
-            "UPDATE issue_external_refs SET sync_status = 'error' WHERE issue_id = ?1",
-            params![issue_id],
-        )?;
-        Ok(())
+        with_savepoint(
+            self.connection,
+            "mark_external_ref_error_dual_write",
+            || {
+                self.connection.execute(
+                    "UPDATE issue_external_refs SET sync_status = 'error' WHERE issue_id = ?1",
+                    params![issue_id],
+                )?;
+                IssueLinkRepository::update_sync_status_by_issue(
+                    self.connection,
+                    None,
+                    issue_id,
+                    "error",
+                )?;
+                Ok(())
+            },
+        )
     }
 
     pub fn insert_remote_status_action(

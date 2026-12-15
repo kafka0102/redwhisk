@@ -1,8 +1,10 @@
 use rusqlite::{params, OptionalExtension};
 
+use super::agent_team_repository_helpers::{current_unix_timestamp, with_savepoint};
+use super::issue_external_ref_repository::normalize_forge_host;
 use crate::types::project_issue_source::{
-    ForgeAuthStatus, ForgeProvider, IssueCreateSource, IssueDisplayMode, IssueSourceMode,
-    IssueSyncScope, ProjectIssueConnection, ProjectIssueSourceSettings,
+    ForgeAuthStatus, ForgeProvider, IssueCreateSource, IssueDisplayMode, IssueProgressMode,
+    IssueSourceMode, IssueSyncScope, ProjectIssueConnection, ProjectIssueSourceSettings,
     UpdateProjectIssueSourceSettings,
 };
 
@@ -42,10 +44,11 @@ impl<'connection> ProjectIssueSourceRepository<'connection> {
         let Some(settings) = self
             .connection
             .query_row(
+                // allow-removed-projects: 按显式 project_id 读写项目设置（含已移除项目回显场景）
                 "SELECT issue_source_mode, issue_sync_scope, issue_sync_label, issue_sync_enabled,
                     issue_sync_interval_seconds, issue_writeback_close_on_complete,
                     issue_writeback_close_on_pr_merge, issue_writeback_comment, issue_create_source,
-                    issue_display_mode
+                    issue_display_mode, issue_progress_mode
              FROM projects WHERE id = ?1",
                 params![project_id],
                 |row| {
@@ -64,6 +67,8 @@ impl<'connection> ProjectIssueSourceRepository<'connection> {
                         issue_create_source: IssueCreateSource::parse(&row.get::<_, String>(8)?)
                             .ok_or(rusqlite::Error::InvalidQuery)?,
                         issue_display_mode: IssueDisplayMode::parse(&row.get::<_, String>(9)?)
+                            .ok_or(rusqlite::Error::InvalidQuery)?,
+                        issue_progress_mode: IssueProgressMode::parse(&row.get::<_, String>(10)?)
                             .ok_or(rusqlite::Error::InvalidQuery)?,
                         local_issue_count: 0,
                         remote_issue_count: 0,
@@ -94,38 +99,134 @@ impl<'connection> ProjectIssueSourceRepository<'connection> {
             .get(input.project_id)?
             .ok_or(ProjectIssueSourceError::NotFound)?;
         let next = resolve_settings(&current, &input)?;
-        let updated = self.connection.execute(
-            "UPDATE projects
-             SET issue_source_mode = ?2,
-                 issue_sync_scope = ?3,
-                 issue_sync_label = ?4,
-                 issue_sync_enabled = ?5,
-                 issue_sync_interval_seconds = ?6,
-                 issue_writeback_close_on_complete = ?7,
-                 issue_writeback_close_on_pr_merge = ?8,
-                 issue_writeback_comment = ?9,
-                 issue_create_source = ?10,
-                 issue_display_mode = ?11
-             WHERE id = ?1",
-            params![
-                next.project_id,
-                next.issue_source_mode.as_str(),
-                next.issue_sync_scope.as_str(),
-                next.issue_sync_label,
-                bool_to_int(next.issue_sync_enabled),
-                next.issue_sync_interval_seconds,
-                bool_to_int(next.issue_writeback_close_on_complete),
-                bool_to_int(next.issue_writeback_close_on_pr_merge),
-                bool_to_int(next.issue_writeback_comment),
-                next.issue_create_source.as_str(),
-                next.issue_display_mode.as_str(),
-            ],
+        let updated = with_savepoint(
+            self.connection,
+            "update_project_issue_source_settings",
+            || {
+                let updated = self.connection.execute(
+                    "UPDATE projects
+                 SET issue_source_mode = ?2,
+                     issue_sync_scope = ?3,
+                     issue_sync_label = ?4,
+                     issue_sync_enabled = ?5,
+                     issue_sync_interval_seconds = ?6,
+                     issue_writeback_close_on_complete = ?7,
+                     issue_writeback_close_on_pr_merge = ?8,
+                     issue_writeback_comment = ?9,
+                     issue_create_source = ?10,
+                     issue_display_mode = ?11,
+                     issue_progress_mode = ?12
+                 WHERE id = ?1",
+                    params![
+                        next.project_id,
+                        next.issue_source_mode.as_str(),
+                        next.issue_sync_scope.as_str(),
+                        next.issue_sync_label,
+                        bool_to_int(next.issue_sync_enabled),
+                        next.issue_sync_interval_seconds,
+                        bool_to_int(next.issue_writeback_close_on_complete),
+                        bool_to_int(next.issue_writeback_close_on_pr_merge),
+                        bool_to_int(next.issue_writeback_comment),
+                        next.issue_create_source.as_str(),
+                        next.issue_display_mode.as_str(),
+                        next.issue_progress_mode.as_str(),
+                    ],
+                )?;
+                if updated > 0 {
+                    self.sync_default_source_from_settings(&next)?;
+                }
+                Ok(updated)
+            },
         )?;
         if updated == 0 {
             return Err(ProjectIssueSourceError::NotFound);
         }
         self.get(input.project_id)?
             .ok_or(ProjectIssueSourceError::NotFound)
+    }
+
+    pub fn sync_default_source_from_settings(
+        &self,
+        settings: &ProjectIssueSourceSettings,
+    ) -> rusqlite::Result<()> {
+        let now = current_unix_timestamp(self.connection)?;
+        let enabled =
+            settings.issue_source_mode != IssueSourceMode::Local && settings.issue_sync_enabled;
+        let filter_json = settings
+            .issue_sync_label
+            .as_deref()
+            .map(|label| serde_json::json!({ "label": label }).to_string())
+            .unwrap_or_else(|| "{}".to_string());
+        let create_default = settings.issue_create_source == IssueCreateSource::Remote;
+
+        if let (Some(provider), Some(scope)) = (
+            settings.connection.provider,
+            settings
+                .connection
+                .repo_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|path| !path.is_empty()),
+        ) {
+            let default_host = match provider {
+                ForgeProvider::Github => "github.com",
+                ForgeProvider::Gitlab => "gitlab.com",
+            };
+            let instance = settings
+                .connection
+                .host_url
+                .as_deref()
+                .map(normalize_forge_host)
+                .filter(|host| !host.is_empty())
+                .unwrap_or_else(|| default_host.to_string());
+            self.connection.execute(
+                "INSERT INTO project_issue_sources (
+                    project_id, tracker_kind, tracker_instance, scope, enabled, sync_scope,
+                    sync_filter_json, sync_interval_seconds, create_default,
+                    writeback_close_on_complete, writeback_close_on_pr_merge, writeback_comment,
+                    default_progress_mode, created_at, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?14)
+                 ON CONFLICT(project_id, tracker_kind, tracker_instance, scope) DO UPDATE SET
+                    enabled = excluded.enabled,
+                    sync_scope = excluded.sync_scope,
+                    sync_filter_json = excluded.sync_filter_json,
+                    sync_interval_seconds = excluded.sync_interval_seconds,
+                    create_default = excluded.create_default,
+                    writeback_close_on_complete = excluded.writeback_close_on_complete,
+                    writeback_close_on_pr_merge = excluded.writeback_close_on_pr_merge,
+                    writeback_comment = excluded.writeback_comment,
+                    default_progress_mode = excluded.default_progress_mode,
+                    updated_at = excluded.updated_at",
+                params![
+                    settings.project_id,
+                    provider.as_str(),
+                    instance,
+                    scope,
+                    bool_to_int(enabled),
+                    settings.issue_sync_scope.as_str(),
+                    filter_json,
+                    settings.issue_sync_interval_seconds,
+                    bool_to_int(create_default),
+                    bool_to_int(settings.issue_writeback_close_on_complete),
+                    bool_to_int(settings.issue_writeback_close_on_pr_merge),
+                    bool_to_int(settings.issue_writeback_comment),
+                    settings.issue_progress_mode.as_str(),
+                    now,
+                ],
+            )?;
+        }
+
+        self.connection.execute(
+            "UPDATE project_issue_sources
+             SET default_progress_mode = ?2, updated_at = ?3
+             WHERE project_id = ?1 AND tracker_kind IN ('github', 'gitlab')",
+            params![
+                settings.project_id,
+                settings.issue_progress_mode.as_str(),
+                now
+            ],
+        )?;
+        Ok(())
     }
 
     fn read_connection(&self, project_id: i64) -> rusqlite::Result<ProjectIssueConnection> {
@@ -254,6 +355,9 @@ pub(crate) fn resolve_settings(
     }
     if let Some(enabled) = input.issue_writeback_comment {
         next.issue_writeback_comment = enabled;
+    }
+    if let Some(progress_mode) = input.issue_progress_mode {
+        next.issue_progress_mode = progress_mode;
     }
     Ok(next)
 }

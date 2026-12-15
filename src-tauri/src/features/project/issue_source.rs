@@ -14,8 +14,8 @@ use crate::db::project_repository::ProjectRepository;
 use crate::git::forge::{cli_is_installed, inspect_forge_remote, ForgeHost};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project_issue_source::{
-    ForgeAuthStatus, ForgeProvider, IssueCreateSource, IssueDisplayMode, IssueSourceMode,
-    IssueSyncScope, ProjectIssueConnection, ProjectIssueSourceSettings,
+    ForgeAuthStatus, ForgeProvider, IssueCreateSource, IssueDisplayMode, IssueProgressMode,
+    IssueSourceMode, IssueSyncScope, ProjectIssueConnection, ProjectIssueSourceSettings,
     UpdateProjectIssueSourceSettings, UpdateProjectIssueSourceSettingsInput,
 };
 
@@ -88,10 +88,15 @@ fn inspect_connection(
         .ok_or_else(|| project_not_found(project_id))?;
     let connection = inspect_repo_connection(Path::new(&project.repo_path), sample);
     save_connection(&database.connection, project_id, &connection)?;
-    ProjectIssueSourceRepository::new(&database.connection)
+    let repository = ProjectIssueSourceRepository::new(&database.connection);
+    let settings = repository
         .get(project_id)
         .map_err(database_error)?
-        .ok_or_else(|| project_not_found(project_id))
+        .ok_or_else(|| project_not_found(project_id))?;
+    repository
+        .sync_default_source_from_settings(&settings)
+        .map_err(database_error)?;
+    Ok(settings)
 }
 
 /// 只根据仓库路径探测连接，不读也不写 `project_forge_connections`。
@@ -310,7 +315,20 @@ fn parse_update(
         )?,
         issue_writeback_comment: optional_bool(input.issue_writeback_comment.as_ref())?,
         issue_create_source: optional_create_source(input.issue_create_source.as_ref())?,
+        issue_progress_mode: optional_progress_mode(input.issue_progress_mode.as_ref())?,
     })
+}
+
+fn optional_progress_mode(
+    value: Option<&Value>,
+) -> Result<Option<IssueProgressMode>, CommandError> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => IssueProgressMode::parse(text)
+            .map(Some)
+            .ok_or_else(|| validation_error("issueProgressModeInvalid")),
+        Some(_) => Err(validation_error("issueProgressModeInvalid")),
+    }
 }
 
 fn optional_display_mode(
@@ -424,6 +442,7 @@ pub(crate) fn project_not_found(project_id: i64) -> CommandError {
 pub(crate) fn validation_error(reason: &'static str) -> CommandError {
     let message = match reason {
         "issueDisplayModeInvalid" => "Issue display mode must be either board or list.",
+        "issueProgressModeInvalid" => "Issue progress mode is invalid.",
         "issueSourceModeInvalid" => "Issue source mode is invalid.",
         "issueSyncScopeInvalid" => "Issue sync scope is invalid.",
         "issueSyncIntervalInvalid" => {

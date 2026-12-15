@@ -83,6 +83,7 @@ fn project_migration_creates_projects_schema_with_unique_repo_path() {
             "pinned_at",
             "last_issue_activity_at",
             "default_workflow_id",
+            "issue_progress_mode",
         ],
     );
     assert_eq!(

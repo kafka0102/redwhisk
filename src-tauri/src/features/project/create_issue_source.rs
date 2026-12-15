@@ -7,8 +7,8 @@ use crate::types::errors::CommandError;
 use crate::types::project::ProjectSummary;
 use crate::types::project::{CreateProjectIssueSourceInput, ValidatedExistingProject};
 use crate::types::project_issue_source::{
-    IssueCreateSource, IssueDisplayMode, IssueSourceMode, IssueSyncScope, ProjectIssueConnection,
-    ProjectIssueSourceSettings, UpdateProjectIssueSourceSettings,
+    IssueCreateSource, IssueDisplayMode, IssueProgressMode, IssueSourceMode, IssueSyncScope,
+    ProjectIssueConnection, ProjectIssueSourceSettings, UpdateProjectIssueSourceSettings,
 };
 
 use super::issue_source::{database_error, project_not_found, validation_error};
@@ -85,6 +85,7 @@ fn patch(
         issue_writeback_close_on_pr_merge: input.issue_writeback_close_on_pr_merge,
         issue_writeback_comment: input.issue_writeback_comment,
         issue_create_source: None,
+        issue_progress_mode: None,
     }
 }
 
@@ -101,6 +102,7 @@ fn column_defaults() -> ProjectIssueSourceSettings {
         issue_writeback_close_on_pr_merge: true,
         issue_writeback_comment: true,
         issue_create_source: IssueCreateSource::Local,
+        issue_progress_mode: IssueProgressMode::CardPlusMilestones,
         local_issue_count: 0,
         remote_issue_count: 0,
         connection: ProjectIssueConnection::unknown(),

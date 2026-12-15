@@ -29,6 +29,8 @@ mod issue_source_count_tests;
 #[cfg(test)]
 mod issue_source_display_mode_tests;
 #[cfg(test)]
+mod issue_source_progress_mode_tests;
+#[cfg(test)]
 mod issue_source_settings_tests;
 #[cfg(test)]
 mod project_management_tests;

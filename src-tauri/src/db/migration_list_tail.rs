@@ -58,6 +58,10 @@ pub(super) const WORKFLOW_RUN_EVENTS_USER_STEER_MIGRATION_VERSION: &str =
     "0078_workflow_run_events_user_steer";
 pub(super) const WORKFLOW_RUN_EVENTS_USER_STEER_MIGRATION_SQL: &str =
     include_str!("../../migrations/0078_workflow_run_events_user_steer.sql");
+pub(super) const UNIFIED_ISSUE_LINKS_SOURCES_OUTBOX_MIGRATION_VERSION: &str =
+    "0079_unified_issue_links_sources_and_outbox";
+pub(super) const UNIFIED_ISSUE_LINKS_SOURCES_OUTBOX_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0079_unified_issue_links_sources_and_outbox.sql");
 
 pub(super) fn migrations() -> Vec<Migration> {
     vec![
@@ -140,6 +144,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: WORKFLOW_RUN_EVENTS_USER_STEER_MIGRATION_VERSION,
             sql: WORKFLOW_RUN_EVENTS_USER_STEER_MIGRATION_SQL,
+        },
+        Migration {
+            version: UNIFIED_ISSUE_LINKS_SOURCES_OUTBOX_MIGRATION_VERSION,
+            sql: UNIFIED_ISSUE_LINKS_SOURCES_OUTBOX_MIGRATION_SQL,
         },
     ]
 }

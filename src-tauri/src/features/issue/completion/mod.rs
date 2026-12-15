@@ -9,7 +9,7 @@ pub mod state_machine;
 pub(crate) mod summary;
 pub(crate) mod transaction;
 pub(crate) mod use_case;
-mod writeback;
+pub(crate) mod writeback;
 pub(crate) mod writeback_store;
 
 #[cfg(test)]

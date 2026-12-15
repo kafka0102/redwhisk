@@ -121,12 +121,10 @@ pub(crate) fn apply_persisted_writeback(
     let closed_before = book.close_done;
     let result = apply_completion_writeback(forge, &mut book, request);
     if !closed_before && book.close_done && request.remote_state == RemoteIssueState::Open {
-        connection
-            .execute(
-                "UPDATE issue_external_refs SET remote_state = 'closed' WHERE issue_id = ?1",
-                params![issue_id],
-            )
-            .map_err(persistence)?;
+        crate::db::issue_link_repository::IssueLinkRepository::mark_remote_closed_dual_write(
+            connection, issue_id,
+        )
+        .map_err(persistence)?;
     }
     if let Some(url) = book.linked_pull_request.clone() {
         connection

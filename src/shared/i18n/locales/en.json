@@ -1768,6 +1768,7 @@
       "changeRequestLinkInvalid": "The link mode is invalid.",
       "changeRequestNumberMissing": "The pull request or merge request number could not be read.",
       "issueDisplayModeInvalid": "Issue display mode must be either board or list.",
+      "issueProgressModeInvalid": "Issue progress mode is invalid.",
       "issueSourceModeInvalid": "Issue source mode is invalid.",
       "issueSyncScopeInvalid": "Issue sync scope is invalid.",
       "issueSyncIntervalInvalid": "Issue sync interval must be an integer of at least 60 seconds.",

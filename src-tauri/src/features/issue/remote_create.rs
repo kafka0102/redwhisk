@@ -4,7 +4,8 @@ use rusqlite::params;
 use serde_json::json;
 
 use crate::db::event_repository::EventRepository;
-use crate::db::issue_external_ref_repository::normalize_forge_host;
+use crate::db::issue_external_ref_repository::{normalize_forge_host, NewIssueExternalRef};
+use crate::db::issue_link_repository::IssueLinkRepository;
 use crate::db::issue_repository::IssueRepository;
 use crate::db::issue_stage_repository::IssueStageRepository;
 use crate::db::project_issue_source_repository::ProjectIssueSourceRepository;
@@ -333,6 +334,35 @@ fn insert_created_issue(
         .and_then(|issue| service.hydrate_issue(issue))
 }
 
+#[cfg(test)]
+pub(crate) fn write_mirror_for_test(
+    transaction: &rusqlite::Transaction<'_>,
+    issue_id: i64,
+    project_id: i64,
+    provider: &str,
+    host: &str,
+    repo: &str,
+    external_id: &str,
+    external_number: i64,
+    external_url: &str,
+) -> Result<(), CommandError> {
+    let mirror = MirrorFields {
+        provider: provider.to_string(),
+        host: host.to_string(),
+        repo: repo.to_string(),
+        external_id: external_id.to_string(),
+        external_number,
+        external_url: external_url.to_string(),
+        remote_state: "open".to_string(),
+        author_login: None,
+        assignees_json: "[]".to_string(),
+        labels_json: "[]".to_string(),
+        remote_updated_at: 100,
+        synced_at: 100,
+    };
+    write_mirror(transaction, issue_id, project_id, &mirror)
+}
+
 fn write_mirror(
     transaction: &rusqlite::Transaction<'_>,
     issue_id: i64,
@@ -373,6 +403,30 @@ fn write_mirror(
             ],
         )
         .map_err(issue_database_error)?;
+    IssueLinkRepository::upsert_from_external_ref(
+        transaction,
+        &NewIssueExternalRef {
+            issue_id,
+            project_id,
+            provider: &mirror.provider,
+            host: &mirror.host,
+            repo: &mirror.repo,
+            external_id: &mirror.external_id,
+            external_number: mirror.external_number,
+            external_url: &mirror.external_url,
+            remote_state: &mirror.remote_state,
+            author_login: mirror.author_login.as_deref(),
+            assignees_json: &mirror.assignees_json,
+            labels_json: &mirror.labels_json,
+            remote_updated_at: mirror.remote_updated_at,
+            synced_at: mirror.synced_at,
+            sync_status: "synced",
+            remote_closed_while_running: false,
+            remote_reopened: false,
+        },
+        "origin",
+    )
+    .map_err(issue_database_error)?;
     Ok(())
 }
 

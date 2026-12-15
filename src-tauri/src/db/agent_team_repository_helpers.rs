@@ -38,7 +38,7 @@ pub(super) fn current_unix_timestamp(connection: &Connection) -> rusqlite::Resul
     })
 }
 
-pub(super) fn with_savepoint<T, F>(
+pub(crate) fn with_savepoint<T, F>(
     connection: &Connection,
     name: &str,
     action: F,

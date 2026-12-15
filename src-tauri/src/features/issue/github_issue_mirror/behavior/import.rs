@@ -48,9 +48,12 @@ const PR_AND_ISSUE: &str = r#"[
 fn migration_keeps_existing_local_issue_fields() {
     let connection = Connection::open_in_memory().expect("db");
     let _ = connection.execute_batch("PRAGMA foreign_keys = ON;");
-    MigrationRunner::runner_skipping(&["0061_issue_external_refs"])
-        .run(&connection)
-        .expect("before");
+    MigrationRunner::runner_skipping(&[
+        "0061_issue_external_refs",
+        "0079_unified_issue_links_sources_and_outbox",
+    ])
+    .run(&connection)
+    .expect("before");
     let project_id = insert_project(&connection);
     connection
         .execute(

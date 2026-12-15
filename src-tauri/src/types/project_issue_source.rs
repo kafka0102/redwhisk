@@ -89,6 +89,36 @@ pub enum IssueCreateSource {
     Remote,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueProgressMode {
+    Card,
+    CardPlusMilestones,
+    Append,
+    Off,
+}
+
+impl IssueProgressMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Card => "card",
+            Self::CardPlusMilestones => "card_plus_milestones",
+            Self::Append => "append",
+            Self::Off => "off",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "card" => Some(Self::Card),
+            "card_plus_milestones" => Some(Self::CardPlusMilestones),
+            "append" => Some(Self::Append),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
+}
+
 impl IssueCreateSource {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -208,6 +238,7 @@ pub struct ProjectIssueSourceSettings {
     pub issue_writeback_close_on_pr_merge: bool,
     pub issue_writeback_comment: bool,
     pub issue_create_source: IssueCreateSource,
+    pub issue_progress_mode: IssueProgressMode,
     pub local_issue_count: i64,
     pub remote_issue_count: i64,
     pub connection: ProjectIssueConnection,
@@ -226,6 +257,7 @@ pub struct UpdateProjectIssueSourceSettings {
     pub issue_writeback_close_on_pr_merge: Option<bool>,
     pub issue_writeback_comment: Option<bool>,
     pub issue_create_source: Option<IssueCreateSource>,
+    pub issue_progress_mode: Option<IssueProgressMode>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -252,6 +284,8 @@ pub struct UpdateProjectIssueSourceSettingsInput {
     pub issue_writeback_comment: Option<Value>,
     #[serde(default)]
     pub issue_create_source: Option<Value>,
+    #[serde(default)]
+    pub issue_progress_mode: Option<Value>,
 }
 
 fn deserialize_nullable_value<'de, D>(deserializer: D) -> Result<Option<Option<Value>>, D::Error>

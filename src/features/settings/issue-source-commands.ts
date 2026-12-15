@@ -4,6 +4,11 @@ export type IssueSourceMode = "local" | "remote" | "mixed";
 export type IssueDisplayMode = "board" | "list";
 export type IssueSyncScope = "assigned_to_me" | "all_open" | "label" | "all";
 export type IssueCreateSource = "local" | "remote";
+export type IssueProgressMode =
+  | "card"
+  | "card_plus_milestones"
+  | "append"
+  | "off";
 export type ForgeProvider = "github" | "gitlab";
 export type ForgeAuthStatus =
   | "unknown"
@@ -36,6 +41,7 @@ export interface ProjectIssueSourceSettings {
   issueWritebackCloseOnPrMerge: boolean;
   issueWritebackComment: boolean;
   issueCreateSource: IssueCreateSource;
+  issueProgressMode: IssueProgressMode;
   localIssueCount: number;
   remoteIssueCount: number;
   connection: ProjectIssueConnection;
@@ -53,6 +59,7 @@ export interface UpdateProjectIssueSourceSettingsInput {
   issueWritebackCloseOnPrMerge?: boolean;
   issueWritebackComment?: boolean;
   issueCreateSource?: IssueCreateSource;
+  issueProgressMode?: IssueProgressMode;
 }
 
 export function getProjectIssueSourceSettings(

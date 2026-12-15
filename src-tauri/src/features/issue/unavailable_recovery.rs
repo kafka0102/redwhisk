@@ -351,20 +351,34 @@ fn unlink(connection: &Connection, project_id: i64, issue_id: i64) -> Result<(),
     Ok(())
 }
 
-fn mark_sync_status(
+pub(crate) fn mark_sync_status(
     connection: &Connection,
     project_id: i64,
     issue_id: i64,
     sync_status: &str,
 ) -> Result<(), CommandError> {
-    let updated = connection
-        .execute(
-            "UPDATE issue_external_refs
-             SET sync_status = ?1
-             WHERE issue_id = ?2 AND project_id = ?3",
-            rusqlite::params![sync_status, issue_id, project_id],
-        )
-        .map_err(issue_database_error)?;
+    let updated = crate::db::agent_team_repository_helpers::with_savepoint(
+        connection,
+        "mark_sync_status_dual_write",
+        || {
+            let updated = connection.execute(
+                "UPDATE issue_external_refs
+                 SET sync_status = ?1
+                 WHERE issue_id = ?2 AND project_id = ?3",
+                rusqlite::params![sync_status, issue_id, project_id],
+            )?;
+            if updated > 0 {
+                crate::db::issue_link_repository::IssueLinkRepository::update_sync_status_by_issue(
+                    connection,
+                    Some(project_id),
+                    issue_id,
+                    sync_status,
+                )?;
+            }
+            Ok(updated)
+        },
+    )
+    .map_err(issue_database_error)?;
     if updated == 0 {
         return Err(issue_not_found(issue_id));
     }

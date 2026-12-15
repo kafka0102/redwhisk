@@ -235,6 +235,7 @@ describe("App entry", () => {
       issueWritebackCloseOnPrMerge: false,
       issueWritebackComment: false,
       issueCreateSource: "local",
+      issueProgressMode: "card_plus_milestones",
       localIssueCount: 0,
       remoteIssueCount: 0,
       connection: {
