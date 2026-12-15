@@ -9,11 +9,13 @@ import { formatAgentTypeLabel } from "../agent-visuals";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
-const WORKFLOW_NODE_TYPE_I18N_KEY: Record<WorkflowNodeType, string> = {
+export const WORKFLOW_NODE_TYPE_I18N_KEY: Record<WorkflowNodeType, string> = {
   interactive: "agentsFeature.workflowRun.nodeTypeInteractive",
   agent: "agentsFeature.workflowRun.nodeTypeAgent",
   script: "agentsFeature.workflowRun.nodeTypeScript",
   approval: "agentsFeature.workflowRun.nodeTypeApproval",
+  sub_workflow: "agentsFeature.workflowRun.nodeTypeSubWorkflow",
+  child_issues: "agentsFeature.workflowRun.nodeTypeChildIssues",
 };
 
 export const WORKFLOW_NODE_STATUS_I18N_KEY: Record<
@@ -23,6 +25,7 @@ export const WORKFLOW_NODE_STATUS_I18N_KEY: Record<
   pending: "agentsFeature.workflowRun.nodeStatusPending",
   running: "agentsFeature.workflowRun.nodeStatusRunning",
   waiting_approval: "agentsFeature.workflowRun.nodeStatusWaitingApproval",
+  waiting_children: "agentsFeature.workflowRun.nodeStatusWaitingChildren",
   succeeded: "agentsFeature.workflowRun.nodeStatusSucceeded",
   skipped: "agentsFeature.workflowRun.nodeStatusSkipped",
   stale: "agentsFeature.workflowRun.nodeStatusStale",
@@ -54,13 +57,23 @@ export const WORKFLOW_REASON_I18N_KEY: Record<string, string> = {
   script_timeout: "agentsFeature.workflowRun.waitScriptTimeout",
   script_error: "agentsFeature.workflowRun.waitScriptError",
   app_restarted: "agentsFeature.workflowRun.waitAppRestarted",
+  directive_circuit_breaker:
+    "agentsFeature.workflowRun.waitDirectiveCircuitBreaker",
+  subworkflow_failed: "agentsFeature.workflowRun.waitSubworkflowFailed",
+  subworkflow_cancelled: "agentsFeature.workflowRun.waitSubworkflowCancelled",
 };
 
 export function getWorkflowStatusBadgeVariant(
   status: WorkflowRunNodeStatus | WorkflowRunStatus,
 ): "default" | "secondary" | "destructive" | "outline" {
   if (status === "failed") return "destructive";
-  if (status === "running" || status === "waiting_approval") return "default";
+  if (
+    status === "running" ||
+    status === "waiting_approval" ||
+    status === "waiting_children"
+  ) {
+    return "default";
+  }
   return status === "succeeded" || status === "completed"
     ? "secondary"
     : "outline";

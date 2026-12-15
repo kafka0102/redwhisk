@@ -41,6 +41,8 @@ export function makeIssueBoardRecord(
     createdAt: 1_700_000_000_000,
     updatedAt: 1_700_000_000_000,
     statusChangedAt: 1_700_000_000_000,
+    parentIssueId: null,
+    stage: 0,
     ...overrides,
   };
 }

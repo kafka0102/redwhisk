@@ -65,6 +65,8 @@ function renderPanel(session: AgentSessionListItem): void {
         createdAt: 1,
         updatedAt: 1,
         statusChangedAt: 1,
+        parentIssueId: null,
+        stage: 0,
       },
     ],
   });
@@ -374,6 +376,8 @@ describe("SessionIssuePanel & SessionSidePanel 独立 Session (issueId === null)
           createdAt: 1,
           updatedAt: 1,
           statusChangedAt: 1,
+          parentIssueId: null,
+          stage: 0,
         },
       ],
     });
@@ -497,6 +501,8 @@ describe("SessionIssuePanel Agent 会话 ID 与打开原始会话", () => {
           createdAt: 1,
           updatedAt: 1,
           statusChangedAt: 1,
+          parentIssueId: null,
+          stage: 0,
         },
       ],
     });

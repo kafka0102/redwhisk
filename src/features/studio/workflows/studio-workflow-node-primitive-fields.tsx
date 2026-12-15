@@ -13,7 +13,10 @@ import {
 } from "@/components/ui";
 import { AgentModelCombobox } from "../../../shared/agent-models/agent-model-combobox";
 import type { TeamMemberRecord } from "../../../shared/commands/agent-team-commands";
-import type { WorkflowNodeConfig } from "../../../shared/commands/workflow-commands";
+import type {
+  WorkflowDefinitionRecord,
+  WorkflowNodeConfig,
+} from "../../../shared/commands/workflow-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { ProfileModelsCacheEntry } from "../../../shared/agent-models/use-agent-profile-models-cache";
 
@@ -23,6 +26,8 @@ interface StudioWorkflowNodePrimitiveFieldsProps {
   node: WorkflowNodeConfig;
   teamMembers: readonly TeamMemberRecord[];
   modelsEntry: ProfileModelsCacheEntry | undefined;
+  currentWorkflowId?: number;
+  availableWorkflows?: readonly WorkflowDefinitionRecord[];
   onUpdateNode: (patch: Partial<WorkflowNodeConfig>) => void;
   onRefreshModels: (profileId: number) => void;
 }
@@ -31,6 +36,8 @@ export function StudioWorkflowNodePrimitiveFields({
   node,
   teamMembers,
   modelsEntry,
+  currentWorkflowId,
+  availableWorkflows = [],
   onUpdateNode,
   onRefreshModels,
 }: StudioWorkflowNodePrimitiveFieldsProps): ReactElement {
@@ -86,6 +93,87 @@ export function StudioWorkflowNodePrimitiveFields({
             onUpdateNode({ approvalChecklist: event.target.value })
           }
         />
+      </div>
+    );
+  }
+
+  if (node.nodeType === "sub_workflow") {
+    const selectableWorkflows = availableWorkflows.filter(
+      (wf) => wf.id !== currentWorkflowId,
+    );
+    const selectedTarget = selectableWorkflows.find(
+      (wf) => wf.id === node.subWorkflowId,
+    );
+    const selectedValue = selectedTarget
+      ? String(selectedTarget.id)
+      : UNASSIGNED_VALUE;
+    const selectedLabel = selectedTarget
+      ? selectedTarget.name
+      : t("studio.workflows.subWorkflowPlaceholder");
+
+    return (
+      <div className="grid gap-3">
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor="studio-wf-node-subworkflow">
+            {t("studio.workflows.subWorkflowTargetLabel")}
+          </Label>
+          <Select
+            value={selectedValue}
+            onValueChange={(nextValue) =>
+              onUpdateNode({
+                subWorkflowId:
+                  nextValue === UNASSIGNED_VALUE ? null : Number(nextValue),
+              })
+            }
+          >
+            <SelectTrigger
+              id="studio-wf-node-subworkflow"
+              aria-label={t("studio.workflows.subWorkflowTargetLabel")}
+              className="w-full"
+            >
+              <SelectValue>{selectedLabel}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={UNASSIGNED_VALUE}>
+                {t("studio.workflows.subWorkflowPlaceholder")}
+              </SelectItem>
+              {selectableWorkflows.map((wf) => (
+                <SelectItem key={wf.id} value={String(wf.id)}>
+                  {wf.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <label className="flex cursor-pointer items-center gap-2 text-[13px]">
+          <Checkbox
+            checked={node.requireConfirmAfter}
+            onCheckedChange={(checked) =>
+              onUpdateNode({ requireConfirmAfter: checked === true })
+            }
+          />
+          <span>{t("studio.workflows.requireConfirmAfterLabel")}</span>
+        </label>
+      </div>
+    );
+  }
+
+  if (node.nodeType === "child_issues") {
+    return (
+      <div className="grid gap-3">
+        <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          {t("studio.workflows.childIssuesBarrierHint")}
+        </p>
+        <label className="flex cursor-pointer items-center gap-2 text-[13px]">
+          <Checkbox
+            checked={node.requireConfirmAfter}
+            onCheckedChange={(checked) =>
+              onUpdateNode({ requireConfirmAfter: checked === true })
+            }
+          />
+          <span>{t("studio.workflows.requireConfirmAfterLabel")}</span>
+        </label>
       </div>
     );
   }

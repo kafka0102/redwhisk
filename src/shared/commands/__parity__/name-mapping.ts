@@ -87,4 +87,11 @@ export const rustOnlyAllowlist: ReadonlySet<string> = new Set<string>([
   // SnapshotText 是 `#[serde(transparent)]` 的 Arc<str>，线上仍是 JSON 字符串。
   // 前端助手正文与推理继续用 string，没有独立 interface。
   "SnapshotText",
+
+  // ===== workflow_directive 域 =====
+  // PlanRevisionOperation 使用 `#[serde(tag = "kind", rename_all = "snake_case")]`（内标签 kind）。
+  // dto_parity_export 在解析 tag = "kind" 时未能提取 rename_all（导出了 PascalCase 变体名），
+  // 且 extract-ts-signatures 仅识别 `type:` 判别联合；TS 端在 workflow-directive-commands.ts
+  // 中以 `kind: "insert_node" | "skip_node" | "rebind_member" | "reorder_pending"` 精确镜像线格式。
+  "PlanRevisionOperation",
 ]);

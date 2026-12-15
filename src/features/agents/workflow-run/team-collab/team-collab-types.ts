@@ -1,6 +1,10 @@
 import type { AgentType } from "../../../../shared/agents/agent-type";
 import type { WorkflowNodeType } from "../../../../shared/commands/workflow-commands";
 import type {
+  ChildIssueRecord,
+  WorkflowPlanRevisionRecord,
+} from "../../../../shared/commands/workflow-directive-commands";
+import type {
   WorkflowRunDetail,
   WorkflowRunEventRecord,
   WorkflowRunNodeRecord,
@@ -116,16 +120,72 @@ export interface TeamCollabUserSteerItem {
   errorMessage?: string;
 }
 
+export type TeamCollabDirectiveOrigin = "engine" | "leader" | "member";
+
+export interface TeamCollabDirectiveItem {
+  kind: "directive";
+  id: string;
+  eventType:
+    | "directive_dispatched"
+    | "directive_completed"
+    | "circuit_breaker_tripped";
+  seq: number;
+  timestamp: number;
+  origin: TeamCollabDirectiveOrigin;
+  fromMemberId: number | null;
+  fromMemberName: string | null;
+  targetMemberId: number | null;
+  targetMemberName: string | null;
+  sessionId: number | null;
+  round: number;
+  prompt: string | null;
+  summary: string | null;
+  artifacts: string[];
+  tripReason: string | null;
+  roundsUsed: number | null;
+  maxDispatchRounds: number | null;
+  consecutivePairRounds: number | null;
+}
+
+export interface TeamCollabPlanRevisionItem {
+  kind: "plan_revision";
+  id: string;
+  revision: WorkflowPlanRevisionRecord;
+  timestamp: number;
+}
+
+export interface TeamCollabChildBarrierItem {
+  kind: "child_barrier";
+  id: string;
+  barrierKind: "sub_workflow" | "child_issues";
+  node: WorkflowRunNodeRecord | null;
+  timestamp: number;
+  childRunId: number | null;
+  subWorkflowId: number | null;
+  nestingDepth: number | null;
+  childRunStatus: string | null;
+  summary: string | null;
+  activeStage: number | null;
+  totalChildren: number | null;
+  barrierReleased: boolean;
+  childIssues: ChildIssueRecord[];
+}
+
 export type TeamCollabFeedItem =
   | TeamCollabMemberSlotItem
   | TeamCollabEngineHandoffItem
-  | TeamCollabUserSteerItem;
+  | TeamCollabUserSteerItem
+  | TeamCollabDirectiveItem
+  | TeamCollabPlanRevisionItem
+  | TeamCollabChildBarrierItem;
 
 export interface AssembleTeamCollabFeedInput {
   detail: WorkflowRunDetail;
   events: readonly WorkflowRunEventRecord[];
   sessions: readonly AgentSessionListItem[];
   pendingSteers?: readonly TeamCollabPendingSteer[];
+  planRevisions?: readonly WorkflowPlanRevisionRecord[];
+  childIssues?: readonly ChildIssueRecord[];
 }
 
 export interface MapTimelineEntriesToCollabStepsInput {
@@ -157,9 +217,19 @@ export type TeamCollabComposerReason =
   | "tui_mode"
   | "provider_unsupported";
 
+export interface TeamCollabDirectiveMember {
+  id: number;
+  name: string;
+  abbr: string;
+  avatarColor: string;
+  isLeader: boolean;
+}
+
 export interface TeamCollabComposerState {
   mode: TeamCollabComposerMode;
   disabled: boolean;
+  canSendDirective?: boolean;
+  directiveMembers?: readonly TeamCollabDirectiveMember[];
   targetNodeId: string | null;
   targetSessionId: number | null;
   targetMemberName: string | null;

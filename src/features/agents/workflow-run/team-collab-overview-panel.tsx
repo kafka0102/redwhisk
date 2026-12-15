@@ -15,14 +15,12 @@ import type {
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type { SessionFileLinks } from "../message-stream/session-file-links";
-import { formatSubagentElapsed } from "../message-stream/subagent-roster";
 import { assembleTeamCollabFeed } from "./team-collab/team-collab-assembler";
 import { TeamCollabComposer } from "./team-collab/team-collab-composer";
-import { TeamCollabEngineRow } from "./team-collab/team-collab-engine-row";
-import { TeamCollabMemberCard } from "./team-collab/team-collab-member-card";
-import { TeamCollabSteerRow } from "./team-collab/team-collab-steer-row";
+import { TeamCollabFeedRow } from "./team-collab/team-collab-feed-row";
 import { resolveTeamCollabComposerState } from "./team-collab/team-collab-steps-and-composer";
 import type { TeamCollabMemberSlotItem } from "./team-collab/team-collab-types";
+import { useTeamCollabDirectives } from "./team-collab/use-team-collab-directives";
 import { useTeamCollabEvents } from "./team-collab/use-team-collab-events";
 import { useTeamCollabFoldTrace } from "./team-collab/use-team-collab-fold-trace";
 import {
@@ -45,6 +43,9 @@ export interface TeamCollabOverviewPanelProps {
   onOpenFilePath?: (filePath: string, sourceSessionId?: number | null) => void;
   onOpenDiffPath?: (filePath: string, sourceSessionId?: number | null) => void;
   onOpenChangesDrawer?: () => void;
+  onRefreshRun?: () => void;
+  onOpenChildRun?: (childRunId: number) => void;
+  onOpenChildIssue?: (issueId: number) => void;
   onNoticeError?: (message: string) => void;
 }
 
@@ -96,6 +97,9 @@ export function TeamCollabOverviewPanel(
     onOpenFilePath,
     onOpenDiffPath,
     onOpenChangesDrawer,
+    onRefreshRun,
+    onOpenChildRun,
+    onOpenChildIssue,
     onNoticeError,
   } = props;
   const { t } = useI18n();
@@ -110,6 +114,21 @@ export function TeamCollabOverviewPanel(
   }, [detail.run.id]);
 
   const {
+    planRevisions,
+    childIssues,
+    submittingRevisionId,
+    revisionErrorById,
+    approvePlanRevision,
+    rejectPlanRevision,
+    handleProgressEvent,
+  } = useTeamCollabDirectives({
+    projectId: detail.run.projectId,
+    runId: detail.run.id,
+    issueId: detail.run.issueId,
+    onRefreshRun,
+  });
+
+  const {
     events,
     pendingSteers,
     errorMessage: eventsError,
@@ -119,6 +138,7 @@ export function TeamCollabOverviewPanel(
   } = useTeamCollabEvents({
     projectId: detail.run.projectId,
     runId: detail.run.id,
+    onProgressEvent: handleProgressEvent,
   });
 
   const feed = useMemo(
@@ -128,8 +148,10 @@ export function TeamCollabOverviewPanel(
         events,
         sessions,
         pendingSteers,
+        planRevisions,
+        childIssues,
       }),
-    [detail, events, pendingSteers, sessions],
+    [childIssues, detail, events, pendingSteers, planRevisions, sessions],
   );
 
   const slots = useMemo(
@@ -268,50 +290,37 @@ export function TeamCollabOverviewPanel(
               {t("agentsFeature.workflowRun.feedEmpty")}
             </p>
           ) : (
-            feed.map((item) => {
-              if (item.kind === "engine_handoff") {
-                return <TeamCollabEngineRow key={item.id} item={item} />;
-              }
-              if (item.kind === "user_steer") {
-                return <TeamCollabSteerRow key={item.id} item={item} />;
-              }
-              const elapsed = formatSubagentElapsed(
-                item.startedAt,
-                item.finishedAt,
-                nowMs,
-              );
-              const sid = item.sessionId;
-              return (
-                <TeamCollabMemberCard
-                  key={item.id}
-                  elapsed={elapsed}
-                  isActiveMember={
-                    activeMemberSessionId != null &&
-                    sid === activeMemberSessionId
-                  }
-                  isExpanded={expandedSlotIds.has(item.id)}
-                  isJustSettled={justSettledSlotId === item.id}
-                  pendingNodeId={pendingNodeId}
-                  projectId={detail.run.projectId}
-                  sessionFileLinks={
-                    sid != null ? fileLinksBySessionId.get(sid) : undefined
-                  }
-                  slot={item}
-                  traceState={traceBySlotId[item.id]}
-                  onApproveGate={onApproveGate}
-                  onCompleteInteractiveNode={onCompleteInteractiveNode}
-                  onOpenChangesDrawer={onOpenChangesDrawer}
-                  onOpenDiffPath={onOpenDiffPath}
-                  onOpenFilePath={onOpenFilePath}
-                  onOpenMemberTab={onOpenMemberTab}
-                  onRejectToUpstream={onRejectToUpstream}
-                  onRerunNode={onRerunNode}
-                  onRetryFoldTrace={retrySlot}
-                  onRunningTurnChange={handleRunningTurnChange}
-                  onToggleFold={toggleSlot}
-                />
-              );
-            })
+            feed.map((item) => (
+              <TeamCollabFeedRow
+                key={item.id}
+                activeMemberSessionId={activeMemberSessionId}
+                detail={detail}
+                expandedSlotIds={expandedSlotIds}
+                fileLinksBySessionId={fileLinksBySessionId}
+                item={item}
+                justSettledSlotId={justSettledSlotId}
+                nowMs={nowMs}
+                pendingNodeId={pendingNodeId}
+                revisionErrorById={revisionErrorById}
+                submittingRevisionId={submittingRevisionId}
+                traceBySlotId={traceBySlotId}
+                onApproveGate={onApproveGate}
+                onApproveRevision={(revId) => void approvePlanRevision(revId)}
+                onCompleteInteractiveNode={onCompleteInteractiveNode}
+                onOpenChangesDrawer={onOpenChangesDrawer}
+                onOpenChildIssue={onOpenChildIssue}
+                onOpenChildRun={onOpenChildRun}
+                onOpenDiffPath={onOpenDiffPath}
+                onOpenFilePath={onOpenFilePath}
+                onOpenMemberTab={onOpenMemberTab}
+                onRejectRevision={(revId) => void rejectPlanRevision(revId)}
+                onRejectToUpstream={onRejectToUpstream}
+                onRerunNode={onRerunNode}
+                onRetryFoldTrace={retrySlot}
+                onRunningTurnChange={handleRunningTurnChange}
+                onToggleFold={toggleSlot}
+              />
+            ))
           )}
         </div>
 
@@ -322,6 +331,10 @@ export function TeamCollabOverviewPanel(
           projectId={detail.run.projectId}
           runId={detail.run.id}
           onNoticeError={onNoticeError}
+          onDirectiveDispatched={(res) => {
+            mergeConfirmedEvent(res.event);
+            onRefreshRun?.();
+          }}
           onPendingSteerAdd={addPendingSteer}
           onPendingSteerConfirm={mergeConfirmedEvent}
           onPendingSteerFail={markPendingSteerFailed}

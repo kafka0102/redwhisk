@@ -121,6 +121,8 @@ function boardIssue(id: number): IssueRecord & { source: "local" } {
     createdAt: 1,
     updatedAt: 1,
     statusChangedAt: 1,
+    parentIssueId: null,
+    stage: 0,
     source: "local",
   };
 }

@@ -174,6 +174,7 @@ function makeWorkflow(
       command: "",
       timeoutSec: 60,
       approvalChecklist: "",
+      subWorkflowId: null,
     })),
     boundProjectNames: [],
     createdAt: 1,

@@ -417,6 +417,7 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
               command: "",
               timeoutSec: 60,
               approvalChecklist: "",
+              subWorkflowId: null,
             },
           ],
           boundProjectNames: [],

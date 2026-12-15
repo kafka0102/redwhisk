@@ -3,7 +3,13 @@ import type { AgentType } from "../agents/agent-type";
 import type { SkillSourceKind } from "../agent-skills/managed-skill-commands";
 import type { AgentTeamRecord, TeamMemberRecord } from "./agent-team-commands";
 
-export type WorkflowNodeType = "interactive" | "agent" | "script" | "approval";
+export type WorkflowNodeType =
+  | "interactive"
+  | "agent"
+  | "script"
+  | "approval"
+  | "sub_workflow"
+  | "child_issues";
 
 export type WorkflowReportMode = "card" | "comment" | "none";
 
@@ -23,6 +29,7 @@ export interface WorkflowNodeConfig {
   command: string;
   timeoutSec: number;
   approvalChecklist: string;
+  subWorkflowId: number | null;
 }
 
 export interface WorkflowDefinitionRecord {

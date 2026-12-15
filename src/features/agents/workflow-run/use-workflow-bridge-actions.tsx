@@ -161,6 +161,10 @@ export function useWorkflowBridgeActions({
               onOpenChangesDrawer={actions.onOpenChangesDrawer}
               onOpenDiffPath={actions.onOpenDiffPath}
               onOpenFilePath={actions.onOpenFilePath}
+              onRefreshRun={() => {
+                void refreshRuns();
+                void refreshSessions();
+              }}
               onOpenMemberTab={(memberId) => {
                 onOpenMemberTab(selectedDisplaySessionId, memberId);
               }}
@@ -189,6 +193,8 @@ export function useWorkflowBridgeActions({
       onNoticeError,
       onOpenMemberTab,
       pendingNodeId,
+      refreshRuns,
+      refreshSessions,
       runNodeMutation,
       selectedDisplaySessionId,
       selectedRun,

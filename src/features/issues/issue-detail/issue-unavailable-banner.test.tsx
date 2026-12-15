@@ -44,6 +44,8 @@ const issue: IssueRecord = {
   createdAt: 1,
   updatedAt: 1,
   statusChangedAt: 1,
+  parentIssueId: null,
+  stage: 0,
 };
 
 describe("unavailable issue banner", () => {

@@ -34,6 +34,8 @@ function makeIssue(overrides: Partial<IssueRecord>): IssueRecord {
     createdAt: 0,
     updatedAt: 0,
     statusChangedAt: 0,
+    parentIssueId: null,
+    stage: 0,
     ...overrides,
   };
 }

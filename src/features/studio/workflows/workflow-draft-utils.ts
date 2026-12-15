@@ -89,6 +89,7 @@ export function createDefaultWorkflowNode(
     command: "",
     timeoutSec: 300,
     approvalChecklist: "",
+    subWorkflowId: null,
   };
 }
 
@@ -178,8 +179,38 @@ export function buildWorkflowChainSummary(
     .join(" → ");
 }
 
+function hasSubWorkflowCycle(
+  rootWorkflowId: number,
+  targetWorkflowId: number,
+  workflows: readonly WorkflowDefinitionRecord[],
+): boolean {
+  const byId = new Map(workflows.map((wf) => [wf.id, wf]));
+  const visiting = new Set<number>(rootWorkflowId > 0 ? [rootWorkflowId] : []);
+  const visited = new Set<number>();
+
+  function dfs(workflowId: number): boolean {
+    if (visiting.has(workflowId)) return true;
+    if (visited.has(workflowId)) return false;
+    visiting.add(workflowId);
+    const def = byId.get(workflowId);
+    if (def) {
+      for (const n of def.nodes) {
+        if (n.enabled && n.nodeType === "sub_workflow" && n.subWorkflowId) {
+          if (dfs(n.subWorkflowId)) return true;
+        }
+      }
+    }
+    visiting.delete(workflowId);
+    visited.add(workflowId);
+    return false;
+  }
+
+  return dfs(targetWorkflowId);
+}
+
 export function validateWorkflowDraftErrorKey(
   draft: WorkflowDraft,
+  availableWorkflows?: readonly WorkflowDefinitionRecord[],
 ): string | null {
   if (!draft.name.trim()) {
     return "errors.AGENT_PROFILE_VALIDATION_FAILED.workflowNameRequired";
@@ -217,6 +248,20 @@ export function validateWorkflowDraftErrorKey(
     if (node.enabled && node.nodeType === "script" && !node.command.trim()) {
       return "errors.AGENT_PROFILE_VALIDATION_FAILED.workflowScriptCommandRequired";
     }
+    if (node.enabled && node.nodeType === "sub_workflow") {
+      if (node.subWorkflowId == null || node.subWorkflowId <= 0) {
+        return "errors.AGENT_PROFILE_VALIDATION_FAILED.workflowSubWorkflowRequired";
+      }
+      if (draft.id > 0 && node.subWorkflowId === draft.id) {
+        return "errors.AGENT_PROFILE_VALIDATION_FAILED.workflowSubWorkflowCycle";
+      }
+      if (
+        availableWorkflows &&
+        hasSubWorkflowCycle(draft.id, node.subWorkflowId, availableWorkflows)
+      ) {
+        return "errors.AGENT_PROFILE_VALIDATION_FAILED.workflowSubWorkflowCycle";
+      }
+    }
   }
 
   return null;
@@ -235,6 +280,10 @@ export function getWorkflowNodeTypeLabel(
       return t("studio.workflows.nodeTypeScript");
     case "approval":
       return t("studio.workflows.nodeTypeApproval");
+    case "sub_workflow":
+      return t("studio.workflows.nodeTypeSubWorkflow");
+    case "child_issues":
+      return t("studio.workflows.nodeTypeChildIssues");
   }
 }
 

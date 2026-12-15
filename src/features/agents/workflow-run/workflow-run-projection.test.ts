@@ -343,6 +343,20 @@ describe("workflow-run-projection", () => {
     check(3, "running", "running", 301, 302, [302], true, "waiting_approval");
     check(4, "running", "running", 401, 402, [], false, "running");
     check(5, "completed", "succeeded", 501, null, [501], false, "succeeded");
+    const waitingChildrenRes = projectWorkflowRuns({
+      sessions: [],
+      runs: [
+        mkRun({ id: 6, issueId: 6, status: "running", activeNodeId: "n0" }, [
+          mkNode("n0", 0, "子屏障", {
+            nodeType: "child_issues",
+            status: "waiting_children",
+          }),
+        ]),
+      ],
+    });
+    expect(waitingChildrenRes.teamMembersBySessionId[-6][0].status).toBe(
+      "running",
+    );
     check(6, "cancelled", "stale", null, null, [], false, "stale");
   });
 });

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui";
 import type { TeamMemberRecord } from "../../../shared/commands/agent-team-commands";
 import type {
+  WorkflowDefinitionRecord,
   WorkflowNodeConfig,
   WorkflowNodeType,
   WorkflowReportMode,
@@ -35,6 +36,8 @@ const NODE_TYPES: readonly WorkflowNodeType[] = [
   "agent",
   "script",
   "approval",
+  "sub_workflow",
+  "child_issues",
 ];
 
 const REPORT_MODES: readonly WorkflowReportMode[] = ["card", "comment", "none"];
@@ -45,6 +48,8 @@ interface StudioWorkflowNodeInspectorProps {
   selectedIndex: number;
   teamMembers: readonly TeamMemberRecord[];
   modelsEntry: ProfileModelsCacheEntry | undefined;
+  currentWorkflowId?: number;
+  availableWorkflows?: readonly WorkflowDefinitionRecord[];
   canRemoveNode: boolean;
   onUpdateNode: (patch: Partial<WorkflowNodeConfig>) => void;
   onRequestRemoveNode: () => void;
@@ -57,6 +62,8 @@ export function StudioWorkflowNodeInspector({
   selectedIndex,
   teamMembers,
   modelsEntry,
+  currentWorkflowId,
+  availableWorkflows,
   canRemoveNode,
   onUpdateNode,
   onRequestRemoveNode,
@@ -165,6 +172,8 @@ export function StudioWorkflowNodeInspector({
           node={node}
           teamMembers={teamMembers}
           modelsEntry={modelsEntry}
+          currentWorkflowId={currentWorkflowId}
+          availableWorkflows={availableWorkflows}
           onUpdateNode={onUpdateNode}
           onRefreshModels={onRefreshModels}
         />

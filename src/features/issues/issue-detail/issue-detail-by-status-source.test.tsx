@@ -221,6 +221,8 @@ function boardIssue(
     createdAt: 1,
     updatedAt: 1,
     statusChangedAt: 1,
+    parentIssueId: null,
+    stage: 0,
     source: "local",
     provider: null,
     externalNumber: null,
@@ -345,6 +347,8 @@ function issueRecordWithoutMirror(
     createdAt: issue.createdAt,
     updatedAt: issue.updatedAt,
     statusChangedAt: issue.statusChangedAt,
+    parentIssueId: null,
+    stage: 0,
   };
 }
 

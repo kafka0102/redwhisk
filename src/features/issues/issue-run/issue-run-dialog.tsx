@@ -125,6 +125,8 @@ export function IssueRunDialog({
           linkedSessionDisplayMode: null,
           linkedSessionProviderSessionId: null,
           linkedSessionAgentType: null,
+          parentIssueId: null,
+          stage: 0,
         }),
       ),
     [issue, projectId],

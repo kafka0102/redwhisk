@@ -548,8 +548,160 @@
   .tf-row,
   .tf-avatar__dot--live,
   .tf-cursor,
-  .tf-row--just-settled {
+  .tf-row--just-settled,
+  .tf-stage-progress__fill {
     animation: none;
     transition: none;
   }
+}
+
+.tf-mention-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  color: var(--color-primary-foreground);
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.tf-directive-card,
+.tf-revision-card,
+.tf-barrier-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-panel);
+}
+
+.tf-directive-card--breaker {
+  border-color: var(--color-danger);
+}
+
+.tf-directive-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tf-directive-card__body {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.tf-directive-card__artifacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tf-directive-card__alert {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: 12px;
+}
+
+.tf-revision-card__reason,
+.tf-revision-card__decision,
+.tf-barrier-card__summary {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.tf-revision-card__ops {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.tf-revision-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tf-barrier-stages {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tf-stage-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-app);
+}
+
+.tf-stage-group__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tf-stage-group__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--color-text-subtle);
+}
+
+.tf-stage-progress {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+}
+
+.tf-stage-progress__fill {
+  height: 100%;
+  background: var(--color-success);
+  transition: width 0.25s ease;
+}
+
+.tf-stage-issues {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tf-stage-issue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.tf-stage-issue__link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.tf-stage-issue__link:hover {
+  text-decoration: underline;
 }

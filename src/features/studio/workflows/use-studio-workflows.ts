@@ -252,7 +252,7 @@ export function useStudioWorkflows({
   const saveCurrentWorkflow = useCallback(async () => {
     const activeDraft = draft!;
     setActionErrorMessage(null);
-    const validationKey = validateWorkflowDraftErrorKey(activeDraft);
+    const validationKey = validateWorkflowDraftErrorKey(activeDraft, workflows);
     if (validationKey) {
       setActionErrorMessage(t(validationKey));
       return;
@@ -284,6 +284,7 @@ export function useStudioWorkflows({
     selectedNode,
     setSelectedNodeId,
     t,
+    workflows,
   ]);
 
   const duplicateWorkflow = useCallback(

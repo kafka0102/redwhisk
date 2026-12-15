@@ -23,6 +23,8 @@ function baseIssue(overrides: Partial<IssueRecord> = {}): IssueRecord {
     createdAt: 1,
     updatedAt: 2,
     statusChangedAt: 2,
+    parentIssueId: null,
+    stage: 0,
     attachments: [],
     labels: [],
     linkedSessionLogPath: null,

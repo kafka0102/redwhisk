@@ -1,29 +1,20 @@
 import { ArrowUp, LoaderCircle, Square } from "lucide-react";
-import {
-  useEffect,
-  useReducer,
-  useRef,
-  type CompositionEvent,
-  type KeyboardEvent,
-  type ReactElement,
-} from "react";
+import { useRef, type ReactElement } from "react";
 
-import { getCommandErrorMessage } from "../../../../shared/commands/command-error";
-import {
-  steerWorkflowRunNode,
-  type WorkflowRunEventRecord,
-} from "../../../../shared/commands/workflow-run-commands";
+import type { DispatchWorkflowDirectiveResponse } from "../../../../shared/commands/workflow-directive-commands";
+import type { WorkflowRunEventRecord } from "../../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../../shared/i18n/i18n";
-import { cancelAgentTurn } from "../../agent-session-commands";
 import type { ComposerTriggerMenuProps } from "../../composer/composer-trigger-menu";
 import {
   UnifiedComposerShell,
   type UnifiedComposerErrorItem,
 } from "../../composer/unified-composer-shell";
+import { TeamCollabMentionMenu } from "./team-collab-mention-menu";
 import type {
   TeamCollabComposerReason,
   TeamCollabComposerState,
 } from "./team-collab-types";
+import { useTeamCollabComposer } from "./use-team-collab-composer";
 import type { AddPendingSteerInput } from "./use-team-collab-events";
 
 export interface TeamCollabComposerProps {
@@ -37,6 +28,7 @@ export interface TeamCollabComposerProps {
     matchedClientId?: string,
   ) => void;
   onPendingSteerFail?: (clientId: string, errorMessage: string) => void;
+  onDirectiveDispatched?: (response: DispatchWorkflowDirectiveResponse) => void;
   onNoticeError?: (message: string) => void;
 }
 
@@ -70,46 +62,8 @@ const CLOSED_TRIGGER_MENU_PROPS: ComposerTriggerMenuProps = {
   onSelectCommand: NOOP,
 };
 
-function isImeKeyEvent(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
-  const native = event.nativeEvent;
-  return (
-    native.isComposing === true ||
-    native.keyCode === 229 ||
-    native.key === "Process" ||
-    native.key === "Unidentified"
-  );
-}
-
-interface ComposerLocalState {
-  text: string;
-  isSubmitting: boolean;
-  isCancelling: boolean;
-  submitError: string | null;
-}
-
-const INITIAL_COMPOSER_STATE: ComposerLocalState = {
-  text: "",
-  isSubmitting: false,
-  isCancelling: false,
-  submitError: null,
-};
-
-type ComposerLocalAction =
-  | { type: "reset" }
-  | { type: "patch"; patch: Partial<ComposerLocalState> };
-
-function composerLocalReducer(
-  state: ComposerLocalState,
-  action: ComposerLocalAction,
-): ComposerLocalState {
-  if (action.type === "reset") {
-    return INITIAL_COMPOSER_STATE;
-  }
-  return { ...state, ...action.patch };
-}
-
 /**
- * 小队协作流底部统一 Composer：复用 UnifiedComposerShell 实现 steer / interactive_idle / disabled 五态交互。
+ * 小队协作流底部统一 Composer：复用 UnifiedComposerShell 实现 steer / interactive_idle / `@成员` Directive / disabled 多态交互。
  */
 export function TeamCollabComposer({
   projectId,
@@ -119,46 +73,42 @@ export function TeamCollabComposer({
   onPendingSteerAdd,
   onPendingSteerConfirm,
   onPendingSteerFail,
+  onDirectiveDispatched,
   onNoticeError,
 }: TeamCollabComposerProps): ReactElement {
   const { messages, t } = useI18n();
-  const [{ text, isSubmitting, isCancelling, submitError }, dispatch] =
-    useReducer(composerLocalReducer, INITIAL_COMPOSER_STATE);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const isComposingRef = useRef(false);
-  const clientSeqRef = useRef(0);
-  const epochRef = useRef(0);
+  const vm = useTeamCollabComposer({
+    projectId,
+    runId,
+    composerState,
+    activeSlotAttempt,
+    textareaRef,
+    onPendingSteerAdd,
+    onPendingSteerConfirm,
+    onPendingSteerFail,
+    onDirectiveDispatched,
+    onNoticeError,
+  });
 
-  useEffect(() => {
-    const nextEpoch = epochRef.current + 1;
-    epochRef.current = nextEpoch;
-    isComposingRef.current = false;
-    dispatch({ type: "reset" });
-    return () => {
-      epochRef.current = nextEpoch + 1;
-    };
-  }, [projectId, runId]);
-
-  const isSteerMode = composerState.mode === "steer";
-  const isDisabled = composerState.disabled;
-  const targetName = composerState.targetMemberName ?? "";
-  const canSend = !isDisabled && !isSubmitting && text.trim().length > 0;
   const cancelSessionId =
-    isSteerMode &&
+    vm.isSteerMode &&
     composerState.targetSessionId != null &&
     composerState.targetSessionId > 0
       ? composerState.targetSessionId
       : null;
 
-  const placeholder = isDisabled
+  const placeholder = vm.isInputReadOnly
     ? t("agentsFeature.workflowRun.composerDisabledPlaceholder")
-    : isSteerMode
-      ? t("agentsFeature.workflowRun.composerSteerPlaceholder", {
-          target: targetName,
-        })
-      : t("agentsFeature.workflowRun.composerInteractivePlaceholder", {
-          target: targetName,
-        });
+    : vm.isSteerDisabled && vm.canDirective
+      ? t("agentsFeature.workflowRun.composerDirectivePlaceholder")
+      : vm.isSteerMode
+        ? t("agentsFeature.workflowRun.composerSteerPlaceholder", {
+            target: vm.targetName,
+          })
+        : t("agentsFeature.workflowRun.composerInteractivePlaceholder", {
+            target: vm.targetName,
+          });
 
   const readOnlyReason =
     composerState.reason !== "steer_ready" &&
@@ -166,95 +116,43 @@ export function TeamCollabComposer({
       ? t(DISABLED_REASON_I18N_KEY[composerState.reason])
       : null;
 
-  const errors: UnifiedComposerErrorItem[] = submitError
-    ? [{ id: "collab-steer-error", text: submitError, role: "alert" }]
+  const errors: UnifiedComposerErrorItem[] = vm.submitError
+    ? [{ id: "collab-steer-error", text: vm.submitError, role: "alert" }]
     : [];
 
-  const handleSubmit = async (): Promise<void> => {
-    const trimmed = text.trim();
-    if (isDisabled || isSubmitting || !composerState.targetNodeId || !trimmed) {
-      return;
-    }
-    const requestEpoch = epochRef.current;
-    clientSeqRef.current += 1;
-    const clientId = `collab-steer-${Date.now()}-${clientSeqRef.current}`;
-    const nodeId = composerState.targetNodeId;
-    dispatch({
-      type: "patch",
-      patch: { submitError: null, text: "", isSubmitting: true },
-    });
-    onPendingSteerAdd?.({
-      clientId,
-      nodeId,
-      attempt: activeSlotAttempt,
-      message: trimmed,
-      targetMemberName: targetName,
-    });
+  const directiveNoticeSlot =
+    !vm.isInputReadOnly &&
+    vm.isSteerDisabled &&
+    readOnlyReason &&
+    !vm.parsedDirective ? (
+      <p className="agents-composer__notice" role="status">
+        {readOnlyReason}
+      </p>
+    ) : null;
 
-    try {
-      const res = await steerWorkflowRunNode({
-        runId,
-        nodeId,
-        message: trimmed,
-      });
-      if (epochRef.current !== requestEpoch) return;
-      onPendingSteerConfirm?.(res.event, clientId);
-    } catch (error: unknown) {
-      if (epochRef.current !== requestEpoch) return;
-      const message = getCommandErrorMessage(error, t);
-      onPendingSteerFail?.(clientId, message);
-      dispatch({ type: "patch", patch: { submitError: message } });
-    } finally {
-      if (epochRef.current === requestEpoch) {
-        dispatch({ type: "patch", patch: { isSubmitting: false } });
-      }
-    }
-  };
-
-  const handleCancel = async (sessionId: number): Promise<void> => {
-    const requestEpoch = epochRef.current;
-    dispatch({ type: "patch", patch: { isCancelling: true } });
-    try {
-      await cancelAgentTurn({
-        projectId,
-        sessionId,
-      });
-    } catch (error: unknown) {
-      if (epochRef.current !== requestEpoch) return;
-      const message = getCommandErrorMessage(error, t);
-      dispatch({ type: "patch", patch: { submitError: message } });
-      onNoticeError?.(message);
-    } finally {
-      if (epochRef.current === requestEpoch) {
-        dispatch({ type: "patch", patch: { isCancelling: false } });
-      }
-    }
-  };
-
-  const handleCompositionStart = (
-    _event: CompositionEvent<HTMLTextAreaElement>,
-  ): void => {
-    isComposingRef.current = true;
-  };
-
-  const handleCompositionEnd = (
-    _event: CompositionEvent<HTMLTextAreaElement>,
-  ): void => {
-    isComposingRef.current = false;
-  };
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (isComposingRef.current || isImeKeyEvent(event)) return;
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      void handleSubmit();
-    }
-  };
+  const activeMention = vm.activeMention;
+  const headerSlot =
+    activeMention || directiveNoticeSlot ? (
+      <>
+        {activeMention ? (
+          <TeamCollabMentionMenu
+            members={vm.filteredMembers}
+            highlightedIndex={vm.safeHighlightIndex}
+            onHighlightIndex={vm.setHighlightIndex}
+            onSelectMember={(member) =>
+              vm.insertMemberMention(member, activeMention)
+            }
+          />
+        ) : null}
+        {directiveNoticeSlot}
+      </>
+    ) : undefined;
 
   return (
     <div className="tf-composer">
       <UnifiedComposerShell
         attachments={[...EMPTY_ATTACHMENTS]}
+        headerSlot={headerSlot}
         controls={
           <div className="agents-composer__controls">
             <div className="agents-composer__tools" />
@@ -263,11 +161,11 @@ export function TeamCollabComposer({
                 <button
                   aria-label={messages.agentsFeature.cancelCurrentTurn}
                   className="agents-composer__cancel"
-                  disabled={isCancelling}
+                  disabled={vm.isCancelling}
                   type="button"
-                  onClick={() => void handleCancel(cancelSessionId)}
+                  onClick={() => void vm.handleCancel(cancelSessionId)}
                 >
-                  {isCancelling ? (
+                  {vm.isCancelling ? (
                     <LoaderCircle
                       aria-hidden="true"
                       className="agents-message__spinner"
@@ -287,9 +185,9 @@ export function TeamCollabComposer({
               <button
                 aria-label={messages.agentsFeature.sendMessage}
                 className="agents-composer__send"
-                disabled={!canSend}
+                disabled={!vm.canSend}
                 type="button"
-                onClick={() => void handleSubmit()}
+                onClick={() => void vm.handleSubmit()}
               >
                 <ArrowUp aria-hidden="true" size={13} strokeWidth={2} />
               </button>
@@ -297,21 +195,19 @@ export function TeamCollabComposer({
           </div>
         }
         errors={errors}
-        isReadOnly={isDisabled}
+        isReadOnly={vm.isInputReadOnly}
         placeholder={placeholder}
-        readOnlyReason={readOnlyReason}
-        steerTargetName={isSteerMode ? targetName : null}
-        text={text}
+        readOnlyReason={vm.isInputReadOnly ? readOnlyReason : null}
+        steerTargetName={vm.isSteerMode ? vm.targetName : null}
+        text={vm.text}
         textareaRef={textareaRef}
         triggerMenuProps={CLOSED_TRIGGER_MENU_PROPS}
-        onCompositionEnd={handleCompositionEnd}
-        onCompositionStart={handleCompositionStart}
+        onCompositionEnd={vm.handleCompositionEnd}
+        onCompositionStart={vm.handleCompositionStart}
         onRemoveAttachment={NOOP}
-        onSyncCursor={NOOP}
-        onTextareaChange={(nextValue) =>
-          dispatch({ type: "patch", patch: { text: nextValue } })
-        }
-        onTextareaKeyDown={handleKeyDown}
+        onSyncCursor={vm.syncCursor}
+        onTextareaChange={vm.handleTextareaChange}
+        onTextareaKeyDown={vm.handleKeyDown}
       />
     </div>
   );

@@ -199,6 +199,8 @@ function makeRunningIssue(): IssueBoardRecord {
     createdAt: 1,
     updatedAt: 1,
     statusChangedAt: 1,
+    parentIssueId: null,
+    stage: 0,
     source: "remote",
     provider: "github",
     externalNumber: 88,

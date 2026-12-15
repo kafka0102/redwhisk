@@ -47,6 +47,7 @@ function makeNode(
     command: "",
     timeoutSec: 300,
     approvalChecklist: "",
+    subWorkflowId: null,
     ...overrides,
   };
 }
@@ -377,5 +378,117 @@ describe("StudioWorkflowNodeInspector 4 类原语与严格上游隔离测试", (
     expect(
       screen.queryByRole("option", { name: "打回至：Code Review" }),
     ).toBeNull();
+  });
+
+  it("支持 sub_workflow 模板下拉（排除自身）与 child_issues 屏障说明和确认开关", async () => {
+    const user = userEvent.setup();
+    const selfWf: WorkflowDefinitionRecord = {
+      id: 1,
+      name: "主工作流",
+      defaultTeamId: 1,
+      templateKey: "fullstack",
+      isDefault: true,
+      nodes: [
+        makeNode({ id: "n-sub", name: "子流程节点", nodeType: "sub_workflow" }),
+        makeNode({
+          id: "n-bar",
+          name: "子任务屏障",
+          nodeType: "child_issues",
+        }),
+      ],
+      boundProjectNames: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const otherWf: WorkflowDefinitionRecord = {
+      id: 2,
+      name: "子交付流",
+      defaultTeamId: 1,
+      templateKey: null,
+      isDefault: false,
+      nodes: [makeNode({ id: "c1", name: "实现", nodeType: "agent" })],
+      boundProjectNames: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    invokeCommandMock.mockImplementation(async (cmd) => {
+      if (cmd === "list_workflow_definitions") {
+        return { workflows: [selfWf, otherWf] };
+      }
+      if (cmd === "list_workflow_templates") return { templates: [] };
+      if (cmd === "list_agent_teams") {
+        return {
+          teams: [
+            {
+              id: 1,
+              name: "默认小队",
+              description: "",
+              isDefault: true,
+              enableLeader: false,
+              leaderMemberId: null,
+              maxDispatchRounds: 6,
+              members: [],
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+        };
+      }
+      if (cmd === "list_agent_profiles") return { profiles: [] };
+      return null;
+    });
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <StudioWorkflowsPanel />
+      </I18nProvider>,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "编排 主工作流" }),
+    );
+
+    await openShadcnSelect(user, screen, "目标子工作流");
+    expect(
+      await screen.findByRole("option", { name: "子交付流" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "主工作流" })).toBeNull();
+    await user.click(screen.getByRole("option", { name: "子交付流" }));
+    expect(screen.getByText("子工作流：子交付流")).toBeInTheDocument();
+
+    // 清除目标子工作流回退为未选择状态
+    await selectShadcnOption(
+      user,
+      screen,
+      "目标子工作流",
+      "选择全局工作流模板",
+    );
+    expect(screen.getByText("未选择目标子工作流")).toBeInTheDocument();
+
+    const subConfirmCheckbox = screen.getByRole("checkbox", {
+      name: "完成后需人工确认才流转到下一节点",
+    });
+    await user.click(subConfirmCheckbox);
+    expect(subConfirmCheckbox).toBeChecked();
+    const subNodeCard = document.querySelector('[data-node-id="n-sub"]');
+    expect(subNodeCard).not.toBeNull();
+    expect(
+      within(subNodeCard as HTMLElement).getByText("⏸ 完成后人工确认"),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "选择节点 子任务屏障" }),
+    );
+    expect(screen.getByText(/stage 升序分组执行/)).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "完成后需人工确认才流转到下一节点",
+      }),
+    );
+    const barNodeCard = document.querySelector('[data-node-id="n-bar"]');
+    expect(barNodeCard).not.toBeNull();
+    expect(
+      within(barNodeCard as HTMLElement).getByText("⏸ 完成后人工确认"),
+    ).toBeInTheDocument();
   });
 });

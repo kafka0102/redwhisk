@@ -15,6 +15,7 @@ import type { TeamCollabPendingSteer } from "./team-collab-types";
 export interface UseTeamCollabEventsInput {
   projectId: number | null;
   runId: number | null;
+  onProgressEvent?: (event: WorkflowProgressEvent) => void;
 }
 
 export interface AddPendingSteerInput {
@@ -198,10 +199,15 @@ function eventsReducer(
 export function useTeamCollabEvents(
   input: UseTeamCollabEventsInput,
 ): UseTeamCollabEventsResult {
-  const { projectId, runId } = input;
+  const { projectId, runId, onProgressEvent } = input;
   const [state, dispatch] = useReducer(eventsReducer, INITIAL_STATE);
   const [reloadNonce, setReloadNonce] = useState(0);
   const epochRef = useRef(0);
+  const onProgressEventRef = useRef(onProgressEvent);
+
+  useEffect(() => {
+    onProgressEventRef.current = onProgressEvent;
+  }, [onProgressEvent]);
 
   useEffect(() => {
     epochRef.current += 1;
@@ -238,6 +244,7 @@ export function useTeamCollabEvents(
     if (!isWorkflowRunEventForProject(payload, projectId)) return;
     if (runId == null || payload.runId !== runId) return;
     dispatch({ type: "MERGE_EVENTS", incoming: [payload] });
+    onProgressEventRef.current?.(payload);
   });
 
   const addPendingSteer = useCallback(

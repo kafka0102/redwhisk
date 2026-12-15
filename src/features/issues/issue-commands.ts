@@ -96,6 +96,8 @@ export interface IssueRecord {
   updatedAt: number;
   /** 进入当前 status 的时刻（epoch 毫秒）；仅在状态迁移时刷新。 */
   statusChangedAt: number;
+  parentIssueId: number | null;
+  stage: number;
 }
 
 export interface IssueStatusTotals {

@@ -149,6 +149,8 @@ function makeIssue(
     createdAt: 1_700_000_000_000 + id,
     updatedAt: 1_700_000_000_000 + id,
     statusChangedAt: 1_700_000_000_000 + id,
+    parentIssueId: null,
+    stage: 0,
   };
 }
 

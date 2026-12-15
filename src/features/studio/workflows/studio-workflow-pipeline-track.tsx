@@ -5,7 +5,10 @@ import { Badge, Button, Checkbox } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import type { AgentProfileRecord } from "../../../shared/commands/agent-profile-commands";
 import type { AgentTeamRecord } from "../../../shared/commands/agent-team-commands";
-import type { WorkflowNodeConfig } from "../../../shared/commands/workflow-commands";
+import type {
+  WorkflowDefinitionRecord,
+  WorkflowNodeConfig,
+} from "../../../shared/commands/workflow-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { getWorkflowNodeTypeLabel } from "./workflow-draft-utils";
 
@@ -14,6 +17,7 @@ interface StudioWorkflowPipelineTrackProps {
   selectedNodeId: string | null;
   selectedTeam: AgentTeamRecord | null;
   visibleProfiles: readonly AgentProfileRecord[];
+  availableWorkflows?: readonly WorkflowDefinitionRecord[];
   onSelectNode: (nodeId: string) => void;
   onToggleNodeEnabled: (nodeId: string, enabled: boolean) => void;
   onReorderNodes: (fromIndex: number, toIndex: number) => void;
@@ -25,6 +29,7 @@ export function StudioWorkflowPipelineTrack({
   selectedNodeId,
   selectedTeam,
   visibleProfiles,
+  availableWorkflows = [],
   onSelectNode,
   onToggleNodeEnabled,
   onReorderNodes,
@@ -40,6 +45,19 @@ export function StudioWorkflowPipelineTrack({
     }
     if (node.nodeType === "approval") {
       return `⏸ ${t("studio.workflows.approvalSummary")}`;
+    }
+    if (node.nodeType === "sub_workflow") {
+      const target = availableWorkflows.find(
+        (wf) => wf.id === node.subWorkflowId,
+      );
+      return target
+        ? t("studio.workflows.subWorkflowSelectedSummary", {
+            name: target.name,
+          })
+        : t("studio.workflows.unconfiguredSubWorkflow");
+    }
+    if (node.nodeType === "child_issues") {
+      return t("studio.workflows.childIssuesSummary");
     }
     const member = selectedTeam?.members.find(
       (m) => m.id === node.teamMemberId,
@@ -97,7 +115,10 @@ export function StudioWorkflowPipelineTrack({
           ? nodes.find((item) => item.id === node.rejectToNodeId)
           : undefined;
         const showConfirmAfter =
-          node.nodeType === "agent" && node.requireConfirmAfter;
+          (node.nodeType === "agent" ||
+            node.nodeType === "sub_workflow" ||
+            node.nodeType === "child_issues") &&
+          node.requireConfirmAfter;
         const displayName = node.name || t("studio.workflows.untitledNode");
 
         return (

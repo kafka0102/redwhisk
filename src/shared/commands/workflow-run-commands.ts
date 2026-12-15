@@ -22,6 +22,7 @@ export type WorkflowRunNodeStatus =
   | "pending"
   | "running"
   | "waiting_approval"
+  | "waiting_children"
   | "succeeded"
   | "skipped"
   | "stale"
@@ -47,7 +48,18 @@ export type WorkflowRunEventType =
   | "gate_waiting"
   | "gate_decided"
   | "rework"
-  | "user_steer";
+  | "user_steer"
+  | "subworkflow_started"
+  | "subworkflow_finished"
+  | "child_issue_created"
+  | "child_stage_advanced"
+  | "child_barrier_released"
+  | "directive_dispatched"
+  | "directive_completed"
+  | "plan_revision_proposed"
+  | "plan_revision_applied"
+  | "plan_revision_rejected"
+  | "circuit_breaker_tripped";
 
 export type WorkflowSteerDeliveryMode = "steered" | "sent";
 
@@ -88,6 +100,12 @@ export interface WorkflowRunRecord {
   workspaceMode: WorkflowWorkspaceMode;
   workspacePath: string | null;
   targetBranch: string | null;
+  parentRunId: number | null;
+  parentNodeId: string | null;
+  nestingDepth: number;
+  directiveRoundsUsed: number;
+  lastDirectivePair: string | null;
+  consecutivePairRounds: number;
   startedAt: number;
   finishedAt: number | null;
   updatedAt: number;

@@ -8,6 +8,13 @@ import type {
 } from "../../../../shared/commands/workflow-run-commands";
 import type { AgentSessionListItem } from "../../agent-session-commands";
 import { parseWorkflowArtifacts } from "./team-collab-artifacts";
+import {
+  ensureBarrierItem,
+  finalizeExtendedCollabFeed,
+  isBarrierNodeType,
+  processExtendedWorkflowEvent,
+  type DirectiveAssemblyContext,
+} from "./team-collab-directive-assembler";
 import type {
   AssembleTeamCollabFeedInput,
   TeamCollabFeedItem,
@@ -145,11 +152,19 @@ function buildMemberSlot(
 export function assembleTeamCollabFeed(
   input: AssembleTeamCollabFeedInput,
 ): TeamCollabFeedItem[] {
-  const { detail, events, sessions, pendingSteers = [] } = input;
+  const {
+    detail,
+    events,
+    sessions,
+    pendingSteers = [],
+    planRevisions = [],
+    childIssues = [],
+  } = input;
   const memberMap = new Map(
     detail.run.snapshot.execution.members.map((m) => [m.member.id, m]),
   );
   const nodeById = new Map(detail.nodes.map((n) => [n.nodeId, n]));
+  const revisionById = new Map(planRevisions.map((r) => [r.id, r]));
   const sessionByRunNodeId = new Map<string, AgentSessionListItem>();
   const sessionById = new Map<number, AgentSessionListItem>();
   for (const s of sessions) {
@@ -160,6 +175,16 @@ export function assembleTeamCollabFeed(
   const feed: TeamCollabFeedItem[] = [];
   const slotByKey = new Map<string, TeamCollabMemberSlotItem>();
   const persistedSteerCounts = new Map<string, number>();
+  const extCtx: DirectiveAssemblyContext = {
+    detail,
+    memberMap,
+    nodeById,
+    revisionById,
+    emittedRevisionIds: new Set<number>(),
+    childIssues,
+    barrierByKey: new Map(),
+    feed,
+  };
 
   const ensureSlot = (
     node: WorkflowRunNodeRecord,
@@ -195,18 +220,30 @@ export function assembleTeamCollabFeed(
   }
 
   function processEvent(evt: WorkflowRunEventRecord): void {
+    if (processExtendedWorkflowEvent(evt, extCtx)) {
+      return;
+    }
     const payload = isPlainRecord(evt.payload) ? evt.payload : null;
     const node = evt.nodeId ? nodeById.get(evt.nodeId) : undefined;
     switch (evt.eventType) {
       case "node_started":
       case "gate_waiting": {
         if (!node) return;
+        if (isBarrierNodeType(node)) {
+          ensureBarrierItem(extCtx, node, evt.createdAt);
+          return;
+        }
         ensureSlot(node, evt.attempt, evt.reworkCount, evt.createdAt);
         return;
       }
       case "node_succeeded":
       case "node_failed": {
         if (!node) return;
+        if (isBarrierNodeType(node)) {
+          const item = ensureBarrierItem(extCtx, node, evt.createdAt);
+          item.summary = item.summary ?? readString(payload, "summary");
+          return;
+        }
         const slot = ensureSlot(node, evt.attempt, evt.reworkCount, null);
         if (!slot.isLatestAttempt && payload) {
           slot.summary = slot.summary ?? readString(payload, "summary");
@@ -303,6 +340,7 @@ export function assembleTeamCollabFeed(
   for (const node of [...detail.nodes].sort(
     (a, b) => a.nodeOrder - b.nodeOrder,
   )) {
+    if (isBarrierNodeType(node)) continue;
     const isActiveOrDecided =
       node.status === "running" ||
       node.status === "waiting_approval" ||
@@ -312,6 +350,8 @@ export function assembleTeamCollabFeed(
       ensureSlot(node, node.attempt, node.reworkCount, node.startedAt);
     }
   }
+
+  finalizeExtendedCollabFeed(extCtx);
 
   for (const pending of pendingSteers) {
     const dedupeKey = `${pending.nodeId}\0${pending.attempt}\0${pending.message.trim()}`;

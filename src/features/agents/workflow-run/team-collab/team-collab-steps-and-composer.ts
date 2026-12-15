@@ -1,9 +1,11 @@
 import { canSteerRunningTurnForAgent } from "../../composer/steer-running-turn";
+import type { WorkflowRunDetail } from "../../../../shared/commands/workflow-run-commands";
 import type {
   MapTimelineEntriesToCollabStepsInput,
   MapTimelineEntriesToCollabStepsResult,
   ResolveTeamCollabComposerStateInput,
   TeamCollabComposerState,
+  TeamCollabDirectiveMember,
   TeamCollabMemberSlotItem,
   TeamCollabStepItem,
 } from "./team-collab-types";
@@ -140,6 +142,87 @@ export function mapTimelineEntriesToCollabSteps(
   return { steps, liveStatus, streamDraft };
 }
 
+function resolveDirectiveAccess(detail: WorkflowRunDetail | null): {
+  canSendDirective: boolean;
+  directiveMembers: TeamCollabDirectiveMember[];
+} {
+  if (!detail) {
+    return { canSendDirective: false, directiveMembers: [] };
+  }
+  const team = detail.run.snapshot.execution.team;
+  const rawMembers = detail.run.snapshot.execution.members;
+  const leaderId = team?.enableLeader ? team.leaderMemberId : null;
+  const directiveMembers: TeamCollabDirectiveMember[] = rawMembers.map(
+    (entry) => {
+      const m = entry.member;
+      const trimmedName = m.name.trim();
+      return {
+        id: m.id,
+        name: m.name,
+        abbr: m.abbr.trim() || trimmedName.slice(0, 2).toUpperCase() || "AI",
+        avatarColor: m.avatarColor.trim() || "#64748b",
+        isLeader: leaderId != null && m.id === leaderId,
+      };
+    },
+  );
+  const canSendDirective =
+    detail.run.status !== "cancelled" &&
+    detail.run.status !== "completed" &&
+    directiveMembers.length > 0;
+  return { canSendDirective, directiveMembers };
+}
+
+export interface ActiveMentionQuery {
+  startIndex: number;
+  endIndex: number;
+  query: string;
+}
+
+const MENTION_QUERY_RE = /(?:^|\s)@([^\s@]*)$/;
+
+export function detectActiveMentionQuery(
+  text: string,
+  cursorPosition: number | null,
+): ActiveMentionQuery | null {
+  const cursor =
+    cursorPosition == null
+      ? text.length
+      : Math.max(0, Math.min(cursorPosition, text.length));
+  const prefix = text.slice(0, cursor);
+  const match = MENTION_QUERY_RE.exec(prefix);
+  if (!match) return null;
+  const atOffset = prefix.lastIndexOf("@");
+  return {
+    startIndex: atOffset,
+    endIndex: cursor,
+    query: match[1],
+  };
+}
+
+export interface ParsedDirectiveMention {
+  member: TeamCollabDirectiveMember;
+  prompt: string;
+}
+
+export function parseDirectiveMention(
+  text: string,
+  members: readonly TeamCollabDirectiveMember[],
+): ParsedDirectiveMention | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("@") || members.length === 0) {
+    return null;
+  }
+  const sorted = [...members].sort((a, b) => b.name.length - a.name.length);
+  for (const member of sorted) {
+    const token = `@${member.name}`;
+    if (!trimmed.startsWith(token)) continue;
+    const rest = trimmed.slice(token.length);
+    if (rest.length === 0 || !/^\s/.test(rest)) continue;
+    return { member, prompt: rest.trim() };
+  }
+  return null;
+}
+
 function buildDisabledComposerState(
   reason: TeamCollabComposerState["reason"],
   mode: "disabled_status" | "disabled_unsupported" = "disabled_status",
@@ -148,6 +231,8 @@ function buildDisabledComposerState(
   return {
     mode,
     disabled: true,
+    canSendDirective: false,
+    directiveMembers: [],
     targetNodeId: null,
     targetSessionId: null,
     targetMemberName: null,
@@ -159,27 +244,41 @@ function buildDisabledComposerState(
 }
 
 /**
- * 判定小队协作流底部统一 Composer 的 5 种交互模式。
+ * 判定小队协作流底部统一 Composer 的交互模式与 `@成员` 指令可用性。
  */
 export function resolveTeamCollabComposerState(
   input: ResolveTeamCollabComposerStateInput,
 ): TeamCollabComposerState {
   const { detail, feed, sessions, activeTurnBusy } = input;
+  const directive = resolveDirectiveAccess(detail);
   if (!detail) {
-    return buildDisabledComposerState("no_detail");
+    return buildDisabledComposerState(
+      "no_detail",
+      "disabled_status",
+      directive,
+    );
   }
   if (detail.run.status !== "running") {
-    return buildDisabledComposerState("run_not_running");
+    return buildDisabledComposerState(
+      "run_not_running",
+      "disabled_status",
+      directive,
+    );
   }
   const runningNode = detail.nodes.find((n) => n.status === "running");
   if (!runningNode) {
-    return buildDisabledComposerState("no_running_node");
+    return buildDisabledComposerState(
+      "no_running_node",
+      "disabled_status",
+      directive,
+    );
   }
   if (
     runningNode.nodeType !== "agent" &&
     runningNode.nodeType !== "interactive"
   ) {
     return buildDisabledComposerState("non_steerable_node", "disabled_status", {
+      ...directive,
       targetNodeId: runningNode.nodeId,
       targetMemberName: runningNode.name,
     });
@@ -197,6 +296,7 @@ export function resolveTeamCollabComposerState(
       "synthetic_or_missing_session",
       "disabled_status",
       {
+        ...directive,
         targetNodeId: runningNode.nodeId,
         targetMemberName:
           slot?.memberName ??
@@ -215,6 +315,7 @@ export function resolveTeamCollabComposerState(
 
   if (displayMode === "tui") {
     return buildDisabledComposerState("tui_mode", "disabled_unsupported", {
+      ...directive,
       targetNodeId: runningNode.nodeId,
       targetSessionId: sessionId,
       targetMemberName: memberName,
@@ -229,6 +330,7 @@ export function resolveTeamCollabComposerState(
       return {
         mode: "interactive_idle",
         disabled: false,
+        ...directive,
         targetNodeId: runningNode.nodeId,
         targetSessionId: sessionId,
         targetMemberName: memberName,
@@ -243,6 +345,7 @@ export function resolveTeamCollabComposerState(
     return {
       mode: "steer",
       disabled: false,
+      ...directive,
       targetNodeId: runningNode.nodeId,
       targetSessionId: sessionId,
       targetMemberName: memberName,
@@ -256,6 +359,7 @@ export function resolveTeamCollabComposerState(
     "provider_unsupported",
     "disabled_unsupported",
     {
+      ...directive,
       targetNodeId: runningNode.nodeId,
       targetSessionId: sessionId,
       targetMemberName: memberName,

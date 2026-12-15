@@ -267,7 +267,7 @@ export function projectWorkflowRuns({
       .map((node) => ({
         nodeId: node.nodeId,
         name: node.name,
-        status: node.status,
+        status: node.status === "waiting_children" ? "running" : node.status,
         sessionId: node.sessionId,
         startedAtLabel: formatStartedAt(node.startedAt),
         durationLabel: formatSubagentElapsed(

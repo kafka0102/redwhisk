@@ -7,6 +7,8 @@ import type {
 } from "../../../shared/commands/workflow-run-commands";
 import i18n from "../../../shared/i18n/i18n-instance";
 import {
+  WORKFLOW_NODE_STATUS_I18N_KEY,
+  WORKFLOW_REASON_I18N_KEY,
   buildRejectSelectItems,
   buildWorkflowNodeMeta,
   getWorkflowStatusBadgeVariant,
@@ -48,6 +50,7 @@ describe("getWorkflowStatusBadgeVariant", () => {
       ["failed", "destructive"],
       ["running", "default"],
       ["waiting_approval", "default"],
+      ["waiting_children", "default"],
       ["succeeded", "secondary"],
       ["completed", "secondary"],
       ["pending", "outline"],
@@ -212,6 +215,27 @@ describe("buildRejectSelectItems", () => {
       { value: "n0", label: "#1 澄清 (交互协作)" },
       { value: "n2", label: "#3 审批 (人工审批)" },
       { value: "n3", label: "#4 发布 (脚本校验)" },
+    ]);
+
+    expect(WORKFLOW_NODE_STATUS_I18N_KEY.waiting_children).toBe(
+      "agentsFeature.workflowRun.nodeStatusWaitingChildren",
+    );
+    expect(WORKFLOW_REASON_I18N_KEY.directive_circuit_breaker).toBe(
+      "agentsFeature.workflowRun.waitDirectiveCircuitBreaker",
+    );
+    expect(
+      buildRejectSelectItems(
+        [
+          mkNode("s0", 0, "子流程", { nodeType: "sub_workflow" }),
+          mkNode("c1", 1, "子屏障", { nodeType: "child_issues" }),
+        ],
+        mkNode("c1", 1, "子屏障", { nodeType: "child_issues" }),
+        true,
+        zhT,
+      ),
+    ).toEqual([
+      { value: "s0", label: "#1 子流程 (子工作流)" },
+      { value: "c1", label: "#2 子屏障 (子 Issue 屏障)" },
     ]);
   });
 });

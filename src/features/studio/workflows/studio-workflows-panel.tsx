@@ -79,6 +79,7 @@ export function StudioWorkflowsPanel({
           selectedNode={state.selectedNode}
           selectedNodeIndex={state.selectedNodeIndex}
           teams={state.teams}
+          workflows={state.workflows}
           visibleProfiles={state.visibleProfiles}
           modelsByProfileId={state.modelsByProfileId}
           isDirty={state.isDirty}

@@ -13,7 +13,10 @@ import {
 } from "@/components/ui";
 import type { AgentProfileRecord } from "../../../shared/commands/agent-profile-commands";
 import type { AgentTeamRecord } from "../../../shared/commands/agent-team-commands";
-import type { WorkflowNodeConfig } from "../../../shared/commands/workflow-commands";
+import type {
+  WorkflowDefinitionRecord,
+  WorkflowNodeConfig,
+} from "../../../shared/commands/workflow-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { BackButton } from "../../../shared/layout/back-button";
 import type { ProfileModelsCacheEntry } from "../../../shared/agent-models/use-agent-profile-models-cache";
@@ -27,6 +30,7 @@ interface StudioWorkflowDetailProps {
   selectedNode: WorkflowNodeConfig | null;
   selectedNodeIndex: number;
   teams: readonly AgentTeamRecord[];
+  workflows?: readonly WorkflowDefinitionRecord[];
   visibleProfiles: readonly AgentProfileRecord[];
   modelsByProfileId: Record<number, ProfileModelsCacheEntry>;
   isDirty: boolean;
@@ -54,6 +58,7 @@ export function StudioWorkflowDetail({
   selectedNode,
   selectedNodeIndex,
   teams,
+  workflows = [],
   visibleProfiles,
   modelsByProfileId,
   isDirty,
@@ -193,6 +198,7 @@ export function StudioWorkflowDetail({
             selectedNodeId={selectedNode?.id ?? null}
             selectedTeam={selectedTeam}
             visibleProfiles={visibleProfiles}
+            availableWorkflows={workflows}
             onSelectNode={onSelectNode}
             onToggleNodeEnabled={(nodeId, enabled) =>
               onUpdateNode(nodeId, { enabled })
@@ -209,6 +215,8 @@ export function StudioWorkflowDetail({
               selectedIndex={selectedNodeIndex}
               teamMembers={selectedTeam?.members ?? []}
               modelsEntry={modelsEntry}
+              currentWorkflowId={draft.id}
+              availableWorkflows={workflows}
               canRemoveNode={draft.nodes.length > 1}
               onUpdateNode={(patch) => onUpdateNode(selectedNode.id, patch)}
               onRequestRemoveNode={() => onRequestRemoveNode(selectedNode)}

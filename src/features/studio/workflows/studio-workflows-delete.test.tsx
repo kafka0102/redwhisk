@@ -50,6 +50,7 @@ function makeNode(
     command: "",
     timeoutSec: 300,
     approvalChecklist: "",
+    subWorkflowId: null,
     ...overrides,
   };
 }
