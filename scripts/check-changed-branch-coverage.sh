@@ -24,7 +24,23 @@ allow_unmatched=0
 warn_only=0
 manual_files=()
 manual_tests=()
+tests_arg_seen=0
 parsing_target="files"
+
+append_csv_items() {
+  local raw="$1"
+  local target="$2"
+  local item
+  IFS=',' read -ra _parts <<< "${raw}"
+  for item in "${_parts[@]+"${_parts[@]}"}"; do
+    [[ -n "${item}" ]] || continue
+    if [[ "${target}" == "files" ]]; then
+      manual_files+=("${item}")
+    else
+      manual_tests+=("${item}")
+    fi
+  done
+}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -57,6 +73,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --tests)
+      tests_arg_seen=1
       parsing_target="tests"
       shift
       ;;
@@ -71,10 +88,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     *)
       if [[ "${parsing_target}" == "tests" ]]; then
-        manual_tests+=("$1")
+        append_csv_items "$1" "tests"
       else
         mode="files"
-        manual_files+=("$1")
+        append_csv_items "$1" "files"
       fi
       shift
       ;;
@@ -115,8 +132,17 @@ dedupe_lines() {
 
 changed_all=()
 if [[ "${mode}" == "files" ]]; then
-  for f in "${manual_files[@]+"${manual_files[@]}"}"; do
-    changed_all+=("$(relpath "$f")")
+  if (( ${#manual_files[@]} == 0 )); then
+    echo "错误：--files 至少需要一个有效的生产文件路径。" >&2
+    exit 1
+  fi
+  for f in "${manual_files[@]}"; do
+    rel="$(relpath "$f")"
+    if [[ ! -f "${REPO_ROOT}/${rel}" ]]; then
+      echo "错误：--files 指定的文件不存在：${rel}" >&2
+      exit 1
+    fi
+    changed_all+=("${rel}")
   done
 elif [[ "${mode}" == "from" ]]; then
   while IFS= read -r rel; do
@@ -142,17 +168,27 @@ while IFS= read -r rel; do
 done < <(printf '%s\n' "${changed_all[@]+"${changed_all[@]}"}" | dedupe_lines)
 
 if (( ${#prod_files[@]} == 0 )); then
+  if [[ "${mode}" == "files" ]]; then
+    echo "错误：--files 未包含任何可检前端生产文件（src/**/*.{ts,tsx}）。" >&2
+    exit 1
+  fi
   echo "未检测到改动的前端生产文件（src/**/*.{ts,tsx}），跳过分支覆盖率检查。"
   exit 0
 fi
 
 test_files=()
-if (( ${#manual_tests[@]} > 0 )); then
+if (( tests_arg_seen )); then
+  if (( ${#manual_tests[@]} == 0 )); then
+    echo "错误：--tests 至少需要一个有效的测试文件路径。" >&2
+    exit 1
+  fi
   for tf in "${manual_tests[@]}"; do
     rel="$(relpath "$tf")"
-    if [[ -f "${REPO_ROOT}/${rel}" ]]; then
-      test_files+=("$rel")
+    if [[ ! -f "${REPO_ROOT}/${rel}" ]]; then
+      echo "错误：--tests 指定的文件不存在：${rel}" >&2
+      exit 1
     fi
+    test_files+=("$rel")
   done
 else
   for rel in "${prod_files[@]}"; do

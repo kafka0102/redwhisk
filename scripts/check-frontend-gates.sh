@@ -13,6 +13,7 @@
 #   4c4. node scripts/check-unused-i18n-keys.mjs（新增 locale 键须在生产代码中有引用）
 #   4c5. node scripts/check-unused-exports.mjs（本次 diff 新增导出与移除生产引用产生的孤儿导出须在 src/ 中被引用）
 #   4c6. node scripts/check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking（输出隔离测试清单并拦截同作用域叠层门控）
+#   4c7. node scripts/check-browser-test-contract.mjs（校验 *.browser.test.tsx 夹具与超时常量契约）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时前置输出分支覆盖率汇总并拦截漏测；--static-only 时跳过）
 #   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹一致时只跑变更单元测试，否则自动回落全量）
@@ -271,6 +272,13 @@ if [[ -n "${from_ref}" ]]; then
   node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope frontend --fail-on-stacking --from "${from_ref}"
 else
   node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope frontend --fail-on-stacking
+fi
+
+step "第 4c7 项：浏览器测试静态契约门禁"
+if [[ -n "${from_ref}" ]]; then
+  node "${SCRIPT_DIR}/check-browser-test-contract.mjs" --from "${from_ref}"
+else
+  node "${SCRIPT_DIR}/check-browser-test-contract.mjs"
 fi
 
 has_doc_changes=0

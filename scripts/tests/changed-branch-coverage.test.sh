@@ -60,6 +60,35 @@ fallback_out="$(
 grep -Fq 'src/features/caller/cross-helper.test.ts' <<<"${fallback_out}" ||
   fail "跨目录回退未包含引用测试文件：${fallback_out}"
 
+echo "==> 显式 --files/--tests 支持逗号分隔且不存在路径报错退出 1"
+set +e
+missing_file_out="$(CBC_ROOT="${tmp_dir}" bash "${script}" --files src/does-not-exist.ts 2>&1)"
+missing_file_rc=$?
+set -e
+[[ "${missing_file_rc}" == "1" ]] || fail "--files 不存在路径应退出 1，实际 ${missing_file_rc}：${missing_file_out}"
+grep -Fq '不存在' <<<"${missing_file_out}" || fail "缺少不存在路径错误提示：${missing_file_out}"
+
+set +e
+non_prod_out="$(CBC_ROOT="${tmp_dir}" bash "${script}" --files src/features/caller/cross-helper.test.ts 2>&1)"
+non_prod_rc=$?
+set -e
+[[ "${non_prod_rc}" == "1" ]] || fail "--files 仅含非生产文件应退出 1，实际 ${non_prod_rc}：${non_prod_out}"
+
+set +e
+missing_test_out="$(
+  CBC_ROOT="${tmp_dir}" bash "${script}" --files src/shared/demo/cross-helper.ts --tests src/missing.test.ts 2>&1
+)"
+missing_test_rc=$?
+set -e
+[[ "${missing_test_rc}" == "1" ]] || fail "--tests 不存在路径应退出 1，实际 ${missing_test_rc}：${missing_test_out}"
+
+csv_out="$(
+  PATH="${tmp_dir}/bin:${PATH}" CBC_ROOT="${tmp_dir}" \
+    bash "${script}" --files src/shared/demo/cross-helper.ts,src/orphan/no-test-here.ts --tests src/features/caller/cross-helper.test.ts 2>&1
+)" || fail "逗号分隔 --files 应正常执行，实际失败：${csv_out}"
+grep -Fq 'src/features/caller/cross-helper.test.ts' <<<"${csv_out}" ||
+  fail "逗号分隔未传给 vitest：${csv_out}"
+
 echo "==> 显式指定 --files 与 --tests 输出 text 分支覆盖率表且不写 coverage/"
 rm -rf "${repo_root}/coverage"
 cov_out="$(

@@ -31,7 +31,7 @@ fi
 SH
 chmod +x "${sample}/scripts/check-changed-branch-coverage.sh"
 
-for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-diff-gate-checklist.mjs check-doc-links.mjs check-frontend-feature-boundaries.mjs; do
+for mjs in check-test-case-deletions.mjs check-css-reduced-motion.mjs check-css-tokens.mjs check-frontend-suppressions.mjs check-unused-i18n-keys.mjs check-unused-exports.mjs check-diff-gate-checklist.mjs check-browser-test-contract.mjs check-doc-links.mjs check-frontend-feature-boundaries.mjs; do
   cat >"${sample}/scripts/${mjs}" <<JS
 import fs from "node:fs";
 fs.appendFileSync(process.env.GATES_CALLS, "${mjs} " + process.argv.slice(2).join(" ") + "\\n");
@@ -85,6 +85,8 @@ grep -Fq -- 'check-unused-i18n-keys.mjs' "${calls_file}" || fail "缺少 unused-
 grep -Fq -- 'check-unused-exports.mjs' "${calls_file}" || fail "缺少 unused-exports 检查"
 grep -Fqx -- 'check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking' "${calls_file}" ||
   fail "缺少 check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking"
+grep -Fqx -- 'check-browser-test-contract.mjs ' "${calls_file}" || grep -Fqx -- 'check-browser-test-contract.mjs' "${calls_file}" ||
+  fail "缺少 check-browser-test-contract.mjs"
 if grep -Fq -- 'pnpm test' "${calls_file}"; then
   fail "--static-only 不应执行 pnpm test"
 fi

@@ -66,6 +66,8 @@ TSX
 out="$(run_check)" || fail "默认清单模式应退出 0，实际：${out}"
 grep -Fq 'src/demo/widget.tsx:1 -> [optional-default] showBadge = true' <<<"${out}" || fail "缺少 optional-default 检出：${out}"
 grep -Fq 'src/demo/widget.tsx:2 -> [compound-gate] isReady && (hasItems || showBadge)' <<<"${out}" || fail "缺少 compound-gate 检出：${out}"
+grep -Fq '[1/2] isReady' <<<"${out}" || fail "compound-gate 缺少首项子条件拆分：${out}"
+grep -Fq '[2/2] hasItems || showBadge' <<<"${out}" || fail "compound-gate 缺少次项子条件拆分：${out}"
 if grep -Fq 'widget.test.tsx' <<<"${out}"; then
   fail "不应扫描测试文件：${out}"
 fi
@@ -174,6 +176,9 @@ RS
 out="$(run_check --scope rust)" || fail "未加 --fail-on-stacking 时应退出 0：${out}"
 grep -Fq 'src-tauri/src/features/demo/gates.rs:2 -> [compound-gate]' <<<"${out}" ||
   fail "缺少 Rust compound-gate 检出：${out}"
+grep -Fq '[1/3] is_ready' <<<"${out}" || fail "Rust compound-gate 缺少子条件 [1/3]：${out}"
+grep -Fq '[2/3] (has_item || is_open)' <<<"${out}" || fail "Rust compound-gate 缺少子条件 [2/3]：${out}"
+grep -Fq '[3/3] !ref_str.is_empty()' <<<"${out}" || fail "Rust compound-gate 缺少子条件 [3/3]：${out}"
 grep -Fq 'src-tauri/src/features/demo/gates.rs:3 -> [stacked-gate]' <<<"${out}" ||
   fail "缺少 Rust stacked-gate 检出：${out}"
 

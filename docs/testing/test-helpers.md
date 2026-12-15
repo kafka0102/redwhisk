@@ -21,6 +21,7 @@
 - 手写静态 HTML 夹具中，凡对应 JSX 紧邻渲染的内联元素须无缝拼接（去掉标签间换行与缩进空白），避免空白文本节点掩盖 CSS `gap` 规则。
 - 锁定扩展占满类样式（如 `flex: 1 1 auto`）须配短内容夹具；锁定单行省略/防溢出须配超长内容夹具。
 - 断言 flex item 的 `display: inline-flex` 时按 CSS Flexbox 规范块化后的计算值 `"flex"` 断言（删掉声明回落 `"block"`）。
+- 新增或修改 `*.browser.test.tsx` 时，统一使用 `CHROME_MEASUREMENT_TEST_TIMEOUT_MS` 与 `runChromeMeasurement` / `runChromeReactMeasurement`（禁止硬编码 `20_000`、直调 `spawnSync` 或自定义 `chromeBinary`），由 `scripts/check-browser-test-contract.mjs` 与 [chrome-measurement.test.ts](../../src/test/chrome-measurement.test.ts) 双重拦截。
 
 ## 文件树右键菜单行为测试
 
@@ -34,8 +35,8 @@
 
 ## Rust `tui_start_tests` 并发 I/O 抖动复验
 
-- 执行 `bash scripts/run-cargo-filter.sh --lib-all` 或触及 `src-tauri/src/features/agent_session/` 的 `--changed` 全量 `--lib` 套件时，高并发下 `src-tauri/src/features/agent_session/tui_start_tests/` 偶发 `SqliteFailure(SystemIoFailure, 3850, "disk I/O error")` 等临时目录/SQLite 并发抖动。
-- 若仅上述用例失败，先用 `bash scripts/run-cargo-filter.sh --lib <用例名>` 定向复跑：定向复跑立即通过且与本次改动无语义关联时判定为已知并发 I/O 抖动（须在回报中如实写明并发失败名与定向复跑结果）；若定向复跑仍失败或命中当前改动模块，则按真实回归处理。
+- 执行 `bash scripts/run-cargo-filter.sh --lib-all` 或触及 `src-tauri/src/features/agent_session/` 的 `--changed` 全量 `--lib` 套件时，高并发下 `src-tauri/src/features/agent_session/tui_start_tests/` 偶发 `SqliteFailure(SystemIoFailure, 3850, "disk I/O error")` 等临时目录/SQLite 并发抖动，且 `original_session_tests` 与 `opencode_tui_launch_tests` 的 PTY probe 测试在全量并发下偶发超时。
+- 若仅上述用例失败，先用 `bash scripts/run-cargo-filter.sh --lib <用例名>`（或对应测试模块过滤名）定向复跑：定向复跑立即通过且与本次改动无语义关联时判定为已知并发 I/O / PTY 抖动（须在回报中如实写明并发失败名与定向复跑结果）；若定向复跑仍失败或命中当前改动模块，则按真实回归处理。
 
 ## 基线复现：区分「既有失败」与「本次引入」
 

@@ -186,7 +186,14 @@ function resolveTargets(opts) {
   if (opts.mode === "from") {
     const added = new Set(
       runGit(
-        ["diff", "--name-only", "--diff-filter=A", `${opts.fromRef}..HEAD`, "--", ...roots],
+        [
+          "diff",
+          "--name-only",
+          "--diff-filter=A",
+          `${opts.fromRef}..HEAD`,
+          "--",
+          ...roots,
+        ],
         { allowFailure: true },
       )
         .split(/\r?\n/)
@@ -342,11 +349,11 @@ function inspectFile(relPath, changedLines) {
   const findings = [];
   const seenKeys = new Set();
 
-  function addFinding(kind, line, snippet) {
+  function addFinding(kind, line, snippet, subClauses = null) {
     const key = `${kind}:${line}`;
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
-    findings.push({ kind, line, snippet });
+    findings.push({ kind, line, snippet, subClauses });
   }
 
   function walk(node, ancestorAndClauses) {
@@ -362,7 +369,11 @@ function inspectFile(relPath, changedLines) {
       node.initializer !== undefined &&
       isLineTouched(changedLines, startLine, startLine)
     ) {
-      addFinding("optional-default", startLine, compactSnippet(node.getText(sourceFile)));
+      addFinding(
+        "optional-default",
+        startLine,
+        compactSnippet(node.getText(sourceFile)),
+      );
     }
 
     // 2. >= 2 操作数的复合 && / || 门控链（仅在链顶层报一次）
@@ -381,8 +392,19 @@ function inspectFile(relPath, changedLines) {
 
       if (!isSameOpParent) {
         const operands = flattenLogicalChain(node, opKind);
-        if (operands.length >= 2 && isLineTouched(changedLines, startLine, endLine)) {
-          addFinding("compound-gate", startLine, compactSnippet(node.getText(sourceFile)));
+        if (
+          operands.length >= 2 &&
+          isLineTouched(changedLines, startLine, endLine)
+        ) {
+          const subClauses = operands.map((op) =>
+            compactSnippet(op.getText(sourceFile), 64),
+          );
+          addFinding(
+            "compound-gate",
+            startLine,
+            compactSnippet(node.getText(sourceFile)),
+            subClauses,
+          );
         }
       }
     }
@@ -395,9 +417,15 @@ function inspectFile(relPath, changedLines) {
     }
 
     if (ts.isIfStatement(node)) {
-      const currentClauses = collectAtomicAndClauses(node.expression, sourceFile);
+      const currentClauses = collectAtomicAndClauses(
+        node.expression,
+        sourceFile,
+      );
       const repeated = currentClauses.filter((c) => ancestorAndClauses.has(c));
-      if (repeated.length > 0 && isLineTouched(changedLines, startLine, startLine)) {
+      if (
+        repeated.length > 0 &&
+        isLineTouched(changedLines, startLine, startLine)
+      ) {
         addFinding(
           "stacked-gate",
           startLine,
@@ -508,9 +536,7 @@ function maskRustNonCode(source) {
     // 普通/字节字符串
     if (
       ch === '"' ||
-      ((ch === "b" || ch === "c") &&
-        next === '"' &&
-        !/[A-Za-z0-9_]/.test(prev))
+      ((ch === "b" || ch === "c") && next === '"' && !/[A-Za-z0-9_]/.test(prev))
     ) {
       if (ch !== '"') {
         out.push("  ");
@@ -537,7 +563,12 @@ function maskRustNonCode(source) {
     if (ch === "'") {
       if (next === "\\") {
         let j = i + 2;
-        while (j < len && j <= i + 10 && source[j] !== "'" && source[j] !== "\n") {
+        while (
+          j < len &&
+          j <= i + 10 &&
+          source[j] !== "'" &&
+          source[j] !== "\n"
+        ) {
           j += 1;
         }
         if (j < len && source[j] === "'") {
@@ -547,7 +578,12 @@ function maskRustNonCode(source) {
           }
           continue;
         }
-      } else if (next !== undefined && next !== "'" && next !== "\n" && source[i + 2] === "'") {
+      } else if (
+        next !== undefined &&
+        next !== "'" &&
+        next !== "\n" &&
+        source[i + 2] === "'"
+      ) {
         out.push("   ");
         i += 3;
         continue;
@@ -675,6 +711,51 @@ function splitTopLevelRustAndClauses(expr) {
   return clauses;
 }
 
+function splitRustLogicalSubClauses(rawLine, maskedLine) {
+  let startOffset = 0;
+  let endOffset = maskedLine.length;
+  const ifMatch = maskedLine.match(/^\s*(?:else\s+)?if\b(?!\s+let\b)\s*/);
+  if (ifMatch) {
+    startOffset = ifMatch[0].length;
+    const braceIdx = maskedLine.lastIndexOf("{");
+    if (braceIdx > startOffset) {
+      endOffset = braceIdx;
+    }
+  }
+  const subRaw = rawLine.slice(startOffset, endOffset);
+  const subMasked = maskedLine.slice(startOffset, endOffset);
+  const clauses = [];
+  let parens = 0;
+  let brackets = 0;
+  let braces = 0;
+  let segStart = 0;
+  for (let i = 0; i < subMasked.length - 1; i += 1) {
+    const ch = subMasked[i];
+    if (ch === "(") parens += 1;
+    else if (ch === ")" && parens > 0) parens -= 1;
+    else if (ch === "[") brackets += 1;
+    else if (ch === "]" && brackets > 0) brackets -= 1;
+    else if (ch === "{") braces += 1;
+    else if (ch === "}" && braces > 0) braces -= 1;
+    else if (
+      parens === 0 &&
+      brackets === 0 &&
+      braces === 0 &&
+      ((ch === "&" && subMasked[i + 1] === "&") ||
+        (ch === "|" && subMasked[i + 1] === "|")) &&
+      isRustBinaryLogicalOp(subMasked, i)
+    ) {
+      const piece = compactSnippet(subRaw.slice(segStart, i), 64);
+      if (piece) clauses.push(piece);
+      segStart = i + 2;
+      i += 1;
+    }
+  }
+  const tail = compactSnippet(subRaw.slice(segStart), 64);
+  if (tail) clauses.push(tail);
+  return clauses.length >= 2 ? clauses : null;
+}
+
 function inspectRustFile(relPath, changedLines) {
   const fullPath = path.join(REPO_ROOT, relPath);
   const rawSource = fs.readFileSync(fullPath, "utf8");
@@ -686,12 +767,12 @@ function inspectRustFile(relPath, changedLines) {
 
   const findings = [];
   const seenKeys = new Set();
-  function addFinding(kind, line, snippet) {
+  function addFinding(kind, line, snippet, subClauses = null) {
     if (cfgTestLines.has(line)) return;
     const key = `${kind}:${line}`;
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
-    findings.push({ kind, line, snippet });
+    findings.push({ kind, line, snippet, subClauses });
   }
 
   // 1. 回退链与表达式级二元 && / || 门控扫描
@@ -706,8 +787,16 @@ function inspectRustFile(relPath, changedLines) {
     const lineStart = lineOffsets[ln - 1];
     for (let col = 0; col < lineMasked.length - 1; col += 1) {
       const pair = lineMasked.slice(col, col + 2);
-      if ((pair === "&&" || pair === "||") && isRustBinaryLogicalOp(masked, lineStart + col)) {
-        addFinding("compound-gate", ln, compactSnippet(rawLines[ln - 1]));
+      if (
+        (pair === "&&" || pair === "||") &&
+        isRustBinaryLogicalOp(masked, lineStart + col)
+      ) {
+        addFinding(
+          "compound-gate",
+          ln,
+          compactSnippet(rawLines[ln - 1]),
+          splitRustLogicalSubClauses(rawLines[ln - 1], lineMasked),
+        );
         col += 1;
       }
     }
@@ -726,7 +815,10 @@ function inspectRustFile(relPath, changedLines) {
     }
     if (ch === "}") {
       depth = Math.max(0, depth - 1);
-      while (scopeStack.length > 1 && scopeStack[scopeStack.length - 1].depth > depth) {
+      while (
+        scopeStack.length > 1 &&
+        scopeStack[scopeStack.length - 1].depth > depth
+      ) {
         scopeStack.pop();
       }
       const cur = scopeStack[scopeStack.length - 1];
@@ -783,7 +875,9 @@ function inspectRustFile(relPath, changedLines) {
             for (const item of curScope.ifAncestors) {
               for (const clause of item.clauses) ancestorSet.add(clause);
             }
-            const repeated = clauses.filter((clause) => ancestorSet.has(clause));
+            const repeated = clauses.filter((clause) =>
+              ancestorSet.has(clause),
+            );
             if (
               repeated.length > 0 &&
               isLineTouched(changedLines, startLine, startLine)
@@ -841,7 +935,14 @@ function main() {
   );
   for (const { relPath, findings } of grouped) {
     for (const item of findings) {
-      console.log(`  - ${relPath}:${item.line} -> [${item.kind}] ${item.snippet}`);
+      console.log(
+        `  - ${relPath}:${item.line} -> [${item.kind}] ${item.snippet}`,
+      );
+      if (item.subClauses && item.subClauses.length >= 2) {
+        item.subClauses.forEach((clause, idx) => {
+          console.log(`      [${idx + 1}/${item.subClauses.length}] ${clause}`);
+        });
+      }
     }
   }
 
