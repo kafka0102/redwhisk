@@ -4,31 +4,31 @@
 
 ## 基本信息
 
-| 项目 | 内容 |
-| --- | --- |
-| 总纲 GitHub Issue | `#13`（`https://github.com/kafka0102/redwhisk/issues/13`） |
-| 主设计文档 1 | [Agent Team 可行性评估与初步方案](../../specs/2026-12-10-agent-team-feasibility-and-preliminary-proposal.md) |
-| 主设计文档 2 | [统一 Issue 来源与进度同步设计](../../specs/2026-12-11-unified-issue-source-and-progress-sync-design.md) |
-| 最终交互原型 | [Agent Team 工作台交互原型](../../specs/agent-team-workbench-prototype/index.html)（仅入口壳；源码分布于同目录 `app.js` 壳与路由 / `views-board.js` 看板与执行 / `views-studio.js` 工作室 / `views-settings.js` 设置 / `data.js` / `actions.js` / `styles.css`） |
-| 基线分支 | 以合入后的仓库 `base` 分支为准（每个任务均基于最新 `base` 分支开启并校准） |
-| 状态 | 进行中（已完成任务 7 / `#20`，待启动任务 8 / `#21` 与任务 9 / `#22`） |
+| 项目              | 内容                                                                                                                                                                                                                                                             |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 总纲 GitHub Issue | `#13`（`https://github.com/kafka0102/redwhisk/issues/13`）                                                                                                                                                                                                       |
+| 主设计文档 1      | [Agent Team 可行性评估与初步方案](../../specs/2026-12-10-agent-team-feasibility-and-preliminary-proposal.md)                                                                                                                                                     |
+| 主设计文档 2      | [统一 Issue 来源与进度同步设计](../../specs/2026-12-11-unified-issue-source-and-progress-sync-design.md)                                                                                                                                                         |
+| 最终交互原型      | [Agent Team 工作台交互原型](../../specs/agent-team-workbench-prototype/index.html)（仅入口壳；源码分布于同目录 `app.js` 壳与路由 / `views-board.js` 看板与执行 / `views-studio.js` 工作室 / `views-settings.js` 设置 / `data.js` / `actions.js` / `styles.css`） |
+| 基线分支          | 以合入后的仓库 `base` 分支为准（每个任务均基于最新 `base` 分支开启并校准）                                                                                                                                                                                       |
+| 状态              | 进行中（已完成任务 8 / `#21`，待启动任务 9 / `#22`）                                                                                                                                                                                                             |
 
 ---
 
 ## 任务总览与状态表
 
-| 编号 | 任务文档 | GitHub Issue | 状态 | 前置依赖 | 直接后续 | 核心交付 |
-| --- | --- | --- | --- | --- | --- | --- |
-| T01 | [任务 01：All 看板远端可见性修复与 Issue 7 阶段模型](./task-01-global-all-issue-bugfix-and-7-stage-model.md) | [#14](https://github.com/kafka0102/redwhisk/issues/14) | 已完成 | 无（总纲 `#13`） | T02（`#15`）、T05（`#18`）、T09（`#22`） | 修复 `All` 项目看不到新建远端 Issue 缺陷；扩展 Issue 7 阶段（4 必选 + 3 全局裁剪）及全局设置开关 |
-| T02 | [任务 02：松绑 Issue 1:1 Session 与 Worktree 引用计数](./task-02-loosen-issue-session-1to1-and-worktree-refcount.md) | [#15](https://github.com/kafka0102/redwhisk/issues/15) | 已完成 | T01（`#14`） | T03（`#16`）、T06（`#19`）、T07（`#20`） | 解除单 Issue 单活 Session 限制，落盘 Worktree 引用计数与跨会话安全清理 |
-| T03 | [任务 03：「工作室」导航、纯全局智能体与双轨技能](./task-03-studio-nav-global-agents-and-dual-track-skills.md) | [#16](https://github.com/kafka0102/redwhisk/issues/16) | 已完成 | T02（`#15`） | T04（`#17`）、T05（`#18`）、T06（`#19`）、T07（`#20`） | 左侧新增「工作室」与沉底「设置」浅色分层；纯全局智能体探测重构；Git/ZIP 托管与本机引用双轨技能及指针式物化 |
-| T04 | [任务 04：纯全局「小队」「工作流」与「多关联标签」](./task-04-global-teams-workflows-and-multi-link-labels.md) | [#17](https://github.com/kafka0102/redwhisk/issues/17) | 已完成 | T03（`#16`） | T05（`#18`）、T07（`#20`） | 小队列表+双 Tab 详情+成员配置；工作流列表→编排画布（仅编排进行中，返工默认 1 轮）；标签多关联工作流与技能 |
-| T05 | [任务 05：Issues 双模式看板、全宽 PR 详情流与智能启动](./task-05-issues-board-pr-flow-detail-and-smart-launch.md) | [#18](https://github.com/kafka0102/redwhisk/issues/18) | 已完成 | T01（`#14`）、T04（`#17`） | T06（`#19`）、T07（`#20`）、T09（`#22`） | 单项目/`All` 双模式看板列表与全宽 PR 列表→详情；纯「返回」`BackButton`；精简详情与 3 类头像+`add_issue_comment`；双模式启动弹窗与项目默认工作流设置 |
-| T06 | [任务 06：「执行」工作区、对齐卡片、多 Tab 与统一输入框](./task-06-execution-workbench-tabs-rail-and-unified-composer.md) | [#19](https://github.com/kafka0102/redwhisk/issues/19) | 已完成 | T02（`#15`）、T03（`#16`）、T05（`#18`） | T07（`#20`）、T08（`#21`） | 「执行」角标与银白扫光提醒；3 行左对齐卡片；多 Tab 与右固定 38px 工具栏；全场景统一 Composer（+附件、切模型、信号柱等级） |
-| T07 | [任务 07：Rust 确定性工作流引擎 MVP 与双向桥](./task-07-deterministic-workflow-engine-mvp-and-bridges.md) | [#20](https://github.com/kafka0102/redwhisk/issues/20) | 已完成 | T02（`#15`）、T03（`#16`）、T04（`#17`）、T06（`#19`） | T08（`#21`）、T09（`#22`） | 冻结快照 Run 状态机、4 类节点原语、持久暂停、`submit_gate_result` MCP、单次返工 `rejectTo`、单会话↔工作流双向桥 |
-| T08 | [任务 08：小队协作流式交互、插话回执与完成重排](./task-08-team-collab-streaming-steer-and-auto-fold.md) | [#21](https://github.com/kafka0102/redwhisk/issues/21) | 可开始 | T06（`#19`）、T07（`#20`） | T10（`#23`） | 多 Agent 评论式统一流、运行中 `↳ 插话 / ✓ 已读取` 嵌回步骤流、阶段完成原地折成 1 行分隔条+结论+`📄`开 Tab |
-| T09 | [任务 09：统一 `issue_links`、`TrackerPort` 与 Outbox 回写](./task-09-unified-issue-links-tracker-port-and-outbox-sync.md) | [#22](https://github.com/kafka0102/redwhisk/issues/22) | 可开始 | T01（`#14`）、T05（`#18`）、T07（`#20`） | T10（`#23`） | 泛化 `issue_links` 多关联与扩缩迁移；Outbox 异步原地进度卡；GitHub/GitLab 改评论与拉取远程评论时间轴；本地推送关联 |
-| T10 | [任务 10：Multica 适配器、`@` 协作指令与 Retro 闭环](./task-10-multica-adapter-directives-and-retro-loop.md) | [#23](https://github.com/kafka0102/redwhisk/issues/23) | 待开始 | T08（`#21`）、T09（`#22`） | 无（收官 `#13`） | Multica PAT 钥匙串存储与四条防误触红线；子工作流/子 Issue/`@` 修订指令；RunEval 与 `retro` 聚合复盘；收官 `#13` |
+| 编号 | 任务文档                                                                                                                   | GitHub Issue                                           | 状态   | 前置依赖                                               | 直接后续                                               | 核心交付                                                                                                                                            |
+| ---- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------ | ------------------------------------------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T01  | [任务 01：All 看板远端可见性修复与 Issue 7 阶段模型](./task-01-global-all-issue-bugfix-and-7-stage-model.md)               | [#14](https://github.com/kafka0102/redwhisk/issues/14) | 已完成 | 无（总纲 `#13`）                                       | T02（`#15`）、T05（`#18`）、T09（`#22`）               | 修复 `All` 项目看不到新建远端 Issue 缺陷；扩展 Issue 7 阶段（4 必选 + 3 全局裁剪）及全局设置开关                                                    |
+| T02  | [任务 02：松绑 Issue 1:1 Session 与 Worktree 引用计数](./task-02-loosen-issue-session-1to1-and-worktree-refcount.md)       | [#15](https://github.com/kafka0102/redwhisk/issues/15) | 已完成 | T01（`#14`）                                           | T03（`#16`）、T06（`#19`）、T07（`#20`）               | 解除单 Issue 单活 Session 限制，落盘 Worktree 引用计数与跨会话安全清理                                                                              |
+| T03  | [任务 03：「工作室」导航、纯全局智能体与双轨技能](./task-03-studio-nav-global-agents-and-dual-track-skills.md)             | [#16](https://github.com/kafka0102/redwhisk/issues/16) | 已完成 | T02（`#15`）                                           | T04（`#17`）、T05（`#18`）、T06（`#19`）、T07（`#20`） | 左侧新增「工作室」与沉底「设置」浅色分层；纯全局智能体探测重构；Git/ZIP 托管与本机引用双轨技能及指针式物化                                          |
+| T04  | [任务 04：纯全局「小队」「工作流」与「多关联标签」](./task-04-global-teams-workflows-and-multi-link-labels.md)             | [#17](https://github.com/kafka0102/redwhisk/issues/17) | 已完成 | T03（`#16`）                                           | T05（`#18`）、T07（`#20`）                             | 小队列表+双 Tab 详情+成员配置；工作流列表→编排画布（仅编排进行中，返工默认 1 轮）；标签多关联工作流与技能                                           |
+| T05  | [任务 05：Issues 双模式看板、全宽 PR 详情流与智能启动](./task-05-issues-board-pr-flow-detail-and-smart-launch.md)          | [#18](https://github.com/kafka0102/redwhisk/issues/18) | 已完成 | T01（`#14`）、T04（`#17`）                             | T06（`#19`）、T07（`#20`）、T09（`#22`）               | 单项目/`All` 双模式看板列表与全宽 PR 列表→详情；纯「返回」`BackButton`；精简详情与 3 类头像+`add_issue_comment`；双模式启动弹窗与项目默认工作流设置 |
+| T06  | [任务 06：「执行」工作区、对齐卡片、多 Tab 与统一输入框](./task-06-execution-workbench-tabs-rail-and-unified-composer.md)  | [#19](https://github.com/kafka0102/redwhisk/issues/19) | 已完成 | T02（`#15`）、T03（`#16`）、T05（`#18`）               | T07（`#20`）、T08（`#21`）                             | 「执行」角标与银白扫光提醒；3 行左对齐卡片；多 Tab 与右固定 38px 工具栏；全场景统一 Composer（+附件、切模型、信号柱等级）                           |
+| T07  | [任务 07：Rust 确定性工作流引擎 MVP 与双向桥](./task-07-deterministic-workflow-engine-mvp-and-bridges.md)                  | [#20](https://github.com/kafka0102/redwhisk/issues/20) | 已完成 | T02（`#15`）、T03（`#16`）、T04（`#17`）、T06（`#19`） | T08（`#21`）、T09（`#22`）                             | 冻结快照 Run 状态机、4 类节点原语、持久暂停、`submit_gate_result` MCP、单次返工 `rejectTo`、单会话↔工作流双向桥                                     |
+| T08  | [任务 08：小队协作流式交互、插话回执与完成重排](./task-08-team-collab-streaming-steer-and-auto-fold.md)                    | [#21](https://github.com/kafka0102/redwhisk/issues/21) | 已完成 | T06（`#19`）、T07（`#20`）                             | T10（`#23`）                                           | 多 Agent 评论式统一流、运行中 `↳ 插话 / ✓ 已读取` 嵌回步骤流、阶段完成原地折成 1 行分隔条+结论+`📄`开 Tab                                           |
+| T09  | [任务 09：统一 `issue_links`、`TrackerPort` 与 Outbox 回写](./task-09-unified-issue-links-tracker-port-and-outbox-sync.md) | [#22](https://github.com/kafka0102/redwhisk/issues/22) | 可开始 | T01（`#14`）、T05（`#18`）、T07（`#20`）               | T10（`#23`）                                           | 泛化 `issue_links` 多关联与扩缩迁移；Outbox 异步原地进度卡；GitHub/GitLab 改评论与拉取远程评论时间轴；本地推送关联                                  |
+| T10  | [任务 10：Multica 适配器、`@` 协作指令与 Retro 闭环](./task-10-multica-adapter-directives-and-retro-loop.md)               | [#23](https://github.com/kafka0102/redwhisk/issues/23) | 待开始 | T08（`#21`）、T09（`#22`）                             | 无（收官 `#13`）                                       | Multica PAT 钥匙串存储与四条防误触红线；子工作流/子 Issue/`@` 修订指令；RunEval 与 `retro` 聚合复盘；收官 `#13`                                     |
 
 ---
 
@@ -75,15 +75,18 @@ flowchart LR
 ## Agent 执行与动态校准协议
 
 ### 1. 开工检查（先校准再编码）
+
 1. 基于仓库最新 **`base` 分支**检出任务工作区，阅读本 `README.md`、目标 `task-XX-*.md`、直接上游任务的「完成记录」与「计划校准」。
 2. 核查 `base` 分支当前实际源码、表结构与契约是否与上游记录一致；**以 `base` 分支已合入的代码事实为准**。
 3. 将目标任务文档及本表状态更新为 `进行中`。
 
 ### 2. 实现与原型对照
+
 1. 只实现当前任务文档边界内的后端、前端、测试与 i18n，不提前透支下游任务。
 2. UI 任务逐项打开 [Agent Team 工作台交互原型](../../specs/agent-team-workbench-prototype/index.html) 对照布局、密级、图标、空/错态与交互位置；未说明的新增细节不得偏离 `docs/architecture-design/design-guide.md`。
 
 ### 3. 完工回写与下游事实同步（关键要求）
+
 1. 在当前任务文档末尾「完成记录」追加本次实际改动、提交号、门禁实测输出与原型对照结果（只追加、不覆盖历史）。
 2. 若执行本任务过程中因实际代码限制或用户现场决策导致 Schema、Command、状态机或 UI 发生调整：
    - 在当前任务「计划校准」节写明「原计划 / 实际调整 / 原因 / 对下游影响」；
