@@ -32,6 +32,7 @@ const STUDIO_MENU_MAX_WIDTH = 420;
 export function StudioActivity({
   activeSection: requestedSection = "agents",
   onSectionChange,
+  activeProject = null,
 }: StudioActivityProps): ReactElement {
   const { t } = useI18n();
   const [internalActiveSection, setInternalActiveSection] =
@@ -222,6 +223,7 @@ export function StudioActivity({
             ) : (
               <StudioWorkflowsPanel
                 pendingTarget={pendingWorkflowTarget}
+                activeProjectId={activeProject?.id ?? null}
                 onConsumePendingTarget={handleConsumePendingWorkflowTarget}
               />
             )}

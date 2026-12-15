@@ -168,6 +168,10 @@ export function useWorkflowBridgeActions({
               onOpenMemberTab={(memberId) => {
                 onOpenMemberTab(selectedDisplaySessionId, memberId);
               }}
+              onOpenRetroDeepDiveSession={(sessionId) => {
+                onSelectSessionId(sessionId);
+                onActivateSessionsView();
+              }}
               onRejectToUpstream={(node) => {
                 setGateError(null);
                 setGateDialog({
@@ -190,8 +194,10 @@ export function useWorkflowBridgeActions({
           )
         : undefined,
     [
+      onActivateSessionsView,
       onNoticeError,
       onOpenMemberTab,
+      onSelectSessionId,
       pendingNodeId,
       refreshRuns,
       refreshSessions,

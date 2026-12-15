@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import type {
   WorkflowRunDetail,
   WorkflowRunNodeRecord,
@@ -15,14 +16,20 @@ import type {
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type { SessionFileLinks } from "../message-stream/session-file-links";
+import { RetroReportDialog } from "./retro-report-dialog";
 import { assembleTeamCollabFeed } from "./team-collab/team-collab-assembler";
 import { TeamCollabComposer } from "./team-collab/team-collab-composer";
 import { TeamCollabFeedRow } from "./team-collab/team-collab-feed-row";
+import { TeamCollabRunEvalCard } from "./team-collab/team-collab-run-eval-card";
 import { resolveTeamCollabComposerState } from "./team-collab/team-collab-steps-and-composer";
 import type { TeamCollabMemberSlotItem } from "./team-collab/team-collab-types";
 import { useTeamCollabDirectives } from "./team-collab/use-team-collab-directives";
 import { useTeamCollabEvents } from "./team-collab/use-team-collab-events";
 import { useTeamCollabFoldTrace } from "./team-collab/use-team-collab-fold-trace";
+import {
+  isTerminalWorkflowRunStatus,
+  useWorkflowRunEval,
+} from "./team-collab/use-workflow-run-eval";
 import {
   WORKFLOW_RUN_STATUS_I18N_KEY,
   getWorkflowStatusBadgeVariant,
@@ -46,6 +53,7 @@ export interface TeamCollabOverviewPanelProps {
   onRefreshRun?: () => void;
   onOpenChildRun?: (childRunId: number) => void;
   onOpenChildIssue?: (issueId: number) => void;
+  onOpenRetroDeepDiveSession?: (sessionId: number) => void;
   onNoticeError?: (message: string) => void;
 }
 
@@ -100,9 +108,11 @@ export function TeamCollabOverviewPanel(
     onRefreshRun,
     onOpenChildRun,
     onOpenChildIssue,
+    onOpenRetroDeepDiveSession,
     onNoticeError,
   } = props;
   const { t } = useI18n();
+  const [retroOpen, setRetroOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [runningTurnByNodeId, dispatchRunningTurn] = useReducer(
     runningTurnReducer,
@@ -245,6 +255,11 @@ export function TeamCollabOverviewPanel(
     () => [...detail.nodes].sort((a, b) => a.nodeOrder - b.nodeOrder),
     [detail.nodes],
   );
+  const isTerminalRun = isTerminalWorkflowRunStatus(detail.run.status);
+  const runEval = useWorkflowRunEval({
+    runId: detail.run.id,
+    status: detail.run.status,
+  });
 
   return (
     <div className="wf-overview">
@@ -263,6 +278,14 @@ export function TeamCollabOverviewPanel(
           </span>
         </div>
         <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={() => setRetroOpen(true)}
+          >
+            {t("agentsFeature.workflowRun.retroOpenButton")}
+          </Button>
           {detail.run.revision > 1 && (
             <Badge variant="outline">
               {t("agentsFeature.workflowRun.revisionBadge", {
@@ -322,6 +345,20 @@ export function TeamCollabOverviewPanel(
               />
             ))
           )}
+          {isTerminalRun ? (
+            <TeamCollabRunEvalCard
+              evalRecord={runEval.evalRecord}
+              telemetry={runEval.telemetry}
+              isLoading={runEval.isLoading}
+              errorMessage={runEval.errorMessage}
+              applyingRecommendationId={runEval.applyingRecommendationId}
+              applyErrorById={runEval.applyErrorById}
+              onApplyRecommendation={(id) =>
+                void runEval.applyRecommendation(id)
+              }
+              onRetryLoad={runEval.reload}
+            />
+          ) : null}
         </div>
 
         <TeamCollabComposer
@@ -340,6 +377,15 @@ export function TeamCollabOverviewPanel(
           onPendingSteerFail={markPendingSteerFailed}
         />
       </div>
+      <RetroReportDialog
+        open={retroOpen}
+        onOpenChange={setRetroOpen}
+        scope="single_run"
+        projectId={detail.run.projectId}
+        workflowDefinitionId={detail.run.workflowDefinitionId}
+        runId={detail.run.id}
+        onOpenDeepDiveSession={onOpenRetroDeepDiveSession}
+      />
     </div>
   );
 }

@@ -57,6 +57,18 @@ export interface ProjectListChangedEvent {
   reason: string;
 }
 
+export interface ProjectListItem extends Omit<ProjectRecord, "codeWorkspaces"> {
+  pathStatus: ProjectPathStatus;
+}
+
+export interface ProjectListResponse {
+  projects: ProjectListItem[];
+}
+
+export function listProjects(): Promise<ProjectListResponse> {
+  return invokeCommand<ProjectListResponse>("list_projects");
+}
+
 export function setProjectGlobalVisibility(
   input: SetProjectGlobalVisibilityInput,
 ): Promise<ProjectRecord> {

@@ -16,11 +16,13 @@ import { useStudioWorkflows } from "./use-studio-workflows";
 
 export interface StudioWorkflowsPanelProps {
   pendingTarget?: StudioWorkflowTarget | null;
+  activeProjectId?: number | null;
   onConsumePendingTarget?: () => void;
 }
 
 export function StudioWorkflowsPanel({
   pendingTarget = null,
+  activeProjectId = null,
   onConsumePendingTarget,
 }: StudioWorkflowsPanelProps): ReactElement {
   const { t } = useI18n();
@@ -86,6 +88,7 @@ export function StudioWorkflowsPanel({
           isSaving={state.isSaving}
           isMutating={state.isMutating}
           actionErrorMessage={state.actionErrorMessage}
+          activeProjectId={activeProjectId}
           onBack={state.backToList}
           onChangeName={(name) =>
             state.updateDraftField((curr) => ({ ...curr, name }))

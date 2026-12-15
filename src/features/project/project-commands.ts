@@ -1,6 +1,5 @@
 import { invokeCommand } from "../../shared/commands/command-client";
 import type {
-  ProjectPathStatus,
   ProjectRecord,
   ProjectWorktreeLocation,
 } from "../../shared/commands/project-management-commands";
@@ -13,11 +12,14 @@ import type {
 export {
   PROJECT_LIST_CHANGED_EVENT,
   deleteProject,
+  listProjects,
   removeProjectFromList,
   setProjectGlobalVisibility,
   setProjectPinned,
   type DeleteProjectInput,
   type ProjectListChangedEvent,
+  type ProjectListItem,
+  type ProjectListResponse,
   type ProjectPathStatus,
   type ProjectRecord,
   type ProjectWorktreeLocation,
@@ -104,14 +106,6 @@ export interface UpdateProjectSettingsInput {
   defaultWorkflowId?: number | null;
 }
 
-export interface ProjectListItem extends Omit<ProjectRecord, "codeWorkspaces"> {
-  pathStatus: ProjectPathStatus;
-}
-
-export interface ProjectListResponse {
-  projects: ProjectListItem[];
-}
-
 export interface GetProjectIconInput {
   projectId: number;
 }
@@ -138,10 +132,6 @@ export function validateProjectRepoPath(
     "validate_project_repo_path",
     { input },
   );
-}
-
-export function listProjects(): Promise<ProjectListResponse> {
-  return invokeCommand<ProjectListResponse>("list_projects");
 }
 
 export function openProject(input: OpenProjectInput): Promise<ProjectRecord> {

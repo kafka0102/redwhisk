@@ -1,5 +1,5 @@
-import { Copy } from "lucide-react";
-import type { ReactElement } from "react";
+import { Copy, History } from "lucide-react";
+import { useState, type ReactElement } from "react";
 
 import {
   Badge,
@@ -20,6 +20,7 @@ import type {
 import { useI18n } from "../../../shared/i18n/i18n";
 import { BackButton } from "../../../shared/layout/back-button";
 import type { ProfileModelsCacheEntry } from "../../../shared/agent-models/use-agent-profile-models-cache";
+import { RetroReportDialog } from "../../../shared/workflow-eval/retro-report-dialog";
 import { StudioWorkflowNodeInspector } from "./studio-workflow-node-inspector";
 import { StudioWorkflowPipelineTrack } from "./studio-workflow-pipeline-track";
 import type { WorkflowDraft } from "./workflow-draft-utils";
@@ -37,6 +38,7 @@ interface StudioWorkflowDetailProps {
   isSaving: boolean;
   isMutating: boolean;
   actionErrorMessage: string | null;
+  activeProjectId?: number | null;
   onBack: () => void;
   onChangeName: (name: string) => void;
   onChangeDefaultTeam: (teamId: number) => void;
@@ -65,6 +67,7 @@ export function StudioWorkflowDetail({
   isSaving,
   isMutating,
   actionErrorMessage,
+  activeProjectId = null,
   onBack,
   onChangeName,
   onChangeDefaultTeam,
@@ -80,6 +83,7 @@ export function StudioWorkflowDetail({
   onRefreshModels,
 }: StudioWorkflowDetailProps): ReactElement {
   const { t } = useI18n();
+  const [retroOpen, setRetroOpen] = useState(false);
 
   const selectedMember =
     selectedTeam?.members.find(
@@ -140,6 +144,15 @@ export function StudioWorkflowDetail({
             </Select>
           </div>
 
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setRetroOpen(true)}
+          >
+            <History className="mr-1.5 size-3.5" aria-hidden="true" />
+            {t("studio.workflows.openAggregateRetro")}
+          </Button>
           {!draft.isDefault ? (
             <Button
               type="button"
@@ -225,6 +238,14 @@ export function StudioWorkflowDetail({
           ) : null}
         </div>
       </div>
+      <RetroReportDialog
+        open={retroOpen}
+        onOpenChange={setRetroOpen}
+        scope="workflow_aggregate"
+        projectId={activeProjectId}
+        workflowDefinitionId={draft.id}
+        workflowName={draft.name}
+      />
     </>
   );
 }
