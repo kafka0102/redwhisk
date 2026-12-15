@@ -24,6 +24,7 @@ export interface IssueLinkPublishTabProps {
   issueId: number;
   sourceId: number;
   busy: boolean;
+  isMultica?: boolean;
   sourceSelector: ReactNode;
   errorMessage: string | null;
   onBusyChange: (busy: boolean) => void;
@@ -37,6 +38,7 @@ export function IssueLinkPublishTab({
   issueId,
   sourceId,
   busy,
+  isMultica = false,
   sourceSelector,
   errorMessage,
   onBusyChange,
@@ -192,6 +194,11 @@ export function IssueLinkPublishTab({
           ) : null}
           {attachmentsNote ? (
             <p className="issue-detail-side-card__hint">{attachmentsNote}</p>
+          ) : null}
+          {isMultica ? (
+            <p className="issue-detail-side-card__hint">
+              {t("issues.linkRemoteMulticaNoAgentAssignHint")}
+            </p>
           ) : null}
           <label className="issue-link-dialog__checkbox-row">
             <Checkbox

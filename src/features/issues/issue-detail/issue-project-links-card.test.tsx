@@ -534,4 +534,109 @@ describe("IssueProjectLinksCard", () => {
     expect(notice.textContent).toBe("2 条进展未同步");
     expect(notice.textContent).not.toContain(" · ");
   });
+
+  it("renders multica link with MUL badge, Open Multica button, and projection fallback", () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueProjectLinksCard
+          issueId={10}
+          links={[
+            makeLink({
+              id: 101,
+              trackerKind: "multica",
+              trackerInstance: "multica.acme.dev",
+              scope: "ws-1/proj-1",
+              externalId: "uuid-12",
+              externalNumber: 12,
+              externalKey: "MUL-12",
+              externalUrl: "https://multica.acme.dev/ws/issues/MUL-12",
+            }),
+          ]}
+          projectId={1}
+          projectName="RedWhisk"
+          onOpenLinkRemote={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText("MUL-12")).toBeInTheDocument();
+    expect(screen.getByText("MUL")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "打开 Multica" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders Multica projection fallback when links is empty", () => {
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueProjectLinksCard
+          issueId={10}
+          links={[]}
+          projectId={1}
+          projectName="RedWhisk"
+          projection={{
+            provider: "multica",
+            repo: "ws-1/proj-1",
+            externalUrl: "https://multica.acme.dev/ws/issues/MUL-12",
+            remoteState: "in_progress",
+            authorLogin: null,
+            assignees: [],
+            labels: [],
+          }}
+          onOpenLinkRemote={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText("Multica")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "打开 Multica" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders GitLab and GitHub projection fallbacks when links is empty", () => {
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueProjectLinksCard
+          issueId={10}
+          links={[]}
+          projectId={1}
+          projectName="RedWhisk"
+          projection={{
+            provider: "gitlab",
+            repo: "acme/mirror",
+            externalUrl: "https://gitlab.com/acme/mirror/-/issues/1",
+            remoteState: "opened",
+            authorLogin: null,
+            assignees: [],
+            labels: [],
+          }}
+          onOpenLinkRemote={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("GitLab")).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueProjectLinksCard
+          issueId={10}
+          links={[]}
+          projectId={1}
+          projectName="RedWhisk"
+          projection={{
+            provider: "github",
+            repo: "acme/redwhisk",
+            externalUrl: "https://github.com/acme/redwhisk/issues/1",
+            remoteState: "open",
+            authorLogin: null,
+            assignees: [],
+            labels: [],
+          }}
+          onOpenLinkRemote={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByText("GitHub")).toBeInTheDocument();
+  });
 });

@@ -203,7 +203,12 @@ function buildDisplayItems(
         scope: projection.repo,
         externalId: projection.externalUrl,
         externalNumber: null,
-        externalKey: projection.provider === "gitlab" ? "GitLab" : "GitHub",
+        externalKey:
+          projection.provider === "gitlab"
+            ? "GitLab"
+            : projection.provider === "multica"
+              ? "Multica"
+              : "GitHub",
         externalUrl: projection.externalUrl,
         role: "origin",
         remoteLifecycle:

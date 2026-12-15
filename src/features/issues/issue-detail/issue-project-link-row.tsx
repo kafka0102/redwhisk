@@ -48,7 +48,9 @@ export function IssueProjectLinkRow({
   const openLabel =
     link.trackerKind === "gitlab"
       ? t("issues.openGitlab")
-      : t("issues.openGithub");
+      : link.trackerKind === "multica"
+        ? t("issues.openMultica")
+        : t("issues.openGithub");
   const unsyncedCount = link.pendingOutboxCount + link.failedOutboxCount;
   const hasOutboxIssue = unsyncedCount > 0 || link.lastOutboxError != null;
   const outboxErrorText = formatOutboxError(link.lastOutboxError, t);
@@ -61,6 +63,9 @@ export function IssueProjectLinkRow({
           <strong className="issue-project-links__key">
             {link.externalKey}
           </strong>
+          {link.trackerKind === "multica" ? (
+            <span className="issue-detail-side-card__badge">MUL</span>
+          ) : null}
           {!isProjectionFallback ? (
             <span className="issue-detail-side-card__badge">
               {roleLabel(link.role, t)}

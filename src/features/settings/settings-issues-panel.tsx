@@ -28,6 +28,8 @@ import { IssueSourceCompletionCard } from "./settings-issues-completion-card";
 import { IssueSourceConnectionCard } from "./settings-issues-connection-card";
 import { IssueSourceModeConfirmDialog } from "./settings-issue-source-mode-confirm-dialog";
 import { IssueSourceModeCard } from "./settings-issues-mode-card";
+import { SettingsIssueSourcesListCard } from "./settings-issue-sources-list-card";
+import { applyIssueSourceSettings } from "./settings-issues-panel-state";
 
 interface IssuesSettingsPanelProps {
   projectId: number;
@@ -95,7 +97,7 @@ export function IssuesSettingsPanel({
       try {
         const settings = await getProjectIssueSourceSettings(projectId);
         if (cancelled) return;
-        applySettings(settings, {
+        applyIssueSourceSettings(settings, {
           setMode,
           setScope,
           setLabel,
@@ -247,7 +249,7 @@ export function IssuesSettingsPanel({
         issueProgressMode: progressMode,
         ...(scope === "label" ? { issueSyncLabel: label.trim() } : {}),
       });
-      applySettings(refreshed, {
+      applyIssueSourceSettings(refreshed, {
         setMode,
         setScope,
         setLabel,
@@ -348,6 +350,7 @@ export function IssuesSettingsPanel({
           onTargetChange={setPrTarget}
         />
       ) : null}
+      <SettingsIssueSourcesListCard projectId={projectId} />
       {errorMessage ? (
         <p className="settings-status" role="alert">
           {errorMessage}
@@ -359,7 +362,7 @@ export function IssuesSettingsPanel({
           variant="outline"
           onClick={() => {
             if (sourceBaseline) {
-              applySettings(sourceBaseline, {
+              applyIssueSourceSettings(sourceBaseline, {
                 setMode,
                 setScope,
                 setLabel,
@@ -392,33 +395,4 @@ export function IssuesSettingsPanel({
       </div>
     </form>
   );
-}
-
-interface SettingsSetters {
-  setMode: (value: IssueSourceMode) => void;
-  setScope: (value: IssueSyncScope) => void;
-  setLabel: (value: string) => void;
-  setSyncEnabled: (value: boolean) => void;
-  setIntervalSeconds: (value: number) => void;
-  setCloseOnComplete: (value: boolean) => void;
-  setCloseOnMerge: (value: boolean) => void;
-  setWritebackComment: (value: boolean) => void;
-  setProgressMode: (value: IssueProgressMode) => void;
-  setConnection: (value: ProjectIssueConnection) => void;
-}
-
-function applySettings(
-  settings: ProjectIssueSourceSettings,
-  setters: SettingsSetters,
-): void {
-  setters.setMode(settings.issueSourceMode);
-  setters.setScope(settings.issueSyncScope);
-  setters.setLabel(settings.issueSyncLabel ?? "");
-  setters.setSyncEnabled(settings.issueSyncEnabled);
-  setters.setIntervalSeconds(settings.issueSyncIntervalSeconds);
-  setters.setCloseOnComplete(settings.issueWritebackCloseOnComplete);
-  setters.setCloseOnMerge(settings.issueWritebackCloseOnPrMerge);
-  setters.setWritebackComment(settings.issueWritebackComment);
-  setters.setProgressMode(settings.issueProgressMode);
-  setters.setConnection(settings.connection);
 }

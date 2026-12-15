@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useI18n } from "../../shared/i18n/i18n";
 import { formatIssueAge } from "./issue-mirror-fields";
 import type { IssueSyncStatus } from "./issue-mirror-commands";
-import type { ForgeProvider } from "../settings/issue-source-commands";
+import type { IssueTrackerProvider } from "../settings/issue-source-commands";
 
 export function IssueSyncToolbar({
   status,
@@ -18,7 +18,7 @@ export function IssueSyncToolbar({
   status: IssueSyncStatus | null;
   syncing: boolean;
   cliMissingConfirmed?: boolean;
-  provider: ForgeProvider | null;
+  provider: IssueTrackerProvider | null;
   onRefresh: () => void;
 }): JSX.Element {
   const { t } = useI18n();
@@ -71,7 +71,7 @@ function syncStatusText(
   status: IssueSyncStatus | null,
   syncing: boolean,
   cliMissingConfirmed: boolean,
-  provider: ForgeProvider | null,
+  provider: IssueTrackerProvider | null,
   t: TFunction,
   now: number,
 ): string | null {
@@ -81,9 +81,11 @@ function syncStatusText(
   const forgeName =
     provider === "gitlab"
       ? t("issues.gitlabBadge")
-      : provider === "github"
-        ? t("issues.githubBadge")
-        : t("issues.sourceFilterRemoteUnknown");
+      : provider === "multica"
+        ? t("issues.multicaBadge")
+        : provider === "github"
+          ? t("issues.githubBadge")
+          : t("issues.sourceFilterRemoteUnknown");
   if (status?.syncError === "credential_expired") {
     return t("issues.credentialExpired", { provider: forgeName });
   }

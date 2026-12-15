@@ -3,24 +3,37 @@ import type { JSX } from "react";
 import { useI18n } from "../../shared/i18n/i18n";
 import type { IssueMirrorView } from "./issue-mirror-fields";
 
+const SOURCE_LABEL_KEYS = {
+  local: "issues.sourceLocal",
+  gitlab: "issues.sourceGitLab",
+  multica: "issues.sourceMultica",
+  github: "issues.sourceGitHub",
+} as const;
+
+function resolveSourceKind(
+  mirror: IssueMirrorView,
+): keyof typeof SOURCE_LABEL_KEYS {
+  if (mirror.source !== "remote") {
+    return "local";
+  }
+  if (
+    mirror.provider === "gitlab" ||
+    mirror.provider === "multica" ||
+    mirror.provider === "github"
+  ) {
+    return mirror.provider;
+  }
+  return "github";
+}
+
 export function IssueSourceMark({
   mirror,
 }: {
   mirror: IssueMirrorView;
 }): JSX.Element {
   const { t } = useI18n();
-  const kind =
-    mirror.source !== "remote"
-      ? "local"
-      : mirror.provider === "gitlab"
-        ? "gitlab"
-        : "github";
-  const label =
-    kind === "local"
-      ? t("issues.sourceLocal")
-      : kind === "gitlab"
-        ? t("issues.sourceGitLab")
-        : t("issues.sourceGitHub");
+  const kind = resolveSourceKind(mirror);
+  const label = t(SOURCE_LABEL_KEYS[kind]);
   return (
     <span
       aria-label={label}
@@ -32,6 +45,8 @@ export function IssueSourceMark({
         <LocalGlyph />
       ) : kind === "gitlab" ? (
         <GitLabGlyph />
+      ) : kind === "multica" ? (
+        <MulticaGlyph />
       ) : (
         <GitHubGlyph />
       )}
@@ -68,6 +83,20 @@ function GitLabGlyph(): JSX.Element {
   return (
     <svg aria-hidden="true" fill="currentColor" viewBox="0 0 16 16">
       <path d="M8 13.2 2.2 8.4 4 3.2l2.1 3.6h3.8L12 3.2l1.8 5.2z" />
+    </svg>
+  );
+}
+
+function MulticaGlyph(): JSX.Element {
+  return (
+    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
+      <path
+        d="M2.5 12.5V3.5L8 9.2l5.5-5.7v9"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.6"
+      />
     </svg>
   );
 }

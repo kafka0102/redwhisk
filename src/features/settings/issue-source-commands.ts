@@ -2,7 +2,13 @@ import { invokeCommand } from "../../shared/commands/command-client";
 
 export type IssueSourceMode = "local" | "remote" | "mixed";
 export type IssueDisplayMode = "board" | "list";
-export type IssueSyncScope = "assigned_to_me" | "all_open" | "label" | "all";
+export type IssueSyncScope =
+  | "assigned_to_me"
+  | "all_open"
+  | "label"
+  | "all"
+  | "project"
+  | "status";
 export type IssueCreateSource = "local" | "remote";
 export type IssueProgressMode =
   | "card"
@@ -10,6 +16,7 @@ export type IssueProgressMode =
   | "append"
   | "off";
 export type ForgeProvider = "github" | "gitlab";
+export type IssueTrackerProvider = ForgeProvider | "multica";
 export type ForgeAuthStatus =
   | "unknown"
   | "ready"

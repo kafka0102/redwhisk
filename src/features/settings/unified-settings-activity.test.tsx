@@ -190,6 +190,8 @@ function setupInvokeCommandMock(state: MockBackendState) {
           prDraft: false,
           confirmCompletionAction: true,
         };
+      case "list_project_issue_sources":
+        return [];
       case "get_issue_board_stage_settings":
         return {
           enablePlanningStage: true,

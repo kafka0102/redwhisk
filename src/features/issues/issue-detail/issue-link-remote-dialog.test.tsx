@@ -15,6 +15,7 @@ import {
   previewPublishIssueToRemote,
   publishIssueToRemote,
 } from "./issue-link-commands";
+import { IssueLinkPublishTab } from "./issue-link-publish-tab";
 import { IssueLinkRemoteDialog } from "./issue-link-remote-dialog";
 
 vi.mock("./issue-link-commands", () => ({
@@ -623,5 +624,113 @@ describe("IssueLinkRemoteDialog", () => {
       expect(onLinked).toHaveBeenCalledTimes(1);
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("supports multica source label, publish safety hint, and MUL-12/UUID placeholder", async () => {
+    const user = userEvent.setup();
+    const multicaSource: ProjectIssueSourceSummary = {
+      id: 103,
+      trackerKind: "multica",
+      trackerInstance: "multica.acme.dev",
+      scope: "ws-1/proj-1",
+      enabled: true,
+      defaultProgressMode: "card_plus_milestones",
+    };
+
+    vi.mocked(previewPublishIssueToRemote).mockResolvedValue({
+      title: "本地任务",
+      body: "脱敏正文",
+      labels: [],
+      assignees: [],
+      attachmentsNote: null,
+      targetSource: multicaSource,
+    });
+
+    render(
+      <I18nProvider fixedLocale="zh">
+        <IssueLinkRemoteDialog
+          availableSources={[multicaSource]}
+          issueId={10}
+          open={true}
+          projectId={1}
+          onOpenChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByRole("combobox", { name: "目标来源" }),
+    ).toHaveTextContent("Multica · ws-1/proj-1");
+
+    expect(
+      await screen.findByText(/不会指派远端 Agent 或 Squad/),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "关联已有条目" }));
+    const refInput = screen.getByLabelText("远端 Issue URL 或编号");
+    expect(refInput).toHaveAttribute(
+      "placeholder",
+      expect.stringContaining("MUL-12"),
+    );
+  });
+});
+
+describe("IssueLinkPublishTab", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it("defaults isMultica to false when omitted and only renders the Multica safety hint when isMultica is true", async () => {
+    vi.mocked(previewPublishIssueToRemote).mockResolvedValue({
+      title: "本地任务",
+      body: "脱敏正文",
+      labels: [],
+      assignees: [],
+      attachmentsNote: null,
+      targetSource: SOURCES[0]!,
+    });
+
+    const { rerender } = render(
+      <I18nProvider fixedLocale="zh">
+        <IssueLinkPublishTab
+          busy={false}
+          errorMessage={null}
+          issueId={10}
+          projectId={1}
+          sourceId={101}
+          sourceSelector={<div>source-selector</div>}
+          onBusyChange={vi.fn()}
+          onClose={vi.fn()}
+          onErrorChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByDisplayValue("本地任务")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/不会指派远端 Agent 或 Squad/),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <I18nProvider fixedLocale="zh">
+        <IssueLinkPublishTab
+          busy={false}
+          errorMessage={null}
+          isMultica={true}
+          issueId={10}
+          projectId={1}
+          sourceId={101}
+          sourceSelector={<div>source-selector</div>}
+          onBusyChange={vi.fn()}
+          onClose={vi.fn()}
+          onErrorChange={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      await screen.findByText(/不会指派远端 Agent 或 Squad/),
+    ).toBeInTheDocument();
   });
 });

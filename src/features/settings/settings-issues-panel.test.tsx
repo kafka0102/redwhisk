@@ -94,6 +94,10 @@ vi.mock("./issue-source-commands", () => ({
   inspectProjectIssueConnection: vi.fn(),
 }));
 
+vi.mock("./issue-source-multi-commands", () => ({
+  listProjectIssueSources: vi.fn(async () => []),
+}));
+
 const getSettingsMock = vi.mocked(getProjectIssueSourceSettings);
 const updateSettingsMock = vi.mocked(updateProjectIssueSourceSettings);
 const inspectConnectionMock = vi.mocked(inspectProjectIssueConnection);

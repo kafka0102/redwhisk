@@ -81,7 +81,7 @@ type BoardRecordInput = IssueRecord &
 export interface IssueMirrorView {
   source: "local" | "remote";
   externalNumber: number | null;
-  provider: "github" | "gitlab" | null;
+  provider: "github" | "gitlab" | "multica" | null;
   pullRequestUrl: string | null;
   remoteLabels: string[];
   syncStatus: string | null;
@@ -114,9 +114,11 @@ export function readIssueMirror(issue: IssueBoardRecord): IssueMirrorView {
     provider:
       issue.provider === "gitlab"
         ? "gitlab"
-        : issue.provider === "github"
-          ? "github"
-          : null,
+        : issue.provider === "multica"
+          ? "multica"
+          : issue.provider === "github"
+            ? "github"
+            : null,
     pullRequestUrl:
       issue.pullRequestUrl != null && issue.pullRequestUrl.length > 0
         ? issue.pullRequestUrl
@@ -133,20 +135,30 @@ export function issueNumberLabel(
   mirror: IssueMirrorView,
 ): string {
   if (mirror.source === "remote" && mirror.externalNumber != null) {
-    return `#${mirror.externalNumber}`;
+    return mirror.provider === "multica"
+      ? `MUL-${mirror.externalNumber}`
+      : `#${mirror.externalNumber}`;
   }
   return `#${issueNumber}`;
 }
 
 export function issueForgeBadgeKey(
   mirror: IssueMirrorView,
-): "issues.githubBadge" | "issues.gitlabBadge" | "issues.localBadge" {
+):
+  | "issues.githubBadge"
+  | "issues.gitlabBadge"
+  | "issues.multicaBadge"
+  | "issues.localBadge" {
   if (mirror.source !== "remote") {
     return "issues.localBadge";
   }
-  return mirror.provider === "gitlab"
-    ? "issues.gitlabBadge"
-    : "issues.githubBadge";
+  if (mirror.provider === "gitlab") {
+    return "issues.gitlabBadge";
+  }
+  if (mirror.provider === "multica") {
+    return "issues.multicaBadge";
+  }
+  return "issues.githubBadge";
 }
 
 export function linkedRequestLabel(mirror: IssueMirrorView): string | null {

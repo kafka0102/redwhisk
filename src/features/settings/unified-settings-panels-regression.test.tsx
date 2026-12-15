@@ -143,6 +143,8 @@ function setupDefaultInvokeCommandMock(overrides?: {
           prDraft: false,
           confirmCompletionAction: true,
         };
+      case "list_project_issue_sources":
+        return [];
       case "update_project_settings":
         if (overrides?.updateProjectSettings) {
           return overrides.updateProjectSettings(input);

@@ -144,6 +144,10 @@ function ActiveSourcesBody({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const numericSourceId = Number(sourceIdValue);
+  const selectedSource = enabledSources.find(
+    (source) => String(source.id) === sourceIdValue,
+  );
+  const isMultica = selectedSource?.trackerKind === "multica";
 
   function handleSourceChange(nextValue: string | null): void {
     if (nextValue != null) {
@@ -237,6 +241,7 @@ function ActiveSourcesBody({
           <IssueLinkPublishTab
             busy={busy}
             errorMessage={errorMessage}
+            isMultica={isMultica}
             issueId={issueId}
             projectId={projectId}
             sourceId={numericSourceId}
@@ -264,7 +269,11 @@ function ActiveSourcesBody({
               <Input
                 disabled={busy}
                 id="issue-link-existing-ref"
-                placeholder={t("issues.linkRemoteExistingRefPlaceholder")}
+                placeholder={t(
+                  isMultica
+                    ? "issues.linkRemoteExistingRefMulticaPlaceholder"
+                    : "issues.linkRemoteExistingRefPlaceholder",
+                )}
                 value={remoteRefOrUrl}
                 onChange={(event) => setRemoteRefOrUrl(event.target.value)}
               />
@@ -327,6 +336,11 @@ function ActiveSourcesBody({
 }
 
 function formatSourceLabel(source: ProjectIssueSourceSummary): string {
-  const provider = source.trackerKind === "gitlab" ? "GitLab" : "GitHub";
+  const provider =
+    source.trackerKind === "gitlab"
+      ? "GitLab"
+      : source.trackerKind === "multica"
+        ? "Multica"
+        : "GitHub";
   return `${provider} · ${source.scope}`;
 }
