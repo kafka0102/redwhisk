@@ -106,6 +106,16 @@ mod seven_stage_create_tests;
 #[cfg(test)]
 mod seven_stage_transition_tests;
 #[cfg(test)]
+mod t09_completion_e2e_tests;
+#[cfg(test)]
+mod t09_e2e_fixtures;
+#[cfg(test)]
+mod t09_outbox_e2e_tests;
+#[cfg(test)]
+mod t09_outbox_resilience_e2e_tests;
+#[cfg(test)]
+mod t09_publish_link_sync_e2e_tests;
+#[cfg(test)]
 mod tracker_port_sync_tests;
 #[cfg(test)]
 mod tracker_port_tests;
