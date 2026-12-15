@@ -219,6 +219,70 @@ impl<'connection> IssueRepository<'connection> {
         find_by_id_on_connection(transaction, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
     }
 
+    pub fn insert_child_in_transaction(
+        transaction: &Transaction<'_>,
+        project_id: i64,
+        parent_issue_id: i64,
+        stage: i64,
+        title: &str,
+        description: &str,
+        label_ids_json: &str,
+        status: IssueStatus,
+    ) -> rusqlite::Result<IssueRecord> {
+        let number: i64 = transaction.query_row(
+            "SELECT COALESCE(MAX(number), 0) + 1 FROM issues WHERE project_id = ?1",
+            params![project_id],
+            |row| row.get(0),
+        )?;
+        transaction.execute(
+            "INSERT INTO issues (project_id, number, title, description, label_ids, status, parent_issue_id, stage, created_at, updated_at, status_changed_at)
+             VALUES (
+               ?1,
+               ?2,
+               ?3,
+               ?4,
+               ?5,
+               ?6,
+               ?7,
+               ?8,
+               CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER),
+               CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER),
+               CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+             )",
+            params![
+                project_id,
+                number,
+                title,
+                description,
+                label_ids_json,
+                issue_status_to_str(&status),
+                parent_issue_id,
+                stage
+            ],
+        )?;
+
+        let id = transaction.last_insert_rowid();
+        find_by_id_on_connection(transaction, id)?.ok_or(rusqlite::Error::QueryReturnedNoRows)
+    }
+
+    pub fn list_children_by_parent_id(
+        connection: &Connection,
+        project_id: i64,
+        parent_issue_id: i64,
+    ) -> rusqlite::Result<Vec<IssueRecord>> {
+        let mut statement = connection.prepare(&format!(
+            "{ISSUE_SELECT_SQL}
+             WHERE issues.project_id = ?1
+               AND issues.parent_issue_id = ?2
+               AND issues.del = 0
+             ORDER BY issues.stage ASC, issues.number ASC, issues.id ASC"
+        ))?;
+        let rows = statement
+            .query_map(params![project_id, parent_issue_id], issue_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     pub fn update_title_and_description(
         &self,
         project_id: i64,
@@ -529,6 +593,8 @@ fn issue_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<IssueRecord> {
         updated_at: row.get(16)?,
         number: row.get(17)?,
         status_changed_at: row.get(18)?,
+        parent_issue_id: row.get(19)?,
+        stage: row.get(20)?,
     })
 }
 

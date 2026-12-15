@@ -165,6 +165,7 @@ fn workflow_data_dir_entrypoints_and_failure_paths_work_end_to_end() {
                 command: String::new(),
                 timeout_sec: 120,
                 approval_checklist: "检查测试".to_string(),
+                sub_workflow_id: None,
             }],
         },
     )

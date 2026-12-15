@@ -1,5 +1,7 @@
 mod archive;
 mod attachment;
+pub mod child_issue_commands;
+pub mod child_issue_service;
 pub mod commands;
 pub mod comment_commands;
 pub mod completion;
@@ -44,6 +46,8 @@ mod antigravity_tui_archive_tests;
 mod attachment_same_name_tests;
 #[cfg(test)]
 mod backlog_and_complete_cleanup_tests;
+#[cfg(test)]
+mod child_issue_service_tests;
 #[cfg(test)]
 mod complete_attachment_cleanup_tests;
 #[cfg(test)]

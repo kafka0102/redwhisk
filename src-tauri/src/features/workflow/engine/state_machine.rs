@@ -18,6 +18,10 @@ use super::gate_submit::submit_gate_result_impl;
 use super::human_gate::apply_human_gate_decision_impl;
 use super::init::initialize_run_impl;
 use super::rework::{apply_auto_rework, find_rework_target};
+use super::subworkflow_barrier::{
+    handle_child_barrier_resolved_impl, handle_subworkflow_finished_impl,
+};
+pub use super::subworkflow_barrier::{ChildBarrierResolvedInput, SubWorkflowFinishedInput};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InitializeRunInput {
@@ -29,6 +33,9 @@ pub struct InitializeRunInput {
     pub snapshot: WorkflowSnapshotPayload,
     pub source_session_id: Option<i64>,
     pub workspace_path: Option<String>,
+    pub parent_run_id: Option<i64>,
+    pub parent_node_id: Option<String>,
+    pub nesting_depth: i64,
     pub now_ms: i64,
 }
 
@@ -316,6 +323,20 @@ pub fn apply_human_gate_decision(
     apply_human_gate_decision_impl(state, action, now_ms)
 }
 
+pub fn handle_subworkflow_finished(
+    state: EngineState,
+    input: SubWorkflowFinishedInput,
+) -> Result<EngineTransition, EngineError> {
+    handle_subworkflow_finished_impl(state, input)
+}
+
+pub fn handle_child_barrier_resolved(
+    state: EngineState,
+    input: ChildBarrierResolvedInput,
+) -> Result<EngineTransition, EngineError> {
+    handle_child_barrier_resolved_impl(state, input)
+}
+
 pub fn cancel_run(
     mut state: EngineState,
     input: CancelRunInput,
@@ -330,7 +351,10 @@ pub fn cancel_run(
     let mut session_ids = Vec::new();
     let mut script_node_ids = Vec::new();
     for node in &mut state.nodes {
-        if node.status == WorkflowRunNodeStatus::Running {
+        if matches!(
+            node.status,
+            WorkflowRunNodeStatus::Running | WorkflowRunNodeStatus::WaitingChildren
+        ) {
             if let Some(sid) = node.session_id {
                 session_ids.push(sid);
             }

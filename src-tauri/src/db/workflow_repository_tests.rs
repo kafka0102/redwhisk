@@ -39,6 +39,7 @@ fn sample_node(id: &str, name: &str, member_id: Option<i64>) -> WorkflowNodeConf
         command: String::new(),
         timeout_sec: 300,
         approval_checklist: String::new(),
+        sub_workflow_id: None,
     }
 }
 

@@ -7,6 +7,8 @@ use crate::types::workflow_run::{
 
 use super::sanitize::sanitize_event_payload;
 
+pub const MAX_SUBWORKFLOW_DEPTH: i64 = 3;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EngineErrorKind {
     AlreadySubmitted,
@@ -83,6 +85,20 @@ pub enum EngineEffect {
         run_id: i64,
         session_ids: Vec<i64>,
         script_node_ids: Vec<String>,
+    },
+    LaunchSubWorkflow {
+        parent_run_id: i64,
+        parent_node_id: String,
+        attempt: i64,
+        sub_workflow_id: i64,
+        nesting_depth: i64,
+        workspace_path: Option<String>,
+    },
+    DispatchChildIssueStageBarrier {
+        run_id: i64,
+        node_id: String,
+        issue_id: i64,
+        attempt: i64,
     },
 }
 

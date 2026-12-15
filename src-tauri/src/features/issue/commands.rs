@@ -3,6 +3,7 @@ use std::path::Path;
 use tauri::Emitter;
 use tauri::State;
 
+use super::child_issue_commands::sync_child_barrier_if_terminal;
 use super::cross_project_board::{load_issue_board_for_scope_in_data_dir, IssueBoardQuery};
 use super::detail_read::read_issue_detail_in_data_dir;
 use super::github_issue_mirror::{sync_connected_issues_with_secrets, IssueBoardListResponse};
@@ -66,11 +67,7 @@ pub async fn list_issues(
         )
     })
     .await
-    .map_err(|error| {
-        CommandError::new(CommandErrorCode::IssuePersistenceFailed, "Issue 查询失败。")
-            .with_reason("queryFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })??;
+    .map_err(|e| issue_join_err("Failed to query issues.", "queryFailed", e))??;
     Ok(response)
 }
 
@@ -95,14 +92,7 @@ pub async fn sync_project_issues(
         Ok(result)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::IssuePersistenceFailed,
-            "Failed to sync GitHub issues.",
-        )
-        .with_reason("syncFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    .map_err(|e| issue_join_err("Failed to sync GitHub issues.", "syncFailed", e))?
 }
 
 #[tauri::command]
@@ -116,14 +106,7 @@ pub async fn get_issue_sync_status(
         get_issue_sync_status_in_data_dir(&data_dir, project_id)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::IssuePersistenceFailed,
-            "Failed to read GitHub issue sync status.",
-        )
-        .with_reason("queryFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    .map_err(|e| issue_join_err("Failed to read GitHub issue sync status.", "queryFailed", e))?
 }
 
 pub fn sync_project_issues_in_data_dir(
@@ -234,11 +217,7 @@ pub async fn create_issue(
         Ok(created)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(CommandErrorCode::IssuePersistenceFailed, "Issue 保存失败。")
-            .with_reason("saveFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    .map_err(|e| issue_join_err("Failed to save issue.", "saveFailed", e))?
 }
 
 #[tauri::command]
@@ -254,11 +233,7 @@ pub async fn update_issue(
         Ok(updated)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(CommandErrorCode::IssuePersistenceFailed, "Issue 保存失败。")
-            .with_reason("saveFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    .map_err(|e| issue_join_err("Failed to save issue.", "saveFailed", e))?
 }
 
 #[tauri::command]
@@ -272,13 +247,12 @@ pub async fn preview_issue_attachment(
         IssueService::preview_issue_attachment_in_data_dir(data_dir, input)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::IssuePersistenceFailed,
-            "Issue 附件预览失败。",
+    .map_err(|e| {
+        issue_join_err(
+            "Failed to preview issue attachment.",
+            "attachmentPreviewFailed",
+            e,
         )
-        .with_reason("attachmentPreviewFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?
 }
 
@@ -293,13 +267,12 @@ pub async fn export_issue_attachment(
         IssueService::export_issue_attachment_in_data_dir(data_dir, input)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::IssuePersistenceFailed,
-            "Issue 附件导出失败。",
+    .map_err(|e| {
+        issue_join_err(
+            "Failed to export issue attachment.",
+            "attachmentExportFailed",
+            e,
         )
-        .with_reason("attachmentExportFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?
 }
 
@@ -314,13 +287,12 @@ pub async fn save_issue_attachment_draft(
         IssueService::save_issue_attachment_draft_in_data_dir(data_dir, input)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::IssuePersistenceFailed,
-            "Issue 附件草稿保存失败。",
+    .map_err(|e| {
+        issue_join_err(
+            "Failed to save issue attachment draft.",
+            "attachmentDraftSaveFailed",
+            e,
         )
-        .with_reason("attachmentDraftSaveFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?
 }
 
@@ -358,8 +330,9 @@ pub async fn advance_issue_status(
     let agent_sessions = state.agent_sessions.clone();
     let project_terminals = state.project_terminals.clone();
     let workflow_runtime = state.workflow_runtime.clone();
+    let broadcaster = state.agent_event_broadcaster.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        advance_issue_status_with_runtime_cleanup(
+        let issue = advance_issue_status_with_runtime_cleanup(
             Some(&app),
             &data_dir,
             &pty_sessions,
@@ -367,17 +340,19 @@ pub async fn advance_issue_status(
             &project_terminals,
             &workflow_runtime,
             input,
-        )
+        )?;
+        sync_child_barrier_if_terminal(
+            &data_dir,
+            &pty_sessions,
+            &agent_sessions,
+            &broadcaster,
+            &workflow_runtime,
+            &issue,
+        );
+        Ok(issue)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::IssuePersistenceFailed,
-            "Issue 状态更新失败。",
-        )
-        .with_reason("statusUpdateFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    .map_err(|e| issue_join_err("Failed to update issue status.", "statusUpdateFailed", e))?
 }
 
 #[tauri::command]
@@ -391,6 +366,8 @@ pub async fn complete_issue_manual(
     let agent_sessions = state.agent_sessions.clone();
     let project_terminals = state.project_terminals.clone();
     let outbox_worker = state.outbox_worker.clone();
+    let broadcaster = state.agent_event_broadcaster.clone();
+    let workflow_runtime = state.workflow_runtime.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let issue = AgentSessionService::complete_issue_manual_in_data_dir(
             &data_dir,
@@ -414,14 +391,18 @@ pub async fn complete_issue_manual(
             );
         }
         emit_project_list_changed(&app, issue.project_id, "issue_activity");
+        sync_child_barrier_if_terminal(
+            &data_dir,
+            &pty_sessions,
+            &agent_sessions,
+            &broadcaster,
+            &workflow_runtime,
+            &issue,
+        );
         Ok(issue)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(CommandErrorCode::IssuePersistenceFailed, "Issue 完成失败。")
-            .with_reason("completeFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    .map_err(|e| issue_join_err("Failed to complete issue.", "completeFailed", e))?
 }
 
 #[tauri::command]
@@ -435,6 +416,8 @@ pub async fn complete_issue_clean(
     let agent_sessions = state.agent_sessions.clone();
     let project_terminals = state.project_terminals.clone();
     let outbox_worker = state.outbox_worker.clone();
+    let broadcaster = state.agent_event_broadcaster.clone();
+    let workflow_runtime = state.workflow_runtime.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let issue = AgentSessionService::complete_issue_clean_in_data_dir(
             &data_dir,
@@ -458,14 +441,18 @@ pub async fn complete_issue_clean(
             );
         }
         emit_project_list_changed(&app, issue.project_id, "issue_activity");
+        sync_child_barrier_if_terminal(
+            &data_dir,
+            &pty_sessions,
+            &agent_sessions,
+            &broadcaster,
+            &workflow_runtime,
+            &issue,
+        );
         Ok(issue)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(CommandErrorCode::IssuePersistenceFailed, "Issue 完成失败。")
-            .with_reason("completeFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    .map_err(|e| issue_join_err("Failed to complete issue.", "completeFailed", e))?
 }
 
 #[tauri::command]
@@ -479,6 +466,8 @@ pub async fn complete_issue_flow(
     let agent_sessions = state.agent_sessions.clone();
     let project_terminals = state.project_terminals.clone();
     let outbox_worker = state.outbox_worker.clone();
+    let broadcaster = state.agent_event_broadcaster.clone();
+    let workflow_runtime = state.workflow_runtime.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = IssueService::complete_issue_flow_in_data_dir(
             &data_dir,
@@ -503,15 +492,19 @@ pub async fn complete_issue_flow(
                 );
             }
             emit_project_list_changed(&app, result.issue.project_id, "issue_activity");
+            sync_child_barrier_if_terminal(
+                &data_dir,
+                &pty_sessions,
+                &agent_sessions,
+                &broadcaster,
+                &workflow_runtime,
+                &result.issue,
+            );
         }
         Ok(result)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(CommandErrorCode::IssuePersistenceFailed, "Issue 完成失败。")
-            .with_reason("completeFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    .map_err(|e| issue_join_err("Failed to complete issue.", "completeFailed", e))?
 }
 
 #[tauri::command]
@@ -573,6 +566,8 @@ pub async fn detect_agent_commit_completion(
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
     let outbox_worker = state.outbox_worker.clone();
+    let broadcaster = state.agent_event_broadcaster.clone();
+    let workflow_runtime = state.workflow_runtime.clone();
     tauri::async_runtime::spawn_blocking(move || {
         AgentSessionService::reconcile_unrecoverable_running_sessions_in_data_dir(
             &data_dir,
@@ -580,20 +575,28 @@ pub async fn detect_agent_commit_completion(
             &pty_sessions,
             &agent_sessions,
         )?;
-        let result = IssueService::detect_agent_commit_completion_in_data_dir(data_dir, input)?;
+        let result =
+            IssueService::detect_agent_commit_completion_in_data_dir(data_dir.clone(), input)?;
         if result.outcome == crate::types::issue::DetectAgentCommitCompletionOutcome::Completed {
             outbox_worker.notify();
+            sync_child_barrier_if_terminal(
+                &data_dir,
+                &pty_sessions,
+                &agent_sessions,
+                &broadcaster,
+                &workflow_runtime,
+                &result.issue,
+            );
         }
         Ok(result)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::IssuePersistenceFailed,
-            "Issue 完成检测失败。",
+    .map_err(|e| {
+        issue_join_err(
+            "Failed to detect agent commit completion.",
+            "completeDetectionFailed",
+            e,
         )
-        .with_reason("completeDetectionFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?
 }
 
@@ -616,14 +619,7 @@ pub async fn get_issue_summary(
         IssueService::get_issue_summary_in_data_dir(data_dir, input)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::IssuePersistenceFailed,
-            "Issue 摘要读取失败。",
-        )
-        .with_reason("summaryReadFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    .map_err(|e| issue_join_err("Failed to read issue summary.", "summaryReadFailed", e))?
 }
 
 #[tauri::command]
@@ -635,14 +631,7 @@ pub async fn get_issue_detail(
     let data_dir = prepare_issue_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || read_issue_detail_in_data_dir(data_dir, input))
         .await
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::IssuePersistenceFailed,
-                "Failed to read issue detail.",
-            )
-            .with_reason("detailReadFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?
+        .map_err(|e| issue_join_err("Failed to read issue detail.", "detailReadFailed", e))?
 }
 
 #[tauri::command]
@@ -719,11 +708,7 @@ pub async fn delete_issue(
         Ok(result)
     })
     .await
-    .map_err(|error| {
-        CommandError::new(CommandErrorCode::IssuePersistenceFailed, "Issue 删除失败。")
-            .with_reason("deleteFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    .map_err(|e| issue_join_err("Failed to delete issue.", "deleteFailed", e))?
 }
 
 #[tauri::command]
@@ -797,4 +782,14 @@ pub(crate) fn prepare_issue_data_dir(
     }
 
     Ok(data_dir)
+}
+
+fn issue_join_err(
+    message: &str,
+    reason: &'static str,
+    error: impl std::fmt::Display,
+) -> CommandError {
+    CommandError::new(CommandErrorCode::IssuePersistenceFailed, message)
+        .with_reason(reason)
+        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
 }

@@ -132,6 +132,7 @@ impl WorkflowEngineService<'_> {
                 &tr.state.nodes,
                 &persisted_events,
             );
+            self.notify_parent_subworkflow_if_terminal(&db.connection, &tr.state.run);
             results.push(load_run_detail(&db.connection, run_id)?);
         }
         for run_id in plan.preserved_run_ids {

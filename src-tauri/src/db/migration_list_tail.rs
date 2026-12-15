@@ -66,6 +66,10 @@ pub(super) const MULTICA_MULTI_SOURCE_AND_CURSORS_MIGRATION_VERSION: &str =
     "0080_multica_multi_source_and_cursors";
 pub(super) const MULTICA_MULTI_SOURCE_AND_CURSORS_MIGRATION_SQL: &str =
     include_str!("../../migrations/0080_multica_multi_source_and_cursors.sql");
+pub(super) const SUBWORKFLOW_AND_CHILD_ISSUES_STAGE_MIGRATION_VERSION: &str =
+    "0081_subworkflow_and_child_issues_stage";
+pub(super) const SUBWORKFLOW_AND_CHILD_ISSUES_STAGE_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0081_subworkflow_and_child_issues_stage.sql");
 
 pub(super) fn should_skip_tail_migration(
     connection: &rusqlite::Connection,
@@ -174,6 +178,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: MULTICA_MULTI_SOURCE_AND_CURSORS_MIGRATION_VERSION,
             sql: MULTICA_MULTI_SOURCE_AND_CURSORS_MIGRATION_SQL,
+        },
+        Migration {
+            version: SUBWORKFLOW_AND_CHILD_ISSUES_STAGE_MIGRATION_VERSION,
+            sql: SUBWORKFLOW_AND_CHILD_ISSUES_STAGE_MIGRATION_SQL,
         },
     ]
 }
@@ -405,3 +413,7 @@ mod migration_0078_tests;
 #[cfg(test)]
 #[path = "migration_0080_tests.rs"]
 mod migration_0080_tests;
+
+#[cfg(test)]
+#[path = "migration_0081_tests.rs"]
+mod migration_0081_tests;

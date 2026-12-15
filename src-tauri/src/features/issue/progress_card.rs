@@ -143,6 +143,7 @@ fn node_status_label(status: WorkflowRunNodeStatus) -> &'static str {
         WorkflowRunNodeStatus::Pending => "pending",
         WorkflowRunNodeStatus::Running => "running",
         WorkflowRunNodeStatus::WaitingApproval => "waiting_approval",
+        WorkflowRunNodeStatus::WaitingChildren => "waiting_children",
         WorkflowRunNodeStatus::Succeeded => "succeeded",
         WorkflowRunNodeStatus::Skipped => "skipped",
         WorkflowRunNodeStatus::Stale => "stale",

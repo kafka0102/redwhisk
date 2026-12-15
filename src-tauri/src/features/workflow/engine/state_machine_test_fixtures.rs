@@ -31,6 +31,7 @@ pub fn node_cfg(id: &str, node_type: WorkflowNodeType) -> WorkflowNodeConfig {
         },
         timeout_sec: 120,
         approval_checklist: String::new(),
+        sub_workflow_id: None,
     }
 }
 
@@ -137,6 +138,9 @@ pub fn init_input(run_id: i64, snapshot: WorkflowSnapshotPayload) -> InitializeR
         snapshot,
         source_session_id: None,
         workspace_path: Some("/tmp/repo-worktree".to_string()),
+        parent_run_id: None,
+        parent_node_id: None,
+        nesting_depth: 0,
         now_ms: 1_000,
     }
 }

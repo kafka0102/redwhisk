@@ -271,12 +271,21 @@ fn handle_create_issue(
                         .collect()
                 })
                 .unwrap_or_default();
+            let parent_issue_ref = payload
+                .get("parentIssueRef")
+                .or_else(|| payload.get("parent_issue_ref"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            let stage = payload.get("stage").and_then(Value::as_i64);
             port.create_issue_with_token(&ForgeIssueDraft {
                 title,
                 body,
                 labels,
                 assignees,
-                ..Default::default()
+                parent_issue_ref,
+                stage,
             })?
         }
     };

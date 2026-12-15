@@ -11,7 +11,7 @@ use crate::types::workflow_run::{
     WorkflowRunRecord, WorkflowRunStatus, WorkflowWorkspaceMode,
 };
 
-pub(super) const RUN_COLUMNS: &str = "id, project_id, issue_id, workflow_definition_id, team_id, workflow_name_snapshot, team_name_snapshot, snapshot_json, status, revision, active_node_id, anchor_session_id, source_session_id, workspace_mode, workspace_path, target_branch, started_at, finished_at, updated_at";
+pub(super) const RUN_COLUMNS: &str = "id, project_id, issue_id, workflow_definition_id, team_id, workflow_name_snapshot, team_name_snapshot, snapshot_json, status, revision, active_node_id, anchor_session_id, source_session_id, workspace_mode, workspace_path, target_branch, parent_run_id, parent_node_id, nesting_depth, started_at, finished_at, updated_at";
 pub(super) const NODE_COLUMNS: &str = "id, run_id, node_id, node_order, name, node_type, status, attempt, rework_count, max_reworks, reject_to_node_id, require_confirm_after, report_mode, team_member_id, member_name_snapshot, agent_type_snapshot, session_id, gate_decision, gate_reason, summary, gate_result_json, skip_reason, waiting_reason, started_at, finished_at, updated_at";
 pub(super) const EVENT_COLUMNS: &str = "seq, run_id, issue_id, project_id, node_id, event_type, attempt, rework_count, payload_json, created_at";
 
@@ -130,9 +130,12 @@ pub(super) fn run_from_row(row: &Row<'_>) -> rusqlite::Result<WorkflowRunRecord>
         workspace_mode: db_enum(row.get(13)?, WorkflowWorkspaceMode::from_db_str)?,
         workspace_path: row.get(14)?,
         target_branch: row.get(15)?,
-        started_at: row.get(16)?,
-        finished_at: row.get(17)?,
-        updated_at: row.get(18)?,
+        parent_run_id: row.get(16)?,
+        parent_node_id: row.get(17)?,
+        nesting_depth: row.get(18)?,
+        started_at: row.get(19)?,
+        finished_at: row.get(20)?,
+        updated_at: row.get(21)?,
     })
 }
 

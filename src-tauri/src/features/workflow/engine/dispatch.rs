@@ -6,7 +6,9 @@ use crate::types::workflow_run::{
     WorkflowRunStatus,
 };
 
-use super::effects::{EngineEffect, EngineError, EngineErrorKind, EngineState, RunEventDraft};
+use super::effects::{
+    EngineEffect, EngineError, EngineErrorKind, EngineState, RunEventDraft, MAX_SUBWORKFLOW_DEPTH,
+};
 use super::init::resolve_member_and_profile;
 
 pub(super) fn ensure_run_status(
@@ -138,10 +140,12 @@ pub(super) fn advance_or_complete(
         json!({ "status": "completed", "revision": state.run.revision }),
         now_ms,
     ));
-    effects.push(EngineEffect::AdvanceIssueToReview {
-        run_id: state.run.id,
-        issue_id: state.run.issue_id,
-    });
+    if state.run.parent_run_id.is_none() {
+        effects.push(EngineEffect::AdvanceIssueToReview {
+            run_id: state.run.id,
+            issue_id: state.run.issue_id,
+        });
+    }
 }
 
 pub(super) fn dispatch_node(
@@ -244,6 +248,83 @@ pub(super) fn dispatch_node(
                 now_ms,
                 events,
             );
+        }
+        WorkflowNodeType::SubWorkflow => {
+            let Some(sub_workflow_id) = cfg.sub_workflow_id.filter(|&id| id > 0) else {
+                fail_node_and_run(
+                    state,
+                    idx,
+                    "subworkflow_missing",
+                    Some("Sub-workflow node has no valid target workflow.".to_string()),
+                    json!({ "nodeType": "sub_workflow", "waitingReason": "subworkflow_missing" }),
+                    now_ms,
+                    events,
+                );
+                return;
+            };
+            let next_depth = state.run.nesting_depth + 1;
+            if next_depth > MAX_SUBWORKFLOW_DEPTH {
+                fail_node_and_run(
+                    state,
+                    idx,
+                    "subworkflow_depth_exceeded",
+                    Some(format!(
+                        "Sub-workflow nesting depth {next_depth} exceeds maximum {MAX_SUBWORKFLOW_DEPTH}."
+                    )),
+                    json!({
+                        "nodeType": "sub_workflow",
+                        "waitingReason": "subworkflow_depth_exceeded",
+                        "nestingDepth": next_depth,
+                        "maxDepth": MAX_SUBWORKFLOW_DEPTH,
+                    }),
+                    now_ms,
+                    events,
+                );
+                return;
+            }
+            node.status = WorkflowRunNodeStatus::Running;
+            state.run.status = WorkflowRunStatus::Running;
+            events.push(RunEventDraft::sanitized(
+                &state.run,
+                Some(node.node_id.clone()),
+                WorkflowRunEventType::NodeStarted,
+                node.attempt,
+                node.rework_count,
+                json!({
+                    "nodeType": "sub_workflow",
+                    "attempt": node.attempt,
+                    "subWorkflowId": sub_workflow_id,
+                    "nestingDepth": next_depth,
+                }),
+                now_ms,
+            ));
+            effects.push(EngineEffect::LaunchSubWorkflow {
+                parent_run_id: state.run.id,
+                parent_node_id: node.node_id.clone(),
+                attempt: node.attempt,
+                sub_workflow_id,
+                nesting_depth: next_depth,
+                workspace_path: state.run.workspace_path.clone(),
+            });
+        }
+        WorkflowNodeType::ChildIssues => {
+            node.status = WorkflowRunNodeStatus::WaitingChildren;
+            state.run.status = WorkflowRunStatus::Running;
+            events.push(RunEventDraft::sanitized(
+                &state.run,
+                Some(node.node_id.clone()),
+                WorkflowRunEventType::NodeStarted,
+                node.attempt,
+                node.rework_count,
+                json!({ "nodeType": "child_issues", "attempt": node.attempt }),
+                now_ms,
+            ));
+            effects.push(EngineEffect::DispatchChildIssueStageBarrier {
+                run_id: state.run.id,
+                node_id: node.node_id.clone(),
+                issue_id: state.run.issue_id,
+                attempt: node.attempt,
+            });
         }
     }
 }

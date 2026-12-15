@@ -30,6 +30,7 @@ use super::state_machine::{
     apply_human_gate_decision, cancel_run, complete_interactive_node, initialize_run,
     CancelRunInput, CompleteInteractiveNodeInput, InitializeRunInput,
 };
+use super::subworkflow_runtime::SubWorkflowParent;
 
 pub struct WorkflowEngineService<'a> {
     pub(super) data_dir: &'a Path,
@@ -60,8 +61,29 @@ impl<'a> WorkflowEngineService<'a> {
         &self,
         input: StartWorkflowRunInput,
     ) -> Result<WorkflowRunDetail, CommandError> {
-        let issue_lock = self.runtime.issue_lock(input.issue_id);
-        let _issue_guard = issue_lock.lock().unwrap_or_else(|p| p.into_inner());
+        self.start_workflow_run_with_parent(input, None, None)
+    }
+
+    pub(super) fn start_workflow_run_with_parent(
+        &self,
+        input: StartWorkflowRunInput,
+        parent: Option<SubWorkflowParent>,
+        inherited_workspace_path: Option<String>,
+    ) -> Result<WorkflowRunDetail, CommandError> {
+        let issue_lock = parent
+            .is_none()
+            .then(|| self.runtime.issue_lock(input.issue_id));
+        let _issue_guard = issue_lock
+            .as_ref()
+            .map(|l| l.lock().unwrap_or_else(|p| p.into_inner()));
+        if let Some(ref p) = parent {
+            if p.nesting_depth > super::effects::MAX_SUBWORKFLOW_DEPTH {
+                return Err(validation_err(
+                    "subworkflowDepthExceeded",
+                    "Sub-workflow nesting depth exceeds maximum limit.",
+                ));
+            }
+        }
         let db = open_db(self.data_dir)?;
         let project = require_project(&db.connection, input.project_id)?;
         let issue = require_issue(&db.connection, input.project_id, input.issue_id)?;
@@ -79,29 +101,33 @@ impl<'a> WorkflowEngineService<'a> {
             .with_reason("onlyBacklogCanStart"));
         }
         let repo = WorkflowRunRepository::new(&db.connection);
-        let active = repo
-            .list_runs(&WorkflowRunListFilter {
-                issue_id: Some(issue.id),
-                statuses: Some(vec![
-                    WorkflowRunStatus::Running,
-                    WorkflowRunStatus::WaitingApproval,
-                    WorkflowRunStatus::Failed,
-                ]),
-                ..Default::default()
-            })
-            .map_err(persistence_err)?;
-        if !active.is_empty() {
-            return Err(CommandError::new(
-                CommandErrorCode::AgentSessionAlreadyExists,
-                "This Issue already has an active workflow run.",
-            )
-            .with_reason("workflowActiveRunExists"));
+        if parent.is_none() {
+            let active = repo
+                .list_runs(&WorkflowRunListFilter {
+                    issue_id: Some(issue.id),
+                    statuses: Some(vec![
+                        WorkflowRunStatus::Running,
+                        WorkflowRunStatus::WaitingApproval,
+                        WorkflowRunStatus::Failed,
+                    ]),
+                    ..Default::default()
+                })
+                .map_err(persistence_err)?;
+            if !active.is_empty() {
+                return Err(CommandError::new(
+                    CommandErrorCode::AgentSessionAlreadyExists,
+                    "This Issue already has an active workflow run.",
+                )
+                .with_reason("workflowActiveRunExists"));
+            }
         }
 
         let execution =
             resolve_execution_snapshot(&db.connection, input.workflow_id, input.team_id)?;
 
-        let reusable_ws = if input.workspace_mode == WorkflowWorkspaceMode::Worktree {
+        let reusable_ws = if let Some(ws) = inherited_workspace_path {
+            Some(ws)
+        } else if input.workspace_mode == WorkflowWorkspaceMode::Worktree {
             WorktreeRefcountRepository::new(&db.connection)
                 .find_latest_reusable_by_issue_id(input.project_id, input.issue_id)
                 .map_err(persistence_err)?
@@ -133,6 +159,9 @@ impl<'a> WorkflowEngineService<'a> {
             snapshot,
             source_session_id: input.source_session_id,
             workspace_path: reusable_ws,
+            parent_run_id: parent.as_ref().map(|p| p.parent_run_id),
+            parent_node_id: parent.as_ref().map(|p| p.parent_node_id.clone()),
+            nesting_depth: parent.as_ref().map_or(0, |p| p.nesting_depth),
             now_ms,
         })
         .map_err(map_engine_error)?;
@@ -176,6 +205,9 @@ impl<'a> WorkflowEngineService<'a> {
                         workspace_mode: run_state.workspace_mode,
                         workspace_path: run_state.workspace_path.clone(),
                         target_branch: run_state.target_branch.clone(),
+                        parent_run_id: run_state.parent_run_id,
+                        parent_node_id: run_state.parent_node_id.clone(),
+                        nesting_depth: run_state.nesting_depth,
                         started_at: run_state.started_at,
                         finished_at: run_state.finished_at,
                         updated_at: run_state.updated_at,
@@ -193,28 +225,41 @@ impl<'a> WorkflowEngineService<'a> {
             (detail.run.id, events)
         };
 
-        let run_lock = self.runtime.run_lock(created_run_id);
-        let _run_guard = run_lock.lock().unwrap_or_else(|p| p.into_inner());
-        let detail = load_run_detail(&db.connection, created_run_id)?;
-        let rewritten_effects = rewrite_effects_run_id(transition.effects, created_run_id);
-        if let Err(err) =
-            self.execute_post_commit_effects(&db.connection, &detail.run, rewritten_effects, false)
-        {
-            let _ = db.connection.execute(
-                "DELETE FROM workflow_runs WHERE id = ?1",
-                params![created_run_id],
-            );
-            if status_changed_on_start {
-                if let Ok(tx) = db.connection.unchecked_transaction() {
-                    let _ = IssueRepository::update_status_in_transaction(
-                        &tx,
+        let deferred_actions = {
+            let run_lock = self.runtime.run_lock(created_run_id);
+            let _run_guard = run_lock.lock().unwrap_or_else(|p| p.into_inner());
+            let detail = load_run_detail(&db.connection, created_run_id)?;
+            let rewritten_effects = rewrite_effects_run_id(transition.effects, created_run_id);
+            match self.execute_post_commit_effects(
+                &db.connection,
+                &detail.run,
+                rewritten_effects,
+                false,
+            ) {
+                Ok(actions) => actions,
+                Err(err) => {
+                    rollback_failed_run_start(
+                        &db.connection,
+                        created_run_id,
                         input.project_id,
                         input.issue_id,
+                        status_changed_on_start,
                         prev_issue_status,
                     );
-                    let _ = tx.commit();
+                    return Err(err);
                 }
             }
+        };
+        if let Err(err) = self.execute_deferred_cross_run_actions(&db.connection, deferred_actions)
+        {
+            rollback_failed_run_start(
+                &db.connection,
+                created_run_id,
+                input.project_id,
+                input.issue_id,
+                status_changed_on_start,
+                prev_issue_status,
+            );
             return Err(err);
         }
         let final_detail = load_run_detail(&db.connection, created_run_id)?;
@@ -308,9 +353,13 @@ impl<'a> WorkflowEngineService<'a> {
         run_id: i64,
         reason: Option<String>,
     ) -> Result<WorkflowRunDetail, CommandError> {
-        self.apply_transition_on_run(run_id, |state, now_ms| {
+        let detail = self.apply_transition_on_run(run_id, |state, now_ms| {
             cancel_run(state, CancelRunInput { reason, now_ms })
-        })
+        })?;
+        if let Ok(db) = open_db(self.data_dir) {
+            self.cancel_active_child_runs(&db.connection, run_id);
+        }
+        Ok(detail)
     }
 
     pub(super) fn apply_transition_on_run<F>(
@@ -346,54 +395,93 @@ impl<'a> WorkflowEngineService<'a> {
         P: FnOnce(&Connection, &WorkflowRunDetail) -> Result<(), CommandError>,
         F: FnOnce(EngineState, i64) -> Result<EngineTransition, EngineError>,
     {
-        let lock = self.runtime.run_lock(run_id);
-        let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
         let db = open_db(self.data_dir).map_err(|e| (None, e))?;
-        let prev = load_run_detail(&db.connection, run_id).map_err(|e| (None, e))?;
-        precheck(&db.connection, &prev).map_err(|e| (None, e))?;
-        let prev_updated_at = prev.run.updated_at;
-        let prev_nodes = prev.nodes.clone();
-        let now_ms = current_epoch_millis().map_err(|e| (None, e))?;
-        let transition = op(
-            EngineState {
-                run: prev.run,
-                nodes: prev.nodes,
-            },
-            now_ms,
-        )
-        .map_err(|err| (Some(err.kind), map_engine_error(err)))?;
-        if transition.effects.is_empty()
-            && transition.events.is_empty()
-            && transition.state.run.updated_at == prev_updated_at
-        {
-            return load_run_detail(&db.connection, run_id).map_err(|e| (None, e));
-        }
-        let sessions_to_close = collect_sessions_to_close(&prev_nodes, &transition);
-        let persisted_events = self
-            .commit_transition_db(&db.connection, &transition, &sessions_to_close, now_ms)
+        let effect_res = {
+            let lock = self.runtime.run_lock(run_id);
+            let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
+            let prev = load_run_detail(&db.connection, run_id).map_err(|e| (None, e))?;
+            precheck(&db.connection, &prev).map_err(|e| (None, e))?;
+            let prev_updated_at = prev.run.updated_at;
+            let prev_nodes = prev.nodes.clone();
+            let now_ms = current_epoch_millis().map_err(|e| (None, e))?;
+            let transition = op(
+                EngineState {
+                    run: prev.run,
+                    nodes: prev.nodes,
+                },
+                now_ms,
+            )
+            .map_err(|err| (Some(err.kind), map_engine_error(err)))?;
+            if transition.effects.is_empty()
+                && transition.events.is_empty()
+                && transition.state.run.updated_at == prev_updated_at
+            {
+                return load_run_detail(&db.connection, run_id).map_err(|e| (None, e));
+            }
+            let sessions_to_close = collect_sessions_to_close(&prev_nodes, &transition);
+            let persisted_events = self
+                .commit_transition_db(&db.connection, &transition, &sessions_to_close, now_ms)
+                .map_err(|e| (None, e))?;
+            self.shutdown_closed_sessions(&transition.state.run, &sessions_to_close);
+            self.post_comments_for_transition(
+                &db.connection,
+                &prev_nodes,
+                &transition.state.run,
+                &transition.state.nodes,
+            );
+            emit_transition_events(
+                self.runtime.app_handle(),
+                Some(self.runtime),
+                &transition.state.run,
+                &prev_nodes,
+                &transition.state.nodes,
+                &persisted_events,
+            );
+            self.execute_post_commit_effects(
+                &db.connection,
+                &transition.state.run,
+                transition.effects,
+                true,
+            )
+        };
+        let deferred_actions = match effect_res {
+            Ok(actions) => actions,
+            Err(err) => {
+                if let Ok(detail) = load_run_detail(&db.connection, run_id) {
+                    self.notify_parent_subworkflow_if_terminal(&db.connection, &detail.run);
+                }
+                return Err((None, err));
+            }
+        };
+        self.execute_deferred_cross_run_actions(&db.connection, deferred_actions)
             .map_err(|e| (None, e))?;
-        self.shutdown_closed_sessions(&transition.state.run, &sessions_to_close);
-        self.post_comments_for_transition(
-            &db.connection,
-            &prev_nodes,
-            &transition.state.run,
-            &transition.state.nodes,
-        );
-        emit_transition_events(
-            self.runtime.app_handle(),
-            Some(self.runtime),
-            &transition.state.run,
-            &prev_nodes,
-            &transition.state.nodes,
-            &persisted_events,
-        );
-        self.execute_post_commit_effects(
-            &db.connection,
-            &transition.state.run,
-            transition.effects,
-            true,
-        )
-        .map_err(|e| (None, e))?;
-        load_run_detail(&db.connection, run_id).map_err(|e| (None, e))
+        let final_detail = load_run_detail(&db.connection, run_id).map_err(|e| (None, e))?;
+        self.notify_parent_subworkflow_if_terminal(&db.connection, &final_detail.run);
+        Ok(final_detail)
+    }
+}
+
+fn rollback_failed_run_start(
+    conn: &Connection,
+    created_run_id: i64,
+    project_id: i64,
+    issue_id: i64,
+    status_changed_on_start: bool,
+    prev_issue_status: IssueStatus,
+) {
+    let _ = conn.execute(
+        "DELETE FROM workflow_runs WHERE id = ?1",
+        params![created_run_id],
+    );
+    if status_changed_on_start {
+        if let Ok(tx) = conn.unchecked_transaction() {
+            let _ = IssueRepository::update_status_in_transaction(
+                &tx,
+                project_id,
+                issue_id,
+                prev_issue_status,
+            );
+            let _ = tx.commit();
+        }
     }
 }

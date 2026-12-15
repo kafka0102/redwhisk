@@ -9,6 +9,8 @@ enum StoredNodeType {
     Agent,
     Script,
     Approval,
+    SubWorkflow,
+    ChildIssues,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -53,6 +55,8 @@ struct StoredWorkflowNode {
     timeout_sec: i64,
     #[serde(default)]
     approval_checklist: String,
+    #[serde(default)]
+    sub_workflow_id: Option<i64>,
 }
 
 pub(super) fn encode_workflow_nodes(nodes: &[WorkflowNodeConfig]) -> rusqlite::Result<String> {
@@ -66,6 +70,8 @@ pub(super) fn encode_workflow_nodes(nodes: &[WorkflowNodeConfig]) -> rusqlite::R
                 WorkflowNodeType::Agent => StoredNodeType::Agent,
                 WorkflowNodeType::Script => StoredNodeType::Script,
                 WorkflowNodeType::Approval => StoredNodeType::Approval,
+                WorkflowNodeType::SubWorkflow => StoredNodeType::SubWorkflow,
+                WorkflowNodeType::ChildIssues => StoredNodeType::ChildIssues,
             },
             enabled: node.enabled,
             optional: node.optional,
@@ -83,6 +89,7 @@ pub(super) fn encode_workflow_nodes(nodes: &[WorkflowNodeConfig]) -> rusqlite::R
             command: node.command.clone(),
             timeout_sec: node.timeout_sec,
             approval_checklist: node.approval_checklist.clone(),
+            sub_workflow_id: node.sub_workflow_id,
         })
         .collect();
     serde_json::to_string(&stored).map_err(|_| rusqlite::Error::InvalidQuery)
@@ -101,6 +108,8 @@ pub(super) fn decode_workflow_nodes(nodes_json: &str) -> rusqlite::Result<Vec<Wo
                 StoredNodeType::Agent => WorkflowNodeType::Agent,
                 StoredNodeType::Script => WorkflowNodeType::Script,
                 StoredNodeType::Approval => WorkflowNodeType::Approval,
+                StoredNodeType::SubWorkflow => WorkflowNodeType::SubWorkflow,
+                StoredNodeType::ChildIssues => WorkflowNodeType::ChildIssues,
             },
             enabled: node.enabled,
             optional: node.optional,
@@ -118,6 +127,7 @@ pub(super) fn decode_workflow_nodes(nodes_json: &str) -> rusqlite::Result<Vec<Wo
             command: node.command,
             timeout_sec: node.timeout_sec,
             approval_checklist: node.approval_checklist,
+            sub_workflow_id: node.sub_workflow_id,
         })
         .collect())
 }

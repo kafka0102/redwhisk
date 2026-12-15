@@ -474,6 +474,11 @@
         "shortHash": "required"
       }
     },
+    "ChildIssueListResponse": {
+      "fields": {
+        "issues": "required"
+      }
+    },
     "CloseProjectTerminalInput": {
       "fields": {
         "projectId": "required",
@@ -688,6 +693,18 @@
         "option": "required",
         "result": "required",
         "sessionId": "required"
+      }
+    },
+    "CreateChildIssueInput": {
+      "fields": {
+        "attachments": "required",
+        "description": "required",
+        "labelIds": "required",
+        "parentIssueId": "required",
+        "projectId": "required",
+        "stage": "required",
+        "status": "optional",
+        "title": "required"
       }
     },
     "CreateIssueInput": {
@@ -1174,6 +1191,7 @@
         "linkedSessionProviderSessionId": "required",
         "linkedSessionStatus": "required",
         "number": "required",
+        "parentIssueId": "required",
         "projectId": "required",
         "provider": "required",
         "pullRequestUrl": "required",
@@ -1183,6 +1201,7 @@
         "remoteReopened": "required",
         "remoteState": "required",
         "source": "required",
+        "stage": "required",
         "status": "required",
         "statusChangedAt": "required",
         "syncStatus": "required",
@@ -1316,7 +1335,9 @@
         "linkedSessionProviderSessionId": "required",
         "linkedSessionStatus": "required",
         "number": "required",
+        "parentIssueId": "required",
         "projectId": "required",
+        "stage": "required",
         "status": "required",
         "statusChangedAt": "required",
         "title": "required",
@@ -1517,6 +1538,12 @@
       "fields": {
         "availability": "required",
         "commands": "required"
+      }
+    },
+    "ListChildIssuesInput": {
+      "fields": {
+        "parentIssueId": "required",
+        "projectId": "required"
       }
     },
     "ListIssueAgentSessionsInput": {
@@ -3001,6 +3028,7 @@
         "rejectToNodeId": "required",
         "reportMode": "required",
         "requireConfirmAfter": "required",
+        "subWorkflowId": "required",
         "teamMemberId": "required",
         "timeoutSec": "required"
       }
@@ -3112,6 +3140,9 @@
         "finishedAt": "required",
         "id": "required",
         "issueId": "required",
+        "nestingDepth": "required",
+        "parentNodeId": "required",
+        "parentRunId": "required",
         "projectId": "required",
         "revision": "required",
         "snapshot": "required",
@@ -3981,7 +4012,9 @@
         "interactive",
         "agent",
         "script",
-        "approval"
+        "approval",
+        "sub_workflow",
+        "child_issues"
       ]
     },
     "WorkflowReportMode": {

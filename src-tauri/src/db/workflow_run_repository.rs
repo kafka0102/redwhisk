@@ -31,8 +31,8 @@ impl<'connection> WorkflowRunRepository<'connection> {
         let r = &run;
         let run_id = with_savepoint(self.connection, "create_workflow_run", || {
             self.connection.execute(
-                "INSERT INTO workflow_runs (project_id, issue_id, workflow_definition_id, team_id, workflow_name_snapshot, team_name_snapshot, snapshot_json, status, revision, active_node_id, anchor_session_id, source_session_id, workspace_mode, workspace_path, target_branch, started_at, finished_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                "INSERT INTO workflow_runs (project_id, issue_id, workflow_definition_id, team_id, workflow_name_snapshot, team_name_snapshot, snapshot_json, status, revision, active_node_id, anchor_session_id, source_session_id, workspace_mode, workspace_path, target_branch, parent_run_id, parent_node_id, nesting_depth, started_at, finished_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
                 params![
                     r.project_id,
                     r.issue_id,
@@ -49,6 +49,9 @@ impl<'connection> WorkflowRunRepository<'connection> {
                     r.workspace_mode.as_db_str(),
                     r.workspace_path,
                     r.target_branch,
+                    r.parent_run_id,
+                    r.parent_node_id,
+                    r.nesting_depth,
                     r.started_at,
                     r.finished_at,
                     r.updated_at,
@@ -276,6 +279,46 @@ impl<'connection> WorkflowRunRepository<'connection> {
             .query_row(
                 "SELECT run_id FROM workflow_run_nodes WHERE session_id = ?1 ORDER BY updated_at DESC, id DESC LIMIT 1",
                 params![session_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        run_id
+            .map(|id| self.get_run_detail(id))
+            .transpose()
+            .map(|opt| opt.flatten())
+    }
+
+    pub fn list_active_child_runs(
+        &self,
+        parent_run_id: i64,
+    ) -> rusqlite::Result<Vec<WorkflowRunRecord>> {
+        let sql = format!(
+            "SELECT {RUN_COLUMNS} FROM workflow_runs WHERE parent_run_id = ?1 AND status IN ('running', 'waiting_approval', 'failed') ORDER BY id ASC"
+        );
+        let mut stmt = self.connection.prepare(&sql)?;
+        let rows = stmt
+            .query_map(params![parent_run_id], run_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn find_active_child_barrier_run_for_parent_issue(
+        &self,
+        parent_issue_id: i64,
+    ) -> rusqlite::Result<Option<WorkflowRunDetail>> {
+        let run_id: Option<i64> = self
+            .connection
+            .query_row(
+                "SELECT r.id
+                 FROM workflow_runs r
+                 INNER JOIN workflow_run_nodes n ON n.run_id = r.id
+                 WHERE r.issue_id = ?1
+                   AND r.status = 'running'
+                   AND n.node_type = 'child_issues'
+                   AND n.status = 'waiting_children'
+                 ORDER BY r.id DESC
+                 LIMIT 1",
+                params![parent_issue_id],
                 |row| row.get(0),
             )
             .optional()?;

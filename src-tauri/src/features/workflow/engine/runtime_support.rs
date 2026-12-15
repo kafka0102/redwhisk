@@ -247,6 +247,32 @@ pub(super) fn rewrite_effects_run_id(effects: Vec<EngineEffect>, run_id: i64) ->
             EngineEffect::AdvanceIssueToReview { issue_id, .. } => {
                 EngineEffect::AdvanceIssueToReview { run_id, issue_id }
             }
+            EngineEffect::LaunchSubWorkflow {
+                parent_node_id,
+                attempt,
+                sub_workflow_id,
+                nesting_depth,
+                workspace_path,
+                ..
+            } => EngineEffect::LaunchSubWorkflow {
+                parent_run_id: run_id,
+                parent_node_id,
+                attempt,
+                sub_workflow_id,
+                nesting_depth,
+                workspace_path,
+            },
+            EngineEffect::DispatchChildIssueStageBarrier {
+                node_id,
+                issue_id,
+                attempt,
+                ..
+            } => EngineEffect::DispatchChildIssueStageBarrier {
+                run_id,
+                node_id,
+                issue_id,
+                attempt,
+            },
             other => other,
         })
         .collect()

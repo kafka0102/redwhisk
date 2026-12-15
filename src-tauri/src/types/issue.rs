@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::types::agent_session::{AgentSessionAttention, AgentSessionStatus};
 use crate::types::project_label::ProjectLabelScope;
 
+pub use super::child_issue::{ChildIssueListResponse, CreateChildIssueInput, ListChildIssuesInput};
 pub use super::issue_attachment::{
     ExportIssueAttachmentInput, IssueAttachmentInput, IssueAttachmentKind, IssueAttachmentPreview,
     IssueAttachmentRecord, PreviewIssueAttachmentInput, SaveIssueAttachmentDraftInput,
@@ -414,6 +415,8 @@ pub struct IssueRecord {
     pub updated_at: i64,
     /// 进入当前 `status` 的时刻（epoch 毫秒）；仅在状态迁移时刷新，与 `updated_at` 职责分离。
     pub status_changed_at: i64,
+    pub parent_issue_id: Option<i64>,
+    pub stage: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use rusqlite::Connection;
 
 use crate::db::agent_team_repository::AgentTeamRepository;
+use crate::db::workflow_repository::WorkflowRepository;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::workflow::{SaveWorkflowDefinitionInput, WorkflowNodeConfig, WorkflowNodeType};
 
@@ -117,8 +118,27 @@ pub(super) fn validate_and_prepare_save_workflow(
             ));
         }
 
+        if node.enabled && node.node_type == WorkflowNodeType::SubWorkflow {
+            let sub_id = node.sub_workflow_id.filter(|&id| id > 0).ok_or_else(|| {
+                validation_error(
+                    "Enabled sub-workflow node requires a target workflow.",
+                    "workflowSubWorkflowRequired",
+                    "subWorkflowId",
+                )
+            })?;
+            let exists = WorkflowRepository::new(connection)
+                .find_workflow_by_id(sub_id)
+                .map_err(workflow_database_error)?
+                .is_some();
+            if !exists {
+                return Err(workflow_definition_not_found(sub_id));
+            }
+        }
+
         validated_nodes.push(node);
     }
+
+    validate_subworkflow_cycles(connection, input.id, &validated_nodes)?;
 
     Ok(ValidatedSaveWorkflow {
         id: input.id,
@@ -207,4 +227,59 @@ fn validation_error(message: &str, reason: &'static str, field: &str) -> Command
     CommandError::new(CommandErrorCode::AgentProfileValidationFailed, message)
         .with_reason(reason)
         .with_detail(ErrorDetail::new("Field").with_value("name", field))
+}
+
+fn validate_subworkflow_cycles(
+    connection: &Connection,
+    root_id: Option<i64>,
+    root_nodes: &[WorkflowNodeConfig],
+) -> Result<(), CommandError> {
+    let mut visiting = HashSet::new();
+    let mut visited = HashSet::new();
+    if let Some(id) = root_id {
+        visiting.insert(id);
+    }
+    let repo = WorkflowRepository::new(connection);
+    for node in root_nodes {
+        if node.enabled && node.node_type == WorkflowNodeType::SubWorkflow {
+            if let Some(sub_id) = node.sub_workflow_id {
+                dfs_subworkflow_cycle(&repo, sub_id, &mut visiting, &mut visited)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn dfs_subworkflow_cycle(
+    repo: &WorkflowRepository<'_>,
+    workflow_id: i64,
+    visiting: &mut HashSet<i64>,
+    visited: &mut HashSet<i64>,
+) -> Result<(), CommandError> {
+    if visiting.contains(&workflow_id) {
+        return Err(validation_error(
+            "Sub-workflow reference cannot form a cycle.",
+            "workflowSubWorkflowCycle",
+            "subWorkflowId",
+        ));
+    }
+    if visited.contains(&workflow_id) {
+        return Ok(());
+    }
+    visiting.insert(workflow_id);
+    if let Some(def) = repo
+        .find_workflow_by_id(workflow_id)
+        .map_err(workflow_database_error)?
+    {
+        for node in &def.nodes {
+            if node.enabled && node.node_type == WorkflowNodeType::SubWorkflow {
+                if let Some(next_id) = node.sub_workflow_id {
+                    dfs_subworkflow_cycle(repo, next_id, visiting, visited)?;
+                }
+            }
+        }
+    }
+    visiting.remove(&workflow_id);
+    visited.insert(workflow_id);
+    Ok(())
 }

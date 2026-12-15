@@ -17,6 +17,8 @@ mod runtime_support;
 pub(crate) mod sanitize;
 pub mod script_runner;
 pub mod state_machine;
+mod subworkflow_barrier;
+mod subworkflow_runtime;
 
 #[cfg(test)]
 pub use effects::{
@@ -28,9 +30,10 @@ pub use recovery::recover_runs_on_startup;
 #[cfg(test)]
 pub use state_machine::{
     apply_human_gate_decision, cancel_run, complete_interactive_node, handle_agent_session_ended,
-    handle_script_finished, initialize_run, submit_gate_result, AgentSessionEndKind,
-    AgentSessionEndedInput, CancelRunInput, CompleteInteractiveNodeInput, InitializeRunInput,
-    ScriptFinishedInput, ScriptOutcome,
+    handle_child_barrier_resolved, handle_script_finished, handle_subworkflow_finished,
+    initialize_run, submit_gate_result, AgentSessionEndKind, AgentSessionEndedInput,
+    CancelRunInput, CompleteInteractiveNodeInput, InitializeRunInput, ScriptFinishedInput,
+    ScriptOutcome,
 };
 
 #[cfg(test)]
@@ -50,7 +53,7 @@ mod runtime_steer_fallback_tests;
 #[cfg(test)]
 mod runtime_steer_tests;
 #[cfg(test)]
-mod runtime_test_fixtures;
+pub(super) mod runtime_test_fixtures;
 #[cfg(test)]
 mod state_machine_boundary_tests;
 #[cfg(test)]
@@ -64,6 +67,6 @@ mod state_machine_rework_recovery_tests;
 #[cfg(test)]
 mod state_machine_sanitize_tests;
 #[cfg(test)]
-mod state_machine_test_fixtures;
+pub(super) mod state_machine_test_fixtures;
 #[cfg(test)]
 mod state_machine_tests;

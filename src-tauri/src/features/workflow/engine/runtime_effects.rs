@@ -22,6 +22,7 @@ use super::runtime_events::{
 };
 use super::runtime_service::WorkflowEngineService;
 use super::runtime_support::{persistence_err, post_node_comment, LaunchNodeArgs};
+use super::subworkflow_runtime::DeferredCrossRunAction;
 
 impl WorkflowEngineService<'_> {
     pub(super) fn commit_transition_db(
@@ -145,7 +146,8 @@ impl WorkflowEngineService<'_> {
         run: &WorkflowRunRecord,
         effects: Vec<EngineEffect>,
         mark_failed_on_launch_err: bool,
-    ) -> Result<(), CommandError> {
+    ) -> Result<Vec<DeferredCrossRunAction>, CommandError> {
+        let mut deferred_actions = Vec::new();
         for effect in effects {
             match effect {
                 EngineEffect::CloseNodeSession { .. } => {}
@@ -246,8 +248,35 @@ impl WorkflowEngineService<'_> {
                         dir,
                     );
                 }
+                EngineEffect::LaunchSubWorkflow {
+                    parent_node_id,
+                    sub_workflow_id,
+                    nesting_depth,
+                    workspace_path,
+                    ..
+                } => {
+                    deferred_actions.push(DeferredCrossRunAction::LaunchSubWorkflow {
+                        parent_run_id: run.id,
+                        parent_node_id,
+                        sub_workflow_id,
+                        nesting_depth,
+                        workspace_path,
+                        mark_failed_on_launch_err,
+                    });
+                }
+                EngineEffect::DispatchChildIssueStageBarrier {
+                    run_id,
+                    node_id,
+                    issue_id,
+                    attempt,
+                } => {
+                    let actions = self.dispatch_child_issue_stage_barrier_locked(
+                        conn, run_id, &node_id, issue_id, attempt,
+                    )?;
+                    deferred_actions.extend(actions);
+                }
             }
         }
-        Ok(())
+        Ok(deferred_actions)
     }
 }

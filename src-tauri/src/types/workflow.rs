@@ -23,6 +23,8 @@ pub enum WorkflowNodeType {
     Agent,
     Script,
     Approval,
+    SubWorkflow,
+    ChildIssues,
 }
 
 impl WorkflowNodeType {
@@ -32,6 +34,8 @@ impl WorkflowNodeType {
             Self::Agent => "agent",
             Self::Script => "script",
             Self::Approval => "approval",
+            Self::SubWorkflow => "sub_workflow",
+            Self::ChildIssues => "child_issues",
         }
     }
 
@@ -41,6 +45,8 @@ impl WorkflowNodeType {
             "agent" => Some(Self::Agent),
             "script" => Some(Self::Script),
             "approval" => Some(Self::Approval),
+            "sub_workflow" => Some(Self::SubWorkflow),
+            "child_issues" => Some(Self::ChildIssues),
             _ => None,
         }
     }
@@ -104,6 +110,8 @@ pub struct WorkflowNodeConfig {
     pub timeout_sec: i64,
     #[serde(default)]
     pub approval_checklist: String,
+    #[serde(default)]
+    pub sub_workflow_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -280,5 +288,6 @@ mod tests {
         assert_eq!(node.command, "");
         assert_eq!(node.timeout_sec, 300);
         assert_eq!(node.approval_checklist, "");
+        assert_eq!(node.sub_workflow_id, None);
     }
 }

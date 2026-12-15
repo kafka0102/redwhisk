@@ -166,7 +166,9 @@ pub(super) const ISSUE_SELECT_SQL: &str = concat!(
     issues.created_at,
     issues.updated_at,
     issues.number,
-    issues.status_changed_at
+    issues.status_changed_at,
+    issues.parent_issue_id,
+    issues.stage
  FROM issues"
 );
 

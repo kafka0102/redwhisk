@@ -181,7 +181,10 @@ impl WorkflowEngineService<'_> {
                     (WorkflowSteerDeliveryMode::Sent, has_issue)
                 }
             }
-            WorkflowNodeType::Script | WorkflowNodeType::Approval => unreachable!(),
+            WorkflowNodeType::Script
+            | WorkflowNodeType::Approval
+            | WorkflowNodeType::SubWorkflow
+            | WorkflowNodeType::ChildIssues => unreachable!(),
         };
 
         let delivered_at = current_epoch_millis()?;

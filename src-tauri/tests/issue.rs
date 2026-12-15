@@ -71,6 +71,8 @@ fn issue_migration_creates_issues_schema_with_project_index() {
             "number",
             "status_changed_at",
             "source",
+            "parent_issue_id",
+            "stage",
         ],
     );
     assert_eq!(

@@ -121,6 +121,7 @@ fn wf_node(
         command: String::new(),
         timeout_sec: 10,
         approval_checklist: String::new(),
+        sub_workflow_id: None,
     }
 }
 
@@ -193,6 +194,9 @@ pub(super) fn start_run_and_sync(
         snapshot,
         source_session_id: None,
         workspace_path: None,
+        parent_run_id: None,
+        parent_node_id: None,
+        nesting_depth: 0,
         now_ms: at_ms,
     })
     .expect("init run");
@@ -246,6 +250,9 @@ pub(super) fn start_run_and_sync(
                 workspace_mode: WorkflowWorkspaceMode::CurrentBranch,
                 workspace_path: None,
                 target_branch: None,
+                parent_run_id: None,
+                parent_node_id: None,
+                nesting_depth: 0,
                 started_at: at_ms,
                 finished_at: None,
                 updated_at: at_ms,

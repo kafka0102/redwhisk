@@ -240,6 +240,7 @@ pub fn make_node(
         },
         timeout_sec: 10,
         approval_checklist: String::new(),
+        sub_workflow_id: None,
     }
 }
 

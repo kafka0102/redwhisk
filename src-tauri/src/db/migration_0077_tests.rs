@@ -122,10 +122,11 @@ fn migration_0077_upgrades_existing_0076_database_preserving_data() {
     connection
         .execute_batch("PRAGMA foreign_keys = ON;")
         .expect("fk on");
-    // 0078 重建 0077 创建的 workflow_run_events，验证 0076 升级路径时须一并跳过 0078。
+    // 0078 与 0081 均依赖并重建 0077 创建的 workflow_run* 表，验证 0076 升级路径时须一并跳过。
     MigrationRunner::runner_skipping(&[
         MIGRATION_0077_VERSION,
         super::WORKFLOW_RUN_EVENTS_USER_STEER_MIGRATION_VERSION,
+        super::SUBWORKFLOW_AND_CHILD_ISSUES_STAGE_MIGRATION_VERSION,
     ])
     .run(&connection)
     .expect("up to 0076");
@@ -139,6 +140,7 @@ fn migration_0077_upgrades_existing_0076_database_preserving_data() {
         vec![
             MIGRATION_0077_VERSION.to_string(),
             super::WORKFLOW_RUN_EVENTS_USER_STEER_MIGRATION_VERSION.to_string(),
+            super::SUBWORKFLOW_AND_CHILD_ISSUES_STAGE_MIGRATION_VERSION.to_string(),
         ]
     );
     let title: String = connection
