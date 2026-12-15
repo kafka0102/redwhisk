@@ -74,6 +74,10 @@ pub(super) const DIRECTIVES_AND_PLAN_REVISIONS_MIGRATION_VERSION: &str =
     "0082_directives_and_plan_revisions";
 pub(super) const DIRECTIVES_AND_PLAN_REVISIONS_MIGRATION_SQL: &str =
     include_str!("../../migrations/0082_directives_and_plan_revisions.sql");
+pub(super) const RUN_TELEMETRY_EVAL_AND_RETRO_MIGRATION_VERSION: &str =
+    "0083_run_telemetry_eval_and_retro";
+pub(super) const RUN_TELEMETRY_EVAL_AND_RETRO_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0083_run_telemetry_eval_and_retro.sql");
 
 pub(super) fn should_skip_tail_migration(
     connection: &rusqlite::Connection,
@@ -190,6 +194,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: DIRECTIVES_AND_PLAN_REVISIONS_MIGRATION_VERSION,
             sql: DIRECTIVES_AND_PLAN_REVISIONS_MIGRATION_SQL,
+        },
+        Migration {
+            version: RUN_TELEMETRY_EVAL_AND_RETRO_MIGRATION_VERSION,
+            sql: RUN_TELEMETRY_EVAL_AND_RETRO_MIGRATION_SQL,
         },
     ]
 }
@@ -429,3 +437,7 @@ mod migration_0081_tests;
 #[cfg(test)]
 #[path = "migration_0082_tests.rs"]
 mod migration_0082_tests;
+
+#[cfg(test)]
+#[path = "migration_0083_tests.rs"]
+mod migration_0083_tests;

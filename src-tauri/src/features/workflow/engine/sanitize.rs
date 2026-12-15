@@ -104,3 +104,18 @@ pub fn sanitize_text(input: &str) -> String {
     })
     .into_owned()
 }
+
+/// 面向 Retro 等环境日志取证的强化脱敏：在 `sanitize_text` 基础上额外覆盖短 `sk-*` 与 `mul_*` 凭据。
+pub fn redact_secret_text(input: &str) -> String {
+    static EXTRA_TOKEN_RE: OnceLock<Regex> = OnceLock::new();
+    let base = sanitize_text(input);
+    let extra = cached_re(
+        &EXTRA_TOKEN_RE,
+        || r#"(?P<p>^|[\s"'`=:(\[{,;])(?P<t>(?:sk-|mul_|ghp_|gho_|github_pat_|xoxb-|xoxp-|AKIA)[A-Za-z0-9_-]{3,})"#,
+    );
+    extra
+        .replace_all(&base, |caps: &Captures| {
+            format!("{}{REDACTED_SECRET}", &caps["p"])
+        })
+        .into_owned()
+}

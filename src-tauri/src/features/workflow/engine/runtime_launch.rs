@@ -32,6 +32,10 @@ use super::runtime_support::{
     validation_err, LaunchNodeArgs,
 };
 use super::script_runner::run_script;
+use crate::features::workflow::telemetry::collector::{
+    record_attempt_telemetry, RecordNodeAttemptTelemetryInput,
+};
+use crate::types::workflow_eval::TelemetryOutcome;
 
 impl WorkflowEngineService<'_> {
     pub(super) fn launch_node_session(
@@ -205,6 +209,26 @@ impl WorkflowEngineService<'_> {
             node.summary = Some(message.to_string());
             node.finished_at = Some(now_ms);
             let _ = repo.update_node(&WorkflowRunNodeUpdate::from_node(&node, now_ms));
+            let _ = record_attempt_telemetry(
+                conn,
+                self.runtime.tool_counter(),
+                RecordNodeAttemptTelemetryInput {
+                    run_id,
+                    node_id: node.node_id.clone(),
+                    attempt: node.attempt.max(1),
+                    session_id: node.session_id,
+                    team_member_id: node.team_member_id,
+                    agent_type: node
+                        .agent_type_snapshot
+                        .as_ref()
+                        .map(|t| t.as_db_str().to_string()),
+                    rework_triggered: 0,
+                    rework_reason: None,
+                    outcome: TelemetryOutcome::Failed,
+                    started_at: node.started_at.unwrap_or(now_ms),
+                    finished_at: now_ms,
+                },
+            );
             if let Ok(updated_run) = repo.update_run_state(
                 run_id,
                 WorkflowRunStatus::Failed,

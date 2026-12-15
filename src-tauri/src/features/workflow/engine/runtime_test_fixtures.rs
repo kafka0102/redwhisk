@@ -306,6 +306,11 @@ where
     let runtime = WorkflowRuntimeManager::new();
     runtime.set_provider_factory(factory);
     runtime.set_gate_token("test-gate-token".to_string());
+    let broadcaster = AgentEventBroadcaster::new();
+    let tc = runtime.tool_counter().clone();
+    broadcaster.register_stream_event_hook(move |_pid, sid, evt| {
+        tc.record_stream_event(sid, evt);
+    });
 
     TestRuntimeEnv {
         _root: root,
@@ -314,7 +319,7 @@ where
         conn: db.connection,
         pty_sessions: PtySessionManager::new(),
         agent_registry: AgentSessionRegistry::new(),
-        broadcaster: AgentEventBroadcaster::new(),
+        broadcaster,
         runtime,
         captured,
         workflow_id: saved.id,

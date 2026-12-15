@@ -68,6 +68,7 @@ struct SessionPersistenceState {
 type TurnCompletedHandler = std::sync::Arc<dyn Fn(i64, String, String) + Send + Sync>;
 type AvailableCommandsHandler =
     std::sync::Arc<dyn Fn(AgentType, i64, &[AgentSlashCommand]) + Send + Sync>;
+type StreamEventHook = std::sync::Arc<dyn Fn(i64, i64, &AgentStreamEvent) + Send + Sync>;
 
 /// 跨 session 共享的事件广播器。
 ///
@@ -87,6 +88,7 @@ pub struct AgentEventBroadcaster {
     turn_completed_handler: std::sync::Arc<OnceLock<TurnCompletedHandler>>,
     available_commands_handler: std::sync::Arc<OnceLock<AvailableCommandsHandler>>,
     turn_lifecycle_hooks: AgentTurnLifecycleRegistry,
+    stream_event_hooks: std::sync::Arc<Mutex<Vec<StreamEventHook>>>,
 }
 
 impl AgentEventBroadcaster {
@@ -129,6 +131,16 @@ impl AgentEventBroadcaster {
         F: Fn(&AgentTurnLifecycleEvent) + Send + Sync + 'static,
     {
         self.turn_lifecycle_hooks.register(handler);
+    }
+
+    /// 注册全量结构化流事件钩子（如实时 ToolCallCounter，无 `AppHandle` 时亦会触发）。
+    pub fn register_stream_event_hook<F>(&self, handler: F)
+    where
+        F: Fn(i64, i64, &AgentStreamEvent) + Send + Sync + 'static,
+    {
+        if let Ok(mut guard) = self.stream_event_hooks.lock() {
+            guard.push(std::sync::Arc::new(handler));
+        }
     }
 
     /// 记录会话对应的 AgentType，供 `AvailableCommandsUpdated` 写入按 `(AgentType, project_id)` 隔离的缓存。
@@ -210,6 +222,13 @@ impl AgentEventBroadcaster {
         }
         self.turn_lifecycle_hooks
             .dispatch_stream_event(project_id, session_id, &event);
+        if let Ok(hooks) = self.stream_event_hooks.lock() {
+            let hooks_snapshot = hooks.clone();
+            drop(hooks);
+            for hook in hooks_snapshot {
+                hook(project_id, session_id, &event);
+            }
+        }
         if self.app_handle.get().is_none() {
             return;
         }

@@ -1663,7 +1663,12 @@
       "planRevisionNotFound": "Workflow plan revision was not found.",
       "planRevisionAlreadyDecided": "Workflow plan revision has already been decided.",
       "planRevisionStale": "Workflow plan revision is stale because the run revision has changed.",
-      "planRevisionNodeNotPending": "Plan revisions can only modify pending or stale workflow nodes."
+      "planRevisionNodeNotPending": "Plan revisions can only modify pending or stale workflow nodes.",
+      "runEvalNotFound": "Workflow RunEval record was not found.",
+      "runEvalRecommendationNotFound": "RunEval recommendation was not found.",
+      "runEvalRecommendationAlreadyApplied": "This RunEval recommendation has already been applied.",
+      "workflowRunNotInProject": "Workflow run does not belong to this project.",
+      "retroReportNotFound": "Retro report was not found."
     },
     "AGENT_SESSION_ALREADY_EXISTS": {
       "default": "An Agent Session is already linked to this Issue.",

@@ -59,7 +59,7 @@ struct StoredWorkflowNode {
     sub_workflow_id: Option<i64>,
 }
 
-pub(super) fn encode_workflow_nodes(nodes: &[WorkflowNodeConfig]) -> rusqlite::Result<String> {
+pub(crate) fn encode_workflow_nodes(nodes: &[WorkflowNodeConfig]) -> rusqlite::Result<String> {
     let stored: Vec<StoredWorkflowNode> = nodes
         .iter()
         .map(|node| StoredWorkflowNode {
@@ -95,7 +95,7 @@ pub(super) fn encode_workflow_nodes(nodes: &[WorkflowNodeConfig]) -> rusqlite::R
     serde_json::to_string(&stored).map_err(|_| rusqlite::Error::InvalidQuery)
 }
 
-pub(super) fn decode_workflow_nodes(nodes_json: &str) -> rusqlite::Result<Vec<WorkflowNodeConfig>> {
+pub(crate) fn decode_workflow_nodes(nodes_json: &str) -> rusqlite::Result<Vec<WorkflowNodeConfig>> {
     let stored: Vec<StoredWorkflowNode> =
         serde_json::from_str(nodes_json).map_err(|_| rusqlite::Error::InvalidQuery)?;
     Ok(stored

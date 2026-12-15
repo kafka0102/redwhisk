@@ -13,6 +13,7 @@ use crate::features::issue::OutboxWorkerHandle;
 use crate::features::workflow::gate_mcp::socket::{
     remove_owned_socket_file, GateSocketIdentity, WorkflowGateSocketServer,
 };
+use crate::features::workflow::telemetry::tool_counter::ToolCallCounter;
 
 #[cfg(test)]
 use super::runtime_events::RecordedWorkflowEvent;
@@ -27,6 +28,7 @@ pub struct WorkflowRuntimeManager {
     outbox_worker: Arc<OnceLock<OutboxWorkerHandle>>,
     run_locks: Arc<Mutex<HashMap<i64, Arc<Mutex<()>>>>>,
     issue_locks: Arc<Mutex<HashMap<i64, Arc<Mutex<()>>>>>,
+    tool_counter: ToolCallCounter,
     #[cfg(test)]
     provider_factory: Arc<OnceLock<Arc<dyn AgentSessionProviderFactory>>>,
     #[cfg(test)]
@@ -117,6 +119,10 @@ impl WorkflowRuntimeManager {
             .entry(issue_id)
             .or_insert_with(|| Arc::new(Mutex::new(())))
             .clone()
+    }
+
+    pub fn tool_counter(&self) -> &ToolCallCounter {
+        &self.tool_counter
     }
 
     pub fn register_script_cancel(&self, run_id: i64, node_id: &str) -> Arc<AtomicBool> {

@@ -241,6 +241,13 @@ pub(crate) fn bootstrap_workflow_runtime(
             });
         });
 
+    let tool_counter = state.workflow_runtime.tool_counter().clone();
+    state.agent_event_broadcaster.register_stream_event_hook(
+        move |_project_id, session_id, event| {
+            tool_counter.record_stream_event(session_id, event);
+        },
+    );
+
     let term_data_dir = data_dir.clone();
     let term_pty = state.pty_sessions.clone();
     let term_reg = state.agent_sessions.clone();

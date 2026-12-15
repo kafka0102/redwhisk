@@ -25,6 +25,7 @@ use super::state_machine::{
     handle_child_barrier_resolved, handle_subworkflow_finished, ChildBarrierResolvedInput,
     SubWorkflowFinishedInput,
 };
+use crate::features::workflow::telemetry::collector::collect_transition_telemetry;
 
 #[derive(Debug, Clone)]
 pub(super) struct SubWorkflowParent {
@@ -74,7 +75,7 @@ impl WorkflowEngineService<'_> {
                         workspace_path,
                     ) {
                         if mark_failed_on_launch_err {
-                            let updated_run = {
+                            {
                                 let lock = self.runtime.run_lock(parent_run_id);
                                 let _guard = lock.lock().unwrap_or_else(|p| p.into_inner());
                                 self.record_node_launch_failure(
@@ -83,15 +84,8 @@ impl WorkflowEngineService<'_> {
                                     &parent_node_id,
                                     &err.message,
                                 );
-                                WorkflowRunRepository::new(conn)
-                                    .get_run_detail(parent_run_id)
-                                    .ok()
-                                    .flatten()
-                                    .map(|d| d.run)
-                            };
-                            if let Some(run) = updated_run {
-                                self.notify_parent_subworkflow_if_terminal(conn, &run);
                             }
+                            let _ = self.finalize_terminal_run_hooks(conn, parent_run_id);
                         }
                         return Err(err);
                     }
@@ -298,6 +292,13 @@ impl WorkflowEngineService<'_> {
             )
             .map_err(map_engine_error)?;
             let persisted = self.commit_transition_db(conn, &tr, &[], now_ms)?;
+            collect_transition_telemetry(
+                conn,
+                self.runtime.tool_counter(),
+                &prev_nodes,
+                &tr,
+                now_ms,
+            );
             self.post_comments_for_transition(conn, &prev_nodes, &tr.state.run, &tr.state.nodes);
             emit_transition_events(
                 self.runtime.app_handle(),
@@ -443,15 +444,15 @@ impl WorkflowEngineService<'_> {
         };
         match dispatch_res {
             Ok(actions) => {
-                self.execute_deferred_cross_run_actions(&db.connection, actions)?;
-                let final_detail = load_run_detail(&db.connection, run_id)?;
-                self.notify_parent_subworkflow_if_terminal(&db.connection, &final_detail.run);
+                if let Err(err) = self.execute_deferred_cross_run_actions(&db.connection, actions) {
+                    let _ = self.finalize_terminal_run_hooks(&db.connection, run_id);
+                    return Err(err);
+                }
+                self.finalize_terminal_run_hooks(&db.connection, run_id)?;
                 Ok(())
             }
             Err(err) => {
-                if let Ok(final_detail) = load_run_detail(&db.connection, run_id) {
-                    self.notify_parent_subworkflow_if_terminal(&db.connection, &final_detail.run);
-                }
+                let _ = self.finalize_terminal_run_hooks(&db.connection, run_id);
                 Err(err)
             }
         }

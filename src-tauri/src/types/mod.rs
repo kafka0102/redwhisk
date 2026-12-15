@@ -45,5 +45,6 @@ pub mod studio_agent;
 pub mod user_profile;
 pub mod workflow;
 pub mod workflow_directive;
+pub mod workflow_eval;
 pub mod workflow_run;
 pub mod workflow_run_store;

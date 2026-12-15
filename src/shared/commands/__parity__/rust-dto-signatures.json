@@ -323,6 +323,12 @@
         "projectId": "required"
       }
     },
+    "ApplyRunEvalRecommendationInput": {
+      "fields": {
+        "evalId": "required",
+        "recommendationId": "required"
+      }
+    },
     "BranchSyncStatus": {
       "fields": {
         "ahead": "required",
@@ -1030,6 +1036,13 @@
         "targetPath": "required"
       }
     },
+    "GenerateRetroReportInput": {
+      "fields": {
+        "projectId": "required",
+        "runId": "optional",
+        "workflowDefinitionId": "optional"
+      }
+    },
     "GetAgentProfileDeleteImpactInput": {
       "fields": {
         "id": "required"
@@ -1111,6 +1124,11 @@
       }
     },
     "GetWorkflowRunInput": {
+      "fields": {
+        "runId": "required"
+      }
+    },
+    "GetWorkflowRunTelemetryAndEvalInput": {
       "fields": {
         "runId": "required"
       }
@@ -1490,6 +1508,18 @@
         "modelId": "required"
       }
     },
+    "LaunchRetroDeepDiveInput": {
+      "fields": {
+        "agentProfileId": "optional",
+        "reportId": "required"
+      }
+    },
+    "LaunchRetroDeepDiveResponse": {
+      "fields": {
+        "reportId": "required",
+        "sessionId": "required"
+      }
+    },
     "LinkExistingRemoteIssueInput": {
       "fields": {
         "conflictStrategy": "required",
@@ -1616,6 +1646,14 @@
       "fields": {
         "activeTemporarySessionIds": "optional",
         "terminals": "required"
+      }
+    },
+    "ListRetroReportsInput": {
+      "fields": {
+        "limit": "optional",
+        "projectId": "required",
+        "runId": "optional",
+        "workflowDefinitionId": "optional"
       }
     },
     "ListSavedAgentSkillsInput": {
@@ -2315,6 +2353,45 @@
         "threadId": "required"
       }
     },
+    "RetroDimensionBucket": {
+      "fields": {
+        "dimension": "required",
+        "evidenceCount": "required",
+        "items": "required"
+      }
+    },
+    "RetroEvidenceItem": {
+      "fields": {
+        "hitSessionCount": "required",
+        "patternKey": "required",
+        "runIds": "required",
+        "sampleExcerpts": "required",
+        "sessionIds": "required",
+        "summary": "required",
+        "targetHint": "required",
+        "title": "required"
+      }
+    },
+    "RetroReportListResponse": {
+      "fields": {
+        "reports": "required"
+      }
+    },
+    "RetroReportRecord": {
+      "fields": {
+        "analyzedSessionCount": "required",
+        "createdAt": "required",
+        "deepDiveSessionId": "required",
+        "dimensions": "required",
+        "id": "required",
+        "projectId": "required",
+        "runId": "required",
+        "scope": "required",
+        "skippedCleanSessionCount": "required",
+        "summary": "required",
+        "workflowDefinitionId": "required"
+      }
+    },
     "RetryIssueCompletionWritebackInput": {
       "fields": {
         "issueId": "required",
@@ -2326,6 +2403,27 @@
         "issueId": "required",
         "linkId": "optional",
         "projectId": "required"
+      }
+    },
+    "RunEvalDimensionScore": {
+      "fields": {
+        "detail": "required",
+        "key": "required",
+        "score": "required",
+        "weight": "required"
+      }
+    },
+    "RunEvalRecommendation": {
+      "fields": {
+        "applied": "required",
+        "appliedAt": "required",
+        "description": "required",
+        "id": "required",
+        "kind": "required",
+        "payload": "required",
+        "targetNodeId": "required",
+        "targetTeamId": "required",
+        "title": "required"
       }
     },
     "SaveAgentAttachmentInput": {
@@ -3136,6 +3234,20 @@
         "run": "required"
       }
     },
+    "WorkflowRunEvalRecord": {
+      "fields": {
+        "createdAt": "required",
+        "dimensions": "required",
+        "id": "required",
+        "passedThreshold": "required",
+        "projectId": "required",
+        "recommendations": "required",
+        "runId": "required",
+        "summary": "required",
+        "totalScore": "required",
+        "workflowDefinitionId": "required"
+      }
+    },
     "WorkflowRunEventListResponse": {
       "fields": {
         "events": "required"
@@ -3190,6 +3302,28 @@
         "waitingReason": "required"
       }
     },
+    "WorkflowRunNodeTelemetryRecord": {
+      "fields": {
+        "agentType": "required",
+        "attempt": "required",
+        "finishedAt": "required",
+        "id": "required",
+        "nodeId": "required",
+        "outcome": "required",
+        "processingMs": "required",
+        "reworkReason": "required",
+        "reworkTriggered": "required",
+        "runId": "required",
+        "sessionId": "required",
+        "startedAt": "required",
+        "teamMemberId": "required",
+        "tokenCache": "required",
+        "tokenInput": "required",
+        "tokenOutput": "required",
+        "toolCallsFailed": "required",
+        "toolCallsTotal": "required"
+      }
+    },
     "WorkflowRunRecord": {
       "fields": {
         "activeNodeId": "required",
@@ -3217,6 +3351,13 @@
         "workflowNameSnapshot": "required",
         "workspaceMode": "required",
         "workspacePath": "required"
+      }
+    },
+    "WorkflowRunTelemetryAndEvalResponse": {
+      "fields": {
+        "eval": "required",
+        "runId": "required",
+        "telemetry": "required"
       }
     },
     "WorkflowRunUpdatedEvent": {
@@ -3981,6 +4122,45 @@
         "retry"
       ]
     },
+    "RetroDimensionKey": {
+      "rename": "snake_case",
+      "variants": [
+        "navigation",
+        "automation_checks",
+        "conventions",
+        "agents_md",
+        "tool_economy",
+        "gate_config",
+        "error_recovery"
+      ]
+    },
+    "RetroScope": {
+      "rename": "snake_case",
+      "variants": [
+        "single_run",
+        "workflow_aggregate"
+      ]
+    },
+    "RunEvalDimensionKey": {
+      "rename": "snake_case",
+      "variants": [
+        "control_flow",
+        "duration_efficiency",
+        "tool_economy",
+        "token_economy",
+        "error_recovery",
+        "delivery_completeness"
+      ]
+    },
+    "RunEvalRecommendationKind": {
+      "rename": "snake_case",
+      "variants": [
+        "increase_max_reworks",
+        "enable_require_confirm_after",
+        "append_node_instruction",
+        "adjust_team_max_dispatch_rounds"
+      ]
+    },
     "SearchMode": {
       "rename": "snake_case",
       "variants": [
@@ -4028,6 +4208,16 @@
       "variants": [
         "running",
         "ended"
+      ]
+    },
+    "TelemetryOutcome": {
+      "rename": "snake_case",
+      "variants": [
+        "succeeded",
+        "failed",
+        "waiting_approval",
+        "rework",
+        "skipped"
       ]
     },
     "TerminalBackgroundTheme": {

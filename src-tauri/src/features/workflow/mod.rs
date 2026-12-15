@@ -1,9 +1,11 @@
 pub mod commands;
 pub mod directive_commands;
 pub mod engine;
+pub mod eval_commands;
 pub mod gate_mcp;
 pub mod run_commands;
 pub mod service;
+pub mod telemetry;
 pub mod templates;
 mod validation;
 
@@ -15,6 +17,8 @@ mod directive_and_circuit_breaker_tests;
 mod directive_circuit_breaker_edge_tests;
 #[cfg(test)]
 mod directive_socket_tests;
+#[cfg(test)]
+mod eval_commands_tests;
 #[cfg(test)]
 mod plan_revision_edge_tests;
 #[cfg(test)]

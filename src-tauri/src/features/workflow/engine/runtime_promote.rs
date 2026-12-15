@@ -24,6 +24,7 @@ use super::runtime_support::{
     open_db, persistence_err, post_node_comment, require_issue, require_project,
     resolve_execution_snapshot, validation_err,
 };
+use crate::features::workflow::telemetry::collector::collect_transition_telemetry;
 
 impl WorkflowEngineService<'_> {
     pub fn list_workflow_runs(
@@ -108,6 +109,13 @@ impl WorkflowEngineService<'_> {
                 .collect();
             let persisted_events =
                 self.commit_transition_db(&db.connection, &tr, &sessions_to_close, now_ms)?;
+            collect_transition_telemetry(
+                &db.connection,
+                self.runtime.tool_counter(),
+                &prev_nodes,
+                &tr,
+                now_ms,
+            );
             for sid in sessions_to_close {
                 emit_workflow_session_list_changed(
                     self.runtime.app_handle(),
@@ -132,8 +140,7 @@ impl WorkflowEngineService<'_> {
                 &tr.state.nodes,
                 &persisted_events,
             );
-            self.notify_parent_subworkflow_if_terminal(&db.connection, &tr.state.run);
-            results.push(load_run_detail(&db.connection, run_id)?);
+            results.push(self.finalize_terminal_run_hooks(&db.connection, run_id)?);
         }
         for run_id in plan.preserved_run_ids {
             results.push(load_run_detail(&db.connection, run_id)?);

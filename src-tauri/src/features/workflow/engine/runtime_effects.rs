@@ -12,8 +12,8 @@ use crate::types::issue::{AdvanceIssueStatusInput, IssueStatus};
 use crate::types::session_event::SessionEventType;
 use crate::types::workflow::WorkflowReportMode;
 use crate::types::workflow_run::{
-    WorkflowRunEventRecord, WorkflowRunNodeRecord, WorkflowRunNodeStatus, WorkflowRunNodeUpdate,
-    WorkflowRunRecord,
+    WorkflowRunDetail, WorkflowRunEventRecord, WorkflowRunNodeRecord, WorkflowRunNodeStatus,
+    WorkflowRunNodeUpdate, WorkflowRunRecord,
 };
 
 use super::effects::{EngineEffect, EngineTransition};
@@ -21,8 +21,9 @@ use super::runtime_events::{
     emit_workflow_project_list_changed, emit_workflow_session_list_changed,
 };
 use super::runtime_service::WorkflowEngineService;
-use super::runtime_support::{persistence_err, post_node_comment, LaunchNodeArgs};
+use super::runtime_support::{load_run_detail, persistence_err, post_node_comment, LaunchNodeArgs};
 use super::subworkflow_runtime::DeferredCrossRunAction;
+use crate::features::workflow::telemetry::run_eval::maybe_evaluate_terminal_run_eval;
 
 impl WorkflowEngineService<'_> {
     pub(super) fn commit_transition_db(
@@ -278,5 +279,16 @@ impl WorkflowEngineService<'_> {
             }
         }
         Ok(deferred_actions)
+    }
+
+    pub(super) fn finalize_terminal_run_hooks(
+        &self,
+        conn: &Connection,
+        run_id: i64,
+    ) -> Result<WorkflowRunDetail, CommandError> {
+        let detail = load_run_detail(conn, run_id)?;
+        maybe_evaluate_terminal_run_eval(conn, &detail);
+        self.notify_parent_subworkflow_if_terminal(conn, &detail.run);
+        Ok(detail)
     }
 }

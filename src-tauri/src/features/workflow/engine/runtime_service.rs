@@ -31,6 +31,9 @@ use super::state_machine::{
     CancelRunInput, CompleteInteractiveNodeInput, InitializeRunInput,
 };
 use super::subworkflow_runtime::SubWorkflowParent;
+use crate::features::workflow::telemetry::{
+    collector::collect_transition_telemetry, run_eval::maybe_evaluate_terminal_run_eval,
+};
 
 pub struct WorkflowEngineService<'a> {
     pub(super) data_dir: &'a Path,
@@ -263,6 +266,7 @@ impl<'a> WorkflowEngineService<'a> {
             return Err(err);
         }
         let final_detail = load_run_detail(&db.connection, created_run_id)?;
+        maybe_evaluate_terminal_run_eval(&db.connection, &final_detail);
         let _ = crate::features::issue::progress_sync::sync_workflow_progress_in_connection(
             &db.connection,
             created_run_id,
@@ -422,6 +426,13 @@ impl<'a> WorkflowEngineService<'a> {
             let persisted_events = self
                 .commit_transition_db(&db.connection, &transition, &sessions_to_close, now_ms)
                 .map_err(|e| (None, e))?;
+            collect_transition_telemetry(
+                &db.connection,
+                self.runtime.tool_counter(),
+                &prev_nodes,
+                &transition,
+                now_ms,
+            );
             self.shutdown_closed_sessions(&transition.state.run, &sessions_to_close);
             self.post_comments_for_transition(
                 &db.connection,
@@ -447,17 +458,17 @@ impl<'a> WorkflowEngineService<'a> {
         let deferred_actions = match effect_res {
             Ok(actions) => actions,
             Err(err) => {
-                if let Ok(detail) = load_run_detail(&db.connection, run_id) {
-                    self.notify_parent_subworkflow_if_terminal(&db.connection, &detail.run);
-                }
+                let _ = self.finalize_terminal_run_hooks(&db.connection, run_id);
                 return Err((None, err));
             }
         };
-        self.execute_deferred_cross_run_actions(&db.connection, deferred_actions)
-            .map_err(|e| (None, e))?;
-        let final_detail = load_run_detail(&db.connection, run_id).map_err(|e| (None, e))?;
-        self.notify_parent_subworkflow_if_terminal(&db.connection, &final_detail.run);
-        Ok(final_detail)
+        if let Err(err) = self.execute_deferred_cross_run_actions(&db.connection, deferred_actions)
+        {
+            let _ = self.finalize_terminal_run_hooks(&db.connection, run_id);
+            return Err((None, err));
+        }
+        self.finalize_terminal_run_hooks(&db.connection, run_id)
+            .map_err(|e| (None, e))
     }
 }
 
