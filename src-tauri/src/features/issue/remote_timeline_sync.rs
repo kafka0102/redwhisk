@@ -158,8 +158,9 @@ pub(crate) fn sync_remote_issue_timeline_with_port(
     let mut stats = TimelineSyncStats::default();
     let mut comments_err: Option<ForgeIssueError> = None;
 
+    let issue_ref = number.to_string();
     for page in 1..=MAX_TIMELINE_PAGES {
-        match port.list_comments(number, since.as_deref(), page) {
+        match port.list_comments(&issue_ref, since.as_deref(), page) {
             Ok(comment_page) => {
                 persist_comment_page(
                     connection,
@@ -184,7 +185,7 @@ pub(crate) fn sync_remote_issue_timeline_with_port(
     let mut events_err: Option<ForgeIssueError> = None;
     if port.has_separate_events_endpoint() {
         for page in 1..=MAX_TIMELINE_PAGES {
-            match port.list_events(number, page) {
+            match port.list_events(&issue_ref, page) {
                 Ok(event_page) => {
                     stats.events_changed +=
                         persist_events(connection, issue_id, provider, &event_page.items)?;

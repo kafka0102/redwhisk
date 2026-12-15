@@ -189,13 +189,13 @@ fn delivery_marker_claims_local_comment_idempotently_and_gitlab_ops_work() {
     assert!(gl_find_inv[0].args.contains(&"--all".to_string()));
 
     let (gl_state, gl_state_inv) = with_scripted_forge_output(vec![Ok(String::new())], || {
-        gl.set_state(31, RemoteTargetState::Closed { reason: None })
+        gl.set_state("31", RemoteTargetState::Closed { reason: None })
     });
     gl_state.expect("gl close");
     assert_eq!(gl_state_inv[0].args, vec!["issue", "close", "31"]);
 
     let (gl_reopen, gl_reopen_inv) = with_scripted_forge_output(vec![Ok(String::new())], || {
-        gl.set_state(31, RemoteTargetState::Open)
+        gl.set_state("31", RemoteTargetState::Open)
     });
     gl_reopen.expect("gl reopen");
     assert_eq!(gl_reopen_inv[0].args, vec!["issue", "reopen", "31"]);
@@ -204,7 +204,7 @@ fn delivery_marker_claims_local_comment_idempotently_and_gitlab_ops_work() {
         repo_dir: PathBuf::from("/tmp/redwhisk"),
     };
     let (gh_reopen, gh_reopen_inv) = with_scripted_forge_output(vec![Ok(String::new())], || {
-        gh.set_state(31, RemoteTargetState::Open)
+        gh.set_state("31", RemoteTargetState::Open)
     });
     gh_reopen.expect("gh reopen");
     assert_eq!(gh_reopen_inv[0].args, vec!["issue", "reopen", "31"]);
@@ -220,6 +220,7 @@ fn delivery_marker_claims_local_comment_idempotently_and_gitlab_ops_work() {
                 body: "<!-- redwhisk:client_token=t99 -->".to_string(),
                 labels: Vec::new(),
                 assignees: Vec::new(),
+                ..Default::default()
             })
         },
     );
@@ -230,7 +231,7 @@ fn delivery_marker_claims_local_comment_idempotently_and_gitlab_ops_work() {
             Ok(String::new()),
             Ok(r#"{"id":81,"iid":31,"title":"Updated GL","description":"Desc","state":"opened","web_url":"https://gitlab.example/acme/r/-/issues/31","updated_at":"2026-11-05T11:00:00Z"}"#.to_string()),
         ],
-        || gl.update_fields(31, Some("Updated GL"), Some("Desc"), None),
+        || gl.update_fields("31", Some("Updated GL"), Some("Desc"), None),
     );
     assert_eq!(gl_updated.expect("gl update").title, "Updated GL");
     assert!(gl_up_inv[0].args.contains(&"update".to_string()));
@@ -274,7 +275,7 @@ fn github_ops_key_formats_and_safe_segment_guards_work() {
 
     let (state_res, state_inv) = with_scripted_forge_output(vec![Ok(String::new())], || {
         gh.set_state(
-            128,
+            "128",
             RemoteTargetState::Closed {
                 reason: Some("not_planned".to_string()),
             },
@@ -304,7 +305,7 @@ fn github_ops_key_formats_and_safe_segment_guards_work() {
         ForgeIssueError::Unparseable
     );
     assert_eq!(
-        gh.edit_comment(128, "bad/id", "body", None)
+        gh.edit_comment("128", "bad/id", "body", None)
             .expect_err("unsafe id"),
         ForgeIssueError::Unparseable
     );
@@ -315,7 +316,7 @@ fn github_ops_key_formats_and_safe_segment_guards_work() {
 
     let (noop_update, noop_inv) = with_scripted_forge_output(
         vec![Ok(r#"{"id":"I_1","number":128,"title":"T","body":"B","state":"OPEN","updatedAt":"2026-11-05T10:00:00Z","url":"https://github.com/acme/redwhisk/issues/128","labels":[],"assignees":[]}"#.to_string())],
-        || gh.update_fields(128, None, None, None),
+        || gh.update_fields("128", None, None, None),
     );
     assert_eq!(noop_update.expect("noop update").number, 128);
     assert_eq!(noop_inv[0].args[1], "view");
@@ -325,7 +326,7 @@ fn github_ops_key_formats_and_safe_segment_guards_work() {
             Ok(String::new()),
             Ok(r#"{"id":"I_1","number":128,"title":"New T","body":"New B","state":"OPEN","updatedAt":"2026-11-05T11:00:00Z","url":"https://github.com/acme/redwhisk/issues/128","labels":[],"assignees":[]}"#.to_string()),
         ],
-        || gh.update_fields(128, Some("New T"), Some("New B"), None),
+        || gh.update_fields("128", Some("New T"), Some("New B"), None),
     );
     assert_eq!(updated.expect("update_fields").title, "New T");
     assert!(update_inv[0].args.contains(&"edit".to_string()));

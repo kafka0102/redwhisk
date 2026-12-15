@@ -15,6 +15,7 @@ mod link_existing_service;
 mod link_publish_service;
 mod link_service;
 mod link_service_helpers;
+pub(crate) mod multica;
 mod outbox_ops;
 mod outbox_queue;
 mod outbox_tracker;
@@ -154,6 +155,7 @@ pub(crate) use github_issue_mirror::{
 pub(crate) use completion_comment::emit_issue_timeline_changed;
 pub use completion_comment::handle_turn_completed;
 pub(crate) use delivery_sync::handle_turn_completed_for_outbox;
+pub use multica::{ensure_progress_card_header, MulticaClient, MulticaTrackerClient};
 pub use outbox_worker::OutboxWorkerHandle;
 pub use remote_timeline::{
     upsert_remote_comments, upsert_remote_events, RemoteCommentWrite, RemoteEventWrite,

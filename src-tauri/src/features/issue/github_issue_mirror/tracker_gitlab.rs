@@ -68,40 +68,40 @@ impl TrackerPort for GitlabCliForge {
 
     fn set_state(
         &self,
-        number: i64,
+        issue_ref: &str,
         target_state: RemoteTargetState,
     ) -> Result<(), ForgeIssueError> {
-        GitlabTrackerClient::new(&self.repo_dir).set_state(number, target_state)
+        GitlabTrackerClient::new(&self.repo_dir).set_state(issue_ref, target_state)
     }
 
     fn update_fields(
         &self,
-        number: i64,
+        issue_ref: &str,
         title: Option<&str>,
         body: Option<&str>,
         expected_rev: Option<&str>,
     ) -> Result<RemoteIssue, ForgeIssueError> {
-        GitlabTrackerClient::new(&self.repo_dir).update_fields(number, title, body, expected_rev)
+        GitlabTrackerClient::new(&self.repo_dir).update_fields(issue_ref, title, body, expected_rev)
     }
 
     fn post_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         body: &str,
         idempotency_key: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
-        GitlabTrackerClient::new(&self.repo_dir).post_comment(number, body, idempotency_key)
+        GitlabTrackerClient::new(&self.repo_dir).post_comment(issue_ref, body, idempotency_key)
     }
 
     fn edit_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         remote_comment_id: &str,
         body: &str,
         expected_rev: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
         GitlabTrackerClient::new(&self.repo_dir).edit_comment(
-            number,
+            issue_ref,
             remote_comment_id,
             body,
             expected_rev,
@@ -110,15 +110,15 @@ impl TrackerPort for GitlabCliForge {
 
     fn list_comments(
         &self,
-        number: i64,
+        issue_ref: &str,
         since: Option<&str>,
         page: u32,
     ) -> Result<RemoteCommentPage, ForgeIssueError> {
-        GitlabTrackerClient::new(&self.repo_dir).list_comments(number, since, page)
+        GitlabTrackerClient::new(&self.repo_dir).list_comments(issue_ref, since, page)
     }
 
-    fn list_events(&self, number: i64, page: u32) -> Result<RemoteEventPage, ForgeIssueError> {
-        GitlabTrackerClient::new(&self.repo_dir).list_events(number, page)
+    fn list_events(&self, issue_ref: &str, page: u32) -> Result<RemoteEventPage, ForgeIssueError> {
+        GitlabTrackerClient::new(&self.repo_dir).list_events(issue_ref, page)
     }
 
     fn has_separate_events_endpoint(&self) -> bool {
@@ -199,12 +199,14 @@ impl<'a> TrackerPort for GitlabTrackerClient<'a> {
 
     fn set_state(
         &self,
-        number: i64,
+        issue_ref: &str,
         target_state: RemoteTargetState,
     ) -> Result<(), ForgeIssueError> {
+        let number = parse_key_number(issue_ref)?;
         let subcommand = match target_state {
             RemoteTargetState::Open => "reopen",
             RemoteTargetState::Closed { .. } => "close",
+            RemoteTargetState::Custom(_) => return Err(ForgeIssueError::CommandFailed),
         };
         let args = vec![
             "issue".to_string(),
@@ -216,11 +218,12 @@ impl<'a> TrackerPort for GitlabTrackerClient<'a> {
 
     fn update_fields(
         &self,
-        number: i64,
+        issue_ref: &str,
         title: Option<&str>,
         body: Option<&str>,
         _expected_rev: Option<&str>,
     ) -> Result<RemoteIssue, ForgeIssueError> {
+        let number = parse_key_number(issue_ref)?;
         if title.is_some() || body.is_some() {
             let mut args = vec![
                 "issue".to_string(),
@@ -242,10 +245,11 @@ impl<'a> TrackerPort for GitlabTrackerClient<'a> {
 
     fn post_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         body: &str,
         _idempotency_key: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
+        let number = parse_key_number(issue_ref)?;
         let args = vec![
             "api".to_string(),
             format!("projects/:fullpath/issues/{number}/notes"),
@@ -260,11 +264,12 @@ impl<'a> TrackerPort for GitlabTrackerClient<'a> {
 
     fn edit_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         remote_comment_id: &str,
         body: &str,
         _expected_rev: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
+        let number = parse_key_number(issue_ref)?;
         let note_id = validate_safe_segment(remote_comment_id)?;
         let args = vec![
             "api".to_string(),
@@ -280,10 +285,11 @@ impl<'a> TrackerPort for GitlabTrackerClient<'a> {
 
     fn list_comments(
         &self,
-        number: i64,
+        issue_ref: &str,
         _since: Option<&str>,
         page: u32,
     ) -> Result<RemoteCommentPage, ForgeIssueError> {
+        let number = parse_key_number(issue_ref)?;
         let page = page.max(1);
         let mut endpoint =
             format!("projects/:fullpath/issues/{number}/notes?per_page={TIMELINE_PAGE_SIZE}");
@@ -340,8 +346,8 @@ impl<'a> TrackerPort for GitlabTrackerClient<'a> {
         })
     }
 
-    fn list_events(&self, number: i64, page: u32) -> Result<RemoteEventPage, ForgeIssueError> {
-        let comment_page = self.list_comments(number, None, page)?;
+    fn list_events(&self, issue_ref: &str, page: u32) -> Result<RemoteEventPage, ForgeIssueError> {
+        let comment_page = self.list_comments(issue_ref, None, page)?;
         Ok(RemoteEventPage {
             items: comment_page.inline_events,
             has_next: comment_page.has_next,

@@ -2891,7 +2891,7 @@ pub(super) fn command_error_to_sqlite(error: CommandError) -> rusqlite::Error {
     rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::other(error.message)))
 }
 
-fn spawn_agent_process(
+pub(crate) fn spawn_agent_process(
     profile: &AgentProfileRow,
     working_dir: &str,
     log_path: &str,
@@ -2911,6 +2911,7 @@ fn spawn_agent_process(
     if let Some(prompt) = initial_prompt {
         command.arg(prompt);
     }
+    crate::agent::provider_spawn::strip_leaked_multica_env(&mut command);
     command.spawn().map_err(agent_session_start_error)
 }
 

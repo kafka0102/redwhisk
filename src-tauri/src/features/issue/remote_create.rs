@@ -153,6 +153,7 @@ fn create_remote(
             &host_labels,
         ),
         assignees: Vec::new(),
+        ..Default::default()
     };
     let created = port.create_issue(&draft).map_err(forge_create_error)?;
     reject_unreadable(&created)?;

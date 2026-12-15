@@ -137,45 +137,72 @@ macro_rules! impl_owned_tracker {
             ) -> Result<RemoteIssue, ForgeIssueError> {
                 self.client().create_issue_with_token(d)
             }
-            fn set_state(&self, n: i64, s: RemoteTargetState) -> Result<(), ForgeIssueError> {
-                self.client().set_state(n, s)
+            fn set_state(
+                &self,
+                issue_ref: &str,
+                s: RemoteTargetState,
+            ) -> Result<(), ForgeIssueError> {
+                self.client().set_state(issue_ref, s)
             }
             fn update_fields(
                 &self,
-                n: i64,
+                issue_ref: &str,
                 t: Option<&str>,
                 b: Option<&str>,
                 r: Option<&str>,
             ) -> Result<RemoteIssue, ForgeIssueError> {
-                self.client().update_fields(n, t, b, r)
+                self.client().update_fields(issue_ref, t, b, r)
             }
             fn post_comment(
                 &self,
-                n: i64,
+                issue_ref: &str,
                 b: &str,
                 k: Option<&str>,
             ) -> Result<RemotePostedComment, ForgeIssueError> {
-                self.client().post_comment(n, b, k)
+                self.client().post_comment(issue_ref, b, k)
             }
             fn edit_comment(
                 &self,
-                n: i64,
+                issue_ref: &str,
                 id: &str,
                 b: &str,
                 r: Option<&str>,
             ) -> Result<RemotePostedComment, ForgeIssueError> {
-                self.client().edit_comment(n, id, b, r)
+                self.client().edit_comment(issue_ref, id, b, r)
             }
             fn list_comments(
                 &self,
-                n: i64,
+                issue_ref: &str,
                 s: Option<&str>,
                 p: u32,
             ) -> Result<RemoteCommentPage, ForgeIssueError> {
-                self.client().list_comments(n, s, p)
+                self.client().list_comments(issue_ref, s, p)
             }
-            fn list_events(&self, n: i64, p: u32) -> Result<RemoteEventPage, ForgeIssueError> {
-                self.client().list_events(n, p)
+            fn list_events(
+                &self,
+                issue_ref: &str,
+                p: u32,
+            ) -> Result<RemoteEventPage, ForgeIssueError> {
+                self.client().list_events(issue_ref, p)
+            }
+            fn has_separate_events_endpoint(&self) -> bool {
+                self.client().has_separate_events_endpoint()
+            }
+            fn pin_comment(
+                &self,
+                issue_ref: &str,
+                remote_comment_id: &str,
+            ) -> Result<(), ForgeIssueError> {
+                self.client().pin_comment(issue_ref, remote_comment_id)
+            }
+            fn set_parent(
+                &self,
+                child_issue_ref: &str,
+                parent_issue_ref: &str,
+                stage: Option<i64>,
+            ) -> Result<(), ForgeIssueError> {
+                self.client()
+                    .set_parent(child_issue_ref, parent_issue_ref, stage)
             }
         }
     };
@@ -203,44 +230,58 @@ impl TrackerPort for Box<dyn TrackerPort> {
     fn create_issue_with_token(&self, d: &ForgeIssueDraft) -> Result<RemoteIssue, ForgeIssueError> {
         (**self).create_issue_with_token(d)
     }
-    fn set_state(&self, n: i64, s: RemoteTargetState) -> Result<(), ForgeIssueError> {
-        (**self).set_state(n, s)
+    fn set_state(&self, issue_ref: &str, s: RemoteTargetState) -> Result<(), ForgeIssueError> {
+        (**self).set_state(issue_ref, s)
     }
     fn update_fields(
         &self,
-        n: i64,
+        issue_ref: &str,
         t: Option<&str>,
         b: Option<&str>,
         r: Option<&str>,
     ) -> Result<RemoteIssue, ForgeIssueError> {
-        (**self).update_fields(n, t, b, r)
+        (**self).update_fields(issue_ref, t, b, r)
     }
     fn post_comment(
         &self,
-        n: i64,
+        issue_ref: &str,
         b: &str,
         k: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
-        (**self).post_comment(n, b, k)
+        (**self).post_comment(issue_ref, b, k)
     }
     fn edit_comment(
         &self,
-        n: i64,
+        issue_ref: &str,
         id: &str,
         b: &str,
         r: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
-        (**self).edit_comment(n, id, b, r)
+        (**self).edit_comment(issue_ref, id, b, r)
     }
     fn list_comments(
         &self,
-        n: i64,
+        issue_ref: &str,
         s: Option<&str>,
         p: u32,
     ) -> Result<RemoteCommentPage, ForgeIssueError> {
-        (**self).list_comments(n, s, p)
+        (**self).list_comments(issue_ref, s, p)
     }
-    fn list_events(&self, n: i64, p: u32) -> Result<RemoteEventPage, ForgeIssueError> {
-        (**self).list_events(n, p)
+    fn list_events(&self, issue_ref: &str, p: u32) -> Result<RemoteEventPage, ForgeIssueError> {
+        (**self).list_events(issue_ref, p)
+    }
+    fn has_separate_events_endpoint(&self) -> bool {
+        (**self).has_separate_events_endpoint()
+    }
+    fn pin_comment(&self, issue_ref: &str, remote_comment_id: &str) -> Result<(), ForgeIssueError> {
+        (**self).pin_comment(issue_ref, remote_comment_id)
+    }
+    fn set_parent(
+        &self,
+        child_issue_ref: &str,
+        parent_issue_ref: &str,
+        stage: Option<i64>,
+    ) -> Result<(), ForgeIssueError> {
+        (**self).set_parent(child_issue_ref, parent_issue_ref, stage)
     }
 }

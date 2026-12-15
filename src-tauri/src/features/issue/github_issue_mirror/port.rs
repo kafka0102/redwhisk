@@ -51,12 +51,14 @@ pub enum ForgeIssueError {
     Gone,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ForgeIssueDraft {
     pub title: String,
     pub body: String,
     pub labels: Vec<String>,
     pub assignees: Vec<String>,
+    pub parent_issue_ref: Option<String>,
+    pub stage: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +202,7 @@ pub struct TrackerCapabilities {
 pub enum RemoteTargetState {
     Open,
     Closed { reason: Option<String> },
+    Custom(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,13 +262,13 @@ pub trait TrackerPort {
 
     fn set_state(
         &self,
-        number: i64,
+        issue_ref: &str,
         target_state: RemoteTargetState,
     ) -> Result<(), ForgeIssueError>;
 
     fn update_fields(
         &self,
-        number: i64,
+        issue_ref: &str,
         title: Option<&str>,
         body: Option<&str>,
         expected_rev: Option<&str>,
@@ -273,14 +276,14 @@ pub trait TrackerPort {
 
     fn post_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         body: &str,
         idempotency_key: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError>;
 
     fn edit_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         remote_comment_id: &str,
         body: &str,
         expected_rev: Option<&str>,
@@ -288,14 +291,29 @@ pub trait TrackerPort {
 
     fn list_comments(
         &self,
-        number: i64,
+        issue_ref: &str,
         since: Option<&str>,
         page: u32,
     ) -> Result<RemoteCommentPage, ForgeIssueError>;
 
-    fn list_events(&self, number: i64, page: u32) -> Result<RemoteEventPage, ForgeIssueError>;
+    fn list_events(&self, issue_ref: &str, page: u32) -> Result<RemoteEventPage, ForgeIssueError>;
 
     fn has_separate_events_endpoint(&self) -> bool {
         true
+    }
+
+    fn pin_comment(&self, issue_ref: &str, remote_comment_id: &str) -> Result<(), ForgeIssueError> {
+        let _ = (issue_ref, remote_comment_id);
+        Err(ForgeIssueError::CommandFailed)
+    }
+
+    fn set_parent(
+        &self,
+        child_issue_ref: &str,
+        parent_issue_ref: &str,
+        stage: Option<i64>,
+    ) -> Result<(), ForgeIssueError> {
+        let _ = (child_issue_ref, parent_issue_ref, stage);
+        Err(ForgeIssueError::CommandFailed)
     }
 }

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 #[cfg(test)]
 use std::collections::HashSet;
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::agent::provider_spawn::{collect_leaked_multica_env_keys, is_multica_env_key};
 use crate::agent::pty_restore_buffer::PtyRestoreBuffer;
 pub use crate::agent::pty_restore_buffer::{PtyRestoreDelta, PtyRestoreSnapshot};
 use crate::agent::terminal_log_tail::{read_log_suffix, read_log_tail_with_truncation};
@@ -543,7 +544,13 @@ impl PtySessionManager {
         if let Some(resolved_path) = self.resolved_interactive_path() {
             command.env("PATH", resolved_path);
         }
+        for key in collect_leaked_multica_env_keys() {
+            command.env_remove(key);
+        }
         for (key, value) in &request.extra_env {
+            if is_multica_env_key(OsStr::new(key)) {
+                continue;
+            }
             command.env(key, value);
         }
 

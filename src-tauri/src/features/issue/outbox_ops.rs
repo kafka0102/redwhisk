@@ -98,7 +98,10 @@ fn dispatch_op(
             handle_comment_op(&outbox, link, item, &payload, port, caps, now_ms)
         }
         "set_state" => {
-            let number = link.external_number.ok_or(ForgeIssueError::Unparseable)?;
+            let issue_ref = link
+                .external_number
+                .map(|n| n.to_string())
+                .ok_or(ForgeIssueError::Unparseable)?;
             let target = match payload
                 .get("targetState")
                 .and_then(Value::as_str)
@@ -119,7 +122,7 @@ fn dispatch_op(
                 },
             };
             let is_open = matches!(target, RemoteTargetState::Open);
-            port.set_state(number, target)?;
+            port.set_state(&issue_ref, target)?;
             let (lifecycle, raw_state) = if is_open {
                 ("unstarted", "open")
             } else {
@@ -135,11 +138,14 @@ fn dispatch_op(
             Ok(())
         }
         "update_fields" => {
-            let number = link.external_number.ok_or(ForgeIssueError::Unparseable)?;
+            let issue_ref = link
+                .external_number
+                .map(|n| n.to_string())
+                .ok_or(ForgeIssueError::Unparseable)?;
             let title = payload.get("title").and_then(Value::as_str);
             let body = payload.get("body").and_then(Value::as_str);
             let expected_rev = payload.get("expectedRev").and_then(Value::as_str);
-            let updated = port.update_fields(number, title, body, expected_rev)?;
+            let updated = port.update_fields(&issue_ref, title, body, expected_rev)?;
             let rev = (updated.updated_at > 0).then(|| updated.updated_at.to_string());
             conn.execute(
                 "UPDATE issue_links SET remote_revision = COALESCE(?1, remote_revision), remote_updated_at = MAX(remote_updated_at, ?2), synced_at = ?3, updated_at = ?3 WHERE id = ?4",
@@ -161,7 +167,10 @@ fn handle_comment_op(
     caps: &TrackerCapabilities,
     now_ms: i64,
 ) -> Result<(), OpError> {
-    let number = link.external_number.ok_or(ForgeIssueError::Unparseable)?;
+    let issue_ref = link
+        .external_number
+        .map(|n| n.to_string())
+        .ok_or(ForgeIssueError::Unparseable)?;
     let body = payload.get("body").and_then(Value::as_str).unwrap_or("");
     let comment_id = payload.get("commentId").and_then(Value::as_i64);
     let posted = if item.op == "edit_comment" && caps.can_edit_comment {
@@ -172,17 +181,17 @@ fn handle_comment_op(
             None => None,
         };
         match existing {
-            Some(remote_id) => match port.edit_comment(number, &remote_id, body, None) {
+            Some(remote_id) => match port.edit_comment(&issue_ref, &remote_id, body, None) {
                 Ok(p) => p,
                 Err(ForgeIssueError::NotFound | ForgeIssueError::Gone) => {
-                    port.post_comment(number, body, Some(&item.idempotency_key))?
+                    port.post_comment(&issue_ref, body, Some(&item.idempotency_key))?
                 }
                 Err(err) => return Err(OpError::Forge(err)),
             },
-            None => port.post_comment(number, body, Some(&item.idempotency_key))?,
+            None => port.post_comment(&issue_ref, body, Some(&item.idempotency_key))?,
         }
     } else {
-        port.post_comment(number, body, Some(&item.idempotency_key))?
+        port.post_comment(&issue_ref, body, Some(&item.idempotency_key))?
     };
     if let Some(cid) = comment_id {
         outbox
@@ -258,6 +267,7 @@ fn handle_create_issue(
                 body,
                 labels,
                 assignees,
+                ..Default::default()
             })?
         }
     };

@@ -8,6 +8,7 @@ pub mod git;
 pub mod local_data_path;
 pub mod local_data_service;
 pub mod logging;
+pub mod secret_store;
 pub mod types;
 
 use agent::latest_output_writer::LatestOutputWriter;

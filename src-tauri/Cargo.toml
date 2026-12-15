@@ -46,6 +46,8 @@ pinyin = { version = "0.11", default-features = false, features = ["plain"] }
 sha2 = "0.10"
 flate2 = "1.1"
 hex = "0.4"
+# 跨平台钥匙串存储：Multica PAT 等凭据仅存系统钥匙串，不落 SQLite/日志。
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 
 # Release 体积优化：lto 全量链接、strip 去符号、单 codegen-unit 配合 opt-level="s"
 # 不引入 panic="abort"，避免破坏 Tauri 在 unwind 路径上的错误处理

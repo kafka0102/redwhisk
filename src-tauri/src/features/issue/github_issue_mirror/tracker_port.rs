@@ -50,73 +50,73 @@ impl TrackerPort for ProjectIssueForge {
 
     fn set_state(
         &self,
-        number: i64,
+        issue_ref: &str,
         target_state: RemoteTargetState,
     ) -> Result<(), ForgeIssueError> {
         match self {
-            Self::Github(forge) => forge.set_state(number, target_state),
-            Self::Gitlab(forge) => forge.set_state(number, target_state),
+            Self::Github(forge) => forge.set_state(issue_ref, target_state),
+            Self::Gitlab(forge) => forge.set_state(issue_ref, target_state),
         }
     }
 
     fn update_fields(
         &self,
-        number: i64,
+        issue_ref: &str,
         title: Option<&str>,
         body: Option<&str>,
         expected_rev: Option<&str>,
     ) -> Result<RemoteIssue, ForgeIssueError> {
         match self {
-            Self::Github(forge) => forge.update_fields(number, title, body, expected_rev),
-            Self::Gitlab(forge) => forge.update_fields(number, title, body, expected_rev),
+            Self::Github(forge) => forge.update_fields(issue_ref, title, body, expected_rev),
+            Self::Gitlab(forge) => forge.update_fields(issue_ref, title, body, expected_rev),
         }
     }
 
     fn post_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         body: &str,
         idempotency_key: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
         match self {
-            Self::Github(forge) => forge.post_comment(number, body, idempotency_key),
-            Self::Gitlab(forge) => forge.post_comment(number, body, idempotency_key),
+            Self::Github(forge) => forge.post_comment(issue_ref, body, idempotency_key),
+            Self::Gitlab(forge) => forge.post_comment(issue_ref, body, idempotency_key),
         }
     }
 
     fn edit_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         remote_comment_id: &str,
         body: &str,
         expected_rev: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
         match self {
             Self::Github(forge) => {
-                forge.edit_comment(number, remote_comment_id, body, expected_rev)
+                forge.edit_comment(issue_ref, remote_comment_id, body, expected_rev)
             }
             Self::Gitlab(forge) => {
-                forge.edit_comment(number, remote_comment_id, body, expected_rev)
+                forge.edit_comment(issue_ref, remote_comment_id, body, expected_rev)
             }
         }
     }
 
     fn list_comments(
         &self,
-        number: i64,
+        issue_ref: &str,
         since: Option<&str>,
         page: u32,
     ) -> Result<RemoteCommentPage, ForgeIssueError> {
         match self {
-            Self::Github(forge) => forge.list_comments(number, since, page),
-            Self::Gitlab(forge) => forge.list_comments(number, since, page),
+            Self::Github(forge) => forge.list_comments(issue_ref, since, page),
+            Self::Gitlab(forge) => forge.list_comments(issue_ref, since, page),
         }
     }
 
-    fn list_events(&self, number: i64, page: u32) -> Result<RemoteEventPage, ForgeIssueError> {
+    fn list_events(&self, issue_ref: &str, page: u32) -> Result<RemoteEventPage, ForgeIssueError> {
         match self {
-            Self::Github(forge) => forge.list_events(number, page),
-            Self::Gitlab(forge) => forge.list_events(number, page),
+            Self::Github(forge) => forge.list_events(issue_ref, page),
+            Self::Gitlab(forge) => forge.list_events(issue_ref, page),
         }
     }
 
@@ -124,6 +124,25 @@ impl TrackerPort for ProjectIssueForge {
         match self {
             Self::Github(forge) => forge.has_separate_events_endpoint(),
             Self::Gitlab(forge) => forge.has_separate_events_endpoint(),
+        }
+    }
+
+    fn pin_comment(&self, issue_ref: &str, remote_comment_id: &str) -> Result<(), ForgeIssueError> {
+        match self {
+            Self::Github(forge) => forge.pin_comment(issue_ref, remote_comment_id),
+            Self::Gitlab(forge) => forge.pin_comment(issue_ref, remote_comment_id),
+        }
+    }
+
+    fn set_parent(
+        &self,
+        child_issue_ref: &str,
+        parent_issue_ref: &str,
+        stage: Option<i64>,
+    ) -> Result<(), ForgeIssueError> {
+        match self {
+            Self::Github(forge) => forge.set_parent(child_issue_ref, parent_issue_ref, stage),
+            Self::Gitlab(forge) => forge.set_parent(child_issue_ref, parent_issue_ref, stage),
         }
     }
 }
@@ -205,58 +224,71 @@ impl TrackerPort for ConnectedProjectForge {
 
     fn set_state(
         &self,
-        number: i64,
+        issue_ref: &str,
         target_state: RemoteTargetState,
     ) -> Result<(), ForgeIssueError> {
-        self.with_tracker(|tracker| tracker.set_state(number, target_state))
+        self.with_tracker(|tracker| tracker.set_state(issue_ref, target_state))
     }
 
     fn update_fields(
         &self,
-        number: i64,
+        issue_ref: &str,
         title: Option<&str>,
         body: Option<&str>,
         expected_rev: Option<&str>,
     ) -> Result<RemoteIssue, ForgeIssueError> {
-        self.with_tracker(|tracker| tracker.update_fields(number, title, body, expected_rev))
+        self.with_tracker(|tracker| tracker.update_fields(issue_ref, title, body, expected_rev))
     }
 
     fn post_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         body: &str,
         idempotency_key: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
-        self.with_tracker(|tracker| tracker.post_comment(number, body, idempotency_key))
+        self.with_tracker(|tracker| tracker.post_comment(issue_ref, body, idempotency_key))
     }
 
     fn edit_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         remote_comment_id: &str,
         body: &str,
         expected_rev: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
         self.with_tracker(|tracker| {
-            tracker.edit_comment(number, remote_comment_id, body, expected_rev)
+            tracker.edit_comment(issue_ref, remote_comment_id, body, expected_rev)
         })
     }
 
     fn list_comments(
         &self,
-        number: i64,
+        issue_ref: &str,
         since: Option<&str>,
         page: u32,
     ) -> Result<RemoteCommentPage, ForgeIssueError> {
-        self.with_tracker(|tracker| tracker.list_comments(number, since, page))
+        self.with_tracker(|tracker| tracker.list_comments(issue_ref, since, page))
     }
 
-    fn list_events(&self, number: i64, page: u32) -> Result<RemoteEventPage, ForgeIssueError> {
-        self.with_tracker(|tracker| tracker.list_events(number, page))
+    fn list_events(&self, issue_ref: &str, page: u32) -> Result<RemoteEventPage, ForgeIssueError> {
+        self.with_tracker(|tracker| tracker.list_events(issue_ref, page))
     }
 
     fn has_separate_events_endpoint(&self) -> bool {
         self.inner.has_separate_events_endpoint()
+    }
+
+    fn pin_comment(&self, issue_ref: &str, remote_comment_id: &str) -> Result<(), ForgeIssueError> {
+        self.with_tracker(|tracker| tracker.pin_comment(issue_ref, remote_comment_id))
+    }
+
+    fn set_parent(
+        &self,
+        child_issue_ref: &str,
+        parent_issue_ref: &str,
+        stage: Option<i64>,
+    ) -> Result<(), ForgeIssueError> {
+        self.with_tracker(|tracker| tracker.set_parent(child_issue_ref, parent_issue_ref, stage))
     }
 }
 
@@ -283,7 +315,9 @@ pub(super) fn parse_key_number(key_or_number: &str) -> Result<i64, ForgeIssueErr
         .ok_or(ForgeIssueError::Unparseable)
 }
 
-pub(super) fn validate_safe_segment(segment: &str) -> Result<&str, ForgeIssueError> {
+pub(in crate::features::issue) fn validate_safe_segment(
+    segment: &str,
+) -> Result<&str, ForgeIssueError> {
     let trimmed = segment.trim();
     if trimmed.is_empty()
         || matches!(trimmed, "." | "..")
@@ -331,7 +365,7 @@ pub(super) fn parse_remote_id(value: Option<&Value>) -> Option<String> {
     }
 }
 
-pub(super) fn parse_timestamp_millis(value: Option<&Value>) -> i64 {
+pub(in crate::features::issue) fn parse_timestamp_millis(value: Option<&Value>) -> i64 {
     match value {
         Some(Value::Number(number)) => number.as_i64().filter(|ts| *ts > 0).unwrap_or(0),
         Some(Value::String(text)) => chrono::DateTime::parse_from_rfc3339(text.trim())
@@ -362,7 +396,7 @@ pub(super) fn normalized_avatar(
         .and_then(|raw| normalize_remote_avatar_url(raw, scheme, host))
 }
 
-pub(super) fn filter_issue_by_token(
+pub(in crate::features::issue) fn filter_issue_by_token(
     issues: Vec<RemoteIssue>,
     client_token: &str,
 ) -> Option<RemoteIssue> {

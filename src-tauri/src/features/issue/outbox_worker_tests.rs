@@ -89,9 +89,10 @@ impl TrackerPort for MockTracker {
     }
     fn set_state(
         &self,
-        number: i64,
+        issue_ref: &str,
         target_state: RemoteTargetState,
     ) -> Result<(), ForgeIssueError> {
+        let number = issue_ref.trim().parse::<i64>().unwrap_or(0);
         self.state
             .lock()
             .unwrap()
@@ -101,7 +102,7 @@ impl TrackerPort for MockTracker {
     }
     fn update_fields(
         &self,
-        _: i64,
+        _: &str,
         _: Option<&str>,
         _: Option<&str>,
         _: Option<&str>,
@@ -110,10 +111,11 @@ impl TrackerPort for MockTracker {
     }
     fn post_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         body: &str,
         _: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
+        let number = issue_ref.trim().parse::<i64>().unwrap_or(0);
         let delay = {
             let mut guard = self.state.lock().unwrap();
             guard.active_global += 1;
@@ -144,11 +146,12 @@ impl TrackerPort for MockTracker {
     }
     fn edit_comment(
         &self,
-        number: i64,
+        issue_ref: &str,
         cid: &str,
         body: &str,
         _: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
+        let number = issue_ref.trim().parse::<i64>().unwrap_or(0);
         let mut guard = self.state.lock().unwrap();
         guard
             .edit_calls
@@ -165,13 +168,13 @@ impl TrackerPort for MockTracker {
     }
     fn list_comments(
         &self,
-        _: i64,
+        _: &str,
         _: Option<&str>,
         _: u32,
     ) -> Result<RemoteCommentPage, ForgeIssueError> {
         Ok(RemoteCommentPage::default())
     }
-    fn list_events(&self, _: i64, _: u32) -> Result<RemoteEventPage, ForgeIssueError> {
+    fn list_events(&self, _: &str, _: u32) -> Result<RemoteEventPage, ForgeIssueError> {
         Ok(RemoteEventPage::default())
     }
 }

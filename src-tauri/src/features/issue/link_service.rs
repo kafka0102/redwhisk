@@ -144,9 +144,10 @@ pub(crate) fn push_issue_text_to_remote_on(
         Some(tok) => append_client_token(&sanitized_body, tok),
         None => sanitized_body,
     };
+    let issue_ref = number.to_string();
     let updated = port
         .update_fields(
-            number,
+            &issue_ref,
             Some(&issue.title),
             Some(&body_to_push),
             current_rev.as_deref(),

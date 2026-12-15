@@ -137,7 +137,7 @@ fn post_and_edit_comment_return_remote_ids_and_map_404_to_not_found() {
         vec![Ok(
             r#"{"id":99123,"updated_at":"2026-11-05T12:00:00Z"}"#.to_string()
         )],
-        || gh.post_comment(128, "hello", Some("k1")),
+        || gh.post_comment("128", "hello", Some("k1")),
     );
     let posted = posted.expect("gh post_comment");
     assert_eq!(posted.remote_comment_id, "99123");
@@ -146,7 +146,7 @@ fn post_and_edit_comment_return_remote_ids_and_map_404_to_not_found() {
 
     let (edited_err, edit_inv) =
         with_scripted_forge_output(vec![Err(ForgeIssueError::NotFound)], || {
-            gh.edit_comment(128, "99123", "updated", None)
+            gh.edit_comment("128", "99123", "updated", None)
         });
     assert_eq!(edited_err.expect_err("404 edit"), ForgeIssueError::NotFound);
     assert!(edit_inv[0].args.contains(&"PATCH".to_string()));
@@ -158,7 +158,7 @@ fn post_and_edit_comment_return_remote_ids_and_map_404_to_not_found() {
         vec![Ok(
             r#"{"id":7788,"updated_at":"2026-11-05T12:05:00Z"}"#.to_string()
         )],
-        || gl.post_comment(128, "gl hello", None),
+        || gl.post_comment("128", "gl hello", None),
     );
     let gl_posted = gl_posted.expect("gl post_comment");
     assert_eq!(gl_posted.remote_comment_id, "7788");
@@ -168,7 +168,7 @@ fn post_and_edit_comment_return_remote_ids_and_map_404_to_not_found() {
         vec![Ok(
             r#"{"id":7788,"updated_at":"2026-11-05T12:06:00Z"}"#.to_string()
         )],
-        || gl.edit_comment(128, "7788", "gl edited", None),
+        || gl.edit_comment("128", "7788", "gl edited", None),
     );
     assert_eq!(gl_edited.expect("gl edit").remote_comment_id, "7788");
     assert!(gl_edit_inv[0].args.contains(&"PUT".to_string()));

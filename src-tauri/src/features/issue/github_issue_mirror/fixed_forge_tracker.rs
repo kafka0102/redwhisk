@@ -80,7 +80,7 @@ impl TrackerPort for FixedForge {
 
     fn set_state(
         &self,
-        _number: i64,
+        _issue_ref: &str,
         _target_state: RemoteTargetState,
     ) -> Result<(), ForgeIssueError> {
         Ok(())
@@ -88,17 +88,17 @@ impl TrackerPort for FixedForge {
 
     fn update_fields(
         &self,
-        number: i64,
+        issue_ref: &str,
         _title: Option<&str>,
         _body: Option<&str>,
         _expected_rev: Option<&str>,
     ) -> Result<RemoteIssue, ForgeIssueError> {
-        self.get_issue(&number.to_string())
+        self.get_issue(issue_ref)
     }
 
     fn post_comment(
         &self,
-        _number: i64,
+        _issue_ref: &str,
         _body: &str,
         _idempotency_key: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
@@ -111,7 +111,7 @@ impl TrackerPort for FixedForge {
 
     fn edit_comment(
         &self,
-        _number: i64,
+        _issue_ref: &str,
         remote_comment_id: &str,
         _body: &str,
         _expected_rev: Option<&str>,
@@ -125,10 +125,11 @@ impl TrackerPort for FixedForge {
 
     fn list_comments(
         &self,
-        number: i64,
+        issue_ref: &str,
         since: Option<&str>,
         page: u32,
     ) -> Result<RemoteCommentPage, ForgeIssueError> {
+        let number = issue_ref.trim().parse::<i64>().unwrap_or(0);
         self.comment_list_calls
             .lock()
             .expect("comment list calls")
@@ -143,7 +144,8 @@ impl TrackerPort for FixedForge {
             .unwrap_or_default())
     }
 
-    fn list_events(&self, number: i64, page: u32) -> Result<RemoteEventPage, ForgeIssueError> {
+    fn list_events(&self, issue_ref: &str, page: u32) -> Result<RemoteEventPage, ForgeIssueError> {
+        let number = issue_ref.trim().parse::<i64>().unwrap_or(0);
         self.event_list_calls
             .lock()
             .expect("event list calls")
@@ -203,7 +205,7 @@ macro_rules! impl_noop_tracker_port {
 
             fn set_state(
                 &self,
-                _number: i64,
+                _issue_ref: &str,
                 _target_state: $crate::features::issue::github_issue_mirror::port::RemoteTargetState,
             ) -> Result<(), $crate::features::issue::github_issue_mirror::port::ForgeIssueError> {
                 Ok(())
@@ -211,7 +213,7 @@ macro_rules! impl_noop_tracker_port {
 
             fn update_fields(
                 &self,
-                _number: i64,
+                _issue_ref: &str,
                 _title: Option<&str>,
                 _body: Option<&str>,
                 _expected_rev: Option<&str>,
@@ -224,7 +226,7 @@ macro_rules! impl_noop_tracker_port {
 
             fn post_comment(
                 &self,
-                _number: i64,
+                _issue_ref: &str,
                 _body: &str,
                 _idempotency_key: Option<&str>,
             ) -> Result<
@@ -236,7 +238,7 @@ macro_rules! impl_noop_tracker_port {
 
             fn edit_comment(
                 &self,
-                _number: i64,
+                _issue_ref: &str,
                 _remote_comment_id: &str,
                 _body: &str,
                 _expected_rev: Option<&str>,
@@ -249,7 +251,7 @@ macro_rules! impl_noop_tracker_port {
 
             fn list_comments(
                 &self,
-                _number: i64,
+                _issue_ref: &str,
                 _since: Option<&str>,
                 _page: u32,
             ) -> Result<
@@ -261,7 +263,7 @@ macro_rules! impl_noop_tracker_port {
 
             fn list_events(
                 &self,
-                _number: i64,
+                _issue_ref: &str,
                 _page: u32,
             ) -> Result<
                 $crate::features::issue::github_issue_mirror::port::RemoteEventPage,

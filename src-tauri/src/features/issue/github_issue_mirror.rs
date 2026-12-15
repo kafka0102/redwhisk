@@ -33,6 +33,9 @@ pub use port::{
 pub(crate) use tracker_github::GithubTrackerClient;
 pub(crate) use tracker_gitlab::GitlabTrackerClient;
 pub(crate) use tracker_port::ConnectedProjectForge;
+pub(in crate::features::issue) use tracker_port::{
+    filter_issue_by_token, parse_timestamp_millis, validate_safe_segment,
+};
 
 #[cfg(test)]
 pub(crate) use behavior::support::{ready_github_project, seed_remote_issue, set_auth, set_mode};

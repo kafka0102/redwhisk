@@ -129,6 +129,8 @@ pub use log_path::{
     purge_legacy_replay_log_dir, IssueSessionArchive,
 };
 pub(crate) use service::agent_session_error_to_command_error;
+#[cfg(test)]
+pub(crate) use service::spawn_agent_process;
 pub use service::AgentSessionService;
 pub(crate) use session_log_lookup::{
     read_assistant_texts_for_turn, read_timeline_item_at_log_offset,

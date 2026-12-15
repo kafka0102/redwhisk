@@ -124,9 +124,11 @@ pub(crate) fn build_provider_command_from_lookup(
 
 pub(crate) fn apply_extra_env(command: &mut Command, extra_env: &[(String, String)]) {
     for (key, value) in extra_env {
-        if !key.trim().is_empty() {
-            command.env(key, value);
+        let trimmed = key.trim();
+        if trimmed.is_empty() || is_multica_env_key(OsStr::new(trimmed)) {
+            continue;
         }
+        command.env(key, value);
     }
 }
 
@@ -249,6 +251,7 @@ fn shell_command(program: &str, args: &[String]) -> Command {
     let mut command = Command::new(shell);
     let line = build_shell_command_line(program, args);
     command.args(["-lic", &line]);
+    strip_leaked_multica_env(&mut command);
     command
 }
 
@@ -257,6 +260,7 @@ fn shell_command(program: &str, args: &[String]) -> Command {
     let mut command = Command::new("cmd");
     let line = build_shell_command_line(program, args);
     command.args(["/C", &line]);
+    strip_leaked_multica_env(&mut command);
     command
 }
 
@@ -287,10 +291,48 @@ fn apply_spawn_environment(
         command.env("PATH", path);
     }
     for (key, value) in lookup_environment {
-        if is_shell_runtime_variable(key.as_os_str()) {
+        if is_shell_runtime_variable(key.as_os_str()) || is_multica_env_key(key.as_os_str()) {
             continue;
         }
         command.env(key, value);
+    }
+    strip_leaked_multica_env(command);
+}
+
+pub(crate) const MULTICA_ENV_STRIP_KEYS: &[&str] = &[
+    "MULTICA_API_KEY",
+    "MULTICA_TOKEN",
+    "MULTICA_PAT",
+    "MULTICA_BASE_URL",
+    "MULTICA_SERVER_URL",
+    "MULTICA_WORKSPACE_ID",
+    "MULTICA_PROJECT_ID",
+];
+
+const MULTICA_ENV_PREFIX: &[u8] = b"MULTICA_";
+
+pub(crate) fn is_multica_env_key(key: &OsStr) -> bool {
+    let text = key.to_string_lossy();
+    let trimmed = text.trim();
+    trimmed
+        .as_bytes()
+        .get(..MULTICA_ENV_PREFIX.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(MULTICA_ENV_PREFIX))
+}
+
+pub(crate) fn collect_leaked_multica_env_keys() -> Vec<OsString> {
+    let mut keys: Vec<OsString> = MULTICA_ENV_STRIP_KEYS.iter().map(OsString::from).collect();
+    for (key, _) in env::vars_os() {
+        if is_multica_env_key(&key) && !keys.iter().any(|existing| existing == &key) {
+            keys.push(key);
+        }
+    }
+    keys
+}
+
+pub(crate) fn strip_leaked_multica_env(command: &mut Command) {
+    for key in collect_leaked_multica_env_keys() {
+        command.env_remove(key);
     }
 }
 
@@ -313,164 +355,5 @@ fn is_shell_runtime_variable(key: &OsStr) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn split_command_line_preserves_program_and_args() {
-        let (program, args) = split_command_line("opencode --foo");
-        assert_eq!(program, "opencode");
-        assert_eq!(args, vec!["--foo"]);
-    }
-
-    #[test]
-    fn split_command_line_handles_empty() {
-        let (program, args) = split_command_line("   ");
-        assert_eq!(program, "");
-        assert!(args.is_empty());
-    }
-
-    #[test]
-    fn program_from_command_snapshot_strips_structured_args() {
-        assert_eq!(program_from_command_snapshot("grok agent stdio"), "grok");
-        assert_eq!(
-            program_from_command_snapshot("opencode run --format json"),
-            "opencode"
-        );
-        assert_eq!(
-            program_from_command_snapshot("  /usr/local/bin/grok  "),
-            "/usr/local/bin/grok"
-        );
-        assert_eq!(program_from_command_snapshot(""), "");
-    }
-
-    #[test]
-    fn build_shell_command_line_quotes_args_with_spaces() {
-        let line = build_shell_command_line(
-            "opencode",
-            &[
-                "run".into(),
-                "--format".into(),
-                "json".into(),
-                "hello world".into(),
-            ],
-        );
-        assert!(line.contains("\"hello world\""));
-        assert!(line.starts_with("opencode run --format json "));
-    }
-
-    #[test]
-    fn resolve_spawn_program_keeps_path_commands() {
-        assert_eq!(
-            resolve_spawn_program("/opt/grok/bin/grok").program,
-            "/opt/grok/bin/grok"
-        );
-        assert_eq!(
-            resolve_spawn_program("/opt/grok/bin/grok").path_entries,
-            vec![PathBuf::from("/opt/grok/bin")]
-        );
-        assert_eq!(resolve_spawn_program("./grok").program, "./grok");
-    }
-
-    #[test]
-    fn resolve_spawn_program_uses_shell_for_alias_lookup() {
-        let resolved = resolve_spawn_program_from_lookup(
-            "grok-alias",
-            Some(CommandLookupResult {
-                command: "alias grok-alias='grok agent stdio'".to_string(),
-                path: None,
-                environment: Vec::new(),
-            }),
-        );
-        assert_eq!(resolved.program, "grok-alias");
-        assert!(resolved.requires_shell);
-    }
-
-    #[test]
-    fn build_spawn_path_prepends_program_parent_to_existing_path() {
-        let path = build_spawn_path(
-            Some(OsStr::new("/usr/bin:/bin")),
-            &[PathBuf::from("/opt/codex/bin")],
-        )
-        .expect("spawn path");
-
-        assert_eq!(
-            env::split_paths(&path).collect::<Vec<_>>(),
-            vec![
-                PathBuf::from("/opt/codex/bin"),
-                PathBuf::from("/usr/bin"),
-                PathBuf::from("/bin"),
-            ]
-        );
-    }
-
-    #[test]
-    fn build_spawn_path_preserves_lookup_shell_path_without_program_parent() {
-        let path = build_spawn_path(Some(OsStr::new("/opt/node/bin:/usr/bin:/bin")), &[])
-            .expect("spawn path");
-
-        assert_eq!(
-            env::split_paths(&path).collect::<Vec<_>>(),
-            vec![
-                PathBuf::from("/opt/node/bin"),
-                PathBuf::from("/usr/bin"),
-                PathBuf::from("/bin"),
-            ]
-        );
-    }
-
-    #[test]
-    fn apply_spawn_environment_skips_shell_runtime_variables() {
-        let mut command = Command::new("/usr/bin/env");
-        apply_spawn_environment(
-            &mut command,
-            Some(OsStr::new("/opt/node/bin:/usr/bin:/bin")),
-            &[
-                (
-                    OsString::from("GVM_ROOT"),
-                    OsString::from("/tmp/redwhisk-gvm"),
-                ),
-                (
-                    OsString::from("PWD"),
-                    OsString::from("/tmp/should-not-leak"),
-                ),
-            ],
-            &[PathBuf::from("/opt/codex/bin")],
-        );
-
-        let envs: Vec<_> = command
-            .get_envs()
-            .map(|(key, value)| (key.to_os_string(), value.map(|entry| entry.to_os_string())))
-            .collect();
-        assert!(envs.iter().any(|(key, value)| {
-            key == &OsString::from("GVM_ROOT")
-                && value.as_ref() == Some(&OsString::from("/tmp/redwhisk-gvm"))
-        }));
-        assert!(!envs.iter().any(|(key, _)| key == &OsString::from("PWD")));
-    }
-
-    #[test]
-    fn apply_extra_env_sets_non_empty_keys_and_skips_blank_keys() {
-        let mut command = Command::new("/usr/bin/env");
-        apply_extra_env(
-            &mut command,
-            &[
-                ("CODEX_HOME".to_string(), "/tmp/codex-home".to_string()),
-                ("   ".to_string(), "ignored".to_string()),
-            ],
-        );
-        let envs: Vec<_> = command
-            .get_envs()
-            .map(|(k, v)| {
-                (
-                    k.to_string_lossy().into_owned(),
-                    v.map(|x| x.to_string_lossy().into_owned()),
-                )
-            })
-            .collect();
-        assert!(envs
-            .iter()
-            .any(|(k, v)| k == "CODEX_HOME" && v.as_deref() == Some("/tmp/codex-home")));
-        assert!(!envs.iter().any(|(k, _)| k.trim().is_empty()));
-    }
-}
+#[path = "provider_spawn_tests.rs"]
+mod tests;

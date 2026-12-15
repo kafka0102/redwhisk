@@ -199,6 +199,7 @@ mod tests {
             body: "body".to_string(),
             labels: vec!["Bug".to_string(), "docs".to_string()],
             assignees: Vec::new(),
+            ..Default::default()
         }
     }
 

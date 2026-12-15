@@ -13,6 +13,11 @@ use crate::features::project::repo_icon::ProjectIconCache;
 use crate::features::project_terminal::ProjectTerminalRegistry;
 use crate::features::workflow::engine::runtime_manager::WorkflowRuntimeManager;
 use crate::local_data_service::LocalDataService;
+#[cfg(test)]
+use crate::secret_store::InMemorySecretStore;
+#[cfg(not(test))]
+use crate::secret_store::KeyringSecretStore;
+use crate::secret_store::SecretStore;
 
 pub struct AppState {
     pub agent_skills: AgentSkillIndex,
@@ -28,6 +33,7 @@ pub struct AppState {
     pub workflow_runtime: WorkflowRuntimeManager,
     pub outbox_worker: OutboxWorkerHandle,
     pub project_icons: Arc<ProjectIconCache>,
+    pub secret_store: Arc<dyn SecretStore>,
     /// listener 绑定失败时为 false：本机状态通道不可用。
     tui_hook_channel_available: AtomicBool,
     /// 本进程实际绑定的 `tui-hook.sock` 身份；仅 owner 在退出时允许删除磁盘路径。
@@ -36,6 +42,17 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(local_data: LocalDataService) -> Self {
+        #[cfg(test)]
+        let secret_store: Arc<dyn SecretStore> = Arc::new(InMemorySecretStore::new());
+        #[cfg(not(test))]
+        let secret_store: Arc<dyn SecretStore> = Arc::new(KeyringSecretStore::default());
+        Self::with_secret_store(local_data, secret_store)
+    }
+
+    pub fn with_secret_store(
+        local_data: LocalDataService,
+        secret_store: Arc<dyn SecretStore>,
+    ) -> Self {
         Self {
             agent_skills: AgentSkillIndex::default(),
             agent_slash_commands: AgentSlashCommandCache::new(),
@@ -48,6 +65,7 @@ impl AppState {
             workflow_runtime: WorkflowRuntimeManager::new(),
             outbox_worker: OutboxWorkerHandle::new(),
             project_icons: Arc::new(ProjectIconCache::new()),
+            secret_store,
             tui_hook_channel_available: AtomicBool::new(false),
             tui_hook_socket_identity: Mutex::new(None),
         }

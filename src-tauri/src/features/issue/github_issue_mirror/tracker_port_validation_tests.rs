@@ -127,7 +127,7 @@ fn github_list_comments_rejects_unsafe_since_without_running_cli() {
         "..",
     ] {
         let (res, inv) =
-            with_scripted_forge_output(vec![], || gh.list_comments(128, Some(bad_since), 1));
+            with_scripted_forge_output(vec![], || gh.list_comments("128", Some(bad_since), 1));
         assert_eq!(
             res.expect_err(bad_since),
             ForgeIssueError::Unparseable,
@@ -137,7 +137,7 @@ fn github_list_comments_rejects_unsafe_since_without_running_cli() {
     }
 
     let (ok_res, ok_inv) = with_scripted_forge_output(vec![Ok("[]".to_string())], || {
-        gh.list_comments(128, Some("2026-11-05T10:00:00Z"), 1)
+        gh.list_comments("128", Some("2026-11-05T10:00:00Z"), 1)
     });
     assert!(ok_res.expect("valid since").items.is_empty());
     assert!(ok_inv[0]
@@ -154,7 +154,7 @@ fn github_and_gitlab_update_fields_cover_four_state_matrix() {
     });
 
     let (res_none, inv_none) = with_scripted_forge_output(vec![Ok(gh_view.to_string())], || {
-        gh.update_fields(128, None, None, None)
+        gh.update_fields("128", None, None, None)
     });
     assert_eq!(res_none.expect("gh none/none").number, 128);
     assert_eq!(inv_none.len(), 1);
@@ -162,7 +162,7 @@ fn github_and_gitlab_update_fields_cover_four_state_matrix() {
 
     let (res_title, inv_title) =
         with_scripted_forge_output(vec![Ok(String::new()), Ok(gh_view.to_string())], || {
-            gh.update_fields(128, Some("Only Title"), None, None)
+            gh.update_fields("128", Some("Only Title"), None, None)
         });
     assert_eq!(res_title.expect("gh title only").number, 128);
     assert_eq!(inv_title.len(), 2);
@@ -173,7 +173,7 @@ fn github_and_gitlab_update_fields_cover_four_state_matrix() {
 
     let (res_body, inv_body) =
         with_scripted_forge_output(vec![Ok(String::new()), Ok(gh_view.to_string())], || {
-            gh.update_fields(128, None, Some("Only Body"), None)
+            gh.update_fields("128", None, Some("Only Body"), None)
         });
     assert_eq!(res_body.expect("gh body only").number, 128);
     assert_eq!(inv_body.len(), 2);
@@ -184,7 +184,7 @@ fn github_and_gitlab_update_fields_cover_four_state_matrix() {
 
     let (res_both, inv_both) =
         with_scripted_forge_output(vec![Ok(String::new()), Ok(gh_view.to_string())], || {
-            gh.update_fields(128, Some("Both T"), Some("Both B"), None)
+            gh.update_fields("128", Some("Both T"), Some("Both B"), None)
         });
     assert_eq!(res_both.expect("gh both").number, 128);
     assert_eq!(inv_both.len(), 2);
@@ -199,7 +199,7 @@ fn github_and_gitlab_update_fields_cover_four_state_matrix() {
     });
 
     let (gl_none, gl_inv_none) = with_scripted_forge_output(vec![Ok(gl_view.to_string())], || {
-        gl.update_fields(31, None, None, None)
+        gl.update_fields("31", None, None, None)
     });
     assert_eq!(gl_none.expect("gl none/none").number, 31);
     assert_eq!(gl_inv_none.len(), 1);
@@ -207,7 +207,7 @@ fn github_and_gitlab_update_fields_cover_four_state_matrix() {
 
     let (gl_title, gl_inv_title) =
         with_scripted_forge_output(vec![Ok(String::new()), Ok(gl_view.to_string())], || {
-            gl.update_fields(31, Some("GL Title"), None, None)
+            gl.update_fields("31", Some("GL Title"), None, None)
         });
     assert_eq!(gl_title.expect("gl title only").number, 31);
     assert_eq!(gl_inv_title.len(), 2);
@@ -218,7 +218,7 @@ fn github_and_gitlab_update_fields_cover_four_state_matrix() {
 
     let (gl_body, gl_inv_body) =
         with_scripted_forge_output(vec![Ok(String::new()), Ok(gl_view.to_string())], || {
-            gl.update_fields(31, None, Some("GL Body"), None)
+            gl.update_fields("31", None, Some("GL Body"), None)
         });
     assert_eq!(gl_body.expect("gl body only").number, 31);
     assert_eq!(gl_inv_body.len(), 2);
@@ -229,7 +229,7 @@ fn github_and_gitlab_update_fields_cover_four_state_matrix() {
 
     let (gl_both, gl_inv_both) =
         with_scripted_forge_output(vec![Ok(String::new()), Ok(gl_view.to_string())], || {
-            gl.update_fields(31, Some("GL T"), Some("GL B"), None)
+            gl.update_fields("31", Some("GL T"), Some("GL B"), None)
         });
     assert_eq!(gl_both.expect("gl both").number, 31);
     assert_eq!(gl_inv_both.len(), 2);
@@ -245,4 +245,46 @@ fn github_and_gitlab_update_fields_cover_four_state_matrix() {
             "GL B",
         ]
     );
+}
+
+#[test]
+fn github_and_gitlab_tracker_port_parse_numeric_issue_ref_and_reject_non_numeric() {
+    use super::super::cli::GithubCliForge;
+    use super::super::gitlab::GitlabCliForge;
+    use super::super::port::RemoteTargetState;
+
+    let gh = GithubCliForge {
+        repo_dir: PathBuf::from("/tmp/redwhisk"),
+    };
+    let gl = GitlabCliForge {
+        repo_dir: PathBuf::from("/tmp/redwhisk"),
+    };
+
+    let (gh_ok, gh_ok_inv) = with_scripted_forge_output(vec![Ok(String::new())], || {
+        gh.set_state("42", RemoteTargetState::Open)
+    });
+    gh_ok.expect("numeric issue ref succeeds for github");
+    assert_eq!(gh_ok_inv[0].args, vec!["issue", "reopen", "42"]);
+
+    let (gh_err, gh_err_inv) =
+        with_scripted_forge_output(vec![], || gh.set_state("MUL-42", RemoteTargetState::Open));
+    assert_eq!(
+        gh_err.expect_err("MUL-42 rejected"),
+        ForgeIssueError::Unparseable
+    );
+    assert!(gh_err_inv.is_empty());
+
+    let (gl_ok, gl_ok_inv) = with_scripted_forge_output(vec![Ok(String::new())], || {
+        gl.set_state("42", RemoteTargetState::Open)
+    });
+    gl_ok.expect("numeric issue ref succeeds for gitlab");
+    assert_eq!(gl_ok_inv[0].args, vec!["issue", "reopen", "42"]);
+
+    let (gl_err, gl_err_inv) =
+        with_scripted_forge_output(vec![], || gl.list_comments("MUL-42", None, 1));
+    assert_eq!(
+        gl_err.expect_err("MUL-42 rejected"),
+        ForgeIssueError::Unparseable
+    );
+    assert!(gl_err_inv.is_empty());
 }

@@ -155,12 +155,12 @@ impl TrackerPort for FakeTracker {
     fn create_issue_with_token(&self, _: &ForgeIssueDraft) -> Result<RemoteIssue, ForgeIssueError> {
         Err(ForgeIssueError::CommandFailed)
     }
-    fn set_state(&self, _: i64, _: RemoteTargetState) -> Result<(), ForgeIssueError> {
+    fn set_state(&self, _: &str, _: RemoteTargetState) -> Result<(), ForgeIssueError> {
         self.0.close_issue()
     }
     fn update_fields(
         &self,
-        _: i64,
+        _: &str,
         _: Option<&str>,
         _: Option<&str>,
         _: Option<&str>,
@@ -169,7 +169,7 @@ impl TrackerPort for FakeTracker {
     }
     fn post_comment(
         &self,
-        _: i64,
+        _: &str,
         body: &str,
         _: Option<&str>,
     ) -> Result<RemotePostedComment, ForgeIssueError> {
@@ -182,7 +182,7 @@ impl TrackerPort for FakeTracker {
     }
     fn edit_comment(
         &self,
-        _: i64,
+        _: &str,
         _: &str,
         _: &str,
         _: Option<&str>,
@@ -191,13 +191,13 @@ impl TrackerPort for FakeTracker {
     }
     fn list_comments(
         &self,
-        _: i64,
+        _: &str,
         _: Option<&str>,
         _: u32,
     ) -> Result<RemoteCommentPage, ForgeIssueError> {
         Ok(RemoteCommentPage::default())
     }
-    fn list_events(&self, _: i64, _: u32) -> Result<RemoteEventPage, ForgeIssueError> {
+    fn list_events(&self, _: &str, _: u32) -> Result<RemoteEventPage, ForgeIssueError> {
         Ok(RemoteEventPage::default())
     }
 }
