@@ -9,7 +9,7 @@
 // 用法:
 //   node scripts/check-diff-gate-checklist.mjs                 检查工作区未提交/未跟踪改动
 //   node scripts/check-diff-gate-checklist.mjs --cached        仅检查暂存区改动
-//   node scripts/check-diff-gate-checklist.mjs --from <ref>    检查 <ref>..HEAD 改动
+//   node scripts/check-diff-gate-checklist.mjs --from <ref>    检查 <ref>..HEAD 改动（支持 --base 别名）
 //   node scripts/check-diff-gate-checklist.mjs --files f1 ...  显式指定相对路径列表
 //   node scripts/check-diff-gate-checklist.mjs --scope <all|frontend|rust> 限制检查范围（默认 all）
 //   node scripts/check-diff-gate-checklist.mjs --fail-on-stacking 发现 stacked-gate 时返回非 0
@@ -29,7 +29,7 @@ function printHelp() {
   console.log(
     [
       "用法:",
-      "  node scripts/check-diff-gate-checklist.mjs [--cached | --from <ref> | --files f1 ...] [--scope <all|frontend|rust>] [--fail-on-stacking]",
+      "  node scripts/check-diff-gate-checklist.mjs [--cached | --from <ref> | --base <ref> | --files f1 ...] [--scope <all|frontend|rust>] [--fail-on-stacking]",
       "",
       "说明:",
       "  扫描 diff 新增/改动行中的可选默认值、复合 &&/|| 门控、Rust 回退链与同作用域叠层重复门控，输出逐行核对清单。",
@@ -48,13 +48,13 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--cached") {
       mode = "cached";
-    } else if (arg === "--from") {
+    } else if (arg === "--from" || arg === "--base") {
       mode = "from";
       fromRef = argv[i + 1] ?? "";
       i += 1;
-    } else if (arg.startsWith("--from=")) {
+    } else if (arg.startsWith("--from=") || arg.startsWith("--base=")) {
       mode = "from";
-      fromRef = arg.slice("--from=".length);
+      fromRef = arg.slice(arg.indexOf("=") + 1);
     } else if (arg === "--scope") {
       scope = argv[i + 1] ?? "";
       i += 1;
@@ -81,7 +81,7 @@ function parseArgs(argv) {
   }
 
   if (mode === "from" && !fromRef) {
-    console.error("错误: --from 需要提供 git ref");
+    console.error("错误: --from / --base 需要提供 git ref");
     process.exit(2);
   }
   if (mode === "files" && files.length === 0) {

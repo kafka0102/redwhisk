@@ -14,7 +14,7 @@ usage() {
   cat <<'USAGE'
 用法:
   check-rust-gates.sh                      检查未提交改动
-  check-rust-gates.sh --from <ref>         已提交后按 <ref>..HEAD 复查 diff 类门禁
+  check-rust-gates.sh --from <ref>         已提交后按 <ref>..HEAD 复查 diff 类门禁（支持 --base 别名）
   check-rust-gates.sh --static-only        仅跑第 1–12 与第 16–17 项静态/契约检查（跳过需要 target/ 锁的 cargo 校验，适用于纯文档或只读沙盒；可与 --from <ref> 联用）
 
 顺序:
@@ -42,19 +42,19 @@ USAGE
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --from)
+    --from|--base)
       if [[ $# -lt 2 || -z "${2:-}" ]]; then
-        echo "缺少 --from 的 ref" >&2
+        echo "缺少 --from / --base 的 ref" >&2
         usage >&2
         exit 2
       fi
       from_ref="$2"
       shift 2
       ;;
-    --from=*)
-      from_ref="${1#--from=}"
+    --from=*|--base=*)
+      from_ref="${1#*=}"
       if [[ -z "${from_ref}" ]]; then
-        echo "缺少 --from 的 ref" >&2
+        echo "缺少 --from / --base 的 ref" >&2
         usage >&2
         exit 2
       fi
@@ -98,11 +98,15 @@ run_static_diff check-rust-session-lease-bypass.sh
 run_static_diff check-rust-db-query-guards.sh
 
 rc=0
+checklist_output=""
 printf '\n==> %s\n' "check-diff-gate-checklist.mjs"
 if [[ -n "${from_ref}" ]]; then
-  DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking --from "${from_ref}" || rc=$?
+  checklist_output="$(DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking --from "${from_ref}" 2>&1)" || rc=$?
 else
-  DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking || rc=$?
+  checklist_output="$(DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking 2>&1)" || rc=$?
+fi
+if [[ -n "${checklist_output}" ]]; then
+  printf '%s\n' "${checklist_output}"
 fi
 if (( rc != 0 )); then
   failed_static_checks+=("check-diff-gate-checklist.mjs")
@@ -164,6 +168,15 @@ if [[ -e "${REPO_ROOT}/src-tauri/.redwhisk" ]]; then
 fi
 if (( redwhisk_residue )); then
   exit 1
+fi
+
+pending_gate_items="$(
+  printf '%s\n' "${checklist_output}" | grep -E '^- src-tauri/' || true
+)"
+if [[ -n "${pending_gate_items}" ]]; then
+  pending_gate_count="$(printf '%s\n' "${pending_gate_items}" | wc -l | tr -d '[:space:]')"
+  printf '\n==> 待锁门控摘要（共 %s 项，交审前请逐条核对删掉即红测试）\n%s\n' \
+    "${pending_gate_count}" "${pending_gate_items}"
 fi
 
 if (( static_only )); then

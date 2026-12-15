@@ -15,11 +15,12 @@ usage() {
   check-migration-schema.sh                 检查已暂存的 migration 变更
   check-migration-schema.sh --cached        检查已暂存的 migration 变更
   check-migration-schema.sh --working-tree  检查工作区（相对 HEAD 含未跟踪）的 migration 变更
-  check-migration-schema.sh --from <ref>    检查 <ref>..HEAD 的 migration 变更
+  check-migration-schema.sh --from <ref>    检查 <ref>..HEAD 的 migration 变更（支持 --base 别名）
   check-migration-schema.sh --files f1 f2   检查指定文件（脚本测试用）
 
 命中 migration 时运行:
   cargo test --offline --lib db::
+  cargo test --offline --lib migration_
   cargo test --offline \
     --test local_data --test project --test issue \
     --test agent_session --test settings
@@ -36,18 +37,18 @@ while [[ $# -gt 0 ]]; do
       mode=working_tree
       shift
       ;;
-    --from)
+    --from|--base)
       mode=from
       from_ref="${2:-}"
       if [[ -z "$from_ref" ]]; then
-        echo "缺少 --from 的 ref" >&2
+        echo "缺少 --from / --base 的 ref" >&2
         exit 2
       fi
       shift 2
       ;;
-    --from=*)
+    --from=*|--base=*)
       mode=from
-      from_ref="${1#--from=}"
+      from_ref="${1#*=}"
       shift
       ;;
     --files)
@@ -140,6 +141,7 @@ run_cargo_test() {
     "$CARGO_BIN" test "$@"
 }
 run_cargo_test --offline --lib db::
+run_cargo_test --offline --lib migration_
 run_cargo_test --offline \
   --test local_data \
   --test project \

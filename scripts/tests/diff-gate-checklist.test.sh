@@ -93,11 +93,15 @@ set -e
 [[ "${fail_rc}" == "1" ]] || fail "--fail-on-stacking 存在叠层时应退出 1，实际为 ${fail_rc}：${fail_out}"
 grep -Fq 'stacked-gate' <<<"${fail_out}" || fail "缺少 stacked-gate 错误说明：${fail_out}"
 
-echo "==> 4. 提交后支持 --from <ref> 复查"
+echo "==> 4. 提交后支持 --from <ref> 与 --base <ref> 复查"
 git -C "${sample}" add src
 git -C "${sample}" commit -q -m "feat: add widget and stacked"
 from_out="$(run_check --from HEAD~1)" || fail "--from 模式应通过：${from_out}"
 grep -Fq 'src/demo/widget.tsx' <<<"${from_out}" || fail "--from 输出缺少 widget.tsx：${from_out}"
+base_out="$(run_check --base HEAD~1)" || fail "--base 别名应通过：${base_out}"
+grep -Fq 'src/demo/widget.tsx' <<<"${base_out}" || fail "--base 输出缺少 widget.tsx：${base_out}"
+base_eq_out="$(run_check --base=HEAD~1)" || fail "--base= 别名应通过：${base_eq_out}"
+grep -Fq 'src/demo/widget.tsx' <<<"${base_eq_out}" || fail "--base= 输出缺少 widget.tsx：${base_eq_out}"
 
 echo "==> 5. Rust：忽略未改动行、#[cfg(test)] 块、*_tests.rs 与零参闭包 ||"
 mkdir -p "${sample}/src-tauri/src/features/demo"

@@ -13,13 +13,13 @@ usage() {
   run-cargo-filter.sh --lib <filter> [cargo-args...] [-- <test-args...>]
   run-cargo-filter.sh --lib-all [cargo-args...]
   run-cargo-filter.sh --test <test-target> [filter] [cargo-args...] [-- <test-args...>]
-  run-cargo-filter.sh --changed [--from <ref> | --from=<ref>] [cargo-args...] [-- <test-args...>]
+  run-cargo-filter.sh --changed [--from <ref> | --from=<ref> | --base <ref>] [--changed-tests-only] [cargo-args...] [-- <test-args...>]
 
 聚焦模式先剥离宿主 `REDWHISK_*` 环境变量后执行 `cargo test ... -- --list` 确认过滤至少命中一个测试，再执行真实测试；
 命中用例数超过 `${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}` 且未显式传入 `--test-threads` 时，自动追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 防止高并发 PTY/子进程超时。
 全量模式（`--lib-all`）剥离宿主 `REDWHISK_*` 环境变量后执行全量 `cargo test --lib`；
 未显式传入 `--test-threads` 时，默认追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 防止高并发 PTY/子进程超时。
-`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试并串行执行（改动 `features/<name>/...` 且存在 `tests/<name>.rs` 时同步执行 `--test <name>`；若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。
+`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试并串行执行（改动 `features/<name>/...` 且存在 `tests/<name>.rs` 时同步执行 `--test <name>`；若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。支持 `--base` 作为 `--from` 别名；传入 `--changed-tests-only` 时，若改动全为 Rust 测试或非测试 `src-tauri/` 文件指纹与上次 `--lib-all` 通过记录一致且存在派生测试切片，则仅运行派生切片（否则安全回落 `--lib-all`）。
 所有模式在执行后均拦截仓库根与 `src-tauri/` 下的未隔离 `.redwhisk/` 残留目录。
 USAGE
 }
@@ -58,6 +58,7 @@ selector="$1"
 shift
 run_all_lib=0
 run_changed=0
+changed_tests_only=0
 from_ref=""
 lib_all_args=()
 case "${selector}" in
@@ -95,22 +96,26 @@ case "${selector}" in
     run_changed=1
     while [[ $# -gt 0 ]]; do
       case "$1" in
-        --from)
+        --from|--base)
           if [[ $# -lt 2 || -z "${2:-}" || "${2}" == -* ]]; then
-            printf '错误：--from 缺少有效的 ref。\n' >&2
+            printf '错误：--from / --base 缺少有效的 ref。\n' >&2
             usage >&2
             exit 2
           fi
           from_ref="$2"
           shift 2
           ;;
-        --from=*)
-          from_ref="${1#--from=}"
+        --from=*|--base=*)
+          from_ref="${1#*=}"
           if [[ -z "${from_ref}" || "${from_ref}" == -* ]]; then
-            printf '错误：--from 缺少有效的 ref。\n' >&2
+            printf '错误：--from / --base 缺少有效的 ref。\n' >&2
             usage >&2
             exit 2
           fi
+          shift
+          ;;
+        --changed-tests-only)
+          changed_tests_only=1
           shift
           ;;
         --)
@@ -169,6 +174,54 @@ run_and_verify_clean() {
     return 1
   fi
   return "${status}"
+}
+
+is_rust_test_path() {
+  local rel="$1"
+  [[ "${rel}" == src-tauri/tests/*.rs ]] && return 0
+  [[ "${rel}" =~ ^src-tauri/src/.*(_tests|_test_fixtures|_test_helpers|/tests)\.rs$ ]] && return 0
+  [[ "${rel}" =~ ^src-tauri/src/.*/[^/]*_tests/.*\.rs$ ]] && return 0
+  return 1
+}
+
+compute_rust_non_test_fingerprint() {
+  local paths="$1"
+  local head_sha
+  head_sha="$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null || echo 'NO_HEAD')"
+  {
+    printf 'HEAD:%s\n' "${head_sha}"
+    printf 'FROM:%s\n' "${from_ref}"
+    while IFS= read -r rel; do
+      [[ -n "${rel}" ]] || continue
+      if is_rust_test_path "${rel}"; then
+        continue
+      fi
+      if [[ -f "${REPO_ROOT}/${rel}" ]]; then
+        printf 'F:%s:%s\n' "${rel}" "$(git -C "${REPO_ROOT}" hash-object "${REPO_ROOT}/${rel}")"
+      else
+        printf 'D:%s\n' "${rel}"
+      fi
+    done <<< "${paths}"
+  } | git hash-object --stdin
+}
+
+rust_lib_stamp_file() {
+  local git_dir
+  if git_dir="$(git -C "${REPO_ROOT}" rev-parse --git-dir 2>/dev/null)"; then
+    if [[ "${git_dir}" != /* ]]; then
+      git_dir="${REPO_ROOT}/${git_dir}"
+    fi
+    printf '%s/redwhisk-full-rust-lib-stamp\n' "${git_dir}"
+  fi
+}
+
+write_rust_lib_stamp() {
+  local paths="${1:-}"
+  local stamp
+  stamp="$(rust_lib_stamp_file)"
+  [[ -n "${stamp}" ]] || return 0
+  mkdir -p "$(dirname "${stamp}")"
+  compute_rust_non_test_fingerprint "${paths}" >"${stamp}"
 }
 
 run_lib_all() {
@@ -419,12 +472,16 @@ run_changed_targets() {
   fi
 
   local needs_all_lib=0
+  local has_non_test_changes=0
   local lib_filters_raw=""
   local integration_tests_raw=""
   local rel sub feature stem
 
   while IFS= read -r rel; do
     [[ -n "${rel}" ]] || continue
+    if ! is_rust_test_path "${rel}"; then
+      has_non_test_changes=1
+    fi
     case "${rel}" in
       src-tauri/Cargo.toml | src-tauri/Cargo.lock | src-tauri/build.rs | src-tauri/src/main.rs | src-tauri/migrations/*)
         needs_all_lib=1
@@ -482,12 +539,29 @@ run_changed_targets() {
     return $?
   fi
 
-  if (( needs_all_lib )); then
+  local skip_all_via_stamp=0
+  if (( needs_all_lib && changed_tests_only )) && [[ -n "${lib_filters}${integration_tests}" ]]; then
+    if (( has_non_test_changes == 0 )); then
+      skip_all_via_stamp=1
+      printf '==> --changed-tests-only：仅含测试变更，跳过重复 --lib-all，改为运行派生切片\n'
+    else
+      local stamp current_fp
+      stamp="$(rust_lib_stamp_file)"
+      current_fp="$(compute_rust_non_test_fingerprint "${changed_files}")"
+      if [[ -n "${stamp}" && -f "${stamp}" && "$(cat "${stamp}")" == "${current_fp}" ]]; then
+        skip_all_via_stamp=1
+        printf '==> --changed-tests-only：非测试 Rust 指纹与上次 --lib-all 通过记录一致，跳过重复 --lib-all\n'
+      fi
+    fi
+  fi
+
+  if (( needs_all_lib && ! skip_all_via_stamp )); then
     local forward_all_args=("${cargo_extra_args[@]+"${cargo_extra_args[@]}"}")
     if (( ${#test_extra_args[@]} > 0 )); then
       forward_all_args+=(-- "${test_extra_args[@]}")
     fi
     run_lib_all "${forward_all_args[@]+"${forward_all_args[@]}"}"
+    write_rust_lib_stamp "${changed_files}"
   elif [[ -n "${lib_filters}" ]]; then
     local filter
     while IFS= read -r filter; do

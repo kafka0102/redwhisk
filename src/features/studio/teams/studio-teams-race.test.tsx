@@ -7,7 +7,8 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup } from "@testing-library/react";
 
 import type { AgentTeamRecord } from "@/shared/commands/agent-team-commands";
 import { invokeCommand } from "@/shared/commands/command-client";
@@ -93,6 +94,10 @@ describe("StudioTeams 详情代际隔离与空草稿防护", () => {
     vi.clearAllMocks();
   });
 
+  afterEach(() => {
+    cleanup();
+  });
+
   it("模型探测挂起期间返回列表或重开同小队时，旧探测 resolve 不崩溃且不回魂覆盖模型", async () => {
     const user = userEvent.setup();
     let resolveModels!: (v: unknown) => void;
@@ -134,7 +139,7 @@ describe("StudioTeams 详情代际隔离与空草稿防护", () => {
       }
     });
 
-    render(
+    const r1 = render(
       <I18nProvider fixedLocale="zh">
         <StudioTeamsPanel />
       </I18nProvider>,
@@ -156,6 +161,7 @@ describe("StudioTeams 详情代际隔离与空草稿防护", () => {
     expect(
       screen.getByRole("button", { name: /新建小队/ }),
     ).toBeInTheDocument();
+    r1.unmount();
 
     // 2. 切到新挂起探测 -> 返回 -> 迅速重开同一小队，旧探测 resolve 不覆盖成员默认模型
     invokeCommandMock.mockImplementation(async (cmd) => {
@@ -197,19 +203,16 @@ describe("StudioTeams 详情代际隔离与空草稿防护", () => {
         <StudioTeamsPanel />
       </I18nProvider>,
     );
-    const editButtons = await screen.findAllByRole("button", {
-      name: "编辑 小队A",
-    });
-    await user.click(editButtons[editButtons.length - 1]!);
+    await user.click(
+      await screen.findByRole("button", {
+        name: "编辑 小队A",
+      }),
+    );
     await user.click(screen.getByRole("tab", { name: "成员配置 (1)" }));
     await selectShadcnOption(user, screen, "智能体", "未指定");
     await selectShadcnOption(user, screen, "智能体", "Claude");
     await user.click(screen.getByRole("button", { name: "返回" }));
-    await user.click(
-      screen.getAllByRole("button", { name: "编辑 小队A" })[
-        editButtons.length - 1
-      ]!,
-    );
+    await user.click(screen.getByRole("button", { name: "编辑 小队A" }));
     await user.click(screen.getByRole("tab", { name: "成员配置 (1)" }));
 
     await act(async () => {
@@ -290,7 +293,7 @@ describe("StudioTeams 详情代际隔离与空草稿防护", () => {
     expect(result.current.draft).toBeNull();
 
     // UI 路径：点击按钮后点击返回
-    render(
+    const r3 = render(
       <I18nProvider fixedLocale="zh">
         <StudioTeamsPanel />
       </I18nProvider>,
@@ -308,6 +311,7 @@ describe("StudioTeams 详情代际隔离与空草稿防护", () => {
     expect(
       screen.getByRole("button", { name: /新建小队/ }),
     ).toBeInTheDocument();
+    r3.unmount();
   });
 
   it("draft 为 null 时 updateMember 与 setDefaultTeam 安全短路不崩溃", async () => {

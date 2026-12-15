@@ -50,7 +50,7 @@ usage() {
   check-frontend-gates.sh --with-browser       追加 pnpm test:browser（真实浏览器测量；改动 *.browser.test.tsx、src/shared/styles/*.css、src/app/app.css 或 src/test/{chrome-measurement,browser-stylesheets}.ts 时自动开启）
   check-frontend-gates.sh --skip-browser       跳过自动触发的 pnpm test:browser（仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器通过证据的纯单测返工，不能与 --with-browser/--static-only 同用）
   check-frontend-gates.sh --with-build         追加 pnpm build（依赖/构建配置/静态资源变更时自动开启：package.json / pnpm-lock.yaml / vite.config.ts / tsconfig*.json / index.html / src/assets/**）
-  check-frontend-gates.sh --from <ref>         文件大小、测试删减、自动触发、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用）
+  check-frontend-gates.sh --from <ref>         文件大小、测试删减、自动触发、文档改动检测与改动分支覆盖率改用 <ref>..HEAD 口径（提交后复查用，支持 --base 别名）
 
 子门禁脚本（按执行顺序）:
   - scripts/check-frontend-file-size.sh
@@ -123,12 +123,12 @@ while [[ $# -gt 0 ]]; do
     --skip-browser) skip_browser=1; shift;;
     --static-only) static_only=1; shift;;
     --changed-tests-only) changed_tests_only=1; shift;;
-    --from)
+    --from|--base)
       from_ref="${2:-}"
       shift
       [[ $# -gt 0 ]] && shift
       ;;
-    --from=*) from_ref="${1#--from=}"; shift;;
+    --from=*|--base=*) from_ref="${1#*=}"; shift;;
     -h|--help) usage; exit 0;;
     *) echo "未知参数：$1" >&2; usage >&2; exit 2;;
   esac
@@ -268,10 +268,20 @@ else
 fi
 
 step "第 4c6 项：diff 门控隔离清单与叠层拦截"
+fe_checklist_output=""
 if [[ -n "${from_ref}" ]]; then
-  node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope frontend --fail-on-stacking --from "${from_ref}"
+  fe_checklist_output="$(node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope frontend --fail-on-stacking --from "${from_ref}" 2>&1)" || {
+    printf '%s\n' "${fe_checklist_output}" >&2
+    exit 1
+  }
 else
-  node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope frontend --fail-on-stacking
+  fe_checklist_output="$(node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope frontend --fail-on-stacking 2>&1)" || {
+    printf '%s\n' "${fe_checklist_output}" >&2
+    exit 1
+  }
+fi
+if [[ -n "${fe_checklist_output}" ]]; then
+  printf '%s\n' "${fe_checklist_output}"
 fi
 
 step "第 4c7 项：浏览器测试静态契约门禁"
@@ -310,6 +320,15 @@ else
   step "第 4d 项：文档相对链接与代码路径检查（未改 Markdown 文档且无删除/重命名文件，跳过）"
 fi
 
+print_pending_gate_summary() {
+  local items count
+  items="$(printf '%s\n' "${fe_checklist_output:-}" | grep -E '^- src/' || true)"
+  if [[ -n "${items}" ]]; then
+    count="$(printf '%s\n' "${items}" | wc -l | tr -d '[:space:]')"
+    printf '\n==> 待锁门控摘要（共 %s 项，交审前请逐条核对删掉即红测试）\n%s\n' "${count}" "${items}"
+  fi
+}
+
 if (( static_only )); then
   changed_paths="$(list_changed_paths)"
   non_snapshot_src="$(
@@ -321,6 +340,7 @@ if (( static_only )); then
     printf '\n注意：检测到前端源码/文案/测试变更（非纯快照），交审前须补跑完整 bash scripts/check-frontend-gates.sh，不可用 --static-only 代替全量 pnpm test。\n'
   fi
   step "第 5 项：pnpm test（已加 --static-only，跳过；不能代替全量前端门禁）"
+  print_pending_gate_summary
   step "前端静态门禁通过"
   exit 0
 fi
@@ -410,4 +430,5 @@ else
   step "第 6 项：pnpm build（未命中依赖/构建配置/静态资源变更且未加 --with-build，跳过）"
 fi
 
+print_pending_gate_summary
 step "前端门禁通过"

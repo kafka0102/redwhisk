@@ -484,4 +484,22 @@ for expected_token in \
     fail "--help 缺少 ${expected_token}：${help_output}"
 done
 
+echo "==> 支持 --base 别名并在末尾汇总待锁门控摘要"
+cat >"${sample}/scripts/check-diff-gate-checklist.mjs" <<'JS'
+import fs from "node:fs";
+fs.appendFileSync(process.env.GATES_CALLS, "check-diff-gate-checklist.mjs " + process.argv.slice(2).join(" ") + "\n");
+console.log("- src/demo.ts:1 -> [optional-default] flag = false");
+JS
+: >"${calls_file}"
+base_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" --static-only --base HEAD~1 2>&1
+)" || fail "--base HEAD~1 应通过: ${base_out}"
+grep -Fqx -- 'check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking --from HEAD~1' "${calls_file}" ||
+  fail "--base HEAD~1 应按 --from 透传：$(cat "${calls_file}")"
+[[ "${base_out}" == *"待锁门控摘要（共 1 项"* ]] ||
+  fail "末尾缺少前端待锁门控摘要：${base_out}"
+[[ "${base_out}" == *"src/demo.ts:1 -> [optional-default] flag = false"* ]] ||
+  fail "前端摘要缺少具体条目：${base_out}"
+
 echo "PASS: 前端门禁包装器测试全部通过"

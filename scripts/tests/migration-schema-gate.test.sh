@@ -50,6 +50,10 @@ grep -Fq -- \
   "${calls_file}" ||
   fail "migration SQL 未触发 lib db schema tests"
 grep -Fq -- \
+  'test --offline --lib migration_' \
+  "${calls_file}" ||
+  fail "migration SQL 未触发跨模块 lib migration_ tests"
+grep -Fq -- \
   'test --offline --test local_data --test project --test issue --test agent_session --test settings' \
   "${calls_file}" ||
   fail "migration SQL 未触发完整 integration schema test 集合"

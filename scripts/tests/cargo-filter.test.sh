@@ -424,6 +424,46 @@ if out_bad_from="$(bash "${runner}" --changed --from 2>&1)"; then
   fail "--changed 缺少 --from 值应失败：${out_bad_from}"
 fi
 
+echo "==> --changed 支持 --base 别名与 --changed-tests-only 指纹复用"
+: >"${changed_calls}"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed --base HEAD~1 >/dev/null ||
+  fail "--changed --base HEAD~1 应通过"
+grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+  fail "--changed --base HEAD~1 应写入并触发 --lib-all"
+
+: >"${changed_calls}"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed --base HEAD~1 --changed-tests-only >/dev/null ||
+  fail "--changed-tests-only 指纹命中应通过"
+if grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}"; then
+  fail "指纹与上次 --lib-all 一致时 --changed-tests-only 不应重跑全量：$(cat "${changed_calls}")"
+fi
+grep -Fq -- 'test --test issue' "${changed_calls}" ||
+  fail "--changed-tests-only 仍应运行受影响测试切片：$(cat "${changed_calls}")"
+
+printf -- '-- sql 3\n' >"${changed_repo}/src-tauri/migrations/001.sql"
+git -C "${changed_repo}" add -A
+git -C "${changed_repo}" -c commit.gpgsign=false commit -q -m "modify sql"
+: >"${changed_calls}"
+CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+  CARGO_ROOT="${changed_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${changed_calls}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --changed --from HEAD~2 --changed-tests-only >/dev/null ||
+  fail "非测试指纹变化时应安全回落 --lib-all"
+grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+  fail "非测试文件变化后 --changed-tests-only 必须回落全量 --lib-all"
+
 echo "==> 遗留 .redwhisk 或 src-tauri/.redwhisk 时拦截失败"
 dirty_cargo="${tmp_dir}/dirty-cargo"
 cat >"${dirty_cargo}" <<'SH'

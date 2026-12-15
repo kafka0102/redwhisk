@@ -208,4 +208,33 @@ if grep -Fq -- 'check-rust-compile.sh' "${calls_file}"; then
   fail "静态段失败时不应继续调用 check-rust-compile.sh：$(cat "${calls_file}")"
 fi
 
-echo "PASS: Rust 门禁入口覆盖 17 项（静态段聚合报错）且支持 --static-only，PR 工作流调用它"
+echo "==> 支持 --base 别名并在末尾汇总待锁门控摘要"
+cat >"${sample}/scripts/check-rust-user-strings.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s %s\n' "check-rust-user-strings.sh" "$*" >>"${RUST_GATES_CALLS}"
+SH
+cat >"${sample}/scripts/check-rust-command-reasons.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s %s\n' "check-rust-command-reasons.sh" "$*" >>"${RUST_GATES_CALLS}"
+SH
+chmod +x "${sample}/scripts/check-rust-user-strings.sh" "${sample}/scripts/check-rust-command-reasons.sh"
+cat >"${sample}/scripts/check-diff-gate-checklist.mjs" <<'JS'
+import fs from "node:fs";
+fs.appendFileSync(
+  process.env.RUST_GATES_CALLS,
+  "check-diff-gate-checklist.mjs " + process.argv.slice(2).join(" ") + "\n",
+);
+console.log("- src-tauri/src/lib.rs:10 -> [compound-gate] a && b");
+JS
+: >"${calls_file}"
+base_out="$(
+  RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" --static-only --base HEAD~1
+)" || fail "--base HEAD~1 应通过：${base_out}"
+grep -Fxq -- 'check-rustfmt.sh --from HEAD~1' "${calls_file}" ||
+  fail "--base HEAD~1 应按 --from 透传：$(cat "${calls_file}")"
+[[ "${base_out}" == *"待锁门控摘要（共 1 项"* ]] ||
+  fail "末尾缺少待锁门控摘要：${base_out}"
+[[ "${base_out}" == *"src-tauri/src/lib.rs:10 -> [compound-gate] a && b"* ]] ||
+  fail "摘要缺少具体条目：${base_out}"
+
+echo "PASS: Rust 门禁入口覆盖 17 项（静态段聚合报错）且支持 --static-only / --base 与待锁摘要，PR 工作流调用它"

@@ -50,9 +50,14 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 同一句用户可见文案由多个相邻 i18n 键拼出时（如加粗前缀 + 正文），核对英文半角标点（如 `:`）后的空格与中文全角标点不产生多余空格；优先合并为单键插值，或在测试中断言英文实际渲染文本。同时核查插值文案与同容器相邻标签/徽章，避免同一动态字段（如模型名、计数或状态值）在插值文本与旁侧节点重复渲染。shadcn `<Label>` 默认含 `flex items-center gap-2`，不得把主标题与括号/中点后缀拆成两个子节点放入同一 `<Label>`，应合并为单键或单 `<span>`。
 
+## 异步状态机与载荷闭环
+
+- 新增或修改带 `status` CHECK 约束的状态表或异步队列（如 Outbox / Run / Job）时，逐条核对每处 `WHERE status IN (...)` 与筛选查询：确认运行中/瞬态（如 `sending`、`running`、`creating`）在超时、暂停降级、取消及崩溃重启恢复路径中均被正确纳入，不因遗漏瞬态导致永久卡死。
+- 生产者写入 `payload_json` 或跨步事件载荷时，逐键核对下游消费者与执行器（如 CLI 参数构造、远端适配）是否真实读取并透传每个新增键，避免写入后静默丢弃。
+
 ## 文档路径与符号核对
 
-现行文档（`AGENTS.md`、`CONTEXT.md`、`docs/{README.md,architecture-design,domain,standards,testing,agents}`）中的反引号代码路径存在性、新增裸文件名、显式路径+符号定义存在性、新增行未导出符号（缺「内部」/「未导出」定语）、`app_preferences` 键值以及触及 `docs/superpowers/plans/` 目录下的 `README.md` 与任务状态一致性已由 `node scripts/check-doc-links.mjs` 确定性拦截（复用同树态门禁）；人工审查集中于：组件职责、调用边界与语义表述是否与定义文件一致，不沿用原计划草案命名或错配归属文件。文档凡声称清理或移除 `scripts/*allowlist.txt` 条目，须先运行 `rg -n "<file>" scripts/*allowlist.txt` 核实真实剩余条目，不得将部分移除写成彻底清零。纯文档增量复审仅重读上一轮被打回并发生修改的文档及其所涉定义文件，不再重读已通过的其他文档与无关源码。
+现行文档（`AGENTS.md`、`CONTEXT.md`、`docs/{README.md,architecture-design,domain,standards,testing,agents}`）中的反引号代码路径存在性、新增裸文件名、显式路径+符号定义存在性、新增行未导出符号（缺「内部」/「未导出」定语）、`app_preferences` 键值以及触及 `docs/superpowers/plans/` 目录下的 `README.md` 与任务状态一致性已由 `node scripts/check-doc-links.mjs` 确定性拦截（复用同树态门禁）；人工审查集中于：组件职责、调用边界与语义表述是否与定义文件一致，不沿用原计划草案命名或错配归属文件。修改 `CONTEXT.md` 既有术语正文时，同步核对紧随的 `_Avoid_` 行是否与新语义冲突；修改 `tauri-contract.md` 事件广播说明时，对照对应 `*_commands.rs` 的 `emit_*` 实际 `if` 门控核对无条件与条件触发边界。文档凡声称清理或移除 `scripts/*allowlist.txt` 条目，须先运行 `rg -n "<file>" scripts/*allowlist.txt` 核实真实剩余条目，不得将部分移除写成彻底清零。纯文档增量复审仅重读上一轮被打回并发生修改的文档及其所涉定义文件，不再重读已通过的其他文档与无关源码。
 
 ## CSS 布局与作用域
 
