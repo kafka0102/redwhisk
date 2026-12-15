@@ -157,7 +157,7 @@ impl TestRuntimeEnv {
             "test-gate-token".to_string(),
             move |req| {
                 WorkflowEngineService::new(&data_dir, &pty, &reg, &bc, &rt)
-                    .submit_gate_result_from_socket(req)
+                    .handle_gate_socket_request(req)
             },
         )
         .expect("bind workflow gate socket")
@@ -347,6 +347,8 @@ pub fn call_gate_mcp_submit(
             run_id,
             node_id: node_id.to_string(),
             attempt,
+            gate_mode: crate::features::workflow::gate_mcp::protocol::GateMcpMode::Node,
+            directive_member_id: None,
         },
     );
     assert_eq!(code, 0, "gate-mcp stdio failed");

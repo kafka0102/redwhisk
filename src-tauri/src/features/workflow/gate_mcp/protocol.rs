@@ -1,11 +1,36 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use super::directive_tools::{directive_tool_definitions, parse_directive_tool_action};
+use super::socket::GateSocketAction;
+
+pub use super::directive_tools::{
+    COMPLETE_DIRECTIVE_TOOL_NAME, CREATE_CHILD_ISSUE_TOOL_NAME,
+    DISPATCH_MEMBER_DIRECTIVE_TOOL_NAME, GET_RUN_STATUS_TOOL_NAME, PROPOSE_PLAN_REVISION_TOOL_NAME,
+};
+
 pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 pub const SUBMIT_GATE_RESULT_TOOL_NAME: &str = "submit_gate_result";
 const MAX_SUMMARY_CHARS: usize = 4000;
 const MAX_ACTION_REQUIRED_CHARS: usize = 2000;
 const MAX_ARRAY_ITEMS: usize = 50;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GateMcpMode {
+    #[default]
+    Node,
+    Directive,
+}
+
+impl GateMcpMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Node => "node",
+            Self::Directive => "directive",
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,7 +54,7 @@ pub struct GateSubmissionFinding {
     pub evidence: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GateSubmissionOutcome {
     pub accepted: bool,
@@ -37,11 +62,27 @@ pub struct GateSubmissionOutcome {
     pub error_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
 }
 
 pub fn handle_json_rpc_line<F>(line: &str, mut submit: F) -> Option<String>
 where
     F: FnMut(GateSubmissionPayload) -> Result<GateSubmissionOutcome, String>,
+{
+    handle_json_rpc_line_with_mode(line, GateMcpMode::Node, |action| match action {
+        GateSocketAction::SubmitGateResult(payload) => submit(payload),
+        _ => Err("unsupported action in node mode".to_string()),
+    })
+}
+
+pub fn handle_json_rpc_line_with_mode<F>(
+    line: &str,
+    mode: GateMcpMode,
+    mut dispatch: F,
+) -> Option<String>
+where
+    F: FnMut(GateSocketAction) -> Result<GateSubmissionOutcome, String>,
 {
     let value: Value = match serde_json::from_str(line.trim()) {
         Ok(value) => value,
@@ -82,11 +123,19 @@ where
             }),
         )),
         "ping" => Some(rpc_ok(resp_id, json!({}))),
-        "tools/list" => Some(rpc_ok(
+        "tools/list" => {
+            let tools = match mode {
+                GateMcpMode::Node => vec![submit_gate_result_tool()],
+                GateMcpMode::Directive => directive_tool_definitions(),
+            };
+            Some(rpc_ok(resp_id, json!({ "tools": tools })))
+        }
+        "tools/call" => Some(handle_tools_call(
             resp_id,
-            json!({ "tools": [submit_gate_result_tool()] }),
+            mode,
+            obj.get("params"),
+            &mut dispatch,
         )),
-        "tools/call" => Some(handle_tools_call(resp_id, obj.get("params"), &mut submit)),
         other => Some(rpc_err(
             resp_id,
             -32601,
@@ -95,9 +144,14 @@ where
     }
 }
 
-fn handle_tools_call<F>(id: Value, params: Option<&Value>, submit: &mut F) -> String
+fn handle_tools_call<F>(
+    id: Value,
+    mode: GateMcpMode,
+    params: Option<&Value>,
+    dispatch: &mut F,
+) -> String
 where
-    F: FnMut(GateSubmissionPayload) -> Result<GateSubmissionOutcome, String>,
+    F: FnMut(GateSocketAction) -> Result<GateSubmissionOutcome, String>,
 {
     let Some(params_obj) = params.and_then(Value::as_object) else {
         return rpc_err(id, -32602, "Invalid params: expected object.");
@@ -105,16 +159,37 @@ where
     let Some(name) = params_obj.get("name").and_then(Value::as_str) else {
         return rpc_err(id, -32602, "Invalid params: missing tool name.");
     };
-    if name != SUBMIT_GATE_RESULT_TOOL_NAME {
-        return rpc_err(id, -32602, format!("Unknown tool: {name}"));
-    }
     let empty_args = Value::Object(Map::new());
     let args = params_obj.get("arguments").unwrap_or(&empty_args);
-    let payload = match validate_submit_gate_arguments(args) {
-        Ok(payload) => payload,
-        Err(msg) => return tool_err(id, "invalidArguments", msg),
+
+    let action = match mode {
+        GateMcpMode::Node => {
+            if name != SUBMIT_GATE_RESULT_TOOL_NAME {
+                return rpc_err(
+                    id,
+                    -32602,
+                    format!("Unknown or disallowed tool in node mode: {name}"),
+                );
+            }
+            match validate_submit_gate_arguments(args) {
+                Ok(payload) => GateSocketAction::SubmitGateResult(payload),
+                Err(msg) => return tool_err(id, "invalidArguments", msg),
+            }
+        }
+        GateMcpMode::Directive => match parse_directive_tool_action(name, args) {
+            Ok(Some(action)) => action,
+            Ok(None) => {
+                return rpc_err(
+                    id,
+                    -32602,
+                    format!("Unknown or disallowed tool in directive mode: {name}"),
+                );
+            }
+            Err(msg) => return tool_err(id, "invalidArguments", msg),
+        },
     };
-    match submit(payload) {
+
+    match dispatch(action) {
         Ok(outcome) => tool_result(id, &outcome, !outcome.accepted),
         Err(err) => tool_err(id, "socketError", err),
     }
@@ -159,15 +234,23 @@ fn validate_submit_gate_arguments(arguments: &Value) -> Result<GateSubmissionPay
     })
 }
 
-fn opt_trimmed_str(raw: Option<&Value>, field: &str) -> Result<Option<String>, String> {
+pub(super) fn opt_trimmed_str(raw: Option<&Value>, field: &str) -> Result<Option<String>, String> {
+    opt_trimmed_str_with_max(raw, field, MAX_ACTION_REQUIRED_CHARS)
+}
+
+pub(super) fn opt_trimmed_str_with_max(
+    raw: Option<&Value>,
+    field: &str,
+    max_chars: usize,
+) -> Result<Option<String>, String> {
     match raw {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => Ok(truncate_trimmed(s, MAX_ACTION_REQUIRED_CHARS)),
+        Some(Value::String(s)) => Ok(truncate_trimmed(s, max_chars)),
         Some(_) => Err(format!("{field} must be a string")),
     }
 }
 
-fn parse_artifacts(raw: Option<&Value>) -> Result<Vec<String>, String> {
+pub(super) fn parse_artifacts(raw: Option<&Value>) -> Result<Vec<String>, String> {
     let Some(items) = raw.filter(|v| !v.is_null()) else {
         return Ok(Vec::new());
     };
@@ -229,7 +312,7 @@ fn parse_findings(raw: Option<&Value>) -> Result<Vec<GateSubmissionFinding>, Str
         .collect()
 }
 
-fn truncate_trimmed(raw: &str, max_chars: usize) -> Option<String> {
+pub(super) fn truncate_trimmed(raw: &str, max_chars: usize) -> Option<String> {
     let trimmed = raw.trim();
     (!trimmed.is_empty()).then(|| trimmed.chars().take(max_chars).collect())
 }
@@ -267,6 +350,7 @@ fn tool_err(id: Value, code: &str, msg: String) -> String {
             accepted: false,
             error_code: Some(code.into()),
             message: Some(msg),
+            data: None,
         },
         true,
     )

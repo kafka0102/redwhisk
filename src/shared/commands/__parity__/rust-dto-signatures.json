@@ -814,6 +814,19 @@
         "targetNodeId": "optional"
       }
     },
+    "DecideWorkflowPlanRevisionInput": {
+      "fields": {
+        "approve": "required",
+        "reason": "optional",
+        "revisionId": "required"
+      }
+    },
+    "DecideWorkflowPlanRevisionResponse": {
+      "fields": {
+        "revision": "required",
+        "run": "required"
+      }
+    },
     "DeleteAgentProfileInput": {
       "fields": {
         "id": "required"
@@ -953,6 +966,24 @@
     "DismissUpdatePromptInput": {
       "fields": {
         "action": "required"
+      }
+    },
+    "DispatchWorkflowDirectiveInput": {
+      "fields": {
+        "fromMemberId": "optional",
+        "prompt": "required",
+        "runId": "required",
+        "targetMemberId": "optional"
+      }
+    },
+    "DispatchWorkflowDirectiveResponse": {
+      "fields": {
+        "directiveRoundsUsed": "required",
+        "event": "required",
+        "origin": "required",
+        "sessionId": "required",
+        "targetMemberId": "required",
+        "targetMemberName": "required"
       }
     },
     "DuplicateAgentTeamInput": {
@@ -1596,6 +1627,11 @@
     "ListSessionSkillReceiptsInput": {
       "fields": {
         "sessionId": "required"
+      }
+    },
+    "ListWorkflowPlanRevisionsInput": {
+      "fields": {
+        "runId": "required"
       }
     },
     "ListWorkflowRunEventsInput": {
@@ -3059,6 +3095,27 @@
         "status": "required"
       }
     },
+    "WorkflowPlanRevisionListResponse": {
+      "fields": {
+        "revisions": "required"
+      }
+    },
+    "WorkflowPlanRevisionRecord": {
+      "fields": {
+        "appliedRevision": "required",
+        "baseRevision": "required",
+        "createdAt": "required",
+        "decidedAt": "required",
+        "decisionReason": "required",
+        "id": "required",
+        "operations": "required",
+        "proposedByMemberId": "required",
+        "proposedByName": "required",
+        "reason": "required",
+        "runId": "required",
+        "status": "required"
+      }
+    },
     "WorkflowProgressEvent": {
       "fields": {
         "attempt": "required",
@@ -3137,9 +3194,12 @@
       "fields": {
         "activeNodeId": "required",
         "anchorSessionId": "required",
+        "consecutivePairRounds": "required",
+        "directiveRoundsUsed": "required",
         "finishedAt": "required",
         "id": "required",
         "issueId": "required",
+        "lastDirectivePair": "required",
         "nestingDepth": "required",
         "parentNodeId": "required",
         "parentRunId": "required",
@@ -3858,6 +3918,23 @@
         "question",
         "mode",
         "other"
+      ]
+    },
+    "PlanRevisionOperation": {
+      "rename": "PascalCase",
+      "variants": [
+        "InsertNode",
+        "SkipNode",
+        "RebindMember",
+        "ReorderPending"
+      ]
+    },
+    "PlanRevisionStatus": {
+      "rename": "snake_case",
+      "variants": [
+        "pending_approval",
+        "applied",
+        "rejected"
       ]
     },
     "ProjectCompletionAction": {

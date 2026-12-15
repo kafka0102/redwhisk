@@ -11,10 +11,7 @@ pub mod logging;
 pub mod secret_store;
 pub mod types;
 
-use agent::latest_output_writer::LatestOutputWriter;
-use agent::pty_title_writer::PtyTitleWriter;
 use app_state::AppState;
-use base64::{engine::general_purpose::STANDARD, Engine as _};
 use features::settings::agent_skill_commands::trigger_global_skill_refresh;
 use local_data_path::redwhisk_data_dir;
 
@@ -22,11 +19,8 @@ pub use features::agent_session::run_tui_hook_command_from_process;
 pub use features::workflow::gate_mcp::run_gate_mcp_command_from_process;
 use local_data_service::LocalDataService;
 use logging::Logger;
-use serde::Serialize;
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 
-const AGENT_SESSION_TERMINAL_OUTPUT_EVENT: &str = "agent-session-terminal-output";
-const AGENT_SESSION_LIST_CHANGED_EVENT: &str = "agent-session-list-changed";
 const MAIN_WINDOW_LABEL: &str = "main";
 
 fn ensure_resizable_window_with<F>(window_label: &str, apply_resizable: F) -> bool
@@ -49,38 +43,6 @@ fn ensure_main_window_resizable(app_handle: &tauri::AppHandle) {
     });
 }
 
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AgentSessionListChangedFromTitlePayload {
-    project_id: i64,
-    session_id: Option<i64>,
-    reason: &'static str,
-}
-
-fn emit_agent_session_list_changed_from_title(
-    app_handle: &tauri::AppHandle,
-    project_id: i64,
-    session_id: i64,
-) {
-    let _ = app_handle.emit(
-        AGENT_SESSION_LIST_CHANGED_EVENT,
-        AgentSessionListChangedFromTitlePayload {
-            project_id,
-            session_id: Some(session_id),
-            reason: "session_title_updated",
-        },
-    );
-}
-
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TerminalOutputEventPayload {
-    project_id: i64,
-    session_id: i64,
-    sequence: u64,
-    data: String,
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -101,76 +63,11 @@ pub fn run() {
             tauri::async_runtime::spawn_blocking(move || {
                 features::agent_session::purge_legacy_replay_log_dir(&replay_data_dir);
             });
-            let app_handle = app.handle().clone();
-            let latest_output_writer = LatestOutputWriter::new(data_dir.clone());
             let state = app.state::<AppState>();
             if let Ok(mut local_data) = state.local_data.lock() {
                 let _ = local_data.initialize(&data_dir);
             }
-            state.pty_sessions.set_output_sink(move |event| {
-                latest_output_writer.record_terminal_output(&event);
-                let payload = TerminalOutputEventPayload {
-                    project_id: event.project_id,
-                    session_id: event.session_id,
-                    sequence: event.sequence,
-                    data: STANDARD.encode(&event.data),
-                };
-                let _ = app_handle.emit(AGENT_SESSION_TERMINAL_OUTPUT_EVENT, payload);
-            });
-            let title_app_handle = app.handle().clone();
-            let pty_title_writer =
-                PtyTitleWriter::new(data_dir.clone(), move |project_id, session_id| {
-                    emit_agent_session_list_changed_from_title(
-                        &title_app_handle,
-                        project_id,
-                        session_id,
-                    );
-                });
-            state
-                .pty_sessions
-                .set_title_sink(move |project_id, session_id, title| {
-                    pty_title_writer.record_title(project_id, session_id, title);
-                });
-            state
-                .agent_event_broadcaster
-                .set_app_handle(app.handle().clone());
-            let slash_commands = state.agent_slash_commands.clone();
-            state
-                .agent_event_broadcaster
-                .set_available_commands_handler(move |agent_type, project_id, commands| {
-                    slash_commands.update(agent_type, project_id, commands.to_vec());
-                });
-            // 暂时不启用 Issue 交付摘要自动评论：保留 handle_turn_completed 逻辑，恢复时在此重新接线。
-            state.outbox_worker.start(
-                app.handle().clone(),
-                data_dir.clone(),
-                state.secret_store.clone(),
-            );
-            let outbox_app_handle = app.handle().clone();
-            let outbox_handle = state.outbox_worker.clone();
-            state
-                .agent_event_broadcaster
-                .register_turn_lifecycle_hook(move |evt| {
-                    if let agent::broadcaster_lifecycle::AgentTurnLifecycleEvent::TurnCompleted {
-                        session_id,
-                        turn_id,
-                        ..
-                    } = evt
-                    {
-                        let app_handle = outbox_app_handle.clone();
-                        let worker = outbox_handle.clone();
-                        let sid = *session_id;
-                        let tid = turn_id.clone();
-                        tauri::async_runtime::spawn_blocking(move || {
-                            features::issue::handle_turn_completed_for_outbox(
-                                &app_handle,
-                                &worker,
-                                sid,
-                                tid,
-                            );
-                        });
-                    }
-                });
+            commands::app_setup::configure_runtime_sinks(app.handle(), &data_dir);
             trigger_global_skill_refresh(app.handle().clone(), state.agent_skills.clone());
             // 交互式 PATH 解析（login+interactive shell）在 .zshrc 带 nvm 等配置时要数秒，
             // 启动即在后台预热，避免用户首次打开项目时在 git / 终端子进程上同步等待。
@@ -435,6 +332,9 @@ pub fn run() {
             features::workflow::run_commands::cancel_workflow_run,
             features::workflow::run_commands::promote_session_to_workflow,
             features::workflow::run_commands::steer_workflow_run_node,
+            features::workflow::directive_commands::dispatch_workflow_directive,
+            features::workflow::directive_commands::decide_workflow_plan_revision,
+            features::workflow::directive_commands::list_workflow_plan_revisions,
             features::settings::commands::list_project_labels,
             features::settings::commands::save_project_label,
             features::settings::commands::get_project_label_delete_impact,

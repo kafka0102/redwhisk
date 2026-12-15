@@ -1,7 +1,7 @@
 use crate::agent::broadcaster_lifecycle::AgentTurnLifecycleEvent;
 use crate::db::workflow_run_repository::WorkflowRunRepository;
-use crate::features::workflow::gate_mcp::protocol::GateSubmissionOutcome;
-use crate::features::workflow::gate_mcp::socket::GateSocketRequest;
+use crate::features::workflow::gate_mcp::protocol::{GateSubmissionOutcome, GateSubmissionPayload};
+use crate::features::workflow::gate_mcp::socket::{GateSocketAction, GateSocketRequest};
 use crate::types::errors::CommandError;
 use crate::types::workflow_run::WorkflowRunDetail;
 
@@ -16,9 +16,86 @@ use super::state_machine::{
     AgentSessionEndedInput, ScriptFinishedInput, ScriptOutcome,
 };
 
+fn ok_data_outcome(data: serde_json::Value) -> GateSubmissionOutcome {
+    GateSubmissionOutcome {
+        accepted: true,
+        error_code: None,
+        message: None,
+        data: Some(data),
+    }
+}
+
+fn err_cmd_outcome(err: CommandError) -> GateSubmissionOutcome {
+    GateSubmissionOutcome {
+        accepted: false,
+        error_code: err.reason.or_else(|| Some("commandFailed".to_string())),
+        message: Some(err.message),
+        data: None,
+    }
+}
+
 impl WorkflowEngineService<'_> {
+    pub fn handle_gate_socket_request(&self, req: GateSocketRequest) -> GateSubmissionOutcome {
+        let GateSocketRequest {
+            run_id,
+            node_id,
+            attempt,
+            member_id,
+            action,
+            ..
+        } = req;
+        match action {
+            GateSocketAction::SubmitGateResult(payload) => {
+                self.submit_gate_payload(run_id, node_id, attempt, payload)
+            }
+            GateSocketAction::GetRunStatus => match self.build_get_run_status_payload(run_id) {
+                Ok(data) => ok_data_outcome(data),
+                Err(err) => err_cmd_outcome(err),
+            },
+            GateSocketAction::CreateChildIssue(args) => {
+                match self.create_child_issue_from_directive(run_id, member_id, args) {
+                    Ok(data) => ok_data_outcome(data),
+                    Err(err) => err_cmd_outcome(err),
+                }
+            }
+            GateSocketAction::ProposePlanRevision(args) => {
+                match self.propose_plan_revision(run_id, member_id, args.reason, args.operations) {
+                    Ok(rev) => ok_data_outcome(serde_json::json!({
+                        "revisionId": rev.id,
+                        "runId": rev.run_id,
+                        "baseRevision": rev.base_revision,
+                        "status": rev.status.as_db_str(),
+                    })),
+                    Err(err) => err_cmd_outcome(err),
+                }
+            }
+            GateSocketAction::DispatchMemberDirective(args) => {
+                match self.dispatch_member_directive_from_socket(run_id, member_id, args) {
+                    Ok(data) => ok_data_outcome(data),
+                    Err(err) => err_cmd_outcome(err),
+                }
+            }
+            GateSocketAction::CompleteDirective(args) => {
+                match self.complete_directive_from_socket(run_id, attempt, member_id, args) {
+                    Ok(data) => ok_data_outcome(data),
+                    Err(err) => err_cmd_outcome(err),
+                }
+            }
+        }
+    }
+
     pub fn submit_gate_result_from_socket(&self, req: GateSocketRequest) -> GateSubmissionOutcome {
-        let decision = match req.payload.decision.as_str() {
+        self.handle_gate_socket_request(req)
+    }
+
+    fn submit_gate_payload(
+        &self,
+        run_id: i64,
+        node_id: String,
+        attempt: i64,
+        payload: GateSubmissionPayload,
+    ) -> GateSubmissionOutcome {
+        let decision = match payload.decision.as_str() {
             "pass" => GateDecisionInput::Pass,
             "rework" => GateDecisionInput::Rework,
             "fail" => GateDecisionInput::Fail,
@@ -28,11 +105,11 @@ impl WorkflowEngineService<'_> {
                     accepted: false,
                     error_code: Some("invalidDecision".to_string()),
                     message: Some(format!("Unsupported gate decision: {other}")),
+                    data: None,
                 };
             }
         };
-        let findings: Vec<GateFinding> = req
-            .payload
+        let findings: Vec<GateFinding> = payload
             .findings
             .into_iter()
             .map(|f| GateFinding {
@@ -46,16 +123,16 @@ impl WorkflowEngineService<'_> {
             })
             .collect();
         let input = SubmitGateResultInput {
-            node_id: req.node_id,
-            attempt: req.attempt,
+            node_id,
+            attempt,
             decision,
-            summary: req.payload.summary,
-            action_required: req.payload.action_required,
-            artifacts: req.payload.artifacts,
+            summary: payload.summary,
+            action_required: payload.action_required,
+            artifacts: payload.artifacts,
             findings,
             now_ms: 0,
         };
-        match self.apply_transition_with_kind(req.run_id, |state, now_ms| {
+        match self.apply_transition_with_kind(run_id, |state, now_ms| {
             let mut filled = input;
             filled.now_ms = now_ms;
             submit_gate_result(state, filled)
@@ -64,6 +141,7 @@ impl WorkflowEngineService<'_> {
                 accepted: true,
                 error_code: None,
                 message: None,
+                data: None,
             },
             Err((kind, err)) => GateSubmissionOutcome {
                 accepted: false,
@@ -76,6 +154,7 @@ impl WorkflowEngineService<'_> {
                     .unwrap_or_else(|| "gateRejected".to_string()),
                 ),
                 message: Some(err.message),
+                data: None,
             },
         }
     }
@@ -112,6 +191,19 @@ impl WorkflowEngineService<'_> {
         let Ok(Some(detail)) =
             WorkflowRunRepository::new(&db.connection).find_run_by_node_session_id(session_id)
         else {
+            let fallback_msg = match kind {
+                AgentSessionEndKind::TurnFailed { message }
+                | AgentSessionEndKind::ProcessExited { message } => message,
+                AgentSessionEndKind::TurnCanceled => {
+                    Some("Directive session was canceled.".to_string())
+                }
+                AgentSessionEndKind::TurnCompleted => None,
+            };
+            self.record_directive_session_ended_if_pending(
+                &db.connection,
+                session_id,
+                fallback_msg,
+            );
             return;
         };
         let Some(node) = detail

@@ -208,7 +208,7 @@ pub(crate) fn bootstrap_workflow_runtime(
     match WorkflowGateSocketServer::bind_with_handler(&sock_path, gate_token, move |req| {
         let svc =
             WorkflowEngineService::new(&sock_data_dir, &sock_pty, &sock_reg, &sock_bc, &sock_rt);
-        svc.submit_gate_result_from_socket(req)
+        svc.handle_gate_socket_request(req)
     }) {
         Ok(server) => {
             let id = socket_file_identity(&sock_path);

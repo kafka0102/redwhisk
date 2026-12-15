@@ -11,7 +11,13 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::protocol::{GateSubmissionOutcome, GateSubmissionPayload};
+use crate::features::workflow::engine::sanitize::{sanitize_event_payload, sanitize_text};
+
+pub use super::directive_tools::{
+    DirectiveCompleteArgs, DirectiveCreateChildIssueArgs, DirectiveDispatchMemberArgs,
+    DirectiveProposePlanRevisionArgs,
+};
+use super::protocol::{GateMcpMode, GateSubmissionOutcome, GateSubmissionPayload};
 
 pub const WORKFLOW_GATE_SOCKET_FILE_NAME: &str = "workflow-gate.sock";
 const MAX_SOCKET_LINE_BYTES: u64 = 262_144;
@@ -25,13 +31,28 @@ pub struct GateSocketIdentity {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tool", content = "args", rename_all = "snake_case")]
+pub enum GateSocketAction {
+    SubmitGateResult(GateSubmissionPayload),
+    GetRunStatus,
+    CreateChildIssue(DirectiveCreateChildIssueArgs),
+    ProposePlanRevision(DirectiveProposePlanRevisionArgs),
+    DispatchMemberDirective(DirectiveDispatchMemberArgs),
+    CompleteDirective(DirectiveCompleteArgs),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GateSocketRequest {
     pub token: String,
+    #[serde(default)]
+    pub mode: GateMcpMode,
     pub run_id: i64,
     pub node_id: String,
     pub attempt: i64,
-    pub payload: GateSubmissionPayload,
+    #[serde(default)]
+    pub member_id: Option<i64>,
+    pub action: GateSocketAction,
 }
 
 pub fn workflow_gate_socket_path(data_dir: &Path) -> PathBuf {
@@ -187,6 +208,28 @@ fn serve_connections<F>(
     }
 }
 
+fn action_matches_mode(mode: GateMcpMode, action: &GateSocketAction) -> bool {
+    match mode {
+        GateMcpMode::Node => matches!(action, GateSocketAction::SubmitGateResult(_)),
+        GateMcpMode::Directive => !matches!(action, GateSocketAction::SubmitGateResult(_)),
+    }
+}
+
+fn sanitize_outcome(mut outcome: GateSubmissionOutcome) -> GateSubmissionOutcome {
+    outcome.message = outcome.message.map(|m| sanitize_text(&m));
+    outcome.data = outcome.data.map(sanitize_event_payload);
+    outcome
+}
+
+fn err_outcome(code: &str, message: String) -> GateSubmissionOutcome {
+    GateSubmissionOutcome {
+        accepted: false,
+        error_code: Some(code.to_string()),
+        message: Some(message),
+        data: None,
+    }
+}
+
 fn handle_client_stream<F>(mut stream: UnixStream, expected_token: &str, handler: &F)
 where
     F: Fn(GateSocketRequest) -> GateSubmissionOutcome,
@@ -201,35 +244,27 @@ where
         reader.read_line(&mut line)
     };
     let outcome = match read_res {
-        Err(error) => GateSubmissionOutcome {
-            accepted: false,
-            error_code: Some("ioError".to_string()),
-            message: Some(format!("failed to read socket request: {error}")),
-        },
-        Ok(0) => GateSubmissionOutcome {
-            accepted: false,
-            error_code: Some("invalidRequest".to_string()),
-            message: Some("empty socket request".to_string()),
-        },
+        Err(error) => err_outcome("ioError", format!("failed to read socket request: {error}")),
+        Ok(0) => err_outcome("invalidRequest", "empty socket request".to_string()),
         Ok(_) => match serde_json::from_str::<GateSocketRequest>(line.trim()) {
-            Err(error) => GateSubmissionOutcome {
-                accepted: false,
-                error_code: Some("invalidRequest".to_string()),
-                message: Some(format!("invalid gate request JSON: {error}")),
-            },
-            Ok(req) if req.token != expected_token => GateSubmissionOutcome {
-                accepted: false,
-                error_code: Some("invalidToken".to_string()),
-                message: Some("invalid workflow gate token".to_string()),
-            },
-            Ok(req) if req.run_id <= 0 || req.node_id.trim().is_empty() || req.attempt <= 0 => {
-                GateSubmissionOutcome {
-                    accepted: false,
-                    error_code: Some("invalidTarget".to_string()),
-                    message: Some("invalid workflow runId, nodeId, or attempt".to_string()),
-                }
+            Err(error) => err_outcome(
+                "invalidRequest",
+                format!("invalid gate request JSON: {error}"),
+            ),
+            Ok(req) if req.token != expected_token => {
+                err_outcome("invalidToken", "invalid workflow gate token".to_string())
             }
-            Ok(req) => handler(req),
+            Ok(req) if req.run_id <= 0 || req.node_id.trim().is_empty() || req.attempt <= 0 => {
+                err_outcome(
+                    "invalidTarget",
+                    "invalid workflow runId, nodeId, or attempt".to_string(),
+                )
+            }
+            Ok(req) if !action_matches_mode(req.mode, &req.action) => err_outcome(
+                "modeMismatch",
+                format!("action is not allowed in {} mode", req.mode.as_str()),
+            ),
+            Ok(req) => sanitize_outcome(handler(req)),
         },
     };
     if let Ok(encoded) = serde_json::to_string(&outcome) {

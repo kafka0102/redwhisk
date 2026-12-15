@@ -27,29 +27,84 @@ pub fn build_gate_mcp_server_spec(
     node_id: impl Into<String>,
     attempt: i64,
 ) -> StdioMcpServerSpec {
+    build_gate_mcp_spec_with_mode(
+        executable_path,
+        socket_path,
+        token,
+        run_id,
+        node_id,
+        attempt,
+        super::protocol::GateMcpMode::Node,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_directive_gate_mcp_server_spec(
+    executable_path: impl Into<String>,
+    socket_path: impl Into<String>,
+    token: impl Into<String>,
+    run_id: i64,
+    round: i64,
+    member_id: i64,
+) -> StdioMcpServerSpec {
+    build_gate_mcp_spec_with_mode(
+        executable_path,
+        socket_path,
+        token,
+        run_id,
+        "directive",
+        round,
+        super::protocol::GateMcpMode::Directive,
+        Some(member_id),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_gate_mcp_spec_with_mode(
+    executable_path: impl Into<String>,
+    socket_path: impl Into<String>,
+    token: impl Into<String>,
+    run_id: i64,
+    node_id: impl Into<String>,
+    attempt: i64,
+    mode: super::protocol::GateMcpMode,
+    directive_member_id: Option<i64>,
+) -> StdioMcpServerSpec {
+    let mut env = vec![
+        (
+            super::server::ENV_GATE_SOCKET.to_string(),
+            socket_path.into(),
+        ),
+        (super::server::ENV_GATE_TOKEN.to_string(), token.into()),
+        (
+            super::server::ENV_WORKFLOW_RUN_ID.to_string(),
+            run_id.to_string(),
+        ),
+        (
+            super::server::ENV_WORKFLOW_NODE_ID.to_string(),
+            node_id.into(),
+        ),
+        (
+            super::server::ENV_WORKFLOW_ATTEMPT.to_string(),
+            attempt.to_string(),
+        ),
+        (
+            super::server::ENV_GATE_MODE.to_string(),
+            mode.as_str().to_string(),
+        ),
+    ];
+    if let Some(mid) = directive_member_id {
+        env.push((
+            super::server::ENV_DIRECTIVE_MEMBER_ID.to_string(),
+            mid.to_string(),
+        ));
+    }
     StdioMcpServerSpec {
         name: GATE_MCP_SERVER_TOML_NAME.to_string(),
         command: executable_path.into(),
         args: vec!["gate-mcp".to_string()],
-        env: vec![
-            (
-                super::server::ENV_GATE_SOCKET.to_string(),
-                socket_path.into(),
-            ),
-            (super::server::ENV_GATE_TOKEN.to_string(), token.into()),
-            (
-                super::server::ENV_WORKFLOW_RUN_ID.to_string(),
-                run_id.to_string(),
-            ),
-            (
-                super::server::ENV_WORKFLOW_NODE_ID.to_string(),
-                node_id.into(),
-            ),
-            (
-                super::server::ENV_WORKFLOW_ATTEMPT.to_string(),
-                attempt.to_string(),
-            ),
-        ],
+        env,
     }
 }
 

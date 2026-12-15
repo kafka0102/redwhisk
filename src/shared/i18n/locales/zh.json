@@ -1606,7 +1606,18 @@
       "alreadySubmitted": "当前节点尝试已提交过门禁结果。",
       "gateActionRequiredMissing": "转人工门禁决策必须填写处理说明。",
       "gateResultTooManyItems": "门禁产物与问题条目均不能超过 50 项。",
-      "gateSummaryRequired": "门禁结论摘要不能为空。"
+      "gateSummaryRequired": "门禁结论摘要不能为空。",
+      "workflowDirectivePromptRequired": "协作指令内容不能为空。",
+      "workflowRunCancelled": "已取消的工作流运行不支持该操作。",
+      "workflowDirectiveTargetNotFound": "目标小队成员不存在于当前工作流运行快照中。",
+      "workflowDirectiveTargetRequired": "未启用 Leader 路由时必须显式指定目标小队成员。",
+      "directiveCircuitBreakerTripped": "成员协作指令触发双层乒乓熔断，已停靠等待人工确认。",
+      "planRevisionReasonRequired": "计划修订原因不能为空。",
+      "planRevisionOperationsRequired": "计划修订至少需要包含 1 条操作。",
+      "planRevisionNotFound": "未找到对应的工作流计划修订记录。",
+      "planRevisionAlreadyDecided": "该计划修订提案已处理，无法重复审批。",
+      "planRevisionStale": "运行版本号已变更，该计划修订提案已过期。",
+      "planRevisionNodeNotPending": "计划修订仅允许修改处于待执行或待重跑状态的节点。"
     },
     "AGENT_SESSION_ALREADY_EXISTS": {
       "default": "当前 Issue 已存在关联 Agent Session。",

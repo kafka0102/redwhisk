@@ -203,6 +203,29 @@ impl<'connection> WorkflowRunRepository<'connection> {
         self.fetch_updated_run(run_id, affected)
     }
 
+    pub fn update_directive_counters(
+        &self,
+        run_id: i64,
+        directive_rounds_used: i64,
+        last_directive_pair: Option<&str>,
+        consecutive_pair_rounds: i64,
+        updated_at: i64,
+    ) -> rusqlite::Result<WorkflowRunRecord> {
+        let affected = self.connection.execute(
+            "UPDATE workflow_runs
+             SET directive_rounds_used = ?1, last_directive_pair = ?2, consecutive_pair_rounds = ?3, updated_at = ?4
+             WHERE id = ?5",
+            params![
+                directive_rounds_used,
+                last_directive_pair,
+                consecutive_pair_rounds,
+                updated_at,
+                run_id
+            ],
+        )?;
+        self.fetch_updated_run(run_id, affected)
+    }
+
     pub fn append_event(
         &self,
         event: &NewWorkflowRunEventRecord,

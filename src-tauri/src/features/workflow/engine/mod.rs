@@ -1,8 +1,13 @@
+mod circuit_breaker;
+mod directive_service;
+mod directive_tools_handler;
 mod dispatch;
 pub mod effects;
 mod gate_submit;
 mod human_gate;
 mod init;
+mod plan_revision_apply;
+mod plan_revision_service;
 pub mod recovery;
 mod rework;
 mod runtime_callbacks;

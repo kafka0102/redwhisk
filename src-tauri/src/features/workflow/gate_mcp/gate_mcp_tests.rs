@@ -9,13 +9,13 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::protocol::{
-    handle_json_rpc_line, GateSubmissionOutcome, GateSubmissionPayload, MCP_PROTOCOL_VERSION,
-    SUBMIT_GATE_RESULT_TOOL_NAME,
+    handle_json_rpc_line, GateMcpMode, GateSubmissionOutcome, GateSubmissionPayload,
+    MCP_PROTOCOL_VERSION, SUBMIT_GATE_RESULT_TOOL_NAME,
 };
 use super::server::{run_gate_mcp_command_from_process, run_gate_mcp_stdio, GateMcpProcessEnv};
 use super::socket::{
     remove_owned_socket_file, send_gate_request, socket_file_identity, workflow_gate_socket_path,
-    GateSocketRequest, WorkflowGateSocketServer,
+    GateSocketAction, GateSocketRequest, WorkflowGateSocketServer,
 };
 
 fn ok_outcome() -> GateSubmissionOutcome {
@@ -23,6 +23,7 @@ fn ok_outcome() -> GateSubmissionOutcome {
         accepted: true,
         error_code: None,
         message: None,
+        data: None,
     }
 }
 
@@ -161,12 +162,14 @@ fn gate_mcp_stdio_forwards_submit_gate_result_and_handles_token_duplicate_and_di
                     accepted: true,
                     error_code: None,
                     message: Some(format!("recorded:{}:{}", req.run_id, req.node_id)),
+                    data: None,
                 }
             } else {
                 GateSubmissionOutcome {
                     accepted: false,
                     error_code: Some("alreadySubmitted".to_string()),
                     message: Some("duplicate submission".to_string()),
+                    data: None,
                 }
             }
         },
@@ -184,16 +187,18 @@ fn gate_mcp_stdio_forwards_submit_gate_result_and_handles_token_duplicate_and_di
         server.path(),
         &GateSocketRequest {
             token: "wrong-token".to_string(),
+            mode: GateMcpMode::Node,
             run_id: 7,
             node_id: "node-a".to_string(),
             attempt: 1,
-            payload: GateSubmissionPayload {
+            member_id: None,
+            action: GateSocketAction::SubmitGateResult(GateSubmissionPayload {
                 decision: "pass".to_string(),
                 summary: "ok".to_string(),
                 action_required: None,
                 artifacts: vec![],
                 findings: vec![],
-            },
+            }),
         },
         Duration::from_secs(2),
     )
@@ -207,16 +212,18 @@ fn gate_mcp_stdio_forwards_submit_gate_result_and_handles_token_duplicate_and_di
             server.path(),
             &GateSocketRequest {
                 token: "secret-token-123".to_string(),
+                mode: GateMcpMode::Node,
                 run_id,
                 node_id: node_id.to_string(),
                 attempt,
-                payload: GateSubmissionPayload {
+                member_id: None,
+                action: GateSocketAction::SubmitGateResult(GateSubmissionPayload {
                     decision: "pass".to_string(),
                     summary: "ok".to_string(),
                     action_required: None,
                     artifacts: vec![],
                     findings: vec![],
-                },
+                }),
             },
             Duration::from_secs(2),
         )
@@ -243,6 +250,8 @@ fn gate_mcp_stdio_forwards_submit_gate_result_and_handles_token_duplicate_and_di
         run_id: 7,
         node_id: "node-a".to_string(),
         attempt: 1,
+        gate_mode: GateMcpMode::Node,
+        directive_member_id: None,
     };
     assert_eq!(
         run_gate_mcp_stdio(Cursor::new(input.as_bytes()), &mut output, &env),

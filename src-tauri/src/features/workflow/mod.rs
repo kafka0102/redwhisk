@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod directive_commands;
 pub mod engine;
 pub mod gate_mcp;
 pub mod run_commands;
@@ -8,6 +9,16 @@ mod validation;
 
 #[cfg(test)]
 mod child_issue_barrier_tests;
+#[cfg(test)]
+mod directive_and_circuit_breaker_tests;
+#[cfg(test)]
+mod directive_circuit_breaker_edge_tests;
+#[cfg(test)]
+mod directive_socket_tests;
+#[cfg(test)]
+mod plan_revision_edge_tests;
+#[cfg(test)]
+mod plan_revision_service_tests;
 #[cfg(test)]
 mod service_tests;
 #[cfg(test)]
