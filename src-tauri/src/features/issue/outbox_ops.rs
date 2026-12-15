@@ -118,7 +118,20 @@ fn dispatch_op(
                         .map(str::to_string),
                 },
             };
+            let is_open = matches!(target, RemoteTargetState::Open);
             port.set_state(number, target)?;
+            let (lifecycle, raw_state) = if is_open {
+                ("unstarted", "open")
+            } else {
+                ("closed", "closed")
+            };
+            conn.execute(
+                "UPDATE issue_links SET remote_lifecycle = ?1, remote_status_raw = ?2, synced_at = ?3, updated_at = ?3 WHERE id = ?4",
+                params![lifecycle, raw_state, now_ms, link.id],
+            )
+            .map_err(issue_database_error)?;
+            crate::db::issue_link_dual_write::sync_legacy_ref_for_link(conn, link.id)
+                .map_err(issue_database_error)?;
             Ok(())
         }
         "update_fields" => {
@@ -228,10 +241,23 @@ fn handle_create_issue(
                         .collect()
                 })
                 .unwrap_or_default();
+            let assignees = payload
+                .get("assignees")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
             port.create_issue_with_token(&ForgeIssueDraft {
                 title,
                 body,
                 labels,
+                assignees,
             })?
         }
     };

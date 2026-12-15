@@ -313,6 +313,8 @@ describe("closed unmerged reopen", () => {
       writebackPending: false,
       writebackError: null,
       unavailableBanner: null,
+      links: [],
+      availableSources: [],
     });
     advanceIssueStatusMock.mockResolvedValue(issueRecord(issue, "backlog"));
 

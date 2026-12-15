@@ -219,6 +219,7 @@ fn delivery_marker_claims_local_comment_idempotently_and_gitlab_ops_work() {
                 title: "Tok".to_string(),
                 body: "<!-- redwhisk:client_token=t99 -->".to_string(),
                 labels: Vec::new(),
+                assignees: Vec::new(),
             })
         },
     );

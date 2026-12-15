@@ -157,7 +157,7 @@ impl<'connection> IssueOutboxRepository<'connection> {
         self.connection.execute(
             "UPDATE issue_sync_outbox
              SET status = 'paused_read_only', updated_at = ?2
-             WHERE link_id = ?1 AND status IN ('pending', 'failed')",
+             WHERE link_id = ?1 AND status IN ('pending', 'failed', 'sending')",
             params![link_id, now],
         )
     }

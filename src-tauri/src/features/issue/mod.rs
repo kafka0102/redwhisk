@@ -10,6 +10,11 @@ mod detail_read;
 pub(crate) mod github_issue_mirror;
 pub mod host_attachment;
 mod host_attachment_body;
+pub mod link_commands;
+mod link_existing_service;
+mod link_publish_service;
+mod link_service;
+mod link_service_helpers;
 mod outbox_ops;
 mod outbox_queue;
 mod outbox_tracker;
@@ -66,6 +71,14 @@ mod issue_activity_negative_tests;
 mod issue_activity_tests;
 #[cfg(test)]
 mod issue_label_links_tests;
+#[cfg(test)]
+mod link_commands_mirror_writeback_tests;
+#[cfg(test)]
+mod link_commands_recovery_tests;
+#[cfg(test)]
+mod link_commands_tests;
+#[cfg(test)]
+mod link_commands_writeback_tests;
 #[cfg(test)]
 mod local_create_tests;
 #[cfg(test)]

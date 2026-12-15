@@ -1217,7 +1217,9 @@
     },
     "IssueDetailRecord": {
       "fields": {
+        "availableSources": "required",
         "linkedChangeRequests": "required",
+        "links": "required",
         "projection": "required",
         "unavailableBanner": "required",
         "writebackError": "required",
@@ -1234,6 +1236,34 @@
         "skillIds": "required",
         "workflowIds": "required",
         "workflowSkill": "required"
+      }
+    },
+    "IssueLinkRecord": {
+      "fields": {
+        "assignees": "required",
+        "authorLogin": "required",
+        "canEditComment": "required",
+        "canWrite": "required",
+        "externalId": "required",
+        "externalKey": "required",
+        "externalNumber": "required",
+        "externalUrl": "required",
+        "failedOutboxCount": "required",
+        "id": "required",
+        "labels": "required",
+        "lastOutboxError": "required",
+        "pendingOutboxCount": "required",
+        "progressMode": "required",
+        "remoteLifecycle": "required",
+        "remoteRevision": "required",
+        "remoteStatusRaw": "required",
+        "role": "required",
+        "scope": "required",
+        "syncStatus": "required",
+        "syncedAt": "required",
+        "textSync": "required",
+        "trackerInstance": "required",
+        "trackerKind": "required"
       }
     },
     "IssueListResponse": {
@@ -1361,8 +1391,11 @@
         "actionType": "required",
         "actor": "required",
         "commentBody": "optional",
+        "commentKind": "optional",
         "createdAt": "required",
-        "source": "required"
+        "runId": "optional",
+        "source": "required",
+        "sourceLabel": "optional"
       }
     },
     "IssueTimelineResponse": {
@@ -1382,6 +1415,15 @@
       "fields": {
         "agentProfileId": "required",
         "modelId": "required"
+      }
+    },
+    "LinkExistingRemoteIssueInput": {
+      "fields": {
+        "conflictStrategy": "required",
+        "issueId": "required",
+        "projectId": "required",
+        "remoteRefOrUrl": "required",
+        "sourceId": "required"
       }
     },
     "LinkedChangeRequestSummary": {
@@ -1577,6 +1619,23 @@
         "sourcePath": "optional"
       }
     },
+    "PreviewPublishIssueInput": {
+      "fields": {
+        "issueId": "required",
+        "projectId": "required",
+        "sourceId": "required"
+      }
+    },
+    "PreviewPublishIssueResponse": {
+      "fields": {
+        "assignees": "required",
+        "attachmentsNote": "required",
+        "body": "required",
+        "labels": "required",
+        "targetSource": "required",
+        "title": "required"
+      }
+    },
     "ProbeGithubCommitInput": {
       "fields": {
         "commitHash": "required",
@@ -1694,6 +1753,16 @@
         "localIssueCount": "required",
         "projectId": "required",
         "remoteIssueCount": "required"
+      }
+    },
+    "ProjectIssueSourceSummary": {
+      "fields": {
+        "defaultProgressMode": "required",
+        "enabled": "required",
+        "id": "required",
+        "scope": "required",
+        "trackerInstance": "required",
+        "trackerKind": "required"
       }
     },
     "ProjectLabelDeleteImpact": {
@@ -1891,6 +1960,27 @@
         "worktreeSetupCommand": "optional"
       }
     },
+    "PublishIssueToRemoteInput": {
+      "fields": {
+        "assignees": "optional",
+        "backfillProgressCard": "optional",
+        "body": "required",
+        "issueId": "required",
+        "labels": "optional",
+        "projectId": "required",
+        "sourceId": "required",
+        "title": "required"
+      }
+    },
+    "PushIssueTextToRemoteInput": {
+      "fields": {
+        "expectedRev": "optional",
+        "forceOverwrite": "optional",
+        "issueId": "required",
+        "linkId": "required",
+        "projectId": "required"
+      }
+    },
     "ReadAgentSessionTerminalInput": {
       "fields": {
         "maxBytes": "optional",
@@ -1978,6 +2068,13 @@
     "RefreshAgentSkillsResult": {
       "fields": {
         "changedCount": "required"
+      }
+    },
+    "RefreshIssueLinkCapabilitiesInput": {
+      "fields": {
+        "issueId": "required",
+        "linkId": "required",
+        "projectId": "required"
       }
     },
     "RemoveProjectFromListInput": {
@@ -2078,6 +2175,13 @@
     "RetryIssueCompletionWritebackInput": {
       "fields": {
         "issueId": "required",
+        "projectId": "required"
+      }
+    },
+    "RetryIssueLinkOutboxInput": {
+      "fields": {
+        "issueId": "required",
+        "linkId": "optional",
         "projectId": "required"
       }
     },
@@ -2536,6 +2640,13 @@
       "fields": {
         "actions": "required",
         "showsDeleteConfirmation": "required"
+      }
+    },
+    "UnlinkIssueLinkInput": {
+      "fields": {
+        "issueId": "required",
+        "linkId": "required",
+        "projectId": "required"
       }
     },
     "UpdateAgentSessionTitleInput": {

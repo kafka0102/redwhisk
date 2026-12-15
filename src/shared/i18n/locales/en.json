@@ -1709,7 +1709,18 @@
       "changeRequestReviewerMissing": "Enter a reviewer.",
       "changeRequestNotMergeable": "The host does not allow this merge yet.",
       "syncDeleteHostNotRemote": "Only a GitHub or GitLab remote issue can delete the host issue. The local copy was not deleted.",
-      "syncDeleteHostIdentityMissing": "This remote issue has no host identity. The local copy was not deleted."
+      "syncDeleteHostIdentityMissing": "This remote issue has no host identity. The local copy was not deleted.",
+      "issueSourceNotFound": "Issue source not found in the current Project.",
+      "issueLinkNotFound": "Issue link not found.",
+      "issueLinkAlreadyExists": "This Issue is already linked to the selected tracker scope.",
+      "issueLinkOccupiedByOtherIssue": "This remote issue is already linked to another local Issue in the project.",
+      "issueLinkTargetInvalid": "Remote issue reference must be a valid URL or issue number.",
+      "issueLinkTargetMismatch": "Remote issue URL does not match the selected source.",
+      "issueLinkConflictStrategyInvalid": "Invalid conflict strategy; expected pull or manual_push.",
+      "issueLinkPushNotAllowed": "Only manual_push links allow pushing local issue text to remote.",
+      "issueLinkNotSyncedYet": "Remote issue has not finished creating yet.",
+      "issueLinkRevisionConflict": "The remote issue was modified since it was last synced.",
+      "issueTrackerUnsupported": "This issue tracker kind is not supported for direct operations yet."
     },
     "ISSUE_WORKTREE_OCCUPIED": {
       "default": "A worktree with the same name is already occupied. Remove it before running."
@@ -1751,7 +1762,9 @@
       "syncDeleteHostUnauthenticated": "Sign in to GitHub or GitLab before deleting the host issue. The local copy was not deleted.",
       "syncDeleteHostForbidden": "You do not have permission to delete this host issue. The local copy was not deleted.",
       "syncDeleteHostOffline": "The network is unavailable. Neither the host issue nor the local copy was deleted.",
-      "syncDeleteHostUnavailable": "The host issue could not be deleted right now. The local copy was not deleted."
+      "syncDeleteHostUnavailable": "The host issue could not be deleted right now. The local copy was not deleted.",
+      "issueLinkRemoteNotFound": "The remote issue was not found.",
+      "issueLinkRemoteUnavailable": "The remote issue operation failed."
     },
     "PROJECT_NOT_FOUND": {
       "default": "Project not found."

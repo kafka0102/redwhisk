@@ -95,7 +95,7 @@ impl OutboxWorkerHandle {
     }
 }
 
-fn emit_issue_detail_changed(app_handle: &AppHandle, issue_id: i64) {
+pub(super) fn emit_issue_detail_changed(app_handle: &AppHandle, issue_id: i64) {
     let _ = app_handle.emit(
         ISSUE_DETAIL_CHANGED_EVENT,
         serde_json::json!({ "issueId": issue_id }),

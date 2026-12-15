@@ -278,6 +278,8 @@ describe("IssueBoardHeader / ChangeRequestList / ChangeRequestPanel / IssuesActi
       writebackPending: false,
       writebackError: null,
       unavailableBanner: null,
+      links: [],
+      availableSources: [],
     });
   });
 

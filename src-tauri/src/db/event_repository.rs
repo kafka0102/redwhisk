@@ -13,6 +13,8 @@ pub struct IssueTimelineActionRow {
     pub user_avatar_path: Option<String>,
     pub created_at: i64,
     pub comment_body: Option<String>,
+    pub comment_kind: Option<String>,
+    pub comment_run_id: Option<i64>,
 }
 
 pub struct EventRepository<'connection> {
@@ -95,7 +97,9 @@ impl<'connection> EventRepository<'connection> {
                 user_profiles.name,
                 user_profiles.avatar_path,
                 issue_actions.created_at,
-                issue_comments.body
+                issue_comments.body,
+                issue_comments.kind,
+                issue_comments.run_id
              FROM issue_actions
              LEFT JOIN user_profiles
                 ON user_profiles.id = issue_actions.actor_user_profile_id
@@ -118,6 +122,8 @@ impl<'connection> EventRepository<'connection> {
                     user_avatar_path: row.get(5)?,
                     created_at: row.get(6)?,
                     comment_body: row.get(7)?,
+                    comment_kind: row.get(8)?,
+                    comment_run_id: row.get(9)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

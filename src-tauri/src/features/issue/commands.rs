@@ -373,6 +373,7 @@ pub async fn complete_issue_manual(
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
     let project_terminals = state.project_terminals.clone();
+    let outbox_worker = state.outbox_worker.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let issue = AgentSessionService::complete_issue_manual_in_data_dir(
             &data_dir,
@@ -380,6 +381,7 @@ pub async fn complete_issue_manual(
             &pty_sessions,
             &agent_sessions,
         )?;
+        outbox_worker.notify();
         for session_id in shutdown_closed_issue_sessions_in_data_dir(
             &data_dir,
             &pty_sessions,
@@ -415,6 +417,7 @@ pub async fn complete_issue_clean(
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
     let project_terminals = state.project_terminals.clone();
+    let outbox_worker = state.outbox_worker.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let issue = AgentSessionService::complete_issue_clean_in_data_dir(
             &data_dir,
@@ -422,6 +425,7 @@ pub async fn complete_issue_clean(
             &pty_sessions,
             &agent_sessions,
         )?;
+        outbox_worker.notify();
         for session_id in shutdown_closed_issue_sessions_in_data_dir(
             &data_dir,
             &pty_sessions,
@@ -457,6 +461,7 @@ pub async fn complete_issue_flow(
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
     let project_terminals = state.project_terminals.clone();
+    let outbox_worker = state.outbox_worker.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = IssueService::complete_issue_flow_in_data_dir(
             &data_dir,
@@ -465,6 +470,7 @@ pub async fn complete_issue_flow(
             &agent_sessions,
         )?;
         if result.action == crate::types::issue_completion::CompleteIssueFlowAction::Completed {
+            outbox_worker.notify();
             for session_id in shutdown_closed_issue_sessions_in_data_dir(
                 &data_dir,
                 &pty_sessions,
@@ -549,6 +555,7 @@ pub async fn detect_agent_commit_completion(
     let data_dir = prepare_issue_data_dir(&app, &state)?;
     let pty_sessions = state.pty_sessions.clone();
     let agent_sessions = state.agent_sessions.clone();
+    let outbox_worker = state.outbox_worker.clone();
     tauri::async_runtime::spawn_blocking(move || {
         AgentSessionService::reconcile_unrecoverable_running_sessions_in_data_dir(
             &data_dir,
@@ -556,7 +563,11 @@ pub async fn detect_agent_commit_completion(
             &pty_sessions,
             &agent_sessions,
         )?;
-        IssueService::detect_agent_commit_completion_in_data_dir(data_dir, input)
+        let result = IssueService::detect_agent_commit_completion_in_data_dir(data_dir, input)?;
+        if result.outcome == crate::types::issue::DetectAgentCommitCompletionOutcome::Completed {
+            outbox_worker.notify();
+        }
+        Ok(result)
     })
     .await
     .map_err(|error| {
@@ -624,9 +635,12 @@ pub async fn retry_issue_completion_writeback(
     input: RetryIssueCompletionWritebackInput,
 ) -> Result<(), CommandError> {
     let data_dir = prepare_issue_data_dir(&app, &state)?;
+    let outbox_worker = state.outbox_worker.clone();
     tauri::async_runtime::spawn_blocking(move || {
         super::completion::writeback_store::retry_issue_completion_writeback_in_data_dir(
-            &data_dir, input,
+            &data_dir,
+            &outbox_worker,
+            input,
         )
     })
     .await

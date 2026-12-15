@@ -107,7 +107,7 @@ window.__invoke = async (command, args) => {
       return {
         projection: null,
         linkedChangeRequests: [{ provider: "github", url: "https://github.com/org/repo/pull/88", number: 88, state: "open", checksOk: 3, checksFailed: 0, checksPending: 0, title: "feat: 全宽 PR 流", sourceBranch: "feat/pr-flow", targetBranch: "main" }],
-        writebackPending: false, writebackError: null, unavailableBanner: null,
+        writebackPending: false, writebackError: null, unavailableBanner: null, links: [], availableSources: [],
       };
     case "get_issue_timeline":
       return { entries: timelineEntries };

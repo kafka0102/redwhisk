@@ -210,16 +210,6 @@ fn with_simulation_outputs<T>(
 }
 
 #[cfg(test)]
-pub(crate) fn with_captured_forge_dirs<T>(f: impl FnOnce() -> T) -> (T, Vec<std::path::PathBuf>) {
-    let (result, invocations) = with_simulation(None, f);
-    let dirs = invocations
-        .into_iter()
-        .map(|invocation| invocation.dir)
-        .collect();
-    (result, dirs)
-}
-
-#[cfg(test)]
 pub(crate) fn with_captured_forge_invocations<T>(
     f: impl FnOnce() -> T,
 ) -> (T, Vec<ForgeInvocation>) {

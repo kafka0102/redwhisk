@@ -348,6 +348,8 @@ describe("SingleWindowIssuesView PR 图标入口与全宽 PR 列表→独立详�
       writebackPending: false,
       writebackError: null,
       unavailableBanner: null,
+      links: [],
+      availableSources: [],
     });
   });
 

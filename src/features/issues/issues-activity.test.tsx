@@ -3765,6 +3765,8 @@ describe("IssuesActivity", () => {
       writebackPending: false,
       writebackError: null,
       unavailableBanner: null,
+      links: [],
+      availableSources: [],
     });
     startAgentSessionMock.mockRejectedValue({
       code: "AGENT_SESSION_START_NOT_READY",

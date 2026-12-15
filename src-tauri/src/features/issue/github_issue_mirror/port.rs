@@ -56,6 +56,7 @@ pub struct ForgeIssueDraft {
     pub title: String,
     pub body: String,
     pub labels: Vec<String>,
+    pub assignees: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

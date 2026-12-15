@@ -193,11 +193,14 @@ fn local_entries(
                 None,
             )
         };
-        let comment_body = if action_type == IssueTimelineActionType::IssueCommentAdded {
-            row.comment_body
-        } else {
-            None
-        };
+        let (comment_body, comment_kind, source_label, run_id) =
+            if action_type == IssueTimelineActionType::IssueCommentAdded {
+                let kind = row.comment_kind;
+                let label = kind.as_deref().and_then(local_comment_source_label);
+                (row.comment_body, kind, label, row.comment_run_id)
+            } else {
+                (None, None, None, None)
+            };
         entries.push(IssueTimelineEntry {
             action_type,
             actor: IssueTimelineActor {
@@ -210,6 +213,9 @@ fn local_entries(
             created_at: row.created_at,
             comment_body,
             source: IssueTimelineSource::Local,
+            comment_kind,
+            source_label,
+            run_id,
         });
     }
     Ok(entries)
@@ -221,7 +227,7 @@ fn remote_comment_entries(
 ) -> Result<Vec<IssueTimelineEntry>, CommandError> {
     let mut statement = connection
         .prepare(
-            "SELECT author_login, body, remote_created_at, author_avatar_url
+            "SELECT author_login, body, remote_created_at, author_avatar_url, provider
              FROM issue_remote_comments
              WHERE issue_id = ?1
              ORDER BY remote_created_at ASC, id ASC",
@@ -230,6 +236,7 @@ fn remote_comment_entries(
     let rows = statement
         .query_map(params![issue_id], |row| {
             let raw_avatar: Option<String> = row.get(3)?;
+            let provider: String = row.get(4)?;
             Ok(IssueTimelineEntry {
                 action_type: IssueTimelineActionType::RemoteComment,
                 actor: IssueTimelineActor {
@@ -244,6 +251,9 @@ fn remote_comment_entries(
                 created_at: row.get(2)?,
                 comment_body: Some(row.get(1)?),
                 source: IssueTimelineSource::Remote,
+                comment_kind: None,
+                source_label: provider_source_label(&provider),
+                run_id: None,
             })
         })
         .map_err(issue_database_error)?;
@@ -257,7 +267,7 @@ fn remote_event_entries(
 ) -> Result<Vec<IssueTimelineEntry>, CommandError> {
     let mut statement = connection
         .prepare(
-            "SELECT actor_login, remote_created_at, event_type, payload_json, actor_avatar_url
+            "SELECT actor_login, remote_created_at, event_type, payload_json, actor_avatar_url, provider
              FROM issue_remote_events
              WHERE issue_id = ?1
              ORDER BY remote_created_at ASC, id ASC",
@@ -269,6 +279,7 @@ fn remote_event_entries(
             let event_type: String = row.get(2)?;
             let payload_json: String = row.get(3)?;
             let raw_avatar: Option<String> = row.get(4)?;
+            let provider: String = row.get(5)?;
             let origin_url = if event_type == "remote_origin" {
                 origin_url_from_payload(&payload_json)
             } else {
@@ -292,11 +303,32 @@ fn remote_event_entries(
                 created_at: row.get(1)?,
                 comment_body: origin_url,
                 source: IssueTimelineSource::Remote,
+                comment_kind: None,
+                source_label: provider_source_label(&provider),
+                run_id: None,
             })
         })
         .map_err(issue_database_error)?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(issue_database_error)
+}
+
+fn local_comment_source_label(kind: &str) -> Option<String> {
+    match kind {
+        "progress" => Some("progress".to_string()),
+        "delivery" => Some("delivery".to_string()),
+        "user" | "agent" => Some("local".to_string()),
+        _ => None,
+    }
+}
+
+fn provider_source_label(provider: &str) -> Option<String> {
+    match provider {
+        "github" => Some("GitHub".to_string()),
+        "gitlab" => Some("GitLab".to_string()),
+        "multica" => Some("Multica".to_string()),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

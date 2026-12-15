@@ -18,7 +18,6 @@ mod fixed_forge;
 mod fixed_forge_tracker;
 
 pub(crate) use cli::view_remote_issue;
-pub(crate) use cli::{close_remote_issue, comment_remote_issue};
 pub use cli::{GithubCliForge, ProjectIssueForge};
 pub(crate) use forge_process::capture_forge_output;
 pub(crate) use forge_process::capture_forge_stdout;
@@ -33,6 +32,7 @@ pub use port::{
 };
 pub(crate) use tracker_github::GithubTrackerClient;
 pub(crate) use tracker_gitlab::GitlabTrackerClient;
+pub(crate) use tracker_port::ConnectedProjectForge;
 
 #[cfg(test)]
 pub(crate) use behavior::support::{ready_github_project, seed_remote_issue, set_auth, set_mode};
@@ -40,8 +40,8 @@ pub(crate) use behavior::support::{ready_github_project, seed_remote_issue, set_
 pub(crate) use fixed_forge::{open_issue, FixedForge};
 #[cfg(test)]
 pub(crate) use forge_process::{
-    with_captured_forge_dirs, with_captured_forge_invocations, with_scripted_forge_output,
-    with_simulated_forge_failure, ForgeInvocation,
+    with_captured_forge_invocations, with_scripted_forge_output, with_simulated_forge_failure,
+    ForgeInvocation,
 };
 #[cfg(test)]
 pub(crate) use sync::sync_project_issues;

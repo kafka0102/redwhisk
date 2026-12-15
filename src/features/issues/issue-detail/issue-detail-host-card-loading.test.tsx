@@ -75,6 +75,8 @@ function detail(overrides: Partial<IssueDetailRecord> = {}): IssueDetailRecord {
     writebackPending: false,
     writebackError: null,
     unavailableBanner: null,
+    links: [],
+    availableSources: [],
     ...overrides,
   };
 }

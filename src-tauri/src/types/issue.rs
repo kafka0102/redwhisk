@@ -295,6 +295,12 @@ pub struct IssueTimelineEntry {
     pub comment_body: Option<String>,
     /// 条目来源。远程评论不是本地 `issue_comments` 动作。
     pub source: IssueTimelineSource,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment_kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

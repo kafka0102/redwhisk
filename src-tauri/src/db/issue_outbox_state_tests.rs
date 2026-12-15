@@ -221,3 +221,44 @@ fn retry_failed_for_issue_supports_single_link_and_all_links() {
     let other = outbox.list_for_issue(11).unwrap();
     assert_eq!(other[0].status, "failed");
 }
+
+#[test]
+fn pause_read_only_pauses_sending_pending_and_failed_without_touching_sent_or_dead() {
+    let conn = Connection::open_in_memory().unwrap();
+    MigrationRunner::default().run(&conn).unwrap();
+    seed_project_and_issues(&conn);
+    let link_a = insert_link(&conn, 10, "github", "acme/a", "GH #10");
+    let link_b = insert_link(&conn, 10, "gitlab", "acme/b", "GL #10");
+    let outbox = IssueOutboxRepository::new(&conn);
+
+    let p_sending = enqueue(&outbox, 10, link_a, "s-1", 10);
+    outbox.mark_sending(p_sending, 15).unwrap();
+    let _p_pending = enqueue(&outbox, 10, link_a, "s-2", 10);
+    let p_failed = enqueue(&outbox, 10, link_a, "s-3", 10);
+    outbox.mark_failed(p_failed, "err", 25, false, 20).unwrap();
+    let p_sent = enqueue(&outbox, 10, link_a, "s-4", 10);
+    outbox.mark_sent(p_sent, 20).unwrap();
+    let p_dead = enqueue(&outbox, 10, link_a, "s-5", 10);
+    outbox.mark_failed(p_dead, "dead", 25, true, 20).unwrap();
+    let b_sending = enqueue(&outbox, 10, link_b, "s-6", 10);
+    outbox.mark_sending(b_sending, 15).unwrap();
+
+    assert_eq!(outbox.pause_read_only_for_link(link_a, 50).unwrap(), 3);
+    let rows = outbox.list_for_issue(10).unwrap();
+    assert_eq!(rows[0].status, "paused_read_only");
+    assert_eq!(rows[1].status, "paused_read_only");
+    assert_eq!(rows[2].status, "paused_read_only");
+    assert_eq!(rows[3].status, "sent");
+    assert_eq!(rows[4].status, "dead");
+    assert_eq!(rows[5].status, "sending");
+
+    assert_eq!(outbox.resume_paused_for_link(link_a, 60).unwrap(), 3);
+    let resumed = outbox.list_for_issue(10).unwrap();
+    assert_eq!(resumed[0].status, "pending");
+    assert_eq!(resumed[0].next_attempt_at, 60);
+    assert_eq!(resumed[1].status, "pending");
+    assert_eq!(resumed[2].status, "pending");
+    assert_eq!(resumed[3].status, "sent");
+    assert_eq!(resumed[4].status, "dead");
+    assert_eq!(resumed[5].status, "sending");
+}

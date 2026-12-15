@@ -387,6 +387,8 @@ function renderBoard(issue: IssueBoardRecord, detail: DetailResponse): void {
     writebackError: detail.writebackError ?? null,
     writebackPending: detail.writebackPending ?? false,
     unavailableBanner: detail.unavailableBanner ?? null,
+    links: [],
+    availableSources: [],
   });
   render(
     <I18nProvider fixedLocale="zh">

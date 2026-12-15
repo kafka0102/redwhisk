@@ -10,6 +10,7 @@ pub(crate) mod summary;
 pub(crate) mod transaction;
 pub(crate) mod use_case;
 pub(crate) mod writeback;
+mod writeback_legacy;
 pub(crate) mod writeback_store;
 
 #[cfg(test)]

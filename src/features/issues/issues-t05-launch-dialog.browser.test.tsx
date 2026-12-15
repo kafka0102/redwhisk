@@ -145,7 +145,7 @@ window.__invoke = async (command, args) => {
         isReadOnly: false,
       };
     case "get_issue_detail":
-      return { projection: null, linkedChangeRequests: [], writebackPending: false, writebackError: null, unavailableBanner: null };
+      return { projection: null, linkedChangeRequests: [], writebackPending: false, writebackError: null, unavailableBanner: null, links: [], availableSources: [] };
     default:
       return undefined;
   }

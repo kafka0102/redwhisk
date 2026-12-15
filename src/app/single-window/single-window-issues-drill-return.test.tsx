@@ -441,6 +441,8 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
       writebackPending: false,
       writebackError: null,
       unavailableBanner: null,
+      links: [],
+      availableSources: [],
     });
     vi.mocked(getIssueTimeline).mockResolvedValue({ entries: [] });
     vi.mocked(injectAgentSessionPrompt).mockResolvedValue({
@@ -707,6 +709,8 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
       writebackPending: false,
       writebackError: null,
       unavailableBanner: null,
+      links: [],
+      availableSources: [],
     }));
     vi.mocked(advanceIssueStatus).mockResolvedValue(
       makeIssue({

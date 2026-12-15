@@ -70,6 +70,8 @@ describe("unavailable issue banner", () => {
         actions: ["keep_local", "unlink", "retry"],
         showsDeleteConfirmation: false,
       },
+      links: [],
+      availableSources: [],
     });
     vi.mocked(applyIssueRecovery).mockResolvedValue({
       projection: null,
@@ -77,6 +79,8 @@ describe("unavailable issue banner", () => {
       writebackPending: false,
       writebackError: null,
       unavailableBanner: null,
+      links: [],
+      availableSources: [],
     });
 
     render(

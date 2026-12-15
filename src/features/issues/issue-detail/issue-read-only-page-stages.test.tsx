@@ -44,6 +44,8 @@ vi.mock("./issue-detail-commands", () => ({
     writebackPending: false,
     writebackError: null,
     unavailableBanner: null,
+    links: [],
+    availableSources: [],
   })),
   refreshIssueRemoteAvailability: vi.fn(() => new Promise(() => {})),
   retryIssueCompletionWriteback: vi.fn(),
@@ -89,6 +91,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
       writebackPending: false,
       writebackError: null,
       unavailableBanner: null,
+      links: [],
+      availableSources: [],
     });
   });
 
@@ -461,6 +465,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
         actions: Array<"keep_local" | "unlink" | "retry">;
         showsDeleteConfirmation: boolean;
       };
+      links: [];
+      availableSources: [];
     }>();
 
     getIssueDetailMock
@@ -473,6 +479,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
           actions: ["retry"],
           showsDeleteConfirmation: false,
         },
+        links: [],
+        availableSources: [],
       })
       .mockResolvedValueOnce({
         projection: null,
@@ -480,6 +488,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
         writebackPending: false,
         writebackError: null,
         unavailableBanner: null,
+        links: [],
+        availableSources: [],
       })
       .mockResolvedValueOnce({
         projection: {
@@ -495,6 +505,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
         writebackPending: false,
         writebackError: null,
         unavailableBanner: null,
+        links: [],
+        availableSources: [],
       });
     applyIssueRecoveryMock.mockReturnValueOnce(recoveryDeferred.promise);
 
@@ -584,6 +596,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
           actions: ["keep_local"],
           showsDeleteConfirmation: false,
         },
+        links: [],
+        availableSources: [],
       });
       await Promise.resolve();
       await Promise.resolve();
@@ -632,6 +646,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
         writebackPending: true,
         writebackError: null,
         unavailableBanner: null,
+        links: [],
+        availableSources: [],
       })
       .mockResolvedValueOnce({
         projection: null,
@@ -639,6 +655,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
         writebackPending: false,
         writebackError: null,
         unavailableBanner: null,
+        links: [],
+        availableSources: [],
       })
       .mockResolvedValueOnce({
         projection: {
@@ -654,6 +672,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
         writebackPending: false,
         writebackError: null,
         unavailableBanner: null,
+        links: [],
+        availableSources: [],
       })
       .mockResolvedValueOnce({
         projection: {
@@ -669,6 +689,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
         writebackPending: true,
         writebackError: null,
         unavailableBanner: null,
+        links: [],
+        availableSources: [],
       });
     retryIssueCompletionWritebackMock.mockReturnValueOnce(
       retryDeferred.promise,
@@ -795,6 +817,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
       writebackPending: boolean;
       writebackError: null;
       unavailableBanner: null;
+      links: [];
+      availableSources: [];
     }>();
 
     getIssueDetailMock
@@ -812,6 +836,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
         writebackPending: true,
         writebackError: null,
         unavailableBanner: null,
+        links: [],
+        availableSources: [],
       })
       .mockReturnValueOnce(followupDetailDeferred.promise)
       .mockResolvedValueOnce({
@@ -828,6 +854,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
         writebackPending: false,
         writebackError: null,
         unavailableBanner: null,
+        links: [],
+        availableSources: [],
       });
     retryIssueCompletionWritebackMock.mockResolvedValueOnce(undefined);
 
@@ -898,6 +926,8 @@ describe("IssueReadOnlyPage stageSettings 默认值与透传隔离", () => {
         writebackPending: false,
         writebackError: null,
         unavailableBanner: null,
+        links: [],
+        availableSources: [],
       });
       await Promise.resolve();
       await Promise.resolve();

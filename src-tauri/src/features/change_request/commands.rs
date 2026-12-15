@@ -76,8 +76,10 @@ pub async fn sync_project_change_requests(
 ) -> Result<ChangeRequestSyncResult, CommandError> {
     let data_dir = prepare_project_data_dir(&app, &state)?;
     let app_handle = app.clone();
+    let outbox_worker = state.outbox_worker.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let result = sync_project_change_requests_in_data_dir(&data_dir, project_id)?;
+        outbox_worker.notify();
         emit_change_request_sync_changed(
             &app_handle,
             &ChangeRequestSyncChangedEvent {
@@ -106,8 +108,14 @@ pub async fn get_project_change_request(
     number: i64,
 ) -> Result<ChangeRequestDetail, CommandError> {
     let data_dir = prepare_project_data_dir(&app, &state)?;
+    let outbox_worker = state.outbox_worker.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        get_project_change_request_in_data_dir(&data_dir, project_id, &provider, number)
+        let detail =
+            get_project_change_request_in_data_dir(&data_dir, project_id, &provider, number)?;
+        if detail.state == "merged" {
+            outbox_worker.notify();
+        }
+        Ok(detail)
     })
     .await
     .map_err(|error| {
@@ -195,7 +203,8 @@ pub async fn merge_change_request(
     method: String,
     delete_source_branch: bool,
 ) -> Result<ChangeRequestDetail, CommandError> {
-    run_action(app, state, project_id, provider, move |opened, provider| {
+    let outbox_worker = state.outbox_worker.clone();
+    let detail = run_action(app, state, project_id, provider, move |opened, provider| {
         merge_on_connection(
             &opened.database.connection,
             project_id,
@@ -207,7 +216,11 @@ pub async fn merge_change_request(
             now_millis(),
         )
     })
-    .await
+    .await?;
+    if detail.state == "merged" {
+        outbox_worker.notify();
+    }
+    Ok(detail)
 }
 
 #[tauri::command]

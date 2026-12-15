@@ -1,8 +1,10 @@
 use rusqlite::{params, Connection, OptionalExtension};
 
+use crate::db::issue_link_repository::IssueLinkRepository;
 use crate::types::errors::CommandError;
 use crate::types::issue_detail::{
-    GetIssueDetailInput, IssueDetailProjection, IssueDetailRecord, LinkedChangeRequestSummary,
+    GetIssueDetailInput, IssueDetailProjection, IssueDetailRecord, IssueLinkRecord,
+    LinkedChangeRequestSummary, ProjectIssueSourceSummary,
 };
 
 use super::archive::open_issue_database;
@@ -74,13 +76,143 @@ pub(crate) fn read_issue_detail(
         }
     }
 
+    let links = load_issue_links(connection, input.issue_id)?;
+    let available_sources = load_available_sources(connection, input.project_id)?;
+
     Ok(IssueDetailRecord {
         projection,
         linked_change_requests,
         writeback_pending,
         writeback_error,
         unavailable_banner,
+        links,
+        available_sources,
     })
+}
+
+pub(super) fn map_link_record(
+    connection: &Connection,
+    link: crate::db::issue_link_repository::IssueLinkRecord,
+) -> Result<IssueLinkRecord, CommandError> {
+    let (pending_outbox_count, failed_outbox_count, last_outbox_error) =
+        load_link_outbox_stats(connection, link.id)?;
+    let (can_write, can_edit_comment) =
+        parse_capabilities(&link.capabilities_snapshot, &link.sync_status);
+    Ok(IssueLinkRecord {
+        id: link.id,
+        tracker_kind: link.tracker_kind,
+        tracker_instance: link.tracker_instance,
+        scope: link.scope,
+        external_id: link.external_id,
+        external_number: link.external_number,
+        external_key: link.external_key,
+        external_url: link.external_url,
+        role: link.role,
+        remote_lifecycle: link.remote_lifecycle,
+        remote_status_raw: link.remote_status_raw,
+        remote_revision: link.remote_revision,
+        author_login: link.remote_author_login,
+        assignees: assignee_logins(&link.remote_assignees_json),
+        labels: string_list(&link.remote_labels_json),
+        text_sync: link.text_sync,
+        progress_mode: link.progress_mode,
+        sync_status: link.sync_status,
+        can_write,
+        can_edit_comment,
+        pending_outbox_count,
+        failed_outbox_count,
+        last_outbox_error: last_outbox_error.or(link.last_error),
+        synced_at: link.synced_at,
+    })
+}
+
+fn load_issue_links(
+    connection: &Connection,
+    issue_id: i64,
+) -> Result<Vec<IssueLinkRecord>, CommandError> {
+    let raw_links = IssueLinkRepository::new(connection)
+        .list_for_issue(issue_id)
+        .map_err(issue_database_error)?;
+    let mut records = Vec::with_capacity(raw_links.len());
+    for link in raw_links {
+        if matches!(link.sync_status.as_str(), "kept_local" | "unlinked") {
+            continue;
+        }
+        records.push(map_link_record(connection, link)?);
+    }
+    Ok(records)
+}
+
+fn load_link_outbox_stats(
+    connection: &Connection,
+    link_id: i64,
+) -> Result<(i64, i64, Option<String>), CommandError> {
+    let (pending_count, failed_count): (i64, i64) = connection
+        .query_row(
+            "SELECT
+                COALESCE(SUM(CASE WHEN status IN ('pending', 'sending') THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN status IN ('failed', 'dead') THEN 1 ELSE 0 END), 0)
+             FROM issue_sync_outbox
+             WHERE link_id = ?1",
+            params![link_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(issue_database_error)?;
+    let last_error: Option<String> = connection
+        .query_row(
+            "SELECT last_error FROM issue_sync_outbox
+             WHERE link_id = ?1 AND status IN ('failed', 'dead', 'paused_read_only') AND last_error IS NOT NULL
+             ORDER BY id DESC LIMIT 1",
+            params![link_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(issue_database_error)?;
+    Ok((pending_count, failed_count, last_error))
+}
+
+fn parse_capabilities(snapshot: &str, sync_status: &str) -> (bool, bool) {
+    let parsed: serde_json::Value =
+        serde_json::from_str(snapshot).unwrap_or(serde_json::Value::Null);
+    let can_write = parsed
+        .get("canWrite")
+        .or_else(|| parsed.get("can_write"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(sync_status != "read_only");
+    let can_edit_comment = parsed
+        .get("canEditComment")
+        .or_else(|| parsed.get("can_edit_comment"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(can_write);
+    (can_write, can_edit_comment)
+}
+
+pub(super) fn load_available_sources(
+    connection: &Connection,
+    project_id: i64,
+) -> Result<Vec<ProjectIssueSourceSummary>, CommandError> {
+    let mut statement = connection
+        .prepare(
+            "SELECT id, tracker_kind, tracker_instance, scope, enabled, default_progress_mode
+             FROM project_issue_sources
+             WHERE project_id = ?1
+             ORDER BY create_default DESC, id ASC",
+        )
+        .map_err(issue_database_error)?;
+    let rows = statement
+        .query_map(params![project_id], |row| {
+            Ok(ProjectIssueSourceSummary {
+                id: row.get(0)?,
+                tracker_kind: row.get(1)?,
+                tracker_instance: row.get(2)?,
+                scope: row.get(3)?,
+                enabled: row.get::<_, i64>(4)? != 0,
+                default_progress_mode: row.get(5)?,
+            })
+        })
+        .map_err(issue_database_error)?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(issue_database_error)
 }
 
 fn normalize_remote_state(value: &str) -> String {

@@ -40,6 +40,9 @@ export interface IssueTimelineEntry {
   /** 评论正文。本地评论与远程评论都放这里，其余动作为 `undefined`。 */
   commentBody?: string;
   source: IssueTimelineSource;
+  commentKind?: string;
+  sourceLabel?: string;
+  runId?: number;
 }
 
 export interface IssueTimelineResponse {

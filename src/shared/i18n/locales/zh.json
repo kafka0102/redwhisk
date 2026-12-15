@@ -1709,7 +1709,18 @@
       "changeRequestReviewerMissing": "请填写审阅者。",
       "changeRequestNotMergeable": "宿主还不允许合并。",
       "syncDeleteHostNotRemote": "只有 GitHub 或 GitLab 远程 Issue 可以同步删除宿主，本地未删除。",
-      "syncDeleteHostIdentityMissing": "这条远程 Issue 没有宿主身份，本地未删除。"
+      "syncDeleteHostIdentityMissing": "这条远程 Issue 没有宿主身份，本地未删除。",
+      "issueSourceNotFound": "当前项目中未找到对应的 Issue 来源配置。",
+      "issueLinkNotFound": "未找到对应的远端关联记录。",
+      "issueLinkAlreadyExists": "该 Issue 已关联到所选追踪来源。",
+      "issueLinkOccupiedByOtherIssue": "该远端条目已被当前项目中的另一个本地 Issue 占用。",
+      "issueLinkTargetInvalid": "远端 Issue 引用必须是有效的 URL 或编号。",
+      "issueLinkTargetMismatch": "远端 Issue URL 与所选来源不匹配。",
+      "issueLinkConflictStrategyInvalid": "正文冲突策略无效，仅支持 pull 或 manual_push。",
+      "issueLinkPushNotAllowed": "仅 manual_push 策略的关联支持手动推送本地正文。",
+      "issueLinkNotSyncedYet": "远端 Issue 仍在创建中，尚未同步完成。",
+      "issueLinkRevisionConflict": "远端 Issue 自上次同步后已被修改，可选择强制覆盖。",
+      "issueTrackerUnsupported": "暂不支持对该类型的 Issue 追踪来源执行直接操作。"
     },
     "ISSUE_WORKTREE_OCCUPIED": {
       "default": "同名 worktree 已被占用，请删除后再运行。"
@@ -1751,7 +1762,9 @@
       "syncDeleteHostUnauthenticated": "请先登录 GitHub 或 GitLab，再删除宿主 Issue。本地未删除。",
       "syncDeleteHostForbidden": "没有权限删除这个宿主 Issue，本地未删除。",
       "syncDeleteHostOffline": "网络不可用，宿主 Issue 和本地副本都没有删除。",
-      "syncDeleteHostUnavailable": "暂时无法删除宿主 Issue，本地未删除。"
+      "syncDeleteHostUnavailable": "暂时无法删除宿主 Issue，本地未删除。",
+      "issueLinkRemoteNotFound": "找不到对应的远端 Issue。",
+      "issueLinkRemoteUnavailable": "远端 Issue 操作暂时不可用。"
     },
     "PROJECT_NOT_FOUND": {
       "default": "Project 不存在。"

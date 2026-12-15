@@ -1,5 +1,6 @@
 //! 本地完成已经成立之后的远程写回决策。不新增完成 phase。
 
+#[cfg(test)]
 use crate::features::issue::github_issue_mirror::{ForgeIssueError, RemoteIssueState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,22 +10,16 @@ pub(crate) enum CompletionMethod {
 }
 
 impl CompletionMethod {
+    #[cfg(test)]
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::MergeToBase => "merge_to_base",
             Self::OpenPullRequest => "open_pull_request",
         }
     }
-
-    pub(crate) fn parse(value: &str) -> Self {
-        if value == Self::OpenPullRequest.as_str() {
-            Self::OpenPullRequest
-        } else {
-            Self::MergeToBase
-        }
-    }
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CompletionWriteback {
     pub remote_state: RemoteIssueState,
@@ -37,6 +32,7 @@ pub(crate) struct CompletionWriteback {
     pub merged_change_request: bool,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct WritebackBook {
     pub close_done: bool,
@@ -45,11 +41,13 @@ pub(crate) struct WritebackBook {
     pub linked_pull_request: Option<String>,
 }
 
+#[cfg(test)]
 pub(crate) trait CompletionForge {
     fn close_issue(&self) -> Result<(), ForgeIssueError>;
     fn comment_issue(&self, body: &str) -> Result<(), ForgeIssueError>;
 }
 
+#[cfg(test)]
 pub(crate) fn apply_completion_writeback(
     forge: &impl CompletionForge,
     book: &mut WritebackBook,
@@ -83,16 +81,19 @@ pub(crate) fn apply_completion_writeback(
     Ok(())
 }
 
+#[cfg(test)]
 fn should_close(request: &CompletionWriteback) -> bool {
     request.local_completed
         && request.close_remote_after_completion
         && (request.completion == CompletionMethod::MergeToBase || request.merged_change_request)
 }
 
+#[cfg(test)]
 fn nonempty(value: Option<String>) -> Option<String> {
     value.filter(|url| !url.trim().is_empty())
 }
 
+#[cfg(test)]
 pub(crate) fn error_reason(error: &ForgeIssueError) -> &'static str {
     match error {
         ForgeIssueError::Unauthenticated => "writebackUnauthenticated",

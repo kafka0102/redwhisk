@@ -1,15 +1,20 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use rusqlite::{params, Connection};
 
-use super::merge_writeback::write_back_merged_change_request;
+use super::merge_writeback::write_back_merged_change_request_from_repo;
 use super::writeback::{
     apply_completion_writeback, CompletionForge, CompletionMethod, CompletionWriteback, FakeForge,
     WritebackBook,
 };
-use super::writeback_store::retry_issue_completion_writeback_with;
+use super::writeback_store::retry_issue_completion_writeback_on;
 use crate::db::migrations::MigrationRunner;
-use crate::features::issue::github_issue_mirror::{ForgeIssueError, RemoteIssueState};
+use crate::features::issue::github_issue_mirror::{
+    ForgeIssueDraft, ForgeIssueError, RemoteCommentPage, RemoteEventPage, RemoteIssue,
+    RemoteIssueState, RemotePostedComment, RemoteTargetState, TrackerCapabilities, TrackerPort,
+};
+use crate::features::issue::outbox_worker::{drain_outbox_once, OutboxWorkerHandle};
 
 fn memory() -> Connection {
     let connection = Connection::open_in_memory().expect("memory");
@@ -37,7 +42,9 @@ fn set_switches(connection: &Connection, project_id: i64, close: bool, comment: 
     connection
         .execute(
             "UPDATE projects
-             SET issue_writeback_close_on_complete = ?2, issue_writeback_comment = ?3
+             SET issue_writeback_close_on_complete = ?2,
+                 issue_writeback_close_on_pr_merge = ?2,
+                 issue_writeback_comment = ?3
              WHERE id = ?1",
             params![project_id, i64::from(close), i64::from(comment)],
         )
@@ -109,8 +116,8 @@ fn insert_summary(connection: &Connection, issue_id: i64) {
     connection
         .execute(
             "INSERT INTO issue_comments (
-                issue_id, body, linked_session_id, linked_turn_id, created_at
-             ) VALUES (?1, 'Shipped the flow', ?1, 'delivery', 30)",
+                issue_id, body, kind, linked_session_id, linked_turn_id, created_at, updated_at
+             ) VALUES (?1, 'Shipped the flow', 'delivery', ?1, 'delivery', 30, 30)",
             params![issue_id],
         )
         .expect("summary");
@@ -126,23 +133,92 @@ fn status_of(connection: &Connection, issue_id: i64) -> String {
         .expect("status")
 }
 
-fn forges_for(issue_ids: &[i64]) -> HashMap<i64, FakeForge> {
+struct FakeTracker(Arc<FakeForge>);
+
+impl TrackerPort for FakeTracker {
+    fn capabilities(&self) -> Result<TrackerCapabilities, ForgeIssueError> {
+        Ok(TrackerCapabilities {
+            can_write: true,
+            can_edit_comment: true,
+            can_pin_comment: false,
+            supports_custom_status: false,
+            supports_parent_child: false,
+            max_comment_chars: 65_536,
+        })
+    }
+    fn get_issue(&self, _: &str) -> Result<RemoteIssue, ForgeIssueError> {
+        Err(ForgeIssueError::NotFound)
+    }
+    fn find_issue_by_token(&self, _: &str) -> Result<Option<RemoteIssue>, ForgeIssueError> {
+        Ok(None)
+    }
+    fn create_issue_with_token(&self, _: &ForgeIssueDraft) -> Result<RemoteIssue, ForgeIssueError> {
+        Err(ForgeIssueError::CommandFailed)
+    }
+    fn set_state(&self, _: i64, _: RemoteTargetState) -> Result<(), ForgeIssueError> {
+        self.0.close_issue()
+    }
+    fn update_fields(
+        &self,
+        _: i64,
+        _: Option<&str>,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> Result<RemoteIssue, ForgeIssueError> {
+        Err(ForgeIssueError::CommandFailed)
+    }
+    fn post_comment(
+        &self,
+        _: i64,
+        body: &str,
+        _: Option<&str>,
+    ) -> Result<RemotePostedComment, ForgeIssueError> {
+        self.0.comment_issue(body)?;
+        Ok(RemotePostedComment {
+            remote_comment_id: "c1".to_string(),
+            remote_rev: None,
+            updated_at: 1,
+        })
+    }
+    fn edit_comment(
+        &self,
+        _: i64,
+        _: &str,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<RemotePostedComment, ForgeIssueError> {
+        Err(ForgeIssueError::CommandFailed)
+    }
+    fn list_comments(
+        &self,
+        _: i64,
+        _: Option<&str>,
+        _: u32,
+    ) -> Result<RemoteCommentPage, ForgeIssueError> {
+        Ok(RemoteCommentPage::default())
+    }
+    fn list_events(&self, _: i64, _: u32) -> Result<RemoteEventPage, ForgeIssueError> {
+        Ok(RemoteEventPage::default())
+    }
+}
+
+fn forges_for(issue_ids: &[i64]) -> HashMap<i64, Arc<FakeForge>> {
     issue_ids
         .iter()
-        .map(|issue_id| (*issue_id, FakeForge::open()))
+        .map(|issue_id| (*issue_id, Arc::new(FakeForge::open())))
         .collect()
 }
 
-fn write_back(
+fn write_back_and_drain(
     connection: &Connection,
     change_request_id: i64,
-    forges: &HashMap<i64, FakeForge>,
+    forges: &HashMap<i64, Arc<FakeForge>>,
 ) -> Result<(), crate::types::errors::CommandError> {
-    write_back_merged_change_request(connection, change_request_id, |issue_id| {
-        forges
-            .get(&issue_id)
-            .map(|forge| forge as &dyn CompletionForge)
-    })
+    write_back_merged_change_request_from_repo(connection, change_request_id)?;
+    drain_outbox_once(connection, 9_999_999_999_999, |link| {
+        Ok(FakeTracker(Arc::clone(&forges[&link.issue_id])))
+    })?;
+    Ok(())
 }
 
 #[test]
@@ -157,8 +233,8 @@ fn merged_change_request_closes_each_open_remote_issue_once() {
     link(&connection, change_request_id, second);
     let forges = forges_for(&[first, second]);
 
-    write_back(&connection, change_request_id, &forges).expect("writeback");
-    write_back(&connection, change_request_id, &forges).expect("sync again");
+    write_back_and_drain(&connection, change_request_id, &forges).expect("writeback");
+    write_back_and_drain(&connection, change_request_id, &forges).expect("sync again");
 
     assert_eq!(forges[&first].close_count(), 1);
     assert_eq!(forges[&second].close_count(), 1);
@@ -176,7 +252,7 @@ fn close_switch_off_keeps_both_remote_issues_open() {
     link(&connection, change_request_id, second);
     let forges = forges_for(&[first, second]);
 
-    write_back(&connection, change_request_id, &forges).expect("writeback");
+    write_back_and_drain(&connection, change_request_id, &forges).expect("writeback");
 
     assert_eq!(forges[&first].close_count(), 0);
     assert_eq!(forges[&second].close_count(), 0);
@@ -193,18 +269,24 @@ fn retry_after_auth_failure_closes_only_the_unfinished_remote_issue() {
     link(&connection, change_request_id, failed);
     link(&connection, change_request_id, closed);
     let mut forges = HashMap::new();
-    forges.insert(failed, FakeForge::failing(ForgeIssueError::Unauthenticated));
-    forges.insert(closed, FakeForge::open());
+    forges.insert(
+        failed,
+        Arc::new(FakeForge::failing(ForgeIssueError::Unauthenticated)),
+    );
+    forges.insert(closed, Arc::new(FakeForge::open()));
 
-    let error = write_back(&connection, change_request_id, &forges).expect_err("partial");
-    assert_eq!(error.reason.as_deref(), Some("writebackUnauthenticated"));
+    write_back_and_drain(&connection, change_request_id, &forges).expect("enqueued");
     assert_eq!(forges[&failed].close_count(), 0);
     assert_eq!(forges[&failed].attempts(), 1);
     assert_eq!(forges[&closed].close_count(), 1);
 
     forges[&failed].clear_error();
-    retry_issue_completion_writeback_with(&connection, project_id, failed, &forges[&failed])
-        .expect("retry");
+    let worker = OutboxWorkerHandle::new();
+    retry_issue_completion_writeback_on(&connection, &worker, project_id, failed).expect("retry");
+    drain_outbox_once(&connection, 9_999_999_999_999, |link| {
+        Ok(FakeTracker(Arc::clone(&forges[&link.issue_id])))
+    })
+    .expect("drain retry");
 
     assert_eq!(forges[&failed].close_count(), 1);
     assert_eq!(forges[&closed].close_count(), 1);
@@ -224,8 +306,8 @@ fn comment_switch_posts_shipped_summary_once_per_remote_issue() {
     link(&connection, change_request_id, second);
     let forges = forges_for(&[first, second]);
 
-    write_back(&connection, change_request_id, &forges).expect("first");
-    write_back(&connection, change_request_id, &forges).expect("again");
+    write_back_and_drain(&connection, change_request_id, &forges).expect("first");
+    write_back_and_drain(&connection, change_request_id, &forges).expect("again");
 
     assert_eq!(
         forges[&first].comments(),
@@ -248,7 +330,7 @@ fn comment_switch_off_posts_nothing() {
     link(&connection, change_request_id, issue_id);
     let forges = forges_for(&[issue_id]);
 
-    write_back(&connection, change_request_id, &forges).expect("writeback");
+    write_back_and_drain(&connection, change_request_id, &forges).expect("writeback");
 
     assert!(forges[&issue_id].comments().is_empty());
 }
@@ -263,7 +345,7 @@ fn open_pull_request_does_not_close_through_merge_writeback() {
     link(&connection, change_request_id, issue_id);
     let forges = forges_for(&[issue_id]);
 
-    write_back(&connection, change_request_id, &forges).expect("submitted pull request");
+    write_back_and_drain(&connection, change_request_id, &forges).expect("submitted pull request");
     assert_eq!(forges[&issue_id].close_count(), 0);
 
     let forge = FakeForge::open();
@@ -295,14 +377,16 @@ fn failed_writeback_keeps_successful_close_comment_and_completed_status() {
     link(&connection, change_request_id, failed);
     link(&connection, change_request_id, closed);
     let mut forges = HashMap::new();
-    forges.insert(failed, FakeForge::failing(ForgeIssueError::Unauthenticated));
-    forges.insert(closed, FakeForge::open());
+    forges.insert(
+        failed,
+        Arc::new(FakeForge::failing(ForgeIssueError::Unauthenticated)),
+    );
+    forges.insert(closed, Arc::new(FakeForge::open()));
 
-    write_back(&connection, change_request_id, &forges).expect_err("partial");
+    write_back_and_drain(&connection, change_request_id, &forges).expect("enqueued");
 
     assert_eq!(forges[&failed].close_count(), 0);
     assert!(forges[&failed].comments().is_empty());
-    assert_eq!(forges[&failed].attempts(), 1);
     assert_eq!(forges[&closed].close_count(), 1);
     assert_eq!(
         forges[&closed].comments(),
@@ -310,37 +394,4 @@ fn failed_writeback_keeps_successful_close_comment_and_completed_status() {
     );
     assert_eq!(status_of(&connection, failed), "completed");
     assert_eq!(status_of(&connection, closed), "completed");
-}
-
-#[test]
-fn second_sync_after_auth_failure_does_not_call_host_again() {
-    let connection = memory();
-    let project_id = insert_project(&connection);
-    set_switches(&connection, project_id, true, false);
-    let failed = insert_open_remote(&connection, project_id, 128);
-    let closed = insert_open_remote(&connection, project_id, 129);
-    let change_request_id = insert_change_request(&connection, project_id, "merged");
-    link(&connection, change_request_id, failed);
-    link(&connection, change_request_id, closed);
-    let mut forges = HashMap::new();
-    forges.insert(failed, FakeForge::failing(ForgeIssueError::Unauthenticated));
-    forges.insert(closed, FakeForge::open());
-
-    write_back(&connection, change_request_id, &forges).expect_err("first writeback");
-    assert_eq!(forges[&failed].attempts(), 1);
-    assert_eq!(forges[&failed].close_count(), 0);
-    assert_eq!(forges[&closed].close_count(), 1);
-
-    let _ = write_back(&connection, change_request_id, &forges);
-    assert_eq!(forges[&failed].attempts(), 1);
-    assert_eq!(forges[&failed].close_count(), 0);
-    assert_eq!(forges[&closed].close_count(), 1);
-
-    forges[&failed].clear_error();
-    retry_issue_completion_writeback_with(&connection, project_id, failed, &forges[&failed])
-        .expect("retry");
-
-    assert_eq!(forges[&failed].close_count(), 1);
-    assert_eq!(forges[&failed].attempts(), 2);
-    assert_eq!(forges[&closed].close_count(), 1);
 }

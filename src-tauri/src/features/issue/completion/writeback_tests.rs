@@ -11,9 +11,10 @@ use super::writeback_store::{
 use crate::db::migrations::MigrationRunner;
 use crate::features::issue::detail_read::read_issue_detail;
 use crate::features::issue::github_issue_mirror::{
-    with_captured_forge_dirs, with_captured_forge_invocations, ForgeInvocation, ForgeIssueError,
-    RemoteIssueState,
+    with_scripted_forge_output, ForgeInvocation, ForgeIssueError, RemoteIssueState,
 };
+use crate::features::issue::outbox_tracker::resolve_tracker_port_for_link;
+use crate::features::issue::outbox_worker::{drain_outbox_once, OutboxWorkerHandle};
 use crate::types::errors::CommandErrorCode;
 use crate::types::issue_completion::CloseoutAction;
 use crate::types::issue_detail::GetIssueDetailInput;
@@ -309,7 +310,8 @@ fn assert_immediate_failure(error: ForgeIssueError, reason: &str) {
 fn retry_issue_completion_writeback_on_missing_issue_fails() {
     let connection = memory();
     let project_id = insert_project(&connection);
-    let error = retry_issue_completion_writeback_on(&connection, project_id, 404)
+    let worker = OutboxWorkerHandle::new();
+    let error = retry_issue_completion_writeback_on(&connection, &worker, project_id, 404)
         .expect_err("retry_issue_completion_writeback");
     assert_eq!(error.code, CommandErrorCode::IssueNotFound);
 }
@@ -347,18 +349,30 @@ fn completion_writeback_uses_project_repo_after_worktree_removal() {
     set_switches(&connection, project_id, true, false);
     let removed_worktree = repo.path().join("removed-worktree");
 
-    let (result, dirs) = with_captured_forge_dirs(|| {
-        after_local_completion(
-            &connection,
-            issue_id,
-            removed_worktree.to_str().expect("worktree path"),
-            None,
-            Some(CloseoutAction::MergeToBase),
-        )
-    });
+    let (result, invocations) = with_scripted_forge_output(
+        vec![
+            Ok(r#"{"permissions":{"push":true}}"#.to_string()),
+            Ok(String::new()),
+        ],
+        || {
+            after_local_completion(
+                &connection,
+                issue_id,
+                removed_worktree.to_str().expect("worktree path"),
+                None,
+                Some(CloseoutAction::MergeToBase),
+            )?;
+            drain_outbox_once(&connection, 9_999_999_999_999, |link| {
+                resolve_tracker_port_for_link(&connection, link)
+            })?;
+            Ok::<(), crate::types::errors::CommandError>(())
+        },
+    );
 
     result.expect("writeback after worktree removal");
-    assert_eq!(dirs, vec![repo.path().to_path_buf()]);
+    let dirs: Vec<std::path::PathBuf> = invocations.into_iter().map(|i| i.dir).collect();
+    assert!(!dirs.is_empty());
+    assert!(dirs.iter().all(|d| d == repo.path()));
     assert_eq!(status_of(&connection, issue_id), "completed");
     assert_eq!(remote_state_of(&connection, issue_id), "closed");
     let (pending, code) = detail_writeback(&connection, issue_id).expect("pending");
@@ -419,15 +433,32 @@ fn merge_to_base_with_switch_on_closes_github_issue() {
     let worktree = removed.to_str().expect("worktree path");
     let expected = close_invocation("gh", 12, repo.path());
 
-    let (result, invocations) = with_captured_forge_invocations(|| {
-        let first = write_back(&connection, issue_id, worktree, CloseoutAction::MergeToBase);
-        let second = write_back(&connection, issue_id, worktree, CloseoutAction::MergeToBase);
-        (first, second)
-    });
+    let (result, invocations) = with_scripted_forge_output(
+        vec![
+            Ok(r#"{"permissions":{"push":true}}"#.to_string()),
+            Ok(String::new()),
+        ],
+        || {
+            let first = write_back(&connection, issue_id, worktree, CloseoutAction::MergeToBase);
+            let second = write_back(&connection, issue_id, worktree, CloseoutAction::MergeToBase);
+            drain_outbox_once(&connection, 9_999_999_999_999, |link| {
+                resolve_tracker_port_for_link(&connection, link)
+            })
+            .expect("drain");
+            (first, second)
+        },
+    );
 
     result.0.expect("writeback");
     result.1.expect("repeat");
-    assert_eq!(invocations, vec![expected]);
+    assert!(invocations.contains(&expected), "got {invocations:?}");
+    assert_eq!(
+        invocations
+            .iter()
+            .filter(|i| i.args.contains(&"close".to_string()))
+            .count(),
+        1
+    );
     assert_eq!(status_of(&connection, issue_id), "completed");
     assert_eq!(remote_state_of(&connection, issue_id), "closed");
 }

@@ -15,6 +15,7 @@ pub(super) fn github_issue_create_args(draft: &ForgeIssueDraft) -> Vec<String> {
         draft.body.clone(),
     ];
     push_labels(&mut args, &draft.labels);
+    push_assignees(&mut args, &draft.assignees);
     args
 }
 
@@ -40,6 +41,7 @@ pub(super) fn gitlab_issue_create_args(draft: &ForgeIssueDraft) -> Vec<String> {
         "--yes".to_string(),
     ];
     push_labels(&mut args, &draft.labels);
+    push_assignees(&mut args, &draft.assignees);
     args
 }
 
@@ -101,6 +103,16 @@ fn push_labels(args: &mut Vec<String>, labels: &[String]) {
     for label in labels {
         args.push("--label".to_string());
         args.push(label.clone());
+    }
+}
+
+fn push_assignees(args: &mut Vec<String>, assignees: &[String]) {
+    for assignee in assignees {
+        let trimmed = assignee.trim();
+        if !trimmed.is_empty() {
+            args.push("--assignee".to_string());
+            args.push(trimmed.to_string());
+        }
     }
 }
 
@@ -186,6 +198,7 @@ mod tests {
             title: "Mirror".to_string(),
             body: "body".to_string(),
             labels: vec!["Bug".to_string(), "docs".to_string()],
+            assignees: Vec::new(),
         }
     }
 

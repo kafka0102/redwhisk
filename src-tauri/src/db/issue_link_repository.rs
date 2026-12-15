@@ -217,6 +217,7 @@ impl<'connection> IssueLinkRepository<'connection> {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn mark_remote_closed_dual_write(
         connection: &Connection,
         issue_id: i64,
