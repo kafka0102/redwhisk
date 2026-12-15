@@ -62,6 +62,28 @@ pub(super) const UNIFIED_ISSUE_LINKS_SOURCES_OUTBOX_MIGRATION_VERSION: &str =
     "0079_unified_issue_links_sources_and_outbox";
 pub(super) const UNIFIED_ISSUE_LINKS_SOURCES_OUTBOX_MIGRATION_SQL: &str =
     include_str!("../../migrations/0079_unified_issue_links_sources_and_outbox.sql");
+pub(super) const MULTICA_MULTI_SOURCE_AND_CURSORS_MIGRATION_VERSION: &str =
+    "0080_multica_multi_source_and_cursors";
+pub(super) const MULTICA_MULTI_SOURCE_AND_CURSORS_MIGRATION_SQL: &str =
+    include_str!("../../migrations/0080_multica_multi_source_and_cursors.sql");
+
+pub(super) fn should_skip_tail_migration(
+    connection: &rusqlite::Connection,
+    version: &str,
+    table_has_column: fn(&rusqlite::Connection, &str, &str) -> rusqlite::Result<bool>,
+) -> rusqlite::Result<bool> {
+    if version == super::issue_external_ref_recovery_migration::VERSION
+        && !table_has_column(connection, "issue_external_refs", "issue_id")?
+    {
+        return Ok(true);
+    }
+    if version == MULTICA_MULTI_SOURCE_AND_CURSORS_MIGRATION_VERSION
+        && !table_has_column(connection, "project_issue_sources", "id")?
+    {
+        return Ok(true);
+    }
+    Ok(false)
+}
 
 pub(super) fn migrations() -> Vec<Migration> {
     vec![
@@ -148,6 +170,10 @@ pub(super) fn migrations() -> Vec<Migration> {
         Migration {
             version: UNIFIED_ISSUE_LINKS_SOURCES_OUTBOX_MIGRATION_VERSION,
             sql: UNIFIED_ISSUE_LINKS_SOURCES_OUTBOX_MIGRATION_SQL,
+        },
+        Migration {
+            version: MULTICA_MULTI_SOURCE_AND_CURSORS_MIGRATION_VERSION,
+            sql: MULTICA_MULTI_SOURCE_AND_CURSORS_MIGRATION_SQL,
         },
     ]
 }
@@ -375,3 +401,7 @@ mod migration_0077_tests;
 #[cfg(test)]
 #[path = "migration_0078_tests.rs"]
 mod migration_0078_tests;
+
+#[cfg(test)]
+#[path = "migration_0080_tests.rs"]
+mod migration_0080_tests;

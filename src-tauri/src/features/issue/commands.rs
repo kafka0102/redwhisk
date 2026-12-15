@@ -5,7 +5,7 @@ use tauri::State;
 
 use super::cross_project_board::{load_issue_board_for_scope_in_data_dir, IssueBoardQuery};
 use super::detail_read::read_issue_detail_in_data_dir;
-use super::github_issue_mirror::{sync_connected_issues, IssueBoardListResponse};
+use super::github_issue_mirror::{sync_connected_issues_with_secrets, IssueBoardListResponse};
 use super::service::IssueService;
 use super::session_runtime_cleanup::{
     cleanup_deleted_issue_runtime, emit_agent_session_list_changed_from_issue,
@@ -15,6 +15,7 @@ use super::stage_transition_sessions::advance_issue_status_with_runtime_cleanup;
 use crate::app_state::AppState;
 use crate::features::agent_session::AgentSessionService;
 use crate::features::project::commands::emit_project_list_changed;
+use crate::secret_store::{InMemorySecretStore, SecretStore};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{
     AdvanceIssueStatusInput, AgentCommitCompletionPreview, CompleteIssueCleanInput,
@@ -80,8 +81,10 @@ pub async fn sync_project_issues(
     project_id: i64,
 ) -> Result<IssueSyncResult, CommandError> {
     let data_dir = prepare_issue_data_dir(&app, &state)?;
+    let secret_store = state.secret_store.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = sync_project_issues_in_data_dir(&data_dir, project_id)?;
+        let result =
+            sync_project_issues_in_data_dir_with_secrets(&data_dir, project_id, &*secret_store)?;
         emit_issue_sync_changed(
             &app,
             &IssueSyncChangedEvent {
@@ -127,6 +130,14 @@ pub fn sync_project_issues_in_data_dir(
     data_dir: &Path,
     project_id: i64,
 ) -> Result<IssueSyncResult, CommandError> {
+    sync_project_issues_in_data_dir_with_secrets(data_dir, project_id, &InMemorySecretStore::new())
+}
+
+pub fn sync_project_issues_in_data_dir_with_secrets(
+    data_dir: &Path,
+    project_id: i64,
+    secret_store: &dyn SecretStore,
+) -> Result<IssueSyncResult, CommandError> {
     let database = super::archive::open_issue_database(data_dir)?;
     let repo_dir = crate::db::project_repository::ProjectRepository::new(&database.connection)
         .find_by_id(project_id)
@@ -140,7 +151,13 @@ pub fn sync_project_issues_in_data_dir(
         })?
         .map(|project| std::path::PathBuf::from(project.repo_path))
         .unwrap_or_default();
-    sync_connected_issues(&database.connection, project_id, repo_dir, now_millis())
+    sync_connected_issues_with_secrets(
+        &database.connection,
+        project_id,
+        repo_dir,
+        now_millis(),
+        secret_store,
+    )
 }
 
 pub fn get_issue_sync_status_in_data_dir(

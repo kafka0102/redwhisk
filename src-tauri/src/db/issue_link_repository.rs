@@ -117,6 +117,39 @@ impl<'connection> IssueLinkRepository<'connection> {
         find_link_by_id(self.connection, link_id)
     }
 
+    pub fn find_by_external_id(
+        &self,
+        project_id: i64,
+        tracker_kind: &str,
+        tracker_instance: &str,
+        external_id: &str,
+    ) -> rusqlite::Result<Option<IssueLinkRecord>> {
+        self.connection
+            .query_row(
+                "SELECT id, issue_id, project_id, tracker_kind, tracker_instance, scope,
+                        external_id, external_number, external_key, external_url, role,
+                        remote_lifecycle, remote_status_raw, remote_revision,
+                        remote_author_login, remote_assignees_json, remote_labels_json,
+                        text_sync, progress_mode, capabilities_snapshot, sync_status,
+                        client_token, remote_closed_while_running, remote_reopened,
+                        last_error, remote_updated_at, synced_at, created_at, updated_at
+                 FROM issue_links
+                 WHERE project_id = ?1
+                   AND tracker_kind = ?2
+                   AND tracker_instance = ?3
+                   AND external_id = ?4
+                 LIMIT 1",
+                params![
+                    project_id,
+                    tracker_kind,
+                    tracker_instance.to_ascii_lowercase(),
+                    external_id
+                ],
+                row_to_record,
+            )
+            .optional()
+    }
+
     pub fn find_by_client_token(
         &self,
         project_id: i64,

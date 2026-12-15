@@ -1,6 +1,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+pub use super::project_issue_source_multi::*;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IssueSourceMode {
@@ -59,6 +61,8 @@ pub enum IssueSyncScope {
     AllOpen,
     Label,
     All,
+    Project,
+    Status,
 }
 
 impl IssueSyncScope {
@@ -68,6 +72,8 @@ impl IssueSyncScope {
             Self::AllOpen => "all_open",
             Self::Label => "label",
             Self::All => "all",
+            Self::Project => "project",
+            Self::Status => "status",
         }
     }
 
@@ -77,6 +83,8 @@ impl IssueSyncScope {
             "all_open" => Some(Self::AllOpen),
             "label" => Some(Self::Label),
             "all" => Some(Self::All),
+            "project" => Some(Self::Project),
+            "status" => Some(Self::Status),
             _ => None,
         }
     }

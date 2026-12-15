@@ -5,11 +5,11 @@ use crate::types::issue::IssueStatus;
 
 use super::port::RemoteIssue;
 
-pub(super) struct StatusDecision {
-    pub(super) next: IssueStatus,
-    pub(super) write_action: bool,
-    pub(super) remote_closed_while_running: bool,
-    pub(super) remote_reopened: bool,
+pub(in crate::features::issue) struct StatusDecision {
+    pub(in crate::features::issue) next: IssueStatus,
+    pub(in crate::features::issue) write_action: bool,
+    pub(in crate::features::issue) remote_closed_while_running: bool,
+    pub(in crate::features::issue) remote_reopened: bool,
 }
 
 pub(super) fn pending_watermark(prev_updated_at: Option<i64>, target_updated_at: i64) -> i64 {
@@ -39,7 +39,7 @@ pub(super) fn previously_remote_closed(
     Ok(state.as_deref() == Some("closed"))
 }
 
-pub(super) fn decide(
+pub(in crate::features::issue) fn decide(
     local: IssueStatus,
     remote_open: bool,
     has_session: bool,
@@ -130,6 +130,6 @@ pub(super) fn ref_row<'value>(
     }
 }
 
-pub(super) fn json_list(values: &[String]) -> String {
+pub(in crate::features::issue) fn json_list(values: &[String]) -> String {
     serde_json::to_string(values).unwrap_or_else(|_| "[]".to_string())
 }

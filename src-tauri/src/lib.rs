@@ -141,7 +141,11 @@ pub fn run() {
                     slash_commands.update(agent_type, project_id, commands.to_vec());
                 });
             // 暂时不启用 Issue 交付摘要自动评论：保留 handle_turn_completed 逻辑，恢复时在此重新接线。
-            state.outbox_worker.start(app.handle().clone(), data_dir.clone());
+            state.outbox_worker.start(
+                app.handle().clone(),
+                data_dir.clone(),
+                state.secret_store.clone(),
+            );
             let outbox_app_handle = app.handle().clone();
             let outbox_handle = state.outbox_worker.clone();
             state
@@ -252,6 +256,13 @@ pub fn run() {
             features::project::issue_source_commands::get_project_issue_source_settings,
             features::project::issue_source_commands::update_project_issue_source_settings,
             features::project::issue_source_commands::inspect_project_issue_connection,
+            features::project::issue_source_multi_commands::list_project_issue_sources,
+            features::project::issue_source_multi_commands::create_multica_issue_source,
+            features::project::issue_source_multi_commands::update_multica_issue_source,
+            features::project::issue_source_multi_commands::delete_project_issue_source,
+            features::project::issue_source_multi_commands::test_multica_connection,
+            features::project::issue_source_multi_commands::clear_multica_pat,
+            features::project::issue_source_multi_commands::sync_project_issue_source,
             features::project::commands::inspect_project_forge,
             features::project::commands::get_project_completion_card,
             features::project::commands::get_project_icon,

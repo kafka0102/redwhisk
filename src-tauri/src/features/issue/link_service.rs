@@ -4,6 +4,7 @@ use crate::db::agent_team_repository_helpers::with_savepoint;
 use crate::db::issue_link_repository::IssueLinkRepository;
 use crate::db::issue_outbox_repository::IssueOutboxRepository;
 use crate::features::workflow::engine::sanitize::sanitize_text;
+use crate::secret_store::SecretStore;
 use crate::types::errors::{CommandError, CommandErrorCode};
 use crate::types::issue_detail::{
     GetIssueDetailInput, IssueDetailRecord, IssueLinkRecord, PushIssueTextToRemoteInput,
@@ -17,20 +18,37 @@ use super::link_service_helpers::{
     capabilities_snapshot_json, ensure_issue_in_project, load_link_for_issue, map_forge_error,
     read_only_capabilities,
 };
-use super::outbox_tracker::resolve_tracker_port_for_link;
+use super::outbox_ops::link_issue_ref;
+use super::outbox_tracker::resolve_tracker_port_for_link_with_secrets;
 use super::outbox_worker::OutboxWorkerHandle;
 use super::time::current_epoch_millis;
 use super::validation::issue_database_error;
 
 /// 仅探测单条 `link_id` 写权限并恢复其暂停队列。
+#[cfg(test)]
 pub(crate) fn refresh_issue_link_capabilities_on(
     connection: &Connection,
     outbox_worker: &OutboxWorkerHandle,
     input: RefreshIssueLinkCapabilitiesInput,
 ) -> Result<IssueLinkRecord, CommandError> {
+    refresh_issue_link_capabilities_on_with_secrets(
+        connection,
+        outbox_worker,
+        input,
+        &crate::secret_store::InMemorySecretStore::new(),
+    )
+}
+
+pub(crate) fn refresh_issue_link_capabilities_on_with_secrets(
+    connection: &Connection,
+    outbox_worker: &OutboxWorkerHandle,
+    input: RefreshIssueLinkCapabilitiesInput,
+    secret_store: &dyn SecretStore,
+) -> Result<IssueLinkRecord, CommandError> {
     ensure_issue_in_project(connection, input.project_id, input.issue_id)?;
     let link = load_link_for_issue(connection, input.project_id, input.issue_id, input.link_id)?;
-    let port = resolve_tracker_port_for_link(connection, &link).map_err(map_forge_error)?;
+    let port = resolve_tracker_port_for_link_with_secrets(connection, &link, secret_store)
+        .map_err(map_forge_error)?;
     let now_ms = current_epoch_millis()?;
 
     let (caps, can_write) = match port.capabilities() {
@@ -98,9 +116,22 @@ pub(crate) fn unlink_issue_link_on(
 }
 
 /// 将本地标题与正文写透到 `manual_push` 远端 Link，并检测远端水位冲突。
+#[cfg(test)]
 pub(crate) fn push_issue_text_to_remote_on(
     connection: &Connection,
     input: PushIssueTextToRemoteInput,
+) -> Result<IssueLinkRecord, CommandError> {
+    push_issue_text_to_remote_on_with_secrets(
+        connection,
+        input,
+        &crate::secret_store::InMemorySecretStore::new(),
+    )
+}
+
+pub(crate) fn push_issue_text_to_remote_on_with_secrets(
+    connection: &Connection,
+    input: PushIssueTextToRemoteInput,
+    secret_store: &dyn SecretStore,
 ) -> Result<IssueLinkRecord, CommandError> {
     let issue = ensure_issue_in_project(connection, input.project_id, input.issue_id)?;
     let link = load_link_for_issue(connection, input.project_id, input.issue_id, input.link_id)?;
@@ -111,17 +142,23 @@ pub(crate) fn push_issue_text_to_remote_on(
         )
         .with_reason("issueLinkPushNotAllowed"));
     }
-    let Some(number) = link.external_number.filter(|n| *n > 0) else {
+    if link.sync_status == "creating" {
+        return Err(CommandError::new(
+            CommandErrorCode::IssueValidationFailed,
+            "Remote issue has not finished creating yet.",
+        )
+        .with_reason("issueLinkNotSyncedYet"));
+    }
+    let Ok(issue_ref) = link_issue_ref(&link) else {
         return Err(CommandError::new(
             CommandErrorCode::IssueValidationFailed,
             "Remote issue has not finished creating yet.",
         )
         .with_reason("issueLinkNotSyncedYet"));
     };
-    let port = resolve_tracker_port_for_link(connection, &link).map_err(map_forge_error)?;
-    let remote = port
-        .get_issue(&number.to_string())
+    let port = resolve_tracker_port_for_link_with_secrets(connection, &link, secret_store)
         .map_err(map_forge_error)?;
+    let remote = port.get_issue(&issue_ref).map_err(map_forge_error)?;
     let current_rev = (remote.updated_at > 0).then(|| remote.updated_at.to_string());
 
     if let Some(expected) = input
@@ -144,7 +181,6 @@ pub(crate) fn push_issue_text_to_remote_on(
         Some(tok) => append_client_token(&sanitized_body, tok),
         None => sanitized_body,
     };
-    let issue_ref = number.to_string();
     let updated = port
         .update_fields(
             &issue_ref,

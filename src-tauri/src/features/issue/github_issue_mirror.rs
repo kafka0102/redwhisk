@@ -8,6 +8,7 @@ mod parse;
 mod port;
 mod sync;
 mod sync_decision;
+mod sync_upsert;
 mod tracker_github;
 mod tracker_gitlab;
 mod tracker_port;
@@ -30,6 +31,7 @@ pub use port::{
     RemotePostedComment, RemoteTargetState, RemoteTimelineComment, RemoteTimelineEvent,
     TrackerCapabilities, TrackerPort,
 };
+pub(in crate::features::issue) use sync_decision::{decide, json_list};
 pub(crate) use tracker_github::GithubTrackerClient;
 pub(crate) use tracker_gitlab::GitlabTrackerClient;
 pub(crate) use tracker_port::ConnectedProjectForge;
@@ -52,7 +54,9 @@ pub(crate) use sync::sync_project_issues;
 pub(crate) use assignee::assignee_logins;
 pub(crate) use board::load_issue_board;
 pub(crate) use board::IssueBoardListResponse;
+#[cfg(test)]
 pub(crate) use sync::sync_connected_issues;
+pub(crate) use sync::sync_connected_issues_with_secrets;
 
 #[cfg(test)]
 mod behavior;

@@ -7,8 +7,10 @@ use crate::db::issue_outbox_repository::{IssueOutboxRepository, OutboxItemRecord
 use crate::types::errors::CommandError;
 
 use super::github_issue_mirror::{
-    ForgeIssueDraft, ForgeIssueError, RemoteTargetState, TrackerCapabilities, TrackerPort,
+    ForgeIssueDraft, ForgeIssueError, TrackerCapabilities, TrackerPort,
 };
+use super::multica::ensure_progress_card_header;
+use super::outbox_state_ops::{handle_set_state, StateOpError};
 use super::outbox_tracker::claim_created_remote_issue;
 use super::validation::issue_database_error;
 
@@ -80,6 +82,26 @@ impl From<CommandError> for OpError {
     }
 }
 
+impl From<StateOpError> for OpError {
+    fn from(value: StateOpError) -> Self {
+        match value {
+            StateOpError::Forge(e) => Self::Forge(e),
+            StateOpError::Db(e) => Self::Db(e),
+        }
+    }
+}
+
+pub(crate) fn link_issue_ref(link: &IssueLinkRecord) -> Result<String, ForgeIssueError> {
+    if let Some(number) = link.external_number.filter(|n| *n > 0) {
+        return Ok(number.to_string());
+    }
+    let ext_id = link.external_id.trim();
+    if !ext_id.is_empty() {
+        return Ok(ext_id.to_string());
+    }
+    Err(ForgeIssueError::Unparseable)
+}
+
 fn dispatch_op(
     conn: &Connection,
     link: &IssueLinkRecord,
@@ -97,51 +119,9 @@ fn dispatch_op(
         "post_comment" | "edit_comment" => {
             handle_comment_op(&outbox, link, item, &payload, port, caps, now_ms)
         }
-        "set_state" => {
-            let issue_ref = link
-                .external_number
-                .map(|n| n.to_string())
-                .ok_or(ForgeIssueError::Unparseable)?;
-            let target = match payload
-                .get("targetState")
-                .and_then(Value::as_str)
-                .unwrap_or("closed")
-            {
-                "open" => RemoteTargetState::Open,
-                "closed_not_planned" => RemoteTargetState::Closed {
-                    reason: Some("not_planned".to_string()),
-                },
-                "closed_completed" => RemoteTargetState::Closed {
-                    reason: Some("completed".to_string()),
-                },
-                _ => RemoteTargetState::Closed {
-                    reason: payload
-                        .get("reason")
-                        .and_then(Value::as_str)
-                        .map(str::to_string),
-                },
-            };
-            let is_open = matches!(target, RemoteTargetState::Open);
-            port.set_state(&issue_ref, target)?;
-            let (lifecycle, raw_state) = if is_open {
-                ("unstarted", "open")
-            } else {
-                ("closed", "closed")
-            };
-            conn.execute(
-                "UPDATE issue_links SET remote_lifecycle = ?1, remote_status_raw = ?2, synced_at = ?3, updated_at = ?3 WHERE id = ?4",
-                params![lifecycle, raw_state, now_ms, link.id],
-            )
-            .map_err(issue_database_error)?;
-            crate::db::issue_link_dual_write::sync_legacy_ref_for_link(conn, link.id)
-                .map_err(issue_database_error)?;
-            Ok(())
-        }
+        "set_state" => handle_set_state(conn, link, &payload, port, now_ms).map_err(OpError::from),
         "update_fields" => {
-            let issue_ref = link
-                .external_number
-                .map(|n| n.to_string())
-                .ok_or(ForgeIssueError::Unparseable)?;
+            let issue_ref = link_issue_ref(link)?;
             let title = payload.get("title").and_then(Value::as_str);
             let body = payload.get("body").and_then(Value::as_str);
             let expected_rev = payload.get("expectedRev").and_then(Value::as_str);
@@ -152,6 +132,22 @@ fn dispatch_op(
                 params![rev, updated.updated_at, now_ms, link.id],
             )
             .map_err(issue_database_error)?;
+            Ok(())
+        }
+        "set_parent" => {
+            if !caps.supports_parent_child {
+                return Ok(());
+            }
+            let child_ref = link_issue_ref(link)?;
+            let parent_ref = payload
+                .get("parentIssueRef")
+                .or_else(|| payload.get("parent_issue_ref"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or(ForgeIssueError::Unparseable)?;
+            let stage = payload.get("stage").and_then(Value::as_i64);
+            port.set_parent(&child_ref, parent_ref, stage)?;
             Ok(())
         }
         _ => Err(OpError::Forge(ForgeIssueError::Unparseable)),
@@ -167,11 +163,21 @@ fn handle_comment_op(
     caps: &TrackerCapabilities,
     now_ms: i64,
 ) -> Result<(), OpError> {
-    let issue_ref = link
-        .external_number
-        .map(|n| n.to_string())
-        .ok_or(ForgeIssueError::Unparseable)?;
-    let body = payload.get("body").and_then(Value::as_str).unwrap_or("");
+    let issue_ref = link_issue_ref(link)?;
+    let raw_body = payload.get("body").and_then(Value::as_str).unwrap_or("");
+    let is_progress_card = item
+        .coalesce_key
+        .as_deref()
+        .is_some_and(|k| k.starts_with("progress_card:"))
+        || item.idempotency_key.starts_with("backfill_progress:")
+        || (raw_body.contains("<!-- redwhisk:progress") && !raw_body.contains("milestone="));
+    let normalized;
+    let body = if is_progress_card && link.tracker_kind == "multica" {
+        normalized = ensure_progress_card_header(raw_body);
+        normalized.as_str()
+    } else {
+        raw_body
+    };
     let comment_id = payload.get("commentId").and_then(Value::as_i64);
     let posted = if item.op == "edit_comment" && caps.can_edit_comment {
         let existing = match comment_id {
@@ -204,6 +210,9 @@ fn handle_comment_op(
                 now_ms,
             )
             .map_err(issue_database_error)?;
+    }
+    if is_progress_card && caps.can_pin_comment {
+        let _ = port.pin_comment(&issue_ref, &posted.remote_comment_id);
     }
     Ok(())
 }

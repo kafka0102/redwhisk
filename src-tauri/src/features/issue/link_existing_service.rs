@@ -2,6 +2,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::agent_team_repository_helpers::with_savepoint;
 use crate::db::issue_link_dual_write::sync_legacy_ref_for_link;
+use crate::secret_store::SecretStore;
 use crate::types::errors::{CommandError, CommandErrorCode};
 use crate::types::issue_detail::{
     IssueLinkRecord, LinkExistingRemoteIssueInput, ProjectIssueSourceSummary,
@@ -11,18 +12,31 @@ use super::detail_read::map_link_record;
 use super::github_issue_mirror::{ForgeIssueError, RemoteIssueState, TrackerPort};
 use super::link_publish_service::ensure_no_scope_link;
 use super::link_service_helpers::{
-    build_source_tracker_port, capabilities_snapshot_json, ensure_issue_in_project,
+    build_source_tracker_port_with_secrets, capabilities_snapshot_json, ensure_issue_in_project,
     format_external_key, load_link_for_issue, load_source_in_project, map_forge_error,
-    parse_remote_ref_for_source, read_only_capabilities,
+    parse_remote_ref_for_source, read_only_capabilities, ParsedRemoteRef,
 };
-use super::remote_timeline_sync::sync_remote_issue_timeline_with_port;
+use super::remote_timeline_sync::sync_remote_issue_timeline_ref_with_port;
 use super::time::current_epoch_millis;
 use super::validation::issue_database_error;
 
 /// 关联已有远端条目，按冲突策略同步正文并立即拉取远端评论/事件。
+#[cfg(test)]
 pub(crate) fn link_existing_remote_issue_on(
     connection: &Connection,
     input: LinkExistingRemoteIssueInput,
+) -> Result<IssueLinkRecord, CommandError> {
+    link_existing_remote_issue_on_with_secrets(
+        connection,
+        input,
+        &crate::secret_store::InMemorySecretStore::new(),
+    )
+}
+
+pub(crate) fn link_existing_remote_issue_on_with_secrets(
+    connection: &Connection,
+    input: LinkExistingRemoteIssueInput,
+    secret_store: &dyn SecretStore,
 ) -> Result<IssueLinkRecord, CommandError> {
     if !matches!(input.conflict_strategy.as_str(), "pull" | "manual_push") {
         return Err(CommandError::new(
@@ -34,19 +48,49 @@ pub(crate) fn link_existing_remote_issue_on(
     ensure_issue_in_project(connection, input.project_id, input.issue_id)?;
     let source = load_source_in_project(connection, input.project_id, input.source_id)?;
     ensure_no_scope_link(connection, input.issue_id, &source)?;
-    let number = parse_remote_ref_for_source(&input.remote_ref_or_url, &source)?;
-    ensure_number_not_occupied(
+    let query_ref = match parse_remote_ref_for_source(&input.remote_ref_or_url, &source)? {
+        ParsedRemoteRef::Number(number) => {
+            ensure_number_not_occupied(
+                connection,
+                input.project_id,
+                input.issue_id,
+                &source,
+                number,
+            )?;
+            number.to_string()
+        }
+        ParsedRemoteRef::MulticaRef {
+            query_ref,
+            external_number,
+        } => {
+            if let Some(number) = external_number {
+                ensure_number_not_occupied(
+                    connection,
+                    input.project_id,
+                    input.issue_id,
+                    &source,
+                    number,
+                )?;
+            } else {
+                ensure_external_id_not_occupied(
+                    connection,
+                    input.project_id,
+                    input.issue_id,
+                    &source,
+                    &query_ref,
+                )?;
+            }
+            query_ref
+        }
+    };
+
+    let port = build_source_tracker_port_with_secrets(
         connection,
         input.project_id,
-        input.issue_id,
         &source,
-        number,
+        secret_store,
     )?;
-
-    let port = build_source_tracker_port(connection, input.project_id, &source)?;
-    let remote = port
-        .get_issue(&number.to_string())
-        .map_err(map_forge_error)?;
+    let remote = port.get_issue(&query_ref).map_err(map_forge_error)?;
     let (caps, sync_status) = match port.capabilities() {
         Ok(c) => (c.clone(), if c.can_write { "synced" } else { "read_only" }),
         Err(ForgeIssueError::Forbidden) => (read_only_capabilities(), "read_only"),
@@ -68,7 +112,12 @@ pub(crate) fn link_existing_remote_issue_on(
         RemoteIssueState::Open => "unstarted",
     };
     let rev = (remote.updated_at > 0).then(|| remote.updated_at.to_string());
-    let ext_key = format_external_key(&source.tracker_kind, remote.number);
+    let ext_key = format_external_key(&source.tracker_kind, remote.number, &remote.external_id);
+    let stored_number = if source.tracker_kind == "multica" {
+        (remote.number > 0).then_some(remote.number)
+    } else {
+        Some(remote.number)
+    };
     let assignees_json =
         serde_json::to_string(&remote.assignees).unwrap_or_else(|_| "[]".to_string());
     let labels_json = serde_json::to_string(&remote.labels).unwrap_or_else(|_| "[]".to_string());
@@ -93,7 +142,7 @@ pub(crate) fn link_existing_remote_issue_on(
                 source.tracker_instance.to_ascii_lowercase(),
                 source.scope,
                 remote.external_id,
-                remote.number,
+                stored_number,
                 ext_key,
                 remote.url,
                 role,
@@ -123,12 +172,17 @@ pub(crate) fn link_existing_remote_issue_on(
     })
     .map_err(issue_database_error)?;
 
-    let _ = sync_remote_issue_timeline_with_port(
+    let timeline_ref = if source.tracker_kind == "multica" {
+        remote.external_id.clone()
+    } else {
+        remote.number.to_string()
+    };
+    let _ = sync_remote_issue_timeline_ref_with_port(
         connection,
         input.issue_id,
         &source.tracker_kind,
         Some(link_id),
-        remote.number,
+        &timeline_ref,
         &port,
     );
     let link = load_link_for_issue(connection, input.project_id, input.issue_id, link_id)?;

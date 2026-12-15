@@ -11,6 +11,7 @@ use tauri::State;
 
 use super::github_issue_mirror::{view_remote_issue, ForgeIssueError};
 use crate::app_state::AppState;
+use crate::secret_store::SecretStore;
 use crate::types::errors::CommandError;
 use crate::types::errors::{CommandErrorCode, ErrorDetail};
 use crate::types::issue_detail::{
@@ -60,10 +61,11 @@ pub(crate) fn apply_issue_recovery_request(
     }
 }
 
-pub(crate) fn refresh_remote_availability_with_timeline_status(
+pub(crate) fn refresh_remote_availability_with_timeline_status_with_secrets(
     connection: &Connection,
     project_id: i64,
     issue_id: i64,
+    secret_store: &dyn SecretStore,
 ) -> Result<bool, CommandError> {
     let linked = connection
         .query_row(
@@ -129,28 +131,43 @@ pub(crate) fn refresh_remote_availability_with_timeline_status(
     if !remote_available {
         return Ok(false);
     }
-    match super::remote_timeline_sync::sync_remote_issue_timeline(
+    match super::remote_timeline_sync::sync_remote_issue_timeline_with_secrets(
         connection,
         project_id,
         issue_id,
         &provider,
         Path::new(&repo_path),
         number,
+        secret_store,
     ) {
         Ok(stats) => Ok(stats.has_changes()),
         Err(_) => Ok(false),
     }
 }
 
+#[cfg(test)]
 pub(crate) fn refresh_issue_remote_availability_in_data_dir_with_status(
     data_dir: &Path,
     input: GetIssueDetailInput,
 ) -> Result<(IssueDetailRecord, bool), CommandError> {
+    refresh_issue_remote_availability_in_data_dir_with_status_and_secrets(
+        data_dir,
+        &crate::secret_store::InMemorySecretStore::new(),
+        input,
+    )
+}
+
+pub(crate) fn refresh_issue_remote_availability_in_data_dir_with_status_and_secrets(
+    data_dir: &Path,
+    secret_store: &dyn SecretStore,
+    input: GetIssueDetailInput,
+) -> Result<(IssueDetailRecord, bool), CommandError> {
     let database = open_issue_database(data_dir)?;
-    let timeline_updated = refresh_remote_availability_with_timeline_status(
+    let timeline_updated = refresh_remote_availability_with_timeline_status_with_secrets(
         &database.connection,
         input.project_id,
         input.issue_id,
+        secret_store,
     )?;
     let detail = read_issue_detail(&database.connection, &input)?;
     Ok((detail, timeline_updated))
@@ -238,9 +255,14 @@ pub async fn refresh_issue_remote_availability(
     input: GetIssueDetailInput,
 ) -> Result<IssueDetailRecord, CommandError> {
     let data_dir = super::commands::prepare_issue_data_dir(&app, &state)?;
+    let secret_store = state.secret_store.clone();
     let issue_id = input.issue_id;
     let (detail, timeline_updated) = tauri::async_runtime::spawn_blocking(move || {
-        refresh_issue_remote_availability_in_data_dir_with_status(&data_dir, input)
+        refresh_issue_remote_availability_in_data_dir_with_status_and_secrets(
+            &data_dir,
+            &*secret_store,
+            input,
+        )
     })
     .await
     .map_err(|error| {

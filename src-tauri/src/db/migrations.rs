@@ -545,9 +545,11 @@ pub(super) struct Migration {
 }
 
 fn execute_migration(connection: &Connection, migration: &Migration) -> rusqlite::Result<()> {
-    if migration.version == super::issue_external_ref_recovery_migration::VERSION
-        && !table_has_column(connection, "issue_external_refs", "issue_id")?
-    {
+    if super::migration_list_tail::should_skip_tail_migration(
+        connection,
+        migration.version,
+        table_has_column,
+    )? {
         return Ok(());
     }
     if migration.version == AGENT_SESSIONS_WORKFLOW_SKILL_NAME_MIGRATION_VERSION

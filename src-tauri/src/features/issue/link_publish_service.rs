@@ -25,20 +25,24 @@ pub(crate) fn preview_publish_issue_to_remote_on(
     let issue = ensure_issue_in_project(connection, input.project_id, input.issue_id)?;
     let source = load_source_in_project(connection, input.project_id, input.source_id)?;
     let labels = load_issue_label_names(connection, input.issue_id)?;
-    let default_login: Option<String> = connection
-        .query_row(
-            "SELECT login FROM project_forge_connections WHERE project_id = ?1",
-            params![input.project_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(issue_database_error)?
-        .flatten();
-    let assignees = default_login
-        .map(|l| l.trim().to_string())
-        .filter(|l| !l.is_empty())
-        .into_iter()
-        .collect();
+    let assignees = if source.tracker_kind == "multica" {
+        Vec::new()
+    } else {
+        let default_login: Option<String> = connection
+            .query_row(
+                "SELECT login FROM project_forge_connections WHERE project_id = ?1",
+                params![input.project_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(issue_database_error)?
+            .flatten();
+        default_login
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .into_iter()
+            .collect()
+    };
     let attachment_count: i64 = connection
         .query_row(
             "SELECT COUNT(*) FROM issue_attachments WHERE issue_id = ?1",

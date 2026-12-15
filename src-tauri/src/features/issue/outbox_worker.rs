@@ -11,12 +11,13 @@ use tauri::{AppHandle, Emitter};
 use crate::db::connection::DatabaseConfig;
 use crate::db::issue_link_repository::IssueLinkRecord;
 use crate::db::issue_outbox_repository::IssueOutboxRepository;
+use crate::secret_store::SecretStore;
 use crate::types::errors::CommandError;
 
 use super::completion_comment::emit_issue_timeline_changed;
 use super::github_issue_mirror::{ForgeIssueError, TrackerPort};
 use super::outbox_queue::{drain_single_link, list_due_link_ids};
-use super::outbox_tracker::resolve_tracker_port_for_link;
+use super::outbox_tracker::resolve_tracker_port_for_link_with_secrets;
 use super::time::current_epoch_millis;
 use super::validation::issue_database_error;
 
@@ -64,7 +65,12 @@ impl OutboxWorkerHandle {
         Self::default()
     }
 
-    pub fn start(&self, app_handle: AppHandle, data_dir: PathBuf) {
+    pub fn start(
+        &self,
+        app_handle: AppHandle,
+        data_dir: PathBuf,
+        secret_store: Arc<dyn SecretStore>,
+    ) {
         let mut guard = self.inner.thread.lock().unwrap_or_else(|p| p.into_inner());
         if guard.is_some() {
             return;
@@ -72,7 +78,7 @@ impl OutboxWorkerHandle {
         self.inner.shutdown.store(false, Ordering::Release);
         let state = Arc::clone(&self.inner);
         let handle = thread::spawn(move || {
-            worker_loop(state, app_handle, data_dir);
+            worker_loop(state, app_handle, data_dir, secret_store);
         });
         *guard = Some(handle);
     }
@@ -102,7 +108,12 @@ pub(super) fn emit_issue_detail_changed(app_handle: &AppHandle, issue_id: i64) {
     );
 }
 
-fn worker_loop(state: Arc<WorkerState>, app_handle: AppHandle, data_dir: PathBuf) {
+fn worker_loop(
+    state: Arc<WorkerState>,
+    app_handle: AppHandle,
+    data_dir: PathBuf,
+    secret_store: Arc<dyn SecretStore>,
+) {
     if let Ok(now_ms) = current_epoch_millis() {
         if let Ok(db) = DatabaseConfig::new(&data_dir).open() {
             let _ =
@@ -118,7 +129,7 @@ fn worker_loop(state: Arc<WorkerState>, app_handle: AppHandle, data_dir: PathBuf
                 now_ms,
                 MAX_WORKER_CONCURRENCY,
                 &mut touched_issues,
-                resolve_tracker_port_for_link,
+                |conn, link| resolve_tracker_port_for_link_with_secrets(conn, link, &*secret_store),
             );
             for (issue_id, read_only) in touched_issues {
                 emit_issue_timeline_changed(&app_handle, Some(issue_id), None);

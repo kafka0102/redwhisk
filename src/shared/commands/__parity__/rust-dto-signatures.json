@@ -700,6 +700,27 @@
         "title": "required"
       }
     },
+    "CreateMulticaIssueSourceInput": {
+      "fields": {
+        "accountLogin": "optional",
+        "baseUrl": "required",
+        "createDefault": "optional",
+        "defaultProgressMode": "optional",
+        "enabled": "optional",
+        "pat": "optional",
+        "projectId": "required",
+        "remoteProjectId": "required",
+        "remoteProjectName": "optional",
+        "syncFilterJson": "optional",
+        "syncIntervalSeconds": "optional",
+        "syncScope": "optional",
+        "workspaceId": "required",
+        "workspaceName": "optional",
+        "writebackCloseOnComplete": "optional",
+        "writebackCloseOnPrMerge": "optional",
+        "writebackComment": "optional"
+      }
+    },
     "CreateProjectInput": {
       "fields": {
         "completionAction": "optional",
@@ -1577,6 +1598,21 @@
         "projectId": "required"
       }
     },
+    "MulticaProjectOption": {
+      "fields": {
+        "id": "required",
+        "key": "required",
+        "name": "required"
+      }
+    },
+    "MulticaWorkspaceOption": {
+      "fields": {
+        "id": "required",
+        "name": "required",
+        "projects": "required",
+        "slug": "required"
+      }
+    },
     "OpenOriginalAgentSessionInput": {
       "fields": {
         "projectId": "required",
@@ -1736,6 +1772,37 @@
         "repoPath": "required"
       }
     },
+    "ProjectIssueSourceRecord": {
+      "fields": {
+        "accountLogin": "required",
+        "authStatus": "required",
+        "baseUrl": "required",
+        "createDefault": "required",
+        "createdAt": "required",
+        "defaultProgressMode": "required",
+        "enabled": "required",
+        "hasPat": "required",
+        "id": "required",
+        "lastSyncError": "required",
+        "lastSyncedAt": "required",
+        "projectId": "required",
+        "remoteProjectId": "required",
+        "remoteProjectName": "required",
+        "scope": "required",
+        "syncCursor": "required",
+        "syncFilterJson": "required",
+        "syncIntervalSeconds": "required",
+        "syncScope": "required",
+        "trackerInstance": "required",
+        "trackerKind": "required",
+        "updatedAt": "required",
+        "workspaceId": "required",
+        "workspaceName": "required",
+        "writebackCloseOnComplete": "required",
+        "writebackCloseOnPrMerge": "required",
+        "writebackComment": "required"
+      }
+    },
     "ProjectIssueSourceSettings": {
       "fields": {
         "connection": "required",
@@ -1763,6 +1830,19 @@
         "scope": "required",
         "trackerInstance": "required",
         "trackerKind": "required"
+      }
+    },
+    "ProjectIssueSourceSyncOutcome": {
+      "fields": {
+        "importedCount": "required",
+        "lastSyncError": "required",
+        "lastSyncedAt": "required",
+        "outcome": "required",
+        "sourceId": "required",
+        "syncCursor": "required",
+        "timelinesSynced": "required",
+        "trackerKind": "required",
+        "updatedCount": "required"
       }
     },
     "ProjectLabelDeleteImpact": {
@@ -2623,6 +2703,22 @@
         "command": "required"
       }
     },
+    "TestMulticaConnectionInput": {
+      "fields": {
+        "baseUrl": "required",
+        "pat": "optional",
+        "projectId": "optional",
+        "sourceId": "optional"
+      }
+    },
+    "TestMulticaConnectionResponse": {
+      "fields": {
+        "accountLogin": "required",
+        "authStatus": "required",
+        "viewerName": "required",
+        "workspaces": "required"
+      }
+    },
     "TimelineHistoryItem": {
       "fields": {
         "item": "required",
@@ -2703,6 +2799,28 @@
         "previousSha256": "required",
         "skill": "required",
         "updated": "required"
+      }
+    },
+    "UpdateMulticaIssueSourceInput": {
+      "fields": {
+        "accountLogin": "optional",
+        "baseUrl": "optional",
+        "createDefault": "optional",
+        "defaultProgressMode": "optional",
+        "enabled": "optional",
+        "pat": "optional",
+        "projectId": "required",
+        "remoteProjectId": "optional",
+        "remoteProjectName": "optional",
+        "sourceId": "required",
+        "syncFilterJson": "optional",
+        "syncIntervalSeconds": "optional",
+        "syncScope": "optional",
+        "workspaceId": "optional",
+        "workspaceName": "optional",
+        "writebackCloseOnComplete": "optional",
+        "writebackCloseOnPrMerge": "optional",
+        "writebackComment": "optional"
       }
     },
     "UpdateProjectIssueSourceSettingsInput": {
@@ -3644,7 +3762,9 @@
         "assigned_to_me",
         "all_open",
         "label",
-        "all"
+        "all",
+        "project",
+        "status"
       ]
     },
     "IssueTimelineActionType": {

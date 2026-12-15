@@ -14,7 +14,7 @@ use super::commands::prepare_issue_data_dir;
 use super::completion_comment::emit_issue_timeline_changed;
 #[cfg(test)]
 pub(super) use super::link_existing_service::link_existing_remote_issue_on;
-use super::link_existing_service::link_existing_remote_issue_on as link_existing_on;
+use super::link_existing_service::link_existing_remote_issue_on_with_secrets as link_existing_on;
 #[cfg(test)]
 pub(super) use super::link_publish_service::{
     preview_publish_issue_to_remote_on, publish_issue_to_remote_on,
@@ -29,8 +29,8 @@ pub(super) use super::link_service::{
     unlink_issue_link_on,
 };
 use super::link_service::{
-    push_issue_text_to_remote_on as push_text_on,
-    refresh_issue_link_capabilities_on as refresh_caps_on,
+    push_issue_text_to_remote_on_with_secrets as push_text_on,
+    refresh_issue_link_capabilities_on_with_secrets as refresh_caps_on,
     retry_issue_link_outbox_on as retry_outbox_on, unlink_issue_link_on as unlink_on,
 };
 use super::outbox_worker::emit_issue_detail_changed;
@@ -76,12 +76,13 @@ pub async fn link_existing_remote_issue(
     input: LinkExistingRemoteIssueInput,
 ) -> Result<IssueLinkRecord, CommandError> {
     let data_dir = prepare_issue_data_dir(&app, &state)?;
+    let secret_store = state.secret_store.clone();
     let project_id = input.project_id;
     let issue_id = input.issue_id;
     let is_pull = input.conflict_strategy == "pull";
     let link = tauri::async_runtime::spawn_blocking(move || {
         let db = open_issue_database(&data_dir)?;
-        link_existing_on(&db.connection, input)
+        link_existing_on(&db.connection, input, &*secret_store)
     })
     .await
     .map_err(|error| join_error("saveFailed", error))??;
@@ -101,10 +102,11 @@ pub async fn refresh_issue_link_capabilities(
 ) -> Result<IssueLinkRecord, CommandError> {
     let data_dir = prepare_issue_data_dir(&app, &state)?;
     let outbox_worker = state.outbox_worker.clone();
+    let secret_store = state.secret_store.clone();
     let issue_id = input.issue_id;
     let link = tauri::async_runtime::spawn_blocking(move || {
         let db = open_issue_database(&data_dir)?;
-        refresh_caps_on(&db.connection, &outbox_worker, input)
+        refresh_caps_on(&db.connection, &outbox_worker, input, &*secret_store)
     })
     .await
     .map_err(|error| join_error("saveFailed", error))??;
@@ -137,10 +139,11 @@ pub async fn push_issue_text_to_remote(
     input: PushIssueTextToRemoteInput,
 ) -> Result<IssueLinkRecord, CommandError> {
     let data_dir = prepare_issue_data_dir(&app, &state)?;
+    let secret_store = state.secret_store.clone();
     let issue_id = input.issue_id;
     let link = tauri::async_runtime::spawn_blocking(move || {
         let db = open_issue_database(&data_dir)?;
-        push_text_on(&db.connection, input)
+        push_text_on(&db.connection, input, &*secret_store)
     })
     .await
     .map_err(|error| join_error("saveFailed", error))??;

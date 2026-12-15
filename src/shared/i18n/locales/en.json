@@ -1681,6 +1681,7 @@
       "completionAttemptUpdateFailed": "Failed to update CompletionAttempt.",
       "deleteFailed": "Failed to delete Issue.",
       "queryFailed": "Failed to query Issue.",
+      "syncFailed": "Failed to sync Issue.",
       "recoveryFailed": "Failed to recover the unavailable issue.",
       "remoteCreateMirrorFailed": "The remote issue was created, but the local mirror was not saved: {{url}}",
       "saveFailed": "Failed to save Issue.",
@@ -1800,7 +1801,8 @@
       "syncDeleteHostOffline": "The network is unavailable. Neither the host issue nor the local copy was deleted.",
       "syncDeleteHostUnavailable": "The host issue could not be deleted right now. The local copy was not deleted.",
       "issueLinkRemoteNotFound": "The remote issue was not found.",
-      "issueLinkRemoteUnavailable": "The remote issue operation failed."
+      "issueLinkRemoteUnavailable": "The remote issue operation failed.",
+      "multicaPatMissing": "Multica Personal Access Token is not configured."
     },
     "PROJECT_NOT_FOUND": {
       "default": "Project not found."
@@ -1823,11 +1825,16 @@
       "issueSyncIntervalInvalid": "Issue sync interval must be an integer of at least 60 seconds.",
       "issueSyncLabelRequired": "Issue sync label is required.",
       "issueSourceSettingsInvalid": "Issue source settings are invalid.",
+      "issueSourceNotFound": "Issue source not found in the current Project.",
+      "issueSourceAlreadyExists": "This issue source is already configured for the current Project.",
+      "multicaBaseUrlInvalid": "Multica base URL must start with http:// or https:// and include a valid host.",
+      "multicaScopeRequired": "Multica workspace and project are required.",
       "workflowNotFound": "The selected workflow definition does not exist."
     },
     "PROJECT_PERSISTENCE_FAILED": {
       "loadFailed": "Failed to load Project.",
       "saveFailed": "Failed to save Project.",
+      "secretStoreFailed": "Failed to access the secure credential store.",
       "targetWindowEmitFailed": "Failed to emit event to target project window.",
       "targetWindowFocusFailed": "Failed to focus target project window.",
       "targetWindowNotFound": "Target project window not found.",

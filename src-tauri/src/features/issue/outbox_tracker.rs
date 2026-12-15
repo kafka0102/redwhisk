@@ -1,11 +1,12 @@
 use std::path::PathBuf;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::agent_team_repository_helpers::with_savepoint;
 use crate::db::issue_link_dual_write::sync_legacy_ref_for_link;
 use crate::db::issue_link_repository::IssueLinkRecord;
 use crate::db::project_repository::ProjectRepository;
+use crate::secret_store::SecretStore;
 use crate::types::errors::CommandError;
 
 use super::github_issue_mirror::{
@@ -13,6 +14,7 @@ use super::github_issue_mirror::{
     RemoteEventPage, RemoteIssue, RemoteIssueState, RemotePostedComment, RemoteTargetState,
     TrackerCapabilities, TrackerPort,
 };
+use super::multica::MulticaTrackerClient;
 use super::remote_avatar_url::scheme_and_host;
 use super::validation::issue_database_error;
 
@@ -22,10 +24,18 @@ pub(crate) fn claim_created_remote_issue(
     remote: &RemoteIssue,
     now_ms: i64,
 ) -> Result<(), CommandError> {
-    let ext_key = match link.tracker_kind.as_str() {
-        "github" => format!("GH #{}", remote.number),
-        "gitlab" => format!("GL #{}", remote.number),
-        _ => format!("#{}", remote.number),
+    let (ext_key, external_number) = match link.tracker_kind.as_str() {
+        "github" => (format!("GH #{}", remote.number), Some(remote.number)),
+        "gitlab" => (format!("GL #{}", remote.number), Some(remote.number)),
+        "multica" => {
+            let key = if remote.number > 0 {
+                format!("MUL-{}", remote.number)
+            } else {
+                remote.external_id.clone()
+            };
+            (key, (remote.number > 0).then_some(remote.number))
+        }
+        _ => (format!("#{}", remote.number), Some(remote.number)),
     };
     let lifecycle = match remote.state {
         RemoteIssueState::Closed => "closed",
@@ -46,7 +56,7 @@ pub(crate) fn claim_created_remote_issue(
              WHERE id = ?13",
             params![
                 remote.external_id,
-                remote.number,
+                external_number,
                 ext_key,
                 remote.url,
                 lifecycle,
@@ -66,10 +76,26 @@ pub(crate) fn claim_created_remote_issue(
     .map_err(issue_database_error)
 }
 
+#[cfg(test)]
 pub(crate) fn resolve_tracker_port_for_link(
     conn: &Connection,
     link: &IssueLinkRecord,
 ) -> Result<Box<dyn TrackerPort>, ForgeIssueError> {
+    resolve_tracker_port_for_link_with_secrets(
+        conn,
+        link,
+        &crate::secret_store::InMemorySecretStore::new(),
+    )
+}
+
+pub(crate) fn resolve_tracker_port_for_link_with_secrets(
+    conn: &Connection,
+    link: &IssueLinkRecord,
+    secret_store: &dyn SecretStore,
+) -> Result<Box<dyn TrackerPort>, ForgeIssueError> {
+    if link.tracker_kind == "multica" {
+        return build_multica_tracker_for_link(conn, link, secret_store);
+    }
     let project = ProjectRepository::new(conn)
         .find_by_id(link.project_id)
         .map_err(|_| ForgeIssueError::CommandFailed)?
@@ -90,6 +116,63 @@ pub(crate) fn resolve_tracker_port_for_link(
         })),
         _ => Err(ForgeIssueError::CommandFailed),
     }
+}
+
+fn build_multica_tracker_for_link(
+    conn: &Connection,
+    link: &IssueLinkRecord,
+    secret_store: &dyn SecretStore,
+) -> Result<Box<dyn TrackerPort>, ForgeIssueError> {
+    let row: Option<(String, String, String, String)> = conn
+        .query_row(
+            "SELECT base_url, workspace_id, remote_project_id, credential_ref
+             FROM project_issue_sources
+             WHERE project_id = ?1 AND tracker_kind = 'multica' AND tracker_instance = ?2 AND scope = ?3
+             LIMIT 1",
+            params![link.project_id, link.tracker_instance, link.scope],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()
+        .map_err(|_| ForgeIssueError::CommandFailed)?;
+    let row = match row {
+        Some(r) => Some(r),
+        None => conn
+            .query_row(
+                "SELECT base_url, workspace_id, remote_project_id, credential_ref
+                 FROM project_issue_sources
+                 WHERE project_id = ?1 AND tracker_kind = 'multica' AND tracker_instance = ?2
+                 ORDER BY id ASC LIMIT 1",
+                params![link.project_id, link.tracker_instance],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(|_| ForgeIssueError::CommandFailed)?,
+    };
+    let Some((base_url, workspace_id, remote_project_id, credential_ref)) = row else {
+        return Err(ForgeIssueError::Unauthenticated);
+    };
+    if credential_ref.trim().is_empty() {
+        return Err(ForgeIssueError::Unauthenticated);
+    }
+    let pat = secret_store
+        .get_secret(&credential_ref)
+        .map_err(|_| ForgeIssueError::Unauthenticated)?
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or(ForgeIssueError::Unauthenticated)?;
+    let resolved_base = if base_url.trim().is_empty() {
+        let (scheme, host) = scheme_and_host(&link.external_url, &link.tracker_instance);
+        format!("{scheme}://{host}")
+    } else {
+        base_url
+    };
+    let client = MulticaTrackerClient::new(
+        resolved_base,
+        pat,
+        Some(workspace_id),
+        Some(remote_project_id),
+    )?;
+    Ok(Box::new(client))
 }
 
 struct OwnedGithubTracker {

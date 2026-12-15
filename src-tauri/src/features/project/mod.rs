@@ -5,6 +5,9 @@ mod completion_defaults;
 mod create_issue_source;
 mod issue_source;
 pub mod issue_source_commands;
+pub mod issue_source_multi_commands;
+mod issue_source_multi_remote;
+mod issue_source_multi_service;
 pub(crate) mod repo_icon;
 mod service;
 
@@ -28,6 +31,10 @@ mod delete_storage_tests;
 mod issue_source_count_tests;
 #[cfg(test)]
 mod issue_source_display_mode_tests;
+#[cfg(test)]
+mod issue_source_multi_commands_tests;
+#[cfg(test)]
+mod issue_source_multi_edge_tests;
 #[cfg(test)]
 mod issue_source_progress_mode_tests;
 #[cfg(test)]

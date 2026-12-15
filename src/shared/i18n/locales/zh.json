@@ -1681,6 +1681,7 @@
       "completionAttemptUpdateFailed": "CompletionAttempt 更新失败。",
       "deleteFailed": "Issue 删除失败。",
       "queryFailed": "Issue 查询失败。",
+      "syncFailed": "Issue 同步失败。",
       "recoveryFailed": "恢复不可用的 Issue 失败。",
       "remoteCreateMirrorFailed": "远端 Issue 已创建，但本地镜像没有保存：{{url}}",
       "saveFailed": "Issue 保存失败。",
@@ -1800,7 +1801,8 @@
       "syncDeleteHostOffline": "网络不可用，宿主 Issue 和本地副本都没有删除。",
       "syncDeleteHostUnavailable": "暂时无法删除宿主 Issue，本地未删除。",
       "issueLinkRemoteNotFound": "找不到对应的远端 Issue。",
-      "issueLinkRemoteUnavailable": "远端 Issue 操作暂时不可用。"
+      "issueLinkRemoteUnavailable": "远端 Issue 操作暂时不可用。",
+      "multicaPatMissing": "尚未配置 Multica Personal Access Token。"
     },
     "PROJECT_NOT_FOUND": {
       "default": "Project 不存在。"
@@ -1823,11 +1825,16 @@
       "issueSyncIntervalInvalid": "同步间隔必须是不小于 60 秒的整数。",
       "issueSyncLabelRequired": "指定标签时必须填写标签。",
       "issueSourceSettingsInvalid": "Issue 来源设置不合法。",
+      "issueSourceNotFound": "当前项目中未找到对应的 Issue 来源配置。",
+      "issueSourceAlreadyExists": "当前项目已配置了相同的 Issue 来源。",
+      "multicaBaseUrlInvalid": "Multica 服务地址必须以 http:// 或 https:// 开头并包含有效主机。",
+      "multicaScopeRequired": "请选择 Multica 工作区与项目。",
       "workflowNotFound": "所选工作流定义不存在。"
     },
     "PROJECT_PERSISTENCE_FAILED": {
       "loadFailed": "Project 读取失败。",
       "saveFailed": "Project 保存失败。",
+      "secretStoreFailed": "访问安全凭据存储失败。",
       "targetWindowEmitFailed": "目标项目窗口事件发送失败。",
       "targetWindowFocusFailed": "目标项目窗口聚焦失败。",
       "targetWindowNotFound": "目标项目窗口不存在。",

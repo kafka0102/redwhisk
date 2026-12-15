@@ -357,6 +357,7 @@ fn optional_scope(value: Option<&Value>) -> Result<Option<IssueSyncScope>, Comma
     match value {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => IssueSyncScope::parse(text)
+            .filter(|scope| !matches!(scope, IssueSyncScope::Project | IssueSyncScope::Status))
             .map(Some)
             .ok_or_else(|| validation_error("issueSyncScopeInvalid")),
         Some(_) => Err(validation_error("issueSyncScopeInvalid")),
