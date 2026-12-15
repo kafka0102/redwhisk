@@ -274,8 +274,9 @@ flowchart LR
 | 提议计划修订 | 在**未执行**节点上插入 / 跳过 / 改绑槽位 / 重排 | 不得修改已完成或进行中的节点（需走「退回」）；每次修订产生新版本号；默认要过人工确认，用户可对特定团队放开 |
 | 查询 Run 状态 | 只读 | — |
 
-- **工具通道**（修订 §0 #6：节点终态走每次调用独立的 stdio MCP，平台写操作仍走下述通道）：优先复用本机已有的 hook socket 与薄 CLI 思路（见 [2026-12-04 调研](../../survey/2026-12-04-agent-issue-update-and-comment-workflow-research.md)），由 Rust 后端执行写入，令牌与权限不经过 Agent；是否改为 MCP 服务在 Phase 3 评估。
-- 子 Issue 并行需要 **worktree 引用计数与互斥**，这是 Phase 0 的前置改造。
+- **工具通道**（修订 §0 #6 与 T10 落地校准）：最终统一复用既有单二进制 `gate-mcp` + 本机 Unix Domain Socket（`<data_dir>/workflow-gate.sock`）双模式通道（`GateMcpMode::Node | Directive`），不再另建第二套 HTTP/hook daemon；`REDWHISK_GATE_MODE=directive` 下暴露 `get_run_status`、`create_child_issue`、`propose_plan_revision`、`dispatch_member_directive`、`complete_directive`，所有写操作均由 Rust 后端校验并落库，凭据不经过 Agent；未执行节点计划修订固定经 `decide_workflow_plan_revision` 人工确认（本期暂不开放特定团队免确认直改）。
+- 子 Issue 并行依托 Phase 0 已落地的 **worktree 引用计数与互斥**；创建带支持父子链接父 Issue 的子 Issue 时，同步入队 Outbox `create_issue` + `set_parent`。
+- **双层乒乓熔断**（T10 落地校准）：`circuit_breaker.rs` 按冻结快照 `max_dispatch_rounds`（默认 6）与同对成员连续乒乓上限 3 轮执行硬熔断，超限即写入 `circuit_breaker_tripped` 并将 Run 停靠 `waiting_approval` 升级人工裁决。
 
 ### 3.7 交互：Team 聊天室 + 真实 Session 下钻
 
@@ -288,7 +289,7 @@ flowchart LR
 
 ### 3.8 多 Session 复盘（Retro）
 
-> **修订（§0 #7）**：复盘分两层——**流程级**（每个 Run 结束自动出多维评分与「一键应用」的流程改进建议，借鉴 LoopForge RunEval）与**环境级**（本节下述的 `retro` 聚合，仍由用户显式触发）。
+> **修订（§0 #7 与 T10 落地校准）**：复盘以混合模式落地——**流程级 RunEval**（Run 进入终态由 Rust 确定性规则引擎计算 6 维评分与 70 分准入线，并支持一键原子采纳更新全局模板而绝不改写历史 `snapshot_json`）+ **环境级 `retro`**（仅在用户于「执行 → 小队协作」或「工作室 → 工作流详情」顶栏显式点击时触发，严格跳过干净 Session 且对高摩擦 Session 每文件最多读取 80 行脱敏日志提取 7 维证据，另附 `launch_retro_deep_dive_session` 按需拉起深度复盘会话）。
 
 - 平台为每个 Run 自动沉淀 Telemetry：各 Session 耗时、Token、打回次数与原因、失败形态、工具调用统计，并与 Run 关联。
 - 验收后，由**用户显式触发**一次聚合复盘（尊重 `retro` 的 `disable-model-invocation`）：仅对高摩擦或返工的 Session 读取日志取证，汇总为去重的环境改进建议（导航、自动化检查、规范、AGENTS.md、工具经济性等 7 个维度），交用户确认。
@@ -309,7 +310,7 @@ flowchart LR
 - 扩展外部引用以支持 `multica` provider，并持久化 Multica Issue ID、标识符、**进度卡评论 ID** 与最后同步 revision（现有 [0061](../../../src-tauri/migrations/0061_issue_external_refs.sql) 的 CHECK 只允许 github/gitlab，需迁移）。
 - **时机**：需求澄清并经人工确认后，由 Rust 后端建单并置顶一张「进度卡」；之后每个阶段原地刷新同一张卡、关键结论追加楼中楼、结束时发结论评论并改状态。PAT 不暴露给 Agent。
 - **防误触发 4 条红线**（来自既有调研）：不指派给 Agent；带 workflow 的项目写状态时显式传 `assignee_type`；评论一律带 `suppress_agent_ids` 或 `/note` 前缀；统一卡片头标明「RedWhisk 同步汇报」。
-- **短期验证**：先用独立 Skill 跑通（1–2 天），中期沉淀为 Run 的阶段钩子。
+- **T10 实际落地校准（2026-12-15）**：`SecretStore` 经 `keyring` crate 抽象（`KeyringSecretStore` / 测试 `InMemorySecretStore`），HTTP 客户端基于 `ureq` 实现并泛化 `TrackerPort`（`issue_ref: &str`、`RemoteTargetState::Custom`、`pin_comment`、`set_parent`）；在「项目设置 → Issue 与完成」直接开放多来源列表与 `Workspace -> Project` 两级映射（`CreateProjectIssuesStep` 维持单来源向导）；`provider_spawn.rs` 对子进程环境剥离全部 `MULTICA_*` 环境变量；云端 Space 同步与多空间切换顶栏维持暂不开放（§3.9 仅保留隐式本地定位）。
 
 ---
 

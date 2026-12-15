@@ -161,6 +161,8 @@ pub(crate) use completion_comment::emit_issue_timeline_changed;
 pub use completion_comment::handle_turn_completed;
 pub(crate) use delivery_sync::handle_turn_completed_for_outbox;
 pub use multica::{ensure_progress_card_header, MulticaClient, MulticaTrackerClient};
+#[cfg(test)]
+pub(crate) use outbox_tracker::resolve_tracker_port_for_link_with_secrets;
 pub use outbox_worker::OutboxWorkerHandle;
 pub use remote_timeline::{
     upsert_remote_comments, upsert_remote_events, RemoteCommentWrite, RemoteEventWrite,

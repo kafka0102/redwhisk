@@ -14,7 +14,7 @@ RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用
 - **代码工作区与变更 Activity**：`代码工作区`、`可视文件预览`、`代码文件可编辑态`、`TS/JS 语言智能`、`文件 Tab 未保存圆点`、`变更 Activity`、`变更刷新`、`安全推送`、`同步更改`、`创建分支`、`合并分支`、`分支签出`、`提交上下文菜单`、`工作区路径上下文菜单`、`打开变更源文件`、`工作区路径重命名`、`工作区路径剪贴板`、`在浏览器中打开`、`Session Markdown 渲染预览`、`工作区路径就地新建`、`工作区路径删除`、`提交全部更改视图`、`提交变更摘要视图`、`工作区内容搜索`、`代码搜索侧栏`、`文件后缀统计`
 - **Agent 会话、消息流与运行时**：`Agent 分配`、`Issue 交付摘要`、`Session 输入草稿`、`Agent 输入指令与 Skill 补全`、`Turn`、`会话日志行`、`时间轴项`、`可折叠时间轴项`、`常驻正文`、`快照替换`、`打开回放`、`折叠项热区`、`展开中的折叠项`、`折叠项占位`、`折叠项回读位置`、`子智能体`、`主智能体`、`输出来源`、`执行时长`、`活跃时长`、`Turn 插入`、`排队追问`、`DeepSeek Harness`、`Agent Profile 页面可见性`、`Antigravity`、`内置智能体自动播种`、`Agent 展示形式`、`Agent Session`、`独立 Agent Session`、`历史独立 Session`、`Session 标题来源`、`Session 展示形式快照`、`展示形式切换`、`Issue Session 归档`、`Agent TUI 会话视图`、`完成回看`、`打开原始会话`、`消息流选择端点`、`消息流返回位置`、`TUI 终端返回位置`、`Provider 会话标识`、`Agent Session 续接`、`Agent 启用状态`、`智能体显示顺序`、`模型目录`、`内置模型回退列表`、`启动期模型选择`、`运行参数模型`、`Session Token 消耗`
 - **项目终端、项目管理与桌面窗口/更新**：`项目终端`、`Shell 类项目终端`、`命令型项目终端`、`终端 live 输出`、`终端可见订阅`、`终端会话日志`、`可用更新`、`版本提醒`、`版本提醒冷却`、`忽略版本`、`项目列表移除`、`删除项目`、`项目全局展示`、`项目置顶`、`项目 Issue 活动排序`、`单窗口工作台`、`工作室`、`小队`、`工作流`、`工作流执行快照`、`应用主题偏好`、`已解析应用主题`、`已添加技能`、`双轨技能`、`任务级指针式物化`、`技能交付回执`、`技能路径条目`、`支持的智能体`、`技能刷新同步`
-- **工作流运行实例与门禁**：`工作流运行实例`、`工作流节点门禁`、`MCP 门禁上报`、`单卡归并投影`、`工作流双向桥`
+- **工作流运行实例与门禁**：`工作流运行实例`、`工作流节点门禁`、`MCP 门禁上报`、`单卡归并投影`、`工作流双向桥`、`子 Issue 阶段屏障`、`协作指令与双层熔断`、`Multica 适配器与凭据存储`、`RunEval 流程评估`、`环境级 Retro 复盘`
 
 ## Language
 
@@ -475,8 +475,8 @@ _Avoid_: 在设置页保留智能体/技能/标签入口、在工作室引入项
 _Avoid_: 在列表行平铺卡片或放置复制按钮、把「成员配置」放在第一 Tab、允许删除最后 1 支活跃小队、把小队绑定到特定项目
 
 **工作流**（Workflow Definition）：
-与 Issue 状态彻底解耦、**仅编排 Issue「进行中（`running`）」阶段内部步骤**的纯全局流水线定义，持久化于 `workflow_definitions`（内置 4 套模板 `fullstack` / `bugfix` / `single` / `blank`，首次 `0076` 迁移自动播种「标准研发交付」[默认]、「Bug 快速修复」、「单步直出」）。固定只读入口锚点「Issue 进入进行中」与出口锚点「流转至待验收」，节点仅限 4 类原语（`interactive` 交互会话 / `agent` AI 自动 / `script` 脚本门禁 / `approval` 人工关口）与公共编排字段（`enabled`、`optional`、`rejectToNodeId`、`maxReworks` 默认 `1`、`reportMode`: `card` / `comment` / `none`）。「工作室 → 工作流」默认先进入列表表格（含名称、默认小队、节点链概览、绑定项目），点进详情后左上仅保留纯「返回」，中左为紧凑串联拖拽轨道（无节点间间隙加号与竖线，底部「添加节点」追加至末尾，重排后自动清空不再严格上游的 `rejectToNodeId`），右侧为随原语动态切换的节点检查器。系统禁止删除最后 1 条活跃工作流；删除工作流时清理 `projects.default_workflow_id` 与 `label_workflows`（删默认时晋升剩余最小 `id` 为默认）。
-_Avoid_: 在工作流节点中映射 `planning` / `backlog` / `review` / `completed` / `cancelled` 等 Issue 状态、在轨道节点间插入加号或竖线、跳过默认列表直接进编排画布、默认 `maxReworks` 非 `1`
+与 Issue 状态彻底解耦、**仅编排 Issue「进行中（`running`）」阶段内部步骤**的纯全局流水线定义，持久化于 `workflow_definitions`（内置 4 套模板 `fullstack` / `bugfix` / `single` / `blank`，首次 `0076` 迁移自动播种「标准研发交付」[默认]、「Bug 快速修复」、「单步直出」）。固定只读入口锚点「Issue 进入进行中」与出口锚点「流转至待验收」，节点支持 6 类原语（`interactive` 交互会话 / `agent` AI 自动 / `script` 脚本门禁 / `approval` 人工关口 / `sub_workflow` 子工作流 / `child_issues` 子 Issue 阶段屏障）与公共编排字段（`enabled`、`optional`、`rejectToNodeId`、`maxReworks` 默认 `1`、`reportMode`: `card` / `comment` / `none`、`subWorkflowId`）。启用 `sub_workflow` 节点保存时执行自引用与 DFS 传递环校验（禁止任何环路），运行期子 Run 限制最大嵌套深度为 `3`（`MAX_SUBWORKFLOW_DEPTH = 3`）、豁免同 Issue 单活跃 Run 检查并共享父 `workspacePath`。「工作室 → 工作流」默认先进入列表表格（含名称、默认小队、节点链概览、绑定项目），点进详情后左上仅保留纯「返回」，中左为紧凑串联拖拽轨道（无节点间间隙加号与竖线，底部「添加节点」追加至末尾，重排后自动清空不再严格上游的 `rejectToNodeId`），右侧为随原语动态切换的节点检查器。系统禁止删除最后 1 条活跃工作流；删除工作流时清理 `projects.default_workflow_id` 与 `label_workflows`（删默认时晋升剩余最小 `id` 为默认）。
+_Avoid_: 在工作流节点中映射 `planning` / `backlog` / `review` / `completed` / `cancelled` 等 Issue 状态、在轨道节点间插入加号或竖线、跳过默认列表直接进编排画布、默认 `maxReworks` 非 `1`、仅限于 4 类原语而忽略 `sub_workflow` 与 `child_issues` 或放行子工作流循环引用
 
 **工作流执行快照**（Workflow Execution Snapshot）：
 工作流启动或校验前由 `get_workflow_execution_snapshot` 只读聚合生成的完整执行快照 DTO（`WorkflowExecutionSnapshot`），包含目标工作流定义（未传 `workflowId` 时取全局默认工作流）、其绑定的 `defaultTeamId` 完整小队配置，以及每名成员关联的全局智能体配置与必选/可用技能元信息。供任务 07 工作流引擎在创建 `workflow_runs` 时一次性冻结快照，确保后续编辑全局工作流或小队不影响在途 Run。
@@ -645,3 +645,23 @@ _Avoid_: 把同一小队 Run 的多个节点会话平铺成多张左栏执行卡
 **工作流双向桥**（Workflow Bidirectional Bridge）：
 「自由对话 / 单 Agent ↔ 小队工作流」的双向流转能力：正向经 `promote_session_to_workflow`（前端 `PromoteToWorkflowDialog`，位于 `src/features/agents/workflow-run/promote-to-workflow-dialog.tsx`）将已绑 Issue 的单 Agent 会话按原 Issue 与既有 Worktree 升级，或将无 Issue 自由对话通过纯本地新建 Issue（`IssueService::create_local_issue`）或关联已有本地 Issue 升级为 `WorkflowRunDetail`，并保留 `source_session_id` 与 `source_context_summary`；反向经执行工作区「小队协作」Tab（`WorkflowRunStepper`、`TeamCollabOverviewPanel`）与右侧小队成员面板点击打开 `WorkflowMemberTabHost` 保活 `member:${number}` 真实会话 Tab（支持结构化与 TUI 切换）；当 Run 完成（`completed`）且所属 Issue 处于 `review` 态时，执行页顶部拆分菜单与 Issue 详情右侧 `IssueReadonlySessionPanel` 同步提供「退回节点重跑…」入口（`WorkflowGateDialogs` / `IssueWorkflowRerunDialog`；后端 `decide_workflow_gate` 同步兼容所属 Issue 处于 `review` 或 `running` 态重开）。
 _Avoid_: 自由对话升级时误按项目远程模式触发远端 Forge 建单、单 Agent 升级重复创建第二条 Issue、切出 `member:${number}` Tab 时销毁运行中终端或流式挂载状态
+
+**子 Issue 阶段屏障**（Child Issues Stage Barrier）：
+基于 `issues.parent_issue_id` 与 `issues.stage`（`0081_subworkflow_and_child_issues_stage`）实现的父子拆分与分阶段并行屏障。由工作流 `child_issues` 节点在执行期按 `stage` 升序分组：仅并发以独立 worktree 启动当前最小未终态 `stage` 内的全部子 Issue Run，在该 `stage` 全部子 Issue 进入终态（`completed` / `cancelled`）前节点保持 `waiting_children` 并严格阻塞后续 `stage`；全部子 Issue 达终态后唤醒父节点（受 `require_confirm_after` 控制推进或停靠 `waiting_approval`）。创建子 Issue 时若父 Issue 具有支持父子链接的远端关联（如 Multica），同事务入队 Outbox `create_issue`（携带 `parentIssueRef` 与 `stage`）与 `set_parent`。
+_Avoid_: 同时启动不同 `stage` 的子 Issue、子 Run 与父 Run 共享同一 worktree 产生写冲突、因 `child_issues` 等待子任务在应用重启恢复时误标为 `failed`
+
+**协作指令与双层熔断**（Workflow Directive & Circuit Breaker）：
+独立于 `user_steer` 的跨成员 `@成员` 协作调度通道（`dispatch_workflow_directive` / `decide_workflow_plan_revision` / `list_workflow_plan_revisions`，`0082_directives_and_plan_revisions`）。允许在非 `completed`/`cancelled` 态（含 `running`、`waiting_approval`、`failed`）向指定成员或团队 Leader 开立隔离上下文会话，并复用 `gate-mcp` 双模式（`GateMcpMode::Directive`）暴露 `get_run_status`、`create_child_issue`、`propose_plan_revision`、`dispatch_member_directive`、`complete_directive` 五项受控工具。`propose_plan_revision` 仅限修改 `pending` 状态节点（严禁改写已完成、运行中或停泊节点），合法提议（`insert_node` / `skip_node` / `rebind_member` / `reorder_pending`）落库 `workflow_plan_revisions` 待人工确认后校验 `base_revision == run.revision` 并递增 `revision`。每次派发经 `src-tauri/src/features/workflow/engine/circuit_breaker.rs` 执行双层限制：总派发轮次上限取冻结快照 `max_dispatch_rounds`（默认 `6`），同对成员无向配对连续乒乓上限 `3` 轮（第 4 轮触发）；任一超限立即拒绝派发、写入 `circuit_breaker_tripped` 事件并将 Run 停靠 `waiting_approval`（`waiting_reason = "directive_circuit_breaker"`）。
+_Avoid_: 复用 `user_steer` 语义、允许计划修订直接改写非 `pending` 节点、绕过 `max_dispatch_rounds` 或同对连续乒乓限制无限互调
+
+**Multica 适配器与凭据存储**（Multica Adapter & `SecretStore`）：
+泛化 `TrackerPort`（`issue_ref: &str`、`RemoteTargetState::Custom`、`pin_comment`、`set_parent`）后基于 `ureq` 实现的 Multica 多来源适配器（`src-tauri/src/features/issue/multica/`），配合 `0080_multica_multi_source_and_cursors` 支持同项目多来源、两级映射（`Workspace -> Project`）、增量 `sync_cursor` 拉取（不双写旧 `issue_external_refs`）及 `IssueSourceMulti` 设置与详情展示。`mul_` PAT 由跨平台 `SecretStore`（生产 `KeyringSecretStore` 使用 `keyring` crate，单测走内存实现 `InMemorySecretStore`）隔离保管，绝不落盘 SQLite、`app_preferences`、日志或前端 DTO；`src-tauri/src/agent/provider_spawn.rs` 剥离宿主 `MULTICA_*` 环境变量。写操作强制执行四条防误触红线：建单剥离 `agent:`/`squad:` 指派、改状态显式传 `"assignee_type": "member"`、发/改评论携带 `suppress_agent_ids: ["*"]` 并在含 `@` 时前置 `/note `、同步进展卡首强制前置 `> 🤖 **[RedWhisk 同步汇报]**`。
+_Avoid_: 将 `mul_` PAT 写入 SQLite 或透传给 Agent 子进程、写状态时省略 `assignee_type` 误唤醒远端 Agent、恢复看板顶部来源筛选芯片条
+
+**RunEval 流程评估**（Workflow RunEval）：
+基于 `workflow_run_node_telemetry`（attempt 级耗时、Token、工具调用/失败计数与返工原因）在 Run 终态（`completed` / `failed` / `cancelled`）由确定性规则引擎（`src-tauri/src/features/workflow/telemetry/run_eval.rs`）自动计算并落库 `workflow_run_evals` 的 6 维流程评分（权重：控制流健康 25%、耗时效率 20%、工具经济性 20%、Token 经济性 15%、错误恢复 10%、交付完整度 10%；总分 `0..100`，准入线 `>= 70`）及结构化可一键采纳模板建议；调用 `apply_run_eval_recommendation` 仅原子更新全局 `workflow_definitions` 或 `agent_teams.max_dispatch_rounds`，绝不改写任何历史 `workflow_runs.snapshot_json`。
+_Avoid_: 在 Run 结束时调用外部 LLM 跑流程评分、通过采纳建议篡改历史 `snapshot_json`
+
+**环境级 Retro 复盘**（Environment-Level Retro）：
+由用户在「执行 → 小队协作」或「工作室 → 工作流详情」顶栏显式触发的跨会话环境与规范取证工具（`generate_retro_report`，`0083_run_telemetry_eval_and_retro`）。严格按高摩擦规则过滤目标 Session（`rework_triggered > 0`、`outcome IN ('failed','waiting_approval')`、`tool_calls_failed >= 3` 或 `processing_ms >= 300_000`），**跳过全部干净 Session 绝不打开其日志文件**；对命中的高摩擦日志每文件最多截取 80 行尾部/异常片段经 `redact_secret_text` 脱敏，按 `(pattern_key, target_hint)` 去重聚合至 7 个固定维度（`navigation`、`automation_checks`、`conventions`、`agents_md`、`tool_economy`、`gate_config`、`error_recovery`），并支持经 `launch_retro_deep_dive_session` 按需拉起独立单 Agent 深度复盘会话。
+_Avoid_: 自动在后台读取干净 Session 日志、在未脱敏情况下展示或传递日志文件密钥原文、混用 Run 级自动评分与环境级手动取证入口

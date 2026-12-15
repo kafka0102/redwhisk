@@ -438,8 +438,8 @@ sequenceDiagram
 | **T0 抽象重构** | `TrackerPort` 扩展（能力声明、发评论/改评论）；`issue_links` 回填与双写；`project_issue_sources` 兼容层；补上远程评论拉取 | 不改行为，打好地基；远程评论时间轴首次可用 | 2–3 周 |
 | **T1 进展回写（GitHub/GitLab）** | ProgressEvent → 本地进展卡 → Outbox → 远端卡；`card_plus_milestones`；直接模式的 `TurnCompleted` 先接入 | **不依赖工作流引擎即可交付**：单会话 Issue 也有进展回写 | 3 周 |
 | **T2 推送与关联** | 本地 Issue 推送、关联已有、正文冲突策略、`manual_push`、预览与幂等恢复 | 本地任务能进团队系统 | 2–3 周 |
-| **T3 Multica 适配器** | 鉴权与钥匙串、项目映射、增量拉取、状态映射、进展卡 `PUT`、防误触发四条红线 | 团队 Multica 联动 | 3 周 |
-| **T4 看板多来源** | 来源筛选、卡片统一投影、「需介入」、接单、Outbox 积压提示 | 远程 Issue 同台处理 | 与 T1–T3 并行穿插 |
+| **T3 Multica 适配器** | 基于 `keyring` 抽象 `SecretStore`（`KeyringSecretStore` / `InMemorySecretStore`）、`ureq` REST 客户端、`Workspace -> Project` 两级映射、游标增量拉取、状态映射、进展卡 `PUT` + 置顶、防误触发四条红线与设置页多来源 UI（`CreateProjectIssuesStep` 维持简洁单来源） | 团队 Multica 联动 | 3 周 |
+| **T4 看板多来源投影** | 多来源统一进入看板投影并以来源图标/徽标区分（遵循五轮交互原型定案，不恢复看板顶部来源筛选芯片条与「需介入」标记，聚焦范围统一走顶栏项目选择器）、Outbox 积压展示与重试 | 远程 Issue 同台处理 | 与 T1–T3 并行穿插 |
 
 与工作流路线的关系：**T0、T1 可与「角色 + 技能」阶段并行，不必等 Run 引擎**；工作流引擎上线后只需把节点事件接入 T1 已有的管线。
 
@@ -453,7 +453,7 @@ sequenceDiagram
 - 带 RedWhisk 标记的评论不会被同步为用户评论，也不会触发循环。
 - 远端关闭/重开、失联、重命名按既有规则处理，对 Multica 同样生效。
 - Multica 回写不触发其 Agent/Squad（四条红线均有独立测试）。
-- 看板在 ≥2 个来源时有来源筛选；跨项目 `All` 视图仍按项目归属展示。
+- 多来源 Issue 统一进入看板投影并以平台来源图标（GitHub / GitLab / Multica `MUL`）区分，不恢复看板顶部来源筛选芯片条与「需介入」角标（遵循 [2026-12-10 方案 §0.3 / §0.4](./2026-12-10-agent-team-feasibility-and-preliminary-proposal.md) 五轮定案，统一通过顶栏项目选择器聚焦；`TrackerPort` 已泛化为 `issue_ref: &str` 适配非数字外部 ID，且 Multica 同步仅写 `issue_links` 不双写 `issue_external_refs`）。
 
 ---
 

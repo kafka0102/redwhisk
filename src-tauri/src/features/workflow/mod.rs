@@ -32,4 +32,10 @@ mod subworkflow_and_barrier_tests;
 #[cfg(test)]
 mod subworkflow_callback_tests;
 #[cfg(test)]
+mod t10_e2e_fixtures;
+#[cfg(test)]
+mod t10_e2e_http_mock;
+#[cfg(test)]
+mod t10_full_loop_e2e_tests;
+#[cfg(test)]
 mod validation_tests;
