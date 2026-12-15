@@ -8,7 +8,7 @@ RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用
 
 > 用 `rg -n "^\*\*<术语名称>" CONTEXT.md` 局部读取定义与 `_Avoid_` 边界，避免整篇通读。
 
-- **Issue 实体、编号与来源/远端镜像**：`Issue 项目内编号`、`Issue 时间轴`、`Issue 评论`、`用户档案`、`Issue 动作`、`状态进入时间`、`Issue 七阶段生命周期`、`全局看板阶段裁剪`、`动作渲染注册表`、`Issue 来源模式`、`远程 Issue`、`同步删除宿主 Issue`、`宿主附件`、`Issue 外部身份`、`远端状态`、`Issue 新建来源`、`项目标签`、`多关联标签`、`宿主标签`、`Issue 完成写回`、`远端不可用`、`项目 Forge 连接`
+- **Issue 实体、编号与来源/远端镜像**：`Issue 项目内编号`、`Issue 时间轴`、`Issue 评论`、`用户档案`、`Issue 动作`、`状态进入时间`、`Issue 七阶段生命周期`、`全局看板阶段裁剪`、`动作渲染注册表`、`Issue 来源模式`、`远程 Issue`、`同步删除宿主 Issue`、`宿主附件`、`Issue 外部身份`、`Issue 关联`、`Tracker 端口`、`同步发件箱（Outbox）`、`进展卡`、`远端状态`、`Issue 新建来源`、`项目标签`、`多关联标签`、`宿主标签`、`Issue 完成写回`、`远端不可用`、`项目 Forge 连接`
 - **Issue 完成流程与 Worktree**：`完成流程`、`完成后是否确认合并方式`、`同类项目`、`完成流程 dirty 三选 · 不提交（Skip）`、`Worktree 所有权`、`Worktree 引用计数`、`Issue Worktree 名`、`Session Worktree 名`、`Worktree 初始化命令`、`Issue 启动准备进度`、`实际执行路径`、`Worktree 漂移`、`Worktree 对账`
 - **变更请求（PR/MR）**：`变更请求`、`宿主合并方式`、`变更请求合并成立`、`源分支删除`、`变更请求合并写回`
 - **代码工作区与变更 Activity**：`代码工作区`、`可视文件预览`、`代码文件可编辑态`、`TS/JS 语言智能`、`文件 Tab 未保存圆点`、`变更 Activity`、`变更刷新`、`安全推送`、`同步更改`、`创建分支`、`合并分支`、`分支签出`、`提交上下文菜单`、`工作区路径上下文菜单`、`打开变更源文件`、`工作区路径重命名`、`工作区路径剪贴板`、`在浏览器中打开`、`Session Markdown 渲染预览`、`工作区路径就地新建`、`工作区路径删除`、`提交全部更改视图`、`提交变更摘要视图`、`工作区内容搜索`、`代码搜索侧栏`、`文件后缀统计`
@@ -39,8 +39,8 @@ _Avoid_: 固定用户、设置记录
 _Avoid_: 当前 Agent 名称、运行记录
 
 **Issue 交付摘要**：
-Eligible turn 结束后自动落到 Issue 时间轴的 Agent 交付说明；优先采用 Agent 标明的精简摘要标签（有标签时 follow*up 也发表），缺失时仅 initial/completion 采用本轮最终答复的整理版。写回远端时用的就是这条说明，也就是 `issue_comments` 里 `linked_session_id` 非空的那条。完整会话正文仍属于 Agent Session。
-_Avoid_: 仅靠标签才可评论、会话转录全文、follow_up 无标签也刷屏、最新一条评论、占位句 Delivery summary、完成摘要诊断页
+Eligible turn 结束后自动落到 Issue 时间轴的 Agent 交付说明；优先采用 Agent 标明的精简摘要标签（有标签时 follow*up 也发表），缺失时仅 initial/completion 采用本轮最终答复的整理版。单会话 `TurnCompleted` 通过 `delivery_sync` 写入 `issue_comments`（`kind='delivery'`、`linked_session_id` 非空）并按活跃 `issue_links.progress_mode` 同事务入队 `issue_sync_outbox` 异步投递（归属 `workflow_run_nodes` 的会话严格去重不重复生成）；完成写回回读 `kind IN ('delivery', 'progress')` 最新评论，完整会话正文仍属于 Agent Session。
+_Avoid_: 仅靠标签才可评论、会话转录全文、follow_up 无标签也刷屏、最新一条评论、占位句 Delivery summary、完成摘要诊断页、对工作流节点会话重复入队 `delivery`
 
 **完成流程**：
 Issue 从待验收标记为已完成的多步状态机流程；以实际执行路径、未提交改动与 Worktree 所有权为决策依据，经检测、dirty 三选（自动提交 / 不提交 / 取消）、自动提交后确认、Worktree 对账等阶段推进。phase 迁移由纯状态机模块决定，副作用以 effect 枚举由 service 解释执行；`detecting_workspace` 与 `reconciling_worktree` 是单次 command 内穿越的瞬态逻辑态（不持久化）。
@@ -558,6 +558,22 @@ _Avoid_: 远程附件、用户附件、把本地附件标记当作宿主正文
 一条远程 Issue 在宿主上的稳定身份。重复同步命中同一身份时更新原来的 Issue，不另建一条。
 _Avoid_: 项目内编号、Pull Request 编号
 
+**Issue 关联**（Issue Link）：
+持久化在 `issue_links`（`0079_unified_issue_links_sources_and_outbox`）中的本地 Issue 与多外部 Tracker（`github` / `gitlab` / `multica`）条目的多对多关系，通过 `role`（`origin` / `published` / `mirror`）、`text_sync`（`pull` / `manual_push` / `none`）、`progress_mode`（`card` / `card_plus_milestones` / `append` / `off`）、`sync_status`（含 `creating` / `read_only` / `kept_local` / `unlinked`）与 `client_token` 描述双向来源、正文冲突策略与同步水位；过渡期与 `issue_external_refs` 同事务双写兼容。
+_Avoid_: 单一外部引用表、多对一刚性绑定、借同步状态覆盖本地 7 阶段生命周期
+
+**Tracker 端口**（TrackerPort）：
+`TrackerPort` Trait（`src-tauri/src/features/issue/github_issue_mirror/port.rs`）对 GitHub、GitLab 及后续 Multica 抽象出的统一适配器能力边界，包含 `capabilities()`（返回 `TrackerCapabilities`，明确区分无写权限与离线/未登录）、`find_issue_by_token`、`create_issue_with_token`、`set_state`、`update_fields`、`post_comment`、`edit_comment` 与 `list_comments`/`list_events` 分页增量拉取，并通过隐藏标记（`<!-- redwhisk:progress ... -->` / `<!-- redwhisk:delivery ... -->`）识别过滤我方发出的进展卡以防反回灌重复入库。
+_Avoid_: 业务层直接拼装 `gh`/`glab` 命令、把离线或未登录误标为 `read_only`
+
+**同步发件箱（Outbox）**：
+持久化在 `issue_sync_outbox` 与 `issue_comment_remote_posts` 中的「先本地落库、后后台异步退避投递」队列（`OutboxWorkerHandle`）。执行同 `link_id` 严格串行、跨 `link_id` 最多 2 并发、`coalesce_key` 合并最新更新、`404/410` 编辑缺失自动降级重建评论、`403/can_write=false` 降级 `read_only` 并暂停同链路队列、`create_issue` 崩溃重试先按 `client_token` 查重认领再建单、临时失败指数退避。
+_Avoid_: 在 UI 或完成流程阻塞等待远端 CLI、断网/只读阻断本地工作流推进、失败后静默丢弃或刷屏重帖
+
+**进展卡**：
+工作流 Run 在本地 `issue_comments(kind='progress', run_id=...)` 维护的结构化进度评论，经 `sanitize_text` 脱敏绝对路径与密钥，带版本化隐藏标记（`<!-- redwhisk:progress run=<run_id> v=<n> -->`）与 `8000` 字符折叠预算，按项目与 Link 的 `progress_mode` 经 Outbox 原地 `edit_comment` 刷新远端同一张卡并在关键里程碑追加评论；前端 `IssueTimeline` 对 `progress` 与 `delivery` 渲染 Markdown 正文与进行中色条。
+_Avoid_: 每次节点状态变更都发新帖刷屏（`append` 与降级场景除外）、未脱敏外发路径或凭证、与单会话 `delivery` 对同一工作流节点重复发评
+
 **远端状态**：
 宿主 Issue 的 open 或 closed。它不是本地工作流状态；除约定的关闭与重开之外，同步只更新远端状态本身。
 _Avoid_: 待规划、待办、进行中、待审核、已阻塞、已完成、已取消
@@ -579,8 +595,8 @@ GitHub 或 GitLab 仓库上已经存在的标签。创建远程 Issue 时只能�
 _Avoid_: 项目标签、同步范围里填写的筛选标签
 
 **Issue 完成写回**：
-本地完成已经成立后，按项目开关对远程 Issue 做的显式收尾：合并到 base 时可以关闭远端，并最多回写一次交付摘要。提交 PR 不关闭远端。写回失败不撤销本地完成。
-_Avoid_: 双向同步正文、创建 PR 时关闭远端、PR 合并后关闭
+本地完成已经成立后，按项目开关对远程 Issue 做的显式收尾：合并到 base 时可以关闭远端，并最多回写一次交付摘要。自 `0079_unified_issue_links_sources_and_outbox` 起，完成写回与变更请求合并写回（修正读取 `issue_writeback_close_on_pr_merge`）均以幂等键（`completion_close:<issue_id>` / `completion_summary:<issue_id>`）写入 `issue_sync_outbox` 并由后台 `OutboxWorkerHandle` 异步退避投递，按 `origin`/`published` 或开启写回的 `mirror` 关联分别入队（旧 `issue_completion_writebacks` 仅做只读历史兼容）。提交 PR 不关闭远端，写回失败或离线/只读不撤销本地完成。
+_Avoid_: 双向同步正文、创建 PR 时关闭远端、同步阻塞等待外部 CLI 完成写回
 
 **远端不可用**：
 远程 Issue 的外部身份暂时访问不到。删除和无权在界面上是同一种状态。本地副本还在，用户可以保留为本地、移除关联或重试。
