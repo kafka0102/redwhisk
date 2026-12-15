@@ -9,7 +9,7 @@ import { formatAgentTypeLabel } from "../agent-visuals";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
-export const WORKFLOW_NODE_TYPE_I18N_KEY: Record<WorkflowNodeType, string> = {
+const WORKFLOW_NODE_TYPE_I18N_KEY: Record<WorkflowNodeType, string> = {
   interactive: "agentsFeature.workflowRun.nodeTypeInteractive",
   agent: "agentsFeature.workflowRun.nodeTypeAgent",
   script: "agentsFeature.workflowRun.nodeTypeScript",

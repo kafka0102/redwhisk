@@ -22,6 +22,7 @@ import {
   WORKFLOW_RUN_UPDATED_EVENT,
   completeWorkflowInteractiveNode,
   decideWorkflowGate,
+  listWorkflowRunEvents,
   listWorkflowRuns,
   promoteSessionToWorkflow,
 } from "../../shared/commands/workflow-run-commands";
@@ -102,6 +103,7 @@ vi.mock("../../shared/agent-skills/managed-skill-commands", () => ({
 vi.mock("../../shared/commands/workflow-run-commands", async (o) => ({
   ...(await o<typeof import("../../shared/commands/workflow-run-commands")>()),
   listWorkflowRuns: vi.fn(),
+  listWorkflowRunEvents: vi.fn(),
   decideWorkflowGate: vi.fn(),
   completeWorkflowInteractiveNode: vi.fn(),
   promoteSessionToWorkflow: vi.fn(),
@@ -180,6 +182,9 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
     });
     listSessionsMock.mockReset().mockResolvedValue({ sessions: [] });
     listRunsMock.mockReset().mockResolvedValue({ runs: [] });
+    vi.mocked(listWorkflowRunEvents)
+      .mockReset()
+      .mockResolvedValue({ events: [] });
     decideGateMock.mockReset();
     completeMock.mockReset();
     promoteMock.mockReset();
@@ -213,9 +218,11 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
       return el as HTMLElement;
     });
     await user.click(card);
-    expect(
-      await screen.findByRole("heading", { name: "启动审批" }),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(container.querySelector(".team-feed")).toHaveTextContent(
+        "启动审批",
+      ),
+    );
     guardedIpcs.forEach((fn) => expect(fn).not.toHaveBeenCalled());
 
     await user.click(btn("打开状态选项"));
@@ -252,7 +259,7 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
     await user.click(openBtns[0]);
     expect(await screen.findByTestId("member-tui-view-501")).toBeVisible();
     await user.click(btn(/关闭.*需求澄清成员/));
-    await user.click(openBtns[1]);
+    await user.click(openBtns[openBtns.length - 1]);
     expect(await screen.findByText("成员会话尚未就绪或已移除。")).toBeVisible();
     await user.click(btn(/关闭.*#502/));
     await user.click(btn("补充重跑…"));

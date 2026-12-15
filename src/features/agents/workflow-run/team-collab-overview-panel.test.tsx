@@ -1,18 +1,81 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type {
-  WorkflowRunDetail,
-  WorkflowRunNodeRecord,
-  WorkflowRunRecord,
+import {
+  WORKFLOW_PROGRESS_EVENT,
+  listWorkflowRunEvents,
+  steerWorkflowRunNode,
+  type WorkflowProgressEvent,
+  type WorkflowRunDetail,
+  type WorkflowRunNodeRecord,
+  type WorkflowRunRecord,
 } from "../../../shared/commands/workflow-run-commands";
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import type { Locale } from "../../../shared/i18n/i18n-constants";
+import { makeAgentSession } from "../../../test/agent-session-fixture";
+import { cancelAgentTurn, readAgentTimeline } from "../agent-session-commands";
+import { createInitialState } from "../message-stream/message-stream-reducer";
 import {
   TeamCollabOverviewPanel,
   type TeamCollabOverviewPanelProps,
 } from "./team-collab-overview-panel";
+
+const listeners = new Map<string, (event: { payload: unknown }) => void>();
+const useAgentMessageStreamMock = vi.fn();
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn((name: string, cb: (event: { payload: unknown }) => void) => {
+    listeners.set(name, cb);
+    return Promise.resolve(() => {
+      if (listeners.get(name) === cb) listeners.delete(name);
+    });
+  }),
+}));
+
+vi.mock("../../../shared/commands/workflow-run-commands", async (orig) => {
+  const actual =
+    await orig<
+      typeof import("../../../shared/commands/workflow-run-commands")
+    >();
+  return {
+    ...actual,
+    listWorkflowRunEvents: vi.fn(),
+    steerWorkflowRunNode: vi.fn(),
+  };
+});
+
+vi.mock("../agent-session-commands", async (orig) => {
+  const actual = await orig<typeof import("../agent-session-commands")>();
+  return {
+    ...actual,
+    readAgentTimeline: vi.fn(),
+    cancelAgentTurn: vi.fn(),
+  };
+});
+
+vi.mock("../message-stream/use-agent-message-stream", () => ({
+  useAgentMessageStream: (...args: unknown[]) =>
+    useAgentMessageStreamMock(...args),
+}));
+
+vi.mock("@tauri-apps/plugin-opener", () => ({
+  openUrl: vi.fn().mockResolvedValue(undefined),
+}));
+
+vi.mock("../../../shared/workspace/workspace-commands", () => ({
+  statProjectWorktreeFile: vi.fn().mockResolvedValue({
+    exists: true,
+    isFile: true,
+  }),
+  readSessionImagePreview: vi.fn().mockRejectedValue(new Error("none")),
+  readProjectWorktreeFile: vi.fn().mockRejectedValue(new Error("none")),
+}));
+
+const listWorkflowRunEventsMock = vi.mocked(listWorkflowRunEvents);
+const steerWorkflowRunNodeMock = vi.mocked(steerWorkflowRunNode);
+const readAgentTimelineMock = vi.mocked(readAgentTimeline);
+const cancelAgentTurnMock = vi.mocked(cancelAgentTurn);
 
 const n = (
   nodeId: string,
@@ -30,7 +93,7 @@ const n = (
     name,
     nodeType,
     status,
-    attempt: 0,
+    attempt: 1,
     reworkCount: 0,
     maxReworks: 1,
     sessionId: null,
@@ -46,13 +109,36 @@ const mkRun = (
   ({
     run: {
       id: 12,
+      projectId: 1,
+      issueId: 40,
       workflowNameSnapshot: "标准交付流",
       teamNameSnapshot: "核心研发小队",
+      workspacePath: "/repo",
       snapshot: {
         execution: {
           members: [
-            { member: { id: 71 }, agentProfile: { name: "Claude Architect" } },
-            { member: { id: 72 }, agentProfile: null },
+            {
+              member: {
+                id: 71,
+                name: "架构师",
+                abbr: "AR",
+                avatarColor: "#0f766e",
+              },
+              agentProfile: {
+                name: "Codex Architect",
+                mode: "json",
+                agentType: "codex",
+              },
+            },
+            {
+              member: {
+                id: 72,
+                name: "开发者",
+                abbr: "DV",
+                avatarColor: "#2563eb",
+              },
+              agentProfile: null,
+            },
           ],
         },
       },
@@ -64,8 +150,6 @@ const mkRun = (
     nodes,
   }) as unknown as WorkflowRunDetail;
 
-const hasAll = (el: HTMLElement, list: string[]) =>
-  list.forEach((s) => expect(el).toHaveTextContent(s));
 const ov = (p: TeamCollabOverviewPanelProps, loc: Locale = "zh") => (
   <I18nProvider fixedLocale={loc}>
     <TeamCollabOverviewPanel {...p} />
@@ -73,273 +157,840 @@ const ov = (p: TeamCollabOverviewPanelProps, loc: Locale = "zh") => (
 );
 const renderOv = (p: TeamCollabOverviewPanelProps, loc: Locale = "zh") =>
   render(ov(p, loc));
-const cardsOf = (c: HTMLElement) =>
-  Array.from(c.querySelectorAll<HTMLElement>(".wf-node-card"));
-const btnIn = (el: HTMLElement, name: string) =>
-  within(el).getByRole("button", { name });
-const noBtnIn = (el: HTMLElement, name: string) =>
-  expect(within(el).queryByRole("button", { name })).toBeNull();
-const variantAt = (el: HTMLElement, sel: string) =>
-  el
-    .querySelector(`${sel} [data-slot='badge']:last-child`)
+
+const runVariant = (c: HTMLElement) =>
+  c
+    .querySelector(".wf-overview__header [data-slot='badge']:last-child")
     ?.getAttribute("data-variant");
-const runVariant = (c: HTMLElement) => variantAt(c, ".wf-overview__header");
-const nodeVariant = (el: HTMLElement) =>
-  variantAt(el, ".wf-node-card__title-group");
-const activeIds = (c: HTMLElement) =>
-  cardsOf(c)
-    .filter((el) => el.classList.contains("wf-node-card--active"))
-    .map((el) => el.dataset.nodeId);
-const zhTime = (ms: number) =>
-  new Date(ms).toLocaleTimeString("zh-CN", { hour12: false });
+
+beforeEach(() => {
+  listeners.clear();
+  listWorkflowRunEventsMock.mockReset().mockResolvedValue({ events: [] });
+  steerWorkflowRunNodeMock.mockReset();
+  readAgentTimelineMock.mockReset().mockResolvedValue({
+    items: [],
+    effort: null,
+    model: null,
+    pendingPermissions: [],
+  });
+  cancelAgentTurnMock.mockReset().mockResolvedValue(undefined);
+  useAgentMessageStreamMock.mockReset().mockReturnValue({
+    state: {
+      ...createInitialState(),
+      turnStatus: "running",
+      isInitialized: true,
+    },
+    dispatch: vi.fn(),
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 describe("TeamCollabOverviewPanel", () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
-
-  it("按 nodeOrder 渲染元信息、活跃高亮、轮次/返工/时间门控及 Badge 变体", async () => {
-    const user = userEvent.setup();
-    const [onOpen, onComplete] = [vi.fn(), vi.fn()];
-    const [t0, t1, t2] = [
-      1_700_000_000_000, 1_700_000_010_000, 1_700_000_075_000,
-    ];
-    const detail = mkRun(
-      [
-        n("n-script", 2, "构建检查", "script", "skipped", {
-          skipReason: "disabled_in_template",
-          maxReworks: 0,
-          startedAt: 0,
-        }),
-        n("n-interactive", 0, "交互方案", "interactive", "running", {
-          attempt: 2,
-          reworkCount: 1,
-          maxReworks: 2,
-          teamMemberId: 71,
-          memberNameSnapshot: "架构师",
-          agentTypeSnapshot: "claude",
-          sessionId: 501,
-          skipReason: "disabled_in_template",
-          startedAt: t0,
-          summary: "正在澄清接口方案",
-        }),
-        n("n-agent", 1, "编码实施", "agent", "succeeded", {
+  it("装配事件流、交接条、成员头像与活跃高亮，并增量合并 WORKFLOW_PROGRESS_EVENT", async () => {
+    listWorkflowRunEventsMock.mockResolvedValue({
+      events: [
+        {
+          seq: 1,
+          runId: 12,
+          issueId: 40,
+          projectId: 1,
+          nodeId: "n-skip",
+          eventType: "node_skipped",
           attempt: 1,
           reworkCount: 0,
-          maxReworks: 1,
-          teamMemberId: 72,
-          memberNameSnapshot: "开发者",
-          agentTypeSnapshot: "codex",
-          sessionId: 502,
-          startedAt: t1,
-          finishedAt: t2,
-          summary: "已完成核心实现",
-        }),
-        n("n-approval", 3, "上线审批", "approval", "pending", {
-          reworkCount: 1,
-          maxReworks: 0,
-        }),
+          payload: { skipReason: "disabled_in_template" },
+          createdAt: 1_700_000_000_000,
+        },
+        {
+          seq: 2,
+          runId: 12,
+          issueId: 40,
+          projectId: 1,
+          nodeId: "n-agent",
+          eventType: "node_started",
+          attempt: 1,
+          reworkCount: 0,
+          payload: {},
+          createdAt: 1_700_000_001_000,
+        },
       ],
-      { revision: 2, activeNodeId: "n-interactive" },
-    );
-
-    const { container } = renderOv({
-      activeMemberSessionId: 502,
-      detail,
-      onCompleteInteractiveNode: onComplete,
-      onOpenMemberTab: onOpen,
     });
-    hasAll(container, ["标准交付流", "核心研发小队", "第 2 轮"]);
-    expect(runVariant(container)).toBe("default");
-    const cards = cardsOf(container);
-    expect(cards.map((c) => c.dataset.nodeId)).toEqual([
-      "n-interactive",
-      "n-agent",
-      "n-script",
-      "n-approval",
-    ]);
-    expect(activeIds(container)).toEqual(["n-interactive", "n-agent"]);
-    expect(cards.map(nodeVariant)).toEqual([
-      "default",
-      "secondary",
-      "outline",
-      "outline",
-    ]);
-    expect(cards[0]).not.toHaveTextContent("模板中已禁用");
-    hasAll(cards[0], [
-      "交互协作",
-      "架构师",
-      "Claude Architect",
-      "尝试 2 次",
-      "返工 1/2",
-      `开始 ${zhTime(t0)}`,
-      "正在澄清接口方案",
-    ]);
-    hasAll(cards[1], [
-      "Codex",
-      "返工 0/1",
-      `开始 ${zhTime(t1)}`,
-      `结束 ${zhTime(t2)}`,
-      "1m 05s",
-      "已完成核心实现",
-    ]);
-    expect(cards[2]).not.toHaveTextContent(/返工|开始 |结束 /);
-    hasAll(cards[2], ["脚本校验", "模板中已禁用"]);
-    hasAll(cards[3], ["人工审批", "返工 1/0"]);
 
-    await user.click(screen.getByRole("button", { name: "完成本阶段" }));
-    expect(onComplete).toHaveBeenCalledWith(detail.nodes[1]);
-    await user.click(btnIn(cards[0], "在 Tab 打开会话"));
-    expect(onOpen).toHaveBeenCalledWith(501, detail.nodes[1]);
-    expect(screen.queryByRole("button", { name: "批准继续" })).toBeNull();
-  });
-
-  it("revision=1 隐去轮次；门禁动作、完成本阶段反例、非 skipped 跳过理由及空会话互斥均隔离生效", async () => {
-    const user = userEvent.setup();
-    const [onApprove, onRerun, onReject] = [vi.fn(), vi.fn(), vi.fn()];
     const detail = mkRun(
       [
-        n("n-wait", 0, "人工门禁", "approval", "waiting_approval", {
-          waitingReason: "approval_gate",
-          gateReason: "请核对上线清单",
-        }),
-        n("n-fail", 1, "单测门禁", "script", "failed", {
-          waitingReason: "script_nonzero_exit",
-          summary: "exit code 1",
-        }),
-        n("n-agent-run", 2, "执行中代理", "agent", "running"),
-        n("n-inter-done", 3, "已完成交互", "interactive", "succeeded", {
+        n("n-skip", 0, "构建检查", "script", "skipped", {
           skipReason: "disabled_in_template",
+          attempt: 0,
         }),
-        n("n-skip-empty", 4, "无理由跳过", "agent", "skipped"),
-        n("n-unknown", 5, "自定义原因", "agent", "waiting_approval", {
-          waitingReason: "custom_wait",
+        n("n-agent", 1, "编码实施", "agent", "running", {
+          teamMemberId: 71,
+          memberNameSnapshot: "架构师",
+          agentTypeSnapshot: "codex",
+          sessionId: 501,
+          startedAt: 1_700_000_001_000,
         }),
-        n("n-skip2", 6, "未知跳过", "agent", "skipped", {
-          skipReason: "custom_skip",
+        n("n-other", 2, "复核阶段", "agent", "succeeded", {
+          teamMemberId: 72,
+          sessionId: 502,
+          startedAt: 1_700_000_002_000,
+          finishedAt: 1_700_000_003_000,
         }),
       ],
-      { status: "failed", activeNodeId: "n-fail", revision: 1 },
+      { revision: 2, activeNodeId: "n-agent" },
     );
+
+    const sessions = [
+      makeAgentSession({
+        sessionId: 501,
+        projectId: 1,
+        agentType: "codex",
+        displayMode: "json",
+        workflowRunNodeId: "run:12:node:n-agent:attempt:1",
+      }),
+    ];
 
     const { container } = renderOv({
       detail,
-      onApproveGate: onApprove,
-      onRejectToUpstream: onReject,
-      onRerunNode: onRerun,
+      sessions,
+      activeMemberSessionId: 501,
     });
-    expect(container).not.toHaveTextContent(/第\s*\d+\s*轮/);
-    expect(runVariant(container)).toBe("destructive");
-    expect(activeIds(container)).toEqual(["n-fail"]);
-    const cards = cardsOf(container);
-    expect(nodeVariant(cards[0])).toBe("default");
-    expect(nodeVariant(cards[1])).toBe("destructive");
-    expect(cards[1]).toHaveClass("wf-node-card--failed");
-    hasAll(cards[0], ["等待人工审批门禁 · 请核对上线清单"]);
-    hasAll(cards[1], ["脚本退出码非 0", "exit code 1"]);
-    noBtnIn(cards[2], "完成本阶段");
-    noBtnIn(cards[3], "完成本阶段");
-    expect(cards[3].querySelector(".wf-node-card__summary")).toBeNull();
-    expect(cards[4].querySelector(".wf-node-card__summary")).toBeNull();
-    hasAll(cards[5], ["custom_wait"]);
-    hasAll(cards[6], ["custom_skip"]);
 
-    await user.click(btnIn(cards[0], "批准继续"));
-    expect(onApprove).toHaveBeenCalledWith(detail.nodes[0]);
-    await user.click(btnIn(cards[1], "补充重跑…"));
-    expect(onRerun).toHaveBeenCalledWith(detail.nodes[1]);
-    await user.click(btnIn(cards[1], "退回上游…"));
-    expect(onReject).toHaveBeenCalledWith(detail.nodes[1]);
-    noBtnIn(cards[6], "批准继续");
+    expect(container).toHaveTextContent("标准交付流");
+    expect(container).toHaveTextContent("核心研发小队");
+    expect(container).toHaveTextContent("第 2 轮");
+    expect(runVariant(container)).toBe("default");
+
+    await waitFor(() =>
+      expect(container.querySelector(".tf-engine-row")).toHaveTextContent(
+        /构建检查.*模板中已禁用/,
+      ),
+    );
+    const activeSlot = container.querySelector<HTMLElement>(
+      'article.tf-row[data-node-id="n-agent"]',
+    );
+    expect(activeSlot).toHaveClass("tf-row--active-member");
+    expect(activeSlot).toHaveClass("tf-row--streaming");
+    const otherSlot = container.querySelector<HTMLElement>(
+      'article.tf-row[data-node-id="n-other"]',
+    );
+    expect(otherSlot).not.toHaveClass("tf-row--active-member");
+
+    // 增量广播 user_steer 事件立即落流
+    act(() => {
+      const evt: WorkflowProgressEvent = {
+        seq: 3,
+        runId: 12,
+        issueId: 40,
+        projectId: 1,
+        nodeId: "n-agent",
+        eventType: "user_steer",
+        attempt: 1,
+        reworkCount: 0,
+        payload: {
+          message: "请优先补全边界检查",
+          targetMemberName: "架构师",
+          deliveryMode: "steered",
+          deliveredAt: 1_700_000_005_000,
+        },
+        createdAt: 1_700_000_005_000,
+      };
+      listeners.get(WORKFLOW_PROGRESS_EVENT)?.({ payload: evt });
+    });
+
+    await waitFor(() =>
+      expect(
+        container.querySelector(".tf-receipt--delivered"),
+      ).toHaveTextContent("✓ 架构师 已读取"),
+    );
   });
 
-  it("pendingNodeId 禁用对应节点；省略回调、英文 locale 与 Run 终态 Badge 变体均正常", async () => {
+  it("支持完成交互阶段、对称门禁动作、产物/变更抽屉回调、pendingNodeId 禁用与英文 locale", async () => {
     const user = userEvent.setup();
-    const nodes = [
-      n("n0", 0, "协同设计", "interactive", "running", {
-        sessionId: 701,
-        startedAt: Date.now() - 5_000,
-      }),
-      n("n1", 1, "门禁", "approval", "waiting_approval"),
-      n("n2", 2, "异常", "agent", "failed"),
+    const [
+      onOpenTab,
+      onComplete,
+      onApprove,
+      onRerun,
+      onReject,
+      onOpenFile,
+      onOpenDiff,
+      onOpenChanges,
+    ] = [
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
+      vi.fn(),
     ];
+
+    const detail = mkRun(
+      [
+        n("n-inter", 0, "需求澄清", "interactive", "running", {
+          teamMemberId: 71,
+          sessionId: 501,
+          startedAt: 1_700_000_000_000,
+        }),
+        n("n-done", 1, "编码实施", "agent", "succeeded", {
+          teamMemberId: 72,
+          sessionId: 502,
+          startedAt: 1_700_000_000_000,
+          finishedAt: 1_700_000_030_000,
+          summary: "已完成 `src/a.ts`",
+          gateResult: {
+            artifacts: ["src/a.ts", "diff:src/b.ts"],
+            findings: [],
+            actionRequired: null,
+          },
+        }),
+        n("n-wait", 2, "人工审批", "approval", "waiting_approval", {
+          waitingReason: "approval_gate",
+          gateReason: "请核对清单",
+        }),
+        n("n-fail", 3, "构建门禁", "script", "failed", {
+          waitingReason: "script_nonzero_exit",
+        }),
+      ],
+      { status: "completed", revision: 1 },
+    );
+
     const { container, rerender } = renderOv(
-      { detail: mkRun(nodes, { status: "completed" }), pendingNodeId: "n1" },
+      {
+        detail,
+        pendingNodeId: "n-wait",
+        onOpenMemberTab: onOpenTab,
+        onCompleteInteractiveNode: onComplete,
+        onApproveGate: onApprove,
+        onRerunNode: onRerun,
+        onRejectToUpstream: onReject,
+        onOpenFilePath: onOpenFile,
+        onOpenDiffPath: onOpenDiff,
+        onOpenChangesDrawer: onOpenChanges,
+      },
       "en",
     );
+
     expect(screen.queryByText(/Revision/)).toBeNull();
     expect(runVariant(container)).toBe("secondary");
+
     await user.click(screen.getByRole("button", { name: "Complete stage" }));
-    await user.click(screen.getByRole("button", { name: "Open session tab" }));
-    const approveBtns = screen.getAllByRole("button", {
-      name: "Approve & continue",
-    });
-    expect(approveBtns[0]).toBeDisabled();
-    expect(approveBtns[1]).toBeEnabled();
-    await user.click(approveBtns[1]);
+    expect(onComplete).toHaveBeenCalledWith(detail.nodes[0]);
+
+    const waitCard = container.querySelector<HTMLElement>(
+      'article.tf-row[data-node-id="n-wait"]',
+    )!;
+    const failCard = container.querySelector<HTMLElement>(
+      'article.tf-row[data-node-id="n-fail"]',
+    )!;
+    expect(waitCard).not.toHaveClass("tf-row--active-member");
+    expect(failCard).not.toHaveClass("tf-row--active-member");
+    expect(
+      within(waitCard).getByRole("button", { name: "Approve & continue" }),
+    ).toBeDisabled();
+    expect(
+      within(failCard).getByRole("button", { name: "Approve & continue" }),
+    ).toBeEnabled();
+
     await user.click(
-      screen.getAllByRole("button", { name: "Rerun with reason…" })[1],
+      within(failCard).getByRole("button", { name: "Approve & continue" }),
     );
+    expect(onApprove).toHaveBeenCalledWith(detail.nodes[3]);
+
     await user.click(
-      screen.getAllByRole("button", { name: "Return upstream…" })[1],
+      within(failCard).getByRole("button", { name: "Rerun with reason…" }),
     );
+    expect(onRerun).toHaveBeenCalledWith(detail.nodes[3]);
+
+    await user.click(
+      within(failCard).getByRole("button", { name: "Return upstream…" }),
+    );
+    expect(onReject).toHaveBeenCalledWith(detail.nodes[3]);
+
+    await user.click(
+      screen.getByRole("button", { name: "Open file src/a.ts" }),
+    );
+    expect(onOpenFile).toHaveBeenCalledWith("src/a.ts", 502);
+    await user.click(screen.getByRole("button", { name: "a.ts" }));
+    expect(onOpenFile).toHaveBeenCalledWith("src/a.ts", 502);
+    await user.click(screen.getByRole("button", { name: "b.ts" }));
+    expect(onOpenDiff).toHaveBeenCalledWith("src/b.ts", 502);
+    await user.click(
+      screen.getByRole("button", { name: "View workspace changes" }),
+    );
+    expect(onOpenChanges).toHaveBeenCalledTimes(1);
+
     for (const [st, variant] of [
       ["cancelled", "outline"],
       ["waiting_approval", "default"],
+      ["failed", "destructive"],
     ] as const) {
-      rerender(ov({ detail: mkRun(nodes, { status: st }) }, "en"));
+      rerender(ov({ detail: mkRun(detail.nodes, { status: st }) }, "en"));
       expect(runVariant(container)).toBe(variant);
     }
   });
 
-  it("仅在 running 且有 startedAt 时注册 1s 定时器递增耗时，对照态与卸载均不泄漏计时器", () => {
+  it("节点离开 streaming 自动折叠并闪动、按需回读步骤，且展示空态与事件加载失败提示", async () => {
+    const user = userEvent.setup();
+    readAgentTimelineMock.mockResolvedValue({
+      items: [
+        {
+          item: {
+            type: "tool_call",
+            callId: "c1",
+            name: "read_file",
+            status: "completed",
+            detail: { type: "read", path: "README.md" },
+          },
+          logOffset: 0,
+        },
+      ],
+      effort: null,
+      model: null,
+      pendingPermissions: [],
+    });
+
+    const runningDetail = mkRun([
+      n("n1", 0, "编码", "agent", "running", {
+        teamMemberId: 71,
+        sessionId: 501,
+        startedAt: 1_700_000_000_000,
+      }),
+    ]);
+
+    const { container, rerender } = renderOv({
+      detail: runningDetail,
+      sessions: [
+        makeAgentSession({
+          sessionId: 501,
+          projectId: 1,
+          displayMode: "json",
+        }),
+      ],
+    });
+
+    expect(
+      container.querySelector('article.tf-row[data-node-id="n1"]'),
+    ).toHaveClass("tf-row--streaming");
+
+    // 节点变为 succeeded -> 自动收起并触发 just-settled
+    const settledDetail = mkRun([
+      n("n1", 0, "编码", "agent", "succeeded", {
+        teamMemberId: 71,
+        sessionId: 501,
+        startedAt: 1_700_000_000_000,
+        finishedAt: 1_700_000_020_000,
+        summary: "已完成开发",
+      }),
+    ]);
+    rerender(ov({ detail: settledDetail }));
+
+    const settledCard = container.querySelector<HTMLElement>(
+      'article.tf-row[data-node-id="n1"]',
+    )!;
+    expect(settledCard).toHaveClass("tf-row--just-settled");
+    const foldBar =
+      settledCard.querySelector<HTMLButtonElement>(".tf-fold-bar")!;
+    expect(foldBar).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(foldBar);
+    await waitFor(() =>
+      expect(readAgentTimelineMock).toHaveBeenCalledWith({
+        projectId: 1,
+        sessionId: 501,
+      }),
+    );
+    await waitFor(() =>
+      expect(settledCard).toHaveTextContent("read_file: README.md"),
+    );
+
+    // 新建空运行 & 加载错误提示
+    listWorkflowRunEventsMock.mockRejectedValueOnce(new Error("events db err"));
+    rerender(
+      ov({
+        detail: mkRun([], { id: 99 }),
+      }),
+    );
+    expect(screen.getByText("暂无协作流动态")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "协作事件加载失败：events db err",
+      ),
+    );
+  });
+
+  it("仅在 streaming 且有 startedAt 时注册 1s 定时器；支持运行中插话回执闭环与取消失败通知", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_700_000_010_000);
     const setSpy = vi.spyOn(window, "setInterval");
     const clearSpy = vi.spyOn(window, "clearInterval");
+    const onNoticeError = vi.fn();
 
-    const { container, unmount } = renderOv({
-      detail: mkRun([
-        n("r0", 0, "计时节点", "interactive", "running", {
-          startedAt: 1_700_000_008_000,
-        }),
-        n("r1", 1, "缺失开始时间", "agent", "running", { startedAt: null }),
-      ]),
+    const runningDetail = mkRun([
+      n("r0", 0, "编码", "agent", "running", {
+        teamMemberId: 71,
+        sessionId: 501,
+        agentTypeSnapshot: "codex",
+        startedAt: 1_700_000_008_000,
+      }),
+    ]);
+    const sessions = [
+      makeAgentSession({
+        sessionId: 501,
+        projectId: 1,
+        agentType: "codex",
+        displayMode: "json",
+      }),
+    ];
+
+    useAgentMessageStreamMock.mockReturnValueOnce({
+      state: {
+        ...createInitialState(),
+        turnStatus: "idle",
+        isInitialized: true,
+      },
+      dispatch: vi.fn(),
     });
+    const { container, unmount } = renderOv({
+      detail: runningDetail,
+      sessions,
+      onNoticeError,
+    });
+
     expect(setSpy).toHaveBeenCalledTimes(1);
-    const cards = cardsOf(container);
-    expect(cards[0]).toHaveTextContent("2s");
-    expect(cards[1].textContent).not.toMatch(/\b\d+s\b/);
+    expect(container.querySelector(".tf-live-pill")).toHaveTextContent("2s");
     act(() => vi.advanceTimersByTime(1_000));
-    expect(cards[0]).toHaveTextContent("3s");
-    expect(cards[0]).not.toHaveTextContent("2s");
-    expect(cards[1].textContent).not.toMatch(/\b\d+s\b/);
+    expect(container.querySelector(".tf-live-pill")).toHaveTextContent("3s");
     unmount();
     expect(clearSpy).toHaveBeenCalledTimes(1);
 
+    // 对照：无 startedAt 的 running 节点、以及有 startedAt 的非 streaming 节点均不注册定时器
     setSpy.mockClear();
-    const { container: c2, unmount: u2 } = renderOv({
+    const { unmount: unmountNoStart } = renderOv({
       detail: mkRun([
-        n("r-null", 0, "无时间戳", "agent", "running", { startedAt: null }),
-      ]),
-    });
-    expect(setSpy).not.toHaveBeenCalled();
-    act(() => vi.advanceTimersByTime(3_000));
-    expect(cardsOf(c2)[0].textContent).not.toMatch(/\b\d+s\b/);
-    u2();
-
-    const { container: c3 } = renderOv({
-      detail: mkRun([
-        n("s-done", 0, "非运行节点", "agent", "failed", {
-          startedAt: Date.now() - 2_000,
-          finishedAt: null,
+        n("r1", 0, "无时间戳", "agent", "running", {
+          attempt: 0,
+          startedAt: null,
+          sessionId: 501,
+          agentTypeSnapshot: "codex",
+        }),
+        n("r2", 1, "已结束节点", "agent", "succeeded", {
+          startedAt: 1_700_000_005_000,
+          finishedAt: 1_700_000_009_000,
         }),
       ]),
+      sessions,
     });
     expect(setSpy).not.toHaveBeenCalled();
-    expect(cardsOf(c3)[0]).toHaveTextContent("2s");
-    act(() => vi.advanceTimersByTime(3_000));
-    expect(cardsOf(c3)[0]).toHaveTextContent("2s");
+    unmountNoStart();
+    vi.useRealTimers();
+
+    // 运行中插话回执闭环与取消失败通知
+    steerWorkflowRunNodeMock.mockResolvedValue({
+      event: {
+        seq: 11,
+        runId: 12,
+        issueId: 40,
+        projectId: 1,
+        nodeId: "r0",
+        eventType: "user_steer",
+        attempt: 1,
+        reworkCount: 0,
+        payload: {
+          message: "补充单测",
+          targetMemberName: "架构师",
+          deliveryMode: "steered",
+          deliveredAt: 1_700_000_010_500,
+        },
+        createdAt: 1_700_000_010_500,
+      },
+      deliveryMode: "steered",
+    });
+    cancelAgentTurnMock.mockRejectedValueOnce(new Error("cancel failed"));
+
+    const user = userEvent.setup();
+    const { container: steerContainer } = renderOv({
+      detail: runningDetail,
+      sessions,
+      onNoticeError,
+    });
+    await user.type(
+      screen.getByRole("textbox", { name: "消息输入" }),
+      "补充单测",
+    );
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+
+    await waitFor(() =>
+      expect(
+        steerContainer.querySelector(".tf-receipt--delivered"),
+      ).toHaveTextContent("✓ 架构师 已读取"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "终止当前任务" }));
+    await waitFor(() =>
+      expect(onNoticeError).toHaveBeenCalledWith("cancel failed"),
+    );
+  });
+
+  it("同 nodeId 存在 settled(attempt:1) 与 streaming(attempt:2) 槽位时，提交插话精准匹配 attempt: 2", async () => {
+    const user = userEvent.setup();
+    listWorkflowRunEventsMock.mockResolvedValue({
+      events: [
+        {
+          seq: 1,
+          runId: 12,
+          issueId: 40,
+          projectId: 1,
+          nodeId: "n1",
+          eventType: "node_started",
+          attempt: 1,
+          reworkCount: 0,
+          payload: {},
+          createdAt: 1_700_000_000_000,
+        },
+        {
+          seq: 2,
+          runId: 12,
+          issueId: 40,
+          projectId: 1,
+          nodeId: "n1",
+          eventType: "node_succeeded",
+          attempt: 1,
+          reworkCount: 0,
+          payload: { summary: "第 1 次尝试完成" },
+          createdAt: 1_700_000_001_000,
+        },
+        {
+          seq: 3,
+          runId: 12,
+          issueId: 40,
+          projectId: 1,
+          nodeId: "n1",
+          eventType: "node_started",
+          attempt: 2,
+          reworkCount: 1,
+          payload: {},
+          createdAt: 1_700_000_002_000,
+        },
+      ],
+    });
+    steerWorkflowRunNodeMock.mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+
+    const detail = mkRun([
+      n("n1", 0, "编码", "agent", "running", {
+        attempt: 2,
+        reworkCount: 1,
+        teamMemberId: 71,
+        sessionId: 501,
+        agentTypeSnapshot: "codex",
+        startedAt: 1_700_000_002_000,
+      }),
+    ]);
+    const sessions = [
+      makeAgentSession({
+        sessionId: 501,
+        projectId: 1,
+        agentType: "codex",
+        displayMode: "json",
+      }),
+    ];
+
+    const { container } = renderOv({ detail, sessions });
+
+    await waitFor(() => {
+      expect(
+        container.querySelector(
+          'article.tf-row[data-slot-id="slot:n1:attempt:1"]',
+        ),
+      ).toHaveAttribute("data-slot-phase", "settled");
+      expect(
+        container.querySelector(
+          'article.tf-row[data-slot-id="slot:n1:attempt:2"]',
+        ),
+      ).toHaveAttribute("data-slot-phase", "streaming");
+    });
+
+    await user.type(
+      screen.getByRole("textbox", { name: "消息输入" }),
+      "补查边界",
+    );
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+
+    await waitFor(() =>
+      expect(
+        container.querySelector(".tf-receipt--delivering"),
+      ).toHaveTextContent("正在送达 架构师…"),
+    );
+
+    act(() => {
+      const evt: WorkflowProgressEvent = {
+        seq: 4,
+        runId: 12,
+        issueId: 40,
+        projectId: 1,
+        nodeId: "n1",
+        eventType: "user_steer",
+        attempt: 2,
+        reworkCount: 1,
+        payload: {
+          message: "补查边界",
+          targetMemberName: "架构师",
+          deliveryMode: "steered",
+          deliveredAt: 1_700_000_005_000,
+        },
+        createdAt: 1_700_000_005_000,
+      };
+      listeners.get(WORKFLOW_PROGRESS_EVENT)?.({ payload: evt });
+    });
+
+    await waitFor(() =>
+      expect(
+        container.querySelector(".tf-receipt--delivered"),
+      ).toHaveTextContent("✓ 架构师 已读取"),
+    );
+    expect(container.querySelector(".tf-receipt--delivering")).toBeNull();
+  });
+
+  it("存在多个 streaming 槽位且非目标节点排在前面时，提交插话仍按 targetNodeId 匹配目标 attempt", async () => {
+    const user = userEvent.setup();
+    listWorkflowRunEventsMock.mockResolvedValue({
+      events: [
+        {
+          seq: 1,
+          runId: 12,
+          issueId: 40,
+          projectId: 1,
+          nodeId: "n0",
+          eventType: "node_started",
+          attempt: 2,
+          reworkCount: 1,
+          payload: {},
+          createdAt: 1_700_000_000_000,
+        },
+        {
+          seq: 2,
+          runId: 12,
+          issueId: 40,
+          projectId: 1,
+          nodeId: "n1",
+          eventType: "node_started",
+          attempt: 1,
+          reworkCount: 0,
+          payload: {},
+          createdAt: 1_700_000_001_000,
+        },
+      ],
+    });
+    steerWorkflowRunNodeMock.mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+
+    // detail.nodes 中 n1 排在 n0 前面使 Composer 选中 n1，而事件流 seq 使 n0(attempt:2) 在 slots 中排在 n1(attempt:1) 前面
+    const detail = mkRun([
+      n("n1", 0, "编码", "agent", "running", {
+        attempt: 1,
+        reworkCount: 0,
+        teamMemberId: 71,
+        sessionId: 501,
+        agentTypeSnapshot: "codex",
+        startedAt: 1_700_000_001_000,
+      }),
+      n("n0", 1, "预检", "agent", "running", {
+        attempt: 2,
+        reworkCount: 1,
+        teamMemberId: 72,
+        sessionId: 502,
+        agentTypeSnapshot: "codex",
+        startedAt: 1_700_000_000_000,
+      }),
+    ]);
+    const sessions = [
+      makeAgentSession({
+        sessionId: 501,
+        projectId: 1,
+        agentType: "codex",
+        displayMode: "json",
+      }),
+      makeAgentSession({
+        sessionId: 502,
+        projectId: 1,
+        agentType: "codex",
+        displayMode: "json",
+      }),
+    ];
+
+    const { container } = renderOv({ detail, sessions });
+
+    await waitFor(() => {
+      const slotRows = Array.from(
+        container.querySelectorAll("article.tf-row[data-slot-id]"),
+      );
+      expect(slotRows.map((el) => el.getAttribute("data-slot-id"))).toEqual([
+        "slot:n0:attempt:2",
+        "slot:n1:attempt:1",
+      ]);
+      expect(slotRows[0]).toHaveAttribute("data-slot-phase", "streaming");
+      expect(slotRows[1]).toHaveAttribute("data-slot-phase", "streaming");
+    });
+
+    await user.type(
+      screen.getByRole("textbox", { name: "消息输入" }),
+      "核对目标槽位",
+    );
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+
+    await waitFor(() =>
+      expect(
+        container.querySelector(".tf-receipt--delivering"),
+      ).toHaveTextContent("正在送达 架构师…"),
+    );
+    expect(steerWorkflowRunNodeMock).toHaveBeenCalledWith({
+      runId: 12,
+      nodeId: "n1",
+      message: "核对目标槽位",
+    });
+
+    act(() => {
+      const evt: WorkflowProgressEvent = {
+        seq: 3,
+        runId: 12,
+        issueId: 40,
+        projectId: 1,
+        nodeId: "n1",
+        eventType: "user_steer",
+        attempt: 1,
+        reworkCount: 0,
+        payload: {
+          message: "核对目标槽位",
+          targetMemberName: "架构师",
+          deliveryMode: "steered",
+          deliveredAt: 1_700_000_005_000,
+        },
+        createdAt: 1_700_000_005_000,
+      };
+      listeners.get(WORKFLOW_PROGRESS_EVENT)?.({ payload: evt });
+    });
+
+    await waitFor(() =>
+      expect(
+        container.querySelector(".tf-receipt--delivered"),
+      ).toHaveTextContent("✓ 架构师 已读取"),
+    );
+    expect(container.querySelector(".tf-receipt--delivering")).toBeNull();
+  });
+
+  it("切换 detail.run.id（Run 10 -> Run 20 -> Run 10）会卸载重建 Composer 并清空草稿与错误", async () => {
+    const user = userEvent.setup();
+    steerWorkflowRunNodeMock.mockRejectedValueOnce(new Error("run 10 err"));
+
+    const detail10 = mkRun(
+      [
+        n("n1", 0, "编码", "agent", "running", {
+          teamMemberId: 71,
+          sessionId: 501,
+          agentTypeSnapshot: "codex",
+          startedAt: 1_700_000_000_000,
+        }),
+      ],
+      { id: 10, activeNodeId: "n1" },
+    );
+    const detail20 = mkRun(
+      [
+        n("n2", 0, "复核", "agent", "running", {
+          teamMemberId: 72,
+          sessionId: 502,
+          agentTypeSnapshot: "codex",
+          startedAt: 1_700_000_001_000,
+        }),
+      ],
+      { id: 20, activeNodeId: "n2" },
+    );
+    const sessions = [
+      makeAgentSession({
+        sessionId: 501,
+        projectId: 1,
+        agentType: "codex",
+        displayMode: "json",
+      }),
+      makeAgentSession({
+        sessionId: 502,
+        projectId: 1,
+        agentType: "codex",
+        displayMode: "json",
+      }),
+    ];
+
+    const { container, rerender, unmount } = renderOv({
+      detail: detail10,
+      sessions,
+    });
+
+    const box10 = screen.getByRole("textbox", { name: "消息输入" });
+    await user.type(box10, "触发报错");
+    await user.click(screen.getByRole("button", { name: "发送消息" }));
+    await waitFor(() =>
+      expect(
+        container.querySelector(".agents-composer__error"),
+      ).toHaveTextContent("run 10 err"),
+    );
+    await user.type(box10, "Run 10 草稿");
+    expect(box10).toHaveValue("Run 10 草稿");
+
+    rerender(ov({ detail: detail20, sessions }));
+    expect(screen.getByRole("textbox", { name: "消息输入" })).toHaveValue("");
+    expect(screen.queryByText("run 10 err")).toBeNull();
+
+    rerender(ov({ detail: detail10, sessions }));
+    expect(screen.getByRole("textbox", { name: "消息输入" })).toHaveValue("");
+    expect(screen.queryByText("run 10 err")).toBeNull();
+    unmount();
+
+    // 同一交互节点由 idle -> running 时，cleanup 重复上报 false 命中 runningTurnReducer 幂等短路，随后切换为 steer 态
+    useAgentMessageStreamMock.mockReturnValue({
+      state: {
+        ...createInitialState(),
+        turnStatus: "idle",
+        isInitialized: true,
+      },
+      dispatch: vi.fn(),
+    });
+    const idleDetail = mkRun(
+      [
+        n("n-idle", 0, "澄清", "interactive", "running", {
+          teamMemberId: 71,
+          sessionId: 501,
+          agentTypeSnapshot: "codex",
+        }),
+      ],
+      { id: 30, activeNodeId: "n-idle" },
+    );
+    const { rerender: rerenderIdle, unmount: unmountIdle } = renderOv({
+      detail: idleDetail,
+      sessions,
+    });
+    expect(
+      screen.getByPlaceholderText("向 架构师 发送消息继续交互…"),
+    ).toBeInTheDocument();
+
+    useAgentMessageStreamMock.mockReturnValue({
+      state: {
+        ...createInitialState(),
+        turnStatus: "running",
+        isInitialized: true,
+      },
+      dispatch: vi.fn(),
+    });
+    rerenderIdle(ov({ detail: { ...idleDetail }, sessions }));
+    expect(
+      screen.getByPlaceholderText("向 架构师 插话纠偏（下一步立即读取）…"),
+    ).toBeInTheDocument();
+    unmountIdle();
   });
 });

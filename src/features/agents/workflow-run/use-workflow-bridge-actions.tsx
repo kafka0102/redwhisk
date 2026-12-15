@@ -129,13 +129,18 @@ export function useWorkflowBridgeActions({
       : null;
   const canRerunReviewWorkflow = reviewAnchorNode !== null;
 
+  const sessions = useMemo(() => [...sessionsById.values()], [sessionsById]);
+
   const renderTeamCollabContent = useMemo(
     () =>
       selectedRun && selectedDisplaySessionId !== null
         ? (actions: TeamCollabWorkspaceActions) => (
             <TeamCollabOverviewPanel
+              key={selectedRun.run.id}
               detail={selectedRun}
               pendingNodeId={pendingNodeId}
+              sessions={sessions}
+              onNoticeError={onNoticeError}
               onApproveGate={(node) => {
                 void runNodeMutation(node.nodeId, () =>
                   decideWorkflowGate({
@@ -181,11 +186,13 @@ export function useWorkflowBridgeActions({
           )
         : undefined,
     [
+      onNoticeError,
       onOpenMemberTab,
       pendingNodeId,
       runNodeMutation,
       selectedDisplaySessionId,
       selectedRun,
+      sessions,
     ],
   );
 
