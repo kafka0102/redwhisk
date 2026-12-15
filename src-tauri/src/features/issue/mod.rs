@@ -5,10 +5,17 @@ pub mod comment_commands;
 pub mod completion;
 mod completion_comment;
 mod cross_project_board;
+pub(crate) mod delivery_sync;
 mod detail_read;
 pub(crate) mod github_issue_mirror;
 pub mod host_attachment;
 mod host_attachment_body;
+mod outbox_ops;
+mod outbox_queue;
+mod outbox_tracker;
+pub(crate) mod outbox_worker;
+pub(crate) mod progress_card;
+pub(crate) mod progress_sync;
 mod remote_avatar_url;
 pub(crate) mod remote_create;
 mod remote_label_attach;
@@ -66,6 +73,18 @@ mod multi_session_completion_cleanup_tests;
 #[cfg(test)]
 mod multi_session_stage_cleanup_tests;
 #[cfg(test)]
+mod outbox_recovery_tests;
+#[cfg(test)]
+mod outbox_worker_concurrency_tests;
+#[cfg(test)]
+mod outbox_worker_tests;
+#[cfg(test)]
+mod progress_card_tests;
+#[cfg(test)]
+mod progress_isolation_tests;
+#[cfg(test)]
+mod progress_sync_tests;
+#[cfg(test)]
 mod seven_stage_board_and_sync_tests;
 #[cfg(test)]
 mod seven_stage_cancelled_tests;
@@ -111,6 +130,8 @@ pub(crate) use github_issue_mirror::{
 
 pub(crate) use completion_comment::emit_issue_timeline_changed;
 pub use completion_comment::handle_turn_completed;
+pub(crate) use delivery_sync::handle_turn_completed_for_outbox;
+pub use outbox_worker::OutboxWorkerHandle;
 pub use remote_timeline::{
     upsert_remote_comments, upsert_remote_events, RemoteCommentWrite, RemoteEventWrite,
 };

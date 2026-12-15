@@ -22,9 +22,9 @@ use crate::types::workflow_run::{
 
 use super::effects::RunEventDraft;
 use super::runtime_events::{
-    emit_workflow_code_workspace_roots_updated, emit_workflow_node_updated,
-    emit_workflow_progress_event, emit_workflow_project_list_changed, emit_workflow_run_updated,
-    emit_workflow_session_list_changed,
+    emit_workflow_code_workspace_roots_updated, emit_workflow_issue_timeline_changed,
+    emit_workflow_node_updated, emit_workflow_progress_event, emit_workflow_project_list_changed,
+    emit_workflow_run_updated, emit_workflow_session_list_changed,
 };
 use super::runtime_service::WorkflowEngineService;
 use super::runtime_support::{
@@ -228,6 +228,18 @@ impl WorkflowEngineService<'_> {
                 let app = self.runtime.app_handle();
                 if let Ok(persisted) = repo.append_event(&draft.to_new_record()) {
                     emit_workflow_progress_event(app, Some(self.runtime), &persisted);
+                    if crate::features::issue::progress_sync::sync_workflow_progress_in_connection(
+                        conn,
+                        run_id,
+                        std::slice::from_ref(&persisted),
+                    )
+                    .ok()
+                    .flatten()
+                    .is_some()
+                    {
+                        emit_workflow_issue_timeline_changed(app, updated_run.issue_id, None);
+                        self.runtime.notify_outbox_worker();
+                    }
                 }
                 emit_workflow_node_updated(app, Some(self.runtime), &updated_run, &node);
                 emit_workflow_run_updated(app, Some(self.runtime), &updated_run);

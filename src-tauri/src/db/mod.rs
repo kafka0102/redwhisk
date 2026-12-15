@@ -16,7 +16,7 @@ pub mod issue_completion_flow_repository;
 mod issue_completion_writeback_migration;
 mod issue_external_ref_recovery_migration;
 pub mod issue_external_ref_repository;
-mod issue_link_dual_write;
+pub(crate) mod issue_link_dual_write;
 pub mod issue_link_repository;
 #[cfg(test)]
 mod issue_link_repository_tests;

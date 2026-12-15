@@ -76,7 +76,7 @@ fn e2e_four_primitives_complete_via_gate_socket_and_advance_issue_to_review() {
     let comment_count: i64 = env
         .conn
         .query_row(
-            "SELECT COUNT(*) FROM issue_comments WHERE issue_id = 10 AND body LIKE '%Implemented and tested%'",
+            "SELECT COUNT(*) FROM issue_comments WHERE issue_id = 10 AND kind != 'progress' AND body LIKE '%Implemented and tested%'",
             [],
             |r| r.get(0),
         )

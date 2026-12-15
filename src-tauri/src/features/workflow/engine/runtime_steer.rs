@@ -14,7 +14,10 @@ use crate::types::workflow_run::{
     WorkflowRunEventType, WorkflowRunNodeStatus, WorkflowRunStatus, WorkflowSteerDeliveryMode,
 };
 
-use super::runtime_events::{emit_workflow_progress_event, emit_workflow_project_list_changed};
+use super::runtime_events::{
+    emit_workflow_issue_timeline_changed, emit_workflow_progress_event,
+    emit_workflow_project_list_changed,
+};
 use super::runtime_service::WorkflowEngineService;
 use super::runtime_support::{
     current_epoch_millis, load_run_detail, open_db, persistence_err, validation_err,
@@ -211,6 +214,22 @@ impl WorkflowEngineService<'_> {
             .map_err(persistence_err)?;
 
         emit_workflow_progress_event(self.runtime.app_handle(), Some(self.runtime), &event);
+        if crate::features::issue::progress_sync::sync_workflow_progress_in_connection(
+            &db.connection,
+            detail.run.id,
+            std::slice::from_ref(&event),
+        )
+        .ok()
+        .flatten()
+        .is_some()
+        {
+            emit_workflow_issue_timeline_changed(
+                self.runtime.app_handle(),
+                detail.run.issue_id,
+                None,
+            );
+            self.runtime.notify_outbox_worker();
+        }
         if has_issue {
             emit_workflow_project_list_changed(
                 self.runtime.app_handle(),

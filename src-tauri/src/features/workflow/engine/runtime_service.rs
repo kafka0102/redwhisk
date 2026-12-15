@@ -218,6 +218,11 @@ impl<'a> WorkflowEngineService<'a> {
             return Err(err);
         }
         let final_detail = load_run_detail(&db.connection, created_run_id)?;
+        let _ = crate::features::issue::progress_sync::sync_workflow_progress_in_connection(
+            &db.connection,
+            created_run_id,
+            &persisted_events,
+        );
         if status_changed_on_start {
             emit_workflow_project_list_changed(
                 self.runtime.app_handle(),

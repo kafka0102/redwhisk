@@ -14,7 +14,7 @@ mod runtime_promote;
 pub mod runtime_service;
 mod runtime_steer;
 mod runtime_support;
-mod sanitize;
+pub(crate) mod sanitize;
 pub mod script_runner;
 pub mod state_machine;
 

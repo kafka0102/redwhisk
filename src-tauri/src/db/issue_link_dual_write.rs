@@ -83,7 +83,7 @@ pub(super) fn upsert_from_external_ref(
     Ok(())
 }
 
-pub(super) fn sync_legacy_ref_for_link(
+pub(crate) fn sync_legacy_ref_for_link(
     connection: &Connection,
     link_id: i64,
 ) -> rusqlite::Result<()> {

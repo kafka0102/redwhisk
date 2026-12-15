@@ -9,6 +9,7 @@ use tauri::AppHandle;
 use crate::agent::provider_factory::{
     AgentSessionProviderFactory, DefaultAgentSessionProviderFactory,
 };
+use crate::features::issue::OutboxWorkerHandle;
 use crate::features::workflow::gate_mcp::socket::{
     remove_owned_socket_file, GateSocketIdentity, WorkflowGateSocketServer,
 };
@@ -23,6 +24,7 @@ pub struct WorkflowRuntimeManager {
     socket_server: Arc<Mutex<Option<WorkflowGateSocketServer>>>,
     socket_identity: Arc<Mutex<Option<(PathBuf, GateSocketIdentity)>>>,
     gate_token: Arc<OnceLock<String>>,
+    outbox_worker: Arc<OnceLock<OutboxWorkerHandle>>,
     run_locks: Arc<Mutex<HashMap<i64, Arc<Mutex<()>>>>>,
     issue_locks: Arc<Mutex<HashMap<i64, Arc<Mutex<()>>>>>,
     #[cfg(test)]
@@ -46,6 +48,16 @@ impl WorkflowRuntimeManager {
 
     pub fn set_gate_token(&self, token: String) {
         let _ = self.gate_token.set(token);
+    }
+
+    pub fn set_outbox_worker(&self, handle: OutboxWorkerHandle) {
+        let _ = self.outbox_worker.set(handle);
+    }
+
+    pub fn notify_outbox_worker(&self) {
+        if let Some(worker) = self.outbox_worker.get() {
+            worker.notify();
+        }
     }
 
     pub fn get_or_init_gate_token(&self) -> &str {

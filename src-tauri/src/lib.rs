@@ -140,6 +140,32 @@ pub fn run() {
                     slash_commands.update(agent_type, project_id, commands.to_vec());
                 });
             // 暂时不启用 Issue 交付摘要自动评论：保留 handle_turn_completed 逻辑，恢复时在此重新接线。
+            state.outbox_worker.start(app.handle().clone(), data_dir.clone());
+            let outbox_app_handle = app.handle().clone();
+            let outbox_handle = state.outbox_worker.clone();
+            state
+                .agent_event_broadcaster
+                .register_turn_lifecycle_hook(move |evt| {
+                    if let agent::broadcaster_lifecycle::AgentTurnLifecycleEvent::TurnCompleted {
+                        session_id,
+                        turn_id,
+                        ..
+                    } = evt
+                    {
+                        let app_handle = outbox_app_handle.clone();
+                        let worker = outbox_handle.clone();
+                        let sid = *session_id;
+                        let tid = turn_id.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            features::issue::handle_turn_completed_for_outbox(
+                                &app_handle,
+                                &worker,
+                                sid,
+                                tid,
+                            );
+                        });
+                    }
+                });
             trigger_global_skill_refresh(app.handle().clone(), state.agent_skills.clone());
             // 交互式 PATH 解析（login+interactive shell）在 .zshrc 带 nvm 等配置时要数秒，
             // 启动即在后台预热，避免用户首次打开项目时在 git / 终端子进程上同步等待。
@@ -424,6 +450,7 @@ pub fn run() {
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
             if let Some(state) = app_handle.try_state::<AppState>() {
+                state.outbox_worker.shutdown();
                 state.workflow_runtime.shutdown_all();
                 for project_id in state.terminate_all_project_runtimes() {
                     logging::info_kv(

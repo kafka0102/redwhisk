@@ -1,0 +1,294 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use rusqlite::Connection;
+
+use crate::db::issue_link_repository::{IssueLinkRepository, NewIssueLink};
+use crate::db::issue_outbox_repository::{IssueOutboxRepository, NewOutboxItem};
+use crate::db::migrations::MigrationRunner;
+
+use super::github_issue_mirror::{
+    ForgeIssueDraft, ForgeIssueError, RemoteCommentPage, RemoteEventPage, RemoteIssue,
+    RemotePostedComment, RemoteTargetState, TrackerCapabilities, TrackerPort,
+};
+use super::outbox_worker::drain_outbox_once;
+
+#[derive(Clone, Default)]
+pub(super) struct MockTrackerState {
+    pub caps: Option<Result<TrackerCapabilities, ForgeIssueError>>,
+    pub post_results: Vec<Result<RemotePostedComment, ForgeIssueError>>,
+    pub edit_results: Vec<Result<RemotePostedComment, ForgeIssueError>>,
+    pub find_result: Option<Result<Option<RemoteIssue>, ForgeIssueError>>,
+    pub create_result: Option<Result<RemoteIssue, ForgeIssueError>>,
+    pub post_calls: Vec<(i64, String)>,
+    pub edit_calls: Vec<(i64, String, String)>,
+    pub create_calls: Vec<String>,
+    pub find_calls: Vec<String>,
+    pub state_calls: Vec<(i64, RemoteTargetState)>,
+    pub delay_ms: u64,
+    pub active_global: usize,
+    pub max_active_global: usize,
+    pub active_by_link: HashMap<i64, usize>,
+    pub max_active_by_link: HashMap<i64, usize>,
+}
+
+pub(super) struct MockTracker {
+    link_id: i64,
+    state: Arc<Mutex<MockTrackerState>>,
+}
+
+impl MockTracker {
+    pub(super) fn new(link_id: i64, state: Arc<Mutex<MockTrackerState>>) -> Self {
+        Self { link_id, state }
+    }
+
+    pub(super) fn default_caps() -> TrackerCapabilities {
+        TrackerCapabilities {
+            can_write: true,
+            can_edit_comment: true,
+            can_pin_comment: false,
+            supports_custom_status: false,
+            supports_parent_child: false,
+            max_comment_chars: 65_536,
+        }
+    }
+}
+
+impl TrackerPort for MockTracker {
+    fn capabilities(&self) -> Result<TrackerCapabilities, ForgeIssueError> {
+        self.state
+            .lock()
+            .unwrap()
+            .caps
+            .clone()
+            .unwrap_or_else(|| Ok(Self::default_caps()))
+    }
+    fn get_issue(&self, _key_or_number: &str) -> Result<RemoteIssue, ForgeIssueError> {
+        Err(ForgeIssueError::NotFound)
+    }
+    fn find_issue_by_token(
+        &self,
+        client_token: &str,
+    ) -> Result<Option<RemoteIssue>, ForgeIssueError> {
+        let mut guard = self.state.lock().unwrap();
+        guard.find_calls.push(client_token.to_string());
+        guard.find_result.clone().unwrap_or(Ok(None))
+    }
+    fn create_issue_with_token(
+        &self,
+        draft: &ForgeIssueDraft,
+    ) -> Result<RemoteIssue, ForgeIssueError> {
+        let mut guard = self.state.lock().unwrap();
+        guard.create_calls.push(draft.title.clone());
+        guard
+            .create_result
+            .clone()
+            .unwrap_or(Err(ForgeIssueError::CommandFailed))
+    }
+    fn set_state(
+        &self,
+        number: i64,
+        target_state: RemoteTargetState,
+    ) -> Result<(), ForgeIssueError> {
+        self.state
+            .lock()
+            .unwrap()
+            .state_calls
+            .push((number, target_state));
+        Ok(())
+    }
+    fn update_fields(
+        &self,
+        _: i64,
+        _: Option<&str>,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> Result<RemoteIssue, ForgeIssueError> {
+        Err(ForgeIssueError::CommandFailed)
+    }
+    fn post_comment(
+        &self,
+        number: i64,
+        body: &str,
+        _: Option<&str>,
+    ) -> Result<RemotePostedComment, ForgeIssueError> {
+        let delay = {
+            let mut guard = self.state.lock().unwrap();
+            guard.active_global += 1;
+            guard.max_active_global = guard.max_active_global.max(guard.active_global);
+            let link_cur = guard.active_by_link.entry(self.link_id).or_insert(0);
+            *link_cur += 1;
+            let val = *link_cur;
+            let link_max = guard.max_active_by_link.entry(self.link_id).or_insert(0);
+            *link_max = (*link_max).max(val);
+            guard.post_calls.push((number, body.to_string()));
+            guard.delay_ms
+        };
+        if delay > 0 {
+            thread::sleep(Duration::from_millis(delay));
+        }
+        let mut guard = self.state.lock().unwrap();
+        guard.active_global -= 1;
+        *guard.active_by_link.get_mut(&self.link_id).unwrap() -= 1;
+        if guard.post_results.is_empty() {
+            Ok(RemotePostedComment {
+                remote_comment_id: "rc-default".to_string(),
+                remote_rev: Some("1".to_string()),
+                updated_at: 100,
+            })
+        } else {
+            guard.post_results.remove(0)
+        }
+    }
+    fn edit_comment(
+        &self,
+        number: i64,
+        cid: &str,
+        body: &str,
+        _: Option<&str>,
+    ) -> Result<RemotePostedComment, ForgeIssueError> {
+        let mut guard = self.state.lock().unwrap();
+        guard
+            .edit_calls
+            .push((number, cid.to_string(), body.to_string()));
+        if guard.edit_results.is_empty() {
+            Ok(RemotePostedComment {
+                remote_comment_id: cid.to_string(),
+                remote_rev: Some("2".to_string()),
+                updated_at: 200,
+            })
+        } else {
+            guard.edit_results.remove(0)
+        }
+    }
+    fn list_comments(
+        &self,
+        _: i64,
+        _: Option<&str>,
+        _: u32,
+    ) -> Result<RemoteCommentPage, ForgeIssueError> {
+        Ok(RemoteCommentPage::default())
+    }
+    fn list_events(&self, _: i64, _: u32) -> Result<RemoteEventPage, ForgeIssueError> {
+        Ok(RemoteEventPage::default())
+    }
+}
+
+pub(super) fn seed_conn(conn: &Connection) {
+    MigrationRunner::default().run(conn).expect("migrations");
+    conn.execute("INSERT INTO projects (id, name, repo_path, created_at, last_opened_at) VALUES (1, 'RedWhisk', '/tmp/rw', 1, 1)", []).expect("project");
+    conn.execute("INSERT INTO issues (id, project_id, number, title, description, status, source, created_at, updated_at, del) VALUES (10, 1, 10, 'Worker Test', 'body', 'running', 'local', 1, 1, 0)", []).expect("issue");
+}
+
+pub(super) fn seed_link(
+    conn: &Connection,
+    scope: &str,
+    num: Option<i64>,
+    status: &str,
+    tok: Option<&str>,
+) -> i64 {
+    IssueLinkRepository::new(conn)
+        .insert(&NewIssueLink {
+            issue_id: 10,
+            project_id: 1,
+            tracker_kind: "github",
+            tracker_instance: "github.com",
+            scope,
+            external_id: num.map(|n| format!("ID_{n}")).as_deref().unwrap_or(""),
+            external_number: num,
+            external_key: &num
+                .map(|n| format!("GH #{n}"))
+                .unwrap_or_else(|| "GH #?".to_string()),
+            external_url: "https://github.com/acme/repo/issues/1",
+            role: "published",
+            sync_status: status,
+            client_token: tok,
+            now: 10,
+        })
+        .expect("link")
+}
+
+#[test]
+fn coalesce_merges_pending_items_and_edit_404_rebuilds_remote_post() {
+    let conn = Connection::open_in_memory().expect("mem db");
+    seed_conn(&conn);
+    let link_id = seed_link(&conn, "acme/a", Some(12), "synced", None);
+    conn.execute("INSERT INTO issue_comments (id, issue_id, body, kind, created_at, updated_at) VALUES (50, 10, 'latest', 'progress', 10, 10)", []).expect("comment");
+
+    let outbox = IssueOutboxRepository::new(&conn);
+    for (idx, body) in ["v1", "v2", "v3"].iter().enumerate() {
+        outbox
+            .enqueue_idempotent(&NewOutboxItem {
+                issue_id: 10,
+                link_id,
+                op: "post_comment",
+                payload_json: &serde_json::json!({"commentId":50,"body":body}).to_string(),
+                idempotency_key: &format!("k-{idx}"),
+                coalesce_key: Some("progress_card:1"),
+                next_attempt_at: 10,
+                now: 10 + idx as i64,
+            })
+            .expect("enqueue");
+    }
+
+    let state = Arc::new(Mutex::new(MockTrackerState {
+        post_results: vec![Ok(RemotePostedComment {
+            remote_comment_id: "rc-first".to_string(),
+            remote_rev: Some("1".to_string()),
+            updated_at: 100,
+        })],
+        ..Default::default()
+    }));
+    let summary = drain_outbox_once(&conn, 100, |link| {
+        Ok(MockTracker::new(link.id, state.clone()))
+    })
+    .expect("drain");
+    assert_eq!(summary.sent, 1);
+    assert_eq!(summary.coalesced, 2);
+    assert_eq!(
+        state.lock().unwrap().post_calls,
+        vec![(12, "v3".to_string())]
+    );
+    assert_eq!(
+        outbox
+            .find_comment_remote_post(50, link_id)
+            .unwrap()
+            .as_deref(),
+        Some("rc-first")
+    );
+
+    outbox
+        .enqueue_idempotent(&NewOutboxItem {
+            issue_id: 10,
+            link_id,
+            op: "edit_comment",
+            payload_json: &serde_json::json!({"commentId":50,"body":"v4"}).to_string(),
+            idempotency_key: "k-edit-404",
+            coalesce_key: Some("progress_card:1"),
+            next_attempt_at: 100,
+            now: 100,
+        })
+        .expect("enqueue edit");
+    {
+        let mut guard = state.lock().unwrap();
+        guard.edit_results = vec![Err(ForgeIssueError::NotFound)];
+        guard.post_results = vec![Ok(RemotePostedComment {
+            remote_comment_id: "rc-rebuilt".to_string(),
+            remote_rev: Some("2".to_string()),
+            updated_at: 200,
+        })];
+    }
+    drain_outbox_once(&conn, 200, |link| {
+        Ok(MockTracker::new(link.id, state.clone()))
+    })
+    .expect("drain rebuild");
+    assert_eq!(
+        outbox
+            .find_comment_remote_post(50, link_id)
+            .unwrap()
+            .as_deref(),
+        Some("rc-rebuilt")
+    );
+}

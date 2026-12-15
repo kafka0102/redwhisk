@@ -103,6 +103,24 @@ impl<'connection> IssueOutboxRepository<'connection> {
         Ok(())
     }
 
+    pub fn requeue_stale_sending(&self, stale_before: i64, now: i64) -> rusqlite::Result<usize> {
+        self.connection.execute(
+            "UPDATE issue_sync_outbox
+             SET status = 'pending', next_attempt_at = ?2, updated_at = ?2
+             WHERE status = 'sending' AND updated_at <= ?1",
+            params![stale_before, now],
+        )
+    }
+
+    pub fn requeue_all_sending_on_startup(&self, now: i64) -> rusqlite::Result<usize> {
+        self.connection.execute(
+            "UPDATE issue_sync_outbox
+             SET status = 'pending', next_attempt_at = ?1, updated_at = ?1
+             WHERE status = 'sending'",
+            params![now],
+        )
+    }
+
     pub fn mark_sent(&self, id: i64, now: i64) -> rusqlite::Result<()> {
         self.connection.execute(
             "UPDATE issue_sync_outbox

@@ -76,6 +76,12 @@ impl WorkflowEngineService<'_> {
                 .map_err(persistence_err)?;
             }
         }
+        let _ = crate::features::issue::progress_sync::sync_workflow_progress_in_transaction(
+            &tx,
+            tr.state.run.id,
+            &persisted_events,
+            now_ms,
+        )?;
         tx.commit().map_err(persistence_err)?;
         Ok(persisted_events)
     }

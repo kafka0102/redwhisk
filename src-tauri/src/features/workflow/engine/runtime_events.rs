@@ -212,4 +212,10 @@ pub fn emit_transition_events(
         }
     }
     emit_workflow_run_updated(app, runtime, run);
+    if !persisted_events.is_empty() {
+        emit_workflow_issue_timeline_changed(app, run.issue_id, None);
+        if let Some(rt) = runtime {
+            rt.notify_outbox_worker();
+        }
+    }
 }

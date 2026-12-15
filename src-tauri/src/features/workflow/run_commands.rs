@@ -195,6 +195,9 @@ pub(crate) fn bootstrap_workflow_runtime(
     data_dir: PathBuf,
 ) {
     state.workflow_runtime.set_app_handle(app_handle);
+    state
+        .workflow_runtime
+        .set_outbox_worker(state.outbox_worker.clone());
     let gate_token = state.workflow_runtime.get_or_init_gate_token().to_string();
     let sock_path = workflow_gate_socket_path(&data_dir);
     let sock_data_dir = data_dir.clone();

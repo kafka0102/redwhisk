@@ -8,6 +8,7 @@ use crate::agent::session_registry::AgentSessionRegistry;
 use crate::agent_skill::index::AgentSkillIndex;
 use crate::features::agent_session::TuiHookSocketIdentity;
 use crate::features::code_language::CodeLanguageHostRegistry;
+use crate::features::issue::OutboxWorkerHandle;
 use crate::features::project::repo_icon::ProjectIconCache;
 use crate::features::project_terminal::ProjectTerminalRegistry;
 use crate::features::workflow::engine::runtime_manager::WorkflowRuntimeManager;
@@ -25,6 +26,7 @@ pub struct AppState {
     /// 运中的结构化 agent 会话句柄注册表（Codex / 未来 Claude 等共用）。
     pub agent_sessions: AgentSessionRegistry,
     pub workflow_runtime: WorkflowRuntimeManager,
+    pub outbox_worker: OutboxWorkerHandle,
     pub project_icons: Arc<ProjectIconCache>,
     /// listener 绑定失败时为 false：本机状态通道不可用。
     tui_hook_channel_available: AtomicBool,
@@ -44,6 +46,7 @@ impl AppState {
             agent_event_broadcaster: AgentEventBroadcaster::new(),
             agent_sessions: AgentSessionRegistry::new(),
             workflow_runtime: WorkflowRuntimeManager::new(),
+            outbox_worker: OutboxWorkerHandle::new(),
             project_icons: Arc::new(ProjectIconCache::new()),
             tui_hook_channel_available: AtomicBool::new(false),
             tui_hook_socket_identity: Mutex::new(None),

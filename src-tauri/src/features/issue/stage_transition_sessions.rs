@@ -22,7 +22,9 @@ use crate::types::agent_session::AgentSessionStatus;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{AdvanceIssueStatusInput, IssueRecord};
 use crate::types::session_event::SessionEventType;
-use crate::types::workflow_run::{WorkflowRunListFilter, WorkflowRunStatus};
+use crate::types::workflow_run::{
+    WorkflowRunEventRecord, WorkflowRunEventType, WorkflowRunListFilter, WorkflowRunStatus,
+};
 
 use super::service::IssueService;
 use super::session_runtime_cleanup::{
@@ -313,6 +315,28 @@ pub(super) fn cancel_active_workflow_runs_for_issue_in_transaction(
                 params![run_id, issue_id, project_id, payload, updated_at],
             )
             .map_err(issue_database_error)?;
+        let seq = transaction.last_insert_rowid();
+        let cancel_event = WorkflowRunEventRecord {
+            seq,
+            run_id,
+            issue_id,
+            project_id,
+            node_id: None,
+            event_type: WorkflowRunEventType::RunFinished,
+            attempt: 0,
+            rework_count: 0,
+            payload: json!({
+                "status": "cancelled",
+                "reason": reason,
+            }),
+            created_at: updated_at,
+        };
+        super::progress_sync::sync_workflow_progress_in_transaction(
+            transaction,
+            run_id,
+            &[cancel_event],
+            updated_at,
+        )?;
         cancelled_ids.push(run_id);
     }
     Ok(cancelled_ids)
@@ -363,6 +387,10 @@ fn cancel_runs_after_issue_status_change(
         if previous_active_run_ids.contains(&run.id) {
             workflow_runtime.cancel_run_scripts(run.id);
             emit_workflow_run_updated(app, Some(workflow_runtime), &run);
+            if let Some(app_handle) = app {
+                super::emit_issue_timeline_changed(app_handle, Some(issue_id), None);
+            }
+            workflow_runtime.notify_outbox_worker();
         }
     }
 }
