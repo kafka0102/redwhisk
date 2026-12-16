@@ -1,10 +1,10 @@
 use std::fs;
-use std::io::Cursor;
+use std::io::{Cursor, ErrorKind};
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -337,4 +337,130 @@ fn gate_mcp_socket_ownership_cleanup_and_env_validation() {
     })
     .is_err());
     assert_eq!(run_gate_mcp_command_from_process(), 1);
+}
+
+#[test]
+fn gate_mcp_blocking_accept_handles_requests_without_idle_spinning() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let sock_path = workflow_gate_socket_path(tmp.path());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_ref = Arc::clone(&calls);
+    let server =
+        WorkflowGateSocketServer::bind_with_handler(&sock_path, "tok".into(), move |req| {
+            calls_ref.fetch_add(1, Ordering::SeqCst);
+            GateSubmissionOutcome {
+                accepted: true,
+                error_code: None,
+                message: Some(req.node_id),
+                data: None,
+            }
+        })
+        .expect("bind gate socket");
+
+    std::thread::sleep(Duration::from_millis(60));
+    assert_eq!(
+        server.accept_loops_for_test(),
+        1,
+        "idle server must block in accept() with zero polling wakeups"
+    );
+
+    let resp = send_gate_request(
+        server.path(),
+        &GateSocketRequest {
+            token: "tok".to_string(),
+            mode: GateMcpMode::Node,
+            run_id: 9,
+            node_id: "gate-block".to_string(),
+            attempt: 1,
+            member_id: None,
+            action: GateSocketAction::SubmitGateResult(GateSubmissionPayload {
+                decision: "pass".to_string(),
+                summary: "ok".to_string(),
+                action_required: None,
+                artifacts: vec![],
+                findings: vec![],
+            }),
+        },
+        Duration::from_secs(2),
+    )
+    .expect("blocking accept handles request");
+    assert!(resp.accepted);
+    assert_eq!(resp.message.as_deref(), Some("gate-block"));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn gate_mcp_drop_without_clients_exits_promptly_and_removes_socket() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let sock_path = workflow_gate_socket_path(tmp.path());
+    let server = WorkflowGateSocketServer::bind_with_handler(&sock_path, "tok".into(), |_| {
+        panic!("drop wakeup must not invoke handler")
+    })
+    .expect("bind gate socket");
+    let handled_streams = server.handled_streams_handle_for_test();
+    assert!(sock_path.exists());
+
+    let started = Instant::now();
+    drop(server);
+    assert!(
+        started.elapsed() < Duration::from_millis(200),
+        "drop must wake blocking accept and join promptly"
+    );
+    assert_eq!(
+        handled_streams.load(Ordering::SeqCst),
+        0,
+        "drop wakeup stream must break before handle_client_stream"
+    );
+    assert!(!sock_path.exists());
+}
+
+#[test]
+fn gate_mcp_drop_after_external_takeover_does_not_connect_or_remove_new_socket() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let sock_path = workflow_gate_socket_path(tmp.path());
+    let old_server =
+        WorkflowGateSocketServer::bind_with_handler(&sock_path, "tok-old".into(), |_| ok_outcome())
+            .expect("bind old server");
+
+    fs::remove_file(&sock_path).expect("unlink old socket");
+    let takeover = UnixListener::bind(&sock_path).expect("bind takeover listener");
+    takeover.set_nonblocking(true).expect("set nonblocking");
+
+    let started = Instant::now();
+    drop(old_server);
+    assert!(started.elapsed() < Duration::from_millis(200));
+    assert!(sock_path.exists(), "must not remove takeover socket");
+    assert!(
+        matches!(takeover.accept(), Err(err) if err.kind() == ErrorKind::WouldBlock),
+        "old server drop must not connect to takeover socket"
+    );
+
+    let _client = UnixStream::connect(&sock_path).expect("takeover listener still accepts");
+    assert!(takeover.accept().is_ok());
+    drop(takeover);
+
+    let new_server =
+        WorkflowGateSocketServer::bind_with_handler(&sock_path, "tok-new".into(), |_| ok_outcome())
+            .expect("bind new server");
+    let resp = send_gate_request(
+        new_server.path(),
+        &GateSocketRequest {
+            token: "tok-new".to_string(),
+            mode: GateMcpMode::Node,
+            run_id: 12,
+            node_id: "node-new".to_string(),
+            attempt: 1,
+            member_id: None,
+            action: GateSocketAction::SubmitGateResult(GateSubmissionPayload {
+                decision: "pass".to_string(),
+                summary: "new ok".to_string(),
+                action_required: None,
+                artifacts: vec![],
+                findings: vec![],
+            }),
+        },
+        Duration::from_secs(2),
+    )
+    .expect("new server handles request");
+    assert!(resp.accepted);
 }

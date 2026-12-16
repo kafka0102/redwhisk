@@ -1,8 +1,12 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::{PtyCommandMode, PtySessionManager, PtySpawnRequest};
+use super::{
+    accepts_proactive_theme_osc, PtyCommandMode, PtySessionManager, PtySpawnRequest,
+    TerminalBackgroundTheme,
+};
 use crate::agent::command_detector::pin_test_interactive_shell_path;
+use crate::agent::pty_osc_color_reply::format_theme_osc_color_reports;
 use crate::agent::test_support::pty_test_lock;
 
 #[test]
@@ -209,4 +213,177 @@ fn queue_output_chunk_does_not_coalesce_across_restore_boundary() {
     assert_eq!(events[1].data, b"live-part");
 
     let _ = manager.kill(79);
+}
+
+#[test]
+fn coalesce_thread_flushes_pending_chunk_via_condvar_without_manual_flush() {
+    use std::sync::atomic::AtomicU64;
+
+    let manager = PtySessionManager::new();
+    let emitted = Arc::new(Mutex::new(Vec::new()));
+    let emitted_clone = Arc::clone(&emitted);
+    manager.set_output_sink(move |event| {
+        emitted_clone.lock().expect("lock emitted").push(event);
+    });
+
+    let boundary = AtomicU64::new(0);
+    super::queue_output_chunk(&manager.store, 3, 101, 1, b"coalesced-chunk", &boundary);
+
+    let deadline = Instant::now() + Duration::from_millis(250);
+    while Instant::now() < deadline {
+        if !emitted.lock().expect("lock emitted").is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    let events = emitted.lock().expect("lock emitted");
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].session_id, 101);
+    assert_eq!(events[0].data, b"coalesced-chunk");
+}
+
+#[test]
+fn coalesce_thread_exits_only_after_last_manager_clone_drops() {
+    use std::sync::atomic::AtomicU64;
+
+    let manager_1 = PtySessionManager::new();
+    let manager_2 = manager_1.clone();
+    let weak_store = Arc::downgrade(&manager_1.store);
+
+    let emitted = Arc::new(Mutex::new(Vec::new()));
+    let emitted_clone = Arc::clone(&emitted);
+    manager_2.set_output_sink(move |event| {
+        emitted_clone.lock().expect("lock emitted").push(event);
+    });
+
+    drop(manager_1);
+    std::thread::sleep(Duration::from_millis(25));
+    assert!(
+        weak_store.strong_count() > 0,
+        "coalesce thread must stay alive while another PtySessionManager clone exists"
+    );
+
+    let boundary = AtomicU64::new(0);
+    super::queue_output_chunk(&manager_2.store, 3, 102, 1, b"still-alive", &boundary);
+    let flush_deadline = Instant::now() + Duration::from_millis(250);
+    while Instant::now() < flush_deadline {
+        if !emitted.lock().expect("lock emitted").is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(emitted.lock().expect("lock emitted").len(), 1);
+
+    drop(manager_2);
+    let exit_deadline = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < exit_deadline {
+        if weak_store.strong_count() == 0 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        weak_store.strong_count(),
+        0,
+        "coalesce thread must exit after last PtySessionManager clone drops"
+    );
+}
+
+#[test]
+fn coalesce_thread_re_waits_remaining_window_on_early_wakeup() {
+    let manager = PtySessionManager::new();
+    let emitted = Arc::new(Mutex::new(Vec::new()));
+    let emitted_clone = Arc::clone(&emitted);
+    manager.set_output_sink(move |event| {
+        emitted_clone.lock().expect("lock emitted").push(event);
+    });
+
+    {
+        let mut pending = manager
+            .store
+            .pending_emits
+            .lock()
+            .expect("lock pending_emits");
+        pending.entries.insert(
+            103,
+            super::PendingEmit {
+                project_id: 3,
+                session_id: 103,
+                sequence: 1,
+                data: b"delayed-window".to_vec(),
+                first_at: Instant::now() + Duration::from_millis(30),
+            },
+        );
+    }
+    manager.store.coalesce_cvar.notify_one();
+
+    std::thread::sleep(Duration::from_millis(12));
+    assert!(
+        emitted.lock().expect("lock emitted").is_empty(),
+        "early wakeup before EMIT_COALESCE_MAX_MS must re-wait instead of flushing prematurely"
+    );
+
+    let deadline = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < deadline {
+        if !emitted.lock().expect("lock emitted").is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let events = emitted.lock().expect("lock emitted");
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].session_id, 103);
+    assert_eq!(events[0].data, b"delayed-window");
+}
+
+#[test]
+fn grok_tui_does_not_accept_proactive_theme_osc() {
+    assert!(!accepts_proactive_theme_osc(
+        PtyCommandMode::ExecReplace,
+        "grok"
+    ));
+    assert!(!accepts_proactive_theme_osc(
+        PtyCommandMode::ExecReplace,
+        "/opt/homebrew/bin/grok --always-approve"
+    ));
+    assert!(!accepts_proactive_theme_osc(
+        PtyCommandMode::ExecReplace,
+        "\"/usr/local/bin/grok\""
+    ));
+    assert!(accepts_proactive_theme_osc(
+        PtyCommandMode::ExecReplace,
+        "codex"
+    ));
+    assert!(accepts_proactive_theme_osc(
+        PtyCommandMode::ExecReplace,
+        "/usr/local/bin/claude"
+    ));
+    assert!(!accepts_proactive_theme_osc(
+        PtyCommandMode::InteractiveRun,
+        "zsh"
+    ));
+    assert!(!accepts_proactive_theme_osc(
+        PtyCommandMode::InteractiveRun,
+        "grok"
+    ));
+}
+
+#[test]
+fn set_theme_swallows_writer_errors_and_continues() {
+    let manager = PtySessionManager::new();
+    manager.insert_failing_session_for_test(1);
+    let ok_buf = manager.insert_capturing_session_for_test(2);
+
+    manager.set_theme(TerminalBackgroundTheme::Light);
+
+    let expected = format_theme_osc_color_reports(TerminalBackgroundTheme::Light);
+    assert_eq!(
+        ok_buf.lock().expect("ok buf").as_slice(),
+        expected.as_slice()
+    );
+    assert_eq!(manager.theme_for_test(), TerminalBackgroundTheme::Light);
+
+    let _ = manager.kill(1);
+    let _ = manager.kill(2);
 }

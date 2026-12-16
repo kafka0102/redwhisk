@@ -4,6 +4,8 @@ use std::net::Shutdown;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -22,7 +24,6 @@ use super::protocol::{GateMcpMode, GateSubmissionOutcome, GateSubmissionPayload}
 pub const WORKFLOW_GATE_SOCKET_FILE_NAME: &str = "workflow-gate.sock";
 const MAX_SOCKET_LINE_BYTES: u64 = 262_144;
 const SOCKET_IO_TIMEOUT: Duration = Duration::from_secs(5);
-const ACCEPT_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GateSocketIdentity {
@@ -82,6 +83,10 @@ pub struct WorkflowGateSocketServer {
     identity: Option<GateSocketIdentity>,
     stop_flag: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
+    #[cfg(test)]
+    accept_loops: Arc<AtomicUsize>,
+    #[cfg(test)]
+    handled_streams: Arc<AtomicUsize>,
 }
 
 impl WorkflowGateSocketServer {
@@ -104,36 +109,76 @@ impl WorkflowGateSocketServer {
             .map_err(|err| format!("failed to bind workflow gate socket: {err}"))?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))
             .map_err(|err| format!("failed to set socket permissions: {err}"))?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|err| format!("failed to configure nonblocking listener: {err}"))?;
         let identity = socket_file_identity(path);
         let stop_flag = Arc::new(AtomicBool::new(false));
         let loop_stop = Arc::clone(&stop_flag);
         let handler = Arc::new(handler);
+        #[cfg(test)]
+        let accept_loops = Arc::new(AtomicUsize::new(0));
+        #[cfg(test)]
+        let loop_accept_loops = Arc::clone(&accept_loops);
+        #[cfg(test)]
+        let handled_streams = Arc::new(AtomicUsize::new(0));
+        #[cfg(test)]
+        let loop_handled_streams = Arc::clone(&handled_streams);
         let worker = thread::spawn(move || {
-            serve_connections(listener, expected_token, handler, loop_stop);
+            serve_connections(
+                listener,
+                expected_token,
+                handler,
+                loop_stop,
+                #[cfg(test)]
+                loop_accept_loops,
+                #[cfg(test)]
+                loop_handled_streams,
+            );
         });
         Ok(Self {
             path: path.to_path_buf(),
             identity,
             stop_flag,
             worker: Some(worker),
+            #[cfg(test)]
+            accept_loops,
+            #[cfg(test)]
+            handled_streams,
         })
     }
 
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    #[cfg(test)]
+    pub(crate) fn accept_loops_for_test(&self) -> usize {
+        self.accept_loops.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn handled_streams_handle_for_test(&self) -> Arc<AtomicUsize> {
+        Arc::clone(&self.handled_streams)
+    }
 }
 
 impl Drop for WorkflowGateSocketServer {
     fn drop(&mut self) {
         self.stop_flag.store(true, Ordering::SeqCst);
-        if let Some(handle) = self.worker.take() {
-            let _ = handle.join();
+        let owns_socket =
+            self.identity.is_some() && socket_file_identity(&self.path) == self.identity;
+        if owns_socket {
+            let wake_result = UnixStream::connect(&self.path);
+            if wake_result.is_ok()
+                || matches!(
+                    wake_result,
+                    Err(ref err) if err.kind() == ErrorKind::ConnectionRefused
+                )
+            {
+                if let Some(handle) = self.worker.take() {
+                    let _ = handle.join();
+                }
+            }
+            let _ = remove_owned_socket_file(&self.path, self.identity);
         }
-        let _ = remove_owned_socket_file(&self.path, self.identity);
     }
 }
 
@@ -192,19 +237,25 @@ fn serve_connections<F>(
     expected_token: String,
     handler: Arc<F>,
     stop_flag: Arc<AtomicBool>,
+    #[cfg(test)] accept_loops: Arc<AtomicUsize>,
+    #[cfg(test)] handled_streams: Arc<AtomicUsize>,
 ) where
     F: Fn(GateSocketRequest) -> GateSubmissionOutcome + Send + Sync + 'static,
 {
-    while !stop_flag.load(Ordering::Relaxed) {
-        match listener.accept() {
-            Ok((stream, _)) => handle_client_stream(stream, &expected_token, handler.as_ref()),
-            Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                thread::sleep(ACCEPT_POLL_INTERVAL);
-            }
-            Err(_) => {
-                thread::sleep(ACCEPT_POLL_INTERVAL);
-            }
+    while !stop_flag.load(Ordering::SeqCst) {
+        #[cfg(test)]
+        accept_loops.fetch_add(1, Ordering::SeqCst);
+        let stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        };
+        if stop_flag.load(Ordering::SeqCst) {
+            break;
         }
+        #[cfg(test)]
+        handled_streams.fetch_add(1, Ordering::SeqCst);
+        handle_client_stream(stream, &expected_token, handler.as_ref());
     }
 }
 

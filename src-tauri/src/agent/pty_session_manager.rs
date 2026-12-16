@@ -10,7 +10,7 @@ use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -47,7 +47,6 @@ const LOG_TRIM_CHECK_EVERY_BYTES: usize = 8 * 1024 * 1024;
 const EMIT_COALESCE_MAX_BYTES: usize = 64 * 1024;
 // 交互回显优先：合并窗口过大会让 TUI 输入（如 grok）感觉“粘滞”。
 const EMIT_COALESCE_MAX_MS: u64 = 4;
-const COALESCE_TICK_MS: u64 = 2;
 /// spawn→register 窗口内挂载 reader 用的临时 id 起点。
 ///
 /// 必须与项目终端 registry 分配的 session id（同为负值、从 -1 递减）完全不相交：
@@ -61,6 +60,23 @@ const PTY_PENDING_ID_BASE: i64 = -1_000_000_000;
 #[derive(Clone)]
 pub struct PtySessionManager {
     store: Arc<PtySessionStore>,
+    _coalesce_guard: Arc<CoalesceShutdownGuard>,
+}
+
+struct CoalesceShutdownGuard(Arc<PtySessionStore>);
+
+impl Drop for CoalesceShutdownGuard {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.0.pending_emits.lock() {
+            state.shutdown = true;
+        }
+        self.0.coalesce_cvar.notify_one();
+    }
+}
+
+struct PendingEmitState {
+    entries: HashMap<i64, PendingEmit>,
+    shutdown: bool,
 }
 
 struct PtySessionStore {
@@ -68,7 +84,8 @@ struct PtySessionStore {
     output_sink: Mutex<Option<Arc<dyn Fn(PtyOutputEvent) + Send + Sync>>>,
     title_sink: Mutex<Option<crate::agent::pty_title_writer::PtyTitleSink>>,
     subscribers: Mutex<HashMap<i64, usize>>,
-    pending_emits: Mutex<HashMap<i64, PendingEmit>>,
+    pending_emits: Mutex<PendingEmitState>,
+    coalesce_cvar: Condvar,
     app_theme: Mutex<TerminalBackgroundTheme>,
     /// 递减的负 id，专供 spawn→register 窗口内挂载 reader。
     next_pending_id: AtomicI64,
@@ -227,7 +244,11 @@ impl PtySessionManager {
             output_sink: Mutex::new(None),
             title_sink: Mutex::new(None),
             subscribers: Mutex::new(HashMap::new()),
-            pending_emits: Mutex::new(HashMap::new()),
+            pending_emits: Mutex::new(PendingEmitState {
+                entries: HashMap::new(),
+                shutdown: false,
+            }),
+            coalesce_cvar: Condvar::new(),
             // 前端未同步前的保守默认：与无 COLORFGBG 时多数 CLI 的 dark fallback 等价，
             // 避免极端时序下误判为 light 导致深色背景上输出不可见。
             app_theme: Mutex::new(TerminalBackgroundTheme::Dark),
@@ -239,7 +260,10 @@ impl PtySessionManager {
             kill_failures: Mutex::new(HashSet::new()),
         });
         spawn_coalesce_thread(Arc::clone(&store));
-        Self { store }
+        Self {
+            _coalesce_guard: Arc::new(CoalesceShutdownGuard(Arc::clone(&store))),
+            store,
+        }
     }
 
     /// 更新终端背景主题：
@@ -941,6 +965,7 @@ impl PtySessionManager {
             .ok()
             .and_then(|pending_emits| {
                 pending_emits
+                    .entries
                     .get(&session_id)
                     .map(|pending| pending.sequence <= delta.sequence)
             })
@@ -1090,9 +1115,50 @@ fn run_reader_loop(
 }
 
 fn spawn_coalesce_thread(store: Arc<PtySessionStore>) {
-    thread::spawn(move || loop {
-        thread::sleep(Duration::from_millis(COALESCE_TICK_MS));
-        flush_due_pending(&store);
+    thread::spawn(move || {
+        let max_window = Duration::from_millis(EMIT_COALESCE_MAX_MS);
+        let Ok(mut state) = store.pending_emits.lock() else {
+            return;
+        };
+        while !state.shutdown {
+            if state.entries.is_empty() {
+                let Ok(guard) = store.coalesce_cvar.wait(state) else {
+                    return;
+                };
+                state = guard;
+                continue;
+            }
+            let mut due_ids = Vec::new();
+            let mut min_rem: Option<Duration> = None;
+            for (&session_id, pending) in &state.entries {
+                let elapsed = pending.first_at.elapsed();
+                if pending.data.len() >= EMIT_COALESCE_MAX_BYTES || elapsed >= max_window {
+                    due_ids.push(session_id);
+                } else {
+                    let rem = max_window - elapsed;
+                    min_rem = Some(min_rem.map_or(rem, |m| m.min(rem)));
+                }
+            }
+            if !due_ids.is_empty() {
+                let drained: Vec<_> = due_ids
+                    .into_iter()
+                    .filter_map(|id| state.entries.remove(&id))
+                    .collect();
+                drop(state);
+                for pending in drained {
+                    emit_pending_event(&store, pending);
+                }
+                let Ok(guard) = store.pending_emits.lock() else {
+                    return;
+                };
+                state = guard;
+            } else if let Some(wait_for) = min_rem {
+                let Ok((guard, _)) = store.coalesce_cvar.wait_timeout(state, wait_for) else {
+                    return;
+                };
+                state = guard;
+            }
+        }
     });
 }
 
@@ -1114,17 +1180,19 @@ fn queue_output_chunk(
     restore_boundary_sequence: &AtomicU64,
 ) {
     let mut split_evicted: Option<PendingEmit> = None;
-    let should_flush = {
+    let (should_flush, inserted_new) = {
         let Ok(mut pending_emits) = store.pending_emits.lock() else {
             return;
         };
         let restore_boundary = restore_boundary_sequence.load(Ordering::Acquire);
-        if let Some(existing) = pending_emits.get(&session_id) {
+        if let Some(existing) = pending_emits.entries.get(&session_id) {
             if existing.sequence <= restore_boundary && sequence > restore_boundary {
-                split_evicted = pending_emits.remove(&session_id);
+                split_evicted = pending_emits.entries.remove(&session_id);
             }
         }
+        let inserted_new = !pending_emits.entries.contains_key(&session_id);
         let entry = pending_emits
+            .entries
             .entry(session_id)
             .or_insert_with(|| PendingEmit {
                 project_id,
@@ -1137,8 +1205,9 @@ fn queue_output_chunk(
         entry.session_id = session_id;
         entry.sequence = sequence;
         entry.data.extend_from_slice(data);
-        entry.data.len() >= EMIT_COALESCE_MAX_BYTES
-            || entry.first_at.elapsed() >= Duration::from_millis(EMIT_COALESCE_MAX_MS)
+        let should_flush = entry.data.len() >= EMIT_COALESCE_MAX_BYTES
+            || entry.first_at.elapsed() >= Duration::from_millis(EMIT_COALESCE_MAX_MS);
+        (should_flush, inserted_new)
     };
 
     if let Some(evicted) = split_evicted {
@@ -1146,26 +1215,8 @@ fn queue_output_chunk(
     }
     if should_flush {
         flush_pending_session(store, session_id);
-    }
-}
-
-fn flush_due_pending(store: &PtySessionStore) {
-    let due_sessions = {
-        let Ok(pending_emits) = store.pending_emits.lock() else {
-            return;
-        };
-        pending_emits
-            .iter()
-            .filter(|(_, pending)| {
-                pending.first_at.elapsed() >= Duration::from_millis(EMIT_COALESCE_MAX_MS)
-                    || pending.data.len() >= EMIT_COALESCE_MAX_BYTES
-            })
-            .map(|(session_id, _)| *session_id)
-            .collect::<Vec<_>>()
-    };
-
-    for session_id in due_sessions {
-        flush_pending_session(store, session_id);
+    } else if inserted_new {
+        store.coalesce_cvar.notify_one();
     }
 }
 
@@ -1188,7 +1239,7 @@ fn flush_pending_session(store: &PtySessionStore, session_id: i64) {
         let Ok(mut pending_emits) = store.pending_emits.lock() else {
             return;
         };
-        pending_emits.remove(&session_id)
+        pending_emits.entries.remove(&session_id)
     };
     let Some(pending) = pending else {
         return;
@@ -1198,7 +1249,7 @@ fn flush_pending_session(store: &PtySessionStore, session_id: i64) {
 
 fn discard_pending_session(store: &PtySessionStore, session_id: i64) {
     if let Ok(mut pending_emits) = store.pending_emits.lock() {
-        pending_emits.remove(&session_id);
+        pending_emits.entries.remove(&session_id);
     }
 }
 
@@ -1617,9 +1668,9 @@ impl Write for CapturingWriter {
 #[cfg(test)]
 mod tests {
     use super::{
-        accepts_proactive_theme_osc, build_shell_command_line, build_shell_keepalive_command_line,
-        read_terminal_snapshot, reset_terminal_snapshot_bytes, terminal_snapshot_bytes,
-        trim_log_file, PtyCommandMode, PtySessionManager, TerminalBackgroundTheme,
+        build_shell_command_line, build_shell_keepalive_command_line, read_terminal_snapshot,
+        reset_terminal_snapshot_bytes, terminal_snapshot_bytes, trim_log_file, PtySessionManager,
+        TerminalBackgroundTheme,
     };
     use crate::agent::pty_osc_color_reply::format_theme_osc_color_reports;
     use crate::agent::test_support::{pty_test_lock, wait_for_pty_marker};
@@ -2163,57 +2214,6 @@ mod tests {
         manager.set_theme(TerminalBackgroundTheme::Light);
         assert_eq!(buf.lock().expect("buf").as_slice(), once.as_slice());
         let _ = manager.kill(7);
-    }
-
-    #[test]
-    fn grok_tui_does_not_accept_proactive_theme_osc() {
-        assert!(!accepts_proactive_theme_osc(
-            PtyCommandMode::ExecReplace,
-            "grok"
-        ));
-        assert!(!accepts_proactive_theme_osc(
-            PtyCommandMode::ExecReplace,
-            "/opt/homebrew/bin/grok --always-approve"
-        ));
-        assert!(!accepts_proactive_theme_osc(
-            PtyCommandMode::ExecReplace,
-            "\"/usr/local/bin/grok\""
-        ));
-        assert!(accepts_proactive_theme_osc(
-            PtyCommandMode::ExecReplace,
-            "codex"
-        ));
-        assert!(accepts_proactive_theme_osc(
-            PtyCommandMode::ExecReplace,
-            "/usr/local/bin/claude"
-        ));
-        assert!(!accepts_proactive_theme_osc(
-            PtyCommandMode::InteractiveRun,
-            "zsh"
-        ));
-        assert!(!accepts_proactive_theme_osc(
-            PtyCommandMode::InteractiveRun,
-            "grok"
-        ));
-    }
-
-    #[test]
-    fn set_theme_swallows_writer_errors_and_continues() {
-        let manager = PtySessionManager::new();
-        manager.insert_failing_session_for_test(1);
-        let ok_buf = manager.insert_capturing_session_for_test(2);
-
-        manager.set_theme(TerminalBackgroundTheme::Light);
-
-        let expected = format_theme_osc_color_reports(TerminalBackgroundTheme::Light);
-        assert_eq!(
-            ok_buf.lock().expect("ok buf").as_slice(),
-            expected.as_slice()
-        );
-        assert_eq!(manager.theme_for_test(), TerminalBackgroundTheme::Light);
-
-        let _ = manager.kill(1);
-        let _ = manager.kill(2);
     }
 }
 
