@@ -566,12 +566,16 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     await user.click(advToggle);
     expect(listAgentProfileModelsMock).toHaveBeenCalledTimes(1);
 
-    // Switch to direct mode to verify empty summary fallback
+    // Switch to direct mode to verify selected skill without rendering summary bar
     await user.click(within(dialog).getByRole("button", { name: "单 Agent" }));
-    const summaryStrip = await within(dialog).findByTestId(
-      "launch-direct-skill-summary",
-    );
-    expect(summaryStrip).toHaveTextContent("no-summary-skill");
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole("combobox", { name: "执行技能" }),
+      ).toHaveTextContent("no-summary-skill");
+    });
+    expect(
+      within(dialog).queryByTestId("launch-direct-skill-summary"),
+    ).toBeNull();
 
     // Reopen completed issue with null linkedSessionAgentProfileId in current_branch mode
     rerender(

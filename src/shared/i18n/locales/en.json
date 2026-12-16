@@ -727,8 +727,6 @@
     "launchAdvancedReset": "Reset defaults",
     "launchStepAgentAria": "{{stepName}} agent",
     "launchStepModelAria": "{{stepName}} model",
-    "launchDirectSkillLabel": "Skill (optional)",
-    "launchDirectSkillRecommendedLabel": "Execution skill (optional · prioritized by labels)",
     "launchSkillLocal": "Local",
     "launchSkillManaged": "Managed",
     "launchNoSkill": "No skill",

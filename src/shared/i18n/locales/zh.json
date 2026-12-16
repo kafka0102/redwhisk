@@ -727,8 +727,6 @@
     "launchAdvancedReset": "恢复默认",
     "launchStepAgentAria": "{{stepName}} 智能体",
     "launchStepModelAria": "{{stepName}} 模型",
-    "launchDirectSkillLabel": "执行技能（可选）",
-    "launchDirectSkillRecommendedLabel": "执行技能（可选 · 已按标签优先排序并默认首项）",
     "launchSkillLocal": "本机",
     "launchSkillManaged": "托管",
     "launchNoSkill": "不使用技能",

@@ -226,9 +226,17 @@ async function runLaunchDialog(root) {
   checkNoOverflow(advBox, "advanced override box", failures);
   checkNoOverflow(dialog, "launch dialog with advanced open", failures);
 
-  // 4. 切换单 Agent Tab，打开技能 Select 测量长名称与 1 行摘要截断
+  // 4. 切换单 Agent Tab，校验智能体触发器无 scope 后缀、技能标签为执行技能且不渲染摘要栏
   const directTab = [...dialog.querySelectorAll(".launch-mode-tab")].find((b) => b.textContent.includes("单 Agent"));
   press(directTab);
+  const agentTrigger = await waitFor(() => document.getElementById("run-agent-profile"), "direct agent select");
+  if (/\\((Global|Project)\\)/.test(agentTrigger.textContent || "")) {
+    failures.push("direct agent trigger unexpectedly included scope suffix: " + agentTrigger.textContent);
+  }
+  const skillLabel = dialog.querySelector('label[for="run-direct-skill"]');
+  if (!skillLabel || (skillLabel.textContent || "").trim() !== "执行技能") {
+    failures.push("direct skill label expected 执行技能, got " + (skillLabel ? skillLabel.textContent : "missing"));
+  }
   const skillTrigger = await waitFor(() => document.getElementById("run-direct-skill"), "direct skill select");
   await sleep(50);
 
@@ -267,19 +275,8 @@ async function runLaunchDialog(root) {
     await waitFor(() => skillTrigger.getAttribute("aria-expanded") !== "true", "skill popup 2 closed");
   }
 
-  const summaryBar = await waitFor(() => dialog.querySelector('[data-testid="launch-direct-skill-summary"]'), "skill summary bar");
-  await sleep(40);
-  checkNoOverflow(summaryBar, "skill summary bar", failures);
-  const summarySpan = summaryBar.querySelector(":scope > span.truncate");
-  if (!summarySpan) {
-    failures.push("skill summary span missing");
-  } else {
-    if (summarySpan.scrollWidth <= summarySpan.clientWidth) {
-      failures.push("long skill summary did not truncate");
-    }
-    if (summarySpan.getBoundingClientRect().height > 24) {
-      failures.push("skill summary wrapped past 1 line: height=" + summarySpan.getBoundingClientRect().height);
-    }
+  if (dialog.querySelector('[data-testid="launch-direct-skill-summary"]') !== null) {
+    failures.push("launch-direct-skill-summary should not be rendered");
   }
   checkNoOverflow(dialog, "launch dialog direct mode", failures);
 
@@ -341,7 +338,7 @@ describe("Issues T05 智能启动弹窗 Portal 与下拉宽度真实浏览器验
   });
 
   it(
-    "在 .activity-keep-alive-host[hidden] 下 Portal 挂载可见，双模式 Select 弹层不超宽，高级配置不溢出且单 Agent 技能摘要单行截断",
+    "在 .activity-keep-alive-host[hidden] 下 Portal 挂载可见，双模式 Select 弹层不超宽，高级配置不溢出且单 Agent 无 scope 后缀与技能摘要栏",
     async () => {
       const measured = await runChromeReactMeasurement<LaunchDialogMeasurement>(
         {

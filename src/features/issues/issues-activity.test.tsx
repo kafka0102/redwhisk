@@ -2451,8 +2451,8 @@ describe("IssuesActivity", () => {
 
     const options = await screen.findAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual([
-      "Later Global (Global)",
-      "Project Codex (Project)",
+      "Later Global",
+      "Project Codex",
     ]);
   });
 
@@ -2508,9 +2508,9 @@ describe("IssuesActivity", () => {
       within(dialog).getByRole("heading", { name: "Launch Execution" }),
     ).toBeInTheDocument();
     expect(within(dialog).getByLabelText("Agent profile")).toHaveTextContent(
-      "Global Codex (Global)",
+      "Global Codex",
     );
-    expect(within(dialog).getByLabelText("Skill (optional)")).toHaveTextContent(
+    expect(within(dialog).getByLabelText("Execution skill")).toHaveTextContent(
       "bmad-dev-story",
     );
     expect(within(dialog).getByLabelText("Development mode")).toHaveTextContent(
@@ -3646,7 +3646,7 @@ describe("IssuesActivity", () => {
 
     const { dialog } = await openExistingIssueRunDialog(user);
     expect(within(dialog).getByLabelText("Agent profile")).toHaveTextContent(
-      "Global Codex (Global)",
+      "Global Codex",
     );
   });
 
@@ -3686,7 +3686,7 @@ describe("IssuesActivity", () => {
 
     const { dialog } = await openExistingIssueRunDialog(user);
     expect(within(dialog).getByLabelText("Agent profile")).toHaveTextContent(
-      "Global Codex (Global)",
+      "Global Codex",
     );
   });
 
@@ -3736,7 +3736,7 @@ describe("IssuesActivity", () => {
     await selectShadcnOption(
       user,
       within(restored),
-      "Skill (optional)",
+      "Execution skill",
       "No skill",
     );
     await user.click(within(restored).getByRole("button", { name: "Start" }));
@@ -3765,7 +3765,7 @@ describe("IssuesActivity", () => {
     await selectShadcnOption(
       user,
       within(dialog),
-      "Skill (optional)",
+      "Execution skill",
       "No skill",
     );
     await user.click(within(dialog).getByRole("button", { name: "Start" }));
@@ -3798,7 +3798,7 @@ describe("IssuesActivity", () => {
     renderIssuesActivity();
 
     const { dialog } = await openExistingIssueRunDialog(user);
-    expect(within(dialog).getByLabelText("Skill (optional)")).toHaveTextContent(
+    expect(within(dialog).getByLabelText("Execution skill")).toHaveTextContent(
       "No skill",
     );
   });
@@ -3835,7 +3835,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity();
     const { dialog } = await openExistingIssueRunDialog(user);
-    expect(within(dialog).getByLabelText("Skill (optional)")).toHaveTextContent(
+    expect(within(dialog).getByLabelText("Execution skill")).toHaveTextContent(
       "skill-b",
     );
   });
@@ -3848,7 +3848,7 @@ describe("IssuesActivity", () => {
     }));
     renderIssuesActivity();
     const { dialog } = await openExistingIssueRunDialog(user);
-    expect(within(dialog).getByLabelText("Skill (optional)")).toHaveTextContent(
+    expect(within(dialog).getByLabelText("Execution skill")).toHaveTextContent(
       "bmad-dev-story",
     );
   });
@@ -7484,7 +7484,7 @@ describe("Run Dialog 启动期模型选择", () => {
       user,
       within(dialog),
       "Agent profile",
-      "Project Codex (Project)",
+      "Project Codex",
     );
 
     expect(listAgentProfileModelsMock).toHaveBeenCalledTimes(2);

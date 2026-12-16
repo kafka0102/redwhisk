@@ -1017,21 +1017,19 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
       }),
     ).toBeNull();
 
-    // 切到单 Agent：标签 skillIds=[1] 排前且默认选中（忽略旧 workflowSkill）
+    // 切到单 Agent：标签 skillIds=[1] 排前且默认选中（忽略旧 workflowSkill），且不渲染技能摘要栏
     await user.click(within(dialog).getByRole("button", { name: "单 Agent" }));
     await waitFor(() => {
       expect(
-        within(dialog).getByRole("combobox", { name: "执行技能（可选）" }),
+        within(dialog).getByRole("combobox", { name: "执行技能" }),
       ).toHaveTextContent("code-review");
     });
-    const summaryStrip = within(dialog).getByTestId(
-      "launch-direct-skill-summary",
-    );
-    expect(summaryStrip).toHaveTextContent("code-review");
-    expect(summaryStrip).toHaveTextContent("托管审查技能摘要内容");
+    expect(
+      within(dialog).queryByTestId("launch-direct-skill-summary"),
+    ).toBeNull();
 
     // 校验选项排序与末尾 "不使用技能"
-    await openShadcnSelect(user, within(dialog), "执行技能（可选）");
+    await openShadcnSelect(user, within(dialog), "执行技能");
     const skillOptions = await screen.findAllByRole("option");
     expect(skillOptions.map((item) => item.textContent)).toEqual([
       "code-review标签推荐",
@@ -1050,13 +1048,8 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
       );
     });
 
-    // 选择 "不使用技能" -> 隐藏摘要并传 skillIds: undefined
-    await selectShadcnOption(
-      user,
-      within(dialog),
-      "执行技能（可选）",
-      "不使用技能",
-    );
+    // 选择 "不使用技能" -> 仍无摘要且传 skillIds: undefined
+    await selectShadcnOption(user, within(dialog), "执行技能", "不使用技能");
     expect(
       within(dialog).queryByTestId("launch-direct-skill-summary"),
     ).toBeNull();
@@ -1184,9 +1177,7 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
     const zhSkillLabel = zhDialog.querySelector(
       'label[for="run-direct-skill"]',
     );
-    expect(zhSkillLabel?.textContent).toBe(
-      "执行技能（可选 · 已按标签优先排序并默认首项）",
-    );
+    expect(zhSkillLabel?.textContent).toBe("执行技能");
     expect(zhSkillLabel?.textContent).not.toMatch(/\s{2,}/);
     zhView.unmount();
 
@@ -1218,9 +1209,7 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
     const enSkillLabel = enDialog.querySelector(
       'label[for="run-direct-skill"]',
     );
-    expect(enSkillLabel?.textContent).toBe(
-      "Execution skill (optional · prioritized by labels)",
-    );
+    expect(enSkillLabel?.textContent).toBe("Execution skill");
     expect(enSkillLabel?.textContent).not.toMatch(/\s{2,}/);
     enView.unmount();
   });

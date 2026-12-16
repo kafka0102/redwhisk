@@ -64,17 +64,10 @@ export function LaunchDirectPanel({
     () => new Set(recommendedSkillIds),
     [recommendedSkillIds],
   );
-  const selectedSkill = useMemo(
-    () =>
-      selectedSkillId != null
-        ? orderedSkills.find((skill) => skill.id === selectedSkillId)
-        : undefined,
-    [orderedSkills, selectedSkillId],
-  );
 
   const profileItems = profiles.map((profile) => ({
     value: profile.id,
-    label: `${profile.name}${profile.scope === "project" ? " (Project)" : " (Global)"}`,
+    label: profile.name,
   }));
 
   const skillItems = [
@@ -126,7 +119,6 @@ export function LaunchDirectPanel({
             {profiles.map((profile) => (
               <SelectItem key={profile.id} value={profile.id}>
                 {profile.name}
-                {profile.scope === "project" ? " (Project)" : " (Global)"}
               </SelectItem>
             ))}
           </SelectContent>
@@ -149,11 +141,7 @@ export function LaunchDirectPanel({
           htmlFor="run-direct-skill"
           className="gap-0 text-xs text-muted-foreground"
         >
-          <span className="truncate">
-            {recommendedSkillIds.length > 0
-              ? t("issues.launchDirectSkillRecommendedLabel")
-              : t("issues.launchDirectSkillLabel")}
-          </span>
+          <span className="truncate">{t("issues.executionSkill")}</span>
         </Label>
         <Select
           items={skillItems}
@@ -168,7 +156,7 @@ export function LaunchDirectPanel({
         >
           <SelectTrigger
             id="run-direct-skill"
-            aria-label={t("issues.launchDirectSkillLabel")}
+            aria-label={t("issues.executionSkill")}
             className="w-full"
             disabled={isLoadingProfiles || disabled}
           >
@@ -199,23 +187,6 @@ export function LaunchDirectPanel({
           </SelectContent>
         </Select>
       </div>
-
-      {selectedSkill ? (
-        <div
-          className="launch-flow-preview"
-          data-testid="launch-direct-skill-summary"
-        >
-          <Badge
-            variant="secondary"
-            className="max-w-[45%] shrink-0 overflow-hidden"
-          >
-            <span className="min-w-0 truncate">{selectedSkill.name}</span>
-          </Badge>
-          <span className="min-w-0 flex-1 truncate">
-            {selectedSkill.summary.trim() || selectedSkill.name}
-          </span>
-        </div>
-      ) : null}
     </div>
   );
 }
