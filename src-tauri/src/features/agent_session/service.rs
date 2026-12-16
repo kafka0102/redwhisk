@@ -21,7 +21,7 @@ use crate::db::agent_profile_repository::{AgentProfileRepository, AgentProfileRo
 use crate::db::agent_session_multi_repository::{
     AgentSessionMultiRepository, IssueSessionWithMetaInsert,
 };
-use crate::db::agent_session_repository::AgentSessionRepository;
+use crate::db::agent_session_repository::{AgentSessionListRow, AgentSessionRepository};
 use crate::db::agent_session_standalone_repository::AgentSessionStandaloneRepository;
 use crate::db::connection::DatabaseConfig;
 use crate::db::event_repository::EventRepository;
@@ -1012,8 +1012,8 @@ impl<'connection> AgentSessionService<'connection> {
             .map_err(agent_session_database_error)?;
 
         for row in rows.iter_mut() {
-            if row.status == crate::types::agent_session::AgentSessionStatus::Running {
-                row.attention = self.reconcile_running_session_attention(row.session_id, None)?;
+            if row.status == AgentSessionStatus::Running {
+                row.attention = self.reconcile_running_session_attention_for_row(row)?;
             }
         }
 
@@ -1249,51 +1249,30 @@ impl<'connection> AgentSessionService<'connection> {
         })
     }
 
-    fn reconcile_running_session_attention(
+    pub(super) fn reconcile_running_session_attention_for_row(
         &self,
-        session_id: i64,
-        snapshot_override: Option<&str>,
+        row: &AgentSessionListRow,
     ) -> Result<AgentSessionAttention, CommandError> {
-        let session = self
-            .agent_session_repository
-            .find_by_id(session_id)
-            .map_err(agent_session_database_error)?
-            .ok_or_else(|| {
-                CommandError::new(CommandErrorCode::IssueNotFound, "Agent Session 不存在。")
-                    .with_reason("sessionNotFound")
-                    .with_detail(
-                        ErrorDetail::new("AgentSession").with_value("sessionId", session_id),
-                    )
-            })?;
-
-        if session.status != AgentSessionStatus::Running {
-            return Ok(session.attention);
+        if row.status != AgentSessionStatus::Running
+            || row.attention == AgentSessionAttention::Requested
+            || (row.display_mode == "json" && row.log_path.ends_with(".jsonl"))
+            || !session_log_has_new_output(&row.log_path, row.last_active_at)
+        {
+            return Ok(row.attention.clone());
         }
 
-        if session.attention == AgentSessionAttention::Requested {
-            return Ok(session.attention);
-        }
-
-        if !session_log_has_new_output(&session.log_path, session.last_active_at) {
-            return Ok(session.attention);
-        }
-
-        let snapshot = match snapshot_override {
-            Some(snapshot) => snapshot.to_string(),
-            None => {
-                read_terminal_snapshot(Path::new(&session.log_path), ATTENTION_SNAPSHOT_MAX_BYTES)
-                    .map_err(agent_session_start_error)?
-            }
-        };
+        let snapshot =
+            read_terminal_snapshot(Path::new(&row.log_path), ATTENTION_SNAPSHOT_MAX_BYTES)
+                .map_err(agent_session_start_error)?;
 
         if !snapshot_ends_with_codex_input_prompt(&snapshot) {
-            return Ok(session.attention);
+            return Ok(row.attention.clone());
         }
 
         let updated_at = current_epoch_millis()?;
         let updated_session = self
             .agent_session_repository
-            .update_attention(session_id, AgentSessionAttention::Requested, updated_at)
+            .update_attention(row.session_id, AgentSessionAttention::Requested, updated_at)
             .map_err(agent_session_database_error)?;
 
         Ok(updated_session
@@ -2578,6 +2557,7 @@ impl AgentSessionService<'_> {
         .map_err(agent_session_database_error)?;
 
         transaction.commit().map_err(agent_session_database_error)?;
+        super::storage_cleanup::invalidate_prune_throttle(data_dir.as_ref(), session.project_id);
         let _ = crate::agent_skill::materialization::rollback_session_materialization(
             data_dir.as_ref(),
             session_id,

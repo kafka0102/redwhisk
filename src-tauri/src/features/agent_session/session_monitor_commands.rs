@@ -116,37 +116,37 @@ pub async fn close_session_monitor_window(
 }
 
 #[tauri::command]
-pub fn list_monitored_agent_sessions(
+pub async fn list_monitored_agent_sessions(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AgentSessionListResponse, CommandError> {
-    let data_dir = crate::local_data_path::redwhisk_data_dir(&app).map_err(|error| {
+    let data_dir = super::commands::prepare_agent_session_data_dir(&app, &state)?;
+    let pty_sessions = state.pty_sessions.clone();
+    let agent_sessions = state.agent_sessions.clone();
+    list_monitored_agent_sessions_blocking(data_dir, pty_sessions, agent_sessions).await
+}
+
+pub(super) async fn list_monitored_agent_sessions_blocking(
+    data_dir: std::path::PathBuf,
+    pty_sessions: crate::agent::pty_session_manager::PtySessionManager,
+    agent_sessions: crate::agent::session_registry::AgentSessionRegistry,
+) -> Result<AgentSessionListResponse, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        AgentSessionService::list_monitored_agent_sessions_in_initialized_data_dir(
+            data_dir,
+            &pty_sessions,
+            &agent_sessions,
+        )
+    })
+    .await
+    .map_err(|error| {
         CommandError::new(
             CommandErrorCode::AgentSessionPersistenceFailed,
-            "Agent Session 查询失败。",
+            "Failed to query monitored Agent Sessions.",
         )
         .with_reason("queryFailed")
         .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?;
-
-    {
-        let mut local_data = state.local_data.lock().map_err(|_| {
-            CommandError::new(
-                CommandErrorCode::AgentSessionPersistenceFailed,
-                "Agent Session 查询失败。",
-            )
-            .with_reason("queryFailed")
-        })?;
-        local_data
-            .initialize(&data_dir)
-            .map_err(CommandError::from)?;
-    }
-
-    AgentSessionService::list_monitored_agent_sessions_in_initialized_data_dir(
-        data_dir,
-        &state.pty_sessions,
-        &state.agent_sessions,
-    )
+    })?
 }
 
 #[tauri::command]

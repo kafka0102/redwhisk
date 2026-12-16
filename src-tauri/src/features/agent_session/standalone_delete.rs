@@ -177,6 +177,7 @@ impl AgentSessionService<'_> {
                 data_dir,
                 input.session_id,
             );
+            super::storage_cleanup::invalidate_prune_throttle(data_dir, input.project_id);
         }
         crate::db::connection::reclaim_incremental_pages(
             self.issue_repository.connection(),

@@ -111,6 +111,7 @@ impl AgentSessionService<'_> {
             &archive.runtime_path,
             &archive.archive_path,
         );
+        super::storage_cleanup::invalidate_prune_throttle(ctx.data_dir, ctx.session.project_id);
 
         Ok(project_standalone_result(
             ctx,

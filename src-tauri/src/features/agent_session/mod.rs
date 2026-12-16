@@ -160,6 +160,8 @@ mod issue_sessions_edge_tests;
 #[cfg(test)]
 mod issue_sessions_tests;
 #[cfg(test)]
+mod list_perf_tests;
+#[cfg(test)]
 mod multi_session_launch_tests;
 #[cfg(test)]
 mod multi_session_rollback_tests;
@@ -214,6 +216,8 @@ mod standalone_resume_tests;
 #[cfg(test)]
 #[path = "standalone_tui_attachments_tests.rs"]
 mod standalone_tui_attachments;
+#[cfg(test)]
+mod storage_prune_throttle_tests;
 #[cfg(test)]
 mod timeline_cursor_tests;
 #[cfg(test)]

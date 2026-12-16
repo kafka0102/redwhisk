@@ -1,7 +1,10 @@
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 
@@ -14,6 +17,40 @@ use super::log_path::remove_session_attachments_dir;
 
 const SESSION_LOG_DIR_NAME: &str = "session-logs";
 const ALL_SESSION_LOG_BUCKETS: &[&str] = &["runtime", "archive", "replay"];
+const PRUNE_THROTTLE_INTERVAL: Duration = Duration::from_secs(30);
+
+static PRUNE_THROTTLE_MAP: OnceLock<Mutex<HashMap<(PathBuf, i64), Instant>>> = OnceLock::new();
+
+fn prune_throttle_map() -> &'static Mutex<HashMap<(PathBuf, i64), Instant>> {
+    PRUNE_THROTTLE_MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn normalize_throttle_dir(data_dir: &Path) -> PathBuf {
+    resolve_safe_path(data_dir).unwrap_or_else(|| data_dir.to_path_buf())
+}
+
+fn should_skip_throttled_prune(data_dir: Option<&Path>, project_id: i64, now: Instant) -> bool {
+    let Some(dir) = data_dir else {
+        return false;
+    };
+    let key = (normalize_throttle_dir(dir), project_id);
+    let Ok(guard) = prune_throttle_map().lock() else {
+        return false;
+    };
+    guard
+        .get(&key)
+        .is_some_and(|last| now.saturating_duration_since(*last) < PRUNE_THROTTLE_INTERVAL)
+}
+
+fn record_prune_executed(data_dir: Option<&Path>, project_id: i64, now: Instant) {
+    let Some(dir) = data_dir else {
+        return;
+    };
+    let key = (normalize_throttle_dir(dir), project_id);
+    if let Ok(mut guard) = prune_throttle_map().lock() {
+        guard.insert(key, now);
+    }
+}
 
 fn resolve_safe_path(path: &Path) -> Option<PathBuf> {
     if path.as_os_str().is_empty()
@@ -165,6 +202,13 @@ pub(crate) fn cleanup_pruned_sessions_disk_storage(
     }
 }
 
+pub(crate) fn invalidate_prune_throttle(data_dir: &Path, project_id: i64) {
+    let key = (normalize_throttle_dir(data_dir), project_id);
+    if let Ok(mut guard) = prune_throttle_map().lock() {
+        guard.remove(&key);
+    }
+}
+
 pub(crate) fn prune_and_cleanup_project_sessions(
     repo: &AgentSessionRepository<'_>,
     connection: &Connection,
@@ -173,6 +217,11 @@ pub(crate) fn prune_and_cleanup_project_sessions(
     keep_completed_count: usize,
     deleted_at: i64,
 ) -> Result<usize, rusqlite::Error> {
+    let now = Instant::now();
+    if should_skip_throttled_prune(data_dir, project_id, now) {
+        return Ok(0);
+    }
+
     let mut pruned = repo.prune_broken_structured_standalone_sessions(project_id, deleted_at)?;
     pruned.extend(repo.prune_completed_over_limit(project_id, keep_completed_count, deleted_at)?);
     let total_pruned = pruned.len();
@@ -182,6 +231,7 @@ pub(crate) fn prune_and_cleanup_project_sessions(
         }
         reclaim_incremental_pages(connection, DEFAULT_INCREMENTAL_VACUUM_PAGES);
     }
+    record_prune_executed(data_dir, project_id, now);
     Ok(total_pruned)
 }
 
@@ -219,6 +269,25 @@ pub fn cleanup_replaced_runtime_log(data_dir: &Path, old_log_path: &str, new_log
     if !paths_resolve_same(old_log_path, new_log_path) {
         remove_managed_session_log_file(data_dir, Some(old_log_path), &["runtime"]);
     }
+}
+
+#[cfg(test)]
+pub(super) fn should_skip_throttled_prune_at(
+    data_dir: Option<&Path>,
+    project_id: i64,
+    now: Instant,
+) -> bool {
+    should_skip_throttled_prune(data_dir, project_id, now)
+}
+
+#[cfg(test)]
+pub(super) fn record_throttled_prune_at(data_dir: Option<&Path>, project_id: i64, now: Instant) {
+    record_prune_executed(data_dir, project_id, now);
+}
+
+#[cfg(test)]
+pub(super) fn is_resolve_safe_path_none(path: &Path) -> bool {
+    resolve_safe_path(path).is_none()
 }
 
 #[cfg(test)]
