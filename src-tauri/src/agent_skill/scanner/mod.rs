@@ -355,6 +355,22 @@ fn project_skill_root_agent_types(path: &Path) -> Option<&'static [AgentType]> {
     }
 }
 
+/// Returns the user-global skill root directories natively scanned for `agent_type`.
+pub(crate) fn native_global_skill_roots_for_agent(
+    home_dir: &Path,
+    agent_type: &AgentType,
+) -> Vec<PathBuf> {
+    global_skill_roots(home_dir)
+        .into_iter()
+        .filter_map(|(root, owners)| owners.contains(agent_type).then_some(root))
+        .collect()
+}
+
+/// Returns whether `dir` matches a project-local skill root directory scanned for `agent_type`.
+pub(crate) fn is_project_skill_root_for_agent(dir: &Path, agent_type: &AgentType) -> bool {
+    project_skill_root_agent_types(dir).is_some_and(|owners| owners.contains(agent_type))
+}
+
 fn is_ignored_dir(path: &Path) -> bool {
     path.file_name()
         .and_then(|name| name.to_str())

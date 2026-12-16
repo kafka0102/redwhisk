@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use super::fallback_manifest::{allocate_and_register_fallback_paths, fallback_skills_rel_dir};
+use super::native_discovery::is_natively_discoverable_in_worktree;
 use super::{
     session_control_dir, MaterializeSessionSkillsRequest, MaterializedSessionSkills,
     SkillDeliveryReceiptInput, SkillMaterializationSource,
@@ -20,21 +21,30 @@ fn start_io_error(message: &str, err: impl std::fmt::Display) -> CommandError {
         .with_detail(ErrorDetail::new("Cause").with_value("message", err.to_string()))
 }
 
+fn ensure_control_dir(control_dir: &Path) -> Result<(), CommandError> {
+    fs::create_dir_all(control_dir)
+        .map_err(|err| start_io_error("Failed to create session skill control directory.", err))
+}
+
 pub(super) fn execute_materialization(
     request: &MaterializeSessionSkillsRequest,
 ) -> Result<MaterializedSessionSkills, CommandError> {
     let control_dir = session_control_dir(&request.data_dir, request.session_id);
-    fs::create_dir_all(&control_dir)
-        .map_err(|err| start_io_error("Failed to create session skill control directory.", err))?;
 
     match request.agent_type {
-        AgentType::Claude => materialize_claude_pointer(&control_dir, &request.skills),
-        AgentType::Codex => materialize_codex_home(
-            &request.data_dir,
-            &control_dir,
-            &request.skills,
-            request.base_codex_home.as_deref(),
-        ),
+        AgentType::Claude => {
+            ensure_control_dir(&control_dir)?;
+            materialize_claude_pointer(&control_dir, &request.skills)
+        }
+        AgentType::Codex => {
+            ensure_control_dir(&control_dir)?;
+            materialize_codex_home(
+                &request.data_dir,
+                &control_dir,
+                &request.skills,
+                request.base_codex_home.as_deref(),
+            )
+        }
         _ => materialize_worktree_fallback(request, &control_dir),
     }
 }
@@ -127,8 +137,24 @@ fn materialize_worktree_fallback(
         )
     })?;
 
-    let skill_names: Vec<String> = request
+    let pending_skills: Vec<&SkillMaterializationSource> = request
         .skills
+        .iter()
+        .filter(|skill| {
+            !is_natively_discoverable_in_worktree(
+                &request.data_dir,
+                worktree_path,
+                &request.agent_type,
+                skill,
+            )
+        })
+        .collect();
+    if pending_skills.is_empty() {
+        return Ok(MaterializedSessionSkills::default());
+    }
+    ensure_control_dir(control_dir)?;
+
+    let skill_names: Vec<String> = pending_skills
         .iter()
         .map(|s| s.skill_name.clone())
         .collect();
@@ -140,9 +166,8 @@ fn materialize_worktree_fallback(
         &skill_names,
     )?;
 
-    let mut receipts = Vec::with_capacity(request.skills.len());
-    for (skill, rel_path) in request
-        .skills
+    let mut receipts = Vec::with_capacity(pending_skills.len());
+    for (skill, rel_path) in pending_skills
         .iter()
         .zip(allocation.chosen_rel_paths.iter())
     {

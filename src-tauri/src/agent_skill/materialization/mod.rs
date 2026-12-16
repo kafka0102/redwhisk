@@ -9,6 +9,7 @@ use crate::types::managed_skill::SkillDeliveryMode;
 use crate::types::saved_agent_skill::SkillSourceKind;
 
 pub mod fallback_manifest;
+mod native_discovery;
 pub mod planner;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,3 +96,5 @@ pub fn rollback_session_materialization(
 mod materialization_fallback_tests;
 #[cfg(test)]
 mod materialization_tests;
+#[cfg(test)]
+mod native_discovery_tests;
