@@ -68,6 +68,7 @@ selector="$1"
 shift
 run_all_lib=0
 run_changed=0
+in_changed_mode=0
 changed_tests_only=0
 from_ref=""
 lib_all_args=()
@@ -324,6 +325,9 @@ run_filtered_cargo() {
   fi
 
   printf '==> Rust 聚焦测试命中 %s 项：cargo %s\n' "${matched}" "${exec_args[*]}"
+  if (( in_changed_mode && matched > 200 )); then
+    printf '提示：本次 --changed 切片命中 %s 项；单票迭代调试建议改用 --lib <子模块> 聚焦验证。\n' "${matched}"
+  fi
   run_and_verify_clean "${exec_args[@]}"
 }
 
@@ -577,10 +581,12 @@ run_changed_targets() {
     write_rust_lib_stamp "${changed_files}"
   elif [[ -n "${lib_filters}" ]]; then
     local filter
+    in_changed_mode=1
     while IFS= read -r filter; do
       [[ -n "${filter}" ]] || continue
       run_filtered_cargo test --lib "${filter}"
     done <<< "${lib_filters}"
+    in_changed_mode=0
   fi
 
   if [[ -n "${integration_tests}" ]]; then

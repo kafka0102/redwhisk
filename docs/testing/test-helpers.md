@@ -33,10 +33,10 @@
 
 通过口径仍是全量 `pnpm test`。
 
-## Rust `tui_start_tests` 并发 I/O 抖动复验
+## Rust `tui_start_tests` 与探针类并发 I/O 抖动复验
 
-- 执行 `bash scripts/run-cargo-filter.sh --lib-all` 时脚本已默认使用 `--test-threads=1`（防止高并发 SQLite `3850` / PTY 探测超时抖动）；触及 `src-tauri/src/features/agent_session/` 且显式提高并发或跑 `--lib` 聚焦切片时，如 `src-tauri/src/features/agent_session/tui_start_tests/`、`original_session_tests`、`opencode_tui_launch_tests` 偶发上述抖动：
-- 若仅上述用例失败，先用 `bash scripts/run-cargo-filter.sh --lib <用例名>`（或对应测试模块过滤名）定向复跑：定向复跑立即通过且与本次改动无语义关联时判定为已知并发 I/O / PTY 抖动（须在回报中如实写明并发失败名与定向复跑结果）；若定向复跑仍失败或命中当前改动模块，则按真实回归处理。
+- 执行 `bash scripts/run-cargo-filter.sh --lib-all` 时脚本已默认使用 `--test-threads=1`（防止高并发 SQLite `3850` / PTY 探测超时抖动）；触及 `src-tauri/src/features/agent_session/` 或 `src-tauri/src/agent/` 且显式提高并发或跑大切片时，以下依赖本机 shell/PTY 探测的用例偶发环境超时：`src-tauri/src/features/agent_session/tui_start_tests/`、`original_session_tests`、`opencode_tui_launch_tests`、`standalone_launch::tui_prompt_tests`（`probe file not written` / `opencode --prompt`）以及 `agent::command_verifier::tests`（`run_command_lookup_with_path` 查找命令超时）。
+- 若仅上述用例失败，先用 `bash scripts/run-cargo-filter.sh --lib <用例名>`（或对应测试模块过滤名）定向复跑；若受限沙盒/本机 CLI 缺失仍触发且与本次改动无语义关联，按下方「基线复现」在基线提交复核确认既有问题后写进回报，不得静默忽略或带过当前改动模块的真实回归。
 
 ## 基线复现：区分「既有失败」与「本次引入」
 

@@ -84,4 +84,50 @@ if out="$(RPS_ROOT="${sample}" bash "${checker}" --from HEAD~1 2>&1)"; then
   fail "--from 模式应拦截固定字节切片：${out}"
 fi
 
+echo "==> 4. 拦截新增同步 #[tauri::command] pub fn，放行 pub async fn / allow-sync-tauri-command / #[cfg(test)]"
+cat >"${sample}/src-tauri/src/features/demo/sync_cmd.rs" <<'RS'
+#[tauri::command]
+pub async fn ok_async_cmd() -> Result<(), String> {
+    Ok(())
+}
+
+#[tauri::command]
+// allow-sync-tauri-command: pure in-memory getter
+pub fn ok_allowed_sync_cmd() -> u32 {
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    #[tauri::command]
+    pub fn test_sync_cmd() -> u32 {
+        1
+    }
+}
+RS
+RPS_ROOT="${sample}" bash "${checker}" >/dev/null ||
+  fail "pub async fn、allow-sync-tauri-command 与 #[cfg(test)] 应放行"
+
+cat >>"${sample}/src-tauri/src/features/demo/sync_cmd.rs" <<'RS'
+
+#[tauri::command]
+pub fn bad_sync_cmd() -> Result<(), String> {
+    Ok(())
+}
+RS
+if out="$(RPS_ROOT="${sample}" bash "${checker}" 2>&1)"; then
+  fail "新增同步 #[tauri::command] pub fn 应失败：${out}"
+fi
+[[ "${out}" == *"bad_sync_cmd"* && "${out}" == *"spawn_blocking"* ]] ||
+  fail "同步 command 报错缺少函数名或建议：${out}"
+
+git -C "${sample}" add src-tauri
+if out="$(RPS_ROOT="${sample}" bash "${checker}" --cached 2>&1)"; then
+  fail "--cached 模式应拦截新增同步 command：${out}"
+fi
+git -C "${sample}" commit -q -m "bad sync cmd"
+if out="$(RPS_ROOT="${sample}" bash "${checker}" --from HEAD~1 2>&1)"; then
+  fail "--from 模式应拦截新增同步 command：${out}"
+fi
+
 echo "PASS: Rust 生产安全守卫测试全部通过"

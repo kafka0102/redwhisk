@@ -83,7 +83,7 @@ src-tauri/src/
 
 ## 8. Git 提交（详见 `docs/standards/git-workflow.md`）
 
-- 完成并过门禁后由 Agent 手动提交；提交范围仅含任务相关文件（若 `format` 带出无关文件先回退，带出相关文件则并入）。提交前再核 `git status --short`。
+- 完成并过门禁后由 Agent 手动提交；提交范围仅含任务相关文件（若 `format` 带出无关文件先回退，带出相关文件则并入）。提交前再核 `git status --short`（`pre-commit` 钩子位于 `scripts/hooks`，由 `core.hooksPath` 自动触发增量静态与类型校验）。
 - 只向前追加提交，不重写已有历史；默认停在当前分支，未经要求不 `push` / `merge` / `rebase` / `tag`。
 - 标题：`<type>: <简体中文描述>`（小写 type、无 scope）；Issue 任务正文末尾追加 `Refs: #<issue-id>`。
 

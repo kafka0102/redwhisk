@@ -184,6 +184,28 @@ function resolveTargets(opts) {
   }
 
   if (opts.mode === "from") {
+    const resolvedFrom = runGit(["rev-parse", "--verify", `${opts.fromRef}^{commit}`], {
+      allowFailure: true,
+    }).trim();
+    const resolvedHead = runGit(["rev-parse", "--verify", "HEAD"], {
+      allowFailure: true,
+    }).trim();
+    if (resolvedFrom && resolvedHead && resolvedFrom === resolvedHead) {
+      const dirtyTracked = runGit(["diff", "--name-only", "HEAD", "--", ...roots], {
+        allowFailure: true,
+      }).trim();
+      const dirtyUntracked = runGit(
+        ["ls-files", "--others", "--exclude-standard", "--", ...roots],
+        { allowFailure: true },
+      ).trim();
+      if (dirtyTracked || dirtyUntracked) {
+        console.error(
+          `错误：--from/--base ${opts.fromRef} 解析到当前 HEAD，但工作区存在未提交/未跟踪改动（--from 仅扫描已提交的 <ref>..HEAD）。请省略 --from/--base 检查工作区，或改用 --cached。`,
+        );
+        process.exit(2);
+      }
+    }
+
     const added = new Set(
       runGit(
         [

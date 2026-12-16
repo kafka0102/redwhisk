@@ -38,7 +38,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 ## 缺省值与门控隔离
 
-新增可选 prop 的默认值与每个独立 `&&` / `||` 布尔门控（固定一边为真、翻转另一边为假）及 Rust 回退链（`.unwrap_or*` / `.or_else`），按 [测试策略](../testing/strategy.md#验收重点) 与 `scripts/check-diff-gate-checklist.mjs`（覆盖前端 TS/TSX 与后端 Rust，并逐条拆解输出复合门控子条件；`check-frontend-gates.sh`、`check-rust-gates.sh` 与 `pre-commit` 已以 `--fail-on-stacking` 拦截同作用域叠层门控）输出清单核验：每项均须具备单独的「删掉即红」省略或反例隔离测试，缺失时 Spec 不通过。首轮审查须一次性通扫本票全 diff 并在 Must-Fix 清单逐条写明全部待锁子条件与同源叠层；二轮增量复审仅核验首轮清单及修复新引入分支，首轮清单外的存量分支仅记为非阻塞提示、不再判二轮打回。异步/受控浮层自动关闭测试须先断言处于打开态，且触发动作不得顺带触发外部 `mousedown`/`blur` 监听器；外层调用与内层实现复用正向/否定布尔门控时逐层核对取反语义一致；多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`（孤立 `completed` 比较由 `local/no-raw-terminal-issue-status` 拦截）。
+新增可选 prop 的默认值与每个独立 `&&` / `||` 布尔门控（固定一边为真、翻转另一边为假）及 Rust 回退链（`.unwrap_or*` / `.or_else`），按 [测试策略](../testing/strategy.md#验收重点) 与 `scripts/check-diff-gate-checklist.mjs`（覆盖前端 TS/TSX 与后端 Rust，并逐条拆解输出复合门控子条件；`check-frontend-gates.sh`、`check-rust-gates.sh` 与 `pre-commit` 已以 `--fail-on-stacking` 拦截同作用域叠层门控）输出清单核验：每项均须具备单独的「删掉即红」省略或反例隔离测试，缺失时 Spec 不通过。`check-changed-branch-coverage.sh` 显示 0 未覆盖分支仅证明代码被执行，不证明副作用门控（如 `setInterval` 未启动、`invalidate_*` 失效、结构体布尔开关）具备删掉即红断言；多入口写入同一共享/失效状态时，须逐入口锁定删掉即红隔离测试（见 [测试策略](../testing/strategy.md#验收重点)）。首轮审查须一次性通扫本票全 diff 并在 Must-Fix 清单逐条写明全部待锁子条件与同源叠层；二轮增量复审仅核验首轮清单及修复新引入分支，首轮清单外的存量分支仅记为非阻塞提示、不再判二轮打回。异步/受控浮层自动关闭测试须先断言处于打开态，且触发动作不得顺带触发外部 `mousedown`/`blur` 监听器；外层调用与内层实现复用正向/否定布尔门控时逐层核对取反语义一致；多分支 `IssueStatus` 投影优先使用 `Record<IssueStageKey, ...>` 或带 `assertNever`（`src/shared/issues/issue-stages.ts`）的穷举 `switch`（孤立 `completed` 比较由 `local/no-raw-terminal-issue-status` 拦截）。
 
 ## 主从切换与异步代际隔离
 

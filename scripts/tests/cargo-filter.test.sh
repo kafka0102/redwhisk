@@ -29,6 +29,11 @@ case "${CARGO_RESULT:-match}" in
       printf 'module::case_%s: test\n' "${idx}"
     done
     ;;
+  huge)
+    for idx in $(seq 1 205); do
+      printf 'module::case_%s: test\n' "${idx}"
+    done
+    ;;
   *)
     printf 'unknown CARGO_RESULT\n' >&2
     exit 2
@@ -290,6 +295,17 @@ grep -Fq -- 'test --test issue' "${changed_calls}" ||
 if grep -Fq -- 'test --test agent_session' "${changed_calls}"; then
   fail "--changed 在不存在 tests/agent_session.rs 时不应执行 --test agent_session：$(cat "${changed_calls}")"
 fi
+
+out_huge_changed="$(
+  CARGO_FILTER_REPO_ROOT="${changed_repo}" \
+    CARGO_ROOT="${changed_repo}/src-tauri" \
+    CARGO_BIN="${fake_cargo}" \
+    CARGO_CALLS="${changed_calls}" \
+    CARGO_RESULT=huge \
+    bash "${runner}" --changed 2>&1
+)" || fail "--changed 超大切片应通过：${out_huge_changed}"
+grep -Fq '提示：本次 --changed 切片命中 205 项' <<<"${out_huge_changed}" ||
+  fail "--changed 命中 >200 项时缺少聚焦提示：${out_huge_changed}"
 
 git -C "${changed_repo}" checkout -q -- src-tauri/src/
 : >"${changed_calls}"

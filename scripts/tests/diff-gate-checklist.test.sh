@@ -198,4 +198,17 @@ rust_fail_rc=$?
 set -e
 [[ "${rust_fail_rc}" == "1" ]] || fail "Rust 存在 stacked-gate 时 --fail-on-stacking 应退出 1，实际 ${rust_fail_rc}：${rust_fail_out}"
 
+echo "==> 7. 工作区存在未提交改动时误传 --base HEAD / --from HEAD 明确报错退出 2（防静默假绿），干净工作区正常退出 0"
+set +e
+dirty_from_out="$(run_check --base HEAD)"
+dirty_from_rc=$?
+set -e
+[[ "${dirty_from_rc}" == "2" ]] || fail "未提交工作区误传 --base HEAD 应退出 2，实际 ${dirty_from_rc}：${dirty_from_out}"
+grep -Fq '未提交/未跟踪改动' <<<"${dirty_from_out}" || fail "报错信息缺少未提交改动提示：${dirty_from_out}"
+
+git -C "${sample}" checkout -q -- src-tauri/
+rm -f "${sample}/src-tauri/src/features/demo/gates.rs" "${sample}/src-tauri/src/features/demo/service.rs" "${sample}/src-tauri/src/features/demo/service_tests.rs"
+clean_from_out="$(run_check --base HEAD)" || fail "干净工作区传 --base HEAD 应正常退出 0：${clean_from_out}"
+[[ -z "${clean_from_out}" ]] || fail "干净工作区无改动时应安静无输出，实际：${clean_from_out}"
+
 echo "PASS: diff 静态核对清单脚本符合预期"

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# 拦截 Rust 生产代码两类机械反模式：
+# 拦截 Rust 生产代码三类机械反模式：
 # 1. 在非测试代码中实例化测试替身（InMemorySecretStore::new / FixedForge::new）；
-# 2. 对常见字符串/文本变量或字面量偏移直接做不安全的字节切片（[..N] / [.."...".len()]），易在非 ASCII 边界 panic。
+# 2. 对常见字符串/文本变量或字面量偏移直接做不安全的字节切片（[..N] / [.."...".len()]），易在非 ASCII 边界 panic；
+# 3. 新增同步 #[tauri::command] pub fn（阻塞型命令须改用 pub async fn + spawn_blocking，纯内存命令需显式 // allow-sync-tauri-command:）。
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -78,6 +79,9 @@ STR_IDENT_SLICE_RE = re.compile(
     r'\b(?:trimmed|text|raw|input|line|key|name|value|str|body|title|summary|message|prompt|url|path_str|prefix|suffix|token)\s*\[\s*(?:\d+\s*)?\.\.=?\s*[A-Za-z0-9_.:()]+\s*\]'
 )
 ALLOW_SLICE_COMMENT_RE = re.compile(r"//\s*allow-unchecked-slice:")
+TAURI_CMD_ATTR_RE = re.compile(r"#\[\s*tauri::command\b")
+SYNC_PUB_FN_RE = re.compile(r"^\s*pub(?:\([^)]*\))?\s+fn\s+([A-Za-z_][A-Za-z0-9_]*)\b")
+ALLOW_SYNC_CMD_RE = re.compile(r"//\s*allow-sync-tauri-command:")
 
 
 def is_test_file(rel_path: str) -> bool:
@@ -226,6 +230,30 @@ for rel_path, touched in sorted(added_by_file.items()):
             if STR_LITERAL_SLICE_RE.search(code) or STR_IDENT_SLICE_RE.search(code):
                 violations.append(
                     f"{rel_path}:{ln}: 避免直接对文本做固定字节偏移切片 ({code.strip()})，遇非 ASCII UTF-8 易 panic；请改用 .as_bytes().get(..) 或 .get(..)。"
+                )
+        fn_match = SYNC_PUB_FN_RE.match(code)
+        if fn_match and not ALLOW_SYNC_CMD_RE.search(raw):
+            attr_line = None
+            has_allow_comment = False
+            for back in range(1, min(8, ln)):
+                prev_idx = ln - back
+                if prev_idx in cfg_test_lines:
+                    break
+                prev_raw = lines[prev_idx - 1]
+                if ALLOW_SYNC_CMD_RE.search(prev_raw):
+                    has_allow_comment = True
+                prev_code = prev_raw.split("//", 1)[0].strip()
+                if not prev_code:
+                    continue
+                if TAURI_CMD_ATTR_RE.search(prev_code):
+                    attr_line = prev_idx
+                    break
+                if not prev_code.startswith("#["):
+                    break
+            if attr_line is not None and not has_allow_comment:
+                fn_name = fn_match.group(1)
+                violations.append(
+                    f"{rel_path}:{ln}: 禁止新增同步 #[tauri::command] pub fn {fn_name}；请改用 pub async fn + tauri::async_runtime::spawn_blocking（纯内存非阻塞命令可标注 // allow-sync-tauri-command: <原因>）。"
                 )
 
 if violations:

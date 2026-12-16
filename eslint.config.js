@@ -4,8 +4,11 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+import noDirectTauriEventListen from "./eslint-rules/no-direct-tauri-event-listen.js";
+import noDirectWindowFocusListener from "./eslint-rules/no-direct-window-focus-listener.js";
 import noRawFormPrimitives from "./eslint-rules/no-raw-form-primitives.js";
 import noRawIssueStatusJsx from "./eslint-rules/no-raw-issue-status-jsx.js";
+import noRawSetInterval from "./eslint-rules/no-raw-set-interval.js";
 import noRawTerminalIssueStatus from "./eslint-rules/no-raw-terminal-issue-status.js";
 import noUnboundedGridFr from "./eslint-rules/no-unbounded-grid-fr.js";
 import noWaitforMockCallOnly from "./eslint-rules/no-waitfor-mock-call-only.js";
@@ -32,8 +35,11 @@ export default tseslint.config(
       "react-refresh": reactRefresh,
       local: {
         rules: {
+          "no-direct-tauri-event-listen": noDirectTauriEventListen,
+          "no-direct-window-focus-listener": noDirectWindowFocusListener,
           "no-raw-form-primitives": noRawFormPrimitives,
           "no-raw-issue-status-jsx": noRawIssueStatusJsx,
+          "no-raw-set-interval": noRawSetInterval,
           "no-raw-terminal-issue-status": noRawTerminalIssueStatus,
           "no-unbounded-grid-fr": noUnboundedGridFr,
           "no-waitfor-mock-call-only": noWaitforMockCallOnly,
@@ -47,8 +53,11 @@ export default tseslint.config(
     rules: {
       ...reactHooks.configs.recommended.rules,
       "react-refresh/only-export-components": "error",
+      "local/no-direct-tauri-event-listen": "error",
+      "local/no-direct-window-focus-listener": "error",
       "local/no-raw-form-primitives": "error",
       "local/no-raw-issue-status-jsx": "error",
+      "local/no-raw-set-interval": "error",
       "local/no-raw-terminal-issue-status": "error",
       "local/no-unbounded-grid-fr": "error",
       "local/open-html-in-browser-result": "error",
@@ -70,8 +79,11 @@ export default tseslint.config(
   {
     files: ["**/*.test.ts", "**/*.test.tsx"],
     rules: {
+      "local/no-direct-tauri-event-listen": "off",
+      "local/no-direct-window-focus-listener": "off",
       "local/no-raw-form-primitives": "off",
       "local/no-raw-issue-status-jsx": "off",
+      "local/no-raw-set-interval": "off",
       "local/no-raw-terminal-issue-status": "off",
       "local/no-unbounded-grid-fr": "off",
       "local/open-html-in-browser-result": "off",
@@ -188,6 +200,36 @@ export default tseslint.config(
     ],
     rules: {
       "@typescript-eslint/no-non-null-assertion": "off",
+    },
+  },
+  {
+    // 底层共享事件总线实现豁免；其余业务模块须走 subscribeTauriEvent / useTauriEvent。
+    files: ["src/shared/tauri-event/shared-tauri-event-bus.ts"],
+    rules: {
+      "local/no-direct-tauri-event-listen": "off",
+    },
+  },
+  {
+    // 共享窗口焦点单例实现豁免；其余业务模块须走 useWindowFocus()。
+    files: ["src/shared/window/use-window-focus.ts"],
+    rules: {
+      "local/no-direct-window-focus-listener": "off",
+    },
+  },
+  {
+    // 条件轮询底层与 7 处存量 setInterval 棘轮豁免；新增轮询须走 useConditionalPolling 并接入聚焦门控。
+    files: [
+      "src/shared/workspace/use-conditional-polling.ts",
+      "src/features/agents/session-notifications/agent-session-monitor-button.tsx",
+      "src/features/changes/use-changes-auto-refresh.ts",
+      "src/features/code/use-code-workspace-file-tree.ts",
+      "src/features/issues/use-change-request-detail.ts",
+      "src/features/terminals/project-terminal-status-bar.tsx",
+      "src/features/terminals/terminal-status-poll.ts",
+      "src/shared/workspace/use-code-workspace-roots.ts",
+    ],
+    rules: {
+      "local/no-raw-set-interval": "off",
     },
   },
   {
