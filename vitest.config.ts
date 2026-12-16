@@ -1,6 +1,5 @@
 import { availableParallelism } from "node:os";
 import { fileURLToPath, URL } from "node:url";
-import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
@@ -22,16 +21,24 @@ function resolveDefaultMaxWorkers(): number {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
   test: {
-    css: true,
+    // 单测无需运行 @tailwindcss/vite 全仓扫描（由 vite.config.ts 与 chrome-react-harness 独立负责），
+    // 仅对断言 getComputedStyle 的共享样式表与 Quill 编辑器样式启用 CSS 解析，避免 jsdom 解析 Tailwind 规则产生噪音与额外开销。
+    css: {
+      include: [
+        /src[\\/]shared[\\/]styles[\\/].+\.css$/,
+        /quill[\\/]dist[\\/]quill\.snow\.css$/,
+      ],
+    },
     environment: "jsdom",
     maxWorkers: resolveDefaultMaxWorkers(),
+    pool: "vmThreads",
     reporters: [!process.stdout.isTTY || process.env.CI ? "dot" : "default"],
     setupFiles: "./src/test/setup.ts",
     // 全量 280+ jsdom 测试文件满核并发时，多步 userEvent 回归用例易触及默认 5000ms 超时阈值。

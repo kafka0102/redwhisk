@@ -206,14 +206,15 @@ output="$(
 grep -Fq -- 'pnpm build' "${calls_file}" || fail "改动 src/assets/ 应自动追加 pnpm build"
 rm -f "${sample}/src/assets/images/demo.png"
 
-echo "==> 改动 *.browser.test.tsx 时自动追加 pnpm test:browser；传入 --skip-browser 时跳过 test:browser"
+echo "==> 仅改动 *.browser.test.tsx 时自动增量运行变更文件；传入 --skip-browser 时跳过 test:browser"
 printf '%s\n' "it('x', () => {});" >"${sample}/src/demo.browser.test.tsx"
 : >"${calls_file}"
 output="$(
   PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
     bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
 )" || fail "浏览器测试改动门禁应通过: ${output}"
-grep -Fq -- 'pnpm test:browser --reporter=dot' "${calls_file}" || fail "改动 *.browser.test.tsx 应自动追加 pnpm test:browser"
+grep -Fqx -- 'pnpm test:browser --reporter=dot src/demo.browser.test.tsx' "${calls_file}" ||
+  fail "仅改动 *.browser.test.tsx 应自动增量运行变更测试：$(cat "${calls_file}")"
 
 : >"${calls_file}"
 output="$(
@@ -394,8 +395,8 @@ output="$(
 )" || fail "仅改浏览器测试时应回落全量并通过: ${output}"
 grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
   fail "仅改 *.browser.test.tsx 时应回落全量 pnpm test"
-grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
-  fail "改动 *.browser.test.tsx 仍应触发 pnpm test:browser"
+grep -Fqx -- 'pnpm test:browser --reporter=dot src/demo.browser.test.tsx' "${calls_file}" ||
+  fail "仅改动 *.browser.test.tsx 应增量触发 pnpm test:browser：$(cat "${calls_file}")"
 
 echo "==> 改动 Markdown 文档且传入 --from HEAD~1 时，透传 --from HEAD~1 给 check-doc-links.mjs"
 rm -f "${sample}/src/demo.browser.test.tsx"
@@ -597,5 +598,49 @@ PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_LOCK_TIMEOUT
   fail "释放锁后完整前端门禁应通过"
 grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
   fail "释放锁后应执行全量 pnpm test"
+
+echo "==> 仅改 *.browser.test.tsx 且传入 --with-browser 时跑全量 pnpm test:browser；改 harness/config 触发全量；删除浏览器测试不传不存在路径"
+git -C "${sample}" checkout -q -- src/
+rm -f "${sample}/src/demo.browser.test.tsx"
+printf '%s\n' "it('browser target', () => {});" >"${sample}/src/demo.browser.test.tsx"
+git -C "${sample}" add src/demo.browser.test.tsx
+git -C "${sample}" -c commit.gpgsign=false commit -q -m "add browser test"
+
+printf '%s\n' "it('browser target updated', () => {});" >"${sample}/src/demo.browser.test.tsx"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" --with-browser >/dev/null ||
+  fail "--with-browser 全量门禁应通过"
+grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
+  fail "传入 --with-browser 时即使仅改单个浏览器测试也应跑全量 pnpm test:browser：$(cat "${calls_file}")"
+
+git -C "${sample}" checkout -q -- src/demo.browser.test.tsx
+mkdir -p "${sample}/src/test"
+printf '%s\n' "export const harness = 1;" >"${sample}/src/test/chrome-react-harness.ts"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "改动 chrome-react-harness.ts 应通过"
+grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
+  fail "改动 src/test/chrome-react-harness.ts 应自动触发全量 pnpm test:browser：$(cat "${calls_file}")"
+rm -f "${sample}/src/test/chrome-react-harness.ts"
+
+printf '%s\n' "export default {};" >"${sample}/vitest.browser.config.ts"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "改动 vitest.browser.config.ts 应通过"
+grep -Fqx -- 'pnpm test:browser --reporter=dot' "${calls_file}" ||
+  fail "改动 vitest.browser.config.ts 应自动触发全量 pnpm test:browser：$(cat "${calls_file}")"
+rm -f "${sample}/vitest.browser.config.ts"
+
+rm -f "${sample}/src/demo.browser.test.tsx"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "仅删除 *.browser.test.tsx 时门禁应通过"
+if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
+  fail "删除 *.browser.test.tsx 且无样式/基础设施变更时不应传不存在路径给 pnpm test:browser：$(cat "${calls_file}")"
+fi
 
 echo "PASS: 前端门禁包装器测试全部通过"
