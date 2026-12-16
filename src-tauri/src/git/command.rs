@@ -51,6 +51,13 @@ pub fn run_git(repo_path: &Path, args: &[&str]) -> Result<String, GitCommandErro
 
 fn build_git_command(repo_path: &Path, args: &[&str]) -> Command {
     let mut command = Command::new("git");
+    if let Some(excludes_path) =
+        crate::agent_skill::materialization::lookup_active_worktree_excludes(repo_path)
+    {
+        command
+            .arg("-c")
+            .arg(format!("core.excludesFile={}", excludes_path.display()));
+    }
     command.args(args).current_dir(repo_path);
     apply_interactive_path(&mut command);
     #[cfg(test)]

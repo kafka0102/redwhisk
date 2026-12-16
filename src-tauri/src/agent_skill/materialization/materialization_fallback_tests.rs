@@ -101,7 +101,16 @@ fn fallback_provider_writes_discovery_dir_with_git_excludes_and_avoids_overwrite
         fs::read(fix.worktree_dir.join(".gitignore")).unwrap(),
         gitignore_before
     );
-    assert_eq!(fs::read(&info_exclude_path).unwrap(), info_exclude_before);
+    let info_exclude_during = fs::read_to_string(&info_exclude_path).unwrap();
+    assert!(info_exclude_during.contains("# >>> redwhisk-skill-materialization >>>"));
+    assert!(info_exclude_during.contains("/.opencode/skills/my-skill-rw-41"));
+    assert!(info_exclude_during.contains("# <<< redwhisk-skill-materialization <<<"));
+    assert!(
+        run_git(&fix.worktree_dir, &["status", "--porcelain"], &[])
+            .trim()
+            .is_empty(),
+        "bare git status must be clean while info/exclude managed block is active"
+    );
     assert_eq!(
         out.receipts[0].delivery_mode,
         SkillDeliveryMode::WorktreeNativeFallback
@@ -131,6 +140,7 @@ fn fallback_provider_writes_discovery_dir_with_git_excludes_and_avoids_overwrite
 
     rollback_session_materialization(&fix.data_dir, 41).expect("rollback opencode");
     assert!(!renamed.exists());
+    assert_eq!(fs::read(&info_exclude_path).unwrap(), info_exclude_before);
     assert_eq!(
         fs::read_to_string(user_skill.join("SKILL.md")).unwrap(),
         "user-owned"

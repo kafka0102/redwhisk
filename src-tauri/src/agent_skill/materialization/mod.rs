@@ -9,8 +9,13 @@ use crate::types::managed_skill::SkillDeliveryMode;
 use crate::types::saved_agent_skill::SkillSourceKind;
 
 pub mod fallback_manifest;
+mod git_excludes;
 mod native_discovery;
 pub mod planner;
+
+pub(crate) use git_excludes::{
+    hydrate_active_worktree_materializations, lookup_active_worktree_excludes,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillMaterializationSource {
@@ -92,6 +97,8 @@ pub fn rollback_session_materialization(
     fallback_manifest::release_session_from_manifests(data_dir, session_id)
 }
 
+#[cfg(test)]
+mod git_excludes_tests;
 #[cfg(test)]
 mod materialization_fallback_tests;
 #[cfg(test)]

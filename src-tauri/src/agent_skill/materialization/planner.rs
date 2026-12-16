@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 use super::fallback_manifest::{allocate_and_register_fallback_paths, fallback_skills_rel_dir};
+use super::git_excludes::write_merged_excludes_file;
 use super::native_discovery::is_natively_discoverable_in_worktree;
 use super::{
     session_control_dir, MaterializeSessionSkillsRequest, MaterializedSessionSkills,
@@ -184,13 +185,11 @@ fn materialize_worktree_fallback(
     }
 
     let excludes_path = control_dir.join("git-excludes");
-    let excludes_body = allocation
-        .all_active_rel_paths
-        .iter()
-        .map(|rel| format!("/{}\n", rel.trim_start_matches('/')))
-        .collect::<String>();
-    fs::write(&excludes_path, excludes_body)
-        .map_err(|err| start_io_error("Failed to write session git-excludes file.", err))?;
+    write_merged_excludes_file(
+        &excludes_path,
+        &request.data_dir,
+        &allocation.all_active_rel_paths,
+    )?;
 
     Ok(MaterializedSessionSkills {
         extra_args: Vec::new(),
