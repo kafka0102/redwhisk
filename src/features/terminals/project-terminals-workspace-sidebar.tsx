@@ -1,8 +1,8 @@
 import { useState, type ReactElement } from "react";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 
-import { Button } from "../../components/ui/button";
 import { useI18n } from "../../shared/i18n/i18n";
+import { ProjectTerminalActionsMenu } from "./project-terminal-actions-menu";
 import { ProjectTerminalCard } from "./project-terminal-card";
 import type {
   ProjectSessionTerminalEntry,
@@ -14,16 +14,21 @@ export interface ProjectTerminalsWorkspaceSidebarProps {
   activeSessionTerminalId: number | null;
   closingConfigId: number | null;
   creatingTerminal: boolean;
+  mutatingTerminals?: boolean;
   projectPath?: string;
   sessionTerminals: ReadonlyArray<ProjectSessionTerminalEntry>;
   terminalCards: ReadonlyArray<ProjectTerminalCardState>;
   terminalStatusMessage: string | null;
+  onClearTerminals?: () => void;
   onCreateTerminal: () => void;
   onDeleteTerminal: (configId: number) => void;
   onEditTerminal: (terminal: ProjectTerminalCardState) => void;
+  onResetTerminals?: () => void;
   onSelectProjectTerminal: (configId: number) => void;
   onSelectSessionTerminal: (terminalSessionId: number) => void;
 }
+
+const NOOP = () => {};
 
 /** 单窗口工作区终端侧栏：项目终端与 Session 终端双带边框折叠列表。 */
 export function ProjectTerminalsWorkspaceSidebar({
@@ -31,13 +36,16 @@ export function ProjectTerminalsWorkspaceSidebar({
   activeSessionTerminalId,
   closingConfigId,
   creatingTerminal,
+  mutatingTerminals = false,
   projectPath,
   sessionTerminals,
   terminalCards,
   terminalStatusMessage,
+  onClearTerminals = NOOP,
   onCreateTerminal,
   onDeleteTerminal,
   onEditTerminal,
+  onResetTerminals = NOOP,
   onSelectProjectTerminal,
   onSelectSessionTerminal,
 }: ProjectTerminalsWorkspaceSidebarProps): ReactElement {
@@ -88,17 +96,15 @@ export function ProjectTerminalsWorkspaceSidebar({
                 {`${t("terminalsWorkspace.projectTerminalsSection")} (${terminalCards.length})`}
               </span>
             </button>
-            <Button
-              aria-label={messages.settings.newTerminal}
+            <ProjectTerminalActionsMenu
+              ariaLabel={t("terminalsWorkspace.projectTerminalsMoreAriaLabel")}
               className="project-terminals-sidebar__create"
-              disabled={creatingTerminal}
-              size="icon"
-              type="button"
-              variant="ghost"
-              onClick={onCreateTerminal}
-            >
-              <Plus aria-hidden="true" size={14} strokeWidth={2} />
-            </Button>
+              disabled={creatingTerminal || mutatingTerminals}
+              hasTerminals={terminalCards.length > 0}
+              onAdd={onCreateTerminal}
+              onClear={onClearTerminals}
+              onReset={onResetTerminals}
+            />
           </div>
 
           {isProjectTerminalsExpanded ? (

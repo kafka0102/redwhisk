@@ -244,6 +244,22 @@ export function deleteProjectTerminalConfig(
   );
 }
 
+export function resetProjectTerminals(
+  input: ResetProjectTerminalsInput,
+): Promise<ResetProjectTerminalsResult> {
+  return invokeCommand<ResetProjectTerminalsResult>("reset_project_terminals", {
+    input,
+  });
+}
+
+export function clearProjectTerminals(
+  input: ClearProjectTerminalsInput,
+): Promise<ClearProjectTerminalsResult> {
+  return invokeCommand<ClearProjectTerminalsResult>("clear_project_terminals", {
+    input,
+  });
+}
+
 export interface ProjectTerminalShortcutCommandRecord {
   id: number;
   projectId: number;

@@ -30,13 +30,14 @@ import type {
   ProjectTerminalsActivityState,
 } from "./project-terminals-activity-state";
 import { ProjectTerminalsWorkspaceSidebar } from "./project-terminals-workspace-sidebar";
+import { useProjectTerminalBatchActions } from "./use-project-terminal-batch-actions";
 import {
   useProjectTerminalsSync,
   type ActiveSessionTerminalsSyncPayload,
 } from "./use-project-terminals-sync";
 
 export type ProjectTerminalExternalAction =
-  | { kind: "create"; token: number }
+  | { kind: "create" | "reset" | "clear"; token: number }
   | { kind: "edit" | "delete"; configId: number; token: number };
 
 interface ProjectTerminalsActivityProps {
@@ -255,6 +256,24 @@ export function ProjectTerminalsActivity({
     [hideSidebar, t],
   );
 
+  const clearEditingTerminal = useCallback(() => {
+    setEditingTerminal(null);
+  }, []);
+
+  const {
+    mutatingTerminals,
+    confirmationDialog,
+    requestResetTerminals,
+    requestClearTerminals,
+  } = useProjectTerminalBatchActions({
+    projectId,
+    terminalCards,
+    onStateChange,
+    setTerminalStatusMessage,
+    reportTerminalActionError,
+    clearEditingTerminal,
+  });
+
   const handleCreateTerminal = useCallback(async (): Promise<
     boolean | null
   > => {
@@ -337,6 +356,8 @@ export function ProjectTerminalsActivity({
     handleCreateTerminal,
     handleDeleteTerminal,
     onExternalCreateSettled,
+    requestClearTerminals,
+    requestResetTerminals,
     terminalCards,
   });
 
@@ -345,12 +366,16 @@ export function ProjectTerminalsActivity({
       handleCreateTerminal,
       handleDeleteTerminal,
       onExternalCreateSettled,
+      requestClearTerminals,
+      requestResetTerminals,
       terminalCards,
     };
   }, [
     handleCreateTerminal,
     handleDeleteTerminal,
     onExternalCreateSettled,
+    requestClearTerminals,
+    requestResetTerminals,
     terminalCards,
   ]);
 
@@ -365,38 +390,47 @@ export function ProjectTerminalsActivity({
       return;
     }
 
+    const action = externalTerminalAction;
     const timeoutId = window.setTimeout(() => {
-      lastHandledExternalTokenRef.current = externalTerminalAction.token;
+      lastHandledExternalTokenRef.current = action.token;
 
-      if (externalTerminalAction.kind === "create") {
-        const actionToken = externalTerminalAction.token;
-        void externalActionHandlersRef.current
-          .handleCreateTerminal()
-          .then((succeeded) => {
-            if (succeeded !== null) {
-              externalActionHandlersRef.current.onExternalCreateSettled?.(
-                actionToken,
-                succeeded,
-              );
-            }
-          });
-        return;
-      }
-
-      if (externalTerminalAction.kind === "edit") {
-        const targetCard =
-          externalActionHandlersRef.current.terminalCards.find(
-            (card) => card.configId === externalTerminalAction.configId,
-          ) ?? null;
-        if (targetCard) {
-          setEditingTerminal(targetCard);
+      switch (action.kind) {
+        case "create": {
+          const actionToken = action.token;
+          void externalActionHandlersRef.current
+            .handleCreateTerminal()
+            .then((succeeded) => {
+              if (succeeded !== null) {
+                externalActionHandlersRef.current.onExternalCreateSettled?.(
+                  actionToken,
+                  succeeded,
+                );
+              }
+            });
+          return;
         }
-        return;
+        case "reset":
+          void externalActionHandlersRef.current.requestResetTerminals();
+          return;
+        case "clear":
+          void externalActionHandlersRef.current.requestClearTerminals();
+          return;
+        case "edit": {
+          const targetCard =
+            externalActionHandlersRef.current.terminalCards.find(
+              (card) => card.configId === action.configId,
+            ) ?? null;
+          if (targetCard) {
+            setEditingTerminal(targetCard);
+          }
+          return;
+        }
+        case "delete":
+          void externalActionHandlersRef.current.handleDeleteTerminal(
+            action.configId,
+          );
+          return;
       }
-
-      void externalActionHandlersRef.current.handleDeleteTerminal(
-        externalTerminalAction.configId,
-      );
     }, 0);
 
     return () => {
@@ -449,10 +483,14 @@ export function ProjectTerminalsActivity({
               }
               closingConfigId={closingConfigId}
               creatingTerminal={creatingTerminal}
+              mutatingTerminals={mutatingTerminals}
               projectPath={projectPath}
               sessionTerminals={sessionTerminals}
               terminalCards={terminalCards}
               terminalStatusMessage={terminalStatusMessage}
+              onClearTerminals={() => {
+                void requestClearTerminals();
+              }}
               onCreateTerminal={() => {
                 void handleCreateTerminal();
               }}
@@ -460,6 +498,9 @@ export function ProjectTerminalsActivity({
                 void handleDeleteTerminal(configId);
               }}
               onEditTerminal={setEditingTerminal}
+              onResetTerminals={() => {
+                void requestResetTerminals();
+              }}
               onSelectProjectTerminal={selectTerminal}
               onSelectSessionTerminal={selectSessionTerminal}
             />
@@ -539,7 +580,7 @@ export function ProjectTerminalsActivity({
                     card.configId === activeTerminal?.configId;
                   return (
                     <div
-                      key={`project:${card.configId}`}
+                      key={`project:${card.configId}:${card.sessionId}`}
                       className="project-terminals-workspace__pane"
                       hidden={!isPaneActive}
                     >
@@ -573,24 +614,24 @@ export function ProjectTerminalsActivity({
           ) : null}
           {activeSessionId === null ? (
             <div className="project-terminals-workspace__empty">
-              <div className="project-terminals-workspace__empty-copy">
-                <h3>{activeTerminal?.name ?? messages.settings.terminals}</h3>
-                <p>
-                  {activeTerminal
-                    ? messages.settings.terminalUnavailable
-                    : messages.settings.noTerminals}
-                </p>
-              </div>
+              {activeTerminal ? (
+                <div className="project-terminals-workspace__empty-copy">
+                  <h3>{activeTerminal.name}</h3>
+                  <p>{messages.settings.terminalUnavailable}</p>
+                </div>
+              ) : null}
               <Button
                 aria-label={messages.settings.newTerminal}
+                className="project-terminals-workspace__empty-create-button"
                 disabled={creatingTerminal}
+                size="lg"
                 type="button"
                 variant="outline"
                 onClick={() => {
                   void handleCreateTerminal();
                 }}
               >
-                <Plus aria-hidden="true" size={14} strokeWidth={2} />
+                <Plus aria-hidden="true" size={16} strokeWidth={2} />
                 <span>{messages.settings.newTerminal}</span>
               </Button>
             </div>
@@ -608,6 +649,7 @@ export function ProjectTerminalsActivity({
           onSaved={handleTerminalSaved}
         />
       ) : null}
+      {confirmationDialog}
     </>
   );
 }

@@ -183,7 +183,12 @@ describe("ProjectTerminalsActivity", () => {
 
     const sidebar = screen.getByLabelText("Project terminals");
     await user.click(
-      within(sidebar).getByRole("button", { name: "New terminal" }),
+      within(sidebar).getByRole("button", {
+        name: "More project terminal actions",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Add terminal" }),
     );
 
     await waitFor(() => {
@@ -215,7 +220,9 @@ describe("ProjectTerminalsActivity", () => {
       within(sidebar).getByRole("button", { name: "Project terminals (0)" }),
     ).toBeInTheDocument();
     expect(
-      within(sidebar).getByRole("button", { name: "New terminal" }),
+      within(sidebar).getByRole("button", {
+        name: "More project terminal actions",
+      }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Loading terminals...")).not.toBeInTheDocument();
   });

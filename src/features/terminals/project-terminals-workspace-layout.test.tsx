@@ -166,10 +166,15 @@ describe("ProjectTerminalsActivity workspace layout", () => {
     expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
     expect(screen.getByText("暂无活跃 Session 终端")).toBeInTheDocument();
 
-    // Session 终端分区标题行没有 + 按钮（仅项目终端分区标题行和右侧空占位有新建按钮）
+    // Session 终端分区标题行没有更多菜单或新建按钮
     const sessionToggle = screen.getByRole("button", {
       name: "Session 终端 (0)",
     });
+    expect(
+      within(sessionToggle.parentElement!).queryByRole("button", {
+        name: "项目终端更多操作",
+      }),
+    ).not.toBeInTheDocument();
     expect(
       within(sessionToggle.parentElement!).queryByRole("button", {
         name: "新建终端",
@@ -251,12 +256,13 @@ describe("ProjectTerminalsActivity workspace layout", () => {
       screen.getByRole("button", { name: "#430 · 终端 1" }),
     ).toBeInTheDocument();
 
-    // + 新建项目终端
+    // ... 更多操作菜单新建项目终端
     await user.click(
       within(projectToggle.parentElement!).getByRole("button", {
-        name: "新建终端",
+        name: "项目终端更多操作",
       }),
     );
+    await user.click(await screen.findByRole("menuitem", { name: "添加终端" }));
     expect(await screen.findByRole("button", { name: "Worker" })).toBeTruthy();
 
     // 编辑铅笔弹窗持久化并更新卡片
@@ -896,7 +902,10 @@ describe("ProjectTerminalsActivity workspace layout", () => {
         screen.queryByTestId("project-terminal:1:-3"),
       ).not.toBeInTheDocument();
     });
-    expect(screen.getByText("暂无终端。")).toBeInTheDocument();
+    expect(screen.queryByText("暂无终端。")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "新建终端" })).toHaveClass(
+      "project-terminals-workspace__empty-create-button",
+    );
   });
 
   it("renders workspace sidebar and empty pane when hideSidebar is omitted, and omits sidebar when hideSidebar is true", async () => {
@@ -933,11 +942,21 @@ describe("ProjectTerminalsActivity workspace layout", () => {
     expect(
       container.querySelector(".activity-surface--terminals-empty"),
     ).toBeNull();
-    expect(screen.getByText("暂无终端。")).toBeInTheDocument();
+    expect(screen.queryByText("暂无终端。")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "新建终端" })).toHaveClass(
+      "project-terminals-workspace__empty-create-button",
+    );
     unmount();
 
     const hiddenRes = render(<EmptyModeHarness hideSidebar={true} />);
-    expect(await screen.findByText("暂无终端。")).toBeInTheDocument();
+    expect(
+      await within(hiddenRes.container).findByRole("button", {
+        name: "新建终端",
+      }),
+    ).toHaveClass("project-terminals-workspace__empty-create-button");
+    expect(
+      within(hiddenRes.container).queryByText("暂无终端。"),
+    ).not.toBeInTheDocument();
     expect(
       hiddenRes.container.querySelector(
         ".activity-surface--terminals--no-sidebar",

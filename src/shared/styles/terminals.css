@@ -458,12 +458,24 @@
 }
 
 .project-terminals-workspace__empty {
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: 14px;
   min-height: 0;
+  height: 100%;
   padding: 24px;
   text-align: center;
+}
+
+.project-terminals-workspace__empty-create-button {
+  height: 44px;
+  padding: 0 22px;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: var(--radius-dialog);
 }
 
 .project-terminals-loading {

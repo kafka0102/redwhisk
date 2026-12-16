@@ -102,7 +102,6 @@ export interface I18nMessages {
     newLabel: string;
     newTerminal: string;
     noLabels: string;
-    noTerminals: string;
     none: string;
     projectName: string;
     repositoryPath: string;
