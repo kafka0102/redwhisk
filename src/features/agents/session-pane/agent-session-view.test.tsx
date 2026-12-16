@@ -2068,13 +2068,13 @@ describe("AgentSessionView", () => {
         },
       } as never,
     });
-    await waitFor(() => {
-      expect(screen.getByText("离开期间的正文")).toBeInTheDocument();
-    });
-
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(screen.queryByText("离开期间的正文")).not.toBeInTheDocument();
     metrics.clientHeight = 100;
     rerender(<AgentSessionView {...viewProps} isActive />);
-
+    await waitFor(() =>
+      expect(screen.getByText("离开期间的正文")).toBeInTheDocument(),
+    );
     expect(scroll.scrollTop).toBe(200);
     expect(scroll.scrollTop).not.toBe(0);
     expect(scroll.scrollTop).not.toBe(700);

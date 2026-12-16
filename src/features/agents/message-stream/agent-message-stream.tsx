@@ -11,7 +11,7 @@
 //   统一订阅后下传，避免双订阅。
 
 import { LoaderCircle } from "lucide-react";
-import { memo, useEffect, useRef, type UIEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, type UIEvent } from "react";
 
 import type { AgentTimelineItem } from "../agent-stream-types";
 import type { AgentType } from "../agent-session-commands";
@@ -129,6 +129,10 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   const { messages, t } = useI18n();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const isPinnedRef = useRef(true);
+  const isActiveRef = useRef(isActive);
+  useLayoutEffect(() => {
+    isActiveRef.current = isActive;
+  }, [isActive]);
   const {
     navTarget,
     measureNav,
@@ -191,6 +195,9 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
       contentVersion,
     });
   useEffect(() => {
+    if (!isActiveRef.current) {
+      return;
+    }
     if (pendingReturnScrollRef.current) {
       return;
     }
@@ -226,9 +233,13 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
   }, []);
   // 内容变化（消息条目 / 思考占位）后等 DOM 提交再重测，覆盖流式增长场景。
   useEffect(() => {
+    if (!isActive) {
+      return;
+    }
     const id = requestAnimationFrame(measureNav);
     return () => cancelAnimationFrame(id);
   }, [
+    isActive,
     entries.length,
     lastSignature,
     turnStatus,

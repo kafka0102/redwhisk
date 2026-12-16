@@ -275,6 +275,7 @@ function JsonSessionWorkspaceHost({
     projectId,
     sessionId: workspace.sessionId,
     readOnly: isReadOnlySession,
+    isActive: isCurrent,
   });
   const onEntryExpandedChange = useExpandTimelineEntry(
     projectId,

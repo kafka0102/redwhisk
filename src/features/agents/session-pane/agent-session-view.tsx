@@ -118,6 +118,7 @@ function ConnectedAgentSessionView(
     projectId: props.projectId,
     sessionId: props.sessionId,
     readOnly: isReadOnly,
+    isActive: props.isActive,
   });
   return <AgentSessionViewInner {...props} stream={stream} />;
 }

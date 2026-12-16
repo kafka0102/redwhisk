@@ -9,12 +9,24 @@
 // 性能优化：使用 LRU 缓存最近访问的几个 session 的状态。
 // 进程内第一次进入才读打开回放；同一次运行里切回直接恢复缓存，不再重读。
 
-import { useEffect, useMemo, useReducer, useRef } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import type { Dispatch } from "react";
 
 import type { AgentStreamEvent } from "../agent-stream-types";
 import { readAgentTimeline } from "../agent-session-commands";
 import { subscribeAgentSessionStream } from "./agent-stream-events";
+import {
+  createHiddenStreamBuffer,
+  drainHiddenStreamBuffer,
+  pushHiddenStreamEvent,
+  resetHiddenStreamBuffer,
+  type BufferedStreamEvent,
+  type HiddenStreamBuffer,
+} from "./hidden-stream-buffer";
+import {
+  replayAgentTimelineIncremental,
+  runOverflowCatchup,
+} from "./replay-agent-timeline";
 import {
   clearSubscriptionStale,
   coveredLogOffset,
@@ -40,10 +52,11 @@ export {
   isAgentMessageStreamSubscriptionStaleForTest,
 } from "./message-stream-cache";
 
-interface UseAgentMessageStreamArgs {
+interface UseAgentMessageStreamOptions {
   projectId: number;
   sessionId: number;
   readOnly?: boolean;
+  isActive?: boolean;
 }
 
 /**
@@ -58,14 +71,15 @@ export function useAgentMessageStream({
   projectId,
   sessionId,
   readOnly = false,
-}: UseAgentMessageStreamArgs): {
+  isActive = true,
+}: UseAgentMessageStreamOptions): {
   state: MessageStreamState;
   dispatch: Dispatch<MessageStreamAction>;
 } {
   const { t } = useI18n();
   // 初始状态保持轻量。缓存恢复在 effect 中延迟到下一帧，保证 session tab
   // 的选中态可以先完成提交。
-  const [state, dispatch] = useReducer(
+  const [state, rawDispatch] = useReducer(
     messageStreamReducer,
     undefined,
     createInitialState,
@@ -74,9 +88,72 @@ export function useAgentMessageStream({
   const stateProjectIdRef = useRef(projectId);
   const stateReadOnlyRef = useRef(readOnly);
   const stateRef = useRef(state);
+  const isActiveRef = useRef(isActive);
+  const prevIsActiveRef = useRef(isActive);
+  const lastKnownLogOffsetRef = useRef<number | undefined>(undefined);
+  const hiddenBufferRef = useRef<HiddenStreamBuffer>(
+    createHiddenStreamBuffer(),
+  );
+  const catchingUpRef = useRef(false);
+  const catchupQueueRef = useRef<BufferedStreamEvent[]>([]);
+  const inFlightControlEventsRef = useRef<BufferedStreamEvent[]>([]);
+  const catchupTokenRef = useRef(0);
+
+  const advanceLogOffset = useCallback((offset: number | null | undefined) => {
+    if (offset == null) {
+      return;
+    }
+    lastKnownLogOffsetRef.current =
+      lastKnownLogOffsetRef.current == null
+        ? offset
+        : Math.max(lastKnownLogOffsetRef.current, offset);
+  }, []);
+
+  const advanceOffsetsFromEvents = useCallback(
+    (
+      events: ReadonlyArray<{ event: AgentStreamEvent; logOffset?: number }>,
+    ) => {
+      for (const item of events) {
+        advanceLogOffset(
+          item.logOffset ??
+            (item.event.type === "timeline" ? item.event.logOffset : undefined),
+        );
+      }
+    },
+    [advanceLogOffset],
+  );
+
+  const dispatch = useCallback<Dispatch<MessageStreamAction>>(
+    (action) => {
+      if (action.type === "EVENT_BATCH") {
+        advanceOffsetsFromEvents(action.events);
+      } else if (action.type === "HYDRATE") {
+        for (const rawItem of action.items) {
+          if (!("type" in rawItem)) {
+            advanceLogOffset(rawItem.logOffset);
+          }
+        }
+      }
+      rawDispatch(action);
+    },
+    [advanceLogOffset, advanceOffsetsFromEvents],
+  );
+
+  useEffect(() => {
+    return () => {
+      catchupTokenRef.current += 1;
+    };
+  }, []);
+
   useEffect(() => {
     stateRef.current = state;
-  }, [state]);
+    if (
+      stateSessionIdRef.current === sessionId &&
+      stateProjectIdRef.current === projectId
+    ) {
+      advanceLogOffset(coveredLogOffset(state));
+    }
+  }, [advanceLogOffset, projectId, sessionId, state]);
 
   // 监听 state 变化，更新缓存；用 stateReadOnlyRef 防范 readOnly: false -> true
   // 瞬间在第二个 effect 重置前把旧 state 标成 readOnly: true 写回缓存。
@@ -110,6 +187,15 @@ export function useAgentMessageStream({
         previousReadOnly,
       );
     }
+
+    catchupTokenRef.current += 1;
+    catchingUpRef.current = false;
+    catchupQueueRef.current = [];
+    inFlightControlEventsRef.current = [];
+    const hiddenBuffer = hiddenBufferRef.current;
+    resetHiddenStreamBuffer(hiddenBuffer);
+    lastKnownLogOffsetRef.current = undefined;
+
     const rawCachedState = getCachedSessionState(projectId, sessionId);
     const transitionedToReadOnly =
       readOnly &&
@@ -124,6 +210,8 @@ export function useAgentMessageStream({
     if (!hasCachedInitialized) {
       dispatch({ type: "RESET" });
     } else {
+      advanceLogOffset(cachedState!.logOffset);
+      advanceLogOffset(coveredLogOffset(cachedState!.state));
       dispatch({ type: "RESTORE", state: cachedState!.state });
     }
 
@@ -147,6 +235,12 @@ export function useAgentMessageStream({
         }
         const events = pendingEvents;
         pendingEvents = [];
+        if (!isActiveRef.current) {
+          for (const item of events) {
+            pushHiddenStreamEvent(hiddenBufferRef.current, item);
+          }
+          return;
+        }
         dispatch({ type: "EVENT_BATCH", events });
       };
       if (typeof window !== "undefined" && "requestAnimationFrame" in window) {
@@ -180,15 +274,19 @@ export function useAgentMessageStream({
     stateReadOnlyRef.current = readOnly;
 
     // 所有事件走同一有序队列再按帧 flush。
-    // 旧实现把 turn_completed 等非 timeline 事件立刻 dispatch，会越过尚未
-    // flush 的 assistant_message/reasoning：turn_completed 误把末条 completed
-    // tool_call 当成异常中断，后续 batched timeline 再把 turnStatus 恢复成
-    // running，于是 session card 已因 grace 结束变蓝点，session view 仍卡在
-    // 「思考中」。统一入队可保持事件相对顺序。
+    // 隐藏态（!isActive）入有界 ref 缓冲；异步追平中入 catchupQueueRef。
     const dispatchStreamEvent = (
       event: AgentStreamEvent,
       logOffset?: number,
     ) => {
+      if (!isActiveRef.current) {
+        pushHiddenStreamEvent(hiddenBufferRef.current, { event, logOffset });
+        return;
+      }
+      if (catchingUpRef.current) {
+        catchupQueueRef.current.push({ event, logOffset });
+        return;
+      }
       pendingEvents.push({ event, logOffset });
       scheduleFlush();
     };
@@ -229,66 +327,15 @@ export function useAgentMessageStream({
         const sinceLogOffset = cachedState.logOffset;
         if (sinceLogOffset != null) {
           try {
-            const replay = await readAgentTimeline({
+            await replayAgentTimelineIncremental({
               projectId,
               sessionId,
               sinceLogOffset,
+              isStale: () => isDisposed,
+              dispatch,
+              advanceLogOffset,
+              getFallbackOffset: () => lastKnownLogOffsetRef.current,
             });
-            if (isDisposed) {
-              return;
-            }
-            if (replay.resetRequired) {
-              const full = await readAgentTimeline({ projectId, sessionId });
-              if (isDisposed) {
-                return;
-              }
-              dispatch({
-                type: "HYDRATE",
-                items: full.items,
-                effort: full.effort,
-                model: full.model,
-                pendingPermissions: full.pendingPermissions ?? [],
-              });
-              rememberLogOffset(
-                projectId,
-                sessionId,
-                full.windowEndOffset ??
-                  coveredLogOffset(stateRef.current) ??
-                  undefined,
-              );
-            } else {
-              if (replay.items.length > 0) {
-                dispatch({
-                  type: "EVENT_BATCH",
-                  events: replay.items.map((entry) => ({
-                    event: {
-                      type: "timeline" as const,
-                      item: entry.item,
-                      turnId: entry.turnId ?? undefined,
-                      seq: 0,
-                      timestamp: 0,
-                    },
-                    logOffset: entry.logOffset ?? undefined,
-                    replayed: true,
-                  })),
-                });
-                rememberLogOffset(
-                  projectId,
-                  sessionId,
-                  replay.windowEndOffset ??
-                    coveredLogOffset(stateRef.current) ??
-                    undefined,
-                );
-              }
-              // 审批事件不是时间轴条目：离开期间挂起的审批即使没有新正文也要补回来，
-              // 否则用户回来只看到空白的待审批状态，agent 会一直卡在等写回。
-              if (replay.pendingPermissions) {
-                dispatch({
-                  type: "SYNC_PENDING_PERMISSIONS",
-                  requests: replay.pendingPermissions,
-                });
-              }
-            }
           } catch {
             markSubscriptionStale(projectId, sessionId);
           }
@@ -310,6 +357,7 @@ export function useAgentMessageStream({
         if (isDisposed) {
           return;
         }
+        advanceLogOffset(windowEndOffset);
         dispatch({
           type: "HYDRATE",
           items,
@@ -338,11 +386,84 @@ export function useAgentMessageStream({
 
     return () => {
       isDisposed = true;
+      catchupTokenRef.current += 1;
+      catchingUpRef.current = false;
+      catchupQueueRef.current = [];
+      inFlightControlEventsRef.current = [];
+      resetHiddenStreamBuffer(hiddenBuffer);
       cancelFlush();
       pendingEvents = [];
       unlisten?.();
     };
-  }, [projectId, readOnly, sessionId, t]);
+  }, [advanceLogOffset, dispatch, projectId, readOnly, sessionId, t]);
+
+  useEffect(() => {
+    const wasActive = prevIsActiveRef.current;
+    prevIsActiveRef.current = isActive;
+    isActiveRef.current = isActive;
+
+    if (!isActive) {
+      if (catchingUpRef.current) {
+        catchupTokenRef.current += 1;
+        catchingUpRef.current = false;
+        const retainedControls = inFlightControlEventsRef.current;
+        const queued = catchupQueueRef.current;
+        inFlightControlEventsRef.current = [];
+        catchupQueueRef.current = [];
+        hiddenBufferRef.current.overflowed = true;
+        for (const item of [...retainedControls, ...queued]) {
+          pushHiddenStreamEvent(hiddenBufferRef.current, item);
+        }
+      }
+      return;
+    }
+
+    if (wasActive) {
+      return;
+    }
+
+    const drained = drainHiddenStreamBuffer(hiddenBufferRef.current);
+    if (!drained.overflowed) {
+      if (drained.events.length === 0) {
+        return;
+      }
+      dispatch({ type: "EVENT_BATCH", events: drained.events });
+      return;
+    }
+
+    const token = catchupTokenRef.current + 1;
+    catchupTokenRef.current = token;
+    catchingUpRef.current = true;
+    inFlightControlEventsRef.current = drained.controlEvents;
+    const isStale = () => catchupTokenRef.current !== token;
+
+    void runOverflowCatchup({
+      projectId,
+      sessionId,
+      sinceLogOffset: lastKnownLogOffsetRef.current,
+      isStale,
+      dispatch,
+      advanceLogOffset,
+      getFallbackOffset: () => lastKnownLogOffsetRef.current,
+      consumeTrailingEvents: () => {
+        const retainedControls = inFlightControlEventsRef.current;
+        const queued = catchupQueueRef.current;
+        inFlightControlEventsRef.current = [];
+        catchupQueueRef.current = [];
+        return [...retainedControls, ...queued];
+      },
+      clearPendingOnError: () => {
+        inFlightControlEventsRef.current = [];
+        catchupQueueRef.current = [];
+      },
+      formatError: (error) => getCommandErrorMessage(error, t),
+      onDone: () => {
+        if (catchupTokenRef.current === token) {
+          catchingUpRef.current = false;
+        }
+      },
+    });
+  }, [advanceLogOffset, dispatch, isActive, projectId, sessionId, t]);
 
   return useMemo(() => ({ state, dispatch }), [state, dispatch]);
 }

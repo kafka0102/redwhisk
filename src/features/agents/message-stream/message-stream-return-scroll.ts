@@ -240,6 +240,9 @@ export function useMessageStreamReturnScroll({
   ]);
 
   useLayoutEffect(() => {
+    if (!isActive) {
+      return;
+    }
     const node = scrollRef.current;
     if (node) {
       applyPendingReturnScroll(node);
