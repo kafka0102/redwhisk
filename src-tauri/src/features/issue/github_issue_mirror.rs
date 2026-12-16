@@ -56,6 +56,8 @@ pub(crate) use board::load_issue_board;
 pub(crate) use board::IssueBoardListResponse;
 #[cfg(test)]
 pub(crate) use sync::sync_connected_issues;
+pub(crate) use sync::sync_connected_issues_with_options;
+#[cfg(test)]
 pub(crate) use sync::sync_connected_issues_with_secrets;
 
 #[cfg(test)]

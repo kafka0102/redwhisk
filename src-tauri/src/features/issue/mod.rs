@@ -36,6 +36,7 @@ mod stage_transition;
 mod stage_transition_execution;
 mod stage_transition_sessions;
 mod sync_delete_host;
+mod sync_service;
 mod time;
 pub mod unavailable_recovery;
 mod validation;

@@ -21,6 +21,23 @@ describe("issue mirror commands", () => {
       projectId: 4,
     });
 
+    invokeMock.mockResolvedValueOnce({ outcome: "synced" });
+    await expect(syncProjectIssues(4, { fullSync: false })).resolves.toEqual({
+      outcome: "synced",
+    });
+    expect(invokeMock).toHaveBeenLastCalledWith("sync_project_issues", {
+      projectId: 4,
+    });
+
+    invokeMock.mockResolvedValueOnce({ outcome: "synced" });
+    await expect(syncProjectIssues(4, { fullSync: true })).resolves.toEqual({
+      outcome: "synced",
+    });
+    expect(invokeMock).toHaveBeenLastCalledWith("sync_project_issues", {
+      projectId: 4,
+      fullSync: true,
+    });
+
     invokeMock.mockResolvedValueOnce({
       lastSyncedAt: 1_762_340_400_000,
       syncError: "cache_failed",

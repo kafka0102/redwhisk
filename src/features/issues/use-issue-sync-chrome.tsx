@@ -21,6 +21,7 @@ import {
   syncProjectIssues,
   type IssueSyncChangedEvent,
   type IssueSyncStatus,
+  type SyncProjectIssuesOptions,
 } from "./issue-mirror-commands";
 import { canCreateIssueFromBoard } from "./issue-connection";
 import { IssueSyncToolbar } from "./issue-sync-toolbar";
@@ -243,62 +244,69 @@ export function useIssueSyncChrome(
     );
   }, [projectId]);
 
-  const runSync = useCallback(async (): Promise<AutoSyncResult> => {
-    const currentProjectId = projectIdRef.current;
-    if (syncingProjectIdsRef.current.has(currentProjectId)) {
-      return "skipped";
-    }
-    syncingProjectIdsRef.current.add(currentProjectId);
-    setSyncingProjectIds((current) => {
-      const next = new Set(current);
-      next.add(currentProjectId);
-      return next;
-    });
-    setCliMissingConfirmed(false);
-    const syncRequestSequence = ++syncRequestSequenceRef.current;
-    const isCurrentSyncRequest = (): boolean =>
-      projectIdRef.current === currentProjectId &&
-      syncRequestSequenceRef.current === syncRequestSequence;
-    try {
-      const result = await syncProjectIssues(currentProjectId);
-      if (!isCurrentSyncRequest()) {
+  const runSync = useCallback(
+    async (options?: SyncProjectIssuesOptions): Promise<AutoSyncResult> => {
+      const currentProjectId = projectIdRef.current;
+      if (syncingProjectIdsRef.current.has(currentProjectId)) {
         return "skipped";
       }
-      if (result?.outcome == null) {
-        return "failed";
-      }
-      const statusReadSequence = ++statusReadSequenceRef.current;
-      const nextStatus = await getIssueSyncStatus(currentProjectId);
-      if (
-        !isCurrentSyncRequest() ||
-        statusReadSequenceRef.current !== statusReadSequence
-      ) {
-        return "skipped";
-      }
-      setStatus(nextStatus);
-      setCliMissingConfirmed(
-        result.outcome === "cache_failed" &&
-          nextStatus.syncError === "cli_missing",
-      );
-      onReloadRef.current();
-      if (
-        result.outcome === "credential_expired" ||
-        result.outcome === "cache_failed"
-      ) {
-        return "failed";
-      }
-      return "synced";
-    } catch {
-      return "failed";
-    } finally {
-      syncingProjectIdsRef.current.delete(currentProjectId);
+      syncingProjectIdsRef.current.add(currentProjectId);
       setSyncingProjectIds((current) => {
         const next = new Set(current);
-        next.delete(currentProjectId);
+        next.add(currentProjectId);
         return next;
       });
-    }
-  }, []);
+      setCliMissingConfirmed(false);
+      const syncRequestSequence = ++syncRequestSequenceRef.current;
+      const isCurrentSyncRequest = (): boolean =>
+        projectIdRef.current === currentProjectId &&
+        syncRequestSequenceRef.current === syncRequestSequence;
+      try {
+        const result = options
+          ? await syncProjectIssues(currentProjectId, options)
+          : await syncProjectIssues(currentProjectId);
+        if (!isCurrentSyncRequest()) {
+          return "skipped";
+        }
+        if (result?.outcome == null) {
+          return "failed";
+        }
+        const statusReadSequence = ++statusReadSequenceRef.current;
+        const nextStatus = await getIssueSyncStatus(currentProjectId);
+        if (
+          !isCurrentSyncRequest() ||
+          statusReadSequenceRef.current !== statusReadSequence
+        ) {
+          return "skipped";
+        }
+        setStatus(nextStatus);
+        setCliMissingConfirmed(
+          result.outcome === "cache_failed" &&
+            nextStatus.syncError === "cli_missing",
+        );
+        onReloadRef.current();
+        if (
+          result.outcome === "credential_expired" ||
+          result.outcome === "cache_failed"
+        ) {
+          return "failed";
+        }
+        return "synced";
+      } catch {
+        return "failed";
+      } finally {
+        syncingProjectIdsRef.current.delete(currentProjectId);
+        setSyncingProjectIds((current) => {
+          const next = new Set(current);
+          next.delete(currentProjectId);
+          return next;
+        });
+      }
+    },
+    [],
+  );
+
+  const runAutoSync = useCallback(() => runSync(), [runSync]);
 
   const isActive =
     isPageVisible &&
@@ -308,11 +316,11 @@ export function useIssueSyncChrome(
   const { noteManualResult } = useIssueAutoSync({
     isActive,
     intervalSeconds: settings?.issueSyncIntervalSeconds ?? 90,
-    runSync,
+    runSync: runAutoSync,
   });
 
   const refresh = useCallback(() => {
-    void runSync().then(noteManualResult);
+    void runSync({ fullSync: true }).then(noteManualResult);
   }, [noteManualResult, runSync]);
 
   const showSync = sourceMode === "remote" || sourceMode === "mixed";

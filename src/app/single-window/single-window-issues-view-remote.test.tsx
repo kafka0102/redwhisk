@@ -295,7 +295,7 @@ describe("SingleWindowIssuesView All 视图远端入口与跨项目同步", () =
     await waitFor(() => {
       expect(syncProjectIssues).toHaveBeenCalledTimes(1);
     });
-    expect(syncProjectIssues).toHaveBeenCalledWith(1);
+    expect(syncProjectIssues).toHaveBeenCalledWith(1, { fullSync: true });
     expect(syncProjectIssues).not.toHaveBeenCalledWith(2);
     expect(syncProjectIssues).not.toHaveBeenCalledWith(3);
 

@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::db::project_issue_source_multi_repository::ProjectIssueSourceMultiRepository;
 use crate::db::project_repository::ProjectRepository;
-use crate::features::issue::github_issue_mirror::sync_connected_issues_with_secrets;
+use crate::features::issue::github_issue_mirror::sync_connected_issues_with_options;
 use crate::features::issue::multica::sync::sync_multica_source;
 use crate::features::issue::{ForgeIssueError, MulticaTrackerClient};
 use crate::secret_store::SecretStore;
@@ -147,12 +147,13 @@ pub(super) fn sync_source_impl(
         .map_err(database_error)?
         .map(|p| std::path::PathBuf::from(p.repo_path))
         .unwrap_or_default();
-    let res = sync_connected_issues_with_secrets(
+    let res = sync_connected_issues_with_options(
         &db.connection,
         project_id,
         repo_dir,
         now_ms,
         secret_store,
+        true,
     )?;
     let outcome = match res.outcome {
         IssueSyncOutcome::Synced => "synced",

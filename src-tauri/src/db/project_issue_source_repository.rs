@@ -99,6 +99,7 @@ impl<'connection> ProjectIssueSourceRepository<'connection> {
             .get(input.project_id)?
             .ok_or(ProjectIssueSourceError::NotFound)?;
         let next = resolve_settings(&current, &input)?;
+        let reset_sync_clock = should_reset_issue_sync_clock(&current, &next);
         let updated = with_savepoint(
             self.connection,
             "update_project_issue_source_settings",
@@ -115,7 +116,8 @@ impl<'connection> ProjectIssueSourceRepository<'connection> {
                      issue_writeback_comment = ?9,
                      issue_create_source = ?10,
                      issue_display_mode = ?11,
-                     issue_progress_mode = ?12
+                     issue_progress_mode = ?12,
+                     last_issue_synced_at = CASE WHEN ?13 != 0 THEN NULL ELSE last_issue_synced_at END
                  WHERE id = ?1",
                     params![
                         next.project_id,
@@ -130,6 +132,7 @@ impl<'connection> ProjectIssueSourceRepository<'connection> {
                         next.issue_create_source.as_str(),
                         next.issue_display_mode.as_str(),
                         next.issue_progress_mode.as_str(),
+                        bool_to_int(reset_sync_clock),
                     ],
                 )?;
                 if updated > 0 {
@@ -347,6 +350,16 @@ fn bool_to_int(value: bool) -> i64 {
     }
 }
 
+fn should_reset_issue_sync_clock(
+    current: &ProjectIssueSourceSettings,
+    next: &ProjectIssueSourceSettings,
+) -> bool {
+    current.issue_sync_scope != next.issue_sync_scope
+        || current.issue_sync_label != next.issue_sync_label
+        || (current.issue_source_mode == IssueSourceMode::Local
+            && next.issue_source_mode != IssueSourceMode::Local)
+}
+
 pub(crate) fn resolve_settings(
     current: &ProjectIssueSourceSettings,
     input: &UpdateProjectIssueSourceSettings,
@@ -428,3 +441,7 @@ pub(crate) fn resolve_settings(
 #[cfg(test)]
 #[path = "project_issue_source_repository_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "project_issue_source_sync_clock_tests.rs"]
+mod sync_clock_tests;

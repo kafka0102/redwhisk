@@ -12,6 +12,7 @@ import {
   syncProjectIssues,
   type IssueSyncChangedEvent,
   type IssueSyncStatus,
+  type SyncProjectIssuesOptions,
 } from "./issue-mirror-commands";
 import {
   useIssueAutoSync,
@@ -264,6 +265,7 @@ export function useAllProjectsIssueSync({
   const runSyncForIds = useCallback(
     async (
       resolveTargetIds: () => readonly number[],
+      options?: SyncProjectIssuesOptions,
     ): Promise<AutoSyncResult> => {
       const scopeKey = activeScopeKeyRef.current;
       if (!scopeKey || syncingRef.current) {
@@ -285,7 +287,9 @@ export function useAllProjectsIssueSync({
 
         for (const id of targetIds) {
           try {
-            const result = await syncProjectIssues(id);
+            const result = options
+              ? await syncProjectIssues(id, options)
+              : await syncProjectIssues(id);
             if (epoch !== scopeEpochRef.current) {
               return "skipped";
             }
@@ -331,7 +335,8 @@ export function useAllProjectsIssueSync({
   );
 
   const runSync = useCallback(
-    (): Promise<AutoSyncResult> => runSyncForIds(() => syncableIdsRef.current),
+    (): Promise<AutoSyncResult> =>
+      runSyncForIds(() => syncableIdsRef.current, { fullSync: true }),
     [runSyncForIds],
   );
 

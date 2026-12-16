@@ -31,12 +31,31 @@ pub(crate) fn sync_connected_issues(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn sync_connected_issues_with_secrets(
     connection: &Connection,
     project_id: i64,
     repo_dir: std::path::PathBuf,
     now_ms: i64,
     secret_store: &dyn SecretStore,
+) -> Result<IssueSyncResult, CommandError> {
+    sync_connected_issues_with_options(
+        connection,
+        project_id,
+        repo_dir,
+        now_ms,
+        secret_store,
+        false,
+    )
+}
+
+pub(crate) fn sync_connected_issues_with_options(
+    connection: &Connection,
+    project_id: i64,
+    repo_dir: std::path::PathBuf,
+    now_ms: i64,
+    secret_store: &dyn SecretStore,
+    full_sync: bool,
 ) -> Result<IssueSyncResult, CommandError> {
     let mut settings = ProjectIssueSourceRepository::new(connection)
         .get(project_id)
@@ -97,7 +116,9 @@ pub(crate) fn sync_connected_issues_with_secrets(
             .map(str::to_string);
         let forge =
             ConnectedProjectForge::new(provider, repo_dir, repo_slug, scheme, resolved_host);
-        Some(sync_project_issues(connection, project_id, &forge, now_ms))
+        Some(sync_project_issues_with_options(
+            connection, project_id, &forge, now_ms, full_sync,
+        ))
     } else {
         None
     };
@@ -145,11 +166,22 @@ fn merge_sync_outcomes(forge: IssueSyncOutcome, multica: IssueSyncOutcome) -> Is
     }
 }
 
+#[cfg(test)]
 pub fn sync_project_issues(
     connection: &Connection,
     project_id: i64,
     forge: &(impl ForgeIssuePort + TrackerPort),
     now_ms: i64,
+) -> Result<IssueSyncResult, CommandError> {
+    sync_project_issues_with_options(connection, project_id, forge, now_ms, false)
+}
+
+pub fn sync_project_issues_with_options(
+    connection: &Connection,
+    project_id: i64,
+    forge: &(impl ForgeIssuePort + TrackerPort),
+    now_ms: i64,
+    full_sync: bool,
 ) -> Result<IssueSyncResult, CommandError> {
     let settings = ProjectIssueSourceRepository::new(connection)
         .get(project_id)
@@ -226,6 +258,7 @@ pub fn sync_project_issues(
     };
 
     let (last_synced_at, _) = refs.sync_clock(project_id).map_err(persistence)?;
+    let updated_after = if full_sync { None } else { last_synced_at };
     let query = ForgeIssueListQuery {
         assignee: if settings.issue_sync_scope == IssueSyncScope::AssignedToMe {
             Some("@me".to_string())
@@ -238,8 +271,8 @@ pub fn sync_project_issues(
             vec![RemoteIssueState::Open]
         },
         label,
-        limit: if last_synced_at.is_some() { 200 } else { 500 },
-        updated_after: last_synced_at,
+        limit: if updated_after.is_some() { 200 } else { 500 },
+        updated_after,
     };
     let listed = match forge.list_issues(&query) {
         Ok(issues) => issues,

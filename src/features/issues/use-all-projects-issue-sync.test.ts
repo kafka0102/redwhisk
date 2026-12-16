@@ -235,8 +235,8 @@ describe("useAllProjectsIssueSync", () => {
     });
     await flushMicrotasks();
     expect(syncMock).toHaveBeenCalledTimes(2);
-    expect(syncMock).toHaveBeenNthCalledWith(1, 1);
-    expect(syncMock).toHaveBeenNthCalledWith(2, 2);
+    expect(syncMock).toHaveBeenNthCalledWith(1, 1, { fullSync: true });
+    expect(syncMock).toHaveBeenNthCalledWith(2, 2, { fullSync: true });
     expect(noteManualResultMock).toHaveBeenCalledWith("synced");
 
     // 逐一隔离 4 个布尔门控子条件（任一为假 isActive 即 false）

@@ -1042,7 +1042,9 @@ describe("GitHub issue mirror board", () => {
 
     const view = renderBoard(1);
     await user.click(await screen.findByRole("button", { name: "刷新" }));
-    await waitFor(() => expect(syncProjectIssuesMock).toHaveBeenCalledWith(1));
+    await waitFor(() =>
+      expect(syncProjectIssuesMock).toHaveBeenCalledWith(1, { fullSync: true }),
+    );
     await expectSyncToolbar("同步中");
 
     view.rerender(
@@ -1051,7 +1053,9 @@ describe("GitHub issue mirror board", () => {
       </I18nProvider>,
     );
     await user.click(await screen.findByRole("button", { name: "刷新" }));
-    await waitFor(() => expect(syncProjectIssuesMock).toHaveBeenCalledWith(2));
+    await waitFor(() =>
+      expect(syncProjectIssuesMock).toHaveBeenCalledWith(2, { fullSync: true }),
+    );
     await expectSyncToolbar("同步中");
 
     await act(async () => {
@@ -1522,7 +1526,9 @@ describe("GitHub issue mirror board", () => {
 
     const view = renderBoard(1);
     await user.click(await screen.findByRole("button", { name: "刷新" }));
-    await waitFor(() => expect(syncProjectIssuesMock).toHaveBeenCalledWith(1));
+    await waitFor(() =>
+      expect(syncProjectIssuesMock).toHaveBeenCalledWith(1, { fullSync: true }),
+    );
     await waitFor(() => expect(projectOneStatusReads).toBe(2));
 
     view.rerender(

@@ -1,22 +1,24 @@
-use std::path::Path;
-
 use tauri::Emitter;
 use tauri::State;
 
 use super::child_issue_commands::sync_child_barrier_if_terminal;
 use super::cross_project_board::{load_issue_board_for_scope_in_data_dir, IssueBoardQuery};
 use super::detail_read::read_issue_detail_in_data_dir;
-use super::github_issue_mirror::{sync_connected_issues_with_secrets, IssueBoardListResponse};
+use super::github_issue_mirror::IssueBoardListResponse;
 use super::service::IssueService;
 use super::session_runtime_cleanup::{
     cleanup_deleted_issue_runtime, emit_agent_session_list_changed_from_issue,
     shutdown_closed_issue_sessions_in_data_dir,
 };
 use super::stage_transition_sessions::advance_issue_status_with_runtime_cleanup;
+#[cfg(test)]
+pub use super::sync_service::sync_project_issues_in_data_dir;
+pub use super::sync_service::{
+    get_issue_sync_status_in_data_dir, sync_project_issues_in_data_dir_with_secrets,
+};
 use crate::app_state::AppState;
 use crate::features::agent_session::AgentSessionService;
 use crate::features::project::commands::emit_project_list_changed;
-use crate::secret_store::{InMemorySecretStore, SecretStore};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::issue::{
     AdvanceIssueStatusInput, AgentCommitCompletionPreview, CompleteIssueCleanInput,
@@ -76,12 +78,18 @@ pub async fn sync_project_issues(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     project_id: i64,
+    full_sync: Option<bool>,
 ) -> Result<IssueSyncResult, CommandError> {
     let data_dir = prepare_issue_data_dir(&app, &state)?;
     let secret_store = state.secret_store.clone();
+    let full_sync = full_sync.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
-        let result =
-            sync_project_issues_in_data_dir_with_secrets(&data_dir, project_id, &*secret_store)?;
+        let result = sync_project_issues_in_data_dir_with_secrets(
+            &data_dir,
+            project_id,
+            &*secret_store,
+            full_sync,
+        )?;
         emit_issue_sync_changed(
             &app,
             &IssueSyncChangedEvent {
@@ -107,89 +115,6 @@ pub async fn get_issue_sync_status(
     })
     .await
     .map_err(|e| issue_join_err("Failed to read GitHub issue sync status.", "queryFailed", e))?
-}
-
-pub fn sync_project_issues_in_data_dir(
-    data_dir: &Path,
-    project_id: i64,
-) -> Result<IssueSyncResult, CommandError> {
-    sync_project_issues_in_data_dir_with_secrets(data_dir, project_id, &InMemorySecretStore::new())
-}
-
-pub fn sync_project_issues_in_data_dir_with_secrets(
-    data_dir: &Path,
-    project_id: i64,
-    secret_store: &dyn SecretStore,
-) -> Result<IssueSyncResult, CommandError> {
-    let database = super::archive::open_issue_database(data_dir)?;
-    let repo_dir = crate::db::project_repository::ProjectRepository::new(&database.connection)
-        .find_by_id(project_id)
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::IssuePersistenceFailed,
-                "Failed to sync GitHub issues.",
-            )
-            .with_reason("syncFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?
-        .map(|project| std::path::PathBuf::from(project.repo_path))
-        .unwrap_or_default();
-    sync_connected_issues_with_secrets(
-        &database.connection,
-        project_id,
-        repo_dir,
-        now_millis(),
-        secret_store,
-    )
-}
-
-pub fn get_issue_sync_status_in_data_dir(
-    data_dir: &Path,
-    project_id: i64,
-) -> Result<IssueSyncStatus, CommandError> {
-    let database = super::archive::open_issue_database(data_dir)?;
-    let settings = crate::db::project_issue_source_repository::ProjectIssueSourceRepository::new(
-        &database.connection,
-    )
-    .get(project_id)
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::IssuePersistenceFailed,
-            "Failed to read GitHub issue sync status.",
-        )
-        .with_reason("queryFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?;
-    if settings.is_none() {
-        return Err(
-            CommandError::new(CommandErrorCode::ProjectNotFound, "Project not found.")
-                .with_detail(ErrorDetail::new("Project").with_value("projectId", project_id)),
-        );
-    }
-    let (last_synced_at, sync_error) =
-        crate::db::issue_external_ref_repository::IssueExternalRefRepository::new(
-            &database.connection,
-        )
-        .sync_clock(project_id)
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::IssuePersistenceFailed,
-                "Failed to read GitHub issue sync status.",
-            )
-            .with_reason("queryFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
-    Ok(IssueSyncStatus {
-        last_synced_at,
-        sync_error,
-    })
-}
-
-fn now_millis() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 fn emit_issue_sync_changed(app: &tauri::AppHandle, event: &IssueSyncChangedEvent) {

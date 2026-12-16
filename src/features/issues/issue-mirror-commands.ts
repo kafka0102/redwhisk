@@ -49,8 +49,18 @@ export interface IssueSyncChangedEvent {
   outcome: IssueSyncOutcome;
 }
 
-export function syncProjectIssues(projectId: number): Promise<IssueSyncResult> {
-  return invokeCommand<IssueSyncResult>("sync_project_issues", { projectId });
+export interface SyncProjectIssuesOptions {
+  fullSync?: boolean;
+}
+
+export function syncProjectIssues(
+  projectId: number,
+  options?: SyncProjectIssuesOptions,
+): Promise<IssueSyncResult> {
+  return invokeCommand<IssueSyncResult>(
+    "sync_project_issues",
+    options?.fullSync ? { projectId, fullSync: true } : { projectId },
+  );
 }
 
 export function getIssueSyncStatus(
