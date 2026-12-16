@@ -288,6 +288,22 @@ export function SingleWindowTerminalsHost({
     [],
   );
 
+  const handleResetTerminalsInAll = useCallback((projectId: number) => {
+    const token = ++actionTokenRef.current;
+    setExternalActionByProjectId((current) => ({
+      ...current,
+      [projectId]: { kind: "reset", token },
+    }));
+  }, []);
+
+  const handleClearTerminalsInAll = useCallback((projectId: number) => {
+    const token = ++actionTokenRef.current;
+    setExternalActionByProjectId((current) => ({
+      ...current,
+      [projectId]: { kind: "clear", token },
+    }));
+  }, []);
+
   if (!isTerminalsView && renderedProjects.length === 0) {
     return null;
   }
@@ -355,9 +371,11 @@ export function SingleWindowTerminalsHost({
               onSelectProject={handleCreateTerminalInAllProject}
             />
           )}
+          onClearTerminalsInProject={handleClearTerminalsInAll}
           onCreateTerminalInProject={handleCreateTerminalInAllProject}
           onDeleteTerminal={handleDeleteTerminalInAll}
           onEditTerminal={handleEditTerminalInAll}
+          onResetTerminalsInProject={handleResetTerminalsInAll}
           onSelectTerminal={handleSelectTerminalInAll}
         />
       ) : null}
@@ -365,10 +383,6 @@ export function SingleWindowTerminalsHost({
       <div className="project-terminals-all-main">
         {showAllEmptyMain ? (
           <div className="project-terminals-workspace__empty">
-            <div className="project-terminals-workspace__empty-copy">
-              <h3>{t("terminalsWorkspace.allProjectsMainEmptyTitle")}</h3>
-              <p>{t("terminalsWorkspace.allProjectsMainEmptyHint")}</p>
-            </div>
             <SingleWindowProjectPickerPopover
               align="center"
               listAriaLabel={t(
@@ -376,8 +390,13 @@ export function SingleWindowTerminalsHost({
               )}
               projects={projects}
               renderTrigger={() => (
-                <Button type="button" variant="outline">
-                  <Plus aria-hidden="true" size={14} strokeWidth={2} />
+                <Button
+                  className="project-terminals-workspace__empty-create-button"
+                  size="lg"
+                  type="button"
+                  variant="outline"
+                >
+                  <Plus aria-hidden="true" size={16} strokeWidth={2} />
                   <span>{messages.settings.newTerminal}</span>
                 </Button>
               )}

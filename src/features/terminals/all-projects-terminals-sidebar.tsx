@@ -1,8 +1,8 @@
 import { useState, type ReactElement, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 
-import { Button } from "../../components/ui/button";
 import { useI18n } from "../../shared/i18n/i18n";
+import { ProjectTerminalActionsMenu } from "./project-terminal-actions-menu";
 import { ProjectTerminalCard } from "./project-terminal-card";
 import type { ProjectTerminalCardState } from "./project-terminals-activity-state";
 
@@ -21,16 +21,21 @@ export interface AllProjectsTerminalsSidebarProps {
   activeConfigId: number | null;
   closingConfigByProjectId?: Readonly<Record<number, number | null>>;
   creatingProjectId?: number | null;
+  mutatingProjectId?: number | null;
   renderGlobalCreateButton?: () => ReactNode;
   renderEmptyAction?: () => ReactNode;
   onSelectTerminal: (projectId: number, configId: number) => void;
   onCreateTerminalInProject: (projectId: number) => void;
+  onResetTerminalsInProject?: (projectId: number) => void;
+  onClearTerminalsInProject?: (projectId: number) => void;
   onEditTerminal: (
     projectId: number,
     terminal: ProjectTerminalCardState,
   ) => void;
   onDeleteTerminal: (projectId: number, configId: number) => void;
 }
+
+const NOOP = () => {};
 
 /** 单窗口「所有项目」终端侧栏：仅展示未隐藏且有活跃项目终端的 MRU 折叠树（隐藏 worktree 终端）。 */
 export function AllProjectsTerminalsSidebar({
@@ -39,10 +44,13 @@ export function AllProjectsTerminalsSidebar({
   activeConfigId,
   closingConfigByProjectId,
   creatingProjectId = null,
+  mutatingProjectId = null,
   renderGlobalCreateButton,
   renderEmptyAction,
   onSelectTerminal,
   onCreateTerminalInProject,
+  onResetTerminalsInProject = NOOP,
+  onClearTerminalsInProject = NOOP,
   onEditTerminal,
   onDeleteTerminal,
 }: AllProjectsTerminalsSidebarProps): ReactElement {
@@ -130,22 +138,27 @@ export function AllProjectsTerminalsSidebar({
                       {`(${group.terminalCards.length})`}
                     </span>
                   </button>
-                  <Button
-                    aria-label={t(
-                      "terminalsWorkspace.createTerminalInProjectAriaLabel",
+                  <ProjectTerminalActionsMenu
+                    ariaLabel={t(
+                      "terminalsWorkspace.projectTerminalsGroupMoreAriaLabel",
                       { projectName: group.projectName },
                     )}
-                    className="project-terminals-all-group__add"
-                    disabled={creatingProjectId === group.projectId}
-                    size="icon"
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
+                    className="project-terminals-all-group__more"
+                    disabled={
+                      creatingProjectId === group.projectId ||
+                      mutatingProjectId === group.projectId
+                    }
+                    hasTerminals={group.terminalCards.length > 0}
+                    onAdd={() => {
                       onCreateTerminalInProject(group.projectId);
                     }}
-                  >
-                    <Plus aria-hidden="true" size={14} strokeWidth={2} />
-                  </Button>
+                    onClear={() => {
+                      onClearTerminalsInProject(group.projectId);
+                    }}
+                    onReset={() => {
+                      onResetTerminalsInProject(group.projectId);
+                    }}
+                  />
                 </div>
 
                 {isExpanded ? (

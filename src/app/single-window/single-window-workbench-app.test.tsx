@@ -1830,7 +1830,10 @@ describe("SingleWindowWorkbenchApp", () => {
     });
     await user.click(screen.getByRole("button", { name: "终端" }));
     expect(screen.getByText("当前无已激活终端")).toBeInTheDocument();
-    expect(screen.getByText("暂无已打开的终端")).toBeInTheDocument();
+    expect(screen.queryByText("暂无已打开的终端")).toBeNull();
+    expect(screen.getByRole("button", { name: "新建终端" })).toHaveClass(
+      "project-terminals-workspace__empty-create-button",
+    );
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
     // 经顶栏或快速跳转激活项目 1 终端，再切回 All 保持局部记忆不被会话污染

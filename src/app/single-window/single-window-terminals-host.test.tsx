@@ -220,6 +220,19 @@ vi.mock("../../features/terminals/project-terminals-activity", async () => {
   };
 });
 
+const expectEmptyMainCreateButton = () => {
+  expect(screen.queryByText("暂无已打开的终端")).toBeNull();
+  const el = screen.getByRole("button", { name: "新建终端" });
+  expect(el).toHaveClass("project-terminals-workspace__empty-create-button");
+};
+const clickGroupAdd = async (
+  u: ReturnType<typeof userEvent.setup>,
+  p: string,
+) => {
+  await u.click(screen.getByRole("button", { name: `${p} 终端更多操作` }));
+  await u.click(await screen.findByRole("menuitem", { name: "添加终端" }));
+};
+
 const listProjectTerminalsMock = vi.mocked(listProjectTerminals);
 const ensureProjectTerminalsMock = vi.mocked(ensureProjectTerminals);
 
@@ -577,12 +590,12 @@ describe("SingleWindowTerminalsHost", () => {
     // 1. 非终端视图且未激活终端时不挂载、不加载，也不渲染空态
     expect(listProjectTerminalsMock).not.toHaveBeenCalled();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
-    expect(screen.queryByText("暂无已打开的终端")).toBeNull();
+    expect(screen.queryByRole("button", { name: "新建终端" })).toBeNull();
 
     // 2. 进入终端视图但处于 All 冷启动态时展示空态且仍不加载终端
     await user.click(screen.getByRole("button", { name: "去 终端" }));
     expect(screen.getByText("当前无已激活终端")).toBeInTheDocument();
-    expect(screen.getByText("暂无已打开的终端")).toBeInTheDocument();
+    expectEmptyMainCreateButton();
     expect(listProjectTerminalsMock).not.toHaveBeenCalled();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
 
@@ -597,35 +610,23 @@ describe("SingleWindowTerminalsHost", () => {
     expect(terminalMountRecorder.mountsByProjectId.get(1)).toBe(1);
 
     // 4. 切去 代码 / sessions 或切回 All（0 已登记激活）时保持终端实例 hidden 不卸载
-    await user.click(screen.getByRole("button", { name: "去 代码" }));
-    expect(
+    const getHost1 = () =>
       screen
         .getByTestId("mock-terminals-activity:1")
-        .closest(".activity-keep-alive-host"),
-    ).toHaveAttribute("hidden");
+        .closest(".activity-keep-alive-host");
+    await user.click(screen.getByRole("button", { name: "去 代码" }));
+    expect(getHost1()).toHaveAttribute("hidden");
 
     await user.click(screen.getByRole("button", { name: "去 Sessions" }));
-    expect(
-      screen
-        .getByTestId("mock-terminals-activity:1")
-        .closest(".activity-keep-alive-host"),
-    ).toHaveAttribute("hidden");
+    expect(getHost1()).toHaveAttribute("hidden");
 
     await user.click(screen.getByRole("button", { name: "去 终端" }));
     await user.click(screen.getByRole("button", { name: "回所有项目" }));
-    expect(screen.getByText("暂无已打开的终端")).toBeInTheDocument();
-    expect(
-      screen
-        .getByTestId("mock-terminals-activity:1")
-        .closest(".activity-keep-alive-host"),
-    ).toHaveAttribute("hidden");
+    expectEmptyMainCreateButton();
+    expect(getHost1()).toHaveAttribute("hidden");
 
     await user.click(screen.getByRole("button", { name: "切单项目 1" }));
-    expect(
-      screen
-        .getByTestId("mock-terminals-activity:1")
-        .closest(".activity-keep-alive-host"),
-    ).not.toHaveAttribute("hidden");
+    expect(getHost1()).not.toHaveAttribute("hidden");
     expect(terminalMountRecorder.mountsByProjectId.get(1)).toBe(1);
     expect(terminalMountRecorder.unmountsByProjectId.get(1) ?? 0).toBe(0);
 
@@ -787,7 +788,7 @@ describe("SingleWindowTerminalsHost", () => {
     const { container } = render(<PickerHarness />);
 
     expect(screen.getByText("当前无已激活终端")).toBeInTheDocument();
-    expect(screen.getByText("暂无已打开的终端")).toBeInTheDocument();
+    expectEmptyMainCreateButton();
     expect(screen.queryByTestId("mock-terminals-activity:1")).toBeNull();
     expect(listProjectTerminalsMock).not.toHaveBeenCalled();
     expect(ensureProjectTerminalsMock).not.toHaveBeenCalled();
@@ -1174,10 +1175,8 @@ describe("SingleWindowTerminalsHost", () => {
       "true",
     );
 
-    // 点击已有活跃终端的项目 5 分组 + 新建终端后也不重排顺序
-    await user.click(
-      screen.getByRole("button", { name: "在 delta-z 新建终端" }),
-    );
+    // 点击已有活跃终端的项目 5 分组 ... -> 添加终端 后也不重排顺序
+    await clickGroupAdd(user, "delta-z");
     expect(touchProjectMru).not.toHaveBeenCalled();
     expect(screen.getByTestId("mock-terminals-activity:5")).toHaveAttribute(
       "data-last-action",
@@ -1192,10 +1191,8 @@ describe("SingleWindowTerminalsHost", () => {
       ]);
     });
 
-    // 项目头 +、编辑与关闭路由至 externalTerminalAction
-    await user.click(
-      screen.getByRole("button", { name: "在 acme-api 新建终端" }),
-    );
+    // 项目头 ... -> 添加终端、编辑与关闭路由至 externalTerminalAction
+    await clickGroupAdd(user, "acme-api");
     expect(touchProjectMru).not.toHaveBeenCalled();
     expect(screen.getByTestId("mock-terminals-activity:2")).toHaveAttribute(
       "data-last-action",
@@ -1563,10 +1560,8 @@ describe("SingleWindowTerminalsHost", () => {
       "true",
     );
 
-    // 4) 空项目 3 仍挂起时，点击已有活跃终端的项目 2「+」应清理残留 pending 并切至项目 2
-    await user.click(
-      screen.getByRole("button", { name: "在 acme-api 新建终端" }),
-    );
+    // 4) 空项目 3 仍挂起时，点击已有活跃终端的项目 2「... -> 添加终端」应清理残留 pending 并切至项目 2
+    await clickGroupAdd(user, "acme-api");
     expect(screen.getByTestId("mock-terminals-activity:2")).toHaveAttribute(
       "data-visible",
       "true",

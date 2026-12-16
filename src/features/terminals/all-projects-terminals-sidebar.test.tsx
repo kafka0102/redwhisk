@@ -267,18 +267,19 @@ describe("AllProjectsTerminalsSidebar", () => {
       screen.getByRole("button", { name: "删除终端「API Server」" }),
     ).not.toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "在 redwhisk 新建终端" }),
+      screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
     ).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "在 acme-api 新建终端" }),
+      screen.getByRole("button", { name: "acme-api 终端更多操作" }),
     ).not.toBeDisabled();
 
-    // 点击项目头 + 触发对应项目新建
+    // 点击项目头 ... 菜单「添加终端」触发对应项目新建
     await user.click(
       within(sections[0] as HTMLElement).getByRole("button", {
-        name: "在 acme-api 新建终端",
+        name: "acme-api 终端更多操作",
       }),
     );
+    await user.click(await screen.findByRole("menuitem", { name: "添加终端" }));
     expect(onCreateTerminalInProject).toHaveBeenCalledWith(2);
 
     // 折叠与重新展开更新 --open 类名
@@ -316,7 +317,8 @@ describe("AllProjectsTerminalsSidebar", () => {
     expect(onDeleteTerminal).toHaveBeenCalledWith(2, 101);
   });
 
-  it("keeps all project create and delete buttons enabled when optional creatingProjectId and closingConfigByProjectId are omitted with visible groups", () => {
+  it("keeps all project more buttons enabled and handles omitted optional props safely", async () => {
+    const user = userEvent.setup();
     render(
       <I18nProvider initialLocale="zh">
         <AllProjectsTerminalsSidebar
@@ -359,10 +361,10 @@ describe("AllProjectsTerminalsSidebar", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "在 redwhisk 新建终端" }),
+      screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
     ).not.toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "在 acme-api 新建终端" }),
+      screen.getByRole("button", { name: "acme-api 终端更多操作" }),
     ).not.toBeDisabled();
     expect(
       screen.getByRole("button", { name: "删除终端「Web UI」" }),
@@ -370,5 +372,115 @@ describe("AllProjectsTerminalsSidebar", () => {
     expect(
       screen.getByRole("button", { name: "删除终端「API Server」" }),
     ).not.toBeDisabled();
+
+    await user.click(
+      screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "重置终端" }));
+    await user.click(
+      screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "清空终端" }));
+  });
+
+  it("isolates creatingProjectId and mutatingProjectId disabling and forwards add/reset/clear callbacks per projectId", async () => {
+    const user = userEvent.setup();
+    const onCreateTerminalInProject = vi.fn();
+    const onResetTerminalsInProject = vi.fn();
+    const onClearTerminalsInProject = vi.fn();
+    const groups = [
+      {
+        projectId: 1,
+        projectName: "redwhisk",
+        terminalCards: [
+          {
+            configId: 101,
+            sessionId: -101,
+            name: "Web UI",
+            workingDir: "/tmp/redwhisk",
+            launchCommand: "/bin/zsh",
+          },
+        ],
+      },
+      {
+        projectId: 2,
+        projectName: "acme-api",
+        terminalCards: [
+          {
+            configId: 201,
+            sessionId: -201,
+            name: "API Server",
+            workingDir: "/tmp/acme-api",
+            launchCommand: "/bin/zsh",
+          },
+        ],
+      },
+    ];
+
+    const { rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <AllProjectsTerminalsSidebar
+          groups={groups}
+          activeProjectId={1}
+          activeConfigId={101}
+          creatingProjectId={1}
+          onSelectTerminal={vi.fn()}
+          onCreateTerminalInProject={onCreateTerminalInProject}
+          onResetTerminalsInProject={onResetTerminalsInProject}
+          onClearTerminalsInProject={onClearTerminalsInProject}
+          onEditTerminal={vi.fn()}
+          onDeleteTerminal={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "acme-api 终端更多操作" }),
+    ).not.toBeDisabled();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <AllProjectsTerminalsSidebar
+          groups={groups}
+          activeProjectId={1}
+          activeConfigId={101}
+          mutatingProjectId={2}
+          onSelectTerminal={vi.fn()}
+          onCreateTerminalInProject={onCreateTerminalInProject}
+          onResetTerminalsInProject={onResetTerminalsInProject}
+          onClearTerminalsInProject={onClearTerminalsInProject}
+          onEditTerminal={vi.fn()}
+          onDeleteTerminal={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
+    ).not.toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "acme-api 终端更多操作" }),
+    ).toBeDisabled();
+
+    await user.click(
+      screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "添加终端" }));
+    expect(onCreateTerminalInProject).toHaveBeenCalledWith(1);
+
+    await user.click(
+      screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "重置终端" }));
+    expect(onResetTerminalsInProject).toHaveBeenCalledWith(1);
+
+    await user.click(
+      screen.getByRole("button", { name: "redwhisk 终端更多操作" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "清空终端" }));
+    expect(onClearTerminalsInProject).toHaveBeenCalledWith(1);
   });
 });
