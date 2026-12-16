@@ -243,6 +243,7 @@ pub(super) fn assess_missing_standalone_worktree(
 
 pub(super) fn reconcile_standalone_worktree(
     connection: &rusqlite::Connection,
+    data_dir: &Path,
     session_id: i64,
     repo_path: &str,
     workspace_path: Option<&str>,
@@ -286,19 +287,30 @@ pub(super) fn reconcile_standalone_worktree(
         &[session_id],
     )?;
 
+    let guard = crate::agent_skill::materialization::prepare_worktree_fallback_reconcile(
+        data_dir,
+        Path::new(workspace_path),
+        &[session_id],
+    )?;
+
     if discard_dirty {
         if let Err(error) = discard_worktree_changes(workspace_path) {
             return Ok(Err(merge_block_from_worktree_error(&error)));
         }
     }
 
-    Ok(reconcile_worktree(WorktreeReconcileRequest {
+    match reconcile_worktree(WorktreeReconcileRequest {
         repo_path: Path::new(repo_path),
         workspace_path: Path::new(workspace_path),
         workspace_branch,
         target_branch,
-    })
-    .map_err(|error| merge_block_from_worktree_error(&error)))
+    }) {
+        Ok(()) => {
+            guard.commit();
+            Ok(Ok(()))
+        }
+        Err(error) => Ok(Err(merge_block_from_worktree_error(&error))),
+    }
 }
 
 pub(super) fn mark_standalone_worktree_cleaned_in_transaction(

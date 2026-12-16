@@ -195,8 +195,9 @@ impl<'connection> CompletionFlow<'_, 'connection> {
                 }
                 Effect::AttemptRebaseAndCleanup { on_failure } => {
                     let conn = self.service.issue_repository.connection();
-                    let skip_dirty = new_state.dirty_already_skipped();
-                    if let Err(error) = reconcile_session_worktree_with_gate(conn, ctx, skip_dirty)?
+                    let dir = &self.service.data_dir;
+                    let skip = new_state.dirty_already_skipped();
+                    if let Err(error) = reconcile_session_worktree_with_gate(conn, dir, ctx, skip)?
                     {
                         match on_failure {
                             FailurePolicy::Block => {

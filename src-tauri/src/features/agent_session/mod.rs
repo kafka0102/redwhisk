@@ -188,6 +188,8 @@ mod seven_stage_session_tests;
 #[cfg(test)]
 mod skill_materialization_lifecycle_tests;
 #[cfg(test)]
+mod skill_materialization_reconcile_tests;
+#[cfg(test)]
 mod skill_materialization_tests;
 #[cfg(test)]
 mod slash_command_commands_edge_tests;

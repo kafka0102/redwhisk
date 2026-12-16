@@ -204,6 +204,7 @@ impl AgentSessionService<'_> {
             WorktreeOwner::Redwhisk => {
                 if let Err(block) = reconcile_standalone_worktree(
                     self.issue_repository.connection(),
+                    ctx.data_dir,
                     session.id,
                     &project.repo_path,
                     reconcile_path,
@@ -241,6 +242,7 @@ impl AgentSessionService<'_> {
                 Some(true) => {
                     if let Err(block) = reconcile_standalone_worktree(
                         self.issue_repository.connection(),
+                        ctx.data_dir,
                         session.id,
                         &project.repo_path,
                         reconcile_path,

@@ -14,7 +14,7 @@ use crate::agent_skill::managed::hash::sanitize_skill_dir_name;
 use crate::types::agent_profile::AgentType;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
-static MANIFEST_LOCK: Mutex<()> = Mutex::new(());
+pub(super) static MANIFEST_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,7 +56,7 @@ fn worktree_hash(worktree_path: &Path) -> String {
     hex::encode(hasher.finalize())
 }
 
-fn worktree_manifest_path(data_dir: &Path, worktree_path: &Path) -> PathBuf {
+pub(super) fn worktree_manifest_path(data_dir: &Path, worktree_path: &Path) -> PathBuf {
     worktree_manifests_dir(data_dir).join(format!("{}.json", worktree_hash(worktree_path)))
 }
 
@@ -64,7 +64,7 @@ pub(super) fn worktree_excludes_path(data_dir: &Path, worktree_path: &Path) -> P
     worktree_manifests_dir(data_dir).join(format!("{}.excludes", worktree_hash(worktree_path)))
 }
 
-fn read_manifest(
+pub(super) fn read_manifest(
     path: &Path,
     worktree_path: &Path,
 ) -> Result<WorktreeMaterializationManifest, CommandError> {
@@ -112,7 +112,7 @@ fn write_manifest_atomic(
     )
 }
 
-fn is_safe_relative_path(rel: &str) -> bool {
+pub(super) fn is_safe_relative_path(rel: &str) -> bool {
     let path = Path::new(rel);
     !rel.trim().is_empty()
         && !path.is_absolute()
@@ -121,7 +121,7 @@ fn is_safe_relative_path(rel: &str) -> bool {
             .all(|component| matches!(component, Component::Normal(_)))
 }
 
-fn remove_dir_and_empty_parents(worktree_root: &Path, target: &Path) {
+pub(super) fn remove_dir_and_empty_parents(worktree_root: &Path, target: &Path) {
     if target.exists() {
         let _ = fs::remove_dir_all(target);
     }
