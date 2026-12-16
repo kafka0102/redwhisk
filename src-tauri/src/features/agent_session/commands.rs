@@ -55,7 +55,7 @@ pub async fn list_agent_sessions(
     let agent_sessions = state.agent_sessions.clone();
     let project_terminals = state.project_terminals.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = AgentSessionService::list_agent_sessions_for_scope_in_data_dir(
+        let result = AgentSessionService::list_agent_sessions_for_scope_in_initialized_data_dir(
             data_dir,
             project_id,
             &pty_sessions,
@@ -97,19 +97,7 @@ pub async fn start_agent_session(
     let project_id = input.project_id;
     let event_data_dir = data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let database = crate::db::connection::DatabaseConfig::new(&data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        crate::db::migrations::MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(|error| {
-                CommandError::new(
-                    CommandErrorCode::AgentSessionPersistenceFailed,
-                    "Agent Session 启动失败。",
-                )
-                .with_reason("startFailed")
-                .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-            })?;
+        let database = open_initialized_agent_session_database(&data_dir)?;
 
         let app_for_progress = app.clone();
         let progress = move |event: IssueSessionStartProgressEvent| {
@@ -158,7 +146,8 @@ pub async fn get_project_git_branches(
 ) -> Result<ProjectGitBranchListResult, CommandError> {
     let data_dir = prepare_agent_session_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        AgentSessionService::get_project_git_branches_in_data_dir(data_dir, input)
+        let database = open_initialized_agent_session_database(&data_dir)?;
+        build_agent_session_service(&database.connection).get_project_git_branches(input)
     })
     .await
     .map_err(|error| {
@@ -180,7 +169,8 @@ pub async fn set_agent_session_attention(
 ) -> Result<SetAgentSessionAttentionResult, CommandError> {
     let data_dir = prepare_agent_session_data_dir(&app, &state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        AgentSessionService::set_session_attention_in_data_dir(data_dir, input)
+        let database = open_initialized_agent_session_database(&data_dir)?;
+        build_agent_session_service(&database.connection).set_session_attention(input)
     })
     .await
     .map_err(|error| {
@@ -304,6 +294,15 @@ pub(super) fn prepare_agent_session_data_dir(
     Ok(data_dir)
 }
 
+/// 打开已由 `prepare_agent_session_data_dir` 初始化保障的数据库（跳过重复全量迁移）。
+pub(crate) fn open_initialized_agent_session_database(
+    data_dir: &std::path::Path,
+) -> Result<crate::db::connection::Database, CommandError> {
+    crate::db::connection::DatabaseConfig::new(data_dir)
+        .open()
+        .map_err(CommandError::from)
+}
+
 /// 打开 agent session 数据库并跑迁移。返回的 `Database` 由调用方持有，
 /// 供 `build_agent_session_service` 借用。
 pub(crate) fn open_agent_session_database(
@@ -387,9 +386,10 @@ pub async fn resume_agent_session(
     let project_id = input.project_id;
     let event_data_dir = data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let (result, has_issue) =
-            AgentSessionService::resume_agent_session_with_issue_flag_in_data_dir(
-                data_dir,
+        let database = open_initialized_agent_session_database(&data_dir)?;
+        let (result, has_issue) = build_agent_session_service(&database.connection)
+            .resume_agent_session_with_issue_flag(
+                &data_dir,
                 input,
                 &agent_sessions,
                 &agent_event_broadcaster,
@@ -435,19 +435,7 @@ pub async fn switch_agent_session_display_mode(
     let pty_sessions = state.pty_sessions.clone();
     let project_id = input.project_id;
     tauri::async_runtime::spawn_blocking(move || {
-        let database = crate::db::connection::DatabaseConfig::new(&data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        crate::db::migrations::MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(|error| {
-                CommandError::new(
-                    CommandErrorCode::AgentSessionPersistenceFailed,
-                    "Agent Session 数据库迁移失败。",
-                )
-                .with_reason("migrationFailed")
-                .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-            })?;
+        let database = open_initialized_agent_session_database(&data_dir)?;
         let service = build_agent_session_service(&database.connection);
         let result = service.switch_agent_session_display_mode(
             &data_dir,
@@ -492,7 +480,7 @@ pub async fn delete_agent_session(
     let session_id = input.session_id;
     let delete_worktree = input.delete_worktree;
     tauri::async_runtime::spawn_blocking(move || {
-        let database = open_agent_session_database(&app)?;
+        let database = open_initialized_agent_session_database(&data_dir)?;
         let service = build_agent_session_service(&database.connection);
         let result = service.delete_standalone_session_with_all_runtimes(
             input,

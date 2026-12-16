@@ -3,7 +3,8 @@ use std::path::Path;
 use tauri::State;
 
 use super::commands::{
-    build_agent_session_service, open_agent_session_database_at, prepare_agent_session_data_dir,
+    build_agent_session_service, open_initialized_agent_session_database,
+    prepare_agent_session_data_dir,
 };
 use crate::app_state::AppState;
 use crate::logging::CommandResultExt;
@@ -14,7 +15,7 @@ pub(super) fn execute_list_session_skill_receipts(
     data_dir: &Path,
     input: ListSessionSkillReceiptsInput,
 ) -> Result<SessionSkillReceiptsResponse, CommandError> {
-    let database = open_agent_session_database_at(data_dir)?;
+    let database = open_initialized_agent_session_database(data_dir)?;
     let service = build_agent_session_service(&database.connection);
     service.list_session_skill_receipts(input.session_id)
 }

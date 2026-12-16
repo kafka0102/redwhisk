@@ -40,13 +40,17 @@ impl DatabaseConfig {
         }
     }
 
+    pub fn path(&self) -> PathBuf {
+        self.data_dir.join(DATABASE_FILE_NAME)
+    }
+
     pub fn open(&self) -> Result<Database, DatabaseError> {
         fs::create_dir_all(&self.data_dir).map_err(|source| DatabaseError::CreateDataDir {
             path: self.data_dir.clone(),
             source,
         })?;
 
-        let path = self.data_dir.join(DATABASE_FILE_NAME);
+        let path = self.path();
         let connection = Connection::open(&path).map_err(|source| DatabaseError::OpenDatabase {
             path: path.clone(),
             source,

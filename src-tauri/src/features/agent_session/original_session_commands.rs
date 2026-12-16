@@ -1,7 +1,8 @@
 use tauri::State;
 
 use super::commands::{
-    build_agent_session_service, open_agent_session_database_at, prepare_agent_session_data_dir,
+    build_agent_session_service, open_initialized_agent_session_database,
+    prepare_agent_session_data_dir,
 };
 use crate::app_state::AppState;
 use crate::logging::CommandResultExt;
@@ -20,7 +21,7 @@ pub async fn open_original_agent_session(
     let project_terminals = state.project_terminals.clone();
     let pty_sessions = state.pty_sessions.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let database = open_agent_session_database_at(&data_dir)?;
+        let database = open_initialized_agent_session_database(&data_dir)?;
         let service = build_agent_session_service(&database.connection);
         service.open_original_agent_session(&data_dir, input, &project_terminals, &pty_sessions)
     })

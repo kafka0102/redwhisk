@@ -368,24 +368,13 @@ fn prepare_workspace_data_dir(
     Ok(data_dir)
 }
 
-/// 打开工作区数据库并跑迁移（阻塞，须在 `spawn_blocking` 内调用）。
-fn open_workspace_database(
+/// 打开已由 `prepare_workspace_data_dir` 初始化保障的工作区数据库（阻塞，须在 `spawn_blocking` 内调用）。
+pub(crate) fn open_workspace_database(
     data_dir: &std::path::Path,
 ) -> Result<crate::db::connection::Database, CommandError> {
-    let database = crate::db::connection::DatabaseConfig::new(data_dir)
+    crate::db::connection::DatabaseConfig::new(data_dir)
         .open()
-        .map_err(CommandError::from)?;
-    crate::db::migrations::MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::AgentSessionPersistenceFailed,
-                "工作区读取失败。",
-            )
-            .with_reason("workspaceReadFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
-    Ok(database)
+        .map_err(CommandError::from)
 }
 
 fn build_workspace_service(connection: &rusqlite::Connection) -> SessionWorkspaceService<'_> {

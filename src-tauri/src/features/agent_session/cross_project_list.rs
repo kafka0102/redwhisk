@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use rusqlite::Connection;
+
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_profile_repository::AgentProfileRepository;
@@ -13,11 +15,115 @@ use crate::types::agent_session::{
 };
 use crate::types::errors::CommandError;
 
+use super::commands::open_initialized_agent_session_database;
 use super::service::{
     agent_session_database_error, AgentSessionRuntimeListResult, AgentSessionService,
 };
 
 impl AgentSessionService<'_> {
+    pub(super) fn list_agent_sessions_on_connection(
+        connection: &Connection,
+        data_dir: &Path,
+        project_id: i64,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+    ) -> Result<AgentSessionRuntimeListResult, CommandError> {
+        let service = AgentSessionService::new(
+            IssueRepository::new(connection),
+            ProjectRepository::new(connection),
+            AgentProfileRepository::new(connection),
+            AgentSessionRepository::new(connection),
+        );
+        service.reconcile_unrecoverable_running_sessions(
+            project_id,
+            pty_sessions,
+            agent_registry,
+        )?;
+
+        let response = service.list_agent_sessions_in_dir(Some(data_dir), project_id)?;
+        let pruned_runtime_session_ids =
+            service.runtime_session_ids_to_cleanup(project_id, &agent_registry.session_ids())?;
+
+        Ok(AgentSessionRuntimeListResult {
+            response,
+            pruned_runtime_session_ids,
+        })
+    }
+
+    pub(super) fn list_monitored_agent_sessions_on_connection(
+        connection: &Connection,
+        data_dir: &Path,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+    ) -> Result<AgentSessionListResponse, CommandError> {
+        let service = AgentSessionService::new(
+            IssueRepository::new(connection),
+            ProjectRepository::new(connection),
+            AgentProfileRepository::new(connection),
+            AgentSessionRepository::new(connection),
+        );
+        let projects = service
+            .project_repository
+            .list_recent()
+            .map_err(agent_session_database_error)?;
+        let mut sessions = Vec::new();
+
+        for project in projects {
+            service.reconcile_unrecoverable_running_sessions(
+                project.id,
+                pty_sessions,
+                agent_registry,
+            )?;
+            sessions.extend(
+                service
+                    .list_agent_sessions_in_dir(Some(data_dir), project.id)?
+                    .sessions,
+            );
+        }
+
+        sessions.sort_by(|left, right| {
+            right
+                .last_active_at
+                .cmp(&left.last_active_at)
+                .then_with(|| right.session_id.cmp(&left.session_id))
+        });
+
+        Ok(AgentSessionListResponse { sessions })
+    }
+
+    pub(crate) fn list_monitored_agent_sessions_in_initialized_data_dir(
+        data_dir: impl AsRef<Path>,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+    ) -> Result<AgentSessionListResponse, CommandError> {
+        let data_dir = data_dir.as_ref();
+        let database = open_initialized_agent_session_database(data_dir)?;
+        Self::list_monitored_agent_sessions_on_connection(
+            &database.connection,
+            data_dir,
+            pty_sessions,
+            agent_registry,
+        )
+    }
+
+    /// 供已走 `prepare_agent_session_data_dir` 的命令热路径调用，跳过重复全量迁移。
+    pub(crate) fn list_agent_sessions_for_scope_in_initialized_data_dir(
+        data_dir: impl AsRef<Path>,
+        project_id: Option<i64>,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+    ) -> Result<AgentSessionRuntimeListResult, CommandError> {
+        let data_dir = data_dir.as_ref();
+        let database = open_initialized_agent_session_database(data_dir)?;
+        Self::list_agent_sessions_for_scope_on_connection(
+            &database.connection,
+            data_dir,
+            project_id,
+            pty_sessions,
+            agent_registry,
+        )
+    }
+
     /// 按作用域查询 Agent Session 列表并同步运行态状态：
     /// - `Some(project_id)` 复用单项目逻辑，项目不存在时返回 `ProjectNotFound`；
     /// - `None` 聚合全部未移除项目，并按 `list_inserted_at DESC, session_id DESC` 全局排序。
@@ -28,8 +134,31 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
     ) -> Result<AgentSessionRuntimeListResult, CommandError> {
         let data_dir = data_dir.as_ref();
+        let database = DatabaseConfig::new(data_dir)
+            .open()
+            .map_err(CommandError::from)?;
+        MigrationRunner::default()
+            .run(&database.connection)
+            .map_err(agent_session_database_error)?;
+        Self::list_agent_sessions_for_scope_on_connection(
+            &database.connection,
+            data_dir,
+            project_id,
+            pty_sessions,
+            agent_registry,
+        )
+    }
+
+    fn list_agent_sessions_for_scope_on_connection(
+        connection: &Connection,
+        data_dir: &Path,
+        project_id: Option<i64>,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+    ) -> Result<AgentSessionRuntimeListResult, CommandError> {
         if let Some(project_id) = project_id {
-            return Self::list_agent_sessions_in_data_dir(
+            return Self::list_agent_sessions_on_connection(
+                connection,
                 data_dir,
                 project_id,
                 pty_sessions,
@@ -37,18 +166,11 @@ impl AgentSessionService<'_> {
             );
         }
 
-        let database = DatabaseConfig::new(data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(agent_session_database_error)?;
-
         let service = AgentSessionService::new(
-            IssueRepository::new(&database.connection),
-            ProjectRepository::new(&database.connection),
-            AgentProfileRepository::new(&database.connection),
-            AgentSessionRepository::new(&database.connection),
+            IssueRepository::new(connection),
+            ProjectRepository::new(connection),
+            AgentProfileRepository::new(connection),
+            AgentSessionRepository::new(connection),
         );
         let projects = service
             .project_repository

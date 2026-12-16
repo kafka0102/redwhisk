@@ -967,7 +967,7 @@ impl<'connection> AgentSessionService<'connection> {
         self.list_agent_sessions_in_dir(None, project_id)
     }
 
-    fn list_agent_sessions_in_dir(
+    pub(super) fn list_agent_sessions_in_dir(
         &self,
         data_dir: Option<&Path>,
         project_id: i64,
@@ -2356,27 +2356,13 @@ impl AgentSessionService<'_> {
         MigrationRunner::default()
             .run(&database.connection)
             .map_err(agent_session_database_error)?;
-
-        let service = AgentSessionService::new(
-            IssueRepository::new(&database.connection),
-            ProjectRepository::new(&database.connection),
-            AgentProfileRepository::new(&database.connection),
-            AgentSessionRepository::new(&database.connection),
-        );
-        service.reconcile_unrecoverable_running_sessions(
+        Self::list_agent_sessions_on_connection(
+            &database.connection,
+            data_dir,
             project_id,
             pty_sessions,
             agent_registry,
-        )?;
-
-        let response = service.list_agent_sessions_in_dir(Some(data_dir), project_id)?;
-        let pruned_runtime_session_ids =
-            service.runtime_session_ids_to_cleanup(project_id, &agent_registry.session_ids())?;
-
-        Ok(AgentSessionRuntimeListResult {
-            response,
-            pruned_runtime_session_ids,
-        })
+        )
     }
 
     pub fn list_monitored_agent_sessions_in_data_dir(
@@ -2391,40 +2377,12 @@ impl AgentSessionService<'_> {
         MigrationRunner::default()
             .run(&database.connection)
             .map_err(agent_session_database_error)?;
-
-        let service = AgentSessionService::new(
-            IssueRepository::new(&database.connection),
-            ProjectRepository::new(&database.connection),
-            AgentProfileRepository::new(&database.connection),
-            AgentSessionRepository::new(&database.connection),
-        );
-        let projects = service
-            .project_repository
-            .list_recent()
-            .map_err(agent_session_database_error)?;
-        let mut sessions = Vec::new();
-
-        for project in projects {
-            service.reconcile_unrecoverable_running_sessions(
-                project.id,
-                pty_sessions,
-                agent_registry,
-            )?;
-            sessions.extend(
-                service
-                    .list_agent_sessions_in_dir(Some(data_dir), project.id)?
-                    .sessions,
-            );
-        }
-
-        sessions.sort_by(|left, right| {
-            right
-                .last_active_at
-                .cmp(&left.last_active_at)
-                .then_with(|| right.session_id.cmp(&left.session_id))
-        });
-
-        Ok(AgentSessionListResponse { sessions })
+        Self::list_monitored_agent_sessions_on_connection(
+            &database.connection,
+            data_dir,
+            pty_sessions,
+            agent_registry,
+        )
     }
 
     pub fn get_project_git_branches_in_data_dir(

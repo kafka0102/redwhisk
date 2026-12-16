@@ -1,8 +1,8 @@
 use tauri::State;
 
 use super::commands::{
-    build_agent_session_service, emit_agent_session_list_changed, open_agent_session_database_at,
-    prepare_agent_session_data_dir,
+    build_agent_session_service, emit_agent_session_list_changed,
+    open_initialized_agent_session_database, prepare_agent_session_data_dir,
 };
 use crate::app_state::AppState;
 use crate::logging::CommandResultExt;
@@ -28,7 +28,7 @@ pub async fn complete_standalone_agent_session(
     let event_data_dir = data_dir.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
-        let database = open_agent_session_database_at(&data_dir)?;
+        let database = open_initialized_agent_session_database(&data_dir)?;
         let service = build_agent_session_service(&database.connection);
         let result = service.complete_standalone_agent_session(
             &data_dir,
@@ -71,7 +71,7 @@ pub async fn detect_standalone_agent_commit_completion(
     let agent_sessions = state.agent_sessions.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
-        let database = open_agent_session_database_at(&data_dir)?;
+        let database = open_initialized_agent_session_database(&data_dir)?;
         let service = build_agent_session_service(&database.connection);
         service.detect_standalone_agent_commit_completion(&data_dir, input, &agent_sessions)
     })

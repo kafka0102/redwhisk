@@ -142,7 +142,7 @@ pub fn list_monitored_agent_sessions(
             .map_err(CommandError::from)?;
     }
 
-    AgentSessionService::list_monitored_agent_sessions_in_data_dir(
+    AgentSessionService::list_monitored_agent_sessions_in_initialized_data_dir(
         data_dir,
         &state.pty_sessions,
         &state.agent_sessions,
