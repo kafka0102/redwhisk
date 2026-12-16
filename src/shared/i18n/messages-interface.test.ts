@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import en from "./locales/en.json";
 import legacyInterfaceKeys from "./__fixtures__/legacy-messages-interface-keys.json";
 
 /**
@@ -68,6 +69,32 @@ function extractNamedInterfaceKeys(
   return keys;
 }
 
+const BRIDGED_SYNTHETIC_INTERFACE_KEYS = new Set([
+  // messages-bridge.ts 按状态分支拼接 taskStatusLabelCompleted / InProgress / Updated
+  "agentsFeature.taskStatusLabel",
+]);
+
+function collectLeafKeys(
+  node: Record<string, unknown>,
+  prefix = "",
+): Set<string> {
+  const keys = new Set<string>();
+  for (const [key, value] of Object.entries(node)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (value !== null && typeof value === "object") {
+      for (const nested of collectLeafKeys(
+        value as Record<string, unknown>,
+        path,
+      )) {
+        keys.add(nested);
+      }
+    } else {
+      keys.add(path);
+    }
+  }
+  return keys;
+}
+
 const interfaceKeys = [
   ...extractInterfaceKeys(
     readFileSync(resolve(process.cwd(), "src/shared/i18n/messages.ts"), "utf8"),
@@ -97,6 +124,20 @@ describe("I18nMessages 存量接口", () => {
     expect(
       added,
       `新增 I18nMessages key：${added.join(", ")}。新增文案请写 locales/{en,zh}.json 并用 t("namespace.key")；确需扩展存量接口时，同步更新 src/shared/i18n/__fixtures__/legacy-messages-interface-keys.json 并说明理由。`,
+    ).toEqual([]);
+  });
+
+  it("存量接口键均存在于 locales/en.json（除桥接合成键）", () => {
+    const enLeafKeys = collectLeafKeys(en as Record<string, unknown>);
+    const missing = interfaceKeys
+      .filter(
+        (key) =>
+          !BRIDGED_SYNTHETIC_INTERFACE_KEYS.has(key) && !enLeafKeys.has(key),
+      )
+      .sort();
+    expect(
+      missing,
+      `以下 I18nMessages 键已在 locales/en.json 中移除，请同步从 messages.ts / messages-agents.ts 删除（无需改快照）：${missing.join(", ")}`,
     ).toEqual([]);
   });
 });
