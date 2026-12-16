@@ -12,6 +12,7 @@ use std::time::Duration;
 use rusqlite::types::ValueRef;
 use rusqlite::{params, Connection, OpenFlags};
 
+use super::tui_antigravity_question::{detect_pending_ask_question, PendingAskQuestionKey};
 use super::tui_hook_turn::{
     forget_tui_hook_turn_clock, note_tui_hook_turn_started, tui_hook_turn_last_marked_at,
 };
@@ -128,10 +129,11 @@ fn value_ref_to_trimmed_string(value: ValueRef<'_>) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// 跨心跳 tick 维护每个会话的连续空闲计数，防抖消除子→父唤醒间隙。
+/// 跨心跳 tick 维护每个会话的连续空闲计数与已通知提问去重键，防抖消除子→父唤醒间隙。
 #[derive(Default)]
 pub(crate) struct AntigravityTuiTurnSync {
     consecutive_idle_ticks: HashMap<i64, u8>,
+    notified_ask_questions: HashMap<i64, PendingAskQuestionKey>,
 }
 
 impl AntigravityTuiTurnSync {
@@ -140,7 +142,7 @@ impl AntigravityTuiTurnSync {
     }
 
     /// 对所有运行中且已捕获 `provider_session_id` 的 Antigravity TUI 会话执行一轮对账。
-    /// 返回状态实际发生翻转（0→1 或 1→0）的 session id（升序）。
+    /// 返回状态实际发生翻转（turn 0↔1 或 attention none↔requested）的 session id（升序）。
     pub(crate) fn sync_once(
         &mut self,
         repository: &AgentSessionRepository<'_>,
@@ -156,42 +158,79 @@ impl AntigravityTuiTurnSync {
 
         self.consecutive_idle_ticks
             .retain(|session_id, _| sessions.iter().any(|s| s.session_id == *session_id));
+        self.notified_ask_questions
+            .retain(|session_id, _| sessions.iter().any(|s| s.session_id == *session_id));
 
+        let cli_root = db_path.parent();
         let mut changed = Vec::new();
         for session in sessions {
             match is_conversation_tree_running(db_path, &session.provider_session_id) {
                 Some(true) => {
                     self.consecutive_idle_ticks.remove(&session.session_id);
+                    self.notified_ask_questions.remove(&session.session_id);
                     note_tui_hook_turn_started(session.session_id, now_ms);
+                    let mut session_changed = false;
                     if !session.is_turn_running
                         && repository
                             .mark_tui_hook_turn_started(session.session_id, now_ms)
                             .is_ok()
                     {
+                        session_changed = true;
+                    }
+                    if session.attention_requested
+                        && matches!(
+                            repository.clear_tui_hook_attention(session.session_id),
+                            Ok(true)
+                        )
+                    {
+                        session_changed = true;
+                    }
+                    if session_changed {
                         changed.push(session.session_id);
                     }
                 }
                 Some(false) => {
-                    if !session.is_turn_running {
-                        self.consecutive_idle_ticks.remove(&session.session_id);
-                        continue;
-                    }
                     if tui_hook_turn_last_marked_at(session.session_id).is_some_and(|marked_at| {
                         now_ms.saturating_sub(marked_at) < RECENT_HOOK_RUNNING_GUARD_MS
                     }) {
                         self.consecutive_idle_ticks.remove(&session.session_id);
                         continue;
                     }
-                    let ticks = self
-                        .consecutive_idle_ticks
-                        .entry(session.session_id)
-                        .or_insert(0);
-                    *ticks = ticks.saturating_add(1);
-                    if *ticks >= CONSECUTIVE_IDLE_TICKS_TO_CLEAR
-                        && matches!(repository.clear_tui_hook_turn(session.session_id), Ok(true))
-                    {
-                        forget_tui_hook_turn_clock(session.session_id);
+                    let mut session_changed = false;
+                    if session.is_turn_running {
+                        let ticks = self
+                            .consecutive_idle_ticks
+                            .entry(session.session_id)
+                            .or_insert(0);
+                        *ticks = ticks.saturating_add(1);
+                        if *ticks < CONSECUTIVE_IDLE_TICKS_TO_CLEAR {
+                            continue;
+                        }
+                        match repository.clear_tui_hook_turn(session.session_id) {
+                            Ok(true) => {
+                                forget_tui_hook_turn_clock(session.session_id);
+                                self.consecutive_idle_ticks.remove(&session.session_id);
+                                session_changed = true;
+                            }
+                            Ok(false) => {
+                                forget_tui_hook_turn_clock(session.session_id);
+                                self.consecutive_idle_ticks.remove(&session.session_id);
+                            }
+                            Err(_) => continue,
+                        }
+                    } else {
                         self.consecutive_idle_ticks.remove(&session.session_id);
+                    }
+                    if self.reconcile_pending_ask_question(
+                        repository,
+                        cli_root,
+                        session.session_id,
+                        &session.provider_session_id,
+                        session.attention_requested,
+                    ) {
+                        session_changed = true;
+                    }
+                    if session_changed {
                         changed.push(session.session_id);
                     }
                 }
@@ -202,5 +241,35 @@ impl AntigravityTuiTurnSync {
         }
         changed.sort_unstable();
         changed
+    }
+
+    fn reconcile_pending_ask_question(
+        &mut self,
+        repository: &AgentSessionRepository<'_>,
+        cli_root: Option<&Path>,
+        session_id: i64,
+        provider_session_id: &str,
+        attention_requested: bool,
+    ) -> bool {
+        let pending =
+            cli_root.and_then(|root| detect_pending_ask_question(root, provider_session_id));
+        match pending {
+            Some(key) => {
+                if self.notified_ask_questions.get(&session_id) == Some(&key) {
+                    return false;
+                }
+                self.notified_ask_questions.insert(session_id, key);
+                !attention_requested
+                    && matches!(
+                        repository.set_tui_hook_attention_requested(session_id),
+                        Ok(true)
+                    )
+            }
+            None => {
+                self.notified_ask_questions.remove(&session_id);
+                attention_requested
+                    && matches!(repository.clear_tui_hook_attention(session_id), Ok(true))
+            }
+        }
     }
 }

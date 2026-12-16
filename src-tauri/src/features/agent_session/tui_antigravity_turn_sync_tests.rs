@@ -11,7 +11,7 @@ use super::tui_hook_turn::{
 use super::tui_hook_turn_tests::{database, insert_session, read_turn, tui, SessionSeed};
 use crate::db::agent_session_repository::AgentSessionRepository;
 
-fn create_summaries_db(path: &Path) -> Connection {
+pub(super) fn create_summaries_db(path: &Path) -> Connection {
     let conn = Connection::open(path).expect("open summaries db");
     conn.execute_batch(
         "CREATE TABLE conversation_summaries (
@@ -26,7 +26,7 @@ fn create_summaries_db(path: &Path) -> Connection {
     conn
 }
 
-fn upsert_summary(
+pub(super) fn upsert_summary(
     conn: &Connection,
     id: &str,
     parent_id: &str,
@@ -174,6 +174,7 @@ fn sync_debounces_single_idle_tick_and_respects_recent_hook_guard() {
             provider_session_id: Some("root-802"),
             is_turn_running: 1,
             turn_started_at: Some(20_000_000),
+            attention: "none",
             ..tui(802, "antigravity")
         },
     );

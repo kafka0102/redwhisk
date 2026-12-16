@@ -79,7 +79,8 @@ enum TurnFlagDecision {
 /// 置 1 复用 broadcaster 处理 `TurnStarted` 的三步：
 /// `update_turn_running(true)`、`clear_turn_ended_at`、`update_turn_started_at`。
 /// 置 0 立即结束：`is_turn_running=0` 且 `turn_ended_at=NULL`，不走 json grace。
-/// 不写 `current_turn_id`，不触发 `TurnCompleted` handler，不改 attention。
+/// 不写 `current_turn_id`，不触发 `TurnCompleted` handler；仅 Antigravity `PreInvocation`
+/// 会同步清除待确认 `attention`，Codex / Grok 保持不改 `attention`。
 pub fn apply_tui_hook_event(
     repository: &AgentSessionRepository<'_>,
     event: &ResolvedTuiHookEvent,
@@ -114,6 +115,9 @@ pub fn apply_tui_hook_event(
         TurnFlagDecision::Start => {
             repository.mark_tui_hook_turn_started(event.session_id, now)?;
             note_tui_hook_turn_started(event.session_id, now);
+            if event.source == TuiHookSource::Antigravity && event.event_name == "PreInvocation" {
+                repository.clear_tui_hook_attention(event.session_id)?;
+            }
             Ok(TuiHookApplyOutcome {
                 changed: true,
                 list_changed_reason: Some(LIST_CHANGED_REASON),
@@ -124,7 +128,14 @@ pub fn apply_tui_hook_event(
             if snapshot.is_turn_running {
                 note_tui_hook_turn_started(event.session_id, now);
             }
-            Ok(unchanged)
+            let attention_cleared = event.source == TuiHookSource::Antigravity
+                && event.event_name == "PreInvocation"
+                && repository.clear_tui_hook_attention(event.session_id)?;
+            Ok(TuiHookApplyOutcome {
+                changed: attention_cleared,
+                list_changed_reason: attention_cleared.then_some(LIST_CHANGED_REASON),
+                marked_running: false,
+            })
         }
         TurnFlagDecision::Stop => {
             let changed = repository.clear_tui_hook_turn(event.session_id)?;

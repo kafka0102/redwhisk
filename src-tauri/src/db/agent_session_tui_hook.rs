@@ -16,6 +16,7 @@ pub struct RunningAntigravityTuiSession {
     pub session_id: i64,
     pub provider_session_id: String,
     pub is_turn_running: bool,
+    pub attention_requested: bool,
 }
 
 impl AgentSessionRepository<'_> {
@@ -60,7 +61,8 @@ impl AgentSessionRepository<'_> {
         let mut statement = self.connection.prepare(
             "SELECT agent_sessions.id,
                     agent_sessions.provider_session_id,
-                    agent_sessions.is_turn_running
+                    agent_sessions.is_turn_running,
+                    agent_sessions.attention
              FROM agent_sessions
              JOIN agent_profiles ON agent_profiles.id = agent_sessions.agent_profile_id
              WHERE agent_sessions.status = 'running'
@@ -72,10 +74,12 @@ impl AgentSessionRepository<'_> {
         )?;
         let rows = statement.query_map([], |row| {
             let provider_session_id = row.get::<_, String>(1)?.trim().to_string();
+            let attention_requested = row.get::<_, String>(3)?.eq_ignore_ascii_case("requested");
             Ok(RunningAntigravityTuiSession {
                 session_id: row.get(0)?,
                 provider_session_id,
                 is_turn_running: row.get::<_, i64>(2)? != 0,
+                attention_requested,
             })
         })?;
         rows.collect()
@@ -190,6 +194,36 @@ impl AgentSessionRepository<'_> {
                AND display_mode = 'tui'
                AND del = 0
                AND (is_turn_running = 1 OR turn_ended_at IS NOT NULL)",
+            params![session_id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// 置待确认：仅当 running + tui 且 `attention <> 'requested'` 时更新，不改 `last_active_at` 与 `issues`。
+    pub fn set_tui_hook_attention_requested(&self, session_id: i64) -> rusqlite::Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE agent_sessions
+             SET attention = 'requested'
+             WHERE id = ?1
+               AND status = 'running'
+               AND display_mode = 'tui'
+               AND del = 0
+               AND attention <> 'requested'",
+            params![session_id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// 清除待确认：仅当 running + tui 且 `attention = 'requested'` 时更新，不改 `last_active_at` 与 `issues`。
+    pub fn clear_tui_hook_attention(&self, session_id: i64) -> rusqlite::Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE agent_sessions
+             SET attention = 'none'
+             WHERE id = ?1
+               AND status = 'running'
+               AND display_mode = 'tui'
+               AND del = 0
+               AND attention = 'requested'",
             params![session_id],
         )?;
         Ok(changed > 0)

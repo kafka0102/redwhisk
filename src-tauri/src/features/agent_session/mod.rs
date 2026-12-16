@@ -65,6 +65,7 @@ mod terminal_archive_clean;
 mod terminal_archive_render;
 pub mod termination_hooks;
 mod timeline;
+mod tui_antigravity_question;
 mod tui_antigravity_turn_sync;
 mod tui_hook_dispatch;
 mod tui_hook_env;
@@ -223,6 +224,10 @@ mod timeline_replay_tests;
 mod timeline_roster_window_tests;
 #[cfg(test)]
 mod timeline_tests;
+#[cfg(test)]
+mod tui_antigravity_question_sync_tests;
+#[cfg(test)]
+mod tui_antigravity_question_tests;
 #[cfg(test)]
 mod tui_antigravity_turn_sync_tests;
 #[cfg(test)]

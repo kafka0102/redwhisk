@@ -98,7 +98,7 @@ fn resolve_antigravity_session_id(
     )
 }
 
-fn is_safe_provider_session_id(id: &str) -> bool {
+pub(super) fn is_safe_provider_session_id(id: &str) -> bool {
     let trimmed = id.trim();
     if trimmed.is_empty()
         || trimmed.contains('/')
