@@ -608,7 +608,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "新建 Issue" }));
     const listbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
     });
@@ -831,7 +831,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
         expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
       });
 
-      await user.click(screen.getByRole("button", { name: "新建" }));
+      await user.click(screen.getByRole("button", { name: "新建 Issue" }));
       const listbox = await screen.findByRole("listbox", {
         name: "选择新建 Issue 的项目",
       });
@@ -881,7 +881,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
       expect(screen.getByText("Alpha 待办任务")).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "新建 Issue" }));
     const listbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
     });
@@ -1056,7 +1056,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     });
 
     // 新建页 dirty -> 再点侧栏 Issues 保持新建页
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "新建 Issue" }));
     const listbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
     });
@@ -1100,7 +1100,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     });
 
     // 1. 无改动新建页 -> 退出下钻并清理缓存
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "新建 Issue" }));
     const listbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
     });
@@ -1152,7 +1152,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     });
 
     // 1. 新建页填写未保存内容后点击「返回」
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "新建 Issue" }));
     const listbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
     });
@@ -1185,7 +1185,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
     ).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "新建" }));
+    await user.click(await screen.findByRole("button", { name: "新建 Issue" }));
     const nextListbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
     });

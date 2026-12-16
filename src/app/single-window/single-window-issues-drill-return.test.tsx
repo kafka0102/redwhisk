@@ -597,7 +597,7 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
     await screen.findByRole("region", { name: "全局 Issues 看板" });
 
     // 新建提交 -> 回到全局看板
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "新建 Issue" }));
     const listbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
     });

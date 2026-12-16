@@ -47,7 +47,7 @@ export function StudioMenu({
             aria-pressed={activeSection === key}
             onClick={() => onSelectSection(key)}
           >
-            <Icon aria-hidden="true" size={16} strokeWidth={1.8} />
+            <Icon aria-hidden="true" size={15} strokeWidth={1.9} />
             <span>{label}</span>
           </button>
         );

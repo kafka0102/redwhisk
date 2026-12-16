@@ -152,7 +152,7 @@ describe("SingleWindowIssuesView All 态顶栏统一与双模式", () => {
       name: "列表模式",
     });
     const newBtn = within(headerActions as HTMLElement).getByRole("button", {
-      name: "新建",
+      name: "新建 Issue",
     });
     const prBtn = headerActions.querySelector(".issue-board-pr-btn")!;
     expect(

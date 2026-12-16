@@ -185,7 +185,7 @@ describe("SingleWindowIssuesView All 视图远端入口与跨项目同步", () =
     ];
 
     const { rerender } = renderAllIssuesView(projects, { onRequestAddProject });
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "新建 Issue" }));
     const listbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
     });
@@ -223,7 +223,7 @@ describe("SingleWindowIssuesView All 视图远端入口与跨项目同步", () =
       </I18nProvider>,
     );
 
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "新建 Issue" }));
     const emptyListbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
     });

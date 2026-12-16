@@ -1,7 +1,6 @@
 import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 
-import { Button } from "@/components/ui/button";
 import { IssueBoardHeader } from "../../features/issues/issue-board-header";
 import { IssueBoardList } from "../../features/issues/issue-board-list";
 import {
@@ -65,10 +64,15 @@ export function SingleWindowGlobalIssuesCreateButton({
       align="end"
       listAriaLabel={t("singleWindow.newIssueProjectListAriaLabel")}
       renderTrigger={() => (
-        <Button type="button" size="sm">
+        <button
+          aria-label={t("issues.newIssue")}
+          className="issue-board-mode__create"
+          title={t("issues.newIssue")}
+          type="button"
+        >
           <Plus aria-hidden="true" size={14} strokeWidth={2} />
-          {t("singleWindow.newIssueButton")}
-        </Button>
+          <span>{t("issues.newIssue")}</span>
+        </button>
       )}
       onSelectProject={onCreateIssueInProject}
       onRequestAddProject={onRequestAddProject}

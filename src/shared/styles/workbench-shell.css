@@ -564,7 +564,8 @@
   padding: 0;
 }
 
-.activity-surface--settings {
+.activity-surface--settings,
+.activity-surface--studio {
   grid-template-rows: minmax(0, 1fr);
   align-content: stretch;
   gap: 0;

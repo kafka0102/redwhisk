@@ -2327,7 +2327,6 @@
     "timeYears": "{{count}} 年前",
     "sessionRenameAction": "修改会话标题",
     "globalIssuesBoardAriaLabel": "全局 Issues 看板",
-    "newIssueButton": "新建",
     "newIssueProjectListAriaLabel": "选择新建 Issue 的项目",
     "quickJumpTitle": "快速跳转",
     "quickJumpEmpty": "暂无项目",

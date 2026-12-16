@@ -34,7 +34,7 @@ Settings 菜单项由图标和文字组成，按三个固定分组组织（组�
 
 图标优先使用项目已依赖的 `lucide-react`。如后续改用外部图标资源，必须保存为本地资产，并确认 license 允许随应用分发。
 
-浅色模式下 `.settings-menu`（以及同构的 `.studio-menu`）使用纯白底 `var(--color-surface)`，并在「全局 / 项目 / 其他」三组之间渲染 `.settings-menu__divider` 分割线。选中项（`.settings-menu__item[aria-pressed="true"]`）使用高对比选中样式：`var(--color-accent-muted)` 背景、`1px solid var(--color-border-strong)` 与 `var(--radius-card)` 圆角边框、加粗字重及左侧高亮指示条 `box-shadow: inset 2.5px 0 0 var(--color-accent)`，同时保留语义状态（`aria-pressed`）。选中态背景需要横向铺满菜单可点击区域，不能因为额外外边距出现左右留白；也不能只依赖颜色表达。
+浅色模式下 `.settings-menu`（以及同构的 `.studio-menu`）使用纯白底 `var(--color-surface)`，并在「全局 / 项目 / 其他」三组之间渲染 `.settings-menu__divider` 分割线。选中项（`.settings-menu__item[aria-pressed="true"]`）使用高对比选中样式：`var(--color-accent-muted)` 背景、无外边框与圆角（`border: 0`、`border-radius: 0`）、加粗字重及左侧高亮指示条 `box-shadow: inset 2.5px 0 0 var(--color-accent)`，同时保留语义状态（`aria-pressed`）。选中态背景横向铺满菜单全部宽度（菜单左右内边距为 `0`），不能因为额外内边距或外边距出现左右留白；也不能只依赖颜色表达。
 
 ## 右侧内容模板
 

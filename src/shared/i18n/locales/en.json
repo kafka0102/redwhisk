@@ -2327,7 +2327,6 @@
     "timeYears": "{{count}}y ago",
     "sessionRenameAction": "Rename session",
     "globalIssuesBoardAriaLabel": "Global issues board",
-    "newIssueButton": "New",
     "newIssueProjectListAriaLabel": "Choose a project for the new issue",
     "quickJumpTitle": "Quick jump",
     "quickJumpEmpty": "No projects",

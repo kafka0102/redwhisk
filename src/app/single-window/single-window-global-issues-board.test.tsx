@@ -464,7 +464,10 @@ describe("SingleWindowGlobalIssuesCreateButton hiddenInAll 过滤", () => {
       </I18nProvider>,
     );
 
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    const createBtn = screen.getByRole("button", { name: "新建 Issue" });
+    expect(createBtn).toHaveClass("issue-board-mode__create");
+    expect(createBtn).toHaveTextContent("新建 Issue");
+    await user.click(createBtn);
     const listbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
     });
@@ -493,7 +496,7 @@ describe("SingleWindowGlobalIssuesCreateButton hiddenInAll 过滤", () => {
       </I18nProvider>,
     );
 
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "新建 Issue" }));
     const emptyListbox = await screen.findByRole("listbox", {
       name: "选择新建 Issue 的项目",
     });
