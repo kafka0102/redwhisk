@@ -849,6 +849,7 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
   });
 
   it("projectDefaultWorkflowId 可选 prop 隔离：无标签命中时省略回退全局默认，传入则优先命中项目默认", async () => {
+    const user = userEvent.setup();
     const workflowsWithNonDefaultProject = [
       { ...DEFAULT_WORKFLOWS[0], isDefault: true },
       { ...DEFAULT_WORKFLOWS[1], isDefault: false },
@@ -869,6 +870,14 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
     );
 
     const dialog = await screen.findByRole("dialog", { name: "启动执行 #7" });
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole("button", { name: "单 Agent" }),
+      ).toHaveAttribute("aria-pressed", "true");
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "小队工作流" }),
+    );
     await waitFor(() => {
       expect(
         within(dialog).getByRole("combobox", { name: "工作流" }),
@@ -892,6 +901,14 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
     const nextDialog = await screen.findByRole("dialog", {
       name: "启动执行 #7",
     });
+    await waitFor(() => {
+      expect(
+        within(nextDialog).getByRole("button", { name: "单 Agent" }),
+      ).toHaveAttribute("aria-pressed", "true");
+    });
+    await user.click(
+      within(nextDialog).getByRole("button", { name: "小队工作流" }),
+    );
     await waitFor(() => {
       expect(
         within(nextDialog).getByRole("combobox", { name: "工作流" }),
@@ -1057,11 +1074,26 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
     const onStartError = vi.fn();
     listWorkflowDefinitionsMock.mockRejectedValue(new Error("wf down"));
     startAgentSessionMock.mockRejectedValueOnce(new Error("boom"));
+    const issueWithWorkflowLabel = {
+      ...BASE_ISSUE,
+      labels: [
+        {
+          id: 1,
+          name: "bug",
+          scope: "global" as const,
+          projectId: null,
+          color: "#ef4444",
+          workflowSkill: null,
+          workflowIds: [20],
+          skillIds: [],
+        },
+      ],
+    };
 
     const { rerender } = render(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={BASE_ISSUE}
+          issue={issueWithWorkflowLabel}
           projectId={1}
           hidden
           onClose={vi.fn()}
@@ -1076,7 +1108,7 @@ describe("IssueRunDialog 智能双模式与标签推荐", () => {
     rerender(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={BASE_ISSUE}
+          issue={issueWithWorkflowLabel}
           projectId={1}
           onClose={vi.fn()}
           onStartAttempt={onStartAttempt}

@@ -114,6 +114,22 @@ const BASE_ISSUE: ComponentProps<typeof IssueRunDialog>["issue"] = {
   attachments: [],
 };
 
+const WORKFLOW_ISSUE: ComponentProps<typeof IssueRunDialog>["issue"] = {
+  ...BASE_ISSUE,
+  labels: [
+    {
+      id: 1,
+      name: "wf",
+      scope: "global",
+      projectId: null,
+      color: "#2563eb",
+      workflowSkill: null,
+      workflowIds: [10],
+      skillIds: [],
+    },
+  ],
+};
+
 const TEAM_WITH_DISABLED_MEMBER = {
   id: 1,
   name: "Team Alpha",
@@ -237,7 +253,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     const { unmount } = render(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={BASE_ISSUE}
+          issue={WORKFLOW_ISSUE}
           projectId={1}
           onClose={onClose}
           onStarted={vi.fn()}
@@ -298,7 +314,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     render(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={BASE_ISSUE}
+          issue={WORKFLOW_ISSUE}
           projectId={1}
           onClose={onClose}
           onStarted={onStarted}
@@ -343,11 +359,12 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
   });
 
   it("handles listAgentTeams failure, empty workflows, profile load failure, and unmount while loading", async () => {
+    const user = userEvent.setup();
     listAgentTeamsMock.mockRejectedValueOnce(new Error("teams down"));
     const { rerender, unmount } = render(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={BASE_ISSUE}
+          issue={WORKFLOW_ISSUE}
           projectId={1}
           onClose={vi.fn()}
           onStarted={vi.fn()}
@@ -362,7 +379,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     rerender(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={{ ...BASE_ISSUE, id: 12 }}
+          issue={{ ...WORKFLOW_ISSUE, id: 12 }}
           projectId={1}
           onClose={vi.fn()}
           onStarted={vi.fn()}
@@ -371,7 +388,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(/wf first/);
 
-    // Empty workflows without error
+    // Empty workflows without error -> falls back to direct, switch to workflow tab to verify empty state
     listWorkflowDefinitionsMock.mockResolvedValueOnce({ workflows: [] });
     listAgentTeamsMock.mockResolvedValueOnce({
       teams: [TEAM_WITH_DISABLED_MEMBER],
@@ -379,13 +396,14 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     rerender(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={{ ...BASE_ISSUE, id: 13 }}
+          issue={{ ...WORKFLOW_ISSUE, id: 13 }}
           projectId={1}
           onClose={vi.fn()}
           onStarted={vi.fn()}
         />
       </I18nProvider>,
     );
+    await user.click(await screen.findByRole("button", { name: "小队工作流" }));
     expect(
       await screen.findByText(/暂无可用工作流或执行小队/),
     ).toBeInTheDocument();
@@ -532,6 +550,9 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     );
 
     const dialog = await screen.findByRole("dialog", { name: "启动执行 #7" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "小队工作流" }),
+    );
     const advToggle = await within(dialog).findByRole("button", {
       name: /高级配置 · 分阶段智能体与模型/,
     });
@@ -608,7 +629,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     const emptyProfilesMount = render(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={{ ...BASE_ISSUE, id: 201 }}
+          issue={{ ...WORKFLOW_ISSUE, id: 201 }}
           projectId={1}
           onClose={vi.fn()}
           onStarted={vi.fn()}
@@ -656,7 +677,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     const wireMount = render(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={{ ...BASE_ISSUE, id: 202 }}
+          issue={{ ...WORKFLOW_ISSUE, id: 202 }}
           projectId={1}
           onClose={vi.fn()}
           onStarted={vi.fn()}
@@ -684,7 +705,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     const lateResolveMount = render(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={{ ...BASE_ISSUE, id: 203 }}
+          issue={{ ...WORKFLOW_ISSUE, id: 203 }}
           projectId={1}
           onClose={vi.fn()}
           onStarted={vi.fn()}
@@ -708,7 +729,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     const lateRejectMount = render(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={{ ...BASE_ISSUE, id: 204 }}
+          issue={{ ...WORKFLOW_ISSUE, id: 204 }}
           projectId={1}
           onClose={vi.fn()}
           onStarted={vi.fn()}
@@ -833,7 +854,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     const { rerender, unmount } = render(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={BASE_ISSUE}
+          issue={WORKFLOW_ISSUE}
           projectId={1}
           onClose={vi.fn()}
           onStarted={vi.fn()}
@@ -885,7 +906,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     rerender(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={BASE_ISSUE}
+          issue={WORKFLOW_ISSUE}
           projectId={2}
           onClose={vi.fn()}
           onStarted={vi.fn()}
@@ -914,7 +935,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     rerender(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={BASE_ISSUE}
+          issue={WORKFLOW_ISSUE}
           projectId={3}
           onClose={vi.fn()}
           onStarted={vi.fn()}
@@ -934,7 +955,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     rerender(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={BASE_ISSUE}
+          issue={WORKFLOW_ISSUE}
           projectId={2}
           onClose={vi.fn()}
           onStarted={vi.fn()}
@@ -960,7 +981,7 @@ describe("IssueRunDialog edge & keyboard coverage", () => {
     rerender(
       <I18nProvider fixedLocale="zh">
         <IssueRunDialog
-          issue={BASE_ISSUE}
+          issue={WORKFLOW_ISSUE}
           projectId={4}
           onClose={vi.fn()}
           onStarted={vi.fn()}

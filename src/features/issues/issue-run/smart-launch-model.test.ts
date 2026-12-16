@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  hasLabelWorkflowLink,
   rankSkillsByLabels,
   rankWorkflowsByLabels,
+  resolveInitialLaunchMode,
   resolveInitialSkillId,
   resolveInitialWorkflowId,
   resolveWorkflowDefaultTeamId,
@@ -354,6 +356,84 @@ describe("smart-launch-model", () => {
         workflowName: "",
         teamName: null,
       });
+    });
+  });
+
+  describe("hasLabelWorkflowLink", () => {
+    it("returns false for empty labels, missing workflowIds, or empty workflowIds arrays", () => {
+      expect(hasLabelWorkflowLink([])).toBe(false);
+      expect(hasLabelWorkflowLink([{}])).toBe(false);
+      expect(hasLabelWorkflowLink([{ workflowIds: [] }])).toBe(false);
+    });
+
+    it("returns true when at least one label contains a non-empty workflowIds array", () => {
+      expect(
+        hasLabelWorkflowLink([{ workflowIds: [] }, { workflowIds: [20] }]),
+      ).toBe(true);
+    });
+  });
+
+  describe("resolveInitialLaunchMode", () => {
+    it("forces direct when isReopen is true even if workflows match and link exists", () => {
+      expect(
+        resolveInitialLaunchMode({
+          isReopen: true,
+          recommendedWorkflowIds: [20],
+          hasWorkflowLoadError: false,
+          hasAnyLabelWorkflowLink: true,
+        }),
+      ).toBe("direct");
+    });
+
+    it("returns workflow when recommendedWorkflowIds is non-empty and not reopening", () => {
+      expect(
+        resolveInitialLaunchMode({
+          isReopen: false,
+          recommendedWorkflowIds: [20],
+          hasWorkflowLoadError: false,
+          hasAnyLabelWorkflowLink: true,
+        }),
+      ).toBe("workflow");
+    });
+
+    it("keeps workflow only when both hasWorkflowLoadError and hasAnyLabelWorkflowLink are true", () => {
+      expect(
+        resolveInitialLaunchMode({
+          isReopen: false,
+          recommendedWorkflowIds: [],
+          hasWorkflowLoadError: true,
+          hasAnyLabelWorkflowLink: true,
+        }),
+      ).toBe("workflow");
+
+      // 隔离 && 右支：加载失败但无工作流标签时回落到 direct
+      expect(
+        resolveInitialLaunchMode({
+          isReopen: false,
+          recommendedWorkflowIds: [],
+          hasWorkflowLoadError: true,
+          hasAnyLabelWorkflowLink: false,
+        }),
+      ).toBe("direct");
+
+      // 隔离 && 左支：存在工作流标签链接但无加载错误（标签 ID 均已失效）时回落到 direct
+      expect(
+        resolveInitialLaunchMode({
+          isReopen: false,
+          recommendedWorkflowIds: [],
+          hasWorkflowLoadError: false,
+          hasAnyLabelWorkflowLink: true,
+        }),
+      ).toBe("direct");
+
+      expect(
+        resolveInitialLaunchMode({
+          isReopen: false,
+          recommendedWorkflowIds: [],
+          hasWorkflowLoadError: false,
+          hasAnyLabelWorkflowLink: false,
+        }),
+      ).toBe("direct");
     });
   });
 });

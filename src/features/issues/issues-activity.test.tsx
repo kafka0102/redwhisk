@@ -7253,9 +7253,12 @@ async function openExistingIssueRunDialog(
   const dialog = await screen.findByRole("dialog", {
     name: "Launch Execution #1",
   });
-  await user.click(
-    within(dialog).getByRole("button", { name: "Single Agent" }),
-  );
+  const singleAgentButton = within(dialog).getByRole("button", {
+    name: "Single Agent",
+  });
+  if (singleAgentButton.getAttribute("aria-pressed") !== "true") {
+    await user.click(singleAgentButton);
+  }
   await within(dialog).findByRole("combobox", { name: "Agent profile" });
 
   return {

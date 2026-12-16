@@ -30,6 +30,7 @@ import {
 import { useLaunchProfileModelsCache } from "./use-launch-profile-models-cache";
 import { buildRunPromptPreview } from "./run-prompt-builder";
 import {
+  hasLabelWorkflowLink,
   isAiWorkflowNode,
   rankSkillsByLabels,
   rankWorkflowsByLabels,
@@ -106,9 +107,28 @@ export function useIssueRunDialogState({
     ? (issue.linkedSessionAgentProfileId ?? null)
     : null;
 
-  const [launchMode, setLaunchMode] = useState<LaunchMode>(() =>
-    isReopen ? "direct" : "workflow",
-  );
+  const syncInitialMode: LaunchMode =
+    !isReopen && hasLabelWorkflowLink(issue.labels) ? "workflow" : "direct";
+  const [launchModeState, setLaunchModeState] = useState<{
+    issueId: number;
+    mode: LaunchMode;
+    userSelected: boolean;
+  }>(() => ({
+    issueId: issue.id,
+    mode: syncInitialMode,
+    userSelected: false,
+  }));
+  const launchMode =
+    launchModeState.issueId === issue.id
+      ? launchModeState.mode
+      : syncInitialMode;
+  const setLaunchMode = (nextMode: LaunchMode) => {
+    setLaunchModeState({
+      issueId: issue.id,
+      mode: nextMode,
+      userSelected: true,
+    });
+  };
   const [profiles, setProfiles] = useState<AgentProfileRecord[]>([]);
   const [isLoadingProfiles, setIsLoadingProfiles] = useState(true);
   const [selectedProfileState, setSelectedProfileState] = useState<{
@@ -177,6 +197,7 @@ export function useIssueRunDialogState({
         const context = await loadIssueRunContext({
           projectId,
           issue,
+          isReopen,
           projectDefaultWorkflowId,
           filterProfiles: deps.filterProfiles,
           pickDefaultProfile: deps.pickDefaultProfile,
@@ -186,6 +207,15 @@ export function useIssueRunDialogState({
         if (!isMounted) {
           return;
         }
+        setLaunchModeState((prev) =>
+          prev.issueId === issue.id && prev.userSelected
+            ? prev
+            : {
+                issueId: issue.id,
+                mode: context.initialLaunchMode,
+                userSelected: false,
+              },
+        );
         setProfiles(context.profiles);
         setSavedSkills(context.savedSkills);
         setRememberedLaunchState({
@@ -229,6 +259,7 @@ export function useIssueRunDialogState({
     };
   }, [
     deps,
+    isReopen,
     issue,
     messages.agentsFeature.noProfilesForAgentType,
     projectDefaultWorkflowId,

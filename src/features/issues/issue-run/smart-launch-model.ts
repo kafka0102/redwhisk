@@ -143,6 +143,37 @@ export function resolveInitialSkillId(
   return recommendedSkillIds[0] ?? null;
 }
 
+/** 判断 Issue 标签是否至少声明了一个关联工作流 ID。 */
+export function hasLabelWorkflowLink(
+  issueLabels: readonly { workflowIds?: readonly number[] }[],
+): boolean {
+  return issueLabels.some((label) => (label.workflowIds?.length ?? 0) > 0);
+}
+
+/** 解析 Issue 启动弹窗的默认启动模式。 */
+export function resolveInitialLaunchMode({
+  isReopen,
+  recommendedWorkflowIds,
+  hasWorkflowLoadError,
+  hasAnyLabelWorkflowLink,
+}: {
+  isReopen: boolean;
+  recommendedWorkflowIds: readonly number[];
+  hasWorkflowLoadError: boolean;
+  hasAnyLabelWorkflowLink: boolean;
+}): LaunchMode {
+  if (isReopen) {
+    return "direct";
+  }
+  if (recommendedWorkflowIds.length > 0) {
+    return "workflow";
+  }
+  if (hasWorkflowLoadError && hasAnyLabelWorkflowLink) {
+    return "workflow";
+  }
+  return "direct";
+}
+
 /** 解析工作流对应的默认执行小队：工作流默认小队 -> 当前有效小队 -> 全局默认小队 -> 首项。 */
 export function resolveWorkflowDefaultTeamId({
   workflow,

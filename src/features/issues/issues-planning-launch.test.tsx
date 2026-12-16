@@ -1,4 +1,5 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../shared/i18n/i18n";
@@ -204,6 +205,7 @@ describe("IssuesActivity planning 启动与 projectDefaultWorkflowId 透传隔�
   });
 
   it("planning 状态允许运行且省略/传入 projectDefaultWorkflowId 分别命中全局默认与项目默认工作流", async () => {
+    const user = userEvent.setup();
     const first = render(
       <I18nProvider fixedLocale="zh">
         <IssuesActivity
@@ -217,6 +219,14 @@ describe("IssuesActivity planning 启动与 projectDefaultWorkflowId 透传隔�
     );
 
     const dialog = await screen.findByRole("dialog", { name: "启动执行 #42" });
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "单 Agent" }),
+      ).toHaveAttribute("aria-pressed", "true"),
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "小队工作流" }),
+    );
     await waitFor(() =>
       expect(
         within(dialog).getByRole("combobox", { name: "工作流" }),
@@ -241,6 +251,14 @@ describe("IssuesActivity planning 启动与 projectDefaultWorkflowId 透传隔�
     const nextDialog = await screen.findByRole("dialog", {
       name: "启动执行 #42",
     });
+    await waitFor(() =>
+      expect(
+        within(nextDialog).getByRole("button", { name: "单 Agent" }),
+      ).toHaveAttribute("aria-pressed", "true"),
+    );
+    await user.click(
+      within(nextDialog).getByRole("button", { name: "小队工作流" }),
+    );
     await waitFor(() =>
       expect(
         within(nextDialog).getByRole("combobox", { name: "工作流" }),

@@ -33,11 +33,14 @@ import {
   type IssueSessionHistoryCandidate,
 } from "./issue-run-defaults";
 import {
+  hasLabelWorkflowLink,
   rankSkillsByLabels,
   rankWorkflowsByLabels,
+  resolveInitialLaunchMode,
   resolveInitialSkillId,
   resolveInitialWorkflowId,
   resolveWorkflowDefaultTeamId,
+  type LaunchMode,
 } from "./smart-launch-model";
 import type { IssueRunDialogIssue } from "./use-issue-run-dialog-state";
 
@@ -45,6 +48,7 @@ export interface LoadedIssueRunContext {
   profiles: AgentProfileRecord[];
   savedSkills: SavedAgentSkillRecord[];
   rememberedLaunch: LastUsedAgentLaunchPreference | null;
+  initialLaunchMode: LaunchMode;
   initialProfileId: number | null;
   initialSkillId: number | null;
   workflows: WorkflowDefinitionRecord[];
@@ -60,6 +64,7 @@ export interface LoadedIssueRunContext {
 export async function loadIssueRunContext({
   projectId,
   issue,
+  isReopen,
   projectDefaultWorkflowId,
   filterProfiles,
   pickDefaultProfile,
@@ -68,6 +73,7 @@ export async function loadIssueRunContext({
 }: {
   projectId: number;
   issue: IssueRunDialogIssue;
+  isReopen: boolean;
   projectDefaultWorkflowId: number | null;
   filterProfiles: (
     profiles: readonly AgentProfileRecord[],
@@ -126,12 +132,11 @@ export async function loadIssueRunContext({
     ...projectSavedSkillsResponse.skills,
     ...globalSavedSkillsResponse.skills,
   ]);
-  const lockedProfile =
-    issue.status === "completed"
-      ? mergedProfiles.find(
-          (profile) => profile.id === issue.linkedSessionAgentProfileId,
-        )
-      : null;
+  const lockedProfile = isReopen
+    ? mergedProfiles.find(
+        (profile) => profile.id === issue.linkedSessionAgentProfileId,
+      )
+    : null;
   const initialProfile =
     lockedProfile ??
     resolveIssueRunInitialProfile({
@@ -152,11 +157,18 @@ export async function loadIssueRunContext({
   const initialWorkflow =
     rankedWorkflows.ordered.find((w) => w.id === initialWorkflowId) ?? null;
   const rankedSkills = rankSkillsByLabels(mergedSavedSkills, issue.labels);
+  const initialLaunchMode = resolveInitialLaunchMode({
+    isReopen,
+    recommendedWorkflowIds: rankedWorkflows.recommendedIds,
+    hasWorkflowLoadError: capturedWorkflowError !== null,
+    hasAnyLabelWorkflowLink: hasLabelWorkflowLink(issue.labels),
+  });
 
   return {
     profiles: mergedProfiles,
     savedSkills: mergedSavedSkills,
     rememberedLaunch: lastUsedLaunch,
+    initialLaunchMode,
     initialProfileId: initialProfile?.id ?? null,
     initialSkillId: resolveInitialSkillId(rankedSkills.recommendedIds),
     workflows: loadedWorkflows,
