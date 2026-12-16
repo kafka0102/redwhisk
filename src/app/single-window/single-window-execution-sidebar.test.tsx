@@ -9,6 +9,10 @@ import type { AgentStreamEventEnvelope } from "../../features/agents/agent-strea
 import { AGENT_SESSION_STREAM_EVENT } from "../../features/agents/message-stream/agent-stream-events";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { makeAgentSession } from "../../test/agent-session-fixture";
+import {
+  openShadcnSelect,
+  selectShadcnOption,
+} from "../../test/select-helpers";
 import { SingleWindowActivityBar } from "./single-window-activity-bar";
 import { SingleWindowHeader } from "./single-window-header";
 import { SingleWindowSidebar } from "./single-window-sidebar";
@@ -578,23 +582,34 @@ describe("SingleWindowSidebar T3 Code 双折叠互斥面板与项目感知 +", (
     );
 
     // 初始：上半全部展开，待确认与运行中可见；已完成收起不可见；backlog 不入列
-    expect(screen.getByRole("tab", { name: "全部 (2)" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(screen.getByRole("tab", { name: "待确认 (1)" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toBeInTheDocument();
+    const filterTrigger = screen.getByRole("combobox", {
+      name: "会话状态筛选",
+    });
+    expect(filterTrigger).toHaveTextContent("全部(2)");
+    expect(filterTrigger).toHaveClass("is-active");
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    expect(
+      await screen.findByRole("option", { name: "全部(2)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "待确认(1)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "运行中(1)" }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/待确认执行/)).toBeInTheDocument();
     expect(screen.getByText(/运行中执行/)).toBeInTheDocument();
     expect(screen.queryByText(/已完成执行/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Backlog 不入列表/)).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
 
     const completedToggle = screen.getByRole("button", { name: /已完成/ });
     expect(completedToggle).toHaveAttribute("aria-expanded", "false");
     expect(completedToggle).toHaveTextContent("展开");
 
-    // 切换待确认 Tab 过滤
-    await user.click(screen.getByRole("tab", { name: "待确认 (1)" }));
+    // 切换待确认下拉选项过滤
+    await selectShadcnOption(user, screen, "会话状态筛选", "待确认(1)");
+    expect(filterTrigger).toHaveTextContent("待确认(1)");
     expect(screen.getByText(/待确认执行/)).toBeInTheDocument();
     expect(screen.queryByText(/运行中执行/)).not.toBeInTheDocument();
 
@@ -604,16 +619,22 @@ describe("SingleWindowSidebar T3 Code 双折叠互斥面板与项目感知 +", (
     expect(completedToggle).toHaveTextContent("收起");
     expect(screen.getByText(/已完成执行/)).toBeInTheDocument();
     expect(screen.queryByText(/待确认执行/)).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "待确认 (1)" })).toHaveAttribute(
-      "aria-selected",
-      "false",
-    );
+    expect(filterTrigger).not.toHaveClass("is-active");
 
-    // 反向点击上半 Tab 恢复上半展开、下半收起
-    await user.click(screen.getByRole("tab", { name: "运行中 (1)" }));
+    // 反向打开上半下拉并选择「运行中」恢复上半展开、下半收起
+    await selectShadcnOption(user, screen, "会话状态筛选", "运行中(1)");
     expect(completedToggle).toHaveAttribute("aria-expanded", "false");
+    expect(filterTrigger).toHaveClass("is-active");
     expect(screen.queryByText(/已完成执行/)).not.toBeInTheDocument();
     expect(screen.getByText(/运行中执行/)).toBeInTheDocument();
+
+    // 再次展开已完成，仅点开上方筛选下拉即可恢复上半展开
+    await user.click(completedToggle);
+    expect(completedToggle).toHaveAttribute("aria-expanded", "true");
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    await screen.findByRole("option", { name: "运行中(1)" });
+    expect(completedToggle).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{Escape}");
 
     // 再次展开已完成，再点击上半头部非按钮空白恢复上半展开
     await user.click(completedToggle);
@@ -790,16 +811,16 @@ describe("SingleWindowSidebar T3 Code 双折叠互斥面板与项目感知 +", (
       </I18nProvider>,
     );
 
-    expect(screen.getByRole("tab", { name: "全部 (3)" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "待确认 (2)" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "会话状态筛选" }),
+    ).toHaveTextContent("全部(3)");
 
-    await user.click(screen.getByRole("tab", { name: "待确认 (2)" }));
+    await selectShadcnOption(user, screen, "会话状态筛选", "待确认(2)");
     expect(screen.getByText(/权限审批中会话/)).toBeInTheDocument();
     expect(screen.getByText(/外部等待确认会话/)).toBeInTheDocument();
     expect(screen.queryByText(/普通运行中会话/)).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "运行中 (1)" }));
+    await selectShadcnOption(user, screen, "会话状态筛选", "运行中(1)");
     expect(screen.getByText(/普通运行中会话/)).toBeInTheDocument();
     expect(screen.queryByText(/权限审批中会话/)).not.toBeInTheDocument();
     expect(screen.queryByText(/外部等待确认会话/)).not.toBeInTheDocument();
@@ -896,9 +917,14 @@ describe("SingleWindowSidebar T3 Code 双折叠互斥面板与项目感知 +", (
     expect(onChangePanelFocus).toHaveBeenCalledWith("active");
     expect(onSelectStatusTab).toHaveBeenCalledWith("all");
 
-    // 点击上半待确认 Tab 触发受控筛选与焦点回调
+    // 在已完成展开态下打开筛选下拉并选择待确认触发受控筛选与焦点回调
     onChangePanelFocus.mockClear();
-    await user.click(screen.getByRole("tab", { name: "待确认 (0)" }));
+    onSelectStatusTab.mockClear();
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    const confirmOpt = await screen.findByRole("option", { name: "待确认(0)" });
+    expect(onChangePanelFocus).toHaveBeenCalledWith("active");
+    expect(onSelectStatusTab).toHaveBeenCalledWith("all");
+    await user.click(confirmOpt);
     expect(onSelectActiveFilter).toHaveBeenCalledWith("confirm");
     expect(onChangePanelFocus).toHaveBeenCalledWith("active");
   });
@@ -951,13 +977,11 @@ describe("SingleWindowSidebar T3 Code 双折叠互斥面板与项目感知 +", (
       </I18nProvider>,
     );
 
-    expect(screen.getByRole("tab", { name: "待确认 (1)" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(screen.getByRole("tab", { name: "全部 (2)" })).toHaveAttribute(
-      "aria-selected",
-      "false",
+    expect(
+      screen.getByRole("combobox", { name: "会话状态筛选" }),
+    ).toHaveTextContent("待确认(1)");
+    expect(screen.getByRole("combobox", { name: "会话状态筛选" })).toHaveClass(
+      "is-active",
     );
     expect(screen.getByText(/初始待确认会话/)).toBeInTheDocument();
     expect(screen.queryByText(/初始运行中会话/)).not.toBeInTheDocument();
@@ -1001,9 +1025,11 @@ describe("SingleWindowSidebar T3 Code 双折叠互斥面板与项目感知 +", (
     );
 
     expect(completedToggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    expect(
+      screen.getByRole("combobox", { name: "会话状态筛选" }),
+    ).toHaveTextContent("运行中(1)");
+    expect(screen.getByRole("combobox", { name: "会话状态筛选" })).toHaveClass(
+      "is-active",
     );
     expect(screen.getByText(/初始运行中会话/)).toBeInTheDocument();
     expect(screen.queryByText(/初始已完成会话/)).not.toBeInTheDocument();

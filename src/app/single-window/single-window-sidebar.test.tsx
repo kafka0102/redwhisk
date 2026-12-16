@@ -10,6 +10,10 @@ import { DEFAULT_ACTIVITY_SIDEBAR_WIDTH } from "../../shared/layout/sidebar-widt
 import { getProjectIconColor } from "../../shared/project/project-icon-color";
 import { makeAgentSession } from "../../test/agent-session-fixture";
 import { isTauriDragRegionTarget } from "../../test/tauri-drag-region";
+import {
+  openShadcnSelect,
+  selectShadcnOption,
+} from "../../test/select-helpers";
 import type { ProjectSummary } from "../app";
 import {
   SingleWindowActivityBar,
@@ -24,6 +28,7 @@ import {
   type ProjectScopePopoverProps,
 } from "./single-window-sidebar-popovers";
 import {
+  applySelectedStatusFilter,
   formatStatusTabCount,
   SINGLE_WINDOW_SIDEBAR_DEFAULT_WIDTH,
   SINGLE_WINDOW_SIDEBAR_MAX_WIDTH,
@@ -32,6 +37,7 @@ import {
   SingleWindowSidebar,
   type SingleWindowSidebarProps,
 } from "./single-window-sidebar";
+import { SingleWindowSidebarStatusFilter } from "./single-window-sidebar-status-filter";
 
 const updateStatusMocks = vi.hoisted(() => ({
   status: null as UpdateStatus | null,
@@ -208,26 +214,36 @@ function renderProjectScopePopover(
 }
 
 describe("SingleWindowSidebar", () => {
-  it("SingleWindowSidebar 默认渲染三态 Tab 计数（不含项目下拉与底部导航），SingleWindowActivityBar 渲染 6 个主导航按钮且无待重启圆点", () => {
+  it("SingleWindowSidebar 默认渲染状态筛选下拉与计数（不含项目下拉与底部导航），SingleWindowActivityBar 渲染 7 个主导航按钮且无待重启圆点", async () => {
+    const user = userEvent.setup();
     renderSidebar();
 
     expect(screen.queryByRole("button", { name: /^所有项目$/ })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "主导航" })).toBeNull();
 
-    const allTab = screen.getByRole("tab", { name: "全部 (2)" });
-    const confirmTab = screen.getByRole("tab", { name: "待确认 (1)" });
-    const runningTab = screen.getByRole("tab", { name: "运行中 (1)" });
+    const filterTrigger = screen.getByRole("combobox", {
+      name: "会话状态筛选",
+    });
+    expect(filterTrigger).toHaveAttribute("title", "运行中(1)");
+    expect(filterTrigger).toHaveTextContent("运行中(1)");
+
     const completedPanelBtn = screen.getByRole("button", { name: /已完成/ });
-
-    expect(allTab).toHaveAttribute("title", "全部 (2)");
-    expect(confirmTab).toHaveAttribute("title", "待确认 (1)");
-    expect(runningTab).toHaveAttribute("title", "运行中 (1)");
-
-    expect(allTab).toHaveTextContent("全部2");
-    expect(confirmTab).toHaveTextContent("待确认1");
-    expect(runningTab).toHaveTextContent("运行中1");
     expect(completedPanelBtn).toHaveTextContent("已完成1");
     expect(completedPanelBtn).toHaveAttribute("aria-expanded", "false");
+
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    const allOption = await screen.findByRole("option", { name: "全部(2)" });
+    const confirmOption = screen.getByRole("option", { name: "待确认(1)" });
+    const runningOption = screen.getByRole("option", { name: "运行中(1)" });
+
+    expect(allOption).toHaveAttribute("title", "全部(2)");
+    expect(confirmOption).toHaveAttribute("title", "待确认(1)");
+    expect(runningOption).toHaveAttribute("title", "运行中(1)");
+    expect(confirmOption.querySelector(".tab-count--danger")).toHaveTextContent(
+      "1",
+    );
+    expect(allOption.querySelector(".tab-count--danger")).toBeNull();
+    await user.keyboard("{Escape}");
 
     const { container } = renderActivityBar();
     const nav = screen.getByRole("navigation", { name: "主导航" });
@@ -443,7 +459,8 @@ describe("SingleWindowSidebar", () => {
     expect(props.onRequestAddProject).toHaveBeenCalledTimes(1);
   });
 
-  it("状态 Tab 数量在 100 时显示 100、超过 100 时封顶显示 100+，且 title/aria-label 保留精确数量", () => {
+  it("状态筛选下拉数量在 100 时显示 100、超过 100 时封顶显示 100+，且 title 保留精确数量", async () => {
+    const user = userEvent.setup();
     const running100 = Array.from({ length: 100 }, (_, index) =>
       makeAgentSession({
         sessionId: 1000 + index,
@@ -467,15 +484,14 @@ describe("SingleWindowSidebar", () => {
 
     renderSidebar({ allSessions: [...running100, ...review101] });
 
-    const runningTab = screen.getByRole("tab", { name: "运行中 (100)" });
-    expect(runningTab).toHaveAttribute("title", "运行中 (100)");
-    expect(runningTab.querySelector(".sw-status-tab__count")).toHaveTextContent(
-      "100",
-    );
+    const trigger = screen.getByRole("combobox", { name: "会话状态筛选" });
+    expect(trigger).toHaveAttribute("title", "运行中(100)");
+    expect(trigger).toHaveTextContent("运行中(100)");
 
-    const confirmTab = screen.getByRole("tab", { name: "待确认 (101)" });
-    expect(confirmTab).toHaveAttribute("title", "待确认 (101)");
-    expect(confirmTab.querySelector(".sw-status-tab__count")).toHaveTextContent(
+    await selectShadcnOption(user, screen, "会话状态筛选", "待确认(100+)");
+    expect(trigger).toHaveAttribute("title", "待确认(101)");
+    expect(trigger).toHaveTextContent("待确认(100+)");
+    expect(trigger.querySelector(".tab-count--danger")).toHaveTextContent(
       "100+",
     );
   });
@@ -524,15 +540,15 @@ describe("SingleWindowSidebar", () => {
     expect(container.querySelector(".sw-sidebar-footer")).toBeNull();
     const head = container.querySelector(".sw-sidebar-head");
     expect(head).not.toBeNull();
-    const statusTabs = head?.querySelector(".sw-status-tabs") ?? null;
+    const statusFilter = head?.querySelector(".sw-status-filter") ?? null;
     const actions = head?.querySelector(".sw-sidebar-head__actions") ?? null;
-    expect(statusTabs).not.toBeNull();
+    expect(statusFilter).not.toBeNull();
     expect(actions).not.toBeNull();
     expect(
       Boolean(
-        statusTabs &&
+        statusFilter &&
         actions &&
-        statusTabs.compareDocumentPosition(actions) &
+        statusFilter.compareDocumentPosition(actions) &
           Node.DOCUMENT_POSITION_FOLLOWING,
       ),
     ).toBe(true);
@@ -911,9 +927,20 @@ describe("SingleWindowSidebar", () => {
     });
 
     // All 视角下：排除项目 1 与 3 的会话，仅统计项目 2 的 1 条运行中会话
-    expect(screen.getByRole("tab", { name: "全部 (1)" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "待确认 (0)" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "会话状态筛选" }),
+    ).toHaveTextContent("运行中(1)");
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    expect(
+      await screen.findByRole("option", { name: "全部(1)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "待确认(0)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "运行中(1)" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: /已完成0/ })).toBeInTheDocument();
     expect(screen.getByText("可见项目运行任务")).toBeInTheDocument();
     expect(screen.queryByText("隐藏项目运行任务")).not.toBeInTheDocument();
@@ -1036,9 +1063,20 @@ describe("SingleWindowSidebar", () => {
         <SingleWindowSidebar {...props} projectScope={1} statusTab="running" />
       </I18nProvider>,
     );
-    expect(screen.getByRole("tab", { name: "全部 (1)" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "待确认 (0)" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "运行中 (1)" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "会话状态筛选" }),
+    ).toHaveTextContent("运行中(1)");
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    expect(
+      await screen.findByRole("option", { name: "全部(1)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "待确认(0)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "运行中(1)" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: /已完成1/ })).toBeInTheDocument();
     expect(screen.getByText("隐藏项目运行任务")).toBeInTheDocument();
 
@@ -1165,5 +1203,54 @@ describe("SingleWindowSidebar", () => {
 
       await user.keyboard("{Escape}");
     }
+  });
+
+  it("applySelectedStatusFilter 忽略 null 回调并透传有效筛选项；活跃面板已展开时打开或关闭下拉不误触 onOpenWhenCollapsed", async () => {
+    const user = userEvent.setup();
+    const onSelectFilter = vi.fn();
+    applySelectedStatusFilter(null, onSelectFilter);
+    expect(onSelectFilter).not.toHaveBeenCalled();
+
+    applySelectedStatusFilter("confirm", onSelectFilter);
+    expect(onSelectFilter).toHaveBeenCalledTimes(1);
+    expect(onSelectFilter).toHaveBeenCalledWith("confirm");
+
+    const onOpenWhenCollapsed = vi.fn();
+    const { rerender } = render(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebarStatusFilter
+          activeFilter="all"
+          activeExpanded={true}
+          counts={{ all: 3, confirm: 0, running: 1 }}
+          onSelectFilter={vi.fn()}
+          onOpenWhenCollapsed={onOpenWhenCollapsed}
+        />
+      </I18nProvider>,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "会话状态筛选" });
+    expect(trigger.querySelector(".tab-count--danger")).toBeNull();
+
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    const zeroConfirmOption = await screen.findByRole("option", {
+      name: "待确认(0)",
+    });
+    expect(zeroConfirmOption.querySelector(".tab-count--danger")).toBeNull();
+    expect(onOpenWhenCollapsed).not.toHaveBeenCalled();
+    await user.keyboard("{Escape}");
+    expect(onOpenWhenCollapsed).not.toHaveBeenCalled();
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebarStatusFilter
+          activeFilter="confirm"
+          activeExpanded={true}
+          counts={{ all: 3, confirm: 0, running: 1 }}
+          onSelectFilter={vi.fn()}
+          onOpenWhenCollapsed={onOpenWhenCollapsed}
+        />
+      </I18nProvider>,
+    );
+    expect(trigger.querySelector(".tab-count--danger")).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import type {
   ProjectListItem,
   ProjectRecord,
 } from "../../features/project/project-commands";
+import type { ExecutionActiveFilter } from "../../features/agents/single-window/execution-attention";
 import type { SingleWindowProjectScope } from "../../features/agents/single-window/single-window-session-grouping";
 import type { StudioSection } from "../../features/studio/studio-types";
 import type { ProjectSummary } from "../app";
@@ -75,6 +76,15 @@ export function mergeSingleWindowProject(
   nextProject: ProjectSummary,
 ): ProjectSummary[] {
   return mergeProjectPreservingOrder(currentProjects, nextProject);
+}
+
+export function applySelectedStatusFilter(
+  nextValue: ExecutionActiveFilter | null,
+  onSelectFilter: (filter: ExecutionActiveFilter) => void,
+): void {
+  if (nextValue) {
+    onSelectFilter(nextValue);
+  }
 }
 
 export function formatRelativeSessionTime(

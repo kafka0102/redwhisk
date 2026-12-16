@@ -18,6 +18,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { openShadcnSelect } from "../../test/select-helpers";
 
 import {
   listAgentSessions,
@@ -604,7 +605,11 @@ describe("SingleWindowWorkbenchApp", () => {
     // 切单项目过滤到 redwhisk，并验证 Review 计数归 0
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
-    expect(screen.getByRole("tab", { name: /待确认/ })).toHaveTextContent("0");
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    expect(
+      await screen.findByRole("option", { name: "待确认(0)" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
 
     // 单项目态直接点 + 进 Draft，模拟发送首条消息成功后入列「运行中」顶部并选中
     const newSession = makeStandaloneSession({
@@ -665,10 +670,9 @@ describe("SingleWindowWorkbenchApp", () => {
       expect(
         screen.getByRole("button", { name: /^所有项目$/ }),
       ).toBeInTheDocument();
-      expect(screen.getByRole("tab", { name: /待确认/ })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
+      expect(
+        screen.getByRole("combobox", { name: "会话状态筛选" }),
+      ).toHaveTextContent(/待确认/);
       expect(
         within(screen.getByRole("list", { name: "会话列表" })).getByRole(
           "button",
@@ -1672,7 +1676,8 @@ describe("SingleWindowWorkbenchApp", () => {
     // 2) 选中项目 2、切到会话并选中项目 2 的会话及 Draft，随后从设置页触发 onProjectRemoved(2)
     await user.click(screen.getByRole("button", { name: "acme-api" }));
     await user.click(screen.getByRole("button", { name: "执行" }));
-    await user.click(screen.getByRole("tab", { name: /待确认/ }));
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    await user.click(await screen.findByRole("option", { name: /待确认/ }));
     await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:202:",
@@ -1723,7 +1728,8 @@ describe("SingleWindowWorkbenchApp", () => {
     await user.click(screen.getByRole("button", { name: /^所有项目$/ }));
     await user.click(screen.getByRole("button", { name: "redwhisk" }));
     await user.click(screen.getByRole("button", { name: "执行" }));
-    await user.click(screen.getByRole("tab", { name: /运行中/ }));
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    await user.click(await screen.findByRole("option", { name: /运行中/ }));
     await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
     await user.click(screen.getByRole("button", { name: "设置" }));
 
@@ -1759,7 +1765,8 @@ describe("SingleWindowWorkbenchApp", () => {
       within(runningCard).queryByTestId("session-project-monogram"),
     ).toBeNull();
 
-    await user.click(screen.getByRole("tab", { name: /待确认/ }));
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    await user.click(await screen.findByRole("option", { name: /待确认/ }));
     const reviewCard = await screen.findByRole("button", {
       name: /评审 API 变更/,
     });
@@ -1843,7 +1850,8 @@ describe("SingleWindowWorkbenchApp", () => {
     );
     await user.click(screen.getByRole("button", { name: "所有项目" }));
     await user.click(screen.getByRole("button", { name: "执行" }));
-    await user.click(screen.getByRole("tab", { name: /待确认/ }));
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    await user.click(await screen.findByRole("option", { name: /待确认/ }));
     await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
     expect(screen.getByTestId("mock-sessions-pane")).toHaveTextContent(
       "SessionPane:202:评审 API 变更",
@@ -1885,7 +1893,8 @@ describe("SingleWindowWorkbenchApp", () => {
 
     // 连续点击项目 1 与项目 2 的 Session 不会暗中设置 workspaceProjectId
     await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
-    await user.click(screen.getByRole("tab", { name: /待确认/ }));
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    await user.click(await screen.findByRole("option", { name: /待确认/ }));
     await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
 
     await user.click(screen.getByRole("button", { name: "代码" }));
@@ -1907,7 +1916,8 @@ describe("SingleWindowWorkbenchApp", () => {
 
     // 再切回项目 1 的 Session 101，代码局部记忆保持项目 2
     await user.click(screen.getByRole("button", { name: "执行" }));
-    await user.click(screen.getByRole("tab", { name: /运行中/ }));
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    await user.click(await screen.findByRole("option", { name: /运行中/ }));
     await user.click(screen.getByRole("button", { name: /单窗口运行会话/ }));
     await user.click(screen.getByRole("button", { name: "代码" }));
     expect(screen.getByTestId("mock-code-activity")).toHaveTextContent(
@@ -2082,7 +2092,8 @@ describe("SingleWindowWorkbenchApp", () => {
 
     // 1) handleSelectSession：点击项目 2 会话 202
     await user.click(screen.getByRole("button", { name: "执行" }));
-    await user.click(screen.getByRole("tab", { name: /待确认/ }));
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    await user.click(await screen.findByRole("option", { name: /待确认/ }));
     await user.click(screen.getByRole("button", { name: /评审 API 变更/ }));
 
     // 2) openSessionById：通过 OPEN_AGENT_SESSION_EVENT 打开项目 2 会话 202

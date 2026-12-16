@@ -36,6 +36,7 @@ import {
   makeSingleWindowProjectItem,
   makeStandaloneSession,
 } from "./single-window-test-fixtures";
+import { openShadcnSelect } from "../../test/select-helpers";
 import { SingleWindowWorkbenchApp } from "./single-window-workbench-app";
 import { useSingleWindowWorkbench } from "./use-single-window-workbench";
 
@@ -339,7 +340,11 @@ describe("useSingleWindowWorkbench & SingleWindowWorkbenchApp 执行链路隔离
 
     // 切入执行视图并点击侧栏会话卡片 → handleSelectSession 标记已读，角标立即消失
     await user.click(execButton);
-    expect(screen.getByRole("tab", { name: "待确认 (1)" })).toBeInTheDocument();
+    await openShadcnSelect(user, screen, "会话状态筛选");
+    expect(
+      await screen.findByRole("option", { name: "待确认(1)" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     expect(execButton.querySelector(".activity-bar__badge")?.textContent).toBe(
       "1",
     );

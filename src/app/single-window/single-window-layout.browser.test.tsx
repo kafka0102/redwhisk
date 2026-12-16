@@ -419,8 +419,8 @@ ${stylesheet()}
       <div id="sb-container" class="sw-sidebar-container">
         <aside id="sb" class="sw-sidebar">
           <div id="sidebar-head" class="sw-sidebar-head">
-            <div role="tablist" class="sw-status-tabs">
-              <button type="button" role="tab" class="sw-status-tab is-active">R</button>
+            <div class="sw-status-filter">
+              <button type="button" role="combobox" class="sw-status-select-trigger is-active">运行中(1)</button>
             </div>
             <div class="sw-sidebar-head__actions">
               <button id="add-session-btn" type="button" class="sw-icon-btn">+</button>

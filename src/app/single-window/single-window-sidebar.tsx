@@ -32,6 +32,7 @@ import { SIDEBAR_RESIZE_STEP } from "../../shared/layout/sidebar-width";
 import type { ProjectSummary } from "../app";
 import { NewSessionTrigger } from "./single-window-sidebar-popovers";
 import { SingleWindowSidebarSessionRow } from "./single-window-sidebar-session-row";
+import { SingleWindowSidebarStatusFilter } from "./single-window-sidebar-status-filter";
 import {
   clampSingleWindowSidebarWidth,
   formatStatusTabCount,
@@ -65,15 +66,6 @@ export interface SingleWindowSidebarProps {
   onRenameSession?: (sessionId: number, title: string) => Promise<void>;
   onRequestAddProject: () => void;
 }
-
-const ACTIVE_FILTERS: ReadonlyArray<{
-  key: ExecutionActiveFilter;
-  labelKey: string;
-}> = [
-  { key: "all", labelKey: "agentsFeature.singleWindowTabAll" },
-  { key: "confirm", labelKey: "agentsFeature.singleWindowTabConfirm" },
-  { key: "running", labelKey: "agentsFeature.singleWindowTabRunning" },
-];
 
 function resolveInitialFilter(
   statusTab?: SingleWindowSessionStatusTab,
@@ -259,7 +251,7 @@ export function SingleWindowSidebar({
     const target = event.target as HTMLElement | null;
     if (
       target?.closest(".sw-sidebar-head__actions") ||
-      target?.closest(".sw-status-tabs")
+      target?.closest(".sw-status-filter")
     ) {
       return;
     }
@@ -340,41 +332,16 @@ export function SingleWindowSidebar({
             className="sw-sidebar-head exec-panel__head"
             onClick={handleActiveHeadClick}
           >
-            <div
-              role="tablist"
-              aria-label={t("singleWindow.statusTabsAriaLabel")}
-              className="sw-status-tabs exec-tabs"
-            >
-              {ACTIVE_FILTERS.map(({ key, labelKey }) => {
-                const isSelected = activeExpanded && activeFilter === key;
-                const exactCount = counts[key];
-                const label = t(labelKey);
-                const tabAccessibleLabel = `${label} (${exactCount})`;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    aria-label={tabAccessibleLabel}
-                    title={tabAccessibleLabel}
-                    className={`sw-status-tab exec-tab${isSelected ? " is-active" : ""}`}
-                    onClick={() => handleSelectActiveFilter(key)}
-                  >
-                    <span className="exec-tab__label">{label}</span>
-                    <span
-                      className={`sw-status-tab__count tab-count${
-                        key === "confirm" && exactCount > 0
-                          ? " tab-count--danger"
-                          : ""
-                      }`}
-                    >
-                      {formatStatusTabCount(exactCount)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <SingleWindowSidebarStatusFilter
+              activeFilter={activeFilter}
+              activeExpanded={activeExpanded}
+              counts={counts}
+              onSelectFilter={handleSelectActiveFilter}
+              onOpenWhenCollapsed={() => {
+                setPanelFocus("active");
+                onSelectStatusTab?.(activeFilter);
+              }}
+            />
             <div className="sw-sidebar-head__actions">
               <NewSessionTrigger
                 projects={projects}

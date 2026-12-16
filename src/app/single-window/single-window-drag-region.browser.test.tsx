@@ -595,13 +595,13 @@ const activityBarSettingsBtn = probeRect(document.querySelector(".activity-bar__
 slot.innerHTML = views.sessionWithSidePanel;
 const leftSidebarChromeAbsent = document.querySelector(".sw-sidebar-chrome") === null;
 const sidebarHead = document.querySelector(".sw-sidebar-head");
-const statusTabsRect = document.querySelector(".sw-status-tabs").getBoundingClientRect();
+const statusFilterRect = document.querySelector(".sw-status-filter").getBoundingClientRect();
 const headActionsRect = document.querySelector(".sw-sidebar-head__actions").getBoundingClientRect();
 const leftSidebarHeadBlank = probePoint(
-  Math.round((statusTabsRect.right + headActionsRect.left) / 2),
+  Math.round((statusFilterRect.right + headActionsRect.left) / 2),
   Math.round(sidebarHead.getBoundingClientRect().top + 20),
 );
-const leftSidebarStatusTab = probeRect(document.querySelector(".sw-status-tab"));
+const leftSidebarStatusTab = probeRect(document.querySelector(".sw-status-select-trigger"));
 const leftSidebarCollapseBtn = probeRect(document.querySelector(".sw-sidebar-collapse-btn"));
 
 const tabsList = document.querySelector(".session-workspace-tabs__list");
