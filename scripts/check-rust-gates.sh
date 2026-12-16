@@ -7,6 +7,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
 
+if [[ -f "${SCRIPT_DIR}/gate-runtime.sh" ]]; then
+  # shellcheck source=scripts/gate-runtime.sh
+  source "${SCRIPT_DIR}/gate-runtime.sh"
+else
+  acquire_heavy_gate_lock() { :; }
+  release_heavy_gate_lock() { :; }
+fi
+trap release_heavy_gate_lock EXIT
+
 from_ref=""
 static_only=0
 
@@ -122,6 +131,8 @@ fi
 if (( static_only )); then
   printf '\n==> 跳过第 13–15 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
 else
+  acquire_heavy_gate_lock "${REPO_ROOT}" "rust-gates"
+
   printf '\n==> %s\n' "check-rust-compile.sh"
   bash "${SCRIPT_DIR}/check-rust-compile.sh"
 
@@ -138,6 +149,8 @@ else
   else
     bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --working-tree
   fi
+
+  release_heavy_gate_lock
 fi
 
 deleted_or_renamed_rust=""

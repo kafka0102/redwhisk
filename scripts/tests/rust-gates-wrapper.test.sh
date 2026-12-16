@@ -67,7 +67,8 @@ sample="${tmp_dir}/repo"
 calls_file="${tmp_dir}/calls.txt"
 mkdir -p "${sample}/scripts" "${sample}/src-tauri/src"
 cp "${wrapper}" "${sample}/scripts/check-rust-gates.sh"
-chmod +x "${sample}/scripts/check-rust-gates.sh"
+cp "${repo_root}/scripts/gate-runtime.sh" "${sample}/scripts/gate-runtime.sh"
+chmod +x "${sample}/scripts/check-rust-gates.sh" "${sample}/scripts/gate-runtime.sh"
 
 for sh_script in \
   check-rustfmt.sh \
@@ -248,5 +249,47 @@ grep -Fxq -- 'check-rustfmt.sh --from HEAD~1' "${calls_file}" ||
   fail "末尾缺少待锁门控摘要：${base_out}"
 [[ "${base_out}" == *"src-tauri/src/lib.rs:10 -> [compound-gate] a && b"* ]] ||
   fail "摘要缺少具体条目：${base_out}"
+
+echo "==> 持重型锁时 --static-only 不阻塞，普通模式在锁释放后执行 compile"
+rust_lock_ready="${tmp_dir}/rust-lock.ready"
+rust_lock_stop="${tmp_dir}/rust-lock.stop"
+/usr/bin/env bash -c '
+  set -euo pipefail
+  source "$1"
+  acquire_heavy_gate_lock "$2" "rust-lock-holder"
+  : >"$3"
+  for _ in $(seq 1 100); do
+    [[ -f "$4" ]] && break
+    sleep 0.05
+  done
+  release_heavy_gate_lock
+' _ "${repo_root}/scripts/gate-runtime.sh" "${sample}" "${rust_lock_ready}" "${rust_lock_stop}" &
+rust_holder_pid=$!
+
+for _ in $(seq 1 50); do
+  [[ -f "${rust_lock_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${rust_lock_ready}" ]] || fail "Rust 锁持锁进程未就绪"
+
+RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" --static-only >/dev/null ||
+  fail "持锁期间 Rust --static-only 不应阻塞"
+
+set +e
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 RUST_GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-rust-gates.sh" >/dev/null 2>&1
+rust_locked_rc=$?
+set -e
+: >"${rust_lock_stop}"
+wait "${rust_holder_pid}"
+[[ "${rust_locked_rc}" == "124" ]] ||
+  fail "持锁期间 Rust 普通模式应进入等待锁（预期超时 124，实际 ${rust_locked_rc}）"
+
+: >"${calls_file}"
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 RUST_GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-rust-gates.sh" >/dev/null ||
+  fail "释放锁后 Rust 普通模式应通过"
+grep -Fq -- 'check-rust-compile.sh' "${calls_file}" ||
+  fail "释放锁后应执行 check-rust-compile.sh"
 
 echo "PASS: Rust 门禁入口覆盖 17 项（静态段聚合报错）且支持 --static-only / --base 与待锁摘要，PR 工作流调用它"

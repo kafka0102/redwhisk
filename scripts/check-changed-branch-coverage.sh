@@ -6,6 +6,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${CBC_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 
+if [[ -f "${SCRIPT_DIR}/gate-runtime.sh" ]]; then
+  # shellcheck source=scripts/gate-runtime.sh
+  source "${SCRIPT_DIR}/gate-runtime.sh"
+else
+  run_with_gate_priority() { "$@"; }
+fi
+
 usage() {
   printf '%s\n' \
     "用法:" \
@@ -278,7 +285,7 @@ cov_tmp="$(mktemp -d)"
 trap 'rm -rf "${cov_tmp}"' EXIT
 
 cd "${REPO_ROOT}"
-CI=true pnpm exec vitest run \
+run_with_gate_priority env CI=true pnpm exec vitest run \
   --exclude '**/*.browser.test.tsx' \
   --coverage.enabled \
   --coverage.provider=v8 \
@@ -477,4 +484,9 @@ NODE
       DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" || true
     fi
   fi
+fi
+
+if [[ -n "${CBC_RAN_TESTS_FILE:-}" ]]; then
+  mkdir -p "$(dirname "${CBC_RAN_TESTS_FILE}")"
+  printf '%s\n' "${deduped_tests[@]}" >"${CBC_RAN_TESTS_FILE}"
 fi

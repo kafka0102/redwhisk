@@ -246,12 +246,24 @@ describe("legacy + addedSwitch", () => {
 });
 TS
 
+ran_tests_file="${tmp_dir}/cbc-ran-tests.txt"
 legacy_ok_out="$(
-  PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" \
+  PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" CBC_RAN_TESTS_FILE="${ran_tests_file}" \
     bash "${script}" 2>&1
 )" || fail "存量未覆盖旧行不应误杀本次新增行全覆盖的改动：${legacy_ok_out}"
 grep -Fq '0 条未覆盖分支' <<<"${legacy_ok_out}" ||
   fail "存量旧行豁免校验输出缺少 0 条未覆盖分支：${legacy_ok_out}"
+grep -Fxq -- 'src/demo/legacy.test.ts' "${ran_tests_file}" ||
+  fail "传入 CBC_RAN_TESTS_FILE 且通过时应记录已运行测试路径：$(cat "${ran_tests_file}")"
+
+git -C "${vitest_repo}" add src/demo/legacy.ts src/demo/legacy.test.ts
+git -C "${vitest_repo}" commit -q -m "commit legacy changes"
+skipped_ran_file="${tmp_dir}/cbc-skipped-tests.txt"
+PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" CBC_RAN_TESTS_FILE="${skipped_ran_file}" \
+  bash "${script}" >/dev/null || fail "无生产改动时跳过覆盖率校验应退出 0"
+if [[ -e "${skipped_ran_file}" ]]; then
+  fail "未运行 Vitest 跳过时不应写入 CBC_RAN_TESTS_FILE"
+fi
 
 if [[ -e "${repo_root}/coverage" || -e "${vitest_repo}/coverage" ]]; then
   fail "临时 coverage 报告目录不得落盘到仓库 coverage/"

@@ -16,9 +16,14 @@
 #   4c7. node scripts/check-browser-test-contract.mjs（校验 *.browser.test.tsx 夹具与超时常量契约）
 #   4d. 改动 Markdown 文档时运行 node scripts/check-doc-links.mjs
 #   5a. bash scripts/check-changed-branch-coverage.sh --allow-unmatched（改动前端生产文件时前置输出分支覆盖率汇总并拦截漏测；--static-only 时跳过）
-#   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹一致时只跑变更单元测试，否则自动回落全量）
+#   5. pnpm test（全量单测；--static-only 时跳过；--changed-tests-only 且符合纯测试改动或非单元测试指纹一致时只跑变更单元测试，否则自动回落全量；第 5a 项已覆盖的变更单测不再在前置快检重复执行）
 #   5b. pnpm test:browser（显式 --with-browser，或改动 *.browser.test.tsx / src/shared/styles/*.css / src/app/app.css / 浏览器测量基础设施时自动触发；可用 --skip-browser 跳过）
 #   6. pnpm build（显式 --with-build，或改动依赖 / 构建配置 / 静态资源时自动触发）
+#
+# 跨 worktree 并发控制与低优先级调度:
+#   - 第 5a–6 项重型阶段自动获取 `<git-common-dir>/redwhisk-heavy-gate.lock`（与 Rust 重型门禁共用），防止多 worktree 并发争抢 CPU 引发卡顿与超时。
+#   - typecheck / Vitest / browser / build 默认以 `nice -n 10` 执行，保持桌面与前台应用响应。
+#   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队锁）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
 #
 # 用法:
 #   bash scripts/check-frontend-gates.sh                      常规前端改动（按改动文件自动补齐 browser / build）
@@ -33,6 +38,25 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
+
+if [[ -f "${SCRIPT_DIR}/gate-runtime.sh" ]]; then
+  # shellcheck source=scripts/gate-runtime.sh
+  source "${SCRIPT_DIR}/gate-runtime.sh"
+else
+  gate_resolve_repo_git_dir() { :; }
+  acquire_heavy_gate_lock() { :; }
+  release_heavy_gate_lock() { :; }
+  run_with_gate_priority() { "$@"; }
+fi
+
+cbc_ran_tests_file=""
+cleanup_frontend_gates() {
+  if [[ -n "${cbc_ran_tests_file:-}" ]]; then
+    rm -f "${cbc_ran_tests_file}" 2>/dev/null || true
+  fi
+  release_heavy_gate_lock
+}
+trap cleanup_frontend_gates EXIT
 
 with_build=0
 with_browser=0
@@ -63,6 +87,13 @@ usage() {
   - scripts/check-diff-gate-checklist.mjs     （输出可选默认值/复合门控清单并拦截同作用域叠层门控）
   - scripts/check-doc-links.mjs                （改动 Markdown 文档或存在删除/重命名文件时触发）
   - scripts/check-changed-branch-coverage.sh
+
+并发与调度环境变量:
+  - REDWHISK_GATE_NO_LOCK=1                    跳过第 5a–6 项跨 worktree 重型门禁互斥锁
+  - REDWHISK_GATE_NICE=<n>                     重型子进程 nice 增量（默认 10，设 0 关闭）
+  - REDWHISK_GATE_QOS=background               macOS 下以 taskpolicy -b 调度到后台能效核
+  - REDWHISK_TYPECHECK_NO_INCREMENTAL=1        禁用第 3 项 tsc 增量缓存（tsBuildInfoFile）
+  - VITEST_MAX_WORKERS=<n>                     覆盖 vitest.config.ts 本地默认 worker 上限
 USAGE
 }
 
@@ -208,8 +239,13 @@ set -e
 
 step "第 3 项：pnpm typecheck"
 typecheck_rc=0
+typecheck_git_dir="$(gate_resolve_repo_git_dir "${REPO_ROOT}")"
 set +e
-pnpm typecheck
+if [[ -n "${typecheck_git_dir}" && "${REDWHISK_TYPECHECK_NO_INCREMENTAL:-0}" != "1" ]]; then
+  run_with_gate_priority pnpm typecheck --incremental --tsBuildInfoFile "${typecheck_git_dir}/redwhisk-tsc-typecheck.tsbuildinfo"
+else
+  run_with_gate_priority pnpm typecheck
+fi
 typecheck_rc=$?
 set -e
 
@@ -355,11 +391,16 @@ if (( !with_build )) && printf '%s\n' "${changed_paths}" | grep -Eq '(^package\.
   step "检测到依赖、构建配置或静态资源变更，自动追加 pnpm build"
 fi
 
+acquire_heavy_gate_lock "${REPO_ROOT}" "frontend-gates"
+
+cbc_ran_tests_file="$(mktemp)"
 step "第 5a 项：改动生产文件分支覆盖率自检（前置快检）"
 if [[ -n "${from_ref}" ]]; then
-  bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched --from "${from_ref}"
+  env CBC_RAN_TESTS_FILE="${cbc_ran_tests_file}" \
+    bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched --from "${from_ref}"
 else
-  bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched
+  env CBC_RAN_TESTS_FILE="${cbc_ran_tests_file}" \
+    bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched
 fi
 
 stamp_file="$(git rev-parse --git-dir)/redwhisk-full-frontend-test-stamp"
@@ -388,29 +429,40 @@ write_full_test_stamp() {
 if (( changed_tests_only )); then
   if (( ${#changed_unit_tests[@]} == 0 )); then
     step "第 5 项：pnpm test（未检测到常规单元测试文件变更，自动回落全量单测）"
-    CI=true pnpm test --reporter=dot
+    run_with_gate_priority env CI=true pnpm test --reporter=dot
     write_full_test_stamp
   elif (( has_non_unit_test_changes == 0 )); then
     step "第 5 项：增量单元测试（${#changed_unit_tests[@]} 个变更测试文件，纯测试改动）"
-    CI=true pnpm exec vitest run --reporter=dot "${changed_unit_tests[@]}"
+    run_with_gate_priority env CI=true pnpm exec vitest run --reporter=dot "${changed_unit_tests[@]}"
   else
     current_fp="$(compute_non_unit_test_fingerprint "${changed_paths}")"
     if [[ -f "${stamp_file}" && "$(cat "${stamp_file}")" == "${current_fp}" ]]; then
       step "第 5 项：增量单元测试（${#changed_unit_tests[@]} 个变更测试文件，非单元测试指纹与上次全量通过一致）"
-      CI=true pnpm exec vitest run --reporter=dot "${changed_unit_tests[@]}"
+      run_with_gate_priority env CI=true pnpm exec vitest run --reporter=dot "${changed_unit_tests[@]}"
     else
       step "第 5 项：pnpm test（非单元测试指纹无匹配记录或已变化，自动回落全量单测）"
-      CI=true pnpm test --reporter=dot
+      run_with_gate_priority env CI=true pnpm test --reporter=dot
       write_full_test_stamp
     fi
   fi
 else
   if (( ${#changed_unit_tests[@]} > 0 )); then
-    step "第 5 前置快检：增量单元测试（${#changed_unit_tests[@]} 个变更测试文件，快失败）"
-    CI=true pnpm exec vitest run --reporter=dot "${changed_unit_tests[@]}"
+    fast_check_unit_tests=()
+    for tf in "${changed_unit_tests[@]}"; do
+      if [[ -n "${cbc_ran_tests_file:-}" && -s "${cbc_ran_tests_file}" ]] && grep -Fxq -- "${tf}" "${cbc_ran_tests_file}"; then
+        continue
+      fi
+      fast_check_unit_tests+=("${tf}")
+    done
+    if (( ${#fast_check_unit_tests[@]} > 0 )); then
+      step "第 5 前置快检：增量单元测试（${#fast_check_unit_tests[@]} 个变更测试文件，快失败）"
+      run_with_gate_priority env CI=true pnpm exec vitest run --reporter=dot "${fast_check_unit_tests[@]}"
+    else
+      step "第 5 前置快检：${#changed_unit_tests[@]} 个变更单元测试已在第 5a 项覆盖率校验中通过，跳过重复运行"
+    fi
   fi
   step "第 5 项：pnpm test（全量单测）"
-  CI=true pnpm test --reporter=dot
+  run_with_gate_priority env CI=true pnpm test --reporter=dot
   write_full_test_stamp
 fi
 
@@ -418,17 +470,19 @@ if (( skip_browser )); then
   step "第 5b 项：pnpm test:browser（已加 --skip-browser，跳过；仅限 CSS/DOM/浏览器测试未变且已复用同状态浏览器证据）"
 elif (( with_browser )); then
   step "第 5b 项：pnpm test:browser（真实浏览器测量）"
-  CI=true pnpm test:browser --reporter=dot
+  run_with_gate_priority env CI=true pnpm test:browser --reporter=dot
 else
   step "第 5b 项：pnpm test:browser（未命中浏览器测试变更且未加 --with-browser，跳过）"
 fi
 
 if (( with_build )); then
   step "第 6 项：pnpm build"
-  pnpm build
+  run_with_gate_priority pnpm build
 else
   step "第 6 项：pnpm build（未命中依赖/构建配置/静态资源变更且未加 --with-build，跳过）"
 fi
+
+release_heavy_gate_lock
 
 print_pending_gate_summary
 step "前端门禁通过"

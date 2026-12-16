@@ -129,6 +129,7 @@ jobs:
           bash scripts/tests/unused-exports-gate.test.sh
           bash scripts/tests/changed-branch-coverage.test.sh
           bash scripts/tests/diff-gate-checklist.test.sh
+          bash scripts/tests/heavy-gate-lock.test.sh
           bash scripts/tests/rustfmt-check-gate.test.sh
 
   # tag 触发：构建 Universal Mac 包并创建 draft Release

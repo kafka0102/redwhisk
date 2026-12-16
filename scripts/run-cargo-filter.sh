@@ -7,6 +7,16 @@ REPO_ROOT="${CARGO_FILTER_REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 CARGO_BIN="${CARGO_BIN:-cargo}"
 CARGO_ROOT="${CARGO_ROOT:-${REPO_ROOT}/src-tauri}"
 
+if [[ -f "${SCRIPT_DIR}/gate-runtime.sh" ]]; then
+  # shellcheck source=scripts/gate-runtime.sh
+  source "${SCRIPT_DIR}/gate-runtime.sh"
+else
+  acquire_heavy_gate_lock() { :; }
+  release_heavy_gate_lock() { :; }
+  run_with_gate_priority() { "$@"; }
+fi
+trap release_heavy_gate_lock EXIT
+
 usage() {
   cat <<'USAGE'
 用法:
@@ -142,7 +152,7 @@ esac
 cd "${CARGO_ROOT}"
 
 run_clean_cargo() {
-  env \
+  run_with_gate_priority env \
     -u REDWHISK_SESSION_ID \
     -u REDWHISK_AGENT_KIND \
     -u REDWHISK_HOOK_SOCKET \
@@ -225,6 +235,7 @@ write_rust_lib_stamp() {
 }
 
 run_lib_all() {
+  acquire_heavy_gate_lock "${REPO_ROOT}" "cargo-lib-all"
   local all_args=(test --lib "$@")
   local has_test_threads=0
   local has_double_dash=0
@@ -539,6 +550,8 @@ run_changed_targets() {
     return $?
   fi
 
+  acquire_heavy_gate_lock "${REPO_ROOT}" "cargo-changed"
+
   local skip_all_via_stamp=0
   if (( needs_all_lib && changed_tests_only )) && [[ -n "${lib_filters}${integration_tests}" ]]; then
     if (( has_non_test_changes == 0 )); then
@@ -577,6 +590,8 @@ run_changed_targets() {
       run_filtered_cargo test --test "${target}"
     done <<< "${integration_tests}"
   fi
+
+  release_heavy_gate_lock
 }
 
 if (( run_changed )); then

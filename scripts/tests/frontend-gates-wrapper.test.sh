@@ -13,7 +13,8 @@ calls_file="${tmp_dir}/calls.txt"
 mkdir -p "${sample}/scripts" "${bin_dir}"
 
 cp "${source_script}" "${sample}/scripts/check-frontend-gates.sh"
-chmod +x "${sample}/scripts/check-frontend-gates.sh"
+cp "${repo_root}/scripts/gate-runtime.sh" "${sample}/scripts/gate-runtime.sh"
+chmod +x "${sample}/scripts/check-frontend-gates.sh" "${sample}/scripts/gate-runtime.sh"
 
 # 桩化子门禁脚本
 cat >"${sample}/scripts/check-frontend-file-size.sh" <<'SH'
@@ -501,5 +502,100 @@ grep -Fqx -- 'check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking 
   fail "末尾缺少前端待锁门控摘要：${base_out}"
 [[ "${base_out}" == *"src/demo.ts:1 -> [optional-default] flag = false"* ]] ||
   fail "前端摘要缺少具体条目：${base_out}"
+
+echo "==> pnpm typecheck 默认透传增量缓存参数并支持 REDWHISK_TYPECHECK_NO_INCREMENTAL=1 关闭"
+sample_real="$(cd "${sample}" && pwd -P)"
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" --static-only >/dev/null ||
+  fail "增量 typecheck 静态门禁应通过"
+grep -Fq -- "pnpm typecheck --incremental --tsBuildInfoFile ${sample_real}/.git/redwhisk-tsc-typecheck.tsbuildinfo" "${calls_file}" ||
+  fail "默认应启用 .git 内 tsc 增量缓存：$(cat "${calls_file}")"
+
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_TYPECHECK_NO_INCREMENTAL=1 \
+  bash "${sample}/scripts/check-frontend-gates.sh" --static-only >/dev/null ||
+  fail "关闭增量 typecheck 应通过"
+grep -Fqx -- 'pnpm typecheck' "${calls_file}" ||
+  fail "REDWHISK_TYPECHECK_NO_INCREMENTAL=1 时应退回裸 pnpm typecheck：$(cat "${calls_file}")"
+
+echo "==> 第 5a 项覆盖率测试记录通过的单测文件时，第 5 前置快检跳过重复执行，未覆盖项仍快检"
+printf '%s\n' "export const x = 7;" >"${sample}/src/demo.ts"
+printf '%s\n' "it('a', () => {});" >"${sample}/src/demo.test.ts"
+printf '%s\n' "it('b', () => {});" >"${sample}/src/other.test.ts"
+cat >"${sample}/scripts/check-changed-branch-coverage.sh" <<'SH'
+#!/usr/bin/env bash
+printf 'check-changed-branch-coverage %s\n' "$*" >>"${GATES_CALLS}"
+if [[ -n "${CBC_RAN_TESTS_FILE:-}" ]]; then
+  printf '%s\n' "src/demo.test.ts" >"${CBC_RAN_TESTS_FILE}"
+fi
+SH
+chmod +x "${sample}/scripts/check-changed-branch-coverage.sh"
+
+: >"${calls_file}"
+dedup_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "部分去重前置快检应通过：${dedup_out}"
+if grep '^pnpm exec vitest run' "${calls_file}" | grep -Fq -- 'src/demo.test.ts'; then
+  fail "第 5a 项已运行的 src/demo.test.ts 不应在第 5 前置快检重复执行：$(cat "${calls_file}")"
+fi
+grep -Fqx -- 'pnpm exec vitest run --reporter=dot src/other.test.ts' "${calls_file}" ||
+  fail "第 5a 项未涵盖的 src/other.test.ts 仍应执行前置快检：$(cat "${calls_file}")"
+
+rm -f "${sample}/src/other.test.ts"
+: >"${calls_file}"
+skip_fast_out="$(
+  PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+    bash "${sample}/scripts/check-frontend-gates.sh" 2>&1
+)" || fail "全部覆盖时跳过前置快检应通过：${skip_fast_out}"
+if grep -Fq -- 'pnpm exec vitest run' "${calls_file}"; then
+  fail "全部变更单测已由第 5a 项覆盖时不应重复启动 vitest 快检：$(cat "${calls_file}")"
+fi
+[[ "${skip_fast_out}" == *"已在第 5a 项覆盖率校验中通过，跳过重复运行"* ]] ||
+  fail "跳过第 5 前置快检时缺少提示日志：${skip_fast_out}"
+
+echo "==> 持重型锁时 --static-only 不阻塞，完整模式等待锁释放后才执行重型阶段"
+fe_lock_ready="${tmp_dir}/fe-lock.ready"
+fe_lock_stop="${tmp_dir}/fe-lock.stop"
+/usr/bin/env bash -c '
+  set -euo pipefail
+  source "$1"
+  acquire_heavy_gate_lock "$2" "test-holder"
+  : >"$3"
+  for _ in $(seq 1 100); do
+    [[ -f "$4" ]] && break
+    sleep 0.05
+  done
+  release_heavy_gate_lock
+' _ "${repo_root}/scripts/gate-runtime.sh" "${sample}" "${fe_lock_ready}" "${fe_lock_stop}" &
+fe_holder_pid=$!
+
+for _ in $(seq 1 50); do
+  [[ -f "${fe_lock_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${fe_lock_ready}" ]] || fail "前端锁持锁进程未就绪"
+
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
+  bash "${sample}/scripts/check-frontend-gates.sh" --static-only >/dev/null ||
+  fail "持重型锁期间 --static-only 不应阻塞并应通过"
+
+set +e
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1
+locked_rc=$?
+set -e
+: >"${fe_lock_stop}"
+wait "${fe_holder_pid}"
+[[ "${locked_rc}" == "124" ]] ||
+  fail "持重型锁时完整前端门禁应进入等待锁（预期超时 124，实际 ${locked_rc}）"
+
+: >"${calls_file}"
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null ||
+  fail "释放锁后完整前端门禁应通过"
+grep -Fqx -- 'pnpm test --reporter=dot' "${calls_file}" ||
+  fail "释放锁后应执行全量 pnpm test"
 
 echo "PASS: 前端门禁包装器测试全部通过"

@@ -6,6 +6,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 runner="${repo_root}/scripts/run-cargo-filter.sh"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "${tmp_dir}"' EXIT
+export REDWHISK_GATE_LOCK_FILE="${tmp_dir}/cargo-filter-test.lock"
 
 fake_cargo="${tmp_dir}/cargo"
 calls_file="${tmp_dir}/calls.txt"
@@ -501,5 +502,56 @@ if out_leak_root="$(
 fi
 [[ "${out_leak_root}" == *".redwhisk"* ]] || fail "缺少 .redwhisk 残留报错：${out_leak_root}"
 rm -rf "${changed_repo}/.redwhisk"
+
+echo "==> 持重型锁时 --lib 聚焦测试不阻塞，--lib-all 等待锁释放"
+cargo_lock_ready="${tmp_dir}/cargo-lock.ready"
+cargo_lock_stop="${tmp_dir}/cargo-lock.stop"
+/usr/bin/env bash -c '
+  set -euo pipefail
+  source "$1"
+  acquire_heavy_gate_lock "$2" "cargo-filter-holder"
+  : >"$3"
+  for _ in $(seq 1 100); do
+    [[ -f "$4" ]] && break
+    sleep 0.05
+  done
+  release_heavy_gate_lock
+' _ "${repo_root}/scripts/gate-runtime.sh" "${repo_root}" "${cargo_lock_ready}" "${cargo_lock_stop}" &
+cargo_holder_pid=$!
+
+for _ in $(seq 1 50); do
+  [[ -f "${cargo_lock_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${cargo_lock_ready}" ]] || fail "cargo 锁持锁进程未就绪"
+
+CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib module::target >/dev/null ||
+  fail "持重型锁期间 --lib 聚焦测试不应阻塞"
+
+set +e
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all >/dev/null 2>&1
+lib_all_locked_rc=$?
+set -e
+: >"${cargo_lock_stop}"
+wait "${cargo_holder_pid}"
+[[ "${lib_all_locked_rc}" == "124" ]] ||
+  fail "持重型锁时 --lib-all 应等待锁（预期超时 124，实际 ${lib_all_locked_rc}）"
+
+: >"${calls_file}"
+REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  CARGO_RESULT=one \
+  bash "${runner}" --lib-all >/dev/null ||
+  fail "释放锁后 --lib-all 应正常通过"
+grep -Fq -- 'test --lib -- --test-threads=1' "${calls_file}" ||
+  fail "释放锁后 --lib-all 应执行测试"
 
 echo "PASS: Rust 测试包装器（聚焦与全量）全部通过"
