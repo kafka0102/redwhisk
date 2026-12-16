@@ -42,15 +42,6 @@ export interface ResolveExecutionCardViewModelInput {
   attentionContext?: ExecutionAttentionContext;
 }
 
-const MAX_WORKTREE_LABEL_LENGTH = 24;
-
-function truncateWorktreeBranch(branch: string): string {
-  if (branch.length <= MAX_WORKTREE_LABEL_LENGTH) {
-    return branch;
-  }
-  return `${branch.slice(0, MAX_WORKTREE_LABEL_LENGTH - 1)}…`;
-}
-
 /**
  * 解析执行卡片形态：优先取外部注入的 `executionMeta.kind`，
  * 否则按关联 Issue / 单 Agent 执行 / 工作流节点推导 `"agent"`，独立自由会话推导 `"chat"`。
@@ -126,9 +117,7 @@ export function resolveExecutionCardViewModel({
   const rawBranch = resolveSessionBranchName(session)?.trim() || null;
   const fullWorktreeBranch =
     rawBranch && rawBranch !== "main" ? rawBranch : undefined;
-  const worktreeLabel = fullWorktreeBranch
-    ? truncateWorktreeBranch(fullWorktreeBranch)
-    : null;
+  const worktreeLabel = fullWorktreeBranch ?? null;
 
   const metaParts: string[] = [];
   if (stageLabel) {

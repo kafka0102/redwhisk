@@ -901,10 +901,10 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
+  flex: 0 1 auto;
 }
 
 .exec-item__wt {
-  max-width: 110px;
   font-family: var(--font-mono);
   font-size: 10.5px;
 }
@@ -914,6 +914,7 @@
 }
 
 .sw-session-meta-branch-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

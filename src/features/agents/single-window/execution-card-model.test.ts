@@ -6,7 +6,7 @@ import {
 } from "./execution-card-model";
 
 describe("resolveExecutionCardViewModel", () => {
-  it("resolves explicit team mode with stageLabel, non-main truncated worktree, and activeMemberAgentType icon", () => {
+  it("resolves explicit team mode with stageLabel, non-main full worktree, and activeMemberAgentType icon", () => {
     const viewModel = resolveExecutionCardViewModel({
       session: makeAgentSession({
         sessionId: 101,
@@ -45,9 +45,12 @@ describe("resolveExecutionCardViewModel", () => {
     expect(viewModel.fullWorktreeBranch).toBe(
       "feat/very-long-worktree-branch-name-for-team-execution",
     );
-    expect(viewModel.worktreeLabel).toBe("feat/very-long-worktree…");
-    expect(viewModel.worktreeLabel?.length).toBeLessThanOrEqual(24);
-    expect(viewModel.metaText).toBe("评审中 · feat/very-long-worktree…");
+    expect(viewModel.worktreeLabel).toBe(
+      "feat/very-long-worktree-branch-name-for-team-execution",
+    );
+    expect(viewModel.metaText).toBe(
+      "评审中 · feat/very-long-worktree-branch-name-for-team-execution",
+    );
     expect(viewModel.metaText).not.toContain("claude-opus-4-6");
     expect(viewModel.metaText).not.toContain("Claude Opus");
   });

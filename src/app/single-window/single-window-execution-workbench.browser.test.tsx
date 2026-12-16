@@ -255,6 +255,93 @@ async function runScenario(root) {
   }
   checkNoOverflow(sidebar, "sw-sidebar", failures);
 
+  // 验证第 3 行 worktree 显示区域占满左侧可用空间并在拖宽侧栏后自适应扩展
+  const wtEl = attentionCard.querySelector(".exec-item__wt");
+  const wtName = attentionCard.querySelector(".sw-session-meta-branch-name");
+  const issueEl = attentionCard.querySelector(".exec-item__issue-id");
+  if (!wtEl || !wtName || !issueEl) {
+    failures.push("session 101 missing worktree or issue element");
+  } else {
+    if (wtName.textContent !== "feat/exec-workbench-long-branch-name") {
+      failures.push("expected un-truncated worktree text, got " + wtName.textContent);
+    }
+    const defaultWtBox = wtEl.getBoundingClientRect();
+    const issueBox = issueEl.getBoundingClientRect();
+    if (defaultWtBox.width <= 140) {
+      failures.push("expected worktree width > 140px at 230px sidebar, got " + defaultWtBox.width);
+    }
+    const gapToIssue = issueBox.left - defaultWtBox.right;
+    if (gapToIssue < 5.5 || gapToIssue > 8) {
+      failures.push("expected gap between worktree and #issue in [5.5, 8], got " + gapToIssue);
+    }
+    const wtNameStyle = getComputedStyle(wtName);
+    if (wtName.scrollWidth <= wtName.clientWidth || wtNameStyle.textOverflow !== "ellipsis") {
+      failures.push(
+        "expected CSS ellipsis truncation at 230px sidebar: scrollWidth=" +
+          wtName.scrollWidth +
+          ", clientWidth=" +
+          wtName.clientWidth +
+          ", textOverflow=" +
+          wtNameStyle.textOverflow,
+      );
+    }
+
+    const sidebarContainer = document.querySelector(".sw-sidebar-container");
+    if (!sidebarContainer) {
+      failures.push("missing .sw-sidebar-container");
+    } else {
+      const prevSidebarWidth = sidebarContainer.style.getPropertyValue("--sw-sidebar-width");
+      try {
+        sidebarContainer.style.setProperty("--sw-sidebar-width", "340px");
+        const widenedWtBox = wtEl.getBoundingClientRect();
+        if (widenedWtBox.width <= defaultWtBox.width + 50) {
+          failures.push(
+            "expected widened worktree width > default+50: widened=" +
+              widenedWtBox.width +
+              ", default=" +
+              defaultWtBox.width,
+          );
+        }
+        if (wtName.scrollWidth > wtName.clientWidth + 1) {
+          failures.push(
+            "expected full branch visible at 340px sidebar: scrollWidth=" +
+              wtName.scrollWidth +
+              " > clientWidth=" +
+              wtName.clientWidth,
+          );
+        }
+      } finally {
+        if (prevSidebarWidth) {
+          sidebarContainer.style.setProperty("--sw-sidebar-width", prevSidebarWidth);
+        } else {
+          sidebarContainer.style.removeProperty("--sw-sidebar-width");
+        }
+      }
+    }
+  }
+
+  const teamCard102 = cards.find((c) => c.textContent.includes("小队协同编排与网关校验"));
+  if (!teamCard102) {
+    failures.push("missing team session 102 card");
+  } else {
+    const wt102 = teamCard102.querySelector(".exec-item__wt");
+    const issue102 = teamCard102.querySelector(".exec-item__issue-id");
+    if (!wt102 || !issue102) {
+      failures.push("team session 102 missing worktree or issue element");
+    } else {
+      const wt102Box = wt102.getBoundingClientRect();
+      const issue102Box = issue102.getBoundingClientRect();
+      if (wt102Box.right > issue102Box.left - 5.5) {
+        failures.push(
+          "team session 102 worktree collides with #issue: wtRight=" +
+            wt102Box.right +
+            ", issueLeft=" +
+            issue102Box.left,
+        );
+      }
+    }
+  }
+
   // 点击待确认卡片后角标与 .exec-item--attention 扫光消除
   press(attentionCard);
   await waitFor(() => !sidebar.querySelector(".exec-item--attention") || document.querySelector('[data-testid="react-crash"]'), "attention shimmer cleared");

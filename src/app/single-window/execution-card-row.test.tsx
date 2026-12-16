@@ -133,8 +133,13 @@ describe("SingleWindowSidebarSessionRow 三行对齐执行卡片与银白扫光"
       "评审节点",
     );
     expect(teamRow3.querySelector(".exec-item__sep")).toHaveTextContent("·");
-    expect(teamRow3.querySelector(".exec-item__wt")).toHaveTextContent(
-      "feat/team-branch-with-v…",
+    const teamWt = teamRow3.querySelector(".exec-item__wt");
+    expect(teamWt).toHaveTextContent(
+      "feat/team-branch-with-very-long-suffix-name",
+    );
+    expect(teamWt).toHaveAttribute(
+      "title",
+      "feat/team-branch-with-very-long-suffix-name",
     );
     expect(teamRow3.querySelector(".exec-item__issue-id")).toHaveTextContent(
       "#42",
@@ -553,6 +558,23 @@ describe("SingleWindowSidebarSessionRow 三行对齐执行卡片与银白扫光"
     );
     expect(css).toMatch(
       /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{[\s\S]*?\.exec-item--attention::after[\s\S]*?animation:\s*none/,
+    );
+  });
+
+  it("single-window-workbench.css 第 3 行 worktree 区域取消固定 max-width 并按 flex 空间省略", () => {
+    const css = readFileSync(
+      resolve(
+        process.cwd(),
+        "src/app/single-window/single-window-workbench.css",
+      ),
+      "utf8",
+    );
+    expect(css).toMatch(
+      /\.sw-session-meta-branch\s*\{[^}]*min-width:\s*0[^}]*flex:\s*0\s+1\s+auto/s,
+    );
+    expect(css).toMatch(/\.exec-item__wt\s*\{(?![^}]*max-width\s*:)[^}]*\}/s);
+    expect(css).toMatch(
+      /\.sw-session-meta-branch-name\s*\{[^}]*min-width:\s*0[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/s,
     );
   });
 });
