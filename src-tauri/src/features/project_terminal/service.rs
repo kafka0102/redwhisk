@@ -54,9 +54,9 @@ fn parse_project_terminal_number(name: &str) -> Option<u64> {
     (number > 0).then_some(number)
 }
 
-fn next_project_terminal_name(existing_names: impl IntoIterator<Item = impl AsRef<str>>) -> String {
+pub(super) fn next_project_terminal_name(it: impl IntoIterator<Item = impl AsRef<str>>) -> String {
     let mut max_number = 0_u64;
-    for name in existing_names {
+    for name in it {
         if let Some(number) = parse_project_terminal_number(name.as_ref()) {
             max_number = max_number.max(number);
         }
@@ -70,7 +70,7 @@ pub(super) const STARTUP_CHECK_INTERVAL_MS: u64 = 25;
 const PROJECT_TERMINAL_SHORTCUT_COMMAND_MAX_COUNT: i64 = 30;
 
 pub struct ProjectTerminalService<'connection> {
-    project_repository: ProjectRepository<'connection>,
+    pub(super) project_repository: ProjectRepository<'connection>,
 }
 
 impl<'connection> ProjectTerminalService<'connection> {
@@ -904,7 +904,7 @@ impl<'connection> ProjectTerminalService<'connection> {
         ProjectTerminalService::new(repository).delete_shortcut_command(input)
     }
 
-    fn project_by_id(&self, project_id: i64) -> Result<ProjectSummary, CommandError> {
+    pub(super) fn project_by_id(&self, project_id: i64) -> Result<ProjectSummary, CommandError> {
         self.project_repository
             .find_by_id(project_id)
             .map_err(project_terminal_database_error)?
@@ -929,7 +929,7 @@ impl<'connection> ProjectTerminalService<'connection> {
             .map_err(project_terminal_database_error)
     }
 
-    fn project_terminal_config_by_id(
+    pub(super) fn project_terminal_config_by_id(
         &self,
         project_id: i64,
         config_id: i64,
@@ -941,7 +941,7 @@ impl<'connection> ProjectTerminalService<'connection> {
         Ok(configs.into_iter().find(|config| config.id == config_id))
     }
 
-    fn start_terminal_for_config(
+    pub(super) fn start_terminal_for_config(
         &self,
         data_dir: &Path,
         config: &ProjectTerminalConfig,
@@ -1002,7 +1002,7 @@ impl<'connection> ProjectTerminalService<'connection> {
     }
 }
 
-fn open_project_database(
+pub(super) fn open_project_database(
     data_dir: impl AsRef<Path>,
 ) -> Result<crate::db::connection::Database, CommandError> {
     let database = DatabaseConfig::new(data_dir)
@@ -1022,7 +1022,7 @@ fn open_project_database(
     Ok(database)
 }
 
-fn project_terminal_database_error(error: rusqlite::Error) -> CommandError {
+pub(super) fn project_terminal_database_error(error: rusqlite::Error) -> CommandError {
     CommandError::new(
         CommandErrorCode::ProjectTerminalPersistenceFailed,
         "Project Terminal 保存失败。",
@@ -1048,7 +1048,7 @@ fn project_terminal_inactive_error(error: impl Into<String>) -> CommandError {
     .with_detail(ErrorDetail::new("Cause").with_value("message", error.into()))
 }
 
-fn project_terminal_delete_error(error: impl Into<String>) -> CommandError {
+pub(super) fn project_terminal_delete_error(error: impl Into<String>) -> CommandError {
     CommandError::new(
         CommandErrorCode::ProjectTerminalPersistenceFailed,
         "Project Terminal 删除失败。",

@@ -5,11 +5,12 @@ use crate::app_state::AppState;
 use crate::types::app_theme::{AppThemePreferenceChangedEvent, SetAppThemeInput};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project_terminal::{
-    CloseProjectTerminalInput, CreateProjectTerminalInput, CreateProjectTerminalResult,
-    CreateTemporaryProjectTerminalInput, CreateTemporaryProjectTerminalResult,
-    DeleteProjectTerminalConfigInput, DeleteProjectTerminalConfigResult,
-    EnsureProjectTerminalsInput, EnsureProjectTerminalsResult, ListProjectTerminalsInput,
-    ListProjectTerminalsResult, ReadProjectTerminalInput, ReadProjectTerminalResult,
+    ClearProjectTerminalsInput, ClearProjectTerminalsResult, CloseProjectTerminalInput,
+    CreateProjectTerminalInput, CreateProjectTerminalResult, CreateTemporaryProjectTerminalInput,
+    CreateTemporaryProjectTerminalResult, DeleteProjectTerminalConfigInput,
+    DeleteProjectTerminalConfigResult, EnsureProjectTerminalsInput, EnsureProjectTerminalsResult,
+    ListProjectTerminalsInput, ListProjectTerminalsResult, ReadProjectTerminalInput,
+    ReadProjectTerminalResult, ResetProjectTerminalsInput, ResetProjectTerminalsResult,
     ResizeProjectTerminalInput, RestoreProjectTerminalInput, RestoreProjectTerminalResult,
     SubscribeProjectTerminalOutputInput, UpdateProjectTerminalConfigInput,
     UpdateProjectTerminalConfigResult, WriteProjectTerminalInput,
@@ -223,6 +224,36 @@ pub fn delete_project_terminal_config(
 ) -> Result<DeleteProjectTerminalConfigResult, CommandError> {
     let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
     ProjectTerminalService::delete_project_terminal_config_in_data_dir(
+        data_dir,
+        input,
+        &state.project_terminals,
+        &state.pty_sessions,
+    )
+}
+
+#[tauri::command]
+pub fn reset_project_terminals(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: ResetProjectTerminalsInput,
+) -> Result<ResetProjectTerminalsResult, CommandError> {
+    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
+    ProjectTerminalService::reset_project_terminals_in_data_dir(
+        data_dir,
+        input,
+        &state.project_terminals,
+        &state.pty_sessions,
+    )
+}
+
+#[tauri::command]
+pub fn clear_project_terminals(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    input: ClearProjectTerminalsInput,
+) -> Result<ClearProjectTerminalsResult, CommandError> {
+    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
+    ProjectTerminalService::clear_project_terminals_in_data_dir(
         data_dir,
         input,
         &state.project_terminals,

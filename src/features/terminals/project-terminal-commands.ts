@@ -119,6 +119,23 @@ export interface DeleteProjectTerminalConfigResult {
   sessionId: number | null;
 }
 
+export interface ResetProjectTerminalsInput {
+  projectId: number;
+}
+
+export interface ResetProjectTerminalsResult {
+  terminals: ProjectTerminalSummary[];
+  shellFailures: EnsureProjectTerminalFailure[];
+}
+
+export interface ClearProjectTerminalsInput {
+  projectId: number;
+}
+
+export interface ClearProjectTerminalsResult {
+  deletedConfigIds: number[];
+}
+
 export function createProjectTerminal(
   input: CreateProjectTerminalInput,
 ): Promise<CreateProjectTerminalResult> {

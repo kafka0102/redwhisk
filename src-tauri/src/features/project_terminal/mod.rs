@@ -1,4 +1,7 @@
 pub mod commands;
+mod lifecycle;
+#[cfg(test)]
+mod lifecycle_tests;
 mod log;
 mod registry;
 mod service;

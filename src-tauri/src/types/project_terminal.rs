@@ -178,3 +178,28 @@ pub struct EnsureProjectTerminalsResult {
     pub terminals: Vec<ProjectTerminalSummary>,
     pub shell_failures: Vec<EnsureProjectTerminalFailure>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetProjectTerminalsInput {
+    pub project_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetProjectTerminalsResult {
+    pub terminals: Vec<ProjectTerminalSummary>,
+    pub shell_failures: Vec<EnsureProjectTerminalFailure>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearProjectTerminalsInput {
+    pub project_id: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearProjectTerminalsResult {
+    pub deleted_config_ids: Vec<i64>,
+}

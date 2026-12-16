@@ -485,6 +485,16 @@
         "issues": "required"
       }
     },
+    "ClearProjectTerminalsInput": {
+      "fields": {
+        "projectId": "required"
+      }
+    },
+    "ClearProjectTerminalsResult": {
+      "fields": {
+        "deletedConfigIds": "required"
+      }
+    },
     "CloseProjectTerminalInput": {
       "fields": {
         "projectId": "required",
@@ -2261,6 +2271,17 @@
     "RemoveProjectFromListInput": {
       "fields": {
         "projectId": "required"
+      }
+    },
+    "ResetProjectTerminalsInput": {
+      "fields": {
+        "projectId": "required"
+      }
+    },
+    "ResetProjectTerminalsResult": {
+      "fields": {
+        "shellFailures": "required",
+        "terminals": "required"
       }
     },
     "ResizeAgentSessionTerminalInput": {
