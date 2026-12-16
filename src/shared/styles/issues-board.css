@@ -1347,6 +1347,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  height: 28px;
   padding: 2px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-control);
@@ -1393,9 +1394,10 @@
 .issue-board-mode__view {
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   padding: 0;
+  border-radius: calc(var(--radius-control) - 1px);
 }
 
 .issue-board-mode__create {

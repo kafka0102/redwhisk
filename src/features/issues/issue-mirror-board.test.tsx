@@ -2352,12 +2352,12 @@ describe("GitHub issue mirror board", () => {
       document.querySelector(".activity-surface--issues > .issues-status"),
     ).toBeNull();
     expect(window.getComputedStyle(boardIcon)).toMatchObject({
-      width: "28px",
-      height: "28px",
+      width: "22px",
+      height: "22px",
     });
     expect(window.getComputedStyle(listIcon)).toMatchObject({
-      width: "28px",
-      height: "28px",
+      width: "22px",
+      height: "22px",
     });
 
     await user.click(listIcon);
@@ -2369,12 +2369,12 @@ describe("GitHub issue mirror board", () => {
       document.querySelector(".activity-surface--issues > .issues-status"),
     ).toBeNull();
     expect(window.getComputedStyle(boardIcon)).toMatchObject({
-      width: "28px",
-      height: "28px",
+      width: "22px",
+      height: "22px",
     });
     expect(window.getComputedStyle(listIcon)).toMatchObject({
-      width: "28px",
-      height: "28px",
+      width: "22px",
+      height: "22px",
     });
   });
 
