@@ -37,6 +37,7 @@ pub(crate) mod session_title_persist;
 pub(crate) mod session_token_usage;
 pub mod skill_prompt;
 pub mod slash_commands;
+pub(crate) mod stream_delta_throttle;
 pub mod terminal_log_tail;
 #[cfg(test)]
 pub(crate) mod test_support;

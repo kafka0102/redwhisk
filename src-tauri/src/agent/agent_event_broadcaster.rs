@@ -5,10 +5,11 @@
 //! 续传与历史回放对齐。事件名遵循项目 kebab-case 约定：
 //! `agent-session-stream-event`。
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter};
 
@@ -25,6 +26,7 @@ use crate::agent::session_title_persist::{
 use crate::agent::session_token_usage::{
     persist_session_token_usage_with, session_token_usage_from_event, SessionTokenAccumulator,
 };
+use crate::agent::stream_delta_throttle::StreamDeltaThrottler;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::connection::DatabaseConfig;
 use crate::local_data_path::redwhisk_data_dir;
@@ -54,9 +56,10 @@ struct AgentSessionListChangedPayload {
 struct SessionCursor {
     seq: u64,
     epoch: String,
+    project_id: Option<i64>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct SessionPersistenceState {
     log_path: Option<String>,
     last_latest_output_write_at: Option<SystemTime>,
@@ -83,6 +86,7 @@ pub struct AgentEventBroadcaster {
     persistence: std::sync::Arc<Mutex<HashMap<i64, SessionPersistenceState>>>,
     snapshot_logs: std::sync::Arc<Mutex<HashMap<i64, SnapshotLogState>>>,
     reasoning_durations: std::sync::Arc<Mutex<ReasoningDurationTracker>>,
+    delta_throttler: std::sync::Arc<Mutex<StreamDeltaThrottler>>,
     session_agent_types: std::sync::Arc<Mutex<HashMap<i64, AgentType>>>,
     log_write_lock: std::sync::Arc<Mutex<()>>,
     turn_completed_handler: std::sync::Arc<OnceLock<TurnCompletedHandler>>,
@@ -169,25 +173,42 @@ impl AgentEventBroadcaster {
                 .unwrap_or(0)
         );
         if let Ok(mut cursors) = self.cursors.lock() {
-            cursors.insert(session_id, SessionCursor { seq: 0, epoch });
-        }
-        if let Ok(mut persistence) = self.persistence.lock() {
-            persistence.insert(
+            cursors.insert(
                 session_id,
-                SessionPersistenceState {
-                    log_path: None,
-                    last_latest_output_write_at: None,
-                    token_accumulator: SessionTokenAccumulator::default(),
+                SessionCursor {
+                    seq: 0,
+                    epoch,
+                    project_id: None,
                 },
             );
         }
+        if let Ok(mut persistence) = self.persistence.lock() {
+            persistence.insert(session_id, SessionPersistenceState::default());
+        }
         if let Ok(mut durations) = self.reasoning_durations.lock() {
             durations.clear_session(session_id);
+        }
+        if let Ok(mut throttler) = self.delta_throttler.lock() {
+            throttler.clear_session(session_id);
         }
     }
 
     /// 注销 session，清理游标。
     pub fn unregister_session(&self, session_id: i64) {
+        let project_id = self
+            .cursors
+            .lock()
+            .ok()
+            .and_then(|c| c.get(&session_id).and_then(|cur| cur.project_id));
+        if let Ok(mut throttler) = self.delta_throttler.lock() {
+            let flushed = throttler.flush_session(session_id);
+            drop(throttler);
+            if let Some(pid) = project_id {
+                flushed
+                    .into_iter()
+                    .for_each(|ev| self.emit_prepared_stream_event(pid, session_id, ev));
+            }
+        }
         if let Ok(mut cursors) = self.cursors.lock() {
             cursors.remove(&session_id);
         }
@@ -232,7 +253,14 @@ impl AgentEventBroadcaster {
         if self.app_handle.get().is_none() {
             return;
         }
-        for prepared in self.prepare_stream_events(session_id, event, current_epoch_millis()) {
+        if let Ok(mut cursors) = self.cursors.lock() {
+            if let Some(cursor) = cursors.get_mut(&session_id) {
+                cursor.project_id = Some(project_id);
+            }
+        }
+        for prepared in
+            self.prepare_stream_events(session_id, event, current_epoch_millis(), Instant::now())
+        {
             self.emit_prepared_stream_event(project_id, session_id, prepared);
         }
     }
@@ -242,20 +270,26 @@ impl AgentEventBroadcaster {
         session_id: i64,
         event: AgentStreamEvent,
         now_ms: i64,
+        now: Instant,
     ) -> Vec<AgentStreamEvent> {
-        match self.reasoning_durations.lock() {
+        let prepared = match self.reasoning_durations.lock() {
             Ok(mut tracker) => tracker.prepare_events(session_id, event, now_ms),
             Err(_) => vec![event],
+        };
+        match self.delta_throttler.lock() {
+            Ok(mut throttler) => throttler.process_events(session_id, prepared, now),
+            Err(_) => prepared,
         }
     }
 
-    fn emit_prepared_stream_event(&self, pid: i64, sid: i64, event: AgentStreamEvent) {
-        let Some(app_handle) = self.app_handle.get() else {
-            return;
-        };
+    fn prepare_broadcast_envelope(
+        &self,
+        pid: i64,
+        sid: i64,
+        event: AgentStreamEvent,
+    ) -> AgentStreamEventEnvelope {
         let (seq, epoch) = self.advance_cursor(sid);
-        let is_commands_update = matches!(event, AgentStreamEvent::AvailableCommandsUpdated { .. });
-        let mut envelope = AgentStreamEventEnvelope {
+        let envelope = AgentStreamEventEnvelope {
             project_id: pid,
             session_id: sid,
             seq,
@@ -263,6 +297,18 @@ impl AgentEventBroadcaster {
             event,
             log_offset: None,
         };
+        match crate::agent::session_log_coalesce::truncate_oversize_tool_payload(&envelope) {
+            Cow::Owned(truncated) => truncated,
+            Cow::Borrowed(_) => envelope,
+        }
+    }
+
+    fn emit_prepared_stream_event(&self, pid: i64, sid: i64, event: AgentStreamEvent) {
+        let Some(app_handle) = self.app_handle.get() else {
+            return;
+        };
+        let is_commands_update = matches!(event, AgentStreamEvent::AvailableCommandsUpdated { .. });
+        let mut envelope = self.prepare_broadcast_envelope(pid, sid, event);
         let should_refresh_list = !is_commands_update
             && (self.persist_stream_event(&mut envelope)
                 || should_refresh_session_list_for_stream_event(&envelope.event));
@@ -319,9 +365,10 @@ impl AgentEventBroadcaster {
             Ok(cursors) => cursors,
             Err(_) => return (0, "epoch-unknown".into()),
         };
-        let cursor = cursors.entry(session_id).or_insert_with(|| SessionCursor {
+        let cursor = cursors.entry(session_id).or_insert(SessionCursor {
             seq: 0,
             epoch: "epoch-unknown".into(),
+            project_id: None,
         });
         cursor.seq = cursor.seq.saturating_add(1);
         (cursor.seq, cursor.epoch.clone())
@@ -468,11 +515,7 @@ impl AgentEventBroadcaster {
             if let Ok(mut persistence) = self.persistence.lock() {
                 let accumulator = &mut persistence
                     .entry(envelope.session_id)
-                    .or_insert(SessionPersistenceState {
-                        log_path: None,
-                        last_latest_output_write_at: None,
-                        token_accumulator: SessionTokenAccumulator::default(),
-                    })
+                    .or_default()
                     .token_accumulator;
                 let _ = persist_session_token_usage_with(
                     &repository,
@@ -517,14 +560,7 @@ impl AgentEventBroadcaster {
             return None;
         }
         if let Ok(mut persistence) = self.persistence.lock() {
-            persistence
-                .entry(session_id)
-                .or_insert(SessionPersistenceState {
-                    log_path: None,
-                    last_latest_output_write_at: None,
-                    token_accumulator: SessionTokenAccumulator::default(),
-                })
-                .log_path = Some(session.log_path.clone());
+            persistence.entry(session_id).or_default().log_path = Some(session.log_path.clone());
         }
         Some(session.log_path)
     }
@@ -535,13 +571,7 @@ impl AgentEventBroadcaster {
         let Ok(mut persistence) = self.persistence.lock() else {
             return true;
         };
-        let state = persistence
-            .entry(session_id)
-            .or_insert(SessionPersistenceState {
-                log_path: None,
-                last_latest_output_write_at: None,
-                token_accumulator: SessionTokenAccumulator::default(),
-            });
+        let state = persistence.entry(session_id).or_default();
         let should_update = is_important
             || match state.last_latest_output_write_at {
                 Some(last_write) => now

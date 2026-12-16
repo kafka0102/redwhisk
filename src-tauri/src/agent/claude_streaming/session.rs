@@ -1114,7 +1114,6 @@ fn try_flush_reasoning_delta(
         return None;
     }
     let should_flush = force
-        || text_changed
         || match guard.reasoning_last_flush_at.get(&index) {
             Some(last) => now.duration_since(*last) >= DELTA_FLUSH_INTERVAL,
             None => true,
@@ -2349,6 +2348,69 @@ pub(super) mod tests {
                 .all(|(_, d)| d.is_some_and(|ms| ms > 0)),
             "块结束 flush 应携带非零 duration，实际：{reasoning_at_stop:?}"
         );
+    }
+
+    #[test]
+    fn thinking_delta_throttles_different_text_within_interval_until_force() {
+        use super::super::message::AnthropicStreamEvent;
+
+        let state = test_state(Some("abc".into()));
+        let turn_id = Some("t1".into());
+
+        // 首帧累积起始 thinking 文本
+        let start_events = handle_stream_event(
+            &state,
+            &turn_id,
+            AnthropicStreamEvent::ContentBlockStart {
+                index: 0,
+                block: ContentBlock::Thinking {
+                    thinking: "step 1".into(),
+                },
+            },
+        );
+        assert!(start_events.is_empty());
+
+        // 第一条 ThinkingDelta 立即放行（reasoning_last_flush_at 尚无记录）
+        let first_events = handle_stream_event(
+            &state,
+            &turn_id,
+            AnthropicStreamEvent::ContentBlockDelta {
+                index: 0,
+                delta: ContentDelta::ThinkingDelta {
+                    thinking: " step 2".into(),
+                },
+            },
+        );
+        assert_eq!(
+            first_events.len(),
+            1,
+            "first thinking delta should flush immediately"
+        );
+
+        // 80ms 内紧接着收到第 2 条不同文本，不应短路提前放行
+        if let Ok(mut guard) = state.lock() {
+            guard
+                .reasoning_buffer
+                .entry(0)
+                .or_default()
+                .push_str(" step 3");
+        }
+        let second = try_flush_reasoning_delta(&state, 0, false);
+        assert!(
+            second.is_none(),
+            "second thinking delta within 80ms should be throttled, got {second:?}"
+        );
+
+        // force=true 时应立即放行完整累积文本
+        let forced = try_flush_reasoning_delta(&state, 0, true)
+            .expect("force=true should immediately flush accumulated thinking delta");
+        match forced {
+            AgentStreamEvent::Timeline {
+                item: AgentTimelineItem::Reasoning { text, .. },
+                ..
+            } => assert_eq!(text.as_str(), "step 1 step 2 step 3"),
+            other => panic!("expected Reasoning event, got {other:?}"),
+        }
     }
 
     #[test]

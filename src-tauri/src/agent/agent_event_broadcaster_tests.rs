@@ -171,21 +171,24 @@ fn completed_tool_call_event(timestamp: i64) -> AgentStreamEvent {
 
 #[test]
 fn prepare_stream_events_backfills_reasoning_duration_before_tool_call() {
+    use std::time::Instant;
     let broadcaster = AgentEventBroadcaster::new();
     broadcaster.register_session(42);
+    let now = Instant::now();
     assert_eq!(
         broadcaster
             .prepare_stream_events(
                 42,
                 pending_reasoning_event("thinking process", 1_000),
-                1_000
+                1_000,
+                now
             )
             .len(),
         1
     );
 
     let tool = completed_tool_call_event(2_750);
-    let prepared = broadcaster.prepare_stream_events(42, tool.clone(), 2_750);
+    let prepared = broadcaster.prepare_stream_events(42, tool.clone(), 2_750, now);
     assert_eq!(prepared.len(), 2);
     match &prepared[0] {
         AgentStreamEvent::Timeline {
@@ -210,31 +213,135 @@ fn prepare_stream_events_backfills_reasoning_duration_before_tool_call() {
 
 #[test]
 fn unregister_session_clears_pending_reasoning_durations() {
+    use std::time::Instant;
     let broadcaster = AgentEventBroadcaster::new();
     broadcaster.register_session(42);
-    broadcaster.prepare_stream_events(42, pending_reasoning_event("stale reasoning", 1_000), 1_000);
+    let now = Instant::now();
+    broadcaster.prepare_stream_events(
+        42,
+        pending_reasoning_event("stale reasoning", 1_000),
+        1_000,
+        now,
+    );
     broadcaster.unregister_session(42);
 
     let tool = completed_tool_call_event(3_000);
     assert_eq!(
-        broadcaster.prepare_stream_events(42, tool.clone(), 3_000),
+        broadcaster.prepare_stream_events(42, tool.clone(), 3_000, now),
         vec![tool]
     );
 }
 
 #[test]
 fn register_session_clears_stale_reasoning_durations() {
+    use std::time::Instant;
     let broadcaster = AgentEventBroadcaster::new();
+    let now = Instant::now();
     broadcaster.prepare_stream_events(
         43,
         pending_reasoning_event("leftover reasoning", 1_000),
         1_000,
+        now,
     );
     broadcaster.register_session(43);
 
     let tool = completed_tool_call_event(3_000);
     assert_eq!(
-        broadcaster.prepare_stream_events(43, tool.clone(), 3_000),
+        broadcaster.prepare_stream_events(43, tool.clone(), 3_000, now),
         vec![tool]
     );
+}
+
+#[test]
+fn prepare_stream_events_throttles_reasoning_then_tool_call_keeps_full_text_and_duration() {
+    use std::time::{Duration, Instant};
+
+    let broadcaster = AgentEventBroadcaster::new();
+    broadcaster.register_session(44);
+    let t0 = Instant::now();
+
+    assert_eq!(
+        broadcaster
+            .prepare_stream_events(44, pending_reasoning_event("part 1", 1_000), 1_000, t0)
+            .len(),
+        1
+    );
+    assert!(
+        broadcaster
+            .prepare_stream_events(
+                44,
+                pending_reasoning_event("part 1 part 2", 1_020),
+                1_020,
+                t0 + Duration::from_millis(20),
+            )
+            .is_empty(),
+        "80ms 内第二条 Reasoning 增量应被节流，但 ReasoningDurationTracker 仍须捕获最新文本"
+    );
+
+    let tool = completed_tool_call_event(2_750);
+    let prepared =
+        broadcaster.prepare_stream_events(44, tool.clone(), 2_750, t0 + Duration::from_millis(30));
+    let settled = prepared.iter().find(|e| {
+        matches!(
+            e,
+            AgentStreamEvent::Timeline {
+                item: AgentTimelineItem::Reasoning {
+                    duration_ms: Some(_),
+                    ..
+                },
+                ..
+            }
+        )
+    });
+    assert!(matches!(
+        settled,
+        Some(AgentStreamEvent::Timeline {
+            item: AgentTimelineItem::Reasoning { text, duration_ms: Some(1_750), subagent_id: None },
+            timestamp: 2_750,
+            ..
+        }) if text.as_str() == "part 1 part 2"
+    ));
+    assert_eq!(prepared.last(), Some(&tool));
+}
+
+#[test]
+fn prepare_broadcast_envelope_truncates_oversize_tool_call_before_emit_and_persist() {
+    use crate::types::agent_session_stream::{ToolCallDetail, ToolCallStatus};
+
+    let broadcaster = AgentEventBroadcaster::new();
+    broadcaster.register_session(45);
+    let event = AgentStreamEvent::Timeline {
+        item: AgentTimelineItem::ToolCall {
+            call_id: "call-big".into(),
+            name: "shell".into(),
+            detail: ToolCallDetail::Shell {
+                command: "cat big.log".into(),
+                output: Some("x".repeat(128 * 1024)),
+                exit_code: Some(0),
+            },
+            status: ToolCallStatus::Completed,
+            error: None,
+            subagent_id: None,
+        },
+        turn_id: Some("turn-1".into()),
+        seq: 1,
+        timestamp: 2_000,
+    };
+
+    let envelope = broadcaster.prepare_broadcast_envelope(1, 45, event);
+    match &envelope.event {
+        AgentStreamEvent::Timeline {
+            item:
+                AgentTimelineItem::ToolCall {
+                    detail: ToolCallDetail::Shell { output, .. },
+                    ..
+                },
+            ..
+        } => {
+            let text = output.as_deref().expect("truncated output present");
+            assert!(text.len() <= 64 * 1024, "实际 {} 字节", text.len());
+            assert!(text.contains("truncated"));
+        }
+        other => panic!("unexpected envelope event: {other:?}"),
+    }
 }
