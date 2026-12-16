@@ -2,8 +2,21 @@ use super::{SnapshotLogState, SNAPSHOT_PERSIST_STRIDE};
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentStreamEventEnvelope, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
 };
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn open_temp_log() -> (tempfile::TempDir, std::path::PathBuf, File) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("session.jsonl");
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .expect("open");
+    (dir, path, file)
+}
 
 fn assistant(seq: u64, text: &str) -> AgentStreamEventEnvelope {
     AgentStreamEventEnvelope {
@@ -40,14 +53,7 @@ fn turn_started(seq: u64) -> AgentStreamEventEnvelope {
 
 #[test]
 fn repeated_assistant_snapshots_do_not_append_every_frame() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("session.jsonl");
-    let mut file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .open(&path)
-        .expect("open");
+    let (_dir, path, mut file) = open_temp_log();
     let mut state = SnapshotLogState::default();
     let frames = 40;
     for index in 1..=frames {
@@ -73,14 +79,7 @@ fn repeated_assistant_snapshots_do_not_append_every_frame() {
 
 #[test]
 fn following_event_flushes_the_latest_snapshot() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("session.jsonl");
-    let mut file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .open(&path)
-        .expect("open");
+    let (_dir, path, mut file) = open_temp_log();
     let mut state = SnapshotLogState::default();
     state
         .write_envelope(&mut file, &assistant(1, "\u{77ed}\u{56de}\u{590d}"))
@@ -96,14 +95,7 @@ fn following_event_flushes_the_latest_snapshot() {
 #[test]
 fn oversize_shell_tool_output_is_truncated_to_64kib_with_notice() {
     const MAX_TOOL_PAYLOAD_BYTES: usize = 64 * 1024;
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("session.jsonl");
-    let mut file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .open(&path)
-        .expect("open");
+    let (_dir, path, mut file) = open_temp_log();
     let mut state = SnapshotLogState::default();
     let big_output = format!("HEAD-{}-TAIL", "x".repeat(90 * 1024));
     let envelope = AgentStreamEventEnvelope {
@@ -171,14 +163,7 @@ fn oversize_shell_tool_output_is_truncated_to_64kib_with_notice() {
 #[test]
 fn oversize_unknown_payloads_and_multibyte_utf8_truncate_safely_with_accurate_offsets() {
     const MAX_TOOL_PAYLOAD_BYTES: usize = 64 * 1024;
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("session.jsonl");
-    let mut file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .open(&path)
-        .expect("open");
+    let (_dir, path, mut file) = open_temp_log();
     let mut state = SnapshotLogState::default();
 
     // 1 字节前缀 + 3 字节中文重复，使头尾切分点落在多字节字符中间
@@ -389,14 +374,7 @@ const THINKING: &str = "\u{601d}\u{8003}\u{4e2d}";
 
 #[test]
 fn settled_same_length_reasoning_is_persisted_instead_of_coalesced() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("session.jsonl");
-    let mut file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .open(&path)
-        .expect("open");
+    let (_dir, path, mut file) = open_temp_log();
     let mut state = SnapshotLogState::default();
 
     state
@@ -420,14 +398,7 @@ fn settled_same_length_reasoning_is_persisted_instead_of_coalesced() {
 
 #[test]
 fn repeated_unsettled_same_length_reasoning_is_still_coalesced() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("session.jsonl");
-    let mut file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .open(&path)
-        .expect("open");
+    let (_dir, path, mut file) = open_temp_log();
     let mut state = SnapshotLogState::default();
 
     state
@@ -455,14 +426,7 @@ fn repeated_unsettled_same_length_reasoning_is_still_coalesced() {
 
 #[test]
 fn already_settled_same_length_reasoning_is_still_coalesced() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("session.jsonl");
-    let mut file = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .open(&path)
-        .expect("open");
+    let (_dir, path, mut file) = open_temp_log();
     let mut state = SnapshotLogState::default();
 
     state
@@ -484,4 +448,53 @@ fn already_settled_same_length_reasoning_is_still_coalesced() {
     );
     assert!(body.contains("\"durationMs\":500"), "{body}");
     assert!(!body.contains("\"durationMs\":1500"), "{body}");
+}
+
+#[test]
+fn write_envelope_lazy_skips_open_within_stride_and_opens_on_stride_or_key_change() {
+    let (_dir, path, _) = open_temp_log();
+    let opens = AtomicUsize::new(0);
+    let open = || {
+        opens.fetch_add(1, Ordering::SeqCst);
+        OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(&path)
+    };
+    let mut state = SnapshotLogState::default();
+    assert_eq!(
+        state.write_envelope_lazy(open, &assistant(1, "a")).unwrap(),
+        Some(0)
+    );
+    assert_eq!(opens.load(Ordering::SeqCst), 1);
+
+    opens.store(0, Ordering::SeqCst);
+    assert_eq!(
+        state
+            .write_envelope_lazy(open, &assistant(2, "ab"))
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        opens.load(Ordering::SeqCst),
+        0,
+        "stride 内跳过帧不应调用 open_file"
+    );
+
+    let big = "x".repeat(SNAPSHOT_PERSIST_STRIDE + 10);
+    let big_offset = state
+        .write_envelope_lazy(open, &assistant(3, &big))
+        .unwrap()
+        .unwrap();
+    assert!(big_offset > 0);
+    assert_eq!(opens.load(Ordering::SeqCst), 1);
+
+    opens.store(0, Ordering::SeqCst);
+    let turn_offset = state
+        .write_envelope_lazy(open, &turn_started(4))
+        .unwrap()
+        .unwrap();
+    assert!(turn_offset > big_offset);
+    assert_eq!(opens.load(Ordering::SeqCst), 1);
 }

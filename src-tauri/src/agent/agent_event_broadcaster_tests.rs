@@ -345,3 +345,21 @@ fn prepare_broadcast_envelope_truncates_oversize_tool_call_before_emit_and_persi
         other => panic!("unexpected envelope event: {other:?}"),
     }
 }
+
+#[test]
+fn unregister_session_clears_log_locks_and_usage_list_throttle() {
+    use std::time::Instant;
+
+    let broadcaster = AgentEventBroadcaster::new();
+    broadcaster.register_session(88);
+    let _ = broadcaster.log_locks.lock_for(88);
+    if let Ok(mut throttle) = broadcaster.usage_list_throttle.lock() {
+        assert!(throttle.should_broadcast(88, Instant::now()));
+    }
+    assert!(broadcaster.log_locks.contains(88));
+    assert!(broadcaster.usage_list_throttle.lock().unwrap().contains(88));
+
+    broadcaster.unregister_session(88);
+    assert!(!broadcaster.log_locks.contains(88));
+    assert!(!broadcaster.usage_list_throttle.lock().unwrap().contains(88));
+}

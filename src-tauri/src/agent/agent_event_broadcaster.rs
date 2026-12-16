@@ -8,7 +8,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::OpenOptions;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter};
@@ -17,18 +17,18 @@ use crate::agent::broadcaster_lifecycle::{
     turn_running_from_stream_event, AgentTurnLifecycleEvent, AgentTurnLifecycleRegistry,
     TurnRunningDecision,
 };
+use crate::agent::broadcaster_persistence::{
+    persist_stream_event_to_db, BroadcasterDbPool, SessionLogLocks, StreamDbPersistInput,
+    UsageListBroadcastThrottle,
+};
 use crate::agent::reasoning_duration::ReasoningDurationTracker;
 use crate::agent::session_log_coalesce::SnapshotLogState;
 use crate::agent::session_title_persist::{
-    persist_sanitized_title, sanitized_title_from_event,
-    should_refresh_session_list_for_stream_event,
+    sanitized_title_from_event, should_refresh_session_list_for_stream_event,
 };
-use crate::agent::session_token_usage::{
-    persist_session_token_usage_with, session_token_usage_from_event, SessionTokenAccumulator,
-};
+use crate::agent::session_token_usage::{session_token_usage_from_event, SessionTokenAccumulator};
 use crate::agent::stream_delta_throttle::StreamDeltaThrottler;
 use crate::db::agent_session_repository::AgentSessionRepository;
-use crate::db::connection::DatabaseConfig;
 use crate::local_data_path::redwhisk_data_dir;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session_stream::{AgentStreamEvent, AgentStreamEventEnvelope};
@@ -81,18 +81,20 @@ type StreamEventHook = std::sync::Arc<dyn Fn(i64, i64, &AgentStreamEvent) + Send
 /// 可被各 codex session 句柄持有。
 #[derive(Clone, Default)]
 pub struct AgentEventBroadcaster {
-    app_handle: std::sync::Arc<OnceLock<AppHandle>>,
-    cursors: std::sync::Arc<Mutex<HashMap<i64, SessionCursor>>>,
-    persistence: std::sync::Arc<Mutex<HashMap<i64, SessionPersistenceState>>>,
-    snapshot_logs: std::sync::Arc<Mutex<HashMap<i64, SnapshotLogState>>>,
-    reasoning_durations: std::sync::Arc<Mutex<ReasoningDurationTracker>>,
-    delta_throttler: std::sync::Arc<Mutex<StreamDeltaThrottler>>,
-    session_agent_types: std::sync::Arc<Mutex<HashMap<i64, AgentType>>>,
-    log_write_lock: std::sync::Arc<Mutex<()>>,
-    turn_completed_handler: std::sync::Arc<OnceLock<TurnCompletedHandler>>,
-    available_commands_handler: std::sync::Arc<OnceLock<AvailableCommandsHandler>>,
+    app_handle: Arc<OnceLock<AppHandle>>,
+    cursors: Arc<Mutex<HashMap<i64, SessionCursor>>>,
+    persistence: Arc<Mutex<HashMap<i64, SessionPersistenceState>>>,
+    snapshot_logs: Arc<Mutex<HashMap<i64, Arc<Mutex<SnapshotLogState>>>>>,
+    reasoning_durations: Arc<Mutex<ReasoningDurationTracker>>,
+    delta_throttler: Arc<Mutex<StreamDeltaThrottler>>,
+    session_agent_types: Arc<Mutex<HashMap<i64, AgentType>>>,
+    log_locks: Arc<SessionLogLocks>,
+    db_pool: Arc<BroadcasterDbPool>,
+    usage_list_throttle: Arc<Mutex<UsageListBroadcastThrottle>>,
+    turn_completed_handler: Arc<OnceLock<TurnCompletedHandler>>,
+    available_commands_handler: Arc<OnceLock<AvailableCommandsHandler>>,
     turn_lifecycle_hooks: AgentTurnLifecycleRegistry,
-    stream_event_hooks: std::sync::Arc<Mutex<Vec<StreamEventHook>>>,
+    stream_event_hooks: Arc<Mutex<Vec<StreamEventHook>>>,
 }
 
 impl AgentEventBroadcaster {
@@ -191,6 +193,9 @@ impl AgentEventBroadcaster {
         if let Ok(mut throttler) = self.delta_throttler.lock() {
             throttler.clear_session(session_id);
         }
+        if let Ok(mut throttle) = self.usage_list_throttle.lock() {
+            throttle.remove(session_id);
+        }
     }
 
     /// 注销 session，清理游标。
@@ -223,6 +228,10 @@ impl AgentEventBroadcaster {
         }
         if let Ok(mut durations) = self.reasoning_durations.lock() {
             durations.clear_session(session_id);
+        }
+        self.log_locks.remove(session_id);
+        if let Ok(mut throttle) = self.usage_list_throttle.lock() {
+            throttle.remove(session_id);
         }
     }
 
@@ -341,12 +350,12 @@ impl AgentEventBroadcaster {
         let Ok(data_dir) = redwhisk_data_dir(app_handle) else {
             return;
         };
-        let Ok(database) = DatabaseConfig::new(&data_dir).open() else {
-            return;
-        };
-        let repository = AgentSessionRepository::new(&database.connection);
-        let finalized = repository
-            .finalize_turn_after_grace(session_id, expected_turn_ended_at)
+        let finalized = self
+            .db_pool
+            .with_connection(&data_dir, |conn| {
+                AgentSessionRepository::new(conn)
+                    .finalize_turn_after_grace(session_id, expected_turn_ended_at)
+            })
             .unwrap_or(false);
         if finalized {
             let _ = app_handle.emit(
@@ -378,6 +387,12 @@ impl AgentEventBroadcaster {
         let Some(app_handle) = self.app_handle.get() else {
             return false;
         };
+        let Some(log_path) = self.resolve_log_path(envelope.session_id, app_handle) else {
+            return false;
+        };
+
+        self.append_log_envelope_locked(envelope, &log_path);
+
         let latest_output = latest_output_from_stream_event(&envelope.event);
         let should_update_latest_output = latest_output
             .as_ref()
@@ -392,33 +407,6 @@ impl AgentEventBroadcaster {
         let resume_session_id = session_id_from_thread_started(&envelope.event);
         let has_session_token_usage = session_token_usage_from_event(&envelope.event).is_some();
         let title_candidate = sanitized_title_from_event(&envelope.event);
-        let Some(log_path) = self.resolve_log_path(envelope.session_id, app_handle) else {
-            return false;
-        };
-
-        let Ok(_write_guard) = self.log_write_lock.lock() else {
-            return false;
-        };
-
-        if let Ok(mut file) = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .open(&log_path)
-        {
-            if let Ok(mut snapshot_logs) = self.snapshot_logs.lock() {
-                let state = snapshot_logs.entry(envelope.session_id).or_default();
-                if state.log_path() != Some(log_path.as_str()) {
-                    state.reset_for_path(log_path.clone());
-                }
-                // 同一条助手/推理快照的中间帧不追加。偏移只在真正落盘时填上。
-                if let Ok(Some(offset)) = state.write_envelope(&mut file, envelope) {
-                    if matches!(envelope.event, AgentStreamEvent::Timeline { .. }) {
-                        envelope.log_offset = Some(offset);
-                    }
-                }
-            }
-        }
 
         // ContinueRunning / None 的 timeline 事件只在 latest_output 需要写入（节流
         // 750ms）时才开库：ContinueRunning 顺带调用 ensure_turn_running 恢复运行态，
@@ -439,102 +427,110 @@ impl AgentEventBroadcaster {
         let Ok(data_dir) = redwhisk_data_dir(app_handle) else {
             return false;
         };
-        let Ok(database) = DatabaseConfig::new(&data_dir).open() else {
+        let updated_at = current_epoch_millis();
+        let token_accumulator = self
+            .persistence
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&envelope.session_id).map(|s| s.token_accumulator))
+            .unwrap_or_default();
+        let turn_completed_turn_id = match &envelope.event {
+            AgentStreamEvent::TurnCompleted {
+                turn_id: Some(t), ..
+            } if matches!(decision, TurnRunningDecision::EndedWithGrace)
+                && self.turn_completed_handler.get().is_some() =>
+            {
+                Some(t.clone())
+            }
+            _ => None,
+        };
+        let Some(output) = persist_stream_event_to_db(
+            &self.db_pool,
+            &data_dir,
+            &self.usage_list_throttle,
+            StreamDbPersistInput {
+                session_id: envelope.session_id,
+                event: &envelope.event,
+                decision: decision.clone(),
+                latest_output: should_update_latest_output
+                    .then_some(latest_output.as_deref())
+                    .flatten(),
+                resume_session_id,
+                has_session_token_usage,
+                title_candidate: title_candidate.as_deref(),
+                updated_at,
+                capture_turn_source: turn_completed_turn_id.is_some(),
+                token_accumulator,
+            },
+            Instant::now(),
+        ) else {
             return false;
         };
-        let repository = AgentSessionRepository::new(&database.connection);
-        let updated_at = current_epoch_millis();
-        if should_update_latest_output {
-            if let Some(latest_output) = latest_output.as_deref() {
-                let _ =
-                    repository.update_latest_output(envelope.session_id, latest_output, updated_at);
-            }
-        }
-        match decision {
-            TurnRunningDecision::Running => {
-                let _ = repository.update_turn_running(envelope.session_id, true, updated_at);
-                let _ = repository.clear_turn_ended_at(envelope.session_id);
-                let _ = repository.update_turn_started_at(envelope.session_id, updated_at);
-                // 写入 TurnStarted 携带的 turn_id，供 TurnCompleted 提取任务做配对校验。
-                if let AgentStreamEvent::TurnStarted { turn_id: Some(t) } = &envelope.event {
-                    let _ = repository.update_current_turn_id(envelope.session_id, t);
-                }
-            }
-            TurnRunningDecision::EndedWithGrace => {
-                let _ = repository.record_turn_completed(envelope.session_id, updated_at);
-                // 安排 grace 收尾：GRACE_MS 过后若 turn 未被新 turn 抢占，原子置
-                // is_turn_running=0 并广播 list 刷新，避免前端单次刷新落在 grace
-                // 窗口内导致 is_turn_running 永久卡 true。
-                let broadcaster = self.clone();
-                let project_id = envelope.project_id;
-                let session_id = envelope.session_id;
-                let expected_turn_ended_at = updated_at;
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(
-                        (TURN_GRACE_MS as u64) + TURN_GRACE_FINALIZE_BUFFER_MS,
-                    ));
-                    broadcaster.finalize_turn_after_grace(
-                        project_id,
-                        session_id,
-                        expected_turn_ended_at,
-                    );
-                });
-                // TurnCompleted 信号：快照 turn_source + turn_id 后转发，领域反应由注入的 handler 完成。
-                if let AgentStreamEvent::TurnCompleted {
-                    turn_id: Some(t), ..
-                } = &envelope.event
-                {
-                    if let Some(handler) = self.turn_completed_handler.get() {
-                        let handler = std::sync::Arc::clone(handler);
-                        let session_id = envelope.session_id;
-                        let turn_id = t.clone();
-                        let turn_source = repository
-                            .find_current_turn(session_id)
-                            .ok()
-                            .and_then(|(source, _)| source)
-                            .unwrap_or_default();
-                        std::thread::spawn(move || handler(session_id, turn_source, turn_id));
-                    }
-                }
-            }
-            TurnRunningDecision::EndedImmediately => {
-                let _ = repository.update_turn_running(envelope.session_id, false, updated_at);
-                let _ = repository.clear_turn_ended_at(envelope.session_id);
-            }
-            // 仅与 latest_output 写入（节流）同路径到达：按需把被 spurious
-            // turn_completed 落到 idle / grace 的 turn 恢复成 running。
-            TurnRunningDecision::ContinueRunning => {
-                let _ = repository.ensure_turn_running(envelope.session_id, updated_at);
-            }
-            TurnRunningDecision::None => {}
-        }
-        if let Some(session_id) = resume_session_id {
-            let _ = repository.update_provider_session_id(envelope.session_id, session_id);
-        }
+
         if has_session_token_usage {
             if let Ok(mut persistence) = self.persistence.lock() {
-                let accumulator = &mut persistence
+                persistence
                     .entry(envelope.session_id)
                     .or_default()
-                    .token_accumulator;
-                let _ = persist_session_token_usage_with(
-                    &repository,
-                    envelope.session_id,
-                    &envelope.event,
-                    accumulator,
-                );
+                    .token_accumulator = output.token_accumulator;
             }
         }
-        let title_updated = persist_sanitized_title(
-            &database.connection,
-            envelope.session_id,
-            title_candidate.as_deref(),
-            updated_at,
-        );
-        if matches!(envelope.event, AgentStreamEvent::SessionTitleUpdated { .. }) {
-            return title_updated;
+        if matches!(decision, TurnRunningDecision::EndedWithGrace) {
+            let broadcaster = self.clone();
+            let project_id = envelope.project_id;
+            let session_id = envelope.session_id;
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(
+                    (TURN_GRACE_MS as u64) + TURN_GRACE_FINALIZE_BUFFER_MS,
+                ));
+                broadcaster.finalize_turn_after_grace(project_id, session_id, updated_at);
+            });
+            if let (Some(handler), Some(turn_id)) =
+                (self.turn_completed_handler.get(), turn_completed_turn_id)
+            {
+                let handler = Arc::clone(handler);
+                let session_id = envelope.session_id;
+                let turn_source = output.turn_source.unwrap_or_default();
+                std::thread::spawn(move || handler(session_id, turn_source, turn_id));
+            }
         }
-        true
+        output.should_refresh_list
+    }
+
+    fn append_log_envelope_locked(&self, envelope: &mut AgentStreamEventEnvelope, log_path: &str) {
+        let session_lock = self.log_locks.lock_for(envelope.session_id);
+        let Ok(_write_guard) = session_lock.lock() else {
+            return;
+        };
+        let state_arc = match self.snapshot_logs.lock() {
+            Ok(mut snapshot_logs) => Arc::clone(
+                snapshot_logs
+                    .entry(envelope.session_id)
+                    .or_insert_with(|| Arc::new(Mutex::new(SnapshotLogState::default()))),
+            ),
+            Err(_) => return,
+        };
+        let Ok(mut state) = state_arc.lock() else {
+            return;
+        };
+        if state.log_path() != Some(log_path) {
+            state.reset_for_path(log_path.to_string());
+        }
+        // 同一条助手/推理快照的中间帧跳过时返回 None 且不打开日志文件；偏移只在真正落盘时填上。
+        if let Ok(Some(offset)) = state.write_envelope_lazy(
+            || {
+                OpenOptions::new()
+                    .create(true)
+                    .read(true)
+                    .write(true)
+                    .open(log_path)
+            },
+            envelope,
+        ) {
+            if matches!(envelope.event, AgentStreamEvent::Timeline { .. }) {
+                envelope.log_offset = Some(offset);
+            }
+        }
     }
 
     fn resolve_log_path(&self, session_id: i64, app_handle: &AppHandle) -> Option<String> {
@@ -549,11 +545,9 @@ impl AgentEventBroadcaster {
         let Ok(data_dir) = redwhisk_data_dir(app_handle) else {
             return None;
         };
-        let Ok(database) = DatabaseConfig::new(&data_dir).open() else {
-            return None;
-        };
-        let repository = AgentSessionRepository::new(&database.connection);
-        let Ok(Some(session)) = repository.find_by_id(session_id) else {
+        let Ok(Some(session)) = self.db_pool.with_connection(&data_dir, |conn| {
+            AgentSessionRepository::new(conn).find_by_id(session_id)
+        }) else {
             return None;
         };
         if session.log_path.is_empty() {

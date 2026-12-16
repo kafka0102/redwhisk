@@ -5,6 +5,7 @@ pub mod antigravity_config;
 pub mod antigravity_streaming;
 pub mod archive_log_read;
 pub mod broadcaster_lifecycle;
+pub(crate) mod broadcaster_persistence;
 pub mod claude_config;
 pub mod claude_streaming;
 pub mod codex_app_server;

@@ -41,6 +41,31 @@ pub(crate) struct SnapshotLogState {
     pending: Option<PendingSnapshot>,
 }
 
+struct LazyLogFile<F> {
+    open_file: Option<F>,
+    opened: Option<File>,
+}
+
+impl<F: FnOnce() -> io::Result<File>> LazyLogFile<F> {
+    fn new(open_file: F) -> Self {
+        Self {
+            open_file: Some(open_file),
+            opened: None,
+        }
+    }
+
+    fn ensure_file(&mut self) -> io::Result<&mut File> {
+        if self.opened.is_none() {
+            let open = self
+                .open_file
+                .take()
+                .ok_or_else(|| io::Error::other("lazy log open closure already consumed"))?;
+            self.opened = Some(open()?);
+        }
+        Ok(self.opened.as_mut().expect("opened log file"))
+    }
+}
+
 impl SnapshotLogState {
     pub(crate) fn reset_for_path(&mut self, log_path: String) {
         self.log_path = Some(log_path);
@@ -52,14 +77,40 @@ impl SnapshotLogState {
     }
 
     /// 写入 `envelope`。跳过中间帧时返回 `None`；真正落盘时返回该行起始偏移。
+    #[cfg(test)]
     pub(crate) fn write_envelope(
         &mut self,
         file: &mut File,
         envelope: &AgentStreamEventEnvelope,
     ) -> io::Result<Option<u64>> {
+        self.write_envelope_lazy(|| file.try_clone(), envelope)
+    }
+
+    /// 懒开文件版 `write_envelope`：仅在需要实际写盘时调用 `open_file`。
+    pub(crate) fn write_envelope_lazy<F>(
+        &mut self,
+        open_file: F,
+        envelope: &AgentStreamEventEnvelope,
+    ) -> io::Result<Option<u64>>
+    where
+        F: FnOnce() -> io::Result<File>,
+    {
+        let mut slot = LazyLogFile::new(open_file);
+        self.write_envelope_with_slot(&mut slot, envelope)
+    }
+
+    fn write_envelope_with_slot<F>(
+        &mut self,
+        slot: &mut LazyLogFile<F>,
+        envelope: &AgentStreamEventEnvelope,
+    ) -> io::Result<Option<u64>>
+    where
+        F: FnOnce() -> io::Result<File>,
+    {
         let Some(key) = snapshot_key(&envelope.event) else {
-            self.flush_pending(file)?;
+            self.flush_pending_with_slot(slot)?;
             let bounded = truncate_oversize_tool_payload(envelope);
+            let file = slot.ensure_file()?;
             return append_line(file, bounded.as_ref()).map(Some);
         };
         if self
@@ -67,7 +118,7 @@ impl SnapshotLogState {
             .as_ref()
             .is_some_and(|pending| pending.key != key)
         {
-            self.flush_pending(file)?;
+            self.flush_pending_with_slot(slot)?;
         }
         let (persisted_len, persisted_has_duration) = self
             .pending
@@ -83,12 +134,15 @@ impl SnapshotLogState {
         });
         let text_len = snapshot_text_len(&envelope.event);
         if persisted_len == 0 || text_len.saturating_sub(persisted_len) >= SNAPSHOT_PERSIST_STRIDE {
-            return self.flush_pending(file);
+            return self.flush_pending_with_slot(slot);
         }
         Ok(None)
     }
 
-    fn flush_pending(&mut self, file: &mut File) -> io::Result<Option<u64>> {
+    fn flush_pending_with_slot<F>(&mut self, slot: &mut LazyLogFile<F>) -> io::Result<Option<u64>>
+    where
+        F: FnOnce() -> io::Result<File>,
+    {
         let Some(pending) = self.pending.as_mut() else {
             return Ok(None);
         };
@@ -100,6 +154,7 @@ impl SnapshotLogState {
         {
             return Ok(None);
         }
+        let file = slot.ensure_file()?;
         let offset = append_line(file, &pending.envelope)?;
         pending.persisted_len = text_len;
         pending.persisted_has_duration = incoming_has_duration;

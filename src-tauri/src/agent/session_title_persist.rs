@@ -7,7 +7,11 @@ use crate::types::agent_session_stream::AgentStreamEvent;
 pub(crate) fn should_refresh_session_list_for_stream_event(event: &AgentStreamEvent) -> bool {
     !matches!(
         event,
-        AgentStreamEvent::Timeline { .. } | AgentStreamEvent::SessionTitleUpdated { .. }
+        AgentStreamEvent::Timeline { .. }
+            | AgentStreamEvent::SessionTitleUpdated { .. }
+            | AgentStreamEvent::UsageUpdated { .. }
+            | AgentStreamEvent::ThreadStarted { .. }
+            | AgentStreamEvent::AvailableCommandsUpdated { .. }
     )
 }
 
@@ -154,10 +158,25 @@ mod tests {
 
     #[test]
     fn list_refresh_skips_timeline_and_unpersisted_title_events() {
+        use crate::types::agent_session_stream::AgentUsage;
+
         assert!(!should_refresh_session_list_for_stream_event(
             &AgentStreamEvent::SessionTitleUpdated {
                 title: "Clean".into(),
             }
+        ));
+        assert!(!should_refresh_session_list_for_stream_event(
+            &AgentStreamEvent::UsageUpdated {
+                usage: AgentUsage::default(),
+            }
+        ));
+        assert!(!should_refresh_session_list_for_stream_event(
+            &AgentStreamEvent::ThreadStarted {
+                thread_id: "thr_1".into(),
+            }
+        ));
+        assert!(!should_refresh_session_list_for_stream_event(
+            &AgentStreamEvent::AvailableCommandsUpdated { commands: vec![] }
         ));
         assert!(should_refresh_session_list_for_stream_event(
             &AgentStreamEvent::ModelChanged {
