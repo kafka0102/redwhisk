@@ -9,7 +9,7 @@
 // 性能优化：使用 LRU 缓存最近访问的几个 session 的状态。
 // 进程内第一次进入才读打开回放；同一次运行里切回直接恢复缓存，不再重读。
 
-import { useEffect, useReducer, useRef } from "react";
+import { useEffect, useMemo, useReducer, useRef } from "react";
 import type { Dispatch } from "react";
 
 import type { AgentStreamEvent } from "../agent-stream-types";
@@ -344,5 +344,5 @@ export function useAgentMessageStream({
     };
   }, [projectId, readOnly, sessionId, t]);
 
-  return { state, dispatch };
+  return useMemo(() => ({ state, dispatch }), [state, dispatch]);
 }

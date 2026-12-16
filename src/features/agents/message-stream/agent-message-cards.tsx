@@ -54,6 +54,8 @@ interface AgentMessageCardsProps {
 }
 
 const NO_WORKSPACE_HTML_PREVIEW_PATHS: readonly string[] = [];
+const EMPTY_EXPANDED_IDS: readonly string[] = [];
+const EMPTY_LOAD_ERRORS: Readonly<Record<string, string>> = {};
 
 // memo 化：entries 引用不变时跳过整棵卡片树的 map + reconciliation。
 // 实例池模式下 sessions 列表刷新不再触发未变 session 的卡片重渲染。
@@ -61,8 +63,8 @@ export const AgentMessageCards = memo(function AgentMessageCards({
   entries,
   sourceEntries,
   reasoningInProgress = false,
-  expandedEntryIds = [],
-  entryLoadErrors = {},
+  expandedEntryIds = EMPTY_EXPANDED_IDS,
+  entryLoadErrors = EMPTY_LOAD_ERRORS,
   onEntryExpandedChange,
   sessionFileLinks,
   subagents,

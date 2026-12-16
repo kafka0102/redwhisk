@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Check, Pencil, X } from "lucide-react";
 
 import { Input } from "../../../components/ui/input";
@@ -184,6 +184,14 @@ export function AgentsSessionPane({
   // AgentsActivity 的 useSessionPaneCache 产出并下发，此处仅用于判断哪个 cached
   // session 是当前可见的（hidden 切换）。
   const currentSessionId = selectedSession?.sessionId ?? null;
+  const handleAcknowledgeSessionAttention = useCallback(
+    (id: number) => {
+      if (id > 0) {
+        onAcknowledgeSessionAttention(id);
+      }
+    },
+    [onAcknowledgeSessionAttention],
+  );
   const resolvedExecutionKind: ExecutionKind = selectedSession
     ? (executionKind ?? resolveExecutionKind(selectedSession))
     : "chat";
@@ -416,11 +424,9 @@ export function AgentsSessionPane({
                 onOpenSubagentTab={onOpenSubagentTab}
                 onSelectWorkspaceTab={onSelectWorkspaceTab}
                 onSessionSubagentsChange={onSessionSubagentsChange}
-                onAcknowledgeSessionAttention={(id) => {
-                  if (id > 0) {
-                    onAcknowledgeSessionAttention(id);
-                  }
-                }}
+                onAcknowledgeSessionAttention={
+                  handleAcknowledgeSessionAttention
+                }
                 projectId={workspace.projectId ?? projectId}
                 workspace={workspace}
               />

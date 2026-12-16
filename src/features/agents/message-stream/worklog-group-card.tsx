@@ -5,7 +5,7 @@
 // 懒回读。组内涉及图片路径时，无论折叠还是展开都在底部外露缩略图条并接入统一 Lightbox。
 
 import { ChevronRight, Image as ImageIcon } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
 import type { MessageLightboxImage } from "./message-image-lightbox";
@@ -86,12 +86,79 @@ function WorklogImageThumbnail({
   );
 }
 
+const EMPTY_EXPANDED_IDS: readonly string[] = [];
+const EMPTY_LOAD_ERRORS: Readonly<Record<string, string>> = {};
+
+function areArrayItemsSameRef<T>(
+  left: readonly T[],
+  right: readonly T[],
+): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (left.length !== right.length) {
+    return false;
+  }
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areGroupEntryStatesEqual(
+  entries: readonly MessageStreamEntry[],
+  prevExpandedIds: readonly string[],
+  nextExpandedIds: readonly string[],
+  prevErrors: Readonly<Record<string, string>>,
+  nextErrors: Readonly<Record<string, string>>,
+): boolean {
+  const sameExpanded = prevExpandedIds === nextExpandedIds;
+  const sameErrors = prevErrors === nextErrors;
+  if (sameExpanded && sameErrors) {
+    return true;
+  }
+  for (const entry of entries) {
+    if (
+      !sameExpanded &&
+      prevExpandedIds.includes(entry.id) !== nextExpandedIds.includes(entry.id)
+    ) {
+      return false;
+    }
+    if (!sameErrors && prevErrors[entry.id] !== nextErrors[entry.id]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areWorklogGroupPropsEqual(
+  prev: WorklogGroupCardProps,
+  next: WorklogGroupCardProps,
+): boolean {
+  return (
+    prev.onEntryExpandedChange === next.onEntryExpandedChange &&
+    prev.sessionFileLinks === next.sessionFileLinks &&
+    prev.onOpenImageLightbox === next.onOpenImageLightbox &&
+    areArrayItemsSameRef(prev.entries, next.entries) &&
+    areArrayItemsSameRef(prev.viewedImagePaths, next.viewedImagePaths) &&
+    areGroupEntryStatesEqual(
+      next.entries,
+      prev.expandedEntryIds ?? EMPTY_EXPANDED_IDS,
+      next.expandedEntryIds ?? EMPTY_EXPANDED_IDS,
+      prev.entryLoadErrors ?? EMPTY_LOAD_ERRORS,
+      next.entryLoadErrors ?? EMPTY_LOAD_ERRORS,
+    )
+  );
+}
+
 /** 渲染同轮连续普通工具的折叠组卡片，并在底部外露组内图片缩略图条。 */
-export function WorklogGroupCard({
+export const WorklogGroupCard = memo(function WorklogGroupCard({
   entries,
   viewedImagePaths,
-  expandedEntryIds = [],
-  entryLoadErrors = {},
+  expandedEntryIds = EMPTY_EXPANDED_IDS,
+  entryLoadErrors = EMPTY_LOAD_ERRORS,
   onEntryExpandedChange,
   sessionFileLinks,
   onOpenImageLightbox,
@@ -174,4 +241,4 @@ export function WorklogGroupCard({
       </div>
     </article>
   );
-}
+}, areWorklogGroupPropsEqual);

@@ -1,13 +1,41 @@
+import { useSyncExternalStore } from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const focusState = vi.hoisted(() => ({
-  windowFocused: true,
-}));
+const focusState = vi.hoisted(() => {
+  let focused = true;
+  const listeners = new Set<() => void>();
+  return {
+    get windowFocused() {
+      return focused;
+    },
+    set windowFocused(next: boolean) {
+      if (focused === next) return;
+      focused = next;
+      for (const listener of Array.from(listeners)) {
+        listener();
+      }
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot() {
+      return focused;
+    },
+  };
+});
 
 vi.mock("../../../shared/window/use-window-focus", () => ({
-  useWindowFocus: () => focusState.windowFocused,
+  useWindowFocus: () =>
+    useSyncExternalStore(
+      focusState.subscribe,
+      focusState.getSnapshot,
+      focusState.getSnapshot,
+    ),
 }));
 
 import type { MessageStreamEntry } from "./message-stream-types";
@@ -419,7 +447,9 @@ describe("SubagentActivityGroupCard timer gate", () => {
       });
       expect(screen.getByText("<1s")).toBeInTheDocument();
 
-      focusState.windowFocused = true;
+      act(() => {
+        focusState.windowFocused = true;
+      });
       rerender(
         <SubagentActivityGroupCard entries={[entry]} subagents={subagents} />,
       );

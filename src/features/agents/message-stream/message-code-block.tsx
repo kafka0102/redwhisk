@@ -21,7 +21,7 @@ import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
 import { Copy } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { memo, useCallback, useMemo } from "react";
 
 import { copyTextToClipboard } from "../../../shared/commands/copy-text-to-clipboard";
 import { useI18n } from "../../../shared/i18n/i18n";
@@ -115,7 +115,10 @@ interface MessageCodeBlockProps {
 }
 
 /** 围栏代码块：语言标签 + icon-only 复制按钮 + `<pre><code>`。 */
-export function MessageCodeBlock({ className, code }: MessageCodeBlockProps) {
+export const MessageCodeBlock = memo(function MessageCodeBlock({
+  className,
+  code,
+}: MessageCodeBlockProps) {
   const { messages, t } = useI18n();
   const info = codeBlockInfoString(className);
   const highlighted = useMemo(() => highlightCode(code, info), [code, info]);
@@ -159,4 +162,4 @@ export function MessageCodeBlock({ className, code }: MessageCodeBlockProps) {
       </pre>
     </div>
   );
-}
+});

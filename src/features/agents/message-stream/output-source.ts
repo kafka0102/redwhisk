@@ -170,7 +170,7 @@ export function closeEndedCollabLaunches(
   item: AgentTimelineItem,
 ): MessageStreamEntry[] {
   if (item.type !== "subagent_roster" || item.status !== "ended") {
-    return [...entries];
+    return entries as MessageStreamEntry[];
   }
   const subagentId = item.subagentId;
   let changed = false;
@@ -189,7 +189,7 @@ export function closeEndedCollabLaunches(
       item: { ...entry.item, status: "canceled" as const },
     };
   });
-  return changed ? next : [...entries];
+  return changed ? next : (entries as MessageStreamEntry[]);
 }
 
 export function formatOutputSourceOption(
@@ -213,15 +213,19 @@ export function projectMessageStream(
   turnRunning = state.turnStatus === "running",
 ): MessageStreamOutputView {
   const options = outputSourceOptions(state.subagents ?? [], turnRunning);
-  const entries = state.entries.filter(
+  const baseEntries = state.entries.filter(
     (entry) =>
       entry.kind !== "turn_boundary" && entry.item.type !== "subagent_roster",
   );
+  const visibleEntries =
+    selection === "all"
+      ? baseEntries
+      : baseEntries.filter((entry) => entryVisible(entry, selection));
   return {
     entries:
-      selection === "all"
-        ? entries
-        : entries.filter((entry) => entryVisible(entry, selection)),
+      visibleEntries.length === state.entries.length
+        ? state.entries
+        : visibleEntries,
     pendingPermissions: state.pendingPermissions,
     showSourceSelect: options.length > 0,
     options,

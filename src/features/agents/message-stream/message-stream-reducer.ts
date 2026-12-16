@@ -195,26 +195,20 @@ export function messageStreamReducer(
     }
 
     case "HYDRATE_FAILED":
-      return {
-        ...state,
-        isInitialized: true,
-        lastError: action.error,
-      };
+      return { ...state, isInitialized: true, lastError: action.error };
 
     case "EVENT":
       return applyEvent(state, action.event, action.logOffset);
 
-    case "EVENT_BATCH":
-      return action.events.reduce(
-        (currentState, queued) =>
-          applyEvent(
-            currentState,
-            queued.event,
-            queued.logOffset,
-            queued.replayed === true,
-          ),
-        state,
-      );
+    case "EVENT_BATCH": {
+      let needsFold = false;
+      const next = action.events.reduce((acc, q) => {
+        const t = q.event.type;
+        if (t === "turn_started" || t === "timeline") needsFold = true;
+        return applyEvent(acc, q.event, q.logOffset, q.replayed === true, true);
+      }, state);
+      return needsFold ? foldState(next) : next;
+    }
 
     case "SET_ENTRY_EXPANDED": {
       const expanded = action.expanded
@@ -311,6 +305,7 @@ function applyEvent(
   event: AgentStreamEvent,
   envelopeLogOffset?: number,
   replayed = false,
+  skipFold = false,
 ): MessageStreamState {
   switch (event.type) {
     case "thread_started":
@@ -319,14 +314,17 @@ function applyEvent(
       return state;
 
     case "turn_started":
-      return foldState({
-        ...state,
-        entries: appendTurnBoundary(state.entries, event.turnId),
-        turnStatus: "running",
-        turnInterrupted: false,
-        interruptedStopReason: null,
-        subagentInterrupted: false,
-      });
+      return foldState(
+        {
+          ...state,
+          entries: appendTurnBoundary(state.entries, event.turnId),
+          turnStatus: "running",
+          turnInterrupted: false,
+          interruptedStopReason: null,
+          subagentInterrupted: false,
+        },
+        skipFold,
+      );
 
     case "turn_completed": {
       const usage = mergeUsage(state.usage, event.usage);
@@ -461,20 +459,23 @@ function applyEvent(
         event.item.type === "tool_call" &&
         event.item.detail.type === "sub_agent" &&
         event.item.status === "canceled";
-      return foldState({
-        ...state,
-        ...turnPatch,
-        entries,
-        subagents,
-        lastSeq,
-        unclaimedUserEchoId: nextUnclaimedUserEchoId(
-          state,
-          event.item,
+      return foldState(
+        {
+          ...state,
+          ...turnPatch,
           entries,
-          replayed,
-        ),
-        ...(subagentInterrupted ? { subagentInterrupted: true } : {}),
-      });
+          subagents,
+          lastSeq,
+          unclaimedUserEchoId: nextUnclaimedUserEchoId(
+            state,
+            event.item,
+            entries,
+            replayed,
+          ),
+          ...(subagentInterrupted ? { subagentInterrupted: true } : {}),
+        },
+        skipFold,
+      );
     }
 
     case "usage_updated":
@@ -502,10 +503,7 @@ function applyEvent(
       };
 
     case "mode_changed":
-      return {
-        ...state,
-        mode: event.currentModeId,
-      };
+      return { ...state, mode: event.currentModeId };
 
     case "model_changed":
       return { ...state, model: event.modelId };
@@ -944,7 +942,11 @@ function entryWithOffset(
   return { ...entry, logOffset: offset };
 }
 
-function foldState(state: MessageStreamState): MessageStreamState {
+function foldState(
+  state: MessageStreamState,
+  skipFold = false,
+): MessageStreamState {
+  if (skipFold) return state;
   const entries = foldColdCollapsibleEntries(
     state.entries,
     new Set(state.expandedEntryIds),

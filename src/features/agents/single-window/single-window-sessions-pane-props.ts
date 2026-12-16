@@ -270,9 +270,7 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
     isSidePanelOpen: a.isSidePanelOpen,
     linkedIssue: a.linkedIssue,
     cachedSessionIds: a.actions.cachedSessionIds,
-    onAcknowledgeSessionAttention: (id) => {
-      void a.lifecycle.acknowledgeSessionAttention(id);
-    },
+    onAcknowledgeSessionAttention: a.lifecycle.acknowledgeSessionAttention,
     onCloseWorkspaceTab: a.onCloseWorkspaceTab,
     onCreateBrowserTab: a.toolTabs.handleCreateBrowserTabForSession,
     onCreateTerminalTab: a.toolTabs.handleOpenTerminalPanelForSession,
