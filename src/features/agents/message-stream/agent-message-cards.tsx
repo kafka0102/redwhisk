@@ -49,6 +49,7 @@ interface AgentMessageCardsProps {
   subagents?: readonly SubagentDisplayItem[];
   agentLabel?: string | null;
   activeSubagentId?: string | null;
+  isActive?: boolean;
   onOpenSubagentTab?: (subagentId: string) => void;
 }
 
@@ -67,6 +68,7 @@ export const AgentMessageCards = memo(function AgentMessageCards({
   subagents,
   agentLabel,
   activeSubagentId,
+  isActive = true,
   onOpenSubagentTab,
 }: AgentMessageCardsProps) {
   const blocks = useMemo(() => groupMessageStreamBlocks(entries), [entries]);
@@ -111,6 +113,7 @@ export const AgentMessageCards = memo(function AgentMessageCards({
             subagents={subagents}
             agentLabel={agentLabel}
             activeSubagentId={activeSubagentId}
+            isActive={isActive}
             onOpenSubagentTab={onOpenSubagentTab}
           />
         ) : block.kind === "worklog_group" ? (

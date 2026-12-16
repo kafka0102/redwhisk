@@ -50,19 +50,22 @@ export function ProjectTerminal({
               ? subscribeProjectTerminalOutput({ projectId, sessionId })
               : unsubscribeProjectTerminalOutput({ projectId, sessionId }),
           subscribeOutput: (handler) =>
-            subscribeAgentSessionTerminalOutput((event) => {
-              if (
-                event.projectId !== projectId ||
-                event.sessionId !== sessionId
-              ) {
-                return;
-              }
+            subscribeAgentSessionTerminalOutput(
+              (event) => {
+                if (
+                  event.projectId !== projectId ||
+                  event.sessionId !== sessionId
+                ) {
+                  return;
+                }
 
-              handler({
-                sequence: event.sequence,
-                data: event.data,
-              });
-            }),
+                handler({
+                  sequence: event.sequence,
+                  data: event.data,
+                });
+              },
+              { sessionId },
+            ),
           write: (data) => writeProjectTerminal({ projectId, sessionId, data }),
         }}
         transportKey={`project:${projectId}:${sessionId}`}

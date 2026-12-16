@@ -1,37 +1,27 @@
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 
+import {
+  acquireSharedEventSlot,
+  createKeyedTauriEventSubscriber,
+  subscribeSharedTauriEvent,
+} from "./shared-tauri-event-bus";
+
+export { createKeyedTauriEventSubscriber, subscribeSharedTauriEvent };
+
 /**
- * Tauri event 订阅原语：把 `listen` + 竞态安全的 `unlisten` 契约收口到此一处。
+ * Tauri event 订阅原语：基于按 `name` 索引的模块级引用计数共享池复用底层 `listen`。
  *
- * `listen()` 返回 `Promise<UnlistenFn>`；若调用方在 resolve 前卸载（快速切页 / 测试
- * 卸载），未持有 unlisten 会泄漏监听，并使被取消的 then 产生 unhandled rejection。
- * 本原语用 `disposed` flag 兜底——卸载早于 resolve 时，在 then 回调里立即调用刚拿到
- * 的 unlisten。返回同步 teardown，供调用方在 `useEffect` cleanup 中直接 `return`。
- *
- * handler 收到的是已解包的 `event.payload`，与 agents feature 的 `subscribe*()` 形状一致。
+ * `listen()` 返回 `Promise<UnlistenFn>`；若所有订阅者在 resolve 前退订（快速切页 /
+ * 测试卸载），会在 resolve 回调里立即调用刚拿到的 `unlisten` 并清理 slot。返回同步
+ * teardown，供调用方在 `useEffect` cleanup 中直接 `return`。
  */
 export function subscribeTauriEvent<T>(
   name: string,
   handler: (payload: T) => void,
 ): () => void {
-  let unlisten: UnlistenFn | undefined;
-  let disposed = false;
-
-  void listen<T>(name, (event) => {
-    handler(event.payload);
-  }).then((nextUnlisten) => {
-    if (disposed) {
-      nextUnlisten();
-      return;
-    }
-    unlisten = nextUnlisten;
-  });
-
-  return () => {
-    disposed = true;
-    unlisten?.();
-  };
+  const { setupPromise, release } = acquireSharedEventSlot(name, handler);
+  void setupPromise.catch(() => {});
+  return release;
 }
 
 /**

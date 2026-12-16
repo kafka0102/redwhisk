@@ -1,15 +1,23 @@
 // 结构化 Agent 事件流的订阅封装。
 //
-// 紧邻 `agent-terminal-events.ts` 的模式：返回 `Promise<() => void>`，
-// 内部 `listen` 并解包 `event.payload`。事件名与后端
-// `AGENT_SESSION_STREAM_EVENT`（`agent-session-stream-event`）一致。
+// 委托共享 Tauri 事件总线并按 `sessionId` 二级索引路由：返回 `Promise<() => void>`，
+// 事件名与后端 `AGENT_SESSION_STREAM_EVENT`（`agent-session-stream-event`）一致。
 
-import { listen } from "@tauri-apps/api/event";
-
+import { createKeyedTauriEventSubscriber } from "../../../shared/tauri-event/shared-tauri-event-bus";
 import type { AgentStreamEventEnvelope } from "../agent-stream-types";
 
 /** 结构化 Agent 事件流的 Tauri event 名（与后端常量一致）。 */
 export const AGENT_SESSION_STREAM_EVENT = "agent-session-stream-event";
+
+export interface SubscribeAgentSessionStreamOptions {
+  /** 指定时仅接收该 sessionId 的事件；省略则接收全部事件。 */
+  sessionId?: number | null;
+}
+
+const subscribeAgentStreamBus = createKeyedTauriEventSubscriber<
+  AgentStreamEventEnvelope,
+  number
+>(AGENT_SESSION_STREAM_EVENT, (envelope) => envelope.sessionId);
 
 /**
  * 订阅结构化 Agent 事件流。
@@ -19,11 +27,7 @@ export const AGENT_SESSION_STREAM_EVENT = "agent-session-stream-event";
  */
 export function subscribeAgentSessionStream(
   handler: (envelope: AgentStreamEventEnvelope) => void,
+  options?: SubscribeAgentSessionStreamOptions,
 ): Promise<() => void> {
-  return listen<AgentStreamEventEnvelope>(
-    AGENT_SESSION_STREAM_EVENT,
-    (event) => {
-      handler(event.payload);
-    },
-  );
+  return subscribeAgentStreamBus(handler, { key: options?.sessionId });
 }

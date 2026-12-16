@@ -103,23 +103,26 @@ export function useAgentSlashCommands({
       });
 
     if (sessionId != null) {
-      void subscribeAgentSessionStream((envelope) => {
-        if (
-          disposed ||
-          envelope.sessionId !== sessionId ||
-          envelope.event.type !== "available_commands_updated"
-        ) {
-          return;
-        }
-        receivedLiveUpdate = true;
-        setState({
-          requestKey,
-          commands: envelope.event.commands,
-          availability: "ready",
-          isLoading: false,
-          error: null,
-        });
-      }).then((fn) => {
+      void subscribeAgentSessionStream(
+        (envelope) => {
+          if (
+            disposed ||
+            envelope.sessionId !== sessionId ||
+            envelope.event.type !== "available_commands_updated"
+          ) {
+            return;
+          }
+          receivedLiveUpdate = true;
+          setState({
+            requestKey,
+            commands: envelope.event.commands,
+            availability: "ready",
+            isLoading: false,
+            error: null,
+          });
+        },
+        { sessionId },
+      ).then((fn) => {
         if (disposed) {
           fn();
         } else {

@@ -14,6 +14,8 @@ import type {
   WorkflowRunNodeRecord,
 } from "../../../shared/commands/workflow-run-commands";
 import { useI18n } from "../../../shared/i18n/i18n";
+import { useWindowFocus } from "../../../shared/window/use-window-focus";
+import { useConditionalPolling } from "../../../shared/workspace/use-conditional-polling";
 import type { AgentSessionListItem } from "../agent-session-commands";
 import type { SessionFileLinks } from "../message-stream/session-file-links";
 import { RetroReportDialog } from "./retro-report-dialog";
@@ -42,6 +44,7 @@ export interface TeamCollabOverviewPanelProps {
   sessions?: readonly AgentSessionListItem[];
   activeMemberSessionId?: number | null;
   pendingNodeId?: string | null;
+  isActive?: boolean;
   onOpenMemberTab?: (sessionId: number, node: WorkflowRunNodeRecord) => void;
   onCompleteInteractiveNode?: (node: WorkflowRunNodeRecord) => void;
   onApproveGate?: (node: WorkflowRunNodeRecord) => void;
@@ -97,6 +100,7 @@ export function TeamCollabOverviewPanel(
     sessions = EMPTY_SESSIONS,
     activeMemberSessionId = null,
     pendingNodeId = null,
+    isActive = true,
     onOpenMemberTab,
     onCompleteInteractiveNode,
     onApproveGate,
@@ -184,14 +188,18 @@ export function TeamCollabOverviewPanel(
     slots,
   });
 
+  const isWindowFocused = useWindowFocus();
   const hasStreaming = slots.some(
     (s) => s.phase === "streaming" && s.startedAt != null,
   );
-  useEffect(() => {
-    if (!hasStreaming) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => window.clearInterval(id);
-  }, [hasStreaming]);
+  const refreshNow = useCallback(() => {
+    setNowMs(Date.now());
+  }, []);
+  useConditionalPolling({
+    refresh: refreshNow,
+    intervalMs: 1_000,
+    isActive: hasStreaming && isActive && isWindowFocused,
+  });
 
   const handleRunningTurnChange = useCallback(
     (nodeId: string, isRunning: boolean) => {

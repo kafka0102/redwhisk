@@ -113,16 +113,22 @@ export function AgentTuiSessionView({
       subscribeOutput: (
         handler: (event: { sequence: number; data: string }) => void,
       ) =>
-        subscribeAgentSessionTerminalOutput((event) => {
-          if (event.projectId !== projectId || event.sessionId !== sessionId) {
-            return;
-          }
+        subscribeAgentSessionTerminalOutput(
+          (event) => {
+            if (
+              event.projectId !== projectId ||
+              event.sessionId !== sessionId
+            ) {
+              return;
+            }
 
-          handler({
-            sequence: event.sequence,
-            data: event.data,
-          });
-        }),
+            handler({
+              sequence: event.sequence,
+              data: event.data,
+            });
+          },
+          { sessionId },
+        ),
       write: (data: string) => {
         if (isTerminalReadOnly) {
           return Promise.resolve();

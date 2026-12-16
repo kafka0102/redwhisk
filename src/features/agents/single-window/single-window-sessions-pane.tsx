@@ -370,6 +370,7 @@ export function SingleWindowSessionsPane(
     executionMeta: selectedExecutionMeta,
     linkedIssue,
     isActivityVisible,
+    activeWorkspaceTab: workspaceCache.activeWorkspaceTab,
     isSidePanelOpen: isSessionSidePanelOpen,
     setIsSidePanelOpen: setIsSessionSidePanelOpen,
     isTransitionMenuOpen,

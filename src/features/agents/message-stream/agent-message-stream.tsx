@@ -295,6 +295,7 @@ export const AgentMessageStreamView = memo(function AgentMessageStreamView({
           subagents={subagents}
           agentLabel={agentLabel}
           activeSubagentId={activeSubagentId}
+          isActive={isActive}
           onOpenSubagentTab={onOpenSubagentTab}
         />
         {turnInterrupted ? (

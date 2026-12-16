@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
 import { BackButton } from "../../../shared/layout/back-button";
+import { useWindowFocus } from "../../../shared/window/use-window-focus";
+import { useConditionalPolling } from "../../../shared/workspace/use-conditional-polling";
 import type { AgentType } from "../agent-session-commands";
 import { AgentMessageStreamView } from "../message-stream/agent-message-stream";
 import type { MessageStreamState } from "../message-stream/message-stream-types";
@@ -42,18 +44,20 @@ export function SessionSubagentTabView({
   onBackToMain,
 }: SessionSubagentTabViewProps) {
   const { t } = useI18n();
+  const isWindowFocused = useWindowFocus();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const isRunning = subagent?.isRunning ?? false;
   const hasRunningTimer =
     subagent?.status === "running" && subagent.startedAtMs != null;
+  const refreshNow = useCallback(() => {
+    setNowMs(Date.now());
+  }, []);
 
-  useEffect(() => {
-    if (!hasRunningTimer) {
-      return;
-    }
-    const timerId = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timerId);
-  }, [hasRunningTimer]);
+  useConditionalPolling({
+    refresh: refreshNow,
+    intervalMs: 1_000,
+    isActive: hasRunningTimer && isActive && isWindowFocused,
+  });
 
   const outputView = useMemo(
     () => projectMessageStream(streamState, subagentId, isRunning),

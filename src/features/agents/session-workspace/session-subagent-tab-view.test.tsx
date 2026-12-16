@@ -7,6 +7,14 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const focusState = vi.hoisted(() => ({
+  windowFocused: true,
+}));
+
+vi.mock("../../../shared/window/use-window-focus", () => ({
+  useWindowFocus: () => focusState.windowFocused,
+}));
+
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { createInitialState } from "../message-stream/message-stream-reducer";
 import type { MessageStreamState } from "../message-stream/message-stream-types";
@@ -27,6 +35,7 @@ const statProjectWorktreeFileMock = vi.mocked(statProjectWorktreeFile);
 const readProjectWorktreeFileMock = vi.mocked(readProjectWorktreeFile);
 
 beforeEach(() => {
+  focusState.windowFocused = true;
   clearWorkspaceFileExistenceCacheForTest();
   statProjectWorktreeFileMock.mockReset();
   statProjectWorktreeFileMock.mockImplementation(() =>
@@ -486,6 +495,164 @@ describe("SessionSubagentTabView", () => {
         screen.queryByText("已超过 5 分钟没有新输出"),
       ).not.toBeInTheDocument();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("isActive=false 或 windowFocused=false 时停止 1s 计时，恢复 true 时立即刷新 Date.now()", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(100_000);
+      const subagent = makeSubagent({
+        subagentId: "sub-alpha",
+        title: "Alpha Timer",
+        status: "running",
+        isRunning: true,
+        startedAtMs: 100_000,
+      });
+
+      const { rerender } = render(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentTabView
+            agentType="codex"
+            isActive={false}
+            sessionFileLinks={undefined}
+            streamState={makeStreamState()}
+            subagent={subagent}
+            subagentId="sub-alpha"
+            onBackToMain={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+      expect(screen.getByText("<1s")).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(4_000);
+      });
+      expect(screen.getByText("<1s")).toBeInTheDocument();
+
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentTabView
+            agentType="codex"
+            isActive={true}
+            sessionFileLinks={undefined}
+            streamState={makeStreamState()}
+            subagent={subagent}
+            subagentId="sub-alpha"
+            onBackToMain={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+      expect(screen.getByText("4s")).toBeInTheDocument();
+
+      focusState.windowFocused = false;
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentTabView
+            agentType="codex"
+            isActive={true}
+            sessionFileLinks={undefined}
+            streamState={makeStreamState()}
+            subagent={subagent}
+            subagentId="sub-alpha"
+            onBackToMain={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+      act(() => {
+        vi.advanceTimersByTime(3_000);
+      });
+      expect(screen.getByText("4s")).toBeInTheDocument();
+
+      focusState.windowFocused = true;
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentTabView
+            agentType="codex"
+            isActive={true}
+            sessionFileLinks={undefined}
+            streamState={makeStreamState()}
+            subagent={subagent}
+            subagentId="sub-alpha"
+            onBackToMain={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+      expect(screen.getByText("7s")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("isActive=true 且 windowFocused=true 时，非运行中、startedAtMs 为 null 或 subagent={null} 均不注册 1s 定时器", () => {
+    vi.useFakeTimers();
+    const setIntervalSpy = vi.spyOn(window, "setInterval");
+    try {
+      vi.setSystemTime(100_000);
+      const completedSubagent = makeSubagent({
+        subagentId: "sub-alpha",
+        title: "Alpha Completed",
+        status: "completed",
+        isRunning: false,
+        startedAtMs: 90_000,
+        endedAtMs: 96_000,
+      });
+
+      const { rerender } = render(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentTabView
+            agentType="codex"
+            isActive={true}
+            sessionFileLinks={undefined}
+            streamState={makeStreamState()}
+            subagent={completedSubagent}
+            subagentId="sub-alpha"
+            onBackToMain={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+
+      const runningNoStartSubagent = makeSubagent({
+        subagentId: "sub-alpha",
+        title: "Alpha No Start",
+        status: "running",
+        isRunning: true,
+        startedAtMs: null,
+      });
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentTabView
+            agentType="codex"
+            isActive={true}
+            sessionFileLinks={undefined}
+            streamState={makeStreamState()}
+            subagent={runningNoStartSubagent}
+            subagentId="sub-alpha"
+            onBackToMain={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentTabView
+            agentType="codex"
+            isActive={true}
+            sessionFileLinks={undefined}
+            streamState={makeStreamState()}
+            subagent={null}
+            subagentId="missing-sub"
+            onBackToMain={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      setIntervalSpy.mockRestore();
       vi.useRealTimers();
     }
   });

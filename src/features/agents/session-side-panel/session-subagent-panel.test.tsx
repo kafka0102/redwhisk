@@ -1,5 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const focusState = vi.hoisted(() => ({
+  windowFocused: true,
+}));
+
+vi.mock("../../../shared/window/use-window-focus", () => ({
+  useWindowFocus: () => focusState.windowFocused,
+}));
 
 import type { SubagentDisplayItem } from "../message-stream/subagent-roster";
 import { I18nProvider } from "../../../shared/i18n/i18n";
@@ -377,6 +385,153 @@ describe("SessionSubagentPanel", () => {
     for (const button of memberButtons) {
       expect(button).toHaveAttribute("aria-pressed", "false");
       expect(button.className).not.toContain("is-active");
+    }
+  });
+});
+
+describe("SessionSubagentPanel timer gate", () => {
+  beforeEach(() => {
+    focusState.windowFocused = true;
+  });
+
+  it("省略 isActive 默认推进；isActive=false 与 windowFocused=false 停止计时，恢复 true 时立即刷新 Date.now()", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(100_000);
+      const subagents: SubagentDisplayItem[] = [
+        makeSubagentItem({
+          subagentId: "sub-run",
+          title: "侧栏计时器",
+          status: "running",
+          isRunning: true,
+          startedAtMs: 100_000,
+        }),
+      ];
+
+      const { rerender } = render(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentPanel subagents={subagents} />
+        </I18nProvider>,
+      );
+      expect(screen.getByText("<1s")).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+      expect(screen.getByText("2s")).toBeInTheDocument();
+
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentPanel isActive={false} subagents={subagents} />
+        </I18nProvider>,
+      );
+      act(() => {
+        vi.advanceTimersByTime(4_000);
+      });
+      expect(screen.getByText("2s")).toBeInTheDocument();
+
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentPanel isActive={true} subagents={subagents} />
+        </I18nProvider>,
+      );
+      expect(screen.getByText("6s")).toBeInTheDocument();
+
+      focusState.windowFocused = false;
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentPanel isActive={true} subagents={subagents} />
+        </I18nProvider>,
+      );
+      act(() => {
+        vi.advanceTimersByTime(3_000);
+      });
+      expect(screen.getByText("6s")).toBeInTheDocument();
+
+      focusState.windowFocused = true;
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentPanel isActive={true} subagents={subagents} />
+        </I18nProvider>,
+      );
+      expect(screen.getByText("9s")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("isActive=true 且 windowFocused=true 时，仅已完成子代理或传入 teamMembers 时均不注册 1s 定时器", () => {
+    vi.useFakeTimers();
+    const setIntervalSpy = vi.spyOn(window, "setInterval");
+    try {
+      vi.setSystemTime(100_000);
+      const completedSubagents: SubagentDisplayItem[] = [
+        makeSubagentItem({
+          subagentId: "sub-done",
+          title: "已完成侧栏项",
+          status: "completed",
+          isRunning: false,
+          startedAtMs: 90_000,
+          endedAtMs: 95_000,
+        }),
+        makeSubagentItem({
+          subagentId: "sub-no-start",
+          title: "缺开始时间运行项",
+          status: "running",
+          isRunning: true,
+          startedAtMs: null,
+        }),
+      ];
+
+      const { rerender } = render(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentPanel
+            isActive={true}
+            subagents={completedSubagents}
+          />
+        </I18nProvider>,
+      );
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+
+      const runningSubagents: SubagentDisplayItem[] = [
+        makeSubagentItem({
+          subagentId: "sub-run-with-team",
+          title: "运行中子代理",
+          status: "running",
+          isRunning: true,
+          startedAtMs: 90_000,
+        }),
+      ];
+      const teamMembers: TeamMemberCardItem[] = [
+        {
+          nodeId: "n-run",
+          name: "架构师",
+          status: "running",
+          sessionId: 501,
+        },
+        {
+          nodeId: "n-done",
+          name: "调研员",
+          status: "succeeded",
+          sessionId: 502,
+        },
+      ];
+
+      rerender(
+        <I18nProvider initialLocale="zh">
+          <SessionSubagentPanel
+            isActive={true}
+            subagents={runningSubagents}
+            teamMembers={teamMembers}
+          />
+        </I18nProvider>,
+      );
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      setIntervalSpy.mockRestore();
+      vi.useRealTimers();
     }
   });
 });

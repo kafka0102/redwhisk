@@ -12,7 +12,10 @@ import type { AgentSessionListItem } from "../agent-session-commands";
 import type { AgentsSessionPane } from "../session-pane/agents-session-pane";
 import type { useSessionSubagentsState } from "../session-pane/use-session-subagents-state";
 import type { SessionWorkspaceMemberTab } from "../session-workspace/session-workspace-tabs";
-import type { SessionSidePanelTab } from "../session-workspace/session-workspace-types";
+import type {
+  SessionSidePanelTab,
+  SessionWorkspaceTabKind,
+} from "../session-workspace/session-workspace-types";
 import type { useSessionWorkspaceCache } from "../session-workspace/use-session-workspace-cache";
 import type { useSessionLifecycleActions } from "../use-session-lifecycle-actions";
 import type { useSessionToolTabs } from "../use-session-tool-tabs";
@@ -85,6 +88,7 @@ export function resolveMemberTabSwitchMeta(a: {
 }
 
 export interface TeamCollabWorkspaceActions {
+  isActive?: boolean;
   onOpenFilePath: (filePath: string, sourceSessionId?: number | null) => void;
   onOpenDiffPath: (filePath: string, sourceSessionId?: number | null) => void;
   onOpenChangesDrawer: () => void;
@@ -114,14 +118,17 @@ function openSessionWorkspacePath(
 
 function buildTeamCollabWorkspaceActions(input: {
   selectedSessionId: number;
+  isActive: boolean;
   workspaceCache: Pick<
     WorkspaceCache,
     "openFilePathForSession" | "openChangePathForSession" | "setSidePanelTab"
   >;
   setIsSidePanelOpen: Dispatch<SetStateAction<boolean>>;
 }): TeamCollabWorkspaceActions {
-  const { selectedSessionId, workspaceCache, setIsSidePanelOpen } = input;
+  const { selectedSessionId, isActive, workspaceCache, setIsSidePanelOpen } =
+    input;
   return {
+    isActive,
     onOpenFilePath: (filePath, sourceSessionId) =>
       openSessionWorkspacePath(
         workspaceCache.openFilePathForSession,
@@ -188,6 +195,7 @@ interface BuildPanePropsInput {
   executionMeta: ExecutionDisplayMeta | undefined;
   linkedIssue: PaneProps["linkedIssue"];
   isActivityVisible: boolean;
+  activeWorkspaceTab?: SessionWorkspaceTabKind;
   isSidePanelOpen: boolean;
   setIsSidePanelOpen: Dispatch<SetStateAction<boolean>>;
   isTransitionMenuOpen: boolean;
@@ -224,6 +232,9 @@ export function buildAgentsSessionPaneProps(a: BuildPanePropsInput): PaneProps {
     ? a.renderTeamCollabContent(
         buildTeamCollabWorkspaceActions({
           selectedSessionId: sid,
+          isActive:
+            a.isActivityVisible &&
+            (a.activeWorkspaceTab ?? "session") === "session",
           workspaceCache: a.workspaceCache,
           setIsSidePanelOpen: a.setIsSidePanelOpen,
         }),

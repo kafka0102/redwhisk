@@ -1,6 +1,14 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const focusState = vi.hoisted(() => ({
+  windowFocused: true,
+}));
+
+vi.mock("../../../shared/window/use-window-focus", () => ({
+  useWindowFocus: () => focusState.windowFocused,
+}));
 
 import type { MessageStreamEntry } from "./message-stream-types";
 import type { SubagentDisplayItem } from "./subagent-roster";
@@ -327,5 +335,154 @@ describe("SubagentActivityGroupCard", () => {
     expect(screen.getByText("Running")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Agent/i }));
     expect(onOpenSubagentTab).toHaveBeenCalledWith("child-only");
+  });
+});
+
+describe("SubagentActivityGroupCard timer gate", () => {
+  beforeEach(() => {
+    focusState.windowFocused = true;
+  });
+
+  it("省略 isActive 时默认每秒推进计时；isActive=false 时停止推进，恢复 true 时立即刷新 Date.now()", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(10_000);
+      const entry = buildCollabEntry("c-timer", ["sub-timer"]);
+      const subagents: SubagentDisplayItem[] = [
+        buildDisplayItem({
+          subagentId: "sub-timer",
+          title: "计时器子代理",
+          status: "running",
+          isRunning: true,
+          startedAtMs: 10_000,
+        }),
+      ];
+
+      const { rerender } = render(
+        <SubagentActivityGroupCard entries={[entry]} subagents={subagents} />,
+      );
+      expect(screen.getByText("<1s")).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+      expect(screen.getByText("2s")).toBeInTheDocument();
+
+      rerender(
+        <SubagentActivityGroupCard
+          entries={[entry]}
+          subagents={subagents}
+          isActive={false}
+        />,
+      );
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(screen.getByText("2s")).toBeInTheDocument();
+
+      rerender(
+        <SubagentActivityGroupCard
+          entries={[entry]}
+          subagents={subagents}
+          isActive={true}
+        />,
+      );
+      expect(screen.getByText("7s")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("windowFocused=false 时停止计时，恢复 true 时立即刷新 Date.now()", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(20_000);
+      const entry = buildCollabEntry("c-focus", ["sub-focus"]);
+      const subagents: SubagentDisplayItem[] = [
+        buildDisplayItem({
+          subagentId: "sub-focus",
+          title: "失焦测试子代理",
+          status: "running",
+          isRunning: true,
+          startedAtMs: 20_000,
+        }),
+      ];
+
+      focusState.windowFocused = false;
+      const { rerender } = render(
+        <SubagentActivityGroupCard entries={[entry]} subagents={subagents} />,
+      );
+      expect(screen.getByText("<1s")).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(4_000);
+      });
+      expect(screen.getByText("<1s")).toBeInTheDocument();
+
+      focusState.windowFocused = true;
+      rerender(
+        <SubagentActivityGroupCard entries={[entry]} subagents={subagents} />,
+      );
+      expect(screen.getByText("4s")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("isActive=true 且 windowFocused=true 时，仅已完成或缺少 startedAtMs 的子代理不注册 1s 定时器", () => {
+    vi.useFakeTimers();
+    const setIntervalSpy = vi.spyOn(window, "setInterval");
+    try {
+      vi.setSystemTime(30_000);
+      const completedEntry = buildCollabEntry("c-done", ["sub-done"], {
+        status: "completed",
+      });
+      const completedSubagents: SubagentDisplayItem[] = [
+        buildDisplayItem({
+          subagentId: "sub-done",
+          title: "已完成子代理",
+          status: "completed",
+          isRunning: false,
+          startedAtMs: 20_000,
+          endedAtMs: 25_000,
+        }),
+      ];
+
+      const { rerender } = render(
+        <SubagentActivityGroupCard
+          entries={[completedEntry]}
+          isActive={true}
+          subagents={completedSubagents}
+        />,
+      );
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+
+      const runningNoStartEntry = buildCollabEntry("c-no-start", [
+        "sub-no-start",
+      ]);
+      const runningNoStartSubagents: SubagentDisplayItem[] = [
+        buildDisplayItem({
+          subagentId: "sub-no-start",
+          title: "无开始时间子代理",
+          status: "running",
+          isRunning: true,
+          startedAtMs: null,
+        }),
+      ];
+
+      rerender(
+        <SubagentActivityGroupCard
+          entries={[runningNoStartEntry]}
+          isActive={true}
+          subagents={runningNoStartSubagents}
+        />,
+      );
+      expect(setIntervalSpy).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      setIntervalSpy.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,7 +1,9 @@
 import { Clock } from "lucide-react";
-import { useEffect, useState, type ReactElement } from "react";
+import { useCallback, useState, type ReactElement } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
+import { useWindowFocus } from "../../../shared/window/use-window-focus";
+import { useConditionalPolling } from "../../../shared/workspace/use-conditional-polling";
 import {
   SUBAGENT_STATUS_I18N_KEY,
   formatSubagentElapsed,
@@ -31,6 +33,7 @@ export interface TeamMemberCardItem {
 interface SessionSubagentPanelProps {
   subagents: readonly SubagentDisplayItem[];
   activeSubagentId?: string | null;
+  isActive?: boolean;
   onOpenSubagentTab?: (subagentId: string) => void;
   teamMembers?: readonly TeamMemberCardItem[];
   activeMemberSessionId?: number | null;
@@ -97,26 +100,29 @@ function formatSubagentStartedAt(
 export function SessionSubagentPanel({
   subagents,
   activeSubagentId = null,
+  isActive = true,
   onOpenSubagentTab,
   teamMembers,
   activeMemberSessionId = null,
   onOpenMemberTab,
 }: SessionSubagentPanelProps): ReactElement {
   const { locale, t } = useI18n();
+  const isWindowFocused = useWindowFocus();
   const [nowMs, setNowMs] = useState(() => Date.now());
   const hasRunningTimer =
     teamMembers === undefined &&
     subagents.some(
       (item) => item.status === "running" && item.startedAtMs != null,
     );
+  const refreshNow = useCallback(() => {
+    setNowMs(Date.now());
+  }, []);
 
-  useEffect(() => {
-    if (!hasRunningTimer) {
-      return;
-    }
-    const timerId = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timerId);
-  }, [hasRunningTimer]);
+  useConditionalPolling({
+    refresh: refreshNow,
+    intervalMs: 1_000,
+    isActive: hasRunningTimer && isActive && isWindowFocused,
+  });
 
   if (teamMembers !== undefined) {
     const activeMembers = teamMembers.filter(

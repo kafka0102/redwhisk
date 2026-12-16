@@ -195,15 +195,18 @@ export function useAgentMessageStream({
 
     const subscribe = async () => {
       try {
-        unlisten = await subscribeAgentSessionStream((envelope) => {
-          if (
-            envelope.projectId !== projectId ||
-            envelope.sessionId !== sessionId
-          ) {
-            return;
-          }
-          dispatchStreamEvent(envelope.event, envelope.logOffset);
-        });
+        unlisten = await subscribeAgentSessionStream(
+          (envelope) => {
+            if (
+              envelope.projectId !== projectId ||
+              envelope.sessionId !== sessionId
+            ) {
+              return;
+            }
+            dispatchStreamEvent(envelope.event, envelope.logOffset);
+          },
+          { sessionId },
+        );
         if (isDisposed) {
           unlisten?.();
           unlisten = null;

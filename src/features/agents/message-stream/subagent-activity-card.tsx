@@ -4,9 +4,11 @@
 // 结合花名册状态用 `sortSubagents` 排序（运行中置顶），支持点击打开独立 Tab。
 
 import { ArrowUpRight } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import { useI18n } from "../../../shared/i18n/i18n";
+import { useWindowFocus } from "../../../shared/window/use-window-focus";
+import { useConditionalPolling } from "../../../shared/workspace/use-conditional-polling";
 import type { MessageStreamEntry } from "./message-stream-types";
 import { buildSubagentActivityRows } from "./subagent-activity-rows";
 import {
@@ -21,6 +23,7 @@ export interface SubagentActivityGroupCardProps {
   subagents?: readonly SubagentDisplayItem[];
   agentLabel?: string | null;
   activeSubagentId?: string | null;
+  isActive?: boolean;
   onOpenSubagentTab?: (subagentId: string) => void;
 }
 
@@ -30,9 +33,11 @@ export function SubagentActivityGroupCard({
   subagents = [],
   agentLabel = null,
   activeSubagentId = null,
+  isActive = true,
   onOpenSubagentTab,
 }: SubagentActivityGroupCardProps) {
   const { t } = useI18n();
+  const isWindowFocused = useWindowFocus();
   const rows = useMemo(
     () => buildSubagentActivityRows(entries, subagents),
     [entries, subagents],
@@ -41,12 +46,15 @@ export function SubagentActivityGroupCard({
   const hasRunningTimer = rows.some(
     (row) => row.status === "running" && row.startedAtMs != null,
   );
+  const refreshNow = useCallback(() => {
+    setNowMs(Date.now());
+  }, []);
 
-  useEffect(() => {
-    if (!hasRunningTimer) return;
-    const timerId = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timerId);
-  }, [hasRunningTimer]);
+  useConditionalPolling({
+    refresh: refreshNow,
+    intervalMs: 1_000,
+    isActive: hasRunningTimer && isActive && isWindowFocused,
+  });
 
   if (rows.length === 0) return null;
   const runningCount = rows.filter((row) => row.status === "running").length;

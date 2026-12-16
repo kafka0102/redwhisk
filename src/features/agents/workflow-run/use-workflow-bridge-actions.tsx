@@ -138,6 +138,7 @@ export function useWorkflowBridgeActions({
             <TeamCollabOverviewPanel
               key={selectedRun.run.id}
               detail={selectedRun}
+              isActive={actions.isActive ?? true}
               pendingNodeId={pendingNodeId}
               sessions={sessions}
               onNoticeError={onNoticeError}
