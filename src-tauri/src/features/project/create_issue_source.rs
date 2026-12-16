@@ -1,17 +1,45 @@
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use rusqlite::Connection;
 
 use crate::db::project_issue_source_repository::{
     resolve_settings, ProjectIssueSourceError, ProjectIssueSourceRepository,
 };
+use crate::git::forge::{resolve_forge_remote_identity, ForgeHost};
 use crate::types::errors::CommandError;
 use crate::types::project::ProjectSummary;
 use crate::types::project::{CreateProjectIssueSourceInput, ValidatedExistingProject};
 use crate::types::project_issue_source::{
-    IssueCreateSource, IssueDisplayMode, IssueProgressMode, IssueSourceMode, IssueSyncScope,
-    ProjectIssueConnection, ProjectIssueSourceSettings, UpdateProjectIssueSourceSettings,
+    ForgeProvider, IssueCreateSource, IssueDisplayMode, IssueProgressMode, IssueSourceMode,
+    IssueSyncScope, ProjectIssueConnection, ProjectIssueSourceSettings,
+    UpdateProjectIssueSourceSettings,
 };
 
 use super::issue_source::{database_error, project_not_found, validation_error};
+
+pub(crate) fn backfill_forge_connection_from_repo(
+    connection: &Connection,
+    project_id: i64,
+    repo_dir: &Path,
+    checked_at: i64,
+) -> rusqlite::Result<bool> {
+    let Some(identity) = resolve_forge_remote_identity(repo_dir) else {
+        return Ok(false);
+    };
+    let provider = match identity.host {
+        ForgeHost::Github => ForgeProvider::Github,
+        ForgeHost::Gitlab => ForgeProvider::Gitlab,
+        ForgeHost::None => return Ok(false),
+    };
+    ProjectIssueSourceRepository::new(connection).seed_connection_identity_if_missing(
+        project_id,
+        provider,
+        &identity.host_url,
+        &identity.repo_path,
+        checked_at,
+    )
+}
 
 pub(crate) fn ensure_issue_source_accepted(
     connection: &Connection,
@@ -32,12 +60,29 @@ pub(crate) fn ensure_issue_source_accepted(
 pub(crate) fn write_issue_source(
     connection: &Connection,
     project_id: i64,
+    repo_path: &Path,
     input: &CreateProjectIssueSourceInput,
 ) -> Result<(), CommandError> {
-    ProjectIssueSourceRepository::new(connection)
+    let updated = ProjectIssueSourceRepository::new(connection)
         .update(patch(project_id, input))
         .map_err(map_issue_error)?;
+    if updated.issue_source_mode != IssueSourceMode::Local {
+        backfill_forge_connection_from_repo(
+            connection,
+            project_id,
+            repo_path,
+            current_epoch_millis(),
+        )
+        .map_err(database_error)?;
+    }
     Ok(())
+}
+
+fn current_epoch_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 pub(crate) fn matched_project(

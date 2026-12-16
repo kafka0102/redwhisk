@@ -38,9 +38,21 @@ pub(crate) fn sync_connected_issues_with_secrets(
     now_ms: i64,
     secret_store: &dyn SecretStore,
 ) -> Result<IssueSyncResult, CommandError> {
-    let settings = ProjectIssueSourceRepository::new(connection)
+    let mut settings = ProjectIssueSourceRepository::new(connection)
         .get(project_id)
         .map_err(persistence)?;
+    if settings.as_ref().is_some_and(|s| {
+        s.issue_source_mode != IssueSourceMode::Local
+            && !ProjectIssueSourceRepository::has_complete_connection_identity(&s.connection)
+    }) && crate::features::project::backfill_forge_connection_from_repo(
+        connection, project_id, &repo_dir, now_ms,
+    )
+    .map_err(persistence)?
+    {
+        settings = ProjectIssueSourceRepository::new(connection)
+            .get(project_id)
+            .map_err(persistence)?;
+    }
     let has_enabled_multica =
         crate::features::issue::multica::sync::has_enabled_multica_sources(connection, project_id)?;
     let provider = settings.as_ref().and_then(|s| s.connection.provider);

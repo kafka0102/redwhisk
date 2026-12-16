@@ -42,6 +42,7 @@ mod issue_source_settings_tests;
 #[cfg(test)]
 mod project_management_tests;
 
+pub(crate) use create_issue_source::backfill_forge_connection_from_repo;
 pub use service::ProjectService;
 
 #[cfg(test)]

@@ -229,6 +229,69 @@ impl<'connection> ProjectIssueSourceRepository<'connection> {
         Ok(())
     }
 
+    pub fn has_complete_connection_identity(connection: &ProjectIssueConnection) -> bool {
+        let host_ok = connection
+            .host_url
+            .as_deref()
+            .map(normalize_forge_host)
+            .is_some_and(|host| !host.is_empty());
+        let repo_ok = connection
+            .repo_path
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|repo| !repo.is_empty());
+        connection.provider.is_some() && host_ok && repo_ok
+    }
+
+    pub fn seed_connection_identity_if_missing(
+        &self,
+        project_id: i64,
+        provider: ForgeProvider,
+        host_url: &str,
+        repo_path: &str,
+        checked_at: i64,
+    ) -> rusqlite::Result<bool> {
+        let trimmed_host = host_url.trim();
+        let trimmed_repo = repo_path.trim();
+        if normalize_forge_host(trimmed_host).is_empty() || trimmed_repo.is_empty() {
+            return Ok(false);
+        }
+        let current = self.read_connection(project_id)?;
+        if Self::has_complete_connection_identity(&current) {
+            return Ok(false);
+        }
+        with_savepoint(self.connection, "seed_project_forge_connection", || {
+            self.connection.execute(
+                "INSERT INTO project_forge_connections (
+                    project_id, provider, host_url, repo_path, login, auth_kind, auth_status,
+                    scopes_json, cli_installed, cli_authenticated, checked_at
+                 ) VALUES (?1, ?2, ?3, ?4, NULL, 'cli', 'unknown', '[]', 0, 0, ?5)
+                 ON CONFLICT(project_id) DO UPDATE SET
+                    provider = excluded.provider,
+                    host_url = excluded.host_url,
+                    repo_path = excluded.repo_path,
+                    login = NULL,
+                    auth_kind = 'cli',
+                    auth_status = 'unknown',
+                    scopes_json = '[]',
+                    cli_installed = 0,
+                    cli_authenticated = 0,
+                    checked_at = excluded.checked_at",
+                params![
+                    project_id,
+                    provider.as_str(),
+                    trimmed_host,
+                    trimmed_repo,
+                    checked_at,
+                ],
+            )?;
+            if let Some(settings) = self.get(project_id)? {
+                self.sync_default_source_from_settings(&settings)?;
+            }
+            Ok(true)
+        })
+    }
+
     fn read_connection(&self, project_id: i64) -> rusqlite::Result<ProjectIssueConnection> {
         let row = self
             .connection

@@ -318,3 +318,70 @@ const GITLAB_MR_LIST: &str = r#"[
   {"id":303,"iid":303,"title":"Merged","description":"","state":"merged","draft":false,"merged_at":"2026-11-06T15:00:00Z","web_url":"https://gitlab.com/acme/redwhisk/-/merge_requests/303","updated_at":"2026-11-07T14:00:00Z","author":{"username":"lin"},"source_branch":"feat/merged","target_branch":"main"},
   {"id":304,"iid":304,"title":"Closed","description":"","state":"closed","draft":false,"merged_at":null,"web_url":"https://gitlab.com/acme/redwhisk/-/merge_requests/304","updated_at":"2026-11-07T14:00:00Z","author":{"username":"lin"},"source_branch":"feat/closed","target_branch":"main"}
 ]"#;
+
+#[test]
+fn sync_connected_change_requests_backfills_missing_forge_connection() {
+    let repos = tempfile::TempDir::new().expect("repos");
+    let repo_dir = repos.path().join("seida");
+    std::fs::create_dir_all(&repo_dir).expect("repo dir");
+    assert!(std::process::Command::new("git")
+        .arg("init")
+        .arg(&repo_dir)
+        .status()
+        .expect("git init")
+        .success());
+    assert!(std::process::Command::new("git")
+        .args([
+            "-C",
+            repo_dir.to_str().expect("path"),
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/kafka0102/seida.git",
+        ])
+        .status()
+        .expect("git remote")
+        .success());
+
+    let connection = open_memory();
+    connection
+        .execute(
+            "INSERT INTO projects (name, repo_path, created_at, last_opened_at, issue_source_mode, issue_sync_scope)
+             VALUES ('seida', ?1, 1, 1, 'mixed', 'assigned_to_me')",
+            params![repo_dir.to_string_lossy().as_ref()],
+        )
+        .expect("project");
+    let project_id = connection.last_insert_rowid();
+
+    let (result, invocations) =
+        crate::features::issue::github_issue_mirror::with_scripted_forge_output(
+            vec![Ok("[]".to_string())],
+            || {
+                super::sync::sync_connected_change_requests(
+                    &connection,
+                    project_id,
+                    repo_dir,
+                    CLOCK_MS,
+                )
+                .expect("sync cr")
+            },
+        );
+    assert_eq!(result.outcome, super::ChangeRequestSyncOutcome::Synced);
+    assert_eq!(invocations.len(), 1);
+    assert_eq!(invocations[0].program, "gh");
+    let (provider, host_url, repo_path): (String, String, String) = connection
+        .query_row(
+            "SELECT provider, host_url, repo_path FROM project_forge_connections WHERE project_id = ?1",
+            params![project_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .expect("backfilled connection");
+    assert_eq!(
+        (provider, host_url, repo_path),
+        (
+            "github".into(),
+            "https://github.com".into(),
+            "kafka0102/seida".into()
+        )
+    );
+}

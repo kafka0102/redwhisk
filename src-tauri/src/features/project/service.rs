@@ -77,7 +77,12 @@ impl<'connection> ProjectService<'connection> {
                     forge_host,
                 )
                 .map_err(project_database_error)?;
-            write_issue_source(&transaction, project.id, &input.issue_source)?;
+            write_issue_source(
+                &transaction,
+                project.id,
+                &validated_repo.repo_path,
+                &input.issue_source,
+            )?;
             transaction.commit().map_err(project_database_error)?;
             return Ok(populate_code_workspaces(project));
         }
@@ -102,7 +107,12 @@ impl<'connection> ProjectService<'connection> {
             )
             .map_err(project_database_error)?;
         if transaction.changes() > 0 {
-            write_issue_source(&transaction, project.id, &input.issue_source)?;
+            write_issue_source(
+                &transaction,
+                project.id,
+                &validated_repo.repo_path,
+                &input.issue_source,
+            )?;
         }
         transaction.commit().map_err(project_database_error)?;
         Ok(populate_code_workspaces(project))

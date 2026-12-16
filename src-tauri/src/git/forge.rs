@@ -94,6 +94,28 @@ pub struct ForgeRemoteStatus {
     pub repo_default_branch: Option<String>,
 }
 
+/// 只读 git remote 的连接身份，不启动 gh / glab。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgeRemoteIdentity {
+    pub host: ForgeHost,
+    pub host_url: String,
+    pub repo_path: String,
+}
+
+pub fn resolve_forge_remote_identity(repo_path: &Path) -> Option<ForgeRemoteIdentity> {
+    let remote = inspect_forge_remote(repo_path);
+    let label = remote.remote_label?;
+    let (host_name, repo_slug) = label.split_once('/')?;
+    if remote.host == ForgeHost::None || host_name.is_empty() || repo_slug.is_empty() {
+        return None;
+    }
+    Some(ForgeRemoteIdentity {
+        host: remote.host,
+        host_url: format!("https://{host_name}"),
+        repo_path: repo_slug.to_string(),
+    })
+}
+
 pub fn inspect_forge(repo_path: &Path) -> ForgeStatus {
     let remote = inspect_forge_remote(repo_path);
     let Some(cli) = remote.host.cli_name() else {

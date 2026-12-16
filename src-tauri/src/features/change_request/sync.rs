@@ -73,10 +73,22 @@ pub(crate) fn sync_connected_change_requests(
     repo_dir: std::path::PathBuf,
     now_ms: i64,
 ) -> Result<ChangeRequestSyncResult, CommandError> {
-    let provider = ProjectIssueSourceRepository::new(connection)
+    let mut settings = ProjectIssueSourceRepository::new(connection)
         .get(project_id)
-        .map_err(persistence)?
-        .and_then(|settings| settings.connection.provider);
+        .map_err(persistence)?;
+    if settings.as_ref().is_some_and(|s| {
+        s.issue_source_mode != IssueSourceMode::Local
+            && !ProjectIssueSourceRepository::has_complete_connection_identity(&s.connection)
+    }) && crate::features::project::backfill_forge_connection_from_repo(
+        connection, project_id, &repo_dir, now_ms,
+    )
+    .map_err(persistence)?
+    {
+        settings = ProjectIssueSourceRepository::new(connection)
+            .get(project_id)
+            .map_err(persistence)?;
+    }
+    let provider = settings.and_then(|settings| settings.connection.provider);
     let forge = crate::features::issue::ProjectIssueForge::new(provider, repo_dir);
     sync_project_change_requests(connection, project_id, &forge, now_ms)
 }
