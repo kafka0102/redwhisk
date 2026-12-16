@@ -488,7 +488,7 @@ echo "==> 支持 --base 别名并在末尾汇总待锁门控摘要"
 cat >"${sample}/scripts/check-diff-gate-checklist.mjs" <<'JS'
 import fs from "node:fs";
 fs.appendFileSync(process.env.GATES_CALLS, "check-diff-gate-checklist.mjs " + process.argv.slice(2).join(" ") + "\n");
-console.log("- src/demo.ts:1 -> [optional-default] flag = false");
+console.log("  - src/demo.ts:1 -> [optional-default] flag = false");
 JS
 : >"${calls_file}"
 base_out="$(

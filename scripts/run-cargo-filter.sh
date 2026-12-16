@@ -18,7 +18,7 @@ usage() {
 聚焦模式先剥离宿主 `REDWHISK_*` 环境变量后执行 `cargo test ... -- --list` 确认过滤至少命中一个测试，再执行真实测试；
 命中用例数超过 `${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}` 且未显式传入 `--test-threads` 时，自动追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 防止高并发 PTY/子进程超时。
 全量模式（`--lib-all`）剥离宿主 `REDWHISK_*` 环境变量后执行全量 `cargo test --lib`；
-未显式传入 `--test-threads` 时，默认追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 防止高并发 PTY/子进程超时。
+未显式传入 `--test-threads` 时，默认追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-1}` 防止高并发 PTY/SQLite I/O 超时抖动。
 `--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试并串行执行（改动 `features/<name>/...` 且存在 `tests/<name>.rs` 时同步执行 `--test <name>`；若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。支持 `--base` 作为 `--from` 别名；传入 `--changed-tests-only` 时，若改动全为 Rust 测试或非测试 `src-tauri/` 文件指纹与上次 `--lib-all` 通过记录一致且存在派生测试切片，则仅运行派生切片（否则安全回落 `--lib-all`）。
 所有模式在执行后均拦截仓库根与 `src-tauri/` 下的未隔离 `.redwhisk/` 残留目录。
 USAGE
@@ -240,7 +240,7 @@ run_lib_all() {
     esac
   done
   if (( ! has_test_threads )); then
-    local default_threads="${REDWHISK_CARGO_TEST_THREADS:-2}"
+    local default_threads="${REDWHISK_CARGO_TEST_THREADS:-1}"
     if (( has_double_dash )); then
       all_args+=("--test-threads=${default_threads}")
     else

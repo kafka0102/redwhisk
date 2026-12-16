@@ -322,7 +322,7 @@ fi
 
 print_pending_gate_summary() {
   local items count
-  items="$(printf '%s\n' "${fe_checklist_output:-}" | grep -E '^- src/' || true)"
+  items="$(printf '%s\n' "${fe_checklist_output:-}" | grep -E '^[[:space:]]*- src/' || true)"
   if [[ -n "${items}" ]]; then
     count="$(printf '%s\n' "${items}" | wc -l | tr -d '[:space:]')"
     printf '\n==> 待锁门控摘要（共 %s 项，交审前请逐条核对删掉即红测试）\n%s\n' "${count}" "${items}"

@@ -58,4 +58,40 @@ git -C "${tmp_dir}" commit -q -m "add css"
 CSS_GATE_REPO_ROOT="${tmp_dir}" node "${checker}" --from "${base_sha}" >/dev/null ||
   fail "--from 模式应通过"
 
+echo "==> 新增非纯色 transition 未加入 prefers-reduced-motion 降级列表时失败"
+cat >"${tmp_dir}/src/app/bad.css" <<'CSS'
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.new-bar { transition: width 0.25s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}
+CSS
+if output="$(CSS_GATE_REPO_ROOT="${tmp_dir}" node "${checker}" 2>&1)"; then
+  fail "新增 .new-bar 非纯色 transition 未加入 prefers-reduced-motion 应失败：${output}"
+fi
+[[ "${output}" == *".new-bar"* ]] || fail "错误信息应指出 .new-bar：${output}"
+
+echo "==> 将 .new-bar 加入 prefers-reduced-motion 后通过"
+cat >"${tmp_dir}/src/app/bad.css" <<'CSS'
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.new-bar { transition: width 0.25s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .spinner,
+  .new-bar { animation: none; transition: none; }
+}
+CSS
+CSS_GATE_REPO_ROOT="${tmp_dir}" node "${checker}" >/dev/null ||
+  fail "将 .new-bar 加入 prefers-reduced-motion 后应通过"
+
+echo "==> 新增仅纯色 transition 放行不误报"
+cat >"${tmp_dir}/src/app/color-only.css" <<'CSS'
+.btn { transition: color 0.15s ease, background-color 0.15s ease; }
+CSS
+CSS_GATE_REPO_ROOT="${tmp_dir}" node "${checker}" >/dev/null ||
+  fail "纯色 transition 应放行"
+
 echo "PASS: CSS 动效降级门禁契约测试全部通过"

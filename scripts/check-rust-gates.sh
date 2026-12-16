@@ -29,12 +29,13 @@ usage() {
   9. check-rust-command-dto.sh
   10. check-rust-session-lease-bypass.sh
   11. check-rust-db-query-guards.sh
-  12. check-diff-gate-checklist.mjs
-  13. check-rust-compile.sh
-  14. check-migration-schema.sh
-  15. check-rust-dto-parity.sh
-  16. check-doc-links.mjs（仅当 src-tauri/ 存在删除或重命名文件时触发）
-  17. 工作区 .redwhisk 残留检查
+  12. check-rust-prod-safety.sh
+  13. check-diff-gate-checklist.mjs
+  14. check-rust-compile.sh
+  15. check-migration-schema.sh
+  16. check-rust-dto-parity.sh
+  17. check-doc-links.mjs（当 src-tauri/ 存在删除/重命名或改动 AGENTS.md / CONTEXT.md / docs/**/*.md 时触发）
+  18. 工作区 .redwhisk 残留检查
 
 check-rust-compile.sh 不看 diff，也不接受 --from。其余 cargo test（--lib / 其他集成测试）不在此入口里。
 USAGE
@@ -96,6 +97,7 @@ run_static_diff check-rust-reason-locales.sh
 run_static_diff check-rust-command-dto.sh
 run_static_diff check-rust-session-lease-bypass.sh
 run_static_diff check-rust-db-query-guards.sh
+run_static_diff check-rust-prod-safety.sh
 
 rc=0
 checklist_output=""
@@ -139,13 +141,19 @@ else
 fi
 
 deleted_or_renamed_rust=""
+changed_doc_files=""
 if [[ -n "${from_ref}" ]]; then
   deleted_or_renamed_rust="$(git diff --name-only --diff-filter=DR "${from_ref}..HEAD" -- src-tauri)"
+  changed_doc_files="$(git diff --name-only --diff-filter=ACMR "${from_ref}..HEAD" | grep -E '^(AGENTS\.md|CONTEXT\.md|docs/.*\.md)$' || true)"
 elif git rev-parse --verify HEAD >/dev/null 2>&1; then
   deleted_or_renamed_rust="$(git diff --name-only --diff-filter=DR HEAD -- src-tauri)"
+  changed_doc_files="$({
+    git diff --name-only --diff-filter=ACMR HEAD
+    git ls-files --others --exclude-standard
+  } | grep -E '^(AGENTS\.md|CONTEXT\.md|docs/.*\.md)$' || true)"
 fi
 
-if [[ -n "${deleted_or_renamed_rust}" ]]; then
+if [[ -n "${deleted_or_renamed_rust}" || -n "${changed_doc_files}" ]]; then
   printf '\n==> %s\n' "check-doc-links.mjs"
   if [[ -n "${from_ref}" ]]; then
     node "${SCRIPT_DIR}/check-doc-links.mjs" --from "${from_ref}"
@@ -153,7 +161,7 @@ if [[ -n "${deleted_or_renamed_rust}" ]]; then
     node "${SCRIPT_DIR}/check-doc-links.mjs"
   fi
 else
-  printf '\n==> %s\n' "check-doc-links.mjs（src-tauri/ 无删除或重命名文件，跳过）"
+  printf '\n==> %s\n' "check-doc-links.mjs（src-tauri/ 无删除或重命名文件且无文档改动，跳过）"
 fi
 
 printf '\n==> %s\n' "工作区 .redwhisk 残留检查"
@@ -171,7 +179,7 @@ if (( redwhisk_residue )); then
 fi
 
 pending_gate_items="$(
-  printf '%s\n' "${checklist_output}" | grep -E '^- src-tauri/' || true
+  printf '%s\n' "${checklist_output}" | grep -E '^[[:space:]]*- src-tauri/' || true
 )"
 if [[ -n "${pending_gate_items}" ]]; then
   pending_gate_count="$(printf '%s\n' "${pending_gate_items}" | wc -l | tr -d '[:space:]')"

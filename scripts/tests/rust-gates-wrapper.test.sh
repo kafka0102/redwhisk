@@ -25,6 +25,7 @@ expected=(
   check-rust-command-dto.sh
   check-rust-session-lease-bypass.sh
   check-rust-db-query-guards.sh
+  check-rust-prod-safety.sh
   check-diff-gate-checklist.mjs
   check-rust-compile.sh
   check-migration-schema.sh
@@ -81,6 +82,7 @@ for sh_script in \
   check-rust-command-dto.sh \
   check-rust-session-lease-bypass.sh \
   check-rust-db-query-guards.sh \
+  check-rust-prod-safety.sh \
   check-migration-schema.sh \
   check-rust-dto-parity.sh; do
   cat >"${sample}/scripts/${sh_script}" <<SH
@@ -133,8 +135,18 @@ fi
 grep -Fxq -- 'check-diff-gate-checklist.mjs --scope rust --fail-on-stacking' "${calls_file}" ||
   fail "未调用 check-diff-gate-checklist.mjs --scope rust --fail-on-stacking：$(cat "${calls_file}")"
 if grep -Fq -- 'check-doc-links.mjs' "${calls_file}"; then
-  fail "无删除或重命名时不应调用 check-doc-links.mjs"
+  fail "无删除或重命名且无文档改动时不应调用 check-doc-links.mjs"
 fi
+
+echo "==> 改动 docs/**/*.md 时联动触发 check-doc-links.mjs"
+mkdir -p "${sample}/docs/architecture-design"
+printf '# contract\n' >"${sample}/docs/architecture-design/tauri-contract.md"
+: >"${calls_file}"
+RUST_GATES_CALLS="${calls_file}" bash "${sample}/scripts/check-rust-gates.sh" --static-only >/dev/null ||
+  fail "新增或改动 docs/*.md 应通过"
+grep -Fxq -- 'check-doc-links.mjs ' "${calls_file}" ||
+  fail "改动 docs/*.md 时应调用 check-doc-links.mjs：$(cat "${calls_file}")"
+rm -rf "${sample}/docs"
 
 rm -f "${sample}/src-tauri/src/old.rs"
 : >"${calls_file}"
@@ -224,7 +236,7 @@ fs.appendFileSync(
   process.env.RUST_GATES_CALLS,
   "check-diff-gate-checklist.mjs " + process.argv.slice(2).join(" ") + "\n",
 );
-console.log("- src-tauri/src/lib.rs:10 -> [compound-gate] a && b");
+console.log("  - src-tauri/src/lib.rs:10 -> [compound-gate] a && b");
 JS
 : >"${calls_file}"
 base_out="$(

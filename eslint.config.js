@@ -5,6 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 import noRawFormPrimitives from "./eslint-rules/no-raw-form-primitives.js";
+import noRawIssueStatusJsx from "./eslint-rules/no-raw-issue-status-jsx.js";
 import noRawTerminalIssueStatus from "./eslint-rules/no-raw-terminal-issue-status.js";
 import noUnboundedGridFr from "./eslint-rules/no-unbounded-grid-fr.js";
 import noWaitforMockCallOnly from "./eslint-rules/no-waitfor-mock-call-only.js";
@@ -32,6 +33,7 @@ export default tseslint.config(
       local: {
         rules: {
           "no-raw-form-primitives": noRawFormPrimitives,
+          "no-raw-issue-status-jsx": noRawIssueStatusJsx,
           "no-raw-terminal-issue-status": noRawTerminalIssueStatus,
           "no-unbounded-grid-fr": noUnboundedGridFr,
           "no-waitfor-mock-call-only": noWaitforMockCallOnly,
@@ -46,6 +48,7 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       "react-refresh/only-export-components": "error",
       "local/no-raw-form-primitives": "error",
+      "local/no-raw-issue-status-jsx": "error",
       "local/no-raw-terminal-issue-status": "error",
       "local/no-unbounded-grid-fr": "error",
       "local/open-html-in-browser-result": "error",
@@ -68,6 +71,7 @@ export default tseslint.config(
     files: ["**/*.test.ts", "**/*.test.tsx"],
     rules: {
       "local/no-raw-form-primitives": "off",
+      "local/no-raw-issue-status-jsx": "off",
       "local/no-raw-terminal-issue-status": "off",
       "local/no-unbounded-grid-fr": "off",
       "local/open-html-in-browser-result": "off",

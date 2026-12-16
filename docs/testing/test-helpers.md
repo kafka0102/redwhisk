@@ -6,7 +6,7 @@
 
 - 前端跨 feature 测试文件同样受 [check-frontend-feature-boundaries.mjs](../../scripts/check-frontend-feature-boundaries.mjs) 静态 `import` / `export` / `import()` 棘轮约束，mock 存量跨 feature 模块须使用 `vi.hoisted()` + `vi.mock("<path>")`（禁止新增静态导入）。
 - 构造 `AgentSessionListItem` 测试数据时统一复用 `src/test/agent-session-fixture.ts` 的 `makeAgentSession`（传 `overrides`）。
-- 构造 `IssueBoardRecord` 测试数据时优先复用 `src/test/issue-fixture.ts` 的 `makeIssueBoardRecord`（传 `overrides`，默认含 `source: "local"`，避免待办卡静默进只读详情）。
+- 构造 `IssueBoardRecord` / 工作流节点测试数据时优先复用集中夹具工厂（`src/test/issue-fixture.ts` 的 `makeIssueBoardRecord` 与各域共享 fixture，后端 Rust 复用 `src-tauri/src/features/workflow/engine/state_machine_test_fixtures.rs`），禁止在新增测试中手写完整对象字面量，降低 DTO 扩展时的跨文件改动成本。
 - jsdom 驱动富文本编辑器（Quill）输入统一复用 `src/test/rich-text-editor-helpers.ts` 的 `setRichTextEditorValue`。
 - 断言确认弹窗（底层为 `role="dialog"` + `[data-slot="alert-dialog-icon"]`，非 `role="alertdialog"`）统一复用 `src/test/alert-dialog-helpers.ts` 的 `expectAlertDialog` / `expectNoAlertDialog`。
 
@@ -35,7 +35,7 @@
 
 ## Rust `tui_start_tests` 并发 I/O 抖动复验
 
-- 执行 `bash scripts/run-cargo-filter.sh --lib-all` 或触及 `src-tauri/src/features/agent_session/` 的 `--changed` 全量 `--lib` 套件时，高并发下 `src-tauri/src/features/agent_session/tui_start_tests/` 偶发 `SqliteFailure(SystemIoFailure, 3850, "disk I/O error")` 等临时目录/SQLite 并发抖动，且 `original_session_tests` 与 `opencode_tui_launch_tests` 的 PTY probe 测试在全量并发下偶发超时。
+- 执行 `bash scripts/run-cargo-filter.sh --lib-all` 时脚本已默认使用 `--test-threads=1`（防止高并发 SQLite `3850` / PTY 探测超时抖动）；触及 `src-tauri/src/features/agent_session/` 且显式提高并发或跑 `--lib` 聚焦切片时，如 `src-tauri/src/features/agent_session/tui_start_tests/`、`original_session_tests`、`opencode_tui_launch_tests` 偶发上述抖动：
 - 若仅上述用例失败，先用 `bash scripts/run-cargo-filter.sh --lib <用例名>`（或对应测试模块过滤名）定向复跑：定向复跑立即通过且与本次改动无语义关联时判定为已知并发 I/O / PTY 抖动（须在回报中如实写明并发失败名与定向复跑结果）；若定向复跑仍失败或命中当前改动模块，则按真实回归处理。
 
 ## 基线复现：区分「既有失败」与「本次引入」

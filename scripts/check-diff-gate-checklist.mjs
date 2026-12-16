@@ -955,6 +955,9 @@ function main() {
     }
     console.warn(msg);
   }
+  console.log(
+    `提示：以上共 ${totalFindings} 项待锁门控，交审前请逐条映射到隔离测试表（删掉即红）。`,
+  );
 }
 
 main();

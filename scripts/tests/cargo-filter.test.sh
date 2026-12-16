@@ -119,31 +119,31 @@ grep -Fq -- 'test --lib --offline -- --test-threads=4' "${calls_file}" ||
 grep -Fq -- 'SESSION=UNSET KIND=UNSET' "${envs_file}" ||
   fail "--lib-all 未剥离宿主 REDWHISK_* 环境变量: $(cat "${envs_file}")"
 
-echo "==> --lib-all 无额外参数时默认追加 -- --test-threads=2"
+echo "==> --lib-all 无额外参数时默认追加 -- --test-threads=1"
 : >"${calls_file}"
 CARGO_BIN="${fake_cargo}" \
   CARGO_CALLS="${calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --lib-all >/dev/null
-[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=2" ]] ||
+[[ "$(cat "${calls_file}")" == "test --lib -- --test-threads=1" ]] ||
   fail "无参数默认并发限制错误: $(cat "${calls_file}")"
 
-echo "==> --lib-all 仅传 --offline（无 --）时默认追加 -- --test-threads=2"
+echo "==> --lib-all 仅传 --offline（无 --）时默认追加 -- --test-threads=1"
 : >"${calls_file}"
 CARGO_BIN="${fake_cargo}" \
   CARGO_CALLS="${calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --lib-all --offline >/dev/null
-[[ "$(cat "${calls_file}")" == "test --lib --offline -- --test-threads=2" ]] ||
+[[ "$(cat "${calls_file}")" == "test --lib --offline -- --test-threads=1" ]] ||
   fail "--offline 默认并发限制错误: $(cat "${calls_file}")"
 
-echo "==> --lib-all 已有 -- --nocapture 时直接追加 --test-threads=2"
+echo "==> --lib-all 已有 -- --nocapture 时直接追加 --test-threads=1"
 : >"${calls_file}"
 CARGO_BIN="${fake_cargo}" \
   CARGO_CALLS="${calls_file}" \
   CARGO_RESULT=one \
   bash "${runner}" --lib-all -- --nocapture >/dev/null
-[[ "$(cat "${calls_file}")" == "test --lib -- --nocapture --test-threads=2" ]] ||
+[[ "$(cat "${calls_file}")" == "test --lib -- --nocapture --test-threads=1" ]] ||
   fail "已有 -- 时并发参数拼接错误: $(cat "${calls_file}")"
 
 echo "==> --lib-all 显式传 --test-threads=4 时不覆盖也不重复"
@@ -302,7 +302,7 @@ CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   fail "--changed 改 lib.rs 应通过"
 [[ "$(wc -l <"${changed_calls}" | tr -d '[:space:]')" == "1" ]] ||
   fail "改 lib.rs 应合并为单次 --lib-all：$(cat "${changed_calls}")"
-grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
   fail "改 lib.rs 未执行 --lib-all：$(cat "${changed_calls}")"
 git -C "${changed_repo}" checkout -q -- src-tauri/src/
 
@@ -316,7 +316,7 @@ CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed >/dev/null ||
   fail "--changed 改 lib.rs + features/issue 应通过"
-grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
   fail "改 lib.rs + features/issue 未执行 --lib-all：$(cat "${changed_calls}")"
 grep -Fq -- 'test --test issue' "${changed_calls}" ||
   fail "改 lib.rs + features/issue 未联动执行 --test issue：$(cat "${changed_calls}")"
@@ -367,7 +367,7 @@ CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   fail "--changed 纯注册变更应通过"
 grep -Fq -- 'test --lib features::workflow::' "${changed_calls}" ||
   fail "纯注册变更未执行受影响 feature 过滤测试：$(cat "${changed_calls}")"
-if grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}"; then
+if grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}"; then
   fail "lib.rs/features/mod.rs 纯注册与导出变更不应升级为 --lib-all：$(cat "${changed_calls}")"
 fi
 
@@ -384,7 +384,7 @@ CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed >/dev/null ||
   fail "--changed features/mod.rs 非纯导出变更应通过"
-grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
   fail "features/mod.rs 新增函数时必须回落 --lib-all：$(cat "${changed_calls}")"
 
 rm -rf "${changed_repo}/src-tauri/src/features/workflow"
@@ -415,7 +415,7 @@ CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed --from HEAD~1 >/dev/null ||
   fail "--changed --from HEAD~1 应通过"
-grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
   fail "--changed --from HEAD~1 未触发 --lib-all"
 grep -Fq -- 'test --test issue' "${changed_calls}" ||
   fail "--changed --from HEAD~1 未触发 --test issue"
@@ -433,8 +433,9 @@ CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed --base HEAD~1 >/dev/null ||
   fail "--changed --base HEAD~1 应通过"
-grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
   fail "--changed --base HEAD~1 应写入并触发 --lib-all"
+if grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}"; then :; fi
 
 : >"${changed_calls}"
 CARGO_FILTER_REPO_ROOT="${changed_repo}" \
@@ -444,7 +445,7 @@ CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed --base HEAD~1 --changed-tests-only >/dev/null ||
   fail "--changed-tests-only 指纹命中应通过"
-if grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}"; then
+if grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}"; then
   fail "指纹与上次 --lib-all 一致时 --changed-tests-only 不应重跑全量：$(cat "${changed_calls}")"
 fi
 grep -Fq -- 'test --test issue' "${changed_calls}" ||
@@ -461,7 +462,7 @@ CARGO_FILTER_REPO_ROOT="${changed_repo}" \
   CARGO_RESULT=one \
   bash "${runner}" --changed --from HEAD~2 --changed-tests-only >/dev/null ||
   fail "非测试指纹变化时应安全回落 --lib-all"
-grep -Fq -- 'test --lib -- --test-threads=2' "${changed_calls}" ||
+grep -Fq -- 'test --lib -- --test-threads=1' "${changed_calls}" ||
   fail "非测试文件变化后 --changed-tests-only 必须回落全量 --lib-all"
 
 echo "==> 遗留 .redwhisk 或 src-tauri/.redwhisk 时拦截失败"

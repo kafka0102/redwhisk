@@ -65,6 +65,7 @@ export function fixture(x = 1, a = false, b = false) {
 TSX
 out="$(run_check)" || fail "默认清单模式应退出 0，实际：${out}"
 grep -Fq 'src/demo/widget.tsx:1 -> [optional-default] showBadge = true' <<<"${out}" || fail "缺少 optional-default 检出：${out}"
+grep -Fq '提示：以上共' <<<"${out}" || fail "缺少结尾提示行：${out}"
 grep -Fq 'src/demo/widget.tsx:2 -> [compound-gate] isReady && (hasItems || showBadge)' <<<"${out}" || fail "缺少 compound-gate 检出：${out}"
 grep -Fq '[1/2] isReady' <<<"${out}" || fail "compound-gate 缺少首项子条件拆分：${out}"
 grep -Fq '[2/2] hasItems || showBadge' <<<"${out}" || fail "compound-gate 缺少次项子条件拆分：${out}"
