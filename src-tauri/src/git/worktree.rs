@@ -120,6 +120,7 @@ pub fn create_worktree_for_branch(
             target_branch,
         ],
     )?;
+    super::worktree_include::copy_worktree_includes(&repo_path, &workspace_path);
 
     Ok(CreatedWorktree {
         target_branch: target_branch.to_string(),
@@ -323,6 +324,7 @@ pub fn restore_worktree_for_branch(
             workspace_branch,
         ],
     )?;
+    super::worktree_include::copy_worktree_includes(&repo_path, workspace_path);
     Ok(())
 }
 
@@ -364,6 +366,7 @@ pub fn recreate_issue_worktree_from_base(
             start_point.as_str(),
         ],
     )?;
+    super::worktree_include::copy_worktree_includes(&repo_path, workspace_path);
     Ok(())
 }
 
