@@ -577,4 +577,20 @@ describe("SingleWindowSidebarSessionRow 三行对齐执行卡片与银白扫光"
       /\.sw-session-meta-branch-name\s*\{[^}]*min-width:\s*0[^}]*overflow:\s*hidden[^}]*text-overflow:\s*ellipsis[^}]*white-space:\s*nowrap/s,
     );
   });
+
+  it("single-window-workbench.css 为 .exec-dot--in-progress 使用完成态蓝点 token 且 .exec-dot--running 保持绿点 token", () => {
+    const css = readFileSync(
+      resolve(
+        process.cwd(),
+        "src/app/single-window/single-window-workbench.css",
+      ),
+      "utf8",
+    );
+    expect(css).toMatch(
+      /\.exec-dot--running\s*\{\s*background:\s*var\(--color-lane-review-marker\);\s*\}/,
+    );
+    expect(css).toMatch(
+      /\.exec-dot--in-progress\s*\{\s*background:\s*var\(--color-lane-completed-marker\);\s*\}/,
+    );
+  });
 });

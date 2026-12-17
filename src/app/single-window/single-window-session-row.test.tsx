@@ -539,12 +539,68 @@ describe("SingleWindowSidebarSessionRow", () => {
     expect(card.querySelector(".sw-session-running-spinner")).toBeNull();
     expect(card.querySelector(".sw-session-row-output")).toBeNull();
     expect(card.querySelector(".sw-session-status-dot--running")).toBeNull();
+    expect(card.querySelector(".exec-dot--running")).toBeNull();
 
     const activeDot = card.querySelector(
-      ".sw-session-row-title .sw-session-dot-slot .exec-dot--running",
+      ".sw-session-row-title .sw-session-dot-slot .exec-dot--in-progress",
     );
     expect(activeDot).not.toBeNull();
     expect(activeDot).toHaveAttribute("aria-label", "会话状态：进行中");
+  });
+
+  it("关联 running Issue 的会话在 turn 空闲（isTurnRunning=false）时显示进行中蓝点，活跃时显示运行中绿点", () => {
+    const idleLinkedSession = makeAgentSession({
+      sessionId: 1792,
+      number: 136,
+      projectId: 1,
+      projectName: "redwhisk",
+      issueId: 1714,
+      issueNumber: 129,
+      issueTitle: "[系统风险] 风险领域与风险类型分类配置管理",
+      issueStatus: "running",
+      title: null,
+      status: "running",
+      isTurnRunning: false,
+      attention: "none",
+      displayMode: "json",
+      agentType: "antigravity",
+      sessionKind: "single_execution",
+    });
+
+    const { rerender, props } = renderSidebar({
+      allSessions: [idleLinkedSession],
+      projectScope: 1,
+      statusTab: "running",
+    });
+
+    const idleCard = screen.getByRole("button", {
+      name: /风险领域与风险类型分类配置管理/,
+    });
+    expect(idleCard.querySelector(".exec-dot--running")).toBeNull();
+    const inProgressDot = idleCard.querySelector(
+      ".sw-session-row-title .sw-session-dot-slot .exec-dot--in-progress",
+    );
+    expect(inProgressDot).not.toBeNull();
+    expect(inProgressDot).toHaveAttribute("aria-label", "会话状态：进行中");
+
+    rerender(
+      <I18nProvider initialLocale="zh">
+        <SingleWindowSidebar
+          {...props}
+          allSessions={[{ ...idleLinkedSession, isTurnRunning: true }]}
+        />
+      </I18nProvider>,
+    );
+
+    const activeCard = screen.getByRole("button", {
+      name: /风险领域与风险类型分类配置管理/,
+    });
+    expect(activeCard.querySelector(".exec-dot--in-progress")).toBeNull();
+    const runningDot = activeCard.querySelector(
+      ".sw-session-row-title .sw-session-dot-slot .exec-dot--running",
+    );
+    expect(runningDot).not.toBeNull();
+    expect(runningDot).toHaveAttribute("aria-label", "会话状态：运行中");
   });
 
   it("SingleWindowSidebarSessionRow 英文环境显示对应执行形态 tooltip 文案", () => {

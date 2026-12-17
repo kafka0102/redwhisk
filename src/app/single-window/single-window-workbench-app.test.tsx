@@ -544,6 +544,7 @@ describe("SingleWindowWorkbenchApp", () => {
           projectId: 1,
           projectName: "redwhisk",
           title: "单窗口运行会话",
+          isTurnRunning: true,
         }),
         makeAgentSession({
           sessionId: 202,

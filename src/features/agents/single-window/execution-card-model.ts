@@ -12,7 +12,11 @@ import {
 } from "./execution-attention";
 
 export type ExecutionKind = "team" | "agent" | "chat";
-export type ExecutionCardStatusTone = "confirm" | "running" | "done";
+export type ExecutionCardStatusTone =
+  | "confirm"
+  | "running"
+  | "in-progress"
+  | "done";
 
 export interface ExecutionDisplayMeta {
   kind: ExecutionKind;
@@ -63,6 +67,19 @@ export function resolveExecutionKind(
   return "chat";
 }
 
+function resolveActiveTone(
+  session: AgentSessionListItem,
+  executionMeta?: ExecutionDisplayMeta | null,
+): "running" | "in-progress" {
+  if (
+    executionMeta?.activeNodeStatus === "running" ||
+    executionMeta?.activeNodeStatus === "waiting_children"
+  ) {
+    return "running";
+  }
+  return session.isTurnRunning === false ? "in-progress" : "running";
+}
+
 function resolveStatusTone(
   session: AgentSessionListItem,
   attentionContext: ExecutionAttentionContext,
@@ -79,14 +96,14 @@ function resolveStatusTone(
     return "confirm";
   }
   if (category === "running") {
-    return "running";
+    return resolveActiveTone(session, executionMeta);
   }
   if (session.status !== "running") {
     return "done";
   }
   return isSessionWaitingConfirmation(session, attentionContext)
     ? "confirm"
-    : "running";
+    : resolveActiveTone(session, executionMeta);
 }
 
 /**

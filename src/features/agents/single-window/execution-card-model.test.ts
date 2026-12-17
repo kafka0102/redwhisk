@@ -236,9 +236,21 @@ describe("resolveExecutionCardViewModel", () => {
         issueId: 10,
         issueStatus: "planning",
         status: "running",
+        isTurnRunning: true,
       }),
     });
     expect(planningRunning.statusTone).toBe("running");
+
+    const planningIdle = resolveExecutionCardViewModel({
+      session: makeAgentSession({
+        sessionId: 404,
+        issueId: 10,
+        issueStatus: "planning",
+        status: "running",
+        isTurnRunning: false,
+      }),
+    });
+    expect(planningIdle.statusTone).toBe("in-progress");
 
     const planningWaitingPerm = resolveExecutionCardViewModel({
       session: makeAgentSession({
@@ -252,5 +264,124 @@ describe("resolveExecutionCardViewModel", () => {
       },
     });
     expect(planningWaitingPerm.statusTone).toBe("confirm");
+  });
+
+  describe("空闲 turn 返回 in-progress 蓝点与小队活跃节点覆盖规则", () => {
+    it("关联 running Issue 且 isTurnRunning=false（如停在提问待答）返回 in-progress，isTurnRunning=true 返回 running", () => {
+      const idleLinkedSession = makeAgentSession({
+        sessionId: 1792,
+        number: 136,
+        projectId: 2,
+        projectName: "itsm-risk",
+        issueId: 1714,
+        issueNumber: 129,
+        issueTitle: "[系统风险] 风险领域与风险类型分类配置管理",
+        issueStatus: "running",
+        agentProfileId: 12,
+        agentProfileName: "Antigravity",
+        agentType: "antigravity",
+        displayMode: "json",
+        status: "running",
+        attention: "none",
+        isTurnRunning: false,
+        sessionKind: "single_execution",
+      });
+
+      expect(
+        resolveExecutionCardViewModel({ session: idleLinkedSession })
+          .statusTone,
+      ).toBe("in-progress");
+
+      expect(
+        resolveExecutionCardViewModel({
+          session: { ...idleLinkedSession, isTurnRunning: true },
+        }).statusTone,
+      ).toBe("running");
+    });
+
+    it("独立会话在 isTurnRunning=false 时返回 in-progress，true 或省略字段时返回 running", () => {
+      const standaloneBase = makeAgentSession({
+        sessionId: 501,
+        issueId: null,
+        issueNumber: null,
+        issueTitle: null,
+        issueStatus: null,
+        title: "独立对话",
+        sessionKind: "standalone",
+        status: "running",
+        attention: "none",
+        isTurnRunning: false,
+      });
+
+      expect(
+        resolveExecutionCardViewModel({ session: standaloneBase }).statusTone,
+      ).toBe("in-progress");
+      expect(
+        resolveExecutionCardViewModel({
+          session: { ...standaloneBase, isTurnRunning: true },
+        }).statusTone,
+      ).toBe("running");
+
+      const legacyStandalone = { ...standaloneBase };
+      Reflect.deleteProperty(legacyStandalone, "isTurnRunning");
+      expect(
+        resolveExecutionCardViewModel({ session: legacyStandalone }).statusTone,
+      ).toBe("running");
+    });
+
+    it("关联 blocked Issue 且 status=running、isTurnRunning=false 时返回 in-progress", () => {
+      const blockedIdle = makeAgentSession({
+        sessionId: 502,
+        issueId: 52,
+        issueStatus: "blocked",
+        status: "running",
+        attention: "none",
+        isTurnRunning: false,
+      });
+
+      expect(
+        resolveExecutionCardViewModel({ session: blockedIdle }).statusTone,
+      ).toBe("in-progress");
+    });
+
+    it("小队模式在宿主 session.isTurnRunning=false 时仅 activeNodeStatus 为 running 或 waiting_children 映射为 running", () => {
+      const teamHostIdle = makeAgentSession({
+        sessionId: 503,
+        issueId: 53,
+        issueStatus: "running",
+        status: "running",
+        attention: "none",
+        isTurnRunning: false,
+        sessionKind: "workflow_node",
+      });
+
+      expect(
+        resolveExecutionCardViewModel({
+          session: teamHostIdle,
+          executionMeta: { kind: "team", activeNodeStatus: "running" },
+        }).statusTone,
+      ).toBe("running");
+
+      expect(
+        resolveExecutionCardViewModel({
+          session: teamHostIdle,
+          executionMeta: { kind: "team", activeNodeStatus: "waiting_children" },
+        }).statusTone,
+      ).toBe("running");
+
+      expect(
+        resolveExecutionCardViewModel({
+          session: teamHostIdle,
+          executionMeta: { kind: "team", activeNodeStatus: "succeeded" },
+        }).statusTone,
+      ).toBe("in-progress");
+
+      expect(
+        resolveExecutionCardViewModel({
+          session: teamHostIdle,
+          executionMeta: { kind: "team" },
+        }).statusTone,
+      ).toBe("in-progress");
+    });
   });
 });

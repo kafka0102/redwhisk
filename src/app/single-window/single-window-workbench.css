@@ -790,6 +790,10 @@
   background: var(--color-lane-review-marker);
 }
 
+.exec-dot--in-progress {
+  background: var(--color-lane-completed-marker);
+}
+
 .exec-dot--done {
   background: var(--color-lane-completed-marker);
 }
