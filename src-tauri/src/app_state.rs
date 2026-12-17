@@ -107,10 +107,11 @@ impl AppState {
     ///
     /// 这是「终止项目运行态」的唯一入口：窗口销毁、主窗口切走项目、应用退出三种触发点共用，
     /// 保证行为一致。终止对象并列为：该项目全部 PTY 会话（项目终端与 TUI 模式 Agent 会话共用
-    /// 同一注册路径）+ 该项目全部结构化 Agent 会话。已无运行态时返回空、不报错。
+    /// 同一注册路径）+ 该项目全部结构化 Agent 会话 + 该项目全部代码语言宿主。已无运行态时返回空、不报错。
     pub fn terminate_project_runtime(&self, project_id: i64) -> Vec<i64> {
         let mut terminated = self.pty_sessions.kill_project(project_id);
         terminated.extend(self.agent_sessions.shutdown_project(project_id));
+        self.code_language_hosts.stop_project(project_id);
         terminated.sort_unstable();
         terminated
     }
@@ -139,6 +140,7 @@ impl AppState {
                 terminated.push((project_id, sessions.len()));
             }
         }
+        self.code_language_hosts.stop_all();
         terminated
     }
 }
