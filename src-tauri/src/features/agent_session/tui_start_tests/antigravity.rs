@@ -307,7 +307,7 @@ fn start_runtime_tui_antigravity_captures_provider_session_id_in_background() {
     let session_id = env.start_tui(&pty, "background capture");
     env.write_summary(provider_session_id);
 
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + crate::agent::test_support::PTY_PROBE_TIMEOUT;
     let repository = AgentSessionRepository::new(&env.database.connection);
     let mut persisted = None;
     while Instant::now() < deadline {

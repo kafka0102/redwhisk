@@ -247,4 +247,87 @@ rm -f "${sample}/src-tauri/src/features/demo/gates.rs" "${sample}/src-tauri/src/
 clean_from_out="$(run_check --base HEAD)" || fail "干净工作区传 --base HEAD 应正常退出 0：${clean_from_out}"
 [[ -z "${clean_from_out}" ]] || fail "干净工作区无改动时应安静无输出，实际：${clean_from_out}"
 
+echo "==> 9. Rust 跨多行 && / || 必须保留首段 [1/N] 与完整子条件且不重复拆行"
+cat >"${sample}/src-tauri/src/multiline_rust.rs" <<'RS'
+pub fn match_multiline(items: &[&str], flag: bool, last: Option<usize>) -> bool {
+    let ok = flag
+        && items.len() > 1;
+    let guarded = items.iter().enumerate().any(|(idx, item)| {
+        if let Some(prev) = last {
+            if idx <= prev {
+                return false;
+            }
+        }
+        !item.is_empty()
+            && items.len() >= 2
+    });
+    if items.len() >= 2
+        && matches!(items.last(), Some(&"x"))
+    {
+        return ok && guarded;
+    }
+    false
+}
+RS
+multi_out="$(run_check --scope rust --files src-tauri/src/multiline_rust.rs)" ||
+  fail "无叠层多行 Rust 应退出 0：${multi_out}"
+grep -Fq 'src-tauri/src/multiline_rust.rs:2 -> [compound-gate]' <<<"${multi_out}" ||
+  fail "缺少多行 let 复合门控首行：${multi_out}"
+grep -Fq '[1/2] flag' <<<"${multi_out}" || fail "多行 let 缺少首段 [1/2] flag：${multi_out}"
+grep -Fq '[2/2] items.len() > 1' <<<"${multi_out}" || fail "多行 let 缺少次段 [2/2]：${multi_out}"
+grep -Fq 'src-tauri/src/multiline_rust.rs:10 -> [compound-gate] !item.is_empty() && items.len() >= 2' <<<"${multi_out}" ||
+  fail "前置 if let 语句块不应吞入后方多行 && 复合门控：${multi_out}"
+grep -Fq 'src-tauri/src/multiline_rust.rs:13 -> [compound-gate]' <<<"${multi_out}" ||
+  fail "缺少多行 if 复合门控首行：${multi_out}"
+grep -Fq '[1/2] items.len() >= 2' <<<"${multi_out}" || fail "多行 if 缺少首段 [1/2]：${multi_out}"
+grep -Fq '[2/2] matches!(items.last(), Some(&"x"))' <<<"${multi_out}" || fail "多行 if 缺少次段 [2/2]：${multi_out}"
+compound_count="$(printf '%s\n' "${multi_out}" | grep -c '\[compound-gate\]' || true)"
+[[ "${compound_count}" == "4" ]] || fail "多行复合门控应精确报告 4 条，实际 ${compound_count}：${multi_out}"
+
+echo "==> 10. Rust 与 TS 空真冗余（is_empty || ...all / length === 0 || ...every）拦截，不同接收者不误报"
+cat >"${sample}/src-tauri/src/vacuous_rust.rs" <<'RS'
+pub fn is_blank_rust(line: &str) -> bool {
+    if line.is_empty()
+        || line.starts_with('#')
+        || line.chars().all(|c| c == ' ' || c == '\t')
+    {
+        return true;
+    }
+    false
+}
+RS
+cat >"${sample}/src-tauri/src/vacuous_rust_ok.rs" <<'RS'
+pub fn diff_recv_rust(a: &str, b: &str) -> bool {
+    a.is_empty() || b.chars().all(|c| c == ' ')
+}
+RS
+set +e
+vac_rust_fail_out="$(run_check --scope rust --files src-tauri/src/vacuous_rust.rs --fail-on-stacking 2>&1)"
+vac_rust_fail_rc=$?
+set -e
+[[ "${vac_rust_fail_rc}" == "1" ]] || fail "Rust 空真冗余应触发 --fail-on-stacking 退出 1：${vac_rust_fail_out}"
+grep -Fq '[stacked-gate]' <<<"${vac_rust_fail_out}" || fail "Rust 空真冗余缺少 [stacked-gate]：${vac_rust_fail_out}"
+run_check --scope rust --files src-tauri/src/vacuous_rust_ok.rs --fail-on-stacking >/dev/null ||
+  fail "不同接收者的 is_empty || chars().all 不应误报"
+
+cat >"${sample}/src/demo/vacuous_ts.ts" <<'TS'
+export function isBlankTs(items: string[]): boolean {
+  return items.length === 0 || items.every((x) => x.trim() === "");
+}
+TS
+cat >"${sample}/src/demo/vacuous_ts_ok.ts" <<'TS'
+export function diffRecvTs(a: string[], b: string[]): boolean {
+  return a.length === 0 || b.every((x) => x === "");
+}
+TS
+set +e
+vac_ts_fail_out="$(run_check --scope frontend --files src/demo/vacuous_ts.ts --fail-on-stacking 2>&1)"
+vac_ts_fail_rc=$?
+set -e
+[[ "${vac_ts_fail_rc}" == "1" ]] || fail "TS 空真冗余应触发 --fail-on-stacking 退出 1：${vac_ts_fail_out}"
+grep -Fq '[stacked-gate]' <<<"${vac_ts_fail_out}" || fail "TS 空真冗余缺少 [stacked-gate]：${vac_ts_fail_out}"
+run_check --scope frontend --files src/demo/vacuous_ts_ok.ts --fail-on-stacking >/dev/null ||
+  fail "TS 不同接收者 length === 0 || every 不应误报"
+rm -f "${sample}/src-tauri/src/multiline_rust.rs" "${sample}/src-tauri/src/vacuous_rust.rs" "${sample}/src-tauri/src/vacuous_rust_ok.rs" "${sample}/src/demo/vacuous_ts.ts" "${sample}/src/demo/vacuous_ts_ok.ts"
+
 echo "PASS: diff 静态核对清单脚本符合预期"

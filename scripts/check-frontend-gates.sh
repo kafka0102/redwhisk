@@ -99,7 +99,7 @@ USAGE
 
 is_full_format_trigger() {
   local path="$1"
-  [[ "${path}" =~ ^(package\.json|pnpm-lock\.yaml|prettier\.config\.mjs|eslint\.config\.js|eslint-rules/|vite\.config\.ts|vitest\.config\.ts|vitest\.browser\.config\.ts|tsconfig(\.node)?\.json|index\.html|\.vscode/extensions\.json|src-tauri/capabilities/.*\.json)$ ]]
+  [[ "${path}" =~ ^(package\.json|pnpm-lock\.yaml|prettier\.config\.mjs|eslint\.config\.js|eslint-rules/|vite\.config\.ts|vitest\.config\.ts|vitest\.browser\.config\.ts|tsconfig(\.node)?\.json|index\.html|src-tauri/capabilities/.*\.json)$ ]]
 }
 
 is_full_lint_trigger() {

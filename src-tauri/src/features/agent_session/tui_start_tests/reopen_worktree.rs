@@ -70,7 +70,7 @@ fn reopen_completed_tui_resumes_in_existing_worktree_directory() {
         )
         .expect("resume in existing worktree");
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let deadline = std::time::Instant::now() + crate::agent::test_support::PTY_PROBE_TIMEOUT;
     let mut cwd = String::new();
     while std::time::Instant::now() < deadline {
         if let Ok(body) = fs::read_to_string(&marker) {

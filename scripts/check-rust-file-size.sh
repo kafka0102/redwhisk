@@ -186,6 +186,8 @@ report_file() {
       printf '  [VIOLATION] %s: %s lines > 阈值 %s\n' "$rel" "$note" "$thr"
     fi
     VIOL=$((VIOL+1))
+  elif [[ "$mode" == "files" ]]; then
+    printf '  [ok] %s (%s / %s lines)\n' "$rel" "$note" "$(threshold_for "$rel")"
   fi
 }
 

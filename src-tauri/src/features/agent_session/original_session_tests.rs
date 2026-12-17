@@ -183,7 +183,7 @@ pub(super) fn write_probe_sleep_script(script_path: &Path, probe_path: &Path) {
 }
 
 pub(super) fn wait_for_probe(probe_path: &Path) -> String {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + crate::agent::test_support::PTY_PROBE_TIMEOUT;
     while Instant::now() < deadline {
         if let Ok(text) = fs::read_to_string(probe_path) {
             return text;

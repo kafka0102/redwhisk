@@ -432,7 +432,7 @@ fn start_runtime_tui_opencode_captures_provider_session_id_in_background() {
     write_opencode_capture_db(home_dir, expected_id, &repo_dir, now_ms);
 
     let repo = AgentSessionRepository::new(&database.connection);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + crate::agent::test_support::PTY_PROBE_TIMEOUT;
     let mut persisted = None;
     while Instant::now() < deadline {
         persisted = repo

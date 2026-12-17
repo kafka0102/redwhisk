@@ -22,7 +22,7 @@ fn write_argv_probe(script_path: &Path, output_path: &Path) {
 }
 
 fn wait_for_probe_args(output_path: &Path) -> Vec<String> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + crate::agent::test_support::PTY_PROBE_TIMEOUT;
     let raw = loop {
         if let Ok(content) = fs::read_to_string(output_path) {
             break content;

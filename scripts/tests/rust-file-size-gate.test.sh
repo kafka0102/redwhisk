@@ -81,6 +81,9 @@ fi
 echo "==> 零写盘计行在不可写 TMPDIR 下仍通过"
 write_allowlist ""
 output="$(TMPDIR="${tmp_dir}/nonexistent-readonly-tmp" run_gate "${small_file}")" || fail "不可写 TMPDIR 下应通过：${output}"
+[[ "${output}" == *"[ok]"* ]] || fail "--files 通过时应输出 [ok] 逐文件行数：${output}"
+[[ "${output}" == *"${small_file}"* ]] || fail "--files 输出缺少文件路径：${output}"
+[[ "${output}" == *"/ 500 lines"* ]] || fail "--files 输出缺少阈值说明：${output}"
 
 echo "==> 语法错误导致 rustfmt 失败时不静默退回原文行数"
 broken="${tmp_dir}/broken.rs"
@@ -107,6 +110,9 @@ out_clean="$(
 )" || fail "工作区干净时 --from HEAD 应退出 0：${out_clean}"
 if [[ "${out_clean}" == *"[告警]"* ]]; then
   fail "工作区干净时 --from HEAD 不应告警：${out_clean}"
+fi
+if [[ "${out_clean}" == *"[ok]"* ]]; then
+  fail "非 --files 模式无违规时不应刷屏输出 [ok]：${out_clean}"
 fi
 
 printf '# readme\n' >"${rfs_git_repo}/README.md"

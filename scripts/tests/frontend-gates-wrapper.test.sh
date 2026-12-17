@@ -660,4 +660,46 @@ if grep -Fq -- 'pnpm test:browser' "${calls_file}"; then
   fail "删除 *.browser.test.tsx 且无样式/基础设施变更时不应传不存在路径给 pnpm test:browser：$(cat "${calls_file}")"
 fi
 
+echo "==> package.json 的 format 脚本中全部非 glob 字面文件路径必须真实存在于仓库"
+node - "${repo_root}" <<'NODE'
+import fs from "node:fs";
+import path from "node:path";
+
+const repoRoot = process.argv[2];
+const pkg = JSON.parse(
+  fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"),
+);
+const formatCmd = pkg?.scripts?.format ?? "";
+const tokens = formatCmd.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+const missing = [];
+let checked = 0;
+
+for (let i = 0; i < tokens.length; i += 1) {
+  const raw = tokens[i];
+  const token = raw.replace(/^["']|["']$/g, "");
+  if (i === 0 && token === "prettier") continue;
+  if (token === "--log-level" || token === "--config") {
+    i += 1;
+    continue;
+  }
+  if (token.startsWith("-")) continue;
+  if (/[*?\[{]/.test(token)) continue;
+  checked += 1;
+  if (!fs.existsSync(path.join(repoRoot, token))) {
+    missing.push(token);
+  }
+}
+
+if (checked === 0) {
+  console.error("FAIL: scripts.format 未解析到任何非 glob 字面路径");
+  process.exit(1);
+}
+if (missing.length > 0) {
+  console.error(
+    `FAIL: package.json scripts.format 引用了不存在的路径: ${missing.join(", ")}`,
+  );
+  process.exit(1);
+}
+NODE
+
 echo "PASS: 前端门禁包装器测试全部通过"

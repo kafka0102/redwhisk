@@ -433,6 +433,35 @@ function inspectFile(relPath, changedLines) {
             compactSnippet(node.getText(sourceFile)),
             subClauses,
           );
+          if (opKind === ts.SyntaxKind.BarBarToken) {
+            const opTexts = operands.map((op) =>
+              op.getText(sourceFile).replace(/\s+/g, " ").trim(),
+            );
+            for (let idx = 0; idx < operands.length; idx += 1) {
+              const text = opTexts[idx];
+              const emptyMatch =
+                text.match(
+                  /^([A-Za-z_$][A-Za-z0-9_$.]*)\.length\s*===?\s*0$/,
+                ) ?? text.match(/^!([A-Za-z_$][A-Za-z0-9_$.]*)\.length$/);
+              if (!emptyMatch) continue;
+              const recv = emptyMatch[1];
+              const hasEvery = opTexts.some(
+                (other, otherIdx) =>
+                  otherIdx !== idx && other.startsWith(`${recv}.every(`),
+              );
+              if (hasEvery) {
+                const opLine =
+                  sourceFile.getLineAndCharacterOfPosition(
+                    operands[idx].getStart(sourceFile),
+                  ).line + 1;
+                addFinding(
+                  "stacked-gate",
+                  opLine,
+                  `空真冗余条件 "${text}" 已被 "${recv}.every(...)" 包含`,
+                );
+              }
+            }
+          }
         }
       }
     }
@@ -739,26 +768,368 @@ function splitTopLevelRustAndClauses(expr) {
   return clauses;
 }
 
-function splitRustLogicalSubClauses(rawLine, maskedLine) {
-  let startOffset = 0;
-  let endOffset = maskedLine.length;
-  const ifMatch = maskedLine.match(/^\s*(?:else\s+)?if\b(?!\s+let\b)\s*/);
-  if (ifMatch) {
-    startOffset = ifMatch[0].length;
-    const braceIdx = maskedLine.lastIndexOf("{");
-    if (braceIdx > startOffset) {
-      endOffset = braceIdx;
+const RUST_EXPR_BOUNDARY_KEYWORDS = new Set([
+  "if",
+  "while",
+  "return",
+  "yield",
+  "break",
+  "match",
+  "else",
+  "in",
+]);
+
+function findMatchingOpenBrace(masked, closeIdx) {
+  let brace = 1;
+  for (let i = closeIdx - 1; i >= 0; i -= 1) {
+    const ch = masked[i];
+    if (ch === "}") brace += 1;
+    else if (ch === "{") {
+      brace -= 1;
+      if (brace === 0) return i;
     }
   }
-  const subRaw = rawLine.slice(startOffset, endOffset);
-  const subMasked = maskedLine.slice(startOffset, endOffset);
+  return -1;
+}
+
+function isStatementOnlyBlockBeforeExpr(masked, openIdx, closeIdx) {
+  const innerTrimmed = masked.slice(openIdx + 1, closeIdx).trimEnd();
+  if (innerTrimmed.endsWith(";")) return true;
+
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  let stmtStart = 0;
+  for (let i = openIdx - 1; i >= 0; i -= 1) {
+    const ch = masked[i];
+    if (ch === ")") paren += 1;
+    else if (ch === "]") bracket += 1;
+    else if (ch === "}") brace += 1;
+    else if (ch === "(") {
+      if (paren > 0) paren -= 1;
+      else {
+        stmtStart = i + 1;
+        break;
+      }
+    } else if (ch === "[") {
+      if (bracket > 0) bracket -= 1;
+      else {
+        stmtStart = i + 1;
+        break;
+      }
+    } else if (ch === "{") {
+      if (brace > 0) brace -= 1;
+      else {
+        stmtStart = i + 1;
+        break;
+      }
+    } else if (paren === 0 && bracket === 0 && brace === 0) {
+      if (ch === ";" || (ch === ">" && masked[i - 1] === "=")) {
+        stmtStart = i + 1;
+        break;
+      }
+    }
+  }
+
+  let header = masked.slice(stmtStart, openIdx).trimStart();
+  const closureHead = header.match(/^\|(?!\|)[^|]*\|\s*/);
+  if (closureHead) {
+    header = header.slice(closureHead[0].length).trimStart();
+  }
+  return /^(?:if|while|for)\b/.test(header);
+}
+
+function findRustLogicalExprStart(masked, opPos) {
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  let exprStart = 0;
+  let terminatedByBlockHeader = false;
+
+  for (let i = opPos - 1; i >= 0; i -= 1) {
+    const ch = masked[i];
+    if (ch === ")") {
+      paren += 1;
+      continue;
+    }
+    if (ch === "]") {
+      bracket += 1;
+      continue;
+    }
+    if (ch === "}") {
+      if (paren === 0 && bracket === 0 && brace === 0) {
+        const openIdx = findMatchingOpenBrace(masked, i);
+        if (
+          openIdx !== -1 &&
+          isStatementOnlyBlockBeforeExpr(masked, openIdx, i)
+        ) {
+          exprStart = i + 1;
+          break;
+        }
+      }
+      brace += 1;
+      continue;
+    }
+    if (ch === "(") {
+      if (paren > 0) {
+        paren -= 1;
+        continue;
+      }
+      exprStart = i + 1;
+      break;
+    }
+    if (ch === "[") {
+      if (bracket > 0) {
+        bracket -= 1;
+        continue;
+      }
+      exprStart = i + 1;
+      break;
+    }
+    if (ch === "{") {
+      if (brace > 0) {
+        brace -= 1;
+        continue;
+      }
+      exprStart = i + 1;
+      break;
+    }
+
+    if (paren !== 0 || bracket !== 0 || brace !== 0) continue;
+
+    if (ch === ";" || ch === ",") {
+      exprStart = i + 1;
+      break;
+    }
+    if (ch === ">" && masked[i - 1] === "=") {
+      exprStart = i + 1;
+      break;
+    }
+    if (ch === "=") {
+      const prev = masked[i - 1] ?? "";
+      const next = masked[i + 1] ?? "";
+      if (
+        prev !== "=" &&
+        prev !== "!" &&
+        prev !== "<" &&
+        prev !== ">" &&
+        next !== "=" &&
+        next !== ">"
+      ) {
+        exprStart = i + 1;
+        break;
+      }
+    }
+    if (ch === ":" && masked[i - 1] !== ":" && masked[i + 1] !== ":") {
+      exprStart = i + 1;
+      break;
+    }
+    if (
+      /[A-Za-z_]/.test(ch) &&
+      !/[A-Za-z0-9_]/.test(masked[i + 1] ?? "")
+    ) {
+      let wordStart = i;
+      while (wordStart > 0 && /[A-Za-z0-9_]/.test(masked[wordStart - 1])) {
+        wordStart -= 1;
+      }
+      const word = masked.slice(wordStart, i + 1);
+      const beforeWord = masked[wordStart - 1] ?? " ";
+      if (
+        RUST_EXPR_BOUNDARY_KEYWORDS.has(word) &&
+        !/[A-Za-z0-9_.:]/.test(beforeWord)
+      ) {
+        exprStart = i + 1;
+        terminatedByBlockHeader = word === "if" || word === "while";
+        break;
+      }
+      i = wordStart;
+    }
+  }
+
+  return { exprStart, terminatedByBlockHeader };
+}
+
+function findRustLogicalExprEnd(masked, opPos, terminatedByBlockHeader) {
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  let exprEnd = masked.length;
+
+  for (let i = opPos + 2; i < masked.length; i += 1) {
+    const ch = masked[i];
+    if (ch === "(") {
+      paren += 1;
+      continue;
+    }
+    if (ch === "[") {
+      bracket += 1;
+      continue;
+    }
+    if (ch === "{") {
+      if (
+        paren === 0 &&
+        bracket === 0 &&
+        brace === 0 &&
+        terminatedByBlockHeader
+      ) {
+        exprEnd = i;
+        break;
+      }
+      brace += 1;
+      continue;
+    }
+    if (ch === ")") {
+      if (paren > 0) {
+        paren -= 1;
+        continue;
+      }
+      exprEnd = i;
+      break;
+    }
+    if (ch === "]") {
+      if (bracket > 0) {
+        bracket -= 1;
+        continue;
+      }
+      exprEnd = i;
+      break;
+    }
+    if (ch === "}") {
+      if (brace > 0) {
+        brace -= 1;
+        continue;
+      }
+      exprEnd = i;
+      break;
+    }
+
+    if (paren !== 0 || bracket !== 0 || brace !== 0) continue;
+
+    if (ch === ";" || ch === ",") {
+      exprEnd = i;
+      break;
+    }
+    if (ch === "=" && masked[i + 1] === ">") {
+      exprEnd = i;
+      break;
+    }
+  }
+
+  return exprEnd;
+}
+
+function splitTopLevelRustSegments(masked, operatorPair) {
+  const segments = [];
+  let paren = 0;
+  let bracket = 0;
+  let brace = 0;
+  let start = 0;
+  for (let i = 0; i < masked.length - 1; i += 1) {
+    const ch = masked[i];
+    if (ch === "(") paren += 1;
+    else if (ch === ")" && paren > 0) paren -= 1;
+    else if (ch === "[") bracket += 1;
+    else if (ch === "]" && bracket > 0) bracket -= 1;
+    else if (ch === "{") brace += 1;
+    else if (ch === "}" && brace > 0) brace -= 1;
+    else if (
+      paren === 0 &&
+      bracket === 0 &&
+      brace === 0 &&
+      ch === operatorPair[0] &&
+      masked[i + 1] === operatorPair[1] &&
+      isRustBinaryLogicalOp(masked, i)
+    ) {
+      segments.push({ start, end: i });
+      start = i + 2;
+      i += 1;
+    }
+  }
+  segments.push({ start, end: masked.length });
+  return segments;
+}
+
+function trimSliceRange(text, start, end) {
+  let s = start;
+  let e = end;
+  while (s < e && /\s/.test(text[s])) s += 1;
+  while (e > s && /\s/.test(text[e - 1])) e -= 1;
+  return { start: s, end: e };
+}
+
+function inspectRustVacuousOrRedundancy(
+  rawExpr,
+  maskedExpr,
+  exprOffset,
+  lineOffsets,
+  changedLines,
+  addFinding,
+) {
+  const orSegments = splitTopLevelRustSegments(maskedExpr, "||").map((seg) =>
+    trimSliceRange(maskedExpr, seg.start, seg.end),
+  );
+  if (orSegments.length >= 2) {
+    const texts = orSegments.map((seg) =>
+      rawExpr.slice(seg.start, seg.end).replace(/\s+/g, " ").trim(),
+    );
+    for (let idx = 0; idx < orSegments.length; idx += 1) {
+      const m = texts[idx].match(
+        /^([A-Za-z_][A-Za-z0-9_.]*)\.is_empty\(\)$/,
+      );
+      if (!m) continue;
+      const recv = m[1];
+      const hasVacuousAll = texts.some((other, otherIdx) => {
+        if (otherIdx === idx) return false;
+        const allMatch = other.match(
+          /^([A-Za-z_][A-Za-z0-9_.]*)(?:\.(?:chars|iter|bytes|into_iter|lines|split_whitespace)\(\))?\.all\(/,
+        );
+        return allMatch !== null && allMatch[1] === recv;
+      });
+      if (hasVacuousAll) {
+        const line = lineAtOffset(lineOffsets, exprOffset + orSegments[idx].start);
+        if (isLineTouched(changedLines, line, line)) {
+          addFinding(
+            "stacked-gate",
+            line,
+            `空真冗余条件 "${recv}.is_empty()" 已被 "${recv}...all(...)" 包含`,
+          );
+        }
+      }
+    }
+  }
+
+  for (const orSeg of orSegments) {
+    const subMasked = maskedExpr.slice(orSeg.start, orSeg.end);
+    const subRaw = rawExpr.slice(orSeg.start, orSeg.end);
+    const andSegments = splitTopLevelRustSegments(subMasked, "&&").map((seg) =>
+      trimSliceRange(subMasked, seg.start, seg.end),
+    );
+    for (const andSeg of andSegments) {
+      const len = andSeg.end - andSeg.start;
+      if (len >= 2 && subMasked[andSeg.start] === "(" && subMasked[andSeg.end - 1] === ")") {
+        const innerMasked = subMasked.slice(andSeg.start + 1, andSeg.end - 1);
+        const innerRaw = subRaw.slice(andSeg.start + 1, andSeg.end - 1);
+        inspectRustVacuousOrRedundancy(
+          innerRaw,
+          innerMasked,
+          exprOffset + orSeg.start + andSeg.start + 1,
+          lineOffsets,
+          changedLines,
+          addFinding,
+        );
+      }
+    }
+  }
+}
+
+function splitRustLogicalSubClauses(rawExpr, maskedExpr) {
   const clauses = [];
   let parens = 0;
   let brackets = 0;
   let braces = 0;
   let segStart = 0;
-  for (let i = 0; i < subMasked.length - 1; i += 1) {
-    const ch = subMasked[i];
+  for (let i = 0; i < maskedExpr.length - 1; i += 1) {
+    const ch = maskedExpr[i];
     if (ch === "(") parens += 1;
     else if (ch === ")" && parens > 0) parens -= 1;
     else if (ch === "[") brackets += 1;
@@ -769,17 +1140,17 @@ function splitRustLogicalSubClauses(rawLine, maskedLine) {
       parens === 0 &&
       brackets === 0 &&
       braces === 0 &&
-      ((ch === "&" && subMasked[i + 1] === "&") ||
-        (ch === "|" && subMasked[i + 1] === "|")) &&
-      isRustBinaryLogicalOp(subMasked, i)
+      ((ch === "&" && maskedExpr[i + 1] === "&") ||
+        (ch === "|" && maskedExpr[i + 1] === "|")) &&
+      isRustBinaryLogicalOp(maskedExpr, i)
     ) {
-      const piece = compactSnippet(subRaw.slice(segStart, i), 64);
+      const piece = compactSnippet(rawExpr.slice(segStart, i), 64);
       if (piece) clauses.push(piece);
       segStart = i + 2;
       i += 1;
     }
   }
-  const tail = compactSnippet(subRaw.slice(segStart), 64);
+  const tail = compactSnippet(rawExpr.slice(segStart), 64);
   if (tail) clauses.push(tail);
   return clauses.length >= 2 ? clauses : null;
 }
@@ -838,26 +1209,84 @@ function inspectRustFile(relPath, changedLines) {
   const fallbackMaskedLines = maskRustLockPoisoningRecovery(masked).split("\n");
   for (let ln = 1; ln <= maskedLines.length; ln += 1) {
     if (cfgTestLines.has(ln) || !isLineTouched(changedLines, ln, ln)) continue;
-    const lineMasked = maskedLines[ln - 1];
     if (fallbackRe.test(fallbackMaskedLines[ln - 1])) {
       addFinding("fallback-chain", ln, compactSnippet(rawLines[ln - 1]));
     }
-    const lineStart = lineOffsets[ln - 1];
-    for (let col = 0; col < lineMasked.length - 1; col += 1) {
-      const pair = lineMasked.slice(col, col + 2);
-      if (
-        (pair === "&&" || pair === "||") &&
-        isRustBinaryLogicalOp(masked, lineStart + col)
-      ) {
-        addFinding(
-          "compound-gate",
-          ln,
-          compactSnippet(rawLines[ln - 1]),
-          splitRustLogicalSubClauses(rawLines[ln - 1], lineMasked),
-        );
-        col += 1;
+  }
+
+  // 跨多行 Rust 二元 && / || 复合门控与空真冗余检查
+  const opPositions = [];
+  for (let idx = 0; idx < masked.length - 1; idx += 1) {
+    const ch = masked[idx];
+    if (
+      (ch === "&" && masked[idx + 1] === "&") ||
+      (ch === "|" && masked[idx + 1] === "|")
+    ) {
+      if (isRustBinaryLogicalOp(masked, idx)) {
+        opPositions.push(idx);
+      }
+      idx += 1;
+    }
+  }
+  const visitedOpOffsets = new Set();
+  for (const opPos of opPositions) {
+    if (visitedOpOffsets.has(opPos)) continue;
+    const { exprStart: rawStart, terminatedByBlockHeader } =
+      findRustLogicalExprStart(masked, opPos);
+    const rawEnd = findRustLogicalExprEnd(
+      masked,
+      opPos,
+      terminatedByBlockHeader,
+    );
+    let { start: exprStart, end: exprEnd } = trimSliceRange(
+      masked,
+      rawStart,
+      rawEnd,
+    );
+    const closureHead = masked
+      .slice(exprStart, exprEnd)
+      .match(/^\|(?!\|)[^|]*\|\s*/);
+    if (closureHead) {
+      exprStart += closureHead[0].length;
+      ({ start: exprStart, end: exprEnd } = trimSliceRange(
+        masked,
+        exprStart,
+        exprEnd,
+      ));
+    }
+    if (exprStart >= exprEnd) continue;
+    for (const pos of opPositions) {
+      if (pos >= exprStart && pos < exprEnd) {
+        visitedOpOffsets.add(pos);
       }
     }
+    const startLine = lineAtOffset(lineOffsets, exprStart);
+    const endLine = lineAtOffset(lineOffsets, exprEnd - 1);
+    if (
+      cfgTestLines.has(startLine) ||
+      !isLineTouched(changedLines, startLine, endLine)
+    ) {
+      continue;
+    }
+    const rawExpr = rawSource.slice(exprStart, exprEnd);
+    const maskedExpr = masked.slice(exprStart, exprEnd);
+    const subClauses = splitRustLogicalSubClauses(rawExpr, maskedExpr);
+    if (subClauses) {
+      addFinding(
+        "compound-gate",
+        startLine,
+        compactSnippet(rawExpr),
+        subClauses,
+      );
+    }
+    inspectRustVacuousOrRedundancy(
+      rawExpr,
+      maskedExpr,
+      exprStart,
+      lineOffsets,
+      changedLines,
+      addFinding,
+    );
   }
 
   // 2. 同函数作用域内的嵌套重复 if 子条件（stacked-gate）
