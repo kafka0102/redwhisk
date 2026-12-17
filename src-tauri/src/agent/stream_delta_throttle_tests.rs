@@ -324,3 +324,92 @@ fn flush_clear_and_cross_session_isolation_do_not_interfere() {
         vec![("S20-new", Some("m"), None)]
     );
 }
+
+#[test]
+fn next_due_deadline_and_flush_due_only_emit_expired_sessions() {
+    let mut throttler = StreamDeltaThrottler::default();
+    let t0 = Instant::now();
+    let ms = Duration::from_millis;
+
+    assert_eq!(throttler.next_due_deadline(), None);
+    assert_eq!(
+        throttler
+            .process_event(1, assistant_event("A1", Some("m1"), None), t0)
+            .len(),
+        1
+    );
+    assert_eq!(
+        throttler
+            .process_event(2, assistant_event("B1", Some("m1"), None), t0 + ms(20))
+            .len(),
+        1
+    );
+
+    assert!(throttler
+        .process_event(1, assistant_event("A2", Some("m1"), None), t0 + ms(10))
+        .is_empty());
+    assert!(throttler
+        .process_event(2, assistant_event("B2", Some("m1"), None), t0 + ms(30))
+        .is_empty());
+
+    assert_eq!(throttler.next_due_deadline(), Some(t0 + ms(80)));
+    assert!(throttler.due_sessions(t0 + ms(79)).is_empty());
+    assert!(throttler.flush_due(t0 + ms(79)).is_empty());
+    assert_eq!(throttler.next_due_deadline(), Some(t0 + ms(80)));
+
+    assert_eq!(throttler.due_sessions(t0 + ms(80)), vec![1]);
+    let flushed_at_80 = throttler.flush_due(t0 + ms(80));
+    assert_eq!(flushed_at_80.len(), 1);
+    assert_eq!(flushed_at_80[0].0, 1);
+    assert_eq!(
+        assistant_texts(&flushed_at_80[0].1),
+        vec![("A2", Some("m1"), None)]
+    );
+
+    // session 2 仍未到期，next_due_deadline 指向 t0 + 100ms
+    assert_eq!(throttler.next_due_deadline(), Some(t0 + ms(100)));
+    let flushed_at_100 = throttler.flush_due(t0 + ms(100));
+    assert_eq!(flushed_at_100.len(), 1);
+    assert_eq!(flushed_at_100[0].0, 2);
+    assert_eq!(
+        assistant_texts(&flushed_at_100[0].1),
+        vec![("B2", Some("m1"), None)]
+    );
+    assert_eq!(throttler.next_due_deadline(), None);
+}
+
+#[test]
+fn updating_pending_keeps_original_due_at_and_flush_due_advances_last_emit() {
+    let mut throttler = StreamDeltaThrottler::default();
+    let t0 = Instant::now();
+    let ms = Duration::from_millis;
+
+    assert_eq!(
+        throttler
+            .process_event(1, assistant_event("A1", Some("m1"), None), t0)
+            .len(),
+        1
+    );
+    assert!(throttler
+        .process_event(1, assistant_event("A2", Some("m1"), None), t0 + ms(10))
+        .is_empty());
+    // 窗口内再次覆盖 pending，不得推迟原始到期时间 t0 + 80ms
+    assert!(throttler
+        .process_event(1, assistant_event("A3", Some("m1"), None), t0 + ms(50))
+        .is_empty());
+    assert_eq!(throttler.next_due_deadline(), Some(t0 + ms(80)));
+
+    // 未到期与未知 session 调用 flush_due_for_session 均返回空且不丢 pending
+    assert!(throttler.flush_due_for_session(999, t0 + ms(80)).is_empty());
+    assert!(throttler.flush_due_for_session(1, t0 + ms(79)).is_empty());
+
+    let flushed = throttler.flush_due_for_session(1, t0 + ms(80));
+    assert_eq!(assistant_texts(&flushed), vec![("A3", Some("m1"), None)]);
+    assert_eq!(throttler.next_due_deadline(), None);
+
+    // 刷出后 last_emit_at 推进至 t0 + 80ms，因此在 t0 + 100ms 再推仍被节流
+    assert!(throttler
+        .process_event(1, assistant_event("A4", Some("m1"), None), t0 + ms(100))
+        .is_empty());
+    assert_eq!(throttler.next_due_deadline(), Some(t0 + ms(160)));
+}

@@ -20,6 +20,9 @@ use crate::agent::broadcaster_persistence::{
     persist_stream_event_to_db, BroadcasterDbPool, SessionLogLocks, StreamDbPersistInput,
     UsageListBroadcastThrottle,
 };
+use crate::agent::broadcaster_throttle_timer::{
+    emit_throttled_stream_event, flush_throttled_on_unregister, BroadcasterThrottleTimer,
+};
 use crate::agent::reasoning_duration::ReasoningDurationTracker;
 use crate::agent::session_log_coalesce::SnapshotLogState;
 use crate::agent::session_title_persist::{
@@ -27,6 +30,7 @@ use crate::agent::session_title_persist::{
 };
 use crate::agent::session_token_usage::{session_token_usage_from_event, SessionTokenAccumulator};
 use crate::agent::stream_delta_throttle::StreamDeltaThrottler;
+use crate::agent::stream_flush_scheduler::{global_stream_flush_scheduler, StreamFlushScheduler};
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::local_data_path::redwhisk_data_dir;
 use crate::types::agent_profile::AgentType;
@@ -52,16 +56,16 @@ struct AgentSessionListChangedPayload {
 
 /// 单个 session 的游标状态。
 #[derive(Debug, Clone)]
-struct SessionCursor {
-    seq: u64,
-    epoch: String,
-    project_id: Option<i64>,
-    registered: bool,
+pub(super) struct SessionCursor {
+    pub(super) seq: u64,
+    pub(super) epoch: String,
+    pub(super) project_id: Option<i64>,
+    pub(super) registered: bool,
 }
 
 #[derive(Debug, Clone, Default)]
-struct SessionPersistenceState {
-    log_path: Option<String>,
+pub(super) struct SessionPersistenceState {
+    pub(super) log_path: Option<String>,
     last_latest_output_write_at: Option<SystemTime>,
     token_accumulator: SessionTokenAccumulator,
 }
@@ -82,11 +86,11 @@ type StreamEventHook = std::sync::Arc<dyn Fn(i64, i64, &AgentStreamEvent) + Send
 #[derive(Clone, Default)]
 pub struct AgentEventBroadcaster {
     app_handle: Arc<OnceLock<AppHandle>>,
-    cursors: Arc<Mutex<HashMap<i64, SessionCursor>>>,
-    persistence: Arc<Mutex<HashMap<i64, SessionPersistenceState>>>,
+    pub(super) cursors: Arc<Mutex<HashMap<i64, SessionCursor>>>,
+    pub(super) persistence: Arc<Mutex<HashMap<i64, SessionPersistenceState>>>,
     snapshot_logs: Arc<Mutex<HashMap<i64, Arc<Mutex<SnapshotLogState>>>>>,
     reasoning_durations: Arc<Mutex<ReasoningDurationTracker>>,
-    delta_throttler: Arc<Mutex<StreamDeltaThrottler>>,
+    pub(super) delta_throttler: Arc<Mutex<StreamDeltaThrottler>>,
     session_agent_types: Arc<Mutex<HashMap<i64, AgentType>>>,
     log_locks: Arc<SessionLogLocks>,
     db_pool: Arc<BroadcasterDbPool>,
@@ -95,11 +99,20 @@ pub struct AgentEventBroadcaster {
     available_commands_handler: Arc<OnceLock<AvailableCommandsHandler>>,
     turn_lifecycle_hooks: AgentTurnLifecycleRegistry,
     stream_event_hooks: Arc<Mutex<Vec<StreamEventHook>>>,
+    pub(super) throttle_timer: BroadcasterThrottleTimer,
 }
 
 impl AgentEventBroadcaster {
     pub fn new() -> Self {
-        Self::default()
+        Self::with_scheduler(Arc::clone(global_stream_flush_scheduler()))
+    }
+
+    pub(crate) fn with_scheduler(scheduler: Arc<StreamFlushScheduler>) -> Self {
+        let broadcaster = Self::default();
+        broadcaster
+            .throttle_timer
+            .bind_scheduler(&broadcaster, scheduler);
+        broadcaster
     }
 
     /// 注入 `AppHandle`，仅在 setup 阶段调用一次。
@@ -167,13 +180,12 @@ impl AgentEventBroadcaster {
     ///
     /// `epoch` 用纳秒时间戳，保证 session 重建后前端能识别历史游标失效。
     pub fn register_session(&self, session_id: i64) {
-        let epoch = format!(
-            "epoch-{}",
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        );
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let epoch = format!("epoch-{nanos}");
+        let emit_lock = self.throttle_timer.emit_locks.lock_for(session_id);
+        let _emit_guard = emit_lock.lock();
         if let Ok(mut cursors) = self.cursors.lock() {
             cursors.insert(
                 session_id,
@@ -196,6 +208,8 @@ impl AgentEventBroadcaster {
         }
         if let Ok(mut throttler) = self.delta_throttler.lock() {
             throttler.clear_session(session_id);
+            self.throttle_timer
+                .sync_deadline(throttler.next_due_deadline());
         }
         if let Ok(mut throttle) = self.usage_list_throttle.lock() {
             throttle.remove(session_id);
@@ -204,53 +218,49 @@ impl AgentEventBroadcaster {
 
     /// 注销 session，清理游标。
     pub fn unregister_session(&self, session_id: i64) {
-        let project_id = self
-            .cursors
-            .lock()
-            .ok()
-            .and_then(|c| c.get(&session_id).and_then(|cur| cur.project_id));
-        if let Ok(mut throttler) = self.delta_throttler.lock() {
-            let flushed = throttler.flush_session(session_id);
-            drop(throttler);
-            if let Some(pid) = project_id {
-                flushed
-                    .into_iter()
-                    .for_each(|ev| self.emit_prepared_stream_event(pid, session_id, ev));
-            }
-        }
         {
-            let session_lock = self.log_locks.lock_for(session_id);
-            let _write_guard = session_lock.lock();
-            if let Ok(mut cursors) = self.cursors.lock() {
-                cursors.remove(&session_id);
-            }
-            let fallback_path = self
-                .persistence
-                .lock()
-                .ok()
-                .and_then(|mut map| map.remove(&session_id))
-                .and_then(|state| state.log_path);
-            let state_arc = self
-                .snapshot_logs
-                .lock()
-                .ok()
-                .and_then(|mut logs| logs.remove(&session_id));
-            if let Some(mut state) = state_arc.as_ref().and_then(|arc| arc.lock().ok()) {
-                if let Some(path) = state.log_path().map(str::to_owned).or(fallback_path) {
-                    let _ = state.flush_pending_and_close_for_path(&path);
+            let emit_lock = self.throttle_timer.emit_locks.lock_for(session_id);
+            let _emit_guard = emit_lock.lock();
+            flush_throttled_on_unregister(self, session_id);
+            {
+                let session_lock = self.log_locks.lock_for(session_id);
+                let _write_guard = session_lock.lock();
+                if let Ok(mut cursors) = self.cursors.lock() {
+                    cursors.remove(&session_id);
                 }
-            };
+                let fallback_path = self
+                    .persistence
+                    .lock()
+                    .ok()
+                    .and_then(|mut map| map.remove(&session_id))
+                    .and_then(|state| state.log_path);
+                let state_arc = self
+                    .snapshot_logs
+                    .lock()
+                    .ok()
+                    .and_then(|mut logs| logs.remove(&session_id));
+                if let Some(mut state) = state_arc.as_ref().and_then(|arc| arc.lock().ok()) {
+                    if let Some(path) = state.log_path().map(str::to_owned).or(fallback_path) {
+                        let _ = state.flush_pending_and_close_for_path(&path);
+                    }
+                };
+            }
+            if let Ok(mut agent_types) = self.session_agent_types.lock() {
+                agent_types.remove(&session_id);
+            }
+            if let Ok(mut durations) = self.reasoning_durations.lock() {
+                durations.clear_session(session_id);
+            }
+            self.log_locks.remove(session_id);
+            if let Ok(mut throttle) = self.usage_list_throttle.lock() {
+                throttle.remove(session_id);
+            }
         }
-        if let Ok(mut agent_types) = self.session_agent_types.lock() {
-            agent_types.remove(&session_id);
-        }
-        if let Ok(mut durations) = self.reasoning_durations.lock() {
-            durations.clear_session(session_id);
-        }
-        self.log_locks.remove(session_id);
-        if let Ok(mut throttle) = self.usage_list_throttle.lock() {
-            throttle.remove(session_id);
-        }
+        self.throttle_timer.emit_locks.prune_dead();
+    }
+
+    pub(super) fn has_emit_target(&self) -> bool {
+        self.throttle_timer.has_emit_target(&self.app_handle)
     }
 
     /// 广播一条结构化事件。
@@ -277,22 +287,13 @@ impl AgentEventBroadcaster {
                 hook(project_id, session_id, &event);
             }
         }
-        if self.app_handle.get().is_none() {
+        if !self.has_emit_target() {
             return;
         }
-        if let Ok(mut cursors) = self.cursors.lock() {
-            if let Some(cursor) = cursors.get_mut(&session_id) {
-                cursor.project_id = Some(project_id);
-            }
-        }
-        for prepared in
-            self.prepare_stream_events(session_id, event, current_epoch_millis(), Instant::now())
-        {
-            self.emit_prepared_stream_event(project_id, session_id, prepared);
-        }
+        emit_throttled_stream_event(self, project_id, session_id, event, current_epoch_millis());
     }
 
-    fn prepare_stream_events(
+    pub(super) fn prepare_stream_events(
         &self,
         session_id: i64,
         event: AgentStreamEvent,
@@ -330,15 +331,17 @@ impl AgentEventBroadcaster {
         }
     }
 
-    fn emit_prepared_stream_event(&self, pid: i64, sid: i64, event: AgentStreamEvent) {
-        let Some(app_handle) = self.app_handle.get() else {
-            return;
-        };
+    pub(super) fn emit_prepared_stream_event(&self, pid: i64, sid: i64, event: AgentStreamEvent) {
         let is_commands_update = matches!(event, AgentStreamEvent::AvailableCommandsUpdated { .. });
         let mut envelope = self.prepare_broadcast_envelope(pid, sid, event);
         let should_refresh_list = !is_commands_update
             && (self.persist_stream_event(&mut envelope)
                 || should_refresh_session_list_for_stream_event(&envelope.event));
+        #[cfg(test)]
+        self.throttle_timer.emit_to_test_sink(&envelope);
+        let Some(app_handle) = self.app_handle.get() else {
+            return;
+        };
         // 广播失败只忽略：前端可经 read_agent_timeline 补历史，不应阻塞 Agent 执行。
         let _ = app_handle.emit(AGENT_SESSION_STREAM_EVENT, envelope);
         if should_refresh_list {
@@ -403,14 +406,14 @@ impl AgentEventBroadcaster {
     }
 
     fn persist_stream_event(&self, envelope: &mut AgentStreamEventEnvelope) -> bool {
-        let Some(app_handle) = self.app_handle.get() else {
-            return false;
-        };
-        let Some(log_path) = self.resolve_log_path(envelope.session_id, app_handle) else {
+        let Some(log_path) = self.resolve_log_path(envelope.session_id) else {
             return false;
         };
 
         self.append_log_envelope_locked(envelope, &log_path);
+        let Some(app_handle) = self.app_handle.get() else {
+            return false;
+        };
 
         let latest_output = latest_output_from_stream_event(&envelope.event);
         let should_update_latest_output = latest_output
@@ -545,7 +548,7 @@ impl AgentEventBroadcaster {
         };
     }
 
-    fn resolve_log_path(&self, session_id: i64, app_handle: &AppHandle) -> Option<String> {
+    fn resolve_log_path(&self, session_id: i64) -> Option<String> {
         if let Ok(persistence) = self.persistence.lock() {
             if let Some(state) = persistence.get(&session_id) {
                 if let Some(log_path) = &state.log_path {
@@ -553,7 +556,7 @@ impl AgentEventBroadcaster {
                 }
             }
         }
-
+        let app_handle = self.app_handle.get()?;
         let Ok(data_dir) = redwhisk_data_dir(app_handle) else {
             return None;
         };
