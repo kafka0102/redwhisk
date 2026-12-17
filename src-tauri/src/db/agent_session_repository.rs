@@ -249,18 +249,34 @@ impl<'connection> AgentSessionRepository<'connection> {
         &self,
         project_id: i64,
     ) -> rusqlite::Result<Vec<AgentSessionListRow>> {
+        self.list_by_project_id_with_status(project_id, None)
+    }
+
+    pub fn list_by_project_id_with_status(
+        &self,
+        project_id: i64,
+        status: Option<&AgentSessionStatus>,
+    ) -> rusqlite::Result<Vec<AgentSessionListRow>> {
+        let status_clause = if status.is_some() {
+            "AND agent_sessions.status = ?2"
+        } else {
+            ""
+        };
         let sql = format!(
             "{AGENT_SESSION_LIST_SELECT_SQL}
              WHERE agent_sessions.project_id = ?1
-               AND agent_sessions.del = 0"
+               AND agent_sessions.del = 0
+               {status_clause}"
         );
         let mut statement = self.connection.prepare(&sql)?;
-
-        let sessions = statement
-            .query_map(params![project_id], agent_session_list_row_from_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-
-        Ok(sessions)
+        let rows = match status {
+            Some(status) => statement.query_map(
+                params![project_id, agent_session_status_to_str(status)],
+                agent_session_list_row_from_row,
+            )?,
+            None => statement.query_map(params![project_id], agent_session_list_row_from_row)?,
+        };
+        rows.collect()
     }
 
     pub fn prune_completed_over_limit(
@@ -350,27 +366,40 @@ impl<'connection> AgentSessionRepository<'connection> {
         project_id: i64,
         session_ids: &[i64],
     ) -> rusqlite::Result<Vec<i64>> {
+        self.list_runtime_cleanup_candidates_for_projects(&[project_id], session_ids)
+    }
+
+    pub fn list_runtime_cleanup_candidates_for_projects(
+        &self,
+        project_ids: &[i64],
+        session_ids: &[i64],
+    ) -> rusqlite::Result<Vec<i64>> {
+        if project_ids.is_empty() || session_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let running_status = agent_session_status_to_str(&AgentSessionStatus::Running);
+        let mut by_id: std::collections::HashMap<i64, (i64, String, i64)> =
+            std::collections::HashMap::with_capacity(session_ids.len());
+        for chunk in session_ids.chunks(500) {
+            let placeholders = vec!["?"; chunk.len()].join(", ");
+            let sql = format!(
+                "SELECT id, project_id, status, del FROM agent_sessions WHERE id IN ({placeholders})"
+            );
+            let mut statement = self.connection.prepare(&sql)?;
+            let rows = statement.query_map(rusqlite::params_from_iter(chunk.iter()), |row| {
+                Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?)))
+            })?;
+            for entry in rows {
+                let (id, meta) = entry?;
+                by_id.insert(id, meta);
+            }
+        }
         let mut cleanup_ids = Vec::new();
-        let mut statement = self
-            .connection
-            .prepare("SELECT project_id, status, del FROM agent_sessions WHERE id = ?1")?;
-
         for session_id in session_ids {
-            let row = statement
-                .query_row(params![session_id], |row| {
-                    let row_project_id: i64 = row.get(0)?;
-                    let status: String = row.get(1)?;
-                    let del: i64 = row.get(2)?;
-                    Ok((row_project_id, status, del))
-                })
-                .optional()?;
-
-            match row {
+            match by_id.get(session_id) {
                 Some((row_project_id, status, del))
-                    if row_project_id == project_id
-                        && (del != 0
-                            || status
-                                != agent_session_status_to_str(&AgentSessionStatus::Running)) =>
+                    if project_ids.contains(row_project_id)
+                        && (*del != 0 || status != running_status) =>
                 {
                     cleanup_ids.push(*session_id);
                 }
@@ -378,7 +407,6 @@ impl<'connection> AgentSessionRepository<'connection> {
                 _ => {}
             }
         }
-
         Ok(cleanup_ids)
     }
 

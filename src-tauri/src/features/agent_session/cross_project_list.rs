@@ -25,6 +25,7 @@ impl AgentSessionService<'_> {
         connection: &Connection,
         data_dir: &Path,
         project_id: i64,
+        status: Option<AgentSessionStatus>,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<AgentSessionRuntimeListResult, CommandError> {
@@ -40,7 +41,11 @@ impl AgentSessionService<'_> {
             agent_registry,
         )?;
 
-        let response = service.list_agent_sessions_in_dir(Some(data_dir), project_id)?;
+        let response = service.list_agent_sessions_in_dir_for_status(
+            Some(data_dir),
+            project_id,
+            status.as_ref(),
+        )?;
         let pruned_runtime_session_ids =
             service.runtime_session_ids_to_cleanup(project_id, &agent_registry.session_ids())?;
 
@@ -110,6 +115,7 @@ impl AgentSessionService<'_> {
     pub(crate) fn list_agent_sessions_for_scope_in_initialized_data_dir(
         data_dir: impl AsRef<Path>,
         project_id: Option<i64>,
+        status: Option<AgentSessionStatus>,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<AgentSessionRuntimeListResult, CommandError> {
@@ -119,6 +125,7 @@ impl AgentSessionService<'_> {
             &database.connection,
             data_dir,
             project_id,
+            status,
             pty_sessions,
             agent_registry,
         )
@@ -133,6 +140,22 @@ impl AgentSessionService<'_> {
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<AgentSessionRuntimeListResult, CommandError> {
+        Self::list_agent_sessions_for_scope_in_data_dir_with_status(
+            data_dir,
+            project_id,
+            None,
+            pty_sessions,
+            agent_registry,
+        )
+    }
+
+    pub fn list_agent_sessions_for_scope_in_data_dir_with_status(
+        data_dir: impl AsRef<Path>,
+        project_id: Option<i64>,
+        status: Option<AgentSessionStatus>,
+        pty_sessions: &PtySessionManager,
+        agent_registry: &AgentSessionRegistry,
+    ) -> Result<AgentSessionRuntimeListResult, CommandError> {
         let data_dir = data_dir.as_ref();
         let database = DatabaseConfig::new(data_dir)
             .open()
@@ -144,6 +167,7 @@ impl AgentSessionService<'_> {
             &database.connection,
             data_dir,
             project_id,
+            status,
             pty_sessions,
             agent_registry,
         )
@@ -153,6 +177,7 @@ impl AgentSessionService<'_> {
         connection: &Connection,
         data_dir: &Path,
         project_id: Option<i64>,
+        status: Option<AgentSessionStatus>,
         pty_sessions: &PtySessionManager,
         agent_registry: &AgentSessionRegistry,
     ) -> Result<AgentSessionRuntimeListResult, CommandError> {
@@ -161,6 +186,7 @@ impl AgentSessionService<'_> {
                 connection,
                 data_dir,
                 project_id,
+                status,
                 pty_sessions,
                 agent_registry,
             );
@@ -178,21 +204,27 @@ impl AgentSessionService<'_> {
             .map_err(agent_session_database_error)?;
         let registered_session_ids = agent_registry.session_ids();
 
+        let mut project_ids = Vec::with_capacity(projects.len());
         let mut ordered_sessions: Vec<(i64, AgentSessionListItem)> = Vec::new();
-        let mut pruned_runtime_session_ids: Vec<i64> = Vec::new();
 
         for project in projects {
+            project_ids.push(project.id);
             service.reconcile_unrecoverable_running_sessions(
                 project.id,
                 pty_sessions,
                 agent_registry,
             )?;
-            ordered_sessions
-                .extend(service.list_agent_sessions_with_order(Some(data_dir), project.id)?);
-            pruned_runtime_session_ids.extend(
-                service.runtime_session_ids_to_cleanup(project.id, &registered_session_ids)?,
-            );
+            ordered_sessions.extend(service.list_agent_sessions_with_order_for_status(
+                Some(data_dir),
+                project.id,
+                status.as_ref(),
+            )?);
         }
+
+        let mut pruned_runtime_session_ids = service
+            .agent_session_repository
+            .list_runtime_cleanup_candidates_for_projects(&project_ids, &registered_session_ids)
+            .map_err(agent_session_database_error)?;
 
         ordered_sessions.sort_by(|left, right| {
             right
@@ -213,6 +245,7 @@ impl AgentSessionService<'_> {
 }
 
 /// 变更页 running 检测与单窗口筛选共用：按 `status` 过滤列表，不传则返回全量。
+#[cfg(test)]
 pub(super) fn filter_sessions_by_status(
     mut response: AgentSessionListResponse,
     status: Option<AgentSessionStatus>,

@@ -25,7 +25,7 @@ use timeline_replay::read_structured_timeline_log;
 
 use timeline_tool_merge::merge_tool_call_timeline_item;
 
-const TIMELINE_LOG_SNAPSHOT_MAX_BYTES: usize = 262_144;
+pub(super) const TIMELINE_LOG_SNAPSHOT_MAX_BYTES: usize = 262_144;
 const LATEST_OUTPUT_MAX_CHARS: usize = 500;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -372,24 +372,9 @@ fn read_terminal_timeline_log(path: &Path) -> Result<Vec<AgentTimelineItem>, Com
     }])
 }
 
+#[cfg(test)]
 pub(super) fn latest_output_from_session_log(log_path: &str) -> Option<String> {
-    if log_path.trim().is_empty() {
-        return None;
-    }
-
-    let path = Path::new(log_path);
-    let is_archive_log = super::log_path::is_archive_session_log_path_segment(log_path);
-    if let Ok(Some(history)) = read_structured_timeline_log(path, None, is_archive_log) {
-        for item in history.items.iter().rev() {
-            if let Some(output) = latest_output_from_timeline_item(&item.item) {
-                return Some(output);
-            }
-        }
-        return None;
-    }
-
-    let snapshot = read_terminal_snapshot(path, TIMELINE_LOG_SNAPSHOT_MAX_BYTES).ok()?;
-    latest_output_from_text(&strip_terminal_control_sequences(&snapshot).replace('\r', "\n"))
+    super::session_log_latest_output::latest_output_from_session_log_for_status(log_path, false)
 }
 
 pub(super) fn latest_output_from_timeline_item(item: &AgentTimelineItem) -> Option<String> {
@@ -419,7 +404,7 @@ pub(super) fn latest_output_from_timeline_item(item: &AgentTimelineItem) -> Opti
     latest_output_from_text(text)
 }
 
-fn latest_output_from_text(text: &str) -> Option<String> {
+pub(super) fn latest_output_from_text(text: &str) -> Option<String> {
     let latest_line = text
         .lines()
         .rev()

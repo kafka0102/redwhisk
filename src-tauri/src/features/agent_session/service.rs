@@ -972,18 +972,37 @@ impl<'connection> AgentSessionService<'connection> {
         data_dir: Option<&Path>,
         project_id: i64,
     ) -> Result<AgentSessionListResponse, CommandError> {
+        self.list_agent_sessions_in_dir_for_status(data_dir, project_id, None)
+    }
+
+    pub(super) fn list_agent_sessions_in_dir_for_status(
+        &self,
+        data_dir: Option<&Path>,
+        project_id: i64,
+        status: Option<&AgentSessionStatus>,
+    ) -> Result<AgentSessionListResponse, CommandError> {
         let sessions = self
-            .list_agent_sessions_with_order(data_dir, project_id)?
+            .list_agent_sessions_with_order_for_status(data_dir, project_id, status)?
             .into_iter()
             .map(|(_, item)| item)
             .collect();
         Ok(AgentSessionListResponse { sessions })
     }
 
+    #[cfg(test)]
     pub(super) fn list_agent_sessions_with_order(
         &self,
         data_dir: Option<&Path>,
         project_id: i64,
+    ) -> Result<Vec<(i64, AgentSessionListItem)>, CommandError> {
+        self.list_agent_sessions_with_order_for_status(data_dir, project_id, None)
+    }
+
+    pub(super) fn list_agent_sessions_with_order_for_status(
+        &self,
+        data_dir: Option<&Path>,
+        project_id: i64,
+        status: Option<&AgentSessionStatus>,
     ) -> Result<Vec<(i64, AgentSessionListItem)>, CommandError> {
         let inferred_dir = self
             .issue_repository
@@ -993,22 +1012,25 @@ impl<'connection> AgentSessionService<'connection> {
             .and_then(|path| Path::new(path).parent());
         let effective_data_dir = data_dir.or(inferred_dir);
         let project = self.project_by_id(project_id)?;
+        let is_running_only = matches!(status, Some(AgentSessionStatus::Running));
         let (can_complete_clean_for_project, can_complete_agent_commit_for_project) =
             project_completion_capabilities(&project.repo_path);
 
-        super::storage_cleanup::prune_and_cleanup_project_sessions(
-            &self.agent_session_repository,
-            self.issue_repository.connection(),
-            effective_data_dir,
-            project_id,
-            AGENT_SESSION_COMPLETED_LIST_LIMIT,
-            current_epoch_millis()?,
-        )
-        .map_err(agent_session_database_error)?;
+        if !is_running_only {
+            super::storage_cleanup::prune_and_cleanup_project_sessions(
+                &self.agent_session_repository,
+                self.issue_repository.connection(),
+                effective_data_dir,
+                project_id,
+                AGENT_SESSION_COMPLETED_LIST_LIMIT,
+                current_epoch_millis()?,
+            )
+            .map_err(agent_session_database_error)?;
+        }
 
         let mut rows = self
             .agent_session_repository
-            .list_by_project_id(project_id)
+            .list_by_project_id_with_status(project_id, status)
             .map_err(agent_session_database_error)?;
 
         for row in rows.iter_mut() {
@@ -1033,6 +1055,7 @@ impl<'connection> AgentSessionService<'connection> {
             can_complete_clean_for_project,
             can_complete_agent_commit_for_project,
             now_ms: now,
+            skip_completed_fs_checks: is_running_only,
         };
 
         let sessions = rows
@@ -2339,6 +2362,7 @@ impl AgentSessionService<'_> {
             &database.connection,
             data_dir,
             project_id,
+            None,
             pty_sessions,
             agent_registry,
         )

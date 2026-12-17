@@ -58,6 +58,7 @@ pub async fn list_agent_sessions(
         let result = AgentSessionService::list_agent_sessions_for_scope_in_initialized_data_dir(
             data_dir,
             project_id,
+            status,
             &pty_sessions,
             &agent_sessions,
         )?;
@@ -67,10 +68,7 @@ pub async fn list_agent_sessions(
             &project_terminals,
             &result.pruned_runtime_session_ids,
         );
-        Ok(super::cross_project_list::filter_sessions_by_status(
-            result.response,
-            status,
-        ))
+        Ok(result.response)
     })
     .await
     .map_err(|error| {
