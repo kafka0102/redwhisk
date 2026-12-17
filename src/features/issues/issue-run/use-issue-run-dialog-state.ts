@@ -24,8 +24,10 @@ import {
 } from "./issue-run-defaults";
 import { loadIssueRunContext } from "./issue-run-context-loader";
 import {
+  buildIssueStartAttemptContext,
   submitIssueRunLaunch,
   type IssueRunLaunchResult,
+  type IssueStartAttemptContext,
 } from "./issue-run-submit";
 import { useLaunchProfileModelsCache } from "./use-launch-profile-models-cache";
 import { buildRunPromptPreview } from "./run-prompt-builder";
@@ -85,7 +87,7 @@ interface UseIssueRunDialogStateArgs {
   projectDefaultWorkflowId: number | null;
   worktreeSetupCommand: string;
   deps: IssueRunDialogAgentDeps;
-  onStartAttempt?: () => void;
+  onStartAttempt?: (context: IssueStartAttemptContext) => void;
   onStartError?: (error: CommandError) => void;
   onStarted: (result: IssueRunLaunchResult) => void | Promise<void>;
 }
@@ -363,7 +365,21 @@ export function useIssueRunDialogState({
     isStartingRef.current = true;
     setIsStarting(true);
     setStatusMessage(null);
-    onStartAttempt?.();
+    onStartAttempt?.(
+      buildIssueStartAttemptContext({
+        workspaceMode,
+        targetBranch: effectiveTargetBranch,
+        hasWorktreeInclude: branchState.hasWorktreeInclude,
+        worktreeSetupCommand,
+        isReopen,
+        launchMode,
+        selectedProfile,
+        selectedModelId: runAgentModel.selectedModelId,
+        selectedWorkflow,
+        workflowLaunchResolution,
+        profiles,
+      }),
+    );
 
     try {
       const result = await submitIssueRunLaunch({

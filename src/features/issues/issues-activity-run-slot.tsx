@@ -1,11 +1,14 @@
 import type { JSX } from "react";
 
 import { LoadingDialog } from "@/components/ui/loading-dialog";
+import { StepProgressDialog } from "@/components/ui/step-progress-dialog";
 import type { StartAgentSessionResult } from "./issue-commands";
 import type { AttachmentPreviewState } from "./issue-activity-types";
 import { IssueAttachmentPreviewDialog } from "./issue-form/issue-attachment-preview-dialog";
 import { IssueRunDialog } from "./issue-run/issue-run-dialog";
+import type { IssueStartAttemptContext } from "./issue-run/issue-run-submit";
 import type { RunDialogIssue } from "./use-issue-run-dialog";
+import type { IssueSessionStartProgressState } from "./use-issue-session-start-progress";
 
 interface IssuesActivityRunSlotProps {
   projectId: number;
@@ -13,14 +16,14 @@ interface IssuesActivityRunSlotProps {
   worktreeSetupCommand: string;
   runDialogIssue: RunDialogIssue | null;
   isStartingSession: boolean;
-  sessionStartingMessage: string;
+  sessionStartProgress: IssueSessionStartProgressState;
   isDeletingIssue: boolean;
   deletingIssueMessage: string;
   isAdvancingStatus: boolean;
   updatingStatusMessage: string;
   attachmentPreview: AttachmentPreviewState | null;
   onCloseRunDialog: () => void;
-  onStartAttempt: () => void;
+  onStartAttempt: (context: IssueStartAttemptContext) => void;
   onStartError: () => void;
   onStarted: (result: StartAgentSessionResult) => void | Promise<void>;
   onCloseAttachmentPreview: () => void;
@@ -32,7 +35,7 @@ export function IssuesActivityRunSlot({
   worktreeSetupCommand,
   runDialogIssue,
   isStartingSession,
-  sessionStartingMessage,
+  sessionStartProgress,
   isDeletingIssue,
   deletingIssueMessage,
   isAdvancingStatus,
@@ -60,10 +63,11 @@ export function IssuesActivityRunSlot({
         />
       ) : null}
       {isStartingSession ? (
-        <LoadingDialog
+        <StepProgressDialog
           open
-          dismissible={false}
-          message={sessionStartingMessage}
+          title={sessionStartProgress.title}
+          steps={sessionStartProgress.steps}
+          activeStepIndex={sessionStartProgress.activeIndex}
         />
       ) : null}
       {isDeletingIssue ? (

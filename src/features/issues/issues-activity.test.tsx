@@ -3142,8 +3142,8 @@ describe("IssuesActivity", () => {
 
     expect(startAgentSessionMock).toHaveBeenCalledTimes(1);
 
-    // 启动期间 Run Dialog 被隐藏，改为显示阻塞式 LoadingDialog，避免两个 overlay
-    // 共存造成冲突（见 4df1948）。LoadingDialog 不可关闭（dismissible=false）。
+    // 启动期间 Run Dialog 被隐藏，改为显示阻塞式 StepProgressDialog，避免两个 overlay
+    // 共存造成冲突（见 4df1948）。StepProgressDialog 不可关闭。
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "Launch Execution #1" }),
@@ -3151,6 +3151,7 @@ describe("IssuesActivity", () => {
     );
     const loadingDialog = await screen.findByRole("dialog");
     expect(loadingDialog).toHaveTextContent("Starting agent session...");
+    expect(loadingDialog).toHaveTextContent("1 / 3");
     expect(
       screen.queryByRole("button", { name: "Close run dialog" }),
     ).not.toBeInTheDocument();
@@ -3191,30 +3192,43 @@ describe("IssuesActivity", () => {
     const { dialog } = await openExistingIssueRunDialog(user);
     await user.click(within(dialog).getByRole("button", { name: "Start" }));
 
-    const loadingDialog = await screen.findByRole("dialog");
-    expect(loadingDialog).toHaveTextContent("Starting agent session...");
+    const progressDialog = await screen.findByRole("dialog");
+    expect(progressDialog).toHaveTextContent("Starting agent session...");
+    expect(within(progressDialog).getByText("1 / 3")).toBeInTheDocument();
+    expect(within(progressDialog).getAllByRole("listitem")[0]).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
 
-    progress.emit({
-      projectId: 1,
-      issueId: existingIssue.id,
-      phase: "creating_worktree",
+    act(() => {
+      progress.emit({
+        projectId: 1,
+        issueId: existingIssue.id,
+        phase: "creating_worktree",
+        command: "git worktree add -B issue-1 /tmp/wt-1 main",
+      });
     });
     await waitFor(() =>
       expect(screen.getByRole("dialog")).toHaveTextContent(
-        "Creating worktree...",
+        "git worktree add -B issue-1 /tmp/wt-1 main",
       ),
     );
 
-    progress.emit({
-      projectId: 1,
-      issueId: existingIssue.id,
-      phase: "starting_session",
+    act(() => {
+      progress.emit({
+        projectId: 1,
+        issueId: existingIssue.id,
+        phase: "starting_session",
+      });
     });
     await waitFor(() =>
-      expect(screen.getByRole("dialog")).toHaveTextContent(
-        "Starting agent session...",
-      ),
+      expect(
+        within(screen.getByRole("dialog")).getByText("3 / 3"),
+      ).toBeInTheDocument(),
     );
+    expect(
+      within(screen.getByRole("dialog")).getAllByRole("listitem")[2],
+    ).toHaveAttribute("aria-current", "step");
 
     pendingStart.resolve({ sessionId: 301, issueId: existingIssue.id });
     await waitFor(() =>
@@ -3222,7 +3236,7 @@ describe("IssuesActivity", () => {
     );
   });
 
-  it("shows creating, setup command, then default messages in order without the command text", async () => {
+  it("shows creating, setup command, then starting session steps in order", async () => {
     const user = userEvent.setup();
     const pendingStart = createDeferred<StartAgentSessionResult>();
     const progress = captureIssueSessionStartProgressListener();
@@ -3234,45 +3248,64 @@ describe("IssuesActivity", () => {
     const { dialog } = await openExistingIssueRunDialog(user);
     await user.click(within(dialog).getByRole("button", { name: "Start" }));
 
-    const loadingDialog = await screen.findByRole("dialog");
-    expect(loadingDialog).toHaveTextContent("Starting agent session...");
+    const progressDialog = await screen.findByRole("dialog");
+    expect(progressDialog).toHaveTextContent("Starting agent session...");
+    expect(within(progressDialog).getByText("1 / 3")).toBeInTheDocument();
+    expect(
+      within(progressDialog).getByText("Create worktree"),
+    ).toBeInTheDocument();
+    expect(
+      within(progressDialog).getByText("Run setup command"),
+    ).toBeInTheDocument();
+    expect(
+      within(progressDialog).getByText("pnpm install"),
+    ).toBeInTheDocument();
+    expect(
+      within(progressDialog).getByText("Start agent session"),
+    ).toBeInTheDocument();
 
-    progress.emit({
-      projectId: 1,
-      issueId: existingIssue.id,
-      phase: "creating_worktree",
+    act(() => {
+      progress.emit({
+        projectId: 1,
+        issueId: existingIssue.id,
+        phase: "creating_worktree",
+      });
+    });
+    expect(
+      within(screen.getByRole("dialog")).getAllByRole("listitem")[0],
+    ).toHaveAttribute("data-step-status", "active");
+
+    act(() => {
+      progress.emit({
+        projectId: 1,
+        issueId: existingIssue.id,
+        phase: "running_setup_command",
+      });
     });
     await waitFor(() =>
-      expect(screen.getByRole("dialog")).toHaveTextContent(
-        "Creating worktree...",
-      ),
+      expect(
+        within(screen.getByRole("dialog")).getByText("2 / 3"),
+      ).toBeInTheDocument(),
     );
+    expect(
+      within(screen.getByRole("dialog")).getAllByRole("listitem")[1],
+    ).toHaveAttribute("aria-current", "step");
 
-    progress.emit({
-      projectId: 1,
-      issueId: existingIssue.id,
-      phase: "running_setup_command",
+    act(() => {
+      progress.emit({
+        projectId: 1,
+        issueId: existingIssue.id,
+        phase: "starting_session",
+      });
     });
     await waitFor(() =>
-      expect(screen.getByRole("dialog")).toHaveTextContent(
-        "Running setup command...",
-      ),
+      expect(
+        within(screen.getByRole("dialog")).getByText("3 / 3"),
+      ).toBeInTheDocument(),
     );
-    expect(screen.getByRole("dialog")).not.toHaveTextContent("pnpm install");
-
-    progress.emit({
-      projectId: 1,
-      issueId: existingIssue.id,
-      phase: "starting_session",
-    });
-    await waitFor(() =>
-      expect(screen.getByRole("dialog")).toHaveTextContent(
-        "Starting agent session...",
-      ),
-    );
-    expect(screen.getByRole("dialog")).not.toHaveTextContent(
-      "Running setup command...",
-    );
+    expect(
+      within(screen.getByRole("dialog")).getAllByRole("listitem")[2],
+    ).toHaveAttribute("aria-current", "step");
 
     pendingStart.resolve({ sessionId: 301, issueId: existingIssue.id });
     await waitFor(() =>
@@ -3298,21 +3331,26 @@ describe("IssuesActivity", () => {
     const { dialog } = await openExistingIssueRunDialog(user);
     await user.click(within(dialog).getByRole("button", { name: "Start" }));
 
-    const loadingDialog = await screen.findByRole("dialog");
-    expect(loadingDialog).toHaveTextContent("Starting agent session...");
+    const progressDialog = await screen.findByRole("dialog");
+    expect(within(progressDialog).getByText("1 / 3")).toBeInTheDocument();
 
-    progress.emit({
-      projectId: 1,
-      issueId: existingIssue.id + 1,
-      phase: "creating_worktree",
+    act(() => {
+      progress.emit({
+        projectId: 1,
+        issueId: existingIssue.id + 1,
+        phase: "running_setup_command",
+      });
+      progress.emit({
+        projectId: 2,
+        issueId: existingIssue.id,
+        phase: "starting_session",
+      });
     });
-    progress.emit({
-      projectId: 2,
-      issueId: existingIssue.id,
-      phase: "creating_worktree",
-    });
-    expect(loadingDialog).toHaveTextContent("Starting agent session...");
-    expect(loadingDialog).not.toHaveTextContent("Creating worktree...");
+    expect(within(progressDialog).getByText("1 / 3")).toBeInTheDocument();
+    expect(within(progressDialog).getAllByRole("listitem")[0]).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
 
     pendingStart.resolve({ sessionId: 301, issueId: existingIssue.id });
     await waitFor(() =>
@@ -3338,27 +3376,32 @@ describe("IssuesActivity", () => {
     const { dialog } = await openExistingIssueRunDialog(user);
     await user.click(within(dialog).getByRole("button", { name: "Start" }));
 
-    progress.emit({
-      projectId: 1,
-      issueId: existingIssue.id,
-      phase: "creating_worktree",
+    act(() => {
+      progress.emit({
+        projectId: 1,
+        issueId: existingIssue.id,
+        phase: "running_setup_command",
+      });
     });
     await waitFor(() =>
-      expect(screen.getByRole("dialog")).toHaveTextContent(
-        "Creating worktree...",
-      ),
+      expect(
+        within(screen.getByRole("dialog")).getByText("2 / 3"),
+      ).toBeInTheDocument(),
     );
 
-    progress.emit({
-      projectId: 1,
-      issueId: existingIssue.id + 1,
-      phase: "starting_session",
+    act(() => {
+      progress.emit({
+        projectId: 1,
+        issueId: existingIssue.id + 1,
+        phase: "starting_session",
+      });
     });
-    await waitFor(() =>
-      expect(screen.getByRole("dialog")).toHaveTextContent(
-        "Creating worktree...",
-      ),
-    );
+    expect(
+      within(screen.getByRole("dialog")).getByText("2 / 3"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("dialog")).getAllByRole("listitem")[1],
+    ).toHaveAttribute("aria-current", "step");
 
     pendingStart.resolve({ sessionId: 301, issueId: existingIssue.id });
     await waitFor(() =>
@@ -3383,15 +3426,17 @@ describe("IssuesActivity", () => {
     renderIssuesActivity();
     const { dialog } = await openExistingIssueRunDialog(user);
     await user.click(within(dialog).getByRole("button", { name: "Start" }));
-    progress.emit({
-      projectId: 1,
-      issueId: existingIssue.id,
-      phase: "creating_worktree",
+    act(() => {
+      progress.emit({
+        projectId: 1,
+        issueId: existingIssue.id,
+        phase: "running_setup_command",
+      });
     });
     await waitFor(() =>
-      expect(screen.getByRole("dialog")).toHaveTextContent(
-        "Creating worktree...",
-      ),
+      expect(
+        within(screen.getByRole("dialog")).getByText("2 / 3"),
+      ).toBeInTheDocument(),
     );
 
     firstStart.resolve({ sessionId: 301, issueId: existingIssue.id });
@@ -3407,9 +3452,12 @@ describe("IssuesActivity", () => {
       within(retryDialog).getByRole("button", { name: "Start" }),
     );
 
-    const retryLoading = await screen.findByRole("dialog");
-    expect(retryLoading).toHaveTextContent("Starting agent session...");
-    expect(retryLoading).not.toHaveTextContent("Creating worktree...");
+    const retryProgress = await screen.findByRole("dialog");
+    expect(within(retryProgress).getByText("1 / 3")).toBeInTheDocument();
+    expect(within(retryProgress).getAllByRole("listitem")[0]).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
 
     secondStart.resolve({ sessionId: 302, issueId: existingIssue.id });
     await waitFor(() =>
@@ -7075,7 +7123,12 @@ describe("IssuesActivity", () => {
 type IssueSessionStartProgressPayload = {
   projectId: number;
   issueId: number;
-  phase: "creating_worktree" | "running_setup_command" | "starting_session";
+  phase:
+    | "creating_worktree"
+    | "copying_worktree_includes"
+    | "running_setup_command"
+    | "starting_session";
+  command?: string;
 };
 
 function captureIssueSessionStartProgressListener() {

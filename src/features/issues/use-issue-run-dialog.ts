@@ -29,7 +29,8 @@ import { canRunIssueFor } from "./issue-form/issue-description-serializer";
 import { issuePageStateCache } from "./issues-activity-cache";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import type { useI18n } from "../../shared/i18n/i18n";
-import { useIssueSessionStartProgressMessage } from "./use-issue-session-start-progress";
+import type { IssueStartAttemptContext } from "./issue-run/issue-run-submit";
+import { useIssueSessionStartProgress } from "./use-issue-session-start-progress";
 
 type Translate = ReturnType<typeof useI18n>["t"];
 
@@ -97,10 +98,13 @@ export function useIssueRunDialog({
   sourceFilter = "all",
 }: UseIssueRunDialogOptions) {
   const [isStartingSession, setIsStartingSession] = useState(false);
-  const sessionStartingMessage = useIssueSessionStartProgressMessage({
+  const [startContext, setStartContext] =
+    useState<IssueStartAttemptContext | null>(null);
+  const sessionStartProgress = useIssueSessionStartProgress({
     projectId,
     issueId: startingIssueId,
     isStartingSession,
+    startContext,
   });
   const runDialogTriggerRef = useRef<HTMLElement | null>(null);
 
@@ -143,13 +147,24 @@ export function useIssueRunDialog({
     }
   }
 
+  function handleStartAttempt(context: IssueStartAttemptContext) {
+    setStartContext(context);
+    setIsStartingSession(true);
+  }
+
+  function handleStartError() {
+    setIsStartingSession(false);
+    setStartContext(null);
+  }
+
   async function handleRunStarted(result: {
     issueId: number;
     sessionId?: number | null;
     runId?: number | null;
   }) {
-    // 成功路径：关闭阻塞式 LoadingDialog 并卸载 Run Dialog。
+    // 成功路径：关闭阻塞式步骤进度弹窗并卸载 Run Dialog。
     setIsStartingSession(false);
+    setStartContext(null);
     setRunDialogIssue(null);
     setDialogErrorMessage(null);
     setTitleError(null);
@@ -198,11 +213,12 @@ export function useIssueRunDialog({
   return {
     projectDefaultWorkflowId,
     isStartingSession,
-    sessionStartingMessage,
-    setIsStartingSession,
+    sessionStartProgress,
     openRunDialog,
     openLinkedSession,
     closeRunDialog,
+    handleStartAttempt,
+    handleStartError,
     handleRunStarted,
   };
 }

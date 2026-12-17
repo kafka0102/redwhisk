@@ -27,6 +27,7 @@ import {
 import type { CommandError } from "../../../shared/commands/command-error";
 import { useI18n } from "../../../shared/i18n/i18n";
 import { getFocusableDialogElements } from "./issue-run-defaults";
+import type { IssueStartAttemptContext } from "./issue-run-submit";
 import { LaunchDirectPanel } from "./launch-direct-panel";
 import { LaunchWorkflowPanel } from "./launch-workflow-panel";
 import {
@@ -49,7 +50,7 @@ interface IssueRunDialogProps {
    * 用户点击"开始运行"、通过前端预检查后立即触发，父组件据此显示阻塞式 loading
    * 并隐藏 Run Dialog。启动请求尚未发出。
    */
-  onStartAttempt?: () => void;
+  onStartAttempt?: (context: IssueStartAttemptContext) => void;
   /**
    * 启动失败时触发（已隐藏的 Run Dialog 将据此重新显示，保留表单状态供重试）。
    */

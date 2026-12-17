@@ -4,15 +4,38 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider, useI18n } from "../../shared/i18n/i18n";
 import { listIssues } from "./issue-commands";
+import type { IssueStartAttemptContext } from "./issue-run/issue-run-submit";
 import { useIssueRunDialog } from "./use-issue-run-dialog";
+import type {
+  IssueSessionStartProgressState,
+  UseIssueSessionStartProgressOptions,
+} from "./use-issue-session-start-progress";
 
 vi.mock("./issue-commands", async (orig) => {
   const actual = await orig<typeof import("./issue-commands")>();
   return { ...actual, listIssues: vi.fn() };
 });
 
+const useIssueSessionStartProgressMock = vi.fn<
+  (
+    options: UseIssueSessionStartProgressOptions,
+  ) => IssueSessionStartProgressState
+>(() => ({
+  title: "Starting agent session...",
+  steps: [
+    {
+      key: "starting_session",
+      label: "Start agent session",
+      status: "active",
+    },
+  ],
+  activeIndex: 0,
+}));
+
 vi.mock("./use-issue-session-start-progress", () => ({
-  useIssueSessionStartProgressMessage: () => "",
+  useIssueSessionStartProgress: (
+    options: UseIssueSessionStartProgressOptions,
+  ) => useIssueSessionStartProgressMock(options),
 }));
 
 const listIssuesMock = vi.mocked(listIssues);
@@ -179,5 +202,71 @@ describe("useIssueRunDialog handleRunStarted", () => {
       });
     });
     expect(noHandler.setErrorMessage).not.toHaveBeenCalled();
+  });
+
+  it("handleStartAttempt 写入 startContext 与启动态，handleStartError 与 handleRunStarted 均清空复位", async () => {
+    listIssuesMock.mockResolvedValue({
+      issues: [],
+      statusTotals: STATUS_TOTALS,
+    });
+    const { result } = setupHook();
+    expect(result.current.isStartingSession).toBe(false);
+    expect(useIssueSessionStartProgressMock).toHaveBeenLastCalledWith({
+      projectId: 1,
+      issueId: null,
+      isStartingSession: false,
+      startContext: null,
+    });
+
+    const context: IssueStartAttemptContext = {
+      workspaceMode: "worktree",
+      targetBranch: "main",
+      hasWorktreeInclude: true,
+      worktreeSetupCommand: "pnpm install",
+      isReopen: false,
+      launchMode: "direct",
+      sessionDetail: "Codex · gpt-5",
+    };
+
+    act(() => {
+      result.current.handleStartAttempt(context);
+    });
+    expect(result.current.isStartingSession).toBe(true);
+    expect(useIssueSessionStartProgressMock).toHaveBeenLastCalledWith({
+      projectId: 1,
+      issueId: null,
+      isStartingSession: true,
+      startContext: context,
+    });
+
+    act(() => {
+      result.current.handleStartError();
+    });
+    expect(result.current.isStartingSession).toBe(false);
+    expect(useIssueSessionStartProgressMock).toHaveBeenLastCalledWith({
+      projectId: 1,
+      issueId: null,
+      isStartingSession: false,
+      startContext: null,
+    });
+
+    act(() => {
+      result.current.handleStartAttempt(context);
+    });
+    expect(result.current.isStartingSession).toBe(true);
+
+    await act(async () => {
+      await result.current.handleRunStarted({
+        issueId: 42,
+        sessionId: 101,
+      });
+    });
+    expect(result.current.isStartingSession).toBe(false);
+    expect(useIssueSessionStartProgressMock).toHaveBeenLastCalledWith({
+      projectId: 1,
+      issueId: null,
+      isStartingSession: false,
+      startContext: null,
+    });
   });
 });

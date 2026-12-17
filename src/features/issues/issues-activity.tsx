@@ -294,11 +294,12 @@ export function IssuesActivity({
   const {
     projectDefaultWorkflowId: resolvedProjectDefaultWorkflowId,
     isStartingSession,
-    sessionStartingMessage,
-    setIsStartingSession,
+    sessionStartProgress,
     openRunDialog,
     openLinkedSession,
     closeRunDialog,
+    handleStartAttempt,
+    handleStartError,
     handleRunStarted,
   } = useIssueRunDialog({
     projectId,
@@ -726,13 +727,13 @@ export function IssuesActivity({
         projectDefaultWorkflowId={resolvedProjectDefaultWorkflowId}
         projectId={projectId}
         runDialogIssue={runDialogIssue}
-        sessionStartingMessage={sessionStartingMessage}
+        sessionStartProgress={sessionStartProgress}
         updatingStatusMessage={messages.issues.updatingStatus}
         worktreeSetupCommand={worktreeSetupCommand}
         onCloseAttachmentPreview={() => setAttachmentPreview(null)}
         onCloseRunDialog={closeRunDialog}
-        onStartAttempt={() => setIsStartingSession(true)}
-        onStartError={() => setIsStartingSession(false)}
+        onStartAttempt={handleStartAttempt}
+        onStartError={handleStartError}
         onStarted={handleRunStarted}
       />
       <LoadingDialog
