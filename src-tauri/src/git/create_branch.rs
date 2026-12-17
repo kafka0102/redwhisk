@@ -12,6 +12,7 @@ pub fn create_and_checkout_branch(
 ) -> Result<String, GitCommandError> {
     let repo_path = repo_path.as_ref();
     command::run_git(repo_path, &["checkout", "-b", name])?;
+    super::worktree_list::invalidate(repo_path);
     Ok(name.to_string())
 }
 

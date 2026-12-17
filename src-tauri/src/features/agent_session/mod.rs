@@ -282,4 +282,6 @@ mod workspace_commit_avatars_gitlab_tests;
 #[cfg(test)]
 mod workspace_commit_avatars_tests;
 #[cfg(test)]
+mod workspace_worktree_cache_tests;
+#[cfg(test)]
 mod worktree_refcount_cleanup_tests;

@@ -1205,4 +1205,358 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
 wait "${cargo_holder_pid}"
 cargo_holder_pid=""
 
+echo "==> --changed 共享层改动静态反查下游 feature 切片（含 facade 重导出与别名调用）"
+downstream_repo="${tmp_dir}/downstream-repo"
+downstream_test_cases="git::case_1,features::workflow::case_1,features::project::case_1,features::code_language::case_1,features::settings::case_1"
+mkdir -p \
+  "${downstream_repo}/src-tauri/src/git" \
+  "${downstream_repo}/src-tauri/src/features/workflow" \
+  "${downstream_repo}/src-tauri/src/features/project" \
+  "${downstream_repo}/src-tauri/src/features/code_language" \
+  "${downstream_repo}/src-tauri/src/features/settings" \
+  "${downstream_repo}/src-tauri/tests"
+git -C "${downstream_repo}" init -q
+git -C "${downstream_repo}" config user.email "redwhisk@example.test"
+git -C "${downstream_repo}" config user.name "RedWhisk Test"
+cat >"${downstream_repo}/src-tauri/src/lib.rs" <<'RS'
+pub mod features;
+pub mod git;
+RS
+cat >"${downstream_repo}/src-tauri/src/features/mod.rs" <<'RS'
+pub mod code_language;
+pub mod project;
+pub mod settings;
+pub mod workflow;
+RS
+cat >"${downstream_repo}/src-tauri/src/git/mod.rs" <<'RS'
+pub mod status;
+pub mod worktree;
+pub mod worktree_list;
+RS
+cat >"${downstream_repo}/src-tauri/src/git/worktree.rs" <<'RS'
+pub fn list_code_workspaces() {
+    super::worktree_list::list_code_workspaces();
+}
+RS
+cat >"${downstream_repo}/src-tauri/src/git/worktree_list.rs" <<'RS'
+pub fn list_code_workspaces() {}
+pub fn find_linked_worktree() {}
+RS
+cat >"${downstream_repo}/src-tauri/src/git/worktree_list_tests.rs" <<'RS'
+#[test]
+fn wl_ok() {}
+RS
+cat >"${downstream_repo}/src-tauri/src/git/status.rs" <<'RS'
+pub fn read_git_snapshot() {}
+RS
+cat >"${downstream_repo}/src-tauri/src/features/workflow/runtime_support.rs" <<'RS'
+use crate::git::worktree_list::find_linked_worktree;
+pub fn check() { find_linked_worktree(); }
+RS
+cat >"${downstream_repo}/src-tauri/src/features/project/service.rs" <<'RS'
+use crate::git::worktree::list_code_workspaces;
+pub fn load() { list_code_workspaces(); }
+RS
+cat >"${downstream_repo}/src-tauri/src/features/code_language/workspace.rs" <<'RS'
+use crate::git::worktree;
+pub fn inspect() { worktree::list_code_workspaces(); }
+RS
+cat >"${downstream_repo}/src-tauri/src/features/settings/service.rs" <<'RS'
+use crate::git::status::read_git_snapshot;
+pub fn load() {
+    read_git_snapshot();
+    toml::list_code_workspaces();
+}
+RS
+printf '#[test] fn wf_it() {}\n' >"${downstream_repo}/src-tauri/tests/workflow.rs"
+git -C "${downstream_repo}" add .
+git -C "${downstream_repo}" -c commit.gpgsign=false commit -q -m "init downstream"
+
+reset_logs
+printf 'pub fn list_code_workspaces() { /* v2 */ }\npub fn find_linked_worktree() {}\n' >"${downstream_repo}/src-tauri/src/git/worktree_list.rs"
+CARGO_FILTER_REPO_ROOT="${downstream_repo}" \
+  CARGO_ROOT="${downstream_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${downstream_test_cases}" \
+  bash "${runner}" --changed >/dev/null ||
+  fail "共享层 git/worktree_list.rs 改动 --changed 应通过"
+[[ "$(cat "${calls_file}")" == "test --lib --no-run --message-format=json-render-diagnostics" ]] ||
+  fail "共享层下游联动应仅单次 --lib 编译且不触发 --test workflow：$(cat "${calls_file}")"
+printf '%s\n' \
+  'LIB features::code_language:: features::project:: features::workflow:: git:: --list' \
+  'LIB features::code_language:: features::project:: features::workflow:: git::' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "共享层 git/worktree_list.rs 应精准联动 workflow/project/code_language 并排除 settings 与 tests/workflow"
+git -C "${downstream_repo}" checkout -q -- src-tauri/src/
+
+reset_logs
+printf '#[test] fn wl_ok_v2() {}\n' >"${downstream_repo}/src-tauri/src/git/worktree_list_tests.rs"
+CARGO_FILTER_REPO_ROOT="${downstream_repo}" \
+  CARGO_ROOT="${downstream_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${downstream_test_cases}" \
+  bash "${runner}" --changed >/dev/null ||
+  fail "共享层仅改测试文件应通过"
+printf '%s\n' \
+  'LIB git:: --list' \
+  'LIB git::' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "仅改共享层测试文件时应仅运行 git:: 且不联动下游 feature"
+git -C "${downstream_repo}" checkout -q -- src-tauri/src/
+
+reset_logs
+printf 'pub mod brand_new;\npub mod status;\npub mod worktree;\npub mod worktree_list;\n' >"${downstream_repo}/src-tauri/src/git/mod.rs"
+printf 'pub fn untouched() {}\n' >"${downstream_repo}/src-tauri/src/git/brand_new.rs"
+CARGO_FILTER_REPO_ROOT="${downstream_repo}" \
+  CARGO_ROOT="${downstream_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${downstream_test_cases}" \
+  bash "${runner}" --changed >/dev/null ||
+  fail "共享层 mod.rs 纯注册新子模块应通过"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "git/mod.rs 纯新增未引用子模块不应误扇出到 features::"
+rm -f "${downstream_repo}/src-tauri/src/git/brand_new.rs"
+git -C "${downstream_repo}" checkout -q -- src-tauri/src/
+
+echo "==> --changed: mod.rs 纯 #[cfg(test)] 模块注册识别、健全性反例与前缀去重"
+cfg_mod_repo="${tmp_dir}/cfg-mod-repo"
+cfg_mod_test_cases="features::project::case_1,features::agent_session::case_1,features::agent_session::cache_tests::case_1,features::agent_session::alias_tests::case_1,features::agent_session::alias_mod::case_1,features::agent_session::content_search_test::case_1,features::agent_session::pre_committed_tests::case_1"
+mkdir -p \
+  "${cfg_mod_repo}/src-tauri/src/features/project" \
+  "${cfg_mod_repo}/src-tauri/src/features/agent_session" \
+  "${cfg_mod_repo}/src-tauri/tests"
+git -C "${cfg_mod_repo}" init -q
+git -C "${cfg_mod_repo}" config user.email "redwhisk@example.test"
+git -C "${cfg_mod_repo}" config user.name "RedWhisk Test"
+printf 'pub mod agent_session;\npub mod project;\n' >"${cfg_mod_repo}/src-tauri/src/features/mod.rs"
+printf 'pub fn p() {}\n' >"${cfg_mod_repo}/src-tauri/src/features/project/repo.rs"
+cat >"${cfg_mod_repo}/src-tauri/src/features/agent_session/mod.rs" <<'RS'
+mod service;
+
+#[cfg(test)]
+mod existing_tests;
+RS
+printf 'pub fn s() {}\n' >"${cfg_mod_repo}/src-tauri/src/features/agent_session/service.rs"
+printf '#[test] fn existing_ok() {}\n' >"${cfg_mod_repo}/src-tauri/src/features/agent_session/existing_tests.rs"
+printf '#[test] fn cs_ok() {}\n' >"${cfg_mod_repo}/src-tauri/src/features/agent_session/content_search_test.rs"
+printf '#[test] fn pre_committed_ok() {}\n' >"${cfg_mod_repo}/src-tauri/src/features/agent_session/pre_committed_tests.rs"
+printf '#[test] fn pre_alias_ok() {}\n' >"${cfg_mod_repo}/src-tauri/src/features/agent_session/alias_target_tests.rs"
+printf '#[test] fn agent_it() {}\n' >"${cfg_mod_repo}/src-tauri/tests/agent_session.rs"
+git -C "${cfg_mod_repo}" add .
+git -C "${cfg_mod_repo}" -c commit.gpgsign=false commit -q -m "init cfg mod repo"
+
+reset_logs
+printf 'pub fn p() { /* v2 */ }\n' >"${cfg_mod_repo}/src-tauri/src/features/project/repo.rs"
+CARGO_FILTER_REPO_ROOT="${cfg_mod_repo}" \
+  CARGO_ROOT="${cfg_mod_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${cfg_mod_test_cases}" \
+  bash "${runner}" --changed >/dev/null ||
+  fail "建立 changed-rust-stamp 的 project 改动应通过"
+grep -Fqx -- 'LIB features::project::' "${bin_calls_file}" ||
+  fail "首次 --changed 应执行 features::project::：$(cat "${bin_calls_file}")"
+
+printf '#[test] fn cache_ok() {}\n' >"${cfg_mod_repo}/src-tauri/src/features/agent_session/cache_tests.rs"
+cat >"${cfg_mod_repo}/src-tauri/src/features/agent_session/mod.rs" <<'RS'
+mod service;
+
+#[cfg(test)]
+mod existing_tests;
+#[cfg(test)]
+mod cache_tests;
+RS
+reset_logs
+CARGO_FILTER_REPO_ROOT="${cfg_mod_repo}" \
+  CARGO_ROOT="${cfg_mod_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${cfg_mod_test_cases}" \
+  bash "${runner}" --changed --changed-tests-only >/dev/null ||
+  fail "新增 cache_tests 与纯 cfg(test) 注册后 --changed-tests-only 应通过"
+[[ "$(cat "${calls_file}")" == "test --lib --no-run --message-format=json-render-diagnostics" ]] ||
+  fail "纯 cfg(test) 注册新增测试不应触发 --test agent_session 编译：$(cat "${calls_file}")"
+printf '%s\n' \
+  'LIB features::agent_session::cache_tests:: --list' \
+  'LIB features::agent_session::cache_tests::' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "stamp 命中后应仅运行新增测试 cache_tests::（不含全量、project 与集成测试）"
+
+printf '#[test] fn alias_ok() {}\n' >"${cfg_mod_repo}/src-tauri/src/features/agent_session/alias_tests.rs"
+cat >"${cfg_mod_repo}/src-tauri/src/features/agent_session/mod.rs" <<'RS'
+mod service;
+
+#[cfg(test)]
+mod existing_tests;
+#[cfg(test)]
+mod cache_tests;
+#[cfg(test)]
+#[path = "alias_tests.rs"]
+mod alias_mod;
+RS
+reset_logs
+CARGO_FILTER_REPO_ROOT="${cfg_mod_repo}" \
+  CARGO_ROOT="${cfg_mod_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${cfg_mod_test_cases}" \
+  bash "${runner}" --changed --changed-tests-only >/dev/null ||
+  fail "新增 #[path] cfg(test) 注册后 --changed-tests-only 应通过"
+printf '%s\n' \
+  'LIB features::agent_session::alias_tests:: --list' \
+  'LIB features::agent_session::alias_tests::' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "#[path] cfg(test) 注册后 stamp 仍应命中并仅运行 alias_tests::"
+
+rm -f "${cfg_mod_repo}/src-tauri/src/features/agent_session/cache_tests.rs" \
+  "${cfg_mod_repo}/src-tauri/src/features/agent_session/alias_tests.rs"
+git -C "${cfg_mod_repo}" checkout -q -- src-tauri/src/
+
+cat >"${cfg_mod_repo}/src-tauri/src/features/agent_session/mod.rs" <<'RS'
+mod service;
+
+#[cfg(test)]
+mod existing_tests;
+#[cfg(test)]
+#[path = "alias_target_tests.rs"]
+mod alias_mod;
+RS
+reset_logs
+CARGO_FILTER_REPO_ROOT="${cfg_mod_repo}" \
+  CARGO_ROOT="${cfg_mod_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${cfg_mod_test_cases}" \
+  bash "${runner}" --changed >/dev/null ||
+  fail "仅修改 mod.rs 注册已有测试模块时 --changed 应通过"
+printf '%s\n' \
+  'LIB features::agent_session::alias_mod:: --list' \
+  'LIB features::agent_session::alias_mod::' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "仅改 mod.rs 注册已有测试时应精确运行 features::agent_session::alias_mod:: 且不跑集成测试"
+
+cat >"${cfg_mod_repo}/src-tauri/src/features/agent_session/mod.rs" <<'RS'
+mod service;
+
+mod existing_tests;
+RS
+reset_logs
+CARGO_FILTER_REPO_ROOT="${cfg_mod_repo}" \
+  CARGO_ROOT="${cfg_mod_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${cfg_mod_test_cases}" \
+  bash "${runner}" --changed >/dev/null ||
+  fail "删除 #[cfg(test)] 反例 1 --changed 应通过"
+printf '%s\n' \
+  'LIB features::agent_session:: --list' \
+  'LIB features::agent_session::' \
+  'TEST:agent_session --list' \
+  'TEST:agent_session' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "从既有测试模块移除 #[cfg(test)] 必须回落全量 features::agent_session:: 与 TEST:agent_session"
+
+cat >"${cfg_mod_repo}/src-tauri/src/features/agent_session/mod.rs" <<'RS'
+#[cfg(test)]
+mod service;
+
+#[cfg(test)]
+mod existing_tests;
+RS
+reset_logs
+CARGO_FILTER_REPO_ROOT="${cfg_mod_repo}" \
+  CARGO_ROOT="${cfg_mod_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${cfg_mod_test_cases}" \
+  bash "${runner}" --changed >/dev/null ||
+  fail "给生产模块加 #[cfg(test)] 反例 2 --changed 应通过"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "给生产 mod service 加上 #[cfg(test)] 必须回落全量 features::agent_session:: 与 TEST:agent_session"
+
+cat >"${cfg_mod_repo}/src-tauri/src/features/agent_session/mod.rs" <<'RS'
+mod service;
+
+#[cfg(test)]
+mod existing_tests;
+#[cfg(test)]
+mod pre_committed_tests;
+pub fn prod_touch() {}
+RS
+reset_logs
+CARGO_FILTER_REPO_ROOT="${cfg_mod_repo}" \
+  CARGO_ROOT="${cfg_mod_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${cfg_mod_test_cases}" \
+  bash "${runner}" --changed >/dev/null ||
+  fail "夹带 pub fn 反例 3 --changed 应通过"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "mod.rs 夹带 pub fn prod_touch 必须回落全量 features::agent_session:: 与 TEST:agent_session"
+git -C "${cfg_mod_repo}" checkout -q -- src-tauri/src/
+
+printf '#[test] fn cs_ok_v2() {}\n' >"${cfg_mod_repo}/src-tauri/src/features/agent_session/content_search_test.rs"
+reset_logs
+CARGO_FILTER_REPO_ROOT="${cfg_mod_repo}" \
+  CARGO_ROOT="${cfg_mod_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${cfg_mod_test_cases}" \
+  bash "${runner}" --changed --changed-tests-only >/dev/null ||
+  fail "单数 *_test.rs 文件 --changed-tests-only 应通过"
+printf '%s\n' \
+  'LIB features::agent_session::content_search_test:: --list' \
+  'LIB features::agent_session::content_search_test::' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "单数 *_test.rs 应收敛到 content_search_test:: 且不触发全量或集成测试"
+git -C "${cfg_mod_repo}" checkout -q -- src-tauri/src/
+
+printf 'pub fn s() { /* prod v2 */ }\n' >"${cfg_mod_repo}/src-tauri/src/features/agent_session/service.rs"
+cat >"${cfg_mod_repo}/src-tauri/src/features/agent_session/mod.rs" <<'RS'
+mod service;
+
+#[cfg(test)]
+mod existing_tests;
+#[cfg(test)]
+mod pre_committed_tests;
+RS
+reset_logs
+CARGO_FILTER_REPO_ROOT="${cfg_mod_repo}" \
+  CARGO_ROOT="${cfg_mod_repo}/src-tauri" \
+  CARGO_BIN="${fake_cargo}" \
+  CARGO_CALLS="${calls_file}" \
+  BIN_CALLS="${bin_calls_file}" \
+  FAKE_TEST_CASES="${cfg_mod_test_cases}" \
+  bash "${runner}" --changed >/dev/null ||
+  fail "生产改动叠加 mod.rs 纯 cfg(test) 注册应通过"
+printf '%s\n' \
+  'LIB features::agent_session:: --list' \
+  'LIB features::agent_session::' \
+  'TEST:agent_session --list' \
+  'TEST:agent_session' \
+  >"${expected_bin_calls}"
+diff -u "${expected_bin_calls}" "${bin_calls_file}" ||
+  fail "已包含父前缀 features::agent_session:: 时不应重复列出子切片 pre_committed_tests::"
+
 echo "PASS: Rust 测试包装器（单次编译直调二进制、多目标合并与并发信号量）全部通过"

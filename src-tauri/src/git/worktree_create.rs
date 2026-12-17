@@ -43,6 +43,7 @@ pub fn create_worktree_for_branch_with_progress(
         ],
     )?;
     copy_includes_with_progress(&repo_path, &workspace_path, on_before_copy_includes);
+    super::worktree_list::invalidate(&repo_path);
 
     Ok(CreatedWorktree {
         target_branch: target_branch.to_string(),
@@ -108,5 +109,6 @@ pub fn recreate_issue_worktree_from_base_with_progress(
         ],
     )?;
     copy_includes_with_progress(&repo_path, workspace_path, on_before_copy_includes);
+    super::worktree_list::invalidate(&repo_path);
     Ok(())
 }

@@ -12,7 +12,7 @@ use crate::db::issue_repository::IssueRepository;
 use crate::db::worktree_refcount_repository::{
     RegisterWorktreeLeaseInput, WorktreeRefcountRepository,
 };
-use crate::git::worktree::{cleanup_worktree, list_code_workspaces, GitBranchInfo};
+use crate::git::worktree::{cleanup_worktree, GitBranchInfo};
 use crate::types::agent_session::{
     AgentSessionKind, AgentSessionRecord, AgentSessionStatus, ManagedWorktreeStatus,
     StartAgentSessionInput, WorkspaceMode, WorktreeOwner,
@@ -267,16 +267,12 @@ fn validate_reusable_candidate(
     fallback_target: &str,
 ) -> Option<ReusableIssueWorktree> {
     let path = Path::new(workspace_path);
-    let canonical = path.is_dir().then(|| path.canonicalize().ok()).flatten()?;
-    let matched = list_code_workspaces(repo_path)
-        .ok()?
-        .into_iter()
-        .find(|r| {
-            !r.is_project_root
-                && Path::new(&r.path)
-                    .canonicalize()
-                    .is_ok_and(|p| p == canonical)
-        })?;
+    if !path.is_dir() {
+        return None;
+    }
+    let matched = crate::git::worktree_list::find_linked_worktree(repo_path, workspace_path)
+        .ok()
+        .flatten()?;
     Some(ReusableIssueWorktree {
         workspace_path: workspace_path.to_string(),
         workspace_branch: workspace_branch

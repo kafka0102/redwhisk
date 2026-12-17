@@ -204,7 +204,8 @@ acquire_heavy_gate_lock() {
           GATE_LOCK_LABEL="${label}" \
           GATE_LOCK_DOMAIN="${domain:-shared}" \
           GATE_LOCK_HEARTBEAT="${REDWHISK_GATE_LOCK_HEARTBEAT_SECS:-15}" \
-          GATE_LOCK_TIMEOUT="${REDWHISK_GATE_LOCK_TIMEOUT_SECS:-0}" \
+          GATE_LOCK_TIMEOUT="${REDWHISK_GATE_LOCK_TIMEOUT_SECS:-180}" \
+          GATE_LOCK_ON_TIMEOUT="${REDWHISK_GATE_LOCK_ON_TIMEOUT:-fail}" \
           GATE_LOCK_WAIT_START="${wait_start}" \
           GATE_LOCK_LAST_LOG="${last_log}" \
           GATE_LOCK_ENTERED_WAIT="${entered_wait}" \
@@ -232,9 +233,19 @@ except ValueError:
     heartbeat = 15.0
 
 try:
-    timeout = float(os.environ.get("GATE_LOCK_TIMEOUT", "0"))
+    timeout = float(os.environ.get("GATE_LOCK_TIMEOUT", "180"))
 except ValueError:
-    timeout = 0.0
+    timeout = 180.0
+
+raw_on_timeout = os.environ.get("GATE_LOCK_ON_TIMEOUT", "fail").strip().lower()
+if raw_on_timeout in ("fail", "proceed"):
+    on_timeout = raw_on_timeout
+else:
+    sys.stderr.write(
+        f"==> [heavy-gate-lock] 警告：未知 REDWHISK_GATE_LOCK_ON_TIMEOUT={raw_on_timeout!r}，安全回落为 fail\n"
+    )
+    sys.stderr.flush()
+    on_timeout = "fail"
 
 raw_wait_start = os.environ.get("GATE_LOCK_WAIT_START", "")
 wait_start = float(raw_wait_start) if raw_wait_start else None
@@ -368,14 +379,28 @@ try:
             wall_now = time.time()
             waited = now - wait_start
             if timeout > 0 and waited >= timeout:
+                if on_timeout == "proceed":
+                    sys.stderr.write(
+                        f"==> [heavy-gate-lock] 等待重型门禁锁超时（{int(waited)}s，槽位 {max_slots}/{max_slots} 已满），当前持锁：{format_holders(wall_now)}；按 REDWHISK_GATE_LOCK_ON_TIMEOUT=proceed 降级为无锁继续执行\n"
+                    )
+                    sys.stderr.flush()
+                    sys.exit(125)
                 sys.stderr.write(
-                    f"==> [heavy-gate-lock] 等待重型门禁锁超时（{int(waited)}s，槽位 {max_slots}/{max_slots} 已满），当前持锁：{format_holders(wall_now)}\n"
+                    f"==> [heavy-gate-lock] 等待重型门禁锁超时（{int(waited)}s，槽位 {max_slots}/{max_slots} 已满），当前持锁：{format_holders(wall_now)}；可重试或设 REDWHISK_GATE_NO_LOCK=1 绕过锁直跑\n"
                 )
                 sys.stderr.flush()
                 sys.exit(124)
             if last_log == 0.0 or (now - last_log) >= heartbeat:
+                limit_note = ""
+                if timeout > 0:
+                    timeout_disp = (
+                        f"{int(timeout)}s"
+                        if timeout >= 1 and timeout.is_integer()
+                        else f"{timeout:g}s"
+                    )
+                    limit_note = f" / 上限 {timeout_disp}"
                 sys.stderr.write(
-                    f"==> [heavy-gate-lock] 等待 {format_holders(wall_now)} 释放重型门禁锁...（槽位 {max_slots}/{max_slots} 已满，本任务：{worktree} / {label}，已等待 {int(waited)}s）\n"
+                    f"==> [heavy-gate-lock] 等待 {format_holders(wall_now)} 释放重型门禁锁...（槽位 {max_slots}/{max_slots} 已满，本任务：{worktree} / {label}，已等待 {int(waited)}s{limit_note}）\n"
                 )
                 sys.stderr.flush()
                 last_log = now
@@ -431,6 +456,13 @@ PY
           slot_idx="${next_slot}"
         fi
         continue
+      elif (( lock_rc == 125 )); then
+        exec 9>&-
+        _REDWHISK_GATE_LOCK_OWNED=0
+        _REDWHISK_GATE_LOCK_BASE=""
+        _REDWHISK_GATE_LOCK_FILE=""
+        _REDWHISK_GATE_LOCK_META=""
+        return 0
       else
         exec 9>&-
         return "${lock_rc}"

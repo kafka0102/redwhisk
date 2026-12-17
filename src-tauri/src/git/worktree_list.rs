@@ -3,30 +3,43 @@
 //! 窗口重新聚焦时，文件 stat、工作区 roots、每个已展开目录的文件树和变更徽标会同时
 //! 解析工作区根，而每次解析都会再起一次 `git worktree list`。进程文件描述符接近上限时，
 //! 其中一次 spawn 会以 `Too many open files (os error 24)` 失败。这里让同一规范路径上
-//! 正在进行的列举只跑一次；结束后的下一次调用仍重新执行，避免挡住刚创建的 worktree。
-//! 失败不共享给稍后的调用，下一轮可以重试。
+//! 正在进行的列举只跑一次，并对成功结果提供短 TTL（2s）正缓存；内部写操作通过
+//! `invalidate` 递增 `generation` 并清理缓存，确保变更立即可见且不与 in-flight 竞态。
+//! 失败不写入缓存也不共享给稍后的调用，下一轮可以重试。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use crate::types::session_workspace::CodeWorkspaceRoot;
 
 use super::worktree::{ensure_repo_dir, run_git, GitWorktreeError};
+
+const DEFAULT_CACHE_TTL: Duration = Duration::from_secs(2);
 
 struct Flight {
     slot: Mutex<Option<Result<Vec<CodeWorkspaceRoot>, GitWorktreeError>>>,
     done: Condvar,
 }
 
+struct CachedEntry {
+    roots: Vec<CodeWorkspaceRoot>,
+    cached_at: Instant,
+}
+
 struct CoalesceState {
     inflight: HashMap<PathBuf, Arc<Flight>>,
+    cached: HashMap<PathBuf, CachedEntry>,
+    generations: HashMap<PathBuf, u64>,
 }
 
 impl CoalesceState {
     fn new() -> Self {
         Self {
             inflight: HashMap::new(),
+            cached: HashMap::new(),
+            generations: HashMap::new(),
         }
     }
 }
@@ -46,6 +59,94 @@ pub fn list_code_workspaces(
     load_coalesced(global_state(), project_root.clone(), || {
         list_uncached(&repo_path, &project_root)
     })
+}
+
+fn cache_key(repo_path: &Path) -> PathBuf {
+    repo_path
+        .canonicalize()
+        .unwrap_or_else(|_| repo_path.to_path_buf())
+}
+
+pub fn invalidate(repo_path: impl AsRef<Path>) {
+    let key = cache_key(repo_path.as_ref());
+    invalidate_in_state(global_state(), &key);
+}
+
+pub fn find_linked_worktree(
+    repo_path: impl AsRef<Path>,
+    workspace_path: impl AsRef<Path>,
+) -> Result<Option<CodeWorkspaceRoot>, GitWorktreeError> {
+    let Ok(target_canonical) = workspace_path.as_ref().canonicalize() else {
+        return Ok(None);
+    };
+    let roots = list_code_workspaces(&repo_path)?;
+    if let Some(found) = match_linked_worktree(&roots, &target_canonical) {
+        return Ok(Some(found));
+    }
+    invalidate(&repo_path);
+    let fresh_roots = list_code_workspaces(&repo_path)?;
+    Ok(match_linked_worktree(&fresh_roots, &target_canonical))
+}
+
+fn match_linked_worktree(
+    roots: &[CodeWorkspaceRoot],
+    target_canonical: &Path,
+) -> Option<CodeWorkspaceRoot> {
+    roots
+        .iter()
+        .find(|root| {
+            !root.is_project_root
+                && Path::new(&root.path).canonicalize().ok().as_deref() == Some(target_canonical)
+        })
+        .cloned()
+}
+
+fn invalidate_in_state(state: &Mutex<CoalesceState>, key: &Path) {
+    let mut guard = lock(state);
+    guard.cached.remove(key);
+    let generation = guard.generations.entry(key.to_path_buf()).or_insert(0);
+    *generation = generation.wrapping_add(1);
+    guard.inflight.remove(key);
+}
+
+fn load_coalesced_with_ttl(
+    state: &Mutex<CoalesceState>,
+    key: PathBuf,
+    now_fn: impl Fn() -> Instant,
+    ttl: Duration,
+    load: impl FnOnce() -> Result<Vec<CodeWorkspaceRoot>, GitWorktreeError>,
+) -> Result<Vec<CodeWorkspaceRoot>, GitWorktreeError> {
+    enum Claim {
+        Leader(u64, Arc<Flight>),
+        Waiter(Arc<Flight>),
+    }
+
+    let now = now_fn();
+    let claim = {
+        let mut guard = lock(state);
+        if let Some(entry) = guard.cached.get(&key) {
+            if now.saturating_duration_since(entry.cached_at) < ttl {
+                return Ok(entry.roots.clone());
+            }
+            guard.cached.remove(&key);
+        }
+        if let Some(flight) = guard.inflight.get(&key) {
+            Claim::Waiter(Arc::clone(flight))
+        } else {
+            let generation = guard.generations.get(&key).copied().unwrap_or(0);
+            let flight = Arc::new(Flight {
+                slot: Mutex::new(None),
+                done: Condvar::new(),
+            });
+            guard.inflight.insert(key.clone(), Arc::clone(&flight));
+            Claim::Leader(generation, flight)
+        }
+    };
+
+    match claim {
+        Claim::Waiter(flight) => wait_for(&flight),
+        Claim::Leader(generation, flight) => lead(state, &key, generation, &flight, now_fn, load),
+    }
 }
 
 fn list_uncached(
@@ -95,55 +196,60 @@ fn load_coalesced(
     key: PathBuf,
     load: impl FnOnce() -> Result<Vec<CodeWorkspaceRoot>, GitWorktreeError>,
 ) -> Result<Vec<CodeWorkspaceRoot>, GitWorktreeError> {
-    enum Claim {
-        Leader(Arc<Flight>),
-        Waiter(Arc<Flight>),
-    }
-
-    let claim = {
-        let mut guard = lock(state);
-        if let Some(flight) = guard.inflight.get(&key) {
-            Claim::Waiter(Arc::clone(flight))
-        } else {
-            let flight = Arc::new(Flight {
-                slot: Mutex::new(None),
-                done: Condvar::new(),
-            });
-            guard.inflight.insert(key.clone(), Arc::clone(&flight));
-            Claim::Leader(flight)
-        }
-    };
-
-    match claim {
-        Claim::Waiter(flight) => wait_for(&flight),
-        Claim::Leader(flight) => lead(state, &key, &flight, load),
-    }
+    load_coalesced_with_ttl(state, key, Instant::now, DEFAULT_CACHE_TTL, load)
 }
 
 fn lead(
     state: &Mutex<CoalesceState>,
     key: &Path,
-    flight: &Flight,
+    generation: u64,
+    flight: &Arc<Flight>,
+    now_fn: impl Fn() -> Instant,
     load: impl FnOnce() -> Result<Vec<CodeWorkspaceRoot>, GitWorktreeError>,
 ) -> Result<Vec<CodeWorkspaceRoot>, GitWorktreeError> {
     let mut abort = AbortOnPanic {
         state,
         key,
+        generation,
         flight,
         armed: true,
     };
     let result = load();
     abort.armed = false;
-    publish(state, key, flight, result)
+    publish(state, key, generation, flight, &now_fn, result)
 }
 
 fn publish(
     state: &Mutex<CoalesceState>,
     key: &Path,
-    flight: &Flight,
+    generation: u64,
+    flight: &Arc<Flight>,
+    now_fn: &dyn Fn() -> Instant,
     result: Result<Vec<CodeWorkspaceRoot>, GitWorktreeError>,
 ) -> Result<Vec<CodeWorkspaceRoot>, GitWorktreeError> {
-    lock(state).inflight.remove(key);
+    let finished_at = now_fn();
+    {
+        let mut guard = lock(state);
+        let is_current_inflight = guard
+            .inflight
+            .get(key)
+            .is_some_and(|entry| Arc::ptr_eq(entry, flight));
+        if is_current_inflight {
+            guard.inflight.remove(key);
+        }
+        if let Ok(roots) = &result {
+            let current_generation = guard.generations.get(key).copied().unwrap_or(0);
+            if current_generation == generation {
+                guard.cached.insert(
+                    key.to_path_buf(),
+                    CachedEntry {
+                        roots: roots.clone(),
+                        cached_at: finished_at,
+                    },
+                );
+            }
+        }
+    }
     let mut slot = lock(&flight.slot);
     *slot = Some(result.clone());
     flight.done.notify_all();
@@ -169,7 +275,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 struct AbortOnPanic<'a> {
     state: &'a Mutex<CoalesceState>,
     key: &'a Path,
-    flight: &'a Flight,
+    generation: u64,
+    flight: &'a Arc<Flight>,
     armed: bool,
 }
 
@@ -181,7 +288,9 @@ impl Drop for AbortOnPanic<'_> {
         let _ = publish(
             self.state,
             self.key,
+            self.generation,
             self.flight,
+            &Instant::now,
             Err(GitWorktreeError::GitCommandFailed {
                 command: "git worktree list --porcelain".to_string(),
                 message: "worktree list interrupted".to_string(),
@@ -191,80 +300,9 @@ impl Drop for AbortOnPanic<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::{Arc, Barrier, Mutex};
-    use std::thread;
-    use std::time::Duration;
+#[path = "worktree_list_tests.rs"]
+mod tests;
 
-    use super::{load_coalesced, CoalesceState};
-    use crate::git::worktree::GitWorktreeError;
-
-    fn key() -> std::path::PathBuf {
-        std::path::PathBuf::from("/tmp/redwhisk-worktree-list")
-    }
-
-    #[test]
-    fn concurrent_callers_share_one_worktree_list() {
-        let state = Arc::new(Mutex::new(CoalesceState::new()));
-        let calls = Arc::new(AtomicUsize::new(0));
-        let barrier = Arc::new(Barrier::new(8));
-        let mut handles = Vec::new();
-
-        for _ in 0..8 {
-            let calls = Arc::clone(&calls);
-            let barrier = Arc::clone(&barrier);
-            let state = Arc::clone(&state);
-            handles.push(thread::spawn(move || {
-                barrier.wait();
-                load_coalesced(&state, key(), || {
-                    calls.fetch_add(1, Ordering::SeqCst);
-                    thread::sleep(Duration::from_millis(40));
-                    Ok(Vec::new())
-                })
-                .expect("shared list")
-            }));
-        }
-
-        for handle in handles {
-            handle.join().expect("worker");
-        }
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-    }
-
-    #[test]
-    fn failed_worktree_list_is_not_reused() {
-        let state = Mutex::new(CoalesceState::new());
-        let calls = AtomicUsize::new(0);
-
-        assert!(load_coalesced(&state, key(), || {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Err(GitWorktreeError::InvalidRepoPath("busy".to_string()))
-        })
-        .is_err());
-        assert!(load_coalesced(&state, key(), || {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Err(GitWorktreeError::InvalidRepoPath("busy".to_string()))
-        })
-        .is_err());
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
-    }
-
-    #[test]
-    fn completed_worktree_list_does_not_hide_a_later_call() {
-        let state = Mutex::new(CoalesceState::new());
-        let calls = AtomicUsize::new(0);
-
-        load_coalesced(&state, key(), || {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok(Vec::new())
-        })
-        .expect("first");
-        load_coalesced(&state, key(), || {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok(Vec::new())
-        })
-        .expect("second");
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
-    }
-}
+#[cfg(test)]
+#[path = "worktree_list_invalidation_tests.rs"]
+mod invalidation_tests;
