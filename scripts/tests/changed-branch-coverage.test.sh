@@ -202,6 +202,23 @@ allow_uncov_out="$(
 grep -Fq 'ALLOW_UNCOVERED_BRANCHES=1' <<<"${allow_uncov_out}" ||
   fail "放行输出缺少 ALLOW_UNCOVERED_BRANCHES 提示：${allow_uncov_out}"
 
+set +e
+files_uncovered_out="$(
+  PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" \
+    bash "${script}" --files src/demo/calc.ts --tests src/demo/calc.test.ts 2>&1
+)"
+files_uncovered_rc=$?
+set -e
+[[ "${files_uncovered_rc}" == "1" ]] ||
+  fail "--files 模式遇未跟踪文件未覆盖分支应退出 1，实际为 ${files_uncovered_rc}：${files_uncovered_out}"
+grep -Fq 'src/demo/calc.ts:' <<<"${files_uncovered_out}" ||
+  fail "--files 模式阻断输出缺少精确文件路径与行号：${files_uncovered_out}"
+
+files_allow_out="$(
+  PATH="${vitest_repo}/bin:${PATH}" ALLOW_UNCOVERED_BRANCHES=1 CBC_ROOT="${vitest_repo}" \
+    bash "${script}" --files src/demo/calc.ts --tests src/demo/calc.test.ts 2>&1
+)" || fail "--files 模式 ALLOW_UNCOVERED_BRANCHES=1 应放行退出 0，实际失败：${files_allow_out}"
+
 cat >"${vitest_repo}/src/demo/calc.test.ts" <<'TS'
 import { describe, expect, it } from "vitest";
 import { pickMode } from "./calc";
@@ -224,6 +241,13 @@ grep -Fq '0 条未覆盖分支' <<<"${pass_out}" ||
 grep -Fq 'V8 0 未覆盖分支不验证' <<<"${pass_out}" ||
   fail "通过输出缺少 V8 隔离反例核对提示：${pass_out}"
 
+files_pass_out="$(
+  PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" \
+    bash "${script}" --files src/demo/calc.ts --tests src/demo/calc.test.ts 2>&1
+)" || fail "补齐全部新增分支后 --files 应通过退出 0，实际失败：${files_pass_out}"
+grep -Fq '0 条未覆盖分支' <<<"${files_pass_out}" ||
+  fail "补齐测试后 --files 输出缺少 0 条未覆盖分支确认：${files_pass_out}"
+
 git -C "${vitest_repo}" add src/demo/calc.ts src/demo/calc.test.ts
 git -C "${vitest_repo}" commit -q -m "add calc"
 
@@ -233,6 +257,33 @@ export function addedSwitch(n: number): number {
   return n > 0 ? 1 : 0;
 }
 TS
+cat >"${vitest_repo}/src/demo/legacy.test.ts" <<'TS'
+import { describe, expect, it } from "vitest";
+import { addedSwitch, legacyFn } from "./legacy";
+
+describe("legacy + addedSwitch partial", () => {
+  it("covers true legacy branch and positive addedSwitch only", () => {
+    expect(legacyFn(true)).toBe("yes");
+    expect(addedSwitch(1)).toBe(1);
+  });
+});
+TS
+
+set +e
+legacy_files_fail_out="$(
+  PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" \
+    bash "${script}" --files src/demo/legacy.ts --tests src/demo/legacy.test.ts 2>&1
+)"
+legacy_files_fail_rc=$?
+set -e
+[[ "${legacy_files_fail_rc}" == "1" ]] ||
+  fail "--files 在既有文件新增行有未覆盖分支时应退出 1，实际为 ${legacy_files_fail_rc}：${legacy_files_fail_out}"
+grep -Fq 'src/demo/legacy.ts:9' <<<"${legacy_files_fail_out}" ||
+  fail "--files 应精确报告新增未覆盖行 src/demo/legacy.ts:9：${legacy_files_fail_out}"
+if grep -Fq 'src/demo/legacy.ts:3' <<<"${legacy_files_fail_out}"; then
+  fail "--files 不应误报存量旧未覆盖行 src/demo/legacy.ts:3：${legacy_files_fail_out}"
+fi
+
 cat >"${vitest_repo}/src/demo/legacy.test.ts" <<'TS'
 import { describe, expect, it } from "vitest";
 import { addedSwitch, legacyFn } from "./legacy";
@@ -258,6 +309,20 @@ grep -Fxq -- 'src/demo/legacy.test.ts' "${ran_tests_file}" ||
 
 git -C "${vitest_repo}" add src/demo/legacy.ts src/demo/legacy.test.ts
 git -C "${vitest_repo}" commit -q -m "commit legacy changes"
+
+from_files_a="$(
+  PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" \
+    bash "${script}" --from HEAD~1 --files src/demo/legacy.ts --tests src/demo/legacy.test.ts 2>&1
+)" || fail "--from HEAD~1 --files 组合应通过：${from_files_a}"
+grep -Fq '0 条未覆盖分支' <<<"${from_files_a}" ||
+  fail "--from --files 组合缺少 0 条未覆盖分支输出：${from_files_a}"
+
+from_files_b="$(
+  PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" \
+    bash "${script}" --files src/demo/legacy.ts --from HEAD~1 --tests src/demo/legacy.test.ts 2>&1
+)" || fail "--files --from HEAD~1 组合（任意顺序）应通过：${from_files_b}"
+grep -Fq '0 条未覆盖分支' <<<"${from_files_b}" ||
+  fail "--files --from 组合缺少 0 条未覆盖分支输出：${from_files_b}"
 skipped_ran_file="${tmp_dir}/cbc-skipped-tests.txt"
 PATH="${vitest_repo}/bin:${PATH}" CBC_ROOT="${vitest_repo}" CBC_RAN_TESTS_FILE="${skipped_ran_file}" \
   bash "${script}" >/dev/null || fail "无生产改动时跳过覆盖率校验应退出 0"

@@ -103,34 +103,27 @@ jobs:
       - name: 前端新增未使用导出门禁
         run: node scripts/check-unused-exports.mjs --from "${{ github.event.pull_request.base.sha }}"
 
+      - name: 前端 Diff 门控清单与叠层拦截
+        run: node scripts/check-diff-gate-checklist.mjs --scope frontend --fail-on-stacking --from "${{ github.event.pull_request.base.sha }}"
+
+      - name: 前端浏览器测试静态契约门禁
+        run: node scripts/check-browser-test-contract.mjs --from "${{ github.event.pull_request.base.sha }}"
+
       - name: 文档相对链接与代码路径检查
         run: node scripts/check-doc-links.mjs --from "${{ github.event.pull_request.base.sha }}"
 
       - name: 门禁脚本契约测试
+        shell: bash
         run: |
-          bash scripts/tests/rust-compile-gate.test.sh
-          bash scripts/tests/rust-warning-allows-gate.test.sh
-          bash scripts/tests/rust-file-size-gate.test.sh
-          bash scripts/tests/frontend-file-size-gate.test.sh
-          bash scripts/tests/frontend-feature-boundary-gate.test.sh
-          bash scripts/tests/rust-reason-gates.test.sh
-          bash scripts/tests/cargo-filter.test.sh
-          bash scripts/tests/migration-schema-gate.test.sh
-          bash scripts/tests/rust-dto-parity-gate.test.sh
-          bash scripts/tests/rust-gates-wrapper.test.sh
-          bash scripts/tests/doc-links-gate.test.sh
-          bash scripts/tests/export-review-diff.test.sh
-          bash scripts/tests/test-case-deletions-gate.test.sh
-          bash scripts/tests/css-reduced-motion-gate.test.sh
-          bash scripts/tests/css-tokens-gate.test.sh
-          bash scripts/tests/frontend-suppressions-gate.test.sh
-          bash scripts/tests/frontend-gates-wrapper.test.sh
-          bash scripts/tests/unused-i18n-keys-gate.test.sh
-          bash scripts/tests/unused-exports-gate.test.sh
-          bash scripts/tests/changed-branch-coverage.test.sh
-          bash scripts/tests/diff-gate-checklist.test.sh
-          bash scripts/tests/heavy-gate-lock.test.sh
-          bash scripts/tests/rustfmt-check-gate.test.sh
+          set -euo pipefail
+          for test_script in scripts/tests/*.test.sh; do
+            if [[ "${test_script}" == "scripts/tests/build-dmg.test.sh" ]] && ! diskutil image --help >/dev/null 2>&1; then
+              echo "==> 跳过 ${test_script}（当前 runner 不支持 diskutil image）"
+              continue
+            fi
+            echo "==> ${test_script}"
+            bash "${test_script}"
+          done
 
   # tag 触发：构建 Universal Mac 包并创建 draft Release
   release-macos:

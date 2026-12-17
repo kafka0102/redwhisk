@@ -37,6 +37,10 @@ run_check() {
   DIFF_GATE_CHECKLIST_REPO_ROOT="${sample}" node "${script}" "$@" 2>&1
 }
 
+echo "==> 0. --help 输出模式说明且明确脏工作区应省略 --from/--base"
+help_out="$(run_check --help)" || fail "--help 应退出 0：${help_out}"
+grep -Fq '省略 --from/--base' <<<"${help_out}" || fail "--help 应注明脏工作区省略 --from/--base：${help_out}"
+
 echo "==> 1. 仅改已有注释或无新默认值/复合门控时安静通过"
 cat >"${sample}/src/demo/panel.ts" <<'TS'
 // comment updated

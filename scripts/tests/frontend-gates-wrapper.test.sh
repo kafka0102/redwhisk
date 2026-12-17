@@ -527,6 +527,9 @@ printf '%s\n' "it('b', () => {});" >"${sample}/src/other.test.ts"
 cat >"${sample}/scripts/check-changed-branch-coverage.sh" <<'SH'
 #!/usr/bin/env bash
 printf 'check-changed-branch-coverage %s\n' "$*" >>"${GATES_CALLS}"
+if [[ "${FAKE_COVERAGE_FAIL:-0}" == "1" ]]; then
+  exit 1
+fi
 if [[ -n "${CBC_RAN_TESTS_FILE:-}" ]]; then
   printf '%s\n' "src/demo.test.ts" >"${CBC_RAN_TESTS_FILE}"
 fi
@@ -564,7 +567,7 @@ fe_lock_stop="${tmp_dir}/fe-lock.stop"
   source "$1"
   acquire_heavy_gate_lock "$2" "test-holder"
   : >"$3"
-  for _ in $(seq 1 100); do
+  for _ in $(seq 1 400); do
     [[ -f "$4" ]] && break
     sleep 0.05
   done
@@ -581,6 +584,20 @@ done
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" \
   bash "${sample}/scripts/check-frontend-gates.sh" --static-only >/dev/null ||
   fail "持重型锁期间 --static-only 不应阻塞并应通过"
+
+: >"${calls_file}"
+set +e
+PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" FAKE_COVERAGE_FAIL=1 REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
+  bash "${sample}/scripts/check-frontend-gates.sh" >/dev/null 2>&1
+fast_cov_fail_rc=$?
+set -e
+[[ "${fast_cov_fail_rc}" == "1" ]] ||
+  fail "持重型锁期间第 5a 项覆盖率失败应立即退出 1（不得等待锁超时 124），实际为 ${fast_cov_fail_rc}"
+grep -Fq -- 'check-changed-branch-coverage --allow-unmatched' "${calls_file}" ||
+  fail "持锁期快失败场景应已运行 check-changed-branch-coverage"
+if grep -Fq -- 'pnpm test' "${calls_file}"; then
+  fail "持锁期第 5a 项失败后不应运行 pnpm test"
+fi
 
 set +e
 PATH="${bin_dir}:${PATH}" GATES_CALLS="${calls_file}" REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \

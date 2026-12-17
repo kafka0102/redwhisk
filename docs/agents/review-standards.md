@@ -6,11 +6,11 @@
 
 ## 阅读边界
 
-- 评审阅读范围限于：本票 diff、`diff` 改动文件的直接上下游调用方，以及本次 diff 实际命中的规范/契约条款；改动较大的测试文件仅按 `export-review-diff.sh --index-only` 标注的 `src L*` 新增/改动区间定向 `read_file`，不从 L1 通读整份既有测试文件，**不因 `AGENTS.md` §4 列表通读全套无关前后端文档**。生产文件已通过 `git diff` 读取改动上下文时，仅按需读取 diff 外被调用的函数签名或锁作用域所在窄区间（≤ 100 行），避免将 400+ 行存量文件分段通读全文。
-- `scripts/check-*.{sh,mjs}`、`eslint.config.js`、`tsconfig.json`、`package.json` 仅在本次 diff 改动它们时才纳入阅读；未改动时不读工程基础设施源码。
-- 修复 diff 仅含测试或仅含文档、未改动生产代码时，增量复审只读上一轮必须修清单、`git diff <base> -- <fixed-files>`（或改动区间）及所锁分支/事实源（对应源码行号或迁移 SQL），不重读未改动生产文件全文、整票历史 diff 或无关规范文档。
-- 无明确问题指向时，不得横向通读无关子系统目录（如修改单一 Agent provider 时通读其他未改动 provider、无关前端模块或历史无关文档）。
-- 审查大 diff 或增量复审时，按 `git diff <base> -- <file>` 与索引标注的 `src L*` 分批读取目标区段（每批不超过 4 处），避免单步并发吞入多个大文件全文；遇到长段落单行 Markdown 文档（如 `CONTEXT.md`、`tauri-contract.md`、`performance.md`）时，按单文件执行 `git diff -U0 <base> -- <file>`（每批不超过 2 份文档），避免输出截断与重复查询。
+1. **只读真实路径**：仅读取 `bash scripts/export-review-diff.sh [--base <ref>] --index-only`、`git status --short` 或 `rg` 返回的真实路径，不凭记忆猜路径。
+2. **按索引切片读代码**：先看 `git diff <base> -- <prod-files>`，再按索引标注的 `src L*` 区间定向 `read_file` 测试与直接调用方；存量 >400 行文件仅读 diff 上下文及 diff 外被调用函数或锁作用域窄区间（≤ 80 行），不从 L1 通读全文，也不因 `AGENTS.md` §4 列表通读全套无关前后端文档。
+3. **基础设施按需读**：仅在本次 diff 改动 `scripts/check-*.{sh,mjs}`、`eslint.config.js`、`tsconfig.json`、`package.json` 时才阅读其源码。
+4. **纯测试 / 纯文档与增量复审边界**：纯测试或文档修复复审只读上一轮必须修清单、`git diff <base> -- <fixed-files>` 与所锁分支或事实源对应行号；编排者已附前序已验收事实表的纯文档审查先逐份执行 `git diff -U0 <base> -- <doc-files>`（长段落单行文档如 `CONTEXT.md`、`docs/architecture-design/tauri-contract.md`、`docs/standards/performance.md` 每批不超过 2 份），再以被取代旧表述在 `CONTEXT.md` 与 `docs/architecture-design/tauri-contract.md` 做一次全局 `rg` 核查单一事实源，仅对事实表外的新断言抽查源码对应行号。
+5. **分批控制**：大 diff 按批最多读取 4 处目标区段，不横向浏览未改动子系统目录。
 
 ## 先核对已有门禁
 
@@ -59,7 +59,7 @@ diff 里每个改动文件都要能对上本票验收。对不上的，Standards
 
 ## 文档路径与符号核对
 
-现行文档（`AGENTS.md`、`CONTEXT.md`、`docs/{README.md,architecture-design,domain,standards,testing,agents}`）中的反引号代码路径存在性、新增裸文件名、显式路径+符号定义存在性、新增行未导出符号（缺「内部」/「未导出」定语）、`app_preferences` 键值以及触及 `docs/superpowers/plans/` 目录下的 `README.md` 与任务状态一致性已由 `node scripts/check-doc-links.mjs` 确定性拦截（复用同树态门禁）；人工审查集中于：组件职责、调用边界与语义表述是否与定义文件一致，不沿用原计划草案命名或错配归属文件。修改 `CONTEXT.md` 既有术语正文时，同步核对紧随的 `_Avoid_` 行是否与新语义冲突；修改 `tauri-contract.md` 事件广播说明时，对照对应 `*_commands.rs` 的 `emit_*` 实际 `if` 门控核对无条件与条件触发边界。文档凡声称清理或移除 `scripts/*allowlist.txt` 条目，须先运行 `rg -n "<file>" scripts/*allowlist.txt` 核实真实剩余条目，不得将部分移除写成彻底清零。纯文档增量复审仅重读上一轮被打回并发生修改的文档及其所涉定义文件，不再重读已通过的其他文档与无关源码。
+现行文档（`AGENTS.md`、`CONTEXT.md`、`docs/{README.md,architecture-design,domain,standards,testing,agents}`）中的反引号代码路径存在性、新增裸文件名、显式路径+符号定义存在性、新增行未导出符号（缺「内部」/「未导出」定语）、`app_preferences` 键值以及触及 `docs/superpowers/plans/` 目录下的 `README.md` 与任务状态一致性已由 `node scripts/check-doc-links.mjs` 确定性拦截（复用同树态门禁）；人工审查集中于：组件职责、调用边界与语义表述是否与定义文件一致，不沿用原计划草案命名或错配归属文件。修改 `CONTEXT.md` 既有术语正文时，同步核对紧随的 `_Avoid_` 行是否与新语义冲突，并以被取代旧表述在 `CONTEXT.md` 与 `docs/architecture-design/tauri-contract.md` 做一次全局 `rg`，防止同义条目残留冲突；修改 `tauri-contract.md` 事件广播说明时，对照对应 `*_commands.rs` 的 `emit_*` 实际 `if` 门控核对无条件与条件触发边界。文档凡声称清理或移除 `scripts/*allowlist.txt` 条目，须先运行 `rg -n "<file>" scripts/*allowlist.txt` 核实真实剩余条目，不得将部分移除写成彻底清零。纯文档增量复审仅重读上一轮被打回并发生修改的文档及其所涉定义文件，不再重读已通过的其他文档与无关源码。
 
 ## CSS 布局与作用域
 

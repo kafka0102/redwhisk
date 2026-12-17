@@ -47,6 +47,7 @@ git_dir_wt_b="$(gate_resolve_repo_git_dir "${wt_b}")"
 echo "==> 跨 worktree 并发抢锁严格串行并打印等待提示"
 timeline_file="${tmp_dir}/timeline.log"
 ready_flag="${tmp_dir}/holder.ready"
+holder_stop="${tmp_dir}/holder.stop"
 waiter_err="${tmp_dir}/waiter.err"
 
 /usr/bin/env bash -c '
@@ -55,13 +56,16 @@ waiter_err="${tmp_dir}/waiter.err"
   acquire_heavy_gate_lock "$2" "label-a"
   printf "A_START\n" >>"$3"
   : >"$4"
-  sleep 1.0
+  for _ in $(seq 1 400); do
+    [[ -f "$5" ]] && break
+    sleep 0.05
+  done
   printf "A_END\n" >>"$3"
   release_heavy_gate_lock
-' _ "${runtime_sh}" "${main_repo}" "${timeline_file}" "${ready_flag}" &
+' _ "${runtime_sh}" "${main_repo}" "${timeline_file}" "${ready_flag}" "${holder_stop}" &
 holder_pid=$!
 
-for _ in $(seq 1 50); do
+for _ in $(seq 1 300); do
   [[ -f "${ready_flag}" ]] && break
   sleep 0.05
 done
@@ -75,8 +79,25 @@ REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.2 \
     printf "B_START\n" >>"$3"
     printf "B_END\n" >>"$3"
     release_heavy_gate_lock
-  ' _ "${runtime_sh}" "${wt_b}" "${timeline_file}" 2>"${waiter_err}" ||
-  fail "等待进程抢锁失败：$(cat "${waiter_err}")"
+  ' _ "${runtime_sh}" "${wt_b}" "${timeline_file}" 2>"${waiter_err}" &
+waiter_pid=$!
+
+for _ in $(seq 1 300); do
+  if grep -Fq '==> [heavy-gate-lock] 等待 main-repo' "${waiter_err}" 2>/dev/null; then
+    break
+  fi
+  if ! kill -0 "${waiter_pid}" 2>/dev/null; then
+    break
+  fi
+  sleep 0.05
+done
+: >"${holder_stop}"
+
+set +e
+wait "${waiter_pid}"
+waiter_rc=$?
+set -e
+[[ "${waiter_rc}" == "0" ]] || fail "等待进程抢锁失败：$(cat "${waiter_err}")"
 
 wait "${holder_pid}"
 actual_timeline="$(tr '\n' ',' <"${timeline_file}")"
@@ -105,7 +126,7 @@ reentrant_err="${tmp_dir}/reentrant.err"
       release_heavy_gate_lock
     '\'' _ "$1" "$2"
   : >"$3"
-  for _ in $(seq 1 100); do
+  for _ in $(seq 1 400); do
     [[ -f "$4" ]] && break
     sleep 0.05
   done
@@ -113,7 +134,7 @@ reentrant_err="${tmp_dir}/reentrant.err"
 ' _ "${runtime_sh}" "${main_repo}" "${reentrant_ready}" "${reentrant_stop}" 2>"${reentrant_err}" &
 reentrant_pid=$!
 
-for _ in $(seq 1 50); do
+for _ in $(seq 1 300); do
   [[ -f "${reentrant_ready}" ]] && break
   sleep 0.05
 done
@@ -147,7 +168,7 @@ crash_ready="${tmp_dir}/crash.ready"
 ' _ "${runtime_sh}" "${main_repo}" "${crash_ready}" &
 crash_pid=$!
 
-for _ in $(seq 1 50); do
+for _ in $(seq 1 300); do
   [[ -f "${crash_ready}" ]] && break
   sleep 0.05
 done
@@ -172,7 +193,7 @@ bypass_stop="${tmp_dir}/bypass.stop"
   source "$1"
   acquire_heavy_gate_lock "$2" "bypass-check"
   : >"$3"
-  for _ in $(seq 1 100); do
+  for _ in $(seq 1 400); do
     [[ -f "$4" ]] && break
     sleep 0.05
   done
@@ -180,7 +201,7 @@ bypass_stop="${tmp_dir}/bypass.stop"
 ' _ "${runtime_sh}" "${main_repo}" "${bypass_ready}" "${bypass_stop}" &
 bypass_holder_pid=$!
 
-for _ in $(seq 1 50); do
+for _ in $(seq 1 300); do
   [[ -f "${bypass_ready}" ]] && break
   sleep 0.05
 done

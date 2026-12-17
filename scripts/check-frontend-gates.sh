@@ -21,7 +21,7 @@
 #   6. pnpm build（显式 --with-build，或改动依赖 / 构建配置 / 静态资源时自动触发）
 #
 # 跨 worktree 并发控制与低优先级调度:
-#   - 第 5a–6 项重型阶段自动获取 `<git-common-dir>/redwhisk-heavy-gate.lock`（与 Rust 重型门禁共用），防止多 worktree 并发争抢 CPU 引发卡顿与超时。
+#   - 第 5–6 项重型阶段自动获取 `<git-common-dir>/redwhisk-heavy-gate.lock`（与 Rust 重型门禁共用），防止多 worktree 并发争抢 CPU 引发卡顿与超时；第 5a 项改动分支覆盖率快检在取锁前执行，避免快失败阻塞排队。
 #   - typecheck / Vitest / browser / build 默认以 `nice -n 10` 执行，保持桌面与前台应用响应。
 #   - 环境变量开关：REDWHISK_GATE_NO_LOCK=1（跳过排队锁）、REDWHISK_GATE_NICE（默认 10，设 0 关闭降权）、REDWHISK_GATE_QOS=background（macOS E-core 后台调度）、REDWHISK_TYPECHECK_NO_INCREMENTAL=1（禁用 tsc 增量缓存）、VITEST_MAX_WORKERS（覆盖默认 worker 上限）。
 #
@@ -89,7 +89,7 @@ usage() {
   - scripts/check-changed-branch-coverage.sh
 
 并发与调度环境变量:
-  - REDWHISK_GATE_NO_LOCK=1                    跳过第 5a–6 项跨 worktree 重型门禁互斥锁
+  - REDWHISK_GATE_NO_LOCK=1                    跳过第 5–6 项跨 worktree 重型门禁互斥锁
   - REDWHISK_GATE_NICE=<n>                     重型子进程 nice 增量（默认 10，设 0 关闭）
   - REDWHISK_GATE_QOS=background               macOS 下以 taskpolicy -b 调度到后台能效核
   - REDWHISK_TYPECHECK_NO_INCREMENTAL=1        禁用第 3 项 tsc 增量缓存（tsBuildInfoFile）
@@ -404,10 +404,8 @@ if (( !with_build )) && printf '%s\n' "${changed_paths}" | grep -Eq '(^package\.
   step "检测到依赖、构建配置或静态资源变更，自动追加 pnpm build"
 fi
 
-acquire_heavy_gate_lock "${REPO_ROOT}" "frontend-gates"
-
 cbc_ran_tests_file="$(mktemp)"
-step "第 5a 项：改动生产文件分支覆盖率自检（前置快检）"
+step "第 5a 项：改动生产文件分支覆盖率自检（前置快检，取锁前执行）"
 if [[ -n "${from_ref}" ]]; then
   env CBC_RAN_TESTS_FILE="${cbc_ran_tests_file}" \
     bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched --from "${from_ref}"
@@ -415,6 +413,8 @@ else
   env CBC_RAN_TESTS_FILE="${cbc_ran_tests_file}" \
     bash "${SCRIPT_DIR}/check-changed-branch-coverage.sh" --allow-unmatched
 fi
+
+acquire_heavy_gate_lock "${REPO_ROOT}" "frontend-gates"
 
 stamp_file="$(git rev-parse --git-dir)/redwhisk-full-frontend-test-stamp"
 changed_unit_tests=()

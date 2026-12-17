@@ -18,7 +18,7 @@ usage() {
     "用法:" \
     "  check-changed-branch-coverage.sh                         检查工作区未提交/未跟踪改动到的前端生产文件" \
     "  check-changed-branch-coverage.sh --from <ref>            检查 <ref>..HEAD 改动到的前端生产文件" \
-    "  check-changed-branch-coverage.sh --files f1 [f2 ...] [--tests t1 [t2 ...]]" \
+    "  check-changed-branch-coverage.sh [--from <ref>] --files f1 [f2 ...] [--tests t1 [t2 ...]]" \
     "  check-changed-branch-coverage.sh --allow-unmatched [...]  未自动匹配到关联单测时打印 --tests 提示并退出 0" \
     "  check-changed-branch-coverage.sh --warn-only [...]        仅输出未覆盖分支提示，不退出非 0" \
     "  ALLOW_UNCOVERED_BRANCHES=1 ...                            显式放行无法测到的兜底未覆盖分支" \
@@ -64,12 +64,16 @@ while [[ $# -gt 0 ]]; do
         echo "错误：--from 需要提供 git ref" >&2
         exit 2
       fi
-      mode="from"
+      if [[ "${mode}" != "files" ]]; then
+        mode="from"
+      fi
       from_ref="$2"
       shift 2
       ;;
     --from=*)
-      mode="from"
+      if [[ "${mode}" != "files" ]]; then
+        mode="from"
+      fi
       from_ref="${1#--from=}"
       [[ -n "${from_ref}" ]] || { echo "错误：--from 需要提供 git ref" >&2; exit 2; }
       shift
@@ -296,7 +300,7 @@ run_with_gate_priority env CI=true pnpm exec vitest run \
   "${deduped_tests[@]}"
 
 cov_json="${cov_tmp}/coverage-final.json"
-if [[ ( "${mode}" == "worktree" || "${mode}" == "from" ) && -f "${cov_json}" ]]; then
+if [[ ( "${mode}" == "worktree" || "${mode}" == "from" || "${mode}" == "files" ) && -f "${cov_json}" ]]; then
   CBC_REPO_ROOT="${REPO_ROOT}" \
     CBC_MODE="${mode}" \
     CBC_FROM_REF="${from_ref}" \
@@ -335,8 +339,10 @@ function runGit(args) {
   }
 }
 
+const useFromRange = Boolean(fromRef);
+
 function collectAddedFileSet() {
-  if (mode === "from") {
+  if (useFromRange) {
     return new Set(
       runGit(["diff", "--name-only", "--diff-filter=A", `${fromRef}..HEAD`, "--", "src"])
         .split(/\r?\n/)
@@ -356,7 +362,7 @@ function collectAddedFileSet() {
 
 function collectChangedLines(rel) {
   const diffArgs =
-    mode === "from"
+    useFromRange
       ? ["diff", "-U0", `${fromRef}..HEAD`, "--", rel]
       : ["diff", "-U0", "HEAD", "--", rel];
   const diffOut = runGit(diffArgs);
@@ -403,6 +409,7 @@ for (const [key, entry] of Object.entries(coverageData)) {
 
 const uncovered = [];
 const seen = new Set();
+let noDiffChangedFiles = 0;
 
 for (const rel of prodFiles) {
   const entry = coverageByRel.get(rel);
@@ -411,6 +418,9 @@ for (const rel of prodFiles) {
   }
   const isAdded = addedFiles.has(rel);
   const changedLines = isAdded ? null : collectChangedLines(rel);
+  if (mode === "files" && !isAdded && changedLines.size === 0) {
+    noDiffChangedFiles += 1;
+  }
   const branchCounts = entry.b || {};
   const branchMap = entry.branchMap || {};
 
@@ -445,6 +455,11 @@ uncovered.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 
 if (uncovered.length === 0) {
   console.log("diff 新增/改动行分支覆盖校验通过（0 条未覆盖分支）");
+  if (noDiffChangedFiles > 0) {
+    console.log(
+      `提示：其中 ${noDiffChangedFiles} 个 --files 目标${useFromRange ? `在 ${fromRef}..HEAD` : "相对 HEAD"} 无新增/改动行，未检出需要校验的 diff 分支（如需按提交范围校验请传 --from <ref>）。`,
+    );
+  }
   console.log(
     "提示：V8 0 未覆盖分支不验证可选 prop 省略默认值、复合 &&/|| 单子条件隔离或异步 cleanup（如 enabled: true→false→true），交审前请对照 diff 逐项核对删掉即红反例。",
   );

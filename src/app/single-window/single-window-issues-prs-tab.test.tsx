@@ -1378,10 +1378,12 @@ describe("SingleWindowIssuesView PR 图标入口与全宽 PR 列表→独立详�
         />
       </I18nProvider>,
     );
-    expect(
-      await screen.findByRole("button", { name: "Alpha 待办" }),
-    ).toBeInTheDocument();
-    expect(onIssueCountChange).toHaveBeenLastCalledWith(10);
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Alpha 待办" }),
+      ).toBeInTheDocument();
+      expect(onIssueCountChange).toHaveBeenLastCalledWith(10);
+    });
     boardView.unmount();
 
     // 2. SingleWindowIssuesView All 态顶部 Issues 标题渲染真实聚合总数 10，切至 PR 列表后再返回仍保留该计数
