@@ -7,7 +7,6 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::fs::OpenOptions;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -57,6 +56,7 @@ struct SessionCursor {
     seq: u64,
     epoch: String,
     project_id: Option<i64>,
+    registered: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -181,11 +181,15 @@ impl AgentEventBroadcaster {
                     seq: 0,
                     epoch,
                     project_id: None,
+                    registered: true,
                 },
             );
         }
         if let Ok(mut persistence) = self.persistence.lock() {
             persistence.insert(session_id, SessionPersistenceState::default());
+        }
+        if let Ok(mut snapshot_logs) = self.snapshot_logs.lock() {
+            snapshot_logs.remove(&session_id);
         }
         if let Ok(mut durations) = self.reasoning_durations.lock() {
             durations.clear_session(session_id);
@@ -214,14 +218,28 @@ impl AgentEventBroadcaster {
                     .for_each(|ev| self.emit_prepared_stream_event(pid, session_id, ev));
             }
         }
-        if let Ok(mut cursors) = self.cursors.lock() {
-            cursors.remove(&session_id);
-        }
-        if let Ok(mut persistence) = self.persistence.lock() {
-            persistence.remove(&session_id);
-        }
-        if let Ok(mut snapshot_logs) = self.snapshot_logs.lock() {
-            snapshot_logs.remove(&session_id);
+        {
+            let session_lock = self.log_locks.lock_for(session_id);
+            let _write_guard = session_lock.lock();
+            if let Ok(mut cursors) = self.cursors.lock() {
+                cursors.remove(&session_id);
+            }
+            let fallback_path = self
+                .persistence
+                .lock()
+                .ok()
+                .and_then(|mut map| map.remove(&session_id))
+                .and_then(|state| state.log_path);
+            let state_arc = self
+                .snapshot_logs
+                .lock()
+                .ok()
+                .and_then(|mut logs| logs.remove(&session_id));
+            if let Some(mut state) = state_arc.as_ref().and_then(|arc| arc.lock().ok()) {
+                if let Some(path) = state.log_path().map(str::to_owned).or(fallback_path) {
+                    let _ = state.flush_pending_and_close_for_path(&path);
+                }
+            };
         }
         if let Ok(mut agent_types) = self.session_agent_types.lock() {
             agent_types.remove(&session_id);
@@ -378,6 +396,7 @@ impl AgentEventBroadcaster {
             seq: 0,
             epoch: "epoch-unknown".into(),
             project_id: None,
+            registered: false,
         });
         cursor.seq = cursor.seq.saturating_add(1);
         (cursor.seq, cursor.epoch.clone())
@@ -502,35 +521,28 @@ impl AgentEventBroadcaster {
         let Ok(_write_guard) = session_lock.lock() else {
             return;
         };
-        let state_arc = match self.snapshot_logs.lock() {
-            Ok(mut snapshot_logs) => Arc::clone(
-                snapshot_logs
-                    .entry(envelope.session_id)
-                    .or_insert_with(|| Arc::new(Mutex::new(SnapshotLogState::default()))),
-            ),
-            Err(_) => return,
-        };
-        let Ok(mut state) = state_arc.lock() else {
+        let is_registered = self.cursors.lock().is_ok_and(|cursors| {
+            cursors
+                .get(&envelope.session_id)
+                .is_some_and(|cursor| cursor.registered)
+        });
+        if !is_registered {
+            let mut ephemeral = SnapshotLogState::default();
+            ephemeral.append_for_broadcaster(envelope, log_path);
+            return;
+        }
+        let Ok(mut snapshot_logs) = self.snapshot_logs.lock() else {
             return;
         };
-        if state.log_path() != Some(log_path) {
-            state.reset_for_path(log_path.to_string());
-        }
-        // 同一条助手/推理快照的中间帧跳过时返回 None 且不打开日志文件；偏移只在真正落盘时填上。
-        if let Ok(Some(offset)) = state.write_envelope_lazy(
-            || {
-                OpenOptions::new()
-                    .create(true)
-                    .read(true)
-                    .write(true)
-                    .open(log_path)
-            },
-            envelope,
-        ) {
-            if matches!(envelope.event, AgentStreamEvent::Timeline { .. }) {
-                envelope.log_offset = Some(offset);
-            }
-        }
+        let state_arc = Arc::clone(
+            snapshot_logs
+                .entry(envelope.session_id)
+                .or_insert_with(|| Arc::new(Mutex::new(SnapshotLogState::default()))),
+        );
+        drop(snapshot_logs);
+        if let Ok(mut state) = state_arc.lock() {
+            state.append_for_broadcaster(envelope, log_path);
+        };
     }
 
     fn resolve_log_path(&self, session_id: i64, app_handle: &AppHandle) -> Option<String> {
@@ -652,6 +664,10 @@ fn current_epoch_millis() -> i64 {
 #[cfg(test)]
 #[path = "agent_event_broadcaster_tests.rs"]
 mod extra_tests;
+
+#[cfg(test)]
+#[path = "agent_event_broadcaster_lifecycle_tests.rs"]
+mod lifecycle_tests;
 
 #[cfg(test)]
 mod tests {

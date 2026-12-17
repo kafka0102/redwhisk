@@ -451,7 +451,7 @@ fn already_settled_same_length_reasoning_is_still_coalesced() {
 }
 
 #[test]
-fn write_envelope_lazy_skips_open_within_stride_and_opens_on_stride_or_key_change() {
+fn write_envelope_lazy_opens_once_on_first_write_and_reuses_handle() {
     let (_dir, path, _) = open_temp_log();
     let opens = AtomicUsize::new(0);
     let open = || {
@@ -488,7 +488,7 @@ fn write_envelope_lazy_skips_open_within_stride_and_opens_on_stride_or_key_chang
         .unwrap()
         .unwrap();
     assert!(big_offset > 0);
-    assert_eq!(opens.load(Ordering::SeqCst), 1);
+    assert_eq!(opens.load(Ordering::SeqCst), 0, "stride 落盘应复用持久句柄");
 
     opens.store(0, Ordering::SeqCst);
     let turn_offset = state
@@ -496,5 +496,5 @@ fn write_envelope_lazy_skips_open_within_stride_and_opens_on_stride_or_key_chang
         .unwrap()
         .unwrap();
     assert!(turn_offset > big_offset);
-    assert_eq!(opens.load(Ordering::SeqCst), 1);
+    assert_eq!(opens.load(Ordering::SeqCst), 0, "新事件落盘应复用持久句柄");
 }
