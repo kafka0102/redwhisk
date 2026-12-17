@@ -6,8 +6,7 @@ use crate::agent::pty_session_manager::{
     PendingPtySession, PtyCommandMode, PtyRegisterError, PtySessionManager, PtySpawnRequest,
 };
 use crate::db::agent_session_repository::AgentSessionRepository;
-use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
+use crate::db::connection::{DatabaseConfig, PooledDatabase};
 use crate::db::project_repository::ProjectRepository;
 use crate::db::project_terminal_shortcut_command_repository::ProjectTerminalShortcutCommandRepository;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
@@ -1004,22 +1003,9 @@ impl<'connection> ProjectTerminalService<'connection> {
 
 pub(super) fn open_project_database(
     data_dir: impl AsRef<Path>,
-) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::ProjectTerminalPersistenceFailed,
-                "Project Terminal 保存失败。",
-            )
-            .with_reason("saveFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
-
-    Ok(database)
+) -> Result<PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir)
+        .open_or_migrate_with(CommandError::from, project_terminal_database_error)
 }
 
 pub(super) fn project_terminal_database_error(error: rusqlite::Error) -> CommandError {

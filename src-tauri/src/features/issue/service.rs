@@ -2135,7 +2135,7 @@ mod tests {
         create_git_repo(&repo_dir);
 
         let database = super::open_issue_database(temp_dir.path()).expect("open database");
-        let connection = database.connection;
+        let connection = &database.connection;
         connection
             .execute(
                 "INSERT INTO projects (id, name, repo_path, created_at, last_opened_at)
@@ -2185,8 +2185,8 @@ mod tests {
             .expect("insert linked running session");
 
         let service = IssueService::new(
-            IssueRepository::new(&connection),
-            ProjectRepository::new(&connection),
+            IssueRepository::new(connection),
+            ProjectRepository::new(connection),
         );
         let result = service
             .advance_issue_status(AdvanceIssueStatusInput {

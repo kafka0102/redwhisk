@@ -2573,11 +2573,7 @@ impl AgentSessionService<'_> {
         agent_registry: &AgentSessionRegistry,
     ) -> Result<(), CommandError> {
         let database = DatabaseConfig::new(data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(agent_session_database_error)?;
+            .open_or_migrate_with(CommandError::from, agent_session_database_error)?;
 
         AgentSessionService::new(
             IssueRepository::new(&database.connection),

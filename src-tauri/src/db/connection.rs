@@ -4,6 +4,16 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use thiserror::Error;
 
+#[path = "connection_pool.rs"]
+mod connection_pool;
+
+pub use connection_pool::{
+    invalidate_data_dir_pool, is_data_dir_initialized, mark_data_dir_initialized, open_initialized,
+    PooledDatabase, MAX_IDLE_PER_BUCKET, MAX_POOL_BUCKETS,
+};
+#[cfg(test)]
+pub(crate) use connection_pool::{pool_stats_for_dir, reset_pool_stats_for_dir, PoolDirStats};
+
 pub const DATABASE_FILE_NAME: &str = "redwhisk.sqlite3";
 pub const DEFAULT_JOURNAL_SIZE_LIMIT_BYTES: i64 = 128 * 1024 * 1024;
 pub const DEFAULT_INCREMENTAL_VACUUM_PAGES: usize = 512;
@@ -44,6 +54,10 @@ impl DatabaseConfig {
         self.data_dir.join(DATABASE_FILE_NAME)
     }
 
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
     pub fn open(&self) -> Result<Database, DatabaseError> {
         fs::create_dir_all(&self.data_dir).map_err(|source| DatabaseError::CreateDataDir {
             path: self.data_dir.clone(),
@@ -74,6 +88,24 @@ impl DatabaseConfig {
             })?;
 
         Ok(Database { path, connection })
+    }
+
+    /// 若目录已初始化则直接借用连接池，否则执行完整初始化迁移并登记目录。
+    pub fn open_or_migrate_with<E>(
+        &self,
+        map_db_error: impl FnOnce(DatabaseError) -> E,
+        map_migration_error: impl FnOnce(rusqlite::Error) -> E,
+    ) -> Result<PooledDatabase, E> {
+        if is_data_dir_initialized(&self.data_dir) {
+            return open_initialized(self).map_err(map_db_error);
+        }
+
+        let database = self.open().map_err(map_db_error)?;
+        crate::db::migrations::MigrationRunner::default()
+            .run(&database.connection)
+            .map_err(map_migration_error)?;
+        mark_data_dir_initialized(&self.data_dir);
+        Ok(PooledDatabase::managed_cold(database, &self.data_dir))
     }
 }
 
@@ -107,3 +139,7 @@ pub fn reclaim_incremental_pages(connection: &Connection, max_pages: usize) {
 #[cfg(test)]
 #[path = "connection_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "connection_pool_tests.rs"]
+mod connection_pool_tests;

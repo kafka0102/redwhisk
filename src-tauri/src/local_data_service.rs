@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::db::connection::{
-    ensure_incremental_auto_vacuum, reclaim_incremental_pages, DatabaseConfig, DatabaseError,
-    DEFAULT_INCREMENTAL_VACUUM_PAGES,
+    ensure_incremental_auto_vacuum, invalidate_data_dir_pool, mark_data_dir_initialized,
+    reclaim_incremental_pages, DatabaseConfig, DatabaseError, DEFAULT_INCREMENTAL_VACUUM_PAGES,
 };
 use crate::db::migrations::MigrationRunner;
 use crate::types::local_data::LocalDataStatus;
@@ -39,10 +39,12 @@ impl LocalDataService {
             self.initialized_dirs.remove(key);
         }
 
+        invalidate_data_dir_pool(key);
         let database = DatabaseConfig::new(key).open()?;
         let migration_status = self.migration_runner.run(&database.connection)?;
         ensure_incremental_auto_vacuum(&database.connection)?;
         reclaim_incremental_pages(&database.connection, DEFAULT_INCREMENTAL_VACUUM_PAGES);
+        mark_data_dir_initialized(key);
 
         let status = LocalDataStatus {
             database_exists: database.path.exists(),

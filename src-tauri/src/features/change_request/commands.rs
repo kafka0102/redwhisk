@@ -12,8 +12,7 @@ use super::detail::request_change_request_review as request_review_on_connection
 use super::links::link_change_request_issue as link_on_connection;
 use super::sync::sync_connected_change_requests;
 use crate::app_state::AppState;
-use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
+use crate::db::connection::{DatabaseConfig, PooledDatabase};
 use crate::features::issue::ProjectIssueForge;
 use crate::features::project::commands::prepare_project_data_dir;
 use crate::types::change_request::{
@@ -53,18 +52,7 @@ pub(crate) fn list_project_change_requests_in_data_dir(
     filter: &str,
     viewer_login: &str,
 ) -> Result<ChangeRequestListResponse, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::IssuePersistenceFailed,
-                "Change request query failed.",
-            )
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
+    let database = open_change_request_database(data_dir, "Change request query failed.")?;
     list_on_connection(&database.connection, project_id, filter, viewer_login)
 }
 
@@ -246,7 +234,7 @@ pub async fn link_change_request_issue(
 }
 
 struct OpenedProject {
-    database: crate::db::connection::Database,
+    database: PooledDatabase,
     forge: ProjectIssueForge,
 }
 
@@ -270,7 +258,7 @@ where
 }
 
 fn open_project_forge(data_dir: &Path, project_id: i64) -> Result<OpenedProject, CommandError> {
-    let database = open_database(data_dir)?;
+    let database = open_change_request_database(data_dir, "Failed to sync change requests.")?;
     let repo_dir = crate::db::project_repository::ProjectRepository::new(&database.connection)
         .find_by_id(project_id)
         .map_err(persistence)?
@@ -306,7 +294,7 @@ fn sync_project_change_requests_in_data_dir(
     data_dir: &Path,
     project_id: i64,
 ) -> Result<ChangeRequestSyncResult, CommandError> {
-    let database = open_database(data_dir)?;
+    let database = open_change_request_database(data_dir, "Failed to sync change requests.")?;
     let repo_dir = crate::db::project_repository::ProjectRepository::new(&database.connection)
         .find_by_id(project_id)
         .map_err(persistence)?
@@ -321,7 +309,7 @@ fn get_project_change_request_in_data_dir(
     provider: &str,
     number: i64,
 ) -> Result<ChangeRequestDetail, CommandError> {
-    let database = open_database(data_dir)?;
+    let database = open_change_request_database(data_dir, "Failed to sync change requests.")?;
     let repo_dir = crate::db::project_repository::ProjectRepository::new(&database.connection)
         .find_by_id(project_id)
         .map_err(persistence)?
@@ -351,7 +339,7 @@ fn link_change_request_issue_in_data_dir(
     change_request_id: i64,
     issue_id: i64,
 ) -> Result<(), CommandError> {
-    let database = open_database(data_dir)?;
+    let database = open_change_request_database(data_dir, "Failed to sync change requests.")?;
     link_on_connection(
         &database.connection,
         project_id,
@@ -361,14 +349,17 @@ fn link_change_request_issue_in_data_dir(
     )
 }
 
-fn open_database(data_dir: &Path) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(persistence)?;
-    Ok(database)
+fn open_change_request_database(
+    data_dir: &Path,
+    migration_error_message: &str,
+) -> Result<PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, |error| {
+        CommandError::new(
+            CommandErrorCode::IssuePersistenceFailed,
+            migration_error_message,
+        )
+        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
+    })
 }
 
 fn now_millis() -> i64 {

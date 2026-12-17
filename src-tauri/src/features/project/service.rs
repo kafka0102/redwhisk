@@ -1,8 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::db::agent_session_repository::AgentSessionRepository;
-use crate::db::connection::DatabaseConfig;
-use crate::db::migrations::MigrationRunner;
+use crate::db::connection::{DatabaseConfig, PooledDatabase};
 use crate::db::project_repository::ProjectRepository;
 use crate::db::workflow_repository::WorkflowRepository;
 use crate::git::forge::repo_default_branch;
@@ -321,19 +320,7 @@ impl<'connection> ProjectService<'connection> {
         data_dir: impl AsRef<Path>,
         input: CreateProjectInput,
     ) -> Result<ProjectSummary, CommandError> {
-        let database = DatabaseConfig::new(data_dir)
-            .open()
-            .map_err(CommandError::from)?;
-        MigrationRunner::default()
-            .run(&database.connection)
-            .map_err(|error| {
-                CommandError::new(
-                    CommandErrorCode::ProjectPersistenceFailed,
-                    "Project 保存失败。",
-                )
-                .with_reason("saveFailed")
-                .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-            })?;
+        let database = open_project_database(data_dir)?;
 
         let repository = ProjectRepository::new(&database.connection);
         ProjectService::new(repository).create_project(input)
@@ -507,24 +494,8 @@ struct ValidatedRepoPath {
     suggested_name: String,
 }
 
-fn open_project_database(
-    data_dir: impl AsRef<Path>,
-) -> Result<crate::db::connection::Database, CommandError> {
-    let database = DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|error| {
-            CommandError::new(
-                CommandErrorCode::ProjectPersistenceFailed,
-                "Project 保存失败。",
-            )
-            .with_reason("saveFailed")
-            .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
-
-    Ok(database)
+fn open_project_database(data_dir: impl AsRef<Path>) -> Result<PooledDatabase, CommandError> {
+    DatabaseConfig::new(data_dir).open_or_migrate_with(CommandError::from, project_database_error)
 }
 
 fn normalize_repo_path(path: &str) -> Result<PathBuf, CommandError> {

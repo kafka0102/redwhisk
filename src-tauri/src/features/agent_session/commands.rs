@@ -297,17 +297,16 @@ pub(super) fn prepare_agent_session_data_dir(
 /// 打开已由 `prepare_agent_session_data_dir` 初始化保障的数据库（跳过重复全量迁移）。
 pub(crate) fn open_initialized_agent_session_database(
     data_dir: &std::path::Path,
-) -> Result<crate::db::connection::Database, CommandError> {
-    crate::db::connection::DatabaseConfig::new(data_dir)
-        .open()
+) -> Result<crate::db::connection::PooledDatabase, CommandError> {
+    crate::db::connection::open_initialized(&crate::db::connection::DatabaseConfig::new(data_dir))
         .map_err(CommandError::from)
 }
 
-/// 打开 agent session 数据库并跑迁移。返回的 `Database` 由调用方持有，
-/// 供 `build_agent_session_service` 借用。
+/// 打开 agent session 数据库并跑迁移。返回的 `PooledDatabase` 由调用方持有，
+/// 供 `build_agent_session_service` 借用并在作用域结束后归还连接池。
 pub(crate) fn open_agent_session_database(
     app: &tauri::AppHandle,
-) -> Result<crate::db::connection::Database, CommandError> {
+) -> Result<crate::db::connection::PooledDatabase, CommandError> {
     let data_dir = crate::local_data_path::redwhisk_data_dir(&app).map_err(|error| {
         CommandError::new(
             CommandErrorCode::AgentSessionPersistenceFailed,
@@ -321,21 +320,18 @@ pub(crate) fn open_agent_session_database(
 
 pub(crate) fn open_agent_session_database_at(
     data_dir: &std::path::Path,
-) -> Result<crate::db::connection::Database, CommandError> {
-    let database = crate::db::connection::DatabaseConfig::new(data_dir)
-        .open()
-        .map_err(CommandError::from)?;
-    crate::db::migrations::MigrationRunner::default()
-        .run(&database.connection)
-        .map_err(|error| {
+) -> Result<crate::db::connection::PooledDatabase, CommandError> {
+    crate::db::connection::DatabaseConfig::new(data_dir).open_or_migrate_with(
+        CommandError::from,
+        |error| {
             CommandError::new(
                 CommandErrorCode::AgentSessionPersistenceFailed,
                 "Agent Session 数据库迁移失败。",
             )
             .with_reason("migrationFailed")
             .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-        })?;
-    Ok(database)
+        },
+    )
 }
 
 /// 基于已打开的连接构造 `AgentSessionService`。
