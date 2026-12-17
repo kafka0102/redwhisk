@@ -18,7 +18,6 @@ use crate::db::worktree_refcount_repository::{
     RegisterWorktreeLeaseInput, WorktreeRefcountRepository,
 };
 use crate::features::issue::IssueService;
-use crate::git::worktree::list_code_workspaces;
 use crate::types::agent_session::{AgentSessionRecord, WorktreeOwner};
 use crate::types::agent_session_multi::ManagedWorktreeStatus;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
@@ -448,12 +447,10 @@ pub(super) fn bind_standalone_worktree_to_issue(
         return Ok(());
     }
     let is_valid_worktree = session.worktree_owner == WorktreeOwner::Redwhisk
-        && list_code_workspaces(repo_path).ok().is_some_and(|roots| {
-            let target_can = Path::new(ws_path).canonicalize().ok();
-            roots
-                .into_iter()
-                .any(|r| !r.is_project_root && Path::new(&r.path).canonicalize().ok() == target_can)
-        });
+        && crate::git::worktree_list::find_linked_worktree(repo_path, ws_path)
+            .ok()
+            .flatten()
+            .is_some();
     if is_valid_worktree {
         let tx = conn.unchecked_transaction().map_err(persistence_err)?;
         if session.closed_at.is_none() {
@@ -492,3 +489,7 @@ pub(super) fn bind_standalone_worktree_to_issue(
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "runtime_support_tests.rs"]
+mod tests;

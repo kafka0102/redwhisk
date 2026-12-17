@@ -12,6 +12,8 @@ use crate::git::worktree::{
     restore_worktree_for_branch,
 };
 
+use super::find_linked_worktree;
+
 struct RepoFixture {
     _temp: TempDir,
     repo: PathBuf,
@@ -223,4 +225,81 @@ fn create_and_checkout_branch_invalidates_cached_workspaces() {
 
     let after = list_code_workspaces(&fixture.repo).expect("fresh after create branch");
     assert_eq!(after[0].branch, "feature-new");
+}
+
+#[test]
+fn find_linked_worktree_refreshes_stale_cache_after_native_git_worktree_add() {
+    let fixture = setup_repo();
+    let before = list_code_workspaces(&fixture.repo).expect("warm cache");
+    assert_eq!(before.len(), 1);
+
+    let new_wt = fixture.worktrees.join("wt-native");
+    fs::create_dir_all(&fixture.worktrees).expect("create worktrees dir");
+    let new_wt_str = new_wt.to_string_lossy().into_owned();
+    git(
+        &fixture.repo,
+        &["worktree", "add", "-b", "wt-native", &new_wt_str, "main"],
+    );
+
+    let found = find_linked_worktree(&fixture.repo, &new_wt)
+        .expect("find linked worktree")
+        .expect("stale cache should be invalidated and refreshed");
+    assert!(!found.is_project_root);
+    assert_eq!(found.branch, "wt-native");
+    assert_eq!(
+        Path::new(&found.path)
+            .canonicalize()
+            .expect("canonical found path"),
+        new_wt.canonicalize().expect("canonical target path")
+    );
+}
+
+#[test]
+fn find_linked_worktree_matches_linked_worktree_and_rejects_project_root_and_outside_dir() {
+    let fixture = setup_repo();
+    let linked_wt = fixture.worktrees.join("wt-existing");
+    fs::create_dir_all(&fixture.worktrees).expect("create worktrees dir");
+    let linked_wt_str = linked_wt.to_string_lossy().into_owned();
+    git(
+        &fixture.repo,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "wt-existing",
+            &linked_wt_str,
+            "main",
+        ],
+    );
+
+    let matched = find_linked_worktree(&fixture.repo, &linked_wt)
+        .expect("lookup existing linked worktree")
+        .expect("existing linked worktree should match");
+    assert!(!matched.is_project_root);
+    assert_eq!(matched.branch, "wt-existing");
+
+    assert_eq!(
+        find_linked_worktree(&fixture.repo, &fixture.repo).expect("project root lookup"),
+        None,
+        "project root must not match as linked worktree"
+    );
+
+    let outside_dir = fixture._temp.path().join("outside-dir");
+    fs::create_dir_all(&outside_dir).expect("create outside dir");
+    assert_eq!(
+        find_linked_worktree(&fixture.repo, &outside_dir).expect("outside dir lookup"),
+        None,
+        "non-worktree directory must not match"
+    );
+}
+
+#[test]
+fn find_linked_worktree_returns_none_for_missing_directory() {
+    let fixture = setup_repo();
+    let missing_dir = fixture._temp.path().join("missing-dir");
+    assert_eq!(
+        find_linked_worktree(&fixture.repo, &missing_dir).expect("missing dir lookup"),
+        None,
+        "missing directory must return None"
+    );
 }

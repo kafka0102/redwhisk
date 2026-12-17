@@ -72,6 +72,35 @@ pub fn invalidate(repo_path: impl AsRef<Path>) {
     invalidate_in_state(global_state(), &key);
 }
 
+pub fn find_linked_worktree(
+    repo_path: impl AsRef<Path>,
+    workspace_path: impl AsRef<Path>,
+) -> Result<Option<CodeWorkspaceRoot>, GitWorktreeError> {
+    let Ok(target_canonical) = workspace_path.as_ref().canonicalize() else {
+        return Ok(None);
+    };
+    let roots = list_code_workspaces(&repo_path)?;
+    if let Some(found) = match_linked_worktree(&roots, &target_canonical) {
+        return Ok(Some(found));
+    }
+    invalidate(&repo_path);
+    let fresh_roots = list_code_workspaces(&repo_path)?;
+    Ok(match_linked_worktree(&fresh_roots, &target_canonical))
+}
+
+fn match_linked_worktree(
+    roots: &[CodeWorkspaceRoot],
+    target_canonical: &Path,
+) -> Option<CodeWorkspaceRoot> {
+    roots
+        .iter()
+        .find(|root| {
+            !root.is_project_root
+                && Path::new(&root.path).canonicalize().ok().as_deref() == Some(target_canonical)
+        })
+        .cloned()
+}
+
 fn invalidate_in_state(state: &Mutex<CoalesceState>, key: &Path) {
     let mut guard = lock(state);
     guard.cached.remove(key);
