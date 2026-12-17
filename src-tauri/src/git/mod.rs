@@ -15,5 +15,8 @@ pub mod remote;
 pub mod repository;
 pub mod status;
 pub mod worktree;
+pub mod worktree_include;
+mod worktree_include_io;
+pub mod worktree_include_matcher;
 pub mod worktree_list;
 pub mod worktree_name;
