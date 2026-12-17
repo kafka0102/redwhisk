@@ -13,6 +13,7 @@
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:coverage-changed": "bash scripts/check-changed-branch-coverage.sh",
     "test:parity": "vitest run src/shared/commands/__parity__",
+    "test:scripts": "bash scripts/run-script-tests.sh",
     "parity:update": "cd src-tauri && UPDATE_DTO_SNAPSHOT=1 cargo test --test dto_parity_export && cd .. && pnpm test:parity",
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",

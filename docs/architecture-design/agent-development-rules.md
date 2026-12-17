@@ -442,8 +442,7 @@ pnpm build
 bash scripts/check-rust-gates.sh
 ```
 
-这一入口里的 `check-rust-compile.sh` 先在 `src-tauri` 执行 `cargo check --offline --lib --bins`（dev profile）。它类型检查并借用检查桌面应用实际会编译的库和二进制，不生成机器码、不链接、不跑测试、不打 Tauri 或 macOS 安装包；依赖已缓存时是增量检查，用来代替做完再编一整包。
-随后它再执行 `cargo check --offline --all-targets`，覆盖库内 `#[cfg(test)]` 模块与 `src-tauri/tests/**` 等全部测试目标的编译与借用检查且不运行用例（无需再冗余执行 `cargo test --offline --lib --no-run` 重复做 codegen 与链接）。该调用与 PR CI 先跑的在线 Cargo check 同口径；前面的 `--lib --bins` 仍负责发现正式构建中的 unused import。
+这一入口里的 `scripts/check-rust-compile.sh` 仅做正式目标与全测试目标的增量 `cargo check`（不生成机器码、不链接、不打包，具体调用口径见 [测试与验证策略](../testing/strategy.md#正式构建与测试构建) 与脚本源码），与 PR CI 先跑的在线 Cargo check 同口径，且其中的 `--lib --bins` 仍负责发现正式构建中因 `warnings = "deny"` 失败的未使用导入。
 
 同一入口还会检查本次 diff：`scripts/check-rust-user-strings.sh` 会拦截 `src-tauri/src` 下**所有**新增非注释中文字符串（含错误消息、拼给 Agent/TUI 的提示词标记及测试字面量），发现即失败；存量 provider 中的 `[附件]` 等字面量属门禁落地前遗留，新增代码禁止照抄，统一使用英文（如 `[Attachment]`），错误用英文 code 且面向用户展示文案放前端 locales。新增 `#[tauri::command]` 必须有带 `expect_err` 的失败测试。新增 `app.emit` / `app_handle.emit` 必须位于 `emit_*` 函数中，存量直接 `emit` 不追溯。新增 command reason 的 `with_reason("...")`、`("reason", "...")`、`=> "reason"`，以及把参数转发给 `with_reason` 的本地 helper 调用字面量，必须出现在 `docs/architecture-design/tauri-contract.md`，存量 reason 不追溯。直接 `with_reason("...")`、`coded_error("...")` 和本地 reason helper 调用必须在 `errors.<CommandErrorCode>.<reason>` 的 zh/en 都有键；`features/issue/completion` 里作为失败原因返回的裸 reason 必须在 `errors.ISSUE_VALIDATION_FAILED`。命令返回字段必须和 Tauri 契约同一段落一致。
 

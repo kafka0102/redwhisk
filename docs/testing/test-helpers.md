@@ -46,7 +46,7 @@
   - `features::agent_session::display_mode_switch::cleanup_tests` 与 `features::agent_session::multi_session_rollback_tests`（PTY 启动窗口超时误判）
   - `features::project_terminal::service::tests`（login shell 初始化硬编码等待窗口）
   - `features::workflow::gate_mcp::gate_mcp_tests`（多线程 `fork..exec` 瞬态 FD 继承导致的 `Address already in use`）
-- 若仅上述用例失败，复验口径统一为：先执行 `bash scripts/run-cargo-filter.sh --lib <用例名> -- --exact`（或对应测试模块过滤名，按需加 `REDWHISK_CARGO_TEST_THREADS=1` 跑全量）；若定向复跑通过（或受限沙盒/本机 CLI 缺失仍触发）且与本次改动无语义关联，按下方「基线复现」在基线提交复核确认既有问题后写入回报，不得静默忽略或跳过当前改动模块的真实回归。
+- 若仅上述用例失败，复验顺序统一为：**先执行秒级定向复跑 `bash scripts/run-cargo-filter.sh --lib <用例名> -- --exact`**（避免先跑半小时全量串行）；仅当定向通过且仍需全量串行证据时，再按需用 `REDWHISK_CARGO_TEST_THREADS=1` 重跑全量。若定向复跑通过（或受限沙盒/本机 CLI 缺失仍触发）且与本次改动无语义关联，按下方「基线复现」在基线提交复核确认既有问题后写入回报，不得静默忽略或跳过当前改动模块的真实回归。
 
 ## 基线复现：区分「既有失败」与「本次引入」
 
