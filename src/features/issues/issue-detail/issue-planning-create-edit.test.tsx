@@ -22,7 +22,7 @@ import { getIssueSyncStatus } from "../issue-mirror-commands";
 import { IssuesActivity } from "../issues-activity";
 import { resetIssuePageStateCacheForTests } from "../issues-activity-cache";
 import { INITIAL_LANE_TOTALS } from "../issue-lane-helpers";
-import { isDirectEditableBacklog } from "./issue-detail-mode";
+import { isIssueEditorOpen } from "./issue-detail-mode";
 import { IssueEditablePage } from "./issue-editable-page";
 import { IssueLabelsPicker } from "./issue-labels-picker";
 
@@ -124,7 +124,6 @@ function EditableHarness({
   selectedIssue = null,
   stageSettings,
   onFormChange = vi.fn(),
-  onAdvanceStatus,
   isSaving = false,
 }: {
   mode: "create" | "edit";
@@ -132,16 +131,6 @@ function EditableHarness({
   selectedIssue?: ReturnType<typeof makeIssueBoardRecord> | null;
   stageSettings?: IssueBoardStageSettingsRecord;
   onFormChange?: React.Dispatch<React.SetStateAction<IssueFormState>>;
-  onAdvanceStatus?: (
-    status:
-      | "planning"
-      | "backlog"
-      | "running"
-      | "review"
-      | "blocked"
-      | "completed"
-      | "cancelled",
-  ) => void;
   isSaving?: boolean;
 }) {
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -160,9 +149,7 @@ function EditableHarness({
         stageSettings={stageSettings}
         titleError={null}
         titleInputRef={titleInputRef as RefObject<HTMLInputElement | null>}
-        onAdvanceStatus={onAdvanceStatus}
         onCancel={vi.fn()}
-        onDeleteIssue={vi.fn()}
         onDownloadAttachment={vi.fn()}
         onFormChange={onFormChange}
         onPreviewAttachment={vi.fn()}
@@ -174,7 +161,7 @@ function EditableHarness({
   );
 }
 
-describe("isDirectEditableBacklog 与规划态新建/编辑", () => {
+describe("isIssueEditorOpen 统一路由与规划态新建/编辑", () => {
   beforeEach(() => {
     resetIssuePageStateCacheForTests();
     getStageSettingsMock.mockReset();
@@ -190,51 +177,37 @@ describe("isDirectEditableBacklog 与规划态新建/编辑", () => {
     });
   });
 
-  it("isDirectEditableBacklog 仅对无 Session 的 local/remote planning 与 backlog 返回 true", () => {
-    expect(isDirectEditableBacklog(null)).toBe(false);
+  it("isIssueEditorOpen 仅在 create 或 edit 且 readOnlyEditRequested=true 时返回 true", () => {
     expect(
-      isDirectEditableBacklog(
-        makeIssueBoardRecord({ status: "planning", source: "local" }),
-      ),
+      isIssueEditorOpen({
+        dialogMode: null,
+        readOnlyEditRequested: false,
+      }),
+    ).toBe(false);
+    expect(
+      isIssueEditorOpen({
+        dialogMode: null,
+        readOnlyEditRequested: true,
+      }),
+    ).toBe(false);
+    expect(
+      isIssueEditorOpen({
+        dialogMode: "create",
+        readOnlyEditRequested: false,
+      }),
     ).toBe(true);
     expect(
-      isDirectEditableBacklog(
-        makeIssueBoardRecord({ status: "planning", source: "remote" }),
-      ),
+      isIssueEditorOpen({
+        dialogMode: "edit",
+        readOnlyEditRequested: false,
+      }),
+    ).toBe(false);
+    expect(
+      isIssueEditorOpen({
+        dialogMode: "edit",
+        readOnlyEditRequested: true,
+      }),
     ).toBe(true);
-    expect(
-      isDirectEditableBacklog(
-        makeIssueBoardRecord({
-          status: "planning",
-          source: "local",
-          linkedSessionId: 99,
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      isDirectEditableBacklog(
-        makeIssueBoardRecord({
-          status: "backlog",
-          source: "local",
-          linkedSessionId: 100,
-        }),
-      ),
-    ).toBe(false);
-    expect(
-      isDirectEditableBacklog(
-        makeIssueBoardRecord({ status: "blocked", source: "local" }),
-      ),
-    ).toBe(false);
-    expect(
-      isDirectEditableBacklog(
-        makeIssueBoardRecord({ status: "cancelled", source: "local" }),
-      ),
-    ).toBe(false);
-    expect(
-      isDirectEditableBacklog(
-        makeIssueBoardRecord({ status: "planning", source: "" }),
-      ),
-    ).toBe(false);
   });
 
   it("IssueEditablePage 在 create 态随 enablePlanningStage 显隐初始阶段选择器且编辑态隐藏", async () => {
@@ -307,13 +280,12 @@ describe("isDirectEditableBacklog 与规划态新建/编辑", () => {
     expect(screen.queryByRole("combobox", { name: "初始阶段" })).toBeNull();
     disabledCreate.unmount();
 
-    // mode=edit + planning：不展示初始阶段选择器，放行删除，并仅在提供 onAdvanceStatus 时展示状态菜单
+    // mode=edit + planning：仅保留返回与保存，不展示初始阶段、删除、运行与状态菜单
     const planningIssue = makeIssueBoardRecord({
       id: 71,
       status: "planning",
       title: "Planning Edit",
     });
-    const onAdvanceStatus = vi.fn();
     const planningEdit = render(
       <EditableHarness
         form={{
@@ -324,33 +296,17 @@ describe("isDirectEditableBacklog 与规划态新建/编辑", () => {
         }}
         mode="edit"
         selectedIssue={planningIssue}
-        onAdvanceStatus={onAdvanceStatus}
       />,
     );
     expect(screen.queryByRole("combobox", { name: "初始阶段" })).toBeNull();
-    expect(screen.getByRole("button", { name: "删除" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "打开状态选项" }));
-    await user.click(screen.getByRole("menuitem", { name: "待办" }));
-    expect(onAdvanceStatus).toHaveBeenCalledWith("backlog");
+    expect(screen.getByRole("button", { name: "返回" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "删除" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "运行" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "打开状态选项" })).toBeNull();
     planningEdit.unmount();
 
-    // mode=edit + planning 但省略 onAdvanceStatus：不得渲染「打开状态选项」
-    const noAdvanceEdit = render(
-      <EditableHarness
-        form={{
-          title: "Planning Without Advance",
-          description: "",
-          attachments: [],
-          labelIds: [],
-        }}
-        mode="edit"
-        selectedIssue={planningIssue}
-      />,
-    );
-    expect(screen.queryByRole("button", { name: "打开状态选项" })).toBeNull();
-    noAdvanceEdit.unmount();
-
-    // mode=create 即使误带 planning selectedIssue 与 onAdvanceStatus 也不得渲染状态菜单
+    // mode=create 即使误带 planning selectedIssue 也不得渲染状态菜单
     const createWithPlanningIssue = render(
       <EditableHarness
         form={{
@@ -362,13 +318,12 @@ describe("isDirectEditableBacklog 与规划态新建/编辑", () => {
         }}
         mode="create"
         selectedIssue={planningIssue}
-        onAdvanceStatus={vi.fn()}
       />,
     );
     expect(screen.queryByRole("button", { name: "打开状态选项" })).toBeNull();
     createWithPlanningIssue.unmount();
 
-    // mode=edit + backlog：绝不显示「打开状态选项」
+    // mode=edit + backlog：同样仅保留返回与保存，绝不显示「打开状态选项」或「删除」
     render(
       <EditableHarness
         form={{
@@ -379,10 +334,12 @@ describe("isDirectEditableBacklog 与规划态新建/编辑", () => {
         }}
         mode="edit"
         selectedIssue={makeIssueBoardRecord({ id: 72, status: "backlog" })}
-        onAdvanceStatus={vi.fn()}
       />,
     );
     expect(screen.queryByRole("combobox", { name: "初始阶段" })).toBeNull();
+    expect(screen.getByRole("button", { name: "返回" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "删除" })).toBeNull();
     expect(screen.queryByRole("button", { name: "打开状态选项" })).toBeNull();
   });
 
@@ -465,7 +422,7 @@ describe("isDirectEditableBacklog 与规划态新建/编辑", () => {
     });
   });
 
-  it("IssuesActivity 打开 planning Issue 直接进可编辑页并支持删除与状态流转", async () => {
+  it("IssuesActivity 打开 planning Issue 进入详情页并在状态流转至 backlog 后留在详情页", async () => {
     const user = userEvent.setup();
     const planningIssue = makeIssueBoardRecord({
       id: 903,
@@ -493,14 +450,19 @@ describe("isDirectEditableBacklog 与规划态新建/编辑", () => {
       await screen.findByRole("button", { name: "Editable Planning" }),
     );
     expect(
-      await screen.findByRole("form", { name: "编辑 Issue" }),
+      await screen.findByRole("region", { name: "Issue 详情" }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "打开状态选项" }));
     await user.click(screen.getByRole("menuitem", { name: "待办" }));
 
     await waitFor(() => {
-      expect(screen.queryByRole("form", { name: "编辑 Issue" })).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "打开状态选项" }),
+      ).toHaveTextContent("待办");
     });
+    expect(
+      screen.getByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
     expect(advanceIssueStatusMock).toHaveBeenCalledWith({
       projectId: 1,
       issueId: 903,

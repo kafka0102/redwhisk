@@ -142,7 +142,6 @@ export interface I18nMessages {
     create: string;
     delete: string;
     deleteReadonly: string;
-    deleteEditable: string;
     deleteConfirmMessage: string;
     deletingIssue: string;
     deleteConfirmTitle: string;
@@ -198,7 +197,6 @@ export interface I18nMessages {
     confirmCompleteWhileRunning: string;
     confirmMoveBackToStatus: (statusLabel: string) => string;
     confirmReturnToBacklog: string;
-    confirmRunIssue: string;
     confirmTerminateAndReturnToBacklog: string;
     worktreeConflictTitle: string;
     worktreeConflictMessage: string;

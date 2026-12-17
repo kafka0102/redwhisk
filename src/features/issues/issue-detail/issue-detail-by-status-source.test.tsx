@@ -315,13 +315,6 @@ function listItemGap(first: HTMLElement, second: HTMLElement): number {
   );
 }
 
-function opensBacklogEditor(issue: IssueBoardRecord): boolean {
-  return (
-    issue.status === "backlog" &&
-    (issue.source === "local" || issue.source === "remote")
-  );
-}
-
 function issueRecordWithoutMirror(
   issue: IssueBoardRecord,
   saved: { title: string; description: string },
@@ -408,9 +401,6 @@ async function openFromBoard(
   const user = userEvent.setup();
   renderBoard(issue, detail);
   await user.click(await screen.findByRole("button", { name: issue.title }));
-  if (opensBacklogEditor(issue)) {
-    return screen.findByRole("form", { name: "编辑 Issue" });
-  }
   return screen.findByRole("region", { name: "Issue 详情" });
 }
 
@@ -505,15 +495,16 @@ describe("Issue 详情按状态与来源", () => {
 
   it.each([
     {
-      name: "待办本地直接编辑且没有右侧栏",
+      name: "待办本地进详情页且展示编辑、启动执行与状态菜单",
       issue: boardIssue({ id: 12, number: 12, source: "local" }),
       detail: { projection: null, linkedChangeRequests: [] },
-      actions: ["运行", "保存", "删除"],
-      absent: ["打开状态选项", "更多 issue 操作", "完成", "查看回看"],
+      statusText: "待办",
+      actions: ["编辑", "启动执行", "打开状态选项", "更多 issue 操作"],
+      absent: ["运行", "保存", "删除", "完成", "查看回看"],
       cards: [] as Array<"host" | "pr" | "session">,
     },
     {
-      name: "待办远程直接编辑且没有右侧栏",
+      name: "待办远程进详情页且有宿主与属性卡",
       issue: boardIssue({
         id: 43,
         number: 43,
@@ -526,9 +517,10 @@ describe("Issue 详情按状态与来源", () => {
         projection: hostProjection(),
         linkedChangeRequests: [],
       },
-      actions: ["运行", "保存", "删除"],
-      absent: ["打开状态选项", "更多 issue 操作", "完成", "查看回看"],
-      cards: [] as Array<"host" | "pr" | "session">,
+      statusText: "待办",
+      actions: ["编辑", "启动执行", "打开状态选项", "更多 issue 操作"],
+      absent: ["运行", "保存", "删除", "完成", "查看回看"],
+      cards: ["host"] as Array<"host" | "pr" | "session">,
     },
     {
       name: "进行中远程有宿主、会话和运行参数，没有 PR 卡",
@@ -687,20 +679,14 @@ describe("Issue 详情按状态与来源", () => {
       expect(screen.queryByRole("button", { name: "刷新" })).toBeNull();
       expect(screen.queryByText(/已同步/)).toBeNull();
 
-      if (opensBacklogEditor(issue)) {
-        const titleInput = within(root).getByLabelText("标题");
-        expect(titleInput.tagName).toBe("INPUT");
-        expect(titleInput).toHaveValue(issue.title);
-      } else {
-        expect(within(root).queryByLabelText("标题")).toBeNull();
-        expect(within(root).getByText(issue.description)).toBeInTheDocument();
-        await waitFor(() => {
-          expect(getIssueDetailMock).toHaveBeenCalledWith({
-            projectId: 1,
-            issueId: issue.id,
-          });
+      expect(within(root).queryByLabelText("标题")).toBeNull();
+      expect(within(root).getByText(issue.description)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(getIssueDetailMock).toHaveBeenCalledWith({
+          projectId: 1,
+          issueId: issue.id,
         });
-      }
+      });
 
       for (const name of actions) {
         expect(within(root).getByRole("button", { name })).toBeInTheDocument();
@@ -727,17 +713,11 @@ describe("Issue 详情按状态与来源", () => {
           }),
         ).toBeNull();
       } else {
-        if (opensBacklogEditor(issue)) {
-          expect(
-            within(root).queryByRole("region", { name: "项目与关联" }),
-          ).toBeNull();
-        } else {
-          expect(
-            within(
-              within(root).getByRole("region", { name: "项目与关联" }),
-            ).getByText("仅本地追踪（尚未关联远端）"),
-          ).toBeInTheDocument();
-        }
+        expect(
+          within(
+            within(root).getByRole("region", { name: "项目与关联" }),
+          ).getByText("仅本地追踪（尚未关联远端）"),
+        ).toBeInTheDocument();
         expect(
           within(root).queryByRole("button", { name: "打开 GitHub" }),
         ).toBeNull();
@@ -786,7 +766,7 @@ describe("Issue 详情按状态与来源", () => {
     },
   );
 
-  it("远程待办点击直接进入编辑表单且没有只读详情", async () => {
+  it("远程待办点击直接进入只读详情页且不显示编辑页按钮", async () => {
     const user = userEvent.setup();
     const issue = boardIssue({
       id: 43,
@@ -803,22 +783,22 @@ describe("Issue 详情按状态与来源", () => {
 
     await user.click(await screen.findByRole("button", { name: issue.title }));
 
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    expect(screen.queryByRole("region", { name: "Issue 详情" })).toBeNull();
-    for (const name of ["运行", "保存", "删除"]) {
-      expect(within(form).getByRole("button", { name })).toBeInTheDocument();
-    }
+    const detail = await screen.findByRole("region", { name: "Issue 详情" });
+    expect(screen.queryByRole("form", { name: "编辑 Issue" })).toBeNull();
     for (const name of [
+      "编辑",
+      "启动执行",
       "打开状态选项",
       "更多 issue 操作",
-      "完成",
-      "查看回看",
     ]) {
-      expect(within(form).queryByRole("button", { name })).toBeNull();
+      expect(within(detail).getByRole("button", { name })).toBeInTheDocument();
+    }
+    for (const name of ["运行", "保存", "删除", "完成", "查看回看"]) {
+      expect(within(detail).queryByRole("button", { name })).toBeNull();
     }
   });
 
-  it("仅本地、仅远程和混合来源下，待办本地与远程都直接进入编辑", async () => {
+  it("仅本地、仅远程和混合来源下，待办本地与远程都统一进入只读详情页", async () => {
     for (const issueSourceMode of ["local", "remote", "mixed"] as const) {
       const settings = await getProjectIssueSourceSettingsMock(1);
       getProjectIssueSourceSettingsMock.mockResolvedValue({
@@ -833,17 +813,17 @@ describe("Issue 详情按状态与来源", () => {
           provider: source === "remote" ? "github" : null,
           externalNumber: source === "remote" ? 91 : null,
         });
-        const form = await openFromBoard(issue, {
+        const detail = await openFromBoard(issue, {
           projection: source === "remote" ? hostProjection() : null,
           linkedChangeRequests: [],
         });
-        expect(screen.queryByRole("region", { name: "Issue 详情" })).toBeNull();
+        expect(screen.queryByRole("form", { name: "编辑 Issue" })).toBeNull();
         expect(
-          within(form).getByRole("button", { name: "保存" }),
+          within(detail).getByRole("button", { name: "编辑" }),
         ).toBeInTheDocument();
         expect(
-          within(form).queryByRole("region", { name: "项目与关联" }),
-        ).toBeNull();
+          within(detail).getByRole("region", { name: "项目与关联" }),
+        ).toBeInTheDocument();
         cleanupRenderedBoard();
       }
     }
@@ -1005,10 +985,14 @@ describe("Issue 详情按状态与来源", () => {
       source: "local",
       description: listMarkdown,
     });
-    const form = await openFromBoard(issue, {
+    const detail = await openFromBoard(issue, {
       projection: null,
       linkedChangeRequests: [],
     });
+    await userEvent
+      .setup()
+      .click(within(detail).getByRole("button", { name: "编辑" }));
+    const form = await screen.findByRole("form", { name: "编辑 Issue" });
     const editor = form.querySelector(".ql-editor");
     expect(editor).toBeInstanceOf(HTMLElement);
     const items = within(editor as HTMLElement).getAllByRole("listitem");
@@ -1570,7 +1554,7 @@ describe("Issue 详情按状态与来源", () => {
     expectNoHostMutation(/delete|close/);
   });
 
-  it("远程编辑保存不写回宿主，待办编辑顶栏是运行保存删除", async () => {
+  it("远程编辑保存不写回宿主，精简编辑顶栏仅留返回与保存", async () => {
     const user = userEvent.setup();
     const backlog = boardIssue({
       id: 58,
@@ -1582,16 +1566,16 @@ describe("Issue 详情按状态与来源", () => {
       projection: hostProjection(),
       linkedChangeRequests: [],
     });
-    const editForm = backlogRoot;
+    await user.click(within(backlogRoot).getByRole("button", { name: "编辑" }));
+    const editForm = await screen.findByRole("form", { name: "编辑 Issue" });
     expect(
-      within(editForm).getByRole("button", { name: "运行" }),
+      within(editForm).getByRole("button", { name: "返回" }),
     ).toBeInTheDocument();
     expect(
       within(editForm).getByRole("button", { name: "保存" }),
     ).toBeInTheDocument();
-    expect(
-      within(editForm).getByRole("button", { name: "删除" }),
-    ).toBeInTheDocument();
+    expect(within(editForm).queryByRole("button", { name: "运行" })).toBeNull();
+    expect(within(editForm).queryByRole("button", { name: "删除" })).toBeNull();
     expect(
       within(editForm).queryByRole("button", { name: "打开状态选项" }),
     ).toBeNull();
@@ -1676,7 +1660,7 @@ describe("Issue 详情按状态与来源", () => {
   });
 
   it.each([{ provider: "github" as const }, { provider: "gitlab" as const }])(
-    "远程待办保存本地副本后回到看板，再打开仍是 #128 · 新标题（$provider）",
+    "远程待办保存本地副本后回到详情页，回看板再打开仍是 #128 · 新标题（$provider）",
     async ({ provider }) => {
       const user = userEvent.setup();
       const issue = boardIssue({
@@ -1693,10 +1677,12 @@ describe("Issue 详情按状态与来源", () => {
           description: input.description,
         }),
       );
-      const form = await openFromBoard(issue, {
+      const detail = await openFromBoard(issue, {
         projection: hostProjection({ provider }),
         linkedChangeRequests: [],
       });
+      await user.click(within(detail).getByRole("button", { name: "编辑" }));
+      const form = await screen.findByRole("form", { name: "编辑 Issue" });
       fireEvent.change(within(form).getByLabelText("标题"), {
         target: { value: "新标题" },
       });
@@ -1720,10 +1706,17 @@ describe("Issue 详情按状态与来源", () => {
       expect(saved).not.toHaveProperty("provider");
       expect(saved).not.toHaveProperty("externalNumber");
       expect(screen.queryByRole("form", { name: "编辑 Issue" })).toBeNull();
-      expect(screen.queryByRole("region", { name: "Issue 详情" })).toBeNull();
+      const savedDetail = await screen.findByRole("region", {
+        name: "Issue 详情",
+      });
+      await user.click(
+        within(savedDetail).getByRole("button", { name: "返回" }),
+      );
 
       await user.click(await screen.findByRole("button", { name: "新标题" }));
-      const reopened = await screen.findByRole("form", { name: "编辑 Issue" });
+      const reopened = await screen.findByRole("region", {
+        name: "Issue 详情",
+      });
       expect(
         within(reopened).getByRole("heading", {
           level: 2,
@@ -2018,10 +2011,14 @@ describe("Issue 详情按状态与来源", () => {
         },
       ],
     });
-    const root = await openFromBoard(issue, {
+    const detailRoot = await openFromBoard(issue, {
       projection: null,
       linkedChangeRequests: [],
     });
+    await userEvent
+      .setup()
+      .click(within(detailRoot).getByRole("button", { name: "编辑" }));
+    const root = await screen.findByRole("form", { name: "编辑 Issue" });
     expect(within(root).getByLabelText("标题").tagName).toBe("INPUT");
     for (const name of [
       "加粗",

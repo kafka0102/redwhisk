@@ -615,7 +615,6 @@ function IssueImageForm({ initial }: { initial: Partial<IssueFormState> }) {
         titleError={null}
         titleInputRef={{ current: null }}
         onCancel={() => undefined}
-        onDeleteIssue={() => undefined}
         onDownloadAttachment={() => undefined}
         onFormChange={setForm}
         onOpenProjectLabelsSettings={() => undefined}

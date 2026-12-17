@@ -309,15 +309,7 @@ export function useIssueCompletionFlow({
 
       if (isSelectedTarget) {
         setSelectedIssueId(updatedIssue.id);
-        if (targetStatus === "backlog" || targetStatus === "planning") {
-          // 退回待办或待规划后直接回到看板：避免只读页翻转为编辑页。
-          setDialogMode(null);
-          setIsReadOnlyEditRequested(false);
-          setForm(EMPTY_FORM);
-          finishClosingDetail(requestProjectId, updatedIssue);
-        } else {
-          setForm(issueToForm(updatedIssue));
-        }
+        setForm(issueToForm(updatedIssue));
       }
     } catch (error) {
       if (activeProjectIdRef.current === requestProjectId) {

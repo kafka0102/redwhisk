@@ -370,7 +370,6 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
       onPreviewAttachment={noop}
       onDownloadAttachment={noop}
       onRemoveAttachment={noop}
-      onDeleteIssue={noop}
       projectId={1}
     />,
   );
@@ -431,7 +430,6 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
       onPreviewAttachment={noop}
       onDownloadAttachment={noop}
       onRemoveAttachment={noop}
-      onDeleteIssue={noop}
       projectId={1}
     />,
   );

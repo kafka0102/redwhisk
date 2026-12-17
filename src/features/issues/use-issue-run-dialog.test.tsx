@@ -38,28 +38,23 @@ function setupHook(omitOnOpen = false) {
 
   const { result } = renderHook(
     () => {
-      const { messages, t } = useI18n();
+      const { t } = useI18n();
       return useIssueRunDialog({
         projectId: 1,
         selectedIssue: null,
-        isSaving: false,
         activeProjectIdRef,
         setIssues: vi.fn(),
         setSelectedIssueId: vi.fn(),
         setForm: vi.fn(),
         setDialogErrorMessage: vi.fn(),
         setTitleError: vi.fn(),
-        setIsSaving: vi.fn(),
         setDialogMode: vi.fn(),
         setIsReadOnlyEditRequested: vi.fn(),
         setLaneLoadState: vi.fn(),
         setLaneTotals: vi.fn(),
         setErrorMessage,
         setRunDialogIssue: vi.fn(),
-        saveSelectedIssueDraft: vi.fn(),
-        confirm: vi.fn().mockResolvedValue(true),
         t,
-        messages,
         ...(omitOnOpen ? {} : { onOpenAgentsActivity }),
         dialogMode: null,
         startingIssueId: null,

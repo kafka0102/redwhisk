@@ -555,6 +555,10 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
     });
 
     await user.click(screen.getByRole("button", { name: "Alpha 待办任务" }));
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "编辑" }));
     expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
 
     // 切去会话再返回 Issues
@@ -573,6 +577,11 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
     await user.clear(titleInput);
     await user.type(titleInput, "Alpha 待办任务（已保存）");
     await user.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "返回" }));
 
     expect(
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
@@ -610,10 +619,13 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
     ).toBeInTheDocument();
 
-    // 删除 -> 回到全局看板
+    // 删除 -> 进详情页更多菜单删除并回到全局看板
     await user.click(screen.getByRole("button", { name: "Alpha 待办任务" }));
-    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
-    await user.click(screen.getByRole("button", { name: "删除" }));
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "更多 issue 操作" }));
+    await user.click(await screen.findByRole("menuitem", { name: "删除" }));
     const confirmDialog = await screen.findByRole("dialog");
     await user.click(
       within(confirmDialog).getByRole("button", { name: "删除" }),
@@ -758,13 +770,21 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
       await screen.findByRole("region", { name: "Issue 详情" }),
     ).toBeInTheDocument();
 
-    // 2. 退回待办 -> 直接回到全局看板
+    // 2. 退回待办 -> 留在详情页原地刷新后点返回回到全局看板
     await user.click(screen.getByRole("button", { name: "打开状态选项" }));
     await user.click(await screen.findByRole("menuitem", { name: "待办" }));
     const confirmBacklogDialog = await screen.findByRole("dialog");
     await user.click(
       within(confirmBacklogDialog).getByRole("button", { name: "确认" }),
     );
+
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "编辑" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "返回" }));
 
     expect(
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
@@ -832,27 +852,19 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
     ).toBeInTheDocument();
 
-    // 2. 编辑页内点运行 -> 取消 Run 弹窗 -> 留在编辑页（隔离反例）
+    // 2. 详情页内直接点启动执行 -> 取消 Run 弹窗 -> 留在详情页（隔离反例）
     await user.click(screen.getByRole("button", { name: "Alpha 待办任务" }));
-    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
-    await user.click(screen.getByRole("button", { name: "运行" }));
-    const confirmRun = await screen.findByRole("dialog");
-    vi.mocked(updateIssue).mockResolvedValue(
-      makeIssue({
-        id: 101,
-        projectId: 1,
-        number: 11,
-        title: "Alpha 待办任务",
-        description: "待办任务描述正文",
-        status: "backlog",
-      }),
-    );
-    await user.click(within(confirmRun).getByRole("button", { name: "确认" }));
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "启动执行" }));
     expect(
       await screen.findByRole("button", { name: "关闭运行弹窗" }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "关闭运行弹窗" }));
-    expect(screen.getByLabelText("标题")).toHaveValue("Alpha 待办任务");
+    expect(
+      screen.getByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("region", { name: "全局 Issues 看板" }),

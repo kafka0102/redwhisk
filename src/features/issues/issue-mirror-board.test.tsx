@@ -640,11 +640,18 @@ describe("GitHub issue mirror board", () => {
     );
   });
 
-  it("opens a remote backlog card in the edit form", async () => {
+  it("opens a remote backlog card in the readonly detail view before editing", async () => {
     const user = userEvent.setup();
     renderBoard();
     await user.click(
       await screen.findByRole("button", { name: "Remote issue" }),
+    );
+    const detailRegion = await screen.findByRole("region", {
+      name: "Issue 详情",
+    });
+    expect(screen.queryByRole("form", { name: "编辑 Issue" })).toBeNull();
+    await user.click(
+      within(detailRegion).getByRole("button", { name: "编辑" }),
     );
     expect(
       await screen.findByRole("form", { name: "编辑 Issue" }),
@@ -652,9 +659,6 @@ describe("GitHub issue mirror board", () => {
     expect(
       await screen.findByPlaceholderText("Issue 标题"),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("region", { name: "Issue 详情" }),
-    ).not.toBeInTheDocument();
   });
 
   it("reloads the current project after issue-sync-changed and unsubscribes", async () => {

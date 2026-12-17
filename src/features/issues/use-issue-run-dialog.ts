@@ -25,20 +25,13 @@ import {
   computeLaneLoadState,
   deriveLaneTotals,
 } from "./issue-lane-helpers";
-import {
-  canRunIssueFor,
-  issueToForm,
-  mergeIssue,
-} from "./issue-form/issue-description-serializer";
+import { canRunIssueFor } from "./issue-form/issue-description-serializer";
 import { issuePageStateCache } from "./issues-activity-cache";
 import { getCommandErrorMessage } from "../../shared/commands/command-error";
 import type { useI18n } from "../../shared/i18n/i18n";
-import type { useConfirmDialog } from "@/components/ui/use-confirm-dialog";
 import { useIssueSessionStartProgressMessage } from "./use-issue-session-start-progress";
 
-type Messages = ReturnType<typeof useI18n>["messages"];
 type Translate = ReturnType<typeof useI18n>["t"];
-type Confirm = ReturnType<typeof useConfirmDialog>["confirm"];
 
 export type RunDialogIssue = Pick<
   IssueRecord,
@@ -60,27 +53,19 @@ interface UseIssueRunDialogOptions {
   projectId: number;
   projectDefaultWorkflowId?: number | null;
   selectedIssue: IssueRecord | null;
-  isSaving: boolean;
   activeProjectIdRef: MutableRefObject<number>;
   setIssues: Dispatch<SetStateAction<IssueBoardRecord[]>>;
   setSelectedIssueId: (id: number | null) => void;
   setForm: Dispatch<SetStateAction<IssueFormState>>;
   setDialogErrorMessage: Dispatch<SetStateAction<string | null>>;
   setTitleError: Dispatch<SetStateAction<string | null>>;
-  setIsSaving: Dispatch<SetStateAction<boolean>>;
   setDialogMode: Dispatch<SetStateAction<DialogMode | null>>;
   setIsReadOnlyEditRequested: Dispatch<SetStateAction<boolean>>;
   setLaneLoadState: Dispatch<SetStateAction<LaneLoadStateMap>>;
   setLaneTotals: Dispatch<SetStateAction<LaneTotalsMap>>;
   setErrorMessage: Dispatch<SetStateAction<string | null>>;
   setRunDialogIssue: Dispatch<SetStateAction<RunDialogIssue | null>>;
-  saveSelectedIssueDraft: (
-    projectId: number,
-    issueId: number,
-  ) => Promise<IssueRecord>;
-  confirm: Confirm;
   t: Translate;
-  messages: Messages;
   onOpenAgentsActivity?: (sessionId: number) => void;
   dialogMode: DialogMode | null;
   onCloseToParent?: () => void;
@@ -92,24 +77,19 @@ export function useIssueRunDialog({
   projectId,
   projectDefaultWorkflowId = null,
   selectedIssue,
-  isSaving,
   activeProjectIdRef,
   setIssues,
   setSelectedIssueId,
   setForm,
   setDialogErrorMessage,
   setTitleError,
-  setIsSaving,
   setDialogMode,
   setIsReadOnlyEditRequested,
   setLaneLoadState,
   setLaneTotals,
   setErrorMessage,
   setRunDialogIssue,
-  saveSelectedIssueDraft,
-  confirm,
   t,
-  messages,
   onOpenAgentsActivity,
   dialogMode,
   onCloseToParent,
@@ -131,49 +111,6 @@ export function useIssueRunDialog({
 
     runDialogTriggerRef.current = trigger;
     setRunDialogIssue(issue);
-  }
-
-  async function confirmRunIssueFromEditPage(trigger: HTMLElement | null) {
-    if (!selectedIssue || !canRunIssueFor(selectedIssue) || isSaving) {
-      return;
-    }
-
-    const issueToRun = selectedIssue;
-    const isConfirmed = await confirm({
-      message: messages.issues.confirmRunIssue,
-    });
-
-    if (!isConfirmed) {
-      return;
-    }
-
-    setDialogErrorMessage(null);
-    setTitleError(null);
-    setIsSaving(true);
-    const requestProjectId = projectId;
-
-    try {
-      const updatedIssue = await saveSelectedIssueDraft(
-        requestProjectId,
-        issueToRun.id,
-      );
-      if (activeProjectIdRef.current !== requestProjectId) {
-        return;
-      }
-
-      setIssues((currentIssues) => mergeIssue(currentIssues, updatedIssue));
-      setSelectedIssueId(updatedIssue.id);
-      setForm(issueToForm(updatedIssue));
-      openRunDialog(updatedIssue, trigger);
-    } catch (error) {
-      if (activeProjectIdRef.current === requestProjectId) {
-        setDialogErrorMessage(getCommandErrorMessage(error, t));
-      }
-    } finally {
-      if (activeProjectIdRef.current === requestProjectId) {
-        setIsSaving(false);
-      }
-    }
   }
 
   function openLinkedSession() {
@@ -264,7 +201,6 @@ export function useIssueRunDialog({
     sessionStartingMessage,
     setIsStartingSession,
     openRunDialog,
-    confirmRunIssueFromEditPage,
     openLinkedSession,
     closeRunDialog,
     handleRunStarted,

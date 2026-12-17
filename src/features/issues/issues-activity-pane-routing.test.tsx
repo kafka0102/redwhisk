@@ -669,7 +669,7 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
     const user = userEvent.setup();
     const onConsumedOmitted = vi.fn();
 
-    // 1. 省略 requestedChangeRequest：进入 Issue 编辑页且不会触发 onRequestedChangeRequestConsumed
+    // 1. 省略 requestedChangeRequest：进入 Issue 详情页且不会触发 onRequestedChangeRequestConsumed
     issuePageStateCache.set(1, {
       dialogMode: "edit",
       form: { ...EMPTY_FORM, title: "缓存编辑草稿" },
@@ -687,9 +687,12 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
         />
       </I18nProvider>,
     );
-    expect(await screen.findByRole("textbox", { name: "标题" })).toHaveValue(
-      "Editable backlog issue",
-    );
+    const detail = await screen.findByRole("region", { name: "Issue 详情" });
+    expect(
+      await within(detail).findByRole("heading", {
+        name: /Editable backlog issue/,
+      }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: /#77 ·/ }),
     ).not.toBeInTheDocument();
@@ -827,6 +830,7 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
       await user.click(
         await screen.findByRole("button", { name: "Editable backlog issue" }),
       );
+      await user.click(await screen.findByRole("button", { name: "编辑" }));
       const titleInput = await screen.findByRole("textbox", { name: "标题" });
       await user.type(titleInput, " dirty");
       expect(issuePageStateCache.has(1)).toBe(true);
@@ -979,6 +983,7 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
     await user.click(
       screen.getByRole("button", { name: "Editable backlog issue" }),
     );
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     expect(
       await screen.findByRole("textbox", { name: "标题" }),
     ).toBeInTheDocument();
@@ -1058,6 +1063,7 @@ describe("IssuesActivity requestedChangeRequest 碰撞与 externalPaneRequest �
     await user.click(
       screen.getByRole("button", { name: "Editable backlog issue" }),
     );
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     const titleInput = await screen.findByRole("textbox", { name: "标题" });
     await user.clear(titleInput);
     await user.type(titleInput, "Unsaved external switch");

@@ -1266,6 +1266,7 @@ describe("SingleWindowIssuesView PR 图标入口与全宽 PR 列表→独立详�
     await user.click(
       await screen.findByRole("button", { name: "Editable backlog" }),
     );
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     const titleInput = (await screen.findByLabelText(
       "标题",
     )) as HTMLInputElement;
@@ -1298,8 +1299,9 @@ describe("SingleWindowIssuesView PR 图标入口与全宽 PR 列表→独立详�
         }),
       );
     });
+    const detail = await screen.findByRole("region", { name: "Issue 详情" });
     expect(
-      await screen.findByRole("button", { name: "Saving backlog" }),
+      within(detail).getByRole("heading", { name: /Saving backlog/ }),
     ).toBeInTheDocument();
 
     rerender(
@@ -1313,7 +1315,9 @@ describe("SingleWindowIssuesView PR 图标入口与全宽 PR 列表→独立详�
         />
       </I18nProvider>,
     );
-    expect(onExternalPaneApplied).toHaveBeenCalledWith("pullRequests");
+    await waitFor(() => {
+      expect(onExternalPaneApplied).toHaveBeenCalledWith("pullRequests");
+    });
   });
 
   it("SingleWindowGlobalIssuesBoard 回调真实聚合总数，All 态顶部 Issues Tab 同步渲染真实聚合总数（省略 onIssueCountChange 不崩溃）", async () => {

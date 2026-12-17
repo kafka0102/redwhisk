@@ -291,27 +291,12 @@ export function IssuesActivity({
     [issues, selectedIssueId],
   );
 
-  useEffect(() => {
-    if (!dialogMode) {
-      return;
-    }
-
-    if (
-      dialogMode === "create" ||
-      selectedIssue?.status === "backlog" ||
-      selectedIssue?.status === "planning"
-    ) {
-      titleInputRef.current?.focus();
-    }
-  }, [dialogMode, selectedIssue?.status]);
-
   const {
     projectDefaultWorkflowId: resolvedProjectDefaultWorkflowId,
     isStartingSession,
     sessionStartingMessage,
     setIsStartingSession,
     openRunDialog,
-    confirmRunIssueFromEditPage,
     openLinkedSession,
     closeRunDialog,
     handleRunStarted,
@@ -319,24 +304,19 @@ export function IssuesActivity({
     projectId,
     projectDefaultWorkflowId,
     selectedIssue,
-    isSaving,
     activeProjectIdRef,
     setIssues,
     setSelectedIssueId,
     setForm,
     setDialogErrorMessage,
     setTitleError,
-    setIsSaving,
     setDialogMode,
     setIsReadOnlyEditRequested,
     setLaneLoadState,
     setLaneTotals,
     setErrorMessage,
     setRunDialogIssue,
-    saveSelectedIssueDraft,
-    confirm,
     t,
-    messages,
     onOpenAgentsActivity,
     dialogMode,
     onCloseToParent,
@@ -403,6 +383,12 @@ export function IssuesActivity({
     requestedChangeRequest,
     enablePlanningStage: stageSettings.enablePlanningStage,
   });
+
+  useEffect(() => {
+    if (isEditablePageOpen) {
+      titleInputRef.current?.focus();
+    }
+  }, [isEditablePageOpen]);
 
   const { lanes, issueCount, loadMoreIssues } = useIssueBoardData({
     projectId,
@@ -677,18 +663,9 @@ export function IssuesActivity({
               void handleDownloadAttachment(attachment)
             }
             onRemoveAttachment={handleRemoveAttachment}
-            onDeleteIssue={handleDeleteIssue}
-            onRunIssue={
-              selectedIssue && canRunIssueFor(selectedIssue)
-                ? (trigger) => void confirmRunIssueFromEditPage(trigger)
-                : undefined
-            }
             onOpenProjectLabelsSettings={onOpenProjectSettingsLabels}
             onOpenProjectSettings={onOpenProjectSettings}
             projectId={projectId}
-            onAdvanceStatus={(targetStatus) =>
-              void handleAdvanceStatus(targetStatus)
-            }
             stageSettings={stageSettings}
             dragRegion={dragRegion}
           />
@@ -725,7 +702,7 @@ export function IssuesActivity({
           onOpenLinkedSession={openLinkedSession}
           onRunIssue={
             selectedIssue && canRunIssueFor(selectedIssue)
-              ? (trigger) => void confirmRunIssueFromEditPage(trigger)
+              ? (trigger) => openRunDialog(selectedIssue, trigger)
               : undefined
           }
           onOpenChangeRequest={(request) => {

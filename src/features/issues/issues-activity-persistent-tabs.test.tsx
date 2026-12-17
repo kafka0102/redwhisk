@@ -358,10 +358,11 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
 
-    // 2. 编辑表单打开：隐藏外层顶栏与刷新按钮
+    // 2. 详情与编辑表单打开：隐藏外层顶栏与刷新按钮
     await user.click(
       screen.getByRole("button", { name: "Editable backlog issue" }),
     );
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     expect(
       await screen.findByRole("textbox", { name: "标题" }),
     ).toBeInTheDocument();
@@ -372,7 +373,11 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
       screen.queryByRole("button", { name: "刷新" }),
     ).not.toBeInTheDocument();
 
-    // 返回看板
+    // 编辑返回详情，再返回看板
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(
+      await screen.findByRole("region", { name: "Issue 详情" }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("button", { name: "Readonly running issue" }),
@@ -502,6 +507,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     await user.click(
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     );
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     expect(
       await screen.findByRole("textbox", { name: "标题" }),
     ).toBeInTheDocument();
@@ -522,6 +528,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     await user.click(
       screen.getByRole("button", { name: "Editable backlog issue" }),
     );
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     const titleInput = await screen.findByRole("textbox", { name: "标题" });
     await user.clear(titleInput);
     await user.type(titleInput, "Dirty title draft");
@@ -563,6 +570,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     await user.click(
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     );
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     await setRichTextEditorValue("Edited description body");
 
     rerender(
@@ -608,6 +616,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     await user.click(
       screen.getByRole("button", { name: "Editable backlog issue" }),
     );
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     const savingTitleInput = await screen.findByRole("textbox", {
       name: "标题",
     });
@@ -632,9 +641,13 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     });
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: "Saving title" }),
+        screen.getByRole("heading", { name: /Saving title/ }),
       ).toBeInTheDocument();
     });
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    expect(
+      await screen.findByRole("button", { name: "Saving title" }),
+    ).toBeInTheDocument();
 
     // 新建表单无改动直切 vs 有输入弹窗确认
     await user.click(screen.getByRole("button", { name: "新建 Issue" }));
@@ -778,6 +791,15 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
         />
       </I18nProvider>,
     );
+    const fourthDetail = await screen.findByRole("region", {
+      name: "Issue 详情",
+    });
+    await within(fourthDetail).findByRole("heading", {
+      name: /Editable backlog issue/,
+    });
+    await user.click(
+      within(fourthDetail).getByRole("button", { name: "编辑" }),
+    );
     const editTitle = await screen.findByRole("textbox", { name: "标题" });
     await user.type(editTitle, " modified");
     fourth.rerender(
@@ -803,6 +825,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     await user.click(
       await screen.findByRole("button", { name: "Editable backlog issue" }),
     );
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     const dirtyTitleAgain = await screen.findByRole("textbox", {
       name: "标题",
     });
@@ -825,7 +848,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     fourth.unmount();
     resetIssuePageStateCacheForTests();
 
-    // 5. 传入 onCloseToParent 时，普通 backlog 编辑点左上角返回触发 onCloseToParent
+    // 5. 传入 onCloseToParent 时，backlog 详情页点左上角返回直接触发 onCloseToParent
     onCloseToParent.mockClear();
     const fifth = render(
       <I18nProvider fixedLocale="zh">
@@ -836,9 +859,12 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
         />
       </I18nProvider>,
     );
-    expect(
-      await screen.findByRole("textbox", { name: "标题" }),
-    ).toBeInTheDocument();
+    const fifthDetail = await screen.findByRole("region", {
+      name: "Issue 详情",
+    });
+    await within(fifthDetail).findByRole("heading", {
+      name: /Editable backlog issue/,
+    });
     await user.click(screen.getByRole("button", { name: "返回" }));
     expect(onCloseToParent).toHaveBeenCalledTimes(1);
     fifth.unmount();

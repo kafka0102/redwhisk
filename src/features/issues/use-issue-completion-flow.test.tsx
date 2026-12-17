@@ -47,6 +47,7 @@ function renderCompletionFlow(
   const activeProjectIdRef = { current: projectId };
   const dirtyWorkspaceDecisionRef = { current: null };
 
+  const setForm = vi.fn();
   const rendered = renderHook(
     () => {
       const { locale, messages, t } = useI18n();
@@ -67,7 +68,7 @@ function renderCompletionFlow(
         setIssues: vi.fn(),
         setLaneTotals: vi.fn(),
         setSelectedIssueId: vi.fn(),
-        setForm: vi.fn(),
+        setForm,
         setDialogMode,
         setIsReadOnlyEditRequested: vi.fn(),
         setAttachmentPreview: vi.fn(),
@@ -90,6 +91,7 @@ function renderCompletionFlow(
     confirm,
     setDialogErrorMessage,
     setDialogMode,
+    setForm,
     setIsSaving,
     setRunDialogIssue,
   };
@@ -212,7 +214,8 @@ describe("useIssueCompletionFlow 7 阶段流转与确认规则", () => {
       ...issue,
       status: "backlog",
     });
-    const { result, confirm, setDialogMode } = renderCompletionFlow(issue);
+    const { result, confirm, setDialogMode, setForm } =
+      renderCompletionFlow(issue);
 
     await act(async () => {
       await result.current.handleAdvanceStatus("backlog");
@@ -225,7 +228,10 @@ describe("useIssueCompletionFlow 7 阶段流转与确认规则", () => {
       issueId: issue.id,
       targetStatus: "backlog",
     });
-    expect(setDialogMode).toHaveBeenCalledWith(null);
+    expect(setDialogMode).not.toHaveBeenCalled();
+    expect(setForm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: issue.title }),
+    );
   });
 
   it("切入 planning：带 running/非 running 会话均弹清理确认；无会话由 backlog 退回弹常规确认；cancelled 无会话直接推进", async () => {
@@ -272,7 +278,10 @@ describe("useIssueCompletionFlow 7 阶段流转与确认规则", () => {
       issueId: stoppedIssue.id,
       targetStatus: "planning",
     });
-    expect(stoppedFlow.setDialogMode).toHaveBeenCalledWith(null);
+    expect(stoppedFlow.setDialogMode).not.toHaveBeenCalled();
+    expect(stoppedFlow.setForm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: stoppedIssue.title }),
+    );
 
     advanceIssueStatusMock.mockReset();
     const backlogIssue = makeIssueBoardRecord({ id: 34, status: "backlog" });

@@ -151,7 +151,10 @@ async function flush(): Promise<void> {
 
 describe("issue auto sync gate", () => {
   beforeAll(async () => {
-    await import("./issue-detail/issue-editable-page");
+    await Promise.all([
+      import("./issue-detail/issue-editable-page"),
+      import("./issue-detail/issue-read-only-page"),
+    ]);
   });
 
   beforeEach(() => {
@@ -500,6 +503,9 @@ describe("issue auto sync gate", () => {
     await flush();
 
     fireEvent.click(screen.getByRole("button", { name: "第二页编辑目标" }));
+    await flush();
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
     await flush();
     await flush();
 

@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -849,8 +849,9 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
       expect(container.querySelector('input[name="title"]')).toBeNull();
     });
 
-    // 打开待办编辑页（clean）保存中 -> 信号递增不关闭
+    // 打开待办详情并切入编辑页（clean）保存中 -> 信号递增不关闭；保存完回到详情页
     await user.click(screen.getByRole("button", { name: "可启动测试任务" }));
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     await waitFor(() => {
       expect(container.querySelector('input[name="title"]')).toHaveValue(
         "可启动测试任务",
@@ -893,6 +894,7 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
 
     // 无改动待办编辑页 -> 信号递增回看板
     await user.click(screen.getByRole("button", { name: "可启动测试任务" }));
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     await waitFor(() => {
       expect(container.querySelector('input[name="title"]')).toHaveValue(
         "可启动测试任务",
@@ -909,6 +911,7 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
 
     // 脏待办编辑页 -> 信号递增保留当前编辑页
     await user.click(screen.getByRole("button", { name: "可启动测试任务" }));
+    await user.click(await screen.findByRole("button", { name: "编辑" }));
     await waitFor(() => {
       expect(container.querySelector('input[name="title"]')).toHaveValue(
         "可启动测试任务",
@@ -1020,6 +1023,9 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
       </I18nProvider>,
     );
 
+    const detail = await screen.findByRole("region", { name: "Issue 详情" });
+    await within(detail).findByRole("heading", { name: /可启动测试任务/ });
+    await user.click(within(detail).getByRole("button", { name: "编辑" }));
     await waitFor(() => {
       expect(container.querySelector('input[name="title"]')).toHaveValue(
         "可启动测试任务",
@@ -1108,6 +1114,9 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
       </I18nProvider>,
     );
 
+    const detail = await screen.findByRole("region", { name: "Issue 详情" });
+    await within(detail).findByRole("heading", { name: /可启动测试任务/ });
+    await user.click(within(detail).getByRole("button", { name: "编辑" }));
     await waitFor(() => {
       expect(container.querySelector('input[name="title"]')).toHaveValue(
         "可启动测试任务",
@@ -1259,6 +1268,7 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
   });
 
   it("传入 onReturnSignalExit 且无改动编辑页触发信号应取消宿主附件会话、清缓存并退出", async () => {
+    const user = userEvent.setup();
     const cancelSpy = vi.spyOn(hostAttachmentSession(), "cancel");
     try {
       const onReturnSignalExit = vi.fn();
@@ -1274,6 +1284,9 @@ describe("IssuesKanban renderIssueProjectBadge 与 IssuesActivity 打开意图",
         </I18nProvider>,
       );
 
+      const detail = await screen.findByRole("region", { name: "Issue 详情" });
+      await within(detail).findByRole("heading", { name: /可启动测试任务/ });
+      await user.click(within(detail).getByRole("button", { name: "编辑" }));
       await waitFor(() => {
         expect(container.querySelector('input[name="title"]')).toHaveValue(
           "可启动测试任务",

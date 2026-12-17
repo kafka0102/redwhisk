@@ -145,7 +145,6 @@ export function useIssueDialogLifecycle({
 
   const isEditablePageOpen = isIssueEditorOpen({
     dialogMode,
-    issue: selectedIssue,
     readOnlyEditRequested: isReadOnlyEditRequested,
   });
 
@@ -247,13 +246,13 @@ export function useIssueDialogLifecycle({
     restoreDialogTriggerFocus(previousSelectedIssue);
   }
 
-  // 编辑页「返回」：从只读详情页进入编辑时回到只读详情页，而非关闭返回看板。
+  // 编辑页「返回」：所有既有 Issue 编辑均经详情页进入，取消后回到只读详情页。
   function handleCancelEditable() {
     if (isSaving) {
       return;
     }
 
-    if (isReadOnlyEditRequested && dialogMode === "edit" && selectedIssue) {
+    if (dialogMode === "edit" && selectedIssue) {
       setDialogErrorMessage(null);
       setTitleError(null);
       setIsReadOnlyEditRequested(false);
@@ -384,7 +383,6 @@ export function useIssueDialogLifecycle({
           restoreDialogTriggerFocus(createdIssue);
         }
       } else if (selectedIssue) {
-        const wasReadOnlyEdit = isReadOnlyEditRequested;
         const updatedIssue = await saveSelectedIssueDraft(
           requestProjectId,
           selectedIssue.id,
@@ -395,16 +393,8 @@ export function useIssueDialogLifecycle({
         setIssues((currentIssues) => mergeIssue(currentIssues, updatedIssue));
         setSelectedIssueId(updatedIssue.id);
         setIsReadOnlyEditRequested(false);
-        if (wasReadOnlyEdit) {
-          // 从只读页发起的编辑：保存后回到该 Issue 的只读页，而非看板。
-          setForm(issueToForm(updatedIssue));
-        } else if (onCloseToParent) {
-          exitDialogToRoot(onCloseToParent);
-        } else {
-          setDialogMode(null);
-          setForm(EMPTY_FORM);
-          restoreDialogTriggerFocus(updatedIssue);
-        }
+        // 所有既有 Issue 编辑均经详情页进入，保存后回到该 Issue 的只读详情页。
+        setForm(issueToForm(updatedIssue));
       }
     } catch (error) {
       if (activeProjectIdRef.current === requestProjectId) {

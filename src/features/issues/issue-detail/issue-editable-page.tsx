@@ -20,7 +20,6 @@ import type {
   IssueAttachmentRecord,
   IssueLabelRecord,
   IssueRecord,
-  IssueStatus,
 } from "../issue-commands";
 import type { DialogMode, IssueFormState } from "../issue-activity-types";
 import type { IssueAttachmentDraft } from "../issue-form/issue-description-editor";
@@ -31,8 +30,6 @@ import { issueDetailTitleParts } from "./issue-detail-mode";
 import { IssueCreateSource } from "./issue-create-source";
 import { IssueInitialStageField } from "./issue-initial-stage-field";
 import { IssueLabelsPicker } from "./issue-labels-picker";
-import { IssueStatusMenu } from "./issue-status-menu";
-import { IssueDeleteConfirmDialog } from "./sync-delete-host-confirm";
 
 interface IssueEditablePageProps {
   mode: DialogMode;
@@ -58,12 +55,9 @@ interface IssueEditablePageProps {
   onRemoveAttachment: (
     attachment: IssueAttachmentRecord | IssueAttachmentDraft,
   ) => void;
-  onDeleteIssue: (syncDeleteHost: boolean) => void;
   onOpenProjectLabelsSettings?: () => void;
   onOpenProjectSettings?: () => void;
   projectId: number;
-  onRunIssue?: (trigger: HTMLElement | null) => void;
-  onAdvanceStatus?: (targetStatus: IssueStatus) => void;
   stageSettings?: Pick<
     IssueBoardStageSettingsRecord,
     "enablePlanningStage" | "enableBlockedStage" | "enableCancelledStage"
@@ -89,12 +83,9 @@ export function IssueEditablePage({
   onPreviewAttachment,
   onDownloadAttachment,
   onRemoveAttachment,
-  onDeleteIssue,
   onOpenProjectLabelsSettings = () => {},
   onOpenProjectSettings = () => {},
   projectId,
-  onRunIssue,
-  onAdvanceStatus,
   stageSettings = DEFAULT_ISSUE_BOARD_STAGE_SETTINGS,
   dragRegion = false,
 }: IssueEditablePageProps) {
@@ -108,15 +99,6 @@ export function IssueEditablePage({
     mode === "edit" && selectedIssue != null
       ? issueDetailTitleParts(selectedIssue)
       : null;
-  const canDelete =
-    mode === "edit" &&
-    (selectedIssue?.status === "backlog" ||
-      selectedIssue?.status === "planning");
-  const canShowPlanningStatusMenu =
-    mode === "edit" &&
-    selectedIssue?.status === "planning" &&
-    onAdvanceStatus != null;
-  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
 
   function submitForm(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -134,129 +116,88 @@ export function IssueEditablePage({
   }
 
   return (
-    <>
-      <form
-        aria-label={pageTitle}
-        className="issue-page issue-page--editable issue-page--fullscreen"
-        onSubmit={submitForm}
-      >
-        <IssueSurfaceHeader
-          title={
-            <IssueDetailHeading
-              backLabel={messages.issues.back}
-              disabled={isSaving}
-              numberLabel={titleParts?.numberLabel}
-              title={titleParts?.title ?? pageTitle}
-              onBack={onCancel}
-            />
-          }
-          titleAsChild
-          variant="fullscreen"
-          dragRegion={dragRegion}
-          actions={
-            <>
-              {mode === "create" && stageSettings.enablePlanningStage ? (
-                <IssueInitialStageField
-                  disabled={isSaving}
-                  value={form.initialStatus ?? "backlog"}
-                  onChange={(initialStatus) =>
-                    onFormChange((current) => ({
-                      ...current,
-                      initialStatus,
-                    }))
-                  }
-                />
-              ) : null}
-              {canShowPlanningStatusMenu ? (
-                <IssueStatusMenu
-                  isSaving={isSaving}
-                  selectedIssue={selectedIssue}
-                  stageSettings={stageSettings}
-                  onAdvanceStatus={onAdvanceStatus}
-                />
-              ) : null}
-              {mode === "edit" && onRunIssue ? (
-                <Button
-                  className="issues-button"
-                  disabled={isSaving}
-                  type="button"
-                  variant="secondary"
-                  onClick={(event) => onRunIssue(event.currentTarget)}
-                >
-                  {messages.issues.run}
-                </Button>
-              ) : null}
-              <Button
-                className="issues-button issues-button--primary"
-                disabled={isSaving || createBlocked}
-                type="submit"
-              >
-                {mode === "create"
-                  ? messages.issues.create
-                  : messages.issues.save}
-              </Button>
-              {canDelete ? (
-                <Button
-                  className="issues-button issue-page__delete-button"
-                  disabled={isSaving}
-                  type="button"
-                  variant="destructive"
-                  onClick={() => setIsDeleteDialogOpen(true)}
-                >
-                  {messages.issues.deleteEditable}
-                </Button>
-              ) : null}
-            </>
-          }
-        />
-
-        <div className="issue-page__body issue-page__body--fullscreen">
-          <div className="issue-page__content-shell">
-            <IssueCreateSource
-              active={mode === "create"}
-              onBlockedChange={setCreateBlocked}
-              onChoiceChange={setCreateChoice}
-              onOpenSettings={onOpenProjectSettings}
-              projectId={projectId}
+    <form
+      aria-label={pageTitle}
+      className="issue-page issue-page--editable issue-page--fullscreen"
+      onSubmit={submitForm}
+    >
+      <IssueSurfaceHeader
+        title={
+          <IssueDetailHeading
+            backLabel={messages.issues.back}
+            disabled={isSaving}
+            numberLabel={titleParts?.numberLabel}
+            title={titleParts?.title ?? pageTitle}
+            onBack={onCancel}
+          />
+        }
+        titleAsChild
+        variant="fullscreen"
+        dragRegion={dragRegion}
+        actions={
+          <>
+            {mode === "create" && stageSettings.enablePlanningStage ? (
+              <IssueInitialStageField
+                disabled={isSaving}
+                value={form.initialStatus ?? "backlog"}
+                onChange={(initialStatus) =>
+                  onFormChange((current) => ({
+                    ...current,
+                    initialStatus,
+                  }))
+                }
+              />
+            ) : null}
+            <Button
+              className="issues-button issues-button--primary"
+              disabled={isSaving || createBlocked}
+              type="submit"
             >
-              {(sourceControl) => (
-                <IssueEditableFields
-                  sourceControl={sourceControl}
-                  availableLabels={availableLabels}
-                  form={form}
-                  titleError={titleError}
-                  isLoadingLabels={isLoadingLabels}
-                  labelsErrorMessage={labelsErrorMessage}
-                  titleInputRef={titleInputRef}
-                  onFormChange={onFormChange}
-                  onOpenProjectLabelsSettings={onOpenProjectLabelsSettings}
-                  onSelectAttachment={onSelectAttachment}
-                  onDownloadAttachment={onDownloadAttachment}
-                  onPreviewAttachment={onPreviewAttachment}
-                  onRemoveAttachment={onRemoveAttachment}
-                />
-              )}
-            </IssueCreateSource>
-            <p
-              className="issue-dialog__status issue-page__status issue-page__status--fullscreen"
-              role="status"
-              aria-label={messages.issues.dialogStatus}
-            >
-              {errorMessage}
-            </p>
-          </div>
-        </div>
-      </form>
-      <IssueDeleteConfirmDialog
-        cancelLabel={messages.confirmDialog.cancel}
-        confirmLabel={messages.issues.deleteEditable}
-        issue={selectedIssue}
-        message={messages.issues.deleteConfirmMessage}
-        open={isDeleteDialogOpen}
-        onConfirm={onDeleteIssue}
-        onOpenChange={setIsDeleteDialogOpen}
+              {mode === "create"
+                ? messages.issues.create
+                : messages.issues.save}
+            </Button>
+          </>
+        }
       />
-    </>
+
+      <div className="issue-page__body issue-page__body--fullscreen">
+        <div className="issue-page__content-shell">
+          <IssueCreateSource
+            active={mode === "create"}
+            onBlockedChange={setCreateBlocked}
+            onChoiceChange={setCreateChoice}
+            onOpenSettings={onOpenProjectSettings}
+            projectId={projectId}
+          >
+            {(sourceControl) => (
+              <IssueEditableFields
+                sourceControl={sourceControl}
+                availableLabels={availableLabels}
+                form={form}
+                titleError={titleError}
+                isLoadingLabels={isLoadingLabels}
+                labelsErrorMessage={labelsErrorMessage}
+                titleInputRef={titleInputRef}
+                onFormChange={onFormChange}
+                onOpenProjectLabelsSettings={onOpenProjectLabelsSettings}
+                onSelectAttachment={onSelectAttachment}
+                onDownloadAttachment={onDownloadAttachment}
+                onPreviewAttachment={onPreviewAttachment}
+                onRemoveAttachment={onRemoveAttachment}
+              />
+            )}
+          </IssueCreateSource>
+          <p
+            className="issue-dialog__status issue-page__status issue-page__status--fullscreen"
+            role="status"
+            aria-label={messages.issues.dialogStatus}
+          >
+            {errorMessage}
+          </p>
+        </div>
+      </div>
+    </form>
   );
 }
 
@@ -307,6 +248,7 @@ function IssueEditableFields({
             aria-label={messages.issues.titleField}
             autoCapitalize="none"
             autoCorrect="off"
+            autoFocus
             name="title"
             placeholder={messages.issues.titlePlaceholder}
             spellCheck={false}

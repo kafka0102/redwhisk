@@ -107,7 +107,6 @@ function CreatePage({
         titleError={null}
         titleInputRef={titleInputRef as RefObject<HTMLInputElement | null>}
         onCancel={() => {}}
-        onDeleteIssue={() => {}}
         onDownloadAttachment={() => {}}
         onFormChange={() => {}}
         onOpenProjectLabelsSettings={() => {}}

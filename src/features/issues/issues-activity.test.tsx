@@ -1095,7 +1095,7 @@ describe("IssuesActivity", () => {
     );
   });
 
-  it("opens a backlog issue edit page without status or updated-at fields", async () => {
+  it("opens a backlog issue in unified detail and enters slim edit page on Edit", async () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({ issues: [existingIssue] });
 
@@ -1105,7 +1105,20 @@ describe("IssuesActivity", () => {
       await screen.findByRole("button", { name: "Existing issue" }),
     );
 
-    const page = screen.getByRole("form", {
+    const detail = await screen.findByRole("region", { name: "Issue Detail" });
+    expect(
+      within(detail).getByRole("button", { name: "Edit" }),
+    ).toBeInTheDocument();
+    expect(
+      within(detail).getByRole("button", { name: "Launch Execution" }),
+    ).toBeInTheDocument();
+    expect(
+      within(detail).getByRole("region", { name: "Issue Properties" }),
+    ).toBeInTheDocument();
+
+    await user.click(within(detail).getByRole("button", { name: "Edit" }));
+
+    const page = await screen.findByRole("form", {
       name: "Edit Issue",
     });
     expect(
@@ -1129,8 +1142,16 @@ describe("IssuesActivity", () => {
       within(page).queryByText(formatTestTimestamp(existingIssue.updatedAt)),
     ).not.toBeInTheDocument();
     expect(
-      within(page).getByRole("button", { name: "Run" }),
-    ).toBeInTheDocument();
+      within(page).queryByRole("button", { name: "Run" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(page).queryByRole("button", { name: "Delete" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(page).queryByRole("button", { name: "Open status options" }),
+    ).not.toBeInTheDocument();
+    expect(within(page).getByRole("button", { name: "Back" })).toBeEnabled();
+    expect(within(page).getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
   it.each([
@@ -1167,7 +1188,7 @@ describe("IssuesActivity", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("closes the edit page with 返回 and restores the issue board", async () => {
+  it("closes detail and edit pages with 返回 and restores the issue board", async () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({ issues: [existingIssue] });
 
@@ -1176,12 +1197,23 @@ describe("IssuesActivity", () => {
     const card = await screen.findByRole("button", { name: "Existing issue" });
     await user.click(card);
 
+    const detail = await screen.findByRole("region", { name: "Issue Detail" });
+    expect(within(detail).queryByLabelText("Title")).not.toBeInTheDocument();
+
+    await user.click(within(detail).getByRole("button", { name: "Edit" }));
     expect(screen.getByLabelText("Title")).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "Back" }));
-
     expect(
       screen.queryByRole("form", { name: "Edit Issue" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Issue Detail" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(
+      screen.queryByRole("region", { name: "Issue Detail" }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Backlog" })).toBeInTheDocument();
     await waitFor(() =>
@@ -1508,17 +1540,13 @@ describe("IssuesActivity", () => {
 
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
-
-    const page = screen.getByRole("form", { name: "Edit Issue" });
+    const page = await enterEditFromBacklogCard(user);
     expect(within(page).getByLabelText("Title")).toHaveFocus();
 
     await user.tab({ shift: true });
-    expect(within(page).getByRole("button", { name: "Delete" })).toHaveFocus();
-    await user.tab({ shift: true });
     expect(within(page).getByRole("button", { name: "Save" })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(within(page).getByRole("button", { name: "Back" })).toHaveFocus();
   });
 
   it("keeps the empty kanban and page input when issue creation fails", async () => {
@@ -1870,9 +1898,7 @@ describe("IssuesActivity", () => {
 
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
+    await enterEditFromBacklogCard(user);
     expect(screen.getByText("spec.md")).toBeInTheDocument();
     expect(screen.getByLabelText("Description")).toHaveValue(
       "Existing description",
@@ -1900,7 +1926,7 @@ describe("IssuesActivity", () => {
     );
   });
 
-  it("closes the edit page after save", async () => {
+  it("returns to the read-only detail page after save", async () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({ issues: [existingIssue] });
     updateIssueMock.mockResolvedValue({
@@ -1912,9 +1938,7 @@ describe("IssuesActivity", () => {
 
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
+    await enterEditFromBacklogCard(user);
     await user.clear(screen.getByLabelText("Title"));
     await user.type(screen.getByLabelText("Title"), "Updated issue");
     await user.clear(screen.getByLabelText("Description"));
@@ -1937,6 +1961,12 @@ describe("IssuesActivity", () => {
     expect(
       screen.queryByRole("form", { name: "Edit Issue" }),
     ).not.toBeInTheDocument();
+    const detail = await screen.findByRole("region", { name: "Issue Detail" });
+    expect(
+      within(detail).getByRole("heading", { name: /Updated issue/ }),
+    ).toBeInTheDocument();
+
+    await user.click(within(detail).getByRole("button", { name: "Back" }));
     expect(
       await screen.findByRole("button", { name: "Updated issue" }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -2009,9 +2039,7 @@ describe("IssuesActivity", () => {
 
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
+    await enterEditFromBacklogCard(user);
     await user.clear(screen.getByLabelText("Title"));
     await user.type(screen.getByLabelText("Title"), "Failed update");
     await user.click(screen.getByRole("button", { name: "Save" }));
@@ -2238,9 +2266,7 @@ describe("IssuesActivity", () => {
 
     const { unmount } = renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
+    await enterEditFromBacklogCard(user);
     const title = await screen.findByLabelText("Title");
     await user.clear(title);
     await user.type(title, "kept edit");
@@ -2265,10 +2291,9 @@ describe("IssuesActivity", () => {
     });
 
     await user.click(
-      within(await screen.findByRole("form", { name: "Edit Issue" })).getByRole(
-        "button",
-        { name: "Back" },
-      ),
+      within(
+        await screen.findByRole("region", { name: "Issue Detail" }),
+      ).getByRole("button", { name: "Back" }),
     );
     await user.click(screen.getByRole("button", { name: "New Issue" }));
     await user.type(screen.getByLabelText("Title"), "kept draft");
@@ -2368,9 +2393,7 @@ describe("IssuesActivity", () => {
 
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
+    await enterEditFromBacklogCard(user);
     const title = screen.getByLabelText("Title");
 
     await user.clear(title);
@@ -2383,6 +2406,9 @@ describe("IssuesActivity", () => {
     expect(
       screen.queryByRole("form", { name: "Edit Issue" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Issue Detail" }),
+    ).toBeInTheDocument();
   });
 
   it("uses the requested issue as the initial selection when provided", async () => {
@@ -3475,15 +3501,10 @@ describe("IssuesActivity", () => {
     await user.click(
       await screen.findByRole("button", { name: "Existing issue" }),
     );
-    expect(
-      screen.getByRole("form", { name: "Edit Issue" }),
-    ).toBeInTheDocument();
+    const detail = await screen.findByRole("region", { name: "Issue Detail" });
 
-    await user.click(screen.getByRole("button", { name: "Run" }));
     await user.click(
-      within(
-        screen.getByRole("dialog", { name: "Are you sure you want to run?" }),
-      ).getByRole("button", { name: "Confirm" }),
+      within(detail).getByRole("button", { name: "Launch Execution" }),
     );
     const runDialog = await screen.findByRole("dialog", {
       name: "Launch Execution #1",
@@ -3495,14 +3516,14 @@ describe("IssuesActivity", () => {
 
     await waitFor(() => expect(onOpenAgentsActivity).toHaveBeenCalledWith(301));
     expect(
-      screen.queryByRole("form", { name: "Edit Issue" }),
+      screen.queryByRole("region", { name: "Issue Detail" }),
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("region", { name: "Issues kanban" }),
     ).toBeInTheDocument();
   });
 
-  it("saves edited issue content before running from edit page", async () => {
+  it("saves edited issue content on edit page, returns to detail, and launches execution without extra confirm", async () => {
     const user = userEvent.setup();
     const updatedIssue: IssueRecord = {
       ...existingIssue,
@@ -3526,10 +3547,7 @@ describe("IssuesActivity", () => {
 
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
-    const editPage = screen.getByRole("form", { name: "Edit Issue" });
+    const editPage = await enterEditFromBacklogCard(user);
     await user.clear(within(editPage).getByLabelText("Title"));
     await user.type(within(editPage).getByLabelText("Title"), "Updated issue");
     await user.clear(within(editPage).getByLabelText("Description"));
@@ -3537,13 +3555,7 @@ describe("IssuesActivity", () => {
       within(editPage).getByLabelText("Description"),
       "Updated description",
     );
-
-    await user.click(within(editPage).getByRole("button", { name: "Run" }));
-    await user.click(
-      within(
-        screen.getByRole("dialog", { name: "Are you sure you want to run?" }),
-      ).getByRole("button", { name: "Confirm" }),
-    );
+    await user.click(within(editPage).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(updateIssueMock).toHaveBeenCalledWith({
@@ -3555,9 +3567,16 @@ describe("IssuesActivity", () => {
         labelIds: [301],
       }),
     );
+
+    const detail = await screen.findByRole("region", { name: "Issue Detail" });
+    updateIssueMock.mockClear();
+    await user.click(
+      within(detail).getByRole("button", { name: "Launch Execution" }),
+    );
     const runDialog = await screen.findByRole("dialog", {
       name: "Launch Execution #1",
     });
+    expect(updateIssueMock).not.toHaveBeenCalled();
     expect(within(runDialog).getByText("Updated issue")).toBeInTheDocument();
     await user.click(
       within(runDialog).getByRole("button", { name: "Single Agent" }),
@@ -3998,14 +4017,9 @@ describe("IssuesActivity", () => {
       await screen.findByRole("button", { name: "Existing issue" }),
     );
 
-    const dialog = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(dialog).getByRole("button", { name: "Run" }));
+    const detail = await screen.findByRole("region", { name: "Issue Detail" });
     await user.click(
-      within(
-        await screen.findByRole("dialog", {
-          name: "Are you sure you want to run?",
-        }),
-      ).getByRole("button", { name: "Confirm" }),
+      within(detail).getByRole("button", { name: "Launch Execution" }),
     );
 
     const runDialog = await screen.findByRole("dialog", {
@@ -4018,7 +4032,7 @@ describe("IssuesActivity", () => {
     ).toBeInTheDocument();
   });
 
-  it("confirms before running an issue from the edit page header", async () => {
+  it("opens the run dialog directly from the detail page without confirmation or updateIssue", async () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({ issues: [existingIssue] });
     listAgentProfilesMock.mockImplementation(async ({ scope }) => {
@@ -4035,34 +4049,26 @@ describe("IssuesActivity", () => {
       await screen.findByRole("button", { name: "Existing issue" }),
     );
 
-    const page = await screen.findByRole("form", { name: "Edit Issue" });
+    const page = await screen.findByRole("region", { name: "Issue Detail" });
     const backButton = within(page).getByRole("button", { name: "Back" });
-    const runButton = within(page).getByRole("button", { name: "Run" });
+    const launchButton = within(page).getByRole("button", {
+      name: "Launch Execution",
+    });
 
     expect(
-      backButton.compareDocumentPosition(runButton) &
+      backButton.compareDocumentPosition(launchButton) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
-    await user.click(runButton);
-
-    const confirmation = screen.getByRole("dialog", {
-      name: "Are you sure you want to run?",
-    });
-    expect(
-      within(confirmation).getByText("Are you sure you want to run?"),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("dialog", { name: "Launch Execution #1" }),
-    ).not.toBeInTheDocument();
-
-    await user.click(
-      within(confirmation).getByRole("button", { name: "Confirm" }),
-    );
+    await user.click(launchButton);
 
     expect(
       await screen.findByRole("dialog", { name: "Launch Execution #1" }),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Are you sure you want to run?" }),
+    ).not.toBeInTheDocument();
+    expect(updateIssueMock).not.toHaveBeenCalled();
   });
 
   it("previews and downloads a draft attachment from the issue page", async () => {
@@ -4632,16 +4638,27 @@ describe("IssuesActivity", () => {
         targetStatus: "backlog",
       }),
     );
-    // 退回待办后直接回到看板：不应停留在只读页，也不应翻转为编辑页。
-    await waitFor(() => {
-      expect(
-        screen.queryByRole("region", { name: "Issue Detail" }),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole("form", { name: "Edit Issue" }),
-      ).not.toBeInTheDocument();
+    // 退回待办后留在当前详情页原地刷新；返回看板时出现在 Backlog 泳道。
+    const stayedDetail = await screen.findByRole("region", {
+      name: "Issue Detail",
     });
-    const backlogLane = screen.getByRole("region", { name: "Backlog" });
+    expect(
+      within(stayedDetail).getByRole("button", { name: "Open status options" }),
+    ).toHaveTextContent("Backlog");
+    expect(
+      within(stayedDetail).getByRole("button", { name: "Edit" }),
+    ).toBeInTheDocument();
+    expect(
+      within(stayedDetail).getByRole("button", { name: "Launch Execution" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("form", { name: "Edit Issue" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      within(stayedDetail).getByRole("button", { name: "Back" }),
+    );
+    const backlogLane = await screen.findByRole("region", { name: "Backlog" });
     expect(
       within(backlogLane).getByRole("button", { name: "Review issue" }),
     ).toBeInTheDocument();
@@ -5291,11 +5308,7 @@ describe("IssuesActivity", () => {
 
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
-    const form = screen.getByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    await openDeleteFromBacklogCard(user, "Existing issue");
     const deleteDialog = screen.getByRole("dialog", {
       name: "This cannot be undone. Delete the current Issue?",
     });
@@ -5317,7 +5330,7 @@ describe("IssuesActivity", () => {
     expect(toastSuccessMock).toHaveBeenCalledWith("Deleted successfully");
   });
 
-  it("shows a delete button in the backlog edit page header and deletes the issue after dialog confirmation", async () => {
+  it("deletes a backlog issue from the detail more menu after dialog confirmation", async () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({ issues: [existingIssue, runningIssue] });
     deleteIssueMock.mockResolvedValue({
@@ -5327,14 +5340,7 @@ describe("IssuesActivity", () => {
 
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Existing issue",
-      }),
-    );
-
-    const dialog = screen.getByRole("form", { name: "Edit Issue" });
-    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await openDeleteFromBacklogCard(user, "Existing issue");
     const deleteDialog = screen.getByRole("dialog", {
       name: "This cannot be undone. Delete the current Issue?",
     });
@@ -5349,7 +5355,7 @@ describe("IssuesActivity", () => {
       syncDeleteHost: false,
     });
     expect(
-      screen.queryByRole("form", { name: "Edit Issue" }),
+      screen.queryByRole("region", { name: "Issue Detail" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Existing issue" }),
@@ -5372,12 +5378,7 @@ describe("IssuesActivity", () => {
 
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     const deleteDialog = await screen.findByRole("dialog", {
       name: "This cannot be undone. Delete the current Issue?",
     });
@@ -5436,11 +5437,7 @@ describe("IssuesActivity", () => {
 
     renderIssuesActivity(undefined, "zh");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    await user.click(within(form).getByRole("button", { name: "删除" }));
+    await openDeleteFromBacklogCard(user, "Remote GitHub issue", "zh");
     const deleteDialog = await screen.findByRole("dialog", {
       name: "删除后无法恢复。确认删除当前 Issue 吗？",
     });
@@ -5490,11 +5487,7 @@ describe("IssuesActivity", () => {
     listIssuesMock.mockResolvedValue({ issues: [existingIssue, runningIssue] });
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    await openDeleteFromBacklogCard(user, "Existing issue");
     const editDialog = await screen.findByRole("dialog", {
       name: "This cannot be undone. Delete the current Issue?",
     });
@@ -5557,11 +5550,7 @@ describe("IssuesActivity", () => {
     listIssuesMock.mockResolvedValue({ issues: [backlog, running] });
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote other backlog" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    await openDeleteFromBacklogCard(user, "Remote other backlog");
     const editDialog = await screen.findByRole("dialog", {
       name: "This cannot be undone. Delete the current Issue?",
     });
@@ -5620,11 +5609,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     const deleteDialog = await screen.findByRole("dialog", {
       name: "This cannot be undone. Delete the current Issue?",
     });
@@ -5637,7 +5622,10 @@ describe("IssuesActivity", () => {
       within(deleteDialog).getByRole("button", { name: "Cancel" }),
     );
 
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    await user.click(
+      within(detail).getByRole("button", { name: "More issue actions" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
     const reopened = await screen.findByRole("dialog", {
       name: "This cannot be undone. Delete the current Issue?",
     });
@@ -5677,11 +5665,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -5720,11 +5704,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -5769,11 +5749,7 @@ describe("IssuesActivity", () => {
     deleteIssueMock.mockReturnValue(pendingDelete.promise);
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -5816,11 +5792,7 @@ describe("IssuesActivity", () => {
     deleteIssueMock.mockReturnValue(pendingDelete.promise);
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     const deleteDialog = await screen.findByRole("dialog", {
       name: "This cannot be undone. Delete the current Issue?",
     });
@@ -5869,11 +5841,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "en");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -5887,7 +5855,7 @@ describe("IssuesActivity", () => {
         "The host issue was not found. The local copy was not deleted.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -5909,11 +5877,11 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "zh");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
+    const detail = await openDeleteFromBacklogCard(
+      user,
+      "Remote GitHub issue",
+      "zh",
     );
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    await user.click(within(form).getByRole("button", { name: "删除" }));
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -5925,7 +5893,7 @@ describe("IssuesActivity", () => {
     expect(
       await screen.findByText("找不到这个宿主 Issue，本地未删除。"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -5947,11 +5915,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "en");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -5965,7 +5929,7 @@ describe("IssuesActivity", () => {
         "This host issue is gone. The local copy was not deleted.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -5987,11 +5951,11 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "zh");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
+    const detail = await openDeleteFromBacklogCard(
+      user,
+      "Remote GitHub issue",
+      "zh",
     );
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    await user.click(within(form).getByRole("button", { name: "删除" }));
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6003,7 +5967,7 @@ describe("IssuesActivity", () => {
     expect(
       await screen.findByText("这个宿主 Issue 已经不存在，本地未删除。"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6025,11 +5989,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "en");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6043,7 +6003,7 @@ describe("IssuesActivity", () => {
         "Sign in to GitHub or GitLab before deleting the host issue. The local copy was not deleted.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6065,11 +6025,11 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "zh");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
+    const detail = await openDeleteFromBacklogCard(
+      user,
+      "Remote GitHub issue",
+      "zh",
     );
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    await user.click(within(form).getByRole("button", { name: "删除" }));
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6083,7 +6043,7 @@ describe("IssuesActivity", () => {
         "请先登录 GitHub 或 GitLab，再删除宿主 Issue。本地未删除。",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6105,11 +6065,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "en");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6123,7 +6079,7 @@ describe("IssuesActivity", () => {
         "You do not have permission to delete this host issue. The local copy was not deleted.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6145,11 +6101,11 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "zh");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
+    const detail = await openDeleteFromBacklogCard(
+      user,
+      "Remote GitHub issue",
+      "zh",
     );
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    await user.click(within(form).getByRole("button", { name: "删除" }));
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6161,7 +6117,7 @@ describe("IssuesActivity", () => {
     expect(
       await screen.findByText("没有权限删除这个宿主 Issue，本地未删除。"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6183,11 +6139,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "en");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6201,7 +6153,7 @@ describe("IssuesActivity", () => {
         "The network is unavailable. Neither the host issue nor the local copy was deleted.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6223,11 +6175,11 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "zh");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
+    const detail = await openDeleteFromBacklogCard(
+      user,
+      "Remote GitHub issue",
+      "zh",
     );
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    await user.click(within(form).getByRole("button", { name: "删除" }));
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6239,7 +6191,7 @@ describe("IssuesActivity", () => {
     expect(
       await screen.findByText("网络不可用，宿主 Issue 和本地副本都没有删除。"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6261,11 +6213,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "en");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6279,7 +6227,7 @@ describe("IssuesActivity", () => {
         "The host issue could not be deleted right now. The local copy was not deleted.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6301,11 +6249,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "en");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6319,7 +6263,7 @@ describe("IssuesActivity", () => {
         "The host issue could not be deleted right now. The local copy was not deleted.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6341,11 +6285,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "en");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6359,7 +6299,7 @@ describe("IssuesActivity", () => {
         "The host issue could not be deleted right now. The local copy was not deleted.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6381,11 +6321,11 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "zh");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
+    const detail = await openDeleteFromBacklogCard(
+      user,
+      "Remote GitHub issue",
+      "zh",
     );
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    await user.click(within(form).getByRole("button", { name: "删除" }));
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6397,7 +6337,7 @@ describe("IssuesActivity", () => {
     expect(
       await screen.findByText("暂时无法删除宿主 Issue，本地未删除。"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6419,11 +6359,11 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "zh");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
+    const detail = await openDeleteFromBacklogCard(
+      user,
+      "Remote GitHub issue",
+      "zh",
     );
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    await user.click(within(form).getByRole("button", { name: "删除" }));
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6435,7 +6375,7 @@ describe("IssuesActivity", () => {
     expect(
       await screen.findByText("暂时无法删除宿主 Issue，本地未删除。"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6457,11 +6397,11 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "zh");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
+    const detail = await openDeleteFromBacklogCard(
+      user,
+      "Remote GitHub issue",
+      "zh",
     );
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    await user.click(within(form).getByRole("button", { name: "删除" }));
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6473,7 +6413,7 @@ describe("IssuesActivity", () => {
     expect(
       await screen.findByText("暂时无法删除宿主 Issue，本地未删除。"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6495,11 +6435,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "en");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6513,7 +6449,7 @@ describe("IssuesActivity", () => {
         "Only a GitHub or GitLab remote issue can delete the host issue. The local copy was not deleted.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6535,11 +6471,11 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "zh");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
+    const detail = await openDeleteFromBacklogCard(
+      user,
+      "Remote GitHub issue",
+      "zh",
     );
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    await user.click(within(form).getByRole("button", { name: "删除" }));
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6553,7 +6489,7 @@ describe("IssuesActivity", () => {
         "只有 GitHub 或 GitLab 远程 Issue 可以同步删除宿主，本地未删除。",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6575,11 +6511,7 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "en");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
-    );
-    const form = await screen.findByRole("form", { name: "Edit Issue" });
-    await user.click(within(form).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Remote GitHub issue");
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6593,7 +6525,7 @@ describe("IssuesActivity", () => {
         "This remote issue has no host identity. The local copy was not deleted.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
@@ -6615,11 +6547,11 @@ describe("IssuesActivity", () => {
     });
     renderIssuesActivity(undefined, "zh");
 
-    await user.click(
-      await screen.findByRole("button", { name: "Remote GitHub issue" }),
+    const detail = await openDeleteFromBacklogCard(
+      user,
+      "Remote GitHub issue",
+      "zh",
     );
-    const form = await screen.findByRole("form", { name: "编辑 Issue" });
-    await user.click(within(form).getByRole("button", { name: "删除" }));
     await user.click(
       within(
         await screen.findByRole("dialog", {
@@ -6631,24 +6563,17 @@ describe("IssuesActivity", () => {
     expect(
       await screen.findByText("这条远程 Issue 没有宿主身份，本地未删除。"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("form")).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
     expect(screen.queryByText("raw command message")).not.toBeInTheDocument();
   });
 
-  it("closes the backlog edit delete dialog without deleting", async () => {
+  it("closes the backlog detail delete dialog without deleting", async () => {
     const user = userEvent.setup();
     listIssuesMock.mockResolvedValue({ issues: [existingIssue, runningIssue] });
 
     renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", {
-        name: "Existing issue",
-      }),
-    );
-
-    const dialog = screen.getByRole("form", { name: "Edit Issue" });
-    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    const detail = await openDeleteFromBacklogCard(user, "Existing issue");
     await user.click(
       within(
         screen.getByRole("dialog", {
@@ -6658,9 +6583,7 @@ describe("IssuesActivity", () => {
     );
 
     expect(deleteIssueMock).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("form", { name: "Edit Issue" }),
-    ).toBeInTheDocument();
+    expect(detail).toBeInTheDocument();
   });
 
   it("does not delete an issue when deletion confirmation is canceled", async () => {
@@ -6801,9 +6724,7 @@ describe("IssuesActivity", () => {
     listIssuesMock.mockResolvedValue({ issues: [existingIssue] });
     const { rerender } = renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
+    await enterEditFromBacklogCard(user);
     expect(
       screen.getByRole("form", { name: "Edit Issue" }),
     ).toBeInTheDocument();
@@ -6826,9 +6747,7 @@ describe("IssuesActivity", () => {
     listIssuesMock.mockResolvedValue({ issues: [existingIssue] });
     const { rerender } = renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
+    await enterEditFromBacklogCard(user);
     await user.clear(screen.getByLabelText("Title"));
     await user.type(screen.getByLabelText("Title"), "Changed title");
 
@@ -6917,9 +6836,7 @@ describe("IssuesActivity", () => {
     listIssuesMock.mockResolvedValue({ issues: [existingIssue] });
     const { rerender } = renderIssuesActivity();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Existing issue" }),
-    );
+    await enterEditFromBacklogCard(user);
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     rerender(
@@ -7265,6 +7182,38 @@ async function openExistingIssueRunDialog(
     dialog,
     runButton,
   };
+}
+
+async function enterEditFromBacklogCard(
+  user: ReturnType<typeof userEvent.setup>,
+  cardName = "Existing issue",
+) {
+  await user.click(await screen.findByRole("button", { name: cardName }));
+  const detail = await screen.findByRole("region", { name: "Issue Detail" });
+  await user.click(within(detail).getByRole("button", { name: "Edit" }));
+  return screen.findByRole("form", { name: "Edit Issue" });
+}
+
+async function openDeleteFromBacklogCard(
+  user: ReturnType<typeof userEvent.setup>,
+  cardName = "Remote GitHub issue",
+  locale: "en" | "zh" = "en",
+) {
+  await user.click(await screen.findByRole("button", { name: cardName }));
+  const detail = await screen.findByRole("region", {
+    name: locale === "zh" ? "Issue 详情" : "Issue Detail",
+  });
+  await user.click(
+    within(detail).getByRole("button", {
+      name: locale === "zh" ? "更多 issue 操作" : "More issue actions",
+    }),
+  );
+  await user.click(
+    await screen.findByRole("menuitem", {
+      name: locale === "zh" ? "删除" : "Delete",
+    }),
+  );
+  return detail;
 }
 
 async function openIssueMoreMenu(

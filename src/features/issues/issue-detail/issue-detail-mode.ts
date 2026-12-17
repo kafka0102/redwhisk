@@ -12,33 +12,14 @@ export function isPreExecutionIssueStage(
   return status === "backlog" || status === "planning";
 }
 
-export function isDirectEditableBacklog(issue: IssueRecord | null): boolean {
-  if (
-    issue == null ||
-    issue.linkedSessionId != null ||
-    (issue.status !== "backlog" && issue.status !== "planning")
-  ) {
-    return false;
-  }
-  const source = (issue as { source?: string | null }).source;
-  return source === "local" || source === "remote";
-}
-
 export function isIssueEditorOpen(input: {
   dialogMode: DialogMode | null;
-  issue: IssueRecord | null;
   readOnlyEditRequested: boolean;
 }): boolean {
-  if (input.dialogMode == null) {
-    return false;
-  }
-  if (input.dialogMode === "create") {
-    return true;
-  }
-  if (input.readOnlyEditRequested) {
-    return true;
-  }
-  return isDirectEditableBacklog(input.issue);
+  return (
+    input.dialogMode === "create" ||
+    (input.dialogMode === "edit" && input.readOnlyEditRequested)
+  );
 }
 
 export function issueDetailTitleParts(issue: IssueRecord): {

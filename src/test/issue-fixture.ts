@@ -3,9 +3,8 @@ import type { IssueBoardRecord } from "../features/issues/issue-mirror-commands"
 /**
  * 共享 Issue 看板记录 fixture 工厂。
  *
- * `toBoardRecord` 在入参缺少 `source` 时会写入空字符串 `""`，导致
- * `isDirectEditableBacklog` 判定为 `false`、点击待办卡片静默进入只读详情页而非编辑页。
- * 这里默认提供 `source: "local"`，确保测试夹具与真实待办行为一致。
+ * `toBoardRecord` 在入参缺少 `source` 时会写入空字符串 `""`。
+ * 这里默认提供 `source: "local"`，确保测试夹具与真实待办记录一致。
  */
 export function makeIssueBoardRecord(
   overrides: Partial<IssueBoardRecord> = {},

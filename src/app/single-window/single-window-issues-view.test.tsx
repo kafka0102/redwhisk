@@ -214,6 +214,21 @@ function renderWorkbench() {
   );
 }
 
+async function openIssueEdit(
+  user: ReturnType<typeof userEvent.setup>,
+  name = "Alpha 待办任务",
+) {
+  await user.click(await screen.findByRole("button", { name }));
+  await user.click(await screen.findByRole("button", { name: "编辑" }));
+}
+
+async function expectIssueDetailHeading(name: RegExp) {
+  const detail = await screen.findByRole("region", { name: "Issue 详情" });
+  expect(
+    await within(detail).findByRole("heading", { name }),
+  ).toBeInTheDocument();
+}
+
 function emitTauriEvent(eventName: string, payload: unknown) {
   for (const listener of [...tauriEventMocks.listeners]) {
     if (listener.eventName === eventName) {
@@ -948,9 +963,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     renderWorkbench();
 
     const nav = screen.getByRole("navigation", { name: "主导航" });
-    await user.click(
-      await screen.findByRole("button", { name: "Alpha 待办任务" }),
-    );
+    await openIssueEdit(user);
 
     const titleInput = (await screen.findByLabelText(
       "标题",
@@ -1074,9 +1087,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
 
     // 显式退出后验证编辑页 dirty -> 再点侧栏 Issues 保持编辑页
     await user.click(screen.getByRole("button", { name: "返回" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Alpha 待办任务" }),
-    );
+    await openIssueEdit(user);
     const editTitle = (await screen.findByLabelText(
       "标题",
     )) as HTMLInputElement;
@@ -1115,9 +1126,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(issuePageStateCache.has(1)).toBe(false);
 
     // 2. 无改动编辑页 -> 退出下钻并清理缓存
-    await user.click(
-      await screen.findByRole("button", { name: "Alpha 待办任务" }),
-    );
+    await openIssueEdit(user);
     expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
     expect(issuePageStateCache.has(1)).toBe(true);
 
@@ -1195,17 +1204,17 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(await screen.findByLabelText("标题")).toHaveValue("");
     expect(screen.getByLabelText("描述")).toHaveTextContent("");
 
-    // 2. 编辑页有未保存改动后点击「返回」同样清理缓存
+    // 2. 编辑页有未保存改动后点击「返回」回详情页，再点「返回」退出下钻并清理缓存
     await user.click(screen.getByRole("button", { name: "返回" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Alpha 待办任务" }),
-    );
+    await openIssueEdit(user);
     const editTitle = (await screen.findByLabelText(
       "标题",
     )) as HTMLInputElement;
     await user.clear(editTitle);
     await user.type(editTitle, "显式退出应清空的编辑标题");
 
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await screen.findByRole("region", { name: "Issue 详情" });
     await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
@@ -1292,9 +1301,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
 
     // 退回 Alpha 看板，进入编辑并修改 -> 切走再回保留，dirty 再点侧栏 Issues 保持
     await user.click(screen.getByRole("button", { name: "返回" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Alpha 待办任务" }),
-    );
+    await openIssueEdit(user);
     const editTitle = (await screen.findByLabelText(
       "标题",
     )) as HTMLInputElement;
@@ -1308,11 +1315,11 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
     expect(screen.getByLabelText("标题")).toHaveValue("单项目编辑草稿");
 
-    // 退回 Alpha 看板，打开无改动编辑 -> 再点侧栏 Issues 退回 Alpha 看板
+    // 编辑返回详情后再回 Alpha 看板，打开无改动编辑 -> 再点侧栏 Issues 退回 Alpha 看板
     await user.click(screen.getByRole("button", { name: "返回" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Alpha 待办任务" }),
-    );
+    await screen.findByRole("region", { name: "Issue 详情" });
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await openIssueEdit(user);
     expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
     expect(
@@ -1375,7 +1382,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
         <SingleWindowIssuesView {...baseAllViewProps} />
       </I18nProvider>,
     );
-    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
+    await expectIssueDetailHeading(/Alpha 待办任务/);
     expect(onExitAllBaseline).not.toHaveBeenCalled();
 
     // 从省略态推进到 1，证明默认值为 0（若默认值被改为 1 则 1 -> 1 不会触发退出）
@@ -1412,7 +1419,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
         <SingleWindowIssuesView {...singleProjectViewProps} />
       </I18nProvider>,
     );
-    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
+    await expectIssueDetailHeading(/Alpha 待办任务/);
     expect(onExitSingleProject).not.toHaveBeenCalled();
 
     singleProjectRender.rerender(
@@ -1443,7 +1450,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
         <SingleWindowIssuesView {...drillViewProps} />
       </I18nProvider>,
     );
-    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
+    await expectIssueDetailHeading(/Alpha 待办任务/);
     expect(onExitAllDrill).not.toHaveBeenCalled();
 
     drillRender.rerender(
@@ -1481,7 +1488,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     expect(
       screen.queryByRole("heading", { name: "Issues" }),
     ).not.toBeInTheDocument();
-    expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");
+    await expectIssueDetailHeading(/Alpha 待办任务/);
 
     await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
@@ -1518,9 +1525,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     const user = userEvent.setup();
     renderWorkbench();
 
-    await user.click(
-      await screen.findByRole("button", { name: "Alpha 待办任务" }),
-    );
+    await openIssueEdit(user);
 
     const titleInput = (await screen.findByLabelText(
       "标题",
@@ -1528,6 +1533,8 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
     await user.clear(titleInput);
     await user.type(titleInput, "待返回看板的标题");
 
+    await user.click(screen.getByRole("button", { name: "返回" }));
+    await screen.findByRole("region", { name: "Issue 详情" });
     await user.click(screen.getByRole("button", { name: "返回" }));
     expect(
       await screen.findByRole("region", { name: "全局 Issues 看板" }),
