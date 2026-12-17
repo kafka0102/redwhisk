@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { Writable } from "node:stream";
 import { createRef, type CSSProperties, type ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToPipeableStream, renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { SessionSidePanel } from "../../features/agents/session-side-panel/session-side-panel";
@@ -164,7 +165,77 @@ function renderMarkup(node: ReactElement): string {
   );
 }
 
-function measureDragRegions(): DragRegionBrowserMeasurement {
+function renderMarkupAsync(node: ReactElement): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let settled = false;
+    let hasError = false;
+    let firstError: unknown = null;
+    let abortStream: (() => void) | null = null;
+
+    const writable = new Writable({
+      write(chunk: Uint8Array | string, _encoding, callback) {
+        chunks.push(
+          typeof chunk === "string"
+            ? Buffer.from(chunk, "utf8")
+            : Buffer.from(chunk),
+        );
+        callback();
+      },
+    });
+
+    const fail = (error: unknown): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      writable.destroy();
+      reject(error);
+    };
+
+    writable.on("error", fail);
+    writable.on("finish", () => {
+      if (settled) {
+        return;
+      }
+      if (hasError) {
+        fail(firstError);
+        return;
+      }
+      settled = true;
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    });
+
+    const { pipe, abort } = renderToPipeableStream(
+      <I18nProvider initialLocale="zh">{node}</I18nProvider>,
+      {
+        onAllReady() {
+          if (settled) {
+            return;
+          }
+          if (hasError) {
+            abortStream?.();
+            fail(firstError);
+            return;
+          }
+          pipe(writable);
+        },
+        onShellError(error) {
+          fail(error);
+        },
+        onError(error) {
+          if (!hasError) {
+            hasError = true;
+            firstError = error;
+          }
+        },
+      },
+    );
+    abortStream = abort;
+  });
+}
+
+async function measureDragRegions(): Promise<DragRegionBrowserMeasurement> {
   const headerMarkup = renderMarkup(
     <SingleWindowHeader
       projects={PROJECTS}
@@ -434,7 +505,7 @@ function measureDragRegions(): DragRegionBrowserMeasurement {
     />,
   );
 
-  const allPrsDetailMarkup = renderMarkup(
+  const allPrsDetailMarkup = await renderMarkupAsync(
     <SingleWindowIssuesView
       projects={PROJECTS}
       projectScope="all"
@@ -839,8 +910,8 @@ document.getElementById("out").textContent = JSON.stringify({
 describe("single-window drag region browser measurements", () => {
   it(
     "左右顶栏在真实样式与 Tauri drag.js 下均可拖且不误触交互控件",
-    () => {
-      const m = measureDragRegions();
+    async () => {
+      const m = await measureDragRegions();
 
       expect(m.headerTrafficLightBlank.dragged).toBe(true);
       expect(m.headerBrandLogo.dragged).toBe(true);

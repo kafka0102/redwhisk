@@ -19,6 +19,7 @@ function src(path: string): string {
 const HARNESS_SOURCE = `
 import { createRoot } from "react-dom/client";
 import ${src("app/app.css")};
+import ${src("app/single-window/single-window-workbench-styles.css")};
 import { I18nProvider } from ${src("shared/i18n/i18n")};
 import { StudioActivity } from ${src("features/studio/studio-activity")};
 

@@ -35,6 +35,7 @@ import { useSingleWindowQuickJumpShortcut } from "./use-single-window-quick-jump
 import { useSingleWindowSessionRename } from "./use-single-window-session-rename";
 import { useSingleWindowSidebarCollapseShortcut } from "./use-single-window-sidebar-collapse-shortcut";
 import { useSingleWindowWorkbench } from "./use-single-window-workbench";
+import "./single-window-workbench-styles.css";
 import "./single-window-workbench.css";
 
 const UnifiedSettingsActivity = lazy(async () => {

@@ -1,14 +1,29 @@
-import { useEffect, type ReactElement } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  type ReactElement,
+} from "react";
 
 import { resolveAppSurface } from "./app-surface";
 import "./app.css";
 import { installBlockEscapeDefaultAction } from "./block-escape-default-action";
-import { SingleWindowWorkbenchApp } from "./single-window/single-window-workbench-app";
-import { SessionMonitorSurface } from "../features/agents/session-notifications/session-monitor-surface";
 import type { ProjectWorktreeLocation } from "../features/project/project-commands";
 import { I18nProvider } from "../shared/i18n/i18n";
 import { getDefaultLocale } from "../shared/i18n/i18n-instance";
 import type { CodeWorkspaceRoot } from "../shared/workspace/workspace-commands";
+
+const SingleWindowWorkbenchApp = lazy(async () => {
+  const module = await import("./single-window/single-window-workbench-app");
+  return { default: module.SingleWindowWorkbenchApp };
+});
+
+const SessionMonitorSurface = lazy(async () => {
+  const module =
+    await import("../features/agents/session-notifications/session-monitor-surface");
+  return { default: module.SessionMonitorSurface };
+});
 
 export interface ProjectSummary {
   id: number;
@@ -31,15 +46,33 @@ export function App(): ReactElement {
 
   useEffect(() => installBlockEscapeDefaultAction(), []);
 
+  useLayoutEffect(() => {
+    if (appSurface.type !== "session-monitor") {
+      return undefined;
+    }
+
+    document.documentElement.classList.add("session-monitor-window");
+    document.body.classList.add("session-monitor-window");
+
+    return () => {
+      document.documentElement.classList.remove("session-monitor-window");
+      document.body.classList.remove("session-monitor-window");
+    };
+  }, [appSurface.type]);
+
   if (appSurface.type === "session-monitor") {
     return (
-      <SessionMonitorSurface ownerWindowLabel={appSurface.ownerWindowLabel} />
+      <Suspense fallback={null}>
+        <SessionMonitorSurface ownerWindowLabel={appSurface.ownerWindowLabel} />
+      </Suspense>
     );
   }
 
   return (
     <I18nProvider initialLocale={getDefaultLocale()}>
-      <SingleWindowWorkbenchApp />
+      <Suspense fallback={null}>
+        <SingleWindowWorkbenchApp />
+      </Suspense>
     </I18nProvider>
   );
 }

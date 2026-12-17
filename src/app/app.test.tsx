@@ -199,6 +199,7 @@ describe("App entry", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/");
     window.localStorage.clear();
+    document.documentElement.className = "";
     document.body.className = "";
     resetIssuePageStateCacheForTests();
     vi.clearAllMocks();
@@ -263,10 +264,14 @@ describe("App entry", () => {
     render(<App />);
 
     expect(
-      await screen.findByRole("button", { name: /^所有项目$/ }),
+      await screen.findByRole(
+        "button",
+        { name: /^所有项目$/ },
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("region", { name: "全局 Issues 看板" }),
+      await screen.findByRole("region", { name: "全局 Issues 看板" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("navigation", { name: "主导航" }),
@@ -303,8 +308,11 @@ describe("App entry", () => {
 
     render(<App />);
 
-    expect(document.querySelector(".session-monitor-surface")).not.toBeNull();
+    expect(document.documentElement).toHaveClass("session-monitor-window");
     expect(document.body).toHaveClass("session-monitor-window");
+    await waitFor(() => {
+      expect(document.querySelector(".session-monitor-surface")).not.toBeNull();
+    });
     expect(
       screen.queryByRole("navigation", { name: "主导航" }),
     ).not.toBeInTheDocument();
@@ -326,12 +334,17 @@ describe("App entry", () => {
     render(<App />);
 
     expect(
-      await screen.findByRole("button", { name: /^所有项目$/ }),
+      await screen.findByRole(
+        "button",
+        { name: /^所有项目$/ },
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("navigation", { name: "主导航" }),
     ).toBeInTheDocument();
     expect(document.querySelector(".session-monitor-surface")).toBeNull();
+    expect(document.documentElement).not.toHaveClass("session-monitor-window");
     expect(document.body).not.toHaveClass("session-monitor-window");
   });
 

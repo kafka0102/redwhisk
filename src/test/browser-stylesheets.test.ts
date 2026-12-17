@@ -22,7 +22,7 @@ function listBrowserTestFiles(dir: string): string[] {
 }
 
 describe("browser-stylesheets", () => {
-  it("按 src/app/app.css 的精确引入顺序重排样式文件", () => {
+  it("按 src/app/app.css 与 single-window-workbench-styles.css 的精确引入顺序重排样式文件", () => {
     const order = readAppStylesheetOrder();
     const changeRequestIdx = order.indexOf(
       "src/shared/styles/change-request-detail.css",
@@ -44,10 +44,12 @@ describe("browser-stylesheets", () => {
     );
   });
 
-  it("传入未在 src/app/app.css 导入的样式文件时抛出错误", () => {
+  it("传入未在入口样式文件导入的样式文件时抛出错误", () => {
     expect(() =>
       loadAppStylesheets(["src/shared/styles/not-in-app-css.css"]),
-    ).toThrow(/not imported by src\/app\/app\.css/i);
+    ).toThrow(
+      /not imported by src\/app\/app\.css or src\/app\/single-window\/single-window-workbench-styles\.css/i,
+    );
   });
 
   it("所有 *.browser.test.tsx 均通过 loadAppStylesheets 加载共享样式表", () => {

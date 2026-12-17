@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { I18nProvider } from "../../../shared/i18n/i18n";
 import { AgentSessionMonitorButton } from "./agent-session-monitor-button";
 import { openMonitoredAgentSession } from "./session-monitor-commands";
+import "./session-monitor-surface.css";
 
 interface SessionMonitorSurfaceProps {
   ownerWindowLabel: string;

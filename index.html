@@ -8,6 +8,18 @@
     <script>
       (function () {
         try {
+          var params = new URLSearchParams(window.location.search);
+          if (
+            params.get("surface") === "session-monitor" &&
+            (params.get("ownerWindowLabel") || "").trim().length > 0
+          ) {
+            document.documentElement.classList.add("session-monitor-window");
+          }
+        } catch (error) {
+          // URLSearchParams 异常时保持默认样式，避免阻塞首屏。
+        }
+
+        try {
           var storageKey = "redwhisk.theme";
           var stored = localStorage.getItem(storageKey);
           var preference =

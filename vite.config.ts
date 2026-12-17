@@ -6,12 +6,54 @@ import react from "@vitejs/plugin-react";
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
 
+const FRAMEWORK_CHUNK_RE =
+  /(?:\/node_modules\/(?:react|react-dom|scheduler|use-sync-external-store)\/|^\0(?:vite\/preload-helper\.js|commonjsHelpers\.js)$)/;
+
+const VENDOR_CHUNK_RULES: ReadonlyArray<
+  readonly [chunkName: string, pattern: RegExp]
+> = [
+  ["vendor-xterm", /\/node_modules\/@xterm\//],
+  ["vendor-monaco", /\/node_modules\/(?:@monaco-editor|monaco-editor)\//],
+  ["vendor-quill", /\/node_modules\/(?:quill|parchment|quill-delta)\//],
+  ["vendor-arborist", /\/node_modules\/react-arborist\//],
+  ["vendor-mermaid", /\/node_modules\/mermaid\//],
+  [
+    "vendor-markdown",
+    /\/node_modules\/(?:react-markdown|remark-|rehype-|unified|mdast-|hast-|micromark|unist-|vfile|highlight\.js)/,
+  ],
+];
+
+function resolveManualChunk(id: string): string | undefined {
+  const normalized = id.replace(/\\/g, "/");
+  if (FRAMEWORK_CHUNK_RE.test(normalized)) {
+    return "framework";
+  }
+  if (!normalized.includes("/node_modules/")) {
+    return undefined;
+  }
+
+  for (const [chunkName, pattern] of VENDOR_CHUNK_RULES) {
+    if (pattern.test(normalized)) {
+      return chunkName;
+    }
+  }
+
+  return undefined;
+}
+
 // https://vite.dev/config/
 export default defineConfig(async () => ({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+    },
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: resolveManualChunk,
+      },
     },
   },
 

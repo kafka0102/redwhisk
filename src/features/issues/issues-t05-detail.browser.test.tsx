@@ -20,6 +20,7 @@ const HARNESS_SOURCE = `
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import ${src("app/app.css")};
+import ${src("app/single-window/single-window-workbench-styles.css")};
 import { I18nProvider } from ${src("shared/i18n/i18n")};
 import { IssueReadOnlyPage } from ${src("features/issues/issue-detail/issue-read-only-page")};
 
