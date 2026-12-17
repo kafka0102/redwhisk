@@ -1,6 +1,7 @@
 import { Ellipsis, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,8 +36,16 @@ import {
 const ISSUE_DETAIL_CHANGED_EVENT = "issue-detail-changed";
 import { IssueUnavailableBanner } from "./issue-unavailable-banner";
 import { IssueDetailHeading } from "./issue-detail-heading";
-import { issueDetailTitleParts } from "./issue-detail-mode";
-import { readIssueMirror, toBoardRecord } from "../issue-mirror-fields";
+import {
+  isPreExecutionIssueStage,
+  issueDetailTitleParts,
+} from "./issue-detail-mode";
+import type { IssuePropertiesCardData } from "./issue-properties-card";
+import {
+  issueForgeBadgeKey,
+  readIssueMirror,
+  toBoardRecord,
+} from "../issue-mirror-fields";
 import { IssueDeleteConfirmDialog } from "./sync-delete-host-confirm";
 import { readOnlyDetailLabels } from "./issue-readonly-labels";
 import { useIssueLabelCatalog } from "../use-issue-label-catalog";
@@ -109,12 +118,21 @@ export function IssueReadOnlyPage({
       isMountedRef.current = false;
     };
   }, []);
-  const titleParts = selectedIssue
-    ? issueDetailTitleParts(selectedIssue)
-    : null;
-  const sourceMirror = selectedIssue
-    ? readIssueMirror(toBoardRecord(selectedIssue))
-    : undefined;
+  let titleParts: ReturnType<typeof issueDetailTitleParts> | null = null;
+  let sourceMirror: ReturnType<typeof readIssueMirror> | undefined;
+  let issueProperties: IssuePropertiesCardData | null = null;
+  if (selectedIssue != null) {
+    titleParts = issueDetailTitleParts(selectedIssue);
+    sourceMirror = readIssueMirror(toBoardRecord(selectedIssue));
+    issueProperties = {
+      createdAt: selectedIssue.createdAt,
+      statusChangedAt: selectedIssue.statusChangedAt,
+      sourceLabel: t(issueForgeBadgeKey(sourceMirror)),
+    };
+  }
+  const showProminentEditButton = isPreExecutionIssueStage(
+    selectedIssue?.status,
+  );
   const rawDescription = selectedIssue?.description ?? form.description;
   const linkedSessionId = selectedIssue?.linkedSessionId ?? null;
   const projectId = selectedIssue?.projectId ?? 0;
@@ -261,6 +279,19 @@ export function IssueReadOnlyPage({
         dragRegion={dragRegion}
         actions={
           <>
+            {showProminentEditButton ? (
+              <Button
+                className="issues-button issue-page__edit-button"
+                disabled={isSaving}
+                size="sm"
+                type="button"
+                variant="secondary"
+                onClick={onEditIssue}
+              >
+                <Pencil aria-hidden="true" size={14} strokeWidth={1.8} />
+                <span>{t("issues.editAction")}</span>
+              </Button>
+            ) : null}
             <IssueStatusMenu
               isSaving={isSaving}
               selectedIssue={selectedIssue}
@@ -269,6 +300,7 @@ export function IssueReadOnlyPage({
             />
             <IssueMoreMenu
               isSaving={isSaving}
+              showEditAction={!showProminentEditButton}
               onDeleteIssue={() => setIsDeleteDialogOpen(true)}
               onEditIssue={onEditIssue}
             />
@@ -300,6 +332,7 @@ export function IssueReadOnlyPage({
           availableSources={activeDetail?.availableSources ?? []}
           canOpenSession={hasLinkedSession && canOpenAgentsActivity}
           issueId={selectedIssue?.id}
+          issueProperties={issueProperties}
           issueStatus={selectedIssue?.status ?? null}
           linkedChangeRequests={activeDetail?.linkedChangeRequests ?? []}
           linkedSessionId={linkedSessionId}
@@ -416,10 +449,12 @@ function IssueReadOnlyDetails({
 
 function IssueMoreMenu({
   isSaving,
+  showEditAction,
   onDeleteIssue,
   onEditIssue,
 }: {
   isSaving: boolean;
+  showEditAction: boolean;
   onDeleteIssue: () => void;
   onEditIssue: () => void;
 }) {
@@ -435,10 +470,12 @@ function IssueMoreMenu({
         <Ellipsis aria-hidden="true" size={16} strokeWidth={2} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="issue-page__more-menu">
-        <DropdownMenuItem disabled={isSaving} onClick={onEditIssue}>
-          <Pencil aria-hidden="true" size={14} strokeWidth={1.8} />
-          {messages.issues.edit}
-        </DropdownMenuItem>
+        {showEditAction ? (
+          <DropdownMenuItem disabled={isSaving} onClick={onEditIssue}>
+            <Pencil aria-hidden="true" size={14} strokeWidth={1.8} />
+            {messages.issues.edit}
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem
           disabled={isSaving}
           variant="destructive"

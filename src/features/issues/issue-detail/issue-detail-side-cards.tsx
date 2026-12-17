@@ -9,9 +9,14 @@ import type {
   LinkedChangeRequestSummary,
   ProjectIssueSourceSummary,
 } from "./issue-detail-commands";
+import { isPreExecutionIssueStage } from "./issue-detail-mode";
 import { IssueLinkRemoteDialog } from "./issue-link-remote-dialog";
 import { IssueLinkedChangeRequestCard } from "./issue-linked-change-request-card";
 import { IssueProjectLinksCard } from "./issue-project-links-card";
+import {
+  IssuePropertiesCard,
+  type IssuePropertiesCardData,
+} from "./issue-properties-card";
 import type { ReadOnlyDetailLabel } from "./issue-readonly-labels";
 import { IssueReadonlySessionPanel } from "./issue-readonly-session-panel";
 
@@ -64,6 +69,7 @@ export function IssueDetailSideCards({
   onOpenProjectSettings,
   onRefreshDetail,
   issueStatus,
+  issueProperties = null,
   writebackPending,
   writebackError,
   onRetryWriteback,
@@ -84,6 +90,7 @@ export function IssueDetailSideCards({
   onOpenProjectSettings?: () => void;
   onRefreshDetail?: () => Promise<void> | void;
   issueStatus: string | null;
+  issueProperties?: IssuePropertiesCardData | null;
   writebackPending: boolean;
   writebackError: string | null;
   onRetryWriteback: () => void;
@@ -93,10 +100,8 @@ export function IssueDetailSideCards({
   const { messages, t } = useI18n();
   const [isLinkRemoteOpen, setIsLinkRemoteOpen] = useState(false);
   const hasSession = linkedSessionId != null;
-  const canLaunch =
-    !hasSession &&
-    (issueStatus === "backlog" || issueStatus === "planning") &&
-    onRunIssue != null;
+  const isPreExecution = isPreExecutionIssueStage(issueStatus);
+  const canLaunch = isPreExecution && onRunIssue != null;
   const hasOpenChangeRequest = linkedChangeRequests.some(
     (request) =>
       request.state == null || request.state.toLowerCase() === "open",
@@ -124,17 +129,34 @@ export function IssueDetailSideCards({
         </aside>
       ) : (
         <section
-          aria-label={t("issues.executionStatusTitle")}
+          aria-label={t(
+            isPreExecution
+              ? "issues.readyToExecuteTitle"
+              : "issues.executionStatusTitle",
+          )}
           className="issue-detail-side-card session-issue-panel__card"
         >
           <div className="session-issue-panel__header">
             <h3 className="issue-detail__title">
-              {t("issues.executionStatusTitle")}
+              {t(
+                isPreExecution
+                  ? "issues.readyToExecuteTitle"
+                  : "issues.executionStatusTitle",
+              )}
             </h3>
+            {isPreExecution ? (
+              <span className="issue-detail-side-card__badge">
+                {t("issues.notStartedBadge")}
+              </span>
+            ) : null}
           </div>
           <div aria-hidden="true" className="issue-detail__divider" />
           <p className="issue-detail-side-card__hint">
-            {t("issues.noExecutionStarted")}
+            {t(
+              isPreExecution
+                ? "issues.readyToExecuteHint"
+                : "issues.noExecutionStarted",
+            )}
           </p>
           {canLaunch ? (
             <Button
@@ -149,6 +171,10 @@ export function IssueDetailSideCards({
           ) : null}
         </section>
       )}
+
+      {issueProperties != null ? (
+        <IssuePropertiesCard properties={issueProperties} />
+      ) : null}
 
       <IssueProjectLinksCard
         issueId={issueId}

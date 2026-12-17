@@ -308,6 +308,25 @@
   font-size: var(--content-font-size);
 }
 
+.issue-page__edit-button {
+  min-height: 30px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.issue-page__edit-button:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+  background: var(--color-accent-muted);
+  color: var(--color-text);
+}
+
 .issue-page__more-button {
   display: inline-grid;
   place-items: center;
