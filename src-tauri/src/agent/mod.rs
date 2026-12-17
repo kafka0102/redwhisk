@@ -1,5 +1,6 @@
 pub mod acp_commands;
 pub(crate) mod acp_permission;
+pub(crate) mod acp_session_flush;
 pub mod acp_text_accumulator;
 pub mod agent_event_broadcaster;
 pub mod antigravity_config;

@@ -1,11 +1,13 @@
 //! 子会话与父会话共用一条 stdio。子会话正文 / 工具进时间线并挂上
 //! `subagent_id`，花名册记录启动与结束。这些更新不写进父助手缓冲。
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::time::Instant;
 
 use serde_json::Value;
 
+#[cfg(test)]
+use super::text::GrokTextKey;
 use super::{
     string_field, AgentStreamEvent, AgentTimelineItem, GrokStreamMapper,
     METHOD_SESSION_NOTIFICATION, METHOD_SESSION_UPDATE,
@@ -18,12 +20,15 @@ impl GrokStreamMapper {
         method: &str,
         params: &Value,
         child_session_id: Option<String>,
+        now: Instant,
     ) -> Vec<AgentStreamEvent> {
         let mut events = Vec::new();
         match method {
-            METHOD_SESSION_UPDATE => self.map_session_update(params, &mut events, child_session_id),
+            METHOD_SESSION_UPDATE => {
+                self.map_session_update(params, &mut events, child_session_id, now)
+            }
             METHOD_SESSION_NOTIFICATION | "_x.ai/session/update" => {
-                self.map_session_notification(params, &mut events)
+                self.map_session_notification(params, &mut events, now)
             }
             _ => {}
         }
@@ -65,43 +70,6 @@ impl GrokStreamMapper {
             .filter(|session_id| self.child_session_ids.contains(session_id))
     }
 
-    /// 缓冲与事件共享当前完整正文。下一帧追加时才复制，上一份不再由映射器持有。
-    pub(super) fn append_assistant_text(
-        &mut self,
-        subagent_id: Option<&str>,
-        delta: &str,
-    ) -> Arc<str> {
-        match subagent_id {
-            Some(child_session_id) => {
-                Self::append_child_text(&mut self.child_assistant_text, child_session_id, delta)
-            }
-            None => append_shared_text(&mut self.assistant_text, delta),
-        }
-    }
-
-    /// 推理与助手正文同一规则。
-    pub(super) fn append_reasoning_text(
-        &mut self,
-        subagent_id: Option<&str>,
-        delta: &str,
-    ) -> Arc<str> {
-        match subagent_id {
-            Some(child_session_id) => {
-                Self::append_child_text(&mut self.child_reasoning_text, child_session_id, delta)
-            }
-            None => append_shared_text(&mut self.reasoning_text, delta),
-        }
-    }
-
-    pub(super) fn append_child_text(
-        buffer: &mut HashMap<String, Arc<str>>,
-        child_session_id: &str,
-        delta: &str,
-    ) -> Arc<str> {
-        let text = buffer.entry(child_session_id.to_string()).or_default();
-        append_shared_text(text, delta)
-    }
-
     fn subagent_roster_event(
         &self,
         subagent_id: String,
@@ -125,14 +93,12 @@ impl GrokStreamMapper {
         assistant: &str,
         reasoning: &str,
     ) -> bool {
-        self.child_assistant_text
-            .get(child_session_id)
-            .map(|text| text.as_ref())
+        self.text_accumulator
+            .text(&GrokTextKey::ChildAssistant(child_session_id.to_string()))
             == Some(assistant)
             && self
-                .child_reasoning_text
-                .get(child_session_id)
-                .map(|text| text.as_ref())
+                .text_accumulator
+                .text(&GrokTextKey::ChildReasoning(child_session_id.to_string()))
                 == Some(reasoning)
     }
 }
@@ -154,17 +120,6 @@ pub(super) fn session_title_event_from_fields(
             .map(str::to_string)
     })?;
     Some(AgentStreamEvent::SessionTitleUpdated { title })
-}
-
-/// 把 delta 接到当前快照后面。缓冲与返回值指向同一份 `Arc`；
-/// 事件仍持有上一份时，这里复制出的是下一帧，映射器不再留旧正文。
-fn append_shared_text(current: &mut Arc<str>, delta: &str) -> Arc<str> {
-    let mut next = String::with_capacity(current.len() + delta.len());
-    next.push_str(current);
-    next.push_str(delta);
-    let shared: Arc<str> = Arc::from(next);
-    *current = Arc::clone(&shared);
-    shared
 }
 
 #[cfg(test)]

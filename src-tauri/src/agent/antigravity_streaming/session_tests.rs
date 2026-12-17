@@ -324,6 +324,7 @@ fn backfill_early_commands_preserves_live_update_and_backfills_when_absent() {
             detached: DetachedContinuationState::default(),
             pending_permissions: HashMap::new(),
             subagents: SubagentTracker::default(),
+            watcher: None,
         }))
     };
 

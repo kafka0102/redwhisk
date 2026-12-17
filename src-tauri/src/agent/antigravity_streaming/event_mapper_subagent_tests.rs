@@ -1,7 +1,7 @@
 //! `AntigravityStreamMapper` 子会话流隔离、多步骤分段与 `CollabAgent` 绑定单测。
 
 use super::*;
-use crate::types::agent_session_stream::{SubagentRosterStatus, ToolCallDetail};
+use crate::types::agent_session_stream::{SubagentRosterStatus, ToolCallDetail, ToolCallStatus};
 use serde_json::json;
 
 fn subagent_id_of(event: &AgentStreamEvent) -> Option<&str> {
@@ -28,12 +28,14 @@ fn routes_child_session_by_registered_or_non_parent_session_id_without_polluting
     assert!(!mapper.is_child_session("   "));
 
     let _ = mapper.begin_turn("turn-1".into());
-    let parent_msg = mapper.on_notification(
+    let t0 = std::time::Instant::now();
+    let parent_msg = mapper.on_notification_at(
         METHOD_SESSION_UPDATE,
         &json!({
             "sessionId": "parent-1",
             "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Parent start. " } }
         }),
+        t0,
     );
     assert!(matches!(
         parent_msg.as_slice(),
@@ -119,12 +121,13 @@ fn routes_child_session_by_registered_or_non_parent_session_id_without_polluting
         }] if path == "src/a.rs" && body == "fn a() {}" && sid == "child-1"
     ));
 
-    let parent_next = mapper.on_notification(
+    let parent_next = mapper.on_notification_at(
         METHOD_SESSION_UPDATE,
         &json!({
             "sessionId": "parent-1",
             "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Parent end." } }
         }),
+        t0 + std::time::Duration::from_millis(80),
     );
     assert!(matches!(
         parent_next.as_slice(),
@@ -178,8 +181,13 @@ fn segments_child_messages_and_thoughts_across_tools_and_respects_explicit_messa
         })
     };
 
-    let m1 = mapper.on_notification(METHOD_SESSION_UPDATE, &msg_chunk("Step1"));
-    let m2 = mapper.on_notification(METHOD_SESSION_UPDATE, &msg_chunk("!"));
+    let t0 = std::time::Instant::now();
+    let m1 = mapper.on_notification_at(METHOD_SESSION_UPDATE, &msg_chunk("Step1"), t0);
+    let m2 = mapper.on_notification_at(
+        METHOD_SESSION_UPDATE,
+        &msg_chunk("!"),
+        t0 + std::time::Duration::from_millis(80),
+    );
     assert!(matches!(
         m1.as_slice(),
         [AgentStreamEvent::Timeline {
@@ -216,8 +224,16 @@ fn segments_child_messages_and_thoughts_across_tools_and_respects_explicit_messa
         }] if text == "Step2" && id == "antigravity-msg-child-a-1"
     ));
 
-    let th1 = mapper.on_notification(METHOD_SESSION_UPDATE, &thought_chunk("Think 1 "));
-    let th2 = mapper.on_notification(METHOD_SESSION_UPDATE, &thought_chunk("done"));
+    let th1 = mapper.on_notification_at(
+        METHOD_SESSION_UPDATE,
+        &thought_chunk("Think 1 "),
+        t0 + std::time::Duration::from_millis(80),
+    );
+    let th2 = mapper.on_notification_at(
+        METHOD_SESSION_UPDATE,
+        &thought_chunk("done"),
+        t0 + std::time::Duration::from_millis(160),
+    );
     assert!(matches!(
         th1.as_slice(),
         [AgentStreamEvent::Timeline { item: AgentTimelineItem::Reasoning { text, subagent_id: Some(sid), .. }, .. }]
@@ -259,19 +275,21 @@ fn segments_child_messages_and_thoughts_across_tools_and_respects_explicit_messa
             if text == "After tool"
     ));
 
-    let exp1 = mapper.on_notification(
+    let exp1 = mapper.on_notification_at(
         METHOD_SESSION_UPDATE,
         &json!({
             "sessionId": "child-a",
             "update": { "sessionUpdate": "agent_message_chunk", "messageId": "explicit-42", "content": { "type": "text", "text": "Part A " } }
         }),
+        t0 + std::time::Duration::from_millis(160),
     );
-    let exp2 = mapper.on_notification(
+    let exp2 = mapper.on_notification_at(
         METHOD_SESSION_UPDATE,
         &json!({
             "sessionId": "child-a",
             "update": { "sessionUpdate": "agent_message_chunk", "message_id": "explicit-42", "content": { "type": "text", "text": "Part B" } }
         }),
+        t0 + std::time::Duration::from_millis(240),
     );
     assert!(matches!(
         exp1.as_slice(),

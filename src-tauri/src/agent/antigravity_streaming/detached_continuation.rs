@@ -1,8 +1,4 @@
 //! Antigravity ACP 无在途 `session/prompt` RPC 续跑（Detached Continuation）状态机与收口协调。
-//!
-//! 覆盖两类脱离活跃 `session/prompt` 的主会话续跑：
-//! 1. `session/prompt` 提前返回后，后台 shell / 定时器 / 子智能体唤醒对话继续产出；
-//! 2. 瞬时错误退避期收到主会话自恢复进展，中止自动重发并交接至本状态机跟踪至整树空闲。
 
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
@@ -12,11 +8,12 @@ use serde_json::Value;
 
 use super::event_mapper::{content_text, AntigravityStreamMapper, METHOD_SESSION_UPDATE};
 use super::session::AntigravitySessionConfig;
-use super::session_runtime::{emit, SessionState};
+use super::session_runtime::SessionState;
 use super::subagent_discovery::{is_conversation_tree_running, DiscoveredSubagent};
 use super::subagent_watcher::{SubagentWatcher, WatcherControl};
 use super::transcript_usage::AntigravityTreeUsageTracker;
 use super::transient_retry::{detect_retryable_transient_error, RetryCoordinator};
+use crate::agent::acp_session_flush::AcpSessionEmitter;
 use crate::agent::session_token_usage::SessionTokenUsage;
 use crate::types::agent_session_stream::{
     AgentStreamEvent, AgentTimelineItem, ToolCallDetail, ToolCallStatus,
@@ -93,18 +90,32 @@ pub(super) fn handoff_mapper_to_detached(mapper: &mut AntigravityStreamMapper) {
     mapper.turn_open = false;
 }
 
-/// 结算 Detached Continuation：汇总已暂存步级用量与整树最新快照，构造合成 `TurnCompleted`。
-pub(super) fn complete_detached_mapper_turn(
+/// 结算 Detached Continuation：先刷残留尾帧，再汇总用量构造合成 `TurnCompleted`。
+pub(super) fn complete_detached_mapper_turn_at(
     mapper: &mut AntigravityStreamMapper,
     tree_snapshot: Option<SessionTokenUsage>,
-) -> AgentStreamEvent {
+    now: Instant,
+) -> Vec<AgentStreamEvent> {
+    let mut events = mapper.flush_pending_at(now);
     let usage = mapper.usage.on_detached_completion(tree_snapshot);
-    AgentStreamEvent::TurnCompleted {
+    events.push(AgentStreamEvent::TurnCompleted {
         turn_id: mapper.turn_id.clone(),
         usage,
         stop_reason: None,
         subtype: None,
-    }
+    });
+    events
+}
+
+#[cfg(test)]
+pub(super) fn complete_detached_mapper_turn(
+    mapper: &mut AntigravityStreamMapper,
+    tree_snapshot: Option<SessionTokenUsage>,
+) -> AgentStreamEvent {
+    complete_detached_mapper_turn_at(mapper, tree_snapshot, Instant::now())
+        .into_iter()
+        .rfind(|e| matches!(e, AgentStreamEvent::TurnCompleted { .. }))
+        .expect("TurnCompleted emitted")
 }
 
 pub(super) fn detached_turn_id(mapper: &AntigravityStreamMapper) -> Option<String> {
@@ -131,6 +142,18 @@ pub(super) fn stream_events_indicate_parent_active_work(events: &[AgentStreamEve
         },
         _ => false,
     })
+}
+
+/// 即使主会话 chunk 在 80ms 节流窗内未立即产出事件，也视为活跃产出刷新 detached 心跳。
+fn is_parent_active_work_notification(method: &str, params: &Value) -> bool {
+    if method != METHOD_SESSION_UPDATE {
+        return false;
+    }
+    let update = params.get("update").unwrap_or(&Value::Null);
+    match update.get("sessionUpdate").and_then(Value::as_str) {
+        Some("agent_message_chunk" | "agent_thought_chunk") => content_text(update).is_some(),
+        _ => false,
+    }
 }
 
 /// 判断主会话通知是否代表后台自恢复进展（而非可重试瞬时错误警告或无关元事件）。
@@ -171,7 +194,10 @@ pub(super) fn observe_parent_notification_lifecycle(
             }
         }
     }
-    if !guard.mapper.is_turn_active() && stream_events_indicate_parent_active_work(events) {
+    if !guard.mapper.is_turn_active()
+        && (stream_events_indicate_parent_active_work(events)
+            || is_parent_active_work_notification(method, params))
+    {
         if guard.detached.record_activity(Instant::now()) {
             watcher.set_detached_active(true);
         }
@@ -189,12 +215,14 @@ fn resolve_detached_quiet_window(config: &AntigravitySessionConfig) -> Duration 
 }
 
 /// 在不持有 `SessionState` 锁时检查静默窗与整树空闲态，确认可收口后二次 CAS 补发 `TurnCompleted`。
+#[allow(clippy::too_many_arguments)]
 pub(super) fn maybe_settle_detached_continuation(
     control: &(Mutex<WatcherControl>, Condvar),
     cli_dir: &Path,
     root_session_id: &str,
     descendants: &[DiscoveredSubagent],
     state: &Arc<Mutex<SessionState>>,
+    emitter: &AcpSessionEmitter<SessionState>,
     config: &AntigravitySessionConfig,
     tree_usage: &Arc<Mutex<AntigravityTreeUsageTracker>>,
 ) {
@@ -245,31 +273,33 @@ pub(super) fn maybe_settle_detached_continuation(
         .ok()
         .and_then(|mut tracker| tracker.poll_snapshot(cli_dir, root_session_id, descendants));
 
-    let event = {
-        let Ok(mut guard) = state.lock() else {
-            return;
-        };
-        if !guard.detached.is_active()
-            || guard.mapper.is_turn_active()
-            || guard.detached.last_activity_at() != Some(observed_at)
-        {
-            return;
-        }
-        let Ok(mut ctrl) = control.0.lock() else {
-            return;
-        };
-        if ctrl.stopped {
-            return;
-        }
-        ctrl.detached_active = false;
-        guard.detached.clear();
-        complete_detached_mapper_turn(&mut guard.mapper, snapshot)
-    };
+    let settled = emitter
+        .run_and_emit_with(|guard| {
+            if !guard.detached.is_active()
+                || guard.mapper.is_turn_active()
+                || guard.detached.last_activity_at() != Some(observed_at)
+            {
+                return (Vec::new(), guard.mapper.next_flush_deadline(), false);
+            }
+            let Ok(mut ctrl) = control.0.lock() else {
+                return (Vec::new(), guard.mapper.next_flush_deadline(), false);
+            };
+            if ctrl.stopped {
+                return (Vec::new(), guard.mapper.next_flush_deadline(), false);
+            }
+            ctrl.detached_active = false;
+            guard.detached.clear();
+            let events =
+                complete_detached_mapper_turn_at(&mut guard.mapper, snapshot, Instant::now());
+            (events, guard.mapper.next_flush_deadline(), true)
+        })
+        .unwrap_or(false);
 
-    emit(config, event);
-    if let Some(snap) = snapshot {
-        if let Ok(mut tracker) = tree_usage.lock() {
-            tracker.note_emitted(snap);
+    if settled {
+        if let Some(snap) = snapshot {
+            if let Ok(mut tracker) = tree_usage.lock() {
+                tracker.note_emitted(snap);
+            }
         }
     }
 }

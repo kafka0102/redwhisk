@@ -143,6 +143,7 @@ pub(super) fn process_descendants(
         } else if was_running && !child.is_running {
             state.subagents.active_subagents.remove(id);
             state.subagents.cancel_debounce.remove(id);
+            events.extend(state.mapper.flush_pending_at(now));
             events.push(
                 state
                     .mapper
@@ -177,11 +178,12 @@ pub(super) fn process_descendants(
             meta.and_then(|m| m.type_name.as_deref()),
             child.agent_name.as_deref(),
         );
-        events.extend(
-            state
-                .mapper
-                .bind_subagent_launch(id, matched_calls[pos].as_deref(), label),
-        );
+        events.extend(state.mapper.bind_subagent_launch_at(
+            id,
+            matched_calls[pos].as_deref(),
+            label,
+            now,
+        ));
 
         let mode = if from_baseline {
             SubscriptionMode::ResumeOnly

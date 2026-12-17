@@ -207,15 +207,16 @@ impl RetryCoordinator {
     }
 }
 
-/// 取消活跃父 Turn：若正处于退避睡眠期直接收口并返回 `TurnCanceled`，否则登记取消意图。
+/// 取消活跃父 Turn：若正处于退避睡眠期直接收口并返回 `TurnCanceled`（含尾帧），否则登记取消意图。
 pub(super) fn prepare_parent_turn_cancel(
     state: &mut SessionState,
     retry: &RetryCoordinator,
-) -> Option<AgentStreamEvent> {
+    now: Instant,
+) -> Option<Vec<AgentStreamEvent>> {
     let turn_id = state.mapper.current_turn_id()?;
     if retry.cancel_sleeping_turn(&turn_id) {
         state.transient.clear_error();
-        return state.mapper.on_cancel();
+        return Some(state.mapper.on_cancel_at(now));
     }
     state.transient.mark_cancel_requested(turn_id);
     None

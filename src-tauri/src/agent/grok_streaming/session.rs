@@ -3,18 +3,13 @@
 //! 每个会话持有一个长驻 `grok agent stdio`（ACP）子进程：
 //! 握手 `initialize` → `session/new`（新建）/ `session/load`（续接）→
 //! 每轮 `session/prompt`，中断 `session/cancel`。
-//!
-//! 关键事实（见 `docs/survey/grok-build-acp-protocol-notes.md`）：
-//! - `session/new` 的 `cwd` 必须规范化（Grok 会话落盘 key 取物理路径），
-//!   否则 Grok Build TUI 在项目目录里看不到该会话；
-//! - `session/new` 返回的 `sessionId` 以 `ThreadStarted` 事件回流，由既有
-//!   broadcaster 写入 `provider_session_id`（本 adapter 不直接写库）；
-//! - 进程一轮结束后不退出，由 `shutdown` 显式关闭。
 
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde_json::{json, Value};
 
+use crate::agent::acp_session_flush::AcpSessionEmitter;
 use crate::agent::agent_event_broadcaster::AgentEventBroadcaster;
 use crate::agent::grok_streaming::argv::build_grok_agent_args;
 use crate::agent::grok_streaming::event_mapper::GrokStreamMapper;
@@ -23,12 +18,13 @@ use crate::agent::grok_streaming::models::{
     mark_active_model, open_grok_session, send_set_model_request,
 };
 use crate::agent::grok_streaming::permission::{self, PermissionLedger};
-use crate::agent::grok_streaming::steer::{
-    emit, emit_all, send_prompt_with_wire, steer_active_turn_with_wire,
+#[cfg(test)]
+pub(super) use crate::agent::grok_streaming::session_runtime::handle_notification;
+pub(super) use crate::agent::grok_streaming::session_runtime::{
+    canonical_cwd, handle_notification_with_emitter, watch_process_exit, SessionState,
 };
-use crate::agent::grok_streaming::transport::{
-    GrokStreamingError, GrokStreamingTransport, CLIENT_INITIATED_CLOSE_REASON,
-};
+use crate::agent::grok_streaming::steer::{send_prompt_with_wire, steer_active_turn_with_wire};
+use crate::agent::grok_streaming::transport::{GrokStreamingError, GrokStreamingTransport};
 use crate::agent::provider_spawn::{program_from_command_snapshot, ProviderSpawnOverrides};
 use crate::agent::session_handle::{
     AgentMessageDispatchContext, AgentSessionError, AgentSessionHandle,
@@ -69,16 +65,11 @@ pub struct GrokSessionConfig {
     pub spawn_overrides: ProviderSpawnOverrides,
 }
 
-pub(super) struct SessionState {
-    pub(super) session_id: Option<String>,
-    available_models: Vec<AgentModel>,
-    pub(super) mapper: GrokStreamMapper,
-}
-
 /// 单个 Grok 结构化会话句柄：持有一个长驻 `grok agent stdio` 子进程。
 pub struct GrokSessionHandle {
     transport: Mutex<Option<GrokStreamingTransport>>,
     pub(super) state: Arc<Mutex<SessionState>>,
+    pub(super) emitter: AcpSessionEmitter<SessionState>,
     /// 反向请求挂起表。等用户决策时会阻塞传输层读线程，故独立于 `state` 锁。
     permissions: Arc<PermissionLedger>,
     pub(super) config: GrokSessionConfig,
@@ -122,17 +113,26 @@ impl GrokSessionHandle {
             available_models: opened.available_models,
             mapper: GrokStreamMapper::new(),
         }));
+        let emitter = AcpSessionEmitter::new(
+            Arc::clone(&state),
+            config.broadcaster.clone(),
+            config.project_id,
+            config.session_id,
+            #[cfg(test)]
+            Some(Arc::clone(&config.event_log)),
+        );
 
-        let handler_state = Arc::clone(&state);
-        let handler_config = config.clone();
+        let handler_emitter = emitter.clone();
         transport.set_notification_handler(Arc::new(move |method, params| {
-            handle_notification(&handler_state, &handler_config, method, params);
+            handle_notification_with_emitter(&handler_emitter, method, params);
         }));
         let permissions = Arc::new(PermissionLedger::new());
+        let request_emitter = emitter.clone();
         let request_config = config.clone();
         let request_permissions = Arc::clone(&permissions);
         transport.set_server_request_handler(Arc::new(move |rpc_id, method, params| {
             permission::handle_server_request(
+                &request_emitter,
                 &request_config,
                 &request_permissions,
                 rpc_id,
@@ -141,22 +141,20 @@ impl GrokSessionHandle {
             )
         }));
 
-        watch_process_exit(&transport, Arc::clone(&state), config.clone());
+        watch_process_exit(&transport, emitter.clone());
         let early_slash_commands = backfill_early_commands(&early_commands, &state, &session_id);
 
-        emit(
-            &config,
-            AgentStreamEvent::ThreadStarted {
-                thread_id: session_id,
-            },
-        );
+        emitter.emit_event(AgentStreamEvent::ThreadStarted {
+            thread_id: session_id,
+        });
         if let Some(event) = early_slash_commands {
-            emit(&config, event);
+            emitter.emit_event(event);
         }
 
         Ok(Self {
             transport: Mutex::new(Some(transport)),
             state,
+            emitter,
             permissions,
             config,
         })
@@ -171,28 +169,27 @@ impl GrokSessionHandle {
         send_prompt_with_wire(self, text.clone(), text, attachments)
     }
 
-    /// 中断当前 Turn：向服务端发 `session/cancel` 通知并广播 `TurnCanceled`。
-    ///
-    /// ACP 的 `session/cancel` 是无 id 的通知。带 id 的请求对端不会当成打断，
-    /// 进行中的 prompt 会继续跑。没有可中断 Turn 时返回
-    /// `NO_INTERRUPTIBLE_TURN`（映射为 `AgentSessionError::NoInterruptibleTurn`），
-    /// 不做空成功。
+    /// 中断当前 Turn：先刷尾帧并置 `user_canceled = true`，再发 `session/cancel` 通知。
     pub fn cancel_turn(&self) -> Result<(), GrokStreamingError> {
         let transport = self.current_transport()?;
-        let (event, session_id) = {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| GrokStreamingError::Protocol("session 锁中毒".into()))?;
-            if !state.mapper.is_turn_active() {
-                return Err(GrokStreamingError::Protocol(NO_INTERRUPTIBLE_TURN.into()));
-            }
-            (state.mapper.on_cancel(), state.session_id.clone())
-        };
+        let session_id = self
+            .emitter
+            .run_and_emit_with(|state| {
+                if !state.mapper.is_turn_active() {
+                    return (
+                        Vec::new(),
+                        state.mapper.next_flush_deadline(),
+                        Err(GrokStreamingError::Protocol(NO_INTERRUPTIBLE_TURN.into())),
+                    );
+                }
+                let sid = state.session_id.clone();
+                let events = state.mapper.on_cancel_at(Instant::now());
+                (events, state.mapper.next_flush_deadline(), Ok(sid))
+            })
+            .ok_or_else(|| GrokStreamingError::Protocol("session lock poisoned".into()))??;
         if let Some(session_id) = session_id {
             transport.notify(SESSION_CANCEL_METHOD, json!({ "sessionId": session_id }))?;
         }
-        emit(&self.config, event);
         Ok(())
     }
 
@@ -204,13 +201,14 @@ impl GrokSessionHandle {
             .and_then(|state| state.session_id.clone())
     }
 
-    /// 关闭会话：kill 子进程并注销广播游标。
+    /// 关闭会话：先关闭子进程并停止定时刷出残留尾帧，再注销广播游标。
     pub fn shutdown(&self) {
         if let Ok(mut guard) = self.transport.lock() {
             if let Some(transport) = guard.take() {
                 transport.shutdown();
             }
         }
+        self.emitter.stop_and_flush();
         self.config
             .broadcaster
             .unregister_session(self.config.session_id);
@@ -277,7 +275,7 @@ impl AgentSessionHandle for GrokSessionHandle {
         decision: AgentPermissionDecision,
     ) -> Result<(), AgentSessionError> {
         self.permissions
-            .resolve(&self.config, request_id, decision)
+            .resolve(&self.emitter, request_id, decision)
             .map_err(AgentSessionError::from)
     }
 
@@ -368,51 +366,7 @@ fn initialize_params() -> Value {
     })
 }
 
-fn watch_process_exit(
-    transport: &GrokStreamingTransport,
-    state: Arc<Mutex<SessionState>>,
-    config: GrokSessionConfig,
-) {
-    let transport = transport.clone();
-    let rx = transport.subscribe_eof();
-    std::thread::spawn(move || {
-        let Ok(reason) = rx.recv() else { return };
-        if reason == CLIENT_INITIATED_CLOSE_REASON {
-            return;
-        }
-        let error = format_unexpected_exit_error(&reason, &transport.stderr_tail());
-        let event = state
-            .lock()
-            .ok()
-            .and_then(|mut guard| guard.mapper.on_process_exit(error));
-        if let Some(event) = event {
-            emit(&config, event);
-        }
-    });
-}
-
-fn handle_notification(
-    state: &Arc<Mutex<SessionState>>,
-    config: &GrokSessionConfig,
-    method: &str,
-    params: &Value,
-) {
-    let events = match state.lock() {
-        Ok(mut guard) => guard.mapper.on_notification(method, params),
-        Err(_) => return,
-    };
-    emit_all(config, events);
-}
-
-/// 规范化工作目录（Grok 会话落盘 key 取物理路径；符号链接字面路径会导致
-/// Grok Build TUI 看不到会话）。规范化失败时回退原始路径。
-fn canonical_cwd(cwd: &str) -> String {
-    std::fs::canonicalize(cwd)
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_else(|_| cwd.trim().to_string())
-}
-
-fn format_unexpected_exit_error(reason: &str, stderr_tail: &str) -> String {
+pub(super) fn format_unexpected_exit_error(reason: &str, stderr_tail: &str) -> String {
     append_stderr_tail(format!("grok 进程退出：{reason}"), stderr_tail)
 }
 
@@ -471,3 +425,7 @@ mod steer_cancel_race_tests;
 #[cfg(test)]
 #[path = "session_skill_prompt_tests.rs"]
 mod skill_prompt_tests;
+
+#[cfg(test)]
+#[path = "session_throttle_tests.rs"]
+mod throttle_tests;

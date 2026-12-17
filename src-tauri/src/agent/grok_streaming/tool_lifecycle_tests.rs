@@ -5,7 +5,7 @@
 use super::*;
 use serde_json::json;
 
-use crate::types::agent_session_stream::ToolCallDetail;
+use crate::types::agent_session_stream::{ToolCallDetail, ToolCallStatus};
 
 fn prompt_meta(prompt_id: &str) -> Value {
     json!({ "promptId": prompt_id, "agentTimestampMs": 1_790_517_500_401i64 })

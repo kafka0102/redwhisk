@@ -1,7 +1,7 @@
 //! `AntigravityStreamMapper` 单测。
 
 use super::*;
-use crate::types::agent_session_stream::{SessionTokenMerge, ToolCallDetail};
+use crate::types::agent_session_stream::{SessionTokenMerge, ToolCallDetail, ToolCallStatus};
 use serde_json::json;
 
 #[test]
@@ -17,26 +17,9 @@ fn accumulates_message_and_thought_chunks_by_stable_id() {
     assert!(mapper.is_turn_active());
     assert_eq!(mapper.current_turn_id().as_deref(), Some("turn-1"));
 
-    let t1 = mapper.on_notification(
-        METHOD_SESSION_UPDATE,
-        &json!({
-            "update": {
-                "sessionUpdate": "agent_thought_chunk",
-                "messageId": "th-1",
-                "content": { "type": "text", "text": "Step 1: " }
-            }
-        }),
-    );
-    let t2 = mapper.on_notification(
-        METHOD_SESSION_UPDATE,
-        &json!({
-            "update": {
-                "sessionUpdate": "agent_thought_chunk",
-                "messageId": "th-1",
-                "content": { "type": "text", "text": "inspect files" }
-            }
-        }),
-    );
+    let t0 = std::time::Instant::now();
+    let t1 = mapper.on_notification_at(METHOD_SESSION_UPDATE, &json!({ "update": { "sessionUpdate": "agent_thought_chunk", "messageId": "th-1", "content": { "type": "text", "text": "Step 1: " } } }), t0);
+    let t2 = mapper.on_notification_at(METHOD_SESSION_UPDATE, &json!({ "update": { "sessionUpdate": "agent_thought_chunk", "messageId": "th-1", "content": { "type": "text", "text": "inspect files" } } }), t0 + std::time::Duration::from_millis(80));
     assert!(matches!(
         t1.as_slice(),
         [AgentStreamEvent::Timeline {
@@ -52,36 +35,9 @@ fn accumulates_message_and_thought_chunks_by_stable_id() {
         }] if text == "Step 1: inspect files"
     ));
 
-    let m1 = mapper.on_notification(
-        METHOD_SESSION_UPDATE,
-        &json!({
-            "update": {
-                "sessionUpdate": "agent_message_chunk",
-                "messageId": "msg-a",
-                "content": { "type": "text", "text": "Hello " }
-            }
-        }),
-    );
-    let m2 = mapper.on_notification(
-        METHOD_SESSION_UPDATE,
-        &json!({
-            "update": {
-                "sessionUpdate": "agent_message_chunk",
-                "messageId": "msg-a",
-                "content": { "type": "text", "text": "world" }
-            }
-        }),
-    );
-    let m_other = mapper.on_notification(
-        METHOD_SESSION_UPDATE,
-        &json!({
-            "update": {
-                "sessionUpdate": "agent_message_chunk",
-                "messageId": "msg-b",
-                "content": { "type": "text", "text": "Second" }
-            }
-        }),
-    );
+    let m1 = mapper.on_notification_at(METHOD_SESSION_UPDATE, &json!({ "update": { "sessionUpdate": "agent_message_chunk", "messageId": "msg-a", "content": { "type": "text", "text": "Hello " } } }), t0);
+    let m2 = mapper.on_notification_at(METHOD_SESSION_UPDATE, &json!({ "update": { "sessionUpdate": "agent_message_chunk", "messageId": "msg-a", "content": { "type": "text", "text": "world" } } }), t0 + std::time::Duration::from_millis(80));
+    let m_other = mapper.on_notification_at(METHOD_SESSION_UPDATE, &json!({ "update": { "sessionUpdate": "agent_message_chunk", "messageId": "msg-b", "content": { "type": "text", "text": "Second" } } }), t0 + std::time::Duration::from_millis(80));
 
     assert!(matches!(
         m1.as_slice(),
@@ -392,14 +348,12 @@ fn steer_generations_isolate_chunks_accumulate_usage_and_preserve_tools() {
             item: AgentTimelineItem::Reasoning { text, .. }, ..
         }] if text == "post-steer thought"
     ));
-    assert!(mapper.thoughts.contains_key("th-same-s1"));
+    assert!(mapper.has_thought_key("th-same-s1"));
     let _ = mapper.on_notification(
         METHOD_SESSION_UPDATE,
         &chunk("agent_thought_chunk", None, "fallback thought"),
     );
-    assert!(mapper
-        .thoughts
-        .contains_key("antigravity-thought-turn-s-s1"));
+    assert!(mapper.has_thought_key("antigravity-thought-turn-s-s1"));
 
     let post_msg = mapper.on_notification(
         METHOD_SESSION_UPDATE,

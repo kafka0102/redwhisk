@@ -15,9 +15,12 @@ fn prompt_meta(prompt_id: &str) -> Value {
 fn prompt_result_then_follow_up_stream_closes_on_later_turn_notification() {
     let mut mapper = GrokStreamMapper::new();
     mapper.begin_turn("local-1".into());
-    let events = mapper.on_notification(
+    let t0 = std::time::Instant::now();
+    let t1 = t0 + std::time::Duration::from_millis(80);
+    let events = mapper.on_notification_at(
         "session/update",
         &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi"}},"_meta":prompt_meta("p-1")}),
+        t0,
     );
     assert!(matches!(
         events.as_slice(),
@@ -30,10 +33,10 @@ fn prompt_result_then_follow_up_stream_closes_on_later_turn_notification() {
         ] if text == "hi" && message_id.as_deref() == Some("grok-msg-p-1")
     ));
 
-    let done = mapper.on_prompt_result(&json!({
+    let done = mapper.on_prompt_result_at(&json!({
         "stopReason": "end_turn",
         "_meta": {"promptId": "p-1", "usage": {"inputTokens": 10, "outputTokens": 1, "cachedReadTokens": 0}}
-    }));
+    }), t0);
     assert!(matches!(
         done.as_slice(),
         [AgentStreamEvent::TurnCompleted { stop_reason: Some(reason), .. }] if reason == "end_turn"
@@ -41,18 +44,20 @@ fn prompt_result_then_follow_up_stream_closes_on_later_turn_notification() {
     assert!(!mapper.is_turn_active());
 
     // prompt 刚结束、还没有续写时，迟到的用量通知不得再收尾一次。
-    let late = mapper.on_notification(
+    let late = mapper.on_notification_at(
         "_x.ai/session_notification",
         &json!({"update":{"sessionUpdate":"turn_completed","prompt_id":"p-1","usage":{"inputTokens":10,"outputTokens":1,"cachedReadTokens":0}}}),
+        t0,
     );
     assert!(
         late.is_empty(),
         "同一 prompt 已由 prompt 结果计入，不得再记一次"
     );
 
-    let more = mapper.on_notification(
+    let more = mapper.on_notification_at(
         "session/update",
         &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"!"}},"_meta":prompt_meta("task-completed-call-20b778ba-1")}),
+        t1,
     );
     assert!(
         mapper.is_turn_active(),
@@ -78,9 +83,10 @@ fn prompt_result_then_follow_up_stream_closes_on_later_turn_notification() {
         other => panic!("unexpected {other:?}"),
     }
 
-    let closed = mapper.on_notification(
+    let closed = mapper.on_notification_at(
         "_x.ai/session_notification",
         &json!({"update":{"sessionUpdate":"turn_completed","prompt_id":"follow-up","usage":{"inputTokens":12,"outputTokens":2,"cachedReadTokens":0}}}),
+        t1,
     );
     assert!(
         matches!(
@@ -97,9 +103,10 @@ fn prompt_result_then_follow_up_stream_closes_on_later_turn_notification() {
     );
     assert!(!mapper.is_turn_active());
 
-    let again = mapper.on_notification(
+    let again = mapper.on_notification_at(
         "_x.ai/session_notification",
         &json!({"update":{"sessionUpdate":"response_completed","prompt_id":"follow-up","usage":{"inputTokens":12,"outputTokens":2,"cachedReadTokens":0}}}),
+        t1,
     );
     assert!(again.is_empty(), "同一续写 prompt 不得再记一次用量");
 }
@@ -118,8 +125,8 @@ fn on_steer_increments_segment_clears_buffers_and_isolates_message_ids() {
     );
 
     assert_eq!(mapper.on_steer().as_deref(), Some("p-1"));
-    assert!(mapper.assistant_text.is_empty());
-    assert!(mapper.reasoning_text.is_empty());
+    assert!(mapper.assistant_text().is_empty());
+    assert!(mapper.reasoning_text().is_empty());
 
     let after_steer_thought = mapper.on_notification(
         "session/update",
@@ -133,15 +140,18 @@ fn on_steer_increments_segment_clears_buffers_and_isolates_message_ids() {
         }] if text == "t2"
     ));
 
-    let after_steer_msg = mapper.on_notification(
+    let t_steer = std::time::Instant::now();
+    let after_steer_msg = mapper.on_notification_at(
         "session/update",
         &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"seg1"}},"_meta":prompt_meta("p-1")}),
+        t_steer,
     );
     let after_steer_msg = {
         let _ = after_steer_msg;
-        mapper.on_notification(
+        mapper.on_notification_at(
             "session/update",
             &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"-cont"}},"_meta":prompt_meta("p-1")}),
+            t_steer + std::time::Duration::from_millis(80),
         )
     };
     match after_steer_msg.as_slice() {

@@ -5,8 +5,9 @@
 pub mod argv;
 pub mod event_mapper;
 mod handshake;
-mod prompt;
+pub mod prompt;
 pub mod session;
+mod session_permission;
 pub mod transport;
 
 pub use session::{DeepSeekSessionConfig, DeepSeekSessionHandle};
@@ -38,3 +39,7 @@ mod session_image_tests;
 #[cfg(test)]
 #[path = "session_skill_prompt_tests.rs"]
 mod session_skill_prompt_tests;
+
+#[cfg(test)]
+#[path = "session_throttle_tests.rs"]
+mod session_throttle_tests;

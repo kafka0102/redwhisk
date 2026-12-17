@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
+use crate::agent::acp_session_flush::AcpSessionEmitter;
 use crate::agent::antigravity_streaming::session::AntigravitySessionConfig;
 use crate::agent::antigravity_streaming::session_control::{
     SESSION_LOAD_METHOD, SESSION_RESUME_METHOD,
 };
-use crate::agent::antigravity_streaming::session_runtime::{canonical_cwd, emit, SessionState};
+use crate::agent::antigravity_streaming::session_runtime::{canonical_cwd, SessionState};
 use crate::agent::antigravity_streaming::subagent_discovery::{
     discover_descendants, parse_transcript_subagent_roles, resolve_antigravity_cli_dir,
     DiscoveredSubagent,
@@ -57,6 +58,7 @@ impl SubagentWatcher {
         root_session_id: String,
         transport: AntigravityStreamingTransport,
         state: Arc<Mutex<SessionState>>,
+        emitter: AcpSessionEmitter<SessionState>,
         config: AntigravitySessionConfig,
         initial_has_running: bool,
     ) -> Self {
@@ -83,6 +85,7 @@ impl SubagentWatcher {
                 &worker_root_id,
                 &transport,
                 &state,
+                &emitter,
                 &config,
                 &worker_tree_usage,
             );
@@ -207,12 +210,14 @@ fn is_stopped(control: &(Mutex<WatcherControl>, Condvar)) -> bool {
     control.0.lock().map(|ctrl| ctrl.stopped).unwrap_or(true)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_watcher_loop(
     control: &(Mutex<WatcherControl>, Condvar),
     poll_interval: Duration,
     root_session_id: &str,
     transport: &AntigravityStreamingTransport,
     state: &Arc<Mutex<SessionState>>,
+    emitter: &AcpSessionEmitter<SessionState>,
     config: &AntigravitySessionConfig,
     tree_usage: &Arc<Mutex<AntigravityTreeUsageTracker>>,
 ) {
@@ -267,6 +272,7 @@ fn run_watcher_loop(
                 root_session_id,
                 transport,
                 state,
+                emitter,
                 config,
                 tree_usage,
             );
@@ -274,11 +280,13 @@ fn run_watcher_loop(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn scan_once(
     control: &(Mutex<WatcherControl>, Condvar),
     root_session_id: &str,
     transport: &AntigravityStreamingTransport,
     state: &Arc<Mutex<SessionState>>,
+    emitter: &AcpSessionEmitter<SessionState>,
     config: &AntigravitySessionConfig,
     tree_usage: &Arc<Mutex<AntigravityTreeUsageTracker>>,
 ) {
@@ -306,12 +314,12 @@ fn scan_once(
         );
     }
 
-    let (events, subscriptions) = {
-        let Ok(mut guard) = state.lock() else {
-            return;
-        };
-        let result = process_descendants(
-            &mut guard,
+    let Some(subscriptions) = emitter.run_and_emit_with(|guard| {
+        if is_stopped(control) {
+            return (Vec::new(), guard.mapper.next_flush_deadline(), Vec::new());
+        }
+        let (events, subscriptions) = process_descendants(
+            guard,
             root_session_id,
             &descendants,
             &roles_by_parent,
@@ -321,17 +329,16 @@ fn scan_once(
         if let Ok(mut ctrl) = control.0.lock() {
             ctrl.active_subagent_count = active_count;
         }
-        result
+        (events, guard.mapper.next_flush_deadline(), subscriptions)
+    }) else {
+        return;
     };
 
     if is_stopped(control) {
         return;
     }
-    for event in events {
-        emit(config, event);
-    }
     if let Some(event) = usage_event {
-        emit(config, event);
+        emitter.emit_event(event);
     }
 
     let cwd = canonical_cwd(&config.cwd);
@@ -341,16 +348,19 @@ fn scan_once(
         }
         subscribe_child(transport, &cwd, &sub);
         if sub.fast_completed && !is_stopped(control) {
-            let ended_event = state.lock().ok().and_then(|guard| {
-                (!guard.subagents.is_active(&sub.subagent_id)).then(|| {
-                    guard
-                        .mapper
-                        .subagent_roster_event(sub.subagent_id.clone(), SubagentRosterStatus::Ended)
-                })
+            emitter.run_and_emit(|guard| {
+                if guard.subagents.is_active(&sub.subagent_id) {
+                    return (Vec::new(), guard.mapper.next_flush_deadline());
+                }
+                let mut events = guard.mapper.flush_pending_at(Instant::now());
+                events.push(
+                    guard.mapper.subagent_roster_event(
+                        sub.subagent_id.clone(),
+                        SubagentRosterStatus::Ended,
+                    ),
+                );
+                (events, guard.mapper.next_flush_deadline())
             });
-            if let Some(event) = ended_event {
-                emit(config, event);
-            }
         }
     }
     if is_stopped(control) || transport.is_closed() {
@@ -362,6 +372,7 @@ fn scan_once(
         root_session_id,
         &descendants,
         state,
+        emitter,
         config,
         tree_usage,
     );

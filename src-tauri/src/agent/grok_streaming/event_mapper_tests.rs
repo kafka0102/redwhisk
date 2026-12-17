@@ -5,9 +5,20 @@
 use super::*;
 use crate::types::agent_session_stream::{AgentUsage, SessionTokenMerge};
 use serde_json::json;
+use std::time::{Duration, Instant};
 
 fn prompt_meta(prompt_id: &str) -> Value {
     json!({ "promptId": prompt_id, "agentTimestampMs": 1_790_517_500_401i64 })
+}
+
+fn push_text_at(
+    m: &mut GrokStreamMapper,
+    kind: &str,
+    text: &str,
+    t: Instant,
+) -> Vec<AgentStreamEvent> {
+    let params = json!({"update":{"sessionUpdate":kind,"content":{"type":"text","text":text}}});
+    m.on_notification_at("session/update", &params, t)
 }
 
 #[test]
@@ -49,19 +60,12 @@ fn maps_prompt_stream_to_event_sequence() {
         [AgentStreamEvent::TurnStarted { turn_id: Some(id) }] if id == "p-1"
     ));
 
-    let events = mapper.on_notification(
-        "session/update",
-        &json!({"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"The"}},"_meta":prompt_meta("p-1")}),
+    let t0 = Instant::now();
+    let events = mapper.on_notification_at("session/update", &json!({"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"The"}},"_meta":prompt_meta("p-1")}), t0);
+    assert!(
+        matches!(events.as_slice(), [AgentStreamEvent::Timeline { item: AgentTimelineItem::Reasoning { text, .. }, .. }] if text == "The")
     );
-    assert!(matches!(
-        events.as_slice(),
-        [AgentStreamEvent::Timeline { item: AgentTimelineItem::Reasoning { text, .. }, .. }] if text == "The"
-    ));
-    // 累积：第二条推理 chunk 携带完整文本。
-    let events = mapper.on_notification(
-        "session/update",
-        &json!({"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":" user"}},"_meta":prompt_meta("p-1")}),
-    );
+    let events = mapper.on_notification_at("session/update", &json!({"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":" user"}},"_meta":prompt_meta("p-1")}), t0 + Duration::from_millis(80));
     assert!(matches!(
         events.as_slice(),
         [AgentStreamEvent::Timeline { item: AgentTimelineItem::Reasoning { text, .. }, .. }] if text == "The user"
@@ -128,13 +132,13 @@ fn maps_prompt_stream_to_event_sequence() {
 fn accumulates_assistant_text_across_chunks() {
     let mut mapper = GrokStreamMapper::new();
     mapper.begin_turn("t".into());
-    mapper.on_notification(
-        "session/update",
-        &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Hel"}}}),
-    );
-    let events = mapper.on_notification(
-        "session/update",
-        &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"lo"}}}),
+    let t0 = Instant::now();
+    push_text_at(&mut mapper, "agent_message_chunk", "Hel", t0);
+    let events = push_text_at(
+        &mut mapper,
+        "agent_message_chunk",
+        "lo",
+        t0 + Duration::from_millis(80),
     );
     match events.as_slice() {
         [AgentStreamEvent::Timeline {
@@ -151,20 +155,20 @@ fn accumulates_assistant_text_across_chunks() {
         }
         other => panic!("unexpected {other:?}"),
     }
-    assert_eq!(&*mapper.assistant_text, "Hello");
+    assert_eq!(mapper.assistant_text(), "Hello");
 }
 
 #[test]
 fn replaces_reasoning_snapshot_without_keeping_previous_text() {
     let mut mapper = GrokStreamMapper::new();
     mapper.begin_turn("t".into());
-    mapper.on_notification(
-        "session/update",
-        &json!({"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"thi"}}}),
-    );
-    let events = mapper.on_notification(
-        "session/update",
-        &json!({"update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"nk"}}}),
+    let t0 = Instant::now();
+    push_text_at(&mut mapper, "agent_thought_chunk", "thi", t0);
+    let events = push_text_at(
+        &mut mapper,
+        "agent_thought_chunk",
+        "nk",
+        t0 + Duration::from_millis(80),
     );
     match events.as_slice() {
         [AgentStreamEvent::Timeline {
@@ -173,7 +177,7 @@ fn replaces_reasoning_snapshot_without_keeping_previous_text() {
         }] => assert_eq!(text, "think"),
         other => panic!("unexpected {other:?}"),
     }
-    assert_eq!(&*mapper.reasoning_text, "think");
+    assert_eq!(mapper.reasoning_text(), "think");
 }
 
 // 工具调用生命周期 / 增量裁决 / 未知工具兜底的断言见 `tool_lifecycle_tests.rs`，
