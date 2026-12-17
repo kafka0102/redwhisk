@@ -670,7 +670,7 @@ describe("SingleWindowIssuesView (All 态全局聚合与下钻)", () => {
 
     // 在 SessionsPane 触发打开 Beta (projectId=2) 的 Issue 201
     await user.click(
-      screen.getByRole("button", { name: "从会话打开 Beta Issue" }),
+      await screen.findByRole("button", { name: "从会话打开 Beta Issue" }),
     );
 
     await waitFor(() => {

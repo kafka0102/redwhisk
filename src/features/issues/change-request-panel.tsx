@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from "react";
 
 import type { ChangeRequestListRow } from "./change-request-commands";
-import {
-  ChangeRequestDetailPage,
-  type ChangeRequestDetailListRow,
-} from "./change-request-detail";
+import type { ChangeRequestDetailListRow } from "./change-request-detail";
 import { ChangeRequestList } from "./change-request-list";
 import {
   useChangeRequestData,
@@ -12,6 +17,11 @@ import {
 } from "./use-change-request-data";
 import { useI18n } from "../../shared/i18n/i18n";
 import type { ForgeProvider } from "../settings/issue-source-commands";
+
+const ChangeRequestDetailPage = lazy(async () => {
+  const module = await import("./change-request-detail");
+  return { default: module.ChangeRequestDetailPage };
+});
 
 export function ChangeRequestPanel({
   projectId,
@@ -92,23 +102,31 @@ export function ChangeRequestPanel({
 
   if (activeDetail != null && activeDetailProjectId != null) {
     return (
-      <ChangeRequestDetailPage
-        key={`${activeDetailProjectId}:${activeDetail.provider}:${activeDetail.number}`}
-        number={activeDetail.number}
-        projectId={activeDetailProjectId}
-        provider={activeDetail.provider}
-        listRow={selected && !openDetail ? selected.listRow : undefined}
-        dragRegion={dragRegion}
-        onBack={() => {
-          setSelected(null);
-          onOpenDetailConsumed?.();
-        }}
-        onOpenIssue={(issueId) => {
-          setSelected(null);
-          onOpenDetailConsumed?.();
-          onOpenLinkedIssue?.(issueId, activeDetailProjectId);
-        }}
-      />
+      <Suspense
+        fallback={
+          <p className="activity-surface__loading" role="status">
+            {t("settings.loading")}
+          </p>
+        }
+      >
+        <ChangeRequestDetailPage
+          key={`${activeDetailProjectId}:${activeDetail.provider}:${activeDetail.number}`}
+          number={activeDetail.number}
+          projectId={activeDetailProjectId}
+          provider={activeDetail.provider}
+          listRow={selected && !openDetail ? selected.listRow : undefined}
+          dragRegion={dragRegion}
+          onBack={() => {
+            setSelected(null);
+            onOpenDetailConsumed?.();
+          }}
+          onOpenIssue={(issueId) => {
+            setSelected(null);
+            onOpenDetailConsumed?.();
+            onOpenLinkedIssue?.(issueId, activeDetailProjectId);
+          }}
+        />
+      </Suspense>
     );
   }
 

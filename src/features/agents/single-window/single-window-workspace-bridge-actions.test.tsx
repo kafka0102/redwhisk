@@ -612,6 +612,7 @@ describe("SingleWindowSessionsPane 工作区回调桥与成员 Tab 修复", () =
     const collabNode =
       result.current.sessionsPaneProps.renderTeamCollabContent!(actions);
     render(<I18nProvider fixedLocale="zh">{collabNode}</I18nProvider>);
+    expect(await screen.findByTestId("mock-collab-panel")).toBeInTheDocument();
     expect(captured.collabProps?.onOpenFilePath).toBe(actions.onOpenFilePath);
     expect(captured.collabProps?.onOpenDiffPath).toBe(actions.onOpenDiffPath);
     expect(captured.collabProps?.onOpenChangesDrawer).toBe(
@@ -624,7 +625,11 @@ describe("SingleWindowSessionsPane 工作区回调桥与成员 Tab 修复", () =
       { isActive: false, onOpenFilePath: onMemberOpen },
     );
     expect(
-      (memberNode as { props: Record<string, unknown> }).props,
+      (
+        memberNode as {
+          props: { children: { props: Record<string, unknown> } };
+        }
+      ).props.children.props,
     ).toMatchObject({
       isActive: false,
       session: m501,
@@ -637,7 +642,11 @@ describe("SingleWindowSessionsPane 工作区回调桥与成员 Tab 修复", () =
       onOpenFilePath: onMemberOpen,
     });
     expect(
-      (missingMemberNode as { props: Record<string, unknown> }).props,
+      (
+        missingMemberNode as {
+          props: { children: { props: Record<string, unknown> } };
+        }
+      ).props.children.props,
     ).toMatchObject({
       isActive: true,
       session: null,

@@ -271,7 +271,7 @@ describe("TeamCollabOverviewPanel timer gate & isActive forwarding", () => {
     expect(captured).toEqual([true, true, false, false, false]);
   });
 
-  it("useWorkflowBridgeActions 将 actions.isActive 透传给 TeamCollabOverviewPanel（并验证定时器受控）", () => {
+  it("useWorkflowBridgeActions 将 actions.isActive 透传给 TeamCollabOverviewPanel（并验证定时器受控）", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(100_000);
     const detail = makeRunningDetail(100_000);
@@ -310,6 +310,11 @@ describe("TeamCollabOverviewPanel timer gate & isActive forwarding", () => {
     const { rerender } = render(
       <I18nProvider fixedLocale="zh">{nodeInactive}</I18nProvider>,
     );
+    await act(async () => {
+      await import("./team-collab-overview-panel");
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     expect(screen.getAllByText("正在输出 · <1s").length).toBeGreaterThan(0);
 
     act(() => {

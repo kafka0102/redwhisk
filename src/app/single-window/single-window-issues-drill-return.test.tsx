@@ -563,7 +563,7 @@ describe("SingleWindow 全局态下钻退出与 Issue 计数保持", () => {
 
     // 切去会话再返回 Issues
     await user.click(within(nav).getByRole("button", { name: "执行" }));
-    expect(screen.getByTestId("mock-sessions-pane")).toBeInTheDocument();
+    expect(await screen.findByTestId("mock-sessions-pane")).toBeInTheDocument();
     await user.click(within(nav).getByRole("button", { name: "Issues" }));
 
     expect(await screen.findByLabelText("标题")).toHaveValue("Alpha 待办任务");

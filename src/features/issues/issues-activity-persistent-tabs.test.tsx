@@ -252,6 +252,7 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
   beforeAll(async () => {
     await import("./issue-detail/issue-editable-page");
     await import("./issue-detail/issue-read-only-page");
+    await import("./change-request-detail");
   });
 
   beforeEach(() => {
@@ -414,8 +415,9 @@ describe("IssuesActivity 常驻顶部 Tab 栏与未保存守卫", () => {
     expect(screen.getByRole("button", { name: "刷新" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Persistent tab PR" }));
+    expect(await screen.findByRole("tablist")).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "#77 · Persistent tab PR" }),
+      screen.getByRole("heading", { name: "#77 · Persistent tab PR" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "Pull Requests" }),

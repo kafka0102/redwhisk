@@ -278,6 +278,7 @@ describe("SingleWindowIssuesView PR 图标入口与全宽 PR 列表→独立详�
   beforeAll(async () => {
     await import("../../features/issues/issue-detail/issue-editable-page");
     await import("../../features/issues/issue-detail/issue-read-only-page");
+    await import("../../features/issues/change-request-detail");
   });
 
   beforeEach(() => {
@@ -433,8 +434,9 @@ describe("SingleWindowIssuesView PR 图标入口与全宽 PR 列表→独立详�
       await screen.findByRole("button", { name: "Beta PR feature" }),
     );
 
+    expect(await screen.findByRole("tablist")).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "#42 · Beta PR feature" }),
+      screen.getByRole("heading", { name: "#42 · Beta PR feature" }),
     ).toBeInTheDocument();
     expect(getCrDetailMock).toHaveBeenCalledWith({
       projectId: 2,
@@ -584,8 +586,9 @@ describe("SingleWindowIssuesView PR 图标入口与全宽 PR 列表→独立详�
       onPrOpenDetailConsumed,
     });
 
+    expect(await screen.findByRole("tablist")).toBeInTheDocument();
     expect(
-      await screen.findByRole("heading", { name: "#42 · Beta PR feature" }),
+      screen.getByRole("heading", { name: "#42 · Beta PR feature" }),
     ).toBeInTheDocument();
     expect(getCrDetailMock).toHaveBeenCalledWith({
       projectId: 1,

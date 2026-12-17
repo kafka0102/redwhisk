@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { Suspense, useCallback, useMemo, useState } from "react";
 
 import { getCommandErrorMessage } from "../../../shared/commands/command-error";
 import {
@@ -23,12 +23,14 @@ import {
   PromoteToWorkflowDialog,
   type PromoteTargetIssueOption,
 } from "./promote-to-workflow-dialog";
-import { TeamCollabOverviewPanel } from "./team-collab-overview-panel";
+import {
+  TeamCollabOverviewPanel,
+  WorkflowMemberTabHost,
+} from "./workflow-bridge-lazy-views";
 import {
   WorkflowGateDialogs,
   type WorkflowGateDialogKind,
 } from "./workflow-gate-dialogs";
-import { WorkflowMemberTabHost } from "./workflow-member-tab-host";
 
 function mapMemberTabStatus(
   status: WorkflowRunNodeStatus | undefined,
@@ -135,63 +137,65 @@ export function useWorkflowBridgeActions({
     () =>
       selectedRun && selectedDisplaySessionId !== null
         ? (actions: TeamCollabWorkspaceActions) => (
-            <TeamCollabOverviewPanel
-              key={selectedRun.run.id}
-              detail={selectedRun}
-              isActive={actions.isActive ?? true}
-              pendingNodeId={pendingNodeId}
-              sessions={sessions}
-              onNoticeError={onNoticeError}
-              onApproveGate={(node) => {
-                void runNodeMutation(node.nodeId, () =>
-                  decideWorkflowGate({
-                    runId: selectedRun.run.id,
-                    nodeId: node.nodeId,
-                    action: "approve",
-                  }),
-                );
-              }}
-              onCompleteInteractiveNode={(node) => {
-                void runNodeMutation(node.nodeId, () =>
-                  completeWorkflowInteractiveNode({
-                    runId: selectedRun.run.id,
-                    nodeId: node.nodeId,
-                  }),
-                );
-              }}
-              onOpenChangesDrawer={actions.onOpenChangesDrawer}
-              onOpenDiffPath={actions.onOpenDiffPath}
-              onOpenFilePath={actions.onOpenFilePath}
-              onRefreshRun={() => {
-                void refreshRuns();
-                void refreshSessions();
-              }}
-              onOpenMemberTab={(memberId) => {
-                onOpenMemberTab(selectedDisplaySessionId, memberId);
-              }}
-              onOpenRetroDeepDiveSession={(sessionId) => {
-                onSelectSessionId(sessionId);
-                onActivateSessionsView();
-              }}
-              onRejectToUpstream={(node) => {
-                setGateError(null);
-                setGateDialog({
-                  detail: selectedRun,
-                  kind: "reject_to",
-                  targetNode: node,
-                  reviewMode: false,
-                });
-              }}
-              onRerunNode={(node) => {
-                setGateError(null);
-                setGateDialog({
-                  detail: selectedRun,
-                  kind: "rerun",
-                  targetNode: node,
-                  reviewMode: false,
-                });
-              }}
-            />
+            <Suspense fallback={null}>
+              <TeamCollabOverviewPanel
+                key={selectedRun.run.id}
+                detail={selectedRun}
+                isActive={actions.isActive ?? true}
+                pendingNodeId={pendingNodeId}
+                sessions={sessions}
+                onNoticeError={onNoticeError}
+                onApproveGate={(node) => {
+                  void runNodeMutation(node.nodeId, () =>
+                    decideWorkflowGate({
+                      runId: selectedRun.run.id,
+                      nodeId: node.nodeId,
+                      action: "approve",
+                    }),
+                  );
+                }}
+                onCompleteInteractiveNode={(node) => {
+                  void runNodeMutation(node.nodeId, () =>
+                    completeWorkflowInteractiveNode({
+                      runId: selectedRun.run.id,
+                      nodeId: node.nodeId,
+                    }),
+                  );
+                }}
+                onOpenChangesDrawer={actions.onOpenChangesDrawer}
+                onOpenDiffPath={actions.onOpenDiffPath}
+                onOpenFilePath={actions.onOpenFilePath}
+                onRefreshRun={() => {
+                  void refreshRuns();
+                  void refreshSessions();
+                }}
+                onOpenMemberTab={(memberId) => {
+                  onOpenMemberTab(selectedDisplaySessionId, memberId);
+                }}
+                onOpenRetroDeepDiveSession={(sessionId) => {
+                  onSelectSessionId(sessionId);
+                  onActivateSessionsView();
+                }}
+                onRejectToUpstream={(node) => {
+                  setGateError(null);
+                  setGateDialog({
+                    detail: selectedRun,
+                    kind: "reject_to",
+                    targetNode: node,
+                    reviewMode: false,
+                  });
+                }}
+                onRerunNode={(node) => {
+                  setGateError(null);
+                  setGateDialog({
+                    detail: selectedRun,
+                    kind: "rerun",
+                    targetNode: node,
+                    reviewMode: false,
+                  });
+                }}
+              />
+            </Suspense>
           )
         : undefined,
     [
@@ -349,9 +353,11 @@ export function useWorkflowBridgeActions({
           label: node?.memberNameSnapshot ?? `#${memberId}`,
           status: mapMemberTabStatus(node?.status),
           content: (
-            <WorkflowMemberTabHost
-              session={sessionsById.get(memberId) ?? null}
-            />
+            <Suspense fallback={null}>
+              <WorkflowMemberTabHost
+                session={sessionsById.get(memberId) ?? null}
+              />
+            </Suspense>
           ),
         };
       });
@@ -361,11 +367,13 @@ export function useWorkflowBridgeActions({
 
   const renderMemberTabContent = useCallback(
     (memberSessionId: number, context: MemberTabRenderContext) => (
-      <WorkflowMemberTabHost
-        isActive={context.isActive}
-        session={sessionsById.get(memberSessionId) ?? null}
-        onOpenFilePath={context.onOpenFilePath}
-      />
+      <Suspense fallback={null}>
+        <WorkflowMemberTabHost
+          isActive={context.isActive}
+          session={sessionsById.get(memberSessionId) ?? null}
+          onOpenFilePath={context.onOpenFilePath}
+        />
+      </Suspense>
     ),
     [sessionsById],
   );

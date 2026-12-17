@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   listAgentSessions,
@@ -168,6 +168,12 @@ const guardedIpcs = [
 const btn = (name: string | RegExp) => screen.getByRole("button", { name });
 
 describe("SingleWindowWorkbenchApp 工作流总接线", () => {
+  beforeAll(async () => {
+    await import("../../features/agents/single-window/single-window-sessions-pane");
+    await import("../../features/agents/workflow-run/team-collab-overview-panel");
+    await import("../../features/agents/workflow-run/workflow-member-tab-host");
+  });
+
   beforeEach(() => {
     bus.listeners.length = 0;
     bus.open = null;
@@ -218,10 +224,12 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
       return el as HTMLElement;
     });
     await user.click(card);
-    await waitFor(() =>
-      expect(container.querySelector(".team-feed")).toHaveTextContent(
-        "启动审批",
-      ),
+    await waitFor(
+      () =>
+        expect(container.querySelector(".team-feed")).toHaveTextContent(
+          "启动审批",
+        ),
+      { timeout: 5000 },
     );
     guardedIpcs.forEach((fn) => expect(fn).not.toHaveBeenCalled());
 
@@ -327,7 +335,11 @@ describe("SingleWindowWorkbenchApp 工作流总接线", () => {
       bus.open?.(-32);
       bus.open?.(91);
     });
-    expect(await screen.findByTestId("member-json-view-91")).toBeVisible();
+    expect(
+      await screen.findByTestId("member-json-view-91", undefined, {
+        timeout: 5000,
+      }),
+    ).toBeVisible();
 
     await openShadcnSelect(user, screen, "会话状态筛选");
     await user.click(await screen.findByRole("option", { name: /全部/ }));

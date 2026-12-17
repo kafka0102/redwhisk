@@ -343,6 +343,9 @@ describe("change request auto sync", () => {
     );
     await flush();
     fireEvent.click(screen.getByRole("button", { name: "排行榜小程序" }));
+    await act(async () => {
+      await import("./change-request-detail");
+    });
     await flush();
 
     expect(
@@ -636,6 +639,9 @@ describe("change request auto sync", () => {
         />
       </I18nProvider>,
     );
+    await act(async () => {
+      await import("./change-request-detail");
+    });
     await flush();
     const header = container.querySelector("header.issue-surface-header")!;
     expect(header).not.toHaveAttribute("data-tauri-drag-region");
@@ -685,6 +691,9 @@ describe("change request auto sync", () => {
         />
       </I18nProvider>,
     );
+    await act(async () => {
+      await import("./change-request-detail");
+    });
     await flush();
     expect(
       screen.getByRole("region", { name: "变更请求详情" }),
@@ -704,6 +713,9 @@ describe("change request auto sync", () => {
         />
       </I18nProvider>,
     );
+    await act(async () => {
+      await import("./change-request-detail");
+    });
     await flush();
     expect(
       screen.getByRole("region", { name: "变更请求详情" }),
@@ -821,6 +833,9 @@ describe("change request auto sync", () => {
         />
       </I18nProvider>,
     );
+    await act(async () => {
+      await import("./change-request-detail");
+    });
     await flush();
     expect(
       screen.getByRole("region", { name: "变更请求详情" }),
@@ -846,6 +861,9 @@ describe("change request auto sync", () => {
     await flush();
 
     fireEvent.click(screen.getByRole("button", { name: "Kept" }));
+    await act(async () => {
+      await import("./change-request-detail");
+    });
     await flush();
 
     const backBtn = screen.getByRole("button", { name: "返回" });

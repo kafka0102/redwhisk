@@ -12,7 +12,6 @@ import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Toaster } from "../../components/ui/sonner";
 import { SingleWindowDraftView } from "../../features/agents/single-window/single-window-draft-view";
 import type { ExecutionDisplayMeta } from "../../features/agents/single-window/execution-card-model";
-import { SingleWindowSessionsPane } from "../../features/agents/single-window/single-window-sessions-pane";
 import { useAgentSessionNotifications } from "../../features/agents/session-notifications/use-agent-session-notifications";
 import { useSingleWindowWorkflowBridge } from "../../features/agents/workflow-run/use-single-window-workflow-bridge";
 import type { ChangedSourceFileOpenRequest } from "../../features/changes/changes-activity";
@@ -47,6 +46,12 @@ const UnifiedSettingsActivity = lazy(async () => {
 const StudioActivity = lazy(async () => {
   const module = await import("../../features/studio/studio-activity");
   return { default: module.StudioActivity };
+});
+
+const SingleWindowSessionsPane = lazy(async () => {
+  const module =
+    await import("../../features/agents/single-window/single-window-sessions-pane");
+  return { default: module.SingleWindowSessionsPane };
 });
 
 function areIdSetsEqual(
@@ -262,25 +267,27 @@ export function SingleWindowWorkbenchApp({
                 className="activity-keep-alive-host"
                 hidden={!isSessionsPaneVisible}
               >
-                <SingleWindowSessionsPane
-                  {...workflowBridge.sessionsPaneProps}
-                  setAllSessions={workbench.setAllSessions}
-                  isActivityVisible={isSessionsPaneVisible}
-                  refreshSessions={workbench.refreshSessions}
-                  onOpenIssue={workbench.handleOpenIssueFromSession}
-                  onLinkedIssueDeleted={workbench.handleLinkedIssueDeleted}
-                  onLinkedIssueReturnedToBacklog={
-                    workbench.handleLinkedIssueReturnedToBacklog
-                  }
-                  renderCompletionPrompts={(promptProps) => (
-                    <IssueCompletionPrompts
-                      dirty={promptProps.dirty}
-                      closeout={promptProps.closeout}
-                      onDirtyDecision={promptProps.onDirtyDecision}
-                      onCloseoutDecision={promptProps.onCloseoutDecision}
-                    />
-                  )}
-                />
+                <Suspense fallback={loadingFallback}>
+                  <SingleWindowSessionsPane
+                    {...workflowBridge.sessionsPaneProps}
+                    setAllSessions={workbench.setAllSessions}
+                    isActivityVisible={isSessionsPaneVisible}
+                    refreshSessions={workbench.refreshSessions}
+                    onOpenIssue={workbench.handleOpenIssueFromSession}
+                    onLinkedIssueDeleted={workbench.handleLinkedIssueDeleted}
+                    onLinkedIssueReturnedToBacklog={
+                      workbench.handleLinkedIssueReturnedToBacklog
+                    }
+                    renderCompletionPrompts={(promptProps) => (
+                      <IssueCompletionPrompts
+                        dirty={promptProps.dirty}
+                        closeout={promptProps.closeout}
+                        onDirtyDecision={promptProps.onDirtyDecision}
+                        onCloseoutDecision={promptProps.onCloseoutDecision}
+                      />
+                    )}
+                  />
+                </Suspense>
               </div>
             ) : null}
 
