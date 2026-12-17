@@ -121,6 +121,7 @@ pub fn create_worktree_for_branch(
         ],
     )?;
     super::worktree_include::copy_worktree_includes(&repo_path, &workspace_path);
+    super::worktree_list::invalidate(&repo_path);
 
     Ok(CreatedWorktree {
         target_branch: target_branch.to_string(),
@@ -265,6 +266,7 @@ pub fn cleanup_worktree(
     )?;
     run_git(&repo_path, &["branch", "-D", workspace_branch])?;
     run_git(&repo_path, &["worktree", "prune"])?;
+    super::worktree_list::invalidate(&repo_path);
     Ok(())
 }
 
@@ -278,6 +280,7 @@ pub fn prune_and_delete_branch_if_exists(
     if branch_exists(&repo_path, workspace_branch)? {
         run_git(&repo_path, &["branch", "-D", workspace_branch])?;
     }
+    super::worktree_list::invalidate(&repo_path);
     Ok(())
 }
 
@@ -325,6 +328,7 @@ pub fn restore_worktree_for_branch(
         ],
     )?;
     super::worktree_include::copy_worktree_includes(&repo_path, workspace_path);
+    super::worktree_list::invalidate(&repo_path);
     Ok(())
 }
 
@@ -367,6 +371,7 @@ pub fn recreate_issue_worktree_from_base(
         ],
     )?;
     super::worktree_include::copy_worktree_includes(&repo_path, workspace_path);
+    super::worktree_list::invalidate(&repo_path);
     Ok(())
 }
 

@@ -47,6 +47,7 @@ pub fn checkout_branch(
                     repo_path,
                     &["checkout", "-b", short.as_str(), "--track", name],
                 )?;
+                super::worktree_list::invalidate(repo_path);
                 return Ok(short);
             }
         }
@@ -58,6 +59,7 @@ pub fn checkout_branch(
     }
 
     command::run_git(repo_path, &["checkout", target_local.as_str()])?;
+    super::worktree_list::invalidate(repo_path);
     Ok(target_local)
 }
 
