@@ -61,6 +61,7 @@ import {
   useConsumeSourceFileOpenRequest,
   type SourceFileOpenRequest,
 } from "./use-consume-source-file-open-request";
+import { writeMarkdownPreviewMode } from "../../shared/workspace/markdown-preview-state";
 import { useMarkdownPreviewMode } from "../../shared/workspace/use-markdown-preview-state";
 
 interface CodeActivityProps {
@@ -132,6 +133,7 @@ export function CodeActivity({
     activeTab
       ? codeEditorReadingPositionKey(projectId, activeTab.filePath)
       : null,
+    "preview",
   );
 
   const clearCodeState = useCallback(() => {
@@ -286,17 +288,34 @@ export function CodeActivity({
   }, [fileNotFoundMessage, projectId, selectedRoot?.path, t]);
 
   const activateFilePath = useCallback(
-    (filePath: string | null) => {
-      if (filePath != null && filePath !== activePathRef.current) {
-        clearCodeMarkdownPreviewState(projectId, filePath);
+    (filePath: string | null, forceSourceMode = false) => {
+      if (filePath != null) {
+        const isSwitchingFile = filePath !== activePathRef.current;
+        const isTargetEditable = Boolean(
+          tabsRef.current.find((tab) => tab.filePath === filePath)?.isEditable,
+        );
+        const shouldForceSource = forceSourceMode || isTargetEditable;
+        if (isSwitchingFile) {
+          clearCodeMarkdownPreviewState(projectId, filePath);
+        }
+        if (shouldForceSource) {
+          if (isSwitchingFile) {
+            writeMarkdownPreviewMode(
+              codeEditorReadingPositionKey(projectId, filePath),
+              "source",
+            );
+          } else {
+            setMarkdownViewMode("source");
+          }
+        }
       }
       activePathRef.current = filePath;
       setActivePath(filePath);
-      // 换文件 / 关 tab 后回到默认源码与 SVG 图片（不跨文件记忆）；
+      // 换文件 / 关 tab 后回到默认预览与 SVG 图片（不跨文件记忆）；
       // Activity 重建不会走这里，因此重建后仍恢复原阅读模式。
       setSvgViewMode("image");
     },
-    [projectId],
+    [projectId, setMarkdownViewMode],
   );
 
   const saveTabByPath = useCallback(

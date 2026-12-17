@@ -683,7 +683,8 @@ describe("CodeActivity", () => {
     const toggle = await screen.findByRole("button", {
       name: "Markdown preview",
     });
-    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await screen.findByRole("heading", { name: "Hello Markdown" });
 
     const preview = document.querySelector<HTMLElement>(
       ".code-workspace__markdown-preview",
@@ -1559,6 +1560,17 @@ describe("CodeActivity", () => {
     const toggle = await screen.findByRole("button", {
       name: "Markdown preview",
     });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("monaco-editor")).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Hello Markdown" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "link" })).toHaveAttribute(
+      "target",
+      "_blank",
+    );
+
+    await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByTestId("monaco-editor")).toHaveAttribute(
       "data-language",
@@ -1574,17 +1586,6 @@ describe("CodeActivity", () => {
     expect(
       screen.getByRole("heading", { name: "Hello Markdown" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "link" })).toHaveAttribute(
-      "target",
-      "_blank",
-    );
-
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByTestId("monaco-editor")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("heading", { name: "Hello Markdown" }),
-    ).not.toBeInTheDocument();
   });
 
   it("hides the markdown preview toggle for non-markdown and unloadable content", async () => {
@@ -1604,7 +1605,7 @@ describe("CodeActivity", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("resets markdown preview to source after closing the tab and reopening", async () => {
+  it("resets markdown mode to preview after closing the tab and reopening", async () => {
     const user = userEvent.setup();
     vi.mocked(readProjectWorktreeFile).mockImplementation(
       async ({ filePath }) => {
@@ -1624,10 +1625,8 @@ describe("CodeActivity", () => {
       name: "Markdown preview",
     });
     await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-    expect(
-      screen.getByRole("heading", { name: "Hello Markdown" }),
-    ).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByTestId("monaco-editor")).toBeInTheDocument();
 
     await user.click(screen.getByLabelText("Close readme.md"));
     await waitFor(() => {
@@ -1640,14 +1639,14 @@ describe("CodeActivity", () => {
     const toggleAgain = await screen.findByRole("button", {
       name: "Markdown preview",
     });
-    expect(toggleAgain).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByTestId("monaco-editor")).toBeInTheDocument();
+    expect(toggleAgain).toHaveAttribute("aria-pressed", "true");
     expect(
-      screen.queryByRole("heading", { name: "Hello Markdown" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("heading", { name: "Hello Markdown" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-editor")).not.toBeInTheDocument();
   });
 
-  it("resets markdown preview to source when switching to another file", async () => {
+  it("resets markdown mode to preview when switching to another file", async () => {
     const user = userEvent.setup();
     vi.mocked(readProjectWorktreeFile).mockImplementation(
       async ({ filePath }) => {
@@ -1667,7 +1666,7 @@ describe("CodeActivity", () => {
       name: "Markdown preview",
     });
     await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
 
     await user.click(screen.getByRole("button", { name: "Open file" }));
     await waitFor(() => {
@@ -1681,8 +1680,11 @@ describe("CodeActivity", () => {
     const toggleAgain = await screen.findByRole("button", {
       name: "Markdown preview",
     });
-    expect(toggleAgain).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByTestId("monaco-editor")).toBeInTheDocument();
+    expect(toggleAgain).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("heading", { name: "Hello Markdown" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("monaco-editor")).not.toBeInTheDocument();
   });
 
   it("does not re-read the active file when its metadata signature is unchanged", async () => {
@@ -2898,12 +2900,8 @@ describe("CodeActivity", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Open markdown" }));
-    await waitFor(() => {
-      expect(screen.getByTestId("monaco-editor")).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     expect(
-      screen.getByRole("heading", { name: "Hello Markdown" }),
+      await screen.findByRole("heading", { name: "Hello Markdown" }),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("monaco-editor")).not.toBeInTheDocument();
 
@@ -3027,6 +3025,8 @@ describe("CodeActivity", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Open markdown" }));
+    await screen.findByRole("heading", { name: "Hello Markdown" });
+    await user.click(screen.getByRole("button", { name: "Markdown preview" }));
     await waitFor(() => {
       expect(screen.getByTestId("monaco-editor")).toBeInTheDocument();
     });

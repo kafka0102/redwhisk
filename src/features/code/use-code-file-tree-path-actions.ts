@@ -53,7 +53,10 @@ export interface UseCodeFileTreePathActionsOptions {
   /** 强刷单个目录的 listing 与变更徽标。 */
   refreshDirectory: (directoryPath: string) => void;
   setRevealRequest: Dispatch<SetStateAction<CodeRevealRequest | null>>;
-  activateFilePath: (filePath: string | null) => void;
+  activateFilePath: (
+    filePath: string | null,
+    forceSourceMode?: boolean,
+  ) => void;
   activePathRef: MutableRefObject<string | null>;
   setTabs: Dispatch<SetStateAction<CodeFileTab[]>>;
   tabsRef: MutableRefObject<CodeFileTab[]>;
@@ -71,7 +74,7 @@ export interface CodeFileTreePathActions {
   /** 打开文件 tab；沿用既有 tab 上限 LRU 淘汰、未保存确认与读文件错误归属。 */
   openFile: (
     file: WorkspaceFileTreeNode,
-    options?: { startEditing?: boolean },
+    options?: { startEditing?: boolean; preferSource?: boolean },
   ) => Promise<void>;
   /** 从内容搜索命中打开文件并定位到行。 */
   openMatchFromSearch: (match: {
@@ -122,16 +125,17 @@ export function useCodeFileTreePathActions({
   const openFile = useCallback(
     async (
       file: WorkspaceFileTreeNode,
-      options?: { startEditing?: boolean },
+      options?: { startEditing?: boolean; preferSource?: boolean },
     ) => {
       if (!selectedRoot || file.kind !== "file") return;
       visitFileTreeAncestorDirectories(file.path, loadDirectory);
-      const startEditing = options?.startEditing ?? false;
+      const startEditing = Boolean(options?.startEditing);
+      const forceSourceMode = startEditing || Boolean(options?.preferSource);
       const now = Date.now();
       const previousActivePath = activePathRef.current;
       const isAlreadyOpen = openFilePathsRef.current.has(file.path);
       if (isAlreadyOpen) {
-        activateFilePath(file.path);
+        activateFilePath(file.path, forceSourceMode);
         setTabs((currentTabs) =>
           currentTabs.map((tab) =>
             tab.filePath === file.path ? { ...tab, lastActiveAt: now } : tab,
@@ -160,7 +164,7 @@ export function useCodeFileTreePathActions({
       }
 
       openFilePathsRef.current.add(file.path);
-      activateFilePath(file.path);
+      activateFilePath(file.path, forceSourceMode);
       setTabs((latestTabs) => {
         const existing = latestTabs.find((tab) => tab.filePath === file.path);
         if (existing) {
@@ -247,14 +251,17 @@ export function useCodeFileTreePathActions({
 
   const openMatchFromSearch = useCallback(
     (match: { fileName: string; filePath: string; lineNumber: number }) => {
-      void openFile({
-        id: match.filePath,
-        kind: "file",
-        name: match.fileName,
-        path: match.filePath,
-        isIgnored: false,
-        children: [],
-      });
+      void openFile(
+        {
+          id: match.filePath,
+          kind: "file",
+          name: match.fileName,
+          path: match.filePath,
+          isIgnored: false,
+          children: [],
+        },
+        { preferSource: true },
+      );
       setRevealRequest({
         filePath: match.filePath,
         lineNumber: match.lineNumber,
