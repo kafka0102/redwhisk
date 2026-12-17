@@ -59,18 +59,25 @@ impl From<GitCommandError> for GitStatusError {
 }
 
 pub fn read_git_snapshot(repo_path: impl AsRef<Path>) -> Result<GitSnapshot, GitStatusError> {
-    let repo_path = repo_path.as_ref();
+    read_git_snapshot_with(repo_path.as_ref(), run_git, run_git_bytes)
+}
+
+fn read_git_snapshot_with(
+    repo_path: &Path,
+    mut run_str: impl FnMut(&Path, &[&str]) -> Result<String, GitStatusError>,
+    mut run_bytes: impl FnMut(&Path, &[&str]) -> Result<Vec<u8>, GitStatusError>,
+) -> Result<GitSnapshot, GitStatusError> {
     if !repo_path.is_dir() {
         return Err(GitStatusError::InvalidRepoPath(
             repo_path.to_string_lossy().to_string(),
         ));
     }
 
-    let head = run_git(repo_path, &["rev-parse", "HEAD"])?;
-    let git_dir = resolve_git_dir(repo_path)?;
-    let status_porcelain = run_git(repo_path, &["status", "--porcelain=v1"])?;
-    let status_porcelain_z = run_git_bytes(repo_path, &["status", "--porcelain=v1", "-z"])?;
+    let rev_parse_output = run_str(repo_path, &["rev-parse", "HEAD", "--git-dir"])?;
+    let (head, git_dir) = parse_head_and_git_dir(repo_path, &rev_parse_output)?;
+    let status_porcelain_z = run_bytes(repo_path, &["status", "--porcelain=v1", "-z"])?;
     let changed_files = parse_changed_files_z(&status_porcelain_z)?;
+    let status_porcelain = format_status_porcelain(&changed_files);
     let mut operation_state = detect_operation_state(git_dir);
     if operation_state == GitOperationState::None
         && changed_files
@@ -122,15 +129,53 @@ pub fn detect_commit_result(
     })
 }
 
-fn resolve_git_dir(repo_path: &Path) -> Result<PathBuf, GitStatusError> {
-    let git_dir = run_git(repo_path, &["rev-parse", "--git-dir"])?;
-    let git_dir_path = Path::new(&git_dir);
+fn parse_head_and_git_dir(
+    repo_path: &Path,
+    output: &str,
+) -> Result<(String, PathBuf), GitStatusError> {
+    let trimmed_once = output
+        .strip_suffix("\r\n")
+        .or_else(|| output.strip_suffix('\n'))
+        .unwrap_or(output);
+    let Some((raw_head, raw_git_dir)) = trimmed_once.split_once('\n') else {
+        return Err(GitStatusError::GitOutputInvalid {
+            command: "git rev-parse HEAD --git-dir".to_string(),
+            message: "expected 2 lines (head and git-dir)".to_string(),
+        });
+    };
 
-    if git_dir_path.is_absolute() {
-        return Ok(git_dir_path.to_path_buf());
+    let raw_head = raw_head.strip_suffix('\r').unwrap_or(raw_head);
+    let head = raw_head.trim();
+    if head.is_empty()
+        || raw_head.contains('\r')
+        || raw_git_dir.trim().is_empty()
+        || raw_git_dir.contains(['\n', '\r'])
+    {
+        return Err(GitStatusError::GitOutputInvalid {
+            command: "git rev-parse HEAD --git-dir".to_string(),
+            message: "expected 2 lines (head and git-dir)".to_string(),
+        });
     }
 
-    Ok(repo_path.join(git_dir_path))
+    let git_dir_path = Path::new(raw_git_dir);
+    let git_dir = if git_dir_path.is_absolute() {
+        git_dir_path.to_path_buf()
+    } else {
+        repo_path.join(git_dir_path)
+    };
+
+    Ok((head.to_string(), git_dir))
+}
+
+fn format_status_porcelain(changed_files: &[GitChangedFile]) -> String {
+    changed_files
+        .iter()
+        .map(|file| match &file.old_path {
+            Some(old) => format!("{} {} -> {}", file.status, old, file.path),
+            None => format!("{} {}", file.status, file.path),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn parse_changed_files_z(status_porcelain_z: &[u8]) -> Result<Vec<GitChangedFile>, GitStatusError> {
@@ -222,35 +267,5 @@ fn map_ancestor_command_error(error: GitCommandError) -> GitStatusError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{parse_changed_files_z, GitStatusError};
-
-    #[test]
-    fn parses_copy_entries_from_porcelain_z() {
-        let files = parse_changed_files_z(b"C  copied file.txt\0original file.txt\0")
-            .expect("parse copy entry");
-
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].status, "C ");
-        assert_eq!(files[0].path, "copied file.txt");
-        assert_eq!(files[0].old_path.as_deref(), Some("original file.txt"));
-    }
-
-    #[test]
-    fn parses_rename_entries_with_tabs_and_quotes_from_porcelain_z() {
-        let files = parse_changed_files_z(b"R  renamed file\t\"quoted\".txt\0tracked.txt\0")
-            .expect("parse rename entry");
-
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].status, "R ");
-        assert_eq!(files[0].path, "renamed file\t\"quoted\".txt");
-        assert_eq!(files[0].old_path.as_deref(), Some("tracked.txt"));
-    }
-
-    #[test]
-    fn rejects_malformed_porcelain_z_entries() {
-        let error = parse_changed_files_z(b"M\0").expect_err("parse should fail");
-
-        assert!(matches!(error, GitStatusError::GitStatusParseFailed(_)));
-    }
-}
+#[path = "status_tests.rs"]
+mod tests;
