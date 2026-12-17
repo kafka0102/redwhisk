@@ -678,4 +678,27 @@ describe("CreateProjectDialog", () => {
       }),
     );
   });
+
+  it("在第 1 步点击工作树初始化命令帮助图标按钮后显示 .worktreeinclude 提示且不进入第 2 步", async () => {
+    const user = userEvent.setup();
+    const { onCreate } = renderDialog(
+      draft({
+        name: "app",
+        repoPath: "/tmp/app",
+        suggestedName: "app",
+      }),
+    );
+
+    expect(screen.getByRole("button", { name: "下一步" })).toBeEnabled();
+    expect(screen.queryByText(/\.worktreeinclude/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "工作树初始化说明" }));
+
+    expect(await screen.findByText(/\.worktreeinclude/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "下一步" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "创建项目" }),
+    ).not.toBeInTheDocument();
+    expect(onCreate).not.toHaveBeenCalled();
+  });
 });

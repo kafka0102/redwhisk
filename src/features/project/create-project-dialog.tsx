@@ -369,6 +369,12 @@ export function CreateProjectDialog({
               worktreeLocation={worktreeLocationValue}
               worktreeLocationLabel={messages.settings.worktreePath}
               worktreeSetupCommand={worktreeSetupCommandValue}
+              worktreeSetupCommandHint={t(
+                "settings.worktreeSetupWorktreeIncludeHint",
+              )}
+              worktreeSetupCommandHintLabel={t(
+                "settings.worktreeSetupHelpLabel",
+              )}
               worktreeSetupCommandLabel={
                 messages.settings.worktreeSetupAfterCreation
               }

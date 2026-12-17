@@ -1,8 +1,14 @@
 import type { FormEvent, ReactNode } from "react";
+import { HelpCircle } from "lucide-react";
 
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -38,6 +44,8 @@ interface ProjectDetailsFormProps {
   worktreeLocation?: ProjectWorktreeLocation;
   worktreeLocationLabel?: string;
   worktreeSetupCommand?: string;
+  worktreeSetupCommandHint?: string;
+  worktreeSetupCommandHintLabel?: string;
   worktreeSetupCommandLabel?: string;
   worktreeSetupCommandPlaceholder?: string;
   afterWorktreeLocation?: ReactNode;
@@ -69,6 +77,8 @@ export function ProjectDetailsForm({
   worktreeLocation = "repo_sibling",
   worktreeLocationLabel,
   worktreeSetupCommand = "",
+  worktreeSetupCommandHint,
+  worktreeSetupCommandHintLabel,
   worktreeSetupCommandLabel,
   worktreeSetupCommandPlaceholder = "",
   afterWorktreeLocation,
@@ -156,12 +166,33 @@ export function ProjectDetailsForm({
       {afterWorktreeLocation}
       {worktreeSetupCommandLabel ? (
         <div className="grid gap-1.5">
-          <Label
-            htmlFor="project-worktree-setup-command"
-            className="text-xs text-muted-foreground"
-          >
-            {worktreeSetupCommandLabel}
-          </Label>
+          <div className="flex items-center gap-1.5">
+            <Label
+              htmlFor="project-worktree-setup-command"
+              className="text-xs text-muted-foreground"
+            >
+              {worktreeSetupCommandLabel}
+            </Label>
+            {worktreeSetupCommandHint ? (
+              <Popover>
+                <PopoverTrigger
+                  type="button"
+                  aria-label={
+                    worktreeSetupCommandHintLabel ?? worktreeSetupCommandLabel
+                  }
+                  className="inline-flex items-center text-muted-foreground hover:text-foreground"
+                >
+                  <HelpCircle className="size-3.5" aria-hidden="true" />
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  className="w-72 max-w-[80vw] text-xs leading-relaxed"
+                >
+                  {worktreeSetupCommandHint}
+                </PopoverContent>
+              </Popover>
+            ) : null}
+          </div>
           <textarea
             id="project-worktree-setup-command"
             aria-label={worktreeSetupCommandLabel}

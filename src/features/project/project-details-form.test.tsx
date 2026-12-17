@@ -178,4 +178,81 @@ describe("ProjectDetailsForm", () => {
       "Default workflow slot",
     );
   });
+
+  const baseWorktreeHelpProps = {
+    ariaStatusLabel: "Status",
+    chooseFolderLabel: "Choose folder",
+    errorMessage: null,
+    isChoosingRepoPath: false,
+    isSubmitting: false,
+    onChooseRepoPath: vi.fn(),
+    onNameChange: vi.fn(),
+    onSubmit: vi.fn(),
+    projectName: "RedWhisk",
+    projectNameLabel: "Project Name",
+    repoPath: "/tmp/redwhisk",
+    repoPathLabel: "Repository path",
+    submitDisabled: false,
+    submitLabel: "Save",
+    submittingLabel: "Saving...",
+    worktreeSetupCommandLabel: "Worktree setup after creation",
+  };
+
+  it("omits the worktree setup help button when worktreeSetupCommandHint is not provided", () => {
+    render(<ProjectDetailsForm {...baseWorktreeHelpProps} />);
+
+    expect(
+      screen.queryByRole("button", {
+        name: "Worktree setup after creation",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("falls back the worktree setup help button aria-label to worktreeSetupCommandLabel when hint label is omitted", () => {
+    render(
+      <ProjectDetailsForm
+        {...baseWorktreeHelpProps}
+        worktreeSetupCommandHint="Create a .worktreeinclude file in the repository root."
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "Worktree setup after creation",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("opens the worktree setup hint popover with custom label without submitting the form", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn((event) => event.preventDefault());
+
+    render(
+      <ProjectDetailsForm
+        {...baseWorktreeHelpProps}
+        onSubmit={onSubmit}
+        worktreeSetupCommandHint="Create a .worktreeinclude file in the repository root to copy ignored files."
+        worktreeSetupCommandHintLabel="Worktree setup help"
+      />,
+    );
+
+    const helpButton = screen.getByRole("button", {
+      name: "Worktree setup help",
+    });
+
+    expect(
+      screen.queryByText(
+        "Create a .worktreeinclude file in the repository root to copy ignored files.",
+      ),
+    ).not.toBeInTheDocument();
+
+    await user.click(helpButton);
+
+    expect(
+      await screen.findByText(
+        "Create a .worktreeinclude file in the repository root to copy ignored files.",
+      ),
+    ).toBeVisible();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });

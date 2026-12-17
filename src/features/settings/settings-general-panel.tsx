@@ -306,6 +306,8 @@ function GeneralSettingsForm({
         </div>
       }
       worktreeSetupCommand={worktreeSetupCommandValue}
+      worktreeSetupCommandHint={t("settings.worktreeSetupWorktreeIncludeHint")}
+      worktreeSetupCommandHintLabel={t("settings.worktreeSetupHelpLabel")}
       worktreeSetupCommandLabel={messages.settings.worktreeSetupAfterCreation}
       worktreeSetupCommandPlaceholder={
         messages.createProject.worktreeSetupPlaceholder

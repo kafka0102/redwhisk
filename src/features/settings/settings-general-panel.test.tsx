@@ -342,4 +342,31 @@ describe("general settings", () => {
       );
     });
   });
+
+  it("点击工作树初始化命令旁的帮助图标按钮后显示 .worktreeinclude 中文提示", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <I18nProvider initialLocale="zh">
+        <GeneralSettingsPanel
+          projectId={1}
+          projectName="App"
+          projectPath="/tmp/app"
+          worktreeLocation="repo_sibling"
+          worktreeSetupCommand=""
+        />
+      </I18nProvider>,
+    );
+
+    const helpButton = screen.getByRole("button", {
+      name: "工作树初始化说明",
+    });
+
+    expect(screen.queryByText(/\.worktreeinclude/)).not.toBeInTheDocument();
+
+    await user.click(helpButton);
+
+    expect(await screen.findByText(/\.worktreeinclude/)).toBeVisible();
+    expect(updateProjectSettingsMock).not.toHaveBeenCalled();
+  });
 });

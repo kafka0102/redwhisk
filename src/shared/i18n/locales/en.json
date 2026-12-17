@@ -300,6 +300,8 @@
     "defaultWorkflow": "Default workflow",
     "defaultWorkflowUnbound": "Unbound (use global default)",
     "worktreeSetupAfterCreation": "Worktree setup after creation",
+    "worktreeSetupHelpLabel": "Worktree setup help",
+    "worktreeSetupWorktreeIncludeHint": "Create a .worktreeinclude file in the repository root (using .gitignore syntax) to automatically copy local files or directories ignored by .gitignore (such as .env or .env.local) into new worktrees before running the setup command.",
     "colorPresets": "Color presets",
     "agentActionsColumn": "Actions",
     "deleteAgentProfile": "Delete",
