@@ -1,6 +1,6 @@
 # Worktree 与 Git 生命周期
 
-本文档约束 Issue 在当前分支或隔离 worktree 中执行及其完成流程。实现入口为 `src-tauri/src/git/worktree.rs`、`features/agent_session/{service,launch,multi_session_launch,worktree_cleanup_gate,standalone_delete,workspace_remote_ops}.rs`、`db/worktree_refcount_repository.rs`、`features/issue/service.rs` 与 `types/issue_completion.rs`。
+本文档约束 Issue 在当前分支或隔离 worktree 中执行及其完成流程。实现入口为 `src-tauri/src/git/worktree.rs`、`src-tauri/src/git/{worktree_include,worktree_include_matcher}.rs`、`features/agent_session/{service,launch,multi_session_launch,worktree_cleanup_gate,standalone_delete,workspace_remote_ops}.rs`、`db/worktree_refcount_repository.rs`、`features/issue/service.rs`、`types/issue_completion.rs` 与 `src/features/project/project-details-form.tsx`。
 
 ## 执行空间
 
@@ -20,6 +20,36 @@
 4. 仅 `worktree_owner=redwhisk` 的工作区可由应用执行 `worktree remove --force`、删除分支和 `worktree prune`。
 5. 创建 worktree 后、Agent 会话完整启动前的任意失败（初始化命令、provider 进程启动、DB 写入、参数校验等）都会自动删除该新建 worktree（目录 + 工作分支）：启动入口持有 `OwnedWorktreeCleanupGuard`，成功启动才 disarm，清理为 best-effort 且不阻塞错误返回；若本次属于复用既有 Worktree（`reused_existing_worktree = true`）或回滚后仍有其他活跃租约（`remaining_ref_count > 0`），守卫 Drop 时绝不删盘，避免误伤共享或历史工作区。
 6. 外部工作区必须通过完成 flow 明示确认；不得删除用户拥有的目录或分支。
+
+## `.worktreeinclude` 自动拷贝
+
+托管 Worktree 建盘后、执行 `run_worktree_setup_command` 前，可通过 `.worktreeinclude` 自动复制本地已被 Git 忽略的文件与空目录（如 `.env`、本地密钥或缓存），避免新 Worktree 缺少运行依赖。
+
+1. **执行时机与建盘入口（复用不触发）**：
+   - 统一在 `src-tauri/src/git/worktree.rs` 各 `git worktree add` 成功后立即调用 `copy_worktree_includes`（`src-tauri/src/git/worktree_include.rs`），且早于 `run_worktree_setup_command` 执行，覆盖全部 4 处托管建盘/重建入口：
+     - `create_worktree_for_branch`：同时服务 Issue 新建（经 `create_worktree_for_issue`，调用链来自 `src-tauri/src/features/agent_session/launch.rs`）与独立 Agent Session 新建（调用链来自 `src-tauri/src/features/agent_session/standalone_prepare.rs`）。
+     - `restore_worktree_for_branch`：已删除托管 worktree 的恢复路径（`src-tauri/src/features/agent_session/service.rs`）。
+     - `recreate_issue_worktree_from_base`：已删除 Issue 托管 worktree 按基线重建路径（`src-tauri/src/features/agent_session/service.rs`）。
+   - **复用不触发**：当目标 `workspace_path` 已在磁盘存在目录时，`restore_worktree_for_branch` 与 `recreate_issue_worktree_from_base` 直接早退；多会话启动复用既有托管 worktree 时亦跳过建盘入口，均不会触发 `.worktreeinclude` 拷贝或覆盖已有工作区文件。
+2. **规则读取优先级**：
+   - 优先检查主仓库 `<repo_path>/.worktreeinclude`：仅当返回 `NotFound` 时才回退读取 `<worktree_path>/.worktreeinclude`；两处同时存在且内容不同时，仅以主仓库 `.worktreeinclude` 为准。
+   - 若主仓库 `.worktreeinclude` 存在但 `canonicalize()` 逃逸出主仓库根边界或不可读，记录 `info_kv`（operation `"worktree_include"`）日志并立即阻断本次拷贝，绝不静默回退到 worktree 的 `.worktreeinclude`；回退读取的 `<worktree_path>/.worktreeinclude` 同样校验不得逃逸目标 worktree 根边界。
+   - 当两处均不存在、为空文件或无任何有效正向规则（`WorktreeIncludeMatcher::has_positive_rules` 为 `false`）时，直接返回空 `WorktreeIncludeCopyReport`，不启动 `git` 子进程。
+3. **语法匹配、双重命中与重型目录裁剪**：
+   - `WorktreeIncludeMatcher`（`src-tauri/src/git/worktree_include_matcher.rs`）在纯内存解析标准 `.gitignore` 语法（空行、`#` 注释、`\#` / `\!` / `\ ` 转义、尾部未转义空格剥离、`!` 取反、`/` 根锚定与路径锚定、尾部 `/` 仅匹配目录、单段通配 `*`/`?`/`[...]`/`[!...]`、跨目录 `**`，以及父目录继承与后规则覆盖/再包含）。
+   - **双重命中原则**：通过 `run_git_bytes`（`src-tauri/src/git/command.rs`）执行 `git ls-files --others --ignored --exclude-standard --directory -z` 获取主仓库已被 Git 忽略的条目列表（支持 UTF-8 中文/空格路径），仅复制同时满足「已被 Git 忽略」且「匹配 `.worktreeinclude` 规则」的文件与空目录；已跟踪或未忽略文件绝不复制，目标 worktree 已存在同名条目时绝不覆盖，确保新 worktree 的 `git status` 不被污染。
+   - **重型目录遍历裁剪**（`WorktreeIncludeMatcher::should_descend_ignored_dir`）：对 `node_modules`、`target`、`.git`、`.pnpm-store`、`.venv`、`venv`、`__pycache__`、`.next`、`.nuxt`、`.turbo`、`.cache`、`dist`、`build`、`out`、`.gradle`、`Pods`、`DerivedData` 等重型构建/依赖目录，仅在对该目录有显式正向匹配或首段非 `**` 的锚定前缀子规则时才下钻展开，宽规则（如 `**/.env`、`*.local`）不触发深度扫描；普通忽略目录正常展开。
+4. **路径与符号链接安全边界**：
+   - 拒绝 `.git`、含 `..` 或绝对路径组件的相对路径以及非 UTF-8 路径项。
+   - 拒绝落入目标 worktree 自身或其子路径的源条目，防止 `repo_internal` 模式下 `.worktrees/<name>` 自递归拷贝。
+   - 损坏符号链接或 `canonicalize()` 后越界逃逸出主仓库根的符号链接一律跳过并计入 `WorktreeIncludeCopyReport.skipped_entries`（写 `info_kv` 日志）；仓内合法文件符号链接在确认目标位于主仓库内且为常规文件后，将其目标内容作为常规文件写入目标 worktree；目录遍历按 canonical 路径去重以防符号链接环路死循环。
+5. **硬上限、APFS `clonefile` 与软降级日志**：
+   - 默认单次上限为 `DEFAULT_MAX_COPY_BYTES`（`2 GiB`，即 `2 * 1024 * 1024 * 1024` 字节）与 `DEFAULT_MAX_COPY_ENTRIES`（`50_000` 个条目），支持通过 `WorktreeIncludeLimits` 与 `copy_worktree_includes_with_limits` 注入测试边界。即将超出上限时将 `WorktreeIncludeCopyReport.limit_reached` 置为 `true`，记录 `info_kv` 并立即终止后续拷贝，保留已完成条目。
+   - macOS（`#[cfg(target_os = "macos")]`）优先调用 `clonefile`（`flags = 0`）实现 APFS 写时复制，路径含 NUL 字节或系统调用失败时自动回退 `std::fs::copy`；非 macOS 平台直接使用 `std::fs::copy`。
+   - 全路径软降级：`copy_worktree_includes` 始终返回 `WorktreeIncludeCopyReport` 而不向上返回错误；`git ls-files` 失败、单文件读写失败、安全拦截或上限命中等情况均通过 `info_kv`（`src-tauri/src/logging/mod.rs`，operation `"worktree_include"`）记录日志，绝不阻断 Worktree 创建与会话启动。
+6. **前端帮助提示与零契约扩张**：
+   - `ProjectDetailsForm`（`src/features/project/project-details-form.tsx`）通过可选属性 `worktreeSetupCommandHint` 与 `worktreeSetupCommandHintLabel` 在初始化命令标签旁渲染可点击 `HelpCircle` `Popover` 提示 `.worktreeinclude` 用法（不触发表单提交）；由 `GeneralSettingsPanel`（`src/features/settings/settings-general-panel.tsx`）与 `CreateProjectDialog`（`src/features/project/create-project-dialog.tsx`）透传中英文提示文案（`src/shared/i18n/locales/{zh,en}.json` 中的 `settings.worktreeSetupHelpLabel` 与 `settings.worktreeSetupWorktreeIncludeHint`）。
+   - 不新增项目级或全局 `.worktreeinclude` 开关配置项、SQLite 列或 Tauri command / DTO 契约字段。
 
 ## 持久化引用计数与清理门禁
 

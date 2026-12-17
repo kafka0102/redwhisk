@@ -9,7 +9,7 @@ RedWhisk 是以本地 SQLite 作为业务状态事实源的桌面工作台，用
 > 用 `rg -n "^\*\*<术语名称>" CONTEXT.md` 局部读取定义与 `_Avoid_` 边界，避免整篇通读。
 
 - **Issue 实体、编号与来源/远端镜像**：`Issue 项目内编号`、`Issue 时间轴`、`Issue 评论`、`用户档案`、`Issue 动作`、`状态进入时间`、`Issue 七阶段生命周期`、`全局看板阶段裁剪`、`动作渲染注册表`、`Issue 来源模式`、`远程 Issue`、`同步删除宿主 Issue`、`宿主附件`、`Issue 外部身份`、`Issue 关联`、`Tracker 端口`、`同步发件箱（Outbox）`、`进展卡`、`远端状态`、`Issue 新建来源`、`项目标签`、`多关联标签`、`宿主标签`、`Issue 完成写回`、`远端不可用`、`项目 Forge 连接`
-- **Issue 完成流程与 Worktree**：`完成流程`、`完成后是否确认合并方式`、`同类项目`、`完成流程 dirty 三选 · 不提交（Skip）`、`Worktree 所有权`、`Worktree 引用计数`、`Issue Worktree 名`、`Session Worktree 名`、`Worktree 初始化命令`、`Issue 启动准备进度`、`实际执行路径`、`Worktree 漂移`、`Worktree 对账`
+- **Issue 完成流程与 Worktree**：`完成流程`、`完成后是否确认合并方式`、`同类项目`、`完成流程 dirty 三选 · 不提交（Skip）`、`Worktree 所有权`、`Worktree 引用计数`、`Issue Worktree 名`、`Session Worktree 名`、`Worktree 初始化命令`、`Worktree 包含清单（.worktreeinclude）`、`Issue 启动准备进度`、`实际执行路径`、`Worktree 漂移`、`Worktree 对账`
 - **变更请求（PR/MR）**：`变更请求`、`宿主合并方式`、`变更请求合并成立`、`源分支删除`、`变更请求合并写回`
 - **代码工作区与变更 Activity**：`代码工作区`、`可视文件预览`、`代码文件可编辑态`、`TS/JS 语言智能`、`文件 Tab 未保存圆点`、`变更 Activity`、`变更刷新`、`安全推送`、`同步更改`、`创建分支`、`合并分支`、`分支签出`、`提交上下文菜单`、`工作区路径上下文菜单`、`打开变更源文件`、`工作区路径重命名`、`工作区路径剪贴板`、`在浏览器中打开`、`Session Markdown 渲染预览`、`工作区路径就地新建`、`工作区路径删除`、`提交全部更改视图`、`提交变更摘要视图`、`工作区内容搜索`、`代码搜索侧栏`、`文件后缀统计`
 - **Agent 会话、消息流与运行时**：`Agent 分配`、`Issue 交付摘要`、`Session 输入草稿`、`Agent 输入指令与 Skill 补全`、`Turn`、`会话日志行`、`时间轴项`、`可折叠时间轴项`、`常驻正文`、`快照替换`、`打开回放`、`折叠项热区`、`展开中的折叠项`、`折叠项占位`、`折叠项回读位置`、`子智能体`、`主智能体`、`输出来源`、`执行时长`、`活跃时长`、`Turn 插入`、`排队追问`、`DeepSeek Harness`、`Agent Profile 页面可见性`、`Antigravity`、`内置智能体自动播种`、`Agent 展示形式`、`Agent Session`、`独立 Agent Session`、`历史独立 Session`、`Session 标题来源`、`Session 展示形式快照`、`展示形式切换`、`Issue Session 归档`、`Agent TUI 会话视图`、`完成回看`、`打开原始会话`、`消息流选择端点`、`消息流返回位置`、`TUI 终端返回位置`、`Provider 会话标识`、`Agent Session 续接`、`Agent 启用状态`、`智能体显示顺序`、`模型目录`、`内置模型回退列表`、`启动期模型选择`、`运行参数模型`、`Session Token 消耗`
@@ -75,8 +75,12 @@ _Avoid_: Issue 标题 slug、全局 issue id 命名、在线翻译名
 _Avoid_: 复用 `issue-*` 前缀、忽略 running turn 直接强删 worktree、把独立 Session 分支暴露到常规基分支下拉
 
 **Worktree 初始化命令**：
-创建托管 Worktree 后、启动 Agent 前在该 Worktree 内执行的项目准备命令；空命令表示无需此步。
+创建托管 Worktree 后、启动 Agent 前在该 Worktree 内执行的项目准备命令；空命令表示无需此步。若项目存在「Worktree 包含清单（.worktreeinclude）」，会在创建、恢复或重建托管 Worktree 的 `git worktree add` 之后、本命令执行之前自动完成匹配忽略文件的复制；复用磁盘已有 Worktree 时二者均不触发。
 _Avoid_: 初始化脚本、setup 脚本、启动命令、目录树初始化
+
+**Worktree 包含清单（.worktreeinclude）**：
+仓库内按 `.gitignore` 语法声明的本地文件/空目录自动复制清单；仅在创建、恢复或按基线重建托管 Worktree 的 `git worktree add` 之后、`Worktree 初始化命令` 执行之前生效。采用双重命中原则，仅复制同时已被主仓库 Git 忽略且匹配清单的条目（不覆盖目标已有文件、不污染 `git status`）；优先读取主仓库根 `.worktreeinclude`，仅当主仓库缺失时才回退读取新 Worktree 内的 `.worktreeinclude`（主仓库规则文件逃逸或不可读时直接阻断而不静默回退），复用磁盘已有 Worktree 时不触发。不新增开关配置、SQLite 字段或 Tauri 契约字段；UI 仅在项目配置与新建项目弹窗的初始化命令标签旁提供可点击帮助提示。
+_Avoid_: 复制已跟踪或未忽略文件、覆盖目标 Worktree 已有文件、复用已有 Worktree 时重复拷贝、用全局或项目配置开关替代 `.worktreeinclude` 清单
 
 **Issue 启动准备进度**：
 运行 Issue 时，在创建智能体会话之前可能经历的准备阶段；仅包含实际发生的步骤：创建 Worktree、执行 Worktree 初始化命令。
