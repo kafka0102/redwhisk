@@ -83,6 +83,7 @@ struct PtySessionStore {
     sessions: Mutex<HashMap<i64, Arc<PtySessionHandle>>>,
     output_sink: Mutex<Option<Arc<dyn Fn(PtyOutputEvent) + Send + Sync>>>,
     title_sink: Mutex<Option<crate::agent::pty_title_writer::PtyTitleSink>>,
+    exit_sinks: Mutex<Vec<Arc<dyn Fn(i64) + Send + Sync>>>,
     subscribers: Mutex<HashMap<i64, usize>>,
     pending_emits: Mutex<PendingEmitState>,
     coalesce_cvar: Condvar,
@@ -243,6 +244,7 @@ impl PtySessionManager {
             sessions: Mutex::new(HashMap::new()),
             output_sink: Mutex::new(None),
             title_sink: Mutex::new(None),
+            exit_sinks: Mutex::new(Vec::new()),
             subscribers: Mutex::new(HashMap::new()),
             pending_emits: Mutex::new(PendingEmitState {
                 entries: HashMap::new(),
@@ -454,6 +456,12 @@ impl PtySessionManager {
     {
         if let Ok(mut title_sink) = self.store.title_sink.lock() {
             *title_sink = Some(Arc::new(sink));
+        }
+    }
+
+    pub fn add_exit_sink(&self, sink: Arc<dyn Fn(i64) + Send + Sync>) {
+        if let Ok(mut exit_sinks) = self.store.exit_sinks.lock() {
+            exit_sinks.push(sink);
         }
     }
 
@@ -802,6 +810,11 @@ impl PtySessionManager {
                 flush_pending_session(&store, session_id);
             } else {
                 discard_pending_session(&store, session_id);
+            }
+            if let Some(exit_sinks) = store.exit_sinks.lock().ok().map(|sinks| sinks.clone()) {
+                for sink in exit_sinks {
+                    sink(session_id);
+                }
             }
             on_exit(PtyExitStatus { exit_code });
         });

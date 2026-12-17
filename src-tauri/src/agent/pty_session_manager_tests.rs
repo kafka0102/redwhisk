@@ -387,3 +387,74 @@ fn set_theme_swallows_writer_errors_and_continues() {
     let _ = manager.kill(1);
     let _ = manager.kill(2);
 }
+
+#[cfg(unix)]
+#[test]
+fn exit_sinks_run_with_session_id_before_on_exit_on_process_exit() {
+    let _env_guard = pty_test_lock();
+    let _pin = pin_test_interactive_shell_path(Some(std::ffi::OsString::from(
+        "/usr/bin:/bin:/usr/sbin:/sbin",
+    )));
+
+    let temp = tempfile::tempdir().expect("temp dir");
+    let manager = PtySessionManager::new();
+    let timeline: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+
+    let tl_sink1 = Arc::clone(&timeline);
+    manager.add_exit_sink(Arc::new(move |session_id| {
+        tl_sink1
+            .lock()
+            .expect("lock timeline")
+            .push(format!("sink1:{session_id}"));
+    }));
+
+    let tl_sink2 = Arc::clone(&timeline);
+    manager.add_exit_sink(Arc::new(move |session_id| {
+        tl_sink2
+            .lock()
+            .expect("lock timeline")
+            .push(format!("sink2:{session_id}"));
+    }));
+
+    let log_path = temp.path().join("exit-sink-order.log");
+    let pending = manager
+        .spawn_pending(&PtySpawnRequest {
+            mode: PtyCommandMode::ExecReplace,
+            command: "sh -c 'printf \"done\\n\"'".to_string(),
+            working_dir: temp.path().to_string_lossy().to_string(),
+            log_path: log_path.to_string_lossy().to_string(),
+            discard_log: false,
+            initial_prompt: None,
+            rows: 24,
+            cols: 80,
+            startup_check_total_ms: 50,
+            startup_check_interval_ms: 10,
+            extra_env: Vec::new(),
+        })
+        .expect("spawn exec_replace");
+
+    let tl_exit = Arc::clone(&timeline);
+    let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
+    manager
+        .register_for_project(9, 456, pending, move |status| {
+            tl_exit
+                .lock()
+                .expect("lock timeline")
+                .push(format!("on_exit:{:?}", status.exit_code));
+            let _ = done_tx.send(());
+        })
+        .expect("register_for_project");
+
+    done_rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("wait for process exit");
+
+    assert_eq!(
+        *timeline.lock().expect("lock timeline"),
+        vec![
+            "sink1:456".to_string(),
+            "sink2:456".to_string(),
+            "on_exit:Some(0)".to_string(),
+        ]
+    );
+}
