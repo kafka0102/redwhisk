@@ -24,6 +24,8 @@ use super::protocol::{GateMcpMode, GateSubmissionOutcome, GateSubmissionPayload}
 pub const WORKFLOW_GATE_SOCKET_FILE_NAME: &str = "workflow-gate.sock";
 const MAX_SOCKET_LINE_BYTES: u64 = 262_144;
 const SOCKET_IO_TIMEOUT: Duration = Duration::from_secs(5);
+const STALE_SOCKET_REBIND_RETRIES: usize = 6;
+const STALE_SOCKET_REBIND_DELAY: Duration = Duration::from_millis(15);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GateSocketIdentity {
@@ -211,13 +213,38 @@ pub fn send_gate_request(
 }
 
 fn bind_unix_listener(path: &Path) -> std::io::Result<UnixListener> {
+    bind_unix_listener_with_probe(
+        path,
+        STALE_SOCKET_REBIND_RETRIES,
+        STALE_SOCKET_REBIND_DELAY,
+        socket_is_listening,
+    )
+}
+
+pub(super) fn bind_unix_listener_with_probe<F>(
+    path: &Path,
+    max_retries: usize,
+    retry_delay: Duration,
+    mut is_listening: F,
+) -> std::io::Result<UnixListener>
+where
+    F: FnMut(&Path) -> bool,
+{
     match UnixListener::bind(path) {
         Ok(listener) => Ok(listener),
-        Err(error) if error.kind() == ErrorKind::AddrInUse && !socket_is_listening(path) => {
-            fs::remove_file(path)?;
-            UnixListener::bind(path)
+        Err(error) if error.kind() != ErrorKind::AddrInUse => Err(error),
+        Err(error) => {
+            for attempt in 0..=max_retries {
+                if !is_listening(path) {
+                    fs::remove_file(path)?;
+                    return UnixListener::bind(path);
+                }
+                if attempt < max_retries {
+                    thread::sleep(retry_delay);
+                }
+            }
+            Err(error)
         }
-        Err(error) => Err(error),
     }
 }
 

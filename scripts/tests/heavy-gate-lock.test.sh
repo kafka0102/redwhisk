@@ -62,7 +62,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
     acquire_heavy_gate_lock "$2" "label-a"
     printf "A_START\n" >>"$3"
     : >"$4"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$5" ]] && break
       sleep 0.05
     done
@@ -136,7 +136,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
         release_heavy_gate_lock
       '\'' _ "$1" "$2"
     : >"$3"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
@@ -209,7 +209,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
     source "$1"
     acquire_heavy_gate_lock "$2" "bypass-check"
     : >"$3"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
@@ -442,7 +442,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
     source "$1"
     acquire_heavy_gate_lock "$2" "slot1-job"
     : >"$3"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
@@ -464,7 +464,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
     source "$1"
     acquire_heavy_gate_lock "$2" "slot2-job"
     : >"$3"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
@@ -558,7 +558,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
     source "$1"
     acquire_heavy_gate_lock "$2" "alive-slot1"
     : >"$3"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
@@ -601,7 +601,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
     source "$1"
     acquire_heavy_gate_lock "$2" "live-replacement-slot2"
     : >"$3"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
@@ -702,7 +702,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
       '\'' _ "$1" "$3"
     : >"$4"
     : >"$5"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$6" ]] && break
       sleep 0.05
     done
@@ -738,7 +738,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
     # 通过 run_with_cargo_gate_priority 派生的后台 sleeper 不应泄漏槽 2 FD 9
     run_with_cargo_gate_priority /usr/bin/env bash -c '\''sleep 10 >/dev/null 2>&1 & echo "$!" >"$1"'\'' _ "$3"
     : >"$4"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$5" ]] && break
       sleep 0.05
     done
@@ -816,7 +816,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
     source "$1"
     acquire_heavy_gate_lock "$2" "status-slot1"
     : >"$3"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done

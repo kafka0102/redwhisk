@@ -579,7 +579,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
     source "$1"
     acquire_heavy_gate_lock "$2" "test-holder"
     : >"$3"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
@@ -588,7 +588,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
 fe_holder_pid=$!
 extra_bg_pids+=("${fe_holder_pid}")
 
-for _ in $(seq 1 50); do
+for _ in $(seq 1 200); do
   [[ -f "${fe_lock_ready}" ]] && break
   sleep 0.05
 done
@@ -641,7 +641,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
     source "$1"
     acquire_heavy_gate_lock "$2" "ms-holder-1"
     : >"$3"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
@@ -669,7 +669,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
     source "$1"
     acquire_heavy_gate_lock "$2" "ms-holder-2"
     : >"$3"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done

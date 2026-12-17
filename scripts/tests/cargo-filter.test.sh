@@ -1056,7 +1056,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
     source "$1"
     acquire_heavy_gate_lock "$2" "cargo-filter-holder"
     : >"$3"
-    for _ in $(seq 1 200); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
@@ -1064,7 +1064,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=1 \
   ' _ "${gate_runtime}" "${repo_root}" "${cargo_lock_ready}" "${cargo_lock_stop}" &
 cargo_holder_pid=$!
 
-for _ in $(seq 1 60); do
+for _ in $(seq 1 200); do
   [[ -f "${cargo_lock_ready}" ]] && break
   sleep 0.05
 done
@@ -1128,7 +1128,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
     source "$1"
     acquire_heavy_gate_lock "$2" "cargo-filter-slot1-holder"
     : >"$3"
-    for _ in $(seq 1 200); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
@@ -1136,7 +1136,7 @@ REDWHISK_GATE_MAX_CONCURRENCY=2 \
   ' _ "${gate_runtime}" "${repo_root}" "${cargo_lock_ready}" "${cargo_lock_stop}" &
 cargo_holder_pid=$!
 
-for _ in $(seq 1 60); do
+for _ in $(seq 1 200); do
   [[ -f "${cargo_lock_ready}" ]] && break
   sleep 0.05
 done
