@@ -1,33 +1,46 @@
-use crate::local_data_service::LocalDataService;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use crate::app_state::AppState;
+use crate::local_data_service::{initialize_shared_local_data, LocalDataService};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::local_data::LocalDataStatus;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
+fn local_data_init_error(message: impl Into<String>) -> CommandError {
+    CommandError::new(
+        CommandErrorCode::LocalDataInitializationFailed,
+        "Local data initialization failed.",
+    )
+    .with_detail(ErrorDetail::new("Cause").with_value("message", message.into()))
+}
+
+fn local_data_lock_error() -> CommandError {
+    local_data_init_error("local_data mutex poisoned")
+}
+
+pub(crate) async fn initialize_local_data_with_shared(
+    local_data: Arc<Mutex<LocalDataService>>,
+    data_dir: PathBuf,
+) -> Result<LocalDataStatus, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        initialize_shared_local_data(&local_data, &data_dir, local_data_lock_error)
+    })
+    .await
+    .map_err(|error| local_data_init_error(error.to_string()))?
+}
+
 #[tauri::command]
-pub async fn initialize_local_data(app: tauri::AppHandle) -> Result<LocalDataStatus, CommandError> {
-    let data_dir = crate::local_data_path::redwhisk_data_dir(&app).map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::LocalDataInitializationFailed,
-            "本地数据初始化失败。",
-        )
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?;
+pub async fn initialize_local_data(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<LocalDataStatus, CommandError> {
+    let data_dir = crate::local_data_path::redwhisk_data_dir(&app)
+        .map_err(|error| local_data_init_error(error.to_string()))?;
 
     // 开库 + 迁移是阻塞 IO，必须离开 async 运行时线程；新窗口冷启动时若堵在这里，
     // 会与其它 command 争用运行时，放大「正在打开项目…」空态时间。
-    tauri::async_runtime::spawn_blocking(move || {
-        LocalDataService::new()
-            .initialize(data_dir)
-            .map_err(CommandError::from)
-    })
-    .await
-    .map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::LocalDataInitializationFailed,
-            "本地数据初始化失败。",
-        )
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
-    })?
+    initialize_local_data_with_shared(state.local_data.clone(), data_dir).await
 }
 
 /// 写入系统剪贴板纯文本。
@@ -81,7 +94,49 @@ fn clipboard_command_error(message: &str) -> CommandError {
 
 #[cfg(test)]
 mod tests {
-    use super::{clipboard_command_error, CommandError, CommandErrorCode};
+    use std::sync::{Arc, Mutex};
+
+    use super::{
+        clipboard_command_error, initialize_local_data_with_shared, CommandError, CommandErrorCode,
+    };
+    use crate::local_data_service::LocalDataService;
+
+    #[test]
+    fn initialize_local_data_with_shared_reuses_cache_and_rejects_poisoned_lock() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let shared = Arc::new(Mutex::new(LocalDataService::new()));
+
+        let first = tauri::async_runtime::block_on(initialize_local_data_with_shared(
+            Arc::clone(&shared),
+            temp_dir.path().to_path_buf(),
+        ))
+        .expect("first initialize_local_data_with_shared");
+        assert!(!first.applied_versions.is_empty());
+
+        let second = tauri::async_runtime::block_on(initialize_local_data_with_shared(
+            Arc::clone(&shared),
+            temp_dir.path().to_path_buf(),
+        ))
+        .expect("second initialize_local_data_with_shared hits cache");
+        assert_eq!(second, first);
+
+        let poisoned = Arc::new(Mutex::new(LocalDataService::new()));
+        let poisoned_clone = Arc::clone(&poisoned);
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoned_clone.lock().expect("lock to poison");
+            panic!("intentional poison");
+        })
+        .join();
+
+        let err = tauri::async_runtime::block_on(initialize_local_data_with_shared(
+            poisoned,
+            temp_dir.path().to_path_buf(),
+        ))
+        .expect_err("poisoned lock should return CommandError");
+        assert_eq!(err.code, CommandErrorCode::LocalDataInitializationFailed);
+        assert_eq!(err.message, "Local data initialization failed.");
+        assert_eq!(err.reason, None);
+    }
 
     #[test]
     fn write_clipboard_text_rejects_pasteboard_error() {

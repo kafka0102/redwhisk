@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use rusqlite::params;
 
@@ -9,7 +10,8 @@ use crate::db::connection::{DatabaseConfig, DATABASE_FILE_NAME};
 use crate::features::agent_session::commands::open_initialized_agent_session_database;
 use crate::features::agent_session::workspace_commands::open_workspace_database;
 use crate::features::agent_session::AgentSessionService;
-use crate::local_data_service::LocalDataService;
+use crate::local_data_service::{initialize_shared_local_data, LocalDataService};
+use crate::types::errors::{CommandError, CommandErrorCode};
 
 fn create_freelist_bloat(data_dir: &Path) -> (i64, i64) {
     let database = DatabaseConfig::new(data_dir)
@@ -134,7 +136,7 @@ fn deleted_database_invalidates_cache_and_rebuilds_on_next_initialize() {
 }
 
 #[test]
-fn independent_local_data_service_instances_still_reclaim_freelist() {
+fn initialize_does_not_reclaim_freelist_until_explicit_background_reclaim() {
     let temp_dir = tempfile::tempdir().expect("temp dir");
     let mut first_service = LocalDataService::new();
     first_service
@@ -148,12 +150,66 @@ fn independent_local_data_service_instances_still_reclaim_freelist() {
         .initialize(temp_dir.path())
         .expect("second independent instance initialize");
 
-    let (freelist_after, page_count_after) = query_freelist_and_pages(temp_dir.path());
-    assert!(
-        freelist_after < freelist_before,
-        "independent LocalDataService::new() instance must reclaim freelist pages: before={freelist_before}, after={freelist_after}"
+    let (freelist_after_init, page_count_after_init) = query_freelist_and_pages(temp_dir.path());
+    assert_eq!(
+        freelist_after_init, freelist_before,
+        "LocalDataService::initialize must not run synchronous incremental_vacuum: before={freelist_before}, after={freelist_after_init}"
     );
-    assert!(page_count_after < page_count_before);
+    assert_eq!(page_count_after_init, page_count_before);
+
+    LocalDataService::reclaim_incremental_pages_in_data_dir(temp_dir.path());
+
+    let (freelist_after_reclaim, page_count_after_reclaim) =
+        query_freelist_and_pages(temp_dir.path());
+    assert!(
+        freelist_after_reclaim < freelist_before,
+        "reclaim_incremental_pages_in_data_dir must reclaim freelist pages: before={freelist_before}, after={freelist_after_reclaim}"
+    );
+    assert!(page_count_after_reclaim < page_count_before);
+}
+
+#[test]
+fn reclaim_incremental_pages_in_data_dir_skips_missing_database_without_creating_it() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let db_path = temp_dir.path().join(DATABASE_FILE_NAME);
+    assert!(!db_path.exists());
+
+    LocalDataService::reclaim_incremental_pages_in_data_dir(temp_dir.path());
+
+    assert!(!db_path.exists());
+}
+
+#[test]
+fn initialize_shared_local_data_uses_cache_and_maps_poisoned_lock() {
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let shared = Arc::new(Mutex::new(LocalDataService::new()));
+    let lock_error = || {
+        CommandError::new(
+            CommandErrorCode::LocalDataInitializationFailed,
+            "Local data initialization failed.",
+        )
+    };
+
+    let first = initialize_shared_local_data(&shared, temp_dir.path(), lock_error)
+        .expect("first shared initialize");
+    assert!(!first.applied_versions.is_empty());
+
+    let second = initialize_shared_local_data(&shared, temp_dir.path(), lock_error)
+        .expect("second shared initialize should hit cache");
+    assert_eq!(second, first);
+
+    let poisoned = Arc::new(Mutex::new(LocalDataService::new()));
+    let poisoned_clone = Arc::clone(&poisoned);
+    let _ = std::thread::spawn(move || {
+        let _guard = poisoned_clone.lock().expect("lock to poison");
+        panic!("intentional poison");
+    })
+    .join();
+
+    let err = initialize_shared_local_data(&poisoned, temp_dir.path(), lock_error)
+        .expect_err("poisoned lock should return lock_error");
+    assert_eq!(err.code, CommandErrorCode::LocalDataInitializationFailed);
+    assert_eq!(err.message, "Local data initialization failed.");
 }
 
 #[test]

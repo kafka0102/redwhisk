@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::Mutex;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
@@ -8,6 +9,8 @@ use crate::agent::latest_output_writer::LatestOutputWriter;
 use crate::agent::pty_title_writer::PtyTitleWriter;
 use crate::app_state::AppState;
 use crate::features;
+use crate::local_data_service::LocalDataService;
+use crate::types::errors::CommandError;
 
 const AGENT_SESSION_TERMINAL_OUTPUT_EVENT: &str = "agent-session-terminal-output";
 const AGENT_SESSION_LIST_CHANGED_EVENT: &str = "agent-session-list-changed";
@@ -80,11 +83,6 @@ pub(crate) fn configure_runtime_sinks(app_handle: &tauri::AppHandle, data_dir: &
             slash_commands.update(agent_type, project_id, commands.to_vec());
         });
 
-    state.outbox_worker.start(
-        app_handle.clone(),
-        data_dir.to_path_buf(),
-        state.secret_store.clone(),
-    );
     let outbox_app_handle = app_handle.clone();
     let outbox_handle = state.outbox_worker.clone();
     state
@@ -110,4 +108,242 @@ pub(crate) fn configure_runtime_sinks(app_handle: &tauri::AppHandle, data_dir: &
                 });
             }
         });
+}
+
+/// 后台串行启动数据库链路：先初始化共享 `local_data`（随即释放锁），再按序启动 outbox、
+/// 恢复工作流、播种内置 agent，并在末尾低优先级回收增量空闲页。
+pub(crate) fn run_startup_database_pipeline(app_handle: &tauri::AppHandle, data_dir: &Path) {
+    let state = app_handle.state::<AppState>();
+    run_startup_database_pipeline_with(
+        &state.local_data,
+        data_dir,
+        || {
+            state.outbox_worker.start(
+                app_handle.clone(),
+                data_dir.to_path_buf(),
+                state.secret_store.clone(),
+            );
+        },
+        || {
+            features::workflow::run_commands::recover_workflow_runs_on_startup(&state, data_dir);
+        },
+        |dir| features::settings::SettingsService::seed_builtin_agents_in_data_dir(dir),
+    );
+}
+
+pub(crate) fn run_startup_database_pipeline_with<FStartOutbox, FRecover, FSeed>(
+    local_data: &Mutex<LocalDataService>,
+    data_dir: &Path,
+    start_outbox: FStartOutbox,
+    recover_workflows: FRecover,
+    seed_builtin_agents: FSeed,
+) where
+    FStartOutbox: FnOnce(),
+    FRecover: FnOnce(),
+    FSeed: FnOnce(&Path) -> Result<(), CommandError>,
+{
+    let init_result = {
+        let mut guard = match local_data.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => {
+                eprintln!("[startup] local_data lock poisoned during startup pipeline: {poisoned}");
+                return;
+            }
+        };
+        guard.initialize(data_dir)
+    };
+    if let Err(error) = init_result {
+        eprintln!("[startup] local data initialization failed: {error}");
+        return;
+    }
+
+    start_outbox();
+    recover_workflows();
+    if let Err(error) = seed_builtin_agents(data_dir) {
+        eprintln!("[settings] builtin agent auto-seeding failed: {error:?}");
+    }
+    LocalDataService::reclaim_incremental_pages_in_data_dir(data_dir);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use rusqlite::params;
+
+    use super::run_startup_database_pipeline_with;
+    use crate::db::connection::DatabaseConfig;
+    use crate::local_data_service::LocalDataService;
+    use crate::types::errors::{CommandError, CommandErrorCode};
+
+    fn create_freelist_bloat(data_dir: &Path) -> (i64, i64) {
+        let database = DatabaseConfig::new(data_dir)
+            .open()
+            .expect("open initialized db for bloat");
+        let padding = "p".repeat(4096);
+        {
+            let tx = database
+                .connection
+                .unchecked_transaction()
+                .expect("begin tx");
+            for id in 1..=120 {
+                let name = format!("startup-bloat-{id}");
+                let repo_path = format!("/tmp/startup-bloat-{id}-{padding}");
+                tx.execute(
+                    "INSERT INTO projects (name, repo_path, created_at, last_opened_at)
+                     VALUES (?1, ?2, 1, 1)",
+                    params![name, repo_path],
+                )
+                .expect("insert bloat");
+            }
+            tx.commit().expect("commit bloat");
+        }
+        database
+            .connection
+            .execute("DELETE FROM projects WHERE name LIKE 'startup-bloat-%'", [])
+            .expect("delete bloat");
+        let freelist: i64 = database
+            .connection
+            .query_row("PRAGMA freelist_count;", [], |row| row.get(0))
+            .expect("freelist");
+        let page_count: i64 = database
+            .connection
+            .query_row("PRAGMA page_count;", [], |row| row.get(0))
+            .expect("page_count");
+        assert!(freelist > 0);
+        (freelist, page_count)
+    }
+
+    use std::path::Path;
+
+    #[test]
+    fn startup_database_pipeline_runs_steps_in_order_after_releasing_lock_and_reclaims_freelist() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        // 预先初始化并造出 freelist 碎片，验证启动链会复用已初始化目录并在末尾回收空闲页。
+        let mut preload = LocalDataService::new();
+        preload.initialize(temp_dir.path()).expect("preload");
+        let (freelist_before, page_count_before) = create_freelist_bloat(temp_dir.path());
+
+        let local_data = Arc::new(Mutex::new(LocalDataService::new()));
+        let steps = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+
+        let steps_outbox = Arc::clone(&steps);
+        let ld_outbox = Arc::clone(&local_data);
+        let dir_outbox = temp_dir.path().to_path_buf();
+
+        let steps_recover = Arc::clone(&steps);
+        let steps_seed = Arc::clone(&steps);
+
+        run_startup_database_pipeline_with(
+            &local_data,
+            temp_dir.path(),
+            || {
+                assert!(
+                    ld_outbox.try_lock().is_ok(),
+                    "local_data lock must be released before outbox worker starts"
+                );
+                assert!(
+                    ld_outbox
+                        .lock()
+                        .expect("lock local_data")
+                        .is_initialized(&dir_outbox),
+                    "database must be initialized before outbox worker starts"
+                );
+                steps_outbox.lock().expect("steps").push("outbox");
+            },
+            || {
+                steps_recover.lock().expect("steps").push("recover");
+            },
+            |_| {
+                steps_seed.lock().expect("steps").push("seed");
+                Ok(())
+            },
+        );
+
+        assert_eq!(
+            *steps.lock().expect("steps"),
+            vec!["outbox", "recover", "seed"]
+        );
+
+        let reopened = DatabaseConfig::new(temp_dir.path())
+            .open()
+            .expect("reopen after pipeline");
+        let freelist_after: i64 = reopened
+            .connection
+            .query_row("PRAGMA freelist_count;", [], |row| row.get(0))
+            .expect("freelist_after");
+        let page_count_after: i64 = reopened
+            .connection
+            .query_row("PRAGMA page_count;", [], |row| row.get(0))
+            .expect("page_count_after");
+        assert!(freelist_after < freelist_before);
+        assert!(page_count_after < page_count_before);
+    }
+
+    #[test]
+    fn startup_database_pipeline_degrades_gracefully_on_init_failure_and_seed_error() {
+        let temp_dir = tempfile::tempdir().expect("temp dir");
+        let file_instead_of_dir = temp_dir.path().join("not-a-dir");
+        std::fs::write(&file_instead_of_dir, b"blocking").expect("write file");
+
+        let local_data = Mutex::new(LocalDataService::new());
+        let ran_downstream = std::cell::Cell::new(false);
+        run_startup_database_pipeline_with(
+            &local_data,
+            &file_instead_of_dir,
+            || ran_downstream.set(true),
+            || ran_downstream.set(true),
+            |_| {
+                ran_downstream.set(true);
+                Ok(())
+            },
+        );
+        assert!(
+            !ran_downstream.get(),
+            "downstream steps must not run when initialize fails"
+        );
+
+        // 初始化成功但 seed 失败时，不应 panic，且仍执行末尾 freelist 回收。
+        let ok_dir = tempfile::tempdir().expect("ok dir");
+        let ok_local_data = Mutex::new(LocalDataService::new());
+        let mut seed_called = false;
+        run_startup_database_pipeline_with(
+            &ok_local_data,
+            ok_dir.path(),
+            || {},
+            || {},
+            |_| {
+                seed_called = true;
+                Err(CommandError::new(
+                    CommandErrorCode::SettingsPersistenceFailed,
+                    "seed failed",
+                ))
+            },
+        );
+        assert!(seed_called);
+
+        // local_data 锁已 poison 时也应安全降级返回，不触发下游且不 panic。
+        let poisoned = Arc::new(Mutex::new(LocalDataService::new()));
+        let poisoned_clone = Arc::clone(&poisoned);
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoned_clone.lock().expect("lock to poison");
+            panic!("intentional poison");
+        })
+        .join();
+        let poisoned_downstream = std::cell::Cell::new(false);
+        run_startup_database_pipeline_with(
+            &poisoned,
+            ok_dir.path(),
+            || poisoned_downstream.set(true),
+            || poisoned_downstream.set(true),
+            |_| {
+                poisoned_downstream.set(true);
+                Ok(())
+            },
+        );
+        assert!(
+            !poisoned_downstream.get(),
+            "downstream steps must not run when local_data lock is poisoned"
+        );
+    }
 }

@@ -9,6 +9,6 @@ mod shell_kind;
 mod shortcut;
 mod temporary_terminal;
 
-pub use log::purge_terminal_log_dir;
+pub use log::{purge_terminal_log_dir, purge_terminal_log_snapshot, snapshot_terminal_log_dir};
 pub use registry::ProjectTerminalRegistry;
 pub use service::ProjectTerminalService;

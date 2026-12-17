@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tauri::State;
 
@@ -248,7 +248,7 @@ pub(crate) fn bootstrap_workflow_runtime(
         },
     );
 
-    let term_data_dir = data_dir.clone();
+    let term_data_dir = data_dir;
     let term_pty = state.pty_sessions.clone();
     let term_reg = state.agent_sessions.clone();
     let term_bc = state.agent_event_broadcaster.clone();
@@ -269,15 +269,17 @@ pub(crate) fn bootstrap_workflow_runtime(
             });
         },
     );
+}
 
-    let rec_pty = state.pty_sessions.clone();
-    let rec_reg = state.agent_sessions.clone();
-    let rec_bc = state.agent_event_broadcaster.clone();
-    let rec_rt = state.workflow_runtime.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let svc = WorkflowEngineService::new(&data_dir, &rec_pty, &rec_reg, &rec_bc, &rec_rt);
-        if let Err(err) = svc.recover_runs_on_startup() {
-            eprintln!("[workflow] startup recovery failed: {err:?}");
-        }
-    });
+pub(crate) fn recover_workflow_runs_on_startup(state: &AppState, data_dir: &Path) {
+    let svc = WorkflowEngineService::new(
+        data_dir,
+        &state.pty_sessions,
+        &state.agent_sessions,
+        &state.agent_event_broadcaster,
+        &state.workflow_runtime,
+    );
+    if let Err(err) = svc.recover_runs_on_startup() {
+        eprintln!("[workflow] startup recovery failed: {err:?}");
+    }
 }

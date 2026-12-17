@@ -56,17 +56,18 @@ pub fn run() {
             let data_dir = redwhisk_data_dir(app.handle())?;
             // 先初始化全局 Logger，后续启动流程即可记录关键操作与错误日志。
             Logger::init(data_dir.clone());
-            // 启动即清空所有终端历史日志，软件再次打开不保留上次会话输出。
-            features::project_terminal::purge_terminal_log_dir(&data_dir);
-            // 后台异步清理历史残留的 session-logs/replay/ 副本，不阻塞应用启动。
-            let replay_data_dir = data_dir.clone();
+            // 主线程仅拍下启动前终端日志轻量快照（不触发 lsof），实际清理交由后台线程执行。
+            let terminal_log_snapshot =
+                features::project_terminal::snapshot_terminal_log_dir(&data_dir);
+            let log_purge_data_dir = data_dir.clone();
             tauri::async_runtime::spawn_blocking(move || {
-                features::agent_session::purge_legacy_replay_log_dir(&replay_data_dir);
+                features::project_terminal::purge_terminal_log_snapshot(
+                    &log_purge_data_dir,
+                    terminal_log_snapshot,
+                );
+                features::agent_session::purge_legacy_replay_log_dir(&log_purge_data_dir);
             });
             let state = app.state::<AppState>();
-            if let Ok(mut local_data) = state.local_data.lock() {
-                let _ = local_data.initialize(&data_dir);
-            }
             agent_skill::materialization::hydrate_active_worktree_materializations(&data_dir);
             commands::app_setup::configure_runtime_sinks(app.handle(), &data_dir);
             trigger_global_skill_refresh(app.handle().clone(), state.agent_skills.clone());
@@ -99,21 +100,19 @@ pub fn run() {
                     });
                 }
             }
-            // 异步播种内置 agent（ADR-0020）：开库 + 跑迁移 + 检测 codex/claude/opencode/grok
-            // 命令是否安装，对已装且库中无任何记录者插入默认 global profile。不阻塞启动；
-            // 失败仅记日志，不影响应用可用性。
-            let seed_data_dir = data_dir.clone();
             features::workflow::run_commands::bootstrap_workflow_runtime(
                 app.handle().clone(),
                 &state,
-                data_dir,
+                data_dir.clone(),
             );
+            // 后台串行初始化 SQLite 链路：initialize -> 释放锁 -> outbox -> recover -> seed -> vacuum。
+            let pipeline_app_handle = app.handle().clone();
+            let pipeline_data_dir = data_dir;
             tauri::async_runtime::spawn_blocking(move || {
-                if let Err(error) =
-                    features::settings::SettingsService::seed_builtin_agents_in_data_dir(seed_data_dir)
-                {
-                    eprintln!("[settings] 内置 agent 自动播种失败：{error:?}");
-                }
+                commands::app_setup::run_startup_database_pipeline(
+                    &pipeline_app_handle,
+                    &pipeline_data_dir,
+                );
             });
             Ok(())
         })

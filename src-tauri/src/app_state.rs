@@ -22,7 +22,7 @@ use crate::secret_store::SecretStore;
 pub struct AppState {
     pub agent_skills: AgentSkillIndex,
     pub agent_slash_commands: AgentSlashCommandCache,
-    pub local_data: Mutex<LocalDataService>,
+    pub local_data: Arc<Mutex<LocalDataService>>,
     pub pty_sessions: PtySessionManager,
     pub project_terminals: ProjectTerminalRegistry,
     pub code_language_hosts: CodeLanguageHostRegistry,
@@ -56,7 +56,7 @@ impl AppState {
         Self {
             agent_skills: AgentSkillIndex::default(),
             agent_slash_commands: AgentSlashCommandCache::new(),
-            local_data: Mutex::new(local_data),
+            local_data: Arc::new(Mutex::new(local_data)),
             pty_sessions: PtySessionManager::new(),
             project_terminals: ProjectTerminalRegistry::new(),
             code_language_hosts: CodeLanguageHostRegistry::new(),

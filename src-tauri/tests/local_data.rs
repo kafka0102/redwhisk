@@ -259,11 +259,31 @@ fn local_data_service_reclaims_freelist_pages_on_already_incremental_database() 
 
     LocalDataService::new()
         .initialize(temp_dir.path())
-        .expect("re-initialize should reclaim incremental pages");
+        .expect("re-initialize should not block on incremental vacuum");
+
+    let after_init = DatabaseConfig::new(temp_dir.path())
+        .open()
+        .expect("reopen after initialize");
+    let freelist_after_init: i64 = after_init
+        .connection
+        .query_row("PRAGMA freelist_count;", [], |row| row.get(0))
+        .expect("query freelist_count after initialize");
+    let page_count_after_init: i64 = after_init
+        .connection
+        .query_row("PRAGMA page_count;", [], |row| row.get(0))
+        .expect("query page_count after initialize");
+    assert_eq!(
+        freelist_after_init, initial_freelist,
+        "initialize must defer incremental vacuum out of startup path"
+    );
+    assert_eq!(page_count_after_init, initial_page_count);
+    drop(after_init);
+
+    LocalDataService::reclaim_incremental_pages_in_data_dir(temp_dir.path());
 
     let reopened = DatabaseConfig::new(temp_dir.path())
         .open()
-        .expect("reopen after initialize");
+        .expect("reopen after background reclaim");
     let final_freelist: i64 = reopened
         .connection
         .query_row("PRAGMA freelist_count;", [], |row| row.get(0))
@@ -274,11 +294,11 @@ fn local_data_service_reclaims_freelist_pages_on_already_incremental_database() 
         .expect("query final page_count");
     assert!(
         final_freelist < initial_freelist,
-        "initialize should reclaim incremental freelist pages: before={initial_freelist}, after={final_freelist}"
+        "reclaim_incremental_pages_in_data_dir should reclaim incremental freelist pages: before={initial_freelist}, after={final_freelist}"
     );
     assert!(
         final_page_count < initial_page_count,
-        "initialize should shrink page_count after reclaim: before={initial_page_count}, after={final_page_count}"
+        "reclaim_incremental_pages_in_data_dir should shrink page_count after reclaim: before={initial_page_count}, after={final_page_count}"
     );
 }
 
