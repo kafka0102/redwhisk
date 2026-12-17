@@ -7,15 +7,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
 
-if [[ -f "${SCRIPT_DIR}/gate-runtime.sh" ]]; then
-  # shellcheck source=scripts/gate-runtime.sh
-  source "${SCRIPT_DIR}/gate-runtime.sh"
-else
-  acquire_heavy_gate_lock() { :; }
-  release_heavy_gate_lock() { :; }
-fi
-trap release_heavy_gate_lock EXIT
-
 from_ref=""
 static_only=0
 
@@ -24,7 +15,7 @@ usage() {
 用法:
   check-rust-gates.sh                      检查未提交改动
   check-rust-gates.sh --from <ref>         已提交后按 <ref>..HEAD 复查 diff 类门禁（支持 --base 别名）
-  check-rust-gates.sh --static-only        仅跑第 1–14 与第 18 项静态/契约检查（跳过需要 target/ 锁的 cargo 校验，适用于纯文档或只读沙盒；可与 --from <ref> 联用）
+  check-rust-gates.sh --static-only        仅跑第 1–14 与第 18 项静态/契约检查（跳过第 15–17 项 cargo 编译/迁移/DTO 校验，适用于纯文档或只读沙盒；可与 --from <ref> 联用）
 
 顺序:
   1. check-rustfmt.sh
@@ -80,49 +71,117 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-failed_static_checks=()
-
-run_static_diff() {
-  local script="$1"
-  local rc=0
-  printf '\n==> %s\n' "${script}"
-  if [[ -n "${from_ref}" ]]; then
-    bash "${SCRIPT_DIR}/${script}" --from "${from_ref}" || rc=$?
-  else
-    bash "${SCRIPT_DIR}/${script}" || rc=$?
-  fi
-  if (( rc != 0 )); then
-    failed_static_checks+=("${script}")
+static_tmp_dir="$(mktemp -d 2>/dev/null || true)"
+cleanup_static_tmp() {
+  if [[ -n "${static_tmp_dir:-}" ]]; then
+    rm -rf "${static_tmp_dir}"
   fi
 }
+trap cleanup_static_tmp EXIT
 
-run_static_diff check-rustfmt.sh
-run_static_diff check-rust-file-size.sh
-run_static_diff check-rust-user-strings.sh
-run_static_diff check-rust-warning-allows.sh
-run_static_diff check-rust-command-failure-tests.sh
-run_static_diff check-rust-event-emit.sh
-run_static_diff check-rust-command-reasons.sh
-run_static_diff check-rust-reason-locales.sh
-run_static_diff check-rust-command-dto.sh
-run_static_diff check-rust-session-lease-bypass.sh
-run_static_diff check-rust-db-query-guards.sh
-run_static_diff check-rust-prod-safety.sh
-run_static_diff check-rust-test-env-lock.sh
+static_scripts=(
+  check-rustfmt.sh
+  check-rust-file-size.sh
+  check-rust-user-strings.sh
+  check-rust-warning-allows.sh
+  check-rust-command-failure-tests.sh
+  check-rust-event-emit.sh
+  check-rust-command-reasons.sh
+  check-rust-reason-locales.sh
+  check-rust-command-dto.sh
+  check-rust-session-lease-bypass.sh
+  check-rust-db-query-guards.sh
+  check-rust-prod-safety.sh
+  check-rust-test-env-lock.sh
+)
 
-rc=0
+failed_static_checks=()
 checklist_output=""
-printf '\n==> %s\n' "check-diff-gate-checklist.mjs"
-if [[ -n "${from_ref}" ]]; then
-  checklist_output="$(DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking --from "${from_ref}" 2>&1)" || rc=$?
+
+if [[ -n "${static_tmp_dir}" ]]; then
+  # 兼容 macOS GNU bash 3.2：使用普通下标数组按 1–14 顺序记录后台 PID、日志路径与脚本名。
+  static_names=()
+  static_pids=()
+  static_logs=()
+
+  idx=0
+  for script in "${static_scripts[@]}"; do
+    log_file="${static_tmp_dir}/step-${idx}.log"
+    if [[ -n "${from_ref}" ]]; then
+      bash "${SCRIPT_DIR}/${script}" --from "${from_ref}" >"${log_file}" 2>&1 &
+    else
+      bash "${SCRIPT_DIR}/${script}" >"${log_file}" 2>&1 &
+    fi
+    static_names+=("${script}")
+    static_pids+=("$!")
+    static_logs+=("${log_file}")
+    idx=$((idx + 1))
+  done
+
+  log_file="${static_tmp_dir}/step-${idx}.log"
+  if [[ -n "${from_ref}" ]]; then
+    DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" \
+      --scope rust --fail-on-stacking --from "${from_ref}" >"${log_file}" 2>&1 &
+  else
+    DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" \
+      --scope rust --fail-on-stacking >"${log_file}" 2>&1 &
+  fi
+  static_names+=("check-diff-gate-checklist.mjs")
+  static_pids+=("$!")
+  static_logs+=("${log_file}")
+
+  static_count="${#static_names[@]}"
+  i=0
+  while (( i < static_count )); do
+    script="${static_names[$i]}"
+    pid="${static_pids[$i]}"
+    log_file="${static_logs[$i]}"
+    rc=0
+    wait "${pid}" || rc=$?
+    printf '\n==> %s\n' "${script}"
+    if [[ "${script}" == "check-diff-gate-checklist.mjs" ]]; then
+      if [[ -f "${log_file}" ]]; then
+        checklist_output="$(cat "${log_file}")"
+        if [[ -n "${checklist_output}" ]]; then
+          printf '%s\n' "${checklist_output}"
+        fi
+      fi
+    elif [[ -s "${log_file}" ]]; then
+      cat "${log_file}"
+    fi
+    if (( rc != 0 )); then
+      failed_static_checks+=("${script}")
+    fi
+    i=$((i + 1))
+  done
 else
-  checklist_output="$(DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking 2>&1)" || rc=$?
-fi
-if [[ -n "${checklist_output}" ]]; then
-  printf '%s\n' "${checklist_output}"
-fi
-if (( rc != 0 )); then
-  failed_static_checks+=("check-diff-gate-checklist.mjs")
+  # 只读沙盒下 TMPDIR 不可写时，回退为无落盘串行静态门禁。
+  for script in "${static_scripts[@]}"; do
+    rc=0
+    printf '\n==> %s\n' "${script}"
+    if [[ -n "${from_ref}" ]]; then
+      bash "${SCRIPT_DIR}/${script}" --from "${from_ref}" || rc=$?
+    else
+      bash "${SCRIPT_DIR}/${script}" || rc=$?
+    fi
+    if (( rc != 0 )); then
+      failed_static_checks+=("${script}")
+    fi
+  done
+
+  rc=0
+  printf '\n==> %s\n' "check-diff-gate-checklist.mjs"
+  if [[ -n "${from_ref}" ]]; then
+    checklist_output="$(DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking --from "${from_ref}" 2>&1)" || rc=$?
+  else
+    checklist_output="$(DIFF_GATE_CHECKLIST_REPO_ROOT="${REPO_ROOT}" node "${SCRIPT_DIR}/check-diff-gate-checklist.mjs" --scope rust --fail-on-stacking 2>&1)" || rc=$?
+  fi
+  if [[ -n "${checklist_output}" ]]; then
+    printf '%s\n' "${checklist_output}"
+  fi
+  if (( rc != 0 )); then
+    failed_static_checks+=("check-diff-gate-checklist.mjs")
+  fi
 fi
 
 if (( ${#failed_static_checks[@]} > 0 )); then
@@ -133,8 +192,6 @@ fi
 if (( static_only )); then
   printf '\n==> 跳过第 15–17 项（--static-only：不运行 check-rust-compile.sh / check-migration-schema.sh / check-rust-dto-parity.sh）\n'
 else
-  acquire_heavy_gate_lock "${REPO_ROOT}" "rust-gates" "rust"
-
   printf '\n==> %s\n' "check-rust-compile.sh"
   bash "${SCRIPT_DIR}/check-rust-compile.sh"
 
@@ -151,8 +208,6 @@ else
   else
     bash "${SCRIPT_DIR}/check-rust-dto-parity.sh" --working-tree
   fi
-
-  release_heavy_gate_lock
 fi
 
 deleted_or_renamed_rust=""

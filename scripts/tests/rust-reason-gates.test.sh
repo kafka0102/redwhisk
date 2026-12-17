@@ -153,4 +153,53 @@ JSON
 RUS_ROOT="${sample}" bash "${contract_gate}" >/dev/null
 RRL_ROOT="${sample}" bash "${locale_gate}" >/dev/null
 
-echo "PASS: 间接 reason helper 与 const 常量引用同时受契约与 locale 门禁约束"
+echo "==> 空 diff、非 src-tauri/src 与仅 *_tests.rs 改动早退通过（不触发全仓扫描）"
+early_sample="${tmp_dir}/early-repo"
+early_source="${early_sample}/src-tauri/src/features/example/ok.rs"
+early_tests="${early_sample}/src-tauri/src/features/example/ok_tests.rs"
+early_sentinel="${early_sample}/src-tauri/src/features/example/sentinel.rs"
+early_locale="${early_sample}/src/shared/i18n/locales"
+early_contract="${early_sample}/docs/architecture-design/tauri-contract.md"
+mkdir -p "$(dirname "${early_source}")" "${early_locale}" "$(dirname "${early_contract}")"
+
+printf 'pub fn ok() {}\n' >"${early_source}"
+printf '#[test]\nfn ok_test() {}\n' >"${early_tests}"
+printf '\xff\xfe\n' >"${early_sentinel}"
+printf '# readme\n' >"${early_sample}/README.md"
+printf '# Contract\n' >"${early_contract}"
+printf '{}\n' >"${early_locale}/zh.json"
+printf '{}\n' >"${early_locale}/en.json"
+
+git -C "${early_sample}" init -q -b main
+git -C "${early_sample}" config user.email test@example.com
+git -C "${early_sample}" config user.name Test
+git -C "${early_sample}" add .
+git -C "${early_sample}" commit -qm baseline
+
+RUS_ROOT="${early_sample}" bash "${contract_gate}" >/dev/null ||
+  fail "空工作区时契约门禁应早退通过且不触发全仓扫描"
+RRL_ROOT="${early_sample}" bash "${locale_gate}" >/dev/null ||
+  fail "空工作区时 locale 门禁应早退通过且不触发全仓扫描"
+
+printf '# readme updated\n' >"${early_sample}/README.md"
+printf '# note\n' >"${early_sample}/docs/note.md"
+RUS_ROOT="${early_sample}" bash "${contract_gate}" >/dev/null ||
+  fail "仅改非 src-tauri/src 时契约门禁应早退通过且不触发全仓扫描"
+RRL_ROOT="${early_sample}" bash "${locale_gate}" >/dev/null ||
+  fail "仅改非 src-tauri/src 时 locale 门禁应早退通过且不触发全仓扫描"
+
+printf '#[test]\nfn extra_test() {}\n' >>"${early_tests}"
+printf '#[test]\nfn untracked_test() {}\n' >"${early_sample}/src-tauri/src/features/example/untracked_tests.rs"
+RUS_ROOT="${early_sample}" bash "${contract_gate}" >/dev/null ||
+  fail "仅改 *_tests.rs 时契约门禁应早退通过且不触发全仓扫描"
+RRL_ROOT="${early_sample}" bash "${locale_gate}" >/dev/null ||
+  fail "仅改 *_tests.rs 时 locale 门禁应早退通过且不触发全仓扫描"
+
+git -C "${early_sample}" add README.md "${early_tests}"
+git -C "${early_sample}" commit -qm non-prod-only
+RUS_ROOT="${early_sample}" bash "${contract_gate}" --from HEAD~1 >/dev/null ||
+  fail "--from HEAD~1 仅改非生产源码时契约门禁应早退通过"
+RRL_ROOT="${early_sample}" bash "${locale_gate}" --from HEAD~1 >/dev/null ||
+  fail "--from HEAD~1 仅改非生产源码时 locale 门禁应早退通过"
+
+echo "PASS: 间接 reason helper 与 const 常量引用同时受契约与 locale 门禁约束（含空 diff 早退）"

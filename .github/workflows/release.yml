@@ -112,18 +112,11 @@ jobs:
       - name: 文档相对链接与代码路径检查
         run: node scripts/check-doc-links.mjs --from "${{ github.event.pull_request.base.sha }}"
 
+      - name: Shell 脚本语法与兼容性门禁
+        run: bash scripts/check-shell-scripts.sh --from "${{ github.event.pull_request.base.sha }}"
+
       - name: 门禁脚本契约测试
-        shell: bash
-        run: |
-          set -euo pipefail
-          for test_script in scripts/tests/*.test.sh; do
-            if [[ "${test_script}" == "scripts/tests/build-dmg.test.sh" ]] && ! diskutil image --help >/dev/null 2>&1; then
-              echo "==> 跳过 ${test_script}（当前 runner 不支持 diskutil image）"
-              continue
-            fi
-            echo "==> ${test_script}"
-            bash "${test_script}"
-          done
+        run: bash scripts/run-script-tests.sh --all
 
   # tag 触发：构建 Universal Mac 包并创建 draft Release
   release-macos:

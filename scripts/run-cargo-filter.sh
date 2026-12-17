@@ -14,8 +14,18 @@ else
   acquire_heavy_gate_lock() { :; }
   release_heavy_gate_lock() { :; }
   run_with_gate_priority() { "$@"; }
+  run_with_cargo_gate_priority() { "$@"; }
 fi
-trap release_heavy_gate_lock EXIT
+
+_CARGO_FILTER_TMP_FILES=()
+cleanup_on_exit() {
+  local f
+  for f in "${_CARGO_FILTER_TMP_FILES[@]+"${_CARGO_FILTER_TMP_FILES[@]}"}"; do
+    [[ -n "${f}" ]] && rm -f "${f}" 2>/dev/null || true
+  done
+  release_heavy_gate_lock
+}
+trap cleanup_on_exit EXIT
 
 usage() {
   cat <<'USAGE'
@@ -25,11 +35,11 @@ usage() {
   run-cargo-filter.sh --test <test-target> [filter] [cargo-args...] [-- <test-args...>]
   run-cargo-filter.sh --changed [--from <ref> | --from=<ref> | --base <ref>] [--changed-tests-only] [cargo-args...] [-- <test-args...>]
 
-聚焦模式先剥离宿主 `REDWHISK_*` 环境变量后执行 `cargo test ... -- --list` 确认过滤至少命中一个测试，再执行真实测试；
-命中用例数超过 `${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}` 且未显式传入 `--test-threads` 时，自动追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-2}` 防止高并发 PTY/子进程超时。
+聚焦模式（`--lib` / `--test`）先剥离宿主 `REDWHISK_*` 环境变量后执行单次 `cargo test ... --no-run --message-format=json-render-diagnostics` 编译，随后直调测试二进制执行 `--list` 确认每个 filter 至少命中一个测试，再执行真实测试（不支持在 `cargo-args` 中传入 `--message-format`）；
+命中用例数超过 `${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}` 且未显式传入 `--test-threads` 时，自动追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-4}` 防止高并发 PTY/子进程超时。
 全量模式（`--lib-all`）剥离宿主 `REDWHISK_*` 环境变量后执行全量 `cargo test --lib`；
-未显式传入 `--test-threads` 时，默认追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-1}` 防止高并发 PTY/SQLite I/O 超时抖动。
-`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试并串行执行（改动 `features/<name>/...` 且存在 `tests/<name>.rs` 时同步执行 `--test <name>`；若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。支持 `--base` 作为 `--from` 别名；传入 `--changed-tests-only` 时，若改动全为 Rust 测试，或非测试 `src-tauri/` 文件指纹与上次 `--lib-all` / `--changed`（当无 `--lib-all` 升级时）通过记录一致且存在派生测试切片，则仅运行变更或派生测试切片（否则安全回落完整受影响集合或 `--lib-all`）。
+未显式传入 `--test-threads` 时，默认追加 `--test-threads=${REDWHISK_CARGO_TEST_THREADS:-4}` 防止高并发 PTY/SQLite I/O 超时抖动。
+`--changed` 模式根据 `src-tauri/` 变更自动推导全部受影响 Rust 模块与集成测试（改动 `features/<name>/...` 且存在 `tests/<name>.rs` 时同步执行 `--test <name>`；若改到根配置/migration/`main.rs` 或 `lib.rs`/`features/mod.rs` 非纯注册/模块导出变更，则升级为单次 `--lib-all`）。非全量路径单次编译受影响目标并合并执行 `--lib` 多 filter 与各 `--test <target>` 二进制；升级 `--lib-all` 时先执行全量库测试再单次编译并执行受影响集成测试二进制。支持 `--base` 作为 `--from` 别名；传入 `--changed-tests-only` 时，若改动全为 Rust 测试，或非测试 `src-tauri/` 文件指纹与上次 `--lib-all` / `--changed`（当无 `--lib-all` 升级时）通过记录一致且存在派生测试切片，则仅运行变更或派生测试切片（否则安全回落完整受影响集合或 `--lib-all`）。
 所有模式在执行后均拦截仓库根与 `src-tauri/` 下的未隔离 `.redwhisk/` 残留目录。
 USAGE
 }
@@ -47,6 +57,16 @@ fi
 cargo_extra_args=()
 test_extra_args=()
 
+reject_reserved_cargo_arg() {
+  local arg="$1"
+  case "${arg}" in
+    --message-format | --message-format=*)
+      printf '错误：不支持自定义 %s；脚本内部固定使用 --message-format=json-render-diagnostics 解析编译产物。\n' "${arg}" >&2
+      exit 2
+      ;;
+  esac
+}
+
 split_extra_args() {
   local seen_sep=0
   while [[ $# -gt 0 ]]; do
@@ -55,6 +75,7 @@ split_extra_args() {
     elif [[ "$1" == "--" ]]; then
       seen_sep=1
     elif [[ "$1" == -* ]]; then
+      reject_reserved_cargo_arg "$1"
       cargo_extra_args+=("$1")
     else
       usage >&2
@@ -72,13 +93,17 @@ in_changed_mode=0
 changed_tests_only=0
 from_ref=""
 lib_all_args=()
+focus_kind=""
+focus_target=""
+focus_filters=()
 case "${selector}" in
   --lib)
     if [[ $# -lt 1 || -z "$1" || "$1" == "--" || "$1" == -* ]]; then
       usage >&2
       exit 2
     fi
-    cargo_args=(test --lib "$1")
+    focus_kind="lib"
+    focus_filters=("$1")
     shift
     split_extra_args "$@"
     ;;
@@ -91,14 +116,15 @@ case "${selector}" in
       usage >&2
       exit 2
     fi
-    cargo_args=(test --test "$1")
+    focus_kind="test"
+    focus_target="$1"
     shift
     if [[ $# -gt 0 && "$1" != "--" && "$1" != -* ]]; then
       if [[ -z "$1" ]]; then
         usage >&2
         exit 2
       fi
-      cargo_args+=("$1")
+      focus_filters=("$1")
       shift
     fi
     split_extra_args "$@"
@@ -132,6 +158,9 @@ case "${selector}" in
         --)
           break
           ;;
+        --message-format|--message-format=*)
+          reject_reserved_cargo_arg "$1"
+          ;;
         -*)
           cargo_extra_args+=("$1")
           shift
@@ -153,12 +182,22 @@ esac
 cd "${CARGO_ROOT}"
 
 run_clean_cargo() {
-  run_with_gate_priority env \
+  run_with_cargo_gate_priority env \
     -u REDWHISK_SESSION_ID \
     -u REDWHISK_AGENT_KIND \
     -u REDWHISK_HOOK_SOCKET \
     -u REDWHISK_HOOK_TOKEN \
     "${CARGO_BIN}" "$@"
+}
+
+run_clean_binary() {
+  run_with_gate_priority env \
+    -u REDWHISK_SESSION_ID \
+    -u REDWHISK_AGENT_KIND \
+    -u REDWHISK_HOOK_SOCKET \
+    -u REDWHISK_HOOK_TOKEN \
+    "CARGO_MANIFEST_DIR=${CARGO_ROOT}" \
+    "$@"
 }
 
 assert_no_redwhisk_residue() {
@@ -181,6 +220,15 @@ assert_no_redwhisk_residue() {
 run_and_verify_clean() {
   local status=0
   run_clean_cargo "$@" || status=$?
+  if ! assert_no_redwhisk_residue; then
+    return 1
+  fi
+  return "${status}"
+}
+
+run_binary_and_verify_clean() {
+  local status=0
+  run_clean_binary "$@" || status=$?
   if ! assert_no_redwhisk_residue; then
     return 1
   fi
@@ -430,7 +478,7 @@ run_lib_all() {
     esac
   done
   if (( ! has_test_threads )); then
-    local default_threads="${REDWHISK_CARGO_TEST_THREADS:-1}"
+    local default_threads="${REDWHISK_CARGO_TEST_THREADS:-4}"
     if (( has_double_dash )); then
       all_args+=("--test-threads=${default_threads}")
     else
@@ -441,72 +489,333 @@ run_lib_all() {
   run_and_verify_clean "${all_args[@]}"
 }
 
-run_filtered_cargo() {
-  local base_args=("$@")
-  local list_args=("${base_args[@]}")
-  if (( ${#cargo_extra_args[@]} > 0 )); then
-    list_args+=("${cargo_extra_args[@]}")
+_COMPILED_LIB_EXE=""
+_COMPILED_TEST_NAMES=()
+_COMPILED_TEST_EXES=()
+
+get_compiled_test_exe() {
+  local target_name="$1"
+  local i=0
+  local count=${#_COMPILED_TEST_NAMES[@]}
+  while (( i < count )); do
+    if [[ "${_COMPILED_TEST_NAMES[$i]}" == "${target_name}" ]]; then
+      printf '%s\n' "${_COMPILED_TEST_EXES[$i]}"
+      return 0
+    fi
+    i=$((i + 1))
+  done
+  return 1
+}
+
+compile_test_targets() {
+  local target_args=("$@")
+  _COMPILED_LIB_EXE=""
+  _COMPILED_TEST_NAMES=()
+  _COMPILED_TEST_EXES=()
+
+  if (( ${#target_args[@]} == 0 )); then
+    printf '错误：compile_test_targets 未收到任何编译目标。\n' >&2
+    return 2
   fi
-  list_args+=(--)
+
+  local want_lib=0
+  local want_tests=()
+  local i=0
+  local arg
+  while (( i < ${#target_args[@]} )); do
+    arg="${target_args[$i]}"
+    case "${arg}" in
+      --lib)
+        want_lib=1
+        ;;
+      --test)
+        i=$((i + 1))
+        if (( i < ${#target_args[@]} )); then
+          want_tests+=("${target_args[$i]}")
+        fi
+        ;;
+    esac
+    i=$((i + 1))
+  done
+
+  local compile_args=(test "${target_args[@]}")
+  if (( ${#cargo_extra_args[@]} > 0 )); then
+    compile_args+=("${cargo_extra_args[@]}")
+  fi
+  compile_args+=(--no-run --message-format=json-render-diagnostics)
+
+  local stdout_file
+  stdout_file="$(mktemp)"
+  _CARGO_FILTER_TMP_FILES+=("${stdout_file}")
+
+  local cargo_rc=0
+  set +e
+  run_clean_cargo "${compile_args[@]}" >"${stdout_file}"
+  cargo_rc=$?
+  set -e
+
+  if (( cargo_rc != 0 )); then
+    if [[ -s "${stdout_file}" ]]; then
+      cat "${stdout_file}" >&2
+    fi
+    rm -f "${stdout_file}" 2>/dev/null || true
+    printf '错误：Rust 测试编译失败（退出码 %s）：cargo %s\n' "${cargo_rc}" "${compile_args[*]}" >&2
+    return "${cargo_rc}"
+  fi
+
+  if ! command -v python3 >/dev/null 2>&1; then
+    rm -f "${stdout_file}" 2>/dev/null || true
+    printf '错误：缺少 python3，无法解析 cargo JSON 编译产物。\n' >&2
+    return 1
+  fi
+
+  local py_args=("${stdout_file}" "${want_lib}")
+  if (( ${#want_tests[@]} > 0 )); then
+    py_args+=("${want_tests[@]}")
+  fi
+
+  local parsed_output=""
+  local py_rc=0
+  set +e
+  parsed_output="$(
+    python3 - "${py_args[@]}" <<'PY'
+import json
+import os
+import sys
+
+stdout_path = sys.argv[1]
+want_lib = sys.argv[2] == "1"
+want_tests = sys.argv[3:]
+
+LIB_KINDS = ("lib", "rlib", "cdylib", "staticlib", "dylib", "proc-macro")
+lib_exe = ""
+test_exes = {}
+
+with open(stdout_path, "r", encoding="utf-8", errors="replace") as fh:
+    for raw_line in fh:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        if obj.get("reason") != "compiler-artifact":
+            continue
+        profile = obj.get("profile")
+        if not isinstance(profile, dict) or profile.get("test") is not True:
+            continue
+        executable = obj.get("executable")
+        if not isinstance(executable, str) or not executable:
+            continue
+        target = obj.get("target")
+        if not isinstance(target, dict):
+            continue
+        kinds = target.get("kind")
+        if not isinstance(kinds, list):
+            continue
+        if "test" in kinds:
+            tname = target.get("name")
+            if isinstance(tname, str) and tname:
+                test_exes[tname] = executable
+        elif any(k in LIB_KINDS for k in kinds):
+            lib_exe = executable
+
+def ensure_executable(path_value: str, label: str) -> None:
+    if not path_value:
+        sys.stderr.write(f"错误：cargo 编译产物缺少可执行文件路径（{label}）。\n")
+        sys.exit(1)
+    if not (os.path.isfile(path_value) and os.access(path_value, os.X_OK)):
+        sys.stderr.write(f"错误：cargo 编译产物不可执行（{label}）：{path_value}\n")
+        sys.exit(1)
+
+if want_lib:
+    ensure_executable(lib_exe, "--lib")
+    sys.stdout.write(f"LIB={lib_exe}\n")
+
+for tname in want_tests:
+    exe = test_exes.get(tname, "")
+    ensure_executable(exe, f"--test {tname}")
+    sys.stdout.write(f"TEST:{tname}={exe}\n")
+PY
+  )"
+  py_rc=$?
+  set -e
+  rm -f "${stdout_file}" 2>/dev/null || true
+
+  if (( py_rc != 0 )); then
+    return "${py_rc}"
+  fi
+
+  local line rest tname exe
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] || continue
+    case "${line}" in
+      LIB=*)
+        _COMPILED_LIB_EXE="${line#LIB=}"
+        ;;
+      TEST:*)
+        rest="${line#TEST:}"
+        tname="${rest%%=*}"
+        exe="${rest#*=}"
+        _COMPILED_TEST_NAMES+=("${tname}")
+        _COMPILED_TEST_EXES+=("${exe}")
+        ;;
+    esac
+  done <<< "${parsed_output}"
+
+  return 0
+}
+
+run_compiled_test_binary() {
+  local executable="$1"
+  local label="$2"
+  shift 2
+  local filters=("$@")
 
   local local_test_args=("${test_extra_args[@]+"${test_extra_args[@]}"}")
+  local list_flags=()
   local has_test_threads=0
+  local has_exact=0
   if (( ${#local_test_args[@]} > 0 )); then
     local i=0
     local arg
+    local prev_was_test_threads=0
     while (( i < ${#local_test_args[@]} )); do
       arg="${local_test_args[$i]}"
+      if (( prev_was_test_threads )); then
+        prev_was_test_threads=0
+        i=$((i + 1))
+        continue
+      fi
       case "${arg}" in
-        --exact | --ignored | --include-ignored | --skip=*)
-          list_args+=("${arg}")
+        --exact)
+          has_exact=1
+          list_flags+=("${arg}")
+          ;;
+        --ignored | --include-ignored | --skip=*)
+          list_flags+=("${arg}")
           ;;
         --skip)
-          list_args+=("${arg}")
+          list_flags+=("${arg}")
           if (( i + 1 < ${#local_test_args[@]} )); then
             i=$((i + 1))
-            list_args+=("${local_test_args[$i]}")
+            list_flags+=("${local_test_args[$i]}")
           fi
           ;;
-        --test-threads | --test-threads=*)
+        --test-threads)
+          has_test_threads=1
+          prev_was_test_threads=1
+          ;;
+        --test-threads=*)
           has_test_threads=1
           ;;
       esac
       i=$((i + 1))
     done
   fi
-  list_args+=(--list)
 
-  local list_output matched
-  list_output="$(run_clean_cargo "${list_args[@]}")"
+  local list_cmd=("${executable}")
+  if (( ${#filters[@]} > 0 )); then
+    list_cmd+=("${filters[@]}")
+  fi
+  if (( ${#list_flags[@]} > 0 )); then
+    list_cmd+=("${list_flags[@]}")
+  fi
+  list_cmd+=(--list)
+
+  local list_output=""
+  local list_rc=0
+  set +e
+  list_output="$(run_clean_binary "${list_cmd[@]}")"
+  list_rc=$?
+  set -e
+  if (( list_rc != 0 )); then
+    if [[ -n "${list_output}" ]]; then
+      printf '%s\n' "${list_output}" >&2
+    fi
+    return "${list_rc}"
+  fi
+
+  local matched=0
+  local check_rc=0
+  set +e
   matched="$(
     printf '%s\n' "${list_output}" |
-      awk '/: test$/ { count += 1 } END { print count + 0 }'
+      python3 -c '
+import sys
+
+has_exact = sys.argv[1] == "1"
+filters = sys.argv[2:]
+
+test_names = []
+for raw_line in sys.stdin:
+    line = raw_line.rstrip("\r\n")
+    if line.endswith(": test"):
+        test_names.append(line[:-len(": test")])
+
+matched = len(test_names)
+if not filters:
+    if matched == 0:
+        sys.stderr.write("错误：Rust 聚焦测试过滤未命中任何测试。\n")
+        sys.exit(1)
+else:
+    missing = []
+    for f in filters:
+        if has_exact:
+            ok = any(name == f for name in test_names)
+        else:
+            ok = any(f in name for name in test_names)
+        if not ok:
+            missing.append(f)
+    if missing:
+        sys.stderr.write(
+            "错误：Rust 聚焦测试过滤未命中任何测试（未命中 filter：" + ", ".join(missing) + "）。\n"
+        )
+        sys.exit(1)
+
+sys.stdout.write(f"{matched}\n")
+' "${has_exact}" "${filters[@]+"${filters[@]}"}"
   )"
-  if [[ "${matched}" -eq 0 ]]; then
-    printf '错误：Rust 聚焦测试过滤未命中任何测试。\n' >&2
-    printf 'cargo %s\n' "${base_args[*]}" >&2
-    return 1
+  check_rc=$?
+  set -e
+  if (( check_rc != 0 )); then
+    printf '目标：%s (%s)\n' "${label}" "${executable}" >&2
+    return "${check_rc}"
   fi
 
   local auto_threshold="${REDWHISK_CARGO_AUTO_THREAD_THRESHOLD:-20}"
   if (( ! has_test_threads && matched > auto_threshold )); then
-    local default_threads="${REDWHISK_CARGO_TEST_THREADS:-2}"
+    local default_threads="${REDWHISK_CARGO_TEST_THREADS:-4}"
     local_test_args+=("--test-threads=${default_threads}")
   fi
 
-  local exec_args=("${base_args[@]}")
-  if (( ${#cargo_extra_args[@]} > 0 )); then
-    exec_args+=("${cargo_extra_args[@]}")
+  local run_args=()
+  if (( ${#filters[@]} > 0 )); then
+    run_args+=("${filters[@]}")
   fi
   if (( ${#local_test_args[@]} > 0 )); then
-    exec_args+=(-- "${local_test_args[@]}")
+    run_args+=("${local_test_args[@]}")
   fi
 
-  printf '==> Rust 聚焦测试命中 %s 项：cargo %s\n' "${matched}" "${exec_args[*]}"
+  local exe_basename
+  exe_basename="$(basename "${executable}")"
+  if (( ${#run_args[@]} > 0 )); then
+    printf '==> Rust 聚焦测试命中 %s 项：%s %s\n' "${matched}" "${exe_basename}" "${run_args[*]}"
+  else
+    printf '==> Rust 聚焦测试命中 %s 项：%s\n' "${matched}" "${exe_basename}"
+  fi
   if (( in_changed_mode && matched > 200 )); then
     printf '提示：本次 --changed 切片命中 %s 项；单票迭代调试建议改用 --lib <子模块> 聚焦验证。\n' "${matched}"
   fi
-  run_and_verify_clean "${exec_args[@]}"
+
+  if (( ${#run_args[@]} > 0 )); then
+    run_binary_and_verify_clean "${executable}" "${run_args[@]}"
+  else
+    run_binary_and_verify_clean "${executable}"
+  fi
 }
 
 is_pure_rust_registration_diff() {
@@ -798,6 +1107,20 @@ run_changed_targets() {
     fi
   fi
 
+  local lib_filter_list=()
+  local filter
+  while IFS= read -r filter; do
+    [[ -n "${filter}" ]] || continue
+    lib_filter_list+=("${filter}")
+  done <<< "${run_lib_filters}"
+
+  local integration_target_list=()
+  local target
+  while IFS= read -r target; do
+    [[ -n "${target}" ]] || continue
+    integration_target_list+=("${target}")
+  done <<< "${run_integration_tests}"
+
   if (( needs_all_lib && ! skip_all_via_stamp )); then
     local forward_all_args=("${cargo_extra_args[@]+"${cargo_extra_args[@]}"}")
     if (( ${#test_extra_args[@]} > 0 )); then
@@ -805,22 +1128,41 @@ run_changed_targets() {
     fi
     run_lib_all "${forward_all_args[@]+"${forward_all_args[@]}"}"
     write_rust_lib_stamp "${changed_files}"
-  elif [[ -n "${run_lib_filters}" ]]; then
-    local filter
-    in_changed_mode=1
-    while IFS= read -r filter; do
-      [[ -n "${filter}" ]] || continue
-      run_filtered_cargo test --lib "${filter}"
-    done <<< "${run_lib_filters}"
-    in_changed_mode=0
-  fi
 
-  if [[ -n "${run_integration_tests}" ]]; then
-    local target
-    while IFS= read -r target; do
-      [[ -n "${target}" ]] || continue
-      run_filtered_cargo test --test "${target}"
-    done <<< "${run_integration_tests}"
+    if (( ${#integration_target_list[@]} > 0 )); then
+      local test_target_flags=()
+      for target in "${integration_target_list[@]}"; do
+        test_target_flags+=(--test "${target}")
+      done
+      compile_test_targets "${test_target_flags[@]}"
+      local target_exe
+      for target in "${integration_target_list[@]}"; do
+        target_exe="$(get_compiled_test_exe "${target}")"
+        run_compiled_test_binary "${target_exe}" "test:${target}"
+      done
+    fi
+  else
+    local target_flags=()
+    if (( ${#lib_filter_list[@]} > 0 )); then
+      target_flags+=(--lib)
+    fi
+    for target in "${integration_target_list[@]+"${integration_target_list[@]}"}"; do
+      target_flags+=(--test "${target}")
+    done
+
+    if (( ${#target_flags[@]} > 0 )); then
+      compile_test_targets "${target_flags[@]}"
+      if (( ${#lib_filter_list[@]} > 0 )); then
+        in_changed_mode=1
+        run_compiled_test_binary "${_COMPILED_LIB_EXE}" "lib" "${lib_filter_list[@]}"
+        in_changed_mode=0
+      fi
+      local target_exe
+      for target in "${integration_target_list[@]+"${integration_target_list[@]}"}"; do
+        target_exe="$(get_compiled_test_exe "${target}")"
+        run_compiled_test_binary "${target_exe}" "test:${target}"
+      done
+    fi
   fi
 
   write_rust_changed_stamp "${changed_files}"
@@ -840,5 +1182,13 @@ if (( run_all_lib )); then
   exit $?
 fi
 
-run_filtered_cargo "${cargo_args[@]}"
+if [[ "${focus_kind}" == "lib" ]]; then
+  compile_test_targets --lib
+  run_compiled_test_binary "${_COMPILED_LIB_EXE}" "lib" "${focus_filters[@]}"
+  exit $?
+fi
+
+compile_test_targets --test "${focus_target}"
+focus_exe="$(get_compiled_test_exe "${focus_target}")"
+run_compiled_test_binary "${focus_exe}" "test:${focus_target}" "${focus_filters[@]+"${focus_filters[@]}"}"
 exit $?

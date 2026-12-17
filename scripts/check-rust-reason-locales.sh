@@ -299,24 +299,26 @@ def hits_for_text(path, text, lines, const_map=None):
 
 
 def added_windows():
-    const_map = load_reason_consts()
     if from_ref:
         diff = git("diff", "-U0", f"{from_ref}...HEAD", "--", "src-tauri/src")
     else:
         diff = git("diff", "-U0", "HEAD", "--", "src-tauri/src")
     _files, added = added_lines_from_diff(diff)
+    untracked = []
+    if not from_ref:
+        listing = git("ls-files", "--others", "--exclude-standard", "--", "src-tauri/src")
+        untracked = [rel for rel in listing.splitlines() if is_source(rel)]
+    if not added and not untracked:
+        return []
+    const_map = load_reason_consts()
     hits = []
     for path, lines in added.items():
         hits.extend(hits_for_text(path, read_text(path), lines, const_map))
-    if not from_ref:
-        listing = git("ls-files", "--others", "--exclude-standard", "--", "src-tauri/src")
-        for rel in listing.splitlines():
-            if not is_source(rel):
-                continue
-            text = read_text(rel)
-            hits.extend(
-                hits_for_text(rel, text, set(range(1, text.count("\n") + 2)), const_map)
-            )
+    for rel in untracked:
+        text = read_text(rel)
+        hits.extend(
+            hits_for_text(rel, text, set(range(1, text.count("\n") + 2)), const_map)
+        )
     return hits
 
 

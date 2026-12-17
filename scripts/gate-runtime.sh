@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# 前后端门禁共享运行时：跨 worktree 重型门禁互斥锁、低优先级调度与 git 目录解析。
+# 前后端门禁共享运行时：跨 worktree 重型门禁多槽并发信号量、自适应并发档位、低优先级调度与 git 目录解析。
 # 兼容 macOS 内置 GNU bash 3.2（不使用关联数组、exec {fd}>> 或 mapfile）。
+# 下游调用方：check-frontend-gates.sh / check-changed-branch-coverage.sh / run-cargo-filter.sh / check-rust-compile.sh
+# 对应契约测试：scripts/tests/{heavy-gate-lock,frontend-gates-wrapper,cargo-filter,changed-branch-coverage,rust-compile-gate}.test.sh
 
 _REDWHISK_GATE_LOCK_OWNED=0
+_REDWHISK_GATE_LOCK_BASE=""
 _REDWHISK_GATE_LOCK_FILE=""
 _REDWHISK_GATE_LOCK_META=""
 
@@ -45,6 +48,105 @@ gate_resolve_lock_file() {
   fi
 }
 
+gate_resolve_cpu_count() {
+  local raw="${REDWHISK_GATE_CPU_COUNT:-}"
+  if [[ "${raw}" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "${raw}"
+    return 0
+  fi
+
+  local val=""
+  if command -v sysctl >/dev/null 2>&1; then
+    val="$(sysctl -n hw.ncpu 2>/dev/null || true)"
+    val="${val// /}"
+    val="${val//$'\t'/}"
+    val="${val//$'\r'/}"
+    if [[ "${val}" =~ ^[1-9][0-9]*$ ]]; then
+      printf '%s\n' "${val}"
+      return 0
+    fi
+  fi
+  if command -v nproc >/dev/null 2>&1; then
+    val="$(nproc 2>/dev/null || true)"
+    val="${val// /}"
+    val="${val//$'\t'/}"
+    val="${val//$'\r'/}"
+    if [[ "${val}" =~ ^[1-9][0-9]*$ ]]; then
+      printf '%s\n' "${val}"
+      return 0
+    fi
+  fi
+  if command -v getconf >/dev/null 2>&1; then
+    val="$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)"
+    val="${val// /}"
+    val="${val//$'\t'/}"
+    val="${val//$'\r'/}"
+    if [[ "${val}" =~ ^[1-9][0-9]*$ ]]; then
+      printf '%s\n' "${val}"
+      return 0
+    fi
+  fi
+  printf '4\n'
+}
+
+gate_resolve_max_concurrency() {
+  local raw="${REDWHISK_GATE_MAX_CONCURRENCY:-}"
+  if [[ "${raw}" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "${raw}"
+    return 0
+  fi
+
+  local ncpu
+  ncpu="$(gate_resolve_cpu_count)"
+  local slots=$(( ncpu / 4 ))
+  if (( slots < 2 )); then
+    slots=2
+  elif (( slots > 3 )); then
+    slots=3
+  fi
+  printf '%s\n' "${slots}"
+}
+
+gate_resolve_cargo_build_jobs() {
+  if [[ -n "${CARGO_BUILD_JOBS:-}" ]]; then
+    return 0
+  fi
+
+  local raw="${REDWHISK_CARGO_BUILD_JOBS:-}"
+  case "${raw}" in
+    0|auto|unlimited)
+      return 0
+      ;;
+  esac
+  if [[ "${raw}" =~ ^[1-9][0-9]*$ ]]; then
+    printf '%s\n' "${raw}"
+    return 0
+  fi
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    return 0
+  fi
+
+  local ncpu
+  ncpu="$(gate_resolve_cpu_count)"
+  local jobs=$(( ncpu / 2 ))
+  if (( jobs < 2 )); then
+    jobs=2
+  elif (( jobs > 4 )); then
+    jobs=4
+  fi
+  printf '%s\n' "${jobs}"
+}
+
+_gate_slot_lock_file() {
+  local base_lock_file="$1"
+  local slot_idx="$2"
+  if (( slot_idx <= 1 )); then
+    printf '%s\n' "${base_lock_file}"
+  else
+    printf '%s.slot-%s\n' "${base_lock_file}" "${slot_idx}"
+  fi
+}
+
 acquire_heavy_gate_lock() {
   local repo_root="$1"
   local label="${2:-heavy-gate}"
@@ -54,39 +156,59 @@ acquire_heavy_gate_lock() {
     return 0
   fi
 
-  local lock_file
-  lock_file="$(gate_resolve_lock_file "${repo_root}" "${domain}")"
-  [[ -n "${lock_file}" ]] || return 0
+  local base_lock_file
+  base_lock_file="$(gate_resolve_lock_file "${repo_root}" "${domain}")"
+  [[ -n "${base_lock_file}" ]] || return 0
 
-  # 重入保护：同进程已持锁，或父门禁进程持锁并仍存活时直接复用。
-  if (( ${_REDWHISK_GATE_LOCK_OWNED:-0} == 1 )) && [[ "${_REDWHISK_GATE_LOCK_FILE:-}" == "${lock_file}" ]]; then
+  # 重入保护：同进程已持锁，或父门禁进程持锁并仍存活时直接复用（不消耗第 2 槽，子进程退出也不释放父槽）。
+  if (( ${_REDWHISK_GATE_LOCK_OWNED:-0} == 1 )) && [[ "${_REDWHISK_GATE_LOCK_BASE:-}" == "${base_lock_file}" ]]; then
     return 0
   fi
-  if [[ "${REDWHISK_HEAVY_GATE_LOCK_HELD:-}" == "${lock_file}" && -n "${REDWHISK_HEAVY_GATE_LOCK_OWNER_PID:-}" ]]; then
+  if [[ "${REDWHISK_HEAVY_GATE_LOCK_HELD:-}" == "${base_lock_file}" && -n "${REDWHISK_HEAVY_GATE_LOCK_OWNER_PID:-}" ]]; then
     if kill -0 "${REDWHISK_HEAVY_GATE_LOCK_OWNER_PID}" 2>/dev/null; then
       _REDWHISK_GATE_LOCK_OWNED=0
       return 0
     fi
   fi
 
-  mkdir -p "$(dirname "${lock_file}")"
-  exec 9>>"${lock_file}"
+  local max_slots
+  max_slots="$(gate_resolve_max_concurrency)"
+  mkdir -p "$(dirname "${base_lock_file}")"
 
-  local meta_file="${lock_file}.meta"
   local worktree_name
   worktree_name="$(basename "${repo_root}")"
 
+  local slot_idx=1
+  local slot_file=""
+  local meta_file=""
+  local wait_start=""
+  local last_log="0"
+  local entered_wait="0"
   local lock_rc=0
+
   if command -v python3 >/dev/null 2>&1; then
-    set +e
-    GATE_LOCK_META="${meta_file}" \
-      GATE_LOCK_PID="$$" \
-      GATE_LOCK_WORKTREE="${worktree_name}" \
-      GATE_LOCK_LABEL="${label}" \
-      GATE_LOCK_DOMAIN="${domain:-shared}" \
-      GATE_LOCK_HEARTBEAT="${REDWHISK_GATE_LOCK_HEARTBEAT_SECS:-15}" \
-      GATE_LOCK_TIMEOUT="${REDWHISK_GATE_LOCK_TIMEOUT_SECS:-0}" \
-      python3 - <<'PY'
+    while true; do
+      slot_file="$(_gate_slot_lock_file "${base_lock_file}" "${slot_idx}")"
+      meta_file="${slot_file}.meta"
+      exec 9>>"${slot_file}"
+
+      local py_out=""
+      set +e
+      py_out="$(
+        GATE_LOCK_BASE="${base_lock_file}" \
+          GATE_LOCK_SLOT="${slot_idx}" \
+          GATE_LOCK_MAX_SLOTS="${max_slots}" \
+          GATE_LOCK_META="${meta_file}" \
+          GATE_LOCK_PID="$$" \
+          GATE_LOCK_WORKTREE="${worktree_name}" \
+          GATE_LOCK_LABEL="${label}" \
+          GATE_LOCK_DOMAIN="${domain:-shared}" \
+          GATE_LOCK_HEARTBEAT="${REDWHISK_GATE_LOCK_HEARTBEAT_SECS:-15}" \
+          GATE_LOCK_TIMEOUT="${REDWHISK_GATE_LOCK_TIMEOUT_SECS:-0}" \
+          GATE_LOCK_WAIT_START="${wait_start}" \
+          GATE_LOCK_LAST_LOG="${last_log}" \
+          GATE_LOCK_ENTERED_WAIT="${entered_wait}" \
+          python3 - <<'PY'
 import errno
 import fcntl
 import json
@@ -95,6 +217,9 @@ import sys
 import time
 
 LOCK_FD = 9
+base_lock = os.environ["GATE_LOCK_BASE"]
+current_slot = int(os.environ["GATE_LOCK_SLOT"])
+max_slots = int(os.environ["GATE_LOCK_MAX_SLOTS"])
 meta_path = os.environ["GATE_LOCK_META"]
 my_pid = int(os.environ["GATE_LOCK_PID"])
 worktree = os.environ["GATE_LOCK_WORKTREE"]
@@ -111,10 +236,58 @@ try:
 except ValueError:
     timeout = 0.0
 
+raw_wait_start = os.environ.get("GATE_LOCK_WAIT_START", "")
+wait_start = float(raw_wait_start) if raw_wait_start else None
 
-def read_meta():
+try:
+    last_log = float(os.environ.get("GATE_LOCK_LAST_LOG", "0"))
+except ValueError:
+    last_log = 0.0
+
+entered_wait = os.environ.get("GATE_LOCK_ENTERED_WAIT", "0") == "1"
+
+
+def slot_lock_path(idx):
+    return base_lock if idx <= 1 else f"{base_lock}.slot-{idx}"
+
+
+def is_pid_alive(pid):
+    if not isinstance(pid, int) or pid <= 0:
+        return False
     try:
-        with open(meta_path, "r", encoding="utf-8") as fh:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def probe_slot_free(idx):
+    path = slot_lock_path(idx)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o666)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EAGAIN):
+                return False
+            raise
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        return True
+    finally:
+        os.close(fd)
+
+
+def read_meta_for_slot(idx):
+    path = f"{slot_lock_path(idx)}.meta"
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
         if isinstance(data, dict):
             return data
@@ -123,14 +296,19 @@ def read_meta():
     return {}
 
 
-def format_holder(now):
-    meta = read_meta()
+def format_slot_holder(idx, now):
+    meta = read_meta_for_slot(idx)
+    holder_pid = meta.get("pid")
+    if holder_pid is not None and not is_pid_alive(holder_pid):
+        meta = {}
     holder_wt = meta.get("worktree")
     holder_pid = meta.get("pid")
     holder_label = meta.get("label")
     started_at = meta.get("started_at")
     if holder_wt or holder_pid or holder_label:
         parts = []
+        if max_slots > 1:
+            parts.append(f"槽位{idx}")
         if holder_pid is not None:
             parts.append(f"pid={holder_pid}")
         if holder_label:
@@ -140,11 +318,30 @@ def format_holder(now):
             parts.append(f"已占用 {elapsed}s")
         detail = f" ({', '.join(parts)})" if parts else ""
         return f"{holder_wt or 'unknown'}{detail}"
+    if max_slots > 1:
+        return f"其他重型门禁任务 (槽位{idx})"
     return "其他重型门禁任务"
 
 
-wait_start = None
-last_log = 0.0
+def format_holders(now):
+    holders = []
+    for idx in range(1, max_slots + 1):
+        if probe_slot_free(idx):
+            continue
+        holders.append(format_slot_holder(idx, now))
+    if holders:
+        return "; ".join(holders)
+    return "其他重型门禁任务"
+
+
+def find_free_other_slot():
+    for idx in range(1, max_slots + 1):
+        if idx == current_slot:
+            continue
+        if probe_slot_free(idx):
+            return idx
+    return None
+
 
 try:
     while True:
@@ -154,20 +351,31 @@ try:
         except OSError as exc:
             if exc.errno not in (errno.EACCES, errno.EAGAIN):
                 raise
+            if wait_start is None:
+                wait_start = time.monotonic()
+
+            free_slot = find_free_other_slot()
+            if free_slot is not None:
+                sys.stdout.write(f"SWITCH:{free_slot}\n")
+                sys.stdout.write(f"WAIT_START:{wait_start}\n")
+                sys.stdout.write(f"LAST_LOG:{last_log}\n")
+                sys.stdout.write(f"ENTERED_WAIT:{1 if entered_wait else 0}\n")
+                sys.stdout.flush()
+                sys.exit(11)
+
+            entered_wait = True
             now = time.monotonic()
             wall_now = time.time()
-            if wait_start is None:
-                wait_start = now
             waited = now - wait_start
             if timeout > 0 and waited >= timeout:
                 sys.stderr.write(
-                    f"==> [heavy-gate-lock] 等待重型门禁锁超时（{int(waited)}s），当前持锁：{format_holder(wall_now)}\n"
+                    f"==> [heavy-gate-lock] 等待重型门禁锁超时（{int(waited)}s，槽位 {max_slots}/{max_slots} 已满），当前持锁：{format_holders(wall_now)}\n"
                 )
                 sys.stderr.flush()
                 sys.exit(124)
             if last_log == 0.0 or (now - last_log) >= heartbeat:
                 sys.stderr.write(
-                    f"==> [heavy-gate-lock] 等待 {format_holder(wall_now)} 释放重型门禁锁...（本任务：{worktree} / {label}，已等待 {int(waited)}s）\n"
+                    f"==> [heavy-gate-lock] 等待 {format_holders(wall_now)} 释放重型门禁锁...（槽位 {max_slots}/{max_slots} 已满，本任务：{worktree} / {label}，已等待 {int(waited)}s）\n"
                 )
                 sys.stderr.flush()
                 last_log = now
@@ -179,6 +387,8 @@ try:
         "worktree": worktree,
         "label": label,
         "domain": domain,
+        "slot": current_slot,
+        "max_slots": max_slots,
         "started_at": int(time.time()),
     }
     try:
@@ -191,39 +401,77 @@ try:
         except OSError:
             pass
 
-    if wait_start is not None:
+    if entered_wait and wait_start is not None:
         waited = int(time.monotonic() - wait_start)
         sys.stderr.write(
-            f"==> [heavy-gate-lock] 已获取重型门禁锁（等待 {waited}s，当前任务：{worktree} / {label}）\n"
+            f"==> [heavy-gate-lock] 已获取重型门禁锁（槽位 {current_slot}/{max_slots}，等待 {waited}s，当前任务：{worktree} / {label}）\n"
         )
         sys.stderr.flush()
 except KeyboardInterrupt:
     sys.exit(130)
 PY
-    lock_rc=$?
-    set -e
-    if (( lock_rc != 0 )); then
-      exec 9>&-
-      return "${lock_rc}"
-    fi
+      )"
+      lock_rc=$?
+      set -e
+      if (( lock_rc == 0 )); then
+        break
+      elif (( lock_rc == 11 )); then
+        exec 9>&-
+        local next_slot=""
+        local py_line=""
+        while IFS= read -r py_line; do
+          case "${py_line}" in
+            SWITCH:*) next_slot="${py_line#SWITCH:}" ;;
+            WAIT_START:*) wait_start="${py_line#WAIT_START:}" ;;
+            LAST_LOG:*) last_log="${py_line#LAST_LOG:}" ;;
+            ENTERED_WAIT:*) entered_wait="${py_line#ENTERED_WAIT:}" ;;
+          esac
+        done <<< "${py_out}"
+        if [[ "${next_slot}" =~ ^[1-9][0-9]*$ ]]; then
+          slot_idx="${next_slot}"
+        fi
+        continue
+      else
+        exec 9>&-
+        return "${lock_rc}"
+      fi
+    done
   elif command -v flock >/dev/null 2>&1; then
-    set +e
-    flock -x 9
-    lock_rc=$?
-    set -e
-    if (( lock_rc != 0 )); then
+    local acquired_fallback=0
+    local k=1
+    while (( k <= max_slots )); do
+      slot_file="$(_gate_slot_lock_file "${base_lock_file}" "${k}")"
+      meta_file="${slot_file}.meta"
+      exec 9>>"${slot_file}"
+      if flock -n 9 2>/dev/null; then
+        acquired_fallback=1
+        break
+      fi
       exec 9>&-
-      return "${lock_rc}"
+      k=$(( k + 1 ))
+    done
+    if (( acquired_fallback == 0 )); then
+      slot_file="${base_lock_file}"
+      meta_file="${slot_file}.meta"
+      exec 9>>"${slot_file}"
+      set +e
+      flock -x 9
+      lock_rc=$?
+      set -e
+      if (( lock_rc != 0 )); then
+        exec 9>&-
+        return "${lock_rc}"
+      fi
     fi
   else
-    exec 9>&-
     return 0
   fi
 
   _REDWHISK_GATE_LOCK_OWNED=1
-  _REDWHISK_GATE_LOCK_FILE="${lock_file}"
+  _REDWHISK_GATE_LOCK_BASE="${base_lock_file}"
+  _REDWHISK_GATE_LOCK_FILE="${slot_file}"
   _REDWHISK_GATE_LOCK_META="${meta_file}"
-  export REDWHISK_HEAVY_GATE_LOCK_HELD="${lock_file}"
+  export REDWHISK_HEAVY_GATE_LOCK_HELD="${base_lock_file}"
   export REDWHISK_HEAVY_GATE_LOCK_OWNER_PID="$$"
   return 0
 }
@@ -237,6 +485,7 @@ release_heavy_gate_lock() {
   fi
   exec 9>&-
   _REDWHISK_GATE_LOCK_OWNED=0
+  _REDWHISK_GATE_LOCK_BASE=""
   _REDWHISK_GATE_LOCK_FILE=""
   _REDWHISK_GATE_LOCK_META=""
   unset REDWHISK_HEAVY_GATE_LOCK_HELD REDWHISK_HEAVY_GATE_LOCK_OWNER_PID
@@ -267,3 +516,194 @@ run_with_gate_priority() {
     exec "${prefix[@]+"${prefix[@]}"}" "$@"
   )
 }
+
+run_with_cargo_gate_priority() {
+  local jobs
+  jobs="$(gate_resolve_cargo_build_jobs)"
+  if [[ -n "${jobs}" ]]; then
+    run_with_gate_priority env "CARGO_BUILD_JOBS=${jobs}" "$@"
+  else
+    run_with_gate_priority "$@"
+  fi
+}
+
+gate_runtime_usage() {
+  cat <<'USAGE'
+用法:
+  gate-runtime.sh --status [repo_root]   查看跨 worktree 重型门禁多槽信号量当前占用态与宿主负载
+  gate-runtime.sh -h | --help            显示帮助信息
+
+作为库使用时请执行：source scripts/gate-runtime.sh
+USAGE
+}
+
+gate_print_status() {
+  local repo_root="${1:-$(pwd)}"
+  local ncpu max_slots build_jobs
+  ncpu="$(gate_resolve_cpu_count)"
+  max_slots="$(gate_resolve_max_concurrency)"
+  build_jobs="$(gate_resolve_cargo_build_jobs)"
+  if [[ -z "${build_jobs}" ]]; then
+    build_jobs="unlimited"
+  fi
+
+  local status_mode="domains"
+  local single_lock=""
+  local fe_lock=""
+  local rust_lock=""
+  if [[ -n "${REDWHISK_GATE_LOCK_FILE:-}" || "${REDWHISK_GATE_LOCK_SCOPE:-}" == "shared" ]]; then
+    status_mode="single"
+    single_lock="$(gate_resolve_lock_file "${repo_root}")"
+  else
+    fe_lock="$(gate_resolve_lock_file "${repo_root}" "frontend")"
+    rust_lock="$(gate_resolve_lock_file "${repo_root}" "rust")"
+  fi
+
+  if ! command -v python3 >/dev/null 2>&1; then
+    if [[ "${status_mode}" == "single" ]]; then
+      printf '槽位上限：%s | CPU：%s | CARGO_BUILD_JOBS：%s | 锁文件：%s\n' \
+        "${max_slots}" "${ncpu}" "${build_jobs}" "${single_lock:-UNSET}"
+    else
+      printf '槽位上限：%s | CPU：%s | CARGO_BUILD_JOBS：%s | [frontend] 锁文件：%s | [rust] 锁文件：%s\n' \
+        "${max_slots}" "${ncpu}" "${build_jobs}" "${fe_lock:-UNSET}" "${rust_lock:-UNSET}"
+    fi
+    return 0
+  fi
+
+  GATE_STATUS_MODE="${status_mode}" \
+    GATE_STATUS_LOCK="${single_lock}" \
+    GATE_STATUS_FE_LOCK="${fe_lock}" \
+    GATE_STATUS_RUST_LOCK="${rust_lock}" \
+    GATE_STATUS_MAX_SLOTS="${max_slots}" \
+    GATE_STATUS_NCPU="${ncpu}" \
+    GATE_STATUS_BUILD_JOBS="${build_jobs}" \
+    python3 - <<'PY'
+import errno
+import fcntl
+import json
+import os
+import time
+
+status_mode = os.environ.get("GATE_STATUS_MODE", "single")
+single_lock = os.environ.get("GATE_STATUS_LOCK", "")
+fe_lock = os.environ.get("GATE_STATUS_FE_LOCK", "")
+rust_lock = os.environ.get("GATE_STATUS_RUST_LOCK", "")
+max_slots = int(os.environ.get("GATE_STATUS_MAX_SLOTS", "2"))
+ncpu = os.environ.get("GATE_STATUS_NCPU", "?")
+build_jobs = os.environ.get("GATE_STATUS_BUILD_JOBS", "unlimited")
+
+try:
+    l1, l5, l15 = os.getloadavg()
+    load_str = f"{l1:.2f} {l5:.2f} {l15:.2f}"
+except OSError:
+    load_str = "unavailable"
+
+print(
+    f"槽位上限：{max_slots} | CPU：{ncpu} | CARGO_BUILD_JOBS：{build_jobs} | load average：{load_str}"
+)
+
+
+def slot_lock_path(base_lock, idx):
+    return base_lock if idx <= 1 else f"{base_lock}.slot-{idx}"
+
+
+def is_pid_alive(pid):
+    if not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def probe_slot_locked(base_lock, idx):
+    path = slot_lock_path(base_lock, idx)
+    if not os.path.exists(path):
+        return False
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno in (errno.EACCES, errno.EAGAIN):
+                return True
+            raise
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        return False
+    finally:
+        os.close(fd)
+
+
+def print_pool_status(prefix, base_lock, now):
+    header_prefix = f"[{prefix}] " if prefix else ""
+    print(f"{header_prefix}锁文件基准：{base_lock or '（非 Git 仓库或未配置）'}")
+    if not base_lock:
+        return
+    for idx in range(1, max_slots + 1):
+        locked = probe_slot_locked(base_lock, idx)
+        if not locked:
+            print(f"  槽位 {idx}：空闲")
+            continue
+        meta_path = f"{slot_lock_path(base_lock, idx)}.meta"
+        meta = {}
+        try:
+            with open(meta_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict):
+                meta = data
+        except (OSError, ValueError):
+            pass
+        pid = meta.get("pid")
+        if pid is not None and not is_pid_alive(pid):
+            meta = {}
+        wt = meta.get("worktree") or "unknown"
+        label = meta.get("label") or ""
+        started = meta.get("started_at")
+        parts = []
+        if meta.get("pid") is not None:
+            parts.append(f"pid={meta['pid']}")
+        if label:
+            parts.append(str(label))
+        if isinstance(started, (int, float)):
+            parts.append(f"已占用 {max(0, int(now - started))}s")
+        detail = f" ({', '.join(parts)})" if parts else ""
+        print(f"  槽位 {idx}：占用 - {wt}{detail}")
+
+
+now = time.time()
+if status_mode == "single":
+    print_pool_status("", single_lock, now)
+else:
+    print_pool_status("frontend", fe_lock, now)
+    print_pool_status("rust", rust_lock, now)
+PY
+}
+
+if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
+  set -euo pipefail
+  case "${1:-}" in
+    --status)
+      shift
+      if [[ $# -gt 1 || "${1:-}" == -* ]]; then
+        gate_runtime_usage >&2
+        exit 2
+      fi
+      gate_print_status "${1:-$(pwd)}"
+      ;;
+    -h|--help)
+      gate_runtime_usage
+      ;;
+    *)
+      gate_runtime_usage >&2
+      exit 2
+      ;;
+  esac
+fi

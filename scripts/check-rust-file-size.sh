@@ -197,6 +197,7 @@ report_file() {
 check_allowlist_no_new_files() {
   [[ -f "$ALLOWLIST" ]] || return 0
   local p f skip
+  local candidates=()
   while IFS= read -r p; do
     [[ -n "$p" ]] || continue
     [[ -f "$REPO_ROOT/$p" ]] || continue
@@ -210,11 +211,27 @@ check_allowlist_no_new_files() {
       done
       [[ "$skip" == 1 ]] && continue
     fi
+    candidates+=("$p")
+  done < <(allowlist_paths)
+
+  (( ${#candidates[@]} > 0 )) || return 0
+
+  local tracked_in_head=""
+  if git -C "$REPO_ROOT" rev-parse --verify HEAD >/dev/null 2>&1; then
+    tracked_in_head="$(git -C "$REPO_ROOT" ls-tree -r --name-only HEAD -- "${candidates[@]}" 2>/dev/null || true)"
+  fi
+
+  local nl=$'\n'
+  local head_set="${nl}${tracked_in_head}${nl}"
+  for p in "${candidates[@]}"; do
+    if [[ -n "${tracked_in_head}" && "${head_set}" == *"${nl}${p}${nl}"* ]]; then
+      continue
+    fi
     if ! git -C "$REPO_ROOT" log -1 --format=%H -- "$p" 2>/dev/null | grep -q .; then
       printf '  [VIOLATION] 白名单包含新建文件 %s（白名单仅登记存量，禁止放入新建文件）\n' "$p"
       VIOL=$((VIOL+1))
     fi
-  done < <(allowlist_paths)
+  done
 }
 
 collect_changed_rust_files() {

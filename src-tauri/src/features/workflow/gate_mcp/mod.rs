@@ -16,3 +16,5 @@ mod gate_mcp_tests;
 mod provider_injection_edge_tests;
 #[cfg(test)]
 mod provider_injection_tests;
+#[cfg(test)]
+mod socket_rebind_tests;

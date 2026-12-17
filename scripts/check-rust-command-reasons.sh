@@ -146,6 +146,22 @@ def literals(text, helper_names=(), const_map=None):
     return found
 
 
+def diff_has_source_changes(diff):
+    path = None
+    for raw in diff.splitlines():
+        if raw.startswith("diff --git "):
+            path = None
+            continue
+        if raw.startswith("+++ b/"):
+            path = raw[6:]
+            continue
+        if not is_source(path):
+            continue
+        if raw.startswith("+") and not raw.startswith("+++"):
+            return True
+    return False
+
+
 def parse_diff(diff, const_map=None):
     path = None
     added = set()
@@ -171,10 +187,12 @@ def parse_diff(diff, const_map=None):
     return added - removed
 
 
-def untracked_reasons(const_map=None):
+def untracked_reasons(const_map=None, paths=None):
     found = set()
-    listing = git("ls-files", "--others", "--exclude-standard", "--", "src-tauri/src")
-    for rel in listing.splitlines():
+    if paths is None:
+        listing = git("ls-files", "--others", "--exclude-standard", "--", "src-tauri/src")
+        paths = [rel for rel in listing.splitlines() if is_source(rel)]
+    for rel in paths:
         if not is_source(rel):
             continue
         with open(os.path.join(root, rel), encoding="utf-8") as handle:
@@ -186,12 +204,23 @@ def untracked_reasons(const_map=None):
 
 
 def added_reasons():
-    const_map = load_reason_consts()
     if from_ref:
         diff = git("diff", "-U0", f"{from_ref}...HEAD", "--", "src-tauri/src")
+        if not diff_has_source_changes(diff):
+            return set()
+        const_map = load_reason_consts()
         return parse_diff(diff, const_map)
     diff = git("diff", "-U0", "HEAD", "--", "src-tauri/src")
-    return parse_diff(diff, const_map) | untracked_reasons(const_map)
+    has_diff = diff_has_source_changes(diff)
+    listing = git("ls-files", "--others", "--exclude-standard", "--", "src-tauri/src")
+    untracked = [rel for rel in listing.splitlines() if is_source(rel)]
+    if not has_diff and not untracked:
+        return set()
+    const_map = load_reason_consts()
+    found = parse_diff(diff, const_map) if has_diff else set()
+    if untracked:
+        found |= untracked_reasons(const_map, untracked)
+    return found
 
 
 def contract_has(token, contract):

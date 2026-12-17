@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
 # 契约测试：gate-runtime.sh 跨 worktree 重型门禁互斥锁、重入保护、崩溃自动释放、FD 9 不泄漏与调度降权。
 set -euo pipefail
+unset REDWHISK_GATE_LOCK_FILE REDWHISK_GATE_LOCK_SCOPE
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 runtime_sh="${repo_root}/scripts/gate-runtime.sh"
 
 tmp_dir="$(mktemp -d)"
 bg_sleeper_pid=""
+extra_bg_pids=()
 cleanup() {
   if [[ -n "${bg_sleeper_pid}" ]]; then
     kill "${bg_sleeper_pid}" 2>/dev/null || true
   fi
+  local p
+  for p in "${extra_bg_pids[@]+"${extra_bg_pids[@]}"}"; do
+    kill -9 "${p}" 2>/dev/null || true
+  done
   rm -rf "${tmp_dir}"
 }
 trap cleanup EXIT
@@ -56,26 +62,28 @@ git_dir_wt_b="$(gate_resolve_repo_git_dir "${wt_b}")"
 [[ -n "${git_dir_main}" && -n "${git_dir_wt_b}" && "${git_dir_main}" != "${git_dir_wt_b}" ]] ||
   fail "主仓与 linked worktree 的 git dir 应各自独立：main=${git_dir_main}, wt_b=${git_dir_wt_b}"
 
-echo "==> 跨 worktree 并发抢锁严格串行并打印等待提示"
+echo "==> REDWHISK_GATE_MAX_CONCURRENCY=1 跨 worktree 并发抢锁严格串行并打印等待提示"
 timeline_file="${tmp_dir}/timeline.log"
 ready_flag="${tmp_dir}/holder.ready"
 holder_stop="${tmp_dir}/holder.stop"
 waiter_err="${tmp_dir}/waiter.err"
 
-/usr/bin/env bash -c '
-  set -euo pipefail
-  source "$1"
-  acquire_heavy_gate_lock "$2" "label-a"
-  printf "A_START\n" >>"$3"
-  : >"$4"
-  for _ in $(seq 1 400); do
-    [[ -f "$5" ]] && break
-    sleep 0.05
-  done
-  printf "A_END\n" >>"$3"
-  release_heavy_gate_lock
-' _ "${runtime_sh}" "${main_repo}" "${timeline_file}" "${ready_flag}" "${holder_stop}" &
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "label-a"
+    printf "A_START\n" >>"$3"
+    : >"$4"
+    for _ in $(seq 1 2400); do
+      [[ -f "$5" ]] && break
+      sleep 0.05
+    done
+    printf "A_END\n" >>"$3"
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${timeline_file}" "${ready_flag}" "${holder_stop}" &
 holder_pid=$!
+extra_bg_pids+=("${holder_pid}")
 
 for _ in $(seq 1 300); do
   [[ -f "${ready_flag}" ]] && break
@@ -83,7 +91,8 @@ for _ in $(seq 1 300); do
 done
 [[ -f "${ready_flag}" ]] || fail "持锁进程未按预期就绪"
 
-REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.2 \
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.2 \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -93,6 +102,7 @@ REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.2 \
     release_heavy_gate_lock
   ' _ "${runtime_sh}" "${wt_b}" "${timeline_file}" 2>"${waiter_err}" &
 waiter_pid=$!
+extra_bg_pids+=("${waiter_pid}")
 
 for _ in $(seq 1 300); do
   if grep -Fq '==> [heavy-gate-lock] 等待 main-repo' "${waiter_err}" 2>/dev/null; then
@@ -122,29 +132,31 @@ grep -Fq 'label-a' "${waiter_err}" ||
 grep -Fq '==> [heavy-gate-lock] 已获取重型门禁锁' "${waiter_err}" ||
   fail "获取锁后缺少确认日志：$(cat "${waiter_err}")"
 
-echo "==> 重入保护：子进程不自锁死且子进程释放不提前解锁父锁"
+echo "==> REDWHISK_GATE_MAX_CONCURRENCY=1 重入保护：子进程不自锁死且子进程释放不提前解锁父锁"
 reentrant_ready="${tmp_dir}/reentrant.ready"
 reentrant_stop="${tmp_dir}/reentrant.stop"
 reentrant_err="${tmp_dir}/reentrant.err"
-/usr/bin/env bash -c '
-  set -euo pipefail
-  source "$1"
-  acquire_heavy_gate_lock "$2" "parent-lock"
-  REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
-    /usr/bin/env bash -c '\''
-      set -euo pipefail
-      source "$1"
-      acquire_heavy_gate_lock "$2" "child-reentrant"
-      release_heavy_gate_lock
-    '\'' _ "$1" "$2"
-  : >"$3"
-  for _ in $(seq 1 400); do
-    [[ -f "$4" ]] && break
-    sleep 0.05
-  done
-  release_heavy_gate_lock
-' _ "${runtime_sh}" "${main_repo}" "${reentrant_ready}" "${reentrant_stop}" 2>"${reentrant_err}" &
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "parent-lock"
+    REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+      /usr/bin/env bash -c '\''
+        set -euo pipefail
+        source "$1"
+        acquire_heavy_gate_lock "$2" "child-reentrant"
+        release_heavy_gate_lock
+      '\'' _ "$1" "$2"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${reentrant_ready}" "${reentrant_stop}" 2>"${reentrant_err}" &
 reentrant_pid=$!
+extra_bg_pids+=("${reentrant_pid}")
 
 for _ in $(seq 1 300); do
   [[ -f "${reentrant_ready}" ]] && break
@@ -153,7 +165,8 @@ done
 [[ -f "${reentrant_ready}" ]] || fail "重入父持锁进程未就绪：$(cat "${reentrant_err}")"
 
 set +e
-REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -169,16 +182,18 @@ wait "${reentrant_pid}"
 
 [[ ! -e "${lock_main}.meta" ]] || fail "释放锁后应清理 .meta 文件"
 
-echo "==> 持锁进程被 kill -9 崩溃后内核自动释放锁"
+echo "==> REDWHISK_GATE_MAX_CONCURRENCY=1 持锁进程被 kill -9 崩溃后内核自动释放锁"
 crash_ready="${tmp_dir}/crash.ready"
-/usr/bin/env bash -c '
-  set -euo pipefail
-  source "$1"
-  acquire_heavy_gate_lock "$2" "will-crash"
-  : >"$3"
-  sleep 30
-' _ "${runtime_sh}" "${main_repo}" "${crash_ready}" &
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "will-crash"
+    : >"$3"
+    exec sleep 30
+  ' _ "${runtime_sh}" "${main_repo}" "${crash_ready}" &
 crash_pid=$!
+extra_bg_pids+=("${crash_pid}")
 
 for _ in $(seq 1 300); do
   [[ -f "${crash_ready}" ]] && break
@@ -189,7 +204,8 @@ done
 kill -9 "${crash_pid}" 2>/dev/null || true
 wait "${crash_pid}" 2>/dev/null || true
 
-REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -197,21 +213,23 @@ REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
     release_heavy_gate_lock
   ' _ "${runtime_sh}" "${wt_b}" || fail "持锁进程 kill -9 后应立即可重新抢到锁"
 
-echo "==> REDWHISK_GATE_NO_LOCK=1 绕过锁，超时返回 124"
+echo "==> REDWHISK_GATE_NO_LOCK=1 绕过锁，MAX_CONCURRENCY=1 超时返回 124"
 bypass_ready="${tmp_dir}/bypass.ready"
 bypass_stop="${tmp_dir}/bypass.stop"
-/usr/bin/env bash -c '
-  set -euo pipefail
-  source "$1"
-  acquire_heavy_gate_lock "$2" "bypass-check"
-  : >"$3"
-  for _ in $(seq 1 400); do
-    [[ -f "$4" ]] && break
-    sleep 0.05
-  done
-  release_heavy_gate_lock
-' _ "${runtime_sh}" "${main_repo}" "${bypass_ready}" "${bypass_stop}" &
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "bypass-check"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${bypass_ready}" "${bypass_stop}" &
 bypass_holder_pid=$!
+extra_bg_pids+=("${bypass_holder_pid}")
 
 for _ in $(seq 1 300); do
   [[ -f "${bypass_ready}" ]] && break
@@ -219,7 +237,8 @@ for _ in $(seq 1 300); do
 done
 [[ -f "${bypass_ready}" ]] || fail "bypass 测试持锁进程未就绪"
 
-REDWHISK_GATE_NO_LOCK=1 \
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_NO_LOCK=1 \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -228,7 +247,8 @@ REDWHISK_GATE_NO_LOCK=1 \
   ' _ "${runtime_sh}" "${wt_b}" || fail "REDWHISK_GATE_NO_LOCK=1 应立即放行"
 
 set +e
-REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.4 \
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.4 \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -243,12 +263,15 @@ wait "${bypass_holder_pid}"
 echo "==> run_with_gate_priority 关闭 FD 9：逃逸后台子进程不延长锁持有"
 sleeper_pid_file="${tmp_dir}/sleeper.pid"
 (
+  export REDWHISK_GATE_MAX_CONCURRENCY=1
   acquire_heavy_gate_lock "${main_repo}" "fd-leak-check"
-  run_with_gate_priority /usr/bin/env bash -c 'sleep 10 & echo "$!" >"$1"' _ "${sleeper_pid_file}"
+  run_with_gate_priority /usr/bin/env bash -c 'sleep 10 >/dev/null 2>&1 & echo "$!" >"$1"' _ "${sleeper_pid_file}"
   release_heavy_gate_lock
 )
 bg_sleeper_pid="$(cat "${sleeper_pid_file}")"
-REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+extra_bg_pids+=("${bg_sleeper_pid}")
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -285,29 +308,32 @@ qos_rc=$?
 set -e
 [[ "${qos_rc}" == "7" ]] || fail "REDWHISK_GATE_QOS=background 应透传退出码 7，实际 ${qos_rc}"
 
-echo "==> 分域并发：持 rust 锁不阻塞 frontend 锁；REDWHISK_GATE_LOCK_SCOPE=shared 时互锁"
+echo "==> 分域并发：REDWHISK_GATE_MAX_CONCURRENCY=1 持 rust 锁不阻塞 frontend 锁；REDWHISK_GATE_LOCK_SCOPE=shared 时互锁"
 domain_ready="${tmp_dir}/domain.ready"
 domain_stop="${tmp_dir}/domain.stop"
-/usr/bin/env bash -c '
-  set -euo pipefail
-  source "$1"
-  acquire_heavy_gate_lock "$2" "rust-holder" "rust"
-  : >"$3"
-  for _ in $(seq 1 400); do
-    [[ -f "$4" ]] && break
-    sleep 0.05
-  done
-  release_heavy_gate_lock
-' _ "${runtime_sh}" "${main_repo}" "${domain_ready}" "${domain_stop}" &
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "rust-holder" "rust"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${domain_ready}" "${domain_stop}" &
 domain_holder_pid=$!
+extra_bg_pids+=("${domain_holder_pid}")
 
-for _ in $(seq 1 300); do
+for _ in $(seq 1 200); do
   [[ -f "${domain_ready}" ]] && break
   sleep 0.05
 done
 [[ -f "${domain_ready}" ]] || fail "rust 分域持锁进程未就绪"
 
-REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -316,7 +342,8 @@ REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
   ' _ "${runtime_sh}" "${wt_b}" || fail "持 rust 锁期间不应阻塞 frontend 分域锁"
 
 set +e
-REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -331,27 +358,31 @@ wait "${domain_holder_pid}"
 shared_ready="${tmp_dir}/shared.ready"
 shared_stop="${tmp_dir}/shared.stop"
 REDWHISK_GATE_LOCK_SCOPE=shared \
+  REDWHISK_GATE_MAX_CONCURRENCY=1 \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
     acquire_heavy_gate_lock "$2" "shared-rust" "rust"
     : >"$3"
-    for _ in $(seq 1 400); do
+    for _ in $(seq 1 2400); do
       [[ -f "$4" ]] && break
       sleep 0.05
     done
     release_heavy_gate_lock
   ' _ "${runtime_sh}" "${main_repo}" "${shared_ready}" "${shared_stop}" &
 shared_holder_pid=$!
+extra_bg_pids+=("${shared_holder_pid}")
 
-for _ in $(seq 1 300); do
+for _ in $(seq 1 200); do
   [[ -f "${shared_ready}" ]] && break
   sleep 0.05
 done
 [[ -f "${shared_ready}" ]] || fail "shared 模式持锁进程未就绪"
 
 set +e
-REDWHISK_GATE_LOCK_SCOPE=shared REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
+REDWHISK_GATE_LOCK_SCOPE=shared \
+  REDWHISK_GATE_MAX_CONCURRENCY=1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.3 \
   /usr/bin/env bash -c '
     set -euo pipefail
     source "$1"
@@ -362,5 +393,598 @@ set -e
 : >"${shared_stop}"
 wait "${shared_holder_pid}"
 [[ "${shared_rc}" == "124" ]] || fail "REDWHISK_GATE_LOCK_SCOPE=shared 时应恢复跨域互锁（预期 124，实际 ${shared_rc}）"
+
+echo "==> gate_resolve_cpu_count 覆盖与 sysctl -> nproc -> getconf -> 默认 4 三级回退"
+cpu_override="$(REDWHISK_GATE_CPU_COUNT=12 gate_resolve_cpu_count)"
+[[ "${cpu_override}" == "12" ]] || fail "REDWHISK_GATE_CPU_COUNT=12 应返回 12，实际 ${cpu_override}"
+
+cpu_stub_dir="${tmp_dir}/cpu-stubs"
+mkdir -p "${cpu_stub_dir}"
+cat >"${cpu_stub_dir}/sysctl" <<'SH'
+#!/bin/bash
+if [[ "${1:-}" == "-n" && "${2:-}" == "hw.ncpu" ]]; then
+  printf '10\n'
+  exit 0
+fi
+exit 1
+SH
+cat >"${cpu_stub_dir}/nproc" <<'SH'
+#!/bin/bash
+printf '6\n'
+SH
+cat >"${cpu_stub_dir}/getconf" <<'SH'
+#!/bin/bash
+if [[ "${1:-}" == "_NPROCESSORS_ONLN" ]]; then
+  printf '8\n'
+  exit 0
+fi
+exit 1
+SH
+chmod +x "${cpu_stub_dir}/sysctl" "${cpu_stub_dir}/nproc" "${cpu_stub_dir}/getconf"
+
+cpu_sysctl="$(
+  env -u REDWHISK_GATE_CPU_COUNT PATH="${cpu_stub_dir}" \
+    /bin/bash -c 'source "$1"; gate_resolve_cpu_count' _ "${runtime_sh}"
+)"
+[[ "${cpu_sysctl}" == "10" ]] || fail "sysctl 存在时应优先返回 10，实际 ${cpu_sysctl}"
+
+cpu_invalid_override="$(
+  REDWHISK_GATE_CPU_COUNT=abc PATH="${cpu_stub_dir}" \
+    /bin/bash -c 'source "$1"; gate_resolve_cpu_count' _ "${runtime_sh}"
+)"
+[[ "${cpu_invalid_override}" == "10" ]] || fail "REDWHISK_GATE_CPU_COUNT=abc 非法时应回退 sysctl=10，实际 ${cpu_invalid_override}"
+
+cat >"${cpu_stub_dir}/sysctl" <<'SH'
+#!/bin/bash
+exit 1
+SH
+cpu_nproc="$(
+  env -u REDWHISK_GATE_CPU_COUNT PATH="${cpu_stub_dir}" \
+    /bin/bash -c 'source "$1"; gate_resolve_cpu_count' _ "${runtime_sh}"
+)"
+[[ "${cpu_nproc}" == "6" ]] || fail "sysctl 失败时应回退 nproc=6，实际 ${cpu_nproc}"
+
+cat >"${cpu_stub_dir}/nproc" <<'SH'
+#!/bin/bash
+printf 'invalid\n'
+SH
+cpu_getconf="$(
+  env -u REDWHISK_GATE_CPU_COUNT PATH="${cpu_stub_dir}" \
+    /bin/bash -c 'source "$1"; gate_resolve_cpu_count' _ "${runtime_sh}"
+)"
+[[ "${cpu_getconf}" == "8" ]] || fail "nproc 非法时应回退 getconf=8，实际 ${cpu_getconf}"
+
+empty_cpu_dir="${tmp_dir}/empty-cpu-bin"
+mkdir -p "${empty_cpu_dir}"
+cpu_fallback="$(
+  env -u REDWHISK_GATE_CPU_COUNT PATH="${empty_cpu_dir}" \
+    /bin/bash -c 'source "$1"; gate_resolve_cpu_count' _ "${runtime_sh}"
+)"
+[[ "${cpu_fallback}" == "4" ]] || fail "无任何探测工具时应默认返回 4，实际 ${cpu_fallback}"
+
+echo "==> gate_resolve_max_concurrency 显式覆盖、非法回退与自适应 min(3, max(2, ncpu / 4))"
+[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=1 REDWHISK_GATE_CPU_COUNT=16 gate_resolve_max_concurrency)" == "1" ]] ||
+  fail "REDWHISK_GATE_MAX_CONCURRENCY=1 应返回 1"
+[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=4 REDWHISK_GATE_CPU_COUNT=4 gate_resolve_max_concurrency)" == "4" ]] ||
+  fail "REDWHISK_GATE_MAX_CONCURRENCY=4 应返回 4"
+[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=0 REDWHISK_GATE_CPU_COUNT=12 gate_resolve_max_concurrency)" == "3" ]] ||
+  fail "REDWHISK_GATE_MAX_CONCURRENCY=0 应忽略并按 ncpu=12 返回 3"
+[[ "$(REDWHISK_GATE_MAX_CONCURRENCY=abc REDWHISK_GATE_CPU_COUNT=10 gate_resolve_max_concurrency)" == "2" ]] ||
+  fail "REDWHISK_GATE_MAX_CONCURRENCY=abc 应忽略并按 ncpu=10 返回 2"
+
+for spec in "1:2" "2:2" "4:2" "8:2" "10:2" "12:3" "16:3" "32:3"; do
+  c_in="${spec%%:*}"
+  c_exp="${spec##*:}"
+  c_got="$(env -u REDWHISK_GATE_MAX_CONCURRENCY REDWHISK_GATE_CPU_COUNT="${c_in}" /bin/bash -c 'source "$1"; gate_resolve_max_concurrency' _ "${runtime_sh}")"
+  [[ "${c_got}" == "${c_exp}" ]] || fail "ncpu=${c_in} 自适应并发槽位应为 ${c_exp}，实际 ${c_got}"
+done
+
+echo "==> gate_resolve_cargo_build_jobs 与 run_with_cargo_gate_priority"
+[[ "$(CARGO_BUILD_JOBS=8 REDWHISK_CARGO_BUILD_JOBS=3 REDWHISK_GATE_CPU_COUNT=4 gate_resolve_cargo_build_jobs)" == "" ]] ||
+  fail "已有非空 CARGO_BUILD_JOBS 时应返回空串保留原值"
+for skip_val in "0" "auto" "unlimited"; do
+  got_skip="$(env -u CARGO_BUILD_JOBS REDWHISK_CARGO_BUILD_JOBS="${skip_val}" REDWHISK_GATE_CPU_COUNT=8 /bin/bash -c 'source "$1"; gate_resolve_cargo_build_jobs' _ "${runtime_sh}")"
+  [[ "${got_skip}" == "" ]] || fail "REDWHISK_CARGO_BUILD_JOBS=${skip_val} 应返回空串，实际 '${got_skip}'"
+done
+[[ "$(env -u CARGO_BUILD_JOBS REDWHISK_CARGO_BUILD_JOBS=3 GITHUB_ACTIONS=true REDWHISK_GATE_CPU_COUNT=16 /bin/bash -c 'source "$1"; gate_resolve_cargo_build_jobs' _ "${runtime_sh}")" == "3" ]] ||
+  fail "REDWHISK_CARGO_BUILD_JOBS=3 应返回 3"
+[[ "$(env -u CARGO_BUILD_JOBS REDWHISK_CARGO_BUILD_JOBS=abc GITHUB_ACTIONS=true REDWHISK_GATE_CPU_COUNT=16 /bin/bash -c 'source "$1"; gate_resolve_cargo_build_jobs' _ "${runtime_sh}")" == "" ]] ||
+  fail "GITHUB_ACTIONS=true 且 REDWHISK_CARGO_BUILD_JOBS 非法时应返回空串"
+[[ "$(env -u CARGO_BUILD_JOBS -u GITHUB_ACTIONS REDWHISK_CARGO_BUILD_JOBS=abc REDWHISK_GATE_CPU_COUNT=6 /bin/bash -c 'source "$1"; gate_resolve_cargo_build_jobs' _ "${runtime_sh}")" == "3" ]] ||
+  fail "本地且 REDWHISK_CARGO_BUILD_JOBS 非法时应回退公式返回 3"
+[[ "$(env -u CARGO_BUILD_JOBS -u REDWHISK_CARGO_BUILD_JOBS GITHUB_ACTIONS=true REDWHISK_GATE_CPU_COUNT=16 /bin/bash -c 'source "$1"; gate_resolve_cargo_build_jobs' _ "${runtime_sh}")" == "" ]] ||
+  fail "GITHUB_ACTIONS=true 且无 REDWHISK_CARGO_BUILD_JOBS 时应返回空串"
+
+for spec in "1:2" "2:2" "4:2" "6:3" "7:3" "8:4" "10:4" "16:4"; do
+  j_in="${spec%%:*}"
+  j_exp="${spec##*:}"
+  j_got="$(env -u CARGO_BUILD_JOBS -u REDWHISK_CARGO_BUILD_JOBS -u GITHUB_ACTIONS REDWHISK_GATE_CPU_COUNT="${j_in}" /bin/bash -c 'source "$1"; gate_resolve_cargo_build_jobs' _ "${runtime_sh}")"
+  [[ "${j_got}" == "${j_exp}" ]] || fail "ncpu=${j_in} 默认 CARGO_BUILD_JOBS 应为 ${j_exp}，实际 '${j_got}'"
+done
+
+cargo_jobs_got="$(
+  env -u CARGO_BUILD_JOBS -u REDWHISK_CARGO_BUILD_JOBS -u GITHUB_ACTIONS REDWHISK_GATE_CPU_COUNT=6 \
+    /bin/bash -c 'source "$1"; run_with_cargo_gate_priority /bin/bash -c '\''printf "%s\n" "${CARGO_BUILD_JOBS:-UNSET}"'\''' _ "${runtime_sh}"
+)"
+[[ "${cargo_jobs_got}" == "3" ]] || fail "run_with_cargo_gate_priority 应注入 CARGO_BUILD_JOBS=3，实际 '${cargo_jobs_got}'"
+
+cargo_jobs_preserved="$(
+  CARGO_BUILD_JOBS=9 REDWHISK_GATE_CPU_COUNT=6 \
+    /bin/bash -c 'source "$1"; run_with_cargo_gate_priority /bin/bash -c '\''printf "%s\n" "${CARGO_BUILD_JOBS:-UNSET}"'\''' _ "${runtime_sh}"
+)"
+[[ "${cargo_jobs_preserved}" == "9" ]] || fail "已有 CARGO_BUILD_JOBS=9 时不应被覆盖，实际 '${cargo_jobs_preserved}'"
+
+cargo_jobs_unlimited="$(
+  env -u CARGO_BUILD_JOBS REDWHISK_CARGO_BUILD_JOBS=unlimited REDWHISK_GATE_CPU_COUNT=6 \
+    /bin/bash -c 'source "$1"; run_with_cargo_gate_priority /bin/bash -c '\''printf "%s\n" "${CARGO_BUILD_JOBS:-UNSET}"'\''' _ "${runtime_sh}"
+)"
+[[ "${cargo_jobs_unlimited}" == "UNSET" ]] || fail "REDWHISK_CARGO_BUILD_JOBS=unlimited 不应注入 CARGO_BUILD_JOBS，实际 '${cargo_jobs_unlimited}'"
+
+set +e
+REDWHISK_GATE_CPU_COUNT=6 run_with_cargo_gate_priority /bin/bash -c 'exit 9'
+cargo_exit_rc=$?
+set -e
+[[ "${cargo_exit_rc}" == "9" ]] || fail "run_with_cargo_gate_priority 应透传退出码 9，实际 ${cargo_exit_rc}"
+
+echo "==> 多槽信号量（MAX_CONCURRENCY=2）：双槽并发不互等、第 3 进程阻塞打印双槽心跳并超时 124、释放后切换抢槽"
+s1_ready="${tmp_dir}/s1.ready"
+s1_stop="${tmp_dir}/s1.stop"
+s2_ready="${tmp_dir}/s2.ready"
+s2_stop="${tmp_dir}/s2.stop"
+s2_err="${tmp_dir}/s2.err"
+s3_wait_err="${tmp_dir}/s3-wait.err"
+s3_switch_err="${tmp_dir}/s3-switch.err"
+
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "slot1-job"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${s1_ready}" "${s1_stop}" &
+s1_pid=$!
+extra_bg_pids+=("${s1_pid}")
+
+for _ in $(seq 1 300); do
+  [[ -f "${s1_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${s1_ready}" ]] || fail "槽 1 持锁进程未就绪"
+
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "slot2-job"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" "${s2_ready}" "${s2_stop}" 2>"${s2_err}" &
+s2_pid=$!
+extra_bg_pids+=("${s2_pid}")
+
+for _ in $(seq 1 300); do
+  [[ -f "${s2_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${s2_ready}" ]] || fail "双槽模式下槽 2 应立即并发进入，实际错误：$(cat "${s2_err}")"
+if grep -Fq '等待' "${s2_err}"; then
+  fail "有空槽时不应对槽 2 打印等待日志：$(cat "${s2_err}")"
+fi
+[[ -f "${lock_main}.meta" && -f "${lock_main}.slot-2.meta" ]] ||
+  fail "双槽持锁时应分别存在 ${lock_main}.meta 与 ${lock_main}.slot-2.meta"
+
+python3 - "${lock_main}.meta" "${lock_main}.slot-2.meta" <<'PY'
+import json
+import sys
+
+m1 = json.load(open(sys.argv[1], encoding="utf-8"))
+m2 = json.load(open(sys.argv[2], encoding="utf-8"))
+assert m1["slot"] == 1 and m1["max_slots"] == 2 and m1["worktree"] == "main-repo" and m1["label"] == "slot1-job", m1
+assert m2["slot"] == 2 and m2["max_slots"] == 2 and m2["worktree"] == "wt-b" and m2["label"] == "slot2-job", m2
+for m in (m1, m2):
+    assert isinstance(m["pid"], int) and m["pid"] > 0, m
+    assert isinstance(m["started_at"], int) and m["started_at"] > 0, m
+PY
+
+set +e
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.4 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "third-blocked"
+  ' _ "${runtime_sh}" "${main_repo}" 2>"${s3_wait_err}"
+s3_timeout_rc=$?
+set -e
+[[ "${s3_timeout_rc}" == "124" ]] || fail "双槽全满时第 3 进程应超时 124，实际 ${s3_timeout_rc}"
+grep -Fq '槽位 2/2 已满' "${s3_wait_err}" || fail "满槽心跳缺少槽位 2/2 已满提示：$(cat "${s3_wait_err}")"
+grep -Fq 'slot1-job' "${s3_wait_err}" || fail "满槽心跳缺少 slot1-job：$(cat "${s3_wait_err}")"
+grep -Fq 'slot2-job' "${s3_wait_err}" || fail "满槽心跳缺少 slot2-job：$(cat "${s3_wait_err}")"
+
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=5 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "third-waiter"
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" 2>"${s3_switch_err}" &
+s3_wait_pid=$!
+extra_bg_pids+=("${s3_wait_pid}")
+
+for _ in $(seq 1 200); do
+  if grep -Fq '槽位 2/2 已满' "${s3_switch_err}" 2>/dev/null; then
+    break
+  fi
+  sleep 0.05
+done
+grep -Fq '槽位 2/2 已满' "${s3_switch_err}" || fail "第 3 等待进程未进入双槽等待态：$(cat "${s3_switch_err}")"
+
+: >"${s2_stop}"
+wait "${s2_pid}"
+wait "${s3_wait_pid}" || fail "释放槽 2 后第 3 进程应立即切换到槽 2 并获锁：$(cat "${s3_switch_err}")"
+grep -Fq '已获取重型门禁锁（槽位 2/2' "${s3_switch_err}" ||
+  fail "切换槽位获锁后缺少槽位 2/2 日志：$(cat "${s3_switch_err}")"
+
+: >"${s1_stop}"
+wait "${s1_pid}"
+[[ ! -e "${lock_main}.meta" && ! -e "${lock_main}.slot-2.meta" ]] ||
+  fail "全部释放后应清理全部 .meta 文件"
+
+echo "==> 多槽崩溃清理与过期 .meta 过滤（kill -9 后立即抢占且不误报已崩溃持锁者）"
+c1_ready="${tmp_dir}/c1.ready"
+c1_stop="${tmp_dir}/c1.stop"
+c2_ready="${tmp_dir}/c2.ready"
+c3_ready="${tmp_dir}/c3.ready"
+c3_stop="${tmp_dir}/c3.stop"
+c4_err="${tmp_dir}/c4.err"
+
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "alive-slot1"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${c1_ready}" "${c1_stop}" &
+c1_pid=$!
+extra_bg_pids+=("${c1_pid}")
+
+for _ in $(seq 1 200); do
+  [[ -f "${c1_ready}" ]] && break
+  sleep 0.05
+done
+
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "crashed-slot2"
+    : >"$3"
+    exec sleep 30
+  ' _ "${runtime_sh}" "${wt_b}" "${c2_ready}" &
+c2_pid=$!
+extra_bg_pids+=("${c2_pid}")
+
+for _ in $(seq 1 200); do
+  [[ -f "${c2_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${c2_ready}" ]] || fail "崩溃场景槽 2 持锁进程未就绪"
+
+kill -9 "${c2_pid}" 2>/dev/null || true
+wait "${c2_pid}" 2>/dev/null || true
+[[ -f "${lock_main}.slot-2.meta" ]] || fail "kill -9 后测试前提应遗留过期 .slot-2.meta"
+
+# 遗留过期 .slot-2.meta 时若槽 2 已空闲，第 3 进程可直接抢占；抢占后第 4 进程心跳只应显示真实持锁者
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=2 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "live-replacement-slot2"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" "${c3_ready}" "${c3_stop}" &
+c3_pid=$!
+extra_bg_pids+=("${c3_pid}")
+
+for _ in $(seq 1 200); do
+  [[ -f "${c3_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${c3_ready}" ]] || fail "kill -9 崩溃后第 3 进程应立即抢到空槽 2"
+
+set +e
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.35 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "observer-after-replacement"
+  ' _ "${runtime_sh}" "${main_repo}" 2>"${c4_err}"
+c4_rc=$?
+set -e
+[[ "${c4_rc}" == "124" ]] || fail "双槽被新持锁者占满时应超时 124，实际 ${c4_rc}"
+grep -Fq 'alive-slot1' "${c4_err}" || fail "心跳缺少 alive-slot1：$(cat "${c4_err}")"
+grep -Fq 'live-replacement-slot2' "${c4_err}" || fail "心跳缺少 live-replacement-slot2：$(cat "${c4_err}")"
+if grep -Fq 'crashed-slot2' "${c4_err}"; then
+  fail "心跳不应再出现已崩溃进程 crashed-slot2：$(cat "${c4_err}")"
+fi
+
+: >"${c3_stop}"
+wait "${c3_pid}"
+
+# 直接验证：当槽 2 处于 unlocked + 遗留过期 .slot-2.meta 时，即使槽 2 随后被原生 flock 占位或被观测跳过，过期 .meta 绝不出现在心跳中
+printf '{"pid":999999,"worktree":"ghost-wt","label":"ghost-crash","slot":2,"max_slots":2,"started_at":1}\n' >"${lock_main}.slot-2.meta"
+python3 - "${lock_main}.slot-2" "${tmp_dir}/raw-flock.ready" "${tmp_dir}/raw-flock.stop" <<'PY' &
+import fcntl
+import os
+import sys
+import time
+
+fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o666)
+fcntl.flock(fd, fcntl.LOCK_EX)
+with open(sys.argv[2], "w", encoding="utf-8") as fh:
+    fh.write("ready\n")
+while not os.path.exists(sys.argv[3]):
+    time.sleep(0.05)
+os.close(fd)
+PY
+raw_flock_pid=$!
+extra_bg_pids+=("${raw_flock_pid}")
+for _ in $(seq 1 200); do
+  [[ -f "${tmp_dir}/raw-flock.ready" ]] && break
+  sleep 0.05
+done
+[[ -f "${tmp_dir}/raw-flock.ready" ]] || fail "原生 flock 占位进程未就绪"
+
+ghost_err="${tmp_dir}/ghost.err"
+set +e
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_HEARTBEAT_SECS=0.1 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.35 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "ghost-observer"
+  ' _ "${runtime_sh}" "${main_repo}" 2>"${ghost_err}"
+ghost_rc=$?
+set -e
+: >"${tmp_dir}/raw-flock.stop"
+wait "${raw_flock_pid}"
+: >"${c1_stop}"
+wait "${c1_pid}"
+rm -f "${lock_main}.slot-2.meta"
+[[ "${ghost_rc}" == "124" ]] || fail "过期 .meta 场景下双槽占满应超时 124，实际 ${ghost_rc}"
+grep -Fq 'alive-slot1' "${ghost_err}" || fail "心跳缺少真实槽 1 持锁者：$(cat "${ghost_err}")"
+if grep -Fq 'ghost-crash' "${ghost_err}"; then
+  fail "死 PID 遗留的过期 .meta 不应出现在心跳中：$(cat "${ghost_err}")"
+fi
+
+echo "==> 多槽重入保护与槽 2 FD 9 不泄漏（子进程重入不消耗第 2 槽且子退出不释放父槽）"
+mr_ready="${tmp_dir}/mr.ready"
+mr_stop="${tmp_dir}/mr.stop"
+mr_child_checked="${tmp_dir}/mr.child"
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "parent-slot1"
+    REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+      /usr/bin/env bash -c '\''
+        set -euo pipefail
+        source "$1"
+        acquire_heavy_gate_lock "$2" "child-reentrant"
+        release_heavy_gate_lock
+      '\'' _ "$1" "$3"
+    : >"$4"
+    : >"$5"
+    for _ in $(seq 1 2400); do
+      [[ -f "$6" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${main_repo}" "${wt_b}" "${mr_child_checked}" "${mr_ready}" "${mr_stop}" &
+mr_pid=$!
+extra_bg_pids+=("${mr_pid}")
+
+for _ in $(seq 1 200); do
+  [[ -f "${mr_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${mr_ready}" ]] || fail "多槽重入父进程未就绪"
+[[ -f "${lock_main}.meta" ]] || fail "子进程调用 release_heavy_gate_lock 不应清理父槽 .meta"
+[[ ! -e "${lock_main}.slot-2.meta" ]] || fail "父进程持槽 1 时子进程重入不应消耗槽 2"
+
+# 独立进程（无父重入 env）在父持槽 1 时可正常并发抢到槽 2；且同时占满 1 & 2 后第 3 进程超时 124，证明父槽 1 未被子进程释放
+mr_out_ready="${tmp_dir}/mr-out.ready"
+mr_out_stop="${tmp_dir}/mr-out.stop"
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "outsider-slot2"
+    # 子进程在父持槽 2 期间重入再释放，同样不应释放父槽 2
+    /usr/bin/env bash -c '\''
+      set -euo pipefail
+      source "$1"
+      acquire_heavy_gate_lock "$2" "grandchild-on-slot2"
+      release_heavy_gate_lock
+    '\'' _ "$1" "$2"
+    # 通过 run_with_cargo_gate_priority 派生的后台 sleeper 不应泄漏槽 2 FD 9
+    run_with_cargo_gate_priority /usr/bin/env bash -c '\''sleep 10 >/dev/null 2>&1 & echo "$!" >"$1"'\'' _ "$3"
+    : >"$4"
+    for _ in $(seq 1 2400); do
+      [[ -f "$5" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" "${sleeper_pid_file}" "${mr_out_ready}" "${mr_out_stop}" &
+mr_out_pid=$!
+extra_bg_pids+=("${mr_out_pid}")
+
+for _ in $(seq 1 200); do
+  [[ -f "${mr_out_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${mr_out_ready}" ]] || fail "独立进程应可并发抢到未被子进程消耗的槽 2"
+bg_sleeper_pid="$(cat "${sleeper_pid_file}")"
+extra_bg_pids+=("${bg_sleeper_pid}")
+
+set +e
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=0.35 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "third-verify-both-held"
+  ' _ "${runtime_sh}" "${main_repo}" 2>/dev/null
+mr_third_rc=$?
+set -e
+[[ "${mr_third_rc}" == "124" ]] || fail "子进程退出后父槽 1 与槽 2 应均仍被持有（预期 124，实际 ${mr_third_rc}）"
+
+: >"${mr_out_stop}"
+wait "${mr_out_pid}"
+
+# 槽 2 释放后，即使槽 2 曾派生后台 sleeper，新进程仍可立即抢到槽 2（证明 run_with_cargo_gate_priority 关闭 FD 9）
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_TIMEOUT_SECS=1 \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "after-slot2-bg-spawn"
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" || fail "槽 2 经 run_with_cargo_gate_priority 派生的后台子进程不应继续持有锁 FD 9"
+
+: >"${mr_stop}"
+wait "${mr_pid}"
+
+echo "==> gate-runtime.sh --status 只读诊断视图与 CLI 参数校验"
+source_out="$(
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+  ' _ "${runtime_sh}" 2>&1
+)" || fail "source gate-runtime.sh 应退出 0"
+[[ -z "${source_out}" ]] || fail "source gate-runtime.sh 不应输出内容，实际：${source_out}"
+
+bash "${runtime_sh}" --help >/dev/null || fail "gate-runtime.sh --help 应退出 0"
+if bad_out="$(bash "${runtime_sh}" --nope 2>&1)"; then
+  fail "gate-runtime.sh 未知参数应失败：${bad_out}"
+fi
+
+status_idle="$(
+  REDWHISK_GATE_CPU_COUNT=10 \
+    REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "空闲态 --status 应退出 0：${status_idle}"
+[[ "${status_idle}" == *"槽位上限：2"* && "${status_idle}" == *"槽位 1：空闲"* && "${status_idle}" == *"槽位 2：空闲"* ]] ||
+  fail "空闲态 --status 输出不符合预期：${status_idle}"
+[[ "${status_idle}" == *"load average"* && "${status_idle}" == *"CARGO_BUILD_JOBS"* ]] ||
+  fail "空闲态 --status 缺少负载或 CARGO_BUILD_JOBS 信息：${status_idle}"
+
+st_ready="${tmp_dir}/st.ready"
+st_stop="${tmp_dir}/st.stop"
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
+  /usr/bin/env bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "status-slot1"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" "${st_ready}" "${st_stop}" &
+st_pid=$!
+extra_bg_pids+=("${st_pid}")
+for _ in $(seq 1 200); do
+  [[ -f "${st_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${st_ready}" ]] || fail "status 测试持锁进程未就绪"
+
+status_busy="$(
+  REDWHISK_GATE_MAX_CONCURRENCY=2 \
+    REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "占用态 --status 应退出 0：${status_busy}"
+[[ "${status_busy}" == *"槽位 1：占用"* && "${status_busy}" == *"wt-b"* && "${status_busy}" == *"status-slot1"* && "${status_busy}" == *"槽位 2：空闲"* ]] ||
+  fail "占用态 --status 应准确展示槽 1 占用与槽 2 空闲：${status_busy}"
+: >"${st_stop}"
+wait "${st_pid}"
+
+# 写入崩溃遗留 .slot-2.meta（死 PID），--status 仍应判定槽 2 空闲
+printf '{"pid": 999999, "worktree": "dead-wt", "label": "dead-job", "started_at": 1700000000}\n' \
+  >"${tmp_dir}/status.lock.slot-2.meta"
+status_stale="$(
+  REDWHISK_GATE_MAX_CONCURRENCY=2 \
+    REDWHISK_GATE_LOCK_FILE="${tmp_dir}/status.lock" \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "过期 .meta 下 --status 应退出 0：${status_stale}"
+[[ "${status_stale}" == *"槽位 2：空闲"* && "${status_stale}" != *"dead-wt"* ]] ||
+  fail "过期未持锁 .meta 不应被报告为占用：${status_stale}"
+rm -f "${tmp_dir}/status.lock.slot-2.meta"
+
+# 默认分域模式下 --status 同时展示 [frontend] 与 [rust] 各自槽位
+dom_st_ready="${tmp_dir}/dom-st.ready"
+dom_st_stop="${tmp_dir}/dom-st.stop"
+REDWHISK_GATE_MAX_CONCURRENCY=2 \
+  /usr/bin/env -u REDWHISK_GATE_LOCK_FILE -u REDWHISK_GATE_LOCK_SCOPE bash -c '
+    set -euo pipefail
+    source "$1"
+    acquire_heavy_gate_lock "$2" "rust-status-slot1" "rust"
+    : >"$3"
+    for _ in $(seq 1 2400); do
+      [[ -f "$4" ]] && break
+      sleep 0.05
+    done
+    release_heavy_gate_lock
+  ' _ "${runtime_sh}" "${wt_b}" "${dom_st_ready}" "${dom_st_stop}" &
+dom_st_pid=$!
+extra_bg_pids+=("${dom_st_pid}")
+for _ in $(seq 1 200); do
+  [[ -f "${dom_st_ready}" ]] && break
+  sleep 0.05
+done
+[[ -f "${dom_st_ready}" ]] || fail "默认分域 --status 持锁进程未就绪"
+
+status_domains="$(
+  REDWHISK_GATE_CPU_COUNT=10 \
+    REDWHISK_GATE_MAX_CONCURRENCY=2 \
+    /usr/bin/env -u REDWHISK_GATE_LOCK_FILE -u REDWHISK_GATE_LOCK_SCOPE \
+    bash "${runtime_sh}" --status "${main_repo}" 2>&1
+)" || fail "默认分域 --status 应退出 0：${status_domains}"
+[[ "${status_domains}" == *"[frontend] 锁文件基准："* && "${status_domains}" == *"[rust] 锁文件基准："* ]] ||
+  fail "默认分域 --status 应同时输出 [frontend] 与 [rust] 锁文件基准：${status_domains}"
+[[ "${status_domains}" == *"rust-status-slot1"* && "${status_domains}" == *"wt-b"* && "${status_domains}" == *"槽位 1：空闲"* ]] ||
+  fail "默认分域 --status 应展示 frontend 空闲与 rust 占用：${status_domains}"
+: >"${dom_st_stop}"
+wait "${dom_st_pid}"
 
 echo "PASS: 跨 worktree 重型门禁运行时测试全部通过"
