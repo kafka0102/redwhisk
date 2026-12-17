@@ -166,3 +166,71 @@ fn has_active_running_turn_by_project_filters_deleted_non_running_and_idle_turns
         .has_active_running_turn_by_project(project_id)
         .expect("query with active standalone turn"));
 }
+
+#[test]
+fn guard_project_removal_cleans_skill_index_and_terminal_registry_only_on_success() {
+    let data_dir = TempDir::new().expect("data dir");
+    let repos_dir = TempDir::new().expect("repos dir");
+    let p1 = create_project(data_dir.path(), repos_dir.path(), "cleanup-target");
+    let p2 = create_project(data_dir.path(), repos_dir.path(), "cleanup-other");
+    seed_profile(data_dir.path(), p1, 401);
+    seed_session(data_dir.path(), 901, p1, 401, "running", true, 0);
+
+    let state = AppState::new(LocalDataService::new());
+    let active_handle = Arc::new(RecordingStubHandle::new());
+    state.agent_sessions.register(
+        p1,
+        901,
+        Arc::clone(&active_handle) as Arc<dyn AgentSessionHandle>,
+    );
+    state.agent_skills.replace_project(p1, vec![]);
+    state
+        .agent_skills
+        .replace_worktree(p1, "/tmp/guard-p1-wt", vec![]);
+    state.agent_skills.replace_project(p2, vec![]);
+    state
+        .agent_skills
+        .replace_worktree(p2, "/tmp/guard-p2-wt", vec![]);
+
+    let t1 = state
+        .project_terminals
+        .register_for_test_session(p1, 1, false);
+    let t2 = state
+        .project_terminals
+        .register_for_test_session(p2, 1, true);
+
+    // 活跃 turn 拦截移除时，两个注册表不得提前清理
+    let blocked = execute_project_removal_with_guard(
+        data_dir.path(),
+        &state,
+        p1,
+        ProjectRemovalAction::Remove,
+    )
+    .expect_err("active running turn must block project removal");
+    assert_eq!(blocked.reason.as_deref(), Some("projectRunningTurnActive"));
+    assert!(state.agent_skills.contains_project(p1));
+    assert!(state.agent_skills.contains_worktree(p1, "/tmp/guard-p1-wt"));
+    assert!(state.project_terminals.contains_session(t1));
+
+    // turn 停止后移除成功，精准清空 p1 并保留 p2
+    seed_session(data_dir.path(), 902, p1, 401, "closed", false, 0);
+    let db = DatabaseConfig::new(data_dir.path()).open().expect("open");
+    db.connection
+        .execute(
+            "UPDATE agent_sessions SET status = 'stopped', is_turn_running = 0 WHERE id = 901",
+            [],
+        )
+        .unwrap();
+    drop(db);
+
+    execute_project_removal_with_guard(data_dir.path(), &state, p1, ProjectRemovalAction::Remove)
+        .expect("project removal should succeed");
+
+    assert!(!state.agent_skills.contains_project(p1));
+    assert!(!state.agent_skills.contains_worktree(p1, "/tmp/guard-p1-wt"));
+    assert!(!state.project_terminals.contains_session(t1));
+
+    assert!(state.agent_skills.contains_project(p2));
+    assert!(state.agent_skills.contains_worktree(p2, "/tmp/guard-p2-wt"));
+    assert!(state.project_terminals.contains_session(t2));
+}

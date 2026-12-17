@@ -309,7 +309,7 @@ where
     let broadcaster = AgentEventBroadcaster::new();
     let tc = runtime.tool_counter().clone();
     broadcaster.register_stream_event_hook(move |_pid, sid, evt| {
-        tc.record_stream_event(sid, evt);
+        tc.record_stream_event_if_tracked(sid, evt);
     });
 
     TestRuntimeEnv {

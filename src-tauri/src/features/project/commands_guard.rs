@@ -3,9 +3,11 @@ use std::path::Path;
 use super::service::ProjectService;
 use crate::agent::pty_session_manager::PtySessionManager;
 use crate::agent::session_registry::AgentSessionRegistry;
+use crate::agent_skill::index::AgentSkillIndex;
 #[cfg(test)]
 use crate::app_state::AppState;
 use crate::features::agent_session::AgentSessionService;
+use crate::features::project_terminal::ProjectTerminalRegistry;
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 
 #[derive(Clone, Copy)]
@@ -61,6 +63,15 @@ pub(super) fn perform_project_removal(
     }
 }
 
+pub(super) fn cleanup_removed_project_registries(
+    agent_skills: &AgentSkillIndex,
+    project_terminals: &ProjectTerminalRegistry,
+    project_id: i64,
+) {
+    agent_skills.remove_project(project_id);
+    project_terminals.remove_project(project_id);
+}
+
 #[cfg(test)]
 pub(super) fn execute_project_removal_with_guard(
     data_dir: &Path,
@@ -76,5 +87,6 @@ pub(super) fn execute_project_removal_with_guard(
     )?;
     state.terminate_project_runtime(project_id);
     perform_project_removal(data_dir, project_id, action)?;
+    cleanup_removed_project_registries(&state.agent_skills, &state.project_terminals, project_id);
     Ok(())
 }

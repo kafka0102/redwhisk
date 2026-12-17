@@ -299,9 +299,27 @@ pub async fn delete_code_workspace_worktree(
 ) -> Result<(), CommandError> {
     let data_dir = prepare_workspace_data_dir(&app, &state)?;
     let project_id = input.project_id;
+    let agent_skills = state.agent_skills.clone();
     let event_data_dir = data_dir.clone();
-    run_workspace_blocking(data_dir, move |service| service.delete_worktree(input)).await?;
+    run_workspace_blocking(data_dir, move |service| {
+        delete_code_workspace_worktree_with_service(service, input, &agent_skills)
+    })
+    .await?;
     emit_code_workspace_roots_updated(&app, &event_data_dir, project_id);
+    Ok(())
+}
+
+pub(crate) fn delete_code_workspace_worktree_with_service(
+    service: SessionWorkspaceService<'_>,
+    input: ProjectWorkspaceInput,
+    agent_skills: &crate::agent_skill::index::AgentSkillIndex,
+) -> Result<(), CommandError> {
+    let project_id = input.project_id;
+    let workspace_path = input.workspace_path.clone();
+    service.delete_worktree(input)?;
+    if let Some(ws_path) = workspace_path.as_deref() {
+        agent_skills.remove_worktree(project_id, ws_path);
+    }
     Ok(())
 }
 

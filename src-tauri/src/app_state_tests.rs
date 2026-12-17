@@ -271,3 +271,35 @@ fn terminate_all_project_runtimes_stops_lsp_only_projects_and_preserves_return()
     assert!(!host_lsp_only.is_alive());
     assert_eq!(state.code_language_hosts.slot_count_for_test(), 0);
 }
+
+#[test]
+fn cleanup_on_window_destroyed_clears_project_terminals_only_for_main_window() {
+    let state = empty_state();
+    let handle_a = Arc::new(RecordingStubHandle::new());
+    state
+        .agent_sessions
+        .register(7, 11, Arc::clone(&handle_a) as Arc<dyn AgentSessionHandle>);
+    let t_active = state
+        .project_terminals
+        .register_for_test_session(7, 1, true);
+    let t_inactive = state
+        .project_terminals
+        .register_for_test_session(9, -1, false);
+
+    assert!(state
+        .cleanup_runtimes_on_window_destroyed("session-monitor")
+        .is_empty());
+    assert_eq!(state.project_terminals.session_count(), 2);
+    assert!(state.project_terminals.contains_session(t_active));
+    assert!(state.project_terminals.contains_session(t_inactive));
+
+    let terminated = state.cleanup_runtimes_on_window_destroyed("main");
+    assert_eq!(
+        terminated,
+        vec![(7, 1)],
+        "清理 project_terminals 时必须保持原 (project_id, session_count) 返回契约"
+    );
+    assert_eq!(state.project_terminals.session_count(), 0);
+    assert!(!state.project_terminals.contains_session(t_active));
+    assert!(!state.project_terminals.contains_session(t_inactive));
+}

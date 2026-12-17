@@ -100,7 +100,9 @@ impl AppState {
             return Vec::new();
         }
         self.workflow_runtime.cancel_all_scripts();
-        self.terminate_all_project_runtimes_with_counts()
+        let terminated = self.terminate_all_project_runtimes_with_counts();
+        self.project_terminals.clear_all();
+        terminated
     }
 
     /// 终止某项目的全部运行态，返回本次终止的 session id（升序）。

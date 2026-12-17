@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use tauri::AppHandle;
 
@@ -26,8 +26,8 @@ pub struct WorkflowRuntimeManager {
     socket_identity: Arc<Mutex<Option<(PathBuf, GateSocketIdentity)>>>,
     gate_token: Arc<OnceLock<String>>,
     outbox_worker: Arc<OnceLock<OutboxWorkerHandle>>,
-    run_locks: Arc<Mutex<HashMap<i64, Arc<Mutex<()>>>>>,
-    issue_locks: Arc<Mutex<HashMap<i64, Arc<Mutex<()>>>>>,
+    run_locks: Arc<Mutex<HashMap<i64, Weak<Mutex<()>>>>>,
+    issue_locks: Arc<Mutex<HashMap<i64, Weak<Mutex<()>>>>>,
     tool_counter: ToolCallCounter,
     #[cfg(test)]
     provider_factory: Arc<OnceLock<Arc<dyn AgentSessionProviderFactory>>>,
@@ -100,25 +100,11 @@ impl WorkflowRuntimeManager {
     }
 
     pub fn run_lock(&self, run_id: i64) -> Arc<Mutex<()>> {
-        let mut guard = self
-            .run_locks
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard
-            .entry(run_id)
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone()
+        acquire_weak_lock(&self.run_locks, run_id)
     }
 
     pub fn issue_lock(&self, issue_id: i64) -> Arc<Mutex<()>> {
-        let mut guard = self
-            .issue_locks
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard
-            .entry(issue_id)
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone()
+        acquire_weak_lock(&self.issue_locks, issue_id)
     }
 
     pub fn tool_counter(&self) -> &ToolCallCounter {
@@ -185,6 +171,37 @@ impl WorkflowRuntimeManager {
                 let _ = remove_owned_socket_file(&path, Some(id));
             }
         }
+        prune_dead_weak_locks(&self.run_locks);
+        prune_dead_weak_locks(&self.issue_locks);
+    }
+
+    #[cfg(test)]
+    pub fn run_lock_table_len(&self) -> usize {
+        self.run_locks.lock().map(|guard| guard.len()).unwrap_or(0)
+    }
+
+    #[cfg(test)]
+    pub fn issue_lock_table_len(&self) -> usize {
+        self.issue_locks
+            .lock()
+            .map(|guard| guard.len())
+            .unwrap_or(0)
+    }
+
+    #[cfg(test)]
+    pub fn contains_run_lock(&self, run_id: i64) -> bool {
+        self.run_locks
+            .lock()
+            .map(|guard| guard.contains_key(&run_id))
+            .unwrap_or(false)
+    }
+
+    #[cfg(test)]
+    pub fn contains_issue_lock(&self, issue_id: i64) -> bool {
+        self.issue_locks
+            .lock()
+            .map(|guard| guard.contains_key(&issue_id))
+            .unwrap_or(false)
     }
 
     #[cfg(test)]
@@ -200,5 +217,24 @@ impl WorkflowRuntimeManager {
             .lock()
             .map(|mut guard| std::mem::take(&mut *guard))
             .unwrap_or_default()
+    }
+}
+
+fn acquire_weak_lock(table: &Mutex<HashMap<i64, Weak<Mutex<()>>>>, key: i64) -> Arc<Mutex<()>> {
+    let mut guard = table
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.retain(|_, weak| weak.strong_count() > 0);
+    if let Some(existing) = guard.get(&key).and_then(Weak::upgrade) {
+        return existing;
+    }
+    let lock = Arc::new(Mutex::new(()));
+    guard.insert(key, Arc::downgrade(&lock));
+    lock
+}
+
+fn prune_dead_weak_locks(table: &Mutex<HashMap<i64, Weak<Mutex<()>>>>) {
+    if let Ok(mut guard) = table.lock() {
+        guard.retain(|_, weak| weak.strong_count() > 0);
     }
 }

@@ -14,3 +14,5 @@ mod run_eval_apply_and_terminal_tests;
 mod run_eval_tests;
 #[cfg(test)]
 mod telemetry_collector_tests;
+#[cfg(test)]
+mod tool_counter_tests;

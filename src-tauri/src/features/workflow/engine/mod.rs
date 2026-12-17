@@ -50,7 +50,13 @@ mod runtime_integration_tests;
 #[cfg(test)]
 mod runtime_isolation_and_rollback_tests;
 #[cfg(test)]
+mod runtime_launch_cleanup_tests;
+#[cfg(test)]
+mod runtime_manager_tests;
+#[cfg(test)]
 mod runtime_promote_isolation_tests;
+#[cfg(test)]
+mod runtime_registry_cleanup_tests;
 #[cfg(test)]
 mod runtime_script_and_hooks_tests;
 #[cfg(test)]

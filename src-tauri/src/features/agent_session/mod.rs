@@ -272,3 +272,5 @@ mod workspace_commit_avatars_gitlab_tests;
 mod workspace_commit_avatars_tests;
 #[cfg(test)]
 mod worktree_refcount_cleanup_tests;
+#[cfg(test)]
+mod worktree_skill_cleanup_tests;
