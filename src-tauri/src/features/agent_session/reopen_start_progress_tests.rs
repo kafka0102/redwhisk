@@ -242,3 +242,62 @@ fn resume_reopen_completed_skips_progress_when_workspace_branch_is_none() {
         .expect("session");
     assert_eq!(record.target_branch, None);
 }
+
+#[test]
+fn resume_reopen_completed_emits_copying_worktree_includes_before_setup() {
+    let (_pty_guard, pty) = test_pty();
+    for (setup_cmd, expect_setup) in [(Some("test -f .env"), true), (None, false)] {
+        let temp_dir = tempdir().expect("temp include");
+        let repo_dir = temp_dir.path().join("repo");
+        create_git_repo(&repo_dir);
+        std::fs::write(repo_dir.join(".gitignore"), ".env\n").unwrap();
+        std::fs::write(repo_dir.join(".worktreeinclude"), ".env\n").unwrap();
+        run_git(&repo_dir, &["add", ".gitignore", ".worktreeinclude"]);
+        run_git(&repo_dir, &["commit", "-m", "add worktreeinclude"]);
+        run_git(&repo_dir, &["branch", "kept-branch"]);
+        std::fs::write(repo_dir.join(".env"), "REOPEN=1\n").unwrap();
+
+        let worktree_dir = repo_dir.join(".worktrees").join("issue-1");
+        let script = temp_dir.path().join("fake-tui.sh");
+        write_sleep_script(&script);
+        let database = open_db(temp_dir.path());
+        let session_id = seed_reopen_tui_session(
+            &database.connection,
+            &repo_dir.to_string_lossy(),
+            &script.to_string_lossy(),
+            &worktree_dir.to_string_lossy(),
+            setup_cmd,
+        );
+
+        let events = run_reopen_and_collect_events(
+            temp_dir.path(),
+            &database.connection,
+            &pty,
+            session_id,
+            Some("kept-branch".to_string()),
+        );
+        let mut expected_phases = vec![
+            (
+                IssueSessionStartProgressPhase::CreatingWorktree,
+                Some(format_git_worktree_add_command(
+                    "issue-1",
+                    &worktree_dir.to_string_lossy(),
+                    "kept-branch",
+                )),
+            ),
+            (
+                IssueSessionStartProgressPhase::CopyingWorktreeIncludes,
+                Some(".worktreeinclude".to_string()),
+            ),
+        ];
+        if expect_setup {
+            expected_phases.push((
+                IssueSessionStartProgressPhase::RunningSetupCommand,
+                Some("test -f .env".to_string()),
+            ));
+        }
+        expected_phases.push((IssueSessionStartProgressPhase::StartingSession, None));
+        let actual: Vec<_> = events.into_iter().map(|e| (e.phase, e.command)).collect();
+        assert_eq!(actual, expected_phases);
+    }
+}

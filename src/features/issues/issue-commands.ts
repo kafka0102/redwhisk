@@ -394,6 +394,7 @@ export interface StartAgentSessionResult {
 /** 与 Rust `IssueSessionStartProgressPhase` 同步（snake_case）。 */
 export type IssueSessionStartProgressPhase =
   | "creating_worktree"
+  | "copying_worktree_includes"
   | "running_setup_command"
   | "starting_session";
 
@@ -419,6 +420,7 @@ export interface ProjectGitBranchListInput {
 export interface ProjectGitBranchListResult {
   currentBranch: string;
   localBranches: string[];
+  hasWorktreeInclude?: boolean;
 }
 
 export function listIssues(input: ListIssuesInput): Promise<IssueListResponse> {

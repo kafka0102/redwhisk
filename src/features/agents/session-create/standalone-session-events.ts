@@ -29,6 +29,7 @@ export function isStandaloneSessionStartProgressEvent(
     record.requestId.trim().length > 0 &&
     typeof record.projectId === "number" &&
     (record.phase === "creating_worktree" ||
+      record.phase === "copying_worktree_includes" ||
       record.phase === "running_setup_command" ||
       record.phase === "starting_session") &&
     (record.command === undefined || typeof record.command === "string")

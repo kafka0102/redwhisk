@@ -75,6 +75,7 @@ pub struct StartAgentSessionResult {
 #[serde(rename_all = "snake_case")]
 pub enum IssueSessionStartProgressPhase {
     CreatingWorktree,
+    CopyingWorktreeIncludes,
     RunningSetupCommand,
     StartingSession,
 }
@@ -293,6 +294,8 @@ pub struct ProjectGitBranchListInput {
 pub struct ProjectGitBranchListResult {
     pub current_branch: String,
     pub local_branches: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_worktree_include: bool,
 }
 
 // ---------------------------------------------------------------------------

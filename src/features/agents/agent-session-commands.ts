@@ -180,6 +180,7 @@ export interface InjectAgentSessionPromptResult {
 /** 与 Rust `IssueSessionStartProgressPhase` 同步（snake_case）。 */
 export type StandaloneSessionStartProgressPhase =
   | "creating_worktree"
+  | "copying_worktree_includes"
   | "running_setup_command"
   | "starting_session";
 

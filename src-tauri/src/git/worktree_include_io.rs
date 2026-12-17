@@ -12,6 +12,12 @@ enum IncludeFileLoad {
     Blocked,
 }
 
+pub(super) enum IncludeFileInspection {
+    NotFound,
+    Present(PathBuf),
+    Blocked,
+}
+
 pub(super) enum EntrySafety {
     Safe(PathBuf, fs::Metadata),
     InsideTargetWorktree,
@@ -40,55 +46,121 @@ pub(super) fn load_worktree_include_content(
     }
 }
 
-fn read_scoped_include_file(root: &Path, scope: &str) -> IncludeFileLoad {
+pub(super) fn inspect_scoped_include_file(
+    root: &Path,
+    scope: &str,
+    emit_logs: bool,
+) -> IncludeFileInspection {
     let candidate = root.join(WORKTREE_INCLUDE_FILE);
     if let Err(err) = fs::symlink_metadata(&candidate) {
         if err.kind() == ErrorKind::NotFound {
-            return IncludeFileLoad::NotFound;
+            return IncludeFileInspection::NotFound;
         }
-        log_scope_detail(
-            scope,
-            &candidate,
-            "Failed to inspect .worktreeinclude metadata; aborting copy.",
-            &err,
-        );
-        return IncludeFileLoad::Blocked;
+        if emit_logs {
+            log_scope_detail(
+                scope,
+                &candidate,
+                "Failed to inspect .worktreeinclude metadata; aborting copy.",
+                &err,
+            );
+        }
+        return IncludeFileInspection::Blocked;
     }
 
     let canonical_file = match fs::canonicalize(&candidate) {
         Ok(path) => path,
         Err(err) => {
-            log_scope_detail(
-                scope,
-                &candidate,
-                "Failed to resolve .worktreeinclude path; aborting copy.",
-                &err,
-            );
-            return IncludeFileLoad::Blocked;
+            if emit_logs {
+                log_scope_detail(
+                    scope,
+                    &candidate,
+                    "Failed to resolve .worktreeinclude path; aborting copy.",
+                    &err,
+                );
+            }
+            return IncludeFileInspection::Blocked;
         }
     };
 
     if !canonical_file.starts_with(root) {
-        log_scope_detail(
-            scope,
-            &candidate,
-            "Blocked .worktreeinclude escaping root boundary.",
-            &canonical_file.display(),
-        );
-        return IncludeFileLoad::Blocked;
-    }
-
-    match fs::read_to_string(&canonical_file) {
-        Ok(content) => IncludeFileLoad::Loaded(content),
-        Err(err) => {
+        if emit_logs {
             log_scope_detail(
                 scope,
-                &canonical_file,
-                "Failed to read .worktreeinclude; aborting copy.",
-                &err,
+                &candidate,
+                "Blocked .worktreeinclude escaping root boundary.",
+                &canonical_file.display(),
             );
-            IncludeFileLoad::Blocked
         }
+        return IncludeFileInspection::Blocked;
+    }
+
+    match fs::File::open(&canonical_file).and_then(|file| file.metadata()) {
+        Ok(meta) if meta.is_file() => IncludeFileInspection::Present(canonical_file),
+        Ok(_) => {
+            if emit_logs {
+                log_scope_detail(
+                    scope,
+                    &canonical_file,
+                    "Blocked non-file .worktreeinclude; aborting copy.",
+                    &"not_regular_file",
+                );
+            }
+            IncludeFileInspection::Blocked
+        }
+        Err(err) => {
+            if emit_logs {
+                log_scope_detail(
+                    scope,
+                    &canonical_file,
+                    "Failed to read .worktreeinclude; aborting copy.",
+                    &err,
+                );
+            }
+            IncludeFileInspection::Blocked
+        }
+    }
+}
+
+pub(super) fn probe_repo_worktree_include(repo_path: &Path) -> IncludeFileInspection {
+    let Ok(canonical_repo) = fs::canonicalize(repo_path) else {
+        return IncludeFileInspection::Blocked;
+    };
+    inspect_scoped_include_file(&canonical_repo, "repo", false)
+}
+
+pub(super) fn has_effective_include_file(repo_path: &Path, worktree_path: &Path) -> bool {
+    match probe_repo_worktree_include(repo_path) {
+        IncludeFileInspection::Present(_) => true,
+        IncludeFileInspection::Blocked => false,
+        IncludeFileInspection::NotFound => {
+            let Ok(canonical_worktree) = fs::canonicalize(worktree_path) else {
+                return false;
+            };
+            matches!(
+                inspect_scoped_include_file(&canonical_worktree, "worktree", false),
+                IncludeFileInspection::Present(_)
+            )
+        }
+    }
+}
+
+fn read_scoped_include_file(root: &Path, scope: &str) -> IncludeFileLoad {
+    match inspect_scoped_include_file(root, scope, true) {
+        IncludeFileInspection::NotFound => IncludeFileLoad::NotFound,
+        IncludeFileInspection::Blocked => IncludeFileLoad::Blocked,
+        IncludeFileInspection::Present(canonical_file) => match fs::read_to_string(&canonical_file)
+        {
+            Ok(content) => IncludeFileLoad::Loaded(content),
+            Err(err) => {
+                log_scope_detail(
+                    scope,
+                    &canonical_file,
+                    "Failed to read .worktreeinclude; aborting copy.",
+                    &err,
+                );
+                IncludeFileLoad::Blocked
+            }
+        },
     }
 }
 

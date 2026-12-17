@@ -3,7 +3,9 @@ use std::path::Path;
 use crate::agent::descriptor_for;
 use crate::agent::provider_descriptor::plan_tui_initial_prompt;
 use crate::db::agent_session_standalone_repository::AgentSessionStandaloneRepository;
-use crate::git::worktree::{cleanup_worktree, create_worktree_for_branch, list_local_branches};
+use crate::git::worktree::{
+    cleanup_worktree, create_worktree_for_branch_with_progress, list_local_branches,
+};
 use crate::git::worktree_name::session_worktree_base_name;
 use crate::types::agent_profile::AgentType;
 use crate::types::agent_session::{
@@ -138,11 +140,21 @@ impl AgentSessionService<'_> {
                     &workspace_branch,
                     &target_branch,
                 );
-                let created = create_worktree_for_branch(
+                let on_before_copy_includes = || {
+                    notify_standalone_session_start_progress(
+                        progress,
+                        input.request_id.as_deref(),
+                        input.project_id,
+                        IssueSessionStartProgressPhase::CopyingWorktreeIncludes,
+                        Some(".worktreeinclude".to_string()),
+                    );
+                };
+                let created = create_worktree_for_branch_with_progress(
                     &project.repo_path,
                     &worktree_root_path,
                     &workspace_branch,
                     &target_branch,
+                    Some(&on_before_copy_includes),
                 )
                 .map_err(worktree_create_error)?;
                 notify_standalone_running_setup_if_present(

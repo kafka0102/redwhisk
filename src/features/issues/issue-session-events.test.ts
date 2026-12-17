@@ -32,6 +32,21 @@ describe("isIssueSessionStartProgressEvent", () => {
       isIssueSessionStartProgressEvent({
         projectId: 1,
         issueId: 10,
+        phase: "copying_worktree_includes",
+        command: ".worktreeinclude",
+      }),
+    ).toBe(true);
+    expect(
+      isIssueSessionStartProgressEvent({
+        projectId: 1,
+        issueId: 10,
+        phase: "copying_worktree_includes",
+      }),
+    ).toBe(true);
+    expect(
+      isIssueSessionStartProgressEvent({
+        projectId: 1,
+        issueId: 10,
         phase: "running_setup_command",
         command: "pnpm install",
       }),

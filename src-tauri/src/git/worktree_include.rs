@@ -5,8 +5,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use crate::git::worktree_include_io::{
-    canonicalize_root, check_entry_safety, copy_file_fast, is_safe_relative_path,
-    load_worktree_include_content, log_scope_detail, log_skip, EntrySafety, LOG_OP,
+    canonicalize_root, check_entry_safety, copy_file_fast, has_effective_include_file,
+    is_safe_relative_path, load_worktree_include_content, log_scope_detail, log_skip,
+    probe_repo_worktree_include, EntrySafety, IncludeFileInspection, LOG_OP,
 };
 use crate::git::worktree_include_matcher::WorktreeIncludeMatcher;
 
@@ -47,6 +48,25 @@ pub fn copy_worktree_includes(
     worktree_path: impl AsRef<Path>,
 ) -> WorktreeIncludeCopyReport {
     copy_worktree_includes_with_limits(repo_path, worktree_path, WorktreeIncludeLimits::default())
+}
+
+/// 只读探测主仓根目录是否存在合法可读的 `.worktreeinclude`（不写轮询噪音日志）。
+pub fn has_repo_worktree_include_file(repo_path: impl AsRef<Path>) -> bool {
+    matches!(
+        probe_repo_worktree_include(repo_path.as_ref()),
+        IncludeFileInspection::Present(_)
+    )
+}
+
+/// 探测本次建盘/重建在共享安全边界下实际生效的 `.worktreeinclude` 是否存在。
+///
+/// 与 `load_worktree_include_content` 共享一致的阻断语义：主仓 `.worktreeinclude` 越界或不可读时
+/// 直接返回 `false`，绝不回退到 worktree 侧规则。
+pub fn has_effective_worktree_include_file(
+    repo_path: impl AsRef<Path>,
+    worktree_path: impl AsRef<Path>,
+) -> bool {
+    has_effective_include_file(repo_path.as_ref(), worktree_path.as_ref())
 }
 
 /// 带可配置上限的 `.worktreeinclude` 安全拷贝入口。

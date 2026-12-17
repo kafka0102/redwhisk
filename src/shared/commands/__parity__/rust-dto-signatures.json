@@ -1863,6 +1863,7 @@
     "ProjectGitBranchListResult": {
       "fields": {
         "currentBranch": "required",
+        "hasWorktreeInclude": "optional",
         "localBranches": "required"
       }
     },
@@ -3977,6 +3978,7 @@
       "rename": "snake_case",
       "variants": [
         "creating_worktree",
+        "copying_worktree_includes",
         "running_setup_command",
         "starting_session"
       ]

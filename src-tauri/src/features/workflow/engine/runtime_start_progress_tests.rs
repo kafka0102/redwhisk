@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::runtime_events::RecordedWorkflowEvent;
-use super::runtime_test_fixtures::{make_node, setup_env_with_nodes, wait_until};
+use super::runtime_test_fixtures::{make_node, run_git, setup_env_with_nodes, wait_until};
 use crate::features::workflow::service::save_workflow_definition_in_connection;
 use crate::types::agent_session::IssueSessionStartProgressPhase;
 use crate::types::workflow::{SaveWorkflowDefinitionInput, WorkflowNodeConfig, WorkflowNodeType};
@@ -147,5 +147,62 @@ fn subworkflow_child_run_does_not_emit_issue_session_start_progress() {
     assert!(
         progress_events.is_empty(),
         "child subworkflow run (parent_run_id = Some) must not emit issue-session-start-progress: {progress_events:?}"
+    );
+}
+
+#[test]
+fn root_workflow_with_worktreeinclude_emits_copying_worktree_includes_before_setup() {
+    let env = setup_env_with_nodes(|mid| {
+        vec![make_node(
+            "n0",
+            "Plan",
+            WorkflowNodeType::Interactive,
+            Some(mid),
+        )]
+    });
+    std::fs::write(env.repo_dir.join(".gitignore"), ".env\n").unwrap();
+    std::fs::write(env.repo_dir.join(".worktreeinclude"), ".env\n").unwrap();
+    run_git(&env.repo_dir, &["add", ".gitignore", ".worktreeinclude"]);
+    run_git(&env.repo_dir, &["commit", "-m", "add worktreeinclude"]);
+    std::fs::write(env.repo_dir.join(".env"), "WF_ENV=1\n").unwrap();
+
+    let mut wt_input = env.start_input(10, WorkflowWorkspaceMode::Worktree);
+    wt_input.target_branch = Some("main".to_string());
+    wt_input.worktree_setup_command = Some("test -f .env".to_string());
+    env.svc()
+        .start_workflow_run(wt_input)
+        .expect("start root workflow with worktreeinclude");
+
+    let progress_events: Vec<_> = env
+        .runtime
+        .take_recorded_events()
+        .into_iter()
+        .filter_map(|evt| match evt {
+            RecordedWorkflowEvent::IssueSessionStartProgress(p) => Some((p.phase, p.command)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(progress_events.len(), 4);
+    assert_eq!(
+        progress_events[0].0,
+        IssueSessionStartProgressPhase::CreatingWorktree
+    );
+    assert_eq!(
+        progress_events[1],
+        (
+            IssueSessionStartProgressPhase::CopyingWorktreeIncludes,
+            Some(".worktreeinclude".to_string())
+        )
+    );
+    assert_eq!(
+        progress_events[2],
+        (
+            IssueSessionStartProgressPhase::RunningSetupCommand,
+            Some("test -f .env".to_string())
+        )
+    );
+    assert_eq!(
+        progress_events[3],
+        (IssueSessionStartProgressPhase::StartingSession, None)
     );
 }

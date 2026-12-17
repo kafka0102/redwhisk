@@ -9,7 +9,9 @@ use crate::agent::session_handle::AgentSessionError;
 use crate::agent::session_registry::AgentSessionRegistry;
 use crate::db::agent_session_repository::AgentSessionRepository;
 use crate::db::issue_attachment_repository::IssueAttachmentRepository;
-use crate::git::worktree::{cleanup_worktree, create_worktree_for_issue, list_local_branches};
+use crate::git::worktree::{
+    cleanup_worktree, create_worktree_for_issue_with_progress, list_local_branches,
+};
 use crate::git::worktree_name::issue_worktree_base_name;
 use crate::types::agent_session::{
     AgentMessageAttachment, IssueSessionStartProgressPhase, StartAgentSessionInput, WorkspaceMode,
@@ -302,11 +304,21 @@ impl AgentSessionService<'_> {
                     &workspace_base_name,
                     &target_branch,
                 );
-                let created = create_worktree_for_issue(
+                let on_before_copy_includes = || {
+                    notify_issue_session_start_progress(
+                        progress,
+                        input.project_id,
+                        input.issue_id,
+                        IssueSessionStartProgressPhase::CopyingWorktreeIncludes,
+                        Some(".worktreeinclude".to_string()),
+                    );
+                };
+                let created = create_worktree_for_issue_with_progress(
                     &project.repo_path,
                     &worktree_root_path,
                     issue_number,
                     &target_branch,
+                    Some(&on_before_copy_includes),
                 )
                 .map_err(worktree_create_error)?;
                 notify_issue_running_setup_if_present(

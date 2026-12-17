@@ -23,6 +23,7 @@ interface LaunchAgentProfileListResponse {
 export interface LaunchGitBranchListResult {
   currentBranch: string;
   localBranches: string[];
+  hasWorktreeInclude?: boolean;
 }
 
 export async function listVisibleEnabledAgentProfiles(

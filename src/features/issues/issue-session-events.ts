@@ -14,6 +14,7 @@ export function isIssueSessionStartProgressEvent(
     typeof record.projectId === "number" &&
     typeof record.issueId === "number" &&
     (record.phase === "creating_worktree" ||
+      record.phase === "copying_worktree_includes" ||
       record.phase === "running_setup_command" ||
       record.phase === "starting_session") &&
     (record.command === undefined || typeof record.command === "string")

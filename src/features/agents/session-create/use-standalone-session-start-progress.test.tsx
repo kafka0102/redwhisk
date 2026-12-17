@@ -59,6 +59,21 @@ describe("isStandaloneSessionStartProgressEvent", () => {
     ).toBe(true);
     expect(
       isStandaloneSessionStartProgressEvent({
+        requestId: "req-inc-1",
+        projectId: 1,
+        phase: "copying_worktree_includes",
+        command: ".worktreeinclude",
+      }),
+    ).toBe(true);
+    expect(
+      isStandaloneSessionStartProgressEvent({
+        requestId: "req-inc-2",
+        projectId: 1,
+        phase: "copying_worktree_includes",
+      }),
+    ).toBe(true);
+    expect(
+      isStandaloneSessionStartProgressEvent({
         requestId: "req-2",
         projectId: 1,
         phase: "running_setup_command",

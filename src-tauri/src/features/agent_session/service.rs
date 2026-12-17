@@ -30,7 +30,7 @@ use crate::db::migrations::MigrationRunner;
 use crate::db::project_repository::ProjectRepository;
 use crate::features::issue::IssueService;
 use crate::git::worktree::{
-    cleanup_worktree, list_local_branches, recreate_issue_worktree_from_base,
+    cleanup_worktree, list_local_branches, recreate_issue_worktree_from_base_with_progress,
     restore_worktree_for_branch, GitBranchInfo,
 };
 use crate::types::agent_profile::{AgentScope, AgentType};
@@ -1070,6 +1070,9 @@ impl<'connection> AgentSessionService<'connection> {
         Ok(ProjectGitBranchListResult {
             current_branch: branch_info.current_branch,
             local_branches: branch_info.local_branches,
+            has_worktree_include: crate::git::worktree_include::has_repo_worktree_include_file(
+                &project.repo_path,
+            ),
         })
     }
 
@@ -2240,11 +2243,18 @@ impl AgentSessionService<'_> {
                 requested_branch,
             )),
         );
-        recreate_issue_worktree_from_base(
+        let on_before_copy_includes = || {
+            emit_progress(
+                crate::types::agent_session::IssueSessionStartProgressPhase::CopyingWorktreeIncludes,
+                Some(".worktreeinclude".to_string()),
+            );
+        };
+        recreate_issue_worktree_from_base_with_progress(
             &project.repo_path,
             &workspace_path,
             &workspace_branch,
             requested_branch,
+            Some(&on_before_copy_includes),
         )
         .map_err(agent_session_start_error)?;
         if let Some(setup_cmd) =
