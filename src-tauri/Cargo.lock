@@ -3248,6 +3248,7 @@ dependencies = [
  "flate2",
  "hex",
  "keyring",
+ "libc",
  "pinyin",
  "portable-pty",
  "regex",

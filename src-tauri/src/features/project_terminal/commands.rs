@@ -1,7 +1,11 @@
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
 use tauri::{Emitter, State};
 
 use super::service::ProjectTerminalService;
 use crate::app_state::AppState;
+use crate::local_data_service::{initialize_shared_local_data, LocalDataService};
 use crate::types::app_theme::{AppThemePreferenceChangedEvent, SetAppThemeInput};
 use crate::types::errors::{CommandError, CommandErrorCode, ErrorDetail};
 use crate::types::project_terminal::{
@@ -23,33 +27,41 @@ use crate::types::project_terminal_shortcut_command::{
 };
 
 #[tauri::command]
-pub fn create_project_terminal(
+pub async fn create_project_terminal(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: CreateProjectTerminalInput,
 ) -> Result<CreateProjectTerminalResult, CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::create_terminal_in_data_dir(
-        data_dir,
-        input,
-        &state.project_terminals,
-        &state.pty_sessions,
-    )
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::create_terminal_in_data_dir(
+            data_dir,
+            input,
+            &project_terminals,
+            &pty_sessions,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn create_temporary_project_terminal(
+pub async fn create_temporary_project_terminal(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: CreateTemporaryProjectTerminalInput,
 ) -> Result<CreateTemporaryProjectTerminalResult, CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::create_temporary_terminal_for_agent_session_in_data_dir(
-        data_dir,
-        input,
-        &state.project_terminals,
-        &state.pty_sessions,
-    )
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::create_temporary_terminal_for_agent_session_in_data_dir(
+            data_dir,
+            input,
+            &project_terminals,
+            &pty_sessions,
+        )
+    })
+    .await
 }
 
 /// 全局主题偏好变更事件（跨窗 UI 同步）。
@@ -91,45 +103,54 @@ fn emit_app_theme_preference_changed(
 }
 
 #[tauri::command]
-pub fn read_project_terminal(
+pub async fn read_project_terminal(
     state: State<'_, AppState>,
     input: ReadProjectTerminalInput,
 ) -> Result<ReadProjectTerminalResult, CommandError> {
-    ProjectTerminalService::read_terminal_snapshot(
-        input,
-        &state.project_terminals,
-        &state.pty_sessions,
-    )
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking(move || {
+        ProjectTerminalService::read_terminal_snapshot(input, &project_terminals, &pty_sessions)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn list_project_terminals(
+pub async fn list_project_terminals(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: ListProjectTerminalsInput,
 ) -> Result<ListProjectTerminalsResult, CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::list_project_terminals_in_data_dir(
-        data_dir,
-        input,
-        &state.project_terminals,
-        &state.pty_sessions,
-    )
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking_with_data_dir(&app, &state, "queryFailed", move |data_dir| {
+        ProjectTerminalService::list_project_terminals_in_data_dir(
+            data_dir,
+            input,
+            &project_terminals,
+            &pty_sessions,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn ensure_project_terminals(
+pub async fn ensure_project_terminals(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: EnsureProjectTerminalsInput,
 ) -> Result<EnsureProjectTerminalsResult, CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::ensure_project_terminals_in_data_dir(
-        data_dir,
-        input,
-        &state.project_terminals,
-        &state.pty_sessions,
-    )
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::ensure_project_terminals_in_data_dir(
+            data_dir,
+            input,
+            &project_terminals,
+            &pty_sessions,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -187,215 +208,226 @@ pub fn resize_project_terminal(
 }
 
 #[tauri::command]
-pub fn close_project_terminal(
+pub async fn close_project_terminal(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: CloseProjectTerminalInput,
 ) -> Result<(), CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::close_terminal_in_data_dir(
-        data_dir,
-        input,
-        &state.project_terminals,
-        &state.pty_sessions,
-    )
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::close_terminal_in_data_dir(
+            data_dir,
+            input,
+            &project_terminals,
+            &pty_sessions,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn update_project_terminal_config(
+pub async fn update_project_terminal_config(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: UpdateProjectTerminalConfigInput,
 ) -> Result<UpdateProjectTerminalConfigResult, CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::update_project_terminal_config_in_data_dir(
-        data_dir,
-        input,
-        &state.project_terminals,
-        &state.pty_sessions,
-    )
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::update_project_terminal_config_in_data_dir(
+            data_dir,
+            input,
+            &project_terminals,
+            &pty_sessions,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn delete_project_terminal_config(
+pub async fn delete_project_terminal_config(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: DeleteProjectTerminalConfigInput,
 ) -> Result<DeleteProjectTerminalConfigResult, CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::delete_project_terminal_config_in_data_dir(
-        data_dir,
-        input,
-        &state.project_terminals,
-        &state.pty_sessions,
-    )
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::delete_project_terminal_config_in_data_dir(
+            data_dir,
+            input,
+            &project_terminals,
+            &pty_sessions,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn reset_project_terminals(
+pub async fn reset_project_terminals(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: ResetProjectTerminalsInput,
 ) -> Result<ResetProjectTerminalsResult, CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::reset_project_terminals_in_data_dir(
-        data_dir,
-        input,
-        &state.project_terminals,
-        &state.pty_sessions,
-    )
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::reset_project_terminals_in_data_dir(
+            data_dir,
+            input,
+            &project_terminals,
+            &pty_sessions,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn clear_project_terminals(
+pub async fn clear_project_terminals(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: ClearProjectTerminalsInput,
 ) -> Result<ClearProjectTerminalsResult, CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::clear_project_terminals_in_data_dir(
-        data_dir,
-        input,
-        &state.project_terminals,
-        &state.pty_sessions,
-    )
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::clear_project_terminals_in_data_dir(
+            data_dir,
+            input,
+            &project_terminals,
+            &pty_sessions,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn list_project_terminal_shortcut_commands(
+pub async fn list_project_terminal_shortcut_commands(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: ListProjectTerminalShortcutCommandsInput,
 ) -> Result<ListProjectTerminalShortcutCommandsResult, CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::list_shortcut_commands_in_data_dir(data_dir, input)
+    run_project_terminal_blocking_with_data_dir(&app, &state, "queryFailed", move |data_dir| {
+        ProjectTerminalService::list_shortcut_commands_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn save_project_terminal_shortcut_command(
+pub async fn save_project_terminal_shortcut_command(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: SaveProjectTerminalShortcutCommandInput,
 ) -> Result<ProjectTerminalShortcutCommandRecord, CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::save_shortcut_command_in_data_dir(data_dir, input)
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::save_shortcut_command_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn delete_project_terminal_shortcut_command(
+pub async fn delete_project_terminal_shortcut_command(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     input: DeleteProjectTerminalShortcutCommandInput,
 ) -> Result<(), CommandError> {
-    let data_dir = prepare_project_terminal_data_dir(&app, &state)?;
-    ProjectTerminalService::delete_shortcut_command_in_data_dir(data_dir, input)
+    run_project_terminal_blocking_with_data_dir(&app, &state, "saveFailed", move |data_dir| {
+        ProjectTerminalService::delete_shortcut_command_in_data_dir(data_dir, input)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn read_project_terminal_cwd(
+pub async fn read_project_terminal_cwd(
     state: State<'_, AppState>,
     input: ReadProjectTerminalCwdInput,
 ) -> Result<ReadProjectTerminalCwdResult, CommandError> {
-    ProjectTerminalService::read_terminal_cwd(input, &state.project_terminals, &state.pty_sessions)
+    let project_terminals = state.project_terminals.clone();
+    let pty_sessions = state.pty_sessions.clone();
+    run_project_terminal_blocking(move || {
+        ProjectTerminalService::read_terminal_cwd(input, &project_terminals, &pty_sessions)
+    })
+    .await
 }
 
-fn prepare_project_terminal_data_dir(
+fn project_terminal_persistence_error(
+    message: &'static str,
+    reason: &'static str,
+    cause: impl Into<String>,
+) -> CommandError {
+    CommandError::new(CommandErrorCode::ProjectTerminalPersistenceFailed, message)
+        .with_reason(reason)
+        .with_detail(ErrorDetail::new("Cause").with_value("message", cause.into()))
+}
+
+pub(super) async fn run_project_terminal_blocking_in_data_dir<T, F>(
+    local_data: Arc<Mutex<LocalDataService>>,
+    data_dir: PathBuf,
+    reason: &'static str,
+    task: F,
+) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(PathBuf) -> Result<T, CommandError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        initialize_shared_local_data(&local_data, &data_dir, || {
+            project_terminal_persistence_error(
+                "Project terminal persistence failed.",
+                reason,
+                "local_data mutex poisoned",
+            )
+        })?;
+        task(data_dir)
+    })
+    .await
+    .map_err(|error| {
+        project_terminal_persistence_error(
+            "Project terminal persistence failed.",
+            reason,
+            error.to_string(),
+        )
+    })?
+}
+
+async fn run_project_terminal_blocking_with_data_dir<T, F>(
     app: &tauri::AppHandle,
     state: &State<'_, AppState>,
-) -> Result<std::path::PathBuf, CommandError> {
+    reason: &'static str,
+    task: F,
+) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce(PathBuf) -> Result<T, CommandError> + Send + 'static,
+{
     let data_dir = crate::local_data_path::redwhisk_data_dir(app).map_err(|error| {
-        CommandError::new(
-            CommandErrorCode::ProjectTerminalPersistenceFailed,
-            "Project Terminal 保存失败。",
+        project_terminal_persistence_error(
+            "Project terminal persistence failed.",
+            reason,
+            error.to_string(),
         )
-        .with_reason("saveFailed")
-        .with_detail(ErrorDetail::new("Cause").with_value("message", error.to_string()))
     })?;
+    run_project_terminal_blocking_in_data_dir(state.local_data.clone(), data_dir, reason, task)
+        .await
+}
 
-    {
-        let mut local_data = state.local_data.lock().map_err(|_| {
-            CommandError::new(
-                CommandErrorCode::ProjectTerminalPersistenceFailed,
-                "Project Terminal 保存失败。",
+pub(super) async fn run_project_terminal_blocking<T, F>(task: F) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, CommandError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| {
+            project_terminal_persistence_error(
+                "Failed to read project terminal state.",
+                "queryFailed",
+                error.to_string(),
             )
-            .with_reason("saveFailed")
-        })?;
-        local_data
-            .initialize(&data_dir)
-            .map_err(CommandError::from)?;
-    }
-
-    Ok(data_dir)
+        })?
 }
 
 #[cfg(test)]
-mod set_app_theme_tests {
-    use super::apply_set_app_theme;
-    use crate::agent::pty_session_manager::PtySessionManager;
-    use crate::types::app_theme::{SetAppThemeInput, TerminalBackgroundTheme, ThemePreference};
-
-    #[test]
-    fn apply_set_app_theme_stores_resolved_theme_and_returns_preference_event() {
-        let manager = PtySessionManager::new();
-        let input = SetAppThemeInput {
-            theme_preference: ThemePreference::System,
-            theme: TerminalBackgroundTheme::Light,
-        };
-
-        let event = apply_set_app_theme(&manager, &input);
-
-        assert_eq!(event.theme_preference, ThemePreference::System);
-        assert_eq!(manager.theme_for_test(), TerminalBackgroundTheme::Light);
-    }
-
-    #[test]
-    fn apply_set_app_theme_preserves_dark_preference_with_dark_resolved_theme() {
-        let manager = PtySessionManager::new();
-        let input = SetAppThemeInput {
-            theme_preference: ThemePreference::Dark,
-            theme: TerminalBackgroundTheme::Dark,
-        };
-
-        let event = apply_set_app_theme(&manager, &input);
-
-        assert_eq!(event.theme_preference, ThemePreference::Dark);
-        assert_eq!(manager.theme_for_test(), TerminalBackgroundTheme::Dark);
-    }
-
-    #[test]
-    fn apply_set_app_theme_succeeds_with_no_live_sessions() {
-        let manager = PtySessionManager::new();
-        let input = SetAppThemeInput {
-            theme_preference: ThemePreference::Light,
-            theme: TerminalBackgroundTheme::Light,
-        };
-        let event = apply_set_app_theme(&manager, &input);
-        assert_eq!(event.theme_preference, ThemePreference::Light);
-        assert_eq!(manager.theme_for_test(), TerminalBackgroundTheme::Light);
-    }
-
-    #[test]
-    fn apply_set_app_theme_pushes_osc_to_live_sessions_best_effort() {
-        use crate::agent::pty_osc_color_reply::format_theme_osc_color_reports;
-
-        let manager = PtySessionManager::new();
-        let buf = manager.insert_capturing_session_for_test(42);
-        manager.insert_failing_session_for_test(43);
-
-        let input = SetAppThemeInput {
-            theme_preference: ThemePreference::System,
-            theme: TerminalBackgroundTheme::Light,
-        };
-        let event = apply_set_app_theme(&manager, &input);
-
-        assert_eq!(event.theme_preference, ThemePreference::System);
-        assert_eq!(manager.theme_for_test(), TerminalBackgroundTheme::Light);
-        assert_eq!(
-            buf.lock().expect("buf").as_slice(),
-            format_theme_osc_color_reports(TerminalBackgroundTheme::Light).as_slice()
-        );
-
-        let _ = manager.kill(42);
-        let _ = manager.kill(43);
-    }
-}
+#[path = "commands_async_tests.rs"]
+mod tests;
